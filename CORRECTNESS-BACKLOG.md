@@ -31,6 +31,22 @@ The raw report is `/tmp/bald-dso-systematic-audit-round357-v3.txt`; retained
 fixtures are named at the end of that report. “Consensus” below means both
 reference linkers agree, not merely that one tool is stricter.
 
+### Round 357 batch result
+
+ELF-001 and ELF-002 are resolved. The exact shipping-PGO candidate now matches
+GNU and LLD for both the valid versioned-COPY baseline and the no-SONAME path
+case, including runtime, `DT_NEEDED`, dynsym and versym metadata. The complete
+audit fell from 29 to 27 three-way mismatches without changing any malformed
+case into a crash, timeout or loader-only failure.
+
+Two ordinary integration regressions independently preserve the discoveries:
+one executes ordinary and explicit requests for a versioned COPY relocation
+and requires one `feature_data@PROBE_1` definition plus its provider verneed;
+the other executes no-SONAME DSOs while requiring exact `./libnaked.so` and
+absolute-path dependencies, plus `libnaked.so` (not the resolved `-L` path)
+for `-lnaked`. The final report is
+`/tmp/bald-dso-output-identity-round357-final-audit.txt`.
+
 ## Confirmed fix backlog
 
 | ID | Priority | Finding | Consensus evidence | Likely batch |
@@ -65,9 +81,9 @@ These remain recorded but are not fix commitments:
 
 ## Planned fix batches
 
-1. **DSO output identity:** fix ELF-001 and ELF-002 together; add valid runtime
-   and metadata differentials for versioned COPY symbols and exact no-SONAME
-   path spelling.
+1. **DSO output identity (complete, round 357):** ELF-001 and ELF-002 were fixed
+   together with valid runtime and metadata regressions for versioned COPY
+   symbols and exact no-SONAME path spelling.
 2. **ELF table contracts:** fix ELF-003 through ELF-005 with shared checked
    helpers used by object and DSO parsers where their rules coincide. Promote
    the consensus mutations into deterministic rejection tests.
