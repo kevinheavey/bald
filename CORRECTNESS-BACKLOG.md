@@ -74,6 +74,28 @@ committed PGO hashes, and the performance gate caught it before publication.
 The final exact-PGO build keeps those profiles applicable. The audit report is
 `/tmp/bald-elf-table-contracts-round358-final-audit.txt`.
 
+### Round 359 batch result
+
+ELF-006 is resolved. A GNU versym section now declares exact two-byte entries,
+and every covered defined dynsym with an index above `VER_NDX_GLOBAL` must
+resolve to a parsed verdef name. This rejects both unknown indices and a
+missing verdef graph instead of silently publishing those definitions as
+unversioned. Every non-terminal `vd_next` edge must also land on another
+complete verdef record inside the same section.
+
+The exact shipping-PGO audit moves from 20 to 15 three-way mismatches. Both
+invalid versym entry sizes, `verify-versym-unknown`, `verdef-missing` and
+`verdef-next-oob` now reject at link time like GNU and LLD. The parser remains
+deliberately tolerant of a short versym table, a missing versym section, an
+unused out-of-section base aux record, and odd versym/verdef string links where
+the reference linkers split. The remaining 15 audit rows are the recorded
+reference-policy splits plus the intentionally deferred malformed `.dynamic`
+link lenience difference; none is an untracked ELF-001 through ELF-006 item.
+
+A deterministic integration matrix preserves the five consensus rejections
+beside a valid versioned control link. The final report is
+`/tmp/bald-version-graph-round359-final-audit.txt`.
+
 ## Confirmed fix backlog
 
 | ID | Priority | Finding | Consensus evidence | Likely batch |
@@ -115,9 +137,9 @@ These remain recorded but are not fix commitments:
    fixed with shared object/archive entry-size validation, DSO dynsym shape and
    link validation, and checked dynsym/dynamic string offsets. One mutation
    matrix preserves every consensus rejection.
-3. **Version graph validation:** fix ELF-006 as one parser change, validating
-   section shape, parallel-table length, index existence and all intra-section
-   offsets before exposing definitions.
+3. **Version graph validation (complete, round 359):** ELF-006 was fixed with
+   exact versym entries, defined-symbol index existence and bounded verdef
+   graph edges, while retaining every recorded reference-split tolerance.
 4. Re-run the full 46-case audit after each batch. A fix must reduce the
    consensus-discrepancy count without converting rejection into a crash,
    timeout or loader-only failure.
