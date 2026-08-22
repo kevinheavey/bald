@@ -47,6 +47,33 @@ absolute-path dependencies, plus `libnaked.so` (not the resolved `-L` path)
 for `-lnaked`. The final report is
 `/tmp/bald-dso-output-identity-round357-final-audit.txt`.
 
+### Round 358 batch result
+
+ELF-003 through ELF-005 are resolved as one table-contract batch. A shared
+ELF64 invariant rejects non-64-byte section-header records before either the
+DSO parser, regular-object parser or bytewise archive-member summary assumes a
+fixed `Shdr` layout. The DSO reader now also requires 24-byte dynsym entries,
+an in-range `sh_info`, and an `SHT_STRTAB` dynsym link. Dynsym, `DT_SONAME` and
+`DT_NEEDED` offsets are checked rather than mapping an out-of-table value to an
+empty name.
+
+The exact shipping-PGO audit moves from 27 to 20 three-way mismatches. All
+seven targeted consensus cases now reject at link time like GNU and LLD:
+`shentsize-zero`, `shentsize-65`, both invalid dynsym entry sizes,
+`dynsym-info-oob`, `dynstr-wrong-type` and `soname-oob`. Existing malformed
+dynsym-name and `DT_NEEDED` offset cases remain clean link-time rejections. No
+reference-split case was made stricter: `dynsym-info-zero`, size remainders,
+version-table lenience and the `.dynamic` link behavior remain deferred.
+
+One deterministic integration matrix preserves the complete contract with a
+valid control DSO, nine independently mutated DSOs, both malformed ordinary
+object headers, and a malformed object reached through the archive summary
+path. The common object check is deliberately outside the two profile-hot
+parser control-flow graphs: the first direct placement invalidated their
+committed PGO hashes, and the performance gate caught it before publication.
+The final exact-PGO build keeps those profiles applicable. The audit report is
+`/tmp/bald-elf-table-contracts-round358-final-audit.txt`.
+
 ## Confirmed fix backlog
 
 | ID | Priority | Finding | Consensus evidence | Likely batch |
@@ -84,9 +111,10 @@ These remain recorded but are not fix commitments:
 1. **DSO output identity (complete, round 357):** ELF-001 and ELF-002 were fixed
    together with valid runtime and metadata regressions for versioned COPY
    symbols and exact no-SONAME path spelling.
-2. **ELF table contracts:** fix ELF-003 through ELF-005 with shared checked
-   helpers used by object and DSO parsers where their rules coincide. Promote
-   the consensus mutations into deterministic rejection tests.
+2. **ELF table contracts (complete, round 358):** ELF-003 through ELF-005 were
+   fixed with shared object/archive entry-size validation, DSO dynsym shape and
+   link validation, and checked dynsym/dynamic string offsets. One mutation
+   matrix preserves every consensus rejection.
 3. **Version graph validation:** fix ELF-006 as one parser change, validating
    section shape, parallel-table length, index existence and all intra-section
    offsets before exposing definitions.
