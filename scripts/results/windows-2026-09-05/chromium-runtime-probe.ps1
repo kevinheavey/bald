@@ -1,11 +1,12 @@
 [CmdletBinding()]
 param(
     [ValidateSet('reference','rad','bald','lld','rad-large-pages')][string[]]$Arms = @('reference','rad','bald'),
-    [string]$RunTag = ([DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss'))
+    [string]$RunTag = ([DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss')),
+    [string]$Build = 'D:\chromium\src\out\BaldPerf',
+    [string]$Results = 'C:\Users\Administrator\bald-results\chromium-link'
 )
 $ErrorActionPreference = 'Stop'
-$source = 'D:\chromium\src\out\BaldPerf'
-$results = 'C:\Users\Administrator\bald-results\chromium-link'
+$source = $Build
 foreach ($arm in $Arms) {
     $dll = if ($arm -eq 'reference') { "$source\chrome.dll" } else { "$source\chrome-$arm-check.dll" }
     $hash = (Get-FileHash $dll -Algorithm SHA256).Hash

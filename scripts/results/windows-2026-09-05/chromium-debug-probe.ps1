@@ -1,5 +1,9 @@
 [CmdletBinding()]
-param([ValidateSet('reference','rad','bald','lld','rad-large-pages')][string[]]$Arms=@('reference','rad','bald'))
+param(
+    [ValidateSet('reference','rad','bald','lld','rad-large-pages')][string[]]$Arms=@('reference','rad','bald'),
+    [string]$Build = 'D:\chromium\src\out\BaldPerf',
+    [string]$Results = 'C:\Users\Administrator\bald-results\chromium-link'
+)
 $ErrorActionPreference='Stop'
 $env:LLDB_USE_NATIVE_PDB_READER='1'
 & uv python install 3.11.16
@@ -9,15 +13,13 @@ if ($LASTEXITCODE -or !$python) { throw 'Could not locate LLDB Python 3.11 runti
 $pythonDirectory = Split-Path $python
 $env:PATH = "$pythonDirectory;$env:PATH"
 $env:PYTHONHOME = $pythonDirectory
-$results='C:\Users\Administrator\bald-results\chromium-link'
-$build='D:\chromium\src\out\BaldPerf'
 foreach ($arm in $Arms) {
 $dll=if($arm -eq 'reference'){"$build\chrome.dll"}else{"$build\chrome-$arm-check.dll"}
 $hash=(Get-FileHash $dll).Hash
 $runtime="D:\bald-results\runtime-$arm-$($hash.Substring(0,12))"
 if (!(Test-Path "$runtime\chrome.exe")) { throw "Run the runtime probe for $arm first" }
 @'
-settings set target.debug-file-search-paths D:/chromium/src/out/BaldPerf
+settings set target.debug-file-search-paths "@BUILD@"
 settings set target.source-map D:/chromium/src D:/chromium/src
 target create "@RUNTIME@/chrome.exe"
 breakpoint set --file chrome_main.cc --line 152
@@ -26,7 +28,7 @@ thread backtrace
 frame variable --show-types params instance sandbox_info
 frame variable params.instance params.minimal_browser_mode params.sandbox_info.wrapped_ptr_ sandbox_info
 quit
-'@.Replace('@RUNTIME@',$runtime).Replace('@ARM@',$arm) | Set-Content "$results\lldb-$arm-live.txt" -Encoding ASCII
+'@.Replace('@RUNTIME@',$runtime).Replace('@ARM@',$arm).Replace('@BUILD@',$Build) | Set-Content "$results\lldb-$arm-live.txt" -Encoding ASCII
 & C:\bald-tools\llvm-22.1.8\bin\lldb.exe --batch -s "$results\lldb-$arm-live.txt" *> "$results\lldb-$arm-live.log"
 $code=$LASTEXITCODE
 "$arm LLDB live exit: $code"

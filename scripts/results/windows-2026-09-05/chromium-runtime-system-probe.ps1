@@ -1,26 +1,29 @@
 [CmdletBinding()]
 param(
     [ValidateSet('reference','rad','bald','lld','rad-large-pages')][string[]]$Arms = @('reference','rad','bald'),
-    [ValidateRange(1,600)][int]$WaitSeconds = 240
+    [ValidateRange(1,600)][int]$WaitSeconds = 240,
+    [string]$RuntimeScript = (Join-Path $PSScriptRoot 'chromium-runtime-probe.ps1'),
+    [string]$Build = 'D:\chromium\src\out\BaldPerf',
+    [string]$Results = 'C:\Users\Administrator\bald-results\chromium-link'
 )
 $ErrorActionPreference = 'Stop'
 $name = 'Bald-Chromium-Runtime-Probe'
 if (Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue) { throw 'Probe task already exists; inspect it before retrying' }
-$script = 'C:\Users\Administrator\validate-chrome-runtime.ps1'
-$wrapper = 'C:\Users\Administrator\validate-chrome-runtime-system.ps1'
+if (!(Test-Path $RuntimeScript)) { throw "Missing runtime probe: $RuntimeScript" }
+$wrapper = Join-Path $Results 'runtime-system-wrapper.ps1'
 @'
 $ErrorActionPreference = 'Stop'
 try {
-  & C:\Users\Administrator\validate-chrome-runtime.ps1 -Arms @(@ARMS@) *> C:\Users\Administrator\bald-results\chromium-link\runtime-system.log
-  'passed' | Set-Content C:\Users\Administrator\bald-results\chromium-link\runtime-system-status.txt
+  & '@SCRIPT@' -Arms @(@ARMS@) -Build '@BUILD@' -Results '@RESULTS@' *> '@RESULTS@\runtime-system.log'
+  'passed' | Set-Content '@RESULTS@\runtime-system-status.txt'
   exit 0
 } catch {
-  $_ | Out-String | Add-Content C:\Users\Administrator\bald-results\chromium-link\runtime-system.log
-  'failed' | Set-Content C:\Users\Administrator\bald-results\chromium-link\runtime-system-status.txt
+  $_ | Out-String | Add-Content '@RESULTS@\runtime-system.log'
+  'failed' | Set-Content '@RESULTS@\runtime-system-status.txt'
   exit 1
 }
-'@.Replace('@ARMS@', (($Arms | ForEach-Object { "'$_'" }) -join ',')) | Set-Content $wrapper -Encoding ASCII
-$action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File $wrapper"
+'@.Replace('@ARMS@', (($Arms | ForEach-Object { "'$_'" }) -join ',')).Replace('@SCRIPT@', $RuntimeScript.Replace("'", "''")).Replace('@BUILD@', $Build.Replace("'", "''")).Replace('@RESULTS@', $Results.Replace("'", "''")) | Set-Content $wrapper -Encoding ASCII
+$action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$wrapper`""
 $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
 Register-ScheduledTask -TaskName $name -Action $action -Principal $principal | Out-Null
 Start-ScheduledTask -TaskName $name
@@ -33,5 +36,5 @@ if ($state -eq 'Running') { throw 'Probe still running; inspect the task and log
 $info = Get-ScheduledTaskInfo -TaskName $name
 $info | Select-Object LastTaskResult,LastRunTime
 Unregister-ScheduledTask -TaskName $name -Confirm:$false
-Get-Content C:\Users\Administrator\bald-results\chromium-link\runtime-system.log -Tail 30
+Get-Content "$Results\runtime-system.log" -Tail 30
 if ($info.LastTaskResult -ne 0) { throw "Runtime task failed: $($info.LastTaskResult)" }
