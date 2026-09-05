@@ -1,8 +1,15 @@
+[CmdletBinding()]
+param(
+    [ValidateSet('reference','rad','bald')][string[]]$Arms = @('reference','rad','bald'),
+    [string]$RunTag = ([DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss'))
+)
 $ErrorActionPreference = 'Stop'
 $source = 'D:\chromium\src\out\BaldPerf'
 $results = 'C:\Users\Administrator\bald-results\chromium-link'
-foreach ($arm in @('reference','rad')) {
-    $runtime = "D:\bald-results\runtime-$arm"
+foreach ($arm in $Arms) {
+    $dll = if ($arm -eq 'reference') { "$source\chrome.dll" } else { "$source\chrome-$arm-check.dll" }
+    $hash = (Get-FileHash $dll -Algorithm SHA256).Hash
+    $runtime = "D:\bald-results\runtime-$arm-$($hash.Substring(0,12))"
     New-Item -ItemType Directory -Force $runtime | Out-Null
     Get-ChildItem $source -File | Where-Object { $_.Extension -in @('.dll','.exe','.pak','.bin','.dat','.manifest','.xml') -and $_.Name -notlike 'chrome*check*' -and $_.Name -notlike 'chrome-lld-repro*' -and $_.Name -ne 'chrome.dll' } | ForEach-Object {
         $target = Join-Path $runtime $_.Name
@@ -17,9 +24,8 @@ foreach ($arm in @('reference','rad')) {
             }
         }
     }
-    $dll = if ($arm -eq 'reference') { "$source\chrome.dll" } else { "$source\chrome-rad-check.dll" }
     if (!(Test-Path "$runtime\chrome.dll")) { New-Item -ItemType HardLink -Path "$runtime\chrome.dll" -Target $dll | Out-Null }
-    $args = @('--headless','--disable-gpu','--no-first-run','--no-default-browser-check',"--user-data-dir=D:\bald-results\profile-system-$arm",'--dump-dom','about:blank')
+    $args = @('--headless','--disable-gpu','--no-first-run','--no-default-browser-check',"--user-data-dir=D:\bald-results\profile-system-$arm-$RunTag",'--dump-dom','about:blank')
     if ((Get-FileHash "$runtime\chrome.dll").Hash -ne (Get-FileHash $dll).Hash) {
         throw "$arm runtime DLL is stale; use a fresh runtime directory"
     }
@@ -36,14 +42,18 @@ foreach ($arm in @('reference','rad')) {
     [void]$process.Start()
     $stdout = $process.StandardOutput.ReadToEndAsync()
     $stderr = $process.StandardError.ReadToEndAsync()
-    if (!$process.WaitForExit(60000)) {
+    $timedOut = !$process.WaitForExit(60000)
+    if ($timedOut) {
         & taskkill.exe /PID $process.Id /T /F | Out-Null
-        throw "$arm headless runtime timed out"
+        $process.WaitForExit()
     }
     [string]$dom = $stdout.Result
     [IO.File]::WriteAllText("$results\runtime-$arm.stdout.txt", $dom)
     [IO.File]::WriteAllText("$results\runtime-$arm.stderr.txt", $stderr.Result)
-    @{arm=$arm;exit_code=$process.ExitCode;dom=$dom;arguments=$args} | ConvertTo-Json | Set-Content "$results\runtime-$arm.json"
+    $record = @{arm=$arm;exit_code=$process.ExitCode;timed_out=$timedOut;dom=$dom;arguments=$args;runtime=$runtime;dll_sha256=$hash;run_tag=$RunTag}
+    $record | ConvertTo-Json | Set-Content "$results\runtime-$arm-$RunTag.json"
+    $record | ConvertTo-Json | Set-Content "$results\runtime-$arm.json"
+    if ($timedOut) { throw "$arm headless runtime timed out" }
     if ($process.ExitCode -ne 0) { throw "$arm exited with code $($process.ExitCode)" }
     if ($dom -notmatch '<html') { throw "$arm did not produce the expected DOM" }
     "$arm headless DOM check passed"

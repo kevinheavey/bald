@@ -1,3 +1,7 @@
+[CmdletBinding()]
+param(
+    [ValidateSet('reference','rad','bald')][string[]]$Arms = @('reference','rad','bald')
+)
 $ErrorActionPreference = 'Stop'
 $name = 'Bald-Chromium-Runtime-Probe'
 if (Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue) { throw 'Probe task already exists; inspect it before retrying' }
@@ -6,7 +10,7 @@ $wrapper = 'C:\Users\Administrator\validate-chrome-runtime-system.ps1'
 @'
 $ErrorActionPreference = 'Stop'
 try {
-  & C:\Users\Administrator\validate-chrome-runtime.ps1 *> C:\Users\Administrator\bald-results\chromium-link\runtime-system.log
+  & C:\Users\Administrator\validate-chrome-runtime.ps1 -Arms @(@ARMS@) *> C:\Users\Administrator\bald-results\chromium-link\runtime-system.log
   'passed' | Set-Content C:\Users\Administrator\bald-results\chromium-link\runtime-system-status.txt
   exit 0
 } catch {
@@ -14,7 +18,7 @@ try {
   'failed' | Set-Content C:\Users\Administrator\bald-results\chromium-link\runtime-system-status.txt
   exit 1
 }
-'@ | Set-Content $wrapper -Encoding ASCII
+'@.Replace('@ARMS@', (($Arms | ForEach-Object { "'$_'" }) -join ',')) | Set-Content $wrapper -Encoding ASCII
 $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File $wrapper"
 $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
 Register-ScheduledTask -TaskName $name -Action $action -Principal $principal | Out-Null
