@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('reference','rad','bald')][string[]]$Arms = @('reference','rad','bald')
+    [ValidateSet('reference','rad','bald','lld','rad-large-pages')][string[]]$Arms = @('reference','rad','bald'),
+    [ValidateRange(1,600)][int]$WaitSeconds = 240
 )
 $ErrorActionPreference = 'Stop'
 $name = 'Bald-Chromium-Runtime-Probe'
@@ -23,12 +24,14 @@ $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfil
 $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
 Register-ScheduledTask -TaskName $name -Action $action -Principal $principal | Out-Null
 Start-ScheduledTask -TaskName $name
-for ($i=0; $i -lt 45; $i++) {
+for ($i=0; $i -lt $WaitSeconds; $i++) {
   Start-Sleep -Seconds 1
   if ((Get-ScheduledTask -TaskName $name).State -ne 'Running') { break }
 }
 $state = (Get-ScheduledTask -TaskName $name).State
-if ($state -eq 'Running') { 'Probe still running; inspect the task and logs before retrying'; exit 0 }
-Get-ScheduledTaskInfo -TaskName $name | Select-Object LastTaskResult,LastRunTime
+if ($state -eq 'Running') { throw 'Probe still running; inspect the task and logs before retrying' }
+$info = Get-ScheduledTaskInfo -TaskName $name
+$info | Select-Object LastTaskResult,LastRunTime
 Unregister-ScheduledTask -TaskName $name -Confirm:$false
 Get-Content C:\Users\Administrator\bald-results\chromium-link\runtime-system.log -Tail 30
+if ($info.LastTaskResult -ne 0) { throw "Runtime task failed: $($info.LastTaskResult)" }

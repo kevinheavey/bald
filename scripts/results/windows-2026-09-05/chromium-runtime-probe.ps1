@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('reference','rad','bald')][string[]]$Arms = @('reference','rad','bald'),
+    [ValidateSet('reference','rad','bald','lld','rad-large-pages')][string[]]$Arms = @('reference','rad','bald'),
     [string]$RunTag = ([DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss'))
 )
 $ErrorActionPreference = 'Stop'
