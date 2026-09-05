@@ -1,0 +1,95 @@
+{
+  "status": "compatibility-probes-only; no performance comparison",
+  "chromium_revision": "775573f259685e606bca03d8e1fea309ec1c9f58",
+  "bald_revision": "f932bf925c9dbcf31e21d22c0e3cc1d0c14d0ffb",
+  "reference_build_succeeded": true,
+  "rad_exact_command_exit_code": 2,
+  "rad_exact_command_error": "/OPT: unknown option NOLLDTAILMERGE",
+  "rad_adapted_probe_exit_code": 0,
+  "rad_adapted_probe_changes": [
+    "Remove /OPT:NOLLDTAILMERGE",
+    "Add /rad_env_lib:no",
+    "Add /rad_time_stamp:1785646800",
+    "Use separate output paths"
+  ],
+  "validation": "LLVM read RAD image headers, load configuration and PDB stream directory. Both reference and RAD images passed headless DOM smoke tests with exit code zero under LocalSystem. PDB debugger parity, normal-user runtime behavior, and ignored switches remain unverified.",
+  "artifacts": [
+    {
+      "path": "D:\\chromium\\src\\out\\BaldPerf\\chrome.dll",
+      "sha256": "C4AE12D446EDD532F9960FADED3D4CA7836F5BA7935FE5A74B07F786E377E223",
+      "bytes": 459013120
+    },
+    {
+      "path": "D:\\chromium\\src\\out\\BaldPerf\\chrome.dll.pdb",
+      "sha256": "44DCF25239265532CC5C527EF05EB34DA2DE7D891175F22B1258B2372E90CAC2",
+      "bytes": 6807158784
+    },
+    {
+      "path": "D:\\chromium\\src\\out\\BaldPerf\\chrome-rad-check.dll",
+      "sha256": "E40851BDE8D006B6816E9599FEABEA736A3F4E1F901B9A8800EC817E663B8A2E",
+      "bytes": 477643290
+    },
+    {
+      "path": "D:\\chromium\\src\\out\\BaldPerf\\chrome-rad-check.dll.pdb",
+      "sha256": "D726B5208868787BC76A6B60A3D180524A4E10810E6861AC38CA8F1328FF7FC4",
+      "bytes": 6704381952
+    },
+    {
+      "path": "C:\\Users\\Administrator\\bald-results\\chromium-link\\chrome.dll.rsp",
+      "sha256": "CECE2930DE97F3D0F557F1E042F617C792C1D71003C8E20B1872EDF46A0673DF",
+      "bytes": 1658750
+    },
+    {
+      "path": "C:\\bald-tools\\radlink-0.9.28-alpha\\radlink.exe",
+      "sha256": "FE24C82E56961847F7ACCCC6D1D037B2DDC272C92D8D54C9BA468700DC48685F",
+      "bytes": 1377952
+    },
+    {
+      "path": "D:\\chromium\\src\\third_party\\llvm-build\\Release+Asserts\\bin\\lld-link.exe",
+      "sha256": "248C5D8351C3B8619A8A6315C3FD0CD7CF7F3F1D08CA4D70204BA54D42A57CDD",
+      "bytes": 75172352
+    }
+  ],
+  "reproduction": {
+    "path": "D:\\bald-results\\chrome-link-repro.tar",
+    "bytes": 19981495296,
+    "sha256": "120907E4B3C2EF99AD08F485C90FE9337EBC760BA9338C263E69852397DEB272",
+    "method": "Successful isolated LLD replay with /reproduce, retaining all resolved input files"
+  },
+  "bald_exact_command_exit_code": 1,
+  "bald_exact_command_error": "--color-diagnostics is not implemented: Bald emits plain-text diagnostics",
+  "runtime_smoke_tests": {
+    "context": "LocalSystem via temporary scheduled task, removed after completion",
+    "reason": "DPAPI initialization is denied in the SSH key-authenticated context, including for the reference LLD image",
+    "runs": [
+      {
+        "dom": "<html><head></head><body></body></html>\r\n",
+        "arguments": [
+          "--headless",
+          "--disable-gpu",
+          "--no-first-run",
+          "--no-default-browser-check",
+          "--user-data-dir=D:\\bald-results\\profile-system-reference",
+          "--dump-dom",
+          "about:blank"
+        ],
+        "arm": "reference",
+        "exit_code": 0
+      },
+      {
+        "dom": "<html><head></head><body></body></html>\r\n",
+        "arguments": [
+          "--headless",
+          "--disable-gpu",
+          "--no-first-run",
+          "--no-default-browser-check",
+          "--user-data-dir=D:\\bald-results\\profile-system-rad",
+          "--dump-dom",
+          "about:blank"
+        ],
+        "arm": "rad",
+        "exit_code": 0
+      }
+    ]
+  }
+}
