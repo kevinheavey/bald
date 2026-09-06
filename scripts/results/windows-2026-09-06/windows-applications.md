@@ -1,5 +1,9 @@
 # Native Windows application comparisons
 
+For the current result, see the [Godot win and counterbalanced comparison](windows-applications-875e7bcc.md).
+This historical report used the earlier cyclic execution order; the new report
+balances both run position and preceding linker.
+
 The [complete comparison](windows-applications-5dd09e88-comparison.json) tests
 Bald commit `5dd09e8869a4c7e88e2153f04a7da599abbf3179`, RAD 0.9.28-alpha
 (ordinary and large pages), and LLD 22.1.8 on the same Ryzen 7950X Windows server.

@@ -1,5 +1,9 @@
 # Windows performance update — 2026-09-06
 
+For the current result, see the [Godot win and counterbalanced comparison](windows-applications-875e7bcc.md).
+This historical report used the earlier cyclic execution order; the new report
+balances both run position and preceding linker.
+
 Bald `95b460fcacb4e68f49a184b661c6bd9a61d13cbd` beats ordinary RAD on SQLite
 and ripgrep in this completed comparison. Godot remains **6.11% slower than
 ordinary RAD**. The changes improve Godot over the previous Bald revision in a

@@ -1,9 +1,9 @@
 # Windows optimization checkpoint — 2026-09-06
 
 This earlier implementation checkpoint is superseded by the
-[completed comparison and paired validation](windows-applications-95b460fc.md).
-The current result confirms SQLite and ripgrep wins; Godot still trails ordinary
-RAD. The diagnostic measurements below are retained as historical observations.
+[completed counterbalanced comparison](windows-applications-875e7bcc.md).
+The current result confirms wins against ordinary RAD on Godot, ripgrep and
+SQLite. The diagnostic measurements below remain historical observations.
 
 ## Earlier application-validated diagnostic comparison
 
