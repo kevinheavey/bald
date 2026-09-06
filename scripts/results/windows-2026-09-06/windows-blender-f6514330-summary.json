@@ -1,0 +1,1356 @@
+{
+  "head": "f6514330983f891bd857d25d347f15a63ee78e3d",
+  "rounds": 8,
+  "complete": true,
+  "started_utc": "2026-09-06T19:14:12.125668+00:00",
+  "finished_utc": "2026-09-06T19:23:23.939267+00:00",
+  "host": {
+    "platform": "Windows-2025Server-10.0.26100-SP0",
+    "processor": "AMD64 Family 25 Model 97 Stepping 2, AuthenticAMD",
+    "logical_cpus": 32
+  },
+  "tool_versions": {
+    "bald": "bald 0.1.0",
+    "rad": "",
+    "rad-large-pages": "",
+    "lld": "LLD 22.1.8 (https://github.com/llvm/llvm-project ca7933e47d3a3451d81e72ac174dcb5aa28b59d1)"
+  },
+  "schema": "bald.windows-application-summary.v1",
+  "run_id": "blender-f6514330",
+  "raw_report_sha256": "b2a818f8597b2548b51a522273d58176d8e4580e14fbb07792e8ce88d0da0d3a",
+  "tools": [
+    {
+      "name": "lld-link.exe",
+      "bytes": 71456768,
+      "sha256": "72de1900946337aba56616b14713a2efa293ecdf54b945a9d7d0f6676c3b9ecd"
+    },
+    {
+      "name": "lldb.exe",
+      "bytes": 575488,
+      "sha256": "414b5463e2d2be0a72dd6e219a6f36925857e38b2712109162ccbebc1027d669"
+    },
+    {
+      "name": "radlink.exe",
+      "bytes": 1377952,
+      "sha256": "fe24c82e56961847f7acccc6d1d037b2ddc272c92d8d54c9ba468700dc48685f"
+    },
+    {
+      "name": "bald.exe",
+      "bytes": 9809920,
+      "sha256": "2b9ed69e17cbb0fbb2da6dbe2dc0291cabc4ff15c2d581f47a83ab26c8f7eef7"
+    }
+  ],
+  "scripts": [
+    {
+      "name": "bench-windows-apps.py",
+      "sha256": "b0bfc054a0c3d9b8b5fc348de077ad0259ff697d987ab8b7aa69bb9290f5a825"
+    },
+    {
+      "name": "windows_app_common.py",
+      "sha256": "63639d2784e6be92da0b3d9db34914c771bb9be8dadb9763d95e3ba40ad71f63"
+    },
+    {
+      "name": "probe-windows-app.py",
+      "sha256": "c0baf91c9fd183cdc0c3cd4185382ab4a58343c51cd11559e030a7b9062228e0"
+    },
+    {
+      "name": "bench-chromium-windows.py",
+      "sha256": "10171dc2d6199f114530453b80b39172552e9c29746410c1b5da4b7690a69590"
+    }
+  ],
+  "workloads": {
+    "blender": {
+      "source": {
+        "url": "https://projects.blender.org/blender/blender.git",
+        "tag": "v4.5.3",
+        "revision": "67807e1800cc48cc7bff3c793525e1179a4d64ca",
+        "windows_dependencies": "a5426d2cc41dddeaea3dfa150c24798e02f757fc"
+      },
+      "configuration": {
+        "architecture": "x86_64",
+        "lto": false,
+        "debug": "full PDB",
+        "gc": true,
+        "icf": true,
+        "incremental": false
+      },
+      "input_content_sha256": "e20c73e94c98c992ff7a4fff270872b2e5f913f822791b2d70e8b04f8326695c",
+      "input_count": 6284,
+      "order_design": "position-and-predecessor-balanced-eight-round-blocks",
+      "execution_order": [
+        [
+          "rad",
+          "rad-large-pages",
+          "lld",
+          "bald"
+        ],
+        [
+          "bald",
+          "rad",
+          "rad-large-pages",
+          "lld"
+        ],
+        [
+          "lld",
+          "bald",
+          "rad",
+          "rad-large-pages"
+        ],
+        [
+          "rad-large-pages",
+          "bald",
+          "lld",
+          "rad"
+        ],
+        [
+          "rad",
+          "lld",
+          "bald",
+          "rad-large-pages"
+        ],
+        [
+          "rad-large-pages",
+          "rad",
+          "bald",
+          "lld"
+        ],
+        [
+          "lld",
+          "rad-large-pages",
+          "rad",
+          "bald"
+        ],
+        [
+          "bald",
+          "rad-large-pages",
+          "lld",
+          "rad"
+        ],
+        [
+          "rad",
+          "lld",
+          "rad-large-pages",
+          "bald"
+        ]
+      ],
+      "summary": {
+        "bald": {
+          "eligible": true,
+          "validated_rounds": 8,
+          "median_seconds": 2.311849550000261
+        },
+        "rad": {
+          "eligible": true,
+          "validated_rounds": 8,
+          "median_seconds": 2.4686870000005,
+          "paired_competitor_over_bald": 1.0491053879797083,
+          "paired_ratio_bootstrap_95_percent": [
+            1.0112617514639075,
+            1.1235655696819857
+          ]
+        },
+        "rad-large-pages": {
+          "eligible": true,
+          "validated_rounds": 8,
+          "median_seconds": 3.7422225999998773,
+          "paired_competitor_over_bald": 1.6141075349220728,
+          "paired_ratio_bootstrap_95_percent": [
+            1.0389544814235478,
+            2.0166902530792505
+          ]
+        },
+        "lld": {
+          "eligible": true,
+          "validated_rounds": 8,
+          "median_seconds": 3.3643418499996187,
+          "paired_competitor_over_bald": 1.4545330419151268,
+          "paired_ratio_bootstrap_95_percent": [
+            1.3928593794011765,
+            1.531529445929048
+          ]
+        }
+      },
+      "samples": [
+        {
+          "arm": "rad",
+          "round": -1,
+          "seconds": 2.407969399999274,
+          "exit_code": 0,
+          "validation_passed": true,
+          "debug_validation_passed": true,
+          "pre_sample_cpu_percent": [
+            0.68359375,
+            0.244140625
+          ],
+          "artifacts": [
+            {
+              "kind": "exe",
+              "bytes": 115414016,
+              "sha256": "9e4280cc16c1cdf2ab6b0b3433bda863fbd777e2bdeca35314166bb584931217"
+            },
+            {
+              "kind": "pdb",
+              "bytes": 1001136128,
+              "sha256": "33581d797ed34b03ef2c71bc2fcf65ad74394307a14bbd77a9ca47aeedda47d1"
+            },
+            {
+              "kind": "manifest",
+              "bytes": 1574,
+              "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+            }
+          ],
+          "runtime_support_files": 511
+        },
+        {
+          "arm": "rad-large-pages",
+          "round": -1,
+          "seconds": 6.580119000002014,
+          "exit_code": 0,
+          "validation_passed": true,
+          "debug_validation_passed": true,
+          "pre_sample_cpu_percent": [
+            0.5859375,
+            0.09765625
+          ],
+          "artifacts": [
+            {
+              "kind": "exe",
+              "bytes": 115414016,
+              "sha256": "ba0fc47027e0c88510754c6b53f3bcc30f6c5aceed7a49285337355cc50cdb4c"
+            },
+            {
+              "kind": "pdb",
+              "bytes": 1001136128,
+              "sha256": "4d0e905b05ea5c2aecd1005fd3e282e55b750ea47a1bc04918fdd61af7700699"
+            },
+            {
+              "kind": "manifest",
+              "bytes": 1574,
+              "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+            }
+          ],
+          "runtime_support_files": 511
+        },
+        {
+          "arm": "lld",
+          "round": -1,
+          "seconds": 3.354976099999476,
+          "exit_code": 0,
+          "validation_passed": true,
+          "debug_validation_passed": true,
+          "pre_sample_cpu_percent": [
+            0.146484375,
+            0.0
+          ],
+          "artifacts": [
+            {
+              "kind": "exe",
+              "bytes": 113405952,
+              "sha256": "56c3d12dd347e1d57ad8a3fbe996ad41e842536714956d3932bf80135b802c9b"
+            },
+            {
+              "kind": "pdb",
+              "bytes": 1014833152,
+              "sha256": "5ed4a21ea526cdcda3bfd8f305a33c63eb5ea3ea161a9881986c5ce1978f186c"
+            },
+            {
+              "kind": "lib",
+              "bytes": 3300,
+              "sha256": "44e32e9e226750784e55aea076182ff77145ff3020d097fd83b94a713859c2c2"
+            },
+            {
+              "kind": "manifest",
+              "bytes": 1574,
+              "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+            }
+          ],
+          "runtime_support_files": 511
+        },
+        {
+          "arm": "bald",
+          "round": -1,
+          "seconds": 2.3240822999978263,
+          "exit_code": 0,
+          "validation_passed": true,
+          "debug_validation_passed": true,
+          "pre_sample_cpu_percent": [
+            0.09765625,
+            0.0
+          ],
+          "artifacts": [
+            {
+              "kind": "exe",
+              "bytes": 113793024,
+              "sha256": "1fff640ffd4d693c16b62068a2f20a09539b4378d0da084157c1418505d86b61"
+            },
+            {
+              "kind": "pdb",
+              "bytes": 1151643648,
+              "sha256": "831679e5ad16b59c1865938d6b509ca9734a4d11d105ecdb3056c453d7851be9"
+            },
+            {
+              "kind": "lib",
+              "bytes": 1724,
+              "sha256": "a0f57ebadf7a25d2fee05cfa820d0f4bb4b32172af8b56db475be8bff09e2471"
+            },
+            {
+              "kind": "manifest",
+              "bytes": 1574,
+              "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+            }
+          ],
+          "runtime_support_files": 511
+        },
+        {
+          "arm": "bald",
+          "round": 0,
+          "seconds": 2.2051959999989776,
+          "exit_code": 0,
+          "validation_passed": true,
+          "debug_validation_passed": true,
+          "pre_sample_cpu_percent": [
+            0.048828125,
+            0.048828125
+          ],
+          "artifacts": [
+            {
+              "kind": "exe",
+              "bytes": 113793024,
+              "sha256": "46dc4c40330853aa30fd8e07e20aaadd9d4eb00fdd7d605532b187497128ad8f"
+            },
+            {
+              "kind": "pdb",
+              "bytes": 1151643648,
+              "sha256": "831679e5ad16b59c1865938d6b509ca9734a4d11d105ecdb3056c453d7851be9"
+            },
+            {
+              "kind": "lib",
+              "bytes": 1724,
+              "sha256": "a0f57ebadf7a25d2fee05cfa820d0f4bb4b32172af8b56db475be8bff09e2471"
+            },
+            {
+              "kind": "manifest",
+              "bytes": 1574,
+              "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+            }
+          ],
+          "runtime_support_files": 511
+        },
+        {
+          "arm": "rad",
+          "round": 0,
+          "seconds": 2.4776822999992874,
+          "exit_code": 0,
+          "validation_passed": true,
+          "debug_validation_passed": true,
+          "pre_sample_cpu_percent": [
+            0.14563106796116054,
+            0.0
+          ],
+          "artifacts": [
+            {
+              "kind": "exe",
+              "bytes": 115414016,
+              "sha256": "5398e20dac038d201739440aefd57579f0c87fe2602509395a83fdf66501ca5b"
+            },
+            {
+              "kind": "pdb",
+              "bytes": 1001136128,
+              "sha256": "ba683a0ec193d66e2c599f322ecd6ca10844ae576a5f266925e6a6e82958be5d"
+            },
+            {
+              "kind": "manifest",
+              "bytes": 1574,
+              "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+            }
+          ],
+          "runtime_support_files": 511
+        },
+        {
+          "arm": "rad-large-pages",
+          "round": 0,
+          "seconds": 5.225994600001286,
+          "exit_code": 0,
+          "validation_passed": true,
+          "debug_validation_passed": true,
+          "pre_sample_cpu_percent": [
+            0.048828125,
+            0.146484375
+          ],
+          "artifacts": [
+            {
+              "kind": "exe",
+              "bytes": 115414016,
+              "sha256": "1afb2e5d5d1e2027bfeb76368dfbaa28225e9770c8e9aa8aa9b5a5992d8a794c"
+            },
+            {
+              "kind": "pdb",
+              "bytes": 1001136128,
+              "sha256": "20ded7a4bc91e8caff84533245b271d7b41284b04e520f6c5a6c2abba3047e11"
+            },
+            {
+              "kind": "manifest",
+              "bytes": 1574,
+              "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+            }
+          ],
+          "runtime_support_files": 511
+        },
+        {
+          "arm": "lld",
+          "round": 0,
+          "seconds": 3.3639762999991945,
+          "exit_code": 0,
+          "validation_passed": true,
+          "debug_validation_passed": true,
+          "pre_sample_cpu_percent": [
+            0.146484375,
+            0.0
+          ],
+          "artifacts": [
+            {
+              "kind": "exe",
+              "bytes": 113405952,
+              "sha256": "d49aa4243fa24440ab9943f8d6e7dbfecfbac27913457d01512734685dd5ba6e"
+            },
+            {
+              "kind": "pdb",
+              "bytes": 1014833152,
+              "sha256": "c8ee6eb42667d043da1f412bf9d665a30eb5901b69d3dc898e641f69fdad96e5"
+            },
+            {
+              "kind": "lib",
+              "bytes": 3300,
+              "sha256": "44e32e9e226750784e55aea076182ff77145ff3020d097fd83b94a713859c2c2"
+            },
+            {
+              "kind": "manifest",
+              "bytes": 1574,
+              "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+            }
+          ],
+          "runtime_support_files": 511
+        },
+        {
+          "arm": "lld",
+          "round": 1,
+          "seconds": 3.3451819000001706,
+          "exit_code": 0,
+          "validation_passed": true,
+          "debug_validation_passed": true,
+          "pre_sample_cpu_percent": [
+            0.04856726566294656,
+            0.0
+          ],
+          "artifacts": [
+            {
+              "kind": "exe",
+              "bytes": 113405952,
+              "sha256": "fba35feeffc3c1fd7bd58267946610f2cdec482aa161f58c29139850d83f2250"
+            },
+            {
+              "kind": "pdb",
+              "bytes": 1014833152,
+              "sha256": "2e8597c508dc3d43ee615622ce2ca1ecc89a718b4936491a903d0b975c60dce4"
+            },
+            {
+              "kind": "lib",
+              "bytes": 3300,
+              "sha256": "44e32e9e226750784e55aea076182ff77145ff3020d097fd83b94a713859c2c2"
+            },
+            {
+              "kind": "manifest",
+              "bytes": 1574,
+              "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+            }
+          ],
+          "runtime_support_files": 511
+        },
+        {
+          "arm": "bald",
+          "round": 1,
+          "seconds": 2.4016651999991154,
+          "exit_code": 0,
+          "validation_passed": true,
+          "debug_validation_passed": true,
+          "pre_sample_cpu_percent": [
+            0.048828125,
+            0.0
+          ],
+          "artifacts": [
+            {
+              "kind": "exe",
+              "bytes": 113793024,
+              "sha256": "98ef8693727eef1fffc019623dc2955e4fefd1e8749c3212f347e2ba260ddc67"
+            },
+            {
+              "kind": "pdb",
+              "bytes": 1151643648,
+              "sha256": "831679e5ad16b59c1865938d6b509ca9734a4d11d105ecdb3056c453d7851be9"
+            },
+            {
+              "kind": "lib",
+              "bytes": 1724,
+              "sha256": "a0f57ebadf7a25d2fee05cfa820d0f4bb4b32172af8b56db475be8bff09e2471"
+            },
+            {
+              "kind": "manifest",
+              "bytes": 1574,
+              "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+            }
+          ],
+          "runtime_support_files": 511
+        },
+        {
+          "arm": "rad",
+          "round": 1,
+          "seconds": 2.469230200000311,
+          "exit_code": 0,
+          "validation_passed": true,
+          "debug_validation_passed": true,
+          "pre_sample_cpu_percent": [
+            0.048828125,
+            0.0
+          ],
+          "artifacts": [
+            {
+              "kind": "exe",
+              "bytes": 115414016,
+              "sha256": "e175e991833f8e0bc3bf83112a757a38f82a4a326f3070b1b0e47ce4e54e9de5"
+            },
+            {
+              "kind": "pdb",
+              "bytes": 1001136128,
+              "sha256": "3eda794b4a1e0159f152c11fe98b21cb6b892e113a66ea927c3472bb2d79e084"
+            },
+            {
+              "kind": "manifest",
+              "bytes": 1574,
+              "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+            }
+          ],
+          "runtime_support_files": 511
+        },
+        {
+          "arm": "rad-large-pages",
+          "round": 1,
+          "seconds": 4.843414799997845,
+          "exit_code": 0,
+          "validation_passed": true,
+          "debug_validation_passed": true,
+          "pre_sample_cpu_percent": [
+            0.29296875,
+            0.048828125
+          ],
+          "artifacts": [
+            {
+              "kind": "exe",
+              "bytes": 115414016,
+              "sha256": "8c83ebcd6fd20769767fed9cad4e9fee5ba7afd681ea20def5f92ca5fe365931"
+            },
+            {
+              "kind": "pdb",
+              "bytes": 1001136128,
+              "sha256": "48337f7ee1adf9a23d8691e7496d18741e1d0480ff1b5d3d7b93bf69e7db5b45"
+            },
+            {
+              "kind": "manifest",
+              "bytes": 1574,
+              "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+            }
+          ],
+          "runtime_support_files": 511
+        },
+        {
+          "arm": "rad-large-pages",
+          "round": 2,
+          "seconds": 2.524102600000333,
+          "exit_code": 0,
+          "validation_passed": true,
+          "debug_validation_passed": true,
+          "pre_sample_cpu_percent": [
+            0.048828125,
+            0.146484375
+          ],
+          "artifacts": [
+            {
+              "kind": "exe",
+              "bytes": 115414016,
+              "sha256": "d9e92691db5b273b08d019ac27b2679daaeabf4269533bef790073a1e3a64e70"
+            },
+            {
+              "kind": "pdb",
+              "bytes": 1001136128,
+              "sha256": "26fc0cae9af5bf9840951ed0e46a647b1e819cc3282822582c7684436bd8fa75"
+            },
+            {
+              "kind": "manifest",
+              "bytes": 1574,
+              "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+            }
+          ],
+          "runtime_support_files": 511
+        },
+        {
+          "arm": "bald",
+          "round": 2,
+          "seconds": 2.1969590000007884,
+          "exit_code": 0,
+          "validation_passed": true,
+          "debug_validation_passed": true,
+          "pre_sample_cpu_percent": [
+            0.537109375,
+            0.0
+          ],
+          "artifacts": [
+            {
+              "kind": "exe",
+              "bytes": 113793024,
+              "sha256": "c462c962d228487861f8c3b01f20dfdd59eff8fc4217d947d18cb6bdb0ac0bd7"
+            },
+            {
+              "kind": "pdb",
+              "bytes": 1151643648,
+              "sha256": "831679e5ad16b59c1865938d6b509ca9734a4d11d105ecdb3056c453d7851be9"
+            },
+            {
+              "kind": "lib",
+              "bytes": 1724,
+              "sha256": "a0f57ebadf7a25d2fee05cfa820d0f4bb4b32172af8b56db475be8bff09e2471"
+            },
+            {
+              "kind": "manifest",
+              "bytes": 1574,
+              "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+            }
+          ],
+          "runtime_support_files": 511
+        },
+        {
+          "arm": "lld",
+          "round": 2,
+          "seconds": 3.364707400000043,
+          "exit_code": 0,
+          "validation_passed": true,
+          "debug_validation_passed": true,
+          "pre_sample_cpu_percent": [
+            0.29296875,
+            0.0
+          ],
+          "artifacts": [
+            {
+              "kind": "exe",
+              "bytes": 113405952,
+              "sha256": "064d0c88e69722bdd9773263319fd1958ca3b90c2a6b4a312396aa0a2962341c"
+            },
+            {
+              "kind": "pdb",
+              "bytes": 1014833152,
+              "sha256": "4f110c69058d9c188f3c97002aed2bd19ede8ee1f3bda43ea2627a8d91b33019"
+            },
+            {
+              "kind": "lib",
+              "bytes": 3300,
+              "sha256": "44e32e9e226750784e55aea076182ff77145ff3020d097fd83b94a713859c2c2"
+            },
+            {
+              "kind": "manifest",
+              "bytes": 1574,
+              "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+            }
+          ],
+          "runtime_support_files": 511
+        },
+        {
+          "arm": "rad",
+          "round": 2,
+          "seconds": 2.4681438000006892,
+          "exit_code": 0,
+          "validation_passed": true,
+          "debug_validation_passed": true,
+          "pre_sample_cpu_percent": [
+            0.341796875,
+            0.0
+          ],
+          "artifacts": [
+            {
+              "kind": "exe",
+              "bytes": 115414016,
+              "sha256": "c26dcd67744d6d5e03762fca8917b9a99ac875e7968dadbf0465ceeda47a5825"
+            },
+            {
+              "kind": "pdb",
+              "bytes": 1001136128,
+              "sha256": "6b85e8407d5793388d0d73a170dbf45785210e2a468b2b47497e870230bfdb3a"
+            },
+            {
+              "kind": "manifest",
+              "bytes": 1574,
+              "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+            }
+          ],
+          "runtime_support_files": 511
+        },
+        {
+          "arm": "rad",
+          "round": 3,
+          "seconds": 2.4860325000008743,
+          "exit_code": 0,
+          "validation_passed": true,
+          "debug_validation_passed": true,
+          "pre_sample_cpu_percent": [
+            0.29296875,
+            0.09765625
+          ],
+          "artifacts": [
+            {
+              "kind": "exe",
+              "bytes": 115414016,
+              "sha256": "567ce442f57f7d03fbc06a22be9ab58b1cc0963bb9fc23683a960c51868c38b2"
+            },
+            {
+              "kind": "pdb",
+              "bytes": 1001136128,
+              "sha256": "84abd952820bb23d810540e411796bb168fe307feac0527272e171a89e2030b8"
+            },
+            {
+              "kind": "manifest",
+              "bytes": 1574,
+              "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+            }
+          ],
+          "runtime_support_files": 511
+        },
+        {
+          "arm": "lld",
+          "round": 3,
+          "seconds": 3.3749447999980475,
+          "exit_code": 0,
+          "validation_passed": true,
+          "debug_validation_passed": true,
+          "pre_sample_cpu_percent": [
+            0.09765625,
+            0.0
+          ],
+          "artifacts": [
+            {
+              "kind": "exe",
+              "bytes": 113405952,
+              "sha256": "9d7fdfbd788fae65268366302993712a28d25dbb10d90214b5cee99e27190a3c"
+            },
+            {
+              "kind": "pdb",
+              "bytes": 1014833152,
+              "sha256": "677be089c166beb1da8257e740e27a8cff4321986d0bdbb0183b9f091784ad48"
+            },
+            {
+              "kind": "lib",
+              "bytes": 3300,
+              "sha256": "44e32e9e226750784e55aea076182ff77145ff3020d097fd83b94a713859c2c2"
+            },
+            {
+              "kind": "manifest",
+              "bytes": 1574,
+              "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+            }
+          ],
+          "runtime_support_files": 511
+        },
+        {
+          "arm": "bald",
+          "round": 3,
+          "seconds": 4.334606500000518,
+          "exit_code": 0,
+          "validation_passed": true,
+          "debug_validation_passed": true,
+          "pre_sample_cpu_percent": [
+            0.146484375,
+            0.634765625
+          ],
+          "artifacts": [
+            {
+              "kind": "exe",
+              "bytes": 113793024,
+              "sha256": "e2f24171876e7d327e7c59bbc09d2984cfd6b2c85897070f46bbb5ffe6c869e2"
+            },
+            {
+              "kind": "pdb",
+              "bytes": 1151643648,
+              "sha256": "831679e5ad16b59c1865938d6b509ca9734a4d11d105ecdb3056c453d7851be9"
+            },
+            {
+              "kind": "lib",
+              "bytes": 1724,
+              "sha256": "a0f57ebadf7a25d2fee05cfa820d0f4bb4b32172af8b56db475be8bff09e2471"
+            },
+            {
+              "kind": "manifest",
+              "bytes": 1574,
+              "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+            }
+          ],
+          "runtime_support_files": 511
+        },
+        {
+          "arm": "rad-large-pages",
+          "round": 3,
+          "seconds": 3.4220403999970586,
+          "exit_code": 0,
+          "validation_passed": true,
+          "debug_validation_passed": true,
+          "pre_sample_cpu_percent": [
+            0.48828125,
+            0.244140625
+          ],
+          "artifacts": [
+            {
+              "kind": "exe",
+              "bytes": 115414016,
+              "sha256": "540b4758d0b79983147118b7e07a9ca9786f203795ae8e1d17d8087d01b740a1"
+            },
+            {
+              "kind": "pdb",
+              "bytes": 1001136128,
+              "sha256": "e1b989e5d02f91e702bc2bd6f92e9016c6d498b5b10a3db035fba54ae66fc70f"
+            },
+            {
+              "kind": "manifest",
+              "bytes": 1574,
+              "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+            }
+          ],
+          "runtime_support_files": 511
+        },
+        {
+          "arm": "rad-large-pages",
+          "round": 4,
+          "seconds": 2.46646889999829,
+          "exit_code": 0,
+          "validation_passed": true,
+          "debug_validation_passed": true,
+          "pre_sample_cpu_percent": [
+            0.048828125,
+            0.0
+          ],
+          "artifacts": [
+            {
+              "kind": "exe",
+              "bytes": 115414016,
+              "sha256": "4129dc9ad48a9025962794dda6fa448bb424107309675a2e92bd5b6c6c73c592"
+            },
+            {
+              "kind": "pdb",
+              "bytes": 1001136128,
+              "sha256": "8bc1fc97e829d34169f48ad0f604944833a89773aecc969bb3f058e98c3854cc"
+            },
+            {
+              "kind": "manifest",
+              "bytes": 1574,
+              "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+            }
+          ],
+          "runtime_support_files": 511
+        },
+        {
+          "arm": "rad",
+          "round": 4,
+          "seconds": 2.4007266000007803,
+          "exit_code": 0,
+          "validation_passed": true,
+          "debug_validation_passed": true,
+          "pre_sample_cpu_percent": [
+            0.146484375,
+            0.0
+          ],
+          "artifacts": [
+            {
+              "kind": "exe",
+              "bytes": 115414016,
+              "sha256": "0f52f5e2f9c6dc56177a7f64e40546205161a80cb37958e6ffdf25e9788cbdab"
+            },
+            {
+              "kind": "pdb",
+              "bytes": 1001136128,
+              "sha256": "92cda759970197fdd541f3866e07688e230a5f9cf87a5666ea4d73b4a1fef053"
+            },
+            {
+              "kind": "manifest",
+              "bytes": 1574,
+              "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+            }
+          ],
+          "runtime_support_files": 511
+        },
+        {
+          "arm": "bald",
+          "round": 4,
+          "seconds": 2.373991300002672,
+          "exit_code": 0,
+          "validation_passed": true,
+          "debug_validation_passed": true,
+          "pre_sample_cpu_percent": [
+            0.29296875,
+            0.0
+          ],
+          "artifacts": [
+            {
+              "kind": "exe",
+              "bytes": 113793024,
+              "sha256": "9aff77e1d3d801c14ce1e9abcdcc31d41eddf5eeabb858a764acbd22f49ca4e6"
+            },
+            {
+              "kind": "pdb",
+              "bytes": 1151643648,
+              "sha256": "831679e5ad16b59c1865938d6b509ca9734a4d11d105ecdb3056c453d7851be9"
+            },
+            {
+              "kind": "lib",
+              "bytes": 1724,
+              "sha256": "a0f57ebadf7a25d2fee05cfa820d0f4bb4b32172af8b56db475be8bff09e2471"
+            },
+            {
+              "kind": "manifest",
+              "bytes": 1574,
+              "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+            }
+          ],
+          "runtime_support_files": 511
+        },
+        {
+          "arm": "lld",
+          "round": 4,
+          "seconds": 3.3671340999972017,
+          "exit_code": 0,
+          "validation_passed": true,
+          "debug_validation_passed": true,
+          "pre_sample_cpu_percent": [
+            0.19267822736031004,
+            0.04945598417408492
+          ],
+          "artifacts": [
+            {
+              "kind": "exe",
+              "bytes": 113405952,
+              "sha256": "f47f64e293504dc9b3e84d386dc301cf8b697c791b7dbca1d8c57480e35f5a9e"
+            },
+            {
+              "kind": "pdb",
+              "bytes": 1014833152,
+              "sha256": "a357c1ec9eadbc2bf64856f58248722fa5b519d2916572a8b80a153fc3ee3829"
+            },
+            {
+              "kind": "lib",
+              "bytes": 3300,
+              "sha256": "44e32e9e226750784e55aea076182ff77145ff3020d097fd83b94a713859c2c2"
+            },
+            {
+              "kind": "manifest",
+              "bytes": 1574,
+              "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+            }
+          ],
+          "runtime_support_files": 511
+        },
+        {
+          "arm": "lld",
+          "round": 5,
+          "seconds": 3.3556915999979537,
+          "exit_code": 0,
+          "validation_passed": true,
+          "debug_validation_passed": true,
+          "pre_sample_cpu_percent": [
+            0.09765625,
+            0.0
+          ],
+          "artifacts": [
+            {
+              "kind": "exe",
+              "bytes": 113405952,
+              "sha256": "71419bf8a40f7dc02b961858e4746327b464cf006f632bcf14b204e6cb5cb417"
+            },
+            {
+              "kind": "pdb",
+              "bytes": 1014833152,
+              "sha256": "b4f5c978bc18eafb3bd75136c97760f9242c28604881c6b39a35f39c25a0e496"
+            },
+            {
+              "kind": "lib",
+              "bytes": 3300,
+              "sha256": "44e32e9e226750784e55aea076182ff77145ff3020d097fd83b94a713859c2c2"
+            },
+            {
+              "kind": "manifest",
+              "bytes": 1574,
+              "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+            }
+          ],
+          "runtime_support_files": 511
+        },
+        {
+          "arm": "rad-large-pages",
+          "round": 5,
+          "seconds": 3.965719200001331,
+          "exit_code": 0,
+          "validation_passed": true,
+          "debug_validation_passed": true,
+          "pre_sample_cpu_percent": [
+            0.1953125,
+            0.048828125
+          ],
+          "artifacts": [
+            {
+              "kind": "exe",
+              "bytes": 115414016,
+              "sha256": "490a6a3819ab8307a0de58c3b64b3fb776fc38b6ca565cec0cffbb22d0980c64"
+            },
+            {
+              "kind": "pdb",
+              "bytes": 1001136128,
+              "sha256": "641ba9fd1c3b55e008967c0935114a10f0907412e3fe7e6468dab02d6cfe19dc"
+            },
+            {
+              "kind": "manifest",
+              "bytes": 1574,
+              "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+            }
+          ],
+          "runtime_support_files": 511
+        },
+        {
+          "arm": "rad",
+          "round": 5,
+          "seconds": 2.4278536000019812,
+          "exit_code": 0,
+          "validation_passed": true,
+          "debug_validation_passed": true,
+          "pre_sample_cpu_percent": [
+            0.0,
+            0.0
+          ],
+          "artifacts": [
+            {
+              "kind": "exe",
+              "bytes": 115414016,
+              "sha256": "adb90509d285e2070856b4906b617340e5ef89512d5083e82622f1a1ca068a94"
+            },
+            {
+              "kind": "pdb",
+              "bytes": 1001136128,
+              "sha256": "ef82301549bf9821a1e07f6e05d5b2e467194b5fa465b035426b894e2f544a46"
+            },
+            {
+              "kind": "manifest",
+              "bytes": 1574,
+              "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+            }
+          ],
+          "runtime_support_files": 511
+        },
+        {
+          "arm": "bald",
+          "round": 5,
+          "seconds": 2.383053200002905,
+          "exit_code": 0,
+          "validation_passed": true,
+          "debug_validation_passed": true,
+          "pre_sample_cpu_percent": [
+            0.0,
+            0.048828125
+          ],
+          "artifacts": [
+            {
+              "kind": "exe",
+              "bytes": 113793024,
+              "sha256": "dec3e388e036acbd2da4eabee2685f8df19ca869b59f12d6f34d9ce1c77317de"
+            },
+            {
+              "kind": "pdb",
+              "bytes": 1151643648,
+              "sha256": "831679e5ad16b59c1865938d6b509ca9734a4d11d105ecdb3056c453d7851be9"
+            },
+            {
+              "kind": "lib",
+              "bytes": 1724,
+              "sha256": "a0f57ebadf7a25d2fee05cfa820d0f4bb4b32172af8b56db475be8bff09e2471"
+            },
+            {
+              "kind": "manifest",
+              "bytes": 1574,
+              "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+            }
+          ],
+          "runtime_support_files": 511
+        },
+        {
+          "arm": "bald",
+          "round": 6,
+          "seconds": 2.24970779999785,
+          "exit_code": 0,
+          "validation_passed": true,
+          "debug_validation_passed": true,
+          "pre_sample_cpu_percent": [
+            0.09765625,
+            0.048828125
+          ],
+          "artifacts": [
+            {
+              "kind": "exe",
+              "bytes": 113793024,
+              "sha256": "9974e75b48acefff4bbd2b8389b54283bc951e3b496149563c1806572048fa4f"
+            },
+            {
+              "kind": "pdb",
+              "bytes": 1151643648,
+              "sha256": "831679e5ad16b59c1865938d6b509ca9734a4d11d105ecdb3056c453d7851be9"
+            },
+            {
+              "kind": "lib",
+              "bytes": 1724,
+              "sha256": "a0f57ebadf7a25d2fee05cfa820d0f4bb4b32172af8b56db475be8bff09e2471"
+            },
+            {
+              "kind": "manifest",
+              "bytes": 1574,
+              "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+            }
+          ],
+          "runtime_support_files": 511
+        },
+        {
+          "arm": "rad-large-pages",
+          "round": 6,
+          "seconds": 3.5187259999984235,
+          "exit_code": 0,
+          "validation_passed": true,
+          "debug_validation_passed": true,
+          "pre_sample_cpu_percent": [
+            0.048520135856378044,
+            0.0
+          ],
+          "artifacts": [
+            {
+              "kind": "exe",
+              "bytes": 115414016,
+              "sha256": "d0404cef31a76d00755acfdeda8506d5f6a4f84dc563c00f6f39cfbaf7e06f72"
+            },
+            {
+              "kind": "pdb",
+              "bytes": 1001140224,
+              "sha256": "b18b323b653035887f171791ba17d4dde049637fd08a0d626475340da85ad0a7"
+            },
+            {
+              "kind": "manifest",
+              "bytes": 1574,
+              "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+            }
+          ],
+          "runtime_support_files": 511
+        },
+        {
+          "arm": "lld",
+          "round": 6,
+          "seconds": 3.3536912000017765,
+          "exit_code": 0,
+          "validation_passed": true,
+          "debug_validation_passed": true,
+          "pre_sample_cpu_percent": [
+            0.634765625,
+            0.390625
+          ],
+          "artifacts": [
+            {
+              "kind": "exe",
+              "bytes": 113405952,
+              "sha256": "aeb43927c0fac3f0d662dbb738f9807fdb75af6660995cf46d347946cba44c4a"
+            },
+            {
+              "kind": "pdb",
+              "bytes": 1014833152,
+              "sha256": "e3f74271d5c02dc6a0548ee3840f827e55acb03c661253c481a5c2bbf848c20f"
+            },
+            {
+              "kind": "lib",
+              "bytes": 3300,
+              "sha256": "44e32e9e226750784e55aea076182ff77145ff3020d097fd83b94a713859c2c2"
+            },
+            {
+              "kind": "manifest",
+              "bytes": 1574,
+              "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+            }
+          ],
+          "runtime_support_files": 511
+        },
+        {
+          "arm": "rad",
+          "round": 6,
+          "seconds": 2.407363300000725,
+          "exit_code": 0,
+          "validation_passed": true,
+          "debug_validation_passed": true,
+          "pre_sample_cpu_percent": [
+            0.341796875,
+            0.0
+          ],
+          "artifacts": [
+            {
+              "kind": "exe",
+              "bytes": 115414016,
+              "sha256": "3f552b0287872cd3de0f8753dd7afdb01f10c80ae740d173c87df2508fe4173d"
+            },
+            {
+              "kind": "pdb",
+              "bytes": 1001136128,
+              "sha256": "42caa9cac27023190821c348ed422d3931f1066c37fdea74835294524028df80"
+            },
+            {
+              "kind": "manifest",
+              "bytes": 1574,
+              "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+            }
+          ],
+          "runtime_support_files": 511
+        },
+        {
+          "arm": "rad",
+          "round": 7,
+          "seconds": 2.472402499999589,
+          "exit_code": 0,
+          "validation_passed": true,
+          "debug_validation_passed": true,
+          "pre_sample_cpu_percent": [
+            0.244140625,
+            0.0
+          ],
+          "artifacts": [
+            {
+              "kind": "exe",
+              "bytes": 115414016,
+              "sha256": "0e533480313beaf407813be2d27becaa1d1c7f1d37c197bd8f9eec9439ed068e"
+            },
+            {
+              "kind": "pdb",
+              "bytes": 1001136128,
+              "sha256": "85494201ae4268747b3a8965af157b49ffbb85e00b24720f253b8f0fe65d686a"
+            },
+            {
+              "kind": "manifest",
+              "bytes": 1574,
+              "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+            }
+          ],
+          "runtime_support_files": 511
+        },
+        {
+          "arm": "lld",
+          "round": 7,
+          "seconds": 3.414531200000056,
+          "exit_code": 0,
+          "validation_passed": true,
+          "debug_validation_passed": true,
+          "pre_sample_cpu_percent": [
+            0.29268292682926855,
+            0.78125
+          ],
+          "artifacts": [
+            {
+              "kind": "exe",
+              "bytes": 113405952,
+              "sha256": "34401d79b1ccb450d239e3ad1b13da68f9a1d9419dc78d7d2257a8ae9d90cf10"
+            },
+            {
+              "kind": "pdb",
+              "bytes": 1014833152,
+              "sha256": "8ae47d54db01b0f3d55e5d2d4d9309af26235508570521eb82366fdcfcc2613c"
+            },
+            {
+              "kind": "lib",
+              "bytes": 3300,
+              "sha256": "44e32e9e226750784e55aea076182ff77145ff3020d097fd83b94a713859c2c2"
+            },
+            {
+              "kind": "manifest",
+              "bytes": 1574,
+              "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+            }
+          ],
+          "runtime_support_files": 511
+        },
+        {
+          "arm": "rad-large-pages",
+          "round": 7,
+          "seconds": 4.218097600001784,
+          "exit_code": 0,
+          "validation_passed": true,
+          "debug_validation_passed": true,
+          "pre_sample_cpu_percent": [
+            0.1953125,
+            0.0
+          ],
+          "artifacts": [
+            {
+              "kind": "exe",
+              "bytes": 115414016,
+              "sha256": "fbf249b86c051bf49b48706c9c1bb51cf1d981005f17ee1ead9fbbff9a57022b"
+            },
+            {
+              "kind": "pdb",
+              "bytes": 1001136128,
+              "sha256": "79d7e558378b14633959eda76d05ab51e984390072325969ff73a121e2f44c34"
+            },
+            {
+              "kind": "manifest",
+              "bytes": 1574,
+              "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+            }
+          ],
+          "runtime_support_files": 511
+        },
+        {
+          "arm": "bald",
+          "round": 7,
+          "seconds": 2.198404099999607,
+          "exit_code": 0,
+          "validation_passed": true,
+          "debug_validation_passed": true,
+          "pre_sample_cpu_percent": [
+            0.634765625,
+            0.0
+          ],
+          "artifacts": [
+            {
+              "kind": "exe",
+              "bytes": 113793024,
+              "sha256": "2bab7598e14c2b74991a348470bb1877a47d6edbf9abcca99e854bba502c73ff"
+            },
+            {
+              "kind": "pdb",
+              "bytes": 1151643648,
+              "sha256": "831679e5ad16b59c1865938d6b509ca9734a4d11d105ecdb3056c453d7851be9"
+            },
+            {
+              "kind": "lib",
+              "bytes": 1724,
+              "sha256": "a0f57ebadf7a25d2fee05cfa820d0f4bb4b32172af8b56db475be8bff09e2471"
+            },
+            {
+              "kind": "manifest",
+              "bytes": 1574,
+              "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+            }
+          ],
+          "runtime_support_files": 511
+        }
+      ]
+    }
+  },
+  "retention": {
+    "rehashed_after_comparison": true,
+    "files": 126,
+    "bytes": 41641090552,
+    "runtime_support_paths": 18396,
+    "runtime_support_logical_bytes": 10632086532,
+    "runtime_support_distinct_files": 511,
+    "runtime_support_distinct_bytes": 295335737
+  }
+}

@@ -1,10 +1,15 @@
 # Native Windows linker work
 
-The latest [public workload expansion](windows-public-expanded-42b8a14c.md)
-adds Clang, LLD and Blender with 108 validated link samples. RAD leads all three.
-The preceding [SQLite, ripgrep and Godot comparison](windows-applications-875e7bcc.md)
-records Bald wins on those inputs at revision `875e7bcc`; they were not rerun
-for the expansion. The Chromium results below remain a separate run.
+The latest [Blender comparison](windows-blender-f6514330.md) records a
+6.35% median lead over ordinary RAD at `f6514330`, with all 36 outputs validated.
+A 4.33-second outlier made Bald's arithmetic mean slower than RAD's; the report
+retains every sample and distinguishes the median lead from timing variability.
+
+The earlier [public workload expansion](windows-public-expanded-42b8a14c.md)
+added Clang, LLD and Blender with 108 validated samples; RAD led all three at
+`42b8a14c`. Clang and LLD were not rescored against RAD for the Blender change.
+The [SQLite, ripgrep and Godot comparison](windows-applications-875e7bcc.md)
+records Bald wins at `875e7bcc`. The Chromium results below remain a separate run.
 
 The application target is the public `chrome.dll` workload from RAD's benchmark
 chart. The chart does not publish its input revision; these measurements use a
