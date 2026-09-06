@@ -1,4 +1,8 @@
-# Native Chromium Windows linker work
+# Native Windows linker work
+
+The newer [SQLite, ripgrep and Godot comparison](windows-applications.md) adds
+three public programs with 108 validated link samples. Bald wins SQLite; RAD
+wins ripgrep and Godot. The Chromium results below remain a separate run.
 
 The application target is the public `chrome.dll` workload from RAD's benchmark
 chart. The chart does not publish its input revision; these measurements use a

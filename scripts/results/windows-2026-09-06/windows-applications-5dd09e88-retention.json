@@ -1,0 +1,1091 @@
+{
+  "report": "C:\\Users\\Administrator\\bald-results\\windows-applications\\20260906-110946\\comparison.json",
+  "report_sha256": "6dcb5b6bd8a5ce3ba9ebde71e4e6f120197ec67821fedd02577b148cba62967a",
+  "verified_utc": "2026-09-06T11:19:24.946098+00:00",
+  "verified_artifacts": 216,
+  "total_bytes": 30674856960,
+  "warnings": [],
+  "all_retained_artifacts_match": true,
+  "artifacts": [
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\00-bald\\app.exe",
+      "bytes": 1753600,
+      "sha256": "f13ebf08cd18e6b59c8587b5e13f9fbbbdf82b688ded0f4864affc1265c2f2b1"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\00-bald\\app.exe.pdb",
+      "bytes": 5050368,
+      "sha256": "922adfb3de1ac5f63bbf2c3813195688390fed1c92b5bfbb8e73c1131c546a87"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\00-rad\\app.exe",
+      "bytes": 1756160,
+      "sha256": "49f6580a68bc4edebbf6b60cd261c60bc768a7bf458d0cbd4fc99d75ad6de1b9"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\00-rad\\app.exe.pdb",
+      "bytes": 4808704,
+      "sha256": "2f64dc450baeec95a4b23e2ef64d9fc80602de78cdeffa0f8c385ea4be9f057c"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\00-rad-large-pages\\app.exe",
+      "bytes": 1756160,
+      "sha256": "420ce1d12463334c15729eae749905413558817c7f18ab480882c42cf13a7fcc"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\00-rad-large-pages\\app.exe.pdb",
+      "bytes": 4808704,
+      "sha256": "bffb035f294eebd2e40323ed3eef43cb57273efaf7f92c9a03d1d2c09c45b91f"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\00-lld\\app.exe",
+      "bytes": 1751040,
+      "sha256": "09f4dcf8228d1b069ee367b2c91bf1b60df940e283ce6c618ead47adcdc84719"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\00-lld\\app.exe.pdb",
+      "bytes": 4984832,
+      "sha256": "09a99bf0b05977daee135818441b317ee12e9dfb2e5bfaf23a5686cde77b295f"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\01-bald\\app.exe",
+      "bytes": 1753600,
+      "sha256": "7f50e7bf0397f252812e3f2823412ad8729f94064fdf5e3a0a7563276fe73349"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\01-bald\\app.exe.pdb",
+      "bytes": 5050368,
+      "sha256": "922adfb3de1ac5f63bbf2c3813195688390fed1c92b5bfbb8e73c1131c546a87"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\01-rad\\app.exe",
+      "bytes": 1756160,
+      "sha256": "136ca09364ea7b0559d824b81b60d197f37657114eb6ca2098ba6a77e9c221d2"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\01-rad\\app.exe.pdb",
+      "bytes": 4808704,
+      "sha256": "829b20f7611eedca53958c11b738d2565e9e08004be3ed9d6b5521f61b33f418"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\01-rad-large-pages\\app.exe",
+      "bytes": 1756160,
+      "sha256": "0a1dbac986394215d93f5c63d4611701d35aafee67d0a76ac88eb52969cab2b8"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\01-rad-large-pages\\app.exe.pdb",
+      "bytes": 4808704,
+      "sha256": "d6e013a89dfa6e7364196d50af61577581f6bb81d00bf4e38571caca9526e0f3"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\01-lld\\app.exe",
+      "bytes": 1751040,
+      "sha256": "58f34e6ef1cc2bb8698ec44dcac77e39d14183c99e0ba50ec9db0a6f1c86f51a"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\01-lld\\app.exe.pdb",
+      "bytes": 4984832,
+      "sha256": "1423acca2c15a30d9c246b0756ec64e65c9b44885636278c0297a7bb85ea83fa"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\02-rad\\app.exe",
+      "bytes": 1756160,
+      "sha256": "88aed2ae17ff5429a97116cee5f070fa6a6c1f745438328bed7cab20b6dff5e5"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\02-rad\\app.exe.pdb",
+      "bytes": 4808704,
+      "sha256": "f918bdbc86b87464b1bc70d6d8d9c3dedac54204585b7cc49bea0e2826634177"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\02-rad-large-pages\\app.exe",
+      "bytes": 1756160,
+      "sha256": "dcf860f03dbd9802235e603e076469913a6e411af9c0606773de3ee56cd334b3"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\02-rad-large-pages\\app.exe.pdb",
+      "bytes": 4808704,
+      "sha256": "3aa508ab64de65ccb1ca58af98b2b8a39eb7a9aa2e56a08f10f6dc12056e2f29"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\02-lld\\app.exe",
+      "bytes": 1751040,
+      "sha256": "56568f5513c29982c056927df943638a6f8d940243295ae4ce33a44482a455c3"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\02-lld\\app.exe.pdb",
+      "bytes": 4984832,
+      "sha256": "a3b6c924ffda3041e84078067eb3121f4e61737395cad5ae205b03961b85e6c8"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\02-bald\\app.exe",
+      "bytes": 1753600,
+      "sha256": "eb419735a182b5d6ef49a1e2a8406627305e3116bc9c97132230c5b0b6b0b952"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\02-bald\\app.exe.pdb",
+      "bytes": 5050368,
+      "sha256": "922adfb3de1ac5f63bbf2c3813195688390fed1c92b5bfbb8e73c1131c546a87"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\03-rad-large-pages\\app.exe",
+      "bytes": 1756160,
+      "sha256": "dbf0508c2743c55e9e8dff933afb930ff695bbfbed21c83ef733c947a24c7fcc"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\03-rad-large-pages\\app.exe.pdb",
+      "bytes": 4808704,
+      "sha256": "5938ee821ad132be2e4d35758eed6b2fccef1c8b147c9cb7bf1637741c08d06d"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\03-lld\\app.exe",
+      "bytes": 1751040,
+      "sha256": "7dbc16316c227610705e79362a4bf7f36e22c8024deddac8e3092f02df90e767"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\03-lld\\app.exe.pdb",
+      "bytes": 4984832,
+      "sha256": "24fcfb059486f827be57bb012436bf098edd8ae375851bc4cf475729e9eb9096"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\03-bald\\app.exe",
+      "bytes": 1753600,
+      "sha256": "aba63e304aa3619eccbfd88174c2d40022ac3b368d7b355da8df0ca83fcc9200"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\03-bald\\app.exe.pdb",
+      "bytes": 5050368,
+      "sha256": "922adfb3de1ac5f63bbf2c3813195688390fed1c92b5bfbb8e73c1131c546a87"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\03-rad\\app.exe",
+      "bytes": 1756160,
+      "sha256": "126299d833bb50ae1a0c4c97d30ebf9c8a350790a45658f854ee93e6f29a3ca4"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\03-rad\\app.exe.pdb",
+      "bytes": 4808704,
+      "sha256": "6a82e8b430fb9ddce908c09b12fdb351b52b993db9551831b66af2ec0af6c845"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\04-lld\\app.exe",
+      "bytes": 1751040,
+      "sha256": "ae2e9fd9b26bd02e024c9451c2688ed9c0fbfc64fe060b7fe4e8f60e2508138a"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\04-lld\\app.exe.pdb",
+      "bytes": 4984832,
+      "sha256": "2904ef87a93103e3280e6f38a061d5c42ffb46b89d85a8c0ae8591f7bd7d6367"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\04-bald\\app.exe",
+      "bytes": 1753600,
+      "sha256": "19fec0c8e194e1af83ef71157adb1b28c8ef877f2d7c12891ff9af001be55eb1"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\04-bald\\app.exe.pdb",
+      "bytes": 5050368,
+      "sha256": "922adfb3de1ac5f63bbf2c3813195688390fed1c92b5bfbb8e73c1131c546a87"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\04-rad\\app.exe",
+      "bytes": 1756160,
+      "sha256": "59ea1769a8c340d931777413200dbe72f9b319b84515c225ab1928ed6106de8a"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\04-rad\\app.exe.pdb",
+      "bytes": 4808704,
+      "sha256": "413f52284dbe1291e3a78de59d9143959fd0869d61b4784bd000ae3e1d375104"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\04-rad-large-pages\\app.exe",
+      "bytes": 1756160,
+      "sha256": "c52ea75ee13ee6ddc22cccdab3be7e06f7d64ec6ee80c1fb7f564e1d184e5b60"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\04-rad-large-pages\\app.exe.pdb",
+      "bytes": 4808704,
+      "sha256": "e3bdf63f56c763266b164d6df28f8f482d658868ab7acc23dc2516f23fe6425b"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\05-bald\\app.exe",
+      "bytes": 1753600,
+      "sha256": "b7b75c3d08b858cfd42ae4861a5d2a9fbcefabd85b43266b06db4da6ba698886"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\05-bald\\app.exe.pdb",
+      "bytes": 5050368,
+      "sha256": "922adfb3de1ac5f63bbf2c3813195688390fed1c92b5bfbb8e73c1131c546a87"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\05-rad\\app.exe",
+      "bytes": 1756160,
+      "sha256": "268ae1a9158839e175b6b86b6c2407ba4a4d6439a17a2f940a68fea96c5751ec"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\05-rad\\app.exe.pdb",
+      "bytes": 4808704,
+      "sha256": "df3c8e97aa503582751ec7f904853c88e5ccb37df34074f031f49c69c685d274"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\05-rad-large-pages\\app.exe",
+      "bytes": 1756160,
+      "sha256": "eb464ec15d285ff4713bc37551ac5043d9752ae21e7dfed299fb747a9adaf841"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\05-rad-large-pages\\app.exe.pdb",
+      "bytes": 4808704,
+      "sha256": "1fe0a82b5c7ccf9bbd51b08223d929b7323a7c09454fe00fb86963d3431d5116"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\05-lld\\app.exe",
+      "bytes": 1751040,
+      "sha256": "029af6c176f3470e612d90a61bd3bf84976ca82f4305e97ffe2c90f0f042fd94"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\05-lld\\app.exe.pdb",
+      "bytes": 4984832,
+      "sha256": "92f71b8e9b71def6cd5c463878d913dd7d4c0496977339cd34d3e55e3958693d"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\06-rad\\app.exe",
+      "bytes": 1756160,
+      "sha256": "87a568a1d8fa7adb4824b8cc1b59af6bd20123f8b700cfcc1f869a514c2ae4cf"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\06-rad\\app.exe.pdb",
+      "bytes": 4808704,
+      "sha256": "19da0be3186f7414fa0e4d655ad52a829fed94c015b9def7f72257e458b50a95"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\06-rad-large-pages\\app.exe",
+      "bytes": 1756160,
+      "sha256": "a187b6431ed96e5c9ef5c51ee681af43ebc1dde86ecefd049e91dfa1443d7d83"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\06-rad-large-pages\\app.exe.pdb",
+      "bytes": 4808704,
+      "sha256": "e8e60f81df5832cb72e4385fbcee9defdf2ee11d1290bcb8b0f194db2bd5ca21"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\06-lld\\app.exe",
+      "bytes": 1751040,
+      "sha256": "161d34e7a941ee1905e79c7adb911fceb5818badeb716cf83829d021a88cc1e4"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\06-lld\\app.exe.pdb",
+      "bytes": 4984832,
+      "sha256": "568ce63298a5b77c7e72089d294bb0fe299b8b5c06859720dfc7f2205b33d125"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\06-bald\\app.exe",
+      "bytes": 1753600,
+      "sha256": "9033f302b7eda93d4e31f750070ba17eda8a0c431464a9a60216af2245cd4873"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\06-bald\\app.exe.pdb",
+      "bytes": 5050368,
+      "sha256": "922adfb3de1ac5f63bbf2c3813195688390fed1c92b5bfbb8e73c1131c546a87"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\07-rad-large-pages\\app.exe",
+      "bytes": 1756160,
+      "sha256": "0a785a17e4e75e1c07fac8dc4ac8e2a4c52489f2c727bfd26c9605d01d2fcfa8"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\07-rad-large-pages\\app.exe.pdb",
+      "bytes": 4808704,
+      "sha256": "9393ddcfef71bdac4b7221954cbe43fd8522202ec6544decb82844c86e8ae73b"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\07-lld\\app.exe",
+      "bytes": 1751040,
+      "sha256": "c3fac2a2ecc0a1654126e14f7baceb8fd2362b809cf54c0ab9c663c09df1759e"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\07-lld\\app.exe.pdb",
+      "bytes": 4984832,
+      "sha256": "2ac0a47d684ba83242984c4e2681358b8de0bb00a3a0797ef53167eabab68cdb"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\07-bald\\app.exe",
+      "bytes": 1753600,
+      "sha256": "3de3a8d60065d8fab42bed007925ec8fe06a733c4ecd36f5843c8a571071029f"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\07-bald\\app.exe.pdb",
+      "bytes": 5050368,
+      "sha256": "922adfb3de1ac5f63bbf2c3813195688390fed1c92b5bfbb8e73c1131c546a87"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\07-rad\\app.exe",
+      "bytes": 1756160,
+      "sha256": "3b2943ae81291a48e56639a6c37de28330db2f6817958b185f418f590b3bca07"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\07-rad\\app.exe.pdb",
+      "bytes": 4808704,
+      "sha256": "245747e5b5380059ef2f026dee665b0d44c1b92cd3516623b278d85eb389f4c6"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\08-lld\\app.exe",
+      "bytes": 1751040,
+      "sha256": "a6d154f534f8972a63acb55e43bfb32682e613507b5f85481dde504a3e689e98"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\08-lld\\app.exe.pdb",
+      "bytes": 4984832,
+      "sha256": "c633f7750ac1dad8019569abbc0c7bc2896c2fef583a20de92b99ebf5546ba2c"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\08-bald\\app.exe",
+      "bytes": 1753600,
+      "sha256": "a596b08e8a49a338499cd13c58158a07c5ca70c8776ad361dc46583928c7857f"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\08-bald\\app.exe.pdb",
+      "bytes": 5050368,
+      "sha256": "922adfb3de1ac5f63bbf2c3813195688390fed1c92b5bfbb8e73c1131c546a87"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\08-rad\\app.exe",
+      "bytes": 1756160,
+      "sha256": "dc5c0b0e449ac9167f1c20218435eba530df321f125350ecaeff9757f64213db"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\08-rad\\app.exe.pdb",
+      "bytes": 4808704,
+      "sha256": "cc14f8a6d666182b2a39064af475d3de587d09344dc6ab52b0aee70dba4c9296"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\08-rad-large-pages\\app.exe",
+      "bytes": 1756160,
+      "sha256": "d19f7bd75dad7eaad3d41a179912e53328879dde02912fb591c1567d8f83d740"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\sqlite\\08-rad-large-pages\\app.exe.pdb",
+      "bytes": 4808704,
+      "sha256": "7d158909de0332117e58e629bab7d019bee342b5a77b92780194cc40592090e8"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\00-bald\\app.exe",
+      "bytes": 4849664,
+      "sha256": "b2f877d276a69702d0e823e39910aeba521267be3c81bf5c0ee528fbfd5ccd28"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\00-bald\\app.exe.pdb",
+      "bytes": 53018624,
+      "sha256": "6094d56c7fbf94b715f427d28f9920b6c1b33ccef0c5e9f79593e3f7ec37c027"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\00-rad\\app.exe",
+      "bytes": 4850176,
+      "sha256": "eed45e18c28ffe7e359bb7b7ba3b1a08bb291fa19e555a13adcca97d0eb4016e"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\00-rad\\app.exe.pdb",
+      "bytes": 37490688,
+      "sha256": "fc243fffbada8961a763753ec2e74943afe7d4ac6b50d3cf807db16ebebc9806"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\00-rad-large-pages\\app.exe",
+      "bytes": 4850176,
+      "sha256": "eed45e18c28ffe7e359bb7b7ba3b1a08bb291fa19e555a13adcca97d0eb4016e"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\00-rad-large-pages\\app.exe.pdb",
+      "bytes": 37490688,
+      "sha256": "fc243fffbada8961a763753ec2e74943afe7d4ac6b50d3cf807db16ebebc9806"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\00-lld\\app.exe",
+      "bytes": 4848640,
+      "sha256": "088662697cd2ebc66abb8ad2f2975df0428eea30c1ba9227bbf1ae001ff3ef5e"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\00-lld\\app.exe.pdb",
+      "bytes": 39194624,
+      "sha256": "090c194aac93accf60a8a88daed694305aeef5d96fd77ca782047735c082d21f"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\01-bald\\app.exe",
+      "bytes": 4849664,
+      "sha256": "b2f877d276a69702d0e823e39910aeba521267be3c81bf5c0ee528fbfd5ccd28"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\01-bald\\app.exe.pdb",
+      "bytes": 53018624,
+      "sha256": "6094d56c7fbf94b715f427d28f9920b6c1b33ccef0c5e9f79593e3f7ec37c027"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\01-rad\\app.exe",
+      "bytes": 4850176,
+      "sha256": "eed45e18c28ffe7e359bb7b7ba3b1a08bb291fa19e555a13adcca97d0eb4016e"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\01-rad\\app.exe.pdb",
+      "bytes": 37490688,
+      "sha256": "fc243fffbada8961a763753ec2e74943afe7d4ac6b50d3cf807db16ebebc9806"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\01-rad-large-pages\\app.exe",
+      "bytes": 4850176,
+      "sha256": "eed45e18c28ffe7e359bb7b7ba3b1a08bb291fa19e555a13adcca97d0eb4016e"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\01-rad-large-pages\\app.exe.pdb",
+      "bytes": 37490688,
+      "sha256": "fc243fffbada8961a763753ec2e74943afe7d4ac6b50d3cf807db16ebebc9806"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\01-lld\\app.exe",
+      "bytes": 4848640,
+      "sha256": "b2d52b5f8e63136dba1b2ed6af39b8a90eed761dbe0dfb05bd3dbbc5f130a7cd"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\01-lld\\app.exe.pdb",
+      "bytes": 39194624,
+      "sha256": "47c1f19e23a5c10503fb085fa7bf07e14d600e32fe1d60cadd75fb291704a8e8"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\02-rad\\app.exe",
+      "bytes": 4850176,
+      "sha256": "eed45e18c28ffe7e359bb7b7ba3b1a08bb291fa19e555a13adcca97d0eb4016e"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\02-rad\\app.exe.pdb",
+      "bytes": 37490688,
+      "sha256": "fc243fffbada8961a763753ec2e74943afe7d4ac6b50d3cf807db16ebebc9806"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\02-rad-large-pages\\app.exe",
+      "bytes": 4850176,
+      "sha256": "eed45e18c28ffe7e359bb7b7ba3b1a08bb291fa19e555a13adcca97d0eb4016e"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\02-rad-large-pages\\app.exe.pdb",
+      "bytes": 37490688,
+      "sha256": "fc243fffbada8961a763753ec2e74943afe7d4ac6b50d3cf807db16ebebc9806"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\02-lld\\app.exe",
+      "bytes": 4848640,
+      "sha256": "e7e47c8175afbf359a80504ae2bfc539fec02df3c6fede3ba5ec6978fc5e1376"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\02-lld\\app.exe.pdb",
+      "bytes": 39194624,
+      "sha256": "55c0faaa199dcfa6607f00db1243ff731a1ebf202130e7d03d5a437ac97053bb"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\02-bald\\app.exe",
+      "bytes": 4849664,
+      "sha256": "b2f877d276a69702d0e823e39910aeba521267be3c81bf5c0ee528fbfd5ccd28"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\02-bald\\app.exe.pdb",
+      "bytes": 53018624,
+      "sha256": "6094d56c7fbf94b715f427d28f9920b6c1b33ccef0c5e9f79593e3f7ec37c027"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\03-rad-large-pages\\app.exe",
+      "bytes": 4850176,
+      "sha256": "eed45e18c28ffe7e359bb7b7ba3b1a08bb291fa19e555a13adcca97d0eb4016e"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\03-rad-large-pages\\app.exe.pdb",
+      "bytes": 37490688,
+      "sha256": "fc243fffbada8961a763753ec2e74943afe7d4ac6b50d3cf807db16ebebc9806"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\03-lld\\app.exe",
+      "bytes": 4848640,
+      "sha256": "aa1ca647760b0c2d1076924683f17c7b1bd3532665523f926d64789d4c90b00d"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\03-lld\\app.exe.pdb",
+      "bytes": 39194624,
+      "sha256": "2d926d78a1c534938ce9f71cabba96129d7914899a4fe678381daa0cd45d3347"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\03-bald\\app.exe",
+      "bytes": 4849664,
+      "sha256": "b2f877d276a69702d0e823e39910aeba521267be3c81bf5c0ee528fbfd5ccd28"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\03-bald\\app.exe.pdb",
+      "bytes": 53018624,
+      "sha256": "6094d56c7fbf94b715f427d28f9920b6c1b33ccef0c5e9f79593e3f7ec37c027"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\03-rad\\app.exe",
+      "bytes": 4850176,
+      "sha256": "eed45e18c28ffe7e359bb7b7ba3b1a08bb291fa19e555a13adcca97d0eb4016e"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\03-rad\\app.exe.pdb",
+      "bytes": 37490688,
+      "sha256": "fc243fffbada8961a763753ec2e74943afe7d4ac6b50d3cf807db16ebebc9806"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\04-lld\\app.exe",
+      "bytes": 4848640,
+      "sha256": "78965ccbb6b73c64426ac07f1761fc0cc23f008c8414260f618d111db698b160"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\04-lld\\app.exe.pdb",
+      "bytes": 39194624,
+      "sha256": "b6a02d9b6342a62580968277f81e5c7e6b72e801ef04a4b70360745cbab7ffc3"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\04-bald\\app.exe",
+      "bytes": 4849664,
+      "sha256": "b2f877d276a69702d0e823e39910aeba521267be3c81bf5c0ee528fbfd5ccd28"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\04-bald\\app.exe.pdb",
+      "bytes": 53018624,
+      "sha256": "6094d56c7fbf94b715f427d28f9920b6c1b33ccef0c5e9f79593e3f7ec37c027"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\04-rad\\app.exe",
+      "bytes": 4850176,
+      "sha256": "eed45e18c28ffe7e359bb7b7ba3b1a08bb291fa19e555a13adcca97d0eb4016e"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\04-rad\\app.exe.pdb",
+      "bytes": 37490688,
+      "sha256": "fc243fffbada8961a763753ec2e74943afe7d4ac6b50d3cf807db16ebebc9806"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\04-rad-large-pages\\app.exe",
+      "bytes": 4850176,
+      "sha256": "eed45e18c28ffe7e359bb7b7ba3b1a08bb291fa19e555a13adcca97d0eb4016e"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\04-rad-large-pages\\app.exe.pdb",
+      "bytes": 37490688,
+      "sha256": "fc243fffbada8961a763753ec2e74943afe7d4ac6b50d3cf807db16ebebc9806"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\05-bald\\app.exe",
+      "bytes": 4849664,
+      "sha256": "b2f877d276a69702d0e823e39910aeba521267be3c81bf5c0ee528fbfd5ccd28"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\05-bald\\app.exe.pdb",
+      "bytes": 53018624,
+      "sha256": "6094d56c7fbf94b715f427d28f9920b6c1b33ccef0c5e9f79593e3f7ec37c027"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\05-rad\\app.exe",
+      "bytes": 4850176,
+      "sha256": "eed45e18c28ffe7e359bb7b7ba3b1a08bb291fa19e555a13adcca97d0eb4016e"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\05-rad\\app.exe.pdb",
+      "bytes": 37490688,
+      "sha256": "fc243fffbada8961a763753ec2e74943afe7d4ac6b50d3cf807db16ebebc9806"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\05-rad-large-pages\\app.exe",
+      "bytes": 4850176,
+      "sha256": "eed45e18c28ffe7e359bb7b7ba3b1a08bb291fa19e555a13adcca97d0eb4016e"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\05-rad-large-pages\\app.exe.pdb",
+      "bytes": 37490688,
+      "sha256": "fc243fffbada8961a763753ec2e74943afe7d4ac6b50d3cf807db16ebebc9806"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\05-lld\\app.exe",
+      "bytes": 4848640,
+      "sha256": "dfa73bbf585d3a076063ac98fb0ec911cc9457e85def8167ed5664e4166fa3ec"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\05-lld\\app.exe.pdb",
+      "bytes": 39194624,
+      "sha256": "7f798fffc98cb17dc161825927be66877039e6b041e22f7a8572bb14170c2739"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\06-rad\\app.exe",
+      "bytes": 4850176,
+      "sha256": "eed45e18c28ffe7e359bb7b7ba3b1a08bb291fa19e555a13adcca97d0eb4016e"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\06-rad\\app.exe.pdb",
+      "bytes": 37490688,
+      "sha256": "fc243fffbada8961a763753ec2e74943afe7d4ac6b50d3cf807db16ebebc9806"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\06-rad-large-pages\\app.exe",
+      "bytes": 4850176,
+      "sha256": "eed45e18c28ffe7e359bb7b7ba3b1a08bb291fa19e555a13adcca97d0eb4016e"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\06-rad-large-pages\\app.exe.pdb",
+      "bytes": 37490688,
+      "sha256": "fc243fffbada8961a763753ec2e74943afe7d4ac6b50d3cf807db16ebebc9806"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\06-lld\\app.exe",
+      "bytes": 4848640,
+      "sha256": "66257def64655e1f2be66ef84c33184c42f90ac79dc112cb55a7d66710e98ee3"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\06-lld\\app.exe.pdb",
+      "bytes": 39194624,
+      "sha256": "9a51e2e0b1bc31697b7f85fd87e23aba2e767c83a1db61d8bb20aa2c1b324da3"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\06-bald\\app.exe",
+      "bytes": 4849664,
+      "sha256": "b2f877d276a69702d0e823e39910aeba521267be3c81bf5c0ee528fbfd5ccd28"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\06-bald\\app.exe.pdb",
+      "bytes": 53018624,
+      "sha256": "6094d56c7fbf94b715f427d28f9920b6c1b33ccef0c5e9f79593e3f7ec37c027"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\07-rad-large-pages\\app.exe",
+      "bytes": 4850176,
+      "sha256": "eed45e18c28ffe7e359bb7b7ba3b1a08bb291fa19e555a13adcca97d0eb4016e"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\07-rad-large-pages\\app.exe.pdb",
+      "bytes": 37490688,
+      "sha256": "fc243fffbada8961a763753ec2e74943afe7d4ac6b50d3cf807db16ebebc9806"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\07-lld\\app.exe",
+      "bytes": 4848640,
+      "sha256": "a7cb3ff5a220caba758c69e08208f50125d91646d514cb2f67d6d43d2a147408"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\07-lld\\app.exe.pdb",
+      "bytes": 39194624,
+      "sha256": "1e05aba89240127077fa7452b7750bce29d7469862550ec701acddb419558270"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\07-bald\\app.exe",
+      "bytes": 4849664,
+      "sha256": "b2f877d276a69702d0e823e39910aeba521267be3c81bf5c0ee528fbfd5ccd28"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\07-bald\\app.exe.pdb",
+      "bytes": 53018624,
+      "sha256": "6094d56c7fbf94b715f427d28f9920b6c1b33ccef0c5e9f79593e3f7ec37c027"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\07-rad\\app.exe",
+      "bytes": 4850176,
+      "sha256": "eed45e18c28ffe7e359bb7b7ba3b1a08bb291fa19e555a13adcca97d0eb4016e"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\07-rad\\app.exe.pdb",
+      "bytes": 37490688,
+      "sha256": "fc243fffbada8961a763753ec2e74943afe7d4ac6b50d3cf807db16ebebc9806"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\08-lld\\app.exe",
+      "bytes": 4848640,
+      "sha256": "eaebbbc92b8b02f55bc51354b530485ace4a0f045c494079d9d710fece3eeb67"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\08-lld\\app.exe.pdb",
+      "bytes": 39194624,
+      "sha256": "d57e8fd62ac5777136cb539da16c9837fdd329a4bca85e4497e958ceaff086cf"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\08-bald\\app.exe",
+      "bytes": 4849664,
+      "sha256": "b2f877d276a69702d0e823e39910aeba521267be3c81bf5c0ee528fbfd5ccd28"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\08-bald\\app.exe.pdb",
+      "bytes": 53018624,
+      "sha256": "6094d56c7fbf94b715f427d28f9920b6c1b33ccef0c5e9f79593e3f7ec37c027"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\08-rad\\app.exe",
+      "bytes": 4850176,
+      "sha256": "eed45e18c28ffe7e359bb7b7ba3b1a08bb291fa19e555a13adcca97d0eb4016e"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\08-rad\\app.exe.pdb",
+      "bytes": 37490688,
+      "sha256": "fc243fffbada8961a763753ec2e74943afe7d4ac6b50d3cf807db16ebebc9806"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\08-rad-large-pages\\app.exe",
+      "bytes": 4850176,
+      "sha256": "eed45e18c28ffe7e359bb7b7ba3b1a08bb291fa19e555a13adcca97d0eb4016e"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\ripgrep\\08-rad-large-pages\\app.exe.pdb",
+      "bytes": 37490688,
+      "sha256": "fc243fffbada8961a763753ec2e74943afe7d4ac6b50d3cf807db16ebebc9806"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\00-bald\\app.exe",
+      "bytes": 148215808,
+      "sha256": "010e10d389bee61a1218a39bb6b9e6c23edcc079d948e1ca0cd61bcbd5211e08"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\00-bald\\app.exe.pdb",
+      "bytes": 674586624,
+      "sha256": "4dd170686a179a2afefcb22392a03d7d47cbeb8c1ca58f145df0501bc1111c59"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\00-rad\\app.exe",
+      "bytes": 148291072,
+      "sha256": "d672ae9acf9e85c3ee23402772f16306a2b6e6e8fef34e0cbac24e7e0246b3c5"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\00-rad\\app.exe.pdb",
+      "bytes": 638959616,
+      "sha256": "fd88888b295654be57f86e4e5072cc7d27364a5e36af124910b4662d71023228"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\00-rad-large-pages\\app.exe",
+      "bytes": 148291072,
+      "sha256": "04df0968d278f0047e48f4df424ef2486f28ffa5d6ee4c8fe36d4a7481fe2255"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\00-rad-large-pages\\app.exe.pdb",
+      "bytes": 638959616,
+      "sha256": "5c714c11e930a3cd784bab4e696afcb2779493042b0b571719ecef7dfbc41d06"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\00-lld\\app.exe",
+      "bytes": 147908096,
+      "sha256": "9dcad6bf7ea3c750865a143d31ccfedb997a97a55b7b55fa931f86775d1145e4"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\00-lld\\app.exe.pdb",
+      "bytes": 649842688,
+      "sha256": "43ebdeca5a5c375844647f8a8de1acaf10c0f509912779b9143e72e0cf9f2515"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\01-bald\\app.exe",
+      "bytes": 148215808,
+      "sha256": "c8d9a5c2a3f842f8abf16aad2f349210290cb531103c165baf4b2264588f5e19"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\01-bald\\app.exe.pdb",
+      "bytes": 674586624,
+      "sha256": "4dd170686a179a2afefcb22392a03d7d47cbeb8c1ca58f145df0501bc1111c59"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\01-rad\\app.exe",
+      "bytes": 148291072,
+      "sha256": "7c4a7f2eba64432dd3d3a9ce6b00c000d1344f4ac7251301b6d6605e56de84cb"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\01-rad\\app.exe.pdb",
+      "bytes": 638959616,
+      "sha256": "8cc853b1e2bea97d24ceff09214b40bb62ae34049fefac72c65554997006b7dc"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\01-rad-large-pages\\app.exe",
+      "bytes": 148291072,
+      "sha256": "64e5287e21b0e1b70f94128ab263ed3dda51fc779ca446606360d8e8a73af8cc"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\01-rad-large-pages\\app.exe.pdb",
+      "bytes": 638959616,
+      "sha256": "8a8cadcfeb4bcfb227c4a314ded7837681912acb13fa16cb203139172e3998ac"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\01-lld\\app.exe",
+      "bytes": 147908096,
+      "sha256": "393e14de4c9753a5d92e342817be49e5c32d233b30813901bd57d33e6828181b"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\01-lld\\app.exe.pdb",
+      "bytes": 649842688,
+      "sha256": "f4cf204af7f9fc1538fd56e339315e5bbe20ef566a19b1a3605332a0edfd67b0"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\02-rad\\app.exe",
+      "bytes": 148291072,
+      "sha256": "a3c56745c1ef83a1f0e7110495942a2b35b63193263acb5ba64944429d01a739"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\02-rad\\app.exe.pdb",
+      "bytes": 638959616,
+      "sha256": "6984325c2ff83090c6199b6051d9c2a04f78534894af64a24b8370d446a2bff1"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\02-rad-large-pages\\app.exe",
+      "bytes": 148291072,
+      "sha256": "a04768afe873c6b7cd16082d10b9756f578528f27f31f2f3aa6bbf0c28c8ef32"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\02-rad-large-pages\\app.exe.pdb",
+      "bytes": 638959616,
+      "sha256": "857ca5cc14b532f3e3d27e5584793d12562c9431877ec1dc46c07e81c44fc437"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\02-lld\\app.exe",
+      "bytes": 147908096,
+      "sha256": "913f33e779e3b7837d9a72c5379d54267ade39d2d4f8d13157e6e29bed5e734a"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\02-lld\\app.exe.pdb",
+      "bytes": 649842688,
+      "sha256": "768c014e93601d45b5f45ad6d6acd12a1c61903fc57a79fd728f65d73ab2e91d"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\02-bald\\app.exe",
+      "bytes": 148215808,
+      "sha256": "64bda8fbad3210019ae116e45ed0bca6502513ae4f07d0ba645f4754005e0edb"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\02-bald\\app.exe.pdb",
+      "bytes": 674586624,
+      "sha256": "4dd170686a179a2afefcb22392a03d7d47cbeb8c1ca58f145df0501bc1111c59"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\03-rad-large-pages\\app.exe",
+      "bytes": 148291072,
+      "sha256": "1c4eb3542d38234625a6acf96d8edf5da91f2d09e73c11d08d064917042a6706"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\03-rad-large-pages\\app.exe.pdb",
+      "bytes": 638959616,
+      "sha256": "4151054c3e926d935c20ee35618c50b8ba2262cff7c54b45405d8add94282b56"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\03-lld\\app.exe",
+      "bytes": 147908096,
+      "sha256": "2317e5f5db00c9d0eb057b775ebb87f4a77ecf36f87d8539b5e7dd8650196025"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\03-lld\\app.exe.pdb",
+      "bytes": 649842688,
+      "sha256": "a2cbaa5c738711257ac8c0cdf08da0a57a9b2e85ca1fbcb9b6895c3055fbdbc6"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\03-bald\\app.exe",
+      "bytes": 148215808,
+      "sha256": "b56cfcb31a7614cd1f4d26bc62b8eb9199c748a63a1fca195894df007b5e7873"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\03-bald\\app.exe.pdb",
+      "bytes": 674586624,
+      "sha256": "4dd170686a179a2afefcb22392a03d7d47cbeb8c1ca58f145df0501bc1111c59"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\03-rad\\app.exe",
+      "bytes": 148291072,
+      "sha256": "23e285f1687e8f01c8729ac26ba025c9c1c883b6b64fc9bd6397f54d61ac9b50"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\03-rad\\app.exe.pdb",
+      "bytes": 638959616,
+      "sha256": "e495f71af7516574057f3cd3092a1c387df54841c5aa11e916937c045c2f6029"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\04-lld\\app.exe",
+      "bytes": 147908096,
+      "sha256": "45cd6eb68e3e8ba7e78107518ec9109c08571548fefd43fa23e573d661b08beb"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\04-lld\\app.exe.pdb",
+      "bytes": 649842688,
+      "sha256": "01a2ea957a3ccb3ccfc14ff9dd323887f63f6e45b521de78fcaee650d02dc739"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\04-bald\\app.exe",
+      "bytes": 148215808,
+      "sha256": "5210afedcaf57cadb50c5cbc2db606779425693bfb756a83d5e5fed89fa716d5"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\04-bald\\app.exe.pdb",
+      "bytes": 674586624,
+      "sha256": "4dd170686a179a2afefcb22392a03d7d47cbeb8c1ca58f145df0501bc1111c59"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\04-rad\\app.exe",
+      "bytes": 148291072,
+      "sha256": "0ddc2420e60251b8aa6e30cc14b1dcefc6ba17df874ba19bb8b66ae83403f24e"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\04-rad\\app.exe.pdb",
+      "bytes": 638959616,
+      "sha256": "a51ad0ef347cee23bcd03538a3df03a401e015aa1b9276da8c3c9c7f31c23577"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\04-rad-large-pages\\app.exe",
+      "bytes": 148291072,
+      "sha256": "74ca04fd6c7895dc62d6eae2179c9dd612c76f671cd421a5f5ba259738d53898"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\04-rad-large-pages\\app.exe.pdb",
+      "bytes": 638959616,
+      "sha256": "9aa6bea401fe5c318e10057095a24225ecfe7936b1f21e6b0713996ee8274614"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\05-bald\\app.exe",
+      "bytes": 148215808,
+      "sha256": "c5b0205e95dc7b6eb63741b6dea8d225b2481b0fb1820fd092fe17980da3f514"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\05-bald\\app.exe.pdb",
+      "bytes": 674586624,
+      "sha256": "4dd170686a179a2afefcb22392a03d7d47cbeb8c1ca58f145df0501bc1111c59"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\05-rad\\app.exe",
+      "bytes": 148291072,
+      "sha256": "eac2bc59282187939576b5b87dcd19bd4cffd222ef0d4e6142db0ccbe908dc39"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\05-rad\\app.exe.pdb",
+      "bytes": 638959616,
+      "sha256": "6754ca18faf09cffacb346d4a40761261a7b9947400742bf6baffafa5037419a"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\05-rad-large-pages\\app.exe",
+      "bytes": 148291072,
+      "sha256": "40abec403785f8c14a800647363fce09f66ff875a5326fc77b10d7c76c55d543"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\05-rad-large-pages\\app.exe.pdb",
+      "bytes": 638959616,
+      "sha256": "8f25f2d4019d32da2013e18bc62e1e9f023970101b4bf6958a56a33dcf03e72e"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\05-lld\\app.exe",
+      "bytes": 147908096,
+      "sha256": "84e1371fe3e72c3a2e4d422b7f57278519d348eb6d16a6627dca1a552e1b78a6"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\05-lld\\app.exe.pdb",
+      "bytes": 649842688,
+      "sha256": "f5aa3a45eed4d257bb1220e4a22d6670c5b1227b4bc943a086e2aeb2076d7864"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\06-rad\\app.exe",
+      "bytes": 148291072,
+      "sha256": "1d42ed6e929ccfa68dc15888e8aba3d808d34e29937978a5a2719205569a196a"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\06-rad\\app.exe.pdb",
+      "bytes": 638959616,
+      "sha256": "d10064ce86055b9ae4ac89773305dfbcdadc97917c02b044bdb5f40f71b67d21"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\06-rad-large-pages\\app.exe",
+      "bytes": 148291072,
+      "sha256": "9db37599ac836538c5d67297f0659125fe86df78a94865f85c716b0b813cb264"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\06-rad-large-pages\\app.exe.pdb",
+      "bytes": 638959616,
+      "sha256": "b2fa1389634e3713d042e4bf6765c7dc85bdad5658770580a443ca404f88d4c3"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\06-lld\\app.exe",
+      "bytes": 147908096,
+      "sha256": "b64e8aaa8109d349761a757c0844503d6f9e43154432836d55473507af54dccf"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\06-lld\\app.exe.pdb",
+      "bytes": 649842688,
+      "sha256": "3c4f327e283022f5d69dc9e375aaa8f3d81e8df79256dc8b6796bbea413f6d69"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\06-bald\\app.exe",
+      "bytes": 148215808,
+      "sha256": "9d02d04966e8d1a929b506f49888e4d4db253b8b0d13c8b76713cd2c9ffceb7b"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\06-bald\\app.exe.pdb",
+      "bytes": 674586624,
+      "sha256": "4dd170686a179a2afefcb22392a03d7d47cbeb8c1ca58f145df0501bc1111c59"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\07-rad-large-pages\\app.exe",
+      "bytes": 148291072,
+      "sha256": "dac37b51a5dd37f654fab3fe385aa4d352bdcbb63be0fd0f4777783bf78ead47"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\07-rad-large-pages\\app.exe.pdb",
+      "bytes": 638959616,
+      "sha256": "410e81e21ac4b99746635b165c3c775aec47ec10b3fb3eed68bd61e1a94a5aa4"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\07-lld\\app.exe",
+      "bytes": 147908096,
+      "sha256": "29eee381dbcebc0a0e4b3606790994a75539abf48a3794113b9a63c58eee238c"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\07-lld\\app.exe.pdb",
+      "bytes": 649842688,
+      "sha256": "760a5ba22cd9d02ce039263d8c4cb94c4eaab4b1d48bfa63a726cb7ad3248c8b"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\07-bald\\app.exe",
+      "bytes": 148215808,
+      "sha256": "79a076cd44e948e7c575bc0ea8d93757391c9d8f7f3ba8bd66f3fcdc89d97ec7"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\07-bald\\app.exe.pdb",
+      "bytes": 674586624,
+      "sha256": "4dd170686a179a2afefcb22392a03d7d47cbeb8c1ca58f145df0501bc1111c59"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\07-rad\\app.exe",
+      "bytes": 148291072,
+      "sha256": "1c77fee5046c3417648328a94d51bb39d6fec64cd4a7affe6d5e8d15e8e056dc"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\07-rad\\app.exe.pdb",
+      "bytes": 638959616,
+      "sha256": "db58d2a30763a59d1cd50617733f21b40391a722d8490f533145dba5039dc234"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\08-lld\\app.exe",
+      "bytes": 147908096,
+      "sha256": "2bb3bfc1597f52294a2d4aa2c42ab0c96023b6c2493e4dee491b1d307136a116"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\08-lld\\app.exe.pdb",
+      "bytes": 649842688,
+      "sha256": "879b1a3130214f02696b9df1f8ff45348777b8e266b2243eb4e3041911c66f3f"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\08-bald\\app.exe",
+      "bytes": 148215808,
+      "sha256": "719154576af85da66207ce4e8a3bcab6e20da1bcabe8632f55f73b112c922999"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\08-bald\\app.exe.pdb",
+      "bytes": 674586624,
+      "sha256": "4dd170686a179a2afefcb22392a03d7d47cbeb8c1ca58f145df0501bc1111c59"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\08-rad\\app.exe",
+      "bytes": 148291072,
+      "sha256": "b2686f9e21c7397f5f6f060e22fee523ea2d1908dc5fe917f4c57b3d9a7e7c3e"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\08-rad\\app.exe.pdb",
+      "bytes": 638959616,
+      "sha256": "1ccfc36388e67c2b8ff9499d7b97af6c72b13f877442d306310bcb3859fe915f"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\08-rad-large-pages\\app.exe",
+      "bytes": 148291072,
+      "sha256": "264f5723170ba5d5d0f4a5e624364cf6076d742fdffc77570d5a33c7300e1ecc"
+    },
+    {
+      "path": "C:\\Users\\administrator\\bald-results\\windows-applications\\20260906-110946\\godot\\08-rad-large-pages\\app.exe.pdb",
+      "bytes": 638959616,
+      "sha256": "dd84a2827218587db2e76a2c14589c4a800bd0a38a4ffb320fd8ec31a2115800"
+    }
+  ]
+}
