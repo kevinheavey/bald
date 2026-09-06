@@ -1,0 +1,449 @@
+{
+  "schema": "bald.windows-paired-confirmation.v1",
+  "revisions": {
+    "before": "de23bde65003fcdcec51031a870d0ffd54258629",
+    "after": "95b460fcacb4e68f49a184b661c6bd9a61d13cbd"
+  },
+  "complete": true,
+  "rounds": 8,
+  "raw_report_sha256": "f11aca598e45e28311c9aab56f79a402f0989f7a442f767a7312301feac1688b",
+  "runner_sha256": "0eb4407041bed9bc76ef89e61dca73f6920bde3b514a90a272fab15db5454f43",
+  "method": "One warmup per arm; eight alternating before/after rounds; fresh immutable binaries from completed clean-build comparisons; CPU-idle check before each link; full runtime and typed LLDB validation of every output; complete input and binary hashes before and after. Profiles run after measured rounds.",
+  "tools": {
+    "before": {
+      "bytes": 9678336,
+      "sha256": "1ed06c6c4a24d3a1464a1fb7ace678f6fdd1f8063e4a4bcf99ef837c69c051b0"
+    },
+    "after": {
+      "bytes": 9792000,
+      "sha256": "3c5cceda1dcfa4451738df3182d4b4e7d84ab6fad0d1c0a26c3715880ff3990a"
+    }
+  },
+  "samples": [
+    {
+      "arm": "after",
+      "round": -1,
+      "seconds": 1.3710754000003362,
+      "pre_sample_cpu_percent": [
+        0.537109375,
+        0.0
+      ],
+      "validation_passed": true,
+      "debug_validation_passed": true,
+      "artifacts": [
+        {
+          "kind": "exe",
+          "bytes": 148215808,
+          "sha256": "8d04f8de5a4b526a9d4afaeadaa8c5ef8db4858a4b4bb1e2e29fd28efaa45dbf"
+        },
+        {
+          "kind": "pdb",
+          "bytes": 674586624,
+          "sha256": "611fc59b51ee30e022de92241a472be909c62b783d4a5019a3d697140736e88e"
+        }
+      ]
+    },
+    {
+      "arm": "before",
+      "round": -1,
+      "seconds": 1.3855137999998988,
+      "pre_sample_cpu_percent": [
+        0.68359375,
+        0.0
+      ],
+      "validation_passed": true,
+      "debug_validation_passed": true,
+      "artifacts": [
+        {
+          "kind": "exe",
+          "bytes": 148215808,
+          "sha256": "78a02c28f098fde10741b871a766bbb3800273af26e8993d4b44481be7aa2f2d"
+        },
+        {
+          "kind": "pdb",
+          "bytes": 674586624,
+          "sha256": "6d01be4bc1d4c3fed260ad95cecab3773407cc2a9ca1262c59a3f3cf75217d57"
+        }
+      ]
+    },
+    {
+      "arm": "before",
+      "round": 0,
+      "seconds": 1.4387993999998798,
+      "pre_sample_cpu_percent": [
+        0.68359375,
+        0.0
+      ],
+      "validation_passed": true,
+      "debug_validation_passed": true,
+      "artifacts": [
+        {
+          "kind": "exe",
+          "bytes": 148215808,
+          "sha256": "7793670d818460d9bb8b0ce49f7474ab0008782845f8ec53a5bcf51b9eddfe23"
+        },
+        {
+          "kind": "pdb",
+          "bytes": 674586624,
+          "sha256": "6d01be4bc1d4c3fed260ad95cecab3773407cc2a9ca1262c59a3f3cf75217d57"
+        }
+      ]
+    },
+    {
+      "arm": "after",
+      "round": 0,
+      "seconds": 1.385884399999668,
+      "pre_sample_cpu_percent": [
+        0.634765625,
+        0.09765625
+      ],
+      "validation_passed": true,
+      "debug_validation_passed": true,
+      "artifacts": [
+        {
+          "kind": "exe",
+          "bytes": 148215808,
+          "sha256": "080dbf190d832f00b6aed99f125f8a4714286fae537c050379f4da8aa415a20b"
+        },
+        {
+          "kind": "pdb",
+          "bytes": 674586624,
+          "sha256": "611fc59b51ee30e022de92241a472be909c62b783d4a5019a3d697140736e88e"
+        }
+      ]
+    },
+    {
+      "arm": "after",
+      "round": 1,
+      "seconds": 1.398377800000162,
+      "pre_sample_cpu_percent": [
+        1.3671875,
+        0.09765625
+      ],
+      "validation_passed": true,
+      "debug_validation_passed": true,
+      "artifacts": [
+        {
+          "kind": "exe",
+          "bytes": 148215808,
+          "sha256": "93a07ecf083ef4e58636d5e6fc03778344012560cef3b275092021353aa3191f"
+        },
+        {
+          "kind": "pdb",
+          "bytes": 674586624,
+          "sha256": "611fc59b51ee30e022de92241a472be909c62b783d4a5019a3d697140736e88e"
+        }
+      ]
+    },
+    {
+      "arm": "before",
+      "round": 1,
+      "seconds": 1.4552936999998565,
+      "pre_sample_cpu_percent": [
+        0.09765625,
+        0.29268292682926855
+      ],
+      "validation_passed": true,
+      "debug_validation_passed": true,
+      "artifacts": [
+        {
+          "kind": "exe",
+          "bytes": 148215808,
+          "sha256": "3c3b7fad293c7eb6292e7b7284f6d8ccdcb6b9bef09925effaecb6bdb0c4d299"
+        },
+        {
+          "kind": "pdb",
+          "bytes": 674586624,
+          "sha256": "6d01be4bc1d4c3fed260ad95cecab3773407cc2a9ca1262c59a3f3cf75217d57"
+        }
+      ]
+    },
+    {
+      "arm": "before",
+      "round": 2,
+      "seconds": 1.4910512000005838,
+      "pre_sample_cpu_percent": [
+        1.26953125,
+        0.09765625
+      ],
+      "validation_passed": true,
+      "debug_validation_passed": true,
+      "artifacts": [
+        {
+          "kind": "exe",
+          "bytes": 148215808,
+          "sha256": "af9d99ae4719665415cf6f7e256ae06b61b47387a31b0a57e72fa2593676ef97"
+        },
+        {
+          "kind": "pdb",
+          "bytes": 674586624,
+          "sha256": "6d01be4bc1d4c3fed260ad95cecab3773407cc2a9ca1262c59a3f3cf75217d57"
+        }
+      ]
+    },
+    {
+      "arm": "after",
+      "round": 2,
+      "seconds": 1.436114300000554,
+      "pre_sample_cpu_percent": [
+        0.537109375,
+        0.048828125
+      ],
+      "validation_passed": true,
+      "debug_validation_passed": true,
+      "artifacts": [
+        {
+          "kind": "exe",
+          "bytes": 148215808,
+          "sha256": "b2bdb747850f6a6981d4e723e9d7dd1e7c8a95bff2b4ff585a00ab1e84a61ad0"
+        },
+        {
+          "kind": "pdb",
+          "bytes": 674586624,
+          "sha256": "611fc59b51ee30e022de92241a472be909c62b783d4a5019a3d697140736e88e"
+        }
+      ]
+    },
+    {
+      "arm": "after",
+      "round": 3,
+      "seconds": 1.5192297000003236,
+      "pre_sample_cpu_percent": [
+        0.732421875,
+        0.0
+      ],
+      "validation_passed": true,
+      "debug_validation_passed": true,
+      "artifacts": [
+        {
+          "kind": "exe",
+          "bytes": 148215808,
+          "sha256": "407da40d95099d2697632fa6f66a1335b59ba1025520d7a80b5f7c33bdd068e8"
+        },
+        {
+          "kind": "pdb",
+          "bytes": 674586624,
+          "sha256": "611fc59b51ee30e022de92241a472be909c62b783d4a5019a3d697140736e88e"
+        }
+      ]
+    },
+    {
+      "arm": "before",
+      "round": 3,
+      "seconds": 1.6424565000006623,
+      "pre_sample_cpu_percent": [
+        0.732421875,
+        0.0
+      ],
+      "validation_passed": true,
+      "debug_validation_passed": true,
+      "artifacts": [
+        {
+          "kind": "exe",
+          "bytes": 148215808,
+          "sha256": "f4eaa139355e411544e61c2ba677dfc7191796e0e1222d12c37a8a6a77634f17"
+        },
+        {
+          "kind": "pdb",
+          "bytes": 674586624,
+          "sha256": "6d01be4bc1d4c3fed260ad95cecab3773407cc2a9ca1262c59a3f3cf75217d57"
+        }
+      ]
+    },
+    {
+      "arm": "before",
+      "round": 4,
+      "seconds": 1.6426118999997925,
+      "pre_sample_cpu_percent": [
+        0.634765625,
+        0.0
+      ],
+      "validation_passed": true,
+      "debug_validation_passed": true,
+      "artifacts": [
+        {
+          "kind": "exe",
+          "bytes": 148215808,
+          "sha256": "00aa7e1d3f786d22c690ceab4ad5d89e55d8e85b757f7a843107f8934d3185c9"
+        },
+        {
+          "kind": "pdb",
+          "bytes": 674586624,
+          "sha256": "6d01be4bc1d4c3fed260ad95cecab3773407cc2a9ca1262c59a3f3cf75217d57"
+        }
+      ]
+    },
+    {
+      "arm": "after",
+      "round": 4,
+      "seconds": 1.4412570999993477,
+      "pre_sample_cpu_percent": [
+        0.87890625,
+        0.0
+      ],
+      "validation_passed": true,
+      "debug_validation_passed": true,
+      "artifacts": [
+        {
+          "kind": "exe",
+          "bytes": 148215808,
+          "sha256": "4b1f687bfa8b2e2d62e26ec70663b3ad5bdd698d46e5eaf84f8c97261dc6fc59"
+        },
+        {
+          "kind": "pdb",
+          "bytes": 674586624,
+          "sha256": "611fc59b51ee30e022de92241a472be909c62b783d4a5019a3d697140736e88e"
+        }
+      ]
+    },
+    {
+      "arm": "after",
+      "round": 5,
+      "seconds": 1.5055819999997766,
+      "pre_sample_cpu_percent": [
+        0.5859375,
+        0.0
+      ],
+      "validation_passed": true,
+      "debug_validation_passed": true,
+      "artifacts": [
+        {
+          "kind": "exe",
+          "bytes": 148215808,
+          "sha256": "05b24703d780fdd312bd9653f450fa7de52b16602a6c3fed8fdfb15e8053385e"
+        },
+        {
+          "kind": "pdb",
+          "bytes": 674586624,
+          "sha256": "611fc59b51ee30e022de92241a472be909c62b783d4a5019a3d697140736e88e"
+        }
+      ]
+    },
+    {
+      "arm": "before",
+      "round": 5,
+      "seconds": 1.5932077999996181,
+      "pre_sample_cpu_percent": [
+        0.537109375,
+        0.0
+      ],
+      "validation_passed": true,
+      "debug_validation_passed": true,
+      "artifacts": [
+        {
+          "kind": "exe",
+          "bytes": 148215808,
+          "sha256": "2f612e6a86138caf8785885c7bfb4c5956d60b535fecacb4b247558ebcb97021"
+        },
+        {
+          "kind": "pdb",
+          "bytes": 674586624,
+          "sha256": "6d01be4bc1d4c3fed260ad95cecab3773407cc2a9ca1262c59a3f3cf75217d57"
+        }
+      ]
+    },
+    {
+      "arm": "before",
+      "round": 6,
+      "seconds": 1.648482999999942,
+      "pre_sample_cpu_percent": [
+        0.48828125,
+        0.146484375
+      ],
+      "validation_passed": true,
+      "debug_validation_passed": true,
+      "artifacts": [
+        {
+          "kind": "exe",
+          "bytes": 148215808,
+          "sha256": "b971371311cf04b7796a78d55e0e987188feb6d2a95f1822c62eab47c2fd0eb4"
+        },
+        {
+          "kind": "pdb",
+          "bytes": 674586624,
+          "sha256": "6d01be4bc1d4c3fed260ad95cecab3773407cc2a9ca1262c59a3f3cf75217d57"
+        }
+      ]
+    },
+    {
+      "arm": "after",
+      "round": 6,
+      "seconds": 1.4533187000006365,
+      "pre_sample_cpu_percent": [
+        0.5859375,
+        0.048828125
+      ],
+      "validation_passed": true,
+      "debug_validation_passed": true,
+      "artifacts": [
+        {
+          "kind": "exe",
+          "bytes": 148215808,
+          "sha256": "8fb2bb8024e18e57375394db0d98f102fe1c3b25583103c40db74b7356b8a75a"
+        },
+        {
+          "kind": "pdb",
+          "bytes": 674586624,
+          "sha256": "611fc59b51ee30e022de92241a472be909c62b783d4a5019a3d697140736e88e"
+        }
+      ]
+    },
+    {
+      "arm": "after",
+      "round": 7,
+      "seconds": 1.4714906999997766,
+      "pre_sample_cpu_percent": [
+        0.634765625,
+        0.0
+      ],
+      "validation_passed": true,
+      "debug_validation_passed": true,
+      "artifacts": [
+        {
+          "kind": "exe",
+          "bytes": 148215808,
+          "sha256": "20ce2ee8f3203a714f2f18aaa130818103cd44bd0ac2d7931f7dbebc6af91112"
+        },
+        {
+          "kind": "pdb",
+          "bytes": 674586624,
+          "sha256": "611fc59b51ee30e022de92241a472be909c62b783d4a5019a3d697140736e88e"
+        }
+      ]
+    },
+    {
+      "arm": "before",
+      "round": 7,
+      "seconds": 1.6357250000000931,
+      "pre_sample_cpu_percent": [
+        0.537109375,
+        0.0
+      ],
+      "validation_passed": true,
+      "debug_validation_passed": true,
+      "artifacts": [
+        {
+          "kind": "exe",
+          "bytes": 148215808,
+          "sha256": "98d7df4432f7a48df69a232a0f991534487d78430839d6dcff7ac1d94cb26508"
+        },
+        {
+          "kind": "pdb",
+          "bytes": 674586624,
+          "sha256": "6d01be4bc1d4c3fed260ad95cecab3773407cc2a9ca1262c59a3f3cf75217d57"
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "median_seconds": {
+      "before": 1.6144663999998556,
+      "after": 1.447287899999992
+    },
+    "paired_before_over_after": 1.0696559922928746,
+    "paired_ratio_bootstrap_95_percent": [
+      1.0382538492931994,
+      1.1342887145119787
+    ]
+  }
+}

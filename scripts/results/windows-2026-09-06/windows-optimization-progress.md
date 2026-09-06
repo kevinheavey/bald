@@ -1,10 +1,11 @@
 # Windows optimization checkpoint — 2026-09-06
 
-Bald's full-PDB Windows link path now does less repeated archive, section, and
-CodeView work. A new scored comparison is still required. The Windows server
-started resetting SSH connections before that comparison could be run.
+This earlier implementation checkpoint is superseded by the
+[completed comparison and paired validation](windows-applications-95b460fc.md).
+The current result confirms SQLite and ripgrep wins; Godot still trails ordinary
+RAD. The diagnostic measurements below are retained as historical observations.
 
-## Latest application-validated diagnostic comparison
+## Earlier application-validated diagnostic comparison
 
 Native report:
 `C:\Users\Administrator\bald-results\windows-applications\20260906-124509\comparison.json`.
@@ -73,9 +74,6 @@ extraction, and the Windows allocator tests ran. Logs remain at
 `C:\Users\Administrator\bald-results\apps-opt-validation\tests-{0,1}.log`.
 The final ICF and additional portable unit regressions passed on Linux.
 
-Resume by synchronizing the committed source to the native checkout, rerunning
-the native tests and the diagnostic validation, then running
-`scripts/bench-windows-apps.py` from a clean checkout for all three applications.
-That run builds its own candidate, rotates all four arms through eight measured
-rounds, validates every application/PDB, and retains each output with hashes.
-Godot has not yet beaten ordinary RAD. The work is not complete.
+The native tests and complete three-application comparison have now been rerun.
+See the [current report](windows-applications-95b460fc.md) for validated medians,
+paired confidence intervals, artifact retention, and the remaining Godot gap.
