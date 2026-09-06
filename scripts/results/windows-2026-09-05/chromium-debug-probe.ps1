@@ -2,6 +2,7 @@
 param(
     [ValidateSet('reference','rad','bald','lld','rad-large-pages')][string[]]$Arms=@('reference','rad','bald'),
     [string]$Build = 'D:\chromium\src\out\BaldPerf',
+    [string]$Images = $Build,
     [string]$Results = 'C:\Users\Administrator\bald-results\chromium-link'
 )
 $ErrorActionPreference='Stop'
@@ -18,7 +19,7 @@ $pythonDirectory = Split-Path $python
 $env:PATH = "$pythonDirectory;$env:PATH"
 $env:PYTHONHOME = $pythonDirectory
 foreach ($arm in $Arms) {
-$dll=if($arm -eq 'reference'){"$build\chrome.dll"}else{"$build\chrome-$arm-check.dll"}
+$dll=if($arm -eq 'reference'){"$Images\chrome.dll"}else{"$Images\chrome-$arm-check.dll"}
 $hash=(Get-FileHash $dll).Hash
 $runtimeRecord=Get-Content "$Results\runtime-$arm.json" -Raw | ConvertFrom-Json
 if ($runtimeRecord.dll_sha256 -ne $hash -or $runtimeRecord.exit_code -ne 0 -or $runtimeRecord.timed_out) { throw "Run a successful runtime probe for the current $arm DLL first" }
@@ -26,7 +27,7 @@ $runtime=$runtimeRecord.runtime
 if (!(Test-Path "$runtime\chrome.exe")) { throw "Run the runtime probe for $arm first" }
 if ((Get-FileHash "$runtime\chrome.dll").Hash -ne $hash) { throw "$arm runtime copy no longer matches the measured DLL" }
 @'
-settings set target.debug-file-search-paths "@BUILD@"
+settings set target.debug-file-search-paths "@IMAGES@" "@BUILD@"
 settings set target.source-map D:/chromium/src D:/chromium/src
 target create "@RUNTIME@/chrome.exe"
 breakpoint set --file chrome_main.cc --line 152
@@ -35,7 +36,7 @@ thread backtrace
 frame variable --show-types params instance sandbox_info
 frame variable params.instance params.minimal_browser_mode params.sandbox_info.wrapped_ptr_ sandbox_info
 quit
-'@.Replace('@RUNTIME@',$runtime).Replace('@ARM@',$arm).Replace('@BUILD@',$Build) | Set-Content "$results\lldb-$arm-live.txt" -Encoding ASCII
+'@.Replace('@RUNTIME@',$runtime).Replace('@ARM@',$arm).Replace('@BUILD@',$Build).Replace('@IMAGES@',$Images) | Set-Content "$results\lldb-$arm-live.txt" -Encoding ASCII
 & C:\bald-tools\llvm-22.1.8\bin\lldb.exe --batch -s "$results\lldb-$arm-live.txt" *> "$results\lldb-$arm-live.log"
 $code=$LASTEXITCODE
 "$arm LLDB live exit: $code"

@@ -36,6 +36,78 @@ measured Bald at 62.562 s, RAD at 30.088 s and LLD at 22.441 s. Bald's median is
 outputs. This is a comparison of two experiment medians, not a paired
 cross-revision confidence interval. Both raw reports remain available.
 
+## Completed comparison including RAD large pages
+
+The [large-page report](chromium-97476df9-large-pages-comparison.json) measures
+`97476df9`, whose Rust implementation is unchanged from `1fa019de`. It ran from
+07:20 to 07:49 UTC on September 6, including build, all native checks and archiving
+(about 29 minutes). All 21 outputs passed and all nine final artifacts were
+independently archived. Bald again produced identical DLL/PDB/import-library
+bytes to the preceding comparison. Both RAD arms produced seven distinct
+DLL/PDB identities, each checked before replacement.
+
+| Linker | Median external link time | Paired linker/Bald ratio | 95% interval |
+| --- | ---: | ---: | ---: |
+| Bald `97476df9` | 44.631 s | 1.000 | — |
+| RAD 0.9.28-alpha | 30.003 s | 0.672242 | [0.670606, 0.840852] |
+| RAD with large pages | 31.142 s | 0.697848 | [0.634925, 0.737216] |
+
+The user authorized granting Administrator `SeLockMemoryPrivilege`. A fresh SSH
+login enabled it without a reboot, and the recorded preflight successfully
+allocated, wrote, read and freed a native 2 MiB large page before measurement.
+The large-page arm ran with `/rad_large_pages`; the ordinary arm explicitly used
+`/rad_large_pages:no`. No Defender exclusions were added.
+
+The large-page median is higher in this run, so it does not establish a
+large-page advantage. Ordinary RAD's final measured link took 46.746 s; that
+sample is retained, widening its paired interval. Bald's cold warmup took
+107.804 s and is excluded from measured medians, as specified before running.
+The six measured Bald links ranged from 44.436 to 44.807 s. LLD was not rerun;
+its numbers above belong to the preceding experiment. Bald still loses to RAD.
+
+Final artifacts are retained under
+`C:\Users\Administrator\bald-results\chromium-link\comparison-20260906-072005\artifacts`.
+The complete report includes their hashes, allocation evidence, all commands,
+raw samples, successful native checks and archive manifest.
+
+## Fast iteration measurements
+
+The candidate-only [iteration command](../../bench-iterate-chromium-windows.py)
+replays one full Chromium link with phase statistics, retains its measured
+linker and reports, and reuses successful native checks for identical output
+bytes and validation context. It shows the completed RAD baseline as a
+historical reference. These are workflow-duration observations, not repeated
+competitive link-time claims.
+
+| Final harness exercise | Build | Link | Complete workflow | Validation |
+| --- | ---: | ---: | ---: | --- |
+| [Fresh native checks, compiler cache populated](chromium-iteration-fresh-validation.json) | 1.053 s | 44.707 s | 101.092 s | Fresh |
+| [Source edit with preserved timestamp](chromium-iteration-source-edit.json) | 21.657 s | 45.407 s | 82.892 s | Reused for identical output bytes |
+
+The source-edit workflow is about **21 times shorter** than the 28 min 47 s full
+comparison, including its archiving. The [native provenance test](chromium-iteration-source-edit-validation.json)
+appended a harmless Rust comment, restored the file's original mtime, and ran
+the command. Source-content fingerprints changed and forced all local packages,
+including patched Rayon, to rebuild while retaining registry dependencies.
+The [build log](chromium-iteration-source-edit-build.log) records that rebuild.
+The emitted DLL/PDB/import library stayed byte-identical to the preceding quick
+run, so native validation was reused. The source was then restored byte-for-byte.
+The [link profile](chromium-iteration-source-edit.log) retains every phase.
+
+Initial bring-up runs measured [146.428 s with empty caches](chromium-iteration-cold.json)
+and [62.588 s with populated caches](chromium-iteration-cached.json). Those two
+reports preceded adding launcher-PDB, source-breakpoint and Python-harness hashes
+to the validation context. The final-harness measurements above include those
+additional checks. Diagnostic outputs use a separate directory; all three output
+hashes also match the completed full comparison.
+
+All 17 comparison/iteration harness regressions pass on Linux and native Windows.
+They cover validation-cache hits, each output/context changing, failed or
+mismatched validation, forced fresh checks, preserved source mtimes, local patched
+dependencies, runtime content changes, compatible completed reference selection,
+process-lock exclusion, and artifact retention. An iteration report cannot be
+finalized as a competitive comparison. Full comparison validation is unchanged.
+
 ## Implementation and verification
 
 - Resource conversion excludes cvtres invocation metadata containing random
@@ -117,8 +189,8 @@ comparison above is the competitive result.
 RAD 0.9.28-alpha omits requested CFG tables and CET metadata; Bald and LLD retain
 both. RAD's command removes the unsupported `/OPT:NOLLDTAILMERGE` and uses RAD's
 equivalent environment/timestamp settings. This capability difference is recorded
-in the report. RAD large pages require a separate account privilege and are not
-enabled by the standard harness. No Defender exclusions were added.
+in the report. RAD large pages require the separately authorized account
+privilege and the explicit `--rad-large-pages` arm. No Defender exclusions were added.
 
 Headless execution uses a temporary SYSTEM task because the original reference
 Chromium also fails DPAPI initialization in the SSH logon context. Live debugging

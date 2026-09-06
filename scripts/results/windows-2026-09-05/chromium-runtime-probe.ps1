@@ -3,12 +3,13 @@ param(
     [ValidateSet('reference','rad','bald','lld','rad-large-pages')][string[]]$Arms = @('reference','rad','bald'),
     [string]$RunTag = ([DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss')),
     [string]$Build = 'D:\chromium\src\out\BaldPerf',
+    [string]$Images = $Build,
     [string]$Results = 'C:\Users\Administrator\bald-results\chromium-link'
 )
 $ErrorActionPreference = 'Stop'
 $source = $Build
 foreach ($arm in $Arms) {
-    $dll = if ($arm -eq 'reference') { "$source\chrome.dll" } else { "$source\chrome-$arm-check.dll" }
+    $dll = if ($arm -eq 'reference') { "$Images\chrome.dll" } else { "$Images\chrome-$arm-check.dll" }
     $hash = (Get-FileHash $dll -Algorithm SHA256).Hash
     $runtime = "D:\bald-results\runtime-$arm-$($hash.Substring(0,12))-$RunTag"
     New-Item -ItemType Directory -Force $runtime | Out-Null
