@@ -10,7 +10,7 @@ $source = $Build
 foreach ($arm in $Arms) {
     $dll = if ($arm -eq 'reference') { "$source\chrome.dll" } else { "$source\chrome-$arm-check.dll" }
     $hash = (Get-FileHash $dll -Algorithm SHA256).Hash
-    $runtime = "D:\bald-results\runtime-$arm-$($hash.Substring(0,12))"
+    $runtime = "D:\bald-results\runtime-$arm-$($hash.Substring(0,12))-$RunTag"
     New-Item -ItemType Directory -Force $runtime | Out-Null
     Get-ChildItem $source -File | Where-Object { $_.Extension -in @('.dll','.exe','.pak','.bin','.dat','.manifest','.xml') -and $_.Name -notlike 'chrome*check*' -and $_.Name -notlike 'chrome-lld-repro*' -and $_.Name -ne 'chrome.dll' } | ForEach-Object {
         $target = Join-Path $runtime $_.Name
@@ -25,7 +25,9 @@ foreach ($arm in $Arms) {
             }
         }
     }
-    if (!(Test-Path "$runtime\chrome.dll")) { New-Item -ItemType HardLink -Path "$runtime\chrome.dll" -Target $dll | Out-Null }
+    # Keep this run independent of later diagnostic links that truncate their
+    # output in place. Support files remain pinned; the candidate DLL is copied.
+    if (!(Test-Path "$runtime\chrome.dll")) { Copy-Item -LiteralPath $dll -Destination "$runtime\chrome.dll" }
     $args = @('--headless','--disable-gpu','--no-first-run','--no-default-browser-check',"--user-data-dir=D:\bald-results\profile-system-$arm-$RunTag",'--dump-dom','about:blank')
     if ((Get-FileHash "$runtime\chrome.dll").Hash -ne (Get-FileHash $dll).Hash) {
         throw "$arm runtime DLL is stale; use a fresh runtime directory"

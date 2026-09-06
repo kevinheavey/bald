@@ -20,8 +20,11 @@ $env:PYTHONHOME = $pythonDirectory
 foreach ($arm in $Arms) {
 $dll=if($arm -eq 'reference'){"$build\chrome.dll"}else{"$build\chrome-$arm-check.dll"}
 $hash=(Get-FileHash $dll).Hash
-$runtime="D:\bald-results\runtime-$arm-$($hash.Substring(0,12))"
+$runtimeRecord=Get-Content "$Results\runtime-$arm.json" -Raw | ConvertFrom-Json
+if ($runtimeRecord.dll_sha256 -ne $hash -or $runtimeRecord.exit_code -ne 0 -or $runtimeRecord.timed_out) { throw "Run a successful runtime probe for the current $arm DLL first" }
+$runtime=$runtimeRecord.runtime
 if (!(Test-Path "$runtime\chrome.exe")) { throw "Run the runtime probe for $arm first" }
+if ((Get-FileHash "$runtime\chrome.dll").Hash -ne $hash) { throw "$arm runtime copy no longer matches the measured DLL" }
 @'
 settings set target.debug-file-search-paths "@BUILD@"
 settings set target.source-map D:/chromium/src D:/chromium/src
