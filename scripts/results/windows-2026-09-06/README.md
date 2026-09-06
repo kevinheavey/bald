@@ -4,12 +4,55 @@ The application target is the public `chrome.dll` workload from RAD's benchmark
 chart. The chart does not publish its input revision; these measurements use a
 new pinned Chromium build on the same Windows machine for every linker.
 
-Candidate implementation: `1fa019de31889c37277144318e1ff8c55276afff` on
+First faster candidate: `1ed48ad18d98b4538b1b84ecb4bd4caf3bc3b053` on
 `codex/windows-perf`. Chromium: `775573f259685e606bca03d8e1fea309ec1c9f58`.
 The configuration is Windows x64, non-component release, full debug information,
 REF+ICF, no ThinLTO, and no incremental linking. The server has a Ryzen 9 7950X,
 32 logical CPUs and 128 GiB RAM. The input response file names 20,936 objects,
 2,221 libraries, 208 Rust libraries and four resource files.
+
+## First validated win over RAD
+
+[The six-round comparison](chromium-1ed48ad1-comparison.json) rebuilt the clean
+`1ed48ad1` commit and measured all three arms on the same pinned inputs. Every
+warmup and measured DLL/PDB passed native runtime, typed-local, source and stack
+checks before replacement. All nine final artifacts were independently archived.
+
+| Linker | Median external link time | Paired linker/Bald ratio | 95% interval |
+| --- | ---: | ---: | ---: |
+| Bald `1ed48ad1` | 28.038 s | 1.000 | — |
+| RAD 0.9.28-alpha | 29.933 s | 1.065988 | [1.040253, 1.086554] |
+| RAD with large pages | 31.144 s | 1.091589 | [1.007569, 1.152090] |
+
+Both paired intervals favor Bald. Its median link time is 6.33% below ordinary
+RAD and 9.97% below RAD with large pages. This is a measured win on this Chromium
+configuration, with a modest lead. Bald's median is also 37.18% below the prior
+44.631 s Bald baseline; that cross-revision difference is not a paired interval.
+Bald retains identical DLL/PDB/import-library bytes to the previous baselines.
+RAD still omits requested CFG/CET metadata, which Bald retains. LLD was not rerun.
+
+Final artifacts are retained under
+`C:\Users\Administrator\bald-results\chromium-link\comparison-20260906-090537\artifacts`.
+The comparison started at 09:05 UTC and completed measurement and validation at
+09:30 UTC, followed by the independent artifact archive.
+
+## Follow-up candidate
+
+The [next development series](chromium-perf-followup-iterations.json) adds
+parallel CFG collection, runtime SIMD hashing, mapped DLL output and parallel
+hashing of PDB type/constant records. Every step retains identical outputs.
+The final two diagnostic links took 25.658 s and 26.482 s; the latter performed
+[fresh native validation](chromium-perf-followup-candidate.json). The
+[final profile](chromium-perf-followup-profile.log) records a 58 ms DLL write,
+compared with roughly 2 s through the previous buffered writer. A 2 MiB
+large-page allocation threshold did not improve iteration time and was dropped.
+These diagnostic observations are not a paired competitive result.
+
+Validation: 1,076 workspace tests passed with one ignored test; unavailable
+platform/runtime checks retain their explicit skips. Release and fuzz builds
+passed. All 55 native Windows unit tests passed, including mapped-output
+replacement/truncation/hardlink rollback and forced PDB hash collisions. Fresh
+Chromium runtime, typed-local, source-breakpoint and stack checks passed.
 
 ## New optimized candidate
 
@@ -20,7 +63,7 @@ comparisons. The [profile](chromium-perf-candidate-profile.log) and
 [15-step development series](chromium-perf-iterations.json) retain the measured
 source/binary identities and timings. The series starts at 44.939 s. These
 single-run observations do not establish a paired competitive speedup; the
-full optimized comparison is pending.
+full optimized comparison above establishes the competitive result.
 
 Validation before comparison: release build and fuzz harness compile passed;
 1,075 workspace tests passed with one ignored test. The initial Linux census
@@ -30,7 +73,7 @@ Other platform-specific skips remain explicit. All benchmark/routing harness
 checks passed. On Windows, 54 native unit tests passed, including the mapped-PDB
 rollback, parallel MSF, exact collision handling and large-page allocation paths.
 
-## Completed six-round comparison
+## Earlier comparison: `1fa019de`
 
 [Raw results and validation](chromium-1fa019de-comparison.json) contain one warmup
 and six balanced measured links per arm. Every DLL/PDB was validated before
@@ -44,7 +87,7 @@ identity; RAD produced seven, all individually validated.
 | RAD 0.9.28-alpha | 29.921 s | 0.666958 | [0.663412, 0.671441] |
 | Chromium LLD | 22.417 s | 0.499743 | [0.495507, 0.504628] |
 
-**Bald has not beaten RAD:** it takes about 1.5 times as long on this workload.
+At `1fa019de`, Bald took about 1.5 times as long as RAD on this workload.
 The intervals use paired rounds; hashes, tool versions, build flags, raw times,
 commands and host settings are retained in the JSON. The candidate was rebuilt
 in a fresh experiment directory from the clean recorded commit.
@@ -82,7 +125,7 @@ large-page advantage. Ordinary RAD's final measured link took 46.746 s; that
 sample is retained, widening its paired interval. Bald's cold warmup took
 107.804 s and is excluded from measured medians, as specified before running.
 The six measured Bald links ranged from 44.436 to 44.807 s. LLD was not rerun;
-its numbers above belong to the preceding experiment. Bald still loses to RAD.
+its numbers above belong to the preceding experiment. That earlier Bald implementation still lost to RAD.
 
 Final artifacts are retained under
 `C:\Users\Administrator\bald-results\chromium-link\comparison-20260906-072005\artifacts`.
