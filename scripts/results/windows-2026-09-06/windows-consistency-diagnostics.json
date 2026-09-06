@@ -1,0 +1,545 @@
+{
+  "schema": "bald.windows-consistency-diagnostics.v1",
+  "eligible_for_scored_comparison": false,
+  "source_base": "f6514330983f891bd857d25d347f15a63ee78e3d",
+  "instrumentation": "Temporary VirtualAlloc call count, duration, requested-byte and failure counters, plus main duration and --stats phase logs. Removed from scored candidate.",
+  "instrumentation_archive_sha256": "0453eec19ce93735d4a1839f7107b8e958dc3cd402125d554470c9e08a3c8840",
+  "output_volume": "C:",
+  "input_volume": "D:",
+  "order_design": "position-and-predecessor-balanced-eight-round-blocks",
+  "rounds": 8,
+  "retention": "Diagnostic output artifacts were validated and then explicitly deleted. Source scripts, phase logs, sample metadata and Defender trace remain on the native host. All scored experiments retain their artifacts.",
+  "samples": [
+    {
+      "round": -1,
+      "arm": "rad",
+      "seconds": 2.4089020999999775,
+      "validation_passed": true
+    },
+    {
+      "round": -1,
+      "arm": "rad-large-pages",
+      "seconds": 3.456060600001365,
+      "validation_passed": true
+    },
+    {
+      "round": -1,
+      "arm": "lld",
+      "seconds": 3.348081700001785,
+      "validation_passed": true
+    },
+    {
+      "round": -1,
+      "arm": "bald",
+      "seconds": 2.323802099999739,
+      "validation_passed": true
+    },
+    {
+      "round": 0,
+      "arm": "bald",
+      "seconds": 2.230611200000567,
+      "validation_passed": true
+    },
+    {
+      "round": 0,
+      "arm": "rad",
+      "seconds": 2.4330190000000584,
+      "validation_passed": true
+    },
+    {
+      "round": 0,
+      "arm": "rad-large-pages",
+      "seconds": 2.457465100000263,
+      "validation_passed": true
+    },
+    {
+      "round": 0,
+      "arm": "lld",
+      "seconds": 3.3760781999990286,
+      "validation_passed": true
+    },
+    {
+      "round": 1,
+      "arm": "lld",
+      "seconds": 3.3621227000003273,
+      "validation_passed": true
+    },
+    {
+      "round": 1,
+      "arm": "bald",
+      "seconds": 2.2253807999986748,
+      "validation_passed": true
+    },
+    {
+      "round": 1,
+      "arm": "rad",
+      "seconds": 2.4252626999987115,
+      "validation_passed": true
+    },
+    {
+      "round": 1,
+      "arm": "rad-large-pages",
+      "seconds": 2.633608100000856,
+      "validation_passed": true
+    },
+    {
+      "round": 2,
+      "arm": "rad-large-pages",
+      "seconds": 2.352396400001453,
+      "validation_passed": true
+    },
+    {
+      "round": 2,
+      "arm": "bald",
+      "seconds": 2.2174001000021235,
+      "validation_passed": true
+    },
+    {
+      "round": 2,
+      "arm": "lld",
+      "seconds": 3.3338012999993225,
+      "validation_passed": true
+    },
+    {
+      "round": 2,
+      "arm": "rad",
+      "seconds": 2.3960329000001366,
+      "validation_passed": true
+    },
+    {
+      "round": 3,
+      "arm": "rad",
+      "seconds": 2.399810200000502,
+      "validation_passed": true
+    },
+    {
+      "round": 3,
+      "arm": "lld",
+      "seconds": 3.4311425000014424,
+      "validation_passed": true
+    },
+    {
+      "round": 3,
+      "arm": "bald",
+      "seconds": 2.18616430000111,
+      "validation_passed": true
+    },
+    {
+      "round": 3,
+      "arm": "rad-large-pages",
+      "seconds": 2.6206225999994786,
+      "validation_passed": true
+    },
+    {
+      "round": 4,
+      "arm": "rad-large-pages",
+      "seconds": 2.3819034000007377,
+      "validation_passed": true
+    },
+    {
+      "round": 4,
+      "arm": "rad",
+      "seconds": 2.4020862999968813,
+      "validation_passed": true
+    },
+    {
+      "round": 4,
+      "arm": "bald",
+      "seconds": 2.2108516999978747,
+      "validation_passed": true
+    },
+    {
+      "round": 4,
+      "arm": "lld",
+      "seconds": 3.402798499999335,
+      "validation_passed": true
+    },
+    {
+      "round": 5,
+      "arm": "lld",
+      "seconds": 3.358985399998346,
+      "validation_passed": true
+    },
+    {
+      "round": 5,
+      "arm": "rad-large-pages",
+      "seconds": 2.5095481000025757,
+      "validation_passed": true
+    },
+    {
+      "round": 5,
+      "arm": "rad",
+      "seconds": 2.401648799997929,
+      "validation_passed": true
+    },
+    {
+      "round": 5,
+      "arm": "bald",
+      "seconds": 2.2086144000022614,
+      "validation_passed": true
+    },
+    {
+      "round": 6,
+      "arm": "bald",
+      "seconds": 2.226029600002221,
+      "validation_passed": true
+    },
+    {
+      "round": 6,
+      "arm": "rad-large-pages",
+      "seconds": 2.478302999999869,
+      "validation_passed": true
+    },
+    {
+      "round": 6,
+      "arm": "lld",
+      "seconds": 3.396321199998056,
+      "validation_passed": true
+    },
+    {
+      "round": 6,
+      "arm": "rad",
+      "seconds": 2.3988185999987763,
+      "validation_passed": true
+    },
+    {
+      "round": 7,
+      "arm": "rad",
+      "seconds": 2.4070165999983146,
+      "validation_passed": true
+    },
+    {
+      "round": 7,
+      "arm": "lld",
+      "seconds": 3.414459200001147,
+      "validation_passed": true
+    },
+    {
+      "round": 7,
+      "arm": "rad-large-pages",
+      "seconds": 2.5872846000020218,
+      "validation_passed": true
+    },
+    {
+      "round": 7,
+      "arm": "bald",
+      "seconds": 2.2186214000030304,
+      "validation_passed": true
+    }
+  ],
+  "summary": {
+    "bald": {
+      "median_seconds": 2.218010750002577,
+      "mean_seconds": 2.215459187500983,
+      "min_seconds": 2.18616430000111,
+      "max_seconds": 2.230611200000567
+    },
+    "rad": {
+      "median_seconds": 2.401867549997405,
+      "mean_seconds": 2.4079618874989137,
+      "min_seconds": 2.3960329000001366,
+      "max_seconds": 2.4330190000000584
+    },
+    "rad-large-pages": {
+      "median_seconds": 2.4939255500012223,
+      "mean_seconds": 2.502641412500907,
+      "min_seconds": 2.352396400001453,
+      "max_seconds": 2.633608100000856
+    },
+    "lld": {
+      "median_seconds": 3.386199699998542,
+      "mean_seconds": 3.3844636249996256,
+      "min_seconds": 3.3338012999993225,
+      "max_seconds": 3.4311425000014424
+    }
+  },
+  "bald_allocation_timings": [
+    {
+      "round": -1,
+      "seconds": 2.323802099999739,
+      "main_ms": 2079.8230000000003,
+      "virtual_alloc": [
+        {
+          "kind": "ordinary",
+          "count": 474,
+          "total_ms": 2.5968,
+          "max_ms": 0.0381,
+          "requested_bytes": 70397755112,
+          "failures": 0
+        },
+        {
+          "kind": "magazine",
+          "count": 1977,
+          "total_ms": 23.9865,
+          "max_ms": 1.6775,
+          "requested_bytes": 4146069504,
+          "failures": 0
+        },
+        {
+          "kind": "large",
+          "count": 103,
+          "total_ms": 3.7301,
+          "max_ms": 0.2336,
+          "requested_bytes": 5035261952,
+          "failures": 0
+        }
+      ]
+    },
+    {
+      "round": 0,
+      "seconds": 2.230611200000567,
+      "main_ms": 2103.1380999999997,
+      "virtual_alloc": [
+        {
+          "kind": "ordinary",
+          "count": 474,
+          "total_ms": 2.5574,
+          "max_ms": 0.0524,
+          "requested_bytes": 70397755112,
+          "failures": 0
+        },
+        {
+          "kind": "magazine",
+          "count": 1993,
+          "total_ms": 22.6023,
+          "max_ms": 0.8603,
+          "requested_bytes": 4179623936,
+          "failures": 0
+        },
+        {
+          "kind": "large",
+          "count": 103,
+          "total_ms": 6.5711,
+          "max_ms": 1.8249,
+          "requested_bytes": 5035261952,
+          "failures": 0
+        }
+      ]
+    },
+    {
+      "round": 1,
+      "seconds": 2.2253807999986748,
+      "main_ms": 2091.0929,
+      "virtual_alloc": [
+        {
+          "kind": "ordinary",
+          "count": 474,
+          "total_ms": 2.7931,
+          "max_ms": 0.0635,
+          "requested_bytes": 70397755112,
+          "failures": 0
+        },
+        {
+          "kind": "magazine",
+          "count": 1996,
+          "total_ms": 25.0781,
+          "max_ms": 1.0693,
+          "requested_bytes": 4185915392,
+          "failures": 0
+        },
+        {
+          "kind": "large",
+          "count": 103,
+          "total_ms": 3.9071,
+          "max_ms": 0.2329,
+          "requested_bytes": 5035261952,
+          "failures": 0
+        }
+      ]
+    },
+    {
+      "round": 2,
+      "seconds": 2.2174001000021235,
+      "main_ms": 2086.4844,
+      "virtual_alloc": [
+        {
+          "kind": "ordinary",
+          "count": 474,
+          "total_ms": 2.4298,
+          "max_ms": 0.0415,
+          "requested_bytes": 70397755112,
+          "failures": 0
+        },
+        {
+          "kind": "magazine",
+          "count": 1967,
+          "total_ms": 24.6351,
+          "max_ms": 1.8216,
+          "requested_bytes": 4125097984,
+          "failures": 0
+        },
+        {
+          "kind": "large",
+          "count": 103,
+          "total_ms": 3.9178,
+          "max_ms": 0.2834,
+          "requested_bytes": 5035261952,
+          "failures": 0
+        }
+      ]
+    },
+    {
+      "round": 3,
+      "seconds": 2.18616430000111,
+      "main_ms": 2063.9704,
+      "virtual_alloc": [
+        {
+          "kind": "ordinary",
+          "count": 474,
+          "total_ms": 2.574,
+          "max_ms": 0.039,
+          "requested_bytes": 70397755112,
+          "failures": 0
+        },
+        {
+          "kind": "magazine",
+          "count": 1991,
+          "total_ms": 25.56,
+          "max_ms": 0.7146,
+          "requested_bytes": 4175429632,
+          "failures": 0
+        },
+        {
+          "kind": "large",
+          "count": 103,
+          "total_ms": 7.1154,
+          "max_ms": 3.2456,
+          "requested_bytes": 5035261952,
+          "failures": 0
+        }
+      ]
+    },
+    {
+      "round": 4,
+      "seconds": 2.2108516999978747,
+      "main_ms": 2082.2371999999996,
+      "virtual_alloc": [
+        {
+          "kind": "ordinary",
+          "count": 474,
+          "total_ms": 2.6086,
+          "max_ms": 0.0513,
+          "requested_bytes": 70397755112,
+          "failures": 0
+        },
+        {
+          "kind": "magazine",
+          "count": 1993,
+          "total_ms": 24.5534,
+          "max_ms": 1.5142,
+          "requested_bytes": 4179623936,
+          "failures": 0
+        },
+        {
+          "kind": "large",
+          "count": 103,
+          "total_ms": 3.8602,
+          "max_ms": 0.4413,
+          "requested_bytes": 5035261952,
+          "failures": 0
+        }
+      ]
+    },
+    {
+      "round": 5,
+      "seconds": 2.2086144000022614,
+      "main_ms": 2075.6377,
+      "virtual_alloc": [
+        {
+          "kind": "ordinary",
+          "count": 474,
+          "total_ms": 2.6035,
+          "max_ms": 0.0414,
+          "requested_bytes": 70397755112,
+          "failures": 0
+        },
+        {
+          "kind": "magazine",
+          "count": 1943,
+          "total_ms": 24.2533,
+          "max_ms": 1.6501,
+          "requested_bytes": 4074766336,
+          "failures": 0
+        },
+        {
+          "kind": "large",
+          "count": 103,
+          "total_ms": 3.9453,
+          "max_ms": 0.4249,
+          "requested_bytes": 5035261952,
+          "failures": 0
+        }
+      ]
+    },
+    {
+      "round": 6,
+      "seconds": 2.226029600002221,
+      "main_ms": 2103.8263,
+      "virtual_alloc": [
+        {
+          "kind": "ordinary",
+          "count": 474,
+          "total_ms": 2.5786,
+          "max_ms": 0.0538,
+          "requested_bytes": 70397755112,
+          "failures": 0
+        },
+        {
+          "kind": "magazine",
+          "count": 1996,
+          "total_ms": 23.8646,
+          "max_ms": 0.9827,
+          "requested_bytes": 4185915392,
+          "failures": 0
+        },
+        {
+          "kind": "large",
+          "count": 103,
+          "total_ms": 5.9824,
+          "max_ms": 1.2445,
+          "requested_bytes": 5035261952,
+          "failures": 0
+        }
+      ]
+    },
+    {
+      "round": 7,
+      "seconds": 2.2186214000030304,
+      "main_ms": 2087.6443999999997,
+      "virtual_alloc": [
+        {
+          "kind": "ordinary",
+          "count": 474,
+          "total_ms": 2.302,
+          "max_ms": 0.0304,
+          "requested_bytes": 70397755112,
+          "failures": 0
+        },
+        {
+          "kind": "magazine",
+          "count": 1980,
+          "total_ms": 24.2353,
+          "max_ms": 1.016,
+          "requested_bytes": 4152360960,
+          "failures": 0
+        },
+        {
+          "kind": "large",
+          "count": 103,
+          "total_ms": 4.1573,
+          "max_ms": 0.4159,
+          "requested_bytes": 5035261952,
+          "failures": 0
+        }
+      ]
+    }
+  ],
+  "defender": {
+    "recording_seconds": 180,
+    "real_time_scans": 267,
+    "real_time_scan_total_ms": 1269.2244,
+    "max_scan_ms": 116.2711,
+    "settings_changed": false
+  },
+  "finding": "The historical 4.334607-second Blender sample was not reproduced. Neither allocation timing nor Defender tracing in this diagnostic established its cause."
+}

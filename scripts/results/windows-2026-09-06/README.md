@@ -1,15 +1,22 @@
 # Native Windows linker work
 
-The latest [Blender comparison](windows-blender-f6514330.md) records a
-6.35% median lead over ordinary RAD at `f6514330`, with all 36 outputs validated.
-A 4.33-second outlier made Bald's arithmetic mean slower than RAD's; the report
-retains every sample and distinguishes the median lead from timing variability.
+The latest [consistency and application comparison](windows-consistency-87b9e1df.md)
+records median wins over ordinary RAD of **7.81% on Blender, 10.06% on Clang,
+and 7.45% on LLD** at `87b9e1df`. All three also win on arithmetic mean, and
+all paired 95% intervals favor Bald. All 108 outputs passed native execution
+and live-debugger checks; all 270 artifacts were independently rehashed.
 
-The earlier [public workload expansion](windows-public-expanded-42b8a14c.md)
-added Clang, LLD and Blender with 108 validated samples; RAD led all three at
-`42b8a14c`. Clang and LLD were not rescored against RAD for the Blender change.
-The [SQLite, ripgrep and Godot comparison](windows-applications-875e7bcc.md)
-records Bald wins at `875e7bcc`. The Chromium results below remain a separate run.
+The allocator now backs off sustained expensive large-page allocations while
+tolerating isolated delayed calls. Blender and Clang still have occasional
+slower samples. The [earlier investigation](windows-consistency-a090674d.md)
+and [single-call cutoff regression](windows-consistency-397e022e.md) retain
+all samples and scored artifacts, including the approaches that did not win.
+
+The [public workload expansion](windows-public-expanded-42b8a14c.md) originally
+added Clang, LLD and Blender, where RAD led all three. The [SQLite, ripgrep and
+Godot comparison](windows-applications-875e7bcc.md) records earlier Bald wins;
+those applications passed fresh native probes, but were not rescored against
+RAD in this final run. The Chromium results below remain a separate run.
 
 The application target is the public `chrome.dll` workload from RAD's benchmark
 chart. The chart does not publish its input revision; these measurements use a

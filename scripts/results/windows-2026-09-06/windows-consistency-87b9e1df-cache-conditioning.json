@@ -1,0 +1,28 @@
+[
+  {
+    "schema": "bald.windows-file-cache-conditioning.v1",
+    "source_run": "consistency-a090674d",
+    "source_head": "a090674d2cd88fca65a32eec5f6c1899ecda0275",
+    "raw_report_sha256": "3f6b42782baadf8578ceffb9bbe081fa86c57b3cdf9948cf76ccf05fabcbd327",
+    "source_sha256": "713403bf23d6b1a1d4f34354d37c35bd0bf5c551b216085b49f2de1eb9e3f846",
+    "method": "Rehash every retained baseline artifact with ordinary file reads before benchmark warmups. No files are changed or deleted.",
+    "started_utc": "2026-09-06T21:49:55.846948+00:00",
+    "files": 510,
+    "bytes": 179837712312,
+    "complete": true,
+    "finished_utc": "2026-09-06T21:51:48.417992+00:00"
+  },
+  {
+    "schema": "bald.windows-file-cache-conditioning.v1",
+    "source_run": "consistency-a090674d",
+    "source_head": "a090674d2cd88fca65a32eec5f6c1899ecda0275",
+    "raw_report_sha256": "3f6b42782baadf8578ceffb9bbe081fa86c57b3cdf9948cf76ccf05fabcbd327",
+    "source_sha256": "713403bf23d6b1a1d4f34354d37c35bd0bf5c551b216085b49f2de1eb9e3f846",
+    "method": "Rehash every retained baseline artifact with ordinary file reads before benchmark warmups. No files are changed or deleted.",
+    "started_utc": "2026-09-06T22:06:32.527231+00:00",
+    "files": 510,
+    "bytes": 179837712312,
+    "complete": true,
+    "finished_utc": "2026-09-06T22:08:26.085225+00:00"
+  }
+]

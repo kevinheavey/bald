@@ -1,0 +1,2286 @@
+{
+  "schema": "bald.windows-consistency-retained-diagnostics.v1",
+  "note": "Instrumented allocation, main and PDB timings. All samples are preserved, including slow and rejected experiments. Allocation totals sum concurrent worker durations, not elapsed link time. Requested bytes include the ordinary virtual-address search reservation, which is not resident memory.",
+  "experiments": [
+    {
+      "experiment": "baseline",
+      "source_base": "a090674d2cd88fca65a32eec5f6c1899ecda0275",
+      "source_archive_sha256": "71d7b7064f3fc68ba3357f7cadb6186e9ff845bd553becd7ca0de3999c58f733",
+      "eligible_for_scored_comparison": false,
+      "output_volume": "D:",
+      "application": "blender",
+      "retained_during_entire_experiment": true,
+      "post_experiment_retention": "Generated binaries were rehashed and reclaimed after completion; all source overlays, logs, metadata, hashes and timings remain on Windows. Scored artifacts are never removed.",
+      "complete": true,
+      "samples": [
+        {
+          "round": -1,
+          "arm": "rad",
+          "seconds": 3.055011699998431,
+          "validation_passed": true
+        },
+        {
+          "round": -1,
+          "arm": "rad-large-pages",
+          "seconds": 4.940983399999823,
+          "validation_passed": true
+        },
+        {
+          "round": -1,
+          "arm": "lld",
+          "seconds": 3.4046972999967693,
+          "validation_passed": true
+        },
+        {
+          "round": -1,
+          "arm": "bald",
+          "seconds": 2.3086258000003,
+          "validation_passed": true
+        },
+        {
+          "round": 0,
+          "arm": "bald",
+          "seconds": 2.276384799999505,
+          "validation_passed": true
+        },
+        {
+          "round": 0,
+          "arm": "rad",
+          "seconds": 2.4762706000001344,
+          "validation_passed": true
+        },
+        {
+          "round": 0,
+          "arm": "rad-large-pages",
+          "seconds": 4.98574809999991,
+          "validation_passed": true
+        },
+        {
+          "round": 0,
+          "arm": "lld",
+          "seconds": 3.386066999999457,
+          "validation_passed": true
+        },
+        {
+          "round": 1,
+          "arm": "lld",
+          "seconds": 3.4011344999998983,
+          "validation_passed": true
+        },
+        {
+          "round": 1,
+          "arm": "bald",
+          "seconds": 2.2893172999974922,
+          "validation_passed": true
+        },
+        {
+          "round": 1,
+          "arm": "rad",
+          "seconds": 2.4694200000012643,
+          "validation_passed": true
+        },
+        {
+          "round": 1,
+          "arm": "rad-large-pages",
+          "seconds": 4.792991600003006,
+          "validation_passed": true
+        },
+        {
+          "round": 2,
+          "arm": "rad-large-pages",
+          "seconds": 2.4518506999993406,
+          "validation_passed": true
+        },
+        {
+          "round": 2,
+          "arm": "bald",
+          "seconds": 2.1817952999990666,
+          "validation_passed": true
+        },
+        {
+          "round": 2,
+          "arm": "lld",
+          "seconds": 3.367100699997536,
+          "validation_passed": true
+        },
+        {
+          "round": 2,
+          "arm": "rad",
+          "seconds": 2.4620706000023347,
+          "validation_passed": true
+        },
+        {
+          "round": 3,
+          "arm": "rad",
+          "seconds": 2.504125199997361,
+          "validation_passed": true
+        },
+        {
+          "round": 3,
+          "arm": "lld",
+          "seconds": 3.367928800002119,
+          "validation_passed": true
+        },
+        {
+          "round": 3,
+          "arm": "bald",
+          "seconds": 4.556797100001859,
+          "validation_passed": true
+        },
+        {
+          "round": 3,
+          "arm": "rad-large-pages",
+          "seconds": 3.449434800000745,
+          "validation_passed": true
+        }
+      ],
+      "bald_allocation_timings": [
+        {
+          "cumulative_large_page_cost": null,
+          "round": -1,
+          "seconds": 2.3086258000003,
+          "main_ms": 2037.8705,
+          "virtual_alloc": [
+            {
+              "kind": "ordinary",
+              "count": 1,
+              "total_ms": 0.0021,
+              "max_ms": 0.0021,
+              "requested_bytes": 68721573888,
+              "failures": 0
+            },
+            {
+              "kind": "lp2m",
+              "count": 2085,
+              "total_ms": 24.9601,
+              "max_ms": 1.5058,
+              "requested_bytes": 4372561920,
+              "failures": 0
+            },
+            {
+              "kind": "large",
+              "count": 456,
+              "total_ms": 10.3399,
+              "max_ms": 0.3993,
+              "requested_bytes": 6815744000,
+              "failures": 0
+            },
+            {
+              "kind": "free",
+              "count": 531,
+              "total_ms": 25.204,
+              "max_ms": 2.0747,
+              "requested_bytes": 0,
+              "failures": 0
+            }
+          ],
+          "pdb_cumulative_ms": {
+            "create": 0.3587,
+            "size": 0.6811,
+            "map": 0.7427,
+            "populate": 118.8917,
+            "unmap": 147.06910000000002,
+            "close": 147.0973
+          }
+        },
+        {
+          "cumulative_large_page_cost": null,
+          "round": 0,
+          "seconds": 2.276384799999505,
+          "main_ms": 2117.3722000000002,
+          "virtual_alloc": [
+            {
+              "kind": "ordinary",
+              "count": 1,
+              "total_ms": 0.0016,
+              "max_ms": 0.0016,
+              "requested_bytes": 68721573888,
+              "failures": 0
+            },
+            {
+              "kind": "lp2m",
+              "count": 2082,
+              "total_ms": 25.7348,
+              "max_ms": 0.5828,
+              "requested_bytes": 4366270464,
+              "failures": 0
+            },
+            {
+              "kind": "large",
+              "count": 456,
+              "total_ms": 11.5455,
+              "max_ms": 1.5554,
+              "requested_bytes": 6815744000,
+              "failures": 0
+            },
+            {
+              "kind": "free",
+              "count": 531,
+              "total_ms": 29.7219,
+              "max_ms": 2.2217,
+              "requested_bytes": 0,
+              "failures": 0
+            }
+          ],
+          "pdb_cumulative_ms": {
+            "create": 0.3327,
+            "size": 0.6622,
+            "map": 0.7215,
+            "populate": 162.9041,
+            "unmap": 228.55110000000002,
+            "close": 228.578
+          }
+        },
+        {
+          "cumulative_large_page_cost": null,
+          "round": 1,
+          "seconds": 2.2893172999974922,
+          "main_ms": 2138.7142,
+          "virtual_alloc": [
+            {
+              "kind": "ordinary",
+              "count": 1,
+              "total_ms": 0.0015,
+              "max_ms": 0.0015,
+              "requested_bytes": 68721573888,
+              "failures": 0
+            },
+            {
+              "kind": "lp2m",
+              "count": 2097,
+              "total_ms": 22.8919,
+              "max_ms": 0.1472,
+              "requested_bytes": 4397727744,
+              "failures": 0
+            },
+            {
+              "kind": "large",
+              "count": 456,
+              "total_ms": 13.2089,
+              "max_ms": 2.2238,
+              "requested_bytes": 6815744000,
+              "failures": 0
+            },
+            {
+              "kind": "free",
+              "count": 531,
+              "total_ms": 25.0754,
+              "max_ms": 1.9433,
+              "requested_bytes": 0,
+              "failures": 0
+            }
+          ],
+          "pdb_cumulative_ms": {
+            "create": 0.2938,
+            "size": 0.6292,
+            "map": 0.6809999999999999,
+            "populate": 167.53670000000002,
+            "unmap": 238.9401,
+            "close": 238.9619
+          }
+        },
+        {
+          "cumulative_large_page_cost": null,
+          "round": 2,
+          "seconds": 2.1817952999990666,
+          "main_ms": 2055.5207,
+          "virtual_alloc": [
+            {
+              "kind": "ordinary",
+              "count": 1,
+              "total_ms": 0.0016,
+              "max_ms": 0.0016,
+              "requested_bytes": 68721573888,
+              "failures": 0
+            },
+            {
+              "kind": "lp2m",
+              "count": 2089,
+              "total_ms": 33.4728,
+              "max_ms": 0.7127,
+              "requested_bytes": 4380950528,
+              "failures": 0
+            },
+            {
+              "kind": "large",
+              "count": 456,
+              "total_ms": 15.3461,
+              "max_ms": 1.1811,
+              "requested_bytes": 6815744000,
+              "failures": 0
+            },
+            {
+              "kind": "free",
+              "count": 531,
+              "total_ms": 28.0546,
+              "max_ms": 2.973,
+              "requested_bytes": 0,
+              "failures": 0
+            }
+          ],
+          "pdb_cumulative_ms": {
+            "create": 0.33490000000000003,
+            "size": 0.6671999999999999,
+            "map": 0.7213,
+            "populate": 123.8903,
+            "unmap": 152.031,
+            "close": 152.0585
+          }
+        },
+        {
+          "cumulative_large_page_cost": null,
+          "round": 3,
+          "seconds": 4.556797100001859,
+          "main_ms": 4392.3072999999995,
+          "virtual_alloc": [
+            {
+              "kind": "ordinary",
+              "count": 1,
+              "total_ms": 0.0023,
+              "max_ms": 0.0023,
+              "requested_bytes": 68721573888,
+              "failures": 0
+            },
+            {
+              "kind": "lp2m",
+              "count": 2042,
+              "total_ms": 19031.9355,
+              "max_ms": 64.838,
+              "requested_bytes": 4282384384,
+              "failures": 0
+            },
+            {
+              "kind": "large",
+              "count": 456,
+              "total_ms": 4709.1516,
+              "max_ms": 229.6076,
+              "requested_bytes": 6815744000,
+              "failures": 0
+            },
+            {
+              "kind": "free",
+              "count": 531,
+              "total_ms": 27.0663,
+              "max_ms": 2.4033,
+              "requested_bytes": 0,
+              "failures": 0
+            }
+          ],
+          "pdb_cumulative_ms": {
+            "create": 0.33809999999999996,
+            "size": 0.6578,
+            "map": 0.7105,
+            "populate": 175.9826,
+            "unmap": 240.3786,
+            "close": 240.40349999999998
+          }
+        }
+      ]
+    },
+    {
+      "experiment": "serialized (discarded)",
+      "source_base": "a090674d2cd88fca65a32eec5f6c1899ecda0275",
+      "source_archive_sha256": "32963f7082cd4439ef4a0e9d381738f86cf4dbf129c27c610e908d5e06a11967",
+      "eligible_for_scored_comparison": false,
+      "output_volume": "D:",
+      "application": "blender",
+      "retained_during_entire_experiment": true,
+      "post_experiment_retention": "Generated binaries were rehashed and reclaimed after completion; all source overlays, logs, metadata, hashes and timings remain on Windows. Scored artifacts are never removed.",
+      "complete": true,
+      "samples": [
+        {
+          "round": -1,
+          "arm": "rad",
+          "seconds": 2.3995317999979306,
+          "validation_passed": true
+        },
+        {
+          "round": -1,
+          "arm": "rad-large-pages",
+          "seconds": 3.3570006000009016,
+          "validation_passed": true
+        },
+        {
+          "round": -1,
+          "arm": "lld",
+          "seconds": 3.385007599998062,
+          "validation_passed": true
+        },
+        {
+          "round": -1,
+          "arm": "bald",
+          "seconds": 2.3931307999991986,
+          "validation_passed": true
+        },
+        {
+          "round": 0,
+          "arm": "bald",
+          "seconds": 2.2230747000030533,
+          "validation_passed": true
+        },
+        {
+          "round": 0,
+          "arm": "rad",
+          "seconds": 2.471470699998463,
+          "validation_passed": true
+        },
+        {
+          "round": 0,
+          "arm": "rad-large-pages",
+          "seconds": 4.79929699999775,
+          "validation_passed": true
+        },
+        {
+          "round": 0,
+          "arm": "lld",
+          "seconds": 3.3818604000007326,
+          "validation_passed": true
+        },
+        {
+          "round": 1,
+          "arm": "lld",
+          "seconds": 3.347302899997885,
+          "validation_passed": true
+        },
+        {
+          "round": 1,
+          "arm": "bald",
+          "seconds": 2.2998093999995035,
+          "validation_passed": true
+        },
+        {
+          "round": 1,
+          "arm": "rad",
+          "seconds": 2.485888299997896,
+          "validation_passed": true
+        },
+        {
+          "round": 1,
+          "arm": "rad-large-pages",
+          "seconds": 4.894322300002386,
+          "validation_passed": true
+        },
+        {
+          "round": 2,
+          "arm": "rad-large-pages",
+          "seconds": 2.5904786999999487,
+          "validation_passed": true
+        },
+        {
+          "round": 2,
+          "arm": "bald",
+          "seconds": 2.172239700001228,
+          "validation_passed": true
+        },
+        {
+          "round": 2,
+          "arm": "lld",
+          "seconds": 3.379249000001437,
+          "validation_passed": true
+        },
+        {
+          "round": 2,
+          "arm": "rad",
+          "seconds": 2.4383707999986655,
+          "validation_passed": true
+        },
+        {
+          "round": 3,
+          "arm": "rad",
+          "seconds": 2.491377199999988,
+          "validation_passed": true
+        },
+        {
+          "round": 3,
+          "arm": "lld",
+          "seconds": 3.417535599997791,
+          "validation_passed": true
+        },
+        {
+          "round": 3,
+          "arm": "bald",
+          "seconds": 11.424356100000296,
+          "validation_passed": true
+        },
+        {
+          "round": 3,
+          "arm": "rad-large-pages",
+          "seconds": 3.384724900002766,
+          "validation_passed": true
+        }
+      ],
+      "bald_allocation_timings": [
+        {
+          "cumulative_large_page_cost": null,
+          "round": -1,
+          "seconds": 2.3931307999991986,
+          "main_ms": 2104.5682,
+          "virtual_alloc": [
+            {
+              "kind": "ordinary",
+              "count": 1,
+              "total_ms": 0.0016,
+              "max_ms": 0.0016,
+              "requested_bytes": 68721573888,
+              "failures": 0
+            },
+            {
+              "kind": "lp2m",
+              "count": 2089,
+              "total_ms": 23.411,
+              "max_ms": 0.7588,
+              "requested_bytes": 4380950528,
+              "failures": 0
+            },
+            {
+              "kind": "large",
+              "count": 456,
+              "total_ms": 8.3905,
+              "max_ms": 0.2817,
+              "requested_bytes": 6815744000,
+              "failures": 0
+            },
+            {
+              "kind": "free",
+              "count": 531,
+              "total_ms": 24.0447,
+              "max_ms": 1.5902,
+              "requested_bytes": 0,
+              "failures": 0
+            }
+          ],
+          "pdb_cumulative_ms": {
+            "create": 0.371,
+            "size": 0.723,
+            "map": 0.781,
+            "populate": 155.31130000000002,
+            "unmap": 223.9535,
+            "close": 223.9823
+          }
+        },
+        {
+          "cumulative_large_page_cost": null,
+          "round": 0,
+          "seconds": 2.2230747000030533,
+          "main_ms": 2082.8916,
+          "virtual_alloc": [
+            {
+              "kind": "ordinary",
+              "count": 1,
+              "total_ms": 0.0023,
+              "max_ms": 0.0023,
+              "requested_bytes": 68721573888,
+              "failures": 0
+            },
+            {
+              "kind": "lp2m",
+              "count": 2084,
+              "total_ms": 23.8485,
+              "max_ms": 0.465,
+              "requested_bytes": 4370464768,
+              "failures": 0
+            },
+            {
+              "kind": "large",
+              "count": 456,
+              "total_ms": 9.0166,
+              "max_ms": 0.4175,
+              "requested_bytes": 6815744000,
+              "failures": 0
+            },
+            {
+              "kind": "free",
+              "count": 531,
+              "total_ms": 23.9964,
+              "max_ms": 2.013,
+              "requested_bytes": 0,
+              "failures": 0
+            }
+          ],
+          "pdb_cumulative_ms": {
+            "create": 0.33399999999999996,
+            "size": 0.6492,
+            "map": 0.7016,
+            "populate": 138.7909,
+            "unmap": 170.1113,
+            "close": 170.1354
+          }
+        },
+        {
+          "cumulative_large_page_cost": null,
+          "round": 1,
+          "seconds": 2.2998093999995035,
+          "main_ms": 2107.0764,
+          "virtual_alloc": [
+            {
+              "kind": "ordinary",
+              "count": 1,
+              "total_ms": 0.0015,
+              "max_ms": 0.0015,
+              "requested_bytes": 68721573888,
+              "failures": 0
+            },
+            {
+              "kind": "lp2m",
+              "count": 2093,
+              "total_ms": 25.5546,
+              "max_ms": 1.3893,
+              "requested_bytes": 4389339136,
+              "failures": 0
+            },
+            {
+              "kind": "large",
+              "count": 456,
+              "total_ms": 8.6326,
+              "max_ms": 0.2078,
+              "requested_bytes": 6815744000,
+              "failures": 0
+            },
+            {
+              "kind": "free",
+              "count": 531,
+              "total_ms": 23.5373,
+              "max_ms": 1.5545,
+              "requested_bytes": 0,
+              "failures": 0
+            }
+          ],
+          "pdb_cumulative_ms": {
+            "create": 0.33399999999999996,
+            "size": 0.6575,
+            "map": 0.713,
+            "populate": 162.3318,
+            "unmap": 229.67319999999998,
+            "close": 229.701
+          }
+        },
+        {
+          "cumulative_large_page_cost": null,
+          "round": 2,
+          "seconds": 2.172239700001228,
+          "main_ms": 2046.6007,
+          "virtual_alloc": [
+            {
+              "kind": "ordinary",
+              "count": 1,
+              "total_ms": 0.0016,
+              "max_ms": 0.0016,
+              "requested_bytes": 68721573888,
+              "failures": 0
+            },
+            {
+              "kind": "lp2m",
+              "count": 2082,
+              "total_ms": 25.811,
+              "max_ms": 0.5338,
+              "requested_bytes": 4366270464,
+              "failures": 0
+            },
+            {
+              "kind": "large",
+              "count": 456,
+              "total_ms": 11.1185,
+              "max_ms": 1.7607,
+              "requested_bytes": 6815744000,
+              "failures": 0
+            },
+            {
+              "kind": "free",
+              "count": 531,
+              "total_ms": 28.1776,
+              "max_ms": 4.2579,
+              "requested_bytes": 0,
+              "failures": 0
+            }
+          ],
+          "pdb_cumulative_ms": {
+            "create": 0.3373,
+            "size": 0.6575,
+            "map": 0.7149,
+            "populate": 132.1747,
+            "unmap": 160.6436,
+            "close": 160.6658
+          }
+        },
+        {
+          "cumulative_large_page_cost": null,
+          "round": 3,
+          "seconds": 11.424356100000296,
+          "main_ms": 11271.4241,
+          "virtual_alloc": [
+            {
+              "kind": "ordinary",
+              "count": 1,
+              "total_ms": 0.0021,
+              "max_ms": 0.0021,
+              "requested_bytes": 68721573888,
+              "failures": 0
+            },
+            {
+              "kind": "lp2m",
+              "count": 2055,
+              "total_ms": 7320.9806,
+              "max_ms": 23.272,
+              "requested_bytes": 4309647360,
+              "failures": 0
+            },
+            {
+              "kind": "large",
+              "count": 456,
+              "total_ms": 2229.4382,
+              "max_ms": 114.7771,
+              "requested_bytes": 6815744000,
+              "failures": 0
+            },
+            {
+              "kind": "free",
+              "count": 531,
+              "total_ms": 18.9055,
+              "max_ms": 1.7806,
+              "requested_bytes": 0,
+              "failures": 0
+            }
+          ],
+          "pdb_cumulative_ms": {
+            "create": 0.3097,
+            "size": 0.6308,
+            "map": 0.6805,
+            "populate": 174.8886,
+            "unmap": 239.8896,
+            "close": 239.9109
+          }
+        }
+      ]
+    },
+    {
+      "experiment": "64 KiB nonpaged (discarded)",
+      "source_base": "a090674d2cd88fca65a32eec5f6c1899ecda0275",
+      "source_archive_sha256": "cad61a9f2026f547182e2d3516e30343c6ef5b28f6d8bb9e5a000d98896c7ca4",
+      "eligible_for_scored_comparison": false,
+      "output_volume": "C:",
+      "application": "blender",
+      "retained_during_entire_experiment": true,
+      "post_experiment_retention": "Generated binaries were rehashed and reclaimed after completion; all source overlays, logs, metadata, hashes and timings remain on Windows. Scored artifacts are never removed.",
+      "complete": true,
+      "samples": [
+        {
+          "round": -1,
+          "arm": "rad",
+          "seconds": 2.4178896000012173,
+          "validation_passed": true
+        },
+        {
+          "round": -1,
+          "arm": "rad-large-pages",
+          "seconds": 3.103499200002261,
+          "validation_passed": true
+        },
+        {
+          "round": -1,
+          "arm": "lld",
+          "seconds": 3.391515300001629,
+          "validation_passed": true
+        },
+        {
+          "round": -1,
+          "arm": "bald",
+          "seconds": 2.2740244999986317,
+          "validation_passed": true
+        },
+        {
+          "round": 0,
+          "arm": "bald",
+          "seconds": 2.1872662999994645,
+          "validation_passed": true
+        },
+        {
+          "round": 0,
+          "arm": "rad",
+          "seconds": 2.488105500000529,
+          "validation_passed": true
+        },
+        {
+          "round": 0,
+          "arm": "rad-large-pages",
+          "seconds": 4.715770099999645,
+          "validation_passed": true
+        },
+        {
+          "round": 0,
+          "arm": "lld",
+          "seconds": 3.3896596999984467,
+          "validation_passed": true
+        },
+        {
+          "round": 1,
+          "arm": "lld",
+          "seconds": 3.359640099999524,
+          "validation_passed": true
+        },
+        {
+          "round": 1,
+          "arm": "bald",
+          "seconds": 2.527635900001769,
+          "validation_passed": true
+        },
+        {
+          "round": 1,
+          "arm": "rad",
+          "seconds": 2.4490240999984962,
+          "validation_passed": true
+        },
+        {
+          "round": 1,
+          "arm": "rad-large-pages",
+          "seconds": 4.960561300002155,
+          "validation_passed": true
+        },
+        {
+          "round": 2,
+          "arm": "rad-large-pages",
+          "seconds": 2.5191234999983863,
+          "validation_passed": true
+        },
+        {
+          "round": 2,
+          "arm": "bald",
+          "seconds": 2.175120200001402,
+          "validation_passed": true
+        },
+        {
+          "round": 2,
+          "arm": "lld",
+          "seconds": 3.3441368999992847,
+          "validation_passed": true
+        },
+        {
+          "round": 2,
+          "arm": "rad",
+          "seconds": 2.438234500001272,
+          "validation_passed": true
+        },
+        {
+          "round": 3,
+          "arm": "rad",
+          "seconds": 2.3963052999970387,
+          "validation_passed": true
+        },
+        {
+          "round": 3,
+          "arm": "lld",
+          "seconds": 3.3898680999991484,
+          "validation_passed": true
+        },
+        {
+          "round": 3,
+          "arm": "bald",
+          "seconds": 9.47254890000113,
+          "validation_passed": true
+        },
+        {
+          "round": 3,
+          "arm": "rad-large-pages",
+          "seconds": 3.3705513999993855,
+          "validation_passed": true
+        }
+      ],
+      "bald_allocation_timings": [
+        {
+          "cumulative_large_page_cost": null,
+          "round": -1,
+          "seconds": 2.2740244999986317,
+          "main_ms": 2108.9417,
+          "virtual_alloc": [
+            {
+              "kind": "ordinary",
+              "count": 1,
+              "total_ms": 0.0025,
+              "max_ms": 0.0025,
+              "requested_bytes": 68721573888,
+              "failures": 0
+            },
+            {
+              "kind": "lp2m",
+              "count": 2107,
+              "total_ms": 22.9376,
+              "max_ms": 0.1975,
+              "requested_bytes": 4418699264,
+              "failures": 0
+            },
+            {
+              "kind": "large",
+              "count": 456,
+              "total_ms": 11.6583,
+              "max_ms": 1.3836,
+              "requested_bytes": 6815744000,
+              "failures": 0
+            },
+            {
+              "kind": "free",
+              "count": 531,
+              "total_ms": 25.2284,
+              "max_ms": 1.9178,
+              "requested_bytes": 0,
+              "failures": 0
+            }
+          ],
+          "pdb_cumulative_ms": {
+            "create": 0.4218,
+            "size": 0.9273,
+            "map": 0.9884,
+            "populate": 158.47439999999997,
+            "unmap": 224.5981,
+            "close": 224.62560000000002
+          }
+        },
+        {
+          "cumulative_large_page_cost": null,
+          "round": 0,
+          "seconds": 2.1872662999994645,
+          "main_ms": 2053.9003,
+          "virtual_alloc": [
+            {
+              "kind": "ordinary",
+              "count": 1,
+              "total_ms": 0.0024,
+              "max_ms": 0.0024,
+              "requested_bytes": 68721573888,
+              "failures": 0
+            },
+            {
+              "kind": "lp2m",
+              "count": 2110,
+              "total_ms": 24.0825,
+              "max_ms": 1.7393,
+              "requested_bytes": 4424990720,
+              "failures": 0
+            },
+            {
+              "kind": "large",
+              "count": 456,
+              "total_ms": 10.3826,
+              "max_ms": 1.0589,
+              "requested_bytes": 6815744000,
+              "failures": 0
+            },
+            {
+              "kind": "free",
+              "count": 531,
+              "total_ms": 32.2512,
+              "max_ms": 4.5616,
+              "requested_bytes": 0,
+              "failures": 0
+            }
+          ],
+          "pdb_cumulative_ms": {
+            "create": 0.38499999999999995,
+            "size": 0.9137000000000001,
+            "map": 0.9755,
+            "populate": 140.6425,
+            "unmap": 173.4755,
+            "close": 173.4983
+          }
+        },
+        {
+          "cumulative_large_page_cost": null,
+          "round": 1,
+          "seconds": 2.527635900001769,
+          "main_ms": 2370.2684,
+          "virtual_alloc": [
+            {
+              "kind": "ordinary",
+              "count": 1,
+              "total_ms": 0.0022,
+              "max_ms": 0.0022,
+              "requested_bytes": 68721573888,
+              "failures": 0
+            },
+            {
+              "kind": "lp2m",
+              "count": 2075,
+              "total_ms": 75.8139,
+              "max_ms": 2.1549,
+              "requested_bytes": 4351590400,
+              "failures": 0
+            },
+            {
+              "kind": "large",
+              "count": 456,
+              "total_ms": 222.3882,
+              "max_ms": 67.0941,
+              "requested_bytes": 6815744000,
+              "failures": 0
+            },
+            {
+              "kind": "free",
+              "count": 531,
+              "total_ms": 22.8239,
+              "max_ms": 1.5547,
+              "requested_bytes": 0,
+              "failures": 0
+            }
+          ],
+          "pdb_cumulative_ms": {
+            "create": 0.3935,
+            "size": 0.8985,
+            "map": 0.9520000000000001,
+            "populate": 172.8305,
+            "unmap": 248.7081,
+            "close": 248.7308
+          }
+        },
+        {
+          "cumulative_large_page_cost": null,
+          "round": 2,
+          "seconds": 2.175120200001402,
+          "main_ms": 2037.9010000000003,
+          "virtual_alloc": [
+            {
+              "kind": "ordinary",
+              "count": 1,
+              "total_ms": 0.0022,
+              "max_ms": 0.0022,
+              "requested_bytes": 68721573888,
+              "failures": 0
+            },
+            {
+              "kind": "lp2m",
+              "count": 2103,
+              "total_ms": 22.161,
+              "max_ms": 0.232,
+              "requested_bytes": 4410310656,
+              "failures": 0
+            },
+            {
+              "kind": "large",
+              "count": 456,
+              "total_ms": 12.7722,
+              "max_ms": 1.9455,
+              "requested_bytes": 6815744000,
+              "failures": 0
+            },
+            {
+              "kind": "free",
+              "count": 531,
+              "total_ms": 21.4077,
+              "max_ms": 1.6722,
+              "requested_bytes": 0,
+              "failures": 0
+            }
+          ],
+          "pdb_cumulative_ms": {
+            "create": 0.3998,
+            "size": 0.8845,
+            "map": 0.9467,
+            "populate": 128.7593,
+            "unmap": 157.6519,
+            "close": 157.6752
+          }
+        },
+        {
+          "cumulative_large_page_cost": null,
+          "round": 3,
+          "seconds": 9.47254890000113,
+          "main_ms": 9320.025599999999,
+          "virtual_alloc": [
+            {
+              "kind": "ordinary",
+              "count": 1,
+              "total_ms": 0.0014,
+              "max_ms": 0.0014,
+              "requested_bytes": 68721573888,
+              "failures": 0
+            },
+            {
+              "kind": "lp2m",
+              "count": 2078,
+              "total_ms": 6030.6576,
+              "max_ms": 19.9668,
+              "requested_bytes": 4357881856,
+              "failures": 0
+            },
+            {
+              "kind": "large",
+              "count": 456,
+              "total_ms": 1599.9081,
+              "max_ms": 108.5006,
+              "requested_bytes": 6815744000,
+              "failures": 0
+            },
+            {
+              "kind": "free",
+              "count": 531,
+              "total_ms": 20.3903,
+              "max_ms": 1.7336,
+              "requested_bytes": 0,
+              "failures": 0
+            }
+          ],
+          "pdb_cumulative_ms": {
+            "create": 0.3973,
+            "size": 0.9092,
+            "map": 0.9639,
+            "populate": 170.1148,
+            "unmap": 234.1755,
+            "close": 234.201
+          }
+        }
+      ]
+    },
+    {
+      "experiment": "single-call cutoff (superseded)",
+      "source_base": "a090674d2cd88fca65a32eec5f6c1899ecda0275",
+      "source_archive_sha256": "8c27576579d6f94e2ea76b671bd2edd16bf7d2337d791737bedd3ae6eab5d40d",
+      "eligible_for_scored_comparison": false,
+      "output_volume": "D:",
+      "application": "blender",
+      "retained_during_entire_experiment": true,
+      "post_experiment_retention": "Generated binaries were rehashed and reclaimed after completion; all source overlays, logs, metadata, hashes and timings remain on Windows. Scored artifacts are never removed.",
+      "complete": true,
+      "samples": [
+        {
+          "round": -1,
+          "arm": "rad",
+          "seconds": 2.4255274000024656,
+          "validation_passed": true
+        },
+        {
+          "round": -1,
+          "arm": "rad-large-pages",
+          "seconds": 3.265688200001023,
+          "validation_passed": true
+        },
+        {
+          "round": -1,
+          "arm": "lld",
+          "seconds": 3.3785704000001715,
+          "validation_passed": true
+        },
+        {
+          "round": -1,
+          "arm": "bald",
+          "seconds": 2.418753600002674,
+          "validation_passed": true
+        },
+        {
+          "round": 0,
+          "arm": "bald",
+          "seconds": 2.189802000000782,
+          "validation_passed": true
+        },
+        {
+          "round": 0,
+          "arm": "rad",
+          "seconds": 2.474516300000687,
+          "validation_passed": true
+        },
+        {
+          "round": 0,
+          "arm": "rad-large-pages",
+          "seconds": 4.762894499999675,
+          "validation_passed": true
+        },
+        {
+          "round": 0,
+          "arm": "lld",
+          "seconds": 3.370415299999877,
+          "validation_passed": true
+        },
+        {
+          "round": 1,
+          "arm": "lld",
+          "seconds": 3.3950255999989167,
+          "validation_passed": true
+        },
+        {
+          "round": 1,
+          "arm": "bald",
+          "seconds": 2.293606200000795,
+          "validation_passed": true
+        },
+        {
+          "round": 1,
+          "arm": "rad",
+          "seconds": 2.4306424999995215,
+          "validation_passed": true
+        },
+        {
+          "round": 1,
+          "arm": "rad-large-pages",
+          "seconds": 4.889976200000092,
+          "validation_passed": true
+        },
+        {
+          "round": 2,
+          "arm": "rad-large-pages",
+          "seconds": 2.4356429999970715,
+          "validation_passed": true
+        },
+        {
+          "round": 2,
+          "arm": "bald",
+          "seconds": 2.1903391999985615,
+          "validation_passed": true
+        },
+        {
+          "round": 2,
+          "arm": "lld",
+          "seconds": 3.375279699997918,
+          "validation_passed": true
+        },
+        {
+          "round": 2,
+          "arm": "rad",
+          "seconds": 2.4808416000014404,
+          "validation_passed": true
+        },
+        {
+          "round": 3,
+          "arm": "rad",
+          "seconds": 2.472220200001175,
+          "validation_passed": true
+        },
+        {
+          "round": 3,
+          "arm": "lld",
+          "seconds": 3.3639684000008856,
+          "validation_passed": true
+        },
+        {
+          "round": 3,
+          "arm": "bald",
+          "seconds": 2.7345296000021335,
+          "validation_passed": true
+        },
+        {
+          "round": 3,
+          "arm": "rad-large-pages",
+          "seconds": 4.8588894000022265,
+          "validation_passed": true
+        }
+      ],
+      "bald_allocation_timings": [
+        {
+          "cumulative_large_page_cost": null,
+          "round": -1,
+          "seconds": 2.418753600002674,
+          "main_ms": 2130.8001,
+          "virtual_alloc": [
+            {
+              "kind": "ordinary",
+              "count": 1,
+              "total_ms": 0.0016,
+              "max_ms": 0.0016,
+              "requested_bytes": 68721573888,
+              "failures": 0
+            },
+            {
+              "kind": "lp2m",
+              "count": 2094,
+              "total_ms": 25.6231,
+              "max_ms": 0.8202,
+              "requested_bytes": 4391436288,
+              "failures": 0
+            },
+            {
+              "kind": "large",
+              "count": 456,
+              "total_ms": 9.9547,
+              "max_ms": 0.8409,
+              "requested_bytes": 6815744000,
+              "failures": 0
+            },
+            {
+              "kind": "free",
+              "count": 531,
+              "total_ms": 22.1173,
+              "max_ms": 1.6286,
+              "requested_bytes": 0,
+              "failures": 0
+            }
+          ],
+          "pdb_cumulative_ms": {
+            "create": 0.3097,
+            "size": 0.6145999999999999,
+            "map": 0.6661,
+            "populate": 152.2116,
+            "unmap": 221.3142,
+            "close": 221.3417
+          }
+        },
+        {
+          "cumulative_large_page_cost": null,
+          "round": 0,
+          "seconds": 2.189802000000782,
+          "main_ms": 2050.6408,
+          "virtual_alloc": [
+            {
+              "kind": "ordinary",
+              "count": 1,
+              "total_ms": 0.0019,
+              "max_ms": 0.0019,
+              "requested_bytes": 68721573888,
+              "failures": 0
+            },
+            {
+              "kind": "lp2m",
+              "count": 2052,
+              "total_ms": 24.9417,
+              "max_ms": 1.6896,
+              "requested_bytes": 4303355904,
+              "failures": 0
+            },
+            {
+              "kind": "large",
+              "count": 456,
+              "total_ms": 9.0771,
+              "max_ms": 0.5806,
+              "requested_bytes": 6815744000,
+              "failures": 0
+            },
+            {
+              "kind": "free",
+              "count": 531,
+              "total_ms": 30.6169,
+              "max_ms": 5.0102,
+              "requested_bytes": 0,
+              "failures": 0
+            }
+          ],
+          "pdb_cumulative_ms": {
+            "create": 0.34850000000000003,
+            "size": 0.6805,
+            "map": 0.7351000000000001,
+            "populate": 121.55720000000001,
+            "unmap": 151.8872,
+            "close": 151.91150000000002
+          }
+        },
+        {
+          "cumulative_large_page_cost": null,
+          "round": 1,
+          "seconds": 2.293606200000795,
+          "main_ms": 2131.5445,
+          "virtual_alloc": [
+            {
+              "kind": "ordinary",
+              "count": 1,
+              "total_ms": 0.0024,
+              "max_ms": 0.0024,
+              "requested_bytes": 68721573888,
+              "failures": 0
+            },
+            {
+              "kind": "lp2m",
+              "count": 2085,
+              "total_ms": 22.5693,
+              "max_ms": 0.1901,
+              "requested_bytes": 4372561920,
+              "failures": 0
+            },
+            {
+              "kind": "large",
+              "count": 456,
+              "total_ms": 9.9766,
+              "max_ms": 1.4217,
+              "requested_bytes": 6815744000,
+              "failures": 0
+            },
+            {
+              "kind": "free",
+              "count": 531,
+              "total_ms": 23.1739,
+              "max_ms": 1.6032,
+              "requested_bytes": 0,
+              "failures": 0
+            }
+          ],
+          "pdb_cumulative_ms": {
+            "create": 0.3261,
+            "size": 0.6546,
+            "map": 0.7158000000000001,
+            "populate": 165.0002,
+            "unmap": 238.3299,
+            "close": 238.35829999999999
+          }
+        },
+        {
+          "cumulative_large_page_cost": null,
+          "round": 2,
+          "seconds": 2.1903391999985615,
+          "main_ms": 2056.0495,
+          "virtual_alloc": [
+            {
+              "kind": "ordinary",
+              "count": 1,
+              "total_ms": 0.0025,
+              "max_ms": 0.0025,
+              "requested_bytes": 68721573888,
+              "failures": 0
+            },
+            {
+              "kind": "lp2m",
+              "count": 2056,
+              "total_ms": 26.7296,
+              "max_ms": 0.4545,
+              "requested_bytes": 4311744512,
+              "failures": 0
+            },
+            {
+              "kind": "large",
+              "count": 456,
+              "total_ms": 14.0759,
+              "max_ms": 1.5222,
+              "requested_bytes": 6815744000,
+              "failures": 0
+            },
+            {
+              "kind": "free",
+              "count": 531,
+              "total_ms": 21.4986,
+              "max_ms": 1.7093,
+              "requested_bytes": 0,
+              "failures": 0
+            }
+          ],
+          "pdb_cumulative_ms": {
+            "create": 0.36210000000000003,
+            "size": 0.6669,
+            "map": 0.7203,
+            "populate": 119.75420000000001,
+            "unmap": 148.5572,
+            "close": 148.5864
+          }
+        },
+        {
+          "cumulative_large_page_cost": null,
+          "round": 3,
+          "seconds": 2.7345296000021335,
+          "main_ms": 2474.4706,
+          "virtual_alloc": [
+            {
+              "kind": "ordinary",
+              "count": 2133,
+              "total_ms": 9.0116,
+              "max_ms": 0.1109,
+              "requested_bytes": 75865147600,
+              "failures": 0
+            },
+            {
+              "kind": "lp2m",
+              "count": 300,
+              "total_ms": 28.815,
+              "max_ms": 4.8597,
+              "requested_bytes": 629145600,
+              "failures": 0
+            },
+            {
+              "kind": "large",
+              "count": 60,
+              "total_ms": 2.4426,
+              "max_ms": 0.2087,
+              "requested_bytes": 2931818496,
+              "failures": 0
+            },
+            {
+              "kind": "free",
+              "count": 531,
+              "total_ms": 221.0645,
+              "max_ms": 19.7168,
+              "requested_bytes": 0,
+              "failures": 0
+            }
+          ],
+          "pdb_cumulative_ms": {
+            "create": 0.3235,
+            "size": 0.6447999999999999,
+            "map": 0.6987,
+            "populate": 173.33399999999997,
+            "unmap": 236.96800000000002,
+            "close": 236.9915
+          }
+        }
+      ]
+    },
+    {
+      "experiment": "cumulative budget, Clang",
+      "source_base": "a090674d2cd88fca65a32eec5f6c1899ecda0275",
+      "source_archive_sha256": "e45e5dccaf19ace2b43fc254b4f2832d5a931f0270e1cb2facfaa28a13921f23",
+      "eligible_for_scored_comparison": false,
+      "output_volume": "D:",
+      "application": "clang",
+      "retained_during_entire_experiment": true,
+      "post_experiment_retention": "Generated binaries were rehashed and reclaimed after completion; all source overlays, logs, metadata, hashes and timings remain on Windows. Scored artifacts are never removed.",
+      "complete": true,
+      "samples": [
+        {
+          "round": -1,
+          "arm": "rad",
+          "seconds": 1.4883184999998775,
+          "validation_passed": true
+        },
+        {
+          "round": -1,
+          "arm": "rad-large-pages",
+          "seconds": 1.4306063000003633,
+          "validation_passed": true
+        },
+        {
+          "round": -1,
+          "arm": "lld",
+          "seconds": 2.184234499996819,
+          "validation_passed": true
+        },
+        {
+          "round": -1,
+          "arm": "bald",
+          "seconds": 1.3791084000004048,
+          "validation_passed": true
+        },
+        {
+          "round": 0,
+          "arm": "bald",
+          "seconds": 1.27585149999868,
+          "validation_passed": true
+        },
+        {
+          "round": 0,
+          "arm": "rad",
+          "seconds": 1.472885099999985,
+          "validation_passed": true
+        },
+        {
+          "round": 0,
+          "arm": "rad-large-pages",
+          "seconds": 1.4344428000003973,
+          "validation_passed": true
+        },
+        {
+          "round": 0,
+          "arm": "lld",
+          "seconds": 2.2601800999982515,
+          "validation_passed": true
+        },
+        {
+          "round": 1,
+          "arm": "lld",
+          "seconds": 2.1757651999978407,
+          "validation_passed": true
+        },
+        {
+          "round": 1,
+          "arm": "bald",
+          "seconds": 1.2960665999999037,
+          "validation_passed": true
+        },
+        {
+          "round": 1,
+          "arm": "rad",
+          "seconds": 1.4787331000006816,
+          "validation_passed": true
+        },
+        {
+          "round": 1,
+          "arm": "rad-large-pages",
+          "seconds": 1.61781179999889,
+          "validation_passed": true
+        },
+        {
+          "round": 2,
+          "arm": "rad-large-pages",
+          "seconds": 1.4020909000028041,
+          "validation_passed": true
+        },
+        {
+          "round": 2,
+          "arm": "bald",
+          "seconds": 1.2962884999978996,
+          "validation_passed": true
+        },
+        {
+          "round": 2,
+          "arm": "lld",
+          "seconds": 2.1714883999993617,
+          "validation_passed": true
+        },
+        {
+          "round": 2,
+          "arm": "rad",
+          "seconds": 1.4608125999984622,
+          "validation_passed": true
+        },
+        {
+          "round": 3,
+          "arm": "rad",
+          "seconds": 1.4478275000001304,
+          "validation_passed": true
+        },
+        {
+          "round": 3,
+          "arm": "lld",
+          "seconds": 2.2057209000013245,
+          "validation_passed": true
+        },
+        {
+          "round": 3,
+          "arm": "bald",
+          "seconds": 1.6288291999990179,
+          "validation_passed": true
+        },
+        {
+          "round": 3,
+          "arm": "rad-large-pages",
+          "seconds": 3.3021702999976696,
+          "validation_passed": true
+        }
+      ],
+      "bald_allocation_timings": [
+        {
+          "cumulative_large_page_cost": {
+            "milliseconds": 141.8719,
+            "credited_mib": 7602
+          },
+          "round": -1,
+          "seconds": 1.3791084000004048,
+          "main_ms": 1236.3895,
+          "virtual_alloc": [
+            {
+              "kind": "ordinary",
+              "count": 1,
+              "total_ms": 0.0015,
+              "max_ms": 0.0015,
+              "requested_bytes": 68721573888,
+              "failures": 0
+            },
+            {
+              "kind": "lp2m",
+              "count": 1764,
+              "total_ms": 116.483,
+              "max_ms": 6.448,
+              "requested_bytes": 3699376128,
+              "failures": 0
+            },
+            {
+              "kind": "large",
+              "count": 202,
+              "total_ms": 25.3889,
+              "max_ms": 2.4421,
+              "requested_bytes": 4271898624,
+              "failures": 0
+            },
+            {
+              "kind": "free",
+              "count": 171,
+              "total_ms": 8.1203,
+              "max_ms": 0.3953,
+              "requested_bytes": 0,
+              "failures": 0
+            }
+          ],
+          "pdb_cumulative_ms": {
+            "create": 0.2974,
+            "size": 0.6174999999999999,
+            "map": 0.6683,
+            "populate": 107.21759999999999,
+            "unmap": 131.3589,
+            "close": 131.3785
+          }
+        },
+        {
+          "cumulative_large_page_cost": {
+            "milliseconds": 151.2308,
+            "credited_mib": 7604
+          },
+          "round": 0,
+          "seconds": 1.27585149999868,
+          "main_ms": 1250.6382999999998,
+          "virtual_alloc": [
+            {
+              "kind": "ordinary",
+              "count": 1,
+              "total_ms": 0.0022,
+              "max_ms": 0.0022,
+              "requested_bytes": 68721573888,
+              "failures": 0
+            },
+            {
+              "kind": "lp2m",
+              "count": 1765,
+              "total_ms": 126.5842,
+              "max_ms": 6.56,
+              "requested_bytes": 3701473280,
+              "failures": 0
+            },
+            {
+              "kind": "large",
+              "count": 202,
+              "total_ms": 24.6466,
+              "max_ms": 2.2803,
+              "requested_bytes": 4271898624,
+              "failures": 0
+            },
+            {
+              "kind": "free",
+              "count": 171,
+              "total_ms": 7.7502,
+              "max_ms": 1.8243,
+              "requested_bytes": 0,
+              "failures": 0
+            }
+          ],
+          "pdb_cumulative_ms": {
+            "create": 0.30219999999999997,
+            "size": 0.5962,
+            "map": 0.6422,
+            "populate": 113.8542,
+            "unmap": 137.7084,
+            "close": 137.7342
+          }
+        },
+        {
+          "cumulative_large_page_cost": {
+            "milliseconds": 101.7419,
+            "credited_mib": 7614
+          },
+          "round": 1,
+          "seconds": 1.2960665999999037,
+          "main_ms": 1259.7666000000002,
+          "virtual_alloc": [
+            {
+              "kind": "ordinary",
+              "count": 1,
+              "total_ms": 0.0016,
+              "max_ms": 0.0016,
+              "requested_bytes": 68721573888,
+              "failures": 0
+            },
+            {
+              "kind": "lp2m",
+              "count": 1770,
+              "total_ms": 88.4345,
+              "max_ms": 2.8038,
+              "requested_bytes": 3711959040,
+              "failures": 0
+            },
+            {
+              "kind": "large",
+              "count": 202,
+              "total_ms": 13.3074,
+              "max_ms": 0.5751,
+              "requested_bytes": 4271898624,
+              "failures": 0
+            },
+            {
+              "kind": "free",
+              "count": 171,
+              "total_ms": 10.6099,
+              "max_ms": 0.6824,
+              "requested_bytes": 0,
+              "failures": 0
+            }
+          ],
+          "pdb_cumulative_ms": {
+            "create": 0.319,
+            "size": 0.6181,
+            "map": 0.6617,
+            "populate": 102.3608,
+            "unmap": 126.13940000000001,
+            "close": 126.1613
+          }
+        },
+        {
+          "cumulative_large_page_cost": {
+            "milliseconds": 137.3331,
+            "credited_mib": 7588
+          },
+          "round": 2,
+          "seconds": 1.2962884999978996,
+          "main_ms": 1253.2088999999999,
+          "virtual_alloc": [
+            {
+              "kind": "ordinary",
+              "count": 1,
+              "total_ms": 0.0014,
+              "max_ms": 0.0014,
+              "requested_bytes": 68721573888,
+              "failures": 0
+            },
+            {
+              "kind": "lp2m",
+              "count": 1757,
+              "total_ms": 118.4912,
+              "max_ms": 5.6407,
+              "requested_bytes": 3684696064,
+              "failures": 0
+            },
+            {
+              "kind": "large",
+              "count": 202,
+              "total_ms": 18.8419,
+              "max_ms": 1.5977,
+              "requested_bytes": 4271898624,
+              "failures": 0
+            },
+            {
+              "kind": "free",
+              "count": 171,
+              "total_ms": 11.4854,
+              "max_ms": 0.8357,
+              "requested_bytes": 0,
+              "failures": 0
+            }
+          ],
+          "pdb_cumulative_ms": {
+            "create": 0.34600000000000003,
+            "size": 0.6602,
+            "map": 0.703,
+            "populate": 96.8313,
+            "unmap": 120.11449999999999,
+            "close": 120.14139999999999
+          }
+        },
+        {
+          "cumulative_large_page_cost": {
+            "milliseconds": 1014.8719,
+            "credited_mib": 4766
+          },
+          "round": 3,
+          "seconds": 1.6288291999990179,
+          "main_ms": 1472.4063,
+          "virtual_alloc": [
+            {
+              "kind": "ordinary",
+              "count": 868,
+              "total_ms": 28.1741,
+              "max_ms": 3.9085,
+              "requested_bytes": 71496131356,
+              "failures": 0
+            },
+            {
+              "kind": "lp2m",
+              "count": 1028,
+              "total_ms": 996.7485,
+              "max_ms": 20.1016,
+              "requested_bytes": 2155872256,
+              "failures": 0
+            },
+            {
+              "kind": "large",
+              "count": 62,
+              "total_ms": 18.1234,
+              "max_ms": 9.1198,
+              "requested_bytes": 2841640960,
+              "failures": 0
+            },
+            {
+              "kind": "free",
+              "count": 171,
+              "total_ms": 102.8869,
+              "max_ms": 7.6882,
+              "requested_bytes": 0,
+              "failures": 0
+            }
+          ],
+          "pdb_cumulative_ms": {
+            "create": 0.3323,
+            "size": 0.6553,
+            "map": 0.7088,
+            "populate": 188.1952,
+            "unmap": 239.8362,
+            "close": 239.8619
+          }
+        }
+      ]
+    },
+    {
+      "experiment": "cumulative budget, Blender",
+      "source_base": "a090674d2cd88fca65a32eec5f6c1899ecda0275",
+      "source_archive_sha256": "e45e5dccaf19ace2b43fc254b4f2832d5a931f0270e1cb2facfaa28a13921f23",
+      "eligible_for_scored_comparison": false,
+      "output_volume": "D:",
+      "application": "blender",
+      "retained_during_entire_experiment": true,
+      "post_experiment_retention": "Generated binaries were rehashed and reclaimed after completion; all source overlays, logs, metadata, hashes and timings remain on Windows. Scored artifacts are never removed.",
+      "complete": true,
+      "samples": [
+        {
+          "round": -1,
+          "arm": "rad",
+          "seconds": 2.38509619999968,
+          "validation_passed": true
+        },
+        {
+          "round": -1,
+          "arm": "rad-large-pages",
+          "seconds": 4.848462199999631,
+          "validation_passed": true
+        },
+        {
+          "round": -1,
+          "arm": "lld",
+          "seconds": 3.306132300000172,
+          "validation_passed": true
+        },
+        {
+          "round": -1,
+          "arm": "bald",
+          "seconds": 2.2783818999996583,
+          "validation_passed": true
+        },
+        {
+          "round": 0,
+          "arm": "bald",
+          "seconds": 2.1853589999991527,
+          "validation_passed": true
+        },
+        {
+          "round": 0,
+          "arm": "rad",
+          "seconds": 2.4689766999981657,
+          "validation_passed": true
+        },
+        {
+          "round": 0,
+          "arm": "rad-large-pages",
+          "seconds": 4.635852399998839,
+          "validation_passed": true
+        },
+        {
+          "round": 0,
+          "arm": "lld",
+          "seconds": 3.3692043000010017,
+          "validation_passed": true
+        },
+        {
+          "round": 1,
+          "arm": "lld",
+          "seconds": 3.3405555999997887,
+          "validation_passed": true
+        },
+        {
+          "round": 1,
+          "arm": "bald",
+          "seconds": 2.2412156999998842,
+          "validation_passed": true
+        },
+        {
+          "round": 1,
+          "arm": "rad",
+          "seconds": 2.4589078999997582,
+          "validation_passed": true
+        },
+        {
+          "round": 1,
+          "arm": "rad-large-pages",
+          "seconds": 4.52444259999902,
+          "validation_passed": true
+        },
+        {
+          "round": 2,
+          "arm": "rad-large-pages",
+          "seconds": 2.44551390000197,
+          "validation_passed": true
+        },
+        {
+          "round": 2,
+          "arm": "bald",
+          "seconds": 2.170240700001159,
+          "validation_passed": true
+        },
+        {
+          "round": 2,
+          "arm": "lld",
+          "seconds": 3.3845785000012256,
+          "validation_passed": true
+        },
+        {
+          "round": 2,
+          "arm": "rad",
+          "seconds": 2.4428297000013117,
+          "validation_passed": true
+        },
+        {
+          "round": 3,
+          "arm": "rad",
+          "seconds": 2.4126958999986527,
+          "validation_passed": true
+        },
+        {
+          "round": 3,
+          "arm": "lld",
+          "seconds": 3.367121800001769,
+          "validation_passed": true
+        },
+        {
+          "round": 3,
+          "arm": "bald",
+          "seconds": 2.7963010000021313,
+          "validation_passed": true
+        },
+        {
+          "round": 3,
+          "arm": "rad-large-pages",
+          "seconds": 4.5298260999989,
+          "validation_passed": true
+        }
+      ],
+      "bald_allocation_timings": [
+        {
+          "cumulative_large_page_cost": {
+            "milliseconds": 34.324,
+            "credited_mib": 10616
+          },
+          "round": -1,
+          "seconds": 2.2783818999996583,
+          "main_ms": 2120.4737,
+          "virtual_alloc": [
+            {
+              "kind": "ordinary",
+              "count": 1,
+              "total_ms": 0.0024,
+              "max_ms": 0.0024,
+              "requested_bytes": 68721573888,
+              "failures": 0
+            },
+            {
+              "kind": "lp2m",
+              "count": 2058,
+              "total_ms": 24.8216,
+              "max_ms": 1.3496,
+              "requested_bytes": 4315938816,
+              "failures": 0
+            },
+            {
+              "kind": "large",
+              "count": 456,
+              "total_ms": 9.5024,
+              "max_ms": 0.9259,
+              "requested_bytes": 6815744000,
+              "failures": 0
+            },
+            {
+              "kind": "free",
+              "count": 531,
+              "total_ms": 27.0429,
+              "max_ms": 1.5872,
+              "requested_bytes": 0,
+              "failures": 0
+            }
+          ],
+          "pdb_cumulative_ms": {
+            "create": 0.3083,
+            "size": 0.6488,
+            "map": 0.713,
+            "populate": 165.9564,
+            "unmap": 242.4326,
+            "close": 242.4556
+          }
+        },
+        {
+          "cumulative_large_page_cost": {
+            "milliseconds": 34.9344,
+            "credited_mib": 10690
+          },
+          "round": 0,
+          "seconds": 2.1853589999991527,
+          "main_ms": 2051.5238,
+          "virtual_alloc": [
+            {
+              "kind": "ordinary",
+              "count": 1,
+              "total_ms": 0.0015,
+              "max_ms": 0.0015,
+              "requested_bytes": 68721573888,
+              "failures": 0
+            },
+            {
+              "kind": "lp2m",
+              "count": 2095,
+              "total_ms": 26.3533,
+              "max_ms": 1.0147,
+              "requested_bytes": 4393533440,
+              "failures": 0
+            },
+            {
+              "kind": "large",
+              "count": 456,
+              "total_ms": 8.5811,
+              "max_ms": 0.6166,
+              "requested_bytes": 6815744000,
+              "failures": 0
+            },
+            {
+              "kind": "free",
+              "count": 531,
+              "total_ms": 25.1929,
+              "max_ms": 1.5439,
+              "requested_bytes": 0,
+              "failures": 0
+            }
+          ],
+          "pdb_cumulative_ms": {
+            "create": 0.365,
+            "size": 0.6895,
+            "map": 0.7451,
+            "populate": 143.39589999999998,
+            "unmap": 177.23739999999998,
+            "close": 177.261
+          }
+        },
+        {
+          "cumulative_large_page_cost": {
+            "milliseconds": 35.2755,
+            "credited_mib": 10690
+          },
+          "round": 1,
+          "seconds": 2.2412156999998842,
+          "main_ms": 2099.2799999999997,
+          "virtual_alloc": [
+            {
+              "kind": "ordinary",
+              "count": 1,
+              "total_ms": 0.0022,
+              "max_ms": 0.0022,
+              "requested_bytes": 68721573888,
+              "failures": 0
+            },
+            {
+              "kind": "lp2m",
+              "count": 2095,
+              "total_ms": 24.619,
+              "max_ms": 0.2566,
+              "requested_bytes": 4393533440,
+              "failures": 0
+            },
+            {
+              "kind": "large",
+              "count": 456,
+              "total_ms": 10.6565,
+              "max_ms": 0.8965,
+              "requested_bytes": 6815744000,
+              "failures": 0
+            },
+            {
+              "kind": "free",
+              "count": 531,
+              "total_ms": 24.2199,
+              "max_ms": 1.5361,
+              "requested_bytes": 0,
+              "failures": 0
+            }
+          ],
+          "pdb_cumulative_ms": {
+            "create": 0.3806,
+            "size": 0.7046,
+            "map": 0.7614,
+            "populate": 154.9381,
+            "unmap": 210.74699999999999,
+            "close": 210.7771
+          }
+        },
+        {
+          "cumulative_large_page_cost": {
+            "milliseconds": 45.4706,
+            "credited_mib": 10668
+          },
+          "round": 2,
+          "seconds": 2.170240700001159,
+          "main_ms": 2043.3898,
+          "virtual_alloc": [
+            {
+              "kind": "ordinary",
+              "count": 1,
+              "total_ms": 0.0026,
+              "max_ms": 0.0026,
+              "requested_bytes": 68721573888,
+              "failures": 0
+            },
+            {
+              "kind": "lp2m",
+              "count": 2084,
+              "total_ms": 33.2304,
+              "max_ms": 0.7909,
+              "requested_bytes": 4370464768,
+              "failures": 0
+            },
+            {
+              "kind": "large",
+              "count": 456,
+              "total_ms": 12.2402,
+              "max_ms": 0.7735,
+              "requested_bytes": 6815744000,
+              "failures": 0
+            },
+            {
+              "kind": "free",
+              "count": 531,
+              "total_ms": 28.7257,
+              "max_ms": 4.2182,
+              "requested_bytes": 0,
+              "failures": 0
+            }
+          ],
+          "pdb_cumulative_ms": {
+            "create": 0.3312,
+            "size": 0.6533,
+            "map": 0.7099,
+            "populate": 123.9894,
+            "unmap": 152.40370000000001,
+            "close": 152.4325
+          }
+        },
+        {
+          "cumulative_large_page_cost": {
+            "milliseconds": 701.4484,
+            "credited_mib": 3936
+          },
+          "round": 3,
+          "seconds": 2.7963010000021313,
+          "main_ms": 2512.9008000000003,
+          "virtual_alloc": [
+            {
+              "kind": "ordinary",
+              "count": 1864,
+              "total_ms": 6.968,
+              "max_ms": 0.0572,
+              "requested_bytes": 75263264976,
+              "failures": 0
+            },
+            {
+              "kind": "lp2m",
+              "count": 530,
+              "total_ms": 597.2287,
+              "max_ms": 7.7008,
+              "requested_bytes": 1111490560,
+              "failures": 0
+            },
+            {
+              "kind": "large",
+              "count": 78,
+              "total_ms": 104.2197,
+              "max_ms": 7.5454,
+              "requested_bytes": 3015704576,
+              "failures": 0
+            },
+            {
+              "kind": "free",
+              "count": 531,
+              "total_ms": 213.6313,
+              "max_ms": 27.3227,
+              "requested_bytes": 0,
+              "failures": 0
+            }
+          ],
+          "pdb_cumulative_ms": {
+            "create": 0.3383,
+            "size": 0.6837,
+            "map": 0.7462000000000001,
+            "populate": 173.5523,
+            "unmap": 235.47889999999998,
+            "close": 235.5018
+          }
+        }
+      ]
+    }
+  ]
+}
