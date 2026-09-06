@@ -11,6 +11,25 @@ REF+ICF, no ThinLTO, and no incremental linking. The server has a Ryzen 9 7950X,
 32 logical CPUs and 128 GiB RAM. The input response file names 20,936 objects,
 2,221 libraries, 208 Rust libraries and four resource files.
 
+## New optimized candidate
+
+The [candidate diagnostic](chromium-perf-candidate-iteration.json) linked in
+**26.513 s**, with fresh native runtime, typed-local, source-breakpoint and stack
+validation. Its DLL/PDB/import-library hashes are identical to all earlier Bald
+comparisons. The [profile](chromium-perf-candidate-profile.log) and
+[15-step development series](chromium-perf-iterations.json) retain the measured
+source/binary identities and timings. The series starts at 44.939 s. These
+single-run observations do not establish a paired competitive speedup; the
+full optimized comparison is pending.
+
+Validation before comparison: release build and fuzz harness compile passed;
+1,075 workspace tests passed with one ignored test. The initial Linux census
+recorded 105 body skips for unavailable platform/runtime tools. Its uv-dependent
+ELF target was then rerun with the repository-pinned uv and all six tests passed.
+Other platform-specific skips remain explicit. All benchmark/routing harness
+checks passed. On Windows, 54 native unit tests passed, including the mapped-PDB
+rollback, parallel MSF, exact collision handling and large-page allocation paths.
+
 ## Completed six-round comparison
 
 [Raw results and validation](chromium-1fa019de-comparison.json) contain one warmup
