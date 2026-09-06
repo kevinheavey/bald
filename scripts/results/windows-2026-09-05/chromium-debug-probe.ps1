@@ -5,6 +5,10 @@ param(
     [string]$Results = 'C:\Users\Administrator\bald-results\chromium-link'
 )
 $ErrorActionPreference='Stop'
+$savedPath=$env:PATH
+$savedPythonHome=$env:PYTHONHOME
+$savedPdbReader=$env:LLDB_USE_NATIVE_PDB_READER
+try {
 $env:LLDB_USE_NATIVE_PDB_READER='1'
 & uv python install 3.11.16
 if ($LASTEXITCODE) { throw 'Could not install LLDB Python 3.11 runtime' }
@@ -42,4 +46,9 @@ if (!$wrapped -or $wrapped -eq '0x0000000000000000' -or $wrapped -ne $parameter)
 if ($text -notmatch 'stop reason = breakpoint 1.1' -or $text -notmatch 'at chrome_main.cc:152') { throw "$arm source breakpoint was not reached" }
 @{arm=$arm;dll_sha256=$hash;pdb_sha256=(Get-FileHash "$dll.pdb").Hash;passed=$true;debugger='LLDB 22.1.8 native PDB reader';source='chrome/app/chrome_main.cc:152';typed_locals=@('params.instance','params.minimal_browser_mode','params.sandbox_info.wrapped_ptr_','sandbox_info');stack=@('ChromeMain','MainDllLoader::Launch','wWinMain');utc=[DateTime]::UtcNow.ToString('o')} | ConvertTo-Json | Set-Content "$results\debug-$arm.json"
 "$arm source breakpoint, typed locals and stack passed"
+}
+} finally {
+    $env:PATH=$savedPath
+    $env:PYTHONHOME=$savedPythonHome
+    $env:LLDB_USE_NATIVE_PDB_READER=$savedPdbReader
 }
