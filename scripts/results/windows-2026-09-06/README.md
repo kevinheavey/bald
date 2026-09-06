@@ -1,14 +1,16 @@
 # Native Windows linker work
 
-The newer [SQLite, ripgrep and Godot comparison](windows-applications.md) adds
-three public programs with 108 validated link samples. Bald wins SQLite; RAD
-wins ripgrep and Godot. The Chromium results below remain a separate run.
+The latest [public workload expansion](windows-public-expanded-42b8a14c.md)
+adds Clang, LLD and Blender with 108 validated link samples. RAD leads all three.
+The preceding [SQLite, ripgrep and Godot comparison](windows-applications-875e7bcc.md)
+records Bald wins on those inputs at revision `875e7bcc`; they were not rerun
+for the expansion. The Chromium results below remain a separate run.
 
 The application target is the public `chrome.dll` workload from RAD's benchmark
 chart. The chart does not publish its input revision; these measurements use a
 new pinned Chromium build on the same Windows machine for every linker.
 
-Latest measured candidate: `ac43e7a0f6dd40115786e2455fc2374aaabf796c` on
+Latest measured Chromium candidate: `ac43e7a0f6dd40115786e2455fc2374aaabf796c` on
 `codex/windows-perf`. Chromium: `775573f259685e606bca03d8e1fea309ec1c9f58`.
 The configuration is Windows x64, non-component release, full debug information,
 REF+ICF, no ThinLTO, and no incremental linking. The server has a Ryzen 9 7950X,
