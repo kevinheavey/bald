@@ -1,0 +1,238 @@
+{
+  "schema": "bald.temporary-diagnostic-reclamation.v1",
+  "started_utc": "2026-09-07T00:08:51.767125+00:00",
+  "complete": true,
+  "report": {
+    "path": "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\diagnostic.json",
+    "bytes": 984300,
+    "sha256": "9710ac2b35645f74a45a13fa274b42c63e9c6a666b842c42e52e29d605424d21"
+  },
+  "script": {
+    "path": "C:\\Users\\Administrator\\reclaim-optimization-diagnostic.py",
+    "bytes": 2595,
+    "sha256": "429dd90ea1a250dcf63cf9216030a31df22e93106f87d2100523c4a3f6be4f45"
+  },
+  "verified": [
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\blender\\00-baseline\\app.exe",
+      "bytes": 113793024,
+      "sha256": "42a643db405edfdbe1d84ecee0cbb566f49aef3b78201943d99daaab0f3bf005"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\blender\\00-baseline\\app.exe.pdb",
+      "bytes": 1151643648,
+      "sha256": "39e7e0da068c8419a4e7e623bbb9534309fa2255d37d9bb3cee2fd5ae7c3b101"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\blender\\00-baseline\\app.exe.lib",
+      "bytes": 1724,
+      "sha256": "a0f57ebadf7a25d2fee05cfa820d0f4bb4b32172af8b56db475be8bff09e2471"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\blender\\00-baseline\\app.exe.manifest",
+      "bytes": 1574,
+      "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\blender\\00-pool\\app.exe",
+      "bytes": 113793024,
+      "sha256": "f1df80c3aec670348d1813a63267e4d6e9d58c1b0f042a7766cabdf01715e33c"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\blender\\00-pool\\app.exe.pdb",
+      "bytes": 1151643648,
+      "sha256": "df7c92cbea52f7cfc3490aa280b6cf17d7eddbdc7bd91015016f3fc5b0a2cd69"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\blender\\00-pool\\app.exe.lib",
+      "bytes": 1724,
+      "sha256": "a0f57ebadf7a25d2fee05cfa820d0f4bb4b32172af8b56db475be8bff09e2471"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\blender\\00-pool\\app.exe.manifest",
+      "bytes": 1574,
+      "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\blender\\00-icf\\app.exe",
+      "bytes": 113793024,
+      "sha256": "ca4c56d4fa3461124f61e61c94256392f446f5049d69f7e906305959cf26cb64"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\blender\\00-icf\\app.exe.pdb",
+      "bytes": 1151643648,
+      "sha256": "ae452101faeab55efcdd70657b06cb4beb42308035adbe0cf43dc9add08bc93b"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\blender\\00-icf\\app.exe.lib",
+      "bytes": 1724,
+      "sha256": "a0f57ebadf7a25d2fee05cfa820d0f4bb4b32172af8b56db475be8bff09e2471"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\blender\\00-icf\\app.exe.manifest",
+      "bytes": 1574,
+      "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\blender\\01-icf\\app.exe",
+      "bytes": 113793024,
+      "sha256": "8f2e4c2da204dd9d663490800a36e93653b399d23bf2c32fc0a4796b09dd26ac"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\blender\\01-icf\\app.exe.pdb",
+      "bytes": 1151643648,
+      "sha256": "ae452101faeab55efcdd70657b06cb4beb42308035adbe0cf43dc9add08bc93b"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\blender\\01-icf\\app.exe.lib",
+      "bytes": 1724,
+      "sha256": "a0f57ebadf7a25d2fee05cfa820d0f4bb4b32172af8b56db475be8bff09e2471"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\blender\\01-icf\\app.exe.manifest",
+      "bytes": 1574,
+      "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\blender\\01-pool\\app.exe",
+      "bytes": 113793024,
+      "sha256": "5e1a69aa1ae10099bcb311cd09409f034a711539b1dbb3c9dbdb228d46dee2f0"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\blender\\01-pool\\app.exe.pdb",
+      "bytes": 1151643648,
+      "sha256": "df7c92cbea52f7cfc3490aa280b6cf17d7eddbdc7bd91015016f3fc5b0a2cd69"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\blender\\01-pool\\app.exe.lib",
+      "bytes": 1724,
+      "sha256": "a0f57ebadf7a25d2fee05cfa820d0f4bb4b32172af8b56db475be8bff09e2471"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\blender\\01-pool\\app.exe.manifest",
+      "bytes": 1574,
+      "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\blender\\01-baseline\\app.exe",
+      "bytes": 113793024,
+      "sha256": "598fb9cc59a32b655a1224493c7e7bd29151c713919f03e038af39fb5f66a289"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\blender\\01-baseline\\app.exe.pdb",
+      "bytes": 1151643648,
+      "sha256": "39e7e0da068c8419a4e7e623bbb9534309fa2255d37d9bb3cee2fd5ae7c3b101"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\blender\\01-baseline\\app.exe.lib",
+      "bytes": 1724,
+      "sha256": "a0f57ebadf7a25d2fee05cfa820d0f4bb4b32172af8b56db475be8bff09e2471"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\blender\\01-baseline\\app.exe.manifest",
+      "bytes": 1574,
+      "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\clang\\00-baseline\\app.exe",
+      "bytes": 83943936,
+      "sha256": "931ebc74f00e5662c66308fc39dee7911e09061e75a862da43405929aa67b2da"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\clang\\00-baseline\\app.exe.pdb",
+      "bytes": 944648192,
+      "sha256": "f2ca18e428865c60ff5ceeeb6fe9120ec94034fb50831a73258b77389cb3228c"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\clang\\00-pool\\app.exe",
+      "bytes": 83943936,
+      "sha256": "abd422167c1b3abd85d58ff3aef78ae67426eaf794995e9ece0d00cbc8eb90db"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\clang\\00-pool\\app.exe.pdb",
+      "bytes": 944648192,
+      "sha256": "4e2598a826e86efd24dc647f40ed063a17ed8229a0b0e31021059b7a734231ec"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\clang\\00-icf\\app.exe",
+      "bytes": 83943936,
+      "sha256": "26b19681d88b65a08735a369d269259bff9fb622c9c0c96fac7bae64742d2f81"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\clang\\00-icf\\app.exe.pdb",
+      "bytes": 944648192,
+      "sha256": "0b7cadbaaeeb37d932bbbe90210003567c6e4efadef7ee38b042000bcda9e9ce"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\clang\\01-icf\\app.exe",
+      "bytes": 83943936,
+      "sha256": "a71a76e3a1482e04dc669971e12248088a3cecab62493c9e334c54ece9ec0b51"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\clang\\01-icf\\app.exe.pdb",
+      "bytes": 944648192,
+      "sha256": "0b7cadbaaeeb37d932bbbe90210003567c6e4efadef7ee38b042000bcda9e9ce"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\clang\\01-pool\\app.exe",
+      "bytes": 83943936,
+      "sha256": "b82f87b5e06368c4b14a730d8077c6addc73db268a3278cb87b27ed0d5bc8381"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\clang\\01-pool\\app.exe.pdb",
+      "bytes": 944648192,
+      "sha256": "4e2598a826e86efd24dc647f40ed063a17ed8229a0b0e31021059b7a734231ec"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\clang\\01-baseline\\app.exe",
+      "bytes": 83943936,
+      "sha256": "9f473338bf5aadb1b3e486f22caf2eeed4a70336783716786d699a803a6a52df"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\clang\\01-baseline\\app.exe.pdb",
+      "bytes": 944648192,
+      "sha256": "f2ca18e428865c60ff5ceeeb6fe9120ec94034fb50831a73258b77389cb3228c"
+    }
+  ],
+  "removed": [
+    "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\blender\\00-baseline\\app.exe",
+    "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\blender\\00-baseline\\app.exe.pdb",
+    "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\blender\\00-baseline\\app.exe.lib",
+    "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\blender\\00-baseline\\app.exe.manifest",
+    "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\blender\\00-pool\\app.exe",
+    "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\blender\\00-pool\\app.exe.pdb",
+    "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\blender\\00-pool\\app.exe.lib",
+    "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\blender\\00-pool\\app.exe.manifest",
+    "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\blender\\00-icf\\app.exe",
+    "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\blender\\00-icf\\app.exe.pdb",
+    "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\blender\\00-icf\\app.exe.lib",
+    "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\blender\\00-icf\\app.exe.manifest",
+    "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\blender\\01-icf\\app.exe",
+    "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\blender\\01-icf\\app.exe.pdb",
+    "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\blender\\01-icf\\app.exe.lib",
+    "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\blender\\01-icf\\app.exe.manifest",
+    "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\blender\\01-pool\\app.exe",
+    "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\blender\\01-pool\\app.exe.pdb",
+    "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\blender\\01-pool\\app.exe.lib",
+    "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\blender\\01-pool\\app.exe.manifest",
+    "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\blender\\01-baseline\\app.exe",
+    "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\blender\\01-baseline\\app.exe.pdb",
+    "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\blender\\01-baseline\\app.exe.lib",
+    "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\blender\\01-baseline\\app.exe.manifest",
+    "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\clang\\00-baseline\\app.exe",
+    "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\clang\\00-baseline\\app.exe.pdb",
+    "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\clang\\00-pool\\app.exe",
+    "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\clang\\00-pool\\app.exe.pdb",
+    "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\clang\\00-icf\\app.exe",
+    "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\clang\\00-icf\\app.exe.pdb",
+    "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\clang\\01-icf\\app.exe",
+    "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\clang\\01-icf\\app.exe.pdb",
+    "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\clang\\01-pool\\app.exe",
+    "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\clang\\01-pool\\app.exe.pdb",
+    "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\clang\\01-baseline\\app.exe",
+    "D:\\bald-workloads\\perf-validation\\icf-pool-screen\\clang\\01-baseline\\app.exe.pdb"
+  ],
+  "free_before": 38401540096,
+  "finished_utc": "2026-09-07T00:09:01.105957+00:00",
+  "free_after": 52165783552
+}

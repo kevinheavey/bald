@@ -7,6 +7,10 @@ confirms median **and mean wins on all seven public workloads**. The fresh
 Godot and 37.66% on Chromium** versus ordinary RAD. Chromium also saves
 36.60% versus RAD with large pages. Every scored artifact remains on Windows.
 
+The [optimisation follow-up](windows-optimization-followup.md) records two tested
+prototypes that were not promoted, including all diagnostics and the restored
+production implementation.
+
 The earlier three median wins are **7.81% on Blender, 10.06% on Clang and
 7.45% on LLD**. These are separate runs of the same Rust implementation,
 with their own artifact identities and cache/storage state. Blender and Clang

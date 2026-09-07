@@ -1,0 +1,294 @@
+diff --git a/crates/bald-pe-write-sections/src/icf.rs b/crates/bald-pe-write-sections/src/icf.rs
+index afedfef2..7e858f10 100644
+--- a/crates/bald-pe-write-sections/src/icf.rs
++++ b/crates/bald-pe-write-sections/src/icf.rs
+@@ -57,26 +57,81 @@ pub(super) fn fold<'a>(
+         .map(|o| vec![u32::MAX; o.sections.len()])
+         .collect();
+     let mut nodes = Vec::new();
+-    let mut target_count = 0usize;
+     for (oi, object) in objects.iter().enumerate() {
+         for si in 0..object.sections.len() {
+             if kept[oi][si] && eligible(object, si, &roles[oi][si]) {
+                 ids[oi][si] = u32::try_from(nodes.len()).expect("too many PE ICF candidates");
+-                let target_end = target_count
+-                    .checked_add(object.relocs(si).len())
+-                    .expect("too many PE ICF relocations");
+                 nodes.push(Node {
+                     input: InputSectionRef::from_indices_unchecked(oi, si),
+-                    targets: target_count..target_end,
++                    targets: 0..0,
+                     children: Vec::new(),
+                 });
+-                target_count = target_end;
+             }
+         }
+     }
+     if nodes.len() < 2 {
+         return FxHashMap::default();
+     }
++    let base = |i: usize| {
++        let input = nodes[i].input;
++        let object = &objects[input.object().index()];
++        let si = input.section().index();
++        let header = &object.sections[si];
++        (
++            object.header.machine,
++            object.section_name_at(si),
++            header.characteristics,
++            header.virtual_size,
++            header.size_of_raw_data,
++            object.section_data(header),
++        )
++    };
++    let relocs = |i: usize| {
++        let input = nodes[i].input;
++        objects[input.object().index()]
++            .relocs(input.section().index())
++            .map(|r| (r.virtual_address, r.rtype))
++    };
++    let (classes, class_count) = partition(
++        nodes.len(),
++        |i| {
++            let mut h = FxHasher::default();
++            base(i).hash(&mut h);
++            for r in relocs(i) {
++                r.hash(&mut h);
++            }
++            h.finish()
++        },
++        |a, b| base(a) == base(b) && relocs(a).eq(relocs(b)),
++    );
++    phase("pe-icf-base");
++    // Initial singleton classes can never fold or split. Keep their IDs as
++    // possible targets, but do not resolve their own relocations or children.
++    // Partition bytes/relocation shapes first so only potential equals pay for
++    // the much larger target graph and name-resolution work.
++    if class_count == nodes.len() {
++        return FxHashMap::default();
++    }
++    let mut shared = vec![false; nodes.len()];
++    for (i, &class) in classes.iter().enumerate() {
++        if class as usize != i {
++            shared[class as usize] = true;
++        }
++    }
++    let mut target_count = 0usize;
++    for (i, node) in nodes.iter_mut().enumerate() {
++        if shared[classes[i] as usize] {
++            let target_end = target_count
++                .checked_add(
++                    objects[node.input.object().index()]
++                        .relocs(node.input.section().index())
++                        .len(),
++                )
++                .expect("too many PE ICF relocations");
++            node.targets = target_count..target_end;
++            target_count = target_end;
++        }
++    }
+     let section_target = |input: InputSectionRef, value| {
+         let id = ids[input.object().index()][input.section().index()];
+         if id == u32::MAX {
+@@ -120,46 +175,53 @@ pub(super) fn fold<'a>(
+     drop(definition_groups);
+     let mut targets = UninitVec::new(target_count);
+     let writer = targets.writer();
+-    nodes.par_iter().with_min_len(256).for_each(|node| {
+-        let oi = node.input.object().index();
+-        let object = &objects[oi];
+-        let resolved = object.relocs(node.input.section().index()).map(|reloc| {
+-            let symbol = &object.symbols[reloc.symbol.index()];
+-            if symbol.section_number > 0 {
+-                let si = symbol.section_number as usize - 1;
+-                // Match relocation resolution's object-local definition first.
+-                if kept[oi][si] && !object.is_droppable_section(si) {
+-                    return section_target(
+-                        InputSectionRef::from_indices_unchecked(oi, si),
+-                        symbol.value,
+-                    );
++    nodes
++        .par_iter()
++        .with_min_len(256)
++        .filter(|node| !node.targets.is_empty())
++        .for_each(|node| {
++            let oi = node.input.object().index();
++            let object = &objects[oi];
++            let resolved = object.relocs(node.input.section().index()).map(|reloc| {
++                let symbol = &object.symbols[reloc.symbol.index()];
++                if symbol.section_number > 0 {
++                    let si = symbol.section_number as usize - 1;
++                    // Match relocation resolution's object-local definition first.
++                    if kept[oi][si] && !object.is_droppable_section(si) {
++                        return section_target(
++                            InputSectionRef::from_indices_unchecked(oi, si),
++                            symbol.value,
++                        );
++                    }
++                } else if symbol.section_number == -1 {
++                    return Target::Absolute(symbol.value);
+                 }
+-            } else if symbol.section_number == -1 {
+-                return Target::Absolute(symbol.value);
+-            }
+-            let name = object.symbol_name(symbol);
+-            if let Some(&target) = definitions.get(name) {
+-                return target;
+-            }
+-            // A weak name may have a different absolute fallback in each
+-            // object, even when its external spelling is identical.
+-            if let Some(fallback) = object
+-                .weak_fallback_index(reloc.symbol)
+-                .and_then(|id| object.symbols.get(id.index()))
+-                && fallback.section_number == -1
+-            {
+-                return Target::Absolute(fallback.value);
++                let name = object.symbol_name(symbol);
++                if let Some(&target) = definitions.get(name) {
++                    return target;
++                }
++                // A weak name may have a different absolute fallback in each
++                // object, even when its external spelling is identical.
++                if let Some(fallback) = object
++                    .weak_fallback_index(reloc.symbol)
++                    .and_then(|id| object.symbols.get(id.index()))
++                    && fallback.section_number == -1
++                {
++                    return Target::Absolute(fallback.value);
++                }
++                Target::Name(name)
++            });
++            for (index, target) in resolved.enumerate() {
++                // SAFETY: checked prefix sums assign one range per node; the
++                // immutable relocation iterator initializes every slot exactly once.
++                unsafe { writer.write(node.targets.start + index, target) };
+             }
+-            Target::Name(name)
+         });
+-        for (index, target) in resolved.enumerate() {
+-            // SAFETY: checked prefix sums assign one range per node; the
+-            // immutable relocation iterator initializes every slot exactly once.
+-            unsafe { writer.write(node.targets.start + index, target) };
+-        }
+-    });
+     // SAFETY: each relocation range has been initialized above.
+     let targets = unsafe { targets.assume_init() };
++    // Targets copy values and borrow names from the input objects, not this
++    // lookup table. Release it before allocating the refinement worklists.
++    drop(definitions);
+ 
+     for (oi, object_roles) in roles.iter().enumerate() {
+         for (si, role) in object_roles.iter().enumerate() {
+@@ -169,6 +231,7 @@ pub(super) fn fold<'a>(
+             let parent_id = ids[oi][parent.index()];
+             let name = objects[oi].section_name_at(si);
+             if parent_id == u32::MAX
++                || !shared[classes[parent_id as usize] as usize]
+                 || !kept[oi][si]
+                 || objects[oi].is_droppable_section(si)
+                 || matches!(name, b".gfids$y" | b".giats$y" | b".gljmp$y")
+@@ -181,40 +244,9 @@ pub(super) fn fold<'a>(
+             ));
+         }
+     }
++    drop(ids);
++    drop(shared);
+     phase("pe-icf-targets");
+-    let base = |i: usize| {
+-        let input = nodes[i].input;
+-        let object = &objects[input.object().index()];
+-        let si = input.section().index();
+-        let header = &object.sections[si];
+-        (
+-            object.header.machine,
+-            object.section_name_at(si),
+-            header.characteristics,
+-            header.virtual_size,
+-            header.size_of_raw_data,
+-            object.section_data(header),
+-        )
+-    };
+-    let relocs = |i: usize| {
+-        let input = nodes[i].input;
+-        objects[input.object().index()]
+-            .relocs(input.section().index())
+-            .map(|r| (r.virtual_address, r.rtype))
+-    };
+-    let (classes, _) = partition(
+-        nodes.len(),
+-        |i| {
+-            let mut h = FxHasher::default();
+-            base(i).hash(&mut h);
+-            for r in relocs(i) {
+-                r.hash(&mut h);
+-            }
+-            h.finish()
+-        },
+-        |a, b| base(a) == base(b) && relocs(a).eq(relocs(b)),
+-    );
+-    phase("pe-icf-base");
+     let classes = refine_classes(
+         classes,
+         |i| {
+diff --git a/crates/bald/tests/pe/icf.rs b/crates/bald/tests/pe/icf.rs
+index 76e2aaab..e85293a8 100644
+--- a/crates/bald/tests/pe/icf.rs
++++ b/crates/bald/tests/pe/icf.rs
+@@ -99,6 +99,57 @@ fn icf_refines_recursive_relocations_offsets_and_unwind_metadata() {
+     );
+ }
+ 
++#[test]
++fn icf_pruned_singletons_keep_identity_and_outgoing_relocations() {
++    if !available() {
++        return;
++    }
++    let t = P::new();
++    let entry = t.cc("entry.c", "int mainCRTStartup(void) { return 42; }");
++    let mut source = String::new();
++    for (name, body) in [
++        ("unique_a", "movl $41, %eax\ncallq unique_b\nretq"),
++        ("unique_b", "movl $42, %eax\nretq"),
++        ("same_a", "callq unique_a\nretq"),
++        ("same_b", "callq unique_a\nretq"),
++        ("different", "callq unique_b\nretq"),
++    ] {
++        source += &format!(".section .text,\"xr\",discard,{name}\n.globl {name}\n{name}: {body}\n");
++    }
++    let object = t.cc("singletons.s", &source);
++    for (output, names) in [
++        ("unique.exe", vec!["unique_a", "unique_b"]),
++        (
++            "mixed.exe",
++            vec!["unique_a", "unique_b", "same_a", "same_b", "different"],
++        ),
++    ] {
++        link(&t, output, &[&entry, &object], &["/OPT:REF,ICF"], &names);
++        let image = t.path(output);
++        let symbols = exports(&image);
++        assert_ne!(symbols["unique_a"], symbols["unique_b"]);
++        let call = symbols["unique_a"] + 5;
++        let bytes = read_at_rva(&image, call, 5);
++        assert_eq!(bytes[0], 0xe8);
++        let destination =
++            (call as i64 + 5 + i32::from_le_bytes(bytes[1..5].try_into().unwrap()) as i64) as u64;
++        assert_eq!(destination, symbols["unique_b"]);
++        if output == "mixed.exe" {
++            assert_eq!(symbols["same_a"], symbols["same_b"]);
++            assert_ne!(symbols["same_a"], symbols["different"]);
++            for (wrapper, target) in [("same_a", "unique_a"), ("different", "unique_b")] {
++                let call = symbols[wrapper];
++                let bytes = read_at_rva(&image, call, 5);
++                assert_eq!(bytes[0], 0xe8);
++                let destination =
++                    (call as i64 + 5 + i32::from_le_bytes(bytes[1..5].try_into().unwrap()) as i64)
++                        as u64;
++                assert_eq!(destination, symbols[target]);
++            }
++        }
++    }
++}
++
+ #[test]
+ fn icf_distinguishes_addends_symbol_offsets_and_associated_metadata() {
+     if !available() {

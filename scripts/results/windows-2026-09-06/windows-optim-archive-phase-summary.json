@@ -1,0 +1,53 @@
+{
+  "log_sha256": "14cec7500142e10aa0a627746354a72564ac35c23df0976d6a2445441309eccc",
+  "samples": [
+    {
+      "round": 0,
+      "variant": "baseline",
+      "archive_passes": 8,
+      "archive_ms": 320.421
+    },
+    {
+      "round": 0,
+      "variant": "candidate",
+      "archive_passes": 8,
+      "archive_ms": 334.637
+    },
+    {
+      "round": 1,
+      "variant": "candidate",
+      "archive_passes": 8,
+      "archive_ms": 328.928
+    },
+    {
+      "round": 1,
+      "variant": "baseline",
+      "archive_passes": 8,
+      "archive_ms": 330.84299999999996
+    },
+    {
+      "round": 2,
+      "variant": "candidate",
+      "archive_passes": 8,
+      "archive_ms": 319.72499999999997
+    },
+    {
+      "round": 2,
+      "variant": "baseline",
+      "archive_passes": 8,
+      "archive_ms": 409.337
+    },
+    {
+      "round": 3,
+      "variant": "baseline",
+      "archive_passes": 8,
+      "archive_ms": 324.538
+    },
+    {
+      "round": 3,
+      "variant": "candidate",
+      "archive_passes": 8,
+      "archive_ms": 328.87600000000003
+    }
+  ]
+}

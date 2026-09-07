@@ -1,0 +1,157 @@
+{
+  "source_report_sha256": "9710ac2b35645f74a45a13fa274b42c63e9c6a666b842c42e52e29d605424d21",
+  "applications": {
+    "blender": {
+      "pool": {
+        "size_explanation": {
+          "baseline_rdata_virtual_size": 17182366,
+          "candidate_rdata_virtual_size": 17182362,
+          "section_size_delta": -4,
+          "pdb_path_byte_delta": -4,
+          "dbi_section_map_size_field": 14826076,
+          "all_other_logical_stream_bytes_identical": true
+        },
+        "baseline_streams": 6997,
+        "candidate_streams": 6997,
+        "same_page_layout": true,
+        "differing_streams": [
+          {
+            "stream": 3,
+            "baseline_bytes": 15911515,
+            "candidate_bytes": 15911515,
+            "baseline_sha256": "f228052975f2306029f02ec9d2a695d92a232d7cba944d69143e63f6b03b3dbe",
+            "candidate_sha256": "66866d687b6a0a4b6feafee78f1e9d0d92551630ec0b67ac855ccecce08c212d",
+            "different_chunks": 1,
+            "first_difference_offsets": [
+              14826076
+            ]
+          },
+          {
+            "stream": 6996,
+            "baseline_bytes": 480,
+            "candidate_bytes": 480,
+            "baseline_sha256": "7337d6b48deb3fec46ea3c8c51dfe2f8b1a42900dc21cc8a62121b36415c5f8a",
+            "candidate_sha256": "a5a5ca7271e6f24dda21c62a3a804ce9852546052906eb0c0bd5997f1a3637dd",
+            "different_chunks": 1,
+            "first_difference_offsets": [
+              48
+            ]
+          }
+        ]
+      },
+      "icf": {
+        "size_explanation": {
+          "baseline_rdata_virtual_size": 17182366,
+          "candidate_rdata_virtual_size": 17182361,
+          "section_size_delta": -5,
+          "pdb_path_byte_delta": -5,
+          "dbi_section_map_size_field": 14826076,
+          "all_other_logical_stream_bytes_identical": true
+        },
+        "baseline_streams": 6997,
+        "candidate_streams": 6997,
+        "same_page_layout": true,
+        "differing_streams": [
+          {
+            "stream": 3,
+            "baseline_bytes": 15911515,
+            "candidate_bytes": 15911515,
+            "baseline_sha256": "f228052975f2306029f02ec9d2a695d92a232d7cba944d69143e63f6b03b3dbe",
+            "candidate_sha256": "d3e0fcc97c426db354c364ecf54e89c01bb9d8a57dbee1d40624a362263c49c3",
+            "different_chunks": 1,
+            "first_difference_offsets": [
+              14826076
+            ]
+          },
+          {
+            "stream": 6996,
+            "baseline_bytes": 480,
+            "candidate_bytes": 480,
+            "baseline_sha256": "7337d6b48deb3fec46ea3c8c51dfe2f8b1a42900dc21cc8a62121b36415c5f8a",
+            "candidate_sha256": "bdcc4662c1c2a5f7a661cd9e3167c14a7c219ce114bee3a89cd2b7263ba038f3",
+            "different_chunks": 1,
+            "first_difference_offsets": [
+              48
+            ]
+          }
+        ]
+      }
+    },
+    "clang": {
+      "pool": {
+        "size_explanation": {
+          "baseline_rdata_virtual_size": 13557804,
+          "candidate_rdata_virtual_size": 13557800,
+          "section_size_delta": -4,
+          "pdb_path_byte_delta": -4,
+          "dbi_section_map_size_field": 8327792,
+          "all_other_logical_stream_bytes_identical": true
+        },
+        "baseline_streams": 2235,
+        "candidate_streams": 2235,
+        "same_page_layout": true,
+        "differing_streams": [
+          {
+            "stream": 3,
+            "baseline_bytes": 9072511,
+            "candidate_bytes": 9072511,
+            "baseline_sha256": "066c2e6ad829e3a766957bec9bbb4249e1bc781b2b5ddc78c556d17c595ad9f5",
+            "candidate_sha256": "7420e816de5d433bf679a6c91f2556f3de54a1f742fe40f3d8632d69fcacc1d0",
+            "different_chunks": 1,
+            "first_difference_offsets": [
+              8327792
+            ]
+          },
+          {
+            "stream": 2234,
+            "baseline_bytes": 480,
+            "candidate_bytes": 480,
+            "baseline_sha256": "9aaff67fa8a21b9ef6fb8c32ebc1c094b5815485ae43d1365745541905157f44",
+            "candidate_sha256": "c637c7a312e306c682ebff1a98cab326f12630134f02fcb3bdca2ff546c40581",
+            "different_chunks": 1,
+            "first_difference_offsets": [
+              48
+            ]
+          }
+        ]
+      },
+      "icf": {
+        "size_explanation": {
+          "baseline_rdata_virtual_size": 13557804,
+          "candidate_rdata_virtual_size": 13557799,
+          "section_size_delta": -5,
+          "pdb_path_byte_delta": -5,
+          "dbi_section_map_size_field": 8327792,
+          "all_other_logical_stream_bytes_identical": true
+        },
+        "baseline_streams": 2235,
+        "candidate_streams": 2235,
+        "same_page_layout": true,
+        "differing_streams": [
+          {
+            "stream": 3,
+            "baseline_bytes": 9072511,
+            "candidate_bytes": 9072511,
+            "baseline_sha256": "066c2e6ad829e3a766957bec9bbb4249e1bc781b2b5ddc78c556d17c595ad9f5",
+            "candidate_sha256": "989b72156670fe5c9b0b69f92a3af3e04c7596562dab32e916f9972b4dff2b45",
+            "different_chunks": 1,
+            "first_difference_offsets": [
+              8327792
+            ]
+          },
+          {
+            "stream": 2234,
+            "baseline_bytes": 480,
+            "candidate_bytes": 480,
+            "baseline_sha256": "9aaff67fa8a21b9ef6fb8c32ebc1c094b5815485ae43d1365745541905157f44",
+            "candidate_sha256": "14c9474d65cceae8a6b307fce9f4de7ca18e0f5bd8323121ac15b76ee99d5135",
+            "different_chunks": 1,
+            "first_difference_offsets": [
+              48
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

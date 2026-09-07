@@ -1,6 +1,6 @@
 # Windows full-suite verification — 92bbb94d
 
-Candidate `92bbb94dd0c6eb6818d083f8b307c15b0703977f`, using the same Rust implementation as the earlier `87b9e1df` Blender/Clang/LLD comparison. The intervening commits change reports and benchmark retention. The later ICF and buffer-cache candidates are separate experiments and are not measured by this report.
+Candidate `92bbb94dd0c6eb6818d083f8b307c15b0703977f`, using the same Rust implementation as the earlier `87b9e1df` Blender/Clang/LLD comparison. The intervening commits change reports and benchmark retention. The later ICF and buffer-cache candidates are [separate experiments](windows-optimization-followup.md), were not promoted, and are not measured by this report.
 
 ## Confirmed results
 
