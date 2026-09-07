@@ -15,6 +15,12 @@ The [later archive-resolution trial](../windows-2026-09-07/archive-resolution-ca
 completed natively after an SSH retry. Its cache was not promoted; the
 independently tested default-library loop fix is retained.
 
+The [alias-continuation optimisation](../windows-2026-09-07/archive-alias-summary.md)
+then reduced Blender and Clang median times by 2.77% and 2.21% against the
+preserved Bald baseline, winning all eight measured pairs. The same candidate
+passed native runtime/debugger validation on all seven workloads. These are
+optimisation diagnostics; the scored RAD comparisons above remain separate.
+
 The earlier three median wins are **7.81% on Blender, 10.06% on Clang and
 7.45% on LLD**. These are separate runs of the same Rust implementation,
 with their own artifact identities and cache/storage state. Blender and Clang
