@@ -1,0 +1,153 @@
+   Compiling bald v0.1.0 (/home/user/bald/crates/bald)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.24s
+     Running tests/pe/symbols.rs (target/debug/deps/pe-551b62046f94b671)
+
+running 9 tests
+test common_symbols_are_allocated_not_undefined ... ok
+test weak_external_uses_its_auxiliary_fallback ... ok
+test malformed_archive_claim_cannot_repeat_across_fixpoint_rounds ... ok
+test duplicate_external_definitions_are_rejected_unless_allowed ... ok
+test alternatename_can_resolve_to_an_import ... ok
+test conflicting_alternatenames_are_rejected ... ok
+test fail_if_mismatch_checks_only_live_objects ... ok
+test alternatename_fallbacks_are_lazy_and_respect_precedence ... ok
+test default_library_directives_are_live_transitive_and_ordered ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.30s
+
+     Running tests/pe/archives_comdat.rs (target/debug/deps/pe_archives_comdat-51eefc81436f1e44)
+
+running 19 tests
+test nonadjacent_static_comdat_leaders_remain_object_local ... ok
+test defaultlib_reuses_an_explicit_archive_outside_the_search_path ... ok
+test defaultlib_cache_does_not_hide_new_eager_objects ... ok
+test import_free_images_omit_import_sections_and_directories ... ok
+test include_directive_keeps_an_unreferenced_import ... ok
+test comdat_sections_are_deduplicated ... ok
+test archive_entry_symbol_is_pulled_without_an_eager_reference ... ok
+test explicit_rtti_comdat_key_wins_over_an_unwind_section_suffix ... ok
+test exception_directory_is_registered_and_sorted ... ok
+test archive_prefetch_ignores_unused_malformed_members_but_rejects_selected_ones ... ok
+test include_directives_force_transitive_archive_members ... ok
+test largest_comdat_and_associates_are_order_independent ... ok
+test defaultlib_cache_rechecks_primary_names_resolved_by_fallbacks ... ok
+test repeated_archives_preserve_first_definitions_and_pdb_bytes ... ok
+test static_archive_members_are_pulled_lazily ... ok
+test comdat_selection_constraints_match_lld ... ok
+test infer_wide_crt_startup_before_archive_extraction ... ok
+test parallel_comdat_and_reachability_match_serial_on_a_large_cyclic_graph ... ok
+test bigobj_archive_and_wide_associative_comdat_sections_link ... ok
+
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.64s
+
+     Running tests/pe/arm64.rs (target/debug/deps/pe_arm64-140d5ab231a0c621)
+
+running 13 tests
+test arm64_far_call_executes_through_veneer ... ok
+test arm64_branch_to_misaligned_symbol_is_rejected ... ok
+test arm64_pe_payload_executes_under_qemu ... ok
+test mixed_coff_machines_are_rejected ... ok
+test allocated_section_relative_relocations_match_lld ... ok
+test arm64_page_relocations_preserve_addends_and_vector_scale ... ok
+test ordinal_only_import_sets_the_pe32plus_ordinal_flag ... ok
+test arm64_imports_from_a_dll ... ok
+test grouped_section_contributions_are_lexically_ordered ... ok
+test arm64_object_links_to_valid_pe ... ok
+test duplicate_import_name_uses_the_first_library ... ok
+test arm64_out_of_range_branches_use_veneers ... ok
+test clang_tls_section_relative_relocations_match_lld ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.19s
+
+     Running tests/pe/compat.rs (target/debug/deps/pe_compat-4a8b49cb2aa54bf4)
+
+running 9 tests
+test resource_inputs_merge_and_manifests_are_embedded ... ok
+test explicit_manifest_resource_id_overrides_exe_and_dll_defaults ... ok
+test delayed_imports_preserve_arguments_unwind_and_optional_loading ... ok
+test standalone_manifest_resources_are_readable_for_exes_dlls_and_arm64 ... ok
+test cfg_and_cet_tables_describe_live_targets_and_absolute_counts ... ok
+test section_directives_protect_pages_and_reject_unknown_embedded_options ... ok
+test executable_import_library_is_optional_without_exports ... ok
+test merged_sections_keep_destination_permissions_and_relocated_subsections ... ok
+test windows_response_directives_and_natvis_reach_the_image_and_pdb ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.22s
+
+     Running tests/pe/core_runtime.rs (target/debug/deps/pe_core_runtime-57e73073bbaaa6e0)
+
+running 2 tests
+test end_to_end_mingw_crt_program_runs ... ok
+test freestanding_object_links_to_valid_pe32plus ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+     Running tests/pe/exports.rs (target/debug/deps/pe_exports-3329dac174281e73)
+
+running 9 tests
+test dll_output_exports_declspec_symbols ... ok
+test pe_executables_honor_export_directives ... ok
+test invalid_export_requests_are_diagnosed ... ok
+test dll_export_aliases_resolve_targets_and_feed_import_libraries ... ok
+test forwarded_exports_match_lld_and_bind_through_the_loader ... ok
+test explicit_export_ordinals_noname_and_private_match_lld ... ok
+test command_line_exports_match_lld_and_pull_archive_members ... ok
+test local_export_aliases_pull_archive_members ... ok
+test module_definition_exports_match_lld_and_bind_at_runtime ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.35s
+
+     Running tests/pe/gc.rs (target/debug/deps/pe_gc-085896ea60ebfdf7)
+
+running 6 tests
+test pe_rejects_requested_safe_icf_instead_of_ignoring_it ... ok
+test associative_debug_relocations_do_not_keep_data_alive ... ok
+test gc_does_not_follow_relocations_in_dead_functions ... ok
+test gc_preserves_forced_exported_and_alias_targets ... ok
+test gc_keeps_strong_comdat_data_that_overrides_an_earlier_common ... ok
+test gc_removes_dead_code_data_unwind_and_debug_contributions ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+
+     Running tests/pe/icf.rs (target/debug/deps/pe_icf-5a7e9fa59acda134)
+
+running 4 tests
+test icf_distinguishes_addends_symbol_offsets_and_associated_metadata ... ok
+test folded_clang_and_msvc_functions_keep_debug_aliases_and_execute ... ok
+test icf_singletons_keep_identity_and_outgoing_relocations ... ok
+test icf_refines_recursive_relocations_offsets_and_unwind_metadata ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
+
+     Running tests/pe/imports.rs (target/debug/deps/pe_imports-af648d3c575ad67c)
+
+running 4 tests
+test traditional_mingw_import_library_builds_a_loadable_table ... ok
+test traditional_and_short_import_libraries_share_one_table ... ok
+test imports_from_a_dll_build_an_import_table ... ok
+test extended_coff_relocation_counts_are_supported_and_validated ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+     Running tests/pe/options_debug.rs (target/debug/deps/pe_options_debug-e64120ddfd1d81f2)
+
+running 9 tests
+test pe_time_trace_contains_link_phases ... ok
+test explicit_image_base_reaches_pe_header ... ok
+test pdb_indexes_only_the_selected_comdat_function ... ok
+test subsystem_selection ... ok
+test pe_large_address_aware_can_be_disabled ... ok
+test pdb_and_codeview_identity_match ... ok
+test mingw_export_side_outputs_are_reusable ... ok
+test pdb_merges_types_and_remaps_module_symbols ... ok
+test optional_header_controls_reach_pe_image ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.19s
+
+     Running tests/pe/runtime.rs (target/debug/deps/pe_runtime-cf02a19914dcaaa3)
+
+running 1 test
+test addr64_function_pointer_resolves_into_text ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
+

@@ -1,0 +1,4 @@
+# Preserve exact check output and source helpers across Windows checkouts.
+archive-resolution-*.log -text whitespace=-blank-at-eof,cr-at-eol
+archive-resolution-*.py -text
+archive-resolution-*.ps1 -text
