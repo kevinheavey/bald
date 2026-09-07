@@ -1,0 +1,7 @@
+# Preserve exact diagnostic evidence and source bytes across Windows checkouts.
+windows-optim-*.json -text whitespace=cr-at-eol
+windows-optim-*.log -text whitespace=cr-at-eol
+windows-optim-*.py -text
+# A unified diff deliberately contains space-only context lines.
+windows-buffer-pool-prototype.patch -text -whitespace
+windows-icf-pruning-prototype.patch -text -whitespace
