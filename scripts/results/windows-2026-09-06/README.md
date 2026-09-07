@@ -1,35 +1,39 @@
 # Native Windows linker work
 
-The latest [consistency and application comparison](windows-consistency-87b9e1df.md)
-records median wins over ordinary RAD of **7.81% on Blender, 10.06% on Clang,
-and 7.45% on LLD** at `87b9e1df`. All three also win on arithmetic mean, and
-all paired 95% intervals favor Bald. All 108 outputs passed native execution
-and live-debugger checks; all 270 artifacts were independently rehashed.
+The latest [full-suite verification](windows-full-suite-92bbb94d.md), together
+with the [same-implementation Blender/Clang/LLD comparison](windows-consistency-87b9e1df.md),
+confirms median **and mean wins on all seven public workloads**. The fresh
+`92bbb94d` measurements save **38.26% on SQLite, 20.35% on ripgrep, 11.70% on
+Godot and 37.66% on Chromium** versus ordinary RAD. Chromium also saves
+36.60% versus RAD with large pages. Every scored artifact remains on Windows.
 
-The allocator now backs off sustained expensive large-page allocations while
-tolerating isolated delayed calls. Blender and Clang still have occasional
-slower samples. The [earlier investigation](windows-consistency-a090674d.md)
+The earlier three median wins are **7.81% on Blender, 10.06% on Clang and
+7.45% on LLD**. These are separate runs of the same Rust implementation,
+with their own artifact identities and cache/storage state. Blender and Clang
+still have occasional slower individual links. Chromium's first Bald warmup
+was 98.68 seconds; the scored wins establish warm-link performance, not a
+balanced cold-start result.
+
+The allocator backs off sustained expensive large-page allocations while
+tolerating isolated delayed calls. The [earlier investigation](windows-consistency-a090674d.md)
 and [single-call cutoff regression](windows-consistency-397e022e.md) retain
 all samples and scored artifacts, including the approaches that did not win.
-
 The [public workload expansion](windows-public-expanded-42b8a14c.md) originally
-added Clang, LLD and Blender, where RAD led all three. The [SQLite, ripgrep and
-Godot comparison](windows-applications-875e7bcc.md) records earlier Bald wins;
-those applications passed fresh native probes, but were not rescored against
-RAD in this final run. The Chromium results below remain a separate run.
+added Clang, LLD and Blender, where RAD led all three. The Chromium results
+below document the earlier development milestone and remain a separate run.
 
 The application target is the public `chrome.dll` workload from RAD's benchmark
 chart. The chart does not publish its input revision; these measurements use a
 new pinned Chromium build on the same Windows machine for every linker.
 
-Latest measured Chromium candidate: `ac43e7a0f6dd40115786e2455fc2374aaabf796c` on
+Earlier measured Chromium candidate: `ac43e7a0f6dd40115786e2455fc2374aaabf796c` on
 `codex/windows-perf`. Chromium: `775573f259685e606bca03d8e1fea309ec1c9f58`.
 The configuration is Windows x64, non-component release, full debug information,
 REF+ICF, no ThinLTO, and no incremental linking. The server has a Ryzen 9 7950X,
 32 logical CPUs and 128 GiB RAM. The input response file names 20,936 objects,
 2,221 libraries, 208 Rust libraries and four resource files.
 
-## Latest validated comparison
+## Earlier validated Chromium comparison
 
 [The complete comparison](chromium-ac43e7a0-comparison.json) rebuilt clean commit `ac43e7a0`,
 then ran one warmup and six balanced measured links per arm on the pinned
