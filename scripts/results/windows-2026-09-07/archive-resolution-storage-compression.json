@@ -1,0 +1,265 @@
+{
+  "schema": "bald.retained-artifact-compression.v1",
+  "source_report_sha256": "c831411b7868b757c0cfd5ddb11e8e360638348c70e4bad4bb7118b6f758a581",
+  "script_sha256": "d865593e92ed1ae8c98065aa56971dc21e6e674ed5a1d9789c1d17d03c579b23",
+  "started_utc": "2026-09-07T08:30:25.768318+00:00",
+  "method": "NTFS compact /C /I /Q on explicitly named historical scored files only. SHA-256 and length checked before and after. No directory compression inheritance, no content deletion.",
+  "free_before": 51846889472,
+  "files": [
+    {
+      "path": "D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\00-rad-large-pages\\app.exe.pdb",
+      "bytes": 638959616,
+      "sha256": "da1d44cb20ee0f390ca2ec86b764d844962e5d73fcd2bf853ef27ecea8c6b6d0",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\00-rad-large-pages\\\n\n\n1 files within 1 directories were compressed.\n638,959,616 total bytes of data are stored in 305,037,312 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-07T08:30:29.680080+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\00-lld\\app.exe.pdb",
+      "bytes": 649842688,
+      "sha256": "feabda003a31b8ab23b1e493d4dcdb2050cceed899dd46bdf8ec7c68562c5b7e",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\00-lld\\\n\n\n1 files within 1 directories were compressed.\n649,842,688 total bytes of data are stored in 299,163,648 bytes.\nThe compression ratio is 2.2 to 1.\n",
+      "verified_utc": "2026-09-07T08:30:29.723388+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\00-rad\\app.exe.pdb",
+      "bytes": 638959616,
+      "sha256": "50450545ecf1e6caf6ba4db3d37a88726494522383068c73ba17822359cfbbde",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\00-rad\\\n\n\n1 files within 1 directories were compressed.\n638,959,616 total bytes of data are stored in 305,033,216 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-07T08:30:29.752554+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\00-bald\\app.exe.pdb",
+      "bytes": 674586624,
+      "sha256": "2987132102187bde2af39096159d4f20eb4998ef95a5e6a0a94bdca7f3e408fb",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\00-bald\\\n\n\n1 files within 1 directories were compressed.\n674,586,624 total bytes of data are stored in 308,477,952 bytes.\nThe compression ratio is 2.2 to 1.\n",
+      "verified_utc": "2026-09-07T08:30:29.793529+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\01-rad\\app.exe.pdb",
+      "bytes": 638959616,
+      "sha256": "e0fd93677d8c1bbcf0320820aca5482df17b3299406e6a6563a66caddcb5f67d",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\01-rad\\\n\n\n1 files within 1 directories were compressed.\n638,959,616 total bytes of data are stored in 305,033,216 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-07T08:30:33.609948+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\01-lld\\app.exe.pdb",
+      "bytes": 649842688,
+      "sha256": "03857e77953ed6a8a0f001d2fb898b4b842424ba60c67befdad96443ad985727",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\01-lld\\\n\n\n1 files within 1 directories were compressed.\n649,842,688 total bytes of data are stored in 299,163,648 bytes.\nThe compression ratio is 2.2 to 1.\n",
+      "verified_utc": "2026-09-07T08:30:33.649107+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\01-rad-large-pages\\app.exe.pdb",
+      "bytes": 638959616,
+      "sha256": "5c52ad07c114ad89626350470005c2a019c61ca862c64f3e10c70374fe718afe",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\01-rad-large-pages\\\n\n\n1 files within 1 directories were compressed.\n638,959,616 total bytes of data are stored in 305,033,216 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-07T08:30:33.704311+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\01-bald\\app.exe.pdb",
+      "bytes": 674586624,
+      "sha256": "2987132102187bde2af39096159d4f20eb4998ef95a5e6a0a94bdca7f3e408fb",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\01-bald\\\n\n\n1 files within 1 directories were compressed.\n674,586,624 total bytes of data are stored in 308,477,952 bytes.\nThe compression ratio is 2.2 to 1.\n",
+      "verified_utc": "2026-09-07T08:30:33.769026+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\02-lld\\app.exe.pdb",
+      "bytes": 649842688,
+      "sha256": "5b8b18ac4b78b84373af6f420449d2b25c6f71a1496f08af0af3fbc87d8cde9d",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\02-lld\\\n\n\n1 files within 1 directories were compressed.\n649,842,688 total bytes of data are stored in 299,163,648 bytes.\nThe compression ratio is 2.2 to 1.\n",
+      "verified_utc": "2026-09-07T08:30:37.542275+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\02-bald\\app.exe.pdb",
+      "bytes": 674586624,
+      "sha256": "2987132102187bde2af39096159d4f20eb4998ef95a5e6a0a94bdca7f3e408fb",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\02-bald\\\n\n\n1 files within 1 directories were compressed.\n674,586,624 total bytes of data are stored in 308,477,952 bytes.\nThe compression ratio is 2.2 to 1.\n",
+      "verified_utc": "2026-09-07T08:30:37.655500+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\02-rad-large-pages\\app.exe.pdb",
+      "bytes": 638959616,
+      "sha256": "3a64b4b5940885d8b89b6a1f9aa90f4248b329b696f3f33621611f8b770d99f4",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\02-rad-large-pages\\\n\n\n1 files within 1 directories were compressed.\n638,959,616 total bytes of data are stored in 305,033,216 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-07T08:30:37.656477+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\02-rad\\app.exe.pdb",
+      "bytes": 638959616,
+      "sha256": "213ce8cc8a53a849dd38b5e0a23124db138629a2a50d904294698614f56e3016",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\02-rad\\\n\n\n1 files within 1 directories were compressed.\n638,959,616 total bytes of data are stored in 305,033,216 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-07T08:30:37.675466+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\03-rad-large-pages\\app.exe.pdb",
+      "bytes": 638959616,
+      "sha256": "b2bd5263c04cbed3bf9cd9ff81832b1250e6459d9ee3315954dea01a867d7d84",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\03-rad-large-pages\\\n\n\n1 files within 1 directories were compressed.\n638,959,616 total bytes of data are stored in 305,033,216 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-07T08:30:41.486075+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\03-lld\\app.exe.pdb",
+      "bytes": 649842688,
+      "sha256": "866cf6398c11e2b7fe407b693acbc2471806912e18ef1a19aa80c4c7041a05d6",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\03-lld\\\n\n\n1 files within 1 directories were compressed.\n649,842,688 total bytes of data are stored in 299,163,648 bytes.\nThe compression ratio is 2.2 to 1.\n",
+      "verified_utc": "2026-09-07T08:30:41.499751+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\03-rad\\app.exe.pdb",
+      "bytes": 638959616,
+      "sha256": "bf92af5bd0bdb05a71ffc82dc45e9409fb174a10cd4017f972e410a2df182e7b",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\03-rad\\\n\n\n1 files within 1 directories were compressed.\n638,959,616 total bytes of data are stored in 305,041,408 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-07T08:30:41.625809+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\03-bald\\app.exe.pdb",
+      "bytes": 674586624,
+      "sha256": "2987132102187bde2af39096159d4f20eb4998ef95a5e6a0a94bdca7f3e408fb",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\03-bald\\\n\n\n1 files within 1 directories were compressed.\n674,586,624 total bytes of data are stored in 308,477,952 bytes.\nThe compression ratio is 2.2 to 1.\n",
+      "verified_utc": "2026-09-07T08:30:41.649289+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\04-lld\\app.exe.pdb",
+      "bytes": 649842688,
+      "sha256": "0608113bb3519e619fc8c48c7c4da2c9fa2e24d81e228bddfc5bbffa35c30277",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\04-lld\\\n\n\n1 files within 1 directories were compressed.\n649,842,688 total bytes of data are stored in 299,163,648 bytes.\nThe compression ratio is 2.2 to 1.\n",
+      "verified_utc": "2026-09-07T08:30:45.295943+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\04-rad\\app.exe.pdb",
+      "bytes": 638959616,
+      "sha256": "e94e22d4793b8105b3b78a88f0f3529e7324047c77c30a7189920d7d371295b2",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\04-rad\\\n\n\n1 files within 1 directories were compressed.\n638,959,616 total bytes of data are stored in 305,033,216 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-07T08:30:45.421258+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\04-rad-large-pages\\app.exe.pdb",
+      "bytes": 638959616,
+      "sha256": "72f22f74a63de24c78d5d339a0d65ff875d5ae1311940f74e3416828496c28b6",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\04-rad-large-pages\\\n\n\n1 files within 1 directories were compressed.\n638,959,616 total bytes of data are stored in 305,033,216 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-07T08:30:45.494291+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\04-bald\\app.exe.pdb",
+      "bytes": 674586624,
+      "sha256": "2987132102187bde2af39096159d4f20eb4998ef95a5e6a0a94bdca7f3e408fb",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\04-bald\\\n\n\n1 files within 1 directories were compressed.\n674,586,624 total bytes of data are stored in 308,477,952 bytes.\nThe compression ratio is 2.2 to 1.\n",
+      "verified_utc": "2026-09-07T08:30:45.670003+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\05-rad-large-pages\\app.exe.pdb",
+      "bytes": 638959616,
+      "sha256": "d131cafd4dc430e9d699f4f14c54056b856b016151603e68b109f027cb776c9b",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\05-rad-large-pages\\\n\n\n1 files within 1 directories were compressed.\n638,959,616 total bytes of data are stored in 305,033,216 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-07T08:30:49.254564+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\05-rad\\app.exe.pdb",
+      "bytes": 638959616,
+      "sha256": "2bb5d8baa2ffdb703084ea9a5aa0cc10696c696c1eb082b561a63b188c16c5a5",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\05-rad\\\n\n\n1 files within 1 directories were compressed.\n638,959,616 total bytes of data are stored in 305,033,216 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-07T08:30:49.406822+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\05-lld\\app.exe.pdb",
+      "bytes": 649842688,
+      "sha256": "032ee62a501b2e208d7709b2e344d1e7c3f31a1bae7213aa97e77960d708cfee",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\05-lld\\\n\n\n1 files within 1 directories were compressed.\n649,842,688 total bytes of data are stored in 299,163,648 bytes.\nThe compression ratio is 2.2 to 1.\n",
+      "verified_utc": "2026-09-07T08:30:49.597157+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\05-bald\\app.exe.pdb",
+      "bytes": 674586624,
+      "sha256": "2987132102187bde2af39096159d4f20eb4998ef95a5e6a0a94bdca7f3e408fb",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\05-bald\\\n\n\n1 files within 1 directories were compressed.\n674,586,624 total bytes of data are stored in 308,477,952 bytes.\nThe compression ratio is 2.2 to 1.\n",
+      "verified_utc": "2026-09-07T08:30:49.676522+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\06-lld\\app.exe.pdb",
+      "bytes": 649842688,
+      "sha256": "7e7231db1bb27880c4d8e53eed040f88c3cf2744cae02c8eb060514a086638a5",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\06-lld\\\n\n\n1 files within 1 directories were compressed.\n649,842,688 total bytes of data are stored in 299,163,648 bytes.\nThe compression ratio is 2.2 to 1.\n",
+      "verified_utc": "2026-09-07T08:30:53.131675+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\06-rad-large-pages\\app.exe.pdb",
+      "bytes": 638959616,
+      "sha256": "7654bef1330c12a81200c47257d0bba02c310eb4de5fd592f3c5c33dcc1810fa",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\06-rad-large-pages\\\n\n\n1 files within 1 directories were compressed.\n638,959,616 total bytes of data are stored in 305,041,408 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-07T08:30:53.283813+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\06-rad\\app.exe.pdb",
+      "bytes": 638959616,
+      "sha256": "1e6dca9d57e59283b55e8c22b1c88dacfb167211327284f254b040010a939832",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\06-rad\\\n\n\n1 files within 1 directories were compressed.\n638,959,616 total bytes of data are stored in 305,033,216 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-07T08:30:53.540532+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\06-bald\\app.exe.pdb",
+      "bytes": 674586624,
+      "sha256": "2987132102187bde2af39096159d4f20eb4998ef95a5e6a0a94bdca7f3e408fb",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\06-bald\\\n\n\n1 files within 1 directories were compressed.\n674,586,624 total bytes of data are stored in 308,477,952 bytes.\nThe compression ratio is 2.2 to 1.\n",
+      "verified_utc": "2026-09-07T08:30:53.660169+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\07-rad-large-pages\\app.exe.pdb",
+      "bytes": 638963712,
+      "sha256": "1f8f5d070e65c6ad97e6593c2ffa159b3d03bb7db120be816d3f5cfcc55079c5",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\07-rad-large-pages\\\n\n\n1 files within 1 directories were compressed.\n638,963,712 total bytes of data are stored in 304,959,488 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-07T08:30:57.080096+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\07-bald\\app.exe.pdb",
+      "bytes": 674586624,
+      "sha256": "2987132102187bde2af39096159d4f20eb4998ef95a5e6a0a94bdca7f3e408fb",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\07-bald\\\n\n\n1 files within 1 directories were compressed.\n674,586,624 total bytes of data are stored in 308,477,952 bytes.\nThe compression ratio is 2.2 to 1.\n",
+      "verified_utc": "2026-09-07T08:30:57.130218+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\07-lld\\app.exe.pdb",
+      "bytes": 649842688,
+      "sha256": "bf75b86d249e9389557a5cea4a241c3d6d7adb5aa0328d7db3e9800e23143ae0",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\07-lld\\\n\n\n1 files within 1 directories were compressed.\n649,842,688 total bytes of data are stored in 299,163,648 bytes.\nThe compression ratio is 2.2 to 1.\n",
+      "verified_utc": "2026-09-07T08:30:57.437714+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\07-rad\\app.exe.pdb",
+      "bytes": 638959616,
+      "sha256": "20040848b670b5e34d64767151ff699214e1384351e3a213d01c9c78d369a00e",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\07-rad\\\n\n\n1 files within 1 directories were compressed.\n638,959,616 total bytes of data are stored in 305,025,024 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-07T08:30:57.513911+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\08-lld\\app.exe.pdb",
+      "bytes": 649842688,
+      "sha256": "a8b33d85089aee881e470075e42180628b7c388af8c55e2cca9cf2e233eeb102",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\08-lld\\\n\n\n1 files within 1 directories were compressed.\n649,842,688 total bytes of data are stored in 299,163,648 bytes.\nThe compression ratio is 2.2 to 1.\n",
+      "verified_utc": "2026-09-07T08:31:00.937096+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\08-rad\\app.exe.pdb",
+      "bytes": 638959616,
+      "sha256": "70117a20715ade55753cec94d2737ac48e4c70a3e2a5bbb84e1a5065ea23e1d4",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\08-rad\\\n\n\n1 files within 1 directories were compressed.\n638,959,616 total bytes of data are stored in 305,033,216 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-07T08:31:00.994782+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\08-rad-large-pages\\app.exe.pdb",
+      "bytes": 638959616,
+      "sha256": "aeb8f6006db39f3a80fefc8b27879a01ef8cd7a647e8a70c4bed132629efd145",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\08-rad-large-pages\\\n\n\n1 files within 1 directories were compressed.\n638,959,616 total bytes of data are stored in 305,020,928 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-07T08:31:01.331310+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\08-bald\\app.exe.pdb",
+      "bytes": 674586624,
+      "sha256": "2987132102187bde2af39096159d4f20eb4998ef95a5e6a0a94bdca7f3e408fb",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\full-suite-92bbb94d\\godot\\08-bald\\\n\n\n1 files within 1 directories were compressed.\n674,586,624 total bytes of data are stored in 308,477,952 bytes.\nThe compression ratio is 2.2 to 1.\n",
+      "verified_utc": "2026-09-07T08:31:01.430938+00:00"
+    }
+  ],
+  "complete": true,
+  "free_after": 64304390144,
+  "finished_utc": "2026-09-07T08:31:01.432435+00:00"
+}

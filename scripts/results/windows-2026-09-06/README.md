@@ -11,6 +11,10 @@ The [optimisation follow-up](windows-optimization-followup.md) records two teste
 prototypes that were not promoted, including all diagnostics and the restored
 production implementation.
 
+The [later archive-resolution trial](../windows-2026-09-07/archive-resolution-candidate.md)
+completed natively after an SSH retry. Its cache was not promoted; the
+independently tested default-library loop fix is retained.
+
 The earlier three median wins are **7.81% on Blender, 10.06% on Clang and
 7.45% on LLD**. These are separate runs of the same Rust implementation,
 with their own artifact identities and cache/storage state. Blender and Clang

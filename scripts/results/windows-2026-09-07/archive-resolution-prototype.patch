@@ -1,0 +1,255 @@
+diff --git a/crates/bald-pe-driver/src/lib.rs b/crates/bald-pe-driver/src/lib.rs
+index 033590f4..6f54485b 100644
+--- a/crates/bald-pe-driver/src/lib.rs
++++ b/crates/bald-pe-driver/src/lib.rs
+@@ -113,9 +113,22 @@ impl archive_extract::SymbolIds for ArchiveSymbols {
+     }
+ }
+ 
+-/// Input slots are append-only during default-library discovery. Cache only
+-/// immutable metadata: every restart still constructs a fresh resolution graph
+-/// in command-line order, including weak aliases and first-definition choices.
++// A restart is identical when every previously missing archive lookup still
++// misses. Existing first definers never change when libraries are appended.
++// Record misses from every alias fixpoint, not just final unresolved symbols:
++// a newly supplied primary definition can replace an earlier weak fallback.
++struct ExtractionResult<'a> {
++    entry: String,
++    exports: Vec<String>,
++    eager_count: usize,
++    missed_definers: rustc_hash::FxHashSet<usize>,
++    objects: Vec<ParsedCoff<'a>>,
++    imports: Vec<coff_archive::ShortImport>,
++}
++
++/// Input slots are append-only during default-library discovery. Immutable
++/// metadata is always reusable; resolution results require unchanged roots,
++/// eager objects, and every observed archive lookup.
+ #[derive(Default)]
+ struct ExtractionCache<'a> {
+     names: ArchiveNames<'a>,
+@@ -126,6 +139,7 @@ struct ExtractionCache<'a> {
+     archives: rustc_hash::FxHashMap<usize, CachedArchive<'a>>,
+     summaries: rustc_hash::FxHashMap<(usize, u64), std::sync::Arc<ArchiveSymbols>>,
+     objects: rustc_hash::FxHashMap<(usize, u64), ParsedCoff<'a>>,
++    result: Option<ExtractionResult<'a>>,
+ }
+ 
+ fn cached_archive_symbols<'a>(
+@@ -221,6 +235,7 @@ fn extract_coff_inputs<'a>(
+         archives,
+         summaries: cached_summaries,
+         objects: cached_objects,
++        result: cached_result,
+     } = cache;
+     let mut imports: Vec<coff_archive::ShortImport> = Vec::new();
+     // Archive symbol index: name → (data index, member header offset). First
+@@ -262,6 +277,22 @@ fn extract_coff_inputs<'a>(
+     *indexed_inputs = datas.len();
+     phase("pe-archive-index");
+ 
++    if let Some(previous) = cached_result.take()
++        && previous.entry == entry
++        && previous.exports == explicit_exports
++        && previous.eager_count == object_slots.len()
++        && previous
++            .missed_definers
++            .iter()
++            .all(|&id| ar_index.get(id).copied().flatten().is_none())
++    {
++        let objects = previous.objects.clone();
++        let imports = previous.imports.clone();
++        *cached_result = Some(previous);
++        phase("pe-archive-reuse");
++        return Ok((objects, imports));
++    }
++
+     // Indexed parallel collection preserves command-line order, which keeps
+     // first-definition and section-layout semantics deterministic.
+     let mut objects: Vec<ParsedCoff> = par_collect_ok(object_slots.par_iter().map(|&i| {
+@@ -315,6 +346,7 @@ fn extract_coff_inputs<'a>(
+     // restarted (the COFF fuzzer found exactly that with a mutated import).
+     let mut loaded_archive_members: rustc_hash::FxHashSet<(usize, u64)> = Default::default();
+     let mut archive_claims: rustc_hash::FxHashSet<usize> = Default::default();
++    let missed_definers = std::cell::RefCell::new(rustc_hash::FxHashSet::default());
+     loop {
+         let mut eager = archive_extract::Symbols::default();
+         // A selected short-import member defines both its public spelling and
+@@ -348,7 +380,13 @@ fn extract_coff_inputs<'a>(
+             names.ids.len(),
+             defined,
+             roots,
+-            |id| ar_index.get(id).copied().flatten(),
++            |id| {
++                let definer = ar_index.get(id).copied().flatten();
++                if definer.is_none() {
++                    missed_definers.borrow_mut().insert(id);
++                }
++                definer
++            },
+             |loc, reason| {
+                 archive_claims.insert(*reason);
+                 if !loaded_archive_members.insert(loc) {
+@@ -505,6 +543,14 @@ fn extract_coff_inputs<'a>(
+             break;
+         }
+     }
++    *cached_result = Some(ExtractionResult {
++        entry: entry.to_owned(),
++        exports: explicit_exports.to_vec(),
++        eager_count: object_slots.len(),
++        missed_definers: missed_definers.into_inner(),
++        objects: objects.clone(),
++        imports: imports.clone(),
++    });
+     phase("pe-archive-extract");
+     Ok((objects, imports))
+ }
+@@ -1045,9 +1091,9 @@ fn link_inner<'link>(
+                 path.display()
+             )
+         })?;
+-        if coff_archive::is_archive(data) {
+-            default_libraries.mark_loaded(&path);
+-        }
++        // A default-library path can also contain an eager COFF object.
++        // Remember it after loading so discovery does not append it forever.
++        default_libraries.mark_loaded(&path);
+         paths.push(path);
+         datas.push(data);
+     };
+diff --git a/crates/bald/tests/pe/archives_comdat.rs b/crates/bald/tests/pe/archives_comdat.rs
+index e1ca2946..af8c85d3 100644
+--- a/crates/bald/tests/pe/archives_comdat.rs
++++ b/crates/bald/tests/pe/archives_comdat.rs
+@@ -6,6 +6,130 @@ use std::{
+     process::Command,
+ };
+ 
++#[test]
++fn defaultlib_cache_rechecks_primary_names_resolved_by_fallbacks() {
++    if !tools() {
++        return;
++    }
++    let t = P::new();
++    let archive = |name: &str, source: &str| {
++        let object = t.cc(&format!("{name}.c"), source);
++        let library = t.path(&format!("{name}.lib"));
++        let output = Command::new("llvm-ar")
++            .arg("rcs")
++            .arg(&library)
++            .arg(object)
++            .output()
++            .unwrap();
++        assert!(output.status.success());
++        library
++    };
++    let fallback_marker = 0x1839_5abc_de76_102fu64.to_le_bytes();
++    let primary_marker = 0x9712_38ef_ab64_50cdu64.to_le_bytes();
++    let fallback = archive(
++        "fallback",
++        "volatile unsigned long long fallback_marker = 0x18395abcde76102fULL; int fallback(void) { return fallback_marker ? 7 : 0; }",
++    );
++    let _unused = archive(
++        "unused",
++        "#pragma comment(lib, \"missing_dormant_library\")\nint unused(void) { return 1; }",
++    );
++    let _primary = archive(
++        "primary",
++        "volatile unsigned long long primary_marker = 0x971238efab6450cdULL; int primary(void) { return primary_marker ? 42 : 0; }",
++    );
++    for with_primary in [false, true] {
++        let source = format!(
++            "#pragma comment(linker, \"/alternatename:primary=fallback\")\n#pragma comment(lib, \"unused\")\n{}\nint primary(void); int entry(void) {{ return primary(); }}",
++            if with_primary {
++                "#pragma comment(lib, \"primary\")"
++            } else {
++                ""
++            }
++        );
++        let object = t.cc("root.c", &source);
++        for is_bald in [true, false] {
++            let image = t.path("result.exe");
++            let mut command = Command::new(if is_bald {
++                bald_test_support::bald_executable()
++            } else {
++                PathBuf::from("lld-link")
++            });
++            command
++                .env("LIB", "")
++                .args(["/ENTRY:entry", "/SUBSYSTEM:CONSOLE", "/OPT:NOREF"])
++                .arg(format!("/LIBPATH:{}", t.dir.path().display()))
++                .arg(format!("/OUT:{}", image.display()))
++                .arg(&object)
++                .arg(&fallback);
++            if is_bald {
++                command.arg("--stats");
++            }
++            let output = command.output().unwrap();
++            assert!(
++                output.status.success(),
++                "{}",
++                String::from_utf8_lossy(&output.stderr)
++            );
++            let bytes = std::fs::read(&image).unwrap();
++            assert_eq!(bytes.windows(8).any(|b| b == primary_marker), with_primary);
++            assert_eq!(
++                bytes.windows(8).any(|b| b == fallback_marker),
++                !with_primary
++            );
++            if is_bald {
++                // The unrelated default library must reuse the original graph;
++                // the later primary library must invalidate it despite the
++                // original final graph having already resolved the alias.
++                let log = String::from_utf8_lossy(&output.stderr);
++                assert_eq!(log.matches("pe-archive-reuse:").count(), 1, "{log}");
++            }
++            if cfg!(windows) {
++                assert_eq!(
++                    Command::new(&image).status().unwrap().code(),
++                    Some(if with_primary { 42 } else { 7 })
++                );
++            }
++        }
++    }
++}
++
++#[test]
++fn defaultlib_cache_does_not_hide_new_eager_objects() {
++    if !tools() {
++        return;
++    }
++    let t = P::new();
++    let root = t.cc(
++        "root.c",
++        "#pragma comment(linker, \"/defaultlib:late.obj\")\nint entry(void) { return 42; }",
++    );
++    let _late = t.cc("late.c", "int entry(void) { return 7; }");
++    let unused = t.cc("unused.c", "int unused(void) { return 0; }");
++    let library = t.path("unused.lib");
++    assert!(
++        Command::new("llvm-ar")
++            .arg("rcs")
++            .arg(&library)
++            .arg(unused)
++            .status()
++            .unwrap()
++            .success()
++    );
++    let output = Command::new(bald_test_support::bald_executable())
++        .env("LIB", "")
++        .args(["/ENTRY:entry", "/SUBSYSTEM:CONSOLE"])
++        .arg(format!("/LIBPATH:{}", t.dir.path().display()))
++        .arg(format!("/OUT:{}", t.path("result.exe").display()))
++        .arg(root)
++        .arg(library)
++        .output()
++        .unwrap();
++    assert!(!output.status.success());
++    let log = String::from_utf8_lossy(&output.stderr);
++    assert!(log.contains("duplicate") && log.contains("entry"), "{log}");
++}
++
+ #[test]
+ fn repeated_archives_preserve_first_definitions_and_pdb_bytes() {
+     if !tools() {

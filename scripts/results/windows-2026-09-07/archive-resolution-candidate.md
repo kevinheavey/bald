@@ -1,30 +1,49 @@
-# Archive-resolution candidate — native measurement pending
+# Archive-resolution trial — completed, cache not promoted
 
-Candidate implementation: `d019187d01711038e3aaace77243c9f48d167abe`, based on the verified Windows implementation at `54bd4180`. This candidate is isolated on `codex/windows-archive-cache`; it is not promoted to the verified `codex/windows-perf` branch. No Windows performance result is claimed.
+Candidate `d019187d01711038e3aaace77243c9f48d167abe` was tested natively against the verified baseline `92bbb94d` (the same Rust implementation as `54bd4180`). The complete paired Blender diagnostic found no convincing improvement, and the cache had zero reuse hits. The cache is removed from production. Only the independently tested `/DEFAULTLIB` eager-object loop fix is retained. No new competitive RAD score or larger-margin win is claimed.
 
-## Change
+## Implementation and correctness
 
-Default-library discovery previously rebuilt the selected-object graph after every appended library. The candidate records every archive lookup that missed, across every alternate-name fixpoint. Existing successful lookups cannot change because appended archives cannot replace an earlier first definer. If roots, eager objects and all recorded misses are unchanged, the same ordered graph and imports are reused. If any miss now resolves, the full graph is reconstructed from the original roots. Tracking only the final unresolved symbols would be incorrect: a new primary definition may replace a fallback that previously resolved it.
+The [prototype patch](archive-resolution-prototype.patch) recorded every archive lookup that missed across every alternate-name fixpoint. Existing successful lookups cannot change when archives are appended because the first definer wins. With unchanged roots, eager objects and lookup misses, it could reuse the same selected-object graph; otherwise it reconstructed the original graph. Recording only final unresolved symbols would have been incorrect: a new primary definition may replace a fallback that already resolved it.
 
-Library directives are still processed in order, one library at a time. Dormant members remain dormant. Entry changes, export-root changes and newly appended eager objects invalidate reuse. The result cache is dropped before final ownership of parsed objects is transferred to the writer.
+The new regressions compare primary/fallback selection against LLD, ensure dormant library directives remain dormant, and check that a newly appended eager object reports duplicate definitions. They also exposed an existing loop: a `/DEFAULTLIB` file containing an ordinary COFF object was not remembered as loaded and could be appended indefinitely. The retained fix records a loaded default-library path for both archives and objects. Archive inputs retain their existing behavior. The primary/fallback and eager-object correctness regressions remain; the removed cache's reuse-counter assertion does not.
 
-The eager-object regression also exposed an existing discovery loop: a `/DEFAULTLIB` file containing an ordinary COFF object was never recorded as loaded and could be appended indefinitely. Loaded default-library paths are now remembered for both archives and objects, allowing normal duplicate-definition diagnostics to run.
+The candidate passed [85 Linux PE integration tests](archive-resolution-linux-pe.log), [five driver unit tests](archive-resolution-driver-tests.log), and [Clippy](archive-resolution-clippy.log). It then passed **87 native Windows PE integration tests, five driver tests and native Clippy**, followed by a fresh locked release build: [complete native log](archive-resolution-native-run.log). After removing the cache, all 19 archive/COMDAT integration tests pass [locally](archive-resolution-retained-fix-linux.log) and [natively on Windows](archive-resolution-retained-fix-native.log); final native Clippy also passes at `11a8d900`.
 
-## Checks
+## Native Blender diagnostic
 
-- [85 PE integration tests passed on Linux](archive-resolution-linux-pe.log), including archive ordering, COMDAT, weak aliases, imports, entry points, PDB/debug data, resources and the two new cache regressions.
-- [Five driver unit tests passed](archive-resolution-driver-tests.log).
-- [Driver Clippy passed](archive-resolution-clippy.log).
-- The new fallback regression compares output markers against LLD, verifies unused default-library reuse, and checks that a later primary definition removes the previously selected fallback. The eager-object regression requires a duplicate-entry error rather than hiding the object or looping.
+[Raw report](archive-resolution-blender-diagnostic.json), [exact paired helper](archive-resolution-paired-diagnostic.py), [phase summary](archive-resolution-phases.json).
 
-Windows SSH intermittently accepted two read-only commands, then repeatedly reset connections before user authentication. The isolated native checkout was last verified clean at `1568e33e`; the candidate source transfer did not complete. No native candidate build, benchmark, or storage compression was started. Existing scored inputs, outputs, tool binaries and timing reports are unchanged.
+One warmup pair preceded four AB/BA pairs. Each member of two measured pairs followed RAD then LLD, including the previously problematic predecessor condition. Each member of the other two followed RAD with large pages. Baseline and candidate output paths were padded to equal lengths. Full PDB generation, native execution and debugger checks remained enabled for every link. Both Bald versions used phase profiling; probes, input/tool checks and output hashing were outside complete linker-process wall time. This is an optimisation diagnostic, not a scored RAD comparison.
 
-## Prepared native work
+| Blender | Median seconds | Mean seconds | Minimum | Maximum |
+| --- | ---: | ---: | ---: | ---: |
+| Baseline | 2.389697 | 2.463208 | 2.187506 | 2.885932 |
+| Cache candidate | 2.329500 | 2.428277 | 2.165481 | 2.888628 |
 
-The exact [native run script](archive-resolution-native-run.ps1), [paired diagnostic](archive-resolution-paired-diagnostic.py) and [storage helper](archive-resolution-compress-retained.py) are retained here. The run script requires the known clean native starting revision, builds and tests the pinned candidate into a fresh directory, then performs a paired Blender diagnostic. Baseline and candidate output paths have equal lengths; all conditioning links and measured outputs require native execution/debugger validation and remain retained throughout the trial. The script hashes every primary artifact after the complete run.
+Every measured pair is retained:
 
-Before timing begins, the storage helper transparently compresses only the existing completed Godot score's PDBs, checking their recorded lengths and SHA-256 hashes both before and after. It preserves every scored byte and path; its audit must finish before the diagnostic starts. It has not been run.
+| Pair | Baseline seconds | Candidate seconds |
+| --- | ---: | ---: |
+| 1 | 2.580822 | 2.888628 |
+| 2 | 2.198571 | 2.213876 |
+| 3 | 2.885932 | 2.445125 |
+| 4 | 2.187506 | 2.165481 |
 
-Deployment expects the source-only bundle `archive-cache-source.bundle` (range `1568e33e..d019187d`) and helper files named `paired-diagnostic.py` and `compress-godot-retained.py` under the native Administrator home. The run script itself initializes `C:\src\bald-perf\scripts\windows-env.ps1`. Retry transport and inspect the native revision before executing; the script deliberately rejects unexpected state. A successful paired diagnostic would justify further scored comparisons, not automatically promote the candidate.
+The candidate's median is 2.52% lower and mean 1.42% lower, but it wins only two pairs and retains the same roughly 2.89-second tail. More decisively, all ten baseline/candidate links (including warmups) still executed eight archive-resolution passes and **no candidate link reused a result**. Each newly loaded library invalidated reuse. Small aggregate timing differences do not demonstrate a benefit from this mechanism, so it is not promoted.
 
-Only source, text logs and metadata belong in this report. Native workload binaries, objects, SDK artifacts and PDBs must remain on Windows.
+All 24 links, including the conditioning linkers, passed native runtime/debugger validation. All 86 primary artifacts were independently rehashed after the complete trial, totaling 28,332,896,888 bytes. Every baseline/candidate PDB has identical SHA-256 `99a6851c83bfbd878237afd0284b369033bf871461fccb750e4a84ebcfa156db` with equal-length output paths. No slow sample was omitted.
+
+## Transport and retention
+
+A later SSH retry succeeded. A reusable SSH connection allowed the source transfer, native checks and entire diagnostic to finish without another interruption. This establishes a workable retry strategy, not the cause or a fix for the intermittent authentication-stage resets.
+
+Before timing, [the storage helper](archive-resolution-compress-retained.py) transparently NTFS-compressed the 36 PDBs from the completed `92bbb94d` Godot score, verifying each recorded length and SHA-256 both before and after. No scored file or timing was removed. The [completed storage audit](archive-resolution-storage-compression.json) records D: free space increasing from 51,846,889,472 to 64,304,390,144 bytes. Compression did not overlap measured links.
+
+The completed temporary diagnostic was independently rehashed again before reclaiming only its 86 explicitly listed output files. The [reclamation helper](archive-resolution-reclaim-diagnostic.py) retains original reports, all timings, response files, phase logs, runtime support and candidate source/tool binaries. Scored artifacts remain untouched. The [completed reclamation audit](archive-resolution-reclamation.json) verifies the original report hash and every removed path. D: finished with 63,985,438,720 free bytes.
+
+Native candidate: `C:\Users\Administrator\bald-results\archive-cache-build\release\bald.exe`.
+Native diagnostic: `D:\bald-workloads\perf-validation\archive-cache-paired-blender-d019187d`.
+The exact [native run script](archive-resolution-native-run.ps1) is retained as provenance; it deliberately rejects an already advanced checkout and must not be blindly rerun.
+
+Only source, logs and JSON metadata were transferred. Native workload binaries, objects, SDK artifacts and PDBs stayed on Windows.

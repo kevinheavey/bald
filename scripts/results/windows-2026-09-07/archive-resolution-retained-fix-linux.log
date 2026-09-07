@@ -1,0 +1,28 @@
+   Compiling bald-pe-driver v0.1.0 (/home/user/bald/crates/bald-pe-driver)
+   Compiling bald v0.1.0 (/home/user/bald/crates/bald)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.49s
+     Running tests/pe/archives_comdat.rs (target/debug/deps/pe_archives_comdat-51eefc81436f1e44)
+
+running 19 tests
+test defaultlib_reuses_an_explicit_archive_outside_the_search_path ... ok
+test nonadjacent_static_comdat_leaders_remain_object_local ... ok
+test defaultlib_eager_objects_are_loaded_once_and_report_duplicates ... ok
+test import_free_images_omit_import_sections_and_directories ... ok
+test include_directive_keeps_an_unreferenced_import ... ok
+test exception_directory_is_registered_and_sorted ... ok
+test archive_prefetch_ignores_unused_malformed_members_but_rejects_selected_ones ... ok
+test comdat_sections_are_deduplicated ... ok
+test explicit_rtti_comdat_key_wins_over_an_unwind_section_suffix ... ok
+test archive_entry_symbol_is_pulled_without_an_eager_reference ... ok
+test largest_comdat_and_associates_are_order_independent ... ok
+test include_directives_force_transitive_archive_members ... ok
+test defaultlib_primary_definition_replaces_a_previous_fallback ... ok
+test repeated_archives_preserve_first_definitions_and_pdb_bytes ... ok
+test static_archive_members_are_pulled_lazily ... ok
+test comdat_selection_constraints_match_lld ... ok
+test infer_wide_crt_startup_before_archive_extraction ... ok
+test parallel_comdat_and_reachability_match_serial_on_a_large_cyclic_graph ... ok
+test bigobj_archive_and_wide_associative_comdat_sections_link ... ok
+
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.59s
+

@@ -2,3 +2,5 @@
 archive-resolution-*.log -text whitespace=-blank-at-eof,cr-at-eol
 archive-resolution-*.py -text
 archive-resolution-*.ps1 -text
+archive-resolution-*.json -text whitespace=cr-at-eol
+archive-resolution-prototype.patch -text -whitespace

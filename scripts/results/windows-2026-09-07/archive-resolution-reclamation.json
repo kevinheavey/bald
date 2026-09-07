@@ -1,0 +1,538 @@
+{
+  "schema": "bald.temporary-diagnostic-reclamation.v1",
+  "started_utc": "2026-09-07T08:40:02.788061+00:00",
+  "complete": true,
+  "report": {
+    "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\diagnostic.json",
+    "bytes": 4176469,
+    "sha256": "23c07eb19aefa5a946073ac3e03b77266436dc9f5c87f868d04003fc6a8402ce"
+  },
+  "script": {
+    "path": "C:\\Users\\Administrator\\archive-cache-reclaim-diagnostic.py",
+    "bytes": 2477,
+    "sha256": "2eec2f9165a182ba39ab5d12f8c1ec69fd1996bb5bb93ff923b514f88245443e"
+  },
+  "verified": [
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\00-baseline_-rad-large-pages\\app.exe",
+      "bytes": 115414016,
+      "sha256": "4ae78a78e5bb60ee089dcb0a5875352f7e52cec639cb8c02e7dcff07f21c1389"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\00-baseline_-rad-large-pages\\app.exe.pdb",
+      "bytes": 1001136128,
+      "sha256": "e6ce1dd8f9b56be4b98b0f671d078df1e04568b4704e3fba87676ee373275b86"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\00-baseline_-rad-large-pages\\app.exe.manifest",
+      "bytes": 1574,
+      "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\00-baseline_-baseline_______\\app.exe",
+      "bytes": 113793024,
+      "sha256": "52ee87d24fd790e1bb9c13be610e82e907fdff1c01620f27bc1ff05abfcccfc5"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\00-baseline_-baseline_______\\app.exe.pdb",
+      "bytes": 1151643648,
+      "sha256": "99a6851c83bfbd878237afd0284b369033bf871461fccb750e4a84ebcfa156db"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\00-baseline_-baseline_______\\app.exe.lib",
+      "bytes": 1724,
+      "sha256": "a0f57ebadf7a25d2fee05cfa820d0f4bb4b32172af8b56db475be8bff09e2471"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\00-baseline_-baseline_______\\app.exe.manifest",
+      "bytes": 1574,
+      "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\00-candidate-rad-large-pages\\app.exe",
+      "bytes": 115414016,
+      "sha256": "1341afb9c0eb5fd81aa0064e53d8ede440a9119d07a0dca82f896e3bcae5039f"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\00-candidate-rad-large-pages\\app.exe.pdb",
+      "bytes": 1001136128,
+      "sha256": "458cd89f982491bdb1f017ce1b53641a0642a201b84294d2a4b02f87dfa33dd1"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\00-candidate-rad-large-pages\\app.exe.manifest",
+      "bytes": 1574,
+      "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\00-candidate-candidate______\\app.exe",
+      "bytes": 113793024,
+      "sha256": "65daaef7ae74c64b204e1a221be99d6095edf0e5cf79a0a6d4c7021c7841fdfd"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\00-candidate-candidate______\\app.exe.pdb",
+      "bytes": 1151643648,
+      "sha256": "99a6851c83bfbd878237afd0284b369033bf871461fccb750e4a84ebcfa156db"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\00-candidate-candidate______\\app.exe.lib",
+      "bytes": 1724,
+      "sha256": "a0f57ebadf7a25d2fee05cfa820d0f4bb4b32172af8b56db475be8bff09e2471"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\00-candidate-candidate______\\app.exe.manifest",
+      "bytes": 1574,
+      "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\01-baseline_-rad____________\\app.exe",
+      "bytes": 115414016,
+      "sha256": "0dde3f7f877ca558fc3af9109cbbe6a0483d619d5eb1ff724ab8b2792aa7e3ba"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\01-baseline_-rad____________\\app.exe.pdb",
+      "bytes": 1001136128,
+      "sha256": "52002e43e61a51afb0e6824d4636ba47e6bfb2f0b1209af5478dec6fce90c9eb"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\01-baseline_-rad____________\\app.exe.manifest",
+      "bytes": 1574,
+      "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\01-baseline_-lld____________\\app.exe",
+      "bytes": 113405952,
+      "sha256": "00cf6efc12bfd9857a55ca9a9e1ddc7cbede62075e34f152a2516097565217c9"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\01-baseline_-lld____________\\app.exe.pdb",
+      "bytes": 1014833152,
+      "sha256": "36f3a25f7e6ffdf484ac1d6563a180e9e2b4f9cca3b9e0cddcfa679a96ef7084"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\01-baseline_-lld____________\\app.exe.lib",
+      "bytes": 3300,
+      "sha256": "44e32e9e226750784e55aea076182ff77145ff3020d097fd83b94a713859c2c2"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\01-baseline_-lld____________\\app.exe.manifest",
+      "bytes": 1574,
+      "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\01-baseline_-baseline_______\\app.exe",
+      "bytes": 113793024,
+      "sha256": "c7be3e96c3524557520f86ff15dff3ed6579223180ed815f9f3c53bc27bdaa15"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\01-baseline_-baseline_______\\app.exe.pdb",
+      "bytes": 1151643648,
+      "sha256": "99a6851c83bfbd878237afd0284b369033bf871461fccb750e4a84ebcfa156db"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\01-baseline_-baseline_______\\app.exe.lib",
+      "bytes": 1724,
+      "sha256": "a0f57ebadf7a25d2fee05cfa820d0f4bb4b32172af8b56db475be8bff09e2471"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\01-baseline_-baseline_______\\app.exe.manifest",
+      "bytes": 1574,
+      "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\01-candidate-rad____________\\app.exe",
+      "bytes": 115414016,
+      "sha256": "cd49d6769b165b4dc61f0f5d59bcb968d29bc3d8b140c4fc46074c15a8ff36d3"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\01-candidate-rad____________\\app.exe.pdb",
+      "bytes": 1001136128,
+      "sha256": "86a55acee1af32223e7cc2b82cdab9c166b94a6ced6193c844f0af8663ac5f61"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\01-candidate-rad____________\\app.exe.manifest",
+      "bytes": 1574,
+      "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\01-candidate-lld____________\\app.exe",
+      "bytes": 113405952,
+      "sha256": "807fa1d998b4f5596b495c14ca23707fd2c65deb92816817f48831d505d212d9"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\01-candidate-lld____________\\app.exe.pdb",
+      "bytes": 1014833152,
+      "sha256": "1eadd754dbe5f55f68d9251e8e92b876b19c0b7744bc0285054d54e6ed62b649"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\01-candidate-lld____________\\app.exe.lib",
+      "bytes": 3300,
+      "sha256": "44e32e9e226750784e55aea076182ff77145ff3020d097fd83b94a713859c2c2"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\01-candidate-lld____________\\app.exe.manifest",
+      "bytes": 1574,
+      "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\01-candidate-candidate______\\app.exe",
+      "bytes": 113793024,
+      "sha256": "36a5269c3e47d786a94a908377ce0005ba02d47eb01ea156cf474409f146fac0"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\01-candidate-candidate______\\app.exe.pdb",
+      "bytes": 1151643648,
+      "sha256": "99a6851c83bfbd878237afd0284b369033bf871461fccb750e4a84ebcfa156db"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\01-candidate-candidate______\\app.exe.lib",
+      "bytes": 1724,
+      "sha256": "a0f57ebadf7a25d2fee05cfa820d0f4bb4b32172af8b56db475be8bff09e2471"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\01-candidate-candidate______\\app.exe.manifest",
+      "bytes": 1574,
+      "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\02-candidate-rad-large-pages\\app.exe",
+      "bytes": 115414016,
+      "sha256": "539ed5a42546e6f232fe61f8d0f1cee7a60f463715d8dedcd30757b0111f67f3"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\02-candidate-rad-large-pages\\app.exe.pdb",
+      "bytes": 1001140224,
+      "sha256": "1ee7b4b1a8e66ea821247d0ac51e7069ff1af310e3b07902fac84a9a1ba0e7bb"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\02-candidate-rad-large-pages\\app.exe.manifest",
+      "bytes": 1574,
+      "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\02-candidate-candidate______\\app.exe",
+      "bytes": 113793024,
+      "sha256": "6af43c47668f89c44d4258a22b85b6ec3c998d142a13bc8180988cb1633c569d"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\02-candidate-candidate______\\app.exe.pdb",
+      "bytes": 1151643648,
+      "sha256": "99a6851c83bfbd878237afd0284b369033bf871461fccb750e4a84ebcfa156db"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\02-candidate-candidate______\\app.exe.lib",
+      "bytes": 1724,
+      "sha256": "a0f57ebadf7a25d2fee05cfa820d0f4bb4b32172af8b56db475be8bff09e2471"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\02-candidate-candidate______\\app.exe.manifest",
+      "bytes": 1574,
+      "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\02-baseline_-rad-large-pages\\app.exe",
+      "bytes": 115414016,
+      "sha256": "f2c1d6282498a5c2dd49f903aa393219efde5f0cfd67dd1286142853f7674206"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\02-baseline_-rad-large-pages\\app.exe.pdb",
+      "bytes": 1001136128,
+      "sha256": "30f2eff356b0ac05b03b7a2569c3c1de5c2b04bbcaaee9f9457ca8f31b1843b3"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\02-baseline_-rad-large-pages\\app.exe.manifest",
+      "bytes": 1574,
+      "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\02-baseline_-baseline_______\\app.exe",
+      "bytes": 113793024,
+      "sha256": "d24d868d08da805e16d751ed9d26909668288917de0be82667164bf430ea5a07"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\02-baseline_-baseline_______\\app.exe.pdb",
+      "bytes": 1151643648,
+      "sha256": "99a6851c83bfbd878237afd0284b369033bf871461fccb750e4a84ebcfa156db"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\02-baseline_-baseline_______\\app.exe.lib",
+      "bytes": 1724,
+      "sha256": "a0f57ebadf7a25d2fee05cfa820d0f4bb4b32172af8b56db475be8bff09e2471"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\02-baseline_-baseline_______\\app.exe.manifest",
+      "bytes": 1574,
+      "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\03-candidate-rad____________\\app.exe",
+      "bytes": 115414016,
+      "sha256": "59941fdaace4b03f5611a5f62e82be094187afa78f2c253ec1a0084b969db5dc"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\03-candidate-rad____________\\app.exe.pdb",
+      "bytes": 1001136128,
+      "sha256": "ba86e887e4f7142aead2d0425c67fc3725d56c31c3467328629cfd7cec00696a"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\03-candidate-rad____________\\app.exe.manifest",
+      "bytes": 1574,
+      "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\03-candidate-lld____________\\app.exe",
+      "bytes": 113405952,
+      "sha256": "aae1dbb295bd831ad9ae0bcee2dd2d1d0f54c34057a95b5bf115f4551d814d33"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\03-candidate-lld____________\\app.exe.pdb",
+      "bytes": 1014833152,
+      "sha256": "d4eba6303ed8fa45cc60463358c3a3e0c354498d3f3805e0d3a9050789ed0f44"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\03-candidate-lld____________\\app.exe.lib",
+      "bytes": 3300,
+      "sha256": "44e32e9e226750784e55aea076182ff77145ff3020d097fd83b94a713859c2c2"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\03-candidate-lld____________\\app.exe.manifest",
+      "bytes": 1574,
+      "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\03-candidate-candidate______\\app.exe",
+      "bytes": 113793024,
+      "sha256": "61b0624be04e89a73c7eb5ddaf78ff99ca96b1b78c59c80672b8d940e953fbca"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\03-candidate-candidate______\\app.exe.pdb",
+      "bytes": 1151643648,
+      "sha256": "99a6851c83bfbd878237afd0284b369033bf871461fccb750e4a84ebcfa156db"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\03-candidate-candidate______\\app.exe.lib",
+      "bytes": 1724,
+      "sha256": "a0f57ebadf7a25d2fee05cfa820d0f4bb4b32172af8b56db475be8bff09e2471"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\03-candidate-candidate______\\app.exe.manifest",
+      "bytes": 1574,
+      "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\03-baseline_-rad____________\\app.exe",
+      "bytes": 115414016,
+      "sha256": "be861bba015026a7ec7d66d8ac1890c60c8904484892b992e16c118e821de25c"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\03-baseline_-rad____________\\app.exe.pdb",
+      "bytes": 1001136128,
+      "sha256": "5f20eeefbde331e59b267e2aebececdf2d6b398ff602fa92d47968e3be2d9a8a"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\03-baseline_-rad____________\\app.exe.manifest",
+      "bytes": 1574,
+      "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\03-baseline_-lld____________\\app.exe",
+      "bytes": 113405952,
+      "sha256": "f7b005f1b8273007dc0fc8d76cd736767d8621b968f86e19f7e9d605212929c8"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\03-baseline_-lld____________\\app.exe.pdb",
+      "bytes": 1014833152,
+      "sha256": "614032cf65cbc86225a92289db89067e71e328ed4e7cf286233b3addb681c9f0"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\03-baseline_-lld____________\\app.exe.lib",
+      "bytes": 3300,
+      "sha256": "44e32e9e226750784e55aea076182ff77145ff3020d097fd83b94a713859c2c2"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\03-baseline_-lld____________\\app.exe.manifest",
+      "bytes": 1574,
+      "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\03-baseline_-baseline_______\\app.exe",
+      "bytes": 113793024,
+      "sha256": "be8a3b6c8dbf4f67fcc412d8585fa3c180ba299cbc55b3b22aedc71e418dfb00"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\03-baseline_-baseline_______\\app.exe.pdb",
+      "bytes": 1151643648,
+      "sha256": "99a6851c83bfbd878237afd0284b369033bf871461fccb750e4a84ebcfa156db"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\03-baseline_-baseline_______\\app.exe.lib",
+      "bytes": 1724,
+      "sha256": "a0f57ebadf7a25d2fee05cfa820d0f4bb4b32172af8b56db475be8bff09e2471"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\03-baseline_-baseline_______\\app.exe.manifest",
+      "bytes": 1574,
+      "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\04-baseline_-rad-large-pages\\app.exe",
+      "bytes": 115414016,
+      "sha256": "314b83e9a10940666c7ee72ebc02dc6b6396a39957b7e59b450a2543aff3c4d6"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\04-baseline_-rad-large-pages\\app.exe.pdb",
+      "bytes": 1001136128,
+      "sha256": "37ce9980b45f0e2ab5d30c8d3f3dd474e58c587105fe9de6f4dedc2048ad7db5"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\04-baseline_-rad-large-pages\\app.exe.manifest",
+      "bytes": 1574,
+      "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\04-baseline_-baseline_______\\app.exe",
+      "bytes": 113793024,
+      "sha256": "4cf621fcfb1d2c11c052f9a82e6444ec373764fc590a0db915842bff8a52740a"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\04-baseline_-baseline_______\\app.exe.pdb",
+      "bytes": 1151643648,
+      "sha256": "99a6851c83bfbd878237afd0284b369033bf871461fccb750e4a84ebcfa156db"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\04-baseline_-baseline_______\\app.exe.lib",
+      "bytes": 1724,
+      "sha256": "a0f57ebadf7a25d2fee05cfa820d0f4bb4b32172af8b56db475be8bff09e2471"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\04-baseline_-baseline_______\\app.exe.manifest",
+      "bytes": 1574,
+      "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\04-candidate-rad-large-pages\\app.exe",
+      "bytes": 115414016,
+      "sha256": "aaf4d0b73d89b61b6efab8e9f11a5a9dc75c479c81b8770e5133ab53c7c20951"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\04-candidate-rad-large-pages\\app.exe.pdb",
+      "bytes": 1001136128,
+      "sha256": "454119614ee36839c186892d5262b867de1f3964aff1237d502bfb4337850919"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\04-candidate-rad-large-pages\\app.exe.manifest",
+      "bytes": 1574,
+      "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\04-candidate-candidate______\\app.exe",
+      "bytes": 113793024,
+      "sha256": "5b1d0f9026acdc5fccdd21079d65f10ae777f82b293c5e410eea308f2210d274"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\04-candidate-candidate______\\app.exe.pdb",
+      "bytes": 1151643648,
+      "sha256": "99a6851c83bfbd878237afd0284b369033bf871461fccb750e4a84ebcfa156db"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\04-candidate-candidate______\\app.exe.lib",
+      "bytes": 1724,
+      "sha256": "a0f57ebadf7a25d2fee05cfa820d0f4bb4b32172af8b56db475be8bff09e2471"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\04-candidate-candidate______\\app.exe.manifest",
+      "bytes": 1574,
+      "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+    }
+  ],
+  "removed": [
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\00-baseline_-rad-large-pages\\app.exe",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\00-baseline_-rad-large-pages\\app.exe.pdb",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\00-baseline_-rad-large-pages\\app.exe.manifest",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\00-baseline_-baseline_______\\app.exe",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\00-baseline_-baseline_______\\app.exe.pdb",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\00-baseline_-baseline_______\\app.exe.lib",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\00-baseline_-baseline_______\\app.exe.manifest",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\00-candidate-rad-large-pages\\app.exe",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\00-candidate-rad-large-pages\\app.exe.pdb",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\00-candidate-rad-large-pages\\app.exe.manifest",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\00-candidate-candidate______\\app.exe",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\00-candidate-candidate______\\app.exe.pdb",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\00-candidate-candidate______\\app.exe.lib",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\00-candidate-candidate______\\app.exe.manifest",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\01-baseline_-rad____________\\app.exe",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\01-baseline_-rad____________\\app.exe.pdb",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\01-baseline_-rad____________\\app.exe.manifest",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\01-baseline_-lld____________\\app.exe",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\01-baseline_-lld____________\\app.exe.pdb",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\01-baseline_-lld____________\\app.exe.lib",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\01-baseline_-lld____________\\app.exe.manifest",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\01-baseline_-baseline_______\\app.exe",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\01-baseline_-baseline_______\\app.exe.pdb",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\01-baseline_-baseline_______\\app.exe.lib",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\01-baseline_-baseline_______\\app.exe.manifest",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\01-candidate-rad____________\\app.exe",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\01-candidate-rad____________\\app.exe.pdb",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\01-candidate-rad____________\\app.exe.manifest",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\01-candidate-lld____________\\app.exe",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\01-candidate-lld____________\\app.exe.pdb",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\01-candidate-lld____________\\app.exe.lib",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\01-candidate-lld____________\\app.exe.manifest",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\01-candidate-candidate______\\app.exe",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\01-candidate-candidate______\\app.exe.pdb",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\01-candidate-candidate______\\app.exe.lib",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\01-candidate-candidate______\\app.exe.manifest",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\02-candidate-rad-large-pages\\app.exe",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\02-candidate-rad-large-pages\\app.exe.pdb",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\02-candidate-rad-large-pages\\app.exe.manifest",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\02-candidate-candidate______\\app.exe",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\02-candidate-candidate______\\app.exe.pdb",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\02-candidate-candidate______\\app.exe.lib",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\02-candidate-candidate______\\app.exe.manifest",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\02-baseline_-rad-large-pages\\app.exe",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\02-baseline_-rad-large-pages\\app.exe.pdb",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\02-baseline_-rad-large-pages\\app.exe.manifest",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\02-baseline_-baseline_______\\app.exe",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\02-baseline_-baseline_______\\app.exe.pdb",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\02-baseline_-baseline_______\\app.exe.lib",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\02-baseline_-baseline_______\\app.exe.manifest",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\03-candidate-rad____________\\app.exe",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\03-candidate-rad____________\\app.exe.pdb",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\03-candidate-rad____________\\app.exe.manifest",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\03-candidate-lld____________\\app.exe",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\03-candidate-lld____________\\app.exe.pdb",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\03-candidate-lld____________\\app.exe.lib",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\03-candidate-lld____________\\app.exe.manifest",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\03-candidate-candidate______\\app.exe",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\03-candidate-candidate______\\app.exe.pdb",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\03-candidate-candidate______\\app.exe.lib",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\03-candidate-candidate______\\app.exe.manifest",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\03-baseline_-rad____________\\app.exe",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\03-baseline_-rad____________\\app.exe.pdb",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\03-baseline_-rad____________\\app.exe.manifest",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\03-baseline_-lld____________\\app.exe",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\03-baseline_-lld____________\\app.exe.pdb",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\03-baseline_-lld____________\\app.exe.lib",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\03-baseline_-lld____________\\app.exe.manifest",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\03-baseline_-baseline_______\\app.exe",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\03-baseline_-baseline_______\\app.exe.pdb",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\03-baseline_-baseline_______\\app.exe.lib",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\03-baseline_-baseline_______\\app.exe.manifest",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\04-baseline_-rad-large-pages\\app.exe",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\04-baseline_-rad-large-pages\\app.exe.pdb",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\04-baseline_-rad-large-pages\\app.exe.manifest",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\04-baseline_-baseline_______\\app.exe",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\04-baseline_-baseline_______\\app.exe.pdb",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\04-baseline_-baseline_______\\app.exe.lib",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\04-baseline_-baseline_______\\app.exe.manifest",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\04-candidate-rad-large-pages\\app.exe",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\04-candidate-rad-large-pages\\app.exe.pdb",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\04-candidate-rad-large-pages\\app.exe.manifest",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\04-candidate-candidate______\\app.exe",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\04-candidate-candidate______\\app.exe.pdb",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\04-candidate-candidate______\\app.exe.lib",
+    "D:\\bald-workloads\\perf-validation\\archive-cache-paired-blender-d019187d\\04-candidate-candidate______\\app.exe.manifest"
+  ],
+  "free_before": 35652440064,
+  "finished_utc": "2026-09-07T08:40:21.594397+00:00",
+  "free_after": 63985438720
+}
