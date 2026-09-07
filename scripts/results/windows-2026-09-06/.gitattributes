@@ -5,3 +5,6 @@ windows-optim-*.py -text
 # A unified diff deliberately contains space-only context lines.
 windows-buffer-pool-prototype.patch -text -whitespace
 windows-icf-pruning-prototype.patch -text -whitespace
+chromium-92bbb94d-*.json -text whitespace=cr-at-eol
+windows-full-suite-*.json -text whitespace=cr-at-eol
+windows-full-suite-compress-*.py -text
