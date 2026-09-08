@@ -31,6 +31,12 @@ included; they are not trimmed away or used to claim the regression is solved. T
 retained change is selected for the repeated larger-application gains despite this
 small-application cost.
 
+Follow-up: [SQLite timing investigation](sqlite-follow-up-summary.md) breaks down
+these samples and repeats the same binaries with and without statistics. The original
+0.55 ms difference is concentrated in startup and time outside the phase timer; the
+larger rerun does not establish a steady GC/ICF regression. The table above preserves
+the original observations.
+
 Confirmation: `pairs/20260908-074344-625418/paired.json`. Small-app repeat:
 `pairs/20260908-075214-116693/paired.json`.
 
