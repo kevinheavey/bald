@@ -1,0 +1,199 @@
+{
+  "kind": "diagnostic-development-series",
+  "performance_claim_allowed": false,
+  "note": "Single as-is-cache links. The 2 MiB allocation threshold was not retained. All output bytes match the fully validated 1ed48ad1 baseline. Full comparison required for a competitive claim.",
+  "iterations": [
+    {
+      "step": "Parallel CFG scan and runtime SIMD hashing; side-artifact mapping prototype",
+      "server_report": "C:\\Users\\Administrator\\bald-results\\chromium-link\\iteration-20260906-093212-932317\\iteration.json",
+      "source_content_sha256": "12d4e57ad2d2e4078a75dcb1f8a96272f132da0357c7c9ea752be3f7676ca227",
+      "tool_sha256": "075fd98be05f0c7863dd4eb1970d1b4c43ff11e98267f750e7fe4294304d4b7e",
+      "timings_seconds": {
+        "build": 22.375997000010102,
+        "context": 4.8217001000011805,
+        "link": 34.817242700009956,
+        "output_hashing": 5.154348700001719,
+        "validation": 43.38608770001156,
+        "total": 113.91410390000965
+      },
+      "outputs": [
+        {
+          "path": "D:\\chromium\\src\\out\\BaldPerf\\.bald-iteration\\chrome-bald-check.dll",
+          "bytes": 472824320,
+          "sha256": "8a0271a940d6480a4616ec96a9c793210e055ae54e2c5cdfae50012b09be6958"
+        },
+        {
+          "path": "D:\\chromium\\src\\out\\BaldPerf\\.bald-iteration\\chrome-bald-check.dll.pdb",
+          "bytes": 8089600000,
+          "sha256": "60f72826b985109cbd298783d88f16ef6d9ec637a2306cdbab66c04cac9a1617"
+        },
+        {
+          "path": "D:\\chromium\\src\\out\\BaldPerf\\.bald-iteration\\chrome-bald-check.dll.lib",
+          "bytes": 990,
+          "sha256": "5ca959c9e09d5105a3404bdf363fc7a02228532f46271b2aae33eaf51403f485"
+        }
+      ],
+      "validation_mode": "fresh"
+    },
+    {
+      "step": "Unchanged control rerun of the same prototype",
+      "server_report": "C:\\Users\\Administrator\\bald-results\\chromium-link\\iteration-20260906-093540-601167\\iteration.json",
+      "source_content_sha256": "12d4e57ad2d2e4078a75dcb1f8a96272f132da0357c7c9ea752be3f7676ca227",
+      "tool_sha256": "075fd98be05f0c7863dd4eb1970d1b4c43ff11e98267f750e7fe4294304d4b7e",
+      "timings_seconds": {
+        "build": 1.0890841000073124,
+        "context": 4.843681400001515,
+        "link": 28.890895600008662,
+        "output_hashing": 5.141073300008429,
+        "validation": 3.0989039999985835,
+        "total": 46.49536509999598
+      },
+      "outputs": [
+        {
+          "path": "D:\\chromium\\src\\out\\BaldPerf\\.bald-iteration\\chrome-bald-check.dll",
+          "bytes": 472824320,
+          "sha256": "8a0271a940d6480a4616ec96a9c793210e055ae54e2c5cdfae50012b09be6958"
+        },
+        {
+          "path": "D:\\chromium\\src\\out\\BaldPerf\\.bald-iteration\\chrome-bald-check.dll.pdb",
+          "bytes": 8089600000,
+          "sha256": "60f72826b985109cbd298783d88f16ef6d9ec637a2306cdbab66c04cac9a1617"
+        },
+        {
+          "path": "D:\\chromium\\src\\out\\BaldPerf\\.bald-iteration\\chrome-bald-check.dll.lib",
+          "bytes": 990,
+          "sha256": "5ca959c9e09d5105a3404bdf363fc7a02228532f46271b2aae33eaf51403f485"
+        }
+      ],
+      "validation_mode": "reused"
+    },
+    {
+      "step": "Mapped parallel DLL output through the actual image writer",
+      "server_report": "C:\\Users\\Administrator\\bald-results\\chromium-link\\iteration-20260906-094042-316363\\iteration.json",
+      "source_content_sha256": "b1473daaa948e86ace605e7e5f8c0ca962ba9712dad04c3c3a51ca239cf96ba8",
+      "tool_sha256": "aa64e622fb6ad1d9f46fee89948a584fc0e71e1db8aff079c9d8f8939f759c51",
+      "timings_seconds": {
+        "build": 22.136358100004145,
+        "context": 4.7774071999883745,
+        "link": 26.814509299991187,
+        "output_hashing": 5.115498899991508,
+        "validation": 3.048445599997649,
+        "total": 65.21997830001055
+      },
+      "outputs": [
+        {
+          "path": "D:\\chromium\\src\\out\\BaldPerf\\.bald-iteration\\chrome-bald-check.dll",
+          "bytes": 472824320,
+          "sha256": "8a0271a940d6480a4616ec96a9c793210e055ae54e2c5cdfae50012b09be6958"
+        },
+        {
+          "path": "D:\\chromium\\src\\out\\BaldPerf\\.bald-iteration\\chrome-bald-check.dll.pdb",
+          "bytes": 8089600000,
+          "sha256": "60f72826b985109cbd298783d88f16ef6d9ec637a2306cdbab66c04cac9a1617"
+        },
+        {
+          "path": "D:\\chromium\\src\\out\\BaldPerf\\.bald-iteration\\chrome-bald-check.dll.lib",
+          "bytes": 990,
+          "sha256": "5ca959c9e09d5105a3404bdf363fc7a02228532f46271b2aae33eaf51403f485"
+        }
+      ],
+      "validation_mode": "reused"
+    },
+    {
+      "step": "Trial of a 2 MiB large-page threshold; not retained",
+      "server_report": "C:\\Users\\Administrator\\bald-results\\chromium-link\\iteration-20260906-094215-345315\\iteration.json",
+      "source_content_sha256": "dc7bc68fa355a2d379aa3cbe9d530813c7708b1c393662f988b3f444b92740ca",
+      "tool_sha256": "c9979fec277b215d99d0e0407cfaf8bd241b3951847062d92c6a6bfe27900bf2",
+      "timings_seconds": {
+        "build": 22.464871699994546,
+        "context": 4.813321599998744,
+        "link": 26.782313399991835,
+        "output_hashing": 5.117025899991859,
+        "validation": 3.0641013999993447,
+        "total": 65.52034010000352
+      },
+      "outputs": [
+        {
+          "path": "D:\\chromium\\src\\out\\BaldPerf\\.bald-iteration\\chrome-bald-check.dll",
+          "bytes": 472824320,
+          "sha256": "8a0271a940d6480a4616ec96a9c793210e055ae54e2c5cdfae50012b09be6958"
+        },
+        {
+          "path": "D:\\chromium\\src\\out\\BaldPerf\\.bald-iteration\\chrome-bald-check.dll.pdb",
+          "bytes": 8089600000,
+          "sha256": "60f72826b985109cbd298783d88f16ef6d9ec637a2306cdbab66c04cac9a1617"
+        },
+        {
+          "path": "D:\\chromium\\src\\out\\BaldPerf\\.bald-iteration\\chrome-bald-check.dll.lib",
+          "bytes": 990,
+          "sha256": "5ca959c9e09d5105a3404bdf363fc7a02228532f46271b2aae33eaf51403f485"
+        }
+      ],
+      "validation_mode": "reused"
+    },
+    {
+      "step": "Parallel PDB type/constant record hashing; restore 8 MiB threshold",
+      "server_report": "C:\\Users\\Administrator\\bald-results\\chromium-link\\iteration-20260906-094531-924427\\iteration.json",
+      "source_content_sha256": "1b04d6fdda9cb2a8b3a09d53889b61248ec5a083354366c3e78a6a8247b9b200",
+      "tool_sha256": "a0bfe6c91b28d7db88e1969be3d0120223d5c8ada6bbfb22670727dcaebf4245",
+      "timings_seconds": {
+        "build": 22.138853499986,
+        "context": 4.796815900001093,
+        "link": 25.65814980000141,
+        "output_hashing": 5.224120900005801,
+        "validation": 3.0561605999973835,
+        "total": 64.30589889999828
+      },
+      "outputs": [
+        {
+          "path": "D:\\chromium\\src\\out\\BaldPerf\\.bald-iteration\\chrome-bald-check.dll",
+          "bytes": 472824320,
+          "sha256": "8a0271a940d6480a4616ec96a9c793210e055ae54e2c5cdfae50012b09be6958"
+        },
+        {
+          "path": "D:\\chromium\\src\\out\\BaldPerf\\.bald-iteration\\chrome-bald-check.dll.pdb",
+          "bytes": 8089600000,
+          "sha256": "60f72826b985109cbd298783d88f16ef6d9ec637a2306cdbab66c04cac9a1617"
+        },
+        {
+          "path": "D:\\chromium\\src\\out\\BaldPerf\\.bald-iteration\\chrome-bald-check.dll.lib",
+          "bytes": 990,
+          "sha256": "5ca959c9e09d5105a3404bdf363fc7a02228532f46271b2aae33eaf51403f485"
+        }
+      ],
+      "validation_mode": "reused"
+    },
+    {
+      "step": "Unchanged final candidate with fresh native validation",
+      "server_report": "C:\\Users\\Administrator\\bald-results\\chromium-link\\iteration-20260906-094712-212436\\iteration.json",
+      "source_content_sha256": "1b04d6fdda9cb2a8b3a09d53889b61248ec5a083354366c3e78a6a8247b9b200",
+      "tool_sha256": "a0bfe6c91b28d7db88e1969be3d0120223d5c8ada6bbfb22670727dcaebf4245",
+      "timings_seconds": {
+        "build": 1.0287151999946218,
+        "context": 4.728151799994521,
+        "link": 26.48182609998912,
+        "output_hashing": 5.1511923000070965,
+        "validation": 43.12618640001165,
+        "total": 83.87588940000569
+      },
+      "outputs": [
+        {
+          "path": "D:\\chromium\\src\\out\\BaldPerf\\.bald-iteration\\chrome-bald-check.dll",
+          "bytes": 472824320,
+          "sha256": "8a0271a940d6480a4616ec96a9c793210e055ae54e2c5cdfae50012b09be6958"
+        },
+        {
+          "path": "D:\\chromium\\src\\out\\BaldPerf\\.bald-iteration\\chrome-bald-check.dll.pdb",
+          "bytes": 8089600000,
+          "sha256": "60f72826b985109cbd298783d88f16ef6d9ec637a2306cdbab66c04cac9a1617"
+        },
+        {
+          "path": "D:\\chromium\\src\\out\\BaldPerf\\.bald-iteration\\chrome-bald-check.dll.lib",
+          "bytes": 990,
+          "sha256": "5ca959c9e09d5105a3404bdf363fc7a02228532f46271b2aae33eaf51403f485"
+        }
+      ],
+      "validation_mode": "fresh"
+    }
+  ]
+}

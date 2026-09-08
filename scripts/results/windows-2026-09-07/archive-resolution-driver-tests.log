@@ -1,0 +1,16 @@
+   Compiling bald-pe-write-sections v0.1.0 (/home/user/bald/crates/bald-pe-write-sections)
+   Compiling bald-pe-write-prepare v0.1.0 (/home/user/bald/crates/bald-pe-write-prepare)
+   Compiling bald-pe-write-link v0.1.0 (/home/user/bald/crates/bald-pe-write-link)
+   Compiling bald-pe-driver v0.1.0 (/home/user/bald/crates/bald-pe-driver)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.41s
+     Running unittests src/lib.rs (target/debug/deps/bald_pe_driver-12a416b5aa333352)
+
+running 5 tests
+test directives::tests::command_line_directives_round_trip_through_coff ... ok
+test resources::coff::tests::nondefault_metadata_and_malformed_resources_use_the_converter ... ok
+test resources::coff::tests::unicode_names_precede_ids_and_keep_case ... ok
+test resources::coff::tests::multiple_types_names_languages_and_odd_payloads_round_trip ... ok
+test input_tests::repeated_paths_share_one_read_but_retain_all_occurrences ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

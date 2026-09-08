@@ -1,0 +1,133 @@
+{
+  "passed": true,
+  "validation": {
+    "lld": {
+      "debug": {
+        "source": "chrome/app/chrome_main.cc:152",
+        "arm": "lld",
+        "utc": "2026-09-06T01:33:58.5777447Z",
+        "pdb_sha256": "ADB6E8DBDA2767C348C718C47E5AB75C9031B5A89C9D255E156EDE90C4784771",
+        "stack": [
+          "ChromeMain",
+          "MainDllLoader::Launch",
+          "wWinMain"
+        ],
+        "typed_locals": [
+          "params.instance",
+          "params.minimal_browser_mode",
+          "params.sandbox_info.wrapped_ptr_",
+          "sandbox_info"
+        ],
+        "passed": true,
+        "dll_sha256": "A78E7F2A96258DAD1069156F6D5E3027D96B29E2629AEE1C0BFA05C9F76E8C1C",
+        "debugger": "LLDB 22.1.8 native PDB reader"
+      },
+      "runtime": {
+        "exit_code": 0,
+        "dom": "<html><head></head><body></body></html>\r\n",
+        "timed_out": false,
+        "arguments": [
+          "--headless",
+          "--disable-gpu",
+          "--no-first-run",
+          "--no-default-browser-check",
+          "--user-data-dir=D:\\bald-results\\profile-system-lld-20260906-013218",
+          "--dump-dom",
+          "about:blank"
+        ],
+        "run_tag": "20260906-013218",
+        "dll_sha256": "A78E7F2A96258DAD1069156F6D5E3027D96B29E2629AEE1C0BFA05C9F76E8C1C",
+        "arm": "lld",
+        "runtime": "D:\\bald-results\\runtime-lld-A78E7F2A9625-20260906-013218"
+      }
+    },
+    "bald": {
+      "debug": {
+        "source": "chrome/app/chrome_main.cc:152",
+        "arm": "bald",
+        "utc": "2026-09-06T01:33:01.6773063Z",
+        "pdb_sha256": "60F72826B985109CBD298783D88F16EF6D9EC637A2306CDBAB66C04CAC9A1617",
+        "stack": [
+          "ChromeMain",
+          "MainDllLoader::Launch",
+          "wWinMain"
+        ],
+        "typed_locals": [
+          "params.instance",
+          "params.minimal_browser_mode",
+          "params.sandbox_info.wrapped_ptr_",
+          "sandbox_info"
+        ],
+        "passed": true,
+        "dll_sha256": "8A0271A940D6480A4616EC96A9C793210E055AE54E2C5CDFAE50012B09BE6958",
+        "debugger": "LLDB 22.1.8 native PDB reader"
+      },
+      "runtime": {
+        "exit_code": 0,
+        "dom": "<html><head></head><body></body></html>\r\n",
+        "timed_out": false,
+        "arguments": [
+          "--headless",
+          "--disable-gpu",
+          "--no-first-run",
+          "--no-default-browser-check",
+          "--user-data-dir=D:\\bald-results\\profile-system-bald-20260906-013218",
+          "--dump-dom",
+          "about:blank"
+        ],
+        "run_tag": "20260906-013218",
+        "dll_sha256": "8A0271A940D6480A4616EC96A9C793210E055AE54E2C5CDFAE50012B09BE6958",
+        "arm": "bald",
+        "runtime": "D:\\bald-results\\runtime-bald-8A0271A940D6-20260906-013218"
+      }
+    },
+    "rad": {
+      "debug": {
+        "source": "chrome/app/chrome_main.cc:152",
+        "arm": "rad",
+        "utc": "2026-09-06T01:33:26.6762591Z",
+        "pdb_sha256": "A77EC13160A0F4D36D6764E76B8AA77DF6DD262BA2D64DC198AD2DFB34577C38",
+        "stack": [
+          "ChromeMain",
+          "MainDllLoader::Launch",
+          "wWinMain"
+        ],
+        "typed_locals": [
+          "params.instance",
+          "params.minimal_browser_mode",
+          "params.sandbox_info.wrapped_ptr_",
+          "sandbox_info"
+        ],
+        "passed": true,
+        "dll_sha256": "F180A79AFC86EACC4099682B947D2320441041E9921CE33D5EF91100471D4262",
+        "debugger": "LLDB 22.1.8 native PDB reader"
+      },
+      "runtime": {
+        "exit_code": 0,
+        "dom": "<html><head></head><body></body></html>\r\n",
+        "timed_out": false,
+        "arguments": [
+          "--headless",
+          "--disable-gpu",
+          "--no-first-run",
+          "--no-default-browser-check",
+          "--user-data-dir=D:\\bald-results\\profile-system-rad-20260906-013218",
+          "--dump-dom",
+          "about:blank"
+        ],
+        "run_tag": "20260906-013218",
+        "dll_sha256": "F180A79AFC86EACC4099682B947D2320441041E9921CE33D5EF91100471D4262",
+        "arm": "rad",
+        "runtime": "D:\\bald-results\\runtime-rad-F180A79AFC86-20260906-013218"
+      }
+    }
+  },
+  "probe_sha256": {
+    "scripts/results/windows-2026-09-05/chromium-runtime-probe.ps1": "3954DDD54F6D623691DF3F19CE9C0C94C471FDCB91567EEEC886842E577A708D",
+    "scripts/results/windows-2026-09-05/chromium-debug-probe.ps1": "E426D9B79F1E77BF5E57F8776B59D97318F629E25A1D8DB7E27181B122A47354",
+    "scripts/bench-chromium-windows.py": "57B214BB3AA43FA0EE4D64DAFF04F9346D08A11F4430A7336871F0324EF51B46"
+  },
+  "isolated_runtime_survives_in_place_replacement": true,
+  "utc": "2026-09-06T01:34:01.2816598Z",
+  "comparison_revision": "1fa019de31889c37277144318e1ff8c55276afff"
+}

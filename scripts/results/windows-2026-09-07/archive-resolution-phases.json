@@ -1,0 +1,85 @@
+{
+  "log_sha256": "fc664d1452eb73d72816caf7b004b1a3ac1e33e01e66d2698ebd52126c057eed",
+  "samples": [
+    {
+      "round": -1,
+      "variant": "baseline",
+      "seconds": 2.1490895000024466,
+      "archive_passes": 8,
+      "archive_milliseconds": 328.769,
+      "reused_results": 0
+    },
+    {
+      "round": -1,
+      "variant": "candidate",
+      "seconds": 2.290237799999886,
+      "archive_passes": 8,
+      "archive_milliseconds": 341.01,
+      "reused_results": 0
+    },
+    {
+      "round": 0,
+      "variant": "baseline",
+      "seconds": 2.5808222999912687,
+      "archive_passes": 8,
+      "archive_milliseconds": 322.949,
+      "reused_results": 0
+    },
+    {
+      "round": 0,
+      "variant": "candidate",
+      "seconds": 2.8886278999998467,
+      "archive_passes": 8,
+      "archive_milliseconds": 382.2,
+      "reused_results": 0
+    },
+    {
+      "round": 1,
+      "variant": "candidate",
+      "seconds": 2.213875800007372,
+      "archive_passes": 8,
+      "archive_milliseconds": 331.00800000000004,
+      "reused_results": 0
+    },
+    {
+      "round": 1,
+      "variant": "baseline",
+      "seconds": 2.1985714999900665,
+      "archive_passes": 8,
+      "archive_milliseconds": 337.071,
+      "reused_results": 0
+    },
+    {
+      "round": 2,
+      "variant": "candidate",
+      "seconds": 2.44512499999837,
+      "archive_passes": 8,
+      "archive_milliseconds": 327.519,
+      "reused_results": 0
+    },
+    {
+      "round": 2,
+      "variant": "baseline",
+      "seconds": 2.885932100005448,
+      "archive_passes": 8,
+      "archive_milliseconds": 426.62,
+      "reused_results": 0
+    },
+    {
+      "round": 3,
+      "variant": "baseline",
+      "seconds": 2.1875063000043156,
+      "archive_passes": 8,
+      "archive_milliseconds": 320.33500000000004,
+      "reused_results": 0
+    },
+    {
+      "round": 3,
+      "variant": "candidate",
+      "seconds": 2.1654810000036377,
+      "archive_passes": 8,
+      "archive_milliseconds": 323.403,
+      "reused_results": 0
+    }
+  ]
+}

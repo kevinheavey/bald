@@ -1,0 +1,138 @@
+{
+  "kind": "iteration",
+  "performance_claim_allowed": false,
+  "complete": true,
+  "started_utc": "2026-09-06T07:55:32.585297+00:00",
+  "timings_seconds": {
+    "build": 1.0530071999965003,
+    "context": 4.644528500008164,
+    "link": 44.707091600008425,
+    "output_hashing": 4.959090500007733,
+    "validation": 42.505148900003405,
+    "total": 101.09190490000765
+  },
+  "revision": "97476df9c3d15a6bd70e4609e6f3672a07b79c80",
+  "worktree_status": "M scripts/bench-chromium-windows.py\n M scripts/results/windows-2026-09-05/chromium-debug-probe.ps1\n M scripts/results/windows-2026-09-05/chromium-runtime-probe.ps1\n M scripts/results/windows-2026-09-05/chromium-runtime-system-probe.ps1\n?? scripts/bench-iterate-chromium-windows.py\n?? scripts/test-bench-iterate-chromium-windows.py",
+  "source_content_sha256": "6a5756cbb70eb6269fd114dbab93be33e8f29cdc00904ce712e30a92f2e74cb1",
+  "cache": "As-is OS cache; one diagnostic link, no warmup or confidence interval",
+  "artifacts": "Latest iteration only; replaced by the next iteration",
+  "build_commands": [
+    [
+      "cargo",
+      "build",
+      "--locked",
+      "--release",
+      "-p",
+      "bald",
+      "--target-dir",
+      "C:\\Users\\Administrator\\bald-results\\chromium-link\\iteration-build"
+    ]
+  ],
+  "tool": {
+    "path": "C:\\Users\\Administrator\\bald-results\\chromium-link\\iteration-20260906-075532-585147\\bald.exe",
+    "sha256": "12b116ece17869e5999f5373435fe8890b0f799ee20ca0dfc7fc58adaf0936db",
+    "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)\nbinary: rustc\ncommit-hash: 8bab26f4f68e0e26f0bb7960be334d5b520ea452\ncommit-date: 2026-07-14\nhost: x86_64-pc-windows-msvc\nrelease: 1.97.1\nLLVM version: 22.1.6",
+    "debug_symbols": {
+      "path": "C:\\Users\\Administrator\\bald-results\\chromium-link\\iteration-20260906-075532-585147\\bald.pdb",
+      "sha256": "9f1324de482e803da7eacf92e9c1f3b9555bcfe8e9d0ae465396dde996b86a57"
+    }
+  },
+  "validation_context": {
+    "schema": 2,
+    "input_inventory_sha256": "b2634d7e9dc5a8417b79e1d3088d54b1e6ac57f6118fa1bf4c557d1e40a08d88",
+    "command_sha256": "c9ac08ee8a5580a8f704898c7b0fa97cd056a37ebfb34b6af8d7ca4b2f87eb5d",
+    "response_sha256": "cece2930de97f3d0f557f1e042f617c792c1d71003c8e20b1872edf46a0673df",
+    "chromium_revision": "775573f259685e606bca03d8e1fea309ec1c9f58",
+    "runtime_content_sha256": "66488ef7559ded4cb3fd7b3c6ff8f03e00663e4bc2eff36bd6ae83427935b2d6",
+    "launcher_pdb_sha256": "c9da63c8b4417ec27b833dd1de3598621e05676133dc8d92a8943d0341c8b4aa",
+    "source_breakpoint_sha256": "9bca15fa0892300b0696f4fab3d4d6559bd62abaab746be00512a674fc2a1d43",
+    "probe_content_sha256": "d72ca3cc6bbd33cbb05f637b6e00107b30fdca9d91ccc43e5967158baad59e02",
+    "harness_content_sha256": "82e94390537eb32b430ec6f44e4d16ff1998f3bdcb6a1ff29f9858b7a4756517",
+    "debugger_content_sha256": "ec8538a19ab59cbfd783fd873b4046457b237f86c68effd52404f829c94b3109",
+    "host": "CHERRY-WIN",
+    "windows_version": "Microsoft Windows [Version 10.0.26100.32230]"
+  },
+  "reference": {
+    "path": "C:\\Users\\Administrator\\bald-results\\chromium-link\\comparison-20260906-072005\\comparison.json",
+    "revision": "97476df9c3d15a6bd70e4609e6f3672a07b79c80",
+    "medians_seconds": {
+      "bald": 44.6306448,
+      "rad": 30.002585449999998,
+      "rad-large-pages": 31.142271
+    },
+    "label": "Historical reference only; not a paired comparison to this iteration"
+  },
+  "command": "C:\\Users\\Administrator\\bald-results\\chromium-link\\iteration-20260906-075532-585147\\bald.exe \"/OUT:\"D:\\chromium\\src\\out\\BaldPerf\\.bald-iteration\\chrome-bald-check.dll\"\" /nologo -libpath:../../third_party/llvm-build/Release+Asserts/lib/clang/24/lib/windows -libpath:C:\\BuildTools\\VC\\Tools\\MSVC\\14.51.36231\\ATLMFC\\lib\\x64 -libpath:C:\\BuildTools\\VC\\Tools\\MSVC\\14.51.36231\\lib\\x64 \"-libpath:C:\\Program Files (x86)\\Windows Kits\\10\\lib\\10.0.28000.0\\ucrt\\x64\" \"-libpath:C:\\Program Files (x86)\\Windows Kits\\10\\\\lib\\10.0.28000.0\\\\um\\x64\" /MACHINE:X64  \"/IMPLIB:\"D:\\chromium\\src\\out\\BaldPerf\\.bald-iteration\\chrome-bald-check.dll.lib\"\" /DLL \"/PDB:\"D:\\chromium\\src\\out\\BaldPerf\\.bald-iteration\\chrome-bald-check.dll.pdb\"\" \"@./chrome.dll.rsp\" --stats",
+  "quiet_cpu_samples_percent": [
+    0.048828125,
+    0.0
+  ],
+  "sample": {
+    "arm": "bald",
+    "exit_code": 0,
+    "outputs": [
+      {
+        "path": "D:\\chromium\\src\\out\\BaldPerf\\.bald-iteration\\chrome-bald-check.dll",
+        "bytes": 472824320,
+        "sha256": "8a0271a940d6480a4616ec96a9c793210e055ae54e2c5cdfae50012b09be6958"
+      },
+      {
+        "path": "D:\\chromium\\src\\out\\BaldPerf\\.bald-iteration\\chrome-bald-check.dll.pdb",
+        "bytes": 8089600000,
+        "sha256": "60f72826b985109cbd298783d88f16ef6d9ec637a2306cdbab66c04cac9a1617"
+      },
+      {
+        "path": "D:\\chromium\\src\\out\\BaldPerf\\.bald-iteration\\chrome-bald-check.dll.lib",
+        "bytes": 990,
+        "sha256": "5ca959c9e09d5105a3404bdf363fc7a02228532f46271b2aae33eaf51403f485"
+      }
+    ],
+    "elapsed_seconds": 44.707091600008425
+  },
+  "validation": {
+    "mode": "fresh",
+    "key": "9d1c13b2fdf8da24760c7d9eb61b64c9d2afca3fa2f373c0af7576af64e33352",
+    "origin_report": "C:\\Users\\Administrator\\bald-results\\chromium-link\\iteration-20260906-075532-585147\\iteration.json",
+    "validation": {
+      "runtime": {
+        "exit_code": 0,
+        "dom": "<html><head></head><body></body></html>\r\n",
+        "timed_out": false,
+        "arguments": [
+          "--headless",
+          "--disable-gpu",
+          "--no-first-run",
+          "--no-default-browser-check",
+          "--user-data-dir=D:\\bald-results\\profile-system-bald-20260906-075631",
+          "--dump-dom",
+          "about:blank"
+        ],
+        "run_tag": "20260906-075631",
+        "dll_sha256": "8A0271A940D6480A4616EC96A9C793210E055AE54E2C5CDFAE50012B09BE6958",
+        "arm": "bald",
+        "runtime": "D:\\bald-results\\runtime-bald-8A0271A940D6-20260906-075631"
+      },
+      "debug": {
+        "source": "chrome/app/chrome_main.cc:152",
+        "arm": "bald",
+        "utc": "2026-09-06T07:57:10.7456175Z",
+        "pdb_sha256": "60F72826B985109CBD298783D88F16EF6D9EC637A2306CDBAB66C04CAC9A1617",
+        "stack": [
+          "ChromeMain",
+          "MainDllLoader::Launch",
+          "wWinMain"
+        ],
+        "typed_locals": [
+          "params.instance",
+          "params.minimal_browser_mode",
+          "params.sandbox_info.wrapped_ptr_",
+          "sandbox_info"
+        ],
+        "passed": true,
+        "dll_sha256": "8A0271A940D6480A4616EC96A9C793210E055AE54E2C5CDFAE50012B09BE6958",
+        "debugger": "LLDB 22.1.8 native PDB reader"
+      }
+    }
+  },
+  "finished_utc": "2026-09-06T07:57:13.676629+00:00"
+}

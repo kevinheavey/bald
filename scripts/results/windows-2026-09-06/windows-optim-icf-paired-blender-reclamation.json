@@ -1,0 +1,538 @@
+{
+  "schema": "bald.temporary-diagnostic-reclamation.v1",
+  "started_utc": "2026-09-07T00:16:03.020679+00:00",
+  "complete": true,
+  "report": {
+    "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\diagnostic.json",
+    "bytes": 4113738,
+    "sha256": "740c730a812c7f1af444ef7652785d7c5424eb90563ad31d8b956d9ed1fec877"
+  },
+  "script": {
+    "path": "C:\\Users\\Administrator\\reclaim-optimization-diagnostic.py",
+    "bytes": 2595,
+    "sha256": "429dd90ea1a250dcf63cf9216030a31df22e93106f87d2100523c4a3f6be4f45"
+  },
+  "verified": [
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\00-baseline_-rad-large-pages\\app.exe",
+      "bytes": 115414016,
+      "sha256": "0d79350c48c0682e50cb31aa456e1184a0265377de70f099d24feb67c1f96b2f"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\00-baseline_-rad-large-pages\\app.exe.pdb",
+      "bytes": 1001136128,
+      "sha256": "df5aff91baff7e3eda4cb85596c94c489645071ab5b33325c01f9a271eba7cd1"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\00-baseline_-rad-large-pages\\app.exe.manifest",
+      "bytes": 1574,
+      "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\00-baseline_-baseline_______\\app.exe",
+      "bytes": 113793024,
+      "sha256": "1cc20f937c777a532a8dd9b6cf9b21d45fabf8bc9c946c4cb09cdcf16fa4ea2b"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\00-baseline_-baseline_______\\app.exe.pdb",
+      "bytes": 1151643648,
+      "sha256": "ec1c09e5cb6708b7220343a0a0b0fe6b8fb7109718c9ee209bbc1ee708ea3c74"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\00-baseline_-baseline_______\\app.exe.lib",
+      "bytes": 1724,
+      "sha256": "a0f57ebadf7a25d2fee05cfa820d0f4bb4b32172af8b56db475be8bff09e2471"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\00-baseline_-baseline_______\\app.exe.manifest",
+      "bytes": 1574,
+      "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\00-candidate-rad-large-pages\\app.exe",
+      "bytes": 115414016,
+      "sha256": "ca5a28f955116a0aacc9ce0dca19c7ad84080f6c2d0d83b4e90348595f81d39d"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\00-candidate-rad-large-pages\\app.exe.pdb",
+      "bytes": 1001136128,
+      "sha256": "d0bf3ca672994c2a22c1c77ef3a9fed458c1d293b2702f8ca0cba2d65707f3e8"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\00-candidate-rad-large-pages\\app.exe.manifest",
+      "bytes": 1574,
+      "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\00-candidate-candidate______\\app.exe",
+      "bytes": 113793024,
+      "sha256": "ba34f33e68664eb2c67c4b495aff5c37aeda8846ef04c20be0f843f5fcbe069b"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\00-candidate-candidate______\\app.exe.pdb",
+      "bytes": 1151643648,
+      "sha256": "ec1c09e5cb6708b7220343a0a0b0fe6b8fb7109718c9ee209bbc1ee708ea3c74"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\00-candidate-candidate______\\app.exe.lib",
+      "bytes": 1724,
+      "sha256": "a0f57ebadf7a25d2fee05cfa820d0f4bb4b32172af8b56db475be8bff09e2471"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\00-candidate-candidate______\\app.exe.manifest",
+      "bytes": 1574,
+      "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\01-baseline_-rad____________\\app.exe",
+      "bytes": 115414016,
+      "sha256": "f89f11795f00ddd4a2be5a2c41cf242e4391184dd6c9b3d75717a78daf7c8189"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\01-baseline_-rad____________\\app.exe.pdb",
+      "bytes": 1001136128,
+      "sha256": "c1eddc295579cf4616a8a78828e0a2d75c03b9f913084ad10aa3f4709d7de8ae"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\01-baseline_-rad____________\\app.exe.manifest",
+      "bytes": 1574,
+      "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\01-baseline_-lld____________\\app.exe",
+      "bytes": 113405952,
+      "sha256": "a4cf19390f1ffb0a6f21c3c938adbeb248470a264d1d0b3c7f593bf42282e467"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\01-baseline_-lld____________\\app.exe.pdb",
+      "bytes": 1014833152,
+      "sha256": "a2fb867a50896114be4309bc590a5a2a22f27cebe8e9885e27d1bdb42d84cff4"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\01-baseline_-lld____________\\app.exe.lib",
+      "bytes": 3300,
+      "sha256": "44e32e9e226750784e55aea076182ff77145ff3020d097fd83b94a713859c2c2"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\01-baseline_-lld____________\\app.exe.manifest",
+      "bytes": 1574,
+      "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\01-baseline_-baseline_______\\app.exe",
+      "bytes": 113793024,
+      "sha256": "754a318330ef32c400d919b696406d1c46a367ae19f11c539f4eb9a96eb05c60"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\01-baseline_-baseline_______\\app.exe.pdb",
+      "bytes": 1151643648,
+      "sha256": "ec1c09e5cb6708b7220343a0a0b0fe6b8fb7109718c9ee209bbc1ee708ea3c74"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\01-baseline_-baseline_______\\app.exe.lib",
+      "bytes": 1724,
+      "sha256": "a0f57ebadf7a25d2fee05cfa820d0f4bb4b32172af8b56db475be8bff09e2471"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\01-baseline_-baseline_______\\app.exe.manifest",
+      "bytes": 1574,
+      "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\01-candidate-rad____________\\app.exe",
+      "bytes": 115414016,
+      "sha256": "4e8902002a3513389ca963458a7836d0b6b0b50a819bc392e3f6c91b07513c14"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\01-candidate-rad____________\\app.exe.pdb",
+      "bytes": 1001136128,
+      "sha256": "b3d860f08685acb0a3eedd39c2bc68cc286266ac928250fedab983ee01d13c66"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\01-candidate-rad____________\\app.exe.manifest",
+      "bytes": 1574,
+      "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\01-candidate-lld____________\\app.exe",
+      "bytes": 113405952,
+      "sha256": "f636146630a7ed2acf1561700185d1cd6c2238387f85b4c61101b01c7247b66a"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\01-candidate-lld____________\\app.exe.pdb",
+      "bytes": 1014833152,
+      "sha256": "53f1ad71abecbe757d93a18f00e8ae3ab07da3adf5bb27e8c56ee0697bafcdf8"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\01-candidate-lld____________\\app.exe.lib",
+      "bytes": 3300,
+      "sha256": "44e32e9e226750784e55aea076182ff77145ff3020d097fd83b94a713859c2c2"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\01-candidate-lld____________\\app.exe.manifest",
+      "bytes": 1574,
+      "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\01-candidate-candidate______\\app.exe",
+      "bytes": 113793024,
+      "sha256": "fcc1eb064c665d2f282023a45371544fac2a8f09fcee258a0a7c078a85c5f459"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\01-candidate-candidate______\\app.exe.pdb",
+      "bytes": 1151643648,
+      "sha256": "ec1c09e5cb6708b7220343a0a0b0fe6b8fb7109718c9ee209bbc1ee708ea3c74"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\01-candidate-candidate______\\app.exe.lib",
+      "bytes": 1724,
+      "sha256": "a0f57ebadf7a25d2fee05cfa820d0f4bb4b32172af8b56db475be8bff09e2471"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\01-candidate-candidate______\\app.exe.manifest",
+      "bytes": 1574,
+      "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\02-candidate-rad-large-pages\\app.exe",
+      "bytes": 115414016,
+      "sha256": "503bda4a02f611ac8dc95ace99d4ca0238dab697f20764765bf49c06167d00f7"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\02-candidate-rad-large-pages\\app.exe.pdb",
+      "bytes": 1001136128,
+      "sha256": "2fc9d8d6274b3fb0a42896b67c9f253902888bc58fd54b4e7df017adec0e9405"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\02-candidate-rad-large-pages\\app.exe.manifest",
+      "bytes": 1574,
+      "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\02-candidate-candidate______\\app.exe",
+      "bytes": 113793024,
+      "sha256": "b72af71adff1128e32b90c60da10da5ae99579cf5cc7396007c821e9ac208c20"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\02-candidate-candidate______\\app.exe.pdb",
+      "bytes": 1151643648,
+      "sha256": "ec1c09e5cb6708b7220343a0a0b0fe6b8fb7109718c9ee209bbc1ee708ea3c74"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\02-candidate-candidate______\\app.exe.lib",
+      "bytes": 1724,
+      "sha256": "a0f57ebadf7a25d2fee05cfa820d0f4bb4b32172af8b56db475be8bff09e2471"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\02-candidate-candidate______\\app.exe.manifest",
+      "bytes": 1574,
+      "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\02-baseline_-rad-large-pages\\app.exe",
+      "bytes": 115414016,
+      "sha256": "f14a5205537b10b7cd861fae192700bc7d4786afb1eecec07aac66409a4f1f2c"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\02-baseline_-rad-large-pages\\app.exe.pdb",
+      "bytes": 1001136128,
+      "sha256": "65a750c95ad7be109e9afdbbc1f943279bce2779de436db2b1ac7ccaa744e5e8"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\02-baseline_-rad-large-pages\\app.exe.manifest",
+      "bytes": 1574,
+      "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\02-baseline_-baseline_______\\app.exe",
+      "bytes": 113793024,
+      "sha256": "a3baf79cbee69fa137126d3062bdaf50f260abd0f296fe9396c41a59246092c0"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\02-baseline_-baseline_______\\app.exe.pdb",
+      "bytes": 1151643648,
+      "sha256": "ec1c09e5cb6708b7220343a0a0b0fe6b8fb7109718c9ee209bbc1ee708ea3c74"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\02-baseline_-baseline_______\\app.exe.lib",
+      "bytes": 1724,
+      "sha256": "a0f57ebadf7a25d2fee05cfa820d0f4bb4b32172af8b56db475be8bff09e2471"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\02-baseline_-baseline_______\\app.exe.manifest",
+      "bytes": 1574,
+      "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\03-candidate-rad____________\\app.exe",
+      "bytes": 115414016,
+      "sha256": "c1aaf5230400166fe408557000518ff2eac49222363ba64eebe1fe4577f9a2d0"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\03-candidate-rad____________\\app.exe.pdb",
+      "bytes": 1001136128,
+      "sha256": "d22508f01c47e5e13e2d05f5340bd9a000d4ab57493bb3ad3d2933a4a026d153"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\03-candidate-rad____________\\app.exe.manifest",
+      "bytes": 1574,
+      "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\03-candidate-lld____________\\app.exe",
+      "bytes": 113405952,
+      "sha256": "af70916a04526f2812da0c2534ec9701d60a07e992d81e285027dbc2d6e646f9"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\03-candidate-lld____________\\app.exe.pdb",
+      "bytes": 1014833152,
+      "sha256": "d0c3cfe022a20120a4eb6059d638461fb75e1ae76d4cf155d10c216ee5dd2f42"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\03-candidate-lld____________\\app.exe.lib",
+      "bytes": 3300,
+      "sha256": "44e32e9e226750784e55aea076182ff77145ff3020d097fd83b94a713859c2c2"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\03-candidate-lld____________\\app.exe.manifest",
+      "bytes": 1574,
+      "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\03-candidate-candidate______\\app.exe",
+      "bytes": 113793024,
+      "sha256": "ac619f6904861c132f3d4b2802476c479dddcebe47309c0562264742201b9014"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\03-candidate-candidate______\\app.exe.pdb",
+      "bytes": 1151643648,
+      "sha256": "ec1c09e5cb6708b7220343a0a0b0fe6b8fb7109718c9ee209bbc1ee708ea3c74"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\03-candidate-candidate______\\app.exe.lib",
+      "bytes": 1724,
+      "sha256": "a0f57ebadf7a25d2fee05cfa820d0f4bb4b32172af8b56db475be8bff09e2471"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\03-candidate-candidate______\\app.exe.manifest",
+      "bytes": 1574,
+      "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\03-baseline_-rad____________\\app.exe",
+      "bytes": 115414016,
+      "sha256": "77c40209b2fd64b47047f2966770568f6d7a36d68a3c22d041bbc54fe690c04b"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\03-baseline_-rad____________\\app.exe.pdb",
+      "bytes": 1001136128,
+      "sha256": "17e158ed64fb4ff29597e9bfb66e883dfcea3eab174a9e1ae4343b96bb6c1362"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\03-baseline_-rad____________\\app.exe.manifest",
+      "bytes": 1574,
+      "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\03-baseline_-lld____________\\app.exe",
+      "bytes": 113405952,
+      "sha256": "2c254022604790bbbf2b1a25d342eb6f0ba3d9c4a8841093fda4555aa23bddd9"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\03-baseline_-lld____________\\app.exe.pdb",
+      "bytes": 1014833152,
+      "sha256": "9127226928df8af5ac7409a78c809b76ee2db81a3ca8e95546398bef6e76530e"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\03-baseline_-lld____________\\app.exe.lib",
+      "bytes": 3300,
+      "sha256": "44e32e9e226750784e55aea076182ff77145ff3020d097fd83b94a713859c2c2"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\03-baseline_-lld____________\\app.exe.manifest",
+      "bytes": 1574,
+      "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\03-baseline_-baseline_______\\app.exe",
+      "bytes": 113793024,
+      "sha256": "dcab5e6069e0b252450cb38841841d7eaf351abb4449008759528d488493d0d1"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\03-baseline_-baseline_______\\app.exe.pdb",
+      "bytes": 1151643648,
+      "sha256": "ec1c09e5cb6708b7220343a0a0b0fe6b8fb7109718c9ee209bbc1ee708ea3c74"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\03-baseline_-baseline_______\\app.exe.lib",
+      "bytes": 1724,
+      "sha256": "a0f57ebadf7a25d2fee05cfa820d0f4bb4b32172af8b56db475be8bff09e2471"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\03-baseline_-baseline_______\\app.exe.manifest",
+      "bytes": 1574,
+      "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\04-baseline_-rad-large-pages\\app.exe",
+      "bytes": 115414016,
+      "sha256": "12a8cf82e65955614a7ace72742c10a2ffa60297b7a2a3b67a854067eded8472"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\04-baseline_-rad-large-pages\\app.exe.pdb",
+      "bytes": 1001140224,
+      "sha256": "21516231749ee510ac5eb2eb1595e7856d34266f632edcb9ed0c90fa7994b43e"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\04-baseline_-rad-large-pages\\app.exe.manifest",
+      "bytes": 1574,
+      "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\04-baseline_-baseline_______\\app.exe",
+      "bytes": 113793024,
+      "sha256": "9b6e724fb7fa7668f912fc456791b6e1f1c1a2a16785c2e417640df01db2f606"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\04-baseline_-baseline_______\\app.exe.pdb",
+      "bytes": 1151643648,
+      "sha256": "ec1c09e5cb6708b7220343a0a0b0fe6b8fb7109718c9ee209bbc1ee708ea3c74"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\04-baseline_-baseline_______\\app.exe.lib",
+      "bytes": 1724,
+      "sha256": "a0f57ebadf7a25d2fee05cfa820d0f4bb4b32172af8b56db475be8bff09e2471"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\04-baseline_-baseline_______\\app.exe.manifest",
+      "bytes": 1574,
+      "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\04-candidate-rad-large-pages\\app.exe",
+      "bytes": 115414016,
+      "sha256": "1517953a1102b8a7043eb701538f70c909324de921aad5cc3374db5e4d409d52"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\04-candidate-rad-large-pages\\app.exe.pdb",
+      "bytes": 1001136128,
+      "sha256": "b0ae0c7a2522eeb83a40d1f62f0b474b611ab6561bd3ed4c31655f7023210019"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\04-candidate-rad-large-pages\\app.exe.manifest",
+      "bytes": 1574,
+      "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\04-candidate-candidate______\\app.exe",
+      "bytes": 113793024,
+      "sha256": "c16783cbe29ee84d13a2a4dda4363fb6f8081c8effd0cab44afd72533f1b4a77"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\04-candidate-candidate______\\app.exe.pdb",
+      "bytes": 1151643648,
+      "sha256": "ec1c09e5cb6708b7220343a0a0b0fe6b8fb7109718c9ee209bbc1ee708ea3c74"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\04-candidate-candidate______\\app.exe.lib",
+      "bytes": 1724,
+      "sha256": "a0f57ebadf7a25d2fee05cfa820d0f4bb4b32172af8b56db475be8bff09e2471"
+    },
+    {
+      "path": "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\04-candidate-candidate______\\app.exe.manifest",
+      "bytes": 1574,
+      "sha256": "f75fdb0ce841890001b798b2d7fcd3748c03eae86af7f36250aa70a5f63c4731"
+    }
+  ],
+  "removed": [
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\00-baseline_-rad-large-pages\\app.exe",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\00-baseline_-rad-large-pages\\app.exe.pdb",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\00-baseline_-rad-large-pages\\app.exe.manifest",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\00-baseline_-baseline_______\\app.exe",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\00-baseline_-baseline_______\\app.exe.pdb",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\00-baseline_-baseline_______\\app.exe.lib",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\00-baseline_-baseline_______\\app.exe.manifest",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\00-candidate-rad-large-pages\\app.exe",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\00-candidate-rad-large-pages\\app.exe.pdb",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\00-candidate-rad-large-pages\\app.exe.manifest",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\00-candidate-candidate______\\app.exe",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\00-candidate-candidate______\\app.exe.pdb",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\00-candidate-candidate______\\app.exe.lib",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\00-candidate-candidate______\\app.exe.manifest",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\01-baseline_-rad____________\\app.exe",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\01-baseline_-rad____________\\app.exe.pdb",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\01-baseline_-rad____________\\app.exe.manifest",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\01-baseline_-lld____________\\app.exe",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\01-baseline_-lld____________\\app.exe.pdb",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\01-baseline_-lld____________\\app.exe.lib",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\01-baseline_-lld____________\\app.exe.manifest",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\01-baseline_-baseline_______\\app.exe",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\01-baseline_-baseline_______\\app.exe.pdb",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\01-baseline_-baseline_______\\app.exe.lib",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\01-baseline_-baseline_______\\app.exe.manifest",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\01-candidate-rad____________\\app.exe",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\01-candidate-rad____________\\app.exe.pdb",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\01-candidate-rad____________\\app.exe.manifest",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\01-candidate-lld____________\\app.exe",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\01-candidate-lld____________\\app.exe.pdb",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\01-candidate-lld____________\\app.exe.lib",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\01-candidate-lld____________\\app.exe.manifest",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\01-candidate-candidate______\\app.exe",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\01-candidate-candidate______\\app.exe.pdb",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\01-candidate-candidate______\\app.exe.lib",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\01-candidate-candidate______\\app.exe.manifest",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\02-candidate-rad-large-pages\\app.exe",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\02-candidate-rad-large-pages\\app.exe.pdb",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\02-candidate-rad-large-pages\\app.exe.manifest",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\02-candidate-candidate______\\app.exe",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\02-candidate-candidate______\\app.exe.pdb",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\02-candidate-candidate______\\app.exe.lib",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\02-candidate-candidate______\\app.exe.manifest",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\02-baseline_-rad-large-pages\\app.exe",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\02-baseline_-rad-large-pages\\app.exe.pdb",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\02-baseline_-rad-large-pages\\app.exe.manifest",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\02-baseline_-baseline_______\\app.exe",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\02-baseline_-baseline_______\\app.exe.pdb",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\02-baseline_-baseline_______\\app.exe.lib",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\02-baseline_-baseline_______\\app.exe.manifest",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\03-candidate-rad____________\\app.exe",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\03-candidate-rad____________\\app.exe.pdb",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\03-candidate-rad____________\\app.exe.manifest",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\03-candidate-lld____________\\app.exe",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\03-candidate-lld____________\\app.exe.pdb",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\03-candidate-lld____________\\app.exe.lib",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\03-candidate-lld____________\\app.exe.manifest",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\03-candidate-candidate______\\app.exe",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\03-candidate-candidate______\\app.exe.pdb",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\03-candidate-candidate______\\app.exe.lib",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\03-candidate-candidate______\\app.exe.manifest",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\03-baseline_-rad____________\\app.exe",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\03-baseline_-rad____________\\app.exe.pdb",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\03-baseline_-rad____________\\app.exe.manifest",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\03-baseline_-lld____________\\app.exe",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\03-baseline_-lld____________\\app.exe.pdb",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\03-baseline_-lld____________\\app.exe.lib",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\03-baseline_-lld____________\\app.exe.manifest",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\03-baseline_-baseline_______\\app.exe",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\03-baseline_-baseline_______\\app.exe.pdb",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\03-baseline_-baseline_______\\app.exe.lib",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\03-baseline_-baseline_______\\app.exe.manifest",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\04-baseline_-rad-large-pages\\app.exe",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\04-baseline_-rad-large-pages\\app.exe.pdb",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\04-baseline_-rad-large-pages\\app.exe.manifest",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\04-baseline_-baseline_______\\app.exe",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\04-baseline_-baseline_______\\app.exe.pdb",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\04-baseline_-baseline_______\\app.exe.lib",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\04-baseline_-baseline_______\\app.exe.manifest",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\04-candidate-rad-large-pages\\app.exe",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\04-candidate-rad-large-pages\\app.exe.pdb",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\04-candidate-rad-large-pages\\app.exe.manifest",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\04-candidate-candidate______\\app.exe",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\04-candidate-candidate______\\app.exe.pdb",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\04-candidate-candidate______\\app.exe.lib",
+    "D:\\bald-workloads\\perf-validation\\windows-optim-paired-blender-icf\\04-candidate-candidate______\\app.exe.manifest"
+  ],
+  "free_before": 23513890816,
+  "finished_utc": "2026-09-07T00:16:21.382800+00:00",
+  "free_after": 51846889472
+}

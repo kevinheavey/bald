@@ -1,0 +1,769 @@
+{
+  "schema": "bald.retained-artifact-compression.v1",
+  "source_report_sha256": "0f359ba295a7ac34e0a0d80e93ddef185ddd7cfef6bbe5675027ebf037ae352b",
+  "script_sha256": "22630ac663bc96502178b2289658a1c70bf4e957ecff5df9a586bf7e1e5fab3a",
+  "started_utc": "2026-09-06T22:42:42.545221+00:00",
+  "method": "NTFS compact /C /I /Q on explicitly named historical scored files only. SHA-256 and length checked before and after. No directory compression inheritance, no content deletion.",
+  "free_before": 93955162112,
+  "files": [
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\00-rad\\app.exe.pdb",
+      "bytes": 1001136128,
+      "sha256": "6ac25d24e5ce8a8843c9eca79179892b5cdda5dbe60915fed556f7d16e928bc9",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\00-rad\\\n\n\n1 files within 1 directories were compressed.\n1,001,136,128 total bytes of data are stored in 414,736,384 bytes.\nThe compression ratio is 2.4 to 1.\n",
+      "verified_utc": "2026-09-06T22:42:49.115722+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\00-lld\\app.exe.pdb",
+      "bytes": 1014833152,
+      "sha256": "53ac4fb07c1e1bf8d23deafae576dd00ae66b789fdf4bf6c49932a05c07ddb55",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\00-lld\\\n\n\n1 files within 1 directories were compressed.\n1,014,833,152 total bytes of data are stored in 415,555,584 bytes.\nThe compression ratio is 2.4 to 1.\n",
+      "verified_utc": "2026-09-06T22:42:49.122285+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\00-rad-large-pages\\app.exe.pdb",
+      "bytes": 1001136128,
+      "sha256": "0f4b05786bc1bda9f763a94c46333b829168c87aeab2ef4ef265e074cce60a02",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\00-rad-large-pages\\\n\n\n1 files within 1 directories were compressed.\n1,001,136,128 total bytes of data are stored in 414,724,096 bytes.\nThe compression ratio is 2.4 to 1.\n",
+      "verified_utc": "2026-09-06T22:42:49.235584+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\00-bald\\app.exe.pdb",
+      "bytes": 1151643648,
+      "sha256": "9989e6d13975c09acbf8ff6aaaa1519ca5f5341acc0f6c073026a47b54261da6",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\00-bald\\\n\n\n1 files within 1 directories were compressed.\n1,151,643,648 total bytes of data are stored in 457,175,040 bytes.\nThe compression ratio is 2.5 to 1.\n",
+      "verified_utc": "2026-09-06T22:42:50.013137+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\01-rad-large-pages\\app.exe.pdb",
+      "bytes": 1001136128,
+      "sha256": "e521444ead511ddbce9330a227ee2d89db961f1ab447c06cbbe6cd9af702b7a2",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\01-rad-large-pages\\\n\n\n1 files within 1 directories were compressed.\n1,001,136,128 total bytes of data are stored in 414,736,384 bytes.\nThe compression ratio is 2.4 to 1.\n",
+      "verified_utc": "2026-09-06T22:42:55.171844+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\01-rad\\app.exe.pdb",
+      "bytes": 1001136128,
+      "sha256": "d0f93b901be220435c127986d104424945277077db63bdab91533a18f3e206fd",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\01-rad\\\n\n\n1 files within 1 directories were compressed.\n1,001,136,128 total bytes of data are stored in 414,736,384 bytes.\nThe compression ratio is 2.4 to 1.\n",
+      "verified_utc": "2026-09-06T22:42:55.235793+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\01-lld\\app.exe.pdb",
+      "bytes": 1014833152,
+      "sha256": "0f6402c9209af5ff276ddc1f6f9ebe946858eb367f2c27f7e5deab97d87b7008",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\01-lld\\\n\n\n1 files within 1 directories were compressed.\n1,014,833,152 total bytes of data are stored in 415,555,584 bytes.\nThe compression ratio is 2.4 to 1.\n",
+      "verified_utc": "2026-09-06T22:42:55.855927+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\01-bald\\app.exe.pdb",
+      "bytes": 1151643648,
+      "sha256": "9989e6d13975c09acbf8ff6aaaa1519ca5f5341acc0f6c073026a47b54261da6",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\01-bald\\\n\n\n1 files within 1 directories were compressed.\n1,151,643,648 total bytes of data are stored in 457,175,040 bytes.\nThe compression ratio is 2.5 to 1.\n",
+      "verified_utc": "2026-09-06T22:42:56.095182+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\02-lld\\app.exe.pdb",
+      "bytes": 1014833152,
+      "sha256": "936cd5958aa82fe18d4394c9b5c0868d70bcaefb16ef7f2d28ae8f3c02f66210",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\02-lld\\\n\n\n1 files within 1 directories were compressed.\n1,014,833,152 total bytes of data are stored in 415,555,584 bytes.\nThe compression ratio is 2.4 to 1.\n",
+      "verified_utc": "2026-09-06T22:43:00.967591+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\02-rad\\app.exe.pdb",
+      "bytes": 1001136128,
+      "sha256": "e9d4d011daee9810ecdd9ff67ff19a9887c6926990d9bf29ddc3e9eac4884604",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\02-rad\\\n\n\n1 files within 1 directories were compressed.\n1,001,136,128 total bytes of data are stored in 414,736,384 bytes.\nThe compression ratio is 2.4 to 1.\n",
+      "verified_utc": "2026-09-06T22:43:01.655245+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\02-bald\\app.exe.pdb",
+      "bytes": 1151643648,
+      "sha256": "9989e6d13975c09acbf8ff6aaaa1519ca5f5341acc0f6c073026a47b54261da6",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\02-bald\\\n\n\n1 files within 1 directories were compressed.\n1,151,643,648 total bytes of data are stored in 457,175,040 bytes.\nThe compression ratio is 2.5 to 1.\n",
+      "verified_utc": "2026-09-06T22:43:02.014671+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\02-rad-large-pages\\app.exe.pdb",
+      "bytes": 1001136128,
+      "sha256": "fb215048ae8f18786bb33ed0faa3fe62e7b06a0bbe990469c52ee068f7cbf497",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\02-rad-large-pages\\\n\n\n1 files within 1 directories were compressed.\n1,001,136,128 total bytes of data are stored in 414,736,384 bytes.\nThe compression ratio is 2.4 to 1.\n",
+      "verified_utc": "2026-09-06T22:43:02.039104+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\03-rad-large-pages\\app.exe.pdb",
+      "bytes": 1001136128,
+      "sha256": "b674866a733ff42fe45a7b4122a5bea17157e1bb9ee643222e81d2c41cbb17f3",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\03-rad-large-pages\\\n\n\n1 files within 1 directories were compressed.\n1,001,136,128 total bytes of data are stored in 414,736,384 bytes.\nThe compression ratio is 2.4 to 1.\n",
+      "verified_utc": "2026-09-06T22:43:06.864884+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\03-rad\\app.exe.pdb",
+      "bytes": 1001136128,
+      "sha256": "1e98fdcca5871e21af57862b6e723b52e68040db511262b92493355634807060",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\03-rad\\\n\n\n1 files within 1 directories were compressed.\n1,001,136,128 total bytes of data are stored in 414,736,384 bytes.\nThe compression ratio is 2.4 to 1.\n",
+      "verified_utc": "2026-09-06T22:43:08.062591+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\03-lld\\app.exe.pdb",
+      "bytes": 1014833152,
+      "sha256": "a221d566725d486896715c48ed46d402cd50e44e5cc35d3cac9ac1331df6348c",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\03-lld\\\n\n\n1 files within 1 directories were compressed.\n1,014,833,152 total bytes of data are stored in 415,555,584 bytes.\nThe compression ratio is 2.4 to 1.\n",
+      "verified_utc": "2026-09-06T22:43:08.178984+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\03-bald\\app.exe.pdb",
+      "bytes": 1151643648,
+      "sha256": "9989e6d13975c09acbf8ff6aaaa1519ca5f5341acc0f6c073026a47b54261da6",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\03-bald\\\n\n\n1 files within 1 directories were compressed.\n1,151,643,648 total bytes of data are stored in 457,175,040 bytes.\nThe compression ratio is 2.5 to 1.\n",
+      "verified_utc": "2026-09-06T22:43:08.387872+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\04-rad\\app.exe.pdb",
+      "bytes": 1001136128,
+      "sha256": "d1390a7efa0f2cfdcddc60b0f2420a0ae49da8f60d98d10e85afe3f16e28ce87",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\04-rad\\\n\n\n1 files within 1 directories were compressed.\n1,001,136,128 total bytes of data are stored in 414,736,384 bytes.\nThe compression ratio is 2.4 to 1.\n",
+      "verified_utc": "2026-09-06T22:43:13.826236+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\04-rad-large-pages\\app.exe.pdb",
+      "bytes": 1001136128,
+      "sha256": "e40a1cf9055bbcbe0a5c73fc3a42bab08669a3769961a4e4106941635f55d52d",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\04-rad-large-pages\\\n\n\n1 files within 1 directories were compressed.\n1,001,136,128 total bytes of data are stored in 414,736,384 bytes.\nThe compression ratio is 2.4 to 1.\n",
+      "verified_utc": "2026-09-06T22:43:14.815626+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\04-bald\\app.exe.pdb",
+      "bytes": 1151643648,
+      "sha256": "9989e6d13975c09acbf8ff6aaaa1519ca5f5341acc0f6c073026a47b54261da6",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\04-bald\\\n\n\n1 files within 1 directories were compressed.\n1,151,643,648 total bytes of data are stored in 457,175,040 bytes.\nThe compression ratio is 2.5 to 1.\n",
+      "verified_utc": "2026-09-06T22:43:15.127351+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\04-lld\\app.exe.pdb",
+      "bytes": 1014833152,
+      "sha256": "0fb09d19cbcdc6d1fd6aabd71e2aa71ef3cb587ed5ab5d455ef86f00b63ada52",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\04-lld\\\n\n\n1 files within 1 directories were compressed.\n1,014,833,152 total bytes of data are stored in 415,555,584 bytes.\nThe compression ratio is 2.4 to 1.\n",
+      "verified_utc": "2026-09-06T22:43:16.879361+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\05-rad-large-pages\\app.exe.pdb",
+      "bytes": 1001136128,
+      "sha256": "02d9c2d5904adafe1505f3f5f3b51e6f9ea33e1af1a6a1227e35b51369d3146d",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\05-rad-large-pages\\\n\n\n1 files within 1 directories were compressed.\n1,001,136,128 total bytes of data are stored in 414,736,384 bytes.\nThe compression ratio is 2.4 to 1.\n",
+      "verified_utc": "2026-09-06T22:43:20.095171+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\05-rad\\app.exe.pdb",
+      "bytes": 1001136128,
+      "sha256": "2ab6d52abb938bfafe200f680e773c6584276f4ed19b6de1743016faba9f596d",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\05-rad\\\n\n\n1 files within 1 directories were compressed.\n1,001,136,128 total bytes of data are stored in 414,736,384 bytes.\nThe compression ratio is 2.4 to 1.\n",
+      "verified_utc": "2026-09-06T22:43:21.038015+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\05-bald\\app.exe.pdb",
+      "bytes": 1151643648,
+      "sha256": "9989e6d13975c09acbf8ff6aaaa1519ca5f5341acc0f6c073026a47b54261da6",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\05-bald\\\n\n\n1 files within 1 directories were compressed.\n1,151,643,648 total bytes of data are stored in 457,175,040 bytes.\nThe compression ratio is 2.5 to 1.\n",
+      "verified_utc": "2026-09-06T22:43:21.925458+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\05-lld\\app.exe.pdb",
+      "bytes": 1014833152,
+      "sha256": "db180ea55ea87b043278424144260c0c4147dde0c0a3ea5d6d59d9f861429ed1",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\05-lld\\\n\n\n1 files within 1 directories were compressed.\n1,014,833,152 total bytes of data are stored in 415,555,584 bytes.\nThe compression ratio is 2.4 to 1.\n",
+      "verified_utc": "2026-09-06T22:43:22.903758+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\06-lld\\app.exe.pdb",
+      "bytes": 1014833152,
+      "sha256": "1a27fe2a0af7f1df3238ed5463490af165ba361bd8b03cfdd8fb39759b4d945a",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\06-lld\\\n\n\n1 files within 1 directories were compressed.\n1,014,833,152 total bytes of data are stored in 415,555,584 bytes.\nThe compression ratio is 2.4 to 1.\n",
+      "verified_utc": "2026-09-06T22:43:26.101358+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\06-rad-large-pages\\app.exe.pdb",
+      "bytes": 1001136128,
+      "sha256": "2667a7d5656ace0e0ecddddfb11f65c7683d59b5e14a45dc98d568c25e869bdd",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\06-rad-large-pages\\\n\n\n1 files within 1 directories were compressed.\n1,001,136,128 total bytes of data are stored in 414,736,384 bytes.\nThe compression ratio is 2.4 to 1.\n",
+      "verified_utc": "2026-09-06T22:43:27.024054+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\06-rad\\app.exe.pdb",
+      "bytes": 1001136128,
+      "sha256": "cebc090ec29e0725ee7d190a143aae207950ffaede61ae017db8ec137ec727c9",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\06-rad\\\n\n\n1 files within 1 directories were compressed.\n1,001,136,128 total bytes of data are stored in 414,736,384 bytes.\nThe compression ratio is 2.4 to 1.\n",
+      "verified_utc": "2026-09-06T22:43:28.020336+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\06-bald\\app.exe.pdb",
+      "bytes": 1151643648,
+      "sha256": "9989e6d13975c09acbf8ff6aaaa1519ca5f5341acc0f6c073026a47b54261da6",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\06-bald\\\n\n\n1 files within 1 directories were compressed.\n1,151,643,648 total bytes of data are stored in 457,175,040 bytes.\nThe compression ratio is 2.5 to 1.\n",
+      "verified_utc": "2026-09-06T22:43:29.457133+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\07-bald\\app.exe.pdb",
+      "bytes": 1151643648,
+      "sha256": "9989e6d13975c09acbf8ff6aaaa1519ca5f5341acc0f6c073026a47b54261da6",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\07-bald\\\n\n\n1 files within 1 directories were compressed.\n1,151,643,648 total bytes of data are stored in 457,175,040 bytes.\nThe compression ratio is 2.5 to 1.\n",
+      "verified_utc": "2026-09-06T22:43:32.651924+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\07-rad-large-pages\\app.exe.pdb",
+      "bytes": 1001136128,
+      "sha256": "5e0e4b2c7655a5c8a208805891c06038dc00e9a24725eff107dcefa1454668b1",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\07-rad-large-pages\\\n\n\n1 files within 1 directories were compressed.\n1,001,136,128 total bytes of data are stored in 414,736,384 bytes.\nThe compression ratio is 2.4 to 1.\n",
+      "verified_utc": "2026-09-06T22:43:33.149757+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\07-lld\\app.exe.pdb",
+      "bytes": 1014833152,
+      "sha256": "ad0b0bfd08cfd39464577938f05e4243d303229ab1f50b1541247c6a430eddea",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\07-lld\\\n\n\n1 files within 1 directories were compressed.\n1,014,833,152 total bytes of data are stored in 415,555,584 bytes.\nThe compression ratio is 2.4 to 1.\n",
+      "verified_utc": "2026-09-06T22:43:33.984273+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\07-rad\\app.exe.pdb",
+      "bytes": 1001136128,
+      "sha256": "f5fb7f55c2e9aa672ea102001000fa9a0dfe7f081b0e5e9374a46b1521ce5ac7",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\07-rad\\\n\n\n1 files within 1 directories were compressed.\n1,001,136,128 total bytes of data are stored in 414,736,384 bytes.\nThe compression ratio is 2.4 to 1.\n",
+      "verified_utc": "2026-09-06T22:43:35.262105+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\08-rad\\app.exe.pdb",
+      "bytes": 1001136128,
+      "sha256": "138fb0dac5b795256ab30ae09d182f11d1cdb1411aa39a924aeeccf1bcfa28e8",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\08-rad\\\n\n\n1 files within 1 directories were compressed.\n1,001,136,128 total bytes of data are stored in 414,736,384 bytes.\nThe compression ratio is 2.4 to 1.\n",
+      "verified_utc": "2026-09-06T22:43:38.654123+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\08-lld\\app.exe.pdb",
+      "bytes": 1014833152,
+      "sha256": "2cb894a9edb80b903fd07a70b2deec1192f7ae205755d05d34ccf8f8751e6ff1",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\08-lld\\\n\n\n1 files within 1 directories were compressed.\n1,014,833,152 total bytes of data are stored in 415,555,584 bytes.\nThe compression ratio is 2.4 to 1.\n",
+      "verified_utc": "2026-09-06T22:43:39.267592+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\08-rad-large-pages\\app.exe.pdb",
+      "bytes": 1001140224,
+      "sha256": "4eb4244b36208df64d1089e141f4486bc9318b13bfe182c8b73fa53e0ed85075",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\08-rad-large-pages\\\n\n\n1 files within 1 directories were compressed.\n1,001,140,224 total bytes of data are stored in 414,687,232 bytes.\nThe compression ratio is 2.4 to 1.\n",
+      "verified_utc": "2026-09-06T22:43:39.885343+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\08-bald\\app.exe.pdb",
+      "bytes": 1151643648,
+      "sha256": "9989e6d13975c09acbf8ff6aaaa1519ca5f5341acc0f6c073026a47b54261da6",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\blender\\08-bald\\\n\n\n1 files within 1 directories were compressed.\n1,151,643,648 total bytes of data are stored in 457,175,040 bytes.\nThe compression ratio is 2.5 to 1.\n",
+      "verified_utc": "2026-09-06T22:43:41.995805+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\00-rad\\app.exe.pdb",
+      "bytes": 809906176,
+      "sha256": "ebbf50027955463db16a2f196f020401e21784db23182564bdda0d99d76d824d",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\00-rad\\\n\n\n1 files within 1 directories were compressed.\n809,906,176 total bytes of data are stored in 384,417,792 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-06T22:43:43.972929+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\00-rad-large-pages\\app.exe.pdb",
+      "bytes": 809902080,
+      "sha256": "e7204f7e66e47848f9d72ce9e8d2c8c32679b1f5d79d9889972a1fe6bdcc4a18",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\00-rad-large-pages\\\n\n\n1 files within 1 directories were compressed.\n809,902,080 total bytes of data are stored in 384,475,136 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-06T22:43:44.574291+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\00-lld\\app.exe.pdb",
+      "bytes": 821551104,
+      "sha256": "12e8518ca73602d4e8621cb32c8ab9fa0f2b37567b41c924cc0cfa7d7817a299",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\00-lld\\\n\n\n1 files within 1 directories were compressed.\n821,551,104 total bytes of data are stored in 390,660,096 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-06T22:43:45.245082+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\00-bald\\app.exe.pdb",
+      "bytes": 944648192,
+      "sha256": "600c6116fdcdb75e2eefffb3d91e619bf9f0779d5bde19295688479d083bfc09",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\00-bald\\\n\n\n1 files within 1 directories were compressed.\n944,648,192 total bytes of data are stored in 429,215,744 bytes.\nThe compression ratio is 2.2 to 1.\n",
+      "verified_utc": "2026-09-06T22:43:48.002785+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\01-rad\\app.exe.pdb",
+      "bytes": 809902080,
+      "sha256": "b1d6606375bb5d06807dfe4b933e5a8ee874a104bbd92f752bb11774724d3208",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\01-rad\\\n\n\n1 files within 1 directories were compressed.\n809,902,080 total bytes of data are stored in 384,462,848 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-06T22:43:49.768445+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\01-bald\\app.exe.pdb",
+      "bytes": 944648192,
+      "sha256": "600c6116fdcdb75e2eefffb3d91e619bf9f0779d5bde19295688479d083bfc09",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\01-bald\\\n\n\n1 files within 1 directories were compressed.\n944,648,192 total bytes of data are stored in 429,215,744 bytes.\nThe compression ratio is 2.2 to 1.\n",
+      "verified_utc": "2026-09-06T22:43:50.046085+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\01-rad-large-pages\\app.exe.pdb",
+      "bytes": 809902080,
+      "sha256": "7860b014beec6c679500999f36baf4e00562bb64f758d43fcc5fe0e1827658c4",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\01-rad-large-pages\\\n\n\n1 files within 1 directories were compressed.\n809,902,080 total bytes of data are stored in 384,466,944 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-06T22:43:50.637040+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\01-lld\\app.exe.pdb",
+      "bytes": 821551104,
+      "sha256": "cf2624e7850322651265cd6079e16cb321f4f6d6517b1b547959537ce52fd1cb",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\01-lld\\\n\n\n1 files within 1 directories were compressed.\n821,551,104 total bytes of data are stored in 390,660,096 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-06T22:43:53.328648+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\02-lld\\app.exe.pdb",
+      "bytes": 821551104,
+      "sha256": "fc7222a2c37638d2dac94629be902209197055f00de68b785fe92e3262d90416",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\02-lld\\\n\n\n1 files within 1 directories were compressed.\n821,551,104 total bytes of data are stored in 390,660,096 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-06T22:43:55.073135+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\02-rad\\app.exe.pdb",
+      "bytes": 809902080,
+      "sha256": "49679f00045e42125ecf7bc593298508345690ead548938accfd7a5cc44f6df6",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\02-rad\\\n\n\n1 files within 1 directories were compressed.\n809,902,080 total bytes of data are stored in 384,471,040 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-06T22:43:55.829890+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\02-bald\\app.exe.pdb",
+      "bytes": 944648192,
+      "sha256": "600c6116fdcdb75e2eefffb3d91e619bf9f0779d5bde19295688479d083bfc09",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\02-bald\\\n\n\n1 files within 1 directories were compressed.\n944,648,192 total bytes of data are stored in 429,215,744 bytes.\nThe compression ratio is 2.2 to 1.\n",
+      "verified_utc": "2026-09-06T22:43:56.187264+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\02-rad-large-pages\\app.exe.pdb",
+      "bytes": 809902080,
+      "sha256": "9776d781853745c495522efba4c30915a1e2e999e5683aaf0183ceba8f5718b8",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\02-rad-large-pages\\\n\n\n1 files within 1 directories were compressed.\n809,902,080 total bytes of data are stored in 384,487,424 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-06T22:43:58.399678+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\03-rad-large-pages\\app.exe.pdb",
+      "bytes": 809902080,
+      "sha256": "15b0f300deca6b8ea624df7eb61146b5463d45f7c0c1bd163bae41e64e405c6c",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\03-rad-large-pages\\\n\n\n1 files within 1 directories were compressed.\n809,902,080 total bytes of data are stored in 384,471,040 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-06T22:44:00.133413+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\03-lld\\app.exe.pdb",
+      "bytes": 821551104,
+      "sha256": "7c141b39597f992134fd991b4a039d5a5c2cd4fba08be3c5344e45a832fbb2c4",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\03-lld\\\n\n\n1 files within 1 directories were compressed.\n821,551,104 total bytes of data are stored in 390,660,096 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-06T22:44:01.328333+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\03-bald\\app.exe.pdb",
+      "bytes": 944648192,
+      "sha256": "600c6116fdcdb75e2eefffb3d91e619bf9f0779d5bde19295688479d083bfc09",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\03-bald\\\n\n\n1 files within 1 directories were compressed.\n944,648,192 total bytes of data are stored in 429,215,744 bytes.\nThe compression ratio is 2.2 to 1.\n",
+      "verified_utc": "2026-09-06T22:44:01.848259+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\03-rad\\app.exe.pdb",
+      "bytes": 809902080,
+      "sha256": "3a5754fb0b8fe38a26e7c1e8351e9d4686b7501e409436d18c93ed573adb68ec",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\03-rad\\\n\n\n1 files within 1 directories were compressed.\n809,902,080 total bytes of data are stored in 384,462,848 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-06T22:44:03.498790+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\04-rad\\app.exe.pdb",
+      "bytes": 809902080,
+      "sha256": "ac97dcfed0981356650f2537c184154439258c4bf3efa53bd548400eb3d320ac",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\04-rad\\\n\n\n1 files within 1 directories were compressed.\n809,902,080 total bytes of data are stored in 384,483,328 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-06T22:44:05.417151+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\04-lld\\app.exe.pdb",
+      "bytes": 821551104,
+      "sha256": "0fbb808a6e3c17410909708be7bf3101312cc50eb7e59543c5e8950e3daabb79",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\04-lld\\\n\n\n1 files within 1 directories were compressed.\n821,551,104 total bytes of data are stored in 390,660,096 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-06T22:44:06.604489+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\04-bald\\app.exe.pdb",
+      "bytes": 944648192,
+      "sha256": "600c6116fdcdb75e2eefffb3d91e619bf9f0779d5bde19295688479d083bfc09",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\04-bald\\\n\n\n1 files within 1 directories were compressed.\n944,648,192 total bytes of data are stored in 429,215,744 bytes.\nThe compression ratio is 2.2 to 1.\n",
+      "verified_utc": "2026-09-06T22:44:07.784280+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\04-rad-large-pages\\app.exe.pdb",
+      "bytes": 809902080,
+      "sha256": "e0421771463ee84a12a119981c57304555e993b4658ddb2a035ce95d55fdff57",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\04-rad-large-pages\\\n\n\n1 files within 1 directories were compressed.\n809,902,080 total bytes of data are stored in 384,475,136 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-06T22:44:08.900459+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\05-rad-large-pages\\app.exe.pdb",
+      "bytes": 809902080,
+      "sha256": "e241ecc19843d7bff8960c4578e842d2b5b4899fe4351ff8ed3f99ec944ef9c1",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\05-rad-large-pages\\\n\n\n1 files within 1 directories were compressed.\n809,902,080 total bytes of data are stored in 384,491,520 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-06T22:44:10.662952+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\05-rad\\app.exe.pdb",
+      "bytes": 809902080,
+      "sha256": "7345df4220dd69b44a66752454e24e2fda9705a32f541bac91c4ca73d36ec135",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\05-rad\\\n\n\n1 files within 1 directories were compressed.\n809,902,080 total bytes of data are stored in 384,466,944 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-06T22:44:11.829272+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\05-bald\\app.exe.pdb",
+      "bytes": 944648192,
+      "sha256": "600c6116fdcdb75e2eefffb3d91e619bf9f0779d5bde19295688479d083bfc09",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\05-bald\\\n\n\n1 files within 1 directories were compressed.\n944,648,192 total bytes of data are stored in 429,215,744 bytes.\nThe compression ratio is 2.2 to 1.\n",
+      "verified_utc": "2026-09-06T22:44:13.879983+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\05-lld\\app.exe.pdb",
+      "bytes": 821551104,
+      "sha256": "f146645e2e168248791767e33ebd991462a7b89c6817300dc3ee818f555051df",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\05-lld\\\n\n\n1 files within 1 directories were compressed.\n821,551,104 total bytes of data are stored in 390,660,096 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-06T22:44:14.192954+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\06-lld\\app.exe.pdb",
+      "bytes": 821551104,
+      "sha256": "0521774dfb5256b6dcc4804a428378273202aaa6aae6ac27fcf7651af481e259",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\06-lld\\\n\n\n1 files within 1 directories were compressed.\n821,551,104 total bytes of data are stored in 390,660,096 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-06T22:44:15.867463+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\06-rad-large-pages\\app.exe.pdb",
+      "bytes": 809906176,
+      "sha256": "4366a334b827f7dc40fe5c468f16f4d29486357e3e63fcf2dd40a524ec9ac124",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\06-rad-large-pages\\\n\n\n1 files within 1 directories were compressed.\n809,906,176 total bytes of data are stored in 384,430,080 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-06T22:44:17.167335+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\06-rad\\app.exe.pdb",
+      "bytes": 809906176,
+      "sha256": "0a8379e782b82bdb49fb37e6d10bf5b985371e0cf9b5f67e5db065457d2faa28",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\06-rad\\\n\n\n1 files within 1 directories were compressed.\n809,906,176 total bytes of data are stored in 384,471,040 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-06T22:44:19.194188+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\06-bald\\app.exe.pdb",
+      "bytes": 944648192,
+      "sha256": "600c6116fdcdb75e2eefffb3d91e619bf9f0779d5bde19295688479d083bfc09",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\06-bald\\\n\n\n1 files within 1 directories were compressed.\n944,648,192 total bytes of data are stored in 429,215,744 bytes.\nThe compression ratio is 2.2 to 1.\n",
+      "verified_utc": "2026-09-06T22:44:20.134864+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\07-bald\\app.exe.pdb",
+      "bytes": 944648192,
+      "sha256": "600c6116fdcdb75e2eefffb3d91e619bf9f0779d5bde19295688479d083bfc09",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\07-bald\\\n\n\n1 files within 1 directories were compressed.\n944,648,192 total bytes of data are stored in 429,215,744 bytes.\nThe compression ratio is 2.2 to 1.\n",
+      "verified_utc": "2026-09-06T22:44:21.877634+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\07-rad-large-pages\\app.exe.pdb",
+      "bytes": 809902080,
+      "sha256": "e70b97cf9eb35230b9e644546505afc7de7701dc0e626acf8409ee17f9e823f8",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\07-rad-large-pages\\\n\n\n1 files within 1 directories were compressed.\n809,902,080 total bytes of data are stored in 384,475,136 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-06T22:44:22.531569+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\07-lld\\app.exe.pdb",
+      "bytes": 821551104,
+      "sha256": "dbebfbebc2dadc1ebf38e3338680b3528a829df95577f9229bb5f37b147657a6",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\07-lld\\\n\n\n1 files within 1 directories were compressed.\n821,551,104 total bytes of data are stored in 390,660,096 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-06T22:44:24.528764+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\07-rad\\app.exe.pdb",
+      "bytes": 809906176,
+      "sha256": "ed750713b83c622208422f66345a691b8de0d2b2b1f4deca779018bd3883a759",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\07-rad\\\n\n\n1 files within 1 directories were compressed.\n809,906,176 total bytes of data are stored in 384,446,464 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-06T22:44:25.416006+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\08-rad\\app.exe.pdb",
+      "bytes": 809902080,
+      "sha256": "ff454376c12c48c075df7854cce198d673e3d8ca84d3011db2e006a56f463130",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\08-rad\\\n\n\n1 files within 1 directories were compressed.\n809,902,080 total bytes of data are stored in 384,487,424 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-06T22:44:27.151789+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\08-lld\\app.exe.pdb",
+      "bytes": 821551104,
+      "sha256": "95a53fe0160abeb03e71448e5aac57d8348ec0bf2158fe2cb97f9a7d20a99a96",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\08-lld\\\n\n\n1 files within 1 directories were compressed.\n821,551,104 total bytes of data are stored in 390,660,096 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-06T22:44:27.909756+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\08-rad-large-pages\\app.exe.pdb",
+      "bytes": 809902080,
+      "sha256": "96442a07e73ca7675f01a3d6d721ebfb9f9052f6baef598fbec537ef86c0fa1b",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\08-rad-large-pages\\\n\n\n1 files within 1 directories were compressed.\n809,902,080 total bytes of data are stored in 384,466,944 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-06T22:44:29.649622+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\00-rad\\app.exe.pdb",
+      "bytes": 489201664,
+      "sha256": "1ab9ff8baba4481a955e8fad19f16e808f6ebb791c993cddef1a752e13ed368e",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\00-rad\\\n\n\n1 files within 1 directories were compressed.\n489,201,664 total bytes of data are stored in 231,829,504 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-06T22:44:30.217231+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\00-rad-large-pages\\app.exe.pdb",
+      "bytes": 489201664,
+      "sha256": "08bb6b7e8ebfed713c90a5d966d594ea94496c7124f31f151e2ef25ed63e5ff1",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\00-rad-large-pages\\\n\n\n1 files within 1 directories were compressed.\n489,201,664 total bytes of data are stored in 231,829,504 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-06T22:44:30.999955+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\08-bald\\app.exe.pdb",
+      "bytes": 944648192,
+      "sha256": "600c6116fdcdb75e2eefffb3d91e619bf9f0779d5bde19295688479d083bfc09",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\clang\\08-bald\\\n\n\n1 files within 1 directories were compressed.\n944,648,192 total bytes of data are stored in 429,215,744 bytes.\nThe compression ratio is 2.2 to 1.\n",
+      "verified_utc": "2026-09-06T22:44:31.400288+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\00-lld\\app.exe.pdb",
+      "bytes": 495681536,
+      "sha256": "098eea20221285e23cc21a097f7fa01c4d4c36ff1c5f8681a109597e59c5f403",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\00-lld\\\n\n\n1 files within 1 directories were compressed.\n495,681,536 total bytes of data are stored in 235,626,496 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-06T22:44:32.826148+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\00-bald\\app.exe.pdb",
+      "bytes": 565583872,
+      "sha256": "e24cf1db00b44a2acf1bb00cbd7431133efd141c5c2fd4529d373ad46aa3d43a",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\00-bald\\\n\n\n1 files within 1 directories were compressed.\n565,583,872 total bytes of data are stored in 258,084,864 bytes.\nThe compression ratio is 2.2 to 1.\n",
+      "verified_utc": "2026-09-06T22:44:33.675405+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\01-bald\\app.exe.pdb",
+      "bytes": 565583872,
+      "sha256": "e24cf1db00b44a2acf1bb00cbd7431133efd141c5c2fd4529d373ad46aa3d43a",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\01-bald\\\n\n\n1 files within 1 directories were compressed.\n565,583,872 total bytes of data are stored in 258,084,864 bytes.\nThe compression ratio is 2.2 to 1.\n",
+      "verified_utc": "2026-09-06T22:44:34.656501+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\01-rad\\app.exe.pdb",
+      "bytes": 489201664,
+      "sha256": "33a1e12eed0cb812922e5cee76a0e6411be31c8503f3f87280ebbd593d907149",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\01-rad\\\n\n\n1 files within 1 directories were compressed.\n489,201,664 total bytes of data are stored in 231,829,504 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-06T22:44:34.663969+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\01-rad-large-pages\\app.exe.pdb",
+      "bytes": 489201664,
+      "sha256": "cc6a7204530b925d6040e3355140f9b9132bdc12d447179e1e866d66006a63f0",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\01-rad-large-pages\\\n\n\n1 files within 1 directories were compressed.\n489,201,664 total bytes of data are stored in 231,829,504 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-06T22:44:35.911234+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\01-lld\\app.exe.pdb",
+      "bytes": 495681536,
+      "sha256": "46ad20e51b6de16c4edf78bf154ab8a2e03288b77d85bd87a4e8ae8f86d3499b",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\01-lld\\\n\n\n1 files within 1 directories were compressed.\n495,681,536 total bytes of data are stored in 235,626,496 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-06T22:44:36.891019+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\02-lld\\app.exe.pdb",
+      "bytes": 495681536,
+      "sha256": "f4a2e8b457a825050659ef19e394b18a91056bf8d1e54bae2b7de826507313b3",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\02-lld\\\n\n\n1 files within 1 directories were compressed.\n495,681,536 total bytes of data are stored in 235,626,496 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-06T22:44:37.864770+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\02-bald\\app.exe.pdb",
+      "bytes": 565583872,
+      "sha256": "e24cf1db00b44a2acf1bb00cbd7431133efd141c5c2fd4529d373ad46aa3d43a",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\02-bald\\\n\n\n1 files within 1 directories were compressed.\n565,583,872 total bytes of data are stored in 258,084,864 bytes.\nThe compression ratio is 2.2 to 1.\n",
+      "verified_utc": "2026-09-06T22:44:38.162942+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\02-rad\\app.exe.pdb",
+      "bytes": 489201664,
+      "sha256": "77a0c4a6073bfd5819c133f9ae8f134fda11c5f592bbc59de55d854f7345c6fa",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\02-rad\\\n\n\n1 files within 1 directories were compressed.\n489,201,664 total bytes of data are stored in 231,829,504 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-06T22:44:39.024925+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\02-rad-large-pages\\app.exe.pdb",
+      "bytes": 489201664,
+      "sha256": "eba8245cffa1e47da982e07f26da3db1df51cb1889d25b4d5070b4d2d26035b8",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\02-rad-large-pages\\\n\n\n1 files within 1 directories were compressed.\n489,201,664 total bytes of data are stored in 231,829,504 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-06T22:44:39.983642+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\03-rad-large-pages\\app.exe.pdb",
+      "bytes": 489201664,
+      "sha256": "b4d69c7975d711dd69a8e70b0a2413809eb71389de689f1a134101a1f6796516",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\03-rad-large-pages\\\n\n\n1 files within 1 directories were compressed.\n489,201,664 total bytes of data are stored in 231,829,504 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-06T22:44:40.949417+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\03-bald\\app.exe.pdb",
+      "bytes": 565583872,
+      "sha256": "e24cf1db00b44a2acf1bb00cbd7431133efd141c5c2fd4529d373ad46aa3d43a",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\03-bald\\\n\n\n1 files within 1 directories were compressed.\n565,583,872 total bytes of data are stored in 258,084,864 bytes.\nThe compression ratio is 2.2 to 1.\n",
+      "verified_utc": "2026-09-06T22:44:41.819048+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\03-lld\\app.exe.pdb",
+      "bytes": 495681536,
+      "sha256": "84facd3d219939bb4c19b49f7340df565d8fe0b480c461f9e79a675fbf1e5453",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\03-lld\\\n\n\n1 files within 1 directories were compressed.\n495,681,536 total bytes of data are stored in 235,626,496 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-06T22:44:42.277410+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\03-rad\\app.exe.pdb",
+      "bytes": 489201664,
+      "sha256": "705ce627307fda03aa80e555ea0de814487e23d7aa1781dc4ddd9538604e6b8c",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\03-rad\\\n\n\n1 files within 1 directories were compressed.\n489,201,664 total bytes of data are stored in 231,829,504 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-06T22:44:43.312732+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\04-rad\\app.exe.pdb",
+      "bytes": 489201664,
+      "sha256": "1a6136b8a6d409aeae40ad1d9fdd7c6e584416f85050fa40a0450a292d787068",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\04-rad\\\n\n\n1 files within 1 directories were compressed.\n489,201,664 total bytes of data are stored in 231,829,504 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-06T22:44:44.340141+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\04-lld\\app.exe.pdb",
+      "bytes": 495681536,
+      "sha256": "c8c99d6294195372f986984dc391a26463f90b95f97e4ebc573e4fd393f42d40",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\04-lld\\\n\n\n1 files within 1 directories were compressed.\n495,681,536 total bytes of data are stored in 235,626,496 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-06T22:44:44.932940+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\04-bald\\app.exe.pdb",
+      "bytes": 565583872,
+      "sha256": "e24cf1db00b44a2acf1bb00cbd7431133efd141c5c2fd4529d373ad46aa3d43a",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\04-bald\\\n\n\n1 files within 1 directories were compressed.\n565,583,872 total bytes of data are stored in 258,084,864 bytes.\nThe compression ratio is 2.2 to 1.\n",
+      "verified_utc": "2026-09-06T22:44:45.858278+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\04-rad-large-pages\\app.exe.pdb",
+      "bytes": 489201664,
+      "sha256": "d5933e6ff96a483d0883f9d0dbaf4ed53bce277e6a13aa0a48eb4a1c4de764f4",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\04-rad-large-pages\\\n\n\n1 files within 1 directories were compressed.\n489,201,664 total bytes of data are stored in 231,829,504 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-06T22:44:46.413493+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\05-rad-large-pages\\app.exe.pdb",
+      "bytes": 489201664,
+      "sha256": "d4cb8a1b067b217745188cb78aef73362f5d2f86cf112998b9eb0aeb29538110",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\05-rad-large-pages\\\n\n\n1 files within 1 directories were compressed.\n489,201,664 total bytes of data are stored in 231,829,504 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-06T22:44:47.416662+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\05-rad\\app.exe.pdb",
+      "bytes": 489201664,
+      "sha256": "b3b18766687114a2147cbcce1802aac2ab5d620930518e0a5f122a381c97215a",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\05-rad\\\n\n\n1 files within 1 directories were compressed.\n489,201,664 total bytes of data are stored in 231,829,504 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-06T22:44:48.105367+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\05-bald\\app.exe.pdb",
+      "bytes": 565583872,
+      "sha256": "e24cf1db00b44a2acf1bb00cbd7431133efd141c5c2fd4529d373ad46aa3d43a",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\05-bald\\\n\n\n1 files within 1 directories were compressed.\n565,583,872 total bytes of data are stored in 258,084,864 bytes.\nThe compression ratio is 2.2 to 1.\n",
+      "verified_utc": "2026-09-06T22:44:49.309033+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\05-lld\\app.exe.pdb",
+      "bytes": 495681536,
+      "sha256": "33a89148dd34b54da4d9c848794faed0f042d86bf7463264dbf339a3eaa15484",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\05-lld\\\n\n\n1 files within 1 directories were compressed.\n495,681,536 total bytes of data are stored in 235,626,496 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-06T22:44:49.626545+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\06-lld\\app.exe.pdb",
+      "bytes": 495681536,
+      "sha256": "689714d0132962174c2db003dbf7bc0b2f1c937a35840279187883e3e51a7e6a",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\06-lld\\\n\n\n1 files within 1 directories were compressed.\n495,681,536 total bytes of data are stored in 235,626,496 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-06T22:44:50.621601+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\06-rad-large-pages\\app.exe.pdb",
+      "bytes": 489201664,
+      "sha256": "474c14ecb7131ddc5e513357838571398cfc1775817f37b0d9b1512e66782d12",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\06-rad-large-pages\\\n\n\n1 files within 1 directories were compressed.\n489,201,664 total bytes of data are stored in 231,829,504 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-06T22:44:51.212742+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\06-rad\\app.exe.pdb",
+      "bytes": 489201664,
+      "sha256": "b5a8b87766713e470eefc0c7e970a660c868a8ae258e07aa0cf358f8f168a92a",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\06-rad\\\n\n\n1 files within 1 directories were compressed.\n489,201,664 total bytes of data are stored in 231,829,504 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-06T22:44:52.485450+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\06-bald\\app.exe.pdb",
+      "bytes": 565583872,
+      "sha256": "e24cf1db00b44a2acf1bb00cbd7431133efd141c5c2fd4529d373ad46aa3d43a",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\06-bald\\\n\n\n1 files within 1 directories were compressed.\n565,583,872 total bytes of data are stored in 258,084,864 bytes.\nThe compression ratio is 2.2 to 1.\n",
+      "verified_utc": "2026-09-06T22:44:53.203196+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\07-bald\\app.exe.pdb",
+      "bytes": 565583872,
+      "sha256": "e24cf1db00b44a2acf1bb00cbd7431133efd141c5c2fd4529d373ad46aa3d43a",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\07-bald\\\n\n\n1 files within 1 directories were compressed.\n565,583,872 total bytes of data are stored in 258,084,864 bytes.\nThe compression ratio is 2.2 to 1.\n",
+      "verified_utc": "2026-09-06T22:44:54.221703+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\07-rad-large-pages\\app.exe.pdb",
+      "bytes": 489201664,
+      "sha256": "3aa9d65bd14736f11d456b5dfe7fb37f10b12da5483ac2436f5ccaf03e12db26",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\07-rad-large-pages\\\n\n\n1 files within 1 directories were compressed.\n489,201,664 total bytes of data are stored in 231,829,504 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-06T22:44:54.566924+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\07-lld\\app.exe.pdb",
+      "bytes": 495681536,
+      "sha256": "c36ae8ee5ca4a0ca2c2a9e8508c79e8984ab09928900df6ab645ce25a470c64d",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\07-lld\\\n\n\n1 files within 1 directories were compressed.\n495,681,536 total bytes of data are stored in 235,626,496 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-06T22:44:55.734146+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\07-rad\\app.exe.pdb",
+      "bytes": 489201664,
+      "sha256": "9a212681ab194408c72050bbee39bad2ba926a6b96607795e15db91a268a5950",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\07-rad\\\n\n\n1 files within 1 directories were compressed.\n489,201,664 total bytes of data are stored in 231,829,504 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-06T22:44:56.558075+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\08-rad\\app.exe.pdb",
+      "bytes": 489201664,
+      "sha256": "c4ca180fcccedf3f24738099dc52ef3549fa495385807ca5595e2b0d7bfdebf1",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\08-rad\\\n\n\n1 files within 1 directories were compressed.\n489,201,664 total bytes of data are stored in 231,829,504 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-06T22:44:57.540007+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\08-lld\\app.exe.pdb",
+      "bytes": 495681536,
+      "sha256": "fca830a80e5a90f220566f72e784f023fb2afdb7bf9ae71b316051beeb247a3a",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\08-lld\\\n\n\n1 files within 1 directories were compressed.\n495,681,536 total bytes of data are stored in 235,626,496 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-06T22:44:57.813398+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\08-rad-large-pages\\app.exe.pdb",
+      "bytes": 489201664,
+      "sha256": "9b7ee5a2ee4d38315bb628c30087caf305870c304f4c2803ef120695fe28672c",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\08-rad-large-pages\\\n\n\n1 files within 1 directories were compressed.\n489,201,664 total bytes of data are stored in 231,829,504 bytes.\nThe compression ratio is 2.1 to 1.\n",
+      "verified_utc": "2026-09-06T22:44:59.010832+00:00"
+    },
+    {
+      "path": "D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\08-bald\\app.exe.pdb",
+      "bytes": 565583872,
+      "sha256": "e24cf1db00b44a2acf1bb00cbd7431133efd141c5c2fd4529d373ad46aa3d43a",
+      "compact_output": "\n Compressing files in D:\\bald-workloads\\comparisons\\consistency-backoff-397e022e\\lld\\08-bald\\\n\n\n1 files within 1 directories were compressed.\n565,583,872 total bytes of data are stored in 258,084,864 bytes.\nThe compression ratio is 2.2 to 1.\n",
+      "verified_utc": "2026-09-06T22:45:00.152009+00:00"
+    }
+  ],
+  "complete": true,
+  "free_after": 153446653952,
+  "finished_utc": "2026-09-06T22:45:00.161228+00:00"
+}

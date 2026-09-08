@@ -1,0 +1,19 @@
+{
+  "source": "C:\\src\\bald\\crates\\bald\\src\\main.rs",
+  "before_sha256": "87ee5890fbd6adf59dfaf773239cbe8393af2c34980cf1ffe05ba33b42be1b48",
+  "original_mtime_ns": 1788648759767067000,
+  "edited_sha256": "a97e8e0a9633777ef8664b26c9bb928713f09f213088c5088c4245361d9360f4",
+  "edited_mtime_ns": 1788648759767067000,
+  "report": "C:\\Users\\Administrator\\bald-results\\chromium-link\\iteration-20260906-075713-778410\\iteration.json",
+  "timings_seconds": {
+    "build": 21.65740840000217,
+    "context": 4.663860500004375,
+    "link": 45.407482299997355,
+    "output_hashing": 4.975992200008477,
+    "validation": 2.9534287999995286,
+    "total": 82.8921612999984
+  },
+  "validation_mode": "reused",
+  "source_content_sha256": "e308cc734d5be4a87db7a434f77b7b8eb5557281625a2c14a37af91d726f15fd",
+  "restored_sha256": "87ee5890fbd6adf59dfaf773239cbe8393af2c34980cf1ffe05ba33b42be1b48"
+}

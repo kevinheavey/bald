@@ -1,0 +1,1008 @@
+{
+  "schema": "bald.final-windows-full-link-summary.v1",
+  "head": "9a72a025144735e3430ba63a7d54ce4f33f4fb29",
+  "started_utc": "2026-09-08T22:00:55.137936+00:00",
+  "finished_utc": "2026-09-08T23:09:39.248776+00:00",
+  "rounds": 8,
+  "host": {
+    "processor": "AMD64 Family 25 Model 97 Stepping 2, AuthenticAMD",
+    "logical_cpus": 32,
+    "windows": "Microsoft Windows [Version 10.0.26100.32230]",
+    "power_plan": "Power Scheme GUID: 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c  (High performance)"
+  },
+  "tools": {
+    "bald": {
+      "path": "D:\\bald-workloads\\.bald-iteration\\tools\\9967de27c0d2fd3bbc94a1604230bb21f29f9b9cd4ed326953874058492e5c3f\\bald.exe",
+      "bytes": 10279936,
+      "sha256": "9967de27c0d2fd3bbc94a1604230bb21f29f9b9cd4ed326953874058492e5c3f",
+      "version": "bald 0.1.0"
+    },
+    "rad": {
+      "path": "C:\\bald-tools\\radlink-0.9.28-alpha\\radlink.exe",
+      "bytes": 1377952,
+      "sha256": "fe24c82e56961847f7acccc6d1d037b2ddc272c92d8d54c9ba468700dc48685f",
+      "version": ""
+    },
+    "rad-large-pages": {
+      "path": "C:\\bald-tools\\radlink-0.9.28-alpha\\radlink.exe",
+      "bytes": 1377952,
+      "sha256": "fe24c82e56961847f7acccc6d1d037b2ddc272c92d8d54c9ba468700dc48685f",
+      "version": ""
+    },
+    "lld": {
+      "path": "C:\\bald-tools\\llvm-22.1.8\\bin\\lld-link.exe",
+      "bytes": 71456768,
+      "sha256": "72de1900946337aba56616b14713a2efa293ecdf54b945a9d7d0f6676c3b9ecd",
+      "version": "LLD 22.1.8 (https://github.com/llvm/llvm-project ca7933e47d3a3451d81e72ac174dcb5aa28b59d1)"
+    }
+  },
+  "environment": {
+    "BALD_CACHE": "0",
+    "BALD_LARGE_PAGES": null,
+    "RAYON_NUM_THREADS": null,
+    "LIB": ""
+  },
+  "source_build_report": {
+    "path": "D:\\bald-workloads\\.bald-iteration\\runs\\20260908-212218-050725\\iteration.json",
+    "bytes": 7564,
+    "sha256": "c4584335e795bcb6d0691359895eaab3853bd831b3af0082bff8fada488d43f9"
+  },
+  "source_file_count": 677,
+  "source_inventory_sha256": "0d1f127d1b5ebb7ad9fc17af724f4e90fd2f3854f545a0b8005a7b3998618cad",
+  "large_pages_preflight": {
+    "minimum_large_page_bytes": 2097152,
+    "probe_sha256": "0053FF606E818E98DB8AC1AC20EDE7226F27A79C2A2A5180DB58A840A729E947",
+    "privilege": "SeLockMemoryPrivilege",
+    "allocated_bytes": 2097152,
+    "utc": "2026-09-08T22:00:55.4955369Z",
+    "allocation_flags": "MEM_RESERVE|MEM_COMMIT|MEM_LARGE_PAGES",
+    "allocation_verified": true
+  },
+  "helper": {
+    "path": "C:\\Users\\Administrator\\final-cold.py",
+    "bytes": 11103,
+    "sha256": "60323ff9ae4906d668109f094c33ad4d8a0f870f5f7c9b18cec866d2e7f675c7"
+  },
+  "host_details": {
+    "cpu": [
+      {
+        "Name": "AMD Ryzen 9 7950X 16-Core Processor            ",
+        "NumberOfCores": 16,
+        "NumberOfLogicalProcessors": 32
+      }
+    ],
+    "os": {
+      "Caption": "Microsoft Windows Server 2025 Standard Evaluation",
+      "Version": "10.0.26100",
+      "TotalVisibleMemorySize": 133274148
+    },
+    "volumes": [
+      {
+        "DriveLetter": "D",
+        "FileSystem": "NTFS",
+        "AllocationUnitSize": 4096,
+        "Size": 959122313216,
+        "SizeRemaining": 22451269632
+      },
+      {
+        "DriveLetter": "C",
+        "FileSystem": "NTFS",
+        "AllocationUnitSize": 4096,
+        "Size": 959906312192,
+        "SizeRemaining": 5297500160
+      }
+    ],
+    "output_directory_attributes": "Directory"
+  },
+  "rad_embedded_version_banner": "Epic Games Tools (R) RAD PE/COFF Linker (0.9.28 ALPHA) - Aug 21 2026 [bf7e2f76-dirty]",
+  "complete": true,
+  "method": "Final Windows full-link comparison; run outside the clean source checkout.\n\nFresh outputs, BALD_CACHE=0, warm filesystem caches, eight balanced rounds.\nEvery successful output gets fresh native runtime/debugger validation and an\nindependent hash audit before reclamation. No timing sample is discarded.\n",
+  "audit": {
+    "report": {
+      "path": "D:\\bald-workloads\\final-full-link-9a72a025\\comparison.json",
+      "bytes": 7318120,
+      "sha256": "e99c5008feca43ea8414a4a956d7c4772f968ba7f554c76d2e458f2ee4c8e169"
+    },
+    "samples": 252,
+    "measured_samples": 224,
+    "artifacts": 594,
+    "artifact_bytes": 397616851616,
+    "complete": true
+  },
+  "private_evidence_archive_sha256": "7b4a8c059dd67eb7fc236e9f0f888d3fe8582d363913c79ac2082919ee81fdde",
+  "private_evidence_archive_bytes": 11373478,
+  "workloads": {
+    "sqlite": {
+      "input_content_sha256": "20bf57a32e3e18efc73aa52b6cb7946ad2b792bdb2e11877f0950dff8f7615a1",
+      "summary": {
+        "bald": {
+          "eligible": true,
+          "validated_rounds": 8,
+          "median_seconds": 0.03195200000482146,
+          "mean_seconds": 0.03208314999938011,
+          "min_seconds": 0.031656499981181696,
+          "max_seconds": 0.033055300009436905,
+          "sample_stdev_seconds": 0.00048131178751932585
+        },
+        "rad": {
+          "eligible": true,
+          "validated_rounds": 8,
+          "median_seconds": 0.058582799989380874,
+          "mean_seconds": 0.058700924997538095,
+          "min_seconds": 0.05830159998731688,
+          "max_seconds": 0.05930530000478029,
+          "sample_stdev_seconds": 0.0003743793985943622,
+          "paired_competitor_over_bald": 1.826123030122711,
+          "paired_ratio_bootstrap_95_percent": [
+            1.8001947685456234,
+            1.8605518020432907
+          ]
+        },
+        "rad-large-pages": {
+          "eligible": true,
+          "validated_rounds": 8,
+          "median_seconds": 0.10069804999511689,
+          "mean_seconds": 0.10030289999485831,
+          "min_seconds": 0.09516329999314621,
+          "max_seconds": 0.1022668999794405,
+          "sample_stdev_seconds": 0.0022156406620939275,
+          "paired_competitor_over_bald": 3.1471738702993175,
+          "paired_ratio_bootstrap_95_percent": [
+            3.0620051836836963,
+            3.1828691221530634
+          ]
+        },
+        "lld": {
+          "eligible": true,
+          "validated_rounds": 8,
+          "median_seconds": 0.0696479000034742,
+          "mean_seconds": 0.06974537499991129,
+          "min_seconds": 0.06839790000231005,
+          "max_seconds": 0.0718263000017032,
+          "sample_stdev_seconds": 0.0012250404471989453,
+          "paired_competitor_over_bald": 2.163790537622347,
+          "paired_ratio_bootstrap_95_percent": [
+            2.1129016337861604,
+            2.2243225158543316
+          ]
+        }
+      },
+      "fastest_rad_configuration_by_median": "rad",
+      "bald_median_time_reduction_percent": 45.45839391320781,
+      "ratio_of_medians_rad_over_bald": 1.8334626934320515,
+      "bald_faster_pairs_than_fastest_rad": 8,
+      "measured_seconds": {
+        "bald": [
+          0.03244860001723282,
+          0.031656499981181696,
+          0.031720500002847984,
+          0.03216959998826496,
+          0.03210830001626164,
+          0.03171069998643361,
+          0.033055300009436905,
+          0.03179569999338128
+        ],
+        "rad": [
+          0.05841379999765195,
+          0.05930530000478029,
+          0.05866149999201298,
+          0.05850409998674877,
+          0.058361300005344674,
+          0.05899940000381321,
+          0.059060400002636015,
+          0.05830159998731688
+        ],
+        "rad-large-pages": [
+          0.10008629999356344,
+          0.10043389999191277,
+          0.10096219999832101,
+          0.10196369999903254,
+          0.10033140002633445,
+          0.1022668999794405,
+          0.10121549997711554,
+          0.09516329999314621
+        ],
+        "lld": [
+          0.06856069999048486,
+          0.06839790000231005,
+          0.0709729999944102,
+          0.07024540001293644,
+          0.06957719998899847,
+          0.0718263000017032,
+          0.06971860001794994,
+          0.06866389999049716
+        ]
+      },
+      "warmup_seconds": {
+        "rad": 0.059349600021960214,
+        "rad-large-pages": 0.10145409998949617,
+        "lld": 0.06915750002372079,
+        "bald": 0.032352799986256287
+      },
+      "all_outputs_natively_validated_and_rehashed": true,
+      "source": {
+        "url": "https://www.sqlite.org/2025/sqlite-amalgamation-3500400.zip",
+        "archive_sha256": "1d3049dd0f830a025a53105fc79fd2ab9431aea99e137809d064d8ee8356b032",
+        "version": "3.50.4",
+        "directory": "D:\\bald-workloads\\sqlite-amalgamation-3500400",
+        "compile_flags": [
+          "/nologo",
+          "/c",
+          "/O2",
+          "/Z7",
+          "/MD",
+          "/Gy",
+          "/Gw",
+          "/DNDEBUG",
+          "/DSQLITE_THREADSAFE=1",
+          "/DSQLITE_ENABLE_FTS5",
+          "/DSQLITE_ENABLE_RTREE"
+        ]
+      }
+    },
+    "ripgrep": {
+      "input_content_sha256": "ad07dbea4de8d0b179c633373c78cdfb834bc15f944ccdee75ecffea29bf3453",
+      "summary": {
+        "bald": {
+          "eligible": true,
+          "validated_rounds": 8,
+          "median_seconds": 0.09700644999975339,
+          "mean_seconds": 0.0959798125004454,
+          "min_seconds": 0.09176320000551641,
+          "max_seconds": 0.10029179998673499,
+          "sample_stdev_seconds": 0.0035197804680276823
+        },
+        "rad": {
+          "eligible": true,
+          "validated_rounds": 8,
+          "median_seconds": 0.1324812499951804,
+          "mean_seconds": 0.13284173750071204,
+          "min_seconds": 0.13062340000760742,
+          "max_seconds": 0.1365284000057727,
+          "sample_stdev_seconds": 0.0021247310462992257,
+          "paired_competitor_over_bald": 1.3746985291533247,
+          "paired_ratio_bootstrap_95_percent": [
+            1.3375732295067833,
+            1.4356277896472749
+          ]
+        },
+        "rad-large-pages": {
+          "eligible": true,
+          "validated_rounds": 8,
+          "median_seconds": 0.16884455000399612,
+          "mean_seconds": 0.16887569999380503,
+          "min_seconds": 0.16754899997613393,
+          "max_seconds": 0.1701329999777954,
+          "sample_stdev_seconds": 0.0009516377944345145,
+          "paired_competitor_over_bald": 1.7460415326416296,
+          "paired_ratio_bootstrap_95_percent": [
+            1.6993936710450643,
+            1.8407443136907582
+          ]
+        },
+        "lld": {
+          "eligible": true,
+          "validated_rounds": 8,
+          "median_seconds": 0.1850579000019934,
+          "mean_seconds": 0.18523983750856132,
+          "min_seconds": 0.1829705000272952,
+          "max_seconds": 0.18819230000372045,
+          "sample_stdev_seconds": 0.0017461528494420145,
+          "paired_competitor_over_bald": 1.9166178491518446,
+          "paired_ratio_bootstrap_95_percent": [
+            1.8671858359860458,
+            2.005398847040361
+          ]
+        }
+      },
+      "fastest_rad_configuration_by_median": "rad",
+      "bald_median_time_reduction_percent": 26.77722318948347,
+      "ratio_of_medians_rad_over_bald": 1.365695270732175,
+      "bald_faster_pairs_than_fastest_rad": 8,
+      "measured_seconds": {
+        "bald": [
+          0.10029179998673499,
+          0.09650909999618307,
+          0.09910620001028292,
+          0.098593400005484,
+          0.0975038000033237,
+          0.09192169999005273,
+          0.09214930000598542,
+          0.09176320000551641
+        ],
+        "rad": [
+          0.1324006999784615,
+          0.1355102000234183,
+          0.13256180001189932,
+          0.13263559999177232,
+          0.13062340000760742,
+          0.13073599999188446,
+          0.1365284000057727,
+          0.13173779999488033
+        ],
+        "rad-large-pages": [
+          0.16842390000238083,
+          0.16984600000432692,
+          0.16879429999971762,
+          0.16754899997613393,
+          0.16889480000827461,
+          0.1701329999777954,
+          0.16962329999660142,
+          0.16774129998520948
+        ],
+        "lld": [
+          0.18588490001275204,
+          0.18366969999624416,
+          0.1853197000164073,
+          0.18409220001194626,
+          0.18819230000372045,
+          0.1829705000272952,
+          0.1847960999875795,
+          0.18699330001254566
+        ]
+      },
+      "warmup_seconds": {
+        "rad": 0.13407780000125058,
+        "rad-large-pages": 0.1720834999869112,
+        "lld": 0.1846429999859538,
+        "bald": 0.10207950000767596
+      },
+      "all_outputs_natively_validated_and_rehashed": true,
+      "source": {
+        "url": "https://github.com/BurntSushi/ripgrep.git",
+        "tag": "15.1.0",
+        "revision": "af60c2de9d85e7f3d81c78601669468cf02dabab",
+        "directory": "D:\\bald-workloads\\ripgrep",
+        "build_command": [
+          "cargo",
+          "build",
+          "--locked",
+          "--release",
+          "--bin",
+          "rg",
+          "-j",
+          "24"
+        ]
+      }
+    },
+    "godot": {
+      "input_content_sha256": "b1e1e1251b59efbfa2c0709ae6977436b2649439c01231f852216451bcce9eec",
+      "summary": {
+        "bald": {
+          "eligible": true,
+          "validated_rounds": 8,
+          "median_seconds": 1.0157748500059824,
+          "mean_seconds": 1.0161082125050598,
+          "min_seconds": 1.0100712999992538,
+          "max_seconds": 1.0238431000034325,
+          "sample_stdev_seconds": 0.005269778919042148
+        },
+        "rad": {
+          "eligible": true,
+          "validated_rounds": 8,
+          "median_seconds": 1.3452943500014953,
+          "mean_seconds": 1.347088962498674,
+          "min_seconds": 1.3417251999781001,
+          "max_seconds": 1.3531714999990072,
+          "sample_stdev_seconds": 0.00469207232798196,
+          "paired_competitor_over_bald": 1.3279946401135636,
+          "paired_ratio_bootstrap_95_percent": [
+            1.318053711909606,
+            1.3319055619737261
+          ]
+        },
+        "rad-large-pages": {
+          "eligible": true,
+          "validated_rounds": 8,
+          "median_seconds": 1.3132399000023725,
+          "mean_seconds": 1.312532599997212,
+          "min_seconds": 1.295757699990645,
+          "max_seconds": 1.321142200002214,
+          "sample_stdev_seconds": 0.007872271451324613,
+          "paired_competitor_over_bald": 1.2925533495689978,
+          "paired_ratio_bootstrap_95_percent": [
+            1.2827795431117859,
+            1.300096537757091
+          ]
+        },
+        "lld": {
+          "eligible": true,
+          "validated_rounds": 8,
+          "median_seconds": 2.4050194500014186,
+          "mean_seconds": 2.4056086749988026,
+          "min_seconds": 2.394067900022492,
+          "max_seconds": 2.4170539999904577,
+          "sample_stdev_seconds": 0.009098542798955979,
+          "paired_competitor_over_bald": 2.3698816660680135,
+          "paired_ratio_bootstrap_95_percent": [
+            2.350884427489793,
+            2.37563688408569
+          ]
+        }
+      },
+      "fastest_rad_configuration_by_median": "rad-large-pages",
+      "bald_median_time_reduction_percent": 22.651234553249,
+      "ratio_of_medians_rad_over_bald": 1.2928454568398087,
+      "bald_faster_pairs_than_fastest_rad": 8,
+      "measured_seconds": {
+        "bald": [
+          1.0159423000004608,
+          1.0191112000029534,
+          1.010946900001727,
+          1.0100712999992538,
+          1.022219300008146,
+          1.0238431000034325,
+          1.015607400011504,
+          1.0111242000130005
+        ],
+        "rad": [
+          1.3531392000149935,
+          1.3432433000125457,
+          1.3435742000001483,
+          1.3447136000031605,
+          1.3458750999998301,
+          1.351269599981606,
+          1.3531714999990072,
+          1.3417251999781001
+        ],
+        "rad-large-pages": [
+          1.313289599987911,
+          1.3117926999984775,
+          1.295757699990645,
+          1.3131902000168338,
+          1.321142200002214,
+          1.308846400002949,
+          1.3175358999869786,
+          1.3187060999916866
+        ],
+        "lld": [
+          2.413509999983944,
+          2.4156638999993447,
+          2.4170539999904577,
+          2.398777099995641,
+          2.394067900022492,
+          2.4069367999909446,
+          2.4031021000118926,
+          2.3957575999957044
+        ]
+      },
+      "warmup_seconds": {
+        "rad": 1.348183699999936,
+        "rad-large-pages": 1.3210010000038892,
+        "lld": 2.419026899995515,
+        "bald": 1.0268984999856912
+      },
+      "all_outputs_natively_validated_and_rehashed": true,
+      "source": {
+        "url": "https://github.com/godotengine/godot.git",
+        "tag": "4.4.1-stable",
+        "revision": "49a5bc7b616bd04689a2c89e89bda41f50241464",
+        "directory": "D:\\bald-workloads\\godot",
+        "build_command": [
+          "D:\\bald-workloads\\python\\Scripts\\python.exe",
+          "-m",
+          "SCons",
+          "-j24",
+          "platform=windows",
+          "target=editor",
+          "arch=x86_64",
+          "use_llvm=yes",
+          "debug_symbols=yes",
+          "optimize=speed",
+          "lto=none",
+          "d3d12=no",
+          "windows_subsystem=console",
+          "incremental_link=no",
+          "linkflags=/OPT:ICF",
+          "verbose=yes"
+        ]
+      }
+    },
+    "clang": {
+      "input_content_sha256": "7129fac3ace497c70873df44ae86828a4abece242bf604852bdc2a41e3f23ded",
+      "summary": {
+        "bald": {
+          "eligible": true,
+          "validated_rounds": 8,
+          "median_seconds": 1.1654718499921728,
+          "mean_seconds": 1.1673153375013499,
+          "min_seconds": 1.1568046000029426,
+          "max_seconds": 1.1839937999902759,
+          "sample_stdev_seconds": 0.009251115981166453
+        },
+        "rad": {
+          "eligible": true,
+          "validated_rounds": 8,
+          "median_seconds": 1.485592249999172,
+          "mean_seconds": 1.4846454625039769,
+          "min_seconds": 1.4726955000078306,
+          "max_seconds": 1.494664500001818,
+          "sample_stdev_seconds": 0.006601667160367323,
+          "paired_competitor_over_bald": 1.2784486096742986,
+          "paired_ratio_bootstrap_95_percent": [
+            1.2561960783465493,
+            1.2831457502784356
+          ]
+        },
+        "rad-large-pages": {
+          "eligible": true,
+          "validated_rounds": 8,
+          "median_seconds": 1.438422699997318,
+          "mean_seconds": 1.4387356000006548,
+          "min_seconds": 1.430938999983482,
+          "max_seconds": 1.4532586999994237,
+          "sample_stdev_seconds": 0.00742787771660302,
+          "paired_competitor_over_bald": 1.2347923342967817,
+          "paired_ratio_bootstrap_95_percent": [
+            1.2295839811979923,
+            1.2368528834376724
+          ]
+        },
+        "lld": {
+          "eligible": true,
+          "validated_rounds": 8,
+          "median_seconds": 2.201095099997474,
+          "mean_seconds": 2.2013852249983756,
+          "min_seconds": 2.1959730999951717,
+          "max_seconds": 2.209981299994979,
+          "sample_stdev_seconds": 0.004429596386273381,
+          "paired_competitor_over_bald": 1.8875440006886401,
+          "paired_ratio_bootstrap_95_percent": [
+            1.871660681460208,
+            1.8996984044949514
+          ]
+        }
+      },
+      "fastest_rad_configuration_by_median": "rad-large-pages",
+      "bald_median_time_reduction_percent": 18.97570512518011,
+      "ratio_of_medians_rad_over_bald": 1.2341977200109795,
+      "bald_faster_pairs_than_fastest_rad": 8,
+      "measured_seconds": {
+        "bald": [
+          1.1776803999964613,
+          1.1622689999931026,
+          1.1660998000006657,
+          1.1648438999836799,
+          1.1678616000281181,
+          1.1589696000155527,
+          1.1839937999902759,
+          1.1568046000029426
+        ],
+        "rad": [
+          1.4793975000211503,
+          1.4889215999864973,
+          1.487768299994059,
+          1.494664500001818,
+          1.482531800022116,
+          1.485430400003679,
+          1.4726955000078306,
+          1.485754099994665
+        ],
+        "rad-large-pages": [
+          1.4532586999994237,
+          1.43740299998899,
+          1.4422939000069164,
+          1.432273400016129,
+          1.439442400005646,
+          1.4320040000020526,
+          1.430938999983482,
+          1.4422704000025988
+        ],
+        "lld": [
+          2.204218099999707,
+          2.1990235000266694,
+          2.1959730999951717,
+          2.20049749998725,
+          2.2025820999988355,
+          2.2016927000076976,
+          2.1971134999766946,
+          2.209981299994979
+        ]
+      },
+      "warmup_seconds": {
+        "rad": 1.4930846999923233,
+        "rad-large-pages": 1.4409643999824766,
+        "lld": 2.193287700007204,
+        "bald": 1.1743453000090085
+      },
+      "all_outputs_natively_validated_and_rehashed": true,
+      "source": {
+        "url": "https://github.com/llvm/llvm-project.git",
+        "tag": "llvmorg-22.1.8",
+        "revision": "ca7933e47d3a3451d81e72ac174dcb5aa28b59d1",
+        "directory": "D:\\bald-workloads\\llvm-project",
+        "build_command": [
+          "D:\\bald-workloads\\python\\Scripts\\cmake.exe",
+          "--build",
+          "D:\\bald-workloads\\llvm-build",
+          "--target",
+          "clang",
+          "-j",
+          "24",
+          "--",
+          "-d",
+          "keeprsp"
+        ]
+      }
+    },
+    "lld": {
+      "input_content_sha256": "ce580466af30d0e39eda15a5e5ee84b6f9e6064c10af70228c9639d6185ccaee",
+      "summary": {
+        "bald": {
+          "eligible": true,
+          "validated_rounds": 8,
+          "median_seconds": 0.710060750003322,
+          "mean_seconds": 0.7091294250021747,
+          "min_seconds": 0.700524799991399,
+          "max_seconds": 0.7202931999927387,
+          "sample_stdev_seconds": 0.006726450266932876
+        },
+        "rad": {
+          "eligible": true,
+          "validated_rounds": 8,
+          "median_seconds": 0.8848342999845045,
+          "mean_seconds": 0.8861480624909746,
+          "min_seconds": 0.880804199987324,
+          "max_seconds": 0.8956616000214126,
+          "sample_stdev_seconds": 0.0053053986136488585,
+          "paired_competitor_over_bald": 1.248640840044364,
+          "paired_ratio_bootstrap_95_percent": [
+            1.2345064010308644,
+            1.2607384131005626
+          ]
+        },
+        "rad-large-pages": {
+          "eligible": true,
+          "validated_rounds": 8,
+          "median_seconds": 0.8759671000007074,
+          "mean_seconds": 0.8750520375069755,
+          "min_seconds": 0.8680430999957025,
+          "max_seconds": 0.8780800000240561,
+          "sample_stdev_seconds": 0.0033057758894881467,
+          "paired_competitor_over_bald": 1.2338828861666151,
+          "paired_ratio_bootstrap_95_percent": [
+            1.216294141354466,
+            1.249347489213614
+          ]
+        },
+        "lld": {
+          "eligible": true,
+          "validated_rounds": 8,
+          "median_seconds": 1.315440700011095,
+          "mean_seconds": 1.3159481625043554,
+          "min_seconds": 1.3086293999804184,
+          "max_seconds": 1.3207532000087667,
+          "sample_stdev_seconds": 0.004064903935773,
+          "paired_competitor_over_bald": 1.8555224423290693,
+          "paired_ratio_bootstrap_95_percent": [
+            1.8336396803433757,
+            1.8833771481189319
+          ]
+        }
+      },
+      "fastest_rad_configuration_by_median": "rad-large-pages",
+      "bald_median_time_reduction_percent": 18.93979237316692,
+      "ratio_of_medians_rad_over_bald": 1.2336509235253592,
+      "bald_faster_pairs_than_fastest_rad": 8,
+      "measured_seconds": {
+        "bald": [
+          0.7006900999986101,
+          0.7123267000133637,
+          0.7136786000046413,
+          0.7104262000066228,
+          0.7054005000100005,
+          0.700524799991399,
+          0.7202931999927387,
+          0.7096953000000212
+        ],
+        "rad": [
+          0.8921933999808971,
+          0.8857710999727715,
+          0.8810407999844756,
+          0.8956616000214126,
+          0.8838974999962375,
+          0.880804199987324,
+          0.8867858999874443,
+          0.883029999997234
+        ],
+        "rad-large-pages": [
+          0.8767629000067245,
+          0.8778694000211544,
+          0.8680430999957025,
+          0.8729529000120237,
+          0.8780800000240561,
+          0.8751989000011235,
+          0.8747737999947276,
+          0.8767353000002913
+        ],
+        "lld": [
+          1.3200944000273012,
+          1.3135644000140019,
+          1.3086293999804184,
+          1.3143100999877788,
+          1.314618900010828,
+          1.3193523999943864,
+          1.3162625000113621,
+          1.3207532000087667
+        ]
+      },
+      "warmup_seconds": {
+        "rad": 0.8857160999905318,
+        "rad-large-pages": 0.8296146999928169,
+        "lld": 1.3135636000079103,
+        "bald": 0.7071703000110574
+      },
+      "all_outputs_natively_validated_and_rehashed": true,
+      "source": {
+        "url": "https://github.com/llvm/llvm-project.git",
+        "tag": "llvmorg-22.1.8",
+        "revision": "ca7933e47d3a3451d81e72ac174dcb5aa28b59d1",
+        "directory": "D:\\bald-workloads\\llvm-project",
+        "build_command": [
+          "D:\\bald-workloads\\python\\Scripts\\cmake.exe",
+          "--build",
+          "D:\\bald-workloads\\llvm-build",
+          "--target",
+          "lld",
+          "-j",
+          "24",
+          "--",
+          "-d",
+          "keeprsp"
+        ]
+      }
+    },
+    "blender": {
+      "input_content_sha256": "e20c73e94c98c992ff7a4fff270872b2e5f913f822791b2d70e8b04f8326695c",
+      "summary": {
+        "bald": {
+          "eligible": true,
+          "validated_rounds": 8,
+          "median_seconds": 1.9922695999994176,
+          "mean_seconds": 1.9856675125010952,
+          "min_seconds": 1.953064400004223,
+          "max_seconds": 2.0075263000035193,
+          "sample_stdev_seconds": 0.02111995711005281
+        },
+        "rad": {
+          "eligible": true,
+          "validated_rounds": 8,
+          "median_seconds": 2.4067910499870777,
+          "mean_seconds": 2.4076987499975075,
+          "min_seconds": 2.392790400015656,
+          "max_seconds": 2.4200957999855746,
+          "sample_stdev_seconds": 0.00957764875425151,
+          "paired_competitor_over_bald": 1.2103555802903112,
+          "paired_ratio_bootstrap_95_percent": [
+            1.200352309897876,
+            1.2240462890316883
+          ]
+        },
+        "rad-large-pages": {
+          "eligible": true,
+          "validated_rounds": 8,
+          "median_seconds": 2.3887158499856014,
+          "mean_seconds": 2.3891859999930602,
+          "min_seconds": 2.376001199998427,
+          "max_seconds": 2.403461799985962,
+          "sample_stdev_seconds": 0.009445588219628348,
+          "paired_competitor_over_bald": 1.1987146126026598,
+          "paired_ratio_bootstrap_95_percent": [
+            1.194945359382387,
+            1.212182921979473
+          ]
+        },
+        "lld": {
+          "eligible": true,
+          "validated_rounds": 8,
+          "median_seconds": 3.3955895499966573,
+          "mean_seconds": 3.3940962125016085,
+          "min_seconds": 3.368868800025666,
+          "max_seconds": 3.4130640999937896,
+          "sample_stdev_seconds": 0.015052199777341511,
+          "paired_competitor_over_bald": 1.706743407838343,
+          "paired_ratio_bootstrap_95_percent": [
+            1.6992319683713664,
+            1.7232996405526788
+          ]
+        }
+      },
+      "fastest_rad_configuration_by_median": "rad-large-pages",
+      "bald_median_time_reduction_percent": 16.596626592843744,
+      "ratio_of_medians_rad_over_bald": 1.1989922699148245,
+      "bald_faster_pairs_than_fastest_rad": 8,
+      "measured_seconds": {
+        "bald": [
+          2.0075263000035193,
+          1.953064400004223,
+          1.9882588000036776,
+          2.004996100004064,
+          2.0021832000056747,
+          1.9962803999951575,
+          1.960101200005738,
+          1.9729296999867074
+        ],
+        "rad": [
+          2.392790400015656,
+          2.4200957999855746,
+          2.403093400003854,
+          2.406701699976111,
+          2.4131440999917686,
+          2.419629600015469,
+          2.399254599993583,
+          2.4068803999980446
+        ],
+        "rad-large-pages": [
+          2.403461799985962,
+          2.3913300999847706,
+          2.386101599986432,
+          2.395393199985847,
+          2.397280300006969,
+          2.385446000000229,
+          2.376001199998427,
+          2.378473799995845
+        ],
+        "lld": [
+          3.3952962000039406,
+          3.368868800025666,
+          3.4080652999982703,
+          3.4130640999937896,
+          3.402173699985724,
+          3.3933273000002373,
+          3.395882899989374,
+          3.3760914000158664
+        ]
+      },
+      "warmup_seconds": {
+        "rad": 2.4010199999902397,
+        "rad-large-pages": 2.349966499983566,
+        "lld": 3.38987219997216,
+        "bald": 1.9542163999867626
+      },
+      "all_outputs_natively_validated_and_rehashed": true,
+      "source": {
+        "url": "https://projects.blender.org/blender/blender.git",
+        "tag": "v4.5.3",
+        "revision": "67807e1800cc48cc7bff3c793525e1179a4d64ca",
+        "windows_dependencies": "a5426d2cc41dddeaea3dfa150c24798e02f757fc",
+        "directory": "D:\\bald-workloads\\blender",
+        "build_command": [
+          "D:\\bald-workloads\\python\\Scripts\\cmake.exe",
+          "--build",
+          "D:\\bald-workloads\\blender-build",
+          "--target",
+          "install",
+          "-j",
+          "24",
+          "--",
+          "-d",
+          "keeprsp"
+        ]
+      }
+    },
+    "chromium": {
+      "input_content_sha256": "be9b97d10101ba8b6d9b6bd5d11a7aa78fe7573fa833e254274ede5460d9f29e",
+      "summary": {
+        "bald": {
+          "eligible": true,
+          "validated_rounds": 8,
+          "median_seconds": 16.023483850003686,
+          "mean_seconds": 16.09824286249932,
+          "min_seconds": 15.884101000003284,
+          "max_seconds": 16.494618400000036,
+          "sample_stdev_seconds": 0.1922299154750035
+        },
+        "rad": {
+          "eligible": true,
+          "validated_rounds": 8,
+          "median_seconds": 30.052419200001168,
+          "mean_seconds": 30.037756587502372,
+          "min_seconds": 29.81348959999741,
+          "max_seconds": 30.199059500009753,
+          "sample_stdev_seconds": 0.11170895177486347,
+          "paired_competitor_over_bald": 1.8676795941827498,
+          "paired_ratio_bootstrap_95_percent": [
+            1.8534339011805827,
+            1.8869675663051741
+          ]
+        },
+        "rad-large-pages": {
+          "eligible": true,
+          "validated_rounds": 8,
+          "median_seconds": 28.294699000005494,
+          "mean_seconds": 28.26672108749699,
+          "min_seconds": 28.12045359998592,
+          "max_seconds": 28.493434000003617,
+          "sample_stdev_seconds": 0.12226746034095733,
+          "paired_competitor_over_bald": 1.7561157532709395,
+          "paired_ratio_bootstrap_95_percent": [
+            1.7533371186673383,
+            1.7706787971211029
+          ]
+        },
+        "lld": {
+          "eligible": true,
+          "validated_rounds": 8,
+          "median_seconds": 23.91258875001222,
+          "mean_seconds": 23.934532974999456,
+          "min_seconds": 23.69006150000496,
+          "max_seconds": 24.15682309999829,
+          "sample_stdev_seconds": 0.1691637174242564,
+          "paired_competitor_over_bald": 1.4924604049550223,
+          "paired_ratio_bootstrap_95_percent": [
+            1.461735315552679,
+            1.5085720668376725
+          ]
+        }
+      },
+      "fastest_rad_configuration_by_median": "rad-large-pages",
+      "bald_median_time_reduction_percent": 43.36930797531872,
+      "ratio_of_medians_rad_over_bald": 1.7658269116050556,
+      "bald_faster_pairs_than_fastest_rad": 8,
+      "measured_seconds": {
+        "bald": [
+          15.884101000003284,
+          16.004016199993202,
+          16.03439270000672,
+          16.115540700004203,
+          16.250972899986664,
+          16.494618400000036,
+          15.989725999999791,
+          16.012575000000652
+        ],
+        "rad": [
+          30.05453180000768,
+          30.199059500009753,
+          29.98395259998506,
+          30.06163550002384,
+          30.12010410000221,
+          30.050306599994656,
+          29.81348959999741,
+          30.01897299999837
+        ],
+        "rad-large-pages": [
+          28.306192499992903,
+          28.18750270002056,
+          28.12045359998592,
+          28.296544100012397,
+          28.493434000003617,
+          28.29285389999859,
+          28.312668799975654,
+          28.124119099986274
+        ],
+        "lld": [
+          24.060152099991683,
+          23.86777459998848,
+          23.948315500019817,
+          24.15682309999829,
+          23.754621000000043,
+          23.69006150000496,
+          24.121653999987757,
+          23.87686200000462
+        ]
+      },
+      "warmup_seconds": {
+        "rad": 29.90212710000924,
+        "rad-large-pages": 28.212255699996604,
+        "lld": 23.967674399988027,
+        "bald": 16.5949373000185
+      },
+      "all_outputs_natively_validated_and_rehashed": true,
+      "validation_context": {
+        "schema": 2,
+        "input_inventory_sha256": "418bd7edddafa1600ad8b061712bc7e5c9637332127ead1ba5b71b0381ea4cb5",
+        "command_sha256": "c9ac08ee8a5580a8f704898c7b0fa97cd056a37ebfb34b6af8d7ca4b2f87eb5d",
+        "response_sha256": "cece2930de97f3d0f557f1e042f617c792c1d71003c8e20b1872edf46a0673df",
+        "chromium_revision": "775573f259685e606bca03d8e1fea309ec1c9f58",
+        "runtime_content_sha256": "66488ef7559ded4cb3fd7b3c6ff8f03e00663e4bc2eff36bd6ae83427935b2d6",
+        "launcher_pdb_sha256": "c9da63c8b4417ec27b833dd1de3598621e05676133dc8d92a8943d0341c8b4aa",
+        "source_breakpoint_sha256": "9bca15fa0892300b0696f4fab3d4d6559bd62abaab746be00512a674fc2a1d43",
+        "probe_content_sha256": "f87140946c29240039aaff9a586e80266ada0ebdc42ac624410d688a92b159e3",
+        "harness_content_sha256": "a246c3e7138aa21f456d7332c6220d24addf0a7d9a7ddb98b3803f1d1759e8e1",
+        "debugger_content_sha256": "ec8538a19ab59cbfd783fd873b4046457b237f86c68effd52404f829c94b3109",
+        "host": "CHERRY-WIN",
+        "windows_version": "Microsoft Windows [Version 10.0.26100.32230]"
+      }
+    }
+  }
+}

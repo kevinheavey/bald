@@ -1,0 +1,125 @@
+#< CLIXML
+From C:\Users\Administrator\archive-retained-fix.bundle
+ * branch              HEAD       -> FETCH_HEAD
+Updating d019187d..11a8d900
+Fast-forward
+ crates/bald-pe-driver/src/lib.rs                   |  54 +-------
+ crates/bald/tests/pe/archives_comdat.rs            |  14 +-
+ scripts/results/windows-2026-09-07/.gitattributes  |   4 +
+ .../archive-resolution-candidate.md                |  30 ++++
+ .../archive-resolution-clippy.log                  |   2 +
+ .../archive-resolution-compress-retained.py        |  40 ++++++
+ .../archive-resolution-driver-tests.log            |  16 +++
+ .../archive-resolution-linux-pe.log                | 153 +++++++++++++++++++++
+ .../archive-resolution-native-run.ps1              |  24 ++++
+ .../archive-resolution-paired-diagnostic.py        |  60 ++++++++
+ 10 files changed, 335 insertions(+), 62 deletions(-)
+ create mode 100644 scripts/results/windows-2026-09-07/.gitattributes
+ create mode 100644 scripts/results/windows-2026-09-07/archive-resolution-candidate.md
+ create mode 100644 scripts/results/windows-2026-09-07/archive-resolution-clippy.log
+ create mode 100644 scripts/results/windows-2026-09-07/archive-resolution-compress-retained.py
+ create mode 100644 scripts/results/windows-2026-09-07/archive-resolution-driver-tests.log
+ create mode 100644 scripts/results/windows-2026-09-07/archive-resolution-linux-pe.log
+ create mode 100644 scripts/results/windows-2026-09-07/archive-resolution-native-run.ps1
+ create mode 100644 scripts/results/windows-2026-09-07/archive-resolution-paired-diagnostic.py
+    Checking rustc-hash v2.1.3
+    Checking either v1.16.0
+    Checking allocator-api2 v0.2.21
+    Checking windows-link v0.2.1
+    Checking cfg-if v1.0.4
+    Checking memchr v2.8.3
+    Checking bald-id v0.1.0 (C:\src\bald-perf\crates\bald-id)
+    Checking bald-arithmetic v0.1.0 (C:\src\bald-perf\crates\bald-arithmetic)
+    Checking foldhash v0.1.5
+    Checking equivalent v1.0.2
+    Checking memmap2 v0.9.11
+    Checking bald-parallel-write v0.1.0 (C:\src\bald-perf\crates\bald-parallel-write)
+    Checking twox-hash v2.1.2
+    Checking bald-output-field v0.1.0 (C:\src\bald-perf\crates\bald-output-field)
+    Checking bald-env v0.1.0 (C:\src\bald-perf\crates\bald-env)
+    Checking bald-performance-policy v0.1.0 (C:\src\bald-perf\crates\bald-performance-policy)
+    Checking once_cell v1.21.4
+    Checking bald-args-common v0.1.0 (C:\src\bald-perf\crates\bald-args-common)
+    Checking fastrand v2.4.1
+    Checking bald-args-pe v0.1.0 (C:\src\bald-perf\crates\bald-args-pe)
+    Checking anyhow v1.0.103
+    Checking crossbeam-utils v0.8.22
+    Checking libc v0.2.186
+    Checking bytemuck v1.25.1
+    Checking getrandom v0.4.3
+    Checking windows-sys v0.61.2
+    Checking bald-pe-write-types v0.1.0 (C:\src\bald-perf\crates\bald-pe-write-types)
+    Checking bald-macho-ids v0.1.0 (C:\src\bald-perf\crates\bald-macho-ids)
+    Checking bald-error v0.1.0 (C:\src\bald-perf\crates\bald-error)
+    Checking bald-macho-lto v0.1.0 (C:\src\bald-perf\crates\bald-macho-lto)
+    Checking bald-archive-extract v0.1.0 (C:\src\bald-perf\crates\bald-archive-extract)
+    Checking bald-binary-read v0.1.0 (C:\src\bald-perf\crates\bald-binary-read)
+    Checking bald-elf-abi v0.1.0 (C:\src\bald-perf\crates\bald-elf-abi)
+    Checking bald-elf v0.1.0 (C:\src\bald-perf\crates\bald-elf)
+    Checking bald-macho v0.1.0 (C:\src\bald-perf\crates\bald-macho)
+    Checking hashbrown v0.15.5
+    Checking bald-pe-import v0.1.0 (C:\src\bald-perf\crates\bald-pe-import)
+    Checking bald-pe-export v0.1.0 (C:\src\bald-perf\crates\bald-pe-export)
+    Checking bald-pe-definition v0.1.0 (C:\src\bald-perf\crates\bald-pe-definition)
+    Checking crossbeam-epoch v0.9.20
+    Checking bald-coff-archive v0.1.0 (C:\src\bald-perf\crates\bald-coff-archive)
+    Checking bald-macho-fat v0.1.0 (C:\src\bald-perf\crates\bald-macho-fat)
+    Checking bald-coff v0.1.0 (C:\src\bald-perf\crates\bald-coff)
+    Checking bald-macho-input v0.1.0 (C:\src\bald-perf\crates\bald-macho-input)
+    Checking crossbeam-deque v0.8.7
+    Checking rayon-core v1.13.0 (C:\src\bald-perf\third-party\rayon-core)
+    Checking bald-pe-implib v0.1.0 (C:\src\bald-perf\crates\bald-pe-implib)
+    Checking rayon v1.12.0
+    Checking bald-input-name v0.1.0 (C:\src\bald-perf\crates\bald-input-name)
+    Checking tempfile v3.27.0
+    Checking bald-input-cache-io v0.1.0 (C:\src\bald-perf\crates\bald-input-cache-io)
+    Checking bald-input-storage v0.1.0 (C:\src\bald-perf\crates\bald-input-storage)
+    Checking bald-pe-write-plan v0.1.0 (C:\src\bald-perf\crates\bald-pe-write-plan)
+    Checking bald-output-io v0.1.0 (C:\src\bald-perf\crates\bald-output-io)
+    Checking bald-pe-pdb v0.1.0 (C:\src\bald-perf\crates\bald-pe-pdb)
+    Checking bald-dynamic v0.1.0 (C:\src\bald-perf\crates\bald-dynamic)
+    Checking bald-timing v0.1.0 (C:\src\bald-perf\crates\bald-timing)
+    Checking bald-pe-write-sections v0.1.0 (C:\src\bald-perf\crates\bald-pe-write-sections)
+    Checking bald-pe-write-reloc v0.1.0 (C:\src\bald-perf\crates\bald-pe-write-reloc)
+    Checking bald-pe-write-headers v0.1.0 (C:\src\bald-perf\crates\bald-pe-write-headers)
+    Checking bald-input-types v0.1.0 (C:\src\bald-perf\crates\bald-input-types)
+    Checking bald-input-cache-types v0.1.0 (C:\src\bald-perf\crates\bald-input-cache-types)
+    Checking bald-input-cache-format v0.1.0 (C:\src\bald-perf\crates\bald-input-cache-format)
+    Checking bald-pe-write-prepare v0.1.0 (C:\src\bald-perf\crates\bald-pe-write-prepare)
+    Checking bald-pe-write-debug v0.1.0 (C:\src\bald-perf\crates\bald-pe-write-debug)
+    Checking bald-input-cache-state v0.1.0 (C:\src\bald-perf\crates\bald-input-cache-state)
+    Checking bald-pe-write-link v0.1.0 (C:\src\bald-perf\crates\bald-pe-write-link)
+    Checking bald-input-load v0.1.0 (C:\src\bald-perf\crates\bald-input-load)
+    Checking bald-input-archive v0.1.0 (C:\src\bald-perf\crates\bald-input-archive)
+    Checking bald-input-format v0.1.0 (C:\src\bald-perf\crates\bald-input-format)
+    Checking bald-pe-driver v0.1.0 (C:\src\bald-perf\crates\bald-pe-driver)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 3.08s
+   Compiling bald-pe-driver v0.1.0 (C:\src\bald-perf\crates\bald-pe-driver)
+   Compiling bald v0.1.0 (C:\src\bald-perf\crates\bald)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.36s
+     Running tests\pe\archives_comdat.rs (target\debug\deps\pe_archives_comdat-f4a04b7bb7a1f3a7.exe)
+
+running 19 tests
+test defaultlib_eager_objects_are_loaded_once_and_report_duplicates ... ok
+test nonadjacent_static_comdat_leaders_remain_object_local ... ok
+test comdat_sections_are_deduplicated ... ok
+test defaultlib_reuses_an_explicit_archive_outside_the_search_path ... ok
+test import_free_images_omit_import_sections_and_directories ... ok
+test include_directive_keeps_an_unreferenced_import ... ok
+test exception_directory_is_registered_and_sorted ... ok
+test archive_entry_symbol_is_pulled_without_an_eager_reference ... ok
+test archive_prefetch_ignores_unused_malformed_members_but_rejects_selected_ones ... ok
+test static_archive_members_are_pulled_lazily ... ok
+test repeated_archives_preserve_first_definitions_and_pdb_bytes ... ok
+test explicit_rtti_comdat_key_wins_over_an_unwind_section_suffix ... ok
+test include_directives_force_transitive_archive_members ... ok
+test defaultlib_primary_definition_replaces_a_previous_fallback ... ok
+test bigobj_archive_and_wide_associative_comdat_sections_link ... ok
+test largest_comdat_and_associates_are_order_independent ... ok
+test comdat_selection_constraints_match_lld ... ok
+test infer_wide_crt_startup_before_archive_extraction ... ok
+test parallel_comdat_and_reachability_match_serial_on_a_large_cyclic_graph ... ok
+
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.56s
+
+<Objs Version="1.1.0.1" xmlns="http://schemas.microsoft.com/powershell/2004/04"><Obj S="progress" RefId="0"><TN RefId="0"><T>System.Management.Automation.PSCustomObject</T><T>System.Object</T></TN><MS><I64 N="SourceId">1</I64><PR N="Record"><AV>Preparing modules for first use.</AV><AI>0</AI><Nil /><PI>-1</PI><PC>-1</PC><T>Completed</T><SR>-1</SR><SD> </SD></PR></MS></Obj></Objs>

@@ -1,0 +1,215 @@
+diff --git a/crates/bald-bumpalloc/src/lib.rs b/crates/bald-bumpalloc/src/lib.rs
+index 616ce208..838c1164 100644
+--- a/crates/bald-bumpalloc/src/lib.rs
++++ b/crates/bald-bumpalloc/src/lib.rs
+@@ -521,6 +521,66 @@ fn try_large_pages(size: usize, minimum: usize) -> *mut u8 {
+     allocate_large_pages(std::ptr::null(), rounded).cast()
+ }
+ 
++// Later PE/PDB phases often need the same multi-megabyte arrays that earlier
++// phases just released. Retain a bounded set across workers instead of paying
++// for another physical allocation (or demand-zero faults after backoff).
++#[cfg(windows)]
++const VIRTUAL_CACHE_CLASSES: usize = 32;
++#[cfg(windows)]
++const VIRTUAL_CACHE_LIMIT: usize = 128 << 20;
++#[cfg(windows)]
++struct VirtualCache {
++    heads: [usize; VIRTUAL_CACHE_CLASSES],
++    bytes: usize,
++}
++#[cfg(windows)]
++static VIRTUAL_CACHE: std::sync::Mutex<VirtualCache> = std::sync::Mutex::new(VirtualCache {
++    heads: [0; VIRTUAL_CACHE_CLASSES],
++    bytes: 0,
++});
++
++#[cfg(windows)]
++fn virtual_cache_class(size: usize) -> Option<usize> {
++    if (SYS_BIG..=CHUNK * VIRTUAL_CACHE_CLASSES).contains(&size) {
++        Some(size.div_ceil(CHUNK) - 1)
++    } else {
++        None
++    }
++}
++
++#[cfg(windows)]
++fn pop_virtual(class: usize) -> *mut u8 {
++    let mut cache = VIRTUAL_CACHE
++        .lock()
++        .unwrap_or_else(std::sync::PoisonError::into_inner);
++    let address = cache.heads[class];
++    if address != 0 {
++        // SAFETY: the mutex exclusively owns these freed reservations. Every
++        // reservation covers the entire class, including its intrusive link.
++        cache.heads[class] = unsafe { *(address as *const usize) };
++        cache.bytes -= (class + 1) * CHUNK;
++    }
++    address as *mut u8
++}
++
++#[cfg(windows)]
++unsafe fn push_virtual(class: usize, ptr: *mut u8) -> bool {
++    let mut cache = VIRTUAL_CACHE
++        .lock()
++        .unwrap_or_else(std::sync::PoisonError::into_inner);
++    let bytes = (class + 1) * CHUNK;
++    if bytes > VIRTUAL_CACHE_LIMIT - cache.bytes {
++        return false;
++    }
++    // SAFETY: caller transfers an exclusive reservation covering this class.
++    unsafe {
++        *(ptr as *mut usize) = cache.heads[class];
++    }
++    cache.heads[class] = ptr as usize;
++    cache.bytes += bytes;
++    true
++}
++
+ /// Large Windows buffers have independent page reservations. This avoids NT
+ /// heap serialization when parallel link phases allocate/free large arrays,
+ /// and uses the OS zero-page guarantee for alloc_zeroed without a second fill.
+@@ -533,11 +593,26 @@ unsafe fn outside_alloc(layout: Layout, zeroed: bool) -> *mut u8 {
+         use windows_sys::Win32::System::Memory::{
+             MEM_COMMIT, MEM_RESERVE, PAGE_READWRITE, VirtualAlloc,
+         };
++        let mut size = layout.size();
++        if let Some(class) = virtual_cache_class(size) {
++            let recycled = pop_virtual(class);
++            if !recycled.is_null() {
++                if zeroed {
++                    unsafe {
++                        std::ptr::write_bytes(recycled, 0, size);
++                    }
++                }
++                return recycled;
++            }
++            // Round both ordinary and large-page reservations identically so
++            // the layout always proves the cached block's minimum extent.
++            size = (class + 1) * CHUNK;
++        }
+         static LARGE_PAGES_FAILED: std::sync::atomic::AtomicBool =
+             std::sync::atomic::AtomicBool::new(false);
+         if !LARGE_PAGES_FAILED.load(Ordering::Relaxed) {
+             let minimum = large_page_minimum();
+-            let large = try_large_pages(layout.size(), minimum);
++            let large = try_large_pages(size, minimum);
+             if !large.is_null() {
+                 return large;
+             }
+@@ -548,7 +623,7 @@ unsafe fn outside_alloc(layout: Layout, zeroed: bool) -> *mut u8 {
+         return unsafe {
+             VirtualAlloc(
+                 std::ptr::null(),
+-                layout.size(),
++                size,
+                 MEM_RESERVE | MEM_COMMIT,
+                 PAGE_READWRITE,
+             )
+@@ -569,6 +644,11 @@ unsafe fn outside_dealloc(ptr: *mut u8, layout: Layout) {
+     #[cfg(windows)]
+     if virtual_layout(layout) {
+         use windows_sys::Win32::System::Memory::{MEM_RELEASE, VirtualFree};
++        if let Some(class) = virtual_cache_class(layout.size())
++            && unsafe { push_virtual(class, ptr) }
++        {
++            return;
++        }
+         unsafe {
+             VirtualFree(ptr.cast(), 0, MEM_RELEASE);
+         }
+@@ -584,6 +664,13 @@ unsafe fn outside_realloc(ptr: *mut u8, layout: Layout, new_size: usize) -> *mut
+     #[cfg(windows)]
+     {
+         let new_layout = unsafe { Layout::from_size_align_unchecked(new_size, layout.align()) };
++        if virtual_layout(layout)
++            && virtual_layout(new_layout)
++            && let Some(class) = virtual_cache_class(layout.size())
++            && virtual_cache_class(new_size) == Some(class)
++        {
++            return ptr;
++        }
+         if virtual_layout(layout) || virtual_layout(new_layout) {
+             let next = unsafe { outside_alloc(new_layout, false) };
+             if !next.is_null() {
+@@ -923,6 +1010,80 @@ mod tests {
+         sparse_arena_does_not_claim_or_overwrite_foreign_mappings();
+     }
+ 
++    #[cfg(windows)]
++    #[test]
++    fn virtual_buffers_reuse_across_workers_and_backoff() {
++        const CHILD: &str = "BALD_TEST_VIRTUAL_CACHE_CHILD";
++        if std::env::var_os(CHILD).is_none() {
++            let status = std::process::Command::new(std::env::current_exe().unwrap())
++                .args([
++                    "--exact",
++                    "tests::virtual_buffers_reuse_across_workers_and_backoff",
++                ])
++                .env(CHILD, "1")
++                .status()
++                .unwrap();
++            assert!(status.success());
++            return;
++        }
++        // The child isolates cache contents and the irreversible backoff from
++        // other allocator tests. Exercise both ordinary and privileged runs.
++        let layout = Layout::from_size_align(CHUNK + 117, PAGE).unwrap();
++        let address = std::thread::spawn(move || unsafe {
++            let ptr = Bump.alloc(layout);
++            assert!(!ptr.is_null());
++            std::ptr::write_bytes(ptr, 0xa5, layout.size());
++            ptr as usize
++        })
++        .join()
++        .unwrap();
++        let larger = Layout::from_size_align(CHUNK * 2 - 1, PAGE).unwrap();
++        unsafe {
++            let grown = Bump.realloc(address as *mut u8, layout, larger.size());
++            assert_eq!(grown as usize, address);
++            assert!(
++                std::slice::from_raw_parts(grown, layout.size())
++                    .iter()
++                    .all(|&v| v == 0xa5)
++            );
++            std::ptr::write_bytes(grown, 0xa7, larger.size());
++            Bump.dealloc(grown, larger);
++        }
++        LARGE_PAGES_SLOW.store(true, Ordering::Relaxed);
++        std::thread::spawn(move || unsafe {
++            let ptr = Bump.alloc_zeroed(larger);
++            assert_eq!(ptr as usize, address);
++            assert!(
++                std::slice::from_raw_parts(ptr, larger.size())
++                    .iter()
++                    .all(|&v| v == 0)
++            );
++            let next_size = CHUNK * 2 + 1;
++            let next = Bump.realloc(ptr, larger, next_size);
++            assert!(!next.is_null());
++            assert_ne!(next, ptr);
++            assert!(
++                std::slice::from_raw_parts(next, larger.size())
++                    .iter()
++                    .all(|&v| v == 0)
++            );
++            Bump.dealloc(next, Layout::from_size_align(next_size, PAGE).unwrap());
++        })
++        .join()
++        .unwrap();
++        // The retained extent is bounded even if many large arrays die at once.
++        let large = Layout::from_size_align(CHUNK * VIRTUAL_CACHE_CLASSES, PAGE).unwrap();
++        let pointers = [(); 3].map(|()| unsafe { Bump.alloc(large) });
++        for ptr in pointers {
++            assert!(!ptr.is_null());
++            unsafe {
++                Bump.dealloc(ptr, large);
++            }
++        }
++        assert!(VIRTUAL_CACHE.lock().unwrap().bytes <= VIRTUAL_CACHE_LIMIT);
++        assert_eq!(virtual_cache_class(large.size() + 1), None);
++    }
++
+     #[test]
+     fn classes_round_trip() {
+         for size in 1..=SYS_BIG - 1 {

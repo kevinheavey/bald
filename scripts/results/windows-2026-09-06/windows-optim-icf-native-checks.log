@@ -1,0 +1,687 @@
+#< CLIXML
+Preparing worktree (detached HEAD 92bbb94d)
+HEAD is now at 92bbb94d Retain every validated Chromium benchmark sample
+From C:\Users\Administrator\icf-pruned-source.bundle
+ * branch              HEAD       -> FETCH_HEAD
+Updating 92bbb94d..9117bbb4
+Fast-forward
+ crates/bald-pe-write-sections/src/icf.rs | 180 ++++++++++++++++++-------------
+ crates/bald/tests/pe/icf.rs              |  51 +++++++++
+ scripts/bench-chromium-windows.py        |   4 +
+ scripts/test-bench-chromium-windows.py   |  11 ++
+ 4 files changed, 172 insertions(+), 74 deletions(-)
+   Compiling proc-macro2 v1.0.106
+   Compiling unicode-ident v1.0.24
+   Compiling quote v1.0.46
+   Compiling anyhow v1.0.103
+   Compiling crossbeam-utils v0.8.22
+   Compiling crossbeam-epoch v0.9.20
+   Compiling crossbeam-deque v0.8.7
+    Checking rustc-hash v2.1.3
+   Compiling rayon-core v1.13.0 (C:\src\bald-perf-icf\third-party\rayon-core)
+    Checking memchr v2.8.3
+    Checking bald-id v0.1.0 (C:\src\bald-perf-icf\crates\bald-id)
+    Checking equivalent v1.0.2
+    Checking either v1.16.0
+    Checking bald-arithmetic v0.1.0 (C:\src\bald-perf-icf\crates\bald-arithmetic)
+    Checking foldhash v0.1.5
+    Checking allocator-api2 v0.2.21
+    Checking twox-hash v2.1.2
+    Checking bald-parallel-write v0.1.0 (C:\src\bald-perf-icf\crates\bald-parallel-write)
+    Checking bald-pe-write-types v0.1.0 (C:\src\bald-perf-icf\crates\bald-pe-write-types)
+    Checking hashbrown v0.15.5
+    Checking bald-error v0.1.0 (C:\src\bald-perf-icf\crates\bald-error)
+    Checking bald-pe-import v0.1.0 (C:\src\bald-perf-icf\crates\bald-pe-import)
+   Compiling syn v2.0.118
+    Checking rayon v1.12.0
+   Compiling bytemuck_derive v1.11.0
+    Checking bytemuck v1.25.1
+    Checking bald-binary-read v0.1.0 (C:\src\bald-perf-icf\crates\bald-binary-read)
+    Checking bald-coff-archive v0.1.0 (C:\src\bald-perf-icf\crates\bald-coff-archive)
+    Checking bald-coff v0.1.0 (C:\src\bald-perf-icf\crates\bald-coff)
+    Checking bald-pe-write-plan v0.1.0 (C:\src\bald-perf-icf\crates\bald-pe-write-plan)
+    Checking bald-pe-write-sections v0.1.0 (C:\src\bald-perf-icf\crates\bald-pe-write-sections)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 4.43s
+   Compiling proc-macro2 v1.0.106
+   Compiling unicode-ident v1.0.24
+   Compiling quote v1.0.46
+   Compiling crossbeam-utils v0.8.22
+   Compiling anyhow v1.0.103
+   Compiling crossbeam-epoch v0.9.20
+   Compiling crossbeam-deque v0.8.7
+   Compiling rayon-core v1.13.0 (C:\src\bald-perf-icf\third-party\rayon-core)
+   Compiling rustc-hash v2.1.3
+   Compiling bald-id v0.1.0 (C:\src\bald-perf-icf\crates\bald-id)
+   Compiling memchr v2.8.3
+   Compiling equivalent v1.0.2
+   Compiling either v1.16.0
+   Compiling allocator-api2 v0.2.21
+   Compiling bald-arithmetic v0.1.0 (C:\src\bald-perf-icf\crates\bald-arithmetic)
+   Compiling foldhash v0.1.5
+   Compiling twox-hash v2.1.2
+   Compiling bald-parallel-write v0.1.0 (C:\src\bald-perf-icf\crates\bald-parallel-write)
+   Compiling bald-pe-write-types v0.1.0 (C:\src\bald-perf-icf\crates\bald-pe-write-types)
+   Compiling hashbrown v0.15.5
+   Compiling bald-error v0.1.0 (C:\src\bald-perf-icf\crates\bald-error)
+   Compiling bald-pe-import v0.1.0 (C:\src\bald-perf-icf\crates\bald-pe-import)
+   Compiling syn v2.0.118
+   Compiling rayon v1.12.0
+   Compiling bytemuck_derive v1.11.0
+   Compiling bytemuck v1.25.1
+   Compiling bald-binary-read v0.1.0 (C:\src\bald-perf-icf\crates\bald-binary-read)
+   Compiling bald-coff-archive v0.1.0 (C:\src\bald-perf-icf\crates\bald-coff-archive)
+   Compiling bald-coff v0.1.0 (C:\src\bald-perf-icf\crates\bald-coff)
+   Compiling bald-pe-write-plan v0.1.0 (C:\src\bald-perf-icf\crates\bald-pe-write-plan)
+   Compiling bald-pe-write-sections v0.1.0 (C:\src\bald-perf-icf\crates\bald-pe-write-sections)
+    Finished `ci-test` profile [optimized + debuginfo] target(s) in 9.80s
+     Running unittests src\lib.rs (target\ci-test\deps\bald_pe_write_sections-c86766a72c97335b.exe)
+
+running 7 tests
+test icf::tests::dependency_worklist_reactivates_classes_after_delayed_splits ... ok
+test gc::tests::alias_roots_follow_resolution_precedence_and_terminate_cycles ... ok
+test icf::tests::hash_collisions_do_not_fold_unequal_sections ... ok
+test icf::tests::sharded_partition_preserves_exact_classes_under_hash_collisions ... ok
+test tests::radix_order_matches_stable_comparison_sort ... ok
+test icf::tests::singleton_pruning_matches_full_refinement_with_cycles_and_collisions ... ok
+test icf::tests::sharded_worklist_matches_full_graph_refinement ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+   Doc-tests bald_pe_write_sections
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Compiling cfg-if v1.0.4
+   Compiling allocator-api2 v0.2.21
+   Compiling libc v0.2.186
+   Compiling windows-link v0.2.1
+   Compiling cpp_demangle v0.5.1
+   Compiling getrandom v0.4.3
+   Compiling bald-args-common v0.1.0 (C:\src\bald-perf-icf\crates\bald-args-common)
+   Compiling bald-performance-policy v0.1.0 (C:\src\bald-perf-icf\crates\bald-performance-policy)
+   Compiling bald-call-graph-types v0.1.0 (C:\src\bald-perf-icf\crates\bald-call-graph-types)
+   Compiling memmap2 v0.9.11
+   Compiling bald-env v0.1.0 (C:\src\bald-perf-icf\crates\bald-env)
+   Compiling bald-ragged-table v0.1.0 (C:\src\bald-perf-icf\crates\bald-ragged-table)
+   Compiling twox-hash v2.1.2
+   Compiling bald-args-diagnostics v0.1.0 (C:\src\bald-perf-icf\crates\bald-args-diagnostics)
+   Compiling adler2 v2.0.1
+   Compiling bald-output-field v0.1.0 (C:\src\bald-perf-icf\crates\bald-output-field)
+   Compiling bald-macho-ids v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-ids)
+   Compiling bald-args-macho v0.1.0 (C:\src\bald-perf-icf\crates\bald-args-macho)
+   Compiling bald-args-pe v0.1.0 (C:\src\bald-perf-icf\crates\bald-args-pe)
+   Compiling fastrand v2.4.1
+   Compiling once_cell v1.21.4
+   Compiling bald-pool-policy v0.1.0 (C:\src\bald-perf-icf\crates\bald-pool-policy)
+   Compiling bald-sha256 v0.1.0 (C:\src\bald-perf-icf\crates\bald-sha256)
+   Compiling bald-gcc-lto-policy v0.1.0 (C:\src\bald-perf-icf\crates\bald-gcc-lto-policy)
+   Compiling bald-elf-relr v0.1.0 (C:\src\bald-perf-icf\crates\bald-elf-relr)
+   Compiling bald-archive-extract v0.1.0 (C:\src\bald-perf-icf\crates\bald-archive-extract)
+   Compiling bald-process-lifetime v0.1.0 (C:\src\bald-perf-icf\crates\bald-process-lifetime)
+   Compiling bald-script-expr v0.1.0 (C:\src\bald-perf-icf\crates\bald-script-expr)
+   Compiling bald-pe-export v0.1.0 (C:\src\bald-perf-icf\crates\bald-pe-export)
+   Compiling bald-pe-definition v0.1.0 (C:\src\bald-perf-icf\crates\bald-pe-definition)
+   Compiling bald-elf v0.1.0 (C:\src\bald-perf-icf\crates\bald-elf)
+   Compiling bald-elf-abi v0.1.0 (C:\src\bald-perf-icf\crates\bald-elf-abi)
+   Compiling windows-sys v0.61.2
+   Compiling bald-eh-frame-read v0.1.0 (C:\src\bald-perf-icf\crates\bald-eh-frame-read)
+   Compiling bald-macho v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho)
+   Compiling miniz_oxide v0.9.1
+   Compiling bald-output-gdb-index v0.1.0 (C:\src\bald-perf-icf\crates\bald-output-gdb-index)
+   Compiling bald-pe-implib v0.1.0 (C:\src\bald-perf-icf\crates\bald-pe-implib)
+   Compiling bald-macho-chained v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-chained)
+   Compiling bald-elf-estimate v0.1.0 (C:\src\bald-perf-icf\crates\bald-elf-estimate)
+   Compiling ruzstd v0.8.3
+   Compiling bald-output-apply-util v0.1.0 (C:\src\bald-perf-icf\crates\bald-output-apply-util)
+   Compiling bald-output-apply-i386 v0.1.0 (C:\src\bald-perf-icf\crates\bald-output-apply-i386)
+   Compiling bald-output-apply-aarch64 v0.1.0 (C:\src\bald-perf-icf\crates\bald-output-apply-aarch64)
+   Compiling bald-output-debug-split v0.1.0 (C:\src\bald-perf-icf\crates\bald-output-debug-split)
+   Compiling bald-elf64-view v0.1.0 (C:\src\bald-perf-icf\crates\bald-elf64-view)
+   Compiling hashbrown v0.15.5
+   Compiling bald-macho-fat v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-fat)
+   Compiling bald-macho-unwind v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-unwind)
+   Compiling bald-macho-sign v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-sign)
+   Compiling bald-macho-dyld v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-dyld)
+   Compiling bald-pool-topology v0.1.0 (C:\src\bald-perf-icf\crates\bald-pool-topology)
+   Compiling bald-macho-input v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-input)
+   Compiling bald-macho-lto v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-lto)
+   Compiling bald-lto v0.1.0 (C:\src\bald-perf-icf\crates\bald-lto)
+   Compiling bald-gcc-lto-route v0.1.0 (C:\src\bald-perf-icf\crates\bald-gcc-lto-route)
+   Compiling bald-subprocess v0.1.0 (C:\src\bald-perf-icf\crates\bald-subprocess)
+   Compiling bald-response v0.1.0 (C:\src\bald-perf-icf\crates\bald-response)
+   Compiling bald-pool v0.1.0 (C:\src\bald-perf-icf\crates\bald-pool)
+   Compiling bald-macho-atoms v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-atoms)
+   Compiling bald-macho-debug v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-debug)
+   Compiling bald-macho-live v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-live)
+   Compiling bald-macho-icf v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-icf)
+   Compiling bald-pe-write-plan v0.1.0 (C:\src\bald-perf-icf\crates\bald-pe-write-plan)
+   Compiling bald-pe-pdb v0.1.0 (C:\src\bald-perf-icf\crates\bald-pe-pdb)
+   Compiling bald-pe-write-reloc v0.1.0 (C:\src\bald-perf-icf\crates\bald-pe-write-reloc)
+   Compiling bald-pe-write-sections v0.1.0 (C:\src\bald-perf-icf\crates\bald-pe-write-sections)
+   Compiling bald-pe-write-headers v0.1.0 (C:\src\bald-perf-icf\crates\bald-pe-write-headers)
+   Compiling bald-version-script v0.1.0 (C:\src\bald-perf-icf\crates\bald-version-script)
+   Compiling bald-macho-names v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-names)
+   Compiling bald-pe-write-debug v0.1.0 (C:\src\bald-perf-icf\crates\bald-pe-write-debug)
+   Compiling bald-macho-core v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-core)
+   Compiling bald-script-sections v0.1.0 (C:\src\bald-perf-icf\crates\bald-script-sections)
+   Compiling bald-pe-write-prepare v0.1.0 (C:\src\bald-perf-icf\crates\bald-pe-write-prepare)
+   Compiling bald-macho-reloc-target v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-reloc-target)
+   Compiling bald-macho-commands v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-commands)
+   Compiling bald-macho-map v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-map)
+   Compiling bald-macho-rel-support v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-rel-support)
+   Compiling bald-macho-prepare v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-prepare)
+   Compiling bald-macho-discover v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-discover)
+   Compiling bald-macho-layout v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-layout)
+   Compiling bald-macho-link-synthetics v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-link-synthetics)
+   Compiling bald-args-elf v0.1.0 (C:\src\bald-perf-icf\crates\bald-args-elf)
+   Compiling bald-script-types v0.1.0 (C:\src\bald-perf-icf\crates\bald-script-types)
+   Compiling bald-macho-reloc v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-reloc)
+   Compiling bald-args-state v0.1.0 (C:\src\bald-perf-icf\crates\bald-args-state)
+   Compiling bald-input-name v0.1.0 (C:\src\bald-perf-icf\crates\bald-input-name)
+   Compiling bald-output-io v0.1.0 (C:\src\bald-perf-icf\crates\bald-output-io)
+   Compiling bald-script-parse-state v0.1.0 (C:\src\bald-perf-icf\crates\bald-script-parse-state)
+   Compiling bald-input-storage v0.1.0 (C:\src\bald-perf-icf\crates\bald-input-storage)
+   Compiling bald-input-cache-io v0.1.0 (C:\src\bald-perf-icf\crates\bald-input-cache-io)
+   Compiling bald-script-parse-expr v0.1.0 (C:\src\bald-perf-icf\crates\bald-script-parse-expr)
+   Compiling bald-timing v0.1.0 (C:\src\bald-perf-icf\crates\bald-timing)
+   Compiling bald-dynamic v0.1.0 (C:\src\bald-perf-icf\crates\bald-dynamic)
+   Compiling bald-input-elf32 v0.1.0 (C:\src\bald-perf-icf\crates\bald-input-elf32)
+   Compiling tempfile v3.27.0
+   Compiling bald-script-parse-top v0.1.0 (C:\src\bald-perf-icf\crates\bald-script-parse-top)
+   Compiling bald-macho-link-util v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-link-util)
+   Compiling bald-input-types v0.1.0 (C:\src\bald-perf-icf\crates\bald-input-types)
+   Compiling bald-args-values v0.1.0 (C:\src\bald-perf-icf\crates\bald-args-values)
+   Compiling bald-layout-options v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-options)
+   Compiling bald-script-parse v0.1.0 (C:\src\bald-perf-icf\crates\bald-script-parse)
+   Compiling bald-macho-finish-dyld v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-finish-dyld)
+   Compiling bald-layout-merge-types v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-merge-types)
+   Compiling bald-input-cache-types v0.1.0 (C:\src\bald-perf-icf\crates\bald-input-cache-types)
+   Compiling bald-input-cache-format v0.1.0 (C:\src\bald-perf-icf\crates\bald-input-cache-format)
+   Compiling bald-resolve-types v0.1.0 (C:\src\bald-perf-icf\crates\bald-resolve-types)
+   Compiling bald-layout-script-types v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-script-types)
+   Compiling bald-input-cache-state v0.1.0 (C:\src\bald-perf-icf\crates\bald-input-cache-state)
+   Compiling bald-input-cache-fingerprint v0.1.0 (C:\src\bald-perf-icf\crates\bald-input-cache-fingerprint)
+   Compiling bald-layout-bin-merge-core v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-bin-merge-core)
+   Compiling bald-layout-types v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-types)
+   Compiling bald-layout-bin-names v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-bin-names)
+   Compiling bald-script v0.1.0 (C:\src\bald-perf-icf\crates\bald-script)
+   Compiling bald-input-scan v0.1.0 (C:\src\bald-perf-icf\crates\bald-input-scan)
+   Compiling bald-layout-dyn-common v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-dyn-common)
+   Compiling bald-args-script v0.1.0 (C:\src\bald-perf-icf\crates\bald-args-script)
+   Compiling bald-input-load v0.1.0 (C:\src\bald-perf-icf\crates\bald-input-load)
+   Compiling bald-route v0.1.0 (C:\src\bald-perf-icf\crates\bald-route)
+   Compiling bald-input-cache-store v0.1.0 (C:\src\bald-perf-icf\crates\bald-input-cache-store)
+   Compiling bald-reloc-scan v0.1.0 (C:\src\bald-perf-icf\crates\bald-reloc-scan)
+   Compiling bald-layout-bin-script v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-bin-script)
+   Compiling bald-input-cache-patch v0.1.0 (C:\src\bald-perf-icf\crates\bald-input-cache-patch)
+   Compiling bald-input-archive v0.1.0 (C:\src\bald-perf-icf\crates\bald-input-archive)
+   Compiling bald-layout-bin-merge-scan v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-bin-merge-scan)
+   Compiling bald-input-parse v0.1.0 (C:\src\bald-perf-icf\crates\bald-input-parse)
+   Compiling bald-reloc-scan-x86-64 v0.1.0 (C:\src\bald-perf-icf\crates\bald-reloc-scan-x86-64)
+   Compiling bald-output-apply-types v0.1.0 (C:\src\bald-perf-icf\crates\bald-output-apply-types)
+   Compiling bald-layout-script-state v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-script-state)
+   Compiling bald-output-patch-validate v0.1.0 (C:\src\bald-perf-icf\crates\bald-output-patch-validate)
+   Compiling bald-layout-dyn-select v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-dyn-select)
+   Compiling bald-fast-relink-plan v0.1.0 (C:\src\bald-perf-icf\crates\bald-fast-relink-plan)
+   Compiling bald-reloc v0.1.0 (C:\src\bald-perf-icf\crates\bald-reloc)
+   Compiling bald-output-patch v0.1.0 (C:\src\bald-perf-icf\crates\bald-output-patch)
+   Compiling bald-input-materialize v0.1.0 (C:\src\bald-perf-icf\crates\bald-input-materialize)
+   Compiling bald-layout-script-output v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-script-output)
+   Compiling bald-layout-script-order v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-script-order)
+   Compiling bald-layout-bin-classify v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-bin-classify)
+   Compiling bald-gc-pre v0.1.0 (C:\src\bald-perf-icf\crates\bald-gc-pre)
+   Compiling bald-layout-dyn-info v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-dyn-info)
+   Compiling bald-output-apply-riscv64 v0.1.0 (C:\src\bald-perf-icf\crates\bald-output-apply-riscv64)
+   Compiling bald-layout-bin-merge-dedup v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-bin-merge-dedup)
+   Compiling bald-output-apply-x86-64 v0.1.0 (C:\src\bald-perf-icf\crates\bald-output-apply-x86-64)
+   Compiling bald-input v0.1.0 (C:\src\bald-perf-icf\crates\bald-input)
+   Compiling bald-resolve-extract v0.1.0 (C:\src\bald-perf-icf\crates\bald-resolve-extract)
+   Compiling bald-output-apply v0.1.0 (C:\src\bald-perf-icf\crates\bald-output-apply)
+   Compiling bald-layout-script-walk v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-script-walk)
+   Compiling bald-layout-dyn-scan v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-dyn-scan)
+   Compiling bald-layout-assign-state v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-assign-state)
+   Compiling bald-layout-bin-types v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-bin-types)
+   Compiling bald-layout-assign-symbols v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-assign-symbols)
+   Compiling bald-eh-frame v0.1.0 (C:\src\bald-perf-icf\crates\bald-eh-frame)
+   Compiling bald-output-build v0.1.0 (C:\src\bald-perf-icf\crates\bald-output-build)
+   Compiling bald-layout-emit-relocs v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-emit-relocs)
+   Compiling bald-layout-script-pass v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-script-pass)
+   Compiling bald-link-lto v0.1.0 (C:\src\bald-perf-icf\crates\bald-link-lto)
+   Compiling bald-layout-dyn v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-dyn)
+   Compiling bald-output-synthetic v0.1.0 (C:\src\bald-perf-icf\crates\bald-output-synthetic)
+   Compiling bald-layout-assign-finish v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-assign-finish)
+   Compiling bald-layout-assign-sections v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-assign-sections)
+   Compiling bald-elf-reports v0.1.0 (C:\src\bald-perf-icf\crates\bald-elf-reports)
+   Compiling bald-layout-bin-core v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-bin-core)
+   Compiling bald-elf-driver-inputs v0.1.0 (C:\src\bald-perf-icf\crates\bald-elf-driver-inputs)
+   Compiling bald-layout-bin-merge-finish v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-bin-merge-finish)
+   Compiling bald-layout-assign-relocs v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-assign-relocs)
+   Compiling bald-output-dyn-meta v0.1.0 (C:\src\bald-perf-icf\crates\bald-output-dyn-meta)
+   Compiling bald-output-dyn-symbols v0.1.0 (C:\src\bald-perf-icf\crates\bald-output-dyn-symbols)
+   Compiling bald-layout-bin-order v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-bin-order)
+   Compiling bald-output-code-fill v0.1.0 (C:\src\bald-perf-icf\crates\bald-output-code-fill)
+   Compiling bald-output-plt v0.1.0 (C:\src\bald-perf-icf\crates\bald-output-plt)
+   Compiling bald-layout-bin-attrs v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-bin-attrs)
+   Compiling bald-macho-write v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-write)
+   Compiling bald-macho-unwind-write v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-unwind-write)
+   Compiling bald-macho-finish-emit v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-finish-emit)
+   Compiling bald-layout-bin v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-bin)
+   Compiling bald-macho-finish-relocate v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-finish-relocate)
+   Compiling bald-output-content v0.1.0 (C:\src\bald-perf-icf\crates\bald-output-content)
+   Compiling bald-output-dyn v0.1.0 (C:\src\bald-perf-icf\crates\bald-output-dyn)
+   Compiling bald-layout-assign v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-assign)
+   Compiling bald-elf-driver-state v0.1.0 (C:\src\bald-perf-icf\crates\bald-elf-driver-state)
+   Compiling bald-output-prepare v0.1.0 (C:\src\bald-perf-icf\crates\bald-output-prepare)
+   Compiling bald-output-apply-eh v0.1.0 (C:\src\bald-perf-icf\crates\bald-output-apply-eh)
+   Compiling bald-layout-veneer v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-veneer)
+   Compiling bald-output-rel-plan v0.1.0 (C:\src\bald-perf-icf\crates\bald-output-rel-plan)
+   Compiling bald-output-tail v0.1.0 (C:\src\bald-perf-icf\crates\bald-output-tail)
+   Compiling bald-fast-relink-commit v0.1.0 (C:\src\bald-perf-icf\crates\bald-fast-relink-commit)
+   Compiling bald-fast-relink-cache v0.1.0 (C:\src\bald-perf-icf\crates\bald-fast-relink-cache)
+   Compiling bald-layout-relax v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-relax)
+   Compiling bald-resolve-run v0.1.0 (C:\src\bald-perf-icf\crates\bald-resolve-run)
+   Compiling bald-layout v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout)
+   Compiling bald-output v0.1.0 (C:\src\bald-perf-icf\crates\bald-output)
+   Compiling bald-output-rel v0.1.0 (C:\src\bald-perf-icf\crates\bald-output-rel)
+   Compiling bald-fast-relink-probe v0.1.0 (C:\src\bald-perf-icf\crates\bald-fast-relink-probe)
+   Compiling bald-macho-finish v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-finish)
+   Compiling bald-elf-diagnostics v0.1.0 (C:\src\bald-perf-icf\crates\bald-elf-diagnostics)
+   Compiling bald-gc-why-live v0.1.0 (C:\src\bald-perf-icf\crates\bald-gc-why-live)
+   Compiling bald-macho-driver-load v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-driver-load)
+   Compiling bald-resolve-comdat v0.1.0 (C:\src\bald-perf-icf\crates\bald-resolve-comdat)
+   Compiling bald-gc-mark v0.1.0 (C:\src\bald-perf-icf\crates\bald-gc-mark)
+   Compiling bald-icf v0.1.0 (C:\src\bald-perf-icf\crates\bald-icf)
+   Compiling bald-elf-memory v0.1.0 (C:\src\bald-perf-icf\crates\bald-elf-memory)
+   Compiling bald-elf-link-options v0.1.0 (C:\src\bald-perf-icf\crates\bald-elf-link-options)
+   Compiling bald-elf-post v0.1.0 (C:\src\bald-perf-icf\crates\bald-elf-post)
+   Compiling bald-macho-rel-symbols v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-rel-symbols)
+   Compiling bald-macho-link v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-link)
+   Compiling bald-fast-relink v0.1.0 (C:\src\bald-perf-icf\crates\bald-fast-relink)
+   Compiling bald-elf-archive-prepare v0.1.0 (C:\src\bald-perf-icf\crates\bald-elf-archive-prepare)
+   Compiling bald-input-format v0.1.0 (C:\src\bald-perf-icf\crates\bald-input-format)
+   Compiling bald-macho-driver-dylibs v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-driver-dylibs)
+   Compiling bald-macho-rel v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-rel)
+   Compiling bald-elf-finish v0.1.0 (C:\src\bald-perf-icf\crates\bald-elf-finish)
+   Compiling bald-args-parse-a v0.1.0 (C:\src\bald-perf-icf\crates\bald-args-parse-a)
+   Compiling bald-args-parse-b v0.1.0 (C:\src\bald-perf-icf\crates\bald-args-parse-b)
+   Compiling bald-args-parse-c v0.1.0 (C:\src\bald-perf-icf\crates\bald-args-parse-c)
+   Compiling bald-pe-write-link v0.1.0 (C:\src\bald-perf-icf\crates\bald-pe-write-link)
+   Compiling bald-args-types v0.1.0 (C:\src\bald-perf-icf\crates\bald-args-types)
+   Compiling bald-macho-driver v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-driver)
+   Compiling bald-elf-driver v0.1.0 (C:\src\bald-perf-icf\crates\bald-elf-driver)
+   Compiling bald-reproduce v0.1.0 (C:\src\bald-perf-icf\crates\bald-reproduce)
+   Compiling bald-bumpalloc v0.1.0 (C:\src\bald-perf-icf\crates\bald-bumpalloc)
+   Compiling bald-args v0.1.0 (C:\src\bald-perf-icf\crates\bald-args)
+   Compiling bald-test-support v0.1.0 (C:\src\bald-perf-icf\crates\bald-test-support)
+   Compiling bald-pe-driver v0.1.0 (C:\src\bald-perf-icf\crates\bald-pe-driver)
+   Compiling bald v0.1.0 (C:\src\bald-perf-icf\crates\bald)
+    Finished `ci-test` profile [optimized + debuginfo] target(s) in 21.41s
+     Running tests\pe\symbols.rs (target\ci-test\deps\pe-d21f476e8ebfe759.exe)
+
+running 9 tests
+test malformed_archive_claim_cannot_repeat_across_fixpoint_rounds ... ok
+test common_symbols_are_allocated_not_undefined ... ok
+test conflicting_alternatenames_are_rejected ... ok
+test duplicate_external_definitions_are_rejected_unless_allowed ... ok
+test weak_external_uses_its_auxiliary_fallback ... ok
+test alternatename_can_resolve_to_an_import ... ok
+test fail_if_mismatch_checks_only_live_objects ... ok
+test alternatename_fallbacks_are_lazy_and_respect_precedence ... ok
+test default_library_directives_are_live_transitive_and_ordered ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.87s
+
+     Running tests\pe\archives_comdat.rs (target\ci-test\deps\pe_archives_comdat-b4f6aefeb6db4497.exe)
+
+running 17 tests
+test nonadjacent_static_comdat_leaders_remain_object_local ... ok
+test comdat_sections_are_deduplicated ... ok
+test defaultlib_reuses_an_explicit_archive_outside_the_search_path ... ok
+test include_directive_keeps_an_unreferenced_import ... ok
+test archive_entry_symbol_is_pulled_without_an_eager_reference ... ok
+test import_free_images_omit_import_sections_and_directories ... ok
+test exception_directory_is_registered_and_sorted ... ok
+test static_archive_members_are_pulled_lazily ... ok
+test archive_prefetch_ignores_unused_malformed_members_but_rejects_selected_ones ... ok
+test repeated_archives_preserve_first_definitions_and_pdb_bytes ... ok
+test include_directives_force_transitive_archive_members ... ok
+test explicit_rtti_comdat_key_wins_over_an_unwind_section_suffix ... ok
+test bigobj_archive_and_wide_associative_comdat_sections_link ... ok
+test largest_comdat_and_associates_are_order_independent ... ok
+test comdat_selection_constraints_match_lld ... ok
+test infer_wide_crt_startup_before_archive_extraction ... ok
+test parallel_comdat_and_reachability_match_serial_on_a_large_cyclic_graph ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.65s
+
+     Running tests\pe\compat.rs (target\ci-test\deps\pe_compat-3b16a072c317cd42.exe)
+
+running 9 tests
+test explicit_manifest_resource_id_overrides_exe_and_dll_defaults ... ok
+test cfg_and_cet_tables_describe_live_targets_and_absolute_counts ... ok
+test executable_import_library_is_optional_without_exports ... ok
+test resource_inputs_merge_and_manifests_are_embedded ... ok
+test standalone_manifest_resources_are_readable_for_exes_dlls_and_arm64 ... ok
+test merged_sections_keep_destination_permissions_and_relocated_subsections ... ok
+test section_directives_protect_pages_and_reject_unknown_embedded_options ... ok
+test delayed_imports_preserve_arguments_unwind_and_optional_loading ... ok
+test windows_response_directives_and_natvis_reach_the_image_and_pdb ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.61s
+
+     Running tests\pe\exports.rs (target\ci-test\deps\pe_exports-e3f1572b33e230ec.exe)
+
+running 9 tests
+test dll_output_exports_declspec_symbols ... ok
+test pe_executables_honor_export_directives ... ok
+test invalid_export_requests_are_diagnosed ... ok
+test forwarded_exports_match_lld_and_bind_through_the_loader ... ok
+test dll_export_aliases_resolve_targets_and_feed_import_libraries ... ok
+test explicit_export_ordinals_noname_and_private_match_lld ... ok
+test command_line_exports_match_lld_and_pull_archive_members ... ok
+test local_export_aliases_pull_archive_members ... ok
+test module_definition_exports_match_lld_and_bind_at_runtime ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.53s
+
+     Running tests\pe\gc.rs (target\ci-test\deps\pe_gc-2cb065ade5665760.exe)
+
+running 6 tests
+test associative_debug_relocations_do_not_keep_data_alive ... ok
+test gc_does_not_follow_relocations_in_dead_functions ... ok
+test pe_rejects_requested_safe_icf_instead_of_ignoring_it ... ok
+test gc_preserves_forced_exported_and_alias_targets ... ok
+test gc_keeps_strong_comdat_data_that_overrides_an_earlier_common ... ok
+test gc_removes_dead_code_data_unwind_and_debug_contributions ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.32s
+
+     Running tests\pe\icf.rs (target\ci-test\deps\pe_icf-bc288af6e3bde0e3.exe)
+
+running 4 tests
+test icf_distinguishes_addends_symbol_offsets_and_associated_metadata ... ok
+test icf_pruned_singletons_keep_identity_and_outgoing_relocations ... ok
+test icf_refines_recursive_relocations_offsets_and_unwind_metadata ... ok
+test folded_clang_and_msvc_functions_keep_debug_aliases_and_execute ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.25s
+
+     Running tests\pe\imports.rs (target\ci-test\deps\pe_imports-acacb882066ad1ac.exe)
+
+running 4 tests
+test traditional_and_short_import_libraries_share_one_table ... ok
+test traditional_mingw_import_library_builds_a_loadable_table ... ok
+test extended_coff_relocation_counts_are_supported_and_validated ... ok
+test imports_from_a_dll_build_an_import_table ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.19s
+
+     Running tests\pe\options_debug.rs (target\ci-test\deps\pe_options_debug-ba123e420d7b3521.exe)
+
+running 10 tests
+test explicit_image_base_reaches_pe_header ... ok
+test pe_time_trace_contains_link_phases ... ok
+test pdb_indexes_only_the_selected_comdat_function ... ok
+test pdb_and_codeview_identity_match ... ok
+test pe_large_address_aware_can_be_disabled ... ok
+test subsystem_selection ... ok
+test msvc_type_server_pdb_survives_archive_relocation ... ok
+test optional_header_controls_reach_pe_image ... ok
+test mingw_export_side_outputs_are_reusable ... ok
+test pdb_merges_types_and_remaps_module_symbols ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.33s
+
+   Compiling anyhow v1.0.103
+   Compiling proc-macro2 v1.0.106
+   Compiling unicode-ident v1.0.24
+   Compiling quote v1.0.46
+   Compiling rustc-hash v2.1.3
+   Compiling cfg-if v1.0.4
+   Compiling allocator-api2 v0.2.21
+   Compiling bald-id v0.1.0 (C:\src\bald-perf-icf\crates\bald-id)
+   Compiling crossbeam-utils v0.8.22
+   Compiling crossbeam-epoch v0.9.20
+   Compiling crossbeam-deque v0.8.7
+   Compiling rayon-core v1.13.0 (C:\src\bald-perf-icf\third-party\rayon-core)
+   Compiling either v1.16.0
+   Compiling libc v0.2.186
+   Compiling windows-link v0.2.1
+   Compiling cpp_demangle v0.5.1
+   Compiling bald-arithmetic v0.1.0 (C:\src\bald-perf-icf\crates\bald-arithmetic)
+   Compiling getrandom v0.4.3
+   Compiling bald-parallel-write v0.1.0 (C:\src\bald-perf-icf\crates\bald-parallel-write)
+   Compiling equivalent v1.0.2
+   Compiling foldhash v0.1.5
+   Compiling bald-args-common v0.1.0 (C:\src\bald-perf-icf\crates\bald-args-common)
+   Compiling bald-performance-policy v0.1.0 (C:\src\bald-perf-icf\crates\bald-performance-policy)
+   Compiling bald-call-graph-types v0.1.0 (C:\src\bald-perf-icf\crates\bald-call-graph-types)
+   Compiling memmap2 v0.9.11
+   Compiling bald-env v0.1.0 (C:\src\bald-perf-icf\crates\bald-env)
+   Compiling memchr v2.8.3
+   Compiling bald-ragged-table v0.1.0 (C:\src\bald-perf-icf\crates\bald-ragged-table)
+   Compiling twox-hash v2.1.2
+   Compiling bald-args-diagnostics v0.1.0 (C:\src\bald-perf-icf\crates\bald-args-diagnostics)
+   Compiling bald-output-field v0.1.0 (C:\src\bald-perf-icf\crates\bald-output-field)
+   Compiling adler2 v2.0.1
+   Compiling bald-macho-ids v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-ids)
+   Compiling windows-sys v0.61.2
+   Compiling bald-args-macho v0.1.0 (C:\src\bald-perf-icf\crates\bald-args-macho)
+   Compiling bald-pe-write-types v0.1.0 (C:\src\bald-perf-icf\crates\bald-pe-write-types)
+   Compiling bald-args-pe v0.1.0 (C:\src\bald-perf-icf\crates\bald-args-pe)
+   Compiling bald-sha256 v0.1.0 (C:\src\bald-perf-icf\crates\bald-sha256)
+   Compiling once_cell v1.21.4
+   Compiling miniz_oxide v0.9.1
+   Compiling bald-pool-policy v0.1.0 (C:\src\bald-perf-icf\crates\bald-pool-policy)
+   Compiling fastrand v2.4.1
+   Compiling bald-gcc-lto-policy v0.1.0 (C:\src\bald-perf-icf\crates\bald-gcc-lto-policy)
+   Compiling bald-elf-relr v0.1.0 (C:\src\bald-perf-icf\crates\bald-elf-relr)
+   Compiling bald-process-lifetime v0.1.0 (C:\src\bald-perf-icf\crates\bald-process-lifetime)
+   Compiling bald-elf-estimate v0.1.0 (C:\src\bald-perf-icf\crates\bald-elf-estimate)
+   Compiling hashbrown v0.15.5
+   Compiling ruzstd v0.8.3
+   Compiling bald-pool-topology v0.1.0 (C:\src\bald-perf-icf\crates\bald-pool-topology)
+   Compiling bald-subprocess v0.1.0 (C:\src\bald-perf-icf\crates\bald-subprocess)
+   Compiling bald-error v0.1.0 (C:\src\bald-perf-icf\crates\bald-error)
+   Compiling bald-macho-lto v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-lto)
+   Compiling bald-archive-extract v0.1.0 (C:\src\bald-perf-icf\crates\bald-archive-extract)
+   Compiling bald-script-expr v0.1.0 (C:\src\bald-perf-icf\crates\bald-script-expr)
+   Compiling bald-macho-chained v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-chained)
+   Compiling bald-pe-import v0.1.0 (C:\src\bald-perf-icf\crates\bald-pe-import)
+   Compiling bald-pe-export v0.1.0 (C:\src\bald-perf-icf\crates\bald-pe-export)
+   Compiling bald-pe-definition v0.1.0 (C:\src\bald-perf-icf\crates\bald-pe-definition)
+   Compiling bald-response v0.1.0 (C:\src\bald-perf-icf\crates\bald-response)
+   Compiling syn v2.0.118
+   Compiling rayon v1.12.0
+   Compiling bald-version-script v0.1.0 (C:\src\bald-perf-icf\crates\bald-version-script)
+   Compiling bald-macho-names v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-names)
+   Compiling bald-script-sections v0.1.0 (C:\src\bald-perf-icf\crates\bald-script-sections)
+   Compiling bald-input-name v0.1.0 (C:\src\bald-perf-icf\crates\bald-input-name)
+   Compiling tempfile v3.27.0
+   Compiling bald-bumpalloc v0.1.0 (C:\src\bald-perf-icf\crates\bald-bumpalloc)
+   Compiling bald-args-elf v0.1.0 (C:\src\bald-perf-icf\crates\bald-args-elf)
+   Compiling bald-script-types v0.1.0 (C:\src\bald-perf-icf\crates\bald-script-types)
+   Compiling bald-input-cache-io v0.1.0 (C:\src\bald-perf-icf\crates\bald-input-cache-io)
+   Compiling bald-script-parse-state v0.1.0 (C:\src\bald-perf-icf\crates\bald-script-parse-state)
+   Compiling bald-args-state v0.1.0 (C:\src\bald-perf-icf\crates\bald-args-state)
+   Compiling bald-args-types v0.1.0 (C:\src\bald-perf-icf\crates\bald-args-types)
+   Compiling bald-script-parse-expr v0.1.0 (C:\src\bald-perf-icf\crates\bald-script-parse-expr)
+   Compiling bytemuck_derive v1.11.0
+   Compiling bald-script-parse-top v0.1.0 (C:\src\bald-perf-icf\crates\bald-script-parse-top)
+   Compiling bald-script-parse v0.1.0 (C:\src\bald-perf-icf\crates\bald-script-parse)
+   Compiling bald-script v0.1.0 (C:\src\bald-perf-icf\crates\bald-script)
+   Compiling bytemuck v1.25.1
+   Compiling bald-elf v0.1.0 (C:\src\bald-perf-icf\crates\bald-elf)
+   Compiling bald-binary-read v0.1.0 (C:\src\bald-perf-icf\crates\bald-binary-read)
+   Compiling bald-elf-abi v0.1.0 (C:\src\bald-perf-icf\crates\bald-elf-abi)
+   Compiling bald-macho v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho)
+   Compiling bald-eh-frame-read v0.1.0 (C:\src\bald-perf-icf\crates\bald-eh-frame-read)
+   Compiling bald-coff-archive v0.1.0 (C:\src\bald-perf-icf\crates\bald-coff-archive)
+   Compiling bald-gcc-lto-route v0.1.0 (C:\src\bald-perf-icf\crates\bald-gcc-lto-route)
+   Compiling bald-output-apply-util v0.1.0 (C:\src\bald-perf-icf\crates\bald-output-apply-util)
+   Compiling bald-output-apply-i386 v0.1.0 (C:\src\bald-perf-icf\crates\bald-output-apply-i386)
+   Compiling bald-output-apply-aarch64 v0.1.0 (C:\src\bald-perf-icf\crates\bald-output-apply-aarch64)
+   Compiling bald-args-values v0.1.0 (C:\src\bald-perf-icf\crates\bald-args-values)
+   Compiling bald-layout-options v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-options)
+   Compiling bald-output-debug-split v0.1.0 (C:\src\bald-perf-icf\crates\bald-output-debug-split)
+   Compiling bald-input-storage v0.1.0 (C:\src\bald-perf-icf\crates\bald-input-storage)
+   Compiling bald-output-io v0.1.0 (C:\src\bald-perf-icf\crates\bald-output-io)
+   Compiling bald-output-gdb-index v0.1.0 (C:\src\bald-perf-icf\crates\bald-output-gdb-index)
+   Compiling bald-pe-pdb v0.1.0 (C:\src\bald-perf-icf\crates\bald-pe-pdb)
+   Compiling bald-pool v0.1.0 (C:\src\bald-perf-icf\crates\bald-pool)
+   Compiling bald-elf64-view v0.1.0 (C:\src\bald-perf-icf\crates\bald-elf64-view)
+   Compiling bald-lto v0.1.0 (C:\src\bald-perf-icf\crates\bald-lto)
+   Compiling bald-macho-fat v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-fat)
+   Compiling bald-macho-unwind v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-unwind)
+   Compiling bald-macho-dyld v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-dyld)
+   Compiling bald-macho-sign v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-sign)
+   Compiling bald-coff v0.1.0 (C:\src\bald-perf-icf\crates\bald-coff)
+   Compiling bald-macho-input v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-input)
+   Compiling bald-dynamic v0.1.0 (C:\src\bald-perf-icf\crates\bald-dynamic)
+   Compiling bald-input-elf32 v0.1.0 (C:\src\bald-perf-icf\crates\bald-input-elf32)
+   Compiling bald-args-script v0.1.0 (C:\src\bald-perf-icf\crates\bald-args-script)
+   Compiling bald-timing v0.1.0 (C:\src\bald-perf-icf\crates\bald-timing)
+   Compiling bald-reproduce v0.1.0 (C:\src\bald-perf-icf\crates\bald-reproduce)
+   Compiling bald-pe-write-plan v0.1.0 (C:\src\bald-perf-icf\crates\bald-pe-write-plan)
+   Compiling bald-pe-implib v0.1.0 (C:\src\bald-perf-icf\crates\bald-pe-implib)
+   Compiling bald-args-parse-c v0.1.0 (C:\src\bald-perf-icf\crates\bald-args-parse-c)
+   Compiling bald-args-parse-a v0.1.0 (C:\src\bald-perf-icf\crates\bald-args-parse-a)
+   Compiling bald-args-parse-b v0.1.0 (C:\src\bald-perf-icf\crates\bald-args-parse-b)
+   Compiling bald-elf-post v0.1.0 (C:\src\bald-perf-icf\crates\bald-elf-post)
+   Compiling bald-input-types v0.1.0 (C:\src\bald-perf-icf\crates\bald-input-types)
+   Compiling bald-macho-atoms v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-atoms)
+   Compiling bald-macho-debug v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-debug)
+   Compiling bald-macho-live v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-live)
+   Compiling bald-macho-core v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-core)
+   Compiling bald-macho-icf v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-icf)
+   Compiling bald-args v0.1.0 (C:\src\bald-perf-icf\crates\bald-args)
+   Compiling bald-layout-merge-types v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-merge-types)
+   Compiling bald-input-cache-types v0.1.0 (C:\src\bald-perf-icf\crates\bald-input-cache-types)
+   Compiling bald-input-cache-format v0.1.0 (C:\src\bald-perf-icf\crates\bald-input-cache-format)
+   Compiling bald-resolve-types v0.1.0 (C:\src\bald-perf-icf\crates\bald-resolve-types)
+   Compiling bald-layout-bin-names v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-bin-names)
+   Compiling bald-input-scan v0.1.0 (C:\src\bald-perf-icf\crates\bald-input-scan)
+   Compiling bald-layout-dyn-common v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-dyn-common)
+   Compiling bald-layout-bin-attrs v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-bin-attrs)
+   Compiling bald-route v0.1.0 (C:\src\bald-perf-icf\crates\bald-route)
+   Compiling bald-elf-memory v0.1.0 (C:\src\bald-perf-icf\crates\bald-elf-memory)
+   Compiling bald-elf-link-options v0.1.0 (C:\src\bald-perf-icf\crates\bald-elf-link-options)
+   Compiling bald-macho-reloc-target v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-reloc-target)
+   Compiling bald-macho-commands v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-commands)
+   Compiling bald-macho-map v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-map)
+   Compiling bald-macho-rel-support v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-rel-support)
+   Compiling bald-input-cache-fingerprint v0.1.0 (C:\src\bald-perf-icf\crates\bald-input-cache-fingerprint)
+   Compiling bald-macho-prepare v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-prepare)
+   Compiling bald-macho-discover v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-discover)
+   Compiling bald-layout-script-types v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-script-types)
+   Compiling bald-layout-bin-merge-core v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-bin-merge-core)
+   Compiling bald-layout-dyn-select v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-dyn-select)
+   Compiling bald-macho-reloc v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-reloc)
+   Compiling bald-macho-write v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-write)
+   Compiling bald-layout-types v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-types)
+   Compiling bald-input-cache-state v0.1.0 (C:\src\bald-perf-icf\crates\bald-input-cache-state)
+   Compiling bald-macho-unwind-write v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-unwind-write)
+   Compiling bald-resolve-run v0.1.0 (C:\src\bald-perf-icf\crates\bald-resolve-run)
+   Compiling bald-pe-write-sections v0.1.0 (C:\src\bald-perf-icf\crates\bald-pe-write-sections)
+   Compiling bald-pe-write-reloc v0.1.0 (C:\src\bald-perf-icf\crates\bald-pe-write-reloc)
+   Compiling bald-input-cache-patch v0.1.0 (C:\src\bald-perf-icf\crates\bald-input-cache-patch)
+   Compiling bald-macho-rel-symbols v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-rel-symbols)
+   Compiling bald-macho-link-util v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-link-util)
+   Compiling bald-resolve-comdat v0.1.0 (C:\src\bald-perf-icf\crates\bald-resolve-comdat)
+   Compiling bald-icf v0.1.0 (C:\src\bald-perf-icf\crates\bald-icf)
+   Compiling bald-pe-write-headers v0.1.0 (C:\src\bald-perf-icf\crates\bald-pe-write-headers)
+   Compiling bald-macho-layout v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-layout)
+   Compiling bald-macho-link-synthetics v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-link-synthetics)
+   Compiling bald-input-cache-store v0.1.0 (C:\src\bald-perf-icf\crates\bald-input-cache-store)
+   Compiling bald-reloc-scan v0.1.0 (C:\src\bald-perf-icf\crates\bald-reloc-scan)
+   Compiling bald-layout-bin-script v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-bin-script)
+   Compiling bald-input-load v0.1.0 (C:\src\bald-perf-icf\crates\bald-input-load)
+   Compiling bald-output-apply-types v0.1.0 (C:\src\bald-perf-icf\crates\bald-output-apply-types)
+   Compiling bald-layout-script-state v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-script-state)
+   Compiling bald-output-patch-validate v0.1.0 (C:\src\bald-perf-icf\crates\bald-output-patch-validate)
+   Compiling bald-layout-dyn-info v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-dyn-info)
+   Compiling bald-layout-assign-state v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-assign-state)
+   Compiling bald-layout-bin-merge-scan v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-bin-merge-scan)
+   Compiling bald-input-archive v0.1.0 (C:\src\bald-perf-icf\crates\bald-input-archive)
+   Compiling bald-reloc-scan-x86-64 v0.1.0 (C:\src\bald-perf-icf\crates\bald-reloc-scan-x86-64)
+   Compiling bald-input-parse v0.1.0 (C:\src\bald-perf-icf\crates\bald-input-parse)
+   Compiling bald-gc-pre v0.1.0 (C:\src\bald-perf-icf\crates\bald-gc-pre)
+   Compiling bald-fast-relink-plan v0.1.0 (C:\src\bald-perf-icf\crates\bald-fast-relink-plan)
+   Compiling bald-layout-assign-symbols v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-assign-symbols)
+   Compiling bald-layout-script-output v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-script-output)
+   Compiling bald-layout-script-order v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-script-order)
+   Compiling bald-eh-frame v0.1.0 (C:\src\bald-perf-icf\crates\bald-eh-frame)
+   Compiling bald-reloc v0.1.0 (C:\src\bald-perf-icf\crates\bald-reloc)
+   Compiling bald-output-patch v0.1.0 (C:\src\bald-perf-icf\crates\bald-output-patch)
+   Compiling bald-layout-emit-relocs v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-emit-relocs)
+   Compiling bald-layout-bin-classify v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-bin-classify)
+   Compiling bald-input-materialize v0.1.0 (C:\src\bald-perf-icf\crates\bald-input-materialize)
+   Compiling bald-output-apply-x86-64 v0.1.0 (C:\src\bald-perf-icf\crates\bald-output-apply-x86-64)
+   Compiling bald-output-apply-riscv64 v0.1.0 (C:\src\bald-perf-icf\crates\bald-output-apply-riscv64)
+   Compiling bald-layout-dyn-scan v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-dyn-scan)
+   Compiling bald-layout-script-walk v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-script-walk)
+   Compiling bald-layout-assign-finish v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-assign-finish)
+   Compiling bald-macho-finish-dyld v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-finish-dyld)
+   Compiling bald-output-dyn-symbols v0.1.0 (C:\src\bald-perf-icf\crates\bald-output-dyn-symbols)
+   Compiling bald-layout-assign-relocs v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-assign-relocs)
+   Compiling bald-output-apply v0.1.0 (C:\src\bald-perf-icf\crates\bald-output-apply)
+   Compiling bald-input v0.1.0 (C:\src\bald-perf-icf\crates\bald-input)
+   Compiling bald-layout-bin-merge-dedup v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-bin-merge-dedup)
+   Compiling bald-resolve-extract v0.1.0 (C:\src\bald-perf-icf\crates\bald-resolve-extract)
+   Compiling bald-layout-dyn v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-dyn)
+   Compiling bald-layout-script-pass v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-script-pass)
+   Compiling bald-output-build v0.1.0 (C:\src\bald-perf-icf\crates\bald-output-build)
+   Compiling bald-layout-bin-order v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-bin-order)
+   Compiling bald-output-code-fill v0.1.0 (C:\src\bald-perf-icf\crates\bald-output-code-fill)
+   Compiling bald-output-dyn-meta v0.1.0 (C:\src\bald-perf-icf\crates\bald-output-dyn-meta)
+   Compiling bald-output-plt v0.1.0 (C:\src\bald-perf-icf\crates\bald-output-plt)
+   Compiling bald-layout-bin-types v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-bin-types)
+   Compiling bald-elf-reports v0.1.0 (C:\src\bald-perf-icf\crates\bald-elf-reports)
+   Compiling bald-output-synthetic v0.1.0 (C:\src\bald-perf-icf\crates\bald-output-synthetic)
+   Compiling bald-link-lto v0.1.0 (C:\src\bald-perf-icf\crates\bald-link-lto)
+   Compiling bald-layout-bin-merge-finish v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-bin-merge-finish)
+   Compiling bald-layout-bin-core v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-bin-core)
+   Compiling bald-layout-assign-sections v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-assign-sections)
+   Compiling bald-elf-driver-inputs v0.1.0 (C:\src\bald-perf-icf\crates\bald-elf-driver-inputs)
+   Compiling bald-output-content v0.1.0 (C:\src\bald-perf-icf\crates\bald-output-content)
+   Compiling bald-output-rel-plan v0.1.0 (C:\src\bald-perf-icf\crates\bald-output-rel-plan)
+   Compiling bald-layout-veneer v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-veneer)
+   Compiling bald-output-prepare v0.1.0 (C:\src\bald-perf-icf\crates\bald-output-prepare)
+   Compiling bald-output-dyn v0.1.0 (C:\src\bald-perf-icf\crates\bald-output-dyn)
+   Compiling bald-macho-finish-emit v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-finish-emit)
+   Compiling bald-output-tail v0.1.0 (C:\src\bald-perf-icf\crates\bald-output-tail)
+   Compiling bald-output-apply-eh v0.1.0 (C:\src\bald-perf-icf\crates\bald-output-apply-eh)
+   Compiling bald-layout-assign v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-assign)
+   Compiling bald-elf-driver-state v0.1.0 (C:\src\bald-perf-icf\crates\bald-elf-driver-state)
+   Compiling bald-fast-relink-commit v0.1.0 (C:\src\bald-perf-icf\crates\bald-fast-relink-commit)
+   Compiling bald-fast-relink-cache v0.1.0 (C:\src\bald-perf-icf\crates\bald-fast-relink-cache)
+   Compiling bald-layout-bin v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-bin)
+   Compiling bald-layout-relax v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout-relax)
+   Compiling bald-macho-finish-relocate v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-finish-relocate)
+   Compiling bald-output v0.1.0 (C:\src\bald-perf-icf\crates\bald-output)
+   Compiling bald-output-rel v0.1.0 (C:\src\bald-perf-icf\crates\bald-output-rel)
+   Compiling bald-fast-relink-probe v0.1.0 (C:\src\bald-perf-icf\crates\bald-fast-relink-probe)
+   Compiling bald-elf-diagnostics v0.1.0 (C:\src\bald-perf-icf\crates\bald-elf-diagnostics)
+   Compiling bald-gc-mark v0.1.0 (C:\src\bald-perf-icf\crates\bald-gc-mark)
+   Compiling bald-layout v0.1.0 (C:\src\bald-perf-icf\crates\bald-layout)
+   Compiling bald-macho-finish v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-finish)
+   Compiling bald-gc-why-live v0.1.0 (C:\src\bald-perf-icf\crates\bald-gc-why-live)
+   Compiling bald-pe-write-prepare v0.1.0 (C:\src\bald-perf-icf\crates\bald-pe-write-prepare)
+   Compiling bald-macho-driver-load v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-driver-load)
+   Compiling bald-pe-write-debug v0.1.0 (C:\src\bald-perf-icf\crates\bald-pe-write-debug)
+   Compiling bald-macho-link v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-link)
+   Compiling bald-fast-relink v0.1.0 (C:\src\bald-perf-icf\crates\bald-fast-relink)
+   Compiling bald-elf-archive-prepare v0.1.0 (C:\src\bald-perf-icf\crates\bald-elf-archive-prepare)
+   Compiling bald-input-format v0.1.0 (C:\src\bald-perf-icf\crates\bald-input-format)
+   Compiling bald-macho-rel v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-rel)
+   Compiling bald-elf-finish v0.1.0 (C:\src\bald-perf-icf\crates\bald-elf-finish)
+   Compiling bald-pe-write-link v0.1.0 (C:\src\bald-perf-icf\crates\bald-pe-write-link)
+   Compiling bald-macho-driver-dylibs v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-driver-dylibs)
+   Compiling bald-elf-driver v0.1.0 (C:\src\bald-perf-icf\crates\bald-elf-driver)
+   Compiling bald-macho-driver v0.1.0 (C:\src\bald-perf-icf\crates\bald-macho-driver)
+   Compiling bald-pe-driver v0.1.0 (C:\src\bald-perf-icf\crates\bald-pe-driver)
+   Compiling bald v0.1.0 (C:\src\bald-perf-icf\crates\bald)
+    Finished `release` profile [optimized + debuginfo] target(s) in 25.80s
+<Objs Version="1.1.0.1" xmlns="http://schemas.microsoft.com/powershell/2004/04"><Obj S="progress" RefId="0"><TN RefId="0"><T>System.Management.Automation.PSCustomObject</T><T>System.Object</T></TN><MS><I64 N="SourceId">1</I64><PR N="Record"><AV>Preparing modules for first use.</AV><AI>0</AI><Nil /><PI>-1</PI><PC>-1</PC><T>Completed</T><SR>-1</SR><SD> </SD></PR></MS></Obj></Objs>

@@ -1,0 +1,948 @@
+{
+  "schema": 1,
+  "started_utc": "2026-09-05T16:28:01.248852+00:00",
+  "finished_utc": "2026-09-05T16:28:55.449191+00:00",
+  "workload": {
+    "kind": "synthetic-coff-chain",
+    "objects": 5000,
+    "debug_info": false,
+    "input_sha256": "d1384eb8fd6d5861fb537739e07c03764293ead10419268764f6714164fa054d",
+    "kernel32": "C:\\Program Files (x86)\\Windows Kits\\10\\Lib\\10.0.28000.0\\um\\x64\\kernel32.Lib",
+    "kernel32_sha256": "8ba8dab9adec752047d4f136852e8136d01836bff39bbb56a20ac5f2d56415d8",
+    "cache": {
+      "schema": 1,
+      "objects": 5000,
+      "debug_info": false,
+      "compiler": "C:\\bald-tools\\llvm-22.1.8\\bin\\clang.exe",
+      "compiler_sha256": "986af49c2d1eefeac324f724ff54597753d1053927fa5d58a37a457f578e1cf8",
+      "target": "x86_64-pc-windows-msvc",
+      "objects_sha256": "3d36fad4ff7bec49145d0db8509febd1a8c6ac58525fd0192924a4b9147e300f"
+    }
+  },
+  "protocol": {
+    "runs": 60,
+    "warmups": 3,
+    "fresh_output": true,
+    "execute_every_output": true,
+    "input_cache": "warm",
+    "thread_policy": "native default for every linker",
+    "bald_cache": "disabled",
+    "rad_large_pages": false,
+    "order_method": "seeded cyclic and reverse rotations",
+    "schedule_key": "pe:5000:60:False:bald-candidate:bald-baseline:rad-link:lld-link:ms-link:d1384eb8fd6d5861fb537739e07c03764293ead10419268764f6714164fa054d",
+    "orders": [
+      [
+        "ms-link",
+        "bald-candidate",
+        "bald-baseline",
+        "rad-link",
+        "lld-link"
+      ],
+      [
+        "ms-link",
+        "lld-link",
+        "rad-link",
+        "bald-baseline",
+        "bald-candidate"
+      ],
+      [
+        "bald-candidate",
+        "ms-link",
+        "lld-link",
+        "rad-link",
+        "bald-baseline"
+      ],
+      [
+        "bald-baseline",
+        "rad-link",
+        "lld-link",
+        "ms-link",
+        "bald-candidate"
+      ],
+      [
+        "rad-link",
+        "lld-link",
+        "ms-link",
+        "bald-candidate",
+        "bald-baseline"
+      ],
+      [
+        "rad-link",
+        "bald-baseline",
+        "bald-candidate",
+        "ms-link",
+        "lld-link"
+      ],
+      [
+        "bald-baseline",
+        "rad-link",
+        "lld-link",
+        "ms-link",
+        "bald-candidate"
+      ],
+      [
+        "bald-candidate",
+        "bald-baseline",
+        "rad-link",
+        "lld-link",
+        "ms-link"
+      ],
+      [
+        "ms-link",
+        "bald-candidate",
+        "bald-baseline",
+        "rad-link",
+        "lld-link"
+      ],
+      [
+        "rad-link",
+        "bald-baseline",
+        "bald-candidate",
+        "ms-link",
+        "lld-link"
+      ],
+      [
+        "ms-link",
+        "lld-link",
+        "rad-link",
+        "bald-baseline",
+        "bald-candidate"
+      ],
+      [
+        "bald-baseline",
+        "rad-link",
+        "lld-link",
+        "ms-link",
+        "bald-candidate"
+      ],
+      [
+        "ms-link",
+        "bald-candidate",
+        "bald-baseline",
+        "rad-link",
+        "lld-link"
+      ],
+      [
+        "ms-link",
+        "lld-link",
+        "rad-link",
+        "bald-baseline",
+        "bald-candidate"
+      ],
+      [
+        "lld-link",
+        "rad-link",
+        "bald-baseline",
+        "bald-candidate",
+        "ms-link"
+      ],
+      [
+        "bald-candidate",
+        "bald-baseline",
+        "rad-link",
+        "lld-link",
+        "ms-link"
+      ],
+      [
+        "lld-link",
+        "ms-link",
+        "bald-candidate",
+        "bald-baseline",
+        "rad-link"
+      ],
+      [
+        "bald-baseline",
+        "bald-candidate",
+        "ms-link",
+        "lld-link",
+        "rad-link"
+      ],
+      [
+        "rad-link",
+        "lld-link",
+        "ms-link",
+        "bald-candidate",
+        "bald-baseline"
+      ],
+      [
+        "ms-link",
+        "bald-candidate",
+        "bald-baseline",
+        "rad-link",
+        "lld-link"
+      ],
+      [
+        "lld-link",
+        "ms-link",
+        "bald-candidate",
+        "bald-baseline",
+        "rad-link"
+      ],
+      [
+        "bald-baseline",
+        "bald-candidate",
+        "ms-link",
+        "lld-link",
+        "rad-link"
+      ],
+      [
+        "rad-link",
+        "lld-link",
+        "ms-link",
+        "bald-candidate",
+        "bald-baseline"
+      ],
+      [
+        "lld-link",
+        "rad-link",
+        "bald-baseline",
+        "bald-candidate",
+        "ms-link"
+      ],
+      [
+        "lld-link",
+        "rad-link",
+        "bald-baseline",
+        "bald-candidate",
+        "ms-link"
+      ],
+      [
+        "ms-link",
+        "lld-link",
+        "rad-link",
+        "bald-baseline",
+        "bald-candidate"
+      ],
+      [
+        "lld-link",
+        "rad-link",
+        "bald-baseline",
+        "bald-candidate",
+        "ms-link"
+      ],
+      [
+        "lld-link",
+        "ms-link",
+        "bald-candidate",
+        "bald-baseline",
+        "rad-link"
+      ],
+      [
+        "bald-baseline",
+        "rad-link",
+        "lld-link",
+        "ms-link",
+        "bald-candidate"
+      ],
+      [
+        "bald-candidate",
+        "bald-baseline",
+        "rad-link",
+        "lld-link",
+        "ms-link"
+      ],
+      [
+        "lld-link",
+        "ms-link",
+        "bald-candidate",
+        "bald-baseline",
+        "rad-link"
+      ],
+      [
+        "bald-baseline",
+        "rad-link",
+        "lld-link",
+        "ms-link",
+        "bald-candidate"
+      ],
+      [
+        "ms-link",
+        "bald-candidate",
+        "bald-baseline",
+        "rad-link",
+        "lld-link"
+      ],
+      [
+        "bald-candidate",
+        "ms-link",
+        "lld-link",
+        "rad-link",
+        "bald-baseline"
+      ],
+      [
+        "rad-link",
+        "bald-baseline",
+        "bald-candidate",
+        "ms-link",
+        "lld-link"
+      ],
+      [
+        "bald-candidate",
+        "bald-baseline",
+        "rad-link",
+        "lld-link",
+        "ms-link"
+      ],
+      [
+        "bald-candidate",
+        "bald-baseline",
+        "rad-link",
+        "lld-link",
+        "ms-link"
+      ],
+      [
+        "bald-candidate",
+        "ms-link",
+        "lld-link",
+        "rad-link",
+        "bald-baseline"
+      ],
+      [
+        "bald-baseline",
+        "bald-candidate",
+        "ms-link",
+        "lld-link",
+        "rad-link"
+      ],
+      [
+        "ms-link",
+        "lld-link",
+        "rad-link",
+        "bald-baseline",
+        "bald-candidate"
+      ],
+      [
+        "bald-baseline",
+        "bald-candidate",
+        "ms-link",
+        "lld-link",
+        "rad-link"
+      ],
+      [
+        "ms-link",
+        "lld-link",
+        "rad-link",
+        "bald-baseline",
+        "bald-candidate"
+      ],
+      [
+        "rad-link",
+        "bald-baseline",
+        "bald-candidate",
+        "ms-link",
+        "lld-link"
+      ],
+      [
+        "bald-baseline",
+        "bald-candidate",
+        "ms-link",
+        "lld-link",
+        "rad-link"
+      ],
+      [
+        "lld-link",
+        "rad-link",
+        "bald-baseline",
+        "bald-candidate",
+        "ms-link"
+      ],
+      [
+        "bald-baseline",
+        "bald-candidate",
+        "ms-link",
+        "lld-link",
+        "rad-link"
+      ],
+      [
+        "rad-link",
+        "bald-baseline",
+        "bald-candidate",
+        "ms-link",
+        "lld-link"
+      ],
+      [
+        "bald-candidate",
+        "bald-baseline",
+        "rad-link",
+        "lld-link",
+        "ms-link"
+      ],
+      [
+        "ms-link",
+        "bald-candidate",
+        "bald-baseline",
+        "rad-link",
+        "lld-link"
+      ],
+      [
+        "rad-link",
+        "lld-link",
+        "ms-link",
+        "bald-candidate",
+        "bald-baseline"
+      ],
+      [
+        "rad-link",
+        "lld-link",
+        "ms-link",
+        "bald-candidate",
+        "bald-baseline"
+      ],
+      [
+        "bald-candidate",
+        "ms-link",
+        "lld-link",
+        "rad-link",
+        "bald-baseline"
+      ],
+      [
+        "bald-candidate",
+        "ms-link",
+        "lld-link",
+        "rad-link",
+        "bald-baseline"
+      ],
+      [
+        "lld-link",
+        "ms-link",
+        "bald-candidate",
+        "bald-baseline",
+        "rad-link"
+      ],
+      [
+        "bald-candidate",
+        "ms-link",
+        "lld-link",
+        "rad-link",
+        "bald-baseline"
+      ],
+      [
+        "rad-link",
+        "lld-link",
+        "ms-link",
+        "bald-candidate",
+        "bald-baseline"
+      ],
+      [
+        "lld-link",
+        "rad-link",
+        "bald-baseline",
+        "bald-candidate",
+        "ms-link"
+      ],
+      [
+        "bald-baseline",
+        "rad-link",
+        "lld-link",
+        "ms-link",
+        "bald-candidate"
+      ],
+      [
+        "lld-link",
+        "ms-link",
+        "bald-candidate",
+        "bald-baseline",
+        "rad-link"
+      ],
+      [
+        "rad-link",
+        "bald-baseline",
+        "bald-candidate",
+        "ms-link",
+        "lld-link"
+      ]
+    ],
+    "quiet_cpu_samples_percent": [
+      0.29296875,
+      0.48828125
+    ]
+  },
+  "host": {
+    "platform": "Windows-2025Server-10.0.26100-SP0",
+    "windows_version": [
+      "2025Server",
+      "10.0.26100",
+      "SP0",
+      "Multiprocessor Free"
+    ],
+    "processor": "AMD Ryzen 9 7950X 16-Core Processor",
+    "logical_processors": 32,
+    "power_plan": "Power Scheme GUID: 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c  (High performance)",
+    "cim": {
+      "physical_cores": 16,
+      "logical_processors": 32,
+      "max_clock_mhz": 4501,
+      "memory_bytes": 136472727552,
+      "manufacturer": "Supermicro",
+      "model": "AS -3015MR-H8TNR",
+      "hypervisor_present": false,
+      "defender_real_time": true,
+      "defender_benchmark_excluded": false
+    },
+    "azure": null
+  },
+  "git": {
+    "commit": "77c6a6cd20d6b50e4f3731982c416dab2700a2e8",
+    "describe": "77c6a6cd-dirty",
+    "branch": "codex/windows-perf"
+  },
+  "tools": [
+    {
+      "name": "bald-candidate",
+      "style": "bald",
+      "path": "C:\\src\\bald\\target\\release\\bald.exe",
+      "sha256": "fa8f530828e88353307361558914904a76b21e282edbc8ec704630835103f2fe",
+      "version": "bald 0.1.0"
+    },
+    {
+      "name": "bald-baseline",
+      "style": "bald",
+      "path": "C:\\bald-tools\\baselines\\bald-77c6a6cd20d6.exe",
+      "sha256": "abd9d7ba9c9b4277d992cfed252c93b4283d0b6c83264e4a0d5789937679dfcb",
+      "version": "bald 0.1.0",
+      "artifact_metadata": {
+        "schema": 1,
+        "commit": "77c6a6cd20d6b50e4f3731982c416dab2700a2e8",
+        "executable": "C:\\bald-tools\\baselines\\bald-77c6a6cd20d6.exe",
+        "sha256": "abd9d7ba9c9b4277d992cfed252c93b4283d0b6c83264e4a0d5789937679dfcb",
+        "rust_toolchain": "1.97.1",
+        "profile": "release",
+        "pgo": false,
+        "created_utc": "2026-09-05T15:44:31.0482968Z"
+      }
+    },
+    {
+      "name": "rad-link",
+      "style": "rad",
+      "path": "C:\\bald-tools\\radlink-0.9.28-alpha\\radlink.exe",
+      "sha256": "fe24c82e56961847f7acccc6d1d037b2ddc272c92d8d54c9ba468700dc48685f",
+      "version": ""
+    },
+    {
+      "name": "lld-link",
+      "style": "lld",
+      "path": "C:\\bald-tools\\llvm-22.1.8\\bin\\lld-link.exe",
+      "sha256": "72de1900946337aba56616b14713a2efa293ecdf54b945a9d7d0f6676c3b9ecd",
+      "version": "LLD 22.1.8 (https://github.com/llvm/llvm-project ca7933e47d3a3451d81e72ac174dcb5aa28b59d1)"
+    },
+    {
+      "name": "ms-link",
+      "style": "msvc",
+      "path": "C:\\BuildTools\\VC\\Tools\\MSVC\\14.51.36231\\bin\\Hostx64\\x64\\link.exe",
+      "sha256": "3ef8fcf80d409fab22ddd89ee19249f31a26ad9914d3e3e48573c30998fa24de",
+      "version": "Microsoft (R) Incremental Linker Version 14.51.36256.0\nCopyright (C) Microsoft Corporation.  All rights reserved.\n\n usage: LINK [options] [files] [@commandfile]\n\n   options:\n\n      /ALIGN:#"
+    }
+  ],
+  "compiler": {
+    "path": "C:\\bald-tools\\llvm-22.1.8\\bin\\clang.exe",
+    "sha256": "986af49c2d1eefeac324f724ff54597753d1053927fa5d58a37a457f578e1cf8",
+    "version": "clang version 22.1.8 (https://github.com/llvm/llvm-project ca7933e47d3a3451d81e72ac174dcb5aa28b59d1)\nTarget: x86_64-pc-windows-msvc\nThread model: posix\nInstalledDir: C:\\bald-tools\\llvm-22.1.8\\bin"
+  },
+  "samples_ms": {
+    "bald-candidate": [
+      46.9691,
+      46.7021,
+      47.041,
+      46.2715,
+      45.6038,
+      47.8528,
+      46.3718,
+      44.4509,
+      45.3653,
+      47.3468,
+      48.0033,
+      46.8856,
+      47.5056,
+      46.6551,
+      46.845,
+      44.6233,
+      45.4578,
+      46.5254,
+      47.6087,
+      46.0453,
+      46.0146,
+      46.4787,
+      46.3809,
+      49.7466,
+      46.9995,
+      46.4396,
+      48.3323,
+      45.485,
+      47.3927,
+      46.8284,
+      45.5812,
+      48.43,
+      44.9899,
+      47.4924,
+      47.0255,
+      45.8022,
+      46.6036,
+      44.788,
+      48.5198,
+      46.8164,
+      45.9629,
+      47.9344,
+      47.0928,
+      47.5605,
+      51.5989,
+      46.7197,
+      46.3486,
+      47.1789,
+      45.8314,
+      45.912,
+      46.2277,
+      46.7727,
+      46.6892,
+      45.0362,
+      45.221,
+      45.3127,
+      48.1503,
+      45.3211,
+      48.0237,
+      46.3673
+    ],
+    "bald-baseline": [
+      49.8639,
+      47.8184,
+      47.0843,
+      52.2275,
+      49.9767,
+      49.3782,
+      46.2602,
+      48.1701,
+      48.0492,
+      50.1983,
+      48.4684,
+      47.6813,
+      48.5898,
+      47.4089,
+      48.7282,
+      48.4091,
+      48.7444,
+      46.7436,
+      49.4433,
+      49.1547,
+      48.2565,
+      47.6498,
+      48.6922,
+      48.1362,
+      47.0725,
+      51.7625,
+      52.0648,
+      48.8214,
+      53.6557,
+      48.1405,
+      48.5693,
+      48.6114,
+      49.1629,
+      50.2384,
+      54.2581,
+      48.2089,
+      49.3016,
+      48.2775,
+      47.2892,
+      47.741,
+      45.8583,
+      48.1661,
+      47.9491,
+      47.2128,
+      47.5634,
+      48.9996,
+      47.7823,
+      48.8188,
+      49.0604,
+      48.8358,
+      49.4043,
+      47.8009,
+      47.2438,
+      49.7564,
+      47.7522,
+      48.3233,
+      48.9052,
+      50.1345,
+      49.2216,
+      49.2591
+    ],
+    "rad-link": [
+      90.722,
+      90.6418,
+      90.5816,
+      90.9675,
+      88.468,
+      89.0492,
+      90.5274,
+      89.713,
+      90.5217,
+      88.4988,
+      91.4163,
+      91.1599,
+      90.6737,
+      91.0494,
+      90.9849,
+      92.8994,
+      90.3314,
+      90.4804,
+      89.3591,
+      92.1252,
+      90.5699,
+      90.2587,
+      88.5586,
+      90.4019,
+      90.7466,
+      92.976,
+      91.3695,
+      93.5283,
+      89.8769,
+      90.6678,
+      91.0205,
+      90.6521,
+      89.8221,
+      92.9738,
+      89.593,
+      90.1589,
+      90.9737,
+      91.1454,
+      90.1316,
+      91.5099,
+      92.9595,
+      90.1362,
+      89.1462,
+      90.0314,
+      90.3091,
+      91.0418,
+      89.3293,
+      90.0635,
+      90.7042,
+      90.0682,
+      88.7584,
+      91.5685,
+      91.7172,
+      91.3919,
+      91.2683,
+      89.2229,
+      93.0759,
+      90.3191,
+      90.9965,
+      91.6833
+    ],
+    "lld-link": [
+      280.4916,
+      283.9202,
+      282.8117,
+      280.9497,
+      281.1081,
+      285.3367,
+      279.8723,
+      287.2933,
+      279.6082,
+      287.3249,
+      278.5192,
+      294.3692,
+      280.1417,
+      286.0047,
+      277.3354,
+      284.8955,
+      288.6,
+      284.8796,
+      280.8358,
+      289.3235,
+      277.8152,
+      284.1106,
+      280.3205,
+      281.1777,
+      282.7941,
+      281.2806,
+      275.4511,
+      277.7175,
+      285.2103,
+      278.8311,
+      287.9366,
+      282.4475,
+      280.6627,
+      279.561,
+      281.5484,
+      293.5595,
+      280.9908,
+      284.446,
+      290.6635,
+      288.5217,
+      282.077,
+      278.8973,
+      286.7858,
+      279.1808,
+      279.85,
+      280.5346,
+      281.4649,
+      289.9025,
+      288.4364,
+      281.951,
+      282.0048,
+      282.1577,
+      283.6529,
+      287.4072,
+      278.5003,
+      289.2644,
+      279.5912,
+      281.4847,
+      280.0606,
+      287.1793
+    ],
+    "ms-link": [
+      267.9702,
+      266.9034,
+      267.9396,
+      272.3782,
+      269.4084,
+      267.8586,
+      266.1618,
+      269.2342,
+      263.6897,
+      267.8901,
+      268.4323,
+      265.7121,
+      265.6827,
+      266.137,
+      266.0157,
+      265.5897,
+      267.7389,
+      273.5885,
+      270.695,
+      264.1912,
+      264.5451,
+      271.0026,
+      267.0123,
+      265.764,
+      269.782,
+      262.9984,
+      268.6572,
+      267.072,
+      270.5518,
+      271.3113,
+      265.4113,
+      269.2955,
+      264.7943,
+      267.2175,
+      266.4244,
+      268.1885,
+      268.9652,
+      264.4556,
+      265.5065,
+      266.2602,
+      271.7769,
+      266.9684,
+      271.2093,
+      268.3752,
+      273.4979,
+      268.9457,
+      268.6124,
+      267.6753,
+      265.9585,
+      266.614,
+      266.8043,
+      266.0135,
+      265.1331,
+      266.0397,
+      268.9691,
+      266.512,
+      267.8556,
+      267.3008,
+      269.5828,
+      265.246
+    ]
+  },
+  "summaries": {
+    "bald-candidate": {
+      "best_ms": 44.4509,
+      "median_ms": 46.67215,
+      "p90_ms": 48.03636
+    },
+    "bald-baseline": {
+      "best_ms": 45.8583,
+      "median_ms": 48.57955,
+      "p90_ms": 50.202310000000004
+    },
+    "rad-link": {
+      "best_ms": 88.468,
+      "median_ms": 90.64695,
+      "p90_ms": 92.20262000000001
+    },
+    "lld-link": {
+      "best_ms": 275.4511,
+      "median_ms": 281.9779,
+      "p90_ms": 288.66644
+    },
+    "ms-link": {
+      "best_ms": 262.9984,
+      "median_ms": 267.25915,
+      "p90_ms": 271.02326999999997
+    }
+  },
+  "comparisons": [
+    {
+      "reference": "bald-baseline",
+      "candidate": "bald-candidate",
+      "paired_reference_over_candidate": 1.0487605170483727,
+      "ci95": [
+        1.0251964878535758,
+        1.0602258230756882
+      ],
+      "estimand": "exp(median(log(B_wall/A_wall)))"
+    },
+    {
+      "reference": "rad-link",
+      "candidate": "bald-candidate",
+      "paired_reference_over_candidate": 1.9445287970551628,
+      "ci95": [
+        1.9322766782502763,
+        1.9577338917787512
+      ],
+      "estimand": "exp(median(log(B_wall/A_wall)))"
+    },
+    {
+      "reference": "lld-link",
+      "candidate": "bald-candidate",
+      "paired_reference_over_candidate": 6.072273285025708,
+      "ci95": [
+        6.029379704572179,
+        6.1214422284556536
+      ],
+      "estimand": "exp(median(log(B_wall/A_wall)))"
+    },
+    {
+      "reference": "ms-link",
+      "candidate": "bald-candidate",
+      "paired_reference_over_candidate": 5.738685251308267,
+      "ci95": [
+        5.691599060857207,
+        5.771524432320882
+      ],
+      "estimand": "exp(median(log(B_wall/A_wall)))"
+    }
+  ],
+  "artifacts": {
+    "bald-candidate": {
+      "image_bytes": 2663424,
+      "pdb_bytes": null
+    },
+    "bald-baseline": {
+      "image_bytes": 2663424,
+      "pdb_bytes": null
+    },
+    "rad-link": {
+      "image_bytes": 102912,
+      "pdb_bytes": null
+    },
+    "lld-link": {
+      "image_bytes": 102912,
+      "pdb_bytes": null
+    },
+    "ms-link": {
+      "image_bytes": 102912,
+      "pdb_bytes": null
+    }
+  },
+  "comparison_limitations": [
+    "Synthetic COFF chain; does not establish performance on Chrome.dll, UE5 Editor, or Fortnite."
+  ],
+  "debug_equivalence_validated": null
+}
