@@ -1,0 +1,61 @@
+{
+  "metric": "retired user-mode instructions (perf instructions:u)",
+  "scope": "whole process; bald includes output validation; no LTO; fresh output; warm input cache",
+  "build": "bald-wasm standalone release profile (ThinLTO); comparison LLD identified below",
+  "memory64": false,
+  "relocatable": false,
+  "shared_library": false,
+  "symbolic": false,
+  "pie": false,
+  "dependency": false,
+  "link_flags": [
+    "--no-entry",
+    "--export=f0",
+    "--gc-sections",
+    "--strip-all"
+  ],
+  "shared_memory": false,
+  "tls": false,
+  "compress_relocations": false,
+  "kernel": "6.8.0-85-generic",
+  "cpu": "AMD EPYC 9454P 48-Core Processor",
+  "clang": "Ubuntu clang version 18.1.3 (1ubuntu1)",
+  "lld": "Ubuntu LLD 18.1.3",
+  "bald_sha256": "15ca2ce4d7bb0b3bfaac6fde4f4dd291a32dfa378cafc6cbfefc6ec1bb7d17be",
+  "runs": [
+    {
+      "objects": 512,
+      "results": {
+        "bald": {
+          "instructions": [
+            19589169,
+            19592065,
+            19594283
+          ],
+          "counter_running_percent": [
+            100.0,
+            100.0,
+            100.0
+          ],
+          "output_bytes": 7725,
+          "median_instructions": 19592065
+        },
+        "lld": {
+          "instructions": [
+            47317425,
+            47358722,
+            47362881
+          ],
+          "counter_running_percent": [
+            100.0,
+            100.0,
+            100.0
+          ],
+          "output_bytes": 7732,
+          "median_instructions": 47358722
+        }
+      },
+      "bald_over_lld": 0.4136949683735131
+    }
+  ]
+}
