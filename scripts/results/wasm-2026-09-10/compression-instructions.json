@@ -1,0 +1,139 @@
+{
+  "metric": "retired user-mode instructions (perf instructions:u)",
+  "scope": "whole process; bald includes output validation; no LTO; fresh output; warm input cache",
+  "build": "bald-wasm standalone release profile (ThinLTO); system LLD",
+  "compress_relocations": true,
+  "kernel": "6.8.0-85-generic",
+  "cpu": "AMD EPYC 9454P 48-Core Processor",
+  "clang": "Ubuntu clang version 18.1.3 (1ubuntu1)",
+  "lld": "Ubuntu LLD 18.1.3",
+  "bald_sha256": "4c64637f7b7e5393ae8048eb0c05af2b77793ecb755ab1eac0a0e4e2118784fb",
+  "runs": [
+    {
+      "objects": 16,
+      "results": {
+        "bald": {
+          "instructions": [
+            1004766,
+            1005022,
+            1004024,
+            1003701,
+            1003618
+          ],
+          "counter_running_percent": [
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0
+          ],
+          "output_bytes": 268,
+          "median_instructions": 1004024
+        },
+        "lld": {
+          "instructions": [
+            22293035,
+            22274961,
+            22281616,
+            22299127,
+            22295859
+          ],
+          "counter_running_percent": [
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0
+          ],
+          "output_bytes": 229,
+          "median_instructions": 22293035
+        }
+      },
+      "bald_over_lld": 0.0450375644231483
+    },
+    {
+      "objects": 128,
+      "results": {
+        "bald": {
+          "instructions": [
+            5386204,
+            5389738,
+            5388180,
+            5387121,
+            5387033
+          ],
+          "counter_running_percent": [
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0
+          ],
+          "output_bytes": 1503,
+          "median_instructions": 5387121
+        },
+        "lld": {
+          "instructions": [
+            27992720,
+            27981160,
+            27980053,
+            27977016,
+            28013250
+          ],
+          "counter_running_percent": [
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0
+          ],
+          "output_bytes": 1464,
+          "median_instructions": 27981160
+        }
+      },
+      "bald_over_lld": 0.19252672155121517
+    },
+    {
+      "objects": 512,
+      "results": {
+        "bald": {
+          "instructions": [
+            20279895,
+            20268393,
+            20266440,
+            20271756,
+            20272647
+          ],
+          "counter_running_percent": [
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0
+          ],
+          "output_bytes": 6111,
+          "median_instructions": 20271756
+        },
+        "lld": {
+          "instructions": [
+            47511996,
+            47448982,
+            47536585,
+            47462796,
+            47458662
+          ],
+          "counter_running_percent": [
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0
+          ],
+          "output_bytes": 6072,
+          "median_instructions": 47462796
+        }
+      },
+      "bald_over_lld": 0.42710833976152607
+    }
+  ]
+}
