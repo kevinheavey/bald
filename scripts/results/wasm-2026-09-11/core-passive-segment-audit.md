@@ -37,6 +37,6 @@ At this audit point, retained relocation output for runtime passive segments and
 unavoidable instruction growth in DWARF-protected inputs were still unsupported.
 Full DWARF rewriting was not added or bypassed in this change.
 
-Subsequent work enabled retained output for runtime passive **data**; see
-`retained-relocation-audit.md`. The element and unavoidable-DWARF-growth gaps
-remain open.
+Subsequent work enabled retained output for runtime passive data and elements;
+see `retained-relocation-audit.md`. Unavoidable growth in DWARF-protected inputs
+remains open.

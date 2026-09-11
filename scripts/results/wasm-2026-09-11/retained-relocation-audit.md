@@ -131,9 +131,40 @@ Verification: 44 segment/GC tests per memory width and entry point, 163
 integration tests per entry point, 21 Wasm library unit tests, Clippy, Rust
 formatting, Python syntax, and diff checks.
 
-Still open: retained output with runtime passive **elements**, and unavoidable
-growth in DWARF-protected inputs. This change does not claim that final output
+At this point, retained output with runtime passive **elements** and unavoidable
+growth in DWARF-protected inputs remained open. This change does not claim that final output
 with retained relocations is interchangeable with a `-r` object.
+
+## Follow-up: retained relocations with runtime passive elements
+
+The passive-element guard is removed after checking the existing output path:
+element initializers are rebuilt with final function/global/type indices, while
+code relocations and live linking symbols are already retained. No synthetic
+`reloc.ELEM` format was introduced. The pinned LLVM 22 `Writer::createRelocSections`
+likewise emits relocation sections only for code, data, and custom sections.
+
+Plain `funcref` lists now use the compact passive function-index encoding rather
+than expression initializers. This saves exactly two bytes per function entry
+and makes those sections readable by LLVM tools. Typed, null, and constructed
+initializers retain expression encoding. Unit tests cover remapped multi-byte
+function indices and the null-expression fallback.
+
+The core-element regression checks exact element bytes after function-index
+rebasing and 130 preceding segments, with and without retained relocations,
+direct/partial links, and compressed/uncompressed output. Node checks the
+returned function value and the post-`elem.drop` trap. LLVM reads the retained
+symbols and CODE relocation records. The fixture leaves four trailing NOPs
+because LLVM checks a five-byte relocation field bound even for compressed
+operands; this is a reader limitation, not extra padding added by the linker.
+
+The GC fixtures additionally exercise retained output for typed function arrays,
+typed nulls, constructed struct elements, and imported/resolved global references,
+including shared/shared-memory function-array outputs and repeated partial links.
+
+Verification: 44 segment/GC tests per width and entry point, 163 integration
+tests per entry point, 23 Wasm library unit tests, Clippy, formatting, Python
+syntax, and diff checks. Unavoidable growth in DWARF-protected inputs remains
+unsupported; general drop-in compatibility is not declared complete.
 
 ## Verification
 
