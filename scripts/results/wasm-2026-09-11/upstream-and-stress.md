@@ -65,6 +65,23 @@ explicit width 64 request instead of silently testing width 32. Extending
 memory64 WASI applications requires a suitable libc/ABI/runtime toolchain;
 using wasm32 headers or archives would not establish that support.
 
+A subsequent source-build attempt used SDK 33's pinned wasi-libc revision
+`161b3195fc2558d2b1ba3eb9ffae3b2b47407623` with `TARGET_TRIPLE=wasm64-wasip1`.
+It fails on the explicit wasm32-only guard and assertions for pointer alignment,
+size types and I/O-vector layouts. An independent freestanding memory64 I/O
+probe links, but Wasmtime rejects its `fd_write` import: the guest uses i64
+pointers/lengths while the host supplies i32 arguments. Both results and exact
+commands are recorded in the memory64 probe JSON.
+
+Thus the absent sysroot reflects an unsupported libc/host ABI combination.
+Building a working port requires preserving or translating the WASI interface,
+including nested structures and pointers above 4 GiB, as well as providing
+wasm64 compiler runtime libraries. Disabling assertions or truncating pointers
+would not solve that contract. The [SDK 33 limitations](https://github.com/WebAssembly/wasi-sdk/blob/wasi-sdk-33/README.md#notable-limitations)
+explicitly exclude wasm64 and point to component-model memory64 work for future
+WASIp2 support. This is additional toolchain/runtime development, not a completed
+sysroot build or an established bald linker defect.
+
 The same compiler does produce freestanding memory64 objects. A deterministic
 corpus tests eight seeds, twelve function bodies per seed, shuffled archive
 members and archive order, cross-archive dependency graphs, duplicate weak

@@ -37,5 +37,67 @@
     ],
     "exit": 2,
     "stderr": "usage: test-wasm-applications.py [-h] --sdk SDK --linker LINKER --directory\n                                 DIRECTORY [--case {zlib,lua,json}]\n                                 [--mode {native,debug,unoptimized,full,thin}]\n                                 [--width {32,64}]\n                                 [--wasi-sysroot WASI_SYSROOT]\n                                 [--wasi-resource-dir WASI_RESOURCE_DIR]\n                                 [--wasi-sdk WASI_SDK]\n                                 [--wasi-lto-backend WASI_LTO_BACKEND]\n                                 [--lua-tests] [--wasi-only]\n                                 [--wasmtime WASMTIME]\ntest-wasm-applications.py: error: WASI application runtime checks are wasm32 only; SDK 33 has no wasm64 WASI sysroot (use the freestanding resolution stress suite for memory64)\n"
+  },
+  "sysroot_build": {
+    "libc_revision": "161b3195fc2558d2b1ba3eb9ffae3b2b47407623",
+    "source_url": "https://codeload.github.com/WebAssembly/wasi-libc/tar.gz/161b3195fc2558d2b1ba3eb9ffae3b2b47407623",
+    "source_sha256": "3bc20d349e6f9fbc4602fb29c80706a25b2875569c3320b11f7f4cf291903f9c",
+    "configure_command": [
+      "cmake",
+      "-G",
+      "Ninja",
+      "-S",
+      "/tmp/bald-wasi64-sysroot/wasi-libc-161b3195fc2558d2b1ba3eb9ffae3b2b47407623",
+      "-B",
+      "/tmp/bald-wasi64-sysroot/build",
+      "-DCMAKE_C_COMPILER=/tmp/bald-lua-wasi-sdk33/root/opt/wasi-sdk/bin/clang",
+      "-DTARGET_TRIPLE=wasm64-wasip1",
+      "-DBUILD_TESTS=OFF"
+    ],
+    "build_command": [
+      "cmake",
+      "--build",
+      "/tmp/bald-wasi64-sysroot/build",
+      "--parallel",
+      "2"
+    ],
+    "exit": 1,
+    "diagnostics": [
+      "/tmp/bald-wasi64-sysroot/build/sysroot/include/wasm64-wasip1/wasi/wasip1.h:31:2: error: <wasi/api.h> only supports wasm32; doesn't yet support wasm64",
+      "/tmp/bald-wasi64-sysroot/build/sysroot/include/wasm64-wasip1/wasi/wasip1.h:45:16: error: static assertion failed due to requirement '_Alignof(void *) == 4': non-wasi data layout",
+      "/tmp/bald-wasi64-sysroot/build/sysroot/include/wasm64-wasip1/wasi/wasip1.h:55:16: error: static assertion failed due to requirement 'sizeof(unsigned long) == 4': witx calculated size",
+      "/tmp/bald-wasi64-sysroot/build/sysroot/include/wasm64-wasip1/wasi/wasip1.h:56:16: error: static assertion failed due to requirement '_Alignof(unsigned long) == 4': witx calculated align",
+      "/tmp/bald-wasi64-sysroot/build/sysroot/include/wasm64-wasip1/wasi/wasip1.h:697:16: error: static assertion failed due to requirement 'sizeof(struct __wasi_iovec_t) == 8': witx calculated size",
+      "/tmp/bald-wasi64-sysroot/build/sysroot/include/wasm64-wasip1/wasi/wasip1.h:698:16: error: static assertion failed due to requirement '_Alignof(struct __wasi_iovec_t) == 4': witx calculated align",
+      "/tmp/bald-wasi64-sysroot/build/sysroot/include/wasm64-wasip1/wasi/wasip1.h:700:16: error: static assertion failed due to requirement '__builtin_offsetof(struct __wasi_iovec_t, buf_len) == 4': witx calculated offset",
+      "/tmp/bald-wasi64-sysroot/build/sysroot/include/wasm64-wasip1/wasi/wasip1.h:719:16: error: static assertion failed due to requirement 'sizeof(struct __wasi_ciovec_t) == 8': witx calculated size",
+      "/tmp/bald-wasi64-sysroot/build/sysroot/include/wasm64-wasip1/wasi/wasip1.h:720:16: error: static assertion failed due to requirement '_Alignof(struct __wasi_ciovec_t) == 4': witx calculated align",
+      "/tmp/bald-wasi64-sysroot/build/sysroot/include/wasm64-wasip1/wasi/wasip1.h:722:16: error: static assertion failed due to requirement '__builtin_offsetof(struct __wasi_ciovec_t, buf_len) == 4': witx calculated offset",
+      "/tmp/bald-wasi64-sysroot/build/sysroot/include/wasm64-wasip1/wasi/wasip1.h:1433:16: error: static assertion failed due to requirement 'sizeof(struct __wasi_prestat_dir_t) == 4': witx calculated size",
+      "/tmp/bald-wasi64-sysroot/build/sysroot/include/wasm64-wasip1/wasi/wasip1.h:1434:16: error: static assertion failed due to requirement '_Alignof(struct __wasi_prestat_dir_t) == 4': witx calculated align",
+      "/tmp/bald-wasi64-sysroot/build/sysroot/include/wasm64-wasip1/wasi/wasip1.h:1449:16: error: static assertion failed due to requirement 'sizeof(struct __wasi_prestat_t) == 8': witx calculated size",
+      "/tmp/bald-wasi64-sysroot/build/sysroot/include/wasm64-wasip1/wasi/wasip1.h:1450:16: error: static assertion failed due to requirement '_Alignof(struct __wasi_prestat_t) == 4': witx calculated align"
+    ]
+  },
+  "host_abi_probe": {
+    "source": "/* Freestanding probe: expose the wasm64 C ABI at a WASIp1 host import. */\ntypedef __SIZE_TYPE__ size_t;\nstruct iovec { const char *base; size_t length; };\n__attribute__((import_module(\"wasi_snapshot_preview1\"), import_name(\"fd_write\")))\nextern unsigned short fd_write(int, const struct iovec *, size_t, size_t *);\nvoid _start(void) {\n    static const char text[] = \"memory64 io\\n\";\n    const struct iovec iov = {text, sizeof(text)-1};\n    size_t written;\n    (void)fd_write(1, &iov, 1, &written);\n}\n",
+    "compile_command": [
+      "/tmp/bald-lua-wasi-sdk33/root/opt/wasi-sdk/bin/clang",
+      "--target=wasm64-unknown-unknown",
+      "-nostdlib",
+      "-O2",
+      "/tmp/bald-wasi64-sysroot/io-probe.c",
+      "-Wl,--no-entry,--export=_start",
+      "-o",
+      "/tmp/bald-wasi64-sysroot/io-probe.wasm"
+    ],
+    "wasm_sha256": "c28280496c560f62f4ef08dab638f9cf85625630503ec3768c0085e640deba57",
+    "runtime_command": [
+      "/tmp/wasmtime-v48.0.2-x86_64-linux/wasmtime",
+      "run",
+      "/tmp/bald-wasi64-sysroot/io-probe.wasm"
+    ],
+    "runtime_exit": 1,
+    "runtime_stderr": "Error: failed to run main module `/tmp/bald-wasi64-sysroot/io-probe.wasm`\n\nCaused by:\n    0: failed to instantiate \"/tmp/bald-wasi64-sysroot/io-probe.wasm\"\n    1: incompatible import type for `wasi_snapshot_preview1::fd_write`\n    2: types incompatible: expected type `(func (param i32 i64 i64 i64) (result i32))`, found type `(func (param i32 i32 i32 i32) (result i32))`\n\n"
   }
 }
