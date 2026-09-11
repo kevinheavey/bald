@@ -34,6 +34,9 @@ used to claim a speedup, and no hosted workflow is dispatched.
 
 ## Toolchain boundary found
 
+**Follow-up:** [WASI SDK 33 now passes Lua](lua-wasi-sdk33.md). The failure below
+remains a record of the older sysroot, not a general Lua/WASI limitation.
+
 Lua's Emscripten builds are supported by this matrix. The installed 2023 WASI
 libc cannot compile Lua 5.5.1: it first requires its documented signal-emulation
 switch, then reports that `setjmp.h` is missing. A separate compilation of

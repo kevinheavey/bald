@@ -1,0 +1,359 @@
+{
+  "status": "passed",
+  "sdk": "emcc (Emscripten gcc/clang-like replacement + linker emulating GNU ld) 4.0.14 (96371ed7888fc78c040179f4d4faa82a6a07a116)\nCopyright (C) 2025 the Emscripten authors (see AUTHORS.txt)\nThis is free and open source software under the MIT license.\nThere is NO warranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.",
+  "linkers": {
+    "0-bald-wasm": {
+      "path": "/root/projects/bald-wasm/target/release/bald-wasm",
+      "sha256": "3f34bfec375f489f8607fe17df561b89b7a619e12168f9b79306294dce62ba66"
+    },
+    "1-bald": {
+      "path": "/root/projects/bald-wasm/target/release/bald",
+      "sha256": "eaabea61f0f3ff1f3dca654cc124baf93593aea84ce66e558c3d39df824bdc35"
+    }
+  },
+  "sources": {
+    "lua": {
+      "version": "5.5.1",
+      "url": "https://www.lua.org/ftp/lua-5.5.1.tar.gz",
+      "sha256": "1c4b4068d67061f2a2231ad2b5422e77acea1487ea9890f6320af614f4373dce",
+      "fixture_sha256": "989304814c0e0f8fb11527363349ac17284a7e07438aeff6a18075b01482d788"
+    }
+  },
+  "runs": [
+    {
+      "case": "wasi-lua-32-native",
+      "linker": "lld",
+      "partial": false,
+      "result": "lua=ok",
+      "engines": [
+        "Node",
+        "Wasmtime"
+      ],
+      "compile_flags": [
+        "-O2",
+        "-I/tmp/bald-lua-wasi-acceptance/sources/lua-5.5.1/src",
+        "--target=wasm32-wasip1",
+        "--sysroot=/tmp/bald-lua-wasi-sdk33/root/opt/wasi-sdk/share/wasi-sysroot",
+        "-D_POSIX_C_SOURCE=200809L",
+        "-D_WASI_EMULATED_SIGNAL",
+        "-D_WASI_EMULATED_PROCESS_CLOCKS",
+        "-include",
+        "/root/projects/bald-wasm/scripts/fixtures/wasm-compat/lua-wasi-config.h",
+        "-mllvm",
+        "-wasm-enable-sjlj",
+        "-mllvm",
+        "-wasm-use-legacy-eh=false"
+      ],
+      "fixture_sha256": {
+        "lua.c": "989304814c0e0f8fb11527363349ac17284a7e07438aeff6a18075b01482d788",
+        "lua-wasi.c": "01d9787749734a98bc81f0b982dbcf05e4766d586dd766cc46482814ab35d3cf",
+        "lua-wasi-config.h": "48c1aa51319aa689ac0803ef9f1c04fb7b1785a1696e6fafcf9c717bb4d36b76"
+      },
+      "wasm_sha256": "de6ab240066765f3ee1ef339544f059a944e6b8e60e8d1b46c00603bbd8c83c9",
+      "wasm_bytes": 725062
+    },
+    {
+      "case": "wasi-lua-32-native",
+      "linker": "0-bald-wasm",
+      "partial": false,
+      "result": "lua=ok",
+      "engines": [
+        "Node",
+        "Wasmtime"
+      ],
+      "compile_flags": [
+        "-O2",
+        "-I/tmp/bald-lua-wasi-acceptance/sources/lua-5.5.1/src",
+        "--target=wasm32-wasip1",
+        "--sysroot=/tmp/bald-lua-wasi-sdk33/root/opt/wasi-sdk/share/wasi-sysroot",
+        "-D_POSIX_C_SOURCE=200809L",
+        "-D_WASI_EMULATED_SIGNAL",
+        "-D_WASI_EMULATED_PROCESS_CLOCKS",
+        "-include",
+        "/root/projects/bald-wasm/scripts/fixtures/wasm-compat/lua-wasi-config.h",
+        "-mllvm",
+        "-wasm-enable-sjlj",
+        "-mllvm",
+        "-wasm-use-legacy-eh=false"
+      ],
+      "fixture_sha256": {
+        "lua.c": "989304814c0e0f8fb11527363349ac17284a7e07438aeff6a18075b01482d788",
+        "lua-wasi.c": "01d9787749734a98bc81f0b982dbcf05e4766d586dd766cc46482814ab35d3cf",
+        "lua-wasi-config.h": "48c1aa51319aa689ac0803ef9f1c04fb7b1785a1696e6fafcf9c717bb4d36b76"
+      },
+      "wasm_sha256": "c4e635d5da73329c89ae8776d9dbd4d8f449987b5b773f19be319928e81fa840",
+      "wasm_bytes": 724592
+    },
+    {
+      "case": "wasi-lua-32-native",
+      "linker": "0-bald-wasm",
+      "partial": true,
+      "result": "lua=ok",
+      "engines": [
+        "Node",
+        "Wasmtime"
+      ],
+      "compile_flags": [
+        "-O2",
+        "-I/tmp/bald-lua-wasi-acceptance/sources/lua-5.5.1/src",
+        "--target=wasm32-wasip1",
+        "--sysroot=/tmp/bald-lua-wasi-sdk33/root/opt/wasi-sdk/share/wasi-sysroot",
+        "-D_POSIX_C_SOURCE=200809L",
+        "-D_WASI_EMULATED_SIGNAL",
+        "-D_WASI_EMULATED_PROCESS_CLOCKS",
+        "-include",
+        "/root/projects/bald-wasm/scripts/fixtures/wasm-compat/lua-wasi-config.h",
+        "-mllvm",
+        "-wasm-enable-sjlj",
+        "-mllvm",
+        "-wasm-use-legacy-eh=false"
+      ],
+      "fixture_sha256": {
+        "lua.c": "989304814c0e0f8fb11527363349ac17284a7e07438aeff6a18075b01482d788",
+        "lua-wasi.c": "01d9787749734a98bc81f0b982dbcf05e4766d586dd766cc46482814ab35d3cf",
+        "lua-wasi-config.h": "48c1aa51319aa689ac0803ef9f1c04fb7b1785a1696e6fafcf9c717bb4d36b76"
+      },
+      "wasm_sha256": "e0ad5226910ddaeb610161bff2de832713648cedb9881ed41f4d3438024a0f65",
+      "wasm_bytes": 726327
+    },
+    {
+      "case": "wasi-lua-32-native",
+      "linker": "1-bald",
+      "partial": false,
+      "result": "lua=ok",
+      "engines": [
+        "Node",
+        "Wasmtime"
+      ],
+      "compile_flags": [
+        "-O2",
+        "-I/tmp/bald-lua-wasi-acceptance/sources/lua-5.5.1/src",
+        "--target=wasm32-wasip1",
+        "--sysroot=/tmp/bald-lua-wasi-sdk33/root/opt/wasi-sdk/share/wasi-sysroot",
+        "-D_POSIX_C_SOURCE=200809L",
+        "-D_WASI_EMULATED_SIGNAL",
+        "-D_WASI_EMULATED_PROCESS_CLOCKS",
+        "-include",
+        "/root/projects/bald-wasm/scripts/fixtures/wasm-compat/lua-wasi-config.h",
+        "-mllvm",
+        "-wasm-enable-sjlj",
+        "-mllvm",
+        "-wasm-use-legacy-eh=false"
+      ],
+      "fixture_sha256": {
+        "lua.c": "989304814c0e0f8fb11527363349ac17284a7e07438aeff6a18075b01482d788",
+        "lua-wasi.c": "01d9787749734a98bc81f0b982dbcf05e4766d586dd766cc46482814ab35d3cf",
+        "lua-wasi-config.h": "48c1aa51319aa689ac0803ef9f1c04fb7b1785a1696e6fafcf9c717bb4d36b76"
+      },
+      "wasm_sha256": "99f268d7dadd3bc59433fe87a82d9681cf8c9404125c14600a22dbefc1b5e492",
+      "wasm_bytes": 724587
+    },
+    {
+      "case": "wasi-lua-32-native",
+      "linker": "1-bald",
+      "partial": true,
+      "result": "lua=ok",
+      "engines": [
+        "Node",
+        "Wasmtime"
+      ],
+      "compile_flags": [
+        "-O2",
+        "-I/tmp/bald-lua-wasi-acceptance/sources/lua-5.5.1/src",
+        "--target=wasm32-wasip1",
+        "--sysroot=/tmp/bald-lua-wasi-sdk33/root/opt/wasi-sdk/share/wasi-sysroot",
+        "-D_POSIX_C_SOURCE=200809L",
+        "-D_WASI_EMULATED_SIGNAL",
+        "-D_WASI_EMULATED_PROCESS_CLOCKS",
+        "-include",
+        "/root/projects/bald-wasm/scripts/fixtures/wasm-compat/lua-wasi-config.h",
+        "-mllvm",
+        "-wasm-enable-sjlj",
+        "-mllvm",
+        "-wasm-use-legacy-eh=false"
+      ],
+      "fixture_sha256": {
+        "lua.c": "989304814c0e0f8fb11527363349ac17284a7e07438aeff6a18075b01482d788",
+        "lua-wasi.c": "01d9787749734a98bc81f0b982dbcf05e4766d586dd766cc46482814ab35d3cf",
+        "lua-wasi-config.h": "48c1aa51319aa689ac0803ef9f1c04fb7b1785a1696e6fafcf9c717bb4d36b76"
+      },
+      "wasm_sha256": "7fb9930676a9a515d0a3225ecd058e0532b2208421d003793c8962fcf8bd00b9",
+      "wasm_bytes": 726322
+    },
+    {
+      "case": "wasi-lua-32-unoptimized",
+      "linker": "lld",
+      "partial": false,
+      "result": "lua=ok",
+      "engines": [
+        "Node",
+        "Wasmtime"
+      ],
+      "compile_flags": [
+        "-O0",
+        "-I/tmp/bald-lua-wasi-acceptance/sources/lua-5.5.1/src",
+        "-g",
+        "--target=wasm32-wasip1",
+        "--sysroot=/tmp/bald-lua-wasi-sdk33/root/opt/wasi-sdk/share/wasi-sysroot",
+        "-D_POSIX_C_SOURCE=200809L",
+        "-D_WASI_EMULATED_SIGNAL",
+        "-D_WASI_EMULATED_PROCESS_CLOCKS",
+        "-include",
+        "/root/projects/bald-wasm/scripts/fixtures/wasm-compat/lua-wasi-config.h",
+        "-mllvm",
+        "-wasm-enable-sjlj",
+        "-mllvm",
+        "-wasm-use-legacy-eh=false"
+      ],
+      "fixture_sha256": {
+        "lua.c": "989304814c0e0f8fb11527363349ac17284a7e07438aeff6a18075b01482d788",
+        "lua-wasi.c": "01d9787749734a98bc81f0b982dbcf05e4766d586dd766cc46482814ab35d3cf",
+        "lua-wasi-config.h": "48c1aa51319aa689ac0803ef9f1c04fb7b1785a1696e6fafcf9c717bb4d36b76"
+      },
+      "wasm_sha256": "379295ce79f20de7833a565bab1eda0b56ed075cea55239cc6bc0f842946c3d9",
+      "wasm_bytes": 1285883
+    },
+    {
+      "case": "wasi-lua-32-unoptimized",
+      "linker": "0-bald-wasm",
+      "partial": false,
+      "result": "lua=ok",
+      "engines": [
+        "Node",
+        "Wasmtime"
+      ],
+      "compile_flags": [
+        "-O0",
+        "-I/tmp/bald-lua-wasi-acceptance/sources/lua-5.5.1/src",
+        "-g",
+        "--target=wasm32-wasip1",
+        "--sysroot=/tmp/bald-lua-wasi-sdk33/root/opt/wasi-sdk/share/wasi-sysroot",
+        "-D_POSIX_C_SOURCE=200809L",
+        "-D_WASI_EMULATED_SIGNAL",
+        "-D_WASI_EMULATED_PROCESS_CLOCKS",
+        "-include",
+        "/root/projects/bald-wasm/scripts/fixtures/wasm-compat/lua-wasi-config.h",
+        "-mllvm",
+        "-wasm-enable-sjlj",
+        "-mllvm",
+        "-wasm-use-legacy-eh=false"
+      ],
+      "fixture_sha256": {
+        "lua.c": "989304814c0e0f8fb11527363349ac17284a7e07438aeff6a18075b01482d788",
+        "lua-wasi.c": "01d9787749734a98bc81f0b982dbcf05e4766d586dd766cc46482814ab35d3cf",
+        "lua-wasi-config.h": "48c1aa51319aa689ac0803ef9f1c04fb7b1785a1696e6fafcf9c717bb4d36b76"
+      },
+      "wasm_sha256": "be10ba6e2c0c702e638c971b9dc7a212361ae7b9860e8a1e5b5144c6699ae0a2",
+      "wasm_bytes": 1285397
+    },
+    {
+      "case": "wasi-lua-32-unoptimized",
+      "linker": "0-bald-wasm",
+      "partial": true,
+      "result": "lua=ok",
+      "engines": [
+        "Node",
+        "Wasmtime"
+      ],
+      "compile_flags": [
+        "-O0",
+        "-I/tmp/bald-lua-wasi-acceptance/sources/lua-5.5.1/src",
+        "-g",
+        "--target=wasm32-wasip1",
+        "--sysroot=/tmp/bald-lua-wasi-sdk33/root/opt/wasi-sdk/share/wasi-sysroot",
+        "-D_POSIX_C_SOURCE=200809L",
+        "-D_WASI_EMULATED_SIGNAL",
+        "-D_WASI_EMULATED_PROCESS_CLOCKS",
+        "-include",
+        "/root/projects/bald-wasm/scripts/fixtures/wasm-compat/lua-wasi-config.h",
+        "-mllvm",
+        "-wasm-enable-sjlj",
+        "-mllvm",
+        "-wasm-use-legacy-eh=false"
+      ],
+      "fixture_sha256": {
+        "lua.c": "989304814c0e0f8fb11527363349ac17284a7e07438aeff6a18075b01482d788",
+        "lua-wasi.c": "01d9787749734a98bc81f0b982dbcf05e4766d586dd766cc46482814ab35d3cf",
+        "lua-wasi-config.h": "48c1aa51319aa689ac0803ef9f1c04fb7b1785a1696e6fafcf9c717bb4d36b76"
+      },
+      "wasm_sha256": "d07370fd852bea393d6102f0108e0dad670839b01d102ada69f8ea7684d9ad35",
+      "wasm_bytes": 1287196
+    },
+    {
+      "case": "wasi-lua-32-unoptimized",
+      "linker": "1-bald",
+      "partial": false,
+      "result": "lua=ok",
+      "engines": [
+        "Node",
+        "Wasmtime"
+      ],
+      "compile_flags": [
+        "-O0",
+        "-I/tmp/bald-lua-wasi-acceptance/sources/lua-5.5.1/src",
+        "-g",
+        "--target=wasm32-wasip1",
+        "--sysroot=/tmp/bald-lua-wasi-sdk33/root/opt/wasi-sdk/share/wasi-sysroot",
+        "-D_POSIX_C_SOURCE=200809L",
+        "-D_WASI_EMULATED_SIGNAL",
+        "-D_WASI_EMULATED_PROCESS_CLOCKS",
+        "-include",
+        "/root/projects/bald-wasm/scripts/fixtures/wasm-compat/lua-wasi-config.h",
+        "-mllvm",
+        "-wasm-enable-sjlj",
+        "-mllvm",
+        "-wasm-use-legacy-eh=false"
+      ],
+      "fixture_sha256": {
+        "lua.c": "989304814c0e0f8fb11527363349ac17284a7e07438aeff6a18075b01482d788",
+        "lua-wasi.c": "01d9787749734a98bc81f0b982dbcf05e4766d586dd766cc46482814ab35d3cf",
+        "lua-wasi-config.h": "48c1aa51319aa689ac0803ef9f1c04fb7b1785a1696e6fafcf9c717bb4d36b76"
+      },
+      "wasm_sha256": "e1cf348c27a1e56521ee19b6382d6ff48fe1542e470aeaf8900c72a0ef52d2f2",
+      "wasm_bytes": 1285392
+    },
+    {
+      "case": "wasi-lua-32-unoptimized",
+      "linker": "1-bald",
+      "partial": true,
+      "result": "lua=ok",
+      "engines": [
+        "Node",
+        "Wasmtime"
+      ],
+      "compile_flags": [
+        "-O0",
+        "-I/tmp/bald-lua-wasi-acceptance/sources/lua-5.5.1/src",
+        "-g",
+        "--target=wasm32-wasip1",
+        "--sysroot=/tmp/bald-lua-wasi-sdk33/root/opt/wasi-sdk/share/wasi-sysroot",
+        "-D_POSIX_C_SOURCE=200809L",
+        "-D_WASI_EMULATED_SIGNAL",
+        "-D_WASI_EMULATED_PROCESS_CLOCKS",
+        "-include",
+        "/root/projects/bald-wasm/scripts/fixtures/wasm-compat/lua-wasi-config.h",
+        "-mllvm",
+        "-wasm-enable-sjlj",
+        "-mllvm",
+        "-wasm-use-legacy-eh=false"
+      ],
+      "fixture_sha256": {
+        "lua.c": "989304814c0e0f8fb11527363349ac17284a7e07438aeff6a18075b01482d788",
+        "lua-wasi.c": "01d9787749734a98bc81f0b982dbcf05e4766d586dd766cc46482814ab35d3cf",
+        "lua-wasi-config.h": "48c1aa51319aa689ac0803ef9f1c04fb7b1785a1696e6fafcf9c717bb4d36b76"
+      },
+      "wasm_sha256": "d5e8970e791dd00b244b11be1b48476a883c0ae096beff9976f6cd4d989de6da",
+      "wasm_bytes": 1287191
+    }
+  ],
+  "expected_runs": 10,
+  "node": "v24.19.0",
+  "wasmtime": "wasmtime 48.0.2 (e9f1ea232 2026-09-10)",
+  "wasi_compiler": "clang version 22.1.0-wasi-sdk (https://github.com/llvm/llvm-project 4434dabb69916856b824f68a64b029c67175e532)\nTarget: wasm32-unknown-wasip1\nThread model: posix\nInstalledDir: /tmp/bald-lua-wasi-sdk33/root/opt/wasi-sdk/bin\nConfiguration file: /tmp/bald-lua-wasi-sdk33/root/opt/wasi-sdk/bin/clang.cfg",
+  "sdk_package": {
+    "version": "33.0",
+    "url": "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-33/wasi-sdk-33.0-x86_64-linux.deb",
+    "sha256": "419004876a792bb6effa5579200e7ef61842c887d23d11ddbf845c3f4938223e"
+  },
+  "runtime_executions": 20
+}
