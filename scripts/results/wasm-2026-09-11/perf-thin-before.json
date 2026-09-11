@@ -1,0 +1,1278 @@
+{
+  "sdk_clang": "clang version 22.0.0git (https:/github.com/llvm/llvm-project 1cc84bcc08f723a6ba9d845c3fed1777547f45f9)\nTarget: x86_64-unknown-linux-gnu\nThread model: posix\nInstalledDir: /tmp/bald-wasm-emsdk/upstream/bin",
+  "package_manifest_sha256": "f3476e23f67a1bd7c40f9980660b8fbb6a958de6724473b517d347d5df72b983",
+  "package_llvm_version": "22.0.0git",
+  "kernel": "6.8.0-85-generic",
+  "cpu": "AMD EPYC 9454P 48-Core Processor",
+  "lto": "thin",
+  "metric": "retired user-mode instructions and separately measured elapsed seconds",
+  "scope": "linker and descendants; identical inputs; fresh outputs; warm input cache; excludes compiler and Binaryen",
+  "runs": [
+    {
+      "case": "c",
+      "arguments": [
+        "-o",
+        "/tmp/bald-wasm-emcc-_0vkk06r/c.wasm",
+        "/tmp/emscripten_temp_ulos5dh_/c_0.o",
+        "--thinlto-jobs=2",
+        "-L/tmp/bald-wasm-emsdk/upstream/emscripten/cache/sysroot/lib/wasm32-emscripten/thinlto",
+        "-L/tmp/bald-wasm-emsdk/upstream/emscripten/src/lib",
+        "-lGL-getprocaddr",
+        "-lal",
+        "-lhtml5",
+        "-lstubs",
+        "-lnoexit",
+        "-lc",
+        "-ldlmalloc",
+        "-lcompiler_rt",
+        "-lc++-noexcept",
+        "-lc++abi-noexcept",
+        "-lsockets",
+        "-mllvm",
+        "-combiner-global-alias-analysis=false",
+        "-mllvm",
+        "-enable-emscripten-sjlj",
+        "-mllvm",
+        "-disable-lsr",
+        "/tmp/tmppsrxk9l6libemscripten_js_symbols.so",
+        "--strip-debug",
+        "-u__cxa_atexit",
+        "--export=_emscripten_stack_alloc",
+        "--export=__wasm_call_ctors",
+        "--export=emscripten_stack_get_current",
+        "--export=_emscripten_stack_restore",
+        "--export-if-defined=__start_em_asm",
+        "--export-if-defined=__stop_em_asm",
+        "--export-if-defined=__start_em_lib_deps",
+        "--export-if-defined=__stop_em_lib_deps",
+        "--export-if-defined=__start_em_js",
+        "--export-if-defined=__stop_em_js",
+        "--export-if-defined=main",
+        "--export-if-defined=__main_argc_argv",
+        "--export-table",
+        "-z",
+        "stack-size=65536",
+        "--no-growable-memory",
+        "--initial-heap=16777216",
+        "--no-entry",
+        "--table-base=1",
+        "--global-base=1024"
+      ],
+      "results": {
+        "bald": {
+          "instructions": [
+            4978876207,
+            4974130025,
+            4978531866,
+            4980339933,
+            4974837304
+          ],
+          "counter_running_percent": [
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0
+          ],
+          "elapsed_seconds": [
+            0.7262953408062458,
+            0.7154825553297997,
+            0.7244730107486248,
+            0.7233626991510391,
+            0.7201313935220242
+          ],
+          "output_bytes": 8747,
+          "median_elapsed_seconds": 0.7233626991510391,
+          "median_instructions": 4978531866
+        },
+        "lld": {
+          "instructions": [
+            2603808523,
+            2610194245,
+            2612755295,
+            2610317476,
+            2605472938
+          ],
+          "counter_running_percent": [
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0
+          ],
+          "elapsed_seconds": [
+            0.2670792527496815,
+            0.2634231112897396,
+            0.2624659352004528,
+            0.26090342551469803,
+            0.2615998238325119
+          ],
+          "output_bytes": 10296,
+          "median_elapsed_seconds": 0.2624659352004528,
+          "median_instructions": 2610194245
+        }
+      },
+      "bald_over_lld_elapsed": 2.756025076544071,
+      "bald_over_lld": 1.90734152277621,
+      "runtime_verified": [
+        "bald",
+        "lld"
+      ]
+    },
+    {
+      "case": "em_js",
+      "arguments": [
+        "-o",
+        "/tmp/bald-wasm-emcc-_0vkk06r/em_js.wasm",
+        "/tmp/emscripten_temp_qp23fdgg/em_js_0.o",
+        "--thinlto-jobs=2",
+        "-L/tmp/bald-wasm-emsdk/upstream/emscripten/cache/sysroot/lib/wasm32-emscripten/thinlto",
+        "-L/tmp/bald-wasm-emsdk/upstream/emscripten/src/lib",
+        "-lGL-getprocaddr",
+        "-lal",
+        "-lhtml5",
+        "-lstubs",
+        "-lnoexit",
+        "-lc",
+        "-ldlmalloc",
+        "-lcompiler_rt",
+        "-lc++-noexcept",
+        "-lc++abi-noexcept",
+        "-lsockets",
+        "-mllvm",
+        "-combiner-global-alias-analysis=false",
+        "-mllvm",
+        "-enable-emscripten-sjlj",
+        "-mllvm",
+        "-disable-lsr",
+        "/tmp/tmpog17egt4libemscripten_js_symbols.so",
+        "--strip-debug",
+        "-u__cxa_atexit",
+        "--export=_emscripten_stack_alloc",
+        "--export=__wasm_call_ctors",
+        "--export=emscripten_stack_get_current",
+        "--export=_emscripten_stack_restore",
+        "--export-if-defined=__start_em_asm",
+        "--export-if-defined=__stop_em_asm",
+        "--export-if-defined=__start_em_lib_deps",
+        "--export-if-defined=__stop_em_lib_deps",
+        "--export-if-defined=__start_em_js",
+        "--export-if-defined=__stop_em_js",
+        "--export-if-defined=main",
+        "--export-if-defined=__main_argc_argv",
+        "--export-table",
+        "-z",
+        "stack-size=65536",
+        "--no-growable-memory",
+        "--initial-heap=16777216",
+        "--no-entry",
+        "--table-base=1",
+        "--global-base=1024"
+      ],
+      "results": {
+        "bald": {
+          "instructions": [
+            4981504908,
+            4979415814,
+            4972961455,
+            4976384155,
+            4981451329
+          ],
+          "counter_running_percent": [
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0
+          ],
+          "elapsed_seconds": [
+            0.7041211239993572,
+            0.7222968004643917,
+            0.7247996591031551,
+            0.7146303132176399,
+            0.7182685546576977
+          ],
+          "output_bytes": 8882,
+          "median_elapsed_seconds": 0.7182685546576977,
+          "median_instructions": 4979415814
+        },
+        "lld": {
+          "instructions": [
+            2608982757,
+            2610276602,
+            2607174718,
+            2608211708,
+            2608979662
+          ],
+          "counter_running_percent": [
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0
+          ],
+          "elapsed_seconds": [
+            0.25633276998996735,
+            0.2587375119328499,
+            0.27033860236406326,
+            0.27298083528876305,
+            0.26764797046780586
+          ],
+          "output_bytes": 10431,
+          "median_elapsed_seconds": 0.26764797046780586,
+          "median_instructions": 2608979662
+        }
+      },
+      "bald_over_lld_elapsed": 2.683631612831882,
+      "bald_over_lld": 1.9085682753781468,
+      "runtime_verified": [
+        "bald",
+        "lld"
+      ]
+    },
+    {
+      "case": "cpp",
+      "arguments": [
+        "-o",
+        "/tmp/bald-wasm-emcc-_0vkk06r/cpp.wasm",
+        "/tmp/emscripten_temp_92fxxt_i/cpp_0.o",
+        "--thinlto-jobs=2",
+        "-L/tmp/bald-wasm-emsdk/upstream/emscripten/cache/sysroot/lib/wasm32-emscripten/thinlto",
+        "-L/tmp/bald-wasm-emsdk/upstream/emscripten/src/lib",
+        "-lGL-getprocaddr",
+        "-lal",
+        "-lhtml5",
+        "-lstubs",
+        "-lnoexit",
+        "-lc",
+        "-ldlmalloc",
+        "-lcompiler_rt",
+        "-lc++-noexcept",
+        "-lc++abi-noexcept",
+        "-lsockets",
+        "-mllvm",
+        "-combiner-global-alias-analysis=false",
+        "-mllvm",
+        "-enable-emscripten-sjlj",
+        "-mllvm",
+        "-disable-lsr",
+        "/tmp/tmpiirekrwalibemscripten_js_symbols.so",
+        "--strip-debug",
+        "-u__cxa_atexit",
+        "--export=_emscripten_stack_alloc",
+        "--export=__wasm_call_ctors",
+        "--export=emscripten_stack_get_current",
+        "--export=_emscripten_stack_restore",
+        "--export-if-defined=__start_em_asm",
+        "--export-if-defined=__stop_em_asm",
+        "--export-if-defined=__start_em_lib_deps",
+        "--export-if-defined=__stop_em_lib_deps",
+        "--export-if-defined=__start_em_js",
+        "--export-if-defined=__stop_em_js",
+        "--export-if-defined=main",
+        "--export-if-defined=__main_argc_argv",
+        "--export-table",
+        "-z",
+        "stack-size=65536",
+        "--no-growable-memory",
+        "--initial-heap=16777216",
+        "--no-entry",
+        "--table-base=1",
+        "--global-base=1024"
+      ],
+      "results": {
+        "bald": {
+          "instructions": [
+            15578815288,
+            15587468277,
+            15590860359,
+            15578900141,
+            15577478772
+          ],
+          "counter_running_percent": [
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0
+          ],
+          "elapsed_seconds": [
+            1.7768934033811092,
+            1.7723139822483063,
+            1.758317656815052,
+            1.7826312556862831,
+            1.7764413952827454
+          ],
+          "output_bytes": 366514,
+          "median_elapsed_seconds": 1.7764413952827454,
+          "median_instructions": 15578900141
+        },
+        "lld": {
+          "instructions": [
+            10123789154,
+            10131615712,
+            10128584236,
+            10137725366,
+            10121221261
+          ],
+          "counter_running_percent": [
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0
+          ],
+          "elapsed_seconds": [
+            0.9182298220694065,
+            0.9165769629180431,
+            0.9203147329390049,
+            0.9271572791039944,
+            0.9266370981931686
+          ],
+          "output_bytes": 366489,
+          "median_elapsed_seconds": 0.9203147329390049,
+          "median_instructions": 10128584236
+        }
+      },
+      "bald_over_lld_elapsed": 1.9302542181517826,
+      "bald_over_lld": 1.5381123144168518,
+      "runtime_verified": [
+        "bald",
+        "lld"
+      ]
+    },
+    {
+      "case": "archive",
+      "arguments": [
+        "-o",
+        "/tmp/bald-wasm-emcc-_0vkk06r/archive.wasm",
+        "/tmp/emscripten_temp_w8vc4ula/archive_0.o",
+        "--thinlto-jobs=2",
+        "/tmp/bald-wasm-emcc-_0vkk06r/archive.a",
+        "-L/tmp/bald-wasm-emsdk/upstream/emscripten/cache/sysroot/lib/wasm32-emscripten/thinlto",
+        "-L/tmp/bald-wasm-emsdk/upstream/emscripten/src/lib",
+        "-lGL-getprocaddr",
+        "-lal",
+        "-lhtml5",
+        "-lstubs",
+        "-lnoexit",
+        "-lc",
+        "-ldlmalloc",
+        "-lcompiler_rt",
+        "-lc++-noexcept",
+        "-lc++abi-noexcept",
+        "-lsockets",
+        "-mllvm",
+        "-combiner-global-alias-analysis=false",
+        "-mllvm",
+        "-enable-emscripten-sjlj",
+        "-mllvm",
+        "-disable-lsr",
+        "/tmp/tmp7wcgoxrclibemscripten_js_symbols.so",
+        "--strip-debug",
+        "-u__cxa_atexit",
+        "--export=_emscripten_stack_alloc",
+        "--export=__wasm_call_ctors",
+        "--export=emscripten_stack_get_current",
+        "--export=_emscripten_stack_restore",
+        "--export-if-defined=__start_em_asm",
+        "--export-if-defined=__stop_em_asm",
+        "--export-if-defined=__start_em_lib_deps",
+        "--export-if-defined=__stop_em_lib_deps",
+        "--export-if-defined=__start_em_js",
+        "--export-if-defined=__stop_em_js",
+        "--export-if-defined=main",
+        "--export-if-defined=__main_argc_argv",
+        "--export-table",
+        "-z",
+        "stack-size=65536",
+        "--no-growable-memory",
+        "--initial-heap=16777216",
+        "--no-entry",
+        "--table-base=1",
+        "--global-base=1024"
+      ],
+      "results": {
+        "bald": {
+          "instructions": [
+            4993503033,
+            4990433056,
+            4991386348,
+            4999196541,
+            4987514957
+          ],
+          "counter_running_percent": [
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0
+          ],
+          "elapsed_seconds": [
+            0.7081297785043716,
+            0.7229954600334167,
+            0.703598141670227,
+            0.7109852842986584,
+            0.7072355262935162
+          ],
+          "output_bytes": 8753,
+          "median_elapsed_seconds": 0.7081297785043716,
+          "median_instructions": 4991386348
+        },
+        "lld": {
+          "instructions": [
+            2617310918,
+            2618495984,
+            2624961139,
+            2620173057,
+            2619643485
+          ],
+          "counter_running_percent": [
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0
+          ],
+          "elapsed_seconds": [
+            0.2598500959575176,
+            0.24810916930437088,
+            0.2659991420805454,
+            0.2717486582696438,
+            0.2606941685080528
+          ],
+          "output_bytes": 10302,
+          "median_elapsed_seconds": 0.2606941685080528,
+          "median_instructions": 2619643485
+        }
+      },
+      "bald_over_lld_elapsed": 2.716323815591976,
+      "bald_over_lld": 1.9053685650664025,
+      "runtime_verified": [
+        "bald",
+        "lld"
+      ]
+    },
+    {
+      "case": "exceptions",
+      "arguments": [
+        "-o",
+        "/tmp/bald-wasm-emcc-_0vkk06r/exceptions.wasm",
+        "/tmp/emscripten_temp_u8getmf_/exceptions_0.o",
+        "--thinlto-jobs=2",
+        "-L/tmp/bald-wasm-emsdk/upstream/emscripten/cache/sysroot/lib/wasm32-emscripten/thinlto",
+        "-L/tmp/bald-wasm-emsdk/upstream/emscripten/src/lib",
+        "-lGL-getprocaddr",
+        "-lal",
+        "-lhtml5",
+        "-lstubs",
+        "-lnoexit",
+        "-lc",
+        "-ldlmalloc",
+        "-lcompiler_rt-legacysjlj",
+        "-lc++-legacyexcept",
+        "-lc++abi-legacyexcept",
+        "-lunwind-legacyexcept",
+        "-lsockets",
+        "-mllvm",
+        "-combiner-global-alias-analysis=false",
+        "-mllvm",
+        "-wasm-enable-sjlj",
+        "-mllvm",
+        "-wasm-use-legacy-eh",
+        "-mllvm",
+        "-disable-lsr",
+        "-mllvm",
+        "-wasm-enable-eh",
+        "-mllvm",
+        "-wasm-use-legacy-eh",
+        "-mllvm",
+        "-exception-model=wasm",
+        "/tmp/tmpvp35uwdllibemscripten_js_symbols.so",
+        "--strip-debug",
+        "-u__cxa_atexit",
+        "--export=_emscripten_stack_alloc",
+        "--export=__trap",
+        "--export=__wasm_call_ctors",
+        "--export-if-defined=__start_em_asm",
+        "--export-if-defined=__stop_em_asm",
+        "--export-if-defined=__start_em_lib_deps",
+        "--export-if-defined=__stop_em_lib_deps",
+        "--export-if-defined=__start_em_js",
+        "--export-if-defined=__stop_em_js",
+        "--export-if-defined=main",
+        "--export-if-defined=__main_argc_argv",
+        "--export-table",
+        "-z",
+        "stack-size=65536",
+        "--no-growable-memory",
+        "--initial-heap=16777216",
+        "--no-entry",
+        "--table-base=1",
+        "--global-base=1024"
+      ],
+      "results": {
+        "bald": {
+          "instructions": [
+            16715908277,
+            16724105753,
+            16721264824,
+            16717024609,
+            16725795704
+          ],
+          "counter_running_percent": [
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0
+          ],
+          "elapsed_seconds": [
+            1.8913870267570019,
+            1.9001102820038795,
+            1.8866150118410587,
+            1.895985633134842,
+            1.900923952460289
+          ],
+          "output_bytes": 391166,
+          "median_elapsed_seconds": 1.895985633134842,
+          "median_instructions": 16721264824
+        },
+        "lld": {
+          "instructions": [
+            10890753658,
+            10892194746,
+            10876771456,
+            10884964977,
+            10890459893
+          ],
+          "counter_running_percent": [
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0
+          ],
+          "elapsed_seconds": [
+            0.9932404942810535,
+            0.9850679934024811,
+            0.9812242276966572,
+            0.9900731407105923,
+            0.9956265427172184
+          ],
+          "output_bytes": 391053,
+          "median_elapsed_seconds": 0.9900731407105923,
+          "median_instructions": 10890459893
+        }
+      },
+      "bald_over_lld_elapsed": 1.9149955242438563,
+      "bald_over_lld": 1.5354048394914739,
+      "runtime_verified": [
+        "bald",
+        "lld"
+      ]
+    },
+    {
+      "case": "memory64_c",
+      "arguments": [
+        "-o",
+        "/tmp/bald-wasm-emcc-_0vkk06r/memory64_c.wasm",
+        "/tmp/emscripten_temp_bgl3v4fm/memory64_c_0.o",
+        "--thinlto-jobs=2",
+        "-L/tmp/bald-wasm-emsdk/upstream/emscripten/cache/sysroot/lib/wasm64-emscripten/thinlto",
+        "-L/tmp/bald-wasm-emsdk/upstream/emscripten/src/lib",
+        "-lGL-getprocaddr",
+        "-lal",
+        "-lhtml5",
+        "-lstubs",
+        "-lnoexit",
+        "-lc",
+        "-ldlmalloc",
+        "-lcompiler_rt",
+        "-lc++-noexcept",
+        "-lc++abi-noexcept",
+        "-lsockets",
+        "-mllvm",
+        "-combiner-global-alias-analysis=false",
+        "-mllvm",
+        "-enable-emscripten-sjlj",
+        "-mllvm",
+        "-disable-lsr",
+        "-mwasm64",
+        "/tmp/tmpzl6lt2sllibemscripten_js_symbols.so",
+        "--strip-debug",
+        "-u__cxa_atexit",
+        "--export=_emscripten_stack_alloc",
+        "--export=__wasm_call_ctors",
+        "--export=emscripten_stack_get_current",
+        "--export=_emscripten_stack_restore",
+        "--export-if-defined=__start_em_asm",
+        "--export-if-defined=__stop_em_asm",
+        "--export-if-defined=__start_em_lib_deps",
+        "--export-if-defined=__stop_em_lib_deps",
+        "--export-if-defined=__start_em_js",
+        "--export-if-defined=__stop_em_js",
+        "--export-if-defined=main",
+        "--export-if-defined=__main_argc_argv",
+        "--export-table",
+        "-z",
+        "stack-size=65536",
+        "--no-growable-memory",
+        "--initial-heap=16777216",
+        "--no-entry",
+        "--table-base=1",
+        "--global-base=1024"
+      ],
+      "results": {
+        "bald": {
+          "instructions": [
+            5003887335,
+            5006281817,
+            5006321444,
+            5008851308,
+            5006235224
+          ],
+          "counter_running_percent": [
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0
+          ],
+          "elapsed_seconds": [
+            0.722146138548851,
+            0.7213915586471558,
+            0.7208905853331089,
+            0.7280222810804844,
+            0.7190608233213425
+          ],
+          "output_bytes": 9150,
+          "median_elapsed_seconds": 0.7213915586471558,
+          "median_instructions": 5006281817
+        },
+        "lld": {
+          "instructions": [
+            2627621443,
+            2628934934,
+            2635432273,
+            2631448416,
+            2631921143
+          ],
+          "counter_running_percent": [
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0
+          ],
+          "elapsed_seconds": [
+            0.2643467113375664,
+            0.2598581723868847,
+            0.271906103938818,
+            0.26717114821076393,
+            0.2646975852549076
+          ],
+          "output_bytes": 11027,
+          "median_elapsed_seconds": 0.2646975852549076,
+          "median_instructions": 2631448416
+        }
+      },
+      "bald_over_lld_elapsed": 2.7253424240815995,
+      "bald_over_lld": 1.902481457193041,
+      "runtime_verified": [
+        "bald",
+        "lld"
+      ]
+    },
+    {
+      "case": "pthread_tls",
+      "arguments": [
+        "-o",
+        "/tmp/bald-wasm-emcc-_0vkk06r/pthread_tls.wasm",
+        "/tmp/emscripten_temp_3945zdep/pthread_tls_0.o",
+        "--thinlto-jobs=2",
+        "-L/tmp/bald-wasm-emsdk/upstream/emscripten/cache/sysroot/lib/wasm32-emscripten/thinlto",
+        "-L/tmp/bald-wasm-emsdk/upstream/emscripten/src/lib",
+        "/tmp/bald-wasm-emsdk/upstream/emscripten/cache/sysroot/lib/wasm32-emscripten/thinlto/crtbegin.o",
+        "-lGL-mt-getprocaddr",
+        "-lal",
+        "-lhtml5",
+        "-lstubs",
+        "-lc-mt",
+        "-ldlmalloc-mt",
+        "-lcompiler_rt-mt",
+        "-lc++-mt-noexcept",
+        "-lc++abi-mt-noexcept",
+        "-lsockets-mt",
+        "-mllvm",
+        "-combiner-global-alias-analysis=false",
+        "-mllvm",
+        "-enable-emscripten-sjlj",
+        "-mllvm",
+        "-disable-lsr",
+        "/tmp/tmpig3he7ahlibemscripten_js_symbols.so",
+        "--import-memory",
+        "--shared-memory",
+        "--strip-debug",
+        "--export=_emscripten_stack_alloc",
+        "--export=_emscripten_thread_free_data",
+        "--export=_emscripten_thread_crashed",
+        "--export=__funcs_on_exit",
+        "--export=__wasm_call_ctors",
+        "--export=_emscripten_tls_init",
+        "--export=_emscripten_thread_init",
+        "--export=emscripten_stack_get_current",
+        "--export=_emscripten_stack_restore",
+        "--export=emscripten_stack_set_limits",
+        "--export=_emscripten_thread_exit",
+        "--export-if-defined=__start_em_asm",
+        "--export-if-defined=__stop_em_asm",
+        "--export-if-defined=__start_em_lib_deps",
+        "--export-if-defined=__stop_em_lib_deps",
+        "--export-if-defined=__start_em_js",
+        "--export-if-defined=__stop_em_js",
+        "--export-if-defined=main",
+        "--export-if-defined=__main_argc_argv",
+        "--export-if-defined=fflush",
+        "--export-table",
+        "-z",
+        "stack-size=65536",
+        "--no-growable-memory",
+        "--initial-memory=16777216",
+        "--no-entry",
+        "--table-base=1",
+        "--global-base=1024"
+      ],
+      "results": {
+        "bald": {
+          "instructions": [
+            6181600445,
+            6177405657,
+            6180121344,
+            6177535387,
+            6173579407
+          ],
+          "counter_running_percent": [
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0
+          ],
+          "elapsed_seconds": [
+            0.8413002341985703,
+            0.846480417996645,
+            0.8435207717120647,
+            0.8490799441933632,
+            0.848854448646307
+          ],
+          "output_bytes": 34865,
+          "median_elapsed_seconds": 0.846480417996645,
+          "median_instructions": 6177535387
+        },
+        "lld": {
+          "instructions": [
+            3457611120,
+            3457409229,
+            3457828869,
+            3455779345,
+            3457614533
+          ],
+          "counter_running_percent": [
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0
+          ],
+          "elapsed_seconds": [
+            0.34496889635920525,
+            0.3507748767733574,
+            0.3485088013112545,
+            0.3452470935881138,
+            0.3506593480706215
+          ],
+          "output_bytes": 37151,
+          "median_elapsed_seconds": 0.3485088013112545,
+          "median_instructions": 3457611120
+        }
+      },
+      "bald_over_lld_elapsed": 2.4288638186805795,
+      "bald_over_lld": 1.786648403363534,
+      "runtime_verified": [
+        "bald",
+        "lld"
+      ]
+    },
+    {
+      "case": "cpp_memory64",
+      "arguments": [
+        "-o",
+        "/tmp/bald-wasm-emcc-_0vkk06r/cpp_memory64.wasm",
+        "/tmp/emscripten_temp_s6dhszyu/cpp_memory64_0.o",
+        "--thinlto-jobs=2",
+        "-L/tmp/bald-wasm-emsdk/upstream/emscripten/cache/sysroot/lib/wasm64-emscripten/thinlto",
+        "-L/tmp/bald-wasm-emsdk/upstream/emscripten/src/lib",
+        "-lGL-getprocaddr",
+        "-lal",
+        "-lhtml5",
+        "-lstubs",
+        "-lnoexit",
+        "-lc",
+        "-ldlmalloc",
+        "-lcompiler_rt",
+        "-lc++-noexcept",
+        "-lc++abi-noexcept",
+        "-lsockets",
+        "-mllvm",
+        "-combiner-global-alias-analysis=false",
+        "-mllvm",
+        "-enable-emscripten-sjlj",
+        "-mllvm",
+        "-disable-lsr",
+        "-mwasm64",
+        "/tmp/tmpvi5tma0mlibemscripten_js_symbols.so",
+        "--strip-debug",
+        "-u__cxa_atexit",
+        "--export=_emscripten_stack_alloc",
+        "--export=__wasm_call_ctors",
+        "--export=emscripten_stack_get_current",
+        "--export=_emscripten_stack_restore",
+        "--export-if-defined=__start_em_asm",
+        "--export-if-defined=__stop_em_asm",
+        "--export-if-defined=__start_em_lib_deps",
+        "--export-if-defined=__stop_em_lib_deps",
+        "--export-if-defined=__start_em_js",
+        "--export-if-defined=__stop_em_js",
+        "--export-if-defined=main",
+        "--export-if-defined=__main_argc_argv",
+        "--export-table",
+        "-z",
+        "stack-size=65536",
+        "--no-growable-memory",
+        "--initial-heap=16777216",
+        "--no-entry",
+        "--table-base=1",
+        "--global-base=1024"
+      ],
+      "results": {
+        "bald": {
+          "instructions": [
+            15675986165,
+            15670743907,
+            15676952797,
+            15671286056,
+            15667083038
+          ],
+          "counter_running_percent": [
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0
+          ],
+          "elapsed_seconds": [
+            1.791372712701559,
+            1.789187029004097,
+            1.7867815420031548,
+            1.7883680202066898,
+            1.7771941870450974
+          ],
+          "output_bytes": 379253,
+          "median_elapsed_seconds": 1.7883680202066898,
+          "median_instructions": 15671286056
+        },
+        "lld": {
+          "instructions": [
+            10200563997,
+            10189114724,
+            10192337158,
+            10184899227,
+            10197093404
+          ],
+          "counter_running_percent": [
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0
+          ],
+          "elapsed_seconds": [
+            0.932756133377552,
+            0.9178737364709377,
+            0.9301640577614307,
+            0.9239890538156033,
+            0.9096224643290043
+          ],
+          "output_bytes": 379629,
+          "median_elapsed_seconds": 0.9239890538156033,
+          "median_instructions": 10192337158
+        }
+      },
+      "bald_over_lld_elapsed": 1.9354861541071753,
+      "bald_over_lld": 1.5375556963104928,
+      "runtime_verified": [
+        "bald",
+        "lld"
+      ]
+    },
+    {
+      "case": "archive_memory64",
+      "arguments": [
+        "-o",
+        "/tmp/bald-wasm-emcc-_0vkk06r/archive_memory64.wasm",
+        "/tmp/emscripten_temp_te0dzxpp/archive_memory64_0.o",
+        "--thinlto-jobs=2",
+        "/tmp/bald-wasm-emcc-_0vkk06r/archive_memory64.a",
+        "-L/tmp/bald-wasm-emsdk/upstream/emscripten/cache/sysroot/lib/wasm64-emscripten/thinlto",
+        "-L/tmp/bald-wasm-emsdk/upstream/emscripten/src/lib",
+        "-lGL-getprocaddr",
+        "-lal",
+        "-lhtml5",
+        "-lstubs",
+        "-lnoexit",
+        "-lc",
+        "-ldlmalloc",
+        "-lcompiler_rt",
+        "-lc++-noexcept",
+        "-lc++abi-noexcept",
+        "-lsockets",
+        "-mllvm",
+        "-combiner-global-alias-analysis=false",
+        "-mllvm",
+        "-enable-emscripten-sjlj",
+        "-mllvm",
+        "-disable-lsr",
+        "-mwasm64",
+        "/tmp/tmp17hiluuwlibemscripten_js_symbols.so",
+        "--strip-debug",
+        "-u__cxa_atexit",
+        "--export=_emscripten_stack_alloc",
+        "--export=__wasm_call_ctors",
+        "--export=emscripten_stack_get_current",
+        "--export=_emscripten_stack_restore",
+        "--export-if-defined=__start_em_asm",
+        "--export-if-defined=__stop_em_asm",
+        "--export-if-defined=__start_em_lib_deps",
+        "--export-if-defined=__stop_em_lib_deps",
+        "--export-if-defined=__start_em_js",
+        "--export-if-defined=__stop_em_js",
+        "--export-if-defined=main",
+        "--export-if-defined=__main_argc_argv",
+        "--export-table",
+        "-z",
+        "stack-size=65536",
+        "--no-growable-memory",
+        "--initial-heap=16777216",
+        "--no-entry",
+        "--table-base=1",
+        "--global-base=1024"
+      ],
+      "results": {
+        "bald": {
+          "instructions": [
+            5023308622,
+            5029076728,
+            5020015074,
+            5023953992,
+            5023578925
+          ],
+          "counter_running_percent": [
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0
+          ],
+          "elapsed_seconds": [
+            0.7032905891537666,
+            0.7206117548048496,
+            0.7361171878874302,
+            0.7260465808212757,
+            0.7303027287125587
+          ],
+          "output_bytes": 9156,
+          "median_elapsed_seconds": 0.7260465808212757,
+          "median_instructions": 5023578925
+        },
+        "lld": {
+          "instructions": [
+            2643863578,
+            2642426867,
+            2645529896,
+            2644145022,
+            2645140365
+          ],
+          "counter_running_percent": [
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0
+          ],
+          "elapsed_seconds": [
+            0.26998427137732506,
+            0.26980044692754745,
+            0.26417095959186554,
+            0.2635026015341282,
+            0.27089502289891243
+          ],
+          "output_bytes": 11017,
+          "median_elapsed_seconds": 0.26980044692754745,
+          "median_instructions": 2644145022
+        }
+      },
+      "bald_over_lld_elapsed": 2.691050326600271,
+      "bald_over_lld": 1.8998878212815364,
+      "runtime_verified": [
+        "bald",
+        "lld"
+      ]
+    },
+    {
+      "case": "exceptions_memory64",
+      "arguments": [
+        "-o",
+        "/tmp/bald-wasm-emcc-_0vkk06r/exceptions_memory64.wasm",
+        "/tmp/emscripten_temp_z97ek9cf/exceptions_memory64_0.o",
+        "--thinlto-jobs=2",
+        "-L/tmp/bald-wasm-emsdk/upstream/emscripten/cache/sysroot/lib/wasm64-emscripten/thinlto",
+        "-L/tmp/bald-wasm-emsdk/upstream/emscripten/src/lib",
+        "-lGL-getprocaddr",
+        "-lal",
+        "-lhtml5",
+        "-lstubs",
+        "-lnoexit",
+        "-lc",
+        "-ldlmalloc",
+        "-lcompiler_rt-legacysjlj",
+        "-lc++-legacyexcept",
+        "-lc++abi-legacyexcept",
+        "-lunwind-legacyexcept",
+        "-lsockets",
+        "-mllvm",
+        "-combiner-global-alias-analysis=false",
+        "-mllvm",
+        "-wasm-enable-sjlj",
+        "-mllvm",
+        "-wasm-use-legacy-eh",
+        "-mllvm",
+        "-disable-lsr",
+        "-mllvm",
+        "-wasm-enable-eh",
+        "-mllvm",
+        "-wasm-use-legacy-eh",
+        "-mllvm",
+        "-exception-model=wasm",
+        "-mwasm64",
+        "/tmp/tmp1dexl4eblibemscripten_js_symbols.so",
+        "--strip-debug",
+        "-u__cxa_atexit",
+        "--export=_emscripten_stack_alloc",
+        "--export=__trap",
+        "--export=__wasm_call_ctors",
+        "--export-if-defined=__start_em_asm",
+        "--export-if-defined=__stop_em_asm",
+        "--export-if-defined=__start_em_lib_deps",
+        "--export-if-defined=__stop_em_lib_deps",
+        "--export-if-defined=__start_em_js",
+        "--export-if-defined=__stop_em_js",
+        "--export-if-defined=main",
+        "--export-if-defined=__main_argc_argv",
+        "--export-table",
+        "-z",
+        "stack-size=65536",
+        "--no-growable-memory",
+        "--initial-heap=16777216",
+        "--no-entry",
+        "--table-base=1",
+        "--global-base=1024"
+      ],
+      "results": {
+        "bald": {
+          "instructions": [
+            16814698475,
+            16811820271,
+            16810511808,
+            16805859565,
+            16808487740
+          ],
+          "counter_running_percent": [
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0
+          ],
+          "elapsed_seconds": [
+            1.9037737138569355,
+            1.9204696044325829,
+            1.9089987874031067,
+            1.9046337008476257,
+            1.9029979705810547
+          ],
+          "output_bytes": 404838,
+          "median_elapsed_seconds": 1.9046337008476257,
+          "median_instructions": 16810511808
+        },
+        "lld": {
+          "instructions": [
+            10952027947,
+            10951503603,
+            10946090916,
+            10943127736,
+            10961386761
+          ],
+          "counter_running_percent": [
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0
+          ],
+          "elapsed_seconds": [
+            1.0018109567463398,
+            1.0100722424685955,
+            1.001902725547552,
+            0.9885787442326546,
+            0.9888235628604889
+          ],
+          "output_bytes": 405165,
+          "median_elapsed_seconds": 1.0018109567463398,
+          "median_instructions": 10951503603
+        }
+      },
+      "bald_over_lld_elapsed": 1.901190726675075,
+      "bald_over_lld": 1.534995779337096,
+      "runtime_verified": [
+        "bald",
+        "lld"
+      ]
+    },
+    {
+      "case": "pthread_tls_memory64",
+      "arguments": [
+        "-o",
+        "/tmp/bald-wasm-emcc-_0vkk06r/pthread_tls_memory64.wasm",
+        "/tmp/emscripten_temp_3pxes5pz/pthread_tls_memory64_0.o",
+        "--thinlto-jobs=2",
+        "-L/tmp/bald-wasm-emsdk/upstream/emscripten/cache/sysroot/lib/wasm64-emscripten/thinlto",
+        "-L/tmp/bald-wasm-emsdk/upstream/emscripten/src/lib",
+        "/tmp/bald-wasm-emsdk/upstream/emscripten/cache/sysroot/lib/wasm64-emscripten/thinlto/crtbegin.o",
+        "-lGL-mt-getprocaddr",
+        "-lal",
+        "-lhtml5",
+        "-lstubs",
+        "-lc-mt",
+        "-ldlmalloc-mt",
+        "-lcompiler_rt-mt",
+        "-lc++-mt-noexcept",
+        "-lc++abi-mt-noexcept",
+        "-lsockets-mt",
+        "-mllvm",
+        "-combiner-global-alias-analysis=false",
+        "-mllvm",
+        "-enable-emscripten-sjlj",
+        "-mllvm",
+        "-disable-lsr",
+        "-mwasm64",
+        "/tmp/tmpedejpn6wlibemscripten_js_symbols.so",
+        "--import-memory",
+        "--shared-memory",
+        "--strip-debug",
+        "--export=_emscripten_stack_alloc",
+        "--export=_emscripten_thread_free_data",
+        "--export=_emscripten_thread_crashed",
+        "--export=__funcs_on_exit",
+        "--export=__wasm_call_ctors",
+        "--export=_emscripten_tls_init",
+        "--export=_emscripten_thread_init",
+        "--export=emscripten_stack_get_current",
+        "--export=_emscripten_stack_restore",
+        "--export=emscripten_stack_set_limits",
+        "--export=_emscripten_thread_exit",
+        "--export-if-defined=__start_em_asm",
+        "--export-if-defined=__stop_em_asm",
+        "--export-if-defined=__start_em_lib_deps",
+        "--export-if-defined=__stop_em_lib_deps",
+        "--export-if-defined=__start_em_js",
+        "--export-if-defined=__stop_em_js",
+        "--export-if-defined=main",
+        "--export-if-defined=__main_argc_argv",
+        "--export-if-defined=fflush",
+        "--export-table",
+        "-z",
+        "stack-size=65536",
+        "--no-growable-memory",
+        "--initial-memory=16777216",
+        "--no-entry",
+        "--table-base=1",
+        "--global-base=1024"
+      ],
+      "results": {
+        "bald": {
+          "instructions": [
+            6226334250,
+            6225079903,
+            6222619444,
+            6226292460,
+            6217049171
+          ],
+          "counter_running_percent": [
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0
+          ],
+          "elapsed_seconds": [
+            0.847125519067049,
+            0.8534935228526592,
+            0.8478478938341141,
+            0.8527847528457642,
+            0.8488190770149231
+          ],
+          "output_bytes": 38390,
+          "median_elapsed_seconds": 0.8488190770149231,
+          "median_instructions": 6225079903
+        },
+        "lld": {
+          "instructions": [
+            3476945746,
+            3484593412,
+            3484765553,
+            3483810131,
+            3482698402
+          ],
+          "counter_running_percent": [
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0
+          ],
+          "elapsed_seconds": [
+            0.3543032854795456,
+            0.3460450917482376,
+            0.3499886058270931,
+            0.3495456129312515,
+            0.34187906235456467
+          ],
+          "output_bytes": 41010,
+          "median_elapsed_seconds": 0.3495456129312515,
+          "median_instructions": 3483810131
+        }
+      },
+      "bald_over_lld_elapsed": 2.4283499652500815,
+      "bald_over_lld": 1.7868596935313292,
+      "runtime_verified": [
+        "bald",
+        "lld"
+      ]
+    }
+  ],
+  "packaged_backend_verified": true,
+  "bald_sha256": "578e3bbdb568b481a9ab095a11c046c527b0fdf6e43498ab17886ea2c57d674a",
+  "bald_dispatch_flags": [],
+  "lld_version": "LLD 22.0.0 (/b/s/w/ir/cache/git/chromium.googlesource.com-external-github.com-llvm-llvm--project 1cc84bcc08f723a6ba9d845c3fed1777547f45f9)"
+}

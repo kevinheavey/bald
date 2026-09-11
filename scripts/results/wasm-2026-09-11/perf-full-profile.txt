@@ -1,0 +1,18 @@
+Full LTO C++ vector/iostream reproduction; perf cycles:u; no lost samples.
+
+50.59% bald-lto-worker libLLVM.so.22.0git
+30.70% bald-wasm libLLVM.so.22.0git
+8.71% bald-wasm libc.so.6
+6.02% bald-lto-worker libc.so.6
+2.14% bald-wasm bald-wasm
+
+Leaf symbols above 1%:
+2.46% bald-wasm [.] llvm::SimpleBitstreamCursor::ReadVBR64(unsigned int) - -
+2.28% bald-wasm [.] llvm::SimpleBitstreamCursor::Read(unsigned int) - -
+2.04% bald-wasm [.] _int_malloc - -
+1.73% bald-wasm [.] malloc - -
+1.37% bald-wasm [.] llvm::hashing::detail::hash_short(char const*, unsigned long, unsigned long) - -
+1.32% bald-lto-worker [.] _int_malloc - -
+1.20% bald-wasm [.] llvm::BitstreamCursor::readRecord(unsigned int, llvm::SmallVectorImpl<unsigned long>&, llvm::StringRef*) - -
+1.07% bald-wasm [.] llvm::MetadataTracking::untrack(void*, llvm::Metadata&) - -
+1.01% bald-wasm [.] _int_free - -
