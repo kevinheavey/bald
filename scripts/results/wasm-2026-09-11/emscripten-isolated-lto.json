@@ -1,0 +1,644 @@
+{
+  "llvm_version": "22.0.0git",
+  "host": "unknown",
+  "package_manifest_sha256": "f3476e23f67a1bd7c40f9980660b8fbb6a958de6724473b517d347d5df72b983",
+  "isolation": "fresh root; private mount and PID namespaces; private proc; no host /usr or LLVM",
+  "system_dependencies": [
+    "libc.so.6",
+    "libgcc_s.so.1",
+    "libm.so.6",
+    "libstdc++.so.6"
+  ],
+  "elf_interpreters": [
+    "/lib64/ld-linux-x86-64.so.2"
+  ],
+  "successful_links": 52,
+  "checks": [
+    {
+      "linker": "bald-wasm",
+      "inputs": [
+        "/work/helper-full-False.o",
+        "/work/caller-full-False.o"
+      ],
+      "flags": [
+        "--no-entry",
+        "--export=result"
+      ]
+    },
+    {
+      "linker": "bald-wasm",
+      "inputs": [
+        "/work/helper-full-False.o",
+        "/work/caller-full-False.o"
+      ],
+      "flags": [
+        "--no-entry",
+        "--export=result",
+        "--lto-CGO3",
+        "--lto-partitions=2",
+        "--save-temps"
+      ]
+    },
+    {
+      "linker": "bald-wasm",
+      "inputs": [
+        "/work/helper-full-False.o",
+        "/work/caller-full-False.o"
+      ],
+      "flags": [
+        "--no-entry",
+        "--export=result",
+        "--lto-backend=/opt/bald/lib/bald/wasm-lto"
+      ]
+    },
+    {
+      "linker": "bald-wasm",
+      "inputs": [
+        "/work/helper-full-False.o",
+        "/work/caller-full-False.o"
+      ],
+      "flags": [
+        "-r",
+        "--lto-CGO2"
+      ]
+    },
+    {
+      "linker": "bald",
+      "inputs": [
+        "/work/helper-full-False.o",
+        "/work/caller-full-False.o"
+      ],
+      "flags": [
+        "--no-entry",
+        "--export=result"
+      ]
+    },
+    {
+      "linker": "bald",
+      "inputs": [
+        "/work/helper-full-False.o",
+        "/work/caller-full-False.o"
+      ],
+      "flags": [
+        "--no-entry",
+        "--export=result",
+        "--lto-CGO3",
+        "--lto-partitions=2",
+        "--save-temps"
+      ]
+    },
+    {
+      "linker": "bald",
+      "inputs": [
+        "/work/helper-full-False.o",
+        "/work/caller-full-False.o"
+      ],
+      "flags": [
+        "--no-entry",
+        "--export=result",
+        "--lto-backend=/opt/bald/lib/bald/wasm-lto"
+      ]
+    },
+    {
+      "linker": "bald",
+      "inputs": [
+        "/work/helper-full-False.o",
+        "/work/caller-full-False.o"
+      ],
+      "flags": [
+        "-r",
+        "--lto-CGO2"
+      ]
+    },
+    {
+      "linker": "bald-wasm",
+      "inputs": [
+        "/work/helper-thin-False.o",
+        "/work/caller-thin-False.o"
+      ],
+      "flags": [
+        "--no-entry",
+        "--export=result"
+      ]
+    },
+    {
+      "linker": "bald-wasm",
+      "inputs": [
+        "/work/helper-thin-False.o",
+        "/work/caller-thin-False.o"
+      ],
+      "flags": [
+        "--no-entry",
+        "--export=result",
+        "--lto-CGO3",
+        "--lto-partitions=2",
+        "--save-temps"
+      ]
+    },
+    {
+      "linker": "bald-wasm",
+      "inputs": [
+        "/work/helper-thin-False.o",
+        "/work/caller-thin-False.o"
+      ],
+      "flags": [
+        "--no-entry",
+        "--export=result",
+        "--lto-backend=/opt/bald/lib/bald/wasm-lto"
+      ]
+    },
+    {
+      "linker": "bald-wasm",
+      "inputs": [
+        "/work/helper-thin-False.o",
+        "/work/caller-thin-False.o"
+      ],
+      "flags": [
+        "--no-entry",
+        "--export=result",
+        "--thinlto-cache-dir=/work/cache",
+        "--thinlto-cache-policy=prune_interval=0s:cache_size_files=8",
+        "--thinlto-emit-index-files",
+        "--thinlto-emit-imports-files"
+      ]
+    },
+    {
+      "linker": "bald-wasm",
+      "inputs": [
+        "/work/helper-thin-False.o",
+        "/work/caller-thin-False.o"
+      ],
+      "flags": [
+        "--no-entry",
+        "--export=result",
+        "--thinlto-cache-dir=/work/cache",
+        "--thinlto-cache-policy=prune_interval=0s:cache_size_files=8",
+        "--thinlto-emit-index-files",
+        "--thinlto-emit-imports-files"
+      ]
+    },
+    {
+      "linker": "bald-wasm",
+      "inputs": [
+        "/work/helper-thin-False.o",
+        "/work/caller-thin-False.o"
+      ],
+      "flags": [
+        "-r",
+        "--lto-CGO2"
+      ]
+    },
+    {
+      "linker": "bald",
+      "inputs": [
+        "/work/helper-thin-False.o",
+        "/work/caller-thin-False.o"
+      ],
+      "flags": [
+        "--no-entry",
+        "--export=result"
+      ]
+    },
+    {
+      "linker": "bald",
+      "inputs": [
+        "/work/helper-thin-False.o",
+        "/work/caller-thin-False.o"
+      ],
+      "flags": [
+        "--no-entry",
+        "--export=result",
+        "--lto-CGO3",
+        "--lto-partitions=2",
+        "--save-temps"
+      ]
+    },
+    {
+      "linker": "bald",
+      "inputs": [
+        "/work/helper-thin-False.o",
+        "/work/caller-thin-False.o"
+      ],
+      "flags": [
+        "--no-entry",
+        "--export=result",
+        "--lto-backend=/opt/bald/lib/bald/wasm-lto"
+      ]
+    },
+    {
+      "linker": "bald",
+      "inputs": [
+        "/work/helper-thin-False.o",
+        "/work/caller-thin-False.o"
+      ],
+      "flags": [
+        "--no-entry",
+        "--export=result",
+        "--thinlto-cache-dir=/work/cache",
+        "--thinlto-cache-policy=prune_interval=0s:cache_size_files=8",
+        "--thinlto-emit-index-files",
+        "--thinlto-emit-imports-files"
+      ]
+    },
+    {
+      "linker": "bald",
+      "inputs": [
+        "/work/helper-thin-False.o",
+        "/work/caller-thin-False.o"
+      ],
+      "flags": [
+        "--no-entry",
+        "--export=result",
+        "--thinlto-cache-dir=/work/cache",
+        "--thinlto-cache-policy=prune_interval=0s:cache_size_files=8",
+        "--thinlto-emit-index-files",
+        "--thinlto-emit-imports-files"
+      ]
+    },
+    {
+      "linker": "bald",
+      "inputs": [
+        "/work/helper-thin-False.o",
+        "/work/caller-thin-False.o"
+      ],
+      "flags": [
+        "-r",
+        "--lto-CGO2"
+      ]
+    },
+    {
+      "linker": "bald-wasm",
+      "inputs": [
+        "/work/helper-full-True.o",
+        "/work/caller-full-True.o"
+      ],
+      "flags": [
+        "--no-entry",
+        "--export=result"
+      ]
+    },
+    {
+      "linker": "bald-wasm",
+      "inputs": [
+        "/work/helper-full-True.o",
+        "/work/caller-full-True.o"
+      ],
+      "flags": [
+        "--no-entry",
+        "--export=result",
+        "--lto-CGO3",
+        "--lto-partitions=2",
+        "--save-temps"
+      ]
+    },
+    {
+      "linker": "bald-wasm",
+      "inputs": [
+        "/work/helper-full-True.o",
+        "/work/caller-full-True.o"
+      ],
+      "flags": [
+        "--no-entry",
+        "--export=result",
+        "--lto-backend=/opt/bald/lib/bald/wasm-lto"
+      ]
+    },
+    {
+      "linker": "bald-wasm",
+      "inputs": [
+        "/work/helper-full-True.o",
+        "/work/caller-full-True.o"
+      ],
+      "flags": [
+        "-r",
+        "--lto-CGO2"
+      ]
+    },
+    {
+      "linker": "bald",
+      "inputs": [
+        "/work/helper-full-True.o",
+        "/work/caller-full-True.o"
+      ],
+      "flags": [
+        "--no-entry",
+        "--export=result"
+      ]
+    },
+    {
+      "linker": "bald",
+      "inputs": [
+        "/work/helper-full-True.o",
+        "/work/caller-full-True.o"
+      ],
+      "flags": [
+        "--no-entry",
+        "--export=result",
+        "--lto-CGO3",
+        "--lto-partitions=2",
+        "--save-temps"
+      ]
+    },
+    {
+      "linker": "bald",
+      "inputs": [
+        "/work/helper-full-True.o",
+        "/work/caller-full-True.o"
+      ],
+      "flags": [
+        "--no-entry",
+        "--export=result",
+        "--lto-backend=/opt/bald/lib/bald/wasm-lto"
+      ]
+    },
+    {
+      "linker": "bald",
+      "inputs": [
+        "/work/helper-full-True.o",
+        "/work/caller-full-True.o"
+      ],
+      "flags": [
+        "-r",
+        "--lto-CGO2"
+      ]
+    },
+    {
+      "linker": "bald-wasm",
+      "inputs": [
+        "/work/helper-thin-True.o",
+        "/work/caller-thin-True.o"
+      ],
+      "flags": [
+        "--no-entry",
+        "--export=result"
+      ]
+    },
+    {
+      "linker": "bald-wasm",
+      "inputs": [
+        "/work/helper-thin-True.o",
+        "/work/caller-thin-True.o"
+      ],
+      "flags": [
+        "--no-entry",
+        "--export=result",
+        "--lto-CGO3",
+        "--lto-partitions=2",
+        "--save-temps"
+      ]
+    },
+    {
+      "linker": "bald-wasm",
+      "inputs": [
+        "/work/helper-thin-True.o",
+        "/work/caller-thin-True.o"
+      ],
+      "flags": [
+        "--no-entry",
+        "--export=result",
+        "--lto-backend=/opt/bald/lib/bald/wasm-lto"
+      ]
+    },
+    {
+      "linker": "bald-wasm",
+      "inputs": [
+        "/work/helper-thin-True.o",
+        "/work/caller-thin-True.o"
+      ],
+      "flags": [
+        "--no-entry",
+        "--export=result",
+        "--thinlto-cache-dir=/work/cache",
+        "--thinlto-cache-policy=prune_interval=0s:cache_size_files=8",
+        "--thinlto-emit-index-files",
+        "--thinlto-emit-imports-files"
+      ]
+    },
+    {
+      "linker": "bald-wasm",
+      "inputs": [
+        "/work/helper-thin-True.o",
+        "/work/caller-thin-True.o"
+      ],
+      "flags": [
+        "--no-entry",
+        "--export=result",
+        "--thinlto-cache-dir=/work/cache",
+        "--thinlto-cache-policy=prune_interval=0s:cache_size_files=8",
+        "--thinlto-emit-index-files",
+        "--thinlto-emit-imports-files"
+      ]
+    },
+    {
+      "linker": "bald-wasm",
+      "inputs": [
+        "/work/helper-thin-True.o",
+        "/work/caller-thin-True.o"
+      ],
+      "flags": [
+        "-r",
+        "--lto-CGO2"
+      ]
+    },
+    {
+      "linker": "bald",
+      "inputs": [
+        "/work/helper-thin-True.o",
+        "/work/caller-thin-True.o"
+      ],
+      "flags": [
+        "--no-entry",
+        "--export=result"
+      ]
+    },
+    {
+      "linker": "bald",
+      "inputs": [
+        "/work/helper-thin-True.o",
+        "/work/caller-thin-True.o"
+      ],
+      "flags": [
+        "--no-entry",
+        "--export=result",
+        "--lto-CGO3",
+        "--lto-partitions=2",
+        "--save-temps"
+      ]
+    },
+    {
+      "linker": "bald",
+      "inputs": [
+        "/work/helper-thin-True.o",
+        "/work/caller-thin-True.o"
+      ],
+      "flags": [
+        "--no-entry",
+        "--export=result",
+        "--lto-backend=/opt/bald/lib/bald/wasm-lto"
+      ]
+    },
+    {
+      "linker": "bald",
+      "inputs": [
+        "/work/helper-thin-True.o",
+        "/work/caller-thin-True.o"
+      ],
+      "flags": [
+        "--no-entry",
+        "--export=result",
+        "--thinlto-cache-dir=/work/cache",
+        "--thinlto-cache-policy=prune_interval=0s:cache_size_files=8",
+        "--thinlto-emit-index-files",
+        "--thinlto-emit-imports-files"
+      ]
+    },
+    {
+      "linker": "bald",
+      "inputs": [
+        "/work/helper-thin-True.o",
+        "/work/caller-thin-True.o"
+      ],
+      "flags": [
+        "--no-entry",
+        "--export=result",
+        "--thinlto-cache-dir=/work/cache",
+        "--thinlto-cache-policy=prune_interval=0s:cache_size_files=8",
+        "--thinlto-emit-index-files",
+        "--thinlto-emit-imports-files"
+      ]
+    },
+    {
+      "linker": "bald",
+      "inputs": [
+        "/work/helper-thin-True.o",
+        "/work/caller-thin-True.o"
+      ],
+      "flags": [
+        "-r",
+        "--lto-CGO2"
+      ]
+    },
+    {
+      "linker": "bald-wasm",
+      "inputs": [
+        "/work/native-False.o"
+      ],
+      "flags": [
+        "--no-entry",
+        "--export=result"
+      ]
+    },
+    {
+      "linker": "bald-wasm",
+      "inputs": [
+        "/work/partial-bald-wasm-full-False.o"
+      ],
+      "flags": [
+        "--no-entry",
+        "--export=result"
+      ]
+    },
+    {
+      "linker": "bald-wasm",
+      "inputs": [
+        "/work/partial-bald-wasm-thin-False.o"
+      ],
+      "flags": [
+        "--no-entry",
+        "--export=result"
+      ]
+    },
+    {
+      "linker": "bald-wasm",
+      "inputs": [
+        "/work/native-True.o"
+      ],
+      "flags": [
+        "--no-entry",
+        "--export=result"
+      ]
+    },
+    {
+      "linker": "bald-wasm",
+      "inputs": [
+        "/work/partial-bald-wasm-full-True.o"
+      ],
+      "flags": [
+        "--no-entry",
+        "--export=result"
+      ]
+    },
+    {
+      "linker": "bald-wasm",
+      "inputs": [
+        "/work/partial-bald-wasm-thin-True.o"
+      ],
+      "flags": [
+        "--no-entry",
+        "--export=result"
+      ]
+    },
+    {
+      "linker": "bald",
+      "inputs": [
+        "/work/native-False.o"
+      ],
+      "flags": [
+        "--no-entry",
+        "--export=result"
+      ]
+    },
+    {
+      "linker": "bald",
+      "inputs": [
+        "/work/partial-bald-full-False.o"
+      ],
+      "flags": [
+        "--no-entry",
+        "--export=result"
+      ]
+    },
+    {
+      "linker": "bald",
+      "inputs": [
+        "/work/partial-bald-thin-False.o"
+      ],
+      "flags": [
+        "--no-entry",
+        "--export=result"
+      ]
+    },
+    {
+      "linker": "bald",
+      "inputs": [
+        "/work/native-True.o"
+      ],
+      "flags": [
+        "--no-entry",
+        "--export=result"
+      ]
+    },
+    {
+      "linker": "bald",
+      "inputs": [
+        "/work/partial-bald-full-True.o"
+      ],
+      "flags": [
+        "--no-entry",
+        "--export=result"
+      ]
+    },
+    {
+      "linker": "bald",
+      "inputs": [
+        "/work/partial-bald-thin-True.o"
+      ],
+      "flags": [
+        "--no-entry",
+        "--export=result"
+      ]
+    }
+  ],
+  "missing_llvm_dso_checked": true,
+  "negative_control": "both entry points reject bitcode after removing the packaged backend; previous output preserved"
+}
