@@ -1,0 +1,22 @@
+[
+  {
+    "mode": "native",
+    "result": "sqlite=ok",
+    "source_sha256": "1d3049dd0f830a025a53105fc79fd2ab9431aea99e137809d064d8ee8356b032"
+  },
+  {
+    "mode": "debug",
+    "result": "sqlite=ok",
+    "source_sha256": "1d3049dd0f830a025a53105fc79fd2ab9431aea99e137809d064d8ee8356b032"
+  },
+  {
+    "mode": "full",
+    "result": "sqlite=ok",
+    "source_sha256": "1d3049dd0f830a025a53105fc79fd2ab9431aea99e137809d064d8ee8356b032"
+  },
+  {
+    "mode": "thin",
+    "result": "sqlite=ok",
+    "source_sha256": "1d3049dd0f830a025a53105fc79fd2ab9431aea99e137809d064d8ee8356b032"
+  }
+]

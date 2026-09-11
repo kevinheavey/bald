@@ -48,3 +48,8 @@ resolution, 5.58/11.30 ms in names, and 0.84/1.44 ms in emission. These are phas
 observations, not paired timing medians or a claim that all excess instructions
 have been assigned to one function. The output attribution identifies a focused
 follow-up without deleting deliberately retained code to improve a benchmark.
+
+Follow-up resolved: retain local NO_STRIP as an explicit bald policy.
+`test_local_no_strip_retention_policy` now covers the minimal LLD 18/22
+difference, stripped output and partial-to-final linking. See
+[followup.md](followup.md).
