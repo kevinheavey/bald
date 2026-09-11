@@ -1,0 +1,98 @@
+{
+  "scope": "identical captured inputs; warm filesystem; fresh outputs; separate counters, time and RSS",
+  "samples": 5,
+  "cpu_affinity": [
+    0,
+    1
+  ],
+  "binary_sha256": {
+    "before": "e955448b3beb6b5b8002054cb3b72e1b6d87573260c6446c14f40e856a01974f",
+    "after": "8734d233c856b96ed0a101efee5820af70459b7a75bc41b9550dfca78ec0a077"
+  },
+  "captured_input_sha256": {
+    "/tmp/bald-lto-unused-corpus/main.o": "76aae053359f8934d5921e891969cf10cce9824a787da0431b8494aadce4c1a4",
+    "/tmp/bald-lto-unused-corpus/unused.a": "32704bf6cd434205908e860083ff0628086e0709a355872a4d4dd148b8d405e1"
+  },
+  "arguments": [
+    "--threads=2",
+    "--no-entry",
+    "--export=result",
+    "/tmp/bald-lto-unused-corpus/main.o",
+    "/tmp/bald-lto-unused-corpus/unused.a",
+    "-o",
+    "/tmp/bald-captured-perf-37e5w5xa/out.wasm"
+  ],
+  "results": {
+    "before": {
+      "instructions": [
+        1139303195,
+        1145628867,
+        1143577266,
+        1139867032,
+        1141559434
+      ],
+      "counter_running_percent": [
+        100.0,
+        100.0,
+        100.0,
+        100.0,
+        100.0
+      ],
+      "elapsed_seconds": [
+        0.10572418570518494,
+        0.10531879216432571,
+        0.10518096759915352,
+        0.10482144355773926,
+        0.104912880808115
+      ],
+      "output_sha256": "fa6e87b90f0197ab8e76a6824a52f8af9f683b465c94a54412a9a0f209e24f25",
+      "output_bytes": 358,
+      "max_rss_kib": [
+        41744,
+        41748,
+        40980,
+        41748,
+        41748
+      ],
+      "median_instructions": 1141559434,
+      "median_elapsed_seconds": 0.10518096759915352,
+      "median_max_rss_kib": 41748
+    },
+    "after": {
+      "instructions": [
+        847338707,
+        846627040,
+        846068883,
+        846325835,
+        847711081
+      ],
+      "counter_running_percent": [
+        100.0,
+        100.0,
+        100.0,
+        100.0,
+        100.0
+      ],
+      "elapsed_seconds": [
+        0.07914770022034645,
+        0.07962580770254135,
+        0.07924564927816391,
+        0.07922821119427681,
+        0.07974695786833763
+      ],
+      "output_sha256": "fa6e87b90f0197ab8e76a6824a52f8af9f683b465c94a54412a9a0f209e24f25",
+      "output_bytes": 358,
+      "max_rss_kib": [
+        41748,
+        40972,
+        41740,
+        41748,
+        40972
+      ],
+      "median_instructions": 846627040,
+      "median_elapsed_seconds": 0.07924564927816391,
+      "median_max_rss_kib": 41740
+    }
+  },
+  "backend": "/root/projects/bald-wasm/target/dist/bald-wasm-clean-sdk/lib/bald/wasm-lto"
+}

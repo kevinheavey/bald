@@ -1,0 +1,304 @@
+{
+  "samples": 3,
+  "rss_samples": 31,
+  "threads": 2,
+  "cpu_affinity": [
+    0,
+    1
+  ],
+  "scope": "warm inputs, fresh output; separate counters, time, RSS",
+  "binary_sha256": {
+    "before": "8734d233c856b96ed0a101efee5820af70459b7a75bc41b9550dfca78ec0a077",
+    "after": "3f34bfec375f489f8607fe17df561b89b7a619e12168f9b79306294dce62ba66"
+  },
+  "cases": [
+    {
+      "case": "mostly-dead",
+      "arguments": [
+        "--no-entry",
+        "--export=result",
+        "-O2",
+        "/tmp/bald-backlog-corpus/mostly-dead/0.o",
+        "/tmp/bald-backlog-corpus/mostly-dead/1.o",
+        "/tmp/bald-backlog-corpus/mostly-dead/2.o",
+        "/tmp/bald-backlog-corpus/mostly-dead/3.o",
+        "/tmp/bald-backlog-corpus/mostly-dead/4.o",
+        "/tmp/bald-backlog-corpus/mostly-dead/5.o",
+        "/tmp/bald-backlog-corpus/mostly-dead/6.o",
+        "/tmp/bald-backlog-corpus/mostly-dead/7.o"
+      ],
+      "expected": 288,
+      "input_sha256": {
+        "/tmp/bald-backlog-corpus/mostly-dead/0.o": "36536e7ef31d0db8d919ac80675bc86f02f55cf4f29cf064264451b82201faff",
+        "/tmp/bald-backlog-corpus/mostly-dead/1.o": "f604c0258e621ff8aa003e0a38f7029bffcc3f429d99c698590caf193abf63d2",
+        "/tmp/bald-backlog-corpus/mostly-dead/2.o": "f0fb16fc21633407f7d88819a892d3a861dbd1d68dfb9635c2f6b934265066c8",
+        "/tmp/bald-backlog-corpus/mostly-dead/3.o": "5d2f15c782e6f87acaf86827c8e069fe080b1b7eda402c8b38aca82988b6b322",
+        "/tmp/bald-backlog-corpus/mostly-dead/4.o": "f2594aa6fb95d51cbe745d8e4bb9e32b3ee44039879224742e686fb066cfa315",
+        "/tmp/bald-backlog-corpus/mostly-dead/5.o": "495c5fa3e02307d0aa2d0a48419215e651c075539bfce454f2d22ead0ed00938",
+        "/tmp/bald-backlog-corpus/mostly-dead/6.o": "d8eae52888f9e1e88cde83784ebc1226c7444d3dc97d47f8318f40a80c2d56a0",
+        "/tmp/bald-backlog-corpus/mostly-dead/7.o": "7dbe5eb4cf97074253240a3c52f28f0c74c18ca12958752bf6a43de7985b2a52"
+      },
+      "output_sha256": {
+        "before": "24beabec40158eb4f4fd0c6022e5216a5bc1d6532d27b37453d371400b3be11a",
+        "after": "24beabec40158eb4f4fd0c6022e5216a5bc1d6532d27b37453d371400b3be11a"
+      },
+      "results": {
+        "before": {
+          "instructions": [
+            349977974,
+            350016184,
+            349986479
+          ],
+          "counter_running_percent": [
+            100.0,
+            100.0,
+            100.0
+          ],
+          "elapsed_seconds": [
+            0.0659150667488575,
+            0.049787767231464386,
+            0.049715109169483185
+          ],
+          "output_sha256": "24beabec40158eb4f4fd0c6022e5216a5bc1d6532d27b37453d371400b3be11a",
+          "output_bytes": 2343,
+          "max_rss_kib": [
+            40592,
+            40676,
+            40628,
+            40628,
+            40676,
+            40628,
+            40628,
+            40628,
+            40624,
+            40260,
+            40512,
+            40592,
+            40624,
+            40628,
+            40260,
+            40628,
+            40628,
+            40260,
+            40624,
+            40628,
+            40592,
+            40180,
+            40624,
+            40624,
+            40676,
+            40624,
+            40628,
+            40180,
+            40256,
+            40628,
+            40628
+          ],
+          "median_instructions": 349986479,
+          "median_elapsed_seconds": 0.049787767231464386,
+          "median_max_rss_kib": 40624
+        },
+        "after": {
+          "instructions": [
+            349877844,
+            349860746,
+            349869513
+          ],
+          "counter_running_percent": [
+            100.0,
+            100.0,
+            100.0
+          ],
+          "elapsed_seconds": [
+            0.04972957819700241,
+            0.04952293261885643,
+            0.04961424693465233
+          ],
+          "output_sha256": "24beabec40158eb4f4fd0c6022e5216a5bc1d6532d27b37453d371400b3be11a",
+          "output_bytes": 2343,
+          "max_rss_kib": [
+            39864,
+            39860,
+            39428,
+            39864,
+            39864,
+            39864,
+            39756,
+            39860,
+            39860,
+            39860,
+            39492,
+            39860,
+            39492,
+            39864,
+            39864,
+            39860,
+            39860,
+            39828,
+            39860,
+            39860,
+            39492,
+            39864,
+            39860,
+            39860,
+            39864,
+            39860,
+            39860,
+            39496,
+            39864,
+            39756,
+            39860
+          ],
+          "median_instructions": 349869513,
+          "median_elapsed_seconds": 0.04961424693465233,
+          "median_max_rss_kib": 39860
+        }
+      }
+    },
+    {
+      "case": "shared",
+      "arguments": [
+        "--no-entry",
+        "--export=result",
+        "-O2",
+        "--shared",
+        "--Bsymbolic",
+        "/tmp/bald-backlog-corpus/shared/0.o",
+        "/tmp/bald-backlog-corpus/shared/1.o",
+        "/tmp/bald-backlog-corpus/shared/2.o",
+        "/tmp/bald-backlog-corpus/shared/3.o",
+        "/tmp/bald-backlog-corpus/shared/4.o",
+        "/tmp/bald-backlog-corpus/shared/5.o",
+        "/tmp/bald-backlog-corpus/shared/6.o",
+        "/tmp/bald-backlog-corpus/shared/7.o"
+      ],
+      "expected": 15992000,
+      "input_sha256": {
+        "/tmp/bald-backlog-corpus/shared/0.o": "14cf84122dd589dc76f4fde16e61bd040c39492d0abb5d4476f3cb83a143c52b",
+        "/tmp/bald-backlog-corpus/shared/1.o": "538c8c546ad8e7e4d9e964402d82062a641597d87fdaafddbcc70a83e61ddbd1",
+        "/tmp/bald-backlog-corpus/shared/2.o": "ad88b31fe8fd7c1b249715a42a42ff1851d316b067efd90e5369166d99833d46",
+        "/tmp/bald-backlog-corpus/shared/3.o": "32f2413f814cb1bffdb46dac42023311300f974401488d588a45587c78c47d7d",
+        "/tmp/bald-backlog-corpus/shared/4.o": "11ab222ef2bac5a5061857b86479a0d12e042e5f8897e4659f2f46d4f8a666df",
+        "/tmp/bald-backlog-corpus/shared/5.o": "84196a23e66e72b33e6a269a03c2a5593a639761812c14d00e90f2f7e8a458e2",
+        "/tmp/bald-backlog-corpus/shared/6.o": "311afcf9adb7268d37be81b4f4e8a86c6addfca9e12f63f8e239b7e5cd7f61e7",
+        "/tmp/bald-backlog-corpus/shared/7.o": "6fbddf55ddf2abf60f04c315f77b734838b1b098eb255fc53119ded1c538adb8"
+      },
+      "output_sha256": {
+        "before": "21e8795fca65c4439e823e62e85d00b8e98e057f68f194187aa1930a3871203f",
+        "after": "21e8795fca65c4439e823e62e85d00b8e98e057f68f194187aa1930a3871203f"
+      },
+      "results": {
+        "before": {
+          "instructions": [
+            370511320,
+            370520398,
+            370518865
+          ],
+          "counter_running_percent": [
+            100.0,
+            100.0,
+            100.0
+          ],
+          "elapsed_seconds": [
+            0.05287338048219681,
+            0.04164377972483635,
+            0.04224011301994324
+          ],
+          "output_sha256": "21e8795fca65c4439e823e62e85d00b8e98e057f68f194187aa1930a3871203f",
+          "output_bytes": 743408,
+          "max_rss_kib": [
+            27252,
+            27652,
+            27648,
+            26484,
+            26884,
+            26884,
+            27652,
+            26480,
+            27648,
+            26708,
+            26880,
+            26880,
+            27652,
+            26880,
+            26880,
+            27652,
+            26884,
+            27652,
+            27652,
+            27648,
+            27648,
+            27248,
+            27248,
+            26880,
+            27648,
+            27652,
+            26884,
+            26884,
+            26704,
+            26880,
+            26884
+          ],
+          "median_instructions": 370518865,
+          "median_elapsed_seconds": 0.04224011301994324,
+          "median_max_rss_kib": 26884
+        },
+        "after": {
+          "instructions": [
+            370548254,
+            370520871,
+            370533180
+          ],
+          "counter_running_percent": [
+            100.0,
+            100.0,
+            100.0
+          ],
+          "elapsed_seconds": [
+            0.04195918142795563,
+            0.04187937453389168,
+            0.04187394678592682
+          ],
+          "output_sha256": "21e8795fca65c4439e823e62e85d00b8e98e057f68f194187aa1930a3871203f",
+          "output_bytes": 743408,
+          "max_rss_kib": [
+            27656,
+            27292,
+            26888,
+            26884,
+            26708,
+            26884,
+            27292,
+            26884,
+            26708,
+            26884,
+            27656,
+            26884,
+            26888,
+            26884,
+            26888,
+            27652,
+            27652,
+            26888,
+            27656,
+            27656,
+            27656,
+            26884,
+            27656,
+            27656,
+            26888,
+            26888,
+            26708,
+            26884,
+            27652,
+            27480,
+            27652
+          ],
+          "median_instructions": 370533180,
+          "median_elapsed_seconds": 0.04187937453389168,
+          "median_max_rss_kib": 26888
+        }
+      }
+    }
+  ]
+}

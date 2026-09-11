@@ -1,0 +1,149 @@
+{
+  "scope": "identical captured inputs; warm filesystem; fresh outputs; separate counters, time and RSS",
+  "thin_cache": null,
+  "cache_before": {
+    "before": {},
+    "after": {}
+  },
+  "cache_after": {
+    "before": {},
+    "after": {}
+  },
+  "phase_validation": {},
+  "min_worker_phases": 0,
+  "samples": 5,
+  "cpu_affinity": [
+    0,
+    1
+  ],
+  "binary_sha256": {
+    "before": "e955448b3beb6b5b8002054cb3b72e1b6d87573260c6446c14f40e856a01974f",
+    "after": "3f34bfec375f489f8607fe17df561b89b7a619e12168f9b79306294dce62ba66"
+  },
+  "captured_input_sha256": {
+    "/tmp/bald-lto-host-thin/cpp/2-cpp_0.o": "a2cca4bfcdc6f0611f83caa38e75ad9e23f3e2517a2e20bdde1bf56540d35ea1",
+    "/tmp/bald-lto-host-thin/cpp/24-tmp9a2m69lslibemscripten_js_symbols.so": "4ed2e6e09bb99a647a66a4d90797745ad188620828086e53b6cbafcb2080900d"
+  },
+  "arguments": [
+    "-o",
+    "/tmp/bald-captured-perf-_96vv6is/out.wasm",
+    "/tmp/bald-lto-host-thin/cpp/2-cpp_0.o",
+    "--thinlto-jobs=2",
+    "--threads=2",
+    "-L/tmp/bald-wasm-emsdk/upstream/emscripten/cache/sysroot/lib/wasm32-emscripten/thinlto",
+    "-L/tmp/bald-wasm-emsdk/upstream/emscripten/src/lib",
+    "-lGL-getprocaddr",
+    "-lal",
+    "-lhtml5",
+    "-lstubs",
+    "-lnoexit",
+    "-lc",
+    "-ldlmalloc",
+    "-lcompiler_rt",
+    "-lc++-noexcept",
+    "-lc++abi-noexcept",
+    "-lsockets",
+    "-mllvm",
+    "-combiner-global-alias-analysis=false",
+    "-mllvm",
+    "-enable-emscripten-sjlj",
+    "-mllvm",
+    "-disable-lsr",
+    "/tmp/bald-lto-host-thin/cpp/24-tmp9a2m69lslibemscripten_js_symbols.so",
+    "--strip-debug",
+    "-u__cxa_atexit",
+    "--export=_emscripten_stack_alloc",
+    "--export=__wasm_call_ctors",
+    "--export=emscripten_stack_get_current",
+    "--export=_emscripten_stack_restore",
+    "--export-if-defined=__start_em_asm",
+    "--export-if-defined=__stop_em_asm",
+    "--export-if-defined=__start_em_lib_deps",
+    "--export-if-defined=__stop_em_lib_deps",
+    "--export-if-defined=__start_em_js",
+    "--export-if-defined=__stop_em_js",
+    "--export-if-defined=main",
+    "--export-if-defined=__main_argc_argv",
+    "--export-table",
+    "-z",
+    "stack-size=65536",
+    "--no-growable-memory",
+    "--initial-heap=16777216",
+    "--no-entry",
+    "--table-base=1",
+    "--global-base=1024"
+  ],
+  "results": {
+    "before": {
+      "instructions": [
+        13989590520,
+        13986260617,
+        13982828455,
+        13988072196,
+        13984617132
+      ],
+      "counter_running_percent": [
+        100.0,
+        100.0,
+        100.0,
+        100.0,
+        100.0
+      ],
+      "elapsed_seconds": [
+        1.5172763913869858,
+        1.5123694203794003,
+        1.514647789299488,
+        1.5041086003184319,
+        1.515411615371704
+      ],
+      "output_sha256": "6b93c72dcc02ff6a42866f78f8008ce8f069a2d54d3777927af76c71add620be",
+      "output_bytes": 366514,
+      "max_rss_kib": [
+        108144,
+        108148,
+        107536,
+        107320,
+        107536
+      ],
+      "median_instructions": 13986260617,
+      "median_elapsed_seconds": 1.514647789299488,
+      "median_max_rss_kib": 107536
+    },
+    "after": {
+      "instructions": [
+        10743970072,
+        10748410418,
+        10744560236,
+        10748524824,
+        10744690408
+      ],
+      "counter_running_percent": [
+        100.0,
+        100.0,
+        100.0,
+        100.0,
+        100.0
+      ],
+      "elapsed_seconds": [
+        1.027087640017271,
+        1.032905776053667,
+        1.0324050821363926,
+        1.0254690311849117,
+        1.022600494325161
+      ],
+      "output_sha256": "6b93c72dcc02ff6a42866f78f8008ce8f069a2d54d3777927af76c71add620be",
+      "output_bytes": 366514,
+      "max_rss_kib": [
+        106832,
+        107220,
+        106788,
+        106792,
+        107224
+      ],
+      "median_instructions": 10744690408,
+      "median_elapsed_seconds": 1.027087640017271,
+      "median_max_rss_kib": 106832
+    }
+  },
+  "backend": "/root/projects/bald-wasm/target/dist/bald-wasm-clean-sdk/lib/bald/wasm-lto"
+}
