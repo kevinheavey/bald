@@ -48,10 +48,36 @@ unmodeled reference or GC types. These probes do not establish working upstream
 support for the passive-segment/retained-relocation combinations. Bald's normal
 runtime support is unchanged; its retained-relocation guards remain explicit.
 
-Segment-index growth with retained DWARF is still an open limitation. Removing
-the guard requires correct updates to debug ranges and line programs, not just
-relocation offsets. This pass does not claim that those debug transformations
-or all core-object forms have been implemented.
+Segment-index growth inside inputs described by retained DWARF is still an
+open limitation. Removing that guard requires correct updates to debug ranges
+and line programs, not just relocation offsets. This pass does not claim that
+those debug transformations or all core-object forms have been implemented.
+
+## Follow-up: unrelated debug information no longer blocks growth
+
+The guard previously rejected any instruction growth if *any* active input
+contained retained DWARF. It now protects the inputs containing that DWARF and
+the inputs targeted by its function-offset relocations, resolved through the
+normal symbol-resolution path. Other inputs can grow: relocation adjusts the
+debugged functions' bases, while their internal instruction distances remain
+unchanged. Both final and partial linking use the same protection calculation.
+
+Two added GC-suite regressions cover this distinction in wasm32 and wasm64:
+
+- Real Clang DWARF follows a growing, non-debug input. Direct and partial links
+  execute successfully; every low/high PC and line-table address (including the
+  end-sequence boundary) moves by the expected one byte. LLVM verifies DWARF
+  using a copy omitting the declarative element section its object reader
+  cannot parse; code and DWARF payloads are unchanged, and Node executes the
+  original output.
+- A separate input's debug section references the growing function through an
+  undefined function symbol. Both link modes still reject growth; stripping
+  debug information permits execution. The original same-input guard test
+  remains in place.
+
+Verification: 40 GC tests per memory width and entry point, 163 integration
+tests per entry point, 19 Wasm library unit tests, and Clippy with warnings
+denied. This does not implement DWARF rewriting within a growing function.
 
 ## Verification
 
