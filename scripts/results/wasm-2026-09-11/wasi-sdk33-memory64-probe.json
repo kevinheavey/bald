@@ -1,0 +1,41 @@
+{
+  "command": [
+    "/tmp/bald-lua-wasi-sdk33/root/opt/wasi-sdk/bin/clang",
+    "--target=wasm64-wasip1",
+    "-x",
+    "c",
+    "-o",
+    "/tmp/bald-wasi33-memory64/hello.wasm",
+    "-"
+  ],
+  "exit": 1,
+  "stdout": "",
+  "stderr": "<stdin>:1:10: fatal error: 'stdio.h' file not found\n    1 | #include <stdio.h>\n      |          ^~~~~~~~~\n1 error generated.\n",
+  "source": "#include <stdio.h>\nint main(void){puts(\"ok\");return 0;}\n",
+  "sysroot_library_targets": [
+    "wasm32-wasi",
+    "wasm32-wasi-threads",
+    "wasm32-wasip1",
+    "wasm32-wasip1-threads",
+    "wasm32-wasip2"
+  ],
+  "harness_rejection": {
+    "command": [
+      "python3",
+      "scripts/test-wasm-applications.py",
+      "--sdk",
+      "/unused",
+      "--linker",
+      "/unused",
+      "--directory",
+      "/unused",
+      "--wasi-sdk",
+      "/unused",
+      "--wasi-only",
+      "--width",
+      "64"
+    ],
+    "exit": 2,
+    "stderr": "usage: test-wasm-applications.py [-h] --sdk SDK --linker LINKER --directory\n                                 DIRECTORY [--case {zlib,lua,json}]\n                                 [--mode {native,debug,unoptimized,full,thin}]\n                                 [--width {32,64}]\n                                 [--wasi-sysroot WASI_SYSROOT]\n                                 [--wasi-resource-dir WASI_RESOURCE_DIR]\n                                 [--wasi-sdk WASI_SDK]\n                                 [--wasi-lto-backend WASI_LTO_BACKEND]\n                                 [--lua-tests] [--wasi-only]\n                                 [--wasmtime WASMTIME]\ntest-wasm-applications.py: error: WASI application runtime checks are wasm32 only; SDK 33 has no wasm64 WASI sysroot (use the freestanding resolution stress suite for memory64)\n"
+  }
+}
