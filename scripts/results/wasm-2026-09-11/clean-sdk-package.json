@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "llvm_version": "22.0.0git",
+  "host": "unknown",
+  "build_libc": [
+    "glibc",
+    "2.39"
+  ],
+  "build_os": "Linux-6.8.0-85-generic-x86_64-with-glibc2.39",
+  "compatibility": {
+    "host": "linux",
+    "machine": "x86_64",
+    "macos_deployment_target": null
+  },
+  "profile": "release",
+  "worker": "bald-lto-worker protocol 1 LLVM 22.0.0git",
+  "system_dependencies": [
+    "libc.so.6",
+    "libgcc_s.so.1",
+    "libm.so.6",
+    "libstdc++.so.6"
+  ],
+  "sha256": {
+    "bin/bald": "458585a428a91ea4a55e889cd029ba020e929c69b72a2848c16bf28912270a36",
+    "bin/bald-wasm": "048e73cca0adb2091c39701d43504747189e3db4c4606df82e72696c32cd2f59",
+    "bin/wasm-ld": "048e73cca0adb2091c39701d43504747189e3db4c4606df82e72696c32cd2f59",
+    "lib/bald/wasm-lto/backend.json": "5288564f33b7c013a4a3f581a653d073f8fcd1998845552cb6eaba4a2e7d6710",
+    "lib/bald/wasm-lto/bald-lto-worker-22": "df622e7e2dcab05f30417e21becc72aaae8c7abe2aaf52de5a3205dc8ffab209",
+    "lib/bald/wasm-lto/libLLVM.so.22.0git": "fcf3f8e91a6294daf032a49b1bb5def2221559054e4295f4cc14e313f95ecc6d",
+    "lib/bald/wasm-lto/libLTO.so": "eed96938bd1efaa4c49c3b22d30eb96f861b28c62f2fa804d2f4c680c31c06bd",
+    "share/doc/bald/LLVM-NOTICES": "8d85c1057d742e597985c7d4e6320b015a9139385cff4cbae06ffc0ebe89afee",
+    "share/doc/bald/WebAssembly.md": "91b94b3826ff9ad6c00f7fa319e48eb733404547106e85d29c15cd87a7e65e45"
+  }
+}

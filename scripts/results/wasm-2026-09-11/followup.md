@@ -95,3 +95,10 @@ modes × two entry points). The 12 Rust unit tests, host parser contracts,
 formatting, clippy and Python syntax checks pass. Raw package identity and
 isolation records: [followup-package.json](followup-package.json),
 [followup-isolated.json](followup-isolated.json).
+
+## Subsequent remaining-item run
+
+The independent Linux SDK build and package isolation now pass. Native CI was
+explicitly dispatched but rejected before runner allocation by GitHub account
+billing/spending limits. See [native-validation.md](native-validation.md) for
+the run link, exact blocker, new host inspection checks and Linux evidence.
