@@ -55,6 +55,10 @@ audit target is the remaining object/relocation/debug-mode guards, using valid
 reference-linkable inputs to distinguish actual gaps from unsupported upstream
 formats. Size-default changes are deferred until these contracts are understood.
 
+The [retained-relocation follow-up](retained-relocation-audit.md) repairs two
+signed-addend failures and records reference evidence for the guards examined
+next; the DWARF-growth limitation remains open.
+
 ## Verification
 
 Final results: 161 integration tests passed per entry point; all seven focused
