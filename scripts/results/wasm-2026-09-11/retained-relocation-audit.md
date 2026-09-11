@@ -79,6 +79,36 @@ Verification: 40 GC tests per memory width and entry point, 163 integration
 tests per entry point, 19 Wasm library unit tests, and Clippy with warnings
 denied. This does not implement DWARF rewriting within a growing function.
 
+## Follow-up: avoid growth through width-aware segment ordering
+
+The next change assigns low data/element indices to operands in DWARF-protected
+inputs when the ordinary order would force those operands to grow. For each
+referenced segment, the narrowest retained operand defines its maximum output
+index. Stable sorting by that maximum finds a width-preserving assignment when
+one exists. Already-feasible input order is unchanged. There is no new option.
+
+Final links reorder runtime segments before assigning IDs. Partial links reorder
+data groups and runtime elements and rebuild the data ID map; group-relative
+symbol offsets stay unchanged. Segments remain distinct, including equal-content
+passive data, and ordinary active-data symbols still relocate correctly.
+
+The previous same-input and external-reference rejection fixtures now link and
+execute without changing function bytes. The real Clang DWARF test additionally
+combines the compact operand and debug information into one partial input,
+then verifies unchanged low/high PCs and line addresses after another direct
+or partial link. Its exported function reads an active-data symbol, exercising
+data-symbol remapping alongside passive-segment ordering.
+
+A new boundary regression checks both segment kinds: 128 distinct segments
+referenced through one-byte operands fit; 129 do not, even after reordering.
+The infeasible case still fails explicitly with retained DWARF and executes
+successfully with debug information stripped. Thus full DWARF rewriting remains
+unimplemented, but links no longer fail when index assignment can avoid it.
+
+Verification: 41 GC tests per width and entry point, 163 integration tests per
+entry point, 21 Wasm library unit tests, Clippy, Rust formatting, Python syntax,
+and diff checks.
+
 ## Verification
 
 - Both focused methods pass with LLVM 22 as reference.
