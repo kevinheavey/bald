@@ -1,0 +1,140 @@
+{
+  "backend": "packaged worker",
+  "scope": "Windows executable under Wine; host-generated objects and host Node",
+  "wine": "wine-9.0 (Ubuntu 9.0~repack-4build3)",
+  "clang": "clang version 22.0.0git (https:/github.com/llvm/llvm-project 1cc84bcc08f723a6ba9d845c3fed1777547f45f9)\nTarget: x86_64-unknown-linux-gnu\nThread model: posix\nInstalledDir: /tmp/bald-wasm-emsdk/upstream/bin",
+  "linker_sha256": "7fd78a18e00b9d55047db23ebf02df56792674cb8e1d57f7febe90772aab9d49",
+  "library_sha256": "1a3544ab3bb54292cfee845a7028664d81e61c6fdf3325e571ee961569a786f5",
+  "cases": [
+    {
+      "width": 32,
+      "mode": "native",
+      "form": "direct",
+      "sha256": "dd12bfe3ec997f188275abfe90e68bb64414c4fd1d79578a45bdfe5d89cfd11d",
+      "result": 42
+    },
+    {
+      "width": 32,
+      "mode": "native",
+      "form": "archive",
+      "sha256": "dd12bfe3ec997f188275abfe90e68bb64414c4fd1d79578a45bdfe5d89cfd11d",
+      "result": 42
+    },
+    {
+      "width": 32,
+      "mode": "native",
+      "form": "partial",
+      "sha256": "dd12bfe3ec997f188275abfe90e68bb64414c4fd1d79578a45bdfe5d89cfd11d",
+      "result": 42
+    },
+    {
+      "width": 32,
+      "mode": "full",
+      "form": "direct",
+      "sha256": "dd12bfe3ec997f188275abfe90e68bb64414c4fd1d79578a45bdfe5d89cfd11d",
+      "result": 42
+    },
+    {
+      "width": 32,
+      "mode": "full",
+      "form": "archive",
+      "sha256": "dd12bfe3ec997f188275abfe90e68bb64414c4fd1d79578a45bdfe5d89cfd11d",
+      "result": 42
+    },
+    {
+      "width": 32,
+      "mode": "full",
+      "form": "partial",
+      "sha256": "dd12bfe3ec997f188275abfe90e68bb64414c4fd1d79578a45bdfe5d89cfd11d",
+      "result": 42
+    },
+    {
+      "width": 32,
+      "mode": "thin",
+      "form": "direct",
+      "sha256": "dd12bfe3ec997f188275abfe90e68bb64414c4fd1d79578a45bdfe5d89cfd11d",
+      "result": 42
+    },
+    {
+      "width": 32,
+      "mode": "thin",
+      "form": "archive",
+      "sha256": "dd12bfe3ec997f188275abfe90e68bb64414c4fd1d79578a45bdfe5d89cfd11d",
+      "result": 42
+    },
+    {
+      "width": 32,
+      "mode": "thin",
+      "form": "partial",
+      "sha256": "dd12bfe3ec997f188275abfe90e68bb64414c4fd1d79578a45bdfe5d89cfd11d",
+      "result": 42
+    },
+    {
+      "width": 64,
+      "mode": "native",
+      "form": "direct",
+      "sha256": "c4ea076ae15c3a6227ebd661ca120d6b479bed605e0c31cfa3b4b4b34d205970",
+      "result": 42
+    },
+    {
+      "width": 64,
+      "mode": "native",
+      "form": "archive",
+      "sha256": "c4ea076ae15c3a6227ebd661ca120d6b479bed605e0c31cfa3b4b4b34d205970",
+      "result": 42
+    },
+    {
+      "width": 64,
+      "mode": "native",
+      "form": "partial",
+      "sha256": "c4ea076ae15c3a6227ebd661ca120d6b479bed605e0c31cfa3b4b4b34d205970",
+      "result": 42
+    },
+    {
+      "width": 64,
+      "mode": "full",
+      "form": "direct",
+      "sha256": "c4ea076ae15c3a6227ebd661ca120d6b479bed605e0c31cfa3b4b4b34d205970",
+      "result": 42
+    },
+    {
+      "width": 64,
+      "mode": "full",
+      "form": "archive",
+      "sha256": "c4ea076ae15c3a6227ebd661ca120d6b479bed605e0c31cfa3b4b4b34d205970",
+      "result": 42
+    },
+    {
+      "width": 64,
+      "mode": "full",
+      "form": "partial",
+      "sha256": "c4ea076ae15c3a6227ebd661ca120d6b479bed605e0c31cfa3b4b4b34d205970",
+      "result": 42
+    },
+    {
+      "width": 64,
+      "mode": "thin",
+      "form": "direct",
+      "sha256": "c4ea076ae15c3a6227ebd661ca120d6b479bed605e0c31cfa3b4b4b34d205970",
+      "result": 42
+    },
+    {
+      "width": 64,
+      "mode": "thin",
+      "form": "archive",
+      "sha256": "c4ea076ae15c3a6227ebd661ca120d6b479bed605e0c31cfa3b4b4b34d205970",
+      "result": 42
+    },
+    {
+      "width": 64,
+      "mode": "thin",
+      "form": "partial",
+      "sha256": "c4ea076ae15c3a6227ebd661ca120d6b479bed605e0c31cfa3b4b4b34d205970",
+      "result": 42
+    }
+  ],
+  "worker_sha256": "e1828f90d2ef36eae692fdcda3ad55310ee103c3526c2b77c386db19027bbef0",
+  "worker_identity": "bald-lto-worker protocol 1 LLVM 22.0.0git",
+  "missing_worker_preserves_output": true,
+  "missing_library_preserves_output": true
+}

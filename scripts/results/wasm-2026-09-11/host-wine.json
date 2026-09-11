@@ -1,0 +1,137 @@
+{
+  "backend": "libLTO",
+  "scope": "Windows executable under Wine; host-generated objects and host Node",
+  "wine": "wine-9.0 (Ubuntu 9.0~repack-4build3)",
+  "clang": "clang version 22.0.0git (https:/github.com/llvm/llvm-project 1cc84bcc08f723a6ba9d845c3fed1777547f45f9)\nTarget: x86_64-unknown-linux-gnu\nThread model: posix\nInstalledDir: /tmp/bald-wasm-emsdk/upstream/bin",
+  "linker_sha256": "921b1fefb7c4b55689b498f9b8769fa8d0ba37d43d7580a0f9663c027a12f984",
+  "library_sha256": "d81b73be95a54d5bd8337e6757a91b97e1afd214b4562c86ea1d6fe07b2e6a9f",
+  "cases": [
+    {
+      "width": 32,
+      "mode": "native",
+      "form": "direct",
+      "sha256": "dd12bfe3ec997f188275abfe90e68bb64414c4fd1d79578a45bdfe5d89cfd11d",
+      "result": 42
+    },
+    {
+      "width": 32,
+      "mode": "native",
+      "form": "archive",
+      "sha256": "dd12bfe3ec997f188275abfe90e68bb64414c4fd1d79578a45bdfe5d89cfd11d",
+      "result": 42
+    },
+    {
+      "width": 32,
+      "mode": "native",
+      "form": "partial",
+      "sha256": "dd12bfe3ec997f188275abfe90e68bb64414c4fd1d79578a45bdfe5d89cfd11d",
+      "result": 42
+    },
+    {
+      "width": 32,
+      "mode": "full",
+      "form": "direct",
+      "sha256": "dd12bfe3ec997f188275abfe90e68bb64414c4fd1d79578a45bdfe5d89cfd11d",
+      "result": 42
+    },
+    {
+      "width": 32,
+      "mode": "full",
+      "form": "archive",
+      "sha256": "dd12bfe3ec997f188275abfe90e68bb64414c4fd1d79578a45bdfe5d89cfd11d",
+      "result": 42
+    },
+    {
+      "width": 32,
+      "mode": "full",
+      "form": "partial",
+      "sha256": "dd12bfe3ec997f188275abfe90e68bb64414c4fd1d79578a45bdfe5d89cfd11d",
+      "result": 42
+    },
+    {
+      "width": 32,
+      "mode": "thin",
+      "form": "direct",
+      "sha256": "dd12bfe3ec997f188275abfe90e68bb64414c4fd1d79578a45bdfe5d89cfd11d",
+      "result": 42
+    },
+    {
+      "width": 32,
+      "mode": "thin",
+      "form": "archive",
+      "sha256": "dd12bfe3ec997f188275abfe90e68bb64414c4fd1d79578a45bdfe5d89cfd11d",
+      "result": 42
+    },
+    {
+      "width": 32,
+      "mode": "thin",
+      "form": "partial",
+      "sha256": "dd12bfe3ec997f188275abfe90e68bb64414c4fd1d79578a45bdfe5d89cfd11d",
+      "result": 42
+    },
+    {
+      "width": 64,
+      "mode": "native",
+      "form": "direct",
+      "sha256": "c4ea076ae15c3a6227ebd661ca120d6b479bed605e0c31cfa3b4b4b34d205970",
+      "result": 42
+    },
+    {
+      "width": 64,
+      "mode": "native",
+      "form": "archive",
+      "sha256": "c4ea076ae15c3a6227ebd661ca120d6b479bed605e0c31cfa3b4b4b34d205970",
+      "result": 42
+    },
+    {
+      "width": 64,
+      "mode": "native",
+      "form": "partial",
+      "sha256": "c4ea076ae15c3a6227ebd661ca120d6b479bed605e0c31cfa3b4b4b34d205970",
+      "result": 42
+    },
+    {
+      "width": 64,
+      "mode": "full",
+      "form": "direct",
+      "sha256": "c4ea076ae15c3a6227ebd661ca120d6b479bed605e0c31cfa3b4b4b34d205970",
+      "result": 42
+    },
+    {
+      "width": 64,
+      "mode": "full",
+      "form": "archive",
+      "sha256": "c4ea076ae15c3a6227ebd661ca120d6b479bed605e0c31cfa3b4b4b34d205970",
+      "result": 42
+    },
+    {
+      "width": 64,
+      "mode": "full",
+      "form": "partial",
+      "sha256": "c4ea076ae15c3a6227ebd661ca120d6b479bed605e0c31cfa3b4b4b34d205970",
+      "result": 42
+    },
+    {
+      "width": 64,
+      "mode": "thin",
+      "form": "direct",
+      "sha256": "c4ea076ae15c3a6227ebd661ca120d6b479bed605e0c31cfa3b4b4b34d205970",
+      "result": 42
+    },
+    {
+      "width": 64,
+      "mode": "thin",
+      "form": "archive",
+      "sha256": "c4ea076ae15c3a6227ebd661ca120d6b479bed605e0c31cfa3b4b4b34d205970",
+      "result": 42
+    },
+    {
+      "width": 64,
+      "mode": "thin",
+      "form": "partial",
+      "sha256": "c4ea076ae15c3a6227ebd661ca120d6b479bed605e0c31cfa3b4b4b34d205970",
+      "result": 42
+    }
+  ],
+  "missing_library_preserves_output": true
+}

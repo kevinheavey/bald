@@ -1,0 +1,114 @@
+[
+  {
+    "width": 32,
+    "library_linker": "bald",
+    "host_linker": "bald",
+    "locate_file": false,
+    "result": "startup does not search rpath"
+  },
+  {
+    "width": 32,
+    "library_linker": "bald",
+    "host_linker": "bald",
+    "locate_file": true,
+    "result": "answer=42"
+  },
+  {
+    "width": 32,
+    "library_linker": "bald",
+    "host_linker": "lld",
+    "locate_file": false,
+    "result": "startup does not search rpath"
+  },
+  {
+    "width": 32,
+    "library_linker": "bald",
+    "host_linker": "lld",
+    "locate_file": true,
+    "result": "answer=42"
+  },
+  {
+    "width": 32,
+    "library_linker": "lld",
+    "host_linker": "bald",
+    "locate_file": false,
+    "result": "startup does not search rpath"
+  },
+  {
+    "width": 32,
+    "library_linker": "lld",
+    "host_linker": "bald",
+    "locate_file": true,
+    "result": "answer=42"
+  },
+  {
+    "width": 32,
+    "library_linker": "lld",
+    "host_linker": "lld",
+    "locate_file": false,
+    "result": "startup does not search rpath"
+  },
+  {
+    "width": 32,
+    "library_linker": "lld",
+    "host_linker": "lld",
+    "locate_file": true,
+    "result": "answer=42"
+  },
+  {
+    "width": 64,
+    "library_linker": "bald",
+    "host_linker": "bald",
+    "locate_file": false,
+    "result": "startup does not search rpath"
+  },
+  {
+    "width": 64,
+    "library_linker": "bald",
+    "host_linker": "bald",
+    "locate_file": true,
+    "result": "answer=42"
+  },
+  {
+    "width": 64,
+    "library_linker": "bald",
+    "host_linker": "lld",
+    "locate_file": false,
+    "result": "startup does not search rpath"
+  },
+  {
+    "width": 64,
+    "library_linker": "bald",
+    "host_linker": "lld",
+    "locate_file": true,
+    "result": "answer=42"
+  },
+  {
+    "width": 64,
+    "library_linker": "lld",
+    "host_linker": "bald",
+    "locate_file": false,
+    "result": "startup does not search rpath"
+  },
+  {
+    "width": 64,
+    "library_linker": "lld",
+    "host_linker": "bald",
+    "locate_file": true,
+    "result": "answer=42"
+  },
+  {
+    "width": 64,
+    "library_linker": "lld",
+    "host_linker": "lld",
+    "locate_file": false,
+    "result": "startup does not search rpath"
+  },
+  {
+    "width": 64,
+    "library_linker": "lld",
+    "host_linker": "lld",
+    "locate_file": true,
+    "result": "answer=42"
+  }
+]

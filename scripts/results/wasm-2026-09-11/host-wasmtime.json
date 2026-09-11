@@ -1,0 +1,127 @@
+{
+  "wasmtime": "48.0.2",
+  "download_url": "https://github.com/bytecodealliance/wasmtime/releases/download/v48.0.2/wasmtime-v48.0.2-x86_64-linux.tar.xz",
+  "archive_sha256": "f2b0ad1ce9253f2f9a38793c2c42cd1cba4e90b27dc40d685eaf723dc8438d94",
+  "cases": [
+    {
+      "rust": "1.96.0",
+      "partial": false,
+      "program": "C WASI",
+      "engines": [
+        "Node",
+        "Wasmtime"
+      ],
+      "passed": true
+    },
+    {
+      "rust": "1.96.0",
+      "partial": false,
+      "program": "Rust WASI",
+      "engines": [
+        "Node",
+        "Wasmtime"
+      ],
+      "passed": true
+    },
+    {
+      "rust": "1.96.0",
+      "partial": false,
+      "program": "Rust core",
+      "engines": [
+        "Node",
+        "Wasmtime"
+      ],
+      "passed": true
+    },
+    {
+      "rust": "1.96.0",
+      "partial": true,
+      "program": "C WASI",
+      "engines": [
+        "Node",
+        "Wasmtime"
+      ],
+      "passed": true
+    },
+    {
+      "rust": "1.96.0",
+      "partial": true,
+      "program": "Rust WASI",
+      "engines": [
+        "Node",
+        "Wasmtime"
+      ],
+      "passed": true
+    },
+    {
+      "rust": "1.96.0",
+      "partial": true,
+      "program": "Rust core",
+      "engines": [
+        "Node",
+        "Wasmtime"
+      ],
+      "passed": true
+    },
+    {
+      "rust": "1.97.1",
+      "partial": false,
+      "program": "C WASI",
+      "engines": [
+        "Node",
+        "Wasmtime"
+      ],
+      "passed": true
+    },
+    {
+      "rust": "1.97.1",
+      "partial": false,
+      "program": "Rust WASI",
+      "engines": [
+        "Node",
+        "Wasmtime"
+      ],
+      "passed": true
+    },
+    {
+      "rust": "1.97.1",
+      "partial": false,
+      "program": "Rust core",
+      "engines": [
+        "Node",
+        "Wasmtime"
+      ],
+      "passed": true
+    },
+    {
+      "rust": "1.97.1",
+      "partial": true,
+      "program": "C WASI",
+      "engines": [
+        "Node",
+        "Wasmtime"
+      ],
+      "passed": true
+    },
+    {
+      "rust": "1.97.1",
+      "partial": true,
+      "program": "Rust WASI",
+      "engines": [
+        "Node",
+        "Wasmtime"
+      ],
+      "passed": true
+    },
+    {
+      "rust": "1.97.1",
+      "partial": true,
+      "program": "Rust core",
+      "engines": [
+        "Node",
+        "Wasmtime"
+      ],
+      "passed": true
+    }
+  ]
+}
