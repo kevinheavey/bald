@@ -1,5 +1,8 @@
 # Application size pass: preserve partial-link data granularity
 
+Follow-up: the [link-speed check](application-link-speed.md) found a 0.9–2.5%
+combined-link slowdown. These size savings are **not** a speed-neutral optimization.
+
 Measured 2026-09-12, starting from `48661bfd`. This pass changes the default for
 `-r` only: do not merge data-segment names unless explicitly requested. This
 matches pinned LLVM 22's `Driver.cpp` default (`!relocatable`). Final links still
