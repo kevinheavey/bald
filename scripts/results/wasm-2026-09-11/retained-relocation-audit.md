@@ -166,6 +166,42 @@ tests per entry point, 23 Wasm library unit tests, Clippy, formatting, Python
 syntax, and diff checks. Unavoidable growth in DWARF-protected inputs remains
 unsupported; general drop-in compatibility is not declared complete.
 
+## Follow-up: real DWARF at the unavoidable-growth boundary
+
+`test_unavoidable_growth_with_real_dwarf` replaces the synthetic debug-section
+marker with real Clang DWARF 4 in two inputs. One function references 128
+distinct passive data segments and the other references one. Each starts with
+one-byte segment operands. Fixtures replace inline-assembly NOP runs with
+equal-length `data.drop` instructions after a partial link, so the compiler's
+original instruction coordinates are unchanged before the tested link.
+
+Both inputs link and execute separately, and LLVM verifies their DWARF. The
+small function's low/high-PC range is seven bytes; its first line row through
+end-sequence spans six bytes. Combined, 129 distinct indices cannot all fit in
+one byte: the small function grows from seven to eight bytes. Its DWARF range
+and line-program distances would therefore need rewriting, not merely rebasing
+their relocated starting addresses.
+
+Both final and partial links reject that combination and preserve a preexisting
+output file. The diagnostic now identifies the input path, input function index,
+and old/new body sizes. Stripping debug information produces executable output
+with the expected grown operand.
+
+The same two inputs were tested with pinned LLVM 22 in wasm32 and wasm64. Both
+reference links report success, but Node rejects their output with `invalid data
+segment index: 0` in the padding function. This does not establish reference
+support for the input combination or justify dropping bald's guard. LLVM's
+driver also explicitly rejects relocation compression with retained debug data.
+
+Decision: retain the guard and treat full DWARF rewriting as a separate
+enhancement, not a demonstrated gap against the pinned `wasm-ld` contract. This
+does not claim all toolchains or future LLVM releases behave the same way. No
+new opt-in mode or partial DWARF transformer was added.
+
+Verification: 45 segment/GC tests per width and entry point, 163 integration
+tests per entry point, 23 Wasm library unit tests, Clippy, formatting, Python
+syntax, and diff checks.
+
 ## Verification
 
 - Both focused methods pass with LLVM 22 as reference.
