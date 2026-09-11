@@ -1,0 +1,1441 @@
+{
+  "status": "passed",
+  "source": {
+    "url": "https://static.crates.io/crates/pulldown-cmark/pulldown-cmark-0.13.4.crate",
+    "sha256": "e9f068eba8e7071c5f9511831b44f32c740d5adf574e990f946ddb53db2f314e"
+  },
+  "lock_sha256": "3788c5b142fb4b12c10ac0563e79fda95f0fe4134fff670bb5f20b863c4c39c1",
+  "runs": [
+    {
+      "mode": "native",
+      "variant": "lld-direct",
+      "wasm_sha256": "a637cfa1df01d142d746fa39b129cff87ce5e5b47f1ebe903cde4e2a1615ba16",
+      "wasm_size": 482970,
+      "checks": [
+        {
+          "case": "basic",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "f5bbb54f4cce7bc600bd4bcb97ed3393810ace9d7db8c9b58f637dd51189b680"
+        },
+        {
+          "case": "basic",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "f5bbb54f4cce7bc600bd4bcb97ed3393810ace9d7db8c9b58f637dd51189b680"
+        },
+        {
+          "case": "large",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "4c63cb0e4e933355cfb7e285930c050b6d361d4c82136a05bb0bdd64c2b21a78"
+        },
+        {
+          "case": "large",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "4c63cb0e4e933355cfb7e285930c050b6d361d4c82136a05bb0bdd64c2b21a78"
+        },
+        {
+          "case": "extensions",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "52f5656ba3e86e589e5cc71be262f8540a3812f4405c26a40189863e44e47643"
+        },
+        {
+          "case": "extensions",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "52f5656ba3e86e589e5cc71be262f8540a3812f4405c26a40189863e44e47643"
+        },
+        {
+          "case": "broken-link",
+          "engine": "node",
+          "exit_code": 1,
+          "output_sha256": "5ef1879825916eefa2391a2b498cf404ca5be1dd347e610bc74c5d579e1bdb4c"
+        },
+        {
+          "case": "broken-link",
+          "engine": "wasmtime",
+          "exit_code": 1,
+          "output_sha256": "5ef1879825916eefa2391a2b498cf404ca5be1dd347e610bc74c5d579e1bdb4c"
+        }
+      ]
+    },
+    {
+      "mode": "native",
+      "variant": "0-bald-wasm-direct",
+      "wasm_sha256": "f9466ffa46adbedcc5aa976464bedf87b9a024956f413f851fce63b59a4f05f5",
+      "wasm_size": 482901,
+      "checks": [
+        {
+          "case": "basic",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "f5bbb54f4cce7bc600bd4bcb97ed3393810ace9d7db8c9b58f637dd51189b680"
+        },
+        {
+          "case": "basic",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "f5bbb54f4cce7bc600bd4bcb97ed3393810ace9d7db8c9b58f637dd51189b680"
+        },
+        {
+          "case": "large",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "4c63cb0e4e933355cfb7e285930c050b6d361d4c82136a05bb0bdd64c2b21a78"
+        },
+        {
+          "case": "large",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "4c63cb0e4e933355cfb7e285930c050b6d361d4c82136a05bb0bdd64c2b21a78"
+        },
+        {
+          "case": "extensions",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "52f5656ba3e86e589e5cc71be262f8540a3812f4405c26a40189863e44e47643"
+        },
+        {
+          "case": "extensions",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "52f5656ba3e86e589e5cc71be262f8540a3812f4405c26a40189863e44e47643"
+        },
+        {
+          "case": "broken-link",
+          "engine": "node",
+          "exit_code": 1,
+          "output_sha256": "5ef1879825916eefa2391a2b498cf404ca5be1dd347e610bc74c5d579e1bdb4c"
+        },
+        {
+          "case": "broken-link",
+          "engine": "wasmtime",
+          "exit_code": 1,
+          "output_sha256": "5ef1879825916eefa2391a2b498cf404ca5be1dd347e610bc74c5d579e1bdb4c"
+        }
+      ]
+    },
+    {
+      "mode": "native",
+      "variant": "0-bald-wasm-partial",
+      "wasm_sha256": "ea871a1eb4d16cee1c5a8b654ca91415ec421e2bc45d1f983a947dede6452e53",
+      "wasm_size": 609551,
+      "checks": [
+        {
+          "case": "basic",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "f5bbb54f4cce7bc600bd4bcb97ed3393810ace9d7db8c9b58f637dd51189b680"
+        },
+        {
+          "case": "basic",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "f5bbb54f4cce7bc600bd4bcb97ed3393810ace9d7db8c9b58f637dd51189b680"
+        },
+        {
+          "case": "large",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "4c63cb0e4e933355cfb7e285930c050b6d361d4c82136a05bb0bdd64c2b21a78"
+        },
+        {
+          "case": "large",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "4c63cb0e4e933355cfb7e285930c050b6d361d4c82136a05bb0bdd64c2b21a78"
+        },
+        {
+          "case": "extensions",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "52f5656ba3e86e589e5cc71be262f8540a3812f4405c26a40189863e44e47643"
+        },
+        {
+          "case": "extensions",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "52f5656ba3e86e589e5cc71be262f8540a3812f4405c26a40189863e44e47643"
+        },
+        {
+          "case": "broken-link",
+          "engine": "node",
+          "exit_code": 1,
+          "output_sha256": "5ef1879825916eefa2391a2b498cf404ca5be1dd347e610bc74c5d579e1bdb4c"
+        },
+        {
+          "case": "broken-link",
+          "engine": "wasmtime",
+          "exit_code": 1,
+          "output_sha256": "5ef1879825916eefa2391a2b498cf404ca5be1dd347e610bc74c5d579e1bdb4c"
+        }
+      ]
+    },
+    {
+      "mode": "native",
+      "variant": "1-bald-direct",
+      "wasm_sha256": "d390c4386836db93c65adbf47029692266c21440c535113e5e30d0cb0dfc271d",
+      "wasm_size": 482901,
+      "checks": [
+        {
+          "case": "basic",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "f5bbb54f4cce7bc600bd4bcb97ed3393810ace9d7db8c9b58f637dd51189b680"
+        },
+        {
+          "case": "basic",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "f5bbb54f4cce7bc600bd4bcb97ed3393810ace9d7db8c9b58f637dd51189b680"
+        },
+        {
+          "case": "large",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "4c63cb0e4e933355cfb7e285930c050b6d361d4c82136a05bb0bdd64c2b21a78"
+        },
+        {
+          "case": "large",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "4c63cb0e4e933355cfb7e285930c050b6d361d4c82136a05bb0bdd64c2b21a78"
+        },
+        {
+          "case": "extensions",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "52f5656ba3e86e589e5cc71be262f8540a3812f4405c26a40189863e44e47643"
+        },
+        {
+          "case": "extensions",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "52f5656ba3e86e589e5cc71be262f8540a3812f4405c26a40189863e44e47643"
+        },
+        {
+          "case": "broken-link",
+          "engine": "node",
+          "exit_code": 1,
+          "output_sha256": "5ef1879825916eefa2391a2b498cf404ca5be1dd347e610bc74c5d579e1bdb4c"
+        },
+        {
+          "case": "broken-link",
+          "engine": "wasmtime",
+          "exit_code": 1,
+          "output_sha256": "5ef1879825916eefa2391a2b498cf404ca5be1dd347e610bc74c5d579e1bdb4c"
+        }
+      ]
+    },
+    {
+      "mode": "native",
+      "variant": "1-bald-partial",
+      "wasm_sha256": "ea871a1eb4d16cee1c5a8b654ca91415ec421e2bc45d1f983a947dede6452e53",
+      "wasm_size": 609551,
+      "checks": [
+        {
+          "case": "basic",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "f5bbb54f4cce7bc600bd4bcb97ed3393810ace9d7db8c9b58f637dd51189b680"
+        },
+        {
+          "case": "basic",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "f5bbb54f4cce7bc600bd4bcb97ed3393810ace9d7db8c9b58f637dd51189b680"
+        },
+        {
+          "case": "large",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "4c63cb0e4e933355cfb7e285930c050b6d361d4c82136a05bb0bdd64c2b21a78"
+        },
+        {
+          "case": "large",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "4c63cb0e4e933355cfb7e285930c050b6d361d4c82136a05bb0bdd64c2b21a78"
+        },
+        {
+          "case": "extensions",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "52f5656ba3e86e589e5cc71be262f8540a3812f4405c26a40189863e44e47643"
+        },
+        {
+          "case": "extensions",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "52f5656ba3e86e589e5cc71be262f8540a3812f4405c26a40189863e44e47643"
+        },
+        {
+          "case": "broken-link",
+          "engine": "node",
+          "exit_code": 1,
+          "output_sha256": "5ef1879825916eefa2391a2b498cf404ca5be1dd347e610bc74c5d579e1bdb4c"
+        },
+        {
+          "case": "broken-link",
+          "engine": "wasmtime",
+          "exit_code": 1,
+          "output_sha256": "5ef1879825916eefa2391a2b498cf404ca5be1dd347e610bc74c5d579e1bdb4c"
+        }
+      ]
+    },
+    {
+      "mode": "debug",
+      "variant": "lld-direct",
+      "wasm_sha256": "6399d0f4ff619a9e6bb0a09362ffd9431f805a41bf046e7c63cf868d22de4611",
+      "wasm_size": 6228840,
+      "checks": [
+        {
+          "case": "basic",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "f5bbb54f4cce7bc600bd4bcb97ed3393810ace9d7db8c9b58f637dd51189b680"
+        },
+        {
+          "case": "basic",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "f5bbb54f4cce7bc600bd4bcb97ed3393810ace9d7db8c9b58f637dd51189b680"
+        },
+        {
+          "case": "large",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "4c63cb0e4e933355cfb7e285930c050b6d361d4c82136a05bb0bdd64c2b21a78"
+        },
+        {
+          "case": "large",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "4c63cb0e4e933355cfb7e285930c050b6d361d4c82136a05bb0bdd64c2b21a78"
+        },
+        {
+          "case": "extensions",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "52f5656ba3e86e589e5cc71be262f8540a3812f4405c26a40189863e44e47643"
+        },
+        {
+          "case": "extensions",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "52f5656ba3e86e589e5cc71be262f8540a3812f4405c26a40189863e44e47643"
+        },
+        {
+          "case": "broken-link",
+          "engine": "node",
+          "exit_code": 1,
+          "output_sha256": "5ef1879825916eefa2391a2b498cf404ca5be1dd347e610bc74c5d579e1bdb4c"
+        },
+        {
+          "case": "broken-link",
+          "engine": "wasmtime",
+          "exit_code": 1,
+          "output_sha256": "5ef1879825916eefa2391a2b498cf404ca5be1dd347e610bc74c5d579e1bdb4c"
+        }
+      ]
+    },
+    {
+      "mode": "debug",
+      "variant": "0-bald-wasm-direct",
+      "wasm_sha256": "81b39fc8838e4ef2c80af03dc4300ee56cf6ded4f8bee453c5548e73ca65f6e5",
+      "wasm_size": 6228626,
+      "checks": [
+        {
+          "case": "basic",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "f5bbb54f4cce7bc600bd4bcb97ed3393810ace9d7db8c9b58f637dd51189b680"
+        },
+        {
+          "case": "basic",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "f5bbb54f4cce7bc600bd4bcb97ed3393810ace9d7db8c9b58f637dd51189b680"
+        },
+        {
+          "case": "large",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "4c63cb0e4e933355cfb7e285930c050b6d361d4c82136a05bb0bdd64c2b21a78"
+        },
+        {
+          "case": "large",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "4c63cb0e4e933355cfb7e285930c050b6d361d4c82136a05bb0bdd64c2b21a78"
+        },
+        {
+          "case": "extensions",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "52f5656ba3e86e589e5cc71be262f8540a3812f4405c26a40189863e44e47643"
+        },
+        {
+          "case": "extensions",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "52f5656ba3e86e589e5cc71be262f8540a3812f4405c26a40189863e44e47643"
+        },
+        {
+          "case": "broken-link",
+          "engine": "node",
+          "exit_code": 1,
+          "output_sha256": "5ef1879825916eefa2391a2b498cf404ca5be1dd347e610bc74c5d579e1bdb4c"
+        },
+        {
+          "case": "broken-link",
+          "engine": "wasmtime",
+          "exit_code": 1,
+          "output_sha256": "5ef1879825916eefa2391a2b498cf404ca5be1dd347e610bc74c5d579e1bdb4c"
+        }
+      ]
+    },
+    {
+      "mode": "debug",
+      "variant": "0-bald-wasm-partial",
+      "wasm_sha256": "8e8795bac2adb29db43aab2543e1b1ab0a7c4b600e254b8e0e25b7fe43985a1d",
+      "wasm_size": 6356384,
+      "checks": [
+        {
+          "case": "basic",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "f5bbb54f4cce7bc600bd4bcb97ed3393810ace9d7db8c9b58f637dd51189b680"
+        },
+        {
+          "case": "basic",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "f5bbb54f4cce7bc600bd4bcb97ed3393810ace9d7db8c9b58f637dd51189b680"
+        },
+        {
+          "case": "large",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "4c63cb0e4e933355cfb7e285930c050b6d361d4c82136a05bb0bdd64c2b21a78"
+        },
+        {
+          "case": "large",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "4c63cb0e4e933355cfb7e285930c050b6d361d4c82136a05bb0bdd64c2b21a78"
+        },
+        {
+          "case": "extensions",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "52f5656ba3e86e589e5cc71be262f8540a3812f4405c26a40189863e44e47643"
+        },
+        {
+          "case": "extensions",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "52f5656ba3e86e589e5cc71be262f8540a3812f4405c26a40189863e44e47643"
+        },
+        {
+          "case": "broken-link",
+          "engine": "node",
+          "exit_code": 1,
+          "output_sha256": "5ef1879825916eefa2391a2b498cf404ca5be1dd347e610bc74c5d579e1bdb4c"
+        },
+        {
+          "case": "broken-link",
+          "engine": "wasmtime",
+          "exit_code": 1,
+          "output_sha256": "5ef1879825916eefa2391a2b498cf404ca5be1dd347e610bc74c5d579e1bdb4c"
+        }
+      ]
+    },
+    {
+      "mode": "debug",
+      "variant": "1-bald-direct",
+      "wasm_sha256": "e87a780cca81c15e276c209c0de7f861098894507433ddb7ab4364d75d09fcdb",
+      "wasm_size": 6228626,
+      "checks": [
+        {
+          "case": "basic",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "f5bbb54f4cce7bc600bd4bcb97ed3393810ace9d7db8c9b58f637dd51189b680"
+        },
+        {
+          "case": "basic",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "f5bbb54f4cce7bc600bd4bcb97ed3393810ace9d7db8c9b58f637dd51189b680"
+        },
+        {
+          "case": "large",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "4c63cb0e4e933355cfb7e285930c050b6d361d4c82136a05bb0bdd64c2b21a78"
+        },
+        {
+          "case": "large",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "4c63cb0e4e933355cfb7e285930c050b6d361d4c82136a05bb0bdd64c2b21a78"
+        },
+        {
+          "case": "extensions",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "52f5656ba3e86e589e5cc71be262f8540a3812f4405c26a40189863e44e47643"
+        },
+        {
+          "case": "extensions",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "52f5656ba3e86e589e5cc71be262f8540a3812f4405c26a40189863e44e47643"
+        },
+        {
+          "case": "broken-link",
+          "engine": "node",
+          "exit_code": 1,
+          "output_sha256": "5ef1879825916eefa2391a2b498cf404ca5be1dd347e610bc74c5d579e1bdb4c"
+        },
+        {
+          "case": "broken-link",
+          "engine": "wasmtime",
+          "exit_code": 1,
+          "output_sha256": "5ef1879825916eefa2391a2b498cf404ca5be1dd347e610bc74c5d579e1bdb4c"
+        }
+      ]
+    },
+    {
+      "mode": "debug",
+      "variant": "1-bald-partial",
+      "wasm_sha256": "8e8795bac2adb29db43aab2543e1b1ab0a7c4b600e254b8e0e25b7fe43985a1d",
+      "wasm_size": 6356384,
+      "checks": [
+        {
+          "case": "basic",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "f5bbb54f4cce7bc600bd4bcb97ed3393810ace9d7db8c9b58f637dd51189b680"
+        },
+        {
+          "case": "basic",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "f5bbb54f4cce7bc600bd4bcb97ed3393810ace9d7db8c9b58f637dd51189b680"
+        },
+        {
+          "case": "large",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "4c63cb0e4e933355cfb7e285930c050b6d361d4c82136a05bb0bdd64c2b21a78"
+        },
+        {
+          "case": "large",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "4c63cb0e4e933355cfb7e285930c050b6d361d4c82136a05bb0bdd64c2b21a78"
+        },
+        {
+          "case": "extensions",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "52f5656ba3e86e589e5cc71be262f8540a3812f4405c26a40189863e44e47643"
+        },
+        {
+          "case": "extensions",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "52f5656ba3e86e589e5cc71be262f8540a3812f4405c26a40189863e44e47643"
+        },
+        {
+          "case": "broken-link",
+          "engine": "node",
+          "exit_code": 1,
+          "output_sha256": "5ef1879825916eefa2391a2b498cf404ca5be1dd347e610bc74c5d579e1bdb4c"
+        },
+        {
+          "case": "broken-link",
+          "engine": "wasmtime",
+          "exit_code": 1,
+          "output_sha256": "5ef1879825916eefa2391a2b498cf404ca5be1dd347e610bc74c5d579e1bdb4c"
+        }
+      ]
+    },
+    {
+      "mode": "unoptimized",
+      "variant": "lld-direct",
+      "wasm_sha256": "7ca01d738cbfcb2245b4763411989974c66e5fc90af7f9ecb419a74817524c90",
+      "wasm_size": 6524314,
+      "checks": [
+        {
+          "case": "basic",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "f5bbb54f4cce7bc600bd4bcb97ed3393810ace9d7db8c9b58f637dd51189b680"
+        },
+        {
+          "case": "basic",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "f5bbb54f4cce7bc600bd4bcb97ed3393810ace9d7db8c9b58f637dd51189b680"
+        },
+        {
+          "case": "large",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "4c63cb0e4e933355cfb7e285930c050b6d361d4c82136a05bb0bdd64c2b21a78"
+        },
+        {
+          "case": "large",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "4c63cb0e4e933355cfb7e285930c050b6d361d4c82136a05bb0bdd64c2b21a78"
+        },
+        {
+          "case": "extensions",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "52f5656ba3e86e589e5cc71be262f8540a3812f4405c26a40189863e44e47643"
+        },
+        {
+          "case": "extensions",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "52f5656ba3e86e589e5cc71be262f8540a3812f4405c26a40189863e44e47643"
+        },
+        {
+          "case": "broken-link",
+          "engine": "node",
+          "exit_code": 1,
+          "output_sha256": "5ef1879825916eefa2391a2b498cf404ca5be1dd347e610bc74c5d579e1bdb4c"
+        },
+        {
+          "case": "broken-link",
+          "engine": "wasmtime",
+          "exit_code": 1,
+          "output_sha256": "5ef1879825916eefa2391a2b498cf404ca5be1dd347e610bc74c5d579e1bdb4c"
+        }
+      ]
+    },
+    {
+      "mode": "unoptimized",
+      "variant": "0-bald-wasm-direct",
+      "wasm_sha256": "20bd1a3c41ad477e5df6f1826ea1c8682e5604f6b8aaddd191b87a6d3b40215b",
+      "wasm_size": 6524015,
+      "checks": [
+        {
+          "case": "basic",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "f5bbb54f4cce7bc600bd4bcb97ed3393810ace9d7db8c9b58f637dd51189b680"
+        },
+        {
+          "case": "basic",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "f5bbb54f4cce7bc600bd4bcb97ed3393810ace9d7db8c9b58f637dd51189b680"
+        },
+        {
+          "case": "large",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "4c63cb0e4e933355cfb7e285930c050b6d361d4c82136a05bb0bdd64c2b21a78"
+        },
+        {
+          "case": "large",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "4c63cb0e4e933355cfb7e285930c050b6d361d4c82136a05bb0bdd64c2b21a78"
+        },
+        {
+          "case": "extensions",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "52f5656ba3e86e589e5cc71be262f8540a3812f4405c26a40189863e44e47643"
+        },
+        {
+          "case": "extensions",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "52f5656ba3e86e589e5cc71be262f8540a3812f4405c26a40189863e44e47643"
+        },
+        {
+          "case": "broken-link",
+          "engine": "node",
+          "exit_code": 1,
+          "output_sha256": "5ef1879825916eefa2391a2b498cf404ca5be1dd347e610bc74c5d579e1bdb4c"
+        },
+        {
+          "case": "broken-link",
+          "engine": "wasmtime",
+          "exit_code": 1,
+          "output_sha256": "5ef1879825916eefa2391a2b498cf404ca5be1dd347e610bc74c5d579e1bdb4c"
+        }
+      ]
+    },
+    {
+      "mode": "unoptimized",
+      "variant": "0-bald-wasm-partial",
+      "wasm_sha256": "af7843677ac0a2d67dfa8bea710b1322bc7f749e19009abd5617412175e30ab0",
+      "wasm_size": 6658554,
+      "checks": [
+        {
+          "case": "basic",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "f5bbb54f4cce7bc600bd4bcb97ed3393810ace9d7db8c9b58f637dd51189b680"
+        },
+        {
+          "case": "basic",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "f5bbb54f4cce7bc600bd4bcb97ed3393810ace9d7db8c9b58f637dd51189b680"
+        },
+        {
+          "case": "large",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "4c63cb0e4e933355cfb7e285930c050b6d361d4c82136a05bb0bdd64c2b21a78"
+        },
+        {
+          "case": "large",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "4c63cb0e4e933355cfb7e285930c050b6d361d4c82136a05bb0bdd64c2b21a78"
+        },
+        {
+          "case": "extensions",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "52f5656ba3e86e589e5cc71be262f8540a3812f4405c26a40189863e44e47643"
+        },
+        {
+          "case": "extensions",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "52f5656ba3e86e589e5cc71be262f8540a3812f4405c26a40189863e44e47643"
+        },
+        {
+          "case": "broken-link",
+          "engine": "node",
+          "exit_code": 1,
+          "output_sha256": "5ef1879825916eefa2391a2b498cf404ca5be1dd347e610bc74c5d579e1bdb4c"
+        },
+        {
+          "case": "broken-link",
+          "engine": "wasmtime",
+          "exit_code": 1,
+          "output_sha256": "5ef1879825916eefa2391a2b498cf404ca5be1dd347e610bc74c5d579e1bdb4c"
+        }
+      ]
+    },
+    {
+      "mode": "unoptimized",
+      "variant": "1-bald-direct",
+      "wasm_sha256": "ccf374acdfb8c919eb27ad4704a394776f131ba64f340bd887bfad56d3708932",
+      "wasm_size": 6524015,
+      "checks": [
+        {
+          "case": "basic",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "f5bbb54f4cce7bc600bd4bcb97ed3393810ace9d7db8c9b58f637dd51189b680"
+        },
+        {
+          "case": "basic",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "f5bbb54f4cce7bc600bd4bcb97ed3393810ace9d7db8c9b58f637dd51189b680"
+        },
+        {
+          "case": "large",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "4c63cb0e4e933355cfb7e285930c050b6d361d4c82136a05bb0bdd64c2b21a78"
+        },
+        {
+          "case": "large",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "4c63cb0e4e933355cfb7e285930c050b6d361d4c82136a05bb0bdd64c2b21a78"
+        },
+        {
+          "case": "extensions",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "52f5656ba3e86e589e5cc71be262f8540a3812f4405c26a40189863e44e47643"
+        },
+        {
+          "case": "extensions",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "52f5656ba3e86e589e5cc71be262f8540a3812f4405c26a40189863e44e47643"
+        },
+        {
+          "case": "broken-link",
+          "engine": "node",
+          "exit_code": 1,
+          "output_sha256": "5ef1879825916eefa2391a2b498cf404ca5be1dd347e610bc74c5d579e1bdb4c"
+        },
+        {
+          "case": "broken-link",
+          "engine": "wasmtime",
+          "exit_code": 1,
+          "output_sha256": "5ef1879825916eefa2391a2b498cf404ca5be1dd347e610bc74c5d579e1bdb4c"
+        }
+      ]
+    },
+    {
+      "mode": "unoptimized",
+      "variant": "1-bald-partial",
+      "wasm_sha256": "af7843677ac0a2d67dfa8bea710b1322bc7f749e19009abd5617412175e30ab0",
+      "wasm_size": 6658554,
+      "checks": [
+        {
+          "case": "basic",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "f5bbb54f4cce7bc600bd4bcb97ed3393810ace9d7db8c9b58f637dd51189b680"
+        },
+        {
+          "case": "basic",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "f5bbb54f4cce7bc600bd4bcb97ed3393810ace9d7db8c9b58f637dd51189b680"
+        },
+        {
+          "case": "large",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "4c63cb0e4e933355cfb7e285930c050b6d361d4c82136a05bb0bdd64c2b21a78"
+        },
+        {
+          "case": "large",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "4c63cb0e4e933355cfb7e285930c050b6d361d4c82136a05bb0bdd64c2b21a78"
+        },
+        {
+          "case": "extensions",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "52f5656ba3e86e589e5cc71be262f8540a3812f4405c26a40189863e44e47643"
+        },
+        {
+          "case": "extensions",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "52f5656ba3e86e589e5cc71be262f8540a3812f4405c26a40189863e44e47643"
+        },
+        {
+          "case": "broken-link",
+          "engine": "node",
+          "exit_code": 1,
+          "output_sha256": "5ef1879825916eefa2391a2b498cf404ca5be1dd347e610bc74c5d579e1bdb4c"
+        },
+        {
+          "case": "broken-link",
+          "engine": "wasmtime",
+          "exit_code": 1,
+          "output_sha256": "5ef1879825916eefa2391a2b498cf404ca5be1dd347e610bc74c5d579e1bdb4c"
+        }
+      ]
+    },
+    {
+      "mode": "full",
+      "variant": "lld-direct",
+      "wasm_sha256": "9dc2c18c398cd8925e01786b999391f7e560217c7b2dd7c85ad20966d1370a56",
+      "wasm_size": 459822,
+      "checks": [
+        {
+          "case": "basic",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "f5bbb54f4cce7bc600bd4bcb97ed3393810ace9d7db8c9b58f637dd51189b680"
+        },
+        {
+          "case": "basic",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "f5bbb54f4cce7bc600bd4bcb97ed3393810ace9d7db8c9b58f637dd51189b680"
+        },
+        {
+          "case": "large",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "4c63cb0e4e933355cfb7e285930c050b6d361d4c82136a05bb0bdd64c2b21a78"
+        },
+        {
+          "case": "large",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "4c63cb0e4e933355cfb7e285930c050b6d361d4c82136a05bb0bdd64c2b21a78"
+        },
+        {
+          "case": "extensions",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "52f5656ba3e86e589e5cc71be262f8540a3812f4405c26a40189863e44e47643"
+        },
+        {
+          "case": "extensions",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "52f5656ba3e86e589e5cc71be262f8540a3812f4405c26a40189863e44e47643"
+        },
+        {
+          "case": "broken-link",
+          "engine": "node",
+          "exit_code": 1,
+          "output_sha256": "5ef1879825916eefa2391a2b498cf404ca5be1dd347e610bc74c5d579e1bdb4c"
+        },
+        {
+          "case": "broken-link",
+          "engine": "wasmtime",
+          "exit_code": 1,
+          "output_sha256": "5ef1879825916eefa2391a2b498cf404ca5be1dd347e610bc74c5d579e1bdb4c"
+        }
+      ]
+    },
+    {
+      "mode": "full",
+      "variant": "0-bald-wasm-direct",
+      "wasm_sha256": "8c72dd09a3e3b658e25811982118d3756213223692d1df89414e6e6fb3ab9dda",
+      "wasm_size": 459256,
+      "checks": [
+        {
+          "case": "basic",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "f5bbb54f4cce7bc600bd4bcb97ed3393810ace9d7db8c9b58f637dd51189b680"
+        },
+        {
+          "case": "basic",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "f5bbb54f4cce7bc600bd4bcb97ed3393810ace9d7db8c9b58f637dd51189b680"
+        },
+        {
+          "case": "large",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "4c63cb0e4e933355cfb7e285930c050b6d361d4c82136a05bb0bdd64c2b21a78"
+        },
+        {
+          "case": "large",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "4c63cb0e4e933355cfb7e285930c050b6d361d4c82136a05bb0bdd64c2b21a78"
+        },
+        {
+          "case": "extensions",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "52f5656ba3e86e589e5cc71be262f8540a3812f4405c26a40189863e44e47643"
+        },
+        {
+          "case": "extensions",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "52f5656ba3e86e589e5cc71be262f8540a3812f4405c26a40189863e44e47643"
+        },
+        {
+          "case": "broken-link",
+          "engine": "node",
+          "exit_code": 1,
+          "output_sha256": "5ef1879825916eefa2391a2b498cf404ca5be1dd347e610bc74c5d579e1bdb4c"
+        },
+        {
+          "case": "broken-link",
+          "engine": "wasmtime",
+          "exit_code": 1,
+          "output_sha256": "5ef1879825916eefa2391a2b498cf404ca5be1dd347e610bc74c5d579e1bdb4c"
+        }
+      ]
+    },
+    {
+      "mode": "full",
+      "variant": "0-bald-wasm-partial",
+      "wasm_sha256": "a198370cbf824a35adc698dd6be4f011d5bd136da015630911c9220c2d9b4e6d",
+      "wasm_size": 460468,
+      "checks": [
+        {
+          "case": "basic",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "f5bbb54f4cce7bc600bd4bcb97ed3393810ace9d7db8c9b58f637dd51189b680"
+        },
+        {
+          "case": "basic",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "f5bbb54f4cce7bc600bd4bcb97ed3393810ace9d7db8c9b58f637dd51189b680"
+        },
+        {
+          "case": "large",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "4c63cb0e4e933355cfb7e285930c050b6d361d4c82136a05bb0bdd64c2b21a78"
+        },
+        {
+          "case": "large",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "4c63cb0e4e933355cfb7e285930c050b6d361d4c82136a05bb0bdd64c2b21a78"
+        },
+        {
+          "case": "extensions",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "52f5656ba3e86e589e5cc71be262f8540a3812f4405c26a40189863e44e47643"
+        },
+        {
+          "case": "extensions",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "52f5656ba3e86e589e5cc71be262f8540a3812f4405c26a40189863e44e47643"
+        },
+        {
+          "case": "broken-link",
+          "engine": "node",
+          "exit_code": 1,
+          "output_sha256": "5ef1879825916eefa2391a2b498cf404ca5be1dd347e610bc74c5d579e1bdb4c"
+        },
+        {
+          "case": "broken-link",
+          "engine": "wasmtime",
+          "exit_code": 1,
+          "output_sha256": "5ef1879825916eefa2391a2b498cf404ca5be1dd347e610bc74c5d579e1bdb4c"
+        }
+      ]
+    },
+    {
+      "mode": "full",
+      "variant": "1-bald-direct",
+      "wasm_sha256": "5191b8ce826a70a33bbefdcbc1b9e9cd8834c2c4acdae01d648fcc5bd2c2571b",
+      "wasm_size": 459256,
+      "checks": [
+        {
+          "case": "basic",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "f5bbb54f4cce7bc600bd4bcb97ed3393810ace9d7db8c9b58f637dd51189b680"
+        },
+        {
+          "case": "basic",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "f5bbb54f4cce7bc600bd4bcb97ed3393810ace9d7db8c9b58f637dd51189b680"
+        },
+        {
+          "case": "large",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "4c63cb0e4e933355cfb7e285930c050b6d361d4c82136a05bb0bdd64c2b21a78"
+        },
+        {
+          "case": "large",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "4c63cb0e4e933355cfb7e285930c050b6d361d4c82136a05bb0bdd64c2b21a78"
+        },
+        {
+          "case": "extensions",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "52f5656ba3e86e589e5cc71be262f8540a3812f4405c26a40189863e44e47643"
+        },
+        {
+          "case": "extensions",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "52f5656ba3e86e589e5cc71be262f8540a3812f4405c26a40189863e44e47643"
+        },
+        {
+          "case": "broken-link",
+          "engine": "node",
+          "exit_code": 1,
+          "output_sha256": "5ef1879825916eefa2391a2b498cf404ca5be1dd347e610bc74c5d579e1bdb4c"
+        },
+        {
+          "case": "broken-link",
+          "engine": "wasmtime",
+          "exit_code": 1,
+          "output_sha256": "5ef1879825916eefa2391a2b498cf404ca5be1dd347e610bc74c5d579e1bdb4c"
+        }
+      ]
+    },
+    {
+      "mode": "full",
+      "variant": "1-bald-partial",
+      "wasm_sha256": "a198370cbf824a35adc698dd6be4f011d5bd136da015630911c9220c2d9b4e6d",
+      "wasm_size": 460468,
+      "checks": [
+        {
+          "case": "basic",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "f5bbb54f4cce7bc600bd4bcb97ed3393810ace9d7db8c9b58f637dd51189b680"
+        },
+        {
+          "case": "basic",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "f5bbb54f4cce7bc600bd4bcb97ed3393810ace9d7db8c9b58f637dd51189b680"
+        },
+        {
+          "case": "large",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "4c63cb0e4e933355cfb7e285930c050b6d361d4c82136a05bb0bdd64c2b21a78"
+        },
+        {
+          "case": "large",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "4c63cb0e4e933355cfb7e285930c050b6d361d4c82136a05bb0bdd64c2b21a78"
+        },
+        {
+          "case": "extensions",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "52f5656ba3e86e589e5cc71be262f8540a3812f4405c26a40189863e44e47643"
+        },
+        {
+          "case": "extensions",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "52f5656ba3e86e589e5cc71be262f8540a3812f4405c26a40189863e44e47643"
+        },
+        {
+          "case": "broken-link",
+          "engine": "node",
+          "exit_code": 1,
+          "output_sha256": "5ef1879825916eefa2391a2b498cf404ca5be1dd347e610bc74c5d579e1bdb4c"
+        },
+        {
+          "case": "broken-link",
+          "engine": "wasmtime",
+          "exit_code": 1,
+          "output_sha256": "5ef1879825916eefa2391a2b498cf404ca5be1dd347e610bc74c5d579e1bdb4c"
+        }
+      ]
+    },
+    {
+      "mode": "thin",
+      "variant": "lld-direct",
+      "wasm_sha256": "980e66a2f3677cf28382e712e503c99f49f5ef0fba328094e44039e46378bf58",
+      "wasm_size": 492347,
+      "checks": [
+        {
+          "case": "basic",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "f5bbb54f4cce7bc600bd4bcb97ed3393810ace9d7db8c9b58f637dd51189b680"
+        },
+        {
+          "case": "basic",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "f5bbb54f4cce7bc600bd4bcb97ed3393810ace9d7db8c9b58f637dd51189b680"
+        },
+        {
+          "case": "large",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "4c63cb0e4e933355cfb7e285930c050b6d361d4c82136a05bb0bdd64c2b21a78"
+        },
+        {
+          "case": "large",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "4c63cb0e4e933355cfb7e285930c050b6d361d4c82136a05bb0bdd64c2b21a78"
+        },
+        {
+          "case": "extensions",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "52f5656ba3e86e589e5cc71be262f8540a3812f4405c26a40189863e44e47643"
+        },
+        {
+          "case": "extensions",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "52f5656ba3e86e589e5cc71be262f8540a3812f4405c26a40189863e44e47643"
+        },
+        {
+          "case": "broken-link",
+          "engine": "node",
+          "exit_code": 1,
+          "output_sha256": "5ef1879825916eefa2391a2b498cf404ca5be1dd347e610bc74c5d579e1bdb4c"
+        },
+        {
+          "case": "broken-link",
+          "engine": "wasmtime",
+          "exit_code": 1,
+          "output_sha256": "5ef1879825916eefa2391a2b498cf404ca5be1dd347e610bc74c5d579e1bdb4c"
+        }
+      ]
+    },
+    {
+      "mode": "thin",
+      "variant": "0-bald-wasm-direct",
+      "wasm_sha256": "be7c79d9889a3ce34ddb9e7005b149b8d1f4107ece9e25b256b1e3c3b53c3824",
+      "wasm_size": 492043,
+      "checks": [
+        {
+          "case": "basic",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "f5bbb54f4cce7bc600bd4bcb97ed3393810ace9d7db8c9b58f637dd51189b680"
+        },
+        {
+          "case": "basic",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "f5bbb54f4cce7bc600bd4bcb97ed3393810ace9d7db8c9b58f637dd51189b680"
+        },
+        {
+          "case": "large",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "4c63cb0e4e933355cfb7e285930c050b6d361d4c82136a05bb0bdd64c2b21a78"
+        },
+        {
+          "case": "large",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "4c63cb0e4e933355cfb7e285930c050b6d361d4c82136a05bb0bdd64c2b21a78"
+        },
+        {
+          "case": "extensions",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "52f5656ba3e86e589e5cc71be262f8540a3812f4405c26a40189863e44e47643"
+        },
+        {
+          "case": "extensions",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "52f5656ba3e86e589e5cc71be262f8540a3812f4405c26a40189863e44e47643"
+        },
+        {
+          "case": "broken-link",
+          "engine": "node",
+          "exit_code": 1,
+          "output_sha256": "5ef1879825916eefa2391a2b498cf404ca5be1dd347e610bc74c5d579e1bdb4c"
+        },
+        {
+          "case": "broken-link",
+          "engine": "wasmtime",
+          "exit_code": 1,
+          "output_sha256": "5ef1879825916eefa2391a2b498cf404ca5be1dd347e610bc74c5d579e1bdb4c"
+        }
+      ]
+    },
+    {
+      "mode": "thin",
+      "variant": "0-bald-wasm-partial",
+      "wasm_sha256": "e49a6d33dfaa3b204e49e2a6af5aed74ef65c2fefb8477c7c4f5ebf838b42978",
+      "wasm_size": 494416,
+      "checks": [
+        {
+          "case": "basic",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "f5bbb54f4cce7bc600bd4bcb97ed3393810ace9d7db8c9b58f637dd51189b680"
+        },
+        {
+          "case": "basic",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "f5bbb54f4cce7bc600bd4bcb97ed3393810ace9d7db8c9b58f637dd51189b680"
+        },
+        {
+          "case": "large",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "4c63cb0e4e933355cfb7e285930c050b6d361d4c82136a05bb0bdd64c2b21a78"
+        },
+        {
+          "case": "large",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "4c63cb0e4e933355cfb7e285930c050b6d361d4c82136a05bb0bdd64c2b21a78"
+        },
+        {
+          "case": "extensions",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "52f5656ba3e86e589e5cc71be262f8540a3812f4405c26a40189863e44e47643"
+        },
+        {
+          "case": "extensions",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "52f5656ba3e86e589e5cc71be262f8540a3812f4405c26a40189863e44e47643"
+        },
+        {
+          "case": "broken-link",
+          "engine": "node",
+          "exit_code": 1,
+          "output_sha256": "5ef1879825916eefa2391a2b498cf404ca5be1dd347e610bc74c5d579e1bdb4c"
+        },
+        {
+          "case": "broken-link",
+          "engine": "wasmtime",
+          "exit_code": 1,
+          "output_sha256": "5ef1879825916eefa2391a2b498cf404ca5be1dd347e610bc74c5d579e1bdb4c"
+        }
+      ]
+    },
+    {
+      "mode": "thin",
+      "variant": "1-bald-direct",
+      "wasm_sha256": "ab7e9ed9588b580726dca9cc6a74b4ff010e3b59849fa224a4fb5b6a35775e9b",
+      "wasm_size": 492043,
+      "checks": [
+        {
+          "case": "basic",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "f5bbb54f4cce7bc600bd4bcb97ed3393810ace9d7db8c9b58f637dd51189b680"
+        },
+        {
+          "case": "basic",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "f5bbb54f4cce7bc600bd4bcb97ed3393810ace9d7db8c9b58f637dd51189b680"
+        },
+        {
+          "case": "large",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "4c63cb0e4e933355cfb7e285930c050b6d361d4c82136a05bb0bdd64c2b21a78"
+        },
+        {
+          "case": "large",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "4c63cb0e4e933355cfb7e285930c050b6d361d4c82136a05bb0bdd64c2b21a78"
+        },
+        {
+          "case": "extensions",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "52f5656ba3e86e589e5cc71be262f8540a3812f4405c26a40189863e44e47643"
+        },
+        {
+          "case": "extensions",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "52f5656ba3e86e589e5cc71be262f8540a3812f4405c26a40189863e44e47643"
+        },
+        {
+          "case": "broken-link",
+          "engine": "node",
+          "exit_code": 1,
+          "output_sha256": "5ef1879825916eefa2391a2b498cf404ca5be1dd347e610bc74c5d579e1bdb4c"
+        },
+        {
+          "case": "broken-link",
+          "engine": "wasmtime",
+          "exit_code": 1,
+          "output_sha256": "5ef1879825916eefa2391a2b498cf404ca5be1dd347e610bc74c5d579e1bdb4c"
+        }
+      ]
+    },
+    {
+      "mode": "thin",
+      "variant": "1-bald-partial",
+      "wasm_sha256": "e49a6d33dfaa3b204e49e2a6af5aed74ef65c2fefb8477c7c4f5ebf838b42978",
+      "wasm_size": 494416,
+      "checks": [
+        {
+          "case": "basic",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "f5bbb54f4cce7bc600bd4bcb97ed3393810ace9d7db8c9b58f637dd51189b680"
+        },
+        {
+          "case": "basic",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "f5bbb54f4cce7bc600bd4bcb97ed3393810ace9d7db8c9b58f637dd51189b680"
+        },
+        {
+          "case": "large",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "4c63cb0e4e933355cfb7e285930c050b6d361d4c82136a05bb0bdd64c2b21a78"
+        },
+        {
+          "case": "large",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "4c63cb0e4e933355cfb7e285930c050b6d361d4c82136a05bb0bdd64c2b21a78"
+        },
+        {
+          "case": "extensions",
+          "engine": "node",
+          "exit_code": 0,
+          "output_sha256": "52f5656ba3e86e589e5cc71be262f8540a3812f4405c26a40189863e44e47643"
+        },
+        {
+          "case": "extensions",
+          "engine": "wasmtime",
+          "exit_code": 0,
+          "output_sha256": "52f5656ba3e86e589e5cc71be262f8540a3812f4405c26a40189863e44e47643"
+        },
+        {
+          "case": "broken-link",
+          "engine": "node",
+          "exit_code": 1,
+          "output_sha256": "5ef1879825916eefa2391a2b498cf404ca5be1dd347e610bc74c5d579e1bdb4c"
+        },
+        {
+          "case": "broken-link",
+          "engine": "wasmtime",
+          "exit_code": 1,
+          "output_sha256": "5ef1879825916eefa2391a2b498cf404ca5be1dd347e610bc74c5d579e1bdb4c"
+        }
+      ]
+    }
+  ],
+  "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)\nbinary: rustc\ncommit-hash: 8bab26f4f68e0e26f0bb7960be334d5b520ea452\ncommit-date: 2026-07-14\nhost: x86_64-unknown-linux-gnu\nrelease: 1.97.1\nLLVM version: 22.1.6",
+  "cargo": "cargo 1.97.1 (c980f4866 2026-06-30)",
+  "reference": "LLD 22.0.0 (/b/s/w/ir/cache/git/chromium.googlesource.com-external-github.com-llvm-llvm--project 1cc84bcc08f723a6ba9d845c3fed1777547f45f9)",
+  "node": "v24.19.0",
+  "wasmtime": "wasmtime 48.0.2 (e9f1ea232 2026-09-10)",
+  "expected_runtime_checks": 200,
+  "linkers": {
+    "lld-direct": {
+      "path": "/tmp/bald-wasm-emsdk/upstream/bin/wasm-ld",
+      "sha256": "605f1231476d92e2abae151c47ff0192d3e84c9d115038d481a4d71e8d110db5"
+    },
+    "0-bald-wasm-direct": {
+      "path": "/tmp/bald-acceptance-got-fix/bin/bald-wasm",
+      "sha256": "b8b6f32de5add55f391488dc963f2c675fa0cf53c54281d365d7236a758c7fcc"
+    },
+    "0-bald-wasm-partial": {
+      "path": "/tmp/bald-acceptance-got-fix/bin/bald-wasm",
+      "sha256": "b8b6f32de5add55f391488dc963f2c675fa0cf53c54281d365d7236a758c7fcc"
+    },
+    "1-bald-direct": {
+      "path": "/tmp/bald-acceptance-got-fix/bin/bald",
+      "sha256": "9d220eb175dc5c3ea23fe2bce77c0aa42344c73651ab68e63b3551ce141c0921"
+    },
+    "1-bald-partial": {
+      "path": "/tmp/bald-acceptance-got-fix/bin/bald",
+      "sha256": "9d220eb175dc5c3ea23fe2bce77c0aa42344c73651ab68e63b3551ce141c0921"
+    }
+  },
+  "runtime_checks": 200,
+  "output_variants": 25,
+  "baseline_commit": "df79bc50"
+}
