@@ -1,0 +1,698 @@
+{
+  "status": "passed",
+  "acceptance": {
+    "path": "/tmp/bald-wasm-size.IxeoAI/applications/acceptance.json",
+    "sha256": "e72c6122b21fb52f843a586177eb90b0de7a81464897a317009f5ba29929a64b"
+  },
+  "linkers": {
+    "0-bald-wasm": {
+      "path": "/root/projects/bald/target/ci-test/bald-wasm",
+      "sha256": "47ab1c473a736f0920cc7e8b060e3c24b0e0ad91933622e6563a692a7fa1e34c"
+    },
+    "1-bald": {
+      "path": "/root/projects/bald/target/ci-test/bald",
+      "sha256": "eb731cecb4c908f69621b3bb8ece94c1348d863eef5292b6532e595b6325c980"
+    }
+  },
+  "sources": {
+    "zlib": {
+      "version": "1.3.2",
+      "url": "https://zlib.net/zlib-1.3.2.tar.gz",
+      "sha256": "bb329a0a2cd0274d05519d61c667c062e06990d72e125ee2dfa8de64f0119d16",
+      "fixture_sha256": "c12df5463fd4eb50d76e38d63c562ed508fe242f5939ebb57afb14441019d28e"
+    },
+    "lua": {
+      "version": "5.5.1",
+      "url": "https://www.lua.org/ftp/lua-5.5.1.tar.gz",
+      "sha256": "1c4b4068d67061f2a2231ad2b5422e77acea1487ea9890f6320af614f4373dce",
+      "fixture_sha256": "989304814c0e0f8fb11527363349ac17284a7e07438aeff6a18075b01482d788"
+    },
+    "json": {
+      "version": "3.12.0",
+      "url": "https://raw.githubusercontent.com/nlohmann/json/v3.12.0/single_include/nlohmann/json.hpp",
+      "sha256": "aaf127c04cb31c406e5b04a63f1ae89369fccde6d8fa7cdda1ed4f32dfc5de63",
+      "fixture_sha256": "72a17af64f1f18a310fe41b4ff3994d8cfce9da604bb9cef473643e607ece93c"
+    }
+  },
+  "toolchains": {
+    "sdk": "emcc (Emscripten gcc/clang-like replacement + linker emulating GNU ld) 4.0.14 (96371ed7888fc78c040179f4d4faa82a6a07a116)\nCopyright (C) 2025 the Emscripten authors (see AUTHORS.txt)\nThis is free and open source software under the MIT license.\nThere is NO warranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.",
+    "wasi_compiler": "clang version 22.1.0-wasi-sdk (https://github.com/llvm/llvm-project 4434dabb69916856b824f68a64b029c67175e532)\nTarget: wasm32-unknown-wasip1\nThread model: posix\nInstalledDir: /tmp/bald-lua-wasi-sdk33/root/opt/wasi-sdk/bin\nConfiguration file: /tmp/bald-lua-wasi-sdk33/root/opt/wasi-sdk/bin/clang.cfg",
+    "node": "v24.19.0",
+    "wasmtime": "wasmtime 48.0.2 (e9f1ea232 2026-09-10)"
+  },
+  "compression": {
+    "gzip": {
+      "level": 9,
+      "mtime": 0,
+      "zlib": "1.3"
+    },
+    "brotli": {
+      "quality": 11,
+      "lgwin": 22,
+      "mode": "generic",
+      "version": "1.1.0"
+    }
+  },
+  "runs": [
+    {
+      "case": "emscripten-zlib-32-native",
+      "linker": "lld",
+      "partial": false,
+      "sha256": "3f2a2c948e1911fcf90a5795c61303c2bba25f4ce55b534275fb8ab096accb23",
+      "bytes": {
+        "raw": 83418,
+        "gzip": 36798,
+        "brotli": 31658
+      },
+      "delta_vs_lld": {
+        "raw": 0,
+        "gzip": 0,
+        "brotli": 0
+      }
+    },
+    {
+      "case": "emscripten-zlib-32-native",
+      "linker": "0-bald-wasm",
+      "partial": false,
+      "sha256": "0be0681562990c4c1edf5ba04e6dbc9e0d342c4493b9f891078079120fb68291",
+      "bytes": {
+        "raw": 83115,
+        "gzip": 36672,
+        "brotli": 31728
+      },
+      "delta_vs_lld": {
+        "raw": -303,
+        "gzip": -126,
+        "brotli": 70
+      }
+    },
+    {
+      "case": "emscripten-zlib-32-native",
+      "linker": "0-bald-wasm",
+      "partial": true,
+      "sha256": "b57c9b62d88dd783cc4def6ebe6b1f8f959a81d125527ad8dd54c1b1866ed8a5",
+      "bytes": {
+        "raw": 83247,
+        "gzip": 36741,
+        "brotli": 31569
+      },
+      "delta_vs_lld": {
+        "raw": -171,
+        "gzip": -57,
+        "brotli": -89
+      }
+    },
+    {
+      "case": "emscripten-zlib-32-native",
+      "linker": "1-bald",
+      "partial": false,
+      "sha256": "0be0681562990c4c1edf5ba04e6dbc9e0d342c4493b9f891078079120fb68291",
+      "bytes": {
+        "raw": 83115,
+        "gzip": 36672,
+        "brotli": 31728
+      },
+      "delta_vs_lld": {
+        "raw": -303,
+        "gzip": -126,
+        "brotli": 70
+      }
+    },
+    {
+      "case": "emscripten-zlib-32-native",
+      "linker": "1-bald",
+      "partial": true,
+      "sha256": "b57c9b62d88dd783cc4def6ebe6b1f8f959a81d125527ad8dd54c1b1866ed8a5",
+      "bytes": {
+        "raw": 83247,
+        "gzip": 36741,
+        "brotli": 31569
+      },
+      "delta_vs_lld": {
+        "raw": -171,
+        "gzip": -57,
+        "brotli": -89
+      }
+    },
+    {
+      "case": "emscripten-zlib-64-native",
+      "linker": "lld",
+      "partial": false,
+      "sha256": "55707daff59cca2e5a6b87a542cb07e4dd848a0d71f089619acb625ccd3afd50",
+      "bytes": {
+        "raw": 85300,
+        "gzip": 38058,
+        "brotli": 32945
+      },
+      "delta_vs_lld": {
+        "raw": 0,
+        "gzip": 0,
+        "brotli": 0
+      }
+    },
+    {
+      "case": "emscripten-zlib-64-native",
+      "linker": "0-bald-wasm",
+      "partial": false,
+      "sha256": "d6694335b216dec2bd4dcced85564a0bd94f30b37f45d29d91a2e5d1c42ffd03",
+      "bytes": {
+        "raw": 84958,
+        "gzip": 37882,
+        "brotli": 32822
+      },
+      "delta_vs_lld": {
+        "raw": -342,
+        "gzip": -176,
+        "brotli": -123
+      }
+    },
+    {
+      "case": "emscripten-zlib-64-native",
+      "linker": "0-bald-wasm",
+      "partial": true,
+      "sha256": "3afe3b7c7b098c2c592568ffec5f086d15f7c611ca52665a9466c1c121490f5b",
+      "bytes": {
+        "raw": 85088,
+        "gzip": 37947,
+        "brotli": 32891
+      },
+      "delta_vs_lld": {
+        "raw": -212,
+        "gzip": -111,
+        "brotli": -54
+      }
+    },
+    {
+      "case": "emscripten-zlib-64-native",
+      "linker": "1-bald",
+      "partial": false,
+      "sha256": "d6694335b216dec2bd4dcced85564a0bd94f30b37f45d29d91a2e5d1c42ffd03",
+      "bytes": {
+        "raw": 84958,
+        "gzip": 37882,
+        "brotli": 32822
+      },
+      "delta_vs_lld": {
+        "raw": -342,
+        "gzip": -176,
+        "brotli": -123
+      }
+    },
+    {
+      "case": "emscripten-zlib-64-native",
+      "linker": "1-bald",
+      "partial": true,
+      "sha256": "3afe3b7c7b098c2c592568ffec5f086d15f7c611ca52665a9466c1c121490f5b",
+      "bytes": {
+        "raw": 85088,
+        "gzip": 37947,
+        "brotli": 32891
+      },
+      "delta_vs_lld": {
+        "raw": -212,
+        "gzip": -111,
+        "brotli": -54
+      }
+    },
+    {
+      "case": "wasi-zlib-32-native",
+      "linker": "lld",
+      "partial": false,
+      "sha256": "bcd7fc083ba57799a6c4ff3ecf140d3a71900dc8d2e45ca63adafbcd99ce1554",
+      "bytes": {
+        "raw": 308822,
+        "gzip": 110056,
+        "brotli": 92683
+      },
+      "delta_vs_lld": {
+        "raw": 0,
+        "gzip": 0,
+        "brotli": 0
+      }
+    },
+    {
+      "case": "wasi-zlib-32-native",
+      "linker": "0-bald-wasm",
+      "partial": false,
+      "sha256": "353c219e9ac4ac3a00ba2325b1e53d4d0358874b80a4e313fe814cf4ac3a48b4",
+      "bytes": {
+        "raw": 308582,
+        "gzip": 109855,
+        "brotli": 92958
+      },
+      "delta_vs_lld": {
+        "raw": -240,
+        "gzip": -201,
+        "brotli": 275
+      }
+    },
+    {
+      "case": "wasi-zlib-32-native",
+      "linker": "0-bald-wasm",
+      "partial": true,
+      "sha256": "9ea838a0b23db74f92e62df2648d8f3e6537d64eb809eae8b2ebeee84efc730d",
+      "bytes": {
+        "raw": 308690,
+        "gzip": 109897,
+        "brotli": 92899
+      },
+      "delta_vs_lld": {
+        "raw": -132,
+        "gzip": -159,
+        "brotli": 216
+      }
+    },
+    {
+      "case": "wasi-zlib-32-native",
+      "linker": "1-bald",
+      "partial": false,
+      "sha256": "2ab05b288f123ecc66c73aaf1901628092a36d978daaa54d26ddd8ac71477579",
+      "bytes": {
+        "raw": 308577,
+        "gzip": 109856,
+        "brotli": 92828
+      },
+      "delta_vs_lld": {
+        "raw": -245,
+        "gzip": -200,
+        "brotli": 145
+      }
+    },
+    {
+      "case": "wasi-zlib-32-native",
+      "linker": "1-bald",
+      "partial": true,
+      "sha256": "3460e657f616f422050f665e46d4ab55a6ae3c16c083e503ae20941de4b6cba5",
+      "bytes": {
+        "raw": 308685,
+        "gzip": 109896,
+        "brotli": 92980
+      },
+      "delta_vs_lld": {
+        "raw": -137,
+        "gzip": -160,
+        "brotli": 297
+      }
+    },
+    {
+      "case": "emscripten-lua-32-native",
+      "linker": "lld",
+      "partial": false,
+      "sha256": "b57f67efab6b0d92c011257a27accd0ad880f77af5a5e4e48d73b771d3574f95",
+      "bytes": {
+        "raw": 282535,
+        "gzip": 116873,
+        "brotli": 100879
+      },
+      "delta_vs_lld": {
+        "raw": 0,
+        "gzip": 0,
+        "brotli": 0
+      }
+    },
+    {
+      "case": "emscripten-lua-32-native",
+      "linker": "0-bald-wasm",
+      "partial": false,
+      "sha256": "5103eb65d7f97cf3c5ccc72acdc5c256e45e10cca5d64d153c035f06cbe5980b",
+      "bytes": {
+        "raw": 282690,
+        "gzip": 117319,
+        "brotli": 100890
+      },
+      "delta_vs_lld": {
+        "raw": 155,
+        "gzip": 446,
+        "brotli": 11
+      }
+    },
+    {
+      "case": "emscripten-lua-32-native",
+      "linker": "0-bald-wasm",
+      "partial": true,
+      "sha256": "952fabfab343c0e2363ed2f787b383ecb6515239fe660dd87c4d730b858d8868",
+      "bytes": {
+        "raw": 282690,
+        "gzip": 117320,
+        "brotli": 101013
+      },
+      "delta_vs_lld": {
+        "raw": 155,
+        "gzip": 447,
+        "brotli": 134
+      }
+    },
+    {
+      "case": "emscripten-lua-32-native",
+      "linker": "1-bald",
+      "partial": false,
+      "sha256": "5103eb65d7f97cf3c5ccc72acdc5c256e45e10cca5d64d153c035f06cbe5980b",
+      "bytes": {
+        "raw": 282690,
+        "gzip": 117319,
+        "brotli": 100890
+      },
+      "delta_vs_lld": {
+        "raw": 155,
+        "gzip": 446,
+        "brotli": 11
+      }
+    },
+    {
+      "case": "emscripten-lua-32-native",
+      "linker": "1-bald",
+      "partial": true,
+      "sha256": "952fabfab343c0e2363ed2f787b383ecb6515239fe660dd87c4d730b858d8868",
+      "bytes": {
+        "raw": 282690,
+        "gzip": 117320,
+        "brotli": 101013
+      },
+      "delta_vs_lld": {
+        "raw": 155,
+        "gzip": 447,
+        "brotli": 134
+      }
+    },
+    {
+      "case": "emscripten-lua-64-native",
+      "linker": "lld",
+      "partial": false,
+      "sha256": "cc3a80e2ee2abcf772dd01e97277ee0efc081f01dfd4f92e80911589bcfe29ea",
+      "bytes": {
+        "raw": 289847,
+        "gzip": 118655,
+        "brotli": 102830
+      },
+      "delta_vs_lld": {
+        "raw": 0,
+        "gzip": 0,
+        "brotli": 0
+      }
+    },
+    {
+      "case": "emscripten-lua-64-native",
+      "linker": "0-bald-wasm",
+      "partial": false,
+      "sha256": "3610111e196afe656b55d0b615057671d0c0d99204319f3c4c72280d1c7b9322",
+      "bytes": {
+        "raw": 289989,
+        "gzip": 118897,
+        "brotli": 102903
+      },
+      "delta_vs_lld": {
+        "raw": 142,
+        "gzip": 242,
+        "brotli": 73
+      }
+    },
+    {
+      "case": "emscripten-lua-64-native",
+      "linker": "0-bald-wasm",
+      "partial": true,
+      "sha256": "cad1049e21b1a72aeac65716e31ff0d21f1d8e76047344d0f40b5e183e9fed7e",
+      "bytes": {
+        "raw": 289989,
+        "gzip": 118899,
+        "brotli": 103054
+      },
+      "delta_vs_lld": {
+        "raw": 142,
+        "gzip": 244,
+        "brotli": 224
+      }
+    },
+    {
+      "case": "emscripten-lua-64-native",
+      "linker": "1-bald",
+      "partial": false,
+      "sha256": "3610111e196afe656b55d0b615057671d0c0d99204319f3c4c72280d1c7b9322",
+      "bytes": {
+        "raw": 289989,
+        "gzip": 118897,
+        "brotli": 102903
+      },
+      "delta_vs_lld": {
+        "raw": 142,
+        "gzip": 242,
+        "brotli": 73
+      }
+    },
+    {
+      "case": "emscripten-lua-64-native",
+      "linker": "1-bald",
+      "partial": true,
+      "sha256": "cad1049e21b1a72aeac65716e31ff0d21f1d8e76047344d0f40b5e183e9fed7e",
+      "bytes": {
+        "raw": 289989,
+        "gzip": 118899,
+        "brotli": 103054
+      },
+      "delta_vs_lld": {
+        "raw": 142,
+        "gzip": 244,
+        "brotli": 224
+      }
+    },
+    {
+      "case": "wasi-lua-32-native",
+      "linker": "lld",
+      "partial": false,
+      "sha256": "982275918bd3016ff3f833db59a362f079e62face7f0145152ae7201082e840a",
+      "bytes": {
+        "raw": 725249,
+        "gzip": 250504,
+        "brotli": 210220
+      },
+      "delta_vs_lld": {
+        "raw": 0,
+        "gzip": 0,
+        "brotli": 0
+      }
+    },
+    {
+      "case": "wasi-lua-32-native",
+      "linker": "0-bald-wasm",
+      "partial": false,
+      "sha256": "62f42875dda1e3c1a87f45b82c25f995f1fd954cf2ee5d3130aeb7fe1311af77",
+      "bytes": {
+        "raw": 724763,
+        "gzip": 250467,
+        "brotli": 211134
+      },
+      "delta_vs_lld": {
+        "raw": -486,
+        "gzip": -37,
+        "brotli": 914
+      }
+    },
+    {
+      "case": "wasi-lua-32-native",
+      "linker": "0-bald-wasm",
+      "partial": true,
+      "sha256": "910233ab2b3670cc4bad83ecc09cec9b673654c7950a2ad4a99c589532d39781",
+      "bytes": {
+        "raw": 724727,
+        "gzip": 250453,
+        "brotli": 211380
+      },
+      "delta_vs_lld": {
+        "raw": -522,
+        "gzip": -51,
+        "brotli": 1160
+      }
+    },
+    {
+      "case": "wasi-lua-32-native",
+      "linker": "1-bald",
+      "partial": false,
+      "sha256": "df8b2176b0a19deec5c13ab0172a8a0aa501679a0aa83ddc44c0c74a58bdb058",
+      "bytes": {
+        "raw": 724758,
+        "gzip": 250468,
+        "brotli": 211091
+      },
+      "delta_vs_lld": {
+        "raw": -491,
+        "gzip": -36,
+        "brotli": 871
+      }
+    },
+    {
+      "case": "wasi-lua-32-native",
+      "linker": "1-bald",
+      "partial": true,
+      "sha256": "53ceb71e743846b60dc3e0c64ad92fc28b37d0a2361e0b3b6a57a42873cb0916",
+      "bytes": {
+        "raw": 724722,
+        "gzip": 250450,
+        "brotli": 211220
+      },
+      "delta_vs_lld": {
+        "raw": -527,
+        "gzip": -54,
+        "brotli": 1000
+      }
+    },
+    {
+      "case": "emscripten-json-32-native",
+      "linker": "lld",
+      "partial": false,
+      "sha256": "fd6991e2e069354d226c1d1a04c8f9f49ee7c92ac8e17feeefbce49952982524",
+      "bytes": {
+        "raw": 328676,
+        "gzip": 111533,
+        "brotli": 91583
+      },
+      "delta_vs_lld": {
+        "raw": 0,
+        "gzip": 0,
+        "brotli": 0
+      }
+    },
+    {
+      "case": "emscripten-json-32-native",
+      "linker": "0-bald-wasm",
+      "partial": false,
+      "sha256": "c82beacc055d91e37cac483f30fcdd7d763ab42d5ca836a305876091da2d4557",
+      "bytes": {
+        "raw": 328500,
+        "gzip": 111434,
+        "brotli": 91397
+      },
+      "delta_vs_lld": {
+        "raw": -176,
+        "gzip": -99,
+        "brotli": -186
+      }
+    },
+    {
+      "case": "emscripten-json-32-native",
+      "linker": "0-bald-wasm",
+      "partial": true,
+      "sha256": "2b8dc7e0eb51a68d713c7149ffed1585f2d421404d97e3ecf8c8b657522ca7c3",
+      "bytes": {
+        "raw": 336427,
+        "gzip": 114621,
+        "brotli": 94419
+      },
+      "delta_vs_lld": {
+        "raw": 7751,
+        "gzip": 3088,
+        "brotli": 2836
+      }
+    },
+    {
+      "case": "emscripten-json-32-native",
+      "linker": "1-bald",
+      "partial": false,
+      "sha256": "c82beacc055d91e37cac483f30fcdd7d763ab42d5ca836a305876091da2d4557",
+      "bytes": {
+        "raw": 328500,
+        "gzip": 111434,
+        "brotli": 91397
+      },
+      "delta_vs_lld": {
+        "raw": -176,
+        "gzip": -99,
+        "brotli": -186
+      }
+    },
+    {
+      "case": "emscripten-json-32-native",
+      "linker": "1-bald",
+      "partial": true,
+      "sha256": "2b8dc7e0eb51a68d713c7149ffed1585f2d421404d97e3ecf8c8b657522ca7c3",
+      "bytes": {
+        "raw": 336427,
+        "gzip": 114621,
+        "brotli": 94419
+      },
+      "delta_vs_lld": {
+        "raw": 7751,
+        "gzip": 3088,
+        "brotli": 2836
+      }
+    },
+    {
+      "case": "emscripten-json-64-native",
+      "linker": "lld",
+      "partial": false,
+      "sha256": "5a74eb4b121215dfe9193ab3a5da1e4da407929f916f8881327212a0d3ea94b1",
+      "bytes": {
+        "raw": 338808,
+        "gzip": 114089,
+        "brotli": 94321
+      },
+      "delta_vs_lld": {
+        "raw": 0,
+        "gzip": 0,
+        "brotli": 0
+      }
+    },
+    {
+      "case": "emscripten-json-64-native",
+      "linker": "0-bald-wasm",
+      "partial": false,
+      "sha256": "abdf0970c1496b0cfc197e72cfaa601034a997c244605d331e752d91e81a14a8",
+      "bytes": {
+        "raw": 338311,
+        "gzip": 113924,
+        "brotli": 93926
+      },
+      "delta_vs_lld": {
+        "raw": -497,
+        "gzip": -165,
+        "brotli": -395
+      }
+    },
+    {
+      "case": "emscripten-json-64-native",
+      "linker": "0-bald-wasm",
+      "partial": true,
+      "sha256": "8db2604b3443cccee8056e2bf3133e9d6fb18681187d7ea46ac1dbacf49d4c86",
+      "bytes": {
+        "raw": 345718,
+        "gzip": 117025,
+        "brotli": 96975
+      },
+      "delta_vs_lld": {
+        "raw": 6910,
+        "gzip": 2936,
+        "brotli": 2654
+      }
+    },
+    {
+      "case": "emscripten-json-64-native",
+      "linker": "1-bald",
+      "partial": false,
+      "sha256": "abdf0970c1496b0cfc197e72cfaa601034a997c244605d331e752d91e81a14a8",
+      "bytes": {
+        "raw": 338311,
+        "gzip": 113924,
+        "brotli": 93926
+      },
+      "delta_vs_lld": {
+        "raw": -497,
+        "gzip": -165,
+        "brotli": -395
+      }
+    },
+    {
+      "case": "emscripten-json-64-native",
+      "linker": "1-bald",
+      "partial": true,
+      "sha256": "8db2604b3443cccee8056e2bf3133e9d6fb18681187d7ea46ac1dbacf49d4c86",
+      "bytes": {
+        "raw": 345718,
+        "gzip": 117025,
+        "brotli": 96975
+      },
+      "delta_vs_lld": {
+        "raw": 6910,
+        "gzip": 2936,
+        "brotli": 2654
+      }
+    }
+  ]
+}
