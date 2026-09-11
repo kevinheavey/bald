@@ -109,6 +109,32 @@ Verification: 41 GC tests per width and entry point, 163 integration tests per
 entry point, 21 Wasm library unit tests, Clippy, Rust formatting, Python syntax,
 and diff checks.
 
+## Follow-up: retained relocations with runtime passive data
+
+Runtime passive data no longer blocks `--emit-relocs`. The retained linking
+metadata now emits segment-info records for the passive prefix before the
+memory-layout records. In non-shared PIC output, addressable symbols and DATA
+relocations refer to the combined memory segment *after* that prefix rather
+than incorrectly using segment zero. Passive-only PIC output does not invent
+a combined memory segment.
+
+The new `test_retained_runtime_data_metadata` combines 131 literal passive
+segments with Clang-generated addressable data and a pointer relocation. It
+checks direct/partial inputs, normal/PIC output, compressed/uncompressed code,
+and both memory widths. Node executes both the literal-data function and the
+addressable-data function. LLVM reads symbols and relocations and parses the
+output to YAML; addressable symbols must refer to segments numbered at least
+131. Separate passive-only cases exercise the absent memory-layout segment.
+The existing GC array-data identity fixture also executes retained output.
+
+Verification: 44 segment/GC tests per memory width and entry point, 163
+integration tests per entry point, 21 Wasm library unit tests, Clippy, Rust
+formatting, Python syntax, and diff checks.
+
+Still open: retained output with runtime passive **elements**, and unavoidable
+growth in DWARF-protected inputs. This change does not claim that final output
+with retained relocations is interchangeable with a `-r` object.
+
 ## Verification
 
 - Both focused methods pass with LLVM 22 as reference.

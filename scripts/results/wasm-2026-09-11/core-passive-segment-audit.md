@@ -33,6 +33,10 @@ The bounded malformed-input corpus completed 4,041 invocations (including
 the LLVM reference) with zero bald failures. Results were recorded in
 `/tmp/bald-core-passive-malformed.Sm7o30/results.json`.
 
-Still unsupported: retained relocation output for runtime passive segments and
-unavoidable instruction growth in DWARF-protected inputs. Full DWARF rewriting
-was not added or bypassed in this change.
+At this audit point, retained relocation output for runtime passive segments and
+unavoidable instruction growth in DWARF-protected inputs were still unsupported.
+Full DWARF rewriting was not added or bypassed in this change.
+
+Subsequent work enabled retained output for runtime passive **data**; see
+`retained-relocation-audit.md`. The element and unavoidable-DWARF-growth gaps
+remain open.
