@@ -62,11 +62,10 @@ python3 scripts/test-wasm-applications.py --sdk /tmp/bald-wasm-emsdk \
   --directory /tmp/bald-lua-wasi-acceptance
 ```
 
-The existing application runner and partial-link driver are reused. The newer
-SDK's LTO pipeline has not been validated here: it needs a matching backend and
-the SJLJ options forwarded to link-time code generation. The runner explicitly
-rejects full/ThinLTO with `--wasi-sdk` until that is configured. Existing LLVM 18
-WASI LTO and Emscripten LLVM 22 LTO paths remain supported.
+The existing application runner and partial-link driver are reused. This initial
+run covered native code; the [LTO follow-up](lua-wasi-sdk33-lto.md) now validates
+full and ThinLTO with a matching packaged backend and explicit link-time SJLJ,
+standardized exception instructions and exception model settings.
 
 Harness regression checks also pass ten zlib ThinLTO variants through Emscripten
 and the older LLVM 18/WASI route (15 runtime executions).
