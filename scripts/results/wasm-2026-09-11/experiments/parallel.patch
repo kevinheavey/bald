@@ -1,0 +1,57 @@
+--- a/crates/bald-wasm/src/link.rs
++++ b/crates/bald-wasm/src/link.rs
+@@ -323,6 +323,20 @@
+     context: &bald_input_load::InputContext<'a>,
+     timer: &mut bald_timing::Timer,
+ ) -> Result<Vec<u8>> {
++    // Temporary experiment; removed after the scaling evaluation.
++    let experiment_parse = std::env::var_os("BALD_WASM_EXPERIMENT_PARSE").is_some();
++    let mut preparsed = std::collections::VecDeque::new();
++    if experiment_parse {
++        use rayon::prelude::*;
++        let inputs: Vec<_> = opts.inputs.iter().map(|(path, _)| {
++            Ok((path.display().to_string(), bald_input_load::mmap_input(context, path)?))
++        }).collect::<Result<_>>()?;
++        let pool = bald_pool::build_sized(bald_env::workers(), opts.threads, inputs.len(),
++            Some(inputs.iter().map(|(_, b)| b.len() as u64).sum()), false, false)?;
++        let parsed: Vec<_> = pool.install(|| inputs.into_par_iter()
++            .map(|(name, bytes)| crate::object::Object::parse(name, bytes)).collect());
++        preparsed = parsed.into();
++    }
+     let mut objects = Vec::new();
+     let mut active = Vec::new();
+     let mut lazy = Vec::new();
+@@ -441,11 +455,9 @@
+         } else if bald_llvm_lto::is_bitcode(bytes) {
+             lto.add(&path.display().to_string(), bytes, opts)?;
+         } else {
+-            objects.push(crate::reports::parse(
+-                opts,
+-                path.display().to_string(),
+-                bytes,
+-            )?);
++            objects.push(if experiment_parse { preparsed.pop_front().unwrap()? } else {
++                crate::reports::parse(opts, path.display().to_string(), bytes)?
++            });
+             active.push(true);
+         }
+     }
+@@ -2689,8 +2701,17 @@
+     }
+     p.clear();
+     uint(&mut p, function_count);
++    let parallel_bodies = if std::env::var_os("BALD_WASM_EXPERIMENT_PATCH").is_some() && !opts.compress_relocations {
++        use rayon::prelude::*;
++        let pool = bald_pool::build_sized(bald_env::workers(), opts.threads, functions.len(), None, false, false)?;
++        let results: Vec<_> = pool.install(|| functions.par_iter().map(|&(i, ci)|
++            patch(i, &objects[i].code[ci], None, false, &code_offsets)).collect());
++        Some(results.into_iter().collect::<Result<Vec<_>>>()?)
++    } else { None };
+     for (index, &(i, ci)) in functions.iter().enumerate() {
+-        if opts.compress_relocations {
++        if let Some(bodies) = &parallel_bodies {
++            blob(&mut p, &bodies[index]);
++        } else if opts.compress_relocations {
+             blob(&mut p, &compressed_bodies[index]);
+         } else {
+             blob(

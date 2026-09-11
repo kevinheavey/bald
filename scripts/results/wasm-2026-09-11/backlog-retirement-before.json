@@ -1,0 +1,1074 @@
+{
+  "cpu_affinity": [
+    0,
+    1
+  ],
+  "binary_sha256": "160143cb5723980266689ce3d3fe3e2a3417b456571331edaf3b614330686011",
+  "scope": "warm filesystem; cold/warm persistent ThinLTO cache; worker process is new on every link; full LTO has no object-cache flag",
+  "cases": [
+    {
+      "mode": "full",
+      "state": "cold",
+      "results": {
+        "bald": {
+          "instructions": [
+            4170422295,
+            4163310686,
+            4168872777,
+            4166518656,
+            4164915608
+          ],
+          "counter_running_percent": [
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0
+          ],
+          "elapsed_seconds": [
+            0.593486275523901,
+            0.5981422401964664,
+            0.5999259762465954,
+            0.5991618819534779,
+            0.5972821041941643
+          ],
+          "output_sha256": "a1c76b5d8954fe29d05463faf1cafcafabfe15ed7bcbaf52d7129dc00c6c9e56",
+          "output_bytes": 37738,
+          "max_rss_kib": [
+            72192,
+            72192,
+            72192,
+            72192,
+            72192
+          ],
+          "median_instructions": 4166518656,
+          "median_elapsed_seconds": 0.5981422401964664,
+          "median_max_rss_kib": 72192
+        }
+      },
+      "cache_entries_before": {},
+      "cache_entries_after": {},
+      "trace": {
+        "traceEvents": [
+          {
+            "pid": 3262441,
+            "tid": 3262441,
+            "ph": "X",
+            "ts": 0,
+            "dur": 585694,
+            "name": "link"
+          },
+          {
+            "pid": 3262441,
+            "tid": 3262441,
+            "ph": "X",
+            "ts": 0,
+            "dur": 13939,
+            "name": "wasm-inputs",
+            "args": {
+              "cpu ms": 14.664,
+              "minor faults": 1809,
+              "arena MB": 0.0
+            }
+          },
+          {
+            "pid": 3262441,
+            "tid": 3262441,
+            "ph": "X",
+            "ts": 13939,
+            "dur": 187,
+            "name": "wasm-lto-prepare",
+            "args": {
+              "cpu ms": 0.186,
+              "minor faults": 40,
+              "arena MB": 0.0
+            }
+          },
+          {
+            "pid": 3262441,
+            "tid": 3262441,
+            "ph": "X",
+            "ts": 14127,
+            "dur": 281969,
+            "name": "wasm-lto-worker",
+            "args": {
+              "cpu ms": 281.995,
+              "minor faults": 10824,
+              "arena MB": 0.0
+            }
+          },
+          {
+            "pid": 3262441,
+            "tid": 3262441,
+            "ph": "X",
+            "ts": 296096,
+            "dur": 613,
+            "name": "wasm-lto-prepare",
+            "args": {
+              "cpu ms": 0.612,
+              "minor faults": 31,
+              "arena MB": 0.0
+            }
+          },
+          {
+            "pid": 3262441,
+            "tid": 3262441,
+            "ph": "X",
+            "ts": 296710,
+            "dur": 285051,
+            "name": "wasm-lto-worker",
+            "args": {
+              "cpu ms": 285.09,
+              "minor faults": 10823,
+              "arena MB": 0.0
+            }
+          },
+          {
+            "pid": 3262441,
+            "tid": 3262441,
+            "ph": "X",
+            "ts": 581761,
+            "dur": 1489,
+            "name": "wasm-resolution",
+            "args": {
+              "cpu ms": 1.489,
+              "minor faults": 91,
+              "arena MB": 0.0
+            }
+          },
+          {
+            "pid": 3262441,
+            "tid": 3262441,
+            "ph": "X",
+            "ts": 583251,
+            "dur": 192,
+            "name": "wasm-roots",
+            "args": {
+              "cpu ms": 0.192,
+              "minor faults": 1,
+              "arena MB": 0.0
+            }
+          },
+          {
+            "pid": 3262441,
+            "tid": 3262441,
+            "ph": "X",
+            "ts": 583443,
+            "dur": 308,
+            "name": "wasm-gc",
+            "args": {
+              "cpu ms": 0.308,
+              "minor faults": 2,
+              "arena MB": 0.0
+            }
+          },
+          {
+            "pid": 3262441,
+            "tid": 3262441,
+            "ph": "X",
+            "ts": 583752,
+            "dur": 139,
+            "name": "wasm-imports",
+            "args": {
+              "cpu ms": 0.14,
+              "minor faults": 7,
+              "arena MB": 0.0
+            }
+          },
+          {
+            "pid": 3262441,
+            "tid": 3262441,
+            "ph": "X",
+            "ts": 583892,
+            "dur": 197,
+            "name": "wasm-layout",
+            "args": {
+              "cpu ms": 0.197,
+              "minor faults": 8,
+              "arena MB": 0.0
+            }
+          },
+          {
+            "pid": 3262441,
+            "tid": 3262441,
+            "ph": "X",
+            "ts": 584089,
+            "dur": 153,
+            "name": "wasm-compress",
+            "args": {
+              "cpu ms": 0.154,
+              "minor faults": 31,
+              "arena MB": 0.0
+            }
+          },
+          {
+            "pid": 3262441,
+            "tid": 3262441,
+            "ph": "X",
+            "ts": 584242,
+            "dur": 153,
+            "name": "wasm-emit",
+            "args": {
+              "cpu ms": 0.153,
+              "minor faults": 5,
+              "arena MB": 0.0
+            }
+          },
+          {
+            "pid": 3262441,
+            "tid": 3262441,
+            "ph": "X",
+            "ts": 584396,
+            "dur": 732,
+            "name": "wasm-names",
+            "args": {
+              "cpu ms": 0.733,
+              "minor faults": 20,
+              "arena MB": 0.0
+            }
+          },
+          {
+            "pid": 3262441,
+            "tid": 3262441,
+            "ph": "X",
+            "ts": 585128,
+            "dur": 566,
+            "name": "wasm-finish",
+            "args": {
+              "cpu ms": 0.64,
+              "minor faults": 3,
+              "arena MB": 0.0
+            }
+          },
+          {
+            "cat": "",
+            "pid": 3262441,
+            "tid": 3262441,
+            "ts": 0,
+            "ph": "M",
+            "name": "process_name",
+            "args": {
+              "name": "bald"
+            }
+          },
+          {
+            "cat": "",
+            "pid": 3262441,
+            "tid": 3262441,
+            "ts": 0,
+            "ph": "M",
+            "name": "thread_name",
+            "args": {
+              "name": "bald"
+            }
+          }
+        ],
+        "beginningOfTime": 1789124718915301
+      },
+      "output_sha256": "a1c76b5d8954fe29d05463faf1cafcafabfe15ed7bcbaf52d7129dc00c6c9e56"
+    },
+    {
+      "mode": "full",
+      "state": "warm",
+      "results": {
+        "bald": {
+          "instructions": [
+            4165751065,
+            4171148969,
+            4166775678,
+            4166815133,
+            4165240339
+          ],
+          "counter_running_percent": [
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0
+          ],
+          "elapsed_seconds": [
+            0.5919241905212402,
+            0.5990184396505356,
+            0.5954517871141434,
+            0.6020869128406048,
+            0.6014972254633904
+          ],
+          "output_sha256": "a1c76b5d8954fe29d05463faf1cafcafabfe15ed7bcbaf52d7129dc00c6c9e56",
+          "output_bytes": 37738,
+          "max_rss_kib": [
+            72192,
+            72192,
+            72192,
+            72192,
+            72192
+          ],
+          "median_instructions": 4166775678,
+          "median_elapsed_seconds": 0.5990184396505356,
+          "median_max_rss_kib": 72192
+        }
+      },
+      "cache_entries_before": {},
+      "cache_entries_after": {},
+      "trace": {
+        "traceEvents": [
+          {
+            "pid": 3262564,
+            "tid": 3262564,
+            "ph": "X",
+            "ts": 0,
+            "dur": 588914,
+            "name": "link"
+          },
+          {
+            "pid": 3262564,
+            "tid": 3262564,
+            "ph": "X",
+            "ts": 0,
+            "dur": 17030,
+            "name": "wasm-inputs",
+            "args": {
+              "cpu ms": 17.989,
+              "minor faults": 1807,
+              "arena MB": 0.0
+            }
+          },
+          {
+            "pid": 3262564,
+            "tid": 3262564,
+            "ph": "X",
+            "ts": 17030,
+            "dur": 356,
+            "name": "wasm-lto-prepare",
+            "args": {
+              "cpu ms": 0.356,
+              "minor faults": 40,
+              "arena MB": 0.0
+            }
+          },
+          {
+            "pid": 3262564,
+            "tid": 3262564,
+            "ph": "X",
+            "ts": 17386,
+            "dur": 282098,
+            "name": "wasm-lto-worker",
+            "args": {
+              "cpu ms": 282.111,
+              "minor faults": 10824,
+              "arena MB": 0.0
+            }
+          },
+          {
+            "pid": 3262564,
+            "tid": 3262564,
+            "ph": "X",
+            "ts": 299485,
+            "dur": 593,
+            "name": "wasm-lto-prepare",
+            "args": {
+              "cpu ms": 0.593,
+              "minor faults": 31,
+              "arena MB": 0.0
+            }
+          },
+          {
+            "pid": 3262564,
+            "tid": 3262564,
+            "ph": "X",
+            "ts": 300079,
+            "dur": 284941,
+            "name": "wasm-lto-worker",
+            "args": {
+              "cpu ms": 284.959,
+              "minor faults": 10822,
+              "arena MB": 0.0
+            }
+          },
+          {
+            "pid": 3262564,
+            "tid": 3262564,
+            "ph": "X",
+            "ts": 585020,
+            "dur": 1393,
+            "name": "wasm-resolution",
+            "args": {
+              "cpu ms": 1.392,
+              "minor faults": 74,
+              "arena MB": 0.0
+            }
+          },
+          {
+            "pid": 3262564,
+            "tid": 3262564,
+            "ph": "X",
+            "ts": 586413,
+            "dur": 204,
+            "name": "wasm-roots",
+            "args": {
+              "cpu ms": 0.204,
+              "minor faults": 1,
+              "arena MB": 0.0
+            }
+          },
+          {
+            "pid": 3262564,
+            "tid": 3262564,
+            "ph": "X",
+            "ts": 586618,
+            "dur": 291,
+            "name": "wasm-gc",
+            "args": {
+              "cpu ms": 0.291,
+              "minor faults": 0,
+              "arena MB": 0.0
+            }
+          },
+          {
+            "pid": 3262564,
+            "tid": 3262564,
+            "ph": "X",
+            "ts": 586909,
+            "dur": 107,
+            "name": "wasm-imports",
+            "args": {
+              "cpu ms": 0.108,
+              "minor faults": 0,
+              "arena MB": 0.0
+            }
+          },
+          {
+            "pid": 3262564,
+            "tid": 3262564,
+            "ph": "X",
+            "ts": 587017,
+            "dur": 200,
+            "name": "wasm-layout",
+            "args": {
+              "cpu ms": 0.2,
+              "minor faults": 6,
+              "arena MB": 0.0
+            }
+          },
+          {
+            "pid": 3262564,
+            "tid": 3262564,
+            "ph": "X",
+            "ts": 587217,
+            "dur": 145,
+            "name": "wasm-compress",
+            "args": {
+              "cpu ms": 0.146,
+              "minor faults": 31,
+              "arena MB": 0.0
+            }
+          },
+          {
+            "pid": 3262564,
+            "tid": 3262564,
+            "ph": "X",
+            "ts": 587363,
+            "dur": 232,
+            "name": "wasm-emit",
+            "args": {
+              "cpu ms": 0.176,
+              "minor faults": 6,
+              "arena MB": 0.0
+            }
+          },
+          {
+            "pid": 3262564,
+            "tid": 3262564,
+            "ph": "X",
+            "ts": 587595,
+            "dur": 734,
+            "name": "wasm-names",
+            "args": {
+              "cpu ms": 0.735,
+              "minor faults": 23,
+              "arena MB": 0.0
+            }
+          },
+          {
+            "pid": 3262564,
+            "tid": 3262564,
+            "ph": "X",
+            "ts": 588330,
+            "dur": 583,
+            "name": "wasm-finish",
+            "args": {
+              "cpu ms": 0.656,
+              "minor faults": 3,
+              "arena MB": 0.0
+            }
+          },
+          {
+            "cat": "",
+            "pid": 3262564,
+            "tid": 3262564,
+            "ts": 0,
+            "ph": "M",
+            "name": "process_name",
+            "args": {
+              "name": "bald"
+            }
+          },
+          {
+            "cat": "",
+            "pid": 3262564,
+            "tid": 3262564,
+            "ts": 0,
+            "ph": "M",
+            "name": "thread_name",
+            "args": {
+              "name": "bald"
+            }
+          }
+        ],
+        "beginningOfTime": 1789124728572662
+      },
+      "output_sha256": "a1c76b5d8954fe29d05463faf1cafcafabfe15ed7bcbaf52d7129dc00c6c9e56"
+    },
+    {
+      "mode": "thin",
+      "state": "cold",
+      "results": {
+        "bald": {
+          "instructions": [
+            2451226005,
+            2450425030,
+            2451019866,
+            2449503080,
+            2451286811
+          ],
+          "counter_running_percent": [
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0
+          ],
+          "elapsed_seconds": [
+            0.20422115176916122,
+            0.2028520405292511,
+            0.20473818853497505,
+            0.20385682210326195,
+            0.20282135903835297
+          ],
+          "output_sha256": "b380d4d8d3300dbae79b340a8de043626eac803d51c272ddc05205f1cc8ef94b",
+          "output_bytes": 37738,
+          "max_rss_kib": [
+            56064,
+            56064,
+            56064,
+            56832,
+            56832
+          ],
+          "median_instructions": 2451019866,
+          "median_elapsed_seconds": 0.20385682210326195,
+          "median_max_rss_kib": 56064
+        }
+      },
+      "cache_entries_before": {
+        "llvmcache-9DBB88B1B6970CFFFC043E5B1CAB9E4EDD436FF3": "d5b549363bc92649096bf6961f4b2cab82ba7eb2aaacecaa644b77801050b41f",
+        "llvmcache-A5A156FD8403AB957A65070DECEAD3005233DB70": "2a6a4fc8bf2fa57e1ee00ad92861f56c4011ad7e4ceb63a7989572592ede062f",
+        "llvmcache-3D80A239C5F4FCDE918BFC8FD528F941BD5383BB": "a8b5ec9bdd54a3ac72fe93af03fe31fc3b6fbfe94875c3a26ea9a77570965bf0",
+        "llvmcache-E04CD4DC7B494B202E43C2837068FE71248737A5": "6abc4d4d940a04be7dac1b6606c32051571a1d484f8af332b0d20699a594cb36"
+      },
+      "cache_entries_after": {
+        "llvmcache-9DBB88B1B6970CFFFC043E5B1CAB9E4EDD436FF3": "d5b549363bc92649096bf6961f4b2cab82ba7eb2aaacecaa644b77801050b41f",
+        "llvmcache-A5A156FD8403AB957A65070DECEAD3005233DB70": "2a6a4fc8bf2fa57e1ee00ad92861f56c4011ad7e4ceb63a7989572592ede062f",
+        "llvmcache-3D80A239C5F4FCDE918BFC8FD528F941BD5383BB": "a8b5ec9bdd54a3ac72fe93af03fe31fc3b6fbfe94875c3a26ea9a77570965bf0",
+        "llvmcache-E04CD4DC7B494B202E43C2837068FE71248737A5": "6abc4d4d940a04be7dac1b6606c32051571a1d484f8af332b0d20699a594cb36"
+      },
+      "trace": {
+        "traceEvents": [
+          {
+            "pid": 3262724,
+            "tid": 3262724,
+            "ph": "X",
+            "ts": 0,
+            "dur": 204842,
+            "name": "link"
+          },
+          {
+            "pid": 3262724,
+            "tid": 3262724,
+            "ph": "X",
+            "ts": 0,
+            "dur": 16773,
+            "name": "wasm-inputs",
+            "args": {
+              "cpu ms": 17.596,
+              "minor faults": 1804,
+              "arena MB": 0.0
+            }
+          },
+          {
+            "pid": 3262724,
+            "tid": 3262724,
+            "ph": "X",
+            "ts": 16773,
+            "dur": 361,
+            "name": "wasm-lto-prepare",
+            "args": {
+              "cpu ms": 0.361,
+              "minor faults": 39,
+              "arena MB": 0.0
+            }
+          },
+          {
+            "pid": 3262724,
+            "tid": 3262724,
+            "ph": "X",
+            "ts": 17135,
+            "dur": 171412,
+            "name": "wasm-lto-worker",
+            "args": {
+              "cpu ms": 326.368,
+              "minor faults": 7470,
+              "arena MB": 0.0
+            }
+          },
+          {
+            "pid": 3262724,
+            "tid": 3262724,
+            "ph": "X",
+            "ts": 188547,
+            "dur": 328,
+            "name": "wasm-lto-prepare",
+            "args": {
+              "cpu ms": 0.329,
+              "minor faults": 9,
+              "arena MB": 0.0
+            }
+          },
+          {
+            "pid": 3262724,
+            "tid": 3262724,
+            "ph": "X",
+            "ts": 188876,
+            "dur": 14387,
+            "name": "wasm-lto-worker",
+            "args": {
+              "cpu ms": 14.66,
+              "minor faults": 1398,
+              "arena MB": 0.0
+            }
+          },
+          {
+            "pid": 3262724,
+            "tid": 3262724,
+            "ph": "X",
+            "ts": 203264,
+            "dur": 525,
+            "name": "wasm-resolution",
+            "args": {
+              "cpu ms": 0.526,
+              "minor faults": 41,
+              "arena MB": 0.0
+            }
+          },
+          {
+            "pid": 3262724,
+            "tid": 3262724,
+            "ph": "X",
+            "ts": 203789,
+            "dur": 83,
+            "name": "wasm-roots",
+            "args": {
+              "cpu ms": 0.083,
+              "minor faults": 1,
+              "arena MB": 0.0
+            }
+          },
+          {
+            "pid": 3262724,
+            "tid": 3262724,
+            "ph": "X",
+            "ts": 203873,
+            "dur": 155,
+            "name": "wasm-gc",
+            "args": {
+              "cpu ms": 0.156,
+              "minor faults": 16,
+              "arena MB": 0.0
+            }
+          },
+          {
+            "pid": 3262724,
+            "tid": 3262724,
+            "ph": "X",
+            "ts": 204029,
+            "dur": 70,
+            "name": "wasm-imports",
+            "args": {
+              "cpu ms": 0.07,
+              "minor faults": 16,
+              "arena MB": 0.0
+            }
+          },
+          {
+            "pid": 3262724,
+            "tid": 3262724,
+            "ph": "X",
+            "ts": 204099,
+            "dur": 91,
+            "name": "wasm-layout",
+            "args": {
+              "cpu ms": 0.092,
+              "minor faults": 15,
+              "arena MB": 0.0
+            }
+          },
+          {
+            "pid": 3262724,
+            "tid": 3262724,
+            "ph": "X",
+            "ts": 204191,
+            "dur": 60,
+            "name": "wasm-compress",
+            "args": {
+              "cpu ms": 0.061,
+              "minor faults": 32,
+              "arena MB": 0.0
+            }
+          },
+          {
+            "pid": 3262724,
+            "tid": 3262724,
+            "ph": "X",
+            "ts": 204252,
+            "dur": 63,
+            "name": "wasm-emit",
+            "args": {
+              "cpu ms": 0.063,
+              "minor faults": 5,
+              "arena MB": 0.0
+            }
+          },
+          {
+            "pid": 3262724,
+            "tid": 3262724,
+            "ph": "X",
+            "ts": 204315,
+            "dur": 303,
+            "name": "wasm-names",
+            "args": {
+              "cpu ms": 0.303,
+              "minor faults": 23,
+              "arena MB": 0.0
+            }
+          },
+          {
+            "pid": 3262724,
+            "tid": 3262724,
+            "ph": "X",
+            "ts": 204618,
+            "dur": 223,
+            "name": "wasm-finish",
+            "args": {
+              "cpu ms": 0.291,
+              "minor faults": 3,
+              "arena MB": 0.0
+            }
+          },
+          {
+            "cat": "",
+            "pid": 3262724,
+            "tid": 3262724,
+            "ts": 0,
+            "ph": "M",
+            "name": "process_name",
+            "args": {
+              "name": "bald"
+            }
+          },
+          {
+            "cat": "",
+            "pid": 3262724,
+            "tid": 3262724,
+            "ts": 0,
+            "ph": "M",
+            "name": "thread_name",
+            "args": {
+              "name": "bald"
+            }
+          }
+        ],
+        "beginningOfTime": 1789124737961101
+      },
+      "output_sha256": "b380d4d8d3300dbae79b340a8de043626eac803d51c272ddc05205f1cc8ef94b"
+    },
+    {
+      "mode": "thin",
+      "state": "warm",
+      "results": {
+        "bald": {
+          "instructions": [
+            276298973,
+            276270810,
+            276306397,
+            276210648,
+            276250849
+          ],
+          "counter_running_percent": [
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0
+          ],
+          "elapsed_seconds": [
+            0.04361267387866974,
+            0.043693602085113525,
+            0.0437769740819931,
+            0.04399993643164635,
+            0.04381105303764343
+          ],
+          "output_sha256": "b380d4d8d3300dbae79b340a8de043626eac803d51c272ddc05205f1cc8ef94b",
+          "output_bytes": 37738,
+          "max_rss_kib": [
+            35052,
+            35052,
+            35048,
+            34284,
+            35052
+          ],
+          "median_instructions": 276270810,
+          "median_elapsed_seconds": 0.0437769740819931,
+          "median_max_rss_kib": 35052
+        }
+      },
+      "cache_entries_before": {
+        "llvmcache-9DBB88B1B6970CFFFC043E5B1CAB9E4EDD436FF3": "d5b549363bc92649096bf6961f4b2cab82ba7eb2aaacecaa644b77801050b41f",
+        "llvmcache-A5A156FD8403AB957A65070DECEAD3005233DB70": "2a6a4fc8bf2fa57e1ee00ad92861f56c4011ad7e4ceb63a7989572592ede062f",
+        "llvmcache-3D80A239C5F4FCDE918BFC8FD528F941BD5383BB": "a8b5ec9bdd54a3ac72fe93af03fe31fc3b6fbfe94875c3a26ea9a77570965bf0",
+        "llvmcache-E04CD4DC7B494B202E43C2837068FE71248737A5": "6abc4d4d940a04be7dac1b6606c32051571a1d484f8af332b0d20699a594cb36"
+      },
+      "cache_entries_after": {
+        "llvmcache-9DBB88B1B6970CFFFC043E5B1CAB9E4EDD436FF3": "d5b549363bc92649096bf6961f4b2cab82ba7eb2aaacecaa644b77801050b41f",
+        "llvmcache-A5A156FD8403AB957A65070DECEAD3005233DB70": "2a6a4fc8bf2fa57e1ee00ad92861f56c4011ad7e4ceb63a7989572592ede062f",
+        "llvmcache-3D80A239C5F4FCDE918BFC8FD528F941BD5383BB": "a8b5ec9bdd54a3ac72fe93af03fe31fc3b6fbfe94875c3a26ea9a77570965bf0",
+        "llvmcache-E04CD4DC7B494B202E43C2837068FE71248737A5": "6abc4d4d940a04be7dac1b6606c32051571a1d484f8af332b0d20699a594cb36"
+      },
+      "trace": {
+        "traceEvents": [
+          {
+            "pid": 3262911,
+            "tid": 3262911,
+            "ph": "X",
+            "ts": 0,
+            "dur": 42046,
+            "name": "link"
+          },
+          {
+            "pid": 3262911,
+            "tid": 3262911,
+            "ph": "X",
+            "ts": 0,
+            "dur": 13056,
+            "name": "wasm-inputs",
+            "args": {
+              "cpu ms": 13.894,
+              "minor faults": 1805,
+              "arena MB": 0.0
+            }
+          },
+          {
+            "pid": 3262911,
+            "tid": 3262911,
+            "ph": "X",
+            "ts": 13056,
+            "dur": 182,
+            "name": "wasm-lto-prepare",
+            "args": {
+              "cpu ms": 0.183,
+              "minor faults": 39,
+              "arena MB": 0.0
+            }
+          },
+          {
+            "pid": 3262911,
+            "tid": 3262911,
+            "ph": "X",
+            "ts": 13239,
+            "dur": 13611,
+            "name": "wasm-lto-worker",
+            "args": {
+              "cpu ms": 13.861,
+              "minor faults": 1373,
+              "arena MB": 0.0
+            }
+          },
+          {
+            "pid": 3262911,
+            "tid": 3262911,
+            "ph": "X",
+            "ts": 26850,
+            "dur": 266,
+            "name": "wasm-lto-prepare",
+            "args": {
+              "cpu ms": 0.266,
+              "minor faults": 8,
+              "arena MB": 0.0
+            }
+          },
+          {
+            "pid": 3262911,
+            "tid": 3262911,
+            "ph": "X",
+            "ts": 27116,
+            "dur": 13367,
+            "name": "wasm-lto-worker",
+            "args": {
+              "cpu ms": 13.624,
+              "minor faults": 1400,
+              "arena MB": 0.0
+            }
+          },
+          {
+            "pid": 3262911,
+            "tid": 3262911,
+            "ph": "X",
+            "ts": 40484,
+            "dur": 520,
+            "name": "wasm-resolution",
+            "args": {
+              "cpu ms": 0.52,
+              "minor faults": 41,
+              "arena MB": 0.0
+            }
+          },
+          {
+            "pid": 3262911,
+            "tid": 3262911,
+            "ph": "X",
+            "ts": 41004,
+            "dur": 80,
+            "name": "wasm-roots",
+            "args": {
+              "cpu ms": 0.08,
+              "minor faults": 1,
+              "arena MB": 0.0
+            }
+          },
+          {
+            "pid": 3262911,
+            "tid": 3262911,
+            "ph": "X",
+            "ts": 41085,
+            "dur": 148,
+            "name": "wasm-gc",
+            "args": {
+              "cpu ms": 0.148,
+              "minor faults": 16,
+              "arena MB": 0.0
+            }
+          },
+          {
+            "pid": 3262911,
+            "tid": 3262911,
+            "ph": "X",
+            "ts": 41233,
+            "dur": 68,
+            "name": "wasm-imports",
+            "args": {
+              "cpu ms": 0.069,
+              "minor faults": 15,
+              "arena MB": 0.0
+            }
+          },
+          {
+            "pid": 3262911,
+            "tid": 3262911,
+            "ph": "X",
+            "ts": 41301,
+            "dur": 97,
+            "name": "wasm-layout",
+            "args": {
+              "cpu ms": 0.098,
+              "minor faults": 16,
+              "arena MB": 0.0
+            }
+          },
+          {
+            "pid": 3262911,
+            "tid": 3262911,
+            "ph": "X",
+            "ts": 41399,
+            "dur": 59,
+            "name": "wasm-compress",
+            "args": {
+              "cpu ms": 0.059,
+              "minor faults": 31,
+              "arena MB": 0.0
+            }
+          },
+          {
+            "pid": 3262911,
+            "tid": 3262911,
+            "ph": "X",
+            "ts": 41458,
+            "dur": 65,
+            "name": "wasm-emit",
+            "args": {
+              "cpu ms": 0.066,
+              "minor faults": 6,
+              "arena MB": 0.0
+            }
+          },
+          {
+            "pid": 3262911,
+            "tid": 3262911,
+            "ph": "X",
+            "ts": 41524,
+            "dur": 299,
+            "name": "wasm-names",
+            "args": {
+              "cpu ms": 0.3,
+              "minor faults": 24,
+              "arena MB": 0.0
+            }
+          },
+          {
+            "pid": 3262911,
+            "tid": 3262911,
+            "ph": "X",
+            "ts": 41824,
+            "dur": 221,
+            "name": "wasm-finish",
+            "args": {
+              "cpu ms": 0.283,
+              "minor faults": 3,
+              "arena MB": 0.0
+            }
+          },
+          {
+            "cat": "",
+            "pid": 3262911,
+            "tid": 3262911,
+            "ts": 0,
+            "ph": "M",
+            "name": "process_name",
+            "args": {
+              "name": "bald"
+            }
+          },
+          {
+            "cat": "",
+            "pid": 3262911,
+            "tid": 3262911,
+            "ts": 0,
+            "ph": "M",
+            "name": "thread_name",
+            "args": {
+              "name": "bald"
+            }
+          }
+        ],
+        "beginningOfTime": 1789124741145829
+      },
+      "output_sha256": "b380d4d8d3300dbae79b340a8de043626eac803d51c272ddc05205f1cc8ef94b"
+    }
+  ]
+}

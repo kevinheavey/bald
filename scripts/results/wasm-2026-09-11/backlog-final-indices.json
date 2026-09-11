@@ -1,0 +1,234 @@
+{
+  "samples": 7,
+  "rss_samples": 7,
+  "threads": 2,
+  "cpu_affinity": [
+    0,
+    1
+  ],
+  "scope": "warm inputs, fresh output; separate counters, time, RSS",
+  "binary_sha256": {
+    "before": "da6d62da21b527e740e4c5ba698caea15a7c242d5a0531f38457faa2c3ac56cc",
+    "after": "84c63d2d3f921b3cae8533b4dc4b9c8751e7d7f38dded3d80b9f2d81cae5ab75"
+  },
+  "cases": [
+    {
+      "case": "unmerged-map",
+      "arguments": [
+        "--no-entry",
+        "--no-gc-sections",
+        "--export=result",
+        "--no-merge-data-segments",
+        "--emit-relocs",
+        "-Map=/tmp/bald-backlog-corpus/unmerged-map/out.map",
+        "/tmp/bald-backlog-corpus/unmerged-map/0.o",
+        "/tmp/bald-backlog-corpus/unmerged-map/1.o"
+      ],
+      "expected": 42,
+      "partial": false,
+      "input_sha256": {
+        "/tmp/bald-backlog-corpus/unmerged-map/0.o": "7d5a3c9972cea4a925d38f22cde12b5a0e556fb4c8e800d955dc232763bac5a3",
+        "/tmp/bald-backlog-corpus/unmerged-map/1.o": "f76e4e2dbda2bc25b7ad7507d2c3e03b0c0d53991065a3d57501664808c16426"
+      },
+      "output_sha256": {
+        "before": "3fea0a9bdaafd4e64564d28ecea0d504ec891750e19aa1b0c6e4cb5b14adb272",
+        "after": "3fea0a9bdaafd4e64564d28ecea0d504ec891750e19aa1b0c6e4cb5b14adb272"
+      },
+      "results": {
+        "before": {
+          "instructions": [
+            688420780,
+            688421473,
+            688419521,
+            688420117,
+            688420034,
+            688419473,
+            688421048
+          ],
+          "counter_running_percent": [
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0
+          ],
+          "elapsed_seconds": [
+            0.06545107439160347,
+            0.03996998071670532,
+            0.0400066077709198,
+            0.03992404788732529,
+            0.03994179144501686,
+            0.039973415434360504,
+            0.03996097296476364
+          ],
+          "output_sha256": "3fea0a9bdaafd4e64564d28ecea0d504ec891750e19aa1b0c6e4cb5b14adb272",
+          "output_bytes": 19161,
+          "max_rss_kib": [
+            5328,
+            5324,
+            5328,
+            5324,
+            5328,
+            5324,
+            5324
+          ],
+          "median_instructions": 688420117,
+          "median_elapsed_seconds": 0.03996998071670532,
+          "median_max_rss_kib": 5324
+        },
+        "after": {
+          "instructions": [
+            6249561,
+            6248986,
+            6248674,
+            6246968,
+            6247783,
+            6246917,
+            6248822
+          ],
+          "counter_running_percent": [
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0
+          ],
+          "elapsed_seconds": [
+            0.0022068358957767487,
+            0.0018467120826244354,
+            0.0021636709570884705,
+            0.0018631704151630402,
+            0.0021096207201480865,
+            0.001843862235546112,
+            0.002108026295900345
+          ],
+          "output_sha256": "3fea0a9bdaafd4e64564d28ecea0d504ec891750e19aa1b0c6e4cb5b14adb272",
+          "output_bytes": 19161,
+          "max_rss_kib": [
+            5328,
+            5324,
+            5324,
+            5324,
+            5328,
+            5328,
+            5328
+          ],
+          "median_instructions": 6248674,
+          "median_elapsed_seconds": 0.002108026295900345,
+          "median_max_rss_kib": 5328
+        }
+      }
+    },
+    {
+      "case": "signature-mismatches",
+      "arguments": [
+        "--no-entry",
+        "--no-gc-sections",
+        "--export=result",
+        "/tmp/bald-backlog-corpus/signature-mismatches/caller.o",
+        "/tmp/bald-backlog-corpus/signature-mismatches/provider.o"
+      ],
+      "expected": 42,
+      "input_sha256": {
+        "/tmp/bald-backlog-corpus/signature-mismatches/caller.o": "98221c2c4f3d92069e1a20f70c3c22a3095d62d6e7f6eaab87ee892e6a169b54",
+        "/tmp/bald-backlog-corpus/signature-mismatches/provider.o": "642933c2a3ce7cc500feaecc14042552ed3bdc0a45ebf768ceba5be9ed8e2fea"
+      },
+      "output_sha256": {
+        "before": "06691082166813cfaa50965e8971a455bd960c87e6edbbb3f36863ea0d302ac6",
+        "after": "06691082166813cfaa50965e8971a455bd960c87e6edbbb3f36863ea0d302ac6"
+      },
+      "results": {
+        "before": {
+          "instructions": [
+            331769886,
+            331784564,
+            331766706,
+            331777192,
+            331778059,
+            331776821,
+            331783792
+          ],
+          "counter_running_percent": [
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0
+          ],
+          "elapsed_seconds": [
+            0.03992076218128204,
+            0.02874915674328804,
+            0.029053296893835068,
+            0.02886943519115448,
+            0.031409718096256256,
+            0.028941962867975235,
+            0.029070816934108734
+          ],
+          "output_sha256": "06691082166813cfaa50965e8971a455bd960c87e6edbbb3f36863ea0d302ac6",
+          "output_bytes": 94853,
+          "max_rss_kib": [
+            11468,
+            11468,
+            11468,
+            11468,
+            11468,
+            11468,
+            11468
+          ],
+          "median_instructions": 331777192,
+          "median_elapsed_seconds": 0.029053296893835068,
+          "median_max_rss_kib": 11468
+        },
+        "after": {
+          "instructions": [
+            90771900,
+            90776293,
+            90772699,
+            90775220,
+            90779366,
+            90771872,
+            90777987
+          ],
+          "counter_running_percent": [
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0
+          ],
+          "elapsed_seconds": [
+            0.011513598263263702,
+            0.011299073696136475,
+            0.011509113013744354,
+            0.011355828493833542,
+            0.011442150920629501,
+            0.011263150721788406,
+            0.011402219533920288
+          ],
+          "output_sha256": "06691082166813cfaa50965e8971a455bd960c87e6edbbb3f36863ea0d302ac6",
+          "output_bytes": 94853,
+          "max_rss_kib": [
+            12240,
+            12240,
+            12236,
+            12236,
+            12240,
+            12236,
+            12240
+          ],
+          "median_instructions": 90775220,
+          "median_elapsed_seconds": 0.011402219533920288,
+          "median_max_rss_kib": 12240
+        }
+      }
+    }
+  ]
+}
