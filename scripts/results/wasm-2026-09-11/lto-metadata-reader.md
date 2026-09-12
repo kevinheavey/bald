@@ -30,6 +30,10 @@ The new medians are 1.48% / 0.28% below SDK LLD, but ranges overlap: full Bald
 versus LLD 893.97–921.08 ms. The previous clear LTO deficit is substantially
 closed on these workloads; this is **not** a decisive universal speed lead.
 
+Follow-up: the [wider performance audit](comprehensive-lto.md) exposes a ThinLTO
+loss at four/eight threads and with defaults. It also adds an A/A control for the
+native shared-output warning below and records two unshipped experiments.
+
 Peak RSS medians (two samples only) are full 125,146 → 124,890 KiB and thin
 106,784 → 107,252 KiB. Do not interpret those small differences as a memory win.
 
