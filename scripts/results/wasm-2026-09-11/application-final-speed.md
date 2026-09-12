@@ -1,5 +1,8 @@
 # Final-link string lookup and segment-name allocation
 
+The subsequent [layout and decoding pass](application-layout-speed.md) measures
+the remaining merged-policy gap and adds further output-preserving improvements.
+
 Measured 2026-09-12 against `9caafcca`, using the production release profile.
 Final links of the same granular partial objects retire 1.2–5.7% fewer user-mode
 instructions. WASI Lua and zlib finish 1.6% and 2.5% faster. Emscripten timings
