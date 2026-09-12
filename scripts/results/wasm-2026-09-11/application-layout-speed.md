@@ -1,5 +1,9 @@
 # String-pool construction and short integer decoding
 
+Follow-up: [bounded parallel validation](application-validation-speed.md) removes
+the evident final wall-time gap on this application set, with a small additional
+instruction cost and documented small-workload regressions.
+
 Measured 2026-09-12 against `8d16ba2d`. Final links of identical granular partial
 objects retire 1.5–6.3% fewer user-mode instructions. JSON and Lua final times
 improve by 0.6–1.0%, and WASI final times improve by 1.8–2.2%. Small Emscripten
