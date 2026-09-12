@@ -1,0 +1,66 @@
+{
+  "binary_sha256": "e29992eee9bff826d13dbca396ea869e79d77a64a738497db8455699dfdf27b5",
+  "cases": [
+    {
+      "fixture": "balanced",
+      "threads": 1,
+      "command": [
+        "/root/projects/bald/target/release/bald-wasm",
+        "--no-entry",
+        "--no-gc-sections",
+        "--threads=1",
+        "/tmp/bald-segments-perf.mfVb47/balanced.o",
+        "-o",
+        "/tmp/bald-validation-route.eaAMtg/fallback.wasm"
+      ],
+      "injected_failures": 0,
+      "output_sha256": "a66415b80613526c9c1c18a30e7127a06b0766e3088a1a2b110dbca9d444cab9"
+    },
+    {
+      "fixture": "balanced",
+      "threads": 2,
+      "command": [
+        "/root/projects/bald/target/release/bald-wasm",
+        "--no-entry",
+        "--no-gc-sections",
+        "--threads=2",
+        "/tmp/bald-segments-perf.mfVb47/balanced.o",
+        "-o",
+        "/tmp/bald-validation-route.eaAMtg/fallback.wasm"
+      ],
+      "injected_failures": 1,
+      "output_sha256": "a66415b80613526c9c1c18a30e7127a06b0766e3088a1a2b110dbca9d444cab9"
+    },
+    {
+      "fixture": "uneven",
+      "threads": 1,
+      "command": [
+        "/root/projects/bald/target/release/bald-wasm",
+        "--no-entry",
+        "--no-gc-sections",
+        "--threads=1",
+        "/tmp/bald-segments-perf.mfVb47/uneven.o",
+        "-o",
+        "/tmp/bald-validation-route.eaAMtg/fallback.wasm"
+      ],
+      "injected_failures": 0,
+      "output_sha256": "a0109554616633e63034f5471a327ebc2ce48f9e8837f2167ce500772bc2537e"
+    },
+    {
+      "fixture": "uneven",
+      "threads": 2,
+      "command": [
+        "/root/projects/bald/target/release/bald-wasm",
+        "--no-entry",
+        "--no-gc-sections",
+        "--threads=2",
+        "/tmp/bald-segments-perf.mfVb47/uneven.o",
+        "-o",
+        "/tmp/bald-validation-route.eaAMtg/fallback.wasm"
+      ],
+      "injected_failures": 1,
+      "output_sha256": "a0109554616633e63034f5471a327ebc2ce48f9e8837f2167ce500772bc2537e"
+    }
+  ],
+  "status": "passed"
+}

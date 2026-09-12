@@ -1,5 +1,8 @@
 # Bounded parallel output validation and borrowed segment inputs
 
+Follow-up: [small-job routing and scoped scheduling](application-validation-route.md)
+reduces the scheduling and instruction costs, with remaining tradeoffs recorded.
+
 Measured 2026-09-12 against `697acf36`. On identical granular partial inputs,
 final-link wall time falls 6% for Emscripten JSON, 10% for Emscripten Lua, and
 4% for Emscripten zlib. All outputs remain byte-identical. This exchanges about
