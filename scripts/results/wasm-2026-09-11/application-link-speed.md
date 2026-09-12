@@ -1,5 +1,10 @@
 # Partial-link size change: speed check failed
 
+Follow-up: [parser optimizations](application-parser-speed.md) preserve the
+smaller bytes and bring combined instruction counts below this baseline in all
+eight cases. Combined timings are mostly flat or faster; some individual final
+stages still cost more. The original policy-only measurements below remain valid.
+
 Measured 2026-09-12 at `1c9ac438`, using a production release build (ThinLTO,
 one codegen unit). The smaller partial-linked applications are **not speed-neutral**.
 Combined linker time increases by 0.9–2.5% in these eight cases, and user-mode
