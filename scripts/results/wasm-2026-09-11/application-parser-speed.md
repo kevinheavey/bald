@@ -1,5 +1,8 @@
 # Parser speed follow-up
 
+Subsequent [final-link optimizations](application-final-speed.md) reduce
+string-lookup and segment-name allocation costs while preserving these outputs.
+
 Measured 2026-09-12 with the parser changes on top of `0675bcc9`, using
 the production release profile. Direct links improve by 1.1–2.4% in elapsed
 time and 1.7–4.2% in user-mode instructions across all eight applications.
