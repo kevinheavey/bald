@@ -1,0 +1,165 @@
+diff --git a/crates/bald-wasm/src/validate.rs b/crates/bald-wasm/src/validate.rs
+index ed2db649..841add9a 100644
+--- a/crates/bald-wasm/src/validate.rs
++++ b/crates/bald-wasm/src/validate.rs
+@@ -33,11 +33,48 @@ fn functions<const ISOLATE_BODY: bool>(items: Vec<Function<'_>>) -> wasmparser::
+     Ok(())
+ }
+ 
++// A bounded hint using the existing checked binary reader; valid hints allocate nothing.
++// One body, or two bodies with a tiny range, cannot enter either parallel
++// route. Send them straight to the library's serial loop instead of paying
++// for the scheduled parser and its differently compiled body loop. This is
++// not validation: all bytes still go through the full validator, and hint
++// errors fall through so they cannot replace/reorder validation diagnostics.
++fn serial_shape(bytes: &[u8]) -> anyhow::Result<bool> {
++    if !bytes.starts_with(b"\0asm\x01\0\0\0") {
++        return Ok(false);
++    }
++    let mut sections = crate::binary::Reader::new(&bytes[8..]);
++    for _ in 0..16 {
++        if sections.done() {
++            break;
++        }
++        let id = sections.byte()?;
++        let payload = sections.blob()?;
++        if id == 10 {
++            let mut code = crate::binary::Reader::new(payload);
++            return Ok(match code.u32()? {
++                0 | 1 => true,
++                2 => code.blob()?.len().min(code.blob()?.len()) < MIN_JOB_BYTES as usize,
++                _ => false,
++            });
++        }
++    }
++    Ok(false)
++}
++
++fn features() -> WasmFeatures {
++    WasmFeatures::default() | WasmFeatures::LEGACY_EXCEPTIONS | WasmFeatures::CUSTOM_PAGE_SIZES
++}
++
+ pub fn validate(bytes: &[u8], requested: Option<usize>) -> anyhow::Result<()> {
+-    let features =
+-        WasmFeatures::default() | WasmFeatures::LEGACY_EXCEPTIONS | WasmFeatures::CUSTOM_PAGE_SIZES;
++    let features = features();
+     let mut validator = Validator::new_with_features(features);
+-    if (bytes.len() as u64) < 2 * MIN_JOB_BYTES || requested.is_some_and(|threads| threads <= 1) {
++    if (bytes.len() as u64) < 2 * MIN_JOB_BYTES
++        || requested
++            .or_else(|| bald_env::workers().threads())
++            .is_some_and(|threads| threads <= 1)
++        || serial_shape(bytes).unwrap_or(false)
++    {
+         validator.validate_all(bytes)?;
+         return Ok(());
+     }
+@@ -151,6 +188,108 @@ mod tests {
+         bytes
+     }
+ 
++    #[test]
++    fn serial_hint_is_bounded_and_never_replaces_validation() {
++        for (bodies, expected) in [
++            (vec![], true),
++            (vec![body(90_000)], true),
++            (vec![body(1), body(90_000)], true),
++            (vec![body(90_000), body(1)], true),
++            (vec![body(32_765), body(32_766)], true),
++            (vec![body(32_766), body(32_766)], false),
++            (vec![body(1), body(1), body(1)], false),
++        ] {
++            assert_eq!(serial_shape(&module(&bodies)).unwrap(), expected);
++        }
++        let original = module(&[body(90_000)]);
++        let mut hidden = original[..8].to_vec();
++        for _ in 0..16 {
++            section(&mut hidden, 0, &[0]);
++        }
++        hidden.extend_from_slice(&original[8..]);
++        assert!(!serial_shape(&hidden).unwrap());
++        assert!(validate(&hidden, Some(2)).is_ok());
++        // Earlier structural failures must beat a later malformed code size.
++        let mut invalid = b"\0asm\x01\0\0\0".to_vec();
++        section(&mut invalid, 1, &[0]);
++        section(&mut invalid, 1, &[0]);
++        invalid.extend([10, 0x80]);
++        invalid.resize(70_000, 0xff);
++        assert!(serial_shape(&invalid).is_err());
++        for bytes in [invalid, original[..original.len() - 1].to_vec()] {
++            let expected = Validator::new_with_features(features())
++                .validate_all(&bytes)
++                .err()
++                .map(|error| error.to_string());
++            assert!(expected.is_some());
++            assert_eq!(
++                validate(&bytes, Some(2))
++                    .err()
++                    .map(|error| error.to_string()),
++                expected
++            );
++        }
++    }
++
++    #[test]
++    fn hinted_serial_matches_library_validation() {
++        let mut cases = vec![
++            vec![],
++            vec![0],
++            vec![0, 0x0b],
++            vec![0, 0x0b, 0x0b],
++            vec![1, 1, 0x7f, 0x20, 0, 0x1a, 0x0b], // Local declaration/use.
++            vec![1, 0x80],                         // Truncated local count.
++            vec![0, 0x02, 0x40, 0x01, 0x0b, 0x0b], // Nested block.
++            vec![0, 0x41, 0, 0x04, 0x40, 0x05, 0x0b, 0x0b], // if/else.
++            vec![0, 0x41, 0],                      // Missing end with a value on the stack.
++        ];
++        let operations: &[&[u8]] = &[
++            &[0x01],
++            &[0x41, 0],
++            &[0x1a],
++            &[0x02, 0x40],
++            &[0x0b],
++            &[0x00],
++            &[0x04, 0x40],
++            &[0x05],
++            &[0x0c, 0],
++            &[0x1b],
++            &[0x6a],
++            &[0x10, 0],
++            &[0x20, 0],
++            &[0xff],
++            &[0x41, 0x80],
++        ];
++        let mut seed = 712603_u64;
++        for count in 0..512 {
++            let mut bytes = vec![0];
++            for _ in 0..count % 64 {
++                seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
++                bytes.extend_from_slice(operations[(seed >> 32) as usize % operations.len()]);
++            }
++            bytes.push(0x0b);
++            cases.push(bytes);
++        }
++        for body in cases {
++            let mut bytes = module(&[body]);
++            section(&mut bytes, 0, &vec![0; 70_000]);
++            assert!(serial_shape(&bytes).unwrap());
++            let expected = Validator::new_with_features(features())
++                .validate_all(&bytes)
++                .err()
++                .map(|error| error.to_string());
++            // The custom section defeats the tiny-module shortcut, forcing
++            // the one-body hint even when that body's operators are invalid.
++            assert_eq!(
++                validate(&bytes, Some(2))
++                    .err()
++                    .map(|error| error.to_string()),
++                expected
++            );
++        }
++    }
++
+     #[test]
+     fn parallel_and_serial_validation_match_values_and_first_errors() {
+         let large = body(40_000);
