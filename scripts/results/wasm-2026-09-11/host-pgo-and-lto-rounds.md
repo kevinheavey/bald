@@ -180,6 +180,9 @@ workers takes 680.02/686.73 ms. Default scheduling therefore remains unfinished.
 
 ## Remaining confirmation
 
+The [subsequent defaults and worker-lifetime report](lto-defaults-and-teardown.md)
+records the default-policy fix and its eight/32-CPU checks.
+
 Further warm-cache work, default scheduling and a fresh application recheck are
 in progress. A parallel metadata prototype passes correctness controls but its
 first screen gives no clear end-to-end improvement (80.77 ms warm); it is not
