@@ -1,5 +1,12 @@
 # Matching optimized WASI backend and wider sweep (2026-09-12)
 
+Audit correction (2026-09-13): these binaries predate the fix for
+`--export-if-defined` selecting lazy archive definitions. Some Emscripten zlib
+and SQLite outputs omitted the requested optional `fflush` export, despite
+passing their execution checks. These historical timings are not sufficient
+evidence of equivalent work on affected cases. See
+[the corrected export audit and screen](conditional-exports-and-name-buffers.md).
+
 This screen uses commit `4407ce45` with a fresh Rust profile and separately
 optimized Emscripten/WASI LLVM backends. It does **not** use the subsequent heap
 policy or concurrent-metadata prototype. Binaries are immutable scratch packages;

@@ -1,5 +1,12 @@
 # First-epoch resolution and remaining warm-cache gaps (2026-09-12)
 
+Audit correction (2026-09-13): these binaries predate the fix for
+`--export-if-defined` selecting lazy archive definitions. Some Emscripten zlib
+and SQLite outputs omitted the requested optional `fflush` export, despite
+passing their execution checks. These historical timings are not sufficient
+evidence of equivalent work on affected cases. See
+[the corrected export audit and screen](conditional-exports-and-name-buffers.md).
+
 Three small changes reuse existing mechanisms:
 
 - Preserve the unresolved-symbol frontier before the first unwrapped LTO round,
