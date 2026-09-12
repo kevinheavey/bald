@@ -1,0 +1,332 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index afbfeac9..bc74054c 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -3224,6 +3224,7 @@ dependencies = [
+  "cpp_demangle",
+  "getrandom",
+  "hashbrown 0.15.5",
++ "rayon",
+  "sha1",
+  "tempfile",
+  "twox-hash",
+diff --git a/crates/bald-wasm/Cargo.toml b/crates/bald-wasm/Cargo.toml
+index eedd341e..f0690024 100644
+--- a/crates/bald-wasm/Cargo.toml
++++ b/crates/bald-wasm/Cargo.toml
+@@ -25,6 +25,7 @@ bald-input-storage = { path = "../bald-input-storage" }
+ bald-input-archive = { path = "../bald-input-archive" }
+ bald-input-cache-state = { path = "../bald-input-cache-state" }
+ bald-pool = { path = "../bald-pool" }
++rayon.workspace = true
+ bald-env = { path = "../bald-env" }
+ bald-response = { path = "../bald-response" }
+ bald-reproduce = { path = "../bald-reproduce" }
+diff --git a/crates/bald-wasm/src/lib.rs b/crates/bald-wasm/src/lib.rs
+index 332bb5f5..ea6d646d 100644
+--- a/crates/bald-wasm/src/lib.rs
++++ b/crates/bald-wasm/src/lib.rs
+@@ -298,6 +298,9 @@ fn option_key(key: &str) -> &str {
+         "-V" => "--version",
+         "--library" | "-library" => "-l",
+         "--library-path" | "-library-path" => "-L",
++        // Only single-dash long options can match this alias table. Ordinary
++        // paths, short flags and canonical --options need no linear scan.
++        _ if !key.starts_with('-') || key.starts_with("--") || key.len() <= 2 => key,
+         _ => GNU
+             .iter()
+             .copied()
+@@ -353,10 +356,14 @@ fn run_impl(args: &[&str]) -> Result<()> {
+             .split_once('=')
+             .map_or((arg, None), |(k, v)| (k, Some(v)));
+         let key = option_key(key);
+-        let (key, inline) = ["-o", "-O", "-e", "-z", "-m", "-L", "-l", "-u", "-y"]
+-            .into_iter()
+-            .find(|prefix| key.starts_with(prefix) && key.len() > prefix.len())
+-            .map_or((key, inline), |prefix| (prefix, Some(&arg[prefix.len()..])));
++        let (key, inline) = if key.starts_with('-') && !key.starts_with("--") && key.len() > 2 {
++            ["-o", "-O", "-e", "-z", "-m", "-L", "-l", "-u", "-y"]
++                .into_iter()
++                .find(|prefix| key.starts_with(prefix))
++                .map_or((key, inline), |prefix| (prefix, Some(&arg[prefix.len()..])))
++        } else {
++            (key, inline)
++        };
+         let mut value = || {
+             inline
+                 .or_else(|| args.next())
+@@ -831,7 +838,7 @@ fn run_impl(args: &[&str]) -> Result<()> {
+     if opts.reproduce.is_some() {
+         opts.command_line = original_args.iter().map(|s| (*s).to_owned()).collect();
+     }
+-    let mut bytes = link::link(&opts, &diagnostics)?;
++    let (mut bytes, validation_pool) = link::link(&opts, &diagnostics)?;
+     if opts.lto_worker.index_only {
+         return Ok(());
+     }
+@@ -849,7 +856,7 @@ fn run_impl(args: &[&str]) -> Result<()> {
+         object::Object::parse("<relocatable output>".into(), &bytes)
+             .context("validating relocatable output metadata")?;
+     }
+-    validate::validate(&bytes, opts.threads)
++    validate::validate(&bytes, opts.threads, validation_pool)
+         .context("linked WebAssembly module failed validation")?;
+     // Atomic publication also preserves an existing output on any earlier failure.
+     let parent = opts
+@@ -877,3 +884,40 @@ fn library(name: &str, search: &[PathBuf], shared: bool) -> Result<PathBuf> {
+         .find(|p| p.is_file())
+         .with_context(|| format!("cannot find library {name}"))
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::option_key;
++
++    #[test]
++    fn option_aliases_and_fast_paths() {
++        for (input, expected) in [
++            ("-E", "--export-dynamic"),
++            ("-V", "--version"),
++            ("--library", "-l"),
++            ("-library", "-l"),
++            ("--library-path", "-L"),
++            ("-library-path", "-L"),
++            ("-export", "--export"),
++            ("-threads", "--threads"),
++            ("-no-gc-sections", "--no-gc-sections"),
++            ("-import-memory", "-import-memory"), // Not a GNU alias.
++            ("--import-memory", "--import-memory"),
++            ("--export", "--export"),
++            ("--unknown", "--unknown"),
++            ("-unknown", "-unknown"),
++            ("-o", "-o"),
++            ("-ooutput.wasm", "-ooutput.wasm"),
++            ("-Lpath", "-Lpath"),
++            ("-lfoo", "-lfoo"),
++            ("object.o", "object.o"),
++            ("path/--export.o", "path/--export.o"),
++            ("é.o", "é.o"),
++            ("-", "-"),
++            ("--", "--"),
++            ("", ""),
++        ] {
++            assert_eq!(option_key(input), expected, "{input}");
++        }
++    }
++}
+diff --git a/crates/bald-wasm/src/link.rs b/crates/bald-wasm/src/link.rs
+index 04e448da..73f717aa 100644
+--- a/crates/bald-wasm/src/link.rs
++++ b/crates/bald-wasm/src/link.rs
+@@ -284,7 +284,10 @@ fn align(n: u64, power: u32) -> Result<u64> {
+     Ok(aligned)
+ }
+ 
+-pub fn link(opts: &Options, diagnostics: &bald_args_diagnostics::Diagnostics) -> Result<Vec<u8>> {
++pub fn link(
++    opts: &Options,
++    diagnostics: &bald_args_diagnostics::Diagnostics,
++) -> Result<(Vec<u8>, Option<rayon::ThreadPool>)> {
+     let storage = bald_input_storage::LinkStorage::new();
+     let context = bald_input_load::InputContext::new(
+         &storage,
+@@ -301,7 +304,15 @@ pub fn link(opts: &Options, diagnostics: &bald_args_diagnostics::Diagnostics) ->
+         None,
+         None,
+     );
+-    let result = link_impl(opts, diagnostics, &storage, &context, &mut timer);
++    let mut archive_pool = None;
++    let result = link_impl(
++        opts,
++        diagnostics,
++        &storage,
++        &context,
++        &mut timer,
++        &mut archive_pool,
++    );
+     timer.phase("wasm-finish");
+     if let Some(path) = &opts.time_trace {
+         let default_path = opts.output.with_extension("time-trace.json");
+@@ -333,7 +344,14 @@ pub fn link(opts: &Options, diagnostics: &bald_args_diagnostics::Diagnostics) ->
+         )?;
+         transaction.commit();
+     }
+-    result
++    // Reuse only the same bounded width as output validation. Wider archive
++    // pools are dropped before validation and cannot widen the validation job.
++    result.map(|bytes| {
++        (
++            bytes,
++            archive_pool.filter(|pool| pool.current_num_threads() == 2),
++        )
++    })
+ }
+ 
+ fn link_impl<'a>(
+@@ -342,6 +360,7 @@ fn link_impl<'a>(
+     storage: &'a bald_input_storage::LinkStorage,
+     context: &bald_input_load::InputContext<'a>,
+     timer: &mut bald_timing::Timer,
++    archive_pool: &mut Option<rayon::ThreadPool>,
+ ) -> Result<Vec<u8>> {
+     let mut objects = Vec::new();
+     let mut active = Vec::new();
+@@ -354,7 +373,6 @@ fn link_impl<'a>(
+     let mut stubs = BTreeMap::<String, Vec<String>>::new();
+     let environment = bald_env::workers();
+     ensure!(!environment.invalid(), "invalid RAYON_NUM_THREADS");
+-    let mut archive_pool = None;
+     let mut input_names = Vec::new();
+     for (input_index, (path, whole)) in opts.inputs.iter().enumerate() {
+         input_names.push(path.to_string_lossy());
+@@ -406,7 +424,7 @@ fn link_impl<'a>(
+             // archive fan-out policy. Keep its work in bald's bounded local
+             // pool rather than implicitly starting Rayon's global executor.
+             if archive_pool.is_none() {
+-                archive_pool = Some(bald_pool::build_sized(
++                *archive_pool = Some(bald_pool::build_sized(
+                     environment,
+                     opts.threads,
+                     opts.inputs.len(),
+diff --git a/crates/bald-wasm/src/validate.rs b/crates/bald-wasm/src/validate.rs
+index ed2db649..318b87fa 100644
+--- a/crates/bald-wasm/src/validate.rs
++++ b/crates/bald-wasm/src/validate.rs
+@@ -33,11 +33,16 @@ fn functions<const ISOLATE_BODY: bool>(items: Vec<Function<'_>>) -> wasmparser::
+     Ok(())
+ }
+ 
+-pub fn validate(bytes: &[u8], requested: Option<usize>) -> anyhow::Result<()> {
++pub fn validate(
++    bytes: &[u8],
++    requested: Option<usize>,
++    pool: Option<rayon::ThreadPool>,
++) -> anyhow::Result<()> {
+     let features =
+         WasmFeatures::default() | WasmFeatures::LEGACY_EXCEPTIONS | WasmFeatures::CUSTOM_PAGE_SIZES;
+     let mut validator = Validator::new_with_features(features);
+     if (bytes.len() as u64) < 2 * MIN_JOB_BYTES || requested.is_some_and(|threads| threads <= 1) {
++        drop(pool);
+         validator.validate_all(bytes)?;
+         return Ok(());
+     }
+@@ -50,6 +55,7 @@ pub fn validate(bytes: &[u8], requested: Option<usize>) -> anyhow::Result<()> {
+         }
+     }
+     if items.len() < 2 {
++        drop(pool);
+         functions::<true>(items)?;
+         return Ok(());
+     }
+@@ -58,6 +64,7 @@ pub fn validate(bytes: &[u8], requested: Option<usize>) -> anyhow::Result<()> {
+         .map(|(_, body)| body.range().end - body.range().start)
+         .sum();
+     if total < 2 * MIN_JOB_BYTES {
++        drop(pool);
+         functions::<true>(items)?;
+         return Ok(());
+     }
+@@ -80,22 +87,21 @@ pub fn validate(bytes: &[u8], requested: Option<usize>) -> anyhow::Result<()> {
+     if left_size.min(total - left_size) < MIN_JOB_BYTES
+         || bald_pool::threads(bald_env::workers(), requested) < 2
+     {
++        drop(pool);
+         functions::<true>(items)?;
+         return Ok(());
+     }
+-    // Preserve the existing pool schedule for larger validation jobs. The
+-    // scoped route repays startup on small code sections, but did not retain
+-    // direct-link latency on larger application workloads.
+-    if total > MAX_SCOPED_BYTES {
+-        let pool = match bald_pool::build(bald_env::workers(), Some(2)) {
+-            Ok(pool) => pool,
+-            Err(_) => {
+-                functions::<false>(items)?;
+-                return Ok(());
+-            }
+-        };
++    // Larger direct links reuse their existing two-worker archive pool. When
++    // there is no reusable pool, one scoped helper avoids constructing a new
++    // executor. Retain the measured body-loop form for each code-size band.
++    let functions = if total > MAX_SCOPED_BYTES {
++        functions::<false>
++    } else {
++        functions::<true>
++    };
++    if let Some(pool) = pool.filter(|_| total > MAX_SCOPED_BYTES) {
+         let right = items.split_off(split);
+-        let (left, right) = pool.join(|| functions::<false>(items), || functions::<false>(right));
++        let (left, right) = pool.join(|| functions(items), || functions(right));
+         left?;
+         right?;
+         return Ok(());
+@@ -105,8 +111,8 @@ pub fn validate(bytes: &[u8], requested: Option<usize>) -> anyhow::Result<()> {
+     let mut right = items.split_off(split);
+     let result = std::thread::scope(|scope| {
+         let worker = std::thread::Builder::new()
+-            .spawn_scoped(scope, || functions::<true>(std::mem::take(&mut right)))?;
+-        let left = functions::<true>(std::mem::take(&mut items));
++            .spawn_scoped(scope, || functions(std::mem::take(&mut right)))?;
++        let left = functions(std::mem::take(&mut items));
+         let right = worker
+             .join()
+             .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+@@ -114,7 +120,7 @@ pub fn validate(bytes: &[u8], requested: Option<usize>) -> anyhow::Result<()> {
+     });
+     let (left, right) = match result {
+         Ok(results) => results,
+-        Err(_) => (functions::<true>(items), functions::<true>(right)),
++        Err(_) => (functions(items), functions(right)),
+     };
+     // Both ranges finish, then report the first error in original function
+     // order, just like validate_all. Structure errors were already checked.
+@@ -158,6 +164,10 @@ mod tests {
+         bad_late[40_000] = 0xff;
+         let mut bad_early = large.clone();
+         bad_early[1] = 0xff;
++        let mut bad_pool_late = body(70_000);
++        bad_pool_late[70_000] = 0xff;
++        let mut bad_pool_early = body(70_000);
++        bad_pool_early[1] = 0xff;
+         let mut structure_error = module(&[bad_late.clone(), bad_early.clone()]);
+         section(&mut structure_error, 3, &[0]); // Duplicate function section.
+         let mut custom_large = module(&[body(1), body(1)]);
+@@ -172,7 +182,9 @@ mod tests {
+         let cases = [
+             module(&[]),
+             module(&[body(65_534), body(65_534)]), // Exactly 128 KiB: scoped.
+-            module(&[body(65_535), body(65_535)]), // Above 128 KiB: pool.
++            module(&[body(65_535), body(65_535)]), // Above 128 KiB: reuse if available.
++            module(&[bad_pool_late, bad_pool_early.clone()]),
++            module(&[body(70_000), bad_pool_early]),
+             module(&[body(90_000)]),
+             module(&[body(1), body(90_000)]),
+             module(&[large.clone(), large.clone()]),
+@@ -191,11 +203,21 @@ mod tests {
+                 .err()
+                 .map(|e| e.to_string());
+             for threads in [1, 2, 4, 8] {
+-                assert_eq!(
+-                    validate(&bytes, Some(threads)).err().map(|e| e.to_string()),
+-                    expected,
+-                    "threads={threads}"
+-                );
++                for reuse_pool in [false, true] {
++                    let pool = reuse_pool.then(|| {
++                        rayon::ThreadPoolBuilder::new()
++                            .num_threads(2)
++                            .build()
++                            .unwrap()
++                    });
++                    assert_eq!(
++                        validate(&bytes, Some(threads), pool)
++                            .err()
++                            .map(|e| e.to_string()),
++                        expected,
++                        "threads={threads}, reuse_pool={reuse_pool}"
++                    );
++                }
+             }
+         }
+     }
+
