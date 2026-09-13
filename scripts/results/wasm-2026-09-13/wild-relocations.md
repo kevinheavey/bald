@@ -7,6 +7,9 @@ on 19 of 38 rows. Bald has lower medians than LLD22 on all 38. Including the
 seven-case two/default-worker follow-up, Wild is lower on 28 of 52 rows and
 LLD22 on none. These counts describe medians, not statistically resolved wins.
 
+The [next parser/scheduling round](wild-routing.md) expands the archive corpus
+and refreshes the optimized comparison; its larger cases expose further gaps.
+
 ## Implementation
 
 Production commit `c36e2b16` contains:
