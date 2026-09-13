@@ -101,7 +101,112 @@ this issue; increasing the old protocol to 128 samples would not remove its
 systematic run-order effect.
 
 The initial optimized-profile screens and their apparent regressions remain
-recorded, but are not used to accept/reject a profile. Updated competitive
-numbers use the explicitly warmed protocol and are not mixed with old samples.
+recorded, but are not used to accept/reject a profile. The broader warmed
+screen still shows carryover on some short workloads: one warmup is a useful
+control, not a complete cure for this host's dynamic CPU state.
 
-Raw records and refreshed-profile acceptance follow in the next update.
+## Governor-controlled optimized screen
+
+For this screen only, CPUs24–31 use the performance governor. All eight started
+on `schedutil` and were restored to `schedutil`, with before/during/after and
+restoration logs retained. No extra per-sample warmups are used here. An
+identical-Bald control precedes the campaign. Some small run-order effects
+remain even with this governor, so close multi-arm differences are not treated
+as resolved regressions or victories.
+
+There are **52 conditions**: all 19 supported workloads at one/eight workers,
+plus dense, mostly-dead, many-small, Rust collections, tiny, 16MiB data and
+ripgrep at two/default workers. Default removes explicit thread settings; it
+does not promise eight actual workers. Eight samples per metric, two initial
+warmups, two RSS samples, the same runtime/byte/hash/counter checks as above.
+No builds, tests or profiling runs overlap these timed campaigns.
+
+Eight-worker medians in milliseconds, comparing the previous optimized Bald
+with the broader-profile candidate:
+
+| Workload | Previous Bald | Candidate | Wild dev | LLD22 |
+| --- | ---: | ---: | ---: | ---: |
+| Dense | 25.892 | 21.538 | 11.249 | 31.405 |
+| Mostly dead | 29.383 | 18.909 | 9.982 | 50.914 |
+| Many small | 16.401 | 13.986 | 13.172 | 23.491 |
+| Debug-stripped | 30.517 | 23.689 | 10.696 | 38.391 |
+| Rust collections | 8.336 | 8.428 | 5.940 | 18.212 |
+| Data segments | 1.404 | 1.445 | 2.473 | 5.535 |
+| COMDAT | 4.160 | 4.081 | 4.520 | 11.757 |
+| WASI zlib | 6.532 | 6.904 | 6.466 | 17.833 |
+| pulldown-cmark | 19.373 | 19.180 | 10.469 | 34.780 |
+| Tiny | 1.126 | 1.131 | 2.124 | 4.763 |
+| 1MiB data | 2.860 | 2.426 | 3.530 | 6.289 |
+| 16MiB data | 30.761 | 21.835 | 20.438 | 24.672 |
+| Sparse archive | 6.497 | 6.114 | 5.232 | 15.826 |
+| Dense archive | 20.510 | 19.748 | 11.409 | 22.127 |
+| Function table | 4.947 | 4.679 | 4.689 | 9.665 |
+| Constructors | 1.378 | 1.378 | 2.479 | 5.615 |
+| Single-thread TLS | 1.814 | 1.739 | 2.781 | 6.217 |
+| Shared memory | 1.154 | 1.166 | 2.288 | 5.394 |
+| ripgrep | 87.900 | 79.831 | 26.481 | 100.438 |
+
+The candidate has a lower median than previous Bald in 38/52 conditions and
+than LLD22 in 52/52. **Wild still has the lower median in 31/52.** These are
+descriptive screen counts, not 52 separately established statistical wins.
+The 0.010ms function-table difference in particular is not a meaningful claim.
+
+The large apparent regressions receive a separate 16-pair, Bald-only
+confirmation, also under the performance governor. At one/eight workers,
+candidate/previous medians are approximately 0.991/1.011 for Rust collections,
+0.998/0.946 for WASI zlib, 0.992/1.009 for pulldown-cmark and 1.003/1.026 for
+sparse archives. The multi-arm screen's large regressions do not reproduce;
+the small higher medians remain unresolved, not erased or called speedups.
+
+Independent audit recomputes medians, checks sample counts and counter running
+time, verifies successful preflights and byte-identical outputs across both
+candidates and previous Bald. All 60 primary/confirmation rows pass. The
+largest candidate instruction increase is 1.13%, below the existing 3% guard.
+The final optimized executable also passes 178 LLVM18 integration tests with
+the same nine dependency-based skips.
+
+## Build identity, records and next bottlenecks
+
+Production change: `9fb4d30c`. The measured optimized executables are frozen
+at that source, including the separately merged native-worker change
+`6e7a9b45`. Later native-LTO work on `main` is not relabeled as measured.
+The Rust source/toolchain key is
+`4a445272dd67dd0bafceb67b5e967026082f0d38960ece38597315a7a1bded3c`.
+
+Both profiles are freshly generated for that source. The initial profile
+reuses the existing native-linker corpus and Wasm full/ThinLTO/native training.
+The broader profile adds separate-sized synthetic fixtures (five objects ×
+768 functions, five × 1152 mostly-dead functions, 48 × 64 small functions,
+32/64-bit/debug/partial/shared variants, and a 96-element Rust collection
+fixture). Synthetic training families overlap benchmark families, but the
+training object files differ; ripgrep and pulldown-cmark are not training cases.
+This is disclosed training coverage, not a claim of wholly independent domains.
+
+The existing retention helper carries forward only unchanged function records.
+Use flags are `-Cprofile-use=.../merged/broad-retained.profdata
+-Clink-arg=-Wl,-z,pack-relative-relocs` with the ordinary release Cargo profile.
+The global repository PGO profile and installed toolchains are **not promoted**.
+
+- Broader candidate SHA256:
+  `e2be9332b94aef4824816db3ee41d3903321a8cd3f52f58739fd3a873796d32f`.
+- Initial candidate SHA256:
+  `e60b64d1efbf9753e30eb445d8859d4c51a8c26547174ea7b3d76ab0b669891a`.
+- Broader retained profile SHA256:
+  `2d7deb59063e911c66524cddb386a4b6ae6c8d48e09e11a3296da349cc437673`.
+
+[Raw records](wild-gap-records.tar.gz) retain every screen, controls,
+confirmations, tests (including failed setup runs), build/training identities,
+both measured compiler profiles, training inputs, audit, syscall traces and
+symbol-only before/after cycle reports. Raw sampled stack captures remain local
+rather than being published. Benchmark inputs remain in the preceding
+[coverage input archive](wild-inputs.tar.gz). Paths in manifests are original
+scratch paths; restore/remap and re-fingerprint inputs when replaying elsewhere.
+Archive SHA256:
+`2a9a3888be7bac411bd937e791f5f560a233a9d2c62860e04edecfa99346d222`.
+
+The final ripgrep cycle profile still attributes 27.7% to object parsing and
+14.0% to function validation. These are sampled CPU-cycle shares, not serial
+wall-time percentages. The next substantial work is reducing and parallelizing
+remaining parsing/relocation/validation work, while preserving ordered archive
+selection and malformed-input checks. The large-data path also still copies
+the final vector into the output file, unlike Wild's direct mapped writer.

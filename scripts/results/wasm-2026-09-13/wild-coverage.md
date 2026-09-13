@@ -5,6 +5,11 @@ matrix contained only one comparable Wild/zlib workload. Its clean sweep did
 not establish comprehensive leadership over Wild; this expansion exposes
 substantial losses, including real Rust applications.
 
+Follow-up: [the first optimization round](wild-gap-optimizations.md) reduces
+several gaps and identifies cross-linker CPU-state carryover in this host's
+dynamic-governor measurements. Its new governor-controlled comparisons still
+find substantial Wild wins; do not mix the two protocols' samples or ratios.
+
 The normal-output screen gives current Wild a lower median in **19 of 38
 conditions** (19 supported workloads, one and eight workers). This is a
 descriptive screen, not a claim that every small difference is statistically
