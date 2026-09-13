@@ -76,4 +76,32 @@ Close differences, particularly tiny links, need the broader optimized check.
   Earlier test setup mistakes (LLVM22 bitcode with LLVM18 libLTO, then a backend
   filename supplied where a directory is required) are also retained in logs.
 
-Raw records and fresh compiler-profile acceptance follow in the next update.
+## Cross-linker run-order control
+
+The first two refreshed-profile screens showed large alternating latency
+steps, including for LLD. A three-arm control uses **the exact same old Bald
+executable and arguments** on both sides of Wild. The slowdown follows the arm
+immediately after Wild, not a particular Bald build. Strace shows no long
+syscall; Bald's input, resolution and emission phases all slow down together.
+Pinning that single-worker diagnostic to CPU24 removes the effect. CPU-state
+and placement carryover is the working explanation; the precise hardware
+mechanism has not been established.
+
+The replay runner now offers `--sample-warmups 1`: one untimed same-arm link
+before each elapsed-time sample. Both warmup and measurement remove the prior
+output, and each starts a new process. No CPU governor or affinity setting is
+changed by the runner. Instruction and RSS measurement remain separate.
+This is an explicit, recorded option, not a silent change to older reports.
+
+With that option, the identical-Bald control's medians differ by 0.03%, 0.50%,
+0.50%, 0.24%, -0.13% and 1.92% across dense, mostly-dead and Rust collections
+at one/eight workers. Six runner tests and the counter-gate test pass.
+Eight timed samples plus one settling link per sample are enough to expose
+this issue; increasing the old protocol to 128 samples would not remove its
+systematic run-order effect.
+
+The initial optimized-profile screens and their apparent regressions remain
+recorded, but are not used to accept/reject a profile. Updated competitive
+numbers use the explicitly warmed protocol and are not mixed with old samples.
+
+Raw records and refreshed-profile acceptance follow in the next update.
