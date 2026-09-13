@@ -5,6 +5,10 @@ The added allocator-tuned native comparison also leads in all11 conditions.
 This is a clean sweep of this documented, single-host optimized-package matrix,
 not proof of universal/world-wide leadership or unmeasured object formats.
 
+Follow-up: the [expanded Wild comparison](../wasm-2026-09-13/wild-coverage.md)
+finds losses outside this matrix's single Wild/zlib workload. These historical
+measurements stand, but they do not establish comprehensive leadership over Wild.
+
 ## What is accepted
 
 Emscripten uses `guid-pgo-package`: the caller-participating Rust binary and the
