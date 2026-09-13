@@ -5,7 +5,9 @@ matrix contained only one comparable Wild/zlib workload. Its clean sweep did
 not establish comprehensive leadership over Wild; this expansion exposes
 substantial losses, including real Rust applications.
 
-Follow-up: [the first optimization round](wild-gap-optimizations.md) reduces
+Follow-up: [the relocation/code-writing round](wild-relocations.md) records
+further progress, a rejected experiment, and remaining Wild losses.
+[The first optimization round](wild-gap-optimizations.md) reduces
 several gaps and identifies cross-linker CPU-state carryover in this host's
 dynamic-governor measurements. Its new governor-controlled comparisons still
 find substantial Wild wins; do not mix the two protocols' samples or ratios.
