@@ -64,3 +64,24 @@ with zero failures.
 logs, patch, audit and the measurement invocation under
 `bald-wasm-archive-frontier.jbhGMR`. Inputs remain the existing
 [ordinary](wild-inputs.tar.gz) and [large](wild-routing-inputs.tar.gz) corpora.
+
+## Follow-up: skip batches that cannot reach the byte threshold
+
+The first refreshed PGO screen found 4.0% more instructions on dense archives
+made of tiny members. None of their bounded batches could reach 256 KiB, so
+repeatedly collecting/sorting the frontier accomplished no parsing. The parser
+now disables batching up front when even the largest member size multiplied by
+the batch limit falls below the existing byte threshold. This is a conservative
+upper bound; it cannot suppress a batch that would have met the threshold.
+
+Against `8feceee3`, an eight-condition ordinary-release screen shows 4.7% fewer
+instructions and 4.9% lower elapsed time for eight-worker dense archives
+(18.677 → 17.757 ms). Ripgrep remains 55.973 → 55.468 ms with unchanged
+instructions. Every output hash matches, runtime preflights and the independent
+audit pass, and both focused archive-order regressions pass. The largest
+instruction increase in this small screen is 0.59% on zlib.
+
+[Threshold-fix records](wild-archive-frontier-budget-records.tar.gz) preserve
+this attribution run under `bald-wasm-frontier-budget.XWpMSj`. The optimized
+comparison is refreshed with the fix included rather than accepting the first
+screen's instruction regression.
