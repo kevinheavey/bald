@@ -86,6 +86,8 @@ ripgrep and 29.47 ms for the large archive tail. Ripgrep parsing accounts for
 about 26% of sampled user cycles. Definition-table construction and growth
 remain visible, as do function validation and layout. The next experiment is
 to avoid the separate signature-variant definition pass on ordinary inputs.
+That [follow-up experiment](wild-definition-selection.md) now has its own
+ordinary-release measurements and correctness record.
 
 ## Identity and records
 
