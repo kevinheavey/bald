@@ -1,0 +1,298 @@
+[
+  {
+    "file": "/tmp/bald-wasm-frozen-marks.3scmfkan/large/results.json",
+    "rows": 6,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.0044982742430655,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-frozen-marks.3scmfkan/large-workers/results.json",
+    "rows": 6,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.0028443688416053,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-frozen-marks.3scmfkan/normal/results.json",
+    "rows": 18,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.0079281216555185,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-word-marks.03_atylr/large/results.json",
+    "rows": 6,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.0035225366934146,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-word-marks.03_atylr/large-workers/results.json",
+    "rows": 6,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 0.9765757627843372,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-word-marks.03_atylr/normal/results.json",
+    "rows": 18,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.0025377626479266,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-gc-words-pgo.20r90_aa/large-screen/results.json",
+    "rows": 10,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.015247944302867,
+    "untimed": [
+      {
+        "case": "large-code-archive",
+        "threads": 1,
+        "arm": "wild-head",
+        "status": "link-failed"
+      },
+      {
+        "case": "large-code-archive",
+        "threads": 8,
+        "arm": "wild-head",
+        "status": "link-failed"
+      }
+    ]
+  },
+  {
+    "file": "/tmp/bald-wasm-gc-words-pgo.20r90_aa/large-workers/results.json",
+    "rows": 6,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.0084920849778087,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-gc-words-pgo.20r90_aa/screen/results.json",
+    "rows": 38,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.022097134271487,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-gc-words-pgo.20r90_aa/workers/results.json",
+    "rows": 2,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 0.9952219517829234,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-structured._2opgnmt/large/results.json",
+    "rows": 6,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.008920099295137,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-structured._2opgnmt/large-workers/results.json",
+    "rows": 6,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.0093111294609713,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-structured._2opgnmt/normal/results.json",
+    "rows": 18,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.0109022521873936,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-gc-leaves._vn4ajlr/large/results.json",
+    "rows": 6,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.0000035726044736,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-gc-leaves._vn4ajlr/large-workers/results.json",
+    "rows": 6,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 0.998293624288465,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-gc-leaves._vn4ajlr/normal/results.json",
+    "rows": 18,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.0010269842953696,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-packed-resolution.rjtb2boq/large/results.json",
+    "rows": 6,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.004907926102737,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-packed-resolution.rjtb2boq/large-workers/results.json",
+    "rows": 6,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.0018042837291679,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-packed-resolution.rjtb2boq/normal/results.json",
+    "rows": 18,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.002592227454031,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-debug-globals.0523oy8z/large/results.json",
+    "rows": 6,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.0007972574918305,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-debug-globals.0523oy8z/large-workers/results.json",
+    "rows": 6,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.0010166917024186,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-debug-globals.0523oy8z/normal/results.json",
+    "rows": 18,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.0022004629049868,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-debug-globals-pgo.fwtzj156/confirm-rip-one/results.json",
+    "rows": 1,
+    "samples": 16,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": null,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-debug-globals-pgo.fwtzj156/large-screen/results.json",
+    "rows": 10,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.0026612815801885,
+    "untimed": [
+      {
+        "case": "large-code-archive",
+        "threads": 1,
+        "arm": "wild-head",
+        "status": "link-failed"
+      },
+      {
+        "case": "large-code-archive",
+        "threads": 8,
+        "arm": "wild-head",
+        "status": "link-failed"
+      }
+    ]
+  },
+  {
+    "file": "/tmp/bald-wasm-debug-globals-pgo.fwtzj156/large-workers/results.json",
+    "rows": 6,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.000578503464606,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-debug-globals-pgo.fwtzj156/screen/results.json",
+    "rows": 38,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.0056831722071393,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-debug-globals-pgo.fwtzj156/workers/results.json",
+    "rows": 2,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 0.8591136047393397,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-flat-providers.kd9ujijs/large/results.json",
+    "rows": 6,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.002729833303237,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-flat-providers.kd9ujijs/large-workers/results.json",
+    "rows": 6,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.0014846101590626,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-flat-providers.kd9ujijs/normal/results.json",
+    "rows": 18,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.0018216346251347,
+    "untimed": []
+  }
+]
