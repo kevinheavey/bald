@@ -1,0 +1,9 @@
+{
+  "archive": "scripts/results/wasm-2026-09-14/wild-archive-and-output-records.tar.gz",
+  "bytes": 2700614,
+  "sha256": "34f0a7b8a5d2127ffb4b06b0233603122cfdd6b08b1830b8f31e806061813336",
+  "records": 22,
+  "rows": 356,
+  "integrity_readback_passed": true,
+  "guard_failures": []
+}
