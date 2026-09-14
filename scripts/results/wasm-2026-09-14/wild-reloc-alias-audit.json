@@ -1,0 +1,28 @@
+{
+  "archive": "scripts/results/wasm-2026-09-14/wild-reloc-alias-records.tar.gz",
+  "bytes": 809394,
+  "sha256": "e36edbf5321b6cfc70c83bf194c407310510955524c3310344026cbed2bf9c53",
+  "records": 13,
+  "rows": 80,
+  "integrity_readback_passed": true,
+  "guard_failures": [
+    {
+      "record": "bald-wasm-short-proof-pair.n1ejseaq/focused-normal/results.json",
+      "case": "rust-ripgrep",
+      "threads": 1,
+      "instruction_ratio": 1.0772256024362488
+    },
+    {
+      "record": "bald-wasm-short-proof-pair.n1ejseaq/focused-normal/results.json",
+      "case": "rust-ripgrep",
+      "threads": 8,
+      "instruction_ratio": 1.0769521801373931
+    },
+    {
+      "record": "bald-wasm-short-proof-pair.n1ejseaq/focused-normal/results.json",
+      "case": "rust-ripgrep",
+      "threads": 0,
+      "instruction_ratio": 1.0768845018251845
+    }
+  ]
+}
