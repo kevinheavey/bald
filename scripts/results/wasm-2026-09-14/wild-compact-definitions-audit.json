@@ -1,0 +1,9 @@
+{
+  "archive": "scripts/results/wasm-2026-09-14/wild-compact-definitions-records.tar.gz",
+  "bytes": 400183,
+  "sha256": "ba52de215b2b988ed400ea4fdb7d8d600e0029bac4aaeaa0f88be58d233c9e66",
+  "records": 3,
+  "rows": 50,
+  "integrity_readback_passed": true,
+  "guard_failures": []
+}
