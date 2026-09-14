@@ -1,0 +1,9 @@
+{
+  "archive": "scripts/results/wasm-2026-09-14/wild-reloc-alias-pgo-records.tar.gz",
+  "bytes": 3820582,
+  "sha256": "89d3da494b3f742c35b35bd82c3bce5a71e1596ae1ed9285238391038ddc7bc2",
+  "records": 10,
+  "rows": 114,
+  "integrity_readback_passed": true,
+  "guard_failures": []
+}
