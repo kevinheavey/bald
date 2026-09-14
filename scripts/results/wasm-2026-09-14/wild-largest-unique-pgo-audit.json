@@ -1,0 +1,96 @@
+[
+  {
+    "file": "/tmp/bald-wasm-largest-unique-pgo.fp8439ni/confirm-tail-modes/results.json",
+    "rows": 2,
+    "samples": 16,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": null,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-largest-unique-pgo.fp8439ni/large-screen/results.json",
+    "rows": 10,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.0005526780419436,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-largest-unique-pgo.fp8439ni/large-workers/results.json",
+    "rows": 6,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.000588291284449,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-largest-unique-pgo.fp8439ni/paired-wild-large/results.json",
+    "rows": 10,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": null,
+    "untimed": [
+      {
+        "case": "large-code-archive",
+        "threads": 1,
+        "arm": "wild-head",
+        "status": "link-failed"
+      },
+      {
+        "case": "large-code-archive",
+        "threads": 8,
+        "arm": "wild-head",
+        "status": "link-failed"
+      }
+    ]
+  },
+  {
+    "file": "/tmp/bald-wasm-largest-unique-pgo.fp8439ni/paired-wild-large-workers/results.json",
+    "rows": 6,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": null,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-largest-unique-pgo.fp8439ni/paired-wild-normal/results.json",
+    "rows": 38,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": null,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-largest-unique-pgo.fp8439ni/paired-wild-workers/results.json",
+    "rows": 2,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": null,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-largest-unique-pgo.fp8439ni/screen/results.json",
+    "rows": 38,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.0071586105588695,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-largest-unique-pgo.fp8439ni/workers/results.json",
+    "rows": 2,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.0068968514682395,
+    "untimed": []
+  }
+]
