@@ -1,0 +1,105 @@
+[
+  {
+    "file": "/tmp/bald-wasm-input-validation-pgo.fhfmnutz/confirm-dense-eight/results.json",
+    "rows": 1,
+    "samples": 16,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": null,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-input-validation-pgo.fhfmnutz/confirm-rip-auto/results.json",
+    "rows": 1,
+    "samples": 16,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": null,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-input-validation-pgo.fhfmnutz/large-screen/results.json",
+    "rows": 10,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.0019778901421812,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-input-validation-pgo.fhfmnutz/large-workers/results.json",
+    "rows": 6,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.0014798083153749,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-input-validation-pgo.fhfmnutz/paired-wild-large/results.json",
+    "rows": 10,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": null,
+    "untimed": [
+      {
+        "case": "large-code-archive",
+        "threads": 1,
+        "arm": "wild-head",
+        "status": "link-failed"
+      },
+      {
+        "case": "large-code-archive",
+        "threads": 8,
+        "arm": "wild-head",
+        "status": "link-failed"
+      }
+    ]
+  },
+  {
+    "file": "/tmp/bald-wasm-input-validation-pgo.fhfmnutz/paired-wild-large-workers/results.json",
+    "rows": 6,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": null,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-input-validation-pgo.fhfmnutz/paired-wild-normal/results.json",
+    "rows": 38,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": null,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-input-validation-pgo.fhfmnutz/paired-wild-workers/results.json",
+    "rows": 2,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": null,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-input-validation-pgo.fhfmnutz/screen/results.json",
+    "rows": 38,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.0082839040203957,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-input-validation-pgo.fhfmnutz/workers/results.json",
+    "rows": 2,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 0.9785961707058534,
+    "untimed": []
+  }
+]
