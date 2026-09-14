@@ -1,0 +1,9 @@
+{
+  "archive": "scripts/results/wasm-2026-09-14/wild-urgent-medium-records.tar.gz",
+  "bytes": 224758,
+  "sha256": "f5e94552f129bece633de7f61cdefc819d84e3d424b07a228855f029fcf8b187",
+  "records": 4,
+  "rows": 12,
+  "integrity_readback_passed": true,
+  "guard_failures": []
+}
