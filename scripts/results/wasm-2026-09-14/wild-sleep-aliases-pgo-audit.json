@@ -1,0 +1,114 @@
+[
+  {
+    "file": "/tmp/bald-wasm-sleep-aliases-pgo.zo9red6s/confirm-large-auto/results.json",
+    "rows": 1,
+    "samples": 16,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": null,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-sleep-aliases-pgo.zo9red6s/confirm-normal-auto/results.json",
+    "rows": 1,
+    "samples": 16,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": null,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-sleep-aliases-pgo.zo9red6s/confirm-tail-eight/results.json",
+    "rows": 1,
+    "samples": 16,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": null,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-sleep-aliases-pgo.zo9red6s/large-screen/results.json",
+    "rows": 10,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.0016132826734936,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-sleep-aliases-pgo.zo9red6s/large-workers/results.json",
+    "rows": 6,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.0015888959993144,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-sleep-aliases-pgo.zo9red6s/paired-wild-large/results.json",
+    "rows": 10,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": null,
+    "untimed": [
+      {
+        "case": "large-code-archive",
+        "threads": 1,
+        "arm": "wild-head",
+        "status": "link-failed"
+      },
+      {
+        "case": "large-code-archive",
+        "threads": 8,
+        "arm": "wild-head",
+        "status": "link-failed"
+      }
+    ]
+  },
+  {
+    "file": "/tmp/bald-wasm-sleep-aliases-pgo.zo9red6s/paired-wild-large-workers/results.json",
+    "rows": 6,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": null,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-sleep-aliases-pgo.zo9red6s/paired-wild-normal/results.json",
+    "rows": 38,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": null,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-sleep-aliases-pgo.zo9red6s/paired-wild-workers/results.json",
+    "rows": 2,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": null,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-sleep-aliases-pgo.zo9red6s/screen/results.json",
+    "rows": 38,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.004947852516827,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-sleep-aliases-pgo.zo9red6s/workers/results.json",
+    "rows": 2,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 0.9911347640031566,
+    "untimed": []
+  }
+]

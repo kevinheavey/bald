@@ -50,8 +50,7 @@ Inlining the existing checked multibyte u32 path leaves its general decoder
 and errors unchanged. Tail instructions fall 1.6–1.7% at every width, ripgrep
 about 0.8%, and pulldown about 1%. Tail automatic changes 34.644 → 33.435 ms;
 ripgrep1 changes 48.902 → 48.208 ms, while eight changes 30.573 → 30.858 ms.
-The expanded unit suite is not needed for this code-generation-only change;
-all 89 existing Wasm tests and full correctness pass.
+All 89 existing Wasm tests and full correctness pass.
 
 With the worker repair alone, ripgrep8 changes 30.632 → 29.564 ms. Its before
 instruction series includes three samples above 506 million, versus roughly
@@ -84,7 +83,7 @@ automatic. No new Wild win is established by these ordinary experiments.
 Acceptance fixtures remain held out and no global profile is promoted.
 
 `wild-worker-rearm-records.tar.gz` contains 12 benchmark records / 200 rows,
-four frozen candidates and baseline identities, source patches, build/unit/
+identities for four frozen candidates and their baseline, source patches, build/unit/
 correctness logs, raw samples, the failing regression test and diagnostic
 reports. Binary executables, build trees and raw perf files are excluded.
 Readback verifies all records and identifies the one adaptive-frontier guard
