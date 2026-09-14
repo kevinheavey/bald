@@ -1,0 +1,9 @@
+{
+  "archive": "scripts/results/wasm-2026-09-14/wild-waiting-header-key-records.tar.gz",
+  "bytes": 907487,
+  "sha256": "e9da1833d806691cf607d8d2e197fcc2a7a5dc6c920300dd7aafbc7e95fd8eca",
+  "records": 9,
+  "rows": 150,
+  "integrity_readback_passed": true,
+  "guard_failures": []
+}
