@@ -1,0 +1,9 @@
+{
+  "archive": "scripts/results/wasm-2026-09-14/wild-proof-provider-records.tar.gz",
+  "bytes": 605596,
+  "sha256": "20ad124c7efb204a9f9abec607bed4f359ee6ca0fe22f2b65ef69402f6355d86",
+  "records": 6,
+  "rows": 100,
+  "integrity_readback_passed": true,
+  "guard_failures": []
+}
