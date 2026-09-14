@@ -1,0 +1,30 @@
+{
+  "archive": "wild-validation-and-memory-checkpoint-records.tar.gz",
+  "bytes": 34188177,
+  "sha256": "772d7e2193068d883ec8294cd6df1c757b07db32e68b4a00e57723927a132e55",
+  "measurement_records": 82,
+  "measured_rows": 1032,
+  "record_integrity_passed": true,
+  "rejected_instruction_guard_records": [
+    {
+      "record": "bald-wasm-gc-pgo.kj8cg7k6/large-screen/results.json",
+      "max_instruction_ratio": 1.0312615844428221
+    },
+    {
+      "record": "bald-wasm-gc-pgo.kj8cg7k6/large-workers/results.json",
+      "max_instruction_ratio": 1.0305822052983655
+    },
+    {
+      "record": "bald-wasm-memory-pgo.moqf87cr/screen/results.json",
+      "max_instruction_ratio": 1.075972036485983
+    },
+    {
+      "record": "bald-wasm-memory-pgo.moqf87cr/workers/results.json",
+      "max_instruction_ratio": 1.0600067849050285
+    },
+    {
+      "record": "bald-wasm-specialized-pgo.91r3q2i0/screen/results.json",
+      "max_instruction_ratio": 1.0311704723237025
+    }
+  ]
+}
