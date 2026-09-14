@@ -1,0 +1,209 @@
+[
+  {
+    "file": "/tmp/bald-wasm-selected-name-slots.o8c839qt/large/results.json",
+    "rows": 6,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.0113083650181853,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-selected-name-slots.o8c839qt/large-workers/results.json",
+    "rows": 6,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.0115249581892136,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-selected-name-slots.o8c839qt/normal/results.json",
+    "rows": 38,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.012200507802613,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-function-names.1fk13z4f/large/results.json",
+    "rows": 6,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.001590467549024,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-function-names.1fk13z4f/large-workers/results.json",
+    "rows": 6,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.0007395991829764,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-function-names.1fk13z4f/normal/results.json",
+    "rows": 38,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.001702448731783,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-integer-dispatch.kjyt65iz/large/results.json",
+    "rows": 6,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.0001577439414808,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-integer-dispatch.kjyt65iz/large-workers/results.json",
+    "rows": 6,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.0002772157548503,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-integer-dispatch.kjyt65iz/normal/results.json",
+    "rows": 38,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.0011154426039552,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-parallel-calibration.t1dys8qi/forward/results.json",
+    "rows": 3,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.000221073029305,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-parallel-calibration.t1dys8qi/swapped/results.json",
+    "rows": 3,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.0011750098417254,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-short-idle.vd9nw718/large/results.json",
+    "rows": 6,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 0.9999992470415889,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-short-idle.vd9nw718/large-workers/results.json",
+    "rows": 6,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 0.9998461998625485,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-short-idle.vd9nw718/normal/results.json",
+    "rows": 38,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.000120269971318,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-provider-frontier.lj0acdpo/large/results.json",
+    "rows": 6,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 0.9999970488081656,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-provider-frontier.lj0acdpo/large-workers/results.json",
+    "rows": 6,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 0.9999970003281837,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-provider-frontier.lj0acdpo/normal/results.json",
+    "rows": 38,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.0100117506685358,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-unchanged-code-layout.xkrrs6no/large/results.json",
+    "rows": 6,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 0.975485057351411,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-unchanged-code-layout.xkrrs6no/large-workers/results.json",
+    "rows": 6,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 0.9746848632693064,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-unchanged-code-layout.xkrrs6no/normal/results.json",
+    "rows": 38,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.0034943023652092,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-fewer-name-shards.7sp3s05p/large/results.json",
+    "rows": 6,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.0008450549595058,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-fewer-name-shards.7sp3s05p/large-workers/results.json",
+    "rows": 6,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.0000491298423022,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-fewer-name-shards.7sp3s05p/normal/results.json",
+    "rows": 38,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": false,
+    "max_instruction_ratio": 1.1222392274128918,
+    "untimed": []
+  }
+]
