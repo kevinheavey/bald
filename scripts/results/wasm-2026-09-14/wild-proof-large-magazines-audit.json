@@ -1,0 +1,9 @@
+{
+  "archive": "scripts/results/wasm-2026-09-14/wild-proof-large-magazines-records.tar.gz",
+  "bytes": 225155,
+  "sha256": "b47ab28a14319097fbc814e6ea8546c678339483e7320b8e0748ce23d45b23a1",
+  "records": 4,
+  "rows": 12,
+  "integrity_readback_passed": true,
+  "guard_failures": []
+}
