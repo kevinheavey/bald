@@ -1,0 +1,9 @@
+{
+  "archive": "scripts/results/wasm-2026-09-14/wild-partition-cache-records.tar.gz",
+  "bytes": 608713,
+  "sha256": "9058d20b8c506e64566496f76060e6cdc6b462f23413e7166fc4eadd92196a04",
+  "records": 6,
+  "rows": 100,
+  "integrity_readback_passed": true,
+  "guard_failures": []
+}
