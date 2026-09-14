@@ -1,0 +1,83 @@
+[
+  {
+    "file": "/tmp/bald-wasm-largest-parses-first.7m194j69/large/results.json",
+    "rows": 6,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.000114097835136,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-largest-parses-first.7m194j69/large-workers/results.json",
+    "rows": 6,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.0000775768018029,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-largest-parses-first.7m194j69/normal/results.json",
+    "rows": 38,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.0032098579278823,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-idle-sixteen.tbiauclv/large/results.json",
+    "rows": 6,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.0036714003983531,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-idle-sixteen.tbiauclv/large-workers/results.json",
+    "rows": 6,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.0035645212217212,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-idle-sixteen.tbiauclv/normal/results.json",
+    "rows": 38,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.0215562939075888,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-unique-provider-index.u2pdy13j/large/results.json",
+    "rows": 6,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 0.9994951578317031,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-unique-provider-index.u2pdy13j/large-workers/results.json",
+    "rows": 6,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 0.9997800867652602,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-unique-provider-index.u2pdy13j/normal/results.json",
+    "rows": 38,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.0070081893255096,
+    "untimed": []
+  }
+]
