@@ -1,0 +1,22 @@
+{
+  "archive": "scripts/results/wasm-2026-09-14/wild-large-magazines-pgo-records.tar.gz",
+  "bytes": 3771114,
+  "sha256": "349b174c29415b22e3ef774e824d462f9f13ad41b9836f6666c73392dcaa18f4",
+  "records": 8,
+  "rows": 112,
+  "integrity_readback_passed": true,
+  "guard_failures": [
+    {
+      "record": "bald-wasm-large-magazines-pgo.b8355nu1/screen/results.json",
+      "case": "data-1mib",
+      "threads": 1,
+      "instruction_ratio": 1.0894528993904347
+    },
+    {
+      "record": "bald-wasm-large-magazines-pgo.b8355nu1/screen/results.json",
+      "case": "data-1mib",
+      "threads": 8,
+      "instruction_ratio": 1.0893224772772203
+    }
+  ]
+}
