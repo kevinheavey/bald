@@ -1,0 +1,9 @@
+{
+  "archive": "scripts/results/wasm-2026-09-14/wild-archive-output-pgo-records.tar.gz",
+  "bytes": 4743234,
+  "sha256": "19d592fd73d29ab6ebc9ecb977715bd5b7def2b3cd8092844b274932ee6fce92",
+  "records": 4,
+  "rows": 56,
+  "integrity_readback_passed": true,
+  "guard_failures": []
+}
