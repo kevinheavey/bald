@@ -1,0 +1,9 @@
+{
+  "archive": "scripts/results/wasm-2026-09-14/wild-frontier-and-strings-records.tar.gz",
+  "bytes": 1511522,
+  "sha256": "fa0cc0da0ad0c2be39be585129dd1a81844eee1d6bd9d8644241c86fef38d57d",
+  "records": 15,
+  "rows": 250,
+  "integrity_readback_passed": true,
+  "guard_failures": []
+}
