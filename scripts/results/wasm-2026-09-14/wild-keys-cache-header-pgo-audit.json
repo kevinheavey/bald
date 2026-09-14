@@ -1,0 +1,9 @@
+{
+  "archive": "scripts/results/wasm-2026-09-14/wild-keys-cache-header-pgo-records.tar.gz",
+  "bytes": 3820221,
+  "sha256": "66017c515d9aa9b13a0022e14234bfa550ccead9f30052487ea9ecb5a1ed312c",
+  "records": 10,
+  "rows": 114,
+  "integrity_readback_passed": true,
+  "guard_failures": []
+}
