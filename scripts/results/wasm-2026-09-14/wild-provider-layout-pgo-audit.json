@@ -1,0 +1,9 @@
+{
+  "archive": "scripts/results/wasm-2026-09-14/wild-provider-layout-pgo-records.tar.gz",
+  "bytes": 3675969,
+  "sha256": "5673dcbcec0fc4d6607b24964025d770eba2c167267846e7d922eef5bb24a16f",
+  "records": 5,
+  "rows": 58,
+  "integrity_readback_passed": true,
+  "guard_failures": []
+}
