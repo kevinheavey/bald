@@ -1,0 +1,110 @@
+[
+  {
+    "file": "/tmp/bald-wasm-overlap-native.js9b_ic7/large/results.json",
+    "rows": 6,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 0.9996197463772185,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-overlap-native.js9b_ic7/large-workers/results.json",
+    "rows": 6,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.0005113392577725,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-overlap-native.js9b_ic7/normal/results.json",
+    "rows": 38,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.0046303633061815,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-gated-overlap.iqgkfv1x/large/results.json",
+    "rows": 6,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.0000764905055393,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-gated-overlap.iqgkfv1x/large-workers/results.json",
+    "rows": 6,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 0.9998888497561973,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-gated-overlap.iqgkfv1x/normal/results.json",
+    "rows": 38,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.0004947249452651,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-direct-memory-validation.uth9dgp7/large/results.json",
+    "rows": 6,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.0001228466787921,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-direct-memory-validation.uth9dgp7/large-workers/results.json",
+    "rows": 6,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.0000519336584286,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-direct-memory-validation.uth9dgp7/normal/results.json",
+    "rows": 38,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.0050647985499617,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-direct-control-validation.8fc9ah3j/large/results.json",
+    "rows": 6,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.0002205355464728,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-direct-control-validation.8fc9ah3j/large-workers/results.json",
+    "rows": 6,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.0004193785338835,
+    "untimed": []
+  },
+  {
+    "file": "/tmp/bald-wasm-direct-control-validation.8fc9ah3j/normal/results.json",
+    "rows": 38,
+    "samples": 8,
+    "integrity_passed": true,
+    "instruction_guard": true,
+    "max_instruction_ratio": 1.0010880615699103,
+    "untimed": []
+  }
+]
