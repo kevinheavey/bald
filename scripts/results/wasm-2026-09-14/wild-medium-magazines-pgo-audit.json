@@ -1,0 +1,9 @@
+{
+  "archive": "scripts/results/wasm-2026-09-14/wild-medium-magazines-pgo-records.tar.gz",
+  "bytes": 3847025,
+  "sha256": "8a343ae11a040f4d6e706648ee312acfdebbf0e21a4537ed124c3333427b6aab",
+  "records": 11,
+  "rows": 116,
+  "integrity_readback_passed": true,
+  "guard_failures": []
+}
