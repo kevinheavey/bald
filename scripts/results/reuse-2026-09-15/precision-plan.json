@@ -1,0 +1,17 @@
+{
+  "status": "fixed-before-additional-collection",
+  "primary_total": 48,
+  "confirmation_total": 96,
+  "retained_primary_cells": 40,
+  "retained_primary_samples_per_cell": 12,
+  "additional_primary_samples_existing_cells": 36,
+  "additional_primary_samples_remaining_cells": 48,
+  "additional_confirmation_samples": 96,
+  "cells_per_pass": 57,
+  "new_rss_samples_per_cell": 3,
+  "retain_original_rss": true,
+  "bootstraps": 4000,
+  "rule": "every retained, additional and combined cell passes output and <=1.03 instruction guards; both combined 95% time-ratio intervals below one for every comparable Wild cell",
+  "further_extension": false,
+  "source_key": "e32109c917af9fdb3be61a24dcf84504f89a11f2bd268e90dc447f4976e8c7c5"
+}

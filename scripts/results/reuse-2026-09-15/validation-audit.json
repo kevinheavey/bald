@@ -1,0 +1,17 @@
+{
+  "status": "passed",
+  "unit_tests": 129,
+  "riscv_integration_tests": 36,
+  "wasm_integration_tests": 186,
+  "wasm_existing_skips": 9,
+  "gc32_tests": 46,
+  "gc64_tests": 46,
+  "malformed_cases": 2694,
+  "publication_checks": 4,
+  "cross_elf_differential_cases": 8,
+  "native_regression_cells": 6,
+  "riscv_cells": 57,
+  "wasm_cells": 212,
+  "source_key": "e32109c917af9fdb3be61a24dcf84504f89a11f2bd268e90dc447f4976e8c7c5",
+  "global_profile_unchanged": true
+}

@@ -1,0 +1,19 @@
+{
+  "source_base": "3f34d51dcfb39dd927275a48e8fe9ec11201bcf3",
+  "source_key": "34c6fb8bf05ec48fe4eed0675e307f07819e6ccf4b6a0b2767714dc4fbadfb94",
+  "identities": {
+    "/tmp/bald-riscv-wild-wins/records-pgo/use/release/bald": {
+      "bytes": 88742656,
+      "sha256": "6467edc145f665842a695aabb1c91dc23379b8941cc90243d4317fab7cfa10b4"
+    },
+    "/tmp/bald-reuse-three/before-build/release/bald-wasm": {
+      "bytes": 33685576,
+      "sha256": "76ffbf88a15b6b61afe931113c746020ab996f9f3e59482dee8812b544c78d14"
+    },
+    "/tmp/bald-riscv-wild-wins/records-pgo/retained.profdata": {
+      "bytes": 15582824,
+      "sha256": "88fc221be3986322620cdfb100fc1c4efedb99885ee76a4cf801dd613e9f4d4e"
+    }
+  },
+  "wasm_scope": "Wasm baseline rebuilt from current qualified source/profile with the maintained standalone entry point; RISC-V uses the previously qualified executable directly."
+}

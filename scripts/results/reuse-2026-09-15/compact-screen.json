@@ -1,0 +1,903 @@
+{
+  "status": "passed",
+  "failures": [],
+  "rows": [
+    {
+      "case": "core-dense",
+      "threads": 1,
+      "competitor": "wild",
+      "time_ratio": 0.7156241289695126,
+      "ci95": [
+        0.6663088742813446,
+        0.7527264481598551
+      ],
+      "instruction_ratio": 0.9916618909605468,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "core-dense",
+      "threads": 1,
+      "competitor": "before",
+      "time_ratio": 0.858369595669166,
+      "ci95": [
+        0.7546850256155386,
+        0.9287976823478329
+      ],
+      "instruction_ratio": 0.834265728825801,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "core-dense",
+      "threads": 1,
+      "competitor": "previous",
+      "time_ratio": 0.8886299249620815,
+      "ci95": [
+        0.7992966120970957,
+        0.9786639064133704
+      ],
+      "instruction_ratio": 0.9999930784053851,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "core-dense",
+      "threads": 8,
+      "competitor": "wild",
+      "time_ratio": 0.8502016057817684,
+      "ci95": [
+        0.7817036695205665,
+        0.8636530757143724
+      ],
+      "instruction_ratio": 0.7379906098230437,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "core-dense",
+      "threads": 8,
+      "competitor": "before",
+      "time_ratio": 0.8694660808868008,
+      "ci95": [
+        0.792564837981911,
+        0.9234479837749325
+      ],
+      "instruction_ratio": 0.8344814069255952,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "core-dense",
+      "threads": 8,
+      "competitor": "previous",
+      "time_ratio": 0.8959335712983202,
+      "ci95": [
+        0.812350568278137,
+        0.9697351299164673
+      ],
+      "instruction_ratio": 1.0001374870971442,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "core-dense",
+      "threads": 16,
+      "competitor": "wild",
+      "time_ratio": 0.7030186237257453,
+      "ci95": [
+        0.6752771894448151,
+        0.7431302033641956
+      ],
+      "instruction_ratio": 0.44032743013532705,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "core-dense",
+      "threads": 16,
+      "competitor": "before",
+      "time_ratio": 0.8827359917876862,
+      "ci95": [
+        0.8464073447504542,
+        0.9163779176524621
+      ],
+      "instruction_ratio": 0.8343451266121872,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "core-dense",
+      "threads": 16,
+      "competitor": "previous",
+      "time_ratio": 0.9263722387238489,
+      "ci95": [
+        0.8714621750263912,
+        0.9537779760855448
+      ],
+      "instruction_ratio": 1.0000755566333885,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "core-debug-full",
+      "threads": 1,
+      "competitor": "before",
+      "time_ratio": 0.8908663952948683,
+      "ci95": [
+        0.8716363643790066,
+        0.9158825130028919
+      ],
+      "instruction_ratio": 0.8486906885808168,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "core-debug-full",
+      "threads": 1,
+      "competitor": "previous",
+      "time_ratio": 0.9574635270701658,
+      "ci95": [
+        0.9054369289446565,
+        1.0040352315032888
+      ],
+      "instruction_ratio": 0.9999792936206126,
+      "classification": "inconclusive",
+      "failures": []
+    },
+    {
+      "case": "core-debug-full",
+      "threads": 8,
+      "competitor": "before",
+      "time_ratio": 0.8908612727612546,
+      "ci95": [
+        0.843695911368097,
+        0.925398640089541
+      ],
+      "instruction_ratio": 0.8492888805423376,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "core-debug-full",
+      "threads": 8,
+      "competitor": "previous",
+      "time_ratio": 0.9437179685994993,
+      "ci95": [
+        0.9159574632708334,
+        0.9903174599644787
+      ],
+      "instruction_ratio": 1.000008872538602,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "core-debug-full",
+      "threads": 16,
+      "competitor": "before",
+      "time_ratio": 0.9040281570156657,
+      "ci95": [
+        0.8794907962905987,
+        0.957991447767196
+      ],
+      "instruction_ratio": 0.8507401711301127,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "core-debug-full",
+      "threads": 16,
+      "competitor": "previous",
+      "time_ratio": 0.9429804587291128,
+      "ci95": [
+        0.9291849439856172,
+        0.9688924964629492
+      ],
+      "instruction_ratio": 1.0003017036941484,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "core-compressed-relocations",
+      "threads": 1,
+      "competitor": "before",
+      "time_ratio": 0.8484281923751651,
+      "ci95": [
+        0.7976413479309801,
+        0.9055995568205083
+      ],
+      "instruction_ratio": 0.8460277438128051,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "core-compressed-relocations",
+      "threads": 1,
+      "competitor": "previous",
+      "time_ratio": 0.9162969368073374,
+      "ci95": [
+        0.8675452297827377,
+        0.9776899246676296
+      ],
+      "instruction_ratio": 0.9999687537968087,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "core-compressed-relocations",
+      "threads": 8,
+      "competitor": "before",
+      "time_ratio": 0.9205904767721858,
+      "ci95": [
+        0.8779696922923488,
+        0.9374139042019178
+      ],
+      "instruction_ratio": 0.8461081728120927,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "core-compressed-relocations",
+      "threads": 8,
+      "competitor": "previous",
+      "time_ratio": 0.960974959319318,
+      "ci95": [
+        0.9304982303046616,
+        0.9907830301437189
+      ],
+      "instruction_ratio": 1.0000074894916304,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "core-compressed-relocations",
+      "threads": 16,
+      "competitor": "before",
+      "time_ratio": 0.8702642744008237,
+      "ci95": [
+        0.81378754379791,
+        0.9265064626290218
+      ],
+      "instruction_ratio": 0.8460756336023647,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "core-compressed-relocations",
+      "threads": 16,
+      "competitor": "previous",
+      "time_ratio": 0.8963302832913304,
+      "ci95": [
+        0.8520352668715538,
+        0.96922924348586
+      ],
+      "instruction_ratio": 1.0000234508679395,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "core-many-small",
+      "threads": 1,
+      "competitor": "wild",
+      "time_ratio": 0.6068705732314615,
+      "ci95": [
+        0.6000780345734952,
+        0.6121454477294194
+      ],
+      "instruction_ratio": 0.46414072563762954,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "core-many-small",
+      "threads": 1,
+      "competitor": "before",
+      "time_ratio": 0.8665749642639504,
+      "ci95": [
+        0.8455089284677947,
+        0.8927097200721549
+      ],
+      "instruction_ratio": 0.8661974412432334,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "core-many-small",
+      "threads": 1,
+      "competitor": "previous",
+      "time_ratio": 0.9148991449446848,
+      "ci95": [
+        0.8784913444138054,
+        0.9485244746177026
+      ],
+      "instruction_ratio": 1.0000095923802645,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "core-many-small",
+      "threads": 8,
+      "competitor": "wild",
+      "time_ratio": 0.5564382351749674,
+      "ci95": [
+        0.5458671703115994,
+        0.5717364316952124
+      ],
+      "instruction_ratio": 0.22216011001361144,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "core-many-small",
+      "threads": 8,
+      "competitor": "before",
+      "time_ratio": 0.8746722390722189,
+      "ci95": [
+        0.8375671025182405,
+        0.9277791781131085
+      ],
+      "instruction_ratio": 0.866289069430902,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "core-many-small",
+      "threads": 8,
+      "competitor": "previous",
+      "time_ratio": 0.920283926170812,
+      "ci95": [
+        0.8635023233808407,
+        0.9880553414096083
+      ],
+      "instruction_ratio": 1.000022925043938,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "core-many-small",
+      "threads": 16,
+      "competitor": "wild",
+      "time_ratio": 0.4708838394025625,
+      "ci95": [
+        0.4547727717002926,
+        0.4806741172756998
+      ],
+      "instruction_ratio": 0.10179976868101277,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "core-many-small",
+      "threads": 16,
+      "competitor": "before",
+      "time_ratio": 0.8895515976075133,
+      "ci95": [
+        0.8548099485488744,
+        0.9410868543737017
+      ],
+      "instruction_ratio": 0.8663528900057836,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "core-many-small",
+      "threads": 16,
+      "competitor": "previous",
+      "time_ratio": 0.8942901009059548,
+      "ci95": [
+        0.8483311550356646,
+        0.9585283505401785
+      ],
+      "instruction_ratio": 1.0000715920762415,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "core-shared-memory",
+      "threads": 1,
+      "competitor": "wild",
+      "time_ratio": 0.8414018227959933,
+      "ci95": [
+        0.8290339337938858,
+        0.8660696278983808
+      ],
+      "instruction_ratio": 0.6728521552638612,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "core-shared-memory",
+      "threads": 1,
+      "competitor": "before",
+      "time_ratio": 0.9248716058675075,
+      "ci95": [
+        0.8710252202553448,
+        0.9551535634348118
+      ],
+      "instruction_ratio": 0.9909154325317002,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "core-shared-memory",
+      "threads": 1,
+      "competitor": "previous",
+      "time_ratio": 0.9081682779556894,
+      "ci95": [
+        0.8632813136633493,
+        0.9298209022136393
+      ],
+      "instruction_ratio": 1.000310645122252,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "core-shared-memory",
+      "threads": 8,
+      "competitor": "wild",
+      "time_ratio": 0.7436823680814981,
+      "ci95": [
+        0.7218100057090571,
+        0.7727246091988431
+      ],
+      "instruction_ratio": 0.25450757130407275,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "core-shared-memory",
+      "threads": 8,
+      "competitor": "before",
+      "time_ratio": 0.8952183055619636,
+      "ci95": [
+        0.8455507291687934,
+        0.9465469692822405
+      ],
+      "instruction_ratio": 0.9911578029132235,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "core-shared-memory",
+      "threads": 8,
+      "competitor": "previous",
+      "time_ratio": 0.921673392764024,
+      "ci95": [
+        0.8816035521009928,
+        0.973450448011117
+      ],
+      "instruction_ratio": 1.000374471166673,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "core-shared-memory",
+      "threads": 16,
+      "competitor": "wild",
+      "time_ratio": 0.6013096007444975,
+      "ci95": [
+        0.5831363050417417,
+        0.6296167524951946
+      ],
+      "instruction_ratio": 0.10127420942445242,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "core-shared-memory",
+      "threads": 16,
+      "competitor": "before",
+      "time_ratio": 0.8751137273650277,
+      "ci95": [
+        0.8395494559431913,
+        0.91315318539728
+      ],
+      "instruction_ratio": 0.9907340220854867,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "core-shared-memory",
+      "threads": 16,
+      "competitor": "previous",
+      "time_ratio": 0.9015679622841253,
+      "ci95": [
+        0.8213072072994014,
+        0.9563430526365906
+      ],
+      "instruction_ratio": 1.0003248763850119,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "core-memory64",
+      "threads": 1,
+      "competitor": "before",
+      "time_ratio": 0.8902311536262385,
+      "ci95": [
+        0.8311009483740784,
+        0.9378435437232937
+      ],
+      "instruction_ratio": 0.9874995548979034,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "core-memory64",
+      "threads": 1,
+      "competitor": "previous",
+      "time_ratio": 0.8999177281895993,
+      "ci95": [
+        0.8420418737714636,
+        0.9313024377185268
+      ],
+      "instruction_ratio": 1.0002534783135777,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "core-memory64",
+      "threads": 8,
+      "competitor": "before",
+      "time_ratio": 0.876656663719818,
+      "ci95": [
+        0.8250958464804169,
+        0.8975631445997803
+      ],
+      "instruction_ratio": 0.9877643441771573,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "core-memory64",
+      "threads": 8,
+      "competitor": "previous",
+      "time_ratio": 0.8990080575352821,
+      "ci95": [
+        0.8594058494200241,
+        0.9602088828877311
+      ],
+      "instruction_ratio": 1.0003927316590808,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "core-memory64",
+      "threads": 16,
+      "competitor": "before",
+      "time_ratio": 0.8735861438841419,
+      "ci95": [
+        0.8585501843896272,
+        0.9017349576630742
+      ],
+      "instruction_ratio": 0.9879559559242607,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "core-memory64",
+      "threads": 16,
+      "competitor": "previous",
+      "time_ratio": 0.9344175682512799,
+      "ci95": [
+        0.9083092844905865,
+        0.9666645573875525
+      ],
+      "instruction_ratio": 1.000280512777357,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "core-rust-collections",
+      "threads": 1,
+      "competitor": "wild",
+      "time_ratio": 0.6501288189427292,
+      "ci95": [
+        0.6459570889677348,
+        0.6748056723049666
+      ],
+      "instruction_ratio": 0.9238687048914606,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "core-rust-collections",
+      "threads": 1,
+      "competitor": "before",
+      "time_ratio": 0.9590649724253849,
+      "ci95": [
+        0.9068453550373635,
+        0.9731278715043719
+      ],
+      "instruction_ratio": 0.9481142224063797,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "core-rust-collections",
+      "threads": 1,
+      "competitor": "previous",
+      "time_ratio": 0.9235349519990348,
+      "ci95": [
+        0.8859295239511016,
+        0.9640662976494755
+      ],
+      "instruction_ratio": 1.000010005124176,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "core-rust-collections",
+      "threads": 8,
+      "competitor": "wild",
+      "time_ratio": 0.7627988200457683,
+      "ci95": [
+        0.7468981677868803,
+        0.7936853941232671
+      ],
+      "instruction_ratio": 0.6788333307046234,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "core-rust-collections",
+      "threads": 8,
+      "competitor": "before",
+      "time_ratio": 0.9248037639848419,
+      "ci95": [
+        0.8752046943600317,
+        0.9514310160261495
+      ],
+      "instruction_ratio": 0.9479617731771771,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "core-rust-collections",
+      "threads": 8,
+      "competitor": "previous",
+      "time_ratio": 0.9393229010883947,
+      "ci95": [
+        0.8802953469407582,
+        0.957993115924883
+      ],
+      "instruction_ratio": 0.9996606118946536,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "core-rust-collections",
+      "threads": 16,
+      "competitor": "wild",
+      "time_ratio": 0.7687797181503252,
+      "ci95": [
+        0.7434292113389573,
+        0.7819995527224746
+      ],
+      "instruction_ratio": 0.427972593140071,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "core-rust-collections",
+      "threads": 16,
+      "competitor": "before",
+      "time_ratio": 0.9300955026704966,
+      "ci95": [
+        0.9079443337070889,
+        0.9887867424977843
+      ],
+      "instruction_ratio": 0.9501859294604613,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "core-rust-collections",
+      "threads": 16,
+      "competitor": "previous",
+      "time_ratio": 0.9860291485827346,
+      "ci95": [
+        0.9557252430605253,
+        1.0160470729109639
+      ],
+      "instruction_ratio": 1.000287893071368,
+      "classification": "inconclusive",
+      "failures": []
+    },
+    {
+      "case": "large-code-archive-tail",
+      "threads": 1,
+      "competitor": "wild",
+      "time_ratio": 0.5172781691865793,
+      "ci95": [
+        0.5052150456982162,
+        0.6412914285672733
+      ],
+      "instruction_ratio": 1.028678563471113,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "large-code-archive-tail",
+      "threads": 1,
+      "competitor": "before",
+      "time_ratio": 0.8532167443433496,
+      "ci95": [
+        0.7055860477987518,
+        1.0742005593825408
+      ],
+      "instruction_ratio": 0.8386157136761812,
+      "classification": "inconclusive",
+      "failures": []
+    },
+    {
+      "case": "large-code-archive-tail",
+      "threads": 1,
+      "competitor": "previous",
+      "time_ratio": 0.8027435882709969,
+      "ci95": [
+        0.7815079216106012,
+        0.9807522827609841
+      ],
+      "instruction_ratio": 0.9999998367895527,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "large-code-archive-tail",
+      "threads": 8,
+      "competitor": "wild",
+      "time_ratio": 0.8136999594821952,
+      "ci95": [
+        0.767255587858007,
+        0.828505418305885
+      ],
+      "instruction_ratio": 1.010844602547623,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "large-code-archive-tail",
+      "threads": 8,
+      "competitor": "before",
+      "time_ratio": 0.9518072115133777,
+      "ci95": [
+        0.8579986424787726,
+        0.9939849954069191
+      ],
+      "instruction_ratio": 0.8654751388637721,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "large-code-archive-tail",
+      "threads": 8,
+      "competitor": "previous",
+      "time_ratio": 0.9696271740700253,
+      "ci95": [
+        0.9330223195454121,
+        1.0102338705421077
+      ],
+      "instruction_ratio": 1.0001236962373725,
+      "classification": "inconclusive",
+      "failures": []
+    },
+    {
+      "case": "large-code-archive-tail",
+      "threads": 16,
+      "competitor": "wild",
+      "time_ratio": 0.7665438453178497,
+      "ci95": [
+        0.7417841921069062,
+        0.7783878930796029
+      ],
+      "instruction_ratio": 0.9688364038505203,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "large-code-archive-tail",
+      "threads": 16,
+      "competitor": "before",
+      "time_ratio": 0.9200456464887558,
+      "ci95": [
+        0.8667514229590986,
+        0.9449293711519215
+      ],
+      "instruction_ratio": 0.8668148294767798,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "large-code-archive-tail",
+      "threads": 16,
+      "competitor": "previous",
+      "time_ratio": 0.9718610675115607,
+      "ci95": [
+        0.9382329279877007,
+        0.9928204784383209
+      ],
+      "instruction_ratio": 1.0000021493966567,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "app-emscripten-json-32-native",
+      "threads": 1,
+      "competitor": "before",
+      "time_ratio": 0.9274546276363229,
+      "ci95": [
+        0.9138821713787091,
+        0.9405047063933829
+      ],
+      "instruction_ratio": 0.8790049328096435,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "app-emscripten-json-32-native",
+      "threads": 1,
+      "competitor": "previous",
+      "time_ratio": 0.9934223580355943,
+      "ci95": [
+        0.9666398544744967,
+        1.007760882164792
+      ],
+      "instruction_ratio": 0.9999944239397159,
+      "classification": "inconclusive",
+      "failures": []
+    },
+    {
+      "case": "app-emscripten-json-32-native",
+      "threads": 8,
+      "competitor": "before",
+      "time_ratio": 0.9304355486289111,
+      "ci95": [
+        0.9075981548129096,
+        0.943166267824788
+      ],
+      "instruction_ratio": 0.8793287826595735,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "app-emscripten-json-32-native",
+      "threads": 8,
+      "competitor": "previous",
+      "time_ratio": 0.9790849086424109,
+      "ci95": [
+        0.9530245547069869,
+        0.9929871858756099
+      ],
+      "instruction_ratio": 1.000054601465014,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "app-emscripten-json-32-native",
+      "threads": 16,
+      "competitor": "before",
+      "time_ratio": 0.918116974943936,
+      "ci95": [
+        0.9057545693150871,
+        0.9598120268756616
+      ],
+      "instruction_ratio": 0.8809557520078524,
+      "classification": "win",
+      "failures": []
+    },
+    {
+      "case": "app-emscripten-json-32-native",
+      "threads": 16,
+      "competitor": "previous",
+      "time_ratio": 0.9590337975863762,
+      "ci95": [
+        0.9304212505612932,
+        0.9928203609786057
+      ],
+      "instruction_ratio": 1.000415470897265,
+      "classification": "win",
+      "failures": []
+    }
+  ]
+}
