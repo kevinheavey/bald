@@ -1,0 +1,17 @@
+{
+  "status": "passed",
+  "tests": 38,
+  "suites": {
+    "test-bench-many-core.py": 6,
+    "test-bench-riscv.py": 6,
+    "test-bench-wasm-linkers.py": 6,
+    "test-bench-wasm-scorecard.py": 20
+  },
+  "git_diff_check": "passed",
+  "bald_release_source_key": "e32109c917af9fdb3be61a24dcf84504f89a11f2bd268e90dc447f4976e8c7c5",
+  "harness_commit": "f0297370",
+  "collected_before_timing": true,
+  "ci_yaml": "parsed",
+  "test_runner_shell_syntax": "passed",
+  "final_source_key_check": "passed"
+}

@@ -1,0 +1,1918 @@
+{
+  "backend": "wasm",
+  "topology": [
+    {
+      "cpu": 0,
+      "core": 0,
+      "socket": 0
+    },
+    {
+      "cpu": 1,
+      "core": 1,
+      "socket": 0
+    },
+    {
+      "cpu": 2,
+      "core": 2,
+      "socket": 0
+    },
+    {
+      "cpu": 3,
+      "core": 3,
+      "socket": 0
+    },
+    {
+      "cpu": 4,
+      "core": 4,
+      "socket": 0
+    },
+    {
+      "cpu": 5,
+      "core": 5,
+      "socket": 0
+    },
+    {
+      "cpu": 6,
+      "core": 32,
+      "socket": 0
+    },
+    {
+      "cpu": 7,
+      "core": 33,
+      "socket": 0
+    },
+    {
+      "cpu": 8,
+      "core": 34,
+      "socket": 0
+    },
+    {
+      "cpu": 9,
+      "core": 35,
+      "socket": 0
+    },
+    {
+      "cpu": 10,
+      "core": 36,
+      "socket": 0
+    },
+    {
+      "cpu": 11,
+      "core": 37,
+      "socket": 0
+    },
+    {
+      "cpu": 12,
+      "core": 16,
+      "socket": 0
+    },
+    {
+      "cpu": 13,
+      "core": 17,
+      "socket": 0
+    },
+    {
+      "cpu": 14,
+      "core": 18,
+      "socket": 0
+    },
+    {
+      "cpu": 15,
+      "core": 19,
+      "socket": 0
+    },
+    {
+      "cpu": 16,
+      "core": 20,
+      "socket": 0
+    },
+    {
+      "cpu": 17,
+      "core": 21,
+      "socket": 0
+    },
+    {
+      "cpu": 18,
+      "core": 48,
+      "socket": 0
+    },
+    {
+      "cpu": 19,
+      "core": 49,
+      "socket": 0
+    },
+    {
+      "cpu": 20,
+      "core": 50,
+      "socket": 0
+    },
+    {
+      "cpu": 21,
+      "core": 51,
+      "socket": 0
+    },
+    {
+      "cpu": 22,
+      "core": 52,
+      "socket": 0
+    },
+    {
+      "cpu": 23,
+      "core": 53,
+      "socket": 0
+    },
+    {
+      "cpu": 24,
+      "core": 24,
+      "socket": 0
+    },
+    {
+      "cpu": 25,
+      "core": 25,
+      "socket": 0
+    },
+    {
+      "cpu": 26,
+      "core": 26,
+      "socket": 0
+    },
+    {
+      "cpu": 27,
+      "core": 27,
+      "socket": 0
+    },
+    {
+      "cpu": 28,
+      "core": 28,
+      "socket": 0
+    },
+    {
+      "cpu": 29,
+      "core": 29,
+      "socket": 0
+    },
+    {
+      "cpu": 30,
+      "core": 56,
+      "socket": 0
+    },
+    {
+      "cpu": 31,
+      "core": 57,
+      "socket": 0
+    },
+    {
+      "cpu": 32,
+      "core": 58,
+      "socket": 0
+    },
+    {
+      "cpu": 33,
+      "core": 59,
+      "socket": 0
+    },
+    {
+      "cpu": 34,
+      "core": 60,
+      "socket": 0
+    },
+    {
+      "cpu": 35,
+      "core": 61,
+      "socket": 0
+    },
+    {
+      "cpu": 36,
+      "core": 8,
+      "socket": 0
+    },
+    {
+      "cpu": 37,
+      "core": 9,
+      "socket": 0
+    },
+    {
+      "cpu": 38,
+      "core": 10,
+      "socket": 0
+    },
+    {
+      "cpu": 39,
+      "core": 11,
+      "socket": 0
+    },
+    {
+      "cpu": 40,
+      "core": 12,
+      "socket": 0
+    },
+    {
+      "cpu": 41,
+      "core": 13,
+      "socket": 0
+    },
+    {
+      "cpu": 42,
+      "core": 40,
+      "socket": 0
+    },
+    {
+      "cpu": 43,
+      "core": 41,
+      "socket": 0
+    },
+    {
+      "cpu": 44,
+      "core": 42,
+      "socket": 0
+    },
+    {
+      "cpu": 45,
+      "core": 43,
+      "socket": 0
+    },
+    {
+      "cpu": 46,
+      "core": 44,
+      "socket": 0
+    },
+    {
+      "cpu": 47,
+      "core": 45,
+      "socket": 0
+    },
+    {
+      "cpu": 48,
+      "core": 0,
+      "socket": 0
+    },
+    {
+      "cpu": 49,
+      "core": 1,
+      "socket": 0
+    },
+    {
+      "cpu": 50,
+      "core": 2,
+      "socket": 0
+    },
+    {
+      "cpu": 51,
+      "core": 3,
+      "socket": 0
+    },
+    {
+      "cpu": 52,
+      "core": 4,
+      "socket": 0
+    },
+    {
+      "cpu": 53,
+      "core": 5,
+      "socket": 0
+    },
+    {
+      "cpu": 54,
+      "core": 32,
+      "socket": 0
+    },
+    {
+      "cpu": 55,
+      "core": 33,
+      "socket": 0
+    },
+    {
+      "cpu": 56,
+      "core": 34,
+      "socket": 0
+    },
+    {
+      "cpu": 57,
+      "core": 35,
+      "socket": 0
+    },
+    {
+      "cpu": 58,
+      "core": 36,
+      "socket": 0
+    },
+    {
+      "cpu": 59,
+      "core": 37,
+      "socket": 0
+    },
+    {
+      "cpu": 60,
+      "core": 16,
+      "socket": 0
+    },
+    {
+      "cpu": 61,
+      "core": 17,
+      "socket": 0
+    },
+    {
+      "cpu": 62,
+      "core": 18,
+      "socket": 0
+    },
+    {
+      "cpu": 63,
+      "core": 19,
+      "socket": 0
+    },
+    {
+      "cpu": 64,
+      "core": 20,
+      "socket": 0
+    },
+    {
+      "cpu": 65,
+      "core": 21,
+      "socket": 0
+    },
+    {
+      "cpu": 66,
+      "core": 48,
+      "socket": 0
+    },
+    {
+      "cpu": 67,
+      "core": 49,
+      "socket": 0
+    },
+    {
+      "cpu": 68,
+      "core": 50,
+      "socket": 0
+    },
+    {
+      "cpu": 69,
+      "core": 51,
+      "socket": 0
+    },
+    {
+      "cpu": 70,
+      "core": 52,
+      "socket": 0
+    },
+    {
+      "cpu": 71,
+      "core": 53,
+      "socket": 0
+    },
+    {
+      "cpu": 72,
+      "core": 24,
+      "socket": 0
+    },
+    {
+      "cpu": 73,
+      "core": 25,
+      "socket": 0
+    },
+    {
+      "cpu": 74,
+      "core": 26,
+      "socket": 0
+    },
+    {
+      "cpu": 75,
+      "core": 27,
+      "socket": 0
+    },
+    {
+      "cpu": 76,
+      "core": 28,
+      "socket": 0
+    },
+    {
+      "cpu": 77,
+      "core": 29,
+      "socket": 0
+    },
+    {
+      "cpu": 78,
+      "core": 56,
+      "socket": 0
+    },
+    {
+      "cpu": 79,
+      "core": 57,
+      "socket": 0
+    },
+    {
+      "cpu": 80,
+      "core": 58,
+      "socket": 0
+    },
+    {
+      "cpu": 81,
+      "core": 59,
+      "socket": 0
+    },
+    {
+      "cpu": 82,
+      "core": 60,
+      "socket": 0
+    },
+    {
+      "cpu": 83,
+      "core": 61,
+      "socket": 0
+    },
+    {
+      "cpu": 84,
+      "core": 8,
+      "socket": 0
+    },
+    {
+      "cpu": 85,
+      "core": 9,
+      "socket": 0
+    },
+    {
+      "cpu": 86,
+      "core": 10,
+      "socket": 0
+    },
+    {
+      "cpu": 87,
+      "core": 11,
+      "socket": 0
+    },
+    {
+      "cpu": 88,
+      "core": 12,
+      "socket": 0
+    },
+    {
+      "cpu": 89,
+      "core": 13,
+      "socket": 0
+    },
+    {
+      "cpu": 90,
+      "core": 40,
+      "socket": 0
+    },
+    {
+      "cpu": 91,
+      "core": 41,
+      "socket": 0
+    },
+    {
+      "cpu": 92,
+      "core": 42,
+      "socket": 0
+    },
+    {
+      "cpu": 93,
+      "core": 43,
+      "socket": 0
+    },
+    {
+      "cpu": 94,
+      "core": 44,
+      "socket": 0
+    },
+    {
+      "cpu": 95,
+      "core": 45,
+      "socket": 0
+    }
+  ],
+  "configurations": [
+    {
+      "name": "t1",
+      "threads": 1,
+      "policy": "matched-physical",
+      "affinity": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34,
+        35,
+        36,
+        37,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43,
+        44,
+        45,
+        46,
+        47
+      ]
+    },
+    {
+      "name": "t4",
+      "threads": 4,
+      "policy": "matched-physical",
+      "affinity": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34,
+        35,
+        36,
+        37,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43,
+        44,
+        45,
+        46,
+        47
+      ]
+    },
+    {
+      "name": "t8",
+      "threads": 8,
+      "policy": "matched-physical",
+      "affinity": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34,
+        35,
+        36,
+        37,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43,
+        44,
+        45,
+        46,
+        47
+      ]
+    },
+    {
+      "name": "t16",
+      "threads": 16,
+      "policy": "matched-physical",
+      "affinity": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34,
+        35,
+        36,
+        37,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43,
+        44,
+        45,
+        46,
+        47
+      ]
+    },
+    {
+      "name": "t32",
+      "threads": 32,
+      "policy": "matched-physical",
+      "affinity": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34,
+        35,
+        36,
+        37,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43,
+        44,
+        45,
+        46,
+        47
+      ]
+    },
+    {
+      "name": "t48",
+      "threads": 48,
+      "policy": "matched-physical",
+      "affinity": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34,
+        35,
+        36,
+        37,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43,
+        44,
+        45,
+        46,
+        47
+      ]
+    },
+    {
+      "name": "t96-smt",
+      "threads": 96,
+      "policy": "matched-smt",
+      "affinity": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34,
+        35,
+        36,
+        37,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43,
+        44,
+        45,
+        46,
+        47,
+        48,
+        49,
+        50,
+        51,
+        52,
+        53,
+        54,
+        55,
+        56,
+        57,
+        58,
+        59,
+        60,
+        61,
+        62,
+        63,
+        64,
+        65,
+        66,
+        67,
+        68,
+        69,
+        70,
+        71,
+        72,
+        73,
+        74,
+        75,
+        76,
+        77,
+        78,
+        79,
+        80,
+        81,
+        82,
+        83,
+        84,
+        85,
+        86,
+        87,
+        88,
+        89,
+        90,
+        91,
+        92,
+        93,
+        94,
+        95
+      ]
+    },
+    {
+      "name": "auto",
+      "threads": 0,
+      "policy": "automatic",
+      "affinity": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34,
+        35,
+        36,
+        37,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43,
+        44,
+        45,
+        46,
+        47,
+        48,
+        49,
+        50,
+        51,
+        52,
+        53,
+        54,
+        55,
+        56,
+        57,
+        58,
+        59,
+        60,
+        61,
+        62,
+        63,
+        64,
+        65,
+        66,
+        67,
+        68,
+        69,
+        70,
+        71,
+        72,
+        73,
+        74,
+        75,
+        76,
+        77,
+        78,
+        79,
+        80,
+        81,
+        82,
+        83,
+        84,
+        85,
+        86,
+        87,
+        88,
+        89,
+        90,
+        91,
+        92,
+        93,
+        94,
+        95
+      ]
+    }
+  ],
+  "samples": 12,
+  "confirmation_samples": 24,
+  "command": [
+    "scripts/bench-many-core.py",
+    "--backend",
+    "wasm",
+    "--manifest",
+    "/tmp/bald-many-core-2026-09-16/wasm-manifest.json",
+    "--readobj",
+    "/usr/bin/llvm-readobj-18",
+    "--directory",
+    "/tmp/bald-many-core-2026-09-16/wasm"
+  ],
+  "host_before": {
+    "cgroup": "/sys/fs/cgroup/user.slice/user-0.slice/session-43591.scope",
+    "cgroup_chain_leaf_to_root": [
+      {
+        "cgroup_type": "domain",
+        "cpu_max": "max 100000",
+        "cpu_pressure": "some avg10=0.00 avg60=0.33 avg300=0.76 total=826772717\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=88397126",
+        "cpu_stat": "usage_usec 296074615240\nuser_usec 217712569184\nsystem_usec 78362046055\ncore_sched.force_idle_usec 0\nnr_periods 0\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0",
+        "cpu_weight": "100",
+        "cpuset_cpus_effective": null,
+        "cpuset_mems_effective": null,
+        "io_pressure": "some avg10=0.00 avg60=0.00 avg300=0.00 total=9146812\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=7929842",
+        "memory_events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0",
+        "memory_high": "max",
+        "memory_max": "max",
+        "memory_pressure": "some avg10=0.00 avg60=0.00 avg300=0.00 total=5949457\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=5707632",
+        "memory_swap_max": "max",
+        "pids_events": "max 0",
+        "pids_max": "max",
+        "path": "/sys/fs/cgroup/user.slice/user-0.slice/session-43591.scope"
+      },
+      {
+        "cgroup_type": "domain",
+        "cpu_max": "max 100000",
+        "cpu_pressure": "some avg10=0.00 avg60=0.35 avg300=0.79 total=7758810046\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=3169101967",
+        "cpu_stat": "usage_usec 21130477632874\nuser_usec 17662874705890\nsystem_usec 3467602926983\ncore_sched.force_idle_usec 0\nnr_periods 0\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0",
+        "cpu_weight": "100",
+        "cpuset_cpus_effective": null,
+        "cpuset_mems_effective": null,
+        "io_pressure": "some avg10=0.00 avg60=0.00 avg300=0.00 total=1360357263\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1330483703",
+        "memory_events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 104\noom_group_kill 0",
+        "memory_high": "max",
+        "memory_max": "max",
+        "memory_pressure": "some avg10=0.00 avg60=0.00 avg300=0.00 total=1577467422\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1559194016",
+        "memory_swap_max": "max",
+        "pids_events": "max 0",
+        "pids_max": "679347",
+        "path": "/sys/fs/cgroup/user.slice/user-0.slice"
+      },
+      {
+        "cgroup_type": "domain",
+        "cpu_max": "max 100000",
+        "cpu_pressure": "some avg10=0.00 avg60=0.34 avg300=0.78 total=7755899442\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=3166221867",
+        "cpu_stat": "usage_usec 21131253647811\nuser_usec 17663511859735\nsystem_usec 3467741788076\ncore_sched.force_idle_usec 0\nnr_periods 0\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0",
+        "cpu_weight": "100",
+        "cpuset_cpus_effective": null,
+        "cpuset_mems_effective": null,
+        "io_pressure": "some avg10=0.00 avg60=0.00 avg300=0.00 total=1361113345\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1331253143",
+        "memory_events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 104\noom_group_kill 0",
+        "memory_high": "max",
+        "memory_max": "max",
+        "memory_pressure": "some avg10=0.00 avg60=0.00 avg300=0.00 total=1576159749\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1557882935",
+        "memory_swap_max": "max",
+        "pids_events": "max 0",
+        "pids_max": "max",
+        "path": "/sys/fs/cgroup/user.slice"
+      },
+      {
+        "cgroup_type": null,
+        "cpu_max": null,
+        "cpu_pressure": "some avg10=0.00 avg60=0.35 avg300=0.89 total=11513369809\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0",
+        "cpu_stat": "usage_usec 21440883398000\nuser_usec 17707959093000\nsystem_usec 3732924305000\ncore_sched.force_idle_usec 0\nnr_periods 0\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0",
+        "cpu_weight": null,
+        "cpuset_cpus_effective": "0-95",
+        "cpuset_mems_effective": "0",
+        "io_pressure": "some avg10=0.00 avg60=0.00 avg300=0.00 total=2426080685\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=2340804100",
+        "memory_events": null,
+        "memory_high": null,
+        "memory_max": null,
+        "memory_pressure": "some avg10=0.00 avg60=0.00 avg300=0.00 total=1896896237\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1877598625",
+        "memory_swap_max": null,
+        "pids_events": null,
+        "pids_max": null,
+        "path": "/sys/fs/cgroup"
+      }
+    ],
+    "cpu_affinity": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30,
+      31,
+      32,
+      33,
+      34,
+      35,
+      36,
+      37,
+      38,
+      39,
+      40,
+      41,
+      42,
+      43,
+      44,
+      45,
+      46,
+      47,
+      48,
+      49,
+      50,
+      51,
+      52,
+      53,
+      54,
+      55,
+      56,
+      57,
+      58,
+      59,
+      60,
+      61,
+      62,
+      63,
+      64,
+      65,
+      66,
+      67,
+      68,
+      69,
+      70,
+      71,
+      72,
+      73,
+      74,
+      75,
+      76,
+      77,
+      78,
+      79,
+      80,
+      81,
+      82,
+      83,
+      84,
+      85,
+      86,
+      87,
+      88,
+      89,
+      90,
+      91,
+      92,
+      93,
+      94,
+      95
+    ],
+    "cpu_online": "0-95",
+    "smt_control": "on",
+    "scaling_governors": [
+      "schedutil"
+    ],
+    "scaling_drivers": [
+      "acpi-cpufreq"
+    ],
+    "boost": "1",
+    "intel_no_turbo": null,
+    "amd_pstate_status": null,
+    "clocksource": "tsc",
+    "transparent_hugepage": "always [madvise] never",
+    "proc_stat_cpu": "cpu  1770707235 88674 372951313 201671071469 1370837 0 341118 0 0 0",
+    "cpu_pressure": "some avg10=0.00 avg60=0.35 avg300=0.89 total=11513369809\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0",
+    "memory_pressure": "some avg10=0.00 avg60=0.00 avg300=0.00 total=1896896237\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1877598625",
+    "io_pressure": "some avg10=0.00 avg60=0.00 avg300=0.00 total=2426080685\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=2340804100"
+  },
+  "identities": {
+    "/root/projects/bald/scripts/audit-dso-compat.py": {
+      "bytes": 19566,
+      "sha256": "9543c899ac7d5a2cf9e8392dfedc243e51b568f22bb930549a3077bc37ff5042"
+    },
+    "/root/projects/bald/scripts/bench-ab.py": {
+      "bytes": 6152,
+      "sha256": "f73588898d7a4d508dd2d6ee5a4df0fe8d61cd1cb1fe59eecc1d905cd2f73ed1"
+    },
+    "/root/projects/bald/scripts/bench-captured-apps.py": {
+      "bytes": 45765,
+      "sha256": "b3ef099d0b25b4c38c28364a6e0ecaa3771418ff2bca28c05f65cee8bbf3f08f"
+    },
+    "/root/projects/bald/scripts/bench-chromium-windows.py": {
+      "bytes": 32375,
+      "sha256": "27a504fb5664645a6d4b9224eb466db48c2ce504c6e780dd2300af5fc1ae672a"
+    },
+    "/root/projects/bald/scripts/bench-cpu.py": {
+      "bytes": 9622,
+      "sha256": "49ca8c04ed1c8bb07f2cc6556d938c2fb6b98d41eab8dac50b550e37f2750ccc"
+    },
+    "/root/projects/bald/scripts/bench-det.py": {
+      "bytes": 8320,
+      "sha256": "2360e36bba89261677851a5d349aa286a77f1b50df9e8c28904184b63afdd642"
+    },
+    "/root/projects/bald/scripts/bench-iterate-chromium-windows.py": {
+      "bytes": 13454,
+      "sha256": "f5265bbb6e64022e2854dddfa4daa72e929ea0ed7ad78c97b91254d036159532"
+    },
+    "/root/projects/bald/scripts/bench-iterate-windows-apps.py": {
+      "bytes": 14002,
+      "sha256": "abbd9cd3b712f0052423ee59e170e1cd2eda0fb0ac84bbdbb76954abc7a7e6ed"
+    },
+    "/root/projects/bald/scripts/bench-linker-showcase.py": {
+      "bytes": 31396,
+      "sha256": "84f3d950129196dada408006592e51af6b397fcd7f3ca30b677c9d34e138ce4f"
+    },
+    "/root/projects/bald/scripts/bench-macho.py": {
+      "bytes": 12758,
+      "sha256": "c7669321f1fb8ceec6b61d8f7629c0139c28c55d44f4c48721ce116e37803eed"
+    },
+    "/root/projects/bald/scripts/bench-many-core.py": {
+      "bytes": 17651,
+      "sha256": "5725fd2d29fb2b4a98a55b40d63ecc8bc300ff711d8d0fdfcaea05f1dccc0c98"
+    },
+    "/root/projects/bald/scripts/bench-parallel.py": {
+      "bytes": 18188,
+      "sha256": "a9e9deb92daae5ba466d4ef46e9625593741c39a11b1dd0c191a14a82d341375"
+    },
+    "/root/projects/bald/scripts/bench-pe.py": {
+      "bytes": 28858,
+      "sha256": "089606e26d076936d19d083c88325d8e2fd9a99e43497e07b49f6f58dfa89ecd"
+    },
+    "/root/projects/bald/scripts/bench-perf.py": {
+      "bytes": 14389,
+      "sha256": "1a9dd151627897fbb1d6fc98339774f5601ea052bcbe4783d958b323971902ac"
+    },
+    "/root/projects/bald/scripts/bench-riscv.py": {
+      "bytes": 11846,
+      "sha256": "aa2c67899bfbca8da81dbefddb3dfec03ec58f27405b3564f1321f4b1286a80f"
+    },
+    "/root/projects/bald/scripts/bench-scorecard.py": {
+      "bytes": 53726,
+      "sha256": "2c1528d49821c49376c4f8fca02f8eac0d7d2b1468b62842530e0254a2d5c44c"
+    },
+    "/root/projects/bald/scripts/bench-stand-rw.py": {
+      "bytes": 2508,
+      "sha256": "bdecd706c9203142a1026b1b4d1ab7efddb66e88cf03b202e10c7a1780272cd7"
+    },
+    "/root/projects/bald/scripts/bench-stand.py": {
+      "bytes": 6545,
+      "sha256": "124d73d57e4ec6acc4b0b51a67c41161ebffaa9810b65988d0784e7f524d2650"
+    },
+    "/root/projects/bald/scripts/bench-threads.py": {
+      "bytes": 4029,
+      "sha256": "158d3a837127785f7214b24335414f8e6b42a716dd47d0de24e9de9650ec8c4b"
+    },
+    "/root/projects/bald/scripts/bench-wasm-captured.py": {
+      "bytes": 4815,
+      "sha256": "d6d8b755011194d904ae1193bfb1bc89cd3029e4cbcbd099dbd7a1d639181e92"
+    },
+    "/root/projects/bald/scripts/bench-wasm-final.py": {
+      "bytes": 4217,
+      "sha256": "3044bf5cceaa36104dda1e4a4abe30ff80dc3579365a3c630e174c96c5b6dbcf"
+    },
+    "/root/projects/bald/scripts/bench-wasm-instructions.py": {
+      "bytes": 11746,
+      "sha256": "f87ec287b49908028c6d2fb0cb1b46f4cbc818c845c9930acc7b399f4826cdae"
+    },
+    "/root/projects/bald/scripts/bench-wasm-linkers.py": {
+      "bytes": 13537,
+      "sha256": "33ac3b2c3728394bd31234fb45847aa32cc3e9dbae08fbfea13eb01843293c24"
+    },
+    "/root/projects/bald/scripts/bench-wasm-partial-size.py": {
+      "bytes": 13578,
+      "sha256": "8622f4cf2203b7de5c3a6a7aefe06870fcdc9427d0aa0dc915423facc37f092c"
+    },
+    "/root/projects/bald/scripts/bench-wasm-scorecard.py": {
+      "bytes": 16296,
+      "sha256": "02df70f4e55fc213df11d1f26345ca862ca1be046b2d3c5bfa0ca84f06774202"
+    },
+    "/root/projects/bald/scripts/bench-windows-apps.py": {
+      "bytes": 16179,
+      "sha256": "a4b7f36de97394035e68f9fd7bb167c2084cfa08f6fd5a4a2e27ded0f08c3e3f"
+    },
+    "/root/projects/bald/scripts/bench_env.py": {
+      "bytes": 1689,
+      "sha256": "ea4d133dee3e5071c1662e616a52a9a2e93db305cf30050eb52bf566f697d524"
+    },
+    "/root/projects/bald/scripts/bench_exec.py": {
+      "bytes": 6743,
+      "sha256": "f508f6cccba8d92033a130e8d77a7a71512519f55925ab3d15dac183c3d6b586"
+    },
+    "/root/projects/bald/scripts/bench_manifest.py": {
+      "bytes": 11473,
+      "sha256": "701a0aa9dc46c5d531a7d70473698a55250c5bb166ddaaf3f5f2e8a5ebccf567"
+    },
+    "/root/projects/bald/scripts/bench_rwargs.py": {
+      "bytes": 1767,
+      "sha256": "7f6c2fd78872a442b9c1402fb50cc8112f54b9cd275c63cddbbf7b2299f5c404"
+    },
+    "/root/projects/bald/scripts/bench_stats.py": {
+      "bytes": 6110,
+      "sha256": "3f17a64ad0bc17c495527423ae4cf75365cc984828479a61c6e3b1b51ce236f1"
+    },
+    "/root/projects/bald/scripts/build-lto-worker.py": {
+      "bytes": 4046,
+      "sha256": "5bb8388897b657a6c1145d224bb53aaa2ce35de2ed4c20b9a8b3cba9ddd35cbf"
+    },
+    "/root/projects/bald/scripts/build-wasm-llvm-sdk.py": {
+      "bytes": 9481,
+      "sha256": "868685b062fb2c4ecd47f22f095e1e66a2b379e7101542993168c7a373d88859"
+    },
+    "/root/projects/bald/scripts/build-wasm-wine-backend.py": {
+      "bytes": 3704,
+      "sha256": "83ea16a9da1f6859eff4cbef001dd40995bff859273a2954e30c07d8fd16f8ff"
+    },
+    "/root/projects/bald/scripts/capture-linker-invocation.py": {
+      "bytes": 3024,
+      "sha256": "ef5b057e07f5ecd9e01276e893fde3bf9fb74909008c0ec22abad01238d0f0df"
+    },
+    "/root/projects/bald/scripts/capture-windows-link.py": {
+      "bytes": 3830,
+      "sha256": "ad9323e6cc0efae263cf9cd9f7858ef616d7f58adb02cd43e6277696feaa0162"
+    },
+    "/root/projects/bald/scripts/check-git-size.py": {
+      "bytes": 1479,
+      "sha256": "b33d242d41906b704245d64ba854ed737a6543087e8a0a8df5138dfe7d37886a"
+    },
+    "/root/projects/bald/scripts/difftest-cross.py": {
+      "bytes": 27759,
+      "sha256": "9c7666b408f56801bf3769ef87df3fa6c1c61c68b05bb5f8cbc64a1a1267f633"
+    },
+    "/root/projects/bald/scripts/difftest-i386.py": {
+      "bytes": 7768,
+      "sha256": "b208c1d6e76c1b90750677a43cbdb361169cef37760a9746074f39c6d5077bfd"
+    },
+    "/root/projects/bald/scripts/difftest-macho-icf.py": {
+      "bytes": 11131,
+      "sha256": "ebc5eaeb187b9fc283c20b439632899e788c65eebdff8830efe51fbcd4bb4b32"
+    },
+    "/root/projects/bald/scripts/difftest-macho.py": {
+      "bytes": 12467,
+      "sha256": "42d0753c97b3797785c936a0307a4789a12e44cc8b980a83e5ca01e94b5dfe34"
+    },
+    "/root/projects/bald/scripts/difftest-pe.py": {
+      "bytes": 32055,
+      "sha256": "fcc625e192795f4943ec4b61b06be820fe60a6cce018a86e9a035e9787ae6739"
+    },
+    "/root/projects/bald/scripts/difftest-scale.py": {
+      "bytes": 5199,
+      "sha256": "43e510f39a8b330c724c3cc587aca9be97c52a9d26eb07daaac4bed114b96c94"
+    },
+    "/root/projects/bald/scripts/difftest.py": {
+      "bytes": 35128,
+      "sha256": "047ff9b5767c95be0e6a4f466ba513472beb9c49599e6dd7e057d3917b45c9c7"
+    },
+    "/root/projects/bald/scripts/fuzz-archive.py": {
+      "bytes": 5306,
+      "sha256": "7100e222482f76d999326b81b45527e35796c2941a9feb072d01a5f212f0eac0"
+    },
+    "/root/projects/bald/scripts/fuzz-as-needed-semantic.py": {
+      "bytes": 54234,
+      "sha256": "43b731367a79f2c3bb4b5a3ff0c17fefba3289237ad554d5afae08b50b0d3783"
+    },
+    "/root/projects/bald/scripts/fuzz-coff.py": {
+      "bytes": 12549,
+      "sha256": "e66628644d49cb9ac1677fe6a794f93a6d737c730ad9cd2c97f95d970e91a7f6"
+    },
+    "/root/projects/bald/scripts/fuzz-comdat-semantic.py": {
+      "bytes": 13408,
+      "sha256": "46c7a9a30ef8d1d9de56cdb443a94fc2ec452b521e706928624200f28451baaa"
+    },
+    "/root/projects/bald/scripts/fuzz-dso.py": {
+      "bytes": 6093,
+      "sha256": "e5c943dfb9b2b3b41bec92a6a7ae763f6af93748b7e246278935a2c6608057cc"
+    },
+    "/root/projects/bald/scripts/fuzz-dynamic-semantic.py": {
+      "bytes": 42246,
+      "sha256": "9d3d32260e79ac70e27ba17318dc27a8079c1271d3d7b34ccef0ace83cb4327d"
+    },
+    "/root/projects/bald/scripts/fuzz-emit-relocs.py": {
+      "bytes": 8835,
+      "sha256": "ea02dc393a910a7794898262d126c64aeb3d963e07dadb251770986b76406f57"
+    },
+    "/root/projects/bald/scripts/fuzz-gc-semantic.py": {
+      "bytes": 12889,
+      "sha256": "df187667c3020cbd1fbe7474779258392e9cb0d4a9c8fa7a1cd12d916a659723"
+    },
+    "/root/projects/bald/scripts/fuzz-icf-semantic.py": {
+      "bytes": 16201,
+      "sha256": "f22abae84e4e96eb0016ce3ea7a3a3dacb5706c1b0b82cb5ccea498b1c5d5ff0"
+    },
+    "/root/projects/bald/scripts/fuzz-incremental.py": {
+      "bytes": 16782,
+      "sha256": "b1c20f83c5f05f320cde506e88b276c3b928f94bb5da5445b5295c178e847a66"
+    },
+    "/root/projects/bald/scripts/fuzz-init-order.py": {
+      "bytes": 12959,
+      "sha256": "e1094d85f3b8c3ade5714192b48727c022a9064b053f4cb29c828f461b4b26b4"
+    },
+    "/root/projects/bald/scripts/fuzz-lto-resolution.py": {
+      "bytes": 20415,
+      "sha256": "4cc7ef95c9900f87d8ff831384a7265cd1780d46484ad0d34b89f7b7fdc37700"
+    },
+    "/root/projects/bald/scripts/fuzz-macho-semantic.py": {
+      "bytes": 6550,
+      "sha256": "4e15b6e60709eb64a67d67b2ca9e4c44bf69aa12fc582d74afa81c6dfa164e1a"
+    },
+    "/root/projects/bald/scripts/fuzz-macho.py": {
+      "bytes": 7449,
+      "sha256": "5e81ca488481f8b00a3ad43487ece720b33288667107d5d0e5e492bf03947641"
+    },
+    "/root/projects/bald/scripts/fuzz-relocatable.py": {
+      "bytes": 28120,
+      "sha256": "0da0ff45a5cbc5fa64517da25088e9e34dc4fad4048e37465f1331d6990edbba"
+    },
+    "/root/projects/bald/scripts/fuzz-resolution-semantic.py": {
+      "bytes": 25197,
+      "sha256": "5804ddc6e5368f554f652f65bb7b286dc8664d2d8d31a57d4c45c63956a11052"
+    },
+    "/root/projects/bald/scripts/fuzz-response.py": {
+      "bytes": 16507,
+      "sha256": "cdb105bb59e6e1da9ffa76b83de25eabeda0d8e8ab29d3e493a4c4ea754083d9"
+    },
+    "/root/projects/bald/scripts/fuzz-script-lma.py": {
+      "bytes": 10173,
+      "sha256": "825745b78faad5d0944eaddb4a0413661c064a829320ef17be3b7b42d980fc3b"
+    },
+    "/root/projects/bald/scripts/fuzz-script-replace.py": {
+      "bytes": 12192,
+      "sha256": "6e09e6d4165528801b9e70272492991395be4ad9cdb8db00106810e1d29401a2"
+    },
+    "/root/projects/bald/scripts/fuzz-script-sections.py": {
+      "bytes": 11813,
+      "sha256": "5c3a114163bd8339f6d9baa6c183b02217a846c928d4ba9990df4802e1bdcf13"
+    },
+    "/root/projects/bald/scripts/fuzz-semantic.py": {
+      "bytes": 6021,
+      "sha256": "e8ead312e9d9c99184d32cddc0ec3551d1d1ab776a2629a1e8c9a06e6b78c426"
+    },
+    "/root/projects/bald/scripts/fuzz-symbol-options.py": {
+      "bytes": 15246,
+      "sha256": "42deeed98decaba1b2cf65785b197df2bd0e26ddb24ffea7c050d426fa2e0a40"
+    },
+    "/root/projects/bald/scripts/fuzz-text-semantic.py": {
+      "bytes": 20553,
+      "sha256": "3dbc55cf28fbf54255246c1ae9ab65261ef3a2ca76b9ec68932883ed220baf7c"
+    },
+    "/root/projects/bald/scripts/fuzz-text.py": {
+      "bytes": 4277,
+      "sha256": "91acea3efe5d44f5f9ce4ca3cb7c1ecc03f658b624c48080e9d6b428e92bdfb9"
+    },
+    "/root/projects/bald/scripts/fuzz-tls-semantic.py": {
+      "bytes": 15621,
+      "sha256": "d2615216db48f6121ec5f6080caa242a830b3710dda291d3eafe7d994a28c450"
+    },
+    "/root/projects/bald/scripts/fuzz-unwind-semantic.py": {
+      "bytes": 10633,
+      "sha256": "d1fc06aeb4f994c5a1fb0e0477c14f891932d015a679685f01388ff1c5868c79"
+    },
+    "/root/projects/bald/scripts/fuzz-version-binding.py": {
+      "bytes": 13443,
+      "sha256": "1f170fb4805072e704d6edea68c0766f5c449fe4afded28a8fb38f05540af162"
+    },
+    "/root/projects/bald/scripts/fuzz.py": {
+      "bytes": 6560,
+      "sha256": "6aa3a43e5c6d29ebab15823e3cd725d09d31a62d1135f1497966a7fd53c69f07"
+    },
+    "/root/projects/bald/scripts/fuzz_support.py": {
+      "bytes": 6159,
+      "sha256": "18f4de15039c7e658ddb7cbf9fdea10ec55f4dd8213b5ca5b459f54e8b433657"
+    },
+    "/root/projects/bald/scripts/gen-bench-cpp.py": {
+      "bytes": 4785,
+      "sha256": "20ae5da83e78250fa071b0c2efc7d31c2a8f19630e9e0b884bfde81932c63b1b"
+    },
+    "/root/projects/bald/scripts/gen-route-archive-grid.py": {
+      "bytes": 8310,
+      "sha256": "9d3d3170be76a8fec3793086d2e8bdd0217e51418a5995cb2ed48123c9ad58d5"
+    },
+    "/root/projects/bald/scripts/gen-route-density-adversary.py": {
+      "bytes": 4253,
+      "sha256": "5e8aa24cb40cc5c1e3dd7c8b2c0fc672306e3ca6b4f16d43feb22d0d96399b16"
+    },
+    "/root/projects/bald/scripts/gen-route-grid-cpp.py": {
+      "bytes": 6920,
+      "sha256": "13ccc1f1b36928e2e6ff41a04b23cdb85f6b7b75af5ae172dbd409b2a489227e"
+    },
+    "/root/projects/bald/scripts/gen-route-tiny-c.py": {
+      "bytes": 5053,
+      "sha256": "c0469aa92da128914d0f4bb4770098f436b662e4da98253bdd2c5a4451cbfd2b"
+    },
+    "/root/projects/bald/scripts/gen-scale-symbols.py": {
+      "bytes": 3284,
+      "sha256": "afe4ddaae80d00e3857d0676ac5a18ade70b8315f4bd3ea0e764194fd9ba0fb3"
+    },
+    "/root/projects/bald/scripts/generate-archive-route-corpus.py": {
+      "bytes": 6559,
+      "sha256": "ef2b162c56676da14768c10518f2c786b251164468e56ad9b9fe9f86cfaddf0d"
+    },
+    "/root/projects/bald/scripts/generate-clang-lto-app-corpus.py": {
+      "bytes": 15732,
+      "sha256": "0c98281fbf12f5f54058e3e507d28d9704dcc29e1b89bccfb411c7207edb397c"
+    },
+    "/root/projects/bald/scripts/generate-inactive-neutral-corpus.py": {
+      "bytes": 9673,
+      "sha256": "c0b705134693b30a0823c4ea19e460c5694ff0453f58eec7181338d277108ba8"
+    },
+    "/root/projects/bald/scripts/generate-macho-unwind-corpus.py": {
+      "bytes": 1803,
+      "sha256": "52d5afa24577924c3249323a41db41153a5901a3d59b88103d279ed70fbb534b"
+    },
+    "/root/projects/bald/scripts/generate-tiny-command-corpus.py": {
+      "bytes": 10184,
+      "sha256": "87d2d2347417fbfac217a3c363bc01f24bb5c1796eea6372c6cdc5449f715e12"
+    },
+    "/root/projects/bald/scripts/generate-two-direct-small-corpus.py": {
+      "bytes": 12028,
+      "sha256": "556e90647f2781a0b3f19d8f4a1cd9f7aa1c22f1835daab281f14646e95a6794"
+    },
+    "/root/projects/bald/scripts/import-wasm-benchmarks.py": {
+      "bytes": 3015,
+      "sha256": "c0a1502671364c3b3fd0e109eff8002f45e40a45d53f4ced363eaf3973d4037a"
+    },
+    "/root/projects/bald/scripts/package-wasm-toolchain.py": {
+      "bytes": 11225,
+      "sha256": "6ad473ac7217cd58de7e5496177cc79bc82cf713badf9d24251e21d7059b2142"
+    },
+    "/root/projects/bald/scripts/pgo-source-key.py": {
+      "bytes": 4032,
+      "sha256": "21ed51e2bfc34e1bcb4a7e1419081333ffc0bf4d8a3e17a576b8593aa05fcf65"
+    },
+    "/root/projects/bald/scripts/pgo-training-key.py": {
+      "bytes": 7606,
+      "sha256": "a75652d4a4f28f6003bbae2d11b69aa58c5ba379f4f09c529d4fd3c42edcdebf"
+    },
+    "/root/projects/bald/scripts/pgo_retain_unchanged.py": {
+      "bytes": 4521,
+      "sha256": "e9ca3133f3d2c87cc4951edba9a309ade099a64124166fd58f3fbcaa71016e11"
+    },
+    "/root/projects/bald/scripts/prepare-riscv-benchmarks.py": {
+      "bytes": 6908,
+      "sha256": "948afb17f3ae91baa98da1bb691261aa2a7106add24c247908d12f9a91dfa747"
+    },
+    "/root/projects/bald/scripts/prepare-wasm-application-benchmarks.py": {
+      "bytes": 4743,
+      "sha256": "78e5e502332932c4f78673ea3a5bf5de3e1f990dbb0cadc54e69e915f0c3d676"
+    },
+    "/root/projects/bald/scripts/prepare-wasm-benchmarks.py": {
+      "bytes": 13578,
+      "sha256": "96d386a4b39ecb8707560383401b4feb9659efeb6be0745f5d31b383a200124d"
+    },
+    "/root/projects/bald/scripts/prepare-wasm-scorecard.py": {
+      "bytes": 4533,
+      "sha256": "16e398bd89cea642abf59c7b7e8b7d4cbed3b0901c343b07d78d0525498d0839"
+    },
+    "/root/projects/bald/scripts/prepare-windows-apps.py": {
+      "bytes": 12537,
+      "sha256": "d7a0c345a84a9cba7a4d17de6c5bea328d94cfa3a246e152da561115d0833293"
+    },
+    "/root/projects/bald/scripts/prepare-windows-blender.py": {
+      "bytes": 6469,
+      "sha256": "fc4fe37f01378b44c67c680288de5f4381814cf975b79cb8bd1d582910184fd5"
+    },
+    "/root/projects/bald/scripts/prepare-windows-llvm.py": {
+      "bytes": 7566,
+      "sha256": "0e62f8c91eb65e94eb52c578e48c86e92952a31bfeeb0546b878ee82ad3324b1"
+    },
+    "/root/projects/bald/scripts/probe-windows-app.py": {
+      "bytes": 12520,
+      "sha256": "60b909ac64a5eb2f0cfe67bc407b550e7d8e71f414cba7bd305ba1d3fef7d2c6"
+    },
+    "/root/projects/bald/scripts/real-macho.py": {
+      "bytes": 30369,
+      "sha256": "6e116a8aa7c4e94d8712080e3f9e54ade4afe37a695b23c579604411281e3dea"
+    },
+    "/root/projects/bald/scripts/report-wasm-sizes.py": {
+      "bytes": 3637,
+      "sha256": "3b654dac31ca761565e2fc6366a6fa29fba14a21f37f3f73b07c5545bb2f611d"
+    },
+    "/root/projects/bald/scripts/route-analyze.py": {
+      "bytes": 21899,
+      "sha256": "28622889d529cdb6bf454d1ab03caa5f9ebfb1c3b2b02f85aaf33f23482475e4"
+    },
+    "/root/projects/bald/scripts/route-capture-compiler.py": {
+      "bytes": 8179,
+      "sha256": "c8f47aee2f509649d9d31c5f11f468e9ad646f3300e9d6c4b144842ac5b09273"
+    },
+    "/root/projects/bald/scripts/route-estimate-audit.py": {
+      "bytes": 4900,
+      "sha256": "0c93a54a8a8b45b69e05b9a0ac19fdab04598bd382f8a7392bda5d537a23acb9"
+    },
+    "/root/projects/bald/scripts/route-lifecycle-analyze.py": {
+      "bytes": 10109,
+      "sha256": "573e9ff2966064cf5dcb9334193eaeff9f73b4d7fc96afba9259bbca2f653235"
+    },
+    "/root/projects/bald/scripts/route-pack.py": {
+      "bytes": 6122,
+      "sha256": "7a3fa51247cbccc4de0b036f3113c12aa45fa440170fb37575d16cd74e7f31b4"
+    },
+    "/root/projects/bald/scripts/route-prevalence-analyze.py": {
+      "bytes": 11294,
+      "sha256": "f0c216cb6a017ef486f13d96c2f3c0d6e8a276d08f9bf4ccca30cfa2577bae44"
+    },
+    "/root/projects/bald/scripts/route-prevalence-replay.py": {
+      "bytes": 18351,
+      "sha256": "0f65f95a1b8f12c7a4a41595de350a8fa8e4db70131319594bb749103f1af85d"
+    },
+    "/root/projects/bald/scripts/route-production-sweep.py": {
+      "bytes": 18026,
+      "sha256": "b917aa451941b6feb258a733e8ecebc06436c011eef218f5fe5064223df5e2f6"
+    },
+    "/root/projects/bald/scripts/route-replay-compiler.py": {
+      "bytes": 3659,
+      "sha256": "082905c88cb8bfae8df59a380de13d62f5bb19c994e8eeef76b43486bb18bbf5"
+    },
+    "/root/projects/bald/scripts/route-sweep.py": {
+      "bytes": 11102,
+      "sha256": "ade00a8bc7f45338ccbf9ad217e7c706c3904358c701737bb714e7516955e9c4"
+    },
+    "/root/projects/bald/scripts/run-route-archive-grid.py": {
+      "bytes": 10484,
+      "sha256": "8829e8b4e01aa35264a002c0a89debff7dffac3095918ff97558994ba07fd1d0"
+    },
+    "/root/projects/bald/scripts/run-route-grid.py": {
+      "bytes": 6116,
+      "sha256": "c697c087ee65e9d4f10d9c70d570de113f8a4e2c13420daa1d9dde3b89d36928"
+    },
+    "/root/projects/bald/scripts/run-route-relocation-grid.py": {
+      "bytes": 14075,
+      "sha256": "119eea2e5fddde5b0fe8e7277751bec9e9af663297f0f26024e4595139107c4e"
+    },
+    "/root/projects/bald/scripts/run-route-relocation-real.py": {
+      "bytes": 13895,
+      "sha256": "c811238b88ff6b56bc0c3f8a5259bc63e94af403fce86f4cdcb254c7f87125d4"
+    },
+    "/root/projects/bald/scripts/run-route-tiny-grid.py": {
+      "bytes": 10392,
+      "sha256": "0140f94fd9fb09412d35b737e3c1e61bf15cbd92435b827987f18a5a89ac8414"
+    },
+    "/root/projects/bald/scripts/script_support.py": {
+      "bytes": 2276,
+      "sha256": "a8e43ceb595070fff5583dc2da9a11a6d9590f17c1d05ee89d448e2b687bcde2"
+    },
+    "/root/projects/bald/scripts/soak-incremental.py": {
+      "bytes": 16118,
+      "sha256": "c0e036a6e7e4fc1232a6827a9bcb36d75af6a6dea88ca8c0c37ff5ccc829c147"
+    },
+    "/root/projects/bald/scripts/test-bench-captured-apps.py": {
+      "bytes": 18700,
+      "sha256": "4b3cb6945669da5dc35b56ff8891108855acbe95317a3190d089a3ca860b2c12"
+    },
+    "/root/projects/bald/scripts/test-bench-chromium-windows.py": {
+      "bytes": 13302,
+      "sha256": "23b2c459290836b51a9fb0840ddd4ac3d761276518c4d70a8bdd1faad6ef0caa"
+    },
+    "/root/projects/bald/scripts/test-bench-exec.py": {
+      "bytes": 1508,
+      "sha256": "2e124fd49619def3bddb1d63d490ece54648097f717373afd488712eca536880"
+    },
+    "/root/projects/bald/scripts/test-bench-iterate-chromium-windows.py": {
+      "bytes": 7235,
+      "sha256": "b028131c5de59a20628e92757cb9120b2c9078155ab6f2adeafc8ed91169fce9"
+    },
+    "/root/projects/bald/scripts/test-bench-iterate-windows-apps.py": {
+      "bytes": 7102,
+      "sha256": "a581f9039eecdd6e2de22b4df7340b1c754de717f5bfd38d72d84f93e0ef5b57"
+    },
+    "/root/projects/bald/scripts/test-bench-many-core.py": {
+      "bytes": 3862,
+      "sha256": "f63b14a42db69effaad3e76ab1543d9874b18559f91a0aeb766ae24418efffee"
+    },
+    "/root/projects/bald/scripts/test-bench-pe.py": {
+      "bytes": 3551,
+      "sha256": "106357b6c2cabad17b17e3186af1d050e66b8b0201403dc095485f782e49dbcc"
+    },
+    "/root/projects/bald/scripts/test-bench-riscv.py": {
+      "bytes": 4024,
+      "sha256": "ebe6f241ed66cf49b98c7e0ded9a1f5d01472a5203fbf3daf4f7f495c4bb3de4"
+    },
+    "/root/projects/bald/scripts/test-bench-rwargs.py": {
+      "bytes": 774,
+      "sha256": "4948aa261466266b7305a3ec6794f6b177913f579223463319161da4b50300f8"
+    },
+    "/root/projects/bald/scripts/test-bench-scorecard.py": {
+      "bytes": 11675,
+      "sha256": "fd615f5c4aaa2bcbb9a78ce46162fac1d3ff12ee4fe22f467ec88328168d16b8"
+    },
+    "/root/projects/bald/scripts/test-bench-wasm-linkers.py": {
+      "bytes": 4950,
+      "sha256": "d3274f501e081240a30a023191b6df8a7946ce72f58aac39894ebdd7a6c5ac0b"
+    },
+    "/root/projects/bald/scripts/test-bench-wasm-partial-size.py": {
+      "bytes": 8013,
+      "sha256": "e11d70fb6ce0521b9238b6acdcc75fd0f5d886abd83cd49cd31ace52948c3387"
+    },
+    "/root/projects/bald/scripts/test-bench-wasm-scorecard.py": {
+      "bytes": 13272,
+      "sha256": "a6400627b50b3d879b691fa3037855cc68b9f6daa3e6c54b541bc05df67bb25b"
+    },
+    "/root/projects/bald/scripts/test-bench-windows-apps.py": {
+      "bytes": 13436,
+      "sha256": "c4ef28ed4db520bfe24699b65562768a10f022106899721b1bac81f2f34b04a4"
+    },
+    "/root/projects/bald/scripts/test-pgo-retain-unchanged.py": {
+      "bytes": 3399,
+      "sha256": "f9575abdf0f17b4d8db60ad8015b6f37b9cf178765ada5f01770b5cf2575be00"
+    },
+    "/root/projects/bald/scripts/test-pgo-source-key.py": {
+      "bytes": 3116,
+      "sha256": "868b5f9634feb331a2c2fc94821876248623ced69e1c7814ad7b50d9b018b583"
+    },
+    "/root/projects/bald/scripts/test-route-capture-compiler.py": {
+      "bytes": 3983,
+      "sha256": "4d70293142ec3e843962a74f4707c130841da7cd81a41923911681bf795368d5"
+    },
+    "/root/projects/bald/scripts/test-route-prevalence.py": {
+      "bytes": 4642,
+      "sha256": "067ce80359e679f0468f0add8635252256bbaff82131afd942e829876cd2d8c3"
+    },
+    "/root/projects/bald/scripts/test-route-production-sweep.py": {
+      "bytes": 6458,
+      "sha256": "59c5e3a879d8a4dd397421ab66387b682a4898bf259ea0201a1ab0498c550aad"
+    },
+    "/root/projects/bald/scripts/test-route-replay-compiler.py": {
+      "bytes": 1018,
+      "sha256": "5ccc1d8532cfac9f6ac28bc8249bf04025326fb80a36319e9cb120a3273d4af7"
+    },
+    "/root/projects/bald/scripts/test-wasm-applications.py": {
+      "bytes": 16869,
+      "sha256": "4f255155eb7972b265e46e250cd8f95966efdd74303770f6522391bf0c7ee25b"
+    },
+    "/root/projects/bald/scripts/test-wasm-dylink-tls.py": {
+      "bytes": 3833,
+      "sha256": "6b0e8fc7d7ca8941894100f72b8c4328dc8446808f7104d9cb8b664bd90ccdb8"
+    },
+    "/root/projects/bald/scripts/test-wasm-dylink.py": {
+      "bytes": 8631,
+      "sha256": "ccf3c2b43a2becf975769fdd0d08e57e099bd17ec2dc37f991fbfaa5225ad203"
+    },
+    "/root/projects/bald/scripts/test-wasm-emscripten.py": {
+      "bytes": 10542,
+      "sha256": "052938c689f891a4e623c7b37e79536b71b4436070f8948cd1d8301a229a2ed2"
+    },
+    "/root/projects/bald/scripts/test-wasm-gc.py": {
+      "bytes": 57967,
+      "sha256": "13fb655c204163f92847a22c527b320f10bab392a3fc3c9d2980ce7a61ba97e0"
+    },
+    "/root/projects/bald/scripts/test-wasm-malformed.py": {
+      "bytes": 10612,
+      "sha256": "7374c4d8e90ec225f77fb3ebbb5afba783fcfe7834c2124141231fd663232090"
+    },
+    "/root/projects/bald/scripts/test-wasm-measure.py": {
+      "bytes": 3488,
+      "sha256": "50318290f42f379cf554e9e0f4d03f4d1cb4b9eea097c412b83d70f1f5a85afc"
+    },
+    "/root/projects/bald/scripts/test-wasm-package-hosts.py": {
+      "bytes": 4105,
+      "sha256": "5c4690d4443777c1e8e3a77bb7b32f6e535776f6c7162156e752fa278efda412"
+    },
+    "/root/projects/bald/scripts/test-wasm-package-isolated.py": {
+      "bytes": 11086,
+      "sha256": "91ecf15826ff25125a847c9234e31e181672a14ce8d8921563bd76a3126a40df"
+    },
+    "/root/projects/bald/scripts/test-wasm-package.py": {
+      "bytes": 17985,
+      "sha256": "299ae67f093a362cac4cd4937b283be5f1a6db3c279a63e9161f05111abd645a"
+    },
+    "/root/projects/bald/scripts/test-wasm-partial-driver.py": {
+      "bytes": 2338,
+      "sha256": "6d4faedce9702b165df767fcb0808850f6d65bde2a1a667c2675579e5cdc36a0"
+    },
+    "/root/projects/bald/scripts/test-wasm-resolution-stress.py": {
+      "bytes": 8673,
+      "sha256": "80d5ab8440c2b0d48868b4b098b84978adea71cc34c651965c14d290bdb25135"
+    },
+    "/root/projects/bald/scripts/test-wasm-rust-application.py": {
+      "bytes": 7443,
+      "sha256": "6d580eefc32a011bf0c53ae33f2eccc956e49caa0e009a4505dde734be4de498"
+    },
+    "/root/projects/bald/scripts/test-wasm-sdk-source.py": {
+      "bytes": 11759,
+      "sha256": "9354625410a381be9ec3f26e0c86fd5f3ead8c38377724a0ede0f0d369f3218c"
+    },
+    "/root/projects/bald/scripts/test-wasm-size-report.py": {
+      "bytes": 2738,
+      "sha256": "f2e9c77095c2f713759e7b8488409564b14aaa50e2f7bb045d39bf45ceed79fd"
+    },
+    "/root/projects/bald/scripts/test-wasm-sqlite.py": {
+      "bytes": 5288,
+      "sha256": "8a87f5c6dbc688bd2a3f0a55370c3d54f481765e522c77144db56a56d9441f22"
+    },
+    "/root/projects/bald/scripts/test-wasm-startup-path.py": {
+      "bytes": 3771,
+      "sha256": "5cd4837a050380a15e46249f763ef1d2baa835a0c9a441bf5cc8093452079e95"
+    },
+    "/root/projects/bald/scripts/test-wasm-toolchains.py": {
+      "bytes": 3784,
+      "sha256": "a5cba50cea98369cfd07b4117703a3785d9f9d312b9c6b465721df6c2a89da44"
+    },
+    "/root/projects/bald/scripts/test-wasm-wine.py": {
+      "bytes": 6960,
+      "sha256": "47403e956897abca655e345efc433fa1e453fbd48bd9aba8e10701d6eedc43ce"
+    },
+    "/root/projects/bald/scripts/test-wasm.py": {
+      "bytes": 228252,
+      "sha256": "925efcdb587c82d5ae658cac7b6477b0526953302225849a915b05298f39882d"
+    },
+    "/root/projects/bald/scripts/validate-archive-route.py": {
+      "bytes": 9818,
+      "sha256": "307577796a31ea571e155dd1750c7baa980c9512ed0563349db01795f794839f"
+    },
+    "/root/projects/bald/scripts/validate-tiny-command-route.py": {
+      "bytes": 10090,
+      "sha256": "d7bbcdda0ca3e23321919c7cd3c4970fc2779d346088cec6e6ba5acabc06675a"
+    },
+    "/root/projects/bald/scripts/wasm-backlog-corpus.py": {
+      "bytes": 7229,
+      "sha256": "2d517bafbfbc30049a99fda7c197c617433cd5c16f246b6534ba059d80948f9f"
+    },
+    "/root/projects/bald/scripts/wasm-backlog-lto.py": {
+      "bytes": 5144,
+      "sha256": "b2ddc2bf192c5d756ff9732b498f9298b30db1083364765f9d342fd2a38fa941"
+    },
+    "/root/projects/bald/scripts/wasm-emscripten-measure.py": {
+      "bytes": 4320,
+      "sha256": "c18ac51b7489c37a42c01b791622e9119132808fb610e5d2828477b25c845acd"
+    },
+    "/root/projects/bald/scripts/wasm-index-corpus.py": {
+      "bytes": 3934,
+      "sha256": "9b1784c6f547f6ce58f13e9a6751cbf5b264dde70ef997e79d4293ca05a8505a"
+    },
+    "/root/projects/bald/scripts/wasm-lto-archive-corpus.py": {
+      "bytes": 1415,
+      "sha256": "22c8e918820557a68bfae51a42841117066a1400e857a6b05422a7330cd74f6c"
+    },
+    "/root/projects/bald/scripts/wasm-partial-driver.py": {
+      "bytes": 3315,
+      "sha256": "33f7a3df0dc6527524b6b1e8cc0de89baf65e73642d0b69f3969bf760a55f6a5"
+    },
+    "/root/projects/bald/scripts/wasm-perf-gate.py": {
+      "bytes": 1112,
+      "sha256": "0e7b0387123b391c096416fe5b6c360486011a5494b0680c1178e60232a9761c"
+    },
+    "/root/projects/bald/scripts/wasm-section-diff.py": {
+      "bytes": 2329,
+      "sha256": "463d466381ba360fa20e2eeebd641eccbc6b979bbaedf1bad45ecf8a80c186f5"
+    },
+    "/root/projects/bald/scripts/wasm_benchmark_suite.py": {
+      "bytes": 2553,
+      "sha256": "652ab7dac6bd55f6279c3581def701f4af41651cc93a75699b0c59db31f60449"
+    },
+    "/root/projects/bald/scripts/wasm_measure.py": {
+      "bytes": 4872,
+      "sha256": "7dbcb30db9d16b81379d2e890ea13d56e5b4ca3dea967f7d0ea0464268a5626e"
+    },
+    "/root/projects/bald/scripts/wasm_package.py": {
+      "bytes": 5143,
+      "sha256": "2e658aeb2a0a53e03fa73e61c53fe38ab26fea0e192eb4b04dec1ad2dd805415"
+    },
+    "/root/projects/bald/scripts/windows_app_common.py": {
+      "bytes": 5157,
+      "sha256": "0201c6ed98a387951e4c4ba29c55a4b86963b1795198474eda3d2e08a933bfab"
+    },
+    "/tmp/bald-many-core-2026-09-16/wasm-manifest.json": {
+      "bytes": 885563,
+      "sha256": "4c4bd403d399b9ab9b7dec9d4c5195e38a337e0a6248901326f88580fccd12f0"
+    }
+  }
+}
