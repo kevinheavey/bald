@@ -1,0 +1,18 @@
+{
+  "status": "passed",
+  "files": 219,
+  "archive_bytes": 11133274,
+  "archive_sha256": "e87377bf384b7059975e364b23b76b6897142725ca48f1aa58e807e0c1856a18",
+  "parts": [
+    {
+      "file": "records.tar.gz.part001",
+      "bytes": 9437184,
+      "sha256": "dfea0f4a57008dc1b79ddb73f6ea32882e88db2f2b34b21af7805ce6bf6735b5"
+    },
+    {
+      "file": "records.tar.gz.part002",
+      "bytes": 1696090,
+      "sha256": "80f25fd3554eee86ff3bf517799407caa98513bbf5fe9b6de028d02b43f3c8aa"
+    }
+  ]
+}

@@ -1,0 +1,154 @@
+[
+  {
+    "case": "core-data-16mib",
+    "threads": 1,
+    "competitor": "before",
+    "classification": "loss",
+    "primary": {
+      "case": "core-data-16mib",
+      "threads": 1,
+      "competitor": "before",
+      "reference_over_competitor": 1.0140034595159142,
+      "ci95": [
+        1.0037992768045547,
+        1.0254901274529098
+      ],
+      "classification": "loss",
+      "reference_ms": 15.784777,
+      "competitor_ms": 15.5727525,
+      "instruction_ratio": 0.9961431128234967,
+      "output_size_ratio": 1.0
+    },
+    "confirmation": {
+      "case": "core-data-16mib",
+      "threads": 1,
+      "competitor": "before",
+      "reference_over_competitor": 1.0102109379222528,
+      "ci95": [
+        1.0057921030817785,
+        1.0291743912923677
+      ],
+      "classification": "loss",
+      "reference_ms": 15.850432999999997,
+      "competitor_ms": 15.5668345,
+      "instruction_ratio": 0.9960273215810356,
+      "output_size_ratio": 1.0
+    },
+    "configuration": "t1",
+    "policy": "matched-physical"
+  },
+  {
+    "case": "rust-collections",
+    "threads": 1,
+    "competitor": "before",
+    "classification": "loss",
+    "primary": {
+      "case": "rust-collections",
+      "threads": 1,
+      "competitor": "before",
+      "reference_over_competitor": 1.0305840869614569,
+      "ci95": [
+        1.0090475884688996,
+        1.0676459431834304
+      ],
+      "classification": "loss",
+      "reference_ms": 5.078276,
+      "competitor_ms": 4.8660025000000005,
+      "instruction_ratio": 0.9926517202251735,
+      "output_size_ratio": 1.0
+    },
+    "confirmation": {
+      "case": "rust-collections",
+      "threads": 1,
+      "competitor": "before",
+      "reference_over_competitor": 1.0133081965197808,
+      "ci95": [
+        1.0011904207370943,
+        1.0419865411748312
+      ],
+      "classification": "loss",
+      "reference_ms": 5.084690500000001,
+      "competitor_ms": 4.982876,
+      "instruction_ratio": 0.9926481544251052,
+      "output_size_ratio": 1.0
+    },
+    "configuration": "t1",
+    "policy": "matched-physical"
+  },
+  {
+    "case": "large-code-below",
+    "threads": 32,
+    "competitor": "before",
+    "classification": "loss",
+    "primary": {
+      "case": "large-code-below",
+      "threads": 32,
+      "competitor": "before",
+      "reference_over_competitor": 1.0559026061833092,
+      "ci95": [
+        1.0004197750611423,
+        1.0668450466443002
+      ],
+      "classification": "loss",
+      "reference_ms": 18.8389735,
+      "competitor_ms": 18.226502999999997,
+      "instruction_ratio": 0.998385635471917,
+      "output_size_ratio": 1.0
+    },
+    "confirmation": {
+      "case": "large-code-below",
+      "threads": 32,
+      "competitor": "before",
+      "reference_over_competitor": 1.0340153213515695,
+      "ci95": [
+        1.0006341810333976,
+        1.0871381396397632
+      ],
+      "classification": "loss",
+      "reference_ms": 19.5633245,
+      "competitor_ms": 18.816104,
+      "instruction_ratio": 0.996859543818134,
+      "output_size_ratio": 1.0
+    },
+    "configuration": "t32",
+    "policy": "matched-physical"
+  },
+  {
+    "case": "mostly-dead",
+    "threads": 48,
+    "competitor": "before",
+    "classification": "loss",
+    "primary": {
+      "case": "mostly-dead",
+      "threads": 48,
+      "competitor": "before",
+      "reference_over_competitor": 1.0794726141165507,
+      "ci95": [
+        1.045178573197633,
+        1.1248045082474165
+      ],
+      "classification": "loss",
+      "reference_ms": 10.492157500000001,
+      "competitor_ms": 9.683113,
+      "instruction_ratio": 0.7326383777358206,
+      "output_size_ratio": 1.0
+    },
+    "confirmation": {
+      "case": "mostly-dead",
+      "threads": 48,
+      "competitor": "before",
+      "reference_over_competitor": 1.050579056431737,
+      "ci95": [
+        1.0131043255389118,
+        1.0805456217165155
+      ],
+      "classification": "loss",
+      "reference_ms": 10.377439500000001,
+      "competitor_ms": 9.9657275,
+      "instruction_ratio": 0.6948354469082775,
+      "output_size_ratio": 1.0
+    },
+    "configuration": "t48",
+    "policy": "matched-physical"
+  }
+]
