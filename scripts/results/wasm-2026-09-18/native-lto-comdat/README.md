@@ -18,8 +18,8 @@ collisions matter because an additional native `largest` contribution changes
 how even IR `any` groups must be selected.
 
 Multi-input native COMDAT links now require the matching helper, including pure
-full and pure ThinLTO links. ABI v5 replaces the unsupported-selection/status-78
-fallback. Rebuild older helpers. Native codegen also now uses the target's default
+full and pure ThinLTO links. The unsupported-selection/status-78 fallback has
+been removed. Native codegen also now uses the target's default
 relocation model unless PIC is requested; forcing static addressing broke x64
 COFF references above 4 GiB.
 
