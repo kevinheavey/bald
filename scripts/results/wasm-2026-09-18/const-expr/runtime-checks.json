@@ -1,0 +1,42 @@
+[
+  {
+    "case": "wasi-zlib-auto",
+    "checks": 1,
+    "status": "passed"
+  },
+  {
+    "case": "wasi-zlib-1",
+    "checks": 1,
+    "status": "passed"
+  },
+  {
+    "case": "rust-pulldown-cmark-auto",
+    "checks": 4,
+    "status": "passed"
+  },
+  {
+    "case": "rust-pulldown-cmark-1",
+    "checks": 4,
+    "status": "passed"
+  },
+  {
+    "case": "rust-ripgrep-auto",
+    "checks": 3,
+    "status": "passed"
+  },
+  {
+    "case": "rust-ripgrep-1",
+    "checks": 3,
+    "status": "passed"
+  },
+  {
+    "case": "app-emscripten-json-32-native-auto",
+    "checks": 1,
+    "status": "passed"
+  },
+  {
+    "case": "app-emscripten-json-32-native-1",
+    "checks": 1,
+    "status": "passed"
+  }
+]
