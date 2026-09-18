@@ -1,0 +1,379 @@
+{
+  "basis": "Manual source-slice review envelope; not a compilable extraction or a call-graph proof. Includes some unused code and excludes integration work.",
+  "groups": {
+    "binary_reading_and_support": {
+      "files": [
+        {
+          "file": "third-party/wasmparser/src/binary_reader.rs",
+          "sha256": "844d1157fd21017e2d835b425d8319b5b7f1f369abc97bf74f170b4a39cfcce0",
+          "inclusive_ranges": [
+            [
+              1,
+              795
+            ],
+            [
+              1937,
+              2035
+            ]
+          ],
+          "physical_lines": 894,
+          "nonblank_noncomment_lines": 591
+        },
+        {
+          "file": "third-party/wasmparser/src/readers.rs",
+          "sha256": "1337985a9e684045e23b251e37a1c8142d8154a00e4ab884006d18051109377a",
+          "inclusive_ranges": [
+            [
+              1,
+              330
+            ]
+          ],
+          "physical_lines": 330,
+          "nonblank_noncomment_lines": 221
+        },
+        {
+          "file": "third-party/wasmparser/src/error.rs",
+          "sha256": "2b663d456756a2f58a28d1f2b0ab0822ed009695cc46ae74bff7d0c0ef1d5fa1",
+          "inclusive_ranges": [
+            [
+              1,
+              134
+            ]
+          ],
+          "physical_lines": 134,
+          "nonblank_noncomment_lines": 99
+        },
+        {
+          "file": "third-party/wasmparser/src/limits.rs",
+          "sha256": "0c29dd581d2afa4d3655f51ddfa16286a43b29e9f0f07acfb57edb06f5f81d04",
+          "inclusive_ranges": [
+            [
+              1,
+              94
+            ]
+          ],
+          "physical_lines": 94,
+          "nonblank_noncomment_lines": 62
+        },
+        {
+          "file": "third-party/wasmparser/src/offsets.rs",
+          "sha256": "1d844b7b7064baff0fc5981a422f7eefc1e2f350567673fa52b14af30f243086",
+          "inclusive_ranges": [
+            [
+              1,
+              58
+            ]
+          ],
+          "physical_lines": 58,
+          "nonblank_noncomment_lines": 20
+        },
+        {
+          "file": "third-party/wasmparser/src/features.rs",
+          "sha256": "471408f0c18e378aaad91d16134b98ad70bf7d741886e70bdcc3bbf78f0d8180",
+          "inclusive_ranges": [
+            [
+              1,
+              488
+            ]
+          ],
+          "physical_lines": 488,
+          "nonblank_noncomment_lines": 228
+        }
+      ],
+      "physical_lines": 1998,
+      "nonblank_noncomment_lines": 1221
+    },
+    "instruction_decoding": {
+      "files": [
+        {
+          "file": "third-party/wasmparser/src/binary_reader.rs",
+          "sha256": "844d1157fd21017e2d835b425d8319b5b7f1f369abc97bf74f170b4a39cfcce0",
+          "inclusive_ranges": [
+            [
+              796,
+              1936
+            ]
+          ],
+          "physical_lines": 1141,
+          "nonblank_noncomment_lines": 1099
+        },
+        {
+          "file": "third-party/wasmparser/src/lib.rs",
+          "sha256": "1a79a9e372eab1c27417b47458725edabcaacfe9e92a5b718e663e6ca5ab5fdb",
+          "inclusive_ranges": [
+            [
+              1,
+              1296
+            ]
+          ],
+          "physical_lines": 1296,
+          "nonblank_noncomment_lines": 821
+        },
+        {
+          "file": "third-party/wasmparser/src/readers/core/operators.rs",
+          "sha256": "5e033fb8ec9ec2122b4ba25267b9b6376ee359b2548b411a7779012807df87f2",
+          "inclusive_ranges": [
+            [
+              1,
+              1117
+            ]
+          ],
+          "physical_lines": 1117,
+          "nonblank_noncomment_lines": 653
+        },
+        {
+          "file": "third-party/wasmparser/src/readers/core/code.rs",
+          "sha256": "cdff052a32f80010abde6967325f89c6a69325c8b36831fffc9af711a1f2e2cb",
+          "inclusive_ranges": [
+            [
+              1,
+              177
+            ]
+          ],
+          "physical_lines": 177,
+          "nonblank_noncomment_lines": 121
+        },
+        {
+          "file": "third-party/wasmparser/src/readers/core/init.rs",
+          "sha256": "53831f0d4b9e6c4de65816363787b863ce49850b32a821bd4b3891889b2e3ba6",
+          "inclusive_ranges": [
+            [
+              1,
+              70
+            ]
+          ],
+          "physical_lines": 70,
+          "nonblank_noncomment_lines": 42
+        }
+      ],
+      "physical_lines": 3801,
+      "nonblank_noncomment_lines": 2736
+    },
+    "section_framing_and_interfaces": {
+      "files": [
+        {
+          "file": "third-party/wasmparser/src/parser.rs",
+          "sha256": "68496d194c139889fadbca594c7aafe13e70f614b8da5d40434c7631081067ca",
+          "inclusive_ranges": [
+            [
+              1,
+              1380
+            ]
+          ],
+          "physical_lines": 1380,
+          "nonblank_noncomment_lines": 738
+        },
+        {
+          "file": "third-party/wasmparser/src/readers/core/custom.rs",
+          "sha256": "ed2aa56d193eeada3fb4a1e8537f2529982723ce0f33436eff3ea09b860ae6b4",
+          "inclusive_ranges": [
+            [
+              1,
+              47
+            ]
+          ],
+          "physical_lines": 47,
+          "nonblank_noncomment_lines": 28
+        },
+        {
+          "file": "third-party/wasmparser/src/readers/core/imports.rs",
+          "sha256": "a6b46d276a4cbc53e5a205ef0cc924fc6c9933aed3515a2110129ab783b063b9",
+          "inclusive_ranges": [
+            [
+              1,
+              307
+            ]
+          ],
+          "physical_lines": 307,
+          "nonblank_noncomment_lines": 233
+        },
+        {
+          "file": "third-party/wasmparser/src/readers/core/exports.rs",
+          "sha256": "dd13793edf9edcbb857288c5adb273a8231ead5dbad2e39d0f9abd23ed189151",
+          "inclusive_ranges": [
+            [
+              1,
+              75
+            ]
+          ],
+          "physical_lines": 75,
+          "nonblank_noncomment_lines": 41
+        },
+        {
+          "file": "third-party/wasmparser/src/readers/core/functions.rs",
+          "sha256": "b5bbc7f7b7a429187376f63c695a9f1cbf92e515dba840ac876fa60f7290da34",
+          "inclusive_ranges": [
+            [
+              1,
+              17
+            ]
+          ],
+          "physical_lines": 17,
+          "nonblank_noncomment_lines": 1
+        },
+        {
+          "file": "third-party/wasmparser/src/readers/core/globals.rs",
+          "sha256": "19ea22f5c4ae3c1d6d4c62dbd163c503f05117210fa4b029094a1927e2c30b7a",
+          "inclusive_ranges": [
+            [
+              1,
+              51
+            ]
+          ],
+          "physical_lines": 51,
+          "nonblank_noncomment_lines": 28
+        },
+        {
+          "file": "third-party/wasmparser/src/readers/core/memories.rs",
+          "sha256": "a36d626d167569ee28feddbbfacd5d4211834bb2c8c3c522251a28ca15d229c0",
+          "inclusive_ranges": [
+            [
+              1,
+              61
+            ]
+          ],
+          "physical_lines": 61,
+          "nonblank_noncomment_lines": 40
+        },
+        {
+          "file": "third-party/wasmparser/src/readers/core/tables.rs",
+          "sha256": "a0b3676cdd7c8a5f56ba7fcc0e5c0b3079755dc932e00caf5c37af176288d602",
+          "inclusive_ranges": [
+            [
+              1,
+              96
+            ]
+          ],
+          "physical_lines": 96,
+          "nonblank_noncomment_lines": 64
+        },
+        {
+          "file": "third-party/wasmparser/src/readers/core/tags.rs",
+          "sha256": "c1dcfeb973195da9708549bcc2df4dd8ff282fe802c15a603bebc8a856f70949",
+          "inclusive_ranges": [
+            [
+              1,
+              32
+            ]
+          ],
+          "physical_lines": 32,
+          "nonblank_noncomment_lines": 14
+        },
+        {
+          "file": "third-party/wasmparser/src/readers/core/data.rs",
+          "sha256": "7cb8faa913ecbc0af1d9eb6ea8f791c1380aba26e5d5f263e34caf3b183595bd",
+          "inclusive_ranges": [
+            [
+              1,
+              94
+            ]
+          ],
+          "physical_lines": 94,
+          "nonblank_noncomment_lines": 50
+        },
+        {
+          "file": "third-party/wasmparser/src/readers/core/elements.rs",
+          "sha256": "8fb6ee921eabd28a7e358e85a5ae40694ffeb5477b7431969eb63e39583d4ddc",
+          "inclusive_ranges": [
+            [
+              1,
+              153
+            ]
+          ],
+          "physical_lines": 153,
+          "nonblank_noncomment_lines": 103
+        }
+      ],
+      "physical_lines": 2313,
+      "nonblank_noncomment_lines": 1340
+    },
+    "type_representation_and_decoding": {
+      "files": [
+        {
+          "file": "third-party/wasmparser/src/readers/core/types.rs",
+          "sha256": "2030ee9cbc3704f1396cac8ccdc5627827bb85328f26d35196160f32b9d1e8ed",
+          "inclusive_ranges": [
+            [
+              1,
+              2266
+            ]
+          ],
+          "physical_lines": 2266,
+          "nonblank_noncomment_lines": 1520
+        }
+      ],
+      "physical_lines": 2266,
+      "nonblank_noncomment_lines": 1520
+    },
+    "recursive_type_checks": {
+      "files": [
+        {
+          "file": "third-party/wasmparser/src/validator/core/canonical.rs",
+          "sha256": "b0f33e40ed43e7560b415d514b084b408c64578e26abfb9a8c6a023086ca765a",
+          "inclusive_ranges": [
+            [
+              1,
+              170
+            ],
+            [
+              286,
+              549
+            ]
+          ],
+          "physical_lines": 434,
+          "nonblank_noncomment_lines": 308
+        },
+        {
+          "file": "third-party/wasmparser/src/validator/types.rs",
+          "sha256": "1fbc7aeab227627f4892d84e916e118ea5bf8a2fbcb89d3b71c5d0f86055fc93",
+          "inclusive_ranges": [
+            [
+              1,
+              289
+            ],
+            [
+              714,
+              1364
+            ]
+          ],
+          "physical_lines": 940,
+          "nonblank_noncomment_lines": 626
+        },
+        {
+          "file": "third-party/wasmparser/src/readers/core/types/matches.rs",
+          "sha256": "0df58b38f94f3281b91d1edbb568b9b1d3484ea717fcbc8e353459447ded2d13",
+          "inclusive_ranges": [
+            [
+              1,
+              321
+            ]
+          ],
+          "physical_lines": 321,
+          "nonblank_noncomment_lines": 213
+        },
+        {
+          "file": "third-party/wasmparser/src/validator/core.rs",
+          "sha256": "5e7d6d1f76dc5ccc5d9512178dc82aa639a943f4075270295b7c7eb3993e6196",
+          "inclusive_ranges": [
+            [
+              511,
+              529
+            ],
+            [
+              1006,
+              1026
+            ]
+          ],
+          "physical_lines": 40,
+          "nonblank_noncomment_lines": 35
+        }
+      ],
+      "physical_lines": 1735,
+      "nonblank_noncomment_lines": 1182
+    }
+  },
+  "total": {
+    "physical_lines": 12113,
+    "nonblank_noncomment_lines": 7999
+  }
+}
