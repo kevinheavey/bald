@@ -1,5 +1,8 @@
 # Runtime optimization audit
 
+Historical findings, now addressed by [the implementation and regressions](../runtime-optimization-fixes/README.md).
+The reproduction script targets the audited commit below.
+
 Audited commit `9004b2df`; LLVM 18.1.3, Linux host, x64 COFF and wasm32 outputs.
 This audit changes no compiler/linker behavior. Four optimization losses were
 confirmed; the first two affect the native helper itself, not just legacy paths.
