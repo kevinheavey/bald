@@ -1,5 +1,8 @@
 # Native LTO COMDAT selection
 
+The per-input final-codegen approach described here was superseded by
+[selection before combined LTO](../native-lto-selection/README.md).
+
 The shared helper now preserves non-`any` COMDAT contributions until Bald's
 existing COFF selector can compare generated sections. This covers `samesize`,
 `exactmatch`, `largest`, and `nodeduplicate` (LLVM lowers the latter to COFF
