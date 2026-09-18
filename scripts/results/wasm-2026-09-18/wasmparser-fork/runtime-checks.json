@@ -1,0 +1,50 @@
+[
+  {
+    "case": "wasi-zlib-auto",
+    "output": "/tmp/bald-wasmparser-stack/measurement-final/wasi-zlib-auto/after/out.wasm",
+    "sha256": "40d44dd6ab1f7163c0d2399b7964299ed75857b743113bd4d98ea95436935d0d",
+    "checks": 1
+  },
+  {
+    "case": "wasi-zlib-1",
+    "output": "/tmp/bald-wasmparser-stack/measurement-final/wasi-zlib-1/after/out.wasm",
+    "sha256": "40d44dd6ab1f7163c0d2399b7964299ed75857b743113bd4d98ea95436935d0d",
+    "checks": 1
+  },
+  {
+    "case": "rust-pulldown-cmark-auto",
+    "output": "/tmp/bald-wasmparser-stack/measurement-final/rust-pulldown-cmark-auto/after/out.wasm",
+    "sha256": "b5348b55980fa1fc084a4283b7fb589b3e27659b53745894b63a71d69e061706",
+    "checks": 4
+  },
+  {
+    "case": "rust-pulldown-cmark-1",
+    "output": "/tmp/bald-wasmparser-stack/measurement-final/rust-pulldown-cmark-1/after/out.wasm",
+    "sha256": "b5348b55980fa1fc084a4283b7fb589b3e27659b53745894b63a71d69e061706",
+    "checks": 4
+  },
+  {
+    "case": "rust-ripgrep-auto",
+    "output": "/tmp/bald-wasmparser-stack/measurement-final/rust-ripgrep-auto/after/out.wasm",
+    "sha256": "04238b71c80ef44053fcb278d480407b800873e4ee9b5671b932707da8f3cf99",
+    "checks": 3
+  },
+  {
+    "case": "rust-ripgrep-1",
+    "output": "/tmp/bald-wasmparser-stack/measurement-final/rust-ripgrep-1/after/out.wasm",
+    "sha256": "04238b71c80ef44053fcb278d480407b800873e4ee9b5671b932707da8f3cf99",
+    "checks": 3
+  },
+  {
+    "case": "app-emscripten-json-32-native-auto",
+    "output": "/tmp/bald-wasmparser-stack/measurement-final/app-emscripten-json-32-native-auto/after/out.wasm",
+    "sha256": "8ffa9cb3dc1bb9e9c0269f87a6a9a23726a0139021c4d829a575385659f8bd74",
+    "checks": 1
+  },
+  {
+    "case": "app-emscripten-json-32-native-1",
+    "output": "/tmp/bald-wasmparser-stack/measurement-final/app-emscripten-json-32-native-1/after/out.wasm",
+    "sha256": "8ffa9cb3dc1bb9e9c0269f87a6a9a23726a0139021c4d829a575385659f8bd74",
+    "checks": 1
+  }
+]

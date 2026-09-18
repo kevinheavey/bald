@@ -1,0 +1,626 @@
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -53,18 +53,18 @@
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "6c8bdeb6047d8983be085bab0ba1472e6dc604e7041dbf6fcd5e71523014fae9"
+ dependencies = [
+- "windows-sys",
++ "windows-sys 0.59.0",
+ ]
+ 
+ [[package]]
+ name = "anstyle-wincon"
+-version = "3.0.9"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "403f75924867bb1033c59fbf0797484329750cfbe3c4325cd33127941fabc882"
++version = "3.0.10"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "3e0633414522a32ffaac8ac6cc8f748e090c5717661fddeea04219e2344f5f2a"
+ dependencies = [
+  "anstyle",
+  "once_cell_polyfill",
+- "windows-sys",
++ "windows-sys 0.60.2",
+ ]
+ 
+ [[package]]
+@@ -84,6 +84,12 @@
+ version = "2.11.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "843867be96c8daad0d758b57df9392b6d8d271134fce549de6ce169ff98a92af"
++
++[[package]]
++name = "bumpalo"
++version = "3.20.3"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "72f5acc6cb2ba439de613abc23857ec3d78374d8ed5ac84e9d11336e87da8649"
+ 
+ [[package]]
+ name = "cast"
+@@ -337,6 +343,12 @@
+ ]
+ 
+ [[package]]
++name = "leb128fmt"
++version = "0.1.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "09edd9e8b54e49e587e4f6295a7d29c3ea94d469cb40ab8ca70b288248a81db2"
++
++[[package]]
+ name = "log"
+ version = "0.4.29"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -543,6 +555,12 @@
+ checksum = "e6e4313cd5fcd3dad5cafa179702e2b244f760991f45397d14d4ebf38247da75"
+ 
+ [[package]]
++name = "unicode-width"
++version = "0.2.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "b4ac048d71ede7ee76d585517add45da530660ef4390e49b098733c6e897f254"
++
++[[package]]
+ name = "utf8parse"
+ version = "0.2.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -556,6 +574,16 @@
+ dependencies = [
+  "same-file",
+  "winapi-util",
++]
++
++[[package]]
++name = "wasm-encoder"
++version = "0.258.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "e974fe6821a8cf64575d51ea2194e2c8f77e7b66e9afe7419ce8a97f9ee0d251"
++dependencies = [
++ "leb128fmt",
++ "wasmparser 0.258.0 (registry+https://github.com/rust-lang/crates.io-index)",
+ ]
+ 
+ [[package]]
+@@ -573,16 +601,58 @@
+  "rayon",
+  "semver",
+  "serde",
++ "wasm-encoder",
++ "wast",
++ "wat",
++]
++
++[[package]]
++name = "wasmparser"
++version = "0.258.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "d9a61719f93a87b16d325921e251800c4833f8fab50fa21c7de73aed50086313"
++dependencies = [
++ "bitflags",
++ "indexmap",
++ "semver",
++]
++
++[[package]]
++name = "wast"
++version = "258.0.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "97f7defc7ecca8b19ac7f824598eadd0c53985ee00c74060d65051e9da5b58a1"
++dependencies = [
++ "bumpalo",
++ "leb128fmt",
++ "memchr",
++ "unicode-width",
++ "wasm-encoder",
++]
++
++[[package]]
++name = "wat"
++version = "1.258.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "7555c008cca87f2ac58d9f83ccda7e7b44611093ce28eb28f052e7c78024b9bf"
++dependencies = [
++ "wast",
+ ]
+ 
+ [[package]]
+ name = "winapi-util"
+-version = "0.1.9"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "cf221c93e13a30d793f7645a0e7762c55d169dbb0a49671918a2319d289b10bb"
+-dependencies = [
+- "windows-sys",
+-]
++version = "0.1.11"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
++dependencies = [
++ "windows-sys 0.59.0",
++]
++
++[[package]]
++name = "windows-link"
++version = "0.2.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5"
+ 
+ [[package]]
+ name = "windows-sys"
+@@ -590,7 +660,16 @@
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "1e38bc4d79ed67fd075bcc251a1c39b32a1776bbe92e5bef1f0bf1f8c531853b"
+ dependencies = [
+- "windows-targets",
++ "windows-targets 0.52.6",
++]
++
++[[package]]
++name = "windows-sys"
++version = "0.60.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "f2f500e4d28234f72040990ec9d39e3a6b950f9f22d3dba18416c35882612bcb"
++dependencies = [
++ "windows-targets 0.53.5",
+ ]
+ 
+ [[package]]
+@@ -599,14 +678,31 @@
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "9b724f72796e036ab90c1021d4780d4d3d648aca59e491e6b98e725b84e99973"
+ dependencies = [
+- "windows_aarch64_gnullvm",
+- "windows_aarch64_msvc",
+- "windows_i686_gnu",
+- "windows_i686_gnullvm",
+- "windows_i686_msvc",
+- "windows_x86_64_gnu",
+- "windows_x86_64_gnullvm",
+- "windows_x86_64_msvc",
++ "windows_aarch64_gnullvm 0.52.6",
++ "windows_aarch64_msvc 0.52.6",
++ "windows_i686_gnu 0.52.6",
++ "windows_i686_gnullvm 0.52.6",
++ "windows_i686_msvc 0.52.6",
++ "windows_x86_64_gnu 0.52.6",
++ "windows_x86_64_gnullvm 0.52.6",
++ "windows_x86_64_msvc 0.52.6",
++]
++
++[[package]]
++name = "windows-targets"
++version = "0.53.5"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "4945f9f551b88e0d65f3db0bc25c33b8acea4d9e41163edf90dcd0b19f9069f3"
++dependencies = [
++ "windows-link",
++ "windows_aarch64_gnullvm 0.53.1",
++ "windows_aarch64_msvc 0.53.1",
++ "windows_i686_gnu 0.53.1",
++ "windows_i686_gnullvm 0.53.1",
++ "windows_i686_msvc 0.53.1",
++ "windows_x86_64_gnu 0.53.1",
++ "windows_x86_64_gnullvm 0.53.1",
++ "windows_x86_64_msvc 0.53.1",
+ ]
+ 
+ [[package]]
+@@ -616,48 +712,96 @@
+ checksum = "32a4622180e7a0ec044bb555404c800bc9fd9ec262ec147edd5989ccd0c02cd3"
+ 
+ [[package]]
++name = "windows_aarch64_gnullvm"
++version = "0.53.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "a9d8416fa8b42f5c947f8482c43e7d89e73a173cead56d044f6a56104a6d1b53"
++
++[[package]]
+ name = "windows_aarch64_msvc"
+ version = "0.52.6"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "09ec2a7bb152e2252b53fa7803150007879548bc709c039df7627cabbd05d469"
+ 
+ [[package]]
++name = "windows_aarch64_msvc"
++version = "0.53.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "b9d782e804c2f632e395708e99a94275910eb9100b2114651e04744e9b125006"
++
++[[package]]
+ name = "windows_i686_gnu"
+ version = "0.52.6"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "8e9b5ad5ab802e97eb8e295ac6720e509ee4c243f69d781394014ebfe8bbfa0b"
+ 
+ [[package]]
++name = "windows_i686_gnu"
++version = "0.53.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "960e6da069d81e09becb0ca57a65220ddff016ff2d6af6a223cf372a506593a3"
++
++[[package]]
+ name = "windows_i686_gnullvm"
+ version = "0.52.6"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "0eee52d38c090b3caa76c563b86c3a4bd71ef1a819287c19d586d7334ae8ed66"
+ 
+ [[package]]
++name = "windows_i686_gnullvm"
++version = "0.53.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "fa7359d10048f68ab8b09fa71c3daccfb0e9b559aed648a8f95469c27057180c"
++
++[[package]]
+ name = "windows_i686_msvc"
+ version = "0.52.6"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "240948bc05c5e7c6dabba28bf89d89ffce3e303022809e73deaefe4f6ec56c66"
+ 
+ [[package]]
++name = "windows_i686_msvc"
++version = "0.53.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "1e7ac75179f18232fe9c285163565a57ef8d3c89254a30685b57d83a38d326c2"
++
++[[package]]
+ name = "windows_x86_64_gnu"
+ version = "0.52.6"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "147a5c80aabfbf0c7d901cb5895d1de30ef2907eb21fbbab29ca94c5b08b1a78"
+ 
+ [[package]]
++name = "windows_x86_64_gnu"
++version = "0.53.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "9c3842cdd74a865a8066ab39c8a7a473c0778a3f29370b5fd6b4b9aa7df4a499"
++
++[[package]]
+ name = "windows_x86_64_gnullvm"
+ version = "0.52.6"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "24d5b23dc417412679681396f2b49f3de8c1473deb516bd34410872eff51ed0d"
+ 
+ [[package]]
++name = "windows_x86_64_gnullvm"
++version = "0.53.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "0ffa179e2d07eee8ad8f57493436566c7cc30ac536a3379fdf008f47f6bb7ae1"
++
++[[package]]
+ name = "windows_x86_64_msvc"
+ version = "0.52.6"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
+ 
+ [[package]]
++name = "windows_x86_64_msvc"
++version = "0.53.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "d6bbff5f0aada427a1e5a6da5f1f98158182f26556f345ac9e04d36d0ebed650"
++
++[[package]]
+ name = "zmij"
+ version = "1.0.21"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -107,6 +107,16 @@
+ optional = true
+ default-features = false
+ 
++# Restore path-only upstream test dependencies omitted from the registry archive.
++[dev-dependencies.wat]
++version = "=1.258.0"
++
++[dev-dependencies.wast]
++version = "=258.0.0"
++
++[dev-dependencies.wasm-encoder]
++version = "=0.258.0"
++
+ [dev-dependencies.anyhow]
+ version = "1.0.58"
+ default-features = false
+--- a/src/collections/index_map/tests.rs
++++ b/src/collections/index_map/tests.rs
+@@ -42,8 +42,8 @@
+     assert_eq!(map.len(), 0);
+     assert!(map.iter().eq([]));
+     assert!(map.keys().eq([].iter()));
+-    assert!(map.values().eq([].iter()));
+-    assert!(map.values_mut().eq([].iter()));
++    assert!(map.values().eq(core::iter::empty::<&i32>()));
++    assert!(map.values_mut().eq(core::iter::empty::<&i32>()));
+     assert!(map.iter_mut().eq([]));
+     assert!(map.into_iter().eq([]));
+ }
+@@ -92,8 +92,8 @@
+     assert_eq!(map.len(), 0);
+     assert!(map.iter().eq([]));
+     assert!(map.keys().eq([].iter()));
+-    assert!(map.values().eq([].iter()));
+-    assert!(map.values_mut().eq([].iter()));
++    assert!(map.values().eq(core::iter::empty::<&i32>()));
++    assert!(map.values_mut().eq(core::iter::empty::<&i32>()));
+     assert!(map.iter_mut().eq([]));
+     assert!(map.into_iter().eq([]));
+ }
+--- a/src/validator/operators.rs
++++ b/src/validator/operators.rs
+@@ -83,6 +83,8 @@
+ /// Captures the initialization of non-defaultable locals.
+ #[derive(Clone, PartialEq)]
+ struct LocalInits {
++    /// Count all locals without materializing their initialization state until needed.
++    num_locals: usize,
+     /// Records if a local is already initialized.
+     local_inits: Vec<bool>,
+     /// When `local_inits` is modified, the relevant `index` is recorded
+@@ -100,6 +102,7 @@
+ impl Default for LocalInits {
+     fn default() -> Self {
+         Self {
++            num_locals: 0,
+             local_inits: Vec::default(),
+             inits: Vec::default(),
+             first_non_default_local: u32::MAX,
+@@ -110,10 +113,13 @@
+ impl LocalInits {
+     /// Defines new function local parameters.
+     pub fn define_params(&mut self, count: usize) {
+-        let Some(new_len) = self.local_inits.len().checked_add(count) else {
++        let Some(new_len) = self.num_locals.checked_add(count) else {
+             panic!("tried to define too many function locals as parameters: {count}");
+         };
+-        self.local_inits.resize(new_len, true);
++        self.num_locals = new_len;
++        if self.first_non_default_local != u32::MAX {
++            self.local_inits.resize(new_len, true);
++        }
+     }
+ 
+     /// Defines `count` function locals of type `ty`.
+@@ -121,15 +127,19 @@
+         let Ok(count) = usize::try_from(count) else {
+             panic!("tried to define too many function locals: {count}");
+         };
+-        let len = self.local_inits.len();
++        let len = self.num_locals;
+         let Some(new_len) = len.checked_add(count) else {
+             panic!("tried to define too many function locals: {count}");
+         };
+         let is_defaultable = ty.is_defaultable();
+         if !is_defaultable && self.first_non_default_local == u32::MAX {
+             self.first_non_default_local = len as u32;
+-        }
+-        self.local_inits.resize(new_len, is_defaultable);
++            self.local_inits.resize(len, true);
++        }
++        self.num_locals = new_len;
++        if self.first_non_default_local != u32::MAX {
++            self.local_inits.resize(new_len, is_defaultable);
++        }
+     }
+ 
+     /// Returns `true` if the local at `local_index` has not been initialized.
+@@ -172,6 +182,7 @@
+     ///
+     /// After this operation `self` will be empty and ready for reuse.
+     pub fn clear(&mut self) {
++        self.num_locals = 0;
+         self.local_inits.clear();
+         self.inits.clear();
+         self.first_non_default_local = u32::MAX;
+@@ -179,8 +190,36 @@
+ 
+     /// Returns `true` if `self` is empty.
+     pub fn is_empty(&self) -> bool {
+-        self.local_inits.is_empty()
+-    }
++        self.num_locals == 0
++    }
++}
++
++#[test]
++fn lazy_local_initialization() {
++    let mut locals = LocalInits::default();
++    locals.define_params(2);
++    locals.define_locals(100, ValType::I32);
++    assert!(locals.local_inits.is_empty());
++    assert!(!locals.is_empty());
++    assert!(!locals.is_uninit(101));
++    locals.define_locals(2, ValType::Ref(RefType::FUNC.as_non_null()));
++    locals.define_locals(1, ValType::F64);
++    assert!(!locals.is_uninit(101));
++    assert!(locals.is_uninit(102));
++    assert!(locals.is_uninit(103));
++    assert!(!locals.is_uninit(104));
++    locals.set_init(102);
++    let height = locals.height();
++    locals.set_init(103);
++    assert_eq!(locals.pop_ctrl(height), vec![103]);
++    assert!(!locals.is_uninit(102));
++    assert!(locals.is_uninit(103));
++    locals.clear();
++    assert!(locals.is_empty());
++    locals.define_params(1);
++    locals.define_locals(1, ValType::Ref(RefType::FUNC.as_non_null()));
++    assert!(!locals.is_uninit(0));
++    assert!(locals.is_uninit(1));
+ }
+ 
+ // No science was performed in the creation of this number, feel free to change
+@@ -1027,12 +1066,16 @@
+         control.unreachable = true;
+         let new_height = control.height;
+ 
+-        let operands = self.operands.split_off(new_height);
+-        self.transaction.map(|log| {
+-            for op in operands.iter().rev() {
+-                log.record_pop(*op);
+-            }
+-        });
++        // Only transactional validation needs to retain discarded operands.
++        #[cfg(feature = "try-op")]
++        {
++            let operands = self.operands.split_off(new_height);
++            self.transaction.map(|log| {
++                for op in operands.iter().rev() {
++                    log.record_pop(*op);
++                }
++            });
++        }
+ 
+         self.operands.truncate(new_height);
+         Ok(())
+@@ -1313,8 +1356,41 @@
+         Ok(())
+     }
+ 
++    /// Replace one or two concrete numeric operands without repeatedly changing
++    /// the vector length, checking the frame, and reserving an already-owned slot.
++    /// Leave polymorphic stacks and all failures untouched for the upstream path.
++    #[inline]
++    fn replace_numeric<const N: usize>(&mut self, input: ValType, output: ValType) -> bool {
++        debug_assert!(N == 1 || N == 2);
++        debug_assert!(!matches!(input, ValType::Ref(_)));
++        let Some(start) = self.operands.len().checked_sub(N) else {
++            return false;
++        };
++        let Some(frame) = self.control.last() else {
++            return false;
++        };
++        if start < frame.height
++            || self.operands[start..]
++                .iter()
++                .any(|ty| *ty != MaybeType::Known(input))
++        {
++            return false;
++        }
++        self.operands[start] = MaybeType::Known(output);
++        self.operands.truncate(start + 1);
++        // Preserve debug arity accounting and try-op transaction rollback.
++        for _ in 0..N {
++            self.record_pop(MaybeType::Known(input));
++        }
++        self.record_push();
++        true
++    }
++
+     /// Checks the validity of a common comparison operator.
+     fn check_cmp_op(&mut self, ty: ValType) -> Result<()> {
++        if self.replace_numeric::<2>(ty, ValType::I32) {
++            return Ok(());
++        }
+         self.pop_operand(Some(ty))?;
+         self.pop_operand(Some(ty))?;
+         self.push_operand(ValType::I32)?;
+@@ -1330,6 +1406,9 @@
+ 
+     /// Checks the validity of a common unary operator.
+     fn check_unary_op(&mut self, ty: ValType) -> Result<()> {
++        if self.replace_numeric::<1>(ty, ty) {
++            return Ok(());
++        }
+         self.pop_operand(Some(ty))?;
+         self.push_operand(ty)?;
+         Ok(())
+@@ -1344,6 +1423,9 @@
+ 
+     /// Checks the validity of a common conversion operator.
+     fn check_conversion_op(&mut self, into: ValType, from: ValType) -> Result<()> {
++        if self.replace_numeric::<1>(from, into) {
++            return Ok(());
++        }
+         self.pop_operand(Some(from))?;
+         self.push_operand(into)?;
+         Ok(())
+@@ -1358,6 +1440,9 @@
+ 
+     /// Checks the validity of a common binary operator.
+     fn check_binary_op(&mut self, ty: ValType) -> Result<()> {
++        if self.replace_numeric::<2>(ty, ty) {
++            return Ok(());
++        }
+         self.pop_operand(Some(ty))?;
+         self.pop_operand(Some(ty))?;
+         self.push_operand(ty)?;
+@@ -2530,71 +2615,53 @@
+ 
+     fn visit_i32_load(&mut self, memarg: MemArg) -> Self::Output {
+         let ty = self.check_memarg(memarg)?;
+-        self.pop_operand(Some(ty))?;
+-        self.push_operand(ValType::I32)?;
+-        Ok(())
++        self.check_conversion_op(ValType::I32, ty)
+     }
+     fn visit_i64_load(&mut self, memarg: MemArg) -> Self::Output {
+         let ty = self.check_memarg(memarg)?;
+-        self.pop_operand(Some(ty))?;
+-        self.push_operand(ValType::I64)?;
+-        Ok(())
++        self.check_conversion_op(ValType::I64, ty)
+     }
+     fn visit_f32_load(&mut self, memarg: MemArg) -> Self::Output {
+         self.check_floats_enabled()?;
+         let ty = self.check_memarg(memarg)?;
+-        self.pop_operand(Some(ty))?;
+-        self.push_operand(ValType::F32)?;
+-        Ok(())
++        self.check_conversion_op(ValType::F32, ty)
+     }
+     fn visit_f64_load(&mut self, memarg: MemArg) -> Self::Output {
+         self.check_floats_enabled()?;
+         let ty = self.check_memarg(memarg)?;
+-        self.pop_operand(Some(ty))?;
+-        self.push_operand(ValType::F64)?;
+-        Ok(())
++        self.check_conversion_op(ValType::F64, ty)
+     }
+     fn visit_i32_load8_s(&mut self, memarg: MemArg) -> Self::Output {
+         let ty = self.check_memarg(memarg)?;
+-        self.pop_operand(Some(ty))?;
+-        self.push_operand(ValType::I32)?;
+-        Ok(())
++        self.check_conversion_op(ValType::I32, ty)
+     }
+     fn visit_i32_load8_u(&mut self, memarg: MemArg) -> Self::Output {
+         self.visit_i32_load8_s(memarg)
+     }
+     fn visit_i32_load16_s(&mut self, memarg: MemArg) -> Self::Output {
+         let ty = self.check_memarg(memarg)?;
+-        self.pop_operand(Some(ty))?;
+-        self.push_operand(ValType::I32)?;
+-        Ok(())
++        self.check_conversion_op(ValType::I32, ty)
+     }
+     fn visit_i32_load16_u(&mut self, memarg: MemArg) -> Self::Output {
+         self.visit_i32_load16_s(memarg)
+     }
+     fn visit_i64_load8_s(&mut self, memarg: MemArg) -> Self::Output {
+         let ty = self.check_memarg(memarg)?;
+-        self.pop_operand(Some(ty))?;
+-        self.push_operand(ValType::I64)?;
+-        Ok(())
++        self.check_conversion_op(ValType::I64, ty)
+     }
+     fn visit_i64_load8_u(&mut self, memarg: MemArg) -> Self::Output {
+         self.visit_i64_load8_s(memarg)
+     }
+     fn visit_i64_load16_s(&mut self, memarg: MemArg) -> Self::Output {
+         let ty = self.check_memarg(memarg)?;
+-        self.pop_operand(Some(ty))?;
+-        self.push_operand(ValType::I64)?;
+-        Ok(())
++        self.check_conversion_op(ValType::I64, ty)
+     }
+     fn visit_i64_load16_u(&mut self, memarg: MemArg) -> Self::Output {
+         self.visit_i64_load16_s(memarg)
+     }
+     fn visit_i64_load32_s(&mut self, memarg: MemArg) -> Self::Output {
+         let ty = self.check_memarg(memarg)?;
+-        self.pop_operand(Some(ty))?;
+-        self.push_operand(ValType::I64)?;
+-        Ok(())
++        self.check_conversion_op(ValType::I64, ty)
+     }
+     fn visit_i64_load32_u(&mut self, memarg: MemArg) -> Self::Output {
+         self.visit_i64_load32_s(memarg)

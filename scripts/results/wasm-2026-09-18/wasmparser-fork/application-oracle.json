@@ -1,0 +1,15 @@
+{
+  "command": [
+    "/tmp/bald-wasmparser-stack/oracle-lazy/target/release/bald-wasmparser-differential",
+    "2000",
+    "/tmp/bald-wasmparser-stack/measurement-final/wasi-zlib-auto/after/out.wasm",
+    "/tmp/bald-wasmparser-stack/measurement-final/wasi-zlib-1/after/out.wasm",
+    "/tmp/bald-wasmparser-stack/measurement-final/rust-pulldown-cmark-auto/after/out.wasm",
+    "/tmp/bald-wasmparser-stack/measurement-final/rust-pulldown-cmark-1/after/out.wasm",
+    "/tmp/bald-wasmparser-stack/measurement-final/rust-ripgrep-auto/after/out.wasm",
+    "/tmp/bald-wasmparser-stack/measurement-final/rust-ripgrep-1/after/out.wasm",
+    "/tmp/bald-wasmparser-stack/measurement-final/app-emscripten-json-32-native-auto/after/out.wasm",
+    "/tmp/bald-wasmparser-stack/measurement-final/app-emscripten-json-32-native-1/after/out.wasm"
+  ],
+  "summary": "generated=2000 strings=19056 comparisons=46959 accepted=10026 rejected=36933 mismatches=0"
+}
