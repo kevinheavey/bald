@@ -1,0 +1,45 @@
+{
+  "all": {
+    "count": 144,
+    "output_mib_min_median_p90_max": [
+      0.04,
+      58.0,
+      311.27,
+      1382.1
+    ],
+    "direct_gib_min_median_max": [
+      0.0,
+      0.205,
+      4.359
+    ]
+  },
+  "non-lto": {
+    "count": 135,
+    "output_mib_min_median_p90_max": [
+      0.04,
+      65.99,
+      341.77,
+      1382.1
+    ],
+    "direct_gib_min_median_max": [
+      0.0,
+      0.232,
+      4.359
+    ]
+  },
+  "non-rust-non-lto": {
+    "count": 33,
+    "output_mib_min_median_p90_max": [
+      0.04,
+      5.68,
+      29.5,
+      176.95
+    ],
+    "direct_gib_min_median_max": [
+      0.0,
+      0.014,
+      1.035
+    ]
+  },
+  "rust_links": 102
+}

@@ -1,0 +1,151 @@
+     num_unique_cies=2
+            num_dsos=3
+       output_chunks=58
+            num_cies=2678
+            num_objs=2682
+         parsed_objs=3346
+            dso_syms=4687
+      unique_comdats=368565
+            num_fdes=470876
+    regular_sections=854570
+             comdats=1050678
+  removed_comdat_mem=1197870
+      merged_strings=1214790
+      undefined_syms=1549579
+        defined_syms=2195258
+         reloc_alloc=3637228
+            all_syms=3860826
+      input_sections=4323061
+    string_fragments=24607058
+      reloc_nonalloc=45144363
+   total_input_bytes=9314594258
+.comment estimation=1627 actual=3
+.rodata.cst4 estimation=1656 actual=57
+.debug_str estimation=1348765 actual=1213721
+.rodata.str1.1 estimation=2046 actual=731
+.rodata.str1.8 estimation=1662 actual=67
+.rodata.cst8 estimation=1637 actual=21
+.rodata.cst16 estimation=1695 actual=130
+.rodata.str4.4 estimation=1652 actual=46
+.rodata.str4.8 estimation=1633 actual=14
+     User   System     Real  Name
+    7.091   16.160    0.798  all
+    0.180    0.201    0.014    read_input_files
+    4.075    1.077    0.206    before_copy
+    0.000    0.000    0.000      apply_exclude_libs
+    0.000    0.000    0.000      create_internal_file
+    1.338    0.093    0.048      resolve_symbols
+    0.135    0.052    0.008        gather_symbols
+    0.070    0.003    0.002        resolve_symbols_pass
+    0.008    0.006    0.000        resolve_default_symver
+    0.028    0.000    0.001        mark_live_objects
+    0.023    0.001    0.001        clear_symbols
+    1.028    0.031    0.035        parse_input_sections
+    0.113    0.006    0.004          read_section_metadata
+    0.053    0.000    0.002          comdat_signatures
+    0.039    0.001    0.001          comdat_owners
+    0.822    0.024    0.028          parse_sections
+    0.040    0.002    0.001        resolve_symbols_pass
+    0.000    0.000    0.000      remove_unreachable_files
+    0.064    0.011    0.004      parse_eh_frame_sections
+    0.005    0.001    0.000      parse_sframe_sections
+    0.124    0.078    0.007      create_merged_sections
+    0.019    0.000    0.001        convert_mergeable_sections
+    0.003    0.000    0.000        register_members
+    0.017    0.068    0.004        resolve
+    0.005    0.000    0.000          split_contents
+    0.003    0.001    0.000          resize
+    0.008    0.067    0.003          resolve_contents
+    0.084    0.010    0.003        reattach_section_pieces
+    0.000    0.000    0.000      convert_common_symbols
+    0.000    0.000    0.000      apply_version_script
+    0.651    0.132    0.025      compute_import_export
+    0.850    0.168    0.034      split_contents
+    0.197    0.036    0.009        check_duplicate_symbols
+    0.000    0.000    0.000        create_synthetic_sections
+    0.684    0.626    0.042      check_shlib_undefined
+    0.000    0.000    0.000        resize
+    0.682    0.625    0.042        resolve_contents
+    0.120    0.000    0.004      check_symbol_types
+    0.134    0.000    0.005      create_output_sections
+    0.000    0.000    0.000      add_synthetic_symbols
+    0.013    0.002    0.000      claim_unresolved_symbols
+    0.001    0.000    0.000      sort_init_fini
+    0.000    0.000    0.000      sort_ctor_dtor
+    0.000    0.000    0.000      fixup_ctors_in_init_array
+    0.000    0.000    0.000      add_dynamic_strings
+    0.234    0.043    0.031      scan_relocations
+    0.019    0.001    0.001      check_symbol_version_conflicts
+    0.000    0.000    0.000      sort_output_sections
+    0.053    0.000    0.002      compute_section_sizes
+    0.313    0.031    0.016      sort_dynsyms
+    0.000    0.000    0.000      sort_debug_info_sections
+    0.000    0.007    0.004      fill_verneed
+    0.010    0.004    0.001      eh_frame
+    0.000    0.000    0.000      sframe
+    0.105    0.009    0.004      compute_symtab_size
+    0.000    0.000    0.000      compute_section_headers
+    0.000    0.000    0.000      set_osec_offsets
+    0.000    0.000    0.000      fix_synthetic_symbols
+    0.000    0.000    0.000      update_reldyn
+    0.000    0.002    0.002    open_file
+    2.832   14.874    0.572    copy
+    2.538   12.787    0.494      copy_chunks
+    0.001    0.268    0.010        EHDR
+    2.535   12.787    0.494        .text
+    0.001    0.236    0.009        PHDR
+    0.001    0.236    0.009        .note.ABI-tag
+    0.001    0.621    0.022        .gnu.version_r
+    2.534   12.786    0.494        .debug_loc
+    0.000    0.000    0.000        .copyrel
+    2.534   12.786    0.494        .dynsym
+    0.001    0.235    0.009        .note.gnu.property
+    2.537   12.787    0.494        .eh_frame
+    2.534   12.786    0.494        .debug_abbrev
+    0.001    0.459    0.016        .gnu.version
+    2.534   12.786    0.494        .dynstr
+    0.162    1.642    0.059        .data.rel.ro
+    1.126    7.695    0.283        .note.stapsdt
+    0.001    0.235    0.009        .interp
+    0.000    0.622    0.022        .comment
+    0.001    0.235    0.009        .note.gnu.build-id
+    2.534   12.786    0.494        .debug_str
+    0.001    0.268    0.010        .tdata
+    0.000    0.681    0.023        .init_array
+    0.000    0.000    0.000        .relro_padding
+    2.538   12.787    0.494        .rela.dyn
+    0.000    0.682    0.023        .data
+    2.534   12.786    0.494        .debug_macro
+    0.000    0.650    0.022        .got
+    0.000    0.000    0.000        .tbss
+    0.000    0.651    0.022        .rela.plt
+    0.000    0.683    0.023        .gcc_except_table
+    0.000    0.619    0.021        .rodata.str4.4
+    0.211    1.861    0.067        .gnu.hash
+    0.000    0.000    0.000        .copyrel.rel.ro
+    2.534   12.551    0.485        .debug_info
+    2.534   12.519    0.484        .symtab
+    0.000    0.225    0.008        SHDR
+    0.065    0.661    0.024        .shstrtab
+    0.000    0.000    0.000        .rodata.str4.8
+    0.000    0.000    0.000        .stapsdt.base
+    0.000    0.000    0.000        .fini
+    0.000    0.000    0.000        .init
+    0.000    0.000    0.000        .plt
+    0.000    0.000    0.000        .plt.got
+    0.000    0.000    0.000        .tm_clone_table
+    0.000    0.000    0.000        .bss
+    2.534   12.136    0.471        .debug_aranges
+    2.533   12.103    0.470        .rodata
+    2.446   11.503    0.449        .debug_line
+    0.000    0.000    0.000        .dynamic
+    0.000    0.000    0.000        .fini_array
+    0.000    0.000    0.000        .got.plt
+    0.000    0.000    0.000        .rodata.cst4
+    0.000    0.000    0.000        .rodata.cst8
+    0.000    0.000    0.000        .rodata.str1.1
+    0.000    0.000    0.000        .rodata.str1.8
+    0.000    0.000    0.000        .rodata.cst16
+    2.228    9.799    0.386        .debug_ranges
+    0.280    2.086    0.076      write_build_id
+    0.001    0.003    0.001    close_file
