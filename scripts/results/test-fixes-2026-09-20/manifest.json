@@ -1,0 +1,19 @@
+{
+  "baseline_commit": "cb59b164",
+  "binary_sha256": "474314802a841a2e797bfd4e32bb59c053ccf01f21fa0fe7083a3e7eb643c674",
+  "profile_sha256": "98f0750b5ddf09dfec461d69497eb0d22abfa2dcd6f677fc513c62f971b7df26",
+  "archive_sha256": "d98906f317680b209087d838a4b858fa580958c431de346d711d3c2ac8f22455",
+  "archive_bytes": 2575315,
+  "profile_bytes": 12997176,
+  "source_key": "5813796c12b992c858f8d8785fa52306d06ac84fee746f91820d345c55745bad",
+  "toolchain_key": "fa1b28760846281c4ba8608d5b003b682034db8ff868acfd24480c1dcd29b144",
+  "tests": {
+    "passed": 1549,
+    "failed": 0,
+    "ignored": 3,
+    "filtered": 0,
+    "platform_skip_messages": 88
+  },
+  "instruction_gate_worst_delta_percent": 1.276463,
+  "instruction_gate_ceiling_percent": 1.5
+}
