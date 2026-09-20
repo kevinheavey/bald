@@ -1,0 +1,68 @@
+{
+  "base_revision": "4527d30bb1d33aa100321cc1292a31ff351120bc",
+  "host_manifest": "../article-wild-mold-2026-09-20/manifest.json",
+  "input_archive_md5": "b0f80c0367464bc93df37dee8582ef9c",
+  "builds": {
+    "bald-workers-final": {
+      "path": "/tmp/bald-article-improve/bald-workers-final",
+      "sha256": "e387437ec8d95b0ae129caeac25d9382ba9a1b376928b1cc9e7d365cb0183c18",
+      "build": "cargo build --release --locked -p bald; no PGO",
+      "frozen_path": "/home/user/reference/bald-captured-apps/linkers/article-improvements-20260920/bald-workers-final"
+    },
+    "bald-expanded-workers": {
+      "path": "/tmp/bald-article-improve/bald-expanded-workers",
+      "sha256": "d4a91d330a321a46d541a258e5a45e68cdccee8bb420253c858694139bceac87",
+      "build": "cargo build --release --locked -p bald; no PGO",
+      "frozen_path": "/home/user/reference/bald-captured-apps/linkers/article-improvements-20260920/bald-expanded-workers"
+    },
+    "bald-workers": {
+      "path": "/tmp/bald-article-improve/bald-workers",
+      "sha256": "26cde69b996900a95e2699730936b64ed30d38137f7024162708a3b8dbee560c",
+      "build": "cargo build --release --locked -p bald; no PGO",
+      "frozen_path": "/home/user/reference/bald-captured-apps/linkers/article-improvements-20260920/bald-workers"
+    },
+    "bald-clear": {
+      "path": "/tmp/bald-article-improve/bald-clear",
+      "sha256": "bbed81e464eb9fa3f474259cfa3dc22a0eb85ef6f38c4eac12c101d6957ef7f0",
+      "build": "cargo build --release --locked -p bald; no PGO",
+      "frozen_path": "/home/user/reference/bald-captured-apps/linkers/article-improvements-20260920/bald-clear"
+    },
+    "bald-prefault": {
+      "path": "/tmp/bald-article-improve/bald-prefault",
+      "sha256": "836ec9b4a42c56dc022c185971de872ef0bc4890247077bb4031c0a2ade7bae4",
+      "build": "cargo build --release --locked -p bald; no PGO",
+      "frozen_path": "/home/user/reference/bald-captured-apps/linkers/article-improvements-20260920/bald-prefault"
+    },
+    "bald-early-reuse": {
+      "path": "/tmp/bald-article-improve/bald-early-reuse",
+      "sha256": "e0e54870a1884111f64e63ab2464ce8b52115a1ed63144779ab3733bca79dbb0",
+      "build": "cargo build --release --locked -p bald; no PGO",
+      "frozen_path": "/home/user/reference/bald-captured-apps/linkers/article-improvements-20260920/bald-early-reuse"
+    },
+    "bald-no-reuse-populate": {
+      "path": "/tmp/bald-article-improve/bald-no-reuse-populate",
+      "sha256": "ce69802b98dd38c208f62d5e6df025515a4dc19ecd23898cca85a93e5f662703",
+      "build": "cargo build --release --locked -p bald; no PGO",
+      "frozen_path": "/home/user/reference/bald-captured-apps/linkers/article-improvements-20260920/bald-no-reuse-populate"
+    },
+    "bald-pgo-final": {
+      "path": "/tmp/bald-article-improve/bald-pgo-final",
+      "sha256": "148c1e7255c778f9249d1624e8d10cf1ee01bb0dc61244486fc9b7ccd1b56470",
+      "build": "scripts/pgo-select.sh prior-qualified-PGO 1; fresh profile; scripts/build-pgo.sh",
+      "frozen_path": "/home/user/reference/bald-captured-apps/linkers/article-improvements-20260920/bald-pgo-final"
+    }
+  },
+  "source_key": "f664e7d2a702ec93ff8bca6da6d581a55a2ccc377f4ba820ec2b35e400ac10d0",
+  "profile_sha256": "9d47657823af4fc6c0eeb40522206ece2a8f75c5f65d2e385ad3be777787fc82",
+  "concurrency_note": "Unrelated microbenchmark in another worktree overlapped the last cell of final-worker-policy.json (Godot tmpfs reuse). Superseded by final-worker-repeat.json.",
+  "harness_sha256": {
+    "scripts/bench-article.py": "d9d957acc97dbd13f34fd89c7a98135fb3f2e7786c6e2d35d290dd5015205be4",
+    "scripts/elf_exports.py": "f0a4c77b4b984eef5fdcf9ad2080c773b29bb95da43734579f7bce62e0b2ab91",
+    "scripts/test-elf-exports.py": "ebd2a14100a86064b49d2012bcfedbc88fcb609daa48f409a9b04e75afb7103d",
+    "scripts/results/article-improvements-2026-09-20/compare.py": "6d60cb5c571b7b7f57f2f9cd58502153b6f13ca38ade10f733e5d198c2a1a897",
+    "scripts/results/article-improvements-2026-09-20/bench-article-measured.py": "d5f63e6af0ec03f162b820c25de9fc467e84c12031521166701591f7192b4c6c",
+    "scripts/results/article-improvements-2026-09-20/diagnose.py": "0cbdb8f9108e609fc1d6d48315f74ef6758f6ceade47811eac58c61bd1c2e2fc"
+  },
+  "final_filesystems": "Filesystem      Size  Used Avail Use% Mounted on\n/dev/md2        1.8T  1.7T  4.9G 100% /\ntmpfs           126G   95G   32G  76% /dev/shm\n",
+  "final_source_patch": "source.patch"
+}

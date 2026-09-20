@@ -1,0 +1,250 @@
+{
+  "configuration": {
+    "candidate": "/tmp/bald-article-improve/bald-workers-final",
+    "control": "/home/user/reference/bald-captured-apps/linkers/article-20260920/bald",
+    "name": "final-worker-repeat",
+    "rounds": 16,
+    "workloads": "godot-debug",
+    "modes": "reuse",
+    "filesystems": "tmpfs",
+    "threads": 0,
+    "input_root": "/dev/shm/bald-article-inputs/bench",
+    "output_dir": "scripts/results/article-improvements-2026-09-20"
+  },
+  "binaries": {
+    "base": {
+      "path": "/root/projects/bald-routing-large-2026-08-08/reference/bald-captured-apps/linkers/article-20260920/bald",
+      "sha256": "17bd3a0074eb64b72010afb0bfb5800839d6a0e24a93eaa10afb657ef2dcd8c2"
+    },
+    "candidate": {
+      "path": "/tmp/bald-article-improve/bald-workers-final",
+      "sha256": "e387437ec8d95b0ae129caeac25d9382ba9a1b376928b1cc9e7d365cb0183c18"
+    }
+  },
+  "cells": [
+    {
+      "key": "godot-debug.tmpfs.reuse.tauto",
+      "commands": {
+        "base": [
+          "/root/projects/bald-routing-large-2026-08-08/reference/bald-captured-apps/linkers/article-20260920/bald",
+          "@rsp",
+          "--no-fork",
+          "-o",
+          "/dev/shm/bald-article-gopeegjn/base.out"
+        ],
+        "candidate": [
+          "/tmp/bald-article-improve/bald-workers-final",
+          "@rsp",
+          "--no-fork",
+          "-o",
+          "/dev/shm/bald-article-gopeegjn/candidate.out"
+        ]
+      },
+      "samples": [
+        {
+          "arm": "base",
+          "round": -1,
+          "ms": 924.195236
+        },
+        {
+          "arm": "candidate",
+          "round": -1,
+          "ms": 880.595285
+        },
+        {
+          "arm": "base",
+          "round": 0,
+          "ms": 872.07709
+        },
+        {
+          "arm": "candidate",
+          "round": 0,
+          "ms": 781.368332
+        },
+        {
+          "arm": "candidate",
+          "round": 1,
+          "ms": 776.850362
+        },
+        {
+          "arm": "base",
+          "round": 1,
+          "ms": 802.859785
+        },
+        {
+          "arm": "base",
+          "round": 2,
+          "ms": 858.937285
+        },
+        {
+          "arm": "candidate",
+          "round": 2,
+          "ms": 746.534227
+        },
+        {
+          "arm": "base",
+          "round": 3,
+          "ms": 814.50419
+        },
+        {
+          "arm": "candidate",
+          "round": 3,
+          "ms": 754.153148
+        },
+        {
+          "arm": "candidate",
+          "round": 4,
+          "ms": 726.923552
+        },
+        {
+          "arm": "base",
+          "round": 4,
+          "ms": 800.68352
+        },
+        {
+          "arm": "candidate",
+          "round": 5,
+          "ms": 714.417173
+        },
+        {
+          "arm": "base",
+          "round": 5,
+          "ms": 840.121856
+        },
+        {
+          "arm": "base",
+          "round": 6,
+          "ms": 824.694785
+        },
+        {
+          "arm": "candidate",
+          "round": 6,
+          "ms": 789.504751
+        },
+        {
+          "arm": "candidate",
+          "round": 7,
+          "ms": 807.662804
+        },
+        {
+          "arm": "base",
+          "round": 7,
+          "ms": 838.496786
+        },
+        {
+          "arm": "base",
+          "round": 8,
+          "ms": 858.279779
+        },
+        {
+          "arm": "candidate",
+          "round": 8,
+          "ms": 706.332366
+        },
+        {
+          "arm": "base",
+          "round": 9,
+          "ms": 889.084602
+        },
+        {
+          "arm": "candidate",
+          "round": 9,
+          "ms": 802.903046
+        },
+        {
+          "arm": "candidate",
+          "round": 10,
+          "ms": 729.00426
+        },
+        {
+          "arm": "base",
+          "round": 10,
+          "ms": 802.032401
+        },
+        {
+          "arm": "candidate",
+          "round": 11,
+          "ms": 737.320077
+        },
+        {
+          "arm": "base",
+          "round": 11,
+          "ms": 834.487302
+        },
+        {
+          "arm": "base",
+          "round": 12,
+          "ms": 837.687202
+        },
+        {
+          "arm": "candidate",
+          "round": 12,
+          "ms": 766.133412
+        },
+        {
+          "arm": "base",
+          "round": 13,
+          "ms": 789.445022
+        },
+        {
+          "arm": "candidate",
+          "round": 13,
+          "ms": 759.424715
+        },
+        {
+          "arm": "candidate",
+          "round": 14,
+          "ms": 792.057006
+        },
+        {
+          "arm": "base",
+          "round": 14,
+          "ms": 802.696026
+        },
+        {
+          "arm": "candidate",
+          "round": 15,
+          "ms": 749.768007
+        },
+        {
+          "arm": "base",
+          "round": 15,
+          "ms": 843.671354
+        }
+      ],
+      "orders": [
+        "AB",
+        "AB",
+        "BA",
+        "AB",
+        "AB",
+        "BA",
+        "BA",
+        "AB",
+        "BA",
+        "AB",
+        "AB",
+        "BA",
+        "BA",
+        "AB",
+        "AB",
+        "BA",
+        "BA"
+      ],
+      "hashes": {
+        "base": "3db96a238d0f404ff04c7ad93cdc039105488d24585c161f7c7f561db471ffae",
+        "candidate": "3db96a238d0f404ff04c7ad93cdc039105488d24585c161f7c7f561db471ffae"
+      },
+      "reuse_inode_check": true,
+      "medians_ms": {
+        "base": 836.087252,
+        "candidate": 756.7889315
+      },
+      "base_over_candidate": [
+        1.1008217418942272,
+        1.0445722890906326,
+        1.1252432033953137
+      ]
+    }
+  ]
+}

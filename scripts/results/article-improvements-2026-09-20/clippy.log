@@ -1,0 +1,19 @@
+    Checking crossbeam-utils v0.8.22
+    Checking libc v0.2.186
+    Checking either v1.16.0
+    Checking allocator-api2 v0.2.21
+    Checking bald-process-lifetime v0.1.0 (/root/projects/bald/crates/bald-process-lifetime)
+    Checking bald-pool-policy v0.1.0 (/root/projects/bald/crates/bald-pool-policy)
+    Checking bald-env v0.1.0 (/root/projects/bald/crates/bald-env)
+    Checking anyhow v1.0.103
+    Checking bytemuck v1.25.1
+    Checking crossbeam-epoch v0.9.20
+    Checking crossbeam-deque v0.8.7
+    Checking rayon-core v1.13.0 (/root/projects/bald/third-party/rayon-core)
+    Checking bald-input-name v0.1.0 (/root/projects/bald/crates/bald-input-name)
+    Checking bald-pool-topology v0.1.0 (/root/projects/bald/crates/bald-pool-topology)
+    Checking bald-arena-core v0.1.0 (/root/projects/bald/crates/bald-arena-core)
+    Checking rayon v1.12.0
+    Checking bald-input-storage v0.1.0 (/root/projects/bald/crates/bald-input-storage)
+    Checking bald-pool v0.1.0 (/root/projects/bald/crates/bald-pool)
+    Finished `ci-test` profile [optimized + debuginfo] target(s) in 1.86s

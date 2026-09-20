@@ -1,0 +1,191 @@
+{
+  "heldout": {
+    "aggregate_policy": "no cross-LTO-stratum latency aggregate",
+    "candidates": 144,
+    "excluded": 0,
+    "strata": {
+      "full-lto": {
+        "aggregate_estimand": "equal-workload geomean of exp(median(log(B_wall/A_wall)))",
+        "b_over_a_geomean": 0.9961293839740714,
+        "b_over_a_geomean_ci95": [
+          0.9874627124334331,
+          1.0033138834563327
+        ],
+        "b_over_a_median": 0.9962932337797082,
+        "b_wins": 6,
+        "candidates": 9,
+        "ci_scope": "paired outer-round noise conditional on this fixed stratum's workload set",
+        "successful": 9,
+        "unsuccessful": 0
+      },
+      "non-lto": {
+        "aggregate_estimand": "equal-workload geomean of exp(median(log(B_wall/A_wall)))",
+        "b_over_a_geomean": 0.9962769332414529,
+        "b_over_a_geomean_ci95": [
+          0.9880091423540849,
+          1.0043529175029235
+        ],
+        "b_over_a_median": 0.9927055401911161,
+        "b_wins": 79,
+        "candidates": 135,
+        "ci_scope": "paired outer-round noise conditional on this fixed stratum's workload set",
+        "successful": 135,
+        "unsuccessful": 0
+      },
+      "thin-lto": {
+        "aggregate_estimand": "equal-workload geomean of exp(median(log(B_wall/A_wall)))",
+        "b_over_a_geomean": null,
+        "b_over_a_geomean_ci95": null,
+        "b_over_a_median": null,
+        "b_wins": 0,
+        "candidates": 0,
+        "ci_scope": "paired outer-round noise conditional on this fixed stratum's workload set",
+        "successful": 0,
+        "unsuccessful": 0
+      },
+      "unknown-lto": {
+        "aggregate_estimand": "equal-workload geomean of exp(median(log(B_wall/A_wall)))",
+        "b_over_a_geomean": null,
+        "b_over_a_geomean_ci95": null,
+        "b_over_a_median": null,
+        "b_wins": 0,
+        "candidates": 0,
+        "ci_scope": "paired outer-round noise conditional on this fixed stratum's workload set",
+        "successful": 0,
+        "unsuccessful": 0
+      }
+    },
+    "successful": 144,
+    "unavailable": 0
+  },
+  "confirmation": {
+    "aggregate_policy": "no cross-LTO-stratum latency aggregate",
+    "candidates": 7,
+    "excluded": 0,
+    "strata": {
+      "full-lto": {
+        "aggregate_estimand": "equal-workload geomean of exp(median(log(B_wall/A_wall)))",
+        "b_over_a_geomean": null,
+        "b_over_a_geomean_ci95": null,
+        "b_over_a_median": null,
+        "b_wins": 0,
+        "candidates": 0,
+        "ci_scope": "paired outer-round noise conditional on this fixed stratum's workload set",
+        "successful": 0,
+        "unsuccessful": 0
+      },
+      "non-lto": {
+        "aggregate_estimand": "equal-workload geomean of exp(median(log(B_wall/A_wall)))",
+        "b_over_a_geomean": 0.9965061676851824,
+        "b_over_a_geomean_ci95": [
+          0.9836181861318948,
+          1.0114813594413443
+        ],
+        "b_over_a_median": 0.9961491120499978,
+        "b_wins": 6,
+        "candidates": 7,
+        "ci_scope": "paired outer-round noise conditional on this fixed stratum's workload set",
+        "successful": 7,
+        "unsuccessful": 0
+      },
+      "thin-lto": {
+        "aggregate_estimand": "equal-workload geomean of exp(median(log(B_wall/A_wall)))",
+        "b_over_a_geomean": null,
+        "b_over_a_geomean_ci95": null,
+        "b_over_a_median": null,
+        "b_wins": 0,
+        "candidates": 0,
+        "ci_scope": "paired outer-round noise conditional on this fixed stratum's workload set",
+        "successful": 0,
+        "unsuccessful": 0
+      },
+      "unknown-lto": {
+        "aggregate_estimand": "equal-workload geomean of exp(median(log(B_wall/A_wall)))",
+        "b_over_a_geomean": null,
+        "b_over_a_geomean_ci95": null,
+        "b_over_a_median": null,
+        "b_wins": 0,
+        "candidates": 0,
+        "ci_scope": "paired outer-round noise conditional on this fixed stratum's workload set",
+        "successful": 0,
+        "unsuccessful": 0
+      }
+    },
+    "successful": 7,
+    "unavailable": 0
+  },
+  "confirmation_selection": "All primary rows with candidate/prior > 1.015 and lower 95% bound > 1; 24 new paired rounds, seed 20260920",
+  "confirmation_rows": [
+    {
+      "project_id": "aria2",
+      "lto_stratum": "non-lto",
+      "paired_b_over_a": 0.9927490940409696,
+      "paired_b_over_a_ci95": [
+        0.9776918700463056,
+        1.0363449526255244
+      ]
+    },
+    {
+      "project_id": "cargo-cache",
+      "lto_stratum": "non-lto",
+      "paired_b_over_a": 0.9637862009072318,
+      "paired_b_over_a_ci95": [
+        0.949715435202086,
+        0.9844488880992238
+      ]
+    },
+    {
+      "project_id": "cargo-msrv",
+      "lto_stratum": "non-lto",
+      "paired_b_over_a": 0.99774619040061,
+      "paired_b_over_a_ci95": [
+        0.9621427877569796,
+        1.0226227190653778
+      ]
+    },
+    {
+      "project_id": "fend",
+      "lto_stratum": "non-lto",
+      "paired_b_over_a": 0.9803871028914863,
+      "paired_b_over_a_ci95": [
+        0.9644150526490461,
+        1.012417334670459
+      ]
+    },
+    {
+      "project_id": "jless",
+      "lto_stratum": "non-lto",
+      "paired_b_over_a": 0.9961491120499978,
+      "paired_b_over_a_ci95": [
+        0.9676646910732664,
+        1.0353564744873907
+      ]
+    },
+    {
+      "project_id": "repgrep",
+      "lto_stratum": "non-lto",
+      "paired_b_over_a": 1.0468318585517806,
+      "paired_b_over_a_ci95": [
+        0.9799093890788395,
+        1.0851194659961232
+      ]
+    },
+    {
+      "project_id": "trunk",
+      "lto_stratum": "non-lto",
+      "paired_b_over_a": 0.9998176123176645,
+      "paired_b_over_a_ci95": [
+        0.9773396934386066,
+        1.01600697455146
+      ]
+    }
+  ],
+  "verification": {
+    "links": 144,
+    "valid": 144,
+    "non_lto_identical_bytes": 135,
+    "gnu_export_audits": 14,
+    "missing_gnu_application_exports": 0,
+    "runtime_smokes": 4
+  }
+}

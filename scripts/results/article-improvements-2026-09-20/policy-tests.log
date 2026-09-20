@@ -1,0 +1,42 @@
+   Compiling bald-pool-policy v0.1.0 (/root/projects/bald/crates/bald-pool-policy)
+   Compiling bald-pool v0.1.0 (/root/projects/bald/crates/bald-pool)
+    Finished `ci-test` profile [optimized + debuginfo] target(s) in 0.61s
+     Running unittests src/lib.rs (target/ci-test/deps/bald_pool-e1901d298fc8a749)
+
+running 4 tests
+test tests::small_pe_route_preserves_explicit_workers ... ok
+test tests::startup_guard_releases_waiters_on_unwind ... ok
+test tests::seeded_pool_preserves_width_arenas_and_nested_install ... ok
+test tests::wide_seeded_pool_runs_every_worker_and_wakes_after_idle ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.27s
+
+     Running unittests src/lib.rs (target/ci-test/deps/bald_pool_policy-e821e6ab62402979)
+
+running 11 tests
+test tests::automatic_route_preserves_every_production_gate ... ok
+test tests::every_input_and_byte_boundary_has_two_sided_coverage ... ok
+test tests::explicit_wide_route_preserves_measured_lifecycles ... ok
+test tests::late_and_archive_refinements_are_stable ... ok
+test tests::measured_affinity_matrix_is_stable ... ok
+test tests::moderate_and_dense_boundaries_keep_their_actions ... ok
+test tests::pe_route_uses_selected_bytes_and_preserves_small_host_capacity ... ok
+test tests::single_pool_preserves_measured_special_cases ... ok
+test tests::small_pe_route_requires_known_small_bytes_and_spare_capacity ... ok
+test tests::smt_ceiling_applies_only_to_siblings ... ok
+test tests::two_worker_route_requires_two_priced_direct_files ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests bald_pool
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests bald_pool_policy
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

@@ -1,0 +1,12 @@
+perf-gate: same-run A/B, RAYON_NUM_THREADS=1, tolerance +1.50%
+perf-gate: control   474314802a841a2e797bfd4e32bb59c053ccf01f21fa0fe7083a3e7eb643c674  /dev/shm/bald-perf-gate.F8akJR/base/bald
+perf-gate: candidate 70988c619a41ccb3c05bbdc8bfed2d18db403cf125b8c1da65f904d214392649  /dev/shm/bald-perf-gate.F8akJR/cand/bald
+load            control      candidate     delta
+w1             41201561       41194620      -0.01%
+w5             47343370       47338269      -0.01%
+w6            432418328      432413738      -0.00%
+w8            525696677      525689051      -0.00%
+w10           564616831      564609569      -0.00%
+musl            4419935        4415718      -0.09%
+w6null          2127823        2119002      -0.41%
+perf-gate: OK

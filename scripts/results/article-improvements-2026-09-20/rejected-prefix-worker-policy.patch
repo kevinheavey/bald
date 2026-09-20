@@ -1,0 +1,70 @@
+diff --git a/crates/bald-pool-policy/src/lib.rs b/crates/bald-pool-policy/src/lib.rs
+index c4dd6ee1..b07c7b8f 100644
+--- a/crates/bald-pool-policy/src/lib.rs
++++ b/crates/bald-pool-policy/src/lib.rs
+@@ -286,9 +286,20 @@ impl RoutingPolicy {
+         })
+     }
+ 
++    /// Large archive inputs need more resolve/write bandwidth than the
++    /// moderate-size route, without paying for a full many-core pool.
++    #[inline]
++    fn large_archive(self, workload: Workload) -> bool {
++        (96..512).contains(&workload.command_inputs)
++            && workload.estimated_bytes.is_some_and(|bytes| bytes >= 512 << 20)
++    }
++
+     /// Select the post-expand width for a pre-expansion workload shape.
+     #[inline]
+     pub fn automatic_post_workers(self, workload: Workload) -> Option<usize> {
++        if self.large_archive(workload) {
++            return Some(self.widths.expanded);
++        }
+         if self.dense_fan_in(workload) {
+             return None;
+         }
+@@ -325,7 +336,7 @@ impl RoutingPolicy {
+         }
+         let post_workers = self.automatic_post_workers(workload)?;
+         Some(AutomaticRoute {
+-            bootstrap_workers: self.widths.narrow.min(capacity),
++            bootstrap_workers: if self.large_archive(workload) { post_workers } else { self.widths.narrow }.min(capacity),
+             post_workers: post_workers.min(capacity),
+             late_post: (post_workers == self.widths.narrow && capacity >= self.widths.expanded)
+                 .then_some(LatePostRoute {
+@@ -395,6 +406,9 @@ impl RoutingPolicy {
+         if shape.small_dynamic_link {
+             return self.widths.minimum.min(full);
+         }
++        if self.large_archive(shape.workload) {
++            return self.widths.expanded.min(full);
++        }
+         let mut workers = (inputs / self.pre.inputs_per_worker)
+             .max(self.widths.minimum)
+             .min(full);
+@@ -425,6 +439,25 @@ impl RoutingPolicy {
+ 
+ #[cfg(test)]
+ mod tests {
++    #[test]
++    fn large_archive_route_respects_capacity_and_ordinary_shapes() {
++        use super::{PRODUCTION, Workload};
++        for inputs in [96, 133, 243, 497, 511] {
++            let shape = Workload { command_inputs: inputs, estimated_bytes: Some(512 << 20) };
++            let route = PRODUCTION.automatic_route(shape, 96).unwrap();
++            assert_eq!((route.bootstrap_workers, route.post_workers), (16, 16));
++            assert!(PRODUCTION.automatic_route(shape, 8).is_none());
++            let small = PRODUCTION.automatic_route(shape, 12).unwrap();
++            assert_eq!((small.bootstrap_workers, small.post_workers), (12, 12));
++        }
++        for bytes in [None, Some((512 << 20) - 1)] {
++            assert!(!PRODUCTION.large_archive(Workload { command_inputs: 133, estimated_bytes: bytes }));
++        }
++        for inputs in [0, 95, 512, 2000] {
++            assert!(!PRODUCTION.large_archive(Workload { command_inputs: inputs, estimated_bytes: Some(1 << 30) }));
++        }
++    }
++
+     #[test]
+     fn small_pe_route_requires_known_small_bytes_and_spare_capacity() {
+         for bytes in [None, Some((1 << 20) + 1), Some(u64::MAX)] {

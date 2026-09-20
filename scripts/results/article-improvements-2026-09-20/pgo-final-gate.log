@@ -1,0 +1,12 @@
+perf-gate: same-run A/B, RAYON_NUM_THREADS=1, tolerance +1.50%
+perf-gate: control   474314802a841a2e797bfd4e32bb59c053ccf01f21fa0fe7083a3e7eb643c674  /dev/shm/bald-perf-gate.tblyTR/base/bald
+perf-gate: candidate 148c1e7255c778f9249d1624e8d10cf1ee01bb0dc61244486fc9b7ccd1b56470  /dev/shm/bald-perf-gate.tblyTR/cand/bald
+load            control      candidate     delta
+w1             41201841       41193543      -0.02%
+w5             47344511       47339576      -0.01%
+w6            432420102      432411491      -0.00%
+w8            525696036      525689676      -0.00%
+w10           564636453      564607954      -0.00%
+musl            4419233        4415161      -0.09%
+w6null          2125212        2118822      -0.30%
+perf-gate: OK

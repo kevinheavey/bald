@@ -1,0 +1,46 @@
+{
+  "final-pgo-article": {
+    "cells": 8,
+    "invocations": 144
+  },
+  "clear-experiment": {
+    "cells": 6,
+    "invocations": 84
+  },
+  "final-worker-repeat": {
+    "cells": 1,
+    "invocations": 34
+  },
+  "prefault-experiment": {
+    "cells": 6,
+    "invocations": 108
+  },
+  "blender-pgo-confirmation": {
+    "cells": 1,
+    "invocations": 50
+  },
+  "expanded-worker-policy": {
+    "cells": 8,
+    "invocations": 208
+  },
+  "worker-policy": {
+    "cells": 16,
+    "invocations": 416
+  },
+  "no-reuse-populate": {
+    "cells": 4,
+    "invocations": 104
+  },
+  "blender-pgo-prior": {
+    "cells": 1,
+    "invocations": 50
+  },
+  "final-worker-policy": {
+    "cells": 8,
+    "invocations": 272
+  },
+  "early-reuse-experiment": {
+    "cells": 6,
+    "invocations": 108
+  }
+}
