@@ -132,4 +132,4 @@ training/build identities, retained profiles, logs, the combined patch and
 symbol-only cycle reports. Raw sampled stacks and executables stay local.
 The original scratch roots are `bald-wasm-frontier-pgo.pQ3GH4` (before the size
 bound) and `bald-wasm-frontier-final.WbOQLk` (final). Acceptance inputs remain the
-[ordinary corpus](wild-inputs.tar.gz) and [large-code corpus](wild-routing-inputs.tar.gz).
+[ordinary corpus](https://github.com/kevinheavey/bald/blob/715e18aaa8ceda45b9c44fb422f972f864b3ed17/scripts/results/wasm-2026-09-13/wild-inputs.tar.gz) and [large-code corpus](https://github.com/kevinheavey/bald/blob/715e18aaa8ceda45b9c44fb422f972f864b3ed17/scripts/results/wasm-2026-09-13/wild-routing-inputs.tar.gz).

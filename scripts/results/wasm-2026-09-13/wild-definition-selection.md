@@ -65,5 +65,5 @@ with zero failures. The focused signature/diagnostic tests also pass.
 [Raw measurements and checks](wild-definition-selection-records.tar.gz)
 retain manifests, samples, logs, the patch and audit under the original scratch
 directory name `bald-wasm-fused-definitions.I2cx4K`. Acceptance inputs are the
-unchanged [ordinary corpus](wild-inputs.tar.gz) and
-[large-code corpus](wild-routing-inputs.tar.gz).
+unchanged [ordinary corpus](https://github.com/kevinheavey/bald/blob/715e18aaa8ceda45b9c44fb422f972f864b3ed17/scripts/results/wasm-2026-09-13/wild-inputs.tar.gz) and
+[large-code corpus](https://github.com/kevinheavey/bald/blob/715e18aaa8ceda45b9c44fb422f972f864b3ed17/scripts/results/wasm-2026-09-13/wild-routing-inputs.tar.gz).

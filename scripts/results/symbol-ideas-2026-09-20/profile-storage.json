@@ -1,0 +1,22 @@
+{
+  "profile_sha256": "342906e77691ce4c3afd3c1fd1f41f834b7b5578e16407e42ed7934742534250",
+  "binary_sha256": "1122d692934d889869f19274be89f69f17a8459ad6b973ef702b37ef0ddf44e6",
+  "archive_sha256": "149960b2efc08bd0e707cc0bf53e7bb04b5d400800cc0c1115652ce5985fa6a2",
+  "profile_bytes": 17513032,
+  "archive_bytes": 3744155,
+  "previous_source_key": "e43d980365da194ea19919e8fa761f7165d394c52e05f8f3af9c151a30ffffe7",
+  "revalidated_source_key": "b15c58567bbf24bfbeb46071af6166806247457cdb4fb7079900b46507908ddf",
+  "reason": "Lossless storage and isolation of future training inputs; no Rust or compiler flag changes. Clean release rebuild from archive reproduces qualified executable byte for byte. No retraining or counter filtering.",
+  "growth": {
+    "head": {
+      "functions": 28398,
+      "all_zero": 24518,
+      "records_with_build_dependency_name": 6470
+    },
+    "current": {
+      "functions": 52505,
+      "all_zero": 46015,
+      "records_with_build_dependency_name": 13759
+    }
+  }
+}

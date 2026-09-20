@@ -75,5 +75,5 @@ suite, both 46-test GC suites and six focused TLS/BSS/alignment/merge tests.
 [Raw records](wild-large-validation-layout-records.tar.gz) retain both screens,
 manifests, patches, logs, audits and the earlier validator assembly annotation
 under `bald-wasm-borrowed-validator.EPMhta` and `bald-wasm-data-order.eDq9Ly`.
-Inputs remain the [ordinary](wild-inputs.tar.gz) and [large](wild-routing-inputs.tar.gz)
+Inputs remain the [ordinary](https://github.com/kevinheavey/bald/blob/715e18aaa8ceda45b9c44fb422f972f864b3ed17/scripts/results/wasm-2026-09-13/wild-inputs.tar.gz) and [large](https://github.com/kevinheavey/bald/blob/715e18aaa8ceda45b9c44fb422f972f864b3ed17/scripts/results/wasm-2026-09-13/wild-routing-inputs.tar.gz)
 acceptance corpora. The next optimized comparison assesses the combined changes.

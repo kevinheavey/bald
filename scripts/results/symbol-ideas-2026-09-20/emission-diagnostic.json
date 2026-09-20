@@ -1,0 +1,1148 @@
+[
+  {
+    "name": "scale-4096-auto",
+    "samples": {
+      "serial": [
+        {
+          "emit_ms": 0.296218,
+          "total_ms": 0.639766,
+          "wall_ms": 7.581553
+        },
+        {
+          "emit_ms": 0.258728,
+          "total_ms": 0.558536,
+          "wall_ms": 6.935248
+        },
+        {
+          "emit_ms": 0.162989,
+          "total_ms": 0.646526,
+          "wall_ms": 5.694086
+        },
+        {
+          "emit_ms": 0.220739,
+          "total_ms": 0.680986,
+          "wall_ms": 4.848281
+        },
+        {
+          "emit_ms": 0.146689,
+          "total_ms": 0.6056469999999999,
+          "wall_ms": 7.186057
+        },
+        {
+          "emit_ms": 0.16573,
+          "total_ms": 0.559217,
+          "wall_ms": 6.237502
+        },
+        {
+          "emit_ms": 0.14855900000000002,
+          "total_ms": 0.508117,
+          "wall_ms": 5.692975
+        },
+        {
+          "emit_ms": 0.21773800000000001,
+          "total_ms": 0.48204600000000003,
+          "wall_ms": 5.822105
+        },
+        {
+          "emit_ms": 0.275219,
+          "total_ms": 0.581407,
+          "wall_ms": 7.257806
+        },
+        {
+          "emit_ms": 0.17471899999999999,
+          "total_ms": 0.587356,
+          "wall_ms": 5.614376
+        },
+        {
+          "emit_ms": 0.139129,
+          "total_ms": 0.493657,
+          "wall_ms": 5.585806
+        },
+        {
+          "emit_ms": 0.29091799999999995,
+          "total_ms": 0.5477770000000001,
+          "wall_ms": 5.167359
+        }
+      ],
+      "parallel": [
+        {
+          "emit_ms": 0.387297,
+          "total_ms": 0.6811849999999999,
+          "wall_ms": 7.566464
+        },
+        {
+          "emit_ms": 0.269088,
+          "total_ms": 0.505027,
+          "wall_ms": 7.357835
+        },
+        {
+          "emit_ms": 0.32895800000000003,
+          "total_ms": 0.6553760000000001,
+          "wall_ms": 6.695009
+        },
+        {
+          "emit_ms": 0.143679,
+          "total_ms": 0.5712459999999999,
+          "wall_ms": 6.972437
+        },
+        {
+          "emit_ms": 0.10137,
+          "total_ms": 0.526787,
+          "wall_ms": 6.729619
+        },
+        {
+          "emit_ms": 0.14871,
+          "total_ms": 0.607407,
+          "wall_ms": 6.729709
+        },
+        {
+          "emit_ms": 0.135719,
+          "total_ms": 0.6757259999999999,
+          "wall_ms": 6.464291
+        },
+        {
+          "emit_ms": 0.132449,
+          "total_ms": 0.5200969999999999,
+          "wall_ms": 5.549816
+        },
+        {
+          "emit_ms": 0.090589,
+          "total_ms": 0.540576,
+          "wall_ms": 4.682052
+        },
+        {
+          "emit_ms": 0.09293000000000001,
+          "total_ms": 0.6097570000000001,
+          "wall_ms": 7.322105
+        },
+        {
+          "emit_ms": 0.13247899999999999,
+          "total_ms": 0.494057,
+          "wall_ms": 6.398311
+        },
+        {
+          "emit_ms": 0.08268,
+          "total_ms": 0.455347,
+          "wall_ms": 5.456956
+        }
+      ]
+    },
+    "medians": {
+      "serial": {
+        "emit_ms": 0.1962285,
+        "total_ms": 0.5703119999999999,
+        "wall_ms": 5.7580955
+      },
+      "parallel": {
+        "emit_ms": 0.134099,
+        "total_ms": 0.5559109999999999,
+        "wall_ms": 6.712313999999999
+      }
+    },
+    "orders": [
+      [
+        "serial",
+        "parallel"
+      ],
+      [
+        "parallel",
+        "serial"
+      ],
+      [
+        "parallel",
+        "serial"
+      ],
+      [
+        "serial",
+        "parallel"
+      ],
+      [
+        "serial",
+        "parallel"
+      ],
+      [
+        "serial",
+        "parallel"
+      ],
+      [
+        "parallel",
+        "serial"
+      ],
+      [
+        "parallel",
+        "serial"
+      ],
+      [
+        "serial",
+        "parallel"
+      ],
+      [
+        "parallel",
+        "serial"
+      ],
+      [
+        "serial",
+        "parallel"
+      ],
+      [
+        "parallel",
+        "serial"
+      ]
+    ]
+  },
+  {
+    "name": "scale-16384-auto",
+    "samples": {
+      "serial": [
+        {
+          "emit_ms": 0.773985,
+          "total_ms": 1.797099,
+          "wall_ms": 10.122528
+        },
+        {
+          "emit_ms": 0.5125270000000001,
+          "total_ms": 1.522921,
+          "wall_ms": 8.426059
+        },
+        {
+          "emit_ms": 0.509897,
+          "total_ms": 1.59249,
+          "wall_ms": 7.919891
+        },
+        {
+          "emit_ms": 0.788555,
+          "total_ms": 1.8789390000000001,
+          "wall_ms": 10.431586
+        },
+        {
+          "emit_ms": 0.473977,
+          "total_ms": 1.449231,
+          "wall_ms": 7.603004
+        },
+        {
+          "emit_ms": 0.502677,
+          "total_ms": 1.7151,
+          "wall_ms": 8.25439
+        },
+        {
+          "emit_ms": 0.7340450000000001,
+          "total_ms": 1.835839,
+          "wall_ms": 10.326097
+        },
+        {
+          "emit_ms": 0.752676,
+          "total_ms": 1.930789,
+          "wall_ms": 10.503286
+        },
+        {
+          "emit_ms": 0.783465,
+          "total_ms": 2.082527,
+          "wall_ms": 9.569792
+        },
+        {
+          "emit_ms": 0.49742700000000006,
+          "total_ms": 1.5530410000000001,
+          "wall_ms": 8.421879
+        },
+        {
+          "emit_ms": 0.45824800000000004,
+          "total_ms": 1.530781,
+          "wall_ms": 9.299763
+        },
+        {
+          "emit_ms": 0.411418,
+          "total_ms": 1.523121,
+          "wall_ms": 8.769096
+        }
+      ],
+      "parallel": [
+        {
+          "emit_ms": 0.750005,
+          "total_ms": 1.811069,
+          "wall_ms": 10.509556
+        },
+        {
+          "emit_ms": 0.383297,
+          "total_ms": 1.8394780000000002,
+          "wall_ms": 8.381269
+        },
+        {
+          "emit_ms": 0.371428,
+          "total_ms": 1.594561,
+          "wall_ms": 7.987191
+        },
+        {
+          "emit_ms": 0.882625,
+          "total_ms": 1.7040899999999999,
+          "wall_ms": 8.797406
+        },
+        {
+          "emit_ms": 0.686326,
+          "total_ms": 1.8438890000000001,
+          "wall_ms": 8.659548
+        },
+        {
+          "emit_ms": 0.657006,
+          "total_ms": 2.1730069999999997,
+          "wall_ms": 8.730527
+        },
+        {
+          "emit_ms": 0.893614,
+          "total_ms": 1.988508,
+          "wall_ms": 8.27847
+        },
+        {
+          "emit_ms": 0.8378450000000001,
+          "total_ms": 2.062947,
+          "wall_ms": 8.952065
+        },
+        {
+          "emit_ms": 0.473507,
+          "total_ms": 1.9459279999999999,
+          "wall_ms": 8.14766
+        },
+        {
+          "emit_ms": 0.366798,
+          "total_ms": 1.520971,
+          "wall_ms": 7.836642
+        },
+        {
+          "emit_ms": 0.739445,
+          "total_ms": 1.518471,
+          "wall_ms": 8.961516
+        },
+        {
+          "emit_ms": 0.8269949999999999,
+          "total_ms": 1.5991600000000001,
+          "wall_ms": 9.192464
+        }
+      ]
+    },
+    "medians": {
+      "serial": {
+        "emit_ms": 0.511212,
+        "total_ms": 1.6537950000000001,
+        "wall_ms": 9.0344295
+      },
+      "parallel": {
+        "emit_ms": 0.7128855000000001,
+        "total_ms": 1.8252735000000002,
+        "wall_ms": 8.6950375
+      }
+    },
+    "orders": [
+      [
+        "serial",
+        "parallel"
+      ],
+      [
+        "serial",
+        "parallel"
+      ],
+      [
+        "serial",
+        "parallel"
+      ],
+      [
+        "serial",
+        "parallel"
+      ],
+      [
+        "serial",
+        "parallel"
+      ],
+      [
+        "parallel",
+        "serial"
+      ],
+      [
+        "parallel",
+        "serial"
+      ],
+      [
+        "parallel",
+        "serial"
+      ],
+      [
+        "parallel",
+        "serial"
+      ],
+      [
+        "parallel",
+        "serial"
+      ],
+      [
+        "parallel",
+        "serial"
+      ],
+      [
+        "serial",
+        "parallel"
+      ]
+    ]
+  },
+  {
+    "name": "scale-262144-auto",
+    "samples": {
+      "serial": [
+        {
+          "emit_ms": 14.555351,
+          "total_ms": 32.067115,
+          "wall_ms": 74.575176
+        },
+        {
+          "emit_ms": 7.948261,
+          "total_ms": 34.282821,
+          "wall_ms": 71.881462
+        },
+        {
+          "emit_ms": 21.23257,
+          "total_ms": 40.924551,
+          "wall_ms": 80.605699
+        },
+        {
+          "emit_ms": 16.36635,
+          "total_ms": 34.55721,
+          "wall_ms": 71.671564
+        },
+        {
+          "emit_ms": 17.143495,
+          "total_ms": 35.877421,
+          "wall_ms": 84.469245
+        },
+        {
+          "emit_ms": 11.289612,
+          "total_ms": 33.263998,
+          "wall_ms": 70.050244
+        },
+        {
+          "emit_ms": 19.535911,
+          "total_ms": 35.376145,
+          "wall_ms": 75.364162
+        },
+        {
+          "emit_ms": 17.683943,
+          "total_ms": 33.597976,
+          "wall_ms": 69.397237
+        },
+        {
+          "emit_ms": 15.231978,
+          "total_ms": 37.142584,
+          "wall_ms": 74.950803
+        },
+        {
+          "emit_ms": 14.661841,
+          "total_ms": 34.391121,
+          "wall_ms": 71.241556
+        },
+        {
+          "emit_ms": 15.121628,
+          "total_ms": 32.741240999999995,
+          "wall_ms": 69.422478
+        },
+        {
+          "emit_ms": 13.446268000000002,
+          "total_ms": 34.135612,
+          "wall_ms": 78.238393
+        }
+      ],
+      "parallel": [
+        {
+          "emit_ms": 16.31934,
+          "total_ms": 31.648067,
+          "wall_ms": 68.407904
+        },
+        {
+          "emit_ms": 15.804954,
+          "total_ms": 30.680544,
+          "wall_ms": 65.816589
+        },
+        {
+          "emit_ms": 17.059606000000002,
+          "total_ms": 35.094106,
+          "wall_ms": 81.710022
+        },
+        {
+          "emit_ms": 17.798752,
+          "total_ms": 35.761332,
+          "wall_ms": 78.279483
+        },
+        {
+          "emit_ms": 16.690788,
+          "total_ms": 32.417452,
+          "wall_ms": 74.216568
+        },
+        {
+          "emit_ms": 16.604219,
+          "total_ms": 34.093621999999996,
+          "wall_ms": 72.369369
+        },
+        {
+          "emit_ms": 17.571293,
+          "total_ms": 33.568796,
+          "wall_ms": 72.083901
+        },
+        {
+          "emit_ms": 16.944737,
+          "total_ms": 32.925269,
+          "wall_ms": 68.200955
+        },
+        {
+          "emit_ms": 6.797698,
+          "total_ms": 27.86144,
+          "wall_ms": 63.378774
+        },
+        {
+          "emit_ms": 17.812032,
+          "total_ms": 39.636269,
+          "wall_ms": 83.537041
+        },
+        {
+          "emit_ms": 15.773874000000001,
+          "total_ms": 31.610438,
+          "wall_ms": 66.603685
+        },
+        {
+          "emit_ms": 17.150736,
+          "total_ms": 35.246055999999996,
+          "wall_ms": 80.41696
+        }
+      ]
+    },
+    "medians": {
+      "serial": {
+        "emit_ms": 15.176803,
+        "total_ms": 34.336971,
+        "wall_ms": 73.228319
+      },
+      "parallel": {
+        "emit_ms": 16.8177625,
+        "total_ms": 33.2470325,
+        "wall_ms": 72.226635
+      }
+    },
+    "orders": [
+      [
+        "serial",
+        "parallel"
+      ],
+      [
+        "serial",
+        "parallel"
+      ],
+      [
+        "parallel",
+        "serial"
+      ],
+      [
+        "parallel",
+        "serial"
+      ],
+      [
+        "serial",
+        "parallel"
+      ],
+      [
+        "serial",
+        "parallel"
+      ],
+      [
+        "serial",
+        "parallel"
+      ],
+      [
+        "serial",
+        "parallel"
+      ],
+      [
+        "parallel",
+        "serial"
+      ],
+      [
+        "parallel",
+        "serial"
+      ],
+      [
+        "parallel",
+        "serial"
+      ],
+      [
+        "parallel",
+        "serial"
+      ]
+    ]
+  },
+  {
+    "name": "shared-registry-auto",
+    "samples": {
+      "serial": [
+        {
+          "emit_ms": 1.79176,
+          "total_ms": 7.772703,
+          "wall_ms": 45.159065
+        },
+        {
+          "emit_ms": 1.199683,
+          "total_ms": 6.673349,
+          "wall_ms": 42.946759
+        },
+        {
+          "emit_ms": 1.517921,
+          "total_ms": 7.317724999999999,
+          "wall_ms": 41.909145
+        },
+        {
+          "emit_ms": 1.4008409999999998,
+          "total_ms": 6.490690000000001,
+          "wall_ms": 40.96659
+        },
+        {
+          "emit_ms": 1.266172,
+          "total_ms": 5.708555,
+          "wall_ms": 38.399646
+        },
+        {
+          "emit_ms": 1.273382,
+          "total_ms": 6.666748999999999,
+          "wall_ms": 41.14244
+        },
+        {
+          "emit_ms": 1.321722,
+          "total_ms": 6.55218,
+          "wall_ms": 39.876637
+        },
+        {
+          "emit_ms": 1.64205,
+          "total_ms": 5.958484,
+          "wall_ms": 39.873397
+        },
+        {
+          "emit_ms": 1.3363120000000002,
+          "total_ms": 5.688845,
+          "wall_ms": 36.962785
+        },
+        {
+          "emit_ms": 1.3322720000000001,
+          "total_ms": 7.153037,
+          "wall_ms": 44.31087
+        },
+        {
+          "emit_ms": 1.6874500000000001,
+          "total_ms": 6.4633210000000005,
+          "wall_ms": 37.144723
+        },
+        {
+          "emit_ms": 1.67208,
+          "total_ms": 5.6624550000000005,
+          "wall_ms": 38.018759
+        }
+      ],
+      "parallel": [
+        {
+          "emit_ms": 0.858135,
+          "total_ms": 6.405981,
+          "wall_ms": 39.589838
+        },
+        {
+          "emit_ms": 4.142894999999999,
+          "total_ms": 6.164282,
+          "wall_ms": 41.315369
+        },
+        {
+          "emit_ms": 1.459311,
+          "total_ms": 5.529526,
+          "wall_ms": 38.975232
+        },
+        {
+          "emit_ms": 1.268502,
+          "total_ms": 5.643376,
+          "wall_ms": 41.743846
+        },
+        {
+          "emit_ms": 4.176384,
+          "total_ms": 6.201972,
+          "wall_ms": 48.198576
+        },
+        {
+          "emit_ms": 4.124485,
+          "total_ms": 6.152492,
+          "wall_ms": 42.173413
+        },
+        {
+          "emit_ms": 3.9292650000000005,
+          "total_ms": 7.041087,
+          "wall_ms": 38.872283
+        },
+        {
+          "emit_ms": 3.783277,
+          "total_ms": 5.744275,
+          "wall_ms": 37.267903
+        },
+        {
+          "emit_ms": 1.248172,
+          "total_ms": 6.389581,
+          "wall_ms": 39.446729
+        },
+        {
+          "emit_ms": 1.2981729999999998,
+          "total_ms": 5.549516,
+          "wall_ms": 39.148511
+        },
+        {
+          "emit_ms": 4.397493,
+          "total_ms": 7.271956,
+          "wall_ms": 44.722097
+        },
+        {
+          "emit_ms": 4.056146,
+          "total_ms": 6.117343,
+          "wall_ms": 39.939447
+        }
+      ]
+    },
+    "medians": {
+      "serial": {
+        "emit_ms": 1.3685765,
+        "total_ms": 6.521435,
+        "wall_ms": 40.4216135
+      },
+      "parallel": {
+        "emit_ms": 3.8562710000000004,
+        "total_ms": 6.158386999999999,
+        "wall_ms": 39.7646425
+      }
+    },
+    "orders": [
+      [
+        "serial",
+        "parallel"
+      ],
+      [
+        "parallel",
+        "serial"
+      ],
+      [
+        "serial",
+        "parallel"
+      ],
+      [
+        "parallel",
+        "serial"
+      ],
+      [
+        "parallel",
+        "serial"
+      ],
+      [
+        "serial",
+        "parallel"
+      ],
+      [
+        "serial",
+        "parallel"
+      ],
+      [
+        "serial",
+        "parallel"
+      ],
+      [
+        "serial",
+        "parallel"
+      ],
+      [
+        "parallel",
+        "serial"
+      ],
+      [
+        "parallel",
+        "serial"
+      ],
+      [
+        "parallel",
+        "serial"
+      ]
+    ]
+  },
+  {
+    "name": "generated-api-server-auto",
+    "samples": {
+      "serial": [
+        {
+          "emit_ms": 25.184386999999997,
+          "total_ms": 83.280203,
+          "wall_ms": 214.766112
+        },
+        {
+          "emit_ms": 45.055395999999995,
+          "total_ms": 104.091626,
+          "wall_ms": 262.193273
+        },
+        {
+          "emit_ms": 39.571638,
+          "total_ms": 92.746284,
+          "wall_ms": 238.891715
+        },
+        {
+          "emit_ms": 36.756316999999996,
+          "total_ms": 91.68858200000001,
+          "wall_ms": 271.621376
+        },
+        {
+          "emit_ms": 28.006719,
+          "total_ms": 88.754619,
+          "wall_ms": 239.484081
+        },
+        {
+          "emit_ms": 41.439918,
+          "total_ms": 93.56597,
+          "wall_ms": 255.187435
+        },
+        {
+          "emit_ms": 36.246050000000004,
+          "total_ms": 93.084023,
+          "wall_ms": 239.049984
+        },
+        {
+          "emit_ms": 31.423568999999997,
+          "total_ms": 89.477626,
+          "wall_ms": 251.067471
+        },
+        {
+          "emit_ms": 35.45412399999999,
+          "total_ms": 91.04643499999999,
+          "wall_ms": 255.565423
+        },
+        {
+          "emit_ms": 29.928308,
+          "total_ms": 89.39274599999999,
+          "wall_ms": 239.766149
+        },
+        {
+          "emit_ms": 36.790745,
+          "total_ms": 88.78348899999999,
+          "wall_ms": 237.824591
+        },
+        {
+          "emit_ms": 41.14607,
+          "total_ms": 97.378797,
+          "wall_ms": 252.437692
+        }
+      ],
+      "parallel": [
+        {
+          "emit_ms": 24.088013,
+          "total_ms": 90.91856600000001,
+          "wall_ms": 234.117234
+        },
+        {
+          "emit_ms": 24.981848,
+          "total_ms": 89.04982799999999,
+          "wall_ms": 244.5711
+        },
+        {
+          "emit_ms": 25.545334999999998,
+          "total_ms": 84.11634799999999,
+          "wall_ms": 223.403029
+        },
+        {
+          "emit_ms": 28.506667,
+          "total_ms": 96.819121,
+          "wall_ms": 251.801566
+        },
+        {
+          "emit_ms": 26.220679999999998,
+          "total_ms": 86.703881,
+          "wall_ms": 233.732186
+        },
+        {
+          "emit_ms": 26.251730000000002,
+          "total_ms": 82.954865,
+          "wall_ms": 231.680489
+        },
+        {
+          "emit_ms": 26.126381000000002,
+          "total_ms": 97.22388799999999,
+          "wall_ms": 251.869755
+        },
+        {
+          "emit_ms": 26.962386000000002,
+          "total_ms": 84.18503700000001,
+          "wall_ms": 230.808954
+        },
+        {
+          "emit_ms": 27.741460999999997,
+          "total_ms": 81.97153,
+          "wall_ms": 246.16603
+        },
+        {
+          "emit_ms": 27.193714,
+          "total_ms": 89.113817,
+          "wall_ms": 244.003193
+        },
+        {
+          "emit_ms": 23.128259000000003,
+          "total_ms": 90.079781,
+          "wall_ms": 235.574045
+        },
+        {
+          "emit_ms": 25.672683000000003,
+          "total_ms": 94.44113499999999,
+          "wall_ms": 257.524591
+        }
+      ]
+    },
+    "medians": {
+      "serial": {
+        "emit_ms": 36.501183499999996,
+        "total_ms": 91.3675085,
+        "wall_ms": 245.41681
+      },
+      "parallel": {
+        "emit_ms": 26.1735305,
+        "total_ms": 89.08182249999999,
+        "wall_ms": 239.788619
+      }
+    },
+    "orders": [
+      [
+        "parallel",
+        "serial"
+      ],
+      [
+        "parallel",
+        "serial"
+      ],
+      [
+        "serial",
+        "parallel"
+      ],
+      [
+        "serial",
+        "parallel"
+      ],
+      [
+        "serial",
+        "parallel"
+      ],
+      [
+        "serial",
+        "parallel"
+      ],
+      [
+        "serial",
+        "parallel"
+      ],
+      [
+        "parallel",
+        "serial"
+      ],
+      [
+        "serial",
+        "parallel"
+      ],
+      [
+        "parallel",
+        "serial"
+      ],
+      [
+        "parallel",
+        "serial"
+      ],
+      [
+        "parallel",
+        "serial"
+      ]
+    ]
+  },
+  {
+    "name": "xplr",
+    "samples": {
+      "serial": [
+        {
+          "emit_ms": 5.741696,
+          "total_ms": 6.881529,
+          "wall_ms": 155.370794
+        },
+        {
+          "emit_ms": 5.934084,
+          "total_ms": 7.122636,
+          "wall_ms": 128.934214
+        },
+        {
+          "emit_ms": 3.551539,
+          "total_ms": 4.636872,
+          "wall_ms": 146.145399
+        },
+        {
+          "emit_ms": 3.462388,
+          "total_ms": 4.523442,
+          "wall_ms": 128.113029
+        },
+        {
+          "emit_ms": 5.801724,
+          "total_ms": 6.852218000000001,
+          "wall_ms": 153.730634
+        },
+        {
+          "emit_ms": 5.6289549999999995,
+          "total_ms": 6.696968999999999,
+          "wall_ms": 146.608926
+        },
+        {
+          "emit_ms": 3.656538,
+          "total_ms": 4.502002,
+          "wall_ms": 145.164866
+        },
+        {
+          "emit_ms": 5.070179,
+          "total_ms": 6.021583,
+          "wall_ms": 133.981693
+        },
+        {
+          "emit_ms": 3.220761,
+          "total_ms": 4.299874,
+          "wall_ms": 136.921465
+        },
+        {
+          "emit_ms": 5.258098,
+          "total_ms": 6.310251,
+          "wall_ms": 137.086155
+        },
+        {
+          "emit_ms": 4.552173,
+          "total_ms": 5.611796,
+          "wall_ms": 154.624498
+        },
+        {
+          "emit_ms": 3.566138,
+          "total_ms": 4.619781,
+          "wall_ms": 137.471263
+        }
+      ],
+      "parallel": [
+        {
+          "emit_ms": 6.491451,
+          "total_ms": 7.585404,
+          "wall_ms": 145.555873
+        },
+        {
+          "emit_ms": 13.291029,
+          "total_ms": 14.329993,
+          "wall_ms": 152.045544
+        },
+        {
+          "emit_ms": 13.616557,
+          "total_ms": 14.467182000000001,
+          "wall_ms": 139.349201
+        },
+        {
+          "emit_ms": 6.368182,
+          "total_ms": 7.4384250000000005,
+          "wall_ms": 152.257492
+        },
+        {
+          "emit_ms": 13.194119,
+          "total_ms": 14.496352,
+          "wall_ms": 156.982823
+        },
+        {
+          "emit_ms": 8.584258,
+          "total_ms": 9.74084,
+          "wall_ms": 148.287487
+        },
+        {
+          "emit_ms": 11.579310000000001,
+          "total_ms": 12.500824000000001,
+          "wall_ms": 141.427408
+        },
+        {
+          "emit_ms": 14.037475,
+          "total_ms": 15.277967,
+          "wall_ms": 131.056991
+        },
+        {
+          "emit_ms": 8.562938,
+          "total_ms": 9.698971,
+          "wall_ms": 136.117151
+        },
+        {
+          "emit_ms": 4.539373,
+          "total_ms": 5.577775999999999,
+          "wall_ms": 118.538908
+        },
+        {
+          "emit_ms": 6.158081999999999,
+          "total_ms": 7.209036,
+          "wall_ms": 132.535143
+        },
+        {
+          "emit_ms": 7.0224969999999995,
+          "total_ms": 8.23741,
+          "wall_ms": 138.473136
+        }
+      ]
+    },
+    "medians": {
+      "serial": {
+        "emit_ms": 4.811176,
+        "total_ms": 5.8166895,
+        "wall_ms": 141.3180645
+      },
+      "parallel": {
+        "emit_ms": 8.573598,
+        "total_ms": 9.7199055,
+        "wall_ms": 140.3883045
+      }
+    },
+    "orders": [
+      [
+        "serial",
+        "parallel"
+      ],
+      [
+        "serial",
+        "parallel"
+      ],
+      [
+        "serial",
+        "parallel"
+      ],
+      [
+        "parallel",
+        "serial"
+      ],
+      [
+        "parallel",
+        "serial"
+      ],
+      [
+        "serial",
+        "parallel"
+      ],
+      [
+        "parallel",
+        "serial"
+      ],
+      [
+        "parallel",
+        "serial"
+      ],
+      [
+        "serial",
+        "parallel"
+      ],
+      [
+        "parallel",
+        "serial"
+      ],
+      [
+        "parallel",
+        "serial"
+      ],
+      [
+        "serial",
+        "parallel"
+      ]
+    ]
+  }
+]

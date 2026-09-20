@@ -148,7 +148,7 @@ included timing reports pass; passing the guard does not turn a rejected
 experiment or a close median into a performance win.
 
 Acceptance inputs are the previously archived
-[`wild-inputs.tar.gz`](wild-inputs.tar.gz). Restore records/inputs into a fresh
+[`wild-inputs.tar.gz`](https://github.com/kevinheavey/bald/blob/715e18aaa8ceda45b9c44fb422f972f864b3ed17/scripts/results/wasm-2026-09-13/wild-inputs.tar.gz). Restore records/inputs into a fresh
 directory and remap the manifest's absolute paths before replaying with
 `scripts/bench-wasm-linkers.py`; never overwrite an existing result directory.
 The `optimized-manifest.json` arms identify the exact before/after binaries and

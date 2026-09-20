@@ -221,12 +221,12 @@ runtime preflights for timed arms, and before/after instruction guards pass.
 
 ## Records
 
-[Measurements, builds, profiles, patches, and test logs](wild-symbol-pipeline-records.tar.gz)
+[Measurements, builds, profiles, patches, and test logs](https://github.com/kevinheavey/bald/blob/715e18aaa8ceda45b9c44fb422f972f864b3ed17/scripts/results/wasm-2026-09-13/wild-symbol-pipeline-records.tar.gz)
 retain all ordinary attribution pairs and three optimized campaigns:
 `bald-wasm-symbol-pgo.Xgl28W`, `bald-wasm-symbol-final.jmcl7m33`, and the final
 `bald-wasm-ordered-final.jtrj8hwi`. Ordinary and Reld experiments are under
 `bald-wasm-wild-reld.yWr6YE`. The bundle includes per-sample reports, manifests,
 audits, runner commands, retained profiles, build identities, and the combined
 source patches. Raw sampled stacks and executables remain local.
-Inputs remain the [ordinary corpus](wild-inputs.tar.gz) and
-[large-code corpus](wild-routing-inputs.tar.gz).
+Inputs remain the [ordinary corpus](https://github.com/kevinheavey/bald/blob/715e18aaa8ceda45b9c44fb422f972f864b3ed17/scripts/results/wasm-2026-09-13/wild-inputs.tar.gz) and
+[large-code corpus](https://github.com/kevinheavey/bald/blob/715e18aaa8ceda45b9c44fb422f972f864b3ed17/scripts/results/wasm-2026-09-13/wild-routing-inputs.tar.gz).

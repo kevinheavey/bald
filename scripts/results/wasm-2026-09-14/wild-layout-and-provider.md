@@ -51,4 +51,4 @@ Primary and ordinary comparisons use eight elapsed/instruction samples and two R
 
 Archive size: **6,325,793 bytes**. SHA-256: `c0d3c079ae463300bd28e87c75af810febe1914c336a2463f262582498e51010`.
 
-This supplements the [parallel/parser checkpoint](wild-parallel-and-parser.md), using the unchanged [coverage inputs](../wasm-2026-09-13/wild-inputs.tar.gz) and [routing inputs](../wasm-2026-09-13/wild-routing-inputs.tar.gz). The `7ffe6bee` PGO build and matrix are excluded because that work is not complete.
+This supplements the [parallel/parser checkpoint](wild-parallel-and-parser.md), using the unchanged [coverage inputs](https://github.com/kevinheavey/bald/blob/715e18aaa8ceda45b9c44fb422f972f864b3ed17/scripts/results/wasm-2026-09-13/wild-inputs.tar.gz) and [routing inputs](https://github.com/kevinheavey/bald/blob/715e18aaa8ceda45b9c44fb422f972f864b3ed17/scripts/results/wasm-2026-09-13/wild-routing-inputs.tar.gz). The `7ffe6bee` PGO build and matrix are excluded because that work is not complete.

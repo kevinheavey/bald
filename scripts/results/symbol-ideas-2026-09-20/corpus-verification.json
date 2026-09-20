@@ -1,0 +1,1989 @@
+{
+  "note": "One correctness pass. Non-LTO outputs must match the previously qualified Bald binary byte for byte. Full-LTO compiler temporary names are nondeterministic and are not byte-compared.",
+  "results": [
+    {
+      "project": "aichat",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "6d03e8965199a072b9166b4e5fed6aa09977d9de3c0c50419ed31240c26e04c4",
+          "size_bytes": 272529816
+        },
+        "baseline": {
+          "sha256": "6d03e8965199a072b9166b4e5fed6aa09977d9de3c0c50419ed31240c26e04c4",
+          "size_bytes": 272529816
+        }
+      }
+    },
+    {
+      "project": "alacritty",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "addd00a130fcc2623bde4a4630fbe56348691e40f6e9e53e07477f53a3ce9c1e",
+          "size_bytes": 160291024
+        },
+        "baseline": {
+          "sha256": "addd00a130fcc2623bde4a4630fbe56348691e40f6e9e53e07477f53a3ce9c1e",
+          "size_bytes": 160291024
+        }
+      }
+    },
+    {
+      "project": "aria2",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "1ebf555e9ea022ebdd681e48a35a06e8046839355d5e24f285b05f1a16080bbd",
+          "size_bytes": 90125720
+        },
+        "baseline": {
+          "sha256": "1ebf555e9ea022ebdd681e48a35a06e8046839355d5e24f285b05f1a16080bbd",
+          "size_bytes": 90125720
+        }
+      }
+    },
+    {
+      "project": "bat",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "622e1df11e586f83b9082d667148709952fbb8bd9910111b3edac0b7fa62c386",
+          "size_bytes": 7583128
+        },
+        "baseline": {
+          "sha256": "622e1df11e586f83b9082d667148709952fbb8bd9910111b3edac0b7fa62c386",
+          "size_bytes": 7583128
+        }
+      }
+    },
+    {
+      "project": "bob",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "2df98a338cee8b1b79a4db7326896ce10b2abe958d5cbd48f63d1ff10abd4a72",
+          "size_bytes": 165067776
+        },
+        "baseline": {
+          "sha256": "2df98a338cee8b1b79a4db7326896ce10b2abe958d5cbd48f63d1ff10abd4a72",
+          "size_bytes": 165067776
+        }
+      }
+    },
+    {
+      "project": "bottom",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "620aefc8230a30c73204aa3338486d3f1026554b594882b5ae25e27357e50235",
+          "size_bytes": 5112824
+        },
+        "baseline": {
+          "sha256": "620aefc8230a30c73204aa3338486d3f1026554b594882b5ae25e27357e50235",
+          "size_bytes": 5112824
+        }
+      }
+    },
+    {
+      "project": "btop",
+      "lto_stratum": "full-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "19efc897d440ceec7917df22de9adc6bac33623fc7f385d5e1c27a8847cd8f82",
+          "size_bytes": 1919560
+        }
+      }
+    },
+    {
+      "project": "btop",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "76bd27b8b6649805f253d8d0b770ef7819ab01157272a7664a062b1bb70d194d",
+          "size_bytes": 2016360
+        },
+        "baseline": {
+          "sha256": "76bd27b8b6649805f253d8d0b770ef7819ab01157272a7664a062b1bb70d194d",
+          "size_bytes": 2016360
+        }
+      }
+    },
+    {
+      "project": "cargo-aoc",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "2657f73f17dd519ed7cc3b9ac84e16bed928f82ec66e8bad093807782e743242",
+          "size_bytes": 82092920
+        },
+        "baseline": {
+          "sha256": "2657f73f17dd519ed7cc3b9ac84e16bed928f82ec66e8bad093807782e743242",
+          "size_bytes": 82092920
+        }
+      }
+    },
+    {
+      "project": "cargo-atcoder",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "970cdc78df268e5b884a636f02476c9e02fef42fba11e666f93ea8c5baff644e",
+          "size_bytes": 112288472
+        },
+        "baseline": {
+          "sha256": "970cdc78df268e5b884a636f02476c9e02fef42fba11e666f93ea8c5baff644e",
+          "size_bytes": 112288472
+        }
+      }
+    },
+    {
+      "project": "cargo-audit",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "01f3f9e16329dc7d2be0436daf9f4a4fff0279762b7174ce707ea639c6a66458",
+          "size_bytes": 259940280
+        },
+        "baseline": {
+          "sha256": "01f3f9e16329dc7d2be0436daf9f4a4fff0279762b7174ce707ea639c6a66458",
+          "size_bytes": 259940280
+        }
+      }
+    },
+    {
+      "project": "cargo-auditable",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "5df94ef71e2f5192edf51f63df6b4ca645a9750ba171670b7b765e9c2f3ba9a0",
+          "size_bytes": 16825032
+        },
+        "baseline": {
+          "sha256": "5df94ef71e2f5192edf51f63df6b4ca645a9750ba171670b7b765e9c2f3ba9a0",
+          "size_bytes": 16825032
+        }
+      }
+    },
+    {
+      "project": "cargo-bisect-rustc",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "98ef0affc3aab416aebe48290c0808d1fea02b271f8ee2b7d07f5a21aad1a161",
+          "size_bytes": 118982152
+        },
+        "baseline": {
+          "sha256": "98ef0affc3aab416aebe48290c0808d1fea02b271f8ee2b7d07f5a21aad1a161",
+          "size_bytes": 118982152
+        }
+      }
+    },
+    {
+      "project": "cargo-cache",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "7c95cc16b31813a2a6d7e692d9cf79323a0ad5c146c428950a68dc1850dfcb56",
+          "size_bytes": 69194752
+        },
+        "baseline": {
+          "sha256": "7c95cc16b31813a2a6d7e692d9cf79323a0ad5c146c428950a68dc1850dfcb56",
+          "size_bytes": 69194752
+        }
+      }
+    },
+    {
+      "project": "cargo-deb",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "1f4587b7a3e6955d1362a231938950b945ef218502a07d4f6fbc3bcb21540d79",
+          "size_bytes": 43204520
+        },
+        "baseline": {
+          "sha256": "1f4587b7a3e6955d1362a231938950b945ef218502a07d4f6fbc3bcb21540d79",
+          "size_bytes": 43204520
+        }
+      }
+    },
+    {
+      "project": "cargo-dist",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "c7edff6de5684bf2979ff7bfcb31e2c43122597fe3e59ef9a8a674f20295ccb2",
+          "size_bytes": 179131168
+        },
+        "baseline": {
+          "sha256": "c7edff6de5684bf2979ff7bfcb31e2c43122597fe3e59ef9a8a674f20295ccb2",
+          "size_bytes": 179131168
+        }
+      }
+    },
+    {
+      "project": "cargo-expand",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "e80872bb0875524d321d30d8bce6ee6ee05cf29aa666662feac046133d74bcba",
+          "size_bytes": 93017064
+        },
+        "baseline": {
+          "sha256": "e80872bb0875524d321d30d8bce6ee6ee05cf29aa666662feac046133d74bcba",
+          "size_bytes": 93017064
+        }
+      }
+    },
+    {
+      "project": "cargo-geiger",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "c60393cf8c2d6fd299f69f7d71cab8bab6533ac9b7a428a2ef2e6cb8659a84da",
+          "size_bytes": 320865432
+        },
+        "baseline": {
+          "sha256": "c60393cf8c2d6fd299f69f7d71cab8bab6533ac9b7a428a2ef2e6cb8659a84da",
+          "size_bytes": 320865432
+        }
+      }
+    },
+    {
+      "project": "cargo-i18n",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "aac012086d4f8068a865666323e538636a22fbf021af5d1257d104457edf6a10",
+          "size_bytes": 53235792
+        },
+        "baseline": {
+          "sha256": "aac012086d4f8068a865666323e538636a22fbf021af5d1257d104457edf6a10",
+          "size_bytes": 53235792
+        }
+      }
+    },
+    {
+      "project": "cargo-insta",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "609550a765f74eeb28f483035f56ef5a2e303b16a59ce12f05b09073a24d6651",
+          "size_bytes": 59784512
+        },
+        "baseline": {
+          "sha256": "609550a765f74eeb28f483035f56ef5a2e303b16a59ce12f05b09073a24d6651",
+          "size_bytes": 59784512
+        }
+      }
+    },
+    {
+      "project": "cargo-modules",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "3a7c9c4b3ef1b41fd1ec4af281865a1ff081d1528279559ddf260d93b7355877",
+          "size_bytes": 548292672
+        },
+        "baseline": {
+          "sha256": "3a7c9c4b3ef1b41fd1ec4af281865a1ff081d1528279559ddf260d93b7355877",
+          "size_bytes": 548292672
+        }
+      }
+    },
+    {
+      "project": "cargo-msrv",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "b4f3f312cafb11069a74305fac0c91b3094dc61ff22697e264a31e478a7b7033",
+          "size_bytes": 316714192
+        },
+        "baseline": {
+          "sha256": "b4f3f312cafb11069a74305fac0c91b3094dc61ff22697e264a31e478a7b7033",
+          "size_bytes": 316714192
+        }
+      }
+    },
+    {
+      "project": "cargo-public-api",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "61b0f296c42ce3db1a7ec9a6ecc18bd2213e85762f0466ceb64e6f9cec37f3c3",
+          "size_bytes": 87248392
+        },
+        "baseline": {
+          "sha256": "61b0f296c42ce3db1a7ec9a6ecc18bd2213e85762f0466ceb64e6f9cec37f3c3",
+          "size_bytes": 87248392
+        }
+      }
+    },
+    {
+      "project": "cargo-rdme",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "4ebe65014dd7c23162e95ac82ab9a38a1053cafa307f223c291ccf859c5071c8",
+          "size_bytes": 138195840
+        },
+        "baseline": {
+          "sha256": "4ebe65014dd7c23162e95ac82ab9a38a1053cafa307f223c291ccf859c5071c8",
+          "size_bytes": 138195840
+        }
+      }
+    },
+    {
+      "project": "cargo-remark",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "4317be4d6885b762e312ff7cf19585a064870f4962a38490b234e9d9157ff259",
+          "size_bytes": 58809424
+        },
+        "baseline": {
+          "sha256": "4317be4d6885b762e312ff7cf19585a064870f4962a38490b234e9d9157ff259",
+          "size_bytes": 58809424
+        }
+      }
+    },
+    {
+      "project": "cargo-rr",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "d00e39b582bfd7c492303de88977b775c343ccac640837a7105b0e2fc71cbe6d",
+          "size_bytes": 70426568
+        },
+        "baseline": {
+          "sha256": "d00e39b582bfd7c492303de88977b775c343ccac640837a7105b0e2fc71cbe6d",
+          "size_bytes": 70426568
+        }
+      }
+    },
+    {
+      "project": "cargo-seek",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "991b6a3df0e5a714cb7a91e5e3b5e00604740b9aec42e044df6e1646a0289cdc",
+          "size_bytes": 147216232
+        },
+        "baseline": {
+          "sha256": "991b6a3df0e5a714cb7a91e5e3b5e00604740b9aec42e044df6e1646a0289cdc",
+          "size_bytes": 147216232
+        }
+      }
+    },
+    {
+      "project": "cargo-semver-checks",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "861640238c31913d3ab98f0c966440f35f8d2e0019b453af517429cbc7ee4d69",
+          "size_bytes": 482625320
+        },
+        "baseline": {
+          "sha256": "861640238c31913d3ab98f0c966440f35f8d2e0019b453af517429cbc7ee4d69",
+          "size_bytes": 482625320
+        }
+      }
+    },
+    {
+      "project": "cargo-udeps",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "fde0a8d331ca9a6a6a04972870565e349e961203a8c8f65b2dad4b508d1cfd9c",
+          "size_bytes": 80864352
+        },
+        "baseline": {
+          "sha256": "fde0a8d331ca9a6a6a04972870565e349e961203a8c8f65b2dad4b508d1cfd9c",
+          "size_bytes": 80864352
+        }
+      }
+    },
+    {
+      "project": "cargo-watch",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "9d6eda9835f369258ca36688aa86b9e94a920b04453e7e3dbdde51bade4836c5",
+          "size_bytes": 89740984
+        },
+        "baseline": {
+          "sha256": "9d6eda9835f369258ca36688aa86b9e94a920b04453e7e3dbdde51bade4836c5",
+          "size_bytes": 89740984
+        }
+      }
+    },
+    {
+      "project": "cargo-zigbuild",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "39f4eecc01ad4f0bfe77a9d7ab8b59d7fe8bc8c15dbd161ffcabe2dee727db8a",
+          "size_bytes": 49370464
+        },
+        "baseline": {
+          "sha256": "39f4eecc01ad4f0bfe77a9d7ab8b59d7fe8bc8c15dbd161ffcabe2dee727db8a",
+          "size_bytes": 49370464
+        }
+      }
+    },
+    {
+      "project": "ccache",
+      "lto_stratum": "full-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "4e1e645ee69823837de5bfe734a15d0bbc17edbf660e461ba1b8392fd6bc33de",
+          "size_bytes": 1910776
+        }
+      }
+    },
+    {
+      "project": "ccache",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "24bdac09f0082209b751112d7972c99673aa7352a4f496aa68f43429691983d5",
+          "size_bytes": 30928368
+        },
+        "baseline": {
+          "sha256": "24bdac09f0082209b751112d7972c99673aa7352a4f496aa68f43429691983d5",
+          "size_bytes": 30928368
+        }
+      }
+    },
+    {
+      "project": "cppcheck",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "7d6f116077aebc1bf76f48f748908b85d1e423f996770cded19fcd19fccd848e",
+          "size_bytes": 110551424
+        },
+        "baseline": {
+          "sha256": "7d6f116077aebc1bf76f48f748908b85d1e423f996770cded19fcd19fccd848e",
+          "size_bytes": 110551424
+        }
+      }
+    },
+    {
+      "project": "csvlens",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "1ab07a11b0ecbd7a0ed87791e81c11b8efa4bc61404873e0d20e5046d1e089ee",
+          "size_bytes": 173370712
+        },
+        "baseline": {
+          "sha256": "1ab07a11b0ecbd7a0ed87791e81c11b8efa4bc61404873e0d20e5046d1e089ee",
+          "size_bytes": 173370712
+        }
+      }
+    },
+    {
+      "project": "ctags",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "035484708b033e3d840a2119d42cd3bff1b62aaefb27c09d8f2cedfddecea908",
+          "size_bytes": 9395104
+        },
+        "baseline": {
+          "sha256": "035484708b033e3d840a2119d42cd3bff1b62aaefb27c09d8f2cedfddecea908",
+          "size_bytes": 9395104
+        }
+      }
+    },
+    {
+      "project": "curl",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "dc993ed5d1d2ed7c39357aed5d6b93a0539ae6626cc724daa47bfb252a3ef23a",
+          "size_bytes": 1161264
+        },
+        "baseline": {
+          "sha256": "dc993ed5d1d2ed7c39357aed5d6b93a0539ae6626cc724daa47bfb252a3ef23a",
+          "size_bytes": 1161264
+        }
+      }
+    },
+    {
+      "project": "cyclonedx-rust-cargo",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "c364351d1e7da327915c7e117991f3bb2e3e8d132d66d8b5b8b5425077b7c482",
+          "size_bytes": 107604840
+        },
+        "baseline": {
+          "sha256": "c364351d1e7da327915c7e117991f3bb2e3e8d132d66d8b5b8b5425077b7c482",
+          "size_bytes": 107604840
+        }
+      }
+    },
+    {
+      "project": "delta",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "2352c7a0b9a91a3231fb012b2377891d327d665544065f57600e52e4181ea756",
+          "size_bytes": 8577592
+        },
+        "baseline": {
+          "sha256": "2352c7a0b9a91a3231fb012b2377891d327d665544065f57600e52e4181ea756",
+          "size_bytes": 8577592
+        }
+      }
+    },
+    {
+      "project": "difftastic",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "75554bbfaa84787d27e1e9e8e7b2c8d8b279cba7a4d93867c9e47a8bf24fad34",
+          "size_bytes": 189446256
+        },
+        "baseline": {
+          "sha256": "75554bbfaa84787d27e1e9e8e7b2c8d8b279cba7a4d93867c9e47a8bf24fad34",
+          "size_bytes": 189446256
+        }
+      }
+    },
+    {
+      "project": "diskonaut",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "114b3906d635489a822a31d4535a03b6c9dfc35a8387810f425490693ee1e059",
+          "size_bytes": 35558720
+        },
+        "baseline": {
+          "sha256": "114b3906d635489a822a31d4535a03b6c9dfc35a8387810f425490693ee1e059",
+          "size_bytes": 35558720
+        }
+      }
+    },
+    {
+      "project": "doxygen",
+      "lto_stratum": "full-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "da9e32e92b6023f3ede43455b499809e5357311c91ed45cfa99b92f942474fb8",
+          "size_bytes": 30004712
+        }
+      }
+    },
+    {
+      "project": "doxygen",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "dff6d71e547eafd88683faf4fe01da75951c75eace83a478e233aba8ed24d80e",
+          "size_bytes": 185545912
+        },
+        "baseline": {
+          "sha256": "dff6d71e547eafd88683faf4fe01da75951c75eace83a478e233aba8ed24d80e",
+          "size_bytes": 185545912
+        }
+      }
+    },
+    {
+      "project": "dprint",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "e6da173468f23a2bfcd8233eb032b15a89a7f504c710882b1fc1ca3b8b863ffb",
+          "size_bytes": 398234336
+        },
+        "baseline": {
+          "sha256": "e6da173468f23a2bfcd8233eb032b15a89a7f504c710882b1fc1ca3b8b863ffb",
+          "size_bytes": 398234336
+        }
+      }
+    },
+    {
+      "project": "dufs",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "af8986bd904af23eff8f7ccbb2cb5ed831c650573b45de69a3aee83f013859eb",
+          "size_bytes": 108647344
+        },
+        "baseline": {
+          "sha256": "af8986bd904af23eff8f7ccbb2cb5ed831c650573b45de69a3aee83f013859eb",
+          "size_bytes": 108647344
+        }
+      }
+    },
+    {
+      "project": "dust",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "ef6a229b287968b5c77f8c047d40c13d8039377933081399c2f9bc5f06f548ea",
+          "size_bytes": 46215488
+        },
+        "baseline": {
+          "sha256": "ef6a229b287968b5c77f8c047d40c13d8039377933081399c2f9bc5f06f548ea",
+          "size_bytes": 46215488
+        }
+      }
+    },
+    {
+      "project": "emacs",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "3fec1034aa82dbbecdc7a38fc631785bf28ea02c59912fdb518043da28362286",
+          "size_bytes": 18857200
+        },
+        "baseline": {
+          "sha256": "3fec1034aa82dbbecdc7a38fc631785bf28ea02c59912fdb518043da28362286",
+          "size_bytes": 18857200
+        }
+      }
+    },
+    {
+      "project": "erdtree",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "d42563e5dd5ab844e1ca1d93954f712cffcf034f09fc0280e21a1eaeef2ef18d",
+          "size_bytes": 50059688
+        },
+        "baseline": {
+          "sha256": "d42563e5dd5ab844e1ca1d93954f712cffcf034f09fc0280e21a1eaeef2ef18d",
+          "size_bytes": 50059688
+        }
+      }
+    },
+    {
+      "project": "eza",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "617074f984592b4ce3f27dada4ba9137aff4a000b56184070f82dfd4b76415ab",
+          "size_bytes": 2694768
+        },
+        "baseline": {
+          "sha256": "617074f984592b4ce3f27dada4ba9137aff4a000b56184070f82dfd4b76415ab",
+          "size_bytes": 2694768
+        }
+      }
+    },
+    {
+      "project": "fastfetch",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "b9c273ff2acbc264fcc4376f1832a6afe71c47a63dbd5f4bd2745a62fbe52b47",
+          "size_bytes": 9924584
+        },
+        "baseline": {
+          "sha256": "b9c273ff2acbc264fcc4376f1832a6afe71c47a63dbd5f4bd2745a62fbe52b47",
+          "size_bytes": 9924584
+        }
+      }
+    },
+    {
+      "project": "fastmod",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "dc6a96c61a96792349292e615bd27f43fe2652b62fa19debd5be589b8f6adf0b",
+          "size_bytes": 51133360
+        },
+        "baseline": {
+          "sha256": "dc6a96c61a96792349292e615bd27f43fe2652b62fa19debd5be589b8f6adf0b",
+          "size_bytes": 51133360
+        }
+      }
+    },
+    {
+      "project": "fd",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "f9049ac2a9739bdcc566654e80ff183a9c47efeac0936b7b82bb8646e44e26a0",
+          "size_bytes": 3606080
+        },
+        "baseline": {
+          "sha256": "f9049ac2a9739bdcc566654e80ff183a9c47efeac0936b7b82bb8646e44e26a0",
+          "size_bytes": 3606080
+        }
+      }
+    },
+    {
+      "project": "fend",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "a940c71c7cc2b4673b93cda257e96ffbc8b87bb44e3525201300a571f1d4bbeb",
+          "size_bytes": 93086768
+        },
+        "baseline": {
+          "sha256": "a940c71c7cc2b4673b93cda257e96ffbc8b87bb44e3525201300a571f1d4bbeb",
+          "size_bytes": 93086768
+        }
+      }
+    },
+    {
+      "project": "feroxbuster",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "33519ef11743eac21101b394d117d0bddf92587e4e909b7a56a215fad4bf409b",
+          "size_bytes": 191001616
+        },
+        "baseline": {
+          "sha256": "33519ef11743eac21101b394d117d0bddf92587e4e909b7a56a215fad4bf409b",
+          "size_bytes": 191001616
+        }
+      }
+    },
+    {
+      "project": "fio",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "a3c54f5b45b3dd1a1dee8d7e2370751e1ed772d9b7f8c346a68f9410bdd93981",
+          "size_bytes": 5950768
+        },
+        "baseline": {
+          "sha256": "a3c54f5b45b3dd1a1dee8d7e2370751e1ed772d9b7f8c346a68f9410bdd93981",
+          "size_bytes": 5950768
+        }
+      }
+    },
+    {
+      "project": "fnm",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "b76b14ff48bfb73c3ca073e1359e174eba9fa544b07ad637913473ae13811f56",
+          "size_bytes": 120667824
+        },
+        "baseline": {
+          "sha256": "b76b14ff48bfb73c3ca073e1359e174eba9fa544b07ad637913473ae13811f56",
+          "size_bytes": 120667824
+        }
+      }
+    },
+    {
+      "project": "fossil",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "5173b782ca2a012756850c4973b1830d6663dd3ed10ec5c632ddec527b481b8e",
+          "size_bytes": 14704392
+        },
+        "baseline": {
+          "sha256": "5173b782ca2a012756850c4973b1830d6663dd3ed10ec5c632ddec527b481b8e",
+          "size_bytes": 14704392
+        }
+      }
+    },
+    {
+      "project": "git-absorb",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "5b1ebf09bc96daa8b258eb521d2409a970e97e5fe58dc8e661091ebd646d80e3",
+          "size_bytes": 33694936
+        },
+        "baseline": {
+          "sha256": "5b1ebf09bc96daa8b258eb521d2409a970e97e5fe58dc8e661091ebd646d80e3",
+          "size_bytes": 33694936
+        }
+      }
+    },
+    {
+      "project": "git-branchless",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "1657f307ed149df8ec1cc465d12446d818ef2f83a9f64530436405b2ee82b842",
+          "size_bytes": 47411672
+        },
+        "baseline": {
+          "sha256": "1657f307ed149df8ec1cc465d12446d818ef2f83a9f64530436405b2ee82b842",
+          "size_bytes": 47411672
+        }
+      }
+    },
+    {
+      "project": "git-cliff",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "312d33517c68f1b66c71d291c3f78ab88f34bac54ab511cf547d4aff997d89a2",
+          "size_bytes": 195078144
+        },
+        "baseline": {
+          "sha256": "312d33517c68f1b66c71d291c3f78ab88f34bac54ab511cf547d4aff997d89a2",
+          "size_bytes": 195078144
+        }
+      }
+    },
+    {
+      "project": "git-interactive-rebase-tool",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "2aa659b9e360f3f5609142cc84a164ddd14ad48e5d63f8dc706e8be88dc21216",
+          "size_bytes": 32457544
+        },
+        "baseline": {
+          "sha256": "2aa659b9e360f3f5609142cc84a164ddd14ad48e5d63f8dc706e8be88dc21216",
+          "size_bytes": 32457544
+        }
+      }
+    },
+    {
+      "project": "gitoxide",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "6f6d9ebcd43bad8ea7410800a6f0480ac57f61d5f1791b8b2e7cad39f03dc86e",
+          "size_bytes": 298706416
+        },
+        "baseline": {
+          "sha256": "6f6d9ebcd43bad8ea7410800a6f0480ac57f61d5f1791b8b2e7cad39f03dc86e",
+          "size_bytes": 298706416
+        }
+      }
+    },
+    {
+      "project": "gitui",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "8e24f854a94f2f3880a481ea29250247c6c6a0983a9936a03074c7db26f19873",
+          "size_bytes": 271793760
+        },
+        "baseline": {
+          "sha256": "8e24f854a94f2f3880a481ea29250247c6c6a0983a9936a03074c7db26f19873",
+          "size_bytes": 271793760
+        }
+      }
+    },
+    {
+      "project": "gping",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "40f67c9f40196bf9b69c5b3bd128c153cee4824677f687d1c34a98128fa8eb2d",
+          "size_bytes": 50360624
+        },
+        "baseline": {
+          "sha256": "40f67c9f40196bf9b69c5b3bd128c153cee4824677f687d1c34a98128fa8eb2d",
+          "size_bytes": 50360624
+        }
+      }
+    },
+    {
+      "project": "grex",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "31b830045df2f687a3100f2cc548ab2083f5d0e5c90fc4f5bfc89470821ceffd",
+          "size_bytes": 39183864
+        },
+        "baseline": {
+          "sha256": "31b830045df2f687a3100f2cc548ab2083f5d0e5c90fc4f5bfc89470821ceffd",
+          "size_bytes": 39183864
+        }
+      }
+    },
+    {
+      "project": "h2o",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "f2013f8f3ef843d74abf894a4809aeaf15263b00ca661d6095bae682fe25e7c1",
+          "size_bytes": 16245048
+        },
+        "baseline": {
+          "sha256": "f2013f8f3ef843d74abf894a4809aeaf15263b00ca661d6095bae682fe25e7c1",
+          "size_bytes": 16245048
+        }
+      }
+    },
+    {
+      "project": "helix",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "bd2db4055916240ebe1d5ec474249926187feb7e61c5c0dafda67ae6a831659e",
+          "size_bytes": 384422392
+        },
+        "baseline": {
+          "sha256": "bd2db4055916240ebe1d5ec474249926187feb7e61c5c0dafda67ae6a831659e",
+          "size_bytes": 384422392
+        }
+      }
+    },
+    {
+      "project": "htop",
+      "lto_stratum": "full-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "b983ac793b60c910f2cf18bf896225cc8c8bbac3832d134c09a863d7c895dd3a",
+          "size_bytes": 532696
+        }
+      }
+    },
+    {
+      "project": "htop",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "374384e35554bafa13051e1a0ecc1d98b2353a1bd3f55723a8aa55d4e9d4bd94",
+          "size_bytes": 1723104
+        },
+        "baseline": {
+          "sha256": "374384e35554bafa13051e1a0ecc1d98b2353a1bd3f55723a8aa55d4e9d4bd94",
+          "size_bytes": 1723104
+        }
+      }
+    },
+    {
+      "project": "hyperfine",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "064f3d688ca089cc86a631b9cbe0de169474118dc1ab0f6ec12ef14fb3866e6d",
+          "size_bytes": 28337960
+        },
+        "baseline": {
+          "sha256": "064f3d688ca089cc86a631b9cbe0de169474118dc1ab0f6ec12ef14fb3866e6d",
+          "size_bytes": 28337960
+        }
+      }
+    },
+    {
+      "project": "iotop",
+      "lto_stratum": "full-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "3263619366a8027e1de595d5a6a5c0b5f47309263caa477d6f43218482b550c3",
+          "size_bytes": 164216
+        }
+      }
+    },
+    {
+      "project": "iperf3",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "a92bff2d30e132b48ae004b38c4c17f87189d6bdf3d028aa9d589f9ea23253a7",
+          "size_bytes": 40664
+        },
+        "baseline": {
+          "sha256": "a92bff2d30e132b48ae004b38c4c17f87189d6bdf3d028aa9d589f9ea23253a7",
+          "size_bytes": 40664
+        }
+      }
+    },
+    {
+      "project": "irssi",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "bcf627a79b957d382064e3a147f133bded5a748fafdf6257dc7b20381674254b",
+          "size_bytes": 2279296
+        },
+        "baseline": {
+          "sha256": "bcf627a79b957d382064e3a147f133bded5a748fafdf6257dc7b20381674254b",
+          "size_bytes": 2279296
+        }
+      }
+    },
+    {
+      "project": "jless",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "b38c265ad52171dbfc236655e3de1f70fbf2ebc108eaaedfd043dd4da6bc1379",
+          "size_bytes": 36245304
+        },
+        "baseline": {
+          "sha256": "b38c265ad52171dbfc236655e3de1f70fbf2ebc108eaaedfd043dd4da6bc1379",
+          "size_bytes": 36245304
+        }
+      }
+    },
+    {
+      "project": "jnv",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "00bb4ec059ac3d4f78148aa2fbc9c766eafac71105bec38e8361b8e57c1f59d5",
+          "size_bytes": 142393968
+        },
+        "baseline": {
+          "sha256": "00bb4ec059ac3d4f78148aa2fbc9c766eafac71105bec38e8361b8e57c1f59d5",
+          "size_bytes": 142393968
+        }
+      }
+    },
+    {
+      "project": "jq",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "784508df2e598ac8447887daeb27eae43140a7bfc90453cd728fbdd86817fc65",
+          "size_bytes": 71368
+        },
+        "baseline": {
+          "sha256": "784508df2e598ac8447887daeb27eae43140a7bfc90453cd728fbdd86817fc65",
+          "size_bytes": 71368
+        }
+      }
+    },
+    {
+      "project": "jujutsu",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "03532ac8e5ff934c114f115710a89a06e2444f1605bfe406d825cb3eeeba50c5",
+          "size_bytes": 371525824
+        },
+        "baseline": {
+          "sha256": "03532ac8e5ff934c114f115710a89a06e2444f1605bfe406d825cb3eeeba50c5",
+          "size_bytes": 371525824
+        }
+      }
+    },
+    {
+      "project": "just",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "ecaaa44c3fc94c81a0ada7d2155cd4f87828395a47c48f1cb759c5d3d09f3fa2",
+          "size_bytes": 6315728
+        },
+        "baseline": {
+          "sha256": "ecaaa44c3fc94c81a0ada7d2155cd4f87828395a47c48f1cb759c5d3d09f3fa2",
+          "size_bytes": 6315728
+        }
+      }
+    },
+    {
+      "project": "kondo",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "bf7418a0dff3cd8701dea10756a00bca1bab6a7674191150970a98a4868fc1ce",
+          "size_bytes": 19795104
+        },
+        "baseline": {
+          "sha256": "bf7418a0dff3cd8701dea10756a00bca1bab6a7674191150970a98a4868fc1ce",
+          "size_bytes": 19795104
+        }
+      }
+    },
+    {
+      "project": "lighttpd",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "d121ea4f277bafd4df96917402c57d7115c9e39cce8aaa93a5dc8eb5b78033e8",
+          "size_bytes": 1701720
+        },
+        "baseline": {
+          "sha256": "d121ea4f277bafd4df96917402c57d7115c9e39cce8aaa93a5dc8eb5b78033e8",
+          "size_bytes": 1701720
+        }
+      }
+    },
+    {
+      "project": "macchina",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "09641774a56c9fb07f8eb98f73603b18a42fa60d720a3c203f7b0f9f455ea080",
+          "size_bytes": 70164248
+        },
+        "baseline": {
+          "sha256": "09641774a56c9fb07f8eb98f73603b18a42fa60d720a3c203f7b0f9f455ea080",
+          "size_bytes": 70164248
+        }
+      }
+    },
+    {
+      "project": "mc",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "6381581d04f6b4389a06cf4bd842aa64dfff8e8f21a88a219aa435c44b50e9e4",
+          "size_bytes": 5125208
+        },
+        "baseline": {
+          "sha256": "6381581d04f6b4389a06cf4bd842aa64dfff8e8f21a88a219aa435c44b50e9e4",
+          "size_bytes": 5125208
+        }
+      }
+    },
+    {
+      "project": "mcfly",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "1948c22e7dc3cd64c0ea3686549884fd5d9bd78866c7820a272c91d4b0f706ba",
+          "size_bytes": 53039824
+        },
+        "baseline": {
+          "sha256": "1948c22e7dc3cd64c0ea3686549884fd5d9bd78866c7820a272c91d4b0f706ba",
+          "size_bytes": 53039824
+        }
+      }
+    },
+    {
+      "project": "memcached",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "0048cc0f4a09e2ae81305cfe595207c34b4f9517b64fe6f235ea980223295565",
+          "size_bytes": 1196528
+        },
+        "baseline": {
+          "sha256": "0048cc0f4a09e2ae81305cfe595207c34b4f9517b64fe6f235ea980223295565",
+          "size_bytes": 1196528
+        }
+      }
+    },
+    {
+      "project": "memtier",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "3b8da2b2da3d924456cf74c009bef882e6398e6e8b62bc18057791f2038123b9",
+          "size_bytes": 8276512
+        },
+        "baseline": {
+          "sha256": "3b8da2b2da3d924456cf74c009bef882e6398e6e8b62bc18057791f2038123b9",
+          "size_bytes": 8276512
+        }
+      }
+    },
+    {
+      "project": "miniserve",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "7975f593a60e3ba543cf76d52822fe142a8c8c1ab564364e70c198160cfb8fe8",
+          "size_bytes": 281883680
+        },
+        "baseline": {
+          "sha256": "7975f593a60e3ba543cf76d52822fe142a8c8c1ab564364e70c198160cfb8fe8",
+          "size_bytes": 281883680
+        }
+      }
+    },
+    {
+      "project": "mise",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "444af364a1982608c55925d5cfb27de2f739bc23b0a96b56e154810c5b0faaa1",
+          "size_bytes": 805344096
+        },
+        "baseline": {
+          "sha256": "444af364a1982608c55925d5cfb27de2f739bc23b0a96b56e154810c5b0faaa1",
+          "size_bytes": 805344096
+        }
+      }
+    },
+    {
+      "project": "mosh",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "b721030364d94fae96acccd3effdaa6951bd89f0a5e355555e5e753f29fe09ad",
+          "size_bytes": 7483736
+        },
+        "baseline": {
+          "sha256": "b721030364d94fae96acccd3effdaa6951bd89f0a5e355555e5e753f29fe09ad",
+          "size_bytes": 7483736
+        }
+      }
+    },
+    {
+      "project": "navi",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "c99544af2f1f9f9838310cc8bd7560fd03e2321992afe64f89f07135237fcc76",
+          "size_bytes": 53870496
+        },
+        "baseline": {
+          "sha256": "c99544af2f1f9f9838310cc8bd7560fd03e2321992afe64f89f07135237fcc76",
+          "size_bytes": 53870496
+        }
+      }
+    },
+    {
+      "project": "ncspot",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "f420a0dbc7df799af435efed51781b1c8c7a74703d88436a30ecc5d293b3ebfc",
+          "size_bytes": 358373576
+        },
+        "baseline": {
+          "sha256": "f420a0dbc7df799af435efed51781b1c8c7a74703d88436a30ecc5d293b3ebfc",
+          "size_bytes": 358373576
+        }
+      }
+    },
+    {
+      "project": "nethogs",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "5f137001d6d2f45c21d2ed6ac7862afb1e5817a4bd20fc2098127c16599667e6",
+          "size_bytes": 198376
+        },
+        "baseline": {
+          "sha256": "5f137001d6d2f45c21d2ed6ac7862afb1e5817a4bd20fc2098127c16599667e6",
+          "size_bytes": 198376
+        }
+      }
+    },
+    {
+      "project": "ninja",
+      "lto_stratum": "full-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "9747e5345406613fbef77c929727c73cc4eaea102e42d13fd1d37ee5f7dbc55e",
+          "size_bytes": 417240
+        }
+      }
+    },
+    {
+      "project": "nmap",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "8d102685d953f2ca55d41d24a3462d4f5c03cd1b612b8196759c342301f6a0a0",
+          "size_bytes": 17874144
+        },
+        "baseline": {
+          "sha256": "8d102685d953f2ca55d41d24a3462d4f5c03cd1b612b8196759c342301f6a0a0",
+          "size_bytes": 17874144
+        }
+      }
+    },
+    {
+      "project": "oha",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "413b283ee9ead7dc26eee8180c464c8730e9316cc9aff69c711601a9c7282e19",
+          "size_bytes": 198555096
+        },
+        "baseline": {
+          "sha256": "413b283ee9ead7dc26eee8180c464c8730e9316cc9aff69c711601a9c7282e19",
+          "size_bytes": 198555096
+        }
+      }
+    },
+    {
+      "project": "onefetch",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "a97e6fd6baa4d51d7ef6fa4d34492661d3a641b8cb31f9649048ab0e98bb2a41",
+          "size_bytes": 228989728
+        },
+        "baseline": {
+          "sha256": "a97e6fd6baa4d51d7ef6fa4d34492661d3a641b8cb31f9649048ab0e98bb2a41",
+          "size_bytes": 228989728
+        }
+      }
+    },
+    {
+      "project": "openssh",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "828f4c832a89c40677582172d59e1436abb114e0d1ca1ad649f864c9843dc4f6",
+          "size_bytes": 3861648
+        },
+        "baseline": {
+          "sha256": "828f4c832a89c40677582172d59e1436abb114e0d1ca1ad649f864c9843dc4f6",
+          "size_bytes": 3861648
+        }
+      }
+    },
+    {
+      "project": "ouch",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "fe1c38d6b7cd2f122aa4d33f949894f9a4cf2e08ad4a25d195dade36b0427b2a",
+          "size_bytes": 82041016
+        },
+        "baseline": {
+          "sha256": "fe1c38d6b7cd2f122aa4d33f949894f9a4cf2e08ad4a25d195dade36b0427b2a",
+          "size_bytes": 82041016
+        }
+      }
+    },
+    {
+      "project": "pay-respects",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "ffb6f0f5b924eba611f5bb3f8748ce6959ed9ce4886b383635e4266cd3b1290b",
+          "size_bytes": 22438936
+        },
+        "baseline": {
+          "sha256": "ffb6f0f5b924eba611f5bb3f8748ce6959ed9ce4886b383635e4266cd3b1290b",
+          "size_bytes": 22438936
+        }
+      }
+    },
+    {
+      "project": "precious",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "fd74003bda624129115f892f2eaeb8e2fa9800ae3524b0290f895ada04be890d",
+          "size_bytes": 61849136
+        },
+        "baseline": {
+          "sha256": "fd74003bda624129115f892f2eaeb8e2fa9800ae3524b0290f895ada04be890d",
+          "size_bytes": 61849136
+        }
+      }
+    },
+    {
+      "project": "presenterm",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "0c67a69fb5e4daf17e0bdbf1ae08e661b2a4bd8f10f64f620be995469f221faa",
+          "size_bytes": 139794320
+        },
+        "baseline": {
+          "sha256": "0c67a69fb5e4daf17e0bdbf1ae08e661b2a4bd8f10f64f620be995469f221faa",
+          "size_bytes": 139794320
+        }
+      }
+    },
+    {
+      "project": "pueue",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "a8e07ba95df10cf1db4281c762aeac0dbf14a0fa896ac9e29a3cf38bf8aa94fa",
+          "size_bytes": 120428832
+        },
+        "baseline": {
+          "sha256": "a8e07ba95df10cf1db4281c762aeac0dbf14a0fa896ac9e29a3cf38bf8aa94fa",
+          "size_bytes": 120428832
+        }
+      }
+    },
+    {
+      "project": "pueue",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "de5aed69b09fd4521f900c159e1440c9db57d85e077bb900f71766bc19defa3f",
+          "size_bytes": 130472824
+        },
+        "baseline": {
+          "sha256": "de5aed69b09fd4521f900c159e1440c9db57d85e077bb900f71766bc19defa3f",
+          "size_bytes": 130472824
+        }
+      }
+    },
+    {
+      "project": "rainfrog",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "afa109b9ebdfb6734df3b3703488fb0a4630454233a8d34eab7cd852b5686909",
+          "size_bytes": 1449235960
+        },
+        "baseline": {
+          "sha256": "afa109b9ebdfb6734df3b3703488fb0a4630454233a8d34eab7cd852b5686909",
+          "size_bytes": 1449235960
+        }
+      }
+    },
+    {
+      "project": "redis",
+      "lto_stratum": "full-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "ddf58a58fd3cdafdcb15b5eef10977d5ca1e2bbce75478eb0ca0cfe374f2ab09",
+          "size_bytes": 21624200
+        }
+      }
+    },
+    {
+      "project": "repgrep",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "436924e575c69595395e0d6c0875310ce38ad1c8ca104209f1923ce641d90f2c",
+          "size_bytes": 47467080
+        },
+        "baseline": {
+          "sha256": "436924e575c69595395e0d6c0875310ce38ad1c8ca104209f1923ce641d90f2c",
+          "size_bytes": 47467080
+        }
+      }
+    },
+    {
+      "project": "ripgrep-all",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "8c878f435fbf3bdbc331d86fc2345a1b16edb534f29770b7d8f935c850ac7e2c",
+          "size_bytes": 89342032
+        },
+        "baseline": {
+          "sha256": "8c878f435fbf3bdbc331d86fc2345a1b16edb534f29770b7d8f935c850ac7e2c",
+          "size_bytes": 89342032
+        }
+      }
+    },
+    {
+      "project": "ripgrep-all",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "a5e6f977ae97e9ec816c705cc111467f0232fa67bab8b7c9e2c031b2d18d3825",
+          "size_bytes": 76253320
+        },
+        "baseline": {
+          "sha256": "a5e6f977ae97e9ec816c705cc111467f0232fa67bab8b7c9e2c031b2d18d3825",
+          "size_bytes": 76253320
+        }
+      }
+    },
+    {
+      "project": "ripgrep-all",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "d26db434900d4595132ec89edc90aef5d51039e0272d00cea386b90f2ead0763",
+          "size_bytes": 23136608
+        },
+        "baseline": {
+          "sha256": "d26db434900d4595132ec89edc90aef5d51039e0272d00cea386b90f2ead0763",
+          "size_bytes": 23136608
+        }
+      }
+    },
+    {
+      "project": "ripgrep-all",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "8d1b9035f4c27df36fc6ba4a9a2e86562180f68798c18b4ac8b3c36573dad8d0",
+          "size_bytes": 93637512
+        },
+        "baseline": {
+          "sha256": "8d1b9035f4c27df36fc6ba4a9a2e86562180f68798c18b4ac8b3c36573dad8d0",
+          "size_bytes": 93637512
+        }
+      }
+    },
+    {
+      "project": "ruff",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "03bf4e1a82250a0290514a83f04a9d70fc6781e00f1c666486a198698c871463",
+          "size_bytes": 422102280
+        },
+        "baseline": {
+          "sha256": "03bf4e1a82250a0290514a83f04a9d70fc6781e00f1c666486a198698c871463",
+          "size_bytes": 422102280
+        }
+      }
+    },
+    {
+      "project": "rustic",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "6ecc3fd10e31325e5c7cbcb443d617d2bc25f688e3e3c720fba43736152a38be",
+          "size_bytes": 689696192
+        },
+        "baseline": {
+          "sha256": "6ecc3fd10e31325e5c7cbcb443d617d2bc25f688e3e3c720fba43736152a38be",
+          "size_bytes": 689696192
+        }
+      }
+    },
+    {
+      "project": "rustscan",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "fe1e996b87ae37a3aa7fa6181c663cb95e199b0947b94dfc2af9016e3334d90f",
+          "size_bytes": 118030888
+        },
+        "baseline": {
+          "sha256": "fe1e996b87ae37a3aa7fa6181c663cb95e199b0947b94dfc2af9016e3334d90f",
+          "size_bytes": 118030888
+        }
+      }
+    },
+    {
+      "project": "sccache",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "0f4fc465908359a13a602f9283316a9b563ebf4472e67fb3978fb0f1309a1e8d",
+          "size_bytes": 273153256
+        },
+        "baseline": {
+          "sha256": "0f4fc465908359a13a602f9283316a9b563ebf4472e67fb3978fb0f1309a1e8d",
+          "size_bytes": 273153256
+        }
+      }
+    },
+    {
+      "project": "silicon",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "e98c719b9bf3080df7e36f485efebf5f19e84073e05a9ec1410fc5d9a33015ba",
+          "size_bytes": 66206152
+        },
+        "baseline": {
+          "sha256": "e98c719b9bf3080df7e36f485efebf5f19e84073e05a9ec1410fc5d9a33015ba",
+          "size_bytes": 66206152
+        }
+      }
+    },
+    {
+      "project": "spotify-player",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "1706d8cc2304f5e1c48f3c81e693d06aecbc122df6bd3b71ea224085bbc64fa7",
+          "size_bytes": 364822392
+        },
+        "baseline": {
+          "sha256": "1706d8cc2304f5e1c48f3c81e693d06aecbc122df6bd3b71ea224085bbc64fa7",
+          "size_bytes": 364822392
+        }
+      }
+    },
+    {
+      "project": "starship",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "dc7f7102d881a01a5a33ddc9f82e7ba1bb9c32c2f0686f7bbac8359fb18d87e4",
+          "size_bytes": 285202496
+        },
+        "baseline": {
+          "sha256": "dc7f7102d881a01a5a33ddc9f82e7ba1bb9c32c2f0686f7bbac8359fb18d87e4",
+          "size_bytes": 285202496
+        }
+      }
+    },
+    {
+      "project": "strace",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "bb8935a1d98bbe5a0dcce7889574e441859876752949a900c2c3f35caeef126d",
+          "size_bytes": 6617600
+        },
+        "baseline": {
+          "sha256": "bb8935a1d98bbe5a0dcce7889574e441859876752949a900c2c3f35caeef126d",
+          "size_bytes": 6617600
+        }
+      }
+    },
+    {
+      "project": "stress-ng",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "8ddf9f2e2bc43cd71c64ef8d8a2092ab510b17f5ca4123971387988ae5e53e09",
+          "size_bytes": 15078832
+        },
+        "baseline": {
+          "sha256": "8ddf9f2e2bc43cd71c64ef8d8a2092ab510b17f5ca4123971387988ae5e53e09",
+          "size_bytes": 15078832
+        }
+      }
+    },
+    {
+      "project": "sysbench",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "13da3f2e2e7b929a945523a2c0e485f3c3dcc3df6b5bf77e125cf990ed2f4f12",
+          "size_bytes": 1733768
+        },
+        "baseline": {
+          "sha256": "13da3f2e2e7b929a945523a2c0e485f3c3dcc3df6b5bf77e125cf990ed2f4f12",
+          "size_bytes": 1733768
+        }
+      },
+      "startup": "sysbench 1.1.0-3ceba0b\n"
+    },
+    {
+      "project": "tailspin",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "1adc5d9c52fb6e62f2e01367205ca9d48f643db73aa2bc0b98ecf411a3776434",
+          "size_bytes": 53833920
+        },
+        "baseline": {
+          "sha256": "1adc5d9c52fb6e62f2e01367205ca9d48f643db73aa2bc0b98ecf411a3776434",
+          "size_bytes": 53833920
+        }
+      }
+    },
+    {
+      "project": "taskwarrior-tui",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "eb469b332bb281d3375a4bdcbd3b1227e103a37f6c57b89740e5ec39d3819b78",
+          "size_bytes": 80361936
+        },
+        "baseline": {
+          "sha256": "eb469b332bb281d3375a4bdcbd3b1227e103a37f6c57b89740e5ec39d3819b78",
+          "size_bytes": 80361936
+        }
+      }
+    },
+    {
+      "project": "tcpdump",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "cb3b116e609b0d8d82a4711c6cf02a21c787fb0fc7db5d205bff2aa94345d702",
+          "size_bytes": 2976240
+        },
+        "baseline": {
+          "sha256": "cb3b116e609b0d8d82a4711c6cf02a21c787fb0fc7db5d205bff2aa94345d702",
+          "size_bytes": 2976240
+        }
+      }
+    },
+    {
+      "project": "tealdeer",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "1969cc4f5629691ebd1775c7e147afa9d5e72893b0c7607ec057695160e39d8d",
+          "size_bytes": 65216312
+        },
+        "baseline": {
+          "sha256": "1969cc4f5629691ebd1775c7e147afa9d5e72893b0c7607ec057695160e39d8d",
+          "size_bytes": 65216312
+        }
+      }
+    },
+    {
+      "project": "television",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "fe801a92ced318298827ba8fa08a5f52c40555671ad268a86585e0b1899c34e7",
+          "size_bytes": 153557128
+        },
+        "baseline": {
+          "sha256": "fe801a92ced318298827ba8fa08a5f52c40555671ad268a86585e0b1899c34e7",
+          "size_bytes": 153557128
+        }
+      }
+    },
+    {
+      "project": "termusic",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "d067ae7d2df1adf0395330f4e4d0b6f03020b81b839a1239a5542f03da108102",
+          "size_bytes": 326395104
+        },
+        "baseline": {
+          "sha256": "d067ae7d2df1adf0395330f4e4d0b6f03020b81b839a1239a5542f03da108102",
+          "size_bytes": 326395104
+        }
+      }
+    },
+    {
+      "project": "termusic",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "f495b9949111fab569dc3d9c3acdf375e4614f4a9f50a1c807697fa8c32c48b5",
+          "size_bytes": 396871856
+        },
+        "baseline": {
+          "sha256": "f495b9949111fab569dc3d9c3acdf375e4614f4a9f50a1c807697fa8c32c48b5",
+          "size_bytes": 396871856
+        }
+      }
+    },
+    {
+      "project": "tmux",
+      "lto_stratum": "full-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "30d7f23348fa50fa3d99eafca056f3cc2c2e43fbd739ff87042ef2e34697ddff",
+          "size_bytes": 9955496
+        }
+      }
+    },
+    {
+      "project": "tmux",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "ce5aa4620bcd28bdeaa85becffbb105029addde65bc7ca269579d0c12c00d26a",
+          "size_bytes": 7767016
+        },
+        "baseline": {
+          "sha256": "ce5aa4620bcd28bdeaa85becffbb105029addde65bc7ca269579d0c12c00d26a",
+          "size_bytes": 7767016
+        }
+      }
+    },
+    {
+      "project": "topgrade",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "ef40b8b4b101de034a3835569307e70b3dff63f67d4c50d408698c0038e4d838",
+          "size_bytes": 155322448
+        },
+        "baseline": {
+          "sha256": "ef40b8b4b101de034a3835569307e70b3dff63f67d4c50d408698c0038e4d838",
+          "size_bytes": 155322448
+        }
+      }
+    },
+    {
+      "project": "trunk",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "eb8c079ec2631d3a43dc25856b3b0b422374af5e194c8d0034cc3193c83a6319",
+          "size_bytes": 569921112
+        },
+        "baseline": {
+          "sha256": "eb8c079ec2631d3a43dc25856b3b0b422374af5e194c8d0034cc3193c83a6319",
+          "size_bytes": 569921112
+        }
+      }
+    },
+    {
+      "project": "ubi",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "97f3098803a10db7a3bff6e1cfdf758943fa1801fbbd29fa482446ee5be548ae",
+          "size_bytes": 109681336
+        },
+        "baseline": {
+          "sha256": "97f3098803a10db7a3bff6e1cfdf758943fa1801fbbd29fa482446ee5be548ae",
+          "size_bytes": 109681336
+        }
+      }
+    },
+    {
+      "project": "uv",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "dea51b263f50f3044747d9dd7bdf74d66041658b2e91864da7991d3e5bd0517e",
+          "size_bytes": 900083704
+        },
+        "baseline": {
+          "sha256": "dea51b263f50f3044747d9dd7bdf74d66041658b2e91864da7991d3e5bd0517e",
+          "size_bytes": 900083704
+        }
+      }
+    },
+    {
+      "project": "valkey",
+      "lto_stratum": "full-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "2528c5982e1cd000d20f6bcdd25e26bbe329ddbb8bfec7ba0401979564b42f4f",
+          "size_bytes": 20301752
+        }
+      },
+      "startup": "Valkey server v=255.255.255 sha=2d69e5e9:0 malloc=jemalloc-5.3.0 bits=64 build=cb51ce4fcddd6e5b\n"
+    },
+    {
+      "project": "valkey",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "0dd4733ffe2a0ab81d2cd14fe357eba99180d361f5dae1d86e4cdd214466ff29",
+          "size_bytes": 18414808
+        },
+        "baseline": {
+          "sha256": "0dd4733ffe2a0ab81d2cd14fe357eba99180d361f5dae1d86e4cdd214466ff29",
+          "size_bytes": 18414808
+        }
+      },
+      "startup": "Valkey server v=255.255.255 sha=2d69e5e9:0 malloc=jemalloc-5.3.0 bits=64 build=6d423003c73ec98b\n"
+    },
+    {
+      "project": "wasm-pack",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "3399bc7668f46844e24482c35372834931b50a4f1f896f1782a0474a575db39e",
+          "size_bytes": 81963240
+        },
+        "baseline": {
+          "sha256": "3399bc7668f46844e24482c35372834931b50a4f1f896f1782a0474a575db39e",
+          "size_bytes": 81963240
+        }
+      }
+    },
+    {
+      "project": "websocat",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "bd1da8bd06810c62203a24862eeecb38bc7c911c2c3fd9d270ed9c18b600f5a5",
+          "size_bytes": 65011016
+        },
+        "baseline": {
+          "sha256": "bd1da8bd06810c62203a24862eeecb38bc7c911c2c3fd9d270ed9c18b600f5a5",
+          "size_bytes": 65011016
+        }
+      }
+    },
+    {
+      "project": "wget2",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "6d40d2f75cdcd0c760133c9e177288ec99fbc7b46ada167d0d2c7fcbc9c81d84",
+          "size_bytes": 1060376
+        },
+        "baseline": {
+          "sha256": "6d40d2f75cdcd0c760133c9e177288ec99fbc7b46ada167d0d2c7fcbc9c81d84",
+          "size_bytes": 1060376
+        }
+      }
+    },
+    {
+      "project": "wiki-tui",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "89e479557851b5bf13c6baaaaf121857bd121b33291a12d187dbadbe26fba4bd",
+          "size_bytes": 140139912
+        },
+        "baseline": {
+          "sha256": "89e479557851b5bf13c6baaaaf121857bd121b33291a12d187dbadbe26fba4bd",
+          "size_bytes": 140139912
+        }
+      }
+    },
+    {
+      "project": "wrk",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "eca10c18486314f77a999ebb4518a82279ccb01494452c09600fede141ac958a",
+          "size_bytes": 4398344
+        },
+        "baseline": {
+          "sha256": "eca10c18486314f77a999ebb4518a82279ccb01494452c09600fede141ac958a",
+          "size_bytes": 4398344
+        }
+      }
+    },
+    {
+      "project": "xcp",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "2190da501ba590d189f0b670faf7caf810e32207446e905d966788e03c922ce8",
+          "size_bytes": 49753832
+        },
+        "baseline": {
+          "sha256": "2190da501ba590d189f0b670faf7caf810e32207446e905d966788e03c922ce8",
+          "size_bytes": 49753832
+        }
+      }
+    },
+    {
+      "project": "xplr",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "2ba27ba5eccd98e01a71c86a5dee45da629c0236bbd59b6b89e9509e2caf0306",
+          "size_bytes": 163268240
+        },
+        "baseline": {
+          "sha256": "2ba27ba5eccd98e01a71c86a5dee45da629c0236bbd59b6b89e9509e2caf0306",
+          "size_bytes": 163268240
+        }
+      },
+      "startup": "xplr 1.1.0\n"
+    },
+    {
+      "project": "xsv",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "3b767bb5f9beae428c28ddc26631537e516693c4c74630d4c6de0c05ff95b2b0",
+          "size_bytes": 28072056
+        },
+        "baseline": {
+          "sha256": "3b767bb5f9beae428c28ddc26631537e516693c4c74630d4c6de0c05ff95b2b0",
+          "size_bytes": 28072056
+        }
+      }
+    },
+    {
+      "project": "zoxide",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "34dbc1ca7d88eabc1b5adec6c6885ccf9193ae7cbde463abf02ac4a80af24498",
+          "size_bytes": 19851368
+        },
+        "baseline": {
+          "sha256": "34dbc1ca7d88eabc1b5adec6c6885ccf9193ae7cbde463abf02ac4a80af24498",
+          "size_bytes": 19851368
+        }
+      }
+    },
+    {
+      "project": "zsh",
+      "lto_stratum": "non-lto",
+      "arms": {
+        "candidate": {
+          "sha256": "e46b398011fc4d134c6c5e4aeb0f0b53945281a9da9b42bdafd3a321d02e4fd1",
+          "size_bytes": 898544
+        },
+        "baseline": {
+          "sha256": "e46b398011fc4d134c6c5e4aeb0f0b53945281a9da9b42bdafd3a321d02e4fd1",
+          "size_bytes": 898544
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,702 @@
+[
+  {
+    "name": "xplr",
+    "arm": "A",
+    "trial": 0,
+    "wall_ms": 174.151354,
+    "phases": {
+      "startup": 1.807,
+      "bootstrap-pool": 0.751,
+      "fast-relink": 0.09,
+      "expand-work": 52.81,
+      "expand": 0.053,
+      "route-pool": 0.032,
+      "lto": 0.078,
+      "parse": 0.258,
+      "extract": 13.911,
+      "resolve": 14.081,
+      "gc": 4.117,
+      "layout": 37.926,
+      "compress-debug": 0.098,
+      "write": 45.761
+    },
+    "dynsyms": [
+      71649
+    ],
+    "diagnostic": "bald:  startup:    1.807 ms  x3.60 cpus     713 flt  +  0.0MB (total 1.807 ms)\nbald: bootstrap-pool:    0.751 ms  x2.43 cpus      59 flt  +  0.0MB (total 2.558 ms)\nbald: fast relink fell back to full link: the cache is disabled for this link\nbald: fast-relink:    0.090 ms  x2.24 cpus       1 flt  +  0.0MB (total 2.648 ms)\nbald: expand-work:   52.810 ms  x2.69 cpus    4960 flt  +  8.5MB (total 55.458 ms)\nbald:   expand:    0.053 ms  x2.58 cpus      21 flt  +  0.0MB (total 55.511 ms)\nbald: route-pool:    0.032 ms  x0.97 cpus      14 flt  +  0.0MB (total 55.543 ms)\nbald:      lto:    0.078 ms  x8.87 cpus      49 flt  +  0.0MB (total 55.622 ms)\nbald:    parse:    0.258 ms  x3.76 cpus     175 flt  +  0.0MB (total 55.880 ms)\nbald:  extract:   13.911 ms  x16.91 cpus   11345 flt  + 30.8MB (total 69.790 ms)\nbald:  resolve:   14.081 ms  x17.21 cpus   10459 flt  + 21.9MB (total 83.871 ms)\nbald:       gc:    4.117 ms  x13.33 cpus    2465 flt  +  0.0MB (total 87.989 ms)\nbald:   layout:   37.926 ms  x11.90 cpus   27777 flt  + 20.9MB (total 125.914 ms)\nbald: compress-debug:    0.098 ms  x0.98 cpus       0 flt  +  0.0MB (total 126.012 ms)\nbald:    write:   45.761 ms  x9.63 cpus    6862 flt  +  0.0MB (total 171.773 ms)\n"
+  },
+  {
+    "name": "xplr",
+    "arm": "B",
+    "trial": 0,
+    "wall_ms": 185.766414,
+    "phases": {
+      "startup": 2.761,
+      "bootstrap-pool": 0.728,
+      "fast-relink": 0.095,
+      "expand-work": 59.565,
+      "expand": 0.058,
+      "route-pool": 0.032,
+      "lto": 0.077,
+      "parse": 0.255,
+      "extract": 12.698,
+      "resolve": 12.569,
+      "gc": 3.556,
+      "layout": 31.531,
+      "compress-debug": 0.088,
+      "write": 52.885
+    },
+    "dynsyms": [
+      71649
+    ],
+    "diagnostic": "bald:  startup:    2.761 ms  x5.47 cpus     715 flt  +  0.0MB (total 2.761 ms)\nbald: bootstrap-pool:    0.728 ms  x2.75 cpus      60 flt  +  0.0MB (total 3.488 ms)\nbald: fast relink fell back to full link: the cache is disabled for this link\nbald: fast-relink:    0.095 ms  x3.42 cpus       1 flt  +  0.0MB (total 3.584 ms)\nbald: expand-work:   59.565 ms  x2.35 cpus    5672 flt  +  8.5MB (total 63.149 ms)\nbald:   expand:    0.058 ms  x139.12 cpus      23 flt  +  0.0MB (total 63.207 ms)\nbald: route-pool:    0.032 ms  x1.94 cpus      19 flt  +  0.0MB (total 63.239 ms)\nbald:      lto:    0.077 ms  x6.91 cpus      59 flt  +  0.0MB (total 63.316 ms)\nbald:    parse:    0.255 ms  x3.71 cpus     174 flt  +  0.0MB (total 63.571 ms)\nbald:  extract:   12.698 ms  x16.77 cpus   11310 flt  + 30.8MB (total 76.268 ms)\nbald:  resolve:   12.569 ms  x17.47 cpus   10540 flt  + 21.9MB (total 88.837 ms)\nbald:       gc:    3.556 ms  x14.74 cpus    2365 flt  +  0.0MB (total 92.393 ms)\nbald:   layout:   31.531 ms  x12.65 cpus   25409 flt  + 20.9MB (total 123.924 ms)\nbald: compress-debug:    0.088 ms  x9.74 cpus      69 flt  +  0.0MB (total 124.012 ms)\nbald:    write:   52.885 ms  x8.32 cpus    8223 flt  +  0.0MB (total 176.897 ms)\n"
+  },
+  {
+    "name": "xplr",
+    "arm": "B",
+    "trial": 1,
+    "wall_ms": 189.69513,
+    "phases": {
+      "startup": 2.786,
+      "bootstrap-pool": 0.813,
+      "fast-relink": 0.117,
+      "expand-work": 69.823,
+      "expand": 0.061,
+      "route-pool": 0.033,
+      "lto": 0.089,
+      "parse": 0.282,
+      "extract": 13.193,
+      "resolve": 13.356,
+      "gc": 3.228,
+      "layout": 31.643,
+      "compress-debug": 0.09,
+      "write": 45.11
+    },
+    "dynsyms": [
+      71649
+    ],
+    "diagnostic": "bald:  startup:    2.786 ms  x5.80 cpus     720 flt  +  0.0MB (total 2.786 ms)\nbald: bootstrap-pool:    0.813 ms  x2.99 cpus      59 flt  +  0.0MB (total 3.599 ms)\nbald: fast relink fell back to full link: the cache is disabled for this link\nbald: fast-relink:    0.117 ms  x2.23 cpus       1 flt  +  0.0MB (total 3.716 ms)\nbald: expand-work:   69.823 ms  x2.21 cpus    6318 flt  +  8.5MB (total 73.539 ms)\nbald:   expand:    0.061 ms  x1.33 cpus      24 flt  +  0.0MB (total 73.600 ms)\nbald: route-pool:    0.033 ms  x1.00 cpus       9 flt  +  0.0MB (total 73.633 ms)\nbald:      lto:    0.089 ms  x98.66 cpus      37 flt  +  0.0MB (total 73.722 ms)\nbald:    parse:    0.282 ms  x3.68 cpus     244 flt  +  0.0MB (total 74.004 ms)\nbald:  extract:   13.193 ms  x16.49 cpus   12970 flt  + 30.8MB (total 87.197 ms)\nbald:  resolve:   13.356 ms  x17.04 cpus   11640 flt  + 21.9MB (total 100.553 ms)\nbald:       gc:    3.228 ms  x15.86 cpus    2254 flt  +  0.0MB (total 103.781 ms)\nbald:   layout:   31.643 ms  x11.23 cpus   23767 flt  + 20.9MB (total 135.424 ms)\nbald: compress-debug:    0.090 ms  x0.97 cpus       0 flt  +  0.0MB (total 135.513 ms)\nbald:    write:   45.110 ms  x9.13 cpus    6532 flt  +  0.0MB (total 180.623 ms)\n"
+  },
+  {
+    "name": "xplr",
+    "arm": "A",
+    "trial": 1,
+    "wall_ms": 153.245949,
+    "phases": {
+      "startup": 2.883,
+      "bootstrap-pool": 0.692,
+      "fast-relink": 0.09,
+      "expand-work": 39.074,
+      "expand": 0.054,
+      "route-pool": 0.033,
+      "lto": 0.101,
+      "parse": 0.243,
+      "extract": 12.403,
+      "resolve": 11.631,
+      "gc": 4.123,
+      "layout": 36.522,
+      "compress-debug": 0.092,
+      "write": 36.23
+    },
+    "dynsyms": [
+      71649
+    ],
+    "diagnostic": "bald:  startup:    2.883 ms  x5.59 cpus     715 flt  +  0.0MB (total 2.883 ms)\nbald: bootstrap-pool:    0.692 ms  x2.78 cpus      60 flt  +  0.0MB (total 3.575 ms)\nbald: fast relink fell back to full link: the cache is disabled for this link\nbald: fast-relink:    0.090 ms  x3.93 cpus       2 flt  +  0.0MB (total 3.665 ms)\nbald: expand-work:   39.074 ms  x3.20 cpus    5758 flt  +  8.5MB (total 42.740 ms)\nbald:   expand:    0.054 ms  x149.22 cpus      16 flt  +  0.0MB (total 42.794 ms)\nbald: route-pool:    0.033 ms  x1.01 cpus      16 flt  +  0.0MB (total 42.827 ms)\nbald:      lto:    0.101 ms  x12.82 cpus      65 flt  +  0.0MB (total 42.928 ms)\nbald:    parse:    0.243 ms  x2.68 cpus     168 flt  +  0.0MB (total 43.170 ms)\nbald:  extract:   12.403 ms  x16.62 cpus   11333 flt  + 30.8MB (total 55.574 ms)\nbald:  resolve:   11.631 ms  x18.04 cpus    8873 flt  + 21.9MB (total 67.205 ms)\nbald:       gc:    4.123 ms  x12.98 cpus    2701 flt  +  0.0MB (total 71.328 ms)\nbald:   layout:   36.522 ms  x11.56 cpus   27154 flt  + 20.9MB (total 107.850 ms)\nbald: compress-debug:    0.092 ms  x0.98 cpus       0 flt  +  0.0MB (total 107.942 ms)\nbald:    write:   36.230 ms  x11.20 cpus    6443 flt  +  0.0MB (total 144.172 ms)\n"
+  },
+  {
+    "name": "xplr",
+    "arm": "A",
+    "trial": 2,
+    "wall_ms": 156.873107,
+    "phases": {
+      "startup": 2.608,
+      "bootstrap-pool": 0.735,
+      "fast-relink": 0.103,
+      "expand-work": 47.073,
+      "expand": 0.057,
+      "route-pool": 0.032,
+      "lto": 0.071,
+      "parse": 0.14,
+      "extract": 11.27,
+      "resolve": 12.71,
+      "gc": 2.629,
+      "layout": 22.6,
+      "compress-debug": 0.063,
+      "write": 47.606
+    },
+    "dynsyms": [
+      71649
+    ],
+    "diagnostic": "bald:  startup:    2.608 ms  x5.90 cpus     716 flt  +  0.0MB (total 2.608 ms)\nbald: bootstrap-pool:    0.735 ms  x2.72 cpus      59 flt  +  0.0MB (total 3.342 ms)\nbald: fast relink fell back to full link: the cache is disabled for this link\nbald: fast-relink:    0.103 ms  x2.81 cpus       1 flt  +  0.0MB (total 3.446 ms)\nbald: expand-work:   47.073 ms  x2.71 cpus    5026 flt  +  8.5MB (total 50.519 ms)\nbald:   expand:    0.057 ms  x2.64 cpus      23 flt  +  0.0MB (total 50.576 ms)\nbald: route-pool:    0.032 ms  x0.98 cpus      16 flt  +  0.0MB (total 50.608 ms)\nbald:      lto:    0.071 ms  x16.82 cpus      34 flt  +  0.0MB (total 50.679 ms)\nbald:    parse:    0.140 ms  x7.77 cpus     105 flt  +  0.0MB (total 50.820 ms)\nbald:  extract:   11.270 ms  x16.46 cpus   10677 flt  + 30.8MB (total 62.089 ms)\nbald:  resolve:   12.710 ms  x17.16 cpus   10140 flt  + 21.9MB (total 74.799 ms)\nbald:       gc:    2.629 ms  x15.87 cpus    1769 flt  +  0.0MB (total 77.429 ms)\nbald:   layout:   22.600 ms  x13.73 cpus   19292 flt  + 20.9MB (total 100.028 ms)\nbald: compress-debug:    0.063 ms  x0.94 cpus      25 flt  +  0.0MB (total 100.091 ms)\nbald:    write:   47.606 ms  x11.55 cpus   16989 flt  +  0.0MB (total 147.697 ms)\n"
+  },
+  {
+    "name": "xplr",
+    "arm": "B",
+    "trial": 2,
+    "wall_ms": 169.579141,
+    "phases": {
+      "startup": 2.821,
+      "bootstrap-pool": 0.773,
+      "fast-relink": 0.104,
+      "expand-work": 48.631,
+      "expand": 0.077,
+      "route-pool": 0.032,
+      "lto": 0.106,
+      "parse": 0.217,
+      "extract": 11.549,
+      "resolve": 12.467,
+      "gc": 3.722,
+      "layout": 36.082,
+      "compress-debug": 0.111,
+      "write": 43.52
+    },
+    "dynsyms": [
+      71649
+    ],
+    "diagnostic": "bald:  startup:    2.821 ms  x5.65 cpus     715 flt  +  0.0MB (total 2.821 ms)\nbald: bootstrap-pool:    0.773 ms  x2.92 cpus      60 flt  +  0.0MB (total 3.594 ms)\nbald: fast relink fell back to full link: the cache is disabled for this link\nbald: fast-relink:    0.104 ms  x2.56 cpus       1 flt  +  0.0MB (total 3.698 ms)\nbald: expand-work:   48.631 ms  x2.80 cpus    5404 flt  +  8.5MB (total 52.329 ms)\nbald:   expand:    0.077 ms  x1.15 cpus      57 flt  +  0.0MB (total 52.407 ms)\nbald: route-pool:    0.032 ms  x0.99 cpus      26 flt  +  0.0MB (total 52.439 ms)\nbald:      lto:    0.106 ms  x7.20 cpus      95 flt  +  0.0MB (total 52.545 ms)\nbald:    parse:    0.217 ms  x6.68 cpus     125 flt  +  0.0MB (total 52.762 ms)\nbald:  extract:   11.549 ms  x16.67 cpus   10268 flt  + 30.8MB (total 64.312 ms)\nbald:  resolve:   12.467 ms  x16.60 cpus    9573 flt  + 21.9MB (total 76.778 ms)\nbald:       gc:    3.722 ms  x13.71 cpus    2219 flt  +  0.0MB (total 80.500 ms)\nbald:   layout:   36.082 ms  x12.19 cpus   25747 flt  + 20.9MB (total 116.582 ms)\nbald: compress-debug:    0.111 ms  x0.96 cpus      53 flt  +  0.0MB (total 116.693 ms)\nbald:    write:   43.520 ms  x10.30 cpus   10438 flt  +  0.0MB (total 160.213 ms)\n"
+  },
+  {
+    "name": "xplr",
+    "arm": "B",
+    "trial": 3,
+    "wall_ms": 163.774776,
+    "phases": {
+      "startup": 1.949,
+      "bootstrap-pool": 0.698,
+      "fast-relink": 0.054,
+      "expand-work": 42.318,
+      "expand": 0.047,
+      "route-pool": 0.031,
+      "lto": 0.119,
+      "parse": 0.382,
+      "extract": 12.18,
+      "resolve": 12.431,
+      "gc": 3.83,
+      "layout": 35.204,
+      "compress-debug": 0.091,
+      "write": 47.609
+    },
+    "dynsyms": [
+      71649
+    ],
+    "diagnostic": "bald:  startup:    1.949 ms  x6.16 cpus     719 flt  +  0.0MB (total 1.949 ms)\nbald: bootstrap-pool:    0.698 ms  x3.46 cpus      59 flt  +  0.0MB (total 2.647 ms)\nbald: fast relink fell back to full link: the cache is disabled for this link\nbald: fast-relink:    0.054 ms  x3.75 cpus       1 flt  +  0.0MB (total 2.701 ms)\nbald: expand-work:   42.318 ms  x2.82 cpus    5124 flt  +  8.5MB (total 45.019 ms)\nbald:   expand:    0.047 ms  x2.02 cpus      26 flt  +  0.0MB (total 45.066 ms)\nbald: route-pool:    0.031 ms  x0.96 cpus      25 flt  +  0.0MB (total 45.097 ms)\nbald:      lto:    0.119 ms  x8.70 cpus      76 flt  +  0.0MB (total 45.216 ms)\nbald:    parse:    0.382 ms  x22.63 cpus     205 flt  +  0.0MB (total 45.598 ms)\nbald:  extract:   12.180 ms  x16.65 cpus   11051 flt  + 30.8MB (total 57.778 ms)\nbald:  resolve:   12.431 ms  x16.64 cpus    8990 flt  + 21.9MB (total 70.210 ms)\nbald:       gc:    3.830 ms  x13.75 cpus    2392 flt  +  0.0MB (total 74.039 ms)\nbald:   layout:   35.204 ms  x12.37 cpus   26190 flt  + 20.9MB (total 109.244 ms)\nbald: compress-debug:    0.091 ms  x0.98 cpus      69 flt  +  0.0MB (total 109.334 ms)\nbald:    write:   47.609 ms  x8.70 cpus    9011 flt  +  0.0MB (total 156.943 ms)\n"
+  },
+  {
+    "name": "xplr",
+    "arm": "A",
+    "trial": 3,
+    "wall_ms": 161.915057,
+    "phases": {
+      "startup": 2.751,
+      "bootstrap-pool": 0.764,
+      "fast-relink": 0.101,
+      "expand-work": 42.957,
+      "expand": 0.049,
+      "route-pool": 0.031,
+      "lto": 0.069,
+      "parse": 0.271,
+      "extract": 11.397,
+      "resolve": 12.844,
+      "gc": 3.535,
+      "layout": 32.269,
+      "compress-debug": 0.088,
+      "write": 45.795
+    },
+    "dynsyms": [
+      71649
+    ],
+    "diagnostic": "bald:  startup:    2.751 ms  x5.76 cpus     712 flt  +  0.0MB (total 2.751 ms)\nbald: bootstrap-pool:    0.764 ms  x2.75 cpus      59 flt  +  0.0MB (total 3.514 ms)\nbald: fast relink fell back to full link: the cache is disabled for this link\nbald: fast-relink:    0.101 ms  x2.36 cpus       2 flt  +  0.0MB (total 3.615 ms)\nbald: expand-work:   42.957 ms  x2.68 cpus    4983 flt  +  8.5MB (total 46.572 ms)\nbald:   expand:    0.049 ms  x1.74 cpus      22 flt  +  0.0MB (total 46.621 ms)\nbald: route-pool:    0.031 ms  x20.66 cpus      19 flt  +  0.0MB (total 46.652 ms)\nbald:      lto:    0.069 ms  x7.61 cpus      47 flt  +  0.0MB (total 46.722 ms)\nbald:    parse:    0.271 ms  x9.13 cpus     179 flt  +  0.0MB (total 46.992 ms)\nbald:  extract:   11.397 ms  x17.21 cpus   11286 flt  + 30.8MB (total 58.389 ms)\nbald:  resolve:   12.844 ms  x16.77 cpus   10561 flt  + 21.9MB (total 71.232 ms)\nbald:       gc:    3.535 ms  x12.06 cpus    2387 flt  +  0.0MB (total 74.767 ms)\nbald:   layout:   32.269 ms  x12.72 cpus   25471 flt  + 20.9MB (total 107.036 ms)\nbald: compress-debug:    0.088 ms  x0.97 cpus      59 flt  +  0.0MB (total 107.124 ms)\nbald:    write:   45.795 ms  x8.92 cpus    9031 flt  +  0.0MB (total 152.920 ms)\n"
+  },
+  {
+    "name": "xplr",
+    "arm": "A",
+    "trial": 4,
+    "wall_ms": 149.887569,
+    "phases": {
+      "startup": 2.257,
+      "bootstrap-pool": 0.838,
+      "fast-relink": 0.097,
+      "expand-work": 37.446,
+      "expand": 0.053,
+      "route-pool": 0.03,
+      "lto": 0.137,
+      "parse": 0.282,
+      "extract": 10.909,
+      "resolve": 11.431,
+      "gc": 3.785,
+      "layout": 34.637,
+      "compress-debug": 0.094,
+      "write": 38.656
+    },
+    "dynsyms": [
+      71649
+    ],
+    "diagnostic": "bald:  startup:    2.257 ms  x6.78 cpus     716 flt  +  0.0MB (total 2.257 ms)\nbald: bootstrap-pool:    0.838 ms  x2.92 cpus      59 flt  +  0.0MB (total 3.095 ms)\nbald: fast relink fell back to full link: the cache is disabled for this link\nbald: fast-relink:    0.097 ms  x2.87 cpus       1 flt  +  0.0MB (total 3.193 ms)\nbald: expand-work:   37.446 ms  x2.68 cpus    5126 flt  +  8.5MB (total 40.639 ms)\nbald:   expand:    0.053 ms  x0.92 cpus      22 flt  +  0.0MB (total 40.693 ms)\nbald: route-pool:    0.030 ms  x1.03 cpus      21 flt  +  0.0MB (total 40.723 ms)\nbald:      lto:    0.137 ms  x64.03 cpus      60 flt  +  0.0MB (total 40.860 ms)\nbald:    parse:    0.282 ms  x1.98 cpus     184 flt  +  0.0MB (total 41.142 ms)\nbald:  extract:   10.909 ms  x16.60 cpus   10747 flt  + 30.8MB (total 52.052 ms)\nbald:  resolve:   11.431 ms  x17.00 cpus    9919 flt  + 21.9MB (total 63.483 ms)\nbald:       gc:    3.785 ms  x12.99 cpus    2415 flt  +  0.0MB (total 67.267 ms)\nbald:   layout:   34.637 ms  x12.13 cpus   26157 flt  + 20.9MB (total 101.904 ms)\nbald: compress-debug:    0.094 ms  x0.96 cpus      39 flt  +  0.0MB (total 101.999 ms)\nbald:    write:   38.656 ms  x10.52 cpus    9425 flt  +  0.0MB (total 140.655 ms)\n"
+  },
+  {
+    "name": "xplr",
+    "arm": "B",
+    "trial": 4,
+    "wall_ms": 173.267909,
+    "phases": {
+      "startup": 2.35,
+      "bootstrap-pool": 0.72,
+      "fast-relink": 0.099,
+      "expand-work": 49.145,
+      "expand": 0.068,
+      "route-pool": 0.033,
+      "lto": 0.107,
+      "parse": 0.224,
+      "extract": 10.765,
+      "resolve": 11.639,
+      "gc": 3.498,
+      "layout": 30.998,
+      "compress-debug": 0.092,
+      "write": 56.63
+    },
+    "dynsyms": [
+      71649
+    ],
+    "diagnostic": "bald:  startup:    2.350 ms  x5.17 cpus     716 flt  +  0.0MB (total 2.350 ms)\nbald: bootstrap-pool:    0.720 ms  x2.70 cpus      60 flt  +  0.0MB (total 3.070 ms)\nbald: fast relink fell back to full link: the cache is disabled for this link\nbald: fast-relink:    0.099 ms  x3.40 cpus       1 flt  +  0.0MB (total 3.169 ms)\nbald: expand-work:   49.145 ms  x2.70 cpus    5793 flt  +  8.5MB (total 52.313 ms)\nbald:   expand:    0.068 ms  x120.10 cpus      42 flt  +  0.0MB (total 52.381 ms)\nbald: route-pool:    0.033 ms  x0.99 cpus      24 flt  +  0.0MB (total 52.414 ms)\nbald:      lto:    0.107 ms  x10.27 cpus      83 flt  +  0.0MB (total 52.522 ms)\nbald:    parse:    0.224 ms  x3.54 cpus     130 flt  +  0.0MB (total 52.746 ms)\nbald:  extract:   10.765 ms  x17.06 cpus   10766 flt  + 30.8MB (total 63.511 ms)\nbald:  resolve:   11.639 ms  x17.40 cpus   10359 flt  + 21.9MB (total 75.151 ms)\nbald:       gc:    3.498 ms  x14.44 cpus    2273 flt  +  0.0MB (total 78.648 ms)\nbald:   layout:   30.998 ms  x12.62 cpus   25296 flt  + 20.9MB (total 109.646 ms)\nbald: compress-debug:    0.092 ms  x0.96 cpus      62 flt  +  0.0MB (total 109.739 ms)\nbald:    write:   56.630 ms  x7.27 cpus    8898 flt  +  0.0MB (total 166.368 ms)\n"
+  },
+  {
+    "name": "generated-api-server-auto",
+    "arm": "A",
+    "trial": 0,
+    "wall_ms": 223.333988,
+    "phases": {
+      "startup": 11.816,
+      "expand": 32.201,
+      "lto": 0.286,
+      "parse": 1.096,
+      "extract": 0.125,
+      "resolve": 32.446,
+      "gc": 0.048,
+      "layout": 48.706,
+      "compress-debug": 0.05,
+      "write": 89.925
+    },
+    "dynsyms": [
+      524290
+    ],
+    "diagnostic": "bald: fast relink fell back to full link: the cache is disabled for this link\nbald:  startup:   11.816 ms  x1.79 cpus    2409 flt  +  0.0MB (total 11.816 ms)\nbald:   expand:   32.201 ms  x14.87 cpus    1024 flt  +104.3MB (total 44.018 ms)\nbald:      lto:    0.286 ms  x0.99 cpus       2 flt  +  0.0MB (total 44.303 ms)\nbald:    parse:    1.096 ms  x1.00 cpus     255 flt  +  0.0MB (total 45.399 ms)\nbald:  extract:    0.125 ms  x1.01 cpus       9 flt  +  0.0MB (total 45.524 ms)\nbald:  resolve:   32.446 ms  x10.72 cpus   18751 flt  + 80.9MB (total 77.970 ms)\nbald:       gc:    0.048 ms  x0.94 cpus       0 flt  +  0.0MB (total 78.018 ms)\nbald:   layout:   48.706 ms  x7.42 cpus   22499 flt  +  8.2MB (total 126.724 ms)\nbald: compress-debug:    0.050 ms  x4.98 cpus       0 flt  +  0.0MB (total 126.774 ms)\nbald:    write:   89.925 ms  x7.55 cpus   23840 flt  +  0.0MB (total 216.699 ms)\n"
+  },
+  {
+    "name": "generated-api-server-auto",
+    "arm": "B",
+    "trial": 0,
+    "wall_ms": 251.810726,
+    "phases": {
+      "startup": 18.504,
+      "expand": 32.294,
+      "lto": 0.279,
+      "parse": 1.052,
+      "extract": 0.111,
+      "resolve": 36.258,
+      "gc": 0.076,
+      "layout": 56.937,
+      "compress-debug": 0.049,
+      "write": 100.187
+    },
+    "dynsyms": [
+      524290
+    ],
+    "diagnostic": "bald: fast relink fell back to full link: the cache is disabled for this link\nbald:  startup:   18.504 ms  x1.52 cpus    2412 flt  +  0.0MB (total 18.504 ms)\nbald:   expand:   32.294 ms  x14.68 cpus     996 flt  +104.3MB (total 50.798 ms)\nbald:      lto:    0.279 ms  x0.99 cpus       1 flt  +  0.0MB (total 51.077 ms)\nbald:    parse:    1.052 ms  x1.00 cpus     255 flt  +  0.0MB (total 52.129 ms)\nbald:  extract:    0.111 ms  x1.01 cpus       9 flt  +  0.0MB (total 52.239 ms)\nbald:  resolve:   36.258 ms  x9.84 cpus   18253 flt  + 80.9MB (total 88.498 ms)\nbald:       gc:    0.076 ms  x0.95 cpus       0 flt  +  0.0MB (total 88.573 ms)\nbald:   layout:   56.937 ms  x6.51 cpus   23040 flt  +  8.2MB (total 145.510 ms)\nbald: compress-debug:    0.049 ms  x7.49 cpus       0 flt  +  0.0MB (total 145.559 ms)\nbald:    write:  100.187 ms  x12.66 cpus   22871 flt  +  0.0MB (total 245.747 ms)\n"
+  },
+  {
+    "name": "generated-api-server-auto",
+    "arm": "B",
+    "trial": 1,
+    "wall_ms": 238.892935,
+    "phases": {
+      "startup": 18.554,
+      "expand": 31.147,
+      "lto": 0.286,
+      "parse": 1.091,
+      "extract": 0.11,
+      "resolve": 32.403,
+      "gc": 0.048,
+      "layout": 50.649,
+      "compress-debug": 0.05,
+      "write": 98.908
+    },
+    "dynsyms": [
+      524290
+    ],
+    "diagnostic": "bald: fast relink fell back to full link: the cache is disabled for this link\nbald:  startup:   18.554 ms  x1.46 cpus    2413 flt  +  0.0MB (total 18.554 ms)\nbald:   expand:   31.147 ms  x14.84 cpus    1015 flt  +104.3MB (total 49.701 ms)\nbald:      lto:    0.286 ms  x0.99 cpus       1 flt  +  0.0MB (total 49.986 ms)\nbald:    parse:    1.091 ms  x1.00 cpus     255 flt  +  0.0MB (total 51.078 ms)\nbald:  extract:    0.110 ms  x1.01 cpus       9 flt  +  0.0MB (total 51.188 ms)\nbald:  resolve:   32.403 ms  x9.99 cpus   19244 flt  + 80.9MB (total 83.591 ms)\nbald:       gc:    0.048 ms  x0.94 cpus       0 flt  +  0.0MB (total 83.639 ms)\nbald:   layout:   50.649 ms  x7.21 cpus   23034 flt  +  8.2MB (total 134.288 ms)\nbald: compress-debug:    0.050 ms  x6.01 cpus       0 flt  +  0.0MB (total 134.338 ms)\nbald:    write:   98.908 ms  x12.60 cpus   22647 flt  +  0.0MB (total 233.246 ms)\n"
+  },
+  {
+    "name": "generated-api-server-auto",
+    "arm": "A",
+    "trial": 1,
+    "wall_ms": 235.884542,
+    "phases": {
+      "startup": 11.312,
+      "expand": 32.385,
+      "lto": 0.283,
+      "parse": 1.082,
+      "extract": 0.121,
+      "resolve": 34.289,
+      "gc": 0.049,
+      "layout": 51.059,
+      "compress-debug": 0.05,
+      "write": 100.677
+    },
+    "dynsyms": [
+      524290
+    ],
+    "diagnostic": "bald: fast relink fell back to full link: the cache is disabled for this link\nbald:  startup:   11.312 ms  x1.69 cpus    2411 flt  +  0.0MB (total 11.312 ms)\nbald:   expand:   32.385 ms  x14.64 cpus     968 flt  +104.3MB (total 43.697 ms)\nbald:      lto:    0.283 ms  x0.99 cpus       1 flt  +  0.0MB (total 43.980 ms)\nbald:    parse:    1.082 ms  x1.00 cpus     255 flt  +  0.0MB (total 45.063 ms)\nbald:  extract:    0.121 ms  x1.01 cpus       9 flt  +  0.0MB (total 45.184 ms)\nbald:  resolve:   34.289 ms  x10.36 cpus   19053 flt  + 80.9MB (total 79.473 ms)\nbald:       gc:    0.049 ms  x0.91 cpus       0 flt  +  0.0MB (total 79.522 ms)\nbald:   layout:   51.059 ms  x7.02 cpus   23026 flt  +  8.2MB (total 130.581 ms)\nbald: compress-debug:    0.050 ms  x4.81 cpus       0 flt  +  0.0MB (total 130.632 ms)\nbald:    write:  100.677 ms  x6.99 cpus   24387 flt  +  0.0MB (total 231.309 ms)\n"
+  },
+  {
+    "name": "generated-api-server-auto",
+    "arm": "A",
+    "trial": 2,
+    "wall_ms": 240.321136,
+    "phases": {
+      "startup": 20.114,
+      "expand": 32.622,
+      "lto": 0.293,
+      "parse": 1.145,
+      "extract": 0.121,
+      "resolve": 32.77,
+      "gc": 0.05,
+      "layout": 48.567,
+      "compress-debug": 0.049,
+      "write": 98.535
+    },
+    "dynsyms": [
+      524290
+    ],
+    "diagnostic": "bald: fast relink fell back to full link: the cache is disabled for this link\nbald:  startup:   20.114 ms  x1.44 cpus    2413 flt  +  0.0MB (total 20.114 ms)\nbald:   expand:   32.622 ms  x14.72 cpus     960 flt  +104.3MB (total 52.737 ms)\nbald:      lto:    0.293 ms  x0.99 cpus       1 flt  +  0.0MB (total 53.029 ms)\nbald:    parse:    1.145 ms  x1.00 cpus     255 flt  +  0.0MB (total 54.175 ms)\nbald:  extract:    0.121 ms  x1.01 cpus       9 flt  +  0.0MB (total 54.296 ms)\nbald:  resolve:   32.770 ms  x10.09 cpus   18788 flt  + 80.9MB (total 87.066 ms)\nbald:       gc:    0.050 ms  x0.91 cpus       0 flt  +  0.0MB (total 87.115 ms)\nbald:   layout:   48.567 ms  x6.98 cpus   22504 flt  +  8.2MB (total 135.682 ms)\nbald: compress-debug:    0.049 ms  x4.86 cpus       0 flt  +  0.0MB (total 135.731 ms)\nbald:    write:   98.535 ms  x6.92 cpus   24788 flt  +  0.0MB (total 234.267 ms)\n"
+  },
+  {
+    "name": "generated-api-server-auto",
+    "arm": "B",
+    "trial": 2,
+    "wall_ms": 256.685987,
+    "phases": {
+      "startup": 18.799,
+      "expand": 34.501,
+      "lto": 0.366,
+      "parse": 1.555,
+      "extract": 0.21,
+      "resolve": 35.912,
+      "gc": 0.075,
+      "layout": 62.816,
+      "compress-debug": 0.051,
+      "write": 96.044
+    },
+    "dynsyms": [
+      524290
+    ],
+    "diagnostic": "bald: fast relink fell back to full link: the cache is disabled for this link\nbald:  startup:   18.799 ms  x1.54 cpus    2410 flt  +  0.0MB (total 18.799 ms)\nbald:   expand:   34.501 ms  x14.19 cpus     981 flt  +104.3MB (total 53.300 ms)\nbald:      lto:    0.366 ms  x0.99 cpus       1 flt  +  0.0MB (total 53.667 ms)\nbald:    parse:    1.555 ms  x1.00 cpus     255 flt  +  0.0MB (total 55.222 ms)\nbald:  extract:    0.210 ms  x1.02 cpus       9 flt  +  0.0MB (total 55.432 ms)\nbald:  resolve:   35.912 ms  x10.43 cpus   18977 flt  + 80.9MB (total 91.344 ms)\nbald:       gc:    0.075 ms  x0.94 cpus       0 flt  +  0.0MB (total 91.419 ms)\nbald:   layout:   62.816 ms  x6.06 cpus   22520 flt  +  8.2MB (total 154.236 ms)\nbald: compress-debug:    0.051 ms  x6.29 cpus       0 flt  +  0.0MB (total 154.286 ms)\nbald:    write:   96.044 ms  x12.45 cpus   22454 flt  +  0.0MB (total 250.330 ms)\n"
+  },
+  {
+    "name": "generated-api-server-auto",
+    "arm": "B",
+    "trial": 3,
+    "wall_ms": 256.561197,
+    "phases": {
+      "startup": 18.801,
+      "expand": 35.218,
+      "lto": 0.373,
+      "parse": 1.478,
+      "extract": 0.21,
+      "resolve": 35.281,
+      "gc": 0.095,
+      "layout": 61.181,
+      "compress-debug": 0.049,
+      "write": 97.443
+    },
+    "dynsyms": [
+      524290
+    ],
+    "diagnostic": "bald: fast relink fell back to full link: the cache is disabled for this link\nbald:  startup:   18.801 ms  x1.51 cpus    2411 flt  +  0.0MB (total 18.801 ms)\nbald:   expand:   35.218 ms  x14.42 cpus     960 flt  +104.3MB (total 54.020 ms)\nbald:      lto:    0.373 ms  x0.99 cpus       1 flt  +  0.0MB (total 54.393 ms)\nbald:    parse:    1.478 ms  x1.00 cpus     255 flt  +  0.0MB (total 55.871 ms)\nbald:  extract:    0.210 ms  x1.02 cpus       9 flt  +  0.0MB (total 56.080 ms)\nbald:  resolve:   35.281 ms  x10.33 cpus   19291 flt  + 80.9MB (total 91.361 ms)\nbald:       gc:    0.095 ms  x0.96 cpus       0 flt  +  0.0MB (total 91.456 ms)\nbald:   layout:   61.181 ms  x6.30 cpus   22496 flt  +  8.2MB (total 152.637 ms)\nbald: compress-debug:    0.049 ms  x5.79 cpus       0 flt  +  0.0MB (total 152.686 ms)\nbald:    write:   97.443 ms  x12.24 cpus   23614 flt  +  0.0MB (total 250.129 ms)\n"
+  },
+  {
+    "name": "generated-api-server-auto",
+    "arm": "A",
+    "trial": 3,
+    "wall_ms": 246.718127,
+    "phases": {
+      "startup": 20.087,
+      "expand": 33.172,
+      "lto": 0.284,
+      "parse": 1.037,
+      "extract": 0.119,
+      "resolve": 36.028,
+      "gc": 0.076,
+      "layout": 54.172,
+      "compress-debug": 0.053,
+      "write": 95.24
+    },
+    "dynsyms": [
+      524290
+    ],
+    "diagnostic": "bald: fast relink fell back to full link: the cache is disabled for this link\nbald:  startup:   20.087 ms  x1.49 cpus    2416 flt  +  0.0MB (total 20.087 ms)\nbald:   expand:   33.172 ms  x14.44 cpus     961 flt  +104.3MB (total 53.258 ms)\nbald:      lto:    0.284 ms  x0.99 cpus       1 flt  +  0.0MB (total 53.543 ms)\nbald:    parse:    1.037 ms  x1.00 cpus     255 flt  +  0.0MB (total 54.580 ms)\nbald:  extract:    0.119 ms  x1.01 cpus       9 flt  +  0.0MB (total 54.698 ms)\nbald:  resolve:   36.028 ms  x10.64 cpus   19273 flt  + 80.9MB (total 90.726 ms)\nbald:       gc:    0.076 ms  x0.94 cpus       0 flt  +  0.0MB (total 90.803 ms)\nbald:   layout:   54.172 ms  x7.03 cpus   22495 flt  +  8.2MB (total 144.974 ms)\nbald: compress-debug:    0.053 ms  x7.34 cpus       0 flt  +  0.0MB (total 145.027 ms)\nbald:    write:   95.240 ms  x10.19 cpus   23105 flt  +  0.0MB (total 240.267 ms)\n"
+  },
+  {
+    "name": "generated-api-server-auto",
+    "arm": "A",
+    "trial": 4,
+    "wall_ms": 259.51698,
+    "phases": {
+      "startup": 19.848,
+      "expand": 36.168,
+      "lto": 0.376,
+      "parse": 1.603,
+      "extract": 0.297,
+      "resolve": 35.227,
+      "gc": 0.088,
+      "layout": 66.46,
+      "compress-debug": 0.077,
+      "write": 93.455
+    },
+    "dynsyms": [
+      524290
+    ],
+    "diagnostic": "bald: fast relink fell back to full link: the cache is disabled for this link\nbald:  startup:   19.848 ms  x1.47 cpus    2421 flt  +  0.0MB (total 19.848 ms)\nbald:   expand:   36.168 ms  x14.26 cpus    1006 flt  +104.3MB (total 56.017 ms)\nbald:      lto:    0.376 ms  x0.99 cpus       1 flt  +  0.0MB (total 56.393 ms)\nbald:    parse:    1.603 ms  x1.00 cpus     255 flt  +  0.0MB (total 57.996 ms)\nbald:  extract:    0.297 ms  x1.01 cpus       9 flt  +  0.0MB (total 58.293 ms)\nbald:  resolve:   35.227 ms  x10.49 cpus   18990 flt  + 80.9MB (total 93.521 ms)\nbald:       gc:    0.088 ms  x0.97 cpus       0 flt  +  0.0MB (total 93.609 ms)\nbald:   layout:   66.460 ms  x5.80 cpus   23094 flt  +  8.2MB (total 160.069 ms)\nbald: compress-debug:    0.077 ms  x0.95 cpus       0 flt  +  0.0MB (total 160.146 ms)\nbald:    write:   93.455 ms  x7.70 cpus   23766 flt  +  0.0MB (total 253.600 ms)\n"
+  },
+  {
+    "name": "generated-api-server-auto",
+    "arm": "B",
+    "trial": 4,
+    "wall_ms": 243.697125,
+    "phases": {
+      "startup": 17.516,
+      "expand": 34.668,
+      "lto": 0.281,
+      "parse": 1.142,
+      "extract": 0.11,
+      "resolve": 34.461,
+      "gc": 0.047,
+      "layout": 50.437,
+      "compress-debug": 0.05,
+      "write": 99.143
+    },
+    "dynsyms": [
+      524290
+    ],
+    "diagnostic": "bald: fast relink fell back to full link: the cache is disabled for this link\nbald:  startup:   17.516 ms  x1.50 cpus    2414 flt  +  0.0MB (total 17.516 ms)\nbald:   expand:   34.668 ms  x14.32 cpus     968 flt  +104.3MB (total 52.184 ms)\nbald:      lto:    0.281 ms  x0.99 cpus       1 flt  +  0.0MB (total 52.465 ms)\nbald:    parse:    1.142 ms  x1.00 cpus     255 flt  +  0.0MB (total 53.607 ms)\nbald:  extract:    0.110 ms  x1.01 cpus       9 flt  +  0.0MB (total 53.717 ms)\nbald:  resolve:   34.461 ms  x10.72 cpus   19284 flt  + 80.9MB (total 88.178 ms)\nbald:       gc:    0.047 ms  x0.94 cpus       0 flt  +  0.0MB (total 88.225 ms)\nbald:   layout:   50.437 ms  x7.44 cpus   22521 flt  +  8.2MB (total 138.662 ms)\nbald: compress-debug:    0.050 ms  x6.48 cpus       0 flt  +  0.0MB (total 138.711 ms)\nbald:    write:   99.143 ms  x12.53 cpus   22998 flt  +  0.0MB (total 237.854 ms)\n"
+  },
+  {
+    "name": "scale-262144-auto",
+    "arm": "A",
+    "trial": 0,
+    "wall_ms": 82.240436,
+    "phases": {
+      "startup": 2.844,
+      "expand": 5.916,
+      "lto": 0.126,
+      "parse": 0.066,
+      "extract": 0.061,
+      "resolve": 9.204,
+      "gc": 0.074,
+      "layout": 21.067,
+      "compress-debug": 0.093,
+      "write": 38.246
+    },
+    "dynsyms": [
+      262152
+    ],
+    "diagnostic": "bald: fast relink fell back to full link: the cache is disabled for this link\nbald:  startup:    2.844 ms  x3.98 cpus     719 flt  +  0.0MB (total 2.844 ms)\nbald:   expand:    5.916 ms  x1.03 cpus     194 flt  +  6.3MB (total 8.760 ms)\nbald:      lto:    0.126 ms  x0.98 cpus       1 flt  +  0.0MB (total 8.886 ms)\nbald:    parse:    0.066 ms  x0.99 cpus       1 flt  +  0.0MB (total 8.952 ms)\nbald:  extract:    0.061 ms  x1.04 cpus       0 flt  +  0.0MB (total 9.012 ms)\nbald:  resolve:    9.204 ms  x7.42 cpus    8234 flt  + 18.6MB (total 18.216 ms)\nbald:       gc:    0.074 ms  x0.95 cpus       0 flt  +  0.0MB (total 18.290 ms)\nbald:   layout:   21.067 ms  x8.51 cpus   10181 flt  +  2.4MB (total 39.357 ms)\nbald: compress-debug:    0.093 ms  x0.95 cpus       0 flt  +  0.0MB (total 39.450 ms)\nbald:    write:   38.246 ms  x11.07 cpus    7618 flt  +  0.0MB (total 77.696 ms)\n"
+  },
+  {
+    "name": "scale-262144-auto",
+    "arm": "B",
+    "trial": 0,
+    "wall_ms": 70.790774,
+    "phases": {
+      "startup": 2.237,
+      "expand": 3.224,
+      "lto": 0.083,
+      "parse": 0.037,
+      "extract": 0.031,
+      "resolve": 7.868,
+      "gc": 0.044,
+      "layout": 15.419,
+      "compress-debug": 0.048,
+      "write": 37.666
+    },
+    "dynsyms": [
+      262152
+    ],
+    "diagnostic": "bald: fast relink fell back to full link: the cache is disabled for this link\nbald:  startup:    2.237 ms  x4.86 cpus     723 flt  +  0.0MB (total 2.237 ms)\nbald:   expand:    3.224 ms  x1.08 cpus     199 flt  +  6.3MB (total 5.461 ms)\nbald:      lto:    0.083 ms  x0.99 cpus       1 flt  +  0.0MB (total 5.544 ms)\nbald:    parse:    0.037 ms  x0.98 cpus       1 flt  +  0.0MB (total 5.581 ms)\nbald:  extract:    0.031 ms  x1.04 cpus       0 flt  +  0.0MB (total 5.611 ms)\nbald:  resolve:    7.868 ms  x7.63 cpus    8231 flt  + 18.6MB (total 13.479 ms)\nbald:       gc:    0.044 ms  x0.94 cpus       0 flt  +  0.0MB (total 13.523 ms)\nbald:   layout:   15.419 ms  x10.50 cpus   10161 flt  +  2.4MB (total 28.942 ms)\nbald: compress-debug:    0.048 ms  x0.91 cpus       0 flt  +  0.0MB (total 28.990 ms)\nbald:    write:   37.666 ms  x22.82 cpus    7186 flt  +  0.0MB (total 66.656 ms)\n"
+  },
+  {
+    "name": "scale-262144-auto",
+    "arm": "B",
+    "trial": 1,
+    "wall_ms": 73.278409,
+    "phases": {
+      "startup": 3.148,
+      "expand": 3.675,
+      "lto": 0.078,
+      "parse": 0.035,
+      "extract": 0.032,
+      "resolve": 7.829,
+      "gc": 0.046,
+      "layout": 15.783,
+      "compress-debug": 0.048,
+      "write": 38.461
+    },
+    "dynsyms": [
+      262152
+    ],
+    "diagnostic": "bald: fast relink fell back to full link: the cache is disabled for this link\nbald:  startup:    3.148 ms  x3.75 cpus     719 flt  +  0.0MB (total 3.148 ms)\nbald:   expand:    3.675 ms  x1.06 cpus     196 flt  +  6.3MB (total 6.823 ms)\nbald:      lto:    0.078 ms  x0.99 cpus       1 flt  +  0.0MB (total 6.901 ms)\nbald:    parse:    0.035 ms  x1.00 cpus       1 flt  +  0.0MB (total 6.936 ms)\nbald:  extract:    0.032 ms  x1.05 cpus       0 flt  +  0.0MB (total 6.969 ms)\nbald:  resolve:    7.829 ms  x7.86 cpus    8235 flt  + 18.6MB (total 14.798 ms)\nbald:       gc:    0.046 ms  x0.91 cpus       0 flt  +  0.0MB (total 14.844 ms)\nbald:   layout:   15.783 ms  x10.10 cpus   10166 flt  +  2.4MB (total 30.627 ms)\nbald: compress-debug:    0.048 ms  x0.92 cpus       0 flt  +  0.0MB (total 30.674 ms)\nbald:    write:   38.461 ms  x22.10 cpus    7367 flt  +  0.0MB (total 69.136 ms)\n"
+  },
+  {
+    "name": "scale-262144-auto",
+    "arm": "A",
+    "trial": 1,
+    "wall_ms": 69.87757,
+    "phases": {
+      "startup": 2.519,
+      "expand": 3.481,
+      "lto": 0.078,
+      "parse": 0.035,
+      "extract": 0.031,
+      "resolve": 7.893,
+      "gc": 0.038,
+      "layout": 15.719,
+      "compress-debug": 0.044,
+      "write": 35.964
+    },
+    "dynsyms": [
+      262152
+    ],
+    "diagnostic": "bald: fast relink fell back to full link: the cache is disabled for this link\nbald:  startup:    2.519 ms  x4.33 cpus     713 flt  +  0.0MB (total 2.519 ms)\nbald:   expand:    3.481 ms  x1.08 cpus     199 flt  +  6.3MB (total 5.999 ms)\nbald:      lto:    0.078 ms  x0.98 cpus       1 flt  +  0.0MB (total 6.077 ms)\nbald:    parse:    0.035 ms  x1.01 cpus       1 flt  +  0.0MB (total 6.112 ms)\nbald:  extract:    0.031 ms  x1.08 cpus       0 flt  +  0.0MB (total 6.143 ms)\nbald:  resolve:    7.893 ms  x8.01 cpus    8236 flt  + 18.6MB (total 14.035 ms)\nbald:       gc:    0.038 ms  x0.95 cpus       0 flt  +  0.0MB (total 14.073 ms)\nbald:   layout:   15.719 ms  x10.26 cpus   10170 flt  +  2.4MB (total 29.792 ms)\nbald: compress-debug:    0.044 ms  x0.94 cpus       0 flt  +  0.0MB (total 29.836 ms)\nbald:    write:   35.964 ms  x11.34 cpus    7171 flt  +  0.0MB (total 65.799 ms)\n"
+  },
+  {
+    "name": "scale-262144-auto",
+    "arm": "A",
+    "trial": 2,
+    "wall_ms": 88.420049,
+    "phases": {
+      "startup": 3.174,
+      "expand": 5.916,
+      "lto": 0.131,
+      "parse": 0.092,
+      "extract": 0.062,
+      "resolve": 9.73,
+      "gc": 0.075,
+      "layout": 22.301,
+      "compress-debug": 0.089,
+      "write": 41.606
+    },
+    "dynsyms": [
+      262152
+    ],
+    "diagnostic": "bald: fast relink fell back to full link: the cache is disabled for this link\nbald:  startup:    3.174 ms  x4.11 cpus     719 flt  +  0.0MB (total 3.174 ms)\nbald:   expand:    5.916 ms  x1.08 cpus     197 flt  +  6.3MB (total 9.090 ms)\nbald:      lto:    0.131 ms  x0.98 cpus       1 flt  +  0.0MB (total 9.221 ms)\nbald:    parse:    0.092 ms  x1.01 cpus       1 flt  +  0.0MB (total 9.313 ms)\nbald:  extract:    0.062 ms  x1.04 cpus       0 flt  +  0.0MB (total 9.376 ms)\nbald:  resolve:    9.730 ms  x7.54 cpus    8236 flt  + 18.6MB (total 19.106 ms)\nbald:       gc:    0.075 ms  x0.96 cpus       0 flt  +  0.0MB (total 19.181 ms)\nbald:   layout:   22.301 ms  x7.96 cpus   10246 flt  +  2.4MB (total 41.482 ms)\nbald: compress-debug:    0.089 ms  x0.95 cpus       0 flt  +  0.0MB (total 41.571 ms)\nbald:    write:   41.606 ms  x10.38 cpus    7413 flt  +  0.0MB (total 83.177 ms)\n"
+  },
+  {
+    "name": "scale-262144-auto",
+    "arm": "B",
+    "trial": 2,
+    "wall_ms": 86.364121,
+    "phases": {
+      "startup": 3.254,
+      "expand": 3.476,
+      "lto": 0.083,
+      "parse": 0.035,
+      "extract": 0.031,
+      "resolve": 8.107,
+      "gc": 0.047,
+      "layout": 23.679,
+      "compress-debug": 0.093,
+      "write": 41.437
+    },
+    "dynsyms": [
+      262152
+    ],
+    "diagnostic": "bald: fast relink fell back to full link: the cache is disabled for this link\nbald:  startup:    3.254 ms  x4.41 cpus     725 flt  +  0.0MB (total 3.254 ms)\nbald:   expand:    3.476 ms  x1.06 cpus     193 flt  +  6.3MB (total 6.731 ms)\nbald:      lto:    0.083 ms  x0.98 cpus       2 flt  +  0.0MB (total 6.814 ms)\nbald:    parse:    0.035 ms  x1.00 cpus       1 flt  +  0.0MB (total 6.849 ms)\nbald:  extract:    0.031 ms  x1.06 cpus       0 flt  +  0.0MB (total 6.880 ms)\nbald:  resolve:    8.107 ms  x7.95 cpus    8233 flt  + 18.6MB (total 14.987 ms)\nbald:       gc:    0.047 ms  x0.90 cpus       0 flt  +  0.0MB (total 15.034 ms)\nbald:   layout:   23.679 ms  x7.97 cpus   10211 flt  +  2.4MB (total 38.713 ms)\nbald: compress-debug:    0.093 ms  x0.93 cpus       0 flt  +  0.0MB (total 38.807 ms)\nbald:    write:   41.437 ms  x22.07 cpus    7114 flt  +  0.0MB (total 80.244 ms)\n"
+  },
+  {
+    "name": "scale-262144-auto",
+    "arm": "B",
+    "trial": 3,
+    "wall_ms": 84.472412,
+    "phases": {
+      "startup": 3.352,
+      "expand": 6.161,
+      "lto": 0.126,
+      "parse": 0.061,
+      "extract": 0.055,
+      "resolve": 9.149,
+      "gc": 0.069,
+      "layout": 20.42,
+      "compress-debug": 0.072,
+      "write": 39.061
+    },
+    "dynsyms": [
+      262152
+    ],
+    "diagnostic": "bald: fast relink fell back to full link: the cache is disabled for this link\nbald:  startup:    3.352 ms  x4.38 cpus     724 flt  +  0.0MB (total 3.352 ms)\nbald:   expand:    6.161 ms  x1.05 cpus     196 flt  +  6.3MB (total 9.512 ms)\nbald:      lto:    0.126 ms  x0.98 cpus       1 flt  +  0.0MB (total 9.639 ms)\nbald:    parse:    0.061 ms  x1.01 cpus       1 flt  +  0.0MB (total 9.699 ms)\nbald:  extract:    0.055 ms  x1.03 cpus       0 flt  +  0.0MB (total 9.755 ms)\nbald:  resolve:    9.149 ms  x7.86 cpus    8235 flt  + 18.6MB (total 18.904 ms)\nbald:       gc:    0.069 ms  x0.94 cpus       0 flt  +  0.0MB (total 18.973 ms)\nbald:   layout:   20.420 ms  x8.98 cpus   10216 flt  +  2.4MB (total 39.393 ms)\nbald: compress-debug:    0.072 ms  x0.96 cpus       0 flt  +  0.0MB (total 39.465 ms)\nbald:    write:   39.061 ms  x22.21 cpus    7374 flt  +  0.0MB (total 78.526 ms)\n"
+  },
+  {
+    "name": "scale-262144-auto",
+    "arm": "A",
+    "trial": 3,
+    "wall_ms": 80.054439,
+    "phases": {
+      "startup": 2.398,
+      "expand": 4.339,
+      "lto": 0.078,
+      "parse": 0.039,
+      "extract": 0.032,
+      "resolve": 8.016,
+      "gc": 0.05,
+      "layout": 16.632,
+      "compress-debug": 0.076,
+      "write": 42.058
+    },
+    "dynsyms": [
+      262152
+    ],
+    "diagnostic": "bald: fast relink fell back to full link: the cache is disabled for this link\nbald:  startup:    2.398 ms  x5.82 cpus     716 flt  +  0.0MB (total 2.398 ms)\nbald:   expand:    4.339 ms  x1.14 cpus     202 flt  +  6.3MB (total 6.737 ms)\nbald:      lto:    0.078 ms  x0.98 cpus       1 flt  +  0.0MB (total 6.816 ms)\nbald:    parse:    0.039 ms  x0.99 cpus       1 flt  +  0.0MB (total 6.855 ms)\nbald:  extract:    0.032 ms  x1.06 cpus       0 flt  +  0.0MB (total 6.887 ms)\nbald:  resolve:    8.016 ms  x7.43 cpus    8233 flt  + 18.6MB (total 14.903 ms)\nbald:       gc:    0.050 ms  x0.92 cpus       0 flt  +  0.0MB (total 14.953 ms)\nbald:   layout:   16.632 ms  x9.70 cpus   10132 flt  +  2.4MB (total 31.586 ms)\nbald: compress-debug:    0.076 ms  x0.93 cpus       0 flt  +  0.0MB (total 31.662 ms)\nbald:    write:   42.058 ms  x11.23 cpus    7462 flt  +  0.0MB (total 73.719 ms)\n"
+  },
+  {
+    "name": "scale-262144-auto",
+    "arm": "A",
+    "trial": 4,
+    "wall_ms": 89.83615,
+    "phases": {
+      "startup": 3.168,
+      "expand": 6.962,
+      "lto": 0.148,
+      "parse": 0.082,
+      "extract": 0.075,
+      "resolve": 8.529,
+      "gc": 0.083,
+      "layout": 22.904,
+      "compress-debug": 0.095,
+      "write": 41.214
+    },
+    "dynsyms": [
+      262152
+    ],
+    "diagnostic": "bald: fast relink fell back to full link: the cache is disabled for this link\nbald:  startup:    3.168 ms  x4.72 cpus     720 flt  +  0.0MB (total 3.168 ms)\nbald:   expand:    6.962 ms  x1.03 cpus     199 flt  +  6.3MB (total 10.130 ms)\nbald:      lto:    0.148 ms  x0.99 cpus       1 flt  +  0.0MB (total 10.278 ms)\nbald:    parse:    0.082 ms  x1.00 cpus       1 flt  +  0.0MB (total 10.360 ms)\nbald:  extract:    0.075 ms  x1.05 cpus       0 flt  +  0.0MB (total 10.435 ms)\nbald:  resolve:    8.529 ms  x7.68 cpus    8233 flt  + 18.6MB (total 18.964 ms)\nbald:       gc:    0.083 ms  x0.96 cpus       0 flt  +  0.0MB (total 19.047 ms)\nbald:   layout:   22.904 ms  x7.60 cpus   10173 flt  +  2.4MB (total 41.952 ms)\nbald: compress-debug:    0.095 ms  x0.95 cpus       0 flt  +  0.0MB (total 42.047 ms)\nbald:    write:   41.214 ms  x12.16 cpus    7246 flt  +  0.0MB (total 83.260 ms)\n"
+  },
+  {
+    "name": "scale-262144-auto",
+    "arm": "B",
+    "trial": 4,
+    "wall_ms": 78.505718,
+    "phases": {
+      "startup": 2.838,
+      "expand": 4.129,
+      "lto": 0.085,
+      "parse": 0.035,
+      "extract": 0.031,
+      "resolve": 8.813,
+      "gc": 0.043,
+      "layout": 17.161,
+      "compress-debug": 0.069,
+      "write": 39.027
+    },
+    "dynsyms": [
+      262152
+    ],
+    "diagnostic": "bald: fast relink fell back to full link: the cache is disabled for this link\nbald:  startup:    2.838 ms  x4.78 cpus     727 flt  +  0.0MB (total 2.838 ms)\nbald:   expand:    4.129 ms  x1.05 cpus     196 flt  +  6.3MB (total 6.967 ms)\nbald:      lto:    0.085 ms  x0.97 cpus       2 flt  +  0.0MB (total 7.053 ms)\nbald:    parse:    0.035 ms  x1.00 cpus       1 flt  +  0.0MB (total 7.088 ms)\nbald:  extract:    0.031 ms  x1.03 cpus       0 flt  +  0.0MB (total 7.119 ms)\nbald:  resolve:    8.813 ms  x8.28 cpus    8232 flt  + 18.6MB (total 15.932 ms)\nbald:       gc:    0.043 ms  x0.92 cpus       0 flt  +  0.0MB (total 15.975 ms)\nbald:   layout:   17.161 ms  x10.59 cpus   10191 flt  +  2.4MB (total 33.136 ms)\nbald: compress-debug:    0.069 ms  x0.93 cpus       0 flt  +  0.0MB (total 33.205 ms)\nbald:    write:   39.027 ms  x22.19 cpus    7121 flt  +  0.0MB (total 72.232 ms)\n"
+  }
+]

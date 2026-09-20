@@ -1,0 +1,10 @@
+{
+  "ratio": "branch-disabled / branch-enabled, same binary",
+  "point_ci95": [
+    0.8633036718412208,
+    0.7026264111912729,
+    0.9029329801947974
+  ],
+  "runs": 5,
+  "qualification": false
+}

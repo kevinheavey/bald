@@ -1,0 +1,11 @@
+{
+  "candidate": "v5: four-byte GNU hash only",
+  "binary": "/home/user/reference/bald-captured-apps/linkers/symbol-ideas-20260920-v5/bald/ld",
+  "binary_sha256": "1122d692934d889869f19274be89f69f17a8459ad6b973ef702b37ef0ddf44e6",
+  "profile_sha256": "342906e77691ce4c3afd3c1fd1f41f834b7b5578e16407e42ed7934742534250",
+  "source_key": "e43d980365da194ea19919e8fa761f7165d394c52e05f8f3af9c151a30ffffe7",
+  "toolchain_key": "fa1b28760846281c4ba8608d5b003b682034db8ff868acfd24480c1dcd29b144",
+  "git_head": "715e18aaa8ceda45b9c44fb422f972f864b3ed17",
+  "filesystem": "ext4",
+  "parallel_emission": "rejected; archived in parallel-experiment.patch"
+}

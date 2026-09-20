@@ -68,4 +68,4 @@ Final release source key: `e32109c917af9fdb3be61a24dcf84504f89a11f2bd268e90dc447
 - [Compact-arena screen](compact-screen.json) and [fixed precision plan](precision-plan.json)
 - [All trials](trials.md) and [before-build identities](before-identities.json)
 
-[Retained records](records.tar.gz) include all trials, raw measurements, profiles, patches, build recipes and validation logs. [Readback audit](archive-audit.json): 8,650 files verified by size and SHA-256; complete archive SHA-256 `c4157585fec6e5d69ed968d2e76ed61c725a98e4559469b828f0b50b41a1da33`.
+[Retained records](https://github.com/kevinheavey/bald/blob/715e18aaa8ceda45b9c44fb422f972f864b3ed17/scripts/results/reuse-2026-09-15/records.tar.gz) include all trials, raw measurements, profiles, patches, build recipes and validation logs. [Readback audit](archive-audit.json): 8,650 files verified by size and SHA-256; complete archive SHA-256 `c4157585fec6e5d69ed968d2e76ed61c725a98e4559469b828f0b50b41a1da33`.

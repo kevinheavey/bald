@@ -1,0 +1,207 @@
+{
+  "runs": 5,
+  "seed": 38194,
+  "arms": {
+    "bald-correctness-fixed": {
+      "source": "/home/user/reference/bald-captured-apps/linkers/fixes-20260919/bald/ld",
+      "sha256": "2d35175a0ec265952228ddbae8f4920689c3d97189c3f57e61163f03c2515e47"
+    },
+    "mold-old-cpp": {
+      "source": "/home/user/reference/mold/build/mold",
+      "sha256": "c3f1665b2d7c3992988084fc2e6803c06f3bdfcf332e1c0c05fb0cb505909ead"
+    },
+    "mold-now": {
+      "source": "/home/user/reference/bald-captured-apps/linkers/latest-20260919-captured/mold/ld",
+      "sha256": "64581c73b3ac4c7417f431f6258f7f6bbac44f9e137468b43fa2bd17c51b97c6"
+    }
+  },
+  "notes": "Diagnostic replay, same cached invocation and warm inputs, fresh tmpfs outputs, cache off, native thread defaults. Different historical builds/PGO are not source-only bisections. No-branch arm disables a semantic optimization only to measure its cost.",
+  "results": [
+    {
+      "project": "onefetch",
+      "samples_ms": {
+        "bald-correctness-fixed": [
+          158.89947,
+          164.964003,
+          148.073658,
+          150.059575,
+          141.754977
+        ],
+        "mold-old-cpp": [
+          176.968137,
+          172.146778,
+          176.029084,
+          178.552828,
+          168.170723
+        ],
+        "mold-now": [
+          131.861359,
+          141.22,
+          136.731788,
+          148.316906,
+          138.668886
+        ]
+      },
+      "median_ms": {
+        "bald-correctness-fixed": 150.059575,
+        "mold-old-cpp": 176.029084,
+        "mold-now": 138.668886
+      }
+    },
+    {
+      "project": "rainfrog",
+      "samples_ms": {
+        "bald-correctness-fixed": [
+          474.157406,
+          490.890871,
+          507.877405,
+          513.197392,
+          507.457868
+        ],
+        "mold-old-cpp": [
+          539.874397,
+          516.254144,
+          510.640259,
+          516.052194,
+          488.724215
+        ],
+        "mold-now": [
+          446.755217,
+          428.993437,
+          434.451134,
+          496.741565,
+          448.953492
+        ]
+      },
+      "median_ms": {
+        "bald-correctness-fixed": 507.457868,
+        "mold-old-cpp": 516.052194,
+        "mold-now": 446.755217
+      }
+    },
+    {
+      "project": "gitoxide",
+      "samples_ms": {
+        "bald-correctness-fixed": [
+          221.41224,
+          223.404148,
+          225.018777,
+          232.58554,
+          246.356285
+        ],
+        "mold-old-cpp": [
+          240.807749,
+          247.531777,
+          272.67374,
+          242.581148,
+          239.12004
+        ],
+        "mold-now": [
+          244.620715,
+          216.958358,
+          234.488959,
+          208.323111,
+          199.429687
+        ]
+      },
+      "median_ms": {
+        "bald-correctness-fixed": 225.018777,
+        "mold-old-cpp": 242.581148,
+        "mold-now": 216.958358
+      }
+    },
+    {
+      "project": "cargo-msrv",
+      "samples_ms": {
+        "bald-correctness-fixed": [
+          187.010985,
+          189.791346,
+          231.06544,
+          183.645126,
+          212.384176
+        ],
+        "mold-old-cpp": [
+          239.589926,
+          246.132006,
+          249.021858,
+          254.504024,
+          241.205246
+        ],
+        "mold-now": [
+          180.374396,
+          183.517796,
+          256.196083,
+          197.35269,
+          192.098612
+        ]
+      },
+      "median_ms": {
+        "bald-correctness-fixed": 189.791346,
+        "mold-old-cpp": 246.132006,
+        "mold-now": 192.098612
+      }
+    },
+    {
+      "project": "cargo-audit",
+      "samples_ms": {
+        "bald-correctness-fixed": [
+          170.09594,
+          176.041943,
+          165.926356,
+          188.130667,
+          223.439107
+        ],
+        "mold-old-cpp": [
+          193.822861,
+          200.626219,
+          211.055514,
+          208.274442,
+          205.28239
+        ],
+        "mold-now": [
+          159.081809,
+          166.877349,
+          177.042866,
+          161.606692,
+          155.323792
+        ]
+      },
+      "median_ms": {
+        "bald-correctness-fixed": 176.041943,
+        "mold-old-cpp": 205.28239,
+        "mold-now": 161.606692
+      }
+    },
+    {
+      "project": "ruff",
+      "samples_ms": {
+        "bald-correctness-fixed": [
+          259.395133,
+          259.688331,
+          267.994029,
+          248.110763,
+          253.302081
+        ],
+        "mold-old-cpp": [
+          311.421279,
+          309.52642,
+          315.110146,
+          315.757361,
+          303.05758
+        ],
+        "mold-now": [
+          258.540978,
+          307.565753,
+          243.427912,
+          266.536308,
+          306.35634
+        ]
+      },
+      "median_ms": {
+        "bald-correctness-fixed": 259.395133,
+        "mold-old-cpp": 311.421279,
+        "mold-now": 266.536308
+      }
+    }
+  ]
+}

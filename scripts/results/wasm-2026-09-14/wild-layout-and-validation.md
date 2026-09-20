@@ -195,7 +195,7 @@ Wild still leads eager eight-worker large code, archive-tail, ripgrep, pulldown 
 - Source/toolchain key: `98b9cbe536c25d7301b69285bcb684f7e1c2b868cee7344473818b8a90a7523f`.
 - Retained profile SHA-256: `8079488fac4d4ba51a10cc3388a31a6b4d729b3dbe2e774c7256a09b55033123`; retained 29747 unchanged function records; kept 17919 fresh records.
 - Wild source: `bfc64fd6da2812351e9b4047613cb2dbadcfa936`; LLD 22. Comparator binary identities, argv, environments and output hashes are in the manifests/results.
-- Inputs: [large fixtures](../wasm-2026-09-13/wild-inputs.tar.gz) and [routing/Rust fixtures](../wasm-2026-09-13/wild-routing-inputs.tar.gz). These are reused without regeneration.
+- Inputs: [large fixtures](https://github.com/kevinheavey/bald/blob/715e18aaa8ceda45b9c44fb422f972f864b3ed17/scripts/results/wasm-2026-09-13/wild-inputs.tar.gz) and [routing/Rust fixtures](https://github.com/kevinheavey/bald/blob/715e18aaa8ceda45b9c44fb422f972f864b3ed17/scripts/results/wasm-2026-09-13/wild-routing-inputs.tar.gz). These are reused without regeneration.
 - Records: [campaign archive](wild-layout-and-validation-records.tar.gz), including raw sample arrays, preflights, scripts, manifests, ordinary source patches, PGO identity/profile, correctness logs, and diagnostic summaries.
 - [Pinned Reld capability check](../wasm-2026-09-13/reld-wasm-coverage.md): source `92436c0a983b0828de445ddc86945cf35c90831f` rejects all tested large/ripgrep Wasm invocations with `Unknown flavor wasm`. No comparable Wasm timing is available; this says nothing about native Reld performance.
 

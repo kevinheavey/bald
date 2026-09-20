@@ -102,7 +102,7 @@ ordinary-release measurements and correctness record.
 include manifests, sample arrays, independent audit, build/training identities,
 the retained profile, logs and symbol-only cycle reports. Raw sampled stacks
 and executables remain local. Acceptance inputs are unchanged from the
-preceding [input bundle](wild-inputs.tar.gz) and
-[large-code bundle](wild-routing-inputs.tar.gz). Scratch manifest paths identify
+preceding [input bundle](https://github.com/kevinheavey/bald/blob/715e18aaa8ceda45b9c44fb422f972f864b3ed17/scripts/results/wasm-2026-09-13/wild-inputs.tar.gz) and
+[large-code bundle](https://github.com/kevinheavey/bald/blob/715e18aaa8ceda45b9c44fb422f972f864b3ed17/scripts/results/wasm-2026-09-13/wild-routing-inputs.tar.gz). Scratch manifest paths identify
 the original runs under `/tmp/bald-wasm-compact-pgo.O1DbzO` and
 `/tmp/bald-wasm-borrowed-metadata.pvdS0V`.

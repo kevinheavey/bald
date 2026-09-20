@@ -1,0 +1,137 @@
+{
+  "runs": 3,
+  "filesystems": {
+    "disk": "ext4",
+    "tmpfs": "tmpfs"
+  },
+  "arms": {
+    "bald-aug25": {
+      "source": "/home/user/reference/bald-captured-apps/linkers/r372/ld",
+      "sha256": "b26fa67ed4901fba80ebc27a53d74d3ce14ae0893c96fbe228f0a06975feb743"
+    },
+    "bald-before-fixes": {
+      "source": "/home/user/reference/bald-captured-apps/linkers/latest-20260919-captured/bald/ld",
+      "sha256": "ce53c94eaa2c9c11ca7cf0f25962c164cf165a6e60b653b4dd66b9fb3106fd87"
+    },
+    "wild-aug12": {
+      "source": "/tmp/wild-pgo-driver-20260812/ld",
+      "sha256": "6d89c6088416fd42e1ba8cac727e6abf47cd8741b19c9b031d0313e639a35127"
+    },
+    "wild-now": {
+      "source": "/home/user/reference/bald-captured-apps/linkers/latest-20260919-captured/wild/ld",
+      "sha256": "1d44d9d252c7b9024cb00fdd794ca750f573bd038789c48e7ae3eccda6dd447a"
+    }
+  },
+  "results": [
+    {
+      "project": "mise",
+      "samples_ms": {
+        "disk:bald-aug25": [
+          608.478979,
+          623.88647,
+          610.065979
+        ],
+        "disk:bald-before-fixes": [
+          638.24245,
+          630.921446,
+          617.250153
+        ],
+        "disk:wild-aug12": [
+          1006.000436,
+          1017.043766,
+          1011.901648
+        ],
+        "disk:wild-now": [
+          924.396226,
+          915.088333,
+          935.703232
+        ],
+        "tmpfs:bald-aug25": [
+          848.418185,
+          851.095249,
+          836.994278
+        ],
+        "tmpfs:bald-before-fixes": [
+          738.029997,
+          722.331335,
+          686.686392
+        ],
+        "tmpfs:wild-aug12": [
+          436.055254,
+          417.940437,
+          433.467629
+        ],
+        "tmpfs:wild-now": [
+          436.718398,
+          432.045778,
+          472.526121
+        ]
+      },
+      "median_ms": {
+        "disk:bald-aug25": 610.065979,
+        "disk:bald-before-fixes": 630.921446,
+        "disk:wild-aug12": 1011.901648,
+        "disk:wild-now": 924.396226,
+        "tmpfs:bald-aug25": 848.418185,
+        "tmpfs:bald-before-fixes": 722.331335,
+        "tmpfs:wild-aug12": 433.467629,
+        "tmpfs:wild-now": 436.718398
+      }
+    },
+    {
+      "project": "rainfrog",
+      "samples_ms": {
+        "disk:bald-aug25": [
+          894.935698,
+          961.411513,
+          950.636147
+        ],
+        "disk:bald-before-fixes": [
+          916.625512,
+          941.801924,
+          936.687174
+        ],
+        "disk:wild-aug12": [
+          1688.917748,
+          1648.675282,
+          1709.57462
+        ],
+        "disk:wild-now": [
+          1442.155847,
+          1569.386617,
+          1503.014662
+        ],
+        "tmpfs:bald-aug25": [
+          996.896696,
+          979.53183,
+          963.062559
+        ],
+        "tmpfs:bald-before-fixes": [
+          843.885813,
+          845.55582,
+          867.604971
+        ],
+        "tmpfs:wild-aug12": [
+          666.763123,
+          700.122781,
+          698.092642
+        ],
+        "tmpfs:wild-now": [
+          707.091371,
+          678.480436,
+          661.152352
+        ]
+      },
+      "median_ms": {
+        "disk:bald-aug25": 950.636147,
+        "disk:bald-before-fixes": 936.687174,
+        "disk:wild-aug12": 1688.917748,
+        "disk:wild-now": 1503.014662,
+        "tmpfs:bald-aug25": 979.53183,
+        "tmpfs:bald-before-fixes": 845.55582,
+        "tmpfs:wild-aug12": 698.092642,
+        "tmpfs:wild-now": 678.480436
+      }
+    }
+  ]
+}

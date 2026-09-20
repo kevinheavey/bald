@@ -1,0 +1,322 @@
+--- a/crates/bald-output-dyn-symbols/src/lib.rs
++++ b/crates/bald-output-dyn-symbols/src/lib.rs
+@@ -22,6 +22,7 @@
+ use bald_layout_types::GlobalSet;
+ use bald_layout_types::PltSlotId;
+ use bald_resolve_types::Resolution;
++use rayon::prelude::*;
+ use rustc_hash::FxHashMap;
+ 
+ /// The finalized layout facts used while emitting dynamic symbols.
+@@ -92,9 +93,6 @@
+         .position(|s| s.name.as_ref() == b".bss")
+         .map(|i| sec_shndx[i])
+         .unwrap_or(0);
+-    // .dynsym: null entry, then imports. Canonical-PLT functions are UNDEF
+-    // with st_value = their PLT entry; COPY symbols are defined at the copy.
+-    let mut dynsyms: Vec<Sym> = vec![bytemuck::Zeroable::zeroed()];
+     // COPY relocations are keyed by global, while dynsyms use GNU-hash order.
+     // Avoid rescanning all copies for each imported symbol. Reverse insertion
+     // retains the first copy's address if a caller supplies a repeated global.
+@@ -104,15 +102,7 @@
+         .rev()
+         .map(|copy| (copy.global, copy.address))
+         .collect();
+-    // Incremental recording: every dynsym entry defined by a regular object
+-    // symbol gets an (input sym -> dynsym entry) slot.
+-    let recording = cache::incremental_enabled(cache_session.read());
+-    let mut dynsym_slots: Vec<Vec<SymbolSlot<DynamicSymbolId>>> = if recording {
+-        vec![Vec::new(); files.len()]
+-    } else {
+-        Vec::new()
+-    };
+-    for (&gidx, &name_off) in dynamic.dynsyms.iter().zip(dynamic.dynsym_name_offs) {
++    let emit = |gidx: GlobalId, name_off: DynStringOffset| -> Result<Sym> {
+         validate_name_offset(name_off, dynamic.dynstr.len())?;
+         let g = resolution
+             .globals
+@@ -235,25 +225,76 @@
+         };
+         // Resolution already merged declaration visibility at the winner.
+         let st_other = g.visibility();
+-        if recording && let bald_resolve_types::Definition::Section(r) = g.def {
+-            dynsym_slots
+-                .get_mut(r.file.index())
+-                .internal_context(
+-                    "internal error: dynamic-symbol cache slot references missing input file",
+-                )?
+-                .push(SymbolSlot::new(
+-                    r.sym,
+-                    DynamicSymbolId::from_usize_unchecked(dynsyms.len()),
+-                ));
+-        }
+-        dynsyms.push(Sym {
++        Ok(Sym {
+             st_name: name_off.get(),
+             st_info,
+             st_other,
+             st_shndx: shndx,
+             st_value: value,
+             st_size: size,
+-        });
++        })
++    };
++    let parallel = bald_performance_policy::symbols::PRODUCTION
++        .parallel_dynsym_emission(dynamic.dynsyms.len());
++    let mut dynsyms = if parallel {
++        let mut symbols = bald_parallel_write::UninitVec::<Sym>::new(dynamic.dynsyms.len() + 1);
++        let writer = symbols.writer();
++        // SAFETY: slot zero is in bounds and is not visited by any worker.
++        unsafe { writer.write(0, bytemuck::Zeroable::zeroed()) };
++        // Indexed chunk results keep the first error in symbol order. Each
++        // worker initializes its range without a serial zeroing pass first.
++        let results: Vec<Result<()>> = dynamic
++            .dynsyms
++            .par_chunks(1024)
++            .zip(dynamic.dynsym_name_offs.par_chunks(1024))
++            .enumerate()
++            .map(|(block, (globals, offsets))| {
++                for (i, (&global, &offset)) in globals.iter().zip(offsets).enumerate() {
++                    let symbol = emit(global, offset)?;
++                    // SAFETY: each indexed block owns these slots, shifted
++                    // by the null entry; validated arrays have equal length.
++                    unsafe { writer.write(block * 1024 + i + 1, symbol) };
++                }
++                Ok(())
++            })
++            .collect();
++        for result in results {
++            result?;
++        }
++        // SAFETY: every slot is initialized and all workers have joined.
++        // Errors return before this conversion; Sym has no drop resources.
++        unsafe { symbols.assume_init() }
++    } else {
++        let mut symbols = Vec::with_capacity(dynamic.dynsyms.len() + 1);
++        symbols.push(bytemuck::Zeroable::zeroed());
++        for (&global, &offset) in dynamic.dynsyms.iter().zip(dynamic.dynsym_name_offs) {
++            symbols.push(emit(global, offset)?);
++        }
++        symbols
++    };
++    // Cache recording is uncommon and retains its original ordered, per-file
++    // lists. Parallel emission completes before this deterministic scatter.
++    let recording = cache::incremental_enabled(cache_session.read());
++    let mut dynsym_slots: Vec<Vec<SymbolSlot<DynamicSymbolId>>> = if recording {
++        vec![Vec::new(); files.len()]
++    } else {
++        Vec::new()
++    };
++    if recording {
++        for (index, &gidx) in dynamic.dynsyms.iter().enumerate() {
++            if let bald_resolve_types::Definition::Section(r) = resolution.globals[gidx.index()].def
++            {
++                dynsym_slots
++                    .get_mut(r.file.index())
++                    .internal_context(
++                        "internal error: dynamic-symbol cache slot references missing input file",
++                    )?
++                    .push(SymbolSlot::new(
++                        r.sym,
++                        DynamicSymbolId::from_usize_unchecked(index + 1),
++                    ));
++            }
++        }
+     }
+     // DSO-side aliases of copy-relocated symbols, exported at the copy.
+     for alias in dynamic.copy_aliases {
+--- a/crates/bald-output-dyn-symbols/Cargo.toml
++++ b/crates/bald-output-dyn-symbols/Cargo.toml
+@@ -17,6 +17,9 @@
+ bald-layout-merge-types = { path = "../bald-layout-merge-types" }
+ bald-layout-types = { path = "../bald-layout-types" }
+ rustc-hash.workspace = true
++rayon.workspace = true
++bald-performance-policy = { path = "../bald-performance-policy" }
++bald-parallel-write = { path = "../bald-parallel-write" }
+ 
+ [lints]
+ workspace = true
+--- a/crates/bald-layout-dyn-info/src/dynsym.rs
++++ b/crates/bald-layout-dyn-info/src/dynsym.rs
+@@ -146,27 +146,18 @@
+                 .map(|&global| split_symver(resolution.globals[global.index()].name).0)
+                 .collect()
+         };
+-    // Name parsing is the expensive part of this path. Prove the compact
+-    // offset bound from the names we already collected instead of rescanning
+-    // every global before entering the builder.
++    // Workers size blocks independently; only the short block-prefix scan
++    // is serial. Validate the participating-symbol tail before growing dynstr.
++    let (offsets, next) = crate::offsets::name_offsets(&names, symbols.dynstr.len())?;
+     crate::base::validate_dynstr_growth(
+-        symbols.dynstr.len(),
+-        names
+-            .iter()
+-            .map(|name| name.len())
+-            .chain(participating.iter().map(|global| {
+-                split_symver(resolution.globals[global.index()].name)
+-                    .0
+-                    .len()
+-            })),
++        next,
++        participating.iter().map(|global| {
++            split_symver(resolution.globals[global.index()].name)
++                .0
++                .len()
++        }),
+         "dynamic symbol",
+     )?;
+-    let mut offsets = Vec::with_capacity(names.len());
+-    let mut next = symbols.dynstr.len();
+-    for name in &names {
+-        offsets.push(DynStringOffset::from_usize_unchecked(next));
+-        next += name.len() + 1;
+-    }
+     // Leave room for DT_NEEDED and version strings so the first small append
+     // does not copy the complete multi-MiB table.
+     symbols
+--- a/crates/bald-layout-dyn-info/src/lib.rs
++++ b/crates/bald-layout-dyn-info/src/lib.rs
+@@ -3,6 +3,7 @@
+ mod copies;
+ mod dynsym;
+ mod imports;
++mod offsets;
+ use bald_layout_dyn_strings::strings;
+ use bald_layout_dyn_strings::versions;
+ 
+--- /dev/null
++++ b/crates/bald-layout-dyn-info/src/offsets.rs
+@@ -0,0 +1,86 @@
++//! Checked block prefix sums for large dynamic string tables.
++use anyhow::{Context, Result};
++use bald_layout_types::DynStringOffset;
++use rayon::prelude::*;
++
++const BLOCK: usize = 1024;
++
++pub(super) fn name_offsets(names: &[&[u8]], start: usize) -> Result<(Vec<DynStringOffset>, usize)> {
++    if !bald_performance_policy::symbols::PRODUCTION.parallel_dynsym_emission(names.len()) {
++        crate::base::validate_dynstr_growth(
++            start,
++            names.iter().map(|name| name.len()),
++            "dynamic symbol",
++        )?;
++        let mut next = start;
++        let offsets = names
++            .iter()
++            .map(|name| {
++                let offset = DynStringOffset::from_usize_unchecked(next);
++                next += name.len() + 1;
++                offset
++            })
++            .collect();
++        return Ok((offsets, next));
++    }
++    let sizes: Vec<Option<usize>> = names
++        .par_chunks(BLOCK)
++        .map(|chunk| {
++            chunk.iter().try_fold(0usize, |sum, name| {
++                sum.checked_add(name.len())?.checked_add(1)
++            })
++        })
++        .collect();
++    let mut next = start;
++    let mut bases = Vec::with_capacity(sizes.len());
++    for size in sizes {
++        bases.push(next);
++        next = size
++            .and_then(|size| next.checked_add(size))
++            .context("dynamic symbol string table overflows usize")?;
++    }
++    u32::try_from(next).context("dynamic symbol string table exceeds 4 GiB")?;
++    let mut offsets = vec![DynStringOffset::from_usize_unchecked(0); names.len()];
++    offsets
++        .par_chunks_mut(BLOCK)
++        .zip(names.par_chunks(BLOCK))
++        .zip(bases.par_iter())
++        .for_each(|((offsets, names), &base)| {
++            let mut at = base;
++            for (offset, name) in offsets.iter_mut().zip(names) {
++                *offset = DynStringOffset::from_usize_unchecked(at);
++                at += name.len() + 1;
++            }
++        });
++    Ok((offsets, next))
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn prefixes_cover_block_boundaries_and_empty_names() {
++        let data = [b'x'; 97];
++        for count in [0, 1, 1023, 1024, 1025, 4099, 131071, 131072, 131073] {
++            let names: Vec<&[u8]> = (0..count).map(|i| &data[..i % 98]).collect();
++            let (offsets, end) = name_offsets(&names, 17).unwrap();
++            let mut at = 17;
++            for (offset, name) in offsets.iter().zip(names) {
++                assert_eq!(offset.index(), at);
++                at += name.len() + 1;
++            }
++            assert_eq!(end, at);
++        }
++    }
++
++    #[test]
++    fn prefixes_reject_overflow_before_narrowing() {
++        assert!(name_offsets(&[b""], usize::MAX).is_err());
++        assert!(name_offsets(&[b""], u32::MAX as usize).is_err());
++        assert_eq!(
++            name_offsets(&[], u32::MAX as usize).unwrap().1,
++            u32::MAX as usize
++        );
++    }
++}
+--- a/crates/bald-performance-policy/src/symbols.rs
++++ b/crates/bald-performance-policy/src/symbols.rs
+@@ -5,12 +5,14 @@
+     large_table_min_symbols: usize,
+     fast_global_records_min_symbols: usize,
+     bulk_copy_assignment_min_copies: usize,
++    parallel_dynsym_min_symbols: usize,
+ }
+ 
+ pub const PRODUCTION: SymbolPolicy = SymbolPolicy {
+     large_table_min_symbols: 4_096,
+     fast_global_records_min_symbols: 262_144,
+     bulk_copy_assignment_min_copies: 4_096,
++    parallel_dynsym_min_symbols: 131_072,
+ };
+ 
+ impl SymbolPolicy {
+@@ -27,6 +29,13 @@
+     #[inline]
+     pub fn cache_dynsym_hashes(self, copies: usize, exports: usize) -> bool {
+         copies + exports >= self.large_table_min_symbols
++    }
++
++    #[inline]
++    pub fn parallel_dynsym_emission(self, symbols: usize) -> bool {
++        // Small export tables do not repay another worker round. Reserve
++        // parallel construction/prefix sums for the large SDK/API surface.
++        symbols >= self.parallel_dynsym_min_symbols
+     }
+ 
+     #[inline]
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -3132,8 +3132,11 @@
+  "bald-layout-merge-types",
+  "bald-layout-placement",
+  "bald-layout-types",
++ "bald-parallel-write",
++ "bald-performance-policy",
+  "bald-resolve-types",
+  "bytemuck",
++ "rayon",
+  "rustc-hash",
+ ]
+ 

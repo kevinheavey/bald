@@ -1,0 +1,24 @@
+{
+  "bald": {
+    "path": "/home/user/reference/bald-captured-apps/linkers/optimization-20260919-v2/bald/ld",
+    "sha256": "bc41526af8b19c2ca75dd0f03f9838ba4bf02e3c18b6271263ae53c196e88cd5"
+  },
+  "baseline": {
+    "path": "/home/user/reference/bald-captured-apps/linkers/fixes-20260919/bald/ld",
+    "sha256": "2d35175a0ec265952228ddbae8f4920689c3d97189c3f57e61163f03c2515e47"
+  },
+  "mold": {
+    "path": "/home/user/reference/bald-captured-apps/linkers/latest-20260919-captured/mold/ld",
+    "sha256": "64581c73b3ac4c7417f431f6258f7f6bbac44f9e137468b43fa2bd17c51b97c6",
+    "revision": "0e9fa3df085572d61ba452a64118838856c201ba"
+  },
+  "wild": {
+    "path": "/home/user/reference/bald-captured-apps/linkers/latest-20260919-captured/wild/ld",
+    "sha256": "1d44d9d252c7b9024cb00fdd794ca750f573bd038789c48e7ae3eccda6dd447a",
+    "revision": "dc695e66ef2dfdb48e8b0bedf41314f0e31d15c9"
+  },
+  "pgo_source_key": "93ba325ab0a8380fc84d151eff4d1322903b8401f85682362436bdb25c46213e",
+  "pgo_sha256": "890832754dd9cba75f38bbe76fe45489b7ea5cac8cd39ad91ff167ea545f352e",
+  "head": "715e18aaa8ceda45b9c44fb422f972f864b3ed17",
+  "pgo_toolchain_key": "fa1b28760846281c4ba8608d5b003b682034db8ff868acfd24480c1dcd29b144"
+}

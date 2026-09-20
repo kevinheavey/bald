@@ -190,9 +190,9 @@ profile identity and retained profile, build/test logs, and symbol-only perf
 reports. Raw perf recordings are not included. Archive SHA-256:
 `6125b1ae706b48f4565e72e5bcaadda833da002fe0eccc859ece5af91d21759f`.
 
-[Additional large-code inputs](wild-routing-inputs.tar.gz) contain the generated
+[Additional large-code inputs](https://github.com/kevinheavey/bald/blob/715e18aaa8ceda45b9c44fb422f972f864b3ed17/scripts/results/wasm-2026-09-13/wild-routing-inputs.tar.gz) contain the generated
 C sources/objects, ordinary and partial archives, and their manifests. Reuse
-[the previous input bundle](wild-inputs.tar.gz) for the original corpus.
+[the previous input bundle](https://github.com/kevinheavey/bald/blob/715e18aaa8ceda45b9c44fb422f972f864b3ed17/scripts/results/wasm-2026-09-13/wild-inputs.tar.gz) for the original corpus.
 Archive SHA-256:
 `ace0dca2453e0e107f6ea6084425c4fef30694a168e9e1d7306de55d282d0630`.
 Scratch paths in manifests identify the original runs; the bundles preserve

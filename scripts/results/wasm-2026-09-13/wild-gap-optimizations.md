@@ -194,12 +194,12 @@ The global repository PGO profile and installed toolchains are **not promoted**.
 - Broader retained profile SHA256:
   `2d7deb59063e911c66524cddb386a4b6ae6c8d48e09e11a3296da349cc437673`.
 
-[Raw records](wild-gap-records.tar.gz) retain every screen, controls,
+[Raw records](https://github.com/kevinheavey/bald/blob/715e18aaa8ceda45b9c44fb422f972f864b3ed17/scripts/results/wasm-2026-09-13/wild-gap-records.tar.gz) retain every screen, controls,
 confirmations, tests (including failed setup runs), build/training identities,
 both measured compiler profiles, training inputs, audit, syscall traces and
 symbol-only before/after cycle reports. Raw sampled stack captures remain local
 rather than being published. Benchmark inputs remain in the preceding
-[coverage input archive](wild-inputs.tar.gz). Paths in manifests are original
+[coverage input archive](https://github.com/kevinheavey/bald/blob/715e18aaa8ceda45b9c44fb422f972f864b3ed17/scripts/results/wasm-2026-09-13/wild-inputs.tar.gz). Paths in manifests are original
 scratch paths; restore/remap and re-fingerprint inputs when replaying elsewhere.
 Archive SHA256:
 `2a9a3888be7bac411bd937e791f5f560a233a9d2c62860e04edecfa99346d222`.

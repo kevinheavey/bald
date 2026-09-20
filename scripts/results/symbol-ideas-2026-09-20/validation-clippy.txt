@@ -1,0 +1,6 @@
+    Checking bald-performance-policy v0.1.0 (/root/projects/bald/crates/bald-performance-policy)
+    Checking bald-layout-types v0.1.0 (/root/projects/bald/crates/bald-layout-types)
+    Checking bald-layout-dyn-strings v0.1.0 (/root/projects/bald/crates/bald-layout-dyn-strings)
+    Checking bald-output-dyn-symbols v0.1.0 (/root/projects/bald/crates/bald-output-dyn-symbols)
+    Checking bald-layout-dyn-info v0.1.0 (/root/projects/bald/crates/bald-layout-dyn-info)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.67s

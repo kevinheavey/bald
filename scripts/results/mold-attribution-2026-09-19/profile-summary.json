@@ -1,0 +1,98 @@
+[
+  {
+    "project": "onefetch",
+    "arm": "cpp-aug-system",
+    "median_phase_ms": {
+      "all": 305.0,
+      "read_input_files": 16.0,
+      "before_copy": 92.0,
+      "resolve_symbols": 18.0,
+      "create_merged_sections": 10.0,
+      "scan_relocations": 17.0,
+      "compute_section_sizes": 22.0,
+      "open_file": 34.0,
+      "copy": 161.0,
+      "copy_chunks": 144.0
+    }
+  },
+  {
+    "project": "onefetch",
+    "arm": "cpp-sep-system",
+    "median_phase_ms": {
+      "all": 263.0,
+      "read_input_files": 18.0,
+      "before_copy": 54.0,
+      "resolve_symbols": 8.0,
+      "create_merged_sections": 8.0,
+      "scan_relocations": 17.0,
+      "compute_section_sizes": 1.0,
+      "open_file": 41.0,
+      "copy": 149.0,
+      "copy_chunks": 131.0
+    }
+  },
+  {
+    "project": "onefetch",
+    "arm": "rust-pgo-mimalloc",
+    "median_phase_ms": {
+      "all": 273.0,
+      "read_input_files": 9.0,
+      "before_copy": 63.0,
+      "resolve_symbols": 9.0,
+      "create_merged_sections": 9.0,
+      "scan_relocations": 9.0,
+      "compute_section_sizes": 1.0,
+      "open_file": 40.0,
+      "copy": 159.0,
+      "copy_chunks": 139.0
+    }
+  },
+  {
+    "project": "rainfrog",
+    "arm": "cpp-aug-system",
+    "median_phase_ms": {
+      "all": 1152.0,
+      "read_input_files": 26.0,
+      "before_copy": 181.0,
+      "resolve_symbols": 24.0,
+      "create_merged_sections": 20.0,
+      "scan_relocations": 21.0,
+      "compute_section_sizes": 88.0,
+      "open_file": 242.0,
+      "copy": 708.0,
+      "copy_chunks": 614.0
+    }
+  },
+  {
+    "project": "rainfrog",
+    "arm": "cpp-sep-system",
+    "median_phase_ms": {
+      "all": 1108.0,
+      "read_input_files": 20.0,
+      "before_copy": 128.0,
+      "resolve_symbols": 10.0,
+      "create_merged_sections": 12.0,
+      "scan_relocations": 11.0,
+      "compute_section_sizes": 1.0,
+      "open_file": 242.0,
+      "copy": 717.0,
+      "copy_chunks": 623.0
+    }
+  },
+  {
+    "project": "rainfrog",
+    "arm": "rust-pgo-mimalloc",
+    "median_phase_ms": {
+      "all": 1111.0,
+      "read_input_files": 11.0,
+      "before_copy": 143.0,
+      "resolve_symbols": 12.0,
+      "create_merged_sections": 14.0,
+      "scan_relocations": 7.0,
+      "compute_section_sizes": 1.0,
+      "open_file": 241.0,
+      "copy": 710.0,
+      "copy_chunks": 616.0
+    }
+  }
+]

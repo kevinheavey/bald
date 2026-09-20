@@ -1,0 +1,51 @@
+{
+  "bald-aug25": {
+    "source": "/home/user/reference/bald-captured-apps/linkers/r372/ld",
+    "sha256": "b26fa67ed4901fba80ebc27a53d74d3ce14ae0893c96fbe228f0a06975feb743",
+    "commit": "fc75fd632964843c9982bde68881d9a5e602c5ab"
+  },
+  "bald-before-fixes": {
+    "source": "/home/user/reference/bald-captured-apps/linkers/latest-20260919-captured/bald/ld",
+    "sha256": "ce53c94eaa2c9c11ca7cf0f25962c164cf165a6e60b653b4dd66b9fb3106fd87",
+    "commit": "715e18aaa8ceda45b9c44fb422f972f864b3ed17"
+  },
+  "bald-before-no-branch": {
+    "source": "/home/user/reference/bald-captured-apps/linkers/latest-20260919-captured/bald/ld",
+    "sha256": "ce53c94eaa2c9c11ca7cf0f25962c164cf165a6e60b653b4dd66b9fb3106fd87"
+  },
+  "bald-now": {
+    "source": "/home/user/reference/bald-captured-apps/linkers/optimization-20260919-v2/bald/ld",
+    "sha256": "bc41526af8b19c2ca75dd0f03f9838ba4bf02e3c18b6271263ae53c196e88cd5"
+  },
+  "wild-aug12": {
+    "source": "/tmp/wild-pgo-driver-20260812/ld",
+    "sha256": "6d89c6088416fd42e1ba8cac727e6abf47cd8741b19c9b031d0313e639a35127",
+    "commit": "5a9a8a1f242a49b695b5c7be09529a6cd46526d9"
+  },
+  "wild-sep16": {
+    "source": "/tmp/bald-many-core-2026-09-16/wild-pgo/use/release/wild",
+    "sha256": "47d2739d66708b61be0a95ca0d0c379fc706db4dffb16c3cdc1210e399ffaa04",
+    "commit": "6c896d31c10cf440a1db4a58a1540ed54918a531"
+  },
+  "wild-now": {
+    "source": "/home/user/reference/bald-captured-apps/linkers/latest-20260919-captured/wild/ld",
+    "sha256": "1d44d9d252c7b9024cb00fdd794ca750f573bd038789c48e7ae3eccda6dd447a",
+    "commit": "dc695e66ef2dfdb48e8b0bedf41314f0e31d15c9"
+  },
+  "mold-old-cpp": {
+    "source": "/home/user/reference/mold/build/mold",
+    "sha256": "c3f1665b2d7c3992988084fc2e6803c06f3bdfcf332e1c0c05fb0cb505909ead",
+    "commit": "3eca43961ddc8a5f6c670358cda2be8d326a5f96",
+    "build": "C++ Release, -O3 -DNDEBUG, no PGO flags, MOLD_USE_MIMALLOC=OFF"
+  },
+  "mold-now": {
+    "source": "/home/user/reference/bald-captured-apps/linkers/latest-20260919-captured/mold/ld",
+    "sha256": "64581c73b3ac4c7417f431f6258f7f6bbac44f9e137468b43fa2bd17c51b97c6",
+    "commit": "0e9fa3df085572d61ba452a64118838856c201ba",
+    "build": "Rust source/corpus-matched PGO"
+  },
+  "bald-correctness-fixed": {
+    "source": "/home/user/reference/bald-captured-apps/linkers/fixes-20260919/bald/ld",
+    "sha256": "2d35175a0ec265952228ddbae8f4920689c3d97189c3f57e61163f03c2515e47"
+  }
+}

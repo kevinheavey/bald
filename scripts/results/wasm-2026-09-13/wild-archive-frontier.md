@@ -63,7 +63,7 @@ with zero failures.
 [Raw records](wild-archive-frontier-records.tar.gz) contain samples, manifests,
 logs, patch, audit and the measurement invocation under
 `bald-wasm-archive-frontier.jbhGMR`. Inputs remain the existing
-[ordinary](wild-inputs.tar.gz) and [large](wild-routing-inputs.tar.gz) corpora.
+[ordinary](https://github.com/kevinheavey/bald/blob/715e18aaa8ceda45b9c44fb422f972f864b3ed17/scripts/results/wasm-2026-09-13/wild-inputs.tar.gz) and [large](https://github.com/kevinheavey/bald/blob/715e18aaa8ceda45b9c44fb422f972f864b3ed17/scripts/results/wasm-2026-09-13/wild-routing-inputs.tar.gz) corpora.
 
 ## Follow-up: skip batches that cannot reach the byte threshold
 

@@ -88,7 +88,7 @@ Times are median milliseconds. Thread count 0 denotes automatic selection.
 
 ## Frozen evidence
 
-[Measurement archive](wild-validation-and-memory-checkpoint-records.tar.gz):
+[Measurement archive](https://github.com/kevinheavey/bald/blob/715e18aaa8ceda45b9c44fb422f972f864b3ed17/scripts/results/wasm-2026-09-14/wild-validation-and-memory-checkpoint-records.tar.gz):
 34,188,177 bytes, SHA-256
 `772d7e2193068d883ec8294cd6df1c757b07db32e68b4a00e57723927a132e55`.
 [Archive audit](wild-validation-and-memory-checkpoint-audit.json) verifies 82

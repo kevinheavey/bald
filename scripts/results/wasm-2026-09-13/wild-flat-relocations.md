@@ -52,4 +52,4 @@ groups, bad offsets and overlapping fields.
 [Raw records](wild-flat-relocations-records.tar.gz) retain measurements,
 manifests, logs, both patches and the audit under the scratch directory name
 `bald-wasm-flat-relocs.wc1IJU`. Acceptance inputs remain the
-[ordinary corpus](wild-inputs.tar.gz) and [large corpus](wild-routing-inputs.tar.gz).
+[ordinary corpus](https://github.com/kevinheavey/bald/blob/715e18aaa8ceda45b9c44fb422f972f864b3ed17/scripts/results/wasm-2026-09-13/wild-inputs.tar.gz) and [large corpus](https://github.com/kevinheavey/bald/blob/715e18aaa8ceda45b9c44fb422f972f864b3ed17/scripts/results/wasm-2026-09-13/wild-routing-inputs.tar.gz).

@@ -59,4 +59,4 @@ The runner and fixed PGO training corpus are unchanged. Exact acceptance workloa
 
 Archive size: **9,318,552 bytes**. SHA-256: `1df5563c593b8e9f28ab07d3e762e8ee778977f234693b9894b462d013e863f0`.
 
-This supplements the [previous checkpoint](wild-validation-and-memory-checkpoint.md), using the unchanged [coverage inputs](../wasm-2026-09-13/wild-inputs.tar.gz) and [routing inputs](../wasm-2026-09-13/wild-routing-inputs.tar.gz). The combined optimized build and subsequent validator-context experiment are excluded because their timing work is not complete.
+This supplements the [previous checkpoint](wild-validation-and-memory-checkpoint.md), using the unchanged [coverage inputs](https://github.com/kevinheavey/bald/blob/715e18aaa8ceda45b9c44fb422f972f864b3ed17/scripts/results/wasm-2026-09-13/wild-inputs.tar.gz) and [routing inputs](https://github.com/kevinheavey/bald/blob/715e18aaa8ceda45b9c44fb422f972f864b3ed17/scripts/results/wasm-2026-09-13/wild-routing-inputs.tar.gz). The combined optimized build and subsequent validator-context experiment are excluded because their timing work is not complete.
