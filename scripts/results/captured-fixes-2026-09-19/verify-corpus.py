@@ -10,6 +10,7 @@ import sys
 
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / 'scripts'))
+from elf_exports import dynamic_exports
 spec = importlib.util.spec_from_file_location('captured', REPO / 'scripts/bench-captured-apps.py')
 bench = importlib.util.module_from_spec(spec)
 sys.modules['captured'] = bench
@@ -29,11 +30,7 @@ def read(name):
 rows = read('mold-primary.json.gz')['results']
 audits = {(r['project_id'], r['lto_stratum']): r for r in read('export-audit-with-mold.json.gz')}
 def exports(path):
-    result = subprocess.run(['readelf', '--dyn-syms', '--wide', str(path)], check=True, capture_output=True, text=True)
-    return sorted({p[7] for line in result.stdout.splitlines()
-                   if len(p := line.split()) >= 8 and p[0].rstrip(':').isdigit()
-                   and p[4] in ('GLOBAL', 'WEAK', 'UNIQUE')
-                   and p[5] in ('DEFAULT', 'PROTECTED') and p[6] != 'UND'})
+    return sorted(dynamic_exports(path))
 def digest(path):
     with path.open('rb') as source:
         return hashlib.file_digest(source, 'sha256').hexdigest()
@@ -60,7 +57,7 @@ for row in rows:
             if arm == 'candidate' and audit:
                 result['exports'] = exports(output)
                 result['missing_application_exports'] = sorted(
-                    set(audit['arms']['gnu']['defined_dynamic_exports']) - set(result['exports'])
+                    {name.split('@', 1)[0] for name in audit['arms']['gnu']['defined_dynamic_exports']} - set(result['exports'])
                     - {'__bss_start', '_edata', '_end'})
             if arm == 'candidate' and key[0] in ('xplr', 'sysbench', 'valkey'):
                 smoke = subprocess.run([str(output), '--version'], capture_output=True, text=True, timeout=30)

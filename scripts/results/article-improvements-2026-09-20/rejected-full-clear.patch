@@ -1,0 +1,115 @@
+diff --git a/crates/bald-output-prepare/src/lib.rs b/crates/bald-output-prepare/src/lib.rs
+index e684b211..15b684ff 100644
+--- a/crates/bald-output-prepare/src/lib.rs
++++ b/crates/bald-output-prepare/src/lib.rs
+@@ -52,6 +52,7 @@ pub struct OpenPlan {
+ pub struct OpenedOutput {
+     pub file: std::fs::File,
+     pub reused: bool,
++    pub clear_reuse: bool,
+     pub prepared_map: Option<MmapMut>,
+ }
+ 
+@@ -74,6 +75,7 @@ pub fn open_and_plan(request: OpenPlanRequest<'_, '_>) -> Result<OpenPlan> {
+             Ok((file, map)) => Ok(OpenedOutput {
+                 file,
+                 reused: false,
++                clear_reuse: false,
+                 prepared_map: Some(map),
+             }),
+             Err(error) => Err(error),
+@@ -81,10 +83,11 @@ pub fn open_and_plan(request: OpenPlanRequest<'_, '_>) -> Result<OpenPlan> {
+         None => open_output(path, output_transaction).map(|(file, reused)| OpenedOutput {
+             file,
+             reused,
++            clear_reuse: reused && file_data_end >= 128 << 20,
+             prepared_map: None,
+         }),
+     };
+-    let reused = output.as_ref().is_ok_and(|output| output.reused);
++    let reused = output.as_ref().is_ok_and(|output| output.reused && !output.clear_reuse);
+     let (mut jobs, spans) = if reused || ordered_chunk_bytes.is_some() {
+         build_jobs(
+             storage,
+@@ -181,6 +184,7 @@ pub struct MapRequest<'a> {
+     pub total_size: u64,
+     pub symtab_off: u64,
+     pub reused: bool,
++    pub clear_reuse: bool,
+     pub streaming_write: bool,
+     pub upfront: &'a [(u64, u64)],
+ }
+@@ -216,6 +220,7 @@ pub fn map_output(request: MapRequest<'_>) -> Result<MappedOutput> {
+         total_size,
+         symtab_off,
+         reused,
++        clear_reuse,
+         streaming_write,
+         upfront,
+     } = request;
+@@ -226,7 +231,7 @@ pub fn map_output(request: MapRequest<'_>) -> Result<MappedOutput> {
+             "internal error: symbol table starts past the output file",
+         ));
+     }
+-    let upfront_ranges = reused
++    let upfront_ranges = (reused && !clear_reuse)
+         .then(|| validate_upfront_ranges(upfront, mapped_len))
+         .transpose()?;
+     let prepared_covers_output = prepared_map
+@@ -302,7 +307,10 @@ pub fn map_output(request: MapRequest<'_>) -> Result<MappedOutput> {
+         })
+     });
+ 
+-    if reused {
++    if clear_reuse {
++        // Restore the fresh-file zero contract before any output writer runs.
++        map.par_chunks_mut(2 << 20).for_each(|chunk| chunk.fill(0));
++    } else if reused {
+         const ZERO_CHUNK: usize = 2 << 20;
+         let ranges = upfront_ranges.internal_context(
+             "internal error: reused output is missing its validated clear ranges",
+@@ -399,6 +407,7 @@ mod tests {
+             total_size: 32768,
+             symtab_off: 32768,
+             reused: false,
++            clear_reuse: false,
+             streaming_write: true,
+             upfront: &[],
+         })
+@@ -422,6 +431,7 @@ mod tests {
+             total_size: 32768,
+             symtab_off: 32768,
+             reused: false,
++            clear_reuse: false,
+             streaming_write: true,
+             upfront: &[],
+         });
+diff --git a/crates/bald-output/src/lib.rs b/crates/bald-output/src/lib.rs
+index 2010ca58..befc13bd 100644
+--- a/crates/bald-output/src/lib.rs
++++ b/crates/bald-output/src/lib.rs
+@@ -681,6 +681,7 @@ fn write_inner(request: WriteRequest<'_, '_>) -> Result<()> {
+     let bald_output_prepare::OpenedOutput {
+         file,
+         reused,
++        clear_reuse,
+         prepared_map,
+     } = output?;
+     // Sizes are known from the layout-gathered symbols; the tables themselves
+@@ -765,6 +766,7 @@ fn write_inner(request: WriteRequest<'_, '_>) -> Result<()> {
+         total_size,
+         symtab_off,
+         reused,
++        clear_reuse,
+         streaming_write,
+         upfront: &upfront,
+     })?;
+@@ -818,7 +820,7 @@ fn write_inner(request: WriteRequest<'_, '_>) -> Result<()> {
+             shnum,
+         },
+         mode: ParallelWriteMode {
+-            reused,
++            reused: reused && !clear_reuse,
+             prepared_covers_output,
+             retained_merge_bytes,
+             ordered_chunk_bytes,

@@ -1,0 +1,749 @@
+{
+  "binaries": {
+    "bald": {
+      "path": "/home/user/reference/bald-captured-apps/linkers/article-improvements-20260920/bald-pgo-final",
+      "sha256": "148c1e7255c778f9249d1624e8d10cf1ee01bb0dc61244486fc9b7ccd1b56470"
+    },
+    "mold": {
+      "path": "/home/user/reference/bald-captured-apps/linkers/latest-20260919-captured/mold/ld",
+      "sha256": "64581c73b3ac4c7417f431f6258f7f6bbac44f9e137468b43fa2bd17c51b97c6"
+    }
+  },
+  "rounds": 12,
+  "cells": [
+    {
+      "key": "godot-debug.ext4.fresh.fork.[]",
+      "commands": {
+        "bald": [
+          "/home/user/reference/bald-captured-apps/linkers/article-improvements-20260920/bald-pgo-final",
+          "@rsp",
+          "-o",
+          "/tmp/bald-gap-diagnosis/bald.out"
+        ],
+        "mold": [
+          "/home/user/reference/bald-captured-apps/linkers/latest-20260919-captured/mold/ld",
+          "@rsp",
+          "-o",
+          "/tmp/bald-gap-diagnosis/mold.out"
+        ]
+      },
+      "samples": [
+        {
+          "round": -1,
+          "arm": "bald",
+          "ms": 920.14682
+        },
+        {
+          "round": -1,
+          "arm": "mold",
+          "ms": 807.462914
+        },
+        {
+          "round": 0,
+          "arm": "bald",
+          "ms": 951.403594
+        },
+        {
+          "round": 0,
+          "arm": "mold",
+          "ms": 819.709384
+        },
+        {
+          "round": 1,
+          "arm": "bald",
+          "ms": 883.065645
+        },
+        {
+          "round": 1,
+          "arm": "mold",
+          "ms": 803.902899
+        },
+        {
+          "round": 2,
+          "arm": "mold",
+          "ms": 808.236971
+        },
+        {
+          "round": 2,
+          "arm": "bald",
+          "ms": 910.795993
+        },
+        {
+          "round": 3,
+          "arm": "bald",
+          "ms": 915.027215
+        },
+        {
+          "round": 3,
+          "arm": "mold",
+          "ms": 789.346556
+        },
+        {
+          "round": 4,
+          "arm": "mold",
+          "ms": 784.941225
+        },
+        {
+          "round": 4,
+          "arm": "bald",
+          "ms": 896.344329
+        },
+        {
+          "round": 5,
+          "arm": "mold",
+          "ms": 809.535933
+        },
+        {
+          "round": 5,
+          "arm": "bald",
+          "ms": 861.232111
+        },
+        {
+          "round": 6,
+          "arm": "bald",
+          "ms": 879.846509
+        },
+        {
+          "round": 6,
+          "arm": "mold",
+          "ms": 798.269588
+        },
+        {
+          "round": 7,
+          "arm": "bald",
+          "ms": 905.293522
+        },
+        {
+          "round": 7,
+          "arm": "mold",
+          "ms": 793.868608
+        },
+        {
+          "round": 8,
+          "arm": "mold",
+          "ms": 782.610972
+        },
+        {
+          "round": 8,
+          "arm": "bald",
+          "ms": 878.25401
+        },
+        {
+          "round": 9,
+          "arm": "bald",
+          "ms": 950.520303
+        },
+        {
+          "round": 9,
+          "arm": "mold",
+          "ms": 806.419815
+        },
+        {
+          "round": 10,
+          "arm": "mold",
+          "ms": 794.054295
+        },
+        {
+          "round": 10,
+          "arm": "bald",
+          "ms": 863.14498
+        },
+        {
+          "round": 11,
+          "arm": "mold",
+          "ms": 782.585413
+        },
+        {
+          "round": 11,
+          "arm": "bald",
+          "ms": 933.980463
+        }
+      ],
+      "orders": [
+        "AB",
+        "AB",
+        "AB",
+        "BA",
+        "AB",
+        "BA",
+        "BA",
+        "AB",
+        "AB",
+        "BA",
+        "AB",
+        "BA",
+        "BA"
+      ],
+      "output_bytes": {
+        "bald": 1087432120,
+        "mold": 1196639800
+      },
+      "sha256": {
+        "bald": "3db96a238d0f404ff04c7ad93cdc039105488d24585c161f7c7f561db471ffae",
+        "mold": "5c2de59bf7f3e8eebb67e652dc39e6701ab606862db641977d3fb6d2c89b4efc"
+      },
+      "median_ms": {
+        "bald": 900.8189255,
+        "mold": 796.1619415
+      },
+      "bald_over_mold": [
+        1.1336045785461828,
+        1.100331035719643,
+        1.159940164555173
+      ]
+    },
+    {
+      "key": "blender-release.ext4.fresh.fork.[]",
+      "commands": {
+        "bald": [
+          "/home/user/reference/bald-captured-apps/linkers/article-improvements-20260920/bald-pgo-final",
+          "@rsp",
+          "-o",
+          "/tmp/bald-gap-diagnosis/bald.out"
+        ],
+        "mold": [
+          "/home/user/reference/bald-captured-apps/linkers/latest-20260919-captured/mold/ld",
+          "@rsp",
+          "-o",
+          "/tmp/bald-gap-diagnosis/mold.out"
+        ]
+      },
+      "samples": [
+        {
+          "round": -1,
+          "arm": "bald",
+          "ms": 360.444401
+        },
+        {
+          "round": -1,
+          "arm": "mold",
+          "ms": 310.395951
+        },
+        {
+          "round": 0,
+          "arm": "mold",
+          "ms": 333.750227
+        },
+        {
+          "round": 0,
+          "arm": "bald",
+          "ms": 321.399048
+        },
+        {
+          "round": 1,
+          "arm": "bald",
+          "ms": 369.150223
+        },
+        {
+          "round": 1,
+          "arm": "mold",
+          "ms": 322.931638
+        },
+        {
+          "round": 2,
+          "arm": "mold",
+          "ms": 352.211575
+        },
+        {
+          "round": 2,
+          "arm": "bald",
+          "ms": 337.697001
+        },
+        {
+          "round": 3,
+          "arm": "mold",
+          "ms": 320.868242
+        },
+        {
+          "round": 3,
+          "arm": "bald",
+          "ms": 349.524453
+        },
+        {
+          "round": 4,
+          "arm": "bald",
+          "ms": 391.348047
+        },
+        {
+          "round": 4,
+          "arm": "mold",
+          "ms": 312.825485
+        },
+        {
+          "round": 5,
+          "arm": "mold",
+          "ms": 320.821772
+        },
+        {
+          "round": 5,
+          "arm": "bald",
+          "ms": 427.448689
+        },
+        {
+          "round": 6,
+          "arm": "bald",
+          "ms": 345.613239
+        },
+        {
+          "round": 6,
+          "arm": "mold",
+          "ms": 340.281034
+        },
+        {
+          "round": 7,
+          "arm": "bald",
+          "ms": 388.450547
+        },
+        {
+          "round": 7,
+          "arm": "mold",
+          "ms": 343.765171
+        },
+        {
+          "round": 8,
+          "arm": "mold",
+          "ms": 297.897605
+        },
+        {
+          "round": 8,
+          "arm": "bald",
+          "ms": 353.320458
+        },
+        {
+          "round": 9,
+          "arm": "bald",
+          "ms": 317.488005
+        },
+        {
+          "round": 9,
+          "arm": "mold",
+          "ms": 298.336041
+        },
+        {
+          "round": 10,
+          "arm": "bald",
+          "ms": 342.833897
+        },
+        {
+          "round": 10,
+          "arm": "mold",
+          "ms": 319.817449
+        },
+        {
+          "round": 11,
+          "arm": "mold",
+          "ms": 301.756209
+        },
+        {
+          "round": 11,
+          "arm": "bald",
+          "ms": 368.24985
+        }
+      ],
+      "orders": [
+        "AB",
+        "BA",
+        "AB",
+        "BA",
+        "BA",
+        "AB",
+        "BA",
+        "AB",
+        "AB",
+        "BA",
+        "AB",
+        "AB",
+        "BA"
+      ],
+      "output_bytes": {
+        "bald": 260167144,
+        "mold": 271403144
+      },
+      "sha256": {
+        "bald": "5ab64531fdc33f477eca083882d08e8b5d73702df937a192752d4f06141fc56f",
+        "mold": "99528fb3fb4dd91859d61f5525ff797c724cf9e3f4ecc473473bee9885f16d7d"
+      },
+      "median_ms": {
+        "bald": 351.42245549999996,
+        "mold": 320.845007
+      },
+      "bald_over_mold": [
+        1.1094617828394966,
+        1.039649892478955,
+        1.2030787844623174
+      ]
+    },
+    {
+      "key": "godot-debug.ext4.fresh.no-fork.['--no-export-dynamic']",
+      "commands": {
+        "bald": [
+          "/home/user/reference/bald-captured-apps/linkers/article-improvements-20260920/bald-pgo-final",
+          "@rsp",
+          "-o",
+          "/tmp/bald-gap-diagnosis/bald.out",
+          "--no-fork",
+          "--no-export-dynamic"
+        ],
+        "mold": [
+          "/home/user/reference/bald-captured-apps/linkers/latest-20260919-captured/mold/ld",
+          "@rsp",
+          "-o",
+          "/tmp/bald-gap-diagnosis/mold.out",
+          "--no-fork",
+          "--no-export-dynamic"
+        ]
+      },
+      "samples": [
+        {
+          "round": -1,
+          "arm": "bald",
+          "ms": 1079.244708
+        },
+        {
+          "round": -1,
+          "arm": "mold",
+          "ms": 770.209857
+        },
+        {
+          "round": 0,
+          "arm": "bald",
+          "ms": 1053.335749
+        },
+        {
+          "round": 0,
+          "arm": "mold",
+          "ms": 764.061769
+        },
+        {
+          "round": 1,
+          "arm": "mold",
+          "ms": 764.844603
+        },
+        {
+          "round": 1,
+          "arm": "bald",
+          "ms": 1050.32912
+        },
+        {
+          "round": 2,
+          "arm": "bald",
+          "ms": 1052.940924
+        },
+        {
+          "round": 2,
+          "arm": "mold",
+          "ms": 763.292444
+        },
+        {
+          "round": 3,
+          "arm": "mold",
+          "ms": 745.128864
+        },
+        {
+          "round": 3,
+          "arm": "bald",
+          "ms": 1063.425885
+        },
+        {
+          "round": 4,
+          "arm": "mold",
+          "ms": 767.813504
+        },
+        {
+          "round": 4,
+          "arm": "bald",
+          "ms": 1076.534169
+        },
+        {
+          "round": 5,
+          "arm": "bald",
+          "ms": 1068.203193
+        },
+        {
+          "round": 5,
+          "arm": "mold",
+          "ms": 775.884772
+        },
+        {
+          "round": 6,
+          "arm": "bald",
+          "ms": 1089.406445
+        },
+        {
+          "round": 6,
+          "arm": "mold",
+          "ms": 779.27915
+        },
+        {
+          "round": 7,
+          "arm": "mold",
+          "ms": 738.40084
+        },
+        {
+          "round": 7,
+          "arm": "bald",
+          "ms": 1068.160505
+        },
+        {
+          "round": 8,
+          "arm": "bald",
+          "ms": 1099.169451
+        },
+        {
+          "round": 8,
+          "arm": "mold",
+          "ms": 774.490262
+        },
+        {
+          "round": 9,
+          "arm": "bald",
+          "ms": 1092.403746
+        },
+        {
+          "round": 9,
+          "arm": "mold",
+          "ms": 751.731153
+        },
+        {
+          "round": 10,
+          "arm": "mold",
+          "ms": 750.799409
+        },
+        {
+          "round": 10,
+          "arm": "bald",
+          "ms": 1023.53964
+        },
+        {
+          "round": 11,
+          "arm": "mold",
+          "ms": 754.090758
+        },
+        {
+          "round": 11,
+          "arm": "bald",
+          "ms": 1015.519914
+        }
+      ],
+      "orders": [
+        "AB",
+        "AB",
+        "BA",
+        "AB",
+        "BA",
+        "BA",
+        "AB",
+        "AB",
+        "BA",
+        "AB",
+        "AB",
+        "BA",
+        "BA"
+      ],
+      "output_bytes": {
+        "bald": 1036146104,
+        "mold": 1144059320
+      },
+      "sha256": {
+        "bald": "1a6120ce7c8009a107e1ac1d4208f3dc1ccb84336d86b0b6a020c55ccaec7f0f",
+        "mold": "2e254ee0101b620dcbcbf5ed51cfb7111d6fcee4e4c43f5aecd2acaba2afb8ca"
+      },
+      "median_ms": {
+        "bald": 1065.7931950000002,
+        "mold": 763.6771065
+      },
+      "bald_over_mold": [
+        1.3886888961640906,
+        1.3750054567913288,
+        1.423187970511075
+      ]
+    },
+    {
+      "key": "godot-debug.ext4.fresh.no-fork.['--strip-debug', '--no-export-dynamic']",
+      "commands": {
+        "bald": [
+          "/home/user/reference/bald-captured-apps/linkers/article-improvements-20260920/bald-pgo-final",
+          "@rsp",
+          "-o",
+          "/tmp/bald-gap-diagnosis/bald.out",
+          "--no-fork",
+          "--strip-debug",
+          "--no-export-dynamic"
+        ],
+        "mold": [
+          "/home/user/reference/bald-captured-apps/linkers/latest-20260919-captured/mold/ld",
+          "@rsp",
+          "-o",
+          "/tmp/bald-gap-diagnosis/mold.out",
+          "--no-fork",
+          "--strip-debug",
+          "--no-export-dynamic"
+        ]
+      },
+      "samples": [
+        {
+          "round": -1,
+          "arm": "bald",
+          "ms": 398.85608
+        },
+        {
+          "round": -1,
+          "arm": "mold",
+          "ms": 272.265175
+        },
+        {
+          "round": 0,
+          "arm": "mold",
+          "ms": 273.653836
+        },
+        {
+          "round": 0,
+          "arm": "bald",
+          "ms": 467.250319
+        },
+        {
+          "round": 1,
+          "arm": "mold",
+          "ms": 294.009871
+        },
+        {
+          "round": 1,
+          "arm": "bald",
+          "ms": 447.036822
+        },
+        {
+          "round": 2,
+          "arm": "bald",
+          "ms": 491.34631
+        },
+        {
+          "round": 2,
+          "arm": "mold",
+          "ms": 285.476568
+        },
+        {
+          "round": 3,
+          "arm": "mold",
+          "ms": 286.467002
+        },
+        {
+          "round": 3,
+          "arm": "bald",
+          "ms": 443.420537
+        },
+        {
+          "round": 4,
+          "arm": "mold",
+          "ms": 295.076924
+        },
+        {
+          "round": 4,
+          "arm": "bald",
+          "ms": 423.364928
+        },
+        {
+          "round": 5,
+          "arm": "mold",
+          "ms": 265.705299
+        },
+        {
+          "round": 5,
+          "arm": "bald",
+          "ms": 436.436432
+        },
+        {
+          "round": 6,
+          "arm": "mold",
+          "ms": 283.74821
+        },
+        {
+          "round": 6,
+          "arm": "bald",
+          "ms": 391.478969
+        },
+        {
+          "round": 7,
+          "arm": "bald",
+          "ms": 460.486114
+        },
+        {
+          "round": 7,
+          "arm": "mold",
+          "ms": 272.520224
+        },
+        {
+          "round": 8,
+          "arm": "bald",
+          "ms": 411.271449
+        },
+        {
+          "round": 8,
+          "arm": "mold",
+          "ms": 298.315463
+        },
+        {
+          "round": 9,
+          "arm": "bald",
+          "ms": 462.491171
+        },
+        {
+          "round": 9,
+          "arm": "mold",
+          "ms": 279.609367
+        },
+        {
+          "round": 10,
+          "arm": "bald",
+          "ms": 461.077951
+        },
+        {
+          "round": 10,
+          "arm": "mold",
+          "ms": 298.345503
+        },
+        {
+          "round": 11,
+          "arm": "bald",
+          "ms": 436.418444
+        },
+        {
+          "round": 11,
+          "arm": "mold",
+          "ms": 280.67874
+        }
+      ],
+      "orders": [
+        "AB",
+        "BA",
+        "BA",
+        "AB",
+        "BA",
+        "BA",
+        "BA",
+        "BA",
+        "AB",
+        "AB",
+        "AB",
+        "AB",
+        "AB"
+      ],
+      "output_bytes": {
+        "bald": 252331216,
+        "mold": 296986592
+      },
+      "sha256": {
+        "bald": "a1e4317a215db380b6f180a45824d2e141486d44a6210fbc03818904b158f4b4",
+        "mold": "b8e3e981139cd5720e8d498f4924b1af36f176a3021fdb8b693935d828ce0128"
+      },
+      "median_ms": {
+        "bald": 445.2286795,
+        "mold": 284.612389
+      },
+      "bald_over_mold": [
+        1.5513771461590538,
+        1.4770000426533594,
+        1.671801712294311
+      ]
+    }
+  ]
+}

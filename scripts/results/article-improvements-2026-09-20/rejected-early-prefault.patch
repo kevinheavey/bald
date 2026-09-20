@@ -1,0 +1,918 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 05b73acf..a94c7085 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -564,6 +564,7 @@ dependencies = [
+  "bald-link-lto",
+  "bald-lto",
+  "bald-output-io",
++ "bald-output-prepopulate",
+  "bald-resolve-extract",
+  "bald-resolve-extract-types",
+  "bald-route",
+@@ -661,6 +662,7 @@ dependencies = [
+  "bald-link-lto",
+  "bald-lto",
+  "bald-output-io",
++ "bald-output-prepopulate",
+  "bald-pool-policy",
+  "bald-route",
+ ]
+@@ -705,6 +707,7 @@ dependencies = [
+  "bald-output-build",
+  "bald-output-io",
+  "bald-output-policy",
++ "bald-output-prepopulate",
+  "bald-output-rel",
+  "bald-performance-policy",
+  "bald-process-lifetime",
+@@ -780,6 +783,7 @@ dependencies = [
+  "bald-input-types",
+  "bald-output-io",
+  "bald-output-policy",
++ "bald-output-prepopulate",
+  "bald-performance-policy",
+  "bald-pool-policy",
+  "rayon",
+@@ -815,6 +819,7 @@ dependencies = [
+  "bald-input-types",
+  "bald-link-lto",
+  "bald-output-io",
++ "bald-output-prepopulate",
+  "bald-performance-policy",
+  "bald-route",
+  "bald-timing",
+@@ -2840,6 +2845,7 @@ dependencies = [
+  "bald-output-patch",
+  "bald-output-policy",
+  "bald-output-prepare",
++ "bald-output-prepopulate",
+  "bald-output-tail",
+  "bald-parallel-write",
+  "bald-performance-policy",
+@@ -3251,6 +3257,7 @@ dependencies = [
+  "bald-output-build",
+  "bald-output-io",
+  "bald-output-policy",
++ "bald-output-prepopulate",
+  "bald-parallel-write",
+  "bald-performance-policy",
+  "libc",
+@@ -3259,6 +3266,18 @@ dependencies = [
+  "tempfile",
+ ]
+ 
++[[package]]
++name = "bald-output-prepopulate"
++version = "0.1.0"
++dependencies = [
++ "anyhow",
++ "bald-output-io",
++ "bald-parallel-write",
++ "libc",
++ "memmap2",
++ "tempfile",
++]
++
+ [[package]]
+ name = "bald-output-rel"
+ version = "0.1.0"
+diff --git a/crates/bald-elf-archive-prepare/Cargo.toml b/crates/bald-elf-archive-prepare/Cargo.toml
+index d8288ea5..6f8cc548 100644
+--- a/crates/bald-elf-archive-prepare/Cargo.toml
++++ b/crates/bald-elf-archive-prepare/Cargo.toml
+@@ -4,6 +4,7 @@ version.workspace = true
+ edition.workspace = true
+ 
+ [dependencies]
++bald-output-prepopulate = { path = "../bald-output-prepopulate" }
+ bald-resolve-extract-types = { path = "../bald-resolve-extract-types" }
+ anyhow.workspace = true
+ bald-elf-driver-inputs = { path = "../bald-elf-driver-inputs" }
+diff --git a/crates/bald-elf-archive-prepare/src/lib.rs b/crates/bald-elf-archive-prepare/src/lib.rs
+index e88c6263..6c666f36 100644
+--- a/crates/bald-elf-archive-prepare/src/lib.rs
++++ b/crates/bald-elf-archive-prepare/src/lib.rs
+@@ -12,7 +12,8 @@ use bald_input_storage::LinkStorage;
+ use bald_input_types::{LazySym, LoadedFile, ObjectFile, RawInput};
+ use bald_link_lto::ExcludedLtoSymbols;
+ use bald_lto::LtoPlugin;
+-use bald_output_io::{LayoutPrepopulate, OutputTransaction};
++use bald_output_prepopulate::LayoutPrepopulate;
++use bald_output_io::{ OutputTransaction};
+ use bald_resolve_extract as resolve;
+ use bald_resolve_extract_types::WhyExtract;
+ use bald_route::WorkloadRecord;
+diff --git a/crates/bald-elf-driver-state/Cargo.toml b/crates/bald-elf-driver-state/Cargo.toml
+index c8a91e8c..8e768914 100644
+--- a/crates/bald-elf-driver-state/Cargo.toml
++++ b/crates/bald-elf-driver-state/Cargo.toml
+@@ -4,6 +4,7 @@ version.workspace = true
+ edition.workspace = true
+ 
+ [dependencies]
++bald-output-prepopulate = { path = "../bald-output-prepopulate" }
+ bald-dynamic = { path = "../bald-dynamic" }
+ bald-gc-pre = { path = "../bald-gc-pre" }
+ bald-input-types = { path = "../bald-input-types" }
+diff --git a/crates/bald-elf-driver-state/src/lib.rs b/crates/bald-elf-driver-state/src/lib.rs
+index 40383999..be3dd33a 100644
+--- a/crates/bald-elf-driver-state/src/lib.rs
++++ b/crates/bald-elf-driver-state/src/lib.rs
+@@ -1,6 +1,6 @@
+ use bald_input_types as input;
+ use bald_link_lto as lto;
+-use bald_output_io::LayoutPrepopulate;
++use bald_output_prepopulate::LayoutPrepopulate;
+ use bald_pool_policy::LatePostRoute;
+ use bald_route as route;
+ 
+diff --git a/crates/bald-elf-finish/Cargo.toml b/crates/bald-elf-finish/Cargo.toml
+index f90472c8..18a6f168 100644
+--- a/crates/bald-elf-finish/Cargo.toml
++++ b/crates/bald-elf-finish/Cargo.toml
+@@ -4,6 +4,7 @@ version.workspace = true
+ edition.workspace = true
+ 
+ [dependencies]
++bald-output-prepopulate = { path = "../bald-output-prepopulate" }
+ bald-output-binary = { path = "../bald-output-binary" }
+ bald-layout-placement = { path = "../bald-layout-placement" }
+ bald-output-policy = { path = "../bald-output-policy" }
+diff --git a/crates/bald-elf-finish/src/lib.rs b/crates/bald-elf-finish/src/lib.rs
+index 41fe78d8..f1b8f1b6 100644
+--- a/crates/bald-elf-finish/src/lib.rs
++++ b/crates/bald-elf-finish/src/lib.rs
+@@ -11,7 +11,8 @@ use bald_elf_post::post_process_debug;
+ use bald_input_load::InputContext;
+ use bald_layout as layout;
+ use bald_output as output;
+-use bald_output_io::{LayoutPrepopulate, OutputTransaction};
++use bald_output_prepopulate::LayoutPrepopulate;
++use bald_output_io::{ OutputTransaction};
+ use bald_process_lifetime::ProcessLifetime;
+ use bald_resolve_comdat::dedup_comdats;
+ use bald_resolve_shards::resolve_phase1;
+diff --git a/crates/bald-elf-memory/Cargo.toml b/crates/bald-elf-memory/Cargo.toml
+index a232068c..b5ce7306 100644
+--- a/crates/bald-elf-memory/Cargo.toml
++++ b/crates/bald-elf-memory/Cargo.toml
+@@ -4,6 +4,7 @@ version.workspace = true
+ edition.workspace = true
+ 
+ [dependencies]
++bald-output-prepopulate = { path = "../bald-output-prepopulate" }
+ bald-output-policy = { path = "../bald-output-policy" }
+ bald-args-common = { path = "../bald-args-common" }
+ anyhow.workspace = true
+diff --git a/crates/bald-elf-memory/src/lib.rs b/crates/bald-elf-memory/src/lib.rs
+index 16c20cb3..a463e53c 100644
+--- a/crates/bald-elf-memory/src/lib.rs
++++ b/crates/bald-elf-memory/src/lib.rs
+@@ -2,7 +2,7 @@ use anyhow::Result;
+ use bald_args_common::{Input, InputKind};
+ use bald_elf_estimate::{InputEstimate, input_size_estimate};
+ use bald_input_types::FileRef;
+-use bald_output_io::LayoutPrepopulate;
++use bald_output_prepopulate::LayoutPrepopulate;
+ use bald_output_policy::memory::CompactPrepopulateRoute;
+ use bald_output_policy::memory::ModerateGcProbe;
+ use bald_output_policy::memory::PRODUCTION as MEMORY_POLICY;
+diff --git a/crates/bald-elf-prepare/Cargo.toml b/crates/bald-elf-prepare/Cargo.toml
+index ee05498d..3d6f6a3c 100644
+--- a/crates/bald-elf-prepare/Cargo.toml
++++ b/crates/bald-elf-prepare/Cargo.toml
+@@ -4,6 +4,7 @@ version.workspace = true
+ edition.workspace = true
+ 
+ [dependencies]
++bald-output-prepopulate = { path = "../bald-output-prepopulate" }
+ bald-args-elf = { path = "../bald-args-elf" }
+ bald-args-common = { path = "../bald-args-common" }
+ anyhow.workspace = true
+diff --git a/crates/bald-elf-prepare/src/lib.rs b/crates/bald-elf-prepare/src/lib.rs
+index d87cd4ad..dccaf4d1 100644
+--- a/crates/bald-elf-prepare/src/lib.rs
++++ b/crates/bald-elf-prepare/src/lib.rs
+@@ -11,7 +11,8 @@ use bald_input_load::InputContext;
+ use bald_input_materialize as input_materialize;
+ use bald_input_types as input_types;
+ use bald_link_lto as lto;
+-use bald_output_io::{LayoutPrepopulate, OutputTransaction};
++use bald_output_prepopulate::LayoutPrepopulate;
++use bald_output_io::{ OutputTransaction};
+ use bald_route as route;
+ use bald_timing::Timer;
+ 
+diff --git a/crates/bald-output-io/src/lib.rs b/crates/bald-output-io/src/lib.rs
+index 78197043..80388f15 100644
+--- a/crates/bald-output-io/src/lib.rs
++++ b/crates/bald-output-io/src/lib.rs
+@@ -11,7 +11,7 @@ use std::os::unix::io::AsRawFd;
+ use std::path::Path;
+ 
+ #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+-struct FileIdentity(u64, u64);
++pub struct FileIdentity(u64, u64);
+ 
+ struct TrackedOutput {
+     path: std::path::PathBuf,
+@@ -422,200 +422,6 @@ fn path_key(path: &Path) -> Result<std::path::PathBuf> {
+         .map_or(parent.clone(), |name| parent.join(name)))
+ }
+ 
+-/// Reserve and fault an estimated fresh output while the link computes its
+-/// exact layout. The same mapping is handed to `write`, so every page reached
+-/// here removes a serialized shared-mapping write fault from the output path.
+-pub struct LayoutPrepopulate {
+-    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+-    handle: Option<std::thread::JoinHandle<(std::fs::File, MmapMut)>>,
+-    cleanup_path: Option<std::path::PathBuf>,
+-    identity: FileIdentity,
+-    streaming_supported: bool,
+-}
+-
+-impl LayoutPrepopulate {
+-    pub fn streaming_supported(&self) -> bool {
+-        self.streaming_supported
+-    }
+-
+-    /// Returns `None` when the output already exists or the filesystem cannot
+-    /// reserve the estimate. Those cases retain the ordinary late-open path.
+-    pub fn start(
+-        path: &Path,
+-        len: usize,
+-        workers: usize,
+-        allow_tmpfs: bool,
+-    ) -> Result<Option<Self>> {
+-        Self::start_impl(path, len, workers, true, allow_tmpfs)
+-    }
+-
+-    /// Sparse preparation, guarded by a generous free-space check.
+-    pub fn start_sparse(path: &Path, len: usize, workers: usize) -> Result<Option<Self>> {
+-        if !cfg!(target_os = "linux") {
+-            return Ok(None);
+-        }
+-        Self::start_impl(path, len, workers, false, true)
+-    }
+-
+-    fn start_impl(
+-        path: &Path,
+-        len: usize,
+-        workers: usize,
+-        reserve: bool,
+-        allow_tmpfs: bool,
+-    ) -> Result<Option<Self>> {
+-        #[cfg(not(target_os = "linux"))]
+-        let _ = reserve;
+-        let mut options = OpenOptions::new();
+-        options.read(true).write(true).create_new(true);
+-        #[cfg(unix)]
+-        options.mode(0o755);
+-        let file = match options.open(path) {
+-            Ok(file) => file,
+-            Err(_) => return Ok(None),
+-        };
+-        let metadata = file.metadata()?;
+-        let Some(identity) = file_identity(&file, &metadata) else {
+-            drop(file);
+-            return Ok(None);
+-        };
+-        let cleanup = || remove_if_same_file(path, identity);
+-        // tmpfs reservation eagerly zeroes pages. Only large estimates have
+-        // enough subsequent layout work to hide sparse page population; keep
+-        // normal copy scheduling because these pages need no disk ordering.
+-        #[cfg(target_os = "linux")]
+-        let streaming_supported = prepopulate_supported_on_file_system(&file);
+-        #[cfg(not(target_os = "linux"))]
+-        let streaming_supported = true;
+-        if !streaming_supported && (!allow_tmpfs || len < 512 << 20) {
+-            cleanup();
+-            return Ok(None);
+-        }
+-        let len = if !streaming_supported && len < 1024 << 20 {
+-            len / 2
+-        } else {
+-            len
+-        };
+-        #[cfg(target_os = "linux")]
+-        let reserve = reserve && streaming_supported;
+-        #[cfg(target_os = "linux")]
+-        if !reserve {
+-            let mut stat = std::mem::MaybeUninit::<libc::statvfs>::uninit();
+-            let rc = unsafe { libc::fstatvfs(file.as_raw_fd(), stat.as_mut_ptr()) };
+-            let available = if rc == 0 {
+-                let stat = unsafe { stat.assume_init() };
+-                stat.f_bavail.saturating_mul(stat.f_frsize)
+-            } else {
+-                0
+-            };
+-            if available < (len as u64).saturating_mul(4) {
+-                cleanup();
+-                return Ok(None);
+-            }
+-        }
+-        if file.set_len(len as u64).is_err() {
+-            cleanup();
+-            return Ok(None);
+-        }
+-        // Sparse preparation passed the free-space check; never reserve it eagerly.
+-        #[cfg(target_os = "linux")]
+-        if reserve && unsafe { libc::fallocate(file.as_raw_fd(), 0, 0, len as libc::off_t) } != 0 {
+-            cleanup();
+-            return Ok(None);
+-        }
+-        let mut map = match unsafe { MmapMut::map_mut(&file) } {
+-            Ok(map) => map,
+-            Err(_) => {
+-                cleanup();
+-                return Ok(None);
+-            }
+-        };
+-        let workers = workers.clamp(1, 32);
+-        #[cfg(target_os = "linux")]
+-        let workers = if streaming_supported {
+-            workers
+-        } else {
+-            workers.min(if len >= 2 << 30 { 4 } else { 2 })
+-        };
+-        let page_size = system_page_size();
+-        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+-        let thread_stop = stop.clone();
+-        let handle = std::thread::spawn(move || {
+-            const CHUNK: usize = 2 << 20;
+-            let len = map.len();
+-            let output = bald_parallel_write::SharedMut::new(&mut map);
+-            let next = std::sync::atomic::AtomicUsize::new(0);
+-            std::thread::scope(|scope| {
+-                for _ in 0..workers {
+-                    let next = &next;
+-                    let stop = &thread_stop;
+-                    scope.spawn(move || {
+-                        loop {
+-                            if stop.load(std::sync::atomic::Ordering::Relaxed) {
+-                                break;
+-                            }
+-                            let off = next.fetch_add(CHUNK, std::sync::atomic::Ordering::Relaxed);
+-                            if off >= len {
+-                                break;
+-                            }
+-                            let end = (off + CHUNK).min(len);
+-                            let mut page = off;
+-                            while page < end {
+-                                if page != off
+-                                    && (page - off).is_multiple_of(64 << 10)
+-                                    && stop.load(std::sync::atomic::Ordering::Relaxed)
+-                                {
+-                                    break;
+-                                }
+-                                // A newly extended file reads as zero. Storing
+-                                // that same byte installs its writable PTE.
+-                                // SAFETY: the atomic hands each worker a unique
+-                                // chunk, and every page offset is in that chunk.
+-                                unsafe {
+-                                    output.write_volatile(page, 0);
+-                                }
+-                                page += page_size;
+-                            }
+-                        }
+-                    });
+-                }
+-            });
+-            (file, map)
+-        });
+-        Ok(Some(Self {
+-            stop,
+-            handle: Some(handle),
+-            cleanup_path: Some(path.to_owned()),
+-            identity,
+-            streaming_supported,
+-        }))
+-    }
+-
+-    pub fn finish(
+-        mut self,
+-        output_transaction: &OutputTransaction,
+-    ) -> Result<(std::fs::File, MmapMut)> {
+-        self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+-        if let Some(handle) = self.handle.take() {
+-            let (file, map) = handle
+-                .join()
+-                .map_err(|_| anyhow::anyhow!("output prepopulate thread panicked"))?;
+-            let path = self
+-                .cleanup_path
+-                .as_deref()
+-                .context("prepopulated output lost its cleanup path")?;
+-            if let Err(error) = output_transaction.track_opened(path, &file) {
+-                drop(map);
+-                drop(file);
+-                return Err(error);
+-            }
+-            self.cleanup_path = None;
+-            return Ok((file, map));
+-        }
+-        bail!("output prepopulate thread was already joined")
+-    }
+-}
+-
+ #[cfg(target_os = "linux")]
+ const TMPFS_MAGIC: u64 = 0x0102_1994;
+ 
+@@ -635,19 +441,8 @@ pub fn prepopulate_supported_on_file_system(file: &std::fs::File) -> bool {
+         || prepopulate_supported_for_type(unsafe { information.assume_init() }.f_type as u64)
+ }
+ 
+-impl Drop for LayoutPrepopulate {
+-    fn drop(&mut self) {
+-        self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+-        if let Some(handle) = self.handle.take() {
+-            drop(handle.join());
+-        }
+-        if let Some(path) = self.cleanup_path.take() {
+-            remove_if_same_file(&path, self.identity);
+-        }
+-    }
+-}
+ 
+-fn remove_if_same_file(path: &Path, identity: FileIdentity) {
++pub fn remove_if_same_file(path: &Path, identity: FileIdentity) {
+     let same = std::fs::File::open(path).is_ok_and(|file| {
+         file.metadata()
+             .is_ok_and(|metadata| file_identity(&file, &metadata) == Some(identity))
+@@ -761,12 +556,12 @@ fn open_output_mode(
+ }
+ 
+ #[cfg(unix)]
+-fn file_identity(_file: &std::fs::File, metadata: &std::fs::Metadata) -> Option<FileIdentity> {
++pub fn file_identity(_file: &std::fs::File, metadata: &std::fs::Metadata) -> Option<FileIdentity> {
+     Some(FileIdentity(metadata.dev(), metadata.ino()))
+ }
+ 
+ #[cfg(windows)]
+-fn file_identity(file: &std::fs::File, _metadata: &std::fs::Metadata) -> Option<FileIdentity> {
++pub fn file_identity(file: &std::fs::File, _metadata: &std::fs::Metadata) -> Option<FileIdentity> {
+     bald_input_name::windows_file_identity(file)
+         .map(|identity| FileIdentity(identity.device, identity.inode))
+ }
+@@ -777,7 +572,7 @@ fn windows_single_link(file: &std::fs::File) -> bool {
+ }
+ 
+ #[cfg(unix)]
+-fn system_page_size() -> usize {
++pub fn system_page_size() -> usize {
+     unsafe { libc::sysconf(libc::_SC_PAGESIZE) }.max(1) as usize
+ }
+ 
+@@ -794,7 +589,7 @@ mod tests {
+ }
+ 
+ #[cfg(windows)]
+-fn system_page_size() -> usize {
++pub fn system_page_size() -> usize {
+     use windows_sys::Win32::System::SystemInformation::{GetSystemInfo, SYSTEM_INFO};
+     let mut information = unsafe { std::mem::zeroed::<SYSTEM_INFO>() };
+     unsafe { GetSystemInfo(&mut information) };
+diff --git a/crates/bald-output-prepare/Cargo.toml b/crates/bald-output-prepare/Cargo.toml
+index dd333b4c..8d24b774 100644
+--- a/crates/bald-output-prepare/Cargo.toml
++++ b/crates/bald-output-prepare/Cargo.toml
+@@ -4,6 +4,7 @@ version.workspace = true
+ edition.workspace = true
+ 
+ [dependencies]
++bald-output-prepopulate = { path = "../bald-output-prepopulate" }
+ bald-output-policy = { path = "../bald-output-policy" }
+ anyhow.workspace = true
+ libc.workspace = true
+diff --git a/crates/bald-output-prepare/src/lib.rs b/crates/bald-output-prepare/src/lib.rs
+index e684b211..bd9524fd 100644
+--- a/crates/bald-output-prepare/src/lib.rs
++++ b/crates/bald-output-prepare/src/lib.rs
+@@ -12,7 +12,8 @@ use bald_input_storage::LinkStorage;
+ use bald_input_types::FileRef;
+ use bald_output_apply_types::{Job, JobGap, JobSpan};
+ use bald_output_build::{JobLayout, build_jobs};
+-use bald_output_io::{LayoutPrepopulate, OutputTransaction, open_output};
++use bald_output_prepopulate::LayoutPrepopulate;
++use bald_output_io::{ OutputTransaction, open_output};
+ 
+ const POPULATE_AVAILABLE: bool = cfg!(target_os = "linux");
+ 
+@@ -70,13 +71,16 @@ pub fn open_and_plan(request: OpenPlanRequest<'_, '_>) -> Result<OpenPlan> {
+         giant_write,
+     } = request;
+     let output = match prepared_output {
+-        Some(prepared) => match prepared.finish(output_transaction) {
++        Some(prepared) => {
++            let reused = prepared.reused();
++            match prepared.finish(output_transaction) {
+             Ok((file, map)) => Ok(OpenedOutput {
+                 file,
+-                reused: false,
++                reused,
+                 prepared_map: Some(map),
+             }),
+             Err(error) => Err(error),
++            }
+         },
+         None => open_output(path, output_transaction).map(|(file, reused)| OpenedOutput {
+             file,
+diff --git a/crates/bald-output/Cargo.toml b/crates/bald-output/Cargo.toml
+index cc51475e..829d2e0a 100644
+--- a/crates/bald-output/Cargo.toml
++++ b/crates/bald-output/Cargo.toml
+@@ -4,6 +4,7 @@ version.workspace = true
+ edition.workspace = true
+ 
+ [dependencies]
++bald-output-prepopulate = { path = "../bald-output-prepopulate" }
+ bald-cache-metadata-types = { path = "../bald-cache-metadata-types" }
+ bald-layout-placement = { path = "../bald-layout-placement" }
+ bald-output-policy = { path = "../bald-output-policy" }
+diff --git a/crates/bald-output/src/lib.rs b/crates/bald-output/src/lib.rs
+index 2010ca58..b26d22f6 100644
+--- a/crates/bald-output/src/lib.rs
++++ b/crates/bald-output/src/lib.rs
+@@ -25,7 +25,8 @@ use bald_output_build::DebugBlob;
+ use bald_output_dyn::{DynamicLayout, write_dynamic};
+ #[cfg(all(test, windows))]
+ use bald_output_io::open_output;
+-use bald_output_io::{LayoutPrepopulate, OutputTransaction};
++use bald_output_prepopulate::LayoutPrepopulate;
++use bald_output_io::{ OutputTransaction};
+ #[cfg(test)]
+ use bald_output_patch::digest_partials_from;
+ use bald_output_patch::{
+diff --git a/crates/bald-output-prepopulate/Cargo.toml b/crates/bald-output-prepopulate/Cargo.toml
+new file mode 100644
+index 00000000..0a8ef89d
+--- /dev/null
++++ b/crates/bald-output-prepopulate/Cargo.toml
+@@ -0,0 +1,17 @@
++[package]
++name = "bald-output-prepopulate"
++version.workspace = true
++edition.workspace = true
++
++[dependencies]
++anyhow.workspace = true
++libc.workspace = true
++memmap2.workspace = true
++bald-output-io = { path = "../bald-output-io" }
++bald-parallel-write = { path = "../bald-parallel-write" }
++
++[dev-dependencies]
++tempfile.workspace = true
++
++[lints]
++workspace = true
+diff --git a/crates/bald-output-prepopulate/src/lib.rs b/crates/bald-output-prepopulate/src/lib.rs
+new file mode 100644
+index 00000000..7381b8cc
+--- /dev/null
++++ b/crates/bald-output-prepopulate/src/lib.rs
+@@ -0,0 +1,344 @@
++//! Speculative output mappings retained until the write phase.
++use anyhow::{Context, Result, bail};
++use memmap2::MmapMut;
++use std::fs::OpenOptions;
++use std::path::Path;
++#[cfg(unix)]
++use std::os::unix::fs::{OpenOptionsExt, MetadataExt};
++#[cfg(target_os = "linux")]
++use std::os::unix::io::AsRawFd;
++use bald_output_io::{FileIdentity, OutputTransaction, file_identity, remove_if_same_file, system_page_size};
++#[cfg(target_os = "linux")]
++use bald_output_io::prepopulate_supported_on_file_system;
++
++/// Reserve and fault an estimated fresh output while the link computes its
++/// exact layout. The same mapping is handed to `write`, so every page reached
++/// here removes a serialized shared-mapping write fault from the output path.
++pub struct LayoutPrepopulate {
++    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
++    handle: Option<std::thread::JoinHandle<(std::fs::File, MmapMut)>>,
++    cleanup_path: Option<std::path::PathBuf>,
++    identity: FileIdentity,
++    streaming_supported: bool,
++    reused: bool,
++}
++
++impl LayoutPrepopulate {
++    pub fn reused(&self) -> bool { self.reused }
++
++    pub fn streaming_supported(&self) -> bool {
++        self.streaming_supported
++    }
++
++    /// Returns `None` when the output already exists or the filesystem cannot
++    /// reserve the estimate. Those cases retain the ordinary late-open path.
++    pub fn start(
++        path: &Path,
++        len: usize,
++        workers: usize,
++        allow_tmpfs: bool,
++    ) -> Result<Option<Self>> {
++        Self::start_impl(path, len, workers, true, allow_tmpfs)
++    }
++
++    /// Sparse preparation, guarded by a generous free-space check.
++    pub fn start_sparse(path: &Path, len: usize, workers: usize) -> Result<Option<Self>> {
++        if !cfg!(target_os = "linux") {
++            return Ok(None);
++        }
++        Self::start_impl(path, len, workers, false, true)
++    }
++
++    fn start_impl(
++        path: &Path,
++        len: usize,
++        workers: usize,
++        reserve: bool,
++        allow_tmpfs: bool,
++    ) -> Result<Option<Self>> {
++        #[cfg(not(target_os = "linux"))]
++        let _ = reserve;
++        let mut options = OpenOptions::new();
++        options.read(true).write(true).create_new(true);
++        #[cfg(unix)]
++        options.mode(0o755);
++        let file = match options.open(path) {
++            Ok(file) => file,
++            Err(_) => {
++                #[cfg(target_os = "linux")]
++                if len >= 128 << 20 { return Self::start_reused(path, workers); }
++                return Ok(None);
++            },
++        };
++        let metadata = file.metadata()?;
++        let Some(identity) = file_identity(&file, &metadata) else {
++            drop(file);
++            return Ok(None);
++        };
++        let cleanup = || remove_if_same_file(path, identity);
++        // tmpfs reservation eagerly zeroes pages. Only large estimates have
++        // enough subsequent layout work to hide sparse page population; keep
++        // normal copy scheduling because these pages need no disk ordering.
++        #[cfg(target_os = "linux")]
++        let streaming_supported = prepopulate_supported_on_file_system(&file);
++        #[cfg(not(target_os = "linux"))]
++        let streaming_supported = true;
++        if !streaming_supported && (!allow_tmpfs || len < 512 << 20) {
++            cleanup();
++            return Ok(None);
++        }
++        let len = if !streaming_supported && len < 1024 << 20 {
++            len / 2
++        } else {
++            len
++        };
++        #[cfg(target_os = "linux")]
++        let reserve = reserve && streaming_supported;
++        #[cfg(target_os = "linux")]
++        if !reserve {
++            let mut stat = std::mem::MaybeUninit::<libc::statvfs>::uninit();
++            let rc = unsafe { libc::fstatvfs(file.as_raw_fd(), stat.as_mut_ptr()) };
++            let available = if rc == 0 {
++                let stat = unsafe { stat.assume_init() };
++                stat.f_bavail.saturating_mul(stat.f_frsize)
++            } else {
++                0
++            };
++            if available < (len as u64).saturating_mul(4) {
++                cleanup();
++                return Ok(None);
++            }
++        }
++        if file.set_len(len as u64).is_err() {
++            cleanup();
++            return Ok(None);
++        }
++        // Sparse preparation passed the free-space check; never reserve it eagerly.
++        #[cfg(target_os = "linux")]
++        if reserve && unsafe { libc::fallocate(file.as_raw_fd(), 0, 0, len as libc::off_t) } != 0 {
++            cleanup();
++            return Ok(None);
++        }
++        let mut map = match unsafe { MmapMut::map_mut(&file) } {
++            Ok(map) => map,
++            Err(_) => {
++                cleanup();
++                return Ok(None);
++            }
++        };
++        let workers = workers.clamp(1, 32);
++        #[cfg(target_os = "linux")]
++        let workers = if streaming_supported {
++            workers
++        } else {
++            workers.min(if len >= 2 << 30 { 4 } else { 2 })
++        };
++        let page_size = system_page_size();
++        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
++        let thread_stop = stop.clone();
++        let handle = std::thread::spawn(move || {
++            const CHUNK: usize = 2 << 20;
++            let len = map.len();
++            let output = bald_parallel_write::SharedMut::new(&mut map);
++            let next = std::sync::atomic::AtomicUsize::new(0);
++            std::thread::scope(|scope| {
++                for _ in 0..workers {
++                    let next = &next;
++                    let stop = &thread_stop;
++                    scope.spawn(move || {
++                        loop {
++                            if stop.load(std::sync::atomic::Ordering::Relaxed) {
++                                break;
++                            }
++                            let off = next.fetch_add(CHUNK, std::sync::atomic::Ordering::Relaxed);
++                            if off >= len {
++                                break;
++                            }
++                            let end = (off + CHUNK).min(len);
++                            let mut page = off;
++                            while page < end {
++                                if page != off
++                                    && (page - off).is_multiple_of(64 << 10)
++                                    && stop.load(std::sync::atomic::Ordering::Relaxed)
++                                {
++                                    break;
++                                }
++                                // A newly extended file reads as zero. Storing
++                                // that same byte installs its writable PTE.
++                                // SAFETY: the atomic hands each worker a unique
++                                // chunk, and every page offset is in that chunk.
++                                unsafe {
++                                    output.write_volatile(page, 0);
++                                }
++                                page += page_size;
++                            }
++                        }
++                    });
++                }
++            });
++            (file, map)
++        });
++        Ok(Some(Self {
++            stop,
++            handle: Some(handle),
++            cleanup_path: Some(path.to_owned()),
++            identity,
++            streaming_supported,
++            reused: false,
++        }))
++    }
++
++    #[cfg(target_os = "linux")]
++    fn start_reused(path: &Path, workers: usize) -> Result<Option<Self>> {
++        let Ok(file) = OpenOptions::new().read(true).write(true)
++            .custom_flags(libc::O_NOFOLLOW).open(path) else { return Ok(None) };
++        let metadata = file.metadata()?;
++        if !metadata.is_file() || metadata.nlink() != 1 || metadata.mode() & 0o7777 != 0o755
++            || metadata.len() < 128 << 20 { return Ok(None); }
++        let Some(identity) = file_identity(&file, &metadata) else { return Ok(None) };
++        // Do not truncate, clear, or reserve an existing image before commit.
++        // Cancellation must preserve every byte of the previous executable.
++        let Ok(mut map) = (unsafe { MmapMut::map_mut(&file) }) else { return Ok(None) };
++        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
++        let thread_stop = stop.clone();
++        let handle = std::thread::spawn(move || {
++            let base = map.as_mut_ptr() as usize;
++            let len = map.len();
++            let next = std::sync::atomic::AtomicUsize::new(0);
++            std::thread::scope(|scope| {
++                for _ in 0..workers.clamp(1, 8) {
++                    let next = &next;
++                    let stop = &thread_stop;
++                    scope.spawn(move || {
++                        const CHUNK: usize = 2 << 20;
++                        while !stop.load(std::sync::atomic::Ordering::Relaxed) {
++                            let offset = next.fetch_add(CHUNK, std::sync::atomic::Ordering::Relaxed);
++                            if offset >= len { break; }
++                            // SAFETY: mapping lives until every scoped worker joins;
++                            // advice establishes PTEs without changing mapped bytes.
++                            unsafe { libc::madvise((base + offset) as *mut _,
++                                CHUNK.min(len - offset), libc::MADV_POPULATE_WRITE); }
++                        }
++                    });
++                }
++            });
++            (file, map)
++        });
++        Ok(Some(Self { stop, handle: Some(handle), cleanup_path: Some(path.to_owned()),
++            identity, streaming_supported: false, reused: true }))
++    }
++
++    pub fn finish(
++        mut self,
++        output_transaction: &OutputTransaction,
++    ) -> Result<(std::fs::File, MmapMut)> {
++        self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
++        if let Some(handle) = self.handle.take() {
++            let (file, map) = handle
++                .join()
++                .map_err(|_| anyhow::anyhow!("output prepopulate thread panicked"))?;
++            let path = self
++                .cleanup_path
++                .as_deref()
++                .context("prepopulated output lost its cleanup path")?;
++            if self.reused && std::fs::symlink_metadata(path).ok()
++                .and_then(|metadata| file_identity(&file, &metadata)) != Some(self.identity) {
++                bail!("reused output was replaced while preparing its mapping");
++            }
++            if let Err(error) = output_transaction.track_opened(path, &file) {
++                drop(map);
++                drop(file);
++                return Err(error);
++            }
++            self.cleanup_path = None;
++            return Ok((file, map));
++        }
++        bail!("output prepopulate thread was already joined")
++    }
++}
++
++impl Drop for LayoutPrepopulate {
++    fn drop(&mut self) {
++        self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
++        if let Some(handle) = self.handle.take() {
++            drop(handle.join());
++        }
++        if !self.reused && let Some(path) = self.cleanup_path.take() {
++            remove_if_same_file(&path, self.identity);
++        }
++    }
++}
++
++#[cfg(all(test, target_os = "linux"))]
++mod tests {
++    use super::*;
++    use std::io::{Read, Seek, SeekFrom, Write};
++    use std::os::unix::fs::{PermissionsExt, symlink};
++
++    const SIZE: u64 = 128 << 20;
++    fn image(path: &Path) -> std::fs::File {
++        let mut file = OpenOptions::new().create_new(true).read(true).write(true).open(path).unwrap();
++        file.set_len(SIZE).unwrap();
++        file.set_permissions(std::fs::Permissions::from_mode(0o755)).unwrap();
++        for offset in [0, 4096, (2 << 20) + 1, SIZE - 1] {
++            file.seek(SeekFrom::Start(offset)).unwrap();
++            file.write_all(&[0xa7]).unwrap();
++        }
++        file
++    }
++    fn preserved(file: &mut std::fs::File) {
++        assert_eq!(file.metadata().unwrap().len(), SIZE);
++        for offset in [0, 4096, (2 << 20) + 1, SIZE - 1] {
++            file.seek(SeekFrom::Start(offset)).unwrap();
++            let mut byte = [0]; file.read_exact(&mut byte).unwrap();
++            assert_eq!(byte, [0xa7]);
++        }
++    }
++    #[test]
++    fn reused_population_and_cancellation_preserve_old_bytes() {
++        let dir = tempfile::tempdir().unwrap(); let path = dir.path().join("out");
++        let mut file = image(&path);
++        let mut prepared = LayoutPrepopulate::start(&path, SIZE as usize, 4, true).unwrap().unwrap();
++        assert!(prepared.reused());
++        let (populated_file, mapping) = prepared.handle.take().unwrap().join().unwrap();
++        assert_eq!(mapping[0], 0xa7); assert_eq!(mapping[SIZE as usize - 1], 0xa7);
++        drop(mapping); drop(populated_file); drop(prepared);
++        preserved(&mut file); assert!(path.exists());
++        drop(LayoutPrepopulate::start(&path, SIZE as usize, 4, true).unwrap());
++        preserved(&mut file); assert!(path.exists());
++    }
++    #[test]
++    fn reused_finish_tracks_the_same_inode_for_rollback() {
++        let dir = tempfile::tempdir().unwrap(); let path = dir.path().join("out");
++        let file = image(&path); let identity = file.metadata().unwrap().ino();
++        let prepared = LayoutPrepopulate::start(&path, SIZE as usize, 2, true).unwrap().unwrap();
++        let transaction = OutputTransaction::default();
++        let (output, mut mapping) = prepared.finish(&transaction).unwrap();
++        assert_eq!(output.metadata().unwrap().ino(), identity);
++        mapping[0] = 19; drop(mapping); drop(output);
++        transaction.rollback().unwrap(); assert!(!path.exists());
++    }
++    #[test]
++    fn hardlinks_and_symlinks_are_not_reused() {
++        let dir = tempfile::tempdir().unwrap(); let path = dir.path().join("out");
++        let mut file = image(&path);
++        let peer = dir.path().join("peer"); std::fs::hard_link(&path, &peer).unwrap();
++        assert!(LayoutPrepopulate::start(&path, SIZE as usize, 2, true).unwrap().is_none());
++        std::fs::remove_file(peer).unwrap();
++        let alias = dir.path().join("alias"); symlink(&path, &alias).unwrap();
++        assert!(LayoutPrepopulate::start(&alias, SIZE as usize, 2, true).unwrap().is_none());
++        preserved(&mut file);
++    }
++    #[test]
++    fn replacement_during_preparation_is_not_written_or_deleted() {
++        let dir = tempfile::tempdir().unwrap(); let path = dir.path().join("out");
++        let mut file = image(&path);
++        let prepared = LayoutPrepopulate::start(&path, SIZE as usize, 2, true).unwrap().unwrap();
++        std::fs::rename(&path, dir.path().join("old")).unwrap();
++        std::fs::write(&path, b"replacement").unwrap();
++        let transaction = OutputTransaction::default();
++        assert!(prepared.finish(&transaction).is_err());
++        transaction.rollback().unwrap();
++        assert_eq!(std::fs::read(path).unwrap(), b"replacement"); preserved(&mut file);
++    }
++}

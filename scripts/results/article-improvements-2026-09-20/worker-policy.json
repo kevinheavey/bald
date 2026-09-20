@@ -1,0 +1,2878 @@
+{
+  "binaries": {
+    "base": {
+      "path": "/home/user/reference/bald-captured-apps/linkers/article-20260920/bald",
+      "sha256": "17bd3a0074eb64b72010afb0bfb5800839d6a0e24a93eaa10afb657ef2dcd8c2"
+    },
+    "candidate": {
+      "path": "/tmp/bald-article-improve/bald-workers",
+      "sha256": "26cde69b996900a95e2699730936b64ed30d38137f7024162708a3b8dbee560c"
+    }
+  },
+  "cells": [
+    {
+      "key": "clang-release.ext4.fresh.tauto",
+      "commands": {
+        "base": [
+          "/home/user/reference/bald-captured-apps/linkers/article-20260920/bald",
+          "@rsp",
+          "--no-fork",
+          "-o",
+          "/tmp/bald-article-improve/base.out"
+        ],
+        "candidate": [
+          "/tmp/bald-article-improve/bald-workers",
+          "@rsp",
+          "--no-fork",
+          "-o",
+          "/tmp/bald-article-improve/candidate.out"
+        ]
+      },
+      "samples": [
+        {
+          "arm": "base",
+          "round": -1,
+          "ms": 265.566096
+        },
+        {
+          "arm": "candidate",
+          "round": -1,
+          "ms": 279.68845
+        },
+        {
+          "arm": "candidate",
+          "round": 0,
+          "ms": 282.826308
+        },
+        {
+          "arm": "base",
+          "round": 0,
+          "ms": 232.844918
+        },
+        {
+          "arm": "base",
+          "round": 1,
+          "ms": 254.226443
+        },
+        {
+          "arm": "candidate",
+          "round": 1,
+          "ms": 241.47742
+        },
+        {
+          "arm": "base",
+          "round": 2,
+          "ms": 247.495149
+        },
+        {
+          "arm": "candidate",
+          "round": 2,
+          "ms": 232.033364
+        },
+        {
+          "arm": "base",
+          "round": 3,
+          "ms": 231.19415
+        },
+        {
+          "arm": "candidate",
+          "round": 3,
+          "ms": 228.906186
+        },
+        {
+          "arm": "candidate",
+          "round": 4,
+          "ms": 203.486798
+        },
+        {
+          "arm": "base",
+          "round": 4,
+          "ms": 249.980772
+        },
+        {
+          "arm": "candidate",
+          "round": 5,
+          "ms": 264.791192
+        },
+        {
+          "arm": "base",
+          "round": 5,
+          "ms": 249.975292
+        },
+        {
+          "arm": "base",
+          "round": 6,
+          "ms": 222.932126
+        },
+        {
+          "arm": "candidate",
+          "round": 6,
+          "ms": 208.669783
+        },
+        {
+          "arm": "candidate",
+          "round": 7,
+          "ms": 202.267307
+        },
+        {
+          "arm": "base",
+          "round": 7,
+          "ms": 171.833134
+        },
+        {
+          "arm": "candidate",
+          "round": 8,
+          "ms": 264.538183
+        },
+        {
+          "arm": "base",
+          "round": 8,
+          "ms": 212.200569
+        },
+        {
+          "arm": "base",
+          "round": 9,
+          "ms": 222.38879
+        },
+        {
+          "arm": "candidate",
+          "round": 9,
+          "ms": 246.119509
+        },
+        {
+          "arm": "base",
+          "round": 10,
+          "ms": 271.691765
+        },
+        {
+          "arm": "candidate",
+          "round": 10,
+          "ms": 242.235135
+        },
+        {
+          "arm": "candidate",
+          "round": 11,
+          "ms": 236.396356
+        },
+        {
+          "arm": "base",
+          "round": 11,
+          "ms": 200.068532
+        }
+      ],
+      "orders": [
+        "AB",
+        "BA",
+        "AB",
+        "AB",
+        "AB",
+        "BA",
+        "BA",
+        "AB",
+        "BA",
+        "BA",
+        "AB",
+        "AB",
+        "BA"
+      ],
+      "hashes": {
+        "base": "1beced9b255a1e991f406959b30e534d04965f65be290b96fefb0be011374899",
+        "candidate": "1beced9b255a1e991f406959b30e534d04965f65be290b96fefb0be011374899"
+      },
+      "medians_ms": {
+        "base": 232.01953400000002,
+        "candidate": 238.936888
+      },
+      "base_over_candidate": [
+        0.9764644364463199,
+        0.8479292430900764,
+        1.067492110401691
+      ]
+    },
+    {
+      "key": "clang-release.ext4.reuse.tauto",
+      "commands": {
+        "base": [
+          "/home/user/reference/bald-captured-apps/linkers/article-20260920/bald",
+          "@rsp",
+          "--no-fork",
+          "-o",
+          "/tmp/bald-article-improve/base.out"
+        ],
+        "candidate": [
+          "/tmp/bald-article-improve/bald-workers",
+          "@rsp",
+          "--no-fork",
+          "-o",
+          "/tmp/bald-article-improve/candidate.out"
+        ]
+      },
+      "samples": [
+        {
+          "arm": "base",
+          "round": -1,
+          "ms": 214.786232
+        },
+        {
+          "arm": "candidate",
+          "round": -1,
+          "ms": 286.177658
+        },
+        {
+          "arm": "candidate",
+          "round": 0,
+          "ms": 251.203905
+        },
+        {
+          "arm": "base",
+          "round": 0,
+          "ms": 253.202481
+        },
+        {
+          "arm": "base",
+          "round": 1,
+          "ms": 229.86471
+        },
+        {
+          "arm": "candidate",
+          "round": 1,
+          "ms": 249.281738
+        },
+        {
+          "arm": "candidate",
+          "round": 2,
+          "ms": 249.480337
+        },
+        {
+          "arm": "base",
+          "round": 2,
+          "ms": 267.339456
+        },
+        {
+          "arm": "base",
+          "round": 3,
+          "ms": 236.204046
+        },
+        {
+          "arm": "candidate",
+          "round": 3,
+          "ms": 271.674186
+        },
+        {
+          "arm": "candidate",
+          "round": 4,
+          "ms": 255.139509
+        },
+        {
+          "arm": "base",
+          "round": 4,
+          "ms": 256.164912
+        },
+        {
+          "arm": "base",
+          "round": 5,
+          "ms": 260.149524
+        },
+        {
+          "arm": "candidate",
+          "round": 5,
+          "ms": 206.570248
+        },
+        {
+          "arm": "candidate",
+          "round": 6,
+          "ms": 249.11174
+        },
+        {
+          "arm": "base",
+          "round": 6,
+          "ms": 256.44552
+        },
+        {
+          "arm": "candidate",
+          "round": 7,
+          "ms": 228.068563
+        },
+        {
+          "arm": "base",
+          "round": 7,
+          "ms": 257.105566
+        },
+        {
+          "arm": "base",
+          "round": 8,
+          "ms": 258.849624
+        },
+        {
+          "arm": "candidate",
+          "round": 8,
+          "ms": 241.005845
+        },
+        {
+          "arm": "base",
+          "round": 9,
+          "ms": 246.677717
+        },
+        {
+          "arm": "candidate",
+          "round": 9,
+          "ms": 256.3696
+        },
+        {
+          "arm": "base",
+          "round": 10,
+          "ms": 238.73058
+        },
+        {
+          "arm": "candidate",
+          "round": 10,
+          "ms": 212.744047
+        },
+        {
+          "arm": "candidate",
+          "round": 11,
+          "ms": 257.882581
+        },
+        {
+          "arm": "base",
+          "round": 11,
+          "ms": 249.924115
+        }
+      ],
+      "orders": [
+        "AB",
+        "BA",
+        "AB",
+        "BA",
+        "AB",
+        "BA",
+        "AB",
+        "BA",
+        "BA",
+        "AB",
+        "AB",
+        "AB",
+        "BA"
+      ],
+      "hashes": {
+        "base": "1beced9b255a1e991f406959b30e534d04965f65be290b96fefb0be011374899",
+        "candidate": "1beced9b255a1e991f406959b30e534d04965f65be290b96fefb0be011374899"
+      },
+      "medians_ms": {
+        "base": 254.6836965,
+        "candidate": 249.3810375
+      },
+      "base_over_candidate": [
+        1.0186412192846992,
+        0.9656611838797914,
+        1.097830519301125
+      ]
+    },
+    {
+      "key": "clang-release.tmpfs.fresh.tauto",
+      "commands": {
+        "base": [
+          "/home/user/reference/bald-captured-apps/linkers/article-20260920/bald",
+          "@rsp",
+          "--no-fork",
+          "-o",
+          "/dev/shm/bald-article-improve/base.out"
+        ],
+        "candidate": [
+          "/tmp/bald-article-improve/bald-workers",
+          "@rsp",
+          "--no-fork",
+          "-o",
+          "/dev/shm/bald-article-improve/candidate.out"
+        ]
+      },
+      "samples": [
+        {
+          "arm": "base",
+          "round": -1,
+          "ms": 195.658523
+        },
+        {
+          "arm": "candidate",
+          "round": -1,
+          "ms": 188.350722
+        },
+        {
+          "arm": "candidate",
+          "round": 0,
+          "ms": 232.679492
+        },
+        {
+          "arm": "base",
+          "round": 0,
+          "ms": 229.311596
+        },
+        {
+          "arm": "base",
+          "round": 1,
+          "ms": 243.073962
+        },
+        {
+          "arm": "candidate",
+          "round": 1,
+          "ms": 227.966944
+        },
+        {
+          "arm": "candidate",
+          "round": 2,
+          "ms": 213.253044
+        },
+        {
+          "arm": "base",
+          "round": 2,
+          "ms": 237.977087
+        },
+        {
+          "arm": "candidate",
+          "round": 3,
+          "ms": 235.97691
+        },
+        {
+          "arm": "base",
+          "round": 3,
+          "ms": 241.538672
+        },
+        {
+          "arm": "base",
+          "round": 4,
+          "ms": 239.468157
+        },
+        {
+          "arm": "candidate",
+          "round": 4,
+          "ms": 233.067
+        },
+        {
+          "arm": "candidate",
+          "round": 5,
+          "ms": 231.415471
+        },
+        {
+          "arm": "base",
+          "round": 5,
+          "ms": 239.498246
+        },
+        {
+          "arm": "base",
+          "round": 6,
+          "ms": 246.014153
+        },
+        {
+          "arm": "candidate",
+          "round": 6,
+          "ms": 224.705956
+        },
+        {
+          "arm": "base",
+          "round": 7,
+          "ms": 241.429023
+        },
+        {
+          "arm": "candidate",
+          "round": 7,
+          "ms": 233.702185
+        },
+        {
+          "arm": "base",
+          "round": 8,
+          "ms": 220.450905
+        },
+        {
+          "arm": "candidate",
+          "round": 8,
+          "ms": 254.122948
+        },
+        {
+          "arm": "candidate",
+          "round": 9,
+          "ms": 242.338438
+        },
+        {
+          "arm": "base",
+          "round": 9,
+          "ms": 218.508419
+        },
+        {
+          "arm": "base",
+          "round": 10,
+          "ms": 235.544754
+        },
+        {
+          "arm": "candidate",
+          "round": 10,
+          "ms": 238.013167
+        },
+        {
+          "arm": "candidate",
+          "round": 11,
+          "ms": 237.110493
+        },
+        {
+          "arm": "base",
+          "round": 11,
+          "ms": 211.03183
+        }
+      ],
+      "orders": [
+        "AB",
+        "BA",
+        "AB",
+        "BA",
+        "BA",
+        "AB",
+        "BA",
+        "AB",
+        "AB",
+        "AB",
+        "BA",
+        "AB",
+        "BA"
+      ],
+      "hashes": {
+        "base": "1beced9b255a1e991f406959b30e534d04965f65be290b96fefb0be011374899",
+        "candidate": "1beced9b255a1e991f406959b30e534d04965f65be290b96fefb0be011374899"
+      },
+      "medians_ms": {
+        "base": 238.722622,
+        "candidate": 233.3845925
+      },
+      "base_over_candidate": [
+        1.0255151367153008,
+        0.9426639314127769,
+        1.0504811285993787
+      ]
+    },
+    {
+      "key": "clang-release.tmpfs.reuse.tauto",
+      "commands": {
+        "base": [
+          "/home/user/reference/bald-captured-apps/linkers/article-20260920/bald",
+          "@rsp",
+          "--no-fork",
+          "-o",
+          "/dev/shm/bald-article-improve/base.out"
+        ],
+        "candidate": [
+          "/tmp/bald-article-improve/bald-workers",
+          "@rsp",
+          "--no-fork",
+          "-o",
+          "/dev/shm/bald-article-improve/candidate.out"
+        ]
+      },
+      "samples": [
+        {
+          "arm": "base",
+          "round": -1,
+          "ms": 244.495423
+        },
+        {
+          "arm": "candidate",
+          "round": -1,
+          "ms": 230.814296
+        },
+        {
+          "arm": "candidate",
+          "round": 0,
+          "ms": 218.244331
+        },
+        {
+          "arm": "base",
+          "round": 0,
+          "ms": 230.066981
+        },
+        {
+          "arm": "candidate",
+          "round": 1,
+          "ms": 243.53397
+        },
+        {
+          "arm": "base",
+          "round": 1,
+          "ms": 223.031709
+        },
+        {
+          "arm": "candidate",
+          "round": 2,
+          "ms": 244.721342
+        },
+        {
+          "arm": "base",
+          "round": 2,
+          "ms": 211.628526
+        },
+        {
+          "arm": "base",
+          "round": 3,
+          "ms": 242.422798
+        },
+        {
+          "arm": "candidate",
+          "round": 3,
+          "ms": 238.904802
+        },
+        {
+          "arm": "base",
+          "round": 4,
+          "ms": 238.828252
+        },
+        {
+          "arm": "candidate",
+          "round": 4,
+          "ms": 248.820545
+        },
+        {
+          "arm": "base",
+          "round": 5,
+          "ms": 242.620216
+        },
+        {
+          "arm": "candidate",
+          "round": 5,
+          "ms": 215.709709
+        },
+        {
+          "arm": "base",
+          "round": 6,
+          "ms": 243.956107
+        },
+        {
+          "arm": "candidate",
+          "round": 6,
+          "ms": 241.750683
+        },
+        {
+          "arm": "base",
+          "round": 7,
+          "ms": 207.410465
+        },
+        {
+          "arm": "candidate",
+          "round": 7,
+          "ms": 220.751275
+        },
+        {
+          "arm": "candidate",
+          "round": 8,
+          "ms": 226.041599
+        },
+        {
+          "arm": "base",
+          "round": 8,
+          "ms": 242.374529
+        },
+        {
+          "arm": "candidate",
+          "round": 9,
+          "ms": 247.624083
+        },
+        {
+          "arm": "base",
+          "round": 9,
+          "ms": 233.027852
+        },
+        {
+          "arm": "base",
+          "round": 10,
+          "ms": 242.407499
+        },
+        {
+          "arm": "candidate",
+          "round": 10,
+          "ms": 236.2019
+        },
+        {
+          "arm": "candidate",
+          "round": 11,
+          "ms": 244.534934
+        },
+        {
+          "arm": "base",
+          "round": 11,
+          "ms": 246.119334
+        }
+      ],
+      "orders": [
+        "AB",
+        "BA",
+        "BA",
+        "BA",
+        "AB",
+        "AB",
+        "AB",
+        "AB",
+        "AB",
+        "BA",
+        "BA",
+        "AB",
+        "BA"
+      ],
+      "hashes": {
+        "base": "1beced9b255a1e991f406959b30e534d04965f65be290b96fefb0be011374899",
+        "candidate": "1beced9b255a1e991f406959b30e534d04965f65be290b96fefb0be011374899"
+      },
+      "medians_ms": {
+        "base": 240.60139049999998,
+        "candidate": 240.3277425
+      },
+      "base_over_candidate": [
+        1.0078001126183325,
+        0.940310310357517,
+        1.0401284920329523
+      ]
+    },
+    {
+      "key": "blender-release.ext4.fresh.tauto",
+      "commands": {
+        "base": [
+          "/home/user/reference/bald-captured-apps/linkers/article-20260920/bald",
+          "@rsp",
+          "--no-fork",
+          "-o",
+          "/tmp/bald-article-improve/base.out"
+        ],
+        "candidate": [
+          "/tmp/bald-article-improve/bald-workers",
+          "@rsp",
+          "--no-fork",
+          "-o",
+          "/tmp/bald-article-improve/candidate.out"
+        ]
+      },
+      "samples": [
+        {
+          "arm": "base",
+          "round": -1,
+          "ms": 443.375308
+        },
+        {
+          "arm": "candidate",
+          "round": -1,
+          "ms": 481.767208
+        },
+        {
+          "arm": "base",
+          "round": 0,
+          "ms": 423.295024
+        },
+        {
+          "arm": "candidate",
+          "round": 0,
+          "ms": 500.80396
+        },
+        {
+          "arm": "candidate",
+          "round": 1,
+          "ms": 458.735545
+        },
+        {
+          "arm": "base",
+          "round": 1,
+          "ms": 456.228292
+        },
+        {
+          "arm": "base",
+          "round": 2,
+          "ms": 492.437947
+        },
+        {
+          "arm": "candidate",
+          "round": 2,
+          "ms": 445.525745
+        },
+        {
+          "arm": "base",
+          "round": 3,
+          "ms": 474.001782
+        },
+        {
+          "arm": "candidate",
+          "round": 3,
+          "ms": 506.360644
+        },
+        {
+          "arm": "candidate",
+          "round": 4,
+          "ms": 510.849223
+        },
+        {
+          "arm": "base",
+          "round": 4,
+          "ms": 492.971535
+        },
+        {
+          "arm": "candidate",
+          "round": 5,
+          "ms": 419.76023
+        },
+        {
+          "arm": "base",
+          "round": 5,
+          "ms": 426.730113
+        },
+        {
+          "arm": "candidate",
+          "round": 6,
+          "ms": 417.761414
+        },
+        {
+          "arm": "base",
+          "round": 6,
+          "ms": 498.483609
+        },
+        {
+          "arm": "base",
+          "round": 7,
+          "ms": 471.486961
+        },
+        {
+          "arm": "candidate",
+          "round": 7,
+          "ms": 467.820246
+        },
+        {
+          "arm": "candidate",
+          "round": 8,
+          "ms": 516.382358
+        },
+        {
+          "arm": "base",
+          "round": 8,
+          "ms": 514.699429
+        },
+        {
+          "arm": "base",
+          "round": 9,
+          "ms": 470.416609
+        },
+        {
+          "arm": "candidate",
+          "round": 9,
+          "ms": 545.325183
+        },
+        {
+          "arm": "candidate",
+          "round": 10,
+          "ms": 543.301697
+        },
+        {
+          "arm": "base",
+          "round": 10,
+          "ms": 467.4709
+        },
+        {
+          "arm": "base",
+          "round": 11,
+          "ms": 463.785394
+        },
+        {
+          "arm": "candidate",
+          "round": 11,
+          "ms": 456.987951
+        }
+      ],
+      "orders": [
+        "AB",
+        "AB",
+        "BA",
+        "AB",
+        "AB",
+        "BA",
+        "BA",
+        "BA",
+        "AB",
+        "BA",
+        "AB",
+        "BA",
+        "AB"
+      ],
+      "hashes": {
+        "base": "5ab64531fdc33f477eca083882d08e8b5d73702df937a192752d4f06141fc56f",
+        "candidate": "5ab64531fdc33f477eca083882d08e8b5d73702df937a192752d4f06141fc56f"
+      },
+      "medians_ms": {
+        "base": 470.951785,
+        "candidate": 484.312103
+      },
+      "base_over_candidate": [
+        0.9956370641662844,
+        0.898614789599113,
+        1.0157390744666577
+      ]
+    },
+    {
+      "key": "blender-release.ext4.reuse.tauto",
+      "commands": {
+        "base": [
+          "/home/user/reference/bald-captured-apps/linkers/article-20260920/bald",
+          "@rsp",
+          "--no-fork",
+          "-o",
+          "/tmp/bald-article-improve/base.out"
+        ],
+        "candidate": [
+          "/tmp/bald-article-improve/bald-workers",
+          "@rsp",
+          "--no-fork",
+          "-o",
+          "/tmp/bald-article-improve/candidate.out"
+        ]
+      },
+      "samples": [
+        {
+          "arm": "base",
+          "round": -1,
+          "ms": 453.483414
+        },
+        {
+          "arm": "candidate",
+          "round": -1,
+          "ms": 408.674178
+        },
+        {
+          "arm": "candidate",
+          "round": 0,
+          "ms": 405.663548
+        },
+        {
+          "arm": "base",
+          "round": 0,
+          "ms": 362.877508
+        },
+        {
+          "arm": "base",
+          "round": 1,
+          "ms": 420.733057
+        },
+        {
+          "arm": "candidate",
+          "round": 1,
+          "ms": 432.197879
+        },
+        {
+          "arm": "candidate",
+          "round": 2,
+          "ms": 412.251264
+        },
+        {
+          "arm": "base",
+          "round": 2,
+          "ms": 391.716253
+        },
+        {
+          "arm": "candidate",
+          "round": 3,
+          "ms": 401.923194
+        },
+        {
+          "arm": "base",
+          "round": 3,
+          "ms": 417.2811
+        },
+        {
+          "arm": "candidate",
+          "round": 4,
+          "ms": 367.626657
+        },
+        {
+          "arm": "base",
+          "round": 4,
+          "ms": 408.152853
+        },
+        {
+          "arm": "base",
+          "round": 5,
+          "ms": 431.963102
+        },
+        {
+          "arm": "candidate",
+          "round": 5,
+          "ms": 436.667341
+        },
+        {
+          "arm": "candidate",
+          "round": 6,
+          "ms": 417.798178
+        },
+        {
+          "arm": "base",
+          "round": 6,
+          "ms": 421.420723
+        },
+        {
+          "arm": "base",
+          "round": 7,
+          "ms": 401.695667
+        },
+        {
+          "arm": "candidate",
+          "round": 7,
+          "ms": 414.803238
+        },
+        {
+          "arm": "base",
+          "round": 8,
+          "ms": 419.489586
+        },
+        {
+          "arm": "candidate",
+          "round": 8,
+          "ms": 408.64855
+        },
+        {
+          "arm": "base",
+          "round": 9,
+          "ms": 417.012834
+        },
+        {
+          "arm": "candidate",
+          "round": 9,
+          "ms": 393.980639
+        },
+        {
+          "arm": "base",
+          "round": 10,
+          "ms": 420.179653
+        },
+        {
+          "arm": "candidate",
+          "round": 10,
+          "ms": 395.52132
+        },
+        {
+          "arm": "candidate",
+          "round": 11,
+          "ms": 410.895305
+        },
+        {
+          "arm": "base",
+          "round": 11,
+          "ms": 404.177892
+        }
+      ],
+      "orders": [
+        "AB",
+        "BA",
+        "AB",
+        "BA",
+        "BA",
+        "BA",
+        "AB",
+        "BA",
+        "AB",
+        "AB",
+        "AB",
+        "AB",
+        "BA"
+      ],
+      "hashes": {
+        "base": "5ab64531fdc33f477eca083882d08e8b5d73702df937a192752d4f06141fc56f",
+        "candidate": "5ab64531fdc33f477eca083882d08e8b5d73702df937a192752d4f06141fc56f"
+      },
+      "medians_ms": {
+        "base": 417.146967,
+        "candidate": 409.7719275
+      },
+      "base_over_candidate": [
+        0.9989014484995548,
+        0.9709335473335863,
+        1.048286742026853
+      ]
+    },
+    {
+      "key": "blender-release.tmpfs.fresh.tauto",
+      "commands": {
+        "base": [
+          "/home/user/reference/bald-captured-apps/linkers/article-20260920/bald",
+          "@rsp",
+          "--no-fork",
+          "-o",
+          "/dev/shm/bald-article-improve/base.out"
+        ],
+        "candidate": [
+          "/tmp/bald-article-improve/bald-workers",
+          "@rsp",
+          "--no-fork",
+          "-o",
+          "/dev/shm/bald-article-improve/candidate.out"
+        ]
+      },
+      "samples": [
+        {
+          "arm": "base",
+          "round": -1,
+          "ms": 392.44964
+        },
+        {
+          "arm": "candidate",
+          "round": -1,
+          "ms": 373.757486
+        },
+        {
+          "arm": "base",
+          "round": 0,
+          "ms": 416.408289
+        },
+        {
+          "arm": "candidate",
+          "round": 0,
+          "ms": 427.867422
+        },
+        {
+          "arm": "base",
+          "round": 1,
+          "ms": 390.566094
+        },
+        {
+          "arm": "candidate",
+          "round": 1,
+          "ms": 402.895281
+        },
+        {
+          "arm": "base",
+          "round": 2,
+          "ms": 377.252343
+        },
+        {
+          "arm": "candidate",
+          "round": 2,
+          "ms": 421.513605
+        },
+        {
+          "arm": "candidate",
+          "round": 3,
+          "ms": 426.438902
+        },
+        {
+          "arm": "base",
+          "round": 3,
+          "ms": 368.411974
+        },
+        {
+          "arm": "candidate",
+          "round": 4,
+          "ms": 383.7936
+        },
+        {
+          "arm": "base",
+          "round": 4,
+          "ms": 406.13008
+        },
+        {
+          "arm": "base",
+          "round": 5,
+          "ms": 409.197198
+        },
+        {
+          "arm": "candidate",
+          "round": 5,
+          "ms": 401.84176
+        },
+        {
+          "arm": "base",
+          "round": 6,
+          "ms": 395.387733
+        },
+        {
+          "arm": "candidate",
+          "round": 6,
+          "ms": 395.83842
+        },
+        {
+          "arm": "candidate",
+          "round": 7,
+          "ms": 427.134769
+        },
+        {
+          "arm": "base",
+          "round": 7,
+          "ms": 413.825979
+        },
+        {
+          "arm": "candidate",
+          "round": 8,
+          "ms": 419.527111
+        },
+        {
+          "arm": "base",
+          "round": 8,
+          "ms": 395.376423
+        },
+        {
+          "arm": "base",
+          "round": 9,
+          "ms": 405.858113
+        },
+        {
+          "arm": "candidate",
+          "round": 9,
+          "ms": 409.874346
+        },
+        {
+          "arm": "candidate",
+          "round": 10,
+          "ms": 390.915044
+        },
+        {
+          "arm": "base",
+          "round": 10,
+          "ms": 417.723074
+        },
+        {
+          "arm": "candidate",
+          "round": 11,
+          "ms": 424.324119
+        },
+        {
+          "arm": "base",
+          "round": 11,
+          "ms": 415.032722
+        }
+      ],
+      "orders": [
+        "AB",
+        "AB",
+        "AB",
+        "AB",
+        "BA",
+        "BA",
+        "AB",
+        "AB",
+        "BA",
+        "BA",
+        "AB",
+        "BA",
+        "BA"
+      ],
+      "hashes": {
+        "base": "5ab64531fdc33f477eca083882d08e8b5d73702df937a192752d4f06141fc56f",
+        "candidate": "5ab64531fdc33f477eca083882d08e8b5d73702df937a192752d4f06141fc56f"
+      },
+      "medians_ms": {
+        "base": 405.9940965,
+        "candidate": 414.70072849999997
+      },
+      "base_over_candidate": [
+        0.9756574902693771,
+        0.955546402003475,
+        1.0085360236225502
+      ]
+    },
+    {
+      "key": "blender-release.tmpfs.reuse.tauto",
+      "commands": {
+        "base": [
+          "/home/user/reference/bald-captured-apps/linkers/article-20260920/bald",
+          "@rsp",
+          "--no-fork",
+          "-o",
+          "/dev/shm/bald-article-improve/base.out"
+        ],
+        "candidate": [
+          "/tmp/bald-article-improve/bald-workers",
+          "@rsp",
+          "--no-fork",
+          "-o",
+          "/dev/shm/bald-article-improve/candidate.out"
+        ]
+      },
+      "samples": [
+        {
+          "arm": "base",
+          "round": -1,
+          "ms": 453.86976
+        },
+        {
+          "arm": "candidate",
+          "round": -1,
+          "ms": 423.343086
+        },
+        {
+          "arm": "base",
+          "round": 0,
+          "ms": 384.31862
+        },
+        {
+          "arm": "candidate",
+          "round": 0,
+          "ms": 395.343726
+        },
+        {
+          "arm": "base",
+          "round": 1,
+          "ms": 402.933204
+        },
+        {
+          "arm": "candidate",
+          "round": 1,
+          "ms": 369.41165
+        },
+        {
+          "arm": "candidate",
+          "round": 2,
+          "ms": 421.143612
+        },
+        {
+          "arm": "base",
+          "round": 2,
+          "ms": 423.999092
+        },
+        {
+          "arm": "candidate",
+          "round": 3,
+          "ms": 438.854182
+        },
+        {
+          "arm": "base",
+          "round": 3,
+          "ms": 422.650232
+        },
+        {
+          "arm": "base",
+          "round": 4,
+          "ms": 401.972311
+        },
+        {
+          "arm": "candidate",
+          "round": 4,
+          "ms": 422.520073
+        },
+        {
+          "arm": "candidate",
+          "round": 5,
+          "ms": 393.527159
+        },
+        {
+          "arm": "base",
+          "round": 5,
+          "ms": 383.260148
+        },
+        {
+          "arm": "candidate",
+          "round": 6,
+          "ms": 406.517761
+        },
+        {
+          "arm": "base",
+          "round": 6,
+          "ms": 391.315544
+        },
+        {
+          "arm": "candidate",
+          "round": 7,
+          "ms": 400.83675
+        },
+        {
+          "arm": "base",
+          "round": 7,
+          "ms": 367.279976
+        },
+        {
+          "arm": "base",
+          "round": 8,
+          "ms": 392.588646
+        },
+        {
+          "arm": "candidate",
+          "round": 8,
+          "ms": 415.65686
+        },
+        {
+          "arm": "base",
+          "round": 9,
+          "ms": 406.725871
+        },
+        {
+          "arm": "candidate",
+          "round": 9,
+          "ms": 400.671881
+        },
+        {
+          "arm": "candidate",
+          "round": 10,
+          "ms": 406.673321
+        },
+        {
+          "arm": "base",
+          "round": 10,
+          "ms": 424.732379
+        },
+        {
+          "arm": "base",
+          "round": 11,
+          "ms": 406.991979
+        },
+        {
+          "arm": "candidate",
+          "round": 11,
+          "ms": 390.068563
+        }
+      ],
+      "orders": [
+        "AB",
+        "AB",
+        "AB",
+        "BA",
+        "BA",
+        "AB",
+        "BA",
+        "BA",
+        "BA",
+        "AB",
+        "AB",
+        "BA",
+        "AB"
+      ],
+      "hashes": {
+        "base": "5ab64531fdc33f477eca083882d08e8b5d73702df937a192752d4f06141fc56f",
+        "candidate": "5ab64531fdc33f477eca083882d08e8b5d73702df937a192752d4f06141fc56f"
+      },
+      "medians_ms": {
+        "base": 402.45275749999996,
+        "candidate": 403.6772555
+      },
+      "base_over_candidate": [
+        0.9730110311956354,
+        0.9569696919846121,
+        1.029150564053184
+      ]
+    },
+    {
+      "key": "godot-debug.ext4.fresh.tauto",
+      "commands": {
+        "base": [
+          "/home/user/reference/bald-captured-apps/linkers/article-20260920/bald",
+          "@rsp",
+          "--no-fork",
+          "-o",
+          "/tmp/bald-article-improve/base.out"
+        ],
+        "candidate": [
+          "/tmp/bald-article-improve/bald-workers",
+          "@rsp",
+          "--no-fork",
+          "-o",
+          "/tmp/bald-article-improve/candidate.out"
+        ]
+      },
+      "samples": [
+        {
+          "arm": "base",
+          "round": -1,
+          "ms": 1189.141663
+        },
+        {
+          "arm": "candidate",
+          "round": -1,
+          "ms": 1198.71581
+        },
+        {
+          "arm": "base",
+          "round": 0,
+          "ms": 1219.432023
+        },
+        {
+          "arm": "candidate",
+          "round": 0,
+          "ms": 1219.149106
+        },
+        {
+          "arm": "base",
+          "round": 1,
+          "ms": 1192.853635
+        },
+        {
+          "arm": "candidate",
+          "round": 1,
+          "ms": 1216.093749
+        },
+        {
+          "arm": "base",
+          "round": 2,
+          "ms": 1201.804267
+        },
+        {
+          "arm": "candidate",
+          "round": 2,
+          "ms": 1165.72464
+        },
+        {
+          "arm": "candidate",
+          "round": 3,
+          "ms": 1189.313573
+        },
+        {
+          "arm": "base",
+          "round": 3,
+          "ms": 1231.540551
+        },
+        {
+          "arm": "candidate",
+          "round": 4,
+          "ms": 1206.151781
+        },
+        {
+          "arm": "base",
+          "round": 4,
+          "ms": 1181.925396
+        },
+        {
+          "arm": "candidate",
+          "round": 5,
+          "ms": 1195.174428
+        },
+        {
+          "arm": "base",
+          "round": 5,
+          "ms": 1191.527523
+        },
+        {
+          "arm": "base",
+          "round": 6,
+          "ms": 1151.795091
+        },
+        {
+          "arm": "candidate",
+          "round": 6,
+          "ms": 1168.523401
+        },
+        {
+          "arm": "base",
+          "round": 7,
+          "ms": 1180.865439
+        },
+        {
+          "arm": "candidate",
+          "round": 7,
+          "ms": 1175.889633
+        },
+        {
+          "arm": "candidate",
+          "round": 8,
+          "ms": 1156.437194
+        },
+        {
+          "arm": "base",
+          "round": 8,
+          "ms": 1193.190149
+        },
+        {
+          "arm": "candidate",
+          "round": 9,
+          "ms": 1189.033668
+        },
+        {
+          "arm": "base",
+          "round": 9,
+          "ms": 1184.4643
+        },
+        {
+          "arm": "candidate",
+          "round": 10,
+          "ms": 1139.700931
+        },
+        {
+          "arm": "base",
+          "round": 10,
+          "ms": 1222.941214
+        },
+        {
+          "arm": "base",
+          "round": 11,
+          "ms": 1192.737138
+        },
+        {
+          "arm": "candidate",
+          "round": 11,
+          "ms": 1182.585558
+        }
+      ],
+      "orders": [
+        "AB",
+        "AB",
+        "AB",
+        "AB",
+        "BA",
+        "BA",
+        "BA",
+        "AB",
+        "AB",
+        "BA",
+        "BA",
+        "BA",
+        "AB"
+      ],
+      "hashes": {
+        "base": "3db96a238d0f404ff04c7ad93cdc039105488d24585c161f7c7f561db471ffae",
+        "candidate": "3db96a238d0f404ff04c7ad93cdc039105488d24585c161f7c7f561db471ffae"
+      },
+      "medians_ms": {
+        "base": 1192.7953865,
+        "candidate": 1185.809613
+      },
+      "base_over_candidate": [
+        1.0022297978416341,
+        0.9909068173602699,
+        1.0313657061773516
+      ]
+    },
+    {
+      "key": "godot-debug.ext4.reuse.tauto",
+      "commands": {
+        "base": [
+          "/home/user/reference/bald-captured-apps/linkers/article-20260920/bald",
+          "@rsp",
+          "--no-fork",
+          "-o",
+          "/tmp/bald-article-improve/base.out"
+        ],
+        "candidate": [
+          "/tmp/bald-article-improve/bald-workers",
+          "@rsp",
+          "--no-fork",
+          "-o",
+          "/tmp/bald-article-improve/candidate.out"
+        ]
+      },
+      "samples": [
+        {
+          "arm": "base",
+          "round": -1,
+          "ms": 1196.520885
+        },
+        {
+          "arm": "candidate",
+          "round": -1,
+          "ms": 1169.619946
+        },
+        {
+          "arm": "candidate",
+          "round": 0,
+          "ms": 948.144373
+        },
+        {
+          "arm": "base",
+          "round": 0,
+          "ms": 945.856299
+        },
+        {
+          "arm": "candidate",
+          "round": 1,
+          "ms": 980.461397
+        },
+        {
+          "arm": "base",
+          "round": 1,
+          "ms": 951.714621
+        },
+        {
+          "arm": "candidate",
+          "round": 2,
+          "ms": 964.944743
+        },
+        {
+          "arm": "base",
+          "round": 2,
+          "ms": 1014.136843
+        },
+        {
+          "arm": "base",
+          "round": 3,
+          "ms": 990.173205
+        },
+        {
+          "arm": "candidate",
+          "round": 3,
+          "ms": 1032.955029
+        },
+        {
+          "arm": "base",
+          "round": 4,
+          "ms": 1035.125885
+        },
+        {
+          "arm": "candidate",
+          "round": 4,
+          "ms": 942.367227
+        },
+        {
+          "arm": "candidate",
+          "round": 5,
+          "ms": 923.698882
+        },
+        {
+          "arm": "base",
+          "round": 5,
+          "ms": 952.963947
+        },
+        {
+          "arm": "base",
+          "round": 6,
+          "ms": 960.656916
+        },
+        {
+          "arm": "candidate",
+          "round": 6,
+          "ms": 935.195227
+        },
+        {
+          "arm": "base",
+          "round": 7,
+          "ms": 887.052331
+        },
+        {
+          "arm": "candidate",
+          "round": 7,
+          "ms": 958.684312
+        },
+        {
+          "arm": "base",
+          "round": 8,
+          "ms": 895.385966
+        },
+        {
+          "arm": "candidate",
+          "round": 8,
+          "ms": 908.398369
+        },
+        {
+          "arm": "candidate",
+          "round": 9,
+          "ms": 911.938166
+        },
+        {
+          "arm": "base",
+          "round": 9,
+          "ms": 940.897912
+        },
+        {
+          "arm": "candidate",
+          "round": 10,
+          "ms": 988.846442
+        },
+        {
+          "arm": "base",
+          "round": 10,
+          "ms": 972.83731
+        },
+        {
+          "arm": "base",
+          "round": 11,
+          "ms": 982.469196
+        },
+        {
+          "arm": "candidate",
+          "round": 11,
+          "ms": 931.897106
+        }
+      ],
+      "orders": [
+        "AB",
+        "BA",
+        "BA",
+        "BA",
+        "AB",
+        "AB",
+        "BA",
+        "AB",
+        "AB",
+        "AB",
+        "BA",
+        "BA",
+        "AB"
+      ],
+      "hashes": {
+        "base": "3db96a238d0f404ff04c7ad93cdc039105488d24585c161f7c7f561db471ffae",
+        "candidate": "3db96a238d0f404ff04c7ad93cdc039105488d24585c161f7c7f561db471ffae"
+      },
+      "medians_ms": {
+        "base": 956.8104315,
+        "candidate": 945.2557999999999
+      },
+      "base_over_candidate": [
+        1.0122979567398522,
+        0.9772232757647289,
+        1.041323368361232
+      ]
+    },
+    {
+      "key": "godot-debug.tmpfs.fresh.tauto",
+      "commands": {
+        "base": [
+          "/home/user/reference/bald-captured-apps/linkers/article-20260920/bald",
+          "@rsp",
+          "--no-fork",
+          "-o",
+          "/dev/shm/bald-article-improve/base.out"
+        ],
+        "candidate": [
+          "/tmp/bald-article-improve/bald-workers",
+          "@rsp",
+          "--no-fork",
+          "-o",
+          "/dev/shm/bald-article-improve/candidate.out"
+        ]
+      },
+      "samples": [
+        {
+          "arm": "base",
+          "round": -1,
+          "ms": 896.180175
+        },
+        {
+          "arm": "candidate",
+          "round": -1,
+          "ms": 910.156983
+        },
+        {
+          "arm": "base",
+          "round": 0,
+          "ms": 908.245667
+        },
+        {
+          "arm": "candidate",
+          "round": 0,
+          "ms": 876.173202
+        },
+        {
+          "arm": "base",
+          "round": 1,
+          "ms": 889.117476
+        },
+        {
+          "arm": "candidate",
+          "round": 1,
+          "ms": 904.960671
+        },
+        {
+          "arm": "candidate",
+          "round": 2,
+          "ms": 912.741119
+        },
+        {
+          "arm": "base",
+          "round": 2,
+          "ms": 933.064523
+        },
+        {
+          "arm": "candidate",
+          "round": 3,
+          "ms": 872.906096
+        },
+        {
+          "arm": "base",
+          "round": 3,
+          "ms": 879.88891
+        },
+        {
+          "arm": "base",
+          "round": 4,
+          "ms": 894.691642
+        },
+        {
+          "arm": "candidate",
+          "round": 4,
+          "ms": 895.652046
+        },
+        {
+          "arm": "candidate",
+          "round": 5,
+          "ms": 875.964878
+        },
+        {
+          "arm": "base",
+          "round": 5,
+          "ms": 882.825543
+        },
+        {
+          "arm": "candidate",
+          "round": 6,
+          "ms": 861.582565
+        },
+        {
+          "arm": "base",
+          "round": 6,
+          "ms": 885.629856
+        },
+        {
+          "arm": "candidate",
+          "round": 7,
+          "ms": 904.5066
+        },
+        {
+          "arm": "base",
+          "round": 7,
+          "ms": 898.408922
+        },
+        {
+          "arm": "base",
+          "round": 8,
+          "ms": 893.906651
+        },
+        {
+          "arm": "candidate",
+          "round": 8,
+          "ms": 873.167051
+        },
+        {
+          "arm": "base",
+          "round": 9,
+          "ms": 924.036132
+        },
+        {
+          "arm": "candidate",
+          "round": 9,
+          "ms": 906.645169
+        },
+        {
+          "arm": "base",
+          "round": 10,
+          "ms": 868.820132
+        },
+        {
+          "arm": "candidate",
+          "round": 10,
+          "ms": 895.125006
+        },
+        {
+          "arm": "candidate",
+          "round": 11,
+          "ms": 855.586811
+        },
+        {
+          "arm": "base",
+          "round": 11,
+          "ms": 911.015302
+        }
+      ],
+      "orders": [
+        "AB",
+        "AB",
+        "AB",
+        "BA",
+        "BA",
+        "AB",
+        "BA",
+        "BA",
+        "BA",
+        "AB",
+        "AB",
+        "AB",
+        "BA"
+      ],
+      "hashes": {
+        "base": "3db96a238d0f404ff04c7ad93cdc039105488d24585c161f7c7f561db471ffae",
+        "candidate": "3db96a238d0f404ff04c7ad93cdc039105488d24585c161f7c7f561db471ffae"
+      },
+      "medians_ms": {
+        "base": 894.2991465,
+        "candidate": 885.649104
+      },
+      "base_over_candidate": [
+        1.013575162328733,
+        0.9960890983257464,
+        1.0258292735406074
+      ]
+    },
+    {
+      "key": "godot-debug.tmpfs.reuse.tauto",
+      "commands": {
+        "base": [
+          "/home/user/reference/bald-captured-apps/linkers/article-20260920/bald",
+          "@rsp",
+          "--no-fork",
+          "-o",
+          "/dev/shm/bald-article-improve/base.out"
+        ],
+        "candidate": [
+          "/tmp/bald-article-improve/bald-workers",
+          "@rsp",
+          "--no-fork",
+          "-o",
+          "/dev/shm/bald-article-improve/candidate.out"
+        ]
+      },
+      "samples": [
+        {
+          "arm": "base",
+          "round": -1,
+          "ms": 923.014531
+        },
+        {
+          "arm": "candidate",
+          "round": -1,
+          "ms": 893.826058
+        },
+        {
+          "arm": "base",
+          "round": 0,
+          "ms": 797.007264
+        },
+        {
+          "arm": "candidate",
+          "round": 0,
+          "ms": 822.858102
+        },
+        {
+          "arm": "base",
+          "round": 1,
+          "ms": 822.499485
+        },
+        {
+          "arm": "candidate",
+          "round": 1,
+          "ms": 810.642115
+        },
+        {
+          "arm": "candidate",
+          "round": 2,
+          "ms": 838.154561
+        },
+        {
+          "arm": "base",
+          "round": 2,
+          "ms": 824.612872
+        },
+        {
+          "arm": "candidate",
+          "round": 3,
+          "ms": 860.474974
+        },
+        {
+          "arm": "base",
+          "round": 3,
+          "ms": 785.603863
+        },
+        {
+          "arm": "base",
+          "round": 4,
+          "ms": 920.575893
+        },
+        {
+          "arm": "candidate",
+          "round": 4,
+          "ms": 833.067757
+        },
+        {
+          "arm": "base",
+          "round": 5,
+          "ms": 837.017411
+        },
+        {
+          "arm": "candidate",
+          "round": 5,
+          "ms": 762.275679
+        },
+        {
+          "arm": "candidate",
+          "round": 6,
+          "ms": 797.343567
+        },
+        {
+          "arm": "base",
+          "round": 6,
+          "ms": 846.637629
+        },
+        {
+          "arm": "base",
+          "round": 7,
+          "ms": 834.42858
+        },
+        {
+          "arm": "candidate",
+          "round": 7,
+          "ms": 862.651172
+        },
+        {
+          "arm": "candidate",
+          "round": 8,
+          "ms": 815.422427
+        },
+        {
+          "arm": "base",
+          "round": 8,
+          "ms": 835.199026
+        },
+        {
+          "arm": "base",
+          "round": 9,
+          "ms": 849.67196
+        },
+        {
+          "arm": "candidate",
+          "round": 9,
+          "ms": 855.427252
+        },
+        {
+          "arm": "candidate",
+          "round": 10,
+          "ms": 848.481009
+        },
+        {
+          "arm": "base",
+          "round": 10,
+          "ms": 829.597505
+        },
+        {
+          "arm": "candidate",
+          "round": 11,
+          "ms": 834.244114
+        },
+        {
+          "arm": "base",
+          "round": 11,
+          "ms": 878.395431
+        }
+      ],
+      "orders": [
+        "AB",
+        "AB",
+        "AB",
+        "BA",
+        "BA",
+        "AB",
+        "AB",
+        "BA",
+        "AB",
+        "BA",
+        "AB",
+        "BA",
+        "BA"
+      ],
+      "hashes": {
+        "base": "3db96a238d0f404ff04c7ad93cdc039105488d24585c161f7c7f561db471ffae",
+        "candidate": "3db96a238d0f404ff04c7ad93cdc039105488d24585c161f7c7f561db471ffae"
+      },
+      "medians_ms": {
+        "base": 834.813803,
+        "candidate": 833.6559354999999
+      },
+      "base_over_candidate": [
+        1.0038927972442984,
+        0.9731534362565439,
+        1.0573639382768119
+      ]
+    },
+    {
+      "key": "blender-debug.ext4.fresh.tauto",
+      "commands": {
+        "base": [
+          "/home/user/reference/bald-captured-apps/linkers/article-20260920/bald",
+          "@rsp",
+          "--no-fork",
+          "-o",
+          "/tmp/bald-article-improve/base.out"
+        ],
+        "candidate": [
+          "/tmp/bald-article-improve/bald-workers",
+          "@rsp",
+          "--no-fork",
+          "-o",
+          "/tmp/bald-article-improve/candidate.out"
+        ]
+      },
+      "samples": [
+        {
+          "arm": "base",
+          "round": -1,
+          "ms": 1829.205603
+        },
+        {
+          "arm": "candidate",
+          "round": -1,
+          "ms": 2103.382873
+        },
+        {
+          "arm": "base",
+          "round": 0,
+          "ms": 1906.969906
+        },
+        {
+          "arm": "candidate",
+          "round": 0,
+          "ms": 1854.644645
+        },
+        {
+          "arm": "candidate",
+          "round": 1,
+          "ms": 2047.679144
+        },
+        {
+          "arm": "base",
+          "round": 1,
+          "ms": 1953.004756
+        },
+        {
+          "arm": "base",
+          "round": 2,
+          "ms": 1758.383842
+        },
+        {
+          "arm": "candidate",
+          "round": 2,
+          "ms": 1741.692855
+        },
+        {
+          "arm": "base",
+          "round": 3,
+          "ms": 1782.829034
+        },
+        {
+          "arm": "candidate",
+          "round": 3,
+          "ms": 1715.041807
+        },
+        {
+          "arm": "base",
+          "round": 4,
+          "ms": 1927.571057
+        },
+        {
+          "arm": "candidate",
+          "round": 4,
+          "ms": 1891.831557
+        },
+        {
+          "arm": "candidate",
+          "round": 5,
+          "ms": 1903.81268
+        },
+        {
+          "arm": "base",
+          "round": 5,
+          "ms": 1994.54121
+        },
+        {
+          "arm": "base",
+          "round": 6,
+          "ms": 1916.219803
+        },
+        {
+          "arm": "candidate",
+          "round": 6,
+          "ms": 1837.989364
+        },
+        {
+          "arm": "candidate",
+          "round": 7,
+          "ms": 1790.446701
+        },
+        {
+          "arm": "base",
+          "round": 7,
+          "ms": 1835.641944
+        },
+        {
+          "arm": "base",
+          "round": 8,
+          "ms": 2009.073286
+        },
+        {
+          "arm": "candidate",
+          "round": 8,
+          "ms": 1719.41332
+        },
+        {
+          "arm": "candidate",
+          "round": 9,
+          "ms": 1787.007483
+        },
+        {
+          "arm": "base",
+          "round": 9,
+          "ms": 1784.72691
+        },
+        {
+          "arm": "candidate",
+          "round": 10,
+          "ms": 1736.395223
+        },
+        {
+          "arm": "base",
+          "round": 10,
+          "ms": 1765.509732
+        },
+        {
+          "arm": "candidate",
+          "round": 11,
+          "ms": 1777.926662
+        },
+        {
+          "arm": "base",
+          "round": 11,
+          "ms": 1751.666728
+        }
+      ],
+      "orders": [
+        "AB",
+        "AB",
+        "BA",
+        "AB",
+        "AB",
+        "AB",
+        "BA",
+        "AB",
+        "BA",
+        "AB",
+        "BA",
+        "BA",
+        "BA"
+      ],
+      "hashes": {
+        "base": "24eb448b90e57c9f353491d571610bfd132a52e5ff7c40c5a0f7b564b2d7ac10",
+        "candidate": "24eb448b90e57c9f353491d571610bfd132a52e5ff7c40c5a0f7b564b2d7ac10"
+      },
+      "medians_ms": {
+        "base": 1871.3059250000001,
+        "candidate": 1788.727092
+      },
+      "base_over_candidate": [
+        1.0220620274138406,
+        1.004138820585177,
+        1.041042976612559
+      ]
+    },
+    {
+      "key": "blender-debug.ext4.reuse.tauto",
+      "commands": {
+        "base": [
+          "/home/user/reference/bald-captured-apps/linkers/article-20260920/bald",
+          "@rsp",
+          "--no-fork",
+          "-o",
+          "/tmp/bald-article-improve/base.out"
+        ],
+        "candidate": [
+          "/tmp/bald-article-improve/bald-workers",
+          "@rsp",
+          "--no-fork",
+          "-o",
+          "/tmp/bald-article-improve/candidate.out"
+        ]
+      },
+      "samples": [
+        {
+          "arm": "base",
+          "round": -1,
+          "ms": 1762.446719
+        },
+        {
+          "arm": "candidate",
+          "round": -1,
+          "ms": 1715.94313
+        },
+        {
+          "arm": "candidate",
+          "round": 0,
+          "ms": 1811.320041
+        },
+        {
+          "arm": "base",
+          "round": 0,
+          "ms": 1759.945333
+        },
+        {
+          "arm": "base",
+          "round": 1,
+          "ms": 1746.759751
+        },
+        {
+          "arm": "candidate",
+          "round": 1,
+          "ms": 1809.1176
+        },
+        {
+          "arm": "candidate",
+          "round": 2,
+          "ms": 1835.11631
+        },
+        {
+          "arm": "base",
+          "round": 2,
+          "ms": 1853.224921
+        },
+        {
+          "arm": "candidate",
+          "round": 3,
+          "ms": 1928.631674
+        },
+        {
+          "arm": "base",
+          "round": 3,
+          "ms": 1830.102997
+        },
+        {
+          "arm": "base",
+          "round": 4,
+          "ms": 2044.977138
+        },
+        {
+          "arm": "candidate",
+          "round": 4,
+          "ms": 2062.925432
+        },
+        {
+          "arm": "base",
+          "round": 5,
+          "ms": 1872.83609
+        },
+        {
+          "arm": "candidate",
+          "round": 5,
+          "ms": 1872.412305
+        },
+        {
+          "arm": "base",
+          "round": 6,
+          "ms": 1902.972585
+        },
+        {
+          "arm": "candidate",
+          "round": 6,
+          "ms": 1850.709472
+        },
+        {
+          "arm": "candidate",
+          "round": 7,
+          "ms": 1972.377259
+        },
+        {
+          "arm": "base",
+          "round": 7,
+          "ms": 2067.514613
+        },
+        {
+          "arm": "base",
+          "round": 8,
+          "ms": 1859.24126
+        },
+        {
+          "arm": "candidate",
+          "round": 8,
+          "ms": 2032.19973
+        },
+        {
+          "arm": "base",
+          "round": 9,
+          "ms": 1882.834977
+        },
+        {
+          "arm": "candidate",
+          "round": 9,
+          "ms": 1905.661809
+        },
+        {
+          "arm": "candidate",
+          "round": 10,
+          "ms": 1823.638391
+        },
+        {
+          "arm": "base",
+          "round": 10,
+          "ms": 1782.767573
+        },
+        {
+          "arm": "candidate",
+          "round": 11,
+          "ms": 1842.059133
+        },
+        {
+          "arm": "base",
+          "round": 11,
+          "ms": 1905.329447
+        }
+      ],
+      "orders": [
+        "AB",
+        "BA",
+        "AB",
+        "BA",
+        "BA",
+        "AB",
+        "AB",
+        "AB",
+        "BA",
+        "AB",
+        "AB",
+        "BA",
+        "BA"
+      ],
+      "hashes": {
+        "base": "24eb448b90e57c9f353491d571610bfd132a52e5ff7c40c5a0f7b564b2d7ac10",
+        "candidate": "24eb448b90e57c9f353491d571610bfd132a52e5ff7c40c5a0f7b564b2d7ac10"
+      },
+      "medians_ms": {
+        "base": 1866.038675,
+        "candidate": 1861.5608885000001
+      },
+      "base_over_candidate": [
+        0.9896592247337355,
+        0.9685792964562496,
+        1.01901226267012
+      ]
+    },
+    {
+      "key": "blender-debug.tmpfs.fresh.tauto",
+      "commands": {
+        "base": [
+          "/home/user/reference/bald-captured-apps/linkers/article-20260920/bald",
+          "@rsp",
+          "--no-fork",
+          "-o",
+          "/dev/shm/bald-article-improve/base.out"
+        ],
+        "candidate": [
+          "/tmp/bald-article-improve/bald-workers",
+          "@rsp",
+          "--no-fork",
+          "-o",
+          "/dev/shm/bald-article-improve/candidate.out"
+        ]
+      },
+      "samples": [
+        {
+          "arm": "base",
+          "round": -1,
+          "ms": 1531.783086
+        },
+        {
+          "arm": "candidate",
+          "round": -1,
+          "ms": 1534.454531
+        },
+        {
+          "arm": "base",
+          "round": 0,
+          "ms": 1537.581903
+        },
+        {
+          "arm": "candidate",
+          "round": 0,
+          "ms": 1561.186448
+        },
+        {
+          "arm": "base",
+          "round": 1,
+          "ms": 1588.860237
+        },
+        {
+          "arm": "candidate",
+          "round": 1,
+          "ms": 1537.208569
+        },
+        {
+          "arm": "base",
+          "round": 2,
+          "ms": 1578.12669
+        },
+        {
+          "arm": "candidate",
+          "round": 2,
+          "ms": 1498.157339
+        },
+        {
+          "arm": "base",
+          "round": 3,
+          "ms": 1560.836417
+        },
+        {
+          "arm": "candidate",
+          "round": 3,
+          "ms": 1577.962465
+        },
+        {
+          "arm": "candidate",
+          "round": 4,
+          "ms": 1513.312113
+        },
+        {
+          "arm": "base",
+          "round": 4,
+          "ms": 1587.914372
+        },
+        {
+          "arm": "base",
+          "round": 5,
+          "ms": 1616.114618
+        },
+        {
+          "arm": "candidate",
+          "round": 5,
+          "ms": 1534.136099
+        },
+        {
+          "arm": "candidate",
+          "round": 6,
+          "ms": 1546.845227
+        },
+        {
+          "arm": "base",
+          "round": 6,
+          "ms": 1532.68374
+        },
+        {
+          "arm": "candidate",
+          "round": 7,
+          "ms": 1579.518983
+        },
+        {
+          "arm": "base",
+          "round": 7,
+          "ms": 1628.787331
+        },
+        {
+          "arm": "base",
+          "round": 8,
+          "ms": 1615.668349
+        },
+        {
+          "arm": "candidate",
+          "round": 8,
+          "ms": 1655.682017
+        },
+        {
+          "arm": "candidate",
+          "round": 9,
+          "ms": 1586.212566
+        },
+        {
+          "arm": "base",
+          "round": 9,
+          "ms": 1592.008458
+        },
+        {
+          "arm": "candidate",
+          "round": 10,
+          "ms": 1480.469153
+        },
+        {
+          "arm": "base",
+          "round": 10,
+          "ms": 1462.833881
+        },
+        {
+          "arm": "candidate",
+          "round": 11,
+          "ms": 1736.474372
+        },
+        {
+          "arm": "base",
+          "round": 11,
+          "ms": 1781.15961
+        }
+      ],
+      "orders": [
+        "AB",
+        "AB",
+        "AB",
+        "AB",
+        "AB",
+        "BA",
+        "AB",
+        "BA",
+        "BA",
+        "AB",
+        "BA",
+        "BA",
+        "BA"
+      ],
+      "hashes": {
+        "base": "24eb448b90e57c9f353491d571610bfd132a52e5ff7c40c5a0f7b564b2d7ac10",
+        "candidate": "24eb448b90e57c9f353491d571610bfd132a52e5ff7c40c5a0f7b564b2d7ac10"
+      },
+      "medians_ms": {
+        "base": 1588.3873045,
+        "candidate": 1554.0158375
+      },
+      "base_over_candidate": [
+        1.0146335589678026,
+        0.9886172506233581,
+        1.0414195722133193
+      ]
+    },
+    {
+      "key": "blender-debug.tmpfs.reuse.tauto",
+      "commands": {
+        "base": [
+          "/home/user/reference/bald-captured-apps/linkers/article-20260920/bald",
+          "@rsp",
+          "--no-fork",
+          "-o",
+          "/dev/shm/bald-article-improve/base.out"
+        ],
+        "candidate": [
+          "/tmp/bald-article-improve/bald-workers",
+          "@rsp",
+          "--no-fork",
+          "-o",
+          "/dev/shm/bald-article-improve/candidate.out"
+        ]
+      },
+      "samples": [
+        {
+          "arm": "base",
+          "round": -1,
+          "ms": 1751.055659
+        },
+        {
+          "arm": "candidate",
+          "round": -1,
+          "ms": 2625.913863
+        },
+        {
+          "arm": "base",
+          "round": 0,
+          "ms": 3818.265054
+        },
+        {
+          "arm": "candidate",
+          "round": 0,
+          "ms": 3487.77225
+        },
+        {
+          "arm": "candidate",
+          "round": 1,
+          "ms": 1900.615837
+        },
+        {
+          "arm": "base",
+          "round": 1,
+          "ms": 1647.288682
+        },
+        {
+          "arm": "candidate",
+          "round": 2,
+          "ms": 1639.077308
+        },
+        {
+          "arm": "base",
+          "round": 2,
+          "ms": 1697.614574
+        },
+        {
+          "arm": "base",
+          "round": 3,
+          "ms": 1791.665177
+        },
+        {
+          "arm": "candidate",
+          "round": 3,
+          "ms": 1993.671033
+        },
+        {
+          "arm": "base",
+          "round": 4,
+          "ms": 11617.907517
+        },
+        {
+          "arm": "candidate",
+          "round": 4,
+          "ms": 2929.361887
+        },
+        {
+          "arm": "candidate",
+          "round": 5,
+          "ms": 1971.928267
+        },
+        {
+          "arm": "base",
+          "round": 5,
+          "ms": 1583.393807
+        },
+        {
+          "arm": "candidate",
+          "round": 6,
+          "ms": 1517.233331
+        },
+        {
+          "arm": "base",
+          "round": 6,
+          "ms": 1554.716177
+        },
+        {
+          "arm": "candidate",
+          "round": 7,
+          "ms": 2059.151151
+        },
+        {
+          "arm": "base",
+          "round": 7,
+          "ms": 3614.304439
+        },
+        {
+          "arm": "candidate",
+          "round": 8,
+          "ms": 3636.732457
+        },
+        {
+          "arm": "base",
+          "round": 8,
+          "ms": 2021.137156
+        },
+        {
+          "arm": "base",
+          "round": 9,
+          "ms": 1584.615598
+        },
+        {
+          "arm": "candidate",
+          "round": 9,
+          "ms": 1607.496049
+        },
+        {
+          "arm": "base",
+          "round": 10,
+          "ms": 1634.224454
+        },
+        {
+          "arm": "candidate",
+          "round": 10,
+          "ms": 1546.251372
+        },
+        {
+          "arm": "base",
+          "round": 11,
+          "ms": 1559.404997
+        },
+        {
+          "arm": "candidate",
+          "round": 11,
+          "ms": 1714.653411
+        }
+      ],
+      "orders": [
+        "AB",
+        "AB",
+        "BA",
+        "BA",
+        "AB",
+        "AB",
+        "BA",
+        "BA",
+        "BA",
+        "BA",
+        "AB",
+        "AB",
+        "AB"
+      ],
+      "hashes": {
+        "base": "24eb448b90e57c9f353491d571610bfd132a52e5ff7c40c5a0f7b564b2d7ac10",
+        "candidate": "24eb448b90e57c9f353491d571610bfd132a52e5ff7c40c5a0f7b564b2d7ac10"
+      },
+      "medians_ms": {
+        "base": 1672.451628,
+        "candidate": 1936.272052
+      },
+      "base_over_candidate": [
+        1.0050470137393732,
+        0.8825500875663692,
+        1.0756594099240209
+      ]
+    }
+  ]
+}

@@ -1,0 +1,58 @@
+# To display the perf.data header info, please use --header/--header-only options.
+#
+# symbol: native_queued_spin_lock_slowpath
+#
+# Total Lost Samples: 0
+#
+# Samples: 3K of event 'cycles'
+# Event count (approx.): 18106313034
+#
+# Overhead  Command         Shared Object
+# ........  ..............  .................
+#
+    58.58%  bald-pgo-final  [kernel.kallsyms]
+            |
+             --57.83%--clone3
+                       start_thread
+                       _RNvNvMs0_NtNtNtCs2AWtUsOyxgP_3std3sys6thread4unixNtB7_6Thread3new12thread_start
+                       |
+                        --54.52%--_RNSNvYNCINvNtNtCs2AWtUsOyxgP_3std6thread9lifecycle15spawn_uncheckedNCNCNCNvMs0_Cs2cewcCN9oJd_14bald_output_ioNtB1f_17LayoutPrepopulate10start_impls_000uEs_0INtNtNtCs4NRVxsYgnAr_4core3ops8function6FnOnceuE9call_once6vtableB1f_
+                                  _RINvNtNtCs2AWtUsOyxgP_3std3sys9backtrace28___rust_begin_short_backtraceNCNCNCNvMs0_Cs2cewcCN9oJd_14bald_output_ioNtB1j_17LayoutPrepopulate10start_impls_000uEB1j_
+                                  asm_exc_page_fault
+                                  exc_page_fault
+                                  do_user_addr_fault
+                                  handle_mm_fault
+                                  __handle_mm_fault
+                                  handle_pte_fault
+                                  do_fault
+                                  do_shared_fault
+                                  |
+                                  |--27.90%--do_page_mkwrite
+                                  |          ext4_page_mkwrite
+                                  |          block_page_mkwrite
+                                  |          __block_write_begin_int
+                                  |          mark_buffer_dirty
+                                  |          __folio_mark_dirty
+                                  |          _raw_spin_lock_irqsave
+                                  |          __raw_spin_lock_irqsave
+                                  |          native_queued_spin_lock_slowpath
+                                  |
+                                   --26.62%--__do_fault
+                                             filemap_fault
+                                             |
+                                              --23.26%--page_cache_async_ra
+                                                        ondemand_readahead
+                                                        page_cache_ra_order
+                                                        page_cache_ra_unbounded
+                                                        |
+                                                         --23.22%--filemap_add_folio
+                                                                   __filemap_add_folio
+                                                                   |
+                                                                    --23.20%--_raw_spin_lock_irq
+                                                                              native_queued_spin_lock_slowpath
+
+
+
+#
+# (Cannot load tips.txt file, please install perf!)
+#

@@ -1,0 +1,110 @@
+{
+  "godot-debug.fresh": {
+    "bald": {
+      "startup": 1.342,
+      "bootstrap-pool": 0.601,
+      "fast-relink": 0.07,
+      "expand-work": 15.978,
+      "expand": 0.052,
+      "route-pool": 0.773,
+      "lto": 0.066,
+      "parse": 0.341,
+      "extract": 93.136,
+      "resolve": 218.434,
+      "gc": 0.033,
+      "layout": 65.295,
+      "compress-debug": 0.053,
+      "write": 510.589
+    },
+    "mold": {
+      "all": 803.0,
+      "read_input_files": 14.0,
+      "before_copy": 211.0,
+      "create_merged_sections": 7.0,
+      "copy": 574.0,
+      "copy_chunks": 496.0,
+      "write_build_id": 76.0,
+      "close_file": 1.0
+    }
+  },
+  "blender-release.fresh": {
+    "bald": {
+      "startup": 2.096,
+      "expand": 30.821,
+      "lto": 0.091,
+      "parse": 0.032,
+      "extract": 64.144,
+      "resolve": 35.077,
+      "gc": 0.035,
+      "layout": 80.903,
+      "compress-debug": 6.229,
+      "write": 154.073
+    },
+    "mold": {
+      "all": 304.0,
+      "read_input_files": 28.0,
+      "before_copy": 110.0,
+      "create_merged_sections": 24.0,
+      "copy": 168.0,
+      "copy_chunks": 149.0,
+      "write_build_id": 19.0,
+      "close_file": 1.0
+    }
+  },
+  "clang-release.fresh": {
+    "bald": {
+      "startup": 1.685,
+      "bootstrap-pool": 0.632,
+      "fast-relink": 0.08,
+      "expand-work": 14.109,
+      "expand": 0.051,
+      "route-pool": 0.024,
+      "lto": 0.083,
+      "parse": 0.546,
+      "extract": 25.752,
+      "resolve": 25.022,
+      "gc": 0.034,
+      "layout": 44.229,
+      "compress-debug": 0.138,
+      "write": 53.882
+    },
+    "mold": {
+      "all": 242.0,
+      "read_input_files": 11.0,
+      "before_copy": 79.0,
+      "create_merged_sections": 22.0,
+      "copy": 148.0,
+      "copy_chunks": 130.0,
+      "write_build_id": 16.0,
+      "close_file": 1.0
+    }
+  },
+  "clang-release.reuse": {
+    "bald": {
+      "startup": 1.598,
+      "bootstrap-pool": 0.625,
+      "fast-relink": 0.083,
+      "expand-work": 9.317,
+      "expand": 0.055,
+      "route-pool": 0.04,
+      "lto": 0.083,
+      "parse": 0.443,
+      "extract": 26.089,
+      "resolve": 22.849,
+      "gc": 0.049,
+      "layout": 57.327,
+      "compress-debug": 0.13,
+      "write": 71.717
+    },
+    "mold": {
+      "all": 156.0,
+      "read_input_files": 11.0,
+      "before_copy": 78.0,
+      "create_merged_sections": 21.0,
+      "copy": 64.0,
+      "copy_chunks": 42.0,
+      "write_build_id": 19.0,
+      "close_file": 1.0
+    }
+  }
+}

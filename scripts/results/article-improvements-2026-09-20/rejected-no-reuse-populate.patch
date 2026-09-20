@@ -1,0 +1,13 @@
+diff --git a/crates/bald-output-prepare/src/lib.rs b/crates/bald-output-prepare/src/lib.rs
+index e684b211..21dc461c 100644
+--- a/crates/bald-output-prepare/src/lib.rs
++++ b/crates/bald-output-prepare/src/lib.rs
+@@ -275,7 +275,7 @@ pub fn map_output(request: MapRequest<'_>) -> Result<MappedOutput> {
+     }
+ 
+     let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+-    let populate = POPULATE_AVAILABLE
++    let populate = POPULATE_AVAILABLE && !reused
+         && bald_output_policy::output::PRODUCTION.populate_output(total_size, streaming_write);
+     let handle = populate.then(|| {
+         let base = map.as_mut_ptr() as usize;

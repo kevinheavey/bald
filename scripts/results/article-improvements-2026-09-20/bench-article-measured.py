@@ -1,0 +1,53 @@
+"""Balanced full-link candidate comparison on article inputs, with byte validation."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import statistics
+import sys
+import tempfile
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from bench_env import controlled_environment
+from bench_exec import run
+from bench_stats import balanced_pair_orders, paired_ratio
+
+HERE = Path(__file__).resolve().parent
+
+def digest(path):
+    return hashlib.file_digest(path.open('rb'), 'sha256').hexdigest()
+
+def main():
+    p=argparse.ArgumentParser();p.add_argument('--candidate',required=True);p.add_argument('--control',required=True);p.add_argument('--name',required=True);p.add_argument('--rounds',type=int,default=8);p.add_argument('--workloads',default='clang-release,blender-release,godot-debug,blender-debug');p.add_argument('--modes',default='fresh,reuse');p.add_argument('--filesystems',default='ext4,tmpfs');p.add_argument('--threads',type=int,default=0);p.add_argument('--input-root',type=Path,required=True,help='extracted bench directory containing workload/rsp');p.add_argument('--output-dir',type=Path,required=True);a=p.parse_args();a.output_dir.mkdir(parents=True,exist_ok=True)
+    if any(v not in ('fresh','reuse') for v in a.modes.split(',')):p.error('modes must be fresh or reuse')
+    if any(v not in ('ext4','tmpfs') for v in a.filesystems.split(',')):p.error('filesystems must be ext4 or tmpfs')
+    if a.rounds < 2 or a.threads < 0:p.error('rounds must be >= 2 and threads >= 0')
+    env=controlled_environment();env['BALD_CACHE']='off'
+    bins={'base':str(Path(a.control).resolve()),'candidate':str(Path(a.candidate).resolve())}
+    report={'configuration': {k:str(v) if isinstance(v,Path) else v for k,v in vars(a).items()}, 'binaries':{k:{'path':v,'sha256':digest(Path(v))} for k,v in bins.items()},'cells':[]}
+    for workload in a.workloads.split(','):
+      cwd=a.input_root.resolve()/workload
+      for fs in a.filesystems.split(','):
+       for mode in a.modes.split(','):
+        root=Path(tempfile.mkdtemp(prefix='bald-article-',dir='/tmp' if fs=='ext4' else '/dev/shm'))
+        key=f'{workload}.{fs}.{mode}.t{a.threads or "auto"}';samples=[];hashes={}
+        commands={k:[v,'@rsp','--no-fork','-o',str(root/(k+'.out'))]+([f'--threads={a.threads}'] if a.threads else []) for k,v in bins.items()}
+        for k in bins:(root/(k+'.out')).unlink(missing_ok=True)
+        orders=['AB']+balanced_pair_orders(a.rounds,key)
+        for idx,order in enumerate(orders):
+         for ch in order:
+          arm='base' if ch=='A' else 'candidate';out=root/(arm+'.out')
+          if mode=='fresh':out.unlink(missing_ok=True)
+          ms,code,drained,err=run(commands[arm],cwd=cwd,environment=env,timeout=300)
+          assert code==0 and drained,(key,arm,err)
+          if idx==0:hashes[arm]=digest(out)
+          samples.append({'arm':arm,'round':idx-1,'ms':ms})
+          if mode=='fresh':out.unlink()
+        assert hashes['base']==hashes['candidate'],(key,hashes)
+        for k in bins:
+         out=root/(k+'.out')
+         if out.exists():assert digest(out)==hashes[k];out.unlink()
+        values={k:[s['ms'] for s in samples if s['arm']==k and s['round']>=0] for k in bins}
+        cell={'key':key,'commands':commands,'samples':samples,'orders':orders,'hashes':hashes,'medians_ms':{k:statistics.median(v) for k,v in values.items()},'base_over_candidate':paired_ratio(values['candidate'],values['base'],key)}
+        report['cells'].append(cell);(a.output_dir/(a.name+'.json')).write_text(json.dumps(report,indent=2)+'\n');print(key,cell['medians_ms'],cell['base_over_candidate'],flush=True);root.rmdir()
+
+if __name__=='__main__':main()

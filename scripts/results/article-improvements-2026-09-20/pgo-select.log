@@ -1,0 +1,7 @@
+incumbent  worst row -0.000036%
+retained 35948 unchanged function records; kept 15 fresh records
+candidate 1  worst row -0.001061%
+adopted candidate-1.profdata (worst row -0.001061%)
+profile 9d47657823af4fc6c0eeb40522206ece2a8f75c5f65d2e385ad3be777787fc82
+source  f664e7d2a702ec93ff8bca6da6d581a55a2ccc377f4ba820ec2b35e400ac10d0
+binary  148c1e7255c778f9249d1624e8d10cf1ee01bb0dc61244486fc9b7ccd1b56470

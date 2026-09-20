@@ -2,6 +2,10 @@
 
 Frozen Bald at commit `46cf253f` versus the pinned September 19 Mold/Wild builds. Exact binary and profile identities are in `manifest.json`.
 
+## Audit correction (September 20)
+
+The Nmap and Valkey Mold export exclusions below were false positives from parsing readelf's whitespace-separated presentation of GNU-unique bindings and IFUNC types. A numeric ELF re-audit of the frozen comparators finds no missing Mold application exports in these rows. Wild's Nmap exclusion also disappears; its Valkey export omissions and full-LTO failure remain. The historical tables below preserve the original classification, not the corrected comparable-case counts. See the [re-audit and coverage diagnosis](../article-gap-diagnosis-2026-09-20/README.md). These results apply to this fixed, fresh-output corpus; the article cases reveal additional losses.
+
 ## Correctness
 
 144/144 candidate links validated; 135/135 non-LTO outputs matched the previously qualified baseline byte for byte. 14 GNU application-export audits and 4 startup checks were performed. Full-LTO bytes are not compared because compiler temporary names are nondeterministic.
