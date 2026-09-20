@@ -1,0 +1,30 @@
+[
+  {
+    "rival": "mold",
+    "verdict": "inconclusive",
+    "project_id": "iotop",
+    "binary": "iotop",
+    "lto_stratum": "full-lto",
+    "a_median_ms": 1238.695956,
+    "b_median_ms": 1239.2898015,
+    "paired_b_over_a": 1.0034465709105393,
+    "paired_b_over_a_ci95": [
+      0.9978784368265599,
+      1.0086336486326826
+    ]
+  },
+  {
+    "rival": "mold",
+    "verdict": "inconclusive",
+    "project_id": "redis",
+    "binary": "redis-server",
+    "lto_stratum": "full-lto",
+    "a_median_ms": 2937.413677,
+    "b_median_ms": 2945.453023,
+    "paired_b_over_a": 1.0104753515107843,
+    "paired_b_over_a_ci95": [
+      0.9926278835772718,
+      1.0262130949221027
+    ]
+  }
+]

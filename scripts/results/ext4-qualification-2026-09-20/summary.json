@@ -1,0 +1,82 @@
+{
+  "standings": [
+    {
+      "rival": "mold",
+      "stratum": "non-lto",
+      "win": 133,
+      "loss": 0,
+      "inconclusive": 0,
+      "unavailable": 2
+    },
+    {
+      "rival": "mold",
+      "stratum": "full-lto",
+      "win": 6,
+      "loss": 0,
+      "inconclusive": 2,
+      "unavailable": 1
+    },
+    {
+      "rival": "wild",
+      "stratum": "non-lto",
+      "win": 133,
+      "loss": 0,
+      "inconclusive": 0,
+      "unavailable": 2
+    },
+    {
+      "rival": "wild",
+      "stratum": "full-lto",
+      "win": 8,
+      "loss": 0,
+      "inconclusive": 0,
+      "unavailable": 1
+    }
+  ],
+  "aggregates": [
+    {
+      "rival": "mold",
+      "stratum": "non-lto",
+      "workloads": 133,
+      "primary_geomean": 1.8945446799777999,
+      "ci95": [
+        1.8853744906170842,
+        1.9037487373925057
+      ],
+      "primary_only": true
+    },
+    {
+      "rival": "mold",
+      "stratum": "full-lto",
+      "workloads": 8,
+      "primary_geomean": 1.0641919312005912,
+      "ci95": [
+        1.0582975882033445,
+        1.076179303937271
+      ],
+      "primary_only": true
+    },
+    {
+      "rival": "wild",
+      "stratum": "non-lto",
+      "workloads": 133,
+      "primary_geomean": 2.5461352355975566,
+      "ci95": [
+        2.5330201009677533,
+        2.559383477791281
+      ],
+      "primary_only": true
+    },
+    {
+      "rival": "wild",
+      "stratum": "full-lto",
+      "workloads": 8,
+      "primary_geomean": 1.082351357402165,
+      "ci95": [
+        1.0768584268849308,
+        1.0860490776678424
+      ],
+      "primary_only": true
+    }
+  ]
+}

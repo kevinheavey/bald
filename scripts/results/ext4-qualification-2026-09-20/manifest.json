@@ -1,0 +1,31 @@
+{
+  "head": "46cf253fbc096e8b0fb62e5c4efb6b1016471b09",
+  "binaries": {
+    "bald": {
+      "path": "/home/user/reference/bald-captured-apps/linkers/ext4-qualification-20260920/bald/ld",
+      "sha256": "474314802a841a2e797bfd4e32bb59c053ccf01f21fa0fe7083a3e7eb643c674"
+    },
+    "mold": {
+      "path": "/home/user/reference/bald-captured-apps/linkers/latest-20260919-captured/mold/ld",
+      "sha256": "64581c73b3ac4c7417f431f6258f7f6bbac44f9e137468b43fa2bd17c51b97c6"
+    },
+    "wild": {
+      "path": "/home/user/reference/bald-captured-apps/linkers/latest-20260919-captured/wild/ld",
+      "sha256": "1d44d9d252c7b9024cb00fdd794ca750f573bd038789c48e7ae3eccda6dd447a"
+    }
+  },
+  "filesystem": "ext4",
+  "output_root": "/tmp/bald-ext4-qualification",
+  "free_bytes_start": 121158897664,
+  "available_bytes_start": 25411678208,
+  "pgo_source_key": "5813796c12b992c858f8d8785fa52306d06ac84fee746f91820d345c55745bad",
+  "pgo_profile_sha256": "98f0750b5ddf09dfec461d69497eb0d22abfa2dcd6f677fc513c62f971b7df26",
+  "primary_pairs": 12,
+  "confirmation_pairs": 30,
+  "confirmation_selection": "All comparable primary rows whose 95% interval does not establish a Bald win; select by project, including siblings.",
+  "contract_audits": "/root/projects/bald/scripts/results/latest-linkers-captured-2026-09-19/export-audit-with-mold.json.gz",
+  "competitor_revisions": {
+    "mold": "0e9fa3df085572d61ba452a64118838856c201ba",
+    "wild": "dc695e66ef2dfdb48e8b0bedf41314f0e31d15c9"
+  }
+}

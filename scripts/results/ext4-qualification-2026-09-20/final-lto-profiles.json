@@ -1,0 +1,60 @@
+{
+  "binary_sha256": "474314802a841a2e797bfd4e32bb59c053ccf01f21fa0fe7083a3e7eb643c674",
+  "note": "Three diagnostic runs per remaining full-LTO case; --stats adds overhead. Outside-LTO time includes process and instrumentation overhead, not just native linker work.",
+  "results": [
+    {
+      "project": "iotop",
+      "trial": 0,
+      "wall_ms": 1230.022763,
+      "lto_ms": 1216.981,
+      "outside_lto_ms": 13.041762999999946,
+      "lto_percent": 98.93971368723362,
+      "diagnostic": "bald: fast relink fell back to full link: the cache is disabled for this link\nbald:  startup:    1.912 ms  x4.81 cpus     609 flt  +  0.0MB (total 1.912 ms)\nbald:   expand:    2.359 ms  x2.36 cpus     368 flt  +  0.6MB (total 4.271 ms)\nbald:      lto: 1216.981 ms  x1.45 cpus (child x1.45)   34459 flt (child 34027)  +  0.6MB (total 1221.253 ms)\nbald:    parse:    0.147 ms  x1.65 cpus       0 flt  +  0.0MB (total 1221.399 ms)\nbald:  extract:    0.672 ms  x1.71 cpus      43 flt  +  0.0MB (total 1222.071 ms)\nbald:  resolve:    0.189 ms  x3.15 cpus       8 flt  +  0.0MB (total 1222.260 ms)\nbald:       gc:    0.052 ms  x1.02 cpus       0 flt  +  0.0MB (total 1222.312 ms)\nbald:   layout:    0.903 ms  x2.35 cpus      35 flt  +  0.0MB (total 1223.215 ms)\nbald: compress-debug:    0.097 ms  x1.73 cpus       0 flt  +  0.0MB (total 1223.312 ms)\nbald:    write:    0.629 ms  x3.08 cpus      48 flt  +  0.0MB (total 1223.941 ms)\nbald: lto-cleanup:    0.215 ms  x1.00 cpus       1 flt  +  0.0MB (total 1224.157 ms)\n"
+    },
+    {
+      "project": "iotop",
+      "trial": 1,
+      "wall_ms": 1229.988664,
+      "lto_ms": 1216.763,
+      "outside_lto_ms": 13.225664000000052,
+      "lto_percent": 98.92473285428588,
+      "diagnostic": "bald: fast relink fell back to full link: the cache is disabled for this link\nbald:  startup:    1.450 ms  x5.85 cpus     627 flt  +  0.0MB (total 1.450 ms)\nbald:   expand:    2.204 ms  x2.42 cpus     365 flt  +  0.6MB (total 3.654 ms)\nbald:      lto: 1216.763 ms  x1.44 cpus (child x1.44)   34468 flt (child 34001)  +  0.6MB (total 1220.416 ms)\nbald:    parse:    0.147 ms  x1.70 cpus       0 flt  +  0.0MB (total 1220.564 ms)\nbald:  extract:    0.627 ms  x1.99 cpus      42 flt  +  0.0MB (total 1221.191 ms)\nbald:  resolve:    0.237 ms  x2.62 cpus      10 flt  +  0.0MB (total 1221.427 ms)\nbald:       gc:    0.074 ms  x0.98 cpus       0 flt  +  0.0MB (total 1221.502 ms)\nbald:   layout:    1.059 ms  x2.14 cpus      29 flt  +  0.0MB (total 1222.560 ms)\nbald: compress-debug:    0.146 ms  x1.54 cpus       0 flt  +  0.0MB (total 1222.706 ms)\nbald:    write:    0.734 ms  x2.76 cpus      55 flt  +  0.0MB (total 1223.440 ms)\nbald: lto-cleanup:    0.295 ms  x1.00 cpus       1 flt  +  0.0MB (total 1223.735 ms)\n"
+    },
+    {
+      "project": "iotop",
+      "trial": 2,
+      "wall_ms": 1228.575404,
+      "lto_ms": 1215.496,
+      "outside_lto_ms": 13.07940399999984,
+      "lto_percent": 98.93540079368219,
+      "diagnostic": "bald: fast relink fell back to full link: the cache is disabled for this link\nbald:  startup:    1.428 ms  x6.37 cpus     620 flt  +  0.0MB (total 1.428 ms)\nbald:   expand:    2.206 ms  x2.43 cpus     373 flt  +  0.6MB (total 3.634 ms)\nbald:      lto: 1215.496 ms  x1.45 cpus (child x1.44)   34413 flt (child 33948)  +  0.6MB (total 1219.129 ms)\nbald:    parse:    0.143 ms  x1.60 cpus       0 flt  +  0.0MB (total 1219.272 ms)\nbald:  extract:    0.557 ms  x2.41 cpus      42 flt  +  0.0MB (total 1219.829 ms)\nbald:  resolve:    0.198 ms  x3.10 cpus      12 flt  +  0.0MB (total 1220.026 ms)\nbald:       gc:    0.051 ms  x1.18 cpus       0 flt  +  0.0MB (total 1220.077 ms)\nbald:   layout:    0.926 ms  x2.34 cpus      30 flt  +  0.0MB (total 1221.004 ms)\nbald: compress-debug:    0.097 ms  x1.90 cpus       0 flt  +  0.0MB (total 1221.101 ms)\nbald:    write:    0.648 ms  x2.99 cpus      54 flt  +  0.0MB (total 1221.749 ms)\nbald: lto-cleanup:    0.201 ms  x1.00 cpus       1 flt  +  0.0MB (total 1221.950 ms)\n"
+    },
+    {
+      "project": "redis",
+      "trial": 0,
+      "wall_ms": 2877.873166,
+      "lto_ms": 2835.98,
+      "outside_lto_ms": 41.89316599999984,
+      "lto_percent": 98.5443011702205,
+      "diagnostic": "bald:  startup:    2.835 ms  x4.56 cpus     722 flt  +  0.0MB (total 2.835 ms)\nbald: bootstrap-pool:    0.702 ms  x2.94 cpus      61 flt  +  0.0MB (total 3.537 ms)\nbald: fast relink fell back to full link: the cache is disabled for this link\nbald: fast-relink:    0.096 ms  x2.83 cpus       1 flt  +  0.0MB (total 3.634 ms)\nbald: expand-work:    2.757 ms  x4.65 cpus     923 flt  +  1.4MB (total 6.390 ms)\nbald:   expand:    0.075 ms  x1.77 cpus       0 flt  +  0.0MB (total 6.466 ms)\nbald: route-pool:    0.062 ms  x7.02 cpus      10 flt  +  0.0MB (total 6.528 ms)\nbald:      lto: 2835.980 ms  x22.29 cpus (child x22.24)  773677 flt (child 770541)  +  4.0MB (total 2842.508 ms)\nbald:    parse:    0.127 ms  x0.98 cpus      22 flt  +  0.0MB (total 2842.635 ms)\nbald:  extract:    0.426 ms  x5.21 cpus      59 flt  +  0.0MB (total 2843.061 ms)\nbald:  resolve:    6.687 ms  x8.90 cpus    1914 flt  + 22.4MB (total 2849.748 ms)\nbald:       gc:    0.034 ms  x0.98 cpus       0 flt  +  0.0MB (total 2849.782 ms)\nbald:   layout:    4.156 ms  x6.22 cpus     422 flt  +  3.5MB (total 2853.938 ms)\nbald: compress-debug:    0.049 ms  x0.97 cpus       0 flt  +  0.0MB (total 2853.987 ms)\nbald:    write:   14.949 ms  x11.77 cpus    5986 flt  +  0.0MB (total 2868.937 ms)\nbald: lto-cleanup:    2.618 ms  x1.07 cpus       1 flt  +  0.0MB (total 2871.555 ms)\n"
+    },
+    {
+      "project": "redis",
+      "trial": 1,
+      "wall_ms": 3174.132224,
+      "lto_ms": 3136.545,
+      "outside_lto_ms": 37.58722399999988,
+      "lto_percent": 98.81582677256485,
+      "diagnostic": "bald:  startup:    2.175 ms  x5.72 cpus     721 flt  +  0.0MB (total 2.175 ms)\nbald: bootstrap-pool:    0.701 ms  x3.28 cpus      62 flt  +  0.0MB (total 2.877 ms)\nbald: fast relink fell back to full link: the cache is disabled for this link\nbald: fast-relink:    0.054 ms  x2.62 cpus       1 flt  +  0.0MB (total 2.930 ms)\nbald: expand-work:    2.016 ms  x5.59 cpus     922 flt  +  1.4MB (total 4.946 ms)\nbald:   expand:    0.041 ms  x1.67 cpus       0 flt  +  0.0MB (total 4.988 ms)\nbald: route-pool:    0.031 ms  x3.30 cpus      12 flt  +  0.0MB (total 5.019 ms)\nbald:      lto: 3136.545 ms  x20.15 cpus (child x20.11)  774911 flt (child 771789)  +  4.0MB (total 3141.564 ms)\nbald:    parse:    0.121 ms  x0.98 cpus      22 flt  +  0.0MB (total 3141.685 ms)\nbald:  extract:    0.447 ms  x5.09 cpus      58 flt  +  0.0MB (total 3142.132 ms)\nbald:  resolve:    5.868 ms  x9.27 cpus    1835 flt  + 22.4MB (total 3148.000 ms)\nbald:       gc:    0.033 ms  x0.98 cpus       0 flt  +  0.0MB (total 3148.033 ms)\nbald:   layout:    2.912 ms  x7.89 cpus     464 flt  +  3.5MB (total 3150.945 ms)\nbald: compress-debug:    0.047 ms  x0.97 cpus       0 flt  +  0.0MB (total 3150.993 ms)\nbald:    write:   14.335 ms  x12.13 cpus    5914 flt  +  0.0MB (total 3165.328 ms)\nbald: lto-cleanup:    2.632 ms  x1.06 cpus       1 flt  +  0.0MB (total 3167.960 ms)\n"
+    },
+    {
+      "project": "redis",
+      "trial": 2,
+      "wall_ms": 2904.13008,
+      "lto_ms": 2864.307,
+      "outside_lto_ms": 39.82308000000012,
+      "lto_percent": 98.62874324141843,
+      "diagnostic": "bald:  startup:    2.170 ms  x6.27 cpus     723 flt  +  0.0MB (total 2.170 ms)\nbald: bootstrap-pool:    0.545 ms  x3.21 cpus      60 flt  +  0.0MB (total 2.715 ms)\nbald: fast relink fell back to full link: the cache is disabled for this link\nbald: fast-relink:    0.058 ms  x3.20 cpus       2 flt  +  0.0MB (total 2.773 ms)\nbald: expand-work:    2.253 ms  x5.84 cpus     918 flt  +  1.4MB (total 5.026 ms)\nbald:   expand:    0.042 ms  x1.84 cpus       0 flt  +  0.0MB (total 5.068 ms)\nbald: route-pool:    0.033 ms  x0.98 cpus       5 flt  +  0.0MB (total 5.101 ms)\nbald:      lto: 2864.307 ms  x22.07 cpus (child x22.03)  776645 flt (child 773528)  +  4.0MB (total 2869.408 ms)\nbald:    parse:    0.130 ms  x0.98 cpus      22 flt  +  0.0MB (total 2869.538 ms)\nbald:  extract:    0.515 ms  x5.29 cpus      57 flt  +  0.0MB (total 2870.053 ms)\nbald:  resolve:    6.294 ms  x9.51 cpus    1962 flt  + 22.4MB (total 2876.347 ms)\nbald:       gc:    0.034 ms  x0.96 cpus       0 flt  +  0.0MB (total 2876.382 ms)\nbald:   layout:    2.961 ms  x7.83 cpus     407 flt  +  3.5MB (total 2879.343 ms)\nbald: compress-debug:    0.049 ms  x0.99 cpus       0 flt  +  0.0MB (total 2879.392 ms)\nbald:    write:   15.044 ms  x12.27 cpus    5956 flt  +  0.0MB (total 2894.436 ms)\nbald: lto-cleanup:    2.645 ms  x1.04 cpus       1 flt  +  0.0MB (total 2897.081 ms)\n"
+    }
+  ]
+}
