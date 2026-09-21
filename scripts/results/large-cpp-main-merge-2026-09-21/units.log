@@ -1,0 +1,137 @@
+   Compiling twox-hash v2.1.2
+   Compiling bald-pool-topology v0.1.0 (/root/projects/bald-large-cpp/crates/bald-pool-topology)
+   Compiling bald-pool-policy v0.1.0 (/root/projects/bald-large-cpp/crates/bald-pool-policy)
+   Compiling bald-output-bytes v0.1.0 (/root/projects/bald-large-cpp/crates/bald-output-bytes)
+   Compiling bald-pool v0.1.0 (/root/projects/bald-large-cpp/crates/bald-pool)
+   Compiling bald-input-dedup v0.1.0 (/root/projects/bald-large-cpp/crates/bald-input-dedup)
+   Compiling bald-layout-placement v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-placement)
+   Compiling ruzstd v0.8.3
+   Compiling bald-output-build v0.1.0 (/root/projects/bald-large-cpp/crates/bald-output-build)
+   Compiling bald-output-synthetic v0.1.0 (/root/projects/bald-large-cpp/crates/bald-output-synthetic)
+   Compiling bald-output-content v0.1.0 (/root/projects/bald-large-cpp/crates/bald-output-content)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.23s
+     Running unittests src/lib.rs (/dev/shm/bald-large-cpp-target/debug/deps/bald_input_dedup-e7dc0e123b115fc5)
+
+running 2 tests
+test tests::leaves_small_or_unpriced_links_alone ... ok
+test tests::keeps_first_occurrence_aliases_distinct_ranges_and_lto_claims ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (/dev/shm/bald-large-cpp-target/debug/deps/bald_layout_placement-227a9469214e1203)
+
+running 3 tests
+test deletion_length_tests::rejects_invalid_ranges_before_publishing_totals ... ok
+test deletion_length_tests::totals_match_materialized_lengths ... ok
+test section_remapper_tests::streaming_offsets_match_random_access_at_boundaries_and_backtracks ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (/dev/shm/bald-large-cpp-target/debug/deps/bald_output_bytes-9337481247c9c563)
+
+running 4 tests
+test copy_tests::rejects_mismatched_lengths_before_accessing_memory ... ok
+test copy_tests::copies_all_small_lengths_and_unaligned_slices ... ok
+test tests::sparse_writer_handles_empty_and_partial_chunks ... ok
+test tests::sparse_writer_preserves_mixed_runs_and_trailing_holes ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running unittests src/lib.rs (/dev/shm/bald-large-cpp-target/debug/deps/bald_output_content-4267f0f348af0338)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (/dev/shm/bald-large-cpp-target/debug/deps/bald_pool-eab747ef9c1be3ff)
+
+running 6 tests
+test tests::full_input_single_pool_preserves_user_worker_choices ... ok
+test tests::large_expansion_preserves_explicit_widths_and_gc_routes ... ok
+test tests::small_pe_route_preserves_explicit_workers ... ok
+test tests::startup_guard_releases_waiters_on_unwind ... ok
+test tests::seeded_pool_preserves_width_arenas_and_nested_install ... ok
+test tests::wide_seeded_pool_runs_every_worker_and_wakes_after_idle ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.28s
+
+     Running unittests src/lib.rs (/dev/shm/bald-large-cpp-target/debug/deps/bald_pool_policy-e1f4e9e781801038)
+
+running 15 tests
+test tests::automatic_route_preserves_every_production_gate ... ok
+test tests::every_input_and_byte_boundary_has_two_sided_coverage ... ok
+test tests::full_input_single_pool_requires_complete_volume_and_capacity ... ok
+test tests::explicit_wide_route_preserves_measured_lifecycles ... ok
+test tests::input_placement_separates_reused_mid_sized_and_giant_links ... ok
+test tests::large_expansion_requires_sustained_work_and_available_capacity ... ok
+test tests::large_expansion_refinement_respects_capacity_and_explicit_widths ... ok
+test tests::late_and_archive_refinements_are_stable ... ok
+test tests::measured_affinity_matrix_is_stable ... ok
+test tests::moderate_and_dense_boundaries_keep_their_actions ... ok
+test tests::pe_route_uses_selected_bytes_and_preserves_small_host_capacity ... ok
+test tests::single_pool_preserves_measured_special_cases ... ok
+test tests::small_pe_route_requires_known_small_bytes_and_spare_capacity ... ok
+test tests::smt_ceiling_applies_only_to_siblings ... ok
+test tests::two_worker_route_requires_two_priced_direct_files ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (/dev/shm/bald-large-cpp-target/debug/deps/bald_pool_topology-e595de9b2c01c958)
+
+running 9 tests
+test tests::capacity_uses_the_captured_affinity ... ok
+test tests::current_snapshot_uses_the_kernel_affinity_count ... ok
+test tests::parser_rejects_out_of_range_cpu_indices ... ok
+test tests::incomplete_or_inconsistent_siblings_do_not_produce_a_mask ... ok
+test tests::distinct_cores_stay_inside_the_inherited_mask ... ok
+test tests::verified_placement_uses_the_post_syscall_mask ... ok
+test tests::rejected_placement_keeps_the_verified_original_mask ... ok
+test tests::placement_does_not_change_the_calling_threads_parent_mask ... ok
+test tests::distinct_core_budget_keeps_at_most_32_cores ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+   Doc-tests bald_input_dedup
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests bald_layout_placement
+
+running 1 test
+test crates/bald-layout-placement/src/lib.rs - SectionDels::ranges (line 142) - compile fail ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+   Doc-tests bald_output_bytes
+
+running 1 test
+test crates/bald-output-bytes/src/lib.rs - copy_bytes_unchecked (line 105) - compile fail ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+   Doc-tests bald_output_content
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests bald_pool
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests bald_pool_policy
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests bald_pool_topology
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

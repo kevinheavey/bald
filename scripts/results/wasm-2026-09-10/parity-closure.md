@@ -2,7 +2,7 @@
 
 The previously enumerated implementation gaps have been implemented. See
 [the parity record](../../../crates/bald-wasm/PARITY.md) and
-[the worker setup](../../../crates/bald-wasm/README.md#llvm-resolution-worker).
+[the worker setup](../../../crates/bald-wasm/LTO.md).
 This records tested feature coverage, not universal application compatibility.
 
 ## Validation

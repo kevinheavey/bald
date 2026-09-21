@@ -55,3 +55,13 @@ signature errors, signature-mismatch trap stubs, shared-interface mismatches,
 recursive type identity, missing type relocations, and invalid recursive/type
 references. These confirm important checks that must survive the migration;
 they currently run with full validation still enabled.
+
+## Implementation checks (2026-09-18)
+
+25 Rust contract tests, five link-contract
+tests, 46 GC tests per memory width, 2,694 malformed-input cases, and Emscripten
+partial/shared-library runtime tests passed. The 186-test integration run had nine
+skips and one transient executable-not-found error during a concurrent rebuild;
+that WASI test passed when rerun after the build. A 31-second fuzz smoke test
+completed 216,916 executions without a failure. Strict Clippy, the Windows cross
+check, the fuzz workspace check, and the 342-crate size check passed.
