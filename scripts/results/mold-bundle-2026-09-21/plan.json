@@ -1,0 +1,33 @@
+{
+  "base_source": "84a8abd05a4d69ab66312aa05c0088b005f85845 (unchanged runtime source at 68278dee)",
+  "hypothesis": "Relocation prefetch and XXH3 together may improve whole-link latency despite inconclusive separate screens",
+  "rounds_per_cell": 64,
+  "cells": 8,
+  "workloads": [
+    "clang-release",
+    "blender-release",
+    "godot-debug",
+    "blender-debug"
+  ],
+  "output_modes": [
+    "fresh",
+    "reuse"
+  ],
+  "filesystem": "ext4",
+  "fork_mode": "no-fork on both arms",
+  "cache": "off",
+  "sampling": "Fixed before timing. No optional extension, omitted cells, pooling with earlier runs, or multiplying individual effects.",
+  "screen_acceptance": "At least one clear improvement on a debug workload and no clear regression in any cell; passing screen requires fresh PGO and independent full qualification before shipping.",
+  "correctness": "Per-arm output determinism, dynamic-export parity, workload runtime checks; layout changes allowed because hashes change shard/output order.",
+  "binaries": {
+    "base": {
+      "path": "/tmp/bald-cpp-candidates/followup-base-plain",
+      "sha256": "ea1b690df242da4ba6ffd90b5673fd9a8b7e37b6f93cf40af7d70ecf68b48512"
+    },
+    "candidate": {
+      "path": "/tmp/bald-cpp-candidates/followup-bundle-plain",
+      "sha256": "3c1066a24b7adc3c77c6f774ccab27de0674598809eb1b8c88d0ba37e4fb0013"
+    }
+  },
+  "patch_sha256": "0e3ec1cf80c60e3948d74182b9168aba18c595510519993735fe48222312678d"
+}

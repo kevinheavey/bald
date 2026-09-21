@@ -1,0 +1,81 @@
+{
+  "complete": true,
+  "screen_passed": false,
+  "wins": 1,
+  "losses": 1,
+  "inconclusive": 6,
+  "results": [
+    {
+      "case": "clang-release.ext4.fresh.tauto",
+      "ratio_ci": [
+        0.9816260597972207,
+        0.9689881647040459,
+        1.012857861410326
+      ],
+      "verdict": "inconclusive"
+    },
+    {
+      "case": "clang-release.ext4.reuse.tauto",
+      "ratio_ci": [
+        0.9813119905415065,
+        0.9617472380490356,
+        1.0128083271471842
+      ],
+      "verdict": "inconclusive"
+    },
+    {
+      "case": "blender-release.ext4.fresh.tauto",
+      "ratio_ci": [
+        0.9950785520640203,
+        0.9855185013552094,
+        1.013176581601469
+      ],
+      "verdict": "inconclusive"
+    },
+    {
+      "case": "blender-release.ext4.reuse.tauto",
+      "ratio_ci": [
+        0.9997483352174658,
+        0.9660316924231401,
+        1.0338967667278969
+      ],
+      "verdict": "inconclusive"
+    },
+    {
+      "case": "godot-debug.ext4.fresh.tauto",
+      "ratio_ci": [
+        0.9978504433397651,
+        0.9804130972774422,
+        1.0092220486949506
+      ],
+      "verdict": "inconclusive"
+    },
+    {
+      "case": "godot-debug.ext4.reuse.tauto",
+      "ratio_ci": [
+        1.0273191115611555,
+        1.0120875221820824,
+        1.0347265943441426
+      ],
+      "verdict": "win"
+    },
+    {
+      "case": "blender-debug.ext4.fresh.tauto",
+      "ratio_ci": [
+        0.9911203255924591,
+        0.9841914110648405,
+        1.0037735637223946
+      ],
+      "verdict": "inconclusive"
+    },
+    {
+      "case": "blender-debug.ext4.reuse.tauto",
+      "ratio_ci": [
+        0.9720370902896385,
+        0.9598601358676798,
+        0.9985059074473137
+      ],
+      "verdict": "loss"
+    }
+  ]
+}
