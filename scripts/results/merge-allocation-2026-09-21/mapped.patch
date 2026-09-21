@@ -1,0 +1,73 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 8fb63981..d76031cb 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -1676,6 +1676,7 @@ dependencies = [
+  "bald-parallel-write",
+  "bytemuck",
+  "hashbrown 0.15.5",
++ "memmap2",
+  "rustc-hash",
+ ]
+ 
+diff --git a/crates/bald-layout-bin-merge-core/Cargo.toml b/crates/bald-layout-bin-merge-core/Cargo.toml
+index 05bc5ce5..fff6b234 100644
+--- a/crates/bald-layout-bin-merge-core/Cargo.toml
++++ b/crates/bald-layout-bin-merge-core/Cargo.toml
+@@ -4,6 +4,7 @@ version.workspace = true
+ edition.workspace = true
+ 
+ [dependencies]
++memmap2.workspace = true
+ bald-arithmetic = { path = "../bald-arithmetic" }
+ bytemuck.workspace = true
+ hashbrown.workspace = true
+diff --git a/crates/bald-layout-bin-merge-core/src/long_table.rs b/crates/bald-layout-bin-merge-core/src/long_table.rs
+index 1ed6430f..dd28fe82 100644
+--- a/crates/bald-layout-bin-merge-core/src/long_table.rs
++++ b/crates/bald-layout-bin-merge-core/src/long_table.rs
+@@ -1,6 +1,9 @@
+ //! Directly probed merge table with bounded occupancy and bucket prefetch.
+ use std::marker::PhantomData;
+ 
++mod slots;
++use slots::Slots;
++
+ #[derive(Clone, Copy)]
+ struct Slot {
+     pointer: *const u8,
+@@ -17,7 +20,7 @@ const EMPTY: Slot = Slot {
+ };
+ 
+ pub struct Table<'link> {
+-    slots: Vec<Slot>,
++    slots: Slots,
+     used: usize,
+     lifetime: PhantomData<&'link [u8]>,
+ }
+@@ -26,7 +29,7 @@ impl<'link> Table<'link> {
+     pub fn with_capacity(entries: usize) -> Self {
+         let buckets = entries.saturating_mul(2).max(16).next_power_of_two();
+         Self {
+-            slots: vec![EMPTY; buckets],
++            slots: Slots::new(buckets),
+             used: 0,
+             lifetime: PhantomData,
+         }
+@@ -104,13 +107,12 @@ impl<'link> Table<'link> {
+ 
+     #[cold]
+     fn grow(&mut self) {
+-        let mut slots = vec![
+-            EMPTY;
++        let mut slots = Slots::new(
+             self.slots
+                 .len()
+                 .checked_mul(2)
+-                .expect("merge table too large")
+-        ];
++                .expect("merge table too large"),
++        );
+         for slot in self.slots.iter().filter(|slot| !slot.pointer.is_null()) {
+             let mut index = slot.hash as usize & (slots.len() - 1);
+             while !slots[index].pointer.is_null() {

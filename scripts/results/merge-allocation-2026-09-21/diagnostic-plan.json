@@ -1,0 +1,15 @@
+{
+  "trigger": "First fixed matrix reports incumbent regressions in Blender release and Godot reused/fork",
+  "shared_inode": {
+    "rounds_per_case": 64,
+    "workloads": [
+      "blender-release",
+      "godot-debug"
+    ],
+    "fork": "both enabled",
+    "candidate": "083b81e2af62999309dfff3936620275fe6049504848dd72fad18c206b3530ab",
+    "control": "f4505e62c211c0e9306c85af2b24cd901dfe2917c0a0f2b3eba643cc4c1ee1b4",
+    "purpose": "Isolate binary change from persistent output-allocation differences; independent diagnostic, retain original failed matrix"
+  },
+  "next_step_if_regression_persists": "Refresh counters for changed merge-table probe distributions and measure separately; do not assume the PGO hypothesis is correct"
+}

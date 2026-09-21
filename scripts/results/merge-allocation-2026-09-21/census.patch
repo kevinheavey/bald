@@ -1,0 +1,17 @@
+diff --git a/crates/bald-layout-bin-merge-core/src/long_table.rs b/crates/bald-layout-bin-merge-core/src/long_table.rs
+index 1ed6430f..561fcfe2 100644
+--- a/crates/bald-layout-bin-merge-core/src/long_table.rs
++++ b/crates/bald-layout-bin-merge-core/src/long_table.rs
+@@ -122,6 +122,12 @@ impl<'link> Table<'link> {
+     }
+ }
+ 
++impl Drop for Table<'_> {
++    fn drop(&mut self) {
++        eprintln!("MERGE_TABLE {} {}", self.used, self.slots.len());
++    }
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::Table;

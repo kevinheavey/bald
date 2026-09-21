@@ -1,0 +1,47 @@
+diff --git a/crates/bald-layout-bin-merge-core/src/lib.rs b/crates/bald-layout-bin-merge-core/src/lib.rs
+index a766f25b..b629c415 100644
+--- a/crates/bald-layout-bin-merge-core/src/lib.rs
++++ b/crates/bald-layout-bin-merge-core/src/lib.rs
+@@ -1,5 +1,6 @@
+ //! Shared representations and hot loops for SHF_MERGE processing.
+ 
++pub mod cardinality;
+ pub mod long_table;
+ 
+ use core::mem::size_of;
+diff --git a/crates/bald-layout-bin-merge-dedup/src/lib.rs b/crates/bald-layout-bin-merge-dedup/src/lib.rs
+index dfb833ab..40b76ba0 100644
+--- a/crates/bald-layout-bin-merge-dedup/src/lib.rs
++++ b/crates/bald-layout-bin-merge-dedup/src/lib.rs
+@@ -1,6 +1,7 @@
+ //! SHF_MERGE prescanning and initial fragment deduplication.
+ 
+ use anyhow::Result;
++use bald_layout_bin_merge_core::cardinality::Cardinality;
+ use bald_layout_bin_merge_core::long_table::Table as LongTable;
+ use hashbrown::HashTable;
+ use rayon::prelude::*;
+@@ -393,9 +394,21 @@ fn dedup_frags<'link, const SHARDS: usize, const OFFSETS: usize>(
+                 .map(|&n| HashTable::with_capacity(if long_compare { 0 } else { n }))
+                 .collect();
+             let mut long_tables: Vec<_> = if long_compare {
+-                initial_table_capacity
++                // Estimate distinct content within each output name and shard.
++                // Repeated fragments should not inflate the reservation; a
++                // low estimate is safe because the exact table can grow.
++                let mut estimates = vec![Cardinality::default(); nnames];
++                for (si, &(scan, offsets)) in scanned.iter().enumerate() {
++                    if representatives[si].index() == si {
++                        let sketch = &mut estimates[sec_ni[si].index()];
++                        for fragment in &scan[offsets[sh] as usize..offsets[sh + 1] as usize] {
++                            sketch.insert(fragment.h);
++                        }
++                    }
++                }
++                estimates
+                     .iter()
+-                    .map(|&n| LongTable::with_capacity(n))
++                    .map(|e| LongTable::with_capacity(e.capacity()))
+                     .collect()
+             } else {
+                 Vec::new()

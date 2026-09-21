@@ -1,0 +1,37 @@
+{
+  "source_policy": "Estimate only on the existing long-table route with at least 32*1024*1024 representative fragments; preserve original 2x reservation",
+  "selection_basis": "24,606,988-fragment Godot did not benefit; 45,961,139-fragment Blender debug did. Threshold is empirical, not a universal crossover or held-out claim.",
+  "shared_incumbent_comparison": {
+    "rounds_per_cell": 36,
+    "cells": 8,
+    "workloads": [
+      "clang-release",
+      "blender-release",
+      "godot-debug",
+      "blender-debug"
+    ],
+    "fork_modes": [
+      "no-fork",
+      "fork"
+    ],
+    "control_sha256": "f4505e62c211c0e9306c85af2b24cd901dfe2917c0a0f2b3eba643cc4c1ee1b4"
+  },
+  "mold_matrix": {
+    "rounds_per_cell": 48,
+    "cells": 16,
+    "modes": [
+      "fresh",
+      "reuse"
+    ],
+    "fork_modes": [
+      "no-fork",
+      "fork"
+    ],
+    "control_sha256": "64581c73b3ac4c7417f431f6258f7f6bbac44f9e137468b43fa2bd17c51b97c6"
+  },
+  "sampling": "Fixed before either qualification run; no optional extensions or omitted cells",
+  "acceptance": "Original instruction gate passes; correctness passes; no clear incumbent regressions in shared-inode checks; all 16 Mold comparisons clear wins.",
+  "candidate_sha256": "0de2d15624dd2dfaf1ca542537bbae81b6f3b1c927948806a9dceedaaa564723",
+  "source_key": "43faea394d02dd43f997002ea09d6693b32922133aa782cd2d662834782e4613",
+  "profile_sha256": "754a3b0e4f1ee0a6073302462597c2713a04d9062cadc36ce9777b6538d9ac5a"
+}

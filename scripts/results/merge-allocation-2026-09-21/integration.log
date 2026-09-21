@@ -1,0 +1,415 @@
+   Compiling bald-pool-policy v0.1.0 (/root/projects/bald-large-cpp/crates/bald-pool-policy)
+   Compiling bald-output-bytes v0.1.0 (/root/projects/bald-large-cpp/crates/bald-output-bytes)
+   Compiling bald-pool-topology v0.1.0 (/root/projects/bald-large-cpp/crates/bald-pool-topology)
+   Compiling bald-pe-icf-types v0.1.0 (/root/projects/bald-large-cpp/crates/bald-pe-icf-types)
+   Compiling bald-output-populate v0.1.0 (/root/projects/bald-large-cpp/crates/bald-output-populate)
+   Compiling bald-bumpalloc v0.1.0 (/root/projects/bald-large-cpp/crates/bald-bumpalloc)
+   Compiling bald-macho-icf-types v0.1.0 (/root/projects/bald-large-cpp/crates/bald-macho-icf-types)
+   Compiling bald-wasm-binary v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-binary)
+   Compiling bald-input-elf32 v0.1.0 (/root/projects/bald-large-cpp/crates/bald-input-elf32)
+   Compiling bald-input-decompress v0.1.0 (/root/projects/bald-large-cpp/crates/bald-input-decompress)
+   Compiling bald-input-cache-types v0.1.0 (/root/projects/bald-large-cpp/crates/bald-input-cache-types)
+   Compiling bald-input-cache-format v0.1.0 (/root/projects/bald-large-cpp/crates/bald-input-cache-format)
+   Compiling bald-resolve-types v0.1.0 (/root/projects/bald-large-cpp/crates/bald-resolve-types)
+   Compiling bald-input-fingerprint v0.1.0 (/root/projects/bald-large-cpp/crates/bald-input-fingerprint)
+   Compiling bald-pe-write-plan v0.1.0 (/root/projects/bald-large-cpp/crates/bald-pe-write-plan)
+   Compiling bald-layout-bin-names v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-bin-names)
+   Compiling bald-layout-dyn-common v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-dyn-common)
+   Compiling bald-resolve-extract-types v0.1.0 (/root/projects/bald-large-cpp/crates/bald-resolve-extract-types)
+   Compiling bald-input-dedup v0.1.0 (/root/projects/bald-large-cpp/crates/bald-input-dedup)
+   Compiling bald-gc-edges v0.1.0 (/root/projects/bald-large-cpp/crates/bald-gc-edges)
+   Compiling bald-icf-types v0.1.0 (/root/projects/bald-large-cpp/crates/bald-icf-types)
+   Compiling bald-pe-extract-types v0.1.0 (/root/projects/bald-large-cpp/crates/bald-pe-extract-types)
+   Compiling bald-macho-load-types v0.1.0 (/root/projects/bald-large-cpp/crates/bald-macho-load-types)
+   Compiling bald-layout-bin-attrs v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-bin-attrs)
+   Compiling bald-pe-driver-directives v0.1.0 (/root/projects/bald-large-cpp/crates/bald-pe-driver-directives)
+   Compiling bald-macho-eh-prune v0.1.0 (/root/projects/bald-large-cpp/crates/bald-macho-eh-prune)
+   Compiling bald-elf-link-options v0.1.0 (/root/projects/bald-large-cpp/crates/bald-elf-link-options)
+   Compiling bald-layout-placement v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-placement)
+   Compiling bald-layout-script-types v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-script-types)
+   Compiling bald-pe-icf-candidates v0.1.0 (/root/projects/bald-large-cpp/crates/bald-pe-icf-candidates)
+   Compiling bald-pe-icf-refine v0.1.0 (/root/projects/bald-large-cpp/crates/bald-pe-icf-refine)
+   Compiling bald-macho-icf-refine v0.1.0 (/root/projects/bald-large-cpp/crates/bald-macho-icf-refine)
+   Compiling bald-macho-literal-fold v0.1.0 (/root/projects/bald-large-cpp/crates/bald-macho-literal-fold)
+   Compiling bald-macho-icf-candidates v0.1.0 (/root/projects/bald-large-cpp/crates/bald-macho-icf-candidates)
+   Compiling bald-output-binary v0.1.0 (/root/projects/bald-large-cpp/crates/bald-output-binary)
+   Compiling bald-elf-estimate v0.1.0 (/root/projects/bald-large-cpp/crates/bald-elf-estimate)
+   Compiling bald-output-io v0.1.0 (/root/projects/bald-large-cpp/crates/bald-output-io)
+   Compiling bald-pool v0.1.0 (/root/projects/bald-large-cpp/crates/bald-pool)
+   Compiling bald-input-scan v0.1.0 (/root/projects/bald-large-cpp/crates/bald-input-scan)
+   Compiling bald-input-cache-fingerprint v0.1.0 (/root/projects/bald-large-cpp/crates/bald-input-cache-fingerprint)
+   Compiling bald-layout-dyn-select v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-dyn-select)
+   Compiling bald-resolve-lazy-table v0.1.0 (/root/projects/bald-large-cpp/crates/bald-resolve-lazy-table)
+   Compiling bald-resolve-shards v0.1.0 (/root/projects/bald-large-cpp/crates/bald-resolve-shards)
+   Compiling bald-icf-candidates v0.1.0 (/root/projects/bald-large-cpp/crates/bald-icf-candidates)
+   Compiling bald-icf-refine v0.1.0 (/root/projects/bald-large-cpp/crates/bald-icf-refine)
+   Compiling bald-resolve-comdat v0.1.0 (/root/projects/bald-large-cpp/crates/bald-resolve-comdat)
+   Compiling bald-macho-rel v0.1.0 (/root/projects/bald-large-cpp/crates/bald-macho-rel)
+   Compiling bald-input-cache-state v0.1.0 (/root/projects/bald-large-cpp/crates/bald-input-cache-state)
+   Compiling bald-wasm-value-types v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-value-types)
+   Compiling bald-wasm-options v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-options)
+   Compiling bald-wasm-values v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-values)
+   Compiling bald-wasm-definitions v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-definitions)
+   Compiling bald-wasm-sections v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-sections)
+   Compiling bald-wasm-shared v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-shared)
+   Compiling bald-wasm-data-order v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-data-order)
+   Compiling bald-layout-types v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-types)
+   Compiling bald-layout-bin-script v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-bin-script)
+   Compiling bald-layout-script-state v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-script-state)
+   Compiling bald-layout-relax v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-relax)
+   Compiling bald-pe-section-plan v0.1.0 (/root/projects/bald-large-cpp/crates/bald-pe-section-plan)
+   Compiling bald-pe-section-gc v0.1.0 (/root/projects/bald-large-cpp/crates/bald-pe-section-gc)
+   Compiling bald-pe-write-reloc v0.1.0 (/root/projects/bald-large-cpp/crates/bald-pe-write-reloc)
+   Compiling bald-pe-write-headers v0.1.0 (/root/projects/bald-large-cpp/crates/bald-pe-write-headers)
+   Compiling bald-pe-write-debug v0.1.0 (/root/projects/bald-large-cpp/crates/bald-pe-write-debug)
+   Compiling bald-wasm-runtime v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-runtime)
+   Compiling bald-timing v0.1.0 (/root/projects/bald-large-cpp/crates/bald-timing)
+   Compiling bald-layout-bin-order v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-bin-order)
+   Compiling bald-elf-reports v0.1.0 (/root/projects/bald-large-cpp/crates/bald-elf-reports)
+   Compiling bald-pe-driver-types v0.1.0 (/root/projects/bald-large-cpp/crates/bald-pe-driver-types)
+   Compiling bald-elf-memory v0.1.0 (/root/projects/bald-large-cpp/crates/bald-elf-memory)
+   Compiling bald-elf-post v0.1.0 (/root/projects/bald-large-cpp/crates/bald-elf-post)
+   Compiling bald-reproduce v0.1.0 (/root/projects/bald-large-cpp/crates/bald-reproduce)
+   Compiling bald-input-load v0.1.0 (/root/projects/bald-large-cpp/crates/bald-input-load)
+   Compiling bald-wasm-lto v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-lto)
+   Compiling bald-pe-section-order v0.1.0 (/root/projects/bald-large-cpp/crates/bald-pe-section-order)
+   Compiling bald-pe-section-placement v0.1.0 (/root/projects/bald-large-cpp/crates/bald-pe-section-placement)
+   Compiling bald-pe-section-discovery v0.1.0 (/root/projects/bald-large-cpp/crates/bald-pe-section-discovery)
+   Compiling bald-wasm-rec-types v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-rec-types)
+   Compiling bald-wasm-const-expr v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-const-expr)
+   Compiling bald-wasm-instructions v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-instructions)
+   Compiling bald-input-cache-store v0.1.0 (/root/projects/bald-large-cpp/crates/bald-input-cache-store)
+   Compiling bald-wasm-archive v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-archive)
+   Compiling bald-input-cache-patch v0.1.0 (/root/projects/bald-large-cpp/crates/bald-input-cache-patch)
+   Compiling bald-pe-write-symbols v0.1.0 (/root/projects/bald-large-cpp/crates/bald-pe-write-symbols)
+   Compiling bald-input-probe v0.1.0 (/root/projects/bald-large-cpp/crates/bald-input-probe)
+   Compiling bald-layout-script-output v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-script-output)
+   Compiling bald-layout-script-order v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-script-order)
+   Compiling bald-macho-icf v0.1.0 (/root/projects/bald-large-cpp/crates/bald-macho-icf)
+   Compiling bald-pe-resources v0.1.0 (/root/projects/bald-large-cpp/crates/bald-pe-resources)
+   Compiling bald-wasm-args v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-args)
+   Compiling bald-reloc-scan v0.1.0 (/root/projects/bald-large-cpp/crates/bald-reloc-scan)
+   Compiling bald-output-apply-types v0.1.0 (/root/projects/bald-large-cpp/crates/bald-output-apply-types)
+   Compiling bald-layout-dyn-strings v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-dyn-strings)
+   Compiling bald-layout-assign-state v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-assign-state)
+   Compiling bald-layout-assign-symbols v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-assign-symbols)
+   Compiling bald-eh-frame v0.1.0 (/root/projects/bald-large-cpp/crates/bald-eh-frame)
+   Compiling bald-output-plt v0.1.0 (/root/projects/bald-large-cpp/crates/bald-output-plt)
+   Compiling bald-layout-segments v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-segments)
+   Compiling bald-layout-emit-relocs v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-emit-relocs)
+   Compiling bald-layout-assign-relocs v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-assign-relocs)
+   Compiling bald-output-dyn-symbols v0.1.0 (/root/projects/bald-large-cpp/crates/bald-output-dyn-symbols)
+   Compiling bald-output-code-fill v0.1.0 (/root/projects/bald-large-cpp/crates/bald-output-code-fill)
+   Compiling bald-wasm-type-check v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-type-check)
+   Compiling bald-route v0.1.0 (/root/projects/bald-large-cpp/crates/bald-route)
+   Compiling bald-output-dyn-meta v0.1.0 (/root/projects/bald-large-cpp/crates/bald-output-dyn-meta)
+   Compiling bald-icf v0.1.0 (/root/projects/bald-large-cpp/crates/bald-icf)
+   Compiling bald-resolve-run v0.1.0 (/root/projects/bald-large-cpp/crates/bald-resolve-run)
+   Compiling bald-pe-driver-paths v0.1.0 (/root/projects/bald-large-cpp/crates/bald-pe-driver-paths)
+   Compiling bald-macho-prepare v0.1.0 (/root/projects/bald-large-cpp/crates/bald-macho-prepare)
+   Compiling bald-layout-bin-chunks v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-bin-chunks)
+   Compiling bald-layout-script-walk v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-script-walk)
+   Compiling bald-layout-bin-ordering v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-bin-ordering)
+   Compiling bald-balanced-order v0.1.0 (/root/projects/bald-large-cpp/crates/bald-balanced-order)
+   Compiling bald-input-archive v0.1.0 (/root/projects/bald-large-cpp/crates/bald-input-archive)
+   Compiling bald-output-patch-validate v0.1.0 (/root/projects/bald-large-cpp/crates/bald-output-patch-validate)
+   Compiling bald-fast-relink-plan v0.1.0 (/root/projects/bald-large-cpp/crates/bald-fast-relink-plan)
+   Compiling bald-reloc-scan-x86-64 v0.1.0 (/root/projects/bald-large-cpp/crates/bald-reloc-scan-x86-64)
+   Compiling bald-wasm-types v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-types)
+   Compiling bald-layout-bin-merge-scan v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-bin-merge-scan)
+   Compiling bald-pe-icf-targets v0.1.0 (/root/projects/bald-large-cpp/crates/bald-pe-icf-targets)
+   Compiling bald-input-parse v0.1.0 (/root/projects/bald-large-cpp/crates/bald-input-parse)
+   Compiling bald-gc-pre v0.1.0 (/root/projects/bald-large-cpp/crates/bald-gc-pre)
+   Compiling bald-layout-dyn-info v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-dyn-info)
+   Compiling bald-fast-relink-cache v0.1.0 (/root/projects/bald-large-cpp/crates/bald-fast-relink-cache)
+   Compiling bald-fast-relink-commit v0.1.0 (/root/projects/bald-large-cpp/crates/bald-fast-relink-commit)
+   Compiling bald-pe-driver-lto v0.1.0 (/root/projects/bald-large-cpp/crates/bald-pe-driver-lto)
+   Compiling bald-layout-assign-finish v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-assign-finish)
+   Compiling bald-reloc v0.1.0 (/root/projects/bald-large-cpp/crates/bald-reloc)
+   Compiling bald-output-patch v0.1.0 (/root/projects/bald-large-cpp/crates/bald-output-patch)
+   Compiling bald-layout-script-pass v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-script-pass)
+   Compiling bald-layout-assign-values v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-assign-values)
+   Compiling bald-output-dyn-tables v0.1.0 (/root/projects/bald-large-cpp/crates/bald-output-dyn-tables)
+   Compiling bald-wasm-object v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-object)
+   Compiling bald-wasm-dso v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-dso)
+   Compiling bald-macho-driver-archive v0.1.0 (/root/projects/bald-large-cpp/crates/bald-macho-driver-archive)
+   Compiling bald-pe-section-icf v0.1.0 (/root/projects/bald-large-cpp/crates/bald-pe-section-icf)
+   Compiling bald-output-apply-eh v0.1.0 (/root/projects/bald-large-cpp/crates/bald-output-apply-eh)
+   Compiling bald-input v0.1.0 (/root/projects/bald-large-cpp/crates/bald-input)
+   Compiling bald-output-apply-riscv64 v0.1.0 (/root/projects/bald-large-cpp/crates/bald-output-apply-riscv64)
+   Compiling bald-output-apply-x86-64 v0.1.0 (/root/projects/bald-large-cpp/crates/bald-output-apply-x86-64)
+   Compiling bald-layout-dyn-scan v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-dyn-scan)
+   Compiling bald-wasm-code-relocs v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-code-relocs)
+   Compiling bald-wasm-input-relocs v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-input-relocs)
+   Compiling bald-wasm-metadata v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-metadata)
+   Compiling bald-wasm-resolution v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-resolution)
+   Compiling bald-wasm-compress v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-compress)
+   Compiling bald-layout-bin-classify v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-bin-classify)
+   Compiling bald-wasm-tables v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-tables)
+   Compiling bald-pe-write-sections v0.1.0 (/root/projects/bald-large-cpp/crates/bald-pe-write-sections)
+   Compiling bald-wasm-segments v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-segments)
+   Compiling bald-wasm-variants v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-variants)
+   Compiling bald-wasm-parse v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-parse)
+   Compiling bald-pe-write-prepare v0.1.0 (/root/projects/bald-large-cpp/crates/bald-pe-write-prepare)
+   Compiling bald-output-apply v0.1.0 (/root/projects/bald-large-cpp/crates/bald-output-apply)
+   Compiling bald-input-materialize v0.1.0 (/root/projects/bald-large-cpp/crates/bald-input-materialize)
+   Compiling bald-layout-bin-merge-dedup v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-bin-merge-dedup)
+   Compiling bald-elf-driver-inputs v0.1.0 (/root/projects/bald-large-cpp/crates/bald-elf-driver-inputs)
+   Compiling bald-layout-dyn-inputs v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-dyn-inputs)
+   Compiling bald-wasm-dwarf v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-dwarf)
+   Compiling bald-fast-relink-probe v0.1.0 (/root/projects/bald-large-cpp/crates/bald-fast-relink-probe)
+   Compiling bald-fast-relink v0.1.0 (/root/projects/bald-large-cpp/crates/bald-fast-relink)
+   Compiling bald-wasm-strings v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-strings)
+   Compiling bald-wasm-partial-types v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-partial-types)
+   Compiling bald-output-content-tables v0.1.0 (/root/projects/bald-large-cpp/crates/bald-output-content-tables)
+   Compiling bald-branch-chain v0.1.0 (/root/projects/bald-large-cpp/crates/bald-branch-chain)
+   Compiling bald-wasm-output v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-output)
+   Compiling bald-output-build v0.1.0 (/root/projects/bald-large-cpp/crates/bald-output-build)
+   Compiling bald-wasm-partial-patch v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-partial-patch)
+   Compiling bald-pe-image-layout v0.1.0 (/root/projects/bald-large-cpp/crates/bald-pe-image-layout)
+   Compiling bald-pe-extract-traverse v0.1.0 (/root/projects/bald-large-cpp/crates/bald-pe-extract-traverse)
+   Compiling bald-pe-extract-load v0.1.0 (/root/projects/bald-large-cpp/crates/bald-pe-extract-load)
+   Compiling bald-resolve-extract v0.1.0 (/root/projects/bald-large-cpp/crates/bald-resolve-extract)
+   Compiling bald-layout-dyn v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-dyn)
+   Compiling bald-output-tail v0.1.0 (/root/projects/bald-large-cpp/crates/bald-output-tail)
+   Compiling bald-wasm-features v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-features)
+   Compiling bald-wasm-reports v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-reports)
+   Compiling bald-layout-bin-types v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-bin-types)
+   Compiling bald-wasm-wrap v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-wrap)
+   Compiling bald-wasm-patch v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-patch)
+   Compiling bald-layout-bin-merge-finish v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-bin-merge-finish)
+   Compiling bald-bb-jumps v0.1.0 (/root/projects/bald-large-cpp/crates/bald-bb-jumps)
+   Compiling bald-layout-bin-core v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-bin-core)
+   Compiling bald-output-rel-plan v0.1.0 (/root/projects/bald-large-cpp/crates/bald-output-rel-plan)
+   Compiling bald-layout-veneer v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-veneer)
+   Compiling bald-wasm-function-names v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-function-names)
+   Compiling bald-layout-assign-sections v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-assign-sections)
+   Compiling bald-output-synthetic v0.1.0 (/root/projects/bald-large-cpp/crates/bald-output-synthetic)
+   Compiling bald-wasm-inputs v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-inputs)
+   Compiling bald-wasm-image-patch v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-image-patch)
+   Compiling bald-output-prepare v0.1.0 (/root/projects/bald-large-cpp/crates/bald-output-prepare)
+   Compiling bald-wasm-reachability v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-reachability)
+   Compiling bald-wasm-emit v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-emit)
+   Compiling bald-pe-image-metadata v0.1.0 (/root/projects/bald-large-cpp/crates/bald-pe-image-metadata)
+   Compiling bald-pe-image-relocations v0.1.0 (/root/projects/bald-large-cpp/crates/bald-pe-image-relocations)
+   Compiling bald-output-content v0.1.0 (/root/projects/bald-large-cpp/crates/bald-output-content)
+   Compiling bald-gc-why-live v0.1.0 (/root/projects/bald-large-cpp/crates/bald-gc-why-live)
+   Compiling bald-gc-mark v0.1.0 (/root/projects/bald-large-cpp/crates/bald-gc-mark)
+   Compiling bald-link-lto v0.1.0 (/root/projects/bald-large-cpp/crates/bald-link-lto)
+   Compiling bald-output-dyn v0.1.0 (/root/projects/bald-large-cpp/crates/bald-output-dyn)
+   Compiling bald-layout-assign v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-assign)
+   Compiling bald-macho-driver-paths v0.1.0 (/root/projects/bald-large-cpp/crates/bald-macho-driver-paths)
+   Compiling bald-output-rel v0.1.0 (/root/projects/bald-large-cpp/crates/bald-output-rel)
+   Compiling bald-wasm-image-sections v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-image-sections)
+   Compiling bald-layout-bin v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-bin)
+   Compiling bald-wasm-select v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-select)
+   Compiling bald-wasm-memory-types v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-memory-types)
+   Compiling bald-pe-incremental-debug v0.1.0 (/root/projects/bald-large-cpp/crates/bald-pe-incremental-debug)
+   Compiling bald-wasm-gc-types v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-gc-types)
+   Compiling bald-wasm-memory-values v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-memory-values)
+   Compiling bald-macho-driver-lto v0.1.0 (/root/projects/bald-large-cpp/crates/bald-macho-driver-lto)
+   Compiling bald-output v0.1.0 (/root/projects/bald-large-cpp/crates/bald-output)
+   Compiling bald-elf-finish-resolution v0.1.0 (/root/projects/bald-large-cpp/crates/bald-elf-finish-resolution)
+   Compiling bald-wasm-partial-emit v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-partial-emit)
+   Compiling bald-wasm-image-code v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-image-code)
+   Compiling bald-wasm-image-layout v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-image-layout)
+   Compiling bald-elf-driver-state v0.1.0 (/root/projects/bald-large-cpp/crates/bald-elf-driver-state)
+   Compiling bald-wasm-archive-index v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-archive-index)
+   Compiling bald-wasm-finish v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-finish)
+   Compiling bald-elf-archive-prepare v0.1.0 (/root/projects/bald-large-cpp/crates/bald-elf-archive-prepare)
+   Compiling bald-layout v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout)
+   Compiling bald-wasm-archive-prefetch v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-archive-prefetch)
+   Compiling bald-wasm-memory-layout v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-memory-layout)
+   Compiling bald-wasm-gc-walk v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-gc-walk)
+   Compiling bald-wasm-gc-roots v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-gc-roots)
+   Compiling bald-pe-incremental v0.1.0 (/root/projects/bald-large-cpp/crates/bald-pe-incremental)
+   Compiling bald-wasm-archive-lto v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-archive-lto)
+   Compiling bald-pe-driver-extract v0.1.0 (/root/projects/bald-large-cpp/crates/bald-pe-driver-extract)
+   Compiling bald-wasm-partial-plan v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-partial-plan)
+   Compiling bald-elf-diagnostics v0.1.0 (/root/projects/bald-large-cpp/crates/bald-elf-diagnostics)
+   Compiling bald-wasm-image-prefix v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-image-prefix)
+   Compiling bald-input-format v0.1.0 (/root/projects/bald-large-cpp/crates/bald-input-format)
+   Compiling bald-elf-prepare v0.1.0 (/root/projects/bald-large-cpp/crates/bald-elf-prepare)
+   Compiling bald-wasm-imports v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-imports)
+   Compiling bald-macho-driver-load v0.1.0 (/root/projects/bald-large-cpp/crates/bald-macho-driver-load)
+   Compiling bald-wasm-load v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-load)
+   Compiling bald-macho-link v0.1.0 (/root/projects/bald-large-cpp/crates/bald-macho-link)
+   Compiling bald-pe-driver-load v0.1.0 (/root/projects/bald-large-cpp/crates/bald-pe-driver-load)
+   Compiling bald-elf-finish v0.1.0 (/root/projects/bald-large-cpp/crates/bald-elf-finish)
+   Compiling bald-wasm-image v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-image)
+   Compiling bald-wasm-memory v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-memory)
+   Compiling bald-wasm-archive-resolve v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-archive-resolve)
+   Compiling bald-pe-write-link v0.1.0 (/root/projects/bald-large-cpp/crates/bald-pe-write-link)
+   Compiling bald-pe-driver-relink v0.1.0 (/root/projects/bald-large-cpp/crates/bald-pe-driver-relink)
+   Compiling bald-wasm-partial v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-partial)
+   Compiling bald-wasm-gc v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm-gc)
+   Compiling bald-macho-driver-dylibs v0.1.0 (/root/projects/bald-large-cpp/crates/bald-macho-driver-dylibs)
+   Compiling bald-elf-driver v0.1.0 (/root/projects/bald-large-cpp/crates/bald-elf-driver)
+   Compiling bald-pe-driver-finish v0.1.0 (/root/projects/bald-large-cpp/crates/bald-pe-driver-finish)
+   Compiling bald-macho-driver v0.1.0 (/root/projects/bald-large-cpp/crates/bald-macho-driver)
+   Compiling bald-wasm v0.1.0 (/root/projects/bald-large-cpp/crates/bald-wasm)
+   Compiling bald-pe-driver v0.1.0 (/root/projects/bald-large-cpp/crates/bald-pe-driver)
+   Compiling bald v0.1.0 (/root/projects/bald-large-cpp/crates/bald)
+    Finished `ci-test` profile [optimized + debuginfo] target(s) in 6.33s
+     Running tests/elf/branch_chain.rs (/dev/shm/bald-large-cpp-target/ci-test/deps/elf_branch_chain-c2e9170452e2fb7c)
+
+running 8 tests
+test basic_blocks_do_not_fall_through_script_data ... ok
+test changing_a_trampoline_opcode_invalidates_warm_rewrites ... ok
+test empty_folded_jump_blocks_keep_aliases_and_converge ... ok
+test shared_branch_chains_keep_interposable_calls_on_the_plt ... ok
+test compiler_basic_blocks_preserve_exception_unwinding ... ok
+test basic_block_fallthrough_deletes_jumps_and_inverts_conditions ... ok
+test branch_chains_across_files_are_identical_at_one_and_many_workers ... ok
+test branch_chains_preserve_addresses_and_collapse_without_a_depth_limit ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.33s
+
+     Running tests/elf/fast_relink.rs (/dev/shm/bald-large-cpp-target/ci-test/deps/elf_fast_relink-d13ba84c4fdb3ffd)
+
+running 21 tests
+test fast_relink_null_and_touch ... ok
+test fast_relink_follows_positional_input_renames ... ok
+test fast_relink_patch_matches_scratch_link ... ok
+test concurrent_identical_links_stay_correct ... ok
+test executable_auto_exports_definitions_a_dso_touches ... ok
+test fast_relink_shape_drift_falls_back_to_full ... ok
+test aarch64_incremental_same_size_relocation_window_patches ... ok
+test aarch64_incremental_moved_instruction_relocation_falls_back ... ok
+test aarch64_incremental_drift_patches_and_matches_scratch ... ok
+test incremental_mode_layout_is_deterministic_and_runs ... ok
+test incremental_c_eh_frame_edit_patches ... ok
+test incremental_c_function_edit_patches ... ok
+test corrupted_cache_never_changes_output ... ok
+test full_relink_overwrites_poisoned_tail_padding ... ok
+test incremental_size_drift_patches_in_place ... ok
+test tampered_output_recovers_byte_identical ... ok
+test lto_relink_never_takes_the_null_path ... ok
+test output_identical_across_thread_counts ... ok
+test fast_relink_patches_more_than_eight_files ... ok
+test more_than_64k_sections_links_and_runs ... ok
+test incremental_shared_lib_exported_edit_patches ... ok
+
+test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.89s
+
+     Running tests/elf/gc_inputs.rs (/dev/shm/bald-large-cpp-target/ci-test/deps/elf_gc_inputs-8d16d093897051c1)
+
+running 17 tests
+test cyclic_response_files_are_rejected_without_crashing ... ok
+test gc_sections_collects_fixed_size_merge_constants ... ok
+test gc_sections_collects_individual_merge_fragments ... ok
+test huge_section_size_is_rejected_without_crashing ... ok
+test gc_sections_drops_unused_code ... ok
+test gc_sections_glibc_static_still_runs ... ok
+test dynamic_link_against_libc_so ... ok
+test nested_response_files_honor_mid_token_escapes ... ok
+test elf_version_graph_contract_violations_are_rejected ... ok
+test response_files_honor_mid_token_quotes_and_gnu_whitespace ... ok
+test merge_gc_preserves_named_roots_and_deduplicates_dense_and_sparse_strings ... ok
+test export_dynamic_dlopen_callback ... ok
+test elf_table_contract_violations_are_rejected ... ok
+test dynamic_nopie_cxx_exceptions ... ok
+test malformed_shared_object_is_rejected_without_crashing ... ok
+test rodata_gets_its_own_readonly_segment_after_text ... ok
+test malformed_objects_are_rejected_without_crashing ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.59s
+
+     Running tests/elf/hash_lto_debug.rs (/dev/shm/bald-large-cpp-target/ci-test/deps/elf_hash_lto_debug-bf89d24718720615)
+
+running 25 tests
+test gnu_property_dropped_when_an_input_lacks_it ... ok
+test debug_info_in_pie_binaries ... ok
+test gnu_hash_present_and_lookups_work ... ok
+test debug_sections_reach_the_output_and_addr2line_works ... ok
+test compressed_debug_sections_are_decompressed ... ok
+test fat_lto_objects_link_via_their_machine_code ... ok
+test lto_input_without_plugin_errors_clearly ... ok
+test output_is_valid_per_readelf ... ok
+test gnu_property_notes_merge_with_and_semantics ... ok
+test build_id_note ... ok
+test build_id_styles_control_length_and_value ... ok
+test hash_style_controls_sections_tags_and_loader_lookup ... ok
+test start_stop_encapsulation_symbols ... ok
+test start_stop_sections_survive_gc ... ok
+test shared_library_dlopened ... ok
+test shared_library_built_by_bald ... ok
+test strip_debug_keeps_symtab_drops_dwarf ... ok
+test slim_lto_object_links_via_autodetected_plugin ... ok
+test start_stop_undefined_when_no_such_section ... ok
+test unsupported_debug_relocation_is_rejected_during_output ... ok
+test tlsdesc_relaxed_to_local_exec ... ok
+test tlsdesc_import_relaxed_to_initial_exec ... ok
+test relro_segment_and_bind_now ... ok
+test shared_library_cxx_exceptions_built_by_bald ... ok
+test lazy_lto_archive_members_follow_symbol_reachability ... ok
+
+test result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.39s
+
+     Running tests/elf/shared/mod.rs (/dev/shm/bald-large-cpp-target/ci-test/deps/elf_shared-7e322ed9f449a178)
+
+running 33 tests
+test corpus_exports::export_dynamic_gc_keeps_unreferenced_tls_and_function ... ok
+test exports::bsymbolic_binds_intra_library_references_directly ... ok
+test exports::shared_gc_keeps_exported_definitions_live ... ok
+test exports::bsymbolic_functions_binds_only_functions ... ok
+test corpus_exports::archive_before_dso_keeps_its_implementation ... ok
+test corpus_exports::lto_definition_is_not_preempted_by_unselected_native_archive ... ok
+test clang_lto::clang_raw_bitcode_lto_links_and_inlines ... ok
+test lto_resolution::lto_weak_definition_satisfies_ir_references ... ok
+test lto_resolution::lto_and_regular_objects_mix ... ok
+test options::custom_init_symbol_sets_dt_init ... ok
+test exports::shared_library_exports_are_interposable ... ok
+test lto_resolution::lto_archive_member_dead_code_is_stripped ... ok
+test options::map_file_lists_sections_and_symbols ... ok
+test options::bstatic_bdynamic_selects_archive_vs_shared ... ok
+test options::max_page_size_sets_segment_alignment ... ok
+test options::z_defs_rejects_undefined_in_shared_libraries ... ok
+test options::exclude_libs_hides_archive_symbols_from_exports ... ok
+test clang_lto::clang_lto_claims_zero_symbol_bitcode ... ok
+test options::gc_version_script_keeps_exports_and_references_but_drops_local_dead_code ... ok
+test options::dash_u_forces_archive_extraction_and_errors_when_unsatisfied ... ok
+test relocatable::relocatable_link_merges_objects ... ok
+test provider_audit::repeated_dso_imports_keep_each_error_origin_and_accept_late_providers ... ok
+test relocatable::relocatable_link_via_bald_final_link ... ok
+test plugin_lto::lto_link_via_plugin_optimizes_and_runs ... ok
+test relocatable::static_pie_executable ... ok
+test plugin_lto::relocatable_lto_with_the_llvm_plugin ... ok
+test plugin_lto::relocatable_lto_preserves_ir_for_the_final_link ... ok
+test tls::tls_inside_bald_built_shared_library ... ok
+test tls::dlopened_library_with_dynamic_tls ... ok
+test tls::tlsdesc_in_shared_library_stays_dynamic ... ok
+test relocatable::relocatable_link_preserves_comdat_groups ... ok
+test parallel_symbols::large_dynamic_tables_preserve_bytes_and_runtime_across_threads ... ok
+test clang_lto::hidden_and_localized_lto_definitions_can_specialize ... ok
+
+test result: ok. 33 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.60s
+
+     Running tests/elf/symbols_versions.rs (/dev/shm/bald-large-cpp-target/ci-test/deps/elf_symbols_versions-9ba186a72c460803)
+
+running 22 tests
+test allow_multiple_definition ... ok
+test defsym_injects_absolute_symbol ... ok
+test dso_without_soname_keeps_exact_input_path ... ok
+test dynamic_link_against_own_shared_library ... ok
+test defsym_aliases_one_symbol_to_another ... ok
+test dynamic_tags_match_gnu_for_relacount_flags_and_debug ... ok
+test copy_aliases_stay_with_their_provider_across_many_imports ... ok
+test nondefault_dso_symbol_does_not_satisfy_unversioned_archive_reference ... ok
+test repeated_large_lazy_members_keep_cycles_but_whole_archive_stays_eager ... ok
+test relocatable_debug_info_follows_the_surviving_comdat_copy ... ok
+test referenced_weak_undefined_symbols_stay_bindable ... ok
+test lto_keeps_defsym_targets_and_excluded_archive_symbols ... ok
+test version_script_extern_cpp_matches_demangled_exports ... ok
+test version_script_filters_and_versions_exports ... ok
+test whole_archive_forces_unreferenced_members ... ok
+test merge_section_with_relocations_not_merged ... ok
+test versioned_copy_relocation_keeps_provider_version ... ok
+test wrap_real_reference_extracts_archive_member ... ok
+test wrap_redirects_undefined_references ... ok
+test copy_assignment_at_bulk_boundary ... ok
+test rpath_and_cross_dso_exceptions ... ok
+test dynamic_list_and_export_dynamic_symbol_are_different_options ... ok
+
+test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.48s
+

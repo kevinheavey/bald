@@ -1,0 +1,56 @@
+diff --git a/crates/bald-layout-bin-merge-core/src/lib.rs b/crates/bald-layout-bin-merge-core/src/lib.rs
+index a766f25b..b629c415 100644
+--- a/crates/bald-layout-bin-merge-core/src/lib.rs
++++ b/crates/bald-layout-bin-merge-core/src/lib.rs
+@@ -1,5 +1,6 @@
+ //! Shared representations and hot loops for SHF_MERGE processing.
+ 
++pub mod cardinality;
+ pub mod long_table;
+ 
+ use core::mem::size_of;
+diff --git a/crates/bald-layout-bin-merge-core/src/long_table.rs b/crates/bald-layout-bin-merge-core/src/long_table.rs
+index 1ed6430f..df37145d 100644
+--- a/crates/bald-layout-bin-merge-core/src/long_table.rs
++++ b/crates/bald-layout-bin-merge-core/src/long_table.rs
+@@ -24,7 +24,10 @@ pub struct Table<'link> {
+ 
+ impl<'link> Table<'link> {
+     pub fn with_capacity(entries: usize) -> Self {
+-        let buckets = entries.saturating_mul(2).max(16).next_power_of_two();
++        let buckets = entries
++            .saturating_add(entries / 2)
++            .max(16)
++            .next_power_of_two();
+         Self {
+             slots: vec![EMPTY; buckets],
+             used: 0,
+diff --git a/crates/bald-layout-bin-merge-dedup/src/lib.rs b/crates/bald-layout-bin-merge-dedup/src/lib.rs
+index dfb833ab..e345b324 100644
+--- a/crates/bald-layout-bin-merge-dedup/src/lib.rs
++++ b/crates/bald-layout-bin-merge-dedup/src/lib.rs
+@@ -392,8 +392,23 @@ fn dedup_frags<'link, const SHARDS: usize, const OFFSETS: usize>(
+                 .iter()
+                 .map(|&n| HashTable::with_capacity(if long_compare { 0 } else { n }))
+                 .collect();
++            let distinct_capacity = if long_compare {
++                let mut estimates =
++                    vec![bald_layout_bin_merge_core::cardinality::Cardinality::default(); nnames];
++                for (si, &(scan, offsets)) in scanned.iter().enumerate() {
++                    if representatives[si].index() == si {
++                        let sketch = &mut estimates[sec_ni[si].index()];
++                        for fragment in &scan[offsets[sh] as usize..offsets[sh + 1] as usize] {
++                            sketch.insert(fragment.h);
++                        }
++                    }
++                }
++                estimates.iter().map(|e| e.capacity()).collect::<Vec<_>>()
++            } else {
++                Vec::new()
++            };
+             let mut long_tables: Vec<_> = if long_compare {
+-                initial_table_capacity
++                distinct_capacity
+                     .iter()
+                     .map(|&n| LongTable::with_capacity(n))
+                     .collect()

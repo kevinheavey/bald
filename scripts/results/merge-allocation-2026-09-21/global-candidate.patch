@@ -1,0 +1,98 @@
+diff --git a/crates/bald-layout-bin-merge-core/src/lib.rs b/crates/bald-layout-bin-merge-core/src/lib.rs
+index a766f25b..b629c415 100644
+--- a/crates/bald-layout-bin-merge-core/src/lib.rs
++++ b/crates/bald-layout-bin-merge-core/src/lib.rs
+@@ -1,5 +1,6 @@
+ //! Shared representations and hot loops for SHF_MERGE processing.
+ 
++pub mod cardinality;
+ pub mod long_table;
+ 
+ use core::mem::size_of;
+diff --git a/crates/bald-layout-bin-merge-dedup/src/lib.rs b/crates/bald-layout-bin-merge-dedup/src/lib.rs
+index dfb833ab..d179c9aa 100644
+--- a/crates/bald-layout-bin-merge-dedup/src/lib.rs
++++ b/crates/bald-layout-bin-merge-dedup/src/lib.rs
+@@ -1,6 +1,7 @@
+ //! SHF_MERGE prescanning and initial fragment deduplication.
+ 
+ use anyhow::Result;
++use bald_layout_bin_merge_core::cardinality::Cardinality;
+ use bald_layout_bin_merge_core::long_table::Table as LongTable;
+ use hashbrown::HashTable;
+ use rayon::prelude::*;
+@@ -363,16 +364,20 @@ fn dedup_frags<'link, const SHARDS: usize, const OFFSETS: usize>(
+     #[cfg(not(target_arch = "x86_64"))]
+     let long_compare = false;
+     let compact_merge_radix = long_compare;
+-    let initial_table_capacity: Vec<usize> = representative_frags_by_name
+-        .iter()
+-        .map(|&n| {
+-            if unique_heavy {
+-                n.saturating_mul(3) / (4 * SHARDS)
+-            } else {
+-                n.saturating_mul(3) / (10 * SHARDS)
+-            }
+-        })
+-        .collect();
++    let initial_table_capacity: Vec<usize> = if long_compare {
++        distinct_capacities::<SHARDS, OFFSETS>(&scanned, &representatives, &sec_ni, nnames)
++    } else {
++        representative_frags_by_name
++            .iter()
++            .map(|&n| {
++                if unique_heavy {
++                    n.saturating_mul(3) / (4 * SHARDS)
++                } else {
++                    n.saturating_mul(3) / (10 * SHARDS)
++                }
++            })
++            .collect()
++    };
+     // Every content shard walks the same merge-input list. Resolve each
+     // section's immutable byte view once here instead of making as many as
+     // SHARDS calls through `section_bytes` for a section whose fragments are
+@@ -480,3 +485,43 @@ fn dedup_frags<'link, const SHARDS: usize, const OFFSETS: usize>(
+         compact_merge_radix,
+     })
+ }
++
++/// Walk whole sections sequentially within each parallel task, rather than
++/// having every shard revisit the section list and its small fragment slices.
++/// Hash partitioning distributes distinct contents across shards; estimates
++/// only reserve storage, and each exact table can still grow independently.
++#[inline(never)]
++fn distinct_capacities<const SHARDS: usize, const OFFSETS: usize>(
++    scanned: &[ScanSec<'_, OFFSETS>],
++    representatives: &[MergeInputId],
++    sec_ni: &[MergeNameId],
++    nnames: usize,
++) -> Vec<usize> {
++    let estimates = scanned
++        .par_iter()
++        .enumerate()
++        .filter(|&(si, _)| representatives[si].index() == si)
++        .fold(
++            || vec![Cardinality::default(); nnames],
++            |mut estimates, (si, &(scan, _))| {
++                let sketch = &mut estimates[sec_ni[si].index()];
++                for fragment in scan {
++                    sketch.insert(fragment.h);
++                }
++                estimates
++            },
++        )
++        .reduce(
++            || vec![Cardinality::default(); nnames],
++            |mut a, b| {
++                for (left, right) in a.iter_mut().zip(&b) {
++                    left.merge(right);
++                }
++                a
++            },
++        );
++    estimates
++        .iter()
++        .map(|e| e.capacity().div_ceil(SHARDS))
++        .collect()
++}

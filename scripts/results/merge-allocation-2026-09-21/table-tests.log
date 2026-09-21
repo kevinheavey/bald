@@ -1,0 +1,18 @@
+   Compiling bald-layout-bin-merge-core v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-bin-merge-core)
+    Finished `ci-test` profile [optimized + debuginfo] target(s) in 0.37s
+     Running unittests src/lib.rs (/dev/shm/bald-large-cpp-target/ci-test/deps/bald_layout_bin_merge_core-b981dee5d2b3f91b)
+
+running 4 tests
+test long_table::tests::hash_collisions_growth_and_empty_fragments_preserve_exact_identity ... ok
+test long_table::tests::stronger_alignment_does_not_reuse_an_unaligned_fragment ... ok
+test cardinality::tests::duplicates_and_distinct_streams ... ok
+test cardinality::tests::shard_conditioned_hashes_keep_useful_estimates ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+   Doc-tests bald_layout_bin_merge_core
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

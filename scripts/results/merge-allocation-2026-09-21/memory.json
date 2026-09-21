@@ -1,0 +1,194 @@
+{
+  "diagnostic_only": true,
+  "mode": "reused output, no-fork for full process accounting",
+  "binaries": {
+    "base": {
+      "path": "/tmp/bald-cpp-candidates/godot-direct-pgo",
+      "sha256": "f4505e62c211c0e9306c85af2b24cd901dfe2917c0a0f2b3eba643cc4c1ee1b4"
+    },
+    "candidate": {
+      "path": "/tmp/bald-cpp-candidates/merge-final-pgo",
+      "sha256": "083b81e2af62999309dfff3936620275fe6049504848dd72fad18c206b3530ab"
+    }
+  },
+  "workloads": [
+    {
+      "workload": "godot-debug",
+      "commands": {
+        "base": [
+          "/tmp/bald-cpp-candidates/godot-direct-pgo",
+          "@rsp",
+          "--no-fork",
+          "-o",
+          "/tmp/bald-godot-memory-xqtvn8_x/base.out"
+        ],
+        "candidate": [
+          "/tmp/bald-cpp-candidates/merge-final-pgo",
+          "@rsp",
+          "--no-fork",
+          "-o",
+          "/tmp/bald-godot-memory-xqtvn8_x/candidate.out"
+        ]
+      },
+      "samples": [
+        {
+          "round": 0,
+          "arm": "base",
+          "peak_rss_kib": 8067080.0,
+          "user_s": 4.27,
+          "system_s": 3.52,
+          "wall_s_diagnostic_only": 0.5
+        },
+        {
+          "round": 0,
+          "arm": "candidate",
+          "peak_rss_kib": 7750364.0,
+          "user_s": 4.25,
+          "system_s": 3.67,
+          "wall_s_diagnostic_only": 0.49
+        },
+        {
+          "round": 1,
+          "arm": "candidate",
+          "peak_rss_kib": 7710440.0,
+          "user_s": 4.38,
+          "system_s": 3.8,
+          "wall_s_diagnostic_only": 0.51
+        },
+        {
+          "round": 1,
+          "arm": "base",
+          "peak_rss_kib": 7998124.0,
+          "user_s": 4.21,
+          "system_s": 3.66,
+          "wall_s_diagnostic_only": 0.52
+        },
+        {
+          "round": 2,
+          "arm": "candidate",
+          "peak_rss_kib": 7985656.0,
+          "user_s": 4.34,
+          "system_s": 3.59,
+          "wall_s_diagnostic_only": 0.5
+        },
+        {
+          "round": 2,
+          "arm": "base",
+          "peak_rss_kib": 8012288.0,
+          "user_s": 4.22,
+          "system_s": 3.63,
+          "wall_s_diagnostic_only": 0.5
+        },
+        {
+          "round": 3,
+          "arm": "base",
+          "peak_rss_kib": 8260284.0,
+          "user_s": 4.11,
+          "system_s": 3.52,
+          "wall_s_diagnostic_only": 0.5
+        },
+        {
+          "round": 3,
+          "arm": "candidate",
+          "peak_rss_kib": 7973564.0,
+          "user_s": 4.26,
+          "system_s": 3.54,
+          "wall_s_diagnostic_only": 0.49
+        }
+      ],
+      "median_peak_rss_kib": {
+        "base": 8039684.0,
+        "candidate": 7861964.0
+      }
+    },
+    {
+      "workload": "blender-debug",
+      "commands": {
+        "base": [
+          "/tmp/bald-cpp-candidates/godot-direct-pgo",
+          "@rsp",
+          "--no-fork",
+          "-o",
+          "/tmp/bald-godot-memory-xqtvn8_x/base.out"
+        ],
+        "candidate": [
+          "/tmp/bald-cpp-candidates/merge-final-pgo",
+          "@rsp",
+          "--no-fork",
+          "-o",
+          "/tmp/bald-godot-memory-xqtvn8_x/candidate.out"
+        ]
+      },
+      "samples": [
+        {
+          "round": 0,
+          "arm": "base",
+          "peak_rss_kib": 15486348.0,
+          "user_s": 8.73,
+          "system_s": 9.63,
+          "wall_s_diagnostic_only": 1.06
+        },
+        {
+          "round": 0,
+          "arm": "candidate",
+          "peak_rss_kib": 14914456.0,
+          "user_s": 8.57,
+          "system_s": 9.3,
+          "wall_s_diagnostic_only": 0.99
+        },
+        {
+          "round": 1,
+          "arm": "base",
+          "peak_rss_kib": 15405820.0,
+          "user_s": 8.04,
+          "system_s": 9.8,
+          "wall_s_diagnostic_only": 1.07
+        },
+        {
+          "round": 1,
+          "arm": "candidate",
+          "peak_rss_kib": 14904872.0,
+          "user_s": 8.81,
+          "system_s": 9.43,
+          "wall_s_diagnostic_only": 1.04
+        },
+        {
+          "round": 2,
+          "arm": "candidate",
+          "peak_rss_kib": 14874900.0,
+          "user_s": 8.42,
+          "system_s": 9.36,
+          "wall_s_diagnostic_only": 1.0
+        },
+        {
+          "round": 2,
+          "arm": "base",
+          "peak_rss_kib": 15438992.0,
+          "user_s": 8.38,
+          "system_s": 9.04,
+          "wall_s_diagnostic_only": 1.05
+        },
+        {
+          "round": 3,
+          "arm": "candidate",
+          "peak_rss_kib": 14847752.0,
+          "user_s": 8.85,
+          "system_s": 11.25,
+          "wall_s_diagnostic_only": 1.09
+        },
+        {
+          "round": 3,
+          "arm": "base",
+          "peak_rss_kib": 15371724.0,
+          "user_s": 8.33,
+          "system_s": 12.15,
+          "wall_s_diagnostic_only": 1.18
+        }
+      ],
+      "median_peak_rss_kib": {
+        "base": 15422406.0,
+        "candidate": 14889886.0
+      }
+    }
+  ]
+}

@@ -1,0 +1,57 @@
+//! Zero-filled mapping for large transient merge tables.
+use super::{EMPTY, Slot};
+use memmap2::MmapMut;
+use std::ops::{Deref, DerefMut};
+
+pub(super) struct Slots {
+    pointer: *mut Slot,
+    len: usize,
+    // Both owners keep the pointer stable and release their storage on drop.
+    _mapping: Option<MmapMut>,
+    _heap: Vec<Slot>,
+}
+
+impl Slots {
+    pub(super) fn new(len: usize) -> Self {
+        let bytes = len
+            .checked_mul(std::mem::size_of::<Slot>())
+            .filter(|&n| n <= isize::MAX as usize)
+            .expect("merge table too large");
+        if bytes >= 2 * 1024 * 1024 {
+            if let Ok(mut mapping) = MmapMut::map_anon(bytes) {
+                #[cfg(target_os = "linux")]
+                let _ = mapping.advise(memmap2::Advice::HugePage);
+                // Anonymous mappings are page-aligned and zero-filled. All
+                // Slot fields admit zero, including its null pointer sentinel.
+                let pointer = mapping.as_mut_ptr().cast();
+                return Self {
+                    pointer,
+                    len,
+                    _mapping: Some(mapping),
+                    _heap: Vec::new(),
+                };
+            }
+        }
+        let mut heap = vec![EMPTY; len];
+        Self {
+            pointer: heap.as_mut_ptr(),
+            len,
+            _mapping: None,
+            _heap: heap,
+        }
+    }
+}
+
+impl Deref for Slots {
+    type Target = [Slot];
+    fn deref(&self) -> &[Slot] {
+        // SAFETY: the owner retains len initialized, properly aligned slots.
+        unsafe { std::slice::from_raw_parts(self.pointer, self.len) }
+    }
+}
+impl DerefMut for Slots {
+    fn deref_mut(&mut self) -> &mut [Slot] {
+        // SAFETY: exclusive access to the owner excludes other slot accesses.
+        unsafe { std::slice::from_raw_parts_mut(self.pointer, self.len) }
+    }
+}

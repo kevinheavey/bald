@@ -1,0 +1,14 @@
+{
+  "pattern": "long_table|dedup_fragment_slice_long|long_merge_fragment_equal",
+  "forced_fresh_symbols": [
+    "_RINvCsdY3DWvNOpJn_26bald_layout_bin_merge_core25dedup_fragment_slice_longKb0_ECsaPImwzQvxXY_27bald_layout_bin_merge_dedup",
+    "_RINvCsdY3DWvNOpJn_26bald_layout_bin_merge_core25dedup_fragment_slice_longKb1_ECsaPImwzQvxXY_27bald_layout_bin_merge_dedup",
+    "_RNvMNtCsdY3DWvNOpJn_26bald_layout_bin_merge_core10long_tableNtB2_5Table13with_capacity",
+    "_RNvMNtCsdY3DWvNOpJn_26bald_layout_bin_merge_core10long_tableNtB2_5Table4grow",
+    "bald_layout_bin_merge_core.a2b3b46d288fa403-cgu.0;_RINvXNtNtCscdodAO9FK5_5alloc3vec14spec_from_elemNtNtCsdY3DWvNOpJn_26bald_layout_bin_merge_core10long_table4SlotNtB3_12SpecFromElem9from_elemNtNtB7_5alloc6GlobalEBO_",
+    "bald_layout_bin_merge_dedup.7e31143a464f1ff4-cgu.0;_RINvNtCs4NRVxsYgnAr_4core3ptr9drop_glueINtNtCscdodAO9FK5_5alloc3vec3VecNtNtCsdY3DWvNOpJn_26bald_layout_bin_merge_core10long_table5TableEECsaPImwzQvxXY_27bald_layout_bin_merge_dedup",
+    "bald_layout_bin_merge_dedup.7e31143a464f1ff4-cgu.0;_RNvMs_NtCscdodAO9FK5_5alloc3vecINtB4_3VecNtNtCsdY3DWvNOpJn_26bald_layout_bin_merge_core10long_table5TableE7reserveCsaPImwzQvxXY_27bald_layout_bin_merge_dedup"
+  ],
+  "retained": 37559,
+  "fresh": 7
+}

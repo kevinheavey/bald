@@ -1,0 +1,10 @@
+{
+  "captured-correctness.json.gz": {
+    "sha256": "d596cc877fd20205733513be8f881fe47c88596a317124e6fe922eb411744d3f",
+    "raw_sha256": "aa6099c70f613e0cc2b77daf45403630c34fa8ef802a2a7fcddb69bb13d4cd4f"
+  },
+  "selective-captured-correctness.json.gz": {
+    "sha256": "0d44a2d1d089a5d8e2dfdc4541072bc90109f089d3d9bd1bb0c6c6df93dfe3a5",
+    "raw_sha256": "647f34f83c8dfe9add3c726342f6ac99ba27bd3264bd42698dddced47984e80f"
+  }
+}

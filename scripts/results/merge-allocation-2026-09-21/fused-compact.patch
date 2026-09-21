@@ -1,0 +1,279 @@
+diff --git a/crates/bald-layout-bin-merge-core/src/lib.rs b/crates/bald-layout-bin-merge-core/src/lib.rs
+index a766f25b..47bc6a15 100644
+--- a/crates/bald-layout-bin-merge-core/src/lib.rs
++++ b/crates/bald-layout-bin-merge-core/src/lib.rs
+@@ -1,5 +1,6 @@
+ //! Shared representations and hot loops for SHF_MERGE processing.
+ 
++pub mod cardinality;
+ pub mod long_table;
+ 
+ use core::mem::size_of;
+@@ -345,7 +346,22 @@ pub fn dedup_fragment_slice_long<'link, const CHECK_ALIGN: bool>(
+ 
+ /// One merge section's scan result: fragments counting-sorted by shard
+ /// (stable), plus the shard boundary offsets.
+-pub type ScanSec<'link, const OFFSETS: usize> = (&'link [FragScan], &'link [u32; OFFSETS]);
++pub type ScanSec<'link, const OFFSETS: usize> =
++    (&'link [FragScan], &'link ScanOffsets<'link, OFFSETS>);
++
++/// Keep optional scan metadata beside the offsets so the frequently copied
++/// scan handle stays three machine words. Cache serialization uses only the
++/// boundary array; sketches are ephemeral and can be rebuilt from hashes.
++pub struct ScanOffsets<'link, const OFFSETS: usize> {
++    pub boundaries: [u32; OFFSETS],
++    pub distinct: Option<&'link cardinality::Cardinality>,
++}
++impl<const OFFSETS: usize> std::ops::Deref for ScanOffsets<'_, OFFSETS> {
++    type Target = [u32; OFFSETS];
++    fn deref(&self) -> &Self::Target {
++        &self.boundaries
++    }
++}
+ 
+ pub struct ScannedSections<'link, const OFFSETS: usize> {
+     pub sections: Vec<(ScanSec<'link, OFFSETS>, bool)>,
+diff --git a/crates/bald-layout-bin-merge-dedup/src/lib.rs b/crates/bald-layout-bin-merge-dedup/src/lib.rs
+index dfb833ab..efbdf2ba 100644
+--- a/crates/bald-layout-bin-merge-dedup/src/lib.rs
++++ b/crates/bald-layout-bin-merge-dedup/src/lib.rs
+@@ -1,6 +1,7 @@
+ //! SHF_MERGE prescanning and initial fragment deduplication.
+ 
+ use anyhow::Result;
++use bald_layout_bin_merge_core::cardinality::Cardinality;
+ use bald_layout_bin_merge_core::long_table::Table as LongTable;
+ use hashbrown::HashTable;
+ use rayon::prelude::*;
+@@ -363,16 +364,20 @@ fn dedup_frags<'link, const SHARDS: usize, const OFFSETS: usize>(
+     #[cfg(not(target_arch = "x86_64"))]
+     let long_compare = false;
+     let compact_merge_radix = long_compare;
+-    let initial_table_capacity: Vec<usize> = representative_frags_by_name
+-        .iter()
+-        .map(|&n| {
+-            if unique_heavy {
+-                n.saturating_mul(3) / (4 * SHARDS)
+-            } else {
+-                n.saturating_mul(3) / (10 * SHARDS)
+-            }
+-        })
+-        .collect();
++    let initial_table_capacity: Vec<usize> = if long_compare {
++        distinct_capacities::<SHARDS, OFFSETS>(&scanned, &representatives, &sec_ni, nnames)
++    } else {
++        representative_frags_by_name
++            .iter()
++            .map(|&n| {
++                if unique_heavy {
++                    n.saturating_mul(3) / (4 * SHARDS)
++                } else {
++                    n.saturating_mul(3) / (10 * SHARDS)
++                }
++            })
++            .collect()
++    };
+     // Every content shard walks the same merge-input list. Resolve each
+     // section's immutable byte view once here instead of making as many as
+     // SHARDS calls through `section_bytes` for a section whose fragments are
+@@ -480,3 +485,83 @@ fn dedup_frags<'link, const SHARDS: usize, const OFFSETS: usize>(
+         compact_merge_radix,
+     })
+ }
++
++/// Merge sketches gathered during the existing fragment bucketing pass.
++/// Cached scans predate sketches, so rebuild theirs from the cached hashes.
++/// Hash partitioning distributes distinct contents across shards; estimates
++/// only reserve storage, and each exact table can still grow independently.
++#[inline(never)]
++fn distinct_capacities<const SHARDS: usize, const OFFSETS: usize>(
++    scanned: &[ScanSec<'_, OFFSETS>],
++    representatives: &[MergeInputId],
++    sec_ni: &[MergeNameId],
++    nnames: usize,
++) -> Vec<usize> {
++    let estimates = scanned
++        .par_iter()
++        .enumerate()
++        .filter(|&(si, _)| representatives[si].index() == si)
++        .fold(
++            || vec![Cardinality::default(); nnames],
++            |mut estimates, (si, &(scan, offsets))| {
++                let sketch = &mut estimates[sec_ni[si].index()];
++                if let Some(prepared) = offsets.distinct {
++                    sketch.merge(prepared);
++                } else {
++                    for fragment in scan {
++                        sketch.sample(fragment.h);
++                    }
++                }
++                estimates
++            },
++        )
++        .reduce(
++            || vec![Cardinality::default(); nnames],
++            |mut a, b| {
++                for (left, right) in a.iter_mut().zip(&b) {
++                    left.merge(right);
++                }
++                a
++            },
++        );
++    estimates
++        .iter()
++        .map(|e| e.sampled_capacity().div_ceil(SHARDS))
++        .collect()
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use bald_layout_bin_merge_core::{FragScan, FragmentId, ScanOffsets};
++    #[test]
++    fn cached_and_prepared_sketches_reserve_identically() {
++        let fragments: Vec<_> = (0..10_000)
++            .map(|n| FragScan {
++                h: n as u64,
++                fi: FragmentId::from_usize_unchecked(n),
++                in_off: n as u32,
++                len: 1,
++            })
++            .collect();
++        let mut sketch = Cardinality::default();
++        for fragment in &fragments {
++            sketch.sample(fragment.h);
++        }
++        let prepared = ScanOffsets {
++            boundaries: [0; 33],
++            distinct: Some(&sketch),
++        };
++        let cached = ScanOffsets {
++            boundaries: [0; 33],
++            distinct: None,
++        };
++        let representatives = [MergeInputId::from_usize_unchecked(0)];
++        let names = [MergeNameId::from_usize_unchecked(0)];
++        let a =
++            distinct_capacities::<32, 33>(&[(&fragments, &prepared)], &representatives, &names, 1);
++        let b =
++            distinct_capacities::<32, 33>(&[(&fragments, &cached)], &representatives, &names, 1);
++        assert_eq!(a, b);
++    }
++}
+diff --git a/crates/bald-layout-bin-merge-scan/src/lib.rs b/crates/bald-layout-bin-merge-scan/src/lib.rs
+index d5600014..2d4a5abf 100644
+--- a/crates/bald-layout-bin-merge-scan/src/lib.rs
++++ b/crates/bald-layout-bin-merge-scan/src/lib.rs
+@@ -14,9 +14,10 @@ use bald_input_cache_state::CacheRead;
+ use bald_input_cache_store::mergescan;
+ use bald_input_storage::{LinkStorage, par_collect_ok};
+ use bald_input_types::{FileRef, InputSectionId, ObjectFile, SectionId};
++use bald_layout_bin_merge_core::cardinality::Cardinality;
+ use bald_layout_bin_merge_core::{
+     FragScan, FragStage, FragmentId, LARGE_MERGE_OFFSETS, LARGE_MERGE_SHARDS, LargeScan,
+-    MergeInputId, SMALL_MERGE_OFFSETS, SMALL_MERGE_SHARDS, ScanSec, ScannedSections,
++    MergeInputId, SMALL_MERGE_OFFSETS, SMALL_MERGE_SHARDS, ScanOffsets, ScanSec, ScannedSections,
+     ScannedSectionsAny, shard_of,
+ };
+ use bald_layout_bin_names::{is_placed, name_irrelevant_type, output_name};
+@@ -125,7 +126,11 @@ fn bucket_by_shard<'link, const SHARDS: usize, const OFFSETS: usize>(
+     let sorted = storage.with_arena(|arena| arena.slice_sparse_prefault::<FragScan>(v.len()));
+     let mut cursor = offsets;
+     let mut in_off = 0u32;
++    let mut distinct = Cardinality::default();
+     for (fi, &FragStage { h, len }) in v.iter().enumerate() {
++        if SHARDS == LARGE_MERGE_SHARDS {
++            distinct.sample(h);
++        }
+         let sh = shard_of::<SHARDS>(h);
+         let pos = cursor[sh] as usize;
+         debug_assert!(pos < sorted.len());
+@@ -148,7 +153,17 @@ fn bucket_by_shard<'link, const SHARDS: usize, const OFFSETS: usize>(
+     }
+     // SAFETY: the counting scatter above initializes every slot exactly once.
+     let sorted = unsafe { assume_init_prefix(sorted, sorted.len()) };
+-    (sorted, storage.with_arena(|arena| &*arena.boxed(offsets)))
++    let distinct =
++        (SHARDS == LARGE_MERGE_SHARDS).then(|| storage.with_arena(|arena| &*arena.boxed(distinct)));
++    (
++        sorted,
++        storage.with_arena(|arena| {
++            &*arena.boxed(ScanOffsets {
++                boundaries: offsets,
++                distinct,
++            })
++        }),
++    )
+ }
+ 
+ /// Phase 1 of SHF_MERGE dedup (parallel): split each mergeable section into
+@@ -163,6 +178,7 @@ fn bucket_by_shard<'link, const SHARDS: usize, const OFFSETS: usize>(
+ /// file's blob for a record with this section index, and check the shard
+ /// count still matches. The tables are Pod slices into the cache mmap.
+ fn cached_merge_scan<'link, const OFFSETS: usize>(
++    storage: &'link LinkStorage,
+     cache_session: CacheRead<'link>,
+     obj: &ObjectFile<'link>,
+     section: SectionId,
+@@ -223,7 +239,15 @@ fn cached_merge_scan<'link, const OFFSETS: usize>(
+                 }
+                 *word |= bit;
+             }
+-            return Some((frags, offsets));
++            return Some((
++                frags,
++                storage.with_arena(|arena| {
++                    &*arena.boxed(ScanOffsets {
++                        boundaries: *offsets,
++                        distinct: None,
++                    })
++                }),
++            ));
+         }
+         off = fbytes.1;
+     }
+@@ -422,7 +446,7 @@ fn scan_merge_section_obj<'link, const SHARDS: usize, const OFFSETS: usize>(
+     // Warm path: the fragment boundaries, hashes (FxHasher — unkeyed,
+     // deterministic), and shard sort are pure functions of the section
+     // bytes, all pinned by the file's validated cache entry.
+-    if let Some(sec) = cached_merge_scan::<OFFSETS>(cache_session, obj, section) {
++    if let Some(sec) = cached_merge_scan::<OFFSETS>(storage, cache_session, obj, section) {
+         return Ok((sec, true));
+     }
+     let shdr = &obj.sections[section.index()];
+@@ -660,6 +684,7 @@ fn scan_merge_sections<'link, const SHARDS: usize, const OFFSETS: usize>(
+             if si != rep.index() {
+                 let section = merge_inputs[si];
+                 if let Some(sec) = cached_merge_scan::<OFFSETS>(
++                    storage,
+                     cache_session,
+                     files[section.file().index()],
+                     section.section(),
+@@ -885,4 +910,27 @@ mod tests {
+         assert!(MergeStringData::new(b"unterminated").is_none());
+         assert!(MergeStringData::new(b"terminated\0").is_some());
+     }
++    #[test]
++    fn bucket_sketch_matches_reconstruction_from_persisted_hashes() {
++        let storage = LinkStorage::new();
++        let mut counts = [0; LARGE_MERGE_SHARDS];
++        let fragments: Vec<_> = (0..10_000u64)
++            .map(|value| {
++                let mut h = FxHasher::default();
++                h.write_u64(value % 1_000);
++                let h = h.finish();
++                counts[shard_of::<LARGE_MERGE_SHARDS>(h)] += 1;
++                FragStage { h, len: 8 }
++            })
++            .collect();
++        let (sorted, offsets) = bucket_by_shard::<LARGE_MERGE_SHARDS, LARGE_MERGE_OFFSETS>(
++            &storage, &fragments, counts,
++        );
++        let mut rebuilt = Cardinality::default();
++        for fragment in sorted {
++            rebuilt.sample(fragment.h);
++        }
++        assert_eq!(offsets.distinct, Some(&rebuilt));
++        assert_eq!(offsets[LARGE_MERGE_SHARDS] as usize, fragments.len());
++    }
+ }

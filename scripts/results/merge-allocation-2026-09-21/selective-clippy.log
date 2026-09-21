@@ -1,0 +1,7 @@
+    Checking bald-performance-policy v0.1.0 (/root/projects/bald-large-cpp/crates/bald-performance-policy)
+    Checking bald-layout-bin-merge-core v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-bin-merge-core)
+    Checking bald-layout-types v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-types)
+    Checking bald-layout-bin-merge-scan v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-bin-merge-scan)
+    Checking bald-layout-bin-classify v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-bin-classify)
+    Checking bald-layout-bin-merge-dedup v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-bin-merge-dedup)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.62s

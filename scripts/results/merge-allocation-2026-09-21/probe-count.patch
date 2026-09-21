@@ -1,0 +1,46 @@
+diff --git a/crates/bald-layout-bin-merge-core/src/long_table.rs b/crates/bald-layout-bin-merge-core/src/long_table.rs
+index 1ed6430f..7516a5c5 100644
+--- a/crates/bald-layout-bin-merge-core/src/long_table.rs
++++ b/crates/bald-layout-bin-merge-core/src/long_table.rs
+@@ -19,6 +19,8 @@ const EMPTY: Slot = Slot {
+ pub struct Table<'link> {
+     slots: Vec<Slot>,
+     used: usize,
++    lookups: u64,
++    probes: u64,
+     lifetime: PhantomData<&'link [u8]>,
+ }
+ 
+@@ -28,6 +30,8 @@ impl<'link> Table<'link> {
+         Self {
+             slots: vec![EMPTY; buckets],
+             used: 0,
++            lookups: 0,
++            probes: 0,
+             lifetime: PhantomData,
+         }
+     }
+@@ -58,8 +62,10 @@ impl<'link> Table<'link> {
+         align: u64,
+         local: &mut u64,
+     ) -> (u64, bool) {
++        self.lookups += 1;
+         let mut index = hash as usize & (self.slots.len() - 1);
+         loop {
++            self.probes += 1;
+             let slot = &self.slots[index];
+             if slot.pointer.is_null() {
+                 if self.used >= self.slots.len() * 2 / 3 {
+@@ -122,6 +128,12 @@ impl<'link> Table<'link> {
+     }
+ }
+ 
++impl Drop for Table<'_> {
++    fn drop(&mut self) {
++        eprintln!("MERGE_OPS {} {} {} {}", self.lookups, self.probes, self.used, self.slots.len());
++    }
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::Table;

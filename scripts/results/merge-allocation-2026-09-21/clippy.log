@@ -1,0 +1,67 @@
+   Compiling proc-macro2 v1.0.106
+   Compiling quote v1.0.46
+   Compiling unicode-ident v1.0.24
+   Compiling anyhow v1.0.103
+   Compiling libc v0.2.186
+   Compiling crossbeam-utils v0.8.22
+   Compiling crossbeam-epoch v0.9.20
+   Compiling crossbeam-deque v0.8.7
+   Compiling rayon-core v1.13.0 (/root/projects/bald-large-cpp/third-party/rayon-core)
+    Checking rustc-hash v2.1.3
+    Checking either v1.16.0
+    Checking allocator-api2 v0.2.21
+    Checking bald-id v0.1.0 (/root/projects/bald-large-cpp/crates/bald-id)
+    Checking bald-arithmetic v0.1.0 (/root/projects/bald-large-cpp/crates/bald-arithmetic)
+    Checking bald-parallel-write v0.1.0 (/root/projects/bald-large-cpp/crates/bald-parallel-write)
+   Compiling cpp_demangle v0.5.1
+    Checking cfg-if v1.0.4
+    Checking foldhash v0.1.5
+    Checking equivalent v1.0.2
+    Checking bald-env v0.1.0 (/root/projects/bald-large-cpp/crates/bald-env)
+    Checking bald-cache-metadata-types v0.1.0 (/root/projects/bald-large-cpp/crates/bald-cache-metadata-types)
+    Checking bald-args-common v0.1.0 (/root/projects/bald-large-cpp/crates/bald-args-common)
+    Checking bald-balanced-order-types v0.1.0 (/root/projects/bald-large-cpp/crates/bald-balanced-order-types)
+    Checking bald-call-graph-types v0.1.0 (/root/projects/bald-large-cpp/crates/bald-call-graph-types)
+    Checking bald-performance-policy v0.1.0 (/root/projects/bald-large-cpp/crates/bald-performance-policy)
+    Checking hashbrown v0.15.5
+    Checking bald-error v0.1.0 (/root/projects/bald-large-cpp/crates/bald-error)
+    Checking bald-script-expr v0.1.0 (/root/projects/bald-large-cpp/crates/bald-script-expr)
+   Compiling syn v2.0.118
+    Checking bald-input-name v0.1.0 (/root/projects/bald-large-cpp/crates/bald-input-name)
+    Checking bald-memory-advice v0.1.0 (/root/projects/bald-large-cpp/crates/bald-memory-advice)
+    Checking memmap2 v0.9.11
+    Checking bald-input-cache-io v0.1.0 (/root/projects/bald-large-cpp/crates/bald-input-cache-io)
+    Checking rayon v1.12.0
+    Checking bald-version-script v0.1.0 (/root/projects/bald-large-cpp/crates/bald-version-script)
+    Checking bald-script-sections v0.1.0 (/root/projects/bald-large-cpp/crates/bald-script-sections)
+    Checking bald-args-elf v0.1.0 (/root/projects/bald-large-cpp/crates/bald-args-elf)
+   Compiling bytemuck_derive v1.11.0
+    Checking bytemuck v1.25.1
+    Checking bald-elf v0.1.0 (/root/projects/bald-large-cpp/crates/bald-elf)
+    Checking bald-arena-core v0.1.0 (/root/projects/bald-large-cpp/crates/bald-arena-core)
+    Checking bald-elf-abi v0.1.0 (/root/projects/bald-large-cpp/crates/bald-elf-abi)
+    Checking bald-binary-read v0.1.0 (/root/projects/bald-large-cpp/crates/bald-binary-read)
+    Checking bald-cache-gc-codec v0.1.0 (/root/projects/bald-large-cpp/crates/bald-cache-gc-codec)
+    Checking bald-eh-frame-read v0.1.0 (/root/projects/bald-large-cpp/crates/bald-eh-frame-read)
+    Checking bald-input-storage v0.1.0 (/root/projects/bald-large-cpp/crates/bald-input-storage)
+    Checking bald-elf64-view v0.1.0 (/root/projects/bald-large-cpp/crates/bald-elf64-view)
+    Checking bald-dynamic v0.1.0 (/root/projects/bald-large-cpp/crates/bald-dynamic)
+    Checking bald-input-types v0.1.0 (/root/projects/bald-large-cpp/crates/bald-input-types)
+    Checking bald-layout-merge-types v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-merge-types)
+    Checking bald-input-cache-types v0.1.0 (/root/projects/bald-large-cpp/crates/bald-input-cache-types)
+    Checking bald-input-cache-format v0.1.0 (/root/projects/bald-large-cpp/crates/bald-input-cache-format)
+    Checking bald-input-fingerprint v0.1.0 (/root/projects/bald-large-cpp/crates/bald-input-fingerprint)
+    Checking bald-layout-bin-names v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-bin-names)
+    Checking bald-input-cache-fingerprint v0.1.0 (/root/projects/bald-large-cpp/crates/bald-input-cache-fingerprint)
+    Checking bald-layout-placement v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-placement)
+    Checking bald-layout-script-types v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-script-types)
+    Checking bald-layout-bin-merge-core v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-bin-merge-core)
+    Checking bald-input-cache-state v0.1.0 (/root/projects/bald-large-cpp/crates/bald-input-cache-state)
+    Checking bald-layout-bin-script v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-bin-script)
+    Checking bald-layout-types v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-types)
+    Checking bald-input-cache-store v0.1.0 (/root/projects/bald-large-cpp/crates/bald-input-cache-store)
+    Checking bald-layout-bin-chunks v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-bin-chunks)
+    Checking bald-layout-bin-merge-scan v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-bin-merge-scan)
+    Checking bald-layout-bin-classify v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-bin-classify)
+    Checking bald-layout-bin-merge-dedup v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-bin-merge-dedup)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 3.28s

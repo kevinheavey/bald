@@ -1,0 +1,15 @@
+{
+  "base_commit": "22830566bfb7e5dc8a3eb987a9f39f0824401851",
+  "rounds_per_cell": 36,
+  "cells": 16,
+  "arms": [
+    "candidate",
+    "incumbent Bald f4505e62c211c0e9306c85af2b24cd901dfe2917c0a0f2b3eba643cc4c1ee1b4",
+    "frozen Rust Mold 64581c73b3ac4c7417f431f6258f7f6bbac44f9e137468b43fa2bd17c51b97c6"
+  ],
+  "sampling": "Fixed before qualification; balanced six-order blocks, no optional extensions or dropped cells",
+  "acceptance": "All 16 Mold comparisons clear wins; no clear regression versus incumbent Bald; separately report inconclusive comparisons and memory.",
+  "candidate_sha256": "083b81e2af62999309dfff3936620275fe6049504848dd72fad18c206b3530ab",
+  "source_key": "ee152c1d8cfebfcf2ed9c625fdb335cd018c0528333768eb2d6765e131997de8",
+  "profile_sha256": "d111aea5483d2e6dd5c5ad4778bc4f7cbf287a7b227aafbde87bf427acc002af"
+}

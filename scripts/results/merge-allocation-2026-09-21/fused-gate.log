@@ -1,0 +1,14 @@
+perf-gate: same-run A/B, RAYON_NUM_THREADS=1, tolerance +1.50%
+perf-gate: control   148c1e7255c778f9249d1624e8d10cf1ee01bb0dc61244486fc9b7ccd1b56470  /dev/shm/bald-perf-gate.dXQOPy/base/bald
+perf-gate: candidate 8704374ca0b391dd00fa3589ee352577366e278da9f880ddef213ce7d2f80452  /dev/shm/bald-perf-gate.dXQOPy/cand/bald
+load            control      candidate     delta
+w1             41192118       42156783      +2.34%
+  ^ REGRESSION on w1: candidate exceeds control by more than 1.50%
+w5             47338523       47968968      +1.33%
+w6            432410852      425793919      -1.53%
+  ^ improvement on w6 beyond 1.50%
+w8            525688382      519185155      -1.23%
+w10           564611398      561979799      -0.46%
+musl            4415585        4438816      +0.52%
+w6null          2121451        2134841      +0.63%
+perf-gate: FAILED
