@@ -1,0 +1,534 @@
+{
+  "scope": "historical warnings and freshly compiled input shapes; no new timing claims",
+  "reports": [
+    {
+      "source": "scripts/results/many-core-2026-09-16/riscv-summary.json",
+      "sha256": "a6d3b43f19d40bec7e1aaeea7b21f353cebda98d2f5f112397c53b181b3e59fb",
+      "classifications": {
+        "gp-pairs-4096": {
+          "win": 39,
+          "inconclusive": 1
+        },
+        "gp-pairs-512": {
+          "win": 39,
+          "inconclusive": 1
+        },
+        "gp-pairs-16384": {
+          "win": 37,
+          "inconclusive": 2,
+          "loss": 1
+        },
+        "archive-256-25pct": {
+          "win": 36,
+          "inconclusive": 4
+        }
+      },
+      "losses": [
+        {
+          "case": "gp-pairs-16384",
+          "threads": 96,
+          "competitor": "mold",
+          "classification": "loss",
+          "primary": {
+            "case": "gp-pairs-16384",
+            "threads": 96,
+            "competitor": "mold",
+            "classification": "loss",
+            "ratio": 1.2498174074317123,
+            "ci95": [
+              1.2076668558236514,
+              1.307869274636896
+            ],
+            "bald_ms": 15.793215,
+            "competitor_ms": 12.473233
+          },
+          "confirmation": {
+            "case": "gp-pairs-16384",
+            "threads": 96,
+            "competitor": "mold",
+            "classification": "loss",
+            "ratio": 1.1494226876861555,
+            "ci95": [
+              1.1272146268640368,
+              1.2209806183071876
+            ],
+            "bald_ms": 15.775350000000001,
+            "competitor_ms": 13.577230499999999
+          },
+          "configuration": "t96-smt",
+          "policy": "matched-smt"
+        }
+      ],
+      "guard_failures": []
+    },
+    {
+      "source": "scripts/results/many-core-2026-09-16/wasm-summary.json",
+      "sha256": "18cfbf05617d9c168c413aa5ba28cdee5da3cc7db97fe04d71e1e3f7f07fefee",
+      "classifications": {
+        "core-archive-25pct": {
+          "win": 24,
+          "unavailable": 8
+        },
+        "core-archive-1pct": {
+          "win": 24,
+          "unavailable": 8
+        },
+        "core-archive-100pct": {
+          "win": 24,
+          "unavailable": 8
+        },
+        "core-dense": {
+          "win": 24,
+          "unavailable": 8
+        },
+        "dense": {
+          "win": 24,
+          "unavailable": 8
+        },
+        "core-gc-heavy": {
+          "win": 24,
+          "unavailable": 8
+        },
+        "mostly-dead": {
+          "win": 24,
+          "unavailable": 8
+        },
+        "core-many-small": {
+          "win": 24,
+          "unavailable": 8
+        },
+        "many-small": {
+          "win": 24,
+          "unavailable": 8
+        },
+        "core-shared-memory": {
+          "win": 24,
+          "unavailable": 8
+        },
+        "shared-memory": {
+          "win": 24,
+          "unavailable": 8
+        }
+      },
+      "losses": [],
+      "guard_failures": []
+    },
+    {
+      "source": "scripts/results/many-core-fixes-2026-09-17/riscv29-summary.json",
+      "sha256": "4dc5ff6b5d456b60becafff6c368d3c972edbbc1ed0ba741707a65b466f48f6f",
+      "classifications": {
+        "gp-pairs-4096": {
+          "win": 48
+        },
+        "gp-pairs-512": {
+          "win": 42,
+          "inconclusive": 6
+        },
+        "gp-pairs-16384": {
+          "win": 47,
+          "inconclusive": 1
+        },
+        "archive-256-25pct": {
+          "win": 44,
+          "inconclusive": 4
+        }
+      },
+      "losses": [],
+      "guard_failures": []
+    },
+    {
+      "source": "scripts/results/many-core-fixes-2026-09-17/wasm30-summary.json",
+      "sha256": "e8ba7c0f988b2b9abe4e40cde74f709880d9486f8f1143f4c607cc2f2df63ecc",
+      "classifications": {
+        "core-archive-25pct": {
+          "inconclusive": 8,
+          "win": 24,
+          "unavailable": 8
+        },
+        "core-archive-1pct": {
+          "inconclusive": 8,
+          "win": 24,
+          "unavailable": 8
+        },
+        "core-archive-100pct": {
+          "inconclusive": 8,
+          "win": 24,
+          "unavailable": 8
+        },
+        "core-dense": {
+          "inconclusive": 8,
+          "win": 24,
+          "unavailable": 8
+        },
+        "dense": {
+          "inconclusive": 8,
+          "win": 24,
+          "unavailable": 8
+        },
+        "core-gc-heavy": {
+          "inconclusive": 8,
+          "win": 24,
+          "unavailable": 8
+        },
+        "mostly-dead": {
+          "inconclusive": 7,
+          "win": 24,
+          "unavailable": 8,
+          "loss": 1
+        },
+        "core-many-small": {
+          "inconclusive": 8,
+          "win": 24,
+          "unavailable": 8
+        },
+        "many-small": {
+          "inconclusive": 7,
+          "win": 25,
+          "unavailable": 8
+        },
+        "core-shared-memory": {
+          "inconclusive": 8,
+          "win": 24,
+          "unavailable": 8
+        },
+        "shared-memory": {
+          "inconclusive": 8,
+          "win": 24,
+          "unavailable": 8
+        }
+      },
+      "losses": [
+        {
+          "case": "mostly-dead",
+          "threads": 48,
+          "competitor": "before",
+          "classification": "loss",
+          "primary": {
+            "case": "mostly-dead",
+            "threads": 48,
+            "competitor": "before",
+            "reference_over_competitor": 1.0794726141165507,
+            "ci95": [
+              1.045178573197633,
+              1.1248045082474165
+            ],
+            "classification": "loss",
+            "reference_ms": 10.492157500000001,
+            "competitor_ms": 9.683113,
+            "instruction_ratio": 0.7326383777358206,
+            "output_size_ratio": 1.0
+          },
+          "confirmation": {
+            "case": "mostly-dead",
+            "threads": 48,
+            "competitor": "before",
+            "reference_over_competitor": 1.050579056431737,
+            "ci95": [
+              1.0131043255389118,
+              1.0805456217165155
+            ],
+            "classification": "loss",
+            "reference_ms": 10.377439500000001,
+            "competitor_ms": 9.9657275,
+            "instruction_ratio": 0.6948354469082775,
+            "output_size_ratio": 1.0
+          },
+          "configuration": "t48",
+          "policy": "matched-physical"
+        }
+      ],
+      "guard_failures": []
+    },
+    {
+      "source": "scripts/results/many-core-qualification-2026-09-17/rejected-riscv39-summary.json",
+      "sha256": "e5fb605a8bbf18d6d6faf510d7e33dabdea56899cbc71a81e44b39e767f51fee",
+      "classifications": {
+        "gp-pairs-4096": {
+          "win": 48
+        },
+        "gp-pairs-512": {
+          "win": 41,
+          "inconclusive": 7
+        },
+        "gp-pairs-16384": {
+          "win": 47,
+          "inconclusive": 1
+        },
+        "archive-256-25pct": {
+          "win": 44,
+          "inconclusive": 4
+        }
+      },
+      "losses": [],
+      "guard_failures": [
+        "t48: primary:archive-256-25pct:48:cell: median_total_instructions 361696076.0 -> 438233431.5 exceeds ratio 1.03",
+        "t48: confirmation:archive-256-25pct:48:cell: median_total_instructions 347452704.5 -> 457143888.0 exceeds ratio 1.03",
+        "t96-smt: confirmation:archive-256-25pct:96:cell: median_total_instructions 1011925798.5 -> 1051274724.5 exceeds ratio 1.03"
+      ]
+    },
+    {
+      "source": "scripts/results/many-core-qualification-2026-09-17/riscv46-summary.json",
+      "sha256": "d226fa16c8242eb020549b7f67ed2a824af3d690700dbabe02746a7b383e2fef",
+      "classifications": {
+        "gp-pairs-4096": {
+          "win": 47,
+          "inconclusive": 1
+        },
+        "gp-pairs-512": {
+          "win": 41,
+          "inconclusive": 7
+        },
+        "gp-pairs-16384": {
+          "win": 47,
+          "inconclusive": 1
+        },
+        "archive-256-25pct": {
+          "win": 44,
+          "inconclusive": 4
+        }
+      },
+      "losses": [],
+      "guard_failures": []
+    },
+    {
+      "source": "scripts/results/many-core-qualification-2026-09-17/wasm46-summary.json",
+      "sha256": "7fade6e6474be6e2db261dc94bd7babbad291bc7ea93728e64de8309d1d3c841",
+      "classifications": {
+        "core-archive-25pct": {
+          "inconclusive": 8,
+          "win": 24,
+          "unavailable": 8
+        },
+        "core-archive-1pct": {
+          "inconclusive": 8,
+          "win": 24,
+          "unavailable": 8
+        },
+        "core-archive-100pct": {
+          "inconclusive": 8,
+          "win": 24,
+          "unavailable": 8
+        },
+        "core-dense": {
+          "inconclusive": 8,
+          "win": 24,
+          "unavailable": 8
+        },
+        "dense": {
+          "inconclusive": 7,
+          "win": 25,
+          "unavailable": 8
+        },
+        "core-gc-heavy": {
+          "inconclusive": 8,
+          "win": 24,
+          "unavailable": 8
+        },
+        "mostly-dead": {
+          "inconclusive": 7,
+          "win": 25,
+          "unavailable": 8
+        },
+        "core-many-small": {
+          "inconclusive": 8,
+          "win": 24,
+          "unavailable": 8
+        },
+        "many-small": {
+          "inconclusive": 7,
+          "win": 25,
+          "unavailable": 8
+        },
+        "core-shared-memory": {
+          "inconclusive": 8,
+          "win": 24,
+          "unavailable": 8
+        },
+        "shared-memory": {
+          "inconclusive": 8,
+          "win": 24,
+          "unavailable": 8
+        }
+      },
+      "losses": [],
+      "guard_failures": [
+        "t96-smt: primary: ('core-archive-1pct', 96): cell: median_total_instructions 3934266.0 -> 4081204.0 exceeds ratio 1.03",
+        "auto: primary: ('core-shared-memory', 0): cell: median_total_instructions 3704526.0 -> 3880960.5 exceeds ratio 1.03"
+      ]
+    },
+    {
+      "source": "scripts/results/many-core-qualification-2026-09-18/riscv48-summary.json",
+      "sha256": "9c45e9441d0a92f6d50a867dbe77778ab58c6ad1a74eefa5d342a0b1b62661bd",
+      "classifications": {
+        "gp-pairs-4096": {
+          "win": 48
+        },
+        "gp-pairs-512": {
+          "win": 41,
+          "inconclusive": 7
+        },
+        "gp-pairs-16384": {
+          "win": 47,
+          "inconclusive": 1
+        },
+        "archive-256-25pct": {
+          "win": 44,
+          "inconclusive": 4
+        }
+      },
+      "losses": [],
+      "guard_failures": []
+    },
+    {
+      "source": "scripts/results/many-core-qualification-2026-09-18/wasm48-summary.json",
+      "sha256": "9bb3749dd3d542c720745f4e2b96ec9c0673651f818b8f6dd8fc54b43f664c2d",
+      "classifications": {
+        "core-archive-25pct": {
+          "inconclusive": 7,
+          "win": 24,
+          "unavailable": 8,
+          "loss": 1
+        },
+        "core-archive-1pct": {
+          "inconclusive": 8,
+          "win": 24,
+          "unavailable": 8
+        },
+        "core-archive-100pct": {
+          "inconclusive": 8,
+          "win": 24,
+          "unavailable": 8
+        },
+        "core-dense": {
+          "inconclusive": 8,
+          "win": 24,
+          "unavailable": 8
+        },
+        "dense": {
+          "inconclusive": 7,
+          "win": 25,
+          "unavailable": 8
+        },
+        "core-gc-heavy": {
+          "inconclusive": 8,
+          "win": 24,
+          "unavailable": 8
+        },
+        "mostly-dead": {
+          "inconclusive": 7,
+          "win": 25,
+          "unavailable": 8
+        },
+        "core-many-small": {
+          "inconclusive": 8,
+          "win": 24,
+          "unavailable": 8
+        },
+        "many-small": {
+          "inconclusive": 7,
+          "win": 25,
+          "unavailable": 8
+        },
+        "core-shared-memory": {
+          "inconclusive": 8,
+          "win": 24,
+          "unavailable": 8
+        },
+        "shared-memory": {
+          "inconclusive": 8,
+          "win": 24,
+          "unavailable": 8
+        }
+      },
+      "losses": [
+        {
+          "case": "core-archive-25pct",
+          "threads": 4,
+          "competitor": "before",
+          "classification": "loss",
+          "primary": {
+            "case": "core-archive-25pct",
+            "threads": 4,
+            "competitor": "before",
+            "reference_over_competitor": 1.0619996355123946,
+            "ci95": [
+              1.0055551142246189,
+              1.1175573034370394
+            ],
+            "classification": "loss",
+            "reference_ms": 2.715681,
+            "competitor_ms": 2.5699319999999997,
+            "instruction_ratio": 0.9858241247559699,
+            "output_size_ratio": 1.0,
+            "instruction_guard_event": "instructions",
+            "total_instruction_ratio": 1.0065569145818796
+          },
+          "confirmation": {
+            "case": "core-archive-25pct",
+            "threads": 4,
+            "competitor": "before",
+            "reference_over_competitor": 1.0242144098754244,
+            "ci95": [
+              1.0089864294125988,
+              1.0373820222561476
+            ],
+            "classification": "loss",
+            "reference_ms": 2.6046545,
+            "competitor_ms": 2.55843,
+            "instruction_ratio": 0.9860837948814409,
+            "output_size_ratio": 1.0,
+            "instruction_guard_event": "instructions",
+            "total_instruction_ratio": 1.0088587996783438
+          },
+          "configuration": "t4",
+          "policy": "matched-physical"
+        }
+      ],
+      "guard_failures": [
+        "t32: primary: ('core-archive-1pct', 32): cell: median_total_instructions 3896715.0 -> 4023953.5 exceeds ratio 1.03",
+        "t96-smt: primary: ('core-archive-25pct', 96): cell: median_total_instructions 4375964.0 -> 4569415.5 exceeds ratio 1.03",
+        "t96-smt: confirmation: ('core-archive-1pct', 96): cell: median_total_instructions 4014232.0 -> 4145289.0 exceeds ratio 1.03"
+      ]
+    }
+  ],
+  "application_overlap": {
+    "source": "scripts/results/ext4-qualification-2026-09-20/mold-primary.json.gz",
+    "sha256": "03de7c0b83003c96cbaae11a07e9959998f5127f5daafb064e6533ffb8e33021",
+    "pairs": [
+      {
+        "a": "rga",
+        "b": "rga_fzf",
+        "shared_input_byte_fraction": 0.9925609009989218
+      },
+      {
+        "a": "rga",
+        "b": "rga_preproc",
+        "shared_input_byte_fraction": 0.9833117265105089
+      }
+    ]
+  },
+  "compiled_shapes": {
+    "compiler": "/usr/bin/clang-18",
+    "compiler_sha256": "8ef402d453d1ba4902e4ee0f0f847f6cfa01400c95aa43c24e97818b9c0e3f45",
+    "version": "Ubuntu clang version 18.1.3 (1ubuntu1)",
+    "parse_threshold_bytes": 262144,
+    "families": {
+      "core-many-small": {
+        "object_count": 101,
+        "input_bytes": 24629
+      },
+      "many-small": {
+        "object_count": 256,
+        "input_bytes": 686516
+      },
+      "core-dense": {
+        "object_count": 9,
+        "input_bytes": 160405
+      },
+      "dense": {
+        "object_count": 8,
+        "input_bytes": 1318348
+      }
+    }
+  }
+}
