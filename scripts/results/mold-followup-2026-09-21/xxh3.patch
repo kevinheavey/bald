@@ -1,0 +1,290 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 8fb63981..d73827fb 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -1743,8 +1743,10 @@ dependencies = [
+  "bald-performance-policy",
+  "bytemuck",
+  "hashbrown 0.15.5",
++ "memchr",
+  "rayon",
+  "rustc-hash",
++ "xxhash-rust",
+ ]
+ 
+ [[package]]
+@@ -6171,6 +6173,12 @@ dependencies = [
+  "windows-link",
+ ]
+ 
++[[package]]
++name = "xxhash-rust"
++version = "0.8.18"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "aee1b19627c7c60102ab80d3a9cbe18de90bfe03bfa6c3715447681f0e8c8af6"
++
+ [[package]]
+ name = "zmij"
+ version = "1.0.23"
+diff --git a/Cargo.toml b/Cargo.toml
+index 67e5ac50..a095cda2 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -8,6 +8,7 @@ version = "0.1.0"
+ edition = "2024"
+ 
+ [workspace.dependencies]
++xxhash-rust = { version = "0.8", features = ["xxh3"] }
+ anyhow = "1.0.103"
+ bytemuck = { version = "1.25.1", features = ["derive"] }
+ libc = "0.2.186"
+diff --git a/crates/bald-layout-bin-merge-scan/Cargo.toml b/crates/bald-layout-bin-merge-scan/Cargo.toml
+index b927d024..65f5e11b 100644
+--- a/crates/bald-layout-bin-merge-scan/Cargo.toml
++++ b/crates/bald-layout-bin-merge-scan/Cargo.toml
+@@ -4,6 +4,8 @@ version.workspace = true
+ edition.workspace = true
+ 
+ [dependencies]
++xxhash-rust.workspace = true
++memchr.workspace = true
+ anyhow.workspace = true
+ bald-error = { path = "../bald-error" }
+ bytemuck.workspace = true
+diff --git a/crates/bald-layout-bin-merge-scan/src/lib.rs b/crates/bald-layout-bin-merge-scan/src/lib.rs
+index d5600014..35ee8b09 100644
+--- a/crates/bald-layout-bin-merge-scan/src/lib.rs
++++ b/crates/bald-layout-bin-merge-scan/src/lib.rs
+@@ -7,6 +7,7 @@ use anyhow::{Result, bail};
+ use hashbrown::HashTable;
+ use rayon::prelude::*;
+ use rustc_hash::FxHasher;
++use bald_binary_read::nul_strings::NulStrings as MergeStringData;
+ 
+ use bald_elf::{SHF_MERGE, SHF_STRINGS, SHF_TLS, SHF_WRITE};
+ use bald_elf_abi::Shdr;
+@@ -230,186 +231,12 @@ fn cached_merge_scan<'link, const OFFSETS: usize>(
+     None
+ }
+ 
+-// rustc-hash 2.1's 64-bit byte hash. The merge scanner used to find a NUL
+-// with memchr and then make a second pass through the same string here. Keep
+-// the exact hash (and therefore output order) while folding its 16-byte bulk
+-// rounds into the boundary scan. The test below pins this copy to FxHasher so
+-// a dependency update cannot silently make the small and large scan paths
+-// disagree about equal strings.
+-#[cfg(target_pointer_width = "64")]
+-const FX_MERGE_K: u64 = 0xf135_7aea_2e62_a9c5;
+-#[cfg(target_pointer_width = "64")]
+-const FX_MERGE_SEED1: u64 = 0x243f_6a88_85a3_08d3;
+-#[cfg(target_pointer_width = "64")]
+-const FX_MERGE_SEED2: u64 = 0x1319_8a2e_0370_7344;
+-#[cfg(target_pointer_width = "64")]
+-const FX_MERGE_ZERO_GUARD: u64 = 0xa409_3822_299f_31d0;
+-
+-use bald_binary_read::nul_strings::NulStrings as MergeStringData;
+-
+-#[cfg(target_pointer_width = "64")]
+-#[inline]
+-fn merge_hash_mix(x: u64, y: u64) -> u64 {
+-    let full = (x as u128).wrapping_mul(y as u128);
+-    (full as u64) ^ (full >> 64) as u64
+-}
+-
+-#[cfg(all(target_pointer_width = "64", target_arch = "x86_64"))]
+-#[inline]
+-fn load_merge_hash_scan_16(data: *const u8) -> (u64, u64, usize) {
+-    use core::arch::x86_64::{
+-        __m128i, _mm_cmpeq_epi8, _mm_cvtsi128_si64, _mm_loadu_si128, _mm_movemask_epi8,
+-        _mm_setzero_si128, _mm_unpackhi_epi64,
+-    };
+-
+-    // SAFETY: the caller proves that 16 bytes are available. SSE2 is part of
+-    // the x86-64 baseline, so this needs no runtime feature dispatch.
+-    unsafe {
+-        let block = _mm_loadu_si128(data.cast::<__m128i>());
+-        let hi = _mm_unpackhi_epi64(block, block);
+-        let mask = _mm_movemask_epi8(_mm_cmpeq_epi8(block, _mm_setzero_si128())) as u32;
+-        (
+-            u64::from_le(_mm_cvtsi128_si64(block) as u64),
+-            u64::from_le(_mm_cvtsi128_si64(hi) as u64),
+-            if mask == 0 {
+-                16
+-            } else {
+-                mask.trailing_zeros() as usize
+-            },
+-        )
+-    }
+-}
+-
+-#[cfg(all(target_pointer_width = "64", not(target_arch = "x86_64")))]
+-#[inline]
+-fn load_merge_hash_scan_16(data: *const u8) -> (u64, u64, usize) {
+-    // SAFETY: the caller proves that 16 bytes are available.
+-    unsafe {
+-        let x = u64::from_le(data.cast::<u64>().read_unaligned());
+-        let y = u64::from_le(data.add(8).cast::<u64>().read_unaligned());
+-        let zx = x.wrapping_sub(0x0101_0101_0101_0101) & !x & 0x8080_8080_8080_8080;
+-        let zy = y.wrapping_sub(0x0101_0101_0101_0101) & !y & 0x8080_8080_8080_8080;
+-        let zero = if zx != 0 {
+-            zx.trailing_zeros() as usize / 8
+-        } else if zy != 0 {
+-            8 + zy.trailing_zeros() as usize / 8
+-        } else {
+-            16
+-        };
+-        (x, y, zero)
+-    }
+-}
+-
+-#[cfg(target_pointer_width = "64")]
+-#[inline]
+-fn finish_merge_string_hash(data: &[u8], len: usize, mut s0: u64, mut s1: u64) -> u64 {
+-    if len <= 16 {
+-        s0 = FX_MERGE_SEED1;
+-        s1 = FX_MERGE_SEED2;
+-        if len >= 8 {
+-            // SAFETY: both unaligned words lie within `data[..len]`.
+-            unsafe {
+-                let p = data.as_ptr();
+-                s0 ^= u64::from_le(p.cast::<u64>().read_unaligned());
+-                s1 ^= u64::from_le(p.add(len - 8).cast::<u64>().read_unaligned());
+-            }
+-        } else if len >= 4 {
+-            // SAFETY: both unaligned words lie within `data[..len]`.
+-            unsafe {
+-                let p = data.as_ptr();
+-                s0 ^= u32::from_le(p.cast::<u32>().read_unaligned()) as u64;
+-                s1 ^= u32::from_le(p.add(len - 4).cast::<u32>().read_unaligned()) as u64;
+-            }
+-        } else {
+-            let lo = data[0];
+-            let mid = data[len / 2];
+-            let hi = data[len - 1];
+-            s0 ^= lo as u64;
+-            s1 ^= ((hi as u64) << 8) | mid as u64;
+-        }
+-    } else {
+-        // rustc-hash finishes a long input with its last 16 bytes, partially
+-        // overlapping the last bulk block when necessary.
+-        // SAFETY: len > 16 and scan_merge_string_hash proved len <= data.len().
+-        unsafe {
+-            let p = data.as_ptr().add(len - 16);
+-            s0 ^= u64::from_le(p.cast::<u64>().read_unaligned());
+-            s1 ^= u64::from_le(p.add(8).cast::<u64>().read_unaligned());
+-        }
+-    }
+-    let hash_bytes = merge_hash_mix(s0, s1) ^ len as u64;
+-    hash_bytes.wrapping_mul(FX_MERGE_K).rotate_left(26)
+-}
+-
+-/// Length (including the first NUL) and FxHash of that exact string.
+-///
+-#[cfg(target_pointer_width = "64")]
+-#[inline(always)]
+-fn scan_merge_string_hash(strings: MergeStringData<'_>) -> (usize, u64) {
+-    let data = strings.bytes();
+-    let mut s0 = FX_MERGE_SEED1;
+-    let mut s1 = FX_MERGE_SEED2;
+-    let mut pos = 0usize;
+-
+-    // Two rustc-hash rounds at a time. With no NUL they are independent:
+-    // round two consumes the old s1 while round one consumes the old s0.
+-    while pos + 32 <= data.len() {
+-        // SAFETY: the loop guard bounds both 16-byte loads.
+-        let ((w0, w1, z0), (w2, w3, z1)) = unsafe {
+-            let p = data.as_ptr().add(pos);
+-            (
+-                load_merge_hash_scan_16(p),
+-                load_merge_hash_scan_16(p.add(16)),
+-            )
+-        };
+-        if z0 != 16 || z1 != 16 {
+-            let rel = if z0 != 16 {
+-                z0
+-            } else {
+-                // The first 16 bytes are a complete bulk block.
+-                let t = merge_hash_mix(s0 ^ w0, FX_MERGE_ZERO_GUARD ^ w1);
+-                s0 = s1;
+-                s1 = t;
+-                16 + z1
+-            };
+-            let len = pos + rel + 1;
+-            return (len, finish_merge_string_hash(data, len, s0, s1));
+-        }
+-        let t0 = merge_hash_mix(s0 ^ w0, FX_MERGE_ZERO_GUARD ^ w1);
+-        let t1 = merge_hash_mix(s1 ^ w2, FX_MERGE_ZERO_GUARD ^ w3);
+-        s0 = t0;
+-        s1 = t1;
+-        pos += 32;
+-    }
+-
+-    while pos + 16 <= data.len() {
+-        // SAFETY: the loop guard bounds the 16-byte load.
+-        let (x, y, zero) = unsafe { load_merge_hash_scan_16(data.as_ptr().add(pos)) };
+-        if zero != 16 {
+-            let len = pos + zero + 1;
+-            return (len, finish_merge_string_hash(data, len, s0, s1));
+-        }
+-        let t = merge_hash_mix(s0 ^ x, FX_MERGE_ZERO_GUARD ^ y);
+-        s0 = s1;
+-        s1 = t;
+-        pos += 16;
+-    }
+-
+-    let len = strings.first_nul_from(pos) + 1;
+-    (len, finish_merge_string_hash(data, len, s0, s1))
+-}
+-
+-#[cfg(not(target_pointer_width = "64"))]
++/// Find the terminator, then hash the fragment with Mold's merge hash.
+ #[inline(always)]
+ fn scan_merge_string_hash(strings: MergeStringData<'_>) -> (usize, u64) {
+     let data = strings.bytes();
+-    // Byte-at-a-time, as the 64-bit path's own tail scan already is: this
+-    // fallback exists for non-64-bit targets, and carrying a dependency for
+-    // it alone is not worth it.
+-    let len = strings.first_nul_from(0) + 1;
+-    let mut h = FxHasher::default();
+-    h.write(&data[..len]);
+-    (len, h.finish())
++    let len = memchr::memchr(0, data).expect("validated NUL sentinel") + 1;
++    (len, xxhash_rust::xxh3::xxh3_64(&data[..len]))
+ }
+ 
+ #[inline]
+@@ -433,11 +260,7 @@ fn scan_merge_section_obj<'link, const SHARDS: usize, const OFFSETS: usize>(
+             obj.name
+         )));
+     }
+-    let hash = |b: &[u8]| {
+-        let mut h = FxHasher::default();
+-        h.write(b);
+-        h.finish()
+-    };
++    let hash = xxhash_rust::xxh3::xxh3_64;
+     // Arena-backed, counted up front (a SIMD NUL count for strings,
+     // arithmetic otherwise): no Vec per merge section.
+     if shdr.sh_flags & SHF_STRINGS != 0 {
+@@ -860,7 +683,7 @@ mod tests {
+     use super::*;
+ 
+     #[test]
+-    fn fused_merge_string_scan_matches_fxhasher() {
++    fn merge_string_scan_matches_xxh3() {
+         for len in 1..=1024 {
+             let mut data: Vec<u8> = (0..len)
+                 .map(|i| ((i * 37 + len * 11) % 255 + 1) as u8)
+@@ -872,10 +695,9 @@ mod tests {
+             let validated = MergeStringData::new(&data).unwrap();
+             // SAFETY: the checked wrapper proves the scanner's sentinel.
+             let (got_len, got_hash) = scan_merge_string_hash(validated);
+-            let mut expected = FxHasher::default();
+-            expected.write(&data[..len]);
++            let expected = xxhash_rust::xxh3::xxh3_64(&data[..len]);
+             assert_eq!(got_len, len, "length {len}");
+-            assert_eq!(got_hash, expected.finish(), "length {len}");
++            assert_eq!(got_hash, expected, "length {len}");
+         }
+     }
+ 

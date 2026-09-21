@@ -1,0 +1,30 @@
+{
+  "base_commit": "84a8abd05a4d69ab66312aa05c0088b005f85845",
+  "screens": {
+    "prefetch": {
+      "rounds": 24,
+      "workloads": "all four",
+      "mode": "reused ext4, no-fork, same output inode"
+    },
+    "xxh3": {
+      "rounds": 24,
+      "workloads": "all four",
+      "mode": "fresh and reused ext4, no-fork, separate output inodes; layout change allowed"
+    }
+  },
+  "sampling": "fixed before first sample; separate plain-build screens, not shipping-PGO claims",
+  "binaries": {
+    "base": {
+      "path": "/tmp/bald-cpp-candidates/followup-base-plain",
+      "sha256": "ea1b690df242da4ba6ffd90b5673fd9a8b7e37b6f93cf40af7d70ecf68b48512"
+    },
+    "prefetch": {
+      "path": "/tmp/bald-cpp-candidates/followup-prefetch-plain",
+      "sha256": "f07941dfe3d3ab4e19d9045dc6f808aa7d15bec28a8afabd947a9cb122163a40"
+    },
+    "xxh3": {
+      "path": "/tmp/bald-cpp-candidates/followup-xxh3-plain",
+      "sha256": "9a2e6646d8eba922591d381d19e998eca33ee4257e83c0529be47afe5814ab81"
+    }
+  }
+}

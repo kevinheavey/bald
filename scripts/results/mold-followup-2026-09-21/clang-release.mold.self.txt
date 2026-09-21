@@ -1,0 +1,34 @@
+# To display the perf.data header info, please use --header/--header-only options.
+#
+#
+# Total Lost Samples: 0
+#
+# Samples: 9K of event 'cycles'
+# Event count (approx.): 36486832996
+#
+# Overhead  Command  Shared Object      Symbol
+# ........  .......  .................  .......................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................
+#
+    38.01%  ld       [kernel.kallsyms]  [k] native_queued_spin_lock_slowpath
+     6.32%  ld       ld                 [.] _RNvMs8_NtCse24wxB8zbmU_10rayon_core8registryNtB5_12WorkerThread15wait_until_cold
+     4.15%  ld       [kernel.kallsyms]  [k] clear_page_erms
+     4.11%  ld       ld                 [.] _RINvXs_NtNtCs1XuNqTtk9B8_5rayon4iter8for_eachINtB5_15ForEachConsumerNCINvNtCs2DPuNXQmp62_4mold6passes20resolve_symbols_passNtNtNtB1b_4arch6x86_646X86_64E0EINtNtB7_8plumbing6FolderRNtNtB1b_11input_files6FileIdE12consume_iterINtNtNtCsc36rpYXAlPq_4core5slice4iter4IterB2S_EECsgpHUIrfm5mO_18mold_target_x86_64
+     2.53%  ld       ld                 [.] _RNvXs_NtNtCs2DPuNXQmp62_4mold4arch6x86_64NtB4_6X86_64NtB6_4Arch17apply_reloc_alloc
+     2.17%  ld       ld                 [.] _blake3_hash_many_avx512
+     1.81%  ld       libc.so.6          [.] __memmove_avx512_unaligned_erms
+     1.52%  ld       ld                 [.] _RNvMsx_NtCs2DPuNXQmp62_4mold11input_filesINtB5_10ObjectFileNtNtNtB7_4arch6x86_646X86_64E14parse_sectionsCsgpHUIrfm5mO_18mold_target_x86_64
+     1.48%  ld       ld                 [.] _RNvMs5_NtCsceera0fJnOD_15crossbeam_epoch8internalNtB5_6Global7collect
+     1.33%  ld       ld                 [.] _RNvXs_NtNtNtCsc36rpYXAlPq_4core3ops8function5implsRNCINvMsn_NtCs2DPuNXQmp62_4mold6symbolNtBW_11SymbolTable6gatherNtBW_10SymbolSlotNvMsg_BW_B1N_6assignEs_0INtB6_5FnMutTTjQINtNtCs3crSEO8hmPq_9hashbrown3map7HashMapNtBW_3KeyNtBW_8SymbolIdINtNtBa_4hash18BuildHasherDefaultNtBW_11ShardHasherEEEEE8call_mutBY_
+     1.30%  ld       ld                 [.] _RNvXs_NtNtCs2DPuNXQmp62_4mold4arch6x86_64NtB4_6X86_64NtB6_4Arch16scan_relocations
+     1.11%  ld       libc.so.6          [.] __memcmp_evex_movbe
+     1.07%  ld       ld                 [.] _RNvMsx_NtCs2DPuNXQmp62_4mold11input_filesINtB5_10ObjectFileNtNtNtB7_4arch6x86_646X86_64E11plan_symtabCsgpHUIrfm5mO_18mold_target_x86_64
+     0.97%  ld       [kernel.kallsyms]  [k] srso_alias_safe_ret
+     0.69%  ld       ld                 [.] _RINvNvNtNtCs1XuNqTtk9B8_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB8_5slice12IterProducerNtNtCs2DPuNXQmp62_4mold14input_sections14InputSectionIdEINtNtB6_13flat_map_iter19FlatMapIterConsumerNtNtB6_6extend15ListVecConsumerNCINvNtNtB1J_6chunks14output_section20scan_abs_relocationsNtNtNtB1J_4arch6x86_646X86_64E0EECsgpHUIrfm5mO_18mold_target_x86_64
+     0.59%  ld       [kernel.kallsyms]  [k] smp_call_function_many_cond
+     0.59%  ld       ld                 [.] _RNvMsx_NtCs2DPuNXQmp62_4mold11input_filesINtB5_10ObjectFileNtNtNtB7_4arch6x86_646X86_64E29reattach_fragment_relocationsCsgpHUIrfm5mO_18mold_target_x86_64
+     0.50%  ld       [kernel.kallsyms]  [k] _raw_spin_lock
+
+
+#
+# (Cannot load tips.txt file, please install perf!)
+#

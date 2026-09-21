@@ -1,0 +1,50 @@
+# To display the perf.data header info, please use --header/--header-only options.
+#
+#
+# Total Lost Samples: 0
+#
+# Samples: 58K of event 'cycles'
+# Event count (approx.): 230095234889
+#
+# Overhead  Command          Shared Object        Symbol
+# ........  ...............  ...................  ....................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................
+#
+    23.47%  merge-selective  [kernel.kallsyms]    [k] native_queued_spin_lock_slowpath
+    11.61%  merge-selective  merge-selective-pgo  [.] _RINvCsdY3DWvNOpJn_26bald_layout_bin_merge_core25dedup_fragment_slice_longKb0_ECsaPImwzQvxXY_27bald_layout_bin_merge_dedup
+     7.72%  merge-selective  merge-selective-pgo  [.] _RNvCs7Qv1e6c1gel_17bald_output_apply17apply_relocations
+     2.74%  merge-selective  merge-selective-pgo  [.] _RINvCs2QZYaXJ3buU_26bald_layout_bin_merge_scan22scan_merge_section_objKj20_Kj21_EB2_
+     2.27%  merge-selective  merge-selective-pgo  [.] _RNvCsfdRO5KjbW2I_17bald_output_patch16digest_chunk_aes
+     2.02%  merge-selective  libc.so.6            [.] __memcmp_evex_movbe
+     1.86%  merge-selective  libc.so.6            [.] __memmove_avx512_unaligned_erms
+     1.78%  merge-selective  merge-selective-pgo  [.] _RNvXs_NtNtNtCs4NRVxsYgnAr_4core3ops8function5implsRNCINvCsaPImwzQvxXY_27bald_layout_bin_merge_dedup11dedup_fragsKj20_Kj21_Es5_0INtB6_5FnMutTjEE8call_mutBS_
+     1.64%  merge-selective  merge-selective-pgo  [.] _RNCINvMs0_NtNtCs2AWtUsOyxgP_3std4sync4onceNtB8_4Once9call_onceNCINvMCs536Gd8yvEm9_19bald_parallel_writeINtB14_10SeededOnceRNtCsieUj08dvyyj_18bald_input_storage11LinkStorageNtCshuu2rs6sFwr_23bald_layout_merge_types17PreparedOffsetMapE11get_or_initNCNvMs5_B2M_NtB2M_7FragMap12build_bucket0E0E0B2M_
+     1.61%  merge-selective  merge-selective-pgo  [.] _RINvNvNtNtCsbehsELC8z3A_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB6_3zip11ZipProducerINtNtB8_5slice15IterMutProducerQSNtCshuu2rs6sFwr_23bald_layout_merge_types9MergeFragEINtB1F_12IterProducerNtCsdY3DWvNOpJn_26bald_layout_bin_merge_core12MergeInputIdEEINtNtB6_8for_each15ForEachConsumerNCINvCsfsmWqZF1UrI_28bald_layout_bin_merge_finish18finish_merge_dedupKj20_Kj21_Es_0EECslwwSkuitYUq_15bald_layout_bin
+     1.47%  merge-selective  merge-selective-pgo  [.] _RINvNvNtNtCsbehsELC8z3A_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB8_5slice12IterProducerNtCshuu2rs6sFwr_23bald_layout_merge_types15MergeWriteGroupEINtNtB6_8for_each15ForEachConsumerNCNvMs0_NtCs77b3wE7g8Y2_19bald_output_content4copyNtB3i_11MergeWriter5write0EEB3k_
+     1.16%  merge-selective  [kernel.kallsyms]    [k] folio_remove_rmap_ptes
+     1.14%  merge-selective  [kernel.kallsyms]    [k] clear_page_erms
+     1.12%  merge-selective  merge-selective-pgo  [.] _RNvXs_NtNtNtCs4NRVxsYgnAr_4core3ops8function5implsRNCNvCs4uTJ24QoXqa_19bald_resolve_shards11resolve_mids0_0INtB6_5FnMutTjEE8call_mutBR_
+     1.03%  merge-selective  merge-selective-pgo  [.] _RNvMs8_NtCsfHA6Uj528ML_10rayon_core8registryNtB5_12WorkerThread15wait_until_cold
+     1.00%  merge-selective  merge-selective-pgo  [.] _RNvCshOsOBnqIV7J_15bald_input_scan16scan_member_impl.llvm.5485894910361982314
+     0.90%  merge-selective  [kernel.kallsyms]    [k] _raw_spin_lock
+     0.89%  merge-selective  [kernel.kallsyms]    [k] block_dirty_folio
+     0.83%  merge-selective  [kernel.kallsyms]    [k] __pte_offset_map_lock
+     0.80%  merge-selective  [kernel.kallsyms]    [k] down_read
+     0.80%  merge-selective  [kernel.kallsyms]    [k] __handle_mm_fault
+     0.73%  merge-selective  [kernel.kallsyms]    [k] folio_memcg_lock
+     0.73%  merge-selective  [kernel.kallsyms]    [k] zap_pte_range
+     0.73%  merge-selective  [kernel.kallsyms]    [k] follow_page_pte
+     0.72%  merge-selective  [kernel.kallsyms]    [k] down_read_killable
+     0.71%  merge-selective  [kernel.kallsyms]    [k] set_pte_range
+     0.62%  merge-selective  [kernel.kallsyms]    [k] srso_alias_safe_ret
+     0.62%  merge-selective  merge-selective-pgo  [.] _RNvCs6btynYEQUxT_16bald_input_parse17object_parse_impl.llvm.10924732037688932530
+     0.61%  merge-selective  merge-selective-pgo  [.] _RNvXs_NtNtNtCs4NRVxsYgnAr_4core3ops8function5implsRNCINvCsdRcyW6PYLQi_23bald_resolve_lazy_table11build_tableNtCsfFE4i87QDs7_16bald_input_types8RawInputKb1_Es0_0INtB6_5FnMutTjEE8call_mutCs5PwDkYxiJ5V_20bald_resolve_extract
+     0.58%  merge-selective  merge-selective-pgo  [.] _RINvCs2QZYaXJ3buU_26bald_layout_bin_merge_scan15bucket_by_shardKj20_Kj21_EB2_
+     0.56%  merge-selective  [kernel.kallsyms]    [k] balance_dirty_pages_ratelimited_flags
+     0.52%  merge-selective  [kernel.kallsyms]    [k] __rcu_read_unlock
+     0.51%  merge-selective  merge-selective-pgo  [.] _RNvMs_CsdRcyW6PYLQi_23bald_resolve_lazy_tableNtB4_9LazyTable14raise_existing
+     0.51%  merge-selective  merge-selective-pgo  [.] _RINvNvNtNtCsbehsELC8z3A_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB6_3len14MaxLenProducerINtNtB8_5slice12IterProducerNtNvCsfQ4TdaxzppW_16bald_output_tail10write_tail10SymtabUnitEEINtNtB6_3map11MapConsumerINtNtB6_10try_reduce17TryReduceConsumerINvNvNtB6_16ParallelIterator12try_for_each2okINtNtCs4NRVxsYgnAr_4core6result6ResultuNtCs1YVUX4LUtcs_12bald_elf_abi15Elf32RangeErrorEENvYuNtNtB4X_7default7Default7defaultENCB29_s1_0EEB2b_
+
+
+#
+# (Cannot load tips.txt file, please install perf!)
+#

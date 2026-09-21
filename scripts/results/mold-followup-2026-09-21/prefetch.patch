@@ -1,0 +1,23 @@
+diff --git a/crates/bald-layout-merge-types/src/lib.rs b/crates/bald-layout-merge-types/src/lib.rs
+index c533e2fd..4f99f3f7 100644
+--- a/crates/bald-layout-merge-types/src/lib.rs
++++ b/crates/bald-layout-merge-types/src/lib.rs
+@@ -565,6 +565,18 @@ impl<'link> FragMap<'link> {
+             }
+             i += 1;
+         }
++        // Debug relocations commonly visit nearby strings. Warm the metadata
++        // for a later fragment, as Mold does after its hinted lookup.
++        #[cfg(target_arch = "x86_64")]
++        if let Some(next) = self.frags.get(i + 7) {
++            // SAFETY: this is an in-bounds, live fragment; prefetch is a hint.
++            unsafe {
++                core::arch::x86_64::_mm_prefetch(
++                    std::ptr::from_ref(next).cast(),
++                    core::arch::x86_64::_MM_HINT_T0,
++                );
++            }
++        }
+         // SAFETY: the radix supplied an in-range starting index and the loop
+         // advances `i` only while visiting another element of `self.frags`.
+         let f = unsafe { *self.frags.get_unchecked(i) };

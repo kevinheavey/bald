@@ -1,0 +1,146 @@
+[
+  {
+    "case": "blender-debug.bald.self",
+    "approx_cycles": 230095234889,
+    "top_self_rows": [
+      "23.47%  merge-selective  [kernel.kallsyms]    [k] native_queued_spin_lock_slowpath",
+      "11.61%  merge-selective  merge-selective-pgo  [.] _RINvCsdY3DWvNOpJn_26bald_layout_bin_merge_core25dedup_fragment_slice_longKb0_ECsaPImwzQvxXY_27bald_layout_bin_merge_dedup",
+      "7.72%  merge-selective  merge-selective-pgo  [.] _RNvCs7Qv1e6c1gel_17bald_output_apply17apply_relocations",
+      "2.74%  merge-selective  merge-selective-pgo  [.] _RINvCs2QZYaXJ3buU_26bald_layout_bin_merge_scan22scan_merge_section_objKj20_Kj21_EB2_",
+      "2.27%  merge-selective  merge-selective-pgo  [.] _RNvCsfdRO5KjbW2I_17bald_output_patch16digest_chunk_aes",
+      "2.02%  merge-selective  libc.so.6            [.] __memcmp_evex_movbe",
+      "1.86%  merge-selective  libc.so.6            [.] __memmove_avx512_unaligned_erms",
+      "1.78%  merge-selective  merge-selective-pgo  [.] _RNvXs_NtNtNtCs4NRVxsYgnAr_4core3ops8function5implsRNCINvCsaPImwzQvxXY_27bald_layout_bin_merge_dedup11dedup_fragsKj20_Kj21_Es5_0INtB6_5FnMutTjEE8call_mutBS_",
+      "1.64%  merge-selective  merge-selective-pgo  [.] _RNCINvMs0_NtNtCs2AWtUsOyxgP_3std4sync4onceNtB8_4Once9call_onceNCINvMCs536Gd8yvEm9_19bald_parallel_writeINtB14_10SeededOnceRNtCsieUj08dvyyj_18bald_input_storage11LinkStorageNtCshuu2rs6sFwr_23bald_layout_merge_types17PreparedOffsetMapE11get_or_initNCNvMs5_B2M_NtB2M_7FragMap12build_bucket0E0E0B2M_",
+      "1.61%  merge-selective  merge-selective-pgo  [.] _RINvNvNtNtCsbehsELC8z3A_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB6_3zip11ZipProducerINtNtB8_5slice15IterMutProducerQSNtCshuu2rs6sFwr_23bald_layout_merge_types9MergeFragEINtB1F_12IterProducerNtCsdY3DWvNOpJn_26bald_layout_bin_merge_core12MergeInputIdEEINtNtB6_8for_each15ForEachConsumerNCINvCsfsmWqZF1UrI_28bald_layout_bin_merge_finish18finish_merge_dedupKj20_Kj21_Es_0EECslwwSkuitYUq_15bald_layout_bin",
+      "1.47%  merge-selective  merge-selective-pgo  [.] _RINvNvNtNtCsbehsELC8z3A_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB8_5slice12IterProducerNtCshuu2rs6sFwr_23bald_layout_merge_types15MergeWriteGroupEINtNtB6_8for_each15ForEachConsumerNCNvMs0_NtCs77b3wE7g8Y2_19bald_output_content4copyNtB3i_11MergeWriter5write0EEB3k_",
+      "1.16%  merge-selective  [kernel.kallsyms]    [k] folio_remove_rmap_ptes"
+    ]
+  },
+  {
+    "case": "blender-debug.mold.self",
+    "approx_cycles": 420882672905,
+    "top_self_rows": [
+      "38.92%  ld       [kernel.kallsyms]     [k] native_queued_spin_lock_slowpath",
+      "15.79%  ld       ld                    [.] _RNvXs_NtNtCs2DPuNXQmp62_4mold4arch6x86_64NtB4_6X86_64NtB6_4Arch20apply_reloc_nonalloc",
+      "3.29%  ld       libc.so.6             [.] __memcmp_evex_movbe",
+      "2.86%  ld       ld                    [.] _RINvXs_NtNtCs1XuNqTtk9B8_5rayon4iter8for_eachINtB5_15ForEachConsumerNCNCINvNtNtCs2DPuNXQmp62_4mold6chunks6merged16resolve_sectionsNtNtNtB1f_4arch6x86_646X86_64Es1_00EINtNtB7_8plumbing6FolderQNtB1b_13ResolveMemberE12consume_iterINtNtNtCsc36rpYXAlPq_4core5slice4iter7IterMutB33_EECsgpHUIrfm5mO_18mold_target_x86_64",
+      "1.92%  ld       ld                    [.] _blake3_hash_many_avx512",
+      "1.80%  ld       ld                    [.] _RINvXs3_NtNtCs1XuNqTtk9B8_5rayon4iter4foldINtB6_10FoldFolderINtNtB8_6reduce12ReduceFolderNCNCNCINvNtNtCs2DPuNXQmp62_4mold6chunks6merged16resolve_sectionsNtNtNtB1C_4arch6x86_646X86_64E00s_0NtNtNtB1C_4util11hyperloglog11HyperLogLogEB30_NCB1r_0EINtNtB8_8plumbing6FolderQNtB1y_13ResolveMemberE12consume_iterINtNtNtCsc36rpYXAlPq_4core5slice4iter7IterMutB4h_EECsgpHUIrfm5mO_18mold_target_x86_64",
+      "1.62%  ld       ld                    [.] _RNvMNtNtNtNtCseBYkLQzzBID_6memchr4arch6x86_644avx26memchrNtB2_3One13find_raw_avx2",
+      "1.51%  ld       [kernel.kallsyms]     [k] smp_call_function_many_cond",
+      "1.50%  ld       libc.so.6             [.] __memmove_avx512_unaligned_erms",
+      "1.06%  ld       [kernel.kallsyms]     [k] clear_page_erms",
+      "0.85%  ld       [kernel.kallsyms]     [k] asm_exc_page_fault",
+      "0.82%  ld       [kernel.kallsyms]     [k] folio_remove_rmap_ptes"
+    ]
+  },
+  {
+    "case": "blender-release.bald.self",
+    "approx_cycles": 14711254719,
+    "top_self_rows": [
+      "5.57%  merge-selective  merge-selective-pgo   [.] _RNvMs8_NtCsfHA6Uj528ML_10rayon_core8registryNtB5_12WorkerThread15wait_until_cold",
+      "4.62%  merge-selective  merge-selective-pgo   [.] _RNvCs7Qv1e6c1gel_17bald_output_apply17apply_relocations",
+      "2.93%  merge-selective  [kernel.kallsyms]     [k] clear_page_erms",
+      "2.82%  merge-selective  merge-selective-pgo   [.] _RNvXs_NtNtNtCs4NRVxsYgnAr_4core3ops8function5implsRNCNvCs4uTJ24QoXqa_19bald_resolve_shards11resolve_mids0_0INtB6_5FnMutTjEE8call_mutBR_",
+      "2.71%  merge-selective  merge-selective-pgo   [.] _RNvCs6btynYEQUxT_16bald_input_parse17object_parse_impl.llvm.10924732037688932530",
+      "2.41%  merge-selective  merge-selective-pgo   [.] _RNvCshOsOBnqIV7J_15bald_input_scan16scan_member_impl.llvm.5485894910361982314",
+      "2.35%  merge-selective  libc.so.6             [.] __memcmp_evex_movbe",
+      "2.32%  merge-selective  merge-selective-pgo   [.] _RNvCs81EhqDmhNK8_22bald_reloc_scan_x86_6416scan_file_x86_64",
+      "1.89%  merge-selective  merge-selective-pgo   [.] _RINvNvNtNtCsbehsELC8z3A_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB6_9enumerate17EnumerateProducerINtNtB8_5slice12IterProducerRNtCsfFE4i87QDs7_16bald_input_types10ObjectFileEEINtNtB6_3map11MapConsumerINtNtNtB6_7collect8consumer15CollectConsumerINtNtCs4NRVxsYgnAr_4core6result6ResultNtCsameNK1RLsoa_17bald_branch_chain9FileEdgesNtCs8E2zPvr8urk_6anyhow5ErrorEENCNvB4O_7collect0EEB4O_",
+      "1.67%  merge-selective  libc.so.6             [.] __memmove_avx512_unaligned_erms",
+      "1.67%  merge-selective  [kernel.kallsyms]     [k] srso_alias_safe_ret",
+      "1.50%  merge-selective  merge-selective-pgo   [.] _RINvNvNtNtCsbehsELC8z3A_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB6_9enumerate17EnumerateProducerINtNtB6_3len14MinLenProducerINtNtB8_5slice12IterProducerRNtCsfFE4i87QDs7_16bald_input_types10ObjectFileEEEINtNtB6_3map11MapConsumerINtNtNtB6_7collect8consumer15CollectConsumerNtCs9Q70ZS4WKNc_25bald_layout_assign_values11FileSymbolsENCNvB4F_18build_file_symbolss_0EEB4F_"
+    ]
+  },
+  {
+    "case": "blender-release.mold.self",
+    "approx_cycles": 45858253334,
+    "top_self_rows": [
+      "37.26%  ld       [kernel.kallsyms]  [k] native_queued_spin_lock_slowpath",
+      "4.44%  ld       ld                 [.] _RNvMs8_NtCse24wxB8zbmU_10rayon_core8registryNtB5_12WorkerThread15wait_until_cold",
+      "3.42%  ld       [kernel.kallsyms]  [k] clear_page_erms",
+      "2.29%  ld       ld                 [.] _RINvXs_NtNtCs1XuNqTtk9B8_5rayon4iter8for_eachINtB5_15ForEachConsumerNCINvNtCs2DPuNXQmp62_4mold6passes20resolve_symbols_passNtNtNtB1b_4arch6x86_646X86_64E0EINtNtB7_8plumbing6FolderRNtNtB1b_11input_files6FileIdE12consume_iterINtNtNtCsc36rpYXAlPq_4core5slice4iter4IterB2S_EECsgpHUIrfm5mO_18mold_target_x86_64",
+      "2.20%  ld       libc.so.6          [.] __memcmp_evex_movbe",
+      "1.80%  ld       ld                 [.] _blake3_hash_many_avx512",
+      "1.78%  ld       ld                 [.] _RNvXs_NtNtCs2DPuNXQmp62_4mold4arch6x86_64NtB4_6X86_64NtB6_4Arch17apply_reloc_alloc",
+      "1.61%  ld       libc.so.6          [.] __memmove_avx512_unaligned_erms",
+      "1.38%  ld       ld                 [.] _RNvXs_NtNtNtCsc36rpYXAlPq_4core3ops8function5implsRNCINvMsn_NtCs2DPuNXQmp62_4mold6symbolNtBW_11SymbolTable6gatherNtBW_10SymbolSlotNvMsg_BW_B1N_6assignEs_0INtB6_5FnMutTTjQINtNtCs3crSEO8hmPq_9hashbrown3map7HashMapNtBW_3KeyNtBW_8SymbolIdINtNtBa_4hash18BuildHasherDefaultNtBW_11ShardHasherEEEEE8call_mutBY_",
+      "1.32%  ld       ld                 [.] _RNvMs5_NtCsceera0fJnOD_15crossbeam_epoch8internalNtB5_6Global7collect",
+      "1.16%  ld       ld                 [.] _RNvMsx_NtCs2DPuNXQmp62_4mold11input_filesINtB5_10ObjectFileNtNtNtB7_4arch6x86_646X86_64E23register_global_symbolsCsgpHUIrfm5mO_18mold_target_x86_64",
+      "1.05%  ld       ld                 [.] _RNvMsx_NtCs2DPuNXQmp62_4mold11input_filesINtB5_10ObjectFileNtNtNtB7_4arch6x86_646X86_64E11plan_symtabCsgpHUIrfm5mO_18mold_target_x86_64"
+    ]
+  },
+  {
+    "case": "clang-release.bald.self",
+    "approx_cycles": 10012294730,
+    "top_self_rows": [
+      "6.31%  merge-selective  merge-selective-pgo   [.] _RNvCs7Qv1e6c1gel_17bald_output_apply17apply_relocations",
+      "4.08%  merge-selective  merge-selective-pgo   [.] _RNvMs8_NtCsfHA6Uj528ML_10rayon_core8registryNtB5_12WorkerThread15wait_until_cold",
+      "4.07%  merge-selective  [kernel.kallsyms]     [k] native_queued_spin_lock_slowpath",
+      "3.57%  merge-selective  merge-selective-pgo   [.] _RINvNvNtNtCsbehsELC8z3A_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB6_9enumerate17EnumerateProducerINtNtB8_5slice12IterProducerRNtCsfFE4i87QDs7_16bald_input_types10ObjectFileEEINtNtB6_3map11MapConsumerINtNtNtB6_7collect8consumer15CollectConsumerINtNtCs4NRVxsYgnAr_4core6result6ResultNtCsameNK1RLsoa_17bald_branch_chain9FileEdgesNtCs8E2zPvr8urk_6anyhow5ErrorEENCNvB4O_7collect0EEB4O_",
+      "3.06%  merge-selective  merge-selective-pgo   [.] _RNvXs_NtNtNtCs4NRVxsYgnAr_4core3ops8function5implsRNCNvCs4uTJ24QoXqa_19bald_resolve_shards11resolve_mids0_0INtB6_5FnMutTjEE8call_mutBR_",
+      "3.04%  merge-selective  [kernel.kallsyms]     [k] clear_page_erms",
+      "2.68%  merge-selective  libc.so.6             [.] __memmove_avx512_unaligned_erms",
+      "2.45%  merge-selective  merge-selective-pgo   [.] _RNvCs81EhqDmhNK8_22bald_reloc_scan_x86_6416scan_file_x86_64",
+      "2.29%  merge-selective  merge-selective-pgo   [.] _RNvCsfdRO5KjbW2I_17bald_output_patch16digest_chunk_aes",
+      "2.14%  merge-selective  merge-selective-pgo   [.] _RNvCs6btynYEQUxT_16bald_input_parse17object_parse_impl.llvm.10924732037688932530",
+      "1.95%  merge-selective  [kernel.kallsyms]     [k] update_curr",
+      "1.61%  merge-selective  [kernel.kallsyms]     [k] follow_page_pte"
+    ]
+  },
+  {
+    "case": "clang-release.mold.self",
+    "approx_cycles": 36486832996,
+    "top_self_rows": [
+      "38.01%  ld       [kernel.kallsyms]  [k] native_queued_spin_lock_slowpath",
+      "6.32%  ld       ld                 [.] _RNvMs8_NtCse24wxB8zbmU_10rayon_core8registryNtB5_12WorkerThread15wait_until_cold",
+      "4.15%  ld       [kernel.kallsyms]  [k] clear_page_erms",
+      "4.11%  ld       ld                 [.] _RINvXs_NtNtCs1XuNqTtk9B8_5rayon4iter8for_eachINtB5_15ForEachConsumerNCINvNtCs2DPuNXQmp62_4mold6passes20resolve_symbols_passNtNtNtB1b_4arch6x86_646X86_64E0EINtNtB7_8plumbing6FolderRNtNtB1b_11input_files6FileIdE12consume_iterINtNtNtCsc36rpYXAlPq_4core5slice4iter4IterB2S_EECsgpHUIrfm5mO_18mold_target_x86_64",
+      "2.53%  ld       ld                 [.] _RNvXs_NtNtCs2DPuNXQmp62_4mold4arch6x86_64NtB4_6X86_64NtB6_4Arch17apply_reloc_alloc",
+      "2.17%  ld       ld                 [.] _blake3_hash_many_avx512",
+      "1.81%  ld       libc.so.6          [.] __memmove_avx512_unaligned_erms",
+      "1.52%  ld       ld                 [.] _RNvMsx_NtCs2DPuNXQmp62_4mold11input_filesINtB5_10ObjectFileNtNtNtB7_4arch6x86_646X86_64E14parse_sectionsCsgpHUIrfm5mO_18mold_target_x86_64",
+      "1.48%  ld       ld                 [.] _RNvMs5_NtCsceera0fJnOD_15crossbeam_epoch8internalNtB5_6Global7collect",
+      "1.33%  ld       ld                 [.] _RNvXs_NtNtNtCsc36rpYXAlPq_4core3ops8function5implsRNCINvMsn_NtCs2DPuNXQmp62_4mold6symbolNtBW_11SymbolTable6gatherNtBW_10SymbolSlotNvMsg_BW_B1N_6assignEs_0INtB6_5FnMutTTjQINtNtCs3crSEO8hmPq_9hashbrown3map7HashMapNtBW_3KeyNtBW_8SymbolIdINtNtBa_4hash18BuildHasherDefaultNtBW_11ShardHasherEEEEE8call_mutBY_",
+      "1.30%  ld       ld                 [.] _RNvXs_NtNtCs2DPuNXQmp62_4mold4arch6x86_64NtB4_6X86_64NtB6_4Arch16scan_relocations",
+      "1.11%  ld       libc.so.6          [.] __memcmp_evex_movbe"
+    ]
+  },
+  {
+    "case": "godot-debug.bald.self",
+    "approx_cycles": 90976232198,
+    "top_self_rows": [
+      "16.23%  merge-selective  [kernel.kallsyms]     [k] native_queued_spin_lock_slowpath",
+      "13.89%  merge-selective  merge-selective-pgo   [.] _RINvCsdY3DWvNOpJn_26bald_layout_bin_merge_core25dedup_fragment_slice_longKb0_ECsaPImwzQvxXY_27bald_layout_bin_merge_dedup",
+      "10.99%  merge-selective  merge-selective-pgo   [.] _RNvCs7Qv1e6c1gel_17bald_output_apply17apply_relocations",
+      "3.57%  merge-selective  merge-selective-pgo   [.] _RINvCs2QZYaXJ3buU_26bald_layout_bin_merge_scan22scan_merge_section_objKj20_Kj21_EB2_",
+      "3.35%  merge-selective  libc.so.6             [.] __memcmp_evex_movbe",
+      "2.21%  merge-selective  merge-selective-pgo   [.] _RNCINvMs0_NtNtCs2AWtUsOyxgP_3std4sync4onceNtB8_4Once9call_onceNCINvMCs536Gd8yvEm9_19bald_parallel_writeINtB14_10SeededOnceRNtCsieUj08dvyyj_18bald_input_storage11LinkStorageNtCshuu2rs6sFwr_23bald_layout_merge_types17PreparedOffsetMapE11get_or_initNCNvMs5_B2M_NtB2M_7FragMap12build_bucket0E0E0B2M_",
+      "2.15%  merge-selective  merge-selective-pgo   [.] _RNvCsfdRO5KjbW2I_17bald_output_patch16digest_chunk_aes",
+      "1.92%  merge-selective  libc.so.6             [.] __memmove_avx512_unaligned_erms",
+      "1.78%  merge-selective  [kernel.kallsyms]     [k] clear_page_erms",
+      "1.74%  merge-selective  merge-selective-pgo   [.] _RNvMs8_NtCsfHA6Uj528ML_10rayon_core8registryNtB5_12WorkerThread15wait_until_cold",
+      "1.48%  merge-selective  merge-selective-pgo   [.] _RINvNvNtNtCsbehsELC8z3A_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB6_3zip11ZipProducerINtNtB8_5slice15IterMutProducerQSNtCshuu2rs6sFwr_23bald_layout_merge_types9MergeFragEINtB1F_12IterProducerNtCsdY3DWvNOpJn_26bald_layout_bin_merge_core12MergeInputIdEEINtNtB6_8for_each15ForEachConsumerNCINvCsfsmWqZF1UrI_28bald_layout_bin_merge_finish18finish_merge_dedupKj20_Kj21_Es_0EECslwwSkuitYUq_15bald_layout_bin",
+      "1.07%  merge-selective  [kernel.kallsyms]     [k] block_dirty_folio"
+    ]
+  },
+  {
+    "case": "godot-debug.mold.self",
+    "approx_cycles": 179439081573,
+    "top_self_rows": [
+      "33.93%  ld       [kernel.kallsyms]  [k] native_queued_spin_lock_slowpath",
+      "17.82%  ld       ld                 [.] _RNvXs_NtNtCs2DPuNXQmp62_4mold4arch6x86_64NtB4_6X86_64NtB6_4Arch20apply_reloc_nonalloc",
+      "3.00%  ld       libc.so.6          [.] __memcmp_evex_movbe",
+      "2.59%  ld       ld                 [.] _RINvXs_NtNtCs1XuNqTtk9B8_5rayon4iter8for_eachINtB5_15ForEachConsumerNCNCINvNtNtCs2DPuNXQmp62_4mold6chunks6merged16resolve_sectionsNtNtNtB1f_4arch6x86_646X86_64Es1_00EINtNtB7_8plumbing6FolderQNtB1b_13ResolveMemberE12consume_iterINtNtNtCsc36rpYXAlPq_4core5slice4iter7IterMutB33_EECsgpHUIrfm5mO_18mold_target_x86_64",
+      "2.18%  ld       ld                 [.] _blake3_hash_many_avx512",
+      "2.00%  ld       ld                 [.] _RINvXs3_NtNtCs1XuNqTtk9B8_5rayon4iter4foldINtB6_10FoldFolderINtNtB8_6reduce12ReduceFolderNCNCNCINvNtNtCs2DPuNXQmp62_4mold6chunks6merged16resolve_sectionsNtNtNtB1C_4arch6x86_646X86_64E00s_0NtNtNtB1C_4util11hyperloglog11HyperLogLogEB30_NCB1r_0EINtNtB8_8plumbing6FolderQNtB1y_13ResolveMemberE12consume_iterINtNtNtCsc36rpYXAlPq_4core5slice4iter7IterMutB4h_EECsgpHUIrfm5mO_18mold_target_x86_64",
+      "1.73%  ld       ld                 [.] _RNvMNtNtNtNtCseBYkLQzzBID_6memchr4arch6x86_644avx26memchrNtB2_3One13find_raw_avx2",
+      "1.70%  ld       [kernel.kallsyms]  [k] clear_page_erms",
+      "1.62%  ld       ld                 [.] _RNvMs8_NtCse24wxB8zbmU_10rayon_core8registryNtB5_12WorkerThread15wait_until_cold",
+      "1.51%  ld       libc.so.6          [.] __memmove_avx512_unaligned_erms",
+      "1.01%  ld       ld                 [.] _RNvMsx_NtCs2DPuNXQmp62_4mold11input_filesINtB5_10ObjectFileNtNtNtB7_4arch6x86_646X86_64E14parse_sectionsCsgpHUIrfm5mO_18mold_target_x86_64",
+      "0.69%  ld       [kernel.kallsyms]  [k] asm_exc_page_fault"
+    ]
+  }
+]
