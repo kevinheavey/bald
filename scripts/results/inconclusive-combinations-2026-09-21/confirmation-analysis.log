@@ -1,0 +1,18 @@
+a (0.9990359184495042, 0.991433428084205, 1.005942073906661) {'win': 0, 'loss': 1, 'inconclusive': 15}
+  clang-release.ext4.fresh.no-fork 0.97857 0.92352 1.03044 inconclusive
+  clang-release.ext4.fresh.fork 0.99945 0.95254 1.03541 inconclusive
+  clang-release.ext4.reuse.no-fork 1.02513 0.9997 1.07149 inconclusive
+  clang-release.ext4.reuse.fork 0.97749 0.94197 1.00854 inconclusive
+  blender-release.ext4.fresh.no-fork 1.00258 0.99716 1.0364 inconclusive
+  blender-release.ext4.fresh.fork 1.04707 0.97921 1.06513 inconclusive
+  blender-release.ext4.reuse.no-fork 0.99584 0.97381 1.02873 inconclusive
+  blender-release.ext4.reuse.fork 0.95957 0.9322 0.99587 loss
+  godot-debug.ext4.fresh.no-fork 0.99062 0.97776 1.00734 inconclusive
+  godot-debug.ext4.fresh.fork 0.99545 0.97618 1.01407 inconclusive
+  godot-debug.ext4.reuse.no-fork 1.00228 0.97627 1.02002 inconclusive
+  godot-debug.ext4.reuse.fork 1.00154 0.98698 1.02202 inconclusive
+  blender-debug.ext4.fresh.no-fork 0.99608 0.99056 1.00335 inconclusive
+  blender-debug.ext4.fresh.fork 1.00668 0.99773 1.012 inconclusive
+  blender-debug.ext4.reuse.no-fork 1.00132 0.98835 1.01393 inconclusive
+  blender-debug.ext4.reuse.fork 1.00774 0.9965 1.02188 inconclusive
+Selected for independent confirmation: None

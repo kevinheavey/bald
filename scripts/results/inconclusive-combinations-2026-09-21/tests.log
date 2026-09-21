@@ -1,0 +1,138 @@
+   Compiling bytemuck v1.25.1
+   Compiling allocator-api2 v0.2.21
+   Compiling either v1.16.0
+   Compiling rustc-hash v2.1.3
+   Compiling bald-parallel-write v0.1.0 (/root/projects/bald-large-cpp/crates/bald-parallel-write)
+   Compiling bald-cache-metadata-types v0.1.0 (/root/projects/bald-large-cpp/crates/bald-cache-metadata-types)
+   Compiling bald-env v0.1.0 (/root/projects/bald-large-cpp/crates/bald-env)
+   Compiling adler2 v2.0.1
+   Compiling twox-hash v2.1.2
+   Compiling bald-performance-policy v0.1.0 (/root/projects/bald-large-cpp/crates/bald-performance-policy)
+   Compiling bald-id v0.1.0 (/root/projects/bald-large-cpp/crates/bald-id)
+   Compiling foldhash v0.1.5
+   Compiling equivalent v1.0.2
+   Compiling bald-arithmetic v0.1.0 (/root/projects/bald-large-cpp/crates/bald-arithmetic)
+   Compiling bald-pool-policy v0.1.0 (/root/projects/bald-large-cpp/crates/bald-pool-policy)
+   Compiling libc v0.2.186
+   Compiling crossbeam-utils v0.8.22
+   Compiling anyhow v1.0.103
+   Compiling ruzstd v0.8.3
+   Compiling miniz_oxide v0.9.1
+   Compiling bald-elf-abi v0.1.0 (/root/projects/bald-large-cpp/crates/bald-elf-abi)
+   Compiling bald-elf v0.1.0 (/root/projects/bald-large-cpp/crates/bald-elf)
+   Compiling bald-binary-read v0.1.0 (/root/projects/bald-large-cpp/crates/bald-binary-read)
+   Compiling bald-error v0.1.0 (/root/projects/bald-large-cpp/crates/bald-error)
+   Compiling bald-cache-gc-codec v0.1.0 (/root/projects/bald-large-cpp/crates/bald-cache-gc-codec)
+   Compiling bald-eh-frame-read v0.1.0 (/root/projects/bald-large-cpp/crates/bald-eh-frame-read)
+   Compiling bald-ar v0.1.0 (/root/projects/bald-large-cpp/crates/bald-ar)
+   Compiling hashbrown v0.15.5
+   Compiling bald-elf64-view v0.1.0 (/root/projects/bald-large-cpp/crates/bald-elf64-view)
+   Compiling crossbeam-epoch v0.9.20
+   Compiling crossbeam-deque v0.8.7
+   Compiling rayon-core v1.13.0 (/root/projects/bald-large-cpp/third-party/rayon-core)
+   Compiling bald-input-name v0.1.0 (/root/projects/bald-large-cpp/crates/bald-input-name)
+   Compiling bald-memory-advice v0.1.0 (/root/projects/bald-large-cpp/crates/bald-memory-advice)
+   Compiling memmap2 v0.9.11
+   Compiling bald-pool-topology v0.1.0 (/root/projects/bald-large-cpp/crates/bald-pool-topology)
+   Compiling bald-arena-core v0.1.0 (/root/projects/bald-large-cpp/crates/bald-arena-core)
+   Compiling bald-input-cache-io v0.1.0 (/root/projects/bald-large-cpp/crates/bald-input-cache-io)
+   Compiling rayon v1.12.0
+   Compiling bald-input-storage v0.1.0 (/root/projects/bald-large-cpp/crates/bald-input-storage)
+   Compiling bald-dynamic v0.1.0 (/root/projects/bald-large-cpp/crates/bald-dynamic)
+   Compiling bald-input-elf32 v0.1.0 (/root/projects/bald-large-cpp/crates/bald-input-elf32)
+   Compiling bald-input-decompress v0.1.0 (/root/projects/bald-large-cpp/crates/bald-input-decompress)
+   Compiling bald-input-types v0.1.0 (/root/projects/bald-large-cpp/crates/bald-input-types)
+   Compiling bald-input-cache-types v0.1.0 (/root/projects/bald-large-cpp/crates/bald-input-cache-types)
+   Compiling bald-input-cache-format v0.1.0 (/root/projects/bald-large-cpp/crates/bald-input-cache-format)
+   Compiling bald-input-fingerprint v0.1.0 (/root/projects/bald-large-cpp/crates/bald-input-fingerprint)
+   Compiling bald-input-scan v0.1.0 (/root/projects/bald-large-cpp/crates/bald-input-scan)
+   Compiling bald-layout-merge-types v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-merge-types)
+   Compiling bald-input-cache-fingerprint v0.1.0 (/root/projects/bald-large-cpp/crates/bald-input-cache-fingerprint)
+   Compiling bald-layout-bin-merge-core v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-bin-merge-core)
+   Compiling bald-input-cache-state v0.1.0 (/root/projects/bald-large-cpp/crates/bald-input-cache-state)
+   Compiling bald-input-load v0.1.0 (/root/projects/bald-large-cpp/crates/bald-input-load)
+   Compiling bald-input-cache-store v0.1.0 (/root/projects/bald-large-cpp/crates/bald-input-cache-store)
+   Compiling bald-input-parse v0.1.0 (/root/projects/bald-large-cpp/crates/bald-input-parse)
+   Compiling bald-input-archive v0.1.0 (/root/projects/bald-large-cpp/crates/bald-input-archive)
+   Compiling bald-input-dedup v0.1.0 (/root/projects/bald-large-cpp/crates/bald-input-dedup)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.16s
+     Running unittests src/lib.rs (/dev/shm/bald-large-cpp-target/debug/deps/bald_input_dedup-e153ff81de115137)
+
+running 4 tests
+test archive_scans::tests::only_repeated_archives_share_and_mapping_identity_is_required ... ok
+test tests::keeps_first_occurrence_aliases_distinct_ranges_and_lto_claims ... ok
+test archive_scans::tests::failed_scan_can_retry_and_contended_scans_fall_back ... ok
+test tests::leaves_small_or_unpriced_links_alone ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (/dev/shm/bald-large-cpp-target/debug/deps/bald_layout_bin_merge_core-af2a5bd8e5f58393)
+
+running 4 tests
+test long_table::tests::stronger_alignment_does_not_reuse_an_unaligned_fragment ... ok
+test long_table::tests::hash_collisions_growth_and_empty_fragments_preserve_exact_identity ... ok
+test cardinality::tests::duplicates_and_distinct_streams ... ok
+test cardinality::tests::shard_conditioned_hashes_keep_useful_estimates ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running unittests src/lib.rs (/dev/shm/bald-large-cpp-target/debug/deps/bald_pool_policy-e1f4e9e781801038)
+
+running 15 tests
+test tests::automatic_route_preserves_every_production_gate ... ok
+test tests::explicit_wide_route_preserves_measured_lifecycles ... ok
+test tests::every_input_and_byte_boundary_has_two_sided_coverage ... ok
+test tests::full_input_single_pool_requires_complete_volume_and_capacity ... ok
+test tests::input_placement_separates_reused_mid_sized_and_giant_links ... ok
+test tests::large_expansion_refinement_respects_capacity_and_explicit_widths ... ok
+test tests::large_expansion_requires_sustained_work_and_available_capacity ... ok
+test tests::late_and_archive_refinements_are_stable ... ok
+test tests::measured_affinity_matrix_is_stable ... ok
+test tests::moderate_and_dense_boundaries_keep_their_actions ... ok
+test tests::pe_route_uses_selected_bytes_and_preserves_small_host_capacity ... ok
+test tests::single_pool_preserves_measured_special_cases ... ok
+test tests::small_pe_route_requires_known_small_bytes_and_spare_capacity ... ok
+test tests::smt_ceiling_applies_only_to_siblings ... ok
+test tests::two_worker_route_requires_two_priced_direct_files ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (/dev/shm/bald-large-cpp-target/debug/deps/bald_pool_topology-e595de9b2c01c958)
+
+running 9 tests
+test tests::capacity_uses_the_captured_affinity ... ok
+test tests::current_snapshot_uses_the_kernel_affinity_count ... ok
+test tests::parser_rejects_out_of_range_cpu_indices ... ok
+test tests::distinct_cores_stay_inside_the_inherited_mask ... ok
+test tests::incomplete_or_inconsistent_siblings_do_not_produce_a_mask ... ok
+test tests::verified_placement_uses_the_post_syscall_mask ... ok
+test tests::rejected_placement_keeps_the_verified_original_mask ... ok
+test tests::distinct_core_budget_keeps_at_most_32_cores ... ok
+test tests::placement_does_not_change_the_calling_threads_parent_mask ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+   Doc-tests bald_input_dedup
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests bald_layout_bin_merge_core
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests bald_pool_policy
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests bald_pool_topology
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

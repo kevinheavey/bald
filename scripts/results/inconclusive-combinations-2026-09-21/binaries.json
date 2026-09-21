@@ -1,0 +1,34 @@
+{
+  "base": {
+    "path": "/tmp/bald-cpp-candidates/combinations-base-plain",
+    "sha256": "ea1b690df242da4ba6ffd90b5673fd9a8b7e37b6f93cf40af7d70ecf68b48512"
+  },
+  "a": {
+    "path": "/tmp/bald-cpp-candidates/combinations-a-plain",
+    "sha256": "5e34f856a92fee93a11018f5a33c7ee61a113460444d542d5cf8462fcbc47c94"
+  },
+  "w": {
+    "path": "/tmp/bald-cpp-candidates/combinations-w-plain",
+    "sha256": "f7159c06dadc3067216e8d42c1101d341d1a95e08483e57b52811ca58dc93867"
+  },
+  "p": {
+    "path": "/tmp/bald-cpp-candidates/combinations-p-plain",
+    "sha256": "ceb0526ffa4c17aba19baa871b7a48215901343d1049a5d5aef857e7ddb831be"
+  },
+  "aw": {
+    "path": "/tmp/bald-cpp-candidates/combinations-aw-plain",
+    "sha256": "7ff160fa34674800328e025adfbac8da7135a3b99a7c06034e72ad855e82cbce"
+  },
+  "ap": {
+    "path": "/tmp/bald-cpp-candidates/combinations-ap-plain",
+    "sha256": "631f720d28648b1c97859d2dd78a2b28d23ce93fa24295b36059bf7112ee4876"
+  },
+  "wp": {
+    "path": "/tmp/bald-cpp-candidates/combinations-wp-plain",
+    "sha256": "48af48afccec2c2e79579d6f37c7826d774c37006d74e452696655f31279bafe"
+  },
+  "awp": {
+    "path": "/tmp/bald-cpp-candidates/combinations-awp-plain",
+    "sha256": "ffc45af52eee391083d4cdab1db6024a188536b313cb093cbbf159efc47123b6"
+  }
+}

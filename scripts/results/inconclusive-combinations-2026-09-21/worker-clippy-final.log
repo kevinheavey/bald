@@ -1,0 +1,3 @@
+    Checking bald-pool-topology v0.1.0 (/root/projects/bald-large-cpp/crates/bald-pool-topology)
+    Checking bald-pool-policy v0.1.0 (/root/projects/bald-large-cpp/crates/bald-pool-policy)
+    Finished `ci-test` profile [optimized + debuginfo] target(s) in 0.32s

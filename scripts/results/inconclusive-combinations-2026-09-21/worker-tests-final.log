@@ -1,0 +1,51 @@
+   Compiling bald-pool-topology v0.1.0 (/root/projects/bald-large-cpp/crates/bald-pool-topology)
+   Compiling bald-pool-policy v0.1.0 (/root/projects/bald-large-cpp/crates/bald-pool-policy)
+    Finished `ci-test` profile [optimized + debuginfo] target(s) in 0.48s
+     Running unittests src/lib.rs (/dev/shm/bald-large-cpp-target/ci-test/deps/bald_pool_policy-e821e6ab62402979)
+
+running 15 tests
+test tests::automatic_route_preserves_every_production_gate ... ok
+test tests::explicit_wide_route_preserves_measured_lifecycles ... ok
+test tests::every_input_and_byte_boundary_has_two_sided_coverage ... ok
+test tests::full_input_single_pool_requires_complete_volume_and_capacity ... ok
+test tests::input_placement_separates_reused_mid_sized_and_giant_links ... ok
+test tests::large_expansion_refinement_respects_capacity_and_explicit_widths ... ok
+test tests::large_expansion_requires_sustained_work_and_available_capacity ... ok
+test tests::late_and_archive_refinements_are_stable ... ok
+test tests::measured_affinity_matrix_is_stable ... ok
+test tests::moderate_and_dense_boundaries_keep_their_actions ... ok
+test tests::pe_route_uses_selected_bytes_and_preserves_small_host_capacity ... ok
+test tests::single_pool_preserves_measured_special_cases ... ok
+test tests::small_pe_route_requires_known_small_bytes_and_spare_capacity ... ok
+test tests::smt_ceiling_applies_only_to_siblings ... ok
+test tests::two_worker_route_requires_two_priced_direct_files ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (/dev/shm/bald-large-cpp-target/ci-test/deps/bald_pool_topology-9ad5d0ba9ff4aff4)
+
+running 9 tests
+test tests::capacity_uses_the_captured_affinity ... ok
+test tests::current_snapshot_uses_the_kernel_affinity_count ... ok
+test tests::distinct_cores_stay_inside_the_inherited_mask ... ok
+test tests::incomplete_or_inconsistent_siblings_do_not_produce_a_mask ... ok
+test tests::distinct_core_budget_keeps_at_most_32_cores ... ok
+test tests::rejected_placement_keeps_the_verified_original_mask ... ok
+test tests::parser_rejects_out_of_range_cpu_indices ... ok
+test tests::verified_placement_uses_the_post_syscall_mask ... ok
+test tests::placement_does_not_change_the_calling_threads_parent_mask ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests bald_pool_policy
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests bald_pool_topology
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

@@ -1,0 +1,98 @@
+[
+  {
+    "thin": false,
+    "workers": 1,
+    "arm": "base",
+    "sha256": "985e4581f5a7c7d63e338b3b8a93fa93f04d44f1ac1411897ad1d3e6b497eaa0",
+    "runtime_exit": 42,
+    "duplicate_diagnostic": true
+  },
+  {
+    "thin": false,
+    "workers": 1,
+    "arm": "awp",
+    "sha256": "985e4581f5a7c7d63e338b3b8a93fa93f04d44f1ac1411897ad1d3e6b497eaa0",
+    "runtime_exit": 42,
+    "duplicate_diagnostic": true
+  },
+  {
+    "thin": false,
+    "workers": 8,
+    "arm": "base",
+    "sha256": "985e4581f5a7c7d63e338b3b8a93fa93f04d44f1ac1411897ad1d3e6b497eaa0",
+    "runtime_exit": 42,
+    "duplicate_diagnostic": true
+  },
+  {
+    "thin": false,
+    "workers": 8,
+    "arm": "awp",
+    "sha256": "985e4581f5a7c7d63e338b3b8a93fa93f04d44f1ac1411897ad1d3e6b497eaa0",
+    "runtime_exit": 42,
+    "duplicate_diagnostic": true
+  },
+  {
+    "thin": false,
+    "workers": 48,
+    "arm": "base",
+    "sha256": "985e4581f5a7c7d63e338b3b8a93fa93f04d44f1ac1411897ad1d3e6b497eaa0",
+    "runtime_exit": 42,
+    "duplicate_diagnostic": true
+  },
+  {
+    "thin": false,
+    "workers": 48,
+    "arm": "awp",
+    "sha256": "985e4581f5a7c7d63e338b3b8a93fa93f04d44f1ac1411897ad1d3e6b497eaa0",
+    "runtime_exit": 42,
+    "duplicate_diagnostic": true
+  },
+  {
+    "thin": true,
+    "workers": 1,
+    "arm": "base",
+    "sha256": "985e4581f5a7c7d63e338b3b8a93fa93f04d44f1ac1411897ad1d3e6b497eaa0",
+    "runtime_exit": 42,
+    "duplicate_diagnostic": true
+  },
+  {
+    "thin": true,
+    "workers": 1,
+    "arm": "awp",
+    "sha256": "985e4581f5a7c7d63e338b3b8a93fa93f04d44f1ac1411897ad1d3e6b497eaa0",
+    "runtime_exit": 42,
+    "duplicate_diagnostic": true
+  },
+  {
+    "thin": true,
+    "workers": 8,
+    "arm": "base",
+    "sha256": "985e4581f5a7c7d63e338b3b8a93fa93f04d44f1ac1411897ad1d3e6b497eaa0",
+    "runtime_exit": 42,
+    "duplicate_diagnostic": true
+  },
+  {
+    "thin": true,
+    "workers": 8,
+    "arm": "awp",
+    "sha256": "985e4581f5a7c7d63e338b3b8a93fa93f04d44f1ac1411897ad1d3e6b497eaa0",
+    "runtime_exit": 42,
+    "duplicate_diagnostic": true
+  },
+  {
+    "thin": true,
+    "workers": 48,
+    "arm": "base",
+    "sha256": "985e4581f5a7c7d63e338b3b8a93fa93f04d44f1ac1411897ad1d3e6b497eaa0",
+    "runtime_exit": 42,
+    "duplicate_diagnostic": true
+  },
+  {
+    "thin": true,
+    "workers": 48,
+    "arm": "awp",
+    "sha256": "985e4581f5a7c7d63e338b3b8a93fa93f04d44f1ac1411897ad1d3e6b497eaa0",
+    "runtime_exit": 42,
+    "duplicate_diagnostic": true
+  }
+]

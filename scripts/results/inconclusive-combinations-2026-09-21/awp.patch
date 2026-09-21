@@ -1,0 +1,663 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 8fb63981..32d53abe 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -1216,7 +1216,16 @@ dependencies = [
+ name = "bald-input-dedup"
+ version = "0.1.0"
+ dependencies = [
++ "anyhow",
++ "bald-input-archive",
++ "bald-input-cache-state",
++ "bald-input-load",
++ "bald-input-parse",
++ "bald-input-scan",
++ "bald-input-storage",
+  "bald-input-types",
++ "bald-performance-policy",
++ "rayon",
+  "rustc-hash",
+ ]
+ 
+diff --git a/crates/bald-input-dedup/Cargo.toml b/crates/bald-input-dedup/Cargo.toml
+index 3b32525b..21281aa8 100644
+--- a/crates/bald-input-dedup/Cargo.toml
++++ b/crates/bald-input-dedup/Cargo.toml
+@@ -4,6 +4,15 @@ version.workspace = true
+ edition.workspace = true
+ 
+ [dependencies]
++anyhow.workspace = true
++rayon.workspace = true
++bald-input-archive = { path = "../bald-input-archive" }
++bald-input-cache-state = { path = "../bald-input-cache-state" }
++bald-input-load = { path = "../bald-input-load" }
++bald-input-parse = { path = "../bald-input-parse" }
++bald-input-scan = { path = "../bald-input-scan" }
++bald-input-storage = { path = "../bald-input-storage" }
++bald-performance-policy = { path = "../bald-performance-policy" }
+ bald-input-types = { path = "../bald-input-types" }
+ rustc-hash.workspace = true
+ 
+diff --git a/crates/bald-input-dedup/src/lib.rs b/crates/bald-input-dedup/src/lib.rs
+index 53277483..da421c3b 100644
+--- a/crates/bald-input-dedup/src/lib.rs
++++ b/crates/bald-input-dedup/src/lib.rs
+@@ -1,5 +1,8 @@
+ //! Eliminate redundant lazy-member candidates while preserving input order.
+ 
++pub mod archive;
++pub mod archive_scans;
++
+ use bald_input_types::RawInput;
+ use rustc_hash::FxHashMap;
+ use std::collections::hash_map::Entry;
+diff --git a/crates/bald-input/src/lib.rs b/crates/bald-input/src/lib.rs
+index 6d1fcf97..75364142 100644
+--- a/crates/bald-input/src/lib.rs
++++ b/crates/bald-input/src/lib.rs
+@@ -18,9 +18,9 @@ use bald_input_scan::scan_member_retained;
+ use bald_input_storage::LinkStorage;
+ use bald_input_types::{ExpandedInputs, LtoUnit, MemberUnit, RawInput};
+ 
+-use bald_input_archive as archive;
+ use bald_input_cache_format::Key;
+ use bald_input_cache_state as cache;
++use bald_input_dedup::archive_scans::ArchiveScans;
+ use bald_input_elf32 as elf32;
+ 
+ use bald_ar::ARCHIVE_MAGIC;
+@@ -93,6 +93,7 @@ struct ExpansionContext<'work, 'link> {
+     lib_dirs: &'work [PathBuf],
+     static_mode: bool,
+     prefer_known_len: bool,
++    scans: ArchiveScans<'link>,
+ }
+ 
+ fn expand_inputs_mode<'arg: 'link, 'link>(
+@@ -164,6 +165,12 @@ fn expand_inputs_mode<'arg: 'link, 'link>(
+         lib_dirs,
+         static_mode,
+         prefer_known_len,
++        scans: ArchiveScans::new(
++            paths
++                .iter()
++                .filter(|p| !p.whole_archive && !p.binary)
++                .map(|p| p.path),
++        ),
+     };
+ 
+     // Collect into `Vec<Result<..>>`, NOT `Result<Vec<..>>`: the fallible
+@@ -514,105 +521,6 @@ fn expand_object<'link>(
+     }
+ }
+ 
+-fn expand_archive<'link>(
+-    input_context: &InputContext<'link>,
+-    path: &'link str,
+-    data: &'link [u8],
+-    thin: bool,
+-    whole_archive: bool,
+-) -> Result<RawGroup<'link>> {
+-    #[derive(Clone, Copy)]
+-    enum ExpansionMode {
+-        Regular,
+-        RustArchive,
+-        WholeArchive,
+-    }
+-
+-    let storage = input_context.storage();
+-    let archive::ExpandedArchive {
+-        members,
+-        member_bytes,
+-    } = archive::parse_archive_with_stats(input_context, path, data, thin)?;
+-    let min_len = bald_performance_policy::extraction::PRODUCTION.archive_expansion_min_len(
+-        thin,
+-        members.len(),
+-        data.len(),
+-        rayon::current_num_threads,
+-    );
+-    let mode = if whole_archive {
+-        ExpansionMode::WholeArchive
+-    } else if path.ends_with(".rlib") {
+-        ExpansionMode::RustArchive
+-    } else {
+-        ExpansionMode::Regular
+-    };
+-    members
+-        .into_par_iter()
+-        .with_min_len(min_len)
+-        .map(|member| {
+-            match mode {
+-                ExpansionMode::WholeArchive => {
+-                    return Ok(
+-                        match parse_object_or_lto(
+-                            storage,
+-                            cache::CacheRecorder::disabled(),
+-                            member.name,
+-                            member.data,
+-                            None,
+-                        )? {
+-                            Some(object) => RawInput::Object(object),
+-                            None => {
+-                                let scan = scan_member_retained(storage, member.name, member.data)?;
+-                                RawInput::Lto(storage.with_arena(|arena| {
+-                                    arena.boxed(LtoUnit {
+-                                        name: member.name,
+-                                        data: member.data,
+-                                        syms: scan.summary_known.then_some(scan.symbols),
+-                                        meta: scan.metadata,
+-                                        lazy: false,
+-                                    })
+-                                }))
+-                            }
+-                        },
+-                    );
+-                }
+-                ExpansionMode::RustArchive if member.name.ends_with("(lib.rmeta)") => {
+-                    return Ok(RawInput::Member(storage.with_arena(|arena| {
+-                        arena.boxed(MemberUnit {
+-                            name: member.name,
+-                            data: member.data,
+-                            syms: &[],
+-                            meta: &[],
+-                        })
+-                    })));
+-                }
+-                ExpansionMode::Regular | ExpansionMode::RustArchive => {}
+-            }
+-            let scan = scan_member_retained(storage, member.name, member.data)?;
+-            if scan.is_lto {
+-                return Ok(RawInput::Lto(storage.with_arena(|arena| {
+-                    arena.boxed(LtoUnit {
+-                        name: member.name,
+-                        data: member.data,
+-                        syms: scan.summary_known.then_some(scan.symbols),
+-                        meta: scan.metadata,
+-                        lazy: true,
+-                    })
+-                })));
+-            }
+-            Ok(RawInput::Member(storage.with_arena(|arena| {
+-                arena.boxed(MemberUnit {
+-                    name: member.name,
+-                    data: member.data,
+-                    syms: scan.symbols,
+-                    meta: scan.metadata,
+-                })
+-            })))
+-        })
+-        .collect::<Result<_>>()
+-        .map(|units| RawGroup::Many(units, member_bytes))
+-}
+-
+ fn expand_shared_object<'link>(
+     storage: &'link LinkStorage,
+     path: &'link str,
+@@ -722,8 +630,24 @@ fn expand_path<'link>(
+     let (data, mtime_ns) = mmap_input_meta_mode(context.input, Path::new(path), prefer_known_len)?;
+     match detect_kind(data) {
+         Kind::Object => expand_object(context.input, path, data, mtime_ns),
+-        Kind::Archive => expand_archive(context.input, path, data, false, whole_archive),
+-        Kind::ThinArchive => expand_archive(context.input, path, data, true, whole_archive),
++        Kind::Archive => bald_input_dedup::archive::expand(
++            context.input,
++            path,
++            data,
++            &context.scans,
++            false,
++            whole_archive,
++        )
++        .map(|out| RawGroup::Many(out.units, out.object_bytes)),
++        Kind::ThinArchive => bald_input_dedup::archive::expand(
++            context.input,
++            path,
++            data,
++            &context.scans,
++            true,
++            whole_archive,
++        )
++        .map(|out| RawGroup::Many(out.units, out.object_bytes)),
+         Kind::SharedObject => expand_shared_object(
+             context.input.storage(),
+             path,
+diff --git a/crates/bald-layout-bin-merge-core/src/lib.rs b/crates/bald-layout-bin-merge-core/src/lib.rs
+index b629c415..be8610e9 100644
+--- a/crates/bald-layout-bin-merge-core/src/lib.rs
++++ b/crates/bald-layout-bin-merge-core/src/lib.rs
+@@ -301,6 +301,7 @@ pub fn dedup_fragment_slice_long<'link, const CHECK_ALIGN: bool>(
+     for (index, &FragScan { h, fi, in_off, len }) in own.iter().enumerate() {
+         if let Some(next) = own.get(index + 8) {
+             table.prefetch(next.h);
++            table.prefetch_stored(next.h, next.len);
+         }
+         #[cfg(target_arch = "x86_64")]
+         if let Some(next) = own.get(index + 8) {
+diff --git a/crates/bald-layout-bin-merge-core/src/long_table.rs b/crates/bald-layout-bin-merge-core/src/long_table.rs
+index 1ed6430f..7e641013 100644
+--- a/crates/bald-layout-bin-merge-core/src/long_table.rs
++++ b/crates/bald-layout-bin-merge-core/src/long_table.rs
+@@ -50,6 +50,35 @@ impl<'link> Table<'link> {
+         let _ = hash;
+     }
+ 
++    /// Hint matching stored strings; exact lookup still determines identity.
++    #[inline]
++    pub fn prefetch_stored(&self, hash: u64, len: u32) {
++        #[cfg(target_arch = "x86_64")]
++        if len >= 32 {
++            let mut index = hash as usize & (self.slots.len() - 1);
++            loop {
++                let slot = &self.slots[index];
++                if slot.pointer.is_null() {
++                    break;
++                }
++                if slot.hash == hash && slot.len == len {
++                    // SAFETY: nonempty slots retain validated slices for 'link;
++                    // both hints lie inside the stored fragment.
++                    unsafe {
++                        use core::arch::x86_64::{_MM_HINT_T0, _mm_prefetch};
++                        _mm_prefetch(slot.pointer.cast(), _MM_HINT_T0);
++                        if len > 64 {
++                            _mm_prefetch(slot.pointer.add(64).cast(), _MM_HINT_T0);
++                        }
++                    }
++                }
++                index = (index + 1) & (self.slots.len() - 1);
++            }
++        }
++        #[cfg(not(target_arch = "x86_64"))]
++        let _ = (hash, len);
++    }
++
+     #[inline]
+     pub fn get_or_insert<const CHECK_ALIGN: bool>(
+         &mut self,
+@@ -136,6 +165,9 @@ mod tests {
+                 (i as u64 * 97, true)
+             );
+         }
++        table.prefetch_stored(7, 97);
++        table.prefetch_stored(7, 0);
++        table.prefetch_stored(8, 97);
+         for (i, value) in data.iter().enumerate().rev() {
+             assert_eq!(
+                 table.get_or_insert::<false>(7, value, 1, &mut end),
+diff --git a/crates/bald-pool-policy/src/lib.rs b/crates/bald-pool-policy/src/lib.rs
+index c110c290..6d0c006e 100644
+--- a/crates/bald-pool-policy/src/lib.rs
++++ b/crates/bald-pool-policy/src/lib.rs
+@@ -217,7 +217,7 @@ pub const PRODUCTION: RoutingPolicy = RoutingPolicy {
+ impl RoutingPolicy {
+     pub fn input_placement(self, bytes: u64) -> Option<InputPlacement> {
+         (bytes >= 512 << 20).then_some(InputPlacement {
+-            cores: if bytes >= 2 << 30 { 32 } else { 16 },
++            cores: if bytes >= 2 << 30 { 48 } else { 16 },
+             requires_reused_output: bytes < 2 << 30,
+         })
+     }
+@@ -393,7 +393,7 @@ impl RoutingPolicy {
+     #[inline]
+     pub fn full_input_single_pool(self, bytes: u64, capacity: usize) -> Option<usize> {
+         let workers = if bytes >= 2 << 30 {
+-            32
++            if capacity >= 48 { 48 } else { 32 }
+         } else if ((512 << 20)..(1 << 30)).contains(&bytes) {
+             self.widths.expanded
+         } else {
+@@ -408,7 +408,7 @@ impl RoutingPolicy {
+         if current != self.widths.expanded || bytes < 2 << 30 {
+             return None;
+         }
+-        let workers = 32.min(capacity);
++        let workers = 48.min(capacity);
+         (workers > current).then_some(workers)
+     }
+ 
+@@ -494,7 +494,7 @@ mod tests {
+         }
+         for bytes in [2 << 30, u64::MAX] {
+             let route = PRODUCTION.input_placement(bytes).unwrap();
+-            assert_eq!(route.cores, 32);
++            assert_eq!(route.cores, 48);
+             assert!(!route.requires_reused_output);
+         }
+     }
+@@ -664,7 +664,7 @@ mod tests {
+         for bytes in [2 << 30, u64::MAX] {
+             assert_eq!(PRODUCTION.full_input_single_pool(bytes, 31), None);
+             assert_eq!(PRODUCTION.full_input_single_pool(bytes, 32), Some(32));
+-            assert_eq!(PRODUCTION.full_input_single_pool(bytes, 48), Some(32));
++            assert_eq!(PRODUCTION.full_input_single_pool(bytes, 48), Some(48));
+         }
+     }
+ 
+@@ -680,7 +680,7 @@ mod tests {
+         for capacity in [24, 32, 48, 96] {
+             assert_eq!(
+                 PRODUCTION.large_expansion(16, 2 << 30, capacity),
+-                Some(capacity.min(32))
++                Some(capacity.min(48))
+             );
+         }
+     }
+diff --git a/crates/bald-pool-topology/src/lib.rs b/crates/bald-pool-topology/src/lib.rs
+index 2707872b..811bdaed 100644
+--- a/crates/bald-pool-topology/src/lib.rs
++++ b/crates/bald-pool-topology/src/lib.rs
+@@ -38,7 +38,7 @@ impl TopologySnapshot {
+         placed_topology()
+     }
+ 
+-    /// Prefer the requested budget of 16–32 physical cores on homogeneous SMT hosts.
++    /// Prefer the requested budget of 16–48 physical cores on homogeneous SMT hosts.
+     /// Call before creating workers, which inherit the calling thread's mask.
+     /// Explicit thread choices and workload eligibility belong to the caller.
+     pub fn prefer_distinct_physical_cores(cores: usize) {
+@@ -56,7 +56,7 @@ impl TopologySnapshot {
+             if logical_per_core(&current) <= 1 {
+                 return;
+             }
+-            let Some(desired) = distinct_core_mask(&current, cores.clamp(16, 32), |cpu| {
++            let Some(desired) = distinct_core_mask(&current, cores.clamp(16, 48), |cpu| {
+                 let path =
+                     format!("/sys/devices/system/cpu/cpu{cpu}/topology/thread_siblings_list");
+                 parse_cpu_list(&std::fs::read_to_string(path).ok()?)
+diff --git a/crates/bald-input-dedup/src/archive.rs b/crates/bald-input-dedup/src/archive.rs
+new file mode 100644
+index 00000000..a641b297
+--- /dev/null
++++ b/crates/bald-input-dedup/src/archive.rs
+@@ -0,0 +1,142 @@
++//! Ordered archive expansion with invocation-local immutable scan sharing.
++use crate::archive_scans::ArchiveScans;
++use anyhow::Result;
++use bald_input_archive as archive;
++use bald_input_cache_state as cache;
++use bald_input_load::InputContext;
++use bald_input_parse::parse_object_or_lto;
++use bald_input_scan::{MemberScan, scan_member_retained};
++use bald_input_types::{ExpandedInputs, LtoUnit, MemberUnit, RawInput};
++use rayon::prelude::*;
++
++pub fn expand<'link>(
++    input_context: &InputContext<'link>,
++    path: &'link str,
++    data: &'link [u8],
++    scans: &ArchiveScans<'link>,
++    thin: bool,
++    whole_archive: bool,
++) -> Result<ExpandedInputs<'link>> {
++    #[derive(Clone, Copy)]
++    enum ExpansionMode {
++        Regular,
++        RustArchive,
++        WholeArchive,
++    }
++
++    let storage = input_context.storage();
++    let archive::ExpandedArchive {
++        members,
++        member_bytes,
++    } = archive::parse_archive_with_stats(input_context, path, data, thin)?;
++    let min_len = bald_performance_policy::extraction::PRODUCTION.archive_expansion_min_len(
++        thin,
++        members.len(),
++        data.len(),
++        rayon::current_num_threads,
++    );
++    let mode = if whole_archive {
++        ExpansionMode::WholeArchive
++    } else if path.ends_with(".rlib") {
++        ExpansionMode::RustArchive
++    } else {
++        ExpansionMode::Regular
++    };
++    // Only immutable regular archives can share scans. Thin members are
++    // separate files and must be loaded and validated on each occurrence.
++    let cached = if !thin && !whole_archive {
++        scans.get_or_scan(path, data, storage, || {
++            members
++                .par_iter()
++                .map(|member| {
++                    if matches!(mode, ExpansionMode::RustArchive)
++                        && member.name.ends_with("(lib.rmeta)")
++                    {
++                        Ok(MemberScan {
++                            symbols: &[],
++                            metadata: &[],
++                            is_lto: false,
++                            summary_known: true,
++                        })
++                    } else {
++                        scan_member_retained(storage, member.name, member.data)
++                    }
++                })
++                .collect()
++        })?
++    } else {
++        None
++    };
++    members
++        .into_par_iter()
++        .with_min_len(min_len)
++        .enumerate()
++        .map(|(index, member)| {
++            match mode {
++                ExpansionMode::WholeArchive => {
++                    return Ok(
++                        match parse_object_or_lto(
++                            storage,
++                            cache::CacheRecorder::disabled(),
++                            member.name,
++                            member.data,
++                            None,
++                        )? {
++                            Some(object) => RawInput::Object(object),
++                            None => {
++                                let scan = scan_member_retained(storage, member.name, member.data)?;
++                                RawInput::Lto(storage.with_arena(|arena| {
++                                    arena.boxed(LtoUnit {
++                                        name: member.name,
++                                        data: member.data,
++                                        syms: scan.summary_known.then_some(scan.symbols),
++                                        meta: scan.metadata,
++                                        lazy: false,
++                                    })
++                                }))
++                            }
++                        },
++                    );
++                }
++                ExpansionMode::RustArchive if member.name.ends_with("(lib.rmeta)") => {
++                    return Ok(RawInput::Member(storage.with_arena(|arena| {
++                        arena.boxed(MemberUnit {
++                            name: member.name,
++                            data: member.data,
++                            syms: &[],
++                            meta: &[],
++                        })
++                    })));
++                }
++                ExpansionMode::Regular | ExpansionMode::RustArchive => {}
++            }
++            let scan = match cached {
++                Some(scans) => scans[index],
++                None => scan_member_retained(storage, member.name, member.data)?,
++            };
++            if scan.is_lto {
++                return Ok(RawInput::Lto(storage.with_arena(|arena| {
++                    arena.boxed(LtoUnit {
++                        name: member.name,
++                        data: member.data,
++                        syms: scan.summary_known.then_some(scan.symbols),
++                        meta: scan.metadata,
++                        lazy: true,
++                    })
++                })));
++            }
++            Ok(RawInput::Member(storage.with_arena(|arena| {
++                arena.boxed(MemberUnit {
++                    name: member.name,
++                    data: member.data,
++                    syms: scan.symbols,
++                    meta: scan.metadata,
++                })
++            })))
++        })
++        .collect::<Result<_>>()
++        .map(|units| ExpandedInputs {
++            units,
++            object_bytes: member_bytes,
++        })
++}
+diff --git a/crates/bald-input-dedup/src/archive_scans.rs b/crates/bald-input-dedup/src/archive_scans.rs
+new file mode 100644
+index 00000000..66622bea
+--- /dev/null
++++ b/crates/bald-input-dedup/src/archive_scans.rs
+@@ -0,0 +1,144 @@
++//! Scan facts shared only between repeated paths in a single expansion.
++use anyhow::Result;
++use bald_input_scan::MemberScan;
++use bald_input_storage::LinkStorage;
++use rustc_hash::{FxHashMap, FxHashSet};
++use std::sync::Mutex;
++
++struct Snapshot<'link> {
++    data: &'link [u8],
++    scans: &'link [MemberScan<'link>],
++}
++
++pub struct ArchiveScans<'link> {
++    entries: FxHashMap<&'link str, Mutex<Option<Snapshot<'link>>>>,
++}
++
++impl<'link> ArchiveScans<'link> {
++    pub fn new(paths: impl IntoIterator<Item = &'link str>) -> Self {
++        let mut seen = FxHashSet::default();
++        let mut entries = FxHashMap::default();
++        for path in paths {
++            // This only selects likely reuse opportunities; the normal loader
++            // still classifies every input from its bytes.
++            if (path.ends_with(".a") || path.ends_with(".rlib")) && !seen.insert(path) {
++                entries.entry(path).or_insert_with(|| Mutex::new(None));
++            }
++        }
++        Self { entries }
++    }
++
++    pub fn get_or_scan(
++        &self,
++        path: &str,
++        data: &'link [u8],
++        storage: &'link LinkStorage,
++        load: impl FnOnce() -> Result<Vec<MemberScan<'link>>>,
++    ) -> Result<Option<&'link [MemberScan<'link>]>> {
++        let Some(entry) = self.entries.get(path) else {
++            return Ok(None);
++        };
++        // Different archives scan concurrently. Sharing requires the identical
++        // retained mapping, not merely the same pathname or equal contents.
++        // A scanner may run nested Rayon work. Blocking on its lock could
++        // deadlock if that worker steals another occurrence of this archive.
++        // Contended callers perform their ordinary scan instead.
++        let Ok(mut snapshot) = entry.try_lock() else {
++            return Ok(None);
++        };
++        if let Some(previous) = snapshot.as_ref()
++            && std::ptr::eq(previous.data, data)
++        {
++            return Ok(Some(previous.scans));
++        }
++        let scans = storage.retain(load()?).as_slice();
++        *snapshot = Some(Snapshot { data, scans });
++        Ok(Some(scans))
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use std::sync::atomic::{AtomicUsize, Ordering};
++
++    fn scan() -> MemberScan<'static> {
++        MemberScan {
++            symbols: &[],
++            metadata: &[],
++            is_lto: false,
++            summary_known: true,
++        }
++    }
++
++    #[test]
++    fn only_repeated_archives_share_and_mapping_identity_is_required() {
++        let storage = LinkStorage::new();
++        let cache = ArchiveScans::new(["x.a", "x.a", "once.a", "x.o", "x.o"]);
++        let first = Box::new([1u8, 2]);
++        let second = Box::new([1u8, 2]);
++        for path in ["once.a", "x.o", "unknown.a"] {
++            assert!(
++                cache
++                    .get_or_scan(path, &first[..], &storage, || panic!())
++                    .unwrap()
++                    .is_none()
++            );
++        }
++        let a = cache
++            .get_or_scan("x.a", &first[..], &storage, || Ok(vec![scan()]))
++            .unwrap()
++            .unwrap();
++        let b = cache
++            .get_or_scan("x.a", &first[..], &storage, || panic!())
++            .unwrap()
++            .unwrap();
++        assert!(std::ptr::eq(a, b));
++        let c = cache
++            .get_or_scan("x.a", &second[..], &storage, || Ok(vec![scan()]))
++            .unwrap()
++            .unwrap();
++        assert!(!std::ptr::eq(a, c));
++    }
++
++    #[test]
++    fn failed_scan_can_retry_and_contended_scans_fall_back() {
++        let storage = LinkStorage::new();
++        let cache = ArchiveScans::new(["x.a", "x.a"]);
++        let data = [0u8];
++        assert!(
++            cache
++                .get_or_scan("x.a", &data, &storage, || anyhow::bail!("failed"))
++                .is_err()
++        );
++        let calls = AtomicUsize::new(0);
++        let result = cache
++            .get_or_scan("x.a", &data, &storage, || {
++                std::thread::scope(|scope| {
++                    scope
++                        .spawn(|| {
++                            assert!(
++                                cache
++                                    .get_or_scan("x.a", &data, &storage, || panic!())
++                                    .unwrap()
++                                    .is_none()
++                            );
++                        })
++                        .join()
++                        .unwrap();
++                });
++                calls.fetch_add(1, Ordering::Relaxed);
++                Ok(vec![scan()])
++            })
++            .unwrap()
++            .unwrap();
++        assert_eq!(result.len(), 1);
++        assert!(
++            cache
++                .get_or_scan("x.a", &data, &storage, || panic!())
++                .unwrap()
++                .is_some()
++        );
++        assert_eq!(calls.load(Ordering::Relaxed), 1);
++    }
++}

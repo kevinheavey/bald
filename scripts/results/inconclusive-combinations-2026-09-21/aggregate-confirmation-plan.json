@@ -1,0 +1,11 @@
+{
+  "decision_after_screen": "The original promotion rule selects no candidate: archive sharing has no individually resolved cell win. Its equal-cell aggregate has ratio 1.009280 [1.001804, 1.017217], however. In response to the task's focus on small broadly positive effects, run one additional independent confirmation of archive sharing alone. This is a disclosed follow-up selection, not a retroactive change to the original screen rule.",
+  "candidate": "a",
+  "candidate_binary": "/tmp/bald-cpp-candidates/combinations-a-plain",
+  "control_binary": "/tmp/bald-cpp-candidates/combinations-base-plain",
+  "rounds": 48,
+  "cells": "All sixteen original workload/output/fork cells; same shared-inode harness and validation",
+  "data_policy": "Fresh samples only; no pooling with screen or historical samples; fixed count with no extensions",
+  "acceptance": "Positive equal-cell aggregate 95% lower bound and no resolved per-cell regression. An individually resolved cell win is not required for this aggregate-only hypothesis. Any failed validation rejects the candidate.",
+  "next_step_if_pass": "Source-matched PGO, unchanged original instruction gate, correctness replay and matched-mode large-C++ qualification; no shipping speed claim from plain builds"
+}

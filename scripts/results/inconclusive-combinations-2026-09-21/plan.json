@@ -1,0 +1,23 @@
+{
+  "base_commit": "9f51fb072bcc0b62515dd64149032067d727afef",
+  "factors": {
+    "a": "Invocation-local repeated regular archive scan sharing; identical retained mapping required; try-lock fallback",
+    "w": "48-worker complete-census single pool / large expansion and 48-physical-core placement budget; existing size/GC/explicit override eligibility retained",
+    "p": "Eight-fragment lookahead prefetch of matching stored comparison bytes in the current direct merge table"
+  },
+  "arms": ["base", "a", "w", "p", "aw", "ap", "wp", "awp"],
+  "builds": "plain release, identical compiler/settings, no PGO",
+  "screen": {
+    "rounds": 32,
+    "workloads": ["clang-release", "blender-release", "godot-debug", "blender-debug"],
+    "output_modes": ["fresh", "reuse"],
+    "fork_modes": ["no-fork", "fork"],
+    "filesystem": "ext4",
+    "output": "Same pathname across every arm; reused cells require the same inode throughout",
+    "cache": "off",
+    "order": "Seeded cyclic/reverse balanced eight-arm blocks",
+    "validation": "Pinned input inventory, provenance, poisoned reuse output, identical bytes across arms, deterministic output, GNU export parity, runtime smoke checks"
+  },
+  "analysis": "Paired median control/candidate ratios and pointwise bootstrap 95% intervals; exploratory multiple comparisons, no pooling with historical results",
+  "promotion": "Select at most one candidate with a positive equal-cell aggregate lower bound, at least one resolved cell gain, and no resolved cell regression. Rank eligible candidates by equal-cell aggregate point estimate. Independent 48-round sixteen-cell same-inode plain confirmation; stop on any resolved regression or lack of aggregate gain. Only a confirmed candidate proceeds to matched PGO, correctness replay, original instruction gate and Mold qualification. No sample extensions."
+}

@@ -1,0 +1,80 @@
+diff --git a/crates/bald-pool-policy/src/lib.rs b/crates/bald-pool-policy/src/lib.rs
+index c110c290..6d0c006e 100644
+--- a/crates/bald-pool-policy/src/lib.rs
++++ b/crates/bald-pool-policy/src/lib.rs
+@@ -217,7 +217,7 @@ pub const PRODUCTION: RoutingPolicy = RoutingPolicy {
+ impl RoutingPolicy {
+     pub fn input_placement(self, bytes: u64) -> Option<InputPlacement> {
+         (bytes >= 512 << 20).then_some(InputPlacement {
+-            cores: if bytes >= 2 << 30 { 32 } else { 16 },
++            cores: if bytes >= 2 << 30 { 48 } else { 16 },
+             requires_reused_output: bytes < 2 << 30,
+         })
+     }
+@@ -393,7 +393,7 @@ impl RoutingPolicy {
+     #[inline]
+     pub fn full_input_single_pool(self, bytes: u64, capacity: usize) -> Option<usize> {
+         let workers = if bytes >= 2 << 30 {
+-            32
++            if capacity >= 48 { 48 } else { 32 }
+         } else if ((512 << 20)..(1 << 30)).contains(&bytes) {
+             self.widths.expanded
+         } else {
+@@ -408,7 +408,7 @@ impl RoutingPolicy {
+         if current != self.widths.expanded || bytes < 2 << 30 {
+             return None;
+         }
+-        let workers = 32.min(capacity);
++        let workers = 48.min(capacity);
+         (workers > current).then_some(workers)
+     }
+ 
+@@ -494,7 +494,7 @@ mod tests {
+         }
+         for bytes in [2 << 30, u64::MAX] {
+             let route = PRODUCTION.input_placement(bytes).unwrap();
+-            assert_eq!(route.cores, 32);
++            assert_eq!(route.cores, 48);
+             assert!(!route.requires_reused_output);
+         }
+     }
+@@ -664,7 +664,7 @@ mod tests {
+         for bytes in [2 << 30, u64::MAX] {
+             assert_eq!(PRODUCTION.full_input_single_pool(bytes, 31), None);
+             assert_eq!(PRODUCTION.full_input_single_pool(bytes, 32), Some(32));
+-            assert_eq!(PRODUCTION.full_input_single_pool(bytes, 48), Some(32));
++            assert_eq!(PRODUCTION.full_input_single_pool(bytes, 48), Some(48));
+         }
+     }
+ 
+@@ -680,7 +680,7 @@ mod tests {
+         for capacity in [24, 32, 48, 96] {
+             assert_eq!(
+                 PRODUCTION.large_expansion(16, 2 << 30, capacity),
+-                Some(capacity.min(32))
++                Some(capacity.min(48))
+             );
+         }
+     }
+diff --git a/crates/bald-pool-topology/src/lib.rs b/crates/bald-pool-topology/src/lib.rs
+index 2707872b..811bdaed 100644
+--- a/crates/bald-pool-topology/src/lib.rs
++++ b/crates/bald-pool-topology/src/lib.rs
+@@ -38,7 +38,7 @@ impl TopologySnapshot {
+         placed_topology()
+     }
+ 
+-    /// Prefer the requested budget of 16–32 physical cores on homogeneous SMT hosts.
++    /// Prefer the requested budget of 16–48 physical cores on homogeneous SMT hosts.
+     /// Call before creating workers, which inherit the calling thread's mask.
+     /// Explicit thread choices and workload eligibility belong to the caller.
+     pub fn prefer_distinct_physical_cores(cores: usize) {
+@@ -56,7 +56,7 @@ impl TopologySnapshot {
+             if logical_per_core(&current) <= 1 {
+                 return;
+             }
+-            let Some(desired) = distinct_core_mask(&current, cores.clamp(16, 32), |cpu| {
++            let Some(desired) = distinct_core_mask(&current, cores.clamp(16, 48), |cpu| {
+                 let path =
+                     format!("/sys/devices/system/cpu/cpu{cpu}/topology/thread_siblings_list");
+                 parse_cpu_list(&std::fs::read_to_string(path).ok()?)

@@ -1,0 +1,1545 @@
+{
+  "binary": "/tmp/bald-cpp-candidates/combinations-awp-plain",
+  "sha256": "ffc45af52eee391083d4cdab1db6024a188536b313cb093cbbf159efc47123b6",
+  "cases": [
+    {
+      "workload": "clang-release",
+      "label": "auto",
+      "overrides": {},
+      "arguments": [],
+      "expected": 16,
+      "record": {
+        "schema": "bald.workload-shape",
+        "recorded_unix_ns": 1789999473472383772,
+        "pid": 3547518,
+        "platform": {
+          "os": "linux",
+          "arch": "x86_64",
+          "available_cpus": 96,
+          "logical_per_core": 2,
+          "performance_cores": null
+        },
+        "workload_id": null,
+        "measurement": {
+          "wall_scope": "main-entry-through-output-completion-and-plugin-cleanup",
+          "cpu_scope": "link-process-and-reaped-descendants-plus-prefork-coordinator-through-prefork-snapshot",
+          "minor_fault_scope": "link-process-and-reaped-descendants-plus-prefork-coordinator-through-prefork-snapshot",
+          "excluded_work": [
+            "route-observation-probes",
+            "route-record-serialization",
+            "success-notification",
+            "post-notify-teardown"
+          ],
+          "excluded_resources": [
+            "fork-coordinator-after-prefork-snapshot",
+            "unreaped-descendants"
+          ]
+        },
+        "route": {
+          "thread_source": "automatic",
+          "requested_threads": null,
+          "pool_lifecycle": "single",
+          "bootstrap_workers": 16,
+          "intermediate_workers": null,
+          "workers": 16,
+          "refinement_phase": null
+        },
+        "semantics": {
+          "gc_sections": false,
+          "icf": "none",
+          "static": false,
+          "pie": true,
+          "shared": false,
+          "relocatable": false,
+          "incremental": false,
+          "strip_all": false,
+          "strip_debug": false,
+          "compress_debug": "none",
+          "build_id": true
+        },
+        "command": {
+          "inputs": 252,
+          "direct_files": 243,
+          "libraries": 9,
+          "frameworks": 0,
+          "whole_archive_inputs": 0,
+          "estimated_input_bytes": 39869086
+        },
+        "expanded": {
+          "units": 3659,
+          "bytes": 458700328,
+          "objects": 10,
+          "object_bytes": 248032,
+          "archive_members": 3640,
+          "archive_member_bytes": 458452296,
+          "lto": 0,
+          "lto_bytes": 0,
+          "dsos": 9
+        },
+        "post_lto": {
+          "units": 3659,
+          "bytes": 458700328,
+          "objects": 10,
+          "object_bytes": 248032,
+          "archive_members": 3640,
+          "archive_member_bytes": 458452296,
+          "lto": 0,
+          "lto_bytes": 0,
+          "dsos": 9
+        },
+        "extraction": {
+          "archive_members_selected": 3012,
+          "archive_member_bytes_selected": 427574712
+        },
+        "live": {
+          "objects": 3022,
+          "object_bytes": 427822744,
+          "dsos": 9,
+          "sections": 662233,
+          "alloc_sections": 330498,
+          "alloc_section_bytes": 195402173,
+          "executable_section_bytes": 127008222,
+          "merge_section_bytes": 3585146,
+          "debug_section_bytes": 0,
+          "unwind_section_bytes": 12806304,
+          "symbols": 991298,
+          "global_symbols": 469477,
+          "relocations": 3513369,
+          "alloc_relocations": 3513369,
+          "comdat_groups": 119020
+        },
+        "result": {
+          "output_bytes": 223964400
+        },
+        "phases": [
+          {
+            "name": "startup",
+            "wall_ns": 2626104,
+            "cpu_ns": 8721000,
+            "child_cpu_ns": 0,
+            "minor_faults": 349,
+            "child_minor_faults": 0,
+            "arena_bytes": 0,
+            "total_wall_ns": 2626104
+          },
+          {
+            "name": "expand",
+            "wall_ns": 52205941,
+            "cpu_ns": 166036000,
+            "child_cpu_ns": 0,
+            "minor_faults": 6666,
+            "child_minor_faults": 0,
+            "arena_bytes": 28440773,
+            "total_wall_ns": 54832045
+          },
+          {
+            "name": "lto",
+            "wall_ns": 62580,
+            "cpu_ns": 62000,
+            "child_cpu_ns": 0,
+            "minor_faults": 41,
+            "child_minor_faults": 0,
+            "arena_bytes": 0,
+            "total_wall_ns": 54894625
+          },
+          {
+            "name": "parse",
+            "wall_ns": 47790,
+            "cpu_ns": 47999,
+            "child_cpu_ns": 0,
+            "minor_faults": 24,
+            "child_minor_faults": 0,
+            "arena_bytes": 0,
+            "total_wall_ns": 54942415
+          },
+          {
+            "name": "extract",
+            "wall_ns": 14527378,
+            "cpu_ns": 414903000,
+            "child_cpu_ns": 0,
+            "minor_faults": 8776,
+            "child_minor_faults": 0,
+            "arena_bytes": 30102496,
+            "total_wall_ns": 69469793
+          },
+          {
+            "name": "resolve",
+            "wall_ns": 21989792,
+            "cpu_ns": 526190000,
+            "child_cpu_ns": 0,
+            "minor_faults": 12880,
+            "child_minor_faults": 0,
+            "arena_bytes": 62189684,
+            "total_wall_ns": 91459585
+          },
+          {
+            "name": "gc",
+            "wall_ns": 10379,
+            "cpu_ns": 4000,
+            "child_cpu_ns": 0,
+            "minor_faults": 5,
+            "child_minor_faults": 0,
+            "arena_bytes": 0,
+            "total_wall_ns": 91469964
+          },
+          {
+            "name": "layout",
+            "wall_ns": 24789635,
+            "cpu_ns": 607703999,
+            "child_cpu_ns": 0,
+            "minor_faults": 15377,
+            "child_minor_faults": 0,
+            "arena_bytes": 29794522,
+            "total_wall_ns": 116259599
+          },
+          {
+            "name": "compress-debug",
+            "wall_ns": 84859,
+            "cpu_ns": 78000,
+            "child_cpu_ns": 0,
+            "minor_faults": 44,
+            "child_minor_faults": 0,
+            "arena_bytes": 0,
+            "total_wall_ns": 116344458
+          },
+          {
+            "name": "write",
+            "wall_ns": 70857324,
+            "cpu_ns": 763885999,
+            "child_cpu_ns": 0,
+            "minor_faults": 15164,
+            "child_minor_faults": 0,
+            "arena_bytes": 0,
+            "total_wall_ns": 187201782
+          }
+        ]
+      }
+    },
+    {
+      "workload": "blender-release",
+      "label": "auto",
+      "overrides": {},
+      "arguments": [],
+      "expected": 16,
+      "record": {
+        "schema": "bald.workload-shape",
+        "recorded_unix_ns": 1789999473724325616,
+        "pid": 3547553,
+        "platform": {
+          "os": "linux",
+          "arch": "x86_64",
+          "available_cpus": 16,
+          "logical_per_core": 1,
+          "performance_cores": null
+        },
+        "workload_id": null,
+        "measurement": {
+          "wall_scope": "main-entry-through-output-completion-and-plugin-cleanup",
+          "cpu_scope": "link-process-and-reaped-descendants-plus-prefork-coordinator-through-prefork-snapshot",
+          "minor_fault_scope": "link-process-and-reaped-descendants-plus-prefork-coordinator-through-prefork-snapshot",
+          "excluded_work": [
+            "route-observation-probes",
+            "route-record-serialization",
+            "success-notification",
+            "post-notify-teardown"
+          ],
+          "excluded_resources": [
+            "fork-coordinator-after-prefork-snapshot",
+            "unreaped-descendants"
+          ]
+        },
+        "route": {
+          "thread_source": "automatic",
+          "requested_threads": null,
+          "pool_lifecycle": "single",
+          "bootstrap_workers": 16,
+          "intermediate_workers": null,
+          "workers": 16,
+          "refinement_phase": null
+        },
+        "semantics": {
+          "gc_sections": false,
+          "icf": "none",
+          "static": false,
+          "pie": false,
+          "shared": false,
+          "relocatable": false,
+          "incremental": false,
+          "strip_all": false,
+          "strip_debug": false,
+          "compress_debug": "none",
+          "build_id": true
+        },
+        "command": {
+          "inputs": 533,
+          "direct_files": 517,
+          "libraries": 16,
+          "frameworks": 0,
+          "whole_archive_inputs": 0,
+          "estimated_input_bytes": 72209780
+        },
+        "expanded": {
+          "units": 11460,
+          "bytes": 597850448,
+          "objects": 9,
+          "object_bytes": 148320,
+          "archive_members": 11403,
+          "archive_member_bytes": 597702128,
+          "lto": 0,
+          "lto_bytes": 0,
+          "dsos": 48
+        },
+        "post_lto": {
+          "units": 11460,
+          "bytes": 597850448,
+          "objects": 9,
+          "object_bytes": 148320,
+          "archive_members": 11403,
+          "archive_member_bytes": 597702128,
+          "lto": 0,
+          "lto_bytes": 0,
+          "dsos": 48
+        },
+        "extraction": {
+          "archive_members_selected": 9917,
+          "archive_member_bytes_selected": 580454136
+        },
+        "live": {
+          "objects": 9926,
+          "object_bytes": 580602456,
+          "dsos": 48,
+          "sections": 794711,
+          "alloc_sections": 334888,
+          "alloc_section_bytes": 212874697,
+          "executable_section_bytes": 159545622,
+          "merge_section_bytes": 10957118,
+          "debug_section_bytes": 37966999,
+          "unwind_section_bytes": 16839488,
+          "symbols": 1298717,
+          "global_symbols": 671437,
+          "relocations": 5501387,
+          "alloc_relocations": 3999282,
+          "comdat_groups": 217069
+        },
+        "result": {
+          "output_bytes": 260167144
+        },
+        "phases": [
+          {
+            "name": "startup",
+            "wall_ns": 4451872,
+            "cpu_ns": 10981999,
+            "child_cpu_ns": 0,
+            "minor_faults": 366,
+            "child_minor_faults": 0,
+            "arena_bytes": 0,
+            "total_wall_ns": 4451872
+          },
+          {
+            "name": "expand",
+            "wall_ns": 29801852,
+            "cpu_ns": 170228000,
+            "child_cpu_ns": 0,
+            "minor_faults": 16350,
+            "child_minor_faults": 0,
+            "arena_bytes": 72615528,
+            "total_wall_ns": 34253724
+          },
+          {
+            "name": "lto",
+            "wall_ns": 174398,
+            "cpu_ns": 176999,
+            "child_cpu_ns": 0,
+            "minor_faults": 118,
+            "child_minor_faults": 0,
+            "arena_bytes": 0,
+            "total_wall_ns": 34428122
+          },
+          {
+            "name": "parse",
+            "wall_ns": 8020,
+            "cpu_ns": 7000,
+            "child_cpu_ns": 0,
+            "minor_faults": 5,
+            "child_minor_faults": 0,
+            "arena_bytes": 0,
+            "total_wall_ns": 34436142
+          },
+          {
+            "name": "extract",
+            "wall_ns": 34639354,
+            "cpu_ns": 340102000,
+            "child_cpu_ns": 0,
+            "minor_faults": 22348,
+            "child_minor_faults": 0,
+            "arena_bytes": 51345624,
+            "total_wall_ns": 69075496
+          },
+          {
+            "name": "resolve",
+            "wall_ns": 34884801,
+            "cpu_ns": 275176000,
+            "child_cpu_ns": 0,
+            "minor_faults": 17681,
+            "child_minor_faults": 0,
+            "arena_bytes": 83466256,
+            "total_wall_ns": 103960297
+          },
+          {
+            "name": "gc",
+            "wall_ns": 6810,
+            "cpu_ns": 2999,
+            "child_cpu_ns": 0,
+            "minor_faults": 3,
+            "child_minor_faults": 0,
+            "arena_bytes": 0,
+            "total_wall_ns": 103967107
+          },
+          {
+            "name": "layout",
+            "wall_ns": 45724902,
+            "cpu_ns": 360732000,
+            "child_cpu_ns": 0,
+            "minor_faults": 4860,
+            "child_minor_faults": 0,
+            "arena_bytes": 36779653,
+            "total_wall_ns": 149692009
+          },
+          {
+            "name": "compress-debug",
+            "wall_ns": 4079594,
+            "cpu_ns": 4075999,
+            "child_cpu_ns": 0,
+            "minor_faults": 91,
+            "child_minor_faults": 0,
+            "arena_bytes": 1104417,
+            "total_wall_ns": 153771603
+          },
+          {
+            "name": "write",
+            "wall_ns": 76553398,
+            "cpu_ns": 848671000,
+            "child_cpu_ns": 0,
+            "minor_faults": 10041,
+            "child_minor_faults": 0,
+            "arena_bytes": 14303536,
+            "total_wall_ns": 230325001
+          }
+        ]
+      }
+    },
+    {
+      "workload": "godot-debug",
+      "label": "auto",
+      "overrides": {},
+      "arguments": [],
+      "expected": 48,
+      "record": {
+        "schema": "bald.workload-shape",
+        "recorded_unix_ns": 1789999474839608747,
+        "pid": 3547576,
+        "platform": {
+          "os": "linux",
+          "arch": "x86_64",
+          "available_cpus": 48,
+          "logical_per_core": 1,
+          "performance_cores": null
+        },
+        "workload_id": null,
+        "measurement": {
+          "wall_scope": "main-entry-through-output-completion-and-plugin-cleanup",
+          "cpu_scope": "link-process-and-reaped-descendants-plus-prefork-coordinator-through-prefork-snapshot",
+          "minor_fault_scope": "link-process-and-reaped-descendants-plus-prefork-coordinator-through-prefork-snapshot",
+          "excluded_work": [
+            "route-observation-probes",
+            "route-record-serialization",
+            "success-notification",
+            "post-notify-teardown"
+          ],
+          "excluded_resources": [
+            "fork-coordinator-after-prefork-snapshot",
+            "unreaped-descendants"
+          ]
+        },
+        "route": {
+          "thread_source": "automatic",
+          "requested_threads": null,
+          "pool_lifecycle": "single",
+          "bootstrap_workers": 48,
+          "intermediate_workers": null,
+          "workers": 48,
+          "refinement_phase": null
+        },
+        "semantics": {
+          "gc_sections": false,
+          "icf": "none",
+          "static": false,
+          "pie": true,
+          "shared": false,
+          "relocatable": false,
+          "incremental": false,
+          "strip_all": false,
+          "strip_debug": false,
+          "compress_debug": "none",
+          "build_id": true
+        },
+        "command": {
+          "inputs": 143,
+          "direct_files": 133,
+          "libraries": 10,
+          "frameworks": 0,
+          "whole_archive_inputs": 0,
+          "estimated_input_bytes": 26143880
+        },
+        "expanded": {
+          "units": 3350,
+          "bytes": 4639334128,
+          "objects": 68,
+          "object_bytes": 51286112,
+          "archive_members": 3278,
+          "archive_member_bytes": 4588048016,
+          "lto": 0,
+          "lto_bytes": 0,
+          "dsos": 4
+        },
+        "post_lto": {
+          "units": 3350,
+          "bytes": 4639334128,
+          "objects": 68,
+          "object_bytes": 51286112,
+          "archive_members": 3278,
+          "archive_member_bytes": 4588048016,
+          "lto": 0,
+          "lto_bytes": 0,
+          "dsos": 4
+        },
+        "extraction": {
+          "archive_members_selected": 2613,
+          "archive_member_bytes_selected": 4431670576
+        },
+        "live": {
+          "objects": 2681,
+          "object_bytes": 4482956688,
+          "dsos": 4,
+          "sections": 4323061,
+          "alloc_sections": 1093469,
+          "alloc_section_bytes": 265452214,
+          "executable_section_bytes": 173172248,
+          "merge_section_bytes": 1617955666,
+          "debug_section_bytes": 2379243217,
+          "unwind_section_bytes": 36710704,
+          "symbols": 3747188,
+          "global_symbols": 1549249,
+          "relocations": 51981346,
+          "alloc_relocations": 6836983,
+          "comdat_groups": 1488576
+        },
+        "result": {
+          "output_bytes": 1087432120
+        },
+        "phases": [
+          {
+            "name": "startup",
+            "wall_ns": 5873853,
+            "cpu_ns": 45679000,
+            "child_cpu_ns": 0,
+            "minor_faults": 514,
+            "child_minor_faults": 0,
+            "arena_bytes": 0,
+            "total_wall_ns": 5873853
+          },
+          {
+            "name": "expand",
+            "wall_ns": 11698946,
+            "cpu_ns": 330283000,
+            "child_cpu_ns": 0,
+            "minor_faults": 14118,
+            "child_minor_faults": 0,
+            "arena_bytes": 77674645,
+            "total_wall_ns": 17572799
+          },
+          {
+            "name": "lto",
+            "wall_ns": 76879,
+            "cpu_ns": 2987000,
+            "child_cpu_ns": 0,
+            "minor_faults": 2,
+            "child_minor_faults": 0,
+            "arena_bytes": 0,
+            "total_wall_ns": 17649678
+          },
+          {
+            "name": "parse",
+            "wall_ns": 85300,
+            "cpu_ns": 3329000,
+            "child_cpu_ns": 0,
+            "minor_faults": 1,
+            "child_minor_faults": 0,
+            "arena_bytes": 0,
+            "total_wall_ns": 17734978
+          },
+          {
+            "name": "extract",
+            "wall_ns": 61729201,
+            "cpu_ns": 1675500000,
+            "child_cpu_ns": 0,
+            "minor_faults": 28519,
+            "child_minor_faults": 0,
+            "arena_bytes": 665890332,
+            "total_wall_ns": 79464179
+          },
+          {
+            "name": "resolve",
+            "wall_ns": 114793478,
+            "cpu_ns": 2664550999,
+            "child_cpu_ns": 0,
+            "minor_faults": 70527,
+            "child_minor_faults": 0,
+            "arena_bytes": 664952296,
+            "total_wall_ns": 194257657
+          },
+          {
+            "name": "gc",
+            "wall_ns": 14549,
+            "cpu_ns": 163000,
+            "child_cpu_ns": 0,
+            "minor_faults": 3,
+            "child_minor_faults": 0,
+            "arena_bytes": 0,
+            "total_wall_ns": 194272206
+          },
+          {
+            "name": "layout",
+            "wall_ns": 62141029,
+            "cpu_ns": 1988671000,
+            "child_cpu_ns": 0,
+            "minor_faults": 17063,
+            "child_minor_faults": 0,
+            "arena_bytes": 121642252,
+            "total_wall_ns": 256413235
+          },
+          {
+            "name": "compress-debug",
+            "wall_ns": 39200,
+            "cpu_ns": 1389999,
+            "child_cpu_ns": 0,
+            "minor_faults": 1,
+            "child_minor_faults": 0,
+            "arena_bytes": 0,
+            "total_wall_ns": 256452435
+          },
+          {
+            "name": "write",
+            "wall_ns": 813009853,
+            "cpu_ns": 32857345000,
+            "child_cpu_ns": 0,
+            "minor_faults": 226110,
+            "child_minor_faults": 0,
+            "arena_bytes": 69608660,
+            "total_wall_ns": 1069462288
+          }
+        ]
+      }
+    },
+    {
+      "workload": "blender-debug",
+      "label": "auto",
+      "overrides": {},
+      "arguments": [],
+      "expected": 48,
+      "record": {
+        "schema": "bald.workload-shape",
+        "recorded_unix_ns": 1789999476971271279,
+        "pid": 3547631,
+        "platform": {
+          "os": "linux",
+          "arch": "x86_64",
+          "available_cpus": 48,
+          "logical_per_core": 1,
+          "performance_cores": null
+        },
+        "workload_id": null,
+        "measurement": {
+          "wall_scope": "main-entry-through-output-completion-and-plugin-cleanup",
+          "cpu_scope": "link-process-and-reaped-descendants-plus-prefork-coordinator-through-prefork-snapshot",
+          "minor_fault_scope": "link-process-and-reaped-descendants-plus-prefork-coordinator-through-prefork-snapshot",
+          "excluded_work": [
+            "route-observation-probes",
+            "route-record-serialization",
+            "success-notification",
+            "post-notify-teardown"
+          ],
+          "excluded_resources": [
+            "fork-coordinator-after-prefork-snapshot",
+            "unreaped-descendants"
+          ]
+        },
+        "route": {
+          "thread_source": "automatic",
+          "requested_threads": null,
+          "pool_lifecycle": "precreated",
+          "bootstrap_workers": 24,
+          "intermediate_workers": null,
+          "workers": 48,
+          "refinement_phase": null
+        },
+        "semantics": {
+          "gc_sections": false,
+          "icf": "none",
+          "static": false,
+          "pie": false,
+          "shared": false,
+          "relocatable": false,
+          "incremental": false,
+          "strip_all": false,
+          "strip_debug": false,
+          "compress_debug": "none",
+          "build_id": true
+        },
+        "command": {
+          "inputs": 533,
+          "direct_files": 517,
+          "libraries": 16,
+          "frameworks": 0,
+          "whole_archive_inputs": 0,
+          "estimated_input_bytes": 1061993272
+        },
+        "expanded": {
+          "units": 11391,
+          "bytes": 8738978368,
+          "objects": 9,
+          "object_bytes": 2874720,
+          "archive_members": 11334,
+          "archive_member_bytes": 8736103648,
+          "lto": 0,
+          "lto_bytes": 0,
+          "dsos": 48
+        },
+        "post_lto": {
+          "units": 11391,
+          "bytes": 8738978368,
+          "objects": 9,
+          "object_bytes": 2874720,
+          "archive_members": 11334,
+          "archive_member_bytes": 8736103648,
+          "lto": 0,
+          "lto_bytes": 0,
+          "dsos": 48
+        },
+        "extraction": {
+          "archive_members_selected": 9933,
+          "archive_member_bytes_selected": 8632895000
+        },
+        "live": {
+          "objects": 9942,
+          "object_bytes": 8635769720,
+          "dsos": 48,
+          "sections": 5851690,
+          "alloc_sections": 2197469,
+          "alloc_section_bytes": 444807688,
+          "executable_section_bytes": 319500104,
+          "merge_section_bytes": 2877416219,
+          "debug_section_bytes": 4491903010,
+          "unwind_section_bytes": 77326912,
+          "symbols": 6436883,
+          "global_symbols": 2924289,
+          "relocations": 99727734,
+          "alloc_relocations": 11690406,
+          "comdat_groups": 2012051
+        },
+        "result": {
+          "output_bytes": 2636968392
+        },
+        "phases": [
+          {
+            "name": "startup",
+            "wall_ns": 7606832,
+            "cpu_ns": 66019999,
+            "child_cpu_ns": 0,
+            "minor_faults": 534,
+            "child_minor_faults": 0,
+            "arena_bytes": 0,
+            "total_wall_ns": 7606832
+          },
+          {
+            "name": "bootstrap-pool",
+            "wall_ns": 2204686,
+            "cpu_ns": 65436999,
+            "child_cpu_ns": 0,
+            "minor_faults": 122,
+            "child_minor_faults": 0,
+            "arena_bytes": 0,
+            "total_wall_ns": 9811518
+          },
+          {
+            "name": "fast-relink",
+            "wall_ns": 38520,
+            "cpu_ns": 126000,
+            "child_cpu_ns": 0,
+            "minor_faults": 2,
+            "child_minor_faults": 0,
+            "arena_bytes": 0,
+            "total_wall_ns": 9850038
+          },
+          {
+            "name": "expand-work",
+            "wall_ns": 36791018,
+            "cpu_ns": 641481999,
+            "child_cpu_ns": 0,
+            "minor_faults": 42198,
+            "child_minor_faults": 0,
+            "arena_bytes": 300450866,
+            "total_wall_ns": 46641056
+          },
+          {
+            "name": "expand",
+            "wall_ns": 73630,
+            "cpu_ns": 2926000,
+            "child_cpu_ns": 0,
+            "minor_faults": 70,
+            "child_minor_faults": 0,
+            "arena_bytes": 0,
+            "total_wall_ns": 46714686
+          },
+          {
+            "name": "route-pool",
+            "wall_ns": 4700,
+            "cpu_ns": 4000,
+            "child_cpu_ns": 0,
+            "minor_faults": 0,
+            "child_minor_faults": 0,
+            "arena_bytes": 0,
+            "total_wall_ns": 46719386
+          },
+          {
+            "name": "lto",
+            "wall_ns": 60420,
+            "cpu_ns": 681000,
+            "child_cpu_ns": 0,
+            "minor_faults": 10,
+            "child_minor_faults": 0,
+            "arena_bytes": 0,
+            "total_wall_ns": 46779806
+          },
+          {
+            "name": "parse",
+            "wall_ns": 11420,
+            "cpu_ns": 112000,
+            "child_cpu_ns": 0,
+            "minor_faults": 12,
+            "child_minor_faults": 0,
+            "arena_bytes": 0,
+            "total_wall_ns": 46791226
+          },
+          {
+            "name": "extract",
+            "wall_ns": 159522256,
+            "cpu_ns": 4614563000,
+            "child_cpu_ns": 0,
+            "minor_faults": 158329,
+            "child_minor_faults": 0,
+            "arena_bytes": 1177879076,
+            "total_wall_ns": 206313482
+          },
+          {
+            "name": "resolve",
+            "wall_ns": 200399419,
+            "cpu_ns": 5679517000,
+            "child_cpu_ns": 0,
+            "minor_faults": 288480,
+            "child_minor_faults": 0,
+            "arena_bytes": 1147880092,
+            "total_wall_ns": 406712901
+          },
+          {
+            "name": "gc",
+            "wall_ns": 13960,
+            "cpu_ns": 4999,
+            "child_cpu_ns": 0,
+            "minor_faults": 0,
+            "child_minor_faults": 0,
+            "arena_bytes": 0,
+            "total_wall_ns": 406726861
+          },
+          {
+            "name": "layout",
+            "wall_ns": 65802296,
+            "cpu_ns": 2105537999,
+            "child_cpu_ns": 0,
+            "minor_faults": 33413,
+            "child_minor_faults": 0,
+            "arena_bytes": 198435707,
+            "total_wall_ns": 472529157
+          },
+          {
+            "name": "compress-debug",
+            "wall_ns": 4597381,
+            "cpu_ns": 19445000,
+            "child_cpu_ns": 0,
+            "minor_faults": 341,
+            "child_minor_faults": 0,
+            "arena_bytes": 1104417,
+            "total_wall_ns": 477126538
+          },
+          {
+            "name": "write",
+            "wall_ns": 1561759989,
+            "cpu_ns": 56986541000,
+            "child_cpu_ns": 0,
+            "minor_faults": 465081,
+            "child_minor_faults": 0,
+            "arena_bytes": 95337064,
+            "total_wall_ns": 2038886527
+          }
+        ]
+      }
+    },
+    {
+      "workload": "blender-debug",
+      "label": "gc",
+      "overrides": {},
+      "arguments": [
+        "--gc-sections"
+      ],
+      "expected": 16,
+      "record": {
+        "schema": "bald.workload-shape",
+        "recorded_unix_ns": 1789999478498510095,
+        "pid": 3547737,
+        "platform": {
+          "os": "linux",
+          "arch": "x86_64",
+          "available_cpus": 96,
+          "logical_per_core": 2,
+          "performance_cores": null
+        },
+        "workload_id": null,
+        "measurement": {
+          "wall_scope": "main-entry-through-output-completion-and-plugin-cleanup",
+          "cpu_scope": "link-process-and-reaped-descendants-plus-prefork-coordinator-through-prefork-snapshot",
+          "minor_fault_scope": "link-process-and-reaped-descendants-plus-prefork-coordinator-through-prefork-snapshot",
+          "excluded_work": [
+            "route-observation-probes",
+            "route-record-serialization",
+            "success-notification",
+            "post-notify-teardown"
+          ],
+          "excluded_resources": [
+            "fork-coordinator-after-prefork-snapshot",
+            "unreaped-descendants"
+          ]
+        },
+        "route": {
+          "thread_source": "automatic",
+          "requested_threads": null,
+          "pool_lifecycle": "single",
+          "bootstrap_workers": 16,
+          "intermediate_workers": null,
+          "workers": 16,
+          "refinement_phase": null
+        },
+        "semantics": {
+          "gc_sections": true,
+          "icf": "none",
+          "static": false,
+          "pie": false,
+          "shared": false,
+          "relocatable": false,
+          "incremental": false,
+          "strip_all": false,
+          "strip_debug": false,
+          "compress_debug": "none",
+          "build_id": true
+        },
+        "command": {
+          "inputs": 533,
+          "direct_files": 517,
+          "libraries": 16,
+          "frameworks": 0,
+          "whole_archive_inputs": 0,
+          "estimated_input_bytes": 1061993272
+        },
+        "expanded": {
+          "units": 11391,
+          "bytes": 8738978368,
+          "objects": 9,
+          "object_bytes": 2874720,
+          "archive_members": 11334,
+          "archive_member_bytes": 8736103648,
+          "lto": 0,
+          "lto_bytes": 0,
+          "dsos": 48
+        },
+        "post_lto": {
+          "units": 11391,
+          "bytes": 8738978368,
+          "objects": 9,
+          "object_bytes": 2874720,
+          "archive_members": 11334,
+          "archive_member_bytes": 8736103648,
+          "lto": 0,
+          "lto_bytes": 0,
+          "dsos": 48
+        },
+        "extraction": {
+          "archive_members_selected": 9933,
+          "archive_member_bytes_selected": 8632895000
+        },
+        "live": {
+          "objects": 9942,
+          "object_bytes": 8635769720,
+          "dsos": 48,
+          "sections": 5851690,
+          "alloc_sections": 2197469,
+          "alloc_section_bytes": 444807688,
+          "executable_section_bytes": 319500104,
+          "merge_section_bytes": 2877416219,
+          "debug_section_bytes": 4491903010,
+          "unwind_section_bytes": 77326912,
+          "symbols": 6436883,
+          "global_symbols": 2924289,
+          "relocations": 99727734,
+          "alloc_relocations": 11690406,
+          "comdat_groups": 2012051
+        },
+        "result": {
+          "output_bytes": 2616603664
+        },
+        "phases": [
+          {
+            "name": "startup",
+            "wall_ns": 1928598,
+            "cpu_ns": 7011000,
+            "child_cpu_ns": 0,
+            "minor_faults": 387,
+            "child_minor_faults": 0,
+            "arena_bytes": 0,
+            "total_wall_ns": 1928598
+          },
+          {
+            "name": "expand",
+            "wall_ns": 64192536,
+            "cpu_ns": 1170793000,
+            "child_cpu_ns": 0,
+            "minor_faults": 79650,
+            "child_minor_faults": 0,
+            "arena_bytes": 302789426,
+            "total_wall_ns": 66121134
+          },
+          {
+            "name": "lto",
+            "wall_ns": 112879,
+            "cpu_ns": 118999,
+            "child_cpu_ns": 0,
+            "minor_faults": 180,
+            "child_minor_faults": 0,
+            "arena_bytes": 0,
+            "total_wall_ns": 66234013
+          },
+          {
+            "name": "parse",
+            "wall_ns": 16139,
+            "cpu_ns": 16999,
+            "child_cpu_ns": 0,
+            "minor_faults": 24,
+            "child_minor_faults": 0,
+            "arena_bytes": 0,
+            "total_wall_ns": 66250152
+          },
+          {
+            "name": "extract",
+            "wall_ns": 281669157,
+            "cpu_ns": 6307438000,
+            "child_cpu_ns": 0,
+            "minor_faults": 397157,
+            "child_minor_faults": 0,
+            "arena_bytes": 1315476680,
+            "total_wall_ns": 347919309
+          },
+          {
+            "name": "resolve",
+            "wall_ns": 286810925,
+            "cpu_ns": 6167810999,
+            "child_cpu_ns": 0,
+            "minor_faults": 299588,
+            "child_minor_faults": 0,
+            "arena_bytes": 949552444,
+            "total_wall_ns": 634730234
+          },
+          {
+            "name": "gc",
+            "wall_ns": 27647716,
+            "cpu_ns": 286204000,
+            "child_cpu_ns": 0,
+            "minor_faults": 1447,
+            "child_minor_faults": 0,
+            "arena_bytes": 0,
+            "total_wall_ns": 662377950
+          },
+          {
+            "name": "layout",
+            "wall_ns": 295372120,
+            "cpu_ns": 1324453000,
+            "child_cpu_ns": 0,
+            "minor_faults": 34224,
+            "child_minor_faults": 0,
+            "arena_bytes": 415997379,
+            "total_wall_ns": 957750070
+          },
+          {
+            "name": "compress-debug",
+            "wall_ns": 4198824,
+            "cpu_ns": 4195999,
+            "child_cpu_ns": 0,
+            "minor_faults": 97,
+            "child_minor_faults": 0,
+            "arena_bytes": 1104417,
+            "total_wall_ns": 961948894
+          },
+          {
+            "name": "write",
+            "wall_ns": 395781369,
+            "cpu_ns": 3278335000,
+            "child_cpu_ns": 0,
+            "minor_faults": 79436,
+            "child_minor_faults": 0,
+            "arena_bytes": 95337064,
+            "total_wall_ns": 1357730263
+          }
+        ]
+      }
+    },
+    {
+      "workload": "blender-debug",
+      "label": "environment",
+      "overrides": {
+        "RAYON_NUM_THREADS": "8"
+      },
+      "arguments": [],
+      "expected": 8,
+      "record": {
+        "schema": "bald.workload-shape",
+        "recorded_unix_ns": 1789999480455365507,
+        "pid": 3547772,
+        "platform": {
+          "os": "linux",
+          "arch": "x86_64",
+          "available_cpus": 96,
+          "logical_per_core": 2,
+          "performance_cores": null
+        },
+        "workload_id": null,
+        "measurement": {
+          "wall_scope": "main-entry-through-output-completion-and-plugin-cleanup",
+          "cpu_scope": "link-process-and-reaped-descendants-plus-prefork-coordinator-through-prefork-snapshot",
+          "minor_fault_scope": "link-process-and-reaped-descendants-plus-prefork-coordinator-through-prefork-snapshot",
+          "excluded_work": [
+            "route-observation-probes",
+            "route-record-serialization",
+            "success-notification",
+            "post-notify-teardown"
+          ],
+          "excluded_resources": [
+            "fork-coordinator-after-prefork-snapshot",
+            "unreaped-descendants"
+          ]
+        },
+        "route": {
+          "thread_source": "rayon_env",
+          "requested_threads": 8,
+          "pool_lifecycle": "single",
+          "bootstrap_workers": 8,
+          "intermediate_workers": null,
+          "workers": 8,
+          "refinement_phase": null
+        },
+        "semantics": {
+          "gc_sections": false,
+          "icf": "none",
+          "static": false,
+          "pie": false,
+          "shared": false,
+          "relocatable": false,
+          "incremental": false,
+          "strip_all": false,
+          "strip_debug": false,
+          "compress_debug": "none",
+          "build_id": true
+        },
+        "command": {
+          "inputs": 533,
+          "direct_files": 517,
+          "libraries": 16,
+          "frameworks": 0,
+          "whole_archive_inputs": 0,
+          "estimated_input_bytes": 1061993272
+        },
+        "expanded": {
+          "units": 11391,
+          "bytes": 8738978368,
+          "objects": 9,
+          "object_bytes": 2874720,
+          "archive_members": 11334,
+          "archive_member_bytes": 8736103648,
+          "lto": 0,
+          "lto_bytes": 0,
+          "dsos": 48
+        },
+        "post_lto": {
+          "units": 11391,
+          "bytes": 8738978368,
+          "objects": 9,
+          "object_bytes": 2874720,
+          "archive_members": 11334,
+          "archive_member_bytes": 8736103648,
+          "lto": 0,
+          "lto_bytes": 0,
+          "dsos": 48
+        },
+        "extraction": {
+          "archive_members_selected": 9933,
+          "archive_member_bytes_selected": 8632895000
+        },
+        "live": {
+          "objects": 9942,
+          "object_bytes": 8635769720,
+          "dsos": 48,
+          "sections": 5851690,
+          "alloc_sections": 2197469,
+          "alloc_section_bytes": 444807688,
+          "executable_section_bytes": 319500104,
+          "merge_section_bytes": 2877416219,
+          "debug_section_bytes": 4491903010,
+          "unwind_section_bytes": 77326912,
+          "symbols": 6436883,
+          "global_symbols": 2924289,
+          "relocations": 99727734,
+          "alloc_relocations": 11690406,
+          "comdat_groups": 2012051
+        },
+        "result": {
+          "output_bytes": 2636968392
+        },
+        "phases": [
+          {
+            "name": "startup",
+            "wall_ns": 3329569,
+            "cpu_ns": 7737000,
+            "child_cpu_ns": 0,
+            "minor_faults": 325,
+            "child_minor_faults": 0,
+            "arena_bytes": 0,
+            "total_wall_ns": 3329569
+          },
+          {
+            "name": "expand",
+            "wall_ns": 81482917,
+            "cpu_ns": 1534117000,
+            "child_cpu_ns": 0,
+            "minor_faults": 112508,
+            "child_minor_faults": 0,
+            "arena_bytes": 231273458,
+            "total_wall_ns": 84812486
+          },
+          {
+            "name": "lto",
+            "wall_ns": 182229,
+            "cpu_ns": 16175999,
+            "child_cpu_ns": 0,
+            "minor_faults": 274,
+            "child_minor_faults": 0,
+            "arena_bytes": 0,
+            "total_wall_ns": 84994715
+          },
+          {
+            "name": "parse",
+            "wall_ns": 8430,
+            "cpu_ns": 8999,
+            "child_cpu_ns": 0,
+            "minor_faults": 10,
+            "child_minor_faults": 0,
+            "arena_bytes": 0,
+            "total_wall_ns": 85003145
+          },
+          {
+            "name": "extract",
+            "wall_ns": 325039494,
+            "cpu_ns": 6427591999,
+            "child_cpu_ns": 0,
+            "minor_faults": 451194,
+            "child_minor_faults": 0,
+            "arena_bytes": 1177879076,
+            "total_wall_ns": 410042639
+          },
+          {
+            "name": "resolve",
+            "wall_ns": 445454356,
+            "cpu_ns": 4086700999,
+            "child_cpu_ns": 0,
+            "minor_faults": 266348,
+            "child_minor_faults": 0,
+            "arena_bytes": 1147880092,
+            "total_wall_ns": 855496995
+          },
+          {
+            "name": "gc",
+            "wall_ns": 7120,
+            "cpu_ns": 5000,
+            "child_cpu_ns": 0,
+            "minor_faults": 0,
+            "child_minor_faults": 0,
+            "arena_bytes": 0,
+            "total_wall_ns": 855504115
+          },
+          {
+            "name": "layout",
+            "wall_ns": 126334254,
+            "cpu_ns": 833026000,
+            "child_cpu_ns": 0,
+            "minor_faults": 27935,
+            "child_minor_faults": 0,
+            "arena_bytes": 198435707,
+            "total_wall_ns": 981838369
+          },
+          {
+            "name": "compress-debug",
+            "wall_ns": 4469692,
+            "cpu_ns": 4466999,
+            "child_cpu_ns": 0,
+            "minor_faults": 342,
+            "child_minor_faults": 0,
+            "arena_bytes": 1104417,
+            "total_wall_ns": 986308061
+          },
+          {
+            "name": "write",
+            "wall_ns": 469366925,
+            "cpu_ns": 2540253000,
+            "child_cpu_ns": 0,
+            "minor_faults": 63072,
+            "child_minor_faults": 0,
+            "arena_bytes": 95337064,
+            "total_wall_ns": 1455674986
+          }
+        ]
+      }
+    },
+    {
+      "workload": "blender-debug",
+      "label": "explicit",
+      "overrides": {
+        "RAYON_NUM_THREADS": "8"
+      },
+      "arguments": [
+        "--threads=4"
+      ],
+      "expected": 4,
+      "record": {
+        "schema": "bald.workload-shape",
+        "recorded_unix_ns": 1789999483367716661,
+        "pid": 3547806,
+        "platform": {
+          "os": "linux",
+          "arch": "x86_64",
+          "available_cpus": 96,
+          "logical_per_core": 2,
+          "performance_cores": null
+        },
+        "workload_id": null,
+        "measurement": {
+          "wall_scope": "main-entry-through-output-completion-and-plugin-cleanup",
+          "cpu_scope": "link-process-and-reaped-descendants-plus-prefork-coordinator-through-prefork-snapshot",
+          "minor_fault_scope": "link-process-and-reaped-descendants-plus-prefork-coordinator-through-prefork-snapshot",
+          "excluded_work": [
+            "route-observation-probes",
+            "route-record-serialization",
+            "success-notification",
+            "post-notify-teardown"
+          ],
+          "excluded_resources": [
+            "fork-coordinator-after-prefork-snapshot",
+            "unreaped-descendants"
+          ]
+        },
+        "route": {
+          "thread_source": "argument",
+          "requested_threads": 4,
+          "pool_lifecycle": "single",
+          "bootstrap_workers": 4,
+          "intermediate_workers": null,
+          "workers": 4,
+          "refinement_phase": null
+        },
+        "semantics": {
+          "gc_sections": false,
+          "icf": "none",
+          "static": false,
+          "pie": false,
+          "shared": false,
+          "relocatable": false,
+          "incremental": false,
+          "strip_all": false,
+          "strip_debug": false,
+          "compress_debug": "none",
+          "build_id": true
+        },
+        "command": {
+          "inputs": 533,
+          "direct_files": 517,
+          "libraries": 16,
+          "frameworks": 0,
+          "whole_archive_inputs": 0,
+          "estimated_input_bytes": 1061993272
+        },
+        "expanded": {
+          "units": 11391,
+          "bytes": 8738978368,
+          "objects": 9,
+          "object_bytes": 2874720,
+          "archive_members": 11334,
+          "archive_member_bytes": 8736103648,
+          "lto": 0,
+          "lto_bytes": 0,
+          "dsos": 48
+        },
+        "post_lto": {
+          "units": 11391,
+          "bytes": 8738978368,
+          "objects": 9,
+          "object_bytes": 2874720,
+          "archive_members": 11334,
+          "archive_member_bytes": 8736103648,
+          "lto": 0,
+          "lto_bytes": 0,
+          "dsos": 48
+        },
+        "extraction": {
+          "archive_members_selected": 9933,
+          "archive_member_bytes_selected": 8632895000
+        },
+        "live": {
+          "objects": 9942,
+          "object_bytes": 8635769720,
+          "dsos": 48,
+          "sections": 5851690,
+          "alloc_sections": 2197469,
+          "alloc_section_bytes": 444807688,
+          "executable_section_bytes": 319500104,
+          "merge_section_bytes": 2877416219,
+          "debug_section_bytes": 4491903010,
+          "unwind_section_bytes": 77326912,
+          "symbols": 6436883,
+          "global_symbols": 2924289,
+          "relocations": 99727734,
+          "alloc_relocations": 11690406,
+          "comdat_groups": 2012051
+        },
+        "result": {
+          "output_bytes": 2636968392
+        },
+        "phases": [
+          {
+            "name": "startup",
+            "wall_ns": 2544954,
+            "cpu_ns": 5078000,
+            "child_cpu_ns": 0,
+            "minor_faults": 303,
+            "child_minor_faults": 0,
+            "arena_bytes": 0,
+            "total_wall_ns": 2544954
+          },
+          {
+            "name": "expand",
+            "wall_ns": 124225048,
+            "cpu_ns": 2115469999,
+            "child_cpu_ns": 0,
+            "minor_faults": 185113,
+            "child_minor_faults": 0,
+            "arena_bytes": 231111602,
+            "total_wall_ns": 126770002
+          },
+          {
+            "name": "lto",
+            "wall_ns": 167120,
+            "cpu_ns": 167999,
+            "child_cpu_ns": 0,
+            "minor_faults": 270,
+            "child_minor_faults": 0,
+            "arena_bytes": 0,
+            "total_wall_ns": 126937122
+          },
+          {
+            "name": "parse",
+            "wall_ns": 8220,
+            "cpu_ns": 8999,
+            "child_cpu_ns": 0,
+            "minor_faults": 15,
+            "child_minor_faults": 0,
+            "arena_bytes": 0,
+            "total_wall_ns": 126945342
+          },
+          {
+            "name": "extract",
+            "wall_ns": 412695442,
+            "cpu_ns": 6351398000,
+            "child_cpu_ns": 0,
+            "minor_faults": 546831,
+            "child_minor_faults": 0,
+            "arena_bytes": 1177879076,
+            "total_wall_ns": 539640784
+          },
+          {
+            "name": "resolve",
+            "wall_ns": 917666591,
+            "cpu_ns": 3411203999,
+            "child_cpu_ns": 0,
+            "minor_faults": 182226,
+            "child_minor_faults": 0,
+            "arena_bytes": 1147880092,
+            "total_wall_ns": 1457307375
+          },
+          {
+            "name": "gc",
+            "wall_ns": 10010,
+            "cpu_ns": 5999,
+            "child_cpu_ns": 0,
+            "minor_faults": 0,
+            "child_minor_faults": 0,
+            "arena_bytes": 0,
+            "total_wall_ns": 1457317385
+          },
+          {
+            "name": "layout",
+            "wall_ns": 282201164,
+            "cpu_ns": 1015119999,
+            "child_cpu_ns": 0,
+            "minor_faults": 28177,
+            "child_minor_faults": 0,
+            "arena_bytes": 198435707,
+            "total_wall_ns": 1739518549
+          },
+          {
+            "name": "compress-debug",
+            "wall_ns": 5985432,
+            "cpu_ns": 5985000,
+            "child_cpu_ns": 0,
+            "minor_faults": 341,
+            "child_minor_faults": 0,
+            "arena_bytes": 1104417,
+            "total_wall_ns": 1745503981
+          },
+          {
+            "name": "write",
+            "wall_ns": 999582036,
+            "cpu_ns": 3993688000,
+            "child_cpu_ns": 0,
+            "minor_faults": 400969,
+            "child_minor_faults": 0,
+            "arena_bytes": 95337064,
+            "total_wall_ns": 2745086017
+          }
+        ]
+      }
+    }
+  ]
+}

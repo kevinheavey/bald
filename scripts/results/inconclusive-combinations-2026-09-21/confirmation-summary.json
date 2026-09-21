@@ -1,0 +1,166 @@
+{
+  "complete": true,
+  "comparisons": {
+    "a": {
+      "cells": [
+        {
+          "key": "clang-release.ext4.fresh.no-fork",
+          "base_over_candidate": [
+            0.9785741562918743,
+            0.9235239069805695,
+            1.0304383894521196
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "clang-release.ext4.fresh.fork",
+          "base_over_candidate": [
+            0.9994510067407348,
+            0.9525379671170522,
+            1.0354062554627514
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "clang-release.ext4.reuse.no-fork",
+          "base_over_candidate": [
+            1.0251250053283045,
+            0.9996997125313208,
+            1.0714944797704185
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "clang-release.ext4.reuse.fork",
+          "base_over_candidate": [
+            0.9774898316233306,
+            0.94196692335919,
+            1.0085371718123493
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "blender-release.ext4.fresh.no-fork",
+          "base_over_candidate": [
+            1.0025802058714692,
+            0.9971550739924087,
+            1.0364023657470822
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "blender-release.ext4.fresh.fork",
+          "base_over_candidate": [
+            1.0470694176351458,
+            0.9792132336265094,
+            1.0651313947793182
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "blender-release.ext4.reuse.no-fork",
+          "base_over_candidate": [
+            0.9958428528070679,
+            0.9738086327350275,
+            1.0287342063295233
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "blender-release.ext4.reuse.fork",
+          "base_over_candidate": [
+            0.959568836651636,
+            0.9321981619556701,
+            0.9958709576102213
+          ],
+          "verdict": "loss"
+        },
+        {
+          "key": "godot-debug.ext4.fresh.no-fork",
+          "base_over_candidate": [
+            0.9906193316649957,
+            0.9777598663822286,
+            1.0073388378215988
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "godot-debug.ext4.fresh.fork",
+          "base_over_candidate": [
+            0.9954468115628478,
+            0.9761834773441,
+            1.0140710986272714
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "godot-debug.ext4.reuse.no-fork",
+          "base_over_candidate": [
+            1.0022818984250141,
+            0.976274202223279,
+            1.0200162445435512
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "godot-debug.ext4.reuse.fork",
+          "base_over_candidate": [
+            1.0015357758468966,
+            0.9869829694941626,
+            1.0220186013924988
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "blender-debug.ext4.fresh.no-fork",
+          "base_over_candidate": [
+            0.9960778075265618,
+            0.9905641831011234,
+            1.003346939200153
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "blender-debug.ext4.fresh.fork",
+          "base_over_candidate": [
+            1.0066826453035023,
+            0.9977347295737565,
+            1.0120027715854232
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "blender-debug.ext4.reuse.no-fork",
+          "base_over_candidate": [
+            1.001323656046659,
+            0.9883487080666633,
+            1.013928460385705
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "blender-debug.ext4.reuse.fork",
+          "base_over_candidate": [
+            1.0077440306275394,
+            0.9965037743957023,
+            1.02188496964895
+          ],
+          "verdict": "inconclusive"
+        }
+      ],
+      "equal_cell_aggregate": [
+        0.9990359184495042,
+        0.991433428084205,
+        1.005942073906661
+      ],
+      "counts": {
+        "win": 0,
+        "loss": 1,
+        "inconclusive": 15
+      },
+      "eligible": false
+    }
+  },
+  "selected": null,
+  "incremental_comparisons": {}
+}

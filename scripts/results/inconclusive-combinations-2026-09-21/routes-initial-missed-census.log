@@ -1,0 +1,7 @@
+clang-release auto {'thread_source': 'automatic', 'requested_threads': None, 'pool_lifecycle': 'single', 'bootstrap_workers': 16, 'intermediate_workers': None, 'workers': 16, 'refinement_phase': None}
+blender-release auto {'thread_source': 'automatic', 'requested_threads': None, 'pool_lifecycle': 'single', 'bootstrap_workers': 16, 'intermediate_workers': None, 'workers': 16, 'refinement_phase': None}
+Traceback (most recent call last):
+  File "/root/projects/bald-large-cpp/scripts/results/inconclusive-combinations-2026-09-21/routes.py", line 18, in <module>
+    assert expected is None or expected == actual, (work, label, actual, expected)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ('godot-debug', 'auto', 32, 48)

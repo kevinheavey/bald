@@ -1,8 +1,8 @@
 {
-  "bundle.json.gz": {
+  "bundle.json.xz": {
     "raw_sha256": "0efa14fd50f30cbc53448f3f49da4728d4068955e79a127bf976cf634f195405",
-    "archive_sha256": "c6c28d1b9f9d53a8de78c61a0fda3cca670d60ae8ecf653e3099dfbac68e79f8",
+    "archive_sha256": "3acd9b7f6b50a359ac68ffa357f0b4679211d9b5cdac47c4983a2d6158e4ddd0",
     "raw_bytes": 200972976,
-    "archive_bytes": 16767140
+    "archive_bytes": 2849352
   }
 }

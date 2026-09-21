@@ -51,7 +51,7 @@ larger sample count found a tradeoff, not a uniformly beneficial combination.
 Ratios below are paired median control/candidate with pointwise paired-bootstrap
 95% intervals; greater than one favors the bundle. These are development
 plain-build results, not shipping-PGO performance claims. `summary.json`
-contains the concise result; `bundle.json.gz` losslessly archives all samples,
+contains the concise result; `bundle.json.xz` losslessly archives all samples,
 orders, commands, export lists and runtime/output validations. `archives.json`
 records compressed and uncompressed SHA-256 hashes.
 

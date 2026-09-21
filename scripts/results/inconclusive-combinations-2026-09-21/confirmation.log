@@ -1,0 +1,21 @@
+Verifying pinned input contents
+clang-release: tracing inputs and checking GNU exports
+clang-release.ext4.fresh.no-fork {'bald': 195.48380500000002, 'a': 193.9003355} {'a': {'ratio_ci': (1.0218949617362827, 0.9704607381055518, 1.0828090019558525), 'verdict': 'inconclusive'}}
+clang-release.ext4.fresh.fork {'bald': 177.1619035, 'a': 178.30650550000001} {'a': {'ratio_ci': (1.0005492948184178, 0.965804479859041, 1.049826919788401), 'verdict': 'inconclusive'}}
+clang-release.ext4.reuse.no-fork {'bald': 137.553881, 'a': 133.5834265} {'a': {'ratio_ci': (0.9754907887353133, 0.9332759233759775, 1.0003003776683288), 'verdict': 'inconclusive'}}
+clang-release.ext4.reuse.fork {'bald': 128.172371, 'a': 131.829228} {'a': {'ratio_ci': (1.0230285447975316, 0.9915350945399386, 1.0616084017407488), 'verdict': 'inconclusive'}}
+blender-release: tracing inputs and checking GNU exports
+blender-release.ext4.fresh.no-fork {'bald': 319.7920325, 'a': 313.1042185} {'a': {'ratio_ci': (0.9974264344574543, 0.9648762228356726, 1.0028530427029778), 'verdict': 'inconclusive'}}
+blender-release.ext4.fresh.fork {'bald': 312.803164, 'a': 302.59498299999996} {'a': {'ratio_ci': (0.9550465166469533, 0.9388513050140518, 1.0212280284412691), 'verdict': 'inconclusive'}}
+blender-release.ext4.reuse.no-fork {'bald': 255.1263105, 'a': 257.8786935} {'a': {'ratio_ci': (1.0041745012089147, 0.9720683864182512, 1.0268958051762302), 'verdict': 'inconclusive'}}
+blender-release.ext4.reuse.fork {'bald': 234.441378, 'a': 239.9402935} {'a': {'ratio_ci': (1.0421347190572032, 1.0041461620687153, 1.072733288705577), 'verdict': 'win'}}
+godot-debug: tracing inputs and checking GNU exports
+godot-debug.ext4.fresh.no-fork {'bald': 722.123751, 'a': 723.2746395} {'a': {'ratio_ci': (1.0094694985602972, 0.9927146283394878, 1.0227460078721182), 'verdict': 'inconclusive'}}
+godot-debug.ext4.fresh.fork {'bald': 664.4607209999999, 'a': 667.455037} {'a': {'ratio_ci': (1.0045740147883981, 0.9861241498290217, 1.0243975883721137), 'verdict': 'inconclusive'}}
+godot-debug.ext4.reuse.no-fork {'bald': 553.7255725, 'a': 559.64885} {'a': {'ratio_ci': (0.9977232967804768, 0.9803765433632791, 1.024302391400582), 'verdict': 'inconclusive'}}
+godot-debug.ext4.reuse.fork {'bald': 504.311745, 'a': 501.872545} {'a': {'ratio_ci': (0.9984665791438175, 0.9784557723680386, 1.013188708324429), 'verdict': 'inconclusive'}}
+blender-debug: tracing inputs and checking GNU exports
+blender-debug.ext4.fresh.no-fork {'bald': 1593.8379355, 'a': 1597.8312925} {'a': {'ratio_ci': (1.0039376366422395, 0.9966642254345031, 1.0095256996566706), 'verdict': 'inconclusive'}}
+blender-debug.ext4.fresh.fork {'bald': 1463.4916925, 'a': 1454.1968514999999} {'a': {'ratio_ci': (0.9933617159939341, 0.9881395862517062, 1.0022704135268612), 'verdict': 'inconclusive'}}
+blender-debug.ext4.reuse.no-fork {'bald': 1136.0268405000002, 'a': 1118.8436625} {'a': {'ratio_ci': (0.9986780937026047, 0.9862628765934763, 1.0117886448762887), 'verdict': 'inconclusive'}}
+blender-debug.ext4.reuse.fork {'bald': 1009.1373189999999, 'a': 1017.7831315} {'a': {'ratio_ci': (0.9923154785419895, 0.9785837248820008, 1.0035084920841548), 'verdict': 'inconclusive'}}

@@ -1,0 +1,2354 @@
+{
+  "complete": true,
+  "comparisons": {
+    "a": {
+      "cells": [
+        {
+          "key": "clang-release.ext4.fresh.no-fork",
+          "base_over_candidate": [
+            1.0121751028525585,
+            0.9905915760418107,
+            1.023841089593032
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "clang-release.ext4.fresh.fork",
+          "base_over_candidate": [
+            1.0123671741586846,
+            0.9659184831337317,
+            1.0756618195105179
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "clang-release.ext4.reuse.no-fork",
+          "base_over_candidate": [
+            1.0077894267713214,
+            0.9815634146997703,
+            1.0683955675427081
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "clang-release.ext4.reuse.fork",
+          "base_over_candidate": [
+            1.0200999561782875,
+            0.9989930050365138,
+            1.0535143595771548
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "blender-release.ext4.fresh.no-fork",
+          "base_over_candidate": [
+            1.0038217717822357,
+            0.962997175571995,
+            1.0348928398869095
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "blender-release.ext4.fresh.fork",
+          "base_over_candidate": [
+            1.0048911823463742,
+            0.9850040105114962,
+            1.0532281704319033
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "blender-release.ext4.reuse.no-fork",
+          "base_over_candidate": [
+            1.025501703528217,
+            0.9902627200009082,
+            1.059668541668904
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "blender-release.ext4.reuse.fork",
+          "base_over_candidate": [
+            1.0123897061971827,
+            0.9730489484625963,
+            1.0488299220603483
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "godot-debug.ext4.fresh.no-fork",
+          "base_over_candidate": [
+            0.9995498656898278,
+            0.9798690466218164,
+            1.0322459461110125
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "godot-debug.ext4.fresh.fork",
+          "base_over_candidate": [
+            1.0078056373875548,
+            0.9863451035432023,
+            1.0246766448205833
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "godot-debug.ext4.reuse.no-fork",
+          "base_over_candidate": [
+            1.006704418537092,
+            0.9800123512664456,
+            1.0212798701789298
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "godot-debug.ext4.reuse.fork",
+          "base_over_candidate": [
+            1.0092312313720668,
+            0.99242558813515,
+            1.0184931814358746
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "blender-debug.ext4.fresh.no-fork",
+          "base_over_candidate": [
+            1.0030040495939478,
+            0.9904102633141662,
+            1.0186755060421286
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "blender-debug.ext4.fresh.fork",
+          "base_over_candidate": [
+            0.9977690057639632,
+            0.9767323460096297,
+            1.0249005957205402
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "blender-debug.ext4.reuse.no-fork",
+          "base_over_candidate": [
+            1.0088556301157579,
+            0.9875959712093875,
+            1.0250617530504356
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "blender-debug.ext4.reuse.fork",
+          "base_over_candidate": [
+            1.0169203345315485,
+            0.9953268700564344,
+            1.027206902362014
+          ],
+          "verdict": "inconclusive"
+        }
+      ],
+      "equal_cell_aggregate": [
+        1.0092802704439492,
+        1.001803871805199,
+        1.017216842095399
+      ],
+      "counts": {
+        "win": 0,
+        "loss": 0,
+        "inconclusive": 16
+      },
+      "eligible": false
+    },
+    "w": {
+      "cells": [
+        {
+          "key": "clang-release.ext4.fresh.no-fork",
+          "base_over_candidate": [
+            0.9990548428518229,
+            0.9717992957778785,
+            1.0272295956150965
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "clang-release.ext4.fresh.fork",
+          "base_over_candidate": [
+            1.0182474527465848,
+            0.9620847331982036,
+            1.0544981301937864
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "clang-release.ext4.reuse.no-fork",
+          "base_over_candidate": [
+            1.0241021839333058,
+            0.9729969936781876,
+            1.099438640737913
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "clang-release.ext4.reuse.fork",
+          "base_over_candidate": [
+            1.00513744273854,
+            0.9731624444829383,
+            1.0438722730990724
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "blender-release.ext4.fresh.no-fork",
+          "base_over_candidate": [
+            0.986349873565909,
+            0.9558976698943671,
+            1.0333785356688556
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "blender-release.ext4.fresh.fork",
+          "base_over_candidate": [
+            0.9927064286843074,
+            0.9502999056744332,
+            1.0276308385136097
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "blender-release.ext4.reuse.no-fork",
+          "base_over_candidate": [
+            1.0186874879320507,
+            0.962678594878877,
+            1.0676902906475474
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "blender-release.ext4.reuse.fork",
+          "base_over_candidate": [
+            1.0049308171470184,
+            0.9579532370054122,
+            1.0490291069788165
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "godot-debug.ext4.fresh.no-fork",
+          "base_over_candidate": [
+            1.0014843373255249,
+            0.9802702640634808,
+            1.0120870113970872
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "godot-debug.ext4.fresh.fork",
+          "base_over_candidate": [
+            1.0034419297239614,
+            0.9772385085598234,
+            1.0188997395907669
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "godot-debug.ext4.reuse.no-fork",
+          "base_over_candidate": [
+            1.0451184118383647,
+            1.0179138492388853,
+            1.0579609123232108
+          ],
+          "verdict": "win"
+        },
+        {
+          "key": "godot-debug.ext4.reuse.fork",
+          "base_over_candidate": [
+            1.018594165696113,
+            0.9897601292218736,
+            1.0478448061035954
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "blender-debug.ext4.fresh.no-fork",
+          "base_over_candidate": [
+            0.9813446873450178,
+            0.9690104063993336,
+            0.9904449722930244
+          ],
+          "verdict": "loss"
+        },
+        {
+          "key": "blender-debug.ext4.fresh.fork",
+          "base_over_candidate": [
+            0.9830863437685041,
+            0.9746802786317309,
+            1.0000349371683375
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "blender-debug.ext4.reuse.no-fork",
+          "base_over_candidate": [
+            0.9996983518011446,
+            0.9702917572767454,
+            1.020296302664983
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "blender-debug.ext4.reuse.fork",
+          "base_over_candidate": [
+            1.0238717423804298,
+            0.9903133186596913,
+            1.0455418823891611
+          ],
+          "verdict": "inconclusive"
+        }
+      ],
+      "equal_cell_aggregate": [
+        1.006478383708352,
+        0.9960313939107265,
+        1.0139910271053527
+      ],
+      "counts": {
+        "win": 1,
+        "loss": 1,
+        "inconclusive": 14
+      },
+      "eligible": false
+    },
+    "p": {
+      "cells": [
+        {
+          "key": "clang-release.ext4.fresh.no-fork",
+          "base_over_candidate": [
+            0.9879577545602204,
+            0.9672003698781955,
+            1.0230869631472426
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "clang-release.ext4.fresh.fork",
+          "base_over_candidate": [
+            1.0126846602423116,
+            0.9798817730298225,
+            1.0437249383727116
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "clang-release.ext4.reuse.no-fork",
+          "base_over_candidate": [
+            1.032190951156478,
+            0.9600676738221492,
+            1.075655875910422
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "clang-release.ext4.reuse.fork",
+          "base_over_candidate": [
+            0.9885264329645819,
+            0.944551991329711,
+            1.0383779777577706
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "blender-release.ext4.fresh.no-fork",
+          "base_over_candidate": [
+            1.01365745458647,
+            0.9685602123232026,
+            1.0346766455516898
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "blender-release.ext4.fresh.fork",
+          "base_over_candidate": [
+            0.9848763670122103,
+            0.9494909684695356,
+            1.0173652963639608
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "blender-release.ext4.reuse.no-fork",
+          "base_over_candidate": [
+            1.0033469756279123,
+            0.956484356245277,
+            1.0273604777163348
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "blender-release.ext4.reuse.fork",
+          "base_over_candidate": [
+            1.0045828257249363,
+            0.9557463297749202,
+            1.086642209441189
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "godot-debug.ext4.fresh.no-fork",
+          "base_over_candidate": [
+            1.0007379527968,
+            0.9894996144789328,
+            1.0108726087575983
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "godot-debug.ext4.fresh.fork",
+          "base_over_candidate": [
+            1.0037088972417334,
+            0.9837758154256405,
+            1.0349258256912672
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "godot-debug.ext4.reuse.no-fork",
+          "base_over_candidate": [
+            0.9800356762231249,
+            0.9720494984578473,
+            1.0018112018874614
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "godot-debug.ext4.reuse.fork",
+          "base_over_candidate": [
+            1.004973173318389,
+            0.9711672578865249,
+            1.0170137415487321
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "blender-debug.ext4.fresh.no-fork",
+          "base_over_candidate": [
+            1.0023818939701499,
+            0.9815408128056874,
+            1.012485020356313
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "blender-debug.ext4.fresh.fork",
+          "base_over_candidate": [
+            1.0045546974754154,
+            0.9833315889317253,
+            1.015697060572496
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "blender-debug.ext4.reuse.no-fork",
+          "base_over_candidate": [
+            1.0036205898413613,
+            0.9636401889504188,
+            1.0208537258800638
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "blender-debug.ext4.reuse.fork",
+          "base_over_candidate": [
+            0.9881566141316823,
+            0.9689901103142523,
+            1.001167407111416
+          ],
+          "verdict": "inconclusive"
+        }
+      ],
+      "equal_cell_aggregate": [
+        1.0009210860784756,
+        0.9916716483559709,
+        1.009774599148445
+      ],
+      "counts": {
+        "win": 0,
+        "loss": 0,
+        "inconclusive": 16
+      },
+      "eligible": false
+    },
+    "aw": {
+      "cells": [
+        {
+          "key": "clang-release.ext4.fresh.no-fork",
+          "base_over_candidate": [
+            0.9907094065011776,
+            0.9648065849881785,
+            1.0141842082058636
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "clang-release.ext4.fresh.fork",
+          "base_over_candidate": [
+            1.0200809696079647,
+            0.9888980057633252,
+            1.0679531922602403
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "clang-release.ext4.reuse.no-fork",
+          "base_over_candidate": [
+            1.004343270561866,
+            0.9541620229899841,
+            1.0574757303119067
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "clang-release.ext4.reuse.fork",
+          "base_over_candidate": [
+            1.0091036242279876,
+            0.9500638265990256,
+            1.0584331523739459
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "blender-release.ext4.fresh.no-fork",
+          "base_over_candidate": [
+            1.0093378370424084,
+            0.9722099028577345,
+            1.0405776123267223
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "blender-release.ext4.fresh.fork",
+          "base_over_candidate": [
+            1.02595401193132,
+            1.002653400489891,
+            1.0530819824296975
+          ],
+          "verdict": "win"
+        },
+        {
+          "key": "blender-release.ext4.reuse.no-fork",
+          "base_over_candidate": [
+            1.0157454222505116,
+            0.9895920667149956,
+            1.0540057575534838
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "blender-release.ext4.reuse.fork",
+          "base_over_candidate": [
+            1.0190014794982019,
+            0.9538133557530866,
+            1.056346690340953
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "godot-debug.ext4.fresh.no-fork",
+          "base_over_candidate": [
+            1.016457215397192,
+            0.9896423466729466,
+            1.0314757566535853
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "godot-debug.ext4.fresh.fork",
+          "base_over_candidate": [
+            0.9960006307826574,
+            0.9852099085435382,
+            1.0186754132265718
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "godot-debug.ext4.reuse.no-fork",
+          "base_over_candidate": [
+            1.0393796585144475,
+            1.0322046223266896,
+            1.0537786319009426
+          ],
+          "verdict": "win"
+        },
+        {
+          "key": "godot-debug.ext4.reuse.fork",
+          "base_over_candidate": [
+            1.019245154256138,
+            0.9895309688011725,
+            1.0350166536778687
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "blender-debug.ext4.fresh.no-fork",
+          "base_over_candidate": [
+            0.9732239406924403,
+            0.9671534813350555,
+            0.9871724581954835
+          ],
+          "verdict": "loss"
+        },
+        {
+          "key": "blender-debug.ext4.fresh.fork",
+          "base_over_candidate": [
+            1.0032902064276223,
+            0.9879927773325433,
+            1.0179376098809927
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "blender-debug.ext4.reuse.no-fork",
+          "base_over_candidate": [
+            0.9992788912982283,
+            0.9720761418904923,
+            1.0228965517911548
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "blender-debug.ext4.reuse.fork",
+          "base_over_candidate": [
+            1.0094110910262348,
+            0.9537742956180607,
+            1.0416846861724431
+          ],
+          "verdict": "inconclusive"
+        }
+      ],
+      "equal_cell_aggregate": [
+        1.0092991813414505,
+        0.9998462146109044,
+        1.0170236665280237
+      ],
+      "counts": {
+        "win": 2,
+        "loss": 1,
+        "inconclusive": 13
+      },
+      "eligible": false
+    },
+    "ap": {
+      "cells": [
+        {
+          "key": "clang-release.ext4.fresh.no-fork",
+          "base_over_candidate": [
+            1.0025571974100556,
+            0.9725930941335406,
+            1.0284833945314853
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "clang-release.ext4.fresh.fork",
+          "base_over_candidate": [
+            1.021504038457067,
+            0.9917318203902236,
+            1.039811448377461
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "clang-release.ext4.reuse.no-fork",
+          "base_over_candidate": [
+            1.0162997663158813,
+            0.9573469843186991,
+            1.0630814691448403
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "clang-release.ext4.reuse.fork",
+          "base_over_candidate": [
+            0.9902517757715211,
+            0.9480227695058889,
+            1.0372610607974548
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "blender-release.ext4.fresh.no-fork",
+          "base_over_candidate": [
+            0.9832042272610118,
+            0.9469779754337259,
+            1.0219374349477972
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "blender-release.ext4.fresh.fork",
+          "base_over_candidate": [
+            0.9942207739301581,
+            0.9796167531165041,
+            1.0149160143669034
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "blender-release.ext4.reuse.no-fork",
+          "base_over_candidate": [
+            0.9730542235786122,
+            0.9519754078115858,
+            1.0377415940558858
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "blender-release.ext4.reuse.fork",
+          "base_over_candidate": [
+            1.0205313675290184,
+            0.9698711373000044,
+            1.0718841256831644
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "godot-debug.ext4.fresh.no-fork",
+          "base_over_candidate": [
+            1.0044385761681223,
+            0.986628789716856,
+            1.0341590482333103
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "godot-debug.ext4.fresh.fork",
+          "base_over_candidate": [
+            0.9954112097806502,
+            0.9805127729010075,
+            1.0282403712775898
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "godot-debug.ext4.reuse.no-fork",
+          "base_over_candidate": [
+            0.9954523145918329,
+            0.9717858443415957,
+            1.0138858355803073
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "godot-debug.ext4.reuse.fork",
+          "base_over_candidate": [
+            0.9886849019070445,
+            0.9528836066286626,
+            1.017125969946762
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "blender-debug.ext4.fresh.no-fork",
+          "base_over_candidate": [
+            1.000747862620772,
+            0.9939475057637761,
+            1.0186248570461203
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "blender-debug.ext4.fresh.fork",
+          "base_over_candidate": [
+            0.9940052593127955,
+            0.9862071985392923,
+            1.0106262286150733
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "blender-debug.ext4.reuse.no-fork",
+          "base_over_candidate": [
+            1.0085926844829682,
+            0.982362715052294,
+            1.024583894886226
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "blender-debug.ext4.reuse.fork",
+          "base_over_candidate": [
+            0.9984622212483069,
+            0.9544065510317008,
+            1.0114032825158163
+          ],
+          "verdict": "inconclusive"
+        }
+      ],
+      "equal_cell_aggregate": [
+        0.9991328414962952,
+        0.9916844395647895,
+        1.008511104268099
+      ],
+      "counts": {
+        "win": 0,
+        "loss": 0,
+        "inconclusive": 16
+      },
+      "eligible": false
+    },
+    "wp": {
+      "cells": [
+        {
+          "key": "clang-release.ext4.fresh.no-fork",
+          "base_over_candidate": [
+            1.0413158537802367,
+            0.9976210047582615,
+            1.060686888276742
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "clang-release.ext4.fresh.fork",
+          "base_over_candidate": [
+            1.0079929319161471,
+            0.9692152956971657,
+            1.0484538671344008
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "clang-release.ext4.reuse.no-fork",
+          "base_over_candidate": [
+            0.9951524909069218,
+            0.9644437874789049,
+            1.0442582698458682
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "clang-release.ext4.reuse.fork",
+          "base_over_candidate": [
+            1.0113802967709318,
+            0.9759012739856043,
+            1.071035329426627
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "blender-release.ext4.fresh.no-fork",
+          "base_over_candidate": [
+            0.9916571896191226,
+            0.9534594557709181,
+            1.0377621966991826
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "blender-release.ext4.fresh.fork",
+          "base_over_candidate": [
+            1.0032755345668296,
+            0.9620722594510498,
+            1.0238233708260955
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "blender-release.ext4.reuse.no-fork",
+          "base_over_candidate": [
+            0.968008226427061,
+            0.9271140227769881,
+            1.0354640913684212
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "blender-release.ext4.reuse.fork",
+          "base_over_candidate": [
+            0.993645942857522,
+            0.9082139160932694,
+            1.0529731823713517
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "godot-debug.ext4.fresh.no-fork",
+          "base_over_candidate": [
+            0.9962859116905072,
+            0.980939941210532,
+            1.0279058668472256
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "godot-debug.ext4.fresh.fork",
+          "base_over_candidate": [
+            0.9977535507623692,
+            0.9731053914227954,
+            1.02117596957188
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "godot-debug.ext4.reuse.no-fork",
+          "base_over_candidate": [
+            1.0271170169554076,
+            1.0171826500861147,
+            1.053416150342546
+          ],
+          "verdict": "win"
+        },
+        {
+          "key": "godot-debug.ext4.reuse.fork",
+          "base_over_candidate": [
+            1.0197468514277026,
+            1.0042066759978256,
+            1.0442192122447769
+          ],
+          "verdict": "win"
+        },
+        {
+          "key": "blender-debug.ext4.fresh.no-fork",
+          "base_over_candidate": [
+            0.9789645399280275,
+            0.9662655915869309,
+            0.9881970093005357
+          ],
+          "verdict": "loss"
+        },
+        {
+          "key": "blender-debug.ext4.fresh.fork",
+          "base_over_candidate": [
+            0.9882687897593487,
+            0.9703130321539369,
+            1.0009291432721403
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "blender-debug.ext4.reuse.no-fork",
+          "base_over_candidate": [
+            1.0005765845815646,
+            0.9737419919883291,
+            1.0116205942912802
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "blender-debug.ext4.reuse.fork",
+          "base_over_candidate": [
+            0.9997617828547536,
+            0.9820126078246574,
+            1.0122946333510692
+          ],
+          "verdict": "inconclusive"
+        }
+      ],
+      "equal_cell_aggregate": [
+        1.0011584484709724,
+        0.9905461334826593,
+        1.009785789934648
+      ],
+      "counts": {
+        "win": 2,
+        "loss": 1,
+        "inconclusive": 13
+      },
+      "eligible": false
+    },
+    "awp": {
+      "cells": [
+        {
+          "key": "clang-release.ext4.fresh.no-fork",
+          "base_over_candidate": [
+            1.0039741403654554,
+            0.9646895365649611,
+            1.0208827545902743
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "clang-release.ext4.fresh.fork",
+          "base_over_candidate": [
+            1.0118687792312795,
+            0.9714314275914037,
+            1.0435602561691963
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "clang-release.ext4.reuse.no-fork",
+          "base_over_candidate": [
+            1.0156069961066436,
+            0.9585872241449268,
+            1.0361767298748876
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "clang-release.ext4.reuse.fork",
+          "base_over_candidate": [
+            1.0063902679717787,
+            0.9771031808879289,
+            1.032728255608181
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "blender-release.ext4.fresh.no-fork",
+          "base_over_candidate": [
+            1.0071538579197508,
+            0.986755704765283,
+            1.0322886489609753
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "blender-release.ext4.fresh.fork",
+          "base_over_candidate": [
+            1.0238884106637196,
+            1.0048515780698737,
+            1.0628424081784558
+          ],
+          "verdict": "win"
+        },
+        {
+          "key": "blender-release.ext4.reuse.no-fork",
+          "base_over_candidate": [
+            1.0347088586920157,
+            0.9758150393603603,
+            1.0623828976177154
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "blender-release.ext4.reuse.fork",
+          "base_over_candidate": [
+            1.0075280578917913,
+            0.9428431075011524,
+            1.0756774427246716
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "godot-debug.ext4.fresh.no-fork",
+          "base_over_candidate": [
+            1.0000927918674205,
+            0.9866139699240631,
+            1.0220826389691147
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "godot-debug.ext4.fresh.fork",
+          "base_over_candidate": [
+            1.007034796364821,
+            0.9818195515013722,
+            1.0322433247421487
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "godot-debug.ext4.reuse.no-fork",
+          "base_over_candidate": [
+            1.029151326760204,
+            1.0061420051593926,
+            1.0575626719662348
+          ],
+          "verdict": "win"
+        },
+        {
+          "key": "godot-debug.ext4.reuse.fork",
+          "base_over_candidate": [
+            1.0113533117062552,
+            0.9845113798351607,
+            1.028912417470573
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "blender-debug.ext4.fresh.no-fork",
+          "base_over_candidate": [
+            0.9780041884674388,
+            0.9634820296876128,
+            0.9982925316242292
+          ],
+          "verdict": "loss"
+        },
+        {
+          "key": "blender-debug.ext4.fresh.fork",
+          "base_over_candidate": [
+            0.9865577042161111,
+            0.9734718736413993,
+            1.0029060551148408
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "blender-debug.ext4.reuse.no-fork",
+          "base_over_candidate": [
+            1.0178301727533254,
+            0.9912370754270924,
+            1.030370910678897
+          ],
+          "verdict": "inconclusive"
+        },
+        {
+          "key": "blender-debug.ext4.reuse.fork",
+          "base_over_candidate": [
+            1.0005744556312175,
+            0.9841874940219477,
+            1.027043851656955
+          ],
+          "verdict": "inconclusive"
+        }
+      ],
+      "equal_cell_aggregate": [
+        1.008761713741657,
+        0.9999685207056176,
+        1.0157121714798925
+      ],
+      "counts": {
+        "win": 2,
+        "loss": 1,
+        "inconclusive": 13
+      },
+      "eligible": false
+    }
+  },
+  "selected": null,
+  "incremental_comparisons": {
+    "a/aw": {
+      "equal_cell_aggregate": [
+        0.993600947661525,
+        0.9864413069552266,
+        1.002849446964475
+      ],
+      "cells": [
+        {
+          "key": "clang-release.ext4.fresh.no-fork",
+          "left_over_right": [
+            0.9775858194149469,
+            0.9497346775721992,
+            0.9989122732195338
+          ]
+        },
+        {
+          "key": "clang-release.ext4.fresh.fork",
+          "left_over_right": [
+            0.9952592214843049,
+            0.9626411401486055,
+            1.0322569888055195
+          ]
+        },
+        {
+          "key": "clang-release.ext4.reuse.no-fork",
+          "left_over_right": [
+            0.9579392892301737,
+            0.9421340599432938,
+            1.0528305442855799
+          ]
+        },
+        {
+          "key": "clang-release.ext4.reuse.fork",
+          "left_over_right": [
+            0.9760837560972633,
+            0.9312906113951795,
+            1.0384315523540497
+          ]
+        },
+        {
+          "key": "blender-release.ext4.fresh.no-fork",
+          "left_over_right": [
+            1.006898218648862,
+            0.9645157312742872,
+            1.0269723608927632
+          ]
+        },
+        {
+          "key": "blender-release.ext4.fresh.fork",
+          "left_over_right": [
+            1.0076438291112901,
+            0.9780657492703787,
+            1.0478059415060483
+          ]
+        },
+        {
+          "key": "blender-release.ext4.reuse.no-fork",
+          "left_over_right": [
+            0.9926801424268996,
+            0.962481608699383,
+            1.0169696583742673
+          ]
+        },
+        {
+          "key": "blender-release.ext4.reuse.fork",
+          "left_over_right": [
+            0.9909967543589641,
+            0.9544848883174489,
+            1.026907470284006
+          ]
+        },
+        {
+          "key": "godot-debug.ext4.fresh.no-fork",
+          "left_over_right": [
+            0.997244154278216,
+            0.9771513126504078,
+            1.0124164267030222
+          ]
+        },
+        {
+          "key": "godot-debug.ext4.fresh.fork",
+          "left_over_right": [
+            0.9943193516137576,
+            0.9814384828115615,
+            1.0046643621129663
+          ]
+        },
+        {
+          "key": "godot-debug.ext4.reuse.no-fork",
+          "left_over_right": [
+            1.0201038445840482,
+            1.0105114396208177,
+            1.05829433346893
+          ]
+        },
+        {
+          "key": "godot-debug.ext4.reuse.fork",
+          "left_over_right": [
+            1.0152182356382764,
+            0.9832124623368255,
+            1.0401931999865712
+          ]
+        },
+        {
+          "key": "blender-debug.ext4.fresh.no-fork",
+          "left_over_right": [
+            0.9795378891933763,
+            0.9556909024863359,
+            0.9917107425105891
+          ]
+        },
+        {
+          "key": "blender-debug.ext4.fresh.fork",
+          "left_over_right": [
+            0.9982299347844041,
+            0.9849586567068188,
+            1.0133944790798761
+          ]
+        },
+        {
+          "key": "blender-debug.ext4.reuse.no-fork",
+          "left_over_right": [
+            0.9948102567565752,
+            0.9792316834071549,
+            1.010940445381819
+          ]
+        },
+        {
+          "key": "blender-debug.ext4.reuse.fork",
+          "left_over_right": [
+            0.9948974575814644,
+            0.9661280573864216,
+            1.0196798059621484
+          ]
+        }
+      ]
+    },
+    "w/aw": {
+      "equal_cell_aggregate": [
+        1.0043397626865582,
+        0.9952800228983328,
+        1.0116203937728183
+      ],
+      "cells": [
+        {
+          "key": "clang-release.ext4.fresh.no-fork",
+          "left_over_right": [
+            1.000727572997006,
+            0.9710615818986739,
+            1.0263036670595083
+          ]
+        },
+        {
+          "key": "clang-release.ext4.fresh.fork",
+          "left_over_right": [
+            0.9985516180746858,
+            0.9818447535840694,
+            1.041537005939527
+          ]
+        },
+        {
+          "key": "clang-release.ext4.reuse.no-fork",
+          "left_over_right": [
+            0.9911998004552715,
+            0.9284599877959744,
+            1.0331906293857709
+          ]
+        },
+        {
+          "key": "clang-release.ext4.reuse.fork",
+          "left_over_right": [
+            0.995767702681498,
+            0.9414261250049093,
+            1.0523102050589694
+          ]
+        },
+        {
+          "key": "blender-release.ext4.fresh.no-fork",
+          "left_over_right": [
+            0.9941719545453622,
+            0.9472585463430818,
+            1.0251197544213548
+          ]
+        },
+        {
+          "key": "blender-release.ext4.fresh.fork",
+          "left_over_right": [
+            1.0465503972176013,
+            1.0046829870528744,
+            1.0631315512255826
+          ]
+        },
+        {
+          "key": "blender-release.ext4.reuse.no-fork",
+          "left_over_right": [
+            1.005345435239049,
+            0.964565484209688,
+            1.0545897374714388
+          ]
+        },
+        {
+          "key": "blender-release.ext4.reuse.fork",
+          "left_over_right": [
+            1.0084929402562983,
+            0.9502731794334246,
+            1.045259952342149
+          ]
+        },
+        {
+          "key": "godot-debug.ext4.fresh.no-fork",
+          "left_over_right": [
+            1.023868276391346,
+            0.9935822457095695,
+            1.0400695676349911
+          ]
+        },
+        {
+          "key": "godot-debug.ext4.fresh.fork",
+          "left_over_right": [
+            0.9967341816793267,
+            0.9841788832423448,
+            1.018799276132461
+          ]
+        },
+        {
+          "key": "godot-debug.ext4.reuse.no-fork",
+          "left_over_right": [
+            0.9977737772068782,
+            0.988433857890482,
+            1.0162279282026445
+          ]
+        },
+        {
+          "key": "godot-debug.ext4.reuse.fork",
+          "left_over_right": [
+            1.0064632162442002,
+            0.9866154568393091,
+            1.0260385601120423
+          ]
+        },
+        {
+          "key": "blender-debug.ext4.fresh.no-fork",
+          "left_over_right": [
+            0.9982267998118982,
+            0.9920709820627052,
+            1.0063419848908322
+          ]
+        },
+        {
+          "key": "blender-debug.ext4.fresh.fork",
+          "left_over_right": [
+            1.0132812636607347,
+            0.997537741122673,
+            1.0338486622267555
+          ]
+        },
+        {
+          "key": "blender-debug.ext4.reuse.no-fork",
+          "left_over_right": [
+            0.9991631761329037,
+            0.9682565941402518,
+            1.021575921423087
+          ]
+        },
+        {
+          "key": "blender-debug.ext4.reuse.fork",
+          "left_over_right": [
+            0.994548506418002,
+            0.957598150164087,
+            1.0142875239893063
+          ]
+        }
+      ]
+    },
+    "a/ap": {
+      "equal_cell_aggregate": [
+        0.9929130954715939,
+        0.9827981694511246,
+        1.0004929779311553
+      ],
+      "cells": [
+        {
+          "key": "clang-release.ext4.fresh.no-fork",
+          "left_over_right": [
+            0.9912858977026641,
+            0.9663499063510729,
+            1.0186323221416105
+          ]
+        },
+        {
+          "key": "clang-release.ext4.fresh.fork",
+          "left_over_right": [
+            0.9789491864305762,
+            0.944484496300601,
+            1.014131276984802
+          ]
+        },
+        {
+          "key": "clang-release.ext4.reuse.no-fork",
+          "left_over_right": [
+            1.0013688864157755,
+            0.9559901433678709,
+            1.048575833542127
+          ]
+        },
+        {
+          "key": "clang-release.ext4.reuse.fork",
+          "left_over_right": [
+            0.9686641386495324,
+            0.9232294471600034,
+            1.004932511307593
+          ]
+        },
+        {
+          "key": "blender-release.ext4.fresh.no-fork",
+          "left_over_right": [
+            0.9921510361761255,
+            0.961800562184715,
+            1.0277965202051895
+          ]
+        },
+        {
+          "key": "blender-release.ext4.fresh.fork",
+          "left_over_right": [
+            1.0072669228824604,
+            0.9684471024536939,
+            1.0251045565963819
+          ]
+        },
+        {
+          "key": "blender-release.ext4.reuse.no-fork",
+          "left_over_right": [
+            0.9764066747940091,
+            0.9213822384608439,
+            1.0087822086352516
+          ]
+        },
+        {
+          "key": "blender-release.ext4.reuse.fork",
+          "left_over_right": [
+            0.9958588475561118,
+            0.9569475511200067,
+            1.0497033334306964
+          ]
+        },
+        {
+          "key": "godot-debug.ext4.fresh.no-fork",
+          "left_over_right": [
+            1.0207761978816179,
+            0.990793916796197,
+            1.0355223609976716
+          ]
+        },
+        {
+          "key": "godot-debug.ext4.fresh.fork",
+          "left_over_right": [
+            1.0017136832382803,
+            0.985008983771305,
+            1.0185372020339638
+          ]
+        },
+        {
+          "key": "godot-debug.ext4.reuse.no-fork",
+          "left_over_right": [
+            0.9878727341739276,
+            0.9635564609474336,
+            1.012356545329701
+          ]
+        },
+        {
+          "key": "godot-debug.ext4.reuse.fork",
+          "left_over_right": [
+            0.9832817010036081,
+            0.9479047372314926,
+            1.0249858775814171
+          ]
+        },
+        {
+          "key": "blender-debug.ext4.fresh.no-fork",
+          "left_over_right": [
+            0.9944860467092096,
+            0.9827706535760985,
+            1.0122648138995454
+          ]
+        },
+        {
+          "key": "blender-debug.ext4.fresh.fork",
+          "left_over_right": [
+            0.998982858399198,
+            0.9754871049777654,
+            1.0135806008432713
+          ]
+        },
+        {
+          "key": "blender-debug.ext4.reuse.no-fork",
+          "left_over_right": [
+            0.9967152130558418,
+            0.9674567109596228,
+            1.0177280969478015
+          ]
+        },
+        {
+          "key": "blender-debug.ext4.reuse.fork",
+          "left_over_right": [
+            0.9920227282766225,
+            0.9266677924410949,
+            1.0093235210774572
+          ]
+        }
+      ]
+    },
+    "p/ap": {
+      "equal_cell_aggregate": [
+        1.0021661480447845,
+        0.9923119558160377,
+        1.0103957606713267
+      ],
+      "cells": [
+        {
+          "key": "clang-release.ext4.fresh.no-fork",
+          "left_over_right": [
+            1.0066036347084524,
+            0.9738877398514979,
+            1.0548052543719222
+          ]
+        },
+        {
+          "key": "clang-release.ext4.fresh.fork",
+          "left_over_right": [
+            0.9901336083573101,
+            0.9287284053673608,
+            1.026551589327165
+          ]
+        },
+        {
+          "key": "clang-release.ext4.reuse.no-fork",
+          "left_over_right": [
+            1.0111439540237455,
+            0.9673786250680406,
+            1.0366188152253208
+          ]
+        },
+        {
+          "key": "clang-release.ext4.reuse.fork",
+          "left_over_right": [
+            0.9928934946698467,
+            0.9353501375826949,
+            1.0462892881346142
+          ]
+        },
+        {
+          "key": "blender-release.ext4.fresh.no-fork",
+          "left_over_right": [
+            0.9815054235100967,
+            0.9432043754190438,
+            1.0293112879647146
+          ]
+        },
+        {
+          "key": "blender-release.ext4.fresh.fork",
+          "left_over_right": [
+            1.0223485519074151,
+            0.9911981792483522,
+            1.0385205788627296
+          ]
+        },
+        {
+          "key": "blender-release.ext4.reuse.no-fork",
+          "left_over_right": [
+            1.01956573712751,
+            0.9583098203963606,
+            1.0424000233752488
+          ]
+        },
+        {
+          "key": "blender-release.ext4.reuse.fork",
+          "left_over_right": [
+            0.9963861642376852,
+            0.9503214743382769,
+            1.0337366657883529
+          ]
+        },
+        {
+          "key": "godot-debug.ext4.fresh.no-fork",
+          "left_over_right": [
+            1.0049465460598637,
+            0.9933786256566096,
+            1.0229494439669786
+          ]
+        },
+        {
+          "key": "godot-debug.ext4.fresh.fork",
+          "left_over_right": [
+            1.0075250811696999,
+            0.9812021338551441,
+            1.0239807486640853
+          ]
+        },
+        {
+          "key": "godot-debug.ext4.reuse.no-fork",
+          "left_over_right": [
+            0.9962622927859801,
+            0.9757506919960787,
+            1.0371357705077346
+          ]
+        },
+        {
+          "key": "godot-debug.ext4.reuse.fork",
+          "left_over_right": [
+            0.9923701152493245,
+            0.9561562982300605,
+            1.0102027673711713
+          ]
+        },
+        {
+          "key": "blender-debug.ext4.fresh.no-fork",
+          "left_over_right": [
+            1.0102041274317894,
+            0.989426769146954,
+            1.022068808771684
+          ]
+        },
+        {
+          "key": "blender-debug.ext4.fresh.fork",
+          "left_over_right": [
+            1.0000041869047118,
+            0.9852282592682684,
+            1.0087695242990002
+          ]
+        },
+        {
+          "key": "blender-debug.ext4.reuse.no-fork",
+          "left_over_right": [
+            1.0013754377444704,
+            0.9781602485643327,
+            1.0315043358582334
+          ]
+        },
+        {
+          "key": "blender-debug.ext4.reuse.fork",
+          "left_over_right": [
+            1.002256791369886,
+            0.9649855640394837,
+            1.0257999069235029
+          ]
+        }
+      ]
+    },
+    "w/wp": {
+      "equal_cell_aggregate": [
+        0.9981122941692187,
+        0.9890731705531097,
+        1.0059395120881724
+      ],
+      "cells": [
+        {
+          "key": "clang-release.ext4.fresh.no-fork",
+          "left_over_right": [
+            1.0336475049414526,
+            1.0173029884690488,
+            1.0561733702960336
+          ]
+        },
+        {
+          "key": "clang-release.ext4.fresh.fork",
+          "left_over_right": [
+            0.9946545796457222,
+            0.9709870058881859,
+            1.0154184932189863
+          ]
+        },
+        {
+          "key": "clang-release.ext4.reuse.no-fork",
+          "left_over_right": [
+            1.007721024178991,
+            0.9354341712914613,
+            1.0612029754270644
+          ]
+        },
+        {
+          "key": "clang-release.ext4.reuse.fork",
+          "left_over_right": [
+            1.0331164080804356,
+            0.9628955472450456,
+            1.0565289741659336
+          ]
+        },
+        {
+          "key": "blender-release.ext4.fresh.no-fork",
+          "left_over_right": [
+            0.9799808616157124,
+            0.9653248615928227,
+            0.9981528604782647
+          ]
+        },
+        {
+          "key": "blender-release.ext4.fresh.fork",
+          "left_over_right": [
+            1.018857336445291,
+            0.9986387030742251,
+            1.0524703543227587
+          ]
+        },
+        {
+          "key": "blender-release.ext4.reuse.no-fork",
+          "left_over_right": [
+            0.9813515448358,
+            0.9371012371677762,
+            1.0304243889545988
+          ]
+        },
+        {
+          "key": "blender-release.ext4.reuse.fork",
+          "left_over_right": [
+            0.9783669007557895,
+            0.9373144077828655,
+            1.025585488388946
+          ]
+        },
+        {
+          "key": "godot-debug.ext4.fresh.no-fork",
+          "left_over_right": [
+            1.0145995725580836,
+            0.9830472137313578,
+            1.0403968685117708
+          ]
+        },
+        {
+          "key": "godot-debug.ext4.fresh.fork",
+          "left_over_right": [
+            1.0006213848806738,
+            0.991728632977169,
+            1.0170049454053733
+          ]
+        },
+        {
+          "key": "godot-debug.ext4.reuse.no-fork",
+          "left_over_right": [
+            0.9958112010971271,
+            0.9753971280436606,
+            1.0279934903756731
+          ]
+        },
+        {
+          "key": "godot-debug.ext4.reuse.fork",
+          "left_over_right": [
+            0.9941753525846911,
+            0.9807775892045436,
+            1.013218638050228
+          ]
+        },
+        {
+          "key": "blender-debug.ext4.fresh.no-fork",
+          "left_over_right": [
+            0.9940023557747664,
+            0.9835305109038096,
+            1.002079564334139
+          ]
+        },
+        {
+          "key": "blender-debug.ext4.fresh.fork",
+          "left_over_right": [
+            0.992053556208409,
+            0.9818961556656295,
+            1.0106974612139292
+          ]
+        },
+        {
+          "key": "blender-debug.ext4.reuse.no-fork",
+          "left_over_right": [
+            0.9756281559889,
+            0.9472911067061905,
+            1.022547446500026
+          ]
+        },
+        {
+          "key": "blender-debug.ext4.reuse.fork",
+          "left_over_right": [
+            0.9778393489771674,
+            0.9182999555091961,
+            1.009121150710633
+          ]
+        }
+      ]
+    },
+    "p/wp": {
+      "equal_cell_aggregate": [
+        1.0000546864302067,
+        0.9906495352325558,
+        1.0086746802236737
+      ],
+      "cells": [
+        {
+          "key": "clang-release.ext4.fresh.no-fork",
+          "left_over_right": [
+            1.0242232930925779,
+            0.9852737471717459,
+            1.066589279388997
+          ]
+        },
+        {
+          "key": "clang-release.ext4.fresh.fork",
+          "left_over_right": [
+            0.9839220635998402,
+            0.9533976383477522,
+            1.0283635026573545
+          ]
+        },
+        {
+          "key": "clang-release.ext4.reuse.no-fork",
+          "left_over_right": [
+            0.9847560158568055,
+            0.9246079185011856,
+            1.06172037593525
+          ]
+        },
+        {
+          "key": "clang-release.ext4.reuse.fork",
+          "left_over_right": [
+            1.0128155786723074,
+            0.9783422002380001,
+            1.0605309262375011
+          ]
+        },
+        {
+          "key": "blender-release.ext4.fresh.no-fork",
+          "left_over_right": [
+            0.9942943668387209,
+            0.9668056022133361,
+            1.0140207714185665
+          ]
+        },
+        {
+          "key": "blender-release.ext4.fresh.fork",
+          "left_over_right": [
+            1.0100737068426033,
+            0.9788382474684321,
+            1.0272855525025986
+          ]
+        },
+        {
+          "key": "blender-release.ext4.reuse.no-fork",
+          "left_over_right": [
+            0.9903541572927848,
+            0.9414173429503168,
+            1.0420193029338611
+          ]
+        },
+        {
+          "key": "blender-release.ext4.reuse.fork",
+          "left_over_right": [
+            0.9935201952641366,
+            0.9132641901382105,
+            1.044168464238217
+          ]
+        },
+        {
+          "key": "godot-debug.ext4.fresh.no-fork",
+          "left_over_right": [
+            1.0028011013976037,
+            0.9694737747565131,
+            1.0155118761371023
+          ]
+        },
+        {
+          "key": "godot-debug.ext4.fresh.fork",
+          "left_over_right": [
+            0.9963542673287168,
+            0.9845277863118214,
+            1.0067283325874796
+          ]
+        },
+        {
+          "key": "godot-debug.ext4.reuse.no-fork",
+          "left_over_right": [
+            1.0369494920237208,
+            1.020229164740711,
+            1.0630787456376454
+          ]
+        },
+        {
+          "key": "godot-debug.ext4.reuse.fork",
+          "left_over_right": [
+            1.030368627796652,
+            1.0059868436463868,
+            1.0435245297009328
+          ]
+        },
+        {
+          "key": "blender-debug.ext4.fresh.no-fork",
+          "left_over_right": [
+            0.9775034658214024,
+            0.9692247410473065,
+            0.9832421858923629
+          ]
+        },
+        {
+          "key": "blender-debug.ext4.fresh.fork",
+          "left_over_right": [
+            0.9782620336458256,
+            0.9666410012045178,
+            0.9900385232944489
+          ]
+        },
+        {
+          "key": "blender-debug.ext4.reuse.no-fork",
+          "left_over_right": [
+            0.9848462786565064,
+            0.9636908934316984,
+            1.0231779327749206
+          ]
+        },
+        {
+          "key": "blender-debug.ext4.reuse.fork",
+          "left_over_right": [
+            1.0023273535370225,
+            0.9796365236878246,
+            1.033509632968882
+          ]
+        }
+      ]
+    },
+    "aw/awp": {
+      "equal_cell_aggregate": [
+        0.9960908203772563,
+        0.9893869029927451,
+        1.0058110863336482
+      ],
+      "cells": [
+        {
+          "key": "clang-release.ext4.fresh.no-fork",
+          "left_over_right": [
+            1.0103090564033326,
+            0.9889492706849616,
+            1.026068709060203
+          ]
+        },
+        {
+          "key": "clang-release.ext4.fresh.fork",
+          "left_over_right": [
+            0.9906928780900116,
+            0.9373834275920062,
+            1.0265410707072071
+          ]
+        },
+        {
+          "key": "clang-release.ext4.reuse.no-fork",
+          "left_over_right": [
+            0.9705773036818568,
+            0.916878895931305,
+            1.0502145900595365
+          ]
+        },
+        {
+          "key": "clang-release.ext4.reuse.fork",
+          "left_over_right": [
+            0.9775120036738646,
+            0.949565935507566,
+            1.0310847799039704
+          ]
+        },
+        {
+          "key": "blender-release.ext4.fresh.no-fork",
+          "left_over_right": [
+            1.02546764444635,
+            0.9776406326168492,
+            1.0636857066798588
+          ]
+        },
+        {
+          "key": "blender-release.ext4.fresh.fork",
+          "left_over_right": [
+            1.006228953989938,
+            0.9838519225220663,
+            1.0402722988507245
+          ]
+        },
+        {
+          "key": "blender-release.ext4.reuse.no-fork",
+          "left_over_right": [
+            1.0063922321655512,
+            0.9733338430854789,
+            1.0625513130352908
+          ]
+        },
+        {
+          "key": "blender-release.ext4.reuse.fork",
+          "left_over_right": [
+            1.0066254552071485,
+            0.9774355027146786,
+            1.0273486055091412
+          ]
+        },
+        {
+          "key": "godot-debug.ext4.fresh.no-fork",
+          "left_over_right": [
+            0.9907260726284673,
+            0.9764243750548801,
+            1.025701182144552
+          ]
+        },
+        {
+          "key": "godot-debug.ext4.fresh.fork",
+          "left_over_right": [
+            1.000882272921567,
+            0.9878074708672142,
+            1.0241786709424148
+          ]
+        },
+        {
+          "key": "godot-debug.ext4.reuse.no-fork",
+          "left_over_right": [
+            0.9894211494491371,
+            0.9620566401208295,
+            1.0155099991731427
+          ]
+        },
+        {
+          "key": "godot-debug.ext4.reuse.fork",
+          "left_over_right": [
+            0.9886543125507262,
+            0.9781162872339787,
+            1.018154306160295
+          ]
+        },
+        {
+          "key": "blender-debug.ext4.fresh.no-fork",
+          "left_over_right": [
+            1.0018466028815884,
+            0.9899806256498993,
+            1.0083509565026196
+          ]
+        },
+        {
+          "key": "blender-debug.ext4.fresh.fork",
+          "left_over_right": [
+            0.9798287259730823,
+            0.9699961114065057,
+            0.9903032284473093
+          ]
+        },
+        {
+          "key": "blender-debug.ext4.reuse.no-fork",
+          "left_over_right": [
+            1.0134692476403502,
+            1.0055157955189853,
+            1.0239951830026306
+          ]
+        },
+        {
+          "key": "blender-debug.ext4.reuse.fork",
+          "left_over_right": [
+            0.9805264516123345,
+            0.9670692659230289,
+            1.038635514689858
+          ]
+        }
+      ]
+    },
+    "ap/awp": {
+      "equal_cell_aggregate": [
+        1.0045327586315937,
+        0.9949677667735314,
+        1.0134899210637094
+      ],
+      "cells": [
+        {
+          "key": "clang-release.ext4.fresh.no-fork",
+          "left_over_right": [
+            0.9885767314539051,
+            0.9566429182401386,
+            1.0353660145545782
+          ]
+        },
+        {
+          "key": "clang-release.ext4.fresh.fork",
+          "left_over_right": [
+            0.9820014607368829,
+            0.9605131837151332,
+            1.0649514323966518
+          ]
+        },
+        {
+          "key": "clang-release.ext4.reuse.no-fork",
+          "left_over_right": [
+            1.0181039034142718,
+            0.9354799174551953,
+            1.0572130021348418
+          ]
+        },
+        {
+          "key": "clang-release.ext4.reuse.fork",
+          "left_over_right": [
+            1.0090691634070061,
+            0.9608274042390778,
+            1.0581528848219146
+          ]
+        },
+        {
+          "key": "blender-release.ext4.fresh.no-fork",
+          "left_over_right": [
+            1.0199708482803456,
+            1.004192038257613,
+            1.0575758976588512
+          ]
+        },
+        {
+          "key": "blender-release.ext4.fresh.fork",
+          "left_over_right": [
+            1.0252584837178322,
+            0.9783170964344561,
+            1.0503868557441245
+          ]
+        },
+        {
+          "key": "blender-release.ext4.reuse.no-fork",
+          "left_over_right": [
+            1.0253872011394494,
+            0.979849440953791,
+            1.0585536215164892
+          ]
+        },
+        {
+          "key": "blender-release.ext4.reuse.fork",
+          "left_over_right": [
+            0.9669747958499448,
+            0.9224011375967173,
+            1.027542194861868
+          ]
+        },
+        {
+          "key": "godot-debug.ext4.fresh.no-fork",
+          "left_over_right": [
+            0.9828436053065543,
+            0.9728992800282468,
+            1.0216578358099668
+          ]
+        },
+        {
+          "key": "godot-debug.ext4.fresh.fork",
+          "left_over_right": [
+            0.9976668388886252,
+            0.9848972825329295,
+            1.0123206683456996
+          ]
+        },
+        {
+          "key": "godot-debug.ext4.reuse.no-fork",
+          "left_over_right": [
+            1.045788086217006,
+            1.0307038273514413,
+            1.064952952803681
+          ]
+        },
+        {
+          "key": "godot-debug.ext4.reuse.fork",
+          "left_over_right": [
+            1.0326618577610178,
+            0.9968584631294134,
+            1.0560456221993875
+          ]
+        },
+        {
+          "key": "blender-debug.ext4.fresh.no-fork",
+          "left_over_right": [
+            0.9688433346747589,
+            0.9635060232214326,
+            0.9966592672187484
+          ]
+        },
+        {
+          "key": "blender-debug.ext4.fresh.fork",
+          "left_over_right": [
+            0.9909601500409506,
+            0.9758115017533754,
+            0.9990086987266649
+          ]
+        },
+        {
+          "key": "blender-debug.ext4.reuse.no-fork",
+          "left_over_right": [
+            1.0076044960756907,
+            0.982260802502406,
+            1.037960769002038
+          ]
+        },
+        {
+          "key": "blender-debug.ext4.reuse.fork",
+          "left_over_right": [
+            1.0148323642608137,
+            0.9895403300470426,
+            1.0498236032598638
+          ]
+        }
+      ]
+    },
+    "wp/awp": {
+      "equal_cell_aggregate": [
+        1.0072856217188695,
+        0.9981509828630436,
+        1.0144921185514044
+      ],
+      "cells": [
+        {
+          "key": "clang-release.ext4.fresh.no-fork",
+          "left_over_right": [
+            0.9820295611930532,
+            0.931048683316171,
+            1.0155907112453881
+          ]
+        },
+        {
+          "key": "clang-release.ext4.fresh.fork",
+          "left_over_right": [
+            1.0072618123336294,
+            0.9668184826183316,
+            1.0370083951294584
+          ]
+        },
+        {
+          "key": "clang-release.ext4.reuse.no-fork",
+          "left_over_right": [
+            1.0049490543247843,
+            0.9404300874542364,
+            1.038504659223928
+          ]
+        },
+        {
+          "key": "clang-release.ext4.reuse.fork",
+          "left_over_right": [
+            0.9864985033034382,
+            0.9436714995561155,
+            1.026555396669798
+          ]
+        },
+        {
+          "key": "blender-release.ext4.fresh.no-fork",
+          "left_over_right": [
+            1.0367836081342403,
+            0.9920802826072609,
+            1.0598171604233502
+          ]
+        },
+        {
+          "key": "blender-release.ext4.fresh.fork",
+          "left_over_right": [
+            1.0234270878608782,
+            0.9956716207946197,
+            1.046848410700382
+          ]
+        },
+        {
+          "key": "blender-release.ext4.reuse.no-fork",
+          "left_over_right": [
+            1.0238024879223238,
+            1.011272715906768,
+            1.0772751379692458
+          ]
+        },
+        {
+          "key": "blender-release.ext4.reuse.fork",
+          "left_over_right": [
+            1.0374709982248322,
+            0.9772405671439084,
+            1.078962803716673
+          ]
+        },
+        {
+          "key": "godot-debug.ext4.fresh.no-fork",
+          "left_over_right": [
+            1.004157429387382,
+            0.9890333658076068,
+            1.0274230211578281
+          ]
+        },
+        {
+          "key": "godot-debug.ext4.fresh.fork",
+          "left_over_right": [
+            1.0103380886268218,
+            0.9989453302820508,
+            1.0243690855231518
+          ]
+        },
+        {
+          "key": "godot-debug.ext4.reuse.no-fork",
+          "left_over_right": [
+            1.0046540496687246,
+            0.9888430399404351,
+            1.0130101615703706
+          ]
+        },
+        {
+          "key": "godot-debug.ext4.reuse.fork",
+          "left_over_right": [
+            0.9745008637538817,
+            0.9621687453762011,
+            1.0011848786193691
+          ]
+        },
+        {
+          "key": "blender-debug.ext4.fresh.no-fork",
+          "left_over_right": [
+            1.0112474681134815,
+            1.0016239623445988,
+            1.0178813639112259
+          ]
+        },
+        {
+          "key": "blender-debug.ext4.fresh.fork",
+          "left_over_right": [
+            0.9996971225361804,
+            0.9842574788055787,
+            1.013509108240856
+          ]
+        },
+        {
+          "key": "blender-debug.ext4.reuse.no-fork",
+          "left_over_right": [
+            1.0038290072397886,
+            0.9860105223965929,
+            1.0315908981269188
+          ]
+        },
+        {
+          "key": "blender-debug.ext4.reuse.fork",
+          "left_over_right": [
+            1.0081952431076397,
+            0.9890448544503307,
+            1.0364482119160152
+          ]
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "screen.json.xz": {
+    "raw_sha256": "64233b10df96d02f907f1a58727c3efe49d93511e949978e0f35fb7b2a479989",
+    "archive_sha256": "93a34b0deb5c3960162a17b7f2d9163c1582f53face670e35f02d4e6277949dd",
+    "raw_bytes": 2980176,
+    "archive_bytes": 93884
+  },
+  "confirmation.json.xz": {
+    "raw_sha256": "da1d63a7fca5b3af2e6251cfe63d4a3f00965da07755682abdd36d825c42cf0d",
+    "archive_sha256": "24f8f806ba8b39d77049e1f64010c02b53ef7fb039e8e2d80299060da4fd8892",
+    "raw_bytes": 1021964,
+    "archive_bytes": 66772
+  }
+}

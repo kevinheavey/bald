@@ -104,6 +104,6 @@ and output preparation before another architectural rewrite. These results do
 not establish that Bald has exhausted Mold's useful techniques or reached a
 performance ceiling.
 
-`xxh3.json.gz` losslessly archives the large per-arm export lists and raw
+`xxh3.json.xz` losslessly archives the large per-arm export lists and raw
 samples; `archives.json` records compressed and uncompressed hashes. Perf
 text reports have trailing whitespace removed; sample values are unchanged.

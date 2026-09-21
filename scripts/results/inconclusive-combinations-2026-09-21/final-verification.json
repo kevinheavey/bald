@@ -1,0 +1,85 @@
+{
+  "checks": [
+    {
+      "command": [
+        "python3",
+        "-I",
+        "scripts/pgo-source-key.py",
+        "--check",
+        "pgo/bald.x86_64-unknown-linux-gnu.source-key"
+      ],
+      "exit_code": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "command": [
+        "python3",
+        "-I",
+        "scripts/check-crate-size.py"
+      ],
+      "exit_code": 0,
+      "stdout": "crate-size: OK (405 first-party crates)\n",
+      "stderr": ""
+    },
+    {
+      "command": [
+        "git",
+        "diff",
+        "--exit-code",
+        "--",
+        "crates",
+        "Cargo.lock",
+        "pgo"
+      ],
+      "exit_code": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "command": [
+        "rustc",
+        "-vV"
+      ],
+      "exit_code": 0,
+      "stdout": "rustc 1.97.1 (8bab26f4f 2026-07-14)\nbinary: rustc\ncommit-hash: 8bab26f4f68e0e26f0bb7960be334d5b520ea452\ncommit-date: 2026-07-14\nhost: x86_64-unknown-linux-gnu\nrelease: 1.97.1\nLLVM version: 22.1.6\n",
+      "stderr": ""
+    },
+    {
+      "command": [
+        "cargo",
+        "-Vv"
+      ],
+      "exit_code": 0,
+      "stdout": "cargo 1.97.1 (c980f4866 2026-06-30)\nrelease: 1.97.1\ncommit-hash: c980f4866141969fab6254a680546a277789d6f0\ncommit-date: 2026-06-30\nhost: x86_64-unknown-linux-gnu\nlibgit2: 1.9.2 (sys:0.20.4 vendored)\nlibcurl: 8.20.0-DEV (sys:0.4.88+curl-8.20.0 vendored ssl:OpenSSL/3.6.2)\nssl: OpenSSL 3.6.2 7 Apr 2026\nos: Ubuntu 24.4.0 (noble) [64-bit]\n",
+      "stderr": ""
+    }
+  ],
+  "reports": {
+    "screen": {
+      "sha256": "64233b10df96d02f907f1a58727c3efe49d93511e949978e0f35fb7b2a479989",
+      "rounds": 32,
+      "arms": 8,
+      "cells": 16,
+      "timed_links": 4096,
+      "archive": "screen.json.xz",
+      "archive_sha256": "93a34b0deb5c3960162a17b7f2d9163c1582f53face670e35f02d4e6277949dd"
+    },
+    "confirmation": {
+      "sha256": "da1d63a7fca5b3af2e6251cfe63d4a3f00965da07755682abdd36d825c42cf0d",
+      "rounds": 48,
+      "arms": 2,
+      "cells": 16,
+      "timed_links": 1536,
+      "archive": "confirmation.json.xz",
+      "archive_sha256": "24f8f806ba8b39d77049e1f64010c02b53ef7fb039e8e2d80299060da4fd8892"
+    }
+  },
+  "python_syntax": "passed",
+  "shipping_source_key": "43faea394d02dd43f997002ea09d6693b32922133aa782cd2d662834782e4613",
+  "git_size": {
+    "limit_mib": 10,
+    "result": "passed"
+  },
+  "git_diff_check": "passed"
+}
