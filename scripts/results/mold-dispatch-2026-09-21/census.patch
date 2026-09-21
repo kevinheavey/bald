@@ -1,0 +1,12 @@
+diff --git a/crates/bald/src/main.rs b/crates/bald/src/main.rs
+index 66d40315..60a85bc1 100644
+--- a/crates/bald/src/main.rs
++++ b/crates/bald/src/main.rs
+@@ -441,6 +441,7 @@ fn run() -> std::result::Result<(), CliFailure> {
+             })
+             .flatten()
+     });
++    eprintln!("MERGE_SHAPE_INPUT {}", full_input_bytes.unwrap_or(0));
+     let link_storage = ProcessLifetime::new(
+         arena_counter.map_or_else(bald_input_storage::LinkStorage::new_one_shot, |counter| {
+             bald_input_storage::LinkStorage::new_one_shot().with_arena_counter(counter)

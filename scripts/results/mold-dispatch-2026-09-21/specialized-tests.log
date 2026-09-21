@@ -1,0 +1,61 @@
+   Compiling bald-layout-merge-types v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-merge-types)
+   Compiling bald-resolve-types v0.1.0 (/root/projects/bald-large-cpp/crates/bald-resolve-types)
+   Compiling bald-layout-script-types v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-script-types)
+   Compiling bald-layout-placement v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-placement)
+   Compiling bald-layout-bin-merge-core v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-bin-merge-core)
+   Compiling bald-layout-types v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-types)
+   Compiling bald-layout-bin-merge-scan v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-bin-merge-scan)
+   Compiling bald-reloc-scan v0.1.0 (/root/projects/bald-large-cpp/crates/bald-reloc-scan)
+   Compiling bald-output-apply-types v0.1.0 (/root/projects/bald-large-cpp/crates/bald-output-apply-types)
+   Compiling bald-reloc-scan-x86-64 v0.1.0 (/root/projects/bald-large-cpp/crates/bald-reloc-scan-x86-64)
+   Compiling bald-reloc v0.1.0 (/root/projects/bald-large-cpp/crates/bald-reloc)
+   Compiling bald-output-apply-riscv64 v0.1.0 (/root/projects/bald-large-cpp/crates/bald-output-apply-riscv64)
+   Compiling bald-output-apply-x86-64 v0.1.0 (/root/projects/bald-large-cpp/crates/bald-output-apply-x86-64)
+   Compiling bald-output-apply v0.1.0 (/root/projects/bald-large-cpp/crates/bald-output-apply)
+    Finished `ci-test` profile [optimized + debuginfo] target(s) in 1.85s
+     Running unittests src/lib.rs (/dev/shm/bald-large-cpp-target/ci-test/deps/bald_layout_bin_merge_scan-6edde7beb820e4b6)
+
+running 3 tests
+test capacity_tests::merge_input_limit_is_fallible ... ok
+test tests::merge_string_data_requires_a_final_nul ... ok
+test tests::fused_merge_string_scan_matches_fxhasher ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (/dev/shm/bald-large-cpp-target/ci-test/deps/bald_layout_merge_types-4ad2065bf80d0818)
+
+running 6 tests
+test tests::merge_write_coalescing_preserves_input_boundaries_and_gaps ... ok
+test tests::merge_write_coverage_excludes_alignment_holes ... ok
+test tests::merge_write_plan_proves_disjoint_ranges ... ok
+test tests::merge_write_plan_rejects_section_overflow ... ok
+test tests::merge_write_plan_rejects_overlapping_groups ... ok
+test tests::compact_fragment_radix_matches_wide_across_blocks ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src/lib.rs (/dev/shm/bald-large-cpp-target/ci-test/deps/bald_output_apply-2e78759872689d86)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests bald_layout_bin_merge_scan
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests bald_layout_merge_types
+
+running 1 test
+test crates/bald-layout-merge-types/src/lib.rs - MergeWrite<'link>::bytes (line 158) - compile fail ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+   Doc-tests bald_output_apply
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

@@ -1,0 +1,39 @@
+{
+  "policy": "Use bundle when the existing full-input census is >=2 GiB and <8 GiB; otherwise retain baseline. Census is available only on the existing large non-GC route.",
+  "selection_basis": "Tuned on known article workloads. Not held-out evidence or a universal crossover.",
+  "rounds_per_cell": 60,
+  "cells": 8,
+  "arms": [
+    "dispatch",
+    "base",
+    "bundle"
+  ],
+  "fork": "no-fork on every arm",
+  "outputs": [
+    "fresh",
+    "reuse"
+  ],
+  "workloads": [
+    "clang-release",
+    "blender-release",
+    "godot-debug",
+    "blender-debug"
+  ],
+  "sampling": "Fixed before first sample; balanced three-arm rounds; no extensions, omitted cells or pooling with previous screens.",
+  "screen_acceptance": "Godot reused-output must clearly improve over base, with no clear regression against base in any cell. Comparisons against unconditional bundle are reported separately. Passing requires source-matched PGO and full qualification before shipping.",
+  "binaries": {
+    "dispatch": {
+      "path": "/tmp/bald-cpp-candidates/dispatch-plain",
+      "sha256": "1b5fd1dc33665692c33cdaf36c90bf1adbdc823c1fb2a3870318eebdfdc0b72e"
+    },
+    "base": {
+      "path": "/tmp/bald-cpp-candidates/followup-base-plain",
+      "sha256": "ea1b690df242da4ba6ffd90b5673fd9a8b7e37b6f93cf40af7d70ecf68b48512"
+    },
+    "bundle": {
+      "path": "/tmp/bald-cpp-candidates/followup-bundle-plain",
+      "sha256": "3c1066a24b7adc3c77c6f774ccab27de0674598809eb1b8c88d0ba37e4fb0013"
+    }
+  },
+  "patch_sha256": "0a8066c4d8e077db08b35dd9e4ed259074e28b4173280adffdf5e7694590f599"
+}

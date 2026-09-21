@@ -1,0 +1,214 @@
+{
+  "complete": true,
+  "screen_passed": false,
+  "results": [
+    {
+      "case": "clang-release.ext4.fresh.no-fork",
+      "rival_over_dispatch": {
+        "base": {
+          "ratio_ci": [
+            1.022568454582659,
+            0.9789420456515817,
+            1.0503909886985232
+          ],
+          "verdict": "inconclusive"
+        },
+        "bundle": {
+          "ratio_ci": [
+            0.99881614011698,
+            0.9797608019622511,
+            1.0315411251965103
+          ],
+          "verdict": "inconclusive"
+        }
+      },
+      "base_over_unconditional_bundle": [
+        1.0104348563444439,
+        0.9765691011262728,
+        1.025353534977295
+      ]
+    },
+    {
+      "case": "clang-release.ext4.reuse.no-fork",
+      "rival_over_dispatch": {
+        "base": {
+          "ratio_ci": [
+            0.9878363046593627,
+            0.9615745585969563,
+            1.0061003755493994
+          ],
+          "verdict": "inconclusive"
+        },
+        "bundle": {
+          "ratio_ci": [
+            1.0012211487454479,
+            0.9664280741278253,
+            1.0370927806661647
+          ],
+          "verdict": "inconclusive"
+        }
+      },
+      "base_over_unconditional_bundle": [
+        0.9869440423547662,
+        0.9430353740439542,
+        1.0076525509638505
+      ]
+    },
+    {
+      "case": "blender-release.ext4.fresh.no-fork",
+      "rival_over_dispatch": {
+        "base": {
+          "ratio_ci": [
+            0.998617181671051,
+            0.9709174684506913,
+            1.0180260984449054
+          ],
+          "verdict": "inconclusive"
+        },
+        "bundle": {
+          "ratio_ci": [
+            1.008121781353527,
+            0.9911983700330866,
+            1.0292930954774955
+          ],
+          "verdict": "inconclusive"
+        }
+      },
+      "base_over_unconditional_bundle": [
+        1.0028874101073444,
+        0.966051127953188,
+        1.0255429751943945
+      ]
+    },
+    {
+      "case": "blender-release.ext4.reuse.no-fork",
+      "rival_over_dispatch": {
+        "base": {
+          "ratio_ci": [
+            0.9953943693275741,
+            0.9636803478025214,
+            1.0302932165035572
+          ],
+          "verdict": "inconclusive"
+        },
+        "bundle": {
+          "ratio_ci": [
+            0.9714033690033224,
+            0.929571278841778,
+            1.0028751301977752
+          ],
+          "verdict": "inconclusive"
+        }
+      },
+      "base_over_unconditional_bundle": [
+        1.051672273507461,
+        1.013451415727654,
+        1.0702088739924194
+      ]
+    },
+    {
+      "case": "godot-debug.ext4.fresh.no-fork",
+      "rival_over_dispatch": {
+        "base": {
+          "ratio_ci": [
+            0.9983308532203442,
+            0.9670764389683535,
+            1.011078755174966
+          ],
+          "verdict": "inconclusive"
+        },
+        "bundle": {
+          "ratio_ci": [
+            1.0093282795949048,
+            0.9970515714807108,
+            1.0150455573565211
+          ],
+          "verdict": "inconclusive"
+        }
+      },
+      "base_over_unconditional_bundle": [
+        0.9904110418122676,
+        0.9761923678290556,
+        1.0037515036829052
+      ]
+    },
+    {
+      "case": "godot-debug.ext4.reuse.no-fork",
+      "rival_over_dispatch": {
+        "base": {
+          "ratio_ci": [
+            0.9697133239444553,
+            0.9574099175363484,
+            0.9787673583772506
+          ],
+          "verdict": "loss"
+        },
+        "bundle": {
+          "ratio_ci": [
+            0.9693632172862194,
+            0.9500104756623101,
+            0.9802095980593962
+          ],
+          "verdict": "loss"
+        }
+      },
+      "base_over_unconditional_bundle": [
+        0.9975280672691992,
+        0.9918381782542798,
+        1.0038468280152029
+      ]
+    },
+    {
+      "case": "blender-debug.ext4.fresh.no-fork",
+      "rival_over_dispatch": {
+        "base": {
+          "ratio_ci": [
+            1.0055328372207126,
+            0.9897797943271894,
+            1.011764897129238
+          ],
+          "verdict": "inconclusive"
+        },
+        "bundle": {
+          "ratio_ci": [
+            1.0010703784687887,
+            0.9906998704015143,
+            1.0112673947367428
+          ],
+          "verdict": "inconclusive"
+        }
+      },
+      "base_over_unconditional_bundle": [
+        1.0033047020174488,
+        0.99566145534476,
+        1.01590768346034
+      ]
+    },
+    {
+      "case": "blender-debug.ext4.reuse.no-fork",
+      "rival_over_dispatch": {
+        "base": {
+          "ratio_ci": [
+            0.9862560330757782,
+            0.9481814184684931,
+            1.0067272863709462
+          ],
+          "verdict": "inconclusive"
+        },
+        "bundle": {
+          "ratio_ci": [
+            0.9890268580523808,
+            0.97186965809355,
+            1.0128429208432796
+          ],
+          "verdict": "inconclusive"
+        }
+      },
+      "base_over_unconditional_bundle": [
+        1.0062695157816648,
+        0.9889918807343152,
+        1.0242188629554687
+      ]
+    }
+  ]
+}

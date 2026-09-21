@@ -1,0 +1,32 @@
+use bald_input_cache_format::{CacheHeader, CacheOutputIdentity, load};
+use bald_input_storage::LinkStorage;
+
+#[test]
+fn cached_merge_strategy_must_match_in_both_directions() {
+    for stored in [false, true] {
+        let writer = LinkStorage::new().with_alternate_merge(stored);
+        let offset = CacheHeader::data_offset(0).unwrap();
+        let mut bytes = vec![0; offset];
+        CacheHeader {
+            entry_count: 0,
+            args_hash: 1,
+            rename_args_hash: 1,
+            output: CacheOutputIdentity::default(),
+            notes_offset: offset,
+            notes_len: 0,
+            build_id_offset: 0,
+            build_id_len: 0,
+            build_id_kind: 0,
+            incremental: false,
+            recent_relink: false,
+            alternate_merge: stored,
+        }
+        .encode_into(writer.name_hash().keys(), &mut bytes);
+        let file = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(file.path(), bytes).unwrap();
+        for selected in [false, true] {
+            let reader = LinkStorage::new().with_alternate_merge(selected);
+            assert_eq!(load(&reader, file.path()).is_some(), selected == stored);
+        }
+    }
+}

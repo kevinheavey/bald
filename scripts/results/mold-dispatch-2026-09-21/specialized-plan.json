@@ -1,0 +1,17 @@
+{
+  "strategy": "Same size policy and cache guard; specialize hash scan per section and relocation prefetch per job. Ordinary offset-map callers retain unprefetched lookup.",
+  "binary": {
+    "path": "/tmp/bald-cpp-candidates/dispatch-specialized-plain",
+    "sha256": "dfb4284311aa52a348e731291951ae26e1293efb8d3dbac46b740e95496d1f85"
+  },
+  "patch_sha256": "8ec07e1d714afcf6b157a3db6736321716617fbdbfa76079eb2582bbab6cb11c",
+  "rounds": 60,
+  "arms": [
+    "specialized",
+    "base",
+    "bundle"
+  ],
+  "stage1": "Godot reused ext4 output, no-fork on all arms. Require clear improvement over base and no clear loss against unconditional bundle.",
+  "stage2": "Only if stage1 passes: the other seven fresh/reused no-fork cells, 60 rounds each, same binaries; require no clear base regressions. Then fresh PGO and full qualification.",
+  "sampling": "Fixed before any specialized sample. Stop if stage1 fails; no extensions or pooling."
+}

@@ -1,0 +1,14 @@
+{
+  "screen.json.gz": {
+    "raw_sha256": "3b0def52f50a0bfff3e8a129d5bd7294e869a3436896951cd75860433f3cf6c9",
+    "archive_sha256": "3a91843e5361073f76e172e07200918f3f0564c78f011c4d3750aa0635c65e40",
+    "raw_bytes": 1120462,
+    "archive_bytes": 217191
+  },
+  "specialized-gate.json.gz": {
+    "raw_sha256": "dfe495f726cda480109a2460d179cf22582d8b3db2921e5cebe93d2e228b0c66",
+    "archive_sha256": "4f1eadda30edbdac680597fd437c5375bd110a2c7ea00dd107042e415ef3c226",
+    "raw_bytes": 164978,
+    "archive_bytes": 32321
+  }
+}

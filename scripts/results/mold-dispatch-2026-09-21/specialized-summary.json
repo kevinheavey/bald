@@ -1,0 +1,25 @@
+{
+  "complete": true,
+  "stage1_passed": false,
+  "stage2_run": false,
+  "case": "godot-debug.ext4.reuse.no-fork",
+  "comparisons": {
+    "base": {
+      "ratio_ci": [
+        0.9632864701546895,
+        0.9540101005892104,
+        0.9781046765684646
+      ],
+      "verdict": "loss"
+    },
+    "bundle": {
+      "ratio_ci": [
+        0.9499026116258966,
+        0.9426796153627836,
+        0.9617396214868255
+      ],
+      "verdict": "loss"
+    }
+  },
+  "same_output_bytes_as_bundle": true
+}

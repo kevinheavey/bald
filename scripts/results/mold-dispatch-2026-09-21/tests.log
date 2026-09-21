@@ -1,0 +1,123 @@
+   Compiling bald-performance-policy v0.1.0 (/root/projects/bald-large-cpp/crates/bald-performance-policy)
+   Compiling bald-input-storage v0.1.0 (/root/projects/bald-large-cpp/crates/bald-input-storage)
+   Compiling bald-dynamic v0.1.0 (/root/projects/bald-large-cpp/crates/bald-dynamic)
+   Compiling bald-input-types v0.1.0 (/root/projects/bald-large-cpp/crates/bald-input-types)
+   Compiling bald-input-cache-format v0.1.0 (/root/projects/bald-large-cpp/crates/bald-input-cache-format)
+   Compiling bald-input-cache-types v0.1.0 (/root/projects/bald-large-cpp/crates/bald-input-cache-types)
+   Compiling bald-input-fingerprint v0.1.0 (/root/projects/bald-large-cpp/crates/bald-input-fingerprint)
+   Compiling bald-layout-merge-types v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-merge-types)
+   Compiling bald-layout-bin-names v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-bin-names)
+   Compiling bald-input-cache-fingerprint v0.1.0 (/root/projects/bald-large-cpp/crates/bald-input-cache-fingerprint)
+   Compiling bald-layout-bin-merge-core v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-bin-merge-core)
+   Compiling bald-input-cache-state v0.1.0 (/root/projects/bald-large-cpp/crates/bald-input-cache-state)
+   Compiling bald-input-cache-store v0.1.0 (/root/projects/bald-large-cpp/crates/bald-input-cache-store)
+   Compiling bald-layout-bin-merge-scan v0.1.0 (/root/projects/bald-large-cpp/crates/bald-layout-bin-merge-scan)
+    Finished `ci-test` profile [optimized + debuginfo] target(s) in 1.69s
+     Running unittests src/lib.rs (/dev/shm/bald-large-cpp-target/ci-test/deps/bald_input_cache_format-566727237a4a6974)
+
+running 4 tests
+test wire_format_tests::gc_precompute_layout_requires_representable_structure ... ok
+test wire_format_tests::notes_decoder_rejects_impossible_counts_before_allocating ... ok
+test wire_format_tests::notes_codec_returns_semantic_repair_offsets ... ok
+test wire_format_tests::header_and_entry_codec_preserve_the_existing_wire_layout ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/merge_strategy.rs (/dev/shm/bald-large-cpp-target/ci-test/deps/merge_strategy-80e7e16679623365)
+
+running 1 test
+test cached_merge_strategy_must_match_in_both_directions ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (/dev/shm/bald-large-cpp-target/ci-test/deps/bald_input_cache_state-a6d4eeaaf184cad5)
+
+running 6 tests
+test tests::output_metadata_rejects_a_second_publication ... ok
+test tests::build_id_is_absent_until_published_as_one_record ... ok
+test tests::output_metadata_rejects_recording_after_finish ... ok
+test tests::output_symbol_tables_represent_each_table_independently ... ok
+test tests::pending_records_reject_an_unknown_typed_id ... ok
+test tests::worker_invariant_is_reported_at_the_join_boundary ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (/dev/shm/bald-large-cpp-target/ci-test/deps/bald_input_cache_store-faf0e9090ab5f252)
+
+running 3 tests
+test mergescan_tests::cache_layout_rejects_overflow_and_out_of_plan_writes ... ok
+test mergescan_tests::encoded_blob_records_the_offset_table_width ... ok
+test mergescan_tests::failed_cache_replacement_removes_its_temporary ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (/dev/shm/bald-large-cpp-target/ci-test/deps/bald_layout_bin_merge_scan-6edde7beb820e4b6)
+
+running 3 tests
+test capacity_tests::merge_input_limit_is_fallible ... ok
+test tests::merge_string_data_requires_a_final_nul ... ok
+test tests::fused_merge_string_scan_matches_fxhasher ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (/dev/shm/bald-large-cpp-target/ci-test/deps/bald_layout_merge_types-4ad2065bf80d0818)
+
+running 6 tests
+test tests::merge_write_coalescing_preserves_input_boundaries_and_gaps ... ok
+test tests::merge_write_coverage_excludes_alignment_holes ... ok
+test tests::merge_write_plan_proves_disjoint_ranges ... ok
+test tests::merge_write_plan_rejects_overlapping_groups ... ok
+test tests::merge_write_plan_rejects_section_overflow ... ok
+test tests::compact_fragment_radix_matches_wide_across_blocks ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src/lib.rs (/dev/shm/bald-large-cpp-target/ci-test/deps/bald_performance_policy-c143b568f27886c7)
+
+running 6 tests
+test extraction::tests::extraction_routes_preserve_boundaries ... ok
+test fast_relink::tests::inspection_routes_preserve_crossovers ... ok
+test lto::tests::generated_object_crossover_is_stable ... ok
+test merge::tests::measured_boundaries_are_stable ... ok
+test merge::tests::alternate_merge_requires_a_bounded_known_census ... ok
+test symbols::tests::symbol_table_crossovers_are_stable ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests bald_input_cache_format
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests bald_input_cache_state
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests bald_input_cache_store
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests bald_layout_bin_merge_scan
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests bald_layout_merge_types
+
+running 1 test
+test crates/bald-layout-merge-types/src/lib.rs - MergeWrite<'link>::bytes (line 158) - compile fail ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+   Doc-tests bald_performance_policy
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

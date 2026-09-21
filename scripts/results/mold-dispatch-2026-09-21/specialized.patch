@@ -1,0 +1,586 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 8fb63981..6a3ee8f8 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -1142,6 +1142,7 @@ dependencies = [
+  "bytemuck",
+  "memmap2",
+  "rustc-hash",
++ "tempfile",
+ ]
+ 
+ [[package]]
+@@ -1743,8 +1744,10 @@ dependencies = [
+  "bald-performance-policy",
+  "bytemuck",
+  "hashbrown 0.15.5",
++ "memchr",
+  "rayon",
+  "rustc-hash",
++ "xxhash-rust",
+ ]
+ 
+ [[package]]
+@@ -6171,6 +6174,12 @@ dependencies = [
+  "windows-link",
+ ]
+ 
++[[package]]
++name = "xxhash-rust"
++version = "0.8.18"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "aee1b19627c7c60102ab80d3a9cbe18de90bfe03bfa6c3715447681f0e8c8af6"
++
+ [[package]]
+ name = "zmij"
+ version = "1.0.23"
+diff --git a/Cargo.toml b/Cargo.toml
+index 67e5ac50..a095cda2 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -8,6 +8,7 @@ version = "0.1.0"
+ edition = "2024"
+ 
+ [workspace.dependencies]
++xxhash-rust = { version = "0.8", features = ["xxh3"] }
+ anyhow = "1.0.103"
+ bytemuck = { version = "1.25.1", features = ["derive"] }
+ libc = "0.2.186"
+diff --git a/crates/bald-input-cache-format/Cargo.toml b/crates/bald-input-cache-format/Cargo.toml
+index 5f8ec94c..550f702f 100644
+--- a/crates/bald-input-cache-format/Cargo.toml
++++ b/crates/bald-input-cache-format/Cargo.toml
+@@ -15,3 +15,6 @@ rustc-hash.workspace = true
+ 
+ [lints]
+ workspace = true
++
++[dev-dependencies]
++tempfile.workspace = true
+diff --git a/crates/bald-input-cache-format/src/lib.rs b/crates/bald-input-cache-format/src/lib.rs
+index 0cb9853b..e9ce4bac 100644
+--- a/crates/bald-input-cache-format/src/lib.rs
++++ b/crates/bald-input-cache-format/src/lib.rs
+@@ -125,6 +125,7 @@ pub struct CacheHeader {
+     pub build_id_kind: u8,
+     pub incremental: bool,
+     pub recent_relink: bool,
++    pub alternate_merge: bool,
+ }
+ 
+ impl CacheHeader {
+@@ -162,6 +163,7 @@ impl CacheHeader {
+             build_id_kind: data[HEADER_BUILD_ID_KIND],
+             incremental: data[HEADER_INCREMENTAL] != 0,
+             recent_relink: data[HEADER_RECENT_RELINK] != 0,
++            alternate_merge: data[103] != 0,
+         };
+         (Self::data_offset(header.entry_count)? <= data.len()).then_some(header)
+     }
+@@ -192,6 +194,7 @@ impl CacheHeader {
+         data[HEADER_BUILD_ID_KIND] = self.build_id_kind;
+         data[HEADER_INCREMENTAL] = self.incremental as u8;
+         data[HEADER_RECENT_RELINK] = self.recent_relink as u8;
++        data[103] = self.alternate_merge as u8;
+         put_u64(data, HEADER_EXE_ID, exe_identity());
+         for (i, key) in name_hash_keys.words().iter().enumerate() {
+             put_u64(data, HEADER_LEN + i * 8, *key);
+@@ -722,6 +725,9 @@ pub fn load<'link>(
+     let mmap = unsafe { memmap2::Mmap::map(&file) }.ok()?;
+     let data: &[u8] = &mmap;
+     let header = CacheHeader::decode(data)?;
++    if header.alternate_merge != storage.alternate_merge() {
++        return None;
++    }
+     // Install the cache's NH keys before any name is hashed; if keys were
+     // somehow fixed already (they cannot be at init time), the cached
+     // confirm values would be for the wrong keys — drop the cache.
+@@ -891,6 +897,7 @@ mod wire_format_tests {
+             build_id_kind: 1,
+             incremental: true,
+             recent_relink: false,
++            alternate_merge: false,
+         };
+         header.encode_into(keys, &mut data);
+         let entry = CacheEntryRecord {
+diff --git a/crates/bald-input-cache-state/src/lib.rs b/crates/bald-input-cache-state/src/lib.rs
+index f8ca8b89..14fdea3c 100644
+--- a/crates/bald-input-cache-state/src/lib.rs
++++ b/crates/bald-input-cache-state/src/lib.rs
+@@ -1,4 +1,5 @@
+ use bald_cache_gc_codec::GcPreParts;
++use bald_cache_metadata_types::*;
+ use bald_input_cache_format::{CacheHeader, Loaded, MergeScanSec, load};
+ use bald_input_cache_io::{touch_modified, write_at};
+ use bald_input_cache_types::{FdeOutputSlot, SectionCopyRecord, SymbolSlot};
+@@ -8,9 +9,6 @@ use bald_input_types::{
+ use std::path::PathBuf;
+ use std::sync::Mutex;
+ use std::sync::atomic::{AtomicBool, Ordering};
+-
+-use bald_cache_metadata_types::*;
+-
+ /// Immutable access to the cache loaded at link startup.
+ #[repr(transparent)]
+ #[derive(Clone, Copy)]
+@@ -57,6 +55,10 @@ impl<'link> CacheHandles<'link> {
+ }
+ 
+ impl<'link> CacheRead<'link> {
++    pub fn alternate_merge(self) -> bool {
++        self.0.is_some_and(|s| s.configuration.alternate_merge)
++    }
++
+     #[inline]
+     pub fn is_enabled(self) -> bool {
+         self.0.is_some()
+@@ -114,20 +116,17 @@ impl<'link> CacheCommit<'link> {
+     pub fn output_path(self) -> Option<&'link std::path::Path> {
+         self.0.map(CacheSession::output_path)
+     }
+-
+     #[inline]
+     pub fn name_hash_keys(self) -> Option<&'link bald_input_name::NameHashKeys> {
+         self.0.map(CacheSession::name_hash_keys)
+     }
+ }
+-
+ const _: [(); std::mem::size_of::<Option<&CacheSession<'_>>>()] =
+     [(); std::mem::size_of::<CacheRead<'_>>()];
+ const _: [(); std::mem::size_of::<Option<&CacheSession<'_>>>()] =
+     [(); std::mem::size_of::<CacheRecorder<'_>>()];
+ const _: [(); std::mem::size_of::<Option<&CacheSession<'_>>>()] =
+     [(); std::mem::size_of::<CacheCommit<'_>>()];
+-
+ #[inline]
+ fn ignore_best_effort_io<T>(_result: std::io::Result<T>) {}
+ 
+@@ -219,6 +218,7 @@ struct CacheConfiguration<'link> {
+     loaded: Option<Loaded<'link>>,
+     arguments: ArgumentIdentity,
+     incremental: bool,
++    alternate_merge: bool,
+ }
+ 
+ /// Parallel full-link recording, consumed once by the teardown child.
+@@ -351,7 +351,7 @@ impl<'link> CacheSession<'link> {
+         loaded: Option<Loaded<'link>>,
+         args_hash: u64,
+         rename_args_hash: u64,
+-        incremental: bool,
++        modes: (bool, bool),
+     ) -> Self {
+         Self {
+             configuration: CacheConfiguration {
+@@ -363,7 +363,8 @@ impl<'link> CacheSession<'link> {
+                     args_hash,
+                     rename_args_hash,
+                 },
+-                incremental,
++                incremental: modes.0,
++                alternate_merge: modes.1,
+             },
+             recording: CacheRecording {
+                 pending_records: Mutex::new(PendingRecords::default()),
+@@ -856,7 +857,7 @@ pub fn open_for_output<'link>(
+         loaded,
+         args_hash,
+         rename_args_hash,
+-        incremental,
++        (incremental, storage.alternate_merge()),
+     ))
+ }
+ 
+@@ -978,7 +979,7 @@ mod tests {
+             None,
+             1,
+             1,
+-            false,
++            (false, false),
+         );
+         let handles = CacheHandles::new(Some(&session));
+         record_build_id(
+diff --git a/crates/bald-input-cache-store/src/lib.rs b/crates/bald-input-cache-store/src/lib.rs
+index 31471e3a..8e3d9df7 100644
+--- a/crates/bald-input-cache-store/src/lib.rs
++++ b/crates/bald-input-cache-store/src/lib.rs
+@@ -422,6 +422,7 @@ fn try_persist(finalized: FinalizedCache<'_>) -> std::io::Result<()> {
+         build_id_kind,
+         incremental,
+         recent_relink: false,
++        alternate_merge: read.alternate_merge(),
+     }
+     .encode_into(name_hash_keys, &mut buf);
+     encode_cache_notes(
+diff --git a/crates/bald-input-storage/src/lib.rs b/crates/bald-input-storage/src/lib.rs
+index f098b964..c1a01100 100644
+--- a/crates/bald-input-storage/src/lib.rs
++++ b/crates/bald-input-storage/src/lib.rs
+@@ -2,24 +2,32 @@ use anyhow::Result;
+ use bald_arena_core::*;
+ use std::mem::{align_of, size_of};
+ 
+-#[repr(transparent)]
+ #[derive(Clone, Default)]
+-pub struct LinkStorage(StorageOwner);
++pub struct LinkStorage(StorageOwner, bool);
+ 
+ impl LinkStorage {
++    pub fn with_alternate_merge(mut self, enabled: bool) -> Self {
++        self.1 = enabled;
++        self
++    }
++
++    pub fn alternate_merge(&self) -> bool {
++        self.1
++    }
++
+     pub fn new() -> Self {
+-        Self(StorageOwner::new())
++        Self(StorageOwner::new(), false)
+     }
+ 
+     pub fn new_one_shot() -> Self {
+-        Self(StorageOwner::new_one_shot())
++        Self(StorageOwner::new_one_shot(), false)
+     }
+ 
+     pub fn with_arena_counter(
+         self,
+         counter: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+     ) -> Self {
+-        Self(self.0.with_arena_counter(counter))
++        Self(self.0.with_arena_counter(counter), self.1)
+     }
+ }
+ 
+diff --git a/crates/bald-layout-bin-merge-scan/Cargo.toml b/crates/bald-layout-bin-merge-scan/Cargo.toml
+index b927d024..65f5e11b 100644
+--- a/crates/bald-layout-bin-merge-scan/Cargo.toml
++++ b/crates/bald-layout-bin-merge-scan/Cargo.toml
+@@ -4,6 +4,8 @@ version.workspace = true
+ edition.workspace = true
+ 
+ [dependencies]
++xxhash-rust.workspace = true
++memchr.workspace = true
+ anyhow.workspace = true
+ bald-error = { path = "../bald-error" }
+ bytemuck.workspace = true
+diff --git a/crates/bald-layout-bin-merge-scan/src/lib.rs b/crates/bald-layout-bin-merge-scan/src/lib.rs
+index d5600014..9be6ec8e 100644
+--- a/crates/bald-layout-bin-merge-scan/src/lib.rs
++++ b/crates/bald-layout-bin-merge-scan/src/lib.rs
+@@ -418,6 +418,24 @@ fn scan_merge_section_obj<'link, const SHARDS: usize, const OFFSETS: usize>(
+     cache_session: CacheRead<'link>,
+     obj: &'link ObjectFile<'link>,
+     section: SectionId,
++) -> Result<(ScanSec<'link, OFFSETS>, bool)> {
++    if storage.alternate_merge() {
++        scan_merge_section_impl::<SHARDS, OFFSETS, true>(storage, cache_session, obj, section)
++    } else {
++        scan_merge_section_impl::<SHARDS, OFFSETS, false>(storage, cache_session, obj, section)
++    }
++}
++
++fn scan_merge_section_impl<
++    'link,
++    const SHARDS: usize,
++    const OFFSETS: usize,
++    const ALTERNATE: bool,
++>(
++    storage: &'link LinkStorage,
++    cache_session: CacheRead<'link>,
++    obj: &'link ObjectFile<'link>,
++    section: SectionId,
+ ) -> Result<(ScanSec<'link, OFFSETS>, bool)> {
+     // Warm path: the fragment boundaries, hashes (FxHasher — unkeyed,
+     // deterministic), and shard sort are pure functions of the section
+@@ -434,6 +452,9 @@ fn scan_merge_section_obj<'link, const SHARDS: usize, const OFFSETS: usize>(
+         )));
+     }
+     let hash = |b: &[u8]| {
++        if ALTERNATE {
++            return xxhash_rust::xxh3::xxh3_64(b);
++        }
+         let mut h = FxHasher::default();
+         h.write(b);
+         h.finish()
+@@ -477,7 +498,13 @@ fn scan_merge_section_obj<'link, const SHARDS: usize, const OFFSETS: usize>(
+         } else {
+             while start < data.len() {
+                 // Every suffix retains the sentinel proven by `strings`.
+-                let (len, h) = scan_merge_string_hash(strings.suffix(start));
++                let (len, h) = if ALTERNATE {
++                    let suffix = &data[start..];
++                    let len = memchr::memchr(0, suffix).expect("validated NUL sentinel") + 1;
++                    (len, xxhash_rust::xxh3::xxh3_64(&suffix[..len]))
++                } else {
++                    scan_merge_string_hash(strings.suffix(start))
++                };
+                 v.push(FragStage { h, len: len as u32 });
+                 counts[shard_of::<SHARDS>(h)] += 1;
+                 start += len;
+diff --git a/crates/bald-layout-merge-types/src/lib.rs b/crates/bald-layout-merge-types/src/lib.rs
+index c533e2fd..d8de1809 100644
+--- a/crates/bald-layout-merge-types/src/lib.rs
++++ b/crates/bald-layout-merge-types/src/lib.rs
+@@ -415,6 +415,7 @@ pub struct FragMap<'link> {
+     /// only the representative may emit bytes.
+     whole_owner: bool,
+     compact_bucket: bool,
++    prefetch: bool,
+     /// Radix accelerator, built LAZILY on the first lookup. Ordinary maps
+     /// store one u32 fragment index per bucket. Giant duplicate-heavy maps
+     /// use a u16 index relative to one u32 base per 256 buckets, halving the
+@@ -447,6 +448,7 @@ impl<'link> FragMap<'link> {
+             frags,
+             whole_owner: true,
+             compact_bucket,
++            prefetch: storage.alternate_merge(),
+             bucket: LinkBucket::new(storage),
+         }
+     }
+@@ -463,6 +465,7 @@ impl<'link> FragMap<'link> {
+             frags,
+             whole_owner: false,
+             compact_bucket,
++            prefetch: storage.alternate_merge(),
+             bucket: LinkBucket::new(storage),
+         }
+     }
+@@ -517,6 +520,23 @@ impl<'link> FragMap<'link> {
+         &self,
+         bucket: PreparedOffsetMap<'link>,
+         in_off: u64,
++    ) -> Result<u64> {
++        // SAFETY: this wrapper forwards the prepared-map contract.
++        unsafe { self.map_offset_specialized::<false>(bucket, in_off) }
++    }
++
++    pub fn prefetch_enabled(&self) -> bool {
++        self.prefetch
++    }
++
++    /// Resolve through a prepared radix, optionally prefetching nearby metadata.
++    /// # Safety
++    /// `bucket` must have been prepared by this map.
++    #[inline]
++    pub unsafe fn map_offset_specialized<const PREFETCH: bool>(
++        &self,
++        bucket: PreparedOffsetMap<'link>,
++        in_off: u64,
+     ) -> Result<u64> {
+         // The index is built once per merge section and read millions of
+         // times. Both the build and the error path are outlined so this is
+@@ -565,6 +585,16 @@ impl<'link> FragMap<'link> {
+             }
+             i += 1;
+         }
++        #[cfg(target_arch = "x86_64")]
++        if PREFETCH && let Some(next) = self.frags.get(i + 7) {
++            // SAFETY: next is a live in-bounds fragment; this is only a hint.
++            unsafe {
++                core::arch::x86_64::_mm_prefetch(
++                    std::ptr::from_ref(next).cast(),
++                    core::arch::x86_64::_MM_HINT_T0,
++                );
++            }
++        }
+         // SAFETY: the radix supplied an in-range starting index and the loop
+         // advances `i` only while visiting another element of `self.frags`.
+         let f = unsafe { *self.frags.get_unchecked(i) };
+@@ -786,6 +816,12 @@ mod tests {
+         let compact = FragMap::new(&storage, OutputSectionId::from_u32(0), compact_frags, true);
+ 
+         for offset in 0..70_000u64 {
++            // SAFETY: the prepared radix belongs to this compact map.
++            let prefetched = unsafe {
++                compact.map_offset_specialized::<true>(compact.prepare_offset_map(), offset)
++            }
++            .unwrap();
++            assert_eq!(prefetched, wide.map_offset(offset).unwrap());
+             assert_eq!(
+                 compact.map_offset(offset).unwrap(),
+                 wide.map_offset(offset).unwrap(),
+diff --git a/crates/bald-output-apply/src/lib.rs b/crates/bald-output-apply/src/lib.rs
+index 9ad4e01f..fe5c2635 100644
+--- a/crates/bald-output-apply/src/lib.rs
++++ b/crates/bald-output-apply/src/lib.rs
+@@ -55,6 +55,27 @@ pub fn apply_relocations<'link>(
+     resolution: &Resolution<'link>,
+     layout: &RelocationLayout<'_, 'link>,
+     src: &'link [u8],
++) -> Result<()> {
++    // Every map in one link inherits the same immutable storage strategy.
++    // Select once per job, keeping the decision out of the relocation loop.
++    if layout
++        .merge
++        .first()
++        .is_some_and(|map| map.prefetch_enabled())
++    {
++        apply_relocations_strategy::<true>(job, dst, obj, resolution, layout, src)
++    } else {
++        apply_relocations_strategy::<false>(job, dst, obj, resolution, layout, src)
++    }
++}
++
++fn apply_relocations_strategy<'link, const PREFETCH: bool>(
++    job: &Job,
++    dst: &mut [u8],
++    obj: &ObjectFile<'link>,
++    resolution: &Resolution<'link>,
++    layout: &RelocationLayout<'_, 'link>,
++    src: &'link [u8],
+ ) -> Result<()> {
+     // riscv64 processes a section as a unit (its PC-relative low parts must
+     // look up the paired high part), so it takes an entirely separate path.
+@@ -66,24 +87,40 @@ pub fn apply_relocations<'link>(
+     // link), and the compile-time split also drops the entire aarch64
+     // block out of the x86-64 instantiation's hot loop.
+     if layout.arch == Arch::Aarch64 {
+-        apply_relocations_arch::<true, false, false>(job, dst, obj, resolution, layout, src)
++        apply_relocations_arch::<true, false, false, PREFETCH>(
++            job, dst, obj, resolution, layout, src,
++        )
+     } else if layout.arch == Arch::X86 {
+         // i386 shares this loop's prologue — symbol values, merge fragments,
+         // deferred-value checks are all class-independent — and differs only
+         // in the arithmetic at the end.
+         if layout.many_merge_frags {
+-            apply_relocations_arch::<false, true, true>(job, dst, obj, resolution, layout, src)
++            apply_relocations_arch::<false, true, true, PREFETCH>(
++                job, dst, obj, resolution, layout, src,
++            )
+         } else {
+-            apply_relocations_arch::<false, false, true>(job, dst, obj, resolution, layout, src)
++            apply_relocations_arch::<false, false, true, PREFETCH>(
++                job, dst, obj, resolution, layout, src,
++            )
+         }
+     } else if layout.many_merge_frags {
+-        apply_relocations_arch::<false, true, false>(job, dst, obj, resolution, layout, src)
++        apply_relocations_arch::<false, true, false, PREFETCH>(
++            job, dst, obj, resolution, layout, src,
++        )
+     } else {
+-        apply_relocations_arch::<false, false, false>(job, dst, obj, resolution, layout, src)
++        apply_relocations_arch::<false, false, false, PREFETCH>(
++            job, dst, obj, resolution, layout, src,
++        )
+     }
+ }
+ 
+-fn apply_relocations_arch<'link, const A64: bool, const MERGE_FIRST: bool, const X86: bool>(
++fn apply_relocations_arch<
++    'link,
++    const A64: bool,
++    const MERGE_FIRST: bool,
++    const X86: bool,
++    const PREFETCH: bool,
++>(
+     job: &Job,
+     dst: &mut [u8],
+     obj: &ObjectFile<'link>,
+@@ -198,7 +235,13 @@ fn apply_relocations_arch<'link, const A64: bool, const MERGE_FIRST: bool, const
+         // for exactly this reason.) The predicate is precomputed per symbol
+         // (`merge_sym`) so this common-case test is a single indexed load.
+         if is_merge {
+-            let merged = merge_state.resolve::<MERGE_FIRST>(job, obj, &merge_layout, sym_idx, a)?;
++            let merged = merge_state.resolve::<MERGE_FIRST, PREFETCH>(
++                job,
++                obj,
++                &merge_layout,
++                sym_idx,
++                a,
++            )?;
+             // Debug-heavy merge jobs are almost entirely absolute 32-bit
+             // references (W10: 98.8%). Finish that dominant arm here instead
+             // of re-entering the generic PC calculation and relocation match.
+diff --git a/crates/bald-output-apply/src/merge.rs b/crates/bald-output-apply/src/merge.rs
+index 3e81232b..b4d384c9 100644
+--- a/crates/bald-output-apply/src/merge.rs
++++ b/crates/bald-output-apply/src/merge.rs
+@@ -187,7 +187,7 @@ impl<'link> MergeState<'link> {
+     /// into the const-generic relocation loop so `PREPARED` erases the unused
+     /// cache path in ordinary links.
+     #[inline(always)]
+-    pub(super) fn resolve<const PREPARED: bool>(
++    pub(super) fn resolve<const PREPARED: bool, const PREFETCH: bool>(
+         &mut self,
+         job: &Job,
+         obj: &ObjectFile<'link>,
+@@ -241,14 +241,16 @@ impl<'link> MergeState<'link> {
+                 // SAFETY: a nonzero key is published only after its value.
+                 unsafe { *prepared.cache_values[slot].assume_init_ref() }
+             } else {
+-                let mapped = unsafe { fm.map_offset_prepared(prepared.bucket, input_offset) }
+-                    .map_err(|e| anyhow::anyhow!("{}: {e}", obj.name))?;
++                let mapped =
++                    unsafe { fm.map_offset_specialized::<PREFETCH>(prepared.bucket, input_offset) }
++                        .map_err(|e| anyhow::anyhow!("{}: {e}", obj.name))?;
+                 prepared.cache_values[slot].write(mapped);
+                 prepared.keys[slot] = cache_key;
+                 mapped
+             }
+         } else {
+-            fm.map_offset(input_offset)
++            // SAFETY: this radix was prepared by the same immutable map.
++            unsafe { fm.map_offset_specialized::<PREFETCH>(fm.prepare_offset_map(), input_offset) }
+                 .map_err(|e| anyhow::anyhow!("{}: {e}", obj.name))?
+         };
+         Ok(base + mapped)
+diff --git a/crates/bald-performance-policy/src/merge.rs b/crates/bald-performance-policy/src/merge.rs
+index 5ca16a75..41c6ef0b 100644
+--- a/crates/bald-performance-policy/src/merge.rs
++++ b/crates/bald-performance-policy/src/merge.rs
+@@ -24,6 +24,12 @@ pub const PRODUCTION: MergePolicy = MergePolicy {
+ };
+ 
+ impl MergePolicy {
++    /// Experimental crossover for full-input censuses, before merge scanning.
++    /// Unknown, small and very large links retain the existing merge strategy.
++    pub fn alternate_merge(self, input_bytes: Option<u64>) -> bool {
++        input_bytes.is_some_and(|n| (2 << 30..8 << 30).contains(&n))
++    }
++
+     #[inline]
+     pub fn large_shards(self, bytes: u64) -> bool {
+         bytes >= self.large_shards_min_bytes
+@@ -72,6 +78,15 @@ impl MergePolicy {
+ mod tests {
+     use super::*;
+ 
++    #[test]
++    fn alternate_merge_requires_a_bounded_known_census() {
++        for bytes in [None, Some(0), Some((2 << 30) - 1), Some(8 << 30)] {
++            assert!(!PRODUCTION.alternate_merge(bytes));
++        }
++        assert!(PRODUCTION.alternate_merge(Some(2 << 30)));
++        assert!(PRODUCTION.alternate_merge(Some((8 << 30) - 1)));
++    }
++
+     #[test]
+     fn measured_boundaries_are_stable() {
+         assert!(!PRODUCTION.parallel_bin(8_191));
+diff --git a/crates/bald/src/main.rs b/crates/bald/src/main.rs
+index 66d40315..087502ee 100644
+--- a/crates/bald/src/main.rs
++++ b/crates/bald/src/main.rs
+@@ -442,9 +442,13 @@ fn run() -> std::result::Result<(), CliFailure> {
+             .flatten()
+     });
+     let link_storage = ProcessLifetime::new(
+-        arena_counter.map_or_else(bald_input_storage::LinkStorage::new_one_shot, |counter| {
+-            bald_input_storage::LinkStorage::new_one_shot().with_arena_counter(counter)
+-        }),
++        arena_counter
++            .map_or_else(bald_input_storage::LinkStorage::new_one_shot, |counter| {
++                bald_input_storage::LinkStorage::new_one_shot().with_arena_counter(counter)
++            })
++            .with_alternate_merge(
++                bald_performance_policy::merge::PRODUCTION.alternate_merge(full_input_bytes),
++            ),
+     );
+     let link_storage = link_storage.value();
+     let initial_pool = if let Some(route) = pe_route {

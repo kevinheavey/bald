@@ -1,0 +1,177 @@
+{
+  "diagnostic_only": true,
+  "binaries": {
+    "base": {
+      "path": "/tmp/bald-cpp-candidates/followup-base-plain",
+      "sha256": "ea1b690df242da4ba6ffd90b5673fd9a8b7e37b6f93cf40af7d70ecf68b48512"
+    },
+    "bundle": {
+      "path": "/tmp/bald-cpp-candidates/followup-bundle-plain",
+      "sha256": "3c1066a24b7adc3c77c6f774ccab27de0674598809eb1b8c88d0ba37e4fb0013"
+    },
+    "dispatch": {
+      "path": "/tmp/bald-cpp-candidates/dispatch-plain",
+      "sha256": "1b5fd1dc33665692c33cdaf36c90bf1adbdc823c1fb2a3870318eebdfdc0b72e"
+    }
+  },
+  "cases": [
+    {
+      "workload": "clang-release",
+      "flags": [],
+      "selected": "base",
+      "commands": {
+        "dispatch": [
+          "/tmp/bald-cpp-candidates/dispatch-plain",
+          "@rsp",
+          "--no-fork",
+          "-o",
+          "/tmp/bald-dispatch-routes-1umva2o1/out"
+        ],
+        "base": [
+          "/tmp/bald-cpp-candidates/followup-base-plain",
+          "@rsp",
+          "--no-fork",
+          "-o",
+          "/tmp/bald-dispatch-routes-1umva2o1/out"
+        ]
+      },
+      "hashes": {
+        "dispatch": "1beced9b255a1e991f406959b30e534d04965f65be290b96fefb0be011374899",
+        "base": "1beced9b255a1e991f406959b30e534d04965f65be290b96fefb0be011374899"
+      }
+    },
+    {
+      "workload": "blender-release",
+      "flags": [],
+      "selected": "base",
+      "commands": {
+        "dispatch": [
+          "/tmp/bald-cpp-candidates/dispatch-plain",
+          "@rsp",
+          "--no-fork",
+          "-o",
+          "/tmp/bald-dispatch-routes-1umva2o1/out"
+        ],
+        "base": [
+          "/tmp/bald-cpp-candidates/followup-base-plain",
+          "@rsp",
+          "--no-fork",
+          "-o",
+          "/tmp/bald-dispatch-routes-1umva2o1/out"
+        ]
+      },
+      "hashes": {
+        "dispatch": "5ab64531fdc33f477eca083882d08e8b5d73702df937a192752d4f06141fc56f",
+        "base": "5ab64531fdc33f477eca083882d08e8b5d73702df937a192752d4f06141fc56f"
+      }
+    },
+    {
+      "workload": "godot-debug",
+      "flags": [],
+      "selected": "bundle",
+      "commands": {
+        "dispatch": [
+          "/tmp/bald-cpp-candidates/dispatch-plain",
+          "@rsp",
+          "--no-fork",
+          "-o",
+          "/tmp/bald-dispatch-routes-1umva2o1/out"
+        ],
+        "bundle": [
+          "/tmp/bald-cpp-candidates/followup-bundle-plain",
+          "@rsp",
+          "--no-fork",
+          "-o",
+          "/tmp/bald-dispatch-routes-1umva2o1/out"
+        ]
+      },
+      "hashes": {
+        "dispatch": "3381467346a7fabf9f00d824cb4a86a07e5a4758904eed843428327fad654fe6",
+        "bundle": "3381467346a7fabf9f00d824cb4a86a07e5a4758904eed843428327fad654fe6"
+      }
+    },
+    {
+      "workload": "blender-debug",
+      "flags": [],
+      "selected": "base",
+      "commands": {
+        "dispatch": [
+          "/tmp/bald-cpp-candidates/dispatch-plain",
+          "@rsp",
+          "--no-fork",
+          "-o",
+          "/tmp/bald-dispatch-routes-1umva2o1/out"
+        ],
+        "base": [
+          "/tmp/bald-cpp-candidates/followup-base-plain",
+          "@rsp",
+          "--no-fork",
+          "-o",
+          "/tmp/bald-dispatch-routes-1umva2o1/out"
+        ]
+      },
+      "hashes": {
+        "dispatch": "24eb448b90e57c9f353491d571610bfd132a52e5ff7c40c5a0f7b564b2d7ac10",
+        "base": "24eb448b90e57c9f353491d571610bfd132a52e5ff7c40c5a0f7b564b2d7ac10"
+      }
+    },
+    {
+      "workload": "godot-debug",
+      "flags": [
+        "--gc-sections"
+      ],
+      "selected": "base",
+      "commands": {
+        "dispatch": [
+          "/tmp/bald-cpp-candidates/dispatch-plain",
+          "@rsp",
+          "--no-fork",
+          "--gc-sections",
+          "-o",
+          "/tmp/bald-dispatch-routes-1umva2o1/out"
+        ],
+        "base": [
+          "/tmp/bald-cpp-candidates/followup-base-plain",
+          "@rsp",
+          "--no-fork",
+          "--gc-sections",
+          "-o",
+          "/tmp/bald-dispatch-routes-1umva2o1/out"
+        ]
+      },
+      "hashes": {
+        "dispatch": "7f06bab0e2b5dce2d9f5c0e028959c4980b187ac1052a6a301940e15d6133246",
+        "base": "7f06bab0e2b5dce2d9f5c0e028959c4980b187ac1052a6a301940e15d6133246"
+      }
+    },
+    {
+      "workload": "godot-debug",
+      "flags": [
+        "--threads=4"
+      ],
+      "selected": "bundle",
+      "commands": {
+        "dispatch": [
+          "/tmp/bald-cpp-candidates/dispatch-plain",
+          "@rsp",
+          "--no-fork",
+          "--threads=4",
+          "-o",
+          "/tmp/bald-dispatch-routes-1umva2o1/out"
+        ],
+        "bundle": [
+          "/tmp/bald-cpp-candidates/followup-bundle-plain",
+          "@rsp",
+          "--no-fork",
+          "--threads=4",
+          "-o",
+          "/tmp/bald-dispatch-routes-1umva2o1/out"
+        ]
+      },
+      "hashes": {
+        "dispatch": "3381467346a7fabf9f00d824cb4a86a07e5a4758904eed843428327fad654fe6",
+        "bundle": "3381467346a7fabf9f00d824cb4a86a07e5a4758904eed843428327fad654fe6"
+      }
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+[
+  {
+    "workload": "clang-release",
+    "input_census_bytes": 660273912,
+    "output_bytes": 223964400
+  },
+  {
+    "workload": "blender-release",
+    "input_census_bytes": 1743955222,
+    "output_bytes": 260167144
+  },
+  {
+    "workload": "godot-debug",
+    "input_census_bytes": 4733381422,
+    "output_bytes": 1087432120
+  },
+  {
+    "workload": "blender-debug",
+    "input_census_bytes": 24904959886,
+    "output_bytes": 2636968392
+  }
+]
