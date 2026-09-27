@@ -1,0 +1,35 @@
+{
+  "head": "c47ac71ae9763919c48706e708bb0be4fc1ba1c6",
+  "binaries": {
+    "bald": {
+      "path": "/home/user/reference/bald-captured-apps/linkers/captured-20260927-candidate/bald/ld",
+      "sha256": "a36ccd0109b15055ace950e5461c5e97051dd5846f3b5b92c50a628f1964eda8"
+    },
+    "mold": {
+      "path": "/home/user/reference/bald-captured-apps/linkers/latest-20260919-captured/mold/ld",
+      "sha256": "64581c73b3ac4c7417f431f6258f7f6bbac44f9e137468b43fa2bd17c51b97c6"
+    },
+    "wild": {
+      "path": "/home/user/reference/bald-captured-apps/linkers/latest-20260919-captured/wild/ld",
+      "sha256": "1d44d9d252c7b9024cb00fdd794ca750f573bd038789c48e7ae3eccda6dd447a"
+    }
+  },
+  "filesystem": "ext4",
+  "output_root": "/tmp/bald-captured-20260927",
+  "free_bytes_start": 736617725952,
+  "available_bytes_start": 640870506496,
+  "baseline": {
+    "path": "/home/user/reference/bald-captured-apps/linkers/captured-20260927-baseline/bald/ld",
+    "sha256": "73415f6aec11d8c72ac44896caea5fe8828951a2e5c8f92efb6c20027988fe66",
+    "commit": "b1ce8b48"
+  },
+  "candidate_commit": "31d85dd7",
+  "primary_pairs": 12,
+  "confirmation_pairs": 30,
+  "confirmation_selection": "All comparable primary rows whose 95% interval does not establish a Bald win; select by project, including siblings.",
+  "contract_audits": "/root/projects/bald/scripts/results/latest-linkers-captured-2026-09-19/export-audit-with-mold.json.gz",
+  "competitor_revisions": {
+    "mold": "0e9fa3df085572d61ba452a64118838856c201ba",
+    "wild": "dc695e66ef2dfdb48e8b0bedf41314f0e31d15c9"
+  }
+}
