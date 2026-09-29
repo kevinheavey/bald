@@ -1,6 +1,6 @@
 # Windows PE parallel output copies
 
-Baseline: `7ba99b3e62f2c11a0c2fbb2045b4afec0bfd0823`. PGO remains deferred.
+Baseline: `361bcde2bba4d60622c55a2deebbfb9bb331caff`. PGO remains deferred.
 
 ## Retained change
 

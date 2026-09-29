@@ -13,7 +13,7 @@ All 56 rows complete on Bald and LLD, with Bald ahead in 56/56. Bald improves 32
 - Store symbol values in one word per slot. A lazily allocated presence table preserves legitimate u64::MAX values and replacement semantics.
 - Store code-offset adjustment lists as boxed slices, retaining signed growth/shrink accounting while reducing each per-function location descriptor.
 
-Accepted source: `f8648692` and `37a7bae416dff22a03c0091d09cd0c9f089332fe`. Four rejected trials and the final padded-field trial are recorded below.
+Accepted source: `820fb61c` and `cbe6ef65f4b109c53204d854adf60fa6d7c26f90`. Four rejected trials and the final padded-field trial are recorded below.
 
 ## Measurement contract
 
@@ -180,7 +180,7 @@ Each trial uses a fresh frozen binary and manifest. The before arm is the immedi
 - Prehashing lazy archive definitions added storage and work without a consistent reduction in elapsed time; archive-tail regressed.
 - Fixed-width padded-relocation masks passed exhaustive continuation-bit unit coverage and output/instruction checks, but produced no consistent elapsed gain. Eight-worker archive-tail slowed about 2%; the original check is retained.
 
-The intermediate optimized `f8648692` build is retained in `bald-wasm-ranges-pgo.g4qvy85n`. It showed useful eight-worker gains but several apparent one-worker regressions. The complete combined build and its larger confirmations above are the acceptance comparison.
+The intermediate optimized `820fb61c` build is retained in `bald-wasm-ranges-pgo.g4qvy85n`. It showed useful eight-worker gains but several apparent one-worker regressions. The complete combined build and its larger confirmations above are the acceptance comparison.
 
 ## Correctness and remaining work
 
@@ -190,12 +190,12 @@ Wild still leads eager eight-worker large code, archive-tail, ripgrep, pulldown 
 
 ## Reproduction and identities
 
-- Previous Bald source: `70cd3a6d`; binary SHA-256 `b074670e08c38b9d87fff8399456cf07b0a7198ade3bed6ecf18817fbbade0f7`.
+- Previous Bald source: `545f072c`; binary SHA-256 `b074670e08c38b9d87fff8399456cf07b0a7198ade3bed6ecf18817fbbade0f7`.
 - Accepted binary SHA-256: `97de3ad2972b092eb31c24933eabd9fe4ad169d77de417203511d3e0a9abc3b5`.
 - Source/toolchain key: `98b9cbe536c25d7301b69285bcb684f7e1c2b868cee7344473818b8a90a7523f`.
 - Retained profile SHA-256: `8079488fac4d4ba51a10cc3388a31a6b4d729b3dbe2e774c7256a09b55033123`; retained 29747 unchanged function records; kept 17919 fresh records.
 - Wild source: `bfc64fd6da2812351e9b4047613cb2dbadcfa936`; LLD 22. Comparator binary identities, argv, environments and output hashes are in the manifests/results.
-- Inputs: [large fixtures](https://github.com/kevinheavey/bald/blob/715e18aaa8ceda45b9c44fb422f972f864b3ed17/scripts/results/wasm-2026-09-13/wild-inputs.tar.gz) and [routing/Rust fixtures](https://github.com/kevinheavey/bald/blob/715e18aaa8ceda45b9c44fb422f972f864b3ed17/scripts/results/wasm-2026-09-13/wild-routing-inputs.tar.gz). These are reused without regeneration.
+- Inputs: [large fixtures](https://github.com/kevinheavey/bald/blob/f01900a060dbe18e276ce9aeecb3c88bb66ac09e/scripts/results/wasm-2026-09-13/wild-inputs.tar.gz) and [routing/Rust fixtures](https://github.com/kevinheavey/bald/blob/f01900a060dbe18e276ce9aeecb3c88bb66ac09e/scripts/results/wasm-2026-09-13/wild-routing-inputs.tar.gz). These are reused without regeneration.
 - Records: [campaign archive](wild-layout-and-validation-records.tar.gz), including raw sample arrays, preflights, scripts, manifests, ordinary source patches, PGO identity/profile, correctness logs, and diagnostic summaries.
 - [Pinned Reld capability check](../wasm-2026-09-13/reld-wasm-coverage.md): source `92436c0a983b0828de445ddc86945cf35c90831f` rejects all tested large/ripgrep Wasm invocations with `Unknown flavor wasm`. No comparable Wasm timing is available; this says nothing about native Reld performance.
 

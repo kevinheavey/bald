@@ -1,10 +1,10 @@
 # Windows Godot performance — 2026-09-06
 
-Bald `875e7bcc59f66a1391a745ba75ac65f0ffb110b3` links the captured Godot 4.4.1 editor in **1.286992 s**, versus **1.320992 s** for ordinary RAD: **2.57% less wall time**. This is a completed full-PDB comparison on the same Windows host and unchanged captured inputs.
+Bald `d6ba0d76000063d22ec432faa03f691c55dfa926` links the captured Godot 4.4.1 editor in **1.286992 s**, versus **1.320992 s** for ordinary RAD: **2.57% less wall time**. This is a completed full-PDB comparison on the same Windows host and unchanged captured inputs.
 
 ## Comparison
 
-[windows-applications-875e7bcc-summary.json](windows-applications-875e7bcc-summary.json) contains all timings, paired confidence intervals, input/tool identities and retained artifact hashes. Every arm has eight measured rounds plus a warmup. No measured samples were removed.
+[windows-applications-d6ba0d76-summary.json](windows-applications-d6ba0d76-summary.json) contains all timings, paired confidence intervals, input/tool identities and retained artifact hashes. Every arm has eight measured rounds plus a warmup. No measured samples were removed.
 
 | Application | Bald | RAD | RAD large pages | LLD | Bald time reduction vs RAD |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -36,7 +36,7 @@ Earlier reports retain their historical measurements. Their cyclic-order compari
 - Resolve object-local COMDAT associations and discover section contributions in parallel. Merge output-section names in input order so layout, alignment, characteristics and diagnostics remain deterministic.
 - Convert ordinary numeric and named resources directly to COFF, preserving UTF-16 names and payloads. Extended resource metadata and duplicate keys retain the SDK converter path; explicit XML manifest merging still uses the SDK tool.
 
-Production changes are in `324e1668`; the benchmark correction is in `875e7bcc`.
+Production changes are in `e988b063`; the benchmark correction is in `d6ba0d76`.
 
 ## Validation
 

@@ -1,10 +1,10 @@
 # Windows allocation backoff and application comparison
 
-Candidate `397e022ebcd92ffa29ddec1604524e00597689fd` on `codex/windows-perf`.
+Candidate `7ce642f02fd44bd325f26e1afcf79d2ee8e908fe` on `codex/windows-perf`.
 
 The single-call cutoff improves Blender, but regresses Clang and LLD. It is an intermediate result, not the final solution. The follow-up replaces the single-call cutoff with an accumulated allocation-cost budget.
 
-The [final cumulative-budget comparison](windows-consistency-87b9e1df.md) supersedes this candidate.
+The [final cumulative-budget comparison](windows-consistency-9e9b739f.md) supersedes this candidate.
 
 ## Results
 
@@ -23,7 +23,7 @@ The [final cumulative-budget comparison](windows-consistency-87b9e1df.md) supers
 | LLD application | RAD, large pages | 1.916251 s | 1.764185 s | 0.896459 s | 2.669844 s | 1.9875 | [1.0642, 2.3599] |
 | LLD application | LLD | 1.308815 s | 1.312372 s | 1.299975 s | 1.340277 s | 1.4568 | [1.3942, 1.4893] |
 
-Ratios above 1 favor Bald. [Every sample and audited artifact identity](windows-consistency-397e022e-summary.json) is retained, including warmups and slow samples. The percentage comparisons below use within-run medians and arithmetic means; paired confidence intervals are reported separately.
+Ratios above 1 favor Bald. [Every sample and audited artifact identity](windows-consistency-7ce642f0-summary.json) is retained, including warmups and slow samples. The percentage comparisons below use within-run medians and arithmetic means; paired confidence intervals are reported separately.
 
 - Blender: Bald median time is 9.81% below ordinary RAD; mean time is 4.86% below RAD. Bald's measured range is 2.166591–2.873898 s.
 - Clang: Bald median time is 3.24% above ordinary RAD; mean time is 3.44% above RAD. Bald's measured range is 1.423347–1.671562 s.
@@ -49,7 +49,7 @@ All arms wrote fresh outputs to D:, matching the preceding a090674d run. Earlier
 
 The comparison started at `2026-09-06T21:13:09.219192+00:00` and finished at `2026-09-06T21:30:35.820268+00:00`. An independent post-run audit rehashed all **270 artifacts**, totaling **95,208,203,768 bytes**, and verified 18,396 runtime-support paths backed by 511 distinct files. All matched recorded identities.
 
-Native run: `D:\bald-workloads\comparisons\consistency-backoff-397e022e`.
+Native run: `D:\bald-workloads\comparisons\consistency-backoff-7ce642f0`.
 
 ```powershell
 uv run --python 3.13 scripts/bench-windows-apps.py --only blender clang lld --rounds 8 --output D:\bald-workloads\comparisons\<fresh-run>

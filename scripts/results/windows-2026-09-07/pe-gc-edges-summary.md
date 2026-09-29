@@ -15,8 +15,8 @@ behavior. No new unsafe code, dependencies or PGO are involved.
 
 ## Native paired results
 
-Baseline source is `4806798dfe67fe78dca11a7765c39a367a5b0458`; its production
-code is unchanged from `41d322b9`. One immutable candidate binary was used in
+Baseline source is `955503556097a96638480a6a5d6de861f18a0851`; its production
+code is unchanged from `c70b549c`. One immutable candidate binary was used in
 all three batches, with full source-inventory equality checks. Each app in
 each batch had one warmup pair followed by four AB/BA measured pairs. These
 are fresh-output, full-process links including PDB generation and output

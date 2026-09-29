@@ -1,6 +1,6 @@
 # Application acceptance after the startup fix
 
-Production baseline `df79bc50` passed all requested application checks. No new
+Production baseline `042583c1` passed all requested application checks. No new
 linker defect was found, and no production code or feature switches were added.
 
 | Application coverage | Output variants | Runtime checks |

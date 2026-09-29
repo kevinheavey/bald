@@ -1,6 +1,6 @@
 # Routing small output-validation jobs
 
-Measured 2026-09-12 against `00e6b27f`. A bounded caller-plus-helper route reduces
+Measured 2026-09-12 against `d1dd6524`. A bounded caller-plus-helper route reduces
 zlib final-link time by roughly 1–2% and reduces instructions on all eight
 application final links. It does **not** eliminate every previous tradeoff:
 small positive timing differences remain on several other workloads, and the
@@ -113,7 +113,7 @@ are about 3.7%. The single-body and tiny cases still show positive timing
 differences despite using no helper. No universal speed-neutrality claim is made.
 
 Against the [older serial-only binary](application-validation-route-serial-control.json)
-at `697acf36`, eligible near-cutoff synthetic cases still use about 2% more
+at `6eda995b`, eligible near-cutoff synthetic cases still use about 2% more
 instructions, down from roughly 6% in the previous implementation. Single and
 dominant-body cases retain about 1.7% extra instructions. Fixed-file timing of
 these very short links is unstable and is not used to claim a large speedup.
@@ -147,13 +147,13 @@ exercise both the scoped helper and pool routes. Both produce byte-identical
 output after serial fallback. One-thread controls make no pthread creation call.
 This Linux fault injection uses a local `LD_PRELOAD` shim, only in test children.
 
-Save the release binary from `00e6b27f`, retain the existing capture inputs, then:
+Save the release binary from `d1dd6524`, retain the existing capture inputs, then:
 
 ```sh
 cargo build --release -p bald-wasm
 taskset -c 24,25 uv run --script scripts/bench-wasm-final.py \
   --capture-report scripts/results/wasm-2026-09-11/application-parser-speed.json \
-  --before /path/to/00e6b27f-bald-wasm --linker target/release/bald-wasm \
+  --before /path/to/d1dd6524-bald-wasm --linker target/release/bald-wasm \
   --directory /tmp/validation-route-final-new-run
 ```
 

@@ -5,7 +5,7 @@ smaller bytes and bring combined instruction counts below this baseline in all
 eight cases. Combined timings are mostly flat or faster; some individual final
 stages still cost more. The original policy-only measurements below remain valid.
 
-Measured 2026-09-12 at `1c9ac438`, using a production release build (ThinLTO,
+Measured 2026-09-12 at `f7fceeed`, using a production release build (ThinLTO,
 one codegen unit). The smaller partial-linked applications are **not speed-neutral**.
 Combined linker time increases by 0.9–2.5% in these eight cases, and user-mode
 instruction counts increase by 1.3–2.3%. This does not meet the requirement that
@@ -85,7 +85,7 @@ whole-bundle build-time claim.
 
 ## Reproduction
 
-Build `bald-wasm` from `1c9ac438` using `cargo build --release -p bald-wasm`.
+Build `bald-wasm` from `f7fceeed` using `cargo build --release -p bald-wasm`.
 Prepare the existing acceptance directory using the commands in the size report,
 then run (select two available physical cores on the measurement machine):
 

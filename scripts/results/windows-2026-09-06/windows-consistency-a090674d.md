@@ -21,13 +21,13 @@ Clang and LLD now have lower medians than ordinary RAD, with paired 95% interval
 
 Paired ratios above 1 favor Bald. [All samples and audited identities](windows-consistency-a090674d-summary.json) include means, ranges and sample standard deviations; no slow samples were discarded.
 
-The [final cumulative-budget comparison](windows-consistency-87b9e1df.md) supersedes this candidate.
+The [final cumulative-budget comparison](windows-consistency-9e9b739f.md) supersedes this candidate.
 
 ## Consistency findings
 
 Blender took 3.827668 s and 4.122408 s in measured rounds 3 and 11. Clang took 2.552872 s and 2.277414 s in those same rounds. In each eight-round block this position follows ordinary RAD and LLD; the sequence is reproduced in the result metadata. LLD had smaller slowdowns, with a maximum of 1.010641 s.
 
-A preceding instrumented Blender diagnostic at `f6514330` validated and then deleted each output. Its eight measured Bald links ranged from 2.186164 to 2.230611 s. VirtualAlloc calls had no failures and a maximum measured duration of 3.2456 ms. A 180-second Defender recording had a maximum scan duration of 116.2711 ms. Those diagnostics did not reproduce or explain the retained-output spike. [Diagnostic metadata](windows-consistency-diagnostics.json) records their different retention policy and excludes them from scored claims.
+A preceding instrumented Blender diagnostic at `b40b4b10` validated and then deleted each output. Its eight measured Bald links ranged from 2.186164 to 2.230611 s. VirtualAlloc calls had no failures and a maximum measured duration of 3.2456 ms. A 180-second Defender recording had a maximum scan duration of 116.2711 ms. Those diagnostics did not reproduce or explain the retained-output spike. [Diagnostic metadata](windows-consistency-diagnostics.json) records their different retention policy and excludes them from scored claims.
 
 A read-only memory snapshot during this investigation found about 7.96 GB on the free/zero page list, 118.84 GB in the normal-priority standby cache, and 2.42 GB of modified pages. A subsequent retained-output diagnostic reproduced a 4.557 s Blender link: successful large-page allocations consumed 23.74 s summed across workers, while PDB writing stayed at 240 ms and process-exit overhead remained small. The same allocation totals were under 49 ms in the preceding normal sample. This localizes the stall to large-page allocation under the retained-output workload; it does not identify the internal Windows kernel mechanism. No security configuration was changed.
 

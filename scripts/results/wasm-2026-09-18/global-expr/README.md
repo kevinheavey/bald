@@ -1,6 +1,6 @@
 # Shared global and element initializer decoding
 
-Baseline: `4b1e520d`. Global scanning now uses `bald-wasm-const-expr`, sharing
+Baseline: `e43e80cd`. Global scanning now uses `bald-wasm-const-expr`, sharing
 instruction dispatch with element initializers. Its two wasmparser integer
 reads are replaced by Bald's existing i64 reader and a bounded i33 reader built
 on the existing signed-LEB primitive. `bald-wasm-parse` no longer directly

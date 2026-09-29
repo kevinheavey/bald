@@ -1,6 +1,6 @@
 # Three shared-code reuse candidates
 
-Base: 3f34d51dcfb39dd927275a48e8fe9ec11201bcf3. Native/RISC-V before binary and profile: /tmp/bald-riscv-wild-wins/records-pgo. Wasm before binary is rebuilt from that exact commit and retained profile in before-source / before-build; it uses the same standalone entry point as the maintained Wasm scorecard.
+Base: 8468389c244c2da82de28b30c9d94520c900f776. Native/RISC-V before binary and profile: /tmp/bald-riscv-wild-wins/records-pgo. Wasm before binary is rebuilt from that exact commit and retained profile in before-source / before-build; it uses the same standalone entry point as the maintained Wasm scorecard.
 
 - nul-test-draft: initial low-level reader dependency would have introduced a std dependency into the no_std crate. Replaced with a scanner callback while keeping the runtime-dispatched implementation in bald-input-name. New attribute test initially omitted the default stack alignment and mandatory RISC-V vendor requirement; corrected its expectations. Build stopped before performance measurement; draft patch and failed test logs retained.
 - nul-pgo: expose the existing bounded scanner through find_nul; let Wasm's existing NulStrings iterator use it; preserve the reader's no_std boundary and RISC-V attribute record termination checks. 120 unit tests pass. The 24-cell Wasm screen passes all byte/instruction guards: 12 clear time wins, 12 inconclusive, no losses versus the current baseline; maximum instruction ratio 0.986269. Six focused RISC-V cells pass guards and are time-inconclusive versus baseline.

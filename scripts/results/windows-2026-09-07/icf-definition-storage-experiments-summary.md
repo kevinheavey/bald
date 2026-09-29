@@ -1,7 +1,7 @@
 # Compact ICF definition storage: no promoted optimization
 
 Two smaller ICF definition-table representations were tested against
-`befa5f2399b7e83178110da6d47e88863ca6e0b9`. Neither established a reliable
+`fc975424064f5a519b86a2a1928d130f778d5743`. Neither established a reliable
 whole-link improvement, so the production linker implementation is unchanged.
 Only the new external-definition regression and this summary are retained.
 PGO remains deferred.

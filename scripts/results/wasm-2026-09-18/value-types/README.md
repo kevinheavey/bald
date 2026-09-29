@@ -1,6 +1,6 @@
 # Direct packed value-type codec
 
-Baseline: a2157081. Candidate adds bald-wasm-value-types (101 physical src lines)
+Baseline: 7b2ecd35. Candidate adds bald-wasm-value-types (101 physical src lines)
 and reexports its codec from bald-wasm-types. The old path parsed ValType via
 wasmparser, converted it via wasm-encoder into a temporary Vec, then reparsed the
 canonical reference encoding to obtain Bald's packed integer. The new path reads

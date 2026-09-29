@@ -1,6 +1,6 @@
 # Blender Windows link optimization — 2026-09-06
 
-Candidate `f6514330983f891bd857d25d347f15a63ee78e3d`, on `codex/windows-perf`.
+Candidate `b40b4b1098c3814d58552fca98d9370459cafed4`, on `codex/windows-perf`.
 
 Bald's median link time is **6.35% below ordinary RAD** on this Blender configuration. The paired 95% interval favors Bald. All 36 warmup and measured outputs passed validation.
 
@@ -11,9 +11,9 @@ Bald's median link time is **6.35% below ordinary RAD** on this Blender configur
 | RAD, large pages | 3.742223 s | 1.6141 | [1.0390, 2.0167] |
 | LLD | 3.364342 s | 1.4545 | [1.3929, 1.5315] |
 
-Paired ratios above 1 favor Bald. Intervals resample whole measured rounds. [Full sample and identity metadata](windows-blender-f6514330-summary.json) retains every sample, execution order, artifact hash and tool identity.
+Paired ratios above 1 favor Bald. Intervals resample whole measured rounds. [Full sample and identity metadata](windows-blender-b40b4b10-summary.json) retains every sample, execution order, artifact hash and tool identity.
 
-Bald's prior scored median was 3.168702 s at `42b8a14c`; the new median is 27.04% lower. That historical difference is not a contemporaneous paired comparison.
+Bald's prior scored median was 3.168702 s at `0d5e2163`; the new median is 27.04% lower. That historical difference is not a contemporaneous paired comparison.
 
 Timing variability remains: Bald's measured range was 2.196959–4.334607 s, versus 2.400727–2.486033 s for ordinary RAD. Every sample, including Bald's slowest run, is retained in the summaries. The arithmetic means were 2.542948 s for Bald and 2.451179 s for RAD; the measured median lead does not establish a tail-latency win.
 

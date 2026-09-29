@@ -1,7 +1,7 @@
 # Direct archive-provider indexing and large-link parser follow-ups
 
 This follows [validation and data sorting](wild-large-validation-layout.md).
-The source baseline is `432d9639`. Three additional changes are checked separately
+The source baseline is `d6351bdd`. Three additional changes are checked separately
 before the combined optimized comparison.
 
 ## Adjacent CODE relocation chunks
@@ -89,5 +89,5 @@ failures. No final benchmark inputs are added to the PGO training corpus.
 patches, audits and logs under `bald-wasm-adjacent-relocs.Ql0xpx`,
 `bald-wasm-dense-providers.1iJwou` and `bald-wasm-serial-validator.VfFBaK`;
 combined correctness logs are under `bald-wasm-large-pgo.k3tmTz`.
-Inputs remain the [ordinary](https://github.com/kevinheavey/bald/blob/715e18aaa8ceda45b9c44fb422f972f864b3ed17/scripts/results/wasm-2026-09-13/wild-inputs.tar.gz) and [large](https://github.com/kevinheavey/bald/blob/715e18aaa8ceda45b9c44fb422f972f864b3ed17/scripts/results/wasm-2026-09-13/wild-routing-inputs.tar.gz)
+Inputs remain the [ordinary](https://github.com/kevinheavey/bald/blob/f01900a060dbe18e276ce9aeecb3c88bb66ac09e/scripts/results/wasm-2026-09-13/wild-inputs.tar.gz) and [large](https://github.com/kevinheavey/bald/blob/f01900a060dbe18e276ce9aeecb3c88bb66ac09e/scripts/results/wasm-2026-09-13/wild-routing-inputs.tar.gz)
 corpora. The subsequent optimized comparison measures the complete final batch.

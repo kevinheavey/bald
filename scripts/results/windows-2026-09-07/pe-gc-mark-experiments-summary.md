@@ -1,6 +1,6 @@
 # Windows GC experiments: no promoted optimization
 
-Baseline: `41d322b9335e30cf5c46663f5c99a2c92747f24b`. PGO remains deferred.
+Baseline: `c70b549c9134142af1c874b2bca4ba3dd09c109c`. PGO remains deferred.
 
 Neither candidate established a consistent whole-link improvement. Both runtime
 changes were removed. Only the expanded concurrency regression and this compact

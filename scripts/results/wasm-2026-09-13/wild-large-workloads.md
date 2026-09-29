@@ -1,6 +1,6 @@
 # Large-workload optimization versus Wild
 
-The optimized build at `66f83de6` reduces the eight-worker large archive tail
+The optimized build at `8d0b8730` reduces the eight-worker large archive tail
 from 86.174 to 74.661 ms (13.4%) and the large single-object link from 102.838
 to 94.136 ms (8.5%). Wild remains faster at 31.384 and 55.697 ms. The changes
 close part of the gap; they do not establish large-workload leadership.
@@ -8,7 +8,7 @@ close part of the gap; they do not establish large-workload leadership.
 ## Source changes
 
 The baseline is the [previous optimized build](wild-frontier-comparison.md)
-at `1ca7ffcc`. This batch contains:
+at `2273ddbd`. This batch contains:
 
 - Borrow validation resources while workers run, then drop the owning handles
   on the caller, reducing contention on shared module state. Large explicit
@@ -69,10 +69,10 @@ unchanged 3% guard.
 
 ## Rejected overhead and timing confirmation
 
-The first combined PGO build at `815499e5` exceeded the guard on TLS, using
+The first combined PGO build at `e8958544` exceeded the guard on TLS, using
 3.51% more instructions than the baseline. After class sorting, a linear
 group scan reread every chunk's flags, even for homogeneous inputs. The
-boundary-search follow-up at `66f83de6` preserves the same total data order.
+boundary-search follow-up at `8d0b8730` preserves the same total data order.
 Its separate ordinary-release screen saves about 1% of TLS instructions and
 0.4–0.6% on the large controls, with mixed elapsed changes and identical hashes.
 Six focused TLS/BSS/alignment tests pass. The final PGO build reduces the
@@ -163,5 +163,5 @@ samples, audits, build/training identities, retained profiles, patches and logs.
 The scratch roots are `bald-wasm-large-pgo.k3tmTz` (before the boundary fix),
 `bald-wasm-class-boundaries.Fiwv39` (ordinary attribution), and
 `bald-wasm-large-final.Snplyr` (final). Raw sampled stacks and executables stay
-local. Inputs remain the [ordinary corpus](https://github.com/kevinheavey/bald/blob/715e18aaa8ceda45b9c44fb422f972f864b3ed17/scripts/results/wasm-2026-09-13/wild-inputs.tar.gz) and
-[large-code corpus](https://github.com/kevinheavey/bald/blob/715e18aaa8ceda45b9c44fb422f972f864b3ed17/scripts/results/wasm-2026-09-13/wild-routing-inputs.tar.gz).
+local. Inputs remain the [ordinary corpus](https://github.com/kevinheavey/bald/blob/f01900a060dbe18e276ce9aeecb3c88bb66ac09e/scripts/results/wasm-2026-09-13/wild-inputs.tar.gz) and
+[large-code corpus](https://github.com/kevinheavey/bald/blob/f01900a060dbe18e276ce9aeecb3c88bb66ac09e/scripts/results/wasm-2026-09-13/wild-routing-inputs.tar.gz).

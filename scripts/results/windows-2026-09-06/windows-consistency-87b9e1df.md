@@ -1,6 +1,6 @@
-# Windows consistency and application wins — 87b9e1df
+# Windows consistency and application wins — 9e9b739f
 
-Candidate `87b9e1dffd523c6a3cc0f270051eebeb75825747` on `codex/windows-perf`.
+Candidate `9e9b739f8230be9985d2062dd6d8783f30188f06` on `codex/windows-perf`.
 
 Bald leads ordinary RAD on both median and arithmetic mean for all three applications. All paired 95% intervals favor Bald. Blender and Clang still have occasional slower individual links.
 
@@ -21,7 +21,7 @@ Bald leads ordinary RAD on both median and arithmetic mean for all three applica
 | LLD application | RAD, large pages | 1.876814 s | 1.728397 s | 2.359684 s | 2.3202 | [1.1422, 2.8760] |
 | LLD application | LLD | 1.304595 s | 1.305173 s | 1.324945 s | 1.6318 | [1.6191, 1.6469] |
 
-Ratios above 1 favor Bald. [Blender and Clang metadata](windows-consistency-87b9e1df-blender-clang-summary.json) and [LLD metadata](windows-consistency-87b9e1df-lld-summary.json) retain every warmup and measured sample, standard deviations, tool/input hashes and audited artifact identities. No slow samples were dropped.
+Ratios above 1 favor Bald. [Blender and Clang metadata](windows-consistency-9e9b739f-blender-clang-summary.json) and [LLD metadata](windows-consistency-9e9b739f-lld-summary.json) retain every warmup and measured sample, standard deviations, tool/input hashes and audited artifact identities. No slow samples were dropped.
 
 - Blender: median 7.81% below ordinary RAD; arithmetic mean 3.91% below RAD. Bald range: 2.168759–2.982556 s.
 - Clang: median 10.06% below ordinary RAD; arithmetic mean 7.24% below RAD. Bald range: 1.275455–1.728720 s.
@@ -35,7 +35,7 @@ The [a090674d run](windows-consistency-a090674d.md) established Clang and LLD me
 
 Retained-output instrumentation localized the stall to successful large-page allocations: a 4.557 s Blender link accumulated 23.74 s of allocation latency across workers, while PDB writing stayed near 240 ms. The exact internal Windows kernel mechanism was not established. Serializing large-page requests worsened the affected link to 11.424 s; smaller nonpaged pages also stalled. Both experiments were discarded.
 
-The [397e022e single-call cutoff](windows-consistency-397e022e.md) reduced Blender variability and won on both median and mean, but it regressed Clang and LLD. Their otherwise fast links can contain isolated multi-millisecond allocation calls. That scored regression and every artifact remain retained.
+The [7ce642f0 single-call cutoff](windows-consistency-7ce642f0.md) reduced Blender variability and won on both median and mean, but it regressed Clang and LLD. Their otherwise fast links can contain isolated multi-millisecond allocation calls. That scored regression and every artifact remain retained.
 
 The final allocator uses a shared cumulative budget: it sums large-page allocation time across workers and backs off when that cost exceeds 64 ms plus 0.15 ms per acquired MiB. Successfully acquired memory remains valid; later requests use ordinary pages. This tolerates isolated delayed calls without repeatedly paying for sustained expensive allocations. The existing missing-privilege and resource-failure fallbacks remain. Timing preserves Windows address-collision errors, and the sparse arena still checks ownership before recycling.
 
@@ -45,23 +45,23 @@ The ICF optimization schedules whole equivalence classes only when a referenced 
 
 ## Method, validation and retention
 
-Each application ran eight measured rounds plus one warmup per linker, with position and predecessor balanced. Arms were Bald, RAD 0.9.28-alpha, RAD with large pages, and LLVM LLD 22.1.8. Both scored runs rebuilt clean commit 87b9e1df. `BALD_LARGE_PAGES` and `RAYON_NUM_THREADS` were unset in both runs, retaining automatic allocation and worker policies. All 108 outputs passed native execution and source/typed-value/stack debugger checks. Full PDB generation, GC/ICF and pinned input/tool identities were retained. The timer covers the complete linker process; building, hashing and validation are outside it.
+Each application ran eight measured rounds plus one warmup per linker, with position and predecessor balanced. Arms were Bald, RAD 0.9.28-alpha, RAD with large pages, and LLVM LLD 22.1.8. Both scored runs rebuilt clean commit 9e9b739f. `BALD_LARGE_PAGES` and `RAYON_NUM_THREADS` were unset in both runs, retaining automatic allocation and worker policies. All 108 outputs passed native execution and source/typed-value/stack debugger checks. Full PDB generation, GC/ICF and pinned input/tool identities were retained. The timer covers the complete linker process; building, hashing and validation are outside it.
 
 Blender and Clang wrote to D:. LLD wrote to C: because preserving all prior scored artifacts left insufficient space for another combined run on one volume. Every arm within an application used the same volume. Historical cross-volume changes must not be attributed solely to code.
 
-After reclaiming completed temporary diagnostic/test binaries, each final run re-read and independently rehashed all 510 retained a090674d artifacts (179,837,712,312 bytes) before its warmups to restore retained-file cache pressure. [Conditioning metadata](windows-consistency-87b9e1df-cache-conditioning.json) and the [exact helper](windows-consistency-cache-conditioning.py) record that step. No file was changed by conditioning. No extra native profiling or OS diagnostics ran during scored samples, and no security settings were changed.
+After reclaiming completed temporary diagnostic/test binaries, each final run re-read and independently rehashed all 510 retained a090674d artifacts (179,837,712,312 bytes) before its warmups to restore retained-file cache pressure. [Conditioning metadata](windows-consistency-9e9b739f-cache-conditioning.json) and the [exact helper](windows-consistency-cache-conditioning.py) record that step. No file was changed by conditioning. No extra native profiling or OS diagnostics ran during scored samples, and no security settings were changed.
 
 Windows Clippy with warnings denied, 13 allocator/section unit tests, six allocator tests with large pages disabled, 56 PE integration tests and 18 harness tests passed. The isolated backoff test checks live allocations across the switch to ordinary pages, resizing, zeroing, cross-thread recycling and foreign mappings. Native application/debugger probes also passed for SQLite, ripgrep, Godot, Clang and LLD. Linux Clippy, nine allocator/section unit tests, 55 PE integration tests, 18 harness tests, formatting and diff checks passed.
 
-All scored artifacts from every candidate remain on Windows, including the regressing 397e022e run. Completed temporary diagnostic/test binaries were independently rehashed and reclaimed after validation; their source overlays, logs, metadata, hashes and every timing remain. Reproducible development-build cache was also reclaimed. No workload binaries were exported.
+All scored artifacts from every candidate remain on Windows, including the regressing 7ce642f0 run. Completed temporary diagnostic/test binaries were independently rehashed and reclaimed after validation; their source overlays, logs, metadata, hashes and every timing remain. Reproducible development-build cache was also reclaimed. No workload binaries were exported.
 
 - Blender and Clang: `2026-09-06T21:51:48.594868+00:00` to `2026-09-06T22:05:46.742423+00:00`. Independent post-run audit matched all 198 artifacts (75,132,584,952 bytes) and 18,396 runtime-support paths. Output volume: D:.
 - LLD: `2026-09-06T22:08:26.253162+00:00` to `2026-09-06T22:12:22.503230+00:00`. Independent post-run audit matched all 72 artifacts (20,075,622,912 bytes) and 0 runtime-support paths. Output volume: C:.
 
 Native run directories:
 
-- `D:\bald-workloads\comparisons\consistency-budget-87b9e1df`
-- `C:\Users\Administrator\bald-results\consistency-budget-lld-87b9e1df`
+- `D:\bald-workloads\comparisons\consistency-budget-9e9b739f`
+- `C:\Users\Administrator\bald-results\consistency-budget-lld-9e9b739f`
 
 ```powershell
 uv run --python 3.13 scripts/bench-windows-apps.py --only blender clang --rounds 8 --output D:\bald-workloads\comparisons\<fresh-run>

@@ -1,6 +1,6 @@
 # Packed proof tags and larger magazines: focused results
 
-Both ordinary candidates compare against source `88d06faa`, using eight elapsed/instruction and two RSS samples per arm. All twelve rows preserve output hashes/runtime checks and pass sample/counter integrity and the 3% instruction guard. These frozen ordinary candidates have focused screening qualification only.
+Both ordinary candidates compare against source `7d03f326`, using eight elapsed/instruction and two RSS samples per arm. All twelve rows preserve output hashes/runtime checks and pass sample/counter integrity and the 3% instruction guard. These frozen ordinary candidates have focused screening qualification only.
 
 Packing the bounded integer proof's local and stack tags into bit fields preserves all 103 Wasm unit tests, including differential full-validator checks. It nevertheless slows all four parallel focused comparisons and is rejected.
 

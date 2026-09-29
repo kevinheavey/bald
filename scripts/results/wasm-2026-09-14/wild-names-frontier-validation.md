@@ -1,8 +1,8 @@
 # Name storage, archive frontiers and validator checks
 
-Three Wild gaps remain on optimized source `21f79294`: ripgrep at eight and
+Three Wild gaps remain on optimized source `77359a7e`: ripgrep at eight and
 automatic workers, and archive-tail automatic. These five ordinary experiments
-do not establish new Wild wins. Source `978634fb` selects two candidates for a
+do not establish new Wild wins. Source `e6c9521d` selects two candidates for a
 fresh optimized evaluation; that evaluation is pending.
 
 Every trial uses frozen ordinary source-21 baseline

@@ -1,6 +1,6 @@
 # Full Mold qualification: 84 of 84 cases won
 
-Bald at commit `31d85dd7`, the shipped PGO build (sha256 `a36ccd01...`),
+Bald at commit `3a52b183`, the shipped PGO build (sha256 `a36ccd01...`),
 against Mold 2.42.1 (`99d79c42`) on all 21 workloads of Mold's README
 benchmark, fresh and reused outputs, with and without fork: 84 cases, same
 host, runner and reference linker as the [morning run](../mold-qualification-2026-09-27/README.md).
@@ -21,14 +21,14 @@ file counts.
 
 ## What changed since the morning run
 
-- `b1cd9902` COMDAT discard masks without a serial regroup (Chrome debug
+- `f707dd72` COMDAT discard masks without a serial regroup (Chrome debug
   resolve about 90 ms faster).
-- `e1bf5404` no per-file `MADV_RANDOM` on large links' mapped inputs (warm
+- `e5bffe31` no per-file `MADV_RANDOM` on large links' mapped inputs (warm
   links up to 3.5% faster, cold-input links up to 5.5x).
-- `6e36200b` the PGO profile trains and is scored on Chrome arm64 release;
+- `f98b49db` the PGO profile trains and is scored on Chrome arm64 release;
   the AArch64 paths had been cold, and the old profile linked that case 6%
   slower than the new one.
-- `24ffb584` ICF folds applied to placements in parallel.
+- `40153fa2` ICF folds applied to placements in parallel.
 
 Chrome rows moved most: Chrome release x86-64 fresh no-fork 1.089 to 1.240,
 reused no-fork 1.057 to 1.150; Chrome debug arm64 reused no-fork 1.046 to

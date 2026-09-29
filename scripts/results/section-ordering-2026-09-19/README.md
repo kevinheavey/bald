@@ -7,7 +7,7 @@ gain did not generalize to these executable workloads.
 
 ## Method
 
-- Tested Bald `007b399426a436218e51c1ecc6a9d8075033e116`. Binary hash, source and
+- Tested Bald `9076e86e33db67d752e3acc5695220ec75a93d21`. Binary hash, source and
   object hashes, exact commands, samples and schedules are in the JSON files.
 - SQLite 3.50.4 CLI and Lua 5.4.8 CLI from existing local sources. No source
   changes. Clang 18, `-O3 -ffunction-sections -fdata-sections

@@ -18,7 +18,7 @@ build-time improvement is claimed.
 
 ## Measurements
 
-Bald base `eb0b7f3c`, rustc 1.97.1, release ThinLTO, one codegen unit, no PGO,
+Bald base `73869650`, rustc 1.97.1, release ThinLTO, one codegen unit, no PGO,
 on the same 96-logical-CPU EPYC 9454P host as the preceding experiment. The
 control is pristine upstream vendored at the same path as the fork. This
 separates algorithm changes from registry-to-path code-generation differences.

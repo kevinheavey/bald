@@ -1,6 +1,6 @@
 # Mold follow-up: relocation prefetch and merge hashing
 
-Base is main `84a8abd05a4d69ab66312aa05c0088b005f85845`.
+Base is main `491eab2aeac822d743a0986672dfd08626b4e8a8`.
 This campaign tests previously untried Mold techniques independently. Both screens are complete. All twelve comparisons are inconclusive; neither
 experimental runtime change is selected. Shipping source and PGO are unchanged.
 

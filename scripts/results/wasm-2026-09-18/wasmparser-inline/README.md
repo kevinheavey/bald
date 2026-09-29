@@ -20,7 +20,7 @@ These preserve all signatures, error handling, bounds checks, and features.
 was that inlining these small methods would remove call/return overhead and
 allow redundant checks to collapse across caller boundaries.
 
-Both binaries were built from Bald commit `ac3f87ac` with rustc 1.97.1, release
+Both binaries were built from Bald commit `e1dce3bf` with rustc 1.97.1, release
 ThinLTO and one codegen unit, without PGO. The control also uses an unmodified
 local copy of wasmparser at the **same path** as the candidate. This avoids
 conflating registry-to-path dependency changes with the patch. Only the two

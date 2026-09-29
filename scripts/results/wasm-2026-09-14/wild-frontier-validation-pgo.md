@@ -1,6 +1,6 @@
 # Optimized frontier and validator checkpoint
 
-Source `978634fb` passes the complete 56-row paired instruction guard and wins
+Source `e6c9521d` passes the complete 56-row paired instruction guard and wins
 50/54 supported primary Wild comparisons. An independent 16-sample check
 resolves the small primary archive-dense8 loss: Bald 9.917 ms versus Wild
 11.328 ms. The three earlier gaps remain unresolved:

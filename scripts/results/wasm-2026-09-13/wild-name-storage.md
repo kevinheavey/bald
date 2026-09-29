@@ -6,7 +6,7 @@ large code-heavy inputs.
 
 ## Changes
 
-The measured source includes `49ee10c5` through `de065b5f` and the borrowed
+The measured source includes `a113debb` through `2b6f8e11` and the borrowed
 debug/COMDAT-name change:
 
 - Avoid comparing a definition's signature with itself after resolution.
@@ -102,7 +102,7 @@ ordinary-release measurements and correctness record.
 include manifests, sample arrays, independent audit, build/training identities,
 the retained profile, logs and symbol-only cycle reports. Raw sampled stacks
 and executables remain local. Acceptance inputs are unchanged from the
-preceding [input bundle](https://github.com/kevinheavey/bald/blob/715e18aaa8ceda45b9c44fb422f972f864b3ed17/scripts/results/wasm-2026-09-13/wild-inputs.tar.gz) and
-[large-code bundle](https://github.com/kevinheavey/bald/blob/715e18aaa8ceda45b9c44fb422f972f864b3ed17/scripts/results/wasm-2026-09-13/wild-routing-inputs.tar.gz). Scratch manifest paths identify
+preceding [input bundle](https://github.com/kevinheavey/bald/blob/f01900a060dbe18e276ce9aeecb3c88bb66ac09e/scripts/results/wasm-2026-09-13/wild-inputs.tar.gz) and
+[large-code bundle](https://github.com/kevinheavey/bald/blob/f01900a060dbe18e276ce9aeecb3c88bb66ac09e/scripts/results/wasm-2026-09-13/wild-routing-inputs.tar.gz). Scratch manifest paths identify
 the original runs under `/tmp/bald-wasm-compact-pgo.O1DbzO` and
 `/tmp/bald-wasm-borrowed-metadata.pvdS0V`.

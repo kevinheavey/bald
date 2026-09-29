@@ -1,6 +1,6 @@
 # Wasm runtime profile — 2026-09-18
 
-Measured commit `120751bf` on an AMD EPYC 9454P (48 cores / 96 logical CPUs),
+Measured commit `64416443` on an AMD EPYC 9454P (48 cores / 96 logical CPUs),
 Linux x86-64, rustc 1.97.1. Binary: `cargo build --release --locked -p bald-wasm`,
 ThinLTO, one codegen unit, no PGO. This profiles the production Wasm engine via
 its standalone executable, excluding the unified CLI's dispatch.

@@ -6,7 +6,7 @@ Mold in the fixed 48-pair qualification.** Blender debug peak RSS falls by
 latency change in either direction. This is not a demonstrated speedup over
 current Bald. Earlier rejected variants and their failed results remain below.
 
-Base: main `22830566bfb7e5dc8a3eb987a9f39f0824401851`.
+Base: main `bd067ae1895f1d76e831ac5d8c7fc804fbf712c8`.
 
 Bald's large, duplicate-heavy merge route previously reserved tables using
 30% of input fragment occurrences. This badly overestimated distinct strings

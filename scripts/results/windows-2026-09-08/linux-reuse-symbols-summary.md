@@ -40,7 +40,7 @@ the original observations.
 Confirmation: `pairs/20260908-074344-625418/paired.json`. Small-app repeat:
 `pairs/20260908-075214-116693/paired.json`.
 
-Baseline runtime source: `e680eca0a5038b757989ce5dd5d7b71f9e5fd8a4`.
+Baseline runtime source: `35877c1713acfd69019bf810cf8fc29ef6c8ea43`.
 
 ## Parsed COMDAT name partitions — rejected
 

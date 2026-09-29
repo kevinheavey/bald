@@ -1,6 +1,6 @@
 # Revisit inconclusive optimizations as a factorial experiment
 
-Base: `9f51fb072bcc0b62515dd64149032067d727afef`. Three factors,
+Base: `bdedad25368974b19d95f60245ee1c37fe3d2fbc`. Three factors,
 eight plain release binaries, including all singles, pairs and the triple:
 
 - `a`: share immutable scans of repeated regular archive paths during one

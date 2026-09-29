@@ -3,7 +3,7 @@
 The subsequent [layout and decoding pass](application-layout-speed.md) measures
 the remaining merged-policy gap and adds further output-preserving improvements.
 
-Measured 2026-09-12 against `9caafcca`, using the production release profile.
+Measured 2026-09-12 against `d8ee1077`, using the production release profile.
 Final links of the same granular partial objects retire 1.2–5.7% fewer user-mode
 instructions. WASI Lua and zlib finish 1.6% and 2.5% faster. Emscripten timings
 change by less than 1%. All eight final outputs and all eight direct-link
@@ -84,7 +84,7 @@ limits. The same failure reproduces with the saved baseline. Use the installed
 Node 20.20 runtime explicitly for the existing integration harness.
 
 Retain the application capture directories referenced by the prior JSON
-reports, save a release binary from `9caafcca`, then build the candidate:
+reports, save a release binary from `d8ee1077`, then build the candidate:
 
 ```sh
 cargo build --release -p bald-wasm

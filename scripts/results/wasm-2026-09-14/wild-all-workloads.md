@@ -14,7 +14,7 @@ The accepted build improves 30/56 medians over the previous Bald build and is fa
 - Batch metadata scans across consecutive native archives in ordered groups sized by input bytes. Flush earlier metadata before later input, archive, stub, shared-library, or bitcode errors.
 - Reuse recorded provider IDs after full parsing validates a selected native member without COMDAT groups or wrapping. Other members retain ordinary definition processing; transient IDs are released after closure.
 
-Source commits: `bdba60f5`, `75087079`, `b8f63d5b`, `e0afc4a8`, and `70cd3a6d6faa00bcdda288cb70627325ae0b8007`.
+Source commits: `e9d46c2b`, `75087079`, `83d4fd00`, `e0afc4a8`, and `545f072c503843c096b94e0acee053212a9455f0`.
 
 ## Measurement contract
 
@@ -205,12 +205,12 @@ The [Reld capability check](../wasm-2026-09-13/reld-wasm-coverage.md) remains ap
 ## Frozen identities and records
 
 - Previous Bald source: `0a2736ea`; binary SHA-256: `d16da59a7f43f9b8ceaa81f7f7c2d57f01191222d8f6e3002ed7bcd712b82a11`.
-- Accepted source: `70cd3a6d6faa00bcdda288cb70627325ae0b8007`; binary SHA-256: `b074670e08c38b9d87fff8399456cf07b0a7198ade3bed6ecf18817fbbade0f7`.
+- Accepted source: `545f072c503843c096b94e0acee053212a9455f0`; binary SHA-256: `b074670e08c38b9d87fff8399456cf07b0a7198ade3bed6ecf18817fbbade0f7`.
 - Source/toolchain key: `6cbbf23df8a2c582d4bd6b9d3efb32103cb88bce675740414d030f98ea5e6c77`.
 - Retained profile SHA-256: `e550c72653116fbc945d862567c4f9e440608b17e91f124baeb00067bb82b9fb`.
 - retained 29747 unchanged function records; kept 17916 fresh records.
 - Wild source: `bfc64fd6da2812351e9b4047613cb2dbadcfa936`; LLD 22. The experiment keeps these existing comparator binaries pinned.
 
-The [measurement records](https://github.com/kevinheavey/bald/blob/715e18aaa8ceda45b9c44fb422f972f864b3ed17/scripts/results/wasm-2026-09-14/wild-all-workloads-records.tar.gz) include manifests, raw samples, audits, build/training identities, validation logs, diagnostic profiles as text, scripts, rejected patches, and retained profiles. Executables, raw perf stacks, and raw training counters are excluded. Inputs remain in the existing [normal](https://github.com/kevinheavey/bald/blob/715e18aaa8ceda45b9c44fb422f972f864b3ed17/scripts/results/wasm-2026-09-13/wild-inputs.tar.gz) and [large](https://github.com/kevinheavey/bald/blob/715e18aaa8ceda45b9c44fb422f972f864b3ed17/scripts/results/wasm-2026-09-13/wild-routing-inputs.tar.gz) corpus bundles.
+The [measurement records](https://github.com/kevinheavey/bald/blob/f01900a060dbe18e276ce9aeecb3c88bb66ac09e/scripts/results/wasm-2026-09-14/wild-all-workloads-records.tar.gz) include manifests, raw samples, audits, build/training identities, validation logs, diagnostic profiles as text, scripts, rejected patches, and retained profiles. Executables, raw perf stacks, and raw training counters are excluded. Inputs remain in the existing [normal](https://github.com/kevinheavey/bald/blob/f01900a060dbe18e276ce9aeecb3c88bb66ac09e/scripts/results/wasm-2026-09-13/wild-inputs.tar.gz) and [large](https://github.com/kevinheavey/bald/blob/f01900a060dbe18e276ce9aeecb3c88bb66ac09e/scripts/results/wasm-2026-09-13/wild-routing-inputs.tar.gz) corpus bundles.
 
 Record archive SHA-256: `4e7007e72cae3e3ea46e5158af02387fbc09d508b743b70baa33eb9c15a5bbbf`.

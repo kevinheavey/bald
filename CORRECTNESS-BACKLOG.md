@@ -57,5 +57,5 @@ cargo build --release -p bald
 scripts/audit-dso-compat.py --keep --all
 ```
 
-The original findings are in Git at `ae14da40:CORRECTNESS-BACKLOG.md`; the
+The original findings are in Git at `332dbae3:CORRECTNESS-BACKLOG.md`; the
 runner regenerates diagnostics and fixtures.

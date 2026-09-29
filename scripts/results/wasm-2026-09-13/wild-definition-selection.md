@@ -21,7 +21,7 @@ claim a speedup for conflicting-signature workloads.
 
 ## Ordinary-release attribution
 
-Baseline is `1744bf9a`, before this change. Both binaries use the same ordinary
+Baseline is `10248f6e`, before this change. Both binaries use the same ordinary
 release profile, without Rust PGO. Eight-worker medians, milliseconds:
 
 | Workload | Before | After | Instruction change |
@@ -53,7 +53,7 @@ overlap timing. The independent audit verifies sample counts, recomputes
 medians, checks counter coverage and compares output hashes.
 
 The preceding report's optimized Bald/Wild/LLD comparison remains tied to
-`1744bf9a`. This follow-up is a source-change attribution screen; it does not
+`10248f6e`. This follow-up is a source-change attribution screen; it does not
 relabel that earlier optimized executable or establish comprehensive leadership.
 
 ## Records
@@ -65,5 +65,5 @@ with zero failures. The focused signature/diagnostic tests also pass.
 [Raw measurements and checks](wild-definition-selection-records.tar.gz)
 retain manifests, samples, logs, the patch and audit under the original scratch
 directory name `bald-wasm-fused-definitions.I2cx4K`. Acceptance inputs are the
-unchanged [ordinary corpus](https://github.com/kevinheavey/bald/blob/715e18aaa8ceda45b9c44fb422f972f864b3ed17/scripts/results/wasm-2026-09-13/wild-inputs.tar.gz) and
-[large-code corpus](https://github.com/kevinheavey/bald/blob/715e18aaa8ceda45b9c44fb422f972f864b3ed17/scripts/results/wasm-2026-09-13/wild-routing-inputs.tar.gz).
+unchanged [ordinary corpus](https://github.com/kevinheavey/bald/blob/f01900a060dbe18e276ce9aeecb3c88bb66ac09e/scripts/results/wasm-2026-09-13/wild-inputs.tar.gz) and
+[large-code corpus](https://github.com/kevinheavey/bald/blob/f01900a060dbe18e276ce9aeecb3c88bb66ac09e/scripts/results/wasm-2026-09-13/wild-routing-inputs.tar.gz).

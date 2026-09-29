@@ -1,6 +1,6 @@
 # Remaining article losses and corpus coverage
 
-Measured September 20, 2026 after shipping `8308416f`. The qualified worker-policy/PGO changes were committed and pushed before this investigation. No additional linker optimization is claimed here.
+Measured September 20, 2026 after shipping `41b33e06`. The qualified worker-policy/PGO changes were committed and pushed before this investigation. No additional linker optimization is claimed here.
 
 ## Matched comparisons
 

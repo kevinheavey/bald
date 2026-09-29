@@ -1,7 +1,7 @@
 # Windows optimization checkpoint — 2026-09-06
 
 This earlier implementation checkpoint is superseded by the
-[completed counterbalanced comparison](windows-applications-875e7bcc.md).
+[completed counterbalanced comparison](windows-applications-d6ba0d76.md).
 The current result confirms wins against ordinary RAD on Godot, ripgrep and
 SQLite. The diagnostic measurements below remain historical observations.
 

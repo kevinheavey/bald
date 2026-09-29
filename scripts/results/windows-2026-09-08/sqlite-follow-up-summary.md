@@ -87,7 +87,7 @@ comparison accounts for CRLF line endings.
 
 ## Decision
 
-Retain `7748af37`'s linker implementation. The earlier note's description of SQLite
+Retain `0795b0f1`'s linker implementation. The earlier note's description of SQLite
 as an established optimization tradeoff was too strong. The observed slowdown was
 concentrated in startup and outer process timing, and a controlled rerun did not
 establish a stable regression. A small steady cost and the exact Windows cause of

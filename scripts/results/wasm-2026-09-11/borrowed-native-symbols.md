@@ -13,7 +13,7 @@ copy-on-write renaming without changing the input, and malformed UTF-8 rejection
 The integration suite includes wrapping, signature-mismatch stubs, partial
 linking, malformed inputs and the two-worker validation pipeline.
 
-An eight-pair plain-release screen against `f50c8545`, using the same LLVM
+An eight-pair plain-release screen against `fb591338`, using the same LLVM
 backend and two/four workers, preserves all six output hashes and every cache
 object hash/mtime. Instructions fall modestly, by about 40–120K per link.
 Latency is mixed at four workers (C++ 42.308 → 41.965 ms, JSON32 51.795 →

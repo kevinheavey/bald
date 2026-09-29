@@ -1,8 +1,8 @@
 # Per-block CPU warm-up: not adopted
 
-Measured 2026-09-12 after `50ef1a48`. Warming both worker cores once per block
+Measured 2026-09-12 after `51d7bd04`. Warming both worker cores once per block
 did not usefully improve A/A precision. The experimental option is preserved
-in `experiment/bench-block-warmup` (`e261e8f6`), not merged into production.
+in `experiment/bench-block-warmup` (`1aa24bf2`), not merged into production.
 Neither the linker nor the production benchmark protocol changes.
 
 ## Fixed comparison

@@ -1,6 +1,6 @@
-# Captured-corpus qualification of 31d85dd7 (2026-09-27)
+# Captured-corpus qualification of 3a52b183 (2026-09-27)
 
-The shipped PGO build of `31d85dd7` (sha256 `a36ccd01...`) on all 144
+The shipped PGO build of `3a52b183` (sha256 `a36ccd01...`) on all 144
 captured application links, ext4 outputs, default fork mode, against the
 frozen Mold and Wild builds of 09-19; same protocol as the
 [09-20 ext4 qualification](../ext4-qualification-2026-09-20/README.md):
@@ -11,7 +11,7 @@ comparable row whose interval does not establish a Bald win.
 
 144/144 candidate links validated, including all nine full-LTO links. All
 135 non-LTO outputs are byte-identical to the same morning's build
-(`b1ce8b48`, sha256 `73415f6a...`), so the day's changes (COMDAT masks,
+(`8045f8de`, sha256 `73415f6a...`), so the day's changes (COMDAT masks,
 MADV_RANDOM removal, gigabyte prefault width, parallel ICF folds, the
 Chrome arm64 PGO profile) changed no non-LTO output.
 

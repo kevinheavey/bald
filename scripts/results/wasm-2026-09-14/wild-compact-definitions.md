@@ -2,7 +2,7 @@
 
 The candidate moves the first selected spelling into the existing name interner and stores only `Option<Ref>` in each retained definition slot. It preserves key-address identity, owned-to-borrowed spelling transitions, duplicate winner fallback, sparse holes, cloning and later entry mutation, and the full reference-coordinate domain. Its 96 Wasm units, 185 integration tests (9 skipped), both 46-case GC suites and all 2,694 malformed cases pass.
 
-All 50 ordinary before/after rows preserve output hashes/runtime contracts and pass sample/counter integrity and the instruction guard (maximum ratio 1.0135492941). The frozen comparator is ordinary source `1e5af215`. Timing remains mixed:
+All 50 ordinary before/after rows preserve output hashes/runtime contracts and pass sample/counter integrity and the instruction guard (maximum ratio 1.0135492941). The frozen comparator is ordinary source `ca44cd45`. Timing remains mixed:
 
 | Case / workers | Before ms | After ms |
 | --- | --- | --- |

@@ -1,6 +1,6 @@
 # Windows performance experiments: no promoted optimization
 
-Three candidates were screened against the Rust implementation at `b89180c3`.
+Three candidates were screened against the Rust implementation at `4f916ecb`.
 None established an improvement in complete native application link time, so
 the production linker implementation is unchanged. The new regression test
 checks that an archive member selected through an alias still diagnoses a

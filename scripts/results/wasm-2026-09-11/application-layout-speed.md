@@ -4,7 +4,7 @@ Follow-up: [bounded parallel validation](application-validation-speed.md) remove
 the evident final wall-time gap on this application set, with a small additional
 instruction cost and documented small-workload regressions.
 
-Measured 2026-09-12 against `8d16ba2d`. Final links of identical granular partial
+Measured 2026-09-12 against `b1475601`. Final links of identical granular partial
 objects retire 1.5–6.3% fewer user-mode instructions. JSON and Lua final times
 improve by 0.6–1.0%, and WASI final times improve by 1.8–2.2%. Small Emscripten
 zlib timing changes are inconclusive. All final and direct outputs are
@@ -105,7 +105,7 @@ Partial and final stages are measured separately.
 | WASI zlib32 | -0.75% | -4.42% |
 
 An [initial same-binary comparison](application-layout-policy-before.json) at
-`8d16ba2d` (31 timing and five counter samples) measured final instruction
+`b1475601` (31 timing and five counter samples) measured final instruction
 penalties of 4.50%/4.44% for Emscripten Lua32/64 and 3.00%/2.85% for zlib32/64.
 The penalty is smaller, but remains. Combined partial-plus-final instructions
 are now below the merged baseline in every case in the full policy comparison;
@@ -115,7 +115,7 @@ whole-build timing claim is made.
 
 ## Validation and reproduction
 
-Save a production release binary from `8d16ba2d`, retain the capture directories
+Save a production release binary from `b1475601`, retain the capture directories
 referenced by the previous JSON reports, then run:
 
 ```sh

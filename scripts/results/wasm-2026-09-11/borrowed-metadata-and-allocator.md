@@ -1,6 +1,6 @@
 # Borrowed metadata and the existing allocator (2026-09-12)
 
-Follow-up to [runtime hints](rust-pgo-and-runtime-hints.md). `f50c9ed8` borrows
+Follow-up to [runtime hints](rust-pgo-and-runtime-hints.md). `f04df5e8` borrows
 metadata symbol names when a callback's entire string lies inside the retained
 input slice. It reconstructs the view from that original Rust slice, retaining
 its provenance and lifetime; temporary/upgraded strings are copied. No new

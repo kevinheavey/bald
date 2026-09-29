@@ -6,10 +6,10 @@ from datetime import datetime,timezone
 from pathlib import Path
 sys.path.insert(0,r'C:\src\bald-perf\scripts')
 import windows_app_common as c
-root=Path(r'D:\bald-workloads\comparisons\full-suite-92bbb94d')
+root=Path(r'D:\bald-workloads\comparisons\full-suite-75b41bdb')
 raw=(root/'comparison.json').read_bytes();report=json.loads(raw)
 assert report['complete'] and not report['dirty'] and not report['diagnostic']
-assert report['head']=='92bbb94dd0c6eb6818d083f8b307c15b0703977f'
+assert report['head']=='75b41bdbc9a29f1cf373300bbb37feb287960dce'
 out=Path.home()/'archive-cache-storage-compression.json'
 assert not out.exists()
 audit=dict(schema='bald.retained-artifact-compression.v1',source_report_sha256=hashlib.sha256(raw).hexdigest(),script_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),started_utc=datetime.now(timezone.utc).isoformat(),method='NTFS compact /C /I /Q on explicitly named historical scored files only. SHA-256 and length checked before and after. No directory compression inheritance, no content deletion.',free_before=shutil.disk_usage(root).free,files=[],complete=False)

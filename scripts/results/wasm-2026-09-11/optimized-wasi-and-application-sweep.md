@@ -7,7 +7,7 @@ passing their execution checks. These historical timings are not sufficient
 evidence of equivalent work on affected cases. See
 [the corrected export audit and screen](conditional-exports-and-name-buffers.md).
 
-This screen uses commit `4407ce45` with a fresh Rust profile and separately
+This screen uses commit `a27c1563` with a fresh Rust profile and separately
 optimized Emscripten/WASI LLVM backends. It does **not** use the subsequent heap
 policy or concurrent-metadata prototype. Binaries are immutable scratch packages;
 the repository-wide default Rust profile is unchanged.

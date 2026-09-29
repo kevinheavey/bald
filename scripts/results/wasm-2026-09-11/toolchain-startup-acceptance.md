@@ -1,6 +1,6 @@
 # Real-toolchain startup acceptance
 
-Tested the proposal-cleanup baseline (`cf4ff72b`) and the imported-BSS/local-GOT
+Tested the proposal-cleanup baseline (`20c9a31f`) and the imported-BSS/local-GOT
 startup fix accompanying this report. No proposal extensions or feature switches
 were added.
 

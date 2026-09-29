@@ -1,6 +1,6 @@
 # Partitioned data sorting and validated debug-index reuse
 
-Two ordinary candidates were tested separately against frozen source `1e5af215`. The debug-index candidate passes 97 Wasm units; partitioned sorting passes 98. Both pass 185 integration tests (9 skipped), 46 wasm32 GC tests, 46 memory64 GC tests, 2,694 malformed cases and all 50 paired hash/runtime and sample/counter checks. Maximum instruction ratios are 1.0008057189 and 1.0004805399, with no guard failures.
+Two ordinary candidates were tested separately against frozen source `ca44cd45`. The debug-index candidate passes 97 Wasm units; partitioned sorting passes 98. Both pass 185 integration tests (9 skipped), 46 wasm32 GC tests, 46 memory64 GC tests, 2,694 malformed cases and all 50 paired hash/runtime and sample/counter checks. Maximum instruction ratios are 1.0008057189 and 1.0004805399, with no guard failures.
 
 The debug proof keeps four previously validated indices, one for each accepted relocation kind. It reuses a check only against the same immutable symbol table and still checks field decoding, layout, overlap, bounds and trailing bytes. A u64 sentinel preserves every ULEB32 index on both host widths. Differential object tests and new focused tests cover kind changes, invalid indices, truncation, overlap, overflow and trailing data. A diagnostic over all captured native archive members (including unselected members) found 733,305 of 821,746 ripgrep debug relocations repeat the previous index for their kind. That count motivates the cache; it is not acceptance timing.
 
