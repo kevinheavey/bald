@@ -1,6 +1,6 @@
 # Full Mold qualification: 83 wins and 1 inconclusive of 84
 
-Bald at commit `8045f8de`, the shipped PGO build (`scripts/build-pgo.sh`,
+Bald at commit `a2b67b64`, the shipped PGO build (`scripts/build-pgo.sh`,
 sha256 `73415f6a...`), against Mold 2.42.1 (`99d79c42`) on all 21 workloads
 of Mold's README benchmark, in fresh and reused output modes, with and
 without fork: 84 cases. `--require-wins` fails on one case.
@@ -22,15 +22,15 @@ per-arm file counts.
 
 ## What changed since 09-24
 
-The 09-24 run measured a plain release build of `9684c468`. Since then,
-chromium-arm64 debug stopped linking at all (fixed in `154e93ae`) and
-gigabyte fresh outputs prefault with eight workers (`9cddd3c4`).
+The 09-24 run measured a plain release build of `1d8d9843`. Since then,
+chromium-arm64 debug stopped linking at all (fixed in `d900f8ea`) and
+gigabyte fresh outputs prefault with eight workers (`2993443e`).
 
 The Chrome release rows lost 5-9% relative to Mold. That loss is the PGO
 profile, not the code: on chrome-release-x86_64 reused, 12 paired rounds give
-plain `9684c468` 0.650 s, plain `8045f8de` 0.652 s (1.000) and PGO
-`8045f8de` 0.675 s (1.051). Across other workloads the PGO build is mixed
-against plain `8045f8de` (8 paired rounds each):
+plain `1d8d9843` 0.650 s, plain `a2b67b64` 0.652 s (1.000) and PGO
+`a2b67b64` 0.675 s (1.051). Across other workloads the PGO build is mixed
+against plain `a2b67b64` (8 paired rounds each):
 
 | Workload | PGO/plain |
 |---|---:|
