@@ -1,6 +1,6 @@
 # Focused archive ordering and medium allocation trials
 
-Both ordinary-build trials compare against source `3a93d467`, with eight elapsed/instruction samples and two RSS samples per arm. All twelve rows preserve hashes/runtime checks and pass sample/counter integrity and the 3% instruction guard. Each candidate passes 101 Wasm unit tests. These are focused screening results; neither frozen ordinary candidate has full integration or matrix qualification.
+Both ordinary-build trials compare against source `224d9d28`, with eight elapsed/instruction samples and two RSS samples per arm. All twelve rows preserve hashes/runtime checks and pass sample/counter integrity and the 3% instruction guard. Each candidate passes 101 Wasm unit tests. These are focused screening results; neither frozen ordinary candidate has full integration or matrix qualification.
 
 Preserving the earliest archive providers for the first worker wave, then scheduling the remaining speculative parses by descending size, regresses both parallel tail comparisons. This scheduling change is rejected.
 

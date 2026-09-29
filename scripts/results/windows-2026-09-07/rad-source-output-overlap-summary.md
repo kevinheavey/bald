@@ -31,7 +31,7 @@ The original in-memory and PDB-only writer APIs remain available.
 
 ## Final bounded-candidate confirmation
 
-Baseline is `4728c3dc`. The final tool adds only the 256 MiB cutoff to the
+Baseline is `72b69d47`. The final tool adds only the 256 MiB cutoff to the
 fresh-output implementation. One warmup pair and four AB/BA pairs per app
 use the same native harness and all-sample reporting described below.
 
@@ -50,7 +50,7 @@ RAD score or large margin is claimed.
 
 ## Moderate-image comparisons before adding the size cutoff
 
-Baseline is `4728c3dc`. Each application/condition has one warmup pair and
+Baseline is `72b69d47`. Each application/condition has one warmup pair and
 four measured AB/BA pairs. Full-process elapsed time includes output completion;
 builds, hashes, quiet-host checks and validation are outside the timer. Inputs,
 source inventory and immutable tool identities are checked. These are Bald-only

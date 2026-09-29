@@ -183,7 +183,7 @@ instruction counters run 100% of their enabled time.
 - [Raw records and recipes](wild-records.tar.gz): all three completed campaigns,
   initial compatibility preflight, independent audit, preparation/capture
   scripts, build/test logs and upstream notices.
-- [Captured inputs](https://github.com/kevinheavey/bald/blob/f01900a060dbe18e276ce9aeecb3c88bb66ac09e/scripts/results/wasm-2026-09-13/wild-inputs.tar.gz): 443 object/archive/source/checker files,
+- [Captured inputs](https://github.com/kevinheavey/bald/blob/a785bf7d3112000fecccceb79a2ab2ba9b111aa9/scripts/results/wasm-2026-09-13/wild-inputs.tar.gz): 443 object/archive/source/checker files,
   147,106,127 bytes before compression. Keep the accompanying notices from the
   records bundle. Linker/compiler/Node binaries are identified by hashes and
   versions, not redistributed in this input bundle.

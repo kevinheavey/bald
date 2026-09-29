@@ -159,8 +159,8 @@ cases and WASI. WASI runtime checks pass in both Node and Wasmtime.
 
 ## Reproduction and artifacts
 
-Code: caller participation `5bb07644`; GUID reuse `6d7e0334`;
-SDK checkout-isolation fix `ad8252b6`.
+Code: caller participation `86491b17`; GUID reuse `04cb4fe1`;
+SDK checkout-isolation fix `3d7f386d`.
 The matched Rust source key/profile and LLVM patch/profile hashes are in the
 [caller](caller-participation.md) and [GUID](llvm-guid-reuse.md) reports and their
 archives. Build the documented optimized configuration; ordinary Cargo release

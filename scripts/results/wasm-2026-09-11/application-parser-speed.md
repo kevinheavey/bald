@@ -3,7 +3,7 @@
 Subsequent [final-link optimizations](application-final-speed.md) reduce
 string-lookup and segment-name allocation costs while preserving these outputs.
 
-Measured 2026-09-12 with the parser changes on top of `a95daef1`, using
+Measured 2026-09-12 with the parser changes on top of `68f8d3e7`, using
 the production release profile. Direct links improve by 1.1–2.4% in elapsed
 time and 1.7–4.2% in user-mode instructions across all eight applications.
 Every same-policy partial and final output is byte-identical to the baseline,
@@ -75,7 +75,7 @@ about LTO, cold caches, other thread counts, or universal zero regression.
 
 ## Reproduction
 
-Keep a production baseline binary from `a95daef1`, then build the candidate
+Keep a production baseline binary from `68f8d3e7`, then build the candidate
 with `cargo build --release -p bald-wasm`. Reuse the acceptance directory
 described in the size report and choose unused scratch directories:
 

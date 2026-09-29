@@ -3,7 +3,7 @@
 Output-page preparation, physical-core scheduling and a persistent parsed-COFF
 cache were prototyped and screened separately. None justified a production
 change, so the prototypes were removed and the scheduling policy kept unchanged.
-The linker remains at the implementation published in `4ada218d`. These are not
+The linker remains at the implementation published in `29058875`. These are not
 updated RAD scores.
 
 ## Output-page preparation

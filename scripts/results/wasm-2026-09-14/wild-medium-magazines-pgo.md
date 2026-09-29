@@ -1,6 +1,6 @@
 # Medium magazines close the archive-tail gaps
 
-Source `7d03f326` extends Linux's explicitly enabled huge-page magazine routing to allocations below 512 KiB. The optimized binary is `b289ace9d12148d0968c6c9b47d0d4ac1802fcb9aec2a3365a5158829dea09ce`. Fixed-corpus training retains 29,501 unchanged function records plus 18,553 fresh records; acceptance workloads remain held out.
+Source `e2416fd3` extends Linux's explicitly enabled huge-page magazine routing to allocations below 512 KiB. The optimized binary is `b289ace9d12148d0968c6c9b47d0d4ac1802fcb9aec2a3365a5158829dea09ce`. Fixed-corpus training retains 29,501 unchanged function records plus 18,553 fresh records; acceptance workloads remain held out.
 
 All four allocator, 101 Wasm and 18 archive unit tests pass, together with 185 integration tests (9 skipped), both 46-case GC suites, 2,694 malformed cases and prepared-publication checks. All 56 paired before/after rows preserve hashes/runtime checks and pass sample/counter integrity and the 3% instruction guard; the maximum instruction ratio is 1.0052195985. The before arm is the previous best optimized binary, `f3efe65e…`.
 

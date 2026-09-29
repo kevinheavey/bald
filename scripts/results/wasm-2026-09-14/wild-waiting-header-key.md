@@ -1,6 +1,6 @@
 # Cooperative waiting, small headers and exact suffix keys
 
-Three ordinary candidates were measured separately against frozen source `ca44cd45`. All pass the full 185-case integration suite (9 skipped), both 46-case GC suites, all 2,694 malformed cases, and all 50 paired output/hash/runtime and sample/counter checks. The wider waiting and header candidates pass 96 Wasm units; the exact suffix key passes 97. All instruction guards pass.
+Three ordinary candidates were measured separately against frozen source `db642a10`. All pass the full 185-case integration suite (9 skipped), both 46-case GC suites, all 2,694 malformed cases, and all 50 paired output/hash/runtime and sample/counter checks. The wider waiting and header candidates pass 96 Wasm units; the exact suffix key passes 97. All instruction guards pass.
 
 The wider waiting candidate lets the process caller execute queued archive parses at every pool width. Its expanded capacity-16 test initially retained an expected-capacity-2 assertion; jobs completed, and the assertion was corrected without an implementation change. The original red log remains archived. The header candidate returns the canonical one-byte form directly for function sizes below 128. The exact suffix key stores suffix length in unused bits, resolving trailing-NUL aliases numerically and enabling ordinary tuple sorting without full string comparisons.
 

@@ -23,13 +23,13 @@ The preserved August Bald and August Wild also flip their ranking on these two a
 
 ### A concrete new Bald cost: branch-chain optimization
 
-`7089be8c` (2026-09-18) enabled branch-to-branch optimization by default. Its implementation scanned executable relocations serially after layout. In a same-binary ablation on cargo-udeps, disabling that pass changes the median from **173.5 to 143.2 ms**; current Wild takes **142.4 ms**, and optimized Bald **134.6 ms**. The paired disabled/enabled ratio is **0.863**, bootstrap 95% interval **[0.703, 0.903]** over five diagnostic rounds. This measures a newly added optimization’s link-time cost, not a correctness-preserving flag recommendation: disabling it changes emitted code. The shipped fix parallelizes collection and keeps the optimization enabled.
+`fb0838a7` (2026-09-18) enabled branch-to-branch optimization by default. Its implementation scanned executable relocations serially after layout. In a same-binary ablation on cargo-udeps, disabling that pass changes the median from **173.5 to 143.2 ms**; current Wild takes **142.4 ms**, and optimized Bald **134.6 ms**. The paired disabled/enabled ratio is **0.863**, bootstrap 95% interval **[0.703, 0.903]** over five diagnostic rounds. This measures a newly added optimization’s link-time cost, not a correctness-preserving flag recommendation: disabling it changes emitted code. The shipped fix parallelizes collection and keeps the optimization enabled.
 
 Merge-fragment GC, another pass optimized recently, entered in `13ece724` (2026-08-20), after the older all-win report. That establishes added work, but this investigation did not bisect its individual wall-time effect. Archive task sizing, merge-root collection/marking, and output mapping improvements address real costs; their success alone does not prove each cost was a recent regression.
 
 ### Bald and Wild did not suffer a blanket ranking reversal from version changes
 
-Five measured rounds per arm on the eight recent losses, identical current inputs and fresh tmpfs output. August Bald is source-matched round 372, commit `104c3874`, verified against its historical SHA-256. September Bald is `f01900a0`, before our fixes. Older Wild is the preserved August-12 PGO binary, commit `5a9a8a1f`; the September-16 PGO build was measured too and remains in raw data. Times are separate medians, not a new significance classification.
+Five measured rounds per arm on the eight recent losses, identical current inputs and fresh tmpfs output. August Bald is source-matched round 372, commit `104c3874`, verified against its historical SHA-256. September Bald is `a785bf7d`, before our fixes. Older Wild is the preserved August-12 PGO binary, commit `5a9a8a1f`; the September-16 PGO build was measured too and remains in raw data. Times are separate medians, not a new significance classification.
 
 | Application | Bald Aug 25 ms | Bald pre-fix Sep 19 ms | Bald now ms | Wild Aug 12 ms | Wild now ms |
 |---|---:|---:|---:|---:|---:|

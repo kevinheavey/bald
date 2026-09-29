@@ -6,7 +6,7 @@ feature can retain the former without the latter. The first implementation
 fails its fixed screen. The specialized-loop variant also fails its focused
 gate; neither is selected for production.
 
-Base worktree: `6c70a726a13046a788c3185c761240904feab3ca`.
+Base worktree: `e235e78941073d2373b75f224188062a5d2335b5`.
 
 ## Candidate policy and limits
 

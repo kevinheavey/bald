@@ -1,6 +1,6 @@
 # Windows COMDAT and ICF experiments
 
-Baseline: `31cf914506faacb9fe92aeb0b7bbb495a6f16a20`.
+Baseline: `7b188d49f0e5a7a49e2bf1c56c18f3cb996132c8`.
 
 ## Delayed ICF dependency graph
 

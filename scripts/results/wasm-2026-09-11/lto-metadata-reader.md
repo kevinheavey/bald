@@ -1,8 +1,8 @@
 # Wasm LTO metadata reader (2026-09-12)
 
-Changes: `cd20d49e` preserves the pinned LLVM revision when building from a
-tarball; `92bda70e` adds a small adapter to LLVM's existing IR symbol-table reader.
-Baseline Rust executable: `3094dea5`. This follows the
+Changes: `6cf149f7` preserves the pinned LLVM revision when building from a
+tarball; `36e772b8` adds a small adapter to LLVM's existing IR symbol-table reader.
+Baseline Rust executable: `26a7fd34`. This follows the
 [incremental extraction change](lto-extraction-state.md).
 
 ## Outcome

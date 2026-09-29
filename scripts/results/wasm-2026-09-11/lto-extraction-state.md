@@ -14,7 +14,7 @@ do not extract members. Wrapping and ordered member selection are unchanged.
 
 ## Measured result
 
-Baseline is `23dff4ed`, including the CLI fix. Locked release builds, unchanged
+Baseline is `3cc53c7d`, including the CLI fix. Locked release builds, unchanged
 LLVM 22 backend, CPUs 24–25, two linker/worker threads, warm input files and fresh
 outputs. Instructions, elapsed time and RSS are separate runs, with alternating
 arm order. Six samples per metric for captured C++; three for retirement and

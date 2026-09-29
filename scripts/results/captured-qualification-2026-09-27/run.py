@@ -1,5 +1,5 @@
-"""09-27 captured-corpus qualification of b9cecdf4: correctness replay against
-that morning's a2b67b64, 12-pair primary, 30-pair confirmation, ext4."""
+"""09-27 captured-corpus qualification of a86fd2f8: correctness replay against
+that morning's 009aa7e7, 12-pair primary, 30-pair confirmation, ext4."""
 import gzip
 import hashlib
 import json
@@ -46,8 +46,8 @@ def main():
                 'binaries': {name: {'path': str(path), 'sha256': sha(path)} for name, path in binaries.items()},
                 'filesystem': 'ext4', 'output_root': str(WORK),
                 'free_bytes_start': stat.f_bfree * stat.f_frsize, 'available_bytes_start': stat.f_bavail * stat.f_frsize,
-                'baseline': {'path': str(BASELINE / 'ld'), 'sha256': sha(BASELINE / 'ld'), 'commit': 'a2b67b64'},
-                'candidate_commit': 'b9cecdf4',
+                'baseline': {'path': str(BASELINE / 'ld'), 'sha256': sha(BASELINE / 'ld'), 'commit': '009aa7e7'},
+                'candidate_commit': 'a86fd2f8',
                 'primary_pairs': 12, 'confirmation_pairs': 30,
                 'confirmation_selection': 'All comparable primary rows whose 95% interval does not establish a Bald win; select by project, including siblings.',
                 'contract_audits': str(PRIOR / 'export-audit-with-mold.json.gz'),

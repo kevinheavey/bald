@@ -1,6 +1,6 @@
 # Rust application acceptance
 
-Baseline `042583c1` passes the unmodified pulldown-cmark 0.13.4 CLI on
+Baseline `82e84b07` passes the unmodified pulldown-cmark 0.13.4 CLI on
 wasm32-wasip1. This extends the earlier small Rust allocator/stdout fixtures to
 a complete Cargo application with checksum-pinned source and its upstream
 `Cargo.lock`, built with `--locked`.

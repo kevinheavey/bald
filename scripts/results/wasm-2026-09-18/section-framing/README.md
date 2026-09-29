@@ -1,6 +1,6 @@
 # Core-module framing replacement
 
-Baseline: d96be9f6 (production behavior from fb93af88). Candidate adds
+Baseline: a8415ec5 (production behavior from fb93af88). Candidate adds
 bald-wasm-sections and routes lazy archive scans and shared-library framing
 through it. The new crate has 155 physical src lines, reusing the existing
 bald-wasm-binary reader. It replaces the general Parser/Payload path covered by

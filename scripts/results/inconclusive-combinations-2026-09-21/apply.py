@@ -1,7 +1,7 @@
 """Reconstruct source variants against the recorded base; run from repo root."""
 from pathlib import Path
 import json,sys,subprocess
-BASE='dddb1cf3c306aa06c16cbb164d9abe97f75e2d96'
+BASE='2347db356b1b30af8f54620c0485a135cba358d0'
 paths=['Cargo.lock', 'crates/bald-input/src/lib.rs', 'crates/bald-input-dedup/Cargo.toml', 'crates/bald-input-dedup/src/lib.rs', 'crates/bald-pool-policy/src/lib.rs', 'crates/bald-pool-topology/src/lib.rs', 'crates/bald-layout-bin-merge-core/src/lib.rs', 'crates/bald-layout-bin-merge-core/src/long_table.rs']
 base={p:subprocess.check_output(['git','show',BASE+':'+p],text=True) for p in paths}
 new={}

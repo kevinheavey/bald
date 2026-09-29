@@ -1,6 +1,6 @@
 # Optimized name, worker and layout checkpoint
 
-Source `77359a7e` wins 51 of 54 supported rows in the primary paired Wild
+Source `04932556` wins 51 of 54 supported rows in the primary paired Wild
 comparison. Independent 16-sample comparisons confirm archive-tail at eight
 workers and pulldown at eight, and resolve the primary archive-dense loss.
 Archive-tail automatic fails confirmation. Three gaps remain: ripgrep at eight

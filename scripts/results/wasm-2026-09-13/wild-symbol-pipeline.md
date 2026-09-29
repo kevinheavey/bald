@@ -16,7 +16,7 @@ specific workload/worker wins, not large-workload leadership overall.
 ## Optimized comparison
 
 Whole-process medians in milliseconds. The baseline is the
-[previous large-workload build](wild-large-workloads.md) at `8d0b8730`.
+[previous large-workload build](wild-large-workloads.md) at `de51d6d8`.
 
 | Workload | Workers | Previous Bald | New Bald | Wild | LLD22 |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -98,7 +98,7 @@ extrapolated to other hosts.
 
 ## Source changes
 
-The round consists of `f26d6d97`, `4bcae690`, `b2297656`, and `0a2736ea`:
+The round consists of `e0c74d0c`, `caea6845`, `9f9679ae`, and `0a2736ea`:
 
 - Seed the resolution cache from selected definitions, then populate remaining
   entries in parallel. Signature checking and GC reuse the cache. Wrapping
@@ -167,11 +167,11 @@ records. The repository-wide profile is not replaced.
 ## Intermediate experiments
 
 All ordinary attribution pairs and all three optimized campaigns remain in
-the records. The first optimized campaign, `4bcae690`, reduces the eight-worker
+the records. The first optimized campaign, `caea6845`, reduces the eight-worker
 partial object from 93.592 to 60.106 ms but still loses to Wild's 57.711 ms.
 Its separate direct comparison also loses, 61.206 versus 56.140 ms.
 
-The dense-name follow-up, `b2297656`, reaches 57.172 versus Wild's 57.055 ms
+The dense-name follow-up, `9f9679ae`, reaches 57.172 versus Wild's 57.055 ms
 in the direct comparison. Its four-arm screen happens to put Bald ahead by
 0.134 ms. Those inconsistent tiny margins were treated as a tie and led to
 the ordered-input follow-up, rather than a claim of leadership.
@@ -180,7 +180,7 @@ The initial cache-only ordinary candidate exceeded the unchanged 3%
 instruction guard on eight-worker mostly-dead (3.13% higher). Seeding selected
 definitions resolved that regression. Broader overlap between name writing
 and validation did not establish a clear gain and was reverted before
-`4bcae690`; the existing overlap for substantial C++ demangling remains.
+`caea6845`; the existing overlap for substantial C++ demangling remains.
 
 The accepted parallel-definition attribution reduces ordinary eight-worker
 eager time from 53.303 to 48.334 ms, the partial object from 72.929 to 67.891 ms,
@@ -221,12 +221,12 @@ runtime preflights for timed arms, and before/after instruction guards pass.
 
 ## Records
 
-[Measurements, builds, profiles, patches, and test logs](https://github.com/kevinheavey/bald/blob/f01900a060dbe18e276ce9aeecb3c88bb66ac09e/scripts/results/wasm-2026-09-13/wild-symbol-pipeline-records.tar.gz)
+[Measurements, builds, profiles, patches, and test logs](https://github.com/kevinheavey/bald/blob/a785bf7d3112000fecccceb79a2ab2ba9b111aa9/scripts/results/wasm-2026-09-13/wild-symbol-pipeline-records.tar.gz)
 retain all ordinary attribution pairs and three optimized campaigns:
 `bald-wasm-symbol-pgo.Xgl28W`, `bald-wasm-symbol-final.jmcl7m33`, and the final
 `bald-wasm-ordered-final.jtrj8hwi`. Ordinary and Reld experiments are under
 `bald-wasm-wild-reld.yWr6YE`. The bundle includes per-sample reports, manifests,
 audits, runner commands, retained profiles, build identities, and the combined
 source patches. Raw sampled stacks and executables remain local.
-Inputs remain the [ordinary corpus](https://github.com/kevinheavey/bald/blob/f01900a060dbe18e276ce9aeecb3c88bb66ac09e/scripts/results/wasm-2026-09-13/wild-inputs.tar.gz) and
-[large-code corpus](https://github.com/kevinheavey/bald/blob/f01900a060dbe18e276ce9aeecb3c88bb66ac09e/scripts/results/wasm-2026-09-13/wild-routing-inputs.tar.gz).
+Inputs remain the [ordinary corpus](https://github.com/kevinheavey/bald/blob/a785bf7d3112000fecccceb79a2ab2ba9b111aa9/scripts/results/wasm-2026-09-13/wild-inputs.tar.gz) and
+[large-code corpus](https://github.com/kevinheavey/bald/blob/a785bf7d3112000fecccceb79a2ab2ba9b111aa9/scripts/results/wasm-2026-09-13/wild-routing-inputs.tar.gz).

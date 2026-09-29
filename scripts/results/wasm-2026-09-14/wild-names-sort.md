@@ -1,6 +1,6 @@
 # Literal name encoding and short-suffix sort trials
 
-Four ordinary release trials compare against source `603e02be`. Direct name encoding and the final 16-byte sort-record version are selected for fresh PGO evaluation in source `344f17b9`. No additional Wild wins are established here; four comparisons remain unresolved on the preceding optimized checkpoint.
+Four ordinary release trials compare against source `d83df41c`. Direct name encoding and the final 16-byte sort-record version are selected for fresh PGO evaluation in source `344f17b9`. No additional Wild wins are established here; four comparisons remain unresolved on the preceding optimized checkpoint.
 
 Every final trial binary passes 185 integration tests (9 skipped), 46 wasm32 GC tests, 46 memory64 GC tests, and 2,694 malformed-input cases. Each paired screen contains 50 rows, with eight elapsed/instruction samples and two RSS samples per arm. Output hashes, runtime preflight, raw sample/counter integrity, and the 3% instruction-growth guard pass throughout.
 

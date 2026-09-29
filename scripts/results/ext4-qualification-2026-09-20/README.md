@@ -1,6 +1,6 @@
 # Full captured-corpus qualification on ext4
 
-Frozen Bald at commit `39803457` versus the pinned September 19 Mold/Wild builds. Exact binary and profile identities are in `manifest.json`.
+Frozen Bald at commit `1049a151` versus the pinned September 19 Mold/Wild builds. Exact binary and profile identities are in `manifest.json`.
 
 ## Audit correction (September 20)
 

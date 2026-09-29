@@ -6,7 +6,7 @@ The subsequent [parser speed pass](application-parser-speed.md) preserves these
 bytes and offsets the combined instruction cost, with mostly flat or faster
 combined timings. Individual final-stage costs remain; see that report's limits.
 
-Measured 2026-09-12, starting from `700c9a38`. This pass changes the default for
+Measured 2026-09-12, starting from `84aec186`. This pass changes the default for
 `-r` only: do not merge data-segment names unless explicitly requested. This
 matches pinned LLVM 22's `Driver.cpp` default (`!relocatable`). Final links still
 merge by default. Explicit merge/no-merge flags retain last-option-wins behavior.

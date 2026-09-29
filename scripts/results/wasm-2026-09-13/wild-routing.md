@@ -11,11 +11,11 @@ LLD22 beats the ordinary-release Bald build; that failure is retained.
   the available encoded bytes and minimum record width. Replace the hash set
   for one-byte linking-subsection IDs with a fixed 256-entry table. Oversized
   malicious counts still reject without requesting billions of records.
-- `fbbefa54`: large-code validation can reuse more than two existing workers.
+- `4403661d`: large-code validation can reuse more than two existing workers.
   With at least 1 MiB of function bodies, use at most four byte-balanced ranges
   per worker. Do not start another executor; retain small, single-worker and
   dominant-function routes, ordered errors and complete output validation.
-- `811ae511`: scan native lazy-archive metadata in the existing pool above the
+- `1ab7abdc`: scan native lazy-archive metadata in the existing pool above the
   existing 256 KiB input threshold. Bound subdivision to four groups per
   worker and reuse `bald_input_storage::par_collect_ok` for ordered results.
   Actual extraction stays serial and unchanged. Mixed/bitcode archives retain
@@ -94,7 +94,7 @@ checks, and their original measurements are preserved with the records.
 The existing native/LTO training and the separate-sized native Wasm training
 families were rerun once for the retained changes, including the earlier
 borrowed definition-name change. The compiler backend is unchanged. Source
-`811ae511` includes the independently merged native-LTO commit `0c3243b4`.
+`1ab7abdc` includes the independently merged native-LTO commit `7a834fcd`.
 The repository-wide installed PGO profile is not promoted by this experiment.
 
 Eight-worker medians, milliseconds:
@@ -152,7 +152,7 @@ Source/toolchain key:
 `dc83dac0b48d78878cab66f1659a8bb59cf9c9ebf8bcd02f3ba32911e2756082`.
 Retained-profile SHA-256:
 `db4b772d0d061af1a2b6abffd38aaedd60dc6f9cde8e145ad0d6058ec9a1464b`.
-The previous optimized build is the `a128fc83` executable recorded in the
+The previous optimized build is the `6b383392` executable recorded in the
 [preceding report](wild-relocations.md).
 
 ## Method and correctness
@@ -190,9 +190,9 @@ profile identity and retained profile, build/test logs, and symbol-only perf
 reports. Raw perf recordings are not included. Archive SHA-256:
 `6125b1ae706b48f4565e72e5bcaadda833da002fe0eccc859ece5af91d21759f`.
 
-[Additional large-code inputs](https://github.com/kevinheavey/bald/blob/f01900a060dbe18e276ce9aeecb3c88bb66ac09e/scripts/results/wasm-2026-09-13/wild-routing-inputs.tar.gz) contain the generated
+[Additional large-code inputs](https://github.com/kevinheavey/bald/blob/a785bf7d3112000fecccceb79a2ab2ba9b111aa9/scripts/results/wasm-2026-09-13/wild-routing-inputs.tar.gz) contain the generated
 C sources/objects, ordinary and partial archives, and their manifests. Reuse
-[the previous input bundle](https://github.com/kevinheavey/bald/blob/f01900a060dbe18e276ce9aeecb3c88bb66ac09e/scripts/results/wasm-2026-09-13/wild-inputs.tar.gz) for the original corpus.
+[the previous input bundle](https://github.com/kevinheavey/bald/blob/a785bf7d3112000fecccceb79a2ab2ba9b111aa9/scripts/results/wasm-2026-09-13/wild-inputs.tar.gz) for the original corpus.
 Archive SHA-256:
 `ace0dca2453e0e107f6ea6084425c4fef30694a168e9e1d7306de55d282d0630`.
 Scratch paths in manifests identify the original runs; the bundles preserve

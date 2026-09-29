@@ -1,6 +1,6 @@
-# Final Windows full-link comparisons — cef4e5e8
+# Final Windows full-link comparisons — 8ae38e3d
 
-Bald source commit `cef4e5e8b4be6cfc286b53a8f00c980dd754ab31` on `codex/windows-perf`.
+Bald source commit `8ae38e3d611220b49cc8070a7399ba5b68606e2d` on `codex/windows-perf`.
 All seven available public workloads were measured again against RAD 0.9.28-alpha
 (ordinary and large pages) and LLVM LLD 22.1.8. This is one final run of the same
 immutable Bald release binary across the complete suite.
@@ -123,7 +123,7 @@ All detailed reports, response files, link/debugger/runtime logs, source/build
 inventories, harness files and measured Bald/RAD tools were downloaded to the
 current machine before server retirement. They are kept under the Git-ignored
 `.tmp/windows-final-2026-09-09/`, including
-`final-full-link-cef4e5e8-evidence.zip` (11,373,478 bytes;
+`final-full-link-8ae38e3d-evidence.zip` (11,373,478 bytes;
 SHA-256 `7b4a8c059dd67eb7fc236e9f0f888d3fe8582d363913c79ac2082919ee81fdde`). Captured workload object/archive binaries and generated
 EXE/PDBs are not included. Source pins and preparation recipes remain in the
 repository's [Windows performance runbook](../../windows-perf.md).

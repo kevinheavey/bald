@@ -1,6 +1,6 @@
 # Linker validation boundary audit
 
-Bald base `2cbcb614`; production release `bald-wasm`; reference LLD 22.0.0,
+Bald base `da8ab327`; production release `bald-wasm`; reference LLD 22.0.0,
 commit `1cc84bcc08f723a6ba9d845c3fed1777547f45f9` from the retained Emscripten SDK.
 Binary hashes, exact commands and diagnostics are in [results.json](results.json).
 The governing analysis is [VALIDATION.md](../../../../crates/bald-wasm/VALIDATION.md).

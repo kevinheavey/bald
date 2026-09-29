@@ -1,6 +1,6 @@
 # CPU-state diagnostic: a large reproducible effect
 
-Measured 2026-09-12 after `a520eed3`. The same tiny linker command runs roughly
+Measured 2026-09-12 after `47984969`. The same tiny linker command runs roughly
 twice as fast after CPU warm-up, on both tested cores, without a comparable
 change in instructions or page faults. CPU state is therefore a substantial
 source of timing variation. This does not explain every historical A/A failure

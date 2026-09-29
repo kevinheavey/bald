@@ -1,8 +1,8 @@
 # Wasm layout and provider checkpoint
 
-Bald at `a6373035` wins **49/54 comparable Wild rows** and **56/56 LLD rows** in the established primary matrix, with the instruction guard passing. Five primary Wild losses remain, and archive-dense fails an independent confirmation. This checkpoint does not meet the goal of winning across the matrix.
+Bald at `6c53aeea` wins **49/54 comparable Wild rows** and **56/56 LLD rows** in the established primary matrix, with the instruction guard passing. Five primary Wild losses remain, and archive-dense fails an independent confirmation. This checkpoint does not meet the goal of winning across the matrix.
 
-The optimized binary SHA-256 is `875694a3d4b259aa9800586862f58f0ab5534115cf58b45a88134b57d8639840`. The before arm is the last passing `96d58024` binary (`0e1a1b905f7d2731343755e0028f4d2dfc992ae9669125b590294aab6f28a9a1`), so the failed guard at `5f827985` cannot hide cumulative instruction growth. The maximum ratio is **1.0232113817**. Many-small at eight workers falls to ratio **1.0014152250**, with elapsed time improving from 8.916 to 7.754 ms. Thirty of 56 rows improve over the before arm.
+The optimized binary SHA-256 is `875694a3d4b259aa9800586862f58f0ab5534115cf58b45a88134b57d8639840`. The before arm is the last passing `96d58024` binary (`0e1a1b905f7d2731343755e0028f4d2dfc992ae9669125b590294aab6f28a9a1`), so the failed guard at `102cdc16` cannot hide cumulative instruction growth. The maximum ratio is **1.0232113817**. Many-small at eight workers falls to ratio **1.0014152250**, with elapsed time improving from 8.916 to 7.754 ms. Thirty of 56 rows improve over the before arm.
 
 ## Outstanding rows
 
@@ -19,9 +19,9 @@ Independent 16-sample comparisons confirm dense at eight workers (8.779 versus 1
 
 ## Changes and subsequent trials
 
-`a6373035` groups adjacent small objects into shared parallel definition bucket batches, preserving canonical names and duplicate/error order. It also stores unchanged CODE locations in four bytes per function, promoting to complete adjustment records when needed. The source passes 82 unit tests and full optimized correctness.
+`6c53aeea` groups adjacent small objects into shared parallel definition bucket batches, preserving canonical names and duplicate/error order. It also stores unchanged CODE locations in four bytes per function, promoting to complete adjustment records when needed. The source passes 82 unit tests and full optimized correctness.
 
-Three later changes are selected in source commit `3e41d31b`; their combined optimized result is pending and is not part of the 49/54 claim:
+Three later changes are selected in source commit `e75a45c0`; their combined optimized result is pending and is not part of the 49/54 claim:
 
 - Fixed canonical CODE headers avoid temporary vector work. Its ordinary trial passes all 50 rows and reduces archive-tail instructions by about 0.35%, with a small eight-worker elapsed gain.
 - Combined storage-class/name ordering uses one cached-prefix sort. Full names and coordinates settle ties after a 126-bit prefix; full-width coordinates remain intact. Archive-tail at eight workers improves from 37.752 to 36.365 ms, and automatic workers from 37.723 to 36.429 ms, with roughly 1.2% fewer instructions. Ripgrep eight-worker time regresses by about 1.8%, requiring combined optimized assessment.
@@ -39,7 +39,7 @@ Each of these eight subsequent ordinary trials has 50 measured rows. All passed 
 
 ## Validation and measurement
 
-Every candidate in this archive passes the 185-test integration suite (9 skips), 46 GC tests at each memory width, and 2,694 malformed-input comparisons. Unit totals are 82 or 83 for the ordinary candidates; the newly combined `3e41d31b` source passes 84. The optimized `a6373035` binary passes the full suites. All archived Bald before/after output hashes match, runtime preflight passes, samples/medians and RSS match, and counters run at least 99%.
+Every candidate in this archive passes the 185-test integration suite (9 skips), 46 GC tests at each memory width, and 2,694 malformed-input comparisons. Unit totals are 82 or 83 for the ordinary candidates; the newly combined `e75a45c0` source passes 84. The optimized `6c53aeea` binary passes the full suites. All archived Bald before/after output hashes match, runtime preflight passes, samples/medians and RSS match, and counters run at least 99%.
 
 Wild remains pinned to `bfc64fd6da2812351e9b4047613cb2dbadcfa936`, with `-flavor wasm --no-fork` and experimental platforms enabled. LLD is version 22. Two large-code-archive rows remain unsupported by Wild. The previously checked Reld fork (`92436c0a983b0828de445ddc86945cf35c90831f`) rejects the Wasm flavor.
 
@@ -51,4 +51,4 @@ Primary and ordinary comparisons use eight elapsed/instruction samples and two R
 
 Archive size: **6,325,793 bytes**. SHA-256: `c0d3c079ae463300bd28e87c75af810febe1914c336a2463f262582498e51010`.
 
-This supplements the [parallel/parser checkpoint](wild-parallel-and-parser.md), using the unchanged [coverage inputs](https://github.com/kevinheavey/bald/blob/f01900a060dbe18e276ce9aeecb3c88bb66ac09e/scripts/results/wasm-2026-09-13/wild-inputs.tar.gz) and [routing inputs](https://github.com/kevinheavey/bald/blob/f01900a060dbe18e276ce9aeecb3c88bb66ac09e/scripts/results/wasm-2026-09-13/wild-routing-inputs.tar.gz). The `3e41d31b` PGO build and matrix are excluded because that work is not complete.
+This supplements the [parallel/parser checkpoint](wild-parallel-and-parser.md), using the unchanged [coverage inputs](https://github.com/kevinheavey/bald/blob/a785bf7d3112000fecccceb79a2ab2ba9b111aa9/scripts/results/wasm-2026-09-13/wild-inputs.tar.gz) and [routing inputs](https://github.com/kevinheavey/bald/blob/a785bf7d3112000fecccceb79a2ab2ba9b111aa9/scripts/results/wasm-2026-09-13/wild-routing-inputs.tar.gz). The `e75a45c0` PGO build and matrix are excluded because that work is not complete.

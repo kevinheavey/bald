@@ -1,7 +1,7 @@
 # Reduce large-link validation contention and data sorting
 
 This follows the [archive-parsing comparison](wild-frontier-comparison.md).
-The baseline source is `54ed0032` (same production source as `2273ddbd`).
+The baseline source is `101d4336` (same production source as `d13990c5`).
 Two independently screened changes target the remaining large native links.
 
 ## Borrow validator resources across worker jobs
@@ -75,5 +75,5 @@ suite, both 46-test GC suites and six focused TLS/BSS/alignment/merge tests.
 [Raw records](wild-large-validation-layout-records.tar.gz) retain both screens,
 manifests, patches, logs, audits and the earlier validator assembly annotation
 under `bald-wasm-borrowed-validator.EPMhta` and `bald-wasm-data-order.eDq9Ly`.
-Inputs remain the [ordinary](https://github.com/kevinheavey/bald/blob/f01900a060dbe18e276ce9aeecb3c88bb66ac09e/scripts/results/wasm-2026-09-13/wild-inputs.tar.gz) and [large](https://github.com/kevinheavey/bald/blob/f01900a060dbe18e276ce9aeecb3c88bb66ac09e/scripts/results/wasm-2026-09-13/wild-routing-inputs.tar.gz)
+Inputs remain the [ordinary](https://github.com/kevinheavey/bald/blob/a785bf7d3112000fecccceb79a2ab2ba9b111aa9/scripts/results/wasm-2026-09-13/wild-inputs.tar.gz) and [large](https://github.com/kevinheavey/bald/blob/a785bf7d3112000fecccceb79a2ab2ba9b111aa9/scripts/results/wasm-2026-09-13/wild-routing-inputs.tar.gz)
 acceptance corpora. The next optimized comparison assesses the combined changes.

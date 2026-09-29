@@ -1,6 +1,6 @@
 # Native input overlap and direct validation dispatch
 
-Four ordinary release trials compare against source `73cfb023`. Their selected changes are combined in source `603e02be` for fresh PGO evaluation. These screens establish no additional Wild wins: the preceding optimized checkpoint has five unresolved comparisons.
+Four ordinary release trials compare against source `c50a5794`. Their selected changes are combined in source `d83df41c` for fresh PGO evaluation. These screens establish no additional Wild wins: the preceding optimized checkpoint has five unresolved comparisons.
 
 All four final trial binaries pass 185 integration tests (9 skipped), 46 wasm32 GC tests, 46 memory64 GC tests, and 2,694 malformed-input cases. Each paired screen contains 50 rows, with eight elapsed/instruction samples and two RSS samples per arm. Bald output hashes agree, runtime preflight passes, and all rows pass sample/counter integrity and the 3% instruction-growth guard.
 

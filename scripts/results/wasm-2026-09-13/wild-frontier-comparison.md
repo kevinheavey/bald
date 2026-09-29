@@ -1,13 +1,13 @@
 # Flat storage and parallel archive parsing versus Wild
 
-The optimized build at `2273ddbd` reduces ripgrep's eight-worker median from
+The optimized build at `d13990c5` reduces ripgrep's eight-worker median from
 62.382 to 48.933 ms (21.6%) and the large archive tail from 102.172 to 86.121 ms
 (15.7%). Wild still leads these cases at 26.070 and 29.273 ms. This is measurable
 progress, not comprehensive WebAssembly leadership.
 
 ## Source changes and build
 
-Relative to the [previous optimized build](wild-name-storage.md) at `10248f6e`:
+Relative to the [previous optimized build](wild-name-storage.md) at `b17ba5ab`:
 
 - [Select ordinary definitions in one pass](wild-definition-selection.md),
   retaining the existing variant/diagnostic fallback.
@@ -69,7 +69,7 @@ medians and verifies sample counts, hashes and complete instruction counters.
 
 ## Rejected overhead and timing confirmation
 
-The first PGO refresh at `fbd1b1ca` increased dense-archive instructions by 4.0%.
+The first PGO refresh at `459b3e49` increased dense-archive instructions by 4.0%.
 Archives of tiny members repeatedly searched for batches too small to parse.
 The size-bound follow-up removed this overhead; its ordinary-release attribution
 shows 4.7% fewer instructions and 4.9% lower elapsed time than that first batching
@@ -132,4 +132,4 @@ training/build identities, retained profiles, logs, the combined patch and
 symbol-only cycle reports. Raw sampled stacks and executables stay local.
 The original scratch roots are `bald-wasm-frontier-pgo.pQ3GH4` (before the size
 bound) and `bald-wasm-frontier-final.WbOQLk` (final). Acceptance inputs remain the
-[ordinary corpus](https://github.com/kevinheavey/bald/blob/f01900a060dbe18e276ce9aeecb3c88bb66ac09e/scripts/results/wasm-2026-09-13/wild-inputs.tar.gz) and [large-code corpus](https://github.com/kevinheavey/bald/blob/f01900a060dbe18e276ce9aeecb3c88bb66ac09e/scripts/results/wasm-2026-09-13/wild-routing-inputs.tar.gz).
+[ordinary corpus](https://github.com/kevinheavey/bald/blob/a785bf7d3112000fecccceb79a2ab2ba9b111aa9/scripts/results/wasm-2026-09-13/wild-inputs.tar.gz) and [large-code corpus](https://github.com/kevinheavey/bald/blob/a785bf7d3112000fecccceb79a2ab2ba9b111aa9/scripts/results/wasm-2026-09-13/wild-routing-inputs.tar.gz).

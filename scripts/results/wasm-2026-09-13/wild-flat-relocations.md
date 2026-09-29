@@ -14,7 +14,7 @@ kinds; no Wild implementation was copied.
 
 ## Ordinary-release attribution
 
-Baseline is `09d4ccc9`. Both arms use ordinary release builds without Rust PGO.
+Baseline is `2a4b40c5`. Both arms use ordinary release builds without Rust PGO.
 Eight-worker medians (elapsed milliseconds, RSS MiB):
 
 | Workload | Before | After | Instructions | RSS before → after |
@@ -52,4 +52,4 @@ groups, bad offsets and overlapping fields.
 [Raw records](wild-flat-relocations-records.tar.gz) retain measurements,
 manifests, logs, both patches and the audit under the scratch directory name
 `bald-wasm-flat-relocs.wc1IJU`. Acceptance inputs remain the
-[ordinary corpus](https://github.com/kevinheavey/bald/blob/f01900a060dbe18e276ce9aeecb3c88bb66ac09e/scripts/results/wasm-2026-09-13/wild-inputs.tar.gz) and [large corpus](https://github.com/kevinheavey/bald/blob/f01900a060dbe18e276ce9aeecb3c88bb66ac09e/scripts/results/wasm-2026-09-13/wild-routing-inputs.tar.gz).
+[ordinary corpus](https://github.com/kevinheavey/bald/blob/a785bf7d3112000fecccceb79a2ab2ba9b111aa9/scripts/results/wasm-2026-09-13/wild-inputs.tar.gz) and [large corpus](https://github.com/kevinheavey/bald/blob/a785bf7d3112000fecccceb79a2ab2ba9b111aa9/scripts/results/wasm-2026-09-13/wild-routing-inputs.tar.gz).

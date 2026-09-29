@@ -7,7 +7,7 @@ and scheduling when no reusable pool exists remain at production behavior.
 Wider archive pools are not reused. This is a different binary from the bundled
 candidate, not another attempt to pass its inconclusive confirmation.
 
-Starting production sources: `bef3e1d5`, identical to `844af6d6` in this backend.
+Starting production sources: `0b916e57`, identical to `f42a0649` in this backend.
 Previous binary SHA-256:
 `e29992eee9bff826d13dbca396ea869e79d77a64a738497db8455699dfdf27b5`.
 Candidate SHA-256:
@@ -47,7 +47,7 @@ hash checks. Point estimates versus production: direct JSON -2.588%, direct Lua
 ## Fixed confirmation
 
 The candidate was frozen for one 32-block confirmation using the unchanged
-ten-workload, four-arm plan, including `6eda995b`, previous-commit comparisons,
+ten-workload, four-arm plan, including `4e6312fc`, previous-commit comparisons,
 and identical-binary A/A controls. The original 95% family confidence and 0.5%
 budget are unchanged. Builds, tests and profiling do not overlap timing.
 The [complete report](application-validation-pool-only-confirmation.json.gz)
@@ -80,13 +80,13 @@ constitute a direct statistical comparison of the two candidates.
 The overall gate is **inconclusive**, not passing. Six A/A controls are outside
 the equivalence band. Six candidate/previous upper bounds exceed 0.5%, including
 zlib at 0.504%; that narrow miss is not rounded into a pass. Five synthetic
-comparisons also fail the cumulative budget against `6eda995b`. None of the
+comparisons also fail the cumulative budget against `4e6312fc`. None of the
 candidate/previous intervals demonstrates an over-budget regression.
 
 ## Disposition
 
 The isolated implementation and its tests are preserved on the experimental
-branch `experiment/wasm-pool-reuse`, commit `07c67940`; they are not merged into
+branch `experiment/wasm-pool-reuse`, commit `8ef1f14a`; they are not merged into
 production. Main keeps the existing validator and CLI unchanged. Its rebuilt
 binary matches the previous SHA-256 exactly and its 29 unit tests pass.
 This result identifies the

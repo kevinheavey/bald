@@ -1,6 +1,6 @@
 # Many-core weak-case optimization trials
 
-Baseline: 40159acd3d6df046a85cbfbfc1a2ef9d212053a9, with qualified c378700a linker binaries from /tmp/bald-reuse-three/compact-pgo/use/release. Published baseline: scripts/results/many-core-2026-09-16/summary.md. Comparator binaries and workload inputs are unchanged.
+Baseline: 664deee0308e532e47a78265b161e2918a91e4d5, with qualified ffce804f linker binaries from /tmp/bald-reuse-three/compact-pgo/use/release. Published baseline: scripts/results/many-core-2026-09-16/summary.md. Comparator binaries and workload inputs are unchanged.
 
 Every screen is diagnostic: 12 interleaved samples, before/candidate/relevant baseline rivals, runtime preflight and byte-identical Bald output. No diagnostic is claimed as qualification. Raw rows and logs are retained. Source snapshots are saved for candidate PGO builds and screen14; not every transient diagnostic source tree was archived.
 

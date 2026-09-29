@@ -1,11 +1,11 @@
 # Validation executor reuse: gains confirmed, regression gate inconclusive
 
 Measured 2026-09-12. The benchmark simplification is already shipped in
-`d6ec7c91`. This separate linker candidate removes redundant worker creation
+`01aaf0d5`. This separate linker candidate removes redundant worker creation
 and unnecessary CLI alias scans. Correctness checks pass and the fixed
 confirmation supports two application gains, but does not establish the 0.5%
 regression budget. The candidate is preserved as a patch, not shipped.
-Production sources are restored to `d6ec7c91`.
+Production sources are restored to `01aaf0d5`.
 
 ## Candidate
 
@@ -27,8 +27,8 @@ validation, feature flags, first-error ordering and atomic publication remain.
 
 ## Evidence
 
-Baseline is `844af6d6`, identical in Wasm production sources to the starting
-`d6ec7c91`, SHA-256
+Baseline is `f42a0649`, identical in Wasm production sources to the starting
+`01aaf0d5`, SHA-256
 `e29992eee9bff826d13dbca396ea869e79d77a64a738497db8455699dfdf27b5`.
 Candidate SHA-256:
 `3cd081f95d18de0efecf889d1485d2eea7993fa3218485b0228e30a10b7d5cce`.
@@ -87,7 +87,7 @@ The prior single/dominant-body instruction difference is not claimed solved.
 The [complete confirmation](application-validation-reuse-confirmation.json.gz)
 ran exactly 32 blocks, four arms, ten workloads, three warmups and eight timed
 rounds: 14,080 links in 137.5 seconds. It compared the unchanged candidate with
-both the previous binary and original `6eda995b`, plus an independently copied
+both the previous binary and original `4e6312fc`, plus an independently copied
 previous binary for A/A equivalence. The original 95% family confidence and
 0.5% slowdown budget were retained. All outputs, reference compilation checks
 and fingerprints passed. No builds, tests or profiling overlapped timing.
@@ -120,7 +120,7 @@ particular, the screen's tiny/balanced slowdowns were not confirmed.
 The sample count was not extended, no replacement confirmation was run, and
 the budget was not relaxed. The production candidate is **not shipped** under
 the existing acceptance rule. The [candidate patch](application-validation-reuse-candidate.patch)
-applies to `d6ec7c91` and preserves its tests and implementation for future
+applies to `01aaf0d5` and preserves its tests and implementation for future
 work. The candidate executable remains in scratch as `confirmed-candidate`.
 This closes the experiment, not the outstanding cumulative synthetic budget.
 The restored production build matches the previous binary's SHA-256 exactly

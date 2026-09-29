@@ -26,7 +26,7 @@ An additional wasm32/64 full/thin test covers escaped symbol names and wrapping.
 
 ## Optimized warm screen
 
-Before is `a27c1563` with its retained Rust profile; after uses the changes above
+Before is `c154bff3` with its retained Rust profile; after uses the changes above
 and a fresh retained Rust profile. Both use the same unmodified Emscripten LLVM
 backend from the preceding report. Four workers on CPUs 24–31, eight paired
 samples per metric, two warmups and two RSS samples. Runtime checks are untimed.

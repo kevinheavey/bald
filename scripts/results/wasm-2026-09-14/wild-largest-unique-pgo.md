@@ -1,6 +1,6 @@
 # Optimized large-parse scheduling and unique-provider checkpoint
 
-Source `73cfb023` combines largest-first bounded parse scheduling with a checked single-pass index for globally unique native provider IDs. Fresh PGO retains 29,501 unchanged records and adds 18,456 fresh records from the established training corpus. Acceptance fixtures remain held out. The optimized Wasm binary SHA-256 is `8e77e6e06e3730e812a78d9cb07cc9cd2cc5691f06df5f3ee350c6809109864b`.
+Source `c50a5794` combines largest-first bounded parse scheduling with a checked single-pass index for globally unique native provider IDs. Fresh PGO retains 29,501 unchanged records and adds 18,456 fresh records from the established training corpus. Acceptance fixtures remain held out. The optimized Wasm binary SHA-256 is `8e77e6e06e3730e812a78d9cb07cc9cd2cc5691f06df5f3ee350c6809109864b`.
 
 All 18 archive and 89 Wasm unit tests pass, along with 185 integration tests (9 skipped), 46 wasm32 GC tests, 46 memory64 GC tests, 2,694 malformed-input cases, and the 4 MiB prepared-output publication check. All 56 paired before/after rows preserve output bytes and pass runtime checks, sample/counter integrity, and the 3% instruction-growth guard. The maximum instruction ratio is 1.0071586106 (wasi-zlib, eight workers).
 

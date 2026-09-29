@@ -1,6 +1,6 @@
 # Follow-up optimization and compatibility audit
 
-Audited from d368522f. Scope: LLVM and GNU-plugin resolution, build and compiler
+Audited from 63c27892. Scope: LLVM and GNU-plugin resolution, build and compiler
 optimization settings, first-party compatibility probes, and live uses of
 legacy/deprecated/version labels. Historical result logs and third-party source
 are evidence, not current implementations, and were not rewritten.
@@ -13,7 +13,7 @@ version-script localization. With LLVM 18 full LTO, a hidden noinline
 secret(x)=x*x called only as secret(7) retained a parameterized multiply and a
 jump from answer(). LLD instead emitted mov eax,49; ret.
 
-138a8841 makes dynamic roots conditional on exportability, using the existing
+1e71cde9 makes dynamic roots conditional on exportability, using the existing
 version-script classifier. Real native references remain roots even when the
 symbol is hidden/localized. Relocatable links preserve all definitions for their
 future link. The regression checks generated code and runs the shared libraries,

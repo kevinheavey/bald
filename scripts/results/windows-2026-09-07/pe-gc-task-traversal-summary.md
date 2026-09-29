@@ -1,7 +1,7 @@
 # Windows GC task traversal: no promoted optimization
 
-Baseline source: `eaa4306835e0de55f6ca8037772a2fe488bcb4b3`. Its production
-linker implementation is unchanged from `c70b549c`; the same immutable
+Baseline source: `60d8f288a14e200714323fcf02c0284b3def2e0e`. Its production
+linker implementation is unchanged from `a09d510b`; the same immutable
 `c50709ae...` baseline tool was reused. PGO remains deferred.
 
 ## Experiments

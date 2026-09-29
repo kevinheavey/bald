@@ -45,7 +45,7 @@ All 38 harness tests passed. The CI workflow parses, the test runner passes its 
 
 ## Versions and build policy
 
-- Bald: `c378700a638e78456e6ffcaa3740e28162f6009f`; the previously qualified private PGO binaries are reused with their source key verified.
+- Bald: `ffce804fa73b0371d047a8226e3a22028bf463b3`; the previously qualified private PGO binaries are reused with their source key verified.
 - Wild: `6c896d31c10cf440a1db4a58a1540ed54918a531`, refreshed from upstream before the campaign. `wild` is the ordinary release build; `wild-pgo` is the separately measured source-matched build from the existing native ELF PGO recipe. Both arms are retained for every configuration.
 - Reld: `41edaf8d8f8e07101c20bb99378fd1be4ff2631b`, refreshed from upstream and built using the existing native ELF PGO recipe. `--engine=reld` forces its native engine; unsupported Wasm requests cannot fall back to LLD.
 - Mold: retained native PGO build (not refreshed here); recorded checkout `32626eba5d4d578d2a23f633e811d4d865d813a6`. LLD and compiler/runtime versions and hashes are retained in the manifests and resolved-input records.

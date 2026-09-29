@@ -1,6 +1,6 @@
 # Direct function-body relocation scanning
 
-Baseline: `0b59bd63`. `bald-wasm-instructions` adds 426 physical source lines.
+Baseline: `a7a3480e`. `bald-wasm-instructions` adds 426 physical source lines.
 `bald-wasm-code-relocs` no longer depends directly on wasmparser, wasm-encoder
 or bald-wasm-types. The new scanner reports original operand spans to the
 existing type/symbol/segment bounds, relocation matching and overlap checks.
