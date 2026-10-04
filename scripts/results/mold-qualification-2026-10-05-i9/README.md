@@ -29,3 +29,30 @@ it) have no result, as before.
 [All cases](cells.md), with the 10-04 ratio beside each. The
 [report](qualification.json) keeps every sample, round order and host control;
 its resolved-input listing is reduced to per-arm file counts.
+
+## Quiet reruns of the inconclusive cases
+
+The inconclusive cases came from intermittent slow runs on a shared host,
+mostly of Bald (for example ClickHouse debug reused with fork: 1.5 s or
+2.3 s). Alone or alternated with Mold through the runner's own launcher on a
+quiet host they did not recur, and both linkers show such 2x outliers once
+other work takes half the CPUs. The same build reran the affected workloads
+on a quiet host ([a](reruns/rerun-a.json), [b](reruns/rerun-b.json),
+[c](reruns/rerun-c.json); run b lost Chrome and TensorFlow debug to another
+session's compiler, and the weekly fstrim overlapped part of run a):
+
+| Case | Suite | Quiet rerun |
+|---|---:|---:|
+| ClickHouse debug reused, fork | 1.076 | 1.091 [1.051, 1.112] win |
+| Godot debug reused, no fork | 1.146 | 1.151 [1.119, 1.178] win |
+| PyTorch debug fresh, fork | 1.241 | 1.195 [1.165, 1.225] win |
+| Chrome debug fresh, fork | 1.279 | 1.061 [1.033, 1.274] win |
+| Firefox debug arm64 reused, fork | 1.272 | 1.284 [1.181, 1.306] win |
+| TensorFlow debug reused, no fork | 1.143 | 1.540 [1.341, 1.643] win |
+| TensorFlow debug fresh, no fork | 1.203 | 1.078 [0.943, 1.221] inconclusive |
+| TensorFlow debug fresh, fork | 1.192 | 1.086 [0.944, 1.183] inconclusive |
+
+Every other case in those workloads also won in the reruns. TensorFlow debug
+fresh stays inconclusive: both linkers peak near 40 GB of resident memory on
+this 125 GB host and swing 20% between runs. Timed alone, Bald took 4.3-4.5 s
+against Mold's 5.5-6.1 s (user 75 against 95 CPU-s, system 19 against 48-53).
