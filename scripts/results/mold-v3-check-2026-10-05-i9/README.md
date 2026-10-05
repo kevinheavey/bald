@@ -46,7 +46,12 @@ Chrome debug arm64, which Mold 2.42.1 refuses to link, links with Mold 3.0.0
 checkout (sha256 `3a55645e...`), Bald won all four cases: 1.17 and 1.15
 without fork (fresh, reused), 1.38 and 1.42 with fork.
 
-Blender has no result (no `libjack.so.0` on this host), as before.
+Blender, which had no result on this host (no `libjack.so.0`), ran on
+2026-10-06 ([report](blender.json)) with the library from Ubuntu's
+`libjack-jackd2-0` 1.9.21 package supplied through the runner's new
+`--runtime-library-dir`, and Bald's PGO build of `8ae3d4e9`. Bald won all
+eight cases: debug 1.17-1.27, release 1.36-1.62. Every case of the 84-case
+matrix now has a result on this host.
 
 [All cases](cells.md). The [report](qualification.json) keeps every sample,
 round order and host control. Its resolved-input listing is reduced to

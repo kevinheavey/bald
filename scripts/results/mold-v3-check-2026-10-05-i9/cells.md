@@ -77,4 +77,14 @@
 | chrome-debug-arm64 | reuse | no-fork | 3.548 s¹ | — | 4.338 s | — | 1.148 [1.129, 1.368] | win |
 | chrome-debug-arm64 | reuse | fork | 3.289 s¹ | — | 4.655 s | — | 1.415 [1.406, 1.425] | win |
 
+| blender-debug | fresh | no-fork | 1.063 s² | — | 1.299 s | — | 1.225 [1.184, 1.241] | win |
+| blender-debug | fresh | fork | 1.005 s² | — | 1.289 s | — | 1.265 [1.246, 1.322] | win |
+| blender-debug | reuse | no-fork | 1.031 s² | — | 1.198 s | — | 1.167 [1.157, 1.169] | win |
+| blender-debug | reuse | fork | 0.965 s² | — | 1.181 s | — | 1.212 [1.206, 1.232] | win |
+| blender-release | fresh | no-fork | 0.174 s² | — | 0.250 s | — | 1.437 [1.423, 1.450] | win |
+| blender-release | fresh | fork | 0.181 s² | — | 0.245 s | — | 1.357 [1.356, 1.358] | win |
+| blender-release | reuse | no-fork | 0.154 s² | — | 0.237 s | — | 1.535 [1.525, 1.545] | win |
+| blender-release | reuse | fork | 0.149 s² | — | 0.242 s | — | 1.620 [1.538, 1.707] | win |
+
 ¹ Separate run: Bald PGO `7aba7b7a`; Mold 2.42.1 refuses this workload.
+² Separate run: Bald PGO `8ae3d4e9`, with `libjack.so.0` from Ubuntu's `libjack-jackd2-0` 1.9.21 through `--runtime-library-dir`.
