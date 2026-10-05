@@ -56,3 +56,30 @@ Every other case in those workloads also won in the reruns. TensorFlow debug
 fresh stays inconclusive: both linkers peak near 40 GB of resident memory on
 this 125 GB host and swing 20% between runs. Timed alone, Bald took 4.3-4.5 s
 against Mold's 5.5-6.1 s (user 75 against 95 CPU-s, system 19 against 48-53).
+
+## TensorFlow debug after two fixes
+
+The fresh-output TensorFlow cases stayed inconclusive because about one Bald
+run in four took 5.5-5.8 s instead of 4.0 s, nearly always right after a
+Mold link. Two causes, both fixed:
+
+- Bald's output reservation stopped at the unmerged input (4.15 of 10.2 GB),
+  so the write waited 198 ms for the final fallocate. It now also counts the
+  deduplicated strings (`d053b865`).
+- With the page cache full of the corpus, free huge-page memory after a
+  giant link (about 7 GB) could not cover the link's working set, and
+  advised faults stalled in compaction (~2,900 stalls, +800 ms). Bald now
+  drops huge-page advice in that state (`2705bf45`); devbox, with ~26 GB of
+  free huge memory, keeps it.
+
+[Rerun](reruns/rerun-d.json) with the PGO build of those changes (before the
+`fbd21ea5` profile retrain, same ELF code):
+
+| Case | Before | After |
+|---|---:|---:|
+| TensorFlow debug fresh, no fork | 1.078 [0.943, 1.221] | 1.208 [1.170, 1.400] win |
+| TensorFlow debug fresh, fork | 1.086 [0.944, 1.183] | 1.182 [1.068, 1.256] win |
+| TensorFlow debug reused, no fork | 1.540 | 1.368 [1.163, 2.672] win |
+| TensorFlow debug reused, fork | 1.421 | 1.858 [1.622, 2.128] win |
+
+With these reruns every case on this host has a winning result.
