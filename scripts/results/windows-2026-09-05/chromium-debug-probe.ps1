@@ -6,6 +6,9 @@ param(
     [string]$Results = 'C:\Users\Administrator\bald-results\chromium-link'
 )
 $ErrorActionPreference='Stop'
+# The checkout holds out\<build>; runtime state stays on the build's volume.
+$source=(Resolve-Path (Join-Path $Build '..\..')).Path.Replace('\','/')
+$runtimes=(Join-Path (Split-Path -Qualifier $Build) 'bald-results').Replace('\','/')
 $savedPath=$env:PATH
 $savedPythonHome=$env:PYTHONHOME
 $savedPdbReader=$env:LLDB_USE_NATIVE_PDB_READER
@@ -28,15 +31,15 @@ if (!(Test-Path "$runtime\chrome.exe")) { throw "Run the runtime probe for $arm 
 if ((Get-FileHash "$runtime\chrome.dll").Hash -ne $hash) { throw "$arm runtime copy no longer matches the measured DLL" }
 @'
 settings set target.debug-file-search-paths "@IMAGES@" "@BUILD@"
-settings set target.source-map D:/chromium/src D:/chromium/src
+settings set target.source-map @SOURCE@ @SOURCE@
 target create "@RUNTIME@/chrome.exe"
 breakpoint set --file chrome_main.cc --line 152
-run --headless --disable-gpu --no-first-run --no-default-browser-check --user-data-dir=D:/bald-results/profile-lldb-@ARM@ --dump-dom about:blank
+run --headless --disable-gpu --no-first-run --no-default-browser-check --user-data-dir=@RUNTIMES@/profile-lldb-@ARM@ --dump-dom about:blank
 thread backtrace
 frame variable --show-types params instance sandbox_info
 frame variable params.instance params.minimal_browser_mode params.sandbox_info.wrapped_ptr_ sandbox_info
 quit
-'@.Replace('@RUNTIME@',$runtime).Replace('@ARM@',$arm).Replace('@BUILD@',$Build).Replace('@IMAGES@',$Images) | Set-Content "$results\lldb-$arm-live.txt" -Encoding ASCII
+'@.Replace('@SOURCE@',$source).Replace('@RUNTIMES@',$runtimes).Replace('@RUNTIME@',$runtime).Replace('@ARM@',$arm).Replace('@BUILD@',$Build).Replace('@IMAGES@',$Images) | Set-Content "$results\lldb-$arm-live.txt" -Encoding ASCII
 & C:\bald-tools\llvm-22.1.8\bin\lldb.exe --batch -s "$results\lldb-$arm-live.txt" *> "$results\lldb-$arm-live.log"
 $code=$LASTEXITCODE
 "$arm LLDB live exit: $code"
