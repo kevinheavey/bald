@@ -55,3 +55,17 @@ stopped after 64 inputs, and the gain disappeared (Chrome release 1.006).
 release x86-64, Chrome debug x86-64, Firefox release and Clang release:
 all 16 cells were inconclusive or favoured the new build (old/new 0.98-1.06),
 and the A/A controls were 0.98-1.02 ([report](warm.json.gz)).
+
+## Is io_uring worth it next?
+
+Not on devbox. With readahead in place (`7d83323d`), cold Chrome release x86-64
+spends 221-224 ms in `expand-work` (warm 111 ms). Reading the same 2.2 GiB
+with 96 plain threads and nothing else takes 217 ms, so expansion runs at the
+drives' rate and its CPU work fits under the reads. The extra CPU is the
+kernel adding pages to the page cache: 48% of the window's cycles are spinning.
+15% of them are readahead into mapped inputs (`__filemap_add_folio`), 10%
+the readahead's LRU additions (`folio_lruvec_lock_irqsave`), and 16% the
+output's early preparation dirtying pages beside expansion, as it does warm.
+Buffered `io_uring` reads insert the same pages under the same locks. `O_DIRECT`
+would skip them but leave the inputs uncached, making the next link cold too.
+The rest of the cold cost is about 20-40 ms spread over resolve and layout.
