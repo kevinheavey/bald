@@ -64,7 +64,7 @@ Phase traces and archive-extraction reports establish two avoidable LTO rounds:
   LTO when it can affect a bitcode definition's visibility or resolution.
   Satisfying a declaration alone does not require recompilation.
 
-`f5df1f59` commits both fixes. Lua64 and JSON32/64 now show one worker round in
+`7966eddf` commits both fixes. Lua64 and JSON32/64 now show one worker round in
 both LTO modes. These are diagnostic traces, not timing samples. No optimizer
 pass, verification level, allocator or thread default was weakened or changed.
 
@@ -110,17 +110,17 @@ All runtime checks pass; outputs are smaller than LLD's. Algorithm changes alter
 some Bald output hashes, so unlike the initial PGO-only screen this does **not**
 claim byte equality against old Bald. The zlib improvement versus LLD hides a
 regression against Bald's own previous fast path. Speculating about every runtime
-helper nearly doubles that application's selected IR. `065498ac` bounds speculation
+helper nearly doubles that application's selected IR. `fceba04a` bounds speculation
 to 64 KiB or half the already-selected IR, retaining ordinary late extraction
 otherwise. A new matched zlib-only screen restores 398.63/172.02 ms full/thin,
 versus LLD's 638.60/277.63 ms. The thresholds bound speculative work, not correctness.
 
 ## Warm-cache transport work
 
-`065498ac` also avoids a worker version subprocess by checking the digest of the
+`fceba04a` also avoids a worker version subprocess by checking the digest of the
 worker already validated during packaging, updates unresolved-reference state
 incrementally, and serializes borrowed resolution maps. Legacy manifests retain
-the version-probe path. `9167c3dd` bundles worker inputs and outputs into one file
+the version-probe path. `c60c972d` bundles worker inputs and outputs into one file
 each, with checked byte ranges and original module identities/task order. Older
 workers retain the per-file transport.
 
@@ -140,7 +140,7 @@ I/O's cold-cache screen is 692.67 ms versus LLD's 783.95 ms. Its warm peak RSS i
 The stages are separate screens, not an interleaved statistical comparison among
 every historical candidate. The remaining warm-cache loss is substantial.
 
-`90054c26` adds ordered resolutions. An eight-sample paired comparison tests
+`ce78c2a5` adds ordered resolutions. An eight-sample paired comparison tests
 ordinary bundled I/O, ordered
 resolution lists plus parallel metadata, and ordered lists with serial metadata.
 Medians are 83.26, 75.63 and 75.70 ms respectively. The ordered-list change removes

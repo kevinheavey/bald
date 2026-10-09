@@ -10,7 +10,7 @@ synthetic definition, falls back to the original collector.
 
 ## Profile and rejected experiments
 
-The baseline is published source `8e46e784`. Separate warmup and recorded links for
+The baseline is published source `9fcb7fd9`. Separate warmup and recorded links for
 Godot and Blender passed native runtime/debugger validation and independent
 artifact rehash/reclamation. Both ETW traces reported zero lost events. The pinned
 executable and PDB GUID/age matched.

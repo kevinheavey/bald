@@ -1,6 +1,6 @@
 # Windows PE name-table allocation
 
-Baseline: `35413779748979de6e587f18119a8d6b24876f7d`. PGO remains deferred.
+Baseline: `d4aebb6908a9515b9064dd14c9e57ed254ca6395`. PGO remains deferred.
 
 ## Retained change
 

@@ -23,7 +23,7 @@ mean is effectively unchanged. The COMDAT index and both target-cache attempts
 are removed. The narrower discovery-only follow-up is also removed. New small/
 large-image regressions and the cache-reuse assessment below are retained.
 
-Baseline production source: `7bd5404a164b300fb1aba73faca20dc48ab0726b`.
+Baseline production source: `9d847d1847e589c630f3702349a6c1cc4c49d8a4`.
 Unless stated otherwise, experiments use the saved immutable baseline tool
 `4845ba312cf6c08ef8579917a641ac1a08878c32387d9466876c74a78b2ad8fa`.
 PGO remains deferred. These are Bald-only development comparisons, not new RAD

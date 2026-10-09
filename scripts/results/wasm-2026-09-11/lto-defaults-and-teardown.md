@@ -1,7 +1,7 @@
 # Wasm LTO defaults and worker lifetime (2026-09-12)
 
 Follow-up to [host PGO and transport work](host-pgo-and-lto-rounds.md).
-`628c9e49` removes the fixed two-worker default from Wasm LTO. It reuses the
+`d0f64309` removes the fixed two-worker default from Wasm LTO. It reuses the
 link's existing bounded archive-pool width, including the environment override;
 direct-only links use the common topology policy. Explicit `--thinlto-jobs` and
 `--threads` retain precedence. No new scheduler or thread-count threshold is added.

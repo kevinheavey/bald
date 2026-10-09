@@ -1,6 +1,6 @@
 # Windows performance update — 2026-09-06
 
-For the current result, see the [Godot win and counterbalanced comparison](windows-applications-d6ba0d76.md).
+For the current result, see the [Godot win and counterbalanced comparison](windows-applications-0e9f96e6.md).
 This historical report used the earlier cyclic execution order; the new report
 balances both run position and preceding linker.
 
@@ -53,8 +53,8 @@ not exhaustive application or PDB equivalence.
 
 ## Paired check against previous Bald
 
-The [earlier clean baseline](windows-applications-23621879-summary.json) measured
-`23621879` before this session's optimizations. Sustained iteration later changed
+The [earlier clean baseline](windows-applications-a47fcf08-summary.json) measured
+`a47fcf08` before this session's optimizations. Sustained iteration later changed
 the unchanged binary's performance too, especially in mapped PDB output. Its
 earlier median must not be compared directly with a later candidate median to
 attribute a code improvement.
@@ -67,7 +67,7 @@ CPU-idle check before each sample, checked input/binary hashes, and validated
 
 | Godot version | Median |
 | --- | ---: |
-| Before: `23621879` | 1.614466 s |
+| Before: `a47fcf08` | 1.614466 s |
 | After: `95b460fc` | 1.447288 s |
 
 The paired before/after ratio is **1.0697**, with a 95% bootstrap interval of

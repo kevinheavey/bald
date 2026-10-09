@@ -1,6 +1,6 @@
 # Optimized archive and output pipeline checkpoint
 
-Source `15e974cc` reduces archive-table storage, refills cached archive parse work,
+Source `70b8d5d9` reduces archive-table storage, refills cached archive parse work,
 reserves output capacity before CODE and overlaps private output writing with
 validation when CODE itself is at least 2 MiB. The complete primary run is
 **49/54 comparable Wild wins and 56/56 LLD wins**; five Wild losses remain.

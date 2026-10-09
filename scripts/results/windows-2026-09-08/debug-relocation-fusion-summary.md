@@ -2,7 +2,7 @@
 
 Two implementations combined discarded-code detection with debug relocation.
 Neither established an elapsed-link improvement on Godot or Blender, so both were
-removed. The linker remains at the implementation published in `29058875`.
+removed. The linker remains at the implementation published in `d614a6d0`.
 
 The preceding Godot profile attributed 216 instruction samples to symbol indexing
 in `gc::dead_relocations`. That function scans debug relocations before

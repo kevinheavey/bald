@@ -3,7 +3,7 @@
 The same runner, corpus, `ld.lld` reference and Mold binary (`b7d67b02` built
 with Rust 1.99.0, sha256 `24f550de...`) as the
 [10-04 run](../mold-qualification-2026-10-04-i9/README.md), on the same Intel
-Core i9-14900K (Linux 6.17.0). Bald is the PGO build of `02a6dd37` (sha256
+Core i9-14900K (Linux 6.17.0). Bald is the PGO build of `34c75483` (sha256
 `386d841c...`).
 
 Of 72 cases with a result Bald won 64, lost none and 8 were inconclusive;
@@ -16,7 +16,7 @@ reused without fork, PyTorch and Chrome debug fresh with fork).
 - The 10-04 losses now win: Clang debug fresh 0.95-0.96 -> 1.55-1.59, and
   ClickHouse debug reused 0.70-0.72 -> 1.17 without fork (1.08, inconclusive,
   with fork).
-- The changes behind it (`bf556ae5..02a6dd37`): string-merge dedup results in
+- The changes behind it (`bf556ae5..34c75483`): string-merge dedup results in
   scan order instead of scattered per-fragment records; a second 64-bit
   fragment hash so giant links identify duplicates by a 128-bit hash and
   length; table estimates from the scan; the undefined-symbol check skipping
@@ -65,15 +65,15 @@ Mold link. Two causes, both fixed:
 
 - Bald's output reservation stopped at the unmerged input (4.15 of 10.2 GB),
   so the write waited 198 ms for the final fallocate. It now also counts the
-  deduplicated strings (`d053b865`).
+  deduplicated strings (`40b455f3`).
 - With the page cache full of the corpus, free huge-page memory after a
   giant link (about 7 GB) could not cover the link's working set, and
   advised faults stalled in compaction (~2,900 stalls, +800 ms). Bald now
-  drops huge-page advice in that state (`2705bf45`); devbox, with ~26 GB of
+  drops huge-page advice in that state (`fe1534af`); devbox, with ~26 GB of
   free huge memory, keeps it.
 
 [Rerun](reruns/rerun-d.json) with the PGO build of those changes (before the
-`fbd21ea5` profile retrain, same ELF code):
+`1dfde698` profile retrain, same ELF code):
 
 | Case | Before | After |
 |---|---:|---:|

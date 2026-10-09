@@ -1,6 +1,6 @@
-# Captured-corpus qualification of 897ff1a8 (2026-10-09)
+# Captured-corpus qualification of 2c2b86da (2026-10-09)
 
-The shipped PGO build of `897ff1a8` (sha256 `089ea855...`) on all 144
+The shipped PGO build of `2c2b86da` (sha256 `089ea855...`) on all 144
 captured application links (135 non-LTO, nine full-LTO), ext4 outputs,
 default fork mode, against the scorecard's Mold 3.0.0 (`8de38c35`, sha256
 `cf9d87ee...`) and Wild `6a992814` (`4070982f...`) PGO builds. Earlier
@@ -30,7 +30,7 @@ losses as separate families). `run.py` measures; `analyze.py` derives
   `libvalkey.a` and an LTO input), as on 09-27.
 
 Geomeans are equal-workload over the measured rows; intervals are paired
-round noise for this fixed corpus. Against 09-27 (`a86fd2f8`, the frozen
+round noise for this fixed corpus. Against 09-27 (`4e1f2169`, the frozen
 09-19 rivals, earlier statistics): 2.078 and 2.818 non-LTO, 1.060 and 1.076
 full-LTO.
 

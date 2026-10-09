@@ -7,10 +7,10 @@ comes from Mold.
 
 - Host: Intel Core i9-14900K, Linux 6.17.0, the same runner and corpus as the
   [10-05 qualification](../mold-qualification-2026-10-05-i9/README.md).
-- Bald: PGO build of `eca12fce` (sha256 `96fc704b...`). That commit's profile
+- Bald: PGO build of `baa22b26` (sha256 `96fc704b...`). That commit's profile
   had been trained before a rebase and its source key matched no commit, so
   this build used `--allow-stale-profile`. The profile was retrained in
-  `db04dace`.
+  `0efc6e6d`.
 - Mold 2.42.1: the `b7d67b02` binary of the earlier runs (sha256 `24f550de...`).
 - Mold 3.0.0: built with `scripts/build-mold-pgo.sh` and Rust 1.99.0 (sha256
   `665001df...`).
@@ -42,14 +42,14 @@ from another session). Their cells come from the rerun.
 
 Chrome debug arm64, which Mold 2.42.1 refuses to link, links with Mold 3.0.0
 ([report](chrome-debug-arm64.json)). Run separately with Bald's PGO build of
-`7aba7b7a` (sha256 `d2d24fd3...`) against Mold 3.0.0 rebuilt in the reference
+`cfc36e40` (sha256 `d2d24fd3...`) against Mold 3.0.0 rebuilt in the reference
 checkout (sha256 `3a55645e...`), Bald won all four cases: 1.17 and 1.15
 without fork (fresh, reused), 1.38 and 1.42 with fork.
 
 Blender, which had no result on this host (no `libjack.so.0`), ran on
 2026-10-06 ([report](blender.json)) with the library from Ubuntu's
 `libjack-jackd2-0` 1.9.21 package supplied through the runner's new
-`--runtime-library-dir`, and Bald's PGO build of `8ae3d4e9`. Bald won all
+`--runtime-library-dir`, and Bald's PGO build of `3eb24e54`. Bald won all
 eight cases: debug 1.17-1.27, release 1.36-1.62. Every case of the 84-case
 matrix now has a result on this host.
 

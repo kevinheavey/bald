@@ -1,6 +1,6 @@
-# Windows application comparison — 24e460be
+# Windows application comparison — 6320add1
 
-Bald `24e460bed6cd75527a18c66227d45c70d42b283c` (`main`), measured with
+Bald `6320add174b53c96487ca63c2304a35129f6922b` (`main`), measured with
 `scripts/bench-windows-apps.py --rounds 8` from a clean checkout. The harness
 built Bald from the locked dependencies in a fresh directory, then linked six
 public applications against RAD 0.9.28-alpha (ordinary and large pages) and

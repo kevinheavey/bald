@@ -1,6 +1,6 @@
 # wasm-ld drop-in compatibility audit: driver and partial-object pass
 
-Starting baseline: `1888533f`. Application acceptance is not sufficient to claim
+Starting baseline: `c381a3ae`. Application acceptance is not sufficient to claim
 drop-in compatibility. This pass compares the actual LLVM option definitions
 and driver rules with bald, then tests discrepancies rather than relying on
 matching option names.

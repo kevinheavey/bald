@@ -3,7 +3,7 @@
 `scripts/bench-scorecard.py` (no options) on the AMD EPYC 9454P devbox (96
 threads, Linux 6.8), run by `bench-qualify.sh` after the
 [suite sessions of the day](../mold-qualification-2026-10-09-devbox/README.md).
-Bald is the PGO build of `897ff1a8` (sha256 `089ea855...`, profile
+Bald is the PGO build of `2c2b86da` (sha256 `089ea855...`, profile
 `98a218da...`), against Wild `6a992814`, Reld `f9ca82ac` and Mold 3.0.0
 `8de38c35`, all PGO-built on this host: the pins of
 [10-07](../scorecard-2026-10-07-devbox/README.md). Outputs on ext4 under the
@@ -22,7 +22,7 @@ scorecard runs once per host.
 Bald's peak memory is above Wild's and Reld's on 12 of 14 rows and below
 Mold's on all 14.
 
-Against 10-07 (`858753ba5`): 1.541/1.693/1.440 trained and
+Against 10-07 (`35949f297`): 1.541/1.693/1.440 trained and
 1.538/1.711/1.516 held out.
 
 `scorecard.log.gz` is the full console output and `scorecard.json.gz` the

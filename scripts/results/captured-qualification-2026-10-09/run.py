@@ -1,4 +1,4 @@
-"""10-09 captured-corpus qualification of 897ff1a8 against the scorecard's
+"""10-09 captured-corpus qualification of 2c2b86da against the scorecard's
 Mold 3.0.0 and Wild 6a992814 PGO builds: correctness replay, 12-pair primary,
 30-pair confirmation of every row whose primary interval does not clear the
 1% win margin, ext4."""
@@ -12,7 +12,7 @@ REPO = ROOT.parents[2]
 WORK = Path('/tmp/bald-captured-20261009')
 LINKERS = Path('/home/user/reference/bald-captured-apps/linkers')
 ARMS = LINKERS / 'captured-20261009'
-# The 09-27 candidate (a86fd2f8): a correctness baseline only. 10-08's GNU
+# The 09-27 candidate (4e1f2169): a correctness baseline only. 10-08's GNU
 # ld compatibility work changes some outputs, so bytes are reported, not
 # required to match.
 BASELINE = LINKERS / 'captured-20260927-candidate/bald'
@@ -34,12 +34,12 @@ def main():
     assert sha(binaries['mold']).startswith('cf9d87eeac49b4a7')
     assert sha(binaries['wild']).startswith('4070982f5c5eda6c')
     manifest = {'head': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=REPO, text=True).strip(),
-                'candidate_commit': '897ff1a8',
+                'candidate_commit': '2c2b86da',
                 'binaries': {name: {'path': str(path), 'sha256': sha(path)} for name, path in binaries.items()},
                 'competitor_revisions': {'mold': '8de38c35 (3.0.0)', 'wild': '6a992814'},
                 'filesystem': 'ext4', 'output_root': str(WORK),
                 'available_bytes_start': stat.f_bavail * stat.f_frsize,
-                'baseline': {'path': str(BASELINE / 'ld'), 'sha256': sha(BASELINE / 'ld'), 'commit': 'a86fd2f8'},
+                'baseline': {'path': str(BASELINE / 'ld'), 'sha256': sha(BASELINE / 'ld'), 'commit': '4e1f2169'},
                 'primary_pairs': 12, 'confirmation_pairs': 30,
                 'confirmation_selection': 'Projects with a successful primary row whose 95% lower bound is at most 1.01.'}
     (ROOT / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
@@ -61,7 +61,7 @@ def main():
             command = ['uv', 'run', '--no-project', 'python', str(REPO / 'scripts/bench-captured-apps.py'),
                        '--capture-root-list', ROOTS,
                        '--linker-a', str(ARMS / 'bald'), '--linker-b', str(ARMS / rival),
-                       '--name-a', 'bald-897ff1a8', '--name-b', rival, '--include-incomparable',
+                       '--name-a', 'bald-2c2b86da', '--name-b', rival, '--include-incomparable',
                        '--runs', str(runs), '--seed', str(seed),
                        '--timeout', '300', '--output-root', str(WORK / label), '--json', str(WORK / (label + '.json'))]
             if label != 'mold-primary':

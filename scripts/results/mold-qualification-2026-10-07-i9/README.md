@@ -6,7 +6,7 @@ the [two devbox sessions](../mold-qualification-2026-10-07-devbox/README.md)
 of the same day.
 
 Host: Intel Core i9-14900K (8 performance and 16 efficiency cores, Linux
-6.17), outputs on ext4. Bald is the PGO build of `858753ba5`'s source and
+6.17), outputs on ext4. Bald is the PGO build of `35949f297`'s source and
 profile built on this host (sha256 `e7ab9113...`; the devbox build of the same
 source differs in its hash). Mold is 3.0.0 (`8de38c35`, sha256 `3a55645e...`),
 PGO-built here. Each timed link waits as long as the previous link ran, up to

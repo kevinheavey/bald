@@ -5,7 +5,7 @@ the current [measurement contract](../../../BENCHMARKS.md#measurement-contract),
 `scripts/bench-qualify.sh` with `SESSIONS=2`, ext4 outputs, no settle pause.
 
 Host: the AMD EPYC 9454P devbox (48 cores, 96 threads, Linux 6.8). Bald is
-the PGO build of `897ff1a8` (sha256 `089ea855...`), whose profile was
+the PGO build of `2c2b86da` (sha256 `089ea855...`), whose profile was
 retrained that day after the lookahead prefetch walks were limited to large
 links ([gate record](../gate-rebaseline-2026-10-09/README.md)). Mold is 3.0.0
 (`8de38c35`, sha256 `4ca2ecd2...`), PGO-built on devbox: the same commit as
@@ -27,7 +27,7 @@ toolchain's `ld.lld`. The two sessions ran back to back on the same binaries.
 - 80 and 74 of the 84 cases stopped at the first look (round 4); the rest at
   round 8.
 
-Against 10-07 (`858753ba5`, same host, Mold and statistics): 1.666 and 1.623.
+Against 10-07 (`35949f297`, same host, Mold and statistics): 1.666 and 1.623.
 
 [All cases](cells.md), both sessions side by side. The reports
 (`session1.json.gz`, `session2.json.gz`) keep every sample, round order, host

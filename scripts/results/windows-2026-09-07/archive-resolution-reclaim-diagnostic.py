@@ -10,7 +10,7 @@ repo=Path(r'C:\src\bald-perf');sys.path.insert(0,str(repo/'scripts'))
 import windows_app_common as c
 spec=importlib.util.spec_from_file_location('ch',repo/'scripts/bench-chromium-windows.py');ch=importlib.util.module_from_spec(spec);spec.loader.exec_module(ch)
 name=sys.argv[1]
-assert name == 'archive-cache-paired-blender-215271a5'
+assert name == 'archive-cache-paired-blender-550bc813'
 root=Path(r'D:\bald-workloads\perf-validation')/name
 report_path=root/'diagnostic.json';original=c.record(report_path);report=json.loads(report_path.read_text())
 assert report['complete'] and report['eligible_for_scored_comparison'] is False

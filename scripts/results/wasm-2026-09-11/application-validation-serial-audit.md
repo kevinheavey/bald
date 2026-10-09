@@ -1,13 +1,13 @@
 # Serial validation and confidence-bound performance audit
 
 This follow-up investigates the remaining startup/serial-path and operator-loop
-costs after `f42a0649`, and adds Wasm output checks to the project's existing
+costs after `e2e34bc2`, and adds Wasm output checks to the project's existing
 confidence-bound replica gate. It does not assume the earlier sub-percent
 measurements establish neutrality.
 
 ## Reused performance gate
 
-Commit `645312dc` adds optional, fingerprinted `check_command` support to
+Commit `1e919ce8` adds optional, fingerprinted `check_command` support to
 `bench-replicas.py`. Native output execution remains the default. Non-native
 outputs can use an external checker at the same untimed boundary. Reference
 mode checks each arm once and hashes every warmup and timed output. Checker
@@ -21,13 +21,13 @@ Bonferroni-adjusted confidence bounds and two-sided A/A equivalence checks.
 This replaces the descriptive nine-copy checks used in the previous report.
 
 The initial 32-block pre-change pilot did not establish the 0.5% budget.
-For example, tiny one-thread time changed +0.35% versus `4e6312fc`, with bounds
+For example, tiny one-thread time changed +0.35% versus `844733a0`, with bounds
 from -0.22% to +0.95%; several A/A controls failed equivalence too. Increasing
 repetitions on one saved executable would not resolve that uncertainty.
 
 ## Investigated changes
 
-The `f42a0649` executable has the same two dynamic dependencies as `4e6312fc`
+The `e2e34bc2` executable has the same two dynamic dependencies as `844733a0`
 (`libgcc_s` and `libc`), but 6,517 relative relocations versus 6,441. This is a
 startup-cost lead, not proof that those 76 entries explain the timing difference.
 The candidate retains 6,517; it does not claim to remove that startup footprint.
@@ -59,8 +59,8 @@ scoped/pool size boundaries, features and output publication remain unchanged.
 
 The acceptance plan fixes 128 blocks, eight timed rounds per arm per workload,
 three warmups per arm, 95% family confidence, and a 0.5% slowdown budget. It
-compares the candidate with both `4e6312fc` and `f42a0649`, plus an independent
-copy of `f42a0649` for A/A equivalence. Counts and budget are not extended or
+compares the candidate with both `844733a0` and `e2e34bc2`, plus an independent
+copy of `e2e34bc2` for A/A equivalence. Counts and budget are not extended or
 relaxed after results. CPUs 24/25 and two environment-selected workers are fixed;
 individual synthetic rows also exercise explicit one-thread overrides.
 
@@ -79,9 +79,9 @@ The Node checker compiles a WebAssembly module; it validates structure, not
 application runtime behavior. Exact bytes are checked for every timed link;
 runtime integration checks are separate.
 
-Baseline SHA-256 (`4e6312fc`):
+Baseline SHA-256 (`844733a0`):
 `a49fa87eb94ee0f4591cb78004d61c93b3533510714855bceb4d14f665c6201f`.
-Previous SHA-256 (`f42a0649`):
+Previous SHA-256 (`e2e34bc2`):
 `e29992eee9bff826d13dbca396ea869e79d77a64a738497db8455699dfdf27b5`.
 Candidate SHA-256:
 `86dc47222c117ffbc6fe9e0b030940bb7d75ea008a22a8e30e2636ca9a8f2768`.
@@ -100,14 +100,14 @@ serial/scoped/pool execution, feature handling and first-error ordering.
 The corrected run completed all 128 blocks in 545.7 seconds. All output checks
 and fingerprints passed, and all ten A/A controls established equivalence
 within the 0.5% budget. All candidate-versus-previous comparisons passed too.
-The cumulative gate against `4e6312fc` did **not** pass: five synthetic upper
+The cumulative gate against `844733a0` did **not** pass: five synthetic upper
 bounds exceeded 0.5%. This is insufficient evidence of staying within budget,
 not proof that those slowdowns exceed 0.5%.
 
 Percent changes below are candidate/baseline, with the gate's adjusted bounds;
 negative means faster. The previous-commit column is the point estimate only.
 
-| Workload | Versus `4e6312fc` (bounds) | Versus `f42a0649` |
+| Workload | Versus `844733a0` (bounds) | Versus `e2e34bc2` |
 | --- | ---: | ---: |
 | Final Lua32 | -10.158 [-10.261, -10.092] | -0.156 |
 | Final zlib64 | -5.587 [-5.828, -5.438] | +0.189 |
@@ -123,10 +123,10 @@ negative means faster. The previous-commit column is the point estimate only.
 The routing candidate is **not shipped**: it did not establish that the
 remaining cumulative tradeoffs were resolved, and its incremental timing
 benefit does not justify the added routing complexity. Production validation
-is restored to `f42a0649`. The rejected
+is restored to `e2e34bc2`. The rejected
 [candidate patch](application-validation-serial-candidate.patch) and complete
 [raw acceptance report](application-validation-serial-acceptance.json.gz) are
-retained for reuse. The checker harness improvement in `645312dc` stays shipped.
+retained for reuse. The checker harness improvement in `1e919ce8` stays shipped.
 The rejected candidate received unit and gate output checks, but no new full
 runtime integration or malformed-corpus run; it is not a release candidate.
 

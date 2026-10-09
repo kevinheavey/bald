@@ -1,7 +1,7 @@
 # Wild comparison: validation and memory checkpoint
 
 This is an intermediate checkpoint, not completion of the all-workloads goal.
-The latest completed optimized screen, source `ef01d6f7`, leads Wild on **41/54**
+The latest completed optimized screen, source `8343f93a`, leads Wild on **41/54**
 comparable rows and LLD on **56/56**. Thirteen Wild gaps remain. Later close wins
 have not received the required 16-sample confirmation.
 
@@ -44,9 +44,9 @@ archive provider names, bounded integer-body validation, compact relocation
 records, and process-local huge-page advice. Specialized relocation builders
 removed instruction regressions introduced by the initial compact-array parser.
 
-Source `ee4dc2d3` reuses archive provider name IDs for ordinary definition selection
-and retains the existing conflict/diagnostic fallback. Source `ebe51455` reuses
-already started workers for final validation. Source `ef01d6f7` validates ordinary
+Source `0488e532` reuses archive provider name IDs for ordinary definition selection
+and retains the existing conflict/diagnostic fallback. Source `8f014652` reuses
+already started workers for final validation. Source `8343f93a` validates ordinary
 stripped DWARF relocation lists without storing them; unsupported, unordered,
 and repeated-target lists retain the full decoder. The optimized ripgrep row
 improves 55.955 → 53.394 ms with one worker and 38.735 → 36.432 ms with eight,
@@ -59,8 +59,8 @@ build also failed (1.031262) and was removed. Broader heap-page advice and
 byte-balanced code-emission batches were rejected for lack of elapsed-time gain.
 Their records remain in the archive.
 
-After the optimized checkpoint, `4a4e5a4c` materializes large static reachability
-lists after marking, and `08f8abce` bounds parallel GC tasks by worker capacity.
+After the optimized checkpoint, `6e363c76` materializes large static reachability
+lists after marking, and `90a8312c` bounds parallel GC tasks by worker capacity.
 Both passed their ordinary screens, output hashes, instruction guards, and full
 correctness suites (70 and 71 unit tests respectively). They have not yet received
 an optimized full-matrix comparison at this checkpoint. Bitmap reuse is the next
@@ -88,7 +88,7 @@ Times are median milliseconds. Thread count 0 denotes automatic selection.
 
 ## Frozen evidence
 
-[Measurement archive](https://github.com/kevinheavey/bald/blob/a785bf7d3112000fecccceb79a2ab2ba9b111aa9/scripts/results/wasm-2026-09-14/wild-validation-and-memory-checkpoint-records.tar.gz):
+[Measurement archive](https://github.com/kevinheavey/bald/blob/fc16800948cddf8e9fa167b141d95cf937d56dd5/scripts/results/wasm-2026-09-14/wild-validation-and-memory-checkpoint-records.tar.gz):
 34,188,177 bytes, SHA-256
 `772d7e2193068d883ec8294cd6df1c757b07db32e68b4a00e57723927a132e55`.
 [Archive audit](wild-validation-and-memory-checkpoint-audit.json) verifies 82

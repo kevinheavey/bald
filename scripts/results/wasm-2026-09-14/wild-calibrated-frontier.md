@@ -1,6 +1,6 @@
 # Frontier/string PGO and timing calibration
 
-Source `2eef39d0`, optimized SHA-256
+Source `e7c09135`, optimized SHA-256
 `2d125cd9c5d7d5a85dc26792db0c12c6b6f63fbe911cf9ab2db1bf4cf14da554`,
 passes 86 Wasm unit tests, 185 integration tests (nine skips), 46 GC32,
 46 GC64, 2,694 malformed-input comparisons and the 4 MiB private-publication

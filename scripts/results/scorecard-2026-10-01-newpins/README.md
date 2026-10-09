@@ -1,7 +1,7 @@
 # Canonical ELF scorecard (2026-10-01, current upstream pins)
 
-`scripts/bench-scorecard.py` (no options) at `9c6f77b1` (its sources match
-`2d74b29b`): the shipped Bald PGO build (sha256 `7c56e30b...`, profile
+`scripts/bench-scorecard.py` (no options) at `d6784e65` (its sources match
+`3730cc28`): the shipped Bald PGO build (sha256 `7c56e30b...`, profile
 `a26615f7...`) against PGO builds of the then-current upstreams: Wild
 `6a992814`, Reld `f9ca82ac` and Mold `b7d67b02`. The pins were bumped since the
 [previous run](../scorecard-2026-10-01-final/README.md) (Wild `c9fafac5`, Reld

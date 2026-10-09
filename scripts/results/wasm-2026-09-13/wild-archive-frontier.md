@@ -23,7 +23,7 @@ existing output must survive. The regression also passes on the baseline.
 
 ## Ordinary-release attribution
 
-Baseline is `b08b982d`; both arms use ordinary release builds without Rust PGO.
+Baseline is `339a0f88`; both arms use ordinary release builds without Rust PGO.
 Medians in milliseconds:
 
 | Workload | Workers | Before | After | Instructions |
@@ -63,7 +63,7 @@ with zero failures.
 [Raw records](wild-archive-frontier-records.tar.gz) contain samples, manifests,
 logs, patch, audit and the measurement invocation under
 `bald-wasm-archive-frontier.jbhGMR`. Inputs remain the existing
-[ordinary](https://github.com/kevinheavey/bald/blob/a785bf7d3112000fecccceb79a2ab2ba9b111aa9/scripts/results/wasm-2026-09-13/wild-inputs.tar.gz) and [large](https://github.com/kevinheavey/bald/blob/a785bf7d3112000fecccceb79a2ab2ba9b111aa9/scripts/results/wasm-2026-09-13/wild-routing-inputs.tar.gz) corpora.
+[ordinary](https://github.com/kevinheavey/bald/blob/fc16800948cddf8e9fa167b141d95cf937d56dd5/scripts/results/wasm-2026-09-13/wild-inputs.tar.gz) and [large](https://github.com/kevinheavey/bald/blob/fc16800948cddf8e9fa167b141d95cf937d56dd5/scripts/results/wasm-2026-09-13/wild-routing-inputs.tar.gz) corpora.
 
 ## Follow-up: skip batches that cannot reach the byte threshold
 
@@ -74,7 +74,7 @@ now disables batching up front when even the largest member size multiplied by
 the batch limit falls below the existing byte threshold. This is a conservative
 upper bound; it cannot suppress a batch that would have met the threshold.
 
-Against `459b3e49`, an eight-condition ordinary-release screen shows 4.7% fewer
+Against `b7a04d6a`, an eight-condition ordinary-release screen shows 4.7% fewer
 instructions and 4.9% lower elapsed time for eight-worker dense archives
 (18.677 → 17.757 ms). Ripgrep remains 55.973 → 55.468 ms with unchanged
 instructions. Every output hash matches, runtime preflights and the independent

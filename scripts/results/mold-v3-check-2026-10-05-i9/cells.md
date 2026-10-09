@@ -86,5 +86,5 @@
 | blender-release | reuse | no-fork | 0.154 s² | — | 0.237 s | — | 1.535 [1.525, 1.545] | win |
 | blender-release | reuse | fork | 0.149 s² | — | 0.242 s | — | 1.620 [1.538, 1.707] | win |
 
-¹ Separate run: Bald PGO `7aba7b7a`; Mold 2.42.1 refuses this workload.
-² Separate run: Bald PGO `8ae3d4e9`, with `libjack.so.0` from Ubuntu's `libjack-jackd2-0` 1.9.21 through `--runtime-library-dir`.
+¹ Separate run: Bald PGO `cfc36e40`; Mold 2.42.1 refuses this workload.
+² Separate run: Bald PGO `3eb24e54`, with `libjack.so.0` from Ubuntu's `libjack-jackd2-0` 1.9.21 through `--runtime-library-dir`.

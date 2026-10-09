@@ -13,7 +13,7 @@ boundaries, including the emitted relocation values.
 
 ## Paired native results
 
-Baseline: `2b67f080`. The final candidate was built once and reused as an
+Baseline: `7ab68b42`. The final candidate was built once and reused as an
 immutable tool. Full source-inventory equality checks tie the confirmation and
 repeat to that exact build, including restoration of rejected experiments.
 Each application/block had one warmup pair and four AB/BA measured pairs. The

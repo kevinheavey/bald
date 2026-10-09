@@ -1,6 +1,6 @@
-# Windows full-suite verification — 75b41bdb
+# Windows full-suite verification — a03f2fa4
 
-Candidate `75b41bdbc9a29f1cf373300bbb37feb287960dce`, using the same Rust implementation as the earlier `9e9b739f` Blender/Clang/LLD comparison. The intervening commits change reports and benchmark retention. The later ICF and buffer-cache candidates are [separate experiments](windows-optimization-followup.md), were not promoted, and are not measured by this report.
+Candidate `a03f2fa4b2d8c0df840b82fe491f8ffaa009c69d`, using the same Rust implementation as the earlier `dceaad23` Blender/Clang/LLD comparison. The intervening commits change reports and benchmark retention. The later ICF and buffer-cache candidates are [separate experiments](windows-optimization-followup.md), were not promoted, and are not measured by this report.
 
 ## Confirmed results
 
@@ -15,13 +15,13 @@ All four rescored workloads lead ordinary RAD on both median and arithmetic mean
 
 Chromium also wins against RAD's faster large-page configuration: Bald's median is 18.711922 s versus 29.512693 s, a 36.60% time reduction. Its paired RAD-large-pages/Bald ratio is 1.5762, with a 95% interval of [1.4997, 1.7293]. All six measured pairs favor Bald against both RAD settings. Bald's Chromium range is 17.035100–19.982573 s.
 
-The [application metadata](windows-full-suite-75b41bdb-applications-summary.json) includes all four arms (Bald, RAD, RAD with large pages, and LLD), every raw sample, means/ranges/standard deviations, native validation results and post-run artifact hashes. The [Chromium report](chromium-75b41bdb-comparison.json) includes all three arms and every output's archive mapping. No slow measured samples were removed.
+The [application metadata](windows-full-suite-a03f2fa4-applications-summary.json) includes all four arms (Bald, RAD, RAD with large pages, and LLD), every raw sample, means/ranges/standard deviations, native validation results and post-run artifact hashes. The [Chromium report](chromium-a03f2fa4-comparison.json) includes all three arms and every output's archive mapping. No slow measured samples were removed.
 
-Together with the [same-implementation Blender, Clang and LLD results](windows-consistency-9e9b739f.md), Bald has median and mean wins over RAD on all seven available public workloads. Those earlier three measurements remain separate runs with their own storage/cache state and artifact identities. Blender and Clang still have occasional slower individual links; this report does not erase those observations.
+Together with the [same-implementation Blender, Clang and LLD results](windows-consistency-dceaad23.md), Bald has median and mean wins over RAD on all seven available public workloads. Those earlier three measurements remain separate runs with their own storage/cache state and artifact identities. Blender and Clang still have occasional slower individual links; this report does not erase those observations.
 
 ## Method and limitations
 
-SQLite, ripgrep and Godot each used eight position/predecessor-balanced measured rounds plus one warmup per arm. Chromium used six cyclic/reverse balanced rounds plus one warmup per arm. Both experiments built a fresh candidate from clean commit 75b41bdb; allocator and worker overrides were unset. Every arm within a workload wrote to D:. Inputs and tools remained pinned. Linking includes process startup and output writes; building, hashing, archiving and native runtime/debugger validation are untimed. No extra profiling, compression or native development work overlapped measured links.
+SQLite, ripgrep and Godot each used eight position/predecessor-balanced measured rounds plus one warmup per arm. Chromium used six cyclic/reverse balanced rounds plus one warmup per arm. Both experiments built a fresh candidate from clean commit a03f2fa4; allocator and worker overrides were unset. Every arm within a workload wrote to D:. Inputs and tools remained pinned. Linking includes process startup and output writes; building, hashing, archiving and native runtime/debugger validation are untimed. No extra profiling, compression or native development work overlapped measured links.
 
 All 108 application outputs passed native execution and source/typed-value/stack debugger checks. The independent audit matched all 216 artifacts, totaling 30,674,856,448 bytes. All 21 Chromium outputs passed the native runtime and debugger probes. Their 63 artifact references are preserved as 33 independent content-addressed copies, totaling 109,110,670,014 bytes; only exact hash-identical content within an arm shares a copy. All distinct archive files were rehashed during final certification.
 
@@ -34,17 +34,17 @@ RAD 0.9.28-alpha omits requested CFG tables and CET metadata; Bald retains them.
 Both volumes were nearly full before this pass. Historical scored PDBs were transparently NTFS-compressed in place, with each length and SHA-256 checked against its original report both before and after compression. No directory compression inheritance changed, and no historical artifact, timing or input was deleted. The two initial jobs processed 312 PDBs and increased D: free space from 25,322,778,624 to 164,273,905,664 bytes before the application suite began. Their free-space changes overlap in time and must not be added together.
 
 - [a090674d storage audit](windows-full-suite-storage-compression-a090674d.json), [exact helper](windows-full-suite-compress-a090674d.py).
-- [7ce642f0 storage audit](windows-full-suite-storage-compression-7ce642f0.json), [exact helper](windows-full-suite-compress-7ce642f0.py).
+- [37c50bb4 storage audit](windows-full-suite-storage-compression-37c50bb4.json), [exact helper](windows-full-suite-compress-37c50bb4.py).
 
-All Chromium links and native checks completed before the final RAD PDB archive copy hit the 20 GiB reserve. Its validated working files remained intact. After measurement ended, another 72 historical PDBs were compressed and rehashed, recovering 37,343,240,192 bytes: [9e9b739f storage audit](windows-full-suite-storage-compression-9e9b739f.json), [exact helper](windows-full-suite-compress-9e9b739f.py).
+All Chromium links and native checks completed before the final RAD PDB archive copy hit the 20 GiB reserve. Its validated working files remained intact. After measurement ended, another 72 historical PDBs were compressed and rehashed, recovering 37,343,240,192 bytes: [dceaad23 storage audit](windows-full-suite-storage-compression-dceaad23.json), [exact helper](windows-full-suite-compress-dceaad23.py).
 
-The [original interrupted report](chromium-75b41bdb-before-recovery.json) is preserved. The tested `--finish-report` command verified the complete original sample order, every native validation record, input/tool identities, and the original report hash; it then copied the missing artifact and audited the complete archive. No link or native probe was rerun, and no timing changed. Recovery provenance and the harness hash are embedded in the final report. Its final completion timestamp includes this untimed recovery.
+The [original interrupted report](chromium-a03f2fa4-before-recovery.json) is preserved. The tested `--finish-report` command verified the complete original sample order, every native validation record, input/tool identities, and the original report hash; it then copied the missing artifact and audited the complete archive. No link or native probe was rerun, and no timing changed. Recovery provenance and the harness hash are embedded in the final report. Its final completion timestamp includes this untimed recovery.
 
 The harness now budgets for every future artifact to differ before starting measured rounds. Recovery is allowed only after all scheduled measurements and native checks already finished; incomplete rounds, changed inputs/tools and overwritten unarchived outputs are rejected. The new recovery/retention tests passed on both Linux and Windows (19 tests). The iteration harness's nine tests and the application harness's 18 tests also passed locally.
 
 Native run directories:
 
-- `D:\bald-workloads\comparisons\full-suite-75b41bdb`
+- `D:\bald-workloads\comparisons\full-suite-a03f2fa4`
 - `C:\Users\Administrator\bald-results\chromium-link\comparison-20260906-225743`
 - Chromium archive: `D:\bald-workloads\comparisons\chromium-archives\comparison-20260906-225743`
 

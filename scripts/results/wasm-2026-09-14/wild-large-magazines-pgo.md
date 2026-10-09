@@ -1,6 +1,6 @@
 # All primary Wild timings lead, but two instruction guards fail
 
-Source `2199dbed` raises opted-in Linux magazine routing to the existing 2 MiB chunk size. Its optimized binary is `971313994913d2ce22e53506b64c297a808a40d6ae2e9e02976e827ca6b17fa4`. Fixed-corpus training retains 29,501 unchanged records plus 18,553 fresh records; acceptance inputs remain held out.
+Source `353bacc6` raises opted-in Linux magazine routing to the existing 2 MiB chunk size. Its optimized binary is `971313994913d2ce22e53506b64c297a808a40d6ae2e9e02976e827ca6b17fa4`. Fixed-corpus training retains 29,501 unchanged records plus 18,553 fresh records; acceptance inputs remain held out.
 
 Four allocator, 101 Wasm and 18 archive unit tests pass, together with 185 integration tests (9 skipped), both 46-case GC suites, 2,694 malformed cases and prepared-publication checks. All 56 before/after rows preserve output hashes/runtime checks and sample/counter integrity. The before arm is the strongest qualified candidate, `b289ace9…`.
 

@@ -2,7 +2,7 @@
 
 `scripts/bench-scorecard.py` (no options) on an Intel Core i9-14900K (8
 performance and 16 efficiency cores, 32 threads) running Linux 6.17.0, with
-the shipped PGO build of `796654ae` (built here: sha256 `089250e0...`,
+the shipped PGO build of `4cea8a81` (built here: sha256 `089250e0...`,
 profile `bd9b2e72...`) against Wild `6a992814`, Reld `f9ca82ac` and Mold
 `b7d67b02`, the same rival commits as the
 [devbox run](../scorecard-2026-10-03/README.md). Rival PGO profiles are

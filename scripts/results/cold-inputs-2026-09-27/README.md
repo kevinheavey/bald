@@ -8,10 +8,10 @@ bootstrap 95% interval.
 
 ## The MADV_RANDOM regression
 
-`009aa7e7` (still advising large links' mapped inputs `MADV_RANDOM`) against
-the shipped `a86fd2f8`, three rounds ([report](madv-random-before-after.json)):
+`3f726fe9` (still advising large links' mapped inputs `MADV_RANDOM`) against
+the shipped `4e1f2169`, three rounds ([report](madv-random-before-after.json)):
 
-| Workload | 009aa7e7 | a86fd2f8 | New/old |
+| Workload | 3f726fe9 | 4e1f2169 | New/old |
 |---|---:|---:|---:|
 | Firefox release | 1.461 s | 0.427 s | 0.294 [0.271, 0.298] |
 | Clang release | 0.705 s | 0.134 s | 0.192 [0.189, 0.195] |
@@ -21,7 +21,7 @@ build (`SLOWER`, exit 1).
 
 ## Against Mold
 
-The shipped `a86fd2f8` against Mold 2.42.1, six rounds, default workloads
+The shipped `4e1f2169` against Mold 2.42.1, six rounds, default workloads
 ([report](bald-vs-mold.json)):
 
 | Workload | Bald | Mold | Mold/Bald |

@@ -1,6 +1,6 @@
 # Archive frontier and string lookup experiments
 
-The preceding optimized source `15e974cc` remains at **49/54 comparable Wild wins**
+The preceding optimized source `70b8d5d9` remains at **49/54 comparable Wild wins**
 and 56/56 LLD wins. Its five remaining losses are archive-tail and ripgrep at eight
 and automatic workers, plus pulldown at eight. These ordinary experiments select
 the next candidate; no additional Wild wins are claimed here.
@@ -55,7 +55,7 @@ audits and decisions. It is 1,511,522 bytes, SHA-256
 Readback verifies all records with no guard failures. Timing is isolated from
 builds, correctness and archive work; there are no excluded rows in this archive.
 
-Combined source `2eef39d0` selects the first three changes and passes 86 Wasm unit
+Combined source `e7c09135` selects the first three changes and passes 86 Wasm unit
 tests. Its fresh fixed-corpus PGO build and full 56-row comparison against source
 a48's optimized `42d5b658d4bf3239f06e231cba44c917f0128bba85608496509fe3dc1f0c48db`
 are pending at this checkpoint. Acceptance inputs remain held out and no global

@@ -1,6 +1,6 @@
 # Timing-boundary and A/A noise audit
 
-Measured 2026-09-12 after `432d0012`. Linker code and the 0.5% acceptance budget
+Measured 2026-09-12 after `afdce75f`. Linker code and the 0.5% acceptance budget
 are unchanged. This audit finds a real timing-boundary defect, but does **not**
 establish that correcting it resolves the earlier inconclusive regression gates.
 

@@ -1,6 +1,6 @@
 # Full Mold qualification: 84 of 84 cases won
 
-Bald at `cefa9b38`, the shipped PGO build (sha256 `7faa2045...`, profile
+Bald at `ee4ed048`, the shipped PGO build (sha256 `7faa2045...`, profile
 `8fe19134...`), against the same PGO build of upstream Mold `a9c709b8`
 (sha256 `562dff54...`) as the [09-30 run](../mold-qualification-2026-09-30/README.md),
 on all 21 workloads of Mold's README benchmark, fresh and reused outputs, with
@@ -22,8 +22,8 @@ counts.
 
 ## What changed since 09-30
 
-Every commit on main since `f7997a83` is in this build, including
-`2dc77cac` (per-section class bytes at parse), which added 9.6% instructions to
-the small `musl` link, and `134c2375`, which removed that cost by checking
+Every commit on main since `4728a666` is in this build, including
+`d2d02e4d` (per-section class bytes at parse), which added 9.6% instructions to
+the small `musl` link, and `6f47bdee`, which removed that cost by checking
 for symbol versions once per parsed object. The profile was retrained after the
 fix. One session, run with `--reference` set to rustup's `gcc-ld/ld.lld`.

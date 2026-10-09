@@ -1,7 +1,7 @@
 # Canonical ELF scorecard on devbox, first on ext4: 42 of 42 won
 
 `scripts/bench-scorecard.py` (no options) on the AMD EPYC 9454P devbox (96
-threads, Linux 6.8). Bald is the PGO build of `858753ba5`'s source and profile
+threads, Linux 6.8). Bald is the PGO build of `35949f297`'s source and profile
 (sha256 `d695a1a9...`, the binary of the
 [suite run of the day](../mold-qualification-2026-10-07-devbox/README.md)),
 against Wild `6a992814`, Reld `f9ca82ac` and Mold 3.0.0 `8de38c35` (Mold was

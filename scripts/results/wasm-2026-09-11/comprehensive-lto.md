@@ -1,6 +1,6 @@
 # Comprehensive Wasm performance audit (2026-09-12)
 
-Production baseline: `e3189d54`, including the corrected shared LLVM 22 backend
+Production baseline: `03ce21f5`, including the corrected shared LLVM 22 backend
 and metadata reader. This follows the [metadata improvement](lto-metadata-reader.md)
 and [competitor comparison](linker-head-to-head.md). **No production optimization
 or default change is shipped by this audit.**
@@ -135,7 +135,7 @@ the basis of one fixture.
 
 ## Native shared-output warning
 
-Eight samples per metric, two RSS, CPUs 24–25. Compare the frozen `26a7fd34` binary
+Eight samples per metric, two RSS, CPUs 24–25. Compare the frozen `336b5085` binary
 with the metadata release, including two separately labelled arms that execute
 the identical new binary. Medians are 39.233 ms before, 39.168 ms after and
 39.582 ms for the duplicate after arm. The identical binary's labels differ by

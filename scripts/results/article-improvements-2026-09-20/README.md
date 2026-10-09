@@ -1,6 +1,6 @@
 # Article follow-up: workers, output reuse, and audit correction
 
-Base: `49ca9ba5c7762b5daafb4fd2de2982f9648fcd40`, plain release Bald.
+Base: `25de46c9fbd9a5a75aa165bac667f395b8b5dcb9`, plain release Bald.
 See ../article-wild-mold-2026-09-20/README.md for the corrected comparator audit.
 
 ## What output reuse means

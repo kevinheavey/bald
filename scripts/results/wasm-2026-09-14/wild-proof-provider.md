@@ -1,6 +1,6 @@
 # Discarded addend proof and bulk provider-slot experiments
 
-Both ordinary candidates use frozen source `db642a10` as their before comparator. Each passes 96 Wasm unit tests, 185 integration tests (9 skipped), 46 wasm32 GC tests, 46 memory64 GC tests and 2,694 malformed cases. All 50 rows per candidate preserve output hashes/runtime contracts and pass sample/counter integrity and the 3% instruction guard. Neither candidate is retained: target gains are insufficient and mixed.
+Both ordinary candidates use frozen source `c4775dbb` as their before comparator. Each passes 96 Wasm unit tests, 185 integration tests (9 skipped), 46 wasm32 GC tests, 46 memory64 GC tests and 2,694 malformed cases. All 50 rows per candidate preserve output hashes/runtime contracts and pass sample/counter integrity and the 3% instruction guard. Neither candidate is retained: target gains are insufficient and mixed.
 
 The signed-addend candidate validates up to four continuation bytes with one bounded word load, retaining the short-tail reader and exact fifth-byte sign-extension checks. Maximum instruction ratio is 1.0210626875. The provider candidate reuses the proven contiguous member ID range when all native providers are unique, resizing the retained table once and scanning strong undefined references separately. It preserves ordinary winner selection and fallback on exceptional conflicts; maximum instruction ratio is 1.0030235717.
 

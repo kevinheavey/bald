@@ -1,7 +1,7 @@
 # Canonical ELF scorecard (2026-10-01, final build)
 
-`scripts/bench-scorecard.py` (no options) at `9c6f77b1` (its sources match
-`7c84d2a3`): the shipped Bald PGO build (sha256 `b25eeb83...`, profile
+`scripts/bench-scorecard.py` (no options) at `d6784e65` (its sources match
+`bb21b4cf`): the shipped Bald PGO build (sha256 `b25eeb83...`, profile
 `0da9ebdf...`) against the same PGO builds as the
 [earlier run today](../scorecard-2026-10-01/README.md): Wild `c9fafac5`, Reld
 `1b21f824` (v0.2.3) and Mold `a9c709b8`. The [report](scorecard.json.gz) keeps
@@ -54,8 +54,8 @@ above it: `cxx-release` against Wild 1.394 [1.176, 1.513] and Mold 1.349
 [1.215, 1.544], `archive-100` against Wild 1.148 [1.070, 1.169], Reld 1.188
 [1.114, 1.287] and Mold 1.266 [1.204, 1.301]. Bald's single-thread times match
 09-30's (16.53 and 10.04 ms). The cause of the earlier slowdown was
-`64f7e7c9`, which moved arena blocks under 16 MiB to small pages for every
-pool width; `3c309b81` restores huge-page blocks for pools narrower than four
+`c2af88d9`, which moved arena blocks under 16 MiB to small pages for every
+pool width; `e67689b1` restores huge-page blocks for pools narrower than four
 workers. `archive-100` still gets slower from 4 to 96 threads, as on 09-30, and
 Wild, Reld and Mold get slower by more.
 

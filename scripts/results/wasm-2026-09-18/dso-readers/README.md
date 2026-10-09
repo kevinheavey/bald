@@ -1,6 +1,6 @@
 # DSO interfaces without wasmparser
 
-Baseline: `f8e87e21`. Production Bald no longer depends on wasmparser or
+Baseline: `cf354f9f`. Production Bald no longer depends on wasmparser or
 wasm-encoder. Both remain development dependencies for differential oracles,
 fixture validation and baseline benchmarks. This can be checked with
 `cargo tree -p bald -e normal` and `cargo tree -p bald-wasm -e normal`.

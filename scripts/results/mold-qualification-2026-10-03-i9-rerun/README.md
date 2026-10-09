@@ -3,10 +3,10 @@
 A rerun of the [morning's second-host run](../mold-qualification-2026-10-03-i9/README.md)
 (37 wins, 31 losses) on the same Intel Core i9-14900K (Linux 6.17.0), same
 runner, corpus and `ld.lld` export reference, after three fixes for this host:
-giant links run on every core of a hybrid CPU (`59fd368f`), sub-giant output
-reservations on non-GC links are held until liveness (`c8ffab3c`), and giant
-links size their pools by the real core count (`50c12c3b`). Bald is the PGO
-build of `b65715d1` (sha256 `049fb65e...`, profile `2e2ddfbf...`). Mold is the
+giant links run on every core of a hybrid CPU (`ea3fb8f5`), sub-giant output
+reservations on non-GC links are held until liveness (`b4001afc`), and giant
+links size their pools by the real core count (`fb510ae7`). Bald is the PGO
+build of `84cb998b` (sha256 `049fb65e...`, profile `2e2ddfbf...`). Mold is the
 same `b7d67b02` source, but rebuilt here with Rust 1.99.0 (sha256
 `24f550de...`; the morning's binary `5b21b384...` was built with 1.98.0).
 

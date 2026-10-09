@@ -5,7 +5,7 @@ The same runner, corpus and settings as the
 different machine: an Intel Core i9-14900K (8 performance and 16 efficiency
 cores, 32 threads, 125 GiB) running Linux 6.17.0 (the devbox run used a
 48-core AMD EPYC 9454P on Linux 6.8). Bald is the shipped PGO build of the
-same source (`796654ae`, built here: sha256 `089250e0...`, profile
+same source (`4cea8a81`, built here: sha256 `089250e0...`, profile
 `bd9b2e72...`); Mold is `b7d67b02` with its PGO profile retrained here and
 built with Rust 1.98.0, as on devbox (sha256 `5b21b384...`). The `ld.lld`
 export reference is Rust 1.98.0's. The run started at load 1.39.

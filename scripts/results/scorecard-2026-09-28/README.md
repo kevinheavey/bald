@@ -1,6 +1,6 @@
 # Canonical ELF scorecard (2026-09-28)
 
-`scripts/bench-scorecard.py` (no options) at `04e5f705`: the shipped Bald PGO
+`scripts/bench-scorecard.py` (no options) at `34bdcc09`: the shipped Bald PGO
 build (sha256 `a36ccd01...`, profile `37b234bb...`) against PGO builds of
 Wild `dc695e66`, Reld `92436c0a` and Mold 2.42.1 `99d79c42`. The
 [report](scorecard.json.gz) keeps every sample, order, provenance hash and

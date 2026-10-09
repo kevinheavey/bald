@@ -54,7 +54,7 @@ The six-cell native ELF diagnostic screen has 0 faster, 0 slower and 6 inconclus
 
 Validation passes 129 unit tests, 36 RISC-V integration tests, eight optimized cross-ELF differential cases, 186 Wasm integration tests with nine existing skips, 46 GC tests at each memory width, all 2,694 malformed-input cases, and four publication checks. Six canonical native ELF regression cases also pass runtime, byte and instruction checks.
 
-The baseline source is commit 6a9ba0e25a1e1829e6ef14b79f74a741e3709043. RISC-V uses its previously qualified executable directly. The standalone Wasm baseline is rebuilt from that exact source and retained profile to match the maintained scorecard entry point; it is not the older historical Wasm executable. Exact identities and the rebuild recipe are retained.
+The baseline source is commit 4dc33cb2693fbcc0dfc6dc2fc20936c490aa2043. RISC-V uses its previously qualified executable directly. The standalone Wasm baseline is rebuilt from that exact source and retained profile to match the maintained scorecard entry point; it is not the older historical Wasm executable. Exact identities and the rebuild recipe are retained.
 
 The candidate uses private source-matched PGO, retaining 48,066 source-matched unchanged records from the previous qualified profile and supplying 40 fresh records for changed functions. Existing native training, RISC-V semantic fixtures and the separate existing Wasm training corpus cover the changed paths, including compressed dense/debug variants. Acceptance objects were not added to training. Global pgo/bald.profdata stays unchanged. These results characterize the recorded optimized binaries; ordinary release builds are different measurement arms.
 
@@ -68,4 +68,4 @@ Final release source key: `e32109c917af9fdb3be61a24dcf84504f89a11f2bd268e90dc447
 - [Compact-arena screen](compact-screen.json) and [fixed precision plan](precision-plan.json)
 - [All trials](trials.md) and [before-build identities](before-identities.json)
 
-[Retained records](https://github.com/kevinheavey/bald/blob/a785bf7d3112000fecccceb79a2ab2ba9b111aa9/scripts/results/reuse-2026-09-15/records.tar.gz) include all trials, raw measurements, profiles, patches, build recipes and validation logs. [Readback audit](archive-audit.json): 8,650 files verified by size and SHA-256; complete archive SHA-256 `c4157585fec6e5d69ed968d2e76ed61c725a98e4559469b828f0b50b41a1da33`.
+[Retained records](https://github.com/kevinheavey/bald/blob/fc16800948cddf8e9fa167b141d95cf937d56dd5/scripts/results/reuse-2026-09-15/records.tar.gz) include all trials, raw measurements, profiles, patches, build recipes and validation logs. [Readback audit](archive-audit.json): 8,650 files verified by size and SHA-256; complete archive SHA-256 `c4157585fec6e5d69ed968d2e76ed61c725a98e4559469b828f0b50b41a1da33`.

@@ -7,9 +7,9 @@ final), Holm-adjusted suite-wide claims, an A/A control and a quiet-host gate
 before every link.
 
 Host: the AMD EPYC 9454P devbox (48 cores, 96 threads, Linux 6.8). Bald is
-the PGO build of `858753ba5` (sha256 `d695a1a9...`), whose profile was
+the PGO build of `35949f297` (sha256 `d695a1a9...`), whose profile was
 retrained that day after the instruction regressions of the preceding work
-were fixed (`327508740`, `4755a7fe8`). Mold is 3.0.0 (`8de38c35`, sha256
+were fixed (`d9857cb24`, `4eea855d5`). Mold is 3.0.0 (`8de38c35`, sha256
 `9a887c4f...`), PGO-built on devbox. The export reference is the Rust
 toolchain's `ld.lld`. No settle pause (the clock drop it guards against is an
 i9 effect). The two sessions ran back to back on the same binaries, without a

@@ -167,9 +167,9 @@ the same nine dependency-based skips.
 
 ## Build identity, records and next bottlenecks
 
-Production change: `7a2bb934`. The measured optimized executables are frozen
+Production change: `df04bf38`. The measured optimized executables are frozen
 at that source, including the separately merged native-worker change
-`483bb2df`. Later native-LTO work on `main` is not relabeled as measured.
+`b6c37ce9`. Later native-LTO work on `main` is not relabeled as measured.
 The Rust source/toolchain key is
 `4a445272dd67dd0bafceb67b5e967026082f0d38960ece38597315a7a1bded3c`.
 
@@ -194,12 +194,12 @@ The global repository PGO profile and installed toolchains are **not promoted**.
 - Broader retained profile SHA256:
   `2d7deb59063e911c66524cddb386a4b6ae6c8d48e09e11a3296da349cc437673`.
 
-[Raw records](https://github.com/kevinheavey/bald/blob/a785bf7d3112000fecccceb79a2ab2ba9b111aa9/scripts/results/wasm-2026-09-13/wild-gap-records.tar.gz) retain every screen, controls,
+[Raw records](https://github.com/kevinheavey/bald/blob/fc16800948cddf8e9fa167b141d95cf937d56dd5/scripts/results/wasm-2026-09-13/wild-gap-records.tar.gz) retain every screen, controls,
 confirmations, tests (including failed setup runs), build/training identities,
 both measured compiler profiles, training inputs, audit, syscall traces and
 symbol-only before/after cycle reports. Raw sampled stack captures remain local
 rather than being published. Benchmark inputs remain in the preceding
-[coverage input archive](https://github.com/kevinheavey/bald/blob/a785bf7d3112000fecccceb79a2ab2ba9b111aa9/scripts/results/wasm-2026-09-13/wild-inputs.tar.gz). Paths in manifests are original
+[coverage input archive](https://github.com/kevinheavey/bald/blob/fc16800948cddf8e9fa167b141d95cf937d56dd5/scripts/results/wasm-2026-09-13/wild-inputs.tar.gz). Paths in manifests are original
 scratch paths; restore/remap and re-fingerprint inputs when replaying elsewhere.
 Archive SHA256:
 `2a9a3888be7bac411bd937e791f5f560a233a9d2c62860e04edecfa99346d222`.

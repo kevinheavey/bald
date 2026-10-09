@@ -72,7 +72,7 @@ def main():
         **{k: x['row'].get(k) for k in ('project_id', 'binary', 'lto_stratum', 'a_median_ms', 'b_median_ms', 'paired_b_over_a', 'paired_b_over_a_ci95')}} for x in unresolved], indent=2) + '\n')
     verification = read('verification.json')['results']
     lines = ['# Full captured-corpus qualification on ext4', '',
-             'Frozen Bald at commit `1049a151` versus the pinned September 19 Mold/Wild builds. '
+             'Frozen Bald at commit `98488030` versus the pinned September 19 Mold/Wild builds. '
              'Exact binary and profile identities are in `manifest.json`.', '',
              '## Correctness', '',
              f'{len(verification)}/144 candidate links validated; '

@@ -1,6 +1,6 @@
 # Real-toolchain startup acceptance
 
-Tested the proposal-cleanup baseline (`dcfb578b`) and the imported-BSS/local-GOT
+Tested the proposal-cleanup baseline (`bef0805a`) and the imported-BSS/local-GOT
 startup fix accompanying this report. No proposal extensions or feature switches
 were added.
 

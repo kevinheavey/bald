@@ -3,7 +3,7 @@
 Follow-up: [small-job routing and scoped scheduling](application-validation-route.md)
 reduces the scheduling and instruction costs, with remaining tradeoffs recorded.
 
-Measured 2026-09-12 against `4e6312fc`. On identical granular partial inputs,
+Measured 2026-09-12 against `844733a0`. On identical granular partial inputs,
 final-link wall time falls 6% for Emscripten JSON, 10% for Emscripten Lua, and
 4% for Emscripten zlib. All outputs remain byte-identical. This exchanges about
 0.3–1.1% more user-mode instructions for lower latency; it is not a CPU-work
@@ -69,7 +69,7 @@ direct. Samples exhibit coarse jumps; no memory improvement is claimed.
 The [policy comparison](application-validation-policy-speed.json) measures
 baseline merged partial inputs against candidate granular inputs, with 51 timing
 and nine instruction samples and exact same-policy partial/final byte checks.
-Its baseline is the newer `4e6312fc`, not the `7e983391` used in the previous
+Its baseline is the newer `844733a0`, not the `18930688` used in the previous
 layout report, so the percentage columns should not be directly subtracted.
 
 | Application | Final time vs merged baseline | Final instructions vs merged baseline |
@@ -129,7 +129,7 @@ uv run --script scripts/test-wasm-malformed.py \
   --directory /tmp/validation-malformed-new-run
 ```
 
-Save a release binary from `4e6312fc`, retain the captured inputs referenced by
+Save a release binary from `844733a0`, retain the captured inputs referenced by
 the reports, and build the candidate:
 
 ```sh

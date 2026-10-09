@@ -3,7 +3,7 @@
 The same runner, corpus, `ld.lld` reference and Mold binary (`b7d67b02` built
 with Rust 1.99.0, sha256 `24f550de...`) as the
 [10-03 rerun](../mold-qualification-2026-10-03-i9-rerun/README.md), on the
-same Intel Core i9-14900K (Linux 6.17.0). Bald is the PGO build of `da62b488`
+same Intel Core i9-14900K (Linux 6.17.0). Bald is the PGO build of `6b469500`
 (sha256 `0d9de227...`, profile `b7a4cfb8...`), which adds the version-script
 memo, the --gdb-index and COMDAT-time preparation settles, the fast
 preparation hold, and a retrained profile. The run started at load 1.79 and

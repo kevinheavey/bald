@@ -1,6 +1,6 @@
 # Full Mold qualification: 84 of 84 cases won
 
-Bald at `9c6f77b1` (its sources match `7c84d2a3`, which only the benchmark
+Bald at `d6784e65` (its sources match `bb21b4cf`, which only the benchmark
 runner has since changed): the shipped PGO build (sha256 `b25eeb83...`,
 profile `0da9ebdf...`), against the same PGO build of upstream Mold `a9c709b8`
 (sha256 `562dff54...`) as the [earlier run today](../mold-qualification-2026-10-01/README.md),
@@ -23,8 +23,8 @@ counts.
 
 ## What changed since the earlier run
 
-`3c309b81` keeps huge-page arena blocks for pools narrower than four workers,
-`7c84d2a3` retrains the profile, and `9c6f77b1` changes the runner: setup
+`e67689b1` keeps huge-page arena blocks for pools narrower than four workers,
+`bb21b4cf` retrains the profile, and `d6784e65` changes the runner: setup
 results are cached one file per entry under a stable key, which cut the
 run's setup time from about 17 minutes to 3.5 (22 minutes in all, from about
 50). The new cache held only two `godot-release` entries at the start, so almost every rival and

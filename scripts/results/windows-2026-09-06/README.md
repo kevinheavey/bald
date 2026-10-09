@@ -1,9 +1,9 @@
 # Native Windows linker work
 
-The latest [full-suite verification](windows-full-suite-75b41bdb.md), together
-with the [same-implementation Blender/Clang/LLD comparison](windows-consistency-9e9b739f.md),
+The latest [full-suite verification](windows-full-suite-a03f2fa4.md), together
+with the [same-implementation Blender/Clang/LLD comparison](windows-consistency-dceaad23.md),
 confirms median **and mean wins on all seven public workloads**. The fresh
-`75b41bdb` measurements save **38.26% on SQLite, 20.35% on ripgrep, 11.70% on
+`a03f2fa4` measurements save **38.26% on SQLite, 20.35% on ripgrep, 11.70% on
 Godot and 37.66% on Chromium** versus ordinary RAD. Chromium also saves
 36.60% versus RAD with large pages. Every scored artifact remains on Windows.
 
@@ -30,9 +30,9 @@ balanced cold-start result.
 
 The allocator backs off sustained expensive large-page allocations while
 tolerating isolated delayed calls. The [earlier investigation](windows-consistency-a090674d.md)
-and [single-call cutoff regression](windows-consistency-7ce642f0.md) retain
+and [single-call cutoff regression](windows-consistency-37c50bb4.md) retain
 all samples and scored artifacts, including the approaches that did not win.
-The [public workload expansion](windows-public-expanded-0d5e2163.md) originally
+The [public workload expansion](windows-public-expanded-e3b07698.md) originally
 added Clang, LLD and Blender, where RAD led all three. The Chromium results
 below document the earlier development milestone and remain a separate run.
 
@@ -40,7 +40,7 @@ The application target is the public `chrome.dll` workload from RAD's benchmark
 chart. The chart does not publish its input revision; these measurements use a
 new pinned Chromium build on the same Windows machine for every linker.
 
-Earlier measured Chromium candidate: `6f9ef5848f0a2f8cc42ba239f6c4c14665d79350` on
+Earlier measured Chromium candidate: `3d14389b004165f10bf6e177d246c6b5b48234d5` on
 `codex/windows-perf`. Chromium: `775573f259685e606bca03d8e1fea309ec1c9f58`.
 The configuration is Windows x64, non-component release, full debug information,
 REF+ICF, no ThinLTO, and no incremental linking. The server has a Ryzen 9 7950X,
@@ -49,7 +49,7 @@ REF+ICF, no ThinLTO, and no incremental linking. The server has a Ryzen 9 7950X,
 
 ## Earlier validated Chromium comparison
 
-[The complete comparison](chromium-6f9ef584-comparison.json) rebuilt clean commit `6f9ef584`,
+[The complete comparison](chromium-3d14389b-comparison.json) rebuilt clean commit `3d14389b`,
 then ran one warmup and six balanced measured links per arm on the pinned
 Chromium inputs. All 21 outputs passed native execution, typed-local,
 source-breakpoint and stack checks. All nine final artifacts were independently
@@ -57,7 +57,7 @@ copied and hash-checked into the report's artifact archive.
 
 | Linker | Median external link time | Paired linker/Bald ratio | 95% interval |
 | --- | ---: | ---: | ---: |
-| Bald `6f9ef584` | 25.746 s | 1.000 | — |
+| Bald `3d14389b` | 25.746 s | 1.000 | — |
 | RAD 0.9.28-alpha | 29.982 s | 1.164843 | [1.147919, 1.186769] |
 | RAD with large pages | 31.029 s | 1.194298 | [1.100120, 1.251204] |
 
@@ -77,14 +77,14 @@ Final artifacts are retained under
 
 ## First validated win over RAD
 
-[The six-round comparison](chromium-45cad164-comparison.json) rebuilt the clean
-`45cad164` commit and measured all three arms on the same pinned inputs. Every
+[The six-round comparison](chromium-5703739a-comparison.json) rebuilt the clean
+`5703739a` commit and measured all three arms on the same pinned inputs. Every
 warmup and measured DLL/PDB passed native runtime, typed-local, source and stack
 checks before replacement. All nine final artifacts were independently archived.
 
 | Linker | Median external link time | Paired linker/Bald ratio | 95% interval |
 | --- | ---: | ---: | ---: |
-| Bald `45cad164` | 28.038 s | 1.000 | — |
+| Bald `5703739a` | 28.038 s | 1.000 | — |
 | RAD 0.9.28-alpha | 29.933 s | 1.065988 | [1.040253, 1.086554] |
 | RAD with large pages | 31.144 s | 1.091589 | [1.007569, 1.152090] |
 
@@ -137,9 +137,9 @@ Other platform-specific skips remain explicit. All benchmark/routing harness
 checks passed. On Windows, 54 native unit tests passed, including the mapped-PDB
 rollback, parallel MSF, exact collision handling and large-page allocation paths.
 
-## Earlier comparison: `d42cc501`
+## Earlier comparison: `5c3ce2fa`
 
-[Raw results and validation](chromium-d42cc501-comparison.json) contain one warmup
+[Raw results and validation](chromium-5c3ce2fa-comparison.json) contain one warmup
 and six balanced measured links per arm. Every DLL/PDB was validated before
 replacement. The report is complete: all 21 samples match their native runtime
 and live-debugger evidence. Bald and LLD each produced one repeated DLL/PDB
@@ -147,16 +147,16 @@ identity; RAD produced seven, all individually validated.
 
 | Linker | Median external link time | Paired linker/Bald ratio | 95% interval |
 | --- | ---: | ---: | ---: |
-| Bald `d42cc501` | 44.927 s | 1.000 | — |
+| Bald `5c3ce2fa` | 44.927 s | 1.000 | — |
 | RAD 0.9.28-alpha | 29.921 s | 0.666958 | [0.663412, 0.671441] |
 | Chromium LLD | 22.417 s | 0.499743 | [0.495507, 0.504628] |
 
-At `d42cc501`, Bald took about 1.5 times as long as RAD on this workload.
+At `5c3ce2fa`, Bald took about 1.5 times as long as RAD on this workload.
 The intervals use paired rounds; hashes, tool versions, build flags, raw times,
 commands and host settings are retained in the JSON. The candidate was rebuilt
 in a fresh experiment directory from the clean recorded commit.
 
-The [preceding fully validated comparison](chromium-1267ed59-comparison.json)
+The [preceding fully validated comparison](chromium-5c97675a-comparison.json)
 measured Bald at 62.562 s, RAD at 30.088 s and LLD at 22.441 s. Bald's median is
 28.19% lower in the new experiment, with byte-identical DLL/PDB/import-library
 outputs. This is a comparison of two experiment medians, not a paired
@@ -164,8 +164,8 @@ cross-revision confidence interval. Both raw reports remain available.
 
 ## Completed comparison including RAD large pages
 
-The [large-page report](chromium-3d92cfd9-large-pages-comparison.json) measures
-`3d92cfd9`, whose Rust implementation is unchanged from `d42cc501`. It ran from
+The [large-page report](chromium-aeec9135-large-pages-comparison.json) measures
+`aeec9135`, whose Rust implementation is unchanged from `5c3ce2fa`. It ran from
 07:20 to 07:49 UTC on September 6, including build, all native checks and archiving
 (about 29 minutes). All 21 outputs passed and all nine final artifacts were
 independently archived. Bald again produced identical DLL/PDB/import-library
@@ -174,7 +174,7 @@ DLL/PDB identities, each checked before replacement.
 
 | Linker | Median external link time | Paired linker/Bald ratio | 95% interval |
 | --- | ---: | ---: | ---: |
-| Bald `3d92cfd9` | 44.631 s | 1.000 | — |
+| Bald `aeec9135` | 44.631 s | 1.000 | — |
 | RAD 0.9.28-alpha | 30.003 s | 0.672242 | [0.670606, 0.840852] |
 | RAD with large pages | 31.142 s | 0.697848 | [0.634925, 0.737216] |
 
@@ -277,7 +277,7 @@ as the preceding validated implementation.
 The final DLL, PDB and import library for each arm are independently archived
 under `C:\Users\Administrator\bald-results\chromium-link\comparison-20260906-010419\artifacts`.
 The report records their paths and verified hashes. The
-[retention validation](chromium-d42cc501-retention-validation.json) records a
+[retention validation](chromium-5c3ce2fa-retention-validation.json) records a
 second successful runtime/debug check for each final arm using the updated
 isolated probes, together with the exact tested probe source hashes. Deliberate
 in-place replacement of each generated check DLL left its runtime copy intact;

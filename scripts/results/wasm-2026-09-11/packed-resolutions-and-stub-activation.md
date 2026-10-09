@@ -1,7 +1,7 @@
 # Compact resolution flags and one-shot stub activation (2026-09-13)
 
 This increment retains the corrected conditional archive export behavior from
-`10b6190b`. Stub dependency lists are consumed when activated: their symbols
+`8805fe1a`. Stub dependency lists are consumed when activated: their symbols
 become permanent roots, including across LTO retirement, so later extraction
 rounds need not clone/reprocess the same lists. Stub keys remain present to
 authorize imports. A separate correctness fix exports the synthesized

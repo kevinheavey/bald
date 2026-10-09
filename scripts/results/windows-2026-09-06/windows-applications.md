@@ -1,11 +1,11 @@
 # Native Windows application comparisons
 
-For the current result, see the [Godot win and counterbalanced comparison](windows-applications-d6ba0d76.md).
+For the current result, see the [Godot win and counterbalanced comparison](windows-applications-0e9f96e6.md).
 This historical report used the earlier cyclic execution order; the new report
 balances both run position and preceding linker.
 
-The [complete comparison](windows-applications-1ab780ab-comparison.json) tests
-Bald commit `1ab780ab8e8e7b266d7558adbbdaba48b7859451`, RAD 0.9.28-alpha
+The [complete comparison](windows-applications-089777e0-comparison.json) tests
+Bald commit `089777e085179ca81b0c99f64e60cf8c87cf6a13`, RAD 0.9.28-alpha
 (ordinary and large pages), and LLD 22.1.8 on the same Ryzen 7950X Windows server.
 Source pins and build recipes are in each workload manifest and the
 [preparation runbook](../../windows-perf.md#public-application-suite-beyond-chromium).
@@ -16,7 +16,7 @@ Eight measured rounds followed one warmup per arm, with rotating order, identica
 captured link inputs, full PDBs, GC and ICF, and no LTO or incremental linking.
 All 108 attempted samples passed functional and live source/type/value/stack
 validation. There were no linker warnings. The independent
-[retention audit](windows-applications-1ab780ab-retention.json) rehashed all 216
+[retention audit](windows-applications-089777e0-retention.json) rehashed all 216
 EXE/PDB files after completion: 30,674,856,960 retained bytes matched their
 validated identities. Binaries and captured SDK/object/archive inputs stay on
 Windows under `C:\Users\Administrator\bald-results\windows-applications\20260906-110946`.
@@ -52,7 +52,7 @@ example, the final ripgrep PDB is 53,018,624 bytes for Bald, 37,490,688 for RAD,
 and 39,194,624 for LLD. The live checks establish the specific tested debugging
 behaviors, not exhaustive PDB equivalence or complete application correctness.
 
-Preparation uncovered and fixed two Bald compatibility bugs in `fbf9eeee`:
+Preparation uncovered and fixed two Bald compatibility bugs in `a681836f`:
 SQLite's `wmain` requires automatic selection of the wide CRT startup, including
 when entry symbols live in archives; Godot/SCons names raw resource streams
 `.obj`, so those inputs must be recognized by content. Regression tests cover
@@ -67,10 +67,10 @@ one-time source preparation. Iteration can select a single application and use
 from competitive claims. Workspace Clippy, targeted PE/COFF/PDB Rust checks,
 and the ten Python harness checks pass. Linux tests retain their existing
 platform/tool gates; native runtime/debug evidence comes from this comparison.
-The subsequent `2ad9d55e` commit only clears lint findings in the PDB output path;
-the measured source revision remains explicitly `1ab780ab`.
+The subsequent `762e6ddd` commit only clears lint findings in the PDB output path;
+the measured source revision remains explicitly `089777e0`.
 
-The [earlier Chromium comparison](chromium-6f9ef584-comparison.json) measured
+The [earlier Chromium comparison](chromium-3d14389b-comparison.json) measured
 Bald 25.746 s versus RAD 29.982 s and RAD large pages 31.029 s. That was a
 separate run before the application compatibility installation; Chromium was
 not rerun here, and no cross-run geometric mean or new Chromium claim is made.

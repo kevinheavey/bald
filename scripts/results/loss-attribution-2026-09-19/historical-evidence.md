@@ -1,4 +1,4 @@
-# 6619a320:BENCHMARKS.md
+# 55690f2a:BENCHMARKS.md
 
 The corrected captured corpus has no missing-input shrinkage: all **126**
 semantically comparable links completed five paired rounds; the same 12
@@ -20,7 +20,7 @@ conclusion survives, but those measurements must not be mixed with schema-v7,
 direct-linker, source/corpus-keyed results.
 
 
-# 104c3874:BENCHMARKS.md
+# 5893102b:BENCHMARKS.md
 
 ## Update - 2026-08-25 (round 372): stop hashing the entire displaced-symbol history
 
@@ -71,10 +71,10 @@ and instruction-gate reports are durable under
 binary is under `linkers/r372` in the same durable corpus root.
 
 
-# Source history: b460d945
+# Source history: b30a1475
 
 ```diff
-commit b460d945723ebfcfcea9db155eaf0d17b70d5368
+commit b30a1475e3fe1a16d362e27252534a1914fc542f
 Author: kevinheavey <24635973+kevinheavey@users.noreply.github.com>
 Date:   Wed Aug 12 11:33:51 2026 +0200
 
@@ -312,10 +312,10 @@ index db59be20..8ef8c990 100644
 
 ```
 
-# Source history: c4ba6220
+# Source history: f041c5fb
 
 ```diff
-commit c4ba62201539040dd05389fb366fcc780de22f56
+commit f041c5fbc4b226c52d7c1cca699f54f199ef19c8
 Author: kevinheavey <24635973+kevinheavey@users.noreply.github.com>
 Date:   Wed Sep 2 00:08:13 2026 +0200
 
@@ -391,10 +391,10 @@ index 6fbf9c47..2b962767 100644
 
 ```
 
-# Source history: fb0838a7
+# Source history: fb55ba87
 
 ```diff
-commit fb0838a79374357f209e36102a228b186026deae
+commit fb55ba87a3449a395542a10c5807f52e55a99018
 Author: kevinheavey <24635973+kevinheavey@users.noreply.github.com>
 Date:   Fri Sep 18 22:17:34 2026 +0200
 

@@ -1,6 +1,6 @@
 # WebAssembly competitive matrix, 2026-09-13
 
-The checked-core metadata-tail candidate at `9ec651c9` leads the fastest
+The checked-core metadata-tail candidate at `4ac7461e` leads the fastest
 measured reference in 41 of 42 initial screening conditions. The remaining
 eight-worker JSON64 screen loses; a 32-pair repeat leads by median but remains
 inconsistent. This is broad measured progress, **not** a robust universal

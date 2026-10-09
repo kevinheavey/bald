@@ -1,23 +1,23 @@
-# Instruction-gate control moved to 72045fd2 (2026-09-29)
+# Instruction-gate control moved to 0661eec0 (2026-09-29)
 
 `scripts/perf-gate.sh` compares the current PGO build with a saved control.
-The control was the PGO build of `c6c18374` (09-25), trained with a dense
+The control was the PGO build of `bfef915c` (09-25), trained with a dense
 profile. Since then the profile has been stored sparse (`llvm-profdata merge
 --sparse`, so functions never run in training are optimized normally instead
 of as cold) and retrained several times, and the CREL and ICF fixes landed, so
 the old control measured a change of profile shape as well as of code. The new
-control is the PGO build of `72045fd2` with the committed profile.
+control is the PGO build of `0661eec0` with the committed profile.
 
 ## Rebuild the control
 
 ```sh
-git checkout 72045fd2
+git checkout 0661eec0
 scripts/build-pgo.sh
 sha256sum target/release/bald   # 0df5a9c80dc1985d4e7a85614bf507823503fb1da9e82792fddce9da7e825420
 ```
 
 Saved on the maintainer's host as
-`/root/reference-archive/bald-gate-control/bald-72045fd2`.
+`/root/reference-archive/bald-gate-control/bald-0661eec0`.
 
 ## A/A check
 

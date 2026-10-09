@@ -1,6 +1,6 @@
 # Application acceptance after the startup fix
 
-Production baseline `82e84b07` passed all requested application checks. No new
+Production baseline `85a22c4e` passed all requested application checks. No new
 linker defect was found, and no production code or feature switches were added.
 
 | Application coverage | Output variants | Runtime checks |

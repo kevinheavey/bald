@@ -1,6 +1,6 @@
 # Recursive types without wasmparser validation
 
-Baseline: `2988293f`. The replacement adds `bald-wasm-rec-types` (192 source
+Baseline: `e7827561`. The replacement adds `bald-wasm-rec-types` (192 source
 lines) and `bald-wasm-type-check` (139). The existing `bald-wasm-types` crate
 shrinks to 398 lines including its unit tests. All counts are physical lines
 under `src/`; every first-party crate remains below 1,000.

@@ -1,8 +1,8 @@
 # Wasm provider/layout optimized result
 
-Bald at `e75a45c0` wins **50/54 comparable Wild rows** and **56/56 LLD rows** in the established primary matrix. The instruction guard passes, and independent 16-sample comparisons confirm the new pulldown and archive-dense wins. Four large archive-tail/ripgrep rows remain; work continues.
+Bald at `712f58ba` wins **50/54 comparable Wild rows** and **56/56 LLD rows** in the established primary matrix. The instruction guard passes, and independent 16-sample comparisons confirm the new pulldown and archive-dense wins. Four large archive-tail/ripgrep rows remain; work continues.
 
-Optimized binary SHA-256: `dae2509a0ea2ee09d1a3e2e62acccfb3dc892f7fcc4d185f8dea1cc30a687946`. Before: `6c53aeea`, SHA-256 `875694a3d4b259aa9800586862f58f0ab5534115cf58b45a88134b57d8639840`. The maximum after/before instruction ratio is **1.0107006340**. Twenty-five of 56 paired elapsed rows improve. Several one-worker rows regress against Bald's before arm while retaining their Wild wins; for example, ripgrep rises from 43.194 to 45.170 ms versus Wild's 48.621 ms.
+Optimized binary SHA-256: `dae2509a0ea2ee09d1a3e2e62acccfb3dc892f7fcc4d185f8dea1cc30a687946`. Before: `2c11e38a`, SHA-256 `875694a3d4b259aa9800586862f58f0ab5534115cf58b45a88134b57d8639840`. The maximum after/before instruction ratio is **1.0107006340**. Twenty-five of 56 paired elapsed rows improve. Several one-worker rows regress against Bald's before arm while retaining their Wild wins; for example, ripgrep rises from 43.194 to 45.170 ms versus Wild's 48.621 ms.
 
 | Outstanding case | Workers | Bald ms | Wild ms |
 |---|---:|---:|---:|

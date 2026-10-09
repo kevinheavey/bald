@@ -11,7 +11,7 @@ all of them, and skips rebuilding liveness sets when there are no directive
 aliases to activate. The 5,000-object synthetic no-debug case measured a paired
 baseline/candidate ratio of **1.04876**, with a 95% interval of
 **[1.02520, 1.06023]**, over 60 balanced rounds. Median external wall times were
-48.580 ms for baseline `89fb05f2` and 46.672 ms for the candidate. Every generated
+48.580 ms for baseline `7a79ce1d` and 46.672 ms for the candidate. Every generated
 image executed successfully. This is a Bald-versus-Bald iteration result.
 
 All three measured sizes (baseline/candidate paired ratios):
@@ -145,7 +145,7 @@ The adapted RAD diagnostic link completed (exit 0), producing a 477,643,290-byte
 DLL and 6,704,381,952-byte PDB. LLVM reads the image headers/load configuration
 and the PDB's 43,792-stream directory; that alone does not validate runtime or
 debugger parity. [Artifact hashes and probe status](chromium-compatibility.json)
-record this distinction. The large-page writer change (`4d4f9c07`) also passed
+record this distinction. The large-page writer change (`01a87f92`) also passed
 all 19 PDB unit tests on Windows, a release rebuild, and all four native
 Clang/MSVC CDB regression configurations.
 

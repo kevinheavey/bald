@@ -1,7 +1,7 @@
 # Archive lookup and output pipeline experiments
 
 The last accepted optimized result remains **50/54 comparable Wild rows** and
-56/56 LLD rows (source `e75a45c0`, binary `dae2509a0ea2ee09d1a3e2e62acccfb3dc892f7fcc4d185f8dea1cc30a687946`).
+56/56 LLD rows (source `712f58ba`, binary `dae2509a0ea2ee09d1a3e2e62acccfb3dc892f7fcc4d185f8dea1cc30a687946`).
 Archive-tail and ripgrep still lose at eight and automatic workers. These ordinary
 build experiments select the next candidate; they do not establish new Wild wins.
 Reld remains unavailable as a Wasm comparator: the pinned fork rejects the Wasm flavor.
@@ -66,7 +66,7 @@ raw samples, audits, decisions and diagnostic annotation of the earlier saved pr
 Raw profiling data and binaries are retained in scratch rather than duplicated here.
 Draft compile/test failures are preserved alongside the repaired successful logs.
 
-Combined source `15e974cc` includes the four selected changes. Its fresh PGO build
+Combined source `70b8d5d9` includes the four selected changes. Its fresh PGO build
 uses the existing fixed training corpus, keeps acceptance inputs held out, and
 compares against the last passing optimized 7ffe binary. That full comparison is
 pending at this checkpoint. No global PGO profile is promoted.

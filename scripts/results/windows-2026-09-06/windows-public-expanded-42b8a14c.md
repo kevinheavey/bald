@@ -6,7 +6,7 @@ RAD leads all three new workloads. Bald takes about 5.2% longer on Clang and LLD
 
 ## First scored comparison
 
-Bald revision `0d5e2163606e3d27e5974f9f9930a633d8e5d2e8`. [Full timing and identity metadata](windows-public-expanded-0d5e2163-summary.json) retains every sample, artifact hash, tool identity, execution order and paired interval.
+Bald revision `e3b076983ff97e89d2a830c1ee61d7b54735e316`. [Full timing and identity metadata](windows-public-expanded-e3b07698-summary.json) retains every sample, artifact hash, tool identity, execution order and paired interval.
 
 | Application | Bald | RAD | RAD large pages | LLD | Bald/RAD median time |
 | --- | ---: | ---: | ---: | ---: | ---: |

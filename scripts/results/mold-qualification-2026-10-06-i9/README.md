@@ -2,7 +2,7 @@
 
 The same runner and corpus as the [10-05 run](../mold-qualification-2026-10-05-i9/README.md),
 on the same Intel Core i9-14900K (Linux 6.17.0). Bald is the PGO build of
-`b2178154` (sha256 `4ebdaf54...`). Mold is 3.0.0 (`8de38c35`, sha256
+`34e06395` (sha256 `4ebdaf54...`). Mold is 3.0.0 (`8de38c35`, sha256
 `3a55645e...`), built with `scripts/build-mold-pgo.sh` and Rust 1.99.0. Blender's
 `libjack.so.0`, which this host lacks, came from Ubuntu's `libjack-jackd2-0`
 1.9.21 through `--runtime-library-dir`, so every one of the 84 cases has a
@@ -13,7 +13,7 @@ Mold/Bald is 1.341, against 1.338 over the same cases in the
 [Mold 3.0.0 check](../mold-v3-check-2026-10-05-i9/README.md).
 
 - libmergedlo debug, the narrowest win in the check (1.08-1.19), now wins
-  1.15-1.77 after the `.gdb_index` changes (`5d3e7c74`, `b1b974d9`).
+  1.15-1.77 after the `.gdb_index` changes (`f0953622`, `bc097e2c`).
 - Six of the inconclusive cases have Mold/Bald 1.16-1.21; outliers widened
   their intervals.
 - ClickHouse debug with a reused output and fork (0.777, inconclusive) is

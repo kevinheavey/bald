@@ -14,7 +14,7 @@ one library at a time with the existing directive and exclusion order.
 
 ## Native Windows results
 
-Baseline production Rust matches `81e7f447` and the retained `1ce20c28` build.
+Baseline production Rust matches `792281bc` and the retained `a06d26d6` build.
 Each application had one warmup pair followed by four AB/BA pairs, full PDBs,
 fresh functional and live debugger checks, and independent output rehashes.
 These are Bald-only development diagnostics with as-is OS caches, not new RAD

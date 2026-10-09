@@ -1,6 +1,6 @@
 # Element initializer pipeline
 
-Baseline: `c650bfb8`. Candidate replaces `bald-wasm-types::elements` with
+Baseline: `7f4bb06f`. Candidate replaces `bald-wasm-types::elements` with
 `bald-wasm-const-expr` (288 physical source lines). It directly decodes supported
 constant instructions, records type/function/global references, checks bounds,
 binds symbols and emits remapped elements. No repeated wasmparser walks or

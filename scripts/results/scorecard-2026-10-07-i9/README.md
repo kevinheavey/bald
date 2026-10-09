@@ -2,14 +2,14 @@
 
 `scripts/bench-scorecard.py` (no options) on the Intel Core i9-14900K (8
 performance and 16 efficiency cores, 32 threads, Linux 6.17), run from a
-checkout of `858753ba5` with that day's benchmark scripts. Bald is the PGO
-build of `858753ba5`'s source and profile (sha256 `5d45e9cc...`; built in
+checkout of `35949f297` with that day's benchmark scripts. Bald is the PGO
+build of `35949f297`'s source and profile (sha256 `5d45e9cc...`; built in
 another directory than the [suite's](../mold-qualification-2026-10-07-i9/README.md)
 `e7ab9113...`, whose embedded paths differ). Rivals: Wild `6a992814`, Reld
 `f9ca82ac` and Mold 3.0.0 `8de38c35`, PGO-built here. Because the rivals'
 training key then included the checkout's path, running from a second
 checkout retrained their profiles; the tmpfs run below used the earlier
-training. The key no longer depends on the checkout (`61d8e705c`).
+training. The key no longer depends on the checkout (`703f263c1`).
 
 Outputs are on ext4 under the checkout's `target/` (the first scorecard to do
 so; see the [devbox record](../scorecard-2026-10-07-devbox/README.md) for the

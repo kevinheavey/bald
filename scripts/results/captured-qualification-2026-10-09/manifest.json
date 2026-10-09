@@ -1,6 +1,6 @@
 {
-  "head": "23f083920440f039d819de9095be8bedd745e5af",
-  "candidate_commit": "897ff1a8",
+  "head": "22314fc50ca018c37df5da4c094e0690ab3c907d",
+  "candidate_commit": "2c2b86da",
   "binaries": {
     "bald": {
       "path": "/home/user/reference/bald-captured-apps/linkers/captured-20261009/bald/ld",
@@ -25,7 +25,7 @@
   "baseline": {
     "path": "/home/user/reference/bald-captured-apps/linkers/captured-20260927-candidate/bald/ld",
     "sha256": "a36ccd0109b15055ace950e5461c5e97051dd5846f3b5b92c50a628f1964eda8",
-    "commit": "a86fd2f8"
+    "commit": "4e1f2169"
   },
   "primary_pairs": 12,
   "confirmation_pairs": 30,

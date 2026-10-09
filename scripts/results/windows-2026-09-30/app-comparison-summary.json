@@ -1,7 +1,7 @@
 {
  "schema": "bald.windows-application-comparison.compact.v1",
  "source_report_sha256": "e98f1a617ff5747887566caeef4b6ce07463711eb06b7bb59b74d6b1d9531e2e",
- "head": "24e460bed6cd75527a18c66227d45c70d42b283c",
+ "head": "6320add174b53c96487ca63c2304a35129f6922b",
  "complete": true,
  "rounds": 8,
  "started_utc": "2026-09-30T13:03:36.380226+00:00",

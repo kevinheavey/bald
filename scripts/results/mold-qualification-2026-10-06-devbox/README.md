@@ -2,7 +2,7 @@
 
 The same runner and corpus as the [10-03 devbox run](../mold-qualification-2026-10-03/README.md),
 on the AMD EPYC 9454P devbox (48 cores, 96 threads, Linux 6.8). Bald is the PGO
-build of `b2178154` (sha256 `fe6c44be...`), the same source as the
+build of `34e06395` (sha256 `fe6c44be...`), the same source as the
 [i9 run of the same day](../mold-qualification-2026-10-06-i9/README.md). Mold is
 3.0.0 (`8de38c35`, sha256 `9a887c4f...`), built on devbox with
 `scripts/build-mold-pgo.sh`. The export reference is the Rust toolchain's

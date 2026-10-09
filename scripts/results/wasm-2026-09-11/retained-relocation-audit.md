@@ -1,6 +1,6 @@
 # Retained relocation and debug-mode audit
 
-Starting baseline: `f95a4577`. This pass continues the
+Starting baseline: `680c76aa`. This pass continues the
 [driver compatibility audit](wasm-ld-compatibility-audit.md) with valid custom
 metadata and signed relocation addends. The reference is the same pinned
 Emscripten LLVM 22 build; the ordinary differential suite also covers LLVM 18.

@@ -16,7 +16,7 @@ benchmarks or an improvement in Bald's link speed.
 ## Native measurements
 
 Measured on the existing Windows perf host on September 7, 2026, with the Rust
-implementation at `1ce20c28`. Each row is one diagnostic invocation, not a median.
+implementation at `a06d26d6`. Each row is one diagnostic invocation, not a median.
 Times include the native runner, but exclude SSH and shell/environment startup.
 
 | Diagnostic invocation | Build/setup of linker | Complete invocation |

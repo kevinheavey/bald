@@ -1,6 +1,6 @@
 # Optimized relocation/alias result: five remaining comparisons
 
-Source `224d9d28` adds direct five-byte relocation encoding and ordered resolution-alias reuse. Its optimized binary is `af046cf05b02e5b7240fe74b5e05bd2dc042832606a6aaf20f07e3e390037da6`. Fixed-corpus training retains 29,501 unchanged records plus 18,553 fresh records, with acceptance inputs held out.
+Source `9b4f3ecb` adds direct five-byte relocation encoding and ordered resolution-alias reuse. Its optimized binary is `af046cf05b02e5b7240fe74b5e05bd2dc042832606a6aaf20f07e3e390037da6`. Fixed-corpus training retains 29,501 unchanged records plus 18,553 fresh records, with acceptance inputs held out.
 
 All 101 Wasm and 18 archive unit tests pass, as do 185 integration tests (9 skipped), both 46-case GC suites, 2,694 malformed cases and the prepared-publication checks. All 56 paired before/after rows preserve hashes/runtime checks and pass sample/counter integrity and the instruction guard (maximum 1.0018535756). The before arm is the strongest preceding optimized binary, `f3efe65e…`.
 

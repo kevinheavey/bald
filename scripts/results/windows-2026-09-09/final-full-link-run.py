@@ -41,7 +41,7 @@ assert not ch.git(repo, 'status', '--porcelain')
 assert retained['complete']
 assert c.record(Path(retained['tool']['path'])) == retained['tool']
 head = ch.git(repo, 'rev-parse', 'HEAD')
-assert head == '8ae38e3d611220b49cc8070a7399ba5b68606e2d'
+assert head == 'b1594806c7e113e0b11a477c2b6a81f40523b394'
 # Neither incremental sidecars nor a persistent link cache may be reused.
 os.environ['BALD_CACHE'] = '0'
 for key in ('BALD_LARGE_PAGES', 'RAYON_NUM_THREADS', 'BALD_STATS'):
@@ -53,7 +53,7 @@ bins = {'bald': Path(retained['tool']['path']),
         'lld': Path(r'C:\bald-tools\llvm-22.1.8\bin\lld-link.exe')}
 lldb = Path(r'C:\bald-tools\llvm-22.1.8\bin\lldb.exe')
 python_home = Path(subprocess.check_output(['uv', 'python', 'find', '3.11'], text=True).strip()).parent
-directory = root / 'final-full-link-8ae38e3d'
+directory = root / 'final-full-link-b1594806'
 directory.mkdir(exist_ok=False)
 path = directory / 'comparison.json'
 report = dict(schema='bald.final-windows-full-link.v1', head=head, complete=False,

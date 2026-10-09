@@ -7,7 +7,7 @@ tools that should or should not enter this comparison.
 
 ## Scope and method
 
-Bald was rebuilt from `c2e31aad` with the locked production release profile,
+Bald was rebuilt from `c392d3d3` with the locked production release profile,
 then copied to an immutable scratch executable. Its SHA-256 is
 `a177783c84e662bdf347bd0a866e9cefdcd166d4b66ac2b226dbd5bea296c08a`.
 This is the actual current build, not a saved candidate. No linker sources or

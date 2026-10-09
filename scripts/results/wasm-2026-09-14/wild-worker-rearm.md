@@ -5,7 +5,7 @@ spikes seen during recent parallel measurements. After a jobs-counter change,
 all wait policies reset to 32 rounds. The four-round policy therefore skipped
 its sleep-announcement step and kept comparing a dummy counter, repeatedly
 searching until a job or latch completion ended the wait. The wide policy
-repeated 224 unnecessary ready rounds. Source `a34ec23f` restores each policy's
+repeated 224 unnecessary ready rounds. Source `d56f9782` restores each policy's
 own threshold before refreshing its counter.
 
 Three deterministic tests publish a job between announcing sleepiness and

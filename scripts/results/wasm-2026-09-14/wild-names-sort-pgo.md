@@ -2,7 +2,7 @@
 
 Source `344f17b9` combines direct literal name-map encoding with 16-byte records for data names whose class-specific shared prefix leaves at most seven suffix bytes. General names and wide references retain the existing sort. Fresh PGO retains 29,501 unchanged function records and adds 18,521 fresh records from the established corpus; acceptance inputs remain held out. Optimized binary SHA-256: `37e884e299b220f8a832550ab3e6f79f8160f12331483bdd1a2010a68485dd13`.
 
-All 93 Wasm and 18 archive unit tests pass, as do 185 integration tests (9 skipped), 46 wasm32 GC tests, 46 memory64 GC tests, 2,694 malformed-input cases, and the 4 MiB prepared-publication check. All 56 paired before/after rows preserve output hashes and pass runtime checks, sample/counter integrity, and the 3% instruction-growth guard. Maximum instruction ratio: 1.0147309781. The before arm is optimized `764403fa…` from source `d83df41c`.
+All 93 Wasm and 18 archive unit tests pass, as do 185 integration tests (9 skipped), 46 wasm32 GC tests, 46 memory64 GC tests, 2,694 malformed-input cases, and the 4 MiB prepared-publication check. All 56 paired before/after rows preserve output hashes and pass runtime checks, sample/counter integrity, and the 3% instruction-growth guard. Maximum instruction ratio: 1.0147309781. The before arm is optimized `764403fa…` from source `2da45150`.
 
 The primary direct matrix wins 49/54 supported Wild rows; Wild still rejects two large-code-archive invocations, which remain untimed. An independent 16-sample run rejects automatic ripgrep's primary lead. Six comparisons therefore remain unresolved for this candidate. This is not an across-the-board win, and the checkpoint does not supersede the prior candidate's stronger parallel results.
 

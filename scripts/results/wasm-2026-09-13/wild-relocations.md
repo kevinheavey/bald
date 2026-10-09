@@ -12,7 +12,7 @@ and refreshes the optimized comparison; its larger cases expose further gaps.
 
 ## Implementation
 
-Production commit `6b383392` contains:
+Production commit `4b9c7158` contains:
 
 - Store relocation symbol/type indices as their encoded `u32`, including for
   memory64. On this 64-bit host the record shrinks from 32 to 24 bytes. Host
@@ -93,7 +93,7 @@ workers and 1.649→1.631ms at default; dense archive is 17.090→16.687ms and
 
 ## Subsequent definition-table simplification
 
-Commit `86426c13` keeps the input symbol names' existing borrowed/owned
+Commit `4a078fa2` keeps the input symbol names' existing borrowed/owned
 representation in the definition table and uses one entry probe for selection.
 Owned synthesized/renamed names remain independent; LTO's owned-name interface
 still receives owned strings. This removes copies and repeated hashes, not
@@ -148,14 +148,14 @@ included timing reports pass; passing the guard does not turn a rejected
 experiment or a close median into a performance win.
 
 Acceptance inputs are the previously archived
-[`wild-inputs.tar.gz`](https://github.com/kevinheavey/bald/blob/a785bf7d3112000fecccceb79a2ab2ba9b111aa9/scripts/results/wasm-2026-09-13/wild-inputs.tar.gz). Restore records/inputs into a fresh
+[`wild-inputs.tar.gz`](https://github.com/kevinheavey/bald/blob/fc16800948cddf8e9fa167b141d95cf937d56dd5/scripts/results/wasm-2026-09-13/wild-inputs.tar.gz). Restore records/inputs into a fresh
 directory and remap the manifest's absolute paths before replaying with
 `scripts/bench-wasm-linkers.py`; never overwrite an existing result directory.
 The `optimized-manifest.json` arms identify the exact before/after binaries and
 retain the section/runtime contracts. Ordinary screens use eight samples;
 targeted confirmations use 16. No 128-sample campaign was run.
 
-Optimized source: `6b383392`, source key
+Optimized source: `4b9c7158`, source key
 `c12cdc171660cb1a65d40e124b456b581a8fdef220dafdf8b93db1caeb7a8ced`.
 Binary SHA256:
 `796079e98a7c07dc061f98a86ae312f22c55e476ee4662749f447f8aeead75f5`.

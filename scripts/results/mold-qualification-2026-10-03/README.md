@@ -1,6 +1,6 @@
 # Mold README suite (2026-10-03): 80 of 80 completed cases won
 
-Bald at `796654ae` (sha256 `c3ca9248...`, Rust 1.99.0) against a PGO build of
+Bald at `4cea8a81` (sha256 `c3ca9248...`, Rust 1.99.0) against a PGO build of
 Mold `b7d67b02` (sha256 `fc80d239...`), on the 21 workloads of Mold's README
 benchmark, fresh and reused ext4 outputs, with and without fork; 12 rounds,
 the same runner, corpus and `ld.lld` export reference as the
@@ -35,7 +35,7 @@ minutes. An earlier run of the same binaries the night before ran at load
 debug cases looked slower than on 10-02 (Blender debug reused fork 657 -> 771
 ms, ClickHouse debug reused fork 1309 -> 1484 ms); here they are 592 and 1158
 ms. Run back to back through this runner with the 10-02 Bald (rebuilt from
-`7d11e85f` and its profile) as the rival, the current build was also as fast or
+`b7438558` and its profile) as the rival, the current build was also as fast or
 faster in all eight Blender and ClickHouse debug cases. Reused-output debug
 cases swing by 10-20% between separate runs on a loaded host, so compare them
 within one run.

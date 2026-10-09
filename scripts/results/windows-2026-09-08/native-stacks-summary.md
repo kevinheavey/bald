@@ -98,7 +98,7 @@ not establish the cause of the underlying SSH resets.
 
 Private paths below are relative to `D:\bald-workloads\.bald-iteration`:
 
-- Baseline: source `7e17839e`, build `runs\20260908-095914-099095`;
+- Baseline: source `9db98a8d`, build `runs\20260908-095914-099095`;
   executable SHA-256 `8159a83033b49d29af1e93731a9616a7d2e24178e51eff153a200d91cbaead63`.
 - Candidate: build `runs\20260908-112545-238293`;
   executable SHA-256 `a6ffac4ca5312ba15a698bfaf878f8aa5eec2c3b3befb632cef52d57a6017432`.

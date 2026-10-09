@@ -1,6 +1,6 @@
 # Name tables, worker waits and unchanged code layout
 
-Five Wild rows remain unresolved on optimized source `2eef39d0`: archive-tail
+Five Wild rows remain unresolved on optimized source `e7c09135`: archive-tail
 and ripgrep at eight/automatic workers, plus pulldown at eight. Its paired
 primary wins 50/54, but the automatic ripgrep result does not override the failed
 independent 16-sample confirmation. These ordinary experiments select a new
@@ -79,7 +79,7 @@ That original binary fails acceptance. The combined candidate requires at least
 retain their count-based eligibility. This refinement is not claimed to pass
 until the fresh optimized matrix establishes it.
 
-Source `04932556` combines name collection, integer dispatch, worker waits,
+Source `5a99b522` combines name collection, integer dispatch, worker waits,
 unchanged CODE layout and refined name-table scheduling. It passes 89 Wasm and
 102 Rayon unit tests. Its fixed-corpus PGO build is pending, followed by full
 correctness/publication checks, paired before/after across 56 rows for changes

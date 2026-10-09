@@ -1,6 +1,6 @@
 # Input readahead for large cold links (2026-10-08)
 
-`7d83323d` starts `bald-input-prefetch` for links with at least 1024
+`474052a8` starts `bald-input-prefetch` for links with at least 1024
 command-line inputs. One thread probes each input, with thin-archive members
 after their archive, using an `RWF_NOWAIT` read of its first bytes. A miss
 widens it to 32 threads that only issue `POSIX_FADV_WILLNEED`. 64 hits
@@ -58,7 +58,7 @@ and the A/A controls were 0.98-1.02 ([report](warm.json.gz)).
 
 ## Is io_uring worth it next?
 
-Not on devbox. With readahead in place (`7d83323d`), cold Chrome release x86-64
+Not on devbox. With readahead in place (`474052a8`), cold Chrome release x86-64
 spends 221-224 ms in `expand-work` (warm 111 ms). Reading the same 2.2 GiB
 with 96 plain threads and nothing else takes 217 ms, so expansion runs at the
 drives' rate and its CPU work fits under the reads. The extra CPU is the

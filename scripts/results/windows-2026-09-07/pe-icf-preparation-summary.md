@@ -14,7 +14,7 @@ list. No new dependencies, unsafe blocks or PGO are involved.
 
 ## Native paired results
 
-Baseline: `729256c4a5ee3d405ef85ebcf36e9daea8c25413`. The same immutable pruning
+Baseline: `3524a31f72c27b70d3b209b6d329a9676c2efd19`. The same immutable pruning
 candidate was used throughout, with full source-inventory equality checks.
 Each application in each batch had one warmup pair followed by four AB/BA
 measured pairs. Fresh-output full-process link times include preparation, PDB

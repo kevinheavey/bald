@@ -1,17 +1,17 @@
-# Instruction-gate control moved to c6c18374 (2026-09-25)
+# Instruction-gate control moved to bfef915c (2026-09-25)
 
 `scripts/perf-gate.sh` compares the current PGO build with a control
 binary. The last qualified profile, and so the de facto control, was
-`d032efdb` (09-21). Nobody gated or retrained PGO between then and
-`3e88ebd2`, and the gate had drifted to a worst row of +21.9%. This record
+`f1eec544` (09-21). Nobody gated or retrained PGO between then and
+`1cb91942`, and the gate had drifted to a worst row of +21.9%. This record
 covers the pass that removed the avoidable part of that drift and why the
 rest was accepted. The new control is the PGO build of
-`c6c1837462534cb00c79842dc04eb2b398be97cf`.
+`bfef915c9270dbcb760c18621eadcac246e22494`.
 
 ## Rebuild the control
 
 ```sh
-git worktree add /path/to/ctl c6c18374
+git worktree add /path/to/ctl bfef915c
 cd /path/to/ctl && scripts/build-pgo.sh     # committed profile matches this source
 sha256sum target/release/bald                # 735f14958a41e44a3162dfc6854fb9555e0fb1641735ca3248a84a958f0072c0
 ```
@@ -23,7 +23,7 @@ An A/A gate of that binary against itself on this host: every row within
 
 PGO builds, `RAYON_NUM_THREADS=1`, callgrind instructions.
 
-| Row | 3e88ebd2 | c6c18374 |
+| Row | 1cb91942 | bfef915c |
 |---|---|---|
 | w1 | +9.47% | +5.99% |
 | w5 | +7.09% | +6.70% |
@@ -33,7 +33,7 @@ PGO builds, `RAYON_NUM_THREADS=1`, callgrind instructions.
 | musl | +19.07% | +6.08% |
 | w6null | +22.04% | +0.81% |
 
-Fixed in this pass (2a949b3e, 9de87061; outputs byte-identical): Chrome-scale
+Fixed in this pass (0a20378c, 646c273b; outputs byte-identical): Chrome-scale
 parallel work that small links paid in full, meaning up-front input pricing,
 eager archive-symbol resolution, the parallel extraction-seed merge and the
 parallel `.eh_frame` fragment build. Each now runs only above a workload-size
@@ -43,16 +43,16 @@ parallel routes to identical results. Input paths also skip the option checks.
 ## What was accepted
 
 Per-commit attribution comes from non-PGO builds with packed relocations,
-one build per first-parent commit from d032efdb to 3e88ebd2 (w1, w6, musl,
+one build per first-parent commit from f1eec544 to 1cb91942 (w1, w6, musl,
 null relink). The largest remaining contributors:
 
 | Commit | Cost | Kind |
 |---|---|---|
-| 59433e73 Fix linker failures exposed by the full Mold benchmark corpus | w6 +4.4%, w1 +2.2% | correctness: default-version (`@@`) aliasing scans defined names; CREL support |
-| b932c969 Decode debug sections' CREL relocations on use | w6 +1.4%, w1 +2.1% | CREL support |
-| 489db8af Use sixteen merge dedup shards on small links | w1 +2.1% | wall-time trade (Godot/PyTorch 3-4% faster) |
-| dd1271d5 Skip the table probe for repeated one-byte merge fragments | w5 +1.0% | wall-time trade on empty-string-heavy links |
-| 3ec2c2ec, 18073e46, ee600d86, ... | 0.2-1% each | new targets and relocation forms |
+| 8435b567 Fix linker failures exposed by the full Mold benchmark corpus | w6 +4.4%, w1 +2.2% | correctness: default-version (`@@`) aliasing scans defined names; CREL support |
+| f25ef2cc Decode debug sections' CREL relocations on use | w6 +1.4%, w1 +2.1% | CREL support |
+| 89ba4631 Use sixteen merge dedup shards on small links | w1 +2.1% | wall-time trade (Godot/PyTorch 3-4% faster) |
+| f6975c86 Skip the table probe for repeated one-byte merge fragments | w5 +1.0% | wall-time trade on empty-string-heavy links |
+| b0e6c137, 288d1f5b, 158dd6ec, ... | 0.2-1% each | new targets and relocation forms |
 | parallelization commits of 09-22/23 | 0.4-1% each | wall-time trades on large links |
 
 Beyond code, about five points of every large row is lower PGO effect:
@@ -62,5 +62,5 @@ somewhat better on w1 and musl (+3.7%, +2.8%) than `pgo-select`'s retained
 candidates but did not close the large rows. The cause is not yet known.
 
 Undoing the remaining costs would remove correctness fixes or measured
-wall-time wins on large links. The next gate compares against c6c18374,
+wall-time wins on large links. The next gate compares against bfef915c,
 so it again catches regressions in deterministic single-thread work.

@@ -1,6 +1,6 @@
 # Mold README suite against current Mold: 80 of 80 completed cases won
 
-Bald at `9c6f77b1` (its sources match `2d74b29b`, whose profile `a26615f7...`
+Bald at `d6784e65` (its sources match `3730cc28`, whose profile `a26615f7...`
 this build uses; sha256 `7c56e30b...`) against a PGO build of upstream Mold
 `b7d67b02` (sha256 `e70d0648...`), on the 21 workloads of Mold's README
 benchmark, fresh and reused outputs, with and without fork. The runner, corpus

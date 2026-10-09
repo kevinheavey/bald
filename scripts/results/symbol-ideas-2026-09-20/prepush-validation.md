@@ -6,7 +6,7 @@ Clippy (earlier review), profile storage tests and source-key validation pass.
 The prior 144-link corpus correctness qualification remains applicable.
 
 The standard validation runner exposed two failures already present on unchanged
-HEAD `a785bf7d3112000fecccceb79a2ab2ba9b111aa9`:
+HEAD `fc16800948cddf8e9fa167b141d95cf937d56dd5`:
 
 - `pe_options_debug`: `lto::thinlto_cache_reuses_objects_across_parallel_and_edited_links`.
   Reproduced on current source on ext4 and tmpfs, and in a separate HEAD checkout.
