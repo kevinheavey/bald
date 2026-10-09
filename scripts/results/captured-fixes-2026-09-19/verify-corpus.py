@@ -21,13 +21,15 @@ parser.add_argument('--baseline', type=Path, required=True)
 parser.add_argument('--output-dir', type=Path, required=True)
 parser.add_argument('--json', type=Path, required=True)
 parser.add_argument('--non-lto', action='store_true')
+parser.add_argument('--invocations', type=Path,
+                    help='captured-apps report whose rows to replay (default: the pruned 09-19 mold run)')
 args = parser.parse_args()
 args.output_dir.mkdir(parents=True, exist_ok=True)
 prior = REPO / 'scripts/results/latest-linkers-captured-2026-09-19'
 def read(name):
     with gzip.open(prior / name, 'rt') as source:
         return json.load(source)
-rows = read('mold-primary.json.gz')['results']
+rows = (json.loads(args.invocations.read_text()) if args.invocations else read('mold-primary.json.gz'))['results']
 audits = {(r['project_id'], r['lto_stratum']): r for r in read('export-audit-with-mold.json.gz')}
 def exports(path):
     return sorted(dynamic_exports(path))
@@ -63,7 +65,7 @@ for row in rows:
                 smoke = subprocess.run([str(output), '--version'], capture_output=True, text=True, timeout=30)
                 result['version_smoke'] = {'returncode': smoke.returncode, 'stdout': smoke.stdout, 'stderr': smoke.stderr}
         record[arm] = result
-        bench.clean_output(output)
+        bench.bench_exec.remove_output(output)
     if record.get('baseline', {}).get('valid') and record['candidate']['valid']:
         record['identical_bytes'] = record['baseline']['sha256'] == record['candidate']['sha256']
     report['results'].append(record)
