@@ -1,0 +1,93 @@
+| Session | Cases | Won | Lost | Parity | Inconclusive | Holm wins/losses | Mold/Bald geomean | A/A control |
+|---|---:|---:|---:|---:|---:|---|---:|---|
+| session 1 | 84 | 84 | 0 | 0 | 0 | 84/0 | 1.673 | blender-debug 1.005 inconclusive, libmergedlo.so-debug 0.986 inconclusive, firefox-debug-arm64 1.004 inconclusive |
+| session 2 | 84 | 84 | 0 | 0 | 0 | 84/0 | 1.632 | blender-debug 1.008 inconclusive, libmergedlo.so-debug 1.028 inconclusive, firefox-debug-arm64 1.017 inconclusive |
+
+Between the first and last session, cases moved by a median factor of 0.990 (largest 1.288x); 19 of 84 first-session estimates fall outside the last session's interval.
+
+| Workload | Output | Fork | Bald median | Mold median | Mold/Bald, session 1 | Mold/Bald, session 2 | Verdicts |
+|---|---|---|---:|---:|---:|---:|---|
+| blender-debug | fresh | no-fork | 1.208 s | 1.808 s | 1.501 [1.473, 1.530] | 1.508 [1.440, 1.580] | win/win |
+| blender-debug | fresh | fork | 1.133 s | 1.764 s | 1.548 [1.504, 1.595] | 1.569 [1.484, 1.659] | win/win |
+| blender-debug | reuse | no-fork | 0.688 s | 1.175 s | 1.618 [1.333, 1.964] | 1.585 [1.377, 1.825] | win/win |
+| blender-debug | reuse | fork | 0.696 s | 1.096 s | 1.554 [1.423, 1.697] | 1.687 [1.536, 1.854] | win/win |
+| blender-release | fresh | no-fork | 0.170 s | 0.331 s | 1.934 [1.907, 1.961] | 1.899 [1.758, 2.052] | win/win |
+| blender-release | fresh | fork | 0.167 s | 0.327 s | 1.965 [1.638, 2.356] | 2.033 [1.855, 2.229] | win/win |
+| blender-release | reuse | no-fork | 0.170 s | 0.250 s | 1.489 [1.320, 1.680] | 1.357 [1.302, 1.415] | win/win |
+| blender-release | reuse | fork | 0.160 s | 0.233 s | 1.480 [1.359, 1.611] | 1.440 [1.343, 1.544] | win/win |
+| clang-debug | fresh | no-fork | 1.948 s | 2.743 s | 1.436 [1.341, 1.538] | 1.430 [1.320, 1.549] | win/win |
+| clang-debug | fresh | fork | 1.853 s | 2.597 s | 1.397 [1.345, 1.451] | 1.475 [1.400, 1.554] | win/win |
+| clang-debug | reuse | no-fork | 1.115 s | 1.628 s | 1.450 [1.241, 1.693] | 1.542 [1.399, 1.698] | win/win |
+| clang-debug | reuse | fork | 1.103 s | 1.529 s | 1.389 [1.280, 1.507] | 1.685 [1.382, 2.054] | win/win |
+| clang-release | fresh | no-fork | 0.134 s | 0.234 s | 1.783 [1.645, 1.932] | 1.807 [1.739, 1.878] | win/win |
+| clang-release | fresh | fork | 0.125 s | 0.229 s | 1.837 [1.790, 1.885] | 1.867 [1.803, 1.933] | win/win |
+| clang-release | reuse | no-fork | 0.098 s | 0.159 s | 1.599 [1.516, 1.687] | 1.536 [1.403, 1.682] | win/win |
+| clang-release | reuse | fork | 0.091 s | 0.152 s | 1.666 [1.575, 1.763] | 1.587 [1.445, 1.743] | win/win |
+| clickhouse-debug | fresh | no-fork | 2.501 s | 3.492 s | 1.400 [1.335, 1.468] | 1.417 [1.339, 1.500] | win/win |
+| clickhouse-debug | fresh | fork | 2.452 s | 3.307 s | 1.343 [1.300, 1.388] | 1.360 [1.283, 1.442] | win/win |
+| clickhouse-debug | reuse | no-fork | 1.292 s | 2.034 s | 1.512 [1.305, 1.751] | 1.330 [1.210, 1.463] | win/win |
+| clickhouse-debug | reuse | fork | 1.386 s | 1.866 s | 1.369 [1.215, 1.541] | 1.383 [1.245, 1.535] | win/win |
+| clickhouse-release | fresh | no-fork | 0.608 s | 0.963 s | 1.600 [1.450, 1.766] | 1.478 [1.390, 1.571] | win/win |
+| clickhouse-release | fresh | fork | 0.588 s | 0.916 s | 1.550 [1.474, 1.630] | 1.543 [1.399, 1.701] | win/win |
+| clickhouse-release | reuse | no-fork | 0.415 s | 0.619 s | 1.484 [1.435, 1.534] | 1.152 [1.103, 1.203] | win/win |
+| clickhouse-release | reuse | fork | 0.394 s | 0.589 s | 1.474 [1.279, 1.699] | 1.170 [1.066, 1.285] | win/win |
+| firefox-debug | fresh | no-fork | 1.161 s | 1.929 s | 1.646 [1.543, 1.756] | 1.546 [1.424, 1.679] | win/win |
+| firefox-debug | fresh | fork | 1.119 s | 1.755 s | 1.575 [1.508, 1.644] | 1.562 [1.428, 1.709] | win/win |
+| firefox-debug | reuse | no-fork | 0.718 s | 2.436 s | 3.391 [3.151, 3.649] | 2.703 [2.419, 3.019] | win/win |
+| firefox-debug | reuse | fork | 0.655 s | 1.757 s | 2.528 [1.894, 3.374] | 2.176 [1.901, 2.491] | win/win |
+| firefox-release | fresh | no-fork | 0.212 s | 0.362 s | 1.680 [1.517, 1.861] | 1.493 [1.385, 1.609] | win/win |
+| firefox-release | fresh | fork | 0.207 s | 0.353 s | 1.736 [1.502, 2.007] | 1.675 [1.486, 1.889] | win/win |
+| firefox-release | reuse | no-fork | 0.203 s | 0.440 s | 2.133 [1.879, 2.420] | 1.864 [1.787, 1.944] | win/win |
+| firefox-release | reuse | fork | 0.185 s | 0.378 s | 2.048 [1.939, 2.162] | 1.921 [1.702, 2.169] | win/win |
+| godot-debug | fresh | no-fork | 0.485 s | 0.857 s | 1.764 [1.667, 1.866] | 1.598 [1.508, 1.693] | win/win |
+| godot-debug | fresh | fork | 0.459 s | 0.799 s | 1.752 [1.654, 1.856] | 1.630 [1.517, 1.752] | win/win |
+| godot-debug | reuse | no-fork | 0.323 s | 0.568 s | 1.761 [1.704, 1.821] | 1.383 [1.333, 1.435] | win/win |
+| godot-debug | reuse | fork | 0.340 s | 0.512 s | 1.504 [1.372, 1.649] | 1.428 [1.340, 1.520] | win/win |
+| godot-release | fresh | no-fork | 0.103 s | 0.198 s | 1.898 [1.799, 2.003] | 1.864 [1.795, 1.936] | win/win |
+| godot-release | fresh | fork | 0.096 s | 0.190 s | 1.938 [1.733, 2.168] | 1.983 [1.751, 2.245] | win/win |
+| godot-release | reuse | no-fork | 0.093 s | 0.133 s | 1.415 [1.283, 1.561] | 1.378 [1.268, 1.497] | win/win |
+| godot-release | reuse | fork | 0.088 s | 0.116 s | 1.332 [1.246, 1.423] | 1.335 [1.259, 1.415] | win/win |
+| libmergedlo.so-debug | fresh | no-fork | 0.598 s | 0.883 s | 1.487 [1.408, 1.570] | 1.349 [1.284, 1.418] | win/win |
+| libmergedlo.so-debug | fresh | fork | 0.560 s | 0.858 s | 1.518 [1.473, 1.565] | 1.503 [1.383, 1.634] | win/win |
+| libmergedlo.so-debug | reuse | no-fork | 0.463 s | 1.101 s | 2.386 [1.993, 2.856] | 2.007 [1.869, 2.156] | win/win |
+| libmergedlo.so-debug | reuse | fork | 0.399 s | 0.849 s | 2.072 [1.835, 2.339] | 1.843 [1.530, 2.220] | win/win |
+| libmergedlo.so-release | fresh | no-fork | 0.203 s | 0.308 s | 1.539 [1.418, 1.672] | 1.419 [1.321, 1.524] | win/win |
+| libmergedlo.so-release | fresh | fork | 0.171 s | 0.286 s | 1.650 [1.506, 1.807] | 1.535 [1.348, 1.749] | win/win |
+| libmergedlo.so-release | reuse | no-fork | 0.186 s | 0.336 s | 1.796 [1.688, 1.912] | 1.723 [1.544, 1.923] | win/win |
+| libmergedlo.so-release | reuse | fork | 0.162 s | 0.277 s | 1.737 [1.649, 1.829] | 1.734 [1.649, 1.824] | win/win |
+| pytorch-debug | fresh | no-fork | 1.620 s | 2.215 s | 1.364 [1.341, 1.387] | 1.387 [1.245, 1.545] | win/win |
+| pytorch-debug | fresh | fork | 1.569 s | 2.102 s | 1.342 [1.270, 1.417] | 1.364 [1.315, 1.415] | win/win |
+| pytorch-debug | reuse | no-fork | 0.861 s | 2.986 s | 3.277 [2.433, 4.413] | 3.058 [2.281, 4.099] | win/win |
+| pytorch-debug | reuse | fork | 0.810 s | 2.106 s | 2.591 [2.479, 2.709] | 2.753 [2.487, 3.049] | win/win |
+| pytorch-release | fresh | no-fork | 0.186 s | 0.292 s | 1.566 [1.530, 1.602] | 1.507 [1.399, 1.624] | win/win |
+| pytorch-release | fresh | fork | 0.173 s | 0.277 s | 1.606 [1.493, 1.728] | 1.600 [1.455, 1.760] | win/win |
+| pytorch-release | reuse | no-fork | 0.134 s | 0.361 s | 2.724 [2.430, 3.053] | 2.650 [2.402, 2.923] | win/win |
+| pytorch-release | reuse | fork | 0.127 s | 0.297 s | 2.342 [2.234, 2.454] | 2.315 [2.019, 2.654] | win/win |
+| tensorflow-debug | fresh | no-fork | 4.601 s | 6.549 s | 1.405 [1.289, 1.531] | 1.418 [1.364, 1.473] | win/win |
+| tensorflow-debug | fresh | fork | 4.320 s | 6.388 s | 1.481 [1.472, 1.491] | 1.467 [1.417, 1.518] | win/win |
+| tensorflow-debug | reuse | no-fork | 2.662 s | 9.003 s | 3.254 [2.613, 4.053] | 3.512 [2.664, 4.630] | win/win |
+| tensorflow-debug | reuse | fork | 3.039 s | 6.288 s | 2.216 [1.610, 3.049] | 2.582 [1.879, 3.547] | win/win |
+| tensorflow-release | fresh | no-fork | 0.461 s | 0.903 s | 1.964 [1.881, 2.051] | 1.992 [1.897, 2.093] | win/win |
+| tensorflow-release | fresh | fork | 0.446 s | 0.887 s | 1.989 [1.919, 2.061] | 2.119 [1.921, 2.338] | win/win |
+| tensorflow-release | reuse | no-fork | 0.439 s | 1.134 s | 2.581 [2.257, 2.952] | 2.524 [2.203, 2.891] | win/win |
+| tensorflow-release | reuse | fork | 0.422 s | 0.885 s | 2.073 [1.681, 2.556] | 2.063 [1.695, 2.511] | win/win |
+| chrome-debug-x86_64 | fresh | no-fork | 2.699 s | 3.393 s | 1.251 [1.155, 1.355] | 1.296 [1.274, 1.318] | win/win |
+| chrome-debug-x86_64 | fresh | fork | 2.360 s | 3.263 s | 1.390 [1.321, 1.463] | 1.396 [1.357, 1.436] | win/win |
+| chrome-debug-x86_64 | reuse | no-fork | 1.863 s | 2.446 s | 1.284 [1.203, 1.369] | 1.374 [1.360, 1.389] | win/win |
+| chrome-debug-x86_64 | reuse | fork | 1.664 s | 2.390 s | 1.402 [1.239, 1.586] | 1.372 [1.329, 1.417] | win/win |
+| chrome-debug-arm64 | fresh | no-fork | 2.803 s | 3.761 s | 1.331 [1.278, 1.387] | 1.308 [1.268, 1.350] | win/win |
+| chrome-debug-arm64 | fresh | fork | 2.512 s | 3.670 s | 1.461 [1.375, 1.553] | 1.444 [1.376, 1.515] | win/win |
+| chrome-debug-arm64 | reuse | no-fork | 2.340 s | 2.792 s | 1.213 [1.152, 1.277] | 1.231 [1.170, 1.295] | win/win |
+| chrome-debug-arm64 | reuse | fork | 1.967 s | 2.686 s | 1.415 [1.272, 1.574] | 1.398 [1.281, 1.526] | win/win |
+| chrome-release-x86_64 | fresh | no-fork | 0.641 s | 0.862 s | 1.346 [1.256, 1.442] | 1.378 [1.301, 1.461] | win/win |
+| chrome-release-x86_64 | fresh | fork | 0.598 s | 0.844 s | 1.412 [1.325, 1.505] | 1.477 [1.425, 1.530] | win/win |
+| chrome-release-x86_64 | reuse | no-fork | 0.600 s | 0.716 s | 1.193 [1.154, 1.233] | 1.148 [1.085, 1.215] | win/win |
+| chrome-release-x86_64 | reuse | fork | 0.572 s | 0.704 s | 1.229 [1.195, 1.264] | 1.169 [1.076, 1.271] | win/win |
+| chrome-release-arm64 | fresh | no-fork | 0.745 s | 0.989 s | 1.328 [1.274, 1.385] | 1.344 [1.315, 1.374] | win/win |
+| chrome-release-arm64 | fresh | fork | 0.719 s | 0.957 s | 1.355 [1.292, 1.421] | 1.383 [1.309, 1.462] | win/win |
+| chrome-release-arm64 | reuse | no-fork | 0.694 s | 0.812 s | 1.173 [1.127, 1.221] | 1.216 [1.171, 1.263] | win/win |
+| chrome-release-arm64 | reuse | fork | 0.667 s | 0.781 s | 1.172 [1.141, 1.203] | 1.170 [1.130, 1.212] | win/win |
+| firefox-debug-arm64 | fresh | no-fork | 1.228 s | 2.055 s | 1.692 [1.555, 1.841] | 1.684 [1.576, 1.798] | win/win |
+| firefox-debug-arm64 | fresh | fork | 1.166 s | 1.953 s | 1.678 [1.566, 1.797] | 1.670 [1.615, 1.727] | win/win |
+| firefox-debug-arm64 | reuse | no-fork | 0.917 s | 2.570 s | 2.774 [2.301, 3.344] | 2.786 [2.214, 3.505] | win/win |
+| firefox-debug-arm64 | reuse | fork | 0.737 s | 1.922 s | 2.637 [2.358, 2.948] | 2.353 [1.964, 2.819] | win/win |
