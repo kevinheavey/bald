@@ -1,9 +1,9 @@
 --------------------------------------------------------------------------------
 Profile data file '/root/projects/bald/target/earlier-bug-perf/pe-archive-before.callgrind' (creator: callgrind-3.22.0)
 --------------------------------------------------------------------------------
-I1 cache: 
-D1 cache: 
-LL cache: 
+I1 cache:
+D1 cache:
+LL cache:
 Timerange: Basic block 0 - 14691672
 Trigger: Program termination
 Profiled target:  /tmp/bald-earlier-before /dll /noentry /nodefaultlib /machine:x64 /include:step0 /root/projects/bald/target/earlier-bug-perf/objects.lib /out:/root/projects/bald/target/earlier-bug-perf/pe-archive.out --no-fork --threads=1 (PID 283069, part 1)
@@ -11,12 +11,12 @@ Events recorded:  Ir
 Events shown:     Ir
 Event sort order: Ir
 Thresholds:       99
-Include dirs:     
-User annotated:   
+Include dirs:
+User annotated:
 Auto-annotation:  off
 
 --------------------------------------------------------------------------------
-Ir                  
+Ir
 --------------------------------------------------------------------------------
 68,094,277 (100.0%)  PROGRAM TOTALS
 
@@ -1279,4 +1279,3 @@ Ir                  file:function
     2,325 ( 0.00%)  /rust/deps/hashbrown-0.17.1/src/control/bitmask.rs:<hashbrown::map::HashMap<(usize, u64), alloc::sync::Arc<bald_pe_extract_types::ArchiveSymbols>, rustc_hash::FxBuildHasher>>::insert
     2,321 ( 0.00%)  /rust/deps/hashbrown-0.17.1/src/control/bitmask.rs:<hashbrown::map::HashMap<(usize, u64), alloc::sync::Arc<bald_coff::CoffObject>, rustc_hash::FxBuildHasher>>::insert
     2,313 ( 0.00%)  ./malloc/./malloc/malloc.c:_int_free [/usr/lib/x86_64-linux-gnu/libc.so.6]
-

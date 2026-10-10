@@ -1,9 +1,9 @@
 --------------------------------------------------------------------------------
 Profile data file '/root/projects/bald/target/earlier-bug-perf/pe-import-archive-after.callgrind' (creator: callgrind-3.22.0)
 --------------------------------------------------------------------------------
-I1 cache: 
-D1 cache: 
-LL cache: 
+I1 cache:
+D1 cache:
+LL cache:
 Timerange: Basic block 0 - 3222100
 Trigger: Program termination
 Profiled target:  /tmp/bald-earlier-readers-fixed /dll /noentry /nodefaultlib /machine:x64 /root/projects/bald/target/earlier-bug-perf/pe-consumer.obj /root/projects/bald/target/earlier-bug-perf/batch.lib /out:/root/projects/bald/target/earlier-bug-perf/pe-import-archive.out --no-fork --threads=1 (PID 446081, part 1)
@@ -11,12 +11,12 @@ Events recorded:  Ir
 Events shown:     Ir
 Event sort order: Ir
 Thresholds:       99
-Include dirs:     
-User annotated:   
+Include dirs:
+User annotated:
 Auto-annotation:  off
 
 --------------------------------------------------------------------------------
-Ir                  
+Ir
 --------------------------------------------------------------------------------
 11,903,900 (100.0%)  PROGRAM TOTALS
 
@@ -368,4 +368,3 @@ Ir                  file:function
       294 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/array/mod.rs:bald::run
       292 ( 0.00%)  ./misc/./misc/getauxval.c:getauxval [/usr/lib/x86_64-linux-gnu/libc.so.6]
       290 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/mod.rs:core::ptr::drop_glue::<bald_input_load::InputContext> [/tmp/bald-earlier-readers-fixed]
-

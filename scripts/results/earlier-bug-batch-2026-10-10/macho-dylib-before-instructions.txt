@@ -1,9 +1,9 @@
 --------------------------------------------------------------------------------
 Profile data file '/root/projects/bald/target/earlier-bug-perf/macho-dylib-before.callgrind' (creator: callgrind-3.22.0)
 --------------------------------------------------------------------------------
-I1 cache: 
-D1 cache: 
-LL cache: 
+I1 cache:
+D1 cache:
+LL cache:
 Timerange: Basic block 0 - 1662465
 Trigger: Program termination
 Profiled target:  /tmp/bald-earlier-before -dylib -arch x86_64 -platform_version macos 11.0 11.0 /root/projects/bald/target/earlier-bug-perf/consumer-macho.o /root/projects/bald/target/earlier-bug-perf/libbatch.dylib -o /root/projects/bald/target/earlier-bug-perf/macho-dylib.out --no-fork --threads=1 (PID 282934, part 1)
@@ -11,12 +11,12 @@ Events recorded:  Ir
 Events shown:     Ir
 Event sort order: Ir
 Thresholds:       99
-Include dirs:     
-User annotated:   
+Include dirs:
+User annotated:
 Auto-annotation:  off
 
 --------------------------------------------------------------------------------
-Ir                 
+Ir
 --------------------------------------------------------------------------------
 6,378,773 (100.0%)  PROGRAM TOTALS
 
@@ -791,4 +791,3 @@ Ir                file:function
      61 ( 0.00%)  /tmp/bald-earlier-perf-base/crates/bald-macho-eh-prune/src/implicit.rs:rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::slice::IterMutProducer<bald_macho_input::MachoObject>, rayon::iter::for_each::ForEachConsumer<bald_macho_eh_prune::implicit::explicit_frame_pointers::{closure#0}>>
      61 ( 0.00%)  /tmp/bald-earlier-perf-base/crates/bald-output-io/src/lib.rs:<bald_output_io::OutputTransaction>::publish [/tmp/bald-earlier-before]
      61 ( 0.00%)  /tmp/bald-earlier-perf-base/crates/bald-output-stage/src/lib.rs:bald_output_stage::aside_path [/tmp/bald-earlier-before]
-

@@ -1,9 +1,9 @@
 --------------------------------------------------------------------------------
 Profile data file '/root/projects/bald/target/earlier-bug-perf/pe-archive-after.callgrind' (creator: callgrind-3.22.0)
 --------------------------------------------------------------------------------
-I1 cache: 
-D1 cache: 
-LL cache: 
+I1 cache:
+D1 cache:
+LL cache:
 Timerange: Basic block 0 - 14707063
 Trigger: Program termination
 Profiled target:  /tmp/bald-earlier-after /dll /noentry /nodefaultlib /machine:x64 /include:step0 /root/projects/bald/target/earlier-bug-perf/objects.lib /out:/root/projects/bald/target/earlier-bug-perf/pe-archive.out --no-fork --threads=1 (PID 283080, part 1)
@@ -11,12 +11,12 @@ Events recorded:  Ir
 Events shown:     Ir
 Event sort order: Ir
 Thresholds:       99
-Include dirs:     
-User annotated:   
+Include dirs:
+User annotated:
 Auto-annotation:  off
 
 --------------------------------------------------------------------------------
-Ir                  
+Ir
 --------------------------------------------------------------------------------
 68,176,952 (100.0%)  PROGRAM TOTALS
 
@@ -1286,4 +1286,3 @@ Ir                  file:function
     2,270 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/num/uint_macros.rs:core::slice::sort::shared::smallsort::bidirectional_merge::<&(alloc::vec::Vec<u8>, usize), <[&(alloc::vec::Vec<u8>, usize)]>::sort_by<bald_pe_implib::write_archive::{closure#2}>::{closure#0}>
     2,268 ( 0.00%)  ./elf/../bits/stdlib-bsearch.h:intel_check_word.constprop.0
     2,256 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/num/uint_macros.rs:core::slice::sort::stable::quicksort::quicksort::<bald_pe_write_plan::ExportRequest, <[bald_pe_write_plan::ExportRequest]>::sort_by<bald_pe_write_prepare::exports::assign_ordinals::{closure#0}>::{closure#0}>
-

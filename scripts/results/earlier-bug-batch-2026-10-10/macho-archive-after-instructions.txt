@@ -1,9 +1,9 @@
 --------------------------------------------------------------------------------
 Profile data file '/root/projects/bald/target/earlier-bug-perf/macho-archive-after.callgrind' (creator: callgrind-3.22.0)
 --------------------------------------------------------------------------------
-I1 cache: 
-D1 cache: 
-LL cache: 
+I1 cache:
+D1 cache:
+LL cache:
 Timerange: Basic block 0 - 6926792
 Trigger: Program termination
 Profiled target:  /tmp/bald-earlier-after -dylib -arch x86_64 -platform_version macos 11.0 11.0 -u _step0 /root/projects/bald/target/earlier-bug-perf/macho.a -o /root/projects/bald/target/earlier-bug-perf/macho-archive.out --no-fork --threads=1 (PID 283023, part 1)
@@ -11,12 +11,12 @@ Events recorded:  Ir
 Events shown:     Ir
 Event sort order: Ir
 Thresholds:       99
-Include dirs:     
-User annotated:   
+Include dirs:
+User annotated:
 Auto-annotation:  off
 
 --------------------------------------------------------------------------------
-Ir                  
+Ir
 --------------------------------------------------------------------------------
 51,084,059 (100.0%)  PROGRAM TOTALS
 
@@ -958,4 +958,3 @@ Ir                  file:function
     1,996 ( 0.00%)  ./malloc/./malloc/malloc.c:__malloc_arena_thread_freeres
     1,996 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/mod.rs:<hashbrown::raw::RawTable<(bald_macho_names::NameId, (bool, bool, u8))>>::reserve_rehash::<hashbrown::map::make_hasher<bald_macho_names::NameId, (bool, bool, u8), rustc_hash::FxBuildHasher>::{closure#0}>
     1,996 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/index.rs:<bald_macho_input::MachoObject>::sym_name_hashed
-

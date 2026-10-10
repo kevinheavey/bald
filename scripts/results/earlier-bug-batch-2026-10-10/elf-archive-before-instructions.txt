@@ -1,9 +1,9 @@
 --------------------------------------------------------------------------------
 Profile data file '/root/projects/bald/target/earlier-bug-perf/elf-archive-before.callgrind' (creator: callgrind-3.22.0)
 --------------------------------------------------------------------------------
-I1 cache: 
-D1 cache: 
-LL cache: 
+I1 cache:
+D1 cache:
+LL cache:
 Timerange: Basic block 0 - 133928135
 Trigger: Program termination
 Profiled target:  /tmp/bald-earlier-before -shared --undefined=step0 -o /root/projects/bald/target/earlier-bug-perf/elf-archive.out /root/projects/bald/target/bug-batch-2x/elf/libobjects.a --no-fork --threads=1 (PID 282713, part 1)
@@ -11,12 +11,12 @@ Events recorded:  Ir
 Events shown:     Ir
 Event sort order: Ir
 Thresholds:       99
-Include dirs:     
-User annotated:   
+Include dirs:
+User annotated:
 Auto-annotation:  off
 
 --------------------------------------------------------------------------------
-Ir                   
+Ir
 --------------------------------------------------------------------------------
 295,918,392 (100.0%)  PROGRAM TOTALS
 
@@ -959,4 +959,3 @@ Ir                   file:function
      6,066 ( 0.00%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/rayon-1.12.0/src/iter/plumbing/mod.rs:rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::slice::IterProducer<bald_input_types::InputSectionId>, rayon::iter::map::MapConsumer<rayon::iter::collect::consumer::CollectConsumer<core::result::Result<((&[bald_layout_bin_merge_core::FragScan], &[u32; 17]), bool, bool, core::option::Option<&[u16]>), anyhow::Error>>, bald_layout_bin_merge_scan::scan_merge_sections<16, 17>::{closure#0}>>'2 [/tmp/bald-earlier-before]
      6,059 ( 0.00%)  /tmp/bald-earlier-perf-base/crates/bald-bumpalloc/src/lib.rs:bald_resolve_extract::engine::select_live_inputs::<bald_input_types::LoadedFile>
      6,058 ( 0.00%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/rayon-1.12.0/src/iter/plumbing/mod.rs:rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::iter::zip::ZipProducer<rayon::slice::IterProducer<bald_input_types::InputSectionId>, rayon::slice::IterProducer<bald_layout_merge_types::FragMap>>, rayon::iter::map::MapConsumer<rayon::iter::try_reduce::TryReduceConsumer<rayon::iter::ParallelIterator::try_for_each::ok<core::result::Result<(), anyhow::Error>>, <() as core::default::Default>::default>, bald_output_content_tables::merge::validate_discovered::{closure#0}>>'2 [/tmp/bald-earlier-before]
-

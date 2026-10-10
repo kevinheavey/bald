@@ -1,9 +1,9 @@
 --------------------------------------------------------------------------------
 Profile data file '/root/projects/bald/target/earlier-bug-perf/macho-dylib-after.callgrind' (creator: callgrind-3.22.0)
 --------------------------------------------------------------------------------
-I1 cache: 
-D1 cache: 
-LL cache: 
+I1 cache:
+D1 cache:
+LL cache:
 Timerange: Basic block 0 - 1692822
 Trigger: Program termination
 Profiled target:  /tmp/bald-earlier-readers-fixed -dylib -arch x86_64 -platform_version macos 11.0 11.0 /root/projects/bald/target/earlier-bug-perf/consumer-macho.o /root/projects/bald/target/earlier-bug-perf/libbatch.dylib -o /root/projects/bald/target/earlier-bug-perf/macho-dylib.out --no-fork --threads=1 (PID 446040, part 1)
@@ -11,12 +11,12 @@ Events recorded:  Ir
 Events shown:     Ir
 Event sort order: Ir
 Thresholds:       99
-Include dirs:     
-User annotated:   
+Include dirs:
+User annotated:
 Auto-annotation:  off
 
 --------------------------------------------------------------------------------
-Ir                 
+Ir
 --------------------------------------------------------------------------------
 6,448,531 (100.0%)  PROGRAM TOTALS
 
@@ -788,4 +788,3 @@ Ir                file:function
      62 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/result.rs:bald_macho_driver::link_inner
      62 ( 0.00%)  crates/bald-macho-exports/src/lib.rs:bald_macho_exports::collect [/tmp/bald-earlier-readers-fixed]
      62 ( 0.00%)  crates/bald-macho-finish-emit/src/lib.rs:bald_macho_finish_emit::complete_signature [/tmp/bald-earlier-readers-fixed]
-

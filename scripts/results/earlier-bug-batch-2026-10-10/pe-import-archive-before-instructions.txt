@@ -1,9 +1,9 @@
 --------------------------------------------------------------------------------
 Profile data file '/root/projects/bald/target/earlier-bug-perf/pe-import-archive-before.callgrind' (creator: callgrind-3.22.0)
 --------------------------------------------------------------------------------
-I1 cache: 
-D1 cache: 
-LL cache: 
+I1 cache:
+D1 cache:
+LL cache:
 Timerange: Basic block 0 - 3185249
 Trigger: Program termination
 Profiled target:  /tmp/bald-earlier-before /dll /noentry /nodefaultlib /machine:x64 /root/projects/bald/target/earlier-bug-perf/pe-consumer.obj /root/projects/bald/target/earlier-bug-perf/batch.lib /out:/root/projects/bald/target/earlier-bug-perf/pe-import-archive.out --no-fork --threads=1 (PID 283099, part 1)
@@ -11,12 +11,12 @@ Events recorded:  Ir
 Events shown:     Ir
 Event sort order: Ir
 Thresholds:       99
-Include dirs:     
-User annotated:   
+Include dirs:
+User annotated:
 Auto-annotation:  off
 
 --------------------------------------------------------------------------------
-Ir                  
+Ir
 --------------------------------------------------------------------------------
 11,810,372 (100.0%)  PROGRAM TOTALS
 
@@ -372,4 +372,3 @@ Ir                  file:function
       280 ( 0.00%)  ./elf/./elf/dl-tunables.c:__GI___tunable_set_val [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
       279 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/num/uint_macros.rs:<hashbrown::raw::RawTableInner>::fallible_with_capacity::<alloc::alloc::Global>
       279 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/iter/macros.rs:bald_lld_lto_options::plugin_options
-

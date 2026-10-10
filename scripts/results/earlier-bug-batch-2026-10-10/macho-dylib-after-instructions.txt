@@ -1,9 +1,9 @@
 --------------------------------------------------------------------------------
 Profile data file '/root/projects/bald/target/earlier-bug-perf/macho-dylib-after.callgrind' (creator: callgrind-3.22.0)
 --------------------------------------------------------------------------------
-I1 cache: 
-D1 cache: 
-LL cache: 
+I1 cache:
+D1 cache:
+LL cache:
 Timerange: Basic block 0 - 1950521
 Trigger: Program termination
 Profiled target:  /tmp/bald-earlier-after -dylib -arch x86_64 -platform_version macos 11.0 11.0 /root/projects/bald/target/earlier-bug-perf/consumer-macho.o /root/projects/bald/target/earlier-bug-perf/libbatch.dylib -o /root/projects/bald/target/earlier-bug-perf/macho-dylib.out --no-fork --threads=1 (PID 282950, part 1)
@@ -11,12 +11,12 @@ Events recorded:  Ir
 Events shown:     Ir
 Event sort order: Ir
 Thresholds:       99
-Include dirs:     
-User annotated:   
+Include dirs:
+User annotated:
 Auto-annotation:  off
 
 --------------------------------------------------------------------------------
-Ir                 
+Ir
 --------------------------------------------------------------------------------
 8,082,443 (100.0%)  PROGRAM TOTALS
 
@@ -566,4 +566,3 @@ Ir                file:function
     103 ( 0.00%)  ./elf/../sysdeps/x86/dl-prop.h:dl_main
     103 ( 0.00%)  crates/bald-macho-driver-dylibs/src/lib.rs:bald_macho_driver_dylibs::parse [/tmp/bald-earlier-after]
     103 ( 0.00%)  crates/bald-macho-prepare/src/symbols.rs:bald_macho_prepare::symbols::resolve [/tmp/bald-earlier-after]
-

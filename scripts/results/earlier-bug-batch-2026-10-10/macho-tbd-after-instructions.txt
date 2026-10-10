@@ -1,9 +1,9 @@
 --------------------------------------------------------------------------------
 Profile data file '/root/projects/bald/target/earlier-bug-perf/macho-tbd-after.callgrind' (creator: callgrind-3.22.0)
 --------------------------------------------------------------------------------
-I1 cache: 
-D1 cache: 
-LL cache: 
+I1 cache:
+D1 cache:
+LL cache:
 Timerange: Basic block 0 - 1713789
 Trigger: Program termination
 Profiled target:  /tmp/bald-earlier-after -dylib -arch x86_64 -platform_version macos 11.0 11.0 /root/projects/bald/target/earlier-bug-perf/consumer-macho.o /root/projects/bald/target/earlier-bug-perf/libbatch.tbd -o /root/projects/bald/target/earlier-bug-perf/macho-tbd.out --no-fork --threads=1 (PID 3999689, part 1)
@@ -11,12 +11,12 @@ Events recorded:  Ir
 Events shown:     Ir
 Event sort order: Ir
 Thresholds:       99
-Include dirs:     
-User annotated:   
+Include dirs:
+User annotated:
 Auto-annotation:  off
 
 --------------------------------------------------------------------------------
-Ir                 
+Ir
 --------------------------------------------------------------------------------
 6,752,243 (100.0%)  PROGRAM TOTALS
 
@@ -729,4 +729,3 @@ Ir                  file:function
        65 ( 0.00%)  ./elf/../sysdeps/generic/dl-hash.h:__rtld_malloc_init_real
        65 ( 0.00%)  ./nptl/../string/bits/string_fortified.h:pthread_attr_init@@GLIBC_2.2.5
        65 ( 0.00%)  /rust/deps/hashbrown-0.17.1/src/raw.rs:bald_macho_dylib_plan::plan
-

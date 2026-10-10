@@ -1,9 +1,9 @@
 --------------------------------------------------------------------------------
 Profile data file '/root/projects/bald/target/earlier-bug-perf/pe-dll-after.callgrind' (creator: callgrind-3.22.0)
 --------------------------------------------------------------------------------
-I1 cache: 
-D1 cache: 
-LL cache: 
+I1 cache:
+D1 cache:
+LL cache:
 Timerange: Basic block 0 - 7215046
 Trigger: Program termination
 Profiled target:  /tmp/bald-earlier-readers-fixed --dll -e 0 /root/projects/bald/target/earlier-bug-perf/pe-consumer.obj /root/projects/bald/target/earlier-bug-perf/batch.dll -o /root/projects/bald/target/earlier-bug-perf/pe-dll.out --no-fork --threads=1 (PID 446098, part 1)
@@ -11,12 +11,12 @@ Events recorded:  Ir
 Events shown:     Ir
 Event sort order: Ir
 Thresholds:       99
-Include dirs:     
-User annotated:   
+Include dirs:
+User annotated:
 Auto-annotation:  off
 
 --------------------------------------------------------------------------------
-Ir                  
+Ir
 --------------------------------------------------------------------------------
 31,152,323 (100.0%)  PROGRAM TOTALS
 
@@ -405,4 +405,3 @@ Ir                  file:function
     4,500 ( 0.01%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/convert/num.rs:bald_pe_driver_load::load
     4,500 ( 0.01%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/mut_ptr.rs:alloc::vec::in_place_collect::from_iter_in_place::<core::iter::adapters::map::Map<alloc::vec::into_iter::IntoIter<bald_pe_write_types::ExportSymbol>, bald_pe_dll_import::import_library::{closure#8}>, alloc::string::String>
     4,033 ( 0.01%)  ./libio/./libio/iogetdelim.c:getdelim [/usr/lib/x86_64-linux-gnu/libc.so.6]
-

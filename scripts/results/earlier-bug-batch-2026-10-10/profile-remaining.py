@@ -14,6 +14,6 @@ for c in m['cases']:
   if r.returncode:raise RuntimeError(r.stderr)
   counts[arm]=int(re.search(r'^summary: (\d+)',call.read_text(),re.M).group(1))
   annotation=subprocess.check_output(['callgrind_annotate','--auto=no','--inclusive=no','--threshold=99',str(call)],text=True,stderr=subprocess.DEVNULL)
-  (record/(c['format']+'-'+arm+'-instructions.txt')).write_text(annotation)
+  (record/(c['format']+'-'+arm+'-instructions.txt')).write_text('\n'.join(line.rstrip() for line in annotation.splitlines()).rstrip()+'\n')
  item={'workload':c['format'],'instructions':counts,'delta_percent':100*(counts['after']/counts['before']-1),'command_flags':flags,'environment':{'BALD_CACHE':env['BALD_CACHE'],'RAYON_NUM_THREADS':'1'}};item.update(baseline_commit='c866c6c7',after_commit='f9ff5433');report.append(item);print(item,flush=True)
 (record/'additional-instructions.json').write_text(json.dumps(report,indent=2)+'\n')
