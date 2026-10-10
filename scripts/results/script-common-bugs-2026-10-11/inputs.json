@@ -1,0 +1,2046 @@
+{
+  "/etc/ld.so.cache": {
+    "bytes": 73147,
+    "sha256": "2a218c45d24fb900fa059b7a5df7afdd8c360e7c3b1d940906b91fea009f9366"
+  },
+  "/root/projects/bald/target/script-common-perf/small.o": {
+    "bytes": 704,
+    "sha256": "8ebe214b27ba9edfe210d267652e78481cd42f8de331dec3816d285e6bf3b93e"
+  },
+  "/usr/lib/x86_64-linux-gnu/libc.so.6": {
+    "bytes": 2129424,
+    "sha256": "3a15d66867d83762c7f2f1e37359cb8f6c5743edb369c65285cb0b1c4f7498bf"
+  },
+  "/usr/lib/x86_64-linux-gnu/libgcc_s.so.1": {
+    "bytes": 183024,
+    "sha256": "d93224d2b0dab4247598be683adca02f5cf00586f99c187579cd7e92058fb7cb"
+  },
+  "/usr/lib/x86_64-linux-gnu/libm.so.6": {
+    "bytes": 952616,
+    "sha256": "fce00b6f25f459cf4ae0b7fae4257909a1a8a86f9149e7c029a5d617baf1ccd0"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s0.o": {
+    "bytes": 6016,
+    "sha256": "f9cbecc86c6e2803e5dacb21e8fe2a56eaafa65f267ae3ee12fcedf9256fe84d"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s1.o": {
+    "bytes": 6016,
+    "sha256": "94a3a7b11d16f52c433b810e33bce73cbce05c89429ab54bc86f8651843888ec"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s10.o": {
+    "bytes": 6032,
+    "sha256": "50aab1c73f32017f5501ffa4e5e10fd6dd1a970645c7f3068ca66b121a1ac507"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s100.o": {
+    "bytes": 6056,
+    "sha256": "fa798f684a3f46280f3675c3147230264ff02894b4388056a229c60d70c8930c"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s101.o": {
+    "bytes": 6056,
+    "sha256": "9e4b5bfb4c98779846dfb0f89562c716a222a383dfa4dff5afa5a30bc2ccc4f9"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s102.o": {
+    "bytes": 6056,
+    "sha256": "d7781d24cbddeff1583b2bd37880de97eb54ec432258bdf4a60de081ddf3b69c"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s103.o": {
+    "bytes": 6056,
+    "sha256": "cb3289a4e3238e0aecd47e20cd43379e17ddf99784b49249c88665f1e980e6e2"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s104.o": {
+    "bytes": 6056,
+    "sha256": "8d693c4de55dfebb26a841b7a31695677cf160f98f9641721f64b196b4ad1b00"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s105.o": {
+    "bytes": 6056,
+    "sha256": "265529ba31eaef6c2c5fb27a4858404885726c3c68500b5f69c442855af82c2b"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s106.o": {
+    "bytes": 6056,
+    "sha256": "3ea204acf84873eba537a8977708ec47e956f42fe9f629fe9199bcad3c00017e"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s107.o": {
+    "bytes": 6056,
+    "sha256": "a7e4564ab6cf80543309b6c93ce546f819cc6fb10fa45e0cdcc7993c472d5758"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s108.o": {
+    "bytes": 6048,
+    "sha256": "8825bc192682d317c067fef974c4c9d1847dc684d3daa6aebe1aac44c7f3b3a7"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s109.o": {
+    "bytes": 6048,
+    "sha256": "7bd529bbb9aec284d12655f2720baf03510598f3df3c0bd993f42902115abd1a"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s11.o": {
+    "bytes": 6032,
+    "sha256": "70b15285d053655c2d2b79725720781f7d9c84fb955aeebd15e62b24aa8f4ad8"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s110.o": {
+    "bytes": 6056,
+    "sha256": "26e801691d6b0bd82410cd7b464037667fef24ebeec79c64548f22b3c0085e3e"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s111.o": {
+    "bytes": 6056,
+    "sha256": "033ea01dcea81052984e1e2f868b3563de3e223aeea6926e0d10cea710609204"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s112.o": {
+    "bytes": 6056,
+    "sha256": "abbdee38e7823de6c875bfaf1d8d46b27031f233f467d6eb7a6b35494095a932"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s113.o": {
+    "bytes": 6048,
+    "sha256": "e9670943b24afd58ffb7757ea56ffbe06cc5cd2ee0102714dae06afd97f1cff3"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s114.o": {
+    "bytes": 6056,
+    "sha256": "7c50fe2b57f301f9b75d1eb203415edf496205ce1185e484315a96c60fcba967"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s115.o": {
+    "bytes": 6048,
+    "sha256": "67b2732e38ca8d628f9e6f40f70363b9f316f0fb94ff11ccb7ce9b53fe6fa153"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s116.o": {
+    "bytes": 6048,
+    "sha256": "06b7d3e63865ca770eb7055dc41758fcb779a5959a0b9fc5dbaa79b215c4fdf6"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s117.o": {
+    "bytes": 6056,
+    "sha256": "92ad3a1ef65cb85a70e707afdae73b1b5527fad1ab3de1c290098f32e75e7a53"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s118.o": {
+    "bytes": 6056,
+    "sha256": "d319f1706a736246188c9ba632ff976f9328443e439ec5b715de0621f8635eb4"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s119.o": {
+    "bytes": 6048,
+    "sha256": "5acefa3ff1064a8bf15f940e77b8498091caba3c35ae01f7489cebc4f61d48c0"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s12.o": {
+    "bytes": 6032,
+    "sha256": "813bec6f70a0658c8d32037a5917bfbc2f15710b21ac1612d14313ddafcd7a01"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s120.o": {
+    "bytes": 6056,
+    "sha256": "6e741f2139755034cf866a9b95bdb0662469208a691072e431f5560516d6433c"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s121.o": {
+    "bytes": 6048,
+    "sha256": "2a1bb1b29125769ee2f01b3dea8ae7c5cfc7c3964a56a71480a0f3c35229a60e"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s122.o": {
+    "bytes": 6056,
+    "sha256": "97fbe9fc890b861308171027933d9bed04c9bddfee552df9b19c665ddb144261"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s123.o": {
+    "bytes": 6048,
+    "sha256": "713ffe65c2c711d3bedb4246dbf4d3d9f25870d0f0bf07612b83e7acfef6794b"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s124.o": {
+    "bytes": 6056,
+    "sha256": "3b7bdf7e211016fb832dc47ef39f4f50edf89ca45e038f0b2fe0299a6844dcdf"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s125.o": {
+    "bytes": 6056,
+    "sha256": "33425d64942cc793534555977f1cb3ff660ae601a5663d0e9fc9bbad622860cd"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s126.o": {
+    "bytes": 6056,
+    "sha256": "8ba4b978a076056d7d687faaf2714da8fda92c2a3db4b08a07904d9dc2fb7a00"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s127.o": {
+    "bytes": 6056,
+    "sha256": "d06d9b1dd62bdc78dbdd78f5dd0f5dcdcc809c4f4bc61a066366f56e647dd042"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s128.o": {
+    "bytes": 6056,
+    "sha256": "f4ce83e012bfa2c9fb0502ee1e2f4ecb4783cc081d0f31b791e0f1d2c6997e1a"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s129.o": {
+    "bytes": 6048,
+    "sha256": "63ddf27982b8d2cce5eaab384943a59a271f375f9621024862f78448a1537b62"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s13.o": {
+    "bytes": 6032,
+    "sha256": "3b455b247309811abb000f539287576c7c1b04bfe2ef0bcae420be8d216ee707"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s130.o": {
+    "bytes": 6056,
+    "sha256": "7825d3b215dc7d8aae2465be4e25bab21e2cfb187fdc805ba6eb3a00011c1c10"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s131.o": {
+    "bytes": 6056,
+    "sha256": "d11ad0aa062de5961eb25c3d8da03cdb780ba2b99b5988a85b68a4558e47adb0"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s132.o": {
+    "bytes": 6056,
+    "sha256": "475be8f1528d12f0d479be5c6f603acdde71f58797575eeca94aa30d65206745"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s133.o": {
+    "bytes": 6056,
+    "sha256": "5f5f0ecf84533f4eb126b9abd7cf81aaf515c58ad327f1bb18903cf71cf58770"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s134.o": {
+    "bytes": 6056,
+    "sha256": "3f6a51f95e68035357dac875f53b4d8bd55c33a7ec012ac3ce9da9df0d44b669"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s135.o": {
+    "bytes": 6056,
+    "sha256": "93c030afb6d8faac0c3ce2bf7ef7951c142d80d9b83f13fc9d805c90ead46418"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s136.o": {
+    "bytes": 6056,
+    "sha256": "a4db2d569b6a5112ee5dea5abf2414e6208e779bb5c9eee9e7e00766c801a2dd"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s137.o": {
+    "bytes": 6056,
+    "sha256": "a98672afd3ba4bf3a934a931016d6af865950a999a87d81c5c97ea97f54e5c83"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s138.o": {
+    "bytes": 6056,
+    "sha256": "4849dba0b8681a1b6f78a342b0cae15fc0cef006b11619e073ba58a7085a10cc"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s139.o": {
+    "bytes": 6048,
+    "sha256": "612a213db76cee4e4af4f3f96e85fd9225cab5f83395014d4065a7e98c1bf067"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s14.o": {
+    "bytes": 6032,
+    "sha256": "ab2dc8022cb9a8b7b3e880a33a5a25f9600c71fd9bb3e6c8fff41d0167714561"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s140.o": {
+    "bytes": 6056,
+    "sha256": "4c9b276cbf3370c8923dcc15f353ca444c9f4453e9cb3e9e79f5dbfa41ac5979"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s141.o": {
+    "bytes": 6056,
+    "sha256": "e2b55f2a8daabee6b6945c15b8463f03f6077896b63b388ecb3a094a17254081"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s142.o": {
+    "bytes": 6056,
+    "sha256": "9450bd085f88968f86c773dcb8f0e82a44772ce24f030daaa187517942de2d15"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s143.o": {
+    "bytes": 6048,
+    "sha256": "1bf68e948fff9e18b38d9ac3c0ff72f41ec6a5deeadeb8f2404d4e2882fb2b2b"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s144.o": {
+    "bytes": 6056,
+    "sha256": "c613413e4a9eed4c597616006b49d34e39e3104104337668c61d1d43e0b742eb"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s145.o": {
+    "bytes": 6056,
+    "sha256": "5df55a5f7195f95bd731a1727b61a955a18270eb9a1d0a8841fc7cdd67e478ec"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s146.o": {
+    "bytes": 6056,
+    "sha256": "6ec804abd45c126f6f2d6d74035deb865557ee26e1d6bf5d8c09290a8eaa793d"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s147.o": {
+    "bytes": 6056,
+    "sha256": "caca24bd84c39dfb70f5de59ec594d08b96e54995bdfa69f8e144479ec32f388"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s148.o": {
+    "bytes": 6048,
+    "sha256": "aa96fe7a623e62d763342e15f1954bf145355b7f08111cdf600d204b9610113c"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s149.o": {
+    "bytes": 6056,
+    "sha256": "38a0a2007c8879ff8798e57e9043365283e7557c3edec3d1670263a70ede1b82"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s15.o": {
+    "bytes": 6032,
+    "sha256": "f14044d6de080176546e2c59d43f5f283fcf348370c758ea5da6f32f94bc4d92"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s150.o": {
+    "bytes": 6048,
+    "sha256": "8ed111754fde4eae5acd0133620bcbeaa0e39071ec843b7fc6c2737bca45d7cf"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s151.o": {
+    "bytes": 6048,
+    "sha256": "df34be1fe7fbcf1184d3309168d4c539e6fe94cb2abadec4f4b037b70a2a7e60"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s152.o": {
+    "bytes": 6056,
+    "sha256": "28884a1f1a2b6db2738f532c9507da5f1d788d84fcfb53bc409c6150cfb757e3"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s153.o": {
+    "bytes": 6056,
+    "sha256": "6e5c99ba23ba86826e2a9bbd70ed6b4c8a033b1ae31f1348a1cf4683192ab24b"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s154.o": {
+    "bytes": 6056,
+    "sha256": "61a8487d5ecfb45c715c2ec4e9c8d88809347adb5e5253c77f6a72731a2abdb9"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s155.o": {
+    "bytes": 6056,
+    "sha256": "d5a7d1b14d225f87e5bdb8d9e23073ad133dd82b627b6d081c4e57cd0cf06f7f"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s156.o": {
+    "bytes": 6048,
+    "sha256": "4c70683074fbba482f7809e91e2b6bd0fd61720447fd255cb1502893465a9fbc"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s157.o": {
+    "bytes": 6056,
+    "sha256": "604edd8151d3192219519ffd6492b84c3e958a1f8f2e8374bbc1d0ece9fe4f46"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s158.o": {
+    "bytes": 6056,
+    "sha256": "d8b98bf299380baf5b29267370963a652fe4af547128823ce589955ddd094ebf"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s159.o": {
+    "bytes": 6056,
+    "sha256": "4406f738aa0ec361d5c9e9e6d084c8a9f57fe5c642b1cc9a11a75be8686199ee"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s16.o": {
+    "bytes": 6032,
+    "sha256": "cc0484d8c43943b98b9beea2cbb8bd79a2c17c3ced9fbfc9cbb2e3ae43f6ed1d"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s160.o": {
+    "bytes": 6056,
+    "sha256": "b9d3f12949e2bdfd8e3f728353469f442023a3c972d2780fce1e1100c71528bd"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s161.o": {
+    "bytes": 6056,
+    "sha256": "0fdb7932a49bc5b7004d7e8b7322cb44708c4546dd49d81ee8a020cefbbdd250"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s162.o": {
+    "bytes": 6048,
+    "sha256": "74302b10404109b5c0a62eb70e9cfe365f1674ea99a3b1d909c958fb6e9e8934"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s163.o": {
+    "bytes": 6048,
+    "sha256": "3599bc44c4173b260526250fdb32a0f55410d5d27d614e82964f86e0b0ad7dbe"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s164.o": {
+    "bytes": 6056,
+    "sha256": "931d0b83770e94a5a5044706947d4d762d470a803f62cc094dad8b73f4bce0ef"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s165.o": {
+    "bytes": 6056,
+    "sha256": "07c2766d3a83c6a7c995d9778772a3b90ede04fc16ac6a661709482021fb9cba"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s166.o": {
+    "bytes": 6056,
+    "sha256": "74da20e7d1f19d7c3b89cf72902a7185f44c9b3fd698653450478cb43d1d8036"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s167.o": {
+    "bytes": 6056,
+    "sha256": "9949fa211f273111039debad009a805d4846e25c73a8a5332c8370ce857c94fe"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s168.o": {
+    "bytes": 6056,
+    "sha256": "a735e7b2c205e092933f4ed2f96e211ad84f1feb4937901c9408807aa5c00877"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s169.o": {
+    "bytes": 6056,
+    "sha256": "fbbebef81373f100e269300ac3081798339918be0e89ad84683bdfa64fe42214"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s17.o": {
+    "bytes": 6032,
+    "sha256": "2ffe77b2e14c65e8761a9a5d550bd66f8d6fc9943de450615f3f6f6a4721086a"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s170.o": {
+    "bytes": 6056,
+    "sha256": "7db7c0a892bd5771916c976a5b6fe7c611f05e4e81d91936a0db0657c52d6c48"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s171.o": {
+    "bytes": 6056,
+    "sha256": "fb7a80730d62e48609551df07727126523c1ef15da3a3e3c2e49139276787fad"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s172.o": {
+    "bytes": 6048,
+    "sha256": "0f69891f0cc83426b4703d126714a097550f81dc9e9c861f38ca295bd787634d"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s173.o": {
+    "bytes": 6056,
+    "sha256": "f9f42063b3096ad9e231718684f711775eb3a9e61761556f53fdd1e9d92b3582"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s174.o": {
+    "bytes": 6056,
+    "sha256": "a77c3bab760b6614e4ee66940afc1b31aab946fdd6adac30781ae8e2f231b1e5"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s175.o": {
+    "bytes": 6056,
+    "sha256": "f3f79b98c60bacb7e8c83ccaa4e878d6f45718a76c197088f31951330ea361c4"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s176.o": {
+    "bytes": 6056,
+    "sha256": "3d440f1737e3f4ba444ae710a4c1d52486659b7eb19b734266640e1ded08abf9"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s177.o": {
+    "bytes": 6056,
+    "sha256": "294c57c17e5adaa33a68c9677174ac4155814bf6f490401690f81c29ac4c8e4b"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s178.o": {
+    "bytes": 6048,
+    "sha256": "30b662a05f3c229f4fb03ae578e1d5b91db33754574594b01543d3bafec798ea"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s179.o": {
+    "bytes": 6056,
+    "sha256": "c5e065af4a8da4181638fbd89816caf352923a0da447090fa187608dc79a212d"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s18.o": {
+    "bytes": 6040,
+    "sha256": "a8919913f701b32fd597a5cf555d16cf79d376b5101170d6b83c2ca8f313bd86"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s180.o": {
+    "bytes": 6056,
+    "sha256": "6db1f7cee34f969f9148a81736defd3ee54ccd106778cad424b1cb172ecfe6a6"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s181.o": {
+    "bytes": 6056,
+    "sha256": "7d20da2cb092675ca1e25b18dcdfeae36e292906192c8cce29e0b96913dbe606"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s182.o": {
+    "bytes": 6056,
+    "sha256": "cee88c0911a9915d1d82eb22d1d57b2ef1e1e287417114e3371d431c210222c1"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s183.o": {
+    "bytes": 6056,
+    "sha256": "db2ab85e1e4d98fe82c66b34d8d6115677c9f5d84983fedc541c3ef12669726b"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s184.o": {
+    "bytes": 6056,
+    "sha256": "b5c47d751aa68e70614c17615d946bb5c973c44572c3b6174d2c1d3a2e047bd8"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s185.o": {
+    "bytes": 6056,
+    "sha256": "4d0d983ba2739dde71329ae3ecc67287fc27531dc8c9330f6a7da89d2a328411"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s186.o": {
+    "bytes": 6056,
+    "sha256": "dc34d483e0e527fe5800b6dca5e497f9bb2c3c8de306ed90307bb5f6277016ba"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s187.o": {
+    "bytes": 6056,
+    "sha256": "74f08476dfb1798c1f96e14588c14d565a2ccaedde538f3115cb255c23095e9a"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s188.o": {
+    "bytes": 6056,
+    "sha256": "fd700b5232c7f98e6954cb755e037de6fbf05ee8f13ee7615eecc3e0f90fa703"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s189.o": {
+    "bytes": 6056,
+    "sha256": "208461ab512c6be1e9a977df297d6f9979df777b127273ae52d7f164c5699c25"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s19.o": {
+    "bytes": 6040,
+    "sha256": "379d2c17211dd17374d6b049a3d6d68448bc655a55673dd38d4b17c290db331a"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s190.o": {
+    "bytes": 6056,
+    "sha256": "eaafe86ab49c7a41c70a42a64e9aa947171563e1b735dcf08e2f552e49571ade"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s191.o": {
+    "bytes": 6048,
+    "sha256": "026a6b796aaf2df609105246217ab756b9d16277ac43c91ac7dbebea1c65b0f4"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s192.o": {
+    "bytes": 6056,
+    "sha256": "bf33eba24401cff97f2dd5e628d4a186378a2ebe341284cc9f06480ce5b7d286"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s193.o": {
+    "bytes": 6056,
+    "sha256": "54637a892c1a67f2963ffbb50c80df00691f1d3e2598bfdf05f4ccc633b26749"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s194.o": {
+    "bytes": 6048,
+    "sha256": "ee05d049b052583d1ac7f8241878940ad1e42f1a47abc4f4b9e5e1c37da17990"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s195.o": {
+    "bytes": 6056,
+    "sha256": "8ff94ec6792e07040ee485e1e9fbe3523d47cce2e33b048fb1ad95dfc85b25d8"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s196.o": {
+    "bytes": 6056,
+    "sha256": "5709e10092bb470b969c2be9e606fddcebcd09e55da08d1d0fb7d6e59f3d77b2"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s197.o": {
+    "bytes": 6056,
+    "sha256": "52c84f88488f98473be365909c9a646271e1f2fdfaefdf0328a68fa749c8e61a"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s198.o": {
+    "bytes": 6048,
+    "sha256": "7566c6ca394984032d1ee11fde5e90d64c749a579fd2c37c41b8061c3e1f0c38"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s199.o": {
+    "bytes": 6056,
+    "sha256": "82897d8b703a4faa6347f90130d5ded4ac170e99c819c0f21643c4dde94b9afc"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s2.o": {
+    "bytes": 6016,
+    "sha256": "b2437fe7722f7a1b476930383039376de3b7b85323ba8cea3b201693107d96e0"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s20.o": {
+    "bytes": 6032,
+    "sha256": "0c773d013a1d34bcfeb471ddd9e8a0f864891e52dcddd3a6fe927afd22c69db8"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s200.o": {
+    "bytes": 6056,
+    "sha256": "cfe6acdc795aba3b00c1ead1014319566561bf2f04425482e9ce863a93d10477"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s201.o": {
+    "bytes": 6048,
+    "sha256": "3b0459c705a9b887e111ae3a7fd360ae539e69b6aa68ba25560d5e24c3c78de4"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s202.o": {
+    "bytes": 6048,
+    "sha256": "391b8c1aeadcee5e41190db4c247324396f12c51687a9e67a5169ff967ece29c"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s203.o": {
+    "bytes": 6056,
+    "sha256": "dfc96d448f1f10e3cf1b6970221b5ba151593add23258bcad415820011eb3207"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s204.o": {
+    "bytes": 6056,
+    "sha256": "44f513c358e07b209139632c160b76aabd14e6af7ff7c3f5ed1d3433b3cc8801"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s205.o": {
+    "bytes": 6048,
+    "sha256": "44c6378c477574538c317d5b619b022e075c7df2df2ab1e5aa801102b390536c"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s206.o": {
+    "bytes": 6056,
+    "sha256": "da8b1b99a14589c7c89c86d3b8997aaf67f8d8dfabf949a20f5770c706f418b9"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s207.o": {
+    "bytes": 6056,
+    "sha256": "7be9ff9d99b7513f79db68b45f9614432b76fca71bf3b56b45b17c0c59400e3b"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s208.o": {
+    "bytes": 6056,
+    "sha256": "fdb140d20cfe08e8c9d3377a3adecceb2139b436d01296cbbf1a907f20ce2877"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s209.o": {
+    "bytes": 6056,
+    "sha256": "fa40d06f14156f919d1924dc54aa742ecd3b6b25b531887466381f9dfc8e9e12"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s21.o": {
+    "bytes": 6032,
+    "sha256": "41c63ef33834ee6e70d8b56d0e69671d2906e3fc1cf4eb2044c4cd5c91c5d18a"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s210.o": {
+    "bytes": 6056,
+    "sha256": "49b73e2b311deabccec73c90be89a913e9aa75a7f44a1270d40f45fef6f9b5df"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s211.o": {
+    "bytes": 6056,
+    "sha256": "8bb18c3b3e40038262f5fe5d871042c9c2ba213d062a047039bc77065612827f"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s212.o": {
+    "bytes": 6056,
+    "sha256": "106f518c8183155054cde08107d6ed33c7602ed1deda86cfd63a241885c63743"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s213.o": {
+    "bytes": 6048,
+    "sha256": "5eb10c9c088e40a96c73a21d849a2065d958811997f0cc6bbe4a271f620822b6"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s214.o": {
+    "bytes": 6056,
+    "sha256": "9e141e3a7ef1e14491b8c8404098049e79aff01a7b9251c6c12df4b36d828b8a"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s215.o": {
+    "bytes": 6056,
+    "sha256": "1c6640665563fb0101aae3afb2213c440e992fd2991d52e21fe075bb22b5f884"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s216.o": {
+    "bytes": 6056,
+    "sha256": "dd637c93a893be3c3279316cf40fd647ef89f49e3541f94b752b279d30825f57"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s217.o": {
+    "bytes": 6056,
+    "sha256": "78c68be1172649454d73ed1bf1e96cb5516809f8be642e9714531516d64ffb66"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s218.o": {
+    "bytes": 6056,
+    "sha256": "f4ab2ea5199f8d9d3a0343a43060f2c5a525d9b5e98b9b206051ed812ddbe8d9"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s219.o": {
+    "bytes": 6048,
+    "sha256": "9c5d8c20a545a847eb793a7deefd99726f82824a37d1d45e3b0cacd43d60cd03"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s22.o": {
+    "bytes": 6032,
+    "sha256": "0f82e10741d72858bc96c76e85ffc84d54dc609b216d21cb1fb9f737e91d65b6"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s220.o": {
+    "bytes": 6056,
+    "sha256": "c51a5f9af460fa7e1ec6975d595ac2cbf9d625bf11786ef2fdad9d5c6fbdb29f"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s221.o": {
+    "bytes": 6056,
+    "sha256": "c9756bc5fe7f0762929665e45d46df4c8c05930710aeab000215e85c53f42e0f"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s222.o": {
+    "bytes": 6048,
+    "sha256": "112bdbfb22303f3e386ee9eb012241ce0f6a01c2ba41b9bc43413920aeafe262"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s223.o": {
+    "bytes": 6048,
+    "sha256": "50065ba5c39b31a435bff8685a7f4bf4a998e6ee2d5b6c89ae2f67bae3e9c480"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s224.o": {
+    "bytes": 6056,
+    "sha256": "4c4c89c68673b6e07d07278e4c2de4b4674154dccd9b88a9870fed827afaad9a"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s225.o": {
+    "bytes": 6056,
+    "sha256": "f46a56254c7c66566002c794c77fefda98bed99ef520eafa04bd499d6549595b"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s226.o": {
+    "bytes": 6056,
+    "sha256": "a1514da4d16225c552720bc75b4cca1c087765a945303819a9c6a78d01342bf9"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s227.o": {
+    "bytes": 6056,
+    "sha256": "db1adeeeef5c2e873bf5ab5612c3da3fe5d9ca301f0f7258e5edc77d557d35f1"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s228.o": {
+    "bytes": 6056,
+    "sha256": "6d09ebcd39a31134fe569ed8d320081b38f622ced0b8e5426b2f752a9bf0ce7c"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s229.o": {
+    "bytes": 6056,
+    "sha256": "af6f233b43f993d6fb5a81f5928dbe3910ec6166d4d9d531f96e6fd72e51d83e"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s23.o": {
+    "bytes": 6032,
+    "sha256": "7bb374a9a1439fc8ba2ef5a1186c7d0a0902aa48746d4090b595fde66c23ebe2"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s230.o": {
+    "bytes": 6056,
+    "sha256": "39d00aa26ca35529fb0d78c00be29730c2d2d21f9f39bec1dc9c861f70477ff3"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s231.o": {
+    "bytes": 6056,
+    "sha256": "ff266f4dd8ec4231b221cb2f3e5f97430e1e69ce722eca559cf10461fcf8a48c"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s232.o": {
+    "bytes": 6056,
+    "sha256": "c814b7454f32a4b96211b0d4a381e1ad3b1e418f45b7af57fb51aec9a69e79e4"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s233.o": {
+    "bytes": 6056,
+    "sha256": "8e6054ef819af2324c4f5cbdaf7a2fa8ea6bc37c1b4d35df1c13efa7d56fb703"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s234.o": {
+    "bytes": 6056,
+    "sha256": "a64e3d30b24ac67419e386f4b9bb07619c07f2bba3e891eb66efcdc371b75b81"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s235.o": {
+    "bytes": 6048,
+    "sha256": "c0e52d93651d520ded91df8dcc88ab76767e85caa113b99d17b8accc46c9e38b"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s236.o": {
+    "bytes": 6056,
+    "sha256": "f1c5d0e1bf486dd73178f9e8ae3bb0e036ca4fed9af3b65c7e9edf610665e143"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s237.o": {
+    "bytes": 6048,
+    "sha256": "65520c72ff27d19e7abc4160c2ff726dbf6c3b254bef08c75b687a6c3550b258"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s238.o": {
+    "bytes": 6056,
+    "sha256": "9a24d65e9c0256d27329fb6377f89cfe78ae49253a691b6dffe5ee16a2fa0f43"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s239.o": {
+    "bytes": 6056,
+    "sha256": "8c1f7dbab889fe0065d0adde340e862e293f4cbbb490b415f631b84d615071cc"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s24.o": {
+    "bytes": 6032,
+    "sha256": "ba089140d295b0f45a357e80a17aaa9dcbc97b4e5268665aae55fad1124c7070"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s240.o": {
+    "bytes": 6056,
+    "sha256": "4f576a99208372d74c756f37d739b8f6349194f85d555d5b26590c7dc6e8a822"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s241.o": {
+    "bytes": 6048,
+    "sha256": "49c02c2d62ab76ba27d15ab4248632192d02a1f65b2a5ef1baeb4c5324ffc617"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s242.o": {
+    "bytes": 6056,
+    "sha256": "d6039c2635d714f1845c182215384c7d331fdcd2afeae153afdc499b020fb356"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s243.o": {
+    "bytes": 6048,
+    "sha256": "ca94b311e7ac4198ae0fd556dc53fbc47feda5a2030921883543ce0b1229c76a"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s244.o": {
+    "bytes": 6056,
+    "sha256": "013233c4a917e61da8b00521348addb3622466bf1d5509f917b899982d319a60"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s245.o": {
+    "bytes": 6056,
+    "sha256": "d331ab6cdcbcb346c8307fc33804bb4f122e268cbc2aa1db46f7283183a02787"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s246.o": {
+    "bytes": 6056,
+    "sha256": "db0d3379543a11728b82da2b0bf85025cb21ceb17d9addd515a9db4a3a3cc39e"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s247.o": {
+    "bytes": 6056,
+    "sha256": "a3ffaaf6f68e6333f60a6f800f3e587e04c26d4bcdeb3e1ca683fafc3f4a43a3"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s248.o": {
+    "bytes": 6056,
+    "sha256": "c7e374b5f3396fd812e27a199f9d0f0d0ff994fc604ef41a9bee7dfa7655a0fd"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s249.o": {
+    "bytes": 6056,
+    "sha256": "1273f6835a5511f9b934d21b3d6346ccc5141bb10048fc57365b487686116710"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s25.o": {
+    "bytes": 6032,
+    "sha256": "990e9c2aab522f8e9e319eb24ee9fe6f1091038e6715ab0b4955bb6d3336a260"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s250.o": {
+    "bytes": 6048,
+    "sha256": "516d7966f95961e94da460a807c7ee5567fc8b024ec8fd4cae4994fc4f2d4abb"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s251.o": {
+    "bytes": 6048,
+    "sha256": "000ba314faba3e56cf2d92134e0b3610cf99ff8ae549223005eee639a82f5ead"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s252.o": {
+    "bytes": 6056,
+    "sha256": "efb58b2b8dfaafa59d7cf955d29cc6eb5024c33de6830ec8e54a2616bc800e4b"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s253.o": {
+    "bytes": 6056,
+    "sha256": "ba8a79d85849680d5d5b9b941707e1ff9342807595da3efd44714c43580e0df1"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s254.o": {
+    "bytes": 6048,
+    "sha256": "2aae3001216dfae677c322d04fa7fe11d96711f21dcb08d696abe7c2ff9110bc"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s255.o": {
+    "bytes": 6056,
+    "sha256": "e1eb2c7ce3f3090e98f382b22af3b44ba7716ca737a5efc1ab561c7c7fa16683"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s256.o": {
+    "bytes": 6048,
+    "sha256": "07125e6d11b71e888f5ae72a187d25b5979da65ceaecd71cb83d08d701aeed26"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s257.o": {
+    "bytes": 6056,
+    "sha256": "55ed5bd3297aea8333d9172e95cd9b44a428312f0b3290a421192fe85e2ad460"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s258.o": {
+    "bytes": 6056,
+    "sha256": "805871dd61e451c126f2e5f22ee62abfc2797087a5124823e184951a942f2ef6"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s259.o": {
+    "bytes": 6056,
+    "sha256": "03d468d5d4c6bec64727204c1a43c57aa8f9c0fa143ce7247270b8411c9e4bd1"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s26.o": {
+    "bytes": 6032,
+    "sha256": "46fd8486489ff6ae8a6af1d90d2ccd884f3deb607e2ac8d1ee75771330aec2dc"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s260.o": {
+    "bytes": 6048,
+    "sha256": "8ac122a397858149e700d87cf968aed104c1c1ca63a243a0a9163e7184a64070"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s261.o": {
+    "bytes": 6056,
+    "sha256": "b90d8e95ac793c85a51f68b7860fec417beb8fd22c5a1d30fb3b17d93ec915da"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s262.o": {
+    "bytes": 6056,
+    "sha256": "4cff42e13c0cc9a85571775f795e357a8f6fd942b4f092931459aeb33b96d74f"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s263.o": {
+    "bytes": 6056,
+    "sha256": "95944cbbb683eab4904c7a979fb6b8fe9aeced7b8334954003affbe04fb6719a"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s264.o": {
+    "bytes": 6056,
+    "sha256": "9332e245566e09682d76e3a4439e6b8437d87b5c4b8246a2d60794246151deb2"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s265.o": {
+    "bytes": 6048,
+    "sha256": "5d306b4a146f17e43eb990718b4d4c28aa19e7ae2f9370e2400df2a43a25db63"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s266.o": {
+    "bytes": 6056,
+    "sha256": "2081f09ad7f668a2703fec5712c48f383ba1eb2a2291816637b75df68fc7898f"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s267.o": {
+    "bytes": 6056,
+    "sha256": "4808d890a2a42d86eed29225d3d4dd92048a23acf01859d0eff2eb2daadbcdf0"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s268.o": {
+    "bytes": 6056,
+    "sha256": "f897db68d093b88c661b8f4f03ae5f6e9b88e1365ebb1c2a22b167968c5ead6a"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s269.o": {
+    "bytes": 6056,
+    "sha256": "0a11dfb358474ef7c4c2c4c1fd0b968cbbc60e61bfc6941cde39d3f83fe07845"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s27.o": {
+    "bytes": 6032,
+    "sha256": "17ec7f181b8869b57ced067cb20952837b59806e153fa5935c453f67f10c05da"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s270.o": {
+    "bytes": 6056,
+    "sha256": "4c4bf248059c52db7f879a97f52ed443f321e0d920110a2d8ab6471720596929"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s271.o": {
+    "bytes": 6056,
+    "sha256": "5b8f6b2980f5effbf53d32012e374cb51443d491794242a0af833cb804427dbb"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s272.o": {
+    "bytes": 6056,
+    "sha256": "266aab6f3b2d3eb135af6e0ab6d2b0725d027f442d5f7da5eb22d8ef2c1375b6"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s273.o": {
+    "bytes": 6056,
+    "sha256": "4167ee9d2456a4b5f6784651ed5ccd7f8f6305924ec339c77a319be7cdb6e27a"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s274.o": {
+    "bytes": 6056,
+    "sha256": "0e452d04aaef55d4de8ce219caca96aab3c0e4d0014f014069f79676e9cc5bb5"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s275.o": {
+    "bytes": 6056,
+    "sha256": "3fd16c4544fa91d52d9f18aa7b05a5dfcb7f614478ce01cb1a093e1f30332b13"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s276.o": {
+    "bytes": 6048,
+    "sha256": "1380342ff10cf472c35bdd66994ad78cae80d7e4e17b92cd16e4fab252aed8c9"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s277.o": {
+    "bytes": 6048,
+    "sha256": "c5c2ea8cc0699f4a9d4eb5ddf99e744722bfd16a3ed5c9860ff3d15ae6c5b851"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s278.o": {
+    "bytes": 6056,
+    "sha256": "c35b6c41b7104d5d6db139d03ea5672ec7e90679e0a7e97f5787ed9d3e6c01a6"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s279.o": {
+    "bytes": 6056,
+    "sha256": "a585868c12d5ef88c394e49d7729adab86e44a9320acc10d51fe31220fe5378a"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s28.o": {
+    "bytes": 6040,
+    "sha256": "1b204ee0de4fc9b64955a8d30ffd1fcf74e45af37fd3b5429ba91722e1e29b3b"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s280.o": {
+    "bytes": 6056,
+    "sha256": "a0646d5c357dbeaea28db37cd111a676a1ffc3ca99e5dd31e9d86f32cd24a3e7"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s281.o": {
+    "bytes": 6056,
+    "sha256": "4a84ed5c14d5de430c1e660ab995da2c436bb75bb654b07f6674e1ede084e272"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s282.o": {
+    "bytes": 6056,
+    "sha256": "ca567a3f77a565ae2ed463517c133597a6f87ccf3f7fcb6ad611d0a5de345b80"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s283.o": {
+    "bytes": 6048,
+    "sha256": "50d8bd0389b7317bdcc86ddeb1abc3a8cffbf7d9d0a7710aaa63d3f7b3aefdf9"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s284.o": {
+    "bytes": 6056,
+    "sha256": "c719bf8e815c16185325e54547e7b7125211f1302c5ef82d855207bf763c7801"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s285.o": {
+    "bytes": 6056,
+    "sha256": "0b179bfd8d38b3b2dfcf461d8f89baa26fc0f9351e13da70fd00ae0b95b520fa"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s286.o": {
+    "bytes": 6056,
+    "sha256": "9cba103e6ea318dcdfbcbca5976d552f8693845fc17727dec09043bd351e93d0"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s287.o": {
+    "bytes": 6056,
+    "sha256": "9a7e28c49f51f9105393c27c3fd61d15c0f242f8086885ec703928db025416cf"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s288.o": {
+    "bytes": 6056,
+    "sha256": "e8c2527e05f3d04d822528e1d65e02c6b34b2e1e6362fc89eb1036d5869c5b70"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s289.o": {
+    "bytes": 6056,
+    "sha256": "d66bb6c5c50a8318af0c46d985c22ffecf3288f136105e9f0f141a7afef8c28f"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s29.o": {
+    "bytes": 6040,
+    "sha256": "7304b209ba4fdbebe26163a9afb851d60e6c2d167bd1e9eae6e41110c41341c7"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s290.o": {
+    "bytes": 6056,
+    "sha256": "e06d00c14c6928aef91a16e8aa3c25e35ce62a85cefd2df899c5a15358ce5923"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s291.o": {
+    "bytes": 6048,
+    "sha256": "bcd0f99e9de7e094973bdbde01712bad1b20dd2c3a805bdef6af7660e2277f14"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s292.o": {
+    "bytes": 6048,
+    "sha256": "a67dcbca46796f30fa3c5420e0ba604f7953877b7d54488ce195136f742c3e8c"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s293.o": {
+    "bytes": 6048,
+    "sha256": "bfbc740200014a11a7385f669adbb9d97dc31be8e49ace93e152911017af5855"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s294.o": {
+    "bytes": 6056,
+    "sha256": "ad7c18b148ade20f23d620a372ad137327c85097f8761cf6edf3570b59935404"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s295.o": {
+    "bytes": 6056,
+    "sha256": "d1b553df83bf73994f1d3991c65db42186a5196b3fe5330504c48d8ac3abad51"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s296.o": {
+    "bytes": 6048,
+    "sha256": "413ef3e3181187cac2d205f761510cb2764e401b3c7d09cec16f17bc86e37bd2"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s297.o": {
+    "bytes": 6056,
+    "sha256": "5a62201e5f59d58cfc1ae9aed4c3396802cb1c9021a30bab5276b7203797eba9"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s298.o": {
+    "bytes": 6056,
+    "sha256": "83e7adfb69bc97d922dee0cedac067cc5b412d9cc990ccc1c9ea5ddf95aeed4d"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s299.o": {
+    "bytes": 6056,
+    "sha256": "3da9bd23bb39cd352c237a10dd00e36e89c222c3ea295d04ecec79cdca7b0adb"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s3.o": {
+    "bytes": 6016,
+    "sha256": "a68e1e303fbe3a8a8a3e0fd32958ab5f74c407e6796af4c8ac949a802760b884"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s30.o": {
+    "bytes": 6032,
+    "sha256": "07c407003f81c9f57eadd9e8f88a20ef587dfcd77a0b4bfd70300e38247f8d6f"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s300.o": {
+    "bytes": 6048,
+    "sha256": "9907706dd01a8c963211a27c5473444d273d0c05ad249d52b46205786e3e1e17"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s301.o": {
+    "bytes": 6056,
+    "sha256": "1150a177aa8028852f92c7153c6a0842bdcb65027906502364d0062f71e71e37"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s302.o": {
+    "bytes": 6056,
+    "sha256": "d70fd3c29ac916f1e26abf133c32411e1312a32c568236fa43e52dab62ef3aca"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s303.o": {
+    "bytes": 6056,
+    "sha256": "16e74d51fba2718058f7dbbcfcee7a267166c75c121277b1b987d2c42e488ebe"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s304.o": {
+    "bytes": 6056,
+    "sha256": "391b1d9d7510113aeff343e9983719ca701b2e8cc8333e7a8a13688ac63007cf"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s305.o": {
+    "bytes": 6056,
+    "sha256": "97438f460fe7587fb6f9944a2a49eeb00fa49379594b2031ec83e7b588a9f101"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s306.o": {
+    "bytes": 6056,
+    "sha256": "feded382a9522d55ac250d95f396597b9825ceab509a7cd856f40336b8006dcd"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s307.o": {
+    "bytes": 6048,
+    "sha256": "e5d8f81f4c7556931542cf6b10e405af4e73044eccd7903b851d507c80b18cb6"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s308.o": {
+    "bytes": 6048,
+    "sha256": "ec8d9ec9d8cfd874932cad6944c0ca79e29e0bf453d8c4541bdba72401ef48d2"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s309.o": {
+    "bytes": 6048,
+    "sha256": "1b950f9ccf400e1c13ec49eeed5f4acf4abd778a1a028567d35f79736743976a"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s31.o": {
+    "bytes": 6032,
+    "sha256": "b9a04b2987288f73cf44a4d0a24087bf64544fd21b54d10e94b398eaeedcb217"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s310.o": {
+    "bytes": 6056,
+    "sha256": "5978c41166198579a4698484f4bcbb3dade7c02b6de6433b25918cbed9a771e4"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s311.o": {
+    "bytes": 6056,
+    "sha256": "1a461b60cf788a4ce7aea18fcb135f27ddcf79347002f34e73a455ef1620735f"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s312.o": {
+    "bytes": 6056,
+    "sha256": "df6db5560363cbd35b66f8d4a136ed1fd4413839e8a5351d051784410107621a"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s313.o": {
+    "bytes": 6056,
+    "sha256": "7b06220bb9c72866fc798885955e962b0ae3274e906722f2c6325d5163630fa1"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s314.o": {
+    "bytes": 6048,
+    "sha256": "9de04cf0d14344a639d31ddccc7fdecff2db6ce940531bd58bccc6ce9057f14e"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s315.o": {
+    "bytes": 6056,
+    "sha256": "0d056886e3cd575720fb91922243038da600fb1550ba5fbae2ef7c75130785c2"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s316.o": {
+    "bytes": 6056,
+    "sha256": "9df2962c3dbf2dd2037d08c1ab2a14847b56391eb9e00d9e2cd9b70fedb7b4ff"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s317.o": {
+    "bytes": 6048,
+    "sha256": "e122ccb1ebb0c1e82a7e8a2e911ce054e8b7b3e323d920e43b6dd7c0de4caf77"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s318.o": {
+    "bytes": 6056,
+    "sha256": "e3fc1a391cf5b8b2e40909408be1e41615690bc4286d0b6bff5ee415833d16ac"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s319.o": {
+    "bytes": 6056,
+    "sha256": "4452e2edfaad7410d8e22a19a6d1f97ce61653112fde7708d3939c43f24b36e8"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s32.o": {
+    "bytes": 6032,
+    "sha256": "974d80a890da348d40ac8e9897a9ad0b7de817dd84f76087e18a57702627c364"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s320.o": {
+    "bytes": 6048,
+    "sha256": "45b2e44f25497a00519f9d8cb3104ca3e7910cf05bff8a4f7fb50f316075c48b"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s321.o": {
+    "bytes": 6056,
+    "sha256": "76aab6ae6a796f74bcc45ce3b5d31be338d72d5946cd8203aa2056aa7c61814f"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s322.o": {
+    "bytes": 6056,
+    "sha256": "36d20f7a98c1d3e7a43d43c35e66037efb5d5102e034fd702b7febc8fde7c5b6"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s323.o": {
+    "bytes": 6056,
+    "sha256": "09d61632bb3c02a59e940a38e92e4a53f2187d64a35a95113a28aecceb777dd4"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s324.o": {
+    "bytes": 6056,
+    "sha256": "00c5574b69f0a101a781ab8a8b047da40e489d29da0ceb3b0b1a359c0bf54ba5"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s325.o": {
+    "bytes": 6048,
+    "sha256": "b96b3146e5f92aa58bfd8f02dadde79bd8a30c88c8e5827763dbe3b7f5f2387a"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s326.o": {
+    "bytes": 6048,
+    "sha256": "f7c43e1b4b9fce96651a23d7c4fb9d9d04c4304e9cda4d164803b39f6c58d7d2"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s327.o": {
+    "bytes": 6056,
+    "sha256": "a0d3cd05bb15621bbab19e2a3e4fb83c78e2c04d7086d5ca53ee19027f995690"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s328.o": {
+    "bytes": 6056,
+    "sha256": "3ed1a1d6c07e8bcf4d87532543a595935236f952afb609683548b562d2c15dba"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s329.o": {
+    "bytes": 6048,
+    "sha256": "4b32441193185ae1a485d75e14b5212966d0866c7c9f58e547c1733a3052b1d1"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s33.o": {
+    "bytes": 6032,
+    "sha256": "f57e41449c82ba36891bf9d6dd0229bfc8133c1b69beab3a06657a4d56c9c989"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s330.o": {
+    "bytes": 6056,
+    "sha256": "f6f0dc36d799e27be328051f240fea66221888cfa8c79b7d15e55e719549032b"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s331.o": {
+    "bytes": 6056,
+    "sha256": "662fc8061c1f8acb10350150dba6fac9d84b8d0049b12435c85f0afd2d8bc010"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s332.o": {
+    "bytes": 6048,
+    "sha256": "553faa50217019eb1e06c5a6c36389e24b7646fb7a1851e5c81ab8dd8ea13cf1"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s333.o": {
+    "bytes": 6056,
+    "sha256": "bfca2c775fe2de2bccfebde34943c052c8fb665a2e80f6ade140f8eba4ded920"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s334.o": {
+    "bytes": 6048,
+    "sha256": "bbe2eef363cb70d2da34ac22a525055317982cf06b0e23269d3b86550027b56a"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s335.o": {
+    "bytes": 6056,
+    "sha256": "48fdf5a9a334e55b1145931d90733859d7b5a9f58f6ffe8caf5f96523f3e8e3c"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s336.o": {
+    "bytes": 6056,
+    "sha256": "9e8e253ad4be80894d75368647cf9c58a0acce75fe3151c001423cd7ae09f679"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s337.o": {
+    "bytes": 6048,
+    "sha256": "2841a03c658be7844f09235ee08cc96d471c347d2e6aeb55f1377baf938c5b76"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s338.o": {
+    "bytes": 6056,
+    "sha256": "0e31335644c9d0980fb1eff92ec2e4ea4fdbcfc0c0fd8dd1d8324b6bd8e14053"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s339.o": {
+    "bytes": 6056,
+    "sha256": "3fc70b6d689369e50211434cb14be582d79ce0d85397dc24a10ab4289a1e4f46"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s34.o": {
+    "bytes": 6032,
+    "sha256": "593bf7ec0364569beac0e37836bc6c86057e1741ae9139a1b96b780524494a04"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s340.o": {
+    "bytes": 6056,
+    "sha256": "2cb1d56c5d0bf4b1c0345e8e64a45a4c4594e4cef95b61878e94e0b134396c8a"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s341.o": {
+    "bytes": 6056,
+    "sha256": "8a2d093f4e2aff60729b3201b7721f9c7c2667bc04975529b7e04a72c455349a"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s342.o": {
+    "bytes": 6048,
+    "sha256": "6bea8e4285a9c07f07755638de8046b8cc7a88ad5a9b432b8fe45c1f8d74a427"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s343.o": {
+    "bytes": 6056,
+    "sha256": "da4bd5a0404c83bebef01b74a895d0626fb69919d753656281e37f1300f0595b"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s344.o": {
+    "bytes": 6056,
+    "sha256": "06369950209eb1eb6a9b2eb8085f1fb03a536ba95e89b14f2b0c495543f7035d"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s345.o": {
+    "bytes": 6056,
+    "sha256": "60ed11ee3f0ea37c315623687898ea1d4084d6d9135c105ed95794b57cb0b943"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s346.o": {
+    "bytes": 6056,
+    "sha256": "d09a744a4c2a5b9fdea5f4835e1f22c111b8e114839911f6aabe3cd65fd6d4d0"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s347.o": {
+    "bytes": 6048,
+    "sha256": "b8039da19ccd30460a96dffa895058d3d2c4f9780c0052ba851868f057f1c926"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s348.o": {
+    "bytes": 6056,
+    "sha256": "5d47738177a01c208ce9b7faf55cdfd0a43bed8ff6999cb9909561310189d0ec"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s349.o": {
+    "bytes": 6056,
+    "sha256": "2634e5d9f9ee37ab41826667d3b90e14726565a83404272fbb4e67ae4e565259"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s35.o": {
+    "bytes": 6032,
+    "sha256": "069598eacb638da8fa899154ebdd0f0090bab54508d768990689b382b544cd03"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s350.o": {
+    "bytes": 6056,
+    "sha256": "98febfd04545f7028485365e902bfa66d54294b12efbf8a81030d0f338637814"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s351.o": {
+    "bytes": 6056,
+    "sha256": "bad73a053cd1f4951cc025b35b9f3a36d2f3e751c655dd7879656022403aee46"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s352.o": {
+    "bytes": 6056,
+    "sha256": "91fada5a4721b636f7d6cf5ddbfe31c64b523ffb4f29982581d56cacdf8e7db5"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s353.o": {
+    "bytes": 6056,
+    "sha256": "71161323bbd2755f85b3a5f7f9dc49c3717953c0306aa1d1cf5cad93527d6601"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s354.o": {
+    "bytes": 6056,
+    "sha256": "7610f0d14d7732a86e5747c71d1f2e180a32e03a3981361401684492fbf1ceb8"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s355.o": {
+    "bytes": 6056,
+    "sha256": "e9ef93bc1a242007a362d0effa71b1658f8e2259ccc1be839e14714859fef228"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s356.o": {
+    "bytes": 6048,
+    "sha256": "88c59eb7335e5d5b6042fc326880d5fdd69659af9a3748a92adfb03b3c960b5c"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s357.o": {
+    "bytes": 6056,
+    "sha256": "618a7593d3ae660d40208ae9ec9cbec7413b228287460a57133eae2822f246e2"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s358.o": {
+    "bytes": 6048,
+    "sha256": "934941a584ce552c08fd22ff69adbbac0b0205179d44ced64d0eab4f7f0a0425"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s359.o": {
+    "bytes": 6048,
+    "sha256": "e2b56f11bef6962d8f4839351a604ee38c2637848ada534306d78456c848bf74"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s36.o": {
+    "bytes": 6032,
+    "sha256": "a5768fd5c6c305d2bed6db522387cd200efed901dd4a557e4b438790f0a2404f"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s360.o": {
+    "bytes": 6056,
+    "sha256": "3b980750bd03a6db6cb14a32e8306263224099f24762ceb61a8e9b9f317df88b"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s361.o": {
+    "bytes": 6056,
+    "sha256": "430d95540725f6008e34fff240e2072a0d24413da23eba2358cebf5b4c7369ef"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s362.o": {
+    "bytes": 6056,
+    "sha256": "9d6d350122a43eb5062c8e2d2c8869af66e9683ad3efd4ce6d17aaa687152647"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s363.o": {
+    "bytes": 6056,
+    "sha256": "16e184c4b6a4e32e7f601089259a5061921145109b23279d82a3a9b8f86c549b"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s364.o": {
+    "bytes": 6048,
+    "sha256": "107b0a63b479bf5a67817289a8dc400f828cca2fb0ae23f6f60bb20cdcfc38ba"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s365.o": {
+    "bytes": 6056,
+    "sha256": "d551d6823a3a8cfabaef0ce4b544290ed176c76731a8aaf2d74fe663dd25ccdd"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s366.o": {
+    "bytes": 6056,
+    "sha256": "4c6bc2d898914b974b59a63b0e83eeae9ba0b12949b2be001f4d01b04150252a"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s367.o": {
+    "bytes": 6056,
+    "sha256": "c1bf004aacbc0e18df75652cf2a1bc1e700871d3bc7fe8af750057f20624900f"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s368.o": {
+    "bytes": 6056,
+    "sha256": "ea937fe51c4184f7e67467ce73282d9b965457899455a8bf52ee379e70b8e48c"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s369.o": {
+    "bytes": 6056,
+    "sha256": "270aac850f435bc66a0e37e23c30c434c66baa6e76aaab9186690433099d269e"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s37.o": {
+    "bytes": 6032,
+    "sha256": "3e56222670930b3a119cf43c7b35ea15e27669b9cabd99b90d494bd3bc15196f"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s370.o": {
+    "bytes": 6056,
+    "sha256": "4b7aac6ad2947d207f016c58ed65b3210a6b98f7198869d2d42a485e87be22d5"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s371.o": {
+    "bytes": 6056,
+    "sha256": "5f91253905270cb18c05e9c48c5645d333242a8dc13fc10410cceb5afd13208f"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s372.o": {
+    "bytes": 6056,
+    "sha256": "f2f70b098f34b7b7147ec74a75f6d4dea85712e38c0eba8fa116bae190aff489"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s373.o": {
+    "bytes": 6056,
+    "sha256": "010742f9d99d5ac66ccc35a03928187c42cf372eb4e5786a635ebb35352386bd"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s374.o": {
+    "bytes": 6056,
+    "sha256": "fd05579b109593796a8c05283c9ccc7a7e854b2c23a5d1cf134b613ece72f37c"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s375.o": {
+    "bytes": 6048,
+    "sha256": "b048d984722389c5cadd6048c5dce1166c713874ee130f6520af097e0b108767"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s376.o": {
+    "bytes": 6056,
+    "sha256": "9327a7d8f1d683934be299620b47eea51921c92416a808878137bfad0539106a"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s377.o": {
+    "bytes": 6056,
+    "sha256": "b40b6a1ef16744361073f63427994edc677ccfc80da0862bc4e708b4cc67ba27"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s378.o": {
+    "bytes": 6056,
+    "sha256": "88fe72b7178976be0164372e6c81f6def2bf219823b0c8da81666e02f69e44da"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s379.o": {
+    "bytes": 6056,
+    "sha256": "fb9539179145980740c91ac6108d1f1709665dc52c80ab193c07ec95cfe6aaa4"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s38.o": {
+    "bytes": 6040,
+    "sha256": "67f6c892a6f1d8c2f294d52ab7b74b107fbf3d27b309186871186cb86c7cb73e"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s380.o": {
+    "bytes": 6056,
+    "sha256": "4e99fedd78b08d185b3fafac46a70df5de4444ca52a972702648ba87f90a4e45"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s381.o": {
+    "bytes": 6056,
+    "sha256": "25d5957ec29cf174ae31c92d7a0409a8d1ef1b1c52b5ed288790864c445275d9"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s382.o": {
+    "bytes": 6056,
+    "sha256": "f4c5e77bb7047abb4d706112600d26f8dd1e744703b421a71960e763bd0214df"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s383.o": {
+    "bytes": 6056,
+    "sha256": "f9cd04a70d0ed17112f9efa017b799687e35f31608332abacfbeceaa27896338"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s384.o": {
+    "bytes": 6056,
+    "sha256": "8e9c69a6cfcc6e4a0c0e5ea682b2c83f956b69f00af89db918d164373df563dc"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s385.o": {
+    "bytes": 6056,
+    "sha256": "c4dee4674b903dcb54673ebddc0e83cd349c7aa801bf23b31110a031ed327c32"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s386.o": {
+    "bytes": 6056,
+    "sha256": "c291a5f19f16684dfb34c82df6e9a782103972c6464772d614c220d559884865"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s387.o": {
+    "bytes": 6056,
+    "sha256": "3e64af4e32ee08fd3274ea40684ebc2ae177b718a916ef72c15cecf9237922ce"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s388.o": {
+    "bytes": 6048,
+    "sha256": "7ed9fa121ac3b21d23678317534904d212517d4843f9d0128ce6a38f88adedfa"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s389.o": {
+    "bytes": 6056,
+    "sha256": "a7934260367a34555772e69cca3b641de37fa5637cd8c09f3c1d841e2b41970b"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s39.o": {
+    "bytes": 6040,
+    "sha256": "f9cbe7dc3f05af7bfbc5677d9ffd46f87ab3c949ba09aad23c367bb978cd9d55"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s390.o": {
+    "bytes": 6056,
+    "sha256": "f6d26ab3c2b87e67a1bac9f1cdade63b97850fb445d8baa02842c3917f49271e"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s391.o": {
+    "bytes": 6056,
+    "sha256": "3bb5929bf2ffa0c8f340537e4b95065b8788b5cbc860947cd8f6508f27dc23af"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s392.o": {
+    "bytes": 6056,
+    "sha256": "88bb0b1aa7a35c523337645324d09b9efbb4b872deff55728cf9cf5962c409f4"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s393.o": {
+    "bytes": 6056,
+    "sha256": "839eb8a090a1d5e41c26b736a6ea1baba133c9663898bc935122317cbb780324"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s394.o": {
+    "bytes": 6056,
+    "sha256": "7b9c54fbcbd84f9a365d34da815e517e5a72d0083e319c4484dcb1417abe0c65"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s395.o": {
+    "bytes": 6056,
+    "sha256": "6075ed68a8147b7cd27da4cad56d59d95798c8b3497ed4f2fa54d01fcdb3ce09"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s396.o": {
+    "bytes": 6048,
+    "sha256": "58faa1467f64d9335a47d417eb089844f4d1e2edff3b46580fea58ef123a6654"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s397.o": {
+    "bytes": 6056,
+    "sha256": "79e23eb59f68ed2f0cf675afb682b6de8bbd511d4a12b8e61ef1cb51db5a3411"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s398.o": {
+    "bytes": 6056,
+    "sha256": "dfeeeaac482942554086ecb26cf829e1ba3f91c59cb4e3246fc174b87a90be31"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s399.o": {
+    "bytes": 6056,
+    "sha256": "841a08be62ad731cc910cc3d1fef56730726b47cd3d6f99ea2a6a58d974c91ca"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s4.o": {
+    "bytes": 6016,
+    "sha256": "fb15d30e974efa2b8a168311fc4240271a0d9c4990ed9068447dcee4db298e5e"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s40.o": {
+    "bytes": 6032,
+    "sha256": "ca8f2eb4852a8b9fb3387d96d51560b88d77eeabecf1a251bb673a18f2e6da23"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s400.o": {
+    "bytes": 6056,
+    "sha256": "14b2d904850fc20b6f778a4eb1d7c783fb1d08cc40f787050f40ffdc5d198e01"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s401.o": {
+    "bytes": 6056,
+    "sha256": "909b5746310477e4028fd644afbfc642b0f2fb75e49ffac71845d1378007caa6"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s402.o": {
+    "bytes": 6056,
+    "sha256": "88a0c7ad8bbff638205ec242ee1fe1519c56daf05c2bec0fcf09a19a289c2e6e"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s403.o": {
+    "bytes": 6056,
+    "sha256": "d51a4ca29e1610c8cd2d0b76afe9943321822ab1480a4126869fecdcf1ecd346"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s404.o": {
+    "bytes": 6048,
+    "sha256": "8c8d850fe0a4ed92543a25b3d0d9bfb0667c7125b09e5e1fe1edc4724ad5891f"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s405.o": {
+    "bytes": 6048,
+    "sha256": "5435238236ec8a8975954b4a9b2f1d37017e14b618daf5a696d9314e5b69ad3c"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s406.o": {
+    "bytes": 6048,
+    "sha256": "45883b5d837b12f8067b0064f8de16ea8dea79433b47308a98cbae626b473e03"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s407.o": {
+    "bytes": 6056,
+    "sha256": "fe91f3c4230a5e369a10500acc637cddf60414b1e1b70c74eaa0782d3dcd81c4"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s408.o": {
+    "bytes": 6056,
+    "sha256": "f5a8653459dece249742cce1b9236bb3e7bd14860bf3ad3832dce36c958613ed"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s409.o": {
+    "bytes": 6056,
+    "sha256": "3ce0273cb81f9e8148b61bcc2945cf5bdc3da33c93abce258668b1fe04516dc4"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s41.o": {
+    "bytes": 6032,
+    "sha256": "db3572373ac0ec7d1b742271d235d13c3a6a0741b4814310214fbaf231bfbb35"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s410.o": {
+    "bytes": 6056,
+    "sha256": "bb2c14ae13322411050165d78e3f272135efe59a3b31b959a68bd0124d955b24"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s411.o": {
+    "bytes": 6056,
+    "sha256": "c5ae4a045c726595b8a569bb38e534451c47bf3daf07d9fd7ac9c4088f45bbb4"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s412.o": {
+    "bytes": 6056,
+    "sha256": "8a22eb9c7cd8e983f3be47dc2d26fa3cee43be87c02659c04fa1ac0dee94b5cc"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s413.o": {
+    "bytes": 6048,
+    "sha256": "cd725e7329ba73aaed2c04d27d4fbdbf9fe78c46499811a7ba688b3b8e420390"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s414.o": {
+    "bytes": 6048,
+    "sha256": "73ded481868e5575fb120476bcd64b6e96c85dac4c736f291773fda611c1773a"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s415.o": {
+    "bytes": 6048,
+    "sha256": "bbec02e2b1c1fc044e6821fec4e866c7fabde601ecad88d84b0b0462605c0151"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s416.o": {
+    "bytes": 6056,
+    "sha256": "ae864ec2bac71ff4a4141bc21d7d11a4bfaff5fa8a60ff87d9523297544878a6"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s417.o": {
+    "bytes": 6056,
+    "sha256": "68592a9765f76c9eed421b6072239db7c2e0bc33268fd2253c3f0c9bdcf148fa"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s418.o": {
+    "bytes": 6056,
+    "sha256": "ce39a4437920f783977dd6a6198944eaf0d595486e160f7e05f0c6a9add99ffc"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s419.o": {
+    "bytes": 6056,
+    "sha256": "14cc24041231497869656db637d996ed50ec9394b95d0219e85d82358e244d75"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s42.o": {
+    "bytes": 6032,
+    "sha256": "03e29542e5a68ad5c2dccf8971ea225ab2e11198ffa80ed90389e921024d94fe"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s420.o": {
+    "bytes": 6056,
+    "sha256": "e859c3fea1c196720d7de0e46bfeb7a0d0b02670cedca82857a950d2bab9a700"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s421.o": {
+    "bytes": 6056,
+    "sha256": "66e3f4e85acc8b071023c2bc961c1c196b7d0984002412ab370e5c807a569481"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s422.o": {
+    "bytes": 6056,
+    "sha256": "b31fff25e9e48792fd34b8d8c6b2ac9e899381e08367469e633ec6b496061025"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s423.o": {
+    "bytes": 6056,
+    "sha256": "263e7c6497174c306d46565d6a24e397f7cea9675aa01d4b6884adf960a9b3bd"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s424.o": {
+    "bytes": 6056,
+    "sha256": "970a3b91f8417eca7959d840a4c9708d47b2a452966c202aa1f737a0c2e84488"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s425.o": {
+    "bytes": 6056,
+    "sha256": "7c557975044902f980e71cfb36a5ad2df0288619f7ef8cd1e8e663fdf63d3bac"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s426.o": {
+    "bytes": 6056,
+    "sha256": "018a5c4b825655b60e9c3083fa409cd08feb0aa82949d621a8ee26cefec023e7"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s427.o": {
+    "bytes": 6056,
+    "sha256": "32cfc0dfac9d73c48952cab91841a366507a27d64f359ade4a2b6dfb9abf9d77"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s428.o": {
+    "bytes": 6048,
+    "sha256": "e609ef7a4c112df8fd564f50ca6715800c5a88d72f43f2811c4d4f794bbc4652"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s429.o": {
+    "bytes": 6056,
+    "sha256": "51671725dc530cff5e552595b8f92298f3e5bcb793061137839feaea5f1db515"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s43.o": {
+    "bytes": 6032,
+    "sha256": "6b51beef5cec10224dd821fba120848591b985fe44881bb1e8a25130d7a8c0e9"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s430.o": {
+    "bytes": 6056,
+    "sha256": "02551c86aa932bfb91740d9c0a7068dc7be052ed239af95ef66c26cbec81c68f"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s431.o": {
+    "bytes": 6056,
+    "sha256": "388912bc361c95c00a07ce26f0f66cb9802e85d4ef7399a8f71620c96180ba59"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s432.o": {
+    "bytes": 6056,
+    "sha256": "6927539b5885dfc42a50d0b49797820ba50bc93527e452d0255a20943cb21c9d"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s433.o": {
+    "bytes": 6048,
+    "sha256": "b1868cc64c26aa1bf2b4b984b45199a2574cd128dba052dfeb9833eff330c795"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s434.o": {
+    "bytes": 6056,
+    "sha256": "c4732c4d859fa739e44cfacf212a9be11dab48f437e6e441ab768c774098b515"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s435.o": {
+    "bytes": 6056,
+    "sha256": "3a6a0d629e37f3d732646a461f73cfbf1ba9042527bc8bf0db2819c89d66fb7d"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s436.o": {
+    "bytes": 6056,
+    "sha256": "2f401d75019734b8da1dc09f7557ad72c9d4c505f8e3750371e20d2e1f155529"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s437.o": {
+    "bytes": 6056,
+    "sha256": "f1a510b7a6c03da5965cd063b53470eda83435f13b3266ee500656a3a3f79369"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s438.o": {
+    "bytes": 6056,
+    "sha256": "ee6f8da60df6516885b0057525e58598b2d35ceb2ace37de8b8b9df36afc3a48"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s439.o": {
+    "bytes": 6048,
+    "sha256": "5a14904506a6f6a254d2ddd062696aac845a311ba4c78a8326e4c52f4b9e17e2"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s44.o": {
+    "bytes": 6032,
+    "sha256": "c9afc5e3187c3eb5aead46456315e1b3ced79f0d03ccb3aa22d306dedf4a7194"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s440.o": {
+    "bytes": 6048,
+    "sha256": "ebd52617c076e139a1ee0e828dd0fa49580a8e5945aff60164c73a0ba887d542"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s441.o": {
+    "bytes": 6056,
+    "sha256": "49989e0663a5a3070e4015cd0f9374e22fd81c0faa230825acf123441904e8f0"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s442.o": {
+    "bytes": 6056,
+    "sha256": "905153c629372cc056e4770f17dced36da12904fc63c8e2c78a275d094aaccd9"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s443.o": {
+    "bytes": 6056,
+    "sha256": "938febe8bf7eae01c6d4343dc2c49f1e34c58765a094b7b816705756ca1288c4"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s444.o": {
+    "bytes": 6056,
+    "sha256": "f42bdb2aa9072c80c9fe58132a48a09a00007d66c507cb8f3cf1a687cb46e99c"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s445.o": {
+    "bytes": 6056,
+    "sha256": "dfe28ff8590a0841ea1242bf5d50657a385e52305613e891a2bb4091e0a04613"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s446.o": {
+    "bytes": 6056,
+    "sha256": "c6a87e94f5bc315b766308d60fcccbbfd86a4d72172081870180a726693a826b"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s447.o": {
+    "bytes": 6056,
+    "sha256": "4819307780782ce9e78e8fa8fbfa87ef562e713b4386cdfd0735bde76930f116"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s448.o": {
+    "bytes": 6056,
+    "sha256": "223ff3c8d9486d2533242336999f49bc1c9e9eeb54d6d304caa220c68c5cdfec"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s449.o": {
+    "bytes": 6056,
+    "sha256": "ce93c0eafaa9f727dd8f56d4ac0423d9ac2b742230a664bf1cdece715c0c3bf5"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s45.o": {
+    "bytes": 6032,
+    "sha256": "4898b1897c3e41a6c8acc52ff80d3d98762f4a353166d5dc6203cbedf1d04831"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s450.o": {
+    "bytes": 6056,
+    "sha256": "9abf8b7fc5339d40ebb22df28246074af9287679045ed4b65b88ae490d0f6b8c"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s451.o": {
+    "bytes": 6056,
+    "sha256": "4fb0264efa77c3dfaeaeec13d96d9c5d60a0f841ae77975a4a7138615883469f"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s452.o": {
+    "bytes": 6056,
+    "sha256": "e1e897512419aec4f5b37780d4562102d497f777e344baab09f77e3d1278df6f"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s453.o": {
+    "bytes": 6056,
+    "sha256": "afa87b3da50f9cc05cb84743eeafb953e5da6bd795bc6cd501a107b645b69b17"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s454.o": {
+    "bytes": 6048,
+    "sha256": "a0d0fc9406e563f66b035d74af8c63ae04358ab82e64001901dbf6d54068953b"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s455.o": {
+    "bytes": 6048,
+    "sha256": "0767a5bf71d1a2b8dbd2d766b6d8c7848a401ff9ff1085f7b1deb69cc5d0a106"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s456.o": {
+    "bytes": 6056,
+    "sha256": "e66d619b1f940ef38d7c6cf9159fd9b90c84671681cd19fb853b884ed7cb3cbc"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s457.o": {
+    "bytes": 6056,
+    "sha256": "76b3d52e5e76205f9cea06e5b06c46bb7b83799cf45c1d720ded2c01054326ff"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s458.o": {
+    "bytes": 6056,
+    "sha256": "6fdd41d687170e4d117f3149df3ad53ce33df6b984b63d66811765fe5e55f1d9"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s459.o": {
+    "bytes": 6048,
+    "sha256": "0afce4509bcdc01d5ae559513cf834ee215662e383653fc52999987716ab364f"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s46.o": {
+    "bytes": 6032,
+    "sha256": "7830da7e99ab64ab2ba42970ac98a9752906b810dcb167fe3808db5c488242f6"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s460.o": {
+    "bytes": 6056,
+    "sha256": "7bd88e1950b4b9a85360dead29098c0fef2e1e2deb87f66af4c35e8047aefaf2"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s461.o": {
+    "bytes": 6056,
+    "sha256": "3cffd79abb41ba9489a5610d75a4f09c3e6766a073c1d80081e07e15492b2ca7"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s462.o": {
+    "bytes": 6056,
+    "sha256": "91acfb782bea822269997efcb762f3c5bcdda098f161169ad5bb3471ae1a3a15"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s463.o": {
+    "bytes": 6056,
+    "sha256": "72ea2eb4ba2a5c5cd00a47ddb9aa9f6199544619565f0c3ddfaa9b7f4f1da479"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s464.o": {
+    "bytes": 6056,
+    "sha256": "73f618a899b30441eb4381f1ec5932f93866cbd9998e19760e330f37caa1c99a"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s465.o": {
+    "bytes": 6056,
+    "sha256": "bc0c7142dae9f9f6d217065b55916ab67aaff026c456ba05821985d33e852167"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s466.o": {
+    "bytes": 6056,
+    "sha256": "5a6b73c7e5b3fd5c1cc1fb41c4a6abea70bb84dca8b68a253f0d373532ada7c8"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s467.o": {
+    "bytes": 6056,
+    "sha256": "5a029988a49deae928aabe90d294a0e5b01ce05dfc6c709322dd29019edfca2d"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s468.o": {
+    "bytes": 6056,
+    "sha256": "58d80077a3a2c00cd327e60e66972f6ea7156b128967516583571e98df06f33f"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s469.o": {
+    "bytes": 6056,
+    "sha256": "86ebfc837d1484dbb53ed0f0d3a8c2b1dd2cf0af690c19741f04cbfac0e109b5"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s47.o": {
+    "bytes": 6032,
+    "sha256": "132b732029b77f0d33a91ce469dd797bac70e1e08e53189ae1bfa678bc7583cf"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s470.o": {
+    "bytes": 6056,
+    "sha256": "4c5ed218b9a1a2e4586b9f2519da32a0f916c01b8704c4a174de4f2a773b2205"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s471.o": {
+    "bytes": 6056,
+    "sha256": "83215eb1052da9e19eac0e83c6c40f6a16a29c7bcb865c50bb0ee982a28c3d4d"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s472.o": {
+    "bytes": 6048,
+    "sha256": "84ea08b3b7af844355f4698e56c2353e2081a40412e2d9513d4ad91d39ec30e9"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s473.o": {
+    "bytes": 6048,
+    "sha256": "9d66a502a4e459f28e513482bf66cd4bac86da18efb0604a5e11c18e461e1082"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s474.o": {
+    "bytes": 6056,
+    "sha256": "24050fff45e721d5dc4910312b03eb2c79fde6a9588b4f469ed0ab98f92e721a"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s475.o": {
+    "bytes": 6048,
+    "sha256": "a33789f2bf7518cac9e1d74ff3d48ceee560ae2fea527e8668c90764fc7b7187"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s476.o": {
+    "bytes": 6056,
+    "sha256": "c870598b2a94178ddb699aa3c4b5964dc71937506badf954d529722812e9a477"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s477.o": {
+    "bytes": 6056,
+    "sha256": "3cd95aaddded6b659c8b0509e0e4698aff0cf4119c771741416a618b902e9315"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s478.o": {
+    "bytes": 6048,
+    "sha256": "41e171da894e75ccb7d2f4e03552411a11ebc496cb6bcfa9cc7d5b55cfd38916"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s479.o": {
+    "bytes": 6056,
+    "sha256": "7aac444c8d873a5c949e88c575aa2d2808b2835b0c17e6534a0a2d9c923a0b38"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s48.o": {
+    "bytes": 6040,
+    "sha256": "9835b8d96981fc55673319f5974863380869e7f10808064e247a63943bdfd811"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s480.o": {
+    "bytes": 6056,
+    "sha256": "5ed8ffca658329288c0a5653aadbbb59a06ab65f6d58634e683c61d5e84e4313"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s481.o": {
+    "bytes": 6048,
+    "sha256": "77499ebf5593cccd6300654a0dbc557d810abf6ac58cd242559965aac678801a"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s482.o": {
+    "bytes": 6048,
+    "sha256": "53e6582652800f3d071c530d637f45dc77fce472f40b5c93f2298e1b41fc6c7d"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s483.o": {
+    "bytes": 6056,
+    "sha256": "d6ab16fada3578d28ba9648fb988940310651ad2b1a451657f2be1edb622f4f3"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s484.o": {
+    "bytes": 6056,
+    "sha256": "de8e3773c10772e623156d2d7067b5f8f1f91baab025381c5e5f32efae29f7c1"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s485.o": {
+    "bytes": 6056,
+    "sha256": "d98f81f858719b465a9f97d2a14d50a79ecac69a2870c57a1959fd6d2cabe51c"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s486.o": {
+    "bytes": 6048,
+    "sha256": "ea00096f2308753e7ddeaaf71af14320f39a20c44159c720e62358d34193d8a7"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s487.o": {
+    "bytes": 6056,
+    "sha256": "bfacd328819a886bdf389bbe5fe08fe292b0120f77809b8e2bdf29b49c3af37b"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s488.o": {
+    "bytes": 6056,
+    "sha256": "be335dbeccd22180f7716350024596c374a98254b1a594603bb839c6f23fd02f"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s489.o": {
+    "bytes": 6056,
+    "sha256": "78013846907dbbfca717b67a8e4ea822ee7019029f50ca46cf082d6e66c17e16"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s49.o": {
+    "bytes": 6040,
+    "sha256": "0fa7a1aa075633b09abb0b61e2837509c35c1b021cdee8b26f476e991f474481"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s490.o": {
+    "bytes": 6048,
+    "sha256": "c63d560f0f9ba36a0078c0cc5d90623220efe0f2f7a8d2652fc188db8db13fca"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s491.o": {
+    "bytes": 6048,
+    "sha256": "59506f42d6e546c76310faa1c57915b3d7bbb99c361c7d2422c8af4e2e815fd3"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s492.o": {
+    "bytes": 6056,
+    "sha256": "171844b0ebe4b1fee7c0f2719373bb6f562e820f7330d490ddcf688027dec6d6"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s493.o": {
+    "bytes": 6056,
+    "sha256": "6131d6e5d35b43916f39a1d8e2d6b8fa1c4c5164493b659d50306bd5ea8611e3"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s494.o": {
+    "bytes": 6048,
+    "sha256": "272fac45a43325c144d5dd64664297f05d0b5819b5f50328b5b7cefbf41ff7be"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s495.o": {
+    "bytes": 6048,
+    "sha256": "8481d707d96a13052e9787fc0a69d51896818f6541a45e68b60d1df86bbd48d9"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s496.o": {
+    "bytes": 6048,
+    "sha256": "3ef277176e3b4eb41f179ce47b07cd3a18d0353ed50aea429e6473db180349b5"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s497.o": {
+    "bytes": 6056,
+    "sha256": "3615b20750cf72a8b1343f3dae78983d24b3397cd48d86f096efb8bb947ee870"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s498.o": {
+    "bytes": 6048,
+    "sha256": "abb9a75dc9594135c297e2cf0cefb9681524eefbb134e70d9e9569208809c15c"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s499.o": {
+    "bytes": 4880,
+    "sha256": "a0a9126aac43f73fa17697f04f12fa1bbc5620f9086e3f89efd954bc1effcafb"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s5.o": {
+    "bytes": 6016,
+    "sha256": "3abc7a579319e1f8e18ca25609b6a60bb1a26458cf0b44d9912a95e7a3276ebb"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s50.o": {
+    "bytes": 6032,
+    "sha256": "b1c43a8eacf71c51a1afc5ccaacc4bc7575a7bbd3fcd8bebada6a13e216a6a48"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s51.o": {
+    "bytes": 6032,
+    "sha256": "e046d869efe8b37f0e8424ade7ca8e13cf6bcaa37a721b1a440240c170339403"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s52.o": {
+    "bytes": 6032,
+    "sha256": "f33a044def0917465ea0ec455d6ec201d9e6d22aaefee479e4cbeaab039a646c"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s53.o": {
+    "bytes": 6032,
+    "sha256": "bd71bd9dbfe996d791ce7ffaad3cfae1e15f5ebfb4b066248dd0213732094666"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s54.o": {
+    "bytes": 6032,
+    "sha256": "54a638bd6ac43a8b95f0b515c3919a51e590372670fc6adbcfbafc01b0800b21"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s55.o": {
+    "bytes": 6032,
+    "sha256": "7c9d52b6a3a232cc80bc06c74a1e397d0ca4ccb608c97659c61d53b664b84cf4"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s56.o": {
+    "bytes": 6032,
+    "sha256": "0f3140a64f63f2215aad824aa9866bd1434743193d70998d6f653d17bdb11cff"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s57.o": {
+    "bytes": 6032,
+    "sha256": "43afba6151f999587ec5aba633e85add736129240cc9ac0664c039ed22434fa9"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s58.o": {
+    "bytes": 6040,
+    "sha256": "e9ddd0eacad94dd828d6cda792862f3fa0ca44422941203fe172662f5f4c0af8"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s59.o": {
+    "bytes": 6040,
+    "sha256": "c53bac20f86059298f9b70f6949c455c2ebef946bd054ef6cf188d018c42f9c3"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s6.o": {
+    "bytes": 6016,
+    "sha256": "e3a674e5ee0a164ea3c63fa68626d282e7e7045565d4b788665f359bf927f23e"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s60.o": {
+    "bytes": 6032,
+    "sha256": "81be8e38e569461e6fcfe97d6aad5d9d0aa1de6e988c72549a1dfa8ae6963509"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s61.o": {
+    "bytes": 6032,
+    "sha256": "32761965508d25b3f5027096cb514a97af3b6fc59a0604f4e76a86f372b3ca11"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s62.o": {
+    "bytes": 6032,
+    "sha256": "9dc58d819a08b482e24e6c5b2c6875527ef9ecdd9af419d2ec092631fe437916"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s63.o": {
+    "bytes": 6032,
+    "sha256": "21dcd4bf1e8b829cf5c6daac34a98328424424e0b605093919e325417cbd4485"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s64.o": {
+    "bytes": 6032,
+    "sha256": "63664149baef65dfd34f7d5631d14c42897035afa676f9ecc95e5523e5e6d8d6"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s65.o": {
+    "bytes": 6032,
+    "sha256": "ef39fe64b4c41b640bc170d8656ce39346e420fe616134e316d437e11d4a3e39"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s66.o": {
+    "bytes": 6032,
+    "sha256": "3cde290dd6da8c543f557fe8d87028880541d084b33ebc5d2e2333b8c7543317"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s67.o": {
+    "bytes": 6032,
+    "sha256": "724a2bbdf28fa638b6d771a2246ee8b0268333f38c5fd8f301bdc567fd9d6d29"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s68.o": {
+    "bytes": 6040,
+    "sha256": "f3a2fd08e93665cf856e6e83820bbf4a1ead60b8e55c38f300470d007817bd59"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s69.o": {
+    "bytes": 6040,
+    "sha256": "190a844e4206bb25046bc836aa98d8a307ee26b185181d0ab28d1f2f1f313855"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s7.o": {
+    "bytes": 6016,
+    "sha256": "3ba909ed69a04b3b6b07d9e5888e149a36c9b225b8d84ec4f4377695fb11f6cc"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s70.o": {
+    "bytes": 6032,
+    "sha256": "cc9bd5e5039d0b522cef2ca61cd89ddf0f877fcf3be74d91a78f809f8a553224"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s71.o": {
+    "bytes": 6032,
+    "sha256": "16bf3b550ca60393676846131b76286a055a45a9967e5fed46d2fb58b3f4483b"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s72.o": {
+    "bytes": 6032,
+    "sha256": "438fe0b683dacf01b144ca5bad6a32b13053635cbc1bc747722702dc172fa5fe"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s73.o": {
+    "bytes": 6032,
+    "sha256": "bcf5413a26ef1c6dbcd321b05a485c97733d5b346a16367bd9a12622382e8eed"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s74.o": {
+    "bytes": 6032,
+    "sha256": "4bd7ed9b26974dfb34e2f96e1730d6d39b2a4fa1a4a7f8b7eb3c0ab0ef70f072"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s75.o": {
+    "bytes": 6032,
+    "sha256": "c2ac0a7ff08ce0d1286c04dbef518dd8d395fb6ce6337a9f0baa03d329f71fe2"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s76.o": {
+    "bytes": 6032,
+    "sha256": "bf350b06ab3c922bb299c0f99b9e386a30fb04c79d9b0f9e4195407361f6f88a"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s77.o": {
+    "bytes": 6032,
+    "sha256": "c47eb00e38b9d91cf2b617231bcd2ae00d9607a2bd728df073f0b10637761223"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s78.o": {
+    "bytes": 6040,
+    "sha256": "d2bfe95eab1e64b22296f9d7487a0193d4c876c80169b1f475230bd443318100"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s79.o": {
+    "bytes": 6040,
+    "sha256": "dd032d18c8890779cb7c3fff5100d84dd679501a47736cbcc41659eb00ffa833"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s8.o": {
+    "bytes": 6016,
+    "sha256": "1e37a8af1aef02a55b5c7f13933d71200bc42e4916bf68e0f6618c5b5ed31dae"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s80.o": {
+    "bytes": 6032,
+    "sha256": "a5ca31317b9af2249d8e32994ccfa7c15399c1d88329f667c8485d9b9ea4183f"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s81.o": {
+    "bytes": 6032,
+    "sha256": "3f622413a5beef8c16a28f5b86f3bf652c11075292f55a22868df545e72a965a"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s82.o": {
+    "bytes": 6032,
+    "sha256": "cbec7ffdaac22afbba8801e3ef83fb4535d4356a24b8bda7c35aa7a4e4c29c62"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s83.o": {
+    "bytes": 6032,
+    "sha256": "d1e125e855dad6c4634d489bb9e2ad6deb01f16b71370039d77742698b2da95f"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s84.o": {
+    "bytes": 6032,
+    "sha256": "140886a02da404e6db0122d9c03c4fd278fc9c3fad7cb53667601982d5f9f520"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s85.o": {
+    "bytes": 6032,
+    "sha256": "890359dff91ae21f06190ad6a45f64e41cfc75800f03ef9d6b7b546c138d73e8"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s86.o": {
+    "bytes": 6032,
+    "sha256": "81fb5745f3e3ff3b4b6616c1da854e033dc34add0512b1657136d4ad1238ef18"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s87.o": {
+    "bytes": 6032,
+    "sha256": "0e941358ce9e27fad33b741a7de78cd34cacfc16e516ddc58d1fe4adb674caa2"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s88.o": {
+    "bytes": 6040,
+    "sha256": "ae997444e4e2c9b6b2562a5c5fa2678b07ae13f45af87f31b0b51edba07dd73a"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s89.o": {
+    "bytes": 6040,
+    "sha256": "fa7ab3f7d2a151a0c2e083a96924ff6774ccc4682ec328238cf6bedd93d9bd0c"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s9.o": {
+    "bytes": 6016,
+    "sha256": "6b9014f524e59d6e4c23f12a385708171b9a8b20e6292e243a8c62ade3be9475"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s90.o": {
+    "bytes": 6040,
+    "sha256": "a6959d5373cdd9758cc7420227299941b3193f0d7aba86a71b2bbc533dddc561"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s91.o": {
+    "bytes": 6032,
+    "sha256": "f4778ca363b7c78884b3749de0077ce29a967badebe97cf6b139e6dbde32fccf"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s92.o": {
+    "bytes": 6032,
+    "sha256": "2c692c6ca6298f1deb02bd8657a9406ef4453c53394726c98bb53ae3f4784883"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s93.o": {
+    "bytes": 6040,
+    "sha256": "868e4babd4f25a3b750d6e3903b05af8d8a46776b1b51105f35dc90984877d9b"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s94.o": {
+    "bytes": 6040,
+    "sha256": "a69124086f3a16a9722b3159a3c8811ad3fe6fd6658f509fae85311fc78ab882"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s95.o": {
+    "bytes": 6040,
+    "sha256": "8b2f716ba78d12c8bed2f4341540461dfa2a551828410f88d67c0579faeffc78"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s96.o": {
+    "bytes": 6040,
+    "sha256": "cda079aef1cf8a2633a9e4d06f4f2342f72770753451d6f949599a8e7311c665"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s97.o": {
+    "bytes": 6040,
+    "sha256": "9723c3dcdf37ed22d86ba751518e738a478645c16c4a994dcd37fd41f8107c60"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s98.o": {
+    "bytes": 6040,
+    "sha256": "b3f6a97d927cafb5fafb629a98b2d4007f77260926c58de04e94d3d9eff75a71"
+  },
+  "/root/projects/bald/target/bug-batch-2x/elf/s99.o": {
+    "bytes": 6040,
+    "sha256": "e06eccf37deb44091fd0364af821db9a11f204fc40c3c5b673b46fc111b10beb"
+  },
+  "/root/projects/bald/target/earlier-bug-perf/include.ld": {
+    "bytes": 37,
+    "sha256": "e302bf318f47687a7d72be506ea937d778291c476be364df84abeba7e421749e"
+  },
+  "/root/projects/bald/target/earlier-bug-perf/outer.ld": {
+    "bytes": 63,
+    "sha256": "a11288f00d910cfdafbc11e11a72d8b29f2f984b3db98882f0d2445f4c953322"
+  },
+  "/root/projects/bald/target/script-common-perf/partial.ld": {
+    "bytes": 90,
+    "sha256": "88c5aa8337b42385522617a4e6752e1a7543a3acb6c21fb7dda12bf1fcdf8f5b"
+  },
+  "/root/projects/bald/target/script-common-perf/common-insert.ld": {
+    "bytes": 33,
+    "sha256": "b59efa8c0196a0243da8f0e854a5b39d91a455a2dd6e480873209e89bb7af743"
+  },
+  "/root/projects/bald/target/script-common-perf/common.o": {
+    "bytes": 736,
+    "sha256": "e35645622317c7b81c7006a0efbb43ba11b66229da9d4c6e22c824e0424d35c9"
+  },
+  "/root/projects/bald/target/script-common-perf/common-replace.ld": {
+    "bytes": 67,
+    "sha256": "b4b898b7bd4159fc7ce1be897792fef1163c1a8a886a6f3f6cdb729d7e68eb49"
+  }
+}
