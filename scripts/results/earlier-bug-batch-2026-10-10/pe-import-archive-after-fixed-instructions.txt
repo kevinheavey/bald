@@ -1,0 +1,371 @@
+--------------------------------------------------------------------------------
+Profile data file '/root/projects/bald/target/earlier-bug-perf/pe-import-archive-after.callgrind' (creator: callgrind-3.22.0)
+--------------------------------------------------------------------------------
+I1 cache: 
+D1 cache: 
+LL cache: 
+Timerange: Basic block 0 - 3222100
+Trigger: Program termination
+Profiled target:  /tmp/bald-earlier-readers-fixed /dll /noentry /nodefaultlib /machine:x64 /root/projects/bald/target/earlier-bug-perf/pe-consumer.obj /root/projects/bald/target/earlier-bug-perf/batch.lib /out:/root/projects/bald/target/earlier-bug-perf/pe-import-archive.out --no-fork --threads=1 (PID 446081, part 1)
+Events recorded:  Ir
+Events shown:     Ir
+Event sort order: Ir
+Thresholds:       99
+Include dirs:     
+User annotated:   
+Auto-annotation:  off
+
+--------------------------------------------------------------------------------
+Ir                  
+--------------------------------------------------------------------------------
+11,903,900 (100.0%)  PROGRAM TOTALS
+
+--------------------------------------------------------------------------------
+Ir                  file:function
+--------------------------------------------------------------------------------
+1,469,117 (12.34%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/str/validations.rs:core::str::converts::from_utf8
+  566,465 ( 4.76%)  ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:__memcpy_avx_unaligned_erms [/usr/lib/x86_64-linux-gnu/libc.so.6]
+  543,128 ( 4.56%)  ./elf/./elf/dl-reloc.c:_dl_relocate_object [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+  389,092 ( 3.27%)  crates/bald-coff-archive/src/lib.rs:bald_coff_archive::parse_short_import_ref [/tmp/bald-earlier-readers-fixed]
+  366,098 ( 3.08%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/iter/macros.rs:bald_coff_archive::parse_short_import_ref
+  364,817 ( 3.06%)  crates/bald-coff-archive/src/lib.rs:<bald_coff_archive::Archive>::parse [/tmp/bald-earlier-readers-fixed]
+  283,884 ( 2.38%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/char/methods.rs:<str>::trim_matches::<<char>::is_whitespace>
+  282,708 ( 2.37%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/hashbrown-0.15.5/src/raw/mod.rs:<hashbrown::raw::RawTable<bald_pe_extract_types::names::ArchiveName>>::reserve_rehash::<<bald_pe_extract_types::names::ArchiveNames>::intern_hashed::{closure#0}> [/tmp/bald-earlier-readers-fixed]
+  262,993 ( 2.21%)  crates/bald-pe-extract-types/src/names.rs:<bald_pe_extract_types::names::ArchiveNames>::intern_hashed [/tmp/bald-earlier-readers-fixed]
+  252,448 ( 2.12%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/str/converts.rs:core::str::converts::from_utf8 [/tmp/bald-earlier-readers-fixed]
+  234,936 ( 1.97%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/hashbrown-0.15.5/src/raw/mod.rs:<bald_pe_extract_types::names::ArchiveNames>::intern_hashed
+  221,397 ( 1.86%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/num/uint_macros.rs:core::str::converts::from_utf8
+  207,349 ( 1.74%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/char/methods.rs:<bald_coff_archive::Archive>::parse
+  202,835 ( 1.70%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/num/mod.rs:<bald_coff_archive::Archive>::parse
+  184,748 ( 1.55%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/str/validations.rs:<str>::trim_matches::<<char>::is_whitespace>
+  162,243 ( 1.36%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/str/pattern.rs:bald_input_name::stable_input_name
+  162,243 ( 1.36%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/str/validations.rs:bald_input_name::stable_input_name
+  157,638 ( 1.32%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/mod.rs:<bald_coff_archive::Archive>::parse
+  153,136 ( 1.29%)  crates/bald-input-name/src/lib.rs:bald_input_name::stable_input_name [/tmp/bald-earlier-readers-fixed]
+  153,110 ( 1.29%)  /rust/deps/hashbrown-0.17.1/src/control/tag.rs:<bald_coff_archive::Archive>::parse
+  137,036 ( 1.15%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/non_null.rs:bald_coff_archive::parse_short_import_ref
+  131,009 ( 1.10%)  /rust/deps/hashbrown-0.17.1/src/raw.rs:<bald_coff_archive::Archive>::parse
+  126,212 ( 1.06%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/str/validations.rs:<bald_coff_archive::Archive>::parse
+  115,320 ( 0.97%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/mod.rs:<hashbrown::raw::RawTable<bald_pe_extract_types::names::ArchiveName>>::reserve_rehash::<<bald_pe_extract_types::names::ArchiveNames>::intern_hashed::{closure#0}>
+  113,271 ( 0.95%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/mut_ptr.rs:<hashbrown::raw::RawTable<bald_pe_extract_types::names::ArchiveName>>::reserve_rehash::<<bald_pe_extract_types::names::ArchiveNames>::intern_hashed::{closure#0}>
+  109,129 ( 0.92%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/rustc-hash-2.1.3/src/lib.rs:<bald_pe_extract_types::names::ArchiveNames>::intern_cow
+  108,161 ( 0.91%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/iter/macros.rs:<bald_coff_archive::Archive>::parse
+  108,152 ( 0.91%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/iter/macros.rs:<str>::trim_matches::<<char>::is_whitespace>
+  108,130 ( 0.91%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/vec/mod.rs:<bald_coff_archive::Archive>::parse
+  103,590 ( 0.87%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/anyhow-1.0.103/src/context.rs:<bald_coff_archive::Archive>::parse
+  103,399 ( 0.87%)  ./string/../sysdeps/x86_64/multiarch/memcmp-avx2-movbe.S:__memcmp_avx2_movbe [/usr/lib/x86_64-linux-gnu/libc.so.6]
+   99,145 ( 0.83%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/memchr-2.8.3/src/arch/x86_64/avx2/memchr.rs:memchr::arch::x86_64::memchr::memchr_raw::find_avx2
+   96,348 ( 0.81%)  ./elf/./elf/dl-lookup.c:do_lookup_x [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+   86,105 ( 0.72%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/mut_ptr.rs:<bald_coff_archive::Archive>::parse
+   85,617 ( 0.72%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/num/uint_macros.rs:<bald_coff_archive::Archive>::parse
+   85,594 ( 0.72%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/non_null.rs:<bald_coff_archive::Archive>::parse
+   81,247 ( 0.68%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/intrinsics/mod.rs:<bald_coff_archive::Archive>::parse
+   76,568 ( 0.64%)  crates/bald-rustc-unit-name/src/lib.rs:bald_rustc_unit_name::unit_name [/tmp/bald-earlier-readers-fixed]
+   72,579 ( 0.61%)  /rust/deps/hashbrown-0.17.1/src/control/bitmask.rs:<bald_coff_archive::Archive>::parse
+   72,170 ( 0.61%)  crates/bald-pe-extract-load/src/lib.rs:bald_pe_extract_load::prepare [/tmp/bald-earlier-readers-fixed]
+   72,055 ( 0.61%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/cmp.rs:<bald_coff_archive::Archive>::parse
+   72,053 ( 0.61%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/../../stdarch/crates/core_arch/src/x86/sse2.rs:<bald_coff_archive::Archive>::parse
+   70,615 ( 0.59%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/mod.rs:<bald_pe_extract_types::names::ArchiveNames>::intern_hashed
+   63,073 ( 0.53%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/vec/mod.rs:bald_pe_extract_load::prepare
+   63,072 ( 0.53%)  crates/bald-pe-extract-types/src/names.rs:<bald_pe_extract_types::names::ArchiveNames>::intern_cow [/tmp/bald-earlier-readers-fixed]
+   63,068 ( 0.53%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/rustc-hash-2.1.3/src/lib.rs:<bald_coff_archive::Archive>::parse
+   60,958 ( 0.51%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/hashbrown-0.15.5/src/control/bitmask.rs:<hashbrown::raw::RawTable<bald_pe_extract_types::names::ArchiveName>>::reserve_rehash::<<bald_pe_extract_types::names::ArchiveNames>::intern_hashed::{closure#0}>
+   58,584 ( 0.49%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/non_null.rs:<str>::trim_matches::<<char>::is_whitespace>
+   57,908 ( 0.49%)  ./stdio-common/./stdio-common/vfscanf-internal.c:__vfscanf_internal [/usr/lib/x86_64-linux-gnu/libc.so.6]
+   57,796 ( 0.49%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/../../stdarch/crates/core_arch/src/x86/sse2.rs:<bald_pe_extract_types::names::ArchiveNames>::intern_hashed
+   54,527 ( 0.46%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/hashbrown-0.15.5/src/control/bitmask.rs:<bald_pe_extract_types::names::ArchiveNames>::intern_hashed
+   54,193 ( 0.46%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/cmp.rs:<bald_coff_archive::Archive>::parse
+   54,080 ( 0.45%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/num/uint_macros.rs:<bald_pe_extract_types::names::ArchiveNames>::intern_cow
+   54,012 ( 0.45%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/anyhow-1.0.103/src/context.rs:bald_coff_archive::parse_short_import_ref
+   49,566 ( 0.42%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/non_null.rs:bald_input_name::stable_input_name
+   49,566 ( 0.42%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/iter/macros.rs:bald_input_name::stable_input_name
+   45,063 ( 0.38%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/vec/into_iter.rs:bald_pe_extract_load::prepare
+   45,057 ( 0.38%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/mod.rs:bald_pe_extract_load::prepare
+   45,030 ( 0.38%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/mod.rs:<bald_pe_extract_types::names::ArchiveNames>::intern_all
+   45,010 ( 0.38%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/iter.rs:bald_coff_archive::parse_short_import_ref
+   40,529 ( 0.34%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/option.rs:<bald_coff_archive::Archive>::parse
+   40,529 ( 0.34%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/index.rs:<bald_coff_archive::Archive>::parse
+   36,926 ( 0.31%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/hashbrown-0.15.5/src/raw/mod.rs:core::ptr::drop_glue::<bald_pe_extract_types::names::ArchiveNames>
+   36,040 ( 0.30%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/index.rs:<bald_pe_extract_types::names::ArchiveNames>::intern_hashed
+   36,037 ( 0.30%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/hashbrown-0.15.5/src/control/tag.rs:<bald_pe_extract_types::names::ArchiveNames>::intern_hashed
+   36,012 ( 0.30%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/memchr-2.8.3/src/arch/x86_64/memchr.rs:<bald_coff_archive::Archive>::parse
+   31,884 ( 0.27%)  ./string/../sysdeps/x86_64/multiarch/../multiarch/strcmp-sse2.S:strcmp [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+   31,620 ( 0.27%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/raw_vec/mod.rs:<bald_coff_archive::Archive>::parse
+   31,537 ( 0.26%)  crates/bald-bumpalloc/src/lib.rs:<bald_bumpalloc::Bump as core::alloc::global::GlobalAlloc>::alloc [/tmp/bald-earlier-readers-fixed]
+   29,259 ( 0.25%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/hashbrown-0.15.5/src/util.rs:<bald_pe_extract_types::names::ArchiveNames>::intern_hashed
+   28,805 ( 0.24%)  ./string/../sysdeps/x86_64/multiarch/memset-vec-unaligned-erms.S:__memset_avx2_unaligned_erms [/usr/lib/x86_64-linux-gnu/libc.so.6]
+   28,521 ( 0.24%)  ./elf/./elf/dl-lookup.c:_dl_lookup_symbol_x [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+   28,012 ( 0.24%)  ./stdlib/../stdlib/strtol_l.c:____strtoul_l_internal [/usr/lib/x86_64-linux-gnu/libc.so.6]
+   27,936 ( 0.23%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/hashbrown-0.15.5/src/control/tag.rs:<hashbrown::raw::RawTable<bald_pe_extract_types::names::ArchiveName>>::reserve_rehash::<<bald_pe_extract_types::names::ArchiveNames>::intern_hashed::{closure#0}>
+   27,936 ( 0.23%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/num/nonzero.rs:<hashbrown::raw::RawTable<bald_pe_extract_types::names::ArchiveName>>::reserve_rehash::<<bald_pe_extract_types::names::ArchiveNames>::intern_hashed::{closure#0}>
+   27,432 ( 0.23%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/mod.rs:core::ptr::drop_glue::<bald_pe_extract_types::names::ArchiveNames> [/tmp/bald-earlier-readers-fixed]
+   27,148 ( 0.23%)  ./elf/./elf/dl-tunables.c:__GI___tunables_init [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+   27,068 ( 0.23%)  crates/bald-pe-extract-types/src/names.rs:<bald_pe_extract_types::names::ArchiveNames>::intern_all [/tmp/bald-earlier-readers-fixed]
+   27,056 ( 0.23%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/mod.rs:core::ptr::drop_glue::<std::collections::hash::map::HashMap<usize, bald_pe_extract_types::CachedArchive, rustc_hash::FxBuildHasher>> [/tmp/bald-earlier-readers-fixed]
+   27,048 ( 0.23%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/str/mod.rs:<str>::trim_matches::<<char>::is_whitespace> [/tmp/bald-earlier-readers-fixed]
+   27,030 ( 0.23%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/vec/into_iter.rs:<bald_pe_extract_types::names::ArchiveNames>::intern_all
+   27,028 ( 0.23%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/non_null.rs:bald_pe_extract_load::prepare
+   27,022 ( 0.23%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/option.rs:bald_pe_extract_load::prepare
+   27,020 ( 0.23%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/non_null.rs:<bald_pe_extract_types::names::ArchiveNames>::intern_all
+   27,019 ( 0.23%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/index.rs:bald_pe_extract_load::prepare
+   27,018 ( 0.23%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/memchr-2.8.3/src/arch/x86_64/memchr.rs:memchr::arch::x86_64::memchr::memchr_raw::find_avx2 [/tmp/bald-earlier-readers-fixed]
+   27,006 ( 0.23%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/option.rs:bald_coff_archive::parse_short_import_ref
+   26,584 ( 0.22%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/num/uint_macros.rs:<bald_pe_extract_types::names::ArchiveNames>::intern_hashed
+   24,114 ( 0.20%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/num/uint_macros.rs:<hashbrown::raw::RawTable<bald_pe_extract_types::names::ArchiveName>>::reserve_rehash::<<bald_pe_extract_types::names::ArchiveNames>::intern_hashed::{closure#0}>
+   23,742 ( 0.20%)  ./elf/../sysdeps/generic/dl-new-hash.h:_dl_lookup_symbol_x
+   22,525 ( 0.19%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/str/mod.rs:<bald_coff_archive::Archive>::parse
+   22,520 ( 0.19%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/cmp.rs:bald_rustc_unit_name::unit_name
+   22,519 ( 0.19%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/str/pattern.rs:<bald_coff_archive::Archive>::parse
+   22,518 ( 0.19%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/mod.rs:<bald_coff_archive::Archive>::parse
+   22,505 ( 0.19%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/str/validations.rs:bald_coff_archive::parse_short_import_ref
+   22,505 ( 0.19%)  crates/bald-binary-read/src/lib.rs:bald_coff_archive::parse_short_import_ref
+   21,821 ( 0.18%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/hashbrown-0.15.5/src/control/bitmask.rs:core::ptr::drop_glue::<bald_pe_extract_types::names::ArchiveNames>
+   19,094 ( 0.16%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/mut_ptr.rs:core::ptr::drop_glue::<bald_pe_extract_types::names::ArchiveNames>
+   18,600 ( 0.16%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/mut_ptr.rs:<bald_pe_extract_types::names::ArchiveNames>::intern_hashed
+   18,485 ( 0.16%)  ./elf/./elf/dl-lookup.c:check_match [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+   18,365 ( 0.15%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/num/nonzero.rs:<bald_coff_archive::Archive>::parse
+   18,035 ( 0.15%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/const_ptr.rs:memchr::arch::x86_64::memchr::memchr_raw::find_avx2
+   18,025 ( 0.15%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/sync/atomic.rs:<bald_coff_archive::Archive>::parse
+   18,020 ( 0.15%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/borrow.rs:<bald_coff_archive::Archive>::parse
+   18,020 ( 0.15%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/borrow.rs:<bald_pe_extract_types::names::ArchiveNames>::intern_cow
+   18,020 ( 0.15%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/borrow.rs:<bald_pe_extract_types::names::ArchiveNames>::intern_hashed
+   18,020 ( 0.15%)  crates/bald-ar/src/lib.rs:<bald_coff_archive::Archive>::parse
+   18,018 ( 0.15%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/vec/into_iter.rs:<bald_coff_archive::Archive>::parse
+   18,016 ( 0.15%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/mut_ptr.rs:bald_input_name::stable_input_name
+   18,014 ( 0.15%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/num/nonzero.rs:core::ptr::drop_glue::<bald_pe_extract_types::names::ArchiveNames>
+   18,012 ( 0.15%)  /rust/deps/hashbrown-0.17.1/src/map.rs:<bald_coff_archive::Archive>::parse
+   18,012 ( 0.15%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/mem/mod.rs:<bald_coff_archive::Archive>::parse
+   18,010 ( 0.15%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ops/function.rs:bald_pe_extract_load::prepare
+   18,004 ( 0.15%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/num/uint_macros.rs:bald_coff_archive::parse_short_import_ref
+   18,004 ( 0.15%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/str/mod.rs:bald_coff_archive::parse_short_import_ref
+   18,004 ( 0.15%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/str/pattern.rs:bald_coff_archive::parse_short_import_ref
+   18,002 ( 0.15%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/../../stdarch/crates/core_arch/src/x86/avx2.rs:memchr::arch::x86_64::memchr::memchr_raw::find_avx2
+   18,001 ( 0.15%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/result.rs:<bald_coff_archive::Archive>::parse
+   17,120 ( 0.14%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/convert/num.rs:<bald_pe_extract_types::names::ArchiveNames>::intern_hashed
+   13,968 ( 0.12%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/hashbrown-0.15.5/src/util.rs:<hashbrown::raw::RawTable<bald_pe_extract_types::names::ArchiveName>>::reserve_rehash::<<bald_pe_extract_types::names::ArchiveNames>::intern_hashed::{closure#0}>
+   13,968 ( 0.12%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/../../stdarch/crates/core_arch/src/x86/sse2.rs:<hashbrown::raw::RawTable<bald_pe_extract_types::names::ArchiveName>>::reserve_rehash::<<bald_pe_extract_types::names::ArchiveNames>::intern_hashed::{closure#0}>
+   13,539 ( 0.11%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/vec/set_len_on_drop.rs:<bald_coff_archive::Archive>::parse
+   13,524 ( 0.11%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/str/iter.rs:<str>::trim_matches::<<char>::is_whitespace>
+   13,512 ( 0.11%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/string.rs:bald_input_name::stable_input_name
+   13,512 ( 0.11%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/string.rs:bald_rustc_unit_name::unit_name
+   13,512 ( 0.11%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/option.rs:bald_input_name::stable_input_name
+   13,511 ( 0.11%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/iter/adapters/filter.rs:<bald_coff_archive::Archive>::parse
+   13,503 ( 0.11%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/anyhow-1.0.103/src/error.rs:bald_coff_archive::parse_short_import_ref
+   13,503 ( 0.11%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/mod.rs:bald_coff_archive::parse_short_import_ref
+   13,032 ( 0.11%)  ./elf/./elf/dl-version.c:_dl_check_map_versions [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+   12,548 ( 0.11%)  ./elf/./elf/do-rel.h:_dl_relocate_object
+   10,484 ( 0.09%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/num/nonzero.rs:<bald_pe_extract_types::names::ArchiveNames>::intern_hashed
+   10,156 ( 0.09%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/mut_ptr.rs:bald_pe_extract_load::prepare
+    9,884 ( 0.08%)  ./elf/../sysdeps/x86_64/dl-machine.h:_dl_relocate_object
+    9,060 ( 0.08%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/raw_vec/mod.rs:bald_pe_extract_load::prepare
+    9,054 ( 0.08%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/memchr-2.8.3/src/arch/generic/memchr.rs:memchr::arch::x86_64::memchr::memchr_raw::find_avx2
+    9,016 ( 0.08%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/unicode/unicode_data.rs:<str>::trim_matches::<<char>::is_whitespace>
+    9,013 ( 0.08%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/iter/range.rs:<bald_coff_archive::Archive>::parse
+    9,012 ( 0.08%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/mut_ptr.rs:<bald_pe_extract_types::names::ArchiveNames>::intern_all
+    9,010 ( 0.08%)  /rust/deps/hashbrown-0.17.1/src/set.rs:<bald_coff_archive::Archive>::parse
+    9,010 ( 0.08%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/raw_vec/mod.rs:<bald_pe_extract_types::names::ArchiveNames>::intern_hashed
+    9,010 ( 0.08%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/vec/mod.rs:<bald_pe_extract_types::names::ArchiveNames>::intern_hashed
+    9,010 ( 0.08%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/intrinsics/mod.rs:<bald_pe_extract_types::names::ArchiveNames>::intern_cow
+    9,008 ( 0.08%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/mod.rs:bald_rustc_unit_name::unit_name
+    9,004 ( 0.08%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/memchr-2.8.3/src/vector.rs:memchr::arch::x86_64::memchr::memchr_raw::find_avx2
+    9,004 ( 0.08%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/macros/mod.rs:bald_pe_extract_load::prepare
+    9,002 ( 0.08%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/intrinsics/mod.rs:bald_coff_archive::parse_short_import_ref
+    9,002 ( 0.08%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/str/traits.rs:bald_coff_archive::parse_short_import_ref
+    6,281 ( 0.05%)  crates/bald-bumpalloc/src/lib.rs:<bald_bumpalloc::Bump as core::alloc::global::GlobalAlloc>::realloc [/tmp/bald-earlier-readers-fixed]
+    4,979 ( 0.04%)  crates/bald-bumpalloc/src/lib.rs:<hashbrown::raw::RawTable<bald_pe_extract_types::names::ArchiveName>>::reserve_rehash::<<bald_pe_extract_types::names::ArchiveNames>::intern_hashed::{closure#0}>
+    4,917 ( 0.04%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/hashbrown-0.15.5/src/raw/mod.rs:<hashbrown::raw::RawTable<bald_pe_extract_types::names::ArchiveName>>::insert_in_slot [/tmp/bald-earlier-readers-fixed]
+    4,664 ( 0.04%)  ./libio/./libio/genops.c:_IO_sputbackc [/usr/lib/x86_64-linux-gnu/libc.so.6]
+    4,511 ( 0.04%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/str/mod.rs:bald_input_name::stable_input_name
+    4,508 ( 0.04%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/const_ptr.rs:<str>::trim_matches::<<char>::is_whitespace>
+    4,508 ( 0.04%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/mut_ptr.rs:<str>::trim_matches::<<char>::is_whitespace>
+    4,508 ( 0.04%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/str/traits.rs:<str>::trim_matches::<<char>::is_whitespace>
+    4,507 ( 0.04%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/macros/mod.rs:<bald_coff_archive::Archive>::parse
+    4,505 ( 0.04%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/array/equality.rs:<bald_coff_archive::Archive>::parse
+    4,505 ( 0.04%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/convert/num.rs:<bald_coff_archive::Archive>::parse
+    4,504 ( 0.04%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/str/pattern.rs:bald_rustc_unit_name::unit_name
+    4,503 ( 0.04%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ops/index_range.rs:<bald_coff_archive::Archive>::parse
+    4,501 ( 0.04%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/cmp.rs:bald_coff_archive::parse_short_import_ref
+    4,501 ( 0.04%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/index.rs:bald_coff_archive::parse_short_import_ref
+    4,133 ( 0.03%)  ./malloc/./malloc/malloc.c:_int_malloc [/usr/lib/x86_64-linux-gnu/libc.so.6]
+    4,055 ( 0.03%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/non_null.rs:<std::path::Components>::parse_next_component_back
+    4,033 ( 0.03%)  ./libio/./libio/iogetdelim.c:getdelim [/usr/lib/x86_64-linux-gnu/libc.so.6]
+    3,824 ( 0.03%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/path.rs:<std::path::Components as core::iter::traits::double_ended::DoubleEndedIterator>::next_back [/tmp/bald-earlier-readers-fixed]
+    3,799 ( 0.03%)  crates/bald-relink-args/src/lib.rs:bald_relink_args::native_relink_hashes [/tmp/bald-earlier-readers-fixed]
+    3,657 ( 0.03%)  ./stdlib/./stdlib/canonicalize.c:realpath@@GLIBC_2.3 [/usr/lib/x86_64-linux-gnu/libc.so.6]
+    3,363 ( 0.03%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/cmp.rs:<bald_pe_extract_types::names::ArchiveNames>::intern_hashed
+    3,115 ( 0.03%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/iter/macros.rs:<std::path::Components>::parse_next_component_back
+    3,096 ( 0.03%)  ./elf/../sysdeps/x86/dl-cacheinfo.h:intel_check_word.constprop.0 [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+    3,080 ( 0.03%)  ./elf/./elf/dl-load.c:_dl_map_object_from_fd [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+    2,828 ( 0.02%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/num/uint_macros.rs:bald_relink_args::native_relink_hashes
+    2,682 ( 0.02%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/mod.rs:<hashbrown::raw::RawTable<bald_pe_extract_types::names::ArchiveName>>::insert_in_slot
+    2,645 ( 0.02%)  ./elf/./elf/dl-cache.c:_dl_cache_libcmp [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+    2,587 ( 0.02%)  ./string/../sysdeps/x86_64/multiarch/strlen-avx2.S:__strlen_avx2 [/usr/lib/x86_64-linux-gnu/libc.so.6]
+    2,490 ( 0.02%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/intrinsics/mod.rs:<hashbrown::raw::RawTable<bald_pe_extract_types::names::ArchiveName>>::reserve_rehash::<<bald_pe_extract_types::names::ArchiveNames>::intern_hashed::{closure#0}>
+    2,298 ( 0.02%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/sync/atomic.rs:<hashbrown::raw::RawTable<bald_pe_extract_types::names::ArchiveName>>::reserve_rehash::<<bald_pe_extract_types::names::ArchiveNames>::intern_hashed::{closure#0}>
+    2,268 ( 0.02%)  ./elf/../bits/stdlib-bsearch.h:intel_check_word.constprop.0
+    2,268 ( 0.02%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/iter/range.rs:bald_pe_extract_load::prepare
+    2,239 ( 0.02%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/raw_vec/mod.rs:<alloc::raw_vec::RawVecInner>::finish_grow [/tmp/bald-earlier-readers-fixed]
+    2,227 ( 0.02%)  ./elf/./elf/dl-misc.c:_dl_name_match_p [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+    2,223 ( 0.02%)  ./elf/./elf/dl-tunables.h:__GI___tunables_init
+    2,201 ( 0.02%)  ./stdlib/./stdlib/getenv.c:getenv [/usr/lib/x86_64-linux-gnu/libc.so.6]
+    2,120 ( 0.02%)  ./libio/./libio/strops.c:_IO_str_init_static_internal [/usr/lib/x86_64-linux-gnu/libc.so.6]
+    2,086 ( 0.02%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/path.rs:<std::path::Components>::parse_next_component_back [/tmp/bald-earlier-readers-fixed]
+    2,050 ( 0.02%)  ./string/../sysdeps/x86_64/multiarch/memchr-avx2.S:__memchr_avx2 [/usr/lib/x86_64-linux-gnu/libc.so.6]
+    2,014 ( 0.02%)  ./stdio-common/./stdio-common/isoc23_sscanf.c:__isoc23_sscanf [/usr/lib/x86_64-linux-gnu/libc.so.6]
+    1,967 ( 0.02%)  ./elf/./elf/dl-deps.c:_dl_map_object_deps [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+    1,731 ( 0.01%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/sync/atomic.rs:<bald_bumpalloc::Bump as core::alloc::global::GlobalAlloc>::alloc
+    1,654 ( 0.01%)  ./elf/./elf/dl-load.c:_dl_map_object [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+    1,600 ( 0.01%)  ./libio/./libio/genops.c:_IO_setb [/usr/lib/x86_64-linux-gnu/libc.so.6]
+    1,545 ( 0.01%)  ./nptl/./nptl/pthread_getattr_np.c:pthread_getattr_np@@GLIBC_2.32 [/usr/lib/x86_64-linux-gnu/libc.so.6]
+    1,472 ( 0.01%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/memchr.rs:<core::ffi::c_str::CStr>::from_bytes_with_nul
+    1,445 ( 0.01%)  ./elf/./elf/get-dynamic-info.h:_dl_map_object_from_fd
+    1,405 ( 0.01%)  ./elf/../sysdeps/generic/ldsodefs.h:do_lookup_x
+    1,393 ( 0.01%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/sys/path/mod.rs:<std::path::Components>::parse_next_component_back
+    1,345 ( 0.01%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/hashbrown-0.15.5/src/raw/mod.rs:<hashbrown::raw::RawTableInner>::find_insert_slot [/tmp/bald-earlier-readers-fixed]
+    1,341 ( 0.01%)  crates/bald/src/main.rs:<hashbrown::raw::RawTable<bald_pe_extract_types::names::ArchiveName>>::reserve_rehash::<<bald_pe_extract_types::names::ArchiveNames>::intern_hashed::{closure#0}>
+    1,303 ( 0.01%)  ./libio/./libio/genops.c:_IO_no_init [/usr/lib/x86_64-linux-gnu/libc.so.6]
+    1,244 ( 0.01%)  ./libio/./libio/genops.c:_IO_old_init [/usr/lib/x86_64-linux-gnu/libc.so.6]
+    1,233 ( 0.01%)  ./malloc/./malloc/malloc.c:_int_free [/usr/lib/x86_64-linux-gnu/libc.so.6]
+    1,227 ( 0.01%)  ./elf/./elf/rtld.c:dl_main [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+    1,192 ( 0.01%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/raw_vec/mod.rs:<alloc::raw_vec::RawVecInner<_>>::reserve::do_reserve_and_handle::<alloc::alloc::Global> [/tmp/bald-earlier-readers-fixed]
+    1,166 ( 0.01%)  ./stdio-common/../include/scratch_buffer.h:__vfscanf_internal
+    1,124 ( 0.01%)  ./elf/../sysdeps/generic/dl-protected.h:do_lookup_x
+    1,107 ( 0.01%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/num/uint_macros.rs:<alloc::raw_vec::RawVecInner>::finish_grow
+    1,099 ( 0.01%)  ./elf/./elf/dl-minimal-malloc.c:__minimal_malloc [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+    1,080 ( 0.01%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/hashbrown-0.15.5/src/control/group/sse2.rs:<hashbrown::raw::RawTable<bald_pe_extract_types::names::ArchiveName>>::reserve_rehash::<<bald_pe_extract_types::names::ArchiveNames>::intern_hashed::{closure#0}>
+    1,067 ( 0.01%)  crates/bald-bumpalloc/src/lib.rs:core::ptr::drop_glue::<bald_pe_extract_types::names::ArchiveNames>
+    1,041 ( 0.01%)  /rust/deps/hashbrown-0.17.1/src/raw.rs:<hashbrown::raw::RawTableInner>::fallible_with_capacity::<alloc::alloc::Global> [/tmp/bald-earlier-readers-fixed]
+    1,017 ( 0.01%)  crates/bald-args/src/lib.rs:bald_args::finish_parse [/tmp/bald-earlier-readers-fixed]
+    1,016 ( 0.01%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/hashbrown-0.15.5/src/control/group/sse2.rs:core::ptr::drop_glue::<bald_pe_extract_types::names::ArchiveNames>
+    1,016 ( 0.01%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/const_ptr.rs:core::ptr::drop_glue::<bald_pe_extract_types::names::ArchiveNames>
+    1,000 ( 0.01%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/result.rs:<bald_pe_extract_types::names::ArchiveNames>::intern_cow
+      984 ( 0.01%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/str/lossy.rs:<core::str::lossy::Utf8Chunks as core::iter::traits::iterator::Iterator>::next [/tmp/bald-earlier-readers-fixed]
+      970 ( 0.01%)  ./malloc/./malloc/malloc.c:malloc [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      948 ( 0.01%)  ./elf/../sysdeps/generic/ldsodefs.h:_dl_relocate_object
+      948 ( 0.01%)  ./elf/./elf/dl-cache.c:_dl_load_cache_lookup [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      942 ( 0.01%)  crates/bald-lld-lto-options/src/lib.rs:bald_lld_lto_options::plugin_options [/tmp/bald-earlier-readers-fixed]
+      938 ( 0.01%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/non_null.rs:bald_relink_args::native_relink_hashes
+      922 ( 0.01%)  ./elf/./elf/dl-object.c:_dl_new_object [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      909 ( 0.01%)  ./elf/./elf/dl-tunables.c:__tunable_get_val [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      902 ( 0.01%)  crates/bald-coff/src/lib.rs:<bald_coff::CoffObject>::parse_impl [/tmp/bald-earlier-readers-fixed]
+      897 ( 0.01%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/hashbrown-0.15.5/src/control/bitmask.rs:<hashbrown::raw::RawTableInner>::find_insert_slot
+      894 ( 0.01%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/hashbrown-0.15.5/src/raw/alloc.rs:<hashbrown::raw::RawTable<bald_pe_extract_types::names::ArchiveName>>::reserve_rehash::<<bald_pe_extract_types::names::ArchiveNames>::intern_hashed::{closure#0}>
+      894 ( 0.01%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/cmp.rs:<hashbrown::raw::RawTable<bald_pe_extract_types::names::ArchiveName>>::reserve_rehash::<<bald_pe_extract_types::names::ArchiveNames>::intern_hashed::{closure#0}>
+      894 ( 0.01%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/mut_ptr.rs:<hashbrown::raw::RawTable<bald_pe_extract_types::names::ArchiveName>>::insert_in_slot
+      849 ( 0.01%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/sys/thread_local/native/mod.rs:<bald_bumpalloc::Bump as core::alloc::global::GlobalAlloc>::alloc
+      827 ( 0.01%)  ./string/../sysdeps/x86_64/multiarch/../multiarch/memset-vec-unaligned-erms.S:memset [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      822 ( 0.01%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/path.rs:<std::path::Components as core::iter::traits::iterator::Iterator>::next [/tmp/bald-earlier-readers-fixed]
+      812 ( 0.01%)  ./string/../sysdeps/x86_64/multiarch/../multiarch/strchr-sse2.S:index [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      810 ( 0.01%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/memchr.rs:std::sys::fs::symlink_metadata
+      795 ( 0.01%)  ./stdio-common/../libio/strfile.h:__isoc23_sscanf
+      786 ( 0.01%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/sync/atomic.rs:<bald_bumpalloc::Bump as core::alloc::global::GlobalAlloc>::realloc
+      783 ( 0.01%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/cmp.rs:bald_lld_lto_options::plugin_options
+      782 ( 0.01%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/mem/maybe_uninit.rs:bald::run
+      782 ( 0.01%)  crates/bald-timing/src/lib.rs:<bald_timing::Timer>::phase [/tmp/bald-earlier-readers-fixed]
+      771 ( 0.01%)  ./malloc/./malloc/malloc.c:ptmalloc_init.part.0
+      766 ( 0.01%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/allocator-api2-0.2.21/src/stable/alloc/global.rs:<hashbrown::raw::RawTable<bald_pe_extract_types::names::ArchiveName>>::reserve_rehash::<<bald_pe_extract_types::names::ArchiveNames>::intern_hashed::{closure#0}>
+      741 ( 0.01%)  ./nptl/./nptl/libc-cleanup.c:__libc_cleanup_push_defer [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      741 ( 0.01%)  crates/bald-response/src/lib.rs:<bald_response::Arguments>::load [/tmp/bald-earlier-readers-fixed]
+      717 ( 0.01%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/result.rs:<alloc::raw_vec::RawVecInner>::finish_grow
+      708 ( 0.01%)  ./string/../sysdeps/x86_64/multiarch/strcmp-avx2.S:__strncmp_avx2 [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      703 ( 0.01%)  ./string/../sysdeps/x86_64/multiarch/../multiarch/strlen-sse2.S:strlen [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      676 ( 0.01%)  ./misc/../sysdeps/unix/sysv/linux/mmap64.c:mmap [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      676 ( 0.01%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/str/traits.rs:<bald_response::Arguments>::text
+      674 ( 0.01%)  crates/bald/src/main.rs:<alloc::raw_vec::RawVecInner>::finish_grow
+      670 ( 0.01%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/raw_vec/mod.rs:bald_pe_implib::descriptor::object
+      666 ( 0.01%)  crates/bald-pe-write-link/src/lib.rs:bald_pe_write_link::link_output [/tmp/bald-earlier-readers-fixed]
+      644 ( 0.01%)  crates/bald-pe-driver-finish/src/lib.rs:bald_pe_driver_finish::finish [/tmp/bald-earlier-readers-fixed]
+      636 ( 0.01%)  ./stdio-common/./stdio-common/printf-parse.h:__vfscanf_internal
+      609 ( 0.01%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/num/uint_macros.rs:<bald_bumpalloc::Bump as core::alloc::global::GlobalAlloc>::realloc
+      591 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/num/uint_macros.rs:<bald_bumpalloc::Bump as core::alloc::global::GlobalAlloc>::alloc
+      589 ( 0.00%)  crates/bald-pe-driver-load/src/lib.rs:bald_pe_driver_load::load [/tmp/bald-earlier-readers-fixed]
+      588 ( 0.00%)  ./malloc/./malloc/malloc.c:free [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      573 ( 0.00%)  ./elf/./elf/dl-load.c:open_path [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      550 ( 0.00%)  ./elf/./dl-map-segments.h:_dl_map_object_from_fd
+      544 ( 0.00%)  ./elf/./elf/dl-hwcaps_split.c:_dl_hwcaps_split_masked [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      535 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/mem/mod.rs:<bald_bumpalloc::Bump as core::alloc::global::GlobalAlloc>::alloc
+      532 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/thread/local.rs:<bald_bumpalloc::Bump as core::alloc::global::GlobalAlloc>::alloc
+      530 ( 0.00%)  ./stdlib/../stdlib/strtol.c:__strtoul_internal [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      523 ( 0.00%)  crates/bald-pe-write-headers/src/lib.rs:bald_pe_write_headers::write_headers [/tmp/bald-earlier-readers-fixed]
+      522 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/mod.rs:bald_lld_lto_options::plugin_options
+      521 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/num/uint_macros.rs:core::ptr::drop_glue::<bald_pe_extract_types::names::ArchiveNames>
+      516 ( 0.00%)  ./elf/../sysdeps/x86/dl-cacheinfo.h:handle_intel.constprop.0 [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      513 ( 0.00%)  ./nptl/./nptl/libc-cleanup.c:__libc_cleanup_pop_restore [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      512 ( 0.00%)  ./elf/./elf/dl-load.c:open_verify.constprop.0 [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      507 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/memchr.rs:<&[u8] as <alloc::ffi::c_str::CString>::new::SpecNewImpl>::spec_new_impl
+      504 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/non_null.rs:bald_lld_lto_options::plugin_options
+      504 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/path.rs:<std::path::Components>::as_path [/tmp/bald-earlier-readers-fixed]
+      501 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/iter/macros.rs:bald_relink_args::native_relink_hashes
+      498 ( 0.00%)  ./elf/./elf/dl-sort-maps.c:dfs_traversal.part.0 [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      496 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/vec/mod.rs:bald_pe_implib::descriptor::object
+      495 ( 0.00%)  ./malloc/./malloc/malloc.c:calloc [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      478 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/memchr.rs:bald_args_pe_options::pe::handle
+      473 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/fmt/mod.rs:core::fmt::write [/tmp/bald-earlier-readers-fixed]
+      463 ( 0.00%)  ./malloc/./malloc/malloc.c:_int_free_merge_chunk [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      462 ( 0.00%)  ./elf/./elf/dl-catch.c:_dl_catch_exception [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      456 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/path.rs:<std::path::Components as core::cmp::PartialEq>::eq [/tmp/bald-earlier-readers-fixed]
+      450 ( 0.00%)  ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:mempcpy [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      449 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/../../stdarch/crates/core_arch/src/x86/sse2.rs:<hashbrown::raw::RawTableInner>::find_insert_slot
+      448 ( 0.00%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/hashbrown-0.15.5/src/control/tag.rs:<hashbrown::raw::RawTableInner>::find_insert_slot
+      448 ( 0.00%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/hashbrown-0.15.5/src/util.rs:<hashbrown::raw::RawTableInner>::find_insert_slot
+      448 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/num/nonzero.rs:<hashbrown::raw::RawTableInner>::find_insert_slot
+      448 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/mod.rs:<hashbrown::raw::RawTableInner>::find_insert_slot
+      447 ( 0.00%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/crossbeam-deque-0.8.7/src/deque.rs:<hashbrown::raw::RawTableInner>::find_insert_slot [/tmp/bald-earlier-readers-fixed]
+      447 ( 0.00%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/hashbrown-0.15.5/src/control/tag.rs:<hashbrown::raw::RawTable<bald_pe_extract_types::names::ArchiveName>>::insert_in_slot
+      447 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/convert/num.rs:<hashbrown::raw::RawTable<bald_pe_extract_types::names::ArchiveName>>::insert_in_slot
+      447 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/num/uint_macros.rs:<hashbrown::raw::RawTable<bald_pe_extract_types::names::ArchiveName>>::insert_in_slot
+      441 ( 0.00%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/crossbeam-deque-0.8.7/src/deque.rs:<crossbeam_deque::deque::Injector<rayon_core::job::JobRef>>::steal [/tmp/bald-earlier-readers-fixed]
+      441 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/sys/fs/unix.rs:std::sys::fs::unix::try_statx [/tmp/bald-earlier-readers-fixed]
+      416 ( 0.00%)  crates/bald-bumpalloc/src/lib.rs:__rustc::__rust_dealloc
+      416 ( 0.00%)  crates/bald-response/src/lib.rs:<bald_response::Arguments>::text [/tmp/bald-earlier-readers-fixed]
+      410 ( 0.00%)  ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:__mempcpy_avx_unaligned_erms [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      409 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/intrinsics/mod.rs:<alloc::raw_vec::RawVecInner>::finish_grow
+      408 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/mod.rs:core::ptr::drop_glue::<[std::sync::poison::mutex::Mutex<std::collections::hash::map::HashMap<(u64, u64, u64, i64, i64, i64, i64), alloc::sync::Arc<std::sync::poison::mutex::Mutex<core::option::Option<&[u8]>>>, rustc_hash::FxBuildHasher>>; 64]> [/tmp/bald-earlier-readers-fixed]
+      404 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/index.rs:<core::str::lossy::Utf8Chunks as core::iter::traits::iterator::Iterator>::next
+      402 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/sync/atomic.rs:core::ptr::drop_glue::<bald_pe_extract_types::names::ArchiveNames>
+      401 ( 0.00%)  ./elf/./get-dynamic-info.h:dl_main
+      393 ( 0.00%)  crates/bald-pe-section-gc/src/gc.rs:bald_pe_section_gc::gc::retain_reachable [/tmp/bald-earlier-readers-fixed]
+      384 ( 0.00%)  ./nptl/./nptl/cancellation.c:__pthread_enable_asynccancel [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      383 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/sys/thread_local/native/mod.rs:<hashbrown::raw::RawTable<bald_pe_extract_types::names::ArchiveName>>::reserve_rehash::<<bald_pe_extract_types::names::ArchiveNames>::intern_hashed::{closure#0}>
+      382 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/fmt/mod.rs:alloc::fmt::format::format_inner
+      377 ( 0.00%)  /tmp/bald-earlier-perf-base/third-party/rayon-core/src/registry.rs:<rayon_core::registry::WorkerThread>::find_work [/tmp/bald-earlier-readers-fixed]
+      373 ( 0.00%)  ./elf/./dl-find_object.h:_dl_find_object_from_map [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      368 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/vec/mod.rs:<bald_response::Arguments>::load
+      366 ( 0.00%)  ./signal/../sysdeps/unix/sysv/linux/libc_sigaction.c:__libc_sigaction [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      364 ( 0.00%)  ???:__cpu_indicator_init [/usr/lib/x86_64-linux-gnu/libgcc_s.so.1]
+      361 ( 0.00%)  /rust/deps/hashbrown-0.17.1/src/raw.rs:<hashbrown::raw::RawTable<(&[u8], u64)>>::reserve_rehash::<hashbrown::map::make_hasher<&[u8], u64, rustc_hash::FxBuildHasher>::{closure#0}> [/tmp/bald-earlier-readers-fixed]
+      360 ( 0.00%)  ./nptl/./nptl/cancellation.c:__pthread_disable_asynccancel [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      355 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/sys/thread_local/native/mod.rs:<bald_bumpalloc::Bump as core::alloc::global::GlobalAlloc>::realloc
+      353 ( 0.00%)  ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:memcpy [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      352 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/path.rs:<rustc_hash::FxBuildHasher as core::hash::BuildHasher>::hash_one::<&&std::path::PathBuf>
+      352 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/sys/fs/unix.rs:<std::sys::fs::unix::File>::open_c [/tmp/bald-earlier-readers-fixed]
+      348 ( 0.00%)  ./elf/./elf/dl-sort-maps.c:_dl_sort_maps [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      347 ( 0.00%)  crates/bald-args-pe-options/src/slash.rs:bald_args_pe_options::slash::handle [/tmp/bald-earlier-readers-fixed]
+      340 ( 0.00%)  ./elf/../elf/dl-tls.c:_dl_allocate_tls_storage [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      338 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/raw_vec/mod.rs:bald_pe_implib::write_import_library
+      334 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/io/read.rs:alloc::io::read::default_read_to_end::<std::fs::File> [/tmp/bald-earlier-readers-fixed]
+      332 ( 0.00%)  ./elf/./elf/dl-environ.c:_dl_next_ld_env_entry [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      329 ( 0.00%)  ./stdlib/../include/scratch_buffer.h:realpath@@GLIBC_2.3
+      321 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/index.rs:<std::path::Components>::parse_next_component_back
+      320 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ops/try_trait.rs:bald::run
+      318 ( 0.00%)  ./elf/./elf/dl-load.c:_dl_init_paths [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      318 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/iter/macros.rs:<std::path::Components as core::iter::traits::iterator::Iterator>::next
+      318 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/iter/macros.rs:bald_pe_write_prepare::synthetics::output_order::{closure#2}
+      315 ( 0.00%)  crates/bald-bumpalloc/src/lib.rs:core::ptr::drop_glue::<bald_pe_write_prepare::Prepared>
+      314 ( 0.00%)  crates/bald-args/src/lib.rs:bald_args::parse_options::<alloc::vec::into_iter::IntoIter<&str>> [/tmp/bald-earlier-readers-fixed]
+      312 ( 0.00%)  crates/bald-pe-write-prepare/src/synthetics.rs:bald_pe_write_prepare::synthetics::output_order::{closure#2} [/tmp/bald-earlier-readers-fixed]
+      310 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/non_null.rs:<bald_response::Arguments>::load
+      308 ( 0.00%)  ./setjmp/../sysdeps/x86_64/setjmp.S:__sigsetjmp [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      307 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/iter/macros.rs:<bald_response::Arguments>::load
+      306 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/cmp.rs:bald_args::parse_options::<alloc::vec::into_iter::IntoIter<&str>>
+      306 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/sync/atomic.rs:<bald_output_stage::staging::Staging>::unstage
+      304 ( 0.00%)  ./elf/./elf/dl-init.c:call_init.part.0 [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      304 ( 0.00%)  crates/bald-pe-write-prepare/src/lib.rs:bald_pe_write_prepare::prepare_timed [/tmp/bald-earlier-readers-fixed]
+      301 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/cmp.rs:<alloc::raw_vec::RawVecInner<_>>::reserve::do_reserve_and_handle::<alloc::alloc::Global>
+      300 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/non_null.rs:bald_pe_write_prepare::synthetics::output_order::{closure#2}
+      300 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/cmp.rs:bald_pe_write_prepare::synthetics::output_order::{closure#2}
+      297 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/vec/mod.rs:bald_pe_implib::write_import_library
+      294 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/array/mod.rs:bald::run
+      292 ( 0.00%)  ./misc/./misc/getauxval.c:getauxval [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      290 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/mod.rs:core::ptr::drop_glue::<bald_input_load::InputContext> [/tmp/bald-earlier-readers-fixed]
+

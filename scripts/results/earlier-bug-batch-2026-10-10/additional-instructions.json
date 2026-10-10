@@ -1,0 +1,269 @@
+[
+  {
+    "workload": "elf",
+    "instructions": {
+      "before": 294946651,
+      "after": 294955410
+    },
+    "delta_percent": 0.0029696895931241585,
+    "command_flags": [
+      "--no-fork",
+      "--threads=1"
+    ],
+    "environment": {
+      "BALD_CACHE": "0",
+      "RAYON_NUM_THREADS": "1"
+    },
+    "baseline_commit": "c866c6c7",
+    "after_commit": "f9ff5433"
+  },
+  {
+    "workload": "wasm",
+    "instructions": {
+      "before": 23339297,
+      "after": 23357782
+    },
+    "delta_percent": 0.07920118587976255,
+    "command_flags": [],
+    "environment": {
+      "BALD_CACHE": "0",
+      "RAYON_NUM_THREADS": "1"
+    },
+    "baseline_commit": "c866c6c7",
+    "after_commit": "f9ff5433"
+  },
+  {
+    "workload": "macho",
+    "instructions": {
+      "before": 50515380,
+      "after": 50434245
+    },
+    "delta_percent": -0.16061445049012635,
+    "command_flags": [
+      "--no-fork",
+      "--threads=1"
+    ],
+    "environment": {
+      "BALD_CACHE": "0",
+      "RAYON_NUM_THREADS": "1"
+    },
+    "baseline_commit": "c866c6c7",
+    "after_commit": "f9ff5433"
+  },
+  {
+    "workload": "pe",
+    "instructions": {
+      "before": 63644845,
+      "after": 63636572
+    },
+    "delta_percent": -0.012998696123778242,
+    "command_flags": [
+      "--no-fork",
+      "--threads=1"
+    ],
+    "environment": {
+      "BALD_CACHE": "0",
+      "RAYON_NUM_THREADS": "1"
+    },
+    "baseline_commit": "c866c6c7",
+    "after_commit": "f9ff5433"
+  },
+  {
+    "workload": "elf-version-script",
+    "instructions": {
+      "before": 298749299,
+      "after": 298755711
+    },
+    "delta_percent": 0.0021462811867545284,
+    "command_flags": [
+      "--no-fork",
+      "--threads=1"
+    ],
+    "environment": {
+      "BALD_CACHE": "0",
+      "RAYON_NUM_THREADS": "1"
+    },
+    "baseline_commit": "c866c6c7",
+    "after_commit": "f9ff5433"
+  },
+  {
+    "workload": "elf-archive",
+    "instructions": {
+      "before": 295918392,
+      "after": 295915445
+    },
+    "delta_percent": -0.0009958826756584216,
+    "command_flags": [
+      "--no-fork",
+      "--threads=1"
+    ],
+    "environment": {
+      "BALD_CACHE": "0",
+      "RAYON_NUM_THREADS": "1"
+    },
+    "baseline_commit": "c866c6c7",
+    "after_commit": "f9ff5433"
+  },
+  {
+    "workload": "elf-metadata",
+    "instructions": {
+      "before": 294956247,
+      "after": 294969772
+    },
+    "delta_percent": 0.0045854258513111645,
+    "command_flags": [
+      "--no-fork",
+      "--threads=1"
+    ],
+    "environment": {
+      "BALD_CACHE": "0",
+      "RAYON_NUM_THREADS": "1"
+    },
+    "baseline_commit": "c866c6c7",
+    "after_commit": "f9ff5433"
+  },
+  {
+    "workload": "elf-include",
+    "instructions": {
+      "before": 294957455,
+      "after": 294977832
+    },
+    "delta_percent": 0.00690845396669193,
+    "command_flags": [
+      "--no-fork",
+      "--threads=1"
+    ],
+    "environment": {
+      "BALD_CACHE": "0",
+      "RAYON_NUM_THREADS": "1"
+    },
+    "baseline_commit": "c866c6c7",
+    "after_commit": "f9ff5433"
+  },
+  {
+    "workload": "macho-dylib",
+    "instructions": {
+      "before": 6378773,
+      "after": 8082443
+    },
+    "delta_percent": 26.70842809424321,
+    "command_flags": [
+      "--no-fork",
+      "--threads=1"
+    ],
+    "environment": {
+      "BALD_CACHE": "0",
+      "RAYON_NUM_THREADS": "1"
+    },
+    "baseline_commit": "c866c6c7",
+    "after_commit": "f9ff5433"
+  },
+  {
+    "workload": "macho-universal",
+    "instructions": {
+      "before": 51125115,
+      "after": 51081519
+    },
+    "delta_percent": -0.08527315782076439,
+    "command_flags": [
+      "--no-fork",
+      "--threads=1"
+    ],
+    "environment": {
+      "BALD_CACHE": "0",
+      "RAYON_NUM_THREADS": "1"
+    },
+    "baseline_commit": "c866c6c7",
+    "after_commit": "f9ff5433"
+  },
+  {
+    "workload": "macho-archive",
+    "instructions": {
+      "before": 51094687,
+      "after": 51084059
+    },
+    "delta_percent": -0.020800597134496,
+    "command_flags": [
+      "--no-fork",
+      "--threads=1"
+    ],
+    "environment": {
+      "BALD_CACHE": "0",
+      "RAYON_NUM_THREADS": "1"
+    },
+    "baseline_commit": "c866c6c7",
+    "after_commit": "f9ff5433"
+  },
+  {
+    "workload": "pe-definition",
+    "instructions": {
+      "before": 65245140,
+      "after": 65236860
+    },
+    "delta_percent": -0.012690600403342245,
+    "command_flags": [
+      "--no-fork",
+      "--threads=1"
+    ],
+    "environment": {
+      "BALD_CACHE": "0",
+      "RAYON_NUM_THREADS": "1"
+    },
+    "baseline_commit": "c866c6c7",
+    "after_commit": "f9ff5433"
+  },
+  {
+    "workload": "pe-archive",
+    "instructions": {
+      "before": 68094277,
+      "after": 68176952
+    },
+    "delta_percent": 0.12141255277591245,
+    "command_flags": [
+      "--no-fork",
+      "--threads=1"
+    ],
+    "environment": {
+      "BALD_CACHE": "0",
+      "RAYON_NUM_THREADS": "1"
+    },
+    "baseline_commit": "c866c6c7",
+    "after_commit": "f9ff5433"
+  },
+  {
+    "workload": "pe-import-archive",
+    "instructions": {
+      "before": 11810372,
+      "after": 12166567
+    },
+    "delta_percent": 3.0159507253454843,
+    "command_flags": [
+      "--no-fork",
+      "--threads=1"
+    ],
+    "environment": {
+      "BALD_CACHE": "0",
+      "RAYON_NUM_THREADS": "1"
+    },
+    "baseline_commit": "c866c6c7",
+    "after_commit": "f9ff5433"
+  },
+  {
+    "workload": "pe-dll",
+    "instructions": {
+      "before": 31041209,
+      "after": 31410767
+    },
+    "delta_percent": 1.1905399689812413,
+    "command_flags": [
+      "--no-fork",
+      "--threads=1"
+    ],
+    "environment": {
+      "BALD_CACHE": "0",
+      "RAYON_NUM_THREADS": "1"
+    },
+    "baseline_commit": "c866c6c7",
+    "after_commit": "f9ff5433"
+  }
+]

@@ -1,0 +1,38 @@
+[
+  {
+    "workload": "elf-response",
+    "instructions": {
+      "before": 294714510,
+      "after": 294726257
+    },
+    "delta_percent": 0.003985891295266164,
+    "command_flags": [
+      "--no-fork",
+      "--threads=1"
+    ],
+    "environment": {
+      "BALD_CACHE": "0",
+      "RAYON_NUM_THREADS": "1"
+    },
+    "baseline_commit": "c866c6c7",
+    "after_commit": "f9ff5433"
+  },
+  {
+    "workload": "macho-tbd",
+    "instructions": {
+      "before": 5039441,
+      "after": 6752243
+    },
+    "delta_percent": 33.987936360401875,
+    "command_flags": [
+      "--no-fork",
+      "--threads=1"
+    ],
+    "environment": {
+      "BALD_CACHE": "0",
+      "RAYON_NUM_THREADS": "1"
+    },
+    "baseline_commit": "c866c6c7",
+    "after_commit": "f9ff5433"
+  }
+]

@@ -1,0 +1,12 @@
+perf-gate: same-run A/B, RAYON_NUM_THREADS=1, tolerance +1.50%
+perf-gate: control   5685e50813612cd6963e15bf27db2ddeed4da7e9532bd0d68c7c3a6267eeb233  /dev/shm/bald-perf-gate.KQtpKu/base/bald
+perf-gate: candidate 2a09a6919e4e8aa9c57f4aa164b29923fab55b9920f989f8fec1842165cb5953  /dev/shm/bald-perf-gate.KQtpKu/cand/bald
+load            control      candidate     delta
+w1             48962965       49002064      +0.07%
+w5             53352242       53409493      +0.10%
+w6            460310414      460395012      +0.01%
+w8            575612524      575568583      -0.00%
+w10           657747880      657700449      -0.00%
+musl            5168552        5171705      +0.06%
+w6null          2456160        2474349      +0.74%
+perf-gate: OK

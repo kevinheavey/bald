@@ -1,0 +1,42 @@
+{
+  "/etc/ld.so.cache": {
+    "bytes": 73147,
+    "sha256": "2a218c45d24fb900fa059b7a5df7afdd8c360e7c3b1d940906b91fea009f9366"
+  },
+  "/root/projects/bald/target/earlier-bug-perf/consumer-macho.o": {
+    "bytes": 656,
+    "sha256": "1f0c1d69140c13bcda6e7f30ec23dd7a097bb62852559d12724706379dd67989"
+  },
+  "/root/projects/bald/target/earlier-bug-perf/libbatch.dylib": {
+    "bytes": 334923,
+    "sha256": "4f73810ffd2590f57670662b8d2d403f84ecf76129e38fa369d518d42bff57d0"
+  },
+  "/usr/lib/x86_64-linux-gnu/libc.so.6": {
+    "bytes": 2129424,
+    "sha256": "3a15d66867d83762c7f2f1e37359cb8f6c5743edb369c65285cb0b1c4f7498bf"
+  },
+  "/usr/lib/x86_64-linux-gnu/libgcc_s.so.1": {
+    "bytes": 183024,
+    "sha256": "d93224d2b0dab4247598be683adca02f5cf00586f99c187579cd7e92058fb7cb"
+  },
+  "/usr/lib/x86_64-linux-gnu/libm.so.6": {
+    "bytes": 952616,
+    "sha256": "fce00b6f25f459cf4ae0b7fae4257909a1a8a86f9149e7c029a5d617baf1ccd0"
+  },
+  "/root/projects/bald/target/earlier-bug-perf/libbatch.tbd": {
+    "bytes": 56238,
+    "sha256": "4eba004a5c34f81c90565904cd204552d6232441633d7f9ccc2c670bbd22d151"
+  },
+  "/root/projects/bald/target/earlier-bug-perf/batch.lib": {
+    "bytes": 770572,
+    "sha256": "a25ab9918cbd8e5d7f3bc7c49fd38c85566a5f3c09f28053042c4d2981265434"
+  },
+  "/root/projects/bald/target/earlier-bug-perf/pe-consumer.obj": {
+    "bytes": 554,
+    "sha256": "5c13feb85121395a4e7fb957fee94809829fa82652d36906e6cf7c05484d3d7d"
+  },
+  "/root/projects/bald/target/earlier-bug-perf/batch.dll": {
+    "bytes": 223232,
+    "sha256": "40bf17816d4e0929242dfa4ac638084fe71e2650433b3b3b6073f06502246401"
+  }
+}

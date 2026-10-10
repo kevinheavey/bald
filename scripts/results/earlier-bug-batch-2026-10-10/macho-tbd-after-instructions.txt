@@ -1,0 +1,732 @@
+--------------------------------------------------------------------------------
+Profile data file '/root/projects/bald/target/earlier-bug-perf/macho-tbd-after.callgrind' (creator: callgrind-3.22.0)
+--------------------------------------------------------------------------------
+I1 cache: 
+D1 cache: 
+LL cache: 
+Timerange: Basic block 0 - 1713789
+Trigger: Program termination
+Profiled target:  /tmp/bald-earlier-after -dylib -arch x86_64 -platform_version macos 11.0 11.0 /root/projects/bald/target/earlier-bug-perf/consumer-macho.o /root/projects/bald/target/earlier-bug-perf/libbatch.tbd -o /root/projects/bald/target/earlier-bug-perf/macho-tbd.out --no-fork --threads=1 (PID 3999689, part 1)
+Events recorded:  Ir
+Events shown:     Ir
+Event sort order: Ir
+Thresholds:       99
+Include dirs:     
+User annotated:   
+Auto-annotation:  off
+
+--------------------------------------------------------------------------------
+Ir                 
+--------------------------------------------------------------------------------
+6,752,243 (100.0%)  PROGRAM TOTALS
+
+--------------------------------------------------------------------------------
+Ir                  file:function
+--------------------------------------------------------------------------------
+1,170,140 (17.33%)  crates/bald-macho-dylib/src/lib.rs:bald_macho_dylib::parse_tbd_bytes [/tmp/bald-earlier-after]
+1,119,541 (16.58%)  crates/bald-macho-dylib/src/lib.rs:<core::iter::sources::from_fn::FromFn<bald_macho_dylib::tbd_list::{closure#1}> as core::iter::traits::iterator::Iterator>::next
+  543,666 ( 8.05%)  ./elf/./elf/dl-reloc.c:_dl_relocate_object [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+  322,000 ( 4.77%)  crates/bald-sha256/src/lib.rs:bald_sha256::compress
+  261,331 ( 3.87%)  ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:__memcpy_avx_unaligned_erms [/usr/lib/x86_64-linux-gnu/libc.so.6]
+  230,400 ( 3.41%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/intrinsics/mod.rs:bald_sha256::compress
+  211,238 ( 3.13%)  crates/bald-bumpalloc/src/lib.rs:<bald_bumpalloc::Bump as core::alloc::global::GlobalAlloc>::alloc [/tmp/bald-earlier-after]
+  172,400 ( 2.55%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/num/uint_macros.rs:bald_sha256::compress [/tmp/bald-earlier-after]
+  168,684 ( 2.50%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/cmp.rs:bald_macho_dylib::parse_tbd_bytes
+  130,293 ( 1.93%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/hashbrown-0.15.5/src/raw/mod.rs:<hashbrown::raw::RawTable<(u64, usize, usize)>>::reserve_rehash::<bald_macho_driver_dylibs::keep_imported_exports::{closure#1}> [/tmp/bald-earlier-after]
+  117,614 ( 1.74%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/hashbrown-0.15.5/src/raw/mod.rs:bald_macho_driver_dylibs::parse
+   96,348 ( 1.43%)  ./elf/./elf/dl-lookup.c:do_lookup_x [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+   90,287 ( 1.34%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/char/methods.rs:<str>::trim_matches::<<char>::is_whitespace>
+   83,604 ( 1.24%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/vec/mod.rs:bald_macho_driver_dylibs::parse
+   76,800 ( 1.14%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/iter/adapters/zip.rs:bald_sha256::compress
+   76,500 ( 1.13%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/rustc-hash-2.1.3/src/lib.rs:bald_macho_driver_dylibs::parse
+   72,056 ( 1.07%)  crates/bald-bumpalloc/src/lib.rs:bald_macho_driver_dylibs::parse
+   63,195 ( 0.94%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/str/validations.rs:<str>::trim_matches::<<char>::is_whitespace>
+   57,837 ( 0.86%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/mut_ptr.rs:<hashbrown::raw::RawTable<(u64, usize, usize)>>::reserve_rehash::<bald_macho_driver_dylibs::keep_imported_exports::{closure#1}>
+   56,728 ( 0.84%)  ./stdio-common/./stdio-common/vfscanf-internal.c:__vfscanf_internal [/usr/lib/x86_64-linux-gnu/libc.so.6]
+   55,336 ( 0.82%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/mod.rs:bald_macho_driver_dylibs::parse
+   54,036 ( 0.80%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/iter/sources/from_fn.rs:<core::iter::sources::from_fn::FromFn<bald_macho_dylib::tbd_list::{closure#1}> as core::iter::traits::iterator::Iterator>::next [/tmp/bald-earlier-after]
+   54,018 ( 0.80%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/str/traits.rs:<core::iter::sources::from_fn::FromFn<bald_macho_dylib::tbd_list::{closure#1}> as core::iter::traits::iterator::Iterator>::next
+   51,527 ( 0.76%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/cmp.rs:<core::iter::sources::from_fn::FromFn<bald_macho_dylib::tbd_list::{closure#1}> as core::iter::traits::iterator::Iterator>::next
+   49,675 ( 0.74%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/iter/macros.rs:<str>::trim_matches::<<char>::is_whitespace>
+   45,030 ( 0.67%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/num/uint_macros.rs:bald_macho_driver_dylibs::parse
+   43,100 ( 0.64%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/mod.rs:<hashbrown::raw::RawTable<(u64, usize, usize)>>::reserve_rehash::<bald_macho_driver_dylibs::keep_imported_exports::{closure#1}>
+   36,037 ( 0.53%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/../../stdarch/crates/core_arch/src/x86/sse2.rs:bald_macho_driver_dylibs::parse
+   36,024 ( 0.53%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/mod.rs:bald_macho_dylib::parse_tbd_bytes
+   33,821 ( 0.50%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/hashbrown-0.15.5/src/control/bitmask.rs:bald_macho_driver_dylibs::parse
+   32,775 ( 0.49%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/index.rs:bald_macho_driver_dylibs::parse
+   31,891 ( 0.47%)  ./string/../sysdeps/x86_64/multiarch/../multiarch/strcmp-sse2.S:strcmp [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+   30,751 ( 0.46%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/hashbrown-0.15.5/src/control/bitmask.rs:<hashbrown::raw::RawTable<(u64, usize, usize)>>::reserve_rehash::<bald_macho_driver_dylibs::keep_imported_exports::{closure#1}>
+   28,736 ( 0.43%)  ./string/../sysdeps/x86_64/multiarch/memset-vec-unaligned-erms.S:__memset_avx2_unaligned_erms [/usr/lib/x86_64-linux-gnu/libc.so.6]
+   28,521 ( 0.42%)  ./elf/./elf/dl-lookup.c:_dl_lookup_symbol_x [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+   27,418 ( 0.41%)  ./stdlib/../stdlib/strtol_l.c:____strtoul_l_internal [/usr/lib/x86_64-linux-gnu/libc.so.6]
+   27,148 ( 0.40%)  ./elf/./elf/dl-tunables.c:__GI___tunables_init [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+   27,114 ( 0.40%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/str/mod.rs:<str>::trim_matches::<<char>::is_whitespace> [/tmp/bald-earlier-after]
+   27,092 ( 0.40%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/non_null.rs:<str>::trim_matches::<<char>::is_whitespace>
+   27,081 ( 0.40%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/str/iter.rs:<str>::trim_matches::<<char>::is_whitespace>
+   27,039 ( 0.40%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/sync/atomic.rs:bald_macho_driver_dylibs::parse
+   26,706 ( 0.40%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/str/validations.rs:core::str::converts::from_utf8
+   23,742 ( 0.35%)  ./elf/../sysdeps/generic/dl-new-hash.h:_dl_lookup_symbol_x
+   23,373 ( 0.35%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/raw_vec/mod.rs:bald_macho_driver_dylibs::parse
+   22,567 ( 0.33%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/vec/mod.rs:bald_macho_dylib::parse_tbd_bytes
+   22,506 ( 0.33%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/iter/traits/iterator.rs:bald_macho_dylib::parse_tbd_bytes
+   20,845 ( 0.31%)  crates/bald-macho-driver-dylibs/src/lib.rs:bald_macho_driver_dylibs::parse [/tmp/bald-earlier-after]
+   20,331 ( 0.30%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/iter/macros.rs:bald_macho_driver_dylibs::parse
+   18,485 ( 0.27%)  ./elf/./elf/dl-lookup.c:check_match [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+   18,008 ( 0.27%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/mod.rs:<core::iter::sources::from_fn::FromFn<bald_macho_dylib::tbd_list::{closure#1}> as core::iter::traits::iterator::Iterator>::next
+   18,006 ( 0.27%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/raw_vec/mod.rs:bald_macho_dylib::parse_tbd_bytes
+   18,000 ( 0.27%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/hashbrown-0.15.5/src/control/tag.rs:bald_macho_driver_dylibs::parse
+   15,399 ( 0.23%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/hashbrown-0.15.5/src/util.rs:bald_macho_driver_dylibs::parse
+   14,403 ( 0.21%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/mut_ptr.rs:bald_macho_driver_dylibs::parse
+   14,328 ( 0.21%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/hashbrown-0.15.5/src/control/tag.rs:<hashbrown::raw::RawTable<(u64, usize, usize)>>::reserve_rehash::<bald_macho_driver_dylibs::keep_imported_exports::{closure#1}>
+   14,328 ( 0.21%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/num/nonzero.rs:<hashbrown::raw::RawTable<(u64, usize, usize)>>::reserve_rehash::<bald_macho_driver_dylibs::keep_imported_exports::{closure#1}>
+   13,506 ( 0.20%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/option.rs:<core::iter::sources::from_fn::FromFn<bald_macho_dylib::tbd_list::{closure#1}> as core::iter::traits::iterator::Iterator>::next
+   13,506 ( 0.20%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/str/pattern.rs:<core::iter::sources::from_fn::FromFn<bald_macho_dylib::tbd_list::{closure#1}> as core::iter::traits::iterator::Iterator>::next
+   13,032 ( 0.19%)  ./elf/./elf/dl-version.c:_dl_check_map_versions [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+   12,548 ( 0.19%)  ./elf/./elf/do-rel.h:_dl_relocate_object
+   10,800 ( 0.16%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/iter/range.rs:bald_sha256::compress
+    9,884 ( 0.15%)  ./elf/../sysdeps/x86_64/dl-machine.h:_dl_relocate_object
+    9,821 ( 0.15%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/sync/atomic.rs:<bald_bumpalloc::Bump as core::alloc::global::GlobalAlloc>::alloc
+    9,600 ( 0.14%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/cmp.rs:bald_sha256::compress
+    9,024 ( 0.13%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/unicode/unicode_data.rs:<str>::trim_matches::<<char>::is_whitespace>
+    9,004 ( 0.13%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/cmp.rs:<core::iter::sources::from_fn::FromFn<bald_macho_dylib::tbd_list::{closure#1}> as core::iter::traits::iterator::Iterator>::next
+    9,004 ( 0.13%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/str/mod.rs:<core::iter::sources::from_fn::FromFn<bald_macho_dylib::tbd_list::{closure#1}> as core::iter::traits::iterator::Iterator>::next
+    9,003 ( 0.13%)  crates/bald/src/main.rs:bald_macho_dylib::parse_tbd_bytes
+    9,002 ( 0.13%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/alloc/layout.rs:bald_macho_dylib::parse_tbd_bytes
+    9,000 ( 0.13%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/mut_ptr.rs:bald_macho_dylib::parse_tbd_bytes
+    9,000 ( 0.13%)  crates/bald-macho-driver-dylibs/src/lib.rs:bald_macho_driver_dylibs::parse::{closure#4}::{closure#0}::{closure#0} [/tmp/bald-earlier-after]
+    8,998 ( 0.13%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/num/mod.rs:<core::iter::sources::from_fn::FromFn<bald_macho_dylib::tbd_list::{closure#1}> as core::iter::traits::iterator::Iterator>::next
+    8,988 ( 0.13%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/convert/num.rs:bald_macho_driver_dylibs::parse
+    8,810 ( 0.13%)  ./malloc/./malloc/malloc.c:_int_malloc [/usr/lib/x86_64-linux-gnu/libc.so.6]
+    7,470 ( 0.11%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/num/uint_macros.rs:<hashbrown::raw::RawTable<(u64, usize, usize)>>::reserve_rehash::<bald_macho_driver_dylibs::keep_imported_exports::{closure#1}>
+    7,171 ( 0.11%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/../../stdarch/crates/core_arch/src/x86/sse2.rs:<hashbrown::raw::RawTable<(u64, usize, usize)>>::reserve_rehash::<bald_macho_driver_dylibs::keep_imported_exports::{closure#1}>
+    7,164 ( 0.11%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/hashbrown-0.15.5/src/util.rs:<hashbrown::raw::RawTable<(u64, usize, usize)>>::reserve_rehash::<bald_macho_driver_dylibs::keep_imported_exports::{closure#1}>
+    6,242 ( 0.09%)  ./string/../sysdeps/x86_64/multiarch/memcmp-avx2-movbe.S:__memcmp_avx2_movbe [/usr/lib/x86_64-linux-gnu/libc.so.6]
+    5,350 ( 0.08%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/num/nonzero.rs:bald_macho_driver_dylibs::parse
+    4,890 ( 0.07%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/sys/thread_local/native/mod.rs:<bald_bumpalloc::Bump as core::alloc::global::GlobalAlloc>::alloc
+    4,673 ( 0.07%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/mem/mod.rs:<bald_bumpalloc::Bump as core::alloc::global::GlobalAlloc>::alloc
+    4,669 ( 0.07%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/thread/local.rs:<bald_bumpalloc::Bump as core::alloc::global::GlobalAlloc>::alloc
+    4,618 ( 0.07%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/str/mod.rs:bald_macho_dylib::parse_tbd_bytes
+    4,576 ( 0.07%)  ./libio/./libio/genops.c:_IO_sputbackc [/usr/lib/x86_64-linux-gnu/libc.so.6]
+    4,530 ( 0.07%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/non_null.rs:bald_macho_driver_dylibs::parse
+    4,519 ( 0.07%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/const_ptr.rs:<str>::trim_matches::<<char>::is_whitespace>
+    4,519 ( 0.07%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/mut_ptr.rs:<str>::trim_matches::<<char>::is_whitespace>
+    4,519 ( 0.07%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/str/traits.rs:<str>::trim_matches::<<char>::is_whitespace>
+    4,508 ( 0.07%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/intrinsics/mod.rs:bald_macho_driver_dylibs::parse
+    4,502 ( 0.07%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/const_ptr.rs:<core::iter::sources::from_fn::FromFn<bald_macho_dylib::tbd_list::{closure#1}> as core::iter::traits::iterator::Iterator>::next
+    4,500 ( 0.07%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/iter/traits/accum.rs:bald_macho_driver_dylibs::parse
+    3,960 ( 0.06%)  ./libio/./libio/iogetdelim.c:getdelim [/usr/lib/x86_64-linux-gnu/libc.so.6]
+    3,783 ( 0.06%)  crates/bald-relink-args/src/lib.rs:bald_relink_args::native_relink_hashes [/tmp/bald-earlier-after]
+    3,603 ( 0.05%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/crossbeam-deque-0.8.7/src/deque.rs:<crossbeam_deque::deque::Injector<rayon_core::job::JobRef>>::steal [/tmp/bald-earlier-after]
+    3,352 ( 0.05%)  ./malloc/./malloc/malloc.c:_int_free [/usr/lib/x86_64-linux-gnu/libc.so.6]
+    3,220 ( 0.05%)  crates/bald-bumpalloc/src/lib.rs:<bald_bumpalloc::Bump as core::alloc::global::GlobalAlloc>::realloc [/tmp/bald-earlier-after]
+    3,103 ( 0.05%)  third-party/rayon-core/src/registry.rs:<rayon_core::registry::WorkerThread>::find_work [/tmp/bald-earlier-after]
+    3,096 ( 0.05%)  ./elf/../sysdeps/x86/dl-cacheinfo.h:intel_check_word.constprop.0 [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+    3,080 ( 0.05%)  ./elf/./elf/dl-load.c:_dl_map_object_from_fd [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+    2,816 ( 0.04%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/num/uint_macros.rs:bald_relink_args::native_relink_hashes
+    2,720 ( 0.04%)  ./nptl/./nptl/nptl_deallocate_tsd.c:__nptl_deallocate_tsd [/usr/lib/x86_64-linux-gnu/libc.so.6]
+    2,645 ( 0.04%)  ./elf/./elf/dl-cache.c:_dl_cache_libcmp [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+    2,574 ( 0.04%)  ./string/../sysdeps/x86_64/multiarch/strlen-avx2.S:__strlen_avx2 [/usr/lib/x86_64-linux-gnu/libc.so.6]
+    2,268 ( 0.03%)  ./elf/../bits/stdlib-bsearch.h:intel_check_word.constprop.0
+    2,227 ( 0.03%)  ./elf/./elf/dl-misc.c:_dl_name_match_p [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+    2,227 ( 0.03%)  third-party/rayon-core/src/registry.rs:<rayon_core::registry::WorkerThread>::take_local_job [/tmp/bald-earlier-after]
+    2,223 ( 0.03%)  ./elf/./elf/dl-tunables.h:__GI___tunables_init
+    2,083 ( 0.03%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/raw_vec/mod.rs:<alloc::raw_vec::RawVecInner>::finish_grow [/tmp/bald-earlier-after]
+    2,080 ( 0.03%)  ./libio/./libio/strops.c:_IO_str_init_static_internal [/usr/lib/x86_64-linux-gnu/libc.so.6]
+    2,039 ( 0.03%)  ./nptl/./nptl/pthread_getattr_np.c:pthread_getattr_np@@GLIBC_2.32 [/usr/lib/x86_64-linux-gnu/libc.so.6]
+    2,019 ( 0.03%)  ./string/../sysdeps/x86_64/multiarch/memchr-avx2.S:__memchr_avx2 [/usr/lib/x86_64-linux-gnu/libc.so.6]
+    1,996 ( 0.03%)  ./malloc/./malloc/malloc.c:__malloc_arena_thread_freeres
+    1,976 ( 0.03%)  ./stdio-common/./stdio-common/isoc23_sscanf.c:__isoc23_sscanf [/usr/lib/x86_64-linux-gnu/libc.so.6]
+    1,967 ( 0.03%)  ./elf/./elf/dl-deps.c:_dl_map_object_deps [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+    1,827 ( 0.03%)  ./string/../sysdeps/x86_64/multiarch/../multiarch/memset-vec-unaligned-erms.S:memset [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+    1,813 ( 0.03%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/cmp.rs:bald_args_spelling::canonical_option
+    1,809 ( 0.03%)  ./malloc/./malloc/malloc.c:calloc [/usr/lib/x86_64-linux-gnu/libc.so.6]
+    1,740 ( 0.03%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/cmp.rs:bald_macho_driver_dylibs::parse
+    1,719 ( 0.03%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/non_null.rs:bald_args_spelling::canonical_option
+    1,654 ( 0.02%)  ./elf/./elf/dl-load.c:_dl_map_object [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+    1,606 ( 0.02%)  ./misc/./misc/getauxval.c:getauxval [/usr/lib/x86_64-linux-gnu/libc.so.6]
+    1,571 ( 0.02%)  ./libio/./libio/genops.c:_IO_setb [/usr/lib/x86_64-linux-gnu/libc.so.6]
+    1,554 ( 0.02%)  ./malloc/./malloc/malloc.c:malloc [/usr/lib/x86_64-linux-gnu/libc.so.6]
+    1,533 ( 0.02%)  ./stdlib/./stdlib/getenv.c:getenv [/usr/lib/x86_64-linux-gnu/libc.so.6]
+    1,445 ( 0.02%)  ./elf/./elf/get-dynamic-info.h:_dl_map_object_from_fd
+    1,406 ( 0.02%)  ./stdlib/./stdlib/canonicalize.c:realpath@@GLIBC_2.3 [/usr/lib/x86_64-linux-gnu/libc.so.6]
+    1,405 ( 0.02%)  ./elf/../sysdeps/generic/ldsodefs.h:do_lookup_x
+    1,368 ( 0.02%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/path.rs:<std::path::Components as core::iter::traits::double_ended::DoubleEndedIterator>::next_back [/tmp/bald-earlier-after]
+    1,357 ( 0.02%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/str/lossy.rs:<core::str::lossy::Utf8Chunks as core::iter::traits::iterator::Iterator>::next [/tmp/bald-earlier-after]
+    1,292 ( 0.02%)  ./malloc/./malloc/malloc.c:free [/usr/lib/x86_64-linux-gnu/libc.so.6]
+    1,279 ( 0.02%)  ./libio/./libio/genops.c:_IO_no_init [/usr/lib/x86_64-linux-gnu/libc.so.6]
+    1,271 ( 0.02%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/raw_vec/mod.rs:<alloc::raw_vec::RawVecInner<_>>::reserve::do_reserve_and_handle::<alloc::alloc::Global> [/tmp/bald-earlier-after]
+    1,265 ( 0.02%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/crossbeam-deque-0.8.7/src/deque.rs:<crossbeam_deque::deque::Stealer<rayon_core::job::JobRef>>::steal [/tmp/bald-earlier-after]
+    1,227 ( 0.02%)  ./elf/./elf/rtld.c:dl_main [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+    1,221 ( 0.02%)  ./libio/./libio/genops.c:_IO_old_init [/usr/lib/x86_64-linux-gnu/libc.so.6]
+    1,144 ( 0.02%)  ./stdio-common/../include/scratch_buffer.h:__vfscanf_internal
+    1,126 ( 0.02%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/vec/set_len_on_drop.rs:bald_macho_driver_dylibs::parse
+    1,124 ( 0.02%)  ./elf/../sysdeps/generic/dl-protected.h:do_lookup_x
+    1,099 ( 0.02%)  ./elf/./elf/dl-minimal-malloc.c:__minimal_malloc [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+    1,090 ( 0.02%)  crates/bald-sha256/src/lib.rs:bald_sha256::sha256 [/tmp/bald-earlier-after]
+    1,068 ( 0.02%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/non_null.rs:<std::path::Components>::parse_next_component_back
+    1,060 ( 0.02%)  ./elf/../elf/dl-tls.c:_dl_allocate_tls [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+    1,035 ( 0.02%)  ./nptl/./nptl/allocatestack.c:pthread_create@@GLIBC_2.34
+    1,017 ( 0.02%)  crates/bald-args/src/lib.rs:bald_args::finish_parse [/tmp/bald-earlier-after]
+    1,014 ( 0.02%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/str/traits.rs:<bald_response::Arguments>::text
+      982 ( 0.01%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/num/uint_macros.rs:<alloc::raw_vec::RawVecInner>::finish_grow
+      960 ( 0.01%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/memchr.rs:<core::ffi::c_str::CStr>::from_bytes_with_nul
+      948 ( 0.01%)  ./elf/../sysdeps/generic/ldsodefs.h:_dl_relocate_object
+      948 ( 0.01%)  ./elf/./elf/dl-cache.c:_dl_load_cache_lookup [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      933 ( 0.01%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/non_null.rs:bald_relink_args::native_relink_hashes
+      922 ( 0.01%)  ./elf/./elf/dl-object.c:_dl_new_object [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      920 ( 0.01%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/crossbeam-epoch-0.9.20/src/default.rs:crossbeam_epoch::default::with_handle::<crossbeam_epoch::default::pin::{closure#0}, crossbeam_epoch::guard::Guard> [/tmp/bald-earlier-after]
+      910 ( 0.01%)  ./misc/../sysdeps/unix/sysv/linux/mmap64.c:mmap [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      909 ( 0.01%)  ./elf/./elf/dl-tunables.c:__tunable_get_val [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      885 ( 0.01%)  ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:mempcpy [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      875 ( 0.01%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/iter/macros.rs:bald_args_spelling::canonical_option
+      864 ( 0.01%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/iter/macros.rs:<std::path::Components>::parse_next_component_back
+      834 ( 0.01%)  ./malloc/./malloc/malloc.c:malloc_consolidate [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      830 ( 0.01%)  crates/bald-macho-link/src/lib.rs:bald_macho_link::link [/tmp/bald-earlier-after]
+      828 ( 0.01%)  crates/bald-lld-lto-options/src/lib.rs:bald_lld_lto_options::plugin_options [/tmp/bald-earlier-after]
+      812 ( 0.01%)  ./string/../sysdeps/x86_64/multiarch/../multiarch/strchr-sse2.S:index [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      796 ( 0.01%)  crates/bald-response/src/lib.rs:<bald_response::Arguments>::load [/tmp/bald-earlier-after]
+      782 ( 0.01%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/mem/maybe_uninit.rs:bald::run
+      780 ( 0.01%)  ./stdio-common/../libio/strfile.h:__isoc23_sscanf
+      771 ( 0.01%)  ./malloc/./malloc/malloc.c:ptmalloc_init.part.0
+      771 ( 0.01%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/path.rs:<std::path::Components>::parse_next_component_back [/tmp/bald-earlier-after]
+      748 ( 0.01%)  ./nptl/./nptl/pthread_mutex_lock.c:pthread_mutex_lock@@GLIBC_2.2.5 [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      728 ( 0.01%)  ./nptl/./nptl/libc-cleanup.c:__libc_cleanup_push_defer [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      726 ( 0.01%)  ./malloc/./malloc/malloc.c:_int_free_merge_chunk [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      706 ( 0.01%)  third-party/rayon-core/src/registry.rs:<rayon_core::registry::WorkerThread>::wait_until_cold [/tmp/bald-earlier-after]
+      703 ( 0.01%)  ./string/../sysdeps/x86_64/multiarch/../multiarch/strlen-sse2.S:strlen [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      685 ( 0.01%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/sync/atomic.rs:<rayon_core::registry::WorkerThread>::take_local_job
+      675 ( 0.01%)  ./nptl/./nptl/pthread_create.c:pthread_create@@GLIBC_2.34 [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      654 ( 0.01%)  ./stdio-common/./stdio-common/_itoa.c:_itoa_word [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      648 ( 0.01%)  ./stdio-common/./stdio-common/vfprintf-process-arg.c:__printf_buffer
+      625 ( 0.01%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/result.rs:<alloc::raw_vec::RawVecInner>::finish_grow
+      624 ( 0.01%)  ./stdio-common/./stdio-common/printf-parse.h:__vfscanf_internal
+      624 ( 0.01%)  crates/bald-response/src/lib.rs:<bald_response::Arguments>::text [/tmp/bald-earlier-after]
+      623 ( 0.01%)  ./nptl/./nptl/pthread_mutex_unlock.c:pthread_mutex_unlock@@GLIBC_2.2.5 [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      616 ( 0.01%)  ./malloc/../string/bits/string_fortified.h:tcache_init.part.0
+      615 ( 0.01%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/cmp.rs:bald_lld_lto_options::plugin_options
+      614 ( 0.01%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/index.rs:<core::str::lossy::Utf8Chunks as core::iter::traits::iterator::Iterator>::next
+      602 ( 0.01%)  crates/bald-macho-driver/src/lib.rs:bald_macho_driver::link_inner [/tmp/bald-earlier-after]
+      592 ( 0.01%)  crates/bald-macho-finish-emit/src/lib.rs:std::thread::scoped::scope::<bald_macho_finish_emit::emit_parts::{closure#1}, core::result::Result<bald_macho_finish_emit::Parts, anyhow::Error>>
+      588 ( 0.01%)  ./posix/../sysdeps/unix/syscall-template.S:sched_yield [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      588 ( 0.01%)  ./stdio-common/./stdio-common/vfprintf-internal.c:__printf_buffer [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      579 ( 0.01%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/crossbeam-epoch-0.9.20/src/internal.rs:crossbeam_epoch::default::with_handle::<crossbeam_epoch::default::pin::{closure#0}, crossbeam_epoch::guard::Guard>
+      573 ( 0.01%)  ./elf/./elf/dl-load.c:open_path [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      561 ( 0.01%)  crates/bald-macho-finish-emit/src/lib.rs:bald_macho_finish_emit::emit [/tmp/bald-earlier-after]
+      554 ( 0.01%)  third-party/rayon-core/src/sleep/mod.rs:<rayon_core::registry::WorkerThread>::wait_until_cold
+      550 ( 0.01%)  ./elf/./dl-map-segments.h:_dl_map_object_from_fd
+      544 ( 0.01%)  ./elf/./elf/dl-hwcaps_split.c:_dl_hwcaps_split_masked [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      537 ( 0.01%)  crates/bald-macho-layout/src/lib.rs:bald_macho_layout::layout [/tmp/bald-earlier-after]
+      534 ( 0.01%)  ./stdio-common/./stdio-common/Xprintf_buffer_write.c:__printf_buffer_write [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      533 ( 0.01%)  crates/bald-bumpalloc/src/lib.rs:__rustc::__rust_dealloc
+      530 ( 0.01%)  crates/bald-macho-input/src/lib.rs:bald_macho_input::parse_bytes [/tmp/bald-earlier-after]
+      528 ( 0.01%)  ./nptl/./nptl/cancellation.c:__pthread_enable_asynccancel [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      526 ( 0.01%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/sys/pal/unix/stack_overflow.rs:std::sys::pal::unix::stack_overflow::imp::make_handler [/tmp/bald-earlier-after]
+      526 ( 0.01%)  crates/bald/src/main.rs:<alloc::raw_vec::RawVecInner>::finish_grow
+      520 ( 0.01%)  ./stdlib/../stdlib/strtol.c:__strtoul_internal [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      516 ( 0.01%)  ./elf/../sysdeps/x86/dl-cacheinfo.h:handle_intel.constprop.0 [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      513 ( 0.01%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/hashbrown-0.15.5/src/control/group/sse2.rs:<hashbrown::raw::RawTable<(u64, usize, usize)>>::reserve_rehash::<bald_macho_driver_dylibs::keep_imported_exports::{closure#1}>
+      512 ( 0.01%)  ./elf/./elf/dl-load.c:open_verify.constprop.0 [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      504 ( 0.01%)  ./nptl/./nptl/libc-cleanup.c:__libc_cleanup_pop_restore [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      498 ( 0.01%)  ./elf/./elf/dl-sort-maps.c:dfs_traversal.part.0 [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      496 ( 0.01%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/iter/macros.rs:bald_relink_args::native_relink_hashes
+      495 ( 0.01%)  ./nptl/./nptl/cancellation.c:__pthread_disable_asynccancel [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      483 ( 0.01%)  /rust/deps/hashbrown-0.17.1/src/raw.rs:<hashbrown::raw::RawTableInner>::fallible_with_capacity::<alloc::alloc::Global> [/tmp/bald-earlier-after]
+      476 ( 0.01%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/sync/atomic.rs:<crossbeam_deque::deque::Injector<rayon_core::job::JobRef>>::steal
+      464 ( 0.01%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/const_ptr.rs:<crossbeam_deque::deque::Stealer<rayon_core::job::JobRef>>::steal
+      464 ( 0.01%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/mod.rs:bald_lld_lto_options::plugin_options
+      462 ( 0.01%)  ./elf/./elf/dl-catch.c:_dl_catch_exception [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      461 ( 0.01%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/memchr.rs:bald_args_pe_options::pe::handle
+      450 ( 0.01%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/memchr.rs:std::sys::fs::symlink_metadata
+      448 ( 0.01%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/non_null.rs:bald_lld_lto_options::plugin_options
+      441 ( 0.01%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/crossbeam-deque-0.8.7/src/deque.rs:<rayon_core::registry::WorkerThread>::take_local_job
+      438 ( 0.01%)  crates/bald-args/src/lib.rs:bald_args::parse_options::<alloc::vec::into_iter::IntoIter<&str>> [/tmp/bald-earlier-after]
+      437 ( 0.01%)  ./malloc/./malloc/malloc.c:realloc [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      432 ( 0.01%)  ./stdlib/./stdlib/cxa_thread_atexit_impl.c:__cxa_thread_atexit_impl [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      418 ( 0.01%)  ./elf/../elf/dl-tls.c:_dl_allocate_tls_init [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      418 ( 0.01%)  ./setjmp/../sysdeps/x86_64/setjmp.S:__sigsetjmp [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      405 ( 0.01%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/mod.rs:core::ptr::drop_glue::<[std::sync::poison::mutex::Mutex<std::collections::hash::map::HashMap<(u64, u64, u64, i64, i64, i64, i64), alloc::sync::Arc<std::sync::poison::mutex::Mutex<core::option::Option<&[u8]>>>, rustc_hash::FxBuildHasher>>; 64]> [/tmp/bald-earlier-after]
+      405 ( 0.01%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/non_null.rs:bald_sha256::sha256
+      401 ( 0.01%)  ./elf/./get-dynamic-info.h:dl_main
+      395 ( 0.01%)  ./nptl/./nptl/pthread_create.c:start_thread [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      395 ( 0.01%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/vec/mod.rs:<bald_response::Arguments>::load
+      392 ( 0.01%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/sync/atomic.rs:<bald_bumpalloc::Bump as core::alloc::global::GlobalAlloc>::realloc
+      373 ( 0.01%)  ./elf/./dl-find_object.h:_dl_find_object_from_map [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      371 ( 0.01%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/sys/path/mod.rs:<std::path::Components>::parse_next_component_back
+      369 ( 0.01%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/intrinsics/mod.rs:<alloc::raw_vec::RawVecInner>::finish_grow
+      366 ( 0.01%)  ./signal/../sysdeps/unix/sysv/linux/libc_sigaction.c:__libc_sigaction [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      364 ( 0.01%)  ???:__cpu_indicator_init [/usr/lib/x86_64-linux-gnu/libgcc_s.so.1]
+      362 ( 0.01%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/sync.rs:<crossbeam_epoch::collector::Collector>::register
+      358 ( 0.01%)  crates/bald-response/src/lib.rs:<bald_response::Arguments>::expand_all [/tmp/bald-earlier-after]
+      353 ( 0.01%)  ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:memcpy [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      353 ( 0.01%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/sys/fs/unix.rs:<std::sys::fs::unix::File>::open_c [/tmp/bald-earlier-after]
+      348 ( 0.01%)  ./elf/./elf/dl-sort-maps.c:_dl_sort_maps [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      348 ( 0.01%)  ./nptl/./nptl/allocatestack.c:name_stack_maps [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      348 ( 0.01%)  ./nptl/./nptl/pthread_create.c:create_thread [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      345 ( 0.01%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/crossbeam-epoch-0.9.20/src/default.rs:<crossbeam_deque::deque::Stealer<rayon_core::job::JobRef>>::steal
+      345 ( 0.01%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/num/uint_macros.rs:crossbeam_epoch::default::with_handle::<crossbeam_epoch::default::pin::{closure#0}, crossbeam_epoch::guard::Guard>
+      345 ( 0.01%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/sync/atomic.rs:<crossbeam_deque::deque::Stealer<rayon_core::job::JobRef>>::steal
+      345 ( 0.01%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/sync/atomic.rs:crossbeam_epoch::default::with_handle::<crossbeam_epoch::default::pin::{closure#0}, crossbeam_epoch::guard::Guard>
+      344 ( 0.01%)  crates/bald-args-pe-options/src/slash.rs:bald_args_pe_options::slash::handle [/tmp/bald-earlier-after]
+      343 ( 0.01%)  ./malloc/./malloc/arena.c:arena_get2.part.0 [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      340 ( 0.01%)  ./elf/../elf/dl-tls.c:_dl_allocate_tls_storage [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      336 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/mod.rs:std::env::args_os
+      334 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/io/read.rs:alloc::io::read::default_read_to_end::<std::fs::File> [/tmp/bald-earlier-after]
+      333 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/non_null.rs:<bald_response::Arguments>::load
+      333 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/cmp.rs:bald_args_parse_macho::handle::<bald_args::joined::JoinedValues<alloc::vec::into_iter::IntoIter<&str>>>
+      332 ( 0.00%)  ./elf/./elf/dl-environ.c:_dl_next_ld_env_entry [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      329 ( 0.00%)  crates/bald-macho-prepare/src/lib.rs:bald_macho_prepare::prepare [/tmp/bald-earlier-after]
+      324 ( 0.00%)  ./nptl/./nptl/pthread_join_common.c:__pthread_clockjoin_ex [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      321 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/sync.rs:<rayon_core::registry::WorkerThread>::find_work
+      320 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ops/try_trait.rs:bald::run
+      318 ( 0.00%)  ./elf/./elf/dl-load.c:_dl_init_paths [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      318 ( 0.00%)  ./malloc/./malloc/malloc.c:unlink_chunk.isra.0 [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      315 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/iter/macros.rs:<bald_response::Arguments>::load
+      314 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/cmp.rs:<alloc::raw_vec::RawVecInner<_>>::reserve::do_reserve_and_handle::<alloc::alloc::Global>
+      313 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/str/pattern.rs:<core::str::pattern::StrSearcher>::new [/tmp/bald-earlier-after]
+      312 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/cmp.rs:bald_macho_dylib::parse_tbd_bytes
+      311 ( 0.00%)  crates/bald-macho-finish-dyld/src/lib.rs:bald_macho_finish_dyld::plan [/tmp/bald-earlier-after]
+      310 ( 0.00%)  ./elf/./elf/dl-open.c:_dl_find_dso_for_object [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      307 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/option.rs:<core::str::lossy::Utf8Chunks as core::iter::traits::iterator::Iterator>::next
+      307 ( 0.00%)  crates/bald/src/lib.rs:bald::run [/tmp/bald-earlier-after]
+      306 ( 0.00%)  crates/bald-macho-linkedit/src/lib.rs:<bald_macho_linkedit::LinkeditLayout>::new [/tmp/bald-earlier-after]
+      304 ( 0.00%)  ./elf/./elf/dl-init.c:call_init.part.0 [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      302 ( 0.00%)  ./malloc/./malloc/malloc.c:_int_free_maybe_consolidate [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      294 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/raw_vec/mod.rs:<alloc::raw_vec::RawVec<alloc::vec::Vec<u8>>>::grow_one [/tmp/bald-earlier-after]
+      294 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/array/mod.rs:bald::run
+      294 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/str/converts.rs:core::str::converts::from_utf8 [/tmp/bald-earlier-after]
+      293 ( 0.00%)  crates/bald-macho-finish/src/lib.rs:bald_macho_finish::finish [/tmp/bald-earlier-after]
+      291 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/memchr.rs:<bald_args_pe_options::slash::Flags>::gnu_option
+      289 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/mod.rs:core::ptr::drop_glue::<bald_input_load::InputContext> [/tmp/bald-earlier-after]
+      284 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/memchr.rs:bald_args_spelling::canonical_option
+      280 ( 0.00%)  ./elf/./elf/dl-tunables.c:__GI___tunable_set_val [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      279 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/iter/adapters/enumerate.rs:<bald_response::Arguments>::load
+      279 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/memchr.rs:bald_args::parse_options::<alloc::vec::into_iter::IntoIter<&str>>
+      278 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/num/int_macros.rs:<rayon_core::registry::WorkerThread>::take_local_job
+      276 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/num/uint_macros.rs:<bald_bumpalloc::Bump as core::alloc::global::GlobalAlloc>::realloc
+      276 ( 0.00%)  crates/bald-timing/src/lib.rs:<bald_timing::Timer>::phase [/tmp/bald-earlier-after]
+      275 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/sys/fs/unix.rs:std::sys::fs::unix::try_statx [/tmp/bald-earlier-after]
+      274 ( 0.00%)  ./elf/./elf/dl-lookup-direct.c:_dl_lookup_direct [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      272 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/thread/spawnhook.rs:<std::thread::spawnhook::SpawnHooks as core::ops::drop::Drop>::drop [/tmp/bald-earlier-after]
+      270 ( 0.00%)  ./elf/./elf/dl-fini.c:_dl_fini [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      270 ( 0.00%)  ./posix/../sysdeps/unix/sysv/linux/pwrite64.c:pwrite [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      268 ( 0.00%)  ./elf/./get-dynamic-info.h:_dl_start
+      268 ( 0.00%)  crates/bald-args-state/src/lib.rs:bald_args::parse_options::<alloc::vec::into_iter::IntoIter<&str>>
+      268 ( 0.00%)  crates/bald-macho-layout/src/lib.rs:bald_macho_layout::layout::{closure#0} [/tmp/bald-earlier-after]
+      262 ( 0.00%)  ./libio/./libio/fileops.c:_IO_file_underflow@@GLIBC_2.2.5 [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      262 ( 0.00%)  crates/bald-bumpalloc/src/lib.rs:bald::run
+      259 ( 0.00%)  ./misc/../sysdeps/unix/sysv/linux/setvmaname.c:__set_vma_name [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      256 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/cmp.rs:bald_args::parse_options::<alloc::vec::into_iter::IntoIter<&str>>
+      254 ( 0.00%)  ./io/../sysdeps/unix/sysv/linux/open64.c:open [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      254 ( 0.00%)  ./string/../string/strcspn.c:strcspn [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      254 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/memchr.rs:bald_args_pe_options::lld::handle
+      253 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/num/mod.rs:bald_args_pe_options::pe::handle
+      252 ( 0.00%)  ./nptl/./nptl/pthread_attr_setaffinity.c:pthread_attr_setaffinity_np@@GLIBC_2.32 [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      252 ( 0.00%)  crates/bald-args-parse-a/src/lib.rs:bald_args_parse_a::handle::<bald_args::joined::JoinedValues<alloc::vec::into_iter::IntoIter<&str>>> [/tmp/bald-earlier-after]
+      249 ( 0.00%)  ./misc/../sysdeps/unix/sysv/linux/clone-internal.c:__clone_internal [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      248 ( 0.00%)  ./elf/./elf/dl-minimal.c:strsep [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      248 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/iter/macros.rs:bald_lld_lto_options::plugin_options
+      248 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/sys/thread/unix.rs:<std::sys::thread::unix::Thread>::new [/tmp/bald-earlier-after]
+      247 ( 0.00%)  ./elf/./elf/rtld.c:_dl_start [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      246 ( 0.00%)  ./elf/./elf/dl-find_object.c:_dlfo_process_initial [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      246 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/sync/atomic.rs:__rustc::__rust_dealloc [/tmp/bald-earlier-after]
+      246 ( 0.00%)  crates/bald-macho-commands/src/lib.rs:bald_macho_commands::write_header_and_commands [/tmp/bald-earlier-after]
+      245 ( 0.00%)  crates/bald-macho-reloc/src/lib.rs:bald_macho_reloc::apply_relocs_x86_64 [/tmp/bald-earlier-after]
+      242 ( 0.00%)  ./io/../sysdeps/unix/sysv/linux/open64_nocancel.c:__open_nocancel [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      240 ( 0.00%)  ./elf/./elf/dl-object.c:_dl_add_to_namespace_list [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      240 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/alloc.rs:<alloc::raw_vec::RawVecInner>::finish_grow
+      238 ( 0.00%)  ./elf/../sysdeps/unix/sysv/linux/dl-sysdep.c:_dl_sysdep_parse_arguments [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      238 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/memchr.rs:bald_args_pe_options::slash::check_input
+      238 ( 0.00%)  crates/bald-args-parse-macho/src/lib.rs:bald_args_parse_macho::handle::<bald_args::joined::JoinedValues<alloc::vec::into_iter::IntoIter<&str>>> [/tmp/bald-earlier-after]
+      236 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/sys/thread_local/native/lazy.rs:<crossbeam_deque::deque::Stealer<rayon_core::job::JobRef>>::steal
+      234 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/index.rs:<bald_response::Arguments>::text
+      232 ( 0.00%)  ./stdlib/./stdlib/cxa_finalize.c:__cxa_finalize [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      232 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/iter/macros.rs:bald_args_pe_options::pe::handle
+      231 ( 0.00%)  ./elf/../sysdeps/x86/dl-cacheinfo.h:init_cpu_features.constprop.0
+      230 ( 0.00%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/crossbeam-epoch-0.9.20/src/internal.rs:<crossbeam_deque::deque::Stealer<rayon_core::job::JobRef>>::steal
+      230 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/cell.rs:crossbeam_epoch::default::with_handle::<crossbeam_epoch::default::pin::{closure#0}, crossbeam_epoch::guard::Guard>
+      230 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/mem/mod.rs:<crossbeam_deque::deque::Stealer<rayon_core::job::JobRef>>::steal
+      230 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/mem/mod.rs:crossbeam_epoch::default::with_handle::<crossbeam_epoch::default::pin::{closure#0}, crossbeam_epoch::guard::Guard>
+      230 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/result.rs:bald_macho_link::link
+      230 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/sys/thread_local/native/lazy.rs:crossbeam_epoch::default::with_handle::<crossbeam_epoch::default::pin::{closure#0}, crossbeam_epoch::guard::Guard>
+      230 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/sys/thread_local/native/mod.rs:crossbeam_epoch::default::with_handle::<crossbeam_epoch::default::pin::{closure#0}, crossbeam_epoch::guard::Guard>
+      230 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/thread/local.rs:<crossbeam_deque::deque::Stealer<rayon_core::job::JobRef>>::steal
+      228 ( 0.00%)  ./string/../sysdeps/x86_64/multiarch/strchr-avx2.S:__strchrnul_avx2 [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      228 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/sys/thread_local/native/mod.rs:<crossbeam_deque::deque::Stealer<rayon_core::job::JobRef>>::steal
+      228 ( 0.00%)  crates/bald-args-pe-options/src/pe.rs:bald_args_pe_options::pe::handle [/tmp/bald-earlier-after]
+      227 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/intrinsics/mod.rs:<alloc::raw_vec::RawVecInner<_>>::reserve::do_reserve_and_handle::<alloc::alloc::Global>
+      224 ( 0.00%)  ./libio/../string/bits/string_fortified.h:getdelim
+      224 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/path.rs:<std::path::Components>::as_path [/tmp/bald-earlier-after]
+      223 ( 0.00%)  ./elf/../sysdeps/x86/dl-cacheinfo.h:get_common_cache_info.constprop.0 [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      222 ( 0.00%)  ./elf/./elf/dl-hwcaps.c:_dl_important_hwcaps [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      222 ( 0.00%)  ./nptl/./nptl/pthread_setspecific.c:pthread_setspecific@@GLIBC_2.34 [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      220 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/iter/macros.rs:bald_sha256::sha256
+      219 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/memchr.rs:std::sys::fs::rename
+      219 ( 0.00%)  crates/bald-macho-link-synthetics/src/lib.rs:bald_macho_link_synthetics::add [/tmp/bald-earlier-after]
+      218 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/result.rs:bald_macho_driver_dylibs::parse
+      216 ( 0.00%)  ./io/../sysdeps/unix/sysv/linux/read.c:read [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      216 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/memchr.rs:bald_macho_sign::signature_size
+      214 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/option.rs:<rayon_core::registry::WorkerThread>::find_work
+      210 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std_detect/src/detect/os/x86.rs:std_detect::detect::cache::detect_and_initialize
+      209 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/num/mod.rs:bald_args_pe_options::slash::handle
+      208 ( 0.00%)  ./libio/./libio/libioP.h:getdelim
+      208 ( 0.00%)  ./stdio-common/./stdio-common/getline.c:getline [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      208 ( 0.00%)  crates/bald-bumpalloc/src/lib.rs:<std::sync::once::Once>::call_once_force::<<std::sync::once_lock::OnceLock<bool>>::initialize<<std::sync::once_lock::OnceLock<bool>>::get_or_init<bald_args_pe_options::slash::program_is_lld_link::{closure#0}>::{closure#0}, !>::{closure#0}>::{closure#0}
+      207 ( 0.00%)  ./elf/./elf/dl-call_fini.c:_dl_call_fini [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      207 ( 0.00%)  ./elf/./elf/dl-load.c:_dl_dst_count [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      207 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/mod.rs:core::ptr::drop_glue::<alloc::vec::Vec<alloc::vec::Vec<bald_macho_write::records::Event>>> [/tmp/bald-earlier-after]
+      207 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/result.rs:<alloc::raw_vec::RawVecInner<_>>::reserve::do_reserve_and_handle::<alloc::alloc::Global>
+      204 ( 0.00%)  ./elf/./elf/dl-load.c:_dl_process_pt_gnu_property [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      203 ( 0.00%)  ./elf/../sysdeps/unix/sysv/linux/dl-parse_auxv.h:_dl_sysdep_parse_arguments
+      200 ( 0.00%)  ./nptl/./nptl/futex-internal.c:__futex_abstimed_wait_cancelable64 [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      198 ( 0.00%)  ./elf/./elf/dl-deps.c:openaux [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      197 ( 0.00%)  ./string/../sysdeps/x86_64/multiarch/strcmp-avx2.S:__strncmp_avx2 [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      196 ( 0.00%)  crates/bald-macho-linkedit/src/lib.rs:<bald_macho_linkedit::LinkeditLayout>::new::{closure#1} [/tmp/bald-earlier-after]
+      194 ( 0.00%)  crates/bald-bumpalloc/src/lib.rs:core::ptr::drop_glue::<std::env::ArgsOs>
+      192 ( 0.00%)  ./malloc/./malloc/arena.c:__malloc_arena_thread_freeres [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      192 ( 0.00%)  ./malloc/./malloc/malloc.c:alloc_perturb [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      192 ( 0.00%)  ./misc/../sysdeps/unix/sysv/linux/x86_64/syscall.S:syscall [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      192 ( 0.00%)  /rust/deps/hashbrown-0.17.1/src/raw.rs:core::ptr::drop_glue::<[std::sync::poison::mutex::Mutex<std::collections::hash::map::HashMap<(u64, u64, u64, i64, i64, i64, i64), alloc::sync::Arc<std::sync::poison::mutex::Mutex<core::option::Option<&[u8]>>>, rustc_hash::FxBuildHasher>>; 64]>
+      192 ( 0.00%)  crates/bald-args-pe-options/src/lld.rs:bald_args_pe_options::lld::handle [/tmp/bald-earlier-after]
+      189 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/sys/thread_local/destructors/linux_like.rs:std::sys::thread_local::destructors::linux_like::register [/tmp/bald-earlier-after]
+      188 ( 0.00%)  ./malloc/./malloc/malloc.c:tcache_init.part.0 [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      186 ( 0.00%)  ./libio/./libio/vsnprintf.c:__vsnprintf_internal [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      186 ( 0.00%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/crossbeam-deque-0.8.7/src/deque.rs:<crossbeam_deque::deque::Injector<rayon_core::job::JobRef>>::push [/tmp/bald-earlier-after]
+      184 ( 0.00%)  ./elf/./elf/dl-find_object.c:_dlfo_sort_mappings [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      184 ( 0.00%)  crates/bald-macho-linkedit/src/lib.rs:rayon_core::join::join_context::<rayon_core::join::join::call<core::result::Result<(), core::io::error::Error>, bald_macho_linkedit::write_and_hash::{closure#0}>::{closure#0}, rayon_core::join::join::call<alloc::vec::Vec<[u8; 32]>, bald_macho_linkedit::write_and_hash::{closure#1}>::{closure#0}, core::result::Result<(), core::io::error::Error>, alloc::vec::Vec<[u8; 32]>>::{closure#0}
+      183 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/sys/sync/once/futex.rs:<std::sys::sync::once::futex::Once>::call [/tmp/bald-earlier-after]
+      180 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/raw_vec/mod.rs:std::env::args_os
+      180 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/iter/traits/iterator.rs:bald_args_pe_options::slash::check_input
+      180 ( 0.00%)  crates/bald-macho-driver-load/src/lib.rs:bald_macho_driver_load::load [/tmp/bald-earlier-after]
+      179 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/vec/mod.rs:<bald_response::Arguments>::expand_all
+      177 ( 0.00%)  crates/bald-macho-link-image/src/image.rs:bald_macho_link_image::image::build [/tmp/bald-earlier-after]
+      176 ( 0.00%)  ./elf/../sysdeps/x86/cpu-features.c:update_active.constprop.0 [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      176 ( 0.00%)  ./signal/../string/bits/string_fortified.h:__libc_sigaction
+      176 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/convert/num.rs:<bald_macho_linkedit::LinkeditLayout>::new
+      176 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/cmp.rs:bald_args_pe_options::pe::handle
+      175 ( 0.00%)  ./elf/../sysdeps/x86/cpu-features.c:init_cpu_features.constprop.0 [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      175 ( 0.00%)  ./libio/./libio/genops.c:_IO_cleanup [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      174 ( 0.00%)  ./libio/./libio/genops.c:_IO_flush_all [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      170 ( 0.00%)  crates/bald-macho-discover/src/lib.rs:bald_macho_discover::discover [/tmp/bald-earlier-after]
+      169 ( 0.00%)  ./nptl/./nptl/pthread_attr_init.c:pthread_attr_init@@GLIBC_2.2.5 [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      168 ( 0.00%)  /rust/deps/hashbrown-0.17.1/src/raw.rs:<hashbrown::raw::RawTable<(bald_macho_names::NameId, ())>>::reserve_rehash::<hashbrown::map::make_hasher<bald_macho_names::NameId, (), rustc_hash::FxBuildHasher>::{closure#0}> [/tmp/bald-earlier-after]
+      168 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/non_null.rs:bald_args_parse_macho::handle::<bald_args::joined::JoinedValues<alloc::vec::into_iter::IntoIter<&str>>>
+      168 ( 0.00%)  crates/bald-bumpalloc/src/lib.rs:core::ptr::drop_glue::<alloc::vec::Vec<bald_macho_core::OutSec>>
+      166 ( 0.00%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/rustc-hash-2.1.3/src/lib.rs:<rustc_hash::FxBuildHasher as core::hash::BuildHasher>::hash_one::<&(&str, &str)>
+      165 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/mod.rs:std::sys::fs::unix::try_statx
+      163 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/sys/thread_local/native/mod.rs:<bald_bumpalloc::Bump as core::alloc::global::GlobalAlloc>::realloc
+      162 ( 0.00%)  ./elf/./elf/dl-setup_hash.c:_dl_setup_hash [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      162 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/non_null.rs:<rayon_core::registry::WorkerThread>::take_local_job
+      162 ( 0.00%)  crates/bald-args-values/src/lib.rs:bald_args_values::parse_dylib_version::{closure#0} [/tmp/bald-earlier-after]
+      161 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/memchr.rs:<std::sync::once::Once>::call_once_force::<<std::sync::once_lock::OnceLock<u32>>::initialize<<std::sync::once_lock::OnceLock<u32>>::get_or_init<bald_output_stage::umask::{closure#0}>::{closure#0}, !>::{closure#0}>::{closure#0}
+      161 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/sys/pal/unix/stack_overflow/thread_info.rs:std::sys::pal::unix::stack_overflow::thread_info::set_current_info [/tmp/bald-earlier-after]
+      159 ( 0.00%)  ./libio/./libio/genops.c:__underflow [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      159 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/cmp.rs:bald::main
+      159 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/str/pattern.rs:<core::str::iter::SplitInternal<&str>>::next
+      158 ( 0.00%)  ./string/../sysdeps/x86_64/multiarch/memmove-vec-unaligned-erms.S:__mempcpy_avx_unaligned_erms [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      158 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/mod.rs:core::ptr::drop_glue::<bald_args_macho::MachoArgs> [/tmp/bald-earlier-after]
+      156 ( 0.00%)  ./stdio-common/./stdio-common/snprintf.c:snprintf [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      156 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/raw_vec/mod.rs:<bald_response::Arguments>::text
+      156 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/vec/mod.rs:<bald_response::Arguments>::text
+      156 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/num/mod.rs:<bald_response::Arguments>::text
+      156 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/num/mod.rs:bald_macho_dylib::parse_dotted
+      156 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/mod.rs:core::ptr::drop_glue::<bald_args_types::Args> [/tmp/bald-earlier-after]
+      155 ( 0.00%)  ./nptl/./nptl/pthread_attr_destroy.c:pthread_attr_destroy [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      155 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/sys/env/unix.rs:std::sys::env::unix::getenv::{closure#0} [/tmp/bald-earlier-after]
+      155 ( 0.00%)  crates/bald-macho-link-image/src/addresses.rs:bald_macho_link_image::addresses::resolve [/tmp/bald-earlier-after]
+      153 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/mod.rs:core::ptr::drop_glue::<bald_args_pe::PeArgs> [/tmp/bald-earlier-after]
+      153 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/sync/atomic.rs:<bald_output_stage::staging::Staging>::unstage
+      153 ( 0.00%)  crates/bald/src/main.rs:std::env::args_os
+      152 ( 0.00%)  ./elf/./elf/dl-minimal.c:lookup_malloc_symbol [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      152 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/hash/mod.rs:<rustc_hash::FxBuildHasher as core::hash::BuildHasher>::hash_one::<&(&str, &str)> [/tmp/bald-earlier-after]
+      152 ( 0.00%)  ???:0x00000000049926b0 [???]
+      150 ( 0.00%)  ./misc/../sysdeps/unix/sysv/linux/getpagesize.c:getpagesize [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      150 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/thread/spawnhook.rs:<std::thread::spawnhook::ChildSpawnHooks>::inherit_and_run [/tmp/bald-earlier-after]
+      150 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/thread/spawnhook.rs:std::thread::spawnhook::run_spawn_hooks [/tmp/bald-earlier-after]
+      150 ( 0.00%)  crates/bald-macho-linkedit/src/lib.rs:bald_macho_linkedit::gather [/tmp/bald-earlier-after]
+      149 ( 0.00%)  ./misc/./misc/sbrk.c:sbrk [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      148 ( 0.00%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/rayon-1.12.0/src/iter/plumbing/mod.rs:rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::iter::enumerate::EnumerateProducer<rayon::slice::IterMutProducer<usize>>, rayon::iter::for_each::ForEachConsumer<bald_macho_dyld::encode_exports::{closure#4}>> [/tmp/bald-earlier-after]
+      147 ( 0.00%)  ./elf/../elf/dl-tls.c:_dl_determine_tlsoffset [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      147 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/iter/range.rs:std::env::args_os
+      147 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/sync/atomic.rs:<rayon_core::registry::WorkerThread>::wait_until_cold
+      147 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/sys/args/unix.rs:std::env::args_os
+      146 ( 0.00%)  crates/bald-macho-commands/src/lib.rs:bald_macho_commands::write_segment_with_sects [/tmp/bald-earlier-after]
+      146 ( 0.00%)  crates/bald-macho-prepare/src/sections.rs:bald_macho_prepare::prepare
+      144 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/cmp.rs:<bald_response::Arguments>::expand_all
+      143 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/collections/btree/remove.rs:<alloc::collections::btree::node::Handle<alloc::collections::btree::node::NodeRef<alloc::collections::btree::node::marker::Mut, usize, std::sys::pal::unix::stack_overflow::thread_info::ThreadInfo, alloc::collections::btree::node::marker::Leaf>, alloc::collections::btree::node::marker::KV>>::remove_leaf_kv::<<alloc::collections::btree::map::entry::OccupiedEntry<usize, std::sys::pal::unix::stack_overflow::thread_info::ThreadInfo>>::remove_kv::{closure#0}, alloc::alloc::Global> [/tmp/bald-earlier-after]
+      143 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/iter/macros.rs:bald_macho_layout::layout
+      143 ( 0.00%)  crates/bald-bumpalloc/src/lib.rs:<hashbrown::raw::RawTable<(u64, usize, usize)>>::reserve_rehash::<bald_macho_driver_dylibs::keep_imported_exports::{closure#1}>
+      142 ( 0.00%)  ./elf/./elf/dl-init.c:_dl_init [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      142 ( 0.00%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/hashbrown-0.15.5/src/raw/mod.rs:<bald_macho_names::NameTable>::intern_unchecked
+      142 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/mod.rs:core::ptr::drop_glue::<[alloc::boxed::Box<dyn core::ops::function::FnOnce<(), Output = ()> + core::marker::Send>]> [/tmp/bald-earlier-after]
+      141 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ffi/c_str.rs:<core::ffi::c_str::CStr>::from_bytes_with_nul [/tmp/bald-earlier-after]
+      140 ( 0.00%)  ./nptl/./nptl/pthread_getaffinity.c:pthread_getaffinity_np@@GLIBC_2.32 [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      140 ( 0.00%)  ./stdlib/./stdlib/cxa_thread_atexit_impl.c:__call_tls_dtors [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      140 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/mod.rs:bald_macho_dylib::parse_tbd_bytes
+      140 ( 0.00%)  crates/bald-macho-write/src/lib.rs:bald_macho_write::build_symtab [/tmp/bald-earlier-after]
+      139 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/sync/poison/mutex.rs:bald::run
+      138 ( 0.00%)  ./elf/./elf/dl-load.c:fillin_rpath.isra.0 [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      138 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/cmp.rs:<bald_args_pe_options::slash::Flags>::gnu_option
+      137 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/str/traits.rs:bald_macho_dylib::parse_tbd_bytes
+      136 ( 0.00%)  ./nptl/./nptl/nptl-stack.c:__nptl_deallocate_stack [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      135 ( 0.00%)  crates/bald-bumpalloc/src/lib.rs:bald_macho_finish_emit::emit
+      133 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/cmp.rs:bald_macho_layout::layout
+      133 ( 0.00%)  crates/bald-args-pe-options/src/slash.rs:<bald_args_pe_options::slash::Flags>::gnu_option [/tmp/bald-earlier-after]
+      132 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/vec/mod.rs:std::env::args_os
+      132 ( 0.00%)  crates/bald-macho-unwind/src/lib.rs:bald_macho_unwind::cie_encodings [/tmp/bald-earlier-after]
+      132 ( 0.00%)  crates/bald-macho-write/src/lib.rs:<bald_macho_write::SymtabBuilder>::emit [/tmp/bald-earlier-after]
+      131 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/str/pattern.rs:bald_lld_lto_options::plugin_options
+      130 ( 0.00%)  ./libio/./libio/genops.c:_IO_switch_to_get_mode [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      130 ( 0.00%)  ./malloc/./malloc/malloc.c:mallopt [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      130 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/raw_vec/mod.rs:core::ptr::drop_glue::<bald_input_load::InputContext>
+      130 ( 0.00%)  crates/bald-bumpalloc/src/lib.rs:__rustc::__rust_alloc_zeroed
+      129 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/cmp.rs:std::env::args_os
+      129 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/memchr.rs:bald_macho_dylib::parse_tbd_bytes
+      128 ( 0.00%)  ./stdlib/../include/scratch_buffer.h:realpath@@GLIBC_2.3
+      127 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/mod.rs:bald::run
+      126 ( 0.00%)  ./malloc/./malloc/arena.c:free
+      126 ( 0.00%)  ./nptl/./nptl/pthread_attr_extension.c:__pthread_attr_extension [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      126 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/cmp.rs:<bald_bumpalloc::Bump as core::alloc::global::GlobalAlloc>::realloc
+      126 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ffi/c_str.rs:std::env::args_os
+      126 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/num/uint_macros.rs:__rustc::__rust_dealloc
+      126 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/num/uint_macros.rs:bald_macho_layout::layout
+      126 ( 0.00%)  third-party/rayon-core/src/latch.rs:<rayon_core::latch::LockLatch>::wait_and_reset [/tmp/bald-earlier-after]
+      125 ( 0.00%)  crates/bald-macho-dyld/src/lib.rs:bald_macho_dyld::encode_exports [/tmp/bald-earlier-after]
+      124 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/char/methods.rs:<str>::trim_start_matches::<<char>::is_whitespace>
+      124 ( 0.00%)  crates/bald-input-load/src/lib.rs:bald_input_load::mmap_input_meta_impl [/tmp/bald-earlier-after]
+      124 ( 0.00%)  crates/bald/src/lib.rs:bald::dispatch [/tmp/bald-earlier-after]
+      122 ( 0.00%)  /rust/deps/hashbrown-0.17.1/src/raw.rs:<hashbrown::raw::RawTable<(bald_macho_names::NameId, u64)>>::reserve_rehash::<hashbrown::map::make_hasher<bald_macho_names::NameId, u64, rustc_hash::FxBuildHasher>::{closure#0}> [/tmp/bald-earlier-after]
+      122 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/memchr.rs:bald_args_parse_macho::handle::<bald_args::joined::JoinedValues<alloc::vec::into_iter::IntoIter<&str>>>
+      122 ( 0.00%)  ???:0x0000000004992500 [???]
+      122 ( 0.00%)  third-party/rayon-core/src/registry.rs:<rayon_core::thread_pool::ThreadPool>::build::<rayon_core::registry::DefaultSpawn>
+      121 ( 0.00%)  crates/bald-input-load/src/lib.rs:bald_input_load::mmap_opened_hinted [/tmp/bald-earlier-after]
+      121 ( 0.00%)  third-party/rayon-core/src/latch.rs:<rayon_core::registry::WorkerThread>::wait_until_cold
+      120 ( 0.00%)  ./elf/./elf/dl-minimal-malloc.c:__minimal_calloc [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      120 ( 0.00%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/anyhow-1.0.103/src/context.rs:<core::option::Option<u64> as anyhow::Context<u64, core::convert::Infallible>>::context::<&str> [/tmp/bald-earlier-after]
+      120 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/bstr/mod.rs:<core::bstr::ByteStr as core::fmt::Display>::fmt [/tmp/bald-earlier-after]
+      120 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/num/uint_macros.rs:<hashbrown::raw::RawTableInner>::fallible_with_capacity::<alloc::alloc::Global>
+      120 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/sync/atomic.rs:<rayon_core::latch::LockLatch>::wait_and_reset
+      120 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/sys/pal/unix/stack_overflow.rs:<std::sys::pal::unix::stack_overflow::Handler as core::ops::drop::Drop>::drop [/tmp/bald-earlier-after]
+      120 ( 0.00%)  crates/bald-args-spelling/src/lib.rs:bald_args_spelling::canonical_option [/tmp/bald-earlier-after]
+      119 ( 0.00%)  ./ctype/./ctype/ctype-info.c:__ctype_init [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      119 ( 0.00%)  ./io/../sysdeps/unix/sysv/linux/statx.c:statx [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      119 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/vec/mod.rs:bald_macho_prepare::prepare
+      119 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/iter/macros.rs:bald::main
+      118 ( 0.00%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/hashbrown-0.15.5/src/raw/mod.rs:<hashbrown::raw::RawTable<bald_macho_names::NameId>>::reserve_rehash::<bald_name_table::intern<bald_macho_names::NameId, bald_macho_names::NameStorage, &[u8], <bald_macho_names::NameTable>::intern_unchecked::{closure#0}>::{closure#0}> [/tmp/bald-earlier-after]
+      118 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/index.rs:<std::path::Components>::parse_next_component_back
+      117 ( 0.00%)  ./string/./string/strdup.c:strdup [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      117 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/num/mod.rs:bald_args_pe_options::lld::handle
+      117 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/non_null.rs:crossbeam_epoch::default::with_handle::<crossbeam_epoch::default::pin::{closure#0}, crossbeam_epoch::guard::Guard>
+      117 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/result.rs:bald_macho_layout::layout
+      117 ( 0.00%)  third-party/rayon-core/src/registry.rs:<rayon_core::registry::Registry>::new::<rayon_core::registry::DefaultSpawn> [/tmp/bald-earlier-after]
+      116 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/fmt/mod.rs:core::fmt::write [/tmp/bald-earlier-after]
+      116 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/num/mod.rs:<bald_response::Arguments>::load
+      115 ( 0.00%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/crossbeam-epoch-0.9.20/src/epoch.rs:crossbeam_epoch::default::with_handle::<crossbeam_epoch::default::pin::{closure#0}, crossbeam_epoch::guard::Guard>
+      115 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/intrinsics/mod.rs:crossbeam_epoch::default::with_handle::<crossbeam_epoch::default::pin::{closure#0}, crossbeam_epoch::guard::Guard>
+      115 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/num/int_macros.rs:<crossbeam_deque::deque::Stealer<rayon_core::job::JobRef>>::steal
+      115 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/non_null.rs:<crossbeam_deque::deque::Stealer<rayon_core::job::JobRef>>::steal
+      115 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/non_null.rs:<rayon_core::registry::WorkerThread>::wait_until_cold
+      115 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/thread/local.rs:crossbeam_epoch::default::with_handle::<crossbeam_epoch::default::pin::{closure#0}, crossbeam_epoch::guard::Guard>
+      114 ( 0.00%)  ./stdio-common/./stdio-common/Xprintf_buffer_done.c:__printf_buffer_done [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      114 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/string.rs:<alloc::string::String as core::clone::Clone>::clone [/tmp/bald-earlier-after]
+      114 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/vec/mod.rs:<alloc::vec::Vec<u8>>::append_elements [/tmp/bald-earlier-after]
+      114 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/num/uint_macros.rs:core::str::converts::from_utf8
+      114 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/mod.rs:bald_macho_input::parse_bytes
+      114 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/sync/atomic.rs:std::sys::pal::unix::stack_overflow::thread_info::set_current_info
+      113 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/mod.rs:bald_macho_commands::write_segment_with_sects
+      112 ( 0.00%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/anyhow-1.0.103/src/context.rs:<core::result::Result<u32, core::num::error::TryFromIntError> as anyhow::Context<u32, core::num::error::TryFromIntError>>::with_context::<alloc::string::String, <bald_macho_linkedit::LinkeditLayout>::new::{closure#0}::{closure#0}> [/tmp/bald-earlier-after]
+      112 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/iter/macros.rs:<str>::trim_start_matches::<<char>::is_whitespace>
+      112 ( 0.00%)  ???:0x0000000004992480 [???]
+      112 ( 0.00%)  crates/bald-macho-names/src/lib.rs:<bald_macho_names::NameTable>::intern_unchecked [/tmp/bald-earlier-after]
+      111 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/raw_vec/mod.rs:bald_macho_input::parse_bytes
+      111 ( 0.00%)  crates/bald-macho-link-synthetics/src/lib.rs:bald_macho_link_synthetics::add_section_if [/tmp/bald-earlier-after]
+      110 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/num/uint_macros.rs:bald_sha256::sha256
+      110 ( 0.00%)  crates/bald-macho-core/src/lib.rs:bald_macho_core::checked_align_up [/tmp/bald-earlier-after]
+      109 ( 0.00%)  /rust/deps/hashbrown-0.17.1/src/raw.rs:<hashbrown::raw::RawTable<(alloc::string::String, ())>>::reserve_rehash::<hashbrown::map::make_hasher<alloc::string::String, (), rustc_hash::FxBuildHasher>::{closure#0}> [/tmp/bald-earlier-after]
+      109 ( 0.00%)  /rust/deps/hashbrown-0.17.1/src/raw.rs:bald_macho_prepare::prepare
+      109 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/option.rs:bald::run
+      108 ( 0.00%)  ./malloc/./malloc/arena.c:get_free_list [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      108 ( 0.00%)  ./misc/../sysdeps/unix/syscall-template.S:mprotect [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      108 ( 0.00%)  ./signal/../sysdeps/unix/syscall-template.S:sigaltstack [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      108 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/non_null.rs:bald::main
+      108 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/memchr.rs:<&[u8] as <alloc::ffi::c_str::CString>::new::SpecNewImpl>::spec_new_impl
+      108 ( 0.00%)  ???:0x00000000049923e0 [???]
+      107 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/raw_vec/mod.rs:bald_macho_sign::build_with_hashes
+      107 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/vec/mod.rs:<rayon_core::registry::WorkerThread>::find_work
+      107 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/non_null.rs:<rayon_core::registry::WorkerThread>::find_work
+      106 ( 0.00%)  ./io/../sysdeps/unix/sysv/linux/readlink.c:readlink [/usr/lib/x86_64-linux-gnu/libc.so.6]
+      106 ( 0.00%)  third-party/rayon-core/src/registry.rs:<rayon_core::registry::WorkerThread as core::convert::From<rayon_core::registry::ThreadBuilder>>::from [/tmp/bald-earlier-after]
+      105 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/cmp.rs:bald_args_parse_a::handle::<bald_args::joined::JoinedValues<alloc::vec::into_iter::IntoIter<&str>>>
+      105 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/memchr.rs:std::sys::fs::metadata
+      104 ( 0.00%)  ./elf/../sysdeps/x86/dl-prop.h:_dl_process_pt_gnu_property
+      104 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/mod.rs:<bald_bumpalloc::Bump as core::alloc::global::GlobalAlloc>::realloc
+      104 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/mod.rs:bald_macho_prepare::prepare
+      104 ( 0.00%)  crates/bald-bumpalloc/src/lib.rs:<[bald_macho_ids::OutputSectionId]>::sort_by_key::<(u32, u32, u32, alloc::string::String), bald_macho_layout::layout::{closure#0}>::{closure#0}
+      104 ( 0.00%)  crates/bald-bumpalloc/src/lib.rs:<std::sys::thread::unix::Thread>::new::thread_start
+      103 ( 0.00%)  ./elf/../sysdeps/x86/dl-prop.h:dl_main
+      103 ( 0.00%)  crates/bald-macho-prepare/src/symbols.rs:bald_macho_prepare::symbols::resolve [/tmp/bald-earlier-after]
+      102 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/string.rs:<alloc::string::String as core::fmt::Write>::write_str [/tmp/bald-earlier-after]
+      101 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/raw_vec/mod.rs:bald_macho_prepare::prepare
+      101 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/iter/adapters/flatten.rs:<core::iter::adapters::flatten::FlatMap<alloc::vec::into_iter::IntoIter<(alloc::vec::Vec<bald_macho_unwind::UnwindEntry>, u32)>, alloc::vec::Vec<bald_macho_unwind::UnwindEntry>, bald_macho_unwind_write::write_unwind_info::{closure#2}> as core::iter::traits::iterator::Iterator>::next [/tmp/bald-earlier-after]
+      100 ( 0.00%)  ./malloc/./malloc/scratch_buffer_set_array_size.c:__libc_scratch_buffer_set_array_size [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+      100 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/cmp.rs:bald_args_pe_gnu::emulation
+      100 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/sync/atomic.rs:bald::run
+      100 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/sys/thread/unix.rs:<rayon_core::registry::WorkerThread>::wait_until_cold
+      100 ( 0.00%)  crates/bald-args-pe/src/lib.rs:<bald_args_pe::PeArgs as core::default::Default>::default [/tmp/bald-earlier-after]
+      100 ( 0.00%)  crates/bald-args/src/lto.rs:bald_args::parse_options::<alloc::vec::into_iter::IntoIter<&str>>
+       98 ( 0.00%)  ./elf/./elf/dl-version.c:_dl_check_all_versions [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+       98 ( 0.00%)  ./libio/./libio/fileops.c:_IO_file_fopen@@GLIBC_2.2.5 [/usr/lib/x86_64-linux-gnu/libc.so.6]
+       98 ( 0.00%)  crates/bald-macho-dyld/src/lib.rs:rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::vec::DrainProducer<(core::ops::range::Range<usize>, &mut [u8])>, rayon::iter::for_each::ForEachConsumer<bald_macho_dyld::encode_exports::{closure#5}>>
+       98 ( 0.00%)  third-party/rayon-core/src/join/mod.rs:rayon_core::join::join_context::<rayon_core::join::join::call<core::result::Result<(), core::io::error::Error>, bald_macho_linkedit::write_and_hash::{closure#0}>::{closure#0}, rayon_core::join::join::call<alloc::vec::Vec<[u8; 32]>, bald_macho_linkedit::write_and_hash::{closure#1}>::{closure#0}, core::result::Result<(), core::io::error::Error>, alloc::vec::Vec<[u8; 32]>>::{closure#0} [/tmp/bald-earlier-after]
+       96 ( 0.00%)  ./io/../sysdeps/unix/sysv/linux/close.c:close [/usr/lib/x86_64-linux-gnu/libc.so.6]
+       96 ( 0.00%)  ./nptl/./nptl/pthread_create.c:start_thread'2 [/usr/lib/x86_64-linux-gnu/libc.so.6]
+       96 ( 0.00%)  /rust/deps/libc-0.2.189/src/unix/linux_like/linux_l4re_shared.rs:std::sys::fs::unix::try_statx
+       96 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/raw_vec/mod.rs:bald_macho_layout::layout
+       96 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/slice.rs:<[bald_macho_ids::OutputSectionId]>::sort_by_key::<(u32, u32, u32, alloc::string::String), bald_macho_layout::layout::{closure#0}>::{closure#0} [/tmp/bald-earlier-after]
+       96 ( 0.00%)  crates/bald-bumpalloc/src/lib.rs:core::ptr::drop_glue::<alloc::vec::Vec<alloc::vec::Vec<bald_macho_write::records::Event>>>
+       95 ( 0.00%)  ./misc/../sysdeps/unix/sysv/linux/x86_64/clone.S:clone'2 [/usr/lib/x86_64-linux-gnu/libc.so.6]
+       95 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/str/pattern.rs:bald_macho_dylib::parse_tbd_bytes
+       94 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/fmt/mod.rs:alloc::fmt::format::format_inner
+       94 ( 0.00%)  crates/bald-input-format/src/lib.rs:bald_input_format::detect_with_elf_arch [/tmp/bald-earlier-after]
+       92 ( 0.00%)  /rust/deps/hashbrown-0.17.1/src/raw.rs:<hashbrown::raw::RawTable<((&str, &str), ())>>::reserve_rehash::<hashbrown::map::make_hasher<(&str, &str), (), rustc_hash::FxBuildHasher>::{closure#0}> [/tmp/bald-earlier-after]
+       92 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/num/mod.rs:bald_args_values::parse_dylib_version::{closure#0}
+       92 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/mod.rs:core::ptr::drop_glue::<bald_args_elf::DynamicArgs> [/tmp/bald-earlier-after]
+       92 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/memchr.rs:bald_macho_dylib::parse_dotted
+       91 ( 0.00%)  ./setjmp/./setjmp/sigjmp.c:__sigjmp_save [/usr/lib/x86_64-linux-gnu/libc.so.6]
+       91 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/mod.rs:__rustc::__rust_alloc_zeroed
+       90 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/iter/adapters/flatten.rs:core::iter::adapters::flatten::and_then_or_clear::<core::iter::adapters::filter_map::FilterMap<core::iter::adapters::enumerate::Enumerate<core::slice::iter::Iter<bald_macho::Nlist64>>, bald_macho_exports::collect_exports::{closure#0}::{closure#0}>, bald_macho_dyld::Export, <core::iter::adapters::filter_map::FilterMap<core::iter::adapters::enumerate::Enumerate<core::slice::iter::Iter<bald_macho::Nlist64>>, bald_macho_exports::collect_exports::{closure#0}::{closure#0}> as core::iter::traits::iterator::Iterator>::next> [/tmp/bald-earlier-after]
+       90 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/mod.rs:core::ptr::drop_glue::<std::env::ArgsOs> [/tmp/bald-earlier-after]
+       90 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/mod.rs:std::sys::pal::unix::stack_overflow::thread_info::set_current_info
+       90 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/result.rs:bald_args::parse_options::<alloc::vec::into_iter::IntoIter<&str>>
+       90 ( 0.00%)  crates/bald-args-values/src/lib.rs:bald_args_values::parse_dylib_version [/tmp/bald-earlier-after]
+       88 ( 0.00%)  ./libio/./libio/genops.c:_IO_link_in [/usr/lib/x86_64-linux-gnu/libc.so.6]
+       88 ( 0.00%)  ./resolv/./resolv/resolv_context.c:__resolv_context_freeres [/usr/lib/x86_64-linux-gnu/libc.so.6]
+       88 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/result.rs:<bald_macho_linkedit::LinkeditLayout>::new
+       88 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/iter/macros.rs:bald_macho_write::records::defined_symbols
+       87 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/raw_vec/mod.rs:bald_macho_unwind::encode
+       87 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/iter/macros.rs:bald_args_pe_options::lld::handle
+       87 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/iter/macros.rs:bald_macho_write::records::local_symbols
+       87 ( 0.00%)  crates/bald-macho-dylib-plan/src/lib.rs:bald_macho_dylib_plan::plan [/tmp/bald-earlier-after]
+       86 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/vec/mod.rs:bald_macho_dyld::encode_exports
+       86 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/non_null.rs:bald_macho_layout::layout
+       86 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/sort/shared/smallsort.rs:core::slice::sort::shared::smallsort::insertion_sort_shift_left::<bald_macho_ids::OutputSectionId, <[bald_macho_ids::OutputSectionId]>::sort_by_key<(u32, u32, u32, alloc::string::String), bald_macho_layout::layout::{closure#0}>::{closure#0}> [/tmp/bald-earlier-after]
+       86 ( 0.00%)  crates/bald-macho-finish/src/lib.rs:rayon_core::join::join_context::<rayon_core::join::join::call<core::result::Result<(), anyhow::Error>, bald_macho_finish::finish::{closure#1}::{closure#1}::{closure#0}>::{closure#0}, rayon_core::join::join::call<core::result::Result<bald_macho_finish_dyld::DyldPlan, anyhow::Error>, bald_macho_finish::finish::{closure#1}::{closure#1}::{closure#1}>::{closure#0}, core::result::Result<(), anyhow::Error>, core::result::Result<bald_macho_finish_dyld::DyldPlan, anyhow::Error>>::{closure#0}
+       85 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/vec/mod.rs:<bald_output_stage::staging::Staging>::unstage
+       84 ( 0.00%)  ./elf/../elf/dl-tls.c:_dl_add_to_slotinfo [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+       84 ( 0.00%)  ./elf/./elf/rtld.c:init_tls [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+       84 ( 0.00%)  /rust/deps/hashbrown-0.17.1/src/raw.rs:<hashbrown::raw::RawTable<(bald_macho_names::NameId, bald_macho_ids::DylibOrdinal)>>::reserve_rehash::<hashbrown::map::make_hasher<bald_macho_names::NameId, bald_macho_ids::DylibOrdinal, rustc_hash::FxBuildHasher>::{closure#0}> [/tmp/bald-earlier-after]
+       84 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/raw_vec/mod.rs:bald_macho_driver_load::load
+       84 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/iter/macros.rs:bald_args_parse_macho::handle::<bald_args::joined::JoinedValues<alloc::vec::into_iter::IntoIter<&str>>>
+       84 ( 0.00%)  crates/bald-bumpalloc/src/lib.rs:bald_args_pe_options::pe::handle
+       83 ( 0.00%)  ./elf/./dl-load.h:_dl_map_object_from_fd
+       83 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/iter/macros.rs:bald_macho_input::parse_bytes
+       83 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/sync/atomic.rs:bald_macho_finish_emit::emit
+       82 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/collections/btree/node.rs:std::sys::pal::unix::stack_overflow::thread_info::set_current_info
+       82 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/vec/mod.rs:bald_macho_layout::layout
+       82 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/mod.rs:bald_macho_driver_load::load
+       82 ( 0.00%)  crates/bald-bumpalloc/src/lib.rs:bald_output_io::path_key
+       82 ( 0.00%)  third-party/rayon-core/src/join/mod.rs:rayon_core::join::join_context::<rayon::iter::plumbing::bridge_producer_consumer::helper<rayon::iter::enumerate::EnumerateProducer<rayon::slice::IterMutProducer<usize>>, rayon::iter::for_each::ForEachConsumer<bald_macho_dyld::encode_exports::{closure#4}>>::{closure#0}, rayon::iter::plumbing::bridge_producer_consumer::helper<rayon::iter::enumerate::EnumerateProducer<rayon::slice::IterMutProducer<usize>>, rayon::iter::for_each::ForEachConsumer<bald_macho_dyld::encode_exports::{closure#4}>>::{closure#1}, (), ()>::{closure#0} [/tmp/bald-earlier-after]
+       82 ( 0.00%)  third-party/rayon-core/src/registry.rs:rayon_core::registry::global_registry [/tmp/bald-earlier-after]
+       81 ( 0.00%)  ./csu/../csu/libc-start.c:__libc_start_main@@GLIBC_2.34 [/usr/lib/x86_64-linux-gnu/libc.so.6]
+       81 ( 0.00%)  ./posix/../sysdeps/unix/sysv/linux/pread64.c:pread [/usr/lib/x86_64-linux-gnu/libc.so.6]
+       81 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/thread/lifecycle.rs:<rayon_core::registry::DefaultSpawn as rayon_core::registry::ThreadSpawn>::spawn
+       80 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/char/methods.rs:<str>::trim_end_matches::<<char>::is_whitespace>
+       80 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/num/uint_macros.rs:<rustc_hash::FxBuildHasher as core::hash::BuildHasher>::hash_one::<&(&str, &str)>
+       80 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/sync/atomic.rs:<std::sys::thread::unix::Thread>::new::thread_start
+       80 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/sys/thread/unix.rs:<std::sys::thread::unix::Thread>::new::thread_start [/tmp/bald-earlier-after]
+       80 ( 0.00%)  crates/bald-macho-driver/src/lib.rs:bald_macho_driver::write_signed [/tmp/bald-earlier-after]
+       79 ( 0.00%)  ./stdlib/./stdlib/exit.c:__run_exit_handlers [/usr/lib/x86_64-linux-gnu/libc.so.6]
+       79 ( 0.00%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/rayon-1.12.0/src/iter/plumbing/mod.rs:rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::slice::chunks::ChunksProducer<u8>, rayon::iter::map::MapConsumer<rayon::iter::collect::consumer::CollectConsumer<[u8; 32]>, bald_sha256::sha256>> [/tmp/bald-earlier-after]
+       79 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/cmp.rs:bald_macho_layout::layout::{closure#0}
+       79 ( 0.00%)  crates/bald-macho-unwind-write/src/lib.rs:bald_macho_unwind_write::object_entries [/tmp/bald-earlier-after]
+       78 ( 0.00%)  ./nptl/../sysdeps/unix/sysv/linux/internal-signals.h:pthread_create@@GLIBC_2.34
+       78 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/num/uint_macros.rs:bald_macho_finish_emit::complete_signature
+       78 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/const_ptr.rs:<bald_response::Arguments>::text
+       78 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/iter/macros.rs:bald_macho::name16
+       78 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/str/mod.rs:bald_macho_commands::write_segment_with_sects
+       78 ( 0.00%)  crates/bald-output-io/src/lib.rs:bald_output_io::open_output_mode [/tmp/bald-earlier-after]
+       77 ( 0.00%)  /rust/deps/hashbrown-0.17.1/src/raw.rs:bald_macho_prepare::sections::merge::{closure#1}
+       77 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/mod.rs:bald_macho_commands::write_header_and_commands
+       77 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/mod.rs:core::ptr::drop_glue::<alloc::vec::Vec<alloc::vec::Vec<u8>>> [/tmp/bald-earlier-after]
+       77 ( 0.00%)  crates/bald-bumpalloc/src/lib.rs:bald_macho_dylib_plan::plan
+       76 ( 0.00%)  ./posix/./posix/register-atfork.c:__unregister_atfork [/usr/lib/x86_64-linux-gnu/libc.so.6]
+       76 ( 0.00%)  ./resolv/./resolv/res-close.c:__res_thread_freeres [/usr/lib/x86_64-linux-gnu/libc.so.6]
+       76 ( 0.00%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/anyhow-1.0.103/src/context.rs:<bald_macho_linkedit::LinkeditLayout>::new
+       76 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/raw_vec/mod.rs:bald_macho_dyld::encode_exports
+       76 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/option.rs:rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::iter::enumerate::EnumerateProducer<rayon::slice::IterProducer<bald_macho_input::MachoObject>>, rayon::iter::flat_map_iter::FlatMapIterConsumer<rayon::iter::extend::ListVecConsumer, bald_macho_finish_relocate::relocate::{closure#0}>>
+       76 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/iter/macros.rs:rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::iter::enumerate::EnumerateProducer<rayon::slice::IterProducer<bald_macho_input::MachoObject>>, rayon::iter::map::MapConsumer<rayon::iter::collect::consumer::CollectConsumer<alloc::vec::Vec<bool>>, bald_macho_coalesce::coalesce_weak_copies::{closure#0}>>
+       76 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/sys/pal/unix/stack_overflow.rs:std::rt::lang_start_internal
+       76 ( 0.00%)  crates/bald-macho/src/lib.rs:bald_macho::name16 [/tmp/bald-earlier-after]
+       76 ( 0.00%)  third-party/rayon-core/src/join/mod.rs:bald_macho_finish::finish
+       75 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/string.rs:<alloc::string::String>::from_utf8_lossy [/tmp/bald-earlier-after]
+       75 ( 0.00%)  crates/bald-bumpalloc/src/lib.rs:bald_macho_link::link
+       74 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/vec/mod.rs:bald_macho_sign::build_with_hashes
+       74 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/mod.rs:bald_args::parse_options::<alloc::vec::into_iter::IntoIter<&str>>
+       74 ( 0.00%)  crates/bald-macho-unwind/src/lib.rs:<bald_macho_unwind::UnwindLayout>::new [/tmp/bald-earlier-after]
+       72 ( 0.00%)  ./elf/../sysdeps/posix/dl-fileid.h:_dl_map_object_from_fd
+       72 ( 0.00%)  ./malloc/./malloc/arena.c:ptmalloc_init.part.0 [/usr/lib/x86_64-linux-gnu/libc.so.6]
+       72 ( 0.00%)  ./malloc/./malloc/malloc.c:_int_realloc [/usr/lib/x86_64-linux-gnu/libc.so.6]
+       72 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/raw_vec/mod.rs:<alloc::raw_vec::RawVec<bald_response::Span>>::grow_one [/tmp/bald-earlier-after]
+       72 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/raw_vec/mod.rs:bald_macho_link::link
+       72 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/cmp.rs:<std::path::Components>::parse_next_component_back
+       72 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/profiling.rs:std::sys::fs::unix::try_statx
+       72 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/mod.rs:<std::sync::once::Once>::call_once_force::<<std::sync::once_lock::OnceLock<bool>>::initialize<<std::sync::once_lock::OnceLock<bool>>::get_or_init<bald_args_pe_options::slash::program_is_lld_link::{closure#0}>::{closure#0}, !>::{closure#0}>::{closure#0}
+       72 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/ptr/mod.rs:core::ptr::drop_glue::<alloc::vec::Vec<alloc::string::String>> [/tmp/bald-earlier-after]
+       72 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/sys/pal/unix/weak/syscall.rs:std::sys::fs::unix::try_statx
+       72 ( 0.00%)  crates/bald-macho-core/src/lib.rs:bald_macho_core::command_string_size [/tmp/bald-earlier-after]
+       72 ( 0.00%)  crates/bald-macho-write/src/records.rs:bald_macho_write::records::defined_symbols [/tmp/bald-earlier-after]
+       72 ( 0.00%)  crates/bald/src/main.rs:<hashbrown::raw::RawTableInner>::fallible_with_capacity::<alloc::alloc::Global>
+       71 ( 0.00%)  ./elf/./elf/rtld.c:handle_preload_list [/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2]
+       71 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/raw_vec/mod.rs:bald::run
+       71 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/vec/mod.rs:bald_macho_discover::discover
+       71 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/num/uint_macros.rs:bald_macho_input::parse_bytes
+       71 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/num/uint_macros.rs:bald_macho_prepare::prepare
+       71 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/iter/macros.rs:bald::run
+       71 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/sync/atomic.rs:core::ptr::drop_glue::<std::env::ArgsOs>
+       71 ( 0.00%)  crates/bald-args-macho/src/lib.rs:bald_args::parse_options::<alloc::vec::into_iter::IntoIter<&str>>
+       71 ( 0.00%)  third-party/rayon-core/src/join/mod.rs:rayon_core::join::join_context::<rayon_core::join::join::call<(bald_macho_names::ObjectNames, alloc::vec::Vec<(bald_macho_names::NameId, &[u8])>), bald_macho_prepare::prepare::{closure#4}>::{closure#0}, rayon_core::join::join::call<bald_macho_prepare::atoms::Split, bald_macho_prepare::prepare::{closure#5}>::{closure#0}, (bald_macho_names::ObjectNames, alloc::vec::Vec<(bald_macho_names::NameId, &[u8])>), bald_macho_prepare::atoms::Split>::{closure#0} [/tmp/bald-earlier-after]
+       70 ( 0.00%)  ./malloc/./malloc/arena.c:malloc
+       70 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/cmp.rs:bald_macho_linkedit::gather
+       70 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/cmp.rs:rayon_core::join::join_context::<rayon_core::join::join::call<core::result::Result<(), core::io::error::Error>, bald_macho_linkedit::write_and_hash::{closure#0}>::{closure#0}, rayon_core::join::join::call<alloc::vec::Vec<[u8; 32]>, bald_macho_linkedit::write_and_hash::{closure#1}>::{closure#0}, core::result::Result<(), core::io::error::Error>, alloc::vec::Vec<[u8; 32]>>::{closure#0}
+       70 ( 0.00%)  crates/bald-macho-link-util/src/lib.rs:bald_macho_link_util::collect_rebases [/tmp/bald-earlier-after]
+       70 ( 0.00%)  crates/bald-macho-link-util/src/lib.rs:rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::iter::enumerate::EnumerateProducer<rayon::slice::IterProducer<bald_macho_input::MachoObject>>, rayon::iter::map::MapConsumer<rayon::iter::map::MapConsumer<rayon::iter::while_some::WhileSomeConsumer<rayon::iter::extend::ListVecConsumer>, <core::result::Result<_, _> as rayon::iter::FromParallelIterator<core::result::Result<_, _>>>::from_par_iter::ok<bald_macho_link_util::DataPointers, anyhow::Error>::{closure#0}>, bald_macho_link_util::collect_rebases::{closure#0}>>
+       70 ( 0.00%)  crates/bald-macho-unwind/src/lib.rs:bald_macho_unwind::encode [/tmp/bald-earlier-after]
+       70 ( 0.00%)  third-party/rayon-core/src/latch.rs:<rayon_core::latch::LatchRef<rayon_core::latch::LockLatch> as rayon_core::latch::Latch>::set [/tmp/bald-earlier-after]
+       69 ( 0.00%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/rayon-1.12.0/src/iter/plumbing/mod.rs:rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::slice::chunks::ChunksProducer<(u32, &[u8])>, rayon::iter::for_each::ForEachConsumer<bald_macho_strtab::commit_pending::{closure#0}>> [/tmp/bald-earlier-after]
+       69 ( 0.00%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/rustc-hash-2.1.3/src/lib.rs:rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::slice::IterProducer<bald_macho_input::MachoObject>, rayon::iter::fold::FoldConsumer<rayon::iter::reduce::ReduceConsumer<bald_macho_prepare::sections::merge::{closure#1}, <std::collections::hash::set::HashSet<(&str, &str), rustc_hash::FxBuildHasher> as core::default::Default>::default>, <std::collections::hash::set::HashSet<(&str, &str), rustc_hash::FxBuildHasher> as core::default::Default>::default, bald_macho_prepare::sections::merge::{closure#0}>>
+       69 ( 0.00%)  /rust/deps/hashbrown-0.17.1/src/raw.rs:<hashbrown::map::HashMap<bald_macho_names::NameId, (), rustc_hash::FxBuildHasher>>::insert
+       69 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/raw_vec/mod.rs:alloc::io::read::default_read_to_end::<std::fs::File>
+       69 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/intrinsics/mod.rs:<hashbrown::raw::RawTable<(u64, usize, usize)>>::reserve_rehash::<bald_macho_driver_dylibs::keep_imported_exports::{closure#1}>
+       69 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/iter/macros.rs:bald_macho_prepare::prepare
+       69 ( 0.00%)  crates/bald-arena-core/src/lib.rs:<bald_arena_core::AlignArena>::alloc_slow [/tmp/bald-earlier-after]
+       68 ( 0.00%)  ./csu/./csu/errno-loc.c:__errno_location [/usr/lib/x86_64-linux-gnu/libc.so.6]
+       68 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/raw_vec/mod.rs:bald_args_pe_options::pe::handle
+       68 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/alloc/src/vec/mod.rs:bald_macho_input::parse_bytes
+       68 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/cmp.rs:bald::run
+       68 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/str/validations.rs:<str>::trim_start_matches::<<char>::is_whitespace>
+       68 ( 0.00%)  crates/bald-macho-core/src/lib.rs:bald_macho_core::put_load_dylib_kind [/tmp/bald-earlier-after]
+       68 ( 0.00%)  crates/bald-macho-dylib/src/lib.rs:bald_macho_dylib::parse_dotted [/tmp/bald-earlier-after]
+       68 ( 0.00%)  crates/bald-macho-link-synthetics/src/lib.rs:bald_macho_link_synthetics::section [/tmp/bald-earlier-after]
+       68 ( 0.00%)  crates/bald-macho-reloc-target/src/lib.rs:bald_macho_reloc_target::reloc_target [/tmp/bald-earlier-after]
+       68 ( 0.00%)  third-party/rayon-core/src/registry.rs:<rayon_core::registry::ThreadBuilder>::run [/tmp/bald-earlier-after]
+       67 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/num/uint_macros.rs:alloc::io::read::default_read_to_end::<std::fs::File>
+       67 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/iter/macros.rs:rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::iter::enumerate::EnumerateProducer<rayon::slice::IterProducer<bald_macho_input::MachoObject>>, rayon::iter::map::MapConsumer<rayon::iter::collect::consumer::CollectConsumer<alloc::vec::Vec<bald_macho_discover::SlotEvent>>, bald_macho_discover::discover::{closure#6}>>
+       67 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/thread/scoped.rs:std::thread::scoped::scope::<bald_macho_finish_emit::emit_parts::{closure#1}, core::result::Result<bald_macho_finish_emit::Parts, anyhow::Error>> [/tmp/bald-earlier-after]
+       67 ( 0.00%)  crates/bald-macho-driver-load/src/lib.rs:bald_macho_driver_load::load_resolved_input [/tmp/bald-earlier-after]
+       66 ( 0.00%)  ./nptl/../nptl/descr.h:__pthread_enable_asynccancel
+       66 ( 0.00%)  /root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/bytemuck-1.25.1/src/internal.rs:bald_macho_input::parse_bytes
+       66 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/option.rs:bald_args::parse_options::<alloc::vec::into_iter::IntoIter<&str>>
+       66 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/slice/iter/macros.rs:rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::iter::enumerate::EnumerateProducer<rayon::slice::IterProducer<bald_macho_input::MachoObject>>, rayon::iter::map::MapConsumer<rayon::iter::map::MapConsumer<rayon::iter::while_some::WhileSomeConsumer<rayon::iter::extend::ListVecConsumer>, <core::result::Result<_, _> as rayon::iter::FromParallelIterator<core::result::Result<_, _>>>::from_par_iter::ok<bald_macho_link_util::DataPointers, anyhow::Error>::{closure#0}>, bald_macho_link_util::collect_rebases::{closure#0}>>
+       66 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/str/pattern.rs:bald_args_values::parse_dylib_version::{closure#0}
+       66 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/core/src/sync/atomic.rs:<hashbrown::raw::RawTable<(u64, usize, usize)>>::reserve_rehash::<bald_macho_driver_dylibs::keep_imported_exports::{closure#1}>
+       66 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/env.rs:std::env::args_os [/tmp/bald-earlier-after]
+       66 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/path.rs:<std::path::Path>::_join [/tmp/bald-earlier-after]
+       66 ( 0.00%)  /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/sys/sync/futex/unix.rs:<rayon_core::latch::LockLatch>::wait_and_reset
+       66 ( 0.00%)  crates/bald-macho-driver-load/src/lib.rs:bald_macho_driver_load::add_loaded_input [/tmp/bald-earlier-after]
+       66 ( 0.00%)  crates/bald-macho-link-util/src/lib.rs:bald_macho_link_util::fixup_section_addr [/tmp/bald-earlier-after]
+       66 ( 0.00%)  crates/bald-macho-unwind/src/lib.rs:bald_macho_unwind::fde_offsets [/tmp/bald-earlier-after]
+       66 ( 0.00%)  crates/bald-output-stage/src/cleanup.rs:<bald_output_stage::staging::Staging>::unstage
+       66 ( 0.00%)  third-party/rayon-core/src/join/mod.rs:rayon_core::join::join_context::<rayon_core::join::join::call<core::result::Result<(std::collections::hash::map::HashMap<bald_macho_names::NameId, bald_macho_core::Def, rustc_hash::FxBuildHasher>, std::collections::hash::set::HashSet<bald_macho_names::NameId, rustc_hash::FxBuildHasher>), anyhow::Error>, bald_macho_prepare::symbols::resolve::{closure#0}>::{closure#0}, rayon_core::join::join::call<std::collections::hash::set::HashSet<bald_macho_names::NameId, rustc_hash::FxBuildHasher>, bald_macho_prepare::symbols::resolve::{closure#1}>::{closure#0}, core::result::Result<(std::collections::hash::map::HashMap<bald_macho_names::NameId, bald_macho_core::Def, rustc_hash::FxBuildHasher>, std::collections::hash::set::HashSet<bald_macho_names::NameId, rustc_hash::FxBuildHasher>), anyhow::Error>, std::collections::hash::set::HashSet<bald_macho_names::NameId, rustc_hash::FxBuildHasher>>::{closure#0} [/tmp/bald-earlier-after]
+       65 ( 0.00%)  ./elf/../sysdeps/generic/dl-hash.h:__rtld_malloc_init_real
+       65 ( 0.00%)  ./nptl/../string/bits/string_fortified.h:pthread_attr_init@@GLIBC_2.2.5
+       65 ( 0.00%)  /rust/deps/hashbrown-0.17.1/src/raw.rs:bald_macho_dylib_plan::plan
+

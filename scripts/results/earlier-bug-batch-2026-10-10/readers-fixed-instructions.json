@@ -1,0 +1,56 @@
+[
+  {
+    "workload": "macho-dylib",
+    "instructions": {
+      "before": 6389004,
+      "after": 6448531
+    },
+    "delta_percent": 0.9317101695350383,
+    "command_flags": [
+      "--no-fork",
+      "--threads=1"
+    ],
+    "environment": {
+      "BALD_CACHE": "0",
+      "RAYON_NUM_THREADS": "1"
+    },
+    "baseline_commit": "c866c6c7",
+    "after_commit": "e86d774d6bcf0ba40add4ed34bc597c137ab537a"
+  },
+  {
+    "workload": "pe-import-archive",
+    "instructions": {
+      "before": 11809447,
+      "after": 11903900
+    },
+    "delta_percent": 0.7998088310146922,
+    "command_flags": [
+      "--no-fork",
+      "--threads=1"
+    ],
+    "environment": {
+      "BALD_CACHE": "0",
+      "RAYON_NUM_THREADS": "1"
+    },
+    "baseline_commit": "c866c6c7",
+    "after_commit": "e86d774d6bcf0ba40add4ed34bc597c137ab537a"
+  },
+  {
+    "workload": "pe-dll",
+    "instructions": {
+      "before": 31040193,
+      "after": 31152323
+    },
+    "delta_percent": 0.36124131058077324,
+    "command_flags": [
+      "--no-fork",
+      "--threads=1"
+    ],
+    "environment": {
+      "BALD_CACHE": "0",
+      "RAYON_NUM_THREADS": "1"
+    },
+    "baseline_commit": "c866c6c7",
+    "after_commit": "e86d774d6bcf0ba40add4ed34bc597c137ab537a"
+  }
+]
