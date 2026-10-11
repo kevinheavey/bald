@@ -1,0 +1,127 @@
+{
+  "fix_revision": "a1218e659ad3f94ab017446dbbd3a2f6b7e27b79",
+  "baseline_revision": "f1f65e3dfcfcbdd456d6e9f8461fc83bb6b3a1ad",
+  "regressions_before_fix": [
+    "/ALTERNATENAME and COFF weak aliases could shadow real external absolute definitions. References to the constant 42 became image-base-relative pointers to the fallback data, with incorrect base relocations.",
+    "/INCLUDE rejected valid weak and alternate aliases whose target was an external absolute definition, including zero."
+  ],
+  "baseline_evidence": "Both new integration regressions fail when run against the baseline source binary: the constant test reads a fallback pointer instead of 42, and the forced-alias test reports undefined symbol chosen forced by /INCLUDE.",
+  "implementation": "When external absolute definitions are present, resolve fallback aliases in both the section and absolute namespaces, preserve existing definitions, retain COFF weak precedence over directive aliases, and continue until neither namespace gains a name. Images without external absolute definitions retain the previous alias loop.",
+  "coverage": "x86_64 and i386; weak and alternate aliases; both input orders; selected instruction immediates and data values; absence of incorrect .reloc entries; /INCLUDE with zero and nonzero absolute targets; LLD oracles; x86_64 Bald and LLD executables return 42 under Wine. Unit coverage includes reverse-order mixed alias chains, strong definition precedence and unresolved cycles.",
+  "integration_tests": {
+    "symbols_and_map": 16,
+    "archives_comdat": 20,
+    "arm64": 15,
+    "exports": 18,
+    "fast_relink": 68,
+    "gc": 5,
+    "i386": 9,
+    "icf": 16,
+    "imports": 4,
+    "total_passed": 171,
+    "failed": 0
+  },
+  "additional_after_adding_runtime_assertions": {
+    "absolute_regressions": 2,
+    "failed": 0
+  },
+  "unit_tests": {
+    "bald_pe_image_layout": 5,
+    "failed": 0
+  },
+  "environment_note": "The default sandbox kills Wine with SIGSYS, including wine --version and an unchanged baseline test. Full PE suites and the new runtime assertion passed outside that sandbox. No test was disabled.",
+  "checks": {
+    "clippy_image_layout_all_targets_and_pe_integration_warnings_denied": true,
+    "rustfmt": true,
+    "crate_size_guard": true,
+    "wildcard_import_guard": true,
+    "diff_whitespace": true,
+    "image_layout_src_lines": 729
+  },
+  "performance": {
+    "scope": "Focused Linux cross-compiled PE links; not native Windows timing or the canonical scorecard.",
+    "cases": 12,
+    "output_filesystem": "ext4",
+    "all_outputs_byte_identical": true,
+    "initial_paired_rounds_per_case": 500,
+    "instruction_repeats_per_arm": 3,
+    "instruction_change_percent_range": [
+      -0.38944796269171356,
+      0.1402600613693794
+    ],
+    "timing_point_estimate_change_percent_range": [
+      -0.31086717280520704,
+      0.255418969369825
+    ],
+    "maximum_95ci_upper_timing_change_percent": 0.7655753356393236,
+    "noninferiority_margin_percent": 1,
+    "noninferiority_method": "One-sided paired log-ratio Student t tests against candidate/baseline >= 1.01; Holm at alpha .025 for the initial 12 cases and .025 for three independent fixed-count followups, allocating at most .05 family error across both stages. No early stopping and no pooling of followup samples.",
+    "initial_p_values": {
+      "x64-auto-one": 0.16148620818081472,
+      "i386-auto-one": 0.0027081282607964298,
+      "x64-auto-300": 0.0019323078926920857,
+      "i386-auto-300": 4.275350580266668e-05,
+      "x64-common-300": 7.303551372359191e-05,
+      "msvc-alias-one": 0.011871772418436476,
+      "msvc-aliases-300": 6.456923360539927e-08,
+      "msvc-absolute-one": 0.16925608756713934,
+      "msvc-absolute-aliases-300": 0.00011399359972302773,
+      "msvc-absolute-weak-300": 0.0007602640359531863,
+      "msvc-weak-300": 6.925053279351275e-06,
+      "msvc-absolute-aliases-300-four-workers": 0.0021784324214389897
+    },
+    "initial_holm_rejections": {
+      "x64-auto-one": false,
+      "i386-auto-one": true,
+      "x64-auto-300": true,
+      "i386-auto-300": true,
+      "x64-common-300": true,
+      "msvc-alias-one": false,
+      "msvc-aliases-300": true,
+      "msvc-absolute-one": false,
+      "msvc-absolute-aliases-300": true,
+      "msvc-absolute-weak-300": true,
+      "msvc-weak-300": true,
+      "msvc-absolute-aliases-300-four-workers": true
+    },
+    "independent_followups": {
+      "x64-auto-one": {
+        "file": "x64-auto-one-followup.json",
+        "paired_rounds": 4000,
+        "p_value": 1.20175331056403e-12,
+        "timing_change_percent_and_95ci": [
+          0.05320429717405872,
+          -0.20922487337868834,
+          0.3163236023556504
+        ]
+      },
+      "msvc-alias-one": {
+        "file": "msvc-alias-one-followup.json",
+        "paired_rounds": 4000,
+        "p_value": 3.801202963416924e-09,
+        "timing_change_percent_and_95ci": [
+          0.20844547849601103,
+          -0.058198985916280144,
+          0.4758013496438229
+        ]
+      },
+      "msvc-absolute-one": {
+        "file": "msvc-absolute-one-followup.json",
+        "paired_rounds": 4000,
+        "p_value": 1.4581713111022015e-15,
+        "timing_change_percent_and_95ci": [
+          -0.08302257354839693,
+          -0.3491271508779037,
+          0.1837926011301283
+        ]
+      }
+    },
+    "followup_holm_rejections": {
+      "x64-auto-one": true,
+      "msvc-alias-one": true,
+      "msvc-absolute-one": true
+    },
+    "all_cases_clear_one_percent_regression_margin": true,
+    "raw_data": "Local /tmp/bald-pe-absolute-alias-perf/*.raw.json; published reports contain hashes and compact summaries; reproduce.py regenerates fixtures and repeats measurements."
+  }
+}

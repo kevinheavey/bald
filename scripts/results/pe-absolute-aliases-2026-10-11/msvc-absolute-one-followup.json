@@ -1,0 +1,66 @@
+{
+  "scope": "Linux cross-compiled PE cold links; unchanged valid outputs, not native Windows timing",
+  "baseline_revision": "f1f65e3d",
+  "candidate_revision": "a1218e659ad3f94ab017446dbbd3a2f6b7e27b79",
+  "candidate_diff_sha256": "05588037cf0d4bc4fecb68fb2fbf8314752ecdd9392c59a68d28ab6808a1f65f",
+  "build_recipe": "scripts/build-release.sh -p bald; same Rust toolchain and flags",
+  "builds": {
+    "base": {
+      "path": "/tmp/bald-pe-absolute-alias-perf/base/bald",
+      "sha256": "e33a2694ed0aa55583cb9cb77e1b72468301519a61c875bcc4323d3131cb539f"
+    },
+    "cand": {
+      "path": "/tmp/bald-pe-absolute-alias-perf/cand/bald",
+      "sha256": "d7680b96f50d08d1d7f63d4b611dfc8e8a01b2cc66489036894fc9816e5dab31"
+    }
+  },
+  "output_filesystem": "ext4",
+  "verification": "Byte-identical PE images; runtime behavior covered by integration tests under Wine; local performance measurements, not native Windows timing or canonical scorecard",
+  "regime": "warm inputs, --no-fork, cache disabled, output removed before every link",
+  "instruction_scheduler": "Valgrind fair scheduling, one worker, first allowed CPU",
+  "platform": "Linux Ubuntu-noble-latest-amd64-base.zst 6.8.0-139-generic #139-Ubuntu SMP PREEMPT_DYNAMIC Sat Aug  1 03:52:05 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux",
+  "compiler": "rustc 1.99.0 (b940084d7 2026-09-28)",
+  "load_start": [
+    0.85107421875,
+    1.173828125,
+    1.00390625
+  ],
+  "cases": {
+    "msvc-absolute-one": {
+      "identical_output_sha256": "6bd3c92665d5150e13514f7a8d690fbfdfadfdf343ccb74bdfbcf284d4259df7",
+      "timing_workers": "1",
+      "instruction_samples": {
+        "base": [
+          1178140,
+          1178140,
+          1178140
+        ],
+        "cand": [
+          1173636,
+          1173636,
+          1173636
+        ]
+      },
+      "instruction_delta_percent": -0.38229751981937454,
+      "candidate_over_baseline_95ci": [
+        0.999169774264516,
+        0.996508728491221,
+        1.0018379260113013
+      ],
+      "argument_count": 7,
+      "argv_sha256": "c1020a7ce2762c2613d173ae6f3af5555bfb5ac8e4005f381e1b8f33d2502fa7",
+      "wall_ms_geometric_mean": {
+        "base": 2.1913583351879256,
+        "cand": 2.1895390131023853
+      },
+      "pair_order_counts": {
+        "AB": 2000,
+        "BA": 2000
+      }
+    }
+  },
+  "raw_report_sha256": "010d6c031f3bd603ed4ebca8fb3d26a490618e2e98b954568ad90694f8dff717",
+  "rounds_per_case": 4000,
+  "input_count": 904,
+  "input_manifest_sha256": "d552c8186a99b4d209c0102baae4c52b3b097b466aee7e7c571080348e3f0202"
+}

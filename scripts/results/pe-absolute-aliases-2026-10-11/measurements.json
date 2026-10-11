@@ -1,0 +1,418 @@
+{
+  "scope": "Linux cross-compiled PE cold links; unchanged valid outputs, not native Windows timing",
+  "baseline_revision": "f1f65e3d",
+  "candidate_revision": "a1218e659ad3f94ab017446dbbd3a2f6b7e27b79",
+  "candidate_diff_sha256": "05588037cf0d4bc4fecb68fb2fbf8314752ecdd9392c59a68d28ab6808a1f65f",
+  "build_recipe": "scripts/build-release.sh -p bald; same Rust toolchain and flags",
+  "builds": {
+    "base": {
+      "path": "/tmp/bald-pe-absolute-alias-perf/base/bald",
+      "sha256": "e33a2694ed0aa55583cb9cb77e1b72468301519a61c875bcc4323d3131cb539f"
+    },
+    "cand": {
+      "path": "/tmp/bald-pe-absolute-alias-perf/cand/bald",
+      "sha256": "d7680b96f50d08d1d7f63d4b611dfc8e8a01b2cc66489036894fc9816e5dab31"
+    }
+  },
+  "output_filesystem": "ext4",
+  "verification": "Byte-identical PE images; runtime behavior covered by integration tests under Wine; local performance measurements, not native Windows timing or canonical scorecard",
+  "regime": "warm inputs, --no-fork, cache disabled, output removed before every link",
+  "instruction_scheduler": "Valgrind fair scheduling, one worker, first allowed CPU",
+  "platform": "Linux Ubuntu-noble-latest-amd64-base.zst 6.8.0-139-generic #139-Ubuntu SMP PREEMPT_DYNAMIC Sat Aug  1 03:52:05 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux",
+  "compiler": "rustc 1.99.0 (b940084d7 2026-09-28)",
+  "load_start": [
+    3.576171875,
+    1.77001953125,
+    1.08544921875
+  ],
+  "cases": {
+    "x64-auto-one": {
+      "identical_output_sha256": "f20d709f0f9785082639007949b13827331e3965f03b30f8c46fc1f32d9d7000",
+      "timing_workers": "1",
+      "instruction_samples": {
+        "base": [
+          1158637,
+          1158637,
+          1158637
+        ],
+        "cand": [
+          1154125,
+          1154125,
+          1154125
+        ]
+      },
+      "instruction_delta_percent": -0.3894230893713879,
+      "candidate_over_baseline_95ci": [
+        1.0059098593358613,
+        0.9978363605355153,
+        1.0140486808538962
+      ],
+      "argument_count": 6,
+      "argv_sha256": "6232670a780d76746eaf871a309072de0c2bdeefd72ded5191aec3afa1645e1c",
+      "wall_ms_geometric_mean": {
+        "base": 2.1127990705632844,
+        "cand": 2.125285415875252
+      },
+      "pair_order_counts": {
+        "BA": 250,
+        "AB": 250
+      }
+    },
+    "i386-auto-one": {
+      "identical_output_sha256": "dece70ec0e52ac3701882fed9971344c92d86a478ed22f09f4eee8bfcf39fd80",
+      "timing_workers": "1",
+      "instruction_samples": {
+        "base": [
+          1168669,
+          1168669,
+          1168669
+        ],
+        "cand": [
+          1164157,
+          1164157,
+          1164157
+        ]
+      },
+      "instruction_delta_percent": -0.3860802331541291,
+      "candidate_over_baseline_95ci": [
+        0.9976634742194259,
+        0.9890769745862025,
+        1.0063245160549712
+      ],
+      "argument_count": 6,
+      "argv_sha256": "5d86da2f2c60ca868d4ed72966a3a2eaf2101357e1ee4c63fa2b26813fecc904",
+      "wall_ms_geometric_mean": {
+        "base": 2.1178913821737058,
+        "cand": 2.1129428743588012
+      },
+      "pair_order_counts": {
+        "AB": 250,
+        "BA": 250
+      }
+    },
+    "x64-auto-300": {
+      "identical_output_sha256": "d4025f8e6ad18925ce0ad7de2702f27364554db1f3f8d916c0f61386dc8573ee",
+      "timing_workers": "1",
+      "instruction_samples": {
+        "base": [
+          12824605,
+          12824420,
+          12824605
+        ],
+        "cand": [
+          12821704,
+          12821889,
+          12821889
+        ]
+      },
+      "instruction_delta_percent": -0.021178040181357716,
+      "candidate_over_baseline_95ci": [
+        1.0025541896936982,
+        0.9975453895051342,
+        1.0075881396945845
+      ],
+      "argument_count": 6,
+      "argv_sha256": "73b170d34ae50301ed4092368b957b209e15169cc289025adaf1b90f444ee74e",
+      "wall_ms_geometric_mean": {
+        "base": 4.720938972387587,
+        "cand": 4.732997146055437
+      },
+      "pair_order_counts": {
+        "AB": 250,
+        "BA": 250
+      }
+    },
+    "i386-auto-300": {
+      "identical_output_sha256": "6cbfe03c6bdf7b7da007a3eed122e530fc97be28aae3ccd5ebe94a2b0e918ec5",
+      "timing_workers": "1",
+      "instruction_samples": {
+        "base": [
+          14245719,
+          14245719,
+          14246043
+        ],
+        "cand": [
+          14243003,
+          14243322,
+          14242818
+        ]
+      },
+      "instruction_delta_percent": -0.019065376763360842,
+      "candidate_over_baseline_95ci": [
+        0.9998388624104957,
+        0.9948367380177727,
+        1.0048661379134303
+      ],
+      "argument_count": 6,
+      "argv_sha256": "ad8b1a855b7ff89dc9878b5eb09be8df8ccd3ab8ce62c643b700c03dc26cf302",
+      "wall_ms_geometric_mean": {
+        "base": 4.842984526824624,
+        "cand": 4.842204139971964
+      },
+      "pair_order_counts": {
+        "AB": 250,
+        "BA": 250
+      }
+    },
+    "x64-common-300": {
+      "identical_output_sha256": "ceca08a31e0a60932f6dae599a7c2a3e621e7da141315f27c1e9f677e232f1f1",
+      "timing_workers": "1",
+      "instruction_samples": {
+        "base": [
+          14042222,
+          14042222,
+          14042222
+        ],
+        "cand": [
+          14040404,
+          14040219,
+          14040404
+        ]
+      },
+      "instruction_delta_percent": -0.012946668981594911,
+      "candidate_over_baseline_95ci": [
+        1.0008901642708241,
+        0.9962455107256393,
+        1.005556471922675
+      ],
+      "argument_count": 6,
+      "argv_sha256": "341a9af497dfb6d69d6d42c18e9b48afbd92af8b4e7384179fe2934b925e4709",
+      "wall_ms_geometric_mean": {
+        "base": 4.9178538118430515,
+        "cand": 4.922231509595489
+      },
+      "pair_order_counts": {
+        "AB": 250,
+        "BA": 250
+      }
+    },
+    "msvc-alias-one": {
+      "identical_output_sha256": "6bd3c92665d5150e13514f7a8d690fbfdfadfdf343ccb74bdfbcf284d4259df7",
+      "timing_workers": "1",
+      "instruction_samples": {
+        "base": [
+          1175080,
+          1175080,
+          1175080
+        ],
+        "cand": [
+          1170571,
+          1170571,
+          1170571
+        ]
+      },
+      "instruction_delta_percent": -0.38371855533240184,
+      "candidate_over_baseline_95ci": [
+        1.0006186339345449,
+        0.9925628941162797,
+        1.0087397549436687
+      ],
+      "argument_count": 7,
+      "argv_sha256": "e44d77ff0bcf68ffe2857c20ab918d2fc3f39ba7cafda946fe61c61986d0cdd6",
+      "wall_ms_geometric_mean": {
+        "base": 2.1963612443925347,
+        "cand": 2.1977199879908356
+      },
+      "pair_order_counts": {
+        "AB": 250,
+        "BA": 250
+      }
+    },
+    "msvc-aliases-300": {
+      "identical_output_sha256": "78ce8d9f1039da7b9f96cad5361de63833b95ab6ab461669ea7c148f8e170c1f",
+      "timing_workers": "1",
+      "instruction_samples": {
+        "base": [
+          14113325,
+          14113313,
+          14113241
+        ],
+        "cand": [
+          14112012,
+          14111716,
+          14111564
+        ]
+      },
+      "instruction_delta_percent": -0.011315557162239198,
+      "candidate_over_baseline_95ci": [
+        0.9968913282719479,
+        0.9921267385479615,
+        1.0016787994629444
+      ],
+      "argument_count": 306,
+      "argv_sha256": "3158e1cacd76055bfe36bce8779a3dfbeffbdbe6c3366343740a9c21044a3c1a",
+      "wall_ms_geometric_mean": {
+        "base": 4.961482687546318,
+        "cand": 4.946059066586322
+      },
+      "pair_order_counts": {
+        "AB": 250,
+        "BA": 250
+      }
+    },
+    "msvc-absolute-one": {
+      "identical_output_sha256": "6bd3c92665d5150e13514f7a8d690fbfdfadfdf343ccb74bdfbcf284d4259df7",
+      "timing_workers": "1",
+      "instruction_samples": {
+        "base": [
+          1178050,
+          1178050,
+          1178050
+        ],
+        "cand": [
+          1173546,
+          1173546,
+          1173546
+        ]
+      },
+      "instruction_delta_percent": -0.38232672636985265,
+      "candidate_over_baseline_95ci": [
+        1.0064556235285482,
+        0.9992256642718518,
+        1.0137378956037828
+      ],
+      "argument_count": 7,
+      "argv_sha256": "c1020a7ce2762c2613d173ae6f3af5555bfb5ac8e4005f381e1b8f33d2502fa7",
+      "wall_ms_geometric_mean": {
+        "base": 2.1746266663109184,
+        "cand": 2.1886652373837636
+      },
+      "pair_order_counts": {
+        "BA": 250,
+        "AB": 250
+      }
+    },
+    "msvc-absolute-aliases-300": {
+      "identical_output_sha256": "78ce8d9f1039da7b9f96cad5361de63833b95ab6ab461669ea7c148f8e170c1f",
+      "timing_workers": "1",
+      "instruction_samples": {
+        "base": [
+          14111810,
+          14109529,
+          14109411
+        ],
+        "cand": [
+          14127540,
+          14124755,
+          14128251
+        ]
+      },
+      "instruction_delta_percent": 0.12765131989878054,
+      "candidate_over_baseline_95ci": [
+        1.001087987667481,
+        0.9964039501443088,
+        1.005794044580997
+      ],
+      "argument_count": 307,
+      "argv_sha256": "f12e92afcc77d65fa9619c8b695a421af51fd410a3e87a97b4c6754375556775",
+      "wall_ms_geometric_mean": {
+        "base": 4.960176440043766,
+        "cand": 4.965573050839063
+      },
+      "pair_order_counts": {
+        "AB": 250,
+        "BA": 250
+      }
+    },
+    "msvc-absolute-weak-300": {
+      "identical_output_sha256": "78ce8d9f1039da7b9f96cad5361de63833b95ab6ab461669ea7c148f8e170c1f",
+      "timing_workers": "1",
+      "instruction_samples": {
+        "base": [
+          11615751,
+          11615566,
+          11615566
+        ],
+        "cand": [
+          11631237,
+          11631858,
+          11631858
+        ]
+      },
+      "instruction_delta_percent": 0.1402600613693794,
+      "candidate_over_baseline_95ci": [
+        1.0024780945099254,
+        0.9978709088673792,
+        1.0071065516008688
+      ],
+      "argument_count": 8,
+      "argv_sha256": "c2c93dd19e36b7bd122fa7ba579ef075751fbe1edaf3ae62f4fd48121aadaad7",
+      "wall_ms_geometric_mean": {
+        "base": 4.646603398709477,
+        "cand": 4.65811812108162
+      },
+      "pair_order_counts": {
+        "AB": 250,
+        "BA": 250
+      }
+    },
+    "msvc-weak-300": {
+      "identical_output_sha256": "78ce8d9f1039da7b9f96cad5361de63833b95ab6ab461669ea7c148f8e170c1f",
+      "timing_workers": "1",
+      "instruction_samples": {
+        "base": [
+          11573720,
+          11573720,
+          11573720
+        ],
+        "cand": [
+          11570075,
+          11570075,
+          11570075
+        ]
+      },
+      "instruction_delta_percent": -0.03149376345721322,
+      "candidate_over_baseline_95ci": [
+        0.9995746066806496,
+        0.9949435935982432,
+        1.0042271750374527
+      ],
+      "argument_count": 7,
+      "argv_sha256": "848058556b2dc0cb7612beae2430fcaa2eccbac0b160a1ed3e6ffe2be5a8b07c",
+      "wall_ms_geometric_mean": {
+        "base": 4.646237947394969,
+        "cand": 4.644261468812035
+      },
+      "pair_order_counts": {
+        "BA": 250,
+        "AB": 250
+      }
+    },
+    "msvc-absolute-aliases-300-four-workers": {
+      "identical_output_sha256": "78ce8d9f1039da7b9f96cad5361de63833b95ab6ab461669ea7c148f8e170c1f",
+      "timing_workers": "4",
+      "instruction_samples": {
+        "base": [
+          14114162,
+          14108561,
+          14112608
+        ],
+        "cand": [
+          14126667,
+          14127248,
+          14128465
+        ]
+      },
+      "instruction_delta_percent": 0.10373702720289923,
+      "candidate_over_baseline_95ci": [
+        1.0025540359265912,
+        0.9974781482711409,
+        1.0076557533563932
+      ],
+      "argument_count": 307,
+      "argv_sha256": "f12e92afcc77d65fa9619c8b695a421af51fd410a3e87a97b4c6754375556775",
+      "wall_ms_geometric_mean": {
+        "base": 4.063731132849868,
+        "cand": 4.074110048159174
+      },
+      "pair_order_counts": {
+        "AB": 250,
+        "BA": 250
+      }
+    }
+  },
+  "raw_report_sha256": "4cd18c1b44a77ec69a9c2017765b45638429084bfafc2afa44fea8266971acbd",
+  "rounds_per_case": 500,
+  "input_count": 904,
+  "input_manifest_sha256": "d552c8186a99b4d209c0102baae4c52b3b097b466aee7e7c571080348e3f0202"
+}
