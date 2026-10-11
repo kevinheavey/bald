@@ -32,3 +32,45 @@ The fixed pilot planned 16 blocks of 16 paired rounds per cell on ripgrep debug/
 The profiles also attribute several percent of user CPU to `rehash_dedup_entry`: growing a table rehashes the stored string bytes. The next candidate uses existing distinct-key sketches to size moderate, short-fragment exact-comparison tables from hashes already recorded by scanning. Populations below 65,536 representative fragments retain their original reservations; long-name and giant-table shapes retain their tuned paths. Estimation never determines fragment identity: comparisons still inspect exact bytes and tables still grow on demand. Estimation adds a pass over scan records and can change allocation size; measurement must establish whether eliminating rehash work pays for it.
 
 Because the four-core timing guard rejected the earlier pilot, the next diagnostic reserves one allowed core of the four-core quota for measurement/runtime overhead, with both arms sharing three-core affinity and identical requested thread widths. A fresh A/A calibration is required before candidate claims. These results cannot be presented as a confirmed optimization under the previous four-core affinity or on another host.
+
+## Table-sizing results and retained baseline
+
+Both sizing variants passed the corpus checks, actual plugin checks and all 28 byte-identical before/after output comparisons. The original sizing variant also passed two cardinality tests, merge-core/dedup tests, root Clippy and a final targeted Clippy pass; the reservation-floor variant passed targeted Clippy and formatting. Neither was accepted.
+
+The three-core A/A control completed **16,384 verified links**, ratio 0.99880 [0.99283, 1.00480], within the 1% parity gate. Its ensuing sizing pilot completed clean one-thread debug/release and four-thread debug cells, but aborted at four-thread release block 14 on one additional cgroup throttling event (20 ms recorded throttling time; quiet-host readback zero busy cores). The completed debug cells were nominal regressions: baseline/candidate 0.93526 [0.91323, 0.95783] at one thread and 0.96571 [0.95031, 0.98136] at four; release at one thread was inconclusive. The entire campaign is marked invalid-interference in its raw JSON and is not pooled or treated as acceptance evidence.
+
+An explicit observation run checked `/proc/<pid>/task/*/status` during a verified four-thread ripgrep debug link for frozen Bald, candidate Bald and Wild. Every observed thread mask was `0-2`, matching the inherited three-core affinity. This is observation of those runs, not an exhaustive audit; it establishes no cause for the global container's quota event. The cgroup counter includes other processes. Its guard was retained unchanged.
+
+The first estimator could reserve less storage than the former heuristic, increasing occupancy in previously sparse tables. A refinement preserves each original reservation as a minimum. This removes that particular sizing risk but still pays the estimation pass. Its independent two-core A/A control completed another **16,384 verified links**, ratio 0.99776 [0.99174, 1.00382], also inside the 1% gate. This qualifies the two-core method on that calibration case, not the earlier affinity or every workload.
+
+The refinement's fixed two-core pilot completed all **2,048 verified fresh links**: 16 blocks of 16 paired rounds for four cells, unchanged ready/go boundary and guards, no builds/profilers, no removed observations. Its nominal results were:
+
+| Case | Requested threads | Baseline / candidate | Nominal 95% interval | Verdict with 1% practical margin |
+|---|---:|---:|---:|---|
+| ripgrep debug | 1 | 0.98723 | [0.96536, 1.00960] | Inconclusive |
+| ripgrep release | 1 | 1.01567 | [0.98053, 1.05207] | Inconclusive |
+| ripgrep debug | 4 | 0.96384 | [0.95033, 0.97754] | Loss |
+| ripgrep release | 4 | 1.00942 | [0.97285, 1.04737] | Inconclusive |
+
+The clean debug regression is roughly 3.8% more time. Therefore the refinement was reverted too. No independent win confirmation or wider performance acceptance campaign was warranted for a rejected candidate. Neither reservation variant nor the memo-size variant is in the retained source. Raw timings, source patches, exact binary hashes, calibration results, test/build logs and reproduction scripts are archived; compressed experiment binaries stay outside Git. No universal equivalence or cross-host claim is made.
+
+## User and kernel CPU accounting
+
+User-only profiles omit kernel work. A separate diagnostic accounts for child user and system CPU with `getrusage(RUSAGE_CHILDREN)` immediately around each direct, no-fork link, before output verification. Alternating arm order, eight fresh links per arm/cell, both thread widths and three inputs produced **96 verified links**. Both arms used the usual four-core affinity. It is CPU accounting, not an elapsed-time campaign: no quota/quiet-host qualification or confidence claim is attached. Raw per-link CPU, faults, switches and output sizes are preserved.
+
+| Input | Threads | Bald user CPU, ms | Bald kernel CPU, ms | Wild user CPU, ms | Wild kernel CPU, ms |
+|---|---:|---:|---:|---:|---:|
+| ripgrep debug | 1 | 165.8 | 47.5 | 238.5 | 260.6 |
+| ripgrep debug | 4 | 192.1 | 81.3 | 294.1 | 341.2 |
+| ripgrep release | 1 | 64.6 | 36.0 | 97.4 | 126.8 |
+| ripgrep release | 4 | 83.4 | 139.8 | 120.0 | 179.4 |
+| chain-2000 | 1 | 7.4 | 15.2 | 13.0 | 23.7 |
+| chain-2000 | 4 | 8.7 | 25.3 | 33.5 | 106.3 |
+
+Values are medians, not wall times. Ripgrep debug outputs were 52,528,720 bytes for Bald and 52,871,072 for Wild; release outputs were 30,309,616 and 30,368,960 respectively. The large kernel-CPU difference is not explained by the less-than-1% output-size difference alone. Minor-fault counts also differ substantially. This supports investigating mapping, fault and output-write behavior alongside algorithmic CPU; it does not attribute the difference to a specific syscall without kernel profiling. The four-thread release accounting also shows why optimizing a few percent of user CPU cannot promise a similar whole-link speedup.
+
+## Outcome
+
+The three performance candidates were rejected and reverted. The unchanged retained GNU-fix baseline binaries were restored byte-for-byte from the frozen, independently stored Cargo installation; no source compilation is claimed for that restoration. The first-party source is unchanged from that baseline. Final corpus and actual-plugin readiness checks are repeated on the restored selected binaries, with exact identities recorded. Normal Cargo dependency/fingerprint checking will rebuild from the restored source on subsequent source builds.
+
+The practical result is a clearer, evidence-backed scale of the existing lead and a narrowed bottleneck map, not a newly proven optimization. The existing larger-case original-cadence diagnostics have point ratios around 1.4–3.1 versus Wild on ripgrep and chain-2000; the earlier 7–17% summary was confined to tiny cases. Kernel costs are a substantial part of that larger lead. These results retain their diagnostic scope and are not a public scorecard or universal claim. No package publication, main-branch merge or environment publication occurred.

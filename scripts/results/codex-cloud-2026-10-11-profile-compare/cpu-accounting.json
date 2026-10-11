@@ -1,0 +1,1057 @@
+{
+  "method": "Account child user/system CPU outside the wall-time scorecard; verify each link.",
+  "affinity": [
+    0,
+    1,
+    2,
+    3
+  ],
+  "verified_links": 96,
+  "rows": [
+    {
+      "case": "ripgrep-debug",
+      "threads": 1,
+      "samples": {
+        "bald": [
+          {
+            "user_ms": 162.004,
+            "system_ms": 58.770999999999994,
+            "minor_faults": 4771,
+            "major_faults": 1,
+            "voluntary_switches": 37,
+            "involuntary_switches": 17,
+            "output_bytes": 52528720
+          },
+          {
+            "user_ms": 182.71899999999997,
+            "system_ms": 40.88199999999998,
+            "minor_faults": 4689,
+            "major_faults": 1,
+            "voluntary_switches": 38,
+            "involuntary_switches": 20,
+            "output_bytes": 52528720
+          },
+          {
+            "user_ms": 142.205,
+            "system_ms": 50.271999999999984,
+            "minor_faults": 4714,
+            "major_faults": 1,
+            "voluntary_switches": 21,
+            "involuntary_switches": 4,
+            "output_bytes": 52528720
+          },
+          {
+            "user_ms": 198.3039999999998,
+            "system_ms": 40.52800000000012,
+            "minor_faults": 4658,
+            "major_faults": 2,
+            "voluntary_switches": 15,
+            "involuntary_switches": 2,
+            "output_bytes": 52528720
+          },
+          {
+            "user_ms": 512.956,
+            "system_ms": 81.26100000000002,
+            "minor_faults": 4718,
+            "major_faults": 1,
+            "voluntary_switches": 52,
+            "involuntary_switches": 19,
+            "output_bytes": 52528720
+          },
+          {
+            "user_ms": 169.64000000000024,
+            "system_ms": 47.07400000000006,
+            "minor_faults": 4667,
+            "major_faults": 1,
+            "voluntary_switches": 15,
+            "involuntary_switches": 2,
+            "output_bytes": 52528720
+          },
+          {
+            "user_ms": 139.62900000000022,
+            "system_ms": 47.94700000000019,
+            "minor_faults": 4713,
+            "major_faults": 1,
+            "voluntary_switches": 10,
+            "involuntary_switches": 5,
+            "output_bytes": 52528720
+          },
+          {
+            "user_ms": 154.13200000000015,
+            "system_ms": 43.874999999999886,
+            "minor_faults": 4754,
+            "major_faults": 1,
+            "voluntary_switches": 27,
+            "involuntary_switches": 4,
+            "output_bytes": 52528720
+          }
+        ],
+        "wild": [
+          {
+            "user_ms": 215.69,
+            "system_ms": 234.12000000000003,
+            "minor_faults": 24706,
+            "major_faults": 6,
+            "voluntary_switches": 3,
+            "involuntary_switches": 2,
+            "output_bytes": 52871072
+          },
+          {
+            "user_ms": 260.758,
+            "system_ms": 198.22199999999995,
+            "minor_faults": 24660,
+            "major_faults": 6,
+            "voluntary_switches": 3,
+            "involuntary_switches": 11,
+            "output_bytes": 52871072
+          },
+          {
+            "user_ms": 208.98499999999999,
+            "system_ms": 270.891,
+            "minor_faults": 24687,
+            "major_faults": 6,
+            "voluntary_switches": 3,
+            "involuntary_switches": 2,
+            "output_bytes": 52871072
+          },
+          {
+            "user_ms": 391.31000000000006,
+            "system_ms": 395.8280000000001,
+            "minor_faults": 24755,
+            "major_faults": 6,
+            "voluntary_switches": 2,
+            "involuntary_switches": 56,
+            "output_bytes": 52871072
+          },
+          {
+            "user_ms": 252.00500000000002,
+            "system_ms": 282.5949999999999,
+            "minor_faults": 24741,
+            "major_faults": 6,
+            "voluntary_switches": 3,
+            "involuntary_switches": 46,
+            "output_bytes": 52871072
+          },
+          {
+            "user_ms": 210.947,
+            "system_ms": 250.26100000000008,
+            "minor_faults": 24743,
+            "major_faults": 6,
+            "voluntary_switches": 3,
+            "involuntary_switches": 3,
+            "output_bytes": 52871072
+          },
+          {
+            "user_ms": 224.91199999999978,
+            "system_ms": 223.71700000000016,
+            "minor_faults": 24685,
+            "major_faults": 6,
+            "voluntary_switches": 3,
+            "involuntary_switches": 6,
+            "output_bytes": 52871072
+          },
+          {
+            "user_ms": 278.7449999999998,
+            "system_ms": 296.45699999999977,
+            "minor_faults": 24709,
+            "major_faults": 6,
+            "voluntary_switches": 3,
+            "involuntary_switches": 0,
+            "output_bytes": 52871072
+          }
+        ]
+      },
+      "medians": {
+        "bald": {
+          "user_ms": 165.82200000000012,
+          "system_ms": 47.51050000000012,
+          "minor_faults": 4713.5,
+          "major_faults": 1.0,
+          "voluntary_switches": 24.0,
+          "involuntary_switches": 4.5,
+          "output_bytes": 52528720.0
+        },
+        "wild": {
+          "user_ms": 238.4584999999999,
+          "system_ms": 260.576,
+          "minor_faults": 24707.5,
+          "major_faults": 6.0,
+          "voluntary_switches": 3.0,
+          "involuntary_switches": 4.5,
+          "output_bytes": 52871072.0
+        }
+      }
+    },
+    {
+      "case": "ripgrep-debug",
+      "threads": 4,
+      "samples": {
+        "bald": [
+          {
+            "user_ms": 210.35099999999974,
+            "system_ms": 80.60200000000029,
+            "minor_faults": 14200,
+            "major_faults": 1,
+            "voluntary_switches": 300,
+            "involuntary_switches": 311,
+            "output_bytes": 52528720
+          },
+          {
+            "user_ms": 181.39600000000033,
+            "system_ms": 109.06600000000033,
+            "minor_faults": 14161,
+            "major_faults": 1,
+            "voluntary_switches": 324,
+            "involuntary_switches": 892,
+            "output_bytes": 52528720
+          },
+          {
+            "user_ms": 197.10200000000012,
+            "system_ms": 81.91999999999977,
+            "minor_faults": 14229,
+            "major_faults": 2,
+            "voluntary_switches": 299,
+            "involuntary_switches": 258,
+            "output_bytes": 52528720
+          },
+          {
+            "user_ms": 215.6380000000002,
+            "system_ms": 68.97399999999988,
+            "minor_faults": 14236,
+            "major_faults": 1,
+            "voluntary_switches": 305,
+            "involuntary_switches": 365,
+            "output_bytes": 52528720
+          },
+          {
+            "user_ms": 191.18499999999995,
+            "system_ms": 94.19000000000023,
+            "minor_faults": 14191,
+            "major_faults": 2,
+            "voluntary_switches": 289,
+            "involuntary_switches": 290,
+            "output_bytes": 52528720
+          },
+          {
+            "user_ms": 186.88700000000046,
+            "system_ms": 99.90000000000077,
+            "minor_faults": 14218,
+            "major_faults": 1,
+            "voluntary_switches": 301,
+            "involuntary_switches": 901,
+            "output_bytes": 52528720
+          },
+          {
+            "user_ms": 192.9540000000003,
+            "system_ms": 55.902999999999814,
+            "minor_faults": 14143,
+            "major_faults": 1,
+            "voluntary_switches": 289,
+            "involuntary_switches": 256,
+            "output_bytes": 52528720
+          },
+          {
+            "user_ms": 188.1510000000004,
+            "system_ms": 66.92599999999959,
+            "minor_faults": 14173,
+            "major_faults": 1,
+            "voluntary_switches": 280,
+            "involuntary_switches": 385,
+            "output_bytes": 52528720
+          }
+        ],
+        "wild": [
+          {
+            "user_ms": 306.54699999999923,
+            "system_ms": 362.136,
+            "minor_faults": 25854,
+            "major_faults": 41,
+            "voluntary_switches": 1280,
+            "involuntary_switches": 119,
+            "output_bytes": 52871072
+          },
+          {
+            "user_ms": 286.1729999999998,
+            "system_ms": 381.68899999999974,
+            "minor_faults": 25822,
+            "major_faults": 21,
+            "voluntary_switches": 982,
+            "involuntary_switches": 98,
+            "output_bytes": 52871072
+          },
+          {
+            "user_ms": 328.3889999999996,
+            "system_ms": 306.17200000000014,
+            "minor_faults": 25741,
+            "major_faults": 22,
+            "voluntary_switches": 1050,
+            "involuntary_switches": 296,
+            "output_bytes": 52871072
+          },
+          {
+            "user_ms": 311.85799999999995,
+            "system_ms": 329.02399999999955,
+            "minor_faults": 25681,
+            "major_faults": 21,
+            "voluntary_switches": 1015,
+            "involuntary_switches": 75,
+            "output_bytes": 52871072
+          },
+          {
+            "user_ms": 272.3710000000006,
+            "system_ms": 341.8219999999996,
+            "minor_faults": 25687,
+            "major_faults": 25,
+            "voluntary_switches": 1276,
+            "involuntary_switches": 218,
+            "output_bytes": 52871072
+          },
+          {
+            "user_ms": 302.10199999999963,
+            "system_ms": 338.273,
+            "minor_faults": 25757,
+            "major_faults": 26,
+            "voluntary_switches": 1081,
+            "involuntary_switches": 11,
+            "output_bytes": 52871072
+          },
+          {
+            "user_ms": 278.68400000000014,
+            "system_ms": 348.0020000000001,
+            "minor_faults": 25721,
+            "major_faults": 33,
+            "voluntary_switches": 1451,
+            "involuntary_switches": 575,
+            "output_bytes": 52871072
+          },
+          {
+            "user_ms": 275.09600000000046,
+            "system_ms": 340.56400000000053,
+            "minor_faults": 25855,
+            "major_faults": 45,
+            "voluntary_switches": 1489,
+            "involuntary_switches": 11,
+            "output_bytes": 52871072
+          }
+        ]
+      },
+      "medians": {
+        "bald": {
+          "user_ms": 192.06950000000012,
+          "system_ms": 81.26100000000002,
+          "minor_faults": 14195.5,
+          "major_faults": 1.0,
+          "voluntary_switches": 299.5,
+          "involuntary_switches": 338.0,
+          "output_bytes": 52528720.0
+        },
+        "wild": {
+          "user_ms": 294.1374999999997,
+          "system_ms": 341.1930000000001,
+          "minor_faults": 25749.0,
+          "major_faults": 25.5,
+          "voluntary_switches": 1178.5,
+          "involuntary_switches": 108.5,
+          "output_bytes": 52871072.0
+        }
+      }
+    },
+    {
+      "case": "ripgrep-release",
+      "threads": 1,
+      "samples": {
+        "bald": [
+          {
+            "user_ms": 73.82299999999998,
+            "system_ms": 32.08500000000036,
+            "minor_faults": 5344,
+            "major_faults": 1,
+            "voluntary_switches": 115,
+            "involuntary_switches": 0,
+            "output_bytes": 30309616
+          },
+          {
+            "user_ms": 57.159000000000404,
+            "system_ms": 40.66300000000034,
+            "minor_faults": 5332,
+            "major_faults": 1,
+            "voluntary_switches": 111,
+            "involuntary_switches": 0,
+            "output_bytes": 30309616
+          },
+          {
+            "user_ms": 64.84099999999948,
+            "system_ms": 22.986999999999647,
+            "minor_faults": 5067,
+            "major_faults": 1,
+            "voluntary_switches": 99,
+            "involuntary_switches": 2,
+            "output_bytes": 30309616
+          },
+          {
+            "user_ms": 57.82899999999991,
+            "system_ms": 36.53399999999962,
+            "minor_faults": 4915,
+            "major_faults": 1,
+            "voluntary_switches": 110,
+            "involuntary_switches": 0,
+            "output_bytes": 30309616
+          },
+          {
+            "user_ms": 76.77400000000034,
+            "system_ms": 40.65899999999978,
+            "minor_faults": 5145,
+            "major_faults": 1,
+            "voluntary_switches": 139,
+            "involuntary_switches": 1,
+            "output_bytes": 30309616
+          },
+          {
+            "user_ms": 65.1969999999995,
+            "system_ms": 31.036000000000286,
+            "minor_faults": 5172,
+            "major_faults": 1,
+            "voluntary_switches": 90,
+            "involuntary_switches": 2,
+            "output_bytes": 30309616
+          },
+          {
+            "user_ms": 64.45100000000004,
+            "system_ms": 35.490999999999495,
+            "minor_faults": 5349,
+            "major_faults": 1,
+            "voluntary_switches": 95,
+            "involuntary_switches": 1,
+            "output_bytes": 30309616
+          },
+          {
+            "user_ms": 60.79100000000004,
+            "system_ms": 38.34900000000019,
+            "minor_faults": 5318,
+            "major_faults": 1,
+            "voluntary_switches": 120,
+            "involuntary_switches": 0,
+            "output_bytes": 30309616
+          }
+        ],
+        "wild": [
+          {
+            "user_ms": 88.94599999999997,
+            "system_ms": 138.2329999999996,
+            "minor_faults": 13474,
+            "major_faults": 3,
+            "voluntary_switches": 3,
+            "involuntary_switches": 1,
+            "output_bytes": 30368960
+          },
+          {
+            "user_ms": 99.75899999999882,
+            "system_ms": 112.41199999999995,
+            "minor_faults": 13501,
+            "major_faults": 3,
+            "voluntary_switches": 5,
+            "involuntary_switches": 7,
+            "output_bytes": 30368960
+          },
+          {
+            "user_ms": 92.78200000000147,
+            "system_ms": 129.4719999999998,
+            "minor_faults": 13467,
+            "major_faults": 3,
+            "voluntary_switches": 3,
+            "involuntary_switches": 1,
+            "output_bytes": 30368960
+          },
+          {
+            "user_ms": 117.2260000000005,
+            "system_ms": 115.47100000000032,
+            "minor_faults": 13566,
+            "major_faults": 3,
+            "voluntary_switches": 3,
+            "involuntary_switches": 1,
+            "output_bytes": 30368960
+          },
+          {
+            "user_ms": 121.51599999999974,
+            "system_ms": 121.09599999999965,
+            "minor_faults": 13429,
+            "major_faults": 3,
+            "voluntary_switches": 3,
+            "involuntary_switches": 1,
+            "output_bytes": 30368960
+          },
+          {
+            "user_ms": 94.99000000000102,
+            "system_ms": 140.66500000000025,
+            "minor_faults": 13560,
+            "major_faults": 3,
+            "voluntary_switches": 4,
+            "involuntary_switches": 3,
+            "output_bytes": 30368960
+          },
+          {
+            "user_ms": 126.7870000000002,
+            "system_ms": 155.60000000000062,
+            "minor_faults": 13485,
+            "major_faults": 3,
+            "voluntary_switches": 3,
+            "involuntary_switches": 1,
+            "output_bytes": 30368960
+          },
+          {
+            "user_ms": 89.4919999999999,
+            "system_ms": 124.06199999999944,
+            "minor_faults": 13457,
+            "major_faults": 3,
+            "voluntary_switches": 3,
+            "involuntary_switches": 6,
+            "output_bytes": 30368960
+          }
+        ]
+      },
+      "medians": {
+        "bald": {
+          "user_ms": 64.64599999999976,
+          "system_ms": 36.01249999999956,
+          "minor_faults": 5245.0,
+          "major_faults": 1.0,
+          "voluntary_switches": 110.5,
+          "involuntary_switches": 0.5,
+          "output_bytes": 30309616.0
+        },
+        "wild": {
+          "user_ms": 97.37449999999993,
+          "system_ms": 126.76699999999963,
+          "minor_faults": 13479.5,
+          "major_faults": 3.0,
+          "voluntary_switches": 3.0,
+          "involuntary_switches": 1.0,
+          "output_bytes": 30368960.0
+        }
+      }
+    },
+    {
+      "case": "ripgrep-release",
+      "threads": 4,
+      "samples": {
+        "bald": [
+          {
+            "user_ms": 70.45500000000082,
+            "system_ms": 142.41800000000015,
+            "minor_faults": 15253,
+            "major_faults": 2,
+            "voluntary_switches": 321,
+            "involuntary_switches": 1856,
+            "output_bytes": 30309616
+          },
+          {
+            "user_ms": 84.67599999999997,
+            "system_ms": 148.06800000000032,
+            "minor_faults": 15205,
+            "major_faults": 1,
+            "voluntary_switches": 288,
+            "involuntary_switches": 784,
+            "output_bytes": 30309616
+          },
+          {
+            "user_ms": 84.75699999999975,
+            "system_ms": 164.80999999999923,
+            "minor_faults": 15269,
+            "major_faults": 2,
+            "voluntary_switches": 314,
+            "involuntary_switches": 813,
+            "output_bytes": 30309616
+          },
+          {
+            "user_ms": 92.34200000000037,
+            "system_ms": 125.57900000000011,
+            "minor_faults": 12341,
+            "major_faults": 1,
+            "voluntary_switches": 374,
+            "involuntary_switches": 853,
+            "output_bytes": 30309616
+          },
+          {
+            "user_ms": 77.59300000000025,
+            "system_ms": 109.039000000001,
+            "minor_faults": 12092,
+            "major_faults": 1,
+            "voluntary_switches": 333,
+            "involuntary_switches": 314,
+            "output_bytes": 30309616
+          },
+          {
+            "user_ms": 49.46999999999946,
+            "system_ms": 199.04099999999937,
+            "minor_faults": 14959,
+            "major_faults": 1,
+            "voluntary_switches": 319,
+            "involuntary_switches": 374,
+            "output_bytes": 30309616
+          },
+          {
+            "user_ms": 93.81800000000062,
+            "system_ms": 137.2370000000007,
+            "minor_faults": 13366,
+            "major_faults": 2,
+            "voluntary_switches": 402,
+            "involuntary_switches": 392,
+            "output_bytes": 30309616
+          },
+          {
+            "user_ms": 82.02499999999979,
+            "system_ms": 119.90500000000104,
+            "minor_faults": 12223,
+            "major_faults": 1,
+            "voluntary_switches": 336,
+            "involuntary_switches": 1237,
+            "output_bytes": 30309616
+          }
+        ],
+        "wild": [
+          {
+            "user_ms": 104.83200000000004,
+            "system_ms": 204.03699999999958,
+            "minor_faults": 14269,
+            "major_faults": 33,
+            "voluntary_switches": 1305,
+            "involuntary_switches": 188,
+            "output_bytes": 30368960
+          },
+          {
+            "user_ms": 104.73400000000055,
+            "system_ms": 171.48200000000014,
+            "minor_faults": 13956,
+            "major_faults": 30,
+            "voluntary_switches": 1313,
+            "involuntary_switches": 985,
+            "output_bytes": 30368960
+          },
+          {
+            "user_ms": 130.98100000000022,
+            "system_ms": 168.66899999999953,
+            "minor_faults": 13999,
+            "major_faults": 21,
+            "voluntary_switches": 1020,
+            "involuntary_switches": 261,
+            "output_bytes": 30368960
+          },
+          {
+            "user_ms": 151.9940000000002,
+            "system_ms": 160.72799999999887,
+            "minor_faults": 13986,
+            "major_faults": 14,
+            "voluntary_switches": 1045,
+            "involuntary_switches": 6,
+            "output_bytes": 30368960
+          },
+          {
+            "user_ms": 104.7779999999996,
+            "system_ms": 188.89199999999917,
+            "minor_faults": 13854,
+            "major_faults": 25,
+            "voluntary_switches": 910,
+            "involuntary_switches": 479,
+            "output_bytes": 30368960
+          },
+          {
+            "user_ms": 121.9809999999999,
+            "system_ms": 185.26800000000065,
+            "minor_faults": 13922,
+            "major_faults": 42,
+            "voluntary_switches": 1246,
+            "involuntary_switches": 5,
+            "output_bytes": 30368960
+          },
+          {
+            "user_ms": 123.97599999999898,
+            "system_ms": 187.4369999999992,
+            "minor_faults": 14245,
+            "major_faults": 34,
+            "voluntary_switches": 1459,
+            "involuntary_switches": 627,
+            "output_bytes": 30368960
+          },
+          {
+            "user_ms": 118.08300000000038,
+            "system_ms": 173.47600000000085,
+            "minor_faults": 14052,
+            "major_faults": 30,
+            "voluntary_switches": 1138,
+            "involuntary_switches": 460,
+            "output_bytes": 30368960
+          }
+        ]
+      },
+      "medians": {
+        "bald": {
+          "user_ms": 83.35049999999988,
+          "system_ms": 139.82750000000044,
+          "minor_faults": 14162.5,
+          "major_faults": 1.0,
+          "voluntary_switches": 327.0,
+          "involuntary_switches": 798.5,
+          "output_bytes": 30309616.0
+        },
+        "wild": {
+          "user_ms": 120.03200000000014,
+          "system_ms": 179.37200000000075,
+          "minor_faults": 13992.5,
+          "major_faults": 30.0,
+          "voluntary_switches": 1192.0,
+          "involuntary_switches": 360.5,
+          "output_bytes": 30368960.0
+        }
+      }
+    },
+    {
+      "case": "chain-2000",
+      "threads": 1,
+      "samples": {
+        "bald": [
+          {
+            "user_ms": 10.02499999999884,
+            "system_ms": 24.799999999999045,
+            "minor_faults": 1452,
+            "major_faults": 1,
+            "voluntary_switches": 4,
+            "involuntary_switches": 0,
+            "output_bytes": 495872
+          },
+          {
+            "user_ms": 7.372000000000156,
+            "system_ms": 14.822999999999809,
+            "minor_faults": 1452,
+            "major_faults": 1,
+            "voluntary_switches": 4,
+            "involuntary_switches": 0,
+            "output_bytes": 495872
+          },
+          {
+            "user_ms": 3.5530000000001394,
+            "system_ms": 15.59499999999936,
+            "minor_faults": 1453,
+            "major_faults": 1,
+            "voluntary_switches": 5,
+            "involuntary_switches": 0,
+            "output_bytes": 495872
+          },
+          {
+            "user_ms": 11.129000000000389,
+            "system_ms": 11.42499999999913,
+            "minor_faults": 1454,
+            "major_faults": 1,
+            "voluntary_switches": 4,
+            "involuntary_switches": 0,
+            "output_bytes": 495872
+          },
+          {
+            "user_ms": 11.839000000000155,
+            "system_ms": 11.513000000000773,
+            "minor_faults": 1453,
+            "major_faults": 1,
+            "voluntary_switches": 4,
+            "involuntary_switches": 1,
+            "output_bytes": 495872
+          },
+          {
+            "user_ms": 6.887000000000754,
+            "system_ms": 15.605000000000757,
+            "minor_faults": 1450,
+            "major_faults": 1,
+            "voluntary_switches": 4,
+            "involuntary_switches": 1,
+            "output_bytes": 495872
+          },
+          {
+            "user_ms": 7.493000000000194,
+            "system_ms": 14.419999999999433,
+            "minor_faults": 1452,
+            "major_faults": 1,
+            "voluntary_switches": 4,
+            "involuntary_switches": 1,
+            "output_bytes": 495872
+          },
+          {
+            "user_ms": 6.33999999999979,
+            "system_ms": 17.457000000000278,
+            "minor_faults": 1450,
+            "major_faults": 1,
+            "voluntary_switches": 3,
+            "involuntary_switches": 1,
+            "output_bytes": 495872
+          }
+        ],
+        "wild": [
+          {
+            "user_ms": 7.860000000000866,
+            "system_ms": 31.242000000000658,
+            "minor_faults": 4114,
+            "major_faults": 1,
+            "voluntary_switches": 3,
+            "involuntary_switches": 0,
+            "output_bytes": 336336
+          },
+          {
+            "user_ms": 12.856000000001089,
+            "system_ms": 23.419000000000523,
+            "minor_faults": 4112,
+            "major_faults": 1,
+            "voluntary_switches": 3,
+            "involuntary_switches": 1,
+            "output_bytes": 336336
+          },
+          {
+            "user_ms": 15.888000000000346,
+            "system_ms": 15.77499999999965,
+            "minor_faults": 4176,
+            "major_faults": 1,
+            "voluntary_switches": 4,
+            "involuntary_switches": 0,
+            "output_bytes": 336336
+          },
+          {
+            "user_ms": 12.16399999999851,
+            "system_ms": 24.46600000000032,
+            "minor_faults": 4125,
+            "major_faults": 1,
+            "voluntary_switches": 3,
+            "involuntary_switches": 1,
+            "output_bytes": 336336
+          },
+          {
+            "user_ms": 16.270999999999702,
+            "system_ms": 16.021999999999537,
+            "minor_faults": 4107,
+            "major_faults": 1,
+            "voluntary_switches": 3,
+            "involuntary_switches": 1,
+            "output_bytes": 336336
+          },
+          {
+            "user_ms": 24.4459999999993,
+            "system_ms": 20.018000000000313,
+            "minor_faults": 4107,
+            "major_faults": 1,
+            "voluntary_switches": 3,
+            "involuntary_switches": 1,
+            "output_bytes": 336336
+          },
+          {
+            "user_ms": 13.085999999999487,
+            "system_ms": 23.9609999999999,
+            "minor_faults": 4110,
+            "major_faults": 1,
+            "voluntary_switches": 4,
+            "involuntary_switches": 0,
+            "output_bytes": 336336
+          },
+          {
+            "user_ms": 7.330999999998866,
+            "system_ms": 30.424999999999258,
+            "minor_faults": 4110,
+            "major_faults": 1,
+            "voluntary_switches": 3,
+            "involuntary_switches": 1,
+            "output_bytes": 336336
+          }
+        ]
+      },
+      "medians": {
+        "bald": {
+          "user_ms": 7.432500000000175,
+          "system_ms": 15.208999999999584,
+          "minor_faults": 1452.0,
+          "major_faults": 1.0,
+          "voluntary_switches": 4.0,
+          "involuntary_switches": 0.5,
+          "output_bytes": 495872.0
+        },
+        "wild": {
+          "user_ms": 12.971000000000288,
+          "system_ms": 23.69000000000021,
+          "minor_faults": 4111.0,
+          "major_faults": 1.0,
+          "voluntary_switches": 3.0,
+          "involuntary_switches": 1.0,
+          "output_bytes": 336336.0
+        }
+      }
+    },
+    {
+      "case": "chain-2000",
+      "threads": 4,
+      "samples": {
+        "bald": [
+          {
+            "user_ms": 7.559999999999789,
+            "system_ms": 23.53100000000019,
+            "minor_faults": 3599,
+            "major_faults": 4,
+            "voluntary_switches": 97,
+            "involuntary_switches": 948,
+            "output_bytes": 495872
+          },
+          {
+            "user_ms": 4.497999999999891,
+            "system_ms": 28.777999999999082,
+            "minor_faults": 3524,
+            "major_faults": 1,
+            "voluntary_switches": 42,
+            "involuntary_switches": 1048,
+            "output_bytes": 495872
+          },
+          {
+            "user_ms": 9.745000000000559,
+            "system_ms": 27.264999999999873,
+            "minor_faults": 3524,
+            "major_faults": 2,
+            "voluntary_switches": 90,
+            "involuntary_switches": 559,
+            "output_bytes": 495872
+          },
+          {
+            "user_ms": 7.533000000000456,
+            "system_ms": 27.024000000000825,
+            "minor_faults": 3544,
+            "major_faults": 1,
+            "voluntary_switches": 83,
+            "involuntary_switches": 800,
+            "output_bytes": 495872
+          },
+          {
+            "user_ms": 16.690000000000538,
+            "system_ms": 16.951999999999856,
+            "minor_faults": 3543,
+            "major_faults": 2,
+            "voluntary_switches": 76,
+            "involuntary_switches": 743,
+            "output_bytes": 495872
+          },
+          {
+            "user_ms": 12.35499999999945,
+            "system_ms": 21.438999999999098,
+            "minor_faults": 3519,
+            "major_faults": 2,
+            "voluntary_switches": 73,
+            "involuntary_switches": 938,
+            "output_bytes": 495872
+          },
+          {
+            "user_ms": 0.0,
+            "system_ms": 29.663000000001105,
+            "minor_faults": 3488,
+            "major_faults": 2,
+            "voluntary_switches": 66,
+            "involuntary_switches": 587,
+            "output_bytes": 495872
+          },
+          {
+            "user_ms": 17.60799999999918,
+            "system_ms": 17.274999999999707,
+            "minor_faults": 3556,
+            "major_faults": 1,
+            "voluntary_switches": 153,
+            "involuntary_switches": 7,
+            "output_bytes": 495872
+          }
+        ],
+        "wild": [
+          {
+            "user_ms": 13.384000000000285,
+            "system_ms": 103.4430000000004,
+            "minor_faults": 4626,
+            "major_faults": 1,
+            "voluntary_switches": 243,
+            "involuntary_switches": 1221,
+            "output_bytes": 336336
+          },
+          {
+            "user_ms": 28.63199999999999,
+            "system_ms": 115.13799999999996,
+            "minor_faults": 4638,
+            "major_faults": 1,
+            "voluntary_switches": 423,
+            "involuntary_switches": 4,
+            "output_bytes": 336336
+          },
+          {
+            "user_ms": 19.78100000000005,
+            "system_ms": 114.12400000000034,
+            "minor_faults": 4609,
+            "major_faults": 1,
+            "voluntary_switches": 265,
+            "involuntary_switches": 1380,
+            "output_bytes": 336336
+          },
+          {
+            "user_ms": 43.96599999999928,
+            "system_ms": 106.00200000000015,
+            "minor_faults": 4673,
+            "major_faults": 1,
+            "voluntary_switches": 428,
+            "involuntary_switches": 8,
+            "output_bytes": 336336
+          },
+          {
+            "user_ms": 41.65599999999969,
+            "system_ms": 80.22699999999894,
+            "minor_faults": 4608,
+            "major_faults": 1,
+            "voluntary_switches": 366,
+            "involuntary_switches": 71,
+            "output_bytes": 336336
+          },
+          {
+            "user_ms": 45.94499999999968,
+            "system_ms": 89.41900000000125,
+            "minor_faults": 4670,
+            "major_faults": 4,
+            "voluntary_switches": 458,
+            "involuntary_switches": 25,
+            "output_bytes": 336336
+          },
+          {
+            "user_ms": 38.336000000001036,
+            "system_ms": 113.8559999999984,
+            "minor_faults": 4609,
+            "major_faults": 1,
+            "voluntary_switches": 412,
+            "involuntary_switches": 70,
+            "output_bytes": 336336
+          },
+          {
+            "user_ms": 25.299999999999656,
+            "system_ms": 106.51200000000038,
+            "minor_faults": 4683,
+            "major_faults": 1,
+            "voluntary_switches": 237,
+            "involuntary_switches": 438,
+            "output_bytes": 336336
+          }
+        ]
+      },
+      "medians": {
+        "bald": {
+          "user_ms": 8.652500000000174,
+          "system_ms": 25.277500000000508,
+          "minor_faults": 3533.5,
+          "major_faults": 2.0,
+          "voluntary_switches": 79.5,
+          "involuntary_switches": 771.5,
+          "output_bytes": 495872.0
+        },
+        "wild": {
+          "user_ms": 33.48400000000051,
+          "system_ms": 106.25700000000026,
+          "minor_faults": 4632.0,
+          "major_faults": 1.0,
+          "voluntary_switches": 389.0,
+          "involuntary_switches": 70.5,
+          "output_bytes": 336336.0
+        }
+      }
+    }
+  ],
+  "qualification": "CPU accounting diagnostic, no elapsed-time claim or cgroup-interference qualification"
+}

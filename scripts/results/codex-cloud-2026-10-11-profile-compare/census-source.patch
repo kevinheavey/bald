@@ -1,0 +1,42 @@
+diff --git a/crates/bald-layout-bin-merge-dedup/src/lib.rs b/crates/bald-layout-bin-merge-dedup/src/lib.rs
+index e1816732..c0771543 100644
+--- a/crates/bald-layout-bin-merge-dedup/src/lib.rs
++++ b/crates/bald-layout-bin-merge-dedup/src/lib.rs
+@@ -613,7 +613,36 @@ fn dedup_frags<'link, const SHARDS: usize, const OFFSETS: usize>(
+             // Deduplication is independent per canonical output name. Keeping
+             // that partition as separate dictionaries removes both the name
+             // and the full routing hash from every random-read entry.
+-            let mut tables: Vec<HashTable<DedupEntry>> = initial_table_capacity
++            // Medium-sized, short-fragment populations can exceed the fixed
++            // 30% reservation and force growth to rehash every stored string.
++            // Estimate from the existing scan hashes, retaining the tuned
++            // long-name and giant-table paths. Estimates size storage only;
++            // exact byte equality still determines fragment identity.
++            let exact_capacities = if many_merge_frags
++                && !unique_heavy
++                && !bald_performance_policy::merge::PRODUCTION
++                    .long_compare(representative_frags, false)
++            {
++                let mut estimates = vec![Cardinality::default(); nnames];
++                for (si, &(scan, offsets)) in scanned.iter().enumerate() {
++                    if representatives[si].index() == si {
++                        let sketch = &mut estimates[sec_ni[si].index()];
++                        for fragment in &scan[offsets[sh] as usize..offsets[sh + 1] as usize] {
++                            sketch.insert(fragment.h);
++                        }
++                    }
++                }
++                Some(
++                    estimates
++                        .iter()
++                        .map(Cardinality::capacity)
++                        .collect::<Vec<_>>(),
++                )
++            } else {
++                None
++            };
++            let table_capacities = exact_capacities.as_ref().unwrap_or(&initial_table_capacity);
++            let mut tables: Vec<HashTable<DedupEntry>> = table_capacities
+                 .iter()
+                 .map(|&n| HashTable::with_capacity(if long_compare { 0 } else { n }))
+                 .collect();
