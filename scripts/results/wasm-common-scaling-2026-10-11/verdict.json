@@ -1,0 +1,17 @@
+{
+  "bugs": "Quadratic scans in final common allocation and relocatable common metadata aggregation.",
+  "fix_commits": [
+    "407a234a5fd4a706f784ba895510bdec58a7278c",
+    "8c92f9daa9c138a1b6b72895a3fb7b0c6d5c9c3d"
+  ],
+  "fix": "Index only retained common names and aggregate metadata in one pass for sets larger than eight. Keep bounded direct scans for small sets and lazily initialize partial-link lookup.",
+  "correctness": "Eight selected Node integration tests pass; all 20 benchmark cases pass independent runtime checks and baseline byte equality. These are performance fixes preserving existing correct semantics.",
+  "performance": "All ten final-link comparisons clear a 1% latency margin at Holm suite alpha 0.025. Nine of ten partial-link comparisons clear the initial check at alpha 0.025; ordinary code clears its predeclared fresh 4000-pair follow-up at alpha 0.025. No pooling or early stopping. Final and partial suites are assessed separately.",
+  "speedup_at_16384_commons": {
+    "full": 72.9705163074786,
+    "partial": 85.81432360478003
+  },
+  "historical_evidence": "Initial-full compares the first fix separately and does not contribute to the final verdict.",
+  "scope": "Linker-script support untouched. No separate correctness bug confirmed in the bounded ELF audits.",
+  "limits": "Local Linux wasm32 warm-input one-worker links; LLVM 18.1.3 aborts on common metadata, so an independent model and baseline byte equality replace that unavailable common-symbol oracle."
+}

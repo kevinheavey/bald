@@ -1,0 +1,1752 @@
+{
+  "initial-full": {
+    "baseline_revision": "0610aaad9ba4cbc4276a1661a5692efba3efeaeb",
+    "candidate_revision": "407a234a5fd4a706f784ba895510bdec58a7278c",
+    "build_sha256": {
+      "base": "c50bfee369e046c0b587e53e12c13035a147900a6dc51b624ccf623695a080d5",
+      "cand": "76bc066d2b05606c11bc7f0e4692d9f4b4831a07ad524cfa629efaabb4a238fd"
+    },
+    "build_recipe": "scripts/build-release.sh -p bald; matched plain releases",
+    "scope": "Linux wasm32 full links, warm inputs, one worker, fresh output each invocation",
+    "baseline_build_note": "Built at 5d1bd73c; baseline 0610aaad changes only verification artifacts.",
+    "platform": "Linux Ubuntu-noble-latest-amd64-base.zst 6.8.0-139-generic #139-Ubuntu SMP PREEMPT_DYNAMIC Sat Aug  1 03:52:05 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux",
+    "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
+    "input_sha256": {
+      "/tmp/bald-wasm-common-perf/plain.c": "36c3c8eea147bf4bf6ff8fba99f85823ab1520ec25009d70d18d75c5baa2d64f",
+      "/tmp/bald-wasm-common-perf/plain.o": "c6c17ece70c91b1afeec938a663e4a0d0ec962c4250fcd8710dc230e51f8abee",
+      "/tmp/bald-wasm-common-perf/data.c": "17cd5e8ca78efed3aaca8d1b71d97b04ce09b8c57774ad5f13f68797fb7638f2",
+      "/tmp/bald-wasm-common-perf/data.o": "9c7bcbf54a8ad0afbc5e57a58c1295254a5c21ff65fe4aa09688c57d50add451",
+      "/tmp/bald-wasm-common-perf/commons-1.o": "3a9d12d6afe44e996113afbc38c2330427e5f2f7d72aa8177175555d049b7daa",
+      "/tmp/bald-wasm-common-perf/commons-8.o": "df5e4c6eb5570552e27a4ae87f9d6a267fc28af1ca86ea289ad23480fe55acff",
+      "/tmp/bald-wasm-common-perf/commons-9.o": "44e51d967b307ac5b3ed4f3e4cdb50800f9a36dca842d989cde51386cdb2f5a2",
+      "/tmp/bald-wasm-common-perf/commons-512.o": "2c7a1dacceb436fe2081e6fed8f1422e472a4e81f79ea16d3b6839a1b8c831a8",
+      "/tmp/bald-wasm-common-perf/commons-4096.o": "7e0bdc56c609f8f8866419f5f399edb42b3174b189965d70ea6780b9da93b07a",
+      "/tmp/bald-wasm-common-perf/commons-16384.o": "f319dabc3212523900ad1006de5e0d80b5eedaaadf364f1656e62a7ce8f51a0c",
+      "/tmp/bald-wasm-common-perf/commons-8192.o": "7864fe23262553257472c028d3507eb4472f94986ff8fa093ca27c05dd2f2bc8"
+    },
+    "suite_alpha": 0.025,
+    "margin_percent": 1,
+    "follow_up": "If inconclusive, use fresh fixed-count 4000-pair samples at alpha 0.025, without pooling or early stopping.",
+    "cases": {
+      "ordinary-code": {
+        "rounds": 3000,
+        "argv": {
+          "base": [
+            "/tmp/bald-wasm-common-perf/base/bald",
+            "-m",
+            "wasm32",
+            "--no-entry",
+            "--threads=1",
+            "--export=answer",
+            "/tmp/bald-wasm-common-perf/plain.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/base/ordinary-code/fixture.wasm"
+          ],
+          "cand": [
+            "/tmp/bald-wasm-common-perf/cand/bald",
+            "-m",
+            "wasm32",
+            "--no-entry",
+            "--threads=1",
+            "--export=answer",
+            "/tmp/bald-wasm-common-perf/plain.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/cand/ordinary-code/fixture.wasm"
+          ]
+        },
+        "instructions": {
+          "base": [
+            1070153,
+            1070153,
+            1070153
+          ],
+          "cand": [
+            1070518,
+            1070518,
+            1070518
+          ]
+        },
+        "output_sha256": "a01f764c26641e48fabe72369353a5e73178b31eeffdd594dc8e30238194fe58",
+        "instruction_delta_percent": 0.03410727251149659,
+        "candidate_over_baseline_95ci": [
+          0.9972668314689975,
+          0.9928568524213873,
+          1.001696398350597
+        ],
+        "noninferiority_p_1_percent": 1.084300350910403e-08,
+        "median_ms": {
+          "base": 1.5432285000000001,
+          "cand": 1.538364
+        }
+      },
+      "ordinary-data-256": {
+        "rounds": 3000,
+        "argv": {
+          "base": [
+            "/tmp/bald-wasm-common-perf/base/bald",
+            "-m",
+            "wasm32",
+            "--no-entry",
+            "--threads=1",
+            "--export-all",
+            "/tmp/bald-wasm-common-perf/data.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/base/ordinary-data-256/fixture.wasm"
+          ],
+          "cand": [
+            "/tmp/bald-wasm-common-perf/cand/bald",
+            "-m",
+            "wasm32",
+            "--no-entry",
+            "--threads=1",
+            "--export-all",
+            "/tmp/bald-wasm-common-perf/data.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/cand/ordinary-data-256/fixture.wasm"
+          ]
+        },
+        "instructions": {
+          "base": [
+            2358432,
+            2358432,
+            2358432
+          ],
+          "cand": [
+            2358906,
+            2358906,
+            2358906
+          ]
+        },
+        "output_sha256": "779e811f45d7492e8fab81ea9c93ac4ed66a689284f70d02ddeedd1fce25d559",
+        "instruction_delta_percent": 0.02009809907599358,
+        "candidate_over_baseline_95ci": [
+          0.9975706738928055,
+          0.9934391393767831,
+          1.0017193907170143
+        ],
+        "noninferiority_p_1_percent": 2.720716560177367e-09,
+        "median_ms": {
+          "base": 1.631092,
+          "cand": 1.6265185
+        }
+      },
+      "commons-1": {
+        "rounds": 3000,
+        "argv": {
+          "base": [
+            "/tmp/bald-wasm-common-perf/base/bald",
+            "-m",
+            "wasm32",
+            "--no-entry",
+            "--threads=1",
+            "--export-all",
+            "/tmp/bald-wasm-common-perf/commons-1.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/base/commons-1/fixture.wasm"
+          ],
+          "cand": [
+            "/tmp/bald-wasm-common-perf/cand/bald",
+            "-m",
+            "wasm32",
+            "--no-entry",
+            "--threads=1",
+            "--export-all",
+            "/tmp/bald-wasm-common-perf/commons-1.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/cand/commons-1/fixture.wasm"
+          ]
+        },
+        "instructions": {
+          "base": [
+            1081314,
+            1081314,
+            1081314
+          ],
+          "cand": [
+            1081715,
+            1081715,
+            1081715
+          ]
+        },
+        "output_sha256": "d36fdb0c5cff6ab6f80020e27c0d66e188a8ea6238956098db903b0de67cd18e",
+        "instruction_delta_percent": 0.03708451014228231,
+        "candidate_over_baseline_95ci": [
+          0.9972265910426937,
+          0.9933096591026411,
+          1.0011589686755193
+        ],
+        "noninferiority_p_1_percent": 1.312467036772251e-10,
+        "median_ms": {
+          "base": 1.531452,
+          "cand": 1.5267325
+        }
+      },
+      "commons-8": {
+        "rounds": 3000,
+        "argv": {
+          "base": [
+            "/tmp/bald-wasm-common-perf/base/bald",
+            "-m",
+            "wasm32",
+            "--no-entry",
+            "--threads=1",
+            "--export-all",
+            "/tmp/bald-wasm-common-perf/commons-8.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/base/commons-8/fixture.wasm"
+          ],
+          "cand": [
+            "/tmp/bald-wasm-common-perf/cand/bald",
+            "-m",
+            "wasm32",
+            "--no-entry",
+            "--threads=1",
+            "--export-all",
+            "/tmp/bald-wasm-common-perf/commons-8.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/cand/commons-8/fixture.wasm"
+          ]
+        },
+        "instructions": {
+          "base": [
+            1108803,
+            1108803,
+            1108803
+          ],
+          "cand": [
+            1108991,
+            1108991,
+            1108991
+          ]
+        },
+        "output_sha256": "22d007b3708b5b0790d7da7d554c2b75abadeef5ea0f624edefe2bd5052193d5",
+        "instruction_delta_percent": 0.016955221080761085,
+        "candidate_over_baseline_95ci": [
+          0.9967797629249004,
+          0.9927937239077588,
+          1.0007818057771425
+        ],
+        "noninferiority_p_1_percent": 6.605381128173582e-11,
+        "median_ms": {
+          "base": 1.543178,
+          "cand": 1.5371375
+        }
+      },
+      "commons-9": {
+        "rounds": 3000,
+        "argv": {
+          "base": [
+            "/tmp/bald-wasm-common-perf/base/bald",
+            "-m",
+            "wasm32",
+            "--no-entry",
+            "--threads=1",
+            "--export-all",
+            "/tmp/bald-wasm-common-perf/commons-9.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/base/commons-9/fixture.wasm"
+          ],
+          "cand": [
+            "/tmp/bald-wasm-common-perf/cand/bald",
+            "-m",
+            "wasm32",
+            "--no-entry",
+            "--threads=1",
+            "--export-all",
+            "/tmp/bald-wasm-common-perf/commons-9.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/cand/commons-9/fixture.wasm"
+          ]
+        },
+        "instructions": {
+          "base": [
+            1113086,
+            1113086,
+            1113086
+          ],
+          "cand": [
+            1110698,
+            1110698,
+            1110698
+          ]
+        },
+        "output_sha256": "d2279ed0848d4a9e2507f33b03459658e76d30c7ca038d77dc66b31f6f0f0180",
+        "instruction_delta_percent": -0.21453867895202539,
+        "candidate_over_baseline_95ci": [
+          1.0010362422309036,
+          0.9970936025985967,
+          1.0049944715803945
+        ],
+        "noninferiority_p_1_percent": 4.896651751161182e-06,
+        "median_ms": {
+          "base": 1.541426,
+          "cand": 1.541045
+        }
+      },
+      "commons-512": {
+        "rounds": 500,
+        "argv": {
+          "base": [
+            "/tmp/bald-wasm-common-perf/base/bald",
+            "-m",
+            "wasm32",
+            "--no-entry",
+            "--threads=1",
+            "--export-all",
+            "/tmp/bald-wasm-common-perf/commons-512.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/base/commons-512/fixture.wasm"
+          ],
+          "cand": [
+            "/tmp/bald-wasm-common-perf/cand/bald",
+            "-m",
+            "wasm32",
+            "--no-entry",
+            "--threads=1",
+            "--export-all",
+            "/tmp/bald-wasm-common-perf/commons-512.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/cand/commons-512/fixture.wasm"
+          ]
+        },
+        "instructions": {
+          "base": [
+            15489647,
+            15489647,
+            15489647
+          ],
+          "cand": [
+            3370994,
+            3370994,
+            3370994
+          ]
+        },
+        "output_sha256": "cc61e9495c106295a39c30b04aa25ceaa01c66cf0f9233a33712fa715f5c5807",
+        "instruction_delta_percent": -78.23711541005422,
+        "candidate_over_baseline_95ci": [
+          0.7513756921920199,
+          0.7449073007553952,
+          0.7579002518092156
+        ],
+        "noninferiority_p_1_percent": 1.5277577790273028e-252,
+        "median_ms": {
+          "base": 2.2207865,
+          "cand": 1.681771
+        }
+      },
+      "commons-4096": {
+        "rounds": 100,
+        "argv": {
+          "base": [
+            "/tmp/bald-wasm-common-perf/base/bald",
+            "-m",
+            "wasm32",
+            "--no-entry",
+            "--threads=1",
+            "--export-all",
+            "/tmp/bald-wasm-common-perf/commons-4096.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/base/commons-4096/fixture.wasm"
+          ],
+          "cand": [
+            "/tmp/bald-wasm-common-perf/cand/bald",
+            "-m",
+            "wasm32",
+            "--no-entry",
+            "--threads=1",
+            "--export-all",
+            "/tmp/bald-wasm-common-perf/commons-4096.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/cand/commons-4096/fixture.wasm"
+          ]
+        },
+        "instructions": {
+          "base": [],
+          "cand": []
+        },
+        "output_sha256": "8e533cb1ca7669c255c8042d2af33df935d1517e79f0fa0ff801f54160e7715f",
+        "candidate_over_baseline_95ci": [
+          0.07941445271034457,
+          0.07789767240758395,
+          0.08096076691849334
+        ],
+        "noninferiority_p_1_percent": 9.984579762180786e-143,
+        "median_ms": {
+          "base": 37.455344,
+          "cand": 2.9232145000000003
+        }
+      },
+      "commons-16384": {
+        "rounds": 40,
+        "argv": {
+          "base": [
+            "/tmp/bald-wasm-common-perf/base/bald",
+            "-m",
+            "wasm32",
+            "--no-entry",
+            "--threads=1",
+            "--export-all",
+            "/tmp/bald-wasm-common-perf/commons-16384.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/base/commons-16384/fixture.wasm"
+          ],
+          "cand": [
+            "/tmp/bald-wasm-common-perf/cand/bald",
+            "-m",
+            "wasm32",
+            "--no-entry",
+            "--threads=1",
+            "--export-all",
+            "/tmp/bald-wasm-common-perf/commons-16384.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/cand/commons-16384/fixture.wasm"
+          ]
+        },
+        "instructions": {
+          "base": [],
+          "cand": []
+        },
+        "output_sha256": "f4bf8a158f142ee07ef8789a69ee39626ceb5f471dd390848c6bc77bff679d4c",
+        "candidate_over_baseline_95ci": [
+          0.013557827192825559,
+          0.013166041649482298,
+          0.01396127120695748
+        ],
+        "noninferiority_p_1_percent": 2.3287816239863404e-67,
+        "median_ms": {
+          "base": 528.1182699999999,
+          "cand": 7.219276
+        }
+      },
+      "commons-8192-live-2": {
+        "rounds": 1000,
+        "argv": {
+          "base": [
+            "/tmp/bald-wasm-common-perf/base/bald",
+            "-m",
+            "wasm32",
+            "--no-entry",
+            "--threads=1",
+            "--export=common00000",
+            "--export=common00001",
+            "/tmp/bald-wasm-common-perf/commons-8192.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/base/commons-8192-live-2/fixture.wasm"
+          ],
+          "cand": [
+            "/tmp/bald-wasm-common-perf/cand/bald",
+            "-m",
+            "wasm32",
+            "--no-entry",
+            "--threads=1",
+            "--export=common00000",
+            "--export=common00001",
+            "/tmp/bald-wasm-common-perf/commons-8192.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/cand/commons-8192-live-2/fixture.wasm"
+          ]
+        },
+        "instructions": {
+          "base": [
+            8809268,
+            8809268,
+            8809268
+          ],
+          "cand": [
+            8666112,
+            8666112,
+            8666112
+          ]
+        },
+        "output_sha256": "6f13c28203014fa6251703c8c1395d4f1f285656361d1e54b4ae4816e45e6afd",
+        "instruction_delta_percent": -1.6250612423188815,
+        "candidate_over_baseline_95ci": [
+          0.9929083177935148,
+          0.9860012489962755,
+          0.9998637715186824
+        ],
+        "noninferiority_p_1_percent": 9.24430349094085e-07,
+        "median_ms": {
+          "base": 2.045726,
+          "cand": 2.0277374999999997
+        }
+      },
+      "commons-8192-live-9": {
+        "rounds": 1000,
+        "argv": {
+          "base": [
+            "/tmp/bald-wasm-common-perf/base/bald",
+            "-m",
+            "wasm32",
+            "--no-entry",
+            "--threads=1",
+            "--export=common00000",
+            "--export=common00001",
+            "--export=common00002",
+            "--export=common00003",
+            "--export=common00004",
+            "--export=common00005",
+            "--export=common00006",
+            "--export=common00007",
+            "--export=common00008",
+            "/tmp/bald-wasm-common-perf/commons-8192.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/base/commons-8192-live-9/fixture.wasm"
+          ],
+          "cand": [
+            "/tmp/bald-wasm-common-perf/cand/bald",
+            "-m",
+            "wasm32",
+            "--no-entry",
+            "--threads=1",
+            "--export=common00000",
+            "--export=common00001",
+            "--export=common00002",
+            "--export=common00003",
+            "--export=common00004",
+            "--export=common00005",
+            "--export=common00006",
+            "--export=common00007",
+            "--export=common00008",
+            "/tmp/bald-wasm-common-perf/commons-8192.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/cand/commons-8192-live-9/fixture.wasm"
+          ]
+        },
+        "instructions": {
+          "base": [
+            11466806,
+            11466806,
+            11466806
+          ],
+          "cand": [
+            8515932,
+            8515932,
+            8515932
+          ]
+        },
+        "output_sha256": "e09a7ffee0c51bbe4617ddc1dadb31200cdad30dde956bf5334b816bead8bef5",
+        "instruction_delta_percent": -25.734053580395443,
+        "candidate_over_baseline_95ci": [
+          0.9394933277455332,
+          0.9328871546005872,
+          0.9461462820294473
+        ],
+        "noninferiority_p_1_percent": 3.520926503560841e-76,
+        "median_ms": {
+          "base": 2.1584005,
+          "cand": 2.0302375
+        }
+      }
+    },
+    "noninferiority": {
+      "cleared": [
+        "ordinary-code",
+        "ordinary-data-256",
+        "commons-1",
+        "commons-8",
+        "commons-9",
+        "commons-512",
+        "commons-4096",
+        "commons-16384",
+        "commons-8192-live-2",
+        "commons-8192-live-9"
+      ],
+      "inconclusive": []
+    }
+  },
+  "full": {
+    "baseline_revision": "0610aaad9ba4cbc4276a1661a5692efba3efeaeb",
+    "candidate_revision": "8c92f9daa9c138a1b6b72895a3fb7b0c6d5c9c3d",
+    "build_sha256": {
+      "base": "c50bfee369e046c0b587e53e12c13035a147900a6dc51b624ccf623695a080d5",
+      "cand": "f1bb34e62970a15ba27a165990485268563a9a2ed2eb3d10a198a8491cdfa2aa"
+    },
+    "build_recipe": "scripts/build-release.sh -p bald; matched plain releases",
+    "scope": "Linux wasm32 full links, warm inputs, one worker, fresh output each invocation",
+    "mode": "full",
+    "baseline_build_note": "Built at 5d1bd73c; baseline 0610aaad changes only verification artifacts.",
+    "platform": "Linux Ubuntu-noble-latest-amd64-base.zst 6.8.0-139-generic #139-Ubuntu SMP PREEMPT_DYNAMIC Sat Aug  1 03:52:05 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux",
+    "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
+    "input_sha256": {
+      "/tmp/bald-wasm-common-perf/plain.c": "36c3c8eea147bf4bf6ff8fba99f85823ab1520ec25009d70d18d75c5baa2d64f",
+      "/tmp/bald-wasm-common-perf/plain.o": "c6c17ece70c91b1afeec938a663e4a0d0ec962c4250fcd8710dc230e51f8abee",
+      "/tmp/bald-wasm-common-perf/data.c": "17cd5e8ca78efed3aaca8d1b71d97b04ce09b8c57774ad5f13f68797fb7638f2",
+      "/tmp/bald-wasm-common-perf/data.o": "9c7bcbf54a8ad0afbc5e57a58c1295254a5c21ff65fe4aa09688c57d50add451",
+      "/tmp/bald-wasm-common-perf/commons-1.o": "3a9d12d6afe44e996113afbc38c2330427e5f2f7d72aa8177175555d049b7daa",
+      "/tmp/bald-wasm-common-perf/commons-8.o": "df5e4c6eb5570552e27a4ae87f9d6a267fc28af1ca86ea289ad23480fe55acff",
+      "/tmp/bald-wasm-common-perf/commons-9.o": "44e51d967b307ac5b3ed4f3e4cdb50800f9a36dca842d989cde51386cdb2f5a2",
+      "/tmp/bald-wasm-common-perf/commons-512.o": "2c7a1dacceb436fe2081e6fed8f1422e472a4e81f79ea16d3b6839a1b8c831a8",
+      "/tmp/bald-wasm-common-perf/commons-4096.o": "7e0bdc56c609f8f8866419f5f399edb42b3174b189965d70ea6780b9da93b07a",
+      "/tmp/bald-wasm-common-perf/commons-16384.o": "f319dabc3212523900ad1006de5e0d80b5eedaaadf364f1656e62a7ce8f51a0c",
+      "/tmp/bald-wasm-common-perf/commons-8192.o": "7864fe23262553257472c028d3507eb4472f94986ff8fa093ca27c05dd2f2bc8"
+    },
+    "suite_alpha": 0.025,
+    "margin_percent": 1,
+    "follow_up": "If inconclusive, use fresh fixed-count 4000-pair samples at alpha 0.025, without pooling or early stopping.",
+    "cases": {
+      "ordinary-code": {
+        "rounds": 3000,
+        "argv": {
+          "base": [
+            "/tmp/bald-wasm-common-perf/base/bald",
+            "-m",
+            "wasm32",
+            "--no-entry",
+            "--threads=1",
+            "--export=answer",
+            "/tmp/bald-wasm-common-perf/plain.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/base/full/ordinary-code/fixture.wasm"
+          ],
+          "cand": [
+            "/tmp/bald-wasm-common-perf/partial/bald",
+            "-m",
+            "wasm32",
+            "--no-entry",
+            "--threads=1",
+            "--export=answer",
+            "/tmp/bald-wasm-common-perf/plain.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/cand/full/ordinary-code/fixture.wasm"
+          ]
+        },
+        "instructions": {
+          "base": [
+            1070427,
+            1070427,
+            1070427
+          ],
+          "cand": [
+            1072804,
+            1072804,
+            1072804
+          ]
+        },
+        "output_sha256": "a01f764c26641e48fabe72369353a5e73178b31eeffdd594dc8e30238194fe58",
+        "instruction_delta_percent": 0.22206091587748666,
+        "candidate_over_baseline_95ci": [
+          1.002455334287597,
+          0.9982781093472489,
+          1.0066500385336006
+        ],
+        "noninferiority_p_1_percent": 0.00021833767379319946,
+        "median_ms": {
+          "base": 1.536206,
+          "cand": 1.5370625
+        }
+      },
+      "ordinary-data-256": {
+        "rounds": 3000,
+        "argv": {
+          "base": [
+            "/tmp/bald-wasm-common-perf/base/bald",
+            "-m",
+            "wasm32",
+            "--no-entry",
+            "--threads=1",
+            "--export-all",
+            "/tmp/bald-wasm-common-perf/data.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/base/full/ordinary-data-256/fixture.wasm"
+          ],
+          "cand": [
+            "/tmp/bald-wasm-common-perf/partial/bald",
+            "-m",
+            "wasm32",
+            "--no-entry",
+            "--threads=1",
+            "--export-all",
+            "/tmp/bald-wasm-common-perf/data.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/cand/full/ordinary-data-256/fixture.wasm"
+          ]
+        },
+        "instructions": {
+          "base": [
+            2357724,
+            2357724,
+            2357724
+          ],
+          "cand": [
+            2358723,
+            2358723,
+            2358723
+          ]
+        },
+        "output_sha256": "779e811f45d7492e8fab81ea9c93ac4ed66a689284f70d02ddeedd1fce25d559",
+        "instruction_delta_percent": 0.04237137171272387,
+        "candidate_over_baseline_95ci": [
+          1.0027312174399674,
+          0.9987895876949129,
+          1.0066884024583636
+        ],
+        "noninferiority_p_1_percent": 0.00016436084340199162,
+        "median_ms": {
+          "base": 1.626854,
+          "cand": 1.628672
+        }
+      },
+      "commons-1": {
+        "rounds": 3000,
+        "argv": {
+          "base": [
+            "/tmp/bald-wasm-common-perf/base/bald",
+            "-m",
+            "wasm32",
+            "--no-entry",
+            "--threads=1",
+            "--export-all",
+            "/tmp/bald-wasm-common-perf/commons-1.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/base/full/commons-1/fixture.wasm"
+          ],
+          "cand": [
+            "/tmp/bald-wasm-common-perf/partial/bald",
+            "-m",
+            "wasm32",
+            "--no-entry",
+            "--threads=1",
+            "--export-all",
+            "/tmp/bald-wasm-common-perf/commons-1.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/cand/full/commons-1/fixture.wasm"
+          ]
+        },
+        "instructions": {
+          "base": [
+            1081470,
+            1081470,
+            1081470
+          ],
+          "cand": [
+            1083868,
+            1083868,
+            1083868
+          ]
+        },
+        "output_sha256": "d36fdb0c5cff6ab6f80020e27c0d66e188a8ea6238956098db903b0de67cd18e",
+        "instruction_delta_percent": 0.22173523075073032,
+        "candidate_over_baseline_95ci": [
+          1.003867623032059,
+          0.9999525564106089,
+          1.0077980181273969
+        ],
+        "noninferiority_p_1_percent": 0.0011317406054647658,
+        "median_ms": {
+          "base": 1.530626,
+          "cand": 1.532213
+        }
+      },
+      "commons-8": {
+        "rounds": 3000,
+        "argv": {
+          "base": [
+            "/tmp/bald-wasm-common-perf/base/bald",
+            "-m",
+            "wasm32",
+            "--no-entry",
+            "--threads=1",
+            "--export-all",
+            "/tmp/bald-wasm-common-perf/commons-8.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/base/full/commons-8/fixture.wasm"
+          ],
+          "cand": [
+            "/tmp/bald-wasm-common-perf/partial/bald",
+            "-m",
+            "wasm32",
+            "--no-entry",
+            "--threads=1",
+            "--export-all",
+            "/tmp/bald-wasm-common-perf/commons-8.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/cand/full/commons-8/fixture.wasm"
+          ]
+        },
+        "instructions": {
+          "base": [
+            1108999,
+            1108999,
+            1108999
+          ],
+          "cand": [
+            1111147,
+            1111147,
+            1111147
+          ]
+        },
+        "output_sha256": "22d007b3708b5b0790d7da7d554c2b75abadeef5ea0f624edefe2bd5052193d5",
+        "instruction_delta_percent": 0.193688181864915,
+        "candidate_over_baseline_95ci": [
+          1.0008258448138176,
+          0.9967803744222681,
+          1.0048877338980993
+        ],
+        "noninferiority_p_1_percent": 5.173619954040511e-06,
+        "median_ms": {
+          "base": 1.541455,
+          "cand": 1.5418509999999999
+        }
+      },
+      "commons-9": {
+        "rounds": 3000,
+        "argv": {
+          "base": [
+            "/tmp/bald-wasm-common-perf/base/bald",
+            "-m",
+            "wasm32",
+            "--no-entry",
+            "--threads=1",
+            "--export-all",
+            "/tmp/bald-wasm-common-perf/commons-9.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/base/full/commons-9/fixture.wasm"
+          ],
+          "cand": [
+            "/tmp/bald-wasm-common-perf/partial/bald",
+            "-m",
+            "wasm32",
+            "--no-entry",
+            "--threads=1",
+            "--export-all",
+            "/tmp/bald-wasm-common-perf/commons-9.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/cand/full/commons-9/fixture.wasm"
+          ]
+        },
+        "instructions": {
+          "base": [
+            1113282,
+            1113282,
+            1113282
+          ],
+          "cand": [
+            1112846,
+            1112846,
+            1112846
+          ]
+        },
+        "output_sha256": "d2279ed0848d4a9e2507f33b03459658e76d30c7ca038d77dc66b31f6f0f0180",
+        "instruction_delta_percent": -0.03916348238810485,
+        "candidate_over_baseline_95ci": [
+          1.0012656597633878,
+          0.9974630167350923,
+          1.0050827996640066
+        ],
+        "noninferiority_p_1_percent": 3.951128655216284e-06,
+        "median_ms": {
+          "base": 1.5450665,
+          "cand": 1.545918
+        }
+      },
+      "commons-512": {
+        "rounds": 500,
+        "argv": {
+          "base": [
+            "/tmp/bald-wasm-common-perf/base/bald",
+            "-m",
+            "wasm32",
+            "--no-entry",
+            "--threads=1",
+            "--export-all",
+            "/tmp/bald-wasm-common-perf/commons-512.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/base/full/commons-512/fixture.wasm"
+          ],
+          "cand": [
+            "/tmp/bald-wasm-common-perf/partial/bald",
+            "-m",
+            "wasm32",
+            "--no-entry",
+            "--threads=1",
+            "--export-all",
+            "/tmp/bald-wasm-common-perf/commons-512.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/cand/full/commons-512/fixture.wasm"
+          ]
+        },
+        "instructions": {
+          "base": [
+            15490060,
+            15490060,
+            15490060
+          ],
+          "cand": [
+            3369252,
+            3369252,
+            3369252
+          ]
+        },
+        "output_sha256": "cc61e9495c106295a39c30b04aa25ceaa01c66cf0f9233a33712fa715f5c5807",
+        "instruction_delta_percent": -78.24894157930957,
+        "candidate_over_baseline_95ci": [
+          0.753878531916804,
+          0.7473813252764919,
+          0.7604322206937434
+        ],
+        "noninferiority_p_1_percent": 4.049999077281129e-250,
+        "median_ms": {
+          "base": 2.2102209999999998,
+          "cand": 1.6801119999999998
+        }
+      },
+      "commons-4096": {
+        "rounds": 100,
+        "argv": {
+          "base": [
+            "/tmp/bald-wasm-common-perf/base/bald",
+            "-m",
+            "wasm32",
+            "--no-entry",
+            "--threads=1",
+            "--export-all",
+            "/tmp/bald-wasm-common-perf/commons-4096.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/base/full/commons-4096/fixture.wasm"
+          ],
+          "cand": [
+            "/tmp/bald-wasm-common-perf/partial/bald",
+            "-m",
+            "wasm32",
+            "--no-entry",
+            "--threads=1",
+            "--export-all",
+            "/tmp/bald-wasm-common-perf/commons-4096.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/cand/full/commons-4096/fixture.wasm"
+          ]
+        },
+        "instructions": {
+          "base": [],
+          "cand": []
+        },
+        "output_sha256": "8e533cb1ca7669c255c8042d2af33df935d1517e79f0fa0ff801f54160e7715f",
+        "candidate_over_baseline_95ci": [
+          0.07865835465742257,
+          0.07725476100456226,
+          0.0800874493294658
+        ],
+        "noninferiority_p_1_percent": 7.78915951374937e-146,
+        "median_ms": {
+          "base": 36.174555,
+          "cand": 2.8755055
+        }
+      },
+      "commons-16384": {
+        "rounds": 40,
+        "argv": {
+          "base": [
+            "/tmp/bald-wasm-common-perf/base/bald",
+            "-m",
+            "wasm32",
+            "--no-entry",
+            "--threads=1",
+            "--export-all",
+            "/tmp/bald-wasm-common-perf/commons-16384.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/base/full/commons-16384/fixture.wasm"
+          ],
+          "cand": [
+            "/tmp/bald-wasm-common-perf/partial/bald",
+            "-m",
+            "wasm32",
+            "--no-entry",
+            "--threads=1",
+            "--export-all",
+            "/tmp/bald-wasm-common-perf/commons-16384.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/cand/full/commons-16384/fixture.wasm"
+          ]
+        },
+        "instructions": {
+          "base": [],
+          "cand": []
+        },
+        "output_sha256": "f4bf8a158f142ee07ef8789a69ee39626ceb5f471dd390848c6bc77bff679d4c",
+        "candidate_over_baseline_95ci": [
+          0.013704165060121851,
+          0.013363642814363622,
+          0.014053364236374778
+        ],
+        "noninferiority_p_1_percent": 6.579314536199277e-70,
+        "median_ms": {
+          "base": 525.7794695,
+          "cand": 7.545326
+        }
+      },
+      "commons-8192-live-2": {
+        "rounds": 1000,
+        "argv": {
+          "base": [
+            "/tmp/bald-wasm-common-perf/base/bald",
+            "-m",
+            "wasm32",
+            "--no-entry",
+            "--threads=1",
+            "--export=common00000",
+            "--export=common00001",
+            "/tmp/bald-wasm-common-perf/commons-8192.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/base/full/commons-8192-live-2/fixture.wasm"
+          ],
+          "cand": [
+            "/tmp/bald-wasm-common-perf/partial/bald",
+            "-m",
+            "wasm32",
+            "--no-entry",
+            "--threads=1",
+            "--export=common00000",
+            "--export=common00001",
+            "/tmp/bald-wasm-common-perf/commons-8192.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/cand/full/commons-8192-live-2/fixture.wasm"
+          ]
+        },
+        "instructions": {
+          "base": [
+            8801158,
+            8801158,
+            8801158
+          ],
+          "cand": [
+            8668869,
+            8668869,
+            8668869
+          ]
+        },
+        "output_sha256": "6f13c28203014fa6251703c8c1395d4f1f285656361d1e54b4ae4816e45e6afd",
+        "instruction_delta_percent": -1.5030862984166449,
+        "candidate_over_baseline_95ci": [
+          0.9985597180560705,
+          0.9917849165047009,
+          1.0053807977220763
+        ],
+        "noninferiority_p_1_percent": 0.0005300786327337323,
+        "median_ms": {
+          "base": 2.0423045,
+          "cand": 2.037325
+        }
+      },
+      "commons-8192-live-9": {
+        "rounds": 1000,
+        "argv": {
+          "base": [
+            "/tmp/bald-wasm-common-perf/base/bald",
+            "-m",
+            "wasm32",
+            "--no-entry",
+            "--threads=1",
+            "--export=common00000",
+            "--export=common00001",
+            "--export=common00002",
+            "--export=common00003",
+            "--export=common00004",
+            "--export=common00005",
+            "--export=common00006",
+            "--export=common00007",
+            "--export=common00008",
+            "/tmp/bald-wasm-common-perf/commons-8192.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/base/full/commons-8192-live-9/fixture.wasm"
+          ],
+          "cand": [
+            "/tmp/bald-wasm-common-perf/partial/bald",
+            "-m",
+            "wasm32",
+            "--no-entry",
+            "--threads=1",
+            "--export=common00000",
+            "--export=common00001",
+            "--export=common00002",
+            "--export=common00003",
+            "--export=common00004",
+            "--export=common00005",
+            "--export=common00006",
+            "--export=common00007",
+            "--export=common00008",
+            "/tmp/bald-wasm-common-perf/commons-8192.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/cand/full/commons-8192-live-9/fixture.wasm"
+          ]
+        },
+        "instructions": {
+          "base": [
+            11467043,
+            11467043,
+            11467043
+          ],
+          "cand": [
+            8518701,
+            8518701,
+            8518701
+          ]
+        },
+        "output_sha256": "e09a7ffee0c51bbe4617ddc1dadb31200cdad30dde956bf5334b816bead8bef5",
+        "instruction_delta_percent": -25.711441040205397,
+        "candidate_over_baseline_95ci": [
+          0.935276220320905,
+          0.9292130711624779,
+          0.9413789317485879
+        ],
+        "noninferiority_p_1_percent": 7.768703433926868e-96,
+        "median_ms": {
+          "base": 2.169415,
+          "cand": 2.0230639999999998
+        }
+      }
+    },
+    "noninferiority": {
+      "cleared": [
+        "ordinary-code",
+        "ordinary-data-256",
+        "commons-1",
+        "commons-8",
+        "commons-9",
+        "commons-512",
+        "commons-4096",
+        "commons-16384",
+        "commons-8192-live-2",
+        "commons-8192-live-9"
+      ],
+      "inconclusive": []
+    }
+  },
+  "partial": {
+    "baseline_revision": "407a234a5fd4a706f784ba895510bdec58a7278c",
+    "candidate_revision": "8c92f9daa9c138a1b6b72895a3fb7b0c6d5c9c3d",
+    "build_sha256": {
+      "base": "76bc066d2b05606c11bc7f0e4692d9f4b4831a07ad524cfa629efaabb4a238fd",
+      "cand": "f1bb34e62970a15ba27a165990485268563a9a2ed2eb3d10a198a8491cdfa2aa"
+    },
+    "build_recipe": "scripts/build-release.sh -p bald; matched plain releases",
+    "scope": "Linux wasm32 partial links, warm inputs, one worker, fresh output each invocation",
+    "mode": "partial",
+    "baseline_build_note": "Built from the named revision; identified by SHA-256.",
+    "platform": "Linux Ubuntu-noble-latest-amd64-base.zst 6.8.0-139-generic #139-Ubuntu SMP PREEMPT_DYNAMIC Sat Aug  1 03:52:05 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux",
+    "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
+    "input_sha256": {
+      "/tmp/bald-wasm-common-perf/plain.c": "36c3c8eea147bf4bf6ff8fba99f85823ab1520ec25009d70d18d75c5baa2d64f",
+      "/tmp/bald-wasm-common-perf/plain.o": "c6c17ece70c91b1afeec938a663e4a0d0ec962c4250fcd8710dc230e51f8abee",
+      "/tmp/bald-wasm-common-perf/data.c": "17cd5e8ca78efed3aaca8d1b71d97b04ce09b8c57774ad5f13f68797fb7638f2",
+      "/tmp/bald-wasm-common-perf/data.o": "9c7bcbf54a8ad0afbc5e57a58c1295254a5c21ff65fe4aa09688c57d50add451",
+      "/tmp/bald-wasm-common-perf/commons-1.o": "3a9d12d6afe44e996113afbc38c2330427e5f2f7d72aa8177175555d049b7daa",
+      "/tmp/bald-wasm-common-perf/commons-8.o": "df5e4c6eb5570552e27a4ae87f9d6a267fc28af1ca86ea289ad23480fe55acff",
+      "/tmp/bald-wasm-common-perf/commons-9.o": "44e51d967b307ac5b3ed4f3e4cdb50800f9a36dca842d989cde51386cdb2f5a2",
+      "/tmp/bald-wasm-common-perf/commons-512.o": "2c7a1dacceb436fe2081e6fed8f1422e472a4e81f79ea16d3b6839a1b8c831a8",
+      "/tmp/bald-wasm-common-perf/commons-4096.o": "7e0bdc56c609f8f8866419f5f399edb42b3174b189965d70ea6780b9da93b07a",
+      "/tmp/bald-wasm-common-perf/commons-16384.o": "f319dabc3212523900ad1006de5e0d80b5eedaaadf364f1656e62a7ce8f51a0c",
+      "/tmp/bald-wasm-common-perf/commons-8192.o": "7864fe23262553257472c028d3507eb4472f94986ff8fa093ca27c05dd2f2bc8",
+      "/tmp/bald-wasm-common-perf/mixed.c": "816d577b927c5a38c409fb07ccd2c87fdb706cc74245a1b475d94b02fa0148a1",
+      "/tmp/bald-wasm-common-perf/mixed.o": "ed750ff030d44ebe3ae361d351b11f40d7fdcabbd324b5bd04e25649ac4d8dd7"
+    },
+    "suite_alpha": 0.025,
+    "margin_percent": 1,
+    "follow_up": "If inconclusive, use fresh fixed-count 4000-pair samples at alpha 0.025, without pooling or early stopping.",
+    "cases": {
+      "ordinary-code": {
+        "rounds": 3000,
+        "argv": {
+          "base": [
+            "/tmp/bald-wasm-common-perf/cand/bald",
+            "-m",
+            "wasm32",
+            "-r",
+            "--threads=1",
+            "--export=answer",
+            "/tmp/bald-wasm-common-perf/plain.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/base/partial/ordinary-code/fixture.o"
+          ],
+          "cand": [
+            "/tmp/bald-wasm-common-perf/partial/bald",
+            "-m",
+            "wasm32",
+            "-r",
+            "--threads=1",
+            "--export=answer",
+            "/tmp/bald-wasm-common-perf/plain.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/cand/partial/ordinary-code/fixture.o"
+          ]
+        },
+        "instructions": {
+          "base": [
+            1049453,
+            1049453,
+            1049453
+          ],
+          "cand": [
+            1051510,
+            1051510,
+            1051510
+          ]
+        },
+        "output_sha256": "5881fa99fcde1340079430ed804fc1f30a75a95671bb023efe9115c4eca71ec0",
+        "instruction_delta_percent": 0.1960068721514885,
+        "candidate_over_baseline_95ci": [
+          1.006089241157337,
+          1.0021310356653588,
+          1.010063080723263
+        ],
+        "noninferiority_p_1_percent": 0.026869701698825542,
+        "median_ms": {
+          "base": 1.457925,
+          "cand": 1.4670675
+        }
+      },
+      "ordinary-data-256": {
+        "rounds": 3000,
+        "argv": {
+          "base": [
+            "/tmp/bald-wasm-common-perf/cand/bald",
+            "-m",
+            "wasm32",
+            "-r",
+            "--threads=1",
+            "--export-all",
+            "/tmp/bald-wasm-common-perf/data.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/base/partial/ordinary-data-256/fixture.o"
+          ],
+          "cand": [
+            "/tmp/bald-wasm-common-perf/partial/bald",
+            "-m",
+            "wasm32",
+            "-r",
+            "--threads=1",
+            "--export-all",
+            "/tmp/bald-wasm-common-perf/data.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/cand/partial/ordinary-data-256/fixture.o"
+          ]
+        },
+        "instructions": {
+          "base": [
+            2234737,
+            2234737,
+            2234737
+          ],
+          "cand": [
+            2238016,
+            2238016,
+            2238016
+          ]
+        },
+        "output_sha256": "51d75803166ac4fe7c3dcc4758b79cbf0d2b9139c248cfcb0788b6a96c107551",
+        "instruction_delta_percent": 0.1467286754548658,
+        "candidate_over_baseline_95ci": [
+          1.0015508785443312,
+          0.9976171833791232,
+          1.0055000846268636
+        ],
+        "noninferiority_p_1_percent": 1.4631469851364734e-05,
+        "median_ms": {
+          "base": 1.544827,
+          "cand": 1.547206
+        }
+      },
+      "commons-1": {
+        "rounds": 3000,
+        "argv": {
+          "base": [
+            "/tmp/bald-wasm-common-perf/cand/bald",
+            "-m",
+            "wasm32",
+            "-r",
+            "--threads=1",
+            "--export-all",
+            "/tmp/bald-wasm-common-perf/commons-1.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/base/partial/commons-1/fixture.o"
+          ],
+          "cand": [
+            "/tmp/bald-wasm-common-perf/partial/bald",
+            "-m",
+            "wasm32",
+            "-r",
+            "--threads=1",
+            "--export-all",
+            "/tmp/bald-wasm-common-perf/commons-1.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/cand/partial/commons-1/fixture.o"
+          ]
+        },
+        "instructions": {
+          "base": [
+            1033169,
+            1033169,
+            1033169
+          ],
+          "cand": [
+            1035271,
+            1035271,
+            1035271
+          ]
+        },
+        "output_sha256": "51d94a89dd4b98d9c1065bca3e35f14f6c2e40145debf0bcd9359044b8142681",
+        "instruction_delta_percent": 0.2034517102236011,
+        "candidate_over_baseline_95ci": [
+          1.0031139550354382,
+          0.9993062347720038,
+          1.0069361840981776
+        ],
+        "noninferiority_p_1_percent": 0.00021322941825676635,
+        "median_ms": {
+          "base": 1.4438840000000002,
+          "cand": 1.4472905
+        }
+      },
+      "commons-8": {
+        "rounds": 3000,
+        "argv": {
+          "base": [
+            "/tmp/bald-wasm-common-perf/cand/bald",
+            "-m",
+            "wasm32",
+            "-r",
+            "--threads=1",
+            "--export-all",
+            "/tmp/bald-wasm-common-perf/commons-8.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/base/partial/commons-8/fixture.o"
+          ],
+          "cand": [
+            "/tmp/bald-wasm-common-perf/partial/bald",
+            "-m",
+            "wasm32",
+            "-r",
+            "--threads=1",
+            "--export-all",
+            "/tmp/bald-wasm-common-perf/commons-8.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/cand/partial/commons-8/fixture.o"
+          ]
+        },
+        "instructions": {
+          "base": [
+            1051025,
+            1051025,
+            1051025
+          ],
+          "cand": [
+            1053443,
+            1053443,
+            1053443
+          ]
+        },
+        "output_sha256": "048d8cbc050d0f3a4489a24240014307d0b2ccbad4fe078542b5510f798fc0c3",
+        "instruction_delta_percent": 0.23006113080088486,
+        "candidate_over_baseline_95ci": [
+          1.0027833606884438,
+          0.9988742199172562,
+          1.0067078000640644
+        ],
+        "noninferiority_p_1_percent": 0.00016184654628893195,
+        "median_ms": {
+          "base": 1.4485584999999999,
+          "cand": 1.4534715
+        }
+      },
+      "commons-9": {
+        "rounds": 3000,
+        "argv": {
+          "base": [
+            "/tmp/bald-wasm-common-perf/cand/bald",
+            "-m",
+            "wasm32",
+            "-r",
+            "--threads=1",
+            "--export-all",
+            "/tmp/bald-wasm-common-perf/commons-9.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/base/partial/commons-9/fixture.o"
+          ],
+          "cand": [
+            "/tmp/bald-wasm-common-perf/partial/bald",
+            "-m",
+            "wasm32",
+            "-r",
+            "--threads=1",
+            "--export-all",
+            "/tmp/bald-wasm-common-perf/commons-9.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/cand/partial/commons-9/fixture.o"
+          ]
+        },
+        "instructions": {
+          "base": [
+            1053746,
+            1053746,
+            1053746
+          ],
+          "cand": [
+            1057378,
+            1057378,
+            1057378
+          ]
+        },
+        "output_sha256": "15550cdde38ac0a6fd4010ca256ad48d657b1064aaab4f5f289ab8c40eafd2d5",
+        "instruction_delta_percent": 0.34467509247959605,
+        "candidate_over_baseline_95ci": [
+          1.0044802337187846,
+          1.000519950939906,
+          1.0084561921867625
+        ],
+        "noninferiority_p_1_percent": 0.0032828608276688517,
+        "median_ms": {
+          "base": 1.447667,
+          "cand": 1.456458
+        }
+      },
+      "commons-512": {
+        "rounds": 500,
+        "argv": {
+          "base": [
+            "/tmp/bald-wasm-common-perf/cand/bald",
+            "-m",
+            "wasm32",
+            "-r",
+            "--threads=1",
+            "--export-all",
+            "/tmp/bald-wasm-common-perf/commons-512.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/base/partial/commons-512/fixture.o"
+          ],
+          "cand": [
+            "/tmp/bald-wasm-common-perf/partial/bald",
+            "-m",
+            "wasm32",
+            "-r",
+            "--threads=1",
+            "--export-all",
+            "/tmp/bald-wasm-common-perf/commons-512.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/cand/partial/commons-512/fixture.o"
+          ]
+        },
+        "instructions": {
+          "base": [
+            12285972,
+            12285972,
+            12285972
+          ],
+          "cand": [
+            2460536,
+            2460536,
+            2460536
+          ]
+        },
+        "output_sha256": "4da27685a99d6576bd0f4e033a0571e957187537a5a4940e033e581b73fbd642",
+        "instruction_delta_percent": -79.97280150076853,
+        "candidate_over_baseline_95ci": [
+          0.7543668712891712,
+          0.7479154908969302,
+          0.7608739000928598
+        ],
+        "noninferiority_p_1_percent": 3.3698244861902934e-251,
+        "median_ms": {
+          "base": 2.0811919999999997,
+          "cand": 1.5694575
+        }
+      },
+      "commons-4096": {
+        "rounds": 100,
+        "argv": {
+          "base": [
+            "/tmp/bald-wasm-common-perf/cand/bald",
+            "-m",
+            "wasm32",
+            "-r",
+            "--threads=1",
+            "--export-all",
+            "/tmp/bald-wasm-common-perf/commons-4096.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/base/partial/commons-4096/fixture.o"
+          ],
+          "cand": [
+            "/tmp/bald-wasm-common-perf/partial/bald",
+            "-m",
+            "wasm32",
+            "-r",
+            "--threads=1",
+            "--export-all",
+            "/tmp/bald-wasm-common-perf/commons-4096.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/cand/partial/commons-4096/fixture.o"
+          ]
+        },
+        "instructions": {
+          "base": [],
+          "cand": []
+        },
+        "output_sha256": "5e5a4c7d32a8622984d152403f871d99c9907b4fab98cb494a0293448bf0a703",
+        "candidate_over_baseline_95ci": [
+          0.06838555713601714,
+          0.0671129521596548,
+          0.06968229342196647
+        ],
+        "noninferiority_p_1_percent": 2.6232818798294166e-146,
+        "median_ms": {
+          "base": 35.527493500000006,
+          "cand": 2.4657405
+        }
+      },
+      "commons-16384": {
+        "rounds": 40,
+        "argv": {
+          "base": [
+            "/tmp/bald-wasm-common-perf/cand/bald",
+            "-m",
+            "wasm32",
+            "-r",
+            "--threads=1",
+            "--export-all",
+            "/tmp/bald-wasm-common-perf/commons-16384.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/base/partial/commons-16384/fixture.o"
+          ],
+          "cand": [
+            "/tmp/bald-wasm-common-perf/partial/bald",
+            "-m",
+            "wasm32",
+            "-r",
+            "--threads=1",
+            "--export-all",
+            "/tmp/bald-wasm-common-perf/commons-16384.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/cand/partial/commons-16384/fixture.o"
+          ]
+        },
+        "instructions": {
+          "base": [],
+          "cand": []
+        },
+        "output_sha256": "aeaba5f35c0f936997616b0d3a20ebfbab345d77b253a250568475a7a5efcd14",
+        "candidate_over_baseline_95ci": [
+          0.011653066271378243,
+          0.011334283554296993,
+          0.011980814920908854
+        ],
+        "noninferiority_p_1_percent": 6.940228987199184e-69,
+        "median_ms": {
+          "base": 522.843871,
+          "cand": 6.108135000000001
+        }
+      },
+      "mixed-8192-common-1": {
+        "rounds": 1000,
+        "argv": {
+          "base": [
+            "/tmp/bald-wasm-common-perf/cand/bald",
+            "-m",
+            "wasm32",
+            "-r",
+            "--threads=1",
+            "--export-all",
+            "/tmp/bald-wasm-common-perf/commons-1.o",
+            "/tmp/bald-wasm-common-perf/mixed.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/base/partial/mixed-8192-common-1/fixture.o"
+          ],
+          "cand": [
+            "/tmp/bald-wasm-common-perf/partial/bald",
+            "-m",
+            "wasm32",
+            "-r",
+            "--threads=1",
+            "--export-all",
+            "/tmp/bald-wasm-common-perf/commons-1.o",
+            "/tmp/bald-wasm-common-perf/mixed.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/cand/partial/mixed-8192-common-1/fixture.o"
+          ]
+        },
+        "instructions": {
+          "base": [
+            42776049,
+            42776049,
+            42776049
+          ],
+          "cand": [
+            43005578,
+            43005578,
+            43005578
+          ]
+        },
+        "output_sha256": "4b851cf65287bf32599889cdffe04d641f3eba7214a8835aafb1ec5e99694647",
+        "instruction_delta_percent": 0.5365829836224467,
+        "candidate_over_baseline_95ci": [
+          0.9969350713329125,
+          0.9910494926758473,
+          1.002855602872134
+        ],
+        "noninferiority_p_1_percent": 8.774730826593983e-06,
+        "median_ms": {
+          "base": 5.1106535,
+          "cand": 5.103305
+        }
+      },
+      "mixed-8192-common-9": {
+        "rounds": 1000,
+        "argv": {
+          "base": [
+            "/tmp/bald-wasm-common-perf/cand/bald",
+            "-m",
+            "wasm32",
+            "-r",
+            "--threads=1",
+            "--export-all",
+            "/tmp/bald-wasm-common-perf/commons-9.o",
+            "/tmp/bald-wasm-common-perf/mixed.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/base/partial/mixed-8192-common-9/fixture.o"
+          ],
+          "cand": [
+            "/tmp/bald-wasm-common-perf/partial/bald",
+            "-m",
+            "wasm32",
+            "-r",
+            "--threads=1",
+            "--export-all",
+            "/tmp/bald-wasm-common-perf/commons-9.o",
+            "/tmp/bald-wasm-common-perf/mixed.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/cand/partial/mixed-8192-common-9/fixture.o"
+          ]
+        },
+        "instructions": {
+          "base": [
+            43256314,
+            43256314,
+            43256314
+          ],
+          "cand": [
+            42995950,
+            42995950,
+            42995950
+          ]
+        },
+        "output_sha256": "6653056f46d539e22cc79b06df01e0e99b19fd9cf73efac0c23b76a827e1c1b9",
+        "instruction_delta_percent": -0.6019098159866343,
+        "candidate_over_baseline_95ci": [
+          0.9985435957344173,
+          0.9928897242586227,
+          1.004229662389479
+        ],
+        "noninferiority_p_1_percent": 4.313998801055196e-05,
+        "median_ms": {
+          "base": 5.140389,
+          "cand": 5.132264
+        }
+      }
+    },
+    "noninferiority": {
+      "cleared": [
+        "ordinary-data-256",
+        "commons-1",
+        "commons-8",
+        "commons-9",
+        "commons-512",
+        "commons-4096",
+        "commons-16384",
+        "mixed-8192-common-1",
+        "mixed-8192-common-9"
+      ],
+      "inconclusive": [
+        "ordinary-code"
+      ]
+    }
+  },
+  "partial-follow-up": {
+    "baseline_revision": "407a234a5fd4a706f784ba895510bdec58a7278c",
+    "candidate_revision": "8c92f9daa9c138a1b6b72895a3fb7b0c6d5c9c3d",
+    "build_sha256": {
+      "base": "76bc066d2b05606c11bc7f0e4692d9f4b4831a07ad524cfa629efaabb4a238fd",
+      "cand": "f1bb34e62970a15ba27a165990485268563a9a2ed2eb3d10a198a8491cdfa2aa"
+    },
+    "build_recipe": "scripts/build-release.sh -p bald; matched plain releases",
+    "scope": "Linux wasm32 partial links, warm inputs, one worker, fresh output each invocation",
+    "mode": "partial",
+    "baseline_build_note": "Built from the named revision; identified by SHA-256.",
+    "platform": "Linux Ubuntu-noble-latest-amd64-base.zst 6.8.0-139-generic #139-Ubuntu SMP PREEMPT_DYNAMIC Sat Aug  1 03:52:05 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux",
+    "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
+    "input_sha256": {
+      "/tmp/bald-wasm-common-perf/plain.c": "36c3c8eea147bf4bf6ff8fba99f85823ab1520ec25009d70d18d75c5baa2d64f",
+      "/tmp/bald-wasm-common-perf/plain.o": "c6c17ece70c91b1afeec938a663e4a0d0ec962c4250fcd8710dc230e51f8abee",
+      "/tmp/bald-wasm-common-perf/data.c": "17cd5e8ca78efed3aaca8d1b71d97b04ce09b8c57774ad5f13f68797fb7638f2",
+      "/tmp/bald-wasm-common-perf/data.o": "9c7bcbf54a8ad0afbc5e57a58c1295254a5c21ff65fe4aa09688c57d50add451",
+      "/tmp/bald-wasm-common-perf/commons-1.o": "3a9d12d6afe44e996113afbc38c2330427e5f2f7d72aa8177175555d049b7daa",
+      "/tmp/bald-wasm-common-perf/commons-8.o": "df5e4c6eb5570552e27a4ae87f9d6a267fc28af1ca86ea289ad23480fe55acff",
+      "/tmp/bald-wasm-common-perf/commons-9.o": "44e51d967b307ac5b3ed4f3e4cdb50800f9a36dca842d989cde51386cdb2f5a2",
+      "/tmp/bald-wasm-common-perf/commons-512.o": "2c7a1dacceb436fe2081e6fed8f1422e472a4e81f79ea16d3b6839a1b8c831a8",
+      "/tmp/bald-wasm-common-perf/commons-4096.o": "7e0bdc56c609f8f8866419f5f399edb42b3174b189965d70ea6780b9da93b07a",
+      "/tmp/bald-wasm-common-perf/commons-16384.o": "f319dabc3212523900ad1006de5e0d80b5eedaaadf364f1656e62a7ce8f51a0c",
+      "/tmp/bald-wasm-common-perf/commons-8192.o": "7864fe23262553257472c028d3507eb4472f94986ff8fa093ca27c05dd2f2bc8",
+      "/tmp/bald-wasm-common-perf/mixed.c": "816d577b927c5a38c409fb07ccd2c87fdb706cc74245a1b475d94b02fa0148a1",
+      "/tmp/bald-wasm-common-perf/mixed.o": "ed750ff030d44ebe3ae361d351b11f40d7fdcabbd324b5bd04e25649ac4d8dd7"
+    },
+    "suite_alpha": 0.025,
+    "margin_percent": 1,
+    "follow_up": "If inconclusive, use fresh fixed-count 4000-pair samples at alpha 0.025, without pooling or early stopping.",
+    "cases": {
+      "ordinary-code": {
+        "rounds": 4000,
+        "argv": {
+          "base": [
+            "/tmp/bald-wasm-common-perf/cand/bald",
+            "-m",
+            "wasm32",
+            "-r",
+            "--threads=1",
+            "--export=answer",
+            "/tmp/bald-wasm-common-perf/plain.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/base/partial/ordinary-code/fixture.o"
+          ],
+          "cand": [
+            "/tmp/bald-wasm-common-perf/partial/bald",
+            "-m",
+            "wasm32",
+            "-r",
+            "--threads=1",
+            "--export=answer",
+            "/tmp/bald-wasm-common-perf/plain.o",
+            "-o",
+            "/tmp/bald-wasm-common-perf/cand/partial/ordinary-code/fixture.o"
+          ]
+        },
+        "instructions": {
+          "base": [
+            1049453,
+            1049453,
+            1049453
+          ],
+          "cand": [
+            1051506,
+            1051506,
+            1051506
+          ]
+        },
+        "output_sha256": "5881fa99fcde1340079430ed804fc1f30a75a95671bb023efe9115c4eca71ec0",
+        "instruction_delta_percent": 0.1956257212090584,
+        "candidate_over_baseline_95ci": [
+          1.002439694219527,
+          0.9989721427825421,
+          1.005919281941062
+        ],
+        "noninferiority_p_1_percent": 1.0874238779243282e-05,
+        "median_ms": {
+          "base": 1.468269,
+          "cand": 1.4703840000000001
+        }
+      }
+    },
+    "noninferiority": {
+      "cleared": [
+        "ordinary-code"
+      ],
+      "inconclusive": []
+    }
+  }
+}

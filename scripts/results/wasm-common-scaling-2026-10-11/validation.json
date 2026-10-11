@@ -1,0 +1,34 @@
+{
+  "candidate_revision": "8c92f9daa9c138a1b6b72895a3fb7b0c6d5c9c3d",
+  "full_baseline_revision": "0610aaad9ba4cbc4276a1661a5692efba3efeaeb",
+  "partial_baseline_revision": "407a234a5fd4a706f784ba895510bdec58a7278c",
+  "build_sha256": {
+    "full": {
+      "base": "c50bfee369e046c0b587e53e12c13035a147900a6dc51b624ccf623695a080d5",
+      "cand": "f1bb34e62970a15ba27a165990485268563a9a2ed2eb3d10a198a8491cdfa2aa"
+    },
+    "partial": {
+      "base": "76bc066d2b05606c11bc7f0e4692d9f4b4831a07ad524cfa629efaabb4a238fd",
+      "cand": "f1bb34e62970a15ba27a165990485268563a9a2ed2eb3d10a198a8491cdfa2aa"
+    }
+  },
+  "selected_integration_tests": 8,
+  "integration_command": "BALD_WASM_ARGS='--wasm' python3 scripts/test-wasm.py /tmp/bald-wasm-common-perf/partial/bald WasmTests.test_many_common_symbols_keep_maxima_and_allocation_order WasmTests.test_common_and_absolute_symbols WasmTests.test_data_addends_and_alignment WasmTests.test_cross_object_calls_data_and_bss WasmTests.test_data_export_and_initial_memory WasmTests.test_weak_resolution WasmTests.test_partial_ignores_final_memory_layout_options WasmTests.test_memory_limits_reject_unencodable_and_implicit_maximum_overflows",
+  "test_oracles": "Node execution with independently modeled maximum size/alignment, allocation order, addresses, data extent, and zero bytes. Final and partial-to-final links. Benchmark outputs byte-identical between arms.",
+  "clippy": "Both affected crates, all targets, -D warnings; logs retain the separate checks.",
+  "guards": "Formatting, crate-size (612 crates), wildcard-import, diff whitespace, and Git file-size checks.",
+  "additional_audits": {
+    "as_needed": 763,
+    "initialization_order": 674,
+    "seed": 2026101103,
+    "result": "No incorrect output found in bounded 90-second audits."
+  },
+  "environment": {
+    "node --version": "v22.23.3",
+    "clang --version": "Ubuntu clang version 18.1.3 (1ubuntu1)\nTarget: x86_64-pc-linux-gnu\nThread model: posix\nInstalledDir: /usr/bin",
+    "valgrind --version": "valgrind-3.22.0",
+    "uname -a": "Linux Ubuntu-noble-latest-amd64-base.zst 6.8.0-139-generic #139-Ubuntu SMP PREEMPT_DYNAMIC Sat Aug  1 03:52:05 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux"
+  },
+  "limits": "Local Linux wasm32 warm-input one-worker links; LLVM 18.1.3 aborts on common metadata, so an independent model and baseline byte equality replace that unavailable common-symbol oracle.",
+  "archive_sha256": "b584668508ba08b45e96cb56930694aa65d3a8db33c6b94ac2110de29500ec97"
+}
