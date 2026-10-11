@@ -1,0 +1,64 @@
+{
+  "scope": "Linux cross-compiled Mach-O cold links; unchanged valid outputs, not native macOS timing",
+  "baseline_revision": "d2c04a22",
+  "candidate_revision": "701851b5389c3dc0fe2e141c87f5dca6403deac1",
+  "candidate_diff_sha256": "75dd30288005130a326b332d2564abaa1f4400e5eb02044ae0361268fe65ce40",
+  "build_recipe": "scripts/build-release.sh -p bald; same Rust toolchain and flags",
+  "builds": {
+    "base": {
+      "path": "/tmp/bald-macho-common-perf/base/bald",
+      "sha256": "f7bc75147ac87695e89ae6f665bb6dc6f935a763e739bd8129530d22cb33575f"
+    },
+    "cand": {
+      "path": "/tmp/bald-macho-common-perf/cand/bald",
+      "sha256": "0df5ad7a401abe0c6ea7126418f312c77f9178933cf6aab0c74294463c9fbb63"
+    }
+  },
+  "regime": "warm inputs, --no-fork, cache disabled, output removed before every link",
+  "instruction_scheduler": "Valgrind fair scheduling, one worker, first allowed CPU",
+  "platform": "Linux Ubuntu-noble-latest-amd64-base.zst 6.8.0-139-generic #139-Ubuntu SMP PREEMPT_DYNAMIC Sat Aug  1 03:52:05 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux",
+  "compiler": "rustc 1.99.0 (b940084d7 2026-09-28)",
+  "load_start": [
+    0.12890625,
+    1.31982421875,
+    1.4951171875
+  ],
+  "cases": {
+    "arm64-common-one": {
+      "identical_output_sha256": "9fd29579f7ed3d9d3cb950df5c10154034855394e990ee9f9ee31bad3ecf2a05",
+      "timing_workers": "1",
+      "instruction_samples": {
+        "base": [
+          3675365,
+          3674084,
+          3676104
+        ],
+        "cand": [
+          3675505,
+          3675411,
+          3674698
+        ]
+      },
+      "instruction_delta_percent": 0.0012515763740506003,
+      "candidate_over_baseline_95ci": [
+        1.002710168671434,
+        1.000175462437001,
+        1.00525129851446
+      ],
+      "argument_count": 11,
+      "argv_sha256": "d06e750e408b1928f1a8001f73850ffc690d7ba50a9dde61113fc57292b93552",
+      "wall_ms_geometric_mean": {
+        "base": 2.412928054671697,
+        "cand": 2.4194674966918925
+      },
+      "pair_order_counts": {
+        "BA": 2000,
+        "AB": 2000
+      }
+    }
+  },
+  "raw_report_sha256": "90b8cc87546b7dcdbc03007f353e7e8edafc115671b32077e9e85ae979d2e830",
+  "rounds_per_case": 4000,
+  "input_count": 1204,
+  "input_manifest_sha256": "f39337b24097a66a028d52bed9129ffc792155b7df24419852c49efc0dac6e58"
+}

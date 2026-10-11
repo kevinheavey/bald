@@ -1,0 +1,121 @@
+{
+  "fix_revision": "701851b5389c3dc0fe2e141c87f5dca6403deac1",
+  "baseline_revision": "d2c04a22c30f0acc8a5ee0db42cdbbdd87be0388",
+  "source_diff_sha256": "9ba9d52fb07bb293acfbf2d7f32dcae829f34da59818ef117b2ceb39d2714fd7",
+  "regressions_confirmed_before_fix": [
+    "A -fcommon global with hidden visibility was exported publicly and written as an external symbol",
+    "Aliases of private commons became public, including aliases through another alias",
+    "-hidden-l hid section definitions but exposed common and absolute definitions from selected archive members"
+  ],
+  "additional_correctness": "Common symbol-table entries now obey export lists, local stripping and local-symbol filters. Alias reconstruction uses intrinsic attributes before name-specific export filtering. LC_DYSYMTAB local and external ranges match actual symbol flags.",
+  "implementation": "Carry merged common visibility through synthetic allocation and address resolution; emit hidden commons among locals, with intrinsic metadata retained for aliases; omit hidden common aliases from exports; extend hidden archive marking to common and absolute definitions.",
+  "performance_precautions": [
+    "Gather common records in a compact tuple using Mach-O alignment\u2019s four-bit bound",
+    "Keep allocated common-symbol and resolution records compact",
+    "Inline per-symbol record and export-filter helpers; retain the original export-filter order",
+    "Empty alias lists skip hidden-alias work"
+  ],
+  "integration_tests": {
+    "suites": {
+      "archives": 4,
+      "core": 27,
+      "debug_symbols": 10,
+      "diagnostics": 16,
+      "fast_relink": 41,
+      "fixups": 21,
+      "icf_dynamic": 13,
+      "layout_options": 20,
+      "ld64_options": 39,
+      "lto_features": 21,
+      "metadata": 7,
+      "option_outputs": 5,
+      "relocatable": 12
+    },
+    "total_passed": 236,
+    "failed": 0
+  },
+  "additional_after_compact_record_optimization": {
+    "macho_core": 27,
+    "failed": 0
+  },
+  "additional_after_inlining_and_filter_order": {
+    "common_visibility_and_export_lists_match_ld64": 1,
+    "failed": 0
+  },
+  "unit_tests": {
+    "macho_discover": 3,
+    "macho_link_synthetics": 3,
+    "macho_write": 1,
+    "failed": 0
+  },
+  "new_coverage": [
+    "Hidden commons and common export-list symbol-table flags on arm64 and x86_64",
+    "Local/external symbol-table range boundaries match the flags of every entry",
+    "Public/private tentative definitions merge publicly, preserve maximum alignment, and work in either input order",
+    "Reverse-order alias chains inherit private visibility, while public aliases survive filtering their original common name",
+    "Discarded local commons and their private aliases do not remain in the symbol table",
+    "Hidden archive members\u2019 functions, commons and absolute symbols remain non-external and unexported"
+  ],
+  "checks": {
+    "clippy_all_changed_crates_all_targets_warnings_denied": true,
+    "rustfmt": true,
+    "crate_size_guard": true,
+    "wildcard_import_guard": true,
+    "diff_whitespace": true,
+    "macho_write_src_lines": 987
+  },
+  "performance": {
+    "cases": 12,
+    "all_outputs_byte_identical": true,
+    "instruction_repeats_per_arm": 3,
+    "maximum_instruction_increase_percent": 0.37173920818023287,
+    "paired_timing_rounds_per_case": 500,
+    "initial_full_suite_point_estimate_change_percent_range": [
+      -0.22994161594535045,
+      0.8188518575807935
+    ],
+    "independent_fixed_count_followups": {
+      "arm64-common-one": {
+        "rounds": 4000,
+        "timing_change_percent_and_95ci": [
+          0.2710168671433921,
+          0.017546243700095054,
+          0.5251298514459934
+        ]
+      },
+      "x86_64-common-one": {
+        "rounds": 4000,
+        "timing_change_percent_and_95ci": [
+          0.37790121972334223,
+          0.12387174350216856,
+          0.6325752073249147
+        ]
+      },
+      "x86_64-common-300": {
+        "rounds": 4000,
+        "timing_change_percent_and_95ci": [
+          0.5135407466352104,
+          0.3497066566179319,
+          0.6776423173451951
+        ]
+      }
+    },
+    "final_point_estimate_change_percent_range": [
+      -0.22994161594535045,
+      0.5135407466352104
+    ],
+    "practical_timing_margin_percent": 1,
+    "all_final_95ci_upper_bounds_clear_margin": true,
+    "maximum_final_timing_95ci_upper_bound_percent": 0.9345961148399029,
+    "limits": "Cross-compiled Mach-O links on Linux with warm inputs and cache disabled; not native macOS timings. Previously invalid private/export-filtered outputs are validated by correctness tests. Reproduction writes raw timing and provenance reports under /tmp/bald-macho-common-perf; published reports are compact summaries."
+  },
+  "reference_limits": "Installed LLD 18 rejects aliases to common symbols and does not filter commons with export lists. Alias tests verify Bald\u2019s established intrinsic-visibility policy; export-list cases compare LLD on equivalent regular zero-initialized definitions. Hidden common, mixed visibility and hidden archive cases compare LLD directly. Native-runtime tests skip without macOS and its SDK.",
+  "rebase": {
+    "original_fix_revision": "e90b4ba7",
+    "new_upstream_revision": "d2c04a22",
+    "mach_o_source_diff_empty": true,
+    "full_and_incremental_integration_tests_repeated": 68,
+    "failed": 0,
+    "matched_release_performance_rerun": true
+  }
+}
