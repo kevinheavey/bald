@@ -20,3 +20,15 @@ XOR or multiplicative indexing barely changed the 32-entry hit rate. The first c
 ## Scope correction to the earlier lead summary
 
 The previous 7–17% lead summary described three tiny workloads only. The archived original-cadence full diagnostic has much larger point ratios versus Wild on substantial inputs: approximately 1.9–3.1 on the 2,000-object chain and 1.4–2.8 on ripgrep, depending on thread width. These retain the qualifications of the [earlier report](../codex-cloud-2026-10-11-followup/README.md): nominal diagnostic intervals and a host/corpus-specific measurement, not a universal or independently confirmed scorecard. This investigation seeks further gains in actual linker work without giving up existing wins.
+
+## Memo-capacity pilot outcome
+
+The 128-entry candidate passed merge/radix tests, Clippy, formatting, crate-size and wildcard checks, all 84 corpus checks, and actual GCC/LLVMgold/full/ThinLTO runtime checks. Across all 14 workloads and both thread widths, 28 before/after pairs (56 verified links) produced byte-identical outputs using the same output path. Source patch, binaries' identities and logs are retained; compressed experiment binaries remain outside Git.
+
+The fixed pilot planned 16 blocks of 16 paired rounds per cell on ripgrep debug/release at one and four threads. The one-thread cells completed cleanly: baseline/candidate ratios were 1.02261 [0.98916, 1.05719] for debug and 1.00005 [0.98097, 1.01950] for release. Both were inconclusive. The subsequent four-thread portion aborted on the unchanged host/quota guard. This incomplete campaign is not acceptance evidence, and no observations are pooled with subsequent campaigns. The memo-size change was reverted.
+
+## Second candidate: estimate moderate exact-comparison tables
+
+The profiles also attribute several percent of user CPU to `rehash_dedup_entry`: growing a table rehashes the stored string bytes. The next candidate uses existing distinct-key sketches to size moderate, short-fragment exact-comparison tables from hashes already recorded by scanning. Populations below 65,536 representative fragments retain their original reservations; long-name and giant-table shapes retain their tuned paths. Estimation never determines fragment identity: comparisons still inspect exact bytes and tables still grow on demand. Estimation adds a pass over scan records and can change allocation size; measurement must establish whether eliminating rehash work pays for it.
+
+Because the four-core timing guard rejected the earlier pilot, the next diagnostic reserves one allowed core of the four-core quota for measurement/runtime overhead, with both arms sharing three-core affinity and identical requested thread widths. A fresh A/A calibration is required before candidate claims. These results cannot be presented as a confirmed optimization under the previous four-core affinity or on another host.

@@ -1,0 +1,16 @@
+[
+  {
+    "path": "/workspace/bench-cloud/host-tuning/bald-shipping",
+    "archive": "/workspace/bench-cloud/host-tuning/bald-shipping.gz",
+    "sha256": "ce1b67cccc037cd9987cfb142a6c4b9b8325039e6381cd31a5d2d72bfe00eb05",
+    "bytes": 235738744,
+    "restore": "gzip -dk /workspace/bench-cloud/host-tuning/bald-shipping.gz && chmod +x /workspace/bench-cloud/host-tuning/bald-shipping"
+  },
+  {
+    "path": "/workspace/bench-cloud/host-tuning/bald-dynamic",
+    "archive": "/workspace/bench-cloud/host-tuning/bald-dynamic.gz",
+    "sha256": "f1f6fe7979200be5c39c99186a5d447e2f2600b37fa055aa5bd4e7b3d96644a0",
+    "bytes": 234594192,
+    "restore": "gzip -dk /workspace/bench-cloud/host-tuning/bald-dynamic.gz && chmod +x /workspace/bench-cloud/host-tuning/bald-dynamic"
+  }
+]

@@ -1,0 +1,13 @@
+   Compiling bald-output-apply-merge v0.1.0 (/workspace/bald/crates/bald-output-apply-merge)
+   Compiling bald-output-apply v0.1.0 (/workspace/bald/crates/bald-output-apply)
+   Compiling bald-output-build v0.1.0 (/workspace/bald/crates/bald-output-build)
+   Compiling bald-output-synthetic v0.1.0 (/workspace/bald/crates/bald-output-synthetic)
+   Compiling bald-output-prepare v0.1.0 (/workspace/bald/crates/bald-output-prepare)
+   Compiling bald-output-code-fill v0.1.0 (/workspace/bald/crates/bald-output-code-fill)
+   Compiling bald-output-content v0.1.0 (/workspace/bald/crates/bald-output-content)
+   Compiling bald-output v0.1.0 (/workspace/bald/crates/bald-output)
+   Compiling bald-elf-finish v0.1.0 (/workspace/bald/crates/bald-elf-finish)
+   Compiling bald-elf-driver v0.1.0 (/workspace/bald/crates/bald-elf-driver)
+   Compiling bald-elf v0.1.0 (/workspace/bald/crates/bald-elf)
+   Compiling bald v0.1.0 (/workspace/bald/crates/bald)
+    Finished `release` profile [optimized + debuginfo] target(s) in 4m 35s

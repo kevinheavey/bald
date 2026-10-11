@@ -1,0 +1,31 @@
+diff --git a/crates/bald-output-apply-merge/src/lib.rs b/crates/bald-output-apply-merge/src/lib.rs
+index 1c0eebe2..e946c42d 100644
+--- a/crates/bald-output-apply-merge/src/lib.rs
++++ b/crates/bald-output-apply-merge/src/lib.rs
+@@ -116,12 +116,12 @@ const _: [(); std::mem::size_of::<PreparedCache<'static>>()] =
+ struct PreparedCache<'link> {
+     bucket: PreparedOffsetMap<'link>,
+     // Merge-heavy debug links repeatedly name the same short working set of
+-    // string offsets, but almost never twice in a row. Keep a 32-entry direct
++    // string offsets, but almost never twice in a row. Keep a 128-entry direct
+     // memo per job. Keys use input_offset + 1, reserving zero for an empty
+     // slot, and are cleared only when the merge section changes. Values stay
+     // uninitialized until their nonzero key is published.
+-    keys: [u64; 32],
+-    cache_values: [std::mem::MaybeUninit<u64>; 32],
++    keys: [u64; 128],
++    cache_values: [std::mem::MaybeUninit<u64>; 128],
+ }
+ 
+ impl<'link> PreparedCache<'link> {
+@@ -129,8 +129,8 @@ impl<'link> PreparedCache<'link> {
+     fn new(bucket: PreparedOffsetMap<'link>) -> Self {
+         Self {
+             bucket,
+-            keys: [0; 32],
+-            cache_values: [std::mem::MaybeUninit::uninit(); 32],
++            keys: [0; 128],
++            cache_values: [std::mem::MaybeUninit::uninit(); 128],
+         }
+     }
+ }
