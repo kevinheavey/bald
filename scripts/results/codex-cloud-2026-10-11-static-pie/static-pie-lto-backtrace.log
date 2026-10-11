@@ -1,0 +1,94 @@
+warning: Missing auto-load script at offset 0 in section .debug_gdb_scripts
+of file /workspace/bench-cloud/host-tuning/bald-static-pie.
+Use `info auto-load python-scripts [REGEXP]' to list them.
+warning: opening /proc/self/mem file failed: Read-only file system (30)
+warning: opening /proc/PID/mem file for lwp 125056.125056 failed: Read-only file system (30)
+[New LWP 125059]
+[New LWP 125060]
+[New LWP 125061]
+[New LWP 125062]
+warning: File "/usr/lib/x86_64-linux-gnu/libthread_db.so.1" auto-loading has been declined by your `auto-load safe-path' set to "$debugdir:$datadir/auto-load".
+To enable execution of this file add
+	add-auto-load-safe-path /usr/lib/x86_64-linux-gnu/libthread_db.so.1
+line to your configuration file "/home/agent/.config/gdb/gdbinit".
+To completely disable this security protection add
+	set auto-load safe-path /
+line to your configuration file "/home/agent/.config/gdb/gdbinit".
+For more information about this security protection see the
+"Auto-loading safe path" section in the GDB manual.  E.g., run from the shell:
+	info "(gdb)Auto-loading safe path"
+warning: Unable to find libthread_db matching inferior's thread library, thread debugging will not be available.
+
+Thread 5 "bald-static-pie" received signal SIGSEGV, Segmentation fault.
+[Switching to LWP 125062]
+0x00007f4847b9f31c in llvm::initializeIRTranslatorPass(llvm::PassRegistry&) () from /workspace/tooling/llvm/usr/lib/x86_64-linux-gnu/libLLVM.so.22.1
+
+Thread 5 (LWP 125062 "bald-static-pie"):
+#0  0x00007f4847b9f31c in llvm::initializeIRTranslatorPass(llvm::PassRegistry&) () from /workspace/tooling/llvm/usr/lib/x86_64-linux-gnu/libLLVM.so.22.1
+#1  0x00007f4847b6216d in llvm::initializeGlobalISel(llvm::PassRegistry&) () from /workspace/tooling/llvm/usr/lib/x86_64-linux-gnu/libLLVM.so.22.1
+#2  0x00007f48494f4d50 in LLVMInitializeAArch64Target () from /workspace/tooling/llvm/usr/lib/x86_64-linux-gnu/libLLVM.so.22.1
+#3  0x00007f584be8254f in ?? () from /workspace/tooling/llvm/usr/lib/llvm-22/lib/libLTO.so.22.1
+#4  0x00007f584be7ed52 in ?? () from /workspace/tooling/llvm/usr/lib/llvm-22/lib/libLTO.so.22.1
+#5  0x00007f584be7f611 in lto_module_create_in_local_context () from /workspace/tooling/llvm/usr/lib/llvm-22/lib/libLTO.so.22.1
+#6  0x00007f584cb393c5 in parse_metadata () at crates/bald-llvm-lto-core/src/lib.rs:126
+#7  0x00007f584cafbfb8 in metadata () at crates/bald-llvm-lto/src/native.rs:25
+#8  0x00007f584d232e10 in parse () at crates/bald-pe-driver-lto/src/lto.rs:127
+#9  0x00007f584d28dfa7 in prepare () at crates/bald-pe-extract-load/src/lib.rs:142
+#10 0x00007f584d1e5beb in extract_coff_inputs () at crates/bald-pe-driver-extract/src/lib.rs:26
+#11 0x00007f584d21d1b4 in load () at crates/bald-pe-driver-load/src/lib.rs:383
+
+Thread 4 (LWP 125061 "bald-static-pie"):
+#0  0x00007f584db42869 in syscall ()
+#1  0x00007f584da4b957 in std::sys::sync::futex::unix::futex_wait () at /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/sys/sync/futex/unix.rs:63
+#2  std::sys::sync::condvar::futex::Condvar::wait_optional_timeout () at /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/sys/sync/condvar/futex.rs:49
+#3  std::sys::sync::condvar::futex::Condvar::wait () at /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/sys/sync/condvar/futex.rs:33
+#4  wait<bool> () at /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/sync/poison/condvar.rs:128
+#5  sleep<rayon_core::registry::{impl#10}::wait_until_cold::{closure_env#0}> () at third-party/rayon-core/src/sleep/mod.rs:263
+#6  0x00007f584da525ce in no_work_found<false, rayon_core::registry::{impl#10}::wait_until_cold::{closure_env#0}> () at third-party/rayon-core/src/sleep/mod.rs:119
+#7  wait_until_cold () at third-party/rayon-core/src/registry.rs:826
+#8  0x00007f584da5113c in wait_until<rayon_core::latch::OnceLatch> () at third-party/rayon-core/src/registry.rs:794
+#9  wait_until_out_of_work () at third-party/rayon-core/src/registry.rs:993
+#10 main_loop () at third-party/rayon-core/src/registry.rs:1122
+#11 run () at third-party/rayon-core/src/registry.rs:50
+
+Thread 3 (LWP 125060 "bald-static-pie"):
+#0  0x00007f584db42869 in syscall ()
+#1  0x00007f584da4b957 in std::sys::sync::futex::unix::futex_wait () at /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/sys/sync/futex/unix.rs:63
+#2  std::sys::sync::condvar::futex::Condvar::wait_optional_timeout () at /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/sys/sync/condvar/futex.rs:49
+#3  std::sys::sync::condvar::futex::Condvar::wait () at /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/sys/sync/condvar/futex.rs:33
+#4  wait<bool> () at /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/sync/poison/condvar.rs:128
+#5  sleep<rayon_core::registry::{impl#10}::wait_until_cold::{closure_env#0}> () at third-party/rayon-core/src/sleep/mod.rs:263
+#6  0x00007f584da525ce in no_work_found<false, rayon_core::registry::{impl#10}::wait_until_cold::{closure_env#0}> () at third-party/rayon-core/src/sleep/mod.rs:119
+#7  wait_until_cold () at third-party/rayon-core/src/registry.rs:826
+#8  0x00007f584da5113c in wait_until<rayon_core::latch::OnceLatch> () at third-party/rayon-core/src/registry.rs:794
+#9  wait_until_out_of_work () at third-party/rayon-core/src/registry.rs:993
+#10 main_loop () at third-party/rayon-core/src/registry.rs:1122
+#11 run () at third-party/rayon-core/src/registry.rs:50
+
+Thread 2 (LWP 125059 "bald-static-pie"):
+#0  0x00007f584db42869 in syscall ()
+#1  0x00007f584da4b957 in std::sys::sync::futex::unix::futex_wait () at /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/sys/sync/futex/unix.rs:63
+#2  std::sys::sync::condvar::futex::Condvar::wait_optional_timeout () at /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/sys/sync/condvar/futex.rs:49
+#3  std::sys::sync::condvar::futex::Condvar::wait () at /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/sys/sync/condvar/futex.rs:33
+#4  wait<bool> () at /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/sync/poison/condvar.rs:128
+#5  sleep<rayon_core::registry::{impl#10}::wait_until_cold::{closure_env#0}> () at third-party/rayon-core/src/sleep/mod.rs:263
+#6  0x00007f584da525ce in no_work_found<false, rayon_core::registry::{impl#10}::wait_until_cold::{closure_env#0}> () at third-party/rayon-core/src/sleep/mod.rs:119
+#7  wait_until_cold () at third-party/rayon-core/src/registry.rs:826
+#8  0x00007f584da5113c in wait_until<rayon_core::latch::OnceLatch> () at third-party/rayon-core/src/registry.rs:794
+#9  wait_until_out_of_work () at third-party/rayon-core/src/registry.rs:993
+#10 main_loop () at third-party/rayon-core/src/registry.rs:1122
+#11 run () at third-party/rayon-core/src/registry.rs:50
+
+Thread 1 (LWP 125056 "bald-static-pie"):
+#0  0x00007f584db42869 in syscall ()
+#1  0x00007f584da51635 in std::sys::sync::futex::unix::futex_wait () at /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/sys/sync/futex/unix.rs:63
+#2  std::sys::sync::condvar::futex::Condvar::wait_optional_timeout () at /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/sys/sync/condvar/futex.rs:49
+#3  std::sys::sync::condvar::futex::Condvar::wait () at /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/sys/sync/condvar/futex.rs:33
+#4  wait<bool> () at /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/sync/poison/condvar.rs:128
+#5  wait_and_reset () at third-party/rayon-core/src/latch.rs:246
+#6  0x00007f584d1a4eb1 in {closure#0}<rayon_core::thread_pool::{impl#0}::install::{closure_env#0}<bald_pe::{impl#0}::link::{closure_env#1}, core::result::Result<(), bald_error::Error>>, core::result::Result<(), bald_error::Error>> () at third-party/rayon-core/src/registry.rs:540
+#7  try_with<rayon_core::latch::LockLatch, rayon_core::registry::{impl#6}::in_worker_cold::{closure_env#0}<rayon_core::thread_pool::{impl#0}::install::{closure_env#0}<bald_pe::{impl#0}::link::{closure_env#1}, core::result::Result<(), bald_error::Error>>, core::result::Result<(), bald_error::Error>>, core::result::Result<(), bald_error::Error>> () at /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/thread/local.rs:463
+#8  with<rayon_core::latch::LockLatch, rayon_core::registry::{impl#6}::in_worker_cold::{closure_env#0}<rayon_core::thread_pool::{impl#0}::install::{closure_env#0}<bald_pe::{impl#0}::link::{closure_env#1}, core::result::Result<(), bald_error::Error>>, core::result::Result<(), bald_error::Error>>, core::result::Result<(), bald_error::Error>> () at /rustc/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/library/std/src/thread/local.rs:427
+#9  in_worker_cold<rayon_core::thread_pool::{impl#0}::install::{closure_env#0}<bald_pe::{impl#0}::link::{closure_env#1}, core::result::Result<(), bald_error::Error>>, core::result::Result<(), bald_error::Error>> () at third-party/rayon-core/src/registry.rs:528
+#10 0x00007f584d1a7169 in in_worker<rayon_core::thread_pool::{impl#0}::install::{closure_env#0}<bald_pe::{impl#0}::link::{closure_env#1}, core::result::Result<(), bald_error::Error>>, core::result::Result<(), bald_error::Error>> () at third-party/rayon-core/src/registry.rs:508
+#11 install<bald_pe::{impl#0}::link::{closure_env#1}, core::result::Result<(), bald_error::Error>> () at third-party/rayon-core/src/thread_pool/mod.rs:142
