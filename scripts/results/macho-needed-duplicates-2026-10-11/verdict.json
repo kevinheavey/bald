@@ -1,0 +1,14 @@
+{
+  "bug": "A later needed occurrence at another path with the same Mach-O install name lost its retention policy, allowing dead_strip_dylibs to remove a required dependency.",
+  "fix_revision": "0d9cc8822c558366d44c31fac1bb66e0feded883",
+  "fix": "Reuse the deduplication table to identify the retained output position and merge the needed bit from duplicate occurrences.",
+  "correctness": "Regression fails before and passes after the fix. Candidate and LLVM pass all eight modeled dependency cases across arm64/x86_64; four old later-needed cases fail as expected.",
+  "performance": "All five fixed-count 3000-pair comparisons clear a 1% latency margin with Holm correction at suite alpha 0.025. No follow-up, pooling, or early stopping. Every timed workload has byte-identical correct baseline/candidate outputs.",
+  "worst_point_estimate_percent": 0.015790244923885588,
+  "instruction_delta_range_percent": [
+    -0.19044563501491307,
+    0.04542289566578095
+  ],
+  "scope": "Linker-script support untouched.",
+  "limits": "Local Linux arm64 Mach-O cross-link latency; native macOS execution unavailable."
+}

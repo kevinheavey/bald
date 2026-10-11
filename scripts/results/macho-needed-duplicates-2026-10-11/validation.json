@@ -1,0 +1,410 @@
+{
+  "candidate_revision": "0d9cc8822c558366d44c31fac1bb66e0feded883",
+  "baseline_revision": "b416e724ca69b563020a142c4d38c9a19bd530d5",
+  "binary_sha256": {
+    "base": "f1bb34e62970a15ba27a165990485268563a9a2ed2eb3d10a198a8491cdfa2aa",
+    "cand": "f50ab0dc3a8d9f63474f98e9367ba4181cf43b60b2acd3db70845abe5f890ffc"
+  },
+  "supplemental_library_input_sha256": {
+    "x86_64/dep.dylib": "3f8b8b2060d5f2e2a7d0946ea85acb49784afbb3b92cfc08d0f464370085d8dc",
+    "x86_64/copy2.dylib": "3f8b8b2060d5f2e2a7d0946ea85acb49784afbb3b92cfc08d0f464370085d8dc",
+    "x86_64/copy1.dylib": "3f8b8b2060d5f2e2a7d0946ea85acb49784afbb3b92cfc08d0f464370085d8dc",
+    "arm64/dep.dylib": "b4ce65cdc57670e699e91f8c52a9d73823814fb0e36bdc1345b8db67853c7b26",
+    "arm64/copy2.dylib": "b4ce65cdc57670e699e91f8c52a9d73823814fb0e36bdc1345b8db67853c7b26",
+    "arm64/copy1.dylib": "b4ce65cdc57670e699e91f8c52a9d73823814fb0e36bdc1345b8db67853c7b26"
+  },
+  "regression": "New integration regression exits 101 on the saved baseline, failing at the second needed occurrence; it passes after the fix.",
+  "integration_tests_reported_passing": {
+    "macho_ld64_options": 40,
+    "macho_core": 27,
+    "macho_option_outputs": 5
+  },
+  "integration_limits": "Two option-output test bodies return early without native macOS/libLTO; native runtime assertions elsewhere are conditional. The new regression and 24 cross-link matrix checks ran on Linux.",
+  "cross_link_cases": [
+    {
+      "arch": "arm64",
+      "needed_position": null,
+      "arm": "base",
+      "correct": true,
+      "dependencies": [],
+      "expected": [],
+      "output_sha256": "83d700a3214552f2a28a2d39609bd157bf02de60e40fa0eed331ab17451e3748"
+    },
+    {
+      "arch": "arm64",
+      "needed_position": null,
+      "arm": "cand",
+      "correct": true,
+      "dependencies": [],
+      "expected": [],
+      "output_sha256": "a237cec95c701d753cd3982e6b1ff7862c432c51b600d6ca1b35db941fdef4c5"
+    },
+    {
+      "arch": "arm64",
+      "needed_position": null,
+      "arm": "llvm",
+      "correct": true,
+      "dependencies": [],
+      "expected": [],
+      "output_sha256": "f09371049e629bfe3d204b3d3265b5a7d2704f4c0798da31ec369efc13f0ac29"
+    },
+    {
+      "arch": "arm64",
+      "needed_position": 0,
+      "arm": "base",
+      "correct": true,
+      "dependencies": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "expected": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "output_sha256": "854d6238696bb7e600348932327a130938d822ae5bf5f7a7c9e66006399211a1"
+    },
+    {
+      "arch": "arm64",
+      "needed_position": 0,
+      "arm": "cand",
+      "correct": true,
+      "dependencies": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "expected": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "output_sha256": "f9d0eb60a21ea91df72852983f5b126fc7e58db2c6dba8e08c6caec5901385ba"
+    },
+    {
+      "arch": "arm64",
+      "needed_position": 0,
+      "arm": "llvm",
+      "correct": true,
+      "dependencies": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "expected": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "output_sha256": "c70dea74dc0553a9f4253fdac24c168682cf85148b0030b21d18550489c0287c"
+    },
+    {
+      "arch": "arm64",
+      "needed_position": 1,
+      "arm": "base",
+      "correct": false,
+      "dependencies": [],
+      "expected": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "output_sha256": "0bf4884e2313d40945b6a369c341aff4916e93ad197888f40ba8078f9897dd4b"
+    },
+    {
+      "arch": "arm64",
+      "needed_position": 1,
+      "arm": "cand",
+      "correct": true,
+      "dependencies": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "expected": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "output_sha256": "a0b6316a1971de28c4d478a1417710f11c1a594badedbc852c0826ca3f5b072a"
+    },
+    {
+      "arch": "arm64",
+      "needed_position": 1,
+      "arm": "llvm",
+      "correct": true,
+      "dependencies": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "expected": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "output_sha256": "17f2f8a83e506bf799c32676350c501f0250bbda76d7adcf7b8d8266b4220af0"
+    },
+    {
+      "arch": "arm64",
+      "needed_position": 2,
+      "arm": "base",
+      "correct": false,
+      "dependencies": [],
+      "expected": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "output_sha256": "2d0b5e16efcae4f28523a7477a0329aba953e6e6c8269ff0526b3d3bd4d3b4af"
+    },
+    {
+      "arch": "arm64",
+      "needed_position": 2,
+      "arm": "cand",
+      "correct": true,
+      "dependencies": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "expected": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "output_sha256": "daae5f25e5f341b48abcd3d3be0007f318aa169ea2646b3229b28bdefd359890"
+    },
+    {
+      "arch": "arm64",
+      "needed_position": 2,
+      "arm": "llvm",
+      "correct": true,
+      "dependencies": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "expected": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "output_sha256": "a8ffb83011e3684294fa66aea99e4e8de6d9e8c80379918755f5124cf3966181"
+    },
+    {
+      "arch": "x86_64",
+      "needed_position": null,
+      "arm": "base",
+      "correct": true,
+      "dependencies": [],
+      "expected": [],
+      "output_sha256": "b625d65ec156e77aa73961e560853f598e76de98978ed6fa2b7b446e2e225dca"
+    },
+    {
+      "arch": "x86_64",
+      "needed_position": null,
+      "arm": "cand",
+      "correct": true,
+      "dependencies": [],
+      "expected": [],
+      "output_sha256": "caa8a3a417faaf2e1465855ea34e3b6ebc3abb4ffaef15c541c58bbacbab49da"
+    },
+    {
+      "arch": "x86_64",
+      "needed_position": null,
+      "arm": "llvm",
+      "correct": true,
+      "dependencies": [],
+      "expected": [],
+      "output_sha256": "aec0e4c6a1561eaecefc41f0dd716d9b6ae7b2d2dd19bd7ecfbb50a7968f2acf"
+    },
+    {
+      "arch": "x86_64",
+      "needed_position": 0,
+      "arm": "base",
+      "correct": true,
+      "dependencies": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "expected": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "output_sha256": "6bc00e92290563da7e76722c3c90c940d0b4cd76bc118731b39c8a2c2e0b0115"
+    },
+    {
+      "arch": "x86_64",
+      "needed_position": 0,
+      "arm": "cand",
+      "correct": true,
+      "dependencies": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "expected": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "output_sha256": "c656a6b18ced2c20ca19bb34e5c3f7ae73415ab5320207e5d15d9806ff627f4a"
+    },
+    {
+      "arch": "x86_64",
+      "needed_position": 0,
+      "arm": "llvm",
+      "correct": true,
+      "dependencies": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "expected": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "output_sha256": "3dcb0d936b47a656fa36a6d882fd403030a108c4d28f194df05a21b76fa74cfd"
+    },
+    {
+      "arch": "x86_64",
+      "needed_position": 1,
+      "arm": "base",
+      "correct": false,
+      "dependencies": [],
+      "expected": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "output_sha256": "6d9b88384d9cf754e2614088a5a8a4ddf04afe8e9a6df327f490d9bfab9dec9e"
+    },
+    {
+      "arch": "x86_64",
+      "needed_position": 1,
+      "arm": "cand",
+      "correct": true,
+      "dependencies": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "expected": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "output_sha256": "479bf7211d75d795c81bac14ac4396da4c4982b15c25c27956243edd2ab6de5a"
+    },
+    {
+      "arch": "x86_64",
+      "needed_position": 1,
+      "arm": "llvm",
+      "correct": true,
+      "dependencies": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "expected": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "output_sha256": "a506c786be178dda151b20270de887249a0e95c29f1229da2d8d9206a172b8cb"
+    },
+    {
+      "arch": "x86_64",
+      "needed_position": 2,
+      "arm": "base",
+      "correct": false,
+      "dependencies": [],
+      "expected": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "output_sha256": "c427a5d0441ae69586d8d2304ec6b7467068265d31d286145a1c84f9464df945"
+    },
+    {
+      "arch": "x86_64",
+      "needed_position": 2,
+      "arm": "cand",
+      "correct": true,
+      "dependencies": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "expected": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "output_sha256": "8c3a522b3b81954513abdeb3fb16412d8b262c0a46320efc258929943dba6fb5"
+    },
+    {
+      "arch": "x86_64",
+      "needed_position": 2,
+      "arm": "llvm",
+      "correct": true,
+      "dependencies": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "expected": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "output_sha256": "c5fc216081468c8be6368b57e7257ba13035aa39e4406c47d65e8e1e9adce3e3"
+    }
+  ],
+  "clippy": "bald-macho-dylib-plan, all targets, -D warnings",
+  "guards": "Formatting, crate-size (612 crates), wildcard-import, diff whitespace, and Git file-size checks.",
+  "additional_audits": {
+    "seed": 2026101104,
+    "tls": 804,
+    "coff": 44637,
+    "result": "Clean bounded 90-second audits; TLS includes x86_64/aarch64/riscv64 execution oracles; COFF rejects mutation errors without crashing."
+  },
+  "archive_sha256": "718ea5db82f7823ac79311ba9e4dcc648e7859f2a879479a6e7034e38810307b"
+}

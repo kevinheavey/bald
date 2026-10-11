@@ -1,0 +1,1386 @@
+{
+  "baseline_revision": "b416e724ca69b563020a142c4d38c9a19bd530d5",
+  "candidate_revision": "0d9cc882",
+  "baseline_build_note": "Saved binary built at 8c92f9da; b416e724 only adds verification artifacts.",
+  "build_recipe": "scripts/build-release.sh -p bald",
+  "binary_sha256": {
+    "base": "f1bb34e62970a15ba27a165990485268563a9a2ed2eb3d10a198a8491cdfa2aa",
+    "cand": "f50ab0dc3a8d9f63474f98e9367ba4181cf43b60b2acd3db70845abe5f890ffc"
+  },
+  "scope": "Linux arm64 Mach-O cross-link latency, warm inputs, fresh output, one worker, cache disabled",
+  "suite_alpha": 0.025,
+  "margin_percent": 1,
+  "follow_up": "Fresh fixed-count 4000-pair samples at alpha 0.025 if inconclusive; no pooling or early stopping.",
+  "validation": [
+    {
+      "arch": "arm64",
+      "needed_position": null,
+      "arm": "base",
+      "correct": true,
+      "dependencies": [],
+      "expected": [],
+      "output_sha256": "83d700a3214552f2a28a2d39609bd157bf02de60e40fa0eed331ab17451e3748"
+    },
+    {
+      "arch": "arm64",
+      "needed_position": null,
+      "arm": "cand",
+      "correct": true,
+      "dependencies": [],
+      "expected": [],
+      "output_sha256": "a237cec95c701d753cd3982e6b1ff7862c432c51b600d6ca1b35db941fdef4c5"
+    },
+    {
+      "arch": "arm64",
+      "needed_position": null,
+      "arm": "llvm",
+      "correct": true,
+      "dependencies": [],
+      "expected": [],
+      "output_sha256": "f09371049e629bfe3d204b3d3265b5a7d2704f4c0798da31ec369efc13f0ac29"
+    },
+    {
+      "arch": "arm64",
+      "needed_position": 0,
+      "arm": "base",
+      "correct": true,
+      "dependencies": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "expected": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "output_sha256": "854d6238696bb7e600348932327a130938d822ae5bf5f7a7c9e66006399211a1"
+    },
+    {
+      "arch": "arm64",
+      "needed_position": 0,
+      "arm": "cand",
+      "correct": true,
+      "dependencies": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "expected": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "output_sha256": "f9d0eb60a21ea91df72852983f5b126fc7e58db2c6dba8e08c6caec5901385ba"
+    },
+    {
+      "arch": "arm64",
+      "needed_position": 0,
+      "arm": "llvm",
+      "correct": true,
+      "dependencies": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "expected": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "output_sha256": "c70dea74dc0553a9f4253fdac24c168682cf85148b0030b21d18550489c0287c"
+    },
+    {
+      "arch": "arm64",
+      "needed_position": 1,
+      "arm": "base",
+      "correct": false,
+      "dependencies": [],
+      "expected": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "output_sha256": "0bf4884e2313d40945b6a369c341aff4916e93ad197888f40ba8078f9897dd4b"
+    },
+    {
+      "arch": "arm64",
+      "needed_position": 1,
+      "arm": "cand",
+      "correct": true,
+      "dependencies": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "expected": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "output_sha256": "a0b6316a1971de28c4d478a1417710f11c1a594badedbc852c0826ca3f5b072a"
+    },
+    {
+      "arch": "arm64",
+      "needed_position": 1,
+      "arm": "llvm",
+      "correct": true,
+      "dependencies": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "expected": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "output_sha256": "17f2f8a83e506bf799c32676350c501f0250bbda76d7adcf7b8d8266b4220af0"
+    },
+    {
+      "arch": "arm64",
+      "needed_position": 2,
+      "arm": "base",
+      "correct": false,
+      "dependencies": [],
+      "expected": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "output_sha256": "2d0b5e16efcae4f28523a7477a0329aba953e6e6c8269ff0526b3d3bd4d3b4af"
+    },
+    {
+      "arch": "arm64",
+      "needed_position": 2,
+      "arm": "cand",
+      "correct": true,
+      "dependencies": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "expected": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "output_sha256": "daae5f25e5f341b48abcd3d3be0007f318aa169ea2646b3229b28bdefd359890"
+    },
+    {
+      "arch": "arm64",
+      "needed_position": 2,
+      "arm": "llvm",
+      "correct": true,
+      "dependencies": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "expected": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "output_sha256": "a8ffb83011e3684294fa66aea99e4e8de6d9e8c80379918755f5124cf3966181"
+    },
+    {
+      "arch": "x86_64",
+      "needed_position": null,
+      "arm": "base",
+      "correct": true,
+      "dependencies": [],
+      "expected": [],
+      "output_sha256": "b625d65ec156e77aa73961e560853f598e76de98978ed6fa2b7b446e2e225dca"
+    },
+    {
+      "arch": "x86_64",
+      "needed_position": null,
+      "arm": "cand",
+      "correct": true,
+      "dependencies": [],
+      "expected": [],
+      "output_sha256": "caa8a3a417faaf2e1465855ea34e3b6ebc3abb4ffaef15c541c58bbacbab49da"
+    },
+    {
+      "arch": "x86_64",
+      "needed_position": null,
+      "arm": "llvm",
+      "correct": true,
+      "dependencies": [],
+      "expected": [],
+      "output_sha256": "aec0e4c6a1561eaecefc41f0dd716d9b6ae7b2d2dd19bd7ecfbb50a7968f2acf"
+    },
+    {
+      "arch": "x86_64",
+      "needed_position": 0,
+      "arm": "base",
+      "correct": true,
+      "dependencies": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "expected": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "output_sha256": "6bc00e92290563da7e76722c3c90c940d0b4cd76bc118731b39c8a2c2e0b0115"
+    },
+    {
+      "arch": "x86_64",
+      "needed_position": 0,
+      "arm": "cand",
+      "correct": true,
+      "dependencies": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "expected": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "output_sha256": "c656a6b18ced2c20ca19bb34e5c3f7ae73415ab5320207e5d15d9806ff627f4a"
+    },
+    {
+      "arch": "x86_64",
+      "needed_position": 0,
+      "arm": "llvm",
+      "correct": true,
+      "dependencies": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "expected": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "output_sha256": "3dcb0d936b47a656fa36a6d882fd403030a108c4d28f194df05a21b76fa74cfd"
+    },
+    {
+      "arch": "x86_64",
+      "needed_position": 1,
+      "arm": "base",
+      "correct": false,
+      "dependencies": [],
+      "expected": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "output_sha256": "6d9b88384d9cf754e2614088a5a8a4ddf04afe8e9a6df327f490d9bfab9dec9e"
+    },
+    {
+      "arch": "x86_64",
+      "needed_position": 1,
+      "arm": "cand",
+      "correct": true,
+      "dependencies": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "expected": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "output_sha256": "479bf7211d75d795c81bac14ac4396da4c4982b15c25c27956243edd2ab6de5a"
+    },
+    {
+      "arch": "x86_64",
+      "needed_position": 1,
+      "arm": "llvm",
+      "correct": true,
+      "dependencies": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "expected": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "output_sha256": "a506c786be178dda151b20270de887249a0e95c29f1229da2d8d9206a172b8cb"
+    },
+    {
+      "arch": "x86_64",
+      "needed_position": 2,
+      "arm": "base",
+      "correct": false,
+      "dependencies": [],
+      "expected": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "output_sha256": "c427a5d0441ae69586d8d2304ec6b7467068265d31d286145a1c84f9464df945"
+    },
+    {
+      "arch": "x86_64",
+      "needed_position": 2,
+      "arm": "cand",
+      "correct": true,
+      "dependencies": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "expected": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "output_sha256": "8c3a522b3b81954513abdeb3fb16412d8b262c0a46320efc258929943dba6fb5"
+    },
+    {
+      "arch": "x86_64",
+      "needed_position": 2,
+      "arm": "llvm",
+      "correct": true,
+      "dependencies": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "expected": [
+        [
+          12,
+          "/x/libdep.dylib"
+        ]
+      ],
+      "output_sha256": "c5fc216081468c8be6368b57e7257ba13035aa39e4406c47d65e8e1e9adce3e3"
+    }
+  ],
+  "environment": {
+    "uname -a": "Linux Ubuntu-noble-latest-amd64-base.zst 6.8.0-139-generic #139-Ubuntu SMP PREEMPT_DYNAMIC Sat Aug  1 03:52:05 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux",
+    "rustc --version": "rustc 1.99.0 (b940084d7 2026-09-28)",
+    "clang --version": "Ubuntu clang version 18.1.3 (1ubuntu1)\nTarget: x86_64-pc-linux-gnu\nThread model: posix\nInstalledDir: /usr/bin",
+    "ld64.lld --version": "Ubuntu LLD 18.1.3",
+    "valgrind --version": "valgrind-3.22.0"
+  },
+  "input_sha256": {
+    "main.c": "d2ee72eea6fb9b6a2ce93777ac97e9f1d7183f9233923f434ff0d9f61a4aa9d5",
+    "lib078.tbd": "6bbf101c7f264386b978ea94557defbea3f2e38241f158882eab35e478a2274b",
+    "lib000.tbd": "3d5c9f8b256a281df5f1556f658186cac0504187239b96dde5d7274ca2936c6e",
+    "lib115.tbd": "7c6a9f54193e636755e83b0344aece05021658b1b7c0b4aa68cd79b7b7d2dea0",
+    "lib023.tbd": "98be065bac18448b328a7cd92a6538f379b407cb6f23fb74237641b151c72523",
+    "lib060.tbd": "68cb170e06c95e7b959a9f96c0864516334c89269b19f32fb785be7d55364f96",
+    "lib005.tbd": "8b215e747f83326961ebdf795059ebdc598f925592aaec4e745d22bea8fbb725",
+    "lib100.tbd": "dfd38b6e55b143d65a1950bff09dfe179c7eddd6afc5d025c8c924c86d1a4235",
+    "lib049.tbd": "bcdfb8bc5981eac5be64fe142ec177c555e8c2d0088711fde86e543f276efb96",
+    "lib112.tbd": "3b2d1ecec512268749f34788ae8629a98db8ca57e8ce44c6ad1a68b90c19710e",
+    "lib068.tbd": "5f5360448b02fecc391ccd3b08bf42df3116823c64deb4c865e03332e566b0b0",
+    "lib126.tbd": "bd1155196f63f7877f1a7858ba5faab5d41c58499b17214b820f65383497ebb2",
+    "lib089.tbd": "769a3e70b11bfb08a341178162f12b6b926d25d27d9f2cadeb51b6d289aa5b3d",
+    "lib073.tbd": "e757fd8d6006892c00f37a0278d3a9268f16d2b68dde803410023e570b28983d",
+    "lib017.tbd": "3fb41f228550e2dffb8ef479919452fa029184d18ba0a83596c9b866933ac6a0",
+    "lib092.tbd": "0f7b93fbd4cea9f7d6ecd0263da139370dfa34b0625302fe9a0a5e2d4254264d",
+    "lib006.tbd": "0f7509a06f4c792792de09be58437212381a3dc130498420d20a2d6a7c267226",
+    "lib025.tbd": "b5a29f7a7a16a08c72c893a82d581ca8bf329ec15e7725788224eafe778b0e68",
+    "lib106.tbd": "b058de048016dc620b2409beeb585c40fb4fb9ba5b54c9e53792e268d4dbcf7c",
+    "lib103.tbd": "f5f4216e75ac4f36569367c795ba54743fe61bae2f4a7f9a07eccde237edcb8f",
+    "lib039.tbd": "94772d8511abc3083514b990a8dfa85003f4dfee810d01402afd26a4a0c203e8",
+    "lib055.tbd": "2578c5e18df332d644d31fa9566d63e3564cecd94423e190c86bf08c4931d328",
+    "lib081.tbd": "8773e98778b1da05f5f4b44146373f7a5647329e86c30ac2974ae9d94e13d541",
+    "lib054.tbd": "b7fb7934ea7981d7b8fa54a113dad34d600de835cc161b5e0774035e505d389e",
+    "lib015.tbd": "57da5e567731087dc5a5e4583ed56ea503a54491791efa11775a269411952820",
+    "lib070.tbd": "f2e648f813487624a359bb879548321be5899d61f01cf5787ef073c587bba39c",
+    "lib064.tbd": "71b930257c4ddaf849cdc07f387290ac3061835cd538de0b4b16dc081cee142e",
+    "lib045.tbd": "e2b7fc47771e15620d67b6371d7a5073882e97e80b6e14498374c55294e4c310",
+    "lib121.tbd": "9f85555215aea13e7c7207b373ef26832cd677f0a66b8f22eb024810e7c53989",
+    "lib021.tbd": "55473e779f536b3ab68db2d5119fb53f2c478ab7804892ddcd923827df1bb063",
+    "lib109.tbd": "8b80ebe7f657b007428c0f95b50f99cdb533febb7059998605f4e7d006c7800d",
+    "lib113.tbd": "5a6922c3dd3eb5cc014cdf77ffe858bbe45fe353b68ba73295c02a111d6e424c",
+    "lib014.tbd": "19f1a0613057dad925f0c38ed9e2b7bbdf22af0c74b4a11182641353cd9af161",
+    "lib093.tbd": "98fddb0cc2f296feb0441ee9c50f58cd2eaf85ab8dd468bfcde7e54f2ffdc31b",
+    "lib062.tbd": "e94f2be38444c811e436463add3c0652059b9f5685ad8e40dda4c4f94bf2f9bf",
+    "lib082.tbd": "68c3c7046ecb6ed71bd93b21826ce86b972134feb79762200ffa0b34e77af2c7",
+    "lib116.tbd": "e62d1084304615b26c9a29262502f1dcc34b2fea8142a18ad82db44a6d0efb14",
+    "lib075.tbd": "5865fe27e87cb83295080c32e9bf4f2195b577d949d620fb1c134dde1fdcbd79",
+    "lib046.tbd": "9d9379e7024ce8bb49f8bb497ce50c556122da3b3ccda1cde1b076927d9015f2",
+    "lib110.tbd": "880ac6536b97f0568d3a0b9073ac3f72d9f4f5b152e43df1e621e125e90db66a",
+    "lib016.tbd": "e868173acc388f4271760e8726112aa595cc8f2eaaa20823432e0b4ce012c912",
+    "lib012.tbd": "203563aaa4f379e1f7516ea57c1d34c4a5bebdd7b755ea071fbe72b0d3b8c0de",
+    "lib084.tbd": "1cfdf20bb793c804ac0a9a4fa1da1e9e7d25a9f20a100e238bc875154902bc63",
+    "lib027.tbd": "2412587b3d22795208e7ce4e7d41288cf324f9d828b0e4097336a2e2e34375f0",
+    "lib065.tbd": "3e504ec13bcdf28ff287ce434dc9459cacbf5b3c53bb997253c51e5de4c4f8ba",
+    "lib031.tbd": "437de38450f021d2a3e051cd86c1efdc559c666ba24af63a19a5f2d94f256ce0",
+    "lib066.tbd": "6702fe3876d486ffc2c862d9bdad46961f0a391ca7b5fae20b7c88bdfa5c05b5",
+    "lib037.tbd": "54c6669dbe46953852056e1e424f8c2e15103b3a3564aeffe485153f972eeb36",
+    "lib032.tbd": "9f9924007c2d9b9e5fa2f3b3a6f678869d7dd8b830de6c2e5d4c941433ff024d",
+    "lib011.tbd": "565d473e43e5fb5751ca9df99a2286d77e23a202902bd143b4e5ade0ab01b7f9",
+    "lib120.tbd": "c3b6b1719a84756b8f232f2504a33cae643c3ee3f0f6cc2e6b9dacf8e2e1e00b",
+    "lib003.tbd": "cfc683167578df97ec0385e3c4a514d7b9b997a6d8a121245294be8f4fff427c",
+    "lib044.tbd": "0b56bf34e61768d3cf09fa91e330f386ae3aadbed3b9f9841c265abfeeacbdd0",
+    "lib059.tbd": "82b7d68a31bd2553d0624c2f6e905924f971f8a83cae7e9c06c30973e323ab51",
+    "lib008.tbd": "4437fbe8fc6be4b6e7683fa62537bad3ae33ff68d2b06c12bc6ff7d8d9cb9d93",
+    "lib099.tbd": "460b8bab8609c1324b539b05e9a41c032a4b650d365a23ca54aeafae841a68d7",
+    "lib061.tbd": "206a080dc72ac22f18e85fedc082e6c500f2b1c37e44e297345ec0002f811354",
+    "lib056.tbd": "d3ed0c254a1f3e194ec782ff4616c2c62e5805cfe07f850178c14ba37b4b57ca",
+    "lib050.tbd": "12c6e1d05a64a38254b0c970ce9ff8aeaeca8f81639f060a0cc4bd383e3e5e76",
+    "lib114.tbd": "6e081543748a7ba35d95e887a8ceba46fe6d433a00cf3c497e46361e6e1cbb96",
+    "lib111.tbd": "cba07bb73958a835f139ae39bbc7f4405477d0a71c9b200a42624930bd219f62",
+    "lib041.tbd": "d236aad7058d98561437f84e9dfbabef40f466a72806eb75b7a30ea7f2f10cac",
+    "lib029.tbd": "21ba5a4dc637232c7baa7deca834932833a518376a58f7eae00bdd472480cad6",
+    "lib096.tbd": "857fc4bcc022bff0afcc30cfe067ba073d3bac7424d4bad5e672bfa6b8998115",
+    "lib051.tbd": "f970abf7ff0e86064290cb21dd311d82e4fb6a0f07b7d13fe406893c52ef5ff3",
+    "lib124.tbd": "1dc3f728f9044efc540a78902ca28a2a08d81997aa39f3d817e6ceaf543a74cf",
+    "lib108.tbd": "4f71c83ddace00e3c6a3d5323869dfac7ce534eb7bcb59a32960b1e5577fbfe2",
+    "lib047.tbd": "f850d6d64b5dbd98430dcbcfa1aba7a5fb4d84a13bb56f6bec093cbeb85a4b45",
+    "lib034.tbd": "67cfb25a9279531ff169a166b3331e56865f161534afde6bf02732447b9c41c5",
+    "lib057.tbd": "afd0a81b066630dbe531b07d884906937196e34f9f8ffd5e34e0035dcbc9da00",
+    "lib079.tbd": "0f1a8e4a1478b4c2a7d1707469552c7c4c7e42b61530d07f58194191e1b8adad",
+    "lib018.tbd": "08261cd9d66292e6215288a8ade95137629ec9a873b38a0459d43f186b253c42",
+    "lib088.tbd": "ad97a9342bfbcf7dcaa6931a13c427b2ad5275a9bbec48a0036776a53b12a436",
+    "lib022.tbd": "635ce0f712202564f2c5afdaccfeaf4c2e8d7dc286771fdae87d699c707a7dd0",
+    "lib118.tbd": "222489f384632240fb6eeafd4af7ddfca46ee2b8ef2b61516c21f22143e700ff",
+    "lib067.tbd": "5dd45317ef84d3c26f21542892f44d2ab37daa20e56967f7f6cd64a77c566fb9",
+    "lib071.tbd": "14a0cd7a9820c7d18280f188ddb4e7e79a6f38846788a44bd2e2a6be08e10658",
+    "lib094.tbd": "aa76a8191fe34d891000e7e61f724ce779d2a65c6f47612a0c9ee6ad422a9909",
+    "lib123.tbd": "5e34b3f4af0dbe5bea8cc5ec8ff9e73c70cefaa2b17c1ea800b6910845433ace",
+    "lib069.tbd": "ece1a18d09340f4412b81f9598346d3ff1dd246e30fe5ff7dfc10a0b534e98ec",
+    "lib097.tbd": "1b144b144dcdd75f14ace3ee1f12a1641c99cdcd14e1b4069fd9c28346fef045",
+    "lib019.tbd": "154831c5eba1270a71ad7d59a39ee5f631ef87544a0ba908c3f5a161b9ad14d1",
+    "lib087.tbd": "15499e3f5f636a0824c4f116493cf9dadb93dd8bf0bf01a065978d5f8a8d1303",
+    "lib105.tbd": "3d00d943443886944cde7f53fd6453500a769bf99fae3c63af86c00d5a552822",
+    "lib010.tbd": "e62c8249001b15fbc266e244a272bb760e2342b8abad265454f4ee221a312fb6",
+    "lib026.tbd": "37e4c0a9bf729afe92f0075c29529b3c21504d809786a4ebea74b5fc1e806c62",
+    "lib083.tbd": "d3fa22973d3be96b7b4ebad7831639d29e9b7395144101eddb9d6a3e04d466d2",
+    "lib052.tbd": "d0091bef0a8ba702a579290220141e7e048b29da56f9a86bfe7528ff43fbb93e",
+    "lib007.tbd": "5458aa337f7b27b68ee52ed07fec2bf5e2ab8368787f78726dfe686a5956ee51",
+    "lib028.tbd": "5afb8f07734517dae5f949fdfa8e5b102129bd6fd661a61e0c313280c7f38553",
+    "lib122.tbd": "0f5c03c64b4a656cb8cfe9fdd9b6547d9ddc49ad1a6ae5832fa2607e6dc61421",
+    "lib076.tbd": "f3e5fea1f068c2e12c658217dec20f1bf11deb9b92fc341b1ff275ad28528ddf",
+    "lib058.tbd": "96438458e65c0af910b0f8b30696f1ab6f36e99a99f99e88bdf6666170a445c4",
+    "lib004.tbd": "957aeaa87c923566a83a2b04fbfc3eefbaab20881a98e200efe647435515bcbb",
+    "lib080.tbd": "6172e844ec085be62184e8f959b7764fb57189d72d877cd934fd6ae240230e1f",
+    "lib102.tbd": "6842baf4d08d84dd4c7ec7f235a112172cb4ee31c6c97294d80668583d73a280",
+    "lib101.tbd": "2e4e7bab59531b210d53480b0d073f12a35821e9251f7ec7f4beafd433234c27",
+    "lib013.tbd": "1d6c456c34f000c5d05cac3f13260861e9e3d630b4c64343d74cdb20b13b87b6",
+    "lib009.tbd": "ade66670565e6e30929d9b5a7a4dc36c0cf3bcf9287c6a5cac3a2bbef25edc7c",
+    "lib002.tbd": "5f798c3418f50f85177762316cdd3e37b1d114b77577ddff48843e983b6f7a27",
+    "lib035.tbd": "07840cf553e1d65ac240e79494763ec90fbb8abafab4bb77638ee1dc38470939",
+    "lib048.tbd": "b9a57f777154f8fafcfd240e3bc8bcc4ffe736126b426fead823ae18ee7acb81",
+    "lib072.tbd": "46309f2a8eaf60c23d9c1af22f241b21e90f05da40e39d4936306e37fee8c522",
+    "lib085.tbd": "82c27e07b2d59ffdae13703ff0b8256302dfc2bbfb9064a59c7d4e20a5e8766d",
+    "lib098.tbd": "d5217c3446623054f209292f7bfbea70454c8e74a74aae96c7fc88f0e3b3b213",
+    "lib053.tbd": "437a4389951aca52bc5652bec0909b334112d1f45cb288d12314dc92e6645c93",
+    "lib104.tbd": "17643cafd87ab2d91817933e2911bee4306db5e0205bd279f22042966639f098",
+    "lib095.tbd": "6d6e86025cac01c96a8a7f29bcc92895de639b153d37519e22f6bb9b723005b9",
+    "lib040.tbd": "0bd54820b43e28c763e4f522e5e99cba7f29c3ab2cc4a8ca409a6788f29af232",
+    "lib074.tbd": "3869f1ae1f5d62ea698603275c886cd613ecdfe96e11c135900fa3751760ce8a",
+    "lib091.tbd": "70bfc43b23dc4fa8b0ac1232e863002628b901d159741d9797e163dd67c3f17a",
+    "lib090.tbd": "bb5e4be77d1891a4ca07cbbc2fa309e310e6eba2c3629db001fb3d89233c186e",
+    "lib024.tbd": "a15901da9d6eb1bce5ee9a6b8fdbc0066af5b6b3cc840f6ca072c73400be7ea6",
+    "lib001.tbd": "f9003e3de003cde6e7e01e336cbb7eee25977343a495e94ede376a0caf244741",
+    "lib077.tbd": "2679f0323ac9e94ec1570193492075949c659c4f23271e560e79b97bb449ddc4",
+    "lib107.tbd": "7995c7efa91c88174fdc2169ca83fb60bccdab8f329f65a76387b2a1c69e1ba4",
+    "dep.c": "6b432aa8e68abf841d0fad1a0f2067bfba3830f831ab05e27721379d5cec57e6",
+    "lib063.tbd": "eb24e8a7a3c73ed6588948c79b6c96d8bd8b232b57c4d43c292e02d444087a71",
+    "lib042.tbd": "f57133674b94b49632dca7640dc31cbf6901948bc759f64d0460189b5504d08d",
+    "lib033.tbd": "5eb3cbb0ea91a56172f54aba9fd7d00b73737f5570ff5ebb2cb280584f8a25d5",
+    "lib020.tbd": "40ab6a32791eaf0cab1c98c3430bb992e6fe2cf208cb97c6e0e4681184b11c37",
+    "lib086.tbd": "b7d7ec32873bd78571e637689e3a6c7b988d7c28f61bbff2c33a579900f2fa89",
+    "lib119.tbd": "f6b86088d465a18e0157544d5539c44bacc4307e152ecfe2ecb98c601624a790",
+    "lib038.tbd": "40d34386297442c99435a21a45cbc101b52922fb9a79575360db2a057c4bc97a",
+    "lib036.tbd": "63d9a3e60b00f9b9d3ee203ba04bcd9fe6deb8d224a9437f3803069057d02e33",
+    "lib127.tbd": "2d3dd65d6e3d61b12b729834b18163bb06f83055f1131725896b6e51595cb06b",
+    "lib117.tbd": "c35306d109c3c46b1b265b91377b8fe5014915a339a81d2deec29105624bc628",
+    "lib043.tbd": "d4c4486b4985fef2085562ab400a280560246145971f02a40c27e78b85e1e5d0",
+    "lib125.tbd": "26d1a34567b3b4d22aaa15e5a5e575901f50c759ff6b8027ee81db92b2314d57",
+    "lib030.tbd": "774604c79cf5c38e1c4112d26747a76dbb68d12aaa6cf609a3ca33ac6123f13f",
+    "x86_64/main.o": "16e0a7fc4bd21079b54d94374bf468c1c374ec50ca2837fbbd7b207ada897006",
+    "x86_64/dep.o": "ce9803877778e3c3d49774fb494b49f88138a141b723c5b88d93388648d75a2b",
+    "arm64/main.o": "32f74df96ac0a0ff6b41d9c77343e63dbab3667e0e5cee64c5d20af104bc3456",
+    "arm64/dep.o": "b91662157aac5d4d19962c3c1c61826f9b9c4a765ffb0be94a39868ae79fc509"
+  },
+  "cases": {
+    "no-dylibs": {
+      "rounds": 3000,
+      "argv": {
+        "base": [
+          "/tmp/bald-macho-needed-perf/base/bald",
+          "-arch",
+          "arm64",
+          "-platform_version",
+          "macos",
+          "11",
+          "11",
+          "-dylib",
+          "-install_name",
+          "/x/libout.dylib",
+          "--no-fork",
+          "--threads=1",
+          "/tmp/bald-macho-needed-perf/arm64/main.o",
+          "-o",
+          "/tmp/bald-macho-needed-perf/base/no-dylibs.dylib"
+        ],
+        "cand": [
+          "/tmp/bald-macho-needed-perf/cand/bald",
+          "-arch",
+          "arm64",
+          "-platform_version",
+          "macos",
+          "11",
+          "11",
+          "-dylib",
+          "-install_name",
+          "/x/libout.dylib",
+          "--no-fork",
+          "--threads=1",
+          "/tmp/bald-macho-needed-perf/arm64/main.o",
+          "-o",
+          "/tmp/bald-macho-needed-perf/cand/no-dylibs.dylib"
+        ]
+      },
+      "instructions": {
+        "base": [
+          1765709,
+          1766138,
+          1765386
+        ],
+        "cand": [
+          1766193,
+          1763633,
+          1763407
+        ]
+      },
+      "output_sha256": "bbc7800351a8c316118179864e94f3ee77a429e624e8160d8326c9f33b64904d",
+      "instruction_delta_percent": -0.1175731674924907,
+      "candidate_over_baseline_95ci": [
+        0.9936742664973108,
+        0.9886578908991603,
+        0.9987160948070346
+      ],
+      "noninferiority_p_1_percent": 1.5664126315417215e-10,
+      "median_ms": {
+        "base": 2.3926495,
+        "cand": 2.3852665
+      }
+    },
+    "one-dylib": {
+      "rounds": 3000,
+      "argv": {
+        "base": [
+          "/tmp/bald-macho-needed-perf/base/bald",
+          "-arch",
+          "arm64",
+          "-platform_version",
+          "macos",
+          "11",
+          "11",
+          "-dylib",
+          "-install_name",
+          "/x/libout.dylib",
+          "--no-fork",
+          "--threads=1",
+          "/tmp/bald-macho-needed-perf/arm64/main.o",
+          "/tmp/bald-macho-needed-perf/arm64/dep.dylib",
+          "-o",
+          "/tmp/bald-macho-needed-perf/base/one-dylib.dylib"
+        ],
+        "cand": [
+          "/tmp/bald-macho-needed-perf/cand/bald",
+          "-arch",
+          "arm64",
+          "-platform_version",
+          "macos",
+          "11",
+          "11",
+          "-dylib",
+          "-install_name",
+          "/x/libout.dylib",
+          "--no-fork",
+          "--threads=1",
+          "/tmp/bald-macho-needed-perf/arm64/main.o",
+          "/tmp/bald-macho-needed-perf/arm64/dep.dylib",
+          "-o",
+          "/tmp/bald-macho-needed-perf/cand/one-dylib.dylib"
+        ]
+      },
+      "instructions": {
+        "base": [
+          1779318,
+          1778903,
+          1778467
+        ],
+        "cand": [
+          1776526,
+          1777449,
+          1776699
+        ]
+      },
+      "output_sha256": "f24c724dd0c5782a167fa59dd35e1af9b63272c1b3c584567ac4111fd787eb77",
+      "instruction_delta_percent": -0.12389658120762759,
+      "candidate_over_baseline_95ci": [
+        0.9986339219646092,
+        0.9939002149048932,
+        1.0033901745295895
+      ],
+      "noninferiority_p_1_percent": 1.5701940270276648e-06,
+      "median_ms": {
+        "base": 2.402949,
+        "cand": 2.401932
+      }
+    },
+    "three-duplicate-dylibs": {
+      "rounds": 3000,
+      "argv": {
+        "base": [
+          "/tmp/bald-macho-needed-perf/base/bald",
+          "-arch",
+          "arm64",
+          "-platform_version",
+          "macos",
+          "11",
+          "11",
+          "-dylib",
+          "-install_name",
+          "/x/libout.dylib",
+          "--no-fork",
+          "--threads=1",
+          "/tmp/bald-macho-needed-perf/arm64/main.o",
+          "/tmp/bald-macho-needed-perf/arm64/dep.dylib",
+          "/tmp/bald-macho-needed-perf/arm64/copy1.dylib",
+          "/tmp/bald-macho-needed-perf/arm64/copy2.dylib",
+          "-o",
+          "/tmp/bald-macho-needed-perf/base/three-duplicate-dylibs.dylib"
+        ],
+        "cand": [
+          "/tmp/bald-macho-needed-perf/cand/bald",
+          "-arch",
+          "arm64",
+          "-platform_version",
+          "macos",
+          "11",
+          "11",
+          "-dylib",
+          "-install_name",
+          "/x/libout.dylib",
+          "--no-fork",
+          "--threads=1",
+          "/tmp/bald-macho-needed-perf/arm64/main.o",
+          "/tmp/bald-macho-needed-perf/arm64/dep.dylib",
+          "/tmp/bald-macho-needed-perf/arm64/copy1.dylib",
+          "/tmp/bald-macho-needed-perf/arm64/copy2.dylib",
+          "-o",
+          "/tmp/bald-macho-needed-perf/cand/three-duplicate-dylibs.dylib"
+        ]
+      },
+      "instructions": {
+        "base": [
+          1802076,
+          1801564,
+          1801414
+        ],
+        "cand": [
+          1797855,
+          1798133,
+          1798645
+        ]
+      },
+      "output_sha256": "bd37c42932680f2bbe5172ef6e54a7e4438c048050877855a2ad480e571bf84e",
+      "instruction_delta_percent": -0.19044563501491307,
+      "candidate_over_baseline_95ci": [
+        1.0001579024492389,
+        0.9967325348585031,
+        1.0035950416464199
+      ],
+      "noninferiority_p_1_percent": 1.190961586940859e-08,
+      "median_ms": {
+        "base": 2.4400874999999997,
+        "cand": 2.442557
+      }
+    },
+    "128-distinct-dylibs": {
+      "rounds": 3000,
+      "argv": {
+        "base": [
+          "/tmp/bald-macho-needed-perf/base/bald",
+          "-arch",
+          "arm64",
+          "-platform_version",
+          "macos",
+          "11",
+          "11",
+          "-dylib",
+          "-install_name",
+          "/x/libout.dylib",
+          "--no-fork",
+          "--threads=1",
+          "/tmp/bald-macho-needed-perf/arm64/main.o",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib001.tbd",
+          "/tmp/bald-macho-needed-perf/lib002.tbd",
+          "/tmp/bald-macho-needed-perf/lib003.tbd",
+          "/tmp/bald-macho-needed-perf/lib004.tbd",
+          "/tmp/bald-macho-needed-perf/lib005.tbd",
+          "/tmp/bald-macho-needed-perf/lib006.tbd",
+          "/tmp/bald-macho-needed-perf/lib007.tbd",
+          "/tmp/bald-macho-needed-perf/lib008.tbd",
+          "/tmp/bald-macho-needed-perf/lib009.tbd",
+          "/tmp/bald-macho-needed-perf/lib010.tbd",
+          "/tmp/bald-macho-needed-perf/lib011.tbd",
+          "/tmp/bald-macho-needed-perf/lib012.tbd",
+          "/tmp/bald-macho-needed-perf/lib013.tbd",
+          "/tmp/bald-macho-needed-perf/lib014.tbd",
+          "/tmp/bald-macho-needed-perf/lib015.tbd",
+          "/tmp/bald-macho-needed-perf/lib016.tbd",
+          "/tmp/bald-macho-needed-perf/lib017.tbd",
+          "/tmp/bald-macho-needed-perf/lib018.tbd",
+          "/tmp/bald-macho-needed-perf/lib019.tbd",
+          "/tmp/bald-macho-needed-perf/lib020.tbd",
+          "/tmp/bald-macho-needed-perf/lib021.tbd",
+          "/tmp/bald-macho-needed-perf/lib022.tbd",
+          "/tmp/bald-macho-needed-perf/lib023.tbd",
+          "/tmp/bald-macho-needed-perf/lib024.tbd",
+          "/tmp/bald-macho-needed-perf/lib025.tbd",
+          "/tmp/bald-macho-needed-perf/lib026.tbd",
+          "/tmp/bald-macho-needed-perf/lib027.tbd",
+          "/tmp/bald-macho-needed-perf/lib028.tbd",
+          "/tmp/bald-macho-needed-perf/lib029.tbd",
+          "/tmp/bald-macho-needed-perf/lib030.tbd",
+          "/tmp/bald-macho-needed-perf/lib031.tbd",
+          "/tmp/bald-macho-needed-perf/lib032.tbd",
+          "/tmp/bald-macho-needed-perf/lib033.tbd",
+          "/tmp/bald-macho-needed-perf/lib034.tbd",
+          "/tmp/bald-macho-needed-perf/lib035.tbd",
+          "/tmp/bald-macho-needed-perf/lib036.tbd",
+          "/tmp/bald-macho-needed-perf/lib037.tbd",
+          "/tmp/bald-macho-needed-perf/lib038.tbd",
+          "/tmp/bald-macho-needed-perf/lib039.tbd",
+          "/tmp/bald-macho-needed-perf/lib040.tbd",
+          "/tmp/bald-macho-needed-perf/lib041.tbd",
+          "/tmp/bald-macho-needed-perf/lib042.tbd",
+          "/tmp/bald-macho-needed-perf/lib043.tbd",
+          "/tmp/bald-macho-needed-perf/lib044.tbd",
+          "/tmp/bald-macho-needed-perf/lib045.tbd",
+          "/tmp/bald-macho-needed-perf/lib046.tbd",
+          "/tmp/bald-macho-needed-perf/lib047.tbd",
+          "/tmp/bald-macho-needed-perf/lib048.tbd",
+          "/tmp/bald-macho-needed-perf/lib049.tbd",
+          "/tmp/bald-macho-needed-perf/lib050.tbd",
+          "/tmp/bald-macho-needed-perf/lib051.tbd",
+          "/tmp/bald-macho-needed-perf/lib052.tbd",
+          "/tmp/bald-macho-needed-perf/lib053.tbd",
+          "/tmp/bald-macho-needed-perf/lib054.tbd",
+          "/tmp/bald-macho-needed-perf/lib055.tbd",
+          "/tmp/bald-macho-needed-perf/lib056.tbd",
+          "/tmp/bald-macho-needed-perf/lib057.tbd",
+          "/tmp/bald-macho-needed-perf/lib058.tbd",
+          "/tmp/bald-macho-needed-perf/lib059.tbd",
+          "/tmp/bald-macho-needed-perf/lib060.tbd",
+          "/tmp/bald-macho-needed-perf/lib061.tbd",
+          "/tmp/bald-macho-needed-perf/lib062.tbd",
+          "/tmp/bald-macho-needed-perf/lib063.tbd",
+          "/tmp/bald-macho-needed-perf/lib064.tbd",
+          "/tmp/bald-macho-needed-perf/lib065.tbd",
+          "/tmp/bald-macho-needed-perf/lib066.tbd",
+          "/tmp/bald-macho-needed-perf/lib067.tbd",
+          "/tmp/bald-macho-needed-perf/lib068.tbd",
+          "/tmp/bald-macho-needed-perf/lib069.tbd",
+          "/tmp/bald-macho-needed-perf/lib070.tbd",
+          "/tmp/bald-macho-needed-perf/lib071.tbd",
+          "/tmp/bald-macho-needed-perf/lib072.tbd",
+          "/tmp/bald-macho-needed-perf/lib073.tbd",
+          "/tmp/bald-macho-needed-perf/lib074.tbd",
+          "/tmp/bald-macho-needed-perf/lib075.tbd",
+          "/tmp/bald-macho-needed-perf/lib076.tbd",
+          "/tmp/bald-macho-needed-perf/lib077.tbd",
+          "/tmp/bald-macho-needed-perf/lib078.tbd",
+          "/tmp/bald-macho-needed-perf/lib079.tbd",
+          "/tmp/bald-macho-needed-perf/lib080.tbd",
+          "/tmp/bald-macho-needed-perf/lib081.tbd",
+          "/tmp/bald-macho-needed-perf/lib082.tbd",
+          "/tmp/bald-macho-needed-perf/lib083.tbd",
+          "/tmp/bald-macho-needed-perf/lib084.tbd",
+          "/tmp/bald-macho-needed-perf/lib085.tbd",
+          "/tmp/bald-macho-needed-perf/lib086.tbd",
+          "/tmp/bald-macho-needed-perf/lib087.tbd",
+          "/tmp/bald-macho-needed-perf/lib088.tbd",
+          "/tmp/bald-macho-needed-perf/lib089.tbd",
+          "/tmp/bald-macho-needed-perf/lib090.tbd",
+          "/tmp/bald-macho-needed-perf/lib091.tbd",
+          "/tmp/bald-macho-needed-perf/lib092.tbd",
+          "/tmp/bald-macho-needed-perf/lib093.tbd",
+          "/tmp/bald-macho-needed-perf/lib094.tbd",
+          "/tmp/bald-macho-needed-perf/lib095.tbd",
+          "/tmp/bald-macho-needed-perf/lib096.tbd",
+          "/tmp/bald-macho-needed-perf/lib097.tbd",
+          "/tmp/bald-macho-needed-perf/lib098.tbd",
+          "/tmp/bald-macho-needed-perf/lib099.tbd",
+          "/tmp/bald-macho-needed-perf/lib100.tbd",
+          "/tmp/bald-macho-needed-perf/lib101.tbd",
+          "/tmp/bald-macho-needed-perf/lib102.tbd",
+          "/tmp/bald-macho-needed-perf/lib103.tbd",
+          "/tmp/bald-macho-needed-perf/lib104.tbd",
+          "/tmp/bald-macho-needed-perf/lib105.tbd",
+          "/tmp/bald-macho-needed-perf/lib106.tbd",
+          "/tmp/bald-macho-needed-perf/lib107.tbd",
+          "/tmp/bald-macho-needed-perf/lib108.tbd",
+          "/tmp/bald-macho-needed-perf/lib109.tbd",
+          "/tmp/bald-macho-needed-perf/lib110.tbd",
+          "/tmp/bald-macho-needed-perf/lib111.tbd",
+          "/tmp/bald-macho-needed-perf/lib112.tbd",
+          "/tmp/bald-macho-needed-perf/lib113.tbd",
+          "/tmp/bald-macho-needed-perf/lib114.tbd",
+          "/tmp/bald-macho-needed-perf/lib115.tbd",
+          "/tmp/bald-macho-needed-perf/lib116.tbd",
+          "/tmp/bald-macho-needed-perf/lib117.tbd",
+          "/tmp/bald-macho-needed-perf/lib118.tbd",
+          "/tmp/bald-macho-needed-perf/lib119.tbd",
+          "/tmp/bald-macho-needed-perf/lib120.tbd",
+          "/tmp/bald-macho-needed-perf/lib121.tbd",
+          "/tmp/bald-macho-needed-perf/lib122.tbd",
+          "/tmp/bald-macho-needed-perf/lib123.tbd",
+          "/tmp/bald-macho-needed-perf/lib124.tbd",
+          "/tmp/bald-macho-needed-perf/lib125.tbd",
+          "/tmp/bald-macho-needed-perf/lib126.tbd",
+          "/tmp/bald-macho-needed-perf/lib127.tbd",
+          "-o",
+          "/tmp/bald-macho-needed-perf/base/128-distinct-dylibs.dylib"
+        ],
+        "cand": [
+          "/tmp/bald-macho-needed-perf/cand/bald",
+          "-arch",
+          "arm64",
+          "-platform_version",
+          "macos",
+          "11",
+          "11",
+          "-dylib",
+          "-install_name",
+          "/x/libout.dylib",
+          "--no-fork",
+          "--threads=1",
+          "/tmp/bald-macho-needed-perf/arm64/main.o",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib001.tbd",
+          "/tmp/bald-macho-needed-perf/lib002.tbd",
+          "/tmp/bald-macho-needed-perf/lib003.tbd",
+          "/tmp/bald-macho-needed-perf/lib004.tbd",
+          "/tmp/bald-macho-needed-perf/lib005.tbd",
+          "/tmp/bald-macho-needed-perf/lib006.tbd",
+          "/tmp/bald-macho-needed-perf/lib007.tbd",
+          "/tmp/bald-macho-needed-perf/lib008.tbd",
+          "/tmp/bald-macho-needed-perf/lib009.tbd",
+          "/tmp/bald-macho-needed-perf/lib010.tbd",
+          "/tmp/bald-macho-needed-perf/lib011.tbd",
+          "/tmp/bald-macho-needed-perf/lib012.tbd",
+          "/tmp/bald-macho-needed-perf/lib013.tbd",
+          "/tmp/bald-macho-needed-perf/lib014.tbd",
+          "/tmp/bald-macho-needed-perf/lib015.tbd",
+          "/tmp/bald-macho-needed-perf/lib016.tbd",
+          "/tmp/bald-macho-needed-perf/lib017.tbd",
+          "/tmp/bald-macho-needed-perf/lib018.tbd",
+          "/tmp/bald-macho-needed-perf/lib019.tbd",
+          "/tmp/bald-macho-needed-perf/lib020.tbd",
+          "/tmp/bald-macho-needed-perf/lib021.tbd",
+          "/tmp/bald-macho-needed-perf/lib022.tbd",
+          "/tmp/bald-macho-needed-perf/lib023.tbd",
+          "/tmp/bald-macho-needed-perf/lib024.tbd",
+          "/tmp/bald-macho-needed-perf/lib025.tbd",
+          "/tmp/bald-macho-needed-perf/lib026.tbd",
+          "/tmp/bald-macho-needed-perf/lib027.tbd",
+          "/tmp/bald-macho-needed-perf/lib028.tbd",
+          "/tmp/bald-macho-needed-perf/lib029.tbd",
+          "/tmp/bald-macho-needed-perf/lib030.tbd",
+          "/tmp/bald-macho-needed-perf/lib031.tbd",
+          "/tmp/bald-macho-needed-perf/lib032.tbd",
+          "/tmp/bald-macho-needed-perf/lib033.tbd",
+          "/tmp/bald-macho-needed-perf/lib034.tbd",
+          "/tmp/bald-macho-needed-perf/lib035.tbd",
+          "/tmp/bald-macho-needed-perf/lib036.tbd",
+          "/tmp/bald-macho-needed-perf/lib037.tbd",
+          "/tmp/bald-macho-needed-perf/lib038.tbd",
+          "/tmp/bald-macho-needed-perf/lib039.tbd",
+          "/tmp/bald-macho-needed-perf/lib040.tbd",
+          "/tmp/bald-macho-needed-perf/lib041.tbd",
+          "/tmp/bald-macho-needed-perf/lib042.tbd",
+          "/tmp/bald-macho-needed-perf/lib043.tbd",
+          "/tmp/bald-macho-needed-perf/lib044.tbd",
+          "/tmp/bald-macho-needed-perf/lib045.tbd",
+          "/tmp/bald-macho-needed-perf/lib046.tbd",
+          "/tmp/bald-macho-needed-perf/lib047.tbd",
+          "/tmp/bald-macho-needed-perf/lib048.tbd",
+          "/tmp/bald-macho-needed-perf/lib049.tbd",
+          "/tmp/bald-macho-needed-perf/lib050.tbd",
+          "/tmp/bald-macho-needed-perf/lib051.tbd",
+          "/tmp/bald-macho-needed-perf/lib052.tbd",
+          "/tmp/bald-macho-needed-perf/lib053.tbd",
+          "/tmp/bald-macho-needed-perf/lib054.tbd",
+          "/tmp/bald-macho-needed-perf/lib055.tbd",
+          "/tmp/bald-macho-needed-perf/lib056.tbd",
+          "/tmp/bald-macho-needed-perf/lib057.tbd",
+          "/tmp/bald-macho-needed-perf/lib058.tbd",
+          "/tmp/bald-macho-needed-perf/lib059.tbd",
+          "/tmp/bald-macho-needed-perf/lib060.tbd",
+          "/tmp/bald-macho-needed-perf/lib061.tbd",
+          "/tmp/bald-macho-needed-perf/lib062.tbd",
+          "/tmp/bald-macho-needed-perf/lib063.tbd",
+          "/tmp/bald-macho-needed-perf/lib064.tbd",
+          "/tmp/bald-macho-needed-perf/lib065.tbd",
+          "/tmp/bald-macho-needed-perf/lib066.tbd",
+          "/tmp/bald-macho-needed-perf/lib067.tbd",
+          "/tmp/bald-macho-needed-perf/lib068.tbd",
+          "/tmp/bald-macho-needed-perf/lib069.tbd",
+          "/tmp/bald-macho-needed-perf/lib070.tbd",
+          "/tmp/bald-macho-needed-perf/lib071.tbd",
+          "/tmp/bald-macho-needed-perf/lib072.tbd",
+          "/tmp/bald-macho-needed-perf/lib073.tbd",
+          "/tmp/bald-macho-needed-perf/lib074.tbd",
+          "/tmp/bald-macho-needed-perf/lib075.tbd",
+          "/tmp/bald-macho-needed-perf/lib076.tbd",
+          "/tmp/bald-macho-needed-perf/lib077.tbd",
+          "/tmp/bald-macho-needed-perf/lib078.tbd",
+          "/tmp/bald-macho-needed-perf/lib079.tbd",
+          "/tmp/bald-macho-needed-perf/lib080.tbd",
+          "/tmp/bald-macho-needed-perf/lib081.tbd",
+          "/tmp/bald-macho-needed-perf/lib082.tbd",
+          "/tmp/bald-macho-needed-perf/lib083.tbd",
+          "/tmp/bald-macho-needed-perf/lib084.tbd",
+          "/tmp/bald-macho-needed-perf/lib085.tbd",
+          "/tmp/bald-macho-needed-perf/lib086.tbd",
+          "/tmp/bald-macho-needed-perf/lib087.tbd",
+          "/tmp/bald-macho-needed-perf/lib088.tbd",
+          "/tmp/bald-macho-needed-perf/lib089.tbd",
+          "/tmp/bald-macho-needed-perf/lib090.tbd",
+          "/tmp/bald-macho-needed-perf/lib091.tbd",
+          "/tmp/bald-macho-needed-perf/lib092.tbd",
+          "/tmp/bald-macho-needed-perf/lib093.tbd",
+          "/tmp/bald-macho-needed-perf/lib094.tbd",
+          "/tmp/bald-macho-needed-perf/lib095.tbd",
+          "/tmp/bald-macho-needed-perf/lib096.tbd",
+          "/tmp/bald-macho-needed-perf/lib097.tbd",
+          "/tmp/bald-macho-needed-perf/lib098.tbd",
+          "/tmp/bald-macho-needed-perf/lib099.tbd",
+          "/tmp/bald-macho-needed-perf/lib100.tbd",
+          "/tmp/bald-macho-needed-perf/lib101.tbd",
+          "/tmp/bald-macho-needed-perf/lib102.tbd",
+          "/tmp/bald-macho-needed-perf/lib103.tbd",
+          "/tmp/bald-macho-needed-perf/lib104.tbd",
+          "/tmp/bald-macho-needed-perf/lib105.tbd",
+          "/tmp/bald-macho-needed-perf/lib106.tbd",
+          "/tmp/bald-macho-needed-perf/lib107.tbd",
+          "/tmp/bald-macho-needed-perf/lib108.tbd",
+          "/tmp/bald-macho-needed-perf/lib109.tbd",
+          "/tmp/bald-macho-needed-perf/lib110.tbd",
+          "/tmp/bald-macho-needed-perf/lib111.tbd",
+          "/tmp/bald-macho-needed-perf/lib112.tbd",
+          "/tmp/bald-macho-needed-perf/lib113.tbd",
+          "/tmp/bald-macho-needed-perf/lib114.tbd",
+          "/tmp/bald-macho-needed-perf/lib115.tbd",
+          "/tmp/bald-macho-needed-perf/lib116.tbd",
+          "/tmp/bald-macho-needed-perf/lib117.tbd",
+          "/tmp/bald-macho-needed-perf/lib118.tbd",
+          "/tmp/bald-macho-needed-perf/lib119.tbd",
+          "/tmp/bald-macho-needed-perf/lib120.tbd",
+          "/tmp/bald-macho-needed-perf/lib121.tbd",
+          "/tmp/bald-macho-needed-perf/lib122.tbd",
+          "/tmp/bald-macho-needed-perf/lib123.tbd",
+          "/tmp/bald-macho-needed-perf/lib124.tbd",
+          "/tmp/bald-macho-needed-perf/lib125.tbd",
+          "/tmp/bald-macho-needed-perf/lib126.tbd",
+          "/tmp/bald-macho-needed-perf/lib127.tbd",
+          "-o",
+          "/tmp/bald-macho-needed-perf/cand/128-distinct-dylibs.dylib"
+        ]
+      },
+      "instructions": {
+        "base": [
+          3879101,
+          3880480,
+          3878536
+        ],
+        "cand": [
+          3880544,
+          3881340,
+          3880863
+        ]
+      },
+      "output_sha256": "3f129605c3d444a8cd8339701c5bd190425bd1f29f1b672851c05c595fb0b6a1",
+      "instruction_delta_percent": 0.04542289566578095,
+      "candidate_over_baseline_95ci": [
+        0.9987689157101998,
+        0.9957646022996628,
+        1.0017822934106784
+      ],
+      "noninferiority_p_1_percent": 2.1523328674388905e-13,
+      "median_ms": {
+        "base": 3.1177305,
+        "cand": 3.1147145
+      }
+    },
+    "128-duplicate-dylibs": {
+      "rounds": 3000,
+      "argv": {
+        "base": [
+          "/tmp/bald-macho-needed-perf/base/bald",
+          "-arch",
+          "arm64",
+          "-platform_version",
+          "macos",
+          "11",
+          "11",
+          "-dylib",
+          "-install_name",
+          "/x/libout.dylib",
+          "--no-fork",
+          "--threads=1",
+          "/tmp/bald-macho-needed-perf/arm64/main.o",
+          "-dead_strip_dylibs",
+          "-needed_library",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "-o",
+          "/tmp/bald-macho-needed-perf/base/128-duplicate-dylibs.dylib"
+        ],
+        "cand": [
+          "/tmp/bald-macho-needed-perf/cand/bald",
+          "-arch",
+          "arm64",
+          "-platform_version",
+          "macos",
+          "11",
+          "11",
+          "-dylib",
+          "-install_name",
+          "/x/libout.dylib",
+          "--no-fork",
+          "--threads=1",
+          "/tmp/bald-macho-needed-perf/arm64/main.o",
+          "-dead_strip_dylibs",
+          "-needed_library",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "/tmp/bald-macho-needed-perf/lib000.tbd",
+          "-o",
+          "/tmp/bald-macho-needed-perf/cand/128-duplicate-dylibs.dylib"
+        ]
+      },
+      "instructions": {
+        "base": [
+          3531132,
+          3529478,
+          3530284
+        ],
+        "cand": [
+          3530818,
+          3531994,
+          3530721
+        ]
+      },
+      "output_sha256": "4339a60c9ad5bdf3428ac1765636a2b576e902cf0b5c5bad7ed82f051d82c83b",
+      "instruction_delta_percent": 0.015126261796494234,
+      "candidate_over_baseline_95ci": [
+        0.997627466624775,
+        0.9945508290075037,
+        1.0007136218038961
+      ],
+      "noninferiority_p_1_percent": 3.5038306918794582e-15,
+      "median_ms": {
+        "base": 3.0645265000000004,
+        "cand": 3.05567
+      }
+    }
+  },
+  "noninferiority": {
+    "cleared": [
+      "no-dylibs",
+      "one-dylib",
+      "three-duplicate-dylibs",
+      "128-distinct-dylibs",
+      "128-duplicate-dylibs"
+    ],
+    "inconclusive": []
+  }
+}
