@@ -1,0 +1,77 @@
+{
+  "fix_revision": "c9b68c176474ab19804ed808b8b9765de880d342",
+  "baseline_revision": "ac1e01a4d143e00606ffca9705a48eb32cf90e50",
+  "regressions_confirmed_before_fix": [
+    "--export-all-symbols exported answer and replacement but omitted common and unused compiled with -fcommon",
+    "Explicit i386 /EXPORT:common,DATA failed with exported symbol common is undefined"
+  ],
+  "correctness": {
+    "final_pe_exports_suite": {
+      "passed": 12,
+      "failed": 0
+    },
+    "integrated_main_suites": {
+      "pe_exports": 12,
+      "pe_gc": 5,
+      "pe_i386": 9
+    },
+    "broader_pe_suites_before_final_decoration_change": {
+      "pe": 14,
+      "pe_arm64": 15,
+      "pe_exports": 11,
+      "pe_gc": 5,
+      "pe_i386": 9,
+      "pe_icf": 16,
+      "pe_options_debug": 50
+    },
+    "auto_export_matrix": {
+      "architectures": [
+        "x86_64",
+        "i386",
+        "ARM64"
+      ],
+      "gc": [
+        false,
+        true
+      ],
+      "object_orders": [
+        "tentative then strong",
+        "strong then tentative"
+      ],
+      "checks": [
+        "LLD MinGW export-name parity",
+        "unreferenced common exported",
+        "symbol exclusions",
+        "DATA flags",
+        "strong function override keeps code classification",
+        "generated import library"
+      ]
+    },
+    "wine_x64_consumer": "Writes imported common to 42 and calls DLL answer function; exits 42",
+    "explicit_i386": "Matches lld-link exports and links a client against generated import library",
+    "limits": "ARM64 checked structurally on Linux; older installed LLD skips some existing option comparisons"
+  },
+  "checks": {
+    "clippy_changed_crate_all_targets_warnings_denied": true,
+    "rustfmt": true,
+    "diff_whitespace": true,
+    "wildcard_import_guard": true,
+    "crate_size_guard": true,
+    "first_party_crates": 609,
+    "changed_crate_src_lines": 976
+  },
+  "performance": {
+    "recipe": "Both revisions built using scripts/build-release.sh -p bald with the same toolchain and flags",
+    "cases": 7,
+    "instruction_repetitions_per_arm": 3,
+    "paired_timing_rounds_per_case": 500,
+    "maximum_instruction_increase_percent": 0.4028134381204307,
+    "timing_point_estimate_change_percent_range": [
+      -0.42518304667894524,
+      0.5913430417329835
+    ],
+    "limits": "Synthetic Linux PE links with warm inputs; some 95% timing intervals extend beyond 1%. The new auto-common exports require additional output work relative to the invalid baseline and are tested for correctness rather than byte-identical performance.",
+    "instruction_budget_percent": 1.5,
+    "all_instruction_comparisons_passed": true
+  }
+}
