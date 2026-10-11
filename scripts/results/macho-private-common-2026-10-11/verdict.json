@@ -1,0 +1,16 @@
+{
+  "bug": "Mach-O -r rebuilt private common symbols as public externals, exposing hidden variables as exports after staged links.",
+  "fix_revision": "1474a20acd42cc6a8d6181137d76f3cabd522d0d",
+  "fix": "Preserve a common private bit across metadata aggregation and emit N_PEXT only when every common definition is private. Keep existing size/alignment maxima and final-link visibility policy.",
+  "correctness": "Regression fails before and passes after. Candidate passes all 24 staged cases across arm64/x86_64; eight all-private baseline cases fail. Four LLVM direct controls corroborate hidden visibility.",
+  "performance": "All six fresh fixed-count 3000-pair comparisons clear a 1% latency margin with Holm correction at suite alpha 0.025. No follow-up, pooling, or early stopping. All timed workloads have byte-identical correct outputs between arms.",
+  "worst_latency_point_estimate_percent": 0.40809916241297817,
+  "instruction_delta_range_percent": [
+    -0.04113276096404661,
+    1.6649430498593132
+  ],
+  "merged_revision": "acf59ecfea8bd102e569dd53b261124073396d29",
+  "merged_validation": "All 80 selected integration checks pass. 24 partial/final pairs and six benchmark outputs are byte-identical to the measured fix. The ELF merge was not retimed.",
+  "scope": "No linker-script fix made here; the other agent ELF/script changes were merged unchanged from main.",
+  "limits": "Linux arm64 cross-link latency. Native macOS execution unavailable. LLVM does not implement Mach-O partial linking and has a different mixed-common visibility rule. The later ELF-only merge was not retimed."
+}

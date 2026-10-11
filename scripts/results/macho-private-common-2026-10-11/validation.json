@@ -1,0 +1,1244 @@
+{
+  "measured_fix_revision": "1474a20acd42cc6a8d6181137d76f3cabd522d0d",
+  "baseline_revision": "dcfad4dcc4036582d187a5e51f93743f37b7d324",
+  "binary_sha256": {
+    "base": "f50ab0dc3a8d9f63474f98e9367ba4181cf43b60b2acd3db70845abe5f890ffc",
+    "cand": "98c3d95381fdd6a49153727c4988aeef8d1f61b787cbeaddbc7fe6c690a07d12"
+  },
+  "merged_revision": "acf59ecfea8bd102e569dd53b261124073396d29",
+  "merged_binary_sha256": "e555f4b9613fd0fa142c4408aeff718d4a656f102620b3a485087979d196171d",
+  "merged_main_revision": "6378fe42",
+  "merged_main_scope": "ELF/script changes; no Mach-O crate or Mach-O regression changed relative to the measured fix.",
+  "regression": "New integration test exits 101 on the baseline and passes with the fix. It checks visibility, maximum size/alignment, direct/final exports, both input orders, and one/two partial stages.",
+  "integration_tests_reported_passing": {
+    "macho_relocatable": 13,
+    "macho_core": 27,
+    "macho_ld64_options": 40
+  },
+  "integration_limits": "Native macOS runtime test bodies and conditional runtime assertions are unavailable on Linux. The new regression and all modeled cross-link combinations ran.",
+  "cross_link_checks": [
+    {
+      "arch": "arm64",
+      "case": 0,
+      "reverse": false,
+      "private": true,
+      "stage": 1,
+      "arm": "base",
+      "correct": false,
+      "symbol": {
+        "type": 1,
+        "section": 0,
+        "desc": 1536,
+        "value": 32
+      },
+      "exports": [
+        "_get",
+        "_secret"
+      ],
+      "expected_exports": [
+        "_get"
+      ],
+      "partial_sha256": "720a21311898fe22ce39c2046c2d97712989e1ff36d13fd11c1796583ea69ba4",
+      "final_sha256": "deddf315c77256f8c448f582edc178eee7e1cc9ddb5c840a0e079083fb51bea1"
+    },
+    {
+      "arch": "arm64",
+      "case": 0,
+      "reverse": false,
+      "private": true,
+      "stage": 2,
+      "arm": "base",
+      "correct": false,
+      "symbol": {
+        "type": 1,
+        "section": 0,
+        "desc": 1536,
+        "value": 32
+      },
+      "exports": [
+        "_get",
+        "_secret"
+      ],
+      "expected_exports": [
+        "_get"
+      ],
+      "partial_sha256": "720a21311898fe22ce39c2046c2d97712989e1ff36d13fd11c1796583ea69ba4",
+      "final_sha256": "a778eb34ac91cee21eb2a08c13d07fb65027b432be1802cce6844c17e76b6220"
+    },
+    {
+      "arch": "arm64",
+      "case": 0,
+      "reverse": false,
+      "private": true,
+      "stage": 1,
+      "arm": "cand",
+      "correct": true,
+      "symbol": {
+        "type": 17,
+        "section": 0,
+        "desc": 1536,
+        "value": 32
+      },
+      "exports": [
+        "_get"
+      ],
+      "expected_exports": [
+        "_get"
+      ],
+      "partial_sha256": "c99ccce02ac40f5cc46fbb85101fa657f1672b6c17cff6e565a445f3315166ff",
+      "final_sha256": "a6b9e0df570f7f31b15711f292722b9e824ca8de0a920fa0e0eacc9b2ccc9738"
+    },
+    {
+      "arch": "arm64",
+      "case": 0,
+      "reverse": false,
+      "private": true,
+      "stage": 2,
+      "arm": "cand",
+      "correct": true,
+      "symbol": {
+        "type": 17,
+        "section": 0,
+        "desc": 1536,
+        "value": 32
+      },
+      "exports": [
+        "_get"
+      ],
+      "expected_exports": [
+        "_get"
+      ],
+      "partial_sha256": "c99ccce02ac40f5cc46fbb85101fa657f1672b6c17cff6e565a445f3315166ff",
+      "final_sha256": "06cbe7cea332191d4a1fdb3771cfd4168b47982ddba5d8ff23681d19f256a8db"
+    },
+    {
+      "arch": "arm64",
+      "case": 0,
+      "reverse": true,
+      "private": true,
+      "stage": 1,
+      "arm": "base",
+      "correct": false,
+      "symbol": {
+        "type": 1,
+        "section": 0,
+        "desc": 1536,
+        "value": 32
+      },
+      "exports": [
+        "_get",
+        "_secret"
+      ],
+      "expected_exports": [
+        "_get"
+      ],
+      "partial_sha256": "720a21311898fe22ce39c2046c2d97712989e1ff36d13fd11c1796583ea69ba4",
+      "final_sha256": "b166da870d2c1e0cdf5524b0fa98106dc7edea7ff7d53b6489037e4070b451c6"
+    },
+    {
+      "arch": "arm64",
+      "case": 0,
+      "reverse": true,
+      "private": true,
+      "stage": 2,
+      "arm": "base",
+      "correct": false,
+      "symbol": {
+        "type": 1,
+        "section": 0,
+        "desc": 1536,
+        "value": 32
+      },
+      "exports": [
+        "_get",
+        "_secret"
+      ],
+      "expected_exports": [
+        "_get"
+      ],
+      "partial_sha256": "720a21311898fe22ce39c2046c2d97712989e1ff36d13fd11c1796583ea69ba4",
+      "final_sha256": "cbcbac12af3ec9f98f96178e5cde4b722feed33b133eab4759da9d2e6957ad00"
+    },
+    {
+      "arch": "arm64",
+      "case": 0,
+      "reverse": true,
+      "private": true,
+      "stage": 1,
+      "arm": "cand",
+      "correct": true,
+      "symbol": {
+        "type": 17,
+        "section": 0,
+        "desc": 1536,
+        "value": 32
+      },
+      "exports": [
+        "_get"
+      ],
+      "expected_exports": [
+        "_get"
+      ],
+      "partial_sha256": "c99ccce02ac40f5cc46fbb85101fa657f1672b6c17cff6e565a445f3315166ff",
+      "final_sha256": "903379fa1f7093f7ad01ffd4b173423c1dff9bc057dbb22bc1d04944c6647972"
+    },
+    {
+      "arch": "arm64",
+      "case": 0,
+      "reverse": true,
+      "private": true,
+      "stage": 2,
+      "arm": "cand",
+      "correct": true,
+      "symbol": {
+        "type": 17,
+        "section": 0,
+        "desc": 1536,
+        "value": 32
+      },
+      "exports": [
+        "_get"
+      ],
+      "expected_exports": [
+        "_get"
+      ],
+      "partial_sha256": "c99ccce02ac40f5cc46fbb85101fa657f1672b6c17cff6e565a445f3315166ff",
+      "final_sha256": "2b5616837927c894ce65d39998f44c1206f8977a2b6b24cce0189b6d2a6a9d2b"
+    },
+    {
+      "arch": "arm64",
+      "case": 1,
+      "reverse": false,
+      "private": false,
+      "stage": 1,
+      "arm": "base",
+      "correct": true,
+      "symbol": {
+        "type": 1,
+        "section": 0,
+        "desc": 1536,
+        "value": 32
+      },
+      "exports": [
+        "_get",
+        "_secret"
+      ],
+      "expected_exports": [
+        "_get",
+        "_secret"
+      ],
+      "partial_sha256": "720a21311898fe22ce39c2046c2d97712989e1ff36d13fd11c1796583ea69ba4",
+      "final_sha256": "93b45fc57e00665586b0b4910e2e4053478463d03e92e3fbda8833fd573489d0"
+    },
+    {
+      "arch": "arm64",
+      "case": 1,
+      "reverse": false,
+      "private": false,
+      "stage": 2,
+      "arm": "base",
+      "correct": true,
+      "symbol": {
+        "type": 1,
+        "section": 0,
+        "desc": 1536,
+        "value": 32
+      },
+      "exports": [
+        "_get",
+        "_secret"
+      ],
+      "expected_exports": [
+        "_get",
+        "_secret"
+      ],
+      "partial_sha256": "720a21311898fe22ce39c2046c2d97712989e1ff36d13fd11c1796583ea69ba4",
+      "final_sha256": "a4090e65ba9afd85ec6aec2cca3778b52e638cbad5b626a80df59f100871e376"
+    },
+    {
+      "arch": "arm64",
+      "case": 1,
+      "reverse": false,
+      "private": false,
+      "stage": 1,
+      "arm": "cand",
+      "correct": true,
+      "symbol": {
+        "type": 1,
+        "section": 0,
+        "desc": 1536,
+        "value": 32
+      },
+      "exports": [
+        "_get",
+        "_secret"
+      ],
+      "expected_exports": [
+        "_get",
+        "_secret"
+      ],
+      "partial_sha256": "720a21311898fe22ce39c2046c2d97712989e1ff36d13fd11c1796583ea69ba4",
+      "final_sha256": "73b3f9bd0a4db09c2f34eb2e16ff464ff74f0d01a6080fbc7474a2adfa8f0cb1"
+    },
+    {
+      "arch": "arm64",
+      "case": 1,
+      "reverse": false,
+      "private": false,
+      "stage": 2,
+      "arm": "cand",
+      "correct": true,
+      "symbol": {
+        "type": 1,
+        "section": 0,
+        "desc": 1536,
+        "value": 32
+      },
+      "exports": [
+        "_get",
+        "_secret"
+      ],
+      "expected_exports": [
+        "_get",
+        "_secret"
+      ],
+      "partial_sha256": "720a21311898fe22ce39c2046c2d97712989e1ff36d13fd11c1796583ea69ba4",
+      "final_sha256": "13cd829ca220e1251e93fe309cad6c71a01eb8dd925d0fda1c6e42ff3771cc97"
+    },
+    {
+      "arch": "arm64",
+      "case": 1,
+      "reverse": true,
+      "private": false,
+      "stage": 1,
+      "arm": "base",
+      "correct": true,
+      "symbol": {
+        "type": 1,
+        "section": 0,
+        "desc": 1536,
+        "value": 32
+      },
+      "exports": [
+        "_get",
+        "_secret"
+      ],
+      "expected_exports": [
+        "_get",
+        "_secret"
+      ],
+      "partial_sha256": "720a21311898fe22ce39c2046c2d97712989e1ff36d13fd11c1796583ea69ba4",
+      "final_sha256": "1322e13acc493e1d2880e12e7c5db14f6fbea7c1cd623535e62072065055cff9"
+    },
+    {
+      "arch": "arm64",
+      "case": 1,
+      "reverse": true,
+      "private": false,
+      "stage": 2,
+      "arm": "base",
+      "correct": true,
+      "symbol": {
+        "type": 1,
+        "section": 0,
+        "desc": 1536,
+        "value": 32
+      },
+      "exports": [
+        "_get",
+        "_secret"
+      ],
+      "expected_exports": [
+        "_get",
+        "_secret"
+      ],
+      "partial_sha256": "720a21311898fe22ce39c2046c2d97712989e1ff36d13fd11c1796583ea69ba4",
+      "final_sha256": "f9079788fea092d94e6351484acdc4a7a2d4f2a7ec702c2c22a675a70d254140"
+    },
+    {
+      "arch": "arm64",
+      "case": 1,
+      "reverse": true,
+      "private": false,
+      "stage": 1,
+      "arm": "cand",
+      "correct": true,
+      "symbol": {
+        "type": 1,
+        "section": 0,
+        "desc": 1536,
+        "value": 32
+      },
+      "exports": [
+        "_get",
+        "_secret"
+      ],
+      "expected_exports": [
+        "_get",
+        "_secret"
+      ],
+      "partial_sha256": "720a21311898fe22ce39c2046c2d97712989e1ff36d13fd11c1796583ea69ba4",
+      "final_sha256": "d5e7c1b8abb49ffcfaa839a4cee4824bccf11a5c9b5281eca9684496d4b1b6df"
+    },
+    {
+      "arch": "arm64",
+      "case": 1,
+      "reverse": true,
+      "private": false,
+      "stage": 2,
+      "arm": "cand",
+      "correct": true,
+      "symbol": {
+        "type": 1,
+        "section": 0,
+        "desc": 1536,
+        "value": 32
+      },
+      "exports": [
+        "_get",
+        "_secret"
+      ],
+      "expected_exports": [
+        "_get",
+        "_secret"
+      ],
+      "partial_sha256": "720a21311898fe22ce39c2046c2d97712989e1ff36d13fd11c1796583ea69ba4",
+      "final_sha256": "3edc3cb32bc31e481585cb587b543842fab0126b23dae19f0b422e7ef5ffc816"
+    },
+    {
+      "arch": "arm64",
+      "case": 2,
+      "reverse": false,
+      "private": false,
+      "stage": 1,
+      "arm": "base",
+      "correct": true,
+      "symbol": {
+        "type": 1,
+        "section": 0,
+        "desc": 1536,
+        "value": 32
+      },
+      "exports": [
+        "_get",
+        "_secret"
+      ],
+      "expected_exports": [
+        "_get",
+        "_secret"
+      ],
+      "partial_sha256": "720a21311898fe22ce39c2046c2d97712989e1ff36d13fd11c1796583ea69ba4",
+      "final_sha256": "066a48d414d82511a8bc46dd9efb0ffbb704c732b8edbf6ca1e804447f4960f4"
+    },
+    {
+      "arch": "arm64",
+      "case": 2,
+      "reverse": false,
+      "private": false,
+      "stage": 2,
+      "arm": "base",
+      "correct": true,
+      "symbol": {
+        "type": 1,
+        "section": 0,
+        "desc": 1536,
+        "value": 32
+      },
+      "exports": [
+        "_get",
+        "_secret"
+      ],
+      "expected_exports": [
+        "_get",
+        "_secret"
+      ],
+      "partial_sha256": "720a21311898fe22ce39c2046c2d97712989e1ff36d13fd11c1796583ea69ba4",
+      "final_sha256": "30d3a21126dde8bcf79d15a1963cd105f6d450faff94825e05c7e79038380954"
+    },
+    {
+      "arch": "arm64",
+      "case": 2,
+      "reverse": false,
+      "private": false,
+      "stage": 1,
+      "arm": "cand",
+      "correct": true,
+      "symbol": {
+        "type": 1,
+        "section": 0,
+        "desc": 1536,
+        "value": 32
+      },
+      "exports": [
+        "_get",
+        "_secret"
+      ],
+      "expected_exports": [
+        "_get",
+        "_secret"
+      ],
+      "partial_sha256": "720a21311898fe22ce39c2046c2d97712989e1ff36d13fd11c1796583ea69ba4",
+      "final_sha256": "49a4f261464d6251f67efe56559d71fb500fbbcd661601b828424b1403131632"
+    },
+    {
+      "arch": "arm64",
+      "case": 2,
+      "reverse": false,
+      "private": false,
+      "stage": 2,
+      "arm": "cand",
+      "correct": true,
+      "symbol": {
+        "type": 1,
+        "section": 0,
+        "desc": 1536,
+        "value": 32
+      },
+      "exports": [
+        "_get",
+        "_secret"
+      ],
+      "expected_exports": [
+        "_get",
+        "_secret"
+      ],
+      "partial_sha256": "720a21311898fe22ce39c2046c2d97712989e1ff36d13fd11c1796583ea69ba4",
+      "final_sha256": "a19fc646236c4e4ea6f9b049822a65117c5f13aac006ab468ef4223ee45280f7"
+    },
+    {
+      "arch": "arm64",
+      "case": 2,
+      "reverse": true,
+      "private": false,
+      "stage": 1,
+      "arm": "base",
+      "correct": true,
+      "symbol": {
+        "type": 1,
+        "section": 0,
+        "desc": 1536,
+        "value": 32
+      },
+      "exports": [
+        "_get",
+        "_secret"
+      ],
+      "expected_exports": [
+        "_get",
+        "_secret"
+      ],
+      "partial_sha256": "720a21311898fe22ce39c2046c2d97712989e1ff36d13fd11c1796583ea69ba4",
+      "final_sha256": "c7fd4d8f7f0511ffa32850f9ed9a74f6f8301b1ba9ed0522639703e29226c419"
+    },
+    {
+      "arch": "arm64",
+      "case": 2,
+      "reverse": true,
+      "private": false,
+      "stage": 2,
+      "arm": "base",
+      "correct": true,
+      "symbol": {
+        "type": 1,
+        "section": 0,
+        "desc": 1536,
+        "value": 32
+      },
+      "exports": [
+        "_get",
+        "_secret"
+      ],
+      "expected_exports": [
+        "_get",
+        "_secret"
+      ],
+      "partial_sha256": "720a21311898fe22ce39c2046c2d97712989e1ff36d13fd11c1796583ea69ba4",
+      "final_sha256": "14efa0e881d90570e17315c56f647ec689fe262f0e929b5389790c7ed3aefb95"
+    },
+    {
+      "arch": "arm64",
+      "case": 2,
+      "reverse": true,
+      "private": false,
+      "stage": 1,
+      "arm": "cand",
+      "correct": true,
+      "symbol": {
+        "type": 1,
+        "section": 0,
+        "desc": 1536,
+        "value": 32
+      },
+      "exports": [
+        "_get",
+        "_secret"
+      ],
+      "expected_exports": [
+        "_get",
+        "_secret"
+      ],
+      "partial_sha256": "720a21311898fe22ce39c2046c2d97712989e1ff36d13fd11c1796583ea69ba4",
+      "final_sha256": "d54b9a6396b47f68c3e548efe3d6e7b193f0c6422520f90517e1e7fa812e1da4"
+    },
+    {
+      "arch": "arm64",
+      "case": 2,
+      "reverse": true,
+      "private": false,
+      "stage": 2,
+      "arm": "cand",
+      "correct": true,
+      "symbol": {
+        "type": 1,
+        "section": 0,
+        "desc": 1536,
+        "value": 32
+      },
+      "exports": [
+        "_get",
+        "_secret"
+      ],
+      "expected_exports": [
+        "_get",
+        "_secret"
+      ],
+      "partial_sha256": "720a21311898fe22ce39c2046c2d97712989e1ff36d13fd11c1796583ea69ba4",
+      "final_sha256": "df3b47a492df95cb05921c60169da527b83fd008529f1fd07f9006da7a892fc1"
+    },
+    {
+      "arch": "x86_64",
+      "case": 0,
+      "reverse": false,
+      "private": true,
+      "stage": 1,
+      "arm": "base",
+      "correct": false,
+      "symbol": {
+        "type": 1,
+        "section": 0,
+        "desc": 1536,
+        "value": 32
+      },
+      "exports": [
+        "_get",
+        "_secret"
+      ],
+      "expected_exports": [
+        "_get"
+      ],
+      "partial_sha256": "14b88548465a2af075e5fe214af0bfee75f0c4d1e9f05cd91ddcdb12b1d25dc9",
+      "final_sha256": "68c4d24da4d848c5f158ac5db088777705767cd4d661814ae06ef6c393acd392"
+    },
+    {
+      "arch": "x86_64",
+      "case": 0,
+      "reverse": false,
+      "private": true,
+      "stage": 2,
+      "arm": "base",
+      "correct": false,
+      "symbol": {
+        "type": 1,
+        "section": 0,
+        "desc": 1536,
+        "value": 32
+      },
+      "exports": [
+        "_get",
+        "_secret"
+      ],
+      "expected_exports": [
+        "_get"
+      ],
+      "partial_sha256": "323050b5de5f49512d33ee3d0230e701a59937f6a8b27657ec607a8089a2f9d8",
+      "final_sha256": "557443e108848ec2dc8500d9beee21dcd4d42c9a8f033ab919d4a2fcb4156e62"
+    },
+    {
+      "arch": "x86_64",
+      "case": 0,
+      "reverse": false,
+      "private": true,
+      "stage": 1,
+      "arm": "cand",
+      "correct": true,
+      "symbol": {
+        "type": 17,
+        "section": 0,
+        "desc": 1536,
+        "value": 32
+      },
+      "exports": [
+        "_get"
+      ],
+      "expected_exports": [
+        "_get"
+      ],
+      "partial_sha256": "71bda920be93cb9c6b0dbb32d28fc20d0d7feec13d61b7647941dba3e3167a43",
+      "final_sha256": "420b41d05d126fa429d14ac805a191a7cbb5b7df82cd0cd22ee1a8365c40f903"
+    },
+    {
+      "arch": "x86_64",
+      "case": 0,
+      "reverse": false,
+      "private": true,
+      "stage": 2,
+      "arm": "cand",
+      "correct": true,
+      "symbol": {
+        "type": 17,
+        "section": 0,
+        "desc": 1536,
+        "value": 32
+      },
+      "exports": [
+        "_get"
+      ],
+      "expected_exports": [
+        "_get"
+      ],
+      "partial_sha256": "b9d3f08d30055ebd56a00d084c2a01a2eb2b3dd6ccea36d2b6e8d031a67ea576",
+      "final_sha256": "ce33938b7ff69704cdacf7f09a357fca03c564eaa7f9feb64a442ffcba5b4117"
+    },
+    {
+      "arch": "x86_64",
+      "case": 0,
+      "reverse": true,
+      "private": true,
+      "stage": 1,
+      "arm": "base",
+      "correct": false,
+      "symbol": {
+        "type": 1,
+        "section": 0,
+        "desc": 1536,
+        "value": 32
+      },
+      "exports": [
+        "_get",
+        "_secret"
+      ],
+      "expected_exports": [
+        "_get"
+      ],
+      "partial_sha256": "14b88548465a2af075e5fe214af0bfee75f0c4d1e9f05cd91ddcdb12b1d25dc9",
+      "final_sha256": "93c2e37e7efdfd9714dc1c44949c9d0b9b958a594447524339199f4f0604ec9b"
+    },
+    {
+      "arch": "x86_64",
+      "case": 0,
+      "reverse": true,
+      "private": true,
+      "stage": 2,
+      "arm": "base",
+      "correct": false,
+      "symbol": {
+        "type": 1,
+        "section": 0,
+        "desc": 1536,
+        "value": 32
+      },
+      "exports": [
+        "_get",
+        "_secret"
+      ],
+      "expected_exports": [
+        "_get"
+      ],
+      "partial_sha256": "323050b5de5f49512d33ee3d0230e701a59937f6a8b27657ec607a8089a2f9d8",
+      "final_sha256": "3fae3ef476f07380ef85079f40dc51d7754af6a8a5133dcb106e4df53942d7da"
+    },
+    {
+      "arch": "x86_64",
+      "case": 0,
+      "reverse": true,
+      "private": true,
+      "stage": 1,
+      "arm": "cand",
+      "correct": true,
+      "symbol": {
+        "type": 17,
+        "section": 0,
+        "desc": 1536,
+        "value": 32
+      },
+      "exports": [
+        "_get"
+      ],
+      "expected_exports": [
+        "_get"
+      ],
+      "partial_sha256": "71bda920be93cb9c6b0dbb32d28fc20d0d7feec13d61b7647941dba3e3167a43",
+      "final_sha256": "0867107e1e957ecc6e9e2043db57a32283666f49a88033561d44f2745fb1504e"
+    },
+    {
+      "arch": "x86_64",
+      "case": 0,
+      "reverse": true,
+      "private": true,
+      "stage": 2,
+      "arm": "cand",
+      "correct": true,
+      "symbol": {
+        "type": 17,
+        "section": 0,
+        "desc": 1536,
+        "value": 32
+      },
+      "exports": [
+        "_get"
+      ],
+      "expected_exports": [
+        "_get"
+      ],
+      "partial_sha256": "b9d3f08d30055ebd56a00d084c2a01a2eb2b3dd6ccea36d2b6e8d031a67ea576",
+      "final_sha256": "7316f2b816ec13c5ee1843799ceccdbd490063f515fc95b3007f35209f32c7df"
+    },
+    {
+      "arch": "x86_64",
+      "case": 1,
+      "reverse": false,
+      "private": false,
+      "stage": 1,
+      "arm": "base",
+      "correct": true,
+      "symbol": {
+        "type": 1,
+        "section": 0,
+        "desc": 1536,
+        "value": 32
+      },
+      "exports": [
+        "_get",
+        "_secret"
+      ],
+      "expected_exports": [
+        "_get",
+        "_secret"
+      ],
+      "partial_sha256": "14b88548465a2af075e5fe214af0bfee75f0c4d1e9f05cd91ddcdb12b1d25dc9",
+      "final_sha256": "96a229f62bc0a20a42a6fcc3626a4736d8fc871ad52b88edda31c3a88a0c7f12"
+    },
+    {
+      "arch": "x86_64",
+      "case": 1,
+      "reverse": false,
+      "private": false,
+      "stage": 2,
+      "arm": "base",
+      "correct": true,
+      "symbol": {
+        "type": 1,
+        "section": 0,
+        "desc": 1536,
+        "value": 32
+      },
+      "exports": [
+        "_get",
+        "_secret"
+      ],
+      "expected_exports": [
+        "_get",
+        "_secret"
+      ],
+      "partial_sha256": "323050b5de5f49512d33ee3d0230e701a59937f6a8b27657ec607a8089a2f9d8",
+      "final_sha256": "04aad59d7a05e4ccc417043896d99f0a00583e58b7f0f3d0a0e4314eec431be0"
+    },
+    {
+      "arch": "x86_64",
+      "case": 1,
+      "reverse": false,
+      "private": false,
+      "stage": 1,
+      "arm": "cand",
+      "correct": true,
+      "symbol": {
+        "type": 1,
+        "section": 0,
+        "desc": 1536,
+        "value": 32
+      },
+      "exports": [
+        "_get",
+        "_secret"
+      ],
+      "expected_exports": [
+        "_get",
+        "_secret"
+      ],
+      "partial_sha256": "14b88548465a2af075e5fe214af0bfee75f0c4d1e9f05cd91ddcdb12b1d25dc9",
+      "final_sha256": "1dd0072605509fb8f3cad822ec228a19a88dfca0bb31b86662f1314b169014ea"
+    },
+    {
+      "arch": "x86_64",
+      "case": 1,
+      "reverse": false,
+      "private": false,
+      "stage": 2,
+      "arm": "cand",
+      "correct": true,
+      "symbol": {
+        "type": 1,
+        "section": 0,
+        "desc": 1536,
+        "value": 32
+      },
+      "exports": [
+        "_get",
+        "_secret"
+      ],
+      "expected_exports": [
+        "_get",
+        "_secret"
+      ],
+      "partial_sha256": "323050b5de5f49512d33ee3d0230e701a59937f6a8b27657ec607a8089a2f9d8",
+      "final_sha256": "b58b00f566dee150f7265aa9a776784e4b81bf7e4799549acb9db6585ca6ffad"
+    },
+    {
+      "arch": "x86_64",
+      "case": 1,
+      "reverse": true,
+      "private": false,
+      "stage": 1,
+      "arm": "base",
+      "correct": true,
+      "symbol": {
+        "type": 1,
+        "section": 0,
+        "desc": 1536,
+        "value": 32
+      },
+      "exports": [
+        "_get",
+        "_secret"
+      ],
+      "expected_exports": [
+        "_get",
+        "_secret"
+      ],
+      "partial_sha256": "14b88548465a2af075e5fe214af0bfee75f0c4d1e9f05cd91ddcdb12b1d25dc9",
+      "final_sha256": "83b76f859ce78300e1a5e182ae0a50dbf11d8e53aa99ff56039e07805ce47252"
+    },
+    {
+      "arch": "x86_64",
+      "case": 1,
+      "reverse": true,
+      "private": false,
+      "stage": 2,
+      "arm": "base",
+      "correct": true,
+      "symbol": {
+        "type": 1,
+        "section": 0,
+        "desc": 1536,
+        "value": 32
+      },
+      "exports": [
+        "_get",
+        "_secret"
+      ],
+      "expected_exports": [
+        "_get",
+        "_secret"
+      ],
+      "partial_sha256": "323050b5de5f49512d33ee3d0230e701a59937f6a8b27657ec607a8089a2f9d8",
+      "final_sha256": "f48e1f06cd2317c1b14f2b1c9b8238d3dbebf92543c949b8ec9d4f9e3e787b03"
+    },
+    {
+      "arch": "x86_64",
+      "case": 1,
+      "reverse": true,
+      "private": false,
+      "stage": 1,
+      "arm": "cand",
+      "correct": true,
+      "symbol": {
+        "type": 1,
+        "section": 0,
+        "desc": 1536,
+        "value": 32
+      },
+      "exports": [
+        "_get",
+        "_secret"
+      ],
+      "expected_exports": [
+        "_get",
+        "_secret"
+      ],
+      "partial_sha256": "14b88548465a2af075e5fe214af0bfee75f0c4d1e9f05cd91ddcdb12b1d25dc9",
+      "final_sha256": "1aff480ebbdf406e72557131f80b52908f929ec708ee31c331cfa29c8857e6a9"
+    },
+    {
+      "arch": "x86_64",
+      "case": 1,
+      "reverse": true,
+      "private": false,
+      "stage": 2,
+      "arm": "cand",
+      "correct": true,
+      "symbol": {
+        "type": 1,
+        "section": 0,
+        "desc": 1536,
+        "value": 32
+      },
+      "exports": [
+        "_get",
+        "_secret"
+      ],
+      "expected_exports": [
+        "_get",
+        "_secret"
+      ],
+      "partial_sha256": "323050b5de5f49512d33ee3d0230e701a59937f6a8b27657ec607a8089a2f9d8",
+      "final_sha256": "c9ac6ef84423394e7f87f513736b5c44a783546b6681cff99634ccafa9b38990"
+    },
+    {
+      "arch": "x86_64",
+      "case": 2,
+      "reverse": false,
+      "private": false,
+      "stage": 1,
+      "arm": "base",
+      "correct": true,
+      "symbol": {
+        "type": 1,
+        "section": 0,
+        "desc": 1536,
+        "value": 32
+      },
+      "exports": [
+        "_get",
+        "_secret"
+      ],
+      "expected_exports": [
+        "_get",
+        "_secret"
+      ],
+      "partial_sha256": "14b88548465a2af075e5fe214af0bfee75f0c4d1e9f05cd91ddcdb12b1d25dc9",
+      "final_sha256": "a331d8347d56bb25a5b9e0f994ab5aa7e34655ec70be5167b2d9d8848237b8ac"
+    },
+    {
+      "arch": "x86_64",
+      "case": 2,
+      "reverse": false,
+      "private": false,
+      "stage": 2,
+      "arm": "base",
+      "correct": true,
+      "symbol": {
+        "type": 1,
+        "section": 0,
+        "desc": 1536,
+        "value": 32
+      },
+      "exports": [
+        "_get",
+        "_secret"
+      ],
+      "expected_exports": [
+        "_get",
+        "_secret"
+      ],
+      "partial_sha256": "323050b5de5f49512d33ee3d0230e701a59937f6a8b27657ec607a8089a2f9d8",
+      "final_sha256": "f298cf839ebc916b572a1dfecc6f8c9c19323864793c0bc74745403f9ee6fff4"
+    },
+    {
+      "arch": "x86_64",
+      "case": 2,
+      "reverse": false,
+      "private": false,
+      "stage": 1,
+      "arm": "cand",
+      "correct": true,
+      "symbol": {
+        "type": 1,
+        "section": 0,
+        "desc": 1536,
+        "value": 32
+      },
+      "exports": [
+        "_get",
+        "_secret"
+      ],
+      "expected_exports": [
+        "_get",
+        "_secret"
+      ],
+      "partial_sha256": "14b88548465a2af075e5fe214af0bfee75f0c4d1e9f05cd91ddcdb12b1d25dc9",
+      "final_sha256": "08a5b9e99052f750690c39cc7d5953645fee9b6da1571de8d16238d2c309b9d9"
+    },
+    {
+      "arch": "x86_64",
+      "case": 2,
+      "reverse": false,
+      "private": false,
+      "stage": 2,
+      "arm": "cand",
+      "correct": true,
+      "symbol": {
+        "type": 1,
+        "section": 0,
+        "desc": 1536,
+        "value": 32
+      },
+      "exports": [
+        "_get",
+        "_secret"
+      ],
+      "expected_exports": [
+        "_get",
+        "_secret"
+      ],
+      "partial_sha256": "323050b5de5f49512d33ee3d0230e701a59937f6a8b27657ec607a8089a2f9d8",
+      "final_sha256": "8e337339ecfabbd565a64756f3b7b4c4f604bb5a8a4ca4db405d262d5e23adf5"
+    },
+    {
+      "arch": "x86_64",
+      "case": 2,
+      "reverse": true,
+      "private": false,
+      "stage": 1,
+      "arm": "base",
+      "correct": true,
+      "symbol": {
+        "type": 1,
+        "section": 0,
+        "desc": 1536,
+        "value": 32
+      },
+      "exports": [
+        "_get",
+        "_secret"
+      ],
+      "expected_exports": [
+        "_get",
+        "_secret"
+      ],
+      "partial_sha256": "14b88548465a2af075e5fe214af0bfee75f0c4d1e9f05cd91ddcdb12b1d25dc9",
+      "final_sha256": "ff160685f7ddab77a857216e34741f21ee68ad5a384bdc800be7fa11997d2d15"
+    },
+    {
+      "arch": "x86_64",
+      "case": 2,
+      "reverse": true,
+      "private": false,
+      "stage": 2,
+      "arm": "base",
+      "correct": true,
+      "symbol": {
+        "type": 1,
+        "section": 0,
+        "desc": 1536,
+        "value": 32
+      },
+      "exports": [
+        "_get",
+        "_secret"
+      ],
+      "expected_exports": [
+        "_get",
+        "_secret"
+      ],
+      "partial_sha256": "323050b5de5f49512d33ee3d0230e701a59937f6a8b27657ec607a8089a2f9d8",
+      "final_sha256": "acf580afccdd2b4427b0429351145f717c4588523be153485507879f75f283d8"
+    },
+    {
+      "arch": "x86_64",
+      "case": 2,
+      "reverse": true,
+      "private": false,
+      "stage": 1,
+      "arm": "cand",
+      "correct": true,
+      "symbol": {
+        "type": 1,
+        "section": 0,
+        "desc": 1536,
+        "value": 32
+      },
+      "exports": [
+        "_get",
+        "_secret"
+      ],
+      "expected_exports": [
+        "_get",
+        "_secret"
+      ],
+      "partial_sha256": "14b88548465a2af075e5fe214af0bfee75f0c4d1e9f05cd91ddcdb12b1d25dc9",
+      "final_sha256": "ebac8e64dcbd1ae799efeed4615a6a7815835ead51feea84159059aa57014bef"
+    },
+    {
+      "arch": "x86_64",
+      "case": 2,
+      "reverse": true,
+      "private": false,
+      "stage": 2,
+      "arm": "cand",
+      "correct": true,
+      "symbol": {
+        "type": 1,
+        "section": 0,
+        "desc": 1536,
+        "value": 32
+      },
+      "exports": [
+        "_get",
+        "_secret"
+      ],
+      "expected_exports": [
+        "_get",
+        "_secret"
+      ],
+      "partial_sha256": "323050b5de5f49512d33ee3d0230e701a59937f6a8b27657ec607a8089a2f9d8",
+      "final_sha256": "72660d9d50afa02e51f5defcbe254db97b4dd44e475ebc16999256997e84c152"
+    }
+  ],
+  "llvm_direct_controls": [
+    {
+      "arch": "arm64",
+      "reverse": false,
+      "exports": [
+        "_get"
+      ],
+      "output_sha256": "ab8c5889e486a3e04e66890c839859fe116d222e1a419be02dca5e5f39a0fdba"
+    },
+    {
+      "arch": "arm64",
+      "reverse": true,
+      "exports": [
+        "_get"
+      ],
+      "output_sha256": "70f98b5697d01d578b41b206ec10a302c28d586add626956b4a82086edd89e42"
+    },
+    {
+      "arch": "x86_64",
+      "reverse": false,
+      "exports": [
+        "_get"
+      ],
+      "output_sha256": "c6b6db5bf315d12d39cefd21ca502a88abc25ed9b089968af44412a9495453f9"
+    },
+    {
+      "arch": "x86_64",
+      "reverse": true,
+      "exports": [
+        "_get"
+      ],
+      "output_sha256": "687840bc88f7d3a7cec7c6a6e6f1e4da90f05c438f3d259298dfe6a9da46d2a4"
+    }
+  ],
+  "llvm_limits": "ld64.lld does not implement -r. Direct all-private controls agree; mixed-common visibility in LLVM is order-dependent. The fix preserves Bald existing order-independent final-link merge policy.",
+  "clippy": "bald-macho-rel-symbols, all targets, -D warnings, both measured and merged builds.",
+  "guards": "Formatting, crate-size (612 crates), wildcard-import, diff whitespace, and Git file-size checks.",
+  "merged_correctness": "All 80 selected integration checks pass. 24 partial/final pairs and six benchmark outputs are byte-identical to the measured fix. The ELF merge was not retimed.",
+  "additional_audits": {
+    "seed": 2026101105,
+    "gc_cases": 1251,
+    "unwind_cases": 457,
+    "unwind_images": 3199,
+    "result": "Clean bounded 90-second execution-model/GNU audits on saved baseline, before this fix and ELF merge."
+  },
+  "archive_sha256": "4c8671c39a9d14268bfa21b9c60fe00ef90f4f3083f77bf2dd171c9f7eb07a58",
+  "input_catalog_scope": "Restricted to the 32 compiler-input fixtures generated by this run. The initial broader catalog included older unused scratch fixtures and is retained as metadata/original-input-catalog.json in validation.tar.gz. Timing samples, pair orders, commands, and output hashes are unchanged."
+}
