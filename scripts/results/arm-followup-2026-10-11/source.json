@@ -1,5 +1,8 @@
 {
-  "control_commit": "ec4855125",
+  "control_commit": "ec48551258f76081a7141ef5f2aa4c1054a0fc34",
   "source_archive_sha256": "d7daf61f7bf3775c7aaef6242d52c71658e0d698fd716d139c40f407d32c0fbe",
-  "source_archive_bytes": 99143680
+  "source_archive_bytes": 99143680,
+  "v2_dedup_source_sha256": "fba763a03e502f2d1c2c064c349024da0832e6d05f5a6a71636cf979531901ca",
+  "final_dedup_source_sha256": "f8585e4126c57f1a010f5498f69975b62fc0c14eae9f2ff0b6395a702f9bd4bd",
+  "fixed_runner_sha256": "95beec0ebc794fc5779d14378c140d037589ca84bbe2c7372fd716631925ed86"
 }

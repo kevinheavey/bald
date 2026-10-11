@@ -70,10 +70,25 @@ compute them. Independent EPYC builds of both variants have identical
 changed `.data.rel.ro` words are thirty panic source-line values, shifted by
 six in v1 and ten in v2. The section-comparison JSONs retain their hashes.
 
-The full guarded 84-case suite is running against **both incumbent Bald and
+The final `long-table-v3.patch` additionally admits ARM only with 32 merge
+shards, compiling the giant machinery out of the smaller-shard specialization.
+Its exact source passes native N1 tests and Clippy. EPYC and Ryzen independent
+builds have identical `.text`, `.rodata` and `.eh_frame` sections to their
+controls; the same thirty panic source-line values change by ten.
+
+The final guarded 84-case suite is running against **both incumbent Bald and
 Mold**, with ELF/export validation, output stability and poisoned-reuse
-checks, and the identical-binary controls. This tests regressions that a
-Mold-only win count could miss. Production qualification is still pending.
+checks, and the identical-binary controls. It uses `run-fixed.py`: twelve
+rounds in every case, no early stopping, ordinary 95% individual intervals,
+and the existing Holm adjustment across all 168 rival comparisons. Fixed
+samples keep the final inference independent of intermediate timing results.
+This tests regressions that a Mold-only win count could miss. Production
+qualification is still pending.
+
+`preliminary-suite.json.gz` retains the eleven completed cells of the earlier
+adaptive v2 screen, and `preliminary-fixed-v2.json.gz` retains its one completed
+fixed-sample cell before the small-shard guard was added. Both are intentionally
+incomplete and their samples are not pooled with final qualification.
 
 ## Small ARM cleanup width: rejected
 
@@ -96,3 +111,19 @@ The patch is rejected and the source was restored before full qualification.
 The complete report and all 128 timed samples remain in `cleanup-lo.json`.
 Read-only filesystem metadata inspection occurred during the latter reuse
 part of this diagnostic screen; observed busy cores are retained per sample.
+
+## ARM lookahead hints: queued independent experiment
+
+The existing `prefetch_read` helper emits x86 hints but is a no-op on ARM.
+`prefetch.patch` adds Linux/little-endian AArch64 read hints to the existing
+lookahead walks, using the same `prfm pldl1keep` pattern as
+[Linux's arm64 prefetch helper](https://kernel.googlesource.com/pub/scm/linux/kernel/git/krzk/linux/+/d5c243989fb0cb03c74d7340daca3b819f706ee7/arch/arm64/include/asm/processor.h).
+It also tests live empty, unsized and ordinary references. No x86 or Darwin
+hint path changes. This patch is not in production and has no performance
+claim yet.
+
+`prefetch-after-suite.sh` waits for successful full qualification and its
+final consistency checks before modifying that private checkout, compiling,
+or benchmarking. It then tests LibreOffice's four modes against the immutable
+giant-route v3 binary. Neither source nor candidate binaries used by the
+ongoing full qualification are changed during its run.
