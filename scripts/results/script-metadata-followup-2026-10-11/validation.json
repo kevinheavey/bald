@@ -1,0 +1,146 @@
+{
+  "source_commit": "b3c98f7752fdf4e080b903a0edf9c5275de312b1",
+  "measured_source_commit": "6040253d",
+  "baseline": "6378fe42",
+  "rebased_onto": "876867757",
+  "changes": [
+    "Defer counter operands that depend on sections, symbols, headers or the placed dot; retain literal arithmetic folding.",
+    "Use the ELF header size for SIZEOF_HEADERS in partial links.",
+    "Discard vanished property input storage before orphan placement while replaying real script padding.",
+    "Honor name-derived NOTE types for script-only data, counters and partial NOLOAD descriptions.",
+    "Distinguish actual generated metadata from script-only descriptions of the same name.",
+    "Place rebuilt target attributes at their script selector, preserving brackets, renaming, padding and data without writer crashes.",
+    "Refresh absorbed nonallocated metadata file offsets after final host placement.",
+    "Suppress PT_GNU_PROPERTY for nonallocated property notes.",
+    "Build the cached Cargo LLVM helper from the active checkout rather than compiled-in source paths."
+  ],
+  "new_regression_tests": 5,
+  "baseline_failure_proofs": 5,
+  "new_script_case_count": 488,
+  "gnu_comparison_cases": 280,
+  "regressions": {
+    "counter_operands_wait_for_section_and_symbol_values": 40,
+    "absent_property_padding_preserves_following_section_addresses": 96,
+    "script_only_note_storage_uses_name_derived_types": 120,
+    "rebuilt_riscv_attributes_follow_script_patterns": 40,
+    "nonallocated_notes_preserve_script_data_and_metadata": 192
+  },
+  "oracle_notes": [
+    "GNU own-name partial property NOTE ignores FILL; compare its headers/symbols and independently verify Bald pattern bytes in that case.",
+    "GNU own-name attributes with data commands overwrite/truncate content; sixteen mixed own-name cases independently check known rebuilt payload bytes.",
+    "Nonallocated notes independently compare full generated payloads, script data, boundary symbols, flags and program headers against plain-link payload references."
+  ],
+  "elf_tests": 750,
+  "elf_test_targets": 36,
+  "script_tests": 118,
+  "unit_tests": 36,
+  "rebased_tests": {
+    "elf_hash_lto_debug": 30,
+    "elf_linker_script_semantics": 118,
+    "macho_relocatable": 14
+  },
+  "lto_reproduction": {
+    "baseline_revision": "6378fe42",
+    "candidate_revision": "b3c98f7752fdf4e080b903a0edf9c5275de312b1",
+    "script": "scripts/test-lto-source-relocation.py",
+    "baseline_fails": true,
+    "candidate_passes": true,
+    "ordinary_cargo_attempt": "An isolated shared target caused Cargo to rebuild the process normally and did not reproduce the baseline failure. The retained standalone script directly exercises the cached process after deleting its compiled checkout, while setting the active Cargo manifest path."
+  },
+  "checks": [
+    "workspace Clippy all targets warnings denied, including rebased tree",
+    "format",
+    "613 first-party crate size caps",
+    "wildcard imports",
+    "diff whitespace"
+  ],
+  "record_sizes_64_bit": {
+    "output_section": 88,
+    "script_section_plan": 72,
+    "core_binning_options": 32,
+    "partial_output_plan": 192
+  },
+  "performance": {
+    "protocol": "Fixed 96 independent executable-copy blocks; 12 rounds per workload; four workers pinned to CPUs 24-27; 0.5% slowdown budget; identical-binary equivalence controls.",
+    "passes": true,
+    "rows": {
+      "mid9": {
+        "AA/A": {
+          "change_percent": 0.03772769795512984,
+          "lower_percent": -0.28132740053792293,
+          "passes": true,
+          "upper_percent": 0.2451142368176562
+        },
+        "B/A": {
+          "change_percent": -0.21440722210544796,
+          "lower_percent": -0.6180306479850572,
+          "passes": true,
+          "upper_percent": 0.13361264527693706
+        }
+      },
+      "partial_script_provides": {
+        "AA/A": {
+          "change_percent": 0.1808677802550867,
+          "lower_percent": -0.05934283478555846,
+          "passes": true,
+          "upper_percent": 0.41852047092871825
+        },
+        "B/A": {
+          "change_percent": 0.0072539535771808505,
+          "lower_percent": -0.21925522338029912,
+          "passes": true,
+          "upper_percent": 0.3552529811480465
+        }
+      },
+      "partial_sections": {
+        "AA/A": {
+          "change_percent": -0.040569283695608804,
+          "lower_percent": -0.3448409962553911,
+          "passes": true,
+          "upper_percent": 0.35070728576960253
+        },
+        "B/A": {
+          "change_percent": -0.04713817855201422,
+          "lower_percent": -0.3369475948279743,
+          "passes": true,
+          "upper_percent": 0.31418331577348635
+        }
+      },
+      "unused_provides": {
+        "AA/A": {
+          "change_percent": -0.06632416986046419,
+          "lower_percent": -0.26717841356925787,
+          "passes": true,
+          "upper_percent": 0.3302316890748669
+        },
+        "B/A": {
+          "change_percent": -0.07287853660215565,
+          "lower_percent": -0.2373412785121043,
+          "passes": true,
+          "upper_percent": 0.16624838931449393
+        }
+      }
+    },
+    "fingerprints": {
+      "/root/projects/bald/target/release/bald-bench": "ead21ea1d387b10127aabbd25871bd838f0668ba6ccfdf250be6fb6de36122bf",
+      "/tmp/bald-followup-baseline": "c494b670cfe2081f86fc1edbf77a480475a1ac32347b59be53a94b1db6f4b669",
+      "/tmp/bald-followup-candidate": "40b0ceee14f4c08269889fab6174665fd9a0b3df1eebcfa689ecb211ba896ced",
+      "/tmp/bald-followup-performance-plan.json": "3014fb21918be862b57442fe61bfbd804b92542227f23ac38f5c627d986820e0",
+      "/usr/bin/readelf": "64c58e15274bbbb5153f31078e455e9e77ee5f51489e709bba5bb788ce9df2b0"
+    },
+    "fixture_sha256": {
+      "/tmp/bald-synthetic-confirm-fixtures/provides.ld": "872e85d5b74f3bd8e9d54022c5bfc3174018e61b79947f6b3b654e4b64ce7685",
+      "/tmp/bald-synthetic-confirm-fixtures/sections.o": "a7166414f497f0e6ae0e32bae3f7cf43ec68f97072d55db040bdd4e62a4a6aa2",
+      "/home/user/reference/bench/mid9/s0.o": "ad6ba4f8653ba8a0f4b06ba8a9e64cbd23bb0c0613b037d390fb425a6bf02a9f",
+      "/home/user/reference/bench/mid9/s1.o": "5d1ec41eb022a990b8ea755560d2541ce78a9c6e427c53176a5d64880a77da60",
+      "/home/user/reference/bench/mid9/s2.o": "9fb1fc7bb4002300f729ef7888ea9a1fdc68d86f5cbaba6d0e718d5fd6b6c0af",
+      "/home/user/reference/bench/mid9/s3.o": "c090369adeb1634f21ddb8f0e010f55aea25c0eaab257a16bdac9737ca425f79",
+      "/home/user/reference/bench/mid9/s4.o": "2d342695de3f4e9ed4f3933eab65200ec14a17f1b18032a39faaed3e56c295ba",
+      "/home/user/reference/bench/mid9/s5.o": "5e39075fd10012df7ff93a0788a3956328a97525d11c9388f8312eaebb312063",
+      "/home/user/reference/bench/mid9/s6.o": "158a8150793c09e42aa6e6053c469ce24250afe61e4a301579d37dee0b4d7d0e",
+      "/home/user/reference/bench/mid9/s7.o": "1a5dc8526b897dd5d1b3abd1a3813471dc559368b1ab79f7254d5f5cc89f5b27",
+      "/home/user/reference/bench/mid9/main.o": "81591e2767b2e84532c1cc110a68ab011f993d6833264dead6c7ed82855ea84c"
+    },
+    "scope": "Measured 6040253d against 6378fe42 on x86-64. Subsequent rebase onto 876867757 added Mach-O fixes and ARM-only hashing; performance was not separately measured after that rebase. Combined-tree script, ELF hashing/LTO, Mach-O partial-link and workspace Clippy checks passed."
+  }
+}
