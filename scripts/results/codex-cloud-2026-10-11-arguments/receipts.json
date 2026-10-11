@@ -1,0 +1,31 @@
+{
+  "source_commit": "bec6dd713e6a14ffa5acb0f68b8abda532d67af2",
+  "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)\nbinary: rustc\ncommit-hash: b940084d7eb6a299eb4bfeb8e34901bc051e7ac4\ncommit-date: 2026-09-28\nhost: x86_64-unknown-linux-gnu\nrelease: 1.99.0\nLLVM version: 23.1.1\n",
+  "artifacts": [
+    {
+      "path": "/workspace/bench-cloud/args-2026-10-11/probe",
+      "bytes": 9498104,
+      "sha256": "579dde085a1536756bdc12cfc28103c967dc2b7bd60b8db302b53570dde978c6"
+    },
+    {
+      "path": "/workspace/bald/target/release/deps/libbald_args-3c19cbccd50c65f5.rlib",
+      "bytes": 630840,
+      "sha256": "ee8a3b9a1c6adafc05e44ded0d82833d31844d711f289bd4bc64c2b2b8bf7027"
+    },
+    {
+      "path": "/workspace/bald/target/release/deps/libbald_response-c5594f8987449b0c.rlib",
+      "bytes": 411624,
+      "sha256": "5d4834f4d2138219b3a3bb8b90c82ea9c8e08eb177ffad7357ffdaf586fb0fd4"
+    },
+    {
+      "path": "/workspace/bald/target/release/deps/libbald_bumpalloc-3e8ba15f3a51dd0e.rlib",
+      "bytes": 71234,
+      "sha256": "67c553aba80d978077e4bdcba7b60a897b9de24ae4ab1eecc9bf18bb6e7cf544"
+    },
+    {
+      "path": "/workspace/bench-cloud/followup-install-root/bin/bald",
+      "bytes": 235772784,
+      "sha256": "6a2720c44719dcd25554352a7ef9dd7102f527123d1d83428c2b919769484244"
+    }
+  ]
+}
