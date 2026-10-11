@@ -9,6 +9,7 @@ parser.add_argument('inputs', type=Path)
 parser.add_argument('result', type=Path)
 parser.add_argument('--workload', action='append', required=True)
 parser.add_argument('--rounds', type=int, default=12)
+parser.add_argument('--case', choices=['fresh.no-fork', 'fresh.fork', 'reuse.no-fork', 'reuse.fork'])
 args = parser.parse_args()
 sys.path.insert(0, str(args.source / 'scripts'))
 from bench_env import cold_link_environment
@@ -20,10 +21,13 @@ env = cold_link_environment()
 args.result.parent.mkdir(parents=True, exist_ok=True)
 report = {'binaries': {name: {'path': str(path), 'sha256': hashlib.file_digest(path.open('rb'), 'sha256').hexdigest()}
                       for name, path in [('base', args.base), ('candidate', args.candidate)]},
-          'host': os.uname().nodename, 'rounds': args.rounds, 'cells': [], 'complete': False}
+          'host': os.uname().nodename, 'rounds': args.rounds, 'case_filter': args.case, 'cells': [], 'complete': False}
 for workload in args.workload:
     for reuse in [False, True]:
         for fork in [False, True]:
+            case = f'{"reuse" if reuse else "fresh"}.{"fork" if fork else "no-fork"}'
+            if args.case and args.case != case:
+                continue
             key = f'{workload}.{"reuse" if reuse else "fresh"}.{"fork" if fork else "no-fork"}'
             outputs = {arm: args.result.parent / f'{workload}-{arm}.out' for arm in report['binaries']}
             commands = {arm: [value['path'], '@rsp', '-o', str(outputs[arm]), *([] if fork else ['--no-fork'])]

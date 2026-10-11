@@ -1,0 +1,9 @@
+{
+  "resolved_inputs": {
+    "path": "/Users/kevinheavey/Projects/bald-benchmark-artifacts/2026-10-11-scaleway-arm/arm-aes/mold-suite.json.inputs.gz",
+    "sha256": "d793409517e9b0f11d90d877f67b77136fb8d6aa4f0a56dd7f6beba1f9b13d08",
+    "bytes": 25001479,
+    "restore_beside": "mold-suite.json",
+    "filename": "mold-suite.json.inputs.gz"
+  }
+}

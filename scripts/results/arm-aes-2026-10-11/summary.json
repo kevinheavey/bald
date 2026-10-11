@@ -1,0 +1,203 @@
+{
+  "family": {
+    "alpha": 0.05,
+    "comparisons": 84,
+    "wins": 81,
+    "losses": 0,
+    "not_established": 3
+  },
+  "individual": {
+    "win": 81,
+    "inconclusive": 3
+  },
+  "geomean_mold_over_bald": 1.3248371134094827,
+  "transitions": [
+    {
+      "previous": "loss",
+      "current": "win",
+      "count": 3
+    },
+    {
+      "previous": "not established",
+      "current": "not established",
+      "count": 3
+    },
+    {
+      "previous": "not established",
+      "current": "win",
+      "count": 23
+    },
+    {
+      "previous": "win",
+      "current": "win",
+      "count": 55
+    }
+  ],
+  "validation_records": 168,
+  "poisoned_reuse_passed": 42,
+  "runtime_status": {
+    "not-run": 168
+  },
+  "aa": {
+    "blender-debug": {
+      "verdict": "inconclusive",
+      "ratio_ci": [
+        1.0032370125000083,
+        0.973348015079047,
+        1.0340438236453422
+      ]
+    },
+    "libmergedlo.so-debug": {
+      "verdict": "inconclusive",
+      "ratio_ci": [
+        0.9832291429110065,
+        0.9404427151472498,
+        1.027962184084913
+      ]
+    },
+    "firefox-debug-arm64": {
+      "verdict": "inconclusive",
+      "ratio_ci": [
+        1.00735127198563,
+        0.98174181236002,
+        1.0336287732633918
+      ]
+    }
+  },
+  "not_established": [
+    "libmergedlo.so-release.ext4.fresh.no-fork",
+    "libmergedlo.so-release.ext4.fresh.fork",
+    "tensorflow-debug.ext4.fresh.no-fork"
+  ],
+  "losses": [],
+  "per_workload": {
+    "blender-debug": {
+      "verdicts": {
+        "win": 4
+      },
+      "geomean": 1.2373053598965276
+    },
+    "blender-release": {
+      "verdicts": {
+        "win": 4
+      },
+      "geomean": 1.3240685846162341
+    },
+    "clang-debug": {
+      "verdicts": {
+        "win": 4
+      },
+      "geomean": 1.166238786374714
+    },
+    "clang-release": {
+      "verdicts": {
+        "win": 4
+      },
+      "geomean": 1.7890799342278811
+    },
+    "clickhouse-debug": {
+      "verdicts": {
+        "win": 4
+      },
+      "geomean": 1.2559184971345012
+    },
+    "clickhouse-release": {
+      "verdicts": {
+        "win": 4
+      },
+      "geomean": 1.2622285295306512
+    },
+    "firefox-debug": {
+      "verdicts": {
+        "win": 4
+      },
+      "geomean": 1.4576326581452856
+    },
+    "firefox-release": {
+      "verdicts": {
+        "win": 4
+      },
+      "geomean": 1.2733542102447355
+    },
+    "godot-debug": {
+      "verdicts": {
+        "win": 4
+      },
+      "geomean": 1.1481436446646813
+    },
+    "godot-release": {
+      "verdicts": {
+        "win": 4
+      },
+      "geomean": 1.5030653584804792
+    },
+    "libmergedlo.so-debug": {
+      "verdicts": {
+        "win": 4
+      },
+      "geomean": 1.2721382009265818
+    },
+    "libmergedlo.so-release": {
+      "verdicts": {
+        "not established": 2,
+        "win": 2
+      },
+      "geomean": 1.1222606797807149
+    },
+    "pytorch-debug": {
+      "verdicts": {
+        "win": 4
+      },
+      "geomean": 1.4941153970257677
+    },
+    "pytorch-release": {
+      "verdicts": {
+        "win": 4
+      },
+      "geomean": 1.930848423450298
+    },
+    "tensorflow-debug": {
+      "verdicts": {
+        "not established": 1,
+        "win": 3
+      },
+      "geomean": 1.3401589113477108
+    },
+    "tensorflow-release": {
+      "verdicts": {
+        "win": 4
+      },
+      "geomean": 1.3976870165200448
+    },
+    "chrome-debug-x86_64": {
+      "verdicts": {
+        "win": 4
+      },
+      "geomean": 1.1448815505379732
+    },
+    "chrome-debug-arm64": {
+      "verdicts": {
+        "win": 4
+      },
+      "geomean": 1.1184628318732863
+    },
+    "chrome-release-x86_64": {
+      "verdicts": {
+        "win": 4
+      },
+      "geomean": 1.2029510657838636
+    },
+    "chrome-release-arm64": {
+      "verdicts": {
+        "win": 4
+      },
+      "geomean": 1.197586774904217
+    },
+    "firefox-debug-arm64": {
+      "verdicts": {
+        "win": 4
+      },
+      "geomean": 1.4882403669969275
+    }
+  }
+}
