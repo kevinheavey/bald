@@ -1,0 +1,443 @@
+{
+  "baseline_revision": "e64265b0976b59a5fdf22819e9cca4f90737d533",
+  "candidate_revision": "126e78d93555af4136c9ee7bb0921387c09cf900",
+  "build_recipe": "scripts/build-release.sh -p bald; matched plain release builds",
+  "build_sha256": {
+    "base": "daae1d8be87a3ea382cc552fc51c662dec0fd89513b1c87bce03ca3a888c5fdf",
+    "cand": "843eaed330cdebae1f11553e0c715283bac148bfc64adc11ee4345db5240cceb"
+  },
+  "scope": "Linux arm64 Mach-O cross links; warm input cache, --no-fork, one Rayon worker",
+  "platform": "Linux Ubuntu-noble-latest-amd64-base.zst 6.8.0-139-generic #139-Ubuntu SMP PREEMPT_DYNAMIC Sat Aug  1 03:52:05 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux",
+  "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
+  "filesystem": "ext4",
+  "input_sha256": {
+    "/tmp/bald-macho-personality-perf/ordinary/version1.o": "d8002c607c7ceae26f73f6b88bcef24cc288a82160f6b05ee8ae488b5433ccd4",
+    "/tmp/bald-macho-personality-perf/ordinary/version2.o": "e5149ffea389af1b2bd09860c25fe5036c6f0749f21e871d58cdbcda9e393df7",
+    "/tmp/bald-macho-personality-perf/local-many/version1.o": "e457c62efc77d426aa4ee3931501516dae694e10179164b35cc6dd5e22a100bd",
+    "/tmp/bald-macho-personality-perf/local-many/version2.o": "ee30eb888687b7db9c6bd8df1f0aa9c0af2c29227ea9066a4b1ab70c48a7ea3d",
+    "/tmp/bald-macho-personality-perf/external/version1.o": "4072b6a2193100867db5da2ae3c63f127888832410a2c2c7b0099f8aacbf5fe1",
+    "/tmp/bald-macho-personality-perf/external/version2.o": "a3c949257aa615c0d0f28a965a5a63957abcde765f171a21ae4c5366bcf10b61",
+    "/tmp/bald-macho-personality-perf/local/version1.o": "1b81cecf3cfbe7cf514ef9b788f1b700c77efdfddc25374747774920e15fc247",
+    "/tmp/bald-macho-personality-perf/local/version2.o": "466a53a925ea30cb2cd5bbb49ef2eef0de52a7f4be1ecf3fa02c3a7e8264aa75"
+  },
+  "rounds": 3000,
+  "suite_alpha": 0.025,
+  "margin_percent": 1,
+  "load_start": [
+    0.55712890625,
+    2.31787109375,
+    1.95458984375
+  ],
+  "cases": {
+    "cold-ordinary": {
+      "argv": {
+        "base": [
+          "/tmp/bald-macho-personality-perf/base/bald",
+          "--incremental",
+          "--no-fork",
+          "--stats",
+          "-dylib",
+          "-arch",
+          "arm64",
+          "-platform_version",
+          "macos",
+          "14",
+          "14",
+          "-install_name",
+          "/usr/lib/handlers.dylib",
+          "-undefined",
+          "dynamic_lookup",
+          "-o",
+          "/tmp/bald-macho-personality-perf/base/cold-ordinary/handlers.dylib",
+          "/tmp/bald-macho-personality-perf/ordinary/edit.o"
+        ],
+        "cand": [
+          "/tmp/bald-macho-personality-perf/cand/bald",
+          "--incremental",
+          "--no-fork",
+          "--stats",
+          "-dylib",
+          "-arch",
+          "arm64",
+          "-platform_version",
+          "macos",
+          "14",
+          "14",
+          "-install_name",
+          "/usr/lib/handlers.dylib",
+          "-undefined",
+          "dynamic_lookup",
+          "-o",
+          "/tmp/bald-macho-personality-perf/cand/cold-ordinary/handlers.dylib",
+          "/tmp/bald-macho-personality-perf/ordinary/edit.o"
+        ]
+      },
+      "mode": "cold",
+      "kind": "ordinary",
+      "instructions": {
+        "base": [
+          84162413,
+          84171095,
+          84160364
+        ],
+        "cand": [
+          84162736,
+          84158673,
+          84158116
+        ]
+      },
+      "instruction_delta_percent": -0.00444378893936781,
+      "candidate_over_baseline_95ci": [
+        0.9981306661841095,
+        0.9958075930448935,
+        1.00045915871242
+      ],
+      "noninferiority_p_1_percent": 2.9223426846632547e-23
+    },
+    "null-ordinary": {
+      "argv": {
+        "base": [
+          "/tmp/bald-macho-personality-perf/base/bald",
+          "--incremental",
+          "--no-fork",
+          "--stats",
+          "-dylib",
+          "-arch",
+          "arm64",
+          "-platform_version",
+          "macos",
+          "14",
+          "14",
+          "-install_name",
+          "/usr/lib/handlers.dylib",
+          "-undefined",
+          "dynamic_lookup",
+          "-o",
+          "/tmp/bald-macho-personality-perf/base/null-ordinary/handlers.dylib",
+          "/tmp/bald-macho-personality-perf/ordinary/edit.o"
+        ],
+        "cand": [
+          "/tmp/bald-macho-personality-perf/cand/bald",
+          "--incremental",
+          "--no-fork",
+          "--stats",
+          "-dylib",
+          "-arch",
+          "arm64",
+          "-platform_version",
+          "macos",
+          "14",
+          "14",
+          "-install_name",
+          "/usr/lib/handlers.dylib",
+          "-undefined",
+          "dynamic_lookup",
+          "-o",
+          "/tmp/bald-macho-personality-perf/cand/null-ordinary/handlers.dylib",
+          "/tmp/bald-macho-personality-perf/ordinary/edit.o"
+        ]
+      },
+      "mode": "null",
+      "kind": "ordinary",
+      "instructions": {
+        "base": [
+          1120133,
+          1119873,
+          1120050
+        ],
+        "cand": [
+          1118075,
+          1118031,
+          1118115
+        ]
+      },
+      "instruction_delta_percent": -0.17633141377617623,
+      "candidate_over_baseline_95ci": [
+        0.9981206802324848,
+        0.9939075984586289,
+        1.0023516208677286
+      ],
+      "noninferiority_p_1_percent": 2.2474141221502307e-08
+    },
+    "patch-ordinary": {
+      "argv": {
+        "base": [
+          "/tmp/bald-macho-personality-perf/base/bald",
+          "--incremental",
+          "--no-fork",
+          "--stats",
+          "-dylib",
+          "-arch",
+          "arm64",
+          "-platform_version",
+          "macos",
+          "14",
+          "14",
+          "-install_name",
+          "/usr/lib/handlers.dylib",
+          "-undefined",
+          "dynamic_lookup",
+          "-o",
+          "/tmp/bald-macho-personality-perf/base/patch-ordinary/handlers.dylib",
+          "/tmp/bald-macho-personality-perf/ordinary/edit.o"
+        ],
+        "cand": [
+          "/tmp/bald-macho-personality-perf/cand/bald",
+          "--incremental",
+          "--no-fork",
+          "--stats",
+          "-dylib",
+          "-arch",
+          "arm64",
+          "-platform_version",
+          "macos",
+          "14",
+          "14",
+          "-install_name",
+          "/usr/lib/handlers.dylib",
+          "-undefined",
+          "dynamic_lookup",
+          "-o",
+          "/tmp/bald-macho-personality-perf/cand/patch-ordinary/handlers.dylib",
+          "/tmp/bald-macho-personality-perf/ordinary/edit.o"
+        ]
+      },
+      "mode": "patch",
+      "kind": "ordinary",
+      "instructions": {
+        "base": [
+          3298860,
+          3298382,
+          3294969
+        ],
+        "cand": [
+          3300628,
+          3298643,
+          3294823
+        ]
+      },
+      "instruction_delta_percent": 0.007912970662582453,
+      "candidate_over_baseline_95ci": [
+        0.9983895091808445,
+        0.9952872912112338,
+        1.001501396475499
+      ],
+      "noninferiority_p_1_percent": 2.0503145739131406e-13
+    },
+    "patch-external": {
+      "argv": {
+        "base": [
+          "/tmp/bald-macho-personality-perf/base/bald",
+          "--incremental",
+          "--no-fork",
+          "--stats",
+          "-dylib",
+          "-arch",
+          "arm64",
+          "-platform_version",
+          "macos",
+          "14",
+          "14",
+          "-install_name",
+          "/usr/lib/handlers.dylib",
+          "-undefined",
+          "dynamic_lookup",
+          "-o",
+          "/tmp/bald-macho-personality-perf/base/patch-external/handlers.dylib",
+          "/tmp/bald-macho-personality-perf/external/edit.o"
+        ],
+        "cand": [
+          "/tmp/bald-macho-personality-perf/cand/bald",
+          "--incremental",
+          "--no-fork",
+          "--stats",
+          "-dylib",
+          "-arch",
+          "arm64",
+          "-platform_version",
+          "macos",
+          "14",
+          "14",
+          "-install_name",
+          "/usr/lib/handlers.dylib",
+          "-undefined",
+          "dynamic_lookup",
+          "-o",
+          "/tmp/bald-macho-personality-perf/cand/patch-external/handlers.dylib",
+          "/tmp/bald-macho-personality-perf/external/edit.o"
+        ]
+      },
+      "mode": "patch",
+      "kind": "external",
+      "instructions": {
+        "base": [
+          3392449,
+          3396244,
+          3392756
+        ],
+        "cand": [
+          3390330,
+          3384744,
+          3390573
+        ]
+      },
+      "instruction_delta_percent": -0.0715052895050472,
+      "candidate_over_baseline_95ci": [
+        0.9988811967028681,
+        0.9957006788661807,
+        1.002071873911668
+      ],
+      "noninferiority_p_1_percent": 6.0392592769364264e-12
+    },
+    "patch-local": {
+      "argv": {
+        "base": [
+          "/tmp/bald-macho-personality-perf/base/bald",
+          "--incremental",
+          "--no-fork",
+          "--stats",
+          "-dylib",
+          "-arch",
+          "arm64",
+          "-platform_version",
+          "macos",
+          "14",
+          "14",
+          "-install_name",
+          "/usr/lib/handlers.dylib",
+          "-undefined",
+          "dynamic_lookup",
+          "-o",
+          "/tmp/bald-macho-personality-perf/base/patch-local/handlers.dylib",
+          "/tmp/bald-macho-personality-perf/local/edit.o"
+        ],
+        "cand": [
+          "/tmp/bald-macho-personality-perf/cand/bald",
+          "--incremental",
+          "--no-fork",
+          "--stats",
+          "-dylib",
+          "-arch",
+          "arm64",
+          "-platform_version",
+          "macos",
+          "14",
+          "14",
+          "-install_name",
+          "/usr/lib/handlers.dylib",
+          "-undefined",
+          "dynamic_lookup",
+          "-o",
+          "/tmp/bald-macho-personality-perf/cand/patch-local/handlers.dylib",
+          "/tmp/bald-macho-personality-perf/local/edit.o"
+        ]
+      },
+      "mode": "patch",
+      "kind": "local",
+      "instructions": {
+        "base": [
+          3668030,
+          3666088,
+          3666287
+        ],
+        "cand": [
+          3394651,
+          3396694,
+          3396341
+        ]
+      },
+      "instruction_delta_percent": -7.3629260338865965,
+      "candidate_over_baseline_95ci": [
+        0.9986302322102205,
+        0.9960362772409035,
+        1.0012309425583692
+      ],
+      "noninferiority_p_1_percent": 1.0989830310959087e-17
+    },
+    "patch-local-many": {
+      "argv": {
+        "base": [
+          "/tmp/bald-macho-personality-perf/base/bald",
+          "--incremental",
+          "--no-fork",
+          "--stats",
+          "-dylib",
+          "-arch",
+          "arm64",
+          "-platform_version",
+          "macos",
+          "14",
+          "14",
+          "-install_name",
+          "/usr/lib/handlers.dylib",
+          "-undefined",
+          "dynamic_lookup",
+          "-o",
+          "/tmp/bald-macho-personality-perf/base/patch-local-many/handlers.dylib",
+          "/tmp/bald-macho-personality-perf/local-many/edit.o"
+        ],
+        "cand": [
+          "/tmp/bald-macho-personality-perf/cand/bald",
+          "--incremental",
+          "--no-fork",
+          "--stats",
+          "-dylib",
+          "-arch",
+          "arm64",
+          "-platform_version",
+          "macos",
+          "14",
+          "14",
+          "-install_name",
+          "/usr/lib/handlers.dylib",
+          "-undefined",
+          "dynamic_lookup",
+          "-o",
+          "/tmp/bald-macho-personality-perf/cand/patch-local-many/handlers.dylib",
+          "/tmp/bald-macho-personality-perf/local-many/edit.o"
+        ]
+      },
+      "mode": "patch",
+      "kind": "local-many",
+      "instructions": {
+        "base": [
+          17184117,
+          17191511,
+          17190136
+        ],
+        "cand": [
+          16954439,
+          16956695,
+          16956324
+        ]
+      },
+      "instruction_delta_percent": -1.3601521244509085,
+      "candidate_over_baseline_95ci": [
+        0.9943506763796753,
+        0.9918826014436823,
+        0.9968248925604899
+      ],
+      "noninferiority_p_1_percent": 2.310903738842351e-34
+    }
+  },
+  "noninferiority": {
+    "cleared": [
+      "cold-ordinary",
+      "null-ordinary",
+      "patch-ordinary",
+      "patch-external",
+      "patch-local",
+      "patch-local-many"
+    ],
+    "inconclusive": []
+  },
+  "load_end": [
+    1.23828125,
+    1.82080078125,
+    1.81982421875
+  ],
+  "raw_data": {
+    "path": "measurements.raw.json.gz",
+    "sha256": "a16ef885b0c2284b17ccc18d01e4a404034a0bd6d71e65ff7ce2acd4a91e6e2c"
+  }
+}

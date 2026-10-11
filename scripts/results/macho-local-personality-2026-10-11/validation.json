@@ -1,0 +1,52 @@
+{
+  "measured_fix_commit": "126e78d93555af4136c9ee7bb0921387c09cf900",
+  "tested_post_merge_revision": "acfd14c236e6e4d12061bba6c25d72f7ecf3bede",
+  "selected_macho_test_suites": {
+    "macho_core": 27,
+    "macho_debug_symbols": 10,
+    "macho_fast_relink": 44
+  },
+  "platform_limit": "Native Mach-O runtime and SDK-dependent tests unavailable on Linux; the new regression and LLD structural oracle execute here.",
+  "lint": "cargo clippy --locked -p bald-macho-incr-tables --all-targets -p bald --test macho_fast_relink -- -D warnings",
+  "guards": [
+    "cargo fmt --all -- --check",
+    "scripts/check-crate-size.py",
+    "scripts/check-wildcard-imports.py",
+    "scripts/check-git-size.py",
+    "git diff --check"
+  ],
+  "first_party_crates": 611,
+  "changed_crate_src_lines": 882,
+  "elf_incremental": {
+    "seed": 2026101101,
+    "generated_cases": 235,
+    "relinks": 1321,
+    "patches": 596,
+    "null": 55,
+    "full": 670,
+    "verdict": "byte-identical to scratch links; runtime checks passed"
+  },
+  "elf_unwind": {
+    "seed": 2026101101,
+    "generated_cases": 331,
+    "images": 2317,
+    "verdict": "runtime oracles passed"
+  },
+  "archive": {
+    "path": "validation.tar.gz",
+    "sha256": "fd349249103be7f409985109fe52464d44f08879e97df3f54064213d8ceca49d",
+    "members": [
+      "baseline-regression.log",
+      "candidate-regression.log",
+      "post-merge-macho-tests.log",
+      "clippy.log",
+      "elf-incremental.log",
+      "elf-unwind.log",
+      "lld-unwind.txt",
+      "lld-check.json",
+      "performance.log",
+      "baseline-build.log",
+      "candidate-build.log"
+    ]
+  }
+}

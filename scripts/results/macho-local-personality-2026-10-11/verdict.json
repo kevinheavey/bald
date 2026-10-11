@@ -1,0 +1,11 @@
+{
+  "bug": "Incremental Mach-O links omitted personality indices when compact-unwind personalities were named by input section rather than external-symbol relocations.",
+  "fix_commit": "126e78d93555af4136c9ee7bb0921387c09cf900",
+  "fix": "Resolve section-based personality pointers with the full-link symbol resolver. Deduplicate local pointers per edited object so each distinct pointer scans the symbol table once; keep the direct external-symbol path.",
+  "regression": "Final test fails on the original binary (personality mask zero) and passes on the fixed binary. Covers two shared-personality handlers, growth and shrink edits, subsequent null links, classic and chained fixups.",
+  "oracle": "256 patched handler encodings match both a fresh Bald link and LLVM ld64.lld, masking layout-dependent FDE offsets.",
+  "performance": "All six fixed-count 3000-pair comparisons clear a 1% latency margin with Holm correction at suite alpha 0.025. No pooled follow-ups or early stopping. Ordinary instruction deltas range from -0.176% to +0.008%; the 256-handler case is 0.565% faster with 95% ratio CI [0.991883, 0.996825].",
+  "limits": "Local Linux arm64 Mach-O cross-link measurements; native macOS execution unavailable. Original baseline produces incorrect local-personality unwind indices, so these outputs are checked against fresh-link/LLD oracles rather than requiring equality with baseline.",
+  "merged_main": "f83d56c3731c1861f9702f83ab5a95df2743b48a",
+  "merged_fix_source": "The subsequently merged main commit changes only linker-script code and ELF tests; the measured Mach-O fix commit is preserved."
+}
