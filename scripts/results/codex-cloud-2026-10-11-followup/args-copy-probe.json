@@ -1,0 +1,27 @@
+[
+  {
+    "arguments": 0,
+    "allocations": 2,
+    "bytes": 74
+  },
+  {
+    "arguments": 9,
+    "allocations": 11,
+    "bytes": 497
+  },
+  {
+    "arguments": 61,
+    "allocations": 63,
+    "bytes": 2992
+  },
+  {
+    "arguments": 2000,
+    "allocations": 2002,
+    "bytes": 98964
+  },
+  {
+    "arguments": 19000,
+    "allocations": 19002,
+    "bytes": 957964
+  }
+]
