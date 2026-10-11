@@ -1,0 +1,8 @@
+{
+  "suite.json.inputs.gz": {
+    "local": "/Users/kevinheavey/Projects/bald-benchmark-artifacts/2026-10-11-scaleway-arm/mold-readme/suite.json.inputs.gz",
+    "remote": "/home/user/bald-mold-readme-run/suite.json.inputs.gz",
+    "bytes": 25001524,
+    "sha256": "acd2041d513a7aef2fec6a85619e58225a93dbbec8222bf54684fbfd9a3afab7"
+  }
+}
