@@ -1,0 +1,59 @@
+{
+  "date": "2026-10-11",
+  "host": "Scaleway STANDARD2-A32C-128G, nl-ams-1",
+  "architecture": "aarch64",
+  "kernel": "6.8.0-142-generic",
+  "kernel_page_size": 4096,
+  "rust": "1.99.0",
+  "command": "CARGO_TARGET_DIR=/home/user/bald/target-tests cargo test -p bald --test elf_shared relro -- --nocapture --test-threads=1",
+  "tests_passed": 3,
+  "tests_failed": 0,
+  "tests_skipped": 0,
+  "matrix_cases_passed": 168,
+  "boundary_matrix": {
+    "cases": 144,
+    "elf_alignment_bytes": [4096, 16384, 65536],
+    "protected_section_sizes": ["page - 1", "page", "page + 1"],
+    "protected_section_alignment": "page",
+    "trailing_storage": ["none", "data", "bss", "tls"],
+    "gc_sections": [false, true],
+    "layouts": ["builtin", "native GNU ld default shared-library script"],
+    "binding": "now",
+    "note": "Boundary sizes describe the protected data section, not necessarily the entire RELRO segment. Without GC, an unreferenced writable section remains to exercise a masking layout."
+  },
+  "binding_matrix": {
+    "cases": 24,
+    "elf_alignment_bytes": [4096, 16384, 65536],
+    "binding": ["lazy", "now"],
+    "relro": [false, true],
+    "layouts": ["builtin", "native GNU ld default shared-library script"]
+  },
+  "checks": [
+    "Kernel-rounded RELRO protection range is contained in a LOAD mapping",
+    "LOAD filesz does not exceed memsz and address/offset alignment is congruent",
+    "dlopen succeeds and exported protected bytes have expected values",
+    "Protected section first/last bytes are read-only under RELRO, writable under norelro",
+    "Exported data, BSS and TLS are writable with correct initialization",
+    "External hook PLT relocation slot has expected permissions before and after calls",
+    "Lazy external hook resolves on first call and works on subsequent call",
+    "dlclose succeeds"
+  ],
+  "negative_control": {
+    "binary": "/root/bald-before-relro",
+    "test": "relro_matrix::relro_boundaries_and_permissions",
+    "result": "failed as expected: RELRO range exceeds the kernel-rounded LOAD mapping",
+    "log": "bald-relro-matrix-before.log.gz",
+    "note": "Run before the final prerequisite-helper refactor; the matrix checks are identical."
+  },
+  "clippy": "Passed on ARM Linux and local macOS: cargo clippy -p bald --test elf_shared -- -D warnings",
+  "local_checks": ["format", "diff whitespace", "crate size", "wildcard imports", "workflow YAML syntax"],
+  "ci": {
+    "workflow": ".github/workflows/relro-runtime.yml",
+    "runners": ["ubuntu-24.04", "ubuntu-24.04-arm"],
+    "triggers": ["relevant pull requests", "relevant pushes to main", "manual dispatch"],
+    "status": "Prepared locally; not pushed or run on GitHub",
+    "gate": "Missing Linux tools fail; required test names are checked and reported skips fail"
+  },
+  "additional_bald_bugs_found": 0,
+  "remaining_environment_coverage": ["Native 16 KiB and 64 KiB kernels", "Native x86 execution of the new matrix pending CI"]
+}

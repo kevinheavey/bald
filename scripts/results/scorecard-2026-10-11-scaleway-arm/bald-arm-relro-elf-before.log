@@ -1,0 +1,28 @@
+
+Elf file type is DYN (Shared object file)
+Entry point 0x0
+There are 9 program headers, starting at offset 64
+
+Program Headers:
+  Type           Offset   VirtAddr           PhysAddr           FileSiz  MemSiz   Flg Align
+  PHDR           0x000040 0x0000000000000040 0x0000000000000040 0x0001f8 0x0001f8 R   0x8
+  LOAD           0x000000 0x0000000000000000 0x0000000000000000 0x007a50 0x007a50 R   0x10000
+  LOAD           0x010000 0x0000000000010000 0x0000000000010000 0x00386c 0x00386c R E 0x10000
+  LOAD           0x020000 0x0000000000020000 0x0000000000020000 0x002c10 0x002c10 R   0x10000
+  LOAD           0x030000 0x0000000000030000 0x0000000000030000 0x000dc8 0x000dc8 RW  0x10000
+  GNU_RELRO      0x030000 0x0000000000030000 0x0000000000030000 0x010000 0x010000 R   0x1
+  DYNAMIC        0x030000 0x0000000000030000 0x0000000000030000 0x000130 0x000130 RW  0x8
+  GNU_EH_FRAME   0x021f7c 0x0000000000021f7c 0x0000000000021f7c 0x000c94 0x000c94 R   0x4
+  GNU_STACK      0x000000 0x0000000000000000 0x0000000000000000 0x000000 0x000000 RW  0
+
+ Section to Segment mapping:
+  Segment Sections...
+   00     
+   01     .gnu.hash .hash .dynsym .dynstr .rela.plt 
+   02     .plt .text 
+   03     .eh_frame .eh_frame_hdr 
+   04     .dynamic .got.plt 
+   05     .dynamic .got.plt 
+   06     .dynamic 
+   07     .eh_frame_hdr 
+   08     
