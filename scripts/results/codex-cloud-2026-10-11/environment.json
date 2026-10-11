@@ -1,0 +1,34 @@
+{
+  "name_proposal": "bald-cloud-bench",
+  "published": false,
+  "repository": "kevinheavey/bald",
+  "revision": "1edb4ecf892d3f6cea58619a83daf8bfdc8ab2ac",
+  "toolchains": {
+    "bald_rust": "1.99.0",
+    "mold_rust": "1.99.0",
+    "wild_rust": "1.98.0",
+    "llvm": "22.1.8",
+    "uv": "0.12.8",
+    "python": "3.13.15"
+  },
+  "environment_script": "/workspace/tooling/bald-env.sh",
+  "reference_sources": "/workspace/reference",
+  "generated_corpus": "/workspace/reference/bench",
+  "ripgrep_captures": [
+    "/workspace/bench-cloud/captures-debug",
+    "/workspace/bench-cloud/captures-release"
+  ],
+  "preparation_script": "/workspace/bench-cloud/prepare.sh",
+  "runner": "/workspace/bench-cloud/run.py",
+  "cpu_quota_cores": 4,
+  "benchmark_affinity": [
+    0,
+    1,
+    2,
+    3
+  ],
+  "memory_limit_bytes": 17179869184,
+  "measured_input_bytes": 351210467,
+  "full_large_cpp_corpus_included": false,
+  "validation": "Builds successful; every measured link output verified; opened inputs traced and unchanged after run"
+}
