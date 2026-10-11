@@ -18,7 +18,12 @@
     "seconds_each": 120,
     "binary": "e555f4b9613fd0fa142c4408aeff718d4a656f102620b3a485087979d196171d"
   },
-  "archive_sha256": "eceb02650759497a227fd9cd26b6862e6ec40f5e2dfbb8dbb5958c14527b86db",
-  "archive_entries": 382,
-  "archived_callgrind_profiles": "Last of three repetitions for each arm; all three totals are in measurements.json."
+  "archive_sha256": "41fc8fc08d697cba6650c6bf7e3ddd48b9e493ad8258f3486c39197595e30f02",
+  "archive_entries": 386,
+  "archived_callgrind_profiles": "Last of three repetitions for each arm; all three totals are in measurements.json.",
+  "merged_revision": "ddb137c232bc343dca3c4900f0ada16b08f703e3",
+  "merged_reported_integration_tests": 81,
+  "merged_byte_checks": 62,
+  "merged_clippy": "pass",
+  "merge_retimed": false
 }

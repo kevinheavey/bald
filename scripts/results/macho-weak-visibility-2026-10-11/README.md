@@ -78,3 +78,12 @@ CARGO_TARGET_DIR=/tmp/bald-tests cargo test -p bald --test macho_relocatable --t
 These are local Linux arm64 Mach-O cross-link measurements. Native macOS
 execution was unavailable; the results do not establish latency for every
 host or workload. Staged visibility checks ran for both architectures.
+
+Main advanced to `059f9322` with an ARM build-ID hashing acceleration before
+the evidence push. Merge `ddb137c232bc343dca3c4900f0ada16b08f703e3` changes
+no Mach-O source relative to the measured fix. The ARM implementation is
+compiled out on this x86_64 host. Its canonical release passes all 81 selected
+integration checks and affected-crate clippy. `check-merged.py` confirms exact
+byte equality for all 56 candidate partial/final pairs and six benchmark
+outputs; see `merged-validation.json`. Timings remain attributed to
+`d5fec9f1`; the merged update was not retimed.

@@ -1,0 +1,480 @@
+{
+  "merged_revision": "ddb137c232bc343dca3c4900f0ada16b08f703e3",
+  "merged_binary_sha256": "ace964517802c0037bc90312d2c8e275702afb0d179bdf599f0c8e4e68b52587",
+  "measured_fix_revision": "d5fec9f18254ac7abc4b31b02359c07f40f86689",
+  "scope": "Correctness and exact byte equality after merging the ARM build-ID hashing update. Timings remain attributed to the measured fix; merged code was not retimed.",
+  "checks": [
+    {
+      "arch": "arm64",
+      "case": 0,
+      "reverse": false,
+      "stage": 1,
+      "partial_identical": true,
+      "final_identical": true
+    },
+    {
+      "arch": "arm64",
+      "case": 0,
+      "reverse": false,
+      "stage": 2,
+      "partial_identical": true,
+      "final_identical": true
+    },
+    {
+      "arch": "arm64",
+      "case": 0,
+      "reverse": true,
+      "stage": 1,
+      "partial_identical": true,
+      "final_identical": true
+    },
+    {
+      "arch": "arm64",
+      "case": 0,
+      "reverse": true,
+      "stage": 2,
+      "partial_identical": true,
+      "final_identical": true
+    },
+    {
+      "arch": "arm64",
+      "case": 1,
+      "reverse": false,
+      "stage": 1,
+      "partial_identical": true,
+      "final_identical": true
+    },
+    {
+      "arch": "arm64",
+      "case": 1,
+      "reverse": false,
+      "stage": 2,
+      "partial_identical": true,
+      "final_identical": true
+    },
+    {
+      "arch": "arm64",
+      "case": 1,
+      "reverse": true,
+      "stage": 1,
+      "partial_identical": true,
+      "final_identical": true
+    },
+    {
+      "arch": "arm64",
+      "case": 1,
+      "reverse": true,
+      "stage": 2,
+      "partial_identical": true,
+      "final_identical": true
+    },
+    {
+      "arch": "arm64",
+      "case": 2,
+      "reverse": false,
+      "stage": 1,
+      "partial_identical": true,
+      "final_identical": true
+    },
+    {
+      "arch": "arm64",
+      "case": 2,
+      "reverse": false,
+      "stage": 2,
+      "partial_identical": true,
+      "final_identical": true
+    },
+    {
+      "arch": "arm64",
+      "case": 2,
+      "reverse": true,
+      "stage": 1,
+      "partial_identical": true,
+      "final_identical": true
+    },
+    {
+      "arch": "arm64",
+      "case": 2,
+      "reverse": true,
+      "stage": 2,
+      "partial_identical": true,
+      "final_identical": true
+    },
+    {
+      "arch": "arm64",
+      "case": 3,
+      "reverse": false,
+      "stage": 1,
+      "partial_identical": true,
+      "final_identical": true
+    },
+    {
+      "arch": "arm64",
+      "case": 3,
+      "reverse": false,
+      "stage": 2,
+      "partial_identical": true,
+      "final_identical": true
+    },
+    {
+      "arch": "arm64",
+      "case": 3,
+      "reverse": true,
+      "stage": 1,
+      "partial_identical": true,
+      "final_identical": true
+    },
+    {
+      "arch": "arm64",
+      "case": 3,
+      "reverse": true,
+      "stage": 2,
+      "partial_identical": true,
+      "final_identical": true
+    },
+    {
+      "arch": "arm64",
+      "case": 4,
+      "reverse": false,
+      "stage": 1,
+      "partial_identical": true,
+      "final_identical": true
+    },
+    {
+      "arch": "arm64",
+      "case": 4,
+      "reverse": false,
+      "stage": 2,
+      "partial_identical": true,
+      "final_identical": true
+    },
+    {
+      "arch": "arm64",
+      "case": 4,
+      "reverse": true,
+      "stage": 1,
+      "partial_identical": true,
+      "final_identical": true
+    },
+    {
+      "arch": "arm64",
+      "case": 4,
+      "reverse": true,
+      "stage": 2,
+      "partial_identical": true,
+      "final_identical": true
+    },
+    {
+      "arch": "arm64",
+      "case": 5,
+      "reverse": false,
+      "stage": 1,
+      "partial_identical": true,
+      "final_identical": true
+    },
+    {
+      "arch": "arm64",
+      "case": 5,
+      "reverse": false,
+      "stage": 2,
+      "partial_identical": true,
+      "final_identical": true
+    },
+    {
+      "arch": "arm64",
+      "case": 5,
+      "reverse": true,
+      "stage": 1,
+      "partial_identical": true,
+      "final_identical": true
+    },
+    {
+      "arch": "arm64",
+      "case": 5,
+      "reverse": true,
+      "stage": 2,
+      "partial_identical": true,
+      "final_identical": true
+    },
+    {
+      "arch": "arm64",
+      "case": 6,
+      "reverse": false,
+      "stage": 1,
+      "partial_identical": true,
+      "final_identical": true
+    },
+    {
+      "arch": "arm64",
+      "case": 6,
+      "reverse": false,
+      "stage": 2,
+      "partial_identical": true,
+      "final_identical": true
+    },
+    {
+      "arch": "arm64",
+      "case": 6,
+      "reverse": true,
+      "stage": 1,
+      "partial_identical": true,
+      "final_identical": true
+    },
+    {
+      "arch": "arm64",
+      "case": 6,
+      "reverse": true,
+      "stage": 2,
+      "partial_identical": true,
+      "final_identical": true
+    },
+    {
+      "arch": "x86_64",
+      "case": 0,
+      "reverse": false,
+      "stage": 1,
+      "partial_identical": true,
+      "final_identical": true
+    },
+    {
+      "arch": "x86_64",
+      "case": 0,
+      "reverse": false,
+      "stage": 2,
+      "partial_identical": true,
+      "final_identical": true
+    },
+    {
+      "arch": "x86_64",
+      "case": 0,
+      "reverse": true,
+      "stage": 1,
+      "partial_identical": true,
+      "final_identical": true
+    },
+    {
+      "arch": "x86_64",
+      "case": 0,
+      "reverse": true,
+      "stage": 2,
+      "partial_identical": true,
+      "final_identical": true
+    },
+    {
+      "arch": "x86_64",
+      "case": 1,
+      "reverse": false,
+      "stage": 1,
+      "partial_identical": true,
+      "final_identical": true
+    },
+    {
+      "arch": "x86_64",
+      "case": 1,
+      "reverse": false,
+      "stage": 2,
+      "partial_identical": true,
+      "final_identical": true
+    },
+    {
+      "arch": "x86_64",
+      "case": 1,
+      "reverse": true,
+      "stage": 1,
+      "partial_identical": true,
+      "final_identical": true
+    },
+    {
+      "arch": "x86_64",
+      "case": 1,
+      "reverse": true,
+      "stage": 2,
+      "partial_identical": true,
+      "final_identical": true
+    },
+    {
+      "arch": "x86_64",
+      "case": 2,
+      "reverse": false,
+      "stage": 1,
+      "partial_identical": true,
+      "final_identical": true
+    },
+    {
+      "arch": "x86_64",
+      "case": 2,
+      "reverse": false,
+      "stage": 2,
+      "partial_identical": true,
+      "final_identical": true
+    },
+    {
+      "arch": "x86_64",
+      "case": 2,
+      "reverse": true,
+      "stage": 1,
+      "partial_identical": true,
+      "final_identical": true
+    },
+    {
+      "arch": "x86_64",
+      "case": 2,
+      "reverse": true,
+      "stage": 2,
+      "partial_identical": true,
+      "final_identical": true
+    },
+    {
+      "arch": "x86_64",
+      "case": 3,
+      "reverse": false,
+      "stage": 1,
+      "partial_identical": true,
+      "final_identical": true
+    },
+    {
+      "arch": "x86_64",
+      "case": 3,
+      "reverse": false,
+      "stage": 2,
+      "partial_identical": true,
+      "final_identical": true
+    },
+    {
+      "arch": "x86_64",
+      "case": 3,
+      "reverse": true,
+      "stage": 1,
+      "partial_identical": true,
+      "final_identical": true
+    },
+    {
+      "arch": "x86_64",
+      "case": 3,
+      "reverse": true,
+      "stage": 2,
+      "partial_identical": true,
+      "final_identical": true
+    },
+    {
+      "arch": "x86_64",
+      "case": 4,
+      "reverse": false,
+      "stage": 1,
+      "partial_identical": true,
+      "final_identical": true
+    },
+    {
+      "arch": "x86_64",
+      "case": 4,
+      "reverse": false,
+      "stage": 2,
+      "partial_identical": true,
+      "final_identical": true
+    },
+    {
+      "arch": "x86_64",
+      "case": 4,
+      "reverse": true,
+      "stage": 1,
+      "partial_identical": true,
+      "final_identical": true
+    },
+    {
+      "arch": "x86_64",
+      "case": 4,
+      "reverse": true,
+      "stage": 2,
+      "partial_identical": true,
+      "final_identical": true
+    },
+    {
+      "arch": "x86_64",
+      "case": 5,
+      "reverse": false,
+      "stage": 1,
+      "partial_identical": true,
+      "final_identical": true
+    },
+    {
+      "arch": "x86_64",
+      "case": 5,
+      "reverse": false,
+      "stage": 2,
+      "partial_identical": true,
+      "final_identical": true
+    },
+    {
+      "arch": "x86_64",
+      "case": 5,
+      "reverse": true,
+      "stage": 1,
+      "partial_identical": true,
+      "final_identical": true
+    },
+    {
+      "arch": "x86_64",
+      "case": 5,
+      "reverse": true,
+      "stage": 2,
+      "partial_identical": true,
+      "final_identical": true
+    },
+    {
+      "arch": "x86_64",
+      "case": 6,
+      "reverse": false,
+      "stage": 1,
+      "partial_identical": true,
+      "final_identical": true
+    },
+    {
+      "arch": "x86_64",
+      "case": 6,
+      "reverse": false,
+      "stage": 2,
+      "partial_identical": true,
+      "final_identical": true
+    },
+    {
+      "arch": "x86_64",
+      "case": 6,
+      "reverse": true,
+      "stage": 1,
+      "partial_identical": true,
+      "final_identical": true
+    },
+    {
+      "arch": "x86_64",
+      "case": 6,
+      "reverse": true,
+      "stage": 2,
+      "partial_identical": true,
+      "final_identical": true
+    },
+    {
+      "benchmark": "ordinary-final",
+      "output_identical": true
+    },
+    {
+      "benchmark": "ordinary-partial",
+      "output_identical": true
+    },
+    {
+      "benchmark": "public-weak-1",
+      "output_identical": true
+    },
+    {
+      "benchmark": "public-weak-256",
+      "output_identical": true
+    },
+    {
+      "benchmark": "public-weak-4096",
+      "output_identical": true
+    },
+    {
+      "benchmark": "mixed-64-public-first",
+      "output_identical": true
+    }
+  ]
+}
