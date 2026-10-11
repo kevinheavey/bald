@@ -1,0 +1,15 @@
+{
+  "schema": "bald.benchmark-external-artifacts.v1",
+  "artifacts": [
+    {
+      "path": "/Users/kevinheavey/Projects/bald-benchmark-artifacts/2026-10-11-scaleway-arm/bald-arm-large-cpp.json.inputs.gz",
+      "bytes": 10889034,
+      "sha256": "eeed2bc21b00111962b3e8a0d0159965636b8cbde0aaaeacfd4c3ff85512cab1"
+    },
+    {
+      "path": "/Users/kevinheavey/Projects/bald-benchmark-artifacts/2026-10-11-scaleway-arm/bald-arm-large-cpp-with-wild.json.inputs.gz",
+      "bytes": 5444958,
+      "sha256": "224bbc29a7a720369f3090030b58ef6f17d2ca05cd05aac3f3cb7a3dfcd8f293"
+    }
+  ]
+}

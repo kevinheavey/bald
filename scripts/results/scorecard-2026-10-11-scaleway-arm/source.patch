@@ -1,0 +1,226 @@
+diff --git a/crates/bald-layout-builtin-segments/src/lib.rs b/crates/bald-layout-builtin-segments/src/lib.rs
+index a9eb2828..c477d13a 100644
+--- a/crates/bald-layout-builtin-segments/src/lib.rs
++++ b/crates/bald-layout-builtin-segments/src/lib.rs
+@@ -303,6 +303,13 @@ pub fn layout(inputs: BuiltinLayout<'_, '_>) -> Result<()> {
+                     *relro_end = *vaddr;
+                 }
+             }
++            // A terminal RELRO run still protects a whole page. Map its
++            // padding even without a following writable section: otherwise
++            // a 4 KiB kernel cannot mprotect a 64 KiB RELRO range whose LOAD
++            // ends in its first page (notably aarch64 shared libraries).
++            if prev_relro {
++                *vaddr = align_up(*vaddr, page);
++            }
+             seg.filesz = *off - seg_off;
+             seg.memsz = *vaddr - seg_vaddr;
+             if detached {
+diff --git a/crates/bald/tests/elf/shared/mod.rs b/crates/bald/tests/elf/shared/mod.rs
+index b8979dfa..6dc26d0c 100644
+--- a/crates/bald/tests/elf/shared/mod.rs
++++ b/crates/bald/tests/elf/shared/mod.rs
+@@ -38,6 +38,7 @@ mod parallel_symbols;
+ mod plugin_lto;
+ mod provider_audit;
+ mod relocatable;
++mod relro;
+ mod script_symbols;
+ mod size_got32;
+ mod symbol_policy;
+diff --git a/scripts/bench-scorecard.py b/scripts/bench-scorecard.py
+index 155cba6f..67430585 100755
+--- a/scripts/bench-scorecard.py
++++ b/scripts/bench-scorecard.py
+@@ -165,7 +165,7 @@ def expected(path: Path) -> int:
+ 
+ 
+ def workload_matrix() -> list[Workload]:
+-    musl = Path("/usr/lib/x86_64-linux-musl")
++    musl = Path(f"/usr/lib/{platform.machine()}-linux-musl")
+     w1 = objects(BENCH / "w1", "s*.o") + (str(BENCH / "w1" / "main.o"),)
+     w5 = (str(BENCH / "cpp-dbg" / "start.cpp.o"),) + objects(BENCH / "cpp-dbg", "tu*.cpp.o")
+     w7 = ((str(BENCH / "fs" / "start.cpp.o"),)
+diff --git a/scripts/bench-setup.sh b/scripts/bench-setup.sh
+index ea284a66..839e6541 100755
+--- a/scripts/bench-setup.sh
++++ b/scripts/bench-setup.sh
+@@ -53,7 +53,13 @@ EOF
+ extern int step0(int);
+ void _start(void) {
+     long code = step0(1) & 63;
++#if defined(__aarch64__)
++    register long status __asm__("x0") = code;
++    register long syscall_number __asm__("x8") = 93;
++    __asm__ volatile("svc 0" : : "r"(status), "r"(syscall_number) : "memory");
++#else
+     __asm__ volatile("mov $60, %%rax; mov %0, %%rdi; syscall" :: "r"(code) : "rax", "rdi");
++#endif
+     __builtin_unreachable();
+ }
+ EOF
+@@ -83,7 +89,13 @@ for MID in 9 61 201; do
+ extern int step0(int);
+ void _start(void) {
+     long code = step0(1) & 63;
++#if defined(__aarch64__)
++    register long status __asm__("x0") = code;
++    register long syscall_number __asm__("x8") = 93;
++    __asm__ volatile("svc 0" : : "r"(status), "r"(syscall_number) : "memory");
++#else
+     __asm__ volatile("mov $60, %%rax; mov %0, %%rdi; syscall" :: "r"(code) : "rax", "rdi");
++#endif
+     __builtin_unreachable();
+ }
+ EOF
+@@ -116,7 +128,14 @@ for label, count in (("01", n // 100), ("25", n // 4), ("100", n)):
+     lines += ["void _start(void) {", "  int result = 0;"]
+     lines += [f"  result += archive_member_{i:04d}();" for i in selected]
+     lines += [
+-        '  __asm__ volatile("mov $60, %%rax; mov %0, %%rdi; syscall" :: "r"((long)(result & 63)) : "rax", "rdi");',
++        "  long code = result & 63;",
++        '#if defined(__aarch64__)',
++        '    register long status __asm__("x0") = code;',
++        '    register long syscall_number __asm__("x8") = 93;',
++        '    __asm__ volatile("svc 0" : : "r"(status), "r"(syscall_number) : "memory");',
++        '#else',
++        '    __asm__ volatile("mov $60, %%rax; mov %0, %%rdi; syscall" :: "r"(code) : "rax", "rdi");',
++        '#endif',
+         "  __builtin_unreachable();",
+         "}",
+     ]
+@@ -144,20 +163,21 @@ if [ ! -f "$CUSTOM_SECTION_DIR/custom-sections.o" ] \
+    || [ "$(cat "$CUSTOM_SECTION_DIR/count" 2>/dev/null || true)" != "$CUSTOM_SECTION_COUNT" ]; then
+     log "CSEC: generating $CUSTOM_SECTION_COUNT distinct allocated sections"
+     uv run --managed-python --no-project python - "$CUSTOM_SECTION_DIR" "$CUSTOM_SECTION_COUNT" <<'PYEOF'
+-import os, sys
++import os, platform, sys
+ 
+ directory, count = sys.argv[1], int(sys.argv[2])
+ lines = [
+     ".global _start",
+     ".text",
+     "_start:",
+-    "    mov $60, %rax",
+-    "    mov $23, %rdi",
+-    "    syscall",
+ ]
++if platform.machine() == "aarch64":
++    lines += ["    mov x8, #93", "    mov x0, #23", "    svc #0"]
++else:
++    lines += ["    mov $60, %rax", "    mov $23, %rdi", "    syscall"]
+ for index in range(count):
+     lines += [
+-        f'.section .bald_custom_{index:05d},"a",@progbits',
++        f'.section .bald_custom_{index:05d},"a"',
+         f".quad {index}",
+     ]
+ with open(os.path.join(directory, "custom-sections.s"), "w") as source:
+@@ -238,7 +258,15 @@ start.append("    long r = 7;")
+ for k in range(R):
+     start.append(f"    r ^= deeply::nested::project::{unit(0)}::{routine(k)}(r | {k + 3}, 500);")
+ start.append("    long code = (r ^ (r >> 7)) & 63;")
+-start.append('    __asm__ volatile("mov $60, %%rax; mov %0, %%rdi; syscall" :: "r"(code) : "rax", "rdi");')
++start.extend([
++    '#if defined(__aarch64__)',
++    '    register long status __asm__("x0") = code;',
++    '    register long syscall_number __asm__("x8") = 93;',
++    '    __asm__ volatile("svc 0" : : "r"(status), "r"(syscall_number) : "memory");',
++    '#else',
++    '    __asm__ volatile("mov $60, %%rax; mov %0, %%rdi; syscall" :: "r"(code) : "rax", "rdi");',
++    '#endif',
++])
+ start.append("    __builtin_unreachable();")
+ start.append("}")
+ open(f"{d}/start.cpp", "w").write("\n".join(start) + "\n")
+diff --git a/crates/bald/tests/elf/shared/relro.rs b/crates/bald/tests/elf/shared/relro.rs
+new file mode 100644
+index 00000000..b2ca4899
+--- /dev/null
++++ b/crates/bald/tests/elf/shared/relro.rs
+@@ -0,0 +1,85 @@
++use super::*;
++use bald_test_support_base::elf_tools::available;
++
++#[test]
++fn terminal_relro_with_large_pages_can_be_loaded() {
++    if !cfg!(target_os = "linux") || !available("gcc") {
++        return;
++    }
++    let t = TestDir::new();
++    let mut source = String::new();
++    for i in 0..400 {
++        source.push_str(&format!(
++            "__attribute__((noinline)) int unit{i}(int x) {{ return x; }}\n"
++        ));
++    }
++    source.push_str("int score(void) { int x = 42;\n");
++    for i in 0..400 {
++        source.push_str(&format!("x = unit{i}(x);\n"));
++    }
++    source.push_str("return x; }\n");
++    std::fs::write(t.path("lib.c"), source).unwrap();
++    checked(
++        Command::new("gcc")
++            .current_dir(t.dir.path())
++            .args(["-c", "-fPIC", "-O2", "lib.c", "-o", "lib.o"]),
++    );
++    checked(
++        Command::new(bald_executable())
++            .current_dir(t.dir.path())
++            .args([
++                "--no-fork",
++                "-shared",
++                "--gc-sections",
++                "-z",
++                "now",
++                "-z",
++                "max-page-size=65536",
++                "lib.o",
++                "-o",
++                "libscore.so",
++            ]),
++    );
++    let headers = readelf_stdout(&["-lW"], &t.path("libscore.so"));
++    let range = |line: &str| {
++        let fields: Vec<&str> = line.split_whitespace().collect();
++        let number = |index: usize| u64::from_str_radix(&fields[index][2..], 16).unwrap();
++        let start = number(2);
++        (start, start + number(5))
++    };
++    let relro = range(
++        headers
++            .lines()
++            .find(|line| line.trim_start().starts_with("GNU_RELRO "))
++            .unwrap(),
++    );
++    assert!(
++        headers
++            .lines()
++            .filter(|line| line.trim_start().starts_with("LOAD "))
++            .map(range)
++            .any(|load| load.0 <= relro.0 && relro.1 <= load.1),
++        "RELRO must fit its mapping:\n{headers}"
++    );
++    std::fs::write(
++        t.path("probe.c"),
++        r#"
++#include <dlfcn.h>
++#include <stdio.h>
++int main(int argc, char **argv) {
++    (void)argc;
++    void *lib = dlopen(argv[1], RTLD_NOW);
++    if (!lib) { fprintf(stderr, "%s\n", dlerror()); return 1; }
++    int (*score)(void) = (int (*)(void))dlsym(lib, "score");
++    return !score || score() != 42;
++}
++"#,
++    )
++    .unwrap();
++    checked(
++        Command::new("gcc")
++            .current_dir(t.dir.path())
++            .args(["probe.c", "-ldl", "-o", "probe"]),
++    );
++    checked(Command::new(t.path("probe")).arg(t.path("libscore.so")));
++}
