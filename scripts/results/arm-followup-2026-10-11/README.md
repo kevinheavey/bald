@@ -111,3 +111,19 @@ The patch is rejected and the source was restored before full qualification.
 The complete report and all 128 timed samples remain in `cleanup-lo.json`.
 Read-only filesystem metadata inspection occurred during the latter reuse
 part of this diagnostic screen; observed busy cores are retained per sample.
+
+## ARM lookahead hints: queued independent experiment
+
+The existing `prefetch_read` helper emits x86 hints but is a no-op on ARM.
+`prefetch.patch` adds Linux/little-endian AArch64 read hints to the existing
+lookahead walks, using the same `prfm pldl1keep` pattern as
+[Linux's arm64 prefetch helper](https://kernel.googlesource.com/pub/scm/linux/kernel/git/krzk/linux/+/d5c243989fb0cb03c74d7340daca3b819f706ee7/arch/arm64/include/asm/processor.h).
+It also tests live empty, unsized and ordinary references. No x86 or Darwin
+hint path changes. This patch is not in production and has no performance
+claim yet.
+
+`prefetch-after-suite.sh` waits for successful full qualification and its
+final consistency checks before modifying that private checkout, compiling,
+or benchmarking. It then tests LibreOffice's four modes against the immutable
+giant-route v3 binary. Neither source nor candidate binaries used by the
+ongoing full qualification are changed during its run.

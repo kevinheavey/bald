@@ -1,0 +1,38 @@
+--- a/crates/bald-parallel-write/src/lib.rs
++++ b/crates/bald-parallel-write/src/lib.rs
+@@ -435,13 +435,34 @@
+         use core::arch::x86_64::{_MM_HINT_T0, _mm_prefetch};
+         _mm_prefetch((value as *const T).cast::<i8>(), _MM_HINT_T0);
+     }
+-    #[cfg(not(target_arch = "x86_64"))]
++    #[cfg(all(target_os = "linux", target_arch = "aarch64", target_endian = "little"))]
++    // SAFETY: the address comes from a live reference. PRFM is a read hint;
++    // it neither writes memory nor changes the stack or condition flags.
++    unsafe {
++        core::arch::asm!(
++            "prfm pldl1keep, [{address}]",
++            address = in(reg) (value as *const T).cast::<u8>(),
++            options(readonly, nostack, preserves_flags),
++        );
++    }
++    #[cfg(not(any(
++        target_arch = "x86_64",
++        all(target_os = "linux", target_arch = "aarch64", target_endian = "little")
++    )))]
+     let _ = value;
+ }
+ 
+ #[cfg(test)]
+ mod tests {
+     use super::*;
++
++    #[test]
++    fn prefetch_accepts_empty_and_unsized_references() {
++        prefetch_read(&());
++        prefetch_read(&[] as &[u8]);
++        prefetch_read("");
++        prefetch_read(&123_u64);
++    }
+ 
+     #[test]
+     fn par_flatten_preserves_order_and_moves_owned_values() {
