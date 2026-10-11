@@ -1,0 +1,28 @@
+{
+  "base": {
+    "binary_sha256": "2b43bfc170a061717f96b948598510396762cb693f60ec4751ad1fd93d7a5b3a",
+    "tests": {
+      "incremental_import_strength_changes_link_in_full": {
+        "exit_code": 101,
+        "output": "\nrunning 1 test\ntest incremental_import_strength_changes_link_in_full ... FAILED\n\nfailures:\n\nfailures:\n    incremental_import_strength_changes_link_in_full\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 42 filtered out; finished in 0.19s\n\n\nthread 'incremental_import_strength_changes_link_in_full' (7) panicked at crates/bald/tests/macho/fast_relink.rs:2081:13:\nfalse/1: bald: patch-load:    0.868 ms  x3.52 cpus     440 flt  +  0.0MB (total 0.868 ms)\nbald: patch-place:    0.149 ms  x1.82 cpus      20 flt  +  0.0MB (total 1.016 ms)\nbald: patch-relocate:    0.080 ms  x1.18 cpus       6 flt  +  0.0MB (total 1.097 ms)\nbald: patch-tables:    0.067 ms  x0.99 cpus      13 flt  +  0.0MB (total 1.163 ms)\nbald: patch-linkedit:    0.069 ms  x1.00 cpus      14 flt  +  0.0MB (total 1.232 ms)\nbald: patch-sign:    0.087 ms  x6.70 cpus      18 flt  +  0.0MB (total 1.319 ms)\nbald: patch-link:    0.165 ms  x2.06 cpus       7 flt  +  0.0MB (total 1.485 ms)\n\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+      },
+      "incremental_mixed_imports_keep_patching_until_the_last_strong_reference_goes": {
+        "exit_code": 101,
+        "output": "\nrunning 1 test\ntest incremental_mixed_imports_keep_patching_until_the_last_strong_reference_goes ... FAILED\n\nfailures:\n\nfailures:\n    incremental_mixed_imports_keep_patching_until_the_last_strong_reference_goes\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 42 filtered out; finished in 0.20s\n\n\nthread 'incremental_mixed_imports_keep_patching_until_the_last_strong_reference_goes' (211) panicked at crates/bald/tests/macho/fast_relink.rs:2157:5:\nbald: patch-load:    0.942 ms  x3.61 cpus     438 flt  +  0.0MB (total 0.942 ms)\nbald: patch-place:    0.126 ms  x1.20 cpus      20 flt  +  0.0MB (total 1.068 ms)\nbald: patch-relocate:    0.060 ms  x1.29 cpus       7 flt  +  0.0MB (total 1.128 ms)\nbald: patch-tables:    0.065 ms  x1.00 cpus      12 flt  +  0.0MB (total 1.194 ms)\nbald: patch-linkedit:    0.085 ms  x1.49 cpus      17 flt  +  0.0MB (total 1.278 ms)\nbald: patch-sign:    0.079 ms  x3.84 cpus      13 flt  +  0.0MB (total 1.358 ms)\nbald: patch-link:    0.159 ms  x1.64 cpus       6 flt  +  0.0MB (total 1.517 ms)\n\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+      }
+    }
+  },
+  "cand": {
+    "binary_sha256": "cf9677b50216641afefd1a6590d3558d7d63f5107691eed52d2c0b0eb8c31a18",
+    "tests": {
+      "incremental_import_strength_changes_link_in_full": {
+        "exit_code": 0,
+        "output": "\nrunning 1 test\ntest incremental_import_strength_changes_link_in_full ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 42 filtered out; finished in 0.77s\n\n"
+      },
+      "incremental_mixed_imports_keep_patching_until_the_last_strong_reference_goes": {
+        "exit_code": 0,
+        "output": "\nrunning 1 test\ntest incremental_mixed_imports_keep_patching_until_the_last_strong_reference_goes ... ok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 42 filtered out; finished in 0.28s\n\n"
+      }
+    }
+  }
+}

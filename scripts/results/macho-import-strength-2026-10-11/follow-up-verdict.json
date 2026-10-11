@@ -1,0 +1,26 @@
+{
+  "cases": [
+    "initial-strong-tiny",
+    "null-strong-tiny",
+    "null-mixed-tiny",
+    "patch-mixed-tiny",
+    "null-strong-300",
+    "null-mixed-300",
+    "patch-mixed-300-four-workers"
+  ],
+  "rounds_per_case": 4000,
+  "suite_alpha": 0.025,
+  "initial_suite_alpha": 0.025,
+  "combined_alpha_at_most": 0.05,
+  "stopping": "fixed count, no pooling and no further looks",
+  "cleared": [
+    "initial-strong-tiny",
+    "null-strong-tiny",
+    "null-mixed-tiny",
+    "patch-mixed-tiny",
+    "null-strong-300",
+    "null-mixed-300",
+    "patch-mixed-300-four-workers"
+  ],
+  "inconclusive": []
+}

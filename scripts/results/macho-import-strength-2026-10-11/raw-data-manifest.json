@@ -1,0 +1,13 @@
+{
+  "archive_sha256": "06eb7ca433780b320a41249ca761fdf25e5a797f7b4c1a81aa2d605a242226d3",
+  "uncompressed_entries_sha256": {
+    "follow-up-initial-strong-tiny.raw.json": "8e4256d94d23183ada6e4db099a43789070b8cd1270fceb7ebe0f07b0a1d31d0",
+    "follow-up-null-mixed-300.raw.json": "f6885ef87a361e0125c5db53fb7dcc5dcb717e9d02dd0e3993fdc79dff1cafdf",
+    "follow-up-null-mixed-tiny.raw.json": "9c0297374fa96eec110e007ce20670a0e4b6ff0aebd00bd8d7192583511a8024",
+    "follow-up-null-strong-300.raw.json": "e7dda8d7cbf46d856000c6a09bffa2a858d3230bd6e2ddb4e6216bb55651a4d0",
+    "follow-up-null-strong-tiny.raw.json": "29ba15f308d9f5a08d46382a55d3f50a5f0a2b387ae490306f51a98f3e2b579e",
+    "follow-up-patch-mixed-300-four-workers.raw.json": "a234bc67e640458f346be466463c6cbff8968b991bd402e670294c3a421eb097",
+    "follow-up-patch-mixed-tiny.raw.json": "fbf9e09b13235b3b2a65d4437e34ecee5b7a6a0bb277c2f6d5fda5cad6ce8f58",
+    "measurements.raw.json": "669f462b407922a560b16c5eacf96f1e2010df75f339e5f6b046fb5ae7f1423c"
+  }
+}

@@ -1,0 +1,83 @@
+{
+  "scope": "Linux cross-compiled arm64 Mach-O; local regression checks, not native macOS or canonical ranking",
+  "baseline_revision": "408f40db8e987330b3df4a3a4a33a12e15ea0e87",
+  "candidate_revision": "43cf992180a12a6a51fa5498a0ed2942edb2d8c2",
+  "build_recipe": "scripts/build-release.sh -p bald; same Rust toolchain and flags",
+  "builds": {
+    "base": {
+      "path": "/tmp/bald-macho-import-strength-perf/base/bald",
+      "sha256": "2b43bfc170a061717f96b948598510396762cb693f60ec4751ad1fd93d7a5b3a"
+    },
+    "cand": {
+      "path": "/tmp/bald-macho-import-strength-perf/cand/bald",
+      "sha256": "cf9677b50216641afefd1a6590d3558d7d63f5107691eed52d2c0b0eb8c31a18"
+    }
+  },
+  "output_filesystem": "ext2/ext3",
+  "regime": "warm inputs, --no-fork; cold links disable caches; initial links create fresh per-arm caches; null/patch links use initialized caches",
+  "verification": "Cold, initial and null outputs stable; patch outputs compared across arms after each identical edit history (patch allocation may evolve); every warm link must report its expected null/patch mode; native execution unavailable on Linux",
+  "instruction_scheduler": "Valgrind fair scheduling, one worker, first allowed CPU",
+  "platform": "Linux Ubuntu-noble-latest-amd64-base.zst 6.8.0-139-generic #139-Ubuntu SMP PREEMPT_DYNAMIC Sat Aug  1 03:52:05 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux",
+  "compiler": "rustc 1.99.0 (b940084d7 2026-09-28)",
+  "load_start": [
+    1.177734375,
+    1.021484375,
+    0.91455078125
+  ],
+  "rounds_per_case": 4000,
+  "cases": {
+    "patch-mixed-tiny": {
+      "mode": "patch",
+      "timing_workers": "1",
+      "instruction_samples": {
+        "base": [
+          4072123,
+          4069788,
+          4073756
+        ],
+        "cand": [
+          4129668,
+          4123956,
+          4125535
+        ]
+      },
+      "output_sha256_by_version": {
+        "1": "ab82baa0f9518fbe811848b2c73d43a6107bd74bca6a952ee70a9a77d6a8353a",
+        "0": "622afcd3084c87de98f6c1b1dbc288f1eb4e0722bf95f145da0563ce5fd9f7e2"
+      },
+      "instruction_delta_percent": 1.3116499673511806,
+      "candidate_over_baseline_95ci": [
+        1.0001032456626404,
+        0.9974819900869902,
+        1.0027313895639558
+      ],
+      "noninferiority_p_1_percent": 1.1419382104051254e-13,
+      "argv_sha256": "39a185037649c3c98150ff9e6a7bda8a7f795ecb2d3df9ecbcedb8bec9aa6952",
+      "wall_ms_geometric_mean": {
+        "base": 2.6228636251353317,
+        "cand": 2.6231344244283243
+      },
+      "pair_order_counts": {
+        "BA": 2000,
+        "AB": 2000
+      }
+    }
+  },
+  "noninferiority": {
+    "margin_percent": 1,
+    "suite_alpha": 0.025,
+    "cleared": [
+      "patch-mixed-tiny"
+    ],
+    "inconclusive": [],
+    "follow_up": "Any follow-up uses fresh fixed-count samples and suite alpha 0.025; no pooling or early stopping"
+  },
+  "load_end": [
+    1.1962890625,
+    1.048828125,
+    0.92919921875
+  ],
+  "raw_report_sha256": "fbf9e09b13235b3b2a65d4437e34ecee5b7a6a0bb277c2f6d5fda5cad6ce8f58",
+  "input_count": 305,
+  "input_manifest_sha256": "46474e1f43da684318396bd221951a0e000d6674bf2df10407ede394e6b541a5"
+}
