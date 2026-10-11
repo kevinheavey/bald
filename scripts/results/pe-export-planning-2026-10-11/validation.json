@@ -1,0 +1,57 @@
+{
+  "fix_revision": "6d069a38",
+  "baseline_revision": "17cf56b4b60abdb77f716ae60b94c230b439a3ea",
+  "regressions_confirmed_before_fix": [
+    "An explicit i386 export of a weak function failed as undefined, although LLD linked it",
+    "An explicit i386 export of an alternate name failed as undefined, although LLD linked it",
+    "Safe ICF merged two command-line-exported i386 functions to the same address",
+    "GC did not root command-line exports by their decorated COFF target names"
+  ],
+  "implementation": "Resolve export targets once before GC and safe ICF; include weak and alternate names in decoration; reuse parsed requests in all three consumers",
+  "integration_tests": {
+    "pe": 14,
+    "pe_archives_comdat": 20,
+    "pe_arm64": 15,
+    "pe_exports": 14,
+    "pe_fast_relink": 68,
+    "pe_gc": 5,
+    "pe_i386": 9,
+    "pe_icf": 16,
+    "pe_options_debug": 50,
+    "total_passed": 211,
+    "failed": 0
+  },
+  "unit_tests": {
+    "pe_section_gc": 4,
+    "pe_write_types": 3,
+    "failed": 0
+  },
+  "new_regression_coverage": [
+    "Weak and alternate exports with GC on and off",
+    "i386 DLL consumer calls the exported alias under Wine and exits 42",
+    "Safe ICF keeps exported addresses distinct, while all ICF still folds them",
+    "LLD structural export parity",
+    "Manual stdcall weak-export comparison against LLD with GC enabled"
+  ],
+  "checks": {
+    "clippy_changed_crates_all_targets_warnings_denied": true,
+    "rustfmt": true,
+    "crate_size_guard": true,
+    "wildcard_import_guard": true,
+    "diff_whitespace": true,
+    "changed_prepare_crate_src_lines": 987
+  },
+  "limits": "PE runtime checks use Wine on Linux; ARM64 is checked structurally. Some existing option comparisons skip on older installed LLD.",
+  "performance": {
+    "cases": 10,
+    "instruction_budget_percent": 1.5,
+    "all_instruction_comparisons_passed": true,
+    "maximum_instruction_increase_percent": 0.2673139755624776,
+    "paired_timing_rounds_per_case": 500,
+    "timing_point_estimate_change_percent_range": [
+      -0.5689403029226714,
+      0.06568928853978306
+    ],
+    "limits": "Synthetic Linux cold links with warm inputs; paired estimates and 95% confidence intervals are recorded in measurements.json. Previously invalid i386 GC and safe ICF outputs are covered by correctness tests."
+  }
+}
