@@ -1,0 +1,74 @@
+{
+  "scope": "Linux cross-compiled Mach-O links, not native macOS timing; duplicate weak dead-strip outputs shrink",
+  "baseline_revision": "33dfe379",
+  "candidate_revision": "49c593d09f5400da584f90aa8d8de60fa1ba2863",
+  "candidate_diff_sha256": "c1ee29e1dfae8887c2ce398af1120968d370e9df8ab306d7ed809d5d435e61bc",
+  "build_recipe": "scripts/build-release.sh -p bald; same Rust toolchain and flags",
+  "builds": {
+    "base": {
+      "path": "/tmp/bald-macho-weak-roots-perf/base/bald",
+      "sha256": "0df5ad7a401abe0c6ea7126418f312c77f9178933cf6aab0c74294463c9fbb63"
+    },
+    "cand": {
+      "path": "/tmp/bald-macho-weak-roots-perf/cand/bald",
+      "sha256": "e33a2694ed0aa55583cb9cb77e1b72468301519a61c875bcc4323d3131cb539f"
+    }
+  },
+  "output_filesystem": "ext2/ext3",
+  "verification": "Structural checks only on Linux; ordinary outputs are byte-identical, duplicate weak text shrinks to the selected definitions; integration tests compare exports and selected code with LLD",
+  "regime": "warm inputs, --no-fork, cache disabled, output removed before every link",
+  "instruction_scheduler": "Valgrind fair scheduling, one worker, first allowed CPU",
+  "platform": "Linux Ubuntu-noble-latest-amd64-base.zst 6.8.0-139-generic #139-Ubuntu SMP PREEMPT_DYNAMIC Sat Aug  1 03:52:05 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux",
+  "compiler": "rustc 1.99.0 (b940084d7 2026-09-28)",
+  "load_start": [
+    1.19287109375,
+    1.20361328125,
+    1.08642578125
+  ],
+  "cases": {
+    "x86_64-regular-one-dead-strip": {
+      "output_sha256": {
+        "base": "f6cf5e00f0da545c512ec319b20f994fffb10516c920ba05703ce004f14f0244",
+        "cand": "f6cf5e00f0da545c512ec319b20f994fffb10516c920ba05703ce004f14f0244"
+      },
+      "text_bytes": {
+        "base": 12,
+        "cand": 12
+      },
+      "output_change": "byte-identical",
+      "timing_workers": "1",
+      "instruction_samples": {
+        "base": [
+          2042777,
+          2042789,
+          2043391
+        ],
+        "cand": [
+          2043646,
+          2041201,
+          2042878
+        ]
+      },
+      "instruction_delta_percent": 0.004356788684489743,
+      "candidate_over_baseline_95ci": [
+        0.9985984248121557,
+        0.9961831719848273,
+        1.0010195334362733
+      ],
+      "argument_count": 12,
+      "argv_sha256": "9b1cb115a5752eaf0fcfd7ad42b2ccf7990a232dffabb468579e7d2d99c549b9",
+      "wall_ms_geometric_mean": {
+        "base": 2.390895013031897,
+        "cand": 2.3875439939048904
+      },
+      "pair_order_counts": {
+        "AB": 2000,
+        "BA": 2000
+      }
+    }
+  },
+  "raw_report_sha256": "f37efdc46d26e1aa0f666a2910a0e57941b79799962d630024aa30f922974249",
+  "rounds_per_case": 4000,
+  "input_count": 606,
+  "input_manifest_sha256": "deaecc44139edf4143ec1e3fc563c468e13c843edbb77b022f503fe352539864"
+}

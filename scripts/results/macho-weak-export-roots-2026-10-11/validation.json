@@ -1,0 +1,107 @@
+{
+  "fix_revision": "49c593d09f5400da584f90aa8d8de60fa1ba2863",
+  "baseline_revision": "33dfe3793278303366f56218a0ecb87459d85b32",
+  "regression_before_fix": "A private weak function followed by a public weak copy lost its export under -dylib -dead_strip; the selected body was removed while the losing body survived. The new integration regression failed before changing production code.",
+  "fix": "Public weak copies root the definition resolution selected via existing dense symbol-name IDs, rather than rooting each copy independently. Strong exported definitions retain their direct root path.",
+  "coverage": "ARM64 and x86_64; private, auto-hidden and public first copies; both input orders. Checks export weakness, selected function bytes and absence of the losing body, with LLD oracles for every case.",
+  "crate_size": "Moved the existing private unit-test module to tests/unit to keep production src below 1,000 lines; bald-macho-live has 893 src lines.",
+  "integration_tests": {
+    "core": 27,
+    "fast_relink": 41,
+    "fixups": 21,
+    "icf_dynamic": 13,
+    "layout_options": 21,
+    "total_passed": 123,
+    "failed": 0
+  },
+  "unit_tests": {
+    "bald_macho_live": 4,
+    "failed": 0
+  },
+  "checks": {
+    "clippy_live_all_targets_and_layout_integration_warnings_denied": true,
+    "rustfmt": true,
+    "crate_size_guard": true,
+    "wildcard_import_guard": true,
+    "diff_whitespace": true
+  },
+  "limitations": "Linux cross-compilation and structural inspection; native macOS runtime tests skip where unavailable. These are local focused checks, not the canonical benchmark scorecard or native macOS timing.",
+  "performance": {
+    "cases": 12,
+    "output_filesystem": "ext4",
+    "initial_paired_rounds_per_case": 500,
+    "instruction_repeats_per_arm": 3,
+    "ordinary_outputs": "byte-identical between revisions",
+    "duplicate_weak_dead_strip_outputs": "Exactly half the function bytes remain, retaining only the selected definitions: ARM64 4800 -> 2400; x86_64 3600 -> 1800.",
+    "instruction_change_percent_range": [
+      -10.79397120627853,
+      0.08891377501143438
+    ],
+    "ordinary_timing_point_estimate_change_percent_range": [
+      -0.4598415870960437,
+      -0.008262710863138345
+    ],
+    "duplicate_weak_dead_strip_timing_point_estimate_change_percent_range": [
+      -2.937066449011816,
+      -0.9041362491817417
+    ],
+    "noninferiority_margin_percent": 1,
+    "noninferiority_method": "One-sided paired log-ratio Student t tests against candidate/baseline >= 1.01; Holm at alpha .025 for the initial 12 cases and .025 for two independent fixed-count followups, allocating at most .05 family error across both stages. No early stopping and no pooling of followup samples.",
+    "initial_p_values": {
+      "arm64-regular-one-dead-strip": 0.15967264445224943,
+      "arm64-regular-300-dead-strip": 9.01793429062487e-09,
+      "arm64-regular-300-plain": 1.1478042060217262e-06,
+      "arm64-weak-300-dead-strip": 5.959045177383281e-10,
+      "arm64-weak-300-plain": 0.0009790425032027662,
+      "x86_64-regular-one-dead-strip": 0.09883986545918416,
+      "x86_64-regular-300-dead-strip": 2.5728899005632808e-08,
+      "x86_64-regular-300-plain": 1.022068777390783e-08,
+      "x86_64-weak-300-dead-strip": 2.3741512591914792e-23,
+      "x86_64-weak-300-plain": 0.0004928841149430284,
+      "arm64-regular-300-dead-strip-four-workers": 1.0474303846745132e-11,
+      "arm64-weak-300-dead-strip-four-workers": 5.482709443972418e-09
+    },
+    "initial_holm_rejections": {
+      "arm64-regular-one-dead-strip": false,
+      "arm64-regular-300-dead-strip": true,
+      "arm64-regular-300-plain": true,
+      "arm64-weak-300-dead-strip": true,
+      "arm64-weak-300-plain": true,
+      "x86_64-regular-one-dead-strip": false,
+      "x86_64-regular-300-dead-strip": true,
+      "x86_64-regular-300-plain": true,
+      "x86_64-weak-300-dead-strip": true,
+      "x86_64-weak-300-plain": true,
+      "arm64-regular-300-dead-strip-four-workers": true,
+      "arm64-weak-300-dead-strip-four-workers": true
+    },
+    "independent_followups": {
+      "arm64-regular-one-dead-strip": {
+        "file": "arm64-tiny-followup.json",
+        "paired_rounds": 4000,
+        "p_value": 4.587184485341358e-28,
+        "timing_change_percent_and_95ci": [
+          -0.4031449285580635,
+          -0.6511004795327957,
+          -0.15457052870271326
+        ]
+      },
+      "x86_64-regular-one-dead-strip": {
+        "file": "x86_64-tiny-followup.json",
+        "paired_rounds": 4000,
+        "p_value": 3.037851700068266e-20,
+        "timing_change_percent_and_95ci": [
+          -0.14015751878443394,
+          -0.3816828015172691,
+          0.10195334362732567
+        ]
+      }
+    },
+    "followup_holm_rejections": {
+      "arm64-regular-one-dead-strip": true,
+      "x86_64-regular-one-dead-strip": true
+    },
+    "all_cases_clear_one_percent_regression_margin": true,
+    "raw_data": "Local /tmp/bald-macho-weak-roots-perf/*.raw.json; published reports contain hashes and compact summaries; reproduce.py rebuilds fixtures and repeats the measurements."
+  }
+}
