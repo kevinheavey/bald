@@ -1,0 +1,184 @@
+{
+  "baseline_revision": "1fe9096fd1b82f5e8b398bb2b064db0ccc8a4b09",
+  "candidate_revision": "9e690f555f95d5fa0f81c8553a7a026e5bfcb18a",
+  "problem": "PE aliases to __ImageBase were undefined; /INCLUDE rejected the built-in header address and aliases ending there.",
+  "fix": "Recognize the header address at every alias step; validate forced roots through a bounded COFF-weak-first alias walk; record header aliases as relative addresses for incremental patches.",
+  "regression_tests": {
+    "cold": "x64, ARM64, i386; directive and mixed COFF weak chains; both input orders; custom image bases, nonzero relocation addends, /INCLUDE for built-in and alias; LLD oracle; correct DIR64/HIGHLOW loader relocations.",
+    "incremental": "x64 alias relocation addend edit; patch link and null link; patched and fresh images contain image-base-plus-seven and both run under Wine with exit 42.",
+    "baseline_failures": "Both new tests fail with the preceding release binary, whose Rust sources match the baseline revision."
+  },
+  "tests_passed": {
+    "suite": 173,
+    "unit": 10
+  },
+  "integration_targets": [
+    "pe",
+    "pe_archives_comdat",
+    "pe_arm64",
+    "pe_exports",
+    "pe_fast_relink",
+    "pe_gc",
+    "pe_i386",
+    "pe_icf",
+    "pe_imports"
+  ],
+  "unit_packages": [
+    "bald-pe-image-layout",
+    "bald-pe-write-reloc",
+    "bald-pe-incr-record",
+    "bald-pe-incr"
+  ],
+  "checks": [
+    "all-target clippy for changed libraries with -D warnings",
+    "pe and pe_fast_relink clippy with -D warnings",
+    "cargo fmt --all -- --check",
+    "crate size guard: 611 crates",
+    "wildcard import guard",
+    "git diff --check"
+  ],
+  "source_changes": "No new relocation-resolver allocation or symbol scan; forced-root traversal only for roots otherwise unresolved. Linker-script support untouched.",
+  "local_logs": {
+    "suite": {
+      "path": "/tmp/bald-image-base-suite.log",
+      "sha256": "85cf67e434c2fc30daee13a6989df3b472afb0883abcdb94d7eb7a3435fec803"
+    },
+    "unit": {
+      "path": "/tmp/bald-image-base-unit.log",
+      "sha256": "fe5de272d7d2bbfec96820ed49d131071ac9c49fffebc76f841c29162b02b5c9"
+    },
+    "clippy": {
+      "path": "/tmp/bald-image-base-clippy.log",
+      "sha256": "9355b264354e0e5f5622e43afce49f545b983a6803c5ecec2ee7c8978b912a14"
+    },
+    "test-clippy": {
+      "path": "/tmp/bald-image-base-test-clippy.log",
+      "sha256": "97e56add8bee57f98c40770f05fa625acb165bdce9657db698bd549ea95d58f4"
+    },
+    "tests": {
+      "path": "/tmp/bald-image-base-tests.log",
+      "sha256": "990a2586353c975837b58f5e056ba15110bd924211845e5fbcca165ac84f7d19"
+    },
+    "baseline": {
+      "path": "/tmp/bald-image-base-baseline.log",
+      "sha256": "77e29cfec3a02a2ab62b64c70a5c6d8a1c013afdd5eef0d2a8505d6ab1fa52de"
+    },
+    "base-build": {
+      "path": "/tmp/bald-image-base-base-build.log",
+      "sha256": "308c350aaa8a413c7d72faaf983d319ab09af4a4311fba41a898de8a39cd115c"
+    },
+    "cand-build": {
+      "path": "/tmp/bald-image-base-cand-build.log",
+      "sha256": "b223f2fb6fd9aa737a2be47def50ffa56bfdf41bbee6ac4b33fe57a49cc9ecce"
+    },
+    "bench": {
+      "path": "/tmp/bald-image-base-bench.log",
+      "sha256": "cfa0f5cdc7af74cbf8be464959be508241cb3ff508c23ea97b8eb8c5ad4428c2"
+    },
+    "followups": {
+      "path": "/tmp/bald-image-base-followups.log",
+      "sha256": "cb1af385d233fdef2db2f494b9e90858e148bca9fbf5cab490f635efc62f39ac"
+    }
+  },
+  "performance": {
+    "scope": "Focused Linux cross-compiled PE comparisons, including full incremental links; not native Windows timing or the canonical scorecard.",
+    "output_filesystem": "ext4",
+    "matched_build_recipe": "scripts/build-release.sh -p bald; same Rust toolchain and flags",
+    "method": "15 fixed workloads, 500 balanced paired rounds each; three fair-scheduled one-worker Callgrind measurements per arm. Four inconclusive workloads received independent fixed 4000-pair follow-ups. No early stopping or sample pooling.",
+    "regression_margin_percent": 1,
+    "family_error_control": "One-sided paired-log Student t tests against candidate/baseline >= 1.01. Holm alpha .025 across all 15 first-stage comparisons; Holm alpha .025 across four independent follow-ups. Total family error <= .05.",
+    "first_stage": {
+      "x64-auto-one": {
+        "one_sided_pvalue": 0.0017035223755360875,
+        "holm_reject_1_percent_regression": true
+      },
+      "i386-auto-one": {
+        "one_sided_pvalue": 0.3732959994862203,
+        "holm_reject_1_percent_regression": false
+      },
+      "x64-auto-300": {
+        "one_sided_pvalue": 8.236102393063557e-07,
+        "holm_reject_1_percent_regression": true
+      },
+      "i386-auto-300": {
+        "one_sided_pvalue": 8.509892747639478e-05,
+        "holm_reject_1_percent_regression": true
+      },
+      "x64-common-300": {
+        "one_sided_pvalue": 0.00011417566399803254,
+        "holm_reject_1_percent_regression": true
+      },
+      "msvc-alias-one": {
+        "one_sided_pvalue": 0.004225132134456346,
+        "holm_reject_1_percent_regression": true
+      },
+      "msvc-aliases-300": {
+        "one_sided_pvalue": 0.0002652598293659692,
+        "holm_reject_1_percent_regression": true
+      },
+      "msvc-absolute-one": {
+        "one_sided_pvalue": 0.03364535584360644,
+        "holm_reject_1_percent_regression": false
+      },
+      "msvc-absolute-aliases-300": {
+        "one_sided_pvalue": 0.0017251973110534746,
+        "holm_reject_1_percent_regression": true
+      },
+      "msvc-absolute-weak-300": {
+        "one_sided_pvalue": 6.5027754289552135e-06,
+        "holm_reject_1_percent_regression": true
+      },
+      "msvc-direct-header-one": {
+        "one_sided_pvalue": 0.004053994243335599,
+        "holm_reject_1_percent_regression": true
+      },
+      "msvc-incremental-header-one": {
+        "one_sided_pvalue": 0.04258463691320585,
+        "holm_reject_1_percent_regression": false
+      },
+      "msvc-incremental-aliases-300": {
+        "one_sided_pvalue": 0.0018442090698600076,
+        "holm_reject_1_percent_regression": true
+      },
+      "msvc-weak-300": {
+        "one_sided_pvalue": 3.270572505090795e-07,
+        "holm_reject_1_percent_regression": true
+      },
+      "msvc-absolute-aliases-300-four-workers": {
+        "one_sided_pvalue": 0.0409977138960027,
+        "holm_reject_1_percent_regression": false
+      }
+    },
+    "independent_followups": {
+      "i386-auto-one": {
+        "one_sided_pvalue": 1.6384109556674964e-08,
+        "holm_reject_1_percent_regression": true
+      },
+      "msvc-absolute-one": {
+        "one_sided_pvalue": 2.1220837878105864e-08,
+        "holm_reject_1_percent_regression": true
+      },
+      "msvc-incremental-header-one": {
+        "one_sided_pvalue": 5.829399851098932e-16,
+        "holm_reject_1_percent_regression": true
+      },
+      "msvc-absolute-aliases-300-four-workers": {
+        "one_sided_pvalue": 1.7806589224419783e-15,
+        "holm_reject_1_percent_regression": true
+      }
+    },
+    "all_cases_clear_1_percent_regression_margin": true,
+    "unchanged_outputs": "All 15 benchmark outputs byte-identical; follow-up outputs and input manifests match first-stage checks.",
+    "instruction_delta_percent_range": [
+      1.412944563572438e-05,
+      0.3752104601397299
+    ],
+    "wall_point_delta_percent_range": [
+      -0.17512066444369534,
+      0.27919175968003085
+    ],
+    "worst_final_unadjusted_95ci_upper_delta_percent": 0.7640489654735516,
+    "reproduction": "Run reproduce.py BASELINE CANDIDATE --baseline-revision 1fe9096fd1b82f5e8b398bb2b064db0ccc8a4b09 --rounds 500; follow-up names are listed in independent_followups, using --rounds 4000 --case NAME --output NAME-followup.json.",
+    "raw_samples": "Raw local reports under /tmp/bald-pe-image-base-alias-perf; each compact report records its raw SHA-256. Reproduction regenerates full samples."
+  }
+}
