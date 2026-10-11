@@ -1,0 +1,404 @@
+{
+  "source_commit": "433028960bc96eb50111f5aaeb66f7186f65bc13",
+  "baseline": "8c92f9da",
+  "changes": [
+    "Retain own-name final note placement after script input, data and padding commands.",
+    "Write build-ID headers, descriptors and hashes at their replayed positions.",
+    "Preserve the original GNU property input type in final, shared and partial outputs.",
+    "Resolve note hosts before counting PT_NOTE program headers.",
+    "Suppress NOLOAD note and descriptor writes, including renamed notes.",
+    "Use four-byte PT_GNU_PROPERTY alignment on ELF32.",
+    "Hide partial-link descriptions whose only property input disappears during AND merging, unless addresses are referenced.",
+    "Give retained empty partial .note descriptions their name-derived NOTE type.",
+    "Compute the property-input policy once per script link."
+  ],
+  "new_regression_tests": 6,
+  "updated_obsolete_regression_tests": 1,
+  "baseline_failure_proofs": 6,
+  "gnu_comparison_cases": 268,
+  "additional_noload_cases": 80,
+  "additional_hash_outputs": 12,
+  "elf_tests": 745,
+  "script_tests": 113,
+  "relocatable_tests": 20,
+  "unit_tests": 36,
+  "checks": [
+    "workspace Clippy all targets warnings denied",
+    "crate size: 612 first-party crates",
+    "wildcard imports",
+    "format",
+    "diff whitespace"
+  ],
+  "record_sizes_64_bit": {
+    "core_binning_options": 32,
+    "partial_output_plan": 192,
+    "script_section_plan": 72,
+    "linker_made_cold_record": 56,
+    "previous_linker_made_cold_record": 48
+  },
+  "performance": {
+    "protocol": "Fixed 96 independent-executable-copy blocks, 12 rounds per workload, four workers pinned to CPUs 24-27, 0.5% slowdown budget, identical-binary equivalence controls.",
+    "passes": true,
+    "rows": {
+      "mid9": {
+        "AA/A": {
+          "change_percent": -0.04482343975145754,
+          "lower_percent": -0.25753890117926614,
+          "passes": true,
+          "upper_percent": 0.21483874988481588
+        },
+        "B/A": {
+          "change_percent": -0.03711672309189106,
+          "lower_percent": -0.44562456963047614,
+          "passes": true,
+          "upper_percent": 0.2163832983019809
+        }
+      },
+      "partial_script_provides": {
+        "AA/A": {
+          "change_percent": 0.08386530494322544,
+          "lower_percent": -0.23244252775699303,
+          "passes": true,
+          "upper_percent": 0.3355138121510004
+        },
+        "B/A": {
+          "change_percent": 0.010339151920764367,
+          "lower_percent": -0.18825207843682357,
+          "passes": true,
+          "upper_percent": 0.28121237779950015
+        }
+      },
+      "partial_sections": {
+        "AA/A": {
+          "change_percent": -0.09795825135587258,
+          "lower_percent": -0.43445512083114535,
+          "passes": true,
+          "upper_percent": 0.20706032637758387
+        },
+        "B/A": {
+          "change_percent": -0.13464755725563374,
+          "lower_percent": -0.3738263971809208,
+          "passes": true,
+          "upper_percent": 0.09940688279512777
+        }
+      },
+      "unused_provides": {
+        "AA/A": {
+          "change_percent": -0.04512135517476823,
+          "lower_percent": -0.2769563154648935,
+          "passes": true,
+          "upper_percent": 0.2048612618755552
+        },
+        "B/A": {
+          "change_percent": -0.005398945177388088,
+          "lower_percent": -0.22511155759048496,
+          "passes": true,
+          "upper_percent": 0.22386543029173644
+        }
+      }
+    },
+    "initial_run": {
+      "source_commit": "b2e02434",
+      "passes": false,
+      "rows": {
+        "mid9": {
+          "AA/A": {
+            "change_percent": -0.15203234947948494,
+            "lower_percent": -0.43320373629992526,
+            "passes": true,
+            "upper_percent": 0.19626503644754045
+          },
+          "B/A": {
+            "change_percent": 0.013492788750018076,
+            "lower_percent": -0.25440104527305607,
+            "passes": true,
+            "upper_percent": 0.21890958496861845
+          }
+        },
+        "partial_script_provides": {
+          "AA/A": {
+            "change_percent": 0.12288828796047258,
+            "lower_percent": -0.1714239901200898,
+            "passes": true,
+            "upper_percent": 0.3575251968671145
+          },
+          "B/A": {
+            "change_percent": 0.714460440096926,
+            "lower_percent": 0.3675022001301542,
+            "passes": false,
+            "upper_percent": 0.9623697719690183
+          }
+        },
+        "partial_sections": {
+          "AA/A": {
+            "change_percent": 0.19273111614290597,
+            "lower_percent": -0.14183560087344116,
+            "passes": true,
+            "upper_percent": 0.4388219333324228
+          },
+          "B/A": {
+            "change_percent": 0.017671066454842427,
+            "lower_percent": -0.29521625316724087,
+            "passes": true,
+            "upper_percent": 0.4183790730627468
+          }
+        },
+        "unused_provides": {
+          "AA/A": {
+            "change_percent": -0.019617209854163136,
+            "lower_percent": -0.241000499282229,
+            "passes": true,
+            "upper_percent": 0.1574837498086401
+          },
+          "B/A": {
+            "change_percent": 0.42880895166425914,
+            "lower_percent": 0.25922533194182584,
+            "passes": false,
+            "upper_percent": 0.6226221131343745
+          }
+        }
+      },
+      "reason_for_followup": "Script workloads did not clear the budget. Hoisted the link-wide property-input policy out of the output-section loop; retained this failed report and reran the same fixed protocol after the code change."
+    },
+    "hoisted_pre_rebase_run": {
+      "source_commit": "8d490ece65fb394a6b4a3d3911dab2213726dc5c",
+      "baseline": "f5deba61",
+      "passes": true,
+      "rows": {
+        "mid9": {
+          "AA/A": {
+            "change_percent": -0.07248216191306212,
+            "lower_percent": -0.3095256036537597,
+            "passes": true,
+            "upper_percent": 0.2053378302748321
+          },
+          "B/A": {
+            "change_percent": -0.04571598531821755,
+            "lower_percent": -0.29545729092883555,
+            "passes": true,
+            "upper_percent": 0.13420044002838694
+          }
+        },
+        "partial_script_provides": {
+          "AA/A": {
+            "change_percent": -0.04314193675024955,
+            "lower_percent": -0.32188714297574084,
+            "passes": true,
+            "upper_percent": 0.3484304136081695
+          },
+          "B/A": {
+            "change_percent": -0.36142709199332984,
+            "lower_percent": -0.8184018735213794,
+            "passes": true,
+            "upper_percent": -0.08940848505017973
+          }
+        },
+        "partial_sections": {
+          "AA/A": {
+            "change_percent": -0.02477428561481638,
+            "lower_percent": -0.3542698837566416,
+            "passes": true,
+            "upper_percent": 0.3083279451762344
+          },
+          "B/A": {
+            "change_percent": -0.08956150711547747,
+            "lower_percent": -0.4043111046736714,
+            "passes": true,
+            "upper_percent": 0.36666669507556815
+          }
+        },
+        "unused_provides": {
+          "AA/A": {
+            "change_percent": 0.05086832360297589,
+            "lower_percent": -0.2080632380912384,
+            "passes": true,
+            "upper_percent": 0.4174863974775622
+          },
+          "B/A": {
+            "change_percent": -0.36085929988213683,
+            "lower_percent": -0.6045405676678772,
+            "passes": true,
+            "upper_percent": -0.10124413347947225
+          }
+        }
+      }
+    },
+    "merged_against_old_baseline": {
+      "baseline": "f5deba61",
+      "source_commit": "ce286692",
+      "passes": false,
+      "rows": {
+        "mid9": {
+          "AA/A": {
+            "change_percent": 0.04635626806177073,
+            "lower_percent": -0.16329958012529788,
+            "passes": true,
+            "upper_percent": 0.24482428519776445
+          },
+          "B/A": {
+            "change_percent": 0.4220551163235892,
+            "lower_percent": 0.1823040253157382,
+            "passes": false,
+            "upper_percent": 0.6330811799832858
+          }
+        },
+        "partial_script_provides": {
+          "AA/A": {
+            "change_percent": 0.010410506872766427,
+            "lower_percent": -0.2957020498405072,
+            "passes": true,
+            "upper_percent": 0.31880572830187415
+          },
+          "B/A": {
+            "change_percent": 0.010471100024191504,
+            "lower_percent": -0.30348439258003346,
+            "passes": true,
+            "upper_percent": 0.24347453494724114
+          }
+        },
+        "partial_sections": {
+          "AA/A": {
+            "change_percent": 0.05763083488732215,
+            "lower_percent": -0.3324755504922505,
+            "passes": true,
+            "upper_percent": 0.4254861461846504
+          },
+          "B/A": {
+            "change_percent": 0.7082142943407661,
+            "lower_percent": 0.4686524370275613,
+            "passes": false,
+            "upper_percent": 1.018877020260578
+          }
+        },
+        "unused_provides": {
+          "AA/A": {
+            "change_percent": -0.039441903898844874,
+            "lower_percent": -0.2642376554995107,
+            "passes": true,
+            "upper_percent": 0.17108860158758787
+          },
+          "B/A": {
+            "change_percent": 0.04400366631845994,
+            "lower_percent": -0.21932430219699928,
+            "passes": true,
+            "upper_percent": 0.17981926969798945
+          }
+        }
+      },
+      "reason_for_followup": "The upstream changes altered the binary outside ELF. Build latest main without this batch and compare it to the merged candidate to isolate this batch rather than attributing all upstream changes to it."
+    },
+    "limitation": "The listed workloads clear the stated budget; exact zero slowdown and performance on other workloads are not established."
+  },
+  "test_environment": "Full ELF suite rerun with DEBUGINFOD_URLS cleared after an llvm-objdump debuginfod stall. An old test explicitly expecting reordered notes was corrected to require input-first placement and padding. The interrupted run is retained.",
+  "oracle_note": "NOLOAD payload checks independently verify known bytes and boundary symbols; GNU ld can corrupt following bytes for these cases.",
+  "reproduction": {
+    "runner": "target/release/bald-bench confirm PLAN REPORT --blocks 96",
+    "fixtures": "Decompress the archived sections.o and provides.ld, then update cwd and paths in the archived report plan. Assembly source is included.",
+    "checker": "Native output execution; partial outputs checked with readelf -h."
+  },
+  "raw_data": {
+    "baseline-proofs.log.gz": {
+      "sha256_uncompressed": "e3e0849b1635346a986e1605b239eb4d4c4948a5448dc0d1058b9c3a9c5561c7",
+      "bytes_uncompressed": 4322
+    },
+    "full-elf.log.gz": {
+      "sha256_uncompressed": "6865ca13b8bdd84660c92258dce1af18512f6ddbfba2cec1fa7580a62d89ce66",
+      "bytes_uncompressed": 4873
+    },
+    "unit-tests.log.gz": {
+      "sha256_uncompressed": "ce84388464c98d9897cc8339b3410dec0ecb0d4ef09cb9923a44021f43a55649",
+      "bytes_uncompressed": 264
+    },
+    "clippy.log.gz": {
+      "sha256_uncompressed": "a3db410ea047aa6ac5e9aa18a6c164dbab27ed34e59bb715df074160c7d3d0dd",
+      "bytes_uncompressed": 131
+    },
+    "hoisted-tests.log.gz": {
+      "sha256_uncompressed": "5691cc72a9baf3bf2aba92e365b3f5be7ad75a362d950a64da1f3f2de87aeccd",
+      "bytes_uncompressed": 374
+    },
+    "hoisted-clippy.log.gz": {
+      "sha256_uncompressed": "0dcd042996533e6d81f2723ba1fc44f2058ffc3933691bcf35dc35c03ccafe2b",
+      "bytes_uncompressed": 2620
+    },
+    "initial-confirmation.json.gz": {
+      "sha256_uncompressed": "5c857c4077ce89157e9c49171623af04c828750525238f7204cc50108140b0ce",
+      "bytes_uncompressed": 1075042
+    },
+    "confirmation.json.gz": {
+      "sha256_uncompressed": "b6ff26c9d5b9544bd3c6d581060f684b7c0f084443426e6ac5db18fc0f8a16a7",
+      "bytes_uncompressed": 1075511
+    },
+    "infrastructure-and-obsolete-test.log.gz": {
+      "sha256_uncompressed": "a2ad38ba9d7b6ea7d1e5bbdde63d5b7c2921a09fe0f90e490efc429b52d63d0d",
+      "bytes_uncompressed": 1945
+    },
+    "sections.s.gz": {
+      "sha256_uncompressed": "b4ef007443ca95f43fe008335a3a1a6b5b92cf50f69102b505bc99045115c988",
+      "bytes_uncompressed": 652505
+    },
+    "sections.o.gz": {
+      "sha256_uncompressed": "a7166414f497f0e6ae0e32bae3f7cf43ec68f97072d55db040bdd4e62a4a6aa2",
+      "bytes_uncompressed": 1118840
+    },
+    "provides.ld.gz": {
+      "sha256_uncompressed": "872e85d5b74f3bd8e9d54022c5bfc3174018e61b79947f6b3b654e4b64ce7685",
+      "bytes_uncompressed": 481650
+    },
+    "merged-elf.log.gz": {
+      "sha256_uncompressed": "42d14622518b9a6920e3b48a74ff9ce8b8607378dea746e2143808a24f7359a6",
+      "bytes_uncompressed": 4873
+    },
+    "merged-clippy.log.gz": {
+      "sha256_uncompressed": "718cd468f9c33e362a2f08e7d32ef2ae2437f795b49fb1c249c2212ded5e5d17",
+      "bytes_uncompressed": 17564
+    },
+    "merged-confirmation.json.gz": {
+      "sha256_uncompressed": "c14d8c263c96846d493828d98c78d51e239cf717b2d9e2c8b2030216ad9d124f",
+      "bytes_uncompressed": 1074979
+    },
+    "latest-main-confirmation.json.gz": {
+      "sha256_uncompressed": "d8dcd3684f0462e1bb820c07b2b662c74ed0efb16008bde0257ce616befca69d",
+      "bytes_uncompressed": 1075477
+    },
+    "latest-main-baseline-proofs.log.gz": {
+      "sha256_uncompressed": "85d1e2bd7503af120caa3bbf9b0d36287ff440b1b70e669560a822ab3e0c1f92",
+      "bytes_uncompressed": 4322
+    },
+    "last-rebase-tests.log.gz": {
+      "sha256_uncompressed": "2cf7f25c18315ea54619bbc71800354c65b2138db19fbb67c80289cae602db76",
+      "bytes_uncompressed": 494
+    },
+    "last-rebase-clippy.log.gz": {
+      "sha256_uncompressed": "ca715e99098cc7b9bb5882f1d5cc1f105807593afce39c1d0df1f285bc2339fc",
+      "bytes_uncompressed": 12985
+    }
+  },
+  "binaries": {
+    "baseline": "1d9cd968f6532f7bc519dd6f33b3fb262f4ceb75883bbecd098cebd3bef6efa4",
+    "initial_candidate": "5e00ac5da672022836c33badb65812b140322557516fc2e714cd73d8b496e3ef",
+    "candidate": "da54ca30c8e0325546d7e11aa4779243faff67c5d0e3728d1dae70b7084a7ecd",
+    "pre_rebase_baseline": "9b65f8a5a38a7fe96b167b50c20a52237921981e9129dea63250816bb000facc",
+    "hoisted_pre_rebase_candidate": "cbfc655063aaa3d520dbfab2eeab4fca0c5f907d2da514b2701cd805081d20f6"
+  },
+  "measured_source_commit": "ce2866929624b0082cbfb5ca8da6627df33564ea",
+  "rebase": {
+    "onto": "8c92f9da",
+    "upstream_changes": "Mach-O folding and WebAssembly COMMON layout fixes. ELF changes rebased cleanly; rebuilt candidate, reran all 745 ELF tests and workspace checks, and compared performance to a fresh latest-main release build."
+  },
+  "final_rebase": {
+    "onto": "dcfad4dc",
+    "upstream_changes": "Mach-O needed-library deduplication and validation artifacts only; ELF implementation unchanged.",
+    "checks": [
+      "113 script tests",
+      "20 relocatable tests",
+      "8 eh-frame tests",
+      "workspace Clippy all targets warnings denied",
+      "crate size",
+      "wildcard imports",
+      "format",
+      "diff whitespace"
+    ],
+    "performance_note": "Measured source commit remains ce286692 on 8c92f9da. The final Mach-O-only rebase was not separately remeasured; the isolated latest-main comparison measures this batch on that documented source tree."
+  }
+}
