@@ -1,0 +1,24 @@
+{
+  "fix_revision": "d5fec9f18254ac7abc4b31b02359c07f40f86689",
+  "baseline_revision": "2ee404f23a5cffdb36bc4b8573f1b0caa76943f2",
+  "reported_integration_tests": 81,
+  "release_regression": "pass",
+  "baseline_regression": "fails as expected (exit 101)",
+  "clippy": "affected crate all targets, warnings denied, pass",
+  "guards": [
+    "format",
+    "crate size (612 crates)",
+    "wildcard imports",
+    "diff whitespace"
+  ],
+  "semantic_audits": {
+    "seed": 2026101106,
+    "comdat": 1846,
+    "resolution": 1757,
+    "seconds_each": 120,
+    "binary": "e555f4b9613fd0fa142c4408aeff718d4a656f102620b3a485087979d196171d"
+  },
+  "archive_sha256": "eceb02650759497a227fd9cd26b6862e6ec40f5e2dfbb8dbb5958c14527b86db",
+  "archive_entries": 382,
+  "archived_callgrind_profiles": "Last of three repetitions for each arm; all three totals are in measurements.json."
+}
