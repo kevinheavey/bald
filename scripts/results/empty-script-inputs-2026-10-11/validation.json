@@ -1,0 +1,309 @@
+{
+  "source_commit": "1041dbaaddaea53d0868684aa653e3ab0e91f4bc",
+  "baselines": {
+    "empty_input_batch": "ab0531b1",
+    "cumulative_synthetic_alias_and_empty_inputs": "f1f65e3d",
+    "integrated_main": "5da147e9"
+  },
+  "changes": [
+    "Preserve declared dynamic-symbol section owners for out-of-range script aliases, including stripped and Bsymbolic shared objects.",
+    "Drop empty output headers unless actual matching KEEP inputs or explicit dot identity commands require them.",
+    "Keep empty regular, COMMON and backend input flags and symbol owners; distinguish missing KEEP matches.",
+    "Restore empty-section run-time and load-region cursors while retaining real alignment effects.",
+    "Preserve natural empty backend alignment under SUBALIGN without padding contents.",
+    "Bind pending outer dot symbols to kept empty inputs and rebase aliases of stripped outputs.",
+    "In partial links create absent backend output headers only when ADDR or LOADADDR reads them.",
+    "Keep rare rejected script symbol tables off ordinary-link records, preserving the original resolution width.",
+    "Integrate concurrent RELRO and Mach-O fixes while retaining source-size limits."
+  ],
+  "gnu_cases": 698,
+  "new_regression_tests": 8,
+  "baseline_failure_proofs": 8,
+  "shared_aliases": {
+    "gnu_cases": 32,
+    "runtime_mode_cases": 4,
+    "new_regression_tests": 2,
+    "baseline_failure_proofs": 2
+  },
+  "elf_tests": 732,
+  "script_tests": 100,
+  "unit_tests": 35,
+  "checks": [
+    "workspace Clippy all targets warnings denied",
+    "crate size",
+    "wildcard imports",
+    "format",
+    "diff whitespace"
+  ],
+  "record_widths_64_bit": {
+    "script_section_plan": 72,
+    "resolution": 320
+  },
+  "performance": {
+    "protocol": "Independent executable copies, 96 blocks in the cumulative precision run, 48 against latest main and in the earlier runs, 12 rounds per workload, 4 workers pinned to CPUs 24-27; 0.5% slowdown budget with identical-binary equivalence controls.",
+    "empty_batch": {
+      "passes": true,
+      "rows": {
+        "mid9": {
+          "AA/A": {
+            "change_percent": 0.1100375873655817,
+            "lower_percent": -0.1836810490484786,
+            "passes": true,
+            "upper_percent": 0.34312266834573
+          },
+          "B/A": {
+            "change_percent": -0.22233505787507263,
+            "lower_percent": -0.4138367312004565,
+            "passes": true,
+            "upper_percent": 0.10133000303567119
+          }
+        },
+        "unused_provides": {
+          "AA/A": {
+            "change_percent": -0.07072670299704338,
+            "lower_percent": -0.3747383723691988,
+            "passes": true,
+            "upper_percent": 0.0504006037129523
+          },
+          "B/A": {
+            "change_percent": -0.2841461584269989,
+            "lower_percent": -0.5066672046793674,
+            "passes": true,
+            "upper_percent": 0.19831446571823008
+          }
+        }
+      }
+    },
+    "initial_cumulative": {
+      "passes": false,
+      "rows": {
+        "mid9": {
+          "AA/A": {
+            "change_percent": -0.13337273452589202,
+            "lower_percent": -0.4169167977122856,
+            "passes": true,
+            "upper_percent": 0.19314686364495515
+          },
+          "B/A": {
+            "change_percent": 0.3738583817155937,
+            "lower_percent": -0.050390431676783365,
+            "passes": false,
+            "upper_percent": 0.590522579034225
+          }
+        },
+        "unused_provides": {
+          "AA/A": {
+            "change_percent": 0.08385369869099563,
+            "lower_percent": -0.28259351591350956,
+            "passes": false,
+            "upper_percent": 0.5065937169389523
+          },
+          "B/A": {
+            "change_percent": 0.26281999307061216,
+            "lower_percent": 0.1042374095338694,
+            "passes": false,
+            "upper_percent": 0.5030573719052356
+          }
+        }
+      }
+    },
+    "after_metadata_compaction": {
+      "passes": true,
+      "rows": {
+        "mid9": {
+          "AA/A": {
+            "change_percent": 0.07186932635512293,
+            "lower_percent": -0.1987562628845252,
+            "passes": true,
+            "upper_percent": 0.4216419776015057
+          },
+          "B/A": {
+            "change_percent": -0.24082880073518134,
+            "lower_percent": -0.4906741827680805,
+            "passes": true,
+            "upper_percent": 0.18497274601643188
+          }
+        },
+        "unused_provides": {
+          "AA/A": {
+            "change_percent": 0.006624571826941945,
+            "lower_percent": -0.21314693266581974,
+            "passes": true,
+            "upper_percent": 0.3176670429853701
+          },
+          "B/A": {
+            "change_percent": -0.06371890149756029,
+            "lower_percent": -0.5204392756611109,
+            "passes": true,
+            "upper_percent": 0.24310331621237857
+          }
+        }
+      }
+    },
+    "integrated_initial": {
+      "passes": false,
+      "rows": {
+        "mid9": {
+          "AA/A": {
+            "change_percent": 0.17970706226626032,
+            "lower_percent": -0.3683622226720584,
+            "passes": false,
+            "upper_percent": 0.555854059520211
+          },
+          "B/A": {
+            "change_percent": 0.15992213928760923,
+            "lower_percent": -0.11100846569028766,
+            "passes": true,
+            "upper_percent": 0.43720039538737154
+          }
+        },
+        "unused_provides": {
+          "AA/A": {
+            "change_percent": 0.14599610810283,
+            "lower_percent": -0.1834777151437872,
+            "passes": true,
+            "upper_percent": 0.31674191176931377
+          },
+          "B/A": {
+            "change_percent": 0.2102185102695709,
+            "lower_percent": -0.0890283843232531,
+            "passes": true,
+            "upper_percent": 0.43421917931312226
+          }
+        }
+      }
+    },
+    "integrated_cumulative": {
+      "passes": false,
+      "rows": {
+        "mid9": {
+          "AA/A": {
+            "change_percent": 0.07552436699375696,
+            "lower_percent": -0.19157435025322078,
+            "passes": true,
+            "upper_percent": 0.2809191346224038
+          },
+          "B/A": {
+            "change_percent": 0.24073393976735938,
+            "lower_percent": -0.07365947014282836,
+            "passes": false,
+            "upper_percent": 0.5851200281893343
+          }
+        },
+        "unused_provides": {
+          "AA/A": {
+            "change_percent": -0.052320765628384426,
+            "lower_percent": -0.26118219138782095,
+            "passes": true,
+            "upper_percent": 0.24233348984392666
+          },
+          "B/A": {
+            "change_percent": -0.022496311839046056,
+            "lower_percent": -0.24605458129677293,
+            "passes": true,
+            "upper_percent": 0.20115725012583852
+          }
+        }
+      }
+    },
+    "latest_main": {
+      "passes": true,
+      "rows": {
+        "mid9": {
+          "AA/A": {
+            "change_percent": -0.23773004338729134,
+            "lower_percent": -0.45114434801162284,
+            "passes": true,
+            "upper_percent": -0.029829161656691472
+          },
+          "B/A": {
+            "change_percent": 0.22730169046283943,
+            "lower_percent": -0.24251121486293936,
+            "passes": true,
+            "upper_percent": 0.46770672620868314
+          }
+        },
+        "unused_provides": {
+          "AA/A": {
+            "change_percent": -0.17772217766434842,
+            "lower_percent": -0.4589472982768905,
+            "passes": true,
+            "upper_percent": 0.15456548454582109
+          },
+          "B/A": {
+            "change_percent": -0.1577059090967146,
+            "lower_percent": -0.3864309555575596,
+            "passes": true,
+            "upper_percent": 0.062398769359495176
+          }
+        }
+      }
+    },
+    "screen_provenance": "The seven script and six ordinary workload screens precede the metadata compaction and remote integration. Both cumulative and latest-main confirmations test the integrated binary.",
+    "limitation": "The initial cumulative run did not pass the 0.5% budget. Metadata compaction restored the original resolution footprint. The first integrated run passed both candidate comparisons but failed one identical-binary control; a fixed 96-block precision run followed. The 96-block cumulative run passed its controls but remained inconclusive for the tiny link (+0.241%, interval -0.074% to +0.585%). The final comparison against latest main passed both candidate workloads and controls. Exact zero slowdown is not established."
+  },
+  "raw_data": {
+    "baseline-proofs.log.gz": {
+      "sha256_uncompressed": "aa7e343608d7e09c2a600c4d73adeeba6ddbe27cae967ea3554fa21436d70ff0",
+      "bytes_uncompressed": 6245
+    },
+    "shared-alias-header-baseline.log.gz": {
+      "sha256_uncompressed": "9e0753142cd28077591594528e80aa8743d46b3f81767ff49fb981a164eca174",
+      "bytes_uncompressed": 796
+    },
+    "shared-alias-loader-baseline.log.gz": {
+      "sha256_uncompressed": "74f45b32dd1174cfd844b88643faf0f6732422bab9f8a2b1b37d47d6847c39eb",
+      "bytes_uncompressed": 522
+    },
+    "full-elf.log.gz": {
+      "sha256_uncompressed": "ccc126b1666120c7b176d47cf0ac47425fa654c1dbbc70fb58a1dc6493944c8d",
+      "bytes_uncompressed": 4860
+    },
+    "unit-tests.log.gz": {
+      "sha256_uncompressed": "3fd7897374cbab9ff461f6c65faff5694bad7e74acc1720eddcf21a00447d3c8",
+      "bytes_uncompressed": 940
+    },
+    "clippy.log.gz": {
+      "sha256_uncompressed": "45edcdce93bb559e3caf472d2f2885f234460d107735dcbfb1947384696bf19a",
+      "bytes_uncompressed": 30897
+    },
+    "script-screen.json.gz": {
+      "sha256_uncompressed": "2d441769f0a8953ff93194ccab4843c785d7e64780cba81188b748031b1294d7",
+      "bytes_uncompressed": 78731
+    },
+    "ordinary-screen.log.gz": {
+      "sha256_uncompressed": "b93b5b568fbd61cb5adabb6d7b3ee2fe227cb51669bafa327b5f4c4d94b1ced8",
+      "bytes_uncompressed": 3171
+    },
+    "batch-confirmation.json.gz": {
+      "sha256_uncompressed": "79e69b098990cf85a84304a3b8f888edcdcd7a036d1109c7ae51df113f4be4a3",
+      "bytes_uncompressed": 319838
+    },
+    "initial-cumulative-confirmation.json.gz": {
+      "sha256_uncompressed": "71bc45e349c300f97c0b0eee1e72806472ebbf32ae4eaa365d485ef89f165bf4",
+      "bytes_uncompressed": 319982
+    },
+    "compact-cumulative-confirmation.json.gz": {
+      "sha256_uncompressed": "e653000248539beb396425764779d9e483c85bd8ee2f9dd916ec84e509f53a8c",
+      "bytes_uncompressed": 321097
+    },
+    "integrated-initial-confirmation.json.gz": {
+      "sha256_uncompressed": "1113e795663f82aaaca98f3028ac2d2f46378e98bbac32f0753c35698ee412be",
+      "bytes_uncompressed": 320143
+    },
+    "integrated-cumulative-confirmation.json.gz": {
+      "sha256_uncompressed": "a866c0800f5263daf20b4c5627917b7426c8958511071b722659fc71c453be2f",
+      "bytes_uncompressed": 597463
+    },
+    "latest-main-confirmation.json.gz": {
+      "sha256_uncompressed": "9a78d6fe745eff40e34a9f0c7aa0e3a7f70c5300eae6921ee247a921841b89de",
+      "bytes_uncompressed": 319530
+    }
+  },
+  "binaries": {
+    "cumulative_baseline": "2ee4ccfc6df1e560e944e7a663243c99cd5dbe7b8edf66c7c39dae932a7c32ab",
+    "empty_batch_baseline": "7b3872e6c916ea9ec055aca2b96c2500c4e375d9baf4a604f6ebf73240d2ae05",
+    "integrated_final": "b5751d29cc9ad3c8091c545d8c69271c337c5cc1fe769467b4e94f483199910e",
+    "latest_main_baseline": "86e6e8047cd2ddd16ec444504f8ba205c12ddc0273185e16cef25ef896e491a8"
+  }
+}
