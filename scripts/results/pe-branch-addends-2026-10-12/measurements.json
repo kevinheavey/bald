@@ -1,0 +1,562 @@
+{
+  "baseline_revision": "c6913e6a6e9b2b9b30fa42b2f11adeaab28d6cc6",
+  "candidate_revision": "059eeecd24fc5aaba35d46dc845145758fed0983",
+  "binary_sha256": {
+    "base": {
+      "bald": "e35bbcf7a5bd84e5c4b389009fff1570311a3884d194da0c6995723ce8731718",
+      "bald-pe": "b50b0637b9889f682f3a049d88de4eb56ad346f3792e8d7326001c9495b31606"
+    },
+    "cand": {
+      "bald": "576d3e1b04acc734c6ee9619e3e81764f60a2d08d848e968be32204fb3e468f7",
+      "bald-pe": "5ff0a64b70d22320d763d7050426fa362eff688b88c1a1c5d11e12a913c88c23"
+    }
+  },
+  "build_recipe": "scripts/build-release.sh -p bald -p bald-pe, same worktree and target for both arms",
+  "scope": "Linux cross links; ordinary x64/ARM64 and 4096 zero-addend branches, universal and standalone frontends; valid byte-identical outputs, warm inputs, fresh outputs, one worker, cache off, timestamp fixed",
+  "environment": {
+    "uname -a": "Linux Ubuntu-noble-latest-amd64-base.zst 6.8.0-146-generic #146-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep  3 16:12:30 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux",
+    "rustc --version": "rustc 1.99.0 (b940084d7 2026-09-28)",
+    "clang --version": "Ubuntu clang version 18.1.3 (1ubuntu1)\nTarget: x86_64-pc-linux-gnu\nThread model: posix\nInstalledDir: /usr/bin",
+    "lld-link --version": "Ubuntu LLD 18.1.3",
+    "valgrind --version": "valgrind-3.22.0"
+  },
+  "input_sha256": {
+    "x64.c": "91933d178a95434284f7db04221126e58efe4cded62db174df8638bc7f4ce438",
+    "x64.obj": "eeadac59503830b2a3fd5adc7b71bf1e4e0e4eaecb5a540807c9139981425e2d",
+    "arm64.c": "91933d178a95434284f7db04221126e58efe4cded62db174df8638bc7f4ce438",
+    "arm64.obj": "a634903dd2cbdcf2c8f0d5cde0fef5c65467338739a221cd4afde9113a11afcf",
+    "branch-target.s": "3d673f53cd39c1d829374b78b2d9b72f95c1ddf6f49da73942c07932ca164213",
+    "branch-target.obj": "790c933b922049cf6f834d889303a073a76521f4e5d0bab76a825851b2163654",
+    "branch26.s": "3a8430775aa8ff226c3ddf5fda0e675661d11ef5742959f170b0c4c5ee69a23a",
+    "branch26.obj": "99b63c74c8900df29ff8c43b12df592c660a507161c7d821d9706f6fb62f858a",
+    "branch19.s": "d06a7d66c6c9d47313996034c239c3d388cc0001846119df217776e4ec69b84f",
+    "branch19.obj": "297cd40e693ff782032d0fbad7691667db30816d38ec212010f66f22a4a93a37",
+    "branch14.s": "22e4c3b3761555b5a711453046443bf0a23aedcb5192c7051b786123423ce93c",
+    "branch14.obj": "422d31bd617109058f4e1d86f00d0461a84ac9a7a216c570386f803338816e69"
+  },
+  "margin_percent": 1,
+  "suite_alpha": 0.025,
+  "cpu_affinity": [
+    0
+  ],
+  "follow_up": "An inconclusive case gets a fresh fixed 4000-pair confirmation at alpha .025, without pooling or early stopping.",
+  "cases": {
+    "bald-x64-ordinary": {
+      "rounds": 3000,
+      "argv": {
+        "base": [
+          "/tmp/bald-branch-controlled/base/bald",
+          "--no-fork",
+          "--threads=1",
+          "/entry:entry",
+          "/subsystem:console",
+          "/opt:noref,noicf",
+          "/timestamp:0",
+          "/tmp/bald-branch-controlled/x64.obj",
+          "-o",
+          "/tmp/bald-branch-controlled/base/bald-x64-ordinary.exe"
+        ],
+        "cand": [
+          "/tmp/bald-branch-controlled/cand/bald",
+          "--no-fork",
+          "--threads=1",
+          "/entry:entry",
+          "/subsystem:console",
+          "/opt:noref,noicf",
+          "/timestamp:0",
+          "/tmp/bald-branch-controlled/x64.obj",
+          "-o",
+          "/tmp/bald-branch-controlled/cand/bald-x64-ordinary.exe"
+        ]
+      },
+      "instructions": {
+        "base": [
+          1148689,
+          1148689,
+          1148689
+        ],
+        "cand": [
+          1144365,
+          1144365,
+          1144365
+        ]
+      },
+      "output_sha256": "4bbbf8f06874f80d8d80e02fea9df866c2d2d788efc85e3145acf800c9f217d4",
+      "instruction_delta_percent": -0.37642912920730076,
+      "candidate_over_baseline_95ci": [
+        0.9979366988678454,
+        0.9967866251389053,
+        0.9990880995303024
+      ],
+      "noninferiority_p_1_percent": 2.8081629412578953e-87
+    },
+    "bald-arm64-ordinary": {
+      "rounds": 3000,
+      "argv": {
+        "base": [
+          "/tmp/bald-branch-controlled/base/bald",
+          "--no-fork",
+          "--threads=1",
+          "/entry:entry",
+          "/subsystem:console",
+          "/opt:noref,noicf",
+          "/timestamp:0",
+          "/tmp/bald-branch-controlled/arm64.obj",
+          "-o",
+          "/tmp/bald-branch-controlled/base/bald-arm64-ordinary.exe"
+        ],
+        "cand": [
+          "/tmp/bald-branch-controlled/cand/bald",
+          "--no-fork",
+          "--threads=1",
+          "/entry:entry",
+          "/subsystem:console",
+          "/opt:noref,noicf",
+          "/timestamp:0",
+          "/tmp/bald-branch-controlled/arm64.obj",
+          "-o",
+          "/tmp/bald-branch-controlled/cand/bald-arm64-ordinary.exe"
+        ]
+      },
+      "instructions": {
+        "base": [
+          1149172,
+          1149172,
+          1149172
+        ],
+        "cand": [
+          1144852,
+          1144852,
+          1144852
+        ]
+      },
+      "output_sha256": "0ce9130b60e9cb09ffd68e03502392d81e5375aee2f0eeaf693f99664f1811ce",
+      "instruction_delta_percent": -0.3759228383566571,
+      "candidate_over_baseline_95ci": [
+        0.9967009113876872,
+        0.9955215368747944,
+        0.9978816830820473
+      ],
+      "noninferiority_p_1_percent": 1.821127358664883e-99
+    },
+    "bald-branch26-4096": {
+      "rounds": 3000,
+      "argv": {
+        "base": [
+          "/tmp/bald-branch-controlled/base/bald",
+          "--no-fork",
+          "--threads=1",
+          "/entry:entry",
+          "/subsystem:console",
+          "/opt:noref,noicf",
+          "/timestamp:0",
+          "/tmp/bald-branch-controlled/branch26.obj",
+          "/tmp/bald-branch-controlled/branch-target.obj",
+          "-o",
+          "/tmp/bald-branch-controlled/base/bald-branch26-4096.exe"
+        ],
+        "cand": [
+          "/tmp/bald-branch-controlled/cand/bald",
+          "--no-fork",
+          "--threads=1",
+          "/entry:entry",
+          "/subsystem:console",
+          "/opt:noref,noicf",
+          "/timestamp:0",
+          "/tmp/bald-branch-controlled/branch26.obj",
+          "/tmp/bald-branch-controlled/branch-target.obj",
+          "-o",
+          "/tmp/bald-branch-controlled/cand/bald-branch26-4096.exe"
+        ]
+      },
+      "instructions": {
+        "base": [
+          4005528,
+          4005523,
+          4005523
+        ],
+        "cand": [
+          3726766,
+          3726766,
+          3726766
+        ]
+      },
+      "output_sha256": "deeb6cb8488cce5362b4e63e5951654932428f7f7e9da304c137b7d9acec6b1e",
+      "instruction_delta_percent": -6.95931592453719,
+      "candidate_over_baseline_95ci": [
+        0.9895807008169174,
+        0.9885931385804997,
+        0.9905692495857442
+      ],
+      "noninferiority_p_1_percent": 2.6262698183694842e-282
+    },
+    "bald-branch19-4096": {
+      "rounds": 3000,
+      "argv": {
+        "base": [
+          "/tmp/bald-branch-controlled/base/bald",
+          "--no-fork",
+          "--threads=1",
+          "/entry:entry",
+          "/subsystem:console",
+          "/opt:noref,noicf",
+          "/timestamp:0",
+          "/tmp/bald-branch-controlled/branch19.obj",
+          "/tmp/bald-branch-controlled/branch-target.obj",
+          "-o",
+          "/tmp/bald-branch-controlled/base/bald-branch19-4096.exe"
+        ],
+        "cand": [
+          "/tmp/bald-branch-controlled/cand/bald",
+          "--no-fork",
+          "--threads=1",
+          "/entry:entry",
+          "/subsystem:console",
+          "/opt:noref,noicf",
+          "/timestamp:0",
+          "/tmp/bald-branch-controlled/branch19.obj",
+          "/tmp/bald-branch-controlled/branch-target.obj",
+          "-o",
+          "/tmp/bald-branch-controlled/cand/bald-branch19-4096.exe"
+        ]
+      },
+      "instructions": {
+        "base": [
+          4021907,
+          4021907,
+          4021907
+        ],
+        "cand": [
+          3739054,
+          3739054,
+          3739054
+        ]
+      },
+      "output_sha256": "f554f8144853d0800185d729341cdbbc900ae5cdfe48ef11ec0b1350b223cf1a",
+      "instruction_delta_percent": -7.032808068411334,
+      "candidate_over_baseline_95ci": [
+        0.9894911014947,
+        0.9884797699100379,
+        0.9905034677910529
+      ],
+      "noninferiority_p_1_percent": 1.457226109004619e-273
+    },
+    "bald-branch14-4096": {
+      "rounds": 3000,
+      "argv": {
+        "base": [
+          "/tmp/bald-branch-controlled/base/bald",
+          "--no-fork",
+          "--threads=1",
+          "/entry:entry",
+          "/subsystem:console",
+          "/opt:noref,noicf",
+          "/timestamp:0",
+          "/tmp/bald-branch-controlled/branch14.obj",
+          "/tmp/bald-branch-controlled/branch-target.obj",
+          "-o",
+          "/tmp/bald-branch-controlled/base/bald-branch14-4096.exe"
+        ],
+        "cand": [
+          "/tmp/bald-branch-controlled/cand/bald",
+          "--no-fork",
+          "--threads=1",
+          "/entry:entry",
+          "/subsystem:console",
+          "/opt:noref,noicf",
+          "/timestamp:0",
+          "/tmp/bald-branch-controlled/branch14.obj",
+          "/tmp/bald-branch-controlled/branch-target.obj",
+          "-o",
+          "/tmp/bald-branch-controlled/cand/bald-branch14-4096.exe"
+        ]
+      },
+      "instructions": {
+        "base": [
+          5990709,
+          5990709,
+          5990709
+        ],
+        "cand": [
+          6047801,
+          6047801,
+          6047801
+        ]
+      },
+      "output_sha256": "677621c25d909f9c01209ae1b540014898c1d39a67ec0021de6dfba39b5104f7",
+      "instruction_delta_percent": 0.9530090678749437,
+      "candidate_over_baseline_95ci": [
+        1.0009148406890211,
+        1.0000960801981997,
+        1.0017342714841813
+      ],
+      "noninferiority_p_1_percent": 5.31869700998184e-97
+    },
+    "bald-pe-x64-ordinary": {
+      "rounds": 3000,
+      "argv": {
+        "base": [
+          "/tmp/bald-branch-controlled/base/bald-pe",
+          "--no-fork",
+          "--threads=1",
+          "/entry:entry",
+          "/subsystem:console",
+          "/opt:noref,noicf",
+          "/timestamp:0",
+          "/tmp/bald-branch-controlled/x64.obj",
+          "-o",
+          "/tmp/bald-branch-controlled/base/bald-pe-x64-ordinary.exe"
+        ],
+        "cand": [
+          "/tmp/bald-branch-controlled/cand/bald-pe",
+          "--no-fork",
+          "--threads=1",
+          "/entry:entry",
+          "/subsystem:console",
+          "/opt:noref,noicf",
+          "/timestamp:0",
+          "/tmp/bald-branch-controlled/x64.obj",
+          "-o",
+          "/tmp/bald-branch-controlled/cand/bald-pe-x64-ordinary.exe"
+        ]
+      },
+      "instructions": {
+        "base": [
+          726343,
+          726343,
+          726343
+        ],
+        "cand": [
+          726341,
+          726341,
+          726341
+        ]
+      },
+      "output_sha256": "4bbbf8f06874f80d8d80e02fea9df866c2d2d788efc85e3145acf800c9f217d4",
+      "instruction_delta_percent": -0.00027535200312067687,
+      "candidate_over_baseline_95ci": [
+        1.0005506971244718,
+        0.9990524699908558,
+        1.0020511710715547
+      ],
+      "noninferiority_p_1_percent": 2.967776084725559e-34
+    },
+    "bald-pe-arm64-ordinary": {
+      "rounds": 3000,
+      "argv": {
+        "base": [
+          "/tmp/bald-branch-controlled/base/bald-pe",
+          "--no-fork",
+          "--threads=1",
+          "/entry:entry",
+          "/subsystem:console",
+          "/opt:noref,noicf",
+          "/timestamp:0",
+          "/tmp/bald-branch-controlled/arm64.obj",
+          "-o",
+          "/tmp/bald-branch-controlled/base/bald-pe-arm64-ordinary.exe"
+        ],
+        "cand": [
+          "/tmp/bald-branch-controlled/cand/bald-pe",
+          "--no-fork",
+          "--threads=1",
+          "/entry:entry",
+          "/subsystem:console",
+          "/opt:noref,noicf",
+          "/timestamp:0",
+          "/tmp/bald-branch-controlled/arm64.obj",
+          "-o",
+          "/tmp/bald-branch-controlled/cand/bald-pe-arm64-ordinary.exe"
+        ]
+      },
+      "instructions": {
+        "base": [
+          726967,
+          726962,
+          726962
+        ],
+        "cand": [
+          726964,
+          726964,
+          726964
+        ]
+      },
+      "output_sha256": "0ce9130b60e9cb09ffd68e03502392d81e5375aee2f0eeaf693f99664f1811ce",
+      "instruction_delta_percent": 0.0002751175439685838,
+      "candidate_over_baseline_95ci": [
+        1.0007101931232494,
+        0.9991612596768265,
+        1.002261527778484
+      ],
+      "noninferiority_p_1_percent": 3.089927476612152e-31
+    },
+    "bald-pe-branch26-4096": {
+      "rounds": 3000,
+      "argv": {
+        "base": [
+          "/tmp/bald-branch-controlled/base/bald-pe",
+          "--no-fork",
+          "--threads=1",
+          "/entry:entry",
+          "/subsystem:console",
+          "/opt:noref,noicf",
+          "/timestamp:0",
+          "/tmp/bald-branch-controlled/branch26.obj",
+          "/tmp/bald-branch-controlled/branch-target.obj",
+          "-o",
+          "/tmp/bald-branch-controlled/base/bald-pe-branch26-4096.exe"
+        ],
+        "cand": [
+          "/tmp/bald-branch-controlled/cand/bald-pe",
+          "--no-fork",
+          "--threads=1",
+          "/entry:entry",
+          "/subsystem:console",
+          "/opt:noref,noicf",
+          "/timestamp:0",
+          "/tmp/bald-branch-controlled/branch26.obj",
+          "/tmp/bald-branch-controlled/branch-target.obj",
+          "-o",
+          "/tmp/bald-branch-controlled/cand/bald-pe-branch26-4096.exe"
+        ]
+      },
+      "instructions": {
+        "base": [
+          3583586,
+          3583586,
+          3583586
+        ],
+        "cand": [
+          3309151,
+          3309151,
+          3309151
+        ]
+      },
+      "output_sha256": "deeb6cb8488cce5362b4e63e5951654932428f7f7e9da304c137b7d9acec6b1e",
+      "instruction_delta_percent": -7.658111176904924,
+      "candidate_over_baseline_95ci": [
+        0.9894780420344657,
+        0.988211405380302,
+        0.9907463021959123
+      ],
+      "noninferiority_p_1_percent": 6.607071179472196e-188
+    },
+    "bald-pe-branch19-4096": {
+      "rounds": 3000,
+      "argv": {
+        "base": [
+          "/tmp/bald-branch-controlled/base/bald-pe",
+          "--no-fork",
+          "--threads=1",
+          "/entry:entry",
+          "/subsystem:console",
+          "/opt:noref,noicf",
+          "/timestamp:0",
+          "/tmp/bald-branch-controlled/branch19.obj",
+          "/tmp/bald-branch-controlled/branch-target.obj",
+          "-o",
+          "/tmp/bald-branch-controlled/base/bald-pe-branch19-4096.exe"
+        ],
+        "cand": [
+          "/tmp/bald-branch-controlled/cand/bald-pe",
+          "--no-fork",
+          "--threads=1",
+          "/entry:entry",
+          "/subsystem:console",
+          "/opt:noref,noicf",
+          "/timestamp:0",
+          "/tmp/bald-branch-controlled/branch19.obj",
+          "/tmp/bald-branch-controlled/branch-target.obj",
+          "-o",
+          "/tmp/bald-branch-controlled/cand/bald-pe-branch19-4096.exe"
+        ]
+      },
+      "instructions": {
+        "base": [
+          3599970,
+          3599970,
+          3599970
+        ],
+        "cand": [
+          3321439,
+          3321439,
+          3321439
+        ]
+      },
+      "output_sha256": "f554f8144853d0800185d729341cdbbc900ae5cdfe48ef11ec0b1350b223cf1a",
+      "instruction_delta_percent": -7.7370366975280325,
+      "candidate_over_baseline_95ci": [
+        0.990021213744169,
+        0.9887654801647675,
+        0.991278542107019
+      ],
+      "noninferiority_p_1_percent": 3.33138246474094e-182
+    },
+    "bald-pe-branch14-4096": {
+      "rounds": 3000,
+      "argv": {
+        "base": [
+          "/tmp/bald-branch-controlled/base/bald-pe",
+          "--no-fork",
+          "--threads=1",
+          "/entry:entry",
+          "/subsystem:console",
+          "/opt:noref,noicf",
+          "/timestamp:0",
+          "/tmp/bald-branch-controlled/branch14.obj",
+          "/tmp/bald-branch-controlled/branch-target.obj",
+          "-o",
+          "/tmp/bald-branch-controlled/base/bald-pe-branch14-4096.exe"
+        ],
+        "cand": [
+          "/tmp/bald-branch-controlled/cand/bald-pe",
+          "--no-fork",
+          "--threads=1",
+          "/entry:entry",
+          "/subsystem:console",
+          "/opt:noref,noicf",
+          "/timestamp:0",
+          "/tmp/bald-branch-controlled/branch14.obj",
+          "/tmp/bald-branch-controlled/branch-target.obj",
+          "-o",
+          "/tmp/bald-branch-controlled/cand/bald-pe-branch14-4096.exe"
+        ]
+      },
+      "instructions": {
+        "base": [
+          5568573,
+          5568573,
+          5568573
+        ],
+        "cand": [
+          5629987,
+          5629987,
+          5629987
+        ]
+      },
+      "output_sha256": "677621c25d909f9c01209ae1b540014898c1d39a67ec0021de6dfba39b5104f7",
+      "instruction_delta_percent": 1.1028678262815284,
+      "candidate_over_baseline_95ci": [
+        1.0024513849932868,
+        1.0014638293921645,
+        1.0034399144349377
+      ],
+      "noninferiority_p_1_percent": 6.138332691600761e-49
+    }
+  },
+  "noninferiority": {
+    "cleared": [
+      "bald-x64-ordinary",
+      "bald-arm64-ordinary",
+      "bald-branch26-4096",
+      "bald-branch19-4096",
+      "bald-branch14-4096",
+      "bald-pe-x64-ordinary",
+      "bald-pe-arm64-ordinary",
+      "bald-pe-branch26-4096",
+      "bald-pe-branch19-4096",
+      "bald-pe-branch14-4096"
+    ],
+    "inconclusive": []
+  }
+}

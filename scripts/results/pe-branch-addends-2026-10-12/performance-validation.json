@@ -1,0 +1,542 @@
+{
+  "archive_sha256": "cd1df5c645096def317b755d192e779369559d16c4ccb76c732e86ca6e124fce",
+  "archive_files": {
+    "performance/arm64.c": {
+      "bytes": 28,
+      "sha256": "91933d178a95434284f7db04221126e58efe4cded62db174df8638bc7f4ce438"
+    },
+    "performance/arm64.obj": {
+      "bytes": 422,
+      "sha256": "a634903dd2cbdcf2c8f0d5cde0fef5c65467338739a221cd4afde9113a11afcf"
+    },
+    "performance/bald-arm64-ordinary-base-0.cg": {
+      "bytes": 435449,
+      "sha256": "96dedafe2795774537a32b027a25077ed74bdd4d1c1d93eee0027940bde980af"
+    },
+    "performance/bald-arm64-ordinary-base-1.cg": {
+      "bytes": 435449,
+      "sha256": "e9a128ef8fcd4d25281890fbbf5f72fbf60f1cf020ec083c3f1a50897a2b9247"
+    },
+    "performance/bald-arm64-ordinary-base-2.cg": {
+      "bytes": 435449,
+      "sha256": "8a65d05e1a32d8828594d7653829d8472c17836f5dd0891f240ff84710d825bf"
+    },
+    "performance/bald-arm64-ordinary-cand-0.cg": {
+      "bytes": 435377,
+      "sha256": "3c6b2ce81dcb63ada87fb09ad4aabd59ad9919aaca7b95c3aa4e656fc7ca79e1"
+    },
+    "performance/bald-arm64-ordinary-cand-1.cg": {
+      "bytes": 435377,
+      "sha256": "5e52543b37aa57be31dde60f96ae740d67e7aa43559025f1ac8b99906808ffdb"
+    },
+    "performance/bald-arm64-ordinary-cand-2.cg": {
+      "bytes": 435377,
+      "sha256": "7cc723df95b74c0ba5dc0994440ac52f5e50bce98cb4a5206191bec6607dfa48"
+    },
+    "performance/bald-arm64-ordinary-lld.exe": {
+      "bytes": 1024,
+      "sha256": "80531622869b346cee4d490936060eea4394ca72fa88483d0b153aa0bdbe121a"
+    },
+    "performance/bald-branch14-4096-base-0.cg": {
+      "bytes": 516077,
+      "sha256": "088aab994c41e58c9d18d5a75808f57973fc3534246e091c0166c67e492aad61"
+    },
+    "performance/bald-branch14-4096-base-1.cg": {
+      "bytes": 516077,
+      "sha256": "32f3cca55d35f1c1c37889d46f5d9571a5a74aae30624284042a06dac54402ba"
+    },
+    "performance/bald-branch14-4096-base-2.cg": {
+      "bytes": 516077,
+      "sha256": "e09ef15030d07d4c4f7a749cdf6a4b05aedd9c75863446532d514eb7d67d0c7e"
+    },
+    "performance/bald-branch14-4096-cand-0.cg": {
+      "bytes": 516257,
+      "sha256": "33ed0d806f4c84066f481d6885468a952e0e56d08ef17d294a933b1cade4eb24"
+    },
+    "performance/bald-branch14-4096-cand-1.cg": {
+      "bytes": 516257,
+      "sha256": "57c345743129d67386931b12ec9e8fd4c6d8883786cf2cfabddf9312fe312683"
+    },
+    "performance/bald-branch14-4096-cand-2.cg": {
+      "bytes": 516257,
+      "sha256": "1934d9f35926cdbc7a61aa35840bab2735f52cc7dddeba7797c40855e0263d90"
+    },
+    "performance/bald-branch14-4096-lld.exe": {
+      "bytes": 18944,
+      "sha256": "7fc316c00d01a7bdbf1c603845185e56979904f6d9bd7bf647f224f801b51f0c"
+    },
+    "performance/bald-branch19-4096-base-0.cg": {
+      "bytes": 502857,
+      "sha256": "95c1c771d2a78dabed688301a140b8852df3633c01d71b81de6105e7e832e128"
+    },
+    "performance/bald-branch19-4096-base-1.cg": {
+      "bytes": 502857,
+      "sha256": "f22e36fd41583e56ca5dbdf621195b7dd7b9bbd5d0b5e08431d2e19d843fb3fc"
+    },
+    "performance/bald-branch19-4096-base-2.cg": {
+      "bytes": 502857,
+      "sha256": "3cbc42caad6c0ee1a69339e0e0ce57f0e677ac280bba78726e267954cfbc3274"
+    },
+    "performance/bald-branch19-4096-cand-0.cg": {
+      "bytes": 502367,
+      "sha256": "18e04a30f2dd2cab0e950ad11af6ba771dc1b8d54e87b489a0fe06e6d4d506cb"
+    },
+    "performance/bald-branch19-4096-cand-1.cg": {
+      "bytes": 502367,
+      "sha256": "7284740c13ebc4c1dfc64f2261585da58406ad78221ea3830b194d972aa1461b"
+    },
+    "performance/bald-branch19-4096-cand-2.cg": {
+      "bytes": 502367,
+      "sha256": "5e870b9be95ef720b5c00ed21d0c55ec46d18929792cb3b78bed4baac9cdd2a3"
+    },
+    "performance/bald-branch19-4096-lld.exe": {
+      "bytes": 18944,
+      "sha256": "d8601431ae2b3e03f894254556c112ced0f4717ec411b456c0ba37592fd3bef2"
+    },
+    "performance/bald-branch26-4096-base-0.cg": {
+      "bytes": 502798,
+      "sha256": "cee49adb953078cb3b75460df2bf0c54d3e368f90272e7676c5b55e8f0a5bd18"
+    },
+    "performance/bald-branch26-4096-base-1.cg": {
+      "bytes": 502798,
+      "sha256": "625d0531cd0c768585dc1a450984549e99bda335bf1e3687b0750ffd9fa67e4e"
+    },
+    "performance/bald-branch26-4096-base-2.cg": {
+      "bytes": 502798,
+      "sha256": "22319c7eef155114a825ae7dbb5b953fbcd667db68dda6735ed833fb740d897a"
+    },
+    "performance/bald-branch26-4096-cand-0.cg": {
+      "bytes": 502288,
+      "sha256": "bbd268675eff4646a40bb4f3191486fd13bb15b31834f695ff5681a52a37e4d0"
+    },
+    "performance/bald-branch26-4096-cand-1.cg": {
+      "bytes": 502288,
+      "sha256": "c79ac484e2f04c632d3733bbaee799e67ab1925ecd9f9cc6133fe66f80b83e34"
+    },
+    "performance/bald-branch26-4096-cand-2.cg": {
+      "bytes": 502288,
+      "sha256": "fe0d9d4a32b388f84a3f7ff51e98379a6867aaf6a83e307a95431bdd45a00168"
+    },
+    "performance/bald-branch26-4096-lld.exe": {
+      "bytes": 18944,
+      "sha256": "3cf96618cd94d3cfbb2b67d93edf80b4608f0de002a3ef3f3cc32989e6f8a137"
+    },
+    "performance/bald-pe-arm64-ordinary-base-0.cg": {
+      "bytes": 430039,
+      "sha256": "0b0e04ff525e96cddd3a589b667d64f907547879453bab7961bc052d1963727e"
+    },
+    "performance/bald-pe-arm64-ordinary-base-1.cg": {
+      "bytes": 430039,
+      "sha256": "d102958d34edb65a7d0fcffee2c553cf9b1bce4c9bbfe944433af4661257a681"
+    },
+    "performance/bald-pe-arm64-ordinary-base-2.cg": {
+      "bytes": 430039,
+      "sha256": "93f7bad0d932896a92b3e1d428a005f8ac96f20b20b05278830168a36d7df22c"
+    },
+    "performance/bald-pe-arm64-ordinary-cand-0.cg": {
+      "bytes": 430038,
+      "sha256": "7439af5c09aa8ac3bc708ed2b98b1aa5f3e9e51c1c66dde9ae0390de06b7db69"
+    },
+    "performance/bald-pe-arm64-ordinary-cand-1.cg": {
+      "bytes": 430038,
+      "sha256": "764145c18ad37fda4b76ebbf1373966d94b604e10ef4e3d639bc207d5a3617f9"
+    },
+    "performance/bald-pe-arm64-ordinary-cand-2.cg": {
+      "bytes": 430038,
+      "sha256": "39b880af212437e8ecf591194080fb0b538200723b6051e022e586113494411a"
+    },
+    "performance/bald-pe-arm64-ordinary-lld.exe": {
+      "bytes": 1024,
+      "sha256": "80531622869b346cee4d490936060eea4394ca72fa88483d0b153aa0bdbe121a"
+    },
+    "performance/bald-pe-branch14-4096-base-0.cg": {
+      "bytes": 510771,
+      "sha256": "a6bcf5ab9a5cf8688e42c74dddc5ee8352c2497434596e822807086a0229d98c"
+    },
+    "performance/bald-pe-branch14-4096-base-1.cg": {
+      "bytes": 510771,
+      "sha256": "54beaaac9a3a195935d411e6871e81a4d4228fd0ad788e7a1945aa3d9adb1ebe"
+    },
+    "performance/bald-pe-branch14-4096-base-2.cg": {
+      "bytes": 510771,
+      "sha256": "d9892e0a75fdc90e0743d01cc59dbb8a7883afe5e80a5b84da021ac2a0cbe173"
+    },
+    "performance/bald-pe-branch14-4096-cand-0.cg": {
+      "bytes": 511104,
+      "sha256": "f6b7c2c91aaa07ff92f35d56273f0ed317776cdff14a389507f7b726097d686b"
+    },
+    "performance/bald-pe-branch14-4096-cand-1.cg": {
+      "bytes": 511104,
+      "sha256": "f9fc8f3cb8a62a34bd8ca37a623320c266e334b417d871059dcc593c654c4ddc"
+    },
+    "performance/bald-pe-branch14-4096-cand-2.cg": {
+      "bytes": 511104,
+      "sha256": "8d7295446999ea4095e8cab517dbf94056860cbf8ebebf4e3b5d54e1db67038a"
+    },
+    "performance/bald-pe-branch14-4096-lld.exe": {
+      "bytes": 18944,
+      "sha256": "7fc316c00d01a7bdbf1c603845185e56979904f6d9bd7bf647f224f801b51f0c"
+    },
+    "performance/bald-pe-branch19-4096-base-0.cg": {
+      "bytes": 497675,
+      "sha256": "a588efe0e7e881d2961ef5b4cc90e8742eda9ad3f105e079c8a80a401f7f17ff"
+    },
+    "performance/bald-pe-branch19-4096-base-1.cg": {
+      "bytes": 497675,
+      "sha256": "dd1fe8807ffa3ad7d1b9ca82e154573ea1a3c983594aa8b31eec3d48b1c7889c"
+    },
+    "performance/bald-pe-branch19-4096-base-2.cg": {
+      "bytes": 497675,
+      "sha256": "ac34676ee50c857540dbbdabbb7dd1bf73851c5ea4b9f8dd0ae617446bc9ef7c"
+    },
+    "performance/bald-pe-branch19-4096-cand-0.cg": {
+      "bytes": 497184,
+      "sha256": "dc5e4f0795791d6bde305bc50386348849c7ecacfef58d7c9a2fcf473f09ce49"
+    },
+    "performance/bald-pe-branch19-4096-cand-1.cg": {
+      "bytes": 497184,
+      "sha256": "f35da3322a258919e02bd6aefd14e300ded042d57b26381af1112ac6c3e01a9d"
+    },
+    "performance/bald-pe-branch19-4096-cand-2.cg": {
+      "bytes": 497184,
+      "sha256": "ea7cbc8127a66a8821bdcb1fc2096a6fe0af57067e545473cc4f3c1069e8f85b"
+    },
+    "performance/bald-pe-branch19-4096-lld.exe": {
+      "bytes": 18944,
+      "sha256": "d8601431ae2b3e03f894254556c112ced0f4717ec411b456c0ba37592fd3bef2"
+    },
+    "performance/bald-pe-branch26-4096-base-0.cg": {
+      "bytes": 497690,
+      "sha256": "4f77797f083d2997e4e4b107086d30b786d85269790ec80386c4f0b58175b536"
+    },
+    "performance/bald-pe-branch26-4096-base-1.cg": {
+      "bytes": 497690,
+      "sha256": "54090aedc58a67af55e14159de897b79873961e7945d80a5826593d180cab99d"
+    },
+    "performance/bald-pe-branch26-4096-base-2.cg": {
+      "bytes": 497690,
+      "sha256": "fa1a6a4c3f0ee6b912e166c280b16d8c3a2a06109b4a872e2577c1c8ccd37777"
+    },
+    "performance/bald-pe-branch26-4096-cand-0.cg": {
+      "bytes": 497159,
+      "sha256": "0bf14849980c065a99d51ae92c2420fd9f6f7119fbfdbbb1bac6884bb3adcbbb"
+    },
+    "performance/bald-pe-branch26-4096-cand-1.cg": {
+      "bytes": 497159,
+      "sha256": "5df960055237382f2ad97c02a22a341dc3d9aadf735a5976f4db4d42f4e7ef55"
+    },
+    "performance/bald-pe-branch26-4096-cand-2.cg": {
+      "bytes": 497159,
+      "sha256": "218244776911868267c6cb9c9e3b7b91129fe2306a76e0f55e2fd66d4a241c94"
+    },
+    "performance/bald-pe-branch26-4096-lld.exe": {
+      "bytes": 18944,
+      "sha256": "3cf96618cd94d3cfbb2b67d93edf80b4608f0de002a3ef3f3cc32989e6f8a137"
+    },
+    "performance/bald-pe-x64-ordinary-base-0.cg": {
+      "bytes": 429312,
+      "sha256": "254ab216f938f0c2e5cb0987ea9345a6bca54686455d5059ea80f94f5b09771d"
+    },
+    "performance/bald-pe-x64-ordinary-base-1.cg": {
+      "bytes": 429312,
+      "sha256": "57e3e3a23c4137601ec315c7484ec4a0e0859ffe68d08bbc42fdc98a5ea4d3b3"
+    },
+    "performance/bald-pe-x64-ordinary-base-2.cg": {
+      "bytes": 429312,
+      "sha256": "b3070362d605a14653e9520028479c35d70d7c575be12bffbb219d31982f765d"
+    },
+    "performance/bald-pe-x64-ordinary-cand-0.cg": {
+      "bytes": 429313,
+      "sha256": "55ef1eed1cf45f99aee450de9f2d6ac9265c333de3e8a0a9cda5711dea7176e0"
+    },
+    "performance/bald-pe-x64-ordinary-cand-1.cg": {
+      "bytes": 429313,
+      "sha256": "206527a8d373942f57071626aaa76a99f77be2337c154b045db10baa8c9f10fd"
+    },
+    "performance/bald-pe-x64-ordinary-cand-2.cg": {
+      "bytes": 429313,
+      "sha256": "a067e92ad18fed537a4661a3c7665b9aaecb39fa5909945e15338634de0e8b34"
+    },
+    "performance/bald-pe-x64-ordinary-lld.exe": {
+      "bytes": 1024,
+      "sha256": "aefc2b459d0f6401bf70b2f21c783d83bf133a0491b575f4c61a3dde03a31ebb"
+    },
+    "performance/bald-x64-ordinary-base-0.cg": {
+      "bytes": 434707,
+      "sha256": "c5f9d3aa85d813ad3a30758c8e6f5271d681106ab5baa9b97401e3224515fcc8"
+    },
+    "performance/bald-x64-ordinary-base-1.cg": {
+      "bytes": 434707,
+      "sha256": "f7609633506fd1b533093ec50524e9db973412d990fe517d8cf6f255257a10fe"
+    },
+    "performance/bald-x64-ordinary-base-2.cg": {
+      "bytes": 434707,
+      "sha256": "770957746ee2a48a760cc3227790544f22c2263492e3dd4e1d6fa0da6349226a"
+    },
+    "performance/bald-x64-ordinary-cand-0.cg": {
+      "bytes": 434616,
+      "sha256": "3b55266d6dbf38d4bc30102db63c7a38b245b55a907fce07718686b339842243"
+    },
+    "performance/bald-x64-ordinary-cand-1.cg": {
+      "bytes": 434616,
+      "sha256": "21aa15d0ba7562fc75a86f8109b791ce653e0ec9d6c8a529ac137f4cc8fb6093"
+    },
+    "performance/bald-x64-ordinary-cand-2.cg": {
+      "bytes": 434616,
+      "sha256": "8ac9b6347fcebca75e92c808088ed00d9a87606710e6d114cd26f15482bd7da3"
+    },
+    "performance/bald-x64-ordinary-lld.exe": {
+      "bytes": 1024,
+      "sha256": "aefc2b459d0f6401bf70b2f21c783d83bf133a0491b575f4c61a3dde03a31ebb"
+    },
+    "performance/base/bald-arm64-ordinary.exe": {
+      "bytes": 2874,
+      "sha256": "0ce9130b60e9cb09ffd68e03502392d81e5375aee2f0eeaf693f99664f1811ce"
+    },
+    "performance/base/bald-branch14-4096.exe": {
+      "bytes": 20300,
+      "sha256": "677621c25d909f9c01209ae1b540014898c1d39a67ec0021de6dfba39b5104f7"
+    },
+    "performance/base/bald-branch19-4096.exe": {
+      "bytes": 20300,
+      "sha256": "f554f8144853d0800185d729341cdbbc900ae5cdfe48ef11ec0b1350b223cf1a"
+    },
+    "performance/base/bald-branch26-4096.exe": {
+      "bytes": 20300,
+      "sha256": "deeb6cb8488cce5362b4e63e5951654932428f7f7e9da304c137b7d9acec6b1e"
+    },
+    "performance/base/bald-pe-arm64-ordinary.exe": {
+      "bytes": 2874,
+      "sha256": "0ce9130b60e9cb09ffd68e03502392d81e5375aee2f0eeaf693f99664f1811ce"
+    },
+    "performance/base/bald-pe-branch14-4096.exe": {
+      "bytes": 20300,
+      "sha256": "677621c25d909f9c01209ae1b540014898c1d39a67ec0021de6dfba39b5104f7"
+    },
+    "performance/base/bald-pe-branch19-4096.exe": {
+      "bytes": 20300,
+      "sha256": "f554f8144853d0800185d729341cdbbc900ae5cdfe48ef11ec0b1350b223cf1a"
+    },
+    "performance/base/bald-pe-branch26-4096.exe": {
+      "bytes": 20300,
+      "sha256": "deeb6cb8488cce5362b4e63e5951654932428f7f7e9da304c137b7d9acec6b1e"
+    },
+    "performance/base/bald-pe-x64-ordinary.exe": {
+      "bytes": 2874,
+      "sha256": "4bbbf8f06874f80d8d80e02fea9df866c2d2d788efc85e3145acf800c9f217d4"
+    },
+    "performance/base/bald-x64-ordinary.exe": {
+      "bytes": 2874,
+      "sha256": "4bbbf8f06874f80d8d80e02fea9df866c2d2d788efc85e3145acf800c9f217d4"
+    },
+    "performance/branch-target.obj": {
+      "bytes": 372,
+      "sha256": "790c933b922049cf6f834d889303a073a76521f4e5d0bab76a825851b2163654"
+    },
+    "performance/branch-target.s": {
+      "bytes": 79,
+      "sha256": "3d673f53cd39c1d829374b78b2d9b72f95c1ddf6f49da73942c07932ca164213"
+    },
+    "performance/branch14.obj": {
+      "bytes": 57640,
+      "sha256": "422d31bd617109058f4e1d86f00d0461a84ac9a7a216c570386f803338816e69"
+    },
+    "performance/branch14.s": {
+      "bytes": 77872,
+      "sha256": "22e4c3b3761555b5a711453046443bf0a23aedcb5192c7051b786123423ce93c"
+    },
+    "performance/branch19.obj": {
+      "bytes": 57640,
+      "sha256": "297cd40e693ff782032d0fbad7691667db30816d38ec212010f66f22a4a93a37"
+    },
+    "performance/branch19.s": {
+      "bytes": 53296,
+      "sha256": "d06a7d66c6c9d47313996034c239c3d388cc0001846119df217776e4ec69b84f"
+    },
+    "performance/branch26.obj": {
+      "bytes": 57640,
+      "sha256": "99b63c74c8900df29ff8c43b12df592c660a507161c7d821d9706f6fb62f858a"
+    },
+    "performance/branch26.s": {
+      "bytes": 41008,
+      "sha256": "3a8430775aa8ff226c3ddf5fda0e675661d11ef5742959f170b0c4c5ee69a23a"
+    },
+    "performance/cand/bald-arm64-ordinary.exe": {
+      "bytes": 2874,
+      "sha256": "0ce9130b60e9cb09ffd68e03502392d81e5375aee2f0eeaf693f99664f1811ce"
+    },
+    "performance/cand/bald-branch14-4096.exe": {
+      "bytes": 20300,
+      "sha256": "677621c25d909f9c01209ae1b540014898c1d39a67ec0021de6dfba39b5104f7"
+    },
+    "performance/cand/bald-branch19-4096.exe": {
+      "bytes": 20300,
+      "sha256": "f554f8144853d0800185d729341cdbbc900ae5cdfe48ef11ec0b1350b223cf1a"
+    },
+    "performance/cand/bald-branch26-4096.exe": {
+      "bytes": 20300,
+      "sha256": "deeb6cb8488cce5362b4e63e5951654932428f7f7e9da304c137b7d9acec6b1e"
+    },
+    "performance/cand/bald-pe-arm64-ordinary.exe": {
+      "bytes": 2874,
+      "sha256": "0ce9130b60e9cb09ffd68e03502392d81e5375aee2f0eeaf693f99664f1811ce"
+    },
+    "performance/cand/bald-pe-branch14-4096.exe": {
+      "bytes": 20300,
+      "sha256": "677621c25d909f9c01209ae1b540014898c1d39a67ec0021de6dfba39b5104f7"
+    },
+    "performance/cand/bald-pe-branch19-4096.exe": {
+      "bytes": 20300,
+      "sha256": "f554f8144853d0800185d729341cdbbc900ae5cdfe48ef11ec0b1350b223cf1a"
+    },
+    "performance/cand/bald-pe-branch26-4096.exe": {
+      "bytes": 20300,
+      "sha256": "deeb6cb8488cce5362b4e63e5951654932428f7f7e9da304c137b7d9acec6b1e"
+    },
+    "performance/cand/bald-pe-x64-ordinary.exe": {
+      "bytes": 2874,
+      "sha256": "4bbbf8f06874f80d8d80e02fea9df866c2d2d788efc85e3145acf800c9f217d4"
+    },
+    "performance/cand/bald-x64-ordinary.exe": {
+      "bytes": 2874,
+      "sha256": "4bbbf8f06874f80d8d80e02fea9df866c2d2d788efc85e3145acf800c9f217d4"
+    },
+    "performance/x64.c": {
+      "bytes": 28,
+      "sha256": "91933d178a95434284f7db04221126e58efe4cded62db174df8638bc7f4ce438"
+    },
+    "performance/x64.obj": {
+      "bytes": 420,
+      "sha256": "eeadac59503830b2a3fd5adc7b71bf1e4e0e4eaecb5a540807c9139981425e2d"
+    },
+    "diagnostics/measurements.raw.json": {
+      "bytes": 1631641,
+      "sha256": "7df1155f115afcf20eee6ef2a237c923f1e2e4fc40f50d4ef5eeac681f29af5c"
+    },
+    "diagnostics/path-null-diagnostic.json": {
+      "bytes": 48470,
+      "sha256": "dec85f8fb763e47c895ca25ad1145b59a6962c33c59b26d61ca24ed9a0cc32d2"
+    },
+    "diagnostics/hardlink-path-null.json": {
+      "bytes": 21736,
+      "sha256": "4fabca68d749f35f4e44006fd7a04620bd51466ed81b7173a74573079b9ec788"
+    },
+    "diagnostics/usage-diagnostic.json": {
+      "bytes": 90869,
+      "sha256": "7b05efdc4995c1ffe7ed84e50801ac1a0147209bf6a57b34d1be8ae5633c49a6"
+    },
+    "diagnostics/profile.relocations.json": {
+      "bytes": 14763,
+      "sha256": "776538cc0ffe75fc6c4e879c2fca4dc7c03ec9c5e4d532e6f243331200aa32f6"
+    },
+    "diagnostics/profile.optimized.json": {
+      "bytes": 14826,
+      "sha256": "e4837e8af157b3fbd3541b578310d08ff26dbc830e09f2e3e8345de742bb7fcc"
+    },
+    "diagnostics/profile.cached.json": {
+      "bytes": 14832,
+      "sha256": "34006c8c36cb49e5d34b434783b1728e05b181caab7ec66017d141530e967537"
+    },
+    "diagnostics/profile.inline.json": {
+      "bytes": 14827,
+      "sha256": "f4af0cc15ef6df34db440745e6b092728c35853e2d9905108b3d2564521c8468"
+    },
+    "diagnostics/profile.final.json": {
+      "bytes": 14828,
+      "sha256": "3ed7cb31e1ffab87d629165d0f178b3cce75e7d8780872b83558c72f44b0e33f"
+    },
+    "validation/bald-resume-arm64-final.log": {
+      "bytes": 3476,
+      "sha256": "16f415e0bb30e9ea35d5dcc6ff1a03f64ae90c7bcd2ed24ff06a9514030279df"
+    },
+    "validation/bald-resume-baseline-branch.log": {
+      "bytes": 514,
+      "sha256": "aaf170409f2a6d0e47f6e4df540d7b8120ebe6392b5ecce532d5b22be0c4b534"
+    },
+    "validation/bald-resume-baseline-build.log": {
+      "bytes": 59179,
+      "sha256": "5bdc05847b5b04059b4f0d5f9074d2f7790f131b99d6632729ec53e9c8361eee"
+    },
+    "validation/bald-resume-branch-test.log": {
+      "bytes": 2688,
+      "sha256": "86455b9c0aec228d33edb80908161479d799c6506ff85520fcd4b65df309e63b"
+    },
+    "validation/bald-resume-cached-addend-build.log": {
+      "bytes": 7055,
+      "sha256": "148d331b29a6524ee420ecdb5e330bc3617fa1b79dda0a86fd8c9aad9df1aed4"
+    },
+    "validation/bald-resume-candidate-build.log": {
+      "bytes": 2429,
+      "sha256": "71c708b0bef67f4f56e8843b4d5667311523f8676cb59e509edb3b1123a573c0"
+    },
+    "validation/bald-resume-clippy.log": {
+      "bytes": 6927,
+      "sha256": "f78f0b9c8009e709a3a407bf4af4ab20ec9e29d118f99f5ef99f7c9e9d346a1a"
+    },
+    "validation/bald-resume-final-build.log": {
+      "bytes": 2237,
+      "sha256": "730255e3583130e7431ae6148d6273a620e004df89eb53a5202c7fc50cf68f39"
+    },
+    "validation/bald-resume-final-clippy.log": {
+      "bytes": 572,
+      "sha256": "d3a91c0639e177c60708df219614aec72951a74d274af57e81ecf3df4a2affde"
+    },
+    "validation/bald-resume-inline-build.log": {
+      "bytes": 7055,
+      "sha256": "df624565256e630fcf4776691d3f4c2801435939620e4586fdaf4643bcd9148b"
+    },
+    "validation/bald-resume-optimized-build.log": {
+      "bytes": 2429,
+      "sha256": "b7a9c484edaca798b4e630373c56f11e798b74257b0f083bace23e3f9bc2ccb7"
+    },
+    "validation/bald-resume-pe-differential.log": {
+      "bytes": 1498,
+      "sha256": "93476342daeb967ab9deba76dc53259085b501db0f2e76138b837ddb969395dd"
+    },
+    "validation/bald-resume-pe-tests.log": {
+      "bytes": 21547,
+      "sha256": "b2b4050c84b36994edfea491cfc661a4fd317c4926663de839c12891a3492f61"
+    },
+    "validation/bald-resume-performance-controlled.log": {
+      "bytes": 1933,
+      "sha256": "06507eb75e83e72952dc9641529f1eccd0c30e83e494c8a20ce19280b268117f"
+    },
+    "validation/bald-resume-performance.log": {
+      "bytes": 1930,
+      "sha256": "8da0196c8e015af4fa1965f6cfd22342f39758aa9a1738c94c3ae8b1bf391e7d"
+    },
+    "validation/bald-resume-profile-cached.log": {
+      "bytes": 853,
+      "sha256": "d7fa1243104c7412f33969a50b13a8e972b0ce46e05454fb9ddac5c7733fdfa8"
+    },
+    "validation/bald-resume-profile-final.log": {
+      "bytes": 857,
+      "sha256": "c33cb8097bdffe07edd9ce3e62f98e36e44c52a5be6231664f5f110966cebc2c"
+    },
+    "validation/bald-resume-profile-inline.log": {
+      "bytes": 855,
+      "sha256": "91b5cf9b23949b3228d01308e9d3846a833fc0415f327e2d37152c4a48dab469"
+    },
+    "validation/bald-resume-profile-optimized.log": {
+      "bytes": 851,
+      "sha256": "8678ea9a7e8cc08146f5a07820e7025f5163a8f71fcdba40cb1e951b9a1d2b13"
+    },
+    "validation/bald-resume-profile-relocations.log": {
+      "bytes": 848,
+      "sha256": "fb550a6c2f466bc8c13c0141772062d15f47379cfe268b961c97d346657015e1"
+    },
+    "validation/bald-resume-release-arm64-final.log": {
+      "bytes": 1148,
+      "sha256": "ee6b10a64b3c7ee2491b1abdc3375bc62b1fe71b2e7c69d383061fcaa53d48b0"
+    },
+    "validation/bald-resume-standalone-arm64-final.log": {
+      "bytes": 1148,
+      "sha256": "5f65042a6fe62e8734382058fbb7cbde31897e68eaa0148695ed40f9fbd9d42d"
+    },
+    "validation/bald-resume-standalone-arm64.log": {
+      "bytes": 1089,
+      "sha256": "568d50f6f5e4758f2fed4950881ad1aa1b83e255de901d1695c89ee944f628cc"
+    }
+  },
+  "note": "Diagnostics include separate initial unpinned native samples, null controls, and pre-timing instruction-profile experiments. They are not pooled into the controlled performance report."
+}
