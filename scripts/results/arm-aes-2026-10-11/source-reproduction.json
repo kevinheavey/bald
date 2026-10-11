@@ -1,0 +1,10 @@
+{
+  "base": "6f3fcaf4527de48e2c68d645709ba5ca81741297",
+  "patch_applies": true,
+  "matches_remote_build_source": true,
+  "files": {
+    "crates/bald-output-patch/src/lib.rs": "36ab3986649a3662781119466e0209952ada1513a091e9090330ccec4a615c10",
+    "crates/bald-output-patch/src/digest_arm.rs": "9ae74ab35163ff0d71f57dc5928b7d846ac0b5644ebbc5dbf25d3cfa49a2df96",
+    "crates/bald-output-patch/tests/arm_digest.rs": "0c8ecd6d257ec6f69366acc7c933484d05ce6ae4e2750da5eeb46bea4b1f017b"
+  }
+}

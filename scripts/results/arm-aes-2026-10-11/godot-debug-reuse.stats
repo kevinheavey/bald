@@ -1,0 +1,34 @@
+bald: fast relink fell back to full link: the cache is disabled for this link
+bald:  startup:    2.075 ms  x3.44 cpus     591 flt  +  0.0MB (total 2.075 ms)
+bald:   expand:   12.376 ms  x23.32 cpus   37233 flt  + 77.6MB (total 14.451 ms)
+bald:      lto:    0.135 ms  x0.96 cpus     264 flt  +  0.0MB (total 14.586 ms)
+bald:    parse:    0.279 ms  x1.01 cpus     619 flt  +  0.0MB (total 14.866 ms)
+bald:  extract:  100.410 ms  x26.65 cpus  365766 flt  +893.5MB (total 115.276 ms)
+bald:  resolve:  194.638 ms  x23.02 cpus  421784 flt  +633.9MB (total 309.914 ms)
+bald:       gc:    0.099 ms  x0.86 cpus       0 flt  +  0.0MB (total 310.013 ms)
+bald:   layout:   55.946 ms  x21.09 cpus   36892 flt  +121.6MB (total 365.958 ms)
+bald: compress-debug:    0.085 ms  x0.94 cpus       0 flt  +  0.0MB (total 366.044 ms)
+bald:    write:  185.846 ms  x23.20 cpus   68322 flt  + 69.6MB (total 551.889 ms)
+	Command being timed: "/home/user/bald-mold-readme-run/bald @rsp -o /home/user/bald-arm-opt-evidence/godot-debug.out --no-fork --stats"
+	User time (seconds): 10.22
+	System time (seconds): 3.65
+	Percent of CPU this job got: 2235%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:00.62
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 7793808
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 931541
+	Voluntary context switches: 12525
+	Involuntary context switches: 7550
+	Swaps: 0
+	File system inputs: 0
+	File system outputs: 8
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
