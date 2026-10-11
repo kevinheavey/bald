@@ -1,0 +1,20 @@
+  20.83%    635 libwild::elf_writer::apply_debug_relocation::<libwild::elf::Class64, libwild::elf_x86_64::ElfX86_64, libwild::elf::ElfRela<libwild::elf::Class64>>
+   9.84%    300 libwild::elf_writer::apply_debug_relocations_impl::<libwild::elf::Class64, libwild::elf_x86_64::ElfX86_64, libwild::elf::ElfRela<libwild::elf::Class64>, core::iter::adapters::map::Map<core::iter::adapters::map::Map<core::iter::adapters::copied::Copied<core::slice::iter::Iter<object::elf::Rela64<object::endian::LittleEndian>>>, <libwild::elf::ElfRela<libwild::elf::Class64>>::new>, core::result::Result<libwild::elf::ElfRela<libwild::elf::Class64>, object::read::Error>::Ok>>
+   6.99%    213 _blake3_hash_many_avx512
+   6.14%    187 libwild::elf_writer::apply_relocations::<libwild::elf::Class64, libwild::elf_x86_64::ElfX86_64, libwild::elf::ElfRela<libwild::elf::Class64>, core::iter::adapters::map::Map<core::slice::iter::Iter<object::elf::Rela64<object::endian::LittleEndian>>, libwild::elf_writer::write_object_section<libwild::elf::Class64, libwild::elf_x86_64::ElfX86_64>::{closure#0}>>
+   5.12%    156 <memchr::arch::x86_64::avx2::memchr::One>::find_raw_avx2
+   3.94%    120 <rayon_core::job::HeapJob<<rayon_core::scope::Scope>::spawn<libwild::string_merging::process_input_section_group::{closure#1}>::{closure#0}> as rayon_core::job::Job>::execute
+   3.28%    100 <libwild::elf::Elf<libwild::elf::Class64> as libwild::platform::Platform>::load_object_section_relocations::<libwild::elf_x86_64::ElfX86_64>
+   3.22%     98 <sharded_offset_map::OffsetMap<libwild::string_merging::BucketOffset, 256>>::get
+   2.76%     84 libwild::string_merging::process_input_section::{closure#1}
+   2.53%     77 libwild::string_merging::find_string
+   2.03%     62 0x000000000017bb72
+   1.38%     42 foldhash::hash_bytes_long
+   1.35%     41 <hashbrown::raw::RawTable<(libwild::hash::PreHashed<libwild::symbol::UnversionedSymbolName>, libwild::symbol_db::SymbolId)>>::reserve_rehash::<hashbrown::map::make_hasher<libwild::hash::PreHashed<libwild::symbol::UnversionedSymbolName>, libwild::symbol_db::SymbolId, libwild::hash::PassThroughHasher>::{closure#0}>
+   1.12%     34 libwild::resolution::process_object::<libwild::elf::Elf<libwild::elf::Class64>>
+   1.08%     33 rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::iter::zip::ZipProducer<rayon::slice::IterMutProducer<libwild::resolution::ResolvedGroup<libwild::elf::Elf<libwild::elf::Class64>>>, rayon::slice::IterMutProducer<sharded_vec_writer::Shard<libwild::part_id::PartId>>>, rayon::iter::map_with::MapInitConsumer<rayon::iter::try_reduce::TryReduceConsumer<rayon::iter::ParallelIterator::try_for_each_init::ok<core::result::Result<(), libwild::error::Error>>, <() as core::default::Default>::default>, libwild::resolution::resolve_sections<libwild::elf::Elf<libwild::elf::Class64>>::{closure#1}, libwild::resolution::resolve_sections<libwild::elf::Elf<libwild::elf::Class64>>::{closure#2}>>
+   1.05%     32 <libwild::layout::ObjectLayoutState<libwild::elf::Elf<libwild::elf::Class64>>>::load_section::<libwild::elf_x86_64::ElfX86_64>
+   1.02%     31 <libwild::layout::GroupState<libwild::elf::Elf<libwild::elf::Class64>>>::do_pending_work::<libwild::elf_x86_64::ElfX86_64>
+   0.98%     30 libwild::elf_writer::write_symbols::<libwild::elf::Class64>
+   0.89%     27 <libwild::layout::FileLayoutState<libwild::elf::Elf<libwild::elf::Class64>>>::finalise_layout
+   0.85%     26 0x0000000000172246

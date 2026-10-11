@@ -1,0 +1,50 @@
+{
+  "case": "ripgrep-debug",
+  "scope": "Replay merge-section-symbol relocation offsets from captured ELF inputs.\nMechanism diagnostic over all archive members, not a model of selected/live sections.\n",
+  "objects": 1448,
+  "streams": 1318,
+  "variants": {
+    "32-low": {
+      "hits": 471187,
+      "lookups": 1046143,
+      "section_switches": 1370,
+      "hit_rate": 0.45040400786508156
+    },
+    "64-low": {
+      "hits": 517657,
+      "lookups": 1046143,
+      "section_switches": 1370,
+      "hit_rate": 0.4948243213403904
+    },
+    "128-low": {
+      "hits": 552633,
+      "lookups": 1046143,
+      "section_switches": 1370,
+      "hit_rate": 0.5282576091413889
+    },
+    "256-low": {
+      "hits": 573134,
+      "lookups": 1046143,
+      "section_switches": 1370,
+      "hit_rate": 0.5478543564311954
+    },
+    "32-xor": {
+      "hits": 471203,
+      "lookups": 1046143,
+      "section_switches": 1370,
+      "hit_rate": 0.4504193021412943
+    },
+    "64-xor": {
+      "hits": 517497,
+      "lookups": 1046143,
+      "section_switches": 1370,
+      "hit_rate": 0.4946713785782632
+    },
+    "32-mul": {
+      "hits": 470747,
+      "lookups": 1046143,
+      "section_switches": 1370,
+      "hit_rate": 0.44998341526923186
+    }
+  }
+}

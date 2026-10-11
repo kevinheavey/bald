@@ -1,0 +1,40 @@
+   4.40%     16 0x0000000000016074
+   3.85%     14 cfree
+   2.75%     10 <libwild::file_kind::FileKind>::identify_bytes
+   2.75%     10 <libwild::layout::FileLayoutState<libwild::elf::Elf<libwild::elf::Class64>>>::finalise_layout
+   2.75%     10 <core::iter::adapters::map::Map<core::iter::adapters::take_while::TakeWhile<core::iter::adapters::map::Map<core::iter::adapters::map::Map<core::slice::iter::IterMut<libwild::symbol_db::SymbolWriterShard<libwild::elf::Elf<libwild::elf::Class64>>>, &libwild::symbol_db::read_symbols<libwild::elf::Elf<libwild::elf::Class64>>::{closure#0}>, &<core::result::Result<_, _> as rayon::iter::FromParallelIterator<core::result::Result<_, _>>>::from_par_iter::ok<libwild::symbol_db::SymbolLoadOutputs, libwild::error::Error>::{closure#0}>, <rayon::iter::while_some::WhileSomeFolder<_> as rayon::iter::plumbing::Folder<core::option::Option<_>>>::consume_iter::some<libwild::symbol_db::SymbolLoadOutputs>::{closure#0}>, <core::option::Option<libwild::symbol_db::SymbolLoadOutputs>>::unwrap> as core::iter::traits::iterator::Iterator>::next
+   2.47%      9 libwild::resolution::process_object::<libwild::elf::Elf<libwild::elf::Class64>>
+   2.47%      9 <std::path::Path as core::hash::Hash>::hash::<hashbrown::hasher::DefaultHasher>
+   2.47%      9 <std::path::Components as core::iter::traits::double_ended::DoubleEndedIterator>::next_back
+   2.20%      8 <libwild::layout::ObjectLayoutState<libwild::elf::Elf<libwild::elf::Class64>>>::load_section::<libwild::elf_x86_64::ElfX86_64>
+   2.20%      8 libwild::elf_writer::apply_relocations::<libwild::elf::Class64, libwild::elf_x86_64::ElfX86_64, libwild::elf::ElfRela<libwild::elf::Class64>, core::iter::adapters::map::Map<core::slice::iter::Iter<object::elf::Rela64<object::endian::LittleEndian>>, libwild::elf_writer::write_object_section<libwild::elf::Class64, libwild::elf_x86_64::ElfX86_64>::{closure#0}>>
+   2.20%      8 __madvise
+   1.65%      6 libwild::elf_writer::write_symbols::<libwild::elf::Class64>
+   1.65%      6 rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::iter::zip::ZipProducer<rayon::slice::IterMutProducer<libwild::resolution::ResolvedGroup<libwild::elf::Elf<libwild::elf::Class64>>>, rayon::slice::IterMutProducer<sharded_vec_writer::Shard<libwild::part_id::PartId>>>, rayon::iter::map_with::MapInitConsumer<rayon::iter::try_reduce::TryReduceConsumer<rayon::iter::ParallelIterator::try_for_each_init::ok<core::result::Result<(), libwild::error::Error>>, <() as core::default::Default>::default>, libwild::resolution::resolve_sections<libwild::elf::Elf<libwild::elf::Class64>>::{closure#1}, libwild::resolution::resolve_sections<libwild::elf::Elf<libwild::elf::Class64>>::{closure#2}>>
+   1.65%      6 <libwild::input_data::TemporaryState<libwild::elf::Elf<libwild::elf::Class64>, libwild::fs::OsFileSystem>>::process_and_record_open_file_request
+   1.65%      6 <std::path::Components>::parse_next_component_back
+   1.37%      5 libwild::elf_writer::write_file::<libwild::elf::Class64, libwild::elf_x86_64::ElfX86_64>
+   1.37%      5 <libwild::elf::Elf<libwild::elf::Class64> as libwild::platform::Platform>::load_exception_frame_data::<libwild::elf_x86_64::ElfX86_64>
+   1.37%      5 <libwild::elf::Elf<libwild::elf::Class64> as libwild::platform::Platform>::load_object_section_relocations::<libwild::elf_x86_64::ElfX86_64>
+   1.37%      5 <memchr::arch::x86_64::avx2::memchr::One>::find_raw_avx2
+   1.37%      5 core::fmt::write
+   1.37%      5 __mmap
+   1.10%      4 libwild::elf_writer::write_eh_frame_relocations::<libwild::elf::Class64, libwild::elf_x86_64::ElfX86_64, libwild::elf::ElfRela<libwild::elf::Class64>, core::iter::adapters::map::Map<core::iter::adapters::copied::Copied<core::slice::iter::Iter<object::elf::Rela64<object::endian::LittleEndian>>>, <libwild::elf::ElfRela<libwild::elf::Class64>>::new>>
+   1.10%      4 <libwild::resolution::Resolver<libwild::elf::Elf<libwild::elf::Class64>>>::resolve_symbols_and_select_archive_entries
+   1.10%      4 <memchr::arch::x86_64::avx2::memchr::One>::find_raw
+   1.10%      4 alloc::fmt::format::format_inner
+   1.10%      4 0x000000000001619f
+   0.82%      3 rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::slice::IterProducer<&dyn libwild::fs::InputFileData>, rayon::iter::for_each::ForEachConsumer<<libwild::LinkerOutput as core::ops::drop::Drop>::drop::{closure#0}::{closure#0}>>
+   0.82%      3 <hashbrown::raw::RawTable<libwild::layout_rules::SectionRule>>::find::<<libwild::layout_rules::SectionRules>::lookup_rule::{closure#0}>::{closure#0}
+   0.82%      3 __rustc::__rust_no_alloc_shim_is_unstable_v2
+   0.82%      3 <colosseum::sync::Arena<libwild::input_data::InputFile<libwild::fs::OsInputFile>>>::alloc
+   0.82%      3 <libwild::version_script::RegularVersionScript>::find_match
+   0.82%      3 <libwild::symbol_db::SymbolBucket>::add_symbol
+   0.82%      3 <alloc::string::String as core::fmt::Write>::write_str
+   0.82%      3 __munmap
+   0.82%      3 0x000000000009a72e
+   0.82%      3 0x00000000000a030c
+   0.82%      3 0x00000000000a03c2
+   0.82%      3 0x000000000017221a
+   0.82%      3 0x000000000017b80f
+   0.82%      3 0x000000000017b874

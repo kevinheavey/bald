@@ -1,0 +1,22 @@
+  17.17%    350 bald_output_apply::apply_section (.llvm.6211640142559819848)
+   6.42%    131 __memcmp_evex_movbe
+   6.42%    131 __memmove_avx512_unaligned_erms
+   6.23%    127 bald_layout_bin_merge_scan::scan_merge_section_obj::<32, 33>
+   4.66%     95 bald_layout_bin_merge_core::dedup_fragment_slice::<false>
+   3.48%     71 rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::slice::IterProducer<&bald_input_types::ObjectFile>, rayon::iter::map::MapConsumer<rayon::iter::collect::consumer::CollectConsumer<core::result::Result<bald_gc_pre::precompute::FilePre, anyhow::Error>>, bald_gc_pre::precompute::{closure#2}>>
+   2.94%     60 bald_layout_bin_merge_core::rehash_dedup_entry
+   2.89%     59 bald_output_patch::digest_chunk_aes
+   2.80%     57 bald_input_parse::object_parse_impl (.llvm.17798251816778520372)
+   2.55%     52 <std::sync::once::Once>::call_once::<<bald_parallel_write::SeededOnce<&bald_input_storage::LinkStorage, bald_merge_radix::PreparedOffsetMap>>::get_or_init<<bald_layout_merge_types::FragMap>::build_bucket::{closure#0}>::{closure#0}>::{closure#0}
+   1.86%     38 bald_reloc_scan_loop::scan_sections::<bald_reloc_scan_x86_64::X86>
+   1.81%     37 bald_gc_mark::drain_pre::go
+   1.72%     35 std::sys::backtrace::__rust_begin_short_backtrace::<bald_output_populate::start::{closure#0}::{closure#0}::{closure#0}, ()>
+   1.62%     33 bald_input_scan::scan_member_impl (.llvm.10453483528962134220)
+   1.57%     32 rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::iter::enumerate::EnumerateProducer<rayon::slice::IterProducer<&bald_input_types::ObjectFile>>, rayon::iter::map::MapConsumer<rayon::iter::collect::consumer::CollectConsumer<core::result::Result<bald_layout_bin_classify::PreFile, anyhow::Error>>, bald_layout_bin_classify::classify_all::{closure#1}>>
+   1.32%     27 bald_layout_assign_locals::build_file_symbols::{closure#1}
+   1.18%     24 __strlen_evex
+   1.03%     21 <bald_input_types::ObjectFile>::relas_for
+   1.03%     21 <&bald_resolve_shards::resolve_mid::{closure#2} as core::ops::function::FnMut<(usize,)>>::call_mut
+   0.93%     19 bald_layout_bin_merge_scan::bucket_by_shard::<32, 33>
+   0.83%     17 rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::vec::DrainProducer<(&[bald_layout_script_types::Frag], usize, &mut [u8])>, rayon::iter::map::MapConsumer<rayon::iter::collect::consumer::CollectConsumer<core::result::Result<bald_output_apply_eh::WrittenRun, anyhow::Error>>, bald_output_apply_eh::write_eh_frame::{closure#3}>>
+   0.83%     17 bald_input_relocations::parse
