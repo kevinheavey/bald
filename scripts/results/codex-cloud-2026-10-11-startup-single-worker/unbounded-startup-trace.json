@@ -1,0 +1,12 @@
+[
+  {
+    "arm": "before",
+    "thread_clone_syscalls": 1,
+    "verified": true
+  },
+  {
+    "arm": "after1",
+    "thread_clone_syscalls": 0,
+    "verified": true
+  }
+]

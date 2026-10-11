@@ -1,0 +1,6 @@
+{"progress": "chain-9", "blocks": 8}
+{"progress": "chain-9", "blocks": 16}
+{"case": "chain-9", "threads": 1, "rival": "before", "ratio": [1.0321815528980107, 1.0066368415659839, 1.0583744943067568], "verdict": "inconclusive"}
+{"progress": "archive-100-percent", "blocks": 8}
+{"progress": "archive-100-percent", "blocks": 16}
+{"case": "archive-100-percent", "threads": 1, "rival": "before", "ratio": [0.9907376062056839, 0.970029963373825, 1.01188730390991], "verdict": "inconclusive"}

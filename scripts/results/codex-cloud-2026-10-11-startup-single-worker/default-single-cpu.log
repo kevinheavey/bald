@@ -1,0 +1,5 @@
+{"progress": "chain-9", "blocks": 8}
+{"progress": "chain-9", "blocks": 16}
+{"progress": "chain-9", "blocks": 24}
+{"progress": "chain-9", "blocks": 32}
+{"case": "chain-9", "threads": "auto", "rival": "before", "ratio": [1.0251659925454168, 1.0142759787204374, 1.0361729295782767], "verdict": "win"}

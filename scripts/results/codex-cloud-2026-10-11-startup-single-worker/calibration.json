@@ -1,0 +1,4729 @@
+{
+  "affinity": [
+    0,
+    1
+  ],
+  "method": "paired log ratios averaged within independent measurement blocks",
+  "timing": "unchanged bench_exec ready/go, each link a fresh process and output",
+  "quiet": "before and after every block; no idle sleep between individual links",
+  "arguments": {
+    "label": "calibration",
+    "after": "/tmp/bald-startup-cloud-20261011/before/bald",
+    "before": "/tmp/bald-startup-cloud-20261011/before/bald",
+    "cases": "chain-9",
+    "blocks": 128,
+    "rounds_per_block": 64,
+    "calibration": true,
+    "threads": "1",
+    "two_arm": true,
+    "original": null,
+    "cpu_limit": 2
+  },
+  "script_sha256": "0ba35a6540c9964e7976e6a96f1c408f7f19e06eef216f0dbf8ca91a29787137",
+  "binaries": {
+    "before": {
+      "path": "/tmp/bald-startup-cloud-20261011/before/bald",
+      "sha256": "82be6d1c6834ac7358296f4b0492b4bdc852560594f06bc61bea069d775d17eb"
+    },
+    "after": {
+      "path": "/tmp/bald-startup-cloud-20261011/before/bald",
+      "sha256": "82be6d1c6834ac7358296f4b0492b4bdc852560594f06bc61bea069d775d17eb"
+    }
+  },
+  "rows": [],
+  "samples": [
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 0,
+      "arm": "before",
+      "wall_ms": 4.554367,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 0,
+      "arm": "after",
+      "wall_ms": 5.425233,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 1,
+      "arm": "after",
+      "wall_ms": 3.272033,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 1,
+      "arm": "before",
+      "wall_ms": 4.88963,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 2,
+      "arm": "before",
+      "wall_ms": 3.316078,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 2,
+      "arm": "after",
+      "wall_ms": 4.250732,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 3,
+      "arm": "before",
+      "wall_ms": 5.362129,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 3,
+      "arm": "after",
+      "wall_ms": 6.995629,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 4,
+      "arm": "after",
+      "wall_ms": 3.342466,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 4,
+      "arm": "before",
+      "wall_ms": 8.012878,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 5,
+      "arm": "before",
+      "wall_ms": 4.000909,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 5,
+      "arm": "after",
+      "wall_ms": 6.092823,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 6,
+      "arm": "before",
+      "wall_ms": 3.70558,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 6,
+      "arm": "after",
+      "wall_ms": 3.206925,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 7,
+      "arm": "before",
+      "wall_ms": 3.153464,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 7,
+      "arm": "after",
+      "wall_ms": 7.464951,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 8,
+      "arm": "before",
+      "wall_ms": 3.23945,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 8,
+      "arm": "after",
+      "wall_ms": 3.193003,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 9,
+      "arm": "before",
+      "wall_ms": 3.219926,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 9,
+      "arm": "after",
+      "wall_ms": 3.23905,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 10,
+      "arm": "after",
+      "wall_ms": 3.667194,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 10,
+      "arm": "before",
+      "wall_ms": 3.556074,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 11,
+      "arm": "before",
+      "wall_ms": 3.097428,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 11,
+      "arm": "after",
+      "wall_ms": 3.63831,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 12,
+      "arm": "before",
+      "wall_ms": 6.143675,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 12,
+      "arm": "after",
+      "wall_ms": 6.743953,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 13,
+      "arm": "after",
+      "wall_ms": 7.961874,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 13,
+      "arm": "before",
+      "wall_ms": 3.997583,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 14,
+      "arm": "before",
+      "wall_ms": 5.96463,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 14,
+      "arm": "after",
+      "wall_ms": 4.470483,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 15,
+      "arm": "after",
+      "wall_ms": 3.105076,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 15,
+      "arm": "before",
+      "wall_ms": 3.76655,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 16,
+      "arm": "before",
+      "wall_ms": 6.383421,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 16,
+      "arm": "after",
+      "wall_ms": 2.96687,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 17,
+      "arm": "after",
+      "wall_ms": 3.623966,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 17,
+      "arm": "before",
+      "wall_ms": 6.54405,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 18,
+      "arm": "before",
+      "wall_ms": 3.538165,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 18,
+      "arm": "after",
+      "wall_ms": 2.929264,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 19,
+      "arm": "before",
+      "wall_ms": 3.341529,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 19,
+      "arm": "after",
+      "wall_ms": 5.463255,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 20,
+      "arm": "after",
+      "wall_ms": 3.841366,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 20,
+      "arm": "before",
+      "wall_ms": 3.253219,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 21,
+      "arm": "after",
+      "wall_ms": 3.255282,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 21,
+      "arm": "before",
+      "wall_ms": 4.322608,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 22,
+      "arm": "before",
+      "wall_ms": 3.191407,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 22,
+      "arm": "after",
+      "wall_ms": 4.350886,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 23,
+      "arm": "before",
+      "wall_ms": 5.723341,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 23,
+      "arm": "after",
+      "wall_ms": 3.714346,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 24,
+      "arm": "after",
+      "wall_ms": 3.791396,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 24,
+      "arm": "before",
+      "wall_ms": 3.074954,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 25,
+      "arm": "before",
+      "wall_ms": 3.126815,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 25,
+      "arm": "after",
+      "wall_ms": 3.514524,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 26,
+      "arm": "after",
+      "wall_ms": 4.770172,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 26,
+      "arm": "before",
+      "wall_ms": 4.6192,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 27,
+      "arm": "after",
+      "wall_ms": 4.915568,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 27,
+      "arm": "before",
+      "wall_ms": 4.155335,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 28,
+      "arm": "before",
+      "wall_ms": 4.883197,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 28,
+      "arm": "after",
+      "wall_ms": 3.667292,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 29,
+      "arm": "after",
+      "wall_ms": 3.730648,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 29,
+      "arm": "before",
+      "wall_ms": 3.55121,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 30,
+      "arm": "after",
+      "wall_ms": 3.415758,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 30,
+      "arm": "before",
+      "wall_ms": 3.511129,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 31,
+      "arm": "before",
+      "wall_ms": 3.739039,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 31,
+      "arm": "after",
+      "wall_ms": 5.86379,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 32,
+      "arm": "after",
+      "wall_ms": 3.420402,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 32,
+      "arm": "before",
+      "wall_ms": 8.225516,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 33,
+      "arm": "before",
+      "wall_ms": 3.287997,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 33,
+      "arm": "after",
+      "wall_ms": 5.114821,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 34,
+      "arm": "before",
+      "wall_ms": 3.421824,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 34,
+      "arm": "after",
+      "wall_ms": 5.142314,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 35,
+      "arm": "after",
+      "wall_ms": 3.399975,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 35,
+      "arm": "before",
+      "wall_ms": 5.762056,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 36,
+      "arm": "after",
+      "wall_ms": 3.702042,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 36,
+      "arm": "before",
+      "wall_ms": 3.095216,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 37,
+      "arm": "after",
+      "wall_ms": 6.621712,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 37,
+      "arm": "before",
+      "wall_ms": 3.198165,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 38,
+      "arm": "after",
+      "wall_ms": 3.3479,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 38,
+      "arm": "before",
+      "wall_ms": 5.752462,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 39,
+      "arm": "before",
+      "wall_ms": 2.977965,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 39,
+      "arm": "after",
+      "wall_ms": 3.167612,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 40,
+      "arm": "after",
+      "wall_ms": 3.151947,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 40,
+      "arm": "before",
+      "wall_ms": 6.425304,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 41,
+      "arm": "before",
+      "wall_ms": 5.928722,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 41,
+      "arm": "after",
+      "wall_ms": 3.882137,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 42,
+      "arm": "after",
+      "wall_ms": 3.719012,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 42,
+      "arm": "before",
+      "wall_ms": 3.226092,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 43,
+      "arm": "before",
+      "wall_ms": 3.766467,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 43,
+      "arm": "after",
+      "wall_ms": 6.149674,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 44,
+      "arm": "after",
+      "wall_ms": 4.210249,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 44,
+      "arm": "before",
+      "wall_ms": 3.158559,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 45,
+      "arm": "after",
+      "wall_ms": 6.187819,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 45,
+      "arm": "before",
+      "wall_ms": 3.304107,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 46,
+      "arm": "after",
+      "wall_ms": 3.358009,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 46,
+      "arm": "before",
+      "wall_ms": 3.020736,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 47,
+      "arm": "after",
+      "wall_ms": 3.502428,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 47,
+      "arm": "before",
+      "wall_ms": 3.144128,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 48,
+      "arm": "after",
+      "wall_ms": 3.821121,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 48,
+      "arm": "before",
+      "wall_ms": 3.116522,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 49,
+      "arm": "before",
+      "wall_ms": 3.144702,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 49,
+      "arm": "after",
+      "wall_ms": 4.905418,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 50,
+      "arm": "after",
+      "wall_ms": 5.869498,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 50,
+      "arm": "before",
+      "wall_ms": 3.770665,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 51,
+      "arm": "before",
+      "wall_ms": 3.140273,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 51,
+      "arm": "after",
+      "wall_ms": 3.097133,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 52,
+      "arm": "after",
+      "wall_ms": 3.092507,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 52,
+      "arm": "before",
+      "wall_ms": 3.452354,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 53,
+      "arm": "before",
+      "wall_ms": 3.07556,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 53,
+      "arm": "after",
+      "wall_ms": 3.058902,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 54,
+      "arm": "after",
+      "wall_ms": 3.147938,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 54,
+      "arm": "before",
+      "wall_ms": 6.536229,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 55,
+      "arm": "after",
+      "wall_ms": 2.96684,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 55,
+      "arm": "before",
+      "wall_ms": 3.422765,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 56,
+      "arm": "before",
+      "wall_ms": 4.050835,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 56,
+      "arm": "after",
+      "wall_ms": 2.998835,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 57,
+      "arm": "after",
+      "wall_ms": 4.174372,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 57,
+      "arm": "before",
+      "wall_ms": 3.005036,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 58,
+      "arm": "before",
+      "wall_ms": 3.03951,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 58,
+      "arm": "after",
+      "wall_ms": 3.89811,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 59,
+      "arm": "before",
+      "wall_ms": 3.137602,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 59,
+      "arm": "after",
+      "wall_ms": 3.485408,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 60,
+      "arm": "before",
+      "wall_ms": 3.10244,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 60,
+      "arm": "after",
+      "wall_ms": 3.138681,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 61,
+      "arm": "before",
+      "wall_ms": 3.284973,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 61,
+      "arm": "after",
+      "wall_ms": 3.170532,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 62,
+      "arm": "after",
+      "wall_ms": 2.757885,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 62,
+      "arm": "before",
+      "wall_ms": 2.918938,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 63,
+      "arm": "after",
+      "wall_ms": 6.295471,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "round": 63,
+      "arm": "before",
+      "wall_ms": 2.933003,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 0,
+      "arm": "after",
+      "wall_ms": 4.241457,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 0,
+      "arm": "before",
+      "wall_ms": 6.358096,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 1,
+      "arm": "after",
+      "wall_ms": 3.141999,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 1,
+      "arm": "before",
+      "wall_ms": 3.180504,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 2,
+      "arm": "after",
+      "wall_ms": 5.260243,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 2,
+      "arm": "before",
+      "wall_ms": 3.161604,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 3,
+      "arm": "after",
+      "wall_ms": 2.94703,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 3,
+      "arm": "before",
+      "wall_ms": 3.099481,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 4,
+      "arm": "before",
+      "wall_ms": 4.827085,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 4,
+      "arm": "after",
+      "wall_ms": 3.453193,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 5,
+      "arm": "before",
+      "wall_ms": 2.904649,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 5,
+      "arm": "after",
+      "wall_ms": 3.001216,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 6,
+      "arm": "after",
+      "wall_ms": 5.878928,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 6,
+      "arm": "before",
+      "wall_ms": 4.088507,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 7,
+      "arm": "before",
+      "wall_ms": 3.603738,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 7,
+      "arm": "after",
+      "wall_ms": 6.168753,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 8,
+      "arm": "after",
+      "wall_ms": 3.778048,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 8,
+      "arm": "before",
+      "wall_ms": 4.894944,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 9,
+      "arm": "after",
+      "wall_ms": 4.738814,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 9,
+      "arm": "before",
+      "wall_ms": 3.325648,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 10,
+      "arm": "before",
+      "wall_ms": 2.967167,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 10,
+      "arm": "after",
+      "wall_ms": 2.920279,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 11,
+      "arm": "before",
+      "wall_ms": 3.046311,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 11,
+      "arm": "after",
+      "wall_ms": 6.259414,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 12,
+      "arm": "before",
+      "wall_ms": 3.948358,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 12,
+      "arm": "after",
+      "wall_ms": 3.007547,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 13,
+      "arm": "before",
+      "wall_ms": 3.288513,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 13,
+      "arm": "after",
+      "wall_ms": 2.940116,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 14,
+      "arm": "before",
+      "wall_ms": 2.924152,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 14,
+      "arm": "after",
+      "wall_ms": 2.917897,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 15,
+      "arm": "before",
+      "wall_ms": 3.137693,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 15,
+      "arm": "after",
+      "wall_ms": 2.964911,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 16,
+      "arm": "before",
+      "wall_ms": 3.104994,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 16,
+      "arm": "after",
+      "wall_ms": 3.239803,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 17,
+      "arm": "before",
+      "wall_ms": 3.058916,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 17,
+      "arm": "after",
+      "wall_ms": 2.946615,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 18,
+      "arm": "before",
+      "wall_ms": 6.553431,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 18,
+      "arm": "after",
+      "wall_ms": 5.095778,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 19,
+      "arm": "before",
+      "wall_ms": 3.200828,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 19,
+      "arm": "after",
+      "wall_ms": 3.02608,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 20,
+      "arm": "before",
+      "wall_ms": 5.991513,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 20,
+      "arm": "after",
+      "wall_ms": 2.974794,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 21,
+      "arm": "after",
+      "wall_ms": 2.930293,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 21,
+      "arm": "before",
+      "wall_ms": 2.937163,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 22,
+      "arm": "after",
+      "wall_ms": 5.955307,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 22,
+      "arm": "before",
+      "wall_ms": 3.250853,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 23,
+      "arm": "before",
+      "wall_ms": 3.069734,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 23,
+      "arm": "after",
+      "wall_ms": 5.19129,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 24,
+      "arm": "after",
+      "wall_ms": 3.318725,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 24,
+      "arm": "before",
+      "wall_ms": 4.370648,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 25,
+      "arm": "before",
+      "wall_ms": 3.234318,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 25,
+      "arm": "after",
+      "wall_ms": 3.062531,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 26,
+      "arm": "before",
+      "wall_ms": 2.995404,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 26,
+      "arm": "after",
+      "wall_ms": 3.504064,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 27,
+      "arm": "before",
+      "wall_ms": 4.206217,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 27,
+      "arm": "after",
+      "wall_ms": 4.774936,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 28,
+      "arm": "after",
+      "wall_ms": 3.1412,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 28,
+      "arm": "before",
+      "wall_ms": 4.816353,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 29,
+      "arm": "after",
+      "wall_ms": 4.959059,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 29,
+      "arm": "before",
+      "wall_ms": 3.011131,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 30,
+      "arm": "before",
+      "wall_ms": 3.498788,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 30,
+      "arm": "after",
+      "wall_ms": 2.98047,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 31,
+      "arm": "before",
+      "wall_ms": 3.209578,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 31,
+      "arm": "after",
+      "wall_ms": 7.108515,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 32,
+      "arm": "after",
+      "wall_ms": 3.397901,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 32,
+      "arm": "before",
+      "wall_ms": 3.110498,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 33,
+      "arm": "before",
+      "wall_ms": 3.663601,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 33,
+      "arm": "after",
+      "wall_ms": 3.177898,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 34,
+      "arm": "before",
+      "wall_ms": 6.14032,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 34,
+      "arm": "after",
+      "wall_ms": 3.213227,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 35,
+      "arm": "before",
+      "wall_ms": 3.533271,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 35,
+      "arm": "after",
+      "wall_ms": 3.199641,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 36,
+      "arm": "after",
+      "wall_ms": 3.431593,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 36,
+      "arm": "before",
+      "wall_ms": 8.631575,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 37,
+      "arm": "before",
+      "wall_ms": 3.180878,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 37,
+      "arm": "after",
+      "wall_ms": 3.360965,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 38,
+      "arm": "after",
+      "wall_ms": 3.682808,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 38,
+      "arm": "before",
+      "wall_ms": 3.356333,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 39,
+      "arm": "after",
+      "wall_ms": 3.307863,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 39,
+      "arm": "before",
+      "wall_ms": 3.193395,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 40,
+      "arm": "after",
+      "wall_ms": 3.196073,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 40,
+      "arm": "before",
+      "wall_ms": 4.165026,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 41,
+      "arm": "before",
+      "wall_ms": 3.206071,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 41,
+      "arm": "after",
+      "wall_ms": 4.488952,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 42,
+      "arm": "after",
+      "wall_ms": 3.337587,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 42,
+      "arm": "before",
+      "wall_ms": 3.032274,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 43,
+      "arm": "before",
+      "wall_ms": 3.023652,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 43,
+      "arm": "after",
+      "wall_ms": 4.320664,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 44,
+      "arm": "before",
+      "wall_ms": 3.257318,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 44,
+      "arm": "after",
+      "wall_ms": 3.556612,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 45,
+      "arm": "after",
+      "wall_ms": 3.027422,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 45,
+      "arm": "before",
+      "wall_ms": 3.065965,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 46,
+      "arm": "after",
+      "wall_ms": 4.828906,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 46,
+      "arm": "before",
+      "wall_ms": 3.00107,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 47,
+      "arm": "after",
+      "wall_ms": 3.036376,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 47,
+      "arm": "before",
+      "wall_ms": 4.673394,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 48,
+      "arm": "after",
+      "wall_ms": 3.285197,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 48,
+      "arm": "before",
+      "wall_ms": 7.117293,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 49,
+      "arm": "before",
+      "wall_ms": 4.366342,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 49,
+      "arm": "after",
+      "wall_ms": 4.286179,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 50,
+      "arm": "after",
+      "wall_ms": 4.555568,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 50,
+      "arm": "before",
+      "wall_ms": 6.350483,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 51,
+      "arm": "after",
+      "wall_ms": 4.57181,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 51,
+      "arm": "before",
+      "wall_ms": 4.229539,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 52,
+      "arm": "after",
+      "wall_ms": 3.140129,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 52,
+      "arm": "before",
+      "wall_ms": 3.443544,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 53,
+      "arm": "after",
+      "wall_ms": 6.223925,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 53,
+      "arm": "before",
+      "wall_ms": 4.562892,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 54,
+      "arm": "before",
+      "wall_ms": 2.949631,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 54,
+      "arm": "after",
+      "wall_ms": 3.939681,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 55,
+      "arm": "after",
+      "wall_ms": 3.094767,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 55,
+      "arm": "before",
+      "wall_ms": 3.030134,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 56,
+      "arm": "after",
+      "wall_ms": 3.061933,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 56,
+      "arm": "before",
+      "wall_ms": 3.05874,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 57,
+      "arm": "before",
+      "wall_ms": 6.443476,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 57,
+      "arm": "after",
+      "wall_ms": 3.473064,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 58,
+      "arm": "after",
+      "wall_ms": 3.039696,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 58,
+      "arm": "before",
+      "wall_ms": 4.615945,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 59,
+      "arm": "after",
+      "wall_ms": 3.158465,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 59,
+      "arm": "before",
+      "wall_ms": 4.276709,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 60,
+      "arm": "before",
+      "wall_ms": 2.944044,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 60,
+      "arm": "after",
+      "wall_ms": 3.800866,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 61,
+      "arm": "after",
+      "wall_ms": 2.945172,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 61,
+      "arm": "before",
+      "wall_ms": 3.106165,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 62,
+      "arm": "before",
+      "wall_ms": 3.119403,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 62,
+      "arm": "after",
+      "wall_ms": 3.116562,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 63,
+      "arm": "after",
+      "wall_ms": 3.408292,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "round": 63,
+      "arm": "before",
+      "wall_ms": 5.212581,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 0,
+      "arm": "after",
+      "wall_ms": 6.408265,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 0,
+      "arm": "before",
+      "wall_ms": 4.684203,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 1,
+      "arm": "after",
+      "wall_ms": 3.42259,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 1,
+      "arm": "before",
+      "wall_ms": 3.255432,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 2,
+      "arm": "after",
+      "wall_ms": 3.446035,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 2,
+      "arm": "before",
+      "wall_ms": 3.36556,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 3,
+      "arm": "before",
+      "wall_ms": 5.026291,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 3,
+      "arm": "after",
+      "wall_ms": 3.025102,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 4,
+      "arm": "before",
+      "wall_ms": 6.291682,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 4,
+      "arm": "after",
+      "wall_ms": 4.626576,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 5,
+      "arm": "after",
+      "wall_ms": 3.244438,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 5,
+      "arm": "before",
+      "wall_ms": 3.389459,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 6,
+      "arm": "before",
+      "wall_ms": 4.774677,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 6,
+      "arm": "after",
+      "wall_ms": 3.053516,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 7,
+      "arm": "before",
+      "wall_ms": 3.89163,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 7,
+      "arm": "after",
+      "wall_ms": 2.948843,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 8,
+      "arm": "before",
+      "wall_ms": 3.666072,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 8,
+      "arm": "after",
+      "wall_ms": 5.58226,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 9,
+      "arm": "before",
+      "wall_ms": 3.885772,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 9,
+      "arm": "after",
+      "wall_ms": 2.983445,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 10,
+      "arm": "before",
+      "wall_ms": 3.23101,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 10,
+      "arm": "after",
+      "wall_ms": 5.104611,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 11,
+      "arm": "before",
+      "wall_ms": 3.242392,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 11,
+      "arm": "after",
+      "wall_ms": 3.357551,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 12,
+      "arm": "after",
+      "wall_ms": 3.130776,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 12,
+      "arm": "before",
+      "wall_ms": 3.064889,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 13,
+      "arm": "before",
+      "wall_ms": 3.145539,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 13,
+      "arm": "after",
+      "wall_ms": 3.164455,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 14,
+      "arm": "after",
+      "wall_ms": 5.115225,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 14,
+      "arm": "before",
+      "wall_ms": 3.249308,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 15,
+      "arm": "before",
+      "wall_ms": 3.264044,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 15,
+      "arm": "after",
+      "wall_ms": 2.977051,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 16,
+      "arm": "before",
+      "wall_ms": 3.10091,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 16,
+      "arm": "after",
+      "wall_ms": 6.098494,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 17,
+      "arm": "before",
+      "wall_ms": 3.880203,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 17,
+      "arm": "after",
+      "wall_ms": 6.056283,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 18,
+      "arm": "after",
+      "wall_ms": 3.044413,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 18,
+      "arm": "before",
+      "wall_ms": 2.961216,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 19,
+      "arm": "after",
+      "wall_ms": 3.074851,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 19,
+      "arm": "before",
+      "wall_ms": 2.878242,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 20,
+      "arm": "before",
+      "wall_ms": 2.890998,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 20,
+      "arm": "after",
+      "wall_ms": 3.606358,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 21,
+      "arm": "after",
+      "wall_ms": 5.688682,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 21,
+      "arm": "before",
+      "wall_ms": 4.326961,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 22,
+      "arm": "after",
+      "wall_ms": 4.245149,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 22,
+      "arm": "before",
+      "wall_ms": 3.060609,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 23,
+      "arm": "after",
+      "wall_ms": 3.382531,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 23,
+      "arm": "before",
+      "wall_ms": 4.361714,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 24,
+      "arm": "before",
+      "wall_ms": 3.083172,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 24,
+      "arm": "after",
+      "wall_ms": 3.340985,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 25,
+      "arm": "before",
+      "wall_ms": 3.111511,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 25,
+      "arm": "after",
+      "wall_ms": 3.949418,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 26,
+      "arm": "before",
+      "wall_ms": 4.868594,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 26,
+      "arm": "after",
+      "wall_ms": 3.083094,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 27,
+      "arm": "after",
+      "wall_ms": 3.446605,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 27,
+      "arm": "before",
+      "wall_ms": 3.814338,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 28,
+      "arm": "before",
+      "wall_ms": 3.056957,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 28,
+      "arm": "after",
+      "wall_ms": 5.005284,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 29,
+      "arm": "before",
+      "wall_ms": 3.051218,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 29,
+      "arm": "after",
+      "wall_ms": 3.199937,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 30,
+      "arm": "before",
+      "wall_ms": 3.004673,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 30,
+      "arm": "after",
+      "wall_ms": 3.2983,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 31,
+      "arm": "after",
+      "wall_ms": 15.613563,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 31,
+      "arm": "before",
+      "wall_ms": 5.470449,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 32,
+      "arm": "before",
+      "wall_ms": 6.283172,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 32,
+      "arm": "after",
+      "wall_ms": 4.772688,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 33,
+      "arm": "before",
+      "wall_ms": 3.558792,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 33,
+      "arm": "after",
+      "wall_ms": 3.336571,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 34,
+      "arm": "after",
+      "wall_ms": 3.057384,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 34,
+      "arm": "before",
+      "wall_ms": 3.060035,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 35,
+      "arm": "after",
+      "wall_ms": 6.148317,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 35,
+      "arm": "before",
+      "wall_ms": 2.994042,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 36,
+      "arm": "after",
+      "wall_ms": 3.451085,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 36,
+      "arm": "before",
+      "wall_ms": 3.593694,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 37,
+      "arm": "before",
+      "wall_ms": 3.686581,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 37,
+      "arm": "after",
+      "wall_ms": 7.951707,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 38,
+      "arm": "after",
+      "wall_ms": 8.217771,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 38,
+      "arm": "before",
+      "wall_ms": 3.401334,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 39,
+      "arm": "after",
+      "wall_ms": 5.391582,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 39,
+      "arm": "before",
+      "wall_ms": 3.446373,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 40,
+      "arm": "after",
+      "wall_ms": 18.566407,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 40,
+      "arm": "before",
+      "wall_ms": 16.996852,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 41,
+      "arm": "after",
+      "wall_ms": 5.700709,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 41,
+      "arm": "before",
+      "wall_ms": 6.133289,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 42,
+      "arm": "after",
+      "wall_ms": 4.222031,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 42,
+      "arm": "before",
+      "wall_ms": 8.730299,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 43,
+      "arm": "before",
+      "wall_ms": 4.622867,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 43,
+      "arm": "after",
+      "wall_ms": 4.180232,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 44,
+      "arm": "after",
+      "wall_ms": 3.464973,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 44,
+      "arm": "before",
+      "wall_ms": 6.467256,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 45,
+      "arm": "after",
+      "wall_ms": 4.434897,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 45,
+      "arm": "before",
+      "wall_ms": 3.010204,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 46,
+      "arm": "after",
+      "wall_ms": 7.318248,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 46,
+      "arm": "before",
+      "wall_ms": 4.72855,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 47,
+      "arm": "before",
+      "wall_ms": 3.815476,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 47,
+      "arm": "after",
+      "wall_ms": 3.72902,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 48,
+      "arm": "after",
+      "wall_ms": 3.897862,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 48,
+      "arm": "before",
+      "wall_ms": 7.203758,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 49,
+      "arm": "before",
+      "wall_ms": 6.489997,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 49,
+      "arm": "after",
+      "wall_ms": 3.84661,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 50,
+      "arm": "after",
+      "wall_ms": 3.485975,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 50,
+      "arm": "before",
+      "wall_ms": 3.673227,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 51,
+      "arm": "before",
+      "wall_ms": 3.43059,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 51,
+      "arm": "after",
+      "wall_ms": 3.418835,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 52,
+      "arm": "after",
+      "wall_ms": 3.379252,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 52,
+      "arm": "before",
+      "wall_ms": 3.610529,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 53,
+      "arm": "after",
+      "wall_ms": 6.262956,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 53,
+      "arm": "before",
+      "wall_ms": 3.419246,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 54,
+      "arm": "before",
+      "wall_ms": 15.294754,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 54,
+      "arm": "after",
+      "wall_ms": 5.26971,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 55,
+      "arm": "after",
+      "wall_ms": 4.196579,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 55,
+      "arm": "before",
+      "wall_ms": 4.745843,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 56,
+      "arm": "after",
+      "wall_ms": 4.453022,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 56,
+      "arm": "before",
+      "wall_ms": 6.576542,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 57,
+      "arm": "after",
+      "wall_ms": 3.705706,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 57,
+      "arm": "before",
+      "wall_ms": 25.032014,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 58,
+      "arm": "after",
+      "wall_ms": 6.391773,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 58,
+      "arm": "before",
+      "wall_ms": 3.982849,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 59,
+      "arm": "before",
+      "wall_ms": 6.200688,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 59,
+      "arm": "after",
+      "wall_ms": 4.120944,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 60,
+      "arm": "before",
+      "wall_ms": 4.064742,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 60,
+      "arm": "after",
+      "wall_ms": 4.938726,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 61,
+      "arm": "before",
+      "wall_ms": 5.916461,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 61,
+      "arm": "after",
+      "wall_ms": 3.42938,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 62,
+      "arm": "before",
+      "wall_ms": 3.296223,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 62,
+      "arm": "after",
+      "wall_ms": 36.440537,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 63,
+      "arm": "before",
+      "wall_ms": 4.347,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "round": 63,
+      "arm": "after",
+      "wall_ms": 5.305465,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 0,
+      "arm": "after",
+      "wall_ms": 11.686284,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 0,
+      "arm": "before",
+      "wall_ms": 3.986929,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 1,
+      "arm": "after",
+      "wall_ms": 4.175589,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 1,
+      "arm": "before",
+      "wall_ms": 3.90575,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 2,
+      "arm": "before",
+      "wall_ms": 3.748974,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 2,
+      "arm": "after",
+      "wall_ms": 3.686273,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 3,
+      "arm": "after",
+      "wall_ms": 6.496543,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 3,
+      "arm": "before",
+      "wall_ms": 7.025585,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 4,
+      "arm": "before",
+      "wall_ms": 5.32852,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 4,
+      "arm": "after",
+      "wall_ms": 3.651199,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 5,
+      "arm": "before",
+      "wall_ms": 9.706287,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 5,
+      "arm": "after",
+      "wall_ms": 5.915322,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 6,
+      "arm": "before",
+      "wall_ms": 6.533042,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 6,
+      "arm": "after",
+      "wall_ms": 7.538197,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 7,
+      "arm": "before",
+      "wall_ms": 4.617214,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 7,
+      "arm": "after",
+      "wall_ms": 4.267457,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 8,
+      "arm": "before",
+      "wall_ms": 6.343084,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 8,
+      "arm": "after",
+      "wall_ms": 4.29814,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 9,
+      "arm": "before",
+      "wall_ms": 6.40012,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 9,
+      "arm": "after",
+      "wall_ms": 3.956823,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 10,
+      "arm": "before",
+      "wall_ms": 3.772895,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 10,
+      "arm": "after",
+      "wall_ms": 4.156689,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 11,
+      "arm": "before",
+      "wall_ms": 3.695586,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 11,
+      "arm": "after",
+      "wall_ms": 4.192033,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 12,
+      "arm": "after",
+      "wall_ms": 21.407725,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 12,
+      "arm": "before",
+      "wall_ms": 11.418277,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 13,
+      "arm": "after",
+      "wall_ms": 11.072247,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 13,
+      "arm": "before",
+      "wall_ms": 3.603351,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 14,
+      "arm": "before",
+      "wall_ms": 2.974795,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 14,
+      "arm": "after",
+      "wall_ms": 3.442713,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 15,
+      "arm": "before",
+      "wall_ms": 3.368992,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 15,
+      "arm": "after",
+      "wall_ms": 23.994094,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 16,
+      "arm": "after",
+      "wall_ms": 4.176498,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 16,
+      "arm": "before",
+      "wall_ms": 7.029291,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 17,
+      "arm": "before",
+      "wall_ms": 4.828013,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 17,
+      "arm": "after",
+      "wall_ms": 6.637181,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 18,
+      "arm": "before",
+      "wall_ms": 8.612256,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 18,
+      "arm": "after",
+      "wall_ms": 3.920392,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 19,
+      "arm": "before",
+      "wall_ms": 10.869473,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 19,
+      "arm": "after",
+      "wall_ms": 11.052983,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 20,
+      "arm": "after",
+      "wall_ms": 4.270988,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 20,
+      "arm": "before",
+      "wall_ms": 11.698433,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 21,
+      "arm": "after",
+      "wall_ms": 6.030066,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 21,
+      "arm": "before",
+      "wall_ms": 4.685393,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 22,
+      "arm": "after",
+      "wall_ms": 12.719716,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 22,
+      "arm": "before",
+      "wall_ms": 18.169876,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 23,
+      "arm": "before",
+      "wall_ms": 21.16964,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 23,
+      "arm": "after",
+      "wall_ms": 4.555613,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 24,
+      "arm": "before",
+      "wall_ms": 3.919681,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 24,
+      "arm": "after",
+      "wall_ms": 7.085553,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 25,
+      "arm": "after",
+      "wall_ms": 3.513455,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 25,
+      "arm": "before",
+      "wall_ms": 13.396845,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 26,
+      "arm": "before",
+      "wall_ms": 3.825708,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 26,
+      "arm": "after",
+      "wall_ms": 16.705875,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 27,
+      "arm": "before",
+      "wall_ms": 22.736899,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 27,
+      "arm": "after",
+      "wall_ms": 5.653456,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 28,
+      "arm": "before",
+      "wall_ms": 5.820393,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 28,
+      "arm": "after",
+      "wall_ms": 3.799747,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 29,
+      "arm": "before",
+      "wall_ms": 12.1095,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 29,
+      "arm": "after",
+      "wall_ms": 14.527926,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 30,
+      "arm": "after",
+      "wall_ms": 9.687907,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 30,
+      "arm": "before",
+      "wall_ms": 3.934356,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 31,
+      "arm": "after",
+      "wall_ms": 3.975891,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 31,
+      "arm": "before",
+      "wall_ms": 8.380096,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 32,
+      "arm": "before",
+      "wall_ms": 6.922378,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 32,
+      "arm": "after",
+      "wall_ms": 13.066706,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 33,
+      "arm": "before",
+      "wall_ms": 377.991042,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 33,
+      "arm": "after",
+      "wall_ms": 10.093989,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 34,
+      "arm": "after",
+      "wall_ms": 5.291141,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 34,
+      "arm": "before",
+      "wall_ms": 6.085604,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 35,
+      "arm": "before",
+      "wall_ms": 7.202837,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 35,
+      "arm": "after",
+      "wall_ms": 57.791611,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 36,
+      "arm": "after",
+      "wall_ms": 10.237767,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 36,
+      "arm": "before",
+      "wall_ms": 4.242166,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 37,
+      "arm": "after",
+      "wall_ms": 3.646531,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 37,
+      "arm": "before",
+      "wall_ms": 3.857995,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 38,
+      "arm": "before",
+      "wall_ms": 3.594935,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 38,
+      "arm": "after",
+      "wall_ms": 3.733961,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 39,
+      "arm": "after",
+      "wall_ms": 9.065473,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 39,
+      "arm": "before",
+      "wall_ms": 7.714789,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 40,
+      "arm": "before",
+      "wall_ms": 4.42049,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 40,
+      "arm": "after",
+      "wall_ms": 8.491409,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 41,
+      "arm": "before",
+      "wall_ms": 3.916525,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 41,
+      "arm": "after",
+      "wall_ms": 7.944298,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 42,
+      "arm": "after",
+      "wall_ms": 4.113801,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 42,
+      "arm": "before",
+      "wall_ms": 3.807652,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 43,
+      "arm": "before",
+      "wall_ms": 3.633118,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 43,
+      "arm": "after",
+      "wall_ms": 4.238393,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 44,
+      "arm": "after",
+      "wall_ms": 6.156322,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 44,
+      "arm": "before",
+      "wall_ms": 4.640944,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 45,
+      "arm": "before",
+      "wall_ms": 5.159189,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 45,
+      "arm": "after",
+      "wall_ms": 5.038028,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 46,
+      "arm": "after",
+      "wall_ms": 28.68793,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 46,
+      "arm": "before",
+      "wall_ms": 5.966277,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 47,
+      "arm": "after",
+      "wall_ms": 5.980489,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 47,
+      "arm": "before",
+      "wall_ms": 3.917315,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 48,
+      "arm": "after",
+      "wall_ms": 5.5121,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 48,
+      "arm": "before",
+      "wall_ms": 3.778021,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 49,
+      "arm": "before",
+      "wall_ms": 4.06234,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 49,
+      "arm": "after",
+      "wall_ms": 4.98564,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 50,
+      "arm": "after",
+      "wall_ms": 6.148661,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 50,
+      "arm": "before",
+      "wall_ms": 3.623343,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 51,
+      "arm": "after",
+      "wall_ms": 21.789953,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 51,
+      "arm": "before",
+      "wall_ms": 6.338104,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 52,
+      "arm": "after",
+      "wall_ms": 6.431218,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 52,
+      "arm": "before",
+      "wall_ms": 3.501325,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 53,
+      "arm": "before",
+      "wall_ms": 5.730347,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 53,
+      "arm": "after",
+      "wall_ms": 3.70053,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 54,
+      "arm": "after",
+      "wall_ms": 3.33714,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 54,
+      "arm": "before",
+      "wall_ms": 5.023147,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 55,
+      "arm": "after",
+      "wall_ms": 3.493715,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 55,
+      "arm": "before",
+      "wall_ms": 3.945568,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 56,
+      "arm": "after",
+      "wall_ms": 3.530926,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 56,
+      "arm": "before",
+      "wall_ms": 7.414261,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 57,
+      "arm": "before",
+      "wall_ms": 18.805415,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 57,
+      "arm": "after",
+      "wall_ms": 6.410843,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 58,
+      "arm": "after",
+      "wall_ms": 3.879117,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 58,
+      "arm": "before",
+      "wall_ms": 6.287115,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 59,
+      "arm": "before",
+      "wall_ms": 5.18171,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 59,
+      "arm": "after",
+      "wall_ms": 6.091323,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 60,
+      "arm": "after",
+      "wall_ms": 3.596065,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 60,
+      "arm": "before",
+      "wall_ms": 3.992703,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 61,
+      "arm": "after",
+      "wall_ms": 5.160245,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 61,
+      "arm": "before",
+      "wall_ms": 5.291897,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 62,
+      "arm": "after",
+      "wall_ms": 6.042088,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 62,
+      "arm": "before",
+      "wall_ms": 3.835921,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 63,
+      "arm": "after",
+      "wall_ms": 5.025628,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 3,
+      "round": 63,
+      "arm": "before",
+      "wall_ms": 5.628044,
+      "verified": true
+    }
+  ],
+  "blocks": [
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 0,
+      "busy_start": 0.0,
+      "busy_end": 0.0,
+      "cpu_delta": {
+        "usage_usec": 819240,
+        "user_usec": 349978,
+        "system_usec": 469263,
+        "nice_usec": 0,
+        "nr_periods": 9,
+        "nr_throttled": 0,
+        "throttled_usec": 0,
+        "nr_bursts": 0,
+        "burst_usec": 0
+      }
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 1,
+      "busy_start": 0.0,
+      "busy_end": 0.09803921568627451,
+      "cpu_delta": {
+        "usage_usec": 772255,
+        "user_usec": 331330,
+        "system_usec": 440925,
+        "nice_usec": 0,
+        "nr_periods": 8,
+        "nr_throttled": 0,
+        "throttled_usec": 0,
+        "nr_bursts": 0,
+        "burst_usec": 0
+      }
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "block": 2,
+      "busy_start": 0.0,
+      "busy_end": 0.44117647058823534,
+      "cpu_delta": {
+        "usage_usec": 944501,
+        "user_usec": 392646,
+        "system_usec": 551855,
+        "nice_usec": 0,
+        "nr_periods": 10,
+        "nr_throttled": 0,
+        "throttled_usec": 0,
+        "nr_bursts": 0,
+        "burst_usec": 0
+      }
+    }
+  ],
+  "status": "invalid-interference",
+  "invalid_block": {
+    "case": "chain-9",
+    "threads": 1,
+    "block": 3,
+    "busy_end": 0.0,
+    "cpu_start": {
+      "usage_usec": 38772370197,
+      "user_usec": 33434695108,
+      "system_usec": 5337675089,
+      "nice_usec": 0,
+      "nr_periods": 224349,
+      "nr_throttled": 36311,
+      "throttled_usec": 929012941,
+      "nr_bursts": 0,
+      "burst_usec": 0
+    },
+    "cpu_end": {
+      "usage_usec": 38774351414,
+      "user_usec": 33435819181,
+      "system_usec": 5338532233,
+      "nice_usec": 0,
+      "nr_periods": 224369,
+      "nr_throttled": 36314,
+      "throttled_usec": 929052635,
+      "nr_bursts": 0,
+      "burst_usec": 0
+    }
+  }
+}

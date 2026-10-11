@@ -1,0 +1,4 @@
+Traceback (most recent call last):
+  File "/workspace/bench-cloud/startup-threads-2026-10-11/matrix.py", line 67, in <module>
+    raise RuntimeError('Host interference or quota throttling invalidates campaign: '+json.dumps(report['invalid_block']))
+RuntimeError: Host interference or quota throttling invalidates campaign: {"case": "chain-9", "threads": 1, "block": 3, "busy_end": 0.0, "cpu_start": {"usage_usec": 38772370197, "user_usec": 33434695108, "system_usec": 5337675089, "nice_usec": 0, "nr_periods": 224349, "nr_throttled": 36311, "throttled_usec": 929012941, "nr_bursts": 0, "burst_usec": 0}, "cpu_end": {"usage_usec": 38774351414, "user_usec": 33435819181, "system_usec": 5338532233, "nice_usec": 0, "nr_periods": 224369, "nr_throttled": 36314, "throttled_usec": 929052635, "nr_bursts": 0, "burst_usec": 0}}

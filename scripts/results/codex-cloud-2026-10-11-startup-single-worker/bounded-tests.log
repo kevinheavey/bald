@@ -1,0 +1,81 @@
+   Compiling libc v0.2.186
+   Compiling crossbeam-utils v0.8.22
+   Compiling proc-macro2 v1.0.106
+   Compiling quote v1.0.46
+   Compiling crossbeam-epoch v0.9.20
+   Compiling unicode-ident v1.0.24
+   Compiling crossbeam-deque v0.8.7
+   Compiling rayon-core v1.13.0 (/workspace/bald/third-party/rayon-core)
+   Compiling syn v2.0.118
+   Compiling rustc-hash v2.1.3
+   Compiling bald-rustc-unit-name v0.1.0 (/workspace/bald/crates/bald-rustc-unit-name)
+   Compiling either v1.16.0
+   Compiling anyhow v1.0.103
+   Compiling bald-input-name v0.1.0 (/workspace/bald/crates/bald-input-name)
+   Compiling bald-memory-advice v0.1.0 (/workspace/bald/crates/bald-memory-advice)
+   Compiling rayon v1.12.0
+   Compiling bald-arena-counter v0.1.0 (/workspace/bald/crates/bald-arena-counter)
+   Compiling bald-pool-policy v0.1.0 (/workspace/bald/crates/bald-pool-policy)
+   Compiling allocator-api2 v0.2.21
+   Compiling bytemuck_derive v1.11.0
+   Compiling bald-output-stage v0.1.0 (/workspace/bald/crates/bald-output-stage)
+   Compiling bald-pool-topology v0.1.0 (/workspace/bald/crates/bald-pool-topology)
+   Compiling bald-process-lifetime v0.1.0 (/workspace/bald/crates/bald-process-lifetime)
+   Compiling bald-env v0.1.0 (/workspace/bald/crates/bald-env)
+   Compiling bytemuck v1.25.1
+   Compiling bald-arena-core v0.1.0 (/workspace/bald/crates/bald-arena-core)
+   Compiling bald-input-storage v0.1.0 (/workspace/bald/crates/bald-input-storage)
+   Compiling bald-pool v0.1.0 (/workspace/bald/crates/bald-pool)
+    Finished `ci-test` profile [optimized + debuginfo] target(s) in 7.17s
+     Running unittests src/lib.rs (target/ci-test/ci-test/deps/bald_pool-f5ef404e7ff50157)
+
+running 12 tests
+test tests::large_expansion_preserves_explicit_widths_and_gc_routes ... ok
+test tests::full_input_single_pool_preserves_user_worker_choices ... ok
+test tests::embedded_single_worker_leaves_the_caller_outside_rayon ... ok
+test tests::only_large_routes_widen_for_a_reused_output ... ok
+test tests::nested_process_pool_preserves_the_existing_worker_registry ... ok
+test tests::larger_or_unpriced_process_links_keep_a_dedicated_worker ... ok
+test tests::single_process_worker_needs_no_spawn_and_drains_parallel_jobs ... ok
+test tests::small_pe_route_preserves_explicit_workers ... ok
+test tests::startup_guard_releases_waiters_on_unwind ... ok
+test tests::wider_process_pool_does_not_recruit_the_caller ... ok
+test tests::seeded_pool_preserves_width_arenas_and_nested_install ... ok
+test tests::wide_seeded_pool_runs_every_worker_and_wakes_after_idle ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.30s
+
+     Running unittests src/lib.rs (target/ci-test/ci-test/deps/bald_pool_policy-403af5be79f12db2)
+
+running 16 tests
+test tests::automatic_route_preserves_every_production_gate ... ok
+test tests::every_input_and_byte_boundary_has_two_sided_coverage ... ok
+test tests::explicit_wide_route_preserves_measured_lifecycles ... ok
+test tests::full_input_single_pool_requires_complete_volume_and_capacity ... ok
+test tests::input_placement_separates_reused_mid_sized_and_giant_links ... ok
+test tests::late_and_archive_refinements_are_stable ... ok
+test tests::large_expansion_refinement_respects_capacity_and_explicit_widths ... ok
+test tests::many_small_inputs_widen_the_full_input_pool ... ok
+test tests::large_expansion_requires_sustained_work_and_available_capacity ... ok
+test tests::moderate_and_dense_boundaries_keep_their_actions ... ok
+test tests::pe_route_uses_selected_bytes_and_preserves_small_host_capacity ... ok
+test tests::measured_affinity_matrix_is_stable ... ok
+test tests::small_pe_route_requires_known_small_bytes_and_spare_capacity ... ok
+test tests::two_worker_route_requires_two_priced_direct_files ... ok
+test tests::smt_ceiling_applies_only_to_siblings ... ok
+test tests::single_pool_preserves_measured_special_cases ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests bald_pool
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests bald_pool_policy
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

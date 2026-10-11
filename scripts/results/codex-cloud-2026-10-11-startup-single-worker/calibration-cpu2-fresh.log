@@ -1,0 +1,17 @@
+{"progress": "chain-9", "blocks": 8}
+{"progress": "chain-9", "blocks": 16}
+{"progress": "chain-9", "blocks": 24}
+{"progress": "chain-9", "blocks": 32}
+{"progress": "chain-9", "blocks": 40}
+{"progress": "chain-9", "blocks": 48}
+{"progress": "chain-9", "blocks": 56}
+{"progress": "chain-9", "blocks": 64}
+{"progress": "chain-9", "blocks": 72}
+{"progress": "chain-9", "blocks": 80}
+{"progress": "chain-9", "blocks": 88}
+{"progress": "chain-9", "blocks": 96}
+{"progress": "chain-9", "blocks": 104}
+{"progress": "chain-9", "blocks": 112}
+{"progress": "chain-9", "blocks": 120}
+{"progress": "chain-9", "blocks": 128}
+{"case": "chain-9", "threads": 1, "rival": "before", "ratio": [0.9988706297639555, 0.9942670156983622, 1.0034955592932324], "verdict": "parity"}
