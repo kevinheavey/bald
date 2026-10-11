@@ -1,0 +1,81 @@
+{
+  "fix_revision": "edbd7db9409136c066ca26a205acc5f38947c61f",
+  "optimization_revision": "a0d8d27fc55662f471dcd9773f8c81ba4e462a94",
+  "baseline_revision": "95cd1498",
+  "baseline_binary_source_revision": "6d069a38",
+  "baseline_source_equivalence": "git diff 6d069a38 95cd1498 -- crates Cargo.lock Cargo.toml is empty; intervening rebase added documentation only",
+  "regressions_confirmed_before_fix": [
+    "An i386 command-line export could not pull its cdecl definition from a static library: exported symbol public_answer targets undefined symbol chosen",
+    "A later default library could not satisfy an undecorated i386 export: exported symbol chosen is undefined"
+  ],
+  "implementation": "After ordinary extraction stalls, activate a matching decorated export root; keep weak fallbacks and existing definitions; invalidate completed extraction when a later default library can supply an unresolved spelling. Reuse one lookup buffer and skip resolved C spellings.",
+  "regression_coverage": [
+    "Command-line and .def aliases pull cdecl, weak cdecl, stdcall, fastcall and C++ functions from static libraries on i386; C++ names on x64",
+    "Forwarders and explicit ordinals remain correct alongside local archive exports",
+    "Later default libraries supply cdecl and stdcall exports after an initial unused archive",
+    "An existing definition prevents pulling an unused archive candidate with an undefined reference",
+    "An eager weak export retains its fallback rather than pulling an unreferenced strong archive definition; Wine consumer exits 42 with Bald and LLD DLLs"
+  ],
+  "integration_tests": {
+    "pe": 14,
+    "pe_archives_comdat": 20,
+    "pe_arm64": 15,
+    "pe_compat": 20,
+    "pe_dll_inputs": 4,
+    "pe_exports": 18,
+    "pe_fast_relink": 68,
+    "pe_gc": 5,
+    "pe_i386": 9,
+    "pe_icf": 16,
+    "pe_options_debug": 50,
+    "total_passed": 239,
+    "failed": 0
+  },
+  "after_optimization": {
+    "integration_tests_rerun": 71,
+    "suites": [
+      "pe_archives_comdat",
+      "pe_compat",
+      "pe_dll_inputs",
+      "pe_exports",
+      "pe_i386"
+    ],
+    "failed": 0
+  },
+  "unit_tests": {
+    "pe_driver_extract": 1,
+    "pe_extract_types": 3,
+    "failed": 0
+  },
+  "checks": {
+    "clippy_changed_extraction_crates_all_targets_warnings_denied": true,
+    "clippy_optimized_crate_all_targets_warnings_denied": true,
+    "rustfmt": true,
+    "crate_size_guard": true,
+    "wildcard_import_guard": true,
+    "diff_whitespace": true
+  },
+  "performance": {
+    "cases": 14,
+    "all_outputs_byte_identical": true,
+    "instruction_repeats_per_arm": 3,
+    "maximum_instruction_increase_percent": 0.6618654184966877,
+    "pre_optimization_i386_300_exports_instruction_increase_percent": 1.7736101909059387,
+    "paired_timing_rounds_per_case": 500,
+    "full_suite_timing_point_estimate_change_percent_range": [
+      -0.2775902380636186,
+      0.6433284310412457
+    ],
+    "independent_i386_stress_followup_rounds": 2000,
+    "independent_i386_stress_timing_change_percent_and_95ci": [
+      0.4158458053014735,
+      0.16821616281819107,
+      0.664087622406484
+    ],
+    "practical_timing_margin_percent": 1,
+    "all_final_95ci_upper_bounds_clear_margin": true,
+    "maximum_final_timing_95ci_upper_bound_percent": 0.8745504280390337,
+    "limits": "Synthetic PE links on Linux with warm inputs and cache disabled; not native Windows timings. Formerly invalid decorated archive exports are covered by correctness tests, while performance compares unchanged valid outputs. Published reports are compact summaries; reproduction also writes full raw reports under /tmp/bald-export-archives-perf."
+  },
+  "reference_limits": "Installed LLD 18 decorates an i386 .def forwarder and uses weak fallback spellings in import libraries. Tests compare local export names and RVAs, check Bald forwarders directly, and consume both DLLs using Bald import libraries. Some existing tests skip unsupported older-tool options."
+}

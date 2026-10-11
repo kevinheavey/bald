@@ -53,5 +53,7 @@
       0.06568928853978306
     ],
     "limits": "Synthetic Linux cold links with warm inputs; paired estimates and 95% confidence intervals are recorded in measurements.json. Previously invalid i386 GC and safe ICF outputs are covered by correctness tests."
-  }
+  },
+  "pushed_fix_revision": "bae9489c21aac3ceb2869d59e1c68fd65b95354e",
+  "rebase_note": "The measured fix revision was rebased over documentation-only changes; the Rust sources are identical."
 }
