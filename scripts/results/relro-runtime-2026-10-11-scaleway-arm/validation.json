@@ -55,5 +55,6 @@
     "gate": "Missing Linux tools fail; required test names are checked and reported skips fail"
   },
   "additional_bald_bugs_found": 0,
-  "remaining_environment_coverage": ["Native 16 KiB and 64 KiB kernels", "Native x86 execution of the new matrix pending CI"]
+  "remaining_environment_coverage_at_time_of_run": ["16 KiB and 64 KiB Linux kernels", "Native x86 execution of the new matrix pending CI"],
+  "follow_up_validation": "../relro-kernels-2026-10-11-scaleway-arm/validation.json"
 }

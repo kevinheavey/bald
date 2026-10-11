@@ -1,0 +1,14 @@
+  % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current
+                                 Dload  Upload   Total   Spent    Left  Speed
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0100  246k  100  246k    0     0  5753k      0 --:--:-- --:--:-- --:--:-- 5876k
+linux-6.8.12.tar.xz: OK
+Booting real Linux 6.8.12 with 16384-byte pages
+BALD_KERNEL_PAGE_SIZE=16384
+BALD_RELRO_EXIT=0
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 125 filtered out; finished in 213.38s
+Kernel 16384: 112 matrix cases passed
+Booting real Linux 6.8.12 with 65536-byte pages
+BALD_KERNEL_PAGE_SIZE=65536
+BALD_RELRO_EXIT=0
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 125 filtered out; finished in 116.22s
+Kernel 65536: 56 matrix cases passed

@@ -1,0 +1,75 @@
+{
+  "date": "2026-10-11",
+  "purpose": "Validate ELF loader behavior on actual 4 KiB, 16 KiB and 64 KiB Linux kernels",
+  "host": "Scaleway STANDARD2-A32C-128G, nl-ams-1, aarch64",
+  "host_kernel": "6.8.0-142-generic",
+  "guest_kernel": "Linux 6.8.12, tinyconfig plus ELF, procfs, tmpfs, virtio-9p and runtime prerequisites",
+  "guest_execution": "QEMU-system-aarch64 8.2.2, CPU max, two virtual CPUs, 2 GiB RAM, no network",
+  "note": "The 16/64 KiB runs boot complete guest kernels. They use CPU emulation, rather than native 16/64 KiB hardware or QEMU-user. Timings are not performance measurements.",
+  "source": {
+    "base_commit": "b35ac50707a8f603c4fdb4cab4e83b36dae48473",
+    "patch": "bald-source.patch",
+    "source_auxiliary_files": "bald-source-aux.tar.gz",
+    "auxiliary_note": "Four noncompiled AppleDouble sidecars created by the macOS source tar transfer were present during compilation. They are preserved to reproduce the exact fingerprint and removed from the remote checkout after validation.",
+    "actual_source_fingerprint": "ed80d291eac88eda10dd9b9ba09973f31bdac84f0a8983a0284254b927bd9c43",
+    "fingerprint_without_sidecars": "504739140d7b26dde59062dd3099e2c6534cb03c7f4e5549420a195c61686c46",
+    "reconstruction": "Base commit plus source patch plus auxiliary tar independently reproduced the exact fingerprint locally (extract sidecars literally, e.g. Python tarfile, rather than merging macOS metadata).",
+    "fingerprint_algorithm": "scripts/bench_manifest.py source_tree_fingerprint",
+    "rust": "1.99.0",
+    "bald_binary_sha256": "dea177ab4390eaf40d96b52ec302eb740a185a2dda167fffe0ab9dee5fff7f56",
+    "test_binary_sha256": "fcf75da93f2a296f5c73f590ea5a8ef135f57188fb8cd8fd2a115cb46012b1f2",
+    "production_fix_commit": "f83d56c3731c1861f9702f83ab5a95df2743b48a"
+  },
+  "kernel_source": {
+    "url": "https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.8.12.tar.xz",
+    "sha256": "19b31956d229b5b9ca5671fa1c74320179682a3d8d00fc86794114b21da86039",
+    "verification": "Matched the archive entry in kernel.org sha256sums.asc over HTTPS",
+    "config_files": ["kernel-16384.config", "kernel-65536.config"],
+    "image_16384_sha256": "6dd970a76d7375c9d7a9ef627040341df67c6aee6d92feac4c5e9e80d7920874",
+    "image_65536_sha256": "22c0f56620470f9e9411561ff494c0ef4076f3eaa089902efcf0a28bf856240f"
+  },
+  "results": [
+    {"kernel_page_bytes": 4096, "execution": "native", "elf_alignments": [4096, 16384, 65536], "matrix_cases_passed": 168, "tests_passed": 4, "failed": 0, "skipped": 0, "log": "native-4096-after.log.gz"},
+    {"kernel_page_bytes": 16384, "execution": "full-system guest", "elf_alignments": [16384, 65536], "matrix_cases_passed": 112, "tests_passed": 4, "failed": 0, "skipped": 0, "log": "runtime-16384.log.gz"},
+    {"kernel_page_bytes": 65536, "execution": "full-system guest", "elf_alignments": [65536], "matrix_cases_passed": 56, "tests_passed": 4, "failed": 0, "skipped": 0, "log": "runtime-65536.log.gz"}
+  ],
+  "coverage": [
+    "Protected section sizes one byte below, at and above an ELF page boundary",
+    "Trailing ordinary data, BSS, TLS, and no trailing storage",
+    "GC enabled and disabled",
+    "Built-in layout and native GNU default shared-library scripts",
+    "Eager/lazy binding and RELRO/norelro",
+    "Kernel-rounded LOAD containment and LOAD offset/address congruence",
+    "Actual read/write/execute permissions and initialization through dlopen/dlsym",
+    "External PLT relocation slot before and after lazy resolution",
+    "Original terminal-RELRO regression",
+    "GNU ld differential for literal DATA_SEGMENT_ALIGN maxima independent of CLI maximum"
+  ],
+  "alignment_policy": "Runtime fixtures use ELF maximum alignment at least as large as the running kernel page size. The additional GNU differential is structural and does not load its deliberately customized images.",
+  "new_bug": {
+    "trigger": "Replacing linker scripts, common page size smaller than kernel page size",
+    "before": "Bald rounded DATA_SEGMENT_RELRO_END to the common page size. On 16 KiB Linux, protected data or an eager PLT slot could remain writable.",
+    "fix": "Remember DATA_SEGMENT_ALIGN's explicit maximum, use it for RELRO end rounding and start placement, and map terminal padding without adding file contents.",
+    "scope": "Automatic script LOAD layouts; explicit PHDRS remain under script control",
+    "evidence": ["runtime-16384-before.log.gz", "gnu-comparison.log.gz", "structural-before.log.gz"],
+    "gnu_control": "The same input/default script yielded GNU RELRO end 0xc000 versus Bald 0x9000 at ELF maximum 16 KiB. The new differential fails the old Bald binary and passes after the fix.",
+    "structural_negative_control": {"gnu_end": 32768, "old_bald_end": 24576, "data_segment_maximum": 16384}
+  },
+  "validation": {
+    "script_unit_tests": "32 passed",
+    "clippy": "Passed on ARM Linux and macOS for bald --test elf_shared with -D warnings",
+    "repository_checks": ["format", "crate size", "wildcard imports", "git size", "diff whitespace", "shell syntax", "workflow YAML syntax"]
+  },
+  "repeat_command": "scripts/test-relro-kernels.sh /path/to/cargo/profile /path/to/scratch-output",
+  "driver_sha256": "6b1c2e5a1db1f02bc0dbf8ee18d26f76e13eb66bb7c972e41040bd416d1e6304",
+  "ci": {
+    "workflow": ".github/workflows/relro-runtime.yml",
+    "native_runners": ["ubuntu-24.04", "ubuntu-24.04-arm"],
+    "arm_guest_pages": [16384, 65536],
+    "x86_additional_checks": ["script unit tests", "elf_linker_scripts", "elf_linker_script_semantics"],
+    "evidence": "Runtime logs, kernel configurations and hashes uploaded as Actions artifacts",
+    "status": "The guest driver passed on Scaleway; the expanded workflow will run after this record is pushed",
+    "native_ci_run": "https://github.com/kevinheavey/bald/actions/runs/38152731412",
+    "native_ci_result": "Both native x86 and ARM jobs passed for the production fix commit"
+  }
+}

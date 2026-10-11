@@ -1,0 +1,273 @@
+diff --git a/crates/bald-layout-script-pass/src/lib.rs b/crates/bald-layout-script-pass/src/lib.rs
+index 61ec0d291..c552b3e3f 100644
+--- a/crates/bald-layout-script-pass/src/lib.rs
++++ b/crates/bald-layout-script-pass/src/lib.rs
+@@ -249,6 +249,20 @@ pub fn assign(
+             // vDSO's `vvar_start = . - 4 * PAGE_SIZE` at address 0 is
+             // 0xffffc000 there.
+             let mut pass = pass;
++            // A script may finish with RELRO and no following .data/.bss.
++            // Its page padding must still be mapped on kernels whose pages
++            // are smaller than DATA_SEGMENT_ALIGN's maximum. Keep it NOBITS
++            // padding, and leave explicitly declared PHDRS under script control.
++            if phdrs.is_none()
++                && let Some(bounds) = pass.relro.filter(|b| b.content_end > b.start)
++                && let Some(segment) = pass
++                    .segments
++                    .iter_mut()
++                    .find(|s| s.vaddr <= bounds.start && bounds.content_end <= s.vaddr + s.memsz)
++            {
++                segment.memsz = segment.memsz.max(bounds.region_end - segment.vaddr);
++                pass.image_end = pass.image_end.max(bounds.region_end);
++            }
+             if arch.is_32bit() {
+                 pass.symbols
+                     .values_mut()
+diff --git a/crates/bald-layout-script-state/src/lib.rs b/crates/bald-layout-script-state/src/lib.rs
+index e749b486e..a9f9df646 100644
+--- a/crates/bald-layout-script-state/src/lib.rs
++++ b/crates/bald-layout-script-state/src/lib.rs
+@@ -116,7 +116,7 @@ pub struct LayoutEnv<'a> {
+     /// `DATA_SEGMENT_ALIGN` started the data segment, and how long the
+     /// region was on the previous pass.
+     pub relro_end: &'a std::cell::Cell<Option<(u64, u64)>>,
+-    pub dataseg: &'a std::cell::Cell<Option<u64>>,
++    pub dataseg: &'a std::cell::Cell<Option<(u64, u64)>>,
+     pub prev_relro_len: Option<(u64, u64)>,
+     pub headers_size: u64,
+     pub page: u64,
+@@ -482,8 +482,11 @@ impl Env for LayoutEnv<'_> {
+     fn note_relro_end(&self, raw: u64, rounded: u64) {
+         self.relro_end.set(Some((raw, rounded)));
+     }
+-    fn note_data_segment(&self, addr: u64) {
+-        self.dataseg.set(Some(addr));
++    fn note_data_segment(&self, addr: u64, max_page: u64) {
++        self.dataseg.set(Some((addr, max_page)));
++    }
++    fn data_segment_page_size(&self) -> u64 {
++        self.dataseg.get().map_or(self.page, |(_, max)| max)
+     }
+     fn relro_len(&self) -> Option<(u64, u64)> {
+         self.prev_relro_len
+diff --git a/crates/bald-layout-script-walk/src/walker.rs b/crates/bald-layout-script-walk/src/walker.rs
+index b31ce4f46..d4c91145f 100644
+--- a/crates/bald-layout-script-walk/src/walker.rs
++++ b/crates/bald-layout-script-walk/src/walker.rs
+@@ -40,7 +40,7 @@ pub struct Walker<'pass, 'script, 'out, 'link> {
+     local_dots: FxHashMap<AssignId, u64>,
+     commons_base: Option<(OutputSectionId, u64)>,
+     relro_end: Cell<Option<(u64, u64)>>,
+-    data_segment: Cell<Option<u64>>,
++    data_segment: Cell<Option<(u64, u64)>>,
+     placed: Vec<bool>,
+     regions: Vec<Region>,
+     assertion_failures: RefCell<Vec<String>>,
+@@ -937,7 +937,7 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
+                     },
+                 )?;
+                 let relro = match (self.data_segment.get(), self.relro_end.get()) {
+-                    (Some(start), Some((content_end, region_end))) => Some(RelroBounds {
++                    (Some((start, _)), Some((content_end, region_end))) => Some(RelroBounds {
+                         start,
+                         content_end,
+                         region_end,
+diff --git a/crates/bald-script-expr/src/lib.rs b/crates/bald-script-expr/src/lib.rs
+index 3275e190f..f4a70a9c8 100644
+--- a/crates/bald-script-expr/src/lib.rs
++++ b/crates/bald-script-expr/src/lib.rs
+@@ -168,7 +168,10 @@ pub trait Env {
+     /// padding the alignment exists to remove.
+     fn note_relro_end(&self, _raw: u64, _rounded: u64) {}
+     /// Record where `DATA_SEGMENT_ALIGN` started the data segment.
+-    fn note_data_segment(&self, _addr: u64) {}
++    fn note_data_segment(&self, _addr: u64, _max_page: u64) {}
++    fn data_segment_page_size(&self) -> u64 {
++        self.max_page_size()
++    }
+     /// How long the RELRO region turned out to be on the previous pass,
+     /// and the largest alignment of a section in it.
+     /// With it, `DATA_SEGMENT_ALIGN` can start the data segment so the
+@@ -231,7 +234,7 @@ fn eval_segment(e: &Expr, env: &dyn Env) -> Result<u64, bald_error::Diagnostic>
+     Ok(match e {
+         Expr::DataSegmentAlign(max, common) => {
+             let max = eval::eval_absolute(max, env)?.max(1);
+-            let common = eval::eval_absolute(common, env)?.max(1);
++            let _common = eval::eval_absolute(common, env)?.max(1);
+             let dot = env.dot();
+             let base = match env.relro_len() {
+                 // The region's length is known from the last pass: start the
+@@ -245,20 +248,21 @@ fn eval_segment(e: &Expr, env: &dyn Env) -> Result<u64, bald_error::Diagnostic>
+                 // pass until it spilled onto the next page, and back.
+                 Some((len, align)) => {
+                     let start = align_up(dot, max);
+-                    let flush =
+-                        start + (common - (start.wrapping_add(len) & (common - 1))) % common;
++                    let flush = start + (max - (start.wrapping_add(len) & (max - 1))) % max;
+                     start + ((flush - start) & !(align.clamp(1, max) - 1))
+                 }
+                 // Nothing known yet: ld's plain form keeps the page offset,
+                 // so the file offset does not move.
+                 None => align_up(dot, max) + (dot & (max - 1)),
+             };
+-            env.note_data_segment(base);
++            env.note_data_segment(base, max);
+             base
+         }
+         Expr::DataSegmentRelroEnd(off, exp) => {
+             let raw = eval::eval_absolute(exp, env)?.wrapping_add(eval::eval_absolute(off, env)?);
+-            let end = align_up(raw, env.common_page_size().max(1));
++            // Match GNU ld >= 2.39: protect the final page on every kernel
++            // page size up to DATA_SEGMENT_ALIGN's maximum, not just common.
++            let end = align_up(raw, env.data_segment_page_size().max(1));
+             env.note_relro_end(raw, end);
+             end
+         }
+diff --git a/crates/bald/tests/elf/shared/relro_matrix.rs b/crates/bald/tests/elf/shared/relro_matrix.rs
+index 8f52b3fa0..dd10e8861 100644
+--- a/crates/bald/tests/elf/shared/relro_matrix.rs
++++ b/crates/bald/tests/elf/shared/relro_matrix.rs
+@@ -15,6 +15,22 @@ pub(super) fn prerequisites() -> bool {
+     true
+ }
+ 
++fn kernel_page_size() -> u64 {
++    let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
++    assert!(page > 0);
++    page as u64
++}
++
++fn elf_page_sizes() -> impl Iterator<Item = usize> {
++    let kernel_page = kernel_page_size();
++    eprintln!("RELRO kernel page size: {kernel_page}");
++    // ELF LOAD offsets/addresses must be congruent at the kernel's page size.
++    // A user-requested maximum page size below it is not a portable image.
++    [4096, 16384, 65536]
++        .into_iter()
++        .filter(move |page| *page as u64 >= kernel_page)
++}
++
+ const PROBE: &str = r#"
+ #define _GNU_SOURCE
+ #include <dlfcn.h>
+@@ -128,7 +144,7 @@ fn section(t: &TestDir, name: &str) -> (u64, u64) {
+     panic!("missing {name}: {headers}");
+ }
+ 
+-fn check_mapping(t: &TestDir, relro: bool) {
++fn check_mapping(t: &TestDir, relro: bool, page: usize) {
+     let headers = readelf_stdout(&["-lW"], &t.path("lib.so"));
+     let range = |line: &str| {
+         let f: Vec<_> = line.split_whitespace().collect();
+@@ -153,11 +169,14 @@ fn check_mapping(t: &TestDir, relro: bool) {
+     assert_eq!(protected.is_some(), relro, "{headers}");
+     if let Some(protected) = protected {
+         let (start, end) = range(protected);
++        assert_eq!(
++            end % page as u64,
++            0,
++            "RELRO ends before its maximum-page boundary: {headers}"
++        );
+         // LOAD mappings are rounded by the running kernel, independently of
+         // ELF p_align. Do not reject valid sub-page tails on a 4 KiB kernel.
+-        let kernel_page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
+-        assert!(kernel_page > 0);
+-        let kernel_page = kernel_page as u64;
++        let kernel_page = kernel_page_size();
+         assert!(
+             headers
+                 .lines()
+@@ -234,7 +253,7 @@ fn link_and_probe(t: &TestDir, case: Case<'_>) {
+         cmd.args(["-T", "layout.ld"]);
+     }
+     checked(&mut cmd);
+-    check_mapping(t, relro);
++    check_mapping(t, relro, page);
+     let (addr, len) = section(t, ".data.rel.ro");
+     assert_eq!(addr % page as u64, 0);
+     assert_eq!(len, size as u64);
+@@ -266,7 +285,7 @@ fn relro_boundaries_and_permissions() {
+         if script {
+             default_script(&t, "now");
+         }
+-        for page in [4096, 16384, 65536] {
++        for page in elf_page_sizes() {
+             for size in [page - 1, page, page + 1] {
+                 for tail in ["none", "data", "bss", "tls"] {
+                     fixture(&t, page, size, tail);
+@@ -306,7 +325,7 @@ fn lazy_binding_and_norelro_permissions() {
+                 default_script(&t, binding);
+             }
+             for relro in [false, true] {
+-                for page in [4096, 16384, 65536] {
++                for page in elf_page_sizes() {
+                     fixture(&t, page, page + 1, "data");
+                     eprintln!(
+                         "RELRO binding: page={page} binding={binding} relro={relro} script={script}"
+@@ -328,3 +347,66 @@ fn lazy_binding_and_norelro_permissions() {
+         }
+     }
+ }
++
++#[test]
++fn script_relro_uses_data_segment_maximum_like_gnu_ld() {
++    if !prerequisites() {
++        return;
++    }
++    let t = TestDir::new();
++    fixture(&t, 4096, 4097, "data");
++    default_script(&t, "now");
++    let default = std::fs::read_to_string(t.path("layout.ld")).unwrap();
++    assert_eq!(
++        default
++            .lines()
++            .filter(|line| line.contains("DATA_SEGMENT_ALIGN"))
++            .count(),
++        1
++    );
++    for maximum in [16384, 65536] {
++        let script = default
++            .lines()
++            .map(|line| {
++                if line.contains("DATA_SEGMENT_ALIGN") {
++                    format!("  . = DATA_SEGMENT_ALIGN({maximum}, 4096);")
++                } else {
++                    line.to_owned()
++                }
++            })
++            .collect::<Vec<_>>()
++            .join("\n");
++        std::fs::write(t.path("layout.ld"), script).unwrap();
++        let mut ends = Vec::new();
++        for linker in [PathBuf::from("ld"), bald_executable()] {
++            checked(Command::new(linker).current_dir(t.dir.path()).args([
++                "-shared",
++                "-z",
++                "now",
++                "-z",
++                "relro",
++                "-z",
++                "max-page-size=4096",
++                "-T",
++                "layout.ld",
++                "lib.o",
++                "-o",
++                "lib.so",
++            ]));
++            let headers = readelf_stdout(&["-lW"], &t.path("lib.so"));
++            let relro = headers
++                .lines()
++                .find(|line| line.trim_start().starts_with("GNU_RELRO "))
++                .unwrap();
++            let fields: Vec<_> = relro.split_whitespace().collect();
++            let hex =
++                |i: usize| u64::from_str_radix(fields[i].trim_start_matches("0x"), 16).unwrap();
++            ends.push(hex(2) + hex(5));
++        }
++        assert_eq!(
++            ends[0], ends[1],
++            "GNU/Bald RELRO ends differ for DATA_SEGMENT_ALIGN({maximum}, 4096)"
++        );
++        assert_eq!(ends[1] % maximum, 0);
++    }
++}
