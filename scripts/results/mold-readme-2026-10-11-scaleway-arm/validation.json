@@ -1,0 +1,32 @@
+{
+  "source_commit": "5da147e9f6da003ca180902233e3d68a7a111be6",
+  "source_archive_sha256": "125c51404d2b8674ec55e54ba82c4a8f433ed6f7440e58d2afe8d2cdb198fea8",
+  "source_archive_verified_git_entries": 2220,
+  "source_archive_verification": "Every selected file matched the recorded commit Git blob, executable mode and symlink target.",
+  "build": "cargo build --release --locked -p bald; plain, no PGO or target-cpu flags",
+  "family": {
+    "alpha": 0.05,
+    "comparisons": 84,
+    "wins": 55,
+    "losses": 3,
+    "not_established": 26
+  },
+  "geometric_mean_mold_over_bald": 1.2030799121055407,
+  "per_case_verdicts": {
+    "inconclusive": 14,
+    "win": 65,
+    "loss": 5
+  },
+  "aa_control_verdicts": {
+    "blender-debug": "inconclusive",
+    "libmergedlo.so-debug": "inconclusive",
+    "firefox-debug-arm64": "inconclusive"
+  },
+  "complete": true,
+  "failures": {},
+  "checked_output_records": 168,
+  "poisoned_reuse_validations": 42,
+  "resolved_input_arms": 42,
+  "suite_json_uncompressed_sha256": "e09bd51e3dc3e4d4e15b40c23c8d7156c2a5d1dec66912071e80c0bdbce5cd71",
+  "transferred_report_tar_sha256": "ac3c6c392b109ae7f4daee63b5cf548a3a220c009e8771cdf8c6d50bb21f6c95"
+}
