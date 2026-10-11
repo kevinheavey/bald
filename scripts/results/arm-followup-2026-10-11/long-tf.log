@@ -1,0 +1,17 @@
+tensorflow-debug.fresh.no-fork 0 base 5711.225 busy 0.0
+tensorflow-debug.fresh.no-fork 1 base 5952.706 busy 0.0
+tensorflow-debug.fresh.no-fork 2 candidate 5330.092 busy 0.0
+tensorflow-debug.fresh.no-fork 3 candidate 5230.167 busy 0.0
+tensorflow-debug.fresh.no-fork 4 candidate 5176.043 busy 0.0
+tensorflow-debug.fresh.no-fork 5 base 5875.345 busy 0.0
+tensorflow-debug.fresh.no-fork 6 base 5832.779 busy 0.0
+tensorflow-debug.fresh.no-fork 7 candidate 5604.452 busy 0.0
+tensorflow-debug.fresh.no-fork 8 candidate 5141.725 busy 0.0
+tensorflow-debug.fresh.no-fork 9 base 5863.534 busy 0.0
+tensorflow-debug.fresh.no-fork 10 base 6191.83 busy 0.0
+tensorflow-debug.fresh.no-fork 11 base 5775.931 busy 0.0
+tensorflow-debug.fresh.no-fork 12 candidate 5232.408 busy 0.0
+tensorflow-debug.fresh.no-fork 13 base 6096.048 busy 0.0
+tensorflow-debug.fresh.no-fork 14 candidate 5115.566 busy 0.0
+tensorflow-debug.fresh.no-fork 15 candidate 5585.464 busy 0.0
+tensorflow-debug.fresh.no-fork {'base': 5743.5784555, 'candidate': 5158.883922999999} (0.8966097941647042, 0.8707970324443328, 0.9231877154375404)

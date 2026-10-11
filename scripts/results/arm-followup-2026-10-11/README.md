@@ -51,11 +51,48 @@ phase data. TensorFlow was recorded with 99-Hz DWARF call stacks; the
 `tf-memcmp-callers.txt` report attributes most byte-comparison samples to
 `dedup_fragment_slice`, rather than only identifying libc's leaf function.
 
-## Portable giant merge route: testing
+## Portable giant merge route: initial gain, full qualification running
 
 `long-table.patch` admits little-endian AArch64 to the existing giant-link
 deduplication policy previously enabled only on x86. It changes no thresholds,
 thread widths, allocation policies or x86 behavior. The existing two-hash
 table, deferred expansion and compact offset maps are used together, as on
-x86. Native N1 and M4 unit tests pass; local Clippy passes. The independent
-TensorFlow screen is running; production qualification is still pending.
+x86. Native N1 and M4 unit tests pass; local Clippy passes. Sixteen balanced
+TensorFlow debug fresh/no-fork pairs give candidate/control
+**0.896610 [0.870797, 0.923188]**, or 10.3% less link latency. All 32 samples
+and matching initial whole-output hashes remain in `long-tf.json`. This is
+an incumbent comparison, not a new Mold verdict or whole-suite geomean.
+
+The guarded `long-table-v2.patch` admits ARM only when the scan already
+recorded second hashes, avoiding the route that rereads every fragment to
+compute them. Independent EPYC builds of both variants have identical
+`.text`, `.rodata`, and `.eh_frame` sections against the control. The only
+changed `.data.rel.ro` words are thirty panic source-line values, shifted by
+six in v1 and ten in v2. The section-comparison JSONs retain their hashes.
+
+The full guarded 84-case suite is running against **both incumbent Bald and
+Mold**, with ELF/export validation, output stability and poisoned-reuse
+checks, and the identical-binary controls. This tests regressions that a
+Mold-only win count could miss. Production qualification is still pending.
+
+## Small ARM cleanup width: rejected
+
+`cleanup.patch` lets links whose total discard span is below 2 GiB use four
+cleanup workers on ARM even when input mappings join that pass. It is tested
+independently against the guarded giant-route binary, which does not select
+its giant path for LibreOffice release. All four 16-pair cases completed and
+their initial output hashes match. Candidate/control ratios and individual
+95% intervals are:
+
+| Case | Ratio [95% interval] |
+|---|---:|
+| Fresh, no fork | 1.016395 [0.999493, 1.033583] |
+| Fresh, fork | 0.985444 [0.939128, 1.034045] |
+| Reuse, no fork | 1.034473 [1.019101, 1.050078] |
+| Reuse, fork | 0.982988 [0.954542, 1.012280] |
+
+There is no established fresh-output benefit, and reuse/no-fork is slower.
+The patch is rejected and the source was restored before full qualification.
+The complete report and all 128 timed samples remain in `cleanup-lo.json`.
+Read-only filesystem metadata inspection occurred during the latter reuse
+part of this diagnostic screen; observed busy cores are retained per sample.

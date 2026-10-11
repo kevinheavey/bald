@@ -1,0 +1,79 @@
+   Compiling bald-itanium-demangle-ast v0.1.0 (/home/user/bald-arm-gains/crates/bald-itanium-demangle-ast)
+   Compiling twox-hash v2.1.2
+   Compiling bald-layout-control v0.1.0 (/home/user/bald-arm-gains/crates/bald-layout-control)
+   Compiling bald-aarch64-errata-types v0.1.0 (/home/user/bald-arm-gains/crates/bald-aarch64-errata-types)
+   Compiling bald-call-graph-types v0.1.0 (/home/user/bald-arm-gains/crates/bald-call-graph-types)
+   Compiling bald-balanced-order-types v0.1.0 (/home/user/bald-arm-gains/crates/bald-balanced-order-types)
+   Compiling bald-args-common v0.1.0 (/home/user/bald-arm-gains/crates/bald-args-common)
+   Compiling bald-layout-records v0.1.0 (/home/user/bald-arm-gains/crates/bald-layout-records)
+   Compiling bald-performance-policy v0.1.0 (/home/user/bald-arm-gains/crates/bald-performance-policy)
+   Compiling bald-elf-sparc64-plt v0.1.0 (/home/user/bald-arm-gains/crates/bald-elf-sparc64-plt)
+   Compiling bald-env v0.1.0 (/home/user/bald-arm-gains/crates/bald-env)
+   Compiling bald-cache-metadata-types v0.1.0 (/home/user/bald-arm-gains/crates/bald-cache-metadata-types)
+   Compiling bald-cache-gc-codec v0.1.0 (/home/user/bald-arm-gains/crates/bald-cache-gc-codec)
+   Compiling bald-elf64-view v0.1.0 (/home/user/bald-arm-gains/crates/bald-elf64-view)
+   Compiling bald-eh-frame-read v0.1.0 (/home/user/bald-arm-gains/crates/bald-eh-frame-read)
+   Compiling bald-script-dot v0.1.0 (/home/user/bald-arm-gains/crates/bald-script-dot)
+   Compiling memmap2 v0.9.11
+   Compiling bald-input-cache-io v0.1.0 (/home/user/bald-arm-gains/crates/bald-input-cache-io)
+   Compiling bald-input-cache-notes v0.1.0 (/home/user/bald-arm-gains/crates/bald-input-cache-notes)
+   Compiling bald-veneer-routes v0.1.0 (/home/user/bald-arm-gains/crates/bald-veneer-routes)
+   Compiling bald-resolve-types v0.1.0 (/home/user/bald-arm-gains/crates/bald-resolve-types)
+   Compiling bald-folded-sections v0.1.0 (/home/user/bald-arm-gains/crates/bald-folded-sections)
+   Compiling bald-input-cache-types v0.1.0 (/home/user/bald-arm-gains/crates/bald-input-cache-types)
+   Compiling bald-layout-placement v0.1.0 (/home/user/bald-arm-gains/crates/bald-layout-placement)
+   Compiling bald-layout-script-types v0.1.0 (/home/user/bald-arm-gains/crates/bald-layout-script-types)
+   Compiling bald-layout-bin-merge-core v0.1.0 (/home/user/bald-arm-gains/crates/bald-layout-bin-merge-core)
+   Compiling bald-itanium-demangle-parse v0.1.0 (/home/user/bald-arm-gains/crates/bald-itanium-demangle-parse)
+   Compiling bald-itanium-demangle-print v0.1.0 (/home/user/bald-arm-gains/crates/bald-itanium-demangle-print)
+   Compiling bald-input-cache-check v0.1.0 (/home/user/bald-arm-gains/crates/bald-input-cache-check)
+   Compiling bald-input-fingerprint v0.1.0 (/home/user/bald-arm-gains/crates/bald-input-fingerprint)
+   Compiling bald-itanium-demangle-expr v0.1.0 (/home/user/bald-arm-gains/crates/bald-itanium-demangle-expr)
+   Compiling bald-input-cache-format v0.1.0 (/home/user/bald-arm-gains/crates/bald-input-cache-format)
+   Compiling bald-sframe v0.1.0 (/home/user/bald-arm-gains/crates/bald-sframe)
+   Compiling bald-layout-script-state v0.1.0 (/home/user/bald-arm-gains/crates/bald-layout-script-state)
+   Compiling bald-layout-script-flags v0.1.0 (/home/user/bald-arm-gains/crates/bald-layout-script-flags)
+   Compiling bald-itanium-demangle v0.1.0 (/home/user/bald-arm-gains/crates/bald-itanium-demangle)
+   Compiling bald-layout-script-replay v0.1.0 (/home/user/bald-arm-gains/crates/bald-layout-script-replay)
+   Compiling bald-input-cache-fingerprint v0.1.0 (/home/user/bald-arm-gains/crates/bald-input-cache-fingerprint)
+   Compiling bald-version-script v0.1.0 (/home/user/bald-arm-gains/crates/bald-version-script)
+   Compiling bald-input-cache-state v0.1.0 (/home/user/bald-arm-gains/crates/bald-input-cache-state)
+   Compiling bald-args-elf v0.1.0 (/home/user/bald-arm-gains/crates/bald-args-elf)
+   Compiling bald-input-cache-store v0.1.0 (/home/user/bald-arm-gains/crates/bald-input-cache-store)
+   Compiling bald-layout-types v0.1.0 (/home/user/bald-arm-gains/crates/bald-layout-types)
+   Compiling bald-layout-bin-names v0.1.0 (/home/user/bald-arm-gains/crates/bald-layout-bin-names)
+   Compiling bald-layout-bin-script v0.1.0 (/home/user/bald-arm-gains/crates/bald-layout-bin-script)
+   Compiling bald-layout-bin-merge-scan v0.1.0 (/home/user/bald-arm-gains/crates/bald-layout-bin-merge-scan)
+   Compiling bald-layout-bin-chunks v0.1.0 (/home/user/bald-arm-gains/crates/bald-layout-bin-chunks)
+   Compiling bald-layout-bin-classify v0.1.0 (/home/user/bald-arm-gains/crates/bald-layout-bin-classify)
+   Compiling bald-layout-bin-merge-dedup v0.1.0 (/home/user/bald-arm-gains/crates/bald-layout-bin-merge-dedup)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.85s
+     Running unittests src/lib.rs (/home/user/bald-arm-opt/target/debug/deps/bald_layout_bin_merge_core-b1bc633e052bf363)
+
+running 4 tests
+test long_table::tests::stronger_alignment_does_not_reuse_an_unaligned_fragment ... ok
+test long_table::tests::growth_and_empty_fragments_preserve_identity ... ok
+test long_table::tests::a_first_hash_collision_is_resolved_by_the_second ... ok
+test sketch::tests::sketches_match_per_shard_estimates ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running unittests src/lib.rs (/home/user/bald-arm-opt/target/debug/deps/bald_layout_bin_merge_dedup-869cf48277567476)
+
+running 1 test
+test tests::ordered_expansion_matches_shard_order_expansion ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+   Doc-tests bald_layout_bin_merge_core
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests bald_layout_bin_merge_dedup
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

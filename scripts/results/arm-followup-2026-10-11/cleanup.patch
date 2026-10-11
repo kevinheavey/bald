@@ -1,0 +1,17 @@
+--- a/crates/bald-arena-core/src/lib.rs
++++ b/crates/bald-arena-core/src/lib.rs
+@@ -193,10 +193,10 @@
+             before_exit();
+             std::process::exit(0)
+         }
+-        // Four workers suffice for a small heap, but inputs handed over by
+-        // the link took up to 32 pool workers before joining this pass;
+-        // capping them at four cost small release links 2-4% on devbox.
+-        let small = total < 2 << 30 && read_only.is_empty();
++        // Small heaps need four workers. Wider input cleanup helps x86,
++        // while small ARM links retain the smaller cleanup budget.
++        let small = total < 2 << 30
++            && (read_only.is_empty() || cfg!(target_arch = "aarch64"));
+         let workers = workers.clamp(1, if small { 4 } else { 16 });
+         // SAFETY: forwarded from this function's contract.
+         unsafe { exit::discard_and_exit(&chunks, workers, heap, before_exit) }

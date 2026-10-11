@@ -1,0 +1,188 @@
+{
+  "binaries": {
+    "/var/tmp/bald-arm-gains-evidence/bald-control": "1b8a0b8023ab17e3919ee0711fde06ca544cfb8b6edc1bc44a9cd233201e97eb",
+    "/var/tmp/bald-arm-gains-evidence/bald-long": "ae5836ae11db23463785afdc8016fbee02cfc754ed088ca22581a8902ad8237f"
+  },
+  "sections": {
+    ".text": {
+      "size_base": 25006534,
+      "size_candidate": 25006534,
+      "sha256_base": "99b0a948e3c9941e6b1a9b9564698804369aea89a32500424e477b8e7c4acde2",
+      "sha256_candidate": "99b0a948e3c9941e6b1a9b9564698804369aea89a32500424e477b8e7c4acde2",
+      "different_bytes": 0
+    },
+    ".rodata": {
+      "size_base": 821048,
+      "size_candidate": 821048,
+      "sha256_base": "3bcff08a6e8a58ea76b040d617a8ed4833644e96a876772266a938dd74a041c1",
+      "sha256_candidate": "3bcff08a6e8a58ea76b040d617a8ed4833644e96a876772266a938dd74a041c1",
+      "different_bytes": 0
+    },
+    ".eh_frame": {
+      "size_base": 2472344,
+      "size_candidate": 2472344,
+      "sha256_base": "9c0bad5ec1e33a3480e15e44e214cdb6d1d0b3b7d9c607cf63d8fdae861f166b",
+      "sha256_candidate": "9c0bad5ec1e33a3480e15e44e214cdb6d1d0b3b7d9c607cf63d8fdae861f166b",
+      "different_bytes": 0
+    },
+    ".data.rel.ro": {
+      "size_base": 711240,
+      "size_candidate": 711240,
+      "sha256_base": "7c9a693b14aae721e4736608f51de2283e25fe4fb26171d498bc70bbd3efc750",
+      "sha256_candidate": "df92f10dcbe8eb9f332c9cf330b7725ea85424faac413abdbe87be382b3ba050",
+      "different_bytes": 32,
+      "changed_words": [
+        {
+          "offset": 170480,
+          "base": 584,
+          "candidate": 590
+        },
+        {
+          "offset": 171648,
+          "base": 667,
+          "candidate": 673
+        },
+        {
+          "offset": 171672,
+          "base": 670,
+          "candidate": 676
+        },
+        {
+          "offset": 171696,
+          "base": 670,
+          "candidate": 676
+        },
+        {
+          "offset": 171720,
+          "base": 674,
+          "candidate": 680
+        },
+        {
+          "offset": 171744,
+          "base": 675,
+          "candidate": 681
+        },
+        {
+          "offset": 171768,
+          "base": 676,
+          "candidate": 682
+        },
+        {
+          "offset": 171792,
+          "base": 677,
+          "candidate": 683
+        },
+        {
+          "offset": 171816,
+          "base": 678,
+          "candidate": 684
+        },
+        {
+          "offset": 171840,
+          "base": 679,
+          "candidate": 685
+        },
+        {
+          "offset": 171864,
+          "base": 698,
+          "candidate": 704
+        },
+        {
+          "offset": 171888,
+          "base": 699,
+          "candidate": 705
+        },
+        {
+          "offset": 171912,
+          "base": 681,
+          "candidate": 687
+        },
+        {
+          "offset": 171936,
+          "base": 682,
+          "candidate": 688
+        },
+        {
+          "offset": 171960,
+          "base": 670,
+          "candidate": 676
+        },
+        {
+          "offset": 171984,
+          "base": 640,
+          "candidate": 646
+        },
+        {
+          "offset": 172008,
+          "base": 641,
+          "candidate": 647
+        },
+        {
+          "offset": 172032,
+          "base": 641,
+          "candidate": 647
+        },
+        {
+          "offset": 172056,
+          "base": 642,
+          "candidate": 648
+        },
+        {
+          "offset": 172080,
+          "base": 642,
+          "candidate": 648
+        },
+        {
+          "offset": 172104,
+          "base": 642,
+          "candidate": 648
+        },
+        {
+          "offset": 172128,
+          "base": 766,
+          "candidate": 772
+        },
+        {
+          "offset": 172152,
+          "base": 766,
+          "candidate": 772
+        },
+        {
+          "offset": 172176,
+          "base": 772,
+          "candidate": 778
+        },
+        {
+          "offset": 172200,
+          "base": 775,
+          "candidate": 781
+        },
+        {
+          "offset": 172224,
+          "base": 775,
+          "candidate": 781
+        },
+        {
+          "offset": 172248,
+          "base": 776,
+          "candidate": 782
+        },
+        {
+          "offset": 172272,
+          "base": 775,
+          "candidate": 781
+        },
+        {
+          "offset": 172344,
+          "base": 599,
+          "candidate": 605
+        },
+        {
+          "offset": 172464,
+          "base": 630,
+          "candidate": 636
+        }
+      ]
+    }
+  }
+}

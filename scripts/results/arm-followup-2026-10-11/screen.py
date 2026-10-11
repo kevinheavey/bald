@@ -55,7 +55,7 @@ for workload in args.workload:
                     assert_no_compilers()
                     times[arm].append(ms)
                     samples.append({'arm': arm, 'round': i, 'ms': ms, 'busy_cores': busy, 'diagnostic': diagnostic})
-                print(key, i, arm, round(ms, 3), 'busy', round(busy, 2), flush=True)
+                    print(key, i, arm, round(ms, 3), 'busy', round(busy, 2), flush=True)
             cell = {'key': key, 'samples': samples, 'orders': orders, 'output_sha256': digests,
                     'median_ms': {arm: statistics.median(values) for arm, values in times.items()},
                     'candidate_over_base': paired_ratio(times['base'], times['candidate'], key)}
