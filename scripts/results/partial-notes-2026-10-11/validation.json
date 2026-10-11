@@ -1,0 +1,240 @@
+{
+  "source_commit": "4bcc2752c9fe4d931df7d2fe08fd37405cfa1dd2",
+  "baseline": "33e8ecf6",
+  "changes": [
+    "Create partial-link note descriptions only when the requested backend note can exist.",
+    "Preserve GNU property note type and backend read-only flags in partial links.",
+    "Honor first-match script DISCARD ownership for package and Android notes.",
+    "Suppress duplicate backend-only headers while retaining correct section-symbol and relocation indices.",
+    "Write build ID, package, Android and GNU-property payloads into their script-selected storage in the target byte order.",
+    "Retain own-name note positions after prefixes, padding and counter expressions in partial links.",
+    "Compute requested partial-link build ID hashes after the full output is written.",
+    "Reserve exact odd-length literal build ID sizes.",
+    "Normalize partial-link header alignment to the actual address while preserving script ALIGNOF values.",
+    "Suppress NOLOAD metadata writes so subsequent payloads and symbols stay intact.",
+    "Validate partial section indices once and reserve headers while retaining named-symbol growth headroom.",
+    "Keep script scanning fast with an inline whitespace fast path and specialized token predicates."
+  ],
+  "new_regression_tests": 7,
+  "baseline_failure_proofs": 7,
+  "gnu_comparison_cases": 552,
+  "additional_hash_outputs": 24,
+  "additional_android_cases": 18,
+  "elf_tests": 739,
+  "script_tests": 107,
+  "unit_tests": 35,
+  "packed_record_recheck": [
+    "107 script tests",
+    "20 relocatable tests"
+  ],
+  "fast_path_recheck": [
+    "107 script tests",
+    "20 relocatable tests"
+  ],
+  "headroom_recheck": [
+    "107 script tests",
+    "20 relocatable tests"
+  ],
+  "scanner_recheck": [
+    "107 script tests",
+    "20 relocatable tests",
+    "32 parser unit tests"
+  ],
+  "checks": [
+    "workspace Clippy all targets warnings denied",
+    "crate size",
+    "wildcard imports",
+    "format",
+    "diff whitespace"
+  ],
+  "record_sizes_64_bit": {
+    "core_binning_options": 32,
+    "partial_output_plan": 192
+  },
+  "oracle_note": "GNU ld 2.42 corrupts following data and symbols when writing some NOLOAD notes. Those 60 cases compare GNU headers and independently require Bald to retain the known following bytes and valid boundary symbols. The other note-body cases compare actual payloads and symbols as well.",
+  "performance": {
+    "protocol": "Fixed 96 independent-executable-copy blocks, 12 rounds per workload, four workers pinned to CPUs 24-27, 0.5% slowdown budget, identical-binary equivalence controls.",
+    "passes": true,
+    "rows": {
+      "mid9": {
+        "AA/A": {
+          "change_percent": -0.20588938099819512,
+          "lower_percent": -0.446190980900818,
+          "passes": true,
+          "upper_percent": 0.2165876687298507
+        },
+        "B/A": {
+          "change_percent": 0.0580111716130048,
+          "lower_percent": -0.2559812536798045,
+          "passes": true,
+          "upper_percent": 0.2833700936860195
+        }
+      },
+      "partial_script_provides": {
+        "AA/A": {
+          "change_percent": 0.10977218924529009,
+          "lower_percent": -0.14060244617397633,
+          "passes": true,
+          "upper_percent": 0.4210810512855545
+        },
+        "B/A": {
+          "change_percent": -9.505138242855923,
+          "lower_percent": -9.668297243974877,
+          "passes": true,
+          "upper_percent": -9.283127118232803
+        }
+      },
+      "partial_sections": {
+        "AA/A": {
+          "change_percent": 0.07163761673524356,
+          "lower_percent": -0.309694074270328,
+          "passes": true,
+          "upper_percent": 0.3812782670053805
+        },
+        "B/A": {
+          "change_percent": -1.1173746323599174,
+          "lower_percent": -1.4313312484356189,
+          "passes": true,
+          "upper_percent": -0.7995519106022253
+        }
+      },
+      "unused_provides": {
+        "AA/A": {
+          "change_percent": 0.004540153810808485,
+          "lower_percent": -0.21338920576665643,
+          "passes": true,
+          "upper_percent": 0.2271842970369864
+        },
+        "B/A": {
+          "change_percent": -8.005902604754251,
+          "lower_percent": -8.220742320036933,
+          "passes": true,
+          "upper_percent": -7.861128443920807
+        }
+      }
+    },
+    "initial_run": {
+      "blocks": 48,
+      "passes": false,
+      "source_commit": "c2e597429b8aa940b0dd6efdc3cb02f5a3b8a725",
+      "reason_for_followup": "Initial result did not clear the 0.5% budget and identical-binary controls were noisy. Validate section-index bounds once, reserve section-symbol tables, and skip hidden-header lookups in ordinary partial links; recheck in a fixed 96-block run. The initial report is retained."
+    },
+    "intermediate_run": {
+      "blocks": 96,
+      "passes": false,
+      "source_commit": "58f02a05",
+      "reason_for_followup": "Three workloads and all identical-binary controls cleared the budget, but plain partial links measured +1.36%. Exact section-symbol reservations forced reallocation when the first named symbol was appended. Restore power-of-two headroom and reserve the section-header table to its known final size, then validate with a fixed 96-block run. The intermediate report is retained."
+    },
+    "headroom_run": {
+      "blocks": 96,
+      "passes": false,
+      "source_commit": "7bafcfa0",
+      "reason_for_followup": "Plain partial links became faster, but both script workloads did not clear the budget. Profiled script scanning, added an inline fast return when no whitespace/comment is present, and specialized the token scanners instead of calling an indirect predicate per byte. The headroom report is retained."
+    },
+    "limitation": "This checks the listed native, script and partial-link workloads; exact zero slowdown is not established."
+  },
+  "reproduction": {
+    "fixtures": "Decompress sections.o.gz and provides.ld.gz into a fixture directory; update the corresponding cwd/argument paths in the report plan. The assembly source is also archived.",
+    "checker": "Partial-link outputs are checked using /usr/bin/readelf -h; native outputs are executed.",
+    "runner": "target/release/bald-bench confirm PLAN REPORT --blocks 96"
+  },
+  "raw_data": {
+    "baseline-proofs.log.gz": {
+      "sha256_uncompressed": "d35ec5216fd1e5fed3330c2c9a526b01efebd6199d1efea7add308d7347ee306",
+      "bytes_uncompressed": 6327
+    },
+    "full-elf.log.gz": {
+      "sha256_uncompressed": "8178b48ee1fc6ac205e5869823db00bacc8bbc47476ac47dda55be91f2bb5d57",
+      "bytes_uncompressed": 4975
+    },
+    "unit-tests.log.gz": {
+      "sha256_uncompressed": "341d6c841caf73b8e7f4e69acaaee5760efa2e11fc84ed131dfbe1f239fdfaad",
+      "bytes_uncompressed": 940
+    },
+    "packed-record-tests.log.gz": {
+      "sha256_uncompressed": "cd2fd66d633b7351b7a26d30491768048e2052eeb69bfac9da069d88db09387f",
+      "bytes_uncompressed": 367
+    },
+    "clippy.log.gz": {
+      "sha256_uncompressed": "a155fd8571da18009b3ffa60a0a163479014679d3a360c159a7063d9cb2085df",
+      "bytes_uncompressed": 631
+    },
+    "initial-confirmation.json.gz": {
+      "sha256_uncompressed": "16bba1740e94f539aaf0f68b9a7d71a7a24a557758dba27c15fc2cc59acaa452",
+      "bytes_uncompressed": 561193
+    },
+    "intermediate-confirmation.json.gz": {
+      "sha256_uncompressed": "a4310822e9691dcec6f492e7e2a6e377b709ba64bc7b22c8dd68a26f7a620ce9",
+      "bytes_uncompressed": 1078154
+    },
+    "headroom-confirmation.json.gz": {
+      "sha256_uncompressed": "5fa9bbca2cd0586ece8bd71205bbd7e3a32a34024d185c15a386624727c04c76",
+      "bytes_uncompressed": 1076726
+    },
+    "confirmation.json.gz": {
+      "sha256_uncompressed": "07993c8e391e2cc8d6557b0f8ff820e345c0457ac6d838a6c0e5f69398af5035",
+      "bytes_uncompressed": 1076150
+    },
+    "scanner-tests.log.gz": {
+      "sha256_uncompressed": "759d1adf1e8eea41b2aca8016b532a68be88b0c1c9fb49807c9222e109cc344a",
+      "bytes_uncompressed": 367
+    },
+    "scanner-unit-tests.log.gz": {
+      "sha256_uncompressed": "817ff3eb3b336428c290c254676dca1c13666345ad3624ab33c80724db307de2",
+      "bytes_uncompressed": 147
+    },
+    "scanner-clippy.log.gz": {
+      "sha256_uncompressed": "1cd31a13860e2282d05992f9f1193cea89304fb3592e7fc5cd748f5f4e55b8d2",
+      "bytes_uncompressed": 29774
+    },
+    "headroom-binary.json.gz": {
+      "sha256_uncompressed": "d1d15bbd4e49942f6da1fb033181ef2c54782e98d99618483ceffb1c8e415700",
+      "bytes_uncompressed": 114
+    },
+    "headroom-tests.log.gz": {
+      "sha256_uncompressed": "81d1a8b3f30a1f568bed088c4c6ab6d3b1b98a25f60d101d17c1354c12b31eb9",
+      "bytes_uncompressed": 367
+    },
+    "headroom-clippy.log.gz": {
+      "sha256_uncompressed": "117c30cc0ff641b7fc112784e7dee21b8b0279574dc6519f4b38ea2f7d383689",
+      "bytes_uncompressed": 532
+    },
+    "intermediate-binary.json.gz": {
+      "sha256_uncompressed": "87825dc9bb3c052271e032d8708ac4e037f546a3e7a6fa4d81517c74e349a3dd",
+      "bytes_uncompressed": 114
+    },
+    "fast-path-tests.log.gz": {
+      "sha256_uncompressed": "766069f623c5a0700d3ccf1207060cd9acdb7df4acf3750e63a96f43791195c5",
+      "bytes_uncompressed": 367
+    },
+    "fast-path-clippy.log.gz": {
+      "sha256_uncompressed": "24c7ef19ed3db7301f7028c6472cb50ac8f25d1eacd5491c26f6ce28ce6eca38",
+      "bytes_uncompressed": 586
+    },
+    "initial-binary.json.gz": {
+      "sha256_uncompressed": "d3374fa93ae26d712b9a14f08dc9e19bcc7309e2cefdd2c92d3aff79b1869154",
+      "bytes_uncompressed": 146
+    },
+    "sections.s.gz": {
+      "sha256_uncompressed": "b4ef007443ca95f43fe008335a3a1a6b5b92cf50f69102b505bc99045115c988",
+      "bytes_uncompressed": 652505
+    },
+    "sections.o.gz": {
+      "sha256_uncompressed": "a7166414f497f0e6ae0e32bae3f7cf43ec68f97072d55db040bdd4e62a4a6aa2",
+      "bytes_uncompressed": 1118840
+    },
+    "provides.ld.gz": {
+      "sha256_uncompressed": "872e85d5b74f3bd8e9d54022c5bfc3174018e61b79947f6b3b654e4b64ce7685",
+      "bytes_uncompressed": 481650
+    }
+  },
+  "binaries": {
+    "baseline": "b5751d29cc9ad3c8091c545d8c69271c337c5cc1fe769467b4e94f483199910e",
+    "candidate": "9b65f8a5a38a7fe96b167b50c20a52237921981e9129dea63250816bb000facc"
+  },
+  "measured_source_commit": "fc42ce3b74be9e830775f71a9d5a006f90fcb5c0",
+  "rebase": {
+    "onto": "6f3fcaf4",
+    "changes": "New upstream commit changes benchmark documentation and result artifacts only; measured Rust sources, Cargo manifests and release build script are unchanged."
+  }
+}
