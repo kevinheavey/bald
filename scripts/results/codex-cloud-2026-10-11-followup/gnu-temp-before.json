@@ -1,0 +1,9 @@
+{
+  "returncode": 0,
+  "stderr": "",
+  "remaining": [
+    "bald-lto-67koXV.res",
+    "bald-gcc-lto-wrapper-393457-0"
+  ],
+  "output_exit": 42
+}

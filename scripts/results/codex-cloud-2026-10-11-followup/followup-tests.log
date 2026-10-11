@@ -1,0 +1,42 @@
+   Compiling bald-dynamic-library v0.1.0 (/workspace/bald/crates/bald-dynamic-library)
+   Compiling bald-lto-input-fd v0.1.0 (/workspace/bald/crates/bald-lto-input-fd)
+   Compiling bald-lto-abi v0.1.0 (/workspace/bald/crates/bald-lto-abi)
+   Compiling bald-response v0.1.0 (/workspace/bald/crates/bald-response)
+   Compiling bald-lto v0.1.0 (/workspace/bald/crates/bald-lto)
+    Finished `ci-test` profile [optimized + debuginfo] target(s) in 2.87s
+     Running unittests src/lib.rs (target/ci-test/deps/bald_lto-a4718f289f60586a)
+
+running 2 tests
+test tests::callbacks_use_only_the_scoped_plugin_state ... ok
+test tests::staging_descriptor_is_close_on_exec ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/ci-test/deps/bald_response-a6c2fa6b1dd8ca11)
+
+running 10 tests
+test tests::decodes_response_byte_order_marks_and_rejects_corrupt_utf16 ... ok
+test tests::file_names_after_the_option_separator_do_not_suppress_response_expansion ... ok
+test tests::literal_at_values_are_not_response_files ... ok
+test tests::expands_borrowed_and_decoded_tokens ... ok
+test tests::literal_value_that_looks_like_a_flag_does_not_consume_another_value ... ok
+test tests::proc_splitting_preserves_empty_arguments ... ok
+test tests::response_failures_are_returned ... ok
+test tests::windows_quoting_preserves_paths_and_apostrophes ... ok
+test tests::literal_values_follow_flags_across_response_boundaries ... ok
+test tests::unreadable_response_files_stay_literal_arguments ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests bald_lto
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests bald_response
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
