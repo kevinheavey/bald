@@ -3,6 +3,16 @@ set -euo pipefail
 source /workspace/tooling/bald-env.sh
 cd /workspace/bald
 # Use unchanged cached release libraries; receipts.json records their hashes.
+python - <<'PY'
+import hashlib, json
+from pathlib import Path
+receipts = Path('/workspace/bench-cloud/args-2026-10-11/receipts.json')
+for item in json.loads(receipts.read_text())['artifacts']:
+    path = Path(item['path'])
+    if path.suffix == '.rlib':
+        assert hashlib.sha256(path.read_bytes()).hexdigest() == item['sha256'], (
+            f'{path}: cached library changed; rebuild the documented unchanged sources first')
+PY
 rustc --edition=2024 -C opt-level=3 -C lto=thin -C codegen-units=1 \
   -C debuginfo=line-tables-only -C target-feature=+crt-static -C relocation-model=pic \
   -L dependency=target/release/deps \

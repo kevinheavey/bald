@@ -1,0 +1,118 @@
+   Compiling bald-args v0.1.0 (/workspace/bald/crates/bald-args)
+    Finished `ci-test` profile [optimized + debuginfo] target(s) in 1.89s
+     Running unittests src/lib.rs (target/ci-test/ci-test/deps/bald_args-865e8662652fc019)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/defsym.rs (target/ci-test/ci-test/deps/defsym-688c133a1427559c)
+
+running 2 tests
+test octal_definitions_use_the_same_values_as_script_expressions ... ok
+test overwritten_invalid_expressions_are_still_rejected ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/parse.rs (target/ci-test/ci-test/deps/parse-a658bba950fbe1b7)
+
+running 55 tests
+test as_needed_is_positional ... ok
+test bstatic_bdynamic_is_positional ... ok
+test branch_to_branch_follows_lld_and_the_o_level ... ok
+test arm_load_erratum_options_take_gnu_ld_values ... ok
+test dash_spellings_shared_with_gnu_and_ld64_stay_theirs ... ok
+bald 0.1.0 (compatible with GNU linkers)
+bald 0.1.0 (compatible with GNU linkers)
+test elf_mllvm_aliases_preserve_plugin_option_order ... ok
+test dash_v_with_inputs_still_links ... ok
+test emulation_and_unknown_flags ... ok
+test entry_forms ... ok
+test defsym_parsing ... ok
+test formerly_silent_output_options_are_explicit ... ok
+test groups_must_be_balanced_brackets ... ok
+test guard_modes_accumulate_and_can_be_disabled ... ok
+test joined_short_options_take_their_values ... ok
+test informational_options_return_output_without_terminating_the_process ... ok
+test layout_control_options_parse_in_every_spelling ... ok
+test lib_and_libpath_forms ... ok
+test lld_link_options_parse ... ok
+test llvm_backend_options_preserve_arguments_and_validate_optimization_levels ... ok
+test lto_cache_paths_are_retained_and_last_option_wins ... ok
+test missing_option_values_preserve_flag_diagnostics_across_targets ... ok
+test mold_symbol_policy_options ... ok
+test native_pe_incremental_accepts_standard_controls_and_last_option_wins ... ok
+test native_pe_cmake_image_options ... ok
+test native_pe_rejects_invalid_values_and_unimplemented_modes ... ok
+test native_pe_options_preserve_explicit_optimization_and_version_choices ... ok
+test no_inputs_is_an_error ... ok
+test output_forms ... ok
+test parse_errors_have_a_stable_category ... ok
+test package_metadata_validates_json_in_both_option_forms ... ok
+test pe_debug_values_apply_in_order ... ok
+test output_kind_flags ... ok
+test pe_emulation_long_options_take_one_dash ... ok
+test pe_explicit_exports_preserve_absolute_input_paths ... ok
+test pe_gnu_options_take_one_dash ... ok
+test pe_lld_link_defaults_to_ref_and_icf_without_debug ... ok
+test pe_opt_ref_icf_are_case_insensitive_and_last_option_wins ... ok
+test platform_version_is_parsed_and_validated ... ok
+test pe_manifest_uac_settings_and_ignored_options ... ok
+test pe_optional_header_controls ... ok
+test rpath_accumulates ... ok
+test shared_then_no_pie_links_an_executable ... ok
+test shared_then_pie_keeps_ignoring_unresolved_symbols ... ok
+test single_dash_output_is_the_short_option ... ok
+test single_dash_long_options_are_long_options ... ok
+test single_dash_spellings_follow_gnu_ld ... ok
+test slash_only_command_lines_are_lld_link_invocations ... ok
+test sysroot_expands_marked_library_paths_independent_of_option_order ... ok
+test thread_count_flags ... ok
+test soname_forms ... ok
+test subsystem_forms ... ok
+test version_script_missing_file_errors ... ok
+test whole_archive_is_positional ... ok
+test wrap_and_export_and_muldefs ... ok
+test z_keywords_spaced_and_glued ... ok
+
+test result: ok. 55 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/program.rs (target/ci-test/ci-test/deps/program-fbcc27901a1bb86e)
+
+running 3 tests
+test explicit_emulation_works_without_a_mingw_program_name ... ok
+test supplied_lld_names_preserve_dash_options_and_defaults ... ok
+test retained_program_name_selects_mingw_defaults ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/ci-test/ci-test/deps/bald_response-a6c2fa6b1dd8ca11)
+
+running 12 tests
+test tests::decodes_response_byte_order_marks_and_rejects_corrupt_utf16 ... ok
+test tests::environment_fallback_retains_original_program_name ... ok
+test tests::file_names_after_the_option_separator_do_not_suppress_response_expansion ... ok
+test tests::expands_borrowed_and_decoded_tokens ... ok
+test tests::literal_at_values_are_not_response_files ... ok
+test tests::proc_splitting_preserves_empty_arguments ... ok
+test tests::literal_value_that_looks_like_a_flag_does_not_consume_another_value ... ok
+test tests::response_expansion_does_not_replace_program_name ... ok
+test tests::unreadable_response_files_stay_literal_arguments ... ok
+test tests::windows_quoting_preserves_paths_and_apostrophes ... ok
+test tests::literal_values_follow_flags_across_response_boundaries ... ok
+test tests::response_failures_are_returned ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests bald_args
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests bald_response
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
