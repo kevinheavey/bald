@@ -1,0 +1,79 @@
+diff --git a/crates/bald-layout-bin-merge-core/src/lib.rs b/crates/bald-layout-bin-merge-core/src/lib.rs
+index a9b5b5e52..d4f016c06 100644
+--- a/crates/bald-layout-bin-merge-core/src/lib.rs
++++ b/crates/bald-layout-bin-merge-core/src/lib.rs
+@@ -1,6 +1,12 @@
+ //! Shared representations and hot loops for SHF_MERGE processing.
+ 
+ pub mod long_table;
++#[cfg(all(
++    target_arch = "aarch64",
++    target_feature = "neon",
++    target_endian = "little"
++))]
++mod short_equal;
+ pub mod sketch;
+ 
+ use core::mem::size_of;
+@@ -299,7 +305,13 @@ pub fn dedup_fragment_slice<'link, const CHECK_ALIGN: bool>(
+                     && (!CHECK_ALIGN || (e.out as u64) & (align - 1) == 0)
+                     // SAFETY: the pointer addresses `data`, whose input
+                     // mapping lives for the whole link.
+-                    && unsafe { std::slice::from_raw_parts(e.frag, e.len as usize) == frag }
++                    && unsafe {
++                        let existing = std::slice::from_raw_parts(e.frag, e.len as usize);
++                        #[cfg(all(target_arch = "aarch64", target_feature = "neon", target_endian = "little"))]
++                        { short_equal::equal(existing, frag) }
++                        #[cfg(not(all(target_arch = "aarch64", target_feature = "neon", target_endian = "little")))]
++                        { existing == frag }
++                    }
+             },
+             rehash_dedup_entry,
+         ) {
+--- /dev/null
++++ b/crates/bald-layout-bin-merge-core/src/short_equal.rs
+@@ -0,0 +1,44 @@
++//! Exact equality for short merge fragments on AArch64.
++use core::arch::aarch64::{veorq_u8, vld1q_u8, vmaxvq_u8, vorrq_u8};
++
++#[inline(always)]
++pub(super) fn equal(a: &[u8], b: &[u8]) -> bool {
++    let n = a.len();
++    if n != b.len() || !(16..=64).contains(&n) {
++        return a == b;
++    }
++    // SAFETY: each unaligned vector load stays within both slices. The
++    // overlapping first/last blocks cover the whole fragment through 32
++    // bytes; two middle blocks cover the remainder through 64 bytes.
++    unsafe {
++        let delta = |at| veorq_u8(vld1q_u8(a.as_ptr().add(at)), vld1q_u8(b.as_ptr().add(at)));
++        let mut different = vorrq_u8(delta(0), delta(n - 16));
++        if n > 32 {
++            different = vorrq_u8(different, vorrq_u8(delta(16), delta(n - 32)));
++        }
++        vmaxvq_u8(different) == 0
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::equal;
++
++    #[test]
++    fn every_byte_and_unaligned_length_matches_slice_equality() {
++        let bytes: Vec<u8> = (0..160).map(|n| (n * 37) as u8).collect();
++        for start in 0..16 {
++            for len in 0..=128 {
++                let a = &bytes[start..start + len];
++                let mut b = a.to_vec();
++                assert!(equal(a, &b));
++                for at in 0..len {
++                    b[at] ^= 1;
++                    assert!(!equal(a, &b), "start={start}, len={len}, at={at}");
++                    b[at] ^= 1;
++                }
++                assert!(!equal(a, &[0; 161]));
++            }
++        }
++    }
++}

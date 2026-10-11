@@ -1,0 +1,67 @@
+   Compiling anyhow v1.0.103
+   Compiling rustc-hash v2.1.3
+   Compiling bald-arithmetic v0.1.0 (/home/user/bald-arm-gains/crates/bald-arithmetic)
+   Compiling bald-id v0.1.0 (/home/user/bald-arm-gains/crates/bald-id)
+   Compiling rayon-core v1.13.0 (/home/user/bald-arm-gains/third-party/rayon-core)
+   Compiling memchr v2.8.3
+   Compiling either v1.16.0
+   Compiling allocator-api2 v0.2.21
+   Compiling bald-arena-counter v0.1.0 (/home/user/bald-arm-gains/crates/bald-arena-counter)
+   Compiling bald-elf-types v0.1.0 (/home/user/bald-arm-gains/crates/bald-elf-types)
+   Compiling bald-aarch64-encoding v0.1.0 (/home/user/bald-arm-gains/crates/bald-aarch64-encoding)
+   Compiling foldhash v0.1.5
+   Compiling equivalent v1.0.2
+   Compiling bald-cardinality v0.1.0 (/home/user/bald-arm-gains/crates/bald-cardinality)
+   Compiling crossbeam-utils v0.8.22
+   Compiling libc v0.2.186
+   Compiling bytemuck v1.25.1
+   Compiling bald-rustc-unit-name v0.1.0 (/home/user/bald-arm-gains/crates/bald-rustc-unit-name)
+   Compiling bald-error v0.1.0 (/home/user/bald-arm-gains/crates/bald-error)
+   Compiling bald-elf-abi v0.1.0 (/home/user/bald-arm-gains/crates/bald-elf-abi)
+   Compiling bald-binary-read v0.1.0 (/home/user/bald-arm-gains/crates/bald-binary-read)
+   Compiling bald-script-expr v0.1.0 (/home/user/bald-arm-gains/crates/bald-script-expr)
+   Compiling hashbrown v0.15.5
+   Compiling bald-symbol-pattern v0.1.0 (/home/user/bald-arm-gains/crates/bald-symbol-pattern)
+   Compiling crossbeam-epoch v0.9.20
+   Compiling bald-script-decls v0.1.0 (/home/user/bald-arm-gains/crates/bald-script-decls)
+   Compiling bald-elf-crel v0.1.0 (/home/user/bald-arm-gains/crates/bald-elf-crel)
+   Compiling bald-section-class v0.1.0 (/home/user/bald-arm-gains/crates/bald-section-class)
+   Compiling crossbeam-deque v0.8.7
+   Compiling bald-script-sections v0.1.0 (/home/user/bald-arm-gains/crates/bald-script-sections)
+   Compiling bald-memory-advice v0.1.0 (/home/user/bald-arm-gains/crates/bald-memory-advice)
+   Compiling bald-input-name v0.1.0 (/home/user/bald-arm-gains/crates/bald-input-name)
+   Compiling bald-script-types v0.1.0 (/home/user/bald-arm-gains/crates/bald-script-types)
+   Compiling bald-script-parse-state v0.1.0 (/home/user/bald-arm-gains/crates/bald-script-parse-state)
+   Compiling bald-script-parse-expr v0.1.0 (/home/user/bald-arm-gains/crates/bald-script-parse-expr)
+   Compiling rayon v1.12.0
+   Compiling bald-script-parse-top v0.1.0 (/home/user/bald-arm-gains/crates/bald-script-parse-top)
+   Compiling bald-script-parse v0.1.0 (/home/user/bald-arm-gains/crates/bald-script-parse)
+   Compiling bald-script v0.1.0 (/home/user/bald-arm-gains/crates/bald-script)
+   Compiling bald-input-script v0.1.0 (/home/user/bald-arm-gains/crates/bald-input-script)
+   Compiling bald-arena-core v0.1.0 (/home/user/bald-arm-gains/crates/bald-arena-core)
+   Compiling bald-parallel-write v0.1.0 (/home/user/bald-arm-gains/crates/bald-parallel-write)
+   Compiling bald-input-storage v0.1.0 (/home/user/bald-arm-gains/crates/bald-input-storage)
+   Compiling bald-input-relocations v0.1.0 (/home/user/bald-arm-gains/crates/bald-input-relocations)
+   Compiling bald-dynamic v0.1.0 (/home/user/bald-arm-gains/crates/bald-dynamic)
+   Compiling bald-merge-radix v0.1.0 (/home/user/bald-arm-gains/crates/bald-merge-radix)
+   Compiling bald-input-types v0.1.0 (/home/user/bald-arm-gains/crates/bald-input-types)
+   Compiling bald-layout-merge-types v0.1.0 (/home/user/bald-arm-gains/crates/bald-layout-merge-types)
+   Compiling bald-layout-bin-merge-core v0.1.0 (/home/user/bald-arm-gains/crates/bald-layout-bin-merge-core)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.27s
+     Running unittests src/lib.rs (/home/user/bald-arm-opt/target/debug/deps/bald_layout_bin_merge_core-b1bc633e052bf363)
+
+running 5 tests
+test long_table::tests::a_first_hash_collision_is_resolved_by_the_second ... ok
+test long_table::tests::growth_and_empty_fragments_preserve_identity ... ok
+test long_table::tests::stronger_alignment_does_not_reuse_an_unaligned_fragment ... ok
+test short_equal::tests::every_byte_and_unaligned_length_matches_slice_equality ... ok
+test sketch::tests::sketches_match_per_shard_estimates ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+   Doc-tests bald_layout_bin_merge_core
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

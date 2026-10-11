@@ -1,0 +1,38 @@
+--- a/crates/bald-output-populate/src/lib.rs
++++ b/crates/bald-output-populate/src/lib.rs
+@@ -249,19 +249,24 @@
+                         let end = (off + CHUNK)
+                             .min(len)
+                             .min(control.end.load(Ordering::Acquire));
+-                        if reused {
++                        let advised = {
+                             #[cfg(target_os = "linux")]
+-                            // SAFETY: the map remains owned by this thread until
+-                            // all workers join. Advice preserves existing bytes;
+-                            // disjoint chunks stay inside the file mapping.
+-                            unsafe {
+-                                libc::madvise(
+-                                    (address + off) as *mut _,
+-                                    end - off,
+-                                    libc::MADV_POPULATE_WRITE,
+-                                );
++                            {
++                                // SAFETY: disjoint page-aligned chunks remain
++                                // mapped until every worker joins. Population
++                                // preserves existing output bytes.
++                                (reused || cfg!(target_arch = "aarch64")) && unsafe {
++                                    libc::madvise(
++                                        (address + off) as *mut _,
++                                        end - off,
++                                        libc::MADV_POPULATE_WRITE,
++                                    ) == 0
++                                }
+                             }
+-                        } else {
++                            #[cfg(not(target_os = "linux"))]
++                            { false }
++                        };
++                        if !reused && !advised {
+                             let mut page = off;
+                             while page < end {
+                                 if page != off
