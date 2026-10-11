@@ -1,0 +1,13 @@
+bald: fast relink fell back to full link: the cache is disabled for this link
+bald:  startup:   14.351 ms  x4.16 cpus    1059 flt  +  0.0MB (total 14.351 ms)
+bald:   expand:  511.282 ms  x23.78 cpus  824449 flt  +1591.4MB (total 525.633 ms)
+bald:      lto:    0.483 ms  x17.90 cpus     350 flt  +  0.0MB (total 526.116 ms)
+bald:    parse:    0.450 ms  x1.00 cpus     362 flt  +  0.0MB (total 526.566 ms)
+bald:  extract:  108.838 ms  x24.41 cpus  332801 flt  +637.7MB (total 635.404 ms)
+bald:  resolve: 1284.178 ms  x25.42 cpus  1684583 flt  +4675.0MB (total 1919.581 ms)
+bald:       gc:  174.036 ms  x27.19 cpus   19226 flt  +  0.0MB (total 2093.617 ms)
+bald:   layout:  710.082 ms  x22.71 cpus  815364 flt  +1778.2MB (total 2803.699 ms)
+bald: compress-debug:    0.071 ms  x0.84 cpus      42 flt  +  0.0MB (total 2803.770 ms)
+bald:    write: 2264.399 ms  x29.25 cpus  1865995 flt  +528.4MB (total 5068.169 ms)
+[ perf record: Woken up 558 times to write data ]
+[ perf record: Captured and wrote 156.794 MB /home/user/bald-arm-gains-evidence/tf-calls.perf (18929 samples) ]

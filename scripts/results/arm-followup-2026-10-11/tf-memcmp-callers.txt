@@ -1,0 +1,47 @@
+# To display the perf.data header info, please use --header/--header-only options.
+#
+#
+# Total Lost Samples: 0
+#
+# Samples: 18K of event 'cycles:P'
+# Event count (approx.): 267780111741
+#
+# Children      Self  Command       Shared Object  Symbol    
+# ........  ........  ............  .............  ..........
+#
+     9.49%     9.49%  bald-control  libc.so.6      [.] memcmp
+            |          
+             --8.63%--thread_start
+                       start_thread
+                       _RNvNvMs0_NtNtNtCseRusUqf3t16_3std3sys6thread4unixNtB7_6Thread3new12thread_start
+                       _RNSNvYNCINvNtNtCseRusUqf3t16_3std6thread9lifecycle15spawn_uncheckedNCNvXs0_NtCsl6eyseUo7pY_10rayon_core8registryNtB1b_12DefaultSpawnNtB1b_11ThreadSpawn5spawn0uEs_0INtNtNtCslpfLnFkgLmC_4core3ops8function6FnOnceuE9call_once6vtableB1d_
+                       _RINvNtNtCseRusUqf3t16_3std3sys9backtrace28___rust_begin_short_backtraceNCNvXs0_NtCsl6eyseUo7pY_10rayon_core8registryNtB1f_12DefaultSpawnNtB1f_11ThreadSpawn5spawn0uEB1h_
+                       _RNvMNtCsl6eyseUo7pY_10rayon_core8registryNtB2_13ThreadBuilder3run
+                       _RNvMs8_NtCsl6eyseUo7pY_10rayon_core8registryNtB5_12WorkerThread15wait_until_cold
+                       |          
+                       |--7.36%--_RNvXs2_NtCsl6eyseUo7pY_10rayon_core3jobINtB5_8StackJobNtNtB7_5latch9SpinLatchNCINvNvNtB7_4join12join_context6call_bINtNtNtNtCsi3dQ1gKtmic_5rayon4iter7collect8consumer13CollectResultNtCs9s360Fh6h36_27bald_layout_bin_merge_dedup10ShardDedupENCINvNvNtB1W_8plumbing24bridge_producer_consumer6helperINtNtB1Y_5range12IterProducerjEINtNtB1W_3map11MapConsumerINtB1S_15CollectConsumerB2T_ENCINvB2V_11dedup_fragsKj20_Kj21_Es4_0EEs_0E0B1P_ENtB5_3Job7executeB2V_
+                       |          _RINvNvNtNtCsi3dQ1gKtmic_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB8_5range12IterProducerjEINtNtB6_3map11MapConsumerINtNtNtB6_7collect8consumer15CollectConsumerNtCs9s360Fh6h36_27bald_layout_bin_merge_dedup10ShardDedupENCINvB2Q_11dedup_fragsKj20_Kj21_Es4_0EEB2Q_
+                       |          |          
+                       |          |--3.89%--_RNvXs_NtNtNtCslpfLnFkgLmC_4core3ops8function5implsRNCINvCs9s360Fh6h36_27bald_layout_bin_merge_dedup11dedup_fragsKj20_Kj21_Es4_0INtB6_5FnMutTjEE8call_mutBS_
+                       |          |          _RINvCsbtbWWXFJ9Ad_26bald_layout_bin_merge_core20dedup_fragment_sliceKb0_ECs9s360Fh6h36_27bald_layout_bin_merge_dedup
+                       |          |          memcmp
+                       |          |          
+                       |           --3.47%--_RNCINvNtCsl6eyseUo7pY_10rayon_core4join12join_contextNCINvNvNtNtCsi3dQ1gKtmic_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB10_5range12IterProducerjEINtNtBY_3map11MapConsumerINtNtNtBY_7collect8consumer15CollectConsumerNtCs9s360Fh6h36_27bald_layout_bin_merge_dedup10ShardDedupENCINvB3J_11dedup_fragsKj20_Kj21_Es4_0EE0NCBR_s_0INtB32_13CollectResultB3H_EB5p_E0B3J_
+                       |                     _RINvNvNtNtCsi3dQ1gKtmic_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB8_5range12IterProducerjEINtNtB6_3map11MapConsumerINtNtNtB6_7collect8consumer15CollectConsumerNtCs9s360Fh6h36_27bald_layout_bin_merge_dedup10ShardDedupENCINvB2Q_11dedup_fragsKj20_Kj21_Es4_0EEB2Q_
+                       |                     |          
+                       |                     |--1.82%--_RNCINvNtCsl6eyseUo7pY_10rayon_core4join12join_contextNCINvNvNtNtCsi3dQ1gKtmic_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB10_5range12IterProducerjEINtNtBY_3map11MapConsumerINtNtNtBY_7collect8consumer15CollectConsumerNtCs9s360Fh6h36_27bald_layout_bin_merge_dedup10ShardDedupENCINvB3J_11dedup_fragsKj20_Kj21_Es4_0EE0NCBR_s_0INtB32_13CollectResultB3H_EB5p_E0B3J_
+                       |                     |          _RINvNvNtNtCsi3dQ1gKtmic_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB8_5range12IterProducerjEINtNtB6_3map11MapConsumerINtNtNtB6_7collect8consumer15CollectConsumerNtCs9s360Fh6h36_27bald_layout_bin_merge_dedup10ShardDedupENCINvB2Q_11dedup_fragsKj20_Kj21_Es4_0EEB2Q_
+                       |                     |          
+                       |                      --1.65%--_RNvXs_NtNtNtCslpfLnFkgLmC_4core3ops8function5implsRNCINvCs9s360Fh6h36_27bald_layout_bin_merge_dedup11dedup_fragsKj20_Kj21_Es4_0INtB6_5FnMutTjEE8call_mutBS_
+                       |                                _RINvCsbtbWWXFJ9Ad_26bald_layout_bin_merge_core20dedup_fragment_sliceKb0_ECs9s360Fh6h36_27bald_layout_bin_merge_dedup
+                       |                                memcmp
+                       |          
+                        --1.02%--_RNvXs2_NtCsl6eyseUo7pY_10rayon_core3jobINtB5_8StackJobNtNtB7_5latch9SpinLatchNCINvNvNtB7_4join12join_context6call_bINtNtNtNtCsi3dQ1gKtmic_5rayon4iter7collect8consumer13CollectResultTINtNtCscjRt6Sav4yQ_9hashbrown5table9HashTableNtCs9cKYDFS8wkZ_18bald_resolve_types10ShardEntryNtCs68z7MlpoFz5_18bald_input_storage10ArenaAllocEINtNtCscoGKTY0KSTf_5alloc3vec3VecNtNtB5h_6string6StringEIB5d_NtB3F_17PositionalHistoryEIB5d_NtCseyearnsuixN_16bald_input_types8GlobalIdEB6B_EENCINvNvNtB1W_8plumbing24bridge_producer_consumer6helperINtNtB1W_9enumerate17EnumerateProducerINtNtB1Y_3vec13DrainProducerNtCsg1Ey9WYs8Ec_19bald_resolve_shards8ShardOutEEINtNtB1W_3map11MapConsumerINtB1S_15CollectConsumerB2T_ENCNvCsadGnCKRO1wr_16bald_resolve_run9merge_mids0_0EEs_0E0B1P_ENtB5_3Job7executeBba_
+                                  _RINvNvNtNtCsi3dQ1gKtmic_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB6_9enumerate17EnumerateProducerINtNtB8_3vec13DrainProducerNtCsg1Ey9WYs8Ec_19bald_resolve_shards8ShardOutEEINtNtB6_3map11MapConsumerINtNtNtB6_7collect8consumer15CollectConsumerTINtNtCscjRt6Sav4yQ_9hashbrown5table9HashTableNtCs9cKYDFS8wkZ_18bald_resolve_types10ShardEntryNtCs68z7MlpoFz5_18bald_input_storage10ArenaAllocEINtNtCscoGKTY0KSTf_5alloc3vec3VecNtNtB6w_6string6StringEIB6s_NtB4U_17PositionalHistoryEIB6s_NtCseyearnsuixN_16bald_input_types8GlobalIdEB7Q_EENCNvCsadGnCKRO1wr_16bald_resolve_run9merge_mids0_0EEB8N_
+                                  _RNCINvNtCsl6eyseUo7pY_10rayon_core4join12join_contextNCINvNvNtNtCsi3dQ1gKtmic_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtBY_9enumerate17EnumerateProducerINtNtB10_3vec13DrainProducerNtCsg1Ey9WYs8Ec_19bald_resolve_shards8ShardOutEEINtNtBY_3map11MapConsumerINtNtNtBY_7collect8consumer15CollectConsumerTINtNtCscjRt6Sav4yQ_9hashbrown5table9HashTableNtCs9cKYDFS8wkZ_18bald_resolve_types10ShardEntryNtCs68z7MlpoFz5_18bald_input_storage10ArenaAllocEINtNtCscoGKTY0KSTf_5alloc3vec3VecNtNtB7p_6string6StringEIB7l_NtB5N_17PositionalHistoryEIB7l_NtCseyearnsuixN_16bald_input_types8GlobalIdEB8J_EENCNvCsadGnCKRO1wr_16bald_resolve_run9merge_mids0_0EE0NCBR_s_0INtB4m_13CollectResultB51_EBaB_E0B9G_
+
+
+
+#
+# (Cannot load tips.txt file, please install perf!)
+#

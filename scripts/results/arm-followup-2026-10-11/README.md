@@ -28,10 +28,34 @@ observed busy cores, matching the previous full ARM qualification. They also
 log each sample outside its timing window. Ratios from different experiments
 are not pooled.
 
-## Batched fresh output population: testing
+## Batched fresh output population: rejected
 
 `populate.patch` uses Linux `MADV_POPULATE_WRITE` for fresh AArch64 output
 chunks, with the existing page-touch loop as a fallback if advice fails.
 Existing output contents are preserved. x86 fresh output keeps its original
-route. The independent LibreOffice fresh/reuse, fork/no-fork screen and
-TensorFlow fresh/no-fork screen are running; this patch is not in production.
+route. Sixteen balanced LibreOffice fresh/no-fork pairs give candidate/control
+**1.116933 [1.099669, 1.134468]**. The experiment was stopped after this clear
+regression, before the planned remaining cases, and its source was restored.
+`populate-lo.json` retains all 32 completed samples and matching initial
+whole-output hashes; `complete: false` is intentional. This patch is not in
+production.
+
+## Diagnostic phase timings and call stacks
+
+The control's isolated LibreOffice stats show expansion 86.8 ms, resolution
+49.8 ms, layout 59.4 ms and write 39.5 ms. TensorFlow's instrumented diagnostic
+shows resolution 1.284 s, layout 0.710 s and write 2.264 s. These one-run
+instrumented timings are diagnostic, not paired benchmark conclusions.
+`lo-stats.log`, `tf-stats.log`, and the corresponding trace JSONs retain the
+phase data. TensorFlow was recorded with 99-Hz DWARF call stacks; the
+`tf-memcmp-callers.txt` report attributes most byte-comparison samples to
+`dedup_fragment_slice`, rather than only identifying libc's leaf function.
+
+## Portable giant merge route: testing
+
+`long-table.patch` admits little-endian AArch64 to the existing giant-link
+deduplication policy previously enabled only on x86. It changes no thresholds,
+thread widths, allocation policies or x86 behavior. The existing two-hash
+table, deferred expansion and compact offset maps are used together, as on
+x86. Native N1 and M4 unit tests pass; local Clippy passes. The independent
+TensorFlow screen is running; production qualification is still pending.
