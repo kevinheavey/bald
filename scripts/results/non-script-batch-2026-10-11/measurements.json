@@ -1,0 +1,615 @@
+{
+  "baseline_revision": "08f4f8e674de3107faf13bda78543429e205473e",
+  "candidate_revision": "97886ed254827d1a2d341797e1b8664c22349ef1",
+  "build_recipe": "scripts/build-release.sh -p bald, same worktree and target directory for both arms",
+  "binary_sha256": {
+    "base": "02143b1264182ada64bb5a43492acedb341ce4fc952d2d0c20ec34b2e65c3b71",
+    "cand": "f2f929855e3cd6fc7f4c89e36ebf3dcf29d14f02b8bc63e3aee27194236db5af"
+  },
+  "scope": "Linux cross links, warm inputs, fresh outputs, cache disabled, one worker; native timings cover valid byte-identical outputs",
+  "suite_alpha": 0.025,
+  "margin_percent": 1,
+  "follow_up": "Fresh fixed 4000-pair confirmation at alpha 0.025 for an inconclusive comparison; no pooling or early stopping.",
+  "input_sha256": {
+    "macho-plain.c": "36c3c8eea147bf4bf6ff8fba99f85823ab1520ec25009d70d18d75c5baa2d64f",
+    "macho-plain.o": "32f74df96ac0a0ff6b41d9c77343e63dbab3667e0e5cee64c5d20af104bc3456",
+    "macho-pinned.s": "3fb395ec228b174a090ee17c312c512bbfb0f8c24f436c896fd56e05382d5e6c",
+    "macho-pinned.o": "9daef9e1ddcaeb79a4466a106bd535f0a0565574bc5b775a282e8032b45aa090",
+    "wasm-plain.c": "36c3c8eea147bf4bf6ff8fba99f85823ab1520ec25009d70d18d75c5baa2d64f",
+    "wasm-plain.o": "c6c17ece70c91b1afeec938a663e4a0d0ec962c4250fcd8710dc230e51f8abee",
+    "wasm-dynamic-256.c": "da497257368deb0c2896548306fd2844494f9fae4582c35f52d1265b8be7facd",
+    "wasm-dynamic-256.o": "e12e3bd3c757abc58d3371eb82a1c786cd19778675542278c623302ad432401e",
+    "wasm-dynamic-4096.c": "a7383d4e35e3cf1953c6084523dd0c001f40581114674f41e231b433d7565eeb",
+    "wasm-dynamic-4096.o": "713824b6fd9988fb42c0a3d12ae7c43373ac439b73006dfc60e35f573fd10dc7",
+    "wasm-named-8.c": "0ba695d4a8bad0a86763570cb5b752069a9f767ef5a7f3bb62b670e52136227f",
+    "wasm-named-8.o": "ce0a62d23f1e37fcff5c2788ac641418552b711bdfc161d3d74f9492d9d39f7d",
+    "wasm-named-9.c": "f9f6106456db2fa4424e69a956782dd60d4e9e27d0eb6dfccbee2351c98e74c2",
+    "wasm-named-9.o": "f15189e027cd27df306a1f8b9f8ce7363ea22865bfb4785615cfce2f753ed389",
+    "wasm-named-4096.c": "56e2cb4cfc79321f9be9c96c984fc2826963242375187ddc9cce5049b3ef2517",
+    "wasm-named-4096.o": "f2b982b5c77007844c0df0642d845b8a9fec86a0153e09fb8e6b1557d811fdc5",
+    "wasm-named-16384.c": "24757136bc25586279f8889fe6cbfc1863cef82ed5b84c82546f92032d105e38",
+    "wasm-named-16384.o": "39bd5a5a3749fedb2764cbf7fb24b6e7342d0c83de35a8954c5daf0ed8cbe926"
+  },
+  "environment": {
+    "uname -a": "Linux Ubuntu-noble-latest-amd64-base.zst 6.8.0-139-generic #139-Ubuntu SMP PREEMPT_DYNAMIC Sat Aug  1 03:52:05 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux",
+    "rustc --version": "rustc 1.99.0 (b940084d7 2026-09-28)",
+    "clang --version": "Ubuntu clang version 18.1.3 (1ubuntu1)\nTarget: x86_64-pc-linux-gnu\nThread model: posix\nInstalledDir: /usr/bin",
+    "wasm-ld --version": "Ubuntu LLD 18.1.3",
+    "ld64.lld --version": "Ubuntu LLD 18.1.3",
+    "valgrind --version": "valgrind-3.22.0"
+  },
+  "cases": {
+    "macho-ordinary-final": {
+      "rounds": 3000,
+      "argv": {
+        "base": [
+          "/tmp/bald-large-batch-perf-2026101107/base/bald",
+          "-arch",
+          "arm64",
+          "--no-fork",
+          "--threads=1",
+          "-dylib",
+          "-dead_strip",
+          "-install_name",
+          "/x/output.dylib",
+          "/tmp/bald-large-batch-perf-2026101107/macho-plain.o",
+          "-o",
+          "/tmp/bald-large-batch-perf-2026101107/base/macho-ordinary-final.out"
+        ],
+        "cand": [
+          "/tmp/bald-large-batch-perf-2026101107/cand/bald",
+          "-arch",
+          "arm64",
+          "--no-fork",
+          "--threads=1",
+          "-dylib",
+          "-dead_strip",
+          "-install_name",
+          "/x/output.dylib",
+          "/tmp/bald-large-batch-perf-2026101107/macho-plain.o",
+          "-o",
+          "/tmp/bald-large-batch-perf-2026101107/cand/macho-ordinary-final.out"
+        ]
+      },
+      "instructions": {
+        "base": [
+          1768333,
+          1767054,
+          1767998
+        ],
+        "cand": [
+          1768367,
+          1768217,
+          1768367
+        ]
+      },
+      "output_sha256": "e66e56694d8840b5200190741b7bbbd295f77a80db75b381664562faa56a57d3",
+      "instruction_delta_percent": 0.02087106433379393,
+      "candidate_over_baseline_95ci": [
+        0.9962954117757462,
+        0.9907042855863353,
+        1.0019180919742805
+      ],
+      "noninferiority_p_1_percent": 1.0142725169261221e-06
+    },
+    "macho-ordinary-partial": {
+      "rounds": 3000,
+      "argv": {
+        "base": [
+          "/tmp/bald-large-batch-perf-2026101107/base/bald",
+          "-arch",
+          "arm64",
+          "--no-fork",
+          "--threads=1",
+          "-r",
+          "/tmp/bald-large-batch-perf-2026101107/macho-plain.o",
+          "-o",
+          "/tmp/bald-large-batch-perf-2026101107/base/macho-ordinary-partial.out"
+        ],
+        "cand": [
+          "/tmp/bald-large-batch-perf-2026101107/cand/bald",
+          "-arch",
+          "arm64",
+          "--no-fork",
+          "--threads=1",
+          "-r",
+          "/tmp/bald-large-batch-perf-2026101107/macho-plain.o",
+          "-o",
+          "/tmp/bald-large-batch-perf-2026101107/cand/macho-ordinary-partial.out"
+        ]
+      },
+      "instructions": {
+        "base": [
+          1087480,
+          1086968,
+          1087480
+        ],
+        "cand": [
+          1087529,
+          1087529,
+          1087529
+        ]
+      },
+      "output_sha256": "02986211d5f28c2d18b89d61df9e41e2987ef7ccafe62a171f9887a0745c27a7",
+      "instruction_delta_percent": 0.004505829992274002,
+      "candidate_over_baseline_95ci": [
+        0.9956697181877422,
+        0.9900191293590639,
+        1.001352558064066
+      ],
+      "noninferiority_p_1_percent": 4.4885612190681994e-07
+    },
+    "macho-pinned-weak-256-final": {
+      "rounds": 3000,
+      "argv": {
+        "base": [
+          "/tmp/bald-large-batch-perf-2026101107/base/bald",
+          "-arch",
+          "arm64",
+          "--no-fork",
+          "--threads=1",
+          "-dylib",
+          "-dead_strip",
+          "-install_name",
+          "/x/output.dylib",
+          "/tmp/bald-large-batch-perf-2026101107/macho-pinned.o",
+          "-o",
+          "/tmp/bald-large-batch-perf-2026101107/base/macho-pinned-weak-256-final.out"
+        ],
+        "cand": [
+          "/tmp/bald-large-batch-perf-2026101107/cand/bald",
+          "-arch",
+          "arm64",
+          "--no-fork",
+          "--threads=1",
+          "-dylib",
+          "-dead_strip",
+          "-install_name",
+          "/x/output.dylib",
+          "/tmp/bald-large-batch-perf-2026101107/macho-pinned.o",
+          "-o",
+          "/tmp/bald-large-batch-perf-2026101107/cand/macho-pinned-weak-256-final.out"
+        ]
+      },
+      "instructions": {
+        "base": [
+          3195101,
+          3194766,
+          3193683
+        ],
+        "cand": [
+          3200099,
+          3201126,
+          3199196
+        ]
+      },
+      "output_sha256": "94b0074f3abe38787c909ea1ed72c5c90940b891623289528c1dca66b2151bd8",
+      "instruction_delta_percent": 0.16692928370967142,
+      "candidate_over_baseline_95ci": [
+        1.0008107005906697,
+        0.9977499562237623,
+        1.0038808342399528
+      ],
+      "noninferiority_p_1_percent": 2.707567951856241e-09
+    },
+    "macho-pinned-weak-256-partial": {
+      "rounds": 3000,
+      "argv": {
+        "base": [
+          "/tmp/bald-large-batch-perf-2026101107/base/bald",
+          "-arch",
+          "arm64",
+          "--no-fork",
+          "--threads=1",
+          "-r",
+          "/tmp/bald-large-batch-perf-2026101107/macho-pinned.o",
+          "-o",
+          "/tmp/bald-large-batch-perf-2026101107/base/macho-pinned-weak-256-partial.out"
+        ],
+        "cand": [
+          "/tmp/bald-large-batch-perf-2026101107/cand/bald",
+          "-arch",
+          "arm64",
+          "--no-fork",
+          "--threads=1",
+          "-r",
+          "/tmp/bald-large-batch-perf-2026101107/macho-pinned.o",
+          "-o",
+          "/tmp/bald-large-batch-perf-2026101107/cand/macho-pinned-weak-256-partial.out"
+        ]
+      },
+      "instructions": {
+        "base": [
+          1825197,
+          1825197,
+          1825197
+        ],
+        "cand": [
+          1827297,
+          1827287,
+          1827287
+        ]
+      },
+      "output_sha256": "e8c38c426abcfe1bc6e40897d60250808e9827be977eb582664f96ff5bf42f98",
+      "instruction_delta_percent": 0.1145081873354048,
+      "candidate_over_baseline_95ci": [
+        1.0004956852448885,
+        0.9968229017268883,
+        1.0041820010952083
+      ],
+      "noninferiority_p_1_percent": 2.4561058919593704e-07
+    },
+    "wasm-ordinary-final": {
+      "rounds": 3000,
+      "argv": {
+        "base": [
+          "/tmp/bald-large-batch-perf-2026101107/base/bald",
+          "--wasm",
+          "--threads=1",
+          "--no-entry",
+          "--export=answer",
+          "/tmp/bald-large-batch-perf-2026101107/wasm-plain.o",
+          "-o",
+          "/tmp/bald-large-batch-perf-2026101107/base/wasm-ordinary-final.out"
+        ],
+        "cand": [
+          "/tmp/bald-large-batch-perf-2026101107/cand/bald",
+          "--wasm",
+          "--threads=1",
+          "--no-entry",
+          "--export=answer",
+          "/tmp/bald-large-batch-perf-2026101107/wasm-plain.o",
+          "-o",
+          "/tmp/bald-large-batch-perf-2026101107/cand/wasm-ordinary-final.out"
+        ]
+      },
+      "instructions": {
+        "base": [
+          1071317,
+          1071317,
+          1071317
+        ],
+        "cand": [
+          1071351,
+          1071351,
+          1071351
+        ]
+      },
+      "output_sha256": "85d036e3f9cf443f4e0bd1506aac375d5150998e16cf991b9bae5c2e5ab9e776",
+      "instruction_delta_percent": 0.0031736638175239307,
+      "candidate_over_baseline_95ci": [
+        0.9989576658345587,
+        0.9950319034566654,
+        1.0028989167713558
+      ],
+      "noninferiority_p_1_percent": 2.3794954643324082e-08
+    },
+    "wasm-ordinary-partial": {
+      "rounds": 3000,
+      "argv": {
+        "base": [
+          "/tmp/bald-large-batch-perf-2026101107/base/bald",
+          "--wasm",
+          "--threads=1",
+          "-r",
+          "/tmp/bald-large-batch-perf-2026101107/wasm-plain.o",
+          "-o",
+          "/tmp/bald-large-batch-perf-2026101107/base/wasm-ordinary-partial.out"
+        ],
+        "cand": [
+          "/tmp/bald-large-batch-perf-2026101107/cand/bald",
+          "--wasm",
+          "--threads=1",
+          "-r",
+          "/tmp/bald-large-batch-perf-2026101107/wasm-plain.o",
+          "-o",
+          "/tmp/bald-large-batch-perf-2026101107/cand/wasm-ordinary-partial.out"
+        ]
+      },
+      "instructions": {
+        "base": [
+          1047608,
+          1047608,
+          1047608
+        ],
+        "cand": [
+          1047659,
+          1047659,
+          1047659
+        ]
+      },
+      "output_sha256": "1d0086bbeb32c6a7f461ae014e48ad1c15d326715ccad191930469bd4ec5332a",
+      "instruction_delta_percent": 0.004868233155908008,
+      "candidate_over_baseline_95ci": [
+        0.9994317889445389,
+        0.9956428869469097,
+        1.003235109543994
+      ],
+      "noninferiority_p_1_percent": 3.042485564496507e-08
+    },
+    "wasm-dynamic-256": {
+      "rounds": 3000,
+      "argv": {
+        "base": [
+          "/tmp/bald-large-batch-perf-2026101107/base/bald",
+          "--wasm",
+          "--threads=1",
+          "--no-entry",
+          "--export-dynamic",
+          "/tmp/bald-large-batch-perf-2026101107/wasm-dynamic-256.o",
+          "-o",
+          "/tmp/bald-large-batch-perf-2026101107/base/wasm-dynamic-256.out"
+        ],
+        "cand": [
+          "/tmp/bald-large-batch-perf-2026101107/cand/bald",
+          "--wasm",
+          "--threads=1",
+          "--no-entry",
+          "--export-dynamic",
+          "/tmp/bald-large-batch-perf-2026101107/wasm-dynamic-256.o",
+          "-o",
+          "/tmp/bald-large-batch-perf-2026101107/cand/wasm-dynamic-256.out"
+        ]
+      },
+      "instructions": {
+        "base": [
+          2042139,
+          2042139,
+          2042139
+        ],
+        "cand": [
+          2049013,
+          2049013,
+          2049013
+        ]
+      },
+      "output_sha256": "0ea1d761dcd43206454f651d8207760ca80d377dc8250f6de2fea2d5dd8eebf1",
+      "instruction_delta_percent": 0.33660784109210695,
+      "candidate_over_baseline_95ci": [
+        1.0009581714324765,
+        0.9970442478732874,
+        1.0048874592020902
+      ],
+      "noninferiority_p_1_percent": 3.5183690231753265e-06
+    },
+    "wasm-dynamic-4096": {
+      "rounds": 3000,
+      "argv": {
+        "base": [
+          "/tmp/bald-large-batch-perf-2026101107/base/bald",
+          "--wasm",
+          "--threads=1",
+          "--no-entry",
+          "--export-dynamic",
+          "/tmp/bald-large-batch-perf-2026101107/wasm-dynamic-4096.o",
+          "-o",
+          "/tmp/bald-large-batch-perf-2026101107/base/wasm-dynamic-4096.out"
+        ],
+        "cand": [
+          "/tmp/bald-large-batch-perf-2026101107/cand/bald",
+          "--wasm",
+          "--threads=1",
+          "--no-entry",
+          "--export-dynamic",
+          "/tmp/bald-large-batch-perf-2026101107/wasm-dynamic-4096.o",
+          "-o",
+          "/tmp/bald-large-batch-perf-2026101107/cand/wasm-dynamic-4096.out"
+        ]
+      },
+      "instructions": {
+        "base": [
+          19053943,
+          19053943,
+          19053943
+        ],
+        "cand": [
+          19144620,
+          19144620,
+          19144620
+        ]
+      },
+      "output_sha256": "9d18da33f93f32a0ab5b8985c1721115e0d4ce02df597755483eb869e3531b08",
+      "instruction_delta_percent": 0.475896248876162,
+      "candidate_over_baseline_95ci": [
+        1.003248405866862,
+        1.000430846995628,
+        1.0060738999572236
+      ],
+      "noninferiority_p_1_percent": 1.5260958714532313e-06
+    },
+    "wasm-named-8-partial": {
+      "rounds": 3000,
+      "argv": {
+        "base": [
+          "/tmp/bald-large-batch-perf-2026101107/base/bald",
+          "--wasm",
+          "--threads=1",
+          "-r",
+          "/tmp/bald-large-batch-perf-2026101107/wasm-named-8.o",
+          "-o",
+          "/tmp/bald-large-batch-perf-2026101107/base/wasm-named-8-partial.out"
+        ],
+        "cand": [
+          "/tmp/bald-large-batch-perf-2026101107/cand/bald",
+          "--wasm",
+          "--threads=1",
+          "-r",
+          "/tmp/bald-large-batch-perf-2026101107/wasm-named-8.o",
+          "-o",
+          "/tmp/bald-large-batch-perf-2026101107/cand/wasm-named-8-partial.out"
+        ]
+      },
+      "instructions": {
+        "base": [
+          1086993,
+          1086993,
+          1086993
+        ],
+        "cand": [
+          1086911,
+          1086911,
+          1086911
+        ]
+      },
+      "output_sha256": "1200143b67cb6377d2668f0b0dcca028e269d5930246f93fa0d96a9262738f7f",
+      "instruction_delta_percent": -0.007543746831861764,
+      "candidate_over_baseline_95ci": [
+        0.9952131785941746,
+        0.9914617311274665,
+        0.9989788206159055
+      ],
+      "noninferiority_p_1_percent": 1.272484206651316e-14
+    },
+    "wasm-named-9-partial": {
+      "rounds": 3000,
+      "argv": {
+        "base": [
+          "/tmp/bald-large-batch-perf-2026101107/base/bald",
+          "--wasm",
+          "--threads=1",
+          "-r",
+          "/tmp/bald-large-batch-perf-2026101107/wasm-named-9.o",
+          "-o",
+          "/tmp/bald-large-batch-perf-2026101107/base/wasm-named-9-partial.out"
+        ],
+        "cand": [
+          "/tmp/bald-large-batch-perf-2026101107/cand/bald",
+          "--wasm",
+          "--threads=1",
+          "-r",
+          "/tmp/bald-large-batch-perf-2026101107/wasm-named-9.o",
+          "-o",
+          "/tmp/bald-large-batch-perf-2026101107/cand/wasm-named-9-partial.out"
+        ]
+      },
+      "instructions": {
+        "base": [
+          1092362,
+          1092362,
+          1092362
+        ],
+        "cand": [
+          1092181,
+          1092181,
+          1092181
+        ]
+      },
+      "output_sha256": "c22872a7a28645408c47888423c0e815408d59f82449f2c8edb416d877a17f92",
+      "instruction_delta_percent": -0.016569598722770973,
+      "candidate_over_baseline_95ci": [
+        0.9989372851534387,
+        0.995148105013124,
+        1.0027408931824902
+      ],
+      "noninferiority_p_1_percent": 7.283687538019752e-09
+    },
+    "wasm-named-4096-partial": {
+      "rounds": 3000,
+      "argv": {
+        "base": [
+          "/tmp/bald-large-batch-perf-2026101107/base/bald",
+          "--wasm",
+          "--threads=1",
+          "-r",
+          "/tmp/bald-large-batch-perf-2026101107/wasm-named-4096.o",
+          "-o",
+          "/tmp/bald-large-batch-perf-2026101107/base/wasm-named-4096-partial.out"
+        ],
+        "cand": [
+          "/tmp/bald-large-batch-perf-2026101107/cand/bald",
+          "--wasm",
+          "--threads=1",
+          "-r",
+          "/tmp/bald-large-batch-perf-2026101107/wasm-named-4096.o",
+          "-o",
+          "/tmp/bald-large-batch-perf-2026101107/cand/wasm-named-4096-partial.out"
+        ]
+      },
+      "instructions": {
+        "base": [
+          93878635,
+          93878635,
+          93878635
+        ],
+        "cand": [
+          26871972,
+          26871972,
+          26871972
+        ]
+      },
+      "output_sha256": "8cf388d724cb27c845defa21d726e4bf9c2119fb79ad199c6ef4f184cac6ac42",
+      "instruction_delta_percent": -71.375838602681,
+      "candidate_over_baseline_95ci": [
+        0.4984780259490592,
+        0.496940987573699,
+        0.5000198183838076
+      ],
+      "noninferiority_p_1_percent": 0.0
+    },
+    "wasm-named-16384-partial": {
+      "rounds": 3000,
+      "argv": {
+        "base": [
+          "/tmp/bald-large-batch-perf-2026101107/base/bald",
+          "--wasm",
+          "--threads=1",
+          "-r",
+          "/tmp/bald-large-batch-perf-2026101107/wasm-named-16384.o",
+          "-o",
+          "/tmp/bald-large-batch-perf-2026101107/base/wasm-named-16384-partial.out"
+        ],
+        "cand": [
+          "/tmp/bald-large-batch-perf-2026101107/cand/bald",
+          "--wasm",
+          "--threads=1",
+          "-r",
+          "/tmp/bald-large-batch-perf-2026101107/wasm-named-16384.o",
+          "-o",
+          "/tmp/bald-large-batch-perf-2026101107/cand/wasm-named-16384-partial.out"
+        ]
+      },
+      "instructions": {
+        "base": [
+          1179672812,
+          1179672812,
+          1179672812
+        ],
+        "cand": [
+          106350570,
+          106350570,
+          106350570
+        ]
+      },
+      "output_sha256": "84014f99abffc130bad35395c22cc170e937a455bf31f6f3ef328e694d44ecf0",
+      "instruction_delta_percent": -90.98474009757885,
+      "candidate_over_baseline_95ci": [
+        0.1601113515524122,
+        0.1594858085645169,
+        0.16073934807541024
+      ],
+      "noninferiority_p_1_percent": 0.0
+    }
+  },
+  "noninferiority": {
+    "cleared": [
+      "macho-ordinary-final",
+      "macho-ordinary-partial",
+      "macho-pinned-weak-256-final",
+      "macho-pinned-weak-256-partial",
+      "wasm-ordinary-final",
+      "wasm-ordinary-partial",
+      "wasm-dynamic-256",
+      "wasm-dynamic-4096",
+      "wasm-named-8-partial",
+      "wasm-named-9-partial",
+      "wasm-named-4096-partial",
+      "wasm-named-16384-partial"
+    ],
+    "inconclusive": []
+  },
+  "baseline_revision_argument_correction": {
+    "original_argument": "08f4f8e6822e9f1fcda82f1456852261878880c6",
+    "corrected_revision": "08f4f8e674de3107faf13bda78543429e205473e",
+    "reason": "SHA suffix transcribed incorrectly in the initial command; canonical baseline built from the correct checkout. Binary and sample data unchanged."
+  }
+}

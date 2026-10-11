@@ -1,0 +1,16 @@
+{
+  "measured_revision": "97886ed254827d1a2d341797e1b8664c22349ef1",
+  "merged_revision": "c35d45e66124f8334ee607b35da7ad7e12328c76",
+  "upstream_revision": "5494e62a",
+  "merged_changes": "Evidence-only ARM hashing results",
+  "code_object_identity": {
+    "Cargo.toml": "24e380eeb4effe38a8626529cbdb13ff8c8d47e0",
+    "Cargo.lock": "9bd1c81ca78868d58e38799e8702aaf65ea6b728",
+    "crates": "4fd7a461d7dd861948db5853d4c9ad9e077d4e3a",
+    "scripts/build-release.sh": "6d5247d28e5ce7eab41e9ab91077039a9e78f68e",
+    "scripts/bench_env.py": "08ee78110f44c83065682cdb69e853d63540cb76",
+    "scripts/bench_exec.py": "f124a553d0b74668211e4725bac11f7228395ad0",
+    "scripts/bench_stats.py": "698fe5a3662667ef54df2a9d43f9b647b0dd1d74"
+  },
+  "scope": "Source and benchmark helpers are identical to the measured fix; no production changes to rebuild or retime."
+}
