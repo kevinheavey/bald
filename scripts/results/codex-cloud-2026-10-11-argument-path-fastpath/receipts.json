@@ -1,0 +1,33 @@
+{
+  "retained_source_commit": "edc0f92b9eaa9e328f7481d131553c2ae1ea2a5a",
+  "release_build_source_commit": "7910397ea850d2a0fb55de428afcb0c727d2145a",
+  "source_equivalence": "git diff 7910397e edc0f92b -- crates produces no differences",
+  "baseline_source_commit": "ba1e4030d29f10cbadd80d4d2bbec3506825c20d",
+  "baseline": [
+    {
+      "path": "/workspace/bench-cloud/args-paths-2026-10-11/baseline/bald",
+      "sha256": "0f8f32ff366a8336db53a52f4325e4ca7c45a464dd3c15e0dd1b786fa7dcfece",
+      "bytes": 235744072
+    },
+    {
+      "path": "/workspace/bench-cloud/args-paths-2026-10-11/baseline/bald-dynamic",
+      "sha256": "5f6b126ddfff378a101bf5c9c71d64bba4d672c1f9505398bb94ce5edc3a296e",
+      "bytes": 234558840
+    }
+  ],
+  "selected": [
+    {
+      "path": "/workspace/bald/target/release/bald",
+      "bytes": 235746280,
+      "sha256": "82be6d1c6834ac7358296f4b0492b4bdc852560594f06bc61bea069d775d17eb",
+      "retained_archive": "/workspace/bench-cloud/args-paths-2026-10-11/rejected-first-bald.gz"
+    },
+    {
+      "path": "/workspace/bald/target/release/bald-dynamic",
+      "bytes": 234561016,
+      "sha256": "e568f3042e8b8a71144d6ed57a808edcce7c0b5080e857849e0ebeff4a6c8651",
+      "retained_archive": "/workspace/bench-cloud/args-paths-2026-10-11/rejected-first-bald-dynamic.gz"
+    }
+  ],
+  "preparation": "Both production arms are ordinary copied executables. Candidate pair restored losslessly from first verified release archives, copied with shutil.copy2 and installed atomically; original hashes retained."
+}

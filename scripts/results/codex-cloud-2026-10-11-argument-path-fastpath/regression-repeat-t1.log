@@ -1,0 +1,15 @@
+{"progress": "chain-9", "blocks": 8}
+{"progress": "chain-9", "blocks": 16}
+{"case": "chain-9", "threads": 1, "rival": "before", "ratio": [0.8991096233102037, 0.8562262381473423, 0.9441407874607839], "verdict": "loss"}
+{"progress": "chain-61", "blocks": 8}
+{"progress": "chain-61", "blocks": 16}
+{"case": "chain-61", "threads": 1, "rival": "before", "ratio": [0.9110225455303336, 0.8763663374624885, 0.9470492452593707], "verdict": "loss"}
+{"progress": "archive-01-percent", "blocks": 8}
+{"progress": "archive-01-percent", "blocks": 16}
+{"case": "archive-01-percent", "threads": 1, "rival": "before", "ratio": [0.9650822571915143, 0.9222769618348723, 1.0098742586965177], "verdict": "inconclusive"}
+{"progress": "shared-library-400", "blocks": 8}
+{"progress": "shared-library-400", "blocks": 16}
+{"case": "shared-library-400", "threads": 1, "rival": "before", "ratio": [0.931014182907197, 0.8969414676786638, 0.9663812411501627], "verdict": "loss"}
+{"progress": "chain-9-relative", "blocks": 8}
+{"progress": "chain-9-relative", "blocks": 16}
+{"case": "chain-9-relative", "threads": 1, "rival": "before", "ratio": [0.9287260919629109, 0.8853800125455861, 0.9741942913448043], "verdict": "loss"}

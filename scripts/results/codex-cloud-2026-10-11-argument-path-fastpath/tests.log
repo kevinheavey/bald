@@ -1,0 +1,191 @@
+   Compiling anyhow v1.0.103
+   Compiling bald-id v0.1.0 (/workspace/bald/crates/bald-id)
+   Compiling bald-arithmetic v0.1.0 (/workspace/bald/crates/bald-arithmetic)
+   Compiling rustc-hash v2.1.3
+   Compiling memchr v2.8.3
+   Compiling bald-itanium-demangle-ast v0.1.0 (/workspace/bald/crates/bald-itanium-demangle-ast)
+   Compiling bald-call-graph-types v0.1.0 (/workspace/bald/crates/bald-call-graph-types)
+   Compiling bald-itanium-demangle-parse v0.1.0 (/workspace/bald/crates/bald-itanium-demangle-parse)
+   Compiling bald-itanium-demangle-print v0.1.0 (/workspace/bald/crates/bald-itanium-demangle-print)
+   Compiling bald-error v0.1.0 (/workspace/bald/crates/bald-error)
+   Compiling bald-script-expr v0.1.0 (/workspace/bald/crates/bald-script-expr)
+   Compiling bald-symbol-pattern v0.1.0 (/workspace/bald/crates/bald-symbol-pattern)
+   Compiling bald-itanium-demangle-expr v0.1.0 (/workspace/bald/crates/bald-itanium-demangle-expr)
+   Compiling bald-script-decls v0.1.0 (/workspace/bald/crates/bald-script-decls)
+   Compiling bald-pe-write-types v0.1.0 (/workspace/bald/crates/bald-pe-write-types)
+   Compiling bald-script-sections v0.1.0 (/workspace/bald/crates/bald-script-sections)
+   Compiling libc v0.2.186
+   Compiling bald-args-pe v0.1.0 (/workspace/bald/crates/bald-args-pe)
+   Compiling bald-itanium-demangle v0.1.0 (/workspace/bald/crates/bald-itanium-demangle)
+   Compiling bald-version-script v0.1.0 (/workspace/bald/crates/bald-version-script)
+   Compiling bald-script-types v0.1.0 (/workspace/bald/crates/bald-script-types)
+   Compiling bald-layout-control v0.1.0 (/workspace/bald/crates/bald-layout-control)
+   Compiling bald-aarch64-errata-types v0.1.0 (/workspace/bald/crates/bald-aarch64-errata-types)
+   Compiling bald-balanced-order-types v0.1.0 (/workspace/bald/crates/bald-balanced-order-types)
+   Compiling bald-args-common v0.1.0 (/workspace/bald/crates/bald-args-common)
+   Compiling bald-args-elf v0.1.0 (/workspace/bald/crates/bald-args-elf)
+   Compiling bald-script-parse-state v0.1.0 (/workspace/bald/crates/bald-script-parse-state)
+   Compiling proc-macro2 v1.0.106
+   Compiling bald-args-macho v0.1.0 (/workspace/bald/crates/bald-args-macho)
+   Compiling cpp_demangle v0.5.1
+   Compiling cfg-if v1.0.4
+   Compiling bald-script-parse-expr v0.1.0 (/workspace/bald/crates/bald-script-parse-expr)
+   Compiling unicode-ident v1.0.24
+   Compiling getrandom v0.4.3
+   Compiling quote v1.0.46
+   Compiling bald-script-parse-top v0.1.0 (/workspace/bald/crates/bald-script-parse-top)
+   Compiling bald-args-state v0.1.0 (/workspace/bald/crates/bald-args-state)
+   Compiling bald-script-parse v0.1.0 (/workspace/bald/crates/bald-script-parse)
+   Compiling bald-elf-types v0.1.0 (/workspace/bald/crates/bald-elf-types)
+   Compiling bald-script v0.1.0 (/workspace/bald/crates/bald-script)
+   Compiling syn v2.0.118
+   Compiling bald-input-script v0.1.0 (/workspace/bald/crates/bald-input-script)
+   Compiling bald-args-diagnostics v0.1.0 (/workspace/bald/crates/bald-args-diagnostics)
+   Compiling bald-args-values v0.1.0 (/workspace/bald/crates/bald-args-values)
+   Compiling bald-script-sort-section v0.1.0 (/workspace/bald/crates/bald-script-sort-section)
+   Compiling bald-chroot v0.1.0 (/workspace/bald/crates/bald-chroot)
+   Compiling bytemuck_derive v1.11.0
+   Compiling bald-args-script v0.1.0 (/workspace/bald/crates/bald-args-script)
+   Compiling bytemuck v1.25.1
+   Compiling adler2 v2.0.1
+   Compiling bald-binary-read v0.1.0 (/workspace/bald/crates/bald-binary-read)
+   Compiling miniz_oxide v0.9.1
+   Compiling bald-args-parse-macho v0.1.0 (/workspace/bald/crates/bald-args-parse-macho)
+   Compiling bald-args-pe-defaults v0.1.0 (/workspace/bald/crates/bald-args-pe-defaults)
+   Compiling bald-args-pe-values v0.1.0 (/workspace/bald/crates/bald-args-pe-values)
+   Compiling bald-temporal-profile v0.1.0 (/workspace/bald/crates/bald-temporal-profile)
+   Compiling bald-args-pe-gnu v0.1.0 (/workspace/bald/crates/bald-args-pe-gnu)
+   Compiling bald-args-parse-c v0.1.0 (/workspace/bald/crates/bald-args-parse-c)
+   Compiling bald-args-pe-options v0.1.0 (/workspace/bald/crates/bald-args-pe-options)
+   Compiling bald-args-parse-b v0.1.0 (/workspace/bald/crates/bald-args-parse-b)
+   Compiling bald-args-parse-a v0.1.0 (/workspace/bald/crates/bald-args-parse-a)
+   Compiling bald-args-types v0.1.0 (/workspace/bald/crates/bald-args-types)
+   Compiling bald-lld-lto-options v0.1.0 (/workspace/bald/crates/bald-lld-lto-options)
+   Compiling bald-args-spelling v0.1.0 (/workspace/bald/crates/bald-args-spelling)
+   Compiling bald-args v0.1.0 (/workspace/bald/crates/bald-args)
+   Compiling bald-response v0.1.0 (/workspace/bald/crates/bald-response)
+    Finished `ci-test` profile [optimized + debuginfo] target(s) in 26.61s
+     Running unittests src/lib.rs (target/ci-test/ci-test/deps/bald_args-865e8662652fc019)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/absolute_paths.rs (target/ci-test/ci-test/deps/absolute_paths-e01b563b781dd9ce)
+
+running 2 tests
+test nested_paths_preserve_order_and_positional_input_flags ... ok
+test slashes_in_option_values_do_not_turn_options_into_inputs ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/defsym.rs (target/ci-test/ci-test/deps/defsym-688c133a1427559c)
+
+running 2 tests
+test octal_definitions_use_the_same_values_as_script_expressions ... ok
+test overwritten_invalid_expressions_are_still_rejected ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/parse.rs (target/ci-test/ci-test/deps/parse-a658bba950fbe1b7)
+
+running 55 tests
+test as_needed_is_positional ... ok
+test bstatic_bdynamic_is_positional ... ok
+test branch_to_branch_follows_lld_and_the_o_level ... ok
+bald 0.1.0 (compatible with GNU linkers)
+bald 0.1.0 (compatible with GNU linkers)
+test arm_load_erratum_options_take_gnu_ld_values ... ok
+test dash_spellings_shared_with_gnu_and_ld64_stay_theirs ... ok
+test dash_v_with_inputs_still_links ... ok
+test defsym_parsing ... ok
+test elf_mllvm_aliases_preserve_plugin_option_order ... ok
+test entry_forms ... ok
+test emulation_and_unknown_flags ... ok
+test formerly_silent_output_options_are_explicit ... ok
+test groups_must_be_balanced_brackets ... ok
+test guard_modes_accumulate_and_can_be_disabled ... ok
+test informational_options_return_output_without_terminating_the_process ... ok
+test joined_short_options_take_their_values ... ok
+test layout_control_options_parse_in_every_spelling ... ok
+test llvm_backend_options_preserve_arguments_and_validate_optimization_levels ... ok
+test lld_link_options_parse ... ok
+test missing_option_values_preserve_flag_diagnostics_across_targets ... ok
+test native_pe_cmake_image_options ... ok
+test mold_symbol_policy_options ... ok
+test lto_cache_paths_are_retained_and_last_option_wins ... ok
+test native_pe_options_preserve_explicit_optimization_and_version_choices ... ok
+test native_pe_incremental_accepts_standard_controls_and_last_option_wins ... ok
+test lib_and_libpath_forms ... ok
+test native_pe_rejects_invalid_values_and_unimplemented_modes ... ok
+test no_inputs_is_an_error ... ok
+test output_forms ... ok
+test output_kind_flags ... ok
+test parse_errors_have_a_stable_category ... ok
+test pe_debug_values_apply_in_order ... ok
+test pe_emulation_long_options_take_one_dash ... ok
+test package_metadata_validates_json_in_both_option_forms ... ok
+test pe_explicit_exports_preserve_absolute_input_paths ... ok
+test pe_gnu_options_take_one_dash ... ok
+test pe_lld_link_defaults_to_ref_and_icf_without_debug ... ok
+test platform_version_is_parsed_and_validated ... ok
+test pe_opt_ref_icf_are_case_insensitive_and_last_option_wins ... ok
+test pe_optional_header_controls ... ok
+test pe_manifest_uac_settings_and_ignored_options ... ok
+test rpath_accumulates ... ok
+test shared_then_no_pie_links_an_executable ... ok
+test shared_then_pie_keeps_ignoring_unresolved_symbols ... ok
+test single_dash_output_is_the_short_option ... ok
+test single_dash_long_options_are_long_options ... ok
+test single_dash_spellings_follow_gnu_ld ... ok
+test slash_only_command_lines_are_lld_link_invocations ... ok
+test thread_count_flags ... ok
+test soname_forms ... ok
+test sysroot_expands_marked_library_paths_independent_of_option_order ... ok
+test version_script_missing_file_errors ... ok
+test subsystem_forms ... ok
+test whole_archive_is_positional ... ok
+test wrap_and_export_and_muldefs ... ok
+test z_keywords_spaced_and_glued ... ok
+
+test result: ok. 55 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/program.rs (target/ci-test/ci-test/deps/program-fbcc27901a1bb86e)
+
+running 3 tests
+test retained_program_name_selects_mingw_defaults ... ok
+test supplied_lld_names_preserve_dash_options_and_defaults ... ok
+test explicit_emulation_works_without_a_mingw_program_name ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/ci-test/ci-test/deps/bald_response-a6c2fa6b1dd8ca11)
+
+running 12 tests
+test tests::environment_fallback_retains_original_program_name ... ok
+test tests::decodes_response_byte_order_marks_and_rejects_corrupt_utf16 ... ok
+test tests::expands_borrowed_and_decoded_tokens ... ok
+test tests::file_names_after_the_option_separator_do_not_suppress_response_expansion ... ok
+test tests::literal_at_values_are_not_response_files ... ok
+test tests::literal_value_that_looks_like_a_flag_does_not_consume_another_value ... ok
+test tests::proc_splitting_preserves_empty_arguments ... ok
+test tests::response_expansion_does_not_replace_program_name ... ok
+test tests::unreadable_response_files_stay_literal_arguments ... ok
+test tests::windows_quoting_preserves_paths_and_apostrophes ... ok
+test tests::response_failures_are_returned ... ok
+test tests::literal_values_follow_flags_across_response_boundaries ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests bald_args
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests bald_response
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

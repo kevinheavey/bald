@@ -1,0 +1,42 @@
+{
+  "before_source": "ba1e4030d29f10cbadd80d4d2bbec3506825c20d",
+  "after_source": "972b0b354cb5bd525053038f5236a4b210710312",
+  "artifacts": [
+    {
+      "path": "/workspace/bench-cloud/args-paths-2026-10-11/before-probe",
+      "bytes": 9476152,
+      "sha256": "42a892c847498a75f3966da0bd1508a89273fac20eab49b90baa81c04f9f9b9e"
+    },
+    {
+      "path": "/workspace/bench-cloud/args-paths-2026-10-11/after-probe",
+      "bytes": 9478928,
+      "sha256": "d9610d3b96c00e1afd3a2798e2dce3d9853207ae00f0450f50152bb1e6874d7d"
+    },
+    {
+      "path": "/workspace/bench-cloud/args-paths-2026-10-11/probe.rs",
+      "bytes": 2270,
+      "sha256": "287eaa398d30a45233971cdb32fe16b3e19626dbbdfea6a86e9e11957639bcc0"
+    },
+    {
+      "path": "/workspace/bald/target/release/deps/libbald_args-3c19cbccd50c65f5.rlib",
+      "bytes": 631424,
+      "sha256": "a2c078e885dd7dd186dc940d0fe70bb127b8a568f09cbd31c0f5939caca06118"
+    },
+    {
+      "path": "/workspace/bald/target/release/deps/libbald_args_diagnostics-beebe5996b5e80bd.rlib",
+      "bytes": 951490,
+      "sha256": "76070f332c0a4684fac02e94cea030887b1d94f350b1f5d339d2f1ea71b2270e"
+    },
+    {
+      "path": "/workspace/bald/target/release/deps/libbald_response-c5594f8987449b0c.rlib",
+      "bytes": 407432,
+      "sha256": "8cf74904996b63981a211cd8cdf3cb9c2de846ba15498ecbe550b558da801a1d"
+    },
+    {
+      "path": "/workspace/bald/target/release/deps/libbald_bumpalloc-3e8ba15f3a51dd0e.rlib",
+      "bytes": 71234,
+      "sha256": "67c553aba80d978077e4bdcba7b60a897b9de24ae4ab1eecc9bf18bb6e7cf544"
+    }
+  ],
+  "note": "Candidate libraries built with full package feature unification; baseline probe built before source edits. Static CRT is Rust bundled, not production SDK."
+}

@@ -1,0 +1,9 @@
+{"progress": "chain-9", "blocks": 8}
+{"progress": "chain-9", "blocks": 16}
+{"case": "chain-9", "threads": 1, "rival": "before", "ratio": [0.9032706826982211, 0.8633847198602597, 0.9449992656276855], "verdict": "loss"}
+{"progress": "chain-9-relative", "blocks": 8}
+{"progress": "chain-9-relative", "blocks": 16}
+{"case": "chain-9-relative", "threads": 1, "rival": "before", "ratio": [0.8876125677717501, 0.863323966372979, 0.9125845003195298], "verdict": "loss"}
+{"progress": "version", "blocks": 8}
+{"progress": "version", "blocks": 16}
+{"case": "version", "threads": 1, "rival": "before", "ratio": [0.9386712590082102, 0.8909605486329655, 0.9889368657680402], "verdict": "loss"}
