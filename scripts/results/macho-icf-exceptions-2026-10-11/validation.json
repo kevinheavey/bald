@@ -1,0 +1,865 @@
+{
+  "scope": "arm64 and x86_64 Mach-O cross links; native macOS execution unavailable",
+  "build_sha256": {
+    "base": "e3d35fd047e889bc48452ad3249aada856aea90dc1f20bb4d86df9ce87e5a484",
+    "cand": "5019265d3dc96bb023d3d85aec1fe78b36c7eaa6d5dfb1fbfe4b03c762eba3b7"
+  },
+  "cases": [
+    {
+      "arch": "arm64",
+      "case": "separate",
+      "arm": "baseline",
+      "mode": "--icf=all",
+      "correct": false,
+      "checks": [
+        [
+          "__Z1ai",
+          "__Z1ci",
+          true,
+          true
+        ],
+        [
+          "__Z1ai",
+          "__Z1bi",
+          false,
+          true
+        ],
+        [
+          "__Z1di",
+          "__Z1ei",
+          false,
+          true
+        ],
+        [
+          "__Z1ai",
+          "__Z1di",
+          false,
+          true
+        ],
+        [
+          "__Z2fai",
+          "__Z2fci",
+          true,
+          true
+        ],
+        [
+          "__Z2fai",
+          "__Z2fbi",
+          false,
+          true
+        ]
+      ],
+      "signature_slots_verified": null
+    },
+    {
+      "arch": "arm64",
+      "case": "separate",
+      "arm": "candidate",
+      "mode": "--icf=all",
+      "correct": true,
+      "checks": [
+        [
+          "__Z1ai",
+          "__Z1ci",
+          true,
+          true
+        ],
+        [
+          "__Z1ai",
+          "__Z1bi",
+          false,
+          false
+        ],
+        [
+          "__Z1di",
+          "__Z1ei",
+          false,
+          false
+        ],
+        [
+          "__Z1ai",
+          "__Z1di",
+          false,
+          false
+        ],
+        [
+          "__Z2fai",
+          "__Z2fci",
+          true,
+          true
+        ],
+        [
+          "__Z2fai",
+          "__Z2fbi",
+          false,
+          false
+        ]
+      ],
+      "signature_slots_verified": 9
+    },
+    {
+      "arch": "arm64",
+      "case": "separate",
+      "arm": "candidate",
+      "mode": "-O1",
+      "correct": true,
+      "checks": [
+        [
+          "__Z1ai",
+          "__Z1ci",
+          true,
+          true
+        ],
+        [
+          "__Z1ai",
+          "__Z1bi",
+          false,
+          false
+        ],
+        [
+          "__Z1di",
+          "__Z1ei",
+          false,
+          false
+        ],
+        [
+          "__Z1ai",
+          "__Z1di",
+          false,
+          false
+        ],
+        [
+          "__Z2fai",
+          "__Z2fci",
+          true,
+          true
+        ],
+        [
+          "__Z2fai",
+          "__Z2fbi",
+          false,
+          false
+        ]
+      ],
+      "signature_slots_verified": 9
+    },
+    {
+      "arch": "arm64",
+      "case": "separate",
+      "arm": "llvm",
+      "mode": "--icf=all",
+      "correct": true,
+      "checks": [
+        [
+          "__Z1ai",
+          "__Z1ci",
+          true,
+          true
+        ],
+        [
+          "__Z1ai",
+          "__Z1bi",
+          false,
+          false
+        ],
+        [
+          "__Z1di",
+          "__Z1ei",
+          false,
+          false
+        ],
+        [
+          "__Z1ai",
+          "__Z1di",
+          false,
+          false
+        ],
+        [
+          "__Z2fai",
+          "__Z2fci",
+          true,
+          true
+        ],
+        [
+          "__Z2fai",
+          "__Z2fbi",
+          false,
+          false
+        ]
+      ],
+      "signature_slots_verified": null
+    },
+    {
+      "arch": "arm64",
+      "case": "combined",
+      "arm": "baseline",
+      "mode": "--icf=all",
+      "correct": false,
+      "checks": [
+        [
+          "__Z1ai",
+          "__Z1ci",
+          true,
+          true
+        ],
+        [
+          "__Z1ai",
+          "__Z1bi",
+          false,
+          true
+        ],
+        [
+          "__Z2wai",
+          "__Z2wci",
+          true,
+          true
+        ],
+        [
+          "__Z2wai",
+          "__Z2wbi",
+          false,
+          true
+        ]
+      ],
+      "signature_slots_verified": null
+    },
+    {
+      "arch": "arm64",
+      "case": "combined",
+      "arm": "candidate",
+      "mode": "--icf=all",
+      "correct": true,
+      "checks": [
+        [
+          "__Z1ai",
+          "__Z1ci",
+          true,
+          true
+        ],
+        [
+          "__Z1ai",
+          "__Z1bi",
+          false,
+          false
+        ],
+        [
+          "__Z2wai",
+          "__Z2wci",
+          true,
+          true
+        ],
+        [
+          "__Z2wai",
+          "__Z2wbi",
+          false,
+          false
+        ]
+      ],
+      "signature_slots_verified": 9
+    },
+    {
+      "arch": "arm64",
+      "case": "combined",
+      "arm": "candidate",
+      "mode": "-O1",
+      "correct": true,
+      "checks": [
+        [
+          "__Z1ai",
+          "__Z1ci",
+          true,
+          true
+        ],
+        [
+          "__Z1ai",
+          "__Z1bi",
+          false,
+          false
+        ],
+        [
+          "__Z2wai",
+          "__Z2wci",
+          true,
+          true
+        ],
+        [
+          "__Z2wai",
+          "__Z2wbi",
+          false,
+          false
+        ]
+      ],
+      "signature_slots_verified": 9
+    },
+    {
+      "arch": "arm64",
+      "case": "combined",
+      "arm": "llvm",
+      "mode": "--icf=all",
+      "correct": true,
+      "checks": [
+        [
+          "__Z1ai",
+          "__Z1bi",
+          false,
+          false
+        ],
+        [
+          "__Z2wai",
+          "__Z2wbi",
+          false,
+          false
+        ]
+      ],
+      "signature_slots_verified": null
+    },
+    {
+      "arch": "arm64",
+      "case": "frames",
+      "arm": "baseline",
+      "mode": "--icf=all",
+      "correct": false,
+      "checks": [
+        [
+          "_a",
+          "_c",
+          true,
+          true
+        ],
+        [
+          "_a",
+          "_b",
+          false,
+          true
+        ],
+        [
+          "_a",
+          "_d",
+          false,
+          true
+        ]
+      ],
+      "signature_slots_verified": null
+    },
+    {
+      "arch": "arm64",
+      "case": "frames",
+      "arm": "candidate",
+      "mode": "--icf=all",
+      "correct": true,
+      "checks": [
+        [
+          "_a",
+          "_c",
+          true,
+          true
+        ],
+        [
+          "_a",
+          "_b",
+          false,
+          false
+        ],
+        [
+          "_a",
+          "_d",
+          false,
+          false
+        ]
+      ],
+      "signature_slots_verified": 9
+    },
+    {
+      "arch": "arm64",
+      "case": "frames",
+      "arm": "candidate",
+      "mode": "-O1",
+      "correct": true,
+      "checks": [
+        [
+          "_a",
+          "_c",
+          true,
+          true
+        ],
+        [
+          "_a",
+          "_b",
+          false,
+          false
+        ],
+        [
+          "_a",
+          "_d",
+          false,
+          false
+        ]
+      ],
+      "signature_slots_verified": 9
+    },
+    {
+      "arch": "arm64",
+      "case": "frames",
+      "arm": "llvm",
+      "mode": "--icf=all",
+      "correct": true,
+      "checks": [
+        [
+          "_a",
+          "_c",
+          true,
+          true
+        ],
+        [
+          "_a",
+          "_b",
+          false,
+          false
+        ],
+        [
+          "_a",
+          "_d",
+          false,
+          false
+        ]
+      ],
+      "signature_slots_verified": null
+    },
+    {
+      "arch": "x86_64",
+      "case": "separate",
+      "arm": "baseline",
+      "mode": "--icf=all",
+      "correct": false,
+      "checks": [
+        [
+          "__Z1ai",
+          "__Z1ci",
+          true,
+          true
+        ],
+        [
+          "__Z1ai",
+          "__Z1bi",
+          false,
+          true
+        ],
+        [
+          "__Z1di",
+          "__Z1ei",
+          false,
+          true
+        ],
+        [
+          "__Z1ai",
+          "__Z1di",
+          false,
+          true
+        ],
+        [
+          "__Z2fai",
+          "__Z2fci",
+          true,
+          true
+        ],
+        [
+          "__Z2fai",
+          "__Z2fbi",
+          false,
+          true
+        ]
+      ],
+      "signature_slots_verified": null
+    },
+    {
+      "arch": "x86_64",
+      "case": "separate",
+      "arm": "candidate",
+      "mode": "--icf=all",
+      "correct": true,
+      "checks": [
+        [
+          "__Z1ai",
+          "__Z1ci",
+          true,
+          true
+        ],
+        [
+          "__Z1ai",
+          "__Z1bi",
+          false,
+          false
+        ],
+        [
+          "__Z1di",
+          "__Z1ei",
+          false,
+          false
+        ],
+        [
+          "__Z1ai",
+          "__Z1di",
+          false,
+          false
+        ],
+        [
+          "__Z2fai",
+          "__Z2fci",
+          true,
+          true
+        ],
+        [
+          "__Z2fai",
+          "__Z2fbi",
+          false,
+          false
+        ]
+      ],
+      "signature_slots_verified": 3
+    },
+    {
+      "arch": "x86_64",
+      "case": "separate",
+      "arm": "candidate",
+      "mode": "-O1",
+      "correct": true,
+      "checks": [
+        [
+          "__Z1ai",
+          "__Z1ci",
+          true,
+          true
+        ],
+        [
+          "__Z1ai",
+          "__Z1bi",
+          false,
+          false
+        ],
+        [
+          "__Z1di",
+          "__Z1ei",
+          false,
+          false
+        ],
+        [
+          "__Z1ai",
+          "__Z1di",
+          false,
+          false
+        ],
+        [
+          "__Z2fai",
+          "__Z2fci",
+          true,
+          true
+        ],
+        [
+          "__Z2fai",
+          "__Z2fbi",
+          false,
+          false
+        ]
+      ],
+      "signature_slots_verified": 3
+    },
+    {
+      "arch": "x86_64",
+      "case": "separate",
+      "arm": "llvm",
+      "mode": "--icf=all",
+      "correct": true,
+      "checks": [
+        [
+          "__Z1ai",
+          "__Z1ci",
+          true,
+          true
+        ],
+        [
+          "__Z1ai",
+          "__Z1bi",
+          false,
+          false
+        ],
+        [
+          "__Z1di",
+          "__Z1ei",
+          false,
+          false
+        ],
+        [
+          "__Z1ai",
+          "__Z1di",
+          false,
+          false
+        ],
+        [
+          "__Z2fai",
+          "__Z2fci",
+          true,
+          true
+        ],
+        [
+          "__Z2fai",
+          "__Z2fbi",
+          false,
+          false
+        ]
+      ],
+      "signature_slots_verified": null
+    },
+    {
+      "arch": "x86_64",
+      "case": "combined",
+      "arm": "baseline",
+      "mode": "--icf=all",
+      "correct": false,
+      "checks": [
+        [
+          "__Z1ai",
+          "__Z1ci",
+          true,
+          true
+        ],
+        [
+          "__Z1ai",
+          "__Z1bi",
+          false,
+          true
+        ],
+        [
+          "__Z2wai",
+          "__Z2wci",
+          true,
+          true
+        ],
+        [
+          "__Z2wai",
+          "__Z2wbi",
+          false,
+          true
+        ]
+      ],
+      "signature_slots_verified": null
+    },
+    {
+      "arch": "x86_64",
+      "case": "combined",
+      "arm": "candidate",
+      "mode": "--icf=all",
+      "correct": true,
+      "checks": [
+        [
+          "__Z1ai",
+          "__Z1ci",
+          true,
+          true
+        ],
+        [
+          "__Z1ai",
+          "__Z1bi",
+          false,
+          false
+        ],
+        [
+          "__Z2wai",
+          "__Z2wci",
+          true,
+          true
+        ],
+        [
+          "__Z2wai",
+          "__Z2wbi",
+          false,
+          false
+        ]
+      ],
+      "signature_slots_verified": 3
+    },
+    {
+      "arch": "x86_64",
+      "case": "combined",
+      "arm": "candidate",
+      "mode": "-O1",
+      "correct": true,
+      "checks": [
+        [
+          "__Z1ai",
+          "__Z1ci",
+          true,
+          true
+        ],
+        [
+          "__Z1ai",
+          "__Z1bi",
+          false,
+          false
+        ],
+        [
+          "__Z2wai",
+          "__Z2wci",
+          true,
+          true
+        ],
+        [
+          "__Z2wai",
+          "__Z2wbi",
+          false,
+          false
+        ]
+      ],
+      "signature_slots_verified": 3
+    },
+    {
+      "arch": "x86_64",
+      "case": "combined",
+      "arm": "llvm",
+      "mode": "--icf=all",
+      "correct": true,
+      "checks": [
+        [
+          "__Z1ai",
+          "__Z1bi",
+          false,
+          false
+        ],
+        [
+          "__Z2wai",
+          "__Z2wbi",
+          false,
+          false
+        ]
+      ],
+      "signature_slots_verified": null
+    },
+    {
+      "arch": "x86_64",
+      "case": "frames",
+      "arm": "baseline",
+      "mode": "--icf=all",
+      "correct": false,
+      "checks": [
+        [
+          "_a",
+          "_c",
+          true,
+          true
+        ],
+        [
+          "_a",
+          "_b",
+          false,
+          true
+        ],
+        [
+          "_a",
+          "_d",
+          false,
+          true
+        ]
+      ],
+      "signature_slots_verified": null
+    },
+    {
+      "arch": "x86_64",
+      "case": "frames",
+      "arm": "candidate",
+      "mode": "--icf=all",
+      "correct": true,
+      "checks": [
+        [
+          "_a",
+          "_c",
+          true,
+          true
+        ],
+        [
+          "_a",
+          "_b",
+          false,
+          false
+        ],
+        [
+          "_a",
+          "_d",
+          false,
+          false
+        ]
+      ],
+      "signature_slots_verified": 3
+    },
+    {
+      "arch": "x86_64",
+      "case": "frames",
+      "arm": "candidate",
+      "mode": "-O1",
+      "correct": true,
+      "checks": [
+        [
+          "_a",
+          "_c",
+          true,
+          true
+        ],
+        [
+          "_a",
+          "_b",
+          false,
+          false
+        ],
+        [
+          "_a",
+          "_d",
+          false,
+          false
+        ]
+      ],
+      "signature_slots_verified": 3
+    },
+    {
+      "arch": "x86_64",
+      "case": "frames",
+      "arm": "llvm",
+      "mode": "--icf=all",
+      "correct": true,
+      "checks": [
+        [
+          "_a",
+          "_c",
+          true,
+          true
+        ],
+        [
+          "_a",
+          "_b",
+          false,
+          false
+        ],
+        [
+          "_a",
+          "_d",
+          false,
+          false
+        ]
+      ],
+      "signature_slots_verified": null
+    }
+  ],
+  "candidate_revision": "8581a8a526490b3d414ca5c2c9271b07e8f38e00",
+  "baseline_revision": "33e8ecf6ef7def9ef09ac041f1bed65b78fac1f1",
+  "unit_and_integration_tests": {
+    "macho_core": 27,
+    "macho_fast_relink": 44,
+    "macho_icf_dynamic": 15,
+    "macho_layout_options": 21,
+    "macho_relocatable": 12,
+    "macho_sign": 6,
+    "macho_linkedit": 3,
+    "macho_atoms": 5
+  },
+  "clippy": "Seven affected crates, all targets, -D warnings",
+  "guards": "Crate-size, wildcard imports, formatting, diff whitespace",
+  "limits": "Native macOS exception execution unavailable; integration tests include a native runtime assertion when an SDK and executable host are present.",
+  "archive_sha256": "476daf7a1b97f74e4c2dd1c03ed5fbac547fe588070806912ae1dc771e195e73"
+}

@@ -1,0 +1,1161 @@
+{
+  "initial": {
+    "candidate_revision": "1039426b",
+    "build_sha256": {
+      "base": "1b16965664027604337b189aca4d10f122e843087ac3b6cbbc22a91f5e7aa4a7",
+      "cand": "f42d7a34b6d8d40ce8e676cb34c631f1316d0fbf26c8c88b297773be12aafa8e"
+    },
+    "rounds": 500,
+    "cases": {
+      "cold-plain-300": {
+        "instruction_delta_percent": 0.07373845038125548,
+        "candidate_over_baseline_95ci": [
+          0.992987937524922,
+          0.9845581570453317,
+          1.0014898937296592
+        ]
+      },
+      "all-plain-tiny": {
+        "instruction_delta_percent": 0.0887014178620138,
+        "candidate_over_baseline_95ci": [
+          0.9907665038952942,
+          0.9815708058698435,
+          1.000048350430531
+        ]
+      },
+      "all-plain-300": {
+        "instruction_delta_percent": 0.9268618624348912,
+        "candidate_over_baseline_95ci": [
+          1.001348732039927,
+          0.9945549133408422,
+          1.0081889594107674
+        ]
+      },
+      "dedup-plain-300": {
+        "instruction_delta_percent": 0.9007664702494367,
+        "candidate_over_baseline_95ci": [
+          1.0036383841116976,
+          0.9964532021138326,
+          1.010875376711639
+        ]
+      },
+      "all-eh-clones-300": {
+        "instruction_delta_percent": 6.412596184285335,
+        "candidate_over_baseline_95ci": [
+          1.0074693003818938,
+          1.0002891721161504,
+          1.01470096798581
+        ]
+      },
+      "dedup-eh-clones-300": {
+        "instruction_delta_percent": 6.226961402213371,
+        "candidate_over_baseline_95ci": [
+          1.0279115000310903,
+          1.0196905320430438,
+          1.0361987472602758
+        ]
+      },
+      "all-eh-unique-300": {
+        "instruction_delta_percent": 5.137134308025115,
+        "candidate_over_baseline_95ci": [
+          1.0164896219436839,
+          1.008594057007952,
+          1.0244469956370832
+        ]
+      }
+    },
+    "noninferiority": {
+      "cleared": [
+        "cold-plain-300",
+        "all-plain-tiny"
+      ],
+      "inconclusive": [
+        "all-plain-300",
+        "dedup-plain-300",
+        "all-eh-clones-300",
+        "dedup-eh-clones-300",
+        "all-eh-unique-300"
+      ],
+      "follow_up": "Use fresh fixed-count samples at suite alpha 0.025, no pooling or early stopping."
+    }
+  },
+  "optimized-probe": {
+    "candidate_revision": "HEAD",
+    "build_sha256": {
+      "base": "1b16965664027604337b189aca4d10f122e843087ac3b6cbbc22a91f5e7aa4a7",
+      "cand": "be356fbf55349c802a15933f4a58d1e39aedc0785d471350200aa24bfcd8a251"
+    },
+    "rounds": 500,
+    "cases": {
+      "dedup-eh-clones-300": {
+        "instruction_delta_percent": 3.1373386284455407,
+        "candidate_over_baseline_95ci": [
+          1.018795218068999,
+          1.002496173945893,
+          1.0353592595519268
+        ]
+      }
+    },
+    "noninferiority": {
+      "cleared": [],
+      "inconclusive": [
+        "dedup-eh-clones-300"
+      ],
+      "follow_up": "Use fresh fixed-count samples at suite alpha 0.025, no pooling or early stopping."
+    }
+  },
+  "range-probe": {
+    "candidate_revision": "range-static-refinement-draft",
+    "build_sha256": {
+      "base": "1b16965664027604337b189aca4d10f122e843087ac3b6cbbc22a91f5e7aa4a7",
+      "cand": "a22891e5c39e697bfcbdc065c97ebacb8be45dceb0384fee82ef400e30bf4d1a"
+    },
+    "rounds": 500,
+    "cases": {
+      "dedup-eh-clones-300": {
+        "instruction_delta_percent": 5.335208564329874,
+        "candidate_over_baseline_95ci": [
+          1.0211408577785657,
+          1.0112435704402178,
+          1.031135012280791
+        ]
+      }
+    },
+    "noninferiority": {
+      "cleared": [],
+      "inconclusive": [
+        "dedup-eh-clones-300"
+      ],
+      "follow_up": "Use fresh fixed-count samples at suite alpha 0.025, no pooling or early stopping."
+    }
+  },
+  "compact": {
+    "candidate_revision": "compact-draft",
+    "build_sha256": {
+      "base": "1b16965664027604337b189aca4d10f122e843087ac3b6cbbc22a91f5e7aa4a7",
+      "cand": "cbdc970378bf1ca3dcdf8f7164b32f0cbdf732ffc8caacb27e5892a18b9e439b"
+    },
+    "rounds": 500,
+    "cases": {
+      "cold-plain-300": {
+        "instruction_delta_percent": -0.004164261032435501,
+        "candidate_over_baseline_95ci": [
+          0.9982183445205258,
+          0.9930415982003367,
+          1.0034220773259863
+        ]
+      },
+      "all-plain-tiny": {
+        "instruction_delta_percent": -0.21498438598276381,
+        "candidate_over_baseline_95ci": [
+          0.997510522562994,
+          0.9903771195231045,
+          1.0046953054640761
+        ]
+      },
+      "all-plain-300": {
+        "instruction_delta_percent": -0.06054443182815783,
+        "candidate_over_baseline_95ci": [
+          0.9969029145505173,
+          0.9922589381848875,
+          1.0015686256828036
+        ]
+      },
+      "dedup-plain-300": {
+        "instruction_delta_percent": -0.12481154166364972,
+        "candidate_over_baseline_95ci": [
+          0.9992950488741409,
+          0.9937998594167932,
+          1.0048206238330422
+        ]
+      },
+      "all-eh-clones-300": {
+        "instruction_delta_percent": 5.004031830500377,
+        "candidate_over_baseline_95ci": [
+          1.0136136821840456,
+          1.0093578404214425,
+          1.0178874682161465
+        ]
+      },
+      "dedup-eh-clones-300": {
+        "instruction_delta_percent": 4.828523893353376,
+        "candidate_over_baseline_95ci": [
+          1.014818869551692,
+          1.0105138817325723,
+          1.0191421974653496
+        ]
+      },
+      "all-eh-unique-300": {
+        "instruction_delta_percent": 2.991421672191241,
+        "candidate_over_baseline_95ci": [
+          1.0092970066371119,
+          1.0049024267327031,
+          1.0137108046586458
+        ]
+      },
+      "all-eh-combined-300": {
+        "instruction_delta_percent": 8.919600133087702,
+        "candidate_over_baseline_95ci": [
+          1.0214695931696909,
+          1.0160416701201396,
+          1.0269265134045924
+        ]
+      },
+      "dedup-eh-combined-300": {
+        "instruction_delta_percent": 14.992856145551968,
+        "candidate_over_baseline_95ci": [
+          1.0253806239025847,
+          1.019568529431716,
+          1.031225850469201
+        ]
+      }
+    },
+    "noninferiority": {
+      "cleared": [
+        "cold-plain-300",
+        "all-plain-tiny",
+        "all-plain-300",
+        "dedup-plain-300"
+      ],
+      "inconclusive": [
+        "all-eh-clones-300",
+        "dedup-eh-clones-300",
+        "all-eh-unique-300",
+        "all-eh-combined-300",
+        "dedup-eh-combined-300"
+      ],
+      "follow_up": "Use fresh fixed-count samples at suite alpha 0.025, no pooling or early stopping."
+    }
+  },
+  "cached": {
+    "candidate_revision": "cached-draft",
+    "build_sha256": {
+      "base": "1b16965664027604337b189aca4d10f122e843087ac3b6cbbc22a91f5e7aa4a7",
+      "cand": "ce64bcde9e3703a0fc277aa17513a9d053ba94342fbc8f3c264e081b7ee66228"
+    },
+    "rounds": 500,
+    "cases": {
+      "cold-plain-300": {
+        "instruction_delta_percent": -0.016906984992914875,
+        "candidate_over_baseline_95ci": [
+          0.9972990353840825,
+          0.9922402013022893,
+          1.002383661408425
+        ]
+      },
+      "all-plain-tiny": {
+        "instruction_delta_percent": 0.15140401845981089,
+        "candidate_over_baseline_95ci": [
+          0.9924826481860368,
+          0.9855110804235129,
+          0.99950353326019
+        ]
+      },
+      "all-plain-300": {
+        "instruction_delta_percent": -0.1550723323315295,
+        "candidate_over_baseline_95ci": [
+          0.9920221749185721,
+          0.9872523076269707,
+          0.9968150876199474
+        ]
+      },
+      "dedup-plain-300": {
+        "instruction_delta_percent": -0.047127731396512385,
+        "candidate_over_baseline_95ci": [
+          0.993031566286769,
+          0.9882911801796521,
+          0.9977946898834996
+        ]
+      },
+      "all-eh-clones-300": {
+        "instruction_delta_percent": 3.8112515350242404,
+        "candidate_over_baseline_95ci": [
+          1.009872588555005,
+          1.0041966325099707,
+          1.0155806264413663
+        ]
+      },
+      "dedup-eh-clones-300": {
+        "instruction_delta_percent": 3.685745923927475,
+        "candidate_over_baseline_95ci": [
+          1.014882959241368,
+          1.0079014795230492,
+          1.0219127979114766
+        ]
+      },
+      "all-eh-unique-300": {
+        "instruction_delta_percent": 2.853826750924826,
+        "candidate_over_baseline_95ci": [
+          1.0072402757879004,
+          1.0006959240020321,
+          1.0138274263293847
+        ]
+      },
+      "all-eh-combined-300": {
+        "instruction_delta_percent": 8.89933269272949,
+        "candidate_over_baseline_95ci": [
+          1.0186523961194536,
+          1.0116487182707397,
+          1.0257045606637196
+        ]
+      },
+      "dedup-eh-combined-300": {
+        "instruction_delta_percent": 10.235482096137627,
+        "candidate_over_baseline_95ci": [
+          1.0102301630011268,
+          1.0044942809128437,
+          1.0159987982309218
+        ]
+      }
+    },
+    "noninferiority": {
+      "cleared": [
+        "cold-plain-300",
+        "all-plain-tiny",
+        "all-plain-300",
+        "dedup-plain-300"
+      ],
+      "inconclusive": [
+        "all-eh-clones-300",
+        "dedup-eh-clones-300",
+        "all-eh-unique-300",
+        "all-eh-combined-300",
+        "dedup-eh-combined-300"
+      ],
+      "follow_up": "Use fresh fixed-count samples at suite alpha 0.025, no pooling or early stopping."
+    }
+  },
+  "lazy": {
+    "candidate_revision": "lazy-draft",
+    "build_sha256": {
+      "base": "1b16965664027604337b189aca4d10f122e843087ac3b6cbbc22a91f5e7aa4a7",
+      "cand": "9183a0ec62b32372b579f13a865c184e48a846266dff5e96172bc3294e33e2d8"
+    },
+    "rounds": 500,
+    "cases": {
+      "cold-plain-300": {
+        "instruction_delta_percent": 0.004753546785551954,
+        "candidate_over_baseline_95ci": [
+          0.9987655164543644,
+          0.992684164380515,
+          1.0048841239256232
+        ]
+      },
+      "all-plain-tiny": {
+        "instruction_delta_percent": -0.22658471497583044,
+        "candidate_over_baseline_95ci": [
+          0.9931072208759639,
+          0.9847185764694631,
+          1.0015673266691596
+        ]
+      },
+      "all-plain-300": {
+        "instruction_delta_percent": -0.5764870427518498,
+        "candidate_over_baseline_95ci": [
+          1.0079998130886754,
+          1.0003402914319781,
+          1.0157179830598633
+        ]
+      },
+      "dedup-plain-300": {
+        "instruction_delta_percent": -0.3107995119198459,
+        "candidate_over_baseline_95ci": [
+          1.0016595725378084,
+          0.996997572531063,
+          1.006343372240623
+        ]
+      },
+      "all-eh-clones-300": {
+        "instruction_delta_percent": 5.222300838181293,
+        "candidate_over_baseline_95ci": [
+          1.020191038258219,
+          1.0142924666244784,
+          1.0261239127665875
+        ]
+      },
+      "dedup-eh-clones-300": {
+        "instruction_delta_percent": 5.051674898276226,
+        "candidate_over_baseline_95ci": [
+          1.0152769766113523,
+          1.008067687403489,
+          1.0225378237170952
+        ]
+      },
+      "all-eh-unique-300": {
+        "instruction_delta_percent": 0.32708583322449414,
+        "candidate_over_baseline_95ci": [
+          0.999307645641879,
+          0.993731126665171,
+          1.0049154583589792
+        ]
+      },
+      "all-eh-combined-300": {
+        "instruction_delta_percent": 11.179798206844737,
+        "candidate_over_baseline_95ci": [
+          1.0350783024143602,
+          1.029020566166123,
+          1.0411716999211378
+        ]
+      },
+      "dedup-eh-combined-300": {
+        "instruction_delta_percent": 12.41136031669512,
+        "candidate_over_baseline_95ci": [
+          1.0249335284490697,
+          1.0188561236838507,
+          1.0310471845041635
+        ]
+      }
+    },
+    "noninferiority": {
+      "cleared": [
+        "cold-plain-300",
+        "all-plain-tiny",
+        "dedup-plain-300",
+        "all-eh-unique-300"
+      ],
+      "inconclusive": [
+        "all-plain-300",
+        "all-eh-clones-300",
+        "dedup-eh-clones-300",
+        "all-eh-combined-300",
+        "dedup-eh-combined-300"
+      ],
+      "follow_up": "Use fresh fixed-count samples at suite alpha 0.025, no pooling or early stopping."
+    }
+  },
+  "inline": {
+    "candidate_revision": "inline-screened-draft",
+    "build_sha256": {
+      "base": "1b16965664027604337b189aca4d10f122e843087ac3b6cbbc22a91f5e7aa4a7",
+      "cand": "aaf64b5f45bc3f9393a65a903af54eb7973ee85fedc958f8f1b49cbbe8ced3f0"
+    },
+    "rounds": 500,
+    "cases": {
+      "cold-plain-300": {
+        "instruction_delta_percent": 0.0461081578191358,
+        "candidate_over_baseline_95ci": [
+          1.0000106034907554,
+          0.9895901253283249,
+          1.0105408102795683
+        ]
+      },
+      "all-plain-tiny": {
+        "instruction_delta_percent": 0.08698846878207878,
+        "candidate_over_baseline_95ci": [
+          1.0007683181731009,
+          0.990380718950818,
+          1.011264867635971
+        ]
+      },
+      "all-plain-300": {
+        "instruction_delta_percent": -0.5396135809680347,
+        "candidate_over_baseline_95ci": [
+          0.995624775872822,
+          0.9856929410804327,
+          1.0056566837592067
+        ]
+      },
+      "dedup-plain-300": {
+        "instruction_delta_percent": -0.30167140829239214,
+        "candidate_over_baseline_95ci": [
+          1.0057227867012242,
+          0.9963004867293594,
+          1.0152341960712497
+        ]
+      },
+      "all-eh-clones-300": {
+        "instruction_delta_percent": 3.953874106116606,
+        "candidate_over_baseline_95ci": [
+          1.0018795266191483,
+          0.9921050307421941,
+          1.0117503235596874
+        ]
+      },
+      "dedup-eh-clones-300": {
+        "instruction_delta_percent": 3.8491128370778283,
+        "candidate_over_baseline_95ci": [
+          1.015869755053166,
+          1.0049090315874292,
+          1.0269500291002152
+        ]
+      },
+      "all-eh-unique-300": {
+        "instruction_delta_percent": 0.7262233214142766,
+        "candidate_over_baseline_95ci": [
+          1.0041294139765655,
+          0.9936463353746886,
+          1.0147230902157112
+        ]
+      },
+      "all-eh-combined-300": {
+        "instruction_delta_percent": 9.77682051483506,
+        "candidate_over_baseline_95ci": [
+          1.0202328681257409,
+          1.0074842920742397,
+          1.0331427630113117
+        ]
+      },
+      "dedup-eh-combined-300": {
+        "instruction_delta_percent": 10.887829846510888,
+        "candidate_over_baseline_95ci": [
+          1.0199368616483444,
+          1.0086214716222,
+          1.0313791952851956
+        ]
+      }
+    },
+    "noninferiority": {
+      "cleared": [
+        "all-plain-300"
+      ],
+      "inconclusive": [
+        "cold-plain-300",
+        "all-plain-tiny",
+        "dedup-plain-300",
+        "all-eh-clones-300",
+        "dedup-eh-clones-300",
+        "all-eh-unique-300",
+        "all-eh-combined-300",
+        "dedup-eh-combined-300"
+      ],
+      "follow_up": "Use fresh fixed-count samples at suite alpha 0.025, no pooling or early stopping."
+    }
+  },
+  "fast": {
+    "candidate_revision": "fast-inline-draft",
+    "build_sha256": {
+      "base": "1b16965664027604337b189aca4d10f122e843087ac3b6cbbc22a91f5e7aa4a7",
+      "cand": "235f5a6758bea751854b25291ef835df71c007572132a6cacb369f429b2dbd01"
+    },
+    "rounds": 500,
+    "cases": {
+      "cold-plain-300": {
+        "instruction_delta_percent": -0.03492436711340918,
+        "candidate_over_baseline_95ci": [
+          0.9951577322825591,
+          0.9828963390509895,
+          1.0075720834182393
+        ]
+      },
+      "all-plain-tiny": {
+        "instruction_delta_percent": 0.07467046281348644,
+        "candidate_over_baseline_95ci": [
+          1.011109220200211,
+          0.9953259907139563,
+          1.027142729831202
+        ]
+      },
+      "all-plain-300": {
+        "instruction_delta_percent": -0.6312870514678881,
+        "candidate_over_baseline_95ci": [
+          0.9985182230129239,
+          0.9867534617448366,
+          1.0104232519497462
+        ]
+      },
+      "dedup-plain-300": {
+        "instruction_delta_percent": -0.4554982982907796,
+        "candidate_over_baseline_95ci": [
+          1.0057644856663048,
+          0.9932710506890795,
+          1.0184150639705425
+        ]
+      },
+      "all-eh-clones-300": {
+        "instruction_delta_percent": 3.0180260612587384,
+        "candidate_over_baseline_95ci": [
+          0.9994277528495372,
+          0.9875130793073966,
+          1.011486180888292
+        ]
+      },
+      "dedup-eh-clones-300": {
+        "instruction_delta_percent": 2.8974348564760444,
+        "candidate_over_baseline_95ci": [
+          1.0047276259052418,
+          0.9934459641190267,
+          1.0161374032581363
+        ]
+      },
+      "all-eh-unique-300": {
+        "instruction_delta_percent": 0.712005031692331,
+        "candidate_over_baseline_95ci": [
+          1.0026716894320573,
+          0.9929161004680161,
+          1.0125231289075272
+        ]
+      },
+      "all-eh-combined-300": {
+        "instruction_delta_percent": 6.145104168368021,
+        "candidate_over_baseline_95ci": [
+          1.0194173210275936,
+          1.0076029123930115,
+          1.031370256704593
+        ]
+      },
+      "dedup-eh-combined-300": {
+        "instruction_delta_percent": 7.1691761350404,
+        "candidate_over_baseline_95ci": [
+          1.0228133791465728,
+          1.0107682860889868,
+          1.035002010806193
+        ]
+      }
+    },
+    "noninferiority": {
+      "cleared": [],
+      "inconclusive": [
+        "cold-plain-300",
+        "all-plain-tiny",
+        "all-plain-300",
+        "dedup-plain-300",
+        "all-eh-clones-300",
+        "dedup-eh-clones-300",
+        "all-eh-unique-300",
+        "all-eh-combined-300",
+        "dedup-eh-combined-300"
+      ],
+      "follow_up": "Use fresh fixed-count samples at suite alpha 0.025, no pooling or early stopping."
+    }
+  },
+  "static": {
+    "candidate_revision": "static-linear-draft",
+    "build_sha256": {
+      "base": "1b16965664027604337b189aca4d10f122e843087ac3b6cbbc22a91f5e7aa4a7",
+      "cand": "d258c916fca75ec94d8387d00a8ecfa254a8d0c2c02a9b52b5506e658e390333"
+    },
+    "rounds": 500,
+    "cases": {
+      "cold-plain-300": {
+        "instruction_delta_percent": 0.026300989223360105,
+        "candidate_over_baseline_95ci": [
+          1.0013991309005106,
+          0.9964236143988592,
+          1.006399492020556
+        ]
+      },
+      "all-plain-tiny": {
+        "instruction_delta_percent": -0.08171790669821988,
+        "candidate_over_baseline_95ci": [
+          1.0015415068018083,
+          0.9950047839113871,
+          1.0081211729492237
+        ]
+      },
+      "all-plain-300": {
+        "instruction_delta_percent": -0.48450832744142414,
+        "candidate_over_baseline_95ci": [
+          0.9986313230643191,
+          0.993493743861099,
+          1.0037954698430598
+        ]
+      },
+      "dedup-plain-300": {
+        "instruction_delta_percent": -0.38720032336622134,
+        "candidate_over_baseline_95ci": [
+          1.0045542173852717,
+          0.9999186210711369,
+          1.009211304201468
+        ]
+      },
+      "all-eh-clones-300": {
+        "instruction_delta_percent": 2.4764236945336693,
+        "candidate_over_baseline_95ci": [
+          1.0062232731475576,
+          1.0016317281786338,
+          1.010835866057165
+        ]
+      },
+      "dedup-eh-clones-300": {
+        "instruction_delta_percent": 2.449494780849082,
+        "candidate_over_baseline_95ci": [
+          1.009780144552585,
+          1.0052772851833103,
+          1.0143031732251935
+        ]
+      },
+      "all-eh-unique-300": {
+        "instruction_delta_percent": 0.7439708670815559,
+        "candidate_over_baseline_95ci": [
+          1.00479791593338,
+          1.0003180292995117,
+          1.0092978655708778
+        ]
+      },
+      "all-eh-combined-300": {
+        "instruction_delta_percent": 4.684416153890836,
+        "candidate_over_baseline_95ci": [
+          1.0204124361970306,
+          1.0149130884660462,
+          1.0259415823667286
+        ]
+      },
+      "dedup-eh-combined-300": {
+        "instruction_delta_percent": 4.978263627154966,
+        "candidate_over_baseline_95ci": [
+          1.0104599467113462,
+          1.0047244065445011,
+          1.0162282286139264
+        ]
+      }
+    },
+    "noninferiority": {
+      "cleared": [
+        "cold-plain-300",
+        "all-plain-300"
+      ],
+      "inconclusive": [
+        "all-plain-tiny",
+        "dedup-plain-300",
+        "all-eh-clones-300",
+        "dedup-eh-clones-300",
+        "all-eh-unique-300",
+        "all-eh-combined-300",
+        "dedup-eh-combined-300"
+      ],
+      "follow_up": "Use fresh fixed-count samples at suite alpha 0.025, no pooling or early stopping."
+    }
+  },
+  "pre-zero": {
+    "candidate_revision": "0d6e5f3cce84edc0c677a65fd46a00da573a2c55",
+    "build_sha256": {
+      "base": "1b16965664027604337b189aca4d10f122e843087ac3b6cbbc22a91f5e7aa4a7",
+      "cand": "d29b6869b846d649fc89341dc2926fdbe984acea99d1b4b6f69f69e767c94ebf"
+    },
+    "rounds": 3000,
+    "cases": {
+      "cold-plain-300": {
+        "instruction_delta_percent": -0.11029865762346436,
+        "candidate_over_baseline_95ci": [
+          1.0006568029573777,
+          0.998674933667372,
+          1.0026426052647748
+        ]
+      },
+      "all-plain-tiny": {
+        "instruction_delta_percent": -0.16149476135726148,
+        "candidate_over_baseline_95ci": [
+          1.0012929100900854,
+          0.9986772069172509,
+          1.0039154642284178
+        ]
+      },
+      "all-plain-300": {
+        "instruction_delta_percent": -0.4527945066587602,
+        "candidate_over_baseline_95ci": [
+          0.9996682494170311,
+          0.9977591057298437,
+          1.0015810461198589
+        ]
+      },
+      "dedup-plain-300": {
+        "instruction_delta_percent": -0.3308107760469414,
+        "candidate_over_baseline_95ci": [
+          0.9997206390524163,
+          0.9978134826384694,
+          1.0016314406822784
+        ]
+      },
+      "all-eh-clones-300": {
+        "instruction_delta_percent": 2.49373347672992,
+        "candidate_over_baseline_95ci": [
+          1.007227527986083,
+          1.0054014530007869,
+          1.009056919606582
+        ]
+      },
+      "dedup-eh-clones-300": {
+        "instruction_delta_percent": 2.444115996885432,
+        "candidate_over_baseline_95ci": [
+          1.008473467383175,
+          1.0066542208193368,
+          1.0102960017274565
+        ]
+      },
+      "all-eh-unique-300": {
+        "instruction_delta_percent": 0.7104481861236911,
+        "candidate_over_baseline_95ci": [
+          1.0042573741687626,
+          1.0024022687429717,
+          1.0061159127633004
+        ]
+      },
+      "all-eh-combined-300": {
+        "instruction_delta_percent": 3.6925686632310883,
+        "candidate_over_baseline_95ci": [
+          1.015083563741477,
+          1.012767723416045,
+          1.0174046995717803
+        ]
+      },
+      "dedup-eh-combined-300": {
+        "instruction_delta_percent": 4.112017378339083,
+        "candidate_over_baseline_95ci": [
+          1.0095656255358847,
+          1.0072370741367485,
+          1.0118995601280725
+        ]
+      }
+    },
+    "noninferiority": {
+      "cleared": [
+        "cold-plain-300",
+        "all-plain-tiny",
+        "all-plain-300",
+        "dedup-plain-300",
+        "all-eh-clones-300",
+        "all-eh-unique-300"
+      ],
+      "inconclusive": [
+        "dedup-eh-clones-300",
+        "all-eh-combined-300",
+        "dedup-eh-combined-300"
+      ],
+      "follow_up": "Use fresh fixed-count samples at suite alpha 0.025, no pooling or early stopping."
+    }
+  },
+  "zero-padding-3000": {
+    "candidate_revision": "d78938c58d81fba71bc04785abc06af5b59d6cb3",
+    "build_sha256": {
+      "base": "1b16965664027604337b189aca4d10f122e843087ac3b6cbbc22a91f5e7aa4a7",
+      "cand": "4c8bb3c1cc9e846b4569bc9d0e32f9e2d5f31c3e70400fe3ccdac25f73bc45f1"
+    },
+    "rounds": 3000,
+    "cases": {
+      "cold-plain-300": {
+        "instruction_delta_percent": -6.7192902104707635,
+        "candidate_over_baseline_95ci": [
+          1.0020973181965132,
+          1.00018312652438,
+          1.0040151733275275
+        ]
+      },
+      "all-plain-tiny": {
+        "instruction_delta_percent": -29.545805719461782,
+        "candidate_over_baseline_95ci": [
+          0.9994149898937204,
+          0.9967485157877063,
+          1.002088597277633
+        ]
+      },
+      "all-plain-300": {
+        "instruction_delta_percent": -10.05024254625263,
+        "candidate_over_baseline_95ci": [
+          1.0007866106001444,
+          0.9989597559823693,
+          1.0026168060910372
+        ]
+      },
+      "dedup-plain-300": {
+        "instruction_delta_percent": -9.747805455159275,
+        "candidate_over_baseline_95ci": [
+          1.0015332652282285,
+          0.9996560101353889,
+          1.003414045620419
+        ]
+      },
+      "all-eh-clones-300": {
+        "instruction_delta_percent": -6.585092801647652,
+        "candidate_over_baseline_95ci": [
+          1.0085095969823616,
+          1.0067088698449926,
+          1.0103135451286245
+        ]
+      },
+      "dedup-eh-clones-300": {
+        "instruction_delta_percent": -6.448434321418195,
+        "candidate_over_baseline_95ci": [
+          1.0073860123876033,
+          1.0055276754221507,
+          1.0092477837849085
+        ]
+      },
+      "all-eh-unique-300": {
+        "instruction_delta_percent": -10.155638218855945,
+        "candidate_over_baseline_95ci": [
+          1.0037345575438805,
+          1.0018572196941167,
+          1.0056154132576003
+        ]
+      },
+      "all-eh-combined-300": {
+        "instruction_delta_percent": -12.605378744933338,
+        "candidate_over_baseline_95ci": [
+          1.0156691537909894,
+          1.0133033251790977,
+          1.018040506064831
+        ]
+      },
+      "dedup-eh-combined-300": {
+        "instruction_delta_percent": -13.357141863182875,
+        "candidate_over_baseline_95ci": [
+          1.0092688939185093,
+          1.0069084156329606,
+          1.0116349058331846
+        ]
+      }
+    },
+    "noninferiority": {
+      "cleared": [
+        "cold-plain-300",
+        "all-plain-tiny",
+        "all-plain-300",
+        "dedup-plain-300",
+        "dedup-eh-clones-300",
+        "all-eh-unique-300"
+      ],
+      "inconclusive": [
+        "all-eh-clones-300",
+        "all-eh-combined-300",
+        "dedup-eh-combined-300"
+      ],
+      "follow_up": "Use fresh fixed-count samples at suite alpha 0.025, no pooling or early stopping."
+    }
+  },
+  "merged": {
+    "candidate_revision": "b3c8a4b6a8ed0785cb2fea86fc39a77b46c28963",
+    "build_sha256": {
+      "base": "e3d35fd047e889bc48452ad3249aada856aea90dc1f20bb4d86df9ce87e5a484",
+      "cand": "bfd1dbe0d3cb729210738ab8f2f9d885a80f983f9c5c5e2e5a2df57e28242ae6"
+    },
+    "rounds": 3000,
+    "cases": {
+      "cold-plain-300": {
+        "instruction_delta_percent": -6.721636968846623,
+        "candidate_over_baseline_95ci": [
+          1.0013733394889406,
+          0.9971486825978524,
+          1.0056158951409246
+        ]
+      },
+      "all-plain-tiny": {
+        "instruction_delta_percent": -29.563818182352787,
+        "candidate_over_baseline_95ci": [
+          0.9987828540787256,
+          0.9946805802804985,
+          1.0029020465246565
+        ]
+      },
+      "all-plain-300": {
+        "instruction_delta_percent": -10.044460836926117,
+        "candidate_over_baseline_95ci": [
+          0.9960005980522413,
+          0.9923934836773867,
+          0.9996208234302689
+        ]
+      },
+      "dedup-plain-300": {
+        "instruction_delta_percent": -9.801786504805198,
+        "candidate_over_baseline_95ci": [
+          1.0012512164211276,
+          0.9980597645609104,
+          1.0044528734467444
+        ]
+      },
+      "all-eh-clones-300": {
+        "instruction_delta_percent": -6.588713243816269,
+        "candidate_over_baseline_95ci": [
+          1.0027928260356775,
+          0.9991630705831184,
+          1.0064357676487679
+        ]
+      },
+      "dedup-eh-clones-300": {
+        "instruction_delta_percent": -6.442291488734564,
+        "candidate_over_baseline_95ci": [
+          1.0065945687656923,
+          1.0032105518076548,
+          1.0099900006463016
+        ]
+      },
+      "all-eh-unique-300": {
+        "instruction_delta_percent": -10.181009608711978,
+        "candidate_over_baseline_95ci": [
+          1.0019804836682933,
+          0.9985353596152815,
+          1.0054374940101842
+        ]
+      },
+      "all-eh-combined-300": {
+        "instruction_delta_percent": -12.635698534922968,
+        "candidate_over_baseline_95ci": [
+          1.0141872195626203,
+          1.0105485784217232,
+          1.0178389622105946
+        ]
+      },
+      "dedup-eh-combined-300": {
+        "instruction_delta_percent": -13.436043365874928,
+        "candidate_over_baseline_95ci": [
+          1.0059661367636705,
+          1.003036746908405,
+          1.0089040819634443
+        ]
+      }
+    },
+    "noninferiority": {
+      "cleared": [
+        "cold-plain-300",
+        "all-plain-tiny",
+        "all-plain-300",
+        "dedup-plain-300",
+        "all-eh-clones-300",
+        "all-eh-unique-300",
+        "dedup-eh-combined-300"
+      ],
+      "inconclusive": [
+        "dedup-eh-clones-300",
+        "all-eh-combined-300"
+      ],
+      "follow_up": "Use fresh fixed-count samples at suite alpha 0.025, no pooling or early stopping."
+    }
+  },
+  "atoms": {
+    "candidate_revision": "739f722c",
+    "build_sha256": {
+      "base": "e3d35fd047e889bc48452ad3249aada856aea90dc1f20bb4d86df9ce87e5a484",
+      "cand": "826daa15e8c1f0f0308f10e735eba818a0b8d95c40c197f8e4054ce1f518ad0f"
+    },
+    "rounds": 3000,
+    "cases": {
+      "cold-plain-300": {
+        "instruction_delta_percent": -6.549781279096911,
+        "candidate_over_baseline_95ci": [
+          1.001019764993115,
+          0.9990295464311272,
+          1.0030139483726987
+        ]
+      },
+      "all-plain-tiny": {
+        "instruction_delta_percent": -29.4274148265958,
+        "candidate_over_baseline_95ci": [
+          0.9974293022878877,
+          0.9948069082348783,
+          1.000058609190529
+        ]
+      },
+      "all-plain-300": {
+        "instruction_delta_percent": -9.728276103544164,
+        "candidate_over_baseline_95ci": [
+          0.9994606765678782,
+          0.9976051333564474,
+          1.001319671085336
+        ]
+      },
+      "dedup-plain-300": {
+        "instruction_delta_percent": -9.758237171351036,
+        "candidate_over_baseline_95ci": [
+          1.000260871405785,
+          0.9984359376669215,
+          1.0020891407448864
+        ]
+      },
+      "all-eh-clones-300": {
+        "instruction_delta_percent": -6.140759339426493,
+        "candidate_over_baseline_95ci": [
+          1.0075187320205377,
+          1.0057138707575843,
+          1.0093268323003455
+        ]
+      },
+      "dedup-eh-clones-300": {
+        "instruction_delta_percent": -6.362569964990539,
+        "candidate_over_baseline_95ci": [
+          1.0071300039394615,
+          1.0052942354172674,
+          1.0089691247598667
+        ]
+      },
+      "all-eh-unique-300": {
+        "instruction_delta_percent": -9.715126148850805,
+        "candidate_over_baseline_95ci": [
+          1.0017579018824394,
+          0.9999166433765203,
+          1.0036025509038662
+        ]
+      },
+      "all-eh-combined-300": {
+        "instruction_delta_percent": -19.631785894861885,
+        "candidate_over_baseline_95ci": [
+          0.9866194447370201,
+          0.9842261297382892,
+          0.9890185794925226
+        ]
+      },
+      "dedup-eh-combined-300": {
+        "instruction_delta_percent": -13.38106319601492,
+        "candidate_over_baseline_95ci": [
+          1.008115007231872,
+          1.005737833342072,
+          1.0104977998381162
+        ]
+      }
+    },
+    "noninferiority": {
+      "cleared": [
+        "cold-plain-300",
+        "all-plain-tiny",
+        "all-plain-300",
+        "dedup-plain-300",
+        "all-eh-clones-300",
+        "dedup-eh-clones-300",
+        "all-eh-unique-300",
+        "all-eh-combined-300"
+      ],
+      "inconclusive": [
+        "dedup-eh-combined-300"
+      ],
+      "follow_up": "Use fresh fixed-count samples at suite alpha 0.025, no pooling or early stopping."
+    }
+  },
+  "atoms-follow-up": {
+    "candidate_revision": "739f722c993d222203c346ac0d2e7b0bba2f5ad6",
+    "build_sha256": {
+      "base": "e3d35fd047e889bc48452ad3249aada856aea90dc1f20bb4d86df9ce87e5a484",
+      "cand": "826daa15e8c1f0f0308f10e735eba818a0b8d95c40c197f8e4054ce1f518ad0f"
+    },
+    "rounds": 4000,
+    "cases": {
+      "dedup-eh-combined-300": {
+        "instruction_delta_percent": -13.354176188449884,
+        "candidate_over_baseline_95ci": [
+          1.0083233102988243,
+          1.006236981473532,
+          1.0104139649122237
+        ]
+      }
+    },
+    "noninferiority": {
+      "cleared": [],
+      "inconclusive": [
+        "dedup-eh-combined-300"
+      ],
+      "follow_up": "Use fresh fixed-count samples at suite alpha 0.025, no pooling or early stopping."
+    }
+  },
+  "cacheline-probe": {
+    "candidate_revision": "7d1502b6+cacheline-draft",
+    "build_sha256": {
+      "base": "e3d35fd047e889bc48452ad3249aada856aea90dc1f20bb4d86df9ce87e5a484",
+      "cand": "5019265d3dc96bb023d3d85aec1fe78b36c7eaa6d5dfb1fbfe4b03c762eba3b7"
+    },
+    "rounds": 500,
+    "cases": {
+      "dedup-eh-combined-300": {
+        "instruction_delta_percent": -13.368850667721954,
+        "candidate_over_baseline_95ci": [
+          1.002266222714375,
+          0.9957236844889593,
+          1.0088517495792075
+        ]
+      }
+    },
+    "noninferiority": {
+      "cleared": [
+        "dedup-eh-combined-300"
+      ],
+      "inconclusive": [],
+      "follow_up": "Use fresh fixed-count samples at suite alpha 0.025, no pooling or early stopping."
+    }
+  }
+}

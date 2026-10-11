@@ -1,0 +1,17 @@
+{
+  "bug": "Mach-O ICF folded identical instructions even when exception types, personalities, or unwind encodings differed.",
+  "initial_fix_commit": "1039426b",
+  "measured_fix_commit": "8581a8a526490b3d414ca5c2c9271b07e8f38e00",
+  "baseline_commit": "33e8ecf6ef7def9ef09ac041f1bed65b78fac1f1",
+  "fix": "Compare catch-table bytes and resolved exception dependencies within existing code-folding nodes. Preserve matching-handler folding and distinct local identities. Avoid unnecessary LSDA atoms and duplicate storage; reuse the exact SHA-256 digest of verified zero padding pages.",
+  "regression": "Both new integration regressions fail on the original binary and pass after the fix. 24 arm64/x86_64 cross-link cases include LLVM comparison and independent verification of every candidate code-signature page.",
+  "verification": "119 selected integration tests and 14 unit tests pass; native-only integration checks may return early on Linux. Clippy passes for seven affected crates, all targets, with warnings denied. Crate-size, wildcard-import, formatting, and whitespace guards pass.",
+  "performance": "All nine fresh fixed-count 3000-pair comparisons clear a 1% latency margin with Holm correction at suite alpha 0.025. No follow-up, pooling, or early stopping for this final build. Worst point estimate is 0.584% slower; full ICF for 300 handlers in one object is 1.895% faster. This is bounded overhead, not a claim of zero latency cost.",
+  "instruction_counts": "Callgrind software instruction counts fall in all nine cases. They do not measure native hardware SHA acceleration.",
+  "output_oracle": "All nine valid benchmark workloads have byte-identical baseline/candidate outputs and matching fold-address relationships. Incorrect mixed-type baseline outputs are tested separately rather than timed as valid outputs.",
+  "rejected_experiments": "Earlier slower builds, the unsuccessful 4000-pair follow-up for 739f722c, and the final-source diagnostic probe are retained separately and do not contribute to the final verdict.",
+  "merged_main": "f5deba61e33601d4bb13a2e62e4b40343db398c2",
+  "merged_main_scope": "After timing fix 8581a8a5, main advanced from 6f3fcaf4 to f5deba61 with ELF partial-link/script changes. No Mach-O crate or Mach-O regression source changed. Rebuilt merged executable passes 119 integration checks, clippy, and 24 cross-link checks; all 12 candidate images are byte-identical with a fixed install name. Timing data remains explicitly attributed to 8581a8a5.",
+  "limits": "Local Linux arm64 Mach-O cross-link latency; native macOS exception execution and large-project performance unverified. The merged ELF-only main update was not retimed.",
+  "merged_fix_revision": "5d1bd73c68b267b65ae91288c8d09d02bf47acc9"
+}
