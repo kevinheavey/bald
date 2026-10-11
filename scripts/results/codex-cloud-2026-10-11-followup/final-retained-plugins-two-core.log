@@ -1,0 +1,12 @@
+{"case": "gcc", "threads": 1, "candidate": "after", "ratio": [0.9594291305281841, 0.8974482465927122, 1.0256906289592638], "verdict": "inconclusive"}
+{"case": "gcc", "threads": 1, "candidate": "direct-dynamic", "ratio": [1.0277845707308595, 0.977139559606737, 1.0810545059270302], "verdict": "inconclusive"}
+{"case": "llvmgold", "threads": 1, "candidate": "after", "ratio": [0.8504513905848441, 0.8063000471677209, 0.8970203713720557], "verdict": "loss"}
+{"case": "llvmgold", "threads": 1, "candidate": "direct-dynamic", "ratio": [1.0042209705494356, 0.9687531801529762, 1.0409873003276275], "verdict": "inconclusive"}
+{"case": "llvm-pe-full", "threads": 1, "candidate": "after", "ratio": [0.8549397707380092, 0.8164379030020728, 0.8952573231864079], "verdict": "loss"}
+{"case": "llvm-pe-full", "threads": 1, "candidate": "direct-dynamic", "ratio": [1.0022882908924842, 0.9781079488413918, 1.027066408416519], "verdict": "inconclusive"}
+{"case": "gcc", "threads": 4, "candidate": "after", "ratio": [0.9000207037373241, 0.8709903183766142, 0.9300186811095758], "verdict": "loss"}
+{"case": "gcc", "threads": 4, "candidate": "direct-dynamic", "ratio": [1.005193124168244, 0.9765617658111533, 1.0346639119501506], "verdict": "inconclusive"}
+{"case": "llvmgold", "threads": 4, "candidate": "after", "ratio": [0.9078788012383997, 0.885070334874059, 0.931275047033815], "verdict": "loss"}
+{"case": "llvmgold", "threads": 4, "candidate": "direct-dynamic", "ratio": [0.9998812779170794, 0.9713727712668877, 1.0292264715482784], "verdict": "inconclusive"}
+{"case": "llvm-pe-full", "threads": 4, "candidate": "after", "ratio": [0.9260906453036868, 0.8831836344222516, 0.9710821735052192], "verdict": "loss"}
+{"case": "llvm-pe-full", "threads": 4, "candidate": "direct-dynamic", "ratio": [1.0172716798433925, 0.9895943935742696, 1.0457230531326085], "verdict": "inconclusive"}

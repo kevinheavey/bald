@@ -57,3 +57,24 @@ Ratios below one mean the candidate takes longer. These are pilot intervals with
 The call graph in `features-detect-callers.txt` explains why the narrow probe cannot remove the general initialization: object parsing invokes `memchr`'s AVX2 dispatcher, which still calls Rust's runtime detector. Adding an independent probe duplicates work. Disabling AVX2 would change the large-input algorithm and is not an acceptable shortcut. Any further detector optimization must preserve AVX2 hardware and operating-system state checks, portable fallback behavior, and large-workload performance. No such replacement has been accepted in this report.
 
 The retained source change in this follow-up is the GNU plugin correctness fix. Argument-copy and narrow-feature experiments are archived evidence, not shipping optimizations. Confirming performance on another host and on production-size C++ remains necessary before broader claims.
+
+## Final retained build and performance limits
+
+After reverting both experiments, the retained GNU-fix source was rebuilt and installed with one ordinary `cargo install --path crates/bald` command into a separate root. Cargo installed both executables without a release script, wrapper or caller Rust flags. The installed binaries are byte-identical to the validated target binaries. Actual GCC, LLVMgold, LLVM full/ThinLTO, fork/no-fork, missing-companion and all 84 corpus checks passed; 4,002 input identities were traced. Build and install logs, hashes and readiness evidence are archived. The corpus check initially refused to run below 20 GiB free; superseded experiment executables were preserved as lossless compressed snapshots and reclaimed, and the unchanged guard then passed. No timing was accepted below the space guard.
+
+The fixed native comparison against the frozen earlier optimized Cargo installation used eight blocks of 16 balanced rounds across all 14 cases at one and four threads: **7,168 verified fresh links** with four-core affinity. All 28 comparisons were nominally inconclusive. This detects no statistically significant native regression but establishes neither equivalence nor a new performance win. Source changes in the retained follow-up fix GNU plugin safety and temporary-file cleanup; the rejected argument-copy and CPU-probe candidates are absent. The raw matrix keeps samples in loop order (thread width, case, block, round, arm); summary rows label the width.
+
+Actual plugin links exposed an additional runtime tradeoff. The initial four-core diagnostic and a three-core repeat both aborted on the unchanged quota/interference guard. Their partial raw data and logs are retained as incomplete runs and are not pooled. A separate fixed diagnostic used two-core affinity to leave quota headroom, with requested linker widths of one and four threads. All three arms shared that affinity and the exact same prepared input. Six cells, 16 blocks of 16 rounds and three arms produced **4,608 verified fresh links**. Every link also left the dedicated temporary directory empty.
+
+| Plugin | Requested threads | Original dynamic / automatic handoff | Nominal 95% interval | Original / direct companion |
+|---|---:|---:|---:|---:|
+| GCC | 1 | 0.95943 | [0.89745, 1.02569] | 1.02778 |
+| LLVMgold | 1 | 0.85045 | [0.80630, 0.89702] | 1.00422 |
+| LLVM full PE | 1 | 0.85494 | [0.81644, 0.89526] | 1.00229 |
+| GCC | 4 | 0.90002 | [0.87099, 0.93002] | 1.00519 |
+| LLVMgold | 4 | 0.90788 | [0.88507, 0.93128] | 0.99988 |
+| LLVM full PE | 4 | 0.92609 | [0.88318, 0.97108] | 1.01727 |
+
+The automatic handoff is nominally slower in five of six cells (roughly 8–18% additional time), with GCC at one thread inconclusive. Direct companion invocation is inconclusive against the original dynamic executable in all six cells; its complete intervals are in the raw JSON. These are unadjusted pilot intervals, small LTO fixtures and a two-core affinity diagnostic, not independent confirmation or performance qualification on the normal four-core setup. They demonstrate why a universal “wins without tradeoffs” claim is not supported. For LTO builds, direct `bald-dynamic` invocation avoids the extra primary startup while preserving the single-command installation. Automatic routing that fully avoids that startup remains unresolved.
+
+No additional performance optimization met the acceptance bar in this follow-up. The existing native runtime optimization and GNU plugin correctness fix remain; the negative evidence is committed alongside them. Another host, production-size C++ and representative LTO workloads remain outside this compact corpus. Nothing was published to the package registry or merged into main.
