@@ -70,10 +70,25 @@ compute them. Independent EPYC builds of both variants have identical
 changed `.data.rel.ro` words are thirty panic source-line values, shifted by
 six in v1 and ten in v2. The section-comparison JSONs retain their hashes.
 
-The full guarded 84-case suite is running against **both incumbent Bald and
+The final `long-table-v3.patch` additionally admits ARM only with 32 merge
+shards, compiling the giant machinery out of the smaller-shard specialization.
+Its exact source passes native N1 tests and Clippy. EPYC and Ryzen independent
+builds have identical `.text`, `.rodata` and `.eh_frame` sections to their
+controls; the same thirty panic source-line values change by ten.
+
+The final guarded 84-case suite is running against **both incumbent Bald and
 Mold**, with ELF/export validation, output stability and poisoned-reuse
-checks, and the identical-binary controls. This tests regressions that a
-Mold-only win count could miss. Production qualification is still pending.
+checks, and the identical-binary controls. It uses `run-fixed.py`: twelve
+rounds in every case, no early stopping, ordinary 95% individual intervals,
+and the existing Holm adjustment across all 168 rival comparisons. Fixed
+samples keep the final inference independent of intermediate timing results.
+This tests regressions that a Mold-only win count could miss. Production
+qualification is still pending.
+
+`preliminary-suite.json.gz` retains the eleven completed cells of the earlier
+adaptive v2 screen, and `preliminary-fixed-v2.json.gz` retains its one completed
+fixed-sample cell before the small-shard guard was added. Both are intentionally
+incomplete and their samples are not pooled with final qualification.
 
 ## Small ARM cleanup width: rejected
 
