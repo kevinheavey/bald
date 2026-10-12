@@ -1,0 +1,59 @@
+{
+  "release_build": [
+    "cargo",
+    "build",
+    "--offline",
+    "--release",
+    "--locked",
+    "-p",
+    "bald"
+  ],
+  "build_environment": {
+    "CARGO_TARGET_DIR": "/tmp/bald-audit-target",
+    "RUSTFLAGS": "-Clink-arg=-Wl,-z,pack-relative-relocs"
+  },
+  "new_test_target": "pcrel_canonical",
+  "test_environment": {
+    "BALD_TEST_PC_REL_TOOLS": "/tmp/bald-pcrel-canonical/tools",
+    "BALD_TEST_ARM_SYSROOT": "/tmp/bald-pcrel-canonical/sysroot-arm/usr/arm-linux-gnueabihf",
+    "BALD_TEST_M68K_SYSROOT": "/tmp/bald-pcrel-canonical/sysroot-m68k/usr/m68k-linux-gnu",
+    "BALD_TEST_SH4_SYSROOT": "/tmp/bald-pcrel-canonical/sysroot-sh4/usr/sh4-linux-gnu"
+  },
+  "existing_test_targets": [
+    "i386",
+    "arm",
+    "s390x",
+    "loongarch32",
+    "loongarch64",
+    "loongarch_branches",
+    "big_endian_variants",
+    "elf_cross_arch",
+    "elf_pie_dynamic",
+    "elf_shared",
+    "elf_relocatable"
+  ],
+  "filtered_existing_cases": [
+    "local_exec_tls_against_a_library_thread_local_is_refused",
+    "data_pointers_in_writable_data_are_bound_by_name"
+  ],
+  "performance_phases": [
+    "profile",
+    "timing"
+  ],
+  "performance_rounds": 2000,
+  "performance_cpu": 0,
+  "compiler_check": [
+    "cargo",
+    "clippy",
+    "--offline",
+    "--locked",
+    "-p",
+    "bald",
+    "--all-targets",
+    "--",
+    "-D",
+    "warnings"
+  ],
+  "baseline_regression_expectation": "Six tests fail; conditional branch policy passes.",
+  "candidate_regression_expectation": "All seven tests pass without target skips."
+}
