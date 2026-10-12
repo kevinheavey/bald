@@ -1,0 +1,799 @@
+{
+  "baseline_revision": "4163efbd",
+  "candidate_revision": "0d9f0a23",
+  "binary_sha256": {
+    "base": {
+      "bald": "576d3e1b04acc734c6ee9619e3e81764f60a2d08d848e968be32204fb3e468f7",
+      "bald-pe": "5ff0a64b70d22320d763d7050426fa362eff688b88c1a1c5d11e12a913c88c23"
+    },
+    "cand": {
+      "bald": "2329e3c8e6aaa142216da089b6ad80a03065900b1b7550656d9998629301b561",
+      "bald-pe": "089e3bfc7f30302ae1ebf33c5c376bbbe094fe5fb765ac5a1349ec71cc9a959d"
+    }
+  },
+  "environment": {
+    "uname -a": "Linux Ubuntu-noble-latest-amd64-base.zst 6.8.0-146-generic #146-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep  3 16:12:30 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux",
+    "rustc --version": "rustc 1.99.0 (b940084d7 2026-09-28)",
+    "clang --version": "Ubuntu clang version 18.1.3 (1ubuntu1)\nTarget: x86_64-pc-linux-gnu\nThread model: posix\nInstalledDir: /usr/bin",
+    "lld-link --version": "Ubuntu LLD 18.1.3",
+    "valgrind --version": "valgrind-3.22.0"
+  },
+  "cpu_affinity": [
+    0
+  ],
+  "build_recipe": "scripts/build-release.sh -p bald -p bald-pe; canonical releases, no PGO",
+  "scope": "Linux cross-link latency; valid byte-identical PE32/PE32+ outputs, warm inputs, fresh outputs, one worker, cache off, fixed timestamp, equal-length executable directories",
+  "margin_percent": 1,
+  "suite_alpha": 0.025,
+  "follow_up": "Fresh fixed 4000-pair confirmation at alpha .025 for an inconclusive comparison; no pooling or early stopping.",
+  "input_sha256": {
+    "x64-plain.c": "90efaa1afa94c31c27fb51bdfb023fd1f50dd07bc9161905bef2439da0cd6915",
+    "x64-root-64.reference.exe": "a3233af05f919cd78638feefa90b86f5cd38c25229432ce652adb2f9c2de6d8a",
+    "x64-provider-64.c": "d7c7fccae6bad1915ec6f40ba6a7acb2479fd325d275e53520dfee13bffe9506",
+    "i386-provider-64.obj": "afc92162eddf487a1ba410d61432f9f1714250cdef0953b3bb1fca2dc26346ee",
+    "x64-provider-64.lib": "7023afbb77b675c1503f033203cc6afd2338c9c589f46d91c560a5711545f8fa",
+    "i386-plain.obj": "f9ab48c166ad9240ad76a0036eb39920afad9c81e5ba83385cfdd463ecb7cdb0",
+    "x64-provider-64.rsp": "5804d599962605fbdcf5848b5afbbd12208c56cbeaf141cc8ce51be8e7f9638b",
+    "x64-provider-4096.lib": "c14c793a5748418be598a48b47943aeb8a8bbe9ea46daa1e5821cd94218db6a2",
+    "i386-root-64.c": "1d78c5436e074de737eebe253914c0ecdc2a8108ec4872bf207e07166d7fdfb6",
+    "x64-root-4096.c": "d794acf6b1b8534220e0838af63b8938a1f3974e1ce5806cbd07ee14ced0affd",
+    "i386-provider-64.dll": "dfb2a0bd9f7bca90f1e7a6d3a703d47942d7e6584925ee08adeb33b56d32c01e",
+    "i386-provider-4096.dll": "f31596a9f387672a2d88da9aa24845ceb7d608b23fd89ce7919ab15f69ca4afa",
+    "x64-provider-4096.rsp": "f503e650b8c55411fb4f368d39b32d49f5138c4322b789b0457781606710fd0e",
+    "i386-root-4096.reference.exe": "ff98c3e02c19e161b7dc9cb5a12c1475f98357be5b8cdcb46bed3ff1d1771903",
+    "x64-provider-4096.dll": "2067f6559e6ab63b341b4c1576fb2d03b795e27437a62531bc3992b88b762c26",
+    "x64-provider-64.dll": "cacea3066680272846c8db53bcd820bcf333f4ef072ca5204e34ab3c17ce9603",
+    "x64-root-4096.reference.exe": "21005526476666c913600afd2530872e3fb14173c61e67cc122b9ef178b677aa",
+    "i386-provider-4096.obj": "159024afd041032c2b81243d74c302029f40110b7408ffc34f375ebb14d19220",
+    "i386-provider-4096.rsp": "18e39f0aac4530a4c60209cd00e6a3be04391c4690e732a0502c314006eed2b5",
+    "i386-provider-64.lib": "5c2ed2bfd80b0939e86b4e4e9a50ee79dc7ce7581de7de9b2148c2ebc72b6a76",
+    "i386-root-4096.c": "d794acf6b1b8534220e0838af63b8938a1f3974e1ce5806cbd07ee14ced0affd",
+    "i386-plain.c": "90efaa1afa94c31c27fb51bdfb023fd1f50dd07bc9161905bef2439da0cd6915",
+    "x64-provider-64.obj": "5a6a33b5f52055c1da2196802ceb02c7a76a2c103c29a556706fcda37fe77f20",
+    "i386-root-4096.obj": "dca13caed4783bc2ac0fe8e9653669b050f72f8e8dcbfac357e5b8f0dc509310",
+    "i386-provider-64.c": "d7c7fccae6bad1915ec6f40ba6a7acb2479fd325d275e53520dfee13bffe9506",
+    "i386-root-64.reference.exe": "47caa6633a9562562eef866e5f6b83192528cd96a45c03dd84aad6f4d32aa1c7",
+    "x64-root-64.obj": "1e6d2826898a2eca22f55123c8bfe22e37e831e0bf3f6278e0ac1175b9b5264f",
+    "i386-provider-64.rsp": "59c4c8e38efc45faa83bc9aad7a6f254158dea82bef57eafabddb5d5cf18b5c7",
+    "i386-provider-4096.c": "6d1a02835eb90d95b596221bdf5d954c1ca8a8337b6a55e4ecc10a7d6d8231ab",
+    "x64-provider-4096.c": "6d1a02835eb90d95b596221bdf5d954c1ca8a8337b6a55e4ecc10a7d6d8231ab",
+    "x64-root-4096.obj": "4b71f183ef1c4debccc56b75378bcaec78cfacf09bb3d3e1c65d69e6ace35c02",
+    "i386-root-64.obj": "c5b057cab76053f6396a096599ffcb2e937bd668348db640669e081a51c29473",
+    "x64-root-64.c": "1d78c5436e074de737eebe253914c0ecdc2a8108ec4872bf207e07166d7fdfb6",
+    "x64-plain.obj": "f3ad7c982f33871fe23690da4f93369f13038d866d0eef9efc8d1bd56938a25b",
+    "x64-provider-4096.obj": "a8612cd928229d80bae80343889481345053c506b0dcacd11b55f0ebba98265a",
+    "i386-provider-4096.lib": "76e2de4e5d9651455de929ae589e6e1e9df90ec858d647740dfcfdb7f77b92b0"
+  },
+  "cases": {
+    "bald-x64-ordinary": {
+      "rounds": 3000,
+      "argv": {
+        "base": [
+          "/tmp/bald-dll-perf/base/bald",
+          "--no-fork",
+          "--threads=1",
+          "-m",
+          "i386pep",
+          "-e",
+          "entry",
+          "--subsystem",
+          "console",
+          "--disable-auto-import",
+          "--no-insert-timestamp",
+          "/tmp/bald-dll-perf/inputs/x64-plain.obj",
+          "-o",
+          "/tmp/bald-dll-perf/inputs/base/bald-x64-ordinary.exe"
+        ],
+        "cand": [
+          "/tmp/bald-dll-perf/cand/bald",
+          "--no-fork",
+          "--threads=1",
+          "-m",
+          "i386pep",
+          "-e",
+          "entry",
+          "--subsystem",
+          "console",
+          "--disable-auto-import",
+          "--no-insert-timestamp",
+          "/tmp/bald-dll-perf/inputs/x64-plain.obj",
+          "-o",
+          "/tmp/bald-dll-perf/inputs/cand/bald-x64-ordinary.exe"
+        ]
+      },
+      "instructions": {
+        "base": [
+          1156664,
+          1156664,
+          1156664
+        ],
+        "cand": [
+          1156703,
+          1156703,
+          1156703
+        ]
+      },
+      "reference": null,
+      "output_sha256": "4bbbf8f06874f80d8d80e02fea9df866c2d2d788efc85e3145acf800c9f217d4",
+      "instruction_delta_percent": 0.0033717656986009814,
+      "candidate_over_baseline_95ci": [
+        0.9999264285714611,
+        0.9987017245838097,
+        1.0011526344087842
+      ],
+      "noninferiority_p_1_percent": 6.7440316999155115e-56
+    },
+    "bald-x64-dll-64": {
+      "rounds": 3000,
+      "argv": {
+        "base": [
+          "/tmp/bald-dll-perf/base/bald",
+          "--no-fork",
+          "--threads=1",
+          "-m",
+          "i386pep",
+          "-e",
+          "entry",
+          "--subsystem",
+          "console",
+          "--disable-auto-import",
+          "--no-insert-timestamp",
+          "/tmp/bald-dll-perf/inputs/x64-root-64.obj",
+          "/tmp/bald-dll-perf/inputs/x64-provider-64.dll",
+          "-o",
+          "/tmp/bald-dll-perf/inputs/base/bald-x64-dll-64.exe"
+        ],
+        "cand": [
+          "/tmp/bald-dll-perf/cand/bald",
+          "--no-fork",
+          "--threads=1",
+          "-m",
+          "i386pep",
+          "-e",
+          "entry",
+          "--subsystem",
+          "console",
+          "--disable-auto-import",
+          "--no-insert-timestamp",
+          "/tmp/bald-dll-perf/inputs/x64-root-64.obj",
+          "/tmp/bald-dll-perf/inputs/x64-provider-64.dll",
+          "-o",
+          "/tmp/bald-dll-perf/inputs/cand/bald-x64-dll-64.exe"
+        ]
+      },
+      "instructions": {
+        "base": [
+          1661763,
+          1661799,
+          1661847
+        ],
+        "cand": [
+          1663049,
+          1663001,
+          1663152
+        ]
+      },
+      "reference": "/tmp/bald-dll-perf/inputs/x64-root-64.reference.exe",
+      "output_sha256": "cef9e5d5c5893fe2fbc8d277701d474a9622d18958073d8cef186118a731e937",
+      "instruction_delta_percent": 0.07521968661672318,
+      "candidate_over_baseline_95ci": [
+        0.9989474549156836,
+        0.9978240204845497,
+        1.000072154204042
+      ],
+      "noninferiority_p_1_percent": 1.09632799808423e-77
+    },
+    "bald-x64-dll-4096": {
+      "rounds": 3000,
+      "argv": {
+        "base": [
+          "/tmp/bald-dll-perf/base/bald",
+          "--no-fork",
+          "--threads=1",
+          "-m",
+          "i386pep",
+          "-e",
+          "entry",
+          "--subsystem",
+          "console",
+          "--disable-auto-import",
+          "--no-insert-timestamp",
+          "/tmp/bald-dll-perf/inputs/x64-root-4096.obj",
+          "/tmp/bald-dll-perf/inputs/x64-provider-4096.dll",
+          "-o",
+          "/tmp/bald-dll-perf/inputs/base/bald-x64-dll-4096.exe"
+        ],
+        "cand": [
+          "/tmp/bald-dll-perf/cand/bald",
+          "--no-fork",
+          "--threads=1",
+          "-m",
+          "i386pep",
+          "-e",
+          "entry",
+          "--subsystem",
+          "console",
+          "--disable-auto-import",
+          "--no-insert-timestamp",
+          "/tmp/bald-dll-perf/inputs/x64-root-4096.obj",
+          "/tmp/bald-dll-perf/inputs/x64-provider-4096.dll",
+          "-o",
+          "/tmp/bald-dll-perf/inputs/cand/bald-x64-dll-4096.exe"
+        ]
+      },
+      "instructions": {
+        "base": [
+          31172771,
+          31172351,
+          31172165
+        ],
+        "cand": [
+          31272312,
+          31272626,
+          31272173
+        ]
+      },
+      "reference": "/tmp/bald-dll-perf/inputs/x64-root-4096.reference.exe",
+      "output_sha256": "83b0ba02243ca9eae2d9821e440c18aad38096d80faa17216b0bb425829791a7",
+      "instruction_delta_percent": 0.32067199551295555,
+      "candidate_over_baseline_95ci": [
+        0.9973720922924151,
+        0.9969876026973994,
+        0.9977567301663546
+      ],
+      "noninferiority_p_1_percent": 0.0
+    },
+    "bald-pe-x64-ordinary": {
+      "rounds": 3000,
+      "argv": {
+        "base": [
+          "/tmp/bald-dll-perf/base/bald-pe",
+          "--no-fork",
+          "--threads=1",
+          "-m",
+          "i386pep",
+          "-e",
+          "entry",
+          "--subsystem",
+          "console",
+          "--disable-auto-import",
+          "--no-insert-timestamp",
+          "/tmp/bald-dll-perf/inputs/x64-plain.obj",
+          "-o",
+          "/tmp/bald-dll-perf/inputs/base/bald-pe-x64-ordinary.exe"
+        ],
+        "cand": [
+          "/tmp/bald-dll-perf/cand/bald-pe",
+          "--no-fork",
+          "--threads=1",
+          "-m",
+          "i386pep",
+          "-e",
+          "entry",
+          "--subsystem",
+          "console",
+          "--disable-auto-import",
+          "--no-insert-timestamp",
+          "/tmp/bald-dll-perf/inputs/x64-plain.obj",
+          "-o",
+          "/tmp/bald-dll-perf/inputs/cand/bald-pe-x64-ordinary.exe"
+        ]
+      },
+      "instructions": {
+        "base": [
+          738271,
+          738271,
+          738271
+        ],
+        "cand": [
+          738335,
+          738335,
+          738335
+        ]
+      },
+      "reference": null,
+      "output_sha256": "4bbbf8f06874f80d8d80e02fea9df866c2d2d788efc85e3145acf800c9f217d4",
+      "instruction_delta_percent": 0.008668903424347008,
+      "candidate_over_baseline_95ci": [
+        0.9995670922693273,
+        0.9980460736620465,
+        1.0010904289034654
+      ],
+      "noninferiority_p_1_percent": 6.100071944058878e-40
+    },
+    "bald-pe-x64-dll-64": {
+      "rounds": 3000,
+      "argv": {
+        "base": [
+          "/tmp/bald-dll-perf/base/bald-pe",
+          "--no-fork",
+          "--threads=1",
+          "-m",
+          "i386pep",
+          "-e",
+          "entry",
+          "--subsystem",
+          "console",
+          "--disable-auto-import",
+          "--no-insert-timestamp",
+          "/tmp/bald-dll-perf/inputs/x64-root-64.obj",
+          "/tmp/bald-dll-perf/inputs/x64-provider-64.dll",
+          "-o",
+          "/tmp/bald-dll-perf/inputs/base/bald-pe-x64-dll-64.exe"
+        ],
+        "cand": [
+          "/tmp/bald-dll-perf/cand/bald-pe",
+          "--no-fork",
+          "--threads=1",
+          "-m",
+          "i386pep",
+          "-e",
+          "entry",
+          "--subsystem",
+          "console",
+          "--disable-auto-import",
+          "--no-insert-timestamp",
+          "/tmp/bald-dll-perf/inputs/x64-root-64.obj",
+          "/tmp/bald-dll-perf/inputs/x64-provider-64.dll",
+          "-o",
+          "/tmp/bald-dll-perf/inputs/cand/bald-pe-x64-dll-64.exe"
+        ]
+      },
+      "instructions": {
+        "base": [
+          1243669,
+          1243779,
+          1243882
+        ],
+        "cand": [
+          1245253,
+          1245054,
+          1245150
+        ]
+      },
+      "reference": "/tmp/bald-dll-perf/inputs/x64-root-64.reference.exe",
+      "output_sha256": "cef9e5d5c5893fe2fbc8d277701d474a9622d18958073d8cef186118a731e937",
+      "instruction_delta_percent": 0.11022858562492743,
+      "candidate_over_baseline_95ci": [
+        0.9981615143283091,
+        0.9967958443066045,
+        0.9995290553997567
+      ],
+      "noninferiority_p_1_percent": 1.7680621239216512e-61
+    },
+    "bald-pe-x64-dll-4096": {
+      "rounds": 3000,
+      "argv": {
+        "base": [
+          "/tmp/bald-dll-perf/base/bald-pe",
+          "--no-fork",
+          "--threads=1",
+          "-m",
+          "i386pep",
+          "-e",
+          "entry",
+          "--subsystem",
+          "console",
+          "--disable-auto-import",
+          "--no-insert-timestamp",
+          "/tmp/bald-dll-perf/inputs/x64-root-4096.obj",
+          "/tmp/bald-dll-perf/inputs/x64-provider-4096.dll",
+          "-o",
+          "/tmp/bald-dll-perf/inputs/base/bald-pe-x64-dll-4096.exe"
+        ],
+        "cand": [
+          "/tmp/bald-dll-perf/cand/bald-pe",
+          "--no-fork",
+          "--threads=1",
+          "-m",
+          "i386pep",
+          "-e",
+          "entry",
+          "--subsystem",
+          "console",
+          "--disable-auto-import",
+          "--no-insert-timestamp",
+          "/tmp/bald-dll-perf/inputs/x64-root-4096.obj",
+          "/tmp/bald-dll-perf/inputs/x64-provider-4096.dll",
+          "-o",
+          "/tmp/bald-dll-perf/inputs/cand/bald-pe-x64-dll-4096.exe"
+        ]
+      },
+      "instructions": {
+        "base": [
+          30753827,
+          30754195,
+          30753837
+        ],
+        "cand": [
+          30853706,
+          30853402,
+          30852522
+        ]
+      },
+      "reference": "/tmp/bald-dll-perf/inputs/x64-root-4096.reference.exe",
+      "output_sha256": "83b0ba02243ca9eae2d9821e440c18aad38096d80faa17216b0bb425829791a7",
+      "instruction_delta_percent": 0.3237482204253128,
+      "candidate_over_baseline_95ci": [
+        0.9980722585942565,
+        0.9976338911259297,
+        0.9985108186843847
+      ],
+      "noninferiority_p_1_percent": 0.0
+    },
+    "bald-i386-ordinary": {
+      "rounds": 3000,
+      "argv": {
+        "base": [
+          "/tmp/bald-dll-perf/base/bald",
+          "--no-fork",
+          "--threads=1",
+          "-m",
+          "i386pe",
+          "-e",
+          "_entry",
+          "--subsystem",
+          "console",
+          "--disable-auto-import",
+          "--no-insert-timestamp",
+          "/tmp/bald-dll-perf/inputs/i386-plain.obj",
+          "-o",
+          "/tmp/bald-dll-perf/inputs/base/bald-i386-ordinary.exe"
+        ],
+        "cand": [
+          "/tmp/bald-dll-perf/cand/bald",
+          "--no-fork",
+          "--threads=1",
+          "-m",
+          "i386pe",
+          "-e",
+          "_entry",
+          "--subsystem",
+          "console",
+          "--disable-auto-import",
+          "--no-insert-timestamp",
+          "/tmp/bald-dll-perf/inputs/i386-plain.obj",
+          "-o",
+          "/tmp/bald-dll-perf/inputs/cand/bald-i386-ordinary.exe"
+        ]
+      },
+      "instructions": {
+        "base": [
+          1162749,
+          1162744,
+          1162744
+        ],
+        "cand": [
+          1162783,
+          1162783,
+          1162783
+        ]
+      },
+      "reference": null,
+      "output_sha256": "7d27f1d44e6c0c52a4a873c64bbd3850799f0e0fe8290bd019b4d426a7184fa6",
+      "instruction_delta_percent": 0.0033541347020493717,
+      "candidate_over_baseline_95ci": [
+        0.9996590454377864,
+        0.9985089959813774,
+        1.0008104194829146
+      ],
+      "noninferiority_p_1_percent": 7.070812061809577e-66
+    },
+    "bald-i386-dll-64": {
+      "rounds": 3000,
+      "argv": {
+        "base": [
+          "/tmp/bald-dll-perf/base/bald",
+          "--no-fork",
+          "--threads=1",
+          "-m",
+          "i386pe",
+          "-e",
+          "_entry",
+          "--subsystem",
+          "console",
+          "--disable-auto-import",
+          "--no-insert-timestamp",
+          "/tmp/bald-dll-perf/inputs/i386-root-64.obj",
+          "/tmp/bald-dll-perf/inputs/i386-provider-64.dll",
+          "-o",
+          "/tmp/bald-dll-perf/inputs/base/bald-i386-dll-64.exe"
+        ],
+        "cand": [
+          "/tmp/bald-dll-perf/cand/bald",
+          "--no-fork",
+          "--threads=1",
+          "-m",
+          "i386pe",
+          "-e",
+          "_entry",
+          "--subsystem",
+          "console",
+          "--disable-auto-import",
+          "--no-insert-timestamp",
+          "/tmp/bald-dll-perf/inputs/i386-root-64.obj",
+          "/tmp/bald-dll-perf/inputs/i386-provider-64.dll",
+          "-o",
+          "/tmp/bald-dll-perf/inputs/cand/bald-i386-dll-64.exe"
+        ]
+      },
+      "instructions": {
+        "base": [
+          1682173,
+          1682077,
+          1682173
+        ],
+        "cand": [
+          1683639,
+          1683694,
+          1683646
+        ]
+      },
+      "reference": "/tmp/bald-dll-perf/inputs/i386-root-64.reference.exe",
+      "output_sha256": "c350c9171b850bc2b330a10eb021af327610679b5b1dc462b063ef232974a58c",
+      "instruction_delta_percent": 0.0875653098700413,
+      "candidate_over_baseline_95ci": [
+        1.000135439964957,
+        0.9990479156131369,
+        1.0012241481531048
+      ],
+      "noninferiority_p_1_percent": 5.579372453328611e-67
+    },
+    "bald-i386-dll-4096": {
+      "rounds": 3000,
+      "argv": {
+        "base": [
+          "/tmp/bald-dll-perf/base/bald",
+          "--no-fork",
+          "--threads=1",
+          "-m",
+          "i386pe",
+          "-e",
+          "_entry",
+          "--subsystem",
+          "console",
+          "--disable-auto-import",
+          "--no-insert-timestamp",
+          "/tmp/bald-dll-perf/inputs/i386-root-4096.obj",
+          "/tmp/bald-dll-perf/inputs/i386-provider-4096.dll",
+          "-o",
+          "/tmp/bald-dll-perf/inputs/base/bald-i386-dll-4096.exe"
+        ],
+        "cand": [
+          "/tmp/bald-dll-perf/cand/bald",
+          "--no-fork",
+          "--threads=1",
+          "-m",
+          "i386pe",
+          "-e",
+          "_entry",
+          "--subsystem",
+          "console",
+          "--disable-auto-import",
+          "--no-insert-timestamp",
+          "/tmp/bald-dll-perf/inputs/i386-root-4096.obj",
+          "/tmp/bald-dll-perf/inputs/i386-provider-4096.dll",
+          "-o",
+          "/tmp/bald-dll-perf/inputs/cand/bald-i386-dll-4096.exe"
+        ]
+      },
+      "instructions": {
+        "base": [
+          32591612,
+          32591078,
+          32591380
+        ],
+        "cand": [
+          32678778,
+          32678973,
+          32678346
+        ]
+      },
+      "reference": "/tmp/bald-dll-perf/inputs/i386-root-4096.reference.exe",
+      "output_sha256": "bb71aca98d514059cadd2d89cf8912f870581061004f4a2cb31a23c46f6078c9",
+      "instruction_delta_percent": 0.2681629314254197,
+      "candidate_over_baseline_95ci": [
+        0.9970820427671168,
+        0.9967054307277928,
+        0.9974587971119041
+      ],
+      "noninferiority_p_1_percent": 0.0
+    },
+    "bald-pe-i386-ordinary": {
+      "rounds": 3000,
+      "argv": {
+        "base": [
+          "/tmp/bald-dll-perf/base/bald-pe",
+          "--no-fork",
+          "--threads=1",
+          "-m",
+          "i386pe",
+          "-e",
+          "_entry",
+          "--subsystem",
+          "console",
+          "--disable-auto-import",
+          "--no-insert-timestamp",
+          "/tmp/bald-dll-perf/inputs/i386-plain.obj",
+          "-o",
+          "/tmp/bald-dll-perf/inputs/base/bald-pe-i386-ordinary.exe"
+        ],
+        "cand": [
+          "/tmp/bald-dll-perf/cand/bald-pe",
+          "--no-fork",
+          "--threads=1",
+          "-m",
+          "i386pe",
+          "-e",
+          "_entry",
+          "--subsystem",
+          "console",
+          "--disable-auto-import",
+          "--no-insert-timestamp",
+          "/tmp/bald-dll-perf/inputs/i386-plain.obj",
+          "-o",
+          "/tmp/bald-dll-perf/inputs/cand/bald-pe-i386-ordinary.exe"
+        ]
+      },
+      "instructions": {
+        "base": [
+          744330,
+          744330,
+          744330
+        ],
+        "cand": [
+          744394,
+          744394,
+          744394
+        ]
+      },
+      "reference": null,
+      "output_sha256": "7d27f1d44e6c0c52a4a873c64bbd3850799f0e0fe8290bd019b4d426a7184fa6",
+      "instruction_delta_percent": 0.008598336759235714,
+      "candidate_over_baseline_95ci": [
+        0.9981638240834333,
+        0.9966884650912216,
+        0.999641366991916
+      ],
+      "noninferiority_p_1_percent": 2.8034112910022817e-53
+    },
+    "bald-pe-i386-dll-64": {
+      "rounds": 3000,
+      "argv": {
+        "base": [
+          "/tmp/bald-dll-perf/base/bald-pe",
+          "--no-fork",
+          "--threads=1",
+          "-m",
+          "i386pe",
+          "-e",
+          "_entry",
+          "--subsystem",
+          "console",
+          "--disable-auto-import",
+          "--no-insert-timestamp",
+          "/tmp/bald-dll-perf/inputs/i386-root-64.obj",
+          "/tmp/bald-dll-perf/inputs/i386-provider-64.dll",
+          "-o",
+          "/tmp/bald-dll-perf/inputs/base/bald-pe-i386-dll-64.exe"
+        ],
+        "cand": [
+          "/tmp/bald-dll-perf/cand/bald-pe",
+          "--no-fork",
+          "--threads=1",
+          "-m",
+          "i386pe",
+          "-e",
+          "_entry",
+          "--subsystem",
+          "console",
+          "--disable-auto-import",
+          "--no-insert-timestamp",
+          "/tmp/bald-dll-perf/inputs/i386-root-64.obj",
+          "/tmp/bald-dll-perf/inputs/i386-provider-64.dll",
+          "-o",
+          "/tmp/bald-dll-perf/inputs/cand/bald-pe-i386-dll-64.exe"
+        ]
+      },
+      "instructions": {
+        "base": [
+          1263843,
+          1263699,
+          1263795
+        ],
+        "cand": [
+          1265382,
+          1265389,
+          1265382
+        ]
+      },
+      "reference": "/tmp/bald-dll-perf/inputs/i386-root-64.reference.exe",
+      "output_sha256": "c350c9171b850bc2b330a10eb021af327610679b5b1dc462b063ef232974a58c",
+      "instruction_delta_percent": 0.12557416353127238,
+      "candidate_over_baseline_95ci": [
+        0.9979455443034211,
+        0.9966083868773794,
+        0.9992844958042523
+      ],
+      "noninferiority_p_1_percent": 4.483332837662497e-66
+    },
+    "bald-pe-i386-dll-4096": {
+      "rounds": 3000,
+      "argv": {
+        "base": [
+          "/tmp/bald-dll-perf/base/bald-pe",
+          "--no-fork",
+          "--threads=1",
+          "-m",
+          "i386pe",
+          "-e",
+          "_entry",
+          "--subsystem",
+          "console",
+          "--disable-auto-import",
+          "--no-insert-timestamp",
+          "/tmp/bald-dll-perf/inputs/i386-root-4096.obj",
+          "/tmp/bald-dll-perf/inputs/i386-provider-4096.dll",
+          "-o",
+          "/tmp/bald-dll-perf/inputs/base/bald-pe-i386-dll-4096.exe"
+        ],
+        "cand": [
+          "/tmp/bald-dll-perf/cand/bald-pe",
+          "--no-fork",
+          "--threads=1",
+          "-m",
+          "i386pe",
+          "-e",
+          "_entry",
+          "--subsystem",
+          "console",
+          "--disable-auto-import",
+          "--no-insert-timestamp",
+          "/tmp/bald-dll-perf/inputs/i386-root-4096.obj",
+          "/tmp/bald-dll-perf/inputs/i386-provider-4096.dll",
+          "-o",
+          "/tmp/bald-dll-perf/inputs/cand/bald-pe-i386-dll-4096.exe"
+        ]
+      },
+      "instructions": {
+        "base": [
+          32172669,
+          32171953,
+          32172657
+        ],
+        "cand": [
+          32260679,
+          32260551,
+          32259784
+        ]
+      },
+      "reference": "/tmp/bald-dll-perf/inputs/i386-root-4096.reference.exe",
+      "output_sha256": "bb71aca98d514059cadd2d89cf8912f870581061004f4a2cb31a23c46f6078c9",
+      "instruction_delta_percent": 0.273194719354386,
+      "candidate_over_baseline_95ci": [
+        0.9979746162909121,
+        0.9975605793409034,
+        0.9983888250867211
+      ],
+      "noninferiority_p_1_percent": 0.0
+    }
+  },
+  "runtime_validation_sha256": "d34d7b74172ef27370040766859b37da9adb12335f6ce729ac414661b7271633",
+  "noninferiority": {
+    "cleared": [
+      "bald-x64-ordinary",
+      "bald-x64-dll-64",
+      "bald-x64-dll-4096",
+      "bald-pe-x64-ordinary",
+      "bald-pe-x64-dll-64",
+      "bald-pe-x64-dll-4096",
+      "bald-i386-ordinary",
+      "bald-i386-dll-64",
+      "bald-i386-dll-4096",
+      "bald-pe-i386-ordinary",
+      "bald-pe-i386-dll-64",
+      "bald-pe-i386-dll-4096"
+    ],
+    "inconclusive": []
+  }
+}

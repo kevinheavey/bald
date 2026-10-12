@@ -1,0 +1,211 @@
+{
+  "baseline_binary_sha256": "576d3e1b04acc734c6ee9619e3e81764f60a2d08d848e968be32204fb3e468f7",
+  "candidate_binary_sha256": {
+    "bald": "2329e3c8e6aaa142216da089b6ad80a03065900b1b7550656d9998629301b561",
+    "bald-pe": "089e3bfc7f30302ae1ebf33c5c376bbbe094fe5fb765ac5a1349ec71cc9a959d"
+  },
+  "cases": [
+    {
+      "target": "x86_64-w64-mingw32",
+      "case": "reordered",
+      "expected": 42,
+      "candidate_runs": [
+        {
+          "frontend": "bald",
+          "input": ".dll",
+          "exit": 42,
+          "image_sha256": "78fc1b4cc036aa7ec2a3590020f1d6b01de032048c7dd2aec67e33561c13bb95"
+        },
+        {
+          "frontend": "bald",
+          "input": ".lib",
+          "exit": 42,
+          "image_sha256": "c20c9fb756cc886bab5f25177064c8c4ace32805a3287046682cffa4dc8c3f78"
+        },
+        {
+          "frontend": "bald-pe",
+          "input": ".dll",
+          "exit": 42,
+          "image_sha256": "78fc1b4cc036aa7ec2a3590020f1d6b01de032048c7dd2aec67e33561c13bb95"
+        },
+        {
+          "frontend": "bald-pe",
+          "input": ".lib",
+          "exit": 42,
+          "image_sha256": "c20c9fb756cc886bab5f25177064c8c4ace32805a3287046682cffa4dc8c3f78"
+        }
+      ],
+      "baseline_link_exit": 1,
+      "baseline_link_stderr": "bald: error[malformed-input]: undefined symbol `a_func`\n"
+    },
+    {
+      "target": "x86_64-w64-mingw32",
+      "case": "forwarded",
+      "expected": 42,
+      "candidate_runs": [
+        {
+          "frontend": "bald",
+          "input": ".dll",
+          "exit": 42,
+          "image_sha256": "41aa7485bff728e4d338fdf6cdf0adfa89464a5dd401ff78e4d22ed4b07971bd"
+        },
+        {
+          "frontend": "bald",
+          "input": ".lib",
+          "exit": 42,
+          "image_sha256": "41aa7485bff728e4d338fdf6cdf0adfa89464a5dd401ff78e4d22ed4b07971bd"
+        },
+        {
+          "frontend": "bald-pe",
+          "input": ".dll",
+          "exit": 42,
+          "image_sha256": "41aa7485bff728e4d338fdf6cdf0adfa89464a5dd401ff78e4d22ed4b07971bd"
+        },
+        {
+          "frontend": "bald-pe",
+          "input": ".lib",
+          "exit": 42,
+          "image_sha256": "41aa7485bff728e4d338fdf6cdf0adfa89464a5dd401ff78e4d22ed4b07971bd"
+        }
+      ],
+      "baseline_link_exit": 1,
+      "baseline_link_stderr": "bald: error[malformed-input]: undefined symbol `forwarded`\n"
+    },
+    {
+      "target": "x86_64-w64-mingw32",
+      "case": "custom",
+      "expected": 42,
+      "candidate_runs": [
+        {
+          "frontend": "bald",
+          "input": ".dll",
+          "exit": 42,
+          "image_sha256": "4018626aca1672a0f48ded31af25fc9e8c5c5db28486b26c27994da15f34fc05"
+        },
+        {
+          "frontend": "bald",
+          "input": ".lib",
+          "exit": 42,
+          "image_sha256": "c317cf074e76bbaf3d65191b03f7bb3b5be73add32f93f22c732644e7af19d63"
+        },
+        {
+          "frontend": "bald-pe",
+          "input": ".dll",
+          "exit": 42,
+          "image_sha256": "4018626aca1672a0f48ded31af25fc9e8c5c5db28486b26c27994da15f34fc05"
+        },
+        {
+          "frontend": "bald-pe",
+          "input": ".lib",
+          "exit": 42,
+          "image_sha256": "c317cf074e76bbaf3d65191b03f7bb3b5be73add32f93f22c732644e7af19d63"
+        }
+      ],
+      "baseline_link_exit": 0,
+      "baseline_link_stderr": "",
+      "baseline_runtime_exit": 255,
+      "baseline_runtime_stderr": ""
+    },
+    {
+      "target": "i686-w64-mingw32",
+      "case": "reordered",
+      "expected": 42,
+      "candidate_runs": [
+        {
+          "frontend": "bald",
+          "input": ".dll",
+          "exit": 42,
+          "image_sha256": "019e9664625942175e2f8e1f54deac2413a22254e1bb4f43b05c7e60cd438af3"
+        },
+        {
+          "frontend": "bald",
+          "input": ".lib",
+          "exit": 42,
+          "image_sha256": "31d3281e86705c593d86aa316886865a2c423344ceef05ba91791874481d5993"
+        },
+        {
+          "frontend": "bald-pe",
+          "input": ".dll",
+          "exit": 42,
+          "image_sha256": "019e9664625942175e2f8e1f54deac2413a22254e1bb4f43b05c7e60cd438af3"
+        },
+        {
+          "frontend": "bald-pe",
+          "input": ".lib",
+          "exit": 42,
+          "image_sha256": "31d3281e86705c593d86aa316886865a2c423344ceef05ba91791874481d5993"
+        }
+      ],
+      "baseline_link_exit": 1,
+      "baseline_link_stderr": "bald: error[malformed-input]: undefined symbol `_a_func`\n"
+    },
+    {
+      "target": "i686-w64-mingw32",
+      "case": "forwarded",
+      "expected": 42,
+      "candidate_runs": [
+        {
+          "frontend": "bald",
+          "input": ".dll",
+          "exit": 42,
+          "image_sha256": "086f06afa563ce189069decec9d066aa9484e3b7133c4ece7e02d22e91bf574d"
+        },
+        {
+          "frontend": "bald",
+          "input": ".lib",
+          "exit": 42,
+          "image_sha256": "086f06afa563ce189069decec9d066aa9484e3b7133c4ece7e02d22e91bf574d"
+        },
+        {
+          "frontend": "bald-pe",
+          "input": ".dll",
+          "exit": 42,
+          "image_sha256": "086f06afa563ce189069decec9d066aa9484e3b7133c4ece7e02d22e91bf574d"
+        },
+        {
+          "frontend": "bald-pe",
+          "input": ".lib",
+          "exit": 42,
+          "image_sha256": "086f06afa563ce189069decec9d066aa9484e3b7133c4ece7e02d22e91bf574d"
+        }
+      ],
+      "baseline_link_exit": 1,
+      "baseline_link_stderr": "bald: error[malformed-input]: undefined symbol `_forwarded`\n"
+    },
+    {
+      "target": "i686-w64-mingw32",
+      "case": "custom",
+      "expected": 42,
+      "candidate_runs": [
+        {
+          "frontend": "bald",
+          "input": ".dll",
+          "exit": 42,
+          "image_sha256": "693a393e457df6af88c7d8a4635337acb428abecd23fbc37182e08a39cdaac06"
+        },
+        {
+          "frontend": "bald",
+          "input": ".lib",
+          "exit": 42,
+          "image_sha256": "71761f62c8439fec54b058598eabe00a89a54c1f9e077582cdc4f90f5af56de8"
+        },
+        {
+          "frontend": "bald-pe",
+          "input": ".dll",
+          "exit": 42,
+          "image_sha256": "693a393e457df6af88c7d8a4635337acb428abecd23fbc37182e08a39cdaac06"
+        },
+        {
+          "frontend": "bald-pe",
+          "input": ".lib",
+          "exit": 42,
+          "image_sha256": "71761f62c8439fec54b058598eabe00a89a54c1f9e077582cdc4f90f5af56de8"
+        }
+      ],
+      "baseline_link_exit": 0,
+      "baseline_link_stderr": "",
+      "baseline_runtime_exit": 255,
+      "baseline_runtime_stderr": ""
+    }
+  ]
+}
