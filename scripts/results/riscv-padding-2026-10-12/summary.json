@@ -1,0 +1,97 @@
+{
+  "baseline_commit": "a23c1f66ffa49e8f145d619e9d2dc8d6a6a647ba",
+  "defect": "RISC-V ALIGN interpreted unchecked padding addends and ranges; malformed runs could panic, exceed section storage or create overlapping deletions in RV32/RV64 links.",
+  "fix": "Bound whole padding runs before rounding their alignment; refuse insufficient or overlapping padding; validate deletion ranges while building prefix sums. Reuse validated section plans in the writer and keep arithmetic off the disabled-relaxation route.",
+  "scope": "RISC-V relaxation and its shared deletion constructor. No linker-script support changes. Existing --no-relax handling of uninterpreted ALIGN padding is preserved.",
+  "build_command": "CARGO_TARGET_DIR=/tmp/bald-audit-target RUSTFLAGS=-Clink-arg=-Wl,-z,pack-relative-relocs cargo build --offline --release --locked -p bald (same target cache and recipe)",
+  "compiler": "rustc 1.99.0 (b940084d7 2026-09-28)\nbinary: rustc\ncommit-hash: b940084d7eb6a299eb4bfeb8e34901bc051e7ac4\ncommit-date: 2026-09-28\nhost: x86_64-unknown-linux-gnu\nrelease: 1.99.0\nLLVM version: 23.1.1",
+  "binary_sha256": {
+    "base": {
+      "bald": "eabf6f39a8fb7a6c8957f89c9bcec598299b6398f3f865b2969a95f3f5eb05e2",
+      "bald-dynamic": "66576bdff524f9a3539354a06e90f26df51c9f8f75cb742162d147435805fec1"
+    },
+    "cand": {
+      "bald": "d5c077d87bb7c3c81ea1ac6036ef20c304707e2da369b6e6cf3c65f939647262",
+      "bald-dynamic": "1b8760856fc2aa8546cac29c5a479e37f7a589905b5ad735a75ff909c48f278b"
+    }
+  },
+  "shipping_source_sha256": {
+    "crates/bald-layout-placement/src/lib.rs": "3b2ac58bf00ef405a30bed94a1cb5473774296bb1eb5f72530ff9e680f94f18a",
+    "crates/bald-layout-placement/src/legacy.rs": "159229ec574371a4c0ef04ae1ba58e4c2099703f7d1bcb50e6c9ecf2292ebdab",
+    "crates/bald-layout-relax/src/lib.rs": "b33fe5b68b23ce5e7594af87fc15bc865c0f9cdf9695323684e910cd61f504ed",
+    "crates/bald-riscv-encoding/src/lib.rs": "632b77e45f4a53469dbd503c4e7b5acbbafc6b450e46f1467f9e598b23e91778",
+    "crates/bald-output-apply-riscv64/src/lib.rs": "0a2b484124471891fe722e6856aa0d075f7049b1a9bfc8a3aa263d1e97b8514f"
+  },
+  "validation": {
+    "integration_tests_passed": 50,
+    "unit_tests_passed": 14,
+    "doc_tests_passed": 1,
+    "malformed_release_links_rejected": 32,
+    "valid_release_pairs_byte_identical": 192,
+    "qemu_release_executions": 384,
+    "debug_section_direct_and_partial_cases": 4,
+    "checks": [
+      "changed crates and root all-target Clippy with warnings denied",
+      "formatting",
+      "crate-size: 617 first-party crates",
+      "wildcard imports",
+      "patch whitespace"
+    ],
+    "limit": "Focused checks; the full workspace test suite and optional-prerequisite skip census were not rerun."
+  },
+  "performance": {
+    "workloads": 10,
+    "pairs_per_workload": 3000,
+    "gate": "1% native latency noninferiority with Holm correction at suite alpha 0.025",
+    "gate_result": {
+      "cleared": [
+        "riscv32-tiny",
+        "riscv32-calls",
+        "riscv32-padding",
+        "riscv32-mixed",
+        "riscv32-padding-norelax",
+        "riscv64-tiny",
+        "riscv64-calls",
+        "riscv64-padding",
+        "riscv64-mixed",
+        "riscv64-padding-norelax"
+      ],
+      "inconclusive": []
+    },
+    "largest_point_slowdown_percent": 0.5897046462320255,
+    "standard_instruction_gate": "All seven workloads passed the +1.5% budget; largest increase +0.08%.",
+    "synthetic_instruction_limit": "RV64 padding-only adds 1.543% instructions; its native latency clears the 1% gate. Instruction counts and native time measure different costs. Other synthetic cells are below +1.5%.",
+    "scope": "Warm inputs, fresh output links, one worker, cache disabled, no fork; native host latency, QEMU runtime validation; not a universal no-overhead claim.",
+    "rejected_trials": "Initial and intermediate versions added overhead. Retained rejected reports are not evidence for the final version. No timing samples were pooled across versions."
+  },
+  "reproduce": [
+    "Build the baseline and patched candidate with the recorded recipe into separate equal-length base/cand directories, including bald-dynamic.",
+    "Run check-regressions.py BASE/bald CAND/bald --work-dir DIR --output JSON.",
+    "Run measure.py BASE CAND --work-dir DIR --output JSON --phase profile --cpu 0.",
+    "Run measure.py BASE CAND --work-dir DIR --output JSON --phase timing --rounds 3000 --cpu 0.",
+    "Run BALD_GATE_CANDIDATE=CAND/bald scripts/perf-gate.sh BASE/bald with the repository machine-local corpus."
+  ],
+  "abi_reference": "https://riscv-non-isa.github.io/riscv-elf-psabi-doc/",
+  "artifact_sha256": {
+    "baseline-build.log.gz": "838016fdc839df557024dd60fd3e0c27b6fda5ac1bde838b8b332920920b26e4",
+    "candidate-build-5.log.gz": "3e5b577b9e823c9dba7550181d7f2f9e1d31c0128f5f3f1e0e5e9d74ad19da5f",
+    "check-regressions.py": "e5bd64da1a017949b33e1ae88e7228a424f96f68c3c7be81524fe418daa20dab",
+    "clippy-5.log.gz": "28d279b6526a9a935db0f47097d7efd0d34fdedb78826e583fafdbe971c33107",
+    "debug-padding-clippy.log.gz": "6f26b29cb92d6b9dc0de44d9838d63179fb4932adbc8fa565845fbbd0a0ceeb0",
+    "debug-padding-test.log.gz": "d7f88dc4c89d7f1731224f4d53d1b5a897a04cd790d44ebf955e834a7e90b5c7",
+    "fixtures-and-profiles.tar.gz": "1dc408850b436f2227edf10c827dacc7035e3ac4aa61972ce7045117b72d59ab",
+    "measure.py": "570d119ea09358b64ae1372092393e522b596cf9f4cbbbc040b34990141b7fc8",
+    "measurements.json.gz": "d8a50741e689d44ab9ef896581d703e384d97385fb5614b00d577c0cea942d9b",
+    "profiles-5.log.gz": "8c962fe7f1947c8ba6d568f76a5847e50e4b342013746deda5786fdc2fa0963f",
+    "regressions-5.log.gz": "b5fb1695222a98158a118c8e9c48d4faa84e02ad1b2431593da709e99b725ea1",
+    "regressions.json.gz": "ff00a09bb0198cb19f34767ec21c73eef6993fe500ecf9170a3d29a184756437",
+    "rejected-initial-profile.json.gz": "4238c7c948fb9a62debce456692f85a70675f4bf73adaabb60b0a061c829f18d",
+    "rejected-trial-3.json.gz": "837ad1bf0d81b22472b654eac074fd8479a975b36c2e729c07ff8330ab389eb0",
+    "rejected-trial-4.json.gz": "ccab07efe0788fb86a5465c7ec6cff4afe143bf7f21bddef474791221dc5b234",
+    "riscv-tests-5.log.gz": "701e04ccaff6eb54074d5aae2b1e5b106df6cd2a791af8a86cf2279293f048cd",
+    "source.patch.gz": "8252fd69588de2426f2738250d0f4db60979e91e804c42126c9a0f6bd354183a",
+    "standard-gate.log.gz": "811f91a84f401017ea09a9670df01983f7a65a61f7a0e75759ed199c5c3ff7b2",
+    "timings-5.log.gz": "12ba06592f028cd66a909f60e51c24229380fba6639a30ddc6768c09a21bfdec",
+    "unit-tests-5.log.gz": "06b26c9256d3b7c9f2c374ff19e4a8900cc39d3f03cbf3bc0878931d064f6504"
+  }
+}
