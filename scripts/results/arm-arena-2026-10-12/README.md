@@ -57,3 +57,14 @@ It will run regardless of the 24-case target verdict. Its one incumbent
 comparison will be combined with all 48 qualification comparisons using Holm
 at alpha 0.05 (49 comparisons), preserving all samples from both runs.
 No compiler or profiler may overlap either timed run. No interim stopping.
+
+The census is the existing full command-input size estimate: `-l` inputs and
+failed direct-file stats retain the estimator's nominal library size. It is
+not the resolved unique input footprint; the identity sidecar records that
+separately. The gated route reuses this existing routing metric.
+
+The 512-input gate is **rejected**: the completed joint analysis establishes
+Clang release reuse/no-fork and reuse/fork regressions (about 2.9% and 3.6%
+more time). LibreOffice gains hold, but they do not justify those losses.
+The full reports, source, confirmation and comparison proofs are retained in
+[gate512](gate512/README.md). The analysis explicitly reports both losses.
