@@ -1,0 +1,666 @@
+{
+  "binary_sha256": {
+    "base": {
+      "bald": "5822fa55c5e2439abd447282d72a1aeb8fa40e770fbac281c24b9586dd20733e",
+      "bald-dynamic": "bbb09f3fc24e2a165f1581a8b2201c491a229e1ae51b63264ffaa7b776fd7d52"
+    },
+    "cand": {
+      "bald": "2a54c204b1b461409effcb383cca72a0bcf266b9213018e828f7bd75f5ea9334",
+      "bald-dynamic": "4ebece86ee1d76df26f76d2bdb78a01519d75066376fc5286557ffe1c9e33d90"
+    }
+  },
+  "build_recipe": "CARGO_NET_OFFLINE=true scripts/build-release.sh -p bald -p bald-wasm (same target cache and recipe)",
+  "cpu_affinity": [
+    0
+  ],
+  "rounds": 3000,
+  "margin_percent": 1,
+  "suite_alpha": 0.025,
+  "follow_up": "Fresh fixed 4000 pairs with suite alpha .025 for inconclusive cells; no pooling or early stopping.",
+  "scope": "Warm inputs, fresh output links, one worker, cache disabled, no fork; native host latency, QEMU runtime validation; not a universal no-overhead claim.",
+  "cases": {
+    "riscv32-tiny": {
+      "argv": {
+        "base": [
+          "/tmp/bald-riscv-align/base/bald",
+          "--no-fork",
+          "--threads=1",
+          "-static",
+          "-e",
+          "_start",
+          "/tmp/bald-riscv-align/perf/riscv32-tiny.o",
+          "-o",
+          "/tmp/bald-riscv-align/perf/base/riscv32-tiny.elf"
+        ],
+        "cand": [
+          "/tmp/bald-riscv-align/cand/bald",
+          "--no-fork",
+          "--threads=1",
+          "-static",
+          "-e",
+          "_start",
+          "/tmp/bald-riscv-align/perf/riscv32-tiny.o",
+          "-o",
+          "/tmp/bald-riscv-align/perf/cand/riscv32-tiny.elf"
+        ]
+      },
+      "output": {
+        "base": "/tmp/bald-riscv-align/perf/base/riscv32-tiny.elf",
+        "cand": "/tmp/bald-riscv-align/perf/cand/riscv32-tiny.elf"
+      },
+      "instructions": {
+        "base": [
+          814744,
+          814744,
+          814744
+        ],
+        "cand": [
+          814744,
+          814744,
+          814744
+        ]
+      },
+      "output_sha256": "12e2b53a5f198da240f69a4fa03c19392b5ccd8e9e156974433a74b75c95ae94",
+      "instruction_delta_percent": 0.0,
+      "candidate_over_baseline_95ci": [
+        1.000166654104396,
+        0.9992442204703533,
+        1.0010899392658148
+      ],
+      "noninferiority_p_1_percent": 4.249537095216378e-90
+    },
+    "riscv32-branch": {
+      "argv": {
+        "base": [
+          "/tmp/bald-riscv-align/base/bald",
+          "--no-fork",
+          "--threads=1",
+          "-static",
+          "-e",
+          "_start",
+          "/tmp/bald-riscv-align/perf/riscv32-branch.o",
+          "-o",
+          "/tmp/bald-riscv-align/perf/base/riscv32-branch.elf"
+        ],
+        "cand": [
+          "/tmp/bald-riscv-align/cand/bald",
+          "--no-fork",
+          "--threads=1",
+          "-static",
+          "-e",
+          "_start",
+          "/tmp/bald-riscv-align/perf/riscv32-branch.o",
+          "-o",
+          "/tmp/bald-riscv-align/perf/cand/riscv32-branch.elf"
+        ]
+      },
+      "output": {
+        "base": "/tmp/bald-riscv-align/perf/base/riscv32-branch.elf",
+        "cand": "/tmp/bald-riscv-align/perf/cand/riscv32-branch.elf"
+      },
+      "instructions": {
+        "base": [
+          14883137,
+          14883137,
+          14883137
+        ],
+        "cand": [
+          14883137,
+          14883137,
+          14883137
+        ]
+      },
+      "output_sha256": "ae800241a2d28bc15ed362a0264006d3843b73498bfb047c8d66e05181519e11",
+      "instruction_delta_percent": 0.0,
+      "candidate_over_baseline_95ci": [
+        0.9991858860227711,
+        0.9985263331942662,
+        0.9998458745032154
+      ],
+      "noninferiority_p_1_percent": 1.659645741352439e-193
+    },
+    "riscv32-jal": {
+      "argv": {
+        "base": [
+          "/tmp/bald-riscv-align/base/bald",
+          "--no-fork",
+          "--threads=1",
+          "-static",
+          "-e",
+          "_start",
+          "/tmp/bald-riscv-align/perf/riscv32-jal.o",
+          "-o",
+          "/tmp/bald-riscv-align/perf/base/riscv32-jal.elf"
+        ],
+        "cand": [
+          "/tmp/bald-riscv-align/cand/bald",
+          "--no-fork",
+          "--threads=1",
+          "-static",
+          "-e",
+          "_start",
+          "/tmp/bald-riscv-align/perf/riscv32-jal.o",
+          "-o",
+          "/tmp/bald-riscv-align/perf/cand/riscv32-jal.elf"
+        ]
+      },
+      "output": {
+        "base": "/tmp/bald-riscv-align/perf/base/riscv32-jal.elf",
+        "cand": "/tmp/bald-riscv-align/perf/cand/riscv32-jal.elf"
+      },
+      "instructions": {
+        "base": [
+          14850103,
+          14850103,
+          14850103
+        ],
+        "cand": [
+          14850103,
+          14850103,
+          14850103
+        ]
+      },
+      "output_sha256": "9c2f3faff0665e6efa9c0bd8938845c9ed317ec679cf3261df710bf80ed72304",
+      "instruction_delta_percent": 0.0,
+      "candidate_over_baseline_95ci": [
+        1.000222098173662,
+        0.999555047913625,
+        1.0008895935878208
+      ],
+      "noninferiority_p_1_percent": 1.6244189367120739e-159
+    },
+    "riscv32-cb": {
+      "argv": {
+        "base": [
+          "/tmp/bald-riscv-align/base/bald",
+          "--no-fork",
+          "--threads=1",
+          "-static",
+          "-e",
+          "_start",
+          "/tmp/bald-riscv-align/perf/riscv32-cb.o",
+          "-o",
+          "/tmp/bald-riscv-align/perf/base/riscv32-cb.elf"
+        ],
+        "cand": [
+          "/tmp/bald-riscv-align/cand/bald",
+          "--no-fork",
+          "--threads=1",
+          "-static",
+          "-e",
+          "_start",
+          "/tmp/bald-riscv-align/perf/riscv32-cb.o",
+          "-o",
+          "/tmp/bald-riscv-align/perf/cand/riscv32-cb.elf"
+        ]
+      },
+      "output": {
+        "base": "/tmp/bald-riscv-align/perf/base/riscv32-cb.elf",
+        "cand": "/tmp/bald-riscv-align/perf/cand/riscv32-cb.elf"
+      },
+      "instructions": {
+        "base": [
+          14227234,
+          14227234,
+          14227234
+        ],
+        "cand": [
+          14227234,
+          14227234,
+          14227234
+        ]
+      },
+      "output_sha256": "ed70c48a11fb69e6e69953bdad1b320d38d0a9e04da89c896d0e3548b3f7ad30",
+      "instruction_delta_percent": 0.0,
+      "candidate_over_baseline_95ci": [
+        0.99980295883202,
+        0.9991025964220522,
+        1.0005038121900716
+      ],
+      "noninferiority_p_1_percent": 1.4178243051764072e-157
+    },
+    "riscv32-cj": {
+      "argv": {
+        "base": [
+          "/tmp/bald-riscv-align/base/bald",
+          "--no-fork",
+          "--threads=1",
+          "-static",
+          "-e",
+          "_start",
+          "/tmp/bald-riscv-align/perf/riscv32-cj.o",
+          "-o",
+          "/tmp/bald-riscv-align/perf/base/riscv32-cj.elf"
+        ],
+        "cand": [
+          "/tmp/bald-riscv-align/cand/bald",
+          "--no-fork",
+          "--threads=1",
+          "-static",
+          "-e",
+          "_start",
+          "/tmp/bald-riscv-align/perf/riscv32-cj.o",
+          "-o",
+          "/tmp/bald-riscv-align/perf/cand/riscv32-cj.elf"
+        ]
+      },
+      "output": {
+        "base": "/tmp/bald-riscv-align/perf/base/riscv32-cj.elf",
+        "cand": "/tmp/bald-riscv-align/perf/cand/riscv32-cj.elf"
+      },
+      "instructions": {
+        "base": [
+          14489378,
+          14489432,
+          14489432
+        ],
+        "cand": [
+          14489378,
+          14489378,
+          14489432
+        ]
+      },
+      "output_sha256": "1dea5facd517414db6a89416b5872e7498cf6b7a09f7365408b9671c368cb2ed",
+      "instruction_delta_percent": -0.0003726854165164717,
+      "candidate_over_baseline_95ci": [
+        0.9994437025173627,
+        0.9988184391516702,
+        1.0000693572998143
+      ],
+      "noninferiority_p_1_percent": 1.828101433071867e-203
+    },
+    "riscv32-calls": {
+      "argv": {
+        "base": [
+          "/tmp/bald-riscv-align/base/bald",
+          "--no-fork",
+          "--threads=1",
+          "-static",
+          "-e",
+          "_start",
+          "/tmp/bald-riscv-align/perf/riscv32-calls.o",
+          "-o",
+          "/tmp/bald-riscv-align/perf/base/riscv32-calls.elf"
+        ],
+        "cand": [
+          "/tmp/bald-riscv-align/cand/bald",
+          "--no-fork",
+          "--threads=1",
+          "-static",
+          "-e",
+          "_start",
+          "/tmp/bald-riscv-align/perf/riscv32-calls.o",
+          "-o",
+          "/tmp/bald-riscv-align/perf/cand/riscv32-calls.elf"
+        ]
+      },
+      "output": {
+        "base": "/tmp/bald-riscv-align/perf/base/riscv32-calls.elf",
+        "cand": "/tmp/bald-riscv-align/perf/cand/riscv32-calls.elf"
+      },
+      "instructions": {
+        "base": [
+          14067130,
+          14067130,
+          14067129
+        ],
+        "cand": [
+          14067130,
+          14067130,
+          14067130
+        ]
+      },
+      "output_sha256": "d1e75deb5233bdaa250e90321d99b71e7f6be2f102c7e93a988262db1fad11ff",
+      "instruction_delta_percent": 0.0,
+      "candidate_over_baseline_95ci": [
+        0.9975054274747854,
+        0.9968827986354795,
+        0.9981284451929768
+      ],
+      "noninferiority_p_1_percent": 8.388740713270695e-271
+    },
+    "riscv64-tiny": {
+      "argv": {
+        "base": [
+          "/tmp/bald-riscv-align/base/bald",
+          "--no-fork",
+          "--threads=1",
+          "-static",
+          "-e",
+          "_start",
+          "/tmp/bald-riscv-align/perf/riscv64-tiny.o",
+          "-o",
+          "/tmp/bald-riscv-align/perf/base/riscv64-tiny.elf"
+        ],
+        "cand": [
+          "/tmp/bald-riscv-align/cand/bald",
+          "--no-fork",
+          "--threads=1",
+          "-static",
+          "-e",
+          "_start",
+          "/tmp/bald-riscv-align/perf/riscv64-tiny.o",
+          "-o",
+          "/tmp/bald-riscv-align/perf/cand/riscv64-tiny.elf"
+        ]
+      },
+      "output": {
+        "base": "/tmp/bald-riscv-align/perf/base/riscv64-tiny.elf",
+        "cand": "/tmp/bald-riscv-align/perf/cand/riscv64-tiny.elf"
+      },
+      "instructions": {
+        "base": [
+          810842,
+          810842,
+          810842
+        ],
+        "cand": [
+          810842,
+          810842,
+          810842
+        ]
+      },
+      "output_sha256": "7ed5eaf140bc5d02a7308cd722ab53db2af32dafea1cec3c6ba5cc0aacdf4b70",
+      "instruction_delta_percent": 0.0,
+      "candidate_over_baseline_95ci": [
+        0.9923198580888946,
+        0.9911277703801801,
+        0.9935133795916644
+      ],
+      "noninferiority_p_1_percent": 1.286285226832374e-161
+    },
+    "riscv64-branch": {
+      "argv": {
+        "base": [
+          "/tmp/bald-riscv-align/base/bald",
+          "--no-fork",
+          "--threads=1",
+          "-static",
+          "-e",
+          "_start",
+          "/tmp/bald-riscv-align/perf/riscv64-branch.o",
+          "-o",
+          "/tmp/bald-riscv-align/perf/base/riscv64-branch.elf"
+        ],
+        "cand": [
+          "/tmp/bald-riscv-align/cand/bald",
+          "--no-fork",
+          "--threads=1",
+          "-static",
+          "-e",
+          "_start",
+          "/tmp/bald-riscv-align/perf/riscv64-branch.o",
+          "-o",
+          "/tmp/bald-riscv-align/perf/cand/riscv64-branch.elf"
+        ]
+      },
+      "output": {
+        "base": "/tmp/bald-riscv-align/perf/base/riscv64-branch.elf",
+        "cand": "/tmp/bald-riscv-align/perf/cand/riscv64-branch.elf"
+      },
+      "instructions": {
+        "base": [
+          13699332,
+          13699332,
+          13699332
+        ],
+        "cand": [
+          13699332,
+          13699332,
+          13699332
+        ]
+      },
+      "output_sha256": "22cfc1f0648865787c121adcc7ba7f1b251030d6b12fd7111ef70df0d2342d09",
+      "instruction_delta_percent": 0.0,
+      "candidate_over_baseline_95ci": [
+        0.9968608773613964,
+        0.9961789478835531,
+        0.9975432736507635
+      ],
+      "noninferiority_p_1_percent": 3.0745184856182964e-253
+    },
+    "riscv64-jal": {
+      "argv": {
+        "base": [
+          "/tmp/bald-riscv-align/base/bald",
+          "--no-fork",
+          "--threads=1",
+          "-static",
+          "-e",
+          "_start",
+          "/tmp/bald-riscv-align/perf/riscv64-jal.o",
+          "-o",
+          "/tmp/bald-riscv-align/perf/base/riscv64-jal.elf"
+        ],
+        "cand": [
+          "/tmp/bald-riscv-align/cand/bald",
+          "--no-fork",
+          "--threads=1",
+          "-static",
+          "-e",
+          "_start",
+          "/tmp/bald-riscv-align/perf/riscv64-jal.o",
+          "-o",
+          "/tmp/bald-riscv-align/perf/cand/riscv64-jal.elf"
+        ]
+      },
+      "output": {
+        "base": "/tmp/bald-riscv-align/perf/base/riscv64-jal.elf",
+        "cand": "/tmp/bald-riscv-align/perf/cand/riscv64-jal.elf"
+      },
+      "instructions": {
+        "base": [
+          13666321,
+          13666321,
+          13666321
+        ],
+        "cand": [
+          13666321,
+          13666321,
+          13666321
+        ]
+      },
+      "output_sha256": "48f8e5dcc98fc8ec40bc4a3cd8ce55dce02e2a0bbcef4b07e5489dde0c281f35",
+      "instruction_delta_percent": 0.0,
+      "candidate_over_baseline_95ci": [
+        0.9964493390455333,
+        0.9957697326532412,
+        0.9971294092647861
+      ],
+      "noninferiority_p_1_percent": 9.572714990008517e-268
+    },
+    "riscv64-cb": {
+      "argv": {
+        "base": [
+          "/tmp/bald-riscv-align/base/bald",
+          "--no-fork",
+          "--threads=1",
+          "-static",
+          "-e",
+          "_start",
+          "/tmp/bald-riscv-align/perf/riscv64-cb.o",
+          "-o",
+          "/tmp/bald-riscv-align/perf/base/riscv64-cb.elf"
+        ],
+        "cand": [
+          "/tmp/bald-riscv-align/cand/bald",
+          "--no-fork",
+          "--threads=1",
+          "-static",
+          "-e",
+          "_start",
+          "/tmp/bald-riscv-align/perf/riscv64-cb.o",
+          "-o",
+          "/tmp/bald-riscv-align/perf/cand/riscv64-cb.elf"
+        ]
+      },
+      "output": {
+        "base": "/tmp/bald-riscv-align/perf/base/riscv64-cb.elf",
+        "cand": "/tmp/bald-riscv-align/perf/cand/riscv64-cb.elf"
+      },
+      "instructions": {
+        "base": [
+          13108988,
+          13108988,
+          13108988
+        ],
+        "cand": [
+          13108988,
+          13108988,
+          13108988
+        ]
+      },
+      "output_sha256": "2df50faf3f2ca2f09144abed46be36c7abc2146cdfbd209c9a1d61e727eeca2f",
+      "instruction_delta_percent": 0.0,
+      "candidate_over_baseline_95ci": [
+        0.9990238338101762,
+        0.9983626141618648,
+        0.9996854913869688
+      ],
+      "noninferiority_p_1_percent": 1.3128577488710444e-197
+    },
+    "riscv64-cj": {
+      "argv": {
+        "base": [
+          "/tmp/bald-riscv-align/base/bald",
+          "--no-fork",
+          "--threads=1",
+          "-static",
+          "-e",
+          "_start",
+          "/tmp/bald-riscv-align/perf/riscv64-cj.o",
+          "-o",
+          "/tmp/bald-riscv-align/perf/base/riscv64-cj.elf"
+        ],
+        "cand": [
+          "/tmp/bald-riscv-align/cand/bald",
+          "--no-fork",
+          "--threads=1",
+          "-static",
+          "-e",
+          "_start",
+          "/tmp/bald-riscv-align/perf/riscv64-cj.o",
+          "-o",
+          "/tmp/bald-riscv-align/perf/cand/riscv64-cj.elf"
+        ]
+      },
+      "output": {
+        "base": "/tmp/bald-riscv-align/perf/base/riscv64-cj.elf",
+        "cand": "/tmp/bald-riscv-align/perf/cand/riscv64-cj.elf"
+      },
+      "instructions": {
+        "base": [
+          13371132,
+          13371132,
+          13371132
+        ],
+        "cand": [
+          13371132,
+          13371132,
+          13371132
+        ]
+      },
+      "output_sha256": "db80d23d8354112d000a5435597148a6e6e8e74b8eebd6a8f4538e43caceab39",
+      "instruction_delta_percent": 0.0,
+      "candidate_over_baseline_95ci": [
+        0.9991589814991017,
+        0.9984924027269313,
+        0.9998260052694095
+      ],
+      "noninferiority_p_1_percent": 7.884918567781988e-191
+    },
+    "riscv64-calls": {
+      "argv": {
+        "base": [
+          "/tmp/bald-riscv-align/base/bald",
+          "--no-fork",
+          "--threads=1",
+          "-static",
+          "-e",
+          "_start",
+          "/tmp/bald-riscv-align/perf/riscv64-calls.o",
+          "-o",
+          "/tmp/bald-riscv-align/perf/base/riscv64-calls.elf"
+        ],
+        "cand": [
+          "/tmp/bald-riscv-align/cand/bald",
+          "--no-fork",
+          "--threads=1",
+          "-static",
+          "-e",
+          "_start",
+          "/tmp/bald-riscv-align/perf/riscv64-calls.o",
+          "-o",
+          "/tmp/bald-riscv-align/perf/cand/riscv64-calls.elf"
+        ]
+      },
+      "output": {
+        "base": "/tmp/bald-riscv-align/perf/base/riscv64-calls.elf",
+        "cand": "/tmp/bald-riscv-align/perf/cand/riscv64-calls.elf"
+      },
+      "instructions": {
+        "base": [
+          13211151,
+          13211151,
+          13211150
+        ],
+        "cand": [
+          13211151,
+          13211150,
+          13211150
+        ]
+      },
+      "output_sha256": "3d01aaea2ddee2bdea0b11354b79f277be8ed59f555c729ae5cd04bf41466f97",
+      "instruction_delta_percent": -7.56936318069279e-06,
+      "candidate_over_baseline_95ci": [
+        0.9988417139412213,
+        0.9982186905787094,
+        0.9994651261545071
+      ],
+      "noninferiority_p_1_percent": 1.0993849421723007e-224
+    }
+  },
+  "input_sha256": {
+    "riscv64-branch.o": "aad6cd87e69b92b98b2d29ce511cfa8f6f58b93f17fea929fa3876d5afd14c73",
+    "riscv32-branch.o": "2923a41e78aab4cae5fe4adad6aff91669a0efdbc24dd7514a1295f38dfa619a",
+    "riscv64-tiny.o": "2927b40b71f380e7d6f4c5d3606ac12ec51eaa73f1f7dbc00e91d681b1a46bdb",
+    "riscv32-tiny.o": "b969157e84e27936770a24f8f9176227eed821ca640e132507f9b1bad676534b",
+    "riscv64-cb.o": "261e372bd15dff29aeaf0c704c90327da271cc16fe307f7652d94a63802f6842",
+    "riscv32-calls.o": "f6164f78a8f3290375cf627e6e56d0ae25b088d099f9055b93497bcd7f68691f",
+    "riscv32-cj.o": "85cc561cfd4ca30817bd80c653bca9723281046ea2f46d9496850d24c7de00d9",
+    "riscv32-jal.o": "6cec1a77b00b22f64b4354299c16390098bc68b630d7accc68d6a449837b78cb",
+    "riscv64-jal.o": "5a1e9e9acfb4c24226705302c4ee2b769b4d9944de7fcca70c4fbb7d54b368be",
+    "riscv64-calls.o": "e2c0884488759849b70b1b33f487718e6d59b4b47d369c2dcd45e399de9a10b4",
+    "riscv64-cj.o": "63321be32bf5c45c2dd97303d1244c2903bd5d60c12f9780809c36f80e32e183",
+    "riscv32-cb.o": "0fc559d9f0ac6b444ac1d4450161113429ec8b435593feb6de646244754b05c7"
+  },
+  "load_start": [
+    3.10595703125,
+    4.17529296875,
+    2.50439453125
+  ],
+  "noninferiority": {
+    "cleared": [
+      "riscv32-tiny",
+      "riscv32-branch",
+      "riscv32-jal",
+      "riscv32-cb",
+      "riscv32-cj",
+      "riscv32-calls",
+      "riscv64-tiny",
+      "riscv64-branch",
+      "riscv64-jal",
+      "riscv64-cb",
+      "riscv64-cj",
+      "riscv64-calls"
+    ],
+    "inconclusive": []
+  },
+  "load_end": [
+    1.7294921875,
+    2.99365234375,
+    2.35009765625
+  ],
+  "baseline_revision": "6ddb12cc6582335766f7e91fbc58d9231aa87e16",
+  "candidate_revision": "75cff19316e1226d2725519adc806eb81b6b84aa"
+}

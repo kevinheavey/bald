@@ -1,0 +1,37 @@
+{
+  "control": "../arm-lo-2026-10-12/source.json",
+  "qualified_patch": "prefetch.patch",
+  "qualified_source_sha256": "bbfeba034f5597e491c06d8b7bebae1bd8897bdd622178522ebfb97bfe587fb7",
+  "production_source_sha256": "a73bd140bd0f59839886ed252919607e79f451b5fdacda8c7dd2930ab7495a6a",
+  "source_delta": "Production source adds only a cfg(test) boundary smoke test after all runtime functions. Runtime source prefix matches the qualified prototype byte-for-byte.",
+  "screen_binaries": {
+    "base": {
+      "path": "/home/user/bald-lo-evidence/bald-fresh-final",
+      "sha256": "9b651e08c211e6817a8a45b555f938667d52143c05a50643437c7a124e2f3ae3"
+    },
+    "candidate": {
+      "path": "/home/user/bald-prefetch-evidence/bald-prefetch",
+      "sha256": "c2bb4de5ee129329ff6b59607dca968156338d736de65401fcb2b0a8f10089b2"
+    }
+  },
+  "qualification_binaries": {
+    "bald": {
+      "path": "/home/user/bald-prefetch-evidence/bald-prefetch",
+      "sha256": "c2bb4de5ee129329ff6b59607dca968156338d736de65401fcb2b0a8f10089b2"
+    },
+    "control": {
+      "path": "/home/user/bald-lo-evidence/bald-fresh-final",
+      "sha256": "9b651e08c211e6817a8a45b555f938667d52143c05a50643437c7a124e2f3ae3"
+    },
+    "mold": {
+      "path": "/home/user/reference/mold/target/release/mold",
+      "sha256": "9916e999039506346e1c9d50d01c96dbd5927678f83c94714bb2caf023b4b989"
+    }
+  },
+  "forced_native_binaries": {
+    "/home/user/bald-prefetch-evidence/bald-prefetch": "c2bb4de5ee129329ff6b59607dca968156338d736de65401fcb2b0a8f10089b2",
+    "/home/user/bald-prefetch-evidence/bald-final-forced": "8af35747053130348b89b805bc217465abf23d75e06206a22c76ab75d9d0ef9a"
+  },
+  "integration_base": "c75e8c1da",
+  "integration_note": "Rebased onto c75e8c1da, retaining concurrent plugin, PE DLL and Mach-O loader/cache fixes. The prefetch helper source hash still matches native qualification verification. Five affected tests, helper/runtime Clippy and both workspace guards passed again after integration. Qualification remains the isolated archived fresh-route control plus the prefetch patch."
+}

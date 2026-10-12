@@ -1,0 +1,19 @@
+--- a/crates/bald-arena-core/src/lib.rs
++++ b/crates/bald-arena-core/src/lib.rs
+@@ -320,7 +320,15 @@
+         // Off a pool there is no index, so this never starts the global pool.
+         let wide =
+             rayon::current_thread_index().is_some() && rayon::current_num_threads() >= WIDE_WORKERS;
+-        if wide { 16 << 20 } else { 2 << 20 }
++        if wide {
++            if cfg!(all(target_os = "linux", target_arch = "aarch64")) {
++                4 << 20
++            } else {
++                16 << 20
++            }
++        } else {
++            2 << 20
++        }
+     }
+     pub const fn new() -> Self {
+         let dangling = std::ptr::dangling_mut::<u64>().cast::<u8>();

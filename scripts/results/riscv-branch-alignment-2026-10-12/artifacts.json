@@ -1,0 +1,42 @@
+{
+  "README.md": {
+    "bytes": 6600,
+    "sha256": "0838b41945e56d3616e68742a648047fd0c93d2fed903d2f78eaa732ff3e2cfb"
+  },
+  "build-identity.json": {
+    "bytes": 682,
+    "sha256": "427fd43b146976d6bb79dfaa08bab5f6c0a6dbf5b9d440a87f8bd35105110216"
+  },
+  "check-regressions.py": {
+    "bytes": 6761,
+    "sha256": "e8ebe994aa8bc7ce7a2e477d5235c76c259e701f64fe81ecd05dffec149a892e"
+  },
+  "inputs-and-profiles.tar.gz": {
+    "bytes": 8179862,
+    "sha256": "b7136e77d47aea418d5fcaf0881f8866769e541c090abfda7d52cbb7e8be081c"
+  },
+  "measure.py": {
+    "bytes": 6581,
+    "sha256": "7a01b3cab33185532fefe954eb4103f6159f3ed16cb03f4df981577f6ea65e24"
+  },
+  "measurements.json": {
+    "bytes": 19039,
+    "sha256": "5e574602f7bd16da9c8d2c390423a2b2eff352f38a17554a78c9eee22b0d69a9"
+  },
+  "measurements.raw.json.gz": {
+    "bytes": 258034,
+    "sha256": "6349b6c9d4625837dc4c1d12816db2354dcde2f4ca5976dce13f87eb3e974bf9"
+  },
+  "regressions.json.gz": {
+    "bytes": 41763,
+    "sha256": "9e06abcba974d19dbdf388c5d74351b3ded118ef1eff52860a4f66450d48e216"
+  },
+  "validation.json": {
+    "bytes": 3993,
+    "sha256": "d87b67b1107e7ab5fb00b4cbc5918fed8bf08062fe0c1aa5406f183839d39fb3"
+  },
+  "validation.tar.gz": {
+    "bytes": 9865,
+    "sha256": "97b98ffe0e05a37d2acec47323e21003b5c8182d1416025cd10a4074b3a8e7c9"
+  }
+}

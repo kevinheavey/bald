@@ -1,0 +1,14 @@
+0 504.880428
+1 259.53355
+2 259.29475
+3 261.537075
+4 261.834396
+5 260.519713
+6 257.651587
+7 256.971785
+8 256.030822
+9 266.398766
+10 257.022744
+11 254.745419
+[ perf record: Woken up 592 times to write data ]
+[ perf record: Captured and wrote 165.360 MB /home/user/bald-arm-arena-evidence/fresh-calls.perf (18623 samples) ]
