@@ -1,0 +1,37 @@
+{
+  "binaries": {
+    "/home/user/bald-lo-evidence/bald-fresh-final": "9b651e08c211e6817a8a45b555f938667d52143c05a50643437c7a124e2f3ae3",
+    "/home/user/bald-lo-evidence/bald-fresh-forced": "9b651e08c211e6817a8a45b555f938667d52143c05a50643437c7a124e2f3ae3"
+  },
+  "sections": {
+    ".text": {
+      "size_base": 22366480,
+      "size_candidate": 22366480,
+      "sha256_base": "cd4a3512ee7ee88dad31ba3f51e236bc60c1e8582a1ff66282632e60f5a0069f",
+      "sha256_candidate": "cd4a3512ee7ee88dad31ba3f51e236bc60c1e8582a1ff66282632e60f5a0069f",
+      "different_bytes": 0
+    },
+    ".rodata": {
+      "size_base": 848712,
+      "size_candidate": 848712,
+      "sha256_base": "11acee6ee06cb9cb66316741e4abfb05685969d0e23956af82c1a7866e10c0f4",
+      "sha256_candidate": "11acee6ee06cb9cb66316741e4abfb05685969d0e23956af82c1a7866e10c0f4",
+      "different_bytes": 0
+    },
+    ".eh_frame": {
+      "size_base": 2467968,
+      "size_candidate": 2467968,
+      "sha256_base": "daea002cacebe91ffa332524fc0d872417b23fc03d56697f463c610d3a01e353",
+      "sha256_candidate": "daea002cacebe91ffa332524fc0d872417b23fc03d56697f463c610d3a01e353",
+      "different_bytes": 0
+    },
+    ".data.rel.ro": {
+      "size_base": 711328,
+      "size_candidate": 711328,
+      "sha256_base": "a84c0ea0d05e2c1e5c55cdb7235c0603130e60fd2749ec59940cce27df655732",
+      "sha256_candidate": "a84c0ea0d05e2c1e5c55cdb7235c0603130e60fd2749ec59940cce27df655732",
+      "different_bytes": 0,
+      "changed_words": []
+    }
+  }
+}

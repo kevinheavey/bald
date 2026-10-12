@@ -9,5 +9,27 @@
       "bytes": 1976320,
       "sha256": "b5364a7b49983b3a52be2a13591bc29c35bd03a42ab4faaa4cc20a417597b4d6"
     }
+  },
+  "candidate": {
+    "patch": "fresh-policy.patch",
+    "sha256": "9b651e08c211e6817a8a45b555f938667d52143c05a50643437c7a124e2f3ae3",
+    "qualified_source_sha256": {
+      "Cargo.lock": "e2f217b1851a878ab1582e13300b765bd253c29685fff4a3d7e04f68c40f3744",
+      "crates/bald-pool/Cargo.toml": "9ef3d8e79cc20b031d478bed5a92d6b940acc047a3e8e49129bccfa8d3870666",
+      "crates/bald-pool/src/lib.rs": "1a17b67c8bc3c3cff2bdd138ea059922e8a98021b9a0914d8883d12eb3f9120e",
+      "crates/bald-native-runtime/src/lib.rs": "b199213e048e2bfaeb79d7f797999a44cb3cb3402db03c16f01ff4ac5e56d42d",
+      "crates/bald-performance-policy/src/lib.rs": "62ea7a92b51ebbe10c5e60442c44feb3e8593fc29670cf340d39c8262f945311",
+      "crates/bald-performance-policy/src/pool.rs": "160eb0d6eb883cba78d472a3f8c70111a60b4fd2c10c2ebffab7acf1d2de8e9d"
+    },
+    "integrated_source_sha256": {
+      "Cargo.lock": "f0872b3b20a067d4fa587f974aff140501fc89c557c0ab6289b41b2022f9d6a3",
+      "crates/bald-pool/Cargo.toml": "9ef3d8e79cc20b031d478bed5a92d6b940acc047a3e8e49129bccfa8d3870666",
+      "crates/bald-pool/src/lib.rs": "1a17b67c8bc3c3cff2bdd138ea059922e8a98021b9a0914d8883d12eb3f9120e",
+      "crates/bald-native-runtime/src/lib.rs": "b199213e048e2bfaeb79d7f797999a44cb3cb3402db03c16f01ff4ac5e56d42d",
+      "crates/bald-performance-policy/src/lib.rs": "62ea7a92b51ebbe10c5e60442c44feb3e8593fc29670cf340d39c8262f945311",
+      "crates/bald-performance-policy/src/pool.rs": "160eb0d6eb883cba78d472a3f8c70111a60b4fd2c10c2ebffab7acf1d2de8e9d"
+    },
+    "integration_base": "7febb59c2",
+    "integration_note": "Rebased onto concurrent plugin/static-companion and PE DLL fixes at 7febb59c2. The five changed production sources and integrated Cargo.lock hashes remain as recorded; qualification used isolated 38260764a plus fresh-policy.patch. Affected tests (20), Clippy including native runtime, and workspace size/wildcard guards passed again after integration."
   }
 }
