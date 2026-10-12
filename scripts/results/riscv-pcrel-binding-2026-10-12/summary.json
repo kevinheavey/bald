@@ -1,0 +1,113 @@
+{
+  "baseline_commit": "b358ba2a1accf3fef0404cce16d7824015cfc378",
+  "integration_commit": "e1d94599c67c7304fe7a1fc5e921d896bf4b78af",
+  "shipping_source_changed_by_integration": false,
+  "defect": "Direct PC-relative RV32/RV64 jumps, branches and relative words bound replaceable shared-library symbols locally, bypassing runtime interposition. Symbolic absolute targets could also become load-base-relative in a moving image.",
+  "fix": "Validate the five direct PC-relative relocation forms in allocated PIC sections. Preserve the inert classifier, specialize static/PIC scans once per file, and reuse the last successful per-file symbol check. Debug metadata and locally bound symbols remain valid.",
+  "validation": {
+    "targeted_tests_passed": 54,
+    "release_matrix_checks": 90,
+    "invalid_pic_bindings_rejected": 40,
+    "valid_release_outputs_byte_identical": 44,
+    "qemu_interposition_checks": 5,
+    "latency_cells_passed_1_percent_margin": 8,
+    "latency_cells_inconclusive": [],
+    "standard_instruction_gate": "passed",
+    "clippy_all_targets": "passed",
+    "format_crate_size_imports_whitespace": "passed"
+  },
+  "measurements": {
+    "pairs_per_cell": 2000,
+    "suite_alpha": 0.025,
+    "noninferiority_margin_percent": 1,
+    "scope": "Warm inputs, fresh output links, one worker, cache disabled, no fork; native host latency, QEMU runtime validation; not a universal no-overhead claim.",
+    "rows": [
+      {
+        "name": "riscv32-static-tiny",
+        "latency_change_percent": -1.7428051747733098,
+        "latency_95ci_change_percent": [
+          -1.85799920735098,
+          -1.62747593336523
+        ],
+        "instruction_change_percent": 0.009721302411480615
+      },
+      {
+        "name": "riscv32-static-dense",
+        "latency_change_percent": -0.6342059259158539,
+        "latency_95ci_change_percent": [
+          -0.7008245575436001,
+          -0.567542600643256
+        ],
+        "instruction_change_percent": 0.0004589182943659509
+      },
+      {
+        "name": "riscv32-pie-dense",
+        "latency_change_percent": 0.3085769439514108,
+        "latency_95ci_change_percent": [
+          0.2419082269020434,
+          0.37529000091720555
+        ],
+        "instruction_change_percent": 3.5998972652264483
+      },
+      {
+        "name": "riscv32-shared-dense",
+        "latency_change_percent": 0.04297223267426542,
+        "latency_95ci_change_percent": [
+          -0.02907327297922979,
+          0.115069658971656
+        ],
+        "instruction_change_percent": 3.599474710643702
+      },
+      {
+        "name": "riscv64-static-tiny",
+        "latency_change_percent": -1.7312367164745601,
+        "latency_95ci_change_percent": [
+          -1.857146687754696,
+          -1.6051652120788296
+        ],
+        "instruction_change_percent": 0.01063183660701128
+      },
+      {
+        "name": "riscv64-static-dense",
+        "latency_change_percent": -0.5612486657881943,
+        "latency_95ci_change_percent": [
+          -0.6345559992476879,
+          -0.4878872494914144
+        ],
+        "instruction_change_percent": 0.0005979310349069067
+      },
+      {
+        "name": "riscv64-pie-dense",
+        "latency_change_percent": 0.2375492314302674,
+        "latency_95ci_change_percent": [
+          0.1672102383693197,
+          0.30793761764029703
+        ],
+        "instruction_change_percent": 3.935470324748036
+      },
+      {
+        "name": "riscv64-shared-dense",
+        "latency_change_percent": -0.06930529383133432,
+        "latency_95ci_change_percent": [
+          -0.1457318146792841,
+          0.007179722393879651
+        ],
+        "instruction_change_percent": 3.9350630247315665
+      }
+    ]
+  },
+  "binary_sha256": {
+    "base": {
+      "bald": "d5c077d87bb7c3c81ea1ac6036ef20c304707e2da369b6e6cf3c65f939647262",
+      "bald-dynamic": "1b8760856fc2aa8546cac29c5a479e37f7a589905b5ad735a75ff909c48f278b"
+    },
+    "cand": {
+      "bald": "2b133a14d81db0b1566225956b3a9e7b253671ae95d56161e955175cfe9bd44e",
+      "bald-dynamic": "a0cc6abe1bdc477422451725a6eb130d7f8442b6b88640dfb634b44f637d3a19"
+    }
+  },
+  "rejected_trials": [
+    "initial full-hook validation added 10\u201313% instructions to dense PIC links; classification-only variants 2/3 still cost more than the final form. Their profiles are retained but not used for the final timing verdict."
+  ],
+  "reference_scope": "GNU and LLD both reject replaceable JAL/RVC_JUMP targets. GNU accepts some conditional branches and relative words that LLD rejects. Folded numeric literals are kept as the assemblers/reference linkers encode them; tests use separate-object absolute definitions for the symbolic-absolute rule."
+}
