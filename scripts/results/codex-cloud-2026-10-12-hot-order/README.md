@@ -52,3 +52,10 @@ and timestamps. The current hot-order pair and original ordinal images stay
 raw. Restore compressed images before rerunning earlier receipt checks.
 This dataset's inference script independently checks all expected counts,
 uniqueness, preparation/execution balance, frozen hashes and quota guards.
+
+The validated baseline release pair is restored byte-for-byte from `30bb37cb4`;
+restored-release.json records both hashes. This is not a build of latest main.
+Only the clock correction and evidence are merged into main. Performance
+prototypes remain on their trial branches. All 82,944 controlled links in
+these three cohorts pass verification and zero-quota guards; the two separate
+384-link resource profiles are not pooled into qualification.
