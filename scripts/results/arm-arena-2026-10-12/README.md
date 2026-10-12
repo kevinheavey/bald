@@ -26,3 +26,34 @@ This is an isolated discovery experiment, not an adopted production change.
 Native arena/storage tests and Clippy precede a fixed 24-pair screen of all
 four LibreOffice output/fork modes, with matching initial output hashes required.
 All samples will be retained; no result is claimed before completion.
+
+The four-mode discovery screen completed all 192 timed samples with equal
+initial whole-output hashes. Candidate/incumbent ratios and individual 95%
+intervals are:
+
+| Case | Ratio [95% interval] |
+|---|---:|
+| Fresh, no fork | 0.966325 [0.959007, 0.973699] |
+| Fresh, fork | 0.966615 [0.948363, 0.985218] |
+| Reuse, no fork | 0.886164 [0.845760, 0.928499] |
+| Reuse, fork | 0.883508 [0.864621, 0.902808] |
+
+`gated.patch` narrows this to one-shot Linux ARM ELF links with a complete
+1–2 GiB census and 512–16,383 command inputs, actual 16/32-worker pools, and
+remaining arena huge-page budget. Every other route retains the old threshold.
+It adds no fields to hot storage records. The initial 2 MiB blocks remain on
+the established policy. Local affected tests (21), Clippy and both workspace
+guards pass. The arena crate is within the 1,000-line limit.
+
+Independent qualification builds a current-main control from `6ddb12cc6`,
+then applies the gated patch. It uses 24 fixed rounds across all four modes
+of LibreOffice release, TensorFlow release, native ARM Firefox debug, Clang
+release, Blender release and Godot release (24 cases, 48 comparisons).
+The previous-source discovery samples are not pooled into qualification.
+
+Before inspecting qualification results, a separate 64-pair fresh/fork
+LibreOffice confirmation is planned against this same current-main control.
+It will run regardless of the 24-case target verdict. Its one incumbent
+comparison will be combined with all 48 qualification comparisons using Holm
+at alpha 0.05 (49 comparisons), preserving all samples from both runs.
+No compiler or profiler may overlap either timed run. No interim stopping.
