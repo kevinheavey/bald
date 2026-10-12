@@ -1,0 +1,61 @@
+{
+  "baseline": "30bb37cb4",
+  "candidate": "246ad4743fc1e11ba24964a3fb858f0c7e071b11",
+  "primary_cases": [
+    "archive-100-percent",
+    "custom-sections-12288",
+    "cpp-debug-gc"
+  ],
+  "primary_threads": 1,
+  "screen_primary": {
+    "units": 16,
+    "rounds": 16
+  },
+  "screen_corpus": {
+    "units": 8,
+    "rounds": 4,
+    "cases": 16,
+    "threads": [
+      1,
+      4
+    ]
+  },
+  "go_no_go": "Qualification only for primary cases with screen point ratio >=1.02 and only if no simultaneous 32-cell screen upper <0.97; screen is a heuristic, never qualifying evidence",
+  "qualification": {
+    "calibration_units": 128,
+    "calibration_rounds": 32,
+    "focused_units": 128,
+    "focused_rounds": 32,
+    "primary_family_contrasts": 3,
+    "per_case_control_interval": [
+      0.99,
+      1.01
+    ],
+    "practical_gain_lower": 1.01,
+    "corpus_units": 16,
+    "corpus_rounds": 8,
+    "corpus_family_contrasts": 32
+  },
+  "confirmation": {
+    "replicas": 48,
+    "blocks": 4,
+    "rounds": 24,
+    "arms": [
+      "before",
+      "after",
+      "control",
+      "wild"
+    ],
+    "family_contrasts": 12,
+    "trigger": "Per-case control passes and simultaneous focused lower >1.01",
+    "bias": "Worst independent-copy same-source interval bound corrects source and reference bounds; source corrected lower must >1.01"
+  },
+  "retention": "At least one fully confirmed primary source gain and no qualified corpus screen loss; no pooling screen data with confirmation, no statistical retry, no count or threshold changes",
+  "execution": "Exact ordinary binaries and matching companions, two CPU affinity, balanced execution and reversed source/inode assignment per independent unit, BALD_CACHE=0, fresh output/process, warm inputs, shared ready/go exec clock, every output verified outside timing, no active compilers and zero quota-throttling delta",
+  "experiment": "Overflow name ordinals stored in stream order and consumed before GC skips; files with >251 distinct name/rank pairs use direct chunk index lookup; ordinary active stream and small-file lookup remain",
+  "artifact_batch_replicas": 1,
+  "superseded_before_measurement": {
+    "source": "0a7b07260e0c907bfc90aadaacdbbc357c6546c5",
+    "reason": "Batch the side-table copy in the existing arena call to avoid an extra acquisition on ordinary files; no timing observations exist and all counts and thresholds remain unchanged"
+  }
+}
