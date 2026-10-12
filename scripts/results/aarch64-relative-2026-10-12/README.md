@@ -32,3 +32,5 @@ Ten final workloads each use a fixed 2,000 balanced AB/BA pairs, warm inputs, fr
 All ten cells clear the 1% latency margin. The maintained seven-workload instruction gate passes too. These are scoped Linux x86-64 linker measurements, with AArch64 execution validated under QEMU; they do not establish universal zero overhead.
 
 Formatting, Clippy for the root and writer packages with all targets and warnings denied, crate-size checks (619 crates), wildcard-import checks, and whitespace guards pass. `fixtures.tar.gz`, `callgrind.tar.gz`, the runners, exact receipts, raw paired samples, regression metadata, and logs retain the final evidence. Rejected experiments against the earlier e120823c control and the excluded refreshed-main field-only profile are clearly labeled.
+
+Publication integrates `9e9d31ad1`, whose changes since the measured baseline are limited to tests, benchmark tooling, and evidence. Shipping Rust, Cargo files, and build scripts are unchanged; exact tested patch hashes match the published implementation.

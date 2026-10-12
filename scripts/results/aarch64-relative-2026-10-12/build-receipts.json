@@ -36,5 +36,7 @@
   "candidate_build_log": "candidate-build-13.log.gz",
   "scope": "Five shipping modules and two new regression files; no linker-script implementation changed.",
   "experimental_evidence": "Rejected conditional-routing trials against e120823c and the excluded field-only profile against refreshed main; no samples pooled with final qualification.",
-  "integration": "Rebased without conflict onto 665d145b4. Fresh matched control/candidate release pairs supersede e81b4ef9 qualification. Short branches bypass GOT/TLS and veneer dispatch; repeated shared calls cache their exact per-section symbol PLT address. Fresh fixed final paired data supersede the inconclusive predecessor and its confirmation; no pooling."
+  "integration": "Rebased without conflict onto 665d145b4. Fresh matched control/candidate release pairs supersede e81b4ef9 qualification. Short branches bypass GOT/TLS and veneer dispatch; repeated shared calls cache their exact per-section symbol PLT address. Fresh fixed final paired data supersede the inconclusive predecessor and its confirmation; no pooling.",
+  "publication_parent": "9e9d31ad1dcaa8c772ce6d50cb504e1ad0b9176e",
+  "publication_equivalence": "665d145b4..9e9d31ad1 changes only tests, benchmark tooling and evidence; all shipping Rust source, Cargo manifests/lock and build scripts are unchanged. The validated binaries and ten-cell qualification remain applicable."
 }
