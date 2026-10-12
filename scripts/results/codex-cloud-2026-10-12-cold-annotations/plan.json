@@ -1,0 +1,25 @@
+{
+  "baseline": "246ad4743fc1e11ba24964a3fb858f0c7e071b11",
+  "candidate": "c058246f9695eebd6ff20db5e79338ed6896a65b",
+  "cases": [
+    "archive-100-percent",
+    "custom-sections-12288"
+  ],
+  "replicas": 48,
+  "blocks": 4,
+  "rounds": 24,
+  "arms": [
+    "before",
+    "after",
+    "control"
+  ],
+  "cpu_limit": 2,
+  "threads": 1,
+  "planned_links": 27648,
+  "family_contrasts": 4,
+  "method": "Independent ordinary copies, balanced preparation/execution/case order, cluster intervals by all 48 preparations. Two source comparisons and two same-source controls.",
+  "bias": "Worst same-source interval bound across both cases corrects source bounds. Source gain iff corrected lower >1.01; source loss iff corrected upper <.99. Inconclusive is not equivalence. No valid statistical retry.",
+  "retention": "Candidate requires qualified dense source gain and no qualified custom loss; any promotion also needs broader new-source regression validation. Old qualified claims do not automatically transfer.",
+  "guards": "No active compilers, quiet host, verified fresh process/output, BALD_CACHE=0, every block and whole cohort zero quota delta including preparation; old Python clock unchanged for comparability.",
+  "mechanism": "Keep overflow/warning slices in a rare arena-retained header behind a thin optional reference; ordinary PreFile no longer crosses 128KiB collection buckets at roughly 1200 files. Packing loop unchanged."
+}
