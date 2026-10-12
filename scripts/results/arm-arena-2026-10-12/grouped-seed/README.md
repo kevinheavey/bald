@@ -1,0 +1,11 @@
+# Grouped existing-API ARM seeding
+
+Status: predeclared before building or measuring; no production adoption.
+
+The outlined 8-MiB seed passed its archived-baseline matrix and stronger safety check. On current-main snapshot 9fe55b03c51851a21fde49c789948ab426b684e5, LibreOffice fresh/fork improved but the fixed 256-pair Clang check has wider uncertainty and does not exclude a >0.5% slowdown. No extension of that candidate's sample is permitted.
+
+This distinct implementation retains 8-MiB blocks but removes added dependency edges and the new mapping primitive from `bald-input-storage`. Use its existing 64-MiB reservation API for groups of eight workers, two/four groups for 16/32-worker pools. A small advisory-range accessor allows existing native memory-advice calls. The rare group-building routine is cold and not inlined. Require 4-KiB base pages and aligned group reservations; validate all groups before consuming advice budget. Existing budgets and normal growth remain unchanged. Current-main baseline, toolchain, profile, source path and harness are reused, with an immutable current-main control.
+
+Native affected tests/Clippy and forced rebuilding precede discovery: 24 fixed rounds in eight LibreOffice/Clang modes, three arms (current-main control, prior outlined current-main candidate, grouped candidate). Advance only if each LibreOffice control/candidate point >1 and each Clang ordinary 95% control/candidate upper bound >=1. No discovery data is pooled into confirmation.
+
+Independent confirmation uses 512 fixed balanced Clang reuse/fork pairs and 64 LibreOffice fresh/fork pairs; both finish before the verdict. The larger predeclared sample addresses the variation observed in the previous current-main run and belongs to a different implementation. Require one-sided 99% lower control/candidate >0.995 and ordinary 95% upper >=1 for Clang, with no extensions. If it passes, run current-main six-workload/four-mode/24-round control/Mold qualification. Adoption requires no joint established losses and an independent primary >1% win under the same 50-comparison Holm reporting, x86 code/data/layout isolation, and affected current-main checks. Full 84-case geomean is unchanged. No GitHub CI.
