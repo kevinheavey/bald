@@ -1,0 +1,12 @@
+{
+  "base_commit": "e5852887f25f6e64bb967161a50e4ff76e5f58b2",
+  "patch_sha256": "3be571adae8ac3363140f1fe27cd1390c21d724b9931f05c1bbee9b5745e3638",
+  "reviewed_branch_tip": "3c4b37ee39110d83ecb39decea93674d8133f4e7",
+  "reviewed_merge": "e5852887f25f6e64bb967161a50e4ff76e5f58b2",
+  "integration_parent": "38260764aed7e952ffe5449c769be782e07b1d97",
+  "integration_tests": {
+    "passed": 15,
+    "failed": 0,
+    "ignored": 0
+  }
+}

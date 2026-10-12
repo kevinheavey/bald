@@ -1,0 +1,1059 @@
+{
+ "binaries": {
+  "base": {
+   "path": "/home/user/bald-arm-gains-evidence/bald-long-v3",
+   "sha256": "58ff71e3e0db1dc5a553c9f517b4d23daae31ba68ce15a7a603f5d092e024f3c"
+  },
+  "candidate": {
+   "path": "/home/user/bald-arm-gains-evidence/bald-prefetch",
+   "sha256": "7ad6ec4f09175cbcdb27e21e0d90c1b54e32f2cf9796709c64721c1287e52cca"
+  }
+ },
+ "host": "bald-arm-bench",
+ "settling_timeout_seconds": 1.5,
+ "rounds": 16,
+ "case_filter": null,
+ "cells": [
+  {
+   "key": "libmergedlo.so-release.fresh.no-fork",
+   "samples": [
+    {
+     "arm": "base",
+     "round": 0,
+     "ms": 293.290372,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 0,
+     "ms": 283.267273,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 1,
+     "ms": 283.662833,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "base",
+     "round": 1,
+     "ms": 283.824194,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "base",
+     "round": 2,
+     "ms": 283.515633,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 2,
+     "ms": 278.573823,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "base",
+     "round": 3,
+     "ms": 290.833888,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 3,
+     "ms": 286.65704,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "base",
+     "round": 4,
+     "ms": 278.582184,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 4,
+     "ms": 274.606736,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 5,
+     "ms": 284.612316,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "base",
+     "round": 5,
+     "ms": 295.533537,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "base",
+     "round": 6,
+     "ms": 285.972558,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 6,
+     "ms": 304.768155,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 7,
+     "ms": 278.359223,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "base",
+     "round": 7,
+     "ms": 271.62661,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 8,
+     "ms": 290.917288,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "base",
+     "round": 8,
+     "ms": 283.832674,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "base",
+     "round": 9,
+     "ms": 289.486605,
+     "busy_cores": 0.09937888198757763,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 9,
+     "ms": 280.104507,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 10,
+     "ms": 280.300308,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "base",
+     "round": 10,
+     "ms": 278.231543,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "base",
+     "round": 11,
+     "ms": 280.338867,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 11,
+     "ms": 278.971865,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 12,
+     "ms": 274.741217,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "base",
+     "round": 12,
+     "ms": 285.012956,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "base",
+     "round": 13,
+     "ms": 296.006178,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 13,
+     "ms": 278.204824,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 14,
+     "ms": 279.397986,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "base",
+     "round": 14,
+     "ms": 288.978845,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 15,
+     "ms": 275.884539,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "base",
+     "round": 15,
+     "ms": 280.510988,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    }
+   ],
+   "orders": [
+    "AB",
+    "BA",
+    "AB",
+    "AB",
+    "AB",
+    "BA",
+    "AB",
+    "BA",
+    "BA",
+    "AB",
+    "BA",
+    "AB",
+    "BA",
+    "AB",
+    "BA",
+    "BA"
+   ],
+   "output_sha256": {
+    "base": "c18d07b1338d9636c9411d5f9701e4a0be103f2823139cd9034502eb4af5d677",
+    "candidate": "c18d07b1338d9636c9411d5f9701e4a0be103f2823139cd9034502eb4af5d677"
+   },
+   "median_ms": {
+    "base": 284.422815,
+    "candidate": 279.7512465
+   },
+   "candidate_over_base": [
+    0.9884345496666312,
+    0.9723510291601626,
+    1.004784105405361
+   ]
+  },
+  {
+   "key": "libmergedlo.so-release.fresh.fork",
+   "samples": [
+    {
+     "arm": "base",
+     "round": 0,
+     "ms": 256.789582,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 0,
+     "ms": 249.660008,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 1,
+     "ms": 262.676113,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "base",
+     "round": 1,
+     "ms": 257.150063,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "base",
+     "round": 2,
+     "ms": 255.77538,
+     "busy_cores": 0.09907120743034056,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 2,
+     "ms": 259.692268,
+     "busy_cores": 0.09907120743034056,
+     "diagnostic": ""
+    },
+    {
+     "arm": "base",
+     "round": 3,
+     "ms": 263.770996,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 3,
+     "ms": 252.489414,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "base",
+     "round": 4,
+     "ms": 248.484846,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 4,
+     "ms": 256.221941,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "base",
+     "round": 5,
+     "ms": 247.179963,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 5,
+     "ms": 251.784212,
+     "busy_cores": 0.09876543209876543,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 6,
+     "ms": 252.161573,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "base",
+     "round": 6,
+     "ms": 256.172141,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 7,
+     "ms": 250.875491,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "base",
+     "round": 7,
+     "ms": 261.376511,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 8,
+     "ms": 251.702933,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "base",
+     "round": 8,
+     "ms": 257.175423,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "base",
+     "round": 9,
+     "ms": 267.030963,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 9,
+     "ms": 272.159532,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 10,
+     "ms": 255.40414,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "base",
+     "round": 10,
+     "ms": 259.619828,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "base",
+     "round": 11,
+     "ms": 255.820701,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 11,
+     "ms": 256.054461,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 12,
+     "ms": 260.55995,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "base",
+     "round": 12,
+     "ms": 261.008351,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 13,
+     "ms": 254.660379,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "base",
+     "round": 13,
+     "ms": 255.633301,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "base",
+     "round": 14,
+     "ms": 256.628783,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 14,
+     "ms": 262.439714,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 15,
+     "ms": 258.748986,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "base",
+     "round": 15,
+     "ms": 247.670485,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    }
+   ],
+   "orders": [
+    "AB",
+    "BA",
+    "AB",
+    "AB",
+    "AB",
+    "AB",
+    "BA",
+    "BA",
+    "BA",
+    "AB",
+    "BA",
+    "AB",
+    "BA",
+    "BA",
+    "AB",
+    "BA"
+   ],
+   "output_sha256": {
+    "base": "c18d07b1338d9636c9411d5f9701e4a0be103f2823139cd9034502eb4af5d677",
+    "candidate": "c18d07b1338d9636c9411d5f9701e4a0be103f2823139cd9034502eb4af5d677"
+   },
+   "median_ms": {
+    "base": 256.7091825,
+    "candidate": 255.72930050000002
+   },
+   "candidate_over_base": [
+    0.9999748951084586,
+    0.9862265346396374,
+    1.0139149127766571
+   ]
+  },
+  {
+   "key": "libmergedlo.so-release.reuse.no-fork",
+   "samples": [
+    {
+     "arm": "base",
+     "round": 0,
+     "ms": 241.783594,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 0,
+     "ms": 398.893261,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 1,
+     "ms": 242.926836,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "base",
+     "round": 1,
+     "ms": 245.11576,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "base",
+     "round": 2,
+     "ms": 246.607844,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 2,
+     "ms": 240.07403,
+     "busy_cores": 0.09907120743034056,
+     "diagnostic": ""
+    },
+    {
+     "arm": "base",
+     "round": 3,
+     "ms": 247.610565,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 3,
+     "ms": 240.485712,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 4,
+     "ms": 236.638663,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "base",
+     "round": 4,
+     "ms": 251.277293,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 5,
+     "ms": 242.177555,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "base",
+     "round": 5,
+     "ms": 248.565927,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 6,
+     "ms": 237.234025,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "base",
+     "round": 6,
+     "ms": 244.223999,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 7,
+     "ms": 242.700675,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "base",
+     "round": 7,
+     "ms": 277.517104,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 8,
+     "ms": 258.643587,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "base",
+     "round": 8,
+     "ms": 245.769201,
+     "busy_cores": 0.09876543209876543,
+     "diagnostic": ""
+    },
+    {
+     "arm": "base",
+     "round": 9,
+     "ms": 251.740254,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 9,
+     "ms": 237.532106,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "base",
+     "round": 10,
+     "ms": 243.000676,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 10,
+     "ms": 238.276147,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "base",
+     "round": 11,
+     "ms": 244.51404,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 11,
+     "ms": 246.408843,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "base",
+     "round": 12,
+     "ms": 237.886586,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 12,
+     "ms": 240.773192,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 13,
+     "ms": 245.724402,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "base",
+     "round": 13,
+     "ms": 237.377345,
+     "busy_cores": 0.09907120743034056,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 14,
+     "ms": 286.769923,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "base",
+     "round": 14,
+     "ms": 246.937604,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "base",
+     "round": 15,
+     "ms": 253.991538,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 15,
+     "ms": 242.507316,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    }
+   ],
+   "orders": [
+    "AB",
+    "BA",
+    "AB",
+    "AB",
+    "BA",
+    "BA",
+    "BA",
+    "BA",
+    "BA",
+    "AB",
+    "AB",
+    "AB",
+    "AB",
+    "BA",
+    "BA",
+    "AB"
+   ],
+   "output_sha256": {
+    "base": "c18d07b1338d9636c9411d5f9701e4a0be103f2823139cd9034502eb4af5d677",
+    "candidate": "c18d07b1338d9636c9411d5f9701e4a0be103f2823139cd9034502eb4af5d677"
+   },
+   "median_ms": {
+    "base": 246.1885225,
+    "candidate": 242.34243550000002
+   },
+   "candidate_over_base": [
+    1.020037146295784,
+    0.9458310100911268,
+    1.1000652005721419
+   ]
+  },
+  {
+   "key": "libmergedlo.so-release.reuse.fork",
+   "samples": [
+    {
+     "arm": "base",
+     "round": 0,
+     "ms": 222.185596,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 0,
+     "ms": 235.657783,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 1,
+     "ms": 217.624187,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "base",
+     "round": 1,
+     "ms": 221.556195,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "base",
+     "round": 2,
+     "ms": 219.05559,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 2,
+     "ms": 216.685785,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "base",
+     "round": 3,
+     "ms": 219.16895,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 3,
+     "ms": 217.477827,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "base",
+     "round": 4,
+     "ms": 219.589871,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 4,
+     "ms": 221.389475,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 5,
+     "ms": 219.08267,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "base",
+     "round": 5,
+     "ms": 229.07105,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 6,
+     "ms": 214.718581,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "base",
+     "round": 6,
+     "ms": 217.041866,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 7,
+     "ms": 223.599839,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "base",
+     "round": 7,
+     "ms": 219.31031,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "base",
+     "round": 8,
+     "ms": 213.7929,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 8,
+     "ms": 217.966508,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 9,
+     "ms": 214.992582,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "base",
+     "round": 9,
+     "ms": 215.261903,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 10,
+     "ms": 217.007266,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "base",
+     "round": 10,
+     "ms": 225.890284,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 11,
+     "ms": 219.896992,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "base",
+     "round": 11,
+     "ms": 214.18606,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "base",
+     "round": 12,
+     "ms": 265.039161,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 12,
+     "ms": 216.750946,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "base",
+     "round": 13,
+     "ms": 218.390789,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 13,
+     "ms": 219.391311,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "base",
+     "round": 14,
+     "ms": 229.331211,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 14,
+     "ms": 217.443028,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "candidate",
+     "round": 15,
+     "ms": 222.675238,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    },
+    {
+     "arm": "base",
+     "round": 15,
+     "ms": 224.0466,
+     "busy_cores": 0.0,
+     "diagnostic": ""
+    }
+   ],
+   "orders": [
+    "AB",
+    "BA",
+    "AB",
+    "AB",
+    "AB",
+    "BA",
+    "BA",
+    "BA",
+    "AB",
+    "BA",
+    "BA",
+    "BA",
+    "AB",
+    "AB",
+    "AB",
+    "BA"
+   ],
+   "output_sha256": {
+    "base": "c18d07b1338d9636c9411d5f9701e4a0be103f2823139cd9034502eb4af5d677",
+    "candidate": "c18d07b1338d9636c9411d5f9701e4a0be103f2823139cd9034502eb4af5d677"
+   },
+   "median_ms": {
+    "base": 219.4500905,
+    "candidate": 217.7953475
+   },
+   "candidate_over_base": [
+    0.9840580898511648,
+    0.9547184298846868,
+    1.014299393297022
+   ]
+  }
+ ],
+ "complete": true
+}

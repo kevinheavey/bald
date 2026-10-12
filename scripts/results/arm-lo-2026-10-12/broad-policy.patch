@@ -1,0 +1,90 @@
+--- a/crates/bald-pool/src/lib.rs
++++ b/crates/bald-pool/src/lib.rs
+@@ -311,7 +311,12 @@
+     }
+     let bytes = bytes?;
+     PRODUCTION.full_input_single_pool(bytes, inputs, usize::MAX)?;
+-    PRODUCTION.full_input_single_pool(bytes, inputs, TopologySnapshot::current().physical_cores())
++    let capacity = TopologySnapshot::current().physical_cores();
++    #[cfg(all(target_os = "linux", target_arch = "aarch64", target_endian = "little"))]
++    if let Some(workers) = bald_performance_policy::pool::arm_single_workers(bytes, inputs, capacity) {
++        return Some(workers);
++    }
++    PRODUCTION.full_input_single_pool(bytes, inputs, capacity)
+ }
+ 
+ pub fn build_sized(
+--- /dev/null
++++ b/crates/bald-performance-policy/src/pool.rs
+@@ -0,0 +1,35 @@
++//! Conservative Linux ARM routing for a fully priced, moderate large link.
++
++/// Avoid the measured 32-worker fault/scheduling cliff for 1–2 GiB links.
++/// The caller has already preserved explicit thread choices and proved the
++/// complete input census. Many-object and multi-GiB links retain their route.
++/// Smaller hosts retain their existing policy too.
++pub fn arm_single_workers(bytes: u64, inputs: usize, capacity: usize) -> Option<usize> {
++    (capacity >= 32 && (512..16_384).contains(&inputs) && ((1 << 30)..(2 << 30)).contains(&bytes))
++        .then_some(16)
++}
++
++#[cfg(test)]
++mod tests {
++    use super::arm_single_workers;
++
++    #[test]
++    fn only_the_measured_census_band_narrows() {
++        for bytes in [1 << 30, (2 << 30) - 1] {
++            for inputs in [512, 16_383] {
++                for capacity in [32, 48, 96] {
++                    assert_eq!(arm_single_workers(bytes, inputs, capacity), Some(16));
++                }
++            }
++        }
++        for bytes in [0, (1 << 30) - 1, 2 << 30, u64::MAX] {
++            assert_eq!(arm_single_workers(bytes, 6_000, 32), None);
++        }
++        for inputs in [0, 511, 16_384, usize::MAX] {
++            assert_eq!(arm_single_workers(1 << 30, inputs, 32), None);
++        }
++        for capacity in [0, 8, 16, 24, 31] {
++            assert_eq!(arm_single_workers(1 << 30, 6_000, capacity), None);
++        }
++    }
++}
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -4707,6 +4707,8 @@
+  "bald-output-unmap",
+  "bald-response",
+  "bald-run-wrapper",
++ "libc",
++ "tempfile",
+ ]
+ 
+ [[package]]
+@@ -6926,6 +6928,7 @@
+  "bald-env",
+  "bald-input-storage",
+  "bald-output-stage",
++ "bald-performance-policy",
+  "bald-pool-policy",
+  "bald-pool-topology",
+  "bald-process-lifetime",
+--- a/crates/bald-pool/Cargo.toml
++++ b/crates/bald-pool/Cargo.toml
+@@ -18,3 +18,6 @@
+ [target.'cfg(target_os = "linux")'.dependencies]
+ bald-output-stage = { path = "../bald-output-stage" }
+ libc.workspace = true
++
++[target.'cfg(all(target_os = "linux", target_arch = "aarch64", target_endian = "little"))'.dependencies]
++bald-performance-policy = { path = "../bald-performance-policy" }
+--- a/crates/bald-performance-policy/src/lib.rs
++++ b/crates/bald-performance-policy/src/lib.rs
+@@ -14,3 +14,5 @@
+ pub mod merge;
+ pub mod symbols;
+ pub mod unwind;
++
++pub mod pool;

@@ -1,0 +1,30 @@
+{
+  "baseline": "76180d4fd7f20445131eb1764107b713d884496e",
+  "candidate": "150b2af09522ed38ed4819381d9548d2790e8a58",
+  "changed_files": [
+    "crates/bald-input-cache-state/src/lib.rs",
+    "crates/bald-input-load/src/lib.rs",
+    "crates/bald-macho-driver/src/lib.rs",
+    "crates/bald-macho-dyld/src/lib.rs",
+    "crates/bald-macho-dylib/src/lib.rs",
+    "crates/bald-macho-dylib/tests/binary.rs",
+    "crates/bald-macho-finish-dyld/src/lib.rs",
+    "crates/bald-macho-finish-emit/src/lib.rs",
+    "crates/bald-macho-link-util/src/lib.rs",
+    "crates/bald-macho-patch/src/record.rs",
+    "crates/bald-native-runtime/src/lib.rs",
+    "crates/bald/tests/macho/diagnostics.rs",
+    "crates/bald/tests/macho/fast_relink.rs",
+    "crates/bald/tests/macho/fixups.rs"
+  ],
+  "baseline_manifests": {
+    "Cargo.toml": "24e380eeb4effe38a8626529cbdb13ff8c8d47e0",
+    "Cargo.lock": "185d34a20b5933d00b045ab4da674e1e3ae836eb",
+    "scripts/build-release.sh": "54ec17ad9579bcd71873301ba06a66c34b5dce0c"
+  },
+  "candidate_manifests": {
+    "Cargo.toml": "24e380eeb4effe38a8626529cbdb13ff8c8d47e0",
+    "Cargo.lock": "185d34a20b5933d00b045ab4da674e1e3ae836eb",
+    "scripts/build-release.sh": "54ec17ad9579bcd71873301ba06a66c34b5dce0c"
+  }
+}

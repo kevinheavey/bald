@@ -1,0 +1,13 @@
+{
+  "base_commit": "f8e7b7e8f5428c363f140aca4d8239a5524f8050",
+  "patch_sha256": "f149bf5519c779f3cef2968169efe22c1aee76d9fd89d4983b38612c0c9f160b",
+  "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
+  "before_compile_exit": 0,
+  "after_compile_exit": 0,
+  "integration_parent": "8dd115057434b628154cbbbe618bce079cf5916d",
+  "integration_tests": {
+    "passed": 15,
+    "failed": 0,
+    "ignored": 0
+  }
+}

@@ -1,0 +1,10 @@
+    Checking bald-response v0.1.0 (/workspace/bald/crates/bald-response)
+    Checking bald-native-process v0.1.0 (/workspace/bald/crates/bald-native-process)
+    Checking bald-pe-driver-finish v0.1.0 (/workspace/bald/crates/bald-pe-driver-finish)
+    Checking bald-elf v0.1.0 (/workspace/bald/crates/bald-elf)
+    Checking bald-pe-driver v0.1.0 (/workspace/bald/crates/bald-pe-driver)
+    Checking bald-macho v0.1.0 (/workspace/bald/crates/bald-macho)
+    Checking bald-pe v0.1.0 (/workspace/bald/crates/bald-pe)
+    Checking bald-wasm v0.1.0 (/workspace/bald/crates/bald-wasm)
+    Checking bald v0.1.0 (/workspace/bald/crates/bald)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 6.27s

@@ -1,0 +1,9 @@
+    Checking bald-native-process v0.1.0 (/workspace/bald/crates/bald-native-process)
+    Checking bald-pe-dll-import v0.1.0 (/workspace/bald/crates/bald-pe-dll-import)
+    Checking bald-macho v0.1.0 (/workspace/bald/crates/bald-macho)
+    Checking bald-pe-driver-load v0.1.0 (/workspace/bald/crates/bald-pe-driver-load)
+    Checking bald-elf v0.1.0 (/workspace/bald/crates/bald-elf)
+    Checking bald-pe-driver v0.1.0 (/workspace/bald/crates/bald-pe-driver)
+    Checking bald-pe v0.1.0 (/workspace/bald/crates/bald-pe)
+    Checking bald v0.1.0 (/workspace/bald/crates/bald)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 5.62s

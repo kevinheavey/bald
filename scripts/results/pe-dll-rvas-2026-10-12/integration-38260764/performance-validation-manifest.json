@@ -1,0 +1,737 @@
+{
+  "archive": "performance-validation.tar.gz",
+  "archive_bytes": 8065057,
+  "archive_sha256": "8e1f3085daaca60e43ae96704850161e7dc0c8ef450ff8626043a6e0733c1da6",
+  "members": [
+    {
+      "name": "inputs/bald-i386-dll-4096-base-0.cg",
+      "bytes": 493349,
+      "sha256": "e440a60476c70dc1aa578861211ee63c465d760780d6e1428c9cbceb8cc50151"
+    },
+    {
+      "name": "inputs/bald-i386-dll-4096-base-1.cg",
+      "bytes": 493348,
+      "sha256": "29894ba43652d177b718ba38cad825f39c1cb91186b1f1a3aea564b0e9982305"
+    },
+    {
+      "name": "inputs/bald-i386-dll-4096-base-2.cg",
+      "bytes": 493352,
+      "sha256": "0d0fa1f7901190ca74c470382045a0f6247c8deca49f7b8d8fe27dd7a2d6cfdb"
+    },
+    {
+      "name": "inputs/bald-i386-dll-4096-cand-0.cg",
+      "bytes": 494300,
+      "sha256": "b0622d48c9376bc047f73952c19868383186c6d877a4386ba43d0ca85471e572"
+    },
+    {
+      "name": "inputs/bald-i386-dll-4096-cand-1.cg",
+      "bytes": 494238,
+      "sha256": "0054fc4e323f3933e224097c368fce9cb9f24f763a6c83f23cfa4e2aaaae4054"
+    },
+    {
+      "name": "inputs/bald-i386-dll-4096-cand-2.cg",
+      "bytes": 494298,
+      "sha256": "6673224258a115c93bc816886f59faa38189286373209da2264ba033dda8911b"
+    },
+    {
+      "name": "inputs/bald-i386-dll-64-base-0.cg",
+      "bytes": 481805,
+      "sha256": "fcb97f544eac47b982ab9d280b76de4f79b535cc9dccf4db045f32e77dc23fe8"
+    },
+    {
+      "name": "inputs/bald-i386-dll-64-base-1.cg",
+      "bytes": 481626,
+      "sha256": "aa2e8fa7bd15c2c4f8d05db758a45c5b646286719b5b119fc0b088d7eb90eb02"
+    },
+    {
+      "name": "inputs/bald-i386-dll-64-base-2.cg",
+      "bytes": 481804,
+      "sha256": "a401e368a7fba9b5837ab56d1dbde85d6b8403f95a990b3d451f8d34173b9f37"
+    },
+    {
+      "name": "inputs/bald-i386-dll-64-cand-0.cg",
+      "bytes": 482916,
+      "sha256": "aff8b6ba6b347301f9cca6c72ce7a5431d2603847eded1fcdda978f377ffb772"
+    },
+    {
+      "name": "inputs/bald-i386-dll-64-cand-1.cg",
+      "bytes": 482547,
+      "sha256": "03f6293ff352e9de6fe78b3692a810599ae2491414ad539a4b5c297c7b84504b"
+    },
+    {
+      "name": "inputs/bald-i386-dll-64-cand-2.cg",
+      "bytes": 482547,
+      "sha256": "c00230e47ff5c10be7e60700f8c5f2eb3bd9da41ead6f5ac74eb8ec233d76e51"
+    },
+    {
+      "name": "inputs/bald-i386-ordinary-base-0.cg",
+      "bytes": 339997,
+      "sha256": "ef7f13a59b9acf9889b7256bddf3980da4263fc2755da40fa3993d317333c8ab"
+    },
+    {
+      "name": "inputs/bald-i386-ordinary-base-1.cg",
+      "bytes": 339997,
+      "sha256": "30d01f8200b25bf48fae5014a3548ac6ad592679ca83ceaee6a4e8b767c1cc8c"
+    },
+    {
+      "name": "inputs/bald-i386-ordinary-base-2.cg",
+      "bytes": 339997,
+      "sha256": "96dea4e1450066ca0ab4abf8953714666f4cc466db88407d4bae66c70c463aaf"
+    },
+    {
+      "name": "inputs/bald-i386-ordinary-cand-0.cg",
+      "bytes": 339997,
+      "sha256": "ae3cc797c39d296b04ed062a2b10f37eb7b2d8d3df116971a037f8d055db2425"
+    },
+    {
+      "name": "inputs/bald-i386-ordinary-cand-1.cg",
+      "bytes": 339997,
+      "sha256": "24aeadabdeec4c115d46a34ae3a8ef9ac5968a7e30a5456861ee1a3756062b97"
+    },
+    {
+      "name": "inputs/bald-i386-ordinary-cand-2.cg",
+      "bytes": 339997,
+      "sha256": "abb70a66d6916294010c198399bbe0dd7d4fb415e50aadde0efecfd509c2edfb"
+    },
+    {
+      "name": "inputs/bald-pe-i386-dll-4096-base-0.cg",
+      "bytes": 595399,
+      "sha256": "23302370ede0f1898982473b00b7c771d50cfb074ed54a8cbc6b97aac1c0d8c6"
+    },
+    {
+      "name": "inputs/bald-pe-i386-dll-4096-base-1.cg",
+      "bytes": 595459,
+      "sha256": "a1eb6274b5eba2cd71c294d49386b7fb963eaf0a1ecf71578daecf9644722e25"
+    },
+    {
+      "name": "inputs/bald-pe-i386-dll-4096-base-2.cg",
+      "bytes": 595458,
+      "sha256": "47501c54c4572f8d3872a7cc36b43a1e7132a8ba23a090a27af41bf1ce1f441b"
+    },
+    {
+      "name": "inputs/bald-pe-i386-dll-4096-cand-0.cg",
+      "bytes": 596416,
+      "sha256": "05acb15d6aee66e08da65165cf444e90e2aec74d3961d51066be6b299bd4dfcb"
+    },
+    {
+      "name": "inputs/bald-pe-i386-dll-4096-cand-1.cg",
+      "bytes": 596413,
+      "sha256": "721d717dc287dd5c59034548e6db495b01b2a4fd04d182c6f26abe413f79cf5f"
+    },
+    {
+      "name": "inputs/bald-pe-i386-dll-4096-cand-2.cg",
+      "bytes": 596434,
+      "sha256": "3da8c8e1d2dfa3a8721558ede9f91d232ddec2b3ece71445b7a5933176208cf2"
+    },
+    {
+      "name": "inputs/bald-pe-i386-dll-64-base-0.cg",
+      "bytes": 581663,
+      "sha256": "785ae4894927a3d9e8c96f6bb113a3a2cc02b410c1171329b870f1894a5eff7b"
+    },
+    {
+      "name": "inputs/bald-pe-i386-dll-64-base-1.cg",
+      "bytes": 581644,
+      "sha256": "37837bd53f643edf80bfbdfb610de3684c64ff9d4581ef6ef5922a08587438d3"
+    },
+    {
+      "name": "inputs/bald-pe-i386-dll-64-base-2.cg",
+      "bytes": 581643,
+      "sha256": "72997dd71df6b169ec9b9999be49a875171d4ef8f49a1db8f99aab38929f3a0b"
+    },
+    {
+      "name": "inputs/bald-pe-i386-dll-64-cand-0.cg",
+      "bytes": 582592,
+      "sha256": "f39be580988f5d09f4c2dac3f7f69e05e25676511ad0c7842ca96d542721f761"
+    },
+    {
+      "name": "inputs/bald-pe-i386-dll-64-cand-1.cg",
+      "bytes": 582592,
+      "sha256": "6bea5751d5340e1837fb443dc5de73096881217c9c0b410bd73ea10ef40d58c3"
+    },
+    {
+      "name": "inputs/bald-pe-i386-dll-64-cand-2.cg",
+      "bytes": 582592,
+      "sha256": "52461c30747845845a98a55129991b99aaf763f9447fd6912c37bc2c2c39d57f"
+    },
+    {
+      "name": "inputs/bald-pe-i386-ordinary-base-0.cg",
+      "bytes": 433262,
+      "sha256": "5ada63003abd42b6932a338054abe0129cb302187ed5d62b1d035372b5045dd3"
+    },
+    {
+      "name": "inputs/bald-pe-i386-ordinary-base-1.cg",
+      "bytes": 433262,
+      "sha256": "4b96394fd48500ebb23a7ee78582c5c8165b4a3e4ade4d7fa9a72862c4ec6a6b"
+    },
+    {
+      "name": "inputs/bald-pe-i386-ordinary-base-2.cg",
+      "bytes": 433262,
+      "sha256": "f986a5cc3146fb1eb418bec914e6d3afe2fe35e57ae67869a734f6be1cadc51a"
+    },
+    {
+      "name": "inputs/bald-pe-i386-ordinary-cand-0.cg",
+      "bytes": 433262,
+      "sha256": "c2c2a5e96df1fe503055ca75c6d3ac553137fa5fec3b5954e0c2d77ca4b87876"
+    },
+    {
+      "name": "inputs/bald-pe-i386-ordinary-cand-1.cg",
+      "bytes": 433262,
+      "sha256": "1128eddbd5a1a686ca989e375c85191d7c89501b17c3c1c9d5409f7597b2b0f7"
+    },
+    {
+      "name": "inputs/bald-pe-i386-ordinary-cand-2.cg",
+      "bytes": 433262,
+      "sha256": "fd06e523ce2bd5b06343b22a92053a4b33f0ee78123ea2df2f1d6a2c774813d1"
+    },
+    {
+      "name": "inputs/bald-pe-x64-dll-4096-base-0.cg",
+      "bytes": 591457,
+      "sha256": "decf9685d93388086319089cca011e310d6d02eb1f95786fefcedd936b2c74b5"
+    },
+    {
+      "name": "inputs/bald-pe-x64-dll-4096-base-1.cg",
+      "bytes": 591484,
+      "sha256": "0f7ee7120372037e5137801b0c4dc376c4bdccc97796fd945c504927a5da0a27"
+    },
+    {
+      "name": "inputs/bald-pe-x64-dll-4096-base-2.cg",
+      "bytes": 591458,
+      "sha256": "8314510cc351a04bf47308834c4d3555592b7427b6fafaa0c774c7bab1c69204"
+    },
+    {
+      "name": "inputs/bald-pe-x64-dll-4096-cand-0.cg",
+      "bytes": 592343,
+      "sha256": "8bf3ad2eeab733a58bc3b51e0c61f8064707119903ca9193477b70373e7c0874"
+    },
+    {
+      "name": "inputs/bald-pe-x64-dll-4096-cand-1.cg",
+      "bytes": 592343,
+      "sha256": "42c5f32bec0edeba3d40e75425eaef8d87c69669cfc7b4ff5118da940bcd3523"
+    },
+    {
+      "name": "inputs/bald-pe-x64-dll-4096-cand-2.cg",
+      "bytes": 592345,
+      "sha256": "b6fb6a5989a33dcad5d4f5d617d6822596835d39ba6ea29b2bd0a03b685cd8c5"
+    },
+    {
+      "name": "inputs/bald-pe-x64-dll-64-base-0.cg",
+      "bytes": 577849,
+      "sha256": "e0f4752bf095b49afa95df54d9e8beec1a8f5169ac3add6fbc6eebd8b303ebe5"
+    },
+    {
+      "name": "inputs/bald-pe-x64-dll-64-base-1.cg",
+      "bytes": 577887,
+      "sha256": "546fa7876384ec63128482c8ab1f43c8b1326215165b5c2555aa53bb230a4416"
+    },
+    {
+      "name": "inputs/bald-pe-x64-dll-64-base-2.cg",
+      "bytes": 577692,
+      "sha256": "a20c4cedf2e1e0ee70cbd198f127c013fdee5caba718d741e04cd1093a19e29d"
+    },
+    {
+      "name": "inputs/bald-pe-x64-dll-64-cand-0.cg",
+      "bytes": 578723,
+      "sha256": "6f11ee58c78b554cf9f01da15cdd5ffc64438c28549c532a7097057c88521cfc"
+    },
+    {
+      "name": "inputs/bald-pe-x64-dll-64-cand-1.cg",
+      "bytes": 578529,
+      "sha256": "8b1d9addc1efb2304d1a43e9cfb157cc34f3d4e7a91c06dcc2a9e828a8c73b2f"
+    },
+    {
+      "name": "inputs/bald-pe-x64-dll-64-cand-2.cg",
+      "bytes": 578724,
+      "sha256": "26b5eff7e2c7e73ac4502c8d09bad83d874aff7e17cebceb352d75429046debc"
+    },
+    {
+      "name": "inputs/bald-pe-x64-ordinary-base-0.cg",
+      "bytes": 428783,
+      "sha256": "ad2b2d0a436c46bef83469aa1cda74744906ba0562dd2449c16b1f1fc74d953f"
+    },
+    {
+      "name": "inputs/bald-pe-x64-ordinary-base-1.cg",
+      "bytes": 428783,
+      "sha256": "976fe442c0dd413ce17c75774c442249955391689da2db07a3d509e095992152"
+    },
+    {
+      "name": "inputs/bald-pe-x64-ordinary-base-2.cg",
+      "bytes": 428783,
+      "sha256": "1f3bbff6511746f117d6a3af7bc3a2b139a07bdc9e2b9a06ad1fa8b01de89036"
+    },
+    {
+      "name": "inputs/bald-pe-x64-ordinary-cand-0.cg",
+      "bytes": 428783,
+      "sha256": "a3f2d7ff890023d429d9ea499a46935e6fbc999fbb52e8124f06f5e8f547bdf5"
+    },
+    {
+      "name": "inputs/bald-pe-x64-ordinary-cand-1.cg",
+      "bytes": 428783,
+      "sha256": "2c0180dd96f2975b0becde337d8dc642f6bd9c2134fcf4d733e252b5e27b621f"
+    },
+    {
+      "name": "inputs/bald-pe-x64-ordinary-cand-2.cg",
+      "bytes": 428783,
+      "sha256": "8a82f6e072addd7d136ab400c2b8d5af8149a745964a6f7dc7a84a6cd4537ea1"
+    },
+    {
+      "name": "inputs/bald-x64-dll-4096-base-0.cg",
+      "bytes": 489693,
+      "sha256": "d7ffa5b99401eda91a5d955cd86cfb951de697df1de9bff6cbe35b30bc822c95"
+    },
+    {
+      "name": "inputs/bald-x64-dll-4096-base-1.cg",
+      "bytes": 489859,
+      "sha256": "49a6d3215be703b149f4b256035853545cc145ad07370fdbd0571baafa753719"
+    },
+    {
+      "name": "inputs/bald-x64-dll-4096-base-2.cg",
+      "bytes": 489668,
+      "sha256": "c84a968cd3685c3be7a0f529aafd8123882a70f78833b5d623d2188479c379d2"
+    },
+    {
+      "name": "inputs/bald-x64-dll-4096-cand-0.cg",
+      "bytes": 490506,
+      "sha256": "3bd20b46476eaf6f54166f98db798923cd61c54a1113f66a98a54866ae725749"
+    },
+    {
+      "name": "inputs/bald-x64-dll-4096-cand-1.cg",
+      "bytes": 490506,
+      "sha256": "eda8ac30545a04da42fcaf39056e218174e86b8ff42c759a105f6a870e4df59f"
+    },
+    {
+      "name": "inputs/bald-x64-dll-4096-cand-2.cg",
+      "bytes": 490211,
+      "sha256": "4645ae605513d34302c00aee05440a7f74515ead7513b239aad27b0f748269f7"
+    },
+    {
+      "name": "inputs/bald-x64-dll-64-base-0.cg",
+      "bytes": 478518,
+      "sha256": "417d158109d60ff86fb2284f48b6150b962e0821446a879b74cbdc913e9626d9"
+    },
+    {
+      "name": "inputs/bald-x64-dll-64-base-1.cg",
+      "bytes": 478328,
+      "sha256": "481cf28f8fca7dcdb3ed08d7f1cf12544ef2a622612c73bbc0a71e8b0f99afc5"
+    },
+    {
+      "name": "inputs/bald-x64-dll-64-base-2.cg",
+      "bytes": 478327,
+      "sha256": "84944fa970af9f6a4415c83099e22dece44154acc21af929c7cfcd06a3fb3a76"
+    },
+    {
+      "name": "inputs/bald-x64-dll-64-cand-0.cg",
+      "bytes": 479137,
+      "sha256": "f84ecd82b1baa4984cea5ffb128a61212b36200cc954dc26d9c8c9eed0d103f3"
+    },
+    {
+      "name": "inputs/bald-x64-dll-64-cand-1.cg",
+      "bytes": 479138,
+      "sha256": "d7a2efac7aaf33a225be8cf887e3cf31e88a2041368ac44391accd9b106949f8"
+    },
+    {
+      "name": "inputs/bald-x64-dll-64-cand-2.cg",
+      "bytes": 479136,
+      "sha256": "173fd2b1ed65b5ad7f732fbe660199b51aa974071867b4bf90ec646ed69acd42"
+    },
+    {
+      "name": "inputs/bald-x64-ordinary-base-0.cg",
+      "bytes": 335670,
+      "sha256": "9c0f517cd4836df9b7170f6fec50ad237216f6518bd7e16961dc5e0ade54d310"
+    },
+    {
+      "name": "inputs/bald-x64-ordinary-base-1.cg",
+      "bytes": 335670,
+      "sha256": "3a155dd662d493b2ff48f58ac20a4555e62d570bb05821055f7f7dcc7df57dd4"
+    },
+    {
+      "name": "inputs/bald-x64-ordinary-base-2.cg",
+      "bytes": 335670,
+      "sha256": "b7c24282cc4c67328bdb20b8ff5dbeccfff70f12e18e596c9b634f4552243ba0"
+    },
+    {
+      "name": "inputs/bald-x64-ordinary-cand-0.cg",
+      "bytes": 335670,
+      "sha256": "20940853cdc9aa8062b722ce0facae444ecc5067f0f8ae5e71425ba53260ee53"
+    },
+    {
+      "name": "inputs/bald-x64-ordinary-cand-1.cg",
+      "bytes": 335670,
+      "sha256": "9d0392c4d1346739c913662dd3c32d18aab270abc4d263d4641e89cc46f2b05a"
+    },
+    {
+      "name": "inputs/bald-x64-ordinary-cand-2.cg",
+      "bytes": 335670,
+      "sha256": "2e343e0e1fdf35c85592a1a36ec97e1ae625a09850df09fc1cfdd5514714756f"
+    },
+    {
+      "name": "inputs/base/bald-i386-dll-4096.exe",
+      "bytes": 4136,
+      "sha256": "bb71aca98d514059cadd2d89cf8912f870581061004f4a2cb31a23c46f6078c9"
+    },
+    {
+      "name": "inputs/base/bald-i386-dll-64.exe",
+      "bytes": 4136,
+      "sha256": "c350c9171b850bc2b330a10eb021af327610679b5b1dc462b063ef232974a58c"
+    },
+    {
+      "name": "inputs/base/bald-i386-ordinary.exe",
+      "bytes": 2970,
+      "sha256": "7d27f1d44e6c0c52a4a873c64bbd3850799f0e0fe8290bd019b4d426a7184fa6"
+    },
+    {
+      "name": "inputs/base/bald-pe-i386-dll-4096.exe",
+      "bytes": 4136,
+      "sha256": "bb71aca98d514059cadd2d89cf8912f870581061004f4a2cb31a23c46f6078c9"
+    },
+    {
+      "name": "inputs/base/bald-pe-i386-dll-64.exe",
+      "bytes": 4136,
+      "sha256": "c350c9171b850bc2b330a10eb021af327610679b5b1dc462b063ef232974a58c"
+    },
+    {
+      "name": "inputs/base/bald-pe-i386-ordinary.exe",
+      "bytes": 2970,
+      "sha256": "7d27f1d44e6c0c52a4a873c64bbd3850799f0e0fe8290bd019b4d426a7184fa6"
+    },
+    {
+      "name": "inputs/base/bald-pe-x64-dll-4096.exe",
+      "bytes": 4550,
+      "sha256": "83b0ba02243ca9eae2d9821e440c18aad38096d80faa17216b0bb425829791a7"
+    },
+    {
+      "name": "inputs/base/bald-pe-x64-dll-64.exe",
+      "bytes": 4550,
+      "sha256": "cef9e5d5c5893fe2fbc8d277701d474a9622d18958073d8cef186118a731e937"
+    },
+    {
+      "name": "inputs/base/bald-pe-x64-ordinary.exe",
+      "bytes": 2874,
+      "sha256": "4bbbf8f06874f80d8d80e02fea9df866c2d2d788efc85e3145acf800c9f217d4"
+    },
+    {
+      "name": "inputs/base/bald-x64-dll-4096.exe",
+      "bytes": 4550,
+      "sha256": "83b0ba02243ca9eae2d9821e440c18aad38096d80faa17216b0bb425829791a7"
+    },
+    {
+      "name": "inputs/base/bald-x64-dll-64.exe",
+      "bytes": 4550,
+      "sha256": "cef9e5d5c5893fe2fbc8d277701d474a9622d18958073d8cef186118a731e937"
+    },
+    {
+      "name": "inputs/base/bald-x64-ordinary.exe",
+      "bytes": 2874,
+      "sha256": "4bbbf8f06874f80d8d80e02fea9df866c2d2d788efc85e3145acf800c9f217d4"
+    },
+    {
+      "name": "inputs/base/i386-provider-4096.dll",
+      "bytes": 132608,
+      "sha256": "f31596a9f387672a2d88da9aa24845ceb7d608b23fd89ce7919ab15f69ca4afa"
+    },
+    {
+      "name": "inputs/base/i386-provider-64.dll",
+      "bytes": 3584,
+      "sha256": "dfb2a0bd9f7bca90f1e7a6d3a703d47942d7e6584925ee08adeb33b56d32c01e"
+    },
+    {
+      "name": "inputs/base/x64-provider-4096.dll",
+      "bytes": 132608,
+      "sha256": "2067f6559e6ab63b341b4c1576fb2d03b795e27437a62531bc3992b88b762c26"
+    },
+    {
+      "name": "inputs/base/x64-provider-64.dll",
+      "bytes": 3584,
+      "sha256": "cacea3066680272846c8db53bcd820bcf333f4ef072ca5204e34ab3c17ce9603"
+    },
+    {
+      "name": "inputs/cand/bald-i386-dll-4096.exe",
+      "bytes": 4136,
+      "sha256": "bb71aca98d514059cadd2d89cf8912f870581061004f4a2cb31a23c46f6078c9"
+    },
+    {
+      "name": "inputs/cand/bald-i386-dll-64.exe",
+      "bytes": 4136,
+      "sha256": "c350c9171b850bc2b330a10eb021af327610679b5b1dc462b063ef232974a58c"
+    },
+    {
+      "name": "inputs/cand/bald-i386-ordinary.exe",
+      "bytes": 2970,
+      "sha256": "7d27f1d44e6c0c52a4a873c64bbd3850799f0e0fe8290bd019b4d426a7184fa6"
+    },
+    {
+      "name": "inputs/cand/bald-pe-i386-dll-4096.exe",
+      "bytes": 4136,
+      "sha256": "bb71aca98d514059cadd2d89cf8912f870581061004f4a2cb31a23c46f6078c9"
+    },
+    {
+      "name": "inputs/cand/bald-pe-i386-dll-64.exe",
+      "bytes": 4136,
+      "sha256": "c350c9171b850bc2b330a10eb021af327610679b5b1dc462b063ef232974a58c"
+    },
+    {
+      "name": "inputs/cand/bald-pe-i386-ordinary.exe",
+      "bytes": 2970,
+      "sha256": "7d27f1d44e6c0c52a4a873c64bbd3850799f0e0fe8290bd019b4d426a7184fa6"
+    },
+    {
+      "name": "inputs/cand/bald-pe-x64-dll-4096.exe",
+      "bytes": 4550,
+      "sha256": "83b0ba02243ca9eae2d9821e440c18aad38096d80faa17216b0bb425829791a7"
+    },
+    {
+      "name": "inputs/cand/bald-pe-x64-dll-64.exe",
+      "bytes": 4550,
+      "sha256": "cef9e5d5c5893fe2fbc8d277701d474a9622d18958073d8cef186118a731e937"
+    },
+    {
+      "name": "inputs/cand/bald-pe-x64-ordinary.exe",
+      "bytes": 2874,
+      "sha256": "4bbbf8f06874f80d8d80e02fea9df866c2d2d788efc85e3145acf800c9f217d4"
+    },
+    {
+      "name": "inputs/cand/bald-x64-dll-4096.exe",
+      "bytes": 4550,
+      "sha256": "83b0ba02243ca9eae2d9821e440c18aad38096d80faa17216b0bb425829791a7"
+    },
+    {
+      "name": "inputs/cand/bald-x64-dll-64.exe",
+      "bytes": 4550,
+      "sha256": "cef9e5d5c5893fe2fbc8d277701d474a9622d18958073d8cef186118a731e937"
+    },
+    {
+      "name": "inputs/cand/bald-x64-ordinary.exe",
+      "bytes": 2874,
+      "sha256": "4bbbf8f06874f80d8d80e02fea9df866c2d2d788efc85e3145acf800c9f217d4"
+    },
+    {
+      "name": "inputs/cand/i386-provider-4096.dll",
+      "bytes": 132608,
+      "sha256": "f31596a9f387672a2d88da9aa24845ceb7d608b23fd89ce7919ab15f69ca4afa"
+    },
+    {
+      "name": "inputs/cand/i386-provider-64.dll",
+      "bytes": 3584,
+      "sha256": "dfb2a0bd9f7bca90f1e7a6d3a703d47942d7e6584925ee08adeb33b56d32c01e"
+    },
+    {
+      "name": "inputs/cand/x64-provider-4096.dll",
+      "bytes": 132608,
+      "sha256": "2067f6559e6ab63b341b4c1576fb2d03b795e27437a62531bc3992b88b762c26"
+    },
+    {
+      "name": "inputs/cand/x64-provider-64.dll",
+      "bytes": 3584,
+      "sha256": "cacea3066680272846c8db53bcd820bcf333f4ef072ca5204e34ab3c17ce9603"
+    },
+    {
+      "name": "inputs/i386-plain.c",
+      "bytes": 31,
+      "sha256": "90efaa1afa94c31c27fb51bdfb023fd1f50dd07bc9161905bef2439da0cd6915"
+    },
+    {
+      "name": "inputs/i386-plain.obj",
+      "bytes": 420,
+      "sha256": "769ea70d3e5f1add65765ca5e68e8b66925359e405ed110a7a342a617485ab3b"
+    },
+    {
+      "name": "inputs/i386-provider-4096.c",
+      "bytes": 114319,
+      "sha256": "6d1a02835eb90d95b596221bdf5d954c1ca8a8337b6a55e4ecc10a7d6d8231ab"
+    },
+    {
+      "name": "inputs/i386-provider-4096.dll",
+      "bytes": 132608,
+      "sha256": "f31596a9f387672a2d88da9aa24845ceb7d608b23fd89ce7919ab15f69ca4afa"
+    },
+    {
+      "name": "inputs/i386-provider-4096.lib",
+      "bytes": 681268,
+      "sha256": "76e2de4e5d9651455de929ae589e6e1e9df90ec858d647740dfcfdb7f77b92b0"
+    },
+    {
+      "name": "inputs/i386-provider-4096.obj",
+      "bytes": 139668,
+      "sha256": "2a2311676867353c9443edbe6ab086047c5fdc94f33fc1ddf86bb399b89ec267"
+    },
+    {
+      "name": "inputs/i386-provider-4096.rsp",
+      "bytes": 57534,
+      "sha256": "eda1ad2b351886c6a7bf80557443a8f317d3d7a0a079d6bfd6e5c0fdbcabca1e"
+    },
+    {
+      "name": "inputs/i386-provider-64.c",
+      "bytes": 1783,
+      "sha256": "d7c7fccae6bad1915ec6f40ba6a7acb2479fd325d275e53520dfee13bffe9506"
+    },
+    {
+      "name": "inputs/i386-provider-64.dll",
+      "bytes": 3584,
+      "sha256": "dfb2a0bd9f7bca90f1e7a6d3a703d47942d7e6584925ee08adeb33b56d32c01e"
+    },
+    {
+      "name": "inputs/i386-provider-64.lib",
+      "bytes": 11810,
+      "sha256": "5c2ed2bfd80b0939e86b4e4e9a50ee79dc7ce7581de7de9b2148c2ebc72b6a76"
+    },
+    {
+      "name": "inputs/i386-provider-64.obj",
+      "bytes": 2562,
+      "sha256": "07388bee3b841d6d435f3daee4e522b530e7c7757a82292b8b7b69253af8d1f2"
+    },
+    {
+      "name": "inputs/i386-provider-64.rsp",
+      "bytes": 1082,
+      "sha256": "0b6ef1fc48959b13587147ba5b6dc3cb92d292f7d14d9ce09a72fe56d819827b"
+    },
+    {
+      "name": "inputs/i386-root-4096.c",
+      "bytes": 97,
+      "sha256": "d794acf6b1b8534220e0838af63b8938a1f3974e1ce5806cbd07ee14ced0affd"
+    },
+    {
+      "name": "inputs/i386-root-4096.obj",
+      "bytes": 501,
+      "sha256": "88e0ef5e8e7e467c0183d64b0768f1aefb6a9aee029580956af4f7c088de5931"
+    },
+    {
+      "name": "inputs/i386-root-4096.reference.exe",
+      "bytes": 2560,
+      "sha256": "dbaa32d54456e6a7b8b98bed2886708d80447ac4dd620fc4aa9cc017c20657fd"
+    },
+    {
+      "name": "inputs/i386-root-64.c",
+      "bytes": 97,
+      "sha256": "1d78c5436e074de737eebe253914c0ecdc2a8108ec4872bf207e07166d7fdfb6"
+    },
+    {
+      "name": "inputs/i386-root-64.obj",
+      "bytes": 501,
+      "sha256": "144fbf4d682dc3000909bcbd01637a99a03bf55fc2f3c25584ce94d251bacd6c"
+    },
+    {
+      "name": "inputs/i386-root-64.reference.exe",
+      "bytes": 2560,
+      "sha256": "7822e55622278c88323e66cd0c6940c7983b5c122b3011f102a3da6970f4fab9"
+    },
+    {
+      "name": "inputs/x64-plain.c",
+      "bytes": 31,
+      "sha256": "90efaa1afa94c31c27fb51bdfb023fd1f50dd07bc9161905bef2439da0cd6915"
+    },
+    {
+      "name": "inputs/x64-plain.obj",
+      "bytes": 420,
+      "sha256": "12342b7d05ac79d730863d784b085259d2cb083ff0d7a578703c0f659d2e274e"
+    },
+    {
+      "name": "inputs/x64-provider-4096.c",
+      "bytes": 114319,
+      "sha256": "6d1a02835eb90d95b596221bdf5d954c1ca8a8337b6a55e4ecc10a7d6d8231ab"
+    },
+    {
+      "name": "inputs/x64-provider-4096.dll",
+      "bytes": 132608,
+      "sha256": "2067f6559e6ab63b341b4c1576fb2d03b795e27437a62531bc3992b88b762c26"
+    },
+    {
+      "name": "inputs/x64-provider-4096.lib",
+      "bytes": 656690,
+      "sha256": "c14c793a5748418be598a48b47943aeb8a8bbe9ea46daa1e5821cd94218db6a2"
+    },
+    {
+      "name": "inputs/x64-provider-4096.obj",
+      "bytes": 139668,
+      "sha256": "37a3e95a633c612d91977185db00a1ae68127693a2b67268dfd5f0cb3846343e"
+    },
+    {
+      "name": "inputs/x64-provider-4096.rsp",
+      "bytes": 57532,
+      "sha256": "cbd13507150faf5d32a031faa5ddd5f0d643687e94c03f675170cc5a6f5fa7ab"
+    },
+    {
+      "name": "inputs/x64-provider-64.c",
+      "bytes": 1783,
+      "sha256": "d7c7fccae6bad1915ec6f40ba6a7acb2479fd325d275e53520dfee13bffe9506"
+    },
+    {
+      "name": "inputs/x64-provider-64.dll",
+      "bytes": 3584,
+      "sha256": "cacea3066680272846c8db53bcd820bcf333f4ef072ca5204e34ab3c17ce9603"
+    },
+    {
+      "name": "inputs/x64-provider-64.lib",
+      "bytes": 11424,
+      "sha256": "7023afbb77b675c1503f033203cc6afd2338c9c589f46d91c560a5711545f8fa"
+    },
+    {
+      "name": "inputs/x64-provider-64.obj",
+      "bytes": 2562,
+      "sha256": "6d4424737e0e6096cc5811765494de7a6375d5a08d50d2bbba6f682ba988db4f"
+    },
+    {
+      "name": "inputs/x64-provider-64.rsp",
+      "bytes": 1080,
+      "sha256": "72b99901266e95aa80202864baccc1170d13775b278c945c2a982b5a7f1bede5"
+    },
+    {
+      "name": "inputs/x64-root-4096.c",
+      "bytes": 97,
+      "sha256": "d794acf6b1b8534220e0838af63b8938a1f3974e1ce5806cbd07ee14ced0affd"
+    },
+    {
+      "name": "inputs/x64-root-4096.obj",
+      "bytes": 710,
+      "sha256": "4e1117ef0475720d98baacb8c25f3f3109d5dd4bf910a376840064c0f34fc321"
+    },
+    {
+      "name": "inputs/x64-root-4096.reference.exe",
+      "bytes": 2560,
+      "sha256": "12296e67206c6d558cbc1841f283537966854d52e6f9a3d736fed0df22d18ce9"
+    },
+    {
+      "name": "inputs/x64-root-64.c",
+      "bytes": 97,
+      "sha256": "1d78c5436e074de737eebe253914c0ecdc2a8108ec4872bf207e07166d7fdfb6"
+    },
+    {
+      "name": "inputs/x64-root-64.obj",
+      "bytes": 710,
+      "sha256": "10813cb5c9a97748e4d11d238670320d46dd48accdcef93fcbc924d0be447962"
+    },
+    {
+      "name": "inputs/x64-root-64.reference.exe",
+      "bytes": 2560,
+      "sha256": "541b663779a08ec40925bc25f8cec789a19c82a87d01ea100c9eabb4b4b7eae8"
+    },
+    {
+      "name": "logs/profile.log",
+      "bytes": 858,
+      "sha256": "5bfa709f341d39482324fa15e24281b3716a88979c10d8d75ea03182938a371d"
+    },
+    {
+      "name": "logs/performance.log",
+      "bytes": 1262,
+      "sha256": "33da807055200e151d38cf1d0d1cfd6dadb94dfe6607037e87dd5b48f4b139bd"
+    },
+    {
+      "name": "logs/baseline-build.log",
+      "bytes": 38507,
+      "sha256": "9c9945a7bdb9c656d072ac5becac5e824d08cfa716de72c875c4b76d254c8cef"
+    },
+    {
+      "name": "logs/candidate-build.log",
+      "bytes": 489,
+      "sha256": "25269967b78b62acfeb2f82fd6d555b326c8bcee0592d8dddfc1ad15c763c901"
+    },
+    {
+      "name": "logs/perf-runtime.log",
+      "bytes": 484,
+      "sha256": "ed5c23c5111796feaa1a3328c08c70d810a1edd77556ed62c89ace386be4d71b"
+    },
+    {
+      "name": "results/runtime-validation.json",
+      "bytes": 4750,
+      "sha256": "d34d7b74172ef27370040766859b37da9adb12335f6ce729ac414661b7271633"
+    }
+  ]
+}

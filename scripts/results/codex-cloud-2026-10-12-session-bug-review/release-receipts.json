@@ -1,0 +1,12 @@
+{
+  "bald": {
+    "path": "/workspace/bald/target/release/bald",
+    "sha256": "8b43cbe1ff0e29f68a3275e21e80ead511d192940d5d4a3c236da01e5ac1f88c",
+    "bytes": 237908048
+  },
+  "bald-dynamic": {
+    "path": "/workspace/bald/target/release/bald-dynamic",
+    "sha256": "7bf8347c3c8e9ab0bbddaab323d64f5d1dcacb27dd1a543aa4c50a2bd3e2d162",
+    "bytes": 236737720
+  }
+}

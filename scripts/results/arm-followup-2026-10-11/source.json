@@ -4,5 +4,8 @@
   "source_archive_bytes": 99143680,
   "v2_dedup_source_sha256": "fba763a03e502f2d1c2c064c349024da0832e6d05f5a6a71636cf979531901ca",
   "final_dedup_source_sha256": "f8585e4126c57f1a010f5498f69975b62fc0c14eae9f2ff0b6395a702f9bd4bd",
-  "fixed_runner_sha256": "95beec0ebc794fc5779d14378c140d037589ca84bbe2c7372fd716631925ed86"
+  "fixed_runner_sha256": "95beec0ebc794fc5779d14378c140d037589ca84bbe2c7372fd716631925ed86",
+  "shipping_dedup_source_sha256": "3bc52e48d54639f32a789da8efadae3b58b81394a1c9a9cf933ad1eb262c3bd9",
+  "qualification_binary_sha256": "58ff71e3e0db1dc5a553c9f517b4d23daae31ba68ce15a7a603f5d092e024f3c",
+  "isolated_shipping_candidate_binary_sha256": "2f541aa643184cb1814a8486ce92e4879008cb4f64375cd1ddabb37eda058614"
 }

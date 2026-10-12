@@ -1,0 +1,16 @@
+0 331.224094
+1 308.745209
+2 310.496892
+3 321.419074
+4 308.698129
+5 302.755677
+6 315.734823
+7 311.206454
+8 322.978877
+9 314.553221
+10 311.860495
+11 304.941842
+[ perf record: Woken up 2573 times to write data ]
+Warning:
+2 out of order events recorded.
+[ perf record: Captured and wrote 878.803 MB /home/user/bald-lo-evidence/lo-calls.perf (105852 samples) ]

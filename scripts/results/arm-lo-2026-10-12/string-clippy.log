@@ -1,0 +1,4 @@
+   Compiling bald-x86-features v0.1.0 (/home/user/bald-lo/crates/bald-x86-features)
+    Checking bald-rustc-unit-name v0.1.0 (/home/user/bald-lo/crates/bald-rustc-unit-name)
+    Checking bald-input-name v0.1.0 (/home/user/bald-lo/crates/bald-input-name)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.71s

@@ -1,0 +1,233 @@
+{
+  "baseline_binary_sha256": "a92b88b660f3fae789b4f5083dd472b98c43b7f71d40d28c7bbd4a31005c1cd5",
+  "candidate_binary_sha256": {
+    "bald": "8b65e541284839f4b354c0dd618edcfd737c0b484cea7e76f0b3ed528d287008",
+    "bald-pe": "6888636d1238c4ec147190ebd93e56706c554648f1c0d0dc1d85ce8ac49e1702"
+  },
+  "cases": [
+    {
+      "arch": "x64",
+      "variant": "short-directory",
+      "expected": 42,
+      "loader_controls": {
+        "baseline original-DLL link": {
+          "exit": 42,
+          "image_sha256": "10adaaf38f01796286edd5badba490ef5a234662dc0545b1bd5441d4a750a773"
+        },
+        "LLVM import-library link": {
+          "exit": 42,
+          "image_sha256": "a58c16ad41da336e6b0f4b189705bd4d1cf618631dcb6a8314011aa7f9cf5b99"
+        }
+      },
+      "candidate_runs": {
+        "bald": {
+          "exit": 42,
+          "image_sha256": "10adaaf38f01796286edd5badba490ef5a234662dc0545b1bd5441d4a750a773"
+        },
+        "bald-pe": {
+          "exit": 42,
+          "image_sha256": "10adaaf38f01796286edd5badba490ef5a234662dc0545b1bd5441d4a750a773"
+        }
+      },
+      "dll_sha256": "e1c6950580c3d25b2744d509bdb5c1ba9bbf3f4c6772d505790a4fb6d2237b8f",
+      "baseline_link_exit": 1,
+      "baseline_link_stderr": "bald: error[malformed-input]: cannot import from /tmp/bald-pe-rva-perf/regressions/x64/short-directory/provider.dll: cannot read the DLL name in its export directory: malformed PE image\n"
+    },
+    {
+      "arch": "x64",
+      "variant": "header-directory",
+      "expected": 42,
+      "loader_controls": {
+        "baseline original-DLL link": {
+          "exit": 42,
+          "image_sha256": "10adaaf38f01796286edd5badba490ef5a234662dc0545b1bd5441d4a750a773"
+        },
+        "LLVM import-library link": {
+          "exit": 42,
+          "image_sha256": "a58c16ad41da336e6b0f4b189705bd4d1cf618631dcb6a8314011aa7f9cf5b99"
+        }
+      },
+      "candidate_runs": {
+        "bald": {
+          "exit": 42,
+          "image_sha256": "10adaaf38f01796286edd5badba490ef5a234662dc0545b1bd5441d4a750a773"
+        },
+        "bald-pe": {
+          "exit": 42,
+          "image_sha256": "10adaaf38f01796286edd5badba490ef5a234662dc0545b1bd5441d4a750a773"
+        }
+      },
+      "dll_sha256": "4f87720ebd06fa04d7375843f653ec6a6b919cb3873723c333b5379c5bc73d00",
+      "baseline_link_exit": 1,
+      "baseline_link_stderr": "bald: error[malformed-input]: cannot import from /tmp/bald-pe-rva-perf/regressions/x64/header-directory/provider.dll: the PE export directory lies in no section\n"
+    },
+    {
+      "arch": "x64",
+      "variant": "header-name",
+      "expected": 42,
+      "loader_controls": {
+        "baseline original-DLL link": {
+          "exit": 42,
+          "image_sha256": "10adaaf38f01796286edd5badba490ef5a234662dc0545b1bd5441d4a750a773"
+        },
+        "LLVM import-library link": {
+          "exit": 42,
+          "image_sha256": "a58c16ad41da336e6b0f4b189705bd4d1cf618631dcb6a8314011aa7f9cf5b99"
+        }
+      },
+      "candidate_runs": {
+        "bald": {
+          "exit": 42,
+          "image_sha256": "10adaaf38f01796286edd5badba490ef5a234662dc0545b1bd5441d4a750a773"
+        },
+        "bald-pe": {
+          "exit": 42,
+          "image_sha256": "10adaaf38f01796286edd5badba490ef5a234662dc0545b1bd5441d4a750a773"
+        }
+      },
+      "dll_sha256": "cdacdb7b3ca9a3cf89e1662d3d5b45a55e673840deae0fe155ed9834c92fbb4d",
+      "baseline_link_exit": 1,
+      "baseline_link_stderr": "bald: error[malformed-input]: cannot import from /tmp/bald-pe-rva-perf/regressions/x64/header-name/provider.dll: cannot read a PE export name: malformed PE image\n"
+    },
+    {
+      "arch": "x64",
+      "variant": "zero-virtual-size",
+      "expected": 42,
+      "loader_controls": {
+        "baseline original-DLL link": {
+          "exit": 42,
+          "image_sha256": "10adaaf38f01796286edd5badba490ef5a234662dc0545b1bd5441d4a750a773"
+        },
+        "LLVM import-library link": {
+          "exit": 42,
+          "image_sha256": "a58c16ad41da336e6b0f4b189705bd4d1cf618631dcb6a8314011aa7f9cf5b99"
+        }
+      },
+      "candidate_runs": {
+        "bald": {
+          "exit": 42,
+          "image_sha256": "10adaaf38f01796286edd5badba490ef5a234662dc0545b1bd5441d4a750a773"
+        },
+        "bald-pe": {
+          "exit": 42,
+          "image_sha256": "10adaaf38f01796286edd5badba490ef5a234662dc0545b1bd5441d4a750a773"
+        }
+      },
+      "dll_sha256": "7ab8ec2e39bc320df19a8491f961c30aa342df63f0af61be93a0904d8a04a763",
+      "baseline_link_exit": 1,
+      "baseline_link_stderr": "bald: error[malformed-input]: cannot import from /tmp/bald-pe-rva-perf/regressions/x64/zero-virtual-size/provider.dll: the PE export directory lies in no section\n"
+    },
+    {
+      "arch": "i386",
+      "variant": "short-directory",
+      "expected": 42,
+      "loader_controls": {
+        "baseline original-DLL link": {
+          "exit": 42,
+          "image_sha256": "3040848ee4bf3a4dcc1487b69a2df0471cf2d481cbd3c17f31a55f1f8b0fb374"
+        },
+        "LLVM import-library link": {
+          "exit": 42,
+          "image_sha256": "eee01e41a875d9b19e3447732dfb43ecd11d5d096101e3b9a91ea7a2e5cfb957"
+        }
+      },
+      "candidate_runs": {
+        "bald": {
+          "exit": 42,
+          "image_sha256": "3040848ee4bf3a4dcc1487b69a2df0471cf2d481cbd3c17f31a55f1f8b0fb374"
+        },
+        "bald-pe": {
+          "exit": 42,
+          "image_sha256": "3040848ee4bf3a4dcc1487b69a2df0471cf2d481cbd3c17f31a55f1f8b0fb374"
+        }
+      },
+      "dll_sha256": "25dd60542b47eb975b31d4fdda6f812ae9e722652fabc3e60c0eb9ba2c0bbfe0",
+      "baseline_link_exit": 1,
+      "baseline_link_stderr": "bald: error[malformed-input]: cannot import from /tmp/bald-pe-rva-perf/regressions/i386/short-directory/provider.dll: cannot read the DLL name in its export directory: malformed PE image\n"
+    },
+    {
+      "arch": "i386",
+      "variant": "header-directory",
+      "expected": 42,
+      "loader_controls": {
+        "baseline original-DLL link": {
+          "exit": 42,
+          "image_sha256": "3040848ee4bf3a4dcc1487b69a2df0471cf2d481cbd3c17f31a55f1f8b0fb374"
+        },
+        "LLVM import-library link": {
+          "exit": 42,
+          "image_sha256": "eee01e41a875d9b19e3447732dfb43ecd11d5d096101e3b9a91ea7a2e5cfb957"
+        }
+      },
+      "candidate_runs": {
+        "bald": {
+          "exit": 42,
+          "image_sha256": "3040848ee4bf3a4dcc1487b69a2df0471cf2d481cbd3c17f31a55f1f8b0fb374"
+        },
+        "bald-pe": {
+          "exit": 42,
+          "image_sha256": "3040848ee4bf3a4dcc1487b69a2df0471cf2d481cbd3c17f31a55f1f8b0fb374"
+        }
+      },
+      "dll_sha256": "728a147a4337b5bbc88ade75b69f33f459b216cc0b6390c6be67545ea8942234",
+      "baseline_link_exit": 1,
+      "baseline_link_stderr": "bald: error[malformed-input]: cannot import from /tmp/bald-pe-rva-perf/regressions/i386/header-directory/provider.dll: the PE export directory lies in no section\n"
+    },
+    {
+      "arch": "i386",
+      "variant": "header-name",
+      "expected": 42,
+      "loader_controls": {
+        "baseline original-DLL link": {
+          "exit": 42,
+          "image_sha256": "3040848ee4bf3a4dcc1487b69a2df0471cf2d481cbd3c17f31a55f1f8b0fb374"
+        },
+        "LLVM import-library link": {
+          "exit": 42,
+          "image_sha256": "eee01e41a875d9b19e3447732dfb43ecd11d5d096101e3b9a91ea7a2e5cfb957"
+        }
+      },
+      "candidate_runs": {
+        "bald": {
+          "exit": 42,
+          "image_sha256": "3040848ee4bf3a4dcc1487b69a2df0471cf2d481cbd3c17f31a55f1f8b0fb374"
+        },
+        "bald-pe": {
+          "exit": 42,
+          "image_sha256": "3040848ee4bf3a4dcc1487b69a2df0471cf2d481cbd3c17f31a55f1f8b0fb374"
+        }
+      },
+      "dll_sha256": "884d2ec85520c1bed632b74ea961d3ddb001ce80ab0dd6fa20119e048e5c88bc",
+      "baseline_link_exit": 1,
+      "baseline_link_stderr": "bald: error[malformed-input]: cannot import from /tmp/bald-pe-rva-perf/regressions/i386/header-name/provider.dll: cannot read a PE export name: malformed PE image\n"
+    },
+    {
+      "arch": "i386",
+      "variant": "zero-virtual-size",
+      "expected": 42,
+      "loader_controls": {
+        "baseline original-DLL link": {
+          "exit": 42,
+          "image_sha256": "3040848ee4bf3a4dcc1487b69a2df0471cf2d481cbd3c17f31a55f1f8b0fb374"
+        },
+        "LLVM import-library link": {
+          "exit": 42,
+          "image_sha256": "eee01e41a875d9b19e3447732dfb43ecd11d5d096101e3b9a91ea7a2e5cfb957"
+        }
+      },
+      "candidate_runs": {
+        "bald": {
+          "exit": 42,
+          "image_sha256": "3040848ee4bf3a4dcc1487b69a2df0471cf2d481cbd3c17f31a55f1f8b0fb374"
+        },
+        "bald-pe": {
+          "exit": 42,
+          "image_sha256": "3040848ee4bf3a4dcc1487b69a2df0471cf2d481cbd3c17f31a55f1f8b0fb374"
+        }
+      },
+      "dll_sha256": "02ef7f15369044224be8756bd71c2f40412555b050ae8c8bab4992b732c8615e",
+      "baseline_link_exit": 1,
+      "baseline_link_stderr": "bald: error[malformed-input]: cannot import from /tmp/bald-pe-rva-perf/regressions/i386/zero-virtual-size/provider.dll: the PE export directory lies in no section\n"
+    }
+  ]
+}

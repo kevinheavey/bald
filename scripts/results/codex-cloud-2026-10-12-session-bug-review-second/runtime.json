@@ -1,0 +1,440 @@
+{
+  "status": "passed",
+  "checks": [
+    {
+      "binary": "/workspace/bald/target/release/bald-dynamic",
+      "executable": null,
+      "arguments": [
+        "--no-fork",
+        "--threads=1",
+        "-e",
+        "_start",
+        "/tmp/bald-second-review-runtime-ap63c1t8/start.o",
+        "-o",
+        "/tmp/bald-second-review-runtime-ap63c1t8/native"
+      ],
+      "exit": 0,
+      "stderr": "",
+      "output_exists": true
+    },
+    {
+      "binary": "/workspace/bald/target/release/bald-dynamic",
+      "executable": null,
+      "arguments": [
+        "--no-fork",
+        "--threads=1",
+        "-e",
+        "_start",
+        "/tmp/bald-second-review-runtime-ap63c1t8/start-lto.o",
+        "-o",
+        "/tmp/bald-second-review-runtime-ap63c1t8/gcc-lto"
+      ],
+      "exit": 0,
+      "stderr": "",
+      "output_exists": true
+    },
+    {
+      "binary": "/workspace/bald/target/release/bald-dynamic",
+      "executable": null,
+      "arguments": [
+        "--no-fork",
+        "--threads=1",
+        "-shared",
+        "/nodefaultlib",
+        "--lto-library",
+        "/workspace/tooling/llvm/usr/lib/llvm-22/lib/libLTO.so.22.1",
+        "/tmp/bald-second-review-runtime-ap63c1t8/answer.bc",
+        "/export:answer",
+        "-o",
+        "/tmp/bald-second-review-runtime-ap63c1t8/answer.dll"
+      ],
+      "exit": 0,
+      "stderr": "",
+      "output_exists": true
+    },
+    {
+      "binary": "/workspace/bald/target/release/bald-dynamic",
+      "executable": null,
+      "arguments": [
+        "--threads=1",
+        "-e",
+        "_start",
+        "/tmp/bald-second-review-runtime-ap63c1t8/start.o",
+        "-o",
+        "/tmp/bald-second-review-runtime-ap63c1t8/native"
+      ],
+      "exit": 0,
+      "stderr": "",
+      "output_exists": true
+    },
+    {
+      "binary": "/workspace/bald/target/release/bald-dynamic",
+      "executable": null,
+      "arguments": [
+        "--threads=1",
+        "-e",
+        "_start",
+        "/tmp/bald-second-review-runtime-ap63c1t8/start-lto.o",
+        "-o",
+        "/tmp/bald-second-review-runtime-ap63c1t8/gcc-lto"
+      ],
+      "exit": 0,
+      "stderr": "",
+      "output_exists": true
+    },
+    {
+      "binary": "/workspace/bald/target/release/bald-dynamic",
+      "executable": null,
+      "arguments": [
+        "--threads=1",
+        "-shared",
+        "/nodefaultlib",
+        "--lto-library",
+        "/workspace/tooling/llvm/usr/lib/llvm-22/lib/libLTO.so.22.1",
+        "/tmp/bald-second-review-runtime-ap63c1t8/answer.bc",
+        "/export:answer",
+        "-o",
+        "/tmp/bald-second-review-runtime-ap63c1t8/answer.dll"
+      ],
+      "exit": 0,
+      "stderr": "",
+      "output_exists": true
+    },
+    {
+      "binary": "/tmp/bald-second-review-static/bald-dynamic",
+      "executable": null,
+      "arguments": [
+        "--no-fork",
+        "--threads=1",
+        "-e",
+        "_start",
+        "/tmp/bald-second-review-runtime-ap63c1t8/start.o",
+        "-o",
+        "/tmp/bald-second-review-runtime-ap63c1t8/native"
+      ],
+      "exit": 0,
+      "stderr": "",
+      "output_exists": true
+    },
+    {
+      "binary": "/tmp/bald-second-review-static/bald-dynamic",
+      "executable": null,
+      "arguments": [
+        "--no-fork",
+        "--threads=1",
+        "-e",
+        "_start",
+        "/tmp/bald-second-review-runtime-ap63c1t8/start-lto.o",
+        "-o",
+        "/tmp/bald-second-review-runtime-ap63c1t8/gcc-lto"
+      ],
+      "exit": 1,
+      "stderr": "bald: error[malformed-input]: bald-dynamic is statically linked; rebuild without globally forcing crt-static to load shared plugins\n",
+      "output_exists": false
+    },
+    {
+      "binary": "/tmp/bald-second-review-static/bald-dynamic",
+      "executable": null,
+      "arguments": [
+        "--no-fork",
+        "--threads=1",
+        "-shared",
+        "/nodefaultlib",
+        "--lto-library",
+        "/workspace/tooling/llvm/usr/lib/llvm-22/lib/libLTO.so.22.1",
+        "/tmp/bald-second-review-runtime-ap63c1t8/answer.bc",
+        "/export:answer",
+        "-o",
+        "/tmp/bald-second-review-runtime-ap63c1t8/answer.dll"
+      ],
+      "exit": 1,
+      "stderr": "bald: error[malformed-input]: loading the LTO library /workspace/tooling/llvm/usr/lib/llvm-22/lib/libLTO.so.22.1: bald-dynamic is statically linked; rebuild without globally forcing crt-static to load shared plugins\n",
+      "output_exists": false
+    },
+    {
+      "binary": "/tmp/bald-second-review-static/bald-dynamic",
+      "executable": null,
+      "arguments": [
+        "--threads=1",
+        "-e",
+        "_start",
+        "/tmp/bald-second-review-runtime-ap63c1t8/start.o",
+        "-o",
+        "/tmp/bald-second-review-runtime-ap63c1t8/native"
+      ],
+      "exit": 0,
+      "stderr": "",
+      "output_exists": true
+    },
+    {
+      "binary": "/tmp/bald-second-review-static/bald-dynamic",
+      "executable": null,
+      "arguments": [
+        "--threads=1",
+        "-e",
+        "_start",
+        "/tmp/bald-second-review-runtime-ap63c1t8/start-lto.o",
+        "-o",
+        "/tmp/bald-second-review-runtime-ap63c1t8/gcc-lto"
+      ],
+      "exit": 1,
+      "stderr": "bald: error[malformed-input]: bald-dynamic is statically linked; rebuild without globally forcing crt-static to load shared plugins\n",
+      "output_exists": false
+    },
+    {
+      "binary": "/tmp/bald-second-review-static/bald-dynamic",
+      "executable": null,
+      "arguments": [
+        "--threads=1",
+        "-shared",
+        "/nodefaultlib",
+        "--lto-library",
+        "/workspace/tooling/llvm/usr/lib/llvm-22/lib/libLTO.so.22.1",
+        "/tmp/bald-second-review-runtime-ap63c1t8/answer.bc",
+        "/export:answer",
+        "-o",
+        "/tmp/bald-second-review-runtime-ap63c1t8/answer.dll"
+      ],
+      "exit": 1,
+      "stderr": "bald: error[malformed-input]: loading the LTO library /workspace/tooling/llvm/usr/lib/llvm-22/lib/libLTO.so.22.1: bald-dynamic is statically linked; rebuild without globally forcing crt-static to load shared plugins\n",
+      "output_exists": false
+    },
+    {
+      "binary": "/tmp/bald-second-review-runtime-ap63c1t8/pair/bald",
+      "executable": null,
+      "arguments": [
+        "--no-fork",
+        "--threads=1",
+        "-e",
+        "_start",
+        "/tmp/bald-second-review-runtime-ap63c1t8/start.o",
+        "-o",
+        "/tmp/bald-second-review-runtime-ap63c1t8/native"
+      ],
+      "exit": 0,
+      "stderr": "",
+      "output_exists": true
+    },
+    {
+      "binary": "/tmp/bald-second-review-runtime-ap63c1t8/pair/bald",
+      "executable": null,
+      "arguments": [
+        "--no-fork",
+        "--threads=1",
+        "-e",
+        "_start",
+        "/tmp/bald-second-review-runtime-ap63c1t8/start-lto.o",
+        "-o",
+        "/tmp/bald-second-review-runtime-ap63c1t8/gcc-lto"
+      ],
+      "exit": 1,
+      "stderr": "bald: error[malformed-input]: bald-dynamic is statically linked; rebuild without globally forcing crt-static to load shared plugins\n",
+      "output_exists": false
+    },
+    {
+      "binary": "/tmp/bald-second-review-runtime-ap63c1t8/pair/bald",
+      "executable": null,
+      "arguments": [
+        "--no-fork",
+        "--threads=1",
+        "-shared",
+        "/nodefaultlib",
+        "--lto-library",
+        "/workspace/tooling/llvm/usr/lib/llvm-22/lib/libLTO.so.22.1",
+        "/tmp/bald-second-review-runtime-ap63c1t8/answer.bc",
+        "/export:answer",
+        "-o",
+        "/tmp/bald-second-review-runtime-ap63c1t8/answer.dll"
+      ],
+      "exit": 1,
+      "stderr": "bald: error[malformed-input]: loading the LTO library /workspace/tooling/llvm/usr/lib/llvm-22/lib/libLTO.so.22.1: bald-dynamic is statically linked; rebuild without globally forcing crt-static to load shared plugins\n",
+      "output_exists": false
+    },
+    {
+      "binary": "/tmp/bald-second-review-runtime-ap63c1t8/pair/bald",
+      "executable": null,
+      "arguments": [
+        "--threads=1",
+        "-e",
+        "_start",
+        "/tmp/bald-second-review-runtime-ap63c1t8/start.o",
+        "-o",
+        "/tmp/bald-second-review-runtime-ap63c1t8/native"
+      ],
+      "exit": 0,
+      "stderr": "",
+      "output_exists": true
+    },
+    {
+      "binary": "/tmp/bald-second-review-runtime-ap63c1t8/pair/bald",
+      "executable": null,
+      "arguments": [
+        "--threads=1",
+        "-e",
+        "_start",
+        "/tmp/bald-second-review-runtime-ap63c1t8/start-lto.o",
+        "-o",
+        "/tmp/bald-second-review-runtime-ap63c1t8/gcc-lto"
+      ],
+      "exit": 1,
+      "stderr": "bald: error[malformed-input]: bald-dynamic is statically linked; rebuild without globally forcing crt-static to load shared plugins\n",
+      "output_exists": false
+    },
+    {
+      "binary": "/tmp/bald-second-review-runtime-ap63c1t8/pair/bald",
+      "executable": null,
+      "arguments": [
+        "--threads=1",
+        "-shared",
+        "/nodefaultlib",
+        "--lto-library",
+        "/workspace/tooling/llvm/usr/lib/llvm-22/lib/libLTO.so.22.1",
+        "/tmp/bald-second-review-runtime-ap63c1t8/answer.bc",
+        "/export:answer",
+        "-o",
+        "/tmp/bald-second-review-runtime-ap63c1t8/answer.dll"
+      ],
+      "exit": 1,
+      "stderr": "bald: error[malformed-input]: loading the LTO library /workspace/tooling/llvm/usr/lib/llvm-22/lib/libLTO.so.22.1: bald-dynamic is statically linked; rebuild without globally forcing crt-static to load shared plugins\n",
+      "output_exists": false
+    },
+    {
+      "binary": "/tmp/bald-second-review-runtime-ap63c1t8/renamed-linker",
+      "executable": null,
+      "arguments": [
+        "--no-fork",
+        "--threads=1",
+        "-e",
+        "_start",
+        "/tmp/bald-second-review-runtime-ap63c1t8/start.o",
+        "-o",
+        "/tmp/bald-second-review-runtime-ap63c1t8/native"
+      ],
+      "exit": 0,
+      "stderr": "",
+      "output_exists": true
+    },
+    {
+      "binary": "/tmp/bald-second-review-runtime-ap63c1t8/renamed-linker",
+      "executable": null,
+      "arguments": [
+        "--no-fork",
+        "--threads=1",
+        "-e",
+        "_start",
+        "/tmp/bald-second-review-runtime-ap63c1t8/start-lto.o",
+        "-o",
+        "/tmp/bald-second-review-runtime-ap63c1t8/gcc-lto"
+      ],
+      "exit": 1,
+      "stderr": "bald: error[malformed-input]: bald-dynamic is statically linked; rebuild without globally forcing crt-static to load shared plugins\n",
+      "output_exists": false
+    },
+    {
+      "binary": "/tmp/bald-second-review-runtime-ap63c1t8/renamed-linker",
+      "executable": null,
+      "arguments": [
+        "--no-fork",
+        "--threads=1",
+        "-shared",
+        "/nodefaultlib",
+        "--lto-library",
+        "/workspace/tooling/llvm/usr/lib/llvm-22/lib/libLTO.so.22.1",
+        "/tmp/bald-second-review-runtime-ap63c1t8/answer.bc",
+        "/export:answer",
+        "-o",
+        "/tmp/bald-second-review-runtime-ap63c1t8/answer.dll"
+      ],
+      "exit": 1,
+      "stderr": "bald: error[malformed-input]: loading the LTO library /workspace/tooling/llvm/usr/lib/llvm-22/lib/libLTO.so.22.1: bald-dynamic is statically linked; rebuild without globally forcing crt-static to load shared plugins\n",
+      "output_exists": false
+    },
+    {
+      "binary": "/tmp/bald-second-review-runtime-ap63c1t8/renamed-linker",
+      "executable": null,
+      "arguments": [
+        "--threads=1",
+        "-e",
+        "_start",
+        "/tmp/bald-second-review-runtime-ap63c1t8/start.o",
+        "-o",
+        "/tmp/bald-second-review-runtime-ap63c1t8/native"
+      ],
+      "exit": 0,
+      "stderr": "",
+      "output_exists": true
+    },
+    {
+      "binary": "/tmp/bald-second-review-runtime-ap63c1t8/renamed-linker",
+      "executable": null,
+      "arguments": [
+        "--threads=1",
+        "-e",
+        "_start",
+        "/tmp/bald-second-review-runtime-ap63c1t8/start-lto.o",
+        "-o",
+        "/tmp/bald-second-review-runtime-ap63c1t8/gcc-lto"
+      ],
+      "exit": 1,
+      "stderr": "bald: error[malformed-input]: bald-dynamic is statically linked; rebuild without globally forcing crt-static to load shared plugins\n",
+      "output_exists": false
+    },
+    {
+      "binary": "/tmp/bald-second-review-runtime-ap63c1t8/renamed-linker",
+      "executable": null,
+      "arguments": [
+        "--threads=1",
+        "-shared",
+        "/nodefaultlib",
+        "--lto-library",
+        "/workspace/tooling/llvm/usr/lib/llvm-22/lib/libLTO.so.22.1",
+        "/tmp/bald-second-review-runtime-ap63c1t8/answer.bc",
+        "/export:answer",
+        "-o",
+        "/tmp/bald-second-review-runtime-ap63c1t8/answer.dll"
+      ],
+      "exit": 1,
+      "stderr": "bald: error[malformed-input]: loading the LTO library /workspace/tooling/llvm/usr/lib/llvm-22/lib/libLTO.so.22.1: bald-dynamic is statically linked; rebuild without globally forcing crt-static to load shared plugins\n",
+      "output_exists": false
+    },
+    {
+      "binary": "/tmp/bald-second-review-static/before/bald-dynamic",
+      "executable": null,
+      "arguments": [
+        "--no-fork",
+        "--threads=1",
+        "-shared",
+        "/nodefaultlib",
+        "--lto-library",
+        "/workspace/tooling/llvm/usr/lib/llvm-22/lib/libLTO.so.22.1",
+        "/tmp/bald-second-review-runtime-ap63c1t8/answer.bc",
+        "/export:answer",
+        "-o",
+        "/tmp/bald-second-review-runtime-ap63c1t8/before.dll"
+      ],
+      "exit": -11,
+      "stderr": "",
+      "output_exists": false
+    }
+  ],
+  "receipts": {
+    "fixed": {
+      "path": "/tmp/bald-second-review-static/bald-dynamic",
+      "bytes": 208576184,
+      "sha256": "8d2536ca38f4e62ff865b6a4d9cbeba5271f2dbdd4a68e444fe4a31125fc49a1",
+      "static": true
+    },
+    "before": {
+      "path": "/tmp/bald-second-review-static/before/bald-dynamic",
+      "bytes": 208564448,
+      "sha256": "47d10e45f2817eea83d90b5030efcb22028810faac0cb632c5615199ea07fc28",
+      "static": true
+    },
+    "normal-control": {
+      "path": "/workspace/bald/target/release/bald-dynamic",
+      "bytes": 236737720,
+      "sha256": "7bf8347c3c8e9ab0bbddaab323d64f5d1dcacb27dd1a543aa4c50a2bd3e2d162",
+      "static": false
+    }
+  }
+}

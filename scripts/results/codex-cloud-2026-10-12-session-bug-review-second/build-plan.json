@@ -1,0 +1,31 @@
+{
+  "command": [
+    "rustc",
+    "--edition=2024",
+    "--crate-name",
+    "bald_dynamic_static_review_fixed",
+    "crates/bald/src/dynamic.rs",
+    "-C",
+    "target-feature=+crt-static",
+    "-C",
+    "opt-level=0",
+    "-L",
+    "dependency=target/release/deps",
+    "-o",
+    "/tmp/bald-second-review-static/bald-dynamic",
+    "--extern",
+    "bald=target/release/deps/libbald-6bff19f8f690824e.rlib",
+    "--extern",
+    "bald_native_process=target/release/deps/libbald_native_process-10714af055c75870.rlib",
+    "--extern",
+    "bald_wasm=target/release/deps/libbald_wasm-70a55e3c33daa54e.rlib",
+    "--extern",
+    "bald_bumpalloc=target/release/deps/libbald_bumpalloc-3e8ba15f3a51dd0e.rlib"
+  ],
+  "libraries": {
+    "bald": "target/release/deps/libbald-6bff19f8f690824e.rlib",
+    "bald_native_process": "target/release/deps/libbald_native_process-10714af055c75870.rlib",
+    "bald_wasm": "target/release/deps/libbald_wasm-70a55e3c33daa54e.rlib",
+    "bald_bumpalloc": "target/release/deps/libbald_bumpalloc-3e8ba15f3a51dd0e.rlib"
+  }
+}

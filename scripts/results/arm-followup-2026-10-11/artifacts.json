@@ -1,0 +1,8 @@
+{
+  "input_manifest_artifact": {
+    "path": "/Users/kevinheavey/Projects/bald-benchmark-artifacts/2026-10-11-scaleway-arm/arm-followup/suite-final.json.inputs.gz",
+    "bytes": 37505323,
+    "sha256": "2b0090a15d967422c94aa76fce2aa1e967852c515cf263088b8d400911aceebc",
+    "remote_path": "/home/user/bald-arm-gains-evidence/suite-final.json.inputs.gz"
+  }
+}

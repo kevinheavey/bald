@@ -1,0 +1,18 @@
+   Compiling bald-parallel-write v0.1.0 (/home/user/bald-lo/crates/bald-parallel-write)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.84s
+     Running unittests src/lib.rs (/home/user/bald-arm-opt/target/debug/deps/bald_parallel_write-0861568bc11f6305)
+
+running 4 tests
+test tests::initializes_vector_without_default_values ... ok
+test tests::disjoint_ranges_share_one_slice ... ok
+test tests::seeded_once_builds_and_publishes_one_value ... ok
+test tests::par_flatten_preserves_order_and_moves_owned_values ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+   Doc-tests bald_parallel_write
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
