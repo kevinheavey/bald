@@ -6,5 +6,6 @@
     "crates/bald-native-runtime/src/lib.rs": "560f6188ab4d455007b8284aaf4b45aefe5a290d393e690415a9722cf673d30f"
   },
   "patch_sha256": "f37160f8b6bbee62114ce9eafacb53d7577aa420bb97ced6435916110a83ab3f",
-  "status": "awaiting final targeted ARM rebuild equivalence and qualification"
+  "status": "target-specific ARM runtime equivalence passed; fixed qualification complete; not adopted",
+  "production_adopted": false
 }

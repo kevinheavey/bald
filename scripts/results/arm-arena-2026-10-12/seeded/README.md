@@ -36,3 +36,16 @@ The fixed independent 256-pair Clang reuse/fork check passes its predeclared saf
 The target-specific manifest rebuild has identical loaded ARM runtime code/data/layout to the measured binary, with only build-ID changes (`targeted-loaded.json`). The wider qualification therefore uses that immutable candidate after correctness checks, against the same pinned control. It is the previous six-workload, four-mode, 24-round matrix plus an independent 64-pair LibreOffice fresh/fork confirmation. Conservative joint reporting includes 48 matrix comparisons, primary confirmation, and the safety run's regular win/loss comparison (50 comparisons). This stricter combined reporting layer was specified while the matrix was in progress; fixed samples and the noninferiority gate were specified before their respective runs. The separately predeclared noninferiority gate remains mandatory. No interim stops. Focused results will not replace the full 84-case geomean.
 
 Local runtime/pool tests also pass (12 pool tests); their log is retained. Workflow definitions remain manual-only and none was dispatched.
+
+Fixed qualification and confirmation completed: 24 matrix cases / 1,728 timed samples, 128 primary samples and 512 safety samples. Joint reporting has 30 wins, zero established losses, 20 not established (50 comparisons): 24 Mold wins and five matrix incumbent wins, plus the primary win. Structural validation has 72 records, 18 poisoned-reuse passes and no A/A false win/loss; applications were not executed.
+
+Primary LibreOffice fresh/fork control/candidate is 1.055453 [1.044832, 1.066182], about 5.25% less time. The original design satisfies its 1% safety gate but retains the measured 0.49% Clang cost. It is held as a private prototype while the outlined design tests a tighter win-win requirement; `eligible_to_ship` in the summary refers to the original statistical gate, not production adoption. The full 84-case geomean is unchanged.
+
+Matrix LibreOffice incremental results:
+
+| Case | Control/candidate [95% interval] | Less time |
+|---|---:|---:|
+| libmergedlo.so-release.ext4.fresh.no-fork | 1.039370 [1.022953, 1.056050] | 3.79% |
+| libmergedlo.so-release.ext4.fresh.fork | 1.034680 [1.027097, 1.042320] | 3.35% |
+| libmergedlo.so-release.ext4.reuse.no-fork | 1.105274 [1.092381, 1.118318] | 9.52% |
+| libmergedlo.so-release.ext4.reuse.fork | 1.091073 [1.073390, 1.109046] | 8.35% |
