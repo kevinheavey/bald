@@ -1,0 +1,49 @@
+{
+  "eligible_to_adopt": false,
+  "primary": {
+    "key": "libmergedlo.so-release.fresh.fork",
+    "ratio_ci": [
+      1.0638539941640064,
+      1.0511322898643178,
+      1.076729667437771
+    ],
+    "p": {
+      "win": 1.4247492075014634e-12,
+      "loss": 1.0
+    },
+    "one_sided_99_lower": 1.0486757099627617,
+    "verdict": "win"
+  },
+  "clang": {
+    "key": "clang-release.reuse.fork",
+    "ratio_ci": [
+      0.9978412977050272,
+      0.9932310232689928,
+      1.0024729716240395
+    ],
+    "p": {
+      "win": 0.9999997397337874,
+      "loss": 0.9995426336210671
+    },
+    "one_sided_99_lower": 0.9923631283406849,
+    "verdict": "not_established"
+  },
+  "passes_stricter_clang_gate": false,
+  "binaries": {
+    "base": {
+      "path": "/home/user/bald-arm-current-seed-evidence/bald-control",
+      "sha256": "41a10dd897cf925d5cc676a343d0fd800947523a4df2263193a8da9969d24117"
+    },
+    "candidate": {
+      "path": "/home/user/bald-arm-current-seed-evidence/bald-candidate",
+      "sha256": "a4813de3eb58c36e21a0f0e5cbc112cc8df86881138b6d35822d2eda87fc476f"
+    }
+  },
+  "timed_samples": 640,
+  "family": {
+    "comparisons": 2,
+    "alpha": 0.05,
+    "wins": 1,
+    "losses": 0
+  }
+}

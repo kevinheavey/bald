@@ -1,0 +1,12 @@
+{
+  "base_commit": "9fe55b03c51851a21fde49c789948ab426b684e5",
+  "source_sha256": {
+    "crates/bald-input-storage/src/lib.rs": "bee9a5baf1d44201dc2c46258bae71cf98f27c03d75423cae36ef07fa688c850",
+    "crates/bald-memory-advice/src/lib.rs": "045cfaac5e81757c9b776b8b1ef9f109dfbe9b27a311b9d8557f32b38297b406",
+    "crates/bald-native-runtime/src/lib.rs": "2bf0dd21fc872d332792fff72ca59273c814cd22cfbe3e6230d869eb5da31892"
+  },
+  "binary_sha256": "7d8254d288e0398a7aeecbf1ef9b553adc12bdac646390f6fa507e54d079eb39",
+  "dependency_graph_unchanged": true,
+  "forced_rebuild": "byte-identical",
+  "production_adopted": false
+}
