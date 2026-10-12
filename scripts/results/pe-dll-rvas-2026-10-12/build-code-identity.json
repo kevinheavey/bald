@@ -1,0 +1,13 @@
+{
+  "baseline": "55d8fc352595f500110d1ff298a779c28c3c0583",
+  "candidate": "7a4f8841619396cc2b68eee2ea283bc290a1e066",
+  "identical_build_inputs": {
+    "Cargo.toml": "24e380eeb4effe38a8626529cbdb13ff8c8d47e0",
+    "Cargo.lock": "5c895837dd12a431fa2e83b83b79ec1558108553",
+    "scripts/build-release.sh": "54ec17ad9579bcd71873301ba06a66c34b5dce0c",
+    "scripts/bench_env.py": "08ee78110f44c83065682cdb69e853d63540cb76",
+    "scripts/bench_exec.py": "f124a553d0b74668211e4725bac11f7228395ad0",
+    "scripts/bench_stats.py": "698fe5a3662667ef54df2a9d43f9b647b0dd1d74"
+  },
+  "production_diff": " crates/bald-pe-dll-import/src/lib.rs | 124 ++++++++++++++++++++++++++---------\n crates/bald-pe-dll-import/src/rva.rs |  77 ++++++++++++++++++++++\n crates/bald/tests/pe/dll_inputs.rs   |  83 ++++++++++++++++++++++-\n 3 files changed, 252 insertions(+), 32 deletions(-)\n"
+}

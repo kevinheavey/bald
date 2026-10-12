@@ -1,0 +1,5452 @@
+{
+  "archive": "runtime-validation.tar.gz",
+  "archive_bytes": 116527,
+  "archive_sha256": "adf2c30c2d0d0b5815cd762c182ca93c734e6a2684043504bb1c2612a23ab754",
+  "members": [
+    {
+      "name": "regressions/i386/baseline-control.exe",
+      "bytes": 4139,
+      "sha256": "3040848ee4bf3a4dcc1487b69a2df0471cf2d481cbd3c17f31a55f1f8b0fb374"
+    },
+    {
+      "name": "regressions/i386/header-directory/bald-pe.exe",
+      "bytes": 4139,
+      "sha256": "3040848ee4bf3a4dcc1487b69a2df0471cf2d481cbd3c17f31a55f1f8b0fb374"
+    },
+    {
+      "name": "regressions/i386/header-directory/bald.exe",
+      "bytes": 4139,
+      "sha256": "3040848ee4bf3a4dcc1487b69a2df0471cf2d481cbd3c17f31a55f1f8b0fb374"
+    },
+    {
+      "name": "regressions/i386/header-directory/baseline-control.exe",
+      "bytes": 4139,
+      "sha256": "3040848ee4bf3a4dcc1487b69a2df0471cf2d481cbd3c17f31a55f1f8b0fb374"
+    },
+    {
+      "name": "regressions/i386/header-directory/llvm-control.exe",
+      "bytes": 2560,
+      "sha256": "eee01e41a875d9b19e3447732dfb43ecd11d5d096101e3b9a91ea7a2e5cfb957"
+    },
+    {
+      "name": "regressions/i386/header-directory/provider.dll",
+      "bytes": 2560,
+      "sha256": "728a147a4337b5bbc88ade75b69f33f459b216cc0b6390c6be67545ea8942234"
+    },
+    {
+      "name": "regressions/i386/header-name/bald-pe.exe",
+      "bytes": 4139,
+      "sha256": "3040848ee4bf3a4dcc1487b69a2df0471cf2d481cbd3c17f31a55f1f8b0fb374"
+    },
+    {
+      "name": "regressions/i386/header-name/bald.exe",
+      "bytes": 4139,
+      "sha256": "3040848ee4bf3a4dcc1487b69a2df0471cf2d481cbd3c17f31a55f1f8b0fb374"
+    },
+    {
+      "name": "regressions/i386/header-name/baseline-control.exe",
+      "bytes": 4139,
+      "sha256": "3040848ee4bf3a4dcc1487b69a2df0471cf2d481cbd3c17f31a55f1f8b0fb374"
+    },
+    {
+      "name": "regressions/i386/header-name/llvm-control.exe",
+      "bytes": 2560,
+      "sha256": "eee01e41a875d9b19e3447732dfb43ecd11d5d096101e3b9a91ea7a2e5cfb957"
+    },
+    {
+      "name": "regressions/i386/header-name/provider.dll",
+      "bytes": 2560,
+      "sha256": "884d2ec85520c1bed632b74ea961d3ddb001ce80ab0dd6fa20119e048e5c88bc"
+    },
+    {
+      "name": "regressions/i386/llvm-control.exe",
+      "bytes": 2560,
+      "sha256": "eee01e41a875d9b19e3447732dfb43ecd11d5d096101e3b9a91ea7a2e5cfb957"
+    },
+    {
+      "name": "regressions/i386/provider.c",
+      "bytes": 43,
+      "sha256": "9eaa8c13adf62dca140d7ce162b5f0875021d8e8c6251292cf4b1f230b9dce81"
+    },
+    {
+      "name": "regressions/i386/provider.dll",
+      "bytes": 2560,
+      "sha256": "9f2c46d50bea7ef285709d9a4a2020b7a14b58a3d5e48519792ed841312092e0"
+    },
+    {
+      "name": "regressions/i386/provider.lib",
+      "bytes": 1474,
+      "sha256": "dd6e3f656ce7bf8193cec9fcf5dcea3c8927979f205e4adbe50627b233eef766"
+    },
+    {
+      "name": "regressions/i386/provider.obj",
+      "bytes": 442,
+      "sha256": "d5dc168565fcdfc0796687cbe7351a35d66925138d5b9e5aad6fd0bc42af71fa"
+    },
+    {
+      "name": "regressions/i386/root.c",
+      "bytes": 101,
+      "sha256": "c4f313a7725589de7a77c5c366112ba3e43cd99834e74a105ce5f891eeae4717"
+    },
+    {
+      "name": "regressions/i386/root.obj",
+      "bytes": 499,
+      "sha256": "6f2a86beae3bb47d6f61a64042ded53902112a199d215e98ca93fdfde9d1111c"
+    },
+    {
+      "name": "regressions/i386/short-directory/bald-pe.exe",
+      "bytes": 4139,
+      "sha256": "3040848ee4bf3a4dcc1487b69a2df0471cf2d481cbd3c17f31a55f1f8b0fb374"
+    },
+    {
+      "name": "regressions/i386/short-directory/bald.exe",
+      "bytes": 4139,
+      "sha256": "3040848ee4bf3a4dcc1487b69a2df0471cf2d481cbd3c17f31a55f1f8b0fb374"
+    },
+    {
+      "name": "regressions/i386/short-directory/baseline-control.exe",
+      "bytes": 4139,
+      "sha256": "3040848ee4bf3a4dcc1487b69a2df0471cf2d481cbd3c17f31a55f1f8b0fb374"
+    },
+    {
+      "name": "regressions/i386/short-directory/llvm-control.exe",
+      "bytes": 2560,
+      "sha256": "eee01e41a875d9b19e3447732dfb43ecd11d5d096101e3b9a91ea7a2e5cfb957"
+    },
+    {
+      "name": "regressions/i386/short-directory/provider.dll",
+      "bytes": 2560,
+      "sha256": "25dd60542b47eb975b31d4fdda6f812ae9e722652fabc3e60c0eb9ba2c0bbfe0"
+    },
+    {
+      "name": "regressions/i386/zero-virtual-size/bald-pe.exe",
+      "bytes": 4139,
+      "sha256": "3040848ee4bf3a4dcc1487b69a2df0471cf2d481cbd3c17f31a55f1f8b0fb374"
+    },
+    {
+      "name": "regressions/i386/zero-virtual-size/bald.exe",
+      "bytes": 4139,
+      "sha256": "3040848ee4bf3a4dcc1487b69a2df0471cf2d481cbd3c17f31a55f1f8b0fb374"
+    },
+    {
+      "name": "regressions/i386/zero-virtual-size/baseline-control.exe",
+      "bytes": 4139,
+      "sha256": "3040848ee4bf3a4dcc1487b69a2df0471cf2d481cbd3c17f31a55f1f8b0fb374"
+    },
+    {
+      "name": "regressions/i386/zero-virtual-size/llvm-control.exe",
+      "bytes": 2560,
+      "sha256": "eee01e41a875d9b19e3447732dfb43ecd11d5d096101e3b9a91ea7a2e5cfb957"
+    },
+    {
+      "name": "regressions/i386/zero-virtual-size/provider.dll",
+      "bytes": 2560,
+      "sha256": "02ef7f15369044224be8756bd71c2f40412555b050ae8c8bab4992b732c8615e"
+    },
+    {
+      "name": "regressions/x64/baseline-control.exe",
+      "bytes": 4553,
+      "sha256": "10adaaf38f01796286edd5badba490ef5a234662dc0545b1bd5441d4a750a773"
+    },
+    {
+      "name": "regressions/x64/header-directory/bald-pe.exe",
+      "bytes": 4553,
+      "sha256": "10adaaf38f01796286edd5badba490ef5a234662dc0545b1bd5441d4a750a773"
+    },
+    {
+      "name": "regressions/x64/header-directory/bald.exe",
+      "bytes": 4553,
+      "sha256": "10adaaf38f01796286edd5badba490ef5a234662dc0545b1bd5441d4a750a773"
+    },
+    {
+      "name": "regressions/x64/header-directory/baseline-control.exe",
+      "bytes": 4553,
+      "sha256": "10adaaf38f01796286edd5badba490ef5a234662dc0545b1bd5441d4a750a773"
+    },
+    {
+      "name": "regressions/x64/header-directory/llvm-control.exe",
+      "bytes": 2560,
+      "sha256": "a58c16ad41da336e6b0f4b189705bd4d1cf618631dcb6a8314011aa7f9cf5b99"
+    },
+    {
+      "name": "regressions/x64/header-directory/provider.dll",
+      "bytes": 2560,
+      "sha256": "4f87720ebd06fa04d7375843f653ec6a6b919cb3873723c333b5379c5bc73d00"
+    },
+    {
+      "name": "regressions/x64/header-name/bald-pe.exe",
+      "bytes": 4553,
+      "sha256": "10adaaf38f01796286edd5badba490ef5a234662dc0545b1bd5441d4a750a773"
+    },
+    {
+      "name": "regressions/x64/header-name/bald.exe",
+      "bytes": 4553,
+      "sha256": "10adaaf38f01796286edd5badba490ef5a234662dc0545b1bd5441d4a750a773"
+    },
+    {
+      "name": "regressions/x64/header-name/baseline-control.exe",
+      "bytes": 4553,
+      "sha256": "10adaaf38f01796286edd5badba490ef5a234662dc0545b1bd5441d4a750a773"
+    },
+    {
+      "name": "regressions/x64/header-name/llvm-control.exe",
+      "bytes": 2560,
+      "sha256": "a58c16ad41da336e6b0f4b189705bd4d1cf618631dcb6a8314011aa7f9cf5b99"
+    },
+    {
+      "name": "regressions/x64/header-name/provider.dll",
+      "bytes": 2560,
+      "sha256": "cdacdb7b3ca9a3cf89e1662d3d5b45a55e673840deae0fe155ed9834c92fbb4d"
+    },
+    {
+      "name": "regressions/x64/llvm-control.exe",
+      "bytes": 2560,
+      "sha256": "a58c16ad41da336e6b0f4b189705bd4d1cf618631dcb6a8314011aa7f9cf5b99"
+    },
+    {
+      "name": "regressions/x64/provider.c",
+      "bytes": 43,
+      "sha256": "9eaa8c13adf62dca140d7ce162b5f0875021d8e8c6251292cf4b1f230b9dce81"
+    },
+    {
+      "name": "regressions/x64/provider.dll",
+      "bytes": 2560,
+      "sha256": "932eed91165f7dfc055fef5f5e738e8a71ba094906ddf5d80b31d6626a219e1b"
+    },
+    {
+      "name": "regressions/x64/provider.lib",
+      "bytes": 1472,
+      "sha256": "b04aa1e790bee2c8d283a28778d5840ab5b97bb4d101c0bae2dad254567e61e7"
+    },
+    {
+      "name": "regressions/x64/provider.obj",
+      "bytes": 442,
+      "sha256": "885f69dfcfc43807d097a3ab657b8cf50b1146c2c89487d6ef3c9fe07b6eab0a"
+    },
+    {
+      "name": "regressions/x64/root.c",
+      "bytes": 101,
+      "sha256": "c4f313a7725589de7a77c5c366112ba3e43cd99834e74a105ce5f891eeae4717"
+    },
+    {
+      "name": "regressions/x64/root.obj",
+      "bytes": 709,
+      "sha256": "bc7097ef2fbc664d5788fce80248657f51aa6e3b8447295170bcbb5c5b84e22c"
+    },
+    {
+      "name": "regressions/x64/short-directory/bald-pe.exe",
+      "bytes": 4553,
+      "sha256": "10adaaf38f01796286edd5badba490ef5a234662dc0545b1bd5441d4a750a773"
+    },
+    {
+      "name": "regressions/x64/short-directory/bald.exe",
+      "bytes": 4553,
+      "sha256": "10adaaf38f01796286edd5badba490ef5a234662dc0545b1bd5441d4a750a773"
+    },
+    {
+      "name": "regressions/x64/short-directory/baseline-control.exe",
+      "bytes": 4553,
+      "sha256": "10adaaf38f01796286edd5badba490ef5a234662dc0545b1bd5441d4a750a773"
+    },
+    {
+      "name": "regressions/x64/short-directory/llvm-control.exe",
+      "bytes": 2560,
+      "sha256": "a58c16ad41da336e6b0f4b189705bd4d1cf618631dcb6a8314011aa7f9cf5b99"
+    },
+    {
+      "name": "regressions/x64/short-directory/provider.dll",
+      "bytes": 2560,
+      "sha256": "e1c6950580c3d25b2744d509bdb5c1ba9bbf3f4c6772d505790a4fb6d2237b8f"
+    },
+    {
+      "name": "regressions/x64/zero-virtual-size/bald-pe.exe",
+      "bytes": 4553,
+      "sha256": "10adaaf38f01796286edd5badba490ef5a234662dc0545b1bd5441d4a750a773"
+    },
+    {
+      "name": "regressions/x64/zero-virtual-size/bald.exe",
+      "bytes": 4553,
+      "sha256": "10adaaf38f01796286edd5badba490ef5a234662dc0545b1bd5441d4a750a773"
+    },
+    {
+      "name": "regressions/x64/zero-virtual-size/baseline-control.exe",
+      "bytes": 4553,
+      "sha256": "10adaaf38f01796286edd5badba490ef5a234662dc0545b1bd5441d4a750a773"
+    },
+    {
+      "name": "regressions/x64/zero-virtual-size/llvm-control.exe",
+      "bytes": 2560,
+      "sha256": "a58c16ad41da336e6b0f4b189705bd4d1cf618631dcb6a8314011aa7f9cf5b99"
+    },
+    {
+      "name": "regressions/x64/zero-virtual-size/provider.dll",
+      "bytes": 2560,
+      "sha256": "7ab8ec2e39bc320df19a8491f961c30aa342df63f0af61be93a0904d8a04a763"
+    },
+    {
+      "name": "malformed/case-0000.dll",
+      "bytes": 1129,
+      "sha256": "c1ce854c96ecc3d21385ce50a072725efe9d1817631c2e31617d235b1814a64e"
+    },
+    {
+      "name": "malformed/case-0001.dll",
+      "bytes": 2560,
+      "sha256": "9000fc0fbc373b0ba9264bd5a0ae5cb6a9b65f88ec2bc7ce3cbd6b0d2fa1d2c4"
+    },
+    {
+      "name": "malformed/case-0002.dll",
+      "bytes": 2560,
+      "sha256": "1c99c018e0eca777cdc78659dab1f515d9f48da37ab66e4c70446a6f32e0e373"
+    },
+    {
+      "name": "malformed/case-0003.dll",
+      "bytes": 2560,
+      "sha256": "06e13be0964a2a551a757c47b99be3ae55a1ac8ade04484da3004cff0b47e906"
+    },
+    {
+      "name": "malformed/case-0004.dll",
+      "bytes": 2560,
+      "sha256": "180619071f3ec19ab9549133da000e149fed246aaf9d7155db5767f1f242e612"
+    },
+    {
+      "name": "malformed/case-0005.dll",
+      "bytes": 1500,
+      "sha256": "8ca81c4939cd922fb987fbe75465c943efde7762757c44e6f3cbb7ca0a3159ac"
+    },
+    {
+      "name": "malformed/case-0006.dll",
+      "bytes": 2560,
+      "sha256": "ad26227073615fcee87f14ade33c0151b9347a099ef15fadd937e84d3199e8f0"
+    },
+    {
+      "name": "malformed/case-0007.dll",
+      "bytes": 2560,
+      "sha256": "7bef5a8b151f5abb63cceb69b6f7b064a62a92697534e9871a32babfba7007e8"
+    },
+    {
+      "name": "malformed/case-0008.dll",
+      "bytes": 2560,
+      "sha256": "b10cc91bedc6d62dc935dfae7d28ad2b236c03a2a2493b0d23953987949feaba"
+    },
+    {
+      "name": "malformed/case-0009.dll",
+      "bytes": 2560,
+      "sha256": "512597cea96ce21bacd37574f4b09a23f8a77b27a6ffdc9a455bd6648e1381c5"
+    },
+    {
+      "name": "malformed/case-0010.dll",
+      "bytes": 1905,
+      "sha256": "c4fa7882dee7f24db169536ce99a1ab584b84d41c3a89e7e38d891f54e9464a6"
+    },
+    {
+      "name": "malformed/case-0011.dll",
+      "bytes": 2560,
+      "sha256": "b3ba3e45863c4edca36a5754bcaf986bc7b98168795557739e06cd1ba92384af"
+    },
+    {
+      "name": "malformed/case-0012.dll",
+      "bytes": 2560,
+      "sha256": "8654d9bb5abfd816edceb445f88b2be438cdb6305f8d5cbd1c0e87c08d045754"
+    },
+    {
+      "name": "malformed/case-0013.dll",
+      "bytes": 2560,
+      "sha256": "3b5a31c9ed58cd44001da9316a66c3687f8235623f68548017a1896e3969647d"
+    },
+    {
+      "name": "malformed/case-0014.dll",
+      "bytes": 2560,
+      "sha256": "ca4959b12a1e97e310b25fa839dbcf23d2170be76c6ea8f2354f2e285e8b1177"
+    },
+    {
+      "name": "malformed/case-0015.dll",
+      "bytes": 2386,
+      "sha256": "4a30e964f900addbe6a7ca283a2e82fe59868e17eed9d8be2a7f120778f64a3f"
+    },
+    {
+      "name": "malformed/case-0016.dll",
+      "bytes": 2560,
+      "sha256": "b4402425ffecfc6167802c3f15a5e8355ad8294c51e936cc08b6db42bd275dc4"
+    },
+    {
+      "name": "malformed/case-0017.dll",
+      "bytes": 2560,
+      "sha256": "fbecc973b7cec82190a0f7d42c2c40bdf7c053dae4550f8ee528791b9aef35e8"
+    },
+    {
+      "name": "malformed/case-0018.dll",
+      "bytes": 2560,
+      "sha256": "35c59c9598d61da6d1d03628f4306c8a22693117e25a8dfddd4a64186cb22118"
+    },
+    {
+      "name": "malformed/case-0019.dll",
+      "bytes": 2560,
+      "sha256": "ffee1412bd9c96c0cfc70546e058796e225dc191588210a4d21554f9e5100bf3"
+    },
+    {
+      "name": "malformed/case-0020.dll",
+      "bytes": 1127,
+      "sha256": "ece27ef0721d3ff332154854fa642aa33a4cd09ed01b0ffca7c8946cb2e62a65"
+    },
+    {
+      "name": "malformed/case-0021.dll",
+      "bytes": 2560,
+      "sha256": "a670d2ab8cfa16fb1581b1318b2b606cd349e13c4fd0158df49d6d889f2a9752"
+    },
+    {
+      "name": "malformed/case-0022.dll",
+      "bytes": 2560,
+      "sha256": "c7f678918cb562ba9b498260ea92666d0f0a1d689983e54a244c8595f53d5c78"
+    },
+    {
+      "name": "malformed/case-0023.dll",
+      "bytes": 2560,
+      "sha256": "c755b572e00ddd133f0c035d434367df4909d296c36ca27614dca7469fd0401c"
+    },
+    {
+      "name": "malformed/case-0024.dll",
+      "bytes": 2560,
+      "sha256": "ca085542f12ce69090e3ec07a417f106215005ee93a5b9237cde72e168edff05"
+    },
+    {
+      "name": "malformed/case-0025.dll",
+      "bytes": 827,
+      "sha256": "4f5c00e3faf9fcc08f08e17ea41df4229e04608f4c1edec45fe270cc16671223"
+    },
+    {
+      "name": "malformed/case-0026.dll",
+      "bytes": 2560,
+      "sha256": "092b90ed55eae39fc0ea70632a434b851e777da88dc29d0b4913a40da4dfeb69"
+    },
+    {
+      "name": "malformed/case-0027.dll",
+      "bytes": 2560,
+      "sha256": "c11c8b901213b5622a5f627a58c624fec4ad1eadd824127350719446c09bfd88"
+    },
+    {
+      "name": "malformed/case-0028.dll",
+      "bytes": 2560,
+      "sha256": "0047f051c076d3429e9233a58181de89247ef0fab1961e5c8a462734b67c9429"
+    },
+    {
+      "name": "malformed/case-0029.dll",
+      "bytes": 2560,
+      "sha256": "dc89ed35677c05501d53c33aff38bd67df8a30bacd136329623aea3a1a4f48ef"
+    },
+    {
+      "name": "malformed/case-0030.dll",
+      "bytes": 1069,
+      "sha256": "eabaead9c645cab8e6101d83f1b55eda156e44e7337e73f9f8b853642c6a95dd"
+    },
+    {
+      "name": "malformed/case-0031.dll",
+      "bytes": 2560,
+      "sha256": "8ae64fdecc56d33ecf9714213a684cec207afc1b7788d9c1dbc03e701c92c3ce"
+    },
+    {
+      "name": "malformed/case-0032.dll",
+      "bytes": 2560,
+      "sha256": "84a45bd450dcb4d89774e2a548c0f1b979414c27be25980cb542a0d19f425c4e"
+    },
+    {
+      "name": "malformed/case-0033.dll",
+      "bytes": 2560,
+      "sha256": "ea6e3d993fd032552ca8cb0be7fc9ffa00f211968aaed3afdaeb4302035d50bd"
+    },
+    {
+      "name": "malformed/case-0034.dll",
+      "bytes": 2560,
+      "sha256": "cdacdb7b3ca9a3cf89e1662d3d5b45a55e673840deae0fe155ed9834c92fbb4d"
+    },
+    {
+      "name": "malformed/case-0035.dll",
+      "bytes": 691,
+      "sha256": "12b15b684d3b6aa1ce4ad017834c2f6bd214081c90c9fbf68b454921637d5376"
+    },
+    {
+      "name": "malformed/case-0036.dll",
+      "bytes": 2560,
+      "sha256": "140141509f5821a80b3c74a8601948f044bf93b4890483314b46cbbea5420d79"
+    },
+    {
+      "name": "malformed/case-0037.dll",
+      "bytes": 2560,
+      "sha256": "ff2234f69d7ada71bd77c5068d3333cd4f92b0c6128f87807e9eda5bd3b00102"
+    },
+    {
+      "name": "malformed/case-0038.dll",
+      "bytes": 2560,
+      "sha256": "f03c846ead00ae3f3d5c03bef9861946acfd0360e0c279506b6139635b4d54ca"
+    },
+    {
+      "name": "malformed/case-0039.dll",
+      "bytes": 2560,
+      "sha256": "17f5627c65b66770a228182657dc95d04c28353a1d80d560a843f5a446ce4648"
+    },
+    {
+      "name": "malformed/case-0040.dll",
+      "bytes": 1897,
+      "sha256": "1915222a0e53d666c357d304716de9e348d4f2d39a9efafc55ac4d75583dd764"
+    },
+    {
+      "name": "malformed/case-0041.dll",
+      "bytes": 2560,
+      "sha256": "a6ce811e3bf62a8a752d8fbac071f9411b2bbdcaf9971e3d2faf79a9a9b6c328"
+    },
+    {
+      "name": "malformed/case-0042.dll",
+      "bytes": 2560,
+      "sha256": "3f14329f4c65e19672250d2cd915bbe07d867bf0bfdeb88d2130fa46bf078fe1"
+    },
+    {
+      "name": "malformed/case-0043.dll",
+      "bytes": 2560,
+      "sha256": "9c1776e3a4006b7b7d9efaa002e3ef500505095ed5a3c23cccde5d4b4bda8ab4"
+    },
+    {
+      "name": "malformed/case-0044.dll",
+      "bytes": 2560,
+      "sha256": "b1e798e258704a77008ad4ef47931b93d9f50fb9ae6180430ee26e91b1213b7f"
+    },
+    {
+      "name": "malformed/case-0045.dll",
+      "bytes": 2397,
+      "sha256": "a52aeed202d524f62d6ba18f63ad6c348cfb25bfc96eae8a5ed2a9aa5a5a78af"
+    },
+    {
+      "name": "malformed/case-0046.dll",
+      "bytes": 2560,
+      "sha256": "007b6845dda9a0fc7fec624e1be1c94c22e1c46a823e7da336c9704f5d3f1672"
+    },
+    {
+      "name": "malformed/case-0047.dll",
+      "bytes": 2560,
+      "sha256": "88eaf89cf427f96b36df9b419ac5c074996b0c2455de0d6d76f1e29303cf6ebb"
+    },
+    {
+      "name": "malformed/case-0048.dll",
+      "bytes": 2560,
+      "sha256": "1e477279fff356897453abc440aae352e899a1ba960981319c8e139ff701e320"
+    },
+    {
+      "name": "malformed/case-0049.dll",
+      "bytes": 2560,
+      "sha256": "04bf62cba0df8f3f7ea5072f6b3c92372ecd7c0825db4a47d6985b41fc97244c"
+    },
+    {
+      "name": "malformed/case-0050.dll",
+      "bytes": 809,
+      "sha256": "0c94d867706de851c4e5b6e7d78fa1cbec945fc33d7b8c541b430240f11ebe33"
+    },
+    {
+      "name": "malformed/case-0051.dll",
+      "bytes": 2560,
+      "sha256": "3d8026c4baf9af8bb08327faa2df3630602040a518bf1ce3adf80ea631bccfa6"
+    },
+    {
+      "name": "malformed/case-0052.dll",
+      "bytes": 2560,
+      "sha256": "756b21a94afe75a3eb4477a41e6fce77dec5ba67931b09ebfbaffaee327c86e9"
+    },
+    {
+      "name": "malformed/case-0053.dll",
+      "bytes": 2560,
+      "sha256": "b78d44fc62a388824d46d4a8b887ec26cb576966e0c519dc5e63a52f601b6efb"
+    },
+    {
+      "name": "malformed/case-0054.dll",
+      "bytes": 2560,
+      "sha256": "e80668c2df3ca6b05ccb905e37d149894c3d8764e5cea066d023beaf0db2de5e"
+    },
+    {
+      "name": "malformed/case-0055.dll",
+      "bytes": 1508,
+      "sha256": "aaba8a89dab938bab632752deaa6255076e788bc09e71098af839ffeca30a394"
+    },
+    {
+      "name": "malformed/case-0056.dll",
+      "bytes": 2560,
+      "sha256": "9c49c2172f9233a9c5b34e401a53d8a380928a7033b173a9706ff0381bbefb70"
+    },
+    {
+      "name": "malformed/case-0057.dll",
+      "bytes": 2560,
+      "sha256": "9a8784511fcc886c8a16013d82087f48de69b40bb0b09e6052fb3b39dc22228b"
+    },
+    {
+      "name": "malformed/case-0058.dll",
+      "bytes": 2560,
+      "sha256": "d72c1db999753b02c8e8f6ff190cb49f5d77a0e62bea3cf92d216f76de452b0b"
+    },
+    {
+      "name": "malformed/case-0059.dll",
+      "bytes": 2560,
+      "sha256": "544bf1c4d2c04dc0a3f34d171b2adace0df5f97b646deb435f0cfe001c49212e"
+    },
+    {
+      "name": "malformed/case-0060.dll",
+      "bytes": 53,
+      "sha256": "1599addb093646443a5c10a592c547a7529f0afb23d3f32625d5226b34d8366c"
+    },
+    {
+      "name": "malformed/case-0061.dll",
+      "bytes": 2560,
+      "sha256": "c3fd4560dd08f36d0f242a0e3228bd1c12193098231a9ed6571a3de250a630ea"
+    },
+    {
+      "name": "malformed/case-0062.dll",
+      "bytes": 2560,
+      "sha256": "54e8dcd9aa3fb4fb6f4936534eedfeea2a533bf1f8c0c8e6b1017210c50d81ac"
+    },
+    {
+      "name": "malformed/case-0063.dll",
+      "bytes": 2560,
+      "sha256": "504c0c372ae8a6c1ef5ffb71198d55a1290908722fdeba8ace2b6029f56a04fb"
+    },
+    {
+      "name": "malformed/case-0064.dll",
+      "bytes": 2560,
+      "sha256": "7a4764ae352a2e154e8f51c35a6c2c8d58a62a2681aa7e773c442ee18dcacd82"
+    },
+    {
+      "name": "malformed/case-0065.dll",
+      "bytes": 2278,
+      "sha256": "d243650df71ee8d11ffef70c5c7084bf4b7498e3b6d39bd37888efb28a5612fd"
+    },
+    {
+      "name": "malformed/case-0066.dll",
+      "bytes": 2560,
+      "sha256": "ef6f5f937db51e679bff744c8688a772f51a326615580e79df24380c1a4d0210"
+    },
+    {
+      "name": "malformed/case-0067.dll",
+      "bytes": 2560,
+      "sha256": "195fd1ab91599a241cb314422a3bec91f7a3f6e4bd93f928bc346ff404cc16ac"
+    },
+    {
+      "name": "malformed/case-0068.dll",
+      "bytes": 2560,
+      "sha256": "040e075399f884c6e63e5d505c1725a68ecbf8af63d67b7cf55f7f407c8e6d5f"
+    },
+    {
+      "name": "malformed/case-0069.dll",
+      "bytes": 2560,
+      "sha256": "f41b0b65305f1874525df31b9b0de91dacf148c610e3b2dc592372f87dd35a14"
+    },
+    {
+      "name": "malformed/case-0070.dll",
+      "bytes": 638,
+      "sha256": "243d8b73ce851ff59265b96c4dcfb7803b4e513120e1c1a162e9f29a7f6d5a4c"
+    },
+    {
+      "name": "malformed/case-0071.dll",
+      "bytes": 2560,
+      "sha256": "23cfbb815054c8efecd15dda045acedcc33f2f31003ba9d5464335933d02530b"
+    },
+    {
+      "name": "malformed/case-0072.dll",
+      "bytes": 2560,
+      "sha256": "5174d962e48ed1e6bab464bae7900d7663dabdf5b1fbf092a0e73028f525f7af"
+    },
+    {
+      "name": "malformed/case-0073.dll",
+      "bytes": 2560,
+      "sha256": "4d75eaa5ed3a3a1c9d0614d0936d483480d801a0f43d415527c1f90f6f487b34"
+    },
+    {
+      "name": "malformed/case-0074.dll",
+      "bytes": 2560,
+      "sha256": "80b200a93b46c8265e3d247051c68f24177b28b0a382c8a0d9a193ed6a2411af"
+    },
+    {
+      "name": "malformed/case-0075.dll",
+      "bytes": 1768,
+      "sha256": "bb443f01a1a78847400d78b56eb53cba4022698b770342777dddbc7a3fc514e3"
+    },
+    {
+      "name": "malformed/case-0076.dll",
+      "bytes": 2560,
+      "sha256": "380950e89d1d119b5f207d77cb125083d5c253df9dbffa22e7e3b05fb046123c"
+    },
+    {
+      "name": "malformed/case-0077.dll",
+      "bytes": 2560,
+      "sha256": "44bac210d4463091b5c908879579ddcdaf33719c823ab6b118cb421f4132ba0c"
+    },
+    {
+      "name": "malformed/case-0078.dll",
+      "bytes": 2560,
+      "sha256": "e29b43e42eb2eae343694f516a6c405c6c5d1908427d8f7b2faa76978bf19b32"
+    },
+    {
+      "name": "malformed/case-0079.dll",
+      "bytes": 2560,
+      "sha256": "f420d760e8cf1b1e30b0bb9320608ac38c236f4f8694371826de426b70f820b7"
+    },
+    {
+      "name": "malformed/case-0080.dll",
+      "bytes": 1153,
+      "sha256": "42c94924202a1744e0a21096efe57af5389b1073fce6daac3304f235838ceabc"
+    },
+    {
+      "name": "malformed/case-0081.dll",
+      "bytes": 2560,
+      "sha256": "93978c6044d3f5cee08937d43dec5bb8892b57da4a717a6de04aecb8f631fcec"
+    },
+    {
+      "name": "malformed/case-0082.dll",
+      "bytes": 2560,
+      "sha256": "cdacdb7b3ca9a3cf89e1662d3d5b45a55e673840deae0fe155ed9834c92fbb4d"
+    },
+    {
+      "name": "malformed/case-0083.dll",
+      "bytes": 2560,
+      "sha256": "bdd38b53557100242b9dd4f647b50c4401dea35b99f011d6e8fbb9711305ee8f"
+    },
+    {
+      "name": "malformed/case-0084.dll",
+      "bytes": 2560,
+      "sha256": "c51dd7c798ae1387d85fe11296cc7de2c75459797b85de869dede068584a6ab2"
+    },
+    {
+      "name": "malformed/case-0085.dll",
+      "bytes": 1286,
+      "sha256": "d7c7f607ce4f9480f8759bdb21be039bda7118a65543ded1cd92ee02cf0a709c"
+    },
+    {
+      "name": "malformed/case-0086.dll",
+      "bytes": 2560,
+      "sha256": "7a9fcae6c1a6fd8a6497407af165ce5bb4035528989fb1ba0ab0cd5aa3e87a1d"
+    },
+    {
+      "name": "malformed/case-0087.dll",
+      "bytes": 2560,
+      "sha256": "3376f41551998c9d667103cbf18ac8f52bbf1a35359120ef51ee61efacb8a3d0"
+    },
+    {
+      "name": "malformed/case-0088.dll",
+      "bytes": 2560,
+      "sha256": "20ca3225aee88fc099d44b85cd7ff272a065548bfe124f7471d54fbd25e034da"
+    },
+    {
+      "name": "malformed/case-0089.dll",
+      "bytes": 2560,
+      "sha256": "16039b8276aa42cee85acace615a4d455ff9e4ba6280790c7f17db376fd476a1"
+    },
+    {
+      "name": "malformed/case-0090.dll",
+      "bytes": 2317,
+      "sha256": "1613cd728fa3043f405d57ec71b6dccc85438d4815945801291dbc0f27498f6f"
+    },
+    {
+      "name": "malformed/case-0091.dll",
+      "bytes": 2560,
+      "sha256": "99f5572c6d73ff417e74ff6de373ab15a8d2785f576549c475c2dfb300278e84"
+    },
+    {
+      "name": "malformed/case-0092.dll",
+      "bytes": 2560,
+      "sha256": "a0b0201cda3523c8adf62dccabbe34f0411fa5454a9db326e6f42dbcc0176a8f"
+    },
+    {
+      "name": "malformed/case-0093.dll",
+      "bytes": 2560,
+      "sha256": "1547a9cf5d4ea5ec49b91446b074230abaf49e8441ee8f1ff1248fdb5d0bd0d2"
+    },
+    {
+      "name": "malformed/case-0094.dll",
+      "bytes": 2560,
+      "sha256": "5f38a7a743023144607fe82ea4d14337f7b4a5eafdfe57f5429f89f4fe5bfd18"
+    },
+    {
+      "name": "malformed/case-0095.dll",
+      "bytes": 2110,
+      "sha256": "a037f89db4a00efb1749702b7b97a9a3c58159e9d259c7f1809f538f0b881a83"
+    },
+    {
+      "name": "malformed/case-0096.dll",
+      "bytes": 2560,
+      "sha256": "dee1f0b9afccd099348e75a3667754bba312877aaf8bd77f365d929179ad65b7"
+    },
+    {
+      "name": "malformed/case-0097.dll",
+      "bytes": 2560,
+      "sha256": "d703d847fb94fbaba0b6c472f8a63302f3c76aa01f6b54bb5cca10487e52fb58"
+    },
+    {
+      "name": "malformed/case-0098.dll",
+      "bytes": 2560,
+      "sha256": "1c91849ae50f60300fe936fe63bd5e5b01245487e0ff12c16783630c7df74f3b"
+    },
+    {
+      "name": "malformed/case-0099.dll",
+      "bytes": 2560,
+      "sha256": "de5e703b635cc235049b5cddc7acccbb2b485edea8b5147d641d2b2907ad3c53"
+    },
+    {
+      "name": "malformed/case-0100.dll",
+      "bytes": 2412,
+      "sha256": "8f3802f1e429c03a2cbfc8b9d57d580f317f2932a281474a01654b49bc2f2395"
+    },
+    {
+      "name": "malformed/case-0101.dll",
+      "bytes": 2560,
+      "sha256": "2fe9c6f27f5aa9ca8871de016e7d292c821ddc5b433a2828e133d377355bc333"
+    },
+    {
+      "name": "malformed/case-0102.dll",
+      "bytes": 2560,
+      "sha256": "a9590d4b1e680c802248331e077e25f7725108aacf9036e671f4c4c4758b019e"
+    },
+    {
+      "name": "malformed/case-0103.dll",
+      "bytes": 2560,
+      "sha256": "98efd12b06db90e087d8a22a51a04cbd07215ea6b8426070c5edafb85aca6071"
+    },
+    {
+      "name": "malformed/case-0104.dll",
+      "bytes": 2560,
+      "sha256": "93a0b85ee53c5e2ac7820726b386a17744e41d34d4bccef3acf2699910f4be3c"
+    },
+    {
+      "name": "malformed/case-0105.dll",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "malformed/case-0106.dll",
+      "bytes": 2560,
+      "sha256": "c83d3a9f45f3a0d9816efeebe33a280b3153b02e8edeb4dd3239609a1ab48171"
+    },
+    {
+      "name": "malformed/case-0107.dll",
+      "bytes": 2560,
+      "sha256": "666f106b08e315ffd6e02329d26d9c158ea32fb7824c4881c9fca71d736a3ee4"
+    },
+    {
+      "name": "malformed/case-0108.dll",
+      "bytes": 2560,
+      "sha256": "8382979f3b4aefc0510161be23b43ff2d1103f778fb40a5c7d50be8f10c9c350"
+    },
+    {
+      "name": "malformed/case-0109.dll",
+      "bytes": 2560,
+      "sha256": "661f4d78a504de9a06107a0f29b27e65239fde35bb6ba473b229e9f8b6912af8"
+    },
+    {
+      "name": "malformed/case-0110.dll",
+      "bytes": 1941,
+      "sha256": "ec05b9c958e27b8f784f883d5416fd0b86a8dbd6d289bb3036173519e39897a9"
+    },
+    {
+      "name": "malformed/case-0111.dll",
+      "bytes": 2560,
+      "sha256": "4ee0434bc3720ef223c0bf435256887ae0f7ae732324b286308c92979148b8be"
+    },
+    {
+      "name": "malformed/case-0112.dll",
+      "bytes": 2560,
+      "sha256": "c682852613ed9798c97def916b1df556a2542de6e169da1b7cb98ee2fc6c9be1"
+    },
+    {
+      "name": "malformed/case-0113.dll",
+      "bytes": 2560,
+      "sha256": "0b93fc8f80fc19de812df9943483fc6885940d6371df7e959fa0a402987f1b89"
+    },
+    {
+      "name": "malformed/case-0114.dll",
+      "bytes": 2560,
+      "sha256": "cdacdb7b3ca9a3cf89e1662d3d5b45a55e673840deae0fe155ed9834c92fbb4d"
+    },
+    {
+      "name": "malformed/case-0115.dll",
+      "bytes": 2053,
+      "sha256": "b39daa2ac2387a2e65c7e834d88473b61b8974ec29a7db9010a7da94a08a0ca9"
+    },
+    {
+      "name": "malformed/case-0116.dll",
+      "bytes": 2560,
+      "sha256": "672e259a805cca3914d9d6bbe88ce06cf5dc9674aca1c984e01810be075a2ce2"
+    },
+    {
+      "name": "malformed/case-0117.dll",
+      "bytes": 2560,
+      "sha256": "b5752dfa5b829111b278ba43947b2b5d3ef3ef170dbb8dc253af293c1f08e883"
+    },
+    {
+      "name": "malformed/case-0118.dll",
+      "bytes": 2560,
+      "sha256": "41fd732a865d2ccab06648cddb652305c0195cdbc27cb7e690cd45a564191be3"
+    },
+    {
+      "name": "malformed/case-0119.dll",
+      "bytes": 2560,
+      "sha256": "d19c2fd904db33de5c87e72a01da8384a6311568db996e00d621f0a55f2a8e34"
+    },
+    {
+      "name": "malformed/case-0120.dll",
+      "bytes": 1856,
+      "sha256": "9bdea50e29d3be3cbf69ffb5d6a7afb3f103c440e74dca56367155b0a3dd0191"
+    },
+    {
+      "name": "malformed/case-0121.dll",
+      "bytes": 2560,
+      "sha256": "0b4bce5d71012cf7b56d08cc4ba279ff5e58e5317f70d50b137451b77690f6f6"
+    },
+    {
+      "name": "malformed/case-0122.dll",
+      "bytes": 2560,
+      "sha256": "540353c13f8a5732db1ddc1b62c254c94d1ef5c8922027d2803c982a4695f15e"
+    },
+    {
+      "name": "malformed/case-0123.dll",
+      "bytes": 2560,
+      "sha256": "3bee89640b66b93d5f63a86377e9781f8af37c8d33a3b6855f37d02e01b11704"
+    },
+    {
+      "name": "malformed/case-0124.dll",
+      "bytes": 2560,
+      "sha256": "fda6758d2c9f4766405db401ea03e73739759a2569790e500ecce9ca07c110fa"
+    },
+    {
+      "name": "malformed/case-0125.dll",
+      "bytes": 950,
+      "sha256": "d2da2baa03a23f4672d4e9f1b73c38f46f124369e92b9386a07af7da8ca8dd6f"
+    },
+    {
+      "name": "malformed/case-0126.dll",
+      "bytes": 2560,
+      "sha256": "d1aa1d3697b4e78b1206dd7ab9ac036f09733d372023b40108d242388d470e91"
+    },
+    {
+      "name": "malformed/case-0127.dll",
+      "bytes": 2560,
+      "sha256": "6a158398dea8d76572602bf7974e91cf7c6abf2a230c5530de02215b3ae300bc"
+    },
+    {
+      "name": "malformed/case-0128.dll",
+      "bytes": 2560,
+      "sha256": "d2855a50687a4f8973f8c64e7f6c763814d7a8c582d75d13cbca705613e05bfb"
+    },
+    {
+      "name": "malformed/case-0129.dll",
+      "bytes": 2560,
+      "sha256": "dd20149549e5dbad1bc33bafc4e2ee2c76a3df211a96507f772a6f16d204f6d7"
+    },
+    {
+      "name": "malformed/case-0130.dll",
+      "bytes": 2266,
+      "sha256": "831f0c38bc7c6ee146795aaac3fc9a466ffc894c6026264a30a6f6593b439072"
+    },
+    {
+      "name": "malformed/case-0131.dll",
+      "bytes": 2560,
+      "sha256": "33ee308a8b61335d06db2aa04f96f0c1d7ce353d6e179caf199bbb221371944e"
+    },
+    {
+      "name": "malformed/case-0132.dll",
+      "bytes": 2560,
+      "sha256": "053ed78f2b1bd8b55fbde3cd6f2453330938e3f6299052d84be95be0a233b813"
+    },
+    {
+      "name": "malformed/case-0133.dll",
+      "bytes": 2560,
+      "sha256": "09c5597745dcfb39f10e42935389644ac2b0c1109448a8472b98ae57a4f12c5f"
+    },
+    {
+      "name": "malformed/case-0134.dll",
+      "bytes": 2560,
+      "sha256": "b016c2d6421f5efe68ea7c265a7f8630dd8275c31d49db656bbb1299989ca3ce"
+    },
+    {
+      "name": "malformed/case-0135.dll",
+      "bytes": 164,
+      "sha256": "3ffa155250b7cd98c601b08f23c0bc787b1c68b7e7a344cd350acb140d369f5d"
+    },
+    {
+      "name": "malformed/case-0136.dll",
+      "bytes": 2560,
+      "sha256": "f89b68dba384b13c094f88abb19f1e3711db7ec31f8c278907a3ccfa8f635e3a"
+    },
+    {
+      "name": "malformed/case-0137.dll",
+      "bytes": 2560,
+      "sha256": "b4bd60ed6feea83e62a8c8a08d3b86e1b9696d81ad2777792ee646646bf849b5"
+    },
+    {
+      "name": "malformed/case-0138.dll",
+      "bytes": 2560,
+      "sha256": "9b2a9f05479eac8fd863b9bc01dd1ce9c70073f53293be40eb2f644839d6a174"
+    },
+    {
+      "name": "malformed/case-0139.dll",
+      "bytes": 2560,
+      "sha256": "fca58bf91e1781a7dedfb6b87d2bde75925289ab2b2868e2097356c28776a07c"
+    },
+    {
+      "name": "malformed/case-0140.dll",
+      "bytes": 465,
+      "sha256": "0451ea9b1f064dcff0ec2c7ccf4f85ebf4e8432fcf273bbfd5161929549289bf"
+    },
+    {
+      "name": "malformed/case-0141.dll",
+      "bytes": 2560,
+      "sha256": "bfb50713e3718eceac5bc41de696aa3cb114c587b8a7b77c9fdfd8c8db39cb38"
+    },
+    {
+      "name": "malformed/case-0142.dll",
+      "bytes": 2560,
+      "sha256": "d2d1fdba87a56c7ee22e5fe97c91730c39023be73a6619a2229328526126c54a"
+    },
+    {
+      "name": "malformed/case-0143.dll",
+      "bytes": 2560,
+      "sha256": "2447192ceffee28861afc88d33e69f05ceb2eb1f3ca1df0278adda34f7d3db22"
+    },
+    {
+      "name": "malformed/case-0144.dll",
+      "bytes": 2560,
+      "sha256": "4d05b0a66ddc801bdb237738d1dcfc650c247105d1a22915c51c1bc9973e48b6"
+    },
+    {
+      "name": "malformed/case-0145.dll",
+      "bytes": 2245,
+      "sha256": "3a94b0f313cbbb1219c4ddac8fca1d5172b3f1091a604b1e1362d84646b8ceeb"
+    },
+    {
+      "name": "malformed/case-0146.dll",
+      "bytes": 2560,
+      "sha256": "7f4e1a8d7c7373bfac9dbe0ba9469fd1164291c0de91c3564e1e893d7b0bd755"
+    },
+    {
+      "name": "malformed/case-0147.dll",
+      "bytes": 2560,
+      "sha256": "28a0076b95d2cb79ca96295362896411550ae306b4d93286240359c2053b081e"
+    },
+    {
+      "name": "malformed/case-0148.dll",
+      "bytes": 2560,
+      "sha256": "007463e33cf8ff35df08711b85e01e29b77e02bd9671df9ec3eb6a70f092d5f7"
+    },
+    {
+      "name": "malformed/case-0149.dll",
+      "bytes": 2560,
+      "sha256": "7f89b4968b6c0f8f0355dede15e8159cf29e56bb8ab37921f4ac2fbf5211351b"
+    },
+    {
+      "name": "malformed/case-0150.dll",
+      "bytes": 2432,
+      "sha256": "2483d57058ad1cccb70a9aa32c31baccc9e616cd9905bf1db7763b0cf96136ec"
+    },
+    {
+      "name": "malformed/case-0151.dll",
+      "bytes": 2560,
+      "sha256": "fd099b584720778d3da7feda81f9714e795757ce6a16e8a29719e5b8a7848e5e"
+    },
+    {
+      "name": "malformed/case-0152.dll",
+      "bytes": 2560,
+      "sha256": "b4a5283e8e65ce538ca69a58f00c7e5a655b0cb4930d8799a2efd1cf3af9cd7c"
+    },
+    {
+      "name": "malformed/case-0153.dll",
+      "bytes": 2560,
+      "sha256": "e547a704af7cc5a6b40b7cb5fa8b77fca1bfd77e8cb9e184e65bc2b24b221cff"
+    },
+    {
+      "name": "malformed/case-0154.dll",
+      "bytes": 2560,
+      "sha256": "1be29c889ed63ec5323d79454b282741f7be4c2f0bda1e4282e28d37c02a108f"
+    },
+    {
+      "name": "malformed/case-0155.dll",
+      "bytes": 2061,
+      "sha256": "94344457b30d99643c0037c2b2f2bd9857a2d9c67521b520feead9d62c3ca03b"
+    },
+    {
+      "name": "malformed/case-0156.dll",
+      "bytes": 2560,
+      "sha256": "a12db8e9f167fbd1c840f5ac856539bf52d88611c286a0308b38d28ad38df590"
+    },
+    {
+      "name": "malformed/case-0157.dll",
+      "bytes": 2560,
+      "sha256": "1a4c641f660a2583aebb88940ec3cc70282a96795a14f70f15e96581ee3445ed"
+    },
+    {
+      "name": "malformed/case-0158.dll",
+      "bytes": 2560,
+      "sha256": "037898cd1455289559b02604038e650876e4b98225c71538406375b9183d006b"
+    },
+    {
+      "name": "malformed/case-0159.dll",
+      "bytes": 2560,
+      "sha256": "74795ff27d4234858a8add3956c32f1a1ce2c8c95a63fa9a7760ec27ec1db47d"
+    },
+    {
+      "name": "malformed/case-0160.dll",
+      "bytes": 2280,
+      "sha256": "8d63b46f2c1cecb15ca465119b25a33a96a00c74679d9767ef3d9a147990c294"
+    },
+    {
+      "name": "malformed/case-0161.dll",
+      "bytes": 2560,
+      "sha256": "7357bdc719236120c00652d8b3a91529135fc37026ef38747282fa570be4c32a"
+    },
+    {
+      "name": "malformed/case-0162.dll",
+      "bytes": 2560,
+      "sha256": "6883b58fe14b7d136124de79587610d45771a8600d51f506b9f7678e9224f5aa"
+    },
+    {
+      "name": "malformed/case-0163.dll",
+      "bytes": 2560,
+      "sha256": "670bf4d3b311c27171a767bcfdecff27f6599a9fda3e41a7faa67a361d6351ed"
+    },
+    {
+      "name": "malformed/case-0164.dll",
+      "bytes": 2560,
+      "sha256": "5334691943cc4feac8d831b8b1fdea6ae5a06537311ea6a0a2d00a2a941e2758"
+    },
+    {
+      "name": "malformed/case-0165.dll",
+      "bytes": 1345,
+      "sha256": "ae26d9ebcb081b012a02276042fed673f664e7a9259bc204e290b6024d8a9ece"
+    },
+    {
+      "name": "malformed/case-0166.dll",
+      "bytes": 2560,
+      "sha256": "3929b82116c943ccea76992ceb23aec100a1905b869442439ef566ae56ed0b3b"
+    },
+    {
+      "name": "malformed/case-0167.dll",
+      "bytes": 2560,
+      "sha256": "c5f66ebb0d2e6d739efbdecf690559530f555e3da0cc60a0236101e63cc1a5aa"
+    },
+    {
+      "name": "malformed/case-0168.dll",
+      "bytes": 2560,
+      "sha256": "8c1ff70b744ea81d8d799319c46bb3b9afbb5ed4d1bb9c3dca905832a04b1c63"
+    },
+    {
+      "name": "malformed/case-0169.dll",
+      "bytes": 2560,
+      "sha256": "6266d74b1a373477350d84d72c86e61ca43e327c75da8612849ee3eb54402da7"
+    },
+    {
+      "name": "malformed/case-0170.dll",
+      "bytes": 2018,
+      "sha256": "dda506c57494f62cdf1555943f9d508926fc2984229f9f6a77c8d56d75cdb833"
+    },
+    {
+      "name": "malformed/case-0171.dll",
+      "bytes": 2560,
+      "sha256": "aeeb338b0f70f317b43cf6d0736cab96ec6407fccb8dd7cd635bbbbb8e6483a9"
+    },
+    {
+      "name": "malformed/case-0172.dll",
+      "bytes": 2560,
+      "sha256": "606b5919a2e6ca75ba33a2be23fe0b6e2dfd36b0218707bdf0d4486d2c6dc5ed"
+    },
+    {
+      "name": "malformed/case-0173.dll",
+      "bytes": 2560,
+      "sha256": "3f81304321e1c6470435102899ce58f2b2627628ef031b7555765b30f14daf65"
+    },
+    {
+      "name": "malformed/case-0174.dll",
+      "bytes": 2560,
+      "sha256": "13bcbcae8462566508d94b131144246f50c976c87557dd01fb824a8f41a5375f"
+    },
+    {
+      "name": "malformed/case-0175.dll",
+      "bytes": 2447,
+      "sha256": "dbbf1ba25cb938bdc98b4fd341d47871c53b8ed9aef95de6730cd49f1553599a"
+    },
+    {
+      "name": "malformed/case-0176.dll",
+      "bytes": 2560,
+      "sha256": "fd68e7034c212870a7d4a2336d8494a956e5f9dab8e67e3550fba0c0a2d4749d"
+    },
+    {
+      "name": "malformed/case-0177.dll",
+      "bytes": 2560,
+      "sha256": "59c2ece37e5165e72f4f256e02e80b851727adff42886c8eb19d647ca8a3702c"
+    },
+    {
+      "name": "malformed/case-0178.dll",
+      "bytes": 2560,
+      "sha256": "0c1171463f5c871ffc610156421b8a4026a375dfc40fd3e0be65dbf4a8411412"
+    },
+    {
+      "name": "malformed/case-0179.dll",
+      "bytes": 2560,
+      "sha256": "c3d61d1304fe0cab774070de3bb136b6028b49e0b4aadfe60b05684461085528"
+    },
+    {
+      "name": "malformed/case-0180.dll",
+      "bytes": 207,
+      "sha256": "32793be92a8be68edadf6934d68355f29283366876c25eaf3189c078b4a0b136"
+    },
+    {
+      "name": "malformed/case-0181.dll",
+      "bytes": 2560,
+      "sha256": "baf2a8c6ee46fdc57c598cad9a9423df1aa5528af42289fd505ca7efe8042973"
+    },
+    {
+      "name": "malformed/case-0182.dll",
+      "bytes": 2560,
+      "sha256": "0b5efa03a2f3da37381789b4077793a0f1ecc0a6024b4da830ed6699f031c81f"
+    },
+    {
+      "name": "malformed/case-0183.dll",
+      "bytes": 2560,
+      "sha256": "00f47a0c4980e386addd06de8e335d09292cd8aaf628b03ed7ac4a97d2e90fea"
+    },
+    {
+      "name": "malformed/case-0184.dll",
+      "bytes": 2560,
+      "sha256": "320fb6fff4076d28e1ae56cbd09b3c5fabc5ec8194de50691e98f6159cb32965"
+    },
+    {
+      "name": "malformed/case-0185.dll",
+      "bytes": 607,
+      "sha256": "e36cc95376a7fac6c140070fed77c6487716ef222952079f9dbe53c32154e61f"
+    },
+    {
+      "name": "malformed/case-0186.dll",
+      "bytes": 2560,
+      "sha256": "0ba66eb0ab1202412a4d9bc1c0f2d7d4f1a1dd4bdd4b547ce040e6dd3959a6fd"
+    },
+    {
+      "name": "malformed/case-0187.dll",
+      "bytes": 2560,
+      "sha256": "5ff69aa1ac35e8f33622e01219e11982ff109cf80cc8e2133a65349198ab6b90"
+    },
+    {
+      "name": "malformed/case-0188.dll",
+      "bytes": 2560,
+      "sha256": "e4b8352b4e47b8bb09bcb0ccc48d7d884365a7ac179aa8eeb43644900d44ca27"
+    },
+    {
+      "name": "malformed/case-0189.dll",
+      "bytes": 2560,
+      "sha256": "d1d3781fa2a108da0fd0ce51112d97f9c8a02c86805e76836a52720daf249819"
+    },
+    {
+      "name": "malformed/case-0190.dll",
+      "bytes": 1664,
+      "sha256": "66f1866f661e418db11fca6fe5e9bc02172bcae3099e493fe8f715dbaab7d21b"
+    },
+    {
+      "name": "malformed/case-0191.dll",
+      "bytes": 2560,
+      "sha256": "ef2527ff103ca7ca249fb880e0408d792c1882273267cea2e12f9ebf532b01d8"
+    },
+    {
+      "name": "malformed/case-0192.dll",
+      "bytes": 2560,
+      "sha256": "b2685cc1c20a2a73d6fa486116b7d2e4bc3b32b52837901095940aea147ead39"
+    },
+    {
+      "name": "malformed/case-0193.dll",
+      "bytes": 2560,
+      "sha256": "ff184ac94893b2fe727c1e32a51e030d881ced8bdfdc48fa11eeda73037f907d"
+    },
+    {
+      "name": "malformed/case-0194.dll",
+      "bytes": 2560,
+      "sha256": "11e440e05382be469c33cc2b7397213755b5c3bf3b5889e72495ce600612a7e5"
+    },
+    {
+      "name": "malformed/case-0195.dll",
+      "bytes": 1901,
+      "sha256": "5e229836f5c4051da5f3a7748233945a8654e052790a0226cbc446971fc63511"
+    },
+    {
+      "name": "malformed/case-0196.dll",
+      "bytes": 2560,
+      "sha256": "8911dc7dd8536f2cd701b602f95af78857dd444059700d9eeeb3fc5b930b60e3"
+    },
+    {
+      "name": "malformed/case-0197.dll",
+      "bytes": 2560,
+      "sha256": "c317debff1151e6a76ccd9a551562599f1879b9db32006fd03bf2f514f11e6e3"
+    },
+    {
+      "name": "malformed/case-0198.dll",
+      "bytes": 2560,
+      "sha256": "541e4545362d7a340b120e8a8cda8ef2838d1752f79efcdc93007e3206559910"
+    },
+    {
+      "name": "malformed/case-0199.dll",
+      "bytes": 2560,
+      "sha256": "c3b0a0aab86266bcfe9e86e9b35f074838916fbbd02aecd0ce6b3a4f6871647b"
+    },
+    {
+      "name": "malformed/case-0200.dll",
+      "bytes": 534,
+      "sha256": "53f0a70b741420d6c5667a4533b2e4259efd5815239898d7730c29213e69bfb5"
+    },
+    {
+      "name": "malformed/case-0201.dll",
+      "bytes": 2560,
+      "sha256": "5096699d884b1bbdc62d2cc967eac2ad4a3cdd59c373c3646f8c642727cebe10"
+    },
+    {
+      "name": "malformed/case-0202.dll",
+      "bytes": 2560,
+      "sha256": "f909fde4bf41d2c53f269615679cc80f31685627a5caa670eacef316f526559b"
+    },
+    {
+      "name": "malformed/case-0203.dll",
+      "bytes": 2560,
+      "sha256": "7eda42592657daf1f37db5cc1ed91e89c316f35a456f2f736bd37f102e879da1"
+    },
+    {
+      "name": "malformed/case-0204.dll",
+      "bytes": 2560,
+      "sha256": "24e88436edeafb9e95b00cd621d9249e6f634bb08f4d5897f72b9f870ee57c86"
+    },
+    {
+      "name": "malformed/case-0205.dll",
+      "bytes": 1388,
+      "sha256": "3fdd447a784acdb7b4cef4ee3fae6d93b5a40023ae9dfad32e55b713c3b630c6"
+    },
+    {
+      "name": "malformed/case-0206.dll",
+      "bytes": 2560,
+      "sha256": "9a51d8cc437b62ac3a5a7fa16ff9b55b965036a5bfc19808be3dac92ee885121"
+    },
+    {
+      "name": "malformed/case-0207.dll",
+      "bytes": 2560,
+      "sha256": "aaeb0630b8f17f1807a6033d094dbfda60b92604f079bb013226a692f36e260c"
+    },
+    {
+      "name": "malformed/case-0208.dll",
+      "bytes": 2560,
+      "sha256": "351e05c817dab7a10eb06c854ead0fc2689256d11c7f10b17bcaa5d5c2d9473f"
+    },
+    {
+      "name": "malformed/case-0209.dll",
+      "bytes": 2560,
+      "sha256": "180ce10672da78f523444e3b79c861775dc8772a80daba677688f580839b7e9d"
+    },
+    {
+      "name": "malformed/case-0210.dll",
+      "bytes": 285,
+      "sha256": "49447fccc1e03f262bc723cf728b948e3cd2f2579f6ab64d856769c872081e35"
+    },
+    {
+      "name": "malformed/case-0211.dll",
+      "bytes": 2560,
+      "sha256": "51fe2c4eccc2b9d3d9a627c6c9ebc54df3121e4b4781e1f381f8b132c9d84754"
+    },
+    {
+      "name": "malformed/case-0212.dll",
+      "bytes": 2560,
+      "sha256": "39d629a122c893c1ff5ff53a67f48dc0502f253475891292c00e4221d5b8fa68"
+    },
+    {
+      "name": "malformed/case-0213.dll",
+      "bytes": 2560,
+      "sha256": "5374040cda2f9e8484061adb44f5c321a8b847ad4d63dfce8292664add77c37b"
+    },
+    {
+      "name": "malformed/case-0214.dll",
+      "bytes": 2560,
+      "sha256": "b2bf85342136d2a6d6874841ece9dac746327573e614bff6a87bca5cd0294cf7"
+    },
+    {
+      "name": "malformed/case-0215.dll",
+      "bytes": 1478,
+      "sha256": "d228e6c32edf2cbcf76e73e1a857930a831497e70e80dfa99b64806dfd5a9f6f"
+    },
+    {
+      "name": "malformed/case-0216.dll",
+      "bytes": 2560,
+      "sha256": "6ced43ff1222fd14062f11c7b992941310873e3d1826769bde0e94f01231c559"
+    },
+    {
+      "name": "malformed/case-0217.dll",
+      "bytes": 2560,
+      "sha256": "d9c25fdac097d6d190d5f84deb0ea895bb7bb4c20147fb5c186548e3b14e2c24"
+    },
+    {
+      "name": "malformed/case-0218.dll",
+      "bytes": 2560,
+      "sha256": "8186f49ce21db811417119ef5a36ba964dcc856b40fe671b622cd5f1a6d5efd9"
+    },
+    {
+      "name": "malformed/case-0219.dll",
+      "bytes": 2560,
+      "sha256": "b4e5d7daca3abfeed384dd11e33c19a3a057b1a60b86bd88ca6cc7c3157e98c0"
+    },
+    {
+      "name": "malformed/case-0220.dll",
+      "bytes": 2404,
+      "sha256": "073990d2900e1e540c5eca7c15366e89e6ef623410a69b1c3c17814d5fed67e6"
+    },
+    {
+      "name": "malformed/case-0221.dll",
+      "bytes": 2560,
+      "sha256": "521351ca91ee8408e60ad090196c30a195b942627e87edc3c4345c9ff539988d"
+    },
+    {
+      "name": "malformed/case-0222.dll",
+      "bytes": 2560,
+      "sha256": "371f33f27b7eef8302d8f1e40ac41e063c1e56abcf622505789b9746475ee7ad"
+    },
+    {
+      "name": "malformed/case-0223.dll",
+      "bytes": 2560,
+      "sha256": "f9273490a9a5ad5434b8c5b3f5735da4f7dbe4d247d2902d6007d681de1d7962"
+    },
+    {
+      "name": "malformed/case-0224.dll",
+      "bytes": 2560,
+      "sha256": "bb7171737c3f60ad71395b9985c7485276c3ba68c87cb62ef2b62af13ed30db0"
+    },
+    {
+      "name": "malformed/case-0225.dll",
+      "bytes": 488,
+      "sha256": "ac73c04a6c1957e9da0acdb10875dc38a23a4451452ba30fb8c8a1b89cbd3375"
+    },
+    {
+      "name": "malformed/case-0226.dll",
+      "bytes": 2560,
+      "sha256": "2ae3bbc5fd4d88ce7bf9326e7224d048d0bb6df8538013b919cb5123c1798630"
+    },
+    {
+      "name": "malformed/case-0227.dll",
+      "bytes": 2560,
+      "sha256": "08beff115514ecb3c6240409983172ef6f0c8bae6701bf69f604cca7a14d6859"
+    },
+    {
+      "name": "malformed/case-0228.dll",
+      "bytes": 2560,
+      "sha256": "d39088f7e9e2ea140763a54ababd4c01bd80c70b8d19cb6692a9fd72e81b10f7"
+    },
+    {
+      "name": "malformed/case-0229.dll",
+      "bytes": 2560,
+      "sha256": "1ed493dae5c488f94a25ff9614b7c93f12fc6e068dbf81f87a9ffd965c4d8b4c"
+    },
+    {
+      "name": "malformed/case-0230.dll",
+      "bytes": 1796,
+      "sha256": "f2ecf042758a2f2d58bfe7ed984864caaecbd08789214343fa73dcc2f665b512"
+    },
+    {
+      "name": "malformed/case-0231.dll",
+      "bytes": 2560,
+      "sha256": "3e0910f479f6e0316dc73a81175bca3bc13547c3533a1857f5028788c65e1857"
+    },
+    {
+      "name": "malformed/case-0232.dll",
+      "bytes": 2560,
+      "sha256": "41f7c3298293b96c3e5849fbf2aabc94ea16d19e93fd86c6932590e8fd6981de"
+    },
+    {
+      "name": "malformed/case-0233.dll",
+      "bytes": 2560,
+      "sha256": "8c533398347afe5eae3e551a458f991e62f5a41c8c4cc0c450666da9e470c183"
+    },
+    {
+      "name": "malformed/case-0234.dll",
+      "bytes": 2560,
+      "sha256": "b50f9f468b16d53a4513abb1e701138b227fbe8e301839600391c3a6bbefa592"
+    },
+    {
+      "name": "malformed/case-0235.dll",
+      "bytes": 1357,
+      "sha256": "e228a1ff114742937019eb04e321d9512c5acf11cb4a9685479c2838b1485768"
+    },
+    {
+      "name": "malformed/case-0236.dll",
+      "bytes": 2560,
+      "sha256": "da25f137be5de19550020215daaf14c42f9ef5efcc8f0edf273aeea84fe9f374"
+    },
+    {
+      "name": "malformed/case-0237.dll",
+      "bytes": 2560,
+      "sha256": "859c3d070357e8eed0402ba5adbe086dea3051892129f17ebb8d14ff8184aa85"
+    },
+    {
+      "name": "malformed/case-0238.dll",
+      "bytes": 2560,
+      "sha256": "4a3c3fd51268ff2b8ba6a5643ba7a9e99a5101df1306bd4ab8d0ba991c12edcd"
+    },
+    {
+      "name": "malformed/case-0239.dll",
+      "bytes": 2560,
+      "sha256": "31068e0da9bbdc3ce7e01fc84a8d008bd6f96f1a6204b7d1d8da9320f2201830"
+    },
+    {
+      "name": "malformed/case-0240.dll",
+      "bytes": 965,
+      "sha256": "d148d9562ee4211223624086ef4e4c34d8a32e3f6952579954e45303a518b777"
+    },
+    {
+      "name": "malformed/case-0241.dll",
+      "bytes": 2560,
+      "sha256": "137512570a1dea7aac7cfe8dd1b99533043fb07d72c935f189fa9b29db19879d"
+    },
+    {
+      "name": "malformed/case-0242.dll",
+      "bytes": 2560,
+      "sha256": "94ed3caa0de2e9815cc40d8772220bcbe7af2f7bd5b150dda23633dbf7f2e889"
+    },
+    {
+      "name": "malformed/case-0243.dll",
+      "bytes": 2560,
+      "sha256": "a9c6bb9bbd8ad60abfb91fa37dfc6c3a21182198e396a7255219e1880336d6ac"
+    },
+    {
+      "name": "malformed/case-0244.dll",
+      "bytes": 2560,
+      "sha256": "2bb5a2819bc5d384b784b26ee364f2a04074892cf4a69e15bea99c483d0945c9"
+    },
+    {
+      "name": "malformed/case-0245.dll",
+      "bytes": 2522,
+      "sha256": "bde681742a7726a05e4873d07d04291ac10e5b01362aa8493b1c47b6f9df60b5"
+    },
+    {
+      "name": "malformed/case-0246.dll",
+      "bytes": 2560,
+      "sha256": "b3a5ad5f01ff0693d8e5b800c9a654868372587d8b727c0319ec4a73e862ec1a"
+    },
+    {
+      "name": "malformed/case-0247.dll",
+      "bytes": 2560,
+      "sha256": "28d177560f32e6cf1e081c588438d6f542c4b40d383bed733192fc0ad622f457"
+    },
+    {
+      "name": "malformed/case-0248.dll",
+      "bytes": 2560,
+      "sha256": "13887ac92cc9625b3e96a0b2cb93915843d78ff6e6b004df3db314294acbef0e"
+    },
+    {
+      "name": "malformed/case-0249.dll",
+      "bytes": 2560,
+      "sha256": "a22b3cbed2b9dc5fa142e4372e87eb1a78e4cb7d9ffa1729836790c044bae63f"
+    },
+    {
+      "name": "malformed/case-0250.dll",
+      "bytes": 1791,
+      "sha256": "d0cd244a096d9807d8d660f3667ba9ddc56b731c271df144a5790a0dbb951209"
+    },
+    {
+      "name": "malformed/case-0251.dll",
+      "bytes": 2560,
+      "sha256": "d70f69ef60074da530a90c4e588ac18fd967e4896d47438b29b5f5a1ddbd8793"
+    },
+    {
+      "name": "malformed/case-0252.dll",
+      "bytes": 2560,
+      "sha256": "355bb8784f482336519a53934cafcbae6a4323aadcf852402f40fd4384481768"
+    },
+    {
+      "name": "malformed/case-0253.dll",
+      "bytes": 2560,
+      "sha256": "6393f74f53292168897583c0d46a8ac845a19cdd3b6e469097c936a7bd472543"
+    },
+    {
+      "name": "malformed/case-0254.dll",
+      "bytes": 2560,
+      "sha256": "d96f6b1c3947cbe277de716faea1b5c04739bcf6db9a500e254f3ef4f86b90fd"
+    },
+    {
+      "name": "malformed/case-0255.dll",
+      "bytes": 1677,
+      "sha256": "8eabacc639d1d6e4acddc4846adef45d0a4c763e02654ca961b903439bfb43b8"
+    },
+    {
+      "name": "malformed/case-0256.dll",
+      "bytes": 2560,
+      "sha256": "ece29148f2a64f4e48247385c130c9f2465661d950aa469ba55d5aca86834c0d"
+    },
+    {
+      "name": "malformed/case-0257.dll",
+      "bytes": 2560,
+      "sha256": "76d193a1cf531885c41803eb42d76f5633cef5eac3872f4b00e9f41b2b11ed2c"
+    },
+    {
+      "name": "malformed/case-0258.dll",
+      "bytes": 2560,
+      "sha256": "0ba66eb0ab1202412a4d9bc1c0f2d7d4f1a1dd4bdd4b547ce040e6dd3959a6fd"
+    },
+    {
+      "name": "malformed/case-0259.dll",
+      "bytes": 2560,
+      "sha256": "6dce17698d7852e8f21c506e6003f6f878c47fa04b41b6523734def5f693aaec"
+    },
+    {
+      "name": "malformed/case-0260.dll",
+      "bytes": 115,
+      "sha256": "72a1ed12906076bff910d38ff8c6b72a20cbb4e6194db6c50f1c56ece41e8599"
+    },
+    {
+      "name": "malformed/case-0261.dll",
+      "bytes": 2560,
+      "sha256": "77aa35c15afb140e7330e79e6bbfe6b58e20881b887096d5ae7d80dc380eaeaa"
+    },
+    {
+      "name": "malformed/case-0262.dll",
+      "bytes": 2560,
+      "sha256": "0887d781234ea9a708d7b4b64c9c808ef53b6749ca86dd4bd02e30c3fddcd224"
+    },
+    {
+      "name": "malformed/case-0263.dll",
+      "bytes": 2560,
+      "sha256": "21a24bc213b4a4f3f6497df362c77f17a579dbc89a503b4f33f13526525d66b7"
+    },
+    {
+      "name": "malformed/case-0264.dll",
+      "bytes": 2560,
+      "sha256": "4b75b673fd8a7cafa7c852ce099c45798bb4cfef78c09ca671eab592153f9d4e"
+    },
+    {
+      "name": "malformed/case-0265.dll",
+      "bytes": 577,
+      "sha256": "c8210c5aecb0904e264f96a256541f77ebd3f6acbe8ef6f4356a2374120bede9"
+    },
+    {
+      "name": "malformed/case-0266.dll",
+      "bytes": 2560,
+      "sha256": "628c0ceeb1c7eb8e6a9bbfc2de4e4b2958642ae2370a7a2443df8c685b29d4a5"
+    },
+    {
+      "name": "malformed/case-0267.dll",
+      "bytes": 2560,
+      "sha256": "77619ad982ab8f1ac0abd085141d9ca733443c87be94e6f1e4b2b1b3079fb456"
+    },
+    {
+      "name": "malformed/case-0268.dll",
+      "bytes": 2560,
+      "sha256": "2a5e31cd12bb5793fb4f625db8758e6a29dcb12a781fa824bae816496d3ca6f6"
+    },
+    {
+      "name": "malformed/case-0269.dll",
+      "bytes": 2560,
+      "sha256": "949e644597a0c65a6d86e3eaa1bb24ac39c479aefd397bc65ef0ce718476a472"
+    },
+    {
+      "name": "malformed/case-0270.dll",
+      "bytes": 938,
+      "sha256": "c3d833e9d4a68061f7d982363ebb439285461a97c03553c571c9a76da39de86b"
+    },
+    {
+      "name": "malformed/case-0271.dll",
+      "bytes": 2560,
+      "sha256": "37a6b2ecffbd609382eeb1c707b4f31f3989d52bd61877feaa1fb42718bcb0b7"
+    },
+    {
+      "name": "malformed/case-0272.dll",
+      "bytes": 2560,
+      "sha256": "5e164cc6fa1315f774d6e112902eebca886c84fc4b36d09a502031bd25d12ee2"
+    },
+    {
+      "name": "malformed/case-0273.dll",
+      "bytes": 2560,
+      "sha256": "0b547f22b2ba7583b367e6a7282be01ba25bfd26ae4addc275e3ac0f32c65765"
+    },
+    {
+      "name": "malformed/case-0274.dll",
+      "bytes": 2560,
+      "sha256": "f7d44437be514b80bcb7b159a37dfbcffbebd027da505b54fae9971af214b647"
+    },
+    {
+      "name": "malformed/case-0275.dll",
+      "bytes": 2405,
+      "sha256": "db1a49c46c973e84746967d955ca17371382715f02e956a1786dfd12961ea3c6"
+    },
+    {
+      "name": "malformed/case-0276.dll",
+      "bytes": 2560,
+      "sha256": "fb8309749b63ad5d7fd7ae158c48499ecfb29567eb4edc4e56e18fbc185ee538"
+    },
+    {
+      "name": "malformed/case-0277.dll",
+      "bytes": 2560,
+      "sha256": "f7964f447fe48314974ef5d51a6f3a349362789704b89fd5ec70c7312465a8f3"
+    },
+    {
+      "name": "malformed/case-0278.dll",
+      "bytes": 2560,
+      "sha256": "c07828240b2ca4af3dfcda01c66abaef713245b4136e3de770f862f7d1b10c91"
+    },
+    {
+      "name": "malformed/case-0279.dll",
+      "bytes": 2560,
+      "sha256": "4e7d8285996b5ccb42ba0e64b365671d498949af66a9f839262afdd256365ff7"
+    },
+    {
+      "name": "malformed/case-0280.dll",
+      "bytes": 300,
+      "sha256": "d3c330cbcfd36c575e2c02a4da7fa40b3a8e3fc88dc5c4b7b061f9b60c58777e"
+    },
+    {
+      "name": "malformed/case-0281.dll",
+      "bytes": 2560,
+      "sha256": "50b10ef2017c58413c0da70f23abd69e5fa3e85b6189e4e9191970e1e6d7cbc9"
+    },
+    {
+      "name": "malformed/case-0282.dll",
+      "bytes": 2560,
+      "sha256": "09c9412770caea8a832e83e061a38b652124f94e14fd589c8128ab7f20055bad"
+    },
+    {
+      "name": "malformed/case-0283.dll",
+      "bytes": 2560,
+      "sha256": "5e7bfe52a3942630d6905e889cc9b7c3cb952f88f5136f1a641cabdf2375092b"
+    },
+    {
+      "name": "malformed/case-0284.dll",
+      "bytes": 2560,
+      "sha256": "af9ca135cd449b7d880e8db501eec9e84eb22addf634cc1da0219bfb143e82b2"
+    },
+    {
+      "name": "malformed/case-0285.dll",
+      "bytes": 2337,
+      "sha256": "e650c6341fb0776278c0349b79456e286834e0f6adb89050babef7a4bc90bb79"
+    },
+    {
+      "name": "malformed/case-0286.dll",
+      "bytes": 2560,
+      "sha256": "48b4c3a5ce9329b6edf553807e6a2cef36af087ef9baadad15097a006f79a0ac"
+    },
+    {
+      "name": "malformed/case-0287.dll",
+      "bytes": 2560,
+      "sha256": "da0d7754b6a25f55d3442d0f31985c457fe7338262ff5aaa7ad0650699e3f071"
+    },
+    {
+      "name": "malformed/case-0288.dll",
+      "bytes": 2560,
+      "sha256": "8b89ef740e77f4227d051db9fc63bdf8d11eb0e3b04eb43aea62dec0b23009ca"
+    },
+    {
+      "name": "malformed/case-0289.dll",
+      "bytes": 2560,
+      "sha256": "4677cdbd3f8f2f0a97c7cddff1d1b7d620f1c8314bb9f72f718c04f845e07660"
+    },
+    {
+      "name": "malformed/case-0290.dll",
+      "bytes": 645,
+      "sha256": "08c60819958fa2d6cc2b38defb434e734422655e30c2dea266820affbdc37257"
+    },
+    {
+      "name": "malformed/case-0291.dll",
+      "bytes": 2560,
+      "sha256": "652d15d371a9f7d5e945e435ad6108fd3dbdaf6baac6687adcf721213e9ab1bd"
+    },
+    {
+      "name": "malformed/case-0292.dll",
+      "bytes": 2560,
+      "sha256": "5b5991bfbb9ffbfc89fbcdee41cb3bfc9117aafe7ed96127260ef3190701973f"
+    },
+    {
+      "name": "malformed/case-0293.dll",
+      "bytes": 2560,
+      "sha256": "63e564b621bca4110fcc7fde9f25a0806cb3a16bd03182b09f8e3589ea92b5f8"
+    },
+    {
+      "name": "malformed/case-0294.dll",
+      "bytes": 2560,
+      "sha256": "47a919f0356e8688935fb170d856ce6579c10178d0659367247c845bc60d131a"
+    },
+    {
+      "name": "malformed/case-0295.dll",
+      "bytes": 2101,
+      "sha256": "3cf24a78798058e70e66c2cb9a1261f51f56a442d1d7a50f4a5c382a88e3bfc4"
+    },
+    {
+      "name": "malformed/case-0296.dll",
+      "bytes": 2560,
+      "sha256": "6f6ae1b72f01743b99e8f8c8b44d4a814aaee54e872670f91b10fa3a48e63301"
+    },
+    {
+      "name": "malformed/case-0297.dll",
+      "bytes": 2560,
+      "sha256": "1b7b17dc236934535ae3fb7060c652ca895be7bd7370c67c39220367fc4d1ea1"
+    },
+    {
+      "name": "malformed/case-0298.dll",
+      "bytes": 2560,
+      "sha256": "defbc4795a93dbfb635decf06c8288e7d441c7bdc8da017d179e601b9b3380d6"
+    },
+    {
+      "name": "malformed/case-0299.dll",
+      "bytes": 2560,
+      "sha256": "d8a36862a860546177e7c5b398019299edacbdec229e1c4bc37b583d060f06ed"
+    },
+    {
+      "name": "malformed/case-0300.dll",
+      "bytes": 1580,
+      "sha256": "ff5831b7ed0c56795615e282a49c0bb659dc3a9c5a3d57570bc3b51c8a8c2022"
+    },
+    {
+      "name": "malformed/case-0301.dll",
+      "bytes": 2560,
+      "sha256": "08980d47c53eef0b8d0e096f63f098bac408465f831b5441352c4f2a51d0e025"
+    },
+    {
+      "name": "malformed/case-0302.dll",
+      "bytes": 2560,
+      "sha256": "3b40baff4995c2c5a16755a1f29958083c9919bff915b2ff69b9b27bd95b7495"
+    },
+    {
+      "name": "malformed/case-0303.dll",
+      "bytes": 2560,
+      "sha256": "dc3b8c2fb88865cdd7720654e17a5d48e28513b8d50bf1e733c54074996b038f"
+    },
+    {
+      "name": "malformed/case-0304.dll",
+      "bytes": 2560,
+      "sha256": "aafc05fc53df8108bf43b6f343a07d7409b0bbdecd9a511cda91ab77b6912b3d"
+    },
+    {
+      "name": "malformed/case-0305.dll",
+      "bytes": 1543,
+      "sha256": "4c0f961f4d884ea4eb19b21fca938998c905e801b4e34d036bc0c7089395b56e"
+    },
+    {
+      "name": "malformed/case-0306.dll",
+      "bytes": 2560,
+      "sha256": "d61cca8fd798cf37cdcca08fc368c3d496e90266c2546b71256863c655a74931"
+    },
+    {
+      "name": "malformed/case-0307.dll",
+      "bytes": 2560,
+      "sha256": "85e325748c7615853d9b2c038da785127a9ffdbfcf0c699dbc3147b4276025ca"
+    },
+    {
+      "name": "malformed/case-0308.dll",
+      "bytes": 2560,
+      "sha256": "6311a79b0acc9c1cd3ed528d0738eb40f3bcffac4951ef7a949a3549a1da6178"
+    },
+    {
+      "name": "malformed/case-0309.dll",
+      "bytes": 2560,
+      "sha256": "c2909840440099d4e0e0580d246e37c459a62f88a0a57175bc73d8f61b30660d"
+    },
+    {
+      "name": "malformed/case-0310.dll",
+      "bytes": 1236,
+      "sha256": "bf30e3e22aede8205a3126e3db0aff2b91c2733ced6ef5d8ee7f7eb40ade23a6"
+    },
+    {
+      "name": "malformed/case-0311.dll",
+      "bytes": 2560,
+      "sha256": "efd2bf153d405b6ed943444518f26c83402753f75c9fe626aa6c9fd00fc6590f"
+    },
+    {
+      "name": "malformed/case-0312.dll",
+      "bytes": 2560,
+      "sha256": "6a2dd6fea1b2d3e4ca1eb5fb344954f0a385dd15fc8263c08d9bdc7ba149ec1a"
+    },
+    {
+      "name": "malformed/case-0313.dll",
+      "bytes": 2560,
+      "sha256": "e87bd69eeb5abcfc092da64e11ddcd03473edd3ee419ba67bddc2d1f406bbf8f"
+    },
+    {
+      "name": "malformed/case-0314.dll",
+      "bytes": 2560,
+      "sha256": "7d31860cdf6a43a2eebc60527da575e040c345c6ba056993cf6c8022b3360b79"
+    },
+    {
+      "name": "malformed/case-0315.dll",
+      "bytes": 1003,
+      "sha256": "350b274e5086a54ca54c5bf72233b84e5380ee4e8c964f494f955edc55fc0fb1"
+    },
+    {
+      "name": "malformed/case-0316.dll",
+      "bytes": 2560,
+      "sha256": "8c1fe67c3e630edeb54a3f4e0eb6e2fd4dabc9caf443ed1674f298e19c83d8ad"
+    },
+    {
+      "name": "malformed/case-0317.dll",
+      "bytes": 2560,
+      "sha256": "baee233cb3a45ba503508673907ec7960abcfbccadefa34090c3e829ef983885"
+    },
+    {
+      "name": "malformed/case-0318.dll",
+      "bytes": 2560,
+      "sha256": "b7f48eadc21dbdc4c739642e1d5f4f1eccb3b23e285ca238b99b77ecf9865890"
+    },
+    {
+      "name": "malformed/case-0319.dll",
+      "bytes": 2560,
+      "sha256": "6a2465a0072b21bb3bad27b5e133d39bf86d860eb5b7b619b6cdbdf8fe14823e"
+    },
+    {
+      "name": "malformed/case-0320.dll",
+      "bytes": 1692,
+      "sha256": "b00834b90da49f0ceeb3bfc1a4486efb040a87213ffc864132b43a4467787dd1"
+    },
+    {
+      "name": "malformed/case-0321.dll",
+      "bytes": 2560,
+      "sha256": "730423fa2b8ef64a0367930d8a298fb7e4ba95fd46cebb6b438f816c86f2bfa8"
+    },
+    {
+      "name": "malformed/case-0322.dll",
+      "bytes": 2560,
+      "sha256": "c4740794236b0762f3060deb8dd61159ea5bdc3d63bef66fbfd1604fff3d0f65"
+    },
+    {
+      "name": "malformed/case-0323.dll",
+      "bytes": 2560,
+      "sha256": "0e09025c70b55c623496ceb2fb0427a709ebec799eb180d3b2e3f5518054664a"
+    },
+    {
+      "name": "malformed/case-0324.dll",
+      "bytes": 2560,
+      "sha256": "3d7df0a23852cd507bf76dbbe44a2ff71e5f6b8e591128258263bd987ce85fd7"
+    },
+    {
+      "name": "malformed/case-0325.dll",
+      "bytes": 1327,
+      "sha256": "15d5bb49dd7f54e2f0d5855de92cce6b262b4b21de40a7f6a950620b164c7152"
+    },
+    {
+      "name": "malformed/case-0326.dll",
+      "bytes": 2560,
+      "sha256": "42b9272169b8f369ab83266c930e0dddb72569c86808b3f5a319a50a15d7aa7d"
+    },
+    {
+      "name": "malformed/case-0327.dll",
+      "bytes": 2560,
+      "sha256": "e82f97bda8632375bf2f90ebbd69a08b9ea62d298eec71f66a3867bfd0a1b6c8"
+    },
+    {
+      "name": "malformed/case-0328.dll",
+      "bytes": 2560,
+      "sha256": "6f522e8696e962308f14a92888914b6bef62ef047e143808c94f29399c6d0edc"
+    },
+    {
+      "name": "malformed/case-0329.dll",
+      "bytes": 2560,
+      "sha256": "a1d086e7d96239b81f8b688233d21cb2deb60a07045f2d38d2cf8db250559ca6"
+    },
+    {
+      "name": "malformed/case-0330.dll",
+      "bytes": 598,
+      "sha256": "bcfdfe152ae23cee0d0cc86c5555afe857c57f98b95a6c4b64a4306f2f474cc3"
+    },
+    {
+      "name": "malformed/case-0331.dll",
+      "bytes": 2560,
+      "sha256": "44c275da08932bf5203456a2d43a4b79d87fdcd4e97fc11baa1bf85b0ef875b4"
+    },
+    {
+      "name": "malformed/case-0332.dll",
+      "bytes": 2560,
+      "sha256": "a04fae18cd98ad90e6a2d801a1447f8ac626a2ad85d353cf9b62d4a2c2764a72"
+    },
+    {
+      "name": "malformed/case-0333.dll",
+      "bytes": 2560,
+      "sha256": "3bb8216e385d99cd2f2f14440927a95ae30b6791c0415557fedb4a5b39bf4fe4"
+    },
+    {
+      "name": "malformed/case-0334.dll",
+      "bytes": 2560,
+      "sha256": "5b62891b0f7f435a0753d7d375e8be9cf52ab48343b409ea34ffb4fdf0a84bde"
+    },
+    {
+      "name": "malformed/case-0335.dll",
+      "bytes": 2418,
+      "sha256": "c0a8d5422fe755f151697b951b1e2dc7279317ecb1071c4ce17ccf56bc5cb5ed"
+    },
+    {
+      "name": "malformed/case-0336.dll",
+      "bytes": 2560,
+      "sha256": "c083f33159e0e7c6f8e5a44cf491fb924cd476434017ddf34d49b38199bdd504"
+    },
+    {
+      "name": "malformed/case-0337.dll",
+      "bytes": 2560,
+      "sha256": "1ae6b4734cf58ec78bd5e82cd657c5d941c6401b37b807753016764acbce6509"
+    },
+    {
+      "name": "malformed/case-0338.dll",
+      "bytes": 2560,
+      "sha256": "38d6f7aeb065122e1be5d8c49fca76afe65d18af8f7b723036d0f7f7d9087949"
+    },
+    {
+      "name": "malformed/case-0339.dll",
+      "bytes": 2560,
+      "sha256": "c4763d07f97e6bfc6186c084508c89f764edd2d0e326714b5116370f9b265903"
+    },
+    {
+      "name": "malformed/case-0340.dll",
+      "bytes": 1449,
+      "sha256": "b424cdad8a1e6e6405e4710ef9d0d0b5a1822a6edcac2ad2679439989b43809d"
+    },
+    {
+      "name": "malformed/case-0341.dll",
+      "bytes": 2560,
+      "sha256": "80c89995d3e4869df956d343939435f518f1d0d2bf9fa2e6d8dd07d4909d8406"
+    },
+    {
+      "name": "malformed/case-0342.dll",
+      "bytes": 2560,
+      "sha256": "aa053d5c2ea263d5d812b327699b3dc499f8d532f7b7eb245a2f627ce8c7881b"
+    },
+    {
+      "name": "malformed/case-0343.dll",
+      "bytes": 2560,
+      "sha256": "4103f3697b887144dce5531b6f3a0d13af2b571f1ce2855100663940f8c6c39c"
+    },
+    {
+      "name": "malformed/case-0344.dll",
+      "bytes": 2560,
+      "sha256": "acaa864ee5450f8feec5d28f615b51502f1281835701a3b5fa77df2239cb6a9d"
+    },
+    {
+      "name": "malformed/case-0345.dll",
+      "bytes": 1324,
+      "sha256": "c0c4fa06a8e624a1432e566110b24c804eaeb838e53f59425386324878c67866"
+    },
+    {
+      "name": "malformed/case-0346.dll",
+      "bytes": 2560,
+      "sha256": "f92572ee831858aac4f16fc9159fb3ff94cef0842c927ecde971444079440554"
+    },
+    {
+      "name": "malformed/case-0347.dll",
+      "bytes": 2560,
+      "sha256": "9afa77e4d34110b01e2b3e47d3f888729489f924f83f03d904b531728ba47cf7"
+    },
+    {
+      "name": "malformed/case-0348.dll",
+      "bytes": 2560,
+      "sha256": "5fcff33a3b5d5e93cd239f54ca27dfbdd8d66a4650e3ac59113dcc1ef04f445a"
+    },
+    {
+      "name": "malformed/case-0349.dll",
+      "bytes": 2560,
+      "sha256": "95136ad5dc31b150d489fc12fbc4ef172e778fe8437c09618749b14ad115bfb6"
+    },
+    {
+      "name": "malformed/case-0350.dll",
+      "bytes": 1874,
+      "sha256": "f63b8c1d3da3ce667f0a14137309feecd07243b818de469c425b683045fea485"
+    },
+    {
+      "name": "malformed/case-0351.dll",
+      "bytes": 2560,
+      "sha256": "14a85434e00c95f6f05f6143f7232dd33ca0b8aeadc2115fdca02f538a44f072"
+    },
+    {
+      "name": "malformed/case-0352.dll",
+      "bytes": 2560,
+      "sha256": "378ff75243f50b2e98a855f4b9b344414ff98f14dfa24d2d9b89c6624a214661"
+    },
+    {
+      "name": "malformed/case-0353.dll",
+      "bytes": 2560,
+      "sha256": "7cbef1baebb27bb6e0c46d56a74d70dcbbffbfbbc4c64462e62218f6ce97b8bb"
+    },
+    {
+      "name": "malformed/case-0354.dll",
+      "bytes": 2560,
+      "sha256": "aaedb1ae61277df06d4f9ed52cc751e356f004a7c7b5517915da87da41f358f3"
+    },
+    {
+      "name": "malformed/case-0355.dll",
+      "bytes": 123,
+      "sha256": "d2784785b595c7637cb1fc4a5a62caeef974fc993b6750770afbea354745ddd9"
+    },
+    {
+      "name": "malformed/case-0356.dll",
+      "bytes": 2560,
+      "sha256": "7dccba9a1d0d7b3f43535680e434ac9bc19faefd382f4f1a2c00f4194beaf850"
+    },
+    {
+      "name": "malformed/case-0357.dll",
+      "bytes": 2560,
+      "sha256": "b3cabe8540bf25ff1dca840325b49b564fffaf5ea224db40d6efdeb621dffa29"
+    },
+    {
+      "name": "malformed/case-0358.dll",
+      "bytes": 2560,
+      "sha256": "f8cc4306534a5a1483fc3eb106bab00b83ac64bc1bd5479f29aeddfe8e8cd0ed"
+    },
+    {
+      "name": "malformed/case-0359.dll",
+      "bytes": 2560,
+      "sha256": "19c2944444d4a17d72416da5dd3bcb074750f710775cafd3517304311de66479"
+    },
+    {
+      "name": "malformed/case-0360.dll",
+      "bytes": 415,
+      "sha256": "68c1348ce47db377dd08569a12359e20e1e7e43ae09fe04b305609ffa041f0a3"
+    },
+    {
+      "name": "malformed/case-0361.dll",
+      "bytes": 2560,
+      "sha256": "7912bf95e7bdc36288adf256a1bf632051c43e0311741631202c832e3f26f57e"
+    },
+    {
+      "name": "malformed/case-0362.dll",
+      "bytes": 2560,
+      "sha256": "6f6e8454bb3303fef32efa3ba15c96b680107090fd0c87c0c18716cc74786414"
+    },
+    {
+      "name": "malformed/case-0363.dll",
+      "bytes": 2560,
+      "sha256": "d495e76f7dea223f72eb02662af34d19358bdba8afc8c4b12c5ac13b10085405"
+    },
+    {
+      "name": "malformed/case-0364.dll",
+      "bytes": 2560,
+      "sha256": "51a66b157fc481f5347cde9f36b9a88ec68f61190794a00e2d847fa963f59c40"
+    },
+    {
+      "name": "malformed/case-0365.dll",
+      "bytes": 1296,
+      "sha256": "d69cfdfa5b6170127bfb118be7f3352179f2c5540b56376a31266c1439617c6c"
+    },
+    {
+      "name": "malformed/case-0366.dll",
+      "bytes": 2560,
+      "sha256": "18d9b17d62b4a609e24f2ae00cf3a9f18e229ed8a95b1ddb000701ef7f139829"
+    },
+    {
+      "name": "malformed/case-0367.dll",
+      "bytes": 2560,
+      "sha256": "ee0701bc6172383d14e974c56a17daa8dd1c98b67e6c970e2a027a53634ab150"
+    },
+    {
+      "name": "malformed/case-0368.dll",
+      "bytes": 2560,
+      "sha256": "4845d06cc9ee1afa8f4c17ea1883bdbbaa7ef16337ca6f4b9e73d57f09810a87"
+    },
+    {
+      "name": "malformed/case-0369.dll",
+      "bytes": 2560,
+      "sha256": "0a8aca8bfed4e0a0f36ab152a1dda077746e911b8134f621698a18dfc5bd741e"
+    },
+    {
+      "name": "malformed/case-0370.dll",
+      "bytes": 2540,
+      "sha256": "71c2de6791a6dc6163d2f891e3dabe01444db492f7646c2ada7d058b61f16ffe"
+    },
+    {
+      "name": "malformed/case-0371.dll",
+      "bytes": 2560,
+      "sha256": "1aec58557768e5542dbcccabdffe987a2e0ddec1f69dd05992fad235737e5dea"
+    },
+    {
+      "name": "malformed/case-0372.dll",
+      "bytes": 2560,
+      "sha256": "673414b6265c6fa3b79a8d17b249724ab7630ca3a12ef2c281c554d1e590195d"
+    },
+    {
+      "name": "malformed/case-0373.dll",
+      "bytes": 2560,
+      "sha256": "39c1cde9da4c280928e9321500595cb9af0e37e41b32c630352b8a9eab4e5cfd"
+    },
+    {
+      "name": "malformed/case-0374.dll",
+      "bytes": 2560,
+      "sha256": "b102619da98c7777b75a696644e96cb98573f575908b99e6bf2f00154cdfe6a9"
+    },
+    {
+      "name": "malformed/case-0375.dll",
+      "bytes": 2496,
+      "sha256": "5ac3556567a70335527b5211c21d61366fee88bcd99235ad2a9e009103b2d767"
+    },
+    {
+      "name": "malformed/case-0376.dll",
+      "bytes": 2560,
+      "sha256": "778f0fe14a5418c85a37d13368d8ae1a768ec202bc0701a738e12c3cfb21729a"
+    },
+    {
+      "name": "malformed/case-0377.dll",
+      "bytes": 2560,
+      "sha256": "96b000ab1c3df6db77d046640144ad8da5fdb7a510e59ecc15c74b62f00df9a0"
+    },
+    {
+      "name": "malformed/case-0378.dll",
+      "bytes": 2560,
+      "sha256": "97bbefdacf2ced6616058dde21cd24f8ef9f589d5c00c5b47024f66bb5857617"
+    },
+    {
+      "name": "malformed/case-0379.dll",
+      "bytes": 2560,
+      "sha256": "30d971e60fd36b2d85da54f03c446ab8d84ea6a46f5cf2a790b72439b22fe7cd"
+    },
+    {
+      "name": "malformed/case-0380.dll",
+      "bytes": 2510,
+      "sha256": "e729865d3de762ee7a68e8f9808e652792bcf47e20351fbf28c69f1dbb3c37cf"
+    },
+    {
+      "name": "malformed/case-0381.dll",
+      "bytes": 2560,
+      "sha256": "b6c298ba12f29a81b4e517e7a67a7d243660723863a161b451f6d428cb4f59a0"
+    },
+    {
+      "name": "malformed/case-0382.dll",
+      "bytes": 2560,
+      "sha256": "aaa06a91c4d47455eda96e5e050b191443a1590f22443d44512f4e14c5cdb53a"
+    },
+    {
+      "name": "malformed/case-0383.dll",
+      "bytes": 2560,
+      "sha256": "358def7b6600a03e95a30a1c8f5f8aa24c37881fce76e81850c26531f6e30aaa"
+    },
+    {
+      "name": "malformed/case-0384.dll",
+      "bytes": 2560,
+      "sha256": "dde669096905dd4ea48a04ed9b4e4a25611221fc3b5ee77324bf0890c5917f53"
+    },
+    {
+      "name": "malformed/case-0385.dll",
+      "bytes": 1353,
+      "sha256": "dd0c8ec6c538127fe01e0ae50acd20390759bf39d8ddb878220b99266d2b0ec8"
+    },
+    {
+      "name": "malformed/case-0386.dll",
+      "bytes": 2560,
+      "sha256": "af8f89908e281264e912554d2b0b1bf8b06cfd38ee493a9edf7ade23a48c4786"
+    },
+    {
+      "name": "malformed/case-0387.dll",
+      "bytes": 2560,
+      "sha256": "0e6653e1f1444e96e659dd318c784e7efe9ea78089ca037c207c4a2768fa65e6"
+    },
+    {
+      "name": "malformed/case-0388.dll",
+      "bytes": 2560,
+      "sha256": "f038ac5153c0a36e402414a4a7db9fb193f389f21f145508305de5f83ef02388"
+    },
+    {
+      "name": "malformed/case-0389.dll",
+      "bytes": 2560,
+      "sha256": "da113108ff017b3d476e224e20f8dca0125ac954eff82ac534250c8de77b33ed"
+    },
+    {
+      "name": "malformed/case-0390.dll",
+      "bytes": 1867,
+      "sha256": "c262fc39552efe99616db67e80d1b04c547f5d282d188f0210600004e6dc84cd"
+    },
+    {
+      "name": "malformed/case-0391.dll",
+      "bytes": 2560,
+      "sha256": "6f4b41017bd70f0548b80374680666b3facc884a1512c795ffe438ce2d301057"
+    },
+    {
+      "name": "malformed/case-0392.dll",
+      "bytes": 2560,
+      "sha256": "b0f88bf3aba99f4df8e9a911033a709caadf3c66c3e35235ed0e3fd8251d84db"
+    },
+    {
+      "name": "malformed/case-0393.dll",
+      "bytes": 2560,
+      "sha256": "7085999c3d4426c20a02041438f740c3814cc9c6e7602e5f2e716a070890a890"
+    },
+    {
+      "name": "malformed/case-0394.dll",
+      "bytes": 2560,
+      "sha256": "c94de5089530e98cfd0bc02fb2c34f935e810c1fb4d860462b14a3c6759d14b7"
+    },
+    {
+      "name": "malformed/case-0395.dll",
+      "bytes": 1641,
+      "sha256": "cd0170dc9ce6e061d82b78fc2bc9c3a5f6a89eea5ddbac09212f22305eed5993"
+    },
+    {
+      "name": "malformed/case-0396.dll",
+      "bytes": 2560,
+      "sha256": "2315fd41c7b9307b08f7a7427cb8b24ab395264e0f97a143b69b455587f83591"
+    },
+    {
+      "name": "malformed/case-0397.dll",
+      "bytes": 2560,
+      "sha256": "91ad68763268d370432585c9e9adeb1992d7e70b4491a118891c1d4360077825"
+    },
+    {
+      "name": "malformed/case-0398.dll",
+      "bytes": 2560,
+      "sha256": "6364422bc600697fc29801e5463faf631044b2a252c28388bf00a88147a8544e"
+    },
+    {
+      "name": "malformed/case-0399.dll",
+      "bytes": 2560,
+      "sha256": "e97e1fd3437fb29ef9598a7e847b9c1d69ea6ab787dd22725e5e043bca069acd"
+    },
+    {
+      "name": "malformed/case-0400.dll",
+      "bytes": 2010,
+      "sha256": "95002461c660889f748e77c53b14f9e2b3e2b6f13638de0ad180f0ea7031d8dd"
+    },
+    {
+      "name": "malformed/case-0401.dll",
+      "bytes": 2560,
+      "sha256": "4d7b0ccf8c3a242dcd590697baad6e164ccac47bcbfff4a0192662d0bc24650f"
+    },
+    {
+      "name": "malformed/case-0402.dll",
+      "bytes": 2560,
+      "sha256": "d70df1c22e4d62ad1cd45146141c33a2b5273b4099c71d433b7229b658808b43"
+    },
+    {
+      "name": "malformed/case-0403.dll",
+      "bytes": 2560,
+      "sha256": "e8ace6a91ac89d3df35ed3e0908431c0c6941c374727835ea5269738b834cccf"
+    },
+    {
+      "name": "malformed/case-0404.dll",
+      "bytes": 2560,
+      "sha256": "59f983c2eed303995ec844f7b522e7226185a061cfdbb1013c5acd3767f302a2"
+    },
+    {
+      "name": "malformed/case-0405.dll",
+      "bytes": 110,
+      "sha256": "6aff4551f70ca415fc8514b432a9084f27db6617257942b34c299142dc71c87f"
+    },
+    {
+      "name": "malformed/case-0406.dll",
+      "bytes": 2560,
+      "sha256": "a2cbec710538e27c4ecb81d023908fbeb1aa43acd541d19073da1867043ff6b3"
+    },
+    {
+      "name": "malformed/case-0407.dll",
+      "bytes": 2560,
+      "sha256": "36a8dac9e439e85f21b118ae8d36c9bc4f2a625c55ac3428c30aa0a456f99fba"
+    },
+    {
+      "name": "malformed/case-0408.dll",
+      "bytes": 2560,
+      "sha256": "9d8919dc5894e95244813f5399e55a40fca5071484d11b9355bdf63363843259"
+    },
+    {
+      "name": "malformed/case-0409.dll",
+      "bytes": 2560,
+      "sha256": "099c243b25b25aeabd3bb86c14cff01ae83dbfe781c27309764ea072291a85fa"
+    },
+    {
+      "name": "malformed/case-0410.dll",
+      "bytes": 2541,
+      "sha256": "ae0c38953fe0ce8d1b81368aecd8de624008b02a5f3f152529bf4974a5e12303"
+    },
+    {
+      "name": "malformed/case-0411.dll",
+      "bytes": 2560,
+      "sha256": "d49b4a33112b5abb2cbbd8a22ce6148f03cbaae135072a856628b0c6a4bc129e"
+    },
+    {
+      "name": "malformed/case-0412.dll",
+      "bytes": 2560,
+      "sha256": "08c8c5a31f14a3c3fb252f2ab2905f5740d14680b805c8f5d4592cee72672bf3"
+    },
+    {
+      "name": "malformed/case-0413.dll",
+      "bytes": 2560,
+      "sha256": "7f55871e27af685cdd6fd1b9fae7781eb462719432ba985928b61225e8f3618c"
+    },
+    {
+      "name": "malformed/case-0414.dll",
+      "bytes": 2560,
+      "sha256": "48775c7674f0f8574a6599327e95ec8a00e6a34bfc53ca759c24715ae59eae5c"
+    },
+    {
+      "name": "malformed/case-0415.dll",
+      "bytes": 1771,
+      "sha256": "d5d4cacafb350de626469e4678cfc2e637aa70047f03c08fc9cedfdea3ceb212"
+    },
+    {
+      "name": "malformed/case-0416.dll",
+      "bytes": 2560,
+      "sha256": "f6eb5b0bc1c756efc428f262bd6f6627266f6f5afb6a7a8e3feb7889bac9fde8"
+    },
+    {
+      "name": "malformed/case-0417.dll",
+      "bytes": 2560,
+      "sha256": "b84b25f61e16f86ad373d22d0c16d6b309fe6ffaa753517dfa6c774df7b26b8e"
+    },
+    {
+      "name": "malformed/case-0418.dll",
+      "bytes": 2560,
+      "sha256": "73e22700aeba784d8050c44866bc3cb0a5aad4b35cad62baa311ac28bd1c6e01"
+    },
+    {
+      "name": "malformed/case-0419.dll",
+      "bytes": 2560,
+      "sha256": "b2c017e5aeb978e3bdf98b3481056fa95f268847eb6535e96e640865297287c0"
+    },
+    {
+      "name": "malformed/case-0420.dll",
+      "bytes": 2286,
+      "sha256": "db8544f397f9861cceed32647dd7d7b2afaa5e582d865aa66b3065ce0350dce9"
+    },
+    {
+      "name": "malformed/case-0421.dll",
+      "bytes": 2560,
+      "sha256": "98550b136d79a8ed5e1a17a591b20e506aa89ac290cb6b9e02b7ac364e0f5442"
+    },
+    {
+      "name": "malformed/case-0422.dll",
+      "bytes": 2560,
+      "sha256": "4a33839f2420224a3f59e7f5558da72c2fae61b1b97fe9737d48b7c993d7adc6"
+    },
+    {
+      "name": "malformed/case-0423.dll",
+      "bytes": 2560,
+      "sha256": "b1dbf8fac60a3a33efc4f41795d13fd3443e5fe0c4ae76b63cfaf87ead004f77"
+    },
+    {
+      "name": "malformed/case-0424.dll",
+      "bytes": 2560,
+      "sha256": "60b84b9f36f9d18597a01eb624c629979c8446e63aa6cc8a1628541c3b38ed33"
+    },
+    {
+      "name": "malformed/case-0425.dll",
+      "bytes": 1875,
+      "sha256": "e007ba47553e590ff5c88db4711c98b99d9ab84835d5d6472853908647045ab0"
+    },
+    {
+      "name": "malformed/case-0426.dll",
+      "bytes": 2560,
+      "sha256": "573faa9dd3d1261c72e6f2164f5d0c73a03aba4998354b69825045d10fbb4be2"
+    },
+    {
+      "name": "malformed/case-0427.dll",
+      "bytes": 2560,
+      "sha256": "1e7f618235b2088cd31f0b686512c35766da67ef4564f02ad42fd8159402c738"
+    },
+    {
+      "name": "malformed/case-0428.dll",
+      "bytes": 2560,
+      "sha256": "be3169a9fe4a80a7c3c5482d11fced4c0daf03d831410a27188ea17836e07728"
+    },
+    {
+      "name": "malformed/case-0429.dll",
+      "bytes": 2560,
+      "sha256": "441e75e0ebb19ac7b19f71492be6949b8b6a589fe573db4ce22cdc3185cfb139"
+    },
+    {
+      "name": "malformed/case-0430.dll",
+      "bytes": 884,
+      "sha256": "93eafbafabd7e68a04bfd309895f00d3a9b86c273abe4b21b2a262199063b024"
+    },
+    {
+      "name": "malformed/case-0431.dll",
+      "bytes": 2560,
+      "sha256": "6479c7eee5d6c1811792be0b323e63b584a096b0c28424c74630b624a57ef90f"
+    },
+    {
+      "name": "malformed/case-0432.dll",
+      "bytes": 2560,
+      "sha256": "6c0ce5bd999b140899954eb17e72efaa15a40bf36dc60537baf43c860fadbf51"
+    },
+    {
+      "name": "malformed/case-0433.dll",
+      "bytes": 2560,
+      "sha256": "19aba6b1721cb3f82e52cf32d0fcf6e97ad30c9158d63e8318af1b6c6d9e350c"
+    },
+    {
+      "name": "malformed/case-0434.dll",
+      "bytes": 2560,
+      "sha256": "6463f94ce8e755958328c295fe3d4718741a848c2c4e11211aa7f8754882532a"
+    },
+    {
+      "name": "malformed/case-0435.dll",
+      "bytes": 1316,
+      "sha256": "5658dbda79063a8024c6858f495bb3ddc16ab6730555ef00a8b400db14f9326b"
+    },
+    {
+      "name": "malformed/case-0436.dll",
+      "bytes": 2560,
+      "sha256": "57f82a5693b89ead28917179ccab7b03906939aef2c96fe5ffaf625b4cf33842"
+    },
+    {
+      "name": "malformed/case-0437.dll",
+      "bytes": 2560,
+      "sha256": "4ef141cc4f40a1efe91e66b4b03d794f18213fd17a4459fd2567abf47fb6be38"
+    },
+    {
+      "name": "malformed/case-0438.dll",
+      "bytes": 2560,
+      "sha256": "430232d2d6df127628034651f463460a5f0296601c2698e60437bb46fd6a4ed3"
+    },
+    {
+      "name": "malformed/case-0439.dll",
+      "bytes": 2560,
+      "sha256": "b9281d0859229b7b75546c5587bc0bd8a6a801571487fd30bbc38da7447dd71a"
+    },
+    {
+      "name": "malformed/case-0440.dll",
+      "bytes": 1933,
+      "sha256": "fd5ec4e333046c7b557fade49081e158107a06a83e4198cf3d21be599095c5b5"
+    },
+    {
+      "name": "malformed/case-0441.dll",
+      "bytes": 2560,
+      "sha256": "9c40a089f49bba3046d3e01bffe46af96f4b62a357f53f68723264d4d0745f05"
+    },
+    {
+      "name": "malformed/case-0442.dll",
+      "bytes": 2560,
+      "sha256": "8149c11561a22e999e6c53d086e653e29aa3f01b433fd83fff0e20cc7c480270"
+    },
+    {
+      "name": "malformed/case-0443.dll",
+      "bytes": 2560,
+      "sha256": "8bb048dce60261d5d8d75db8ef0003add96e36bbdeedcafe57827ae3b838301b"
+    },
+    {
+      "name": "malformed/case-0444.dll",
+      "bytes": 2560,
+      "sha256": "adf74a6efac6de4bd87e1e9a163d6e719f20cbba4405a4479a83a20e7dc4ab52"
+    },
+    {
+      "name": "malformed/case-0445.dll",
+      "bytes": 903,
+      "sha256": "61ee6ceff50f7886369aa31e62aaf9e7d08a6fa4a719dfac46760e0b89dd19a7"
+    },
+    {
+      "name": "malformed/case-0446.dll",
+      "bytes": 2560,
+      "sha256": "d8a6745cd9cdafd3605b34f2f0993c59df7c4dfc5747154fdc418f39fb4a7f55"
+    },
+    {
+      "name": "malformed/case-0447.dll",
+      "bytes": 2560,
+      "sha256": "1ad9061b18bd7563fc61b21026f7ebc3fecdaafaa58710a69b872225e24a75b5"
+    },
+    {
+      "name": "malformed/case-0448.dll",
+      "bytes": 2560,
+      "sha256": "15ce85eb385aba29f8a577c8e3936e3a7cada4be00860f91d4a9262fbc7911ee"
+    },
+    {
+      "name": "malformed/case-0449.dll",
+      "bytes": 2560,
+      "sha256": "2559893c281983b837695fd2c8ddef349f6887747d0f4382bfb393eec1b396c8"
+    },
+    {
+      "name": "malformed/case-0450.dll",
+      "bytes": 2422,
+      "sha256": "cc5f517de3bbdb92e1879e14b88409fc22823f7e7d6b6a1dc686113fa42d9761"
+    },
+    {
+      "name": "malformed/case-0451.dll",
+      "bytes": 2560,
+      "sha256": "6398feceb73af0fc042a0485f521348cf37606b889281bad38bd8327eff046d4"
+    },
+    {
+      "name": "malformed/case-0452.dll",
+      "bytes": 2560,
+      "sha256": "64449122a5979a8b1ebf25b947efdfa3bb2766738845a86014e5047216457c7c"
+    },
+    {
+      "name": "malformed/case-0453.dll",
+      "bytes": 2560,
+      "sha256": "a067097d412cb56b2d16e84db5fab3a02e6b661334618cdf51591015923f327f"
+    },
+    {
+      "name": "malformed/case-0454.dll",
+      "bytes": 2560,
+      "sha256": "a809f6da8df4789876f54597cf74e2f26e7ad50d77c8633946a72fb88c06ac1f"
+    },
+    {
+      "name": "malformed/case-0455.dll",
+      "bytes": 1107,
+      "sha256": "6951c0a1b12d9d279b8c2070bfcbbeb277c1513165db8b200da69f5edea689d5"
+    },
+    {
+      "name": "malformed/case-0456.dll",
+      "bytes": 2560,
+      "sha256": "1dba43921c29a24eb1c5eef96db75a41db245ea5312609eb5d1aab778c40b5a6"
+    },
+    {
+      "name": "malformed/case-0457.dll",
+      "bytes": 2560,
+      "sha256": "d33426ee0b7b41fa30e5167fe167163e2a2d735e4a8527d9c5204f09b4bacbda"
+    },
+    {
+      "name": "malformed/case-0458.dll",
+      "bytes": 2560,
+      "sha256": "c20e0092a20ee41ee7a0a5d0f4f468a67404a1e6c2c442b32b43ce0339f611d1"
+    },
+    {
+      "name": "malformed/case-0459.dll",
+      "bytes": 2560,
+      "sha256": "c7ae07eef77d9df81b469448208fe620ccd962e4ea4595a56500efc079e30d63"
+    },
+    {
+      "name": "malformed/case-0460.dll",
+      "bytes": 1231,
+      "sha256": "446d1946948d09b65ed1bbe66977180b1e974751695f0dc5508086f72da659fe"
+    },
+    {
+      "name": "malformed/case-0461.dll",
+      "bytes": 2560,
+      "sha256": "aafbec684059bc723c562a7884ea59ba31a154c72a8263778675c92e586227d6"
+    },
+    {
+      "name": "malformed/case-0462.dll",
+      "bytes": 2560,
+      "sha256": "9784f3dbd4150d3899fb10f98d5a80c7c13dd73713a2f6005fd393a15f9cbf48"
+    },
+    {
+      "name": "malformed/case-0463.dll",
+      "bytes": 2560,
+      "sha256": "179221a0ebd2573e957ac9dc4143747081c2ef8885c43ad8999cca3efb01b527"
+    },
+    {
+      "name": "malformed/case-0464.dll",
+      "bytes": 2560,
+      "sha256": "e5bebe747ddeb1789d6726dae28db96134a337acf79568e98672a1a896358274"
+    },
+    {
+      "name": "malformed/case-0465.dll",
+      "bytes": 1574,
+      "sha256": "4ebfc15ea34f1e0611e261fbe62c09d69f99d67733d656cf36a748a3ced95f1c"
+    },
+    {
+      "name": "malformed/case-0466.dll",
+      "bytes": 2560,
+      "sha256": "f4c97e6d1b85044571c380d93bc5c08ccb39dba81200fdcbba61c491d421251b"
+    },
+    {
+      "name": "malformed/case-0467.dll",
+      "bytes": 2560,
+      "sha256": "a84c5df2315f3cbd4b4fe1ffeb9653c64cb6ed281afc654eee789a4be0c3845a"
+    },
+    {
+      "name": "malformed/case-0468.dll",
+      "bytes": 2560,
+      "sha256": "3f4cbd42fc0740c6be26c44589663895232d812e67da0b01aee442de08ed2ebb"
+    },
+    {
+      "name": "malformed/case-0469.dll",
+      "bytes": 2560,
+      "sha256": "028baec6fe33b6e1ced703e169548f35f78478d493837f684a0fc3ac582da564"
+    },
+    {
+      "name": "malformed/case-0470.dll",
+      "bytes": 186,
+      "sha256": "bbd76cd5a344e67752a87d1f7d680dda5f48e3421c8e695c0601d776c8474c26"
+    },
+    {
+      "name": "malformed/case-0471.dll",
+      "bytes": 2560,
+      "sha256": "189f027755ac5382ca6e78ec7f0d1c803063d344cfda14a0993bf31e9aef37ad"
+    },
+    {
+      "name": "malformed/case-0472.dll",
+      "bytes": 2560,
+      "sha256": "574120f378fa0b4e5bb676cbc70b9c366b72602573e45b55381684d74cfc8dd1"
+    },
+    {
+      "name": "malformed/case-0473.dll",
+      "bytes": 2560,
+      "sha256": "ee970878d6af6dc7cc600a139095706b1e75fd806ecd3843de14490781857aa4"
+    },
+    {
+      "name": "malformed/case-0474.dll",
+      "bytes": 2560,
+      "sha256": "6425e2f0214e1044d32d3368f5d4f01808fa4c4d3a4fa606ac2f4943e63b880f"
+    },
+    {
+      "name": "malformed/case-0475.dll",
+      "bytes": 52,
+      "sha256": "58106ee81cc2490f37b4fd1e0b1dcaeb69dbacb38191f244ec305a3d9cd0b963"
+    },
+    {
+      "name": "malformed/case-0476.dll",
+      "bytes": 2560,
+      "sha256": "1d157e7195a7cb174bc2b5e168e118f96edaca8868d4a5f1c8bb530391d5529d"
+    },
+    {
+      "name": "malformed/case-0477.dll",
+      "bytes": 2560,
+      "sha256": "853f6afda4c461eb4dbaf165799ff86b2f69e9de328dd9550cb2ae8a4380564b"
+    },
+    {
+      "name": "malformed/case-0478.dll",
+      "bytes": 2560,
+      "sha256": "d760dc48e1b05d753c6489f16d3368b5c8b92ab4c52153e2c7005100fa79b8f1"
+    },
+    {
+      "name": "malformed/case-0479.dll",
+      "bytes": 2560,
+      "sha256": "61846424beb9f7d128a561ec35b1ba71c426d8044aa59cd745cf330b00ae76b3"
+    },
+    {
+      "name": "malformed/case-0480.dll",
+      "bytes": 887,
+      "sha256": "32550301b45526dc34b8371febccf7a05fda90057e1761d6681921f3f6fa0928"
+    },
+    {
+      "name": "malformed/case-0481.dll",
+      "bytes": 2560,
+      "sha256": "5ac79ce59153b10aaebb284172450fd22ae3956b852cbcf079205c7fbac42e7d"
+    },
+    {
+      "name": "malformed/case-0482.dll",
+      "bytes": 2560,
+      "sha256": "2d068a25497be7f0adf91aca24d34ad029ce94c42759066d9a8d518b19ca61dc"
+    },
+    {
+      "name": "malformed/case-0483.dll",
+      "bytes": 2560,
+      "sha256": "20e4db8f9b512b413ba63c371506aec64561b7532ac370560e1d0ee6fced9b7f"
+    },
+    {
+      "name": "malformed/case-0484.dll",
+      "bytes": 2560,
+      "sha256": "71169521d8fcfdf4d996f0d494591d6cf6ccb3d9060558b0be35a2f8f566d656"
+    },
+    {
+      "name": "malformed/case-0485.dll",
+      "bytes": 723,
+      "sha256": "5bc693a2a950a1ddb8db953ecca623ed92a6689df790bd792155d66a33d84652"
+    },
+    {
+      "name": "malformed/case-0486.dll",
+      "bytes": 2560,
+      "sha256": "f77a257ac1cba751464a52df14eb89e43077e898bded710fc72cae22d537378c"
+    },
+    {
+      "name": "malformed/case-0487.dll",
+      "bytes": 2560,
+      "sha256": "2da7bf2df934bcdeaae6caa47a9e334027181f24139963d016163606f859680a"
+    },
+    {
+      "name": "malformed/case-0488.dll",
+      "bytes": 2560,
+      "sha256": "d52bebaec53007e7369be0765b137f52a45f22631ad557fc94a264fdc3f4e6a6"
+    },
+    {
+      "name": "malformed/case-0489.dll",
+      "bytes": 2560,
+      "sha256": "ce44081495dcedb86f34850a913c9074f8a16a1fff615ac64c60683d1fc8d0fe"
+    },
+    {
+      "name": "malformed/case-0490.dll",
+      "bytes": 2200,
+      "sha256": "471a3b3eb97fd8fdf9b42b673132b39f330bb30c093ab83a0dfe5285b31f5d03"
+    },
+    {
+      "name": "malformed/case-0491.dll",
+      "bytes": 2560,
+      "sha256": "3224a2a3d85881c730aa629a8b62767d83d1dd3500d73489fad7d73a5848f29d"
+    },
+    {
+      "name": "malformed/case-0492.dll",
+      "bytes": 2560,
+      "sha256": "fb294e84eae2353a28730f766ab62995f51bf4d38b29e3e593d116e269d17370"
+    },
+    {
+      "name": "malformed/case-0493.dll",
+      "bytes": 2560,
+      "sha256": "1beb487b5117c7ac571e51e910f775efb6b8fcc7dc01641ffbc285f63eaa9258"
+    },
+    {
+      "name": "malformed/case-0494.dll",
+      "bytes": 2560,
+      "sha256": "e457945507d04e87358db4d764635dbcb36091c10b14e4218e0e58bdc9b9b8f9"
+    },
+    {
+      "name": "malformed/case-0495.dll",
+      "bytes": 1811,
+      "sha256": "8e269893ed315373c4758e5b2ab8a1ce10598c69ce09f45ac30442b1463c5fbb"
+    },
+    {
+      "name": "malformed/case-0496.dll",
+      "bytes": 2560,
+      "sha256": "3fcd1b66c0c8679c38ffecc5d5bd9f8c1cfcc89abbd3dc53a0bee269855ce00d"
+    },
+    {
+      "name": "malformed/case-0497.dll",
+      "bytes": 2560,
+      "sha256": "9d14ba0e4b8cd1d6a8aba1203c9eaa82d86506c0eee864ee59410a118b08955f"
+    },
+    {
+      "name": "malformed/case-0498.dll",
+      "bytes": 2560,
+      "sha256": "1de4449e7f83cbf10588eba673a5d1ffb31b767ed41aac0082782be61dbf302f"
+    },
+    {
+      "name": "malformed/case-0499.dll",
+      "bytes": 2560,
+      "sha256": "2b11d13818de754c7c475d081c740fc6b0c178647c336ae12dc51268577c59c7"
+    },
+    {
+      "name": "malformed/case-0500.dll",
+      "bytes": 32,
+      "sha256": "79dbb1506705a30f89c67fc95498e5f2919f0d4f105334d19665fe58742a833d"
+    },
+    {
+      "name": "malformed/case-0501.dll",
+      "bytes": 2560,
+      "sha256": "b50b35685d096a7e3067188101082b1d210948dc9d3541e45ca6e25ff67a3759"
+    },
+    {
+      "name": "malformed/case-0502.dll",
+      "bytes": 2560,
+      "sha256": "a7c64a8d4c9f906862b25bec37e112b4514f019a4317a353b5a7c5c71a3457a1"
+    },
+    {
+      "name": "malformed/case-0503.dll",
+      "bytes": 2560,
+      "sha256": "ed1a736b7a8842791ab47c7fdb60cd57b095b2bbb5a75149d57d4beff8c9d3cf"
+    },
+    {
+      "name": "malformed/case-0504.dll",
+      "bytes": 2560,
+      "sha256": "a39767799b266c0ece3f3da01f8eda33ed32b311cf8ec2fee73c127da73f5c7d"
+    },
+    {
+      "name": "malformed/case-0505.dll",
+      "bytes": 1296,
+      "sha256": "b6c34a74c265293e2059ee8f37e5fe9eb6a26151f37e42e0caa04463b3d34903"
+    },
+    {
+      "name": "malformed/case-0506.dll",
+      "bytes": 2560,
+      "sha256": "f3763b51d5c1e64a84943c9e52d4f7f2252aea9b59382cd014b321ac4d4a3fa2"
+    },
+    {
+      "name": "malformed/case-0507.dll",
+      "bytes": 2560,
+      "sha256": "c3e1662342dc63668a9240134ad03ef2f27012bf28a10daf3354fe19e925d2bf"
+    },
+    {
+      "name": "malformed/case-0508.dll",
+      "bytes": 2560,
+      "sha256": "2efe7ca5109b252ae5ccba79a2346e48be296fde81e60d3cadd1b77d86cbde30"
+    },
+    {
+      "name": "malformed/case-0509.dll",
+      "bytes": 2560,
+      "sha256": "1212e977d16a2ed8284f0154c71657a54a04a24964b1ddbf2005b957412ccc67"
+    },
+    {
+      "name": "malformed/case-0510.dll",
+      "bytes": 1344,
+      "sha256": "ac82d4f75afeb97a51b109a2a171c43fd7492595d777913f179f3f17e8d9fcca"
+    },
+    {
+      "name": "malformed/case-0511.dll",
+      "bytes": 2560,
+      "sha256": "f1fd39e2dd8259c02e94d090a97e3b770f8da74e5ae1906b3387e54b2ec4cb97"
+    },
+    {
+      "name": "malformed/case-0512.dll",
+      "bytes": 2560,
+      "sha256": "1e1dedd486f77e6def74dd354cac7d7d3cfdfc71ab9db1252b25f5b1eabe1887"
+    },
+    {
+      "name": "malformed/case-0513.dll",
+      "bytes": 2560,
+      "sha256": "6b6409be94d070bb5f48a61aae0bc06d99518febe01606f977b8ad778716e22c"
+    },
+    {
+      "name": "malformed/case-0514.dll",
+      "bytes": 2560,
+      "sha256": "d1a4a717fec318302a79212a0e732f204d40b1aaa6592547192726568e1c5e8e"
+    },
+    {
+      "name": "malformed/case-0515.dll",
+      "bytes": 285,
+      "sha256": "9da6ede3dc4c60bd170010d21c566567ee76dd0787fb85110e5560a4ed67576d"
+    },
+    {
+      "name": "malformed/case-0516.dll",
+      "bytes": 2560,
+      "sha256": "21474e29c454ba051f9e1494bd320a8096154c7f5150464c2aaee11f0d41e150"
+    },
+    {
+      "name": "malformed/case-0517.dll",
+      "bytes": 2560,
+      "sha256": "4dccbc9e4445b75eaa682d721ac00f5e51d41f31a9d01002df175c9e077dc9f8"
+    },
+    {
+      "name": "malformed/case-0518.dll",
+      "bytes": 2560,
+      "sha256": "e432eb18b2f1c105bca81b8d6d1c4037292a68b8f89623ce4c368b2569c5549e"
+    },
+    {
+      "name": "malformed/case-0519.dll",
+      "bytes": 2560,
+      "sha256": "4c39e0c2bac7eb004a145479127fd8e8948adcdbecc3c20080bf48b1ba78a604"
+    },
+    {
+      "name": "malformed/case-0520.dll",
+      "bytes": 1728,
+      "sha256": "434de087d4d198e001524249092cdf7ed8d7198cec2b58e2ddbdd5541364e8e3"
+    },
+    {
+      "name": "malformed/case-0521.dll",
+      "bytes": 2560,
+      "sha256": "becf88f0a846b18fe10912738ed5bcdd5bc358f942140d1452b2a80a61c89665"
+    },
+    {
+      "name": "malformed/case-0522.dll",
+      "bytes": 2560,
+      "sha256": "74a8aaee53280579c19dc47cc89653d3f8df785e4839b3b9b6e18a03d146fa1a"
+    },
+    {
+      "name": "malformed/case-0523.dll",
+      "bytes": 2560,
+      "sha256": "b277c8f1b542620963b1825c032cf35446fc3ea4dd935af1921c01dd586cdecb"
+    },
+    {
+      "name": "malformed/case-0524.dll",
+      "bytes": 2560,
+      "sha256": "c99e8b81bcbc2664161c27b97a5f103bcf14da053064f72a82197e0ec8c8b1aa"
+    },
+    {
+      "name": "malformed/case-0525.dll",
+      "bytes": 768,
+      "sha256": "b77fec0598771c16627702f5fa5c6c63456cc26df0d6ca02a6611d70b818c735"
+    },
+    {
+      "name": "malformed/case-0526.dll",
+      "bytes": 2560,
+      "sha256": "163a241e7d2571684b987d85d62f225ab2dd39290c16937e4d9b0dba80e4400a"
+    },
+    {
+      "name": "malformed/case-0527.dll",
+      "bytes": 2560,
+      "sha256": "68e69d43e325ad3f660040dd8dbb4d78eda32bd0990ef7d581d3e3efb35daf59"
+    },
+    {
+      "name": "malformed/case-0528.dll",
+      "bytes": 2560,
+      "sha256": "3d14bae14fc2f8f4169b807ead67a46a5d995a42289227c04a2ff0891855f380"
+    },
+    {
+      "name": "malformed/case-0529.dll",
+      "bytes": 2560,
+      "sha256": "3337ea85a707451ba1f5f9b016d68b3d3b826b010462b8b7457670535467939f"
+    },
+    {
+      "name": "malformed/case-0530.dll",
+      "bytes": 1208,
+      "sha256": "5976b1c621fa2239196c3f8fcb73569daf680ea3c2708af4c1dad4cf76d71329"
+    },
+    {
+      "name": "malformed/case-0531.dll",
+      "bytes": 2560,
+      "sha256": "b0bc72cf4c17d68b951d78d86176b188f7bfbde18cb2f446330608d4f8579c0d"
+    },
+    {
+      "name": "malformed/case-0532.dll",
+      "bytes": 2560,
+      "sha256": "f48a1afbfd665fa97411664bd6068d79a3d662b79a13ff157b58368edef797af"
+    },
+    {
+      "name": "malformed/case-0533.dll",
+      "bytes": 2560,
+      "sha256": "441ba2058c7400f6e073d56e2b6d80f7a8a5ee54783e4fd8e9cc98fd89e9534c"
+    },
+    {
+      "name": "malformed/case-0534.dll",
+      "bytes": 2560,
+      "sha256": "5443a0dbcf364110dea41ab5c4f4e9a5cb3c39867ae9d891470296f46bedb600"
+    },
+    {
+      "name": "malformed/case-0535.dll",
+      "bytes": 1000,
+      "sha256": "81abfbc9ba983b5cd4895b2595fa339020cf98392c15debc0bd317cbe04d2363"
+    },
+    {
+      "name": "malformed/case-0536.dll",
+      "bytes": 2560,
+      "sha256": "9e91f23a765c73c167d5cae7e887ac500ea7331abc2fc3670e878cedcdfd7bdf"
+    },
+    {
+      "name": "malformed/case-0537.dll",
+      "bytes": 2560,
+      "sha256": "e130644b71efba3e9e2e23012724bb634ad1a1d9df2b903dbc8dd0ec764be273"
+    },
+    {
+      "name": "malformed/case-0538.dll",
+      "bytes": 2560,
+      "sha256": "9dfc137a6d56a63f8461ad3e7803d55484790fdd116126998285d85b1127595b"
+    },
+    {
+      "name": "malformed/case-0539.dll",
+      "bytes": 2560,
+      "sha256": "64489e077fd7d2da7d0d699bf31042e9f3a4359f71e5a6b55d8a18848bb23365"
+    },
+    {
+      "name": "malformed/case-0540.dll",
+      "bytes": 47,
+      "sha256": "a34cc18770a1845cc5348cbeaf17b433ec739094a756378f21933d6ffcae4b46"
+    },
+    {
+      "name": "malformed/case-0541.dll",
+      "bytes": 2560,
+      "sha256": "1221b16d5fcfed12462e3156d5f8cf31072bf9ce4e489ee99020d2a06a12291e"
+    },
+    {
+      "name": "malformed/case-0542.dll",
+      "bytes": 2560,
+      "sha256": "388fbce8df3a2981f08ea254a7cf1d1faacae237e7fbd87c5f1ec7d92d718930"
+    },
+    {
+      "name": "malformed/case-0543.dll",
+      "bytes": 2560,
+      "sha256": "27b16b351a99de013433caf31eff09b2a6216d46d27c53fc14465e02373e5179"
+    },
+    {
+      "name": "malformed/case-0544.dll",
+      "bytes": 2560,
+      "sha256": "ccb642b90212d33c1dc5356b8455fe38c603cea1485acd7dbe3ee08c1cad028f"
+    },
+    {
+      "name": "malformed/case-0545.dll",
+      "bytes": 859,
+      "sha256": "d1c68bc66b6b239bdb67174b5c41b4cdee25ecf48349c6665cd78f44f2d201a9"
+    },
+    {
+      "name": "malformed/case-0546.dll",
+      "bytes": 2560,
+      "sha256": "c2b51876ec176925d60066cf42541e56bc002e89ead96f4c565d995e02806c21"
+    },
+    {
+      "name": "malformed/case-0547.dll",
+      "bytes": 2560,
+      "sha256": "04ce8f533f87937228e7f7ce9cf8e4f48f57e778683ad2ce85bc7fdc96266837"
+    },
+    {
+      "name": "malformed/case-0548.dll",
+      "bytes": 2560,
+      "sha256": "281e4d415a3b438f945b75d16d8eb8bca2339bdba28c901f6c295b41da0acf66"
+    },
+    {
+      "name": "malformed/case-0549.dll",
+      "bytes": 2560,
+      "sha256": "8db03408ec98bfa448fce9d75ed69af210a8ffe22130a3e61529b582136cf05d"
+    },
+    {
+      "name": "malformed/case-0550.dll",
+      "bytes": 2203,
+      "sha256": "0680606789619231125b0252742ff0a30c60da002e0a0d744fc070902522c5d7"
+    },
+    {
+      "name": "malformed/case-0551.dll",
+      "bytes": 2560,
+      "sha256": "c4a5c8f65472916a3561f178143a12ea48e157adfd93aa9efea57b69a11a437e"
+    },
+    {
+      "name": "malformed/case-0552.dll",
+      "bytes": 2560,
+      "sha256": "c79a41f920243cefb8cb0ca94dc6a3eebb0dd3e1419f8bdf7b26d814c9749dbd"
+    },
+    {
+      "name": "malformed/case-0553.dll",
+      "bytes": 2560,
+      "sha256": "b4ca5eebac5060f157d93e4b56c5bb42264640ad4fa32903d5304f5233903caa"
+    },
+    {
+      "name": "malformed/case-0554.dll",
+      "bytes": 2560,
+      "sha256": "e917cb8e2c3cfdf5b8bb18827179f183d1c9b80db2ebd638936a98c48f065f19"
+    },
+    {
+      "name": "malformed/case-0555.dll",
+      "bytes": 2086,
+      "sha256": "d940d31a13eae58482b5043f55130cdd015d9de7ba5fe99c8614c0eed7605122"
+    },
+    {
+      "name": "malformed/case-0556.dll",
+      "bytes": 2560,
+      "sha256": "687f9ccad14895cf23e60edd9846748969df8402e585be20ef385d6fd5f9c78c"
+    },
+    {
+      "name": "malformed/case-0557.dll",
+      "bytes": 2560,
+      "sha256": "8c0022e78d1690e418a5eb63caa7fa840b9202d4b99fcc3984995a3b34075d96"
+    },
+    {
+      "name": "malformed/case-0558.dll",
+      "bytes": 2560,
+      "sha256": "e84f3c62aa75da619d17ca8c9ddabdd82d4e71e637b284f91eb64b55d5ab89f9"
+    },
+    {
+      "name": "malformed/case-0559.dll",
+      "bytes": 2560,
+      "sha256": "53c27ac383b09cbc0b2773d182c4ab10776c49588b1eee82653b69d2dfd70836"
+    },
+    {
+      "name": "malformed/case-0560.dll",
+      "bytes": 2462,
+      "sha256": "355aef6af508ba243e949756d05c26374950b894cd56cac571db002a3427afc1"
+    },
+    {
+      "name": "malformed/case-0561.dll",
+      "bytes": 2560,
+      "sha256": "ea3894b31b970b4856336e1c050933950389557e6a2a7aaf70384f691029980f"
+    },
+    {
+      "name": "malformed/case-0562.dll",
+      "bytes": 2560,
+      "sha256": "dbdfc953f4e4742ba8fb458f1e6d306da713423ad6162309841f34a22290e2a6"
+    },
+    {
+      "name": "malformed/case-0563.dll",
+      "bytes": 2560,
+      "sha256": "33f68cccf81fcb8ec179abbce27fa5eb52b4351c0243757986eba4604fb45694"
+    },
+    {
+      "name": "malformed/case-0564.dll",
+      "bytes": 2560,
+      "sha256": "ec3ebfa14e9517b46cb69aa6a19499d37be92946f831d968c4f5bd16781a0fe2"
+    },
+    {
+      "name": "malformed/case-0565.dll",
+      "bytes": 228,
+      "sha256": "d3477cbe206de0776bc92d3a8e4e49b9b0269611db01bb3113315d0f183e0d0a"
+    },
+    {
+      "name": "malformed/case-0566.dll",
+      "bytes": 2560,
+      "sha256": "518a5fe61d95d7351fcdbc756055118ddd89a290d6c6063beeabb4ed785ff39c"
+    },
+    {
+      "name": "malformed/case-0567.dll",
+      "bytes": 2560,
+      "sha256": "72f68490118604ae0eb2d56462815e24f0a521e2d338ae5291b0a3beabcc6390"
+    },
+    {
+      "name": "malformed/case-0568.dll",
+      "bytes": 2560,
+      "sha256": "3e54b14df2d20ad3fa3de360c786f214fa584d9f5a43d56434b8968ee7314e00"
+    },
+    {
+      "name": "malformed/case-0569.dll",
+      "bytes": 2560,
+      "sha256": "461958ee80002f5439bfc0b8a1df905cba7723c1e49d44f2d945cdbabb05882c"
+    },
+    {
+      "name": "malformed/case-0570.dll",
+      "bytes": 1267,
+      "sha256": "44105bc63d2e8784c97f2239cba4fc8fa2a265b4c86c2a9dfa8f898c96bdee23"
+    },
+    {
+      "name": "malformed/case-0571.dll",
+      "bytes": 2560,
+      "sha256": "c8d756d03423a1b0f5bb9319abad0dcc5802823a343b6f1341e0cf8c7dccb9b6"
+    },
+    {
+      "name": "malformed/case-0572.dll",
+      "bytes": 2560,
+      "sha256": "d11d13efea46548351ca8d67c53f7cb4e075e3c5c759e240950c1e5238c998b3"
+    },
+    {
+      "name": "malformed/case-0573.dll",
+      "bytes": 2560,
+      "sha256": "9c59d304989b638121114e59579b1335e38e874f2675a57c9ba02533e2697e8c"
+    },
+    {
+      "name": "malformed/case-0574.dll",
+      "bytes": 2560,
+      "sha256": "b50d2d557634410653d24eff16b6bcd45a1d3257b7487b81b2317917a90c8211"
+    },
+    {
+      "name": "malformed/case-0575.dll",
+      "bytes": 124,
+      "sha256": "f783bae8c194ddd588a099b1635e2c14219536636a9c7b1f84e8e0e46c13c3c0"
+    },
+    {
+      "name": "malformed/case-0576.dll",
+      "bytes": 2560,
+      "sha256": "6f047ceac9d7557767eee98d179223f48d66ac54095754059d84b1c04f6af468"
+    },
+    {
+      "name": "malformed/case-0577.dll",
+      "bytes": 2560,
+      "sha256": "b53716996e5894f4c081c3ea70acdf11eb56b6c686321f877d13933cf19a47fa"
+    },
+    {
+      "name": "malformed/case-0578.dll",
+      "bytes": 2560,
+      "sha256": "193e15634c3a4fb727da7373845664f4d28dab1f5b4715fb929fd997a45364a4"
+    },
+    {
+      "name": "malformed/case-0579.dll",
+      "bytes": 2560,
+      "sha256": "725b7c3fba1bbc8b813951bb303314c12a574728217d0580eee02906291c4d0c"
+    },
+    {
+      "name": "malformed/case-0580.dll",
+      "bytes": 1234,
+      "sha256": "b672973f6df72ff0dadb367354e0311294488d61e0abadf4e9568e31f3ec4866"
+    },
+    {
+      "name": "malformed/case-0581.dll",
+      "bytes": 2560,
+      "sha256": "ff6d5ad8c1682a490e20b33f336c91dda2842bb2d4f5bd09ea63095648d67402"
+    },
+    {
+      "name": "malformed/case-0582.dll",
+      "bytes": 2560,
+      "sha256": "da663baa9bec812930444c8ae8ecb33f4a075cbcf7a37ef814868e1cfc59ec1e"
+    },
+    {
+      "name": "malformed/case-0583.dll",
+      "bytes": 2560,
+      "sha256": "e0271b4c8bef1fb6bf3e5b0fc0ea88f055ba0bd30e7b501d36c0ac22450c6c52"
+    },
+    {
+      "name": "malformed/case-0584.dll",
+      "bytes": 2560,
+      "sha256": "8059d0cb398d6b872de73414e05d9edbd52e5375224188b517f1b61c8b2fdcc5"
+    },
+    {
+      "name": "malformed/case-0585.dll",
+      "bytes": 2043,
+      "sha256": "7ba2bc7c5e3be4d0b65245ddc426e49d7136767c9b93ca4dbf6584010a15015c"
+    },
+    {
+      "name": "malformed/case-0586.dll",
+      "bytes": 2560,
+      "sha256": "d06915888c5cc082d476357f5fa348b2edb50b2ec50c500fe27a09d15b330691"
+    },
+    {
+      "name": "malformed/case-0587.dll",
+      "bytes": 2560,
+      "sha256": "77bc0dd1bf4c1d290b0773b64c031dc9dbe4d9576ec5d2fd3cabbc1555fd19e4"
+    },
+    {
+      "name": "malformed/case-0588.dll",
+      "bytes": 2560,
+      "sha256": "b47ff8b44af59980a07f0e056e2ad9d60ae6d2cef00792a8fff2682937231c09"
+    },
+    {
+      "name": "malformed/case-0589.dll",
+      "bytes": 2560,
+      "sha256": "b1fafb5bdc30286993042b71789a4077c20efba92d7b1336a089bc2f6b42171d"
+    },
+    {
+      "name": "malformed/case-0590.dll",
+      "bytes": 201,
+      "sha256": "a9b8a0b3b33d26875bcebfb4f59d2215a3e2a502bc913f72a097c5a47e4365ba"
+    },
+    {
+      "name": "malformed/case-0591.dll",
+      "bytes": 2560,
+      "sha256": "ee51c5fc75ae50474931be94b2147af48710e7d21864f1a37153942977755db1"
+    },
+    {
+      "name": "malformed/case-0592.dll",
+      "bytes": 2560,
+      "sha256": "f81d807a1fb05fa1c10a8711126746b45489038d8725073ad2fdf4061313ff13"
+    },
+    {
+      "name": "malformed/case-0593.dll",
+      "bytes": 2560,
+      "sha256": "92b5d9f5c928b54fe623dae30d99a2c310ca2b8ab33c1141f7a5130c18a5d3e9"
+    },
+    {
+      "name": "malformed/case-0594.dll",
+      "bytes": 2560,
+      "sha256": "53935bfb48508c1d51980820387e9dbcbb940ba714ee9069e7eff320342cff09"
+    },
+    {
+      "name": "malformed/case-0595.dll",
+      "bytes": 607,
+      "sha256": "b78101e5bb93197f7d8712b9b16dbf65fad25fc58b53b5a10d9b5e8672dc54a4"
+    },
+    {
+      "name": "malformed/case-0596.dll",
+      "bytes": 2560,
+      "sha256": "75b18de02ac731b6575b946d0b447377ec2f4c056fd983213c32ba39e5fd3ec7"
+    },
+    {
+      "name": "malformed/case-0597.dll",
+      "bytes": 2560,
+      "sha256": "feb72e5909a0e8489bd4f9675dc1a0f8b25b8e67905fcaed0cee5a173f46fb2a"
+    },
+    {
+      "name": "malformed/case-0598.dll",
+      "bytes": 2560,
+      "sha256": "27960581317240dff3eaed309125357c77982c054c92222ef8eb2f56f5a65dc6"
+    },
+    {
+      "name": "malformed/case-0599.dll",
+      "bytes": 2560,
+      "sha256": "0e68d5c2c44cbac46ff58a952e66a14eaf6730ed0b3f93ec84bf0d6a42daf422"
+    },
+    {
+      "name": "malformed/case-0600.dll",
+      "bytes": 991,
+      "sha256": "880f740880ac1148c5f48a8976f50de0dc5104b5900bc4f432fa980141c5c4bd"
+    },
+    {
+      "name": "malformed/case-0601.dll",
+      "bytes": 2560,
+      "sha256": "b92eda4c27cbd9fcdeec2189888e7b8b67459a7a9b8038e8f42ddc7aa6826088"
+    },
+    {
+      "name": "malformed/case-0602.dll",
+      "bytes": 2560,
+      "sha256": "7c67fad0f2545a0fb82cffb634c1c82708c7d7bfd36bbfcb580203e3c3e68f8e"
+    },
+    {
+      "name": "malformed/case-0603.dll",
+      "bytes": 2560,
+      "sha256": "8ce79d02e53322acca193aa2f425883a0949202979737fac5893f65c7eb9f4e3"
+    },
+    {
+      "name": "malformed/case-0604.dll",
+      "bytes": 2560,
+      "sha256": "c3d7ed39e3b3655c0635a38f6d6e6f2813fcfc71e541bda5f97ce48f3f148803"
+    },
+    {
+      "name": "malformed/case-0605.dll",
+      "bytes": 1130,
+      "sha256": "f2251655e4569f64d74f3c425874e0efa88833103cab6c4ce5d17183cfa099cc"
+    },
+    {
+      "name": "malformed/case-0606.dll",
+      "bytes": 2560,
+      "sha256": "d7e43db3facaef0e470d52353dea4e24e46dedd756ec59821fb1315c94e6a854"
+    },
+    {
+      "name": "malformed/case-0607.dll",
+      "bytes": 2560,
+      "sha256": "c3ef262e306606336dca43bd504254604f692a4349a95423fdb1f4100b5fbaee"
+    },
+    {
+      "name": "malformed/case-0608.dll",
+      "bytes": 2560,
+      "sha256": "8e5de421b56b06a393a2b7d3460a6a00e6332565d59294769d942127621339b8"
+    },
+    {
+      "name": "malformed/case-0609.dll",
+      "bytes": 2560,
+      "sha256": "01638514bc00419b160ea6b90595268804a927e4c2a9018c8ec4f00a7e7a6115"
+    },
+    {
+      "name": "malformed/case-0610.dll",
+      "bytes": 153,
+      "sha256": "a032a173b1814375dc32f68c710d53788503c5a4d16cfa41aab23b3bce538291"
+    },
+    {
+      "name": "malformed/case-0611.dll",
+      "bytes": 2560,
+      "sha256": "934ed8a59443890cee63c66ecb02c1cfacfa6ba2690ec7f19fb9c7d987350f3f"
+    },
+    {
+      "name": "malformed/case-0612.dll",
+      "bytes": 2560,
+      "sha256": "a2afb65b762311aba0b77dab5659de2d47fa1068af691d5ed2958baba9742823"
+    },
+    {
+      "name": "malformed/case-0613.dll",
+      "bytes": 2560,
+      "sha256": "8afe606c36cfba25d18e5a55b4e0cf37d7c3d6bfdd0fdd9caabc382470006e79"
+    },
+    {
+      "name": "malformed/case-0614.dll",
+      "bytes": 2560,
+      "sha256": "db5ae0c2e6da91249399670e41035c29ae45097b7adb8a743c63e10dd5ca2be9"
+    },
+    {
+      "name": "malformed/case-0615.dll",
+      "bytes": 745,
+      "sha256": "3b9ddafd7df7b282126104164d8b4a9a97e60a4d20ebe7f136442ba5fe6adc00"
+    },
+    {
+      "name": "malformed/case-0616.dll",
+      "bytes": 2560,
+      "sha256": "413276d4571486ba425857a8aa1fc23b31f17e724380a199892e78fb0c422f21"
+    },
+    {
+      "name": "malformed/case-0617.dll",
+      "bytes": 2560,
+      "sha256": "725af829ec2cfa5db922a183b5f8809366e6945de967089ed362b33e22838221"
+    },
+    {
+      "name": "malformed/case-0618.dll",
+      "bytes": 2560,
+      "sha256": "1ec57c6aa4115a51d1a4398575f0108501661d9107398df728fe8d8b59db9e13"
+    },
+    {
+      "name": "malformed/case-0619.dll",
+      "bytes": 2560,
+      "sha256": "1aec58557768e5542dbcccabdffe987a2e0ddec1f69dd05992fad235737e5dea"
+    },
+    {
+      "name": "malformed/case-0620.dll",
+      "bytes": 173,
+      "sha256": "783ab4735081845b9f74cf2823e6c39b0661ecd26181767e349eea704362d9c6"
+    },
+    {
+      "name": "malformed/case-0621.dll",
+      "bytes": 2560,
+      "sha256": "a33bb0cf14887617991f5d6867565acd531cd3508ae80b6911b21f805abc40a7"
+    },
+    {
+      "name": "malformed/case-0622.dll",
+      "bytes": 2560,
+      "sha256": "d5eda92fa10820df7b1ad5640652b2ef1f33e45b2da95128582a24cd84f699e5"
+    },
+    {
+      "name": "malformed/case-0623.dll",
+      "bytes": 2560,
+      "sha256": "f453e0cd271c7cd3aafb340ab45f46b0914c593ba0d41896d13f9a394de2da24"
+    },
+    {
+      "name": "malformed/case-0624.dll",
+      "bytes": 2560,
+      "sha256": "6698e09a9989201474438a64a1420dd284e81ca255dac881bfbe7b29668fd2d6"
+    },
+    {
+      "name": "malformed/case-0625.dll",
+      "bytes": 1627,
+      "sha256": "9b374fbb97b4e4ece1356f5898b9b26092d3626dd7b586e13afe810a90b116d1"
+    },
+    {
+      "name": "malformed/case-0626.dll",
+      "bytes": 2560,
+      "sha256": "40f79288f45ff913b93ff147085278925fbd1b35f9f9bdf7358dc9c1d93b1658"
+    },
+    {
+      "name": "malformed/case-0627.dll",
+      "bytes": 2560,
+      "sha256": "c1ce0a3da5965623906bb3b58c4a0cd8b552beb32b423843afd267e5b8fb4e26"
+    },
+    {
+      "name": "malformed/case-0628.dll",
+      "bytes": 2560,
+      "sha256": "9f30115ec59121efeb1499f51816b88ab253755b5ebae371f011b2b536b8442a"
+    },
+    {
+      "name": "malformed/case-0629.dll",
+      "bytes": 2560,
+      "sha256": "af90feabbc58880e3871f69e932d364d2c301fe64ae964717524fd644a4cd025"
+    },
+    {
+      "name": "malformed/case-0630.dll",
+      "bytes": 666,
+      "sha256": "cc83d340735fc473d0258861e17ff0553bed2661c2b8d65b49334d60aec409fe"
+    },
+    {
+      "name": "malformed/case-0631.dll",
+      "bytes": 2560,
+      "sha256": "3770b9707c6a9a7e7c6921781142934e5d6be0ca63a4d393dd88fdd8c2eab983"
+    },
+    {
+      "name": "malformed/case-0632.dll",
+      "bytes": 2560,
+      "sha256": "07918b9795c3a2d8854ca7ce993d2d771e2ce080ee858232acd542b8b7fa78cd"
+    },
+    {
+      "name": "malformed/case-0633.dll",
+      "bytes": 2560,
+      "sha256": "f9ffc39e9826015a264218be66b885ce0a3acecc7bfde79559be1b420f8fa74a"
+    },
+    {
+      "name": "malformed/case-0634.dll",
+      "bytes": 2560,
+      "sha256": "cc0015854eacb7af822699fb3327982a588185398255e76596ff52c883a993b0"
+    },
+    {
+      "name": "malformed/case-0635.dll",
+      "bytes": 1544,
+      "sha256": "d5b9adcd564a498e7c945966e20deb95ddf4067c12d06fac35a53efb9f5dd6e7"
+    },
+    {
+      "name": "malformed/case-0636.dll",
+      "bytes": 2560,
+      "sha256": "f4ceb7d8aad8e17b780c9904258b8b7c216fc0341003fc16946696e0b71c9802"
+    },
+    {
+      "name": "malformed/case-0637.dll",
+      "bytes": 2560,
+      "sha256": "16bb1aeb0650819b2c540045ac21cbee2fbbcc0c446de5a4332c75f7c6ab2cbf"
+    },
+    {
+      "name": "malformed/case-0638.dll",
+      "bytes": 2560,
+      "sha256": "7d4fc16a9636846d79385fe9112aa7b0a4534f889940fe44cb5f9ba5057c9bf9"
+    },
+    {
+      "name": "malformed/case-0639.dll",
+      "bytes": 2560,
+      "sha256": "e039f97cb8556fb9ee7c2f6df8de22ec098569319aef287c1457507f3ce45c23"
+    },
+    {
+      "name": "malformed/case-0640.dll",
+      "bytes": 739,
+      "sha256": "ad64b19cea254b134be207acc133497056f76861c43039b8b032ee83e3dbaf02"
+    },
+    {
+      "name": "malformed/case-0641.dll",
+      "bytes": 2560,
+      "sha256": "fa0051503917701e67b77c66fede49e5a0b0fa8778fd6387016039e18ae42d15"
+    },
+    {
+      "name": "malformed/case-0642.dll",
+      "bytes": 2560,
+      "sha256": "a98485c88519bd9450d514d14b0168e6fd534380e1eb79018142e1ed7959431a"
+    },
+    {
+      "name": "malformed/case-0643.dll",
+      "bytes": 2560,
+      "sha256": "6885364b8573502b00c3786ad04909984bf38a44c1e3b3047b08fda589a63e1e"
+    },
+    {
+      "name": "malformed/case-0644.dll",
+      "bytes": 2560,
+      "sha256": "9899cf7b342c3ab66c038d7a30fceea07bab9e19387fa226a3477c185ad4c712"
+    },
+    {
+      "name": "malformed/case-0645.dll",
+      "bytes": 608,
+      "sha256": "10096d0ffcbe747f4b0b3ccfbd514803ce704bb0c74733c5dad2d07b722db3d9"
+    },
+    {
+      "name": "malformed/case-0646.dll",
+      "bytes": 2560,
+      "sha256": "2b5d4f156f5f27813b7a16017c640564b988e1d50b6ee5fc77d9f0f401df5be6"
+    },
+    {
+      "name": "malformed/case-0647.dll",
+      "bytes": 2560,
+      "sha256": "1571b40f192f428f3f95beaadf48dae13cb677803d207d47e5d1ded0806b05da"
+    },
+    {
+      "name": "malformed/case-0648.dll",
+      "bytes": 2560,
+      "sha256": "fdd1fbe20933d7c1ff6abf4aaa2870b4831894b8d188ddc1d2879aeff8473d20"
+    },
+    {
+      "name": "malformed/case-0649.dll",
+      "bytes": 2560,
+      "sha256": "6aebf4b40558b645bc4fe7a2578059490727ed16eec53306ddbd3edbdea92fff"
+    },
+    {
+      "name": "malformed/case-0650.dll",
+      "bytes": 1176,
+      "sha256": "057ce1e5f425e0be12ea4a1028794bf8ef46fb17e6d22aaf330f7c8bf566ed57"
+    },
+    {
+      "name": "malformed/case-0651.dll",
+      "bytes": 2560,
+      "sha256": "be754e24b2909bc294ba0d10f8cb78163511dce4d490ec4021bffbe792cff60b"
+    },
+    {
+      "name": "malformed/case-0652.dll",
+      "bytes": 2560,
+      "sha256": "8a5c7bccc8ddd758f50ad61f2674d61b1fceaa2901e317e9f3b7fe69e5cfb779"
+    },
+    {
+      "name": "malformed/case-0653.dll",
+      "bytes": 2560,
+      "sha256": "ef09dd77a3050ae24bca42840701a755dee52f4963666d8c12325a834c87cdc5"
+    },
+    {
+      "name": "malformed/case-0654.dll",
+      "bytes": 2560,
+      "sha256": "85c62efa15cee9fc7f0ed95f7ce46a75d2a0d35044c7709bc128e2a7a6d928d9"
+    },
+    {
+      "name": "malformed/case-0655.dll",
+      "bytes": 794,
+      "sha256": "324ea522f33adb1bd44ab84345e929a549719e84bf9d864743c57976179fd689"
+    },
+    {
+      "name": "malformed/case-0656.dll",
+      "bytes": 2560,
+      "sha256": "60984fe289d7384d684e014bf0f291026a677ae12c50da900ec93a9d4dc05d34"
+    },
+    {
+      "name": "malformed/case-0657.dll",
+      "bytes": 2560,
+      "sha256": "e9766e9683c7d1d408d9c147034be1898fcd2e123692425658fd45528572852e"
+    },
+    {
+      "name": "malformed/case-0658.dll",
+      "bytes": 2560,
+      "sha256": "58001331be264b1453f8eb5429781560c4397df55bca41cf92bdecb22ec7ce63"
+    },
+    {
+      "name": "malformed/case-0659.dll",
+      "bytes": 2560,
+      "sha256": "68a9b9316e7da9ff7a6ae3867b0bd0eedd6c0e7d9c8cc646d57c7c23d15677ef"
+    },
+    {
+      "name": "malformed/case-0660.dll",
+      "bytes": 2478,
+      "sha256": "b2e5c286d2de14f0d5a52fc8ebda96c5512d41e76e8ed9e93d454d8ce524b8e6"
+    },
+    {
+      "name": "malformed/case-0661.dll",
+      "bytes": 2560,
+      "sha256": "6dd7ea74851feac4e0ff5bf44bf7a07419e4704874173a0306eb26b8f8eda0fb"
+    },
+    {
+      "name": "malformed/case-0662.dll",
+      "bytes": 2560,
+      "sha256": "eae0ae678ff90907c4acbfd687f29eee04d8811c289d08bcae9ff1a17a5f9695"
+    },
+    {
+      "name": "malformed/case-0663.dll",
+      "bytes": 2560,
+      "sha256": "293637471d472994355eb7abc3c96ebe52c966923c6847ed47c63e6b53f0397d"
+    },
+    {
+      "name": "malformed/case-0664.dll",
+      "bytes": 2560,
+      "sha256": "a0113da7825ccda4418239bab8656eb2028ba83221ba21abb0cae33b90cbb6bd"
+    },
+    {
+      "name": "malformed/case-0665.dll",
+      "bytes": 837,
+      "sha256": "2a5f390609a4de850c1fa50687f0618ad09efd8b8690e80e2d814b91337f40a0"
+    },
+    {
+      "name": "malformed/case-0666.dll",
+      "bytes": 2560,
+      "sha256": "cf32e7800f3b9658f09118ad81346f47cc4cac4cd9e85adbd5105f1a986d6add"
+    },
+    {
+      "name": "malformed/case-0667.dll",
+      "bytes": 2560,
+      "sha256": "f5405ae14967ccd5a079f0e8b5de6c0ed39b5694c5bd5cbefd1bf606051becf8"
+    },
+    {
+      "name": "malformed/case-0668.dll",
+      "bytes": 2560,
+      "sha256": "a5cfaa82941124adde070380e2e91645dc2953c5d4484415db58be186b133b66"
+    },
+    {
+      "name": "malformed/case-0669.dll",
+      "bytes": 2560,
+      "sha256": "7d89614f65e3a40b25b099e6f129c985c824b1d3f81b8348ad8b4397f4cc3c0a"
+    },
+    {
+      "name": "malformed/case-0670.dll",
+      "bytes": 2423,
+      "sha256": "9de2e3946b0d061f11b4f1c3a565a9099fba9e1298d41892dddea1ee16568278"
+    },
+    {
+      "name": "malformed/case-0671.dll",
+      "bytes": 2560,
+      "sha256": "8b75beb4172f4ac0fc5b41a4d6cd02e886a1a4bb780cd92cf9ae5d7b1f1f1136"
+    },
+    {
+      "name": "malformed/case-0672.dll",
+      "bytes": 2560,
+      "sha256": "8ae89b6eeefcd95a7136185a3f9a09e48f55b9005414c957f8fa2961cd621998"
+    },
+    {
+      "name": "malformed/case-0673.dll",
+      "bytes": 2560,
+      "sha256": "6fdfcc1b8b59e074e56ccc2de8df2f4ba60f9bff44be40196f46bcbaa22228a7"
+    },
+    {
+      "name": "malformed/case-0674.dll",
+      "bytes": 2560,
+      "sha256": "cb8d3d7658fcb001daf9c254dd409f87b791f7b9d867fd88cac14fca67df9d05"
+    },
+    {
+      "name": "malformed/case-0675.dll",
+      "bytes": 2384,
+      "sha256": "36f0a03d45e359e8ae5a84012139e04d9027e4e729bdb2ae14c606fd176e6de6"
+    },
+    {
+      "name": "malformed/case-0676.dll",
+      "bytes": 2560,
+      "sha256": "d87748063bc9b0d7361ba912261e0d76a8f1bb5c4fe5ca2bc272f419c4a72f02"
+    },
+    {
+      "name": "malformed/case-0677.dll",
+      "bytes": 2560,
+      "sha256": "6144fcd89f48078d26c7128f40f33aa9ee9434bf40b39792fb9302a791c71b31"
+    },
+    {
+      "name": "malformed/case-0678.dll",
+      "bytes": 2560,
+      "sha256": "c39836e7b1062d85896b806d9eeae985d6b0b9f4d23147383d6bd3ca11be3f74"
+    },
+    {
+      "name": "malformed/case-0679.dll",
+      "bytes": 2560,
+      "sha256": "9da1c39a64a41fad9127bbd708662d10a5858087450af3d90af2c4f3d40bd2bd"
+    },
+    {
+      "name": "malformed/case-0680.dll",
+      "bytes": 73,
+      "sha256": "8e7c10f26e7063a9116205361e802d0dbacf6a23e797b09d09017c370d002b71"
+    },
+    {
+      "name": "malformed/case-0681.dll",
+      "bytes": 2560,
+      "sha256": "07fe508cc2d6c87118c719901cc709e6f2b09f5630dbd71f6aac82c42e7765e5"
+    },
+    {
+      "name": "malformed/case-0682.dll",
+      "bytes": 2560,
+      "sha256": "8513e3094deafc4d907ce8239cfb3b2c79cfb167a0adbd612e35cb8532b2828e"
+    },
+    {
+      "name": "malformed/case-0683.dll",
+      "bytes": 2560,
+      "sha256": "5c754d435872cbc6fd38d5ccd618adc439b01d0db0f051f6c918778b3c6843ff"
+    },
+    {
+      "name": "malformed/case-0684.dll",
+      "bytes": 2560,
+      "sha256": "3e748d017916afabf9b1071ac3da33c9a39ca379d97bd33c4f3c45452e605fff"
+    },
+    {
+      "name": "malformed/case-0685.dll",
+      "bytes": 1932,
+      "sha256": "1e6a6453fc6a7388cec5e04e9d1375b04b58dd8f0df97ddba6b2b12818c819e1"
+    },
+    {
+      "name": "malformed/case-0686.dll",
+      "bytes": 2560,
+      "sha256": "af73b7ba2777063c3246714128b52ead403c9ee6c8453dbfe1ff4eeb99c3d8b2"
+    },
+    {
+      "name": "malformed/case-0687.dll",
+      "bytes": 2560,
+      "sha256": "5433e1e101608a39f4d65867341cc925cc6c7196a4619c21c7722b6043a2d502"
+    },
+    {
+      "name": "malformed/case-0688.dll",
+      "bytes": 2560,
+      "sha256": "0384a872c639c6c4aa83b0883c1490de24a1f6f6bafe8890cb0ab95ea5efc7a8"
+    },
+    {
+      "name": "malformed/case-0689.dll",
+      "bytes": 2560,
+      "sha256": "e931d6b7682fdd8ed56c0b6c967777438fd9ee6d2418a9e233d29a82fdd2e43a"
+    },
+    {
+      "name": "malformed/case-0690.dll",
+      "bytes": 622,
+      "sha256": "e159f43331978a1d9054c3d0a1bdf7ee49b9c78743a5e80a9989c2cbd88e1a48"
+    },
+    {
+      "name": "malformed/case-0691.dll",
+      "bytes": 2560,
+      "sha256": "acc27d535031d347d3398a36c363dfb5369392f6aece8e9658ff50a5ea750dcd"
+    },
+    {
+      "name": "malformed/case-0692.dll",
+      "bytes": 2560,
+      "sha256": "11e18ca1f00495bb3464199948301b1e06f326c00ea71a6d5c6e267aed04f868"
+    },
+    {
+      "name": "malformed/case-0693.dll",
+      "bytes": 2560,
+      "sha256": "3a90009ce104eee230bdaa6041a94cc6e885d4043c01faf43d1c6d85c877d582"
+    },
+    {
+      "name": "malformed/case-0694.dll",
+      "bytes": 2560,
+      "sha256": "d6296fb5b3bdee4280708b956f4d2d0dd7fd398125924b673f887bca8cab6adf"
+    },
+    {
+      "name": "malformed/case-0695.dll",
+      "bytes": 657,
+      "sha256": "59b19fbfb5095da6a0656c272b9828b5220e79138f7a4cc8e8818f663b5e4ff8"
+    },
+    {
+      "name": "malformed/case-0696.dll",
+      "bytes": 2560,
+      "sha256": "75982770a1d993545240a3321206768aa9e28c100b7d27a91a4eca82cc036366"
+    },
+    {
+      "name": "malformed/case-0697.dll",
+      "bytes": 2560,
+      "sha256": "0704c704f8e87f275170ef98cb69896e8b9fdf6c099c21332faaf42b8456016a"
+    },
+    {
+      "name": "malformed/case-0698.dll",
+      "bytes": 2560,
+      "sha256": "907c63a4763a8cc0eaf66a1e533fe54273643ec246e206abe162d2012bb62aa0"
+    },
+    {
+      "name": "malformed/case-0699.dll",
+      "bytes": 2560,
+      "sha256": "3959a736d740332d9e3aaf8b2fb518aa3f35f79313d4a6bb602c72c6517d523b"
+    },
+    {
+      "name": "malformed/case-0700.dll",
+      "bytes": 2550,
+      "sha256": "00e2e333e7579d7214795b744a1770b688fdbe4537c0a1cc7da52c5ee4e084d6"
+    },
+    {
+      "name": "malformed/case-0701.dll",
+      "bytes": 2560,
+      "sha256": "4f15608e7798ff2a220ed1290624deb2fcca91c528dcb77511b072ab838b28cc"
+    },
+    {
+      "name": "malformed/case-0702.dll",
+      "bytes": 2560,
+      "sha256": "1bc7dbf8ea2b812a35e526b75fc24cb98adb46bc791704adefdac3c100eff090"
+    },
+    {
+      "name": "malformed/case-0703.dll",
+      "bytes": 2560,
+      "sha256": "e8594cdbd3ba6d49335942227870757f34a95b098a6c08160704458fe3977362"
+    },
+    {
+      "name": "malformed/case-0704.dll",
+      "bytes": 2560,
+      "sha256": "5ab7e355606239a848f36b187a2838a12395d30411067d715231e8d8c2b61dea"
+    },
+    {
+      "name": "malformed/case-0705.dll",
+      "bytes": 1137,
+      "sha256": "43d8ae32addc9210347c22bd6c609b56c34cccc4af44c862d500d3d73bc93834"
+    },
+    {
+      "name": "malformed/case-0706.dll",
+      "bytes": 2560,
+      "sha256": "be13742d17db78d1054764b66280b318b1e477c8ebc0dc6fe7fdc66ab8b50ae4"
+    },
+    {
+      "name": "malformed/case-0707.dll",
+      "bytes": 2560,
+      "sha256": "53357857aa1c34b150c801dff3a41e361e1b9eb8d0cfb2551d801f49ce7b37b3"
+    },
+    {
+      "name": "malformed/case-0708.dll",
+      "bytes": 2560,
+      "sha256": "d6fe7cba43fd5ce58c1585db72ba629905112d99c4a2bf56441b15d78b749157"
+    },
+    {
+      "name": "malformed/case-0709.dll",
+      "bytes": 2560,
+      "sha256": "8083824309167cfe1009019fe912270df5a543e80d71885f8eee05a367b1d66f"
+    },
+    {
+      "name": "malformed/case-0710.dll",
+      "bytes": 1351,
+      "sha256": "bb5fa7297642700c67611ae214bc0c9536865cf065f252f2d08fa89a3378e571"
+    },
+    {
+      "name": "malformed/case-0711.dll",
+      "bytes": 2560,
+      "sha256": "9609f339cf793d83c3f0377eb42ca04274247dde407f1912befd1b9de1c6fdd6"
+    },
+    {
+      "name": "malformed/case-0712.dll",
+      "bytes": 2560,
+      "sha256": "b7f27ba17b87365edf7f9ed2cf45e2e2b471d24ef3b242675bad14bf6016f2cd"
+    },
+    {
+      "name": "malformed/case-0713.dll",
+      "bytes": 2560,
+      "sha256": "2288448faff1007d742440e3e34f2fc174913e7f2020a1106c3af6b24a77048e"
+    },
+    {
+      "name": "malformed/case-0714.dll",
+      "bytes": 2560,
+      "sha256": "807d5156d080f706e96c4fa5879867805f27d36ce3bbf956e693be03ab1aebb0"
+    },
+    {
+      "name": "malformed/case-0715.dll",
+      "bytes": 2239,
+      "sha256": "59a9f69364bf267e7e8fa1c2f23e62fdbe2a7873a3911adef71e483a6bc28c0f"
+    },
+    {
+      "name": "malformed/case-0716.dll",
+      "bytes": 2560,
+      "sha256": "cfe2b7a5cac5fb9906564fcad07f66ea7478834df32093fc1ffd2e8660f70fe9"
+    },
+    {
+      "name": "malformed/case-0717.dll",
+      "bytes": 2560,
+      "sha256": "1e072324eaa56d3b557f6b96efcde994a4c2158ee4fd12e8eb10d52db23dea21"
+    },
+    {
+      "name": "malformed/case-0718.dll",
+      "bytes": 2560,
+      "sha256": "abd30b4280088ca60c35fc8fc57797270173799b49588d0783dac17a28b67267"
+    },
+    {
+      "name": "malformed/case-0719.dll",
+      "bytes": 2560,
+      "sha256": "9a39f3be5c0ada74cd4ac6006c8cd494af842c5a8206714037fbede7d5c6de50"
+    },
+    {
+      "name": "malformed/case-0720.dll",
+      "bytes": 984,
+      "sha256": "8452952e7040ac5231014e9452a79192fdb4412f2b62a38e418227906bcbd87d"
+    },
+    {
+      "name": "malformed/case-0721.dll",
+      "bytes": 2560,
+      "sha256": "bcaad6e486ec6c20059ca0ba836201f8636fe3cb6da8bcf288dc043e67ae1f17"
+    },
+    {
+      "name": "malformed/case-0722.dll",
+      "bytes": 2560,
+      "sha256": "f8e7e41db884684d7b1b63d01a206be0862b04f625aef9ceb38030bd65b59a7b"
+    },
+    {
+      "name": "malformed/case-0723.dll",
+      "bytes": 2560,
+      "sha256": "7c6f1499fde7b3584483b0b38382ecf956156ccaad1c091acad04cea46d6b3f6"
+    },
+    {
+      "name": "malformed/case-0724.dll",
+      "bytes": 2560,
+      "sha256": "1b06bc6d08942e3f14a996a870b9b19aae7ede000fdd190a09410fd7ce5f9032"
+    },
+    {
+      "name": "malformed/case-0725.dll",
+      "bytes": 1255,
+      "sha256": "a76598040a6846f6efb3f2973a85ece464f55748385bc59e99963961b0d7701d"
+    },
+    {
+      "name": "malformed/case-0726.dll",
+      "bytes": 2560,
+      "sha256": "1de84b33b36b3984b11ebfe7847a6287ba1961d64f59d0e6a754e394a6f391df"
+    },
+    {
+      "name": "malformed/case-0727.dll",
+      "bytes": 2560,
+      "sha256": "775350067eb7e337fbccdd8a6d5e1b419386648b3836c9476e6042f40dd75486"
+    },
+    {
+      "name": "malformed/case-0728.dll",
+      "bytes": 2560,
+      "sha256": "48a6a652fc8dc89bc1a156f561aa0cda330dee04a283f156ffee27f574192853"
+    },
+    {
+      "name": "malformed/case-0729.dll",
+      "bytes": 2560,
+      "sha256": "8aa7e8121f67451624bbe6235115423924724a046b4ccbb3da692682686e92b6"
+    },
+    {
+      "name": "malformed/case-0730.dll",
+      "bytes": 2419,
+      "sha256": "130de22a7de2c056f24b588d3b06f121d8eee3e12b0cdf9a1c2a94659e2a3416"
+    },
+    {
+      "name": "malformed/case-0731.dll",
+      "bytes": 2560,
+      "sha256": "8192d23d49d630af778a13ac679523c0cb217acb13401828687d32742661a58b"
+    },
+    {
+      "name": "malformed/case-0732.dll",
+      "bytes": 2560,
+      "sha256": "3b46146a92d9a50c9d362f02c38222ba5571210f19591124e9bab138926c1d4f"
+    },
+    {
+      "name": "malformed/case-0733.dll",
+      "bytes": 2560,
+      "sha256": "f69d68cb84301cd7d460ebb3e5de44c79c69cd812bd5e8bdd263ef84c7363c77"
+    },
+    {
+      "name": "malformed/case-0734.dll",
+      "bytes": 2560,
+      "sha256": "1be3cc21ecaaffb9832efdcaea2c30d03f5d68a7ed099b9933efefa2cbb78e74"
+    },
+    {
+      "name": "malformed/case-0735.dll",
+      "bytes": 224,
+      "sha256": "ccc321a8812de47a9ec8219d19010bb7c52e37f6acea611caa30e465d4685a66"
+    },
+    {
+      "name": "malformed/case-0736.dll",
+      "bytes": 2560,
+      "sha256": "a8cd87597fdf2f0823d8aa1d991deec8fae949ce586f217f106a8c2834774cbe"
+    },
+    {
+      "name": "malformed/case-0737.dll",
+      "bytes": 2560,
+      "sha256": "deac5773a69ea897a9c89673869448e7c697dc7e0c43c18c6494cab112a162ee"
+    },
+    {
+      "name": "malformed/case-0738.dll",
+      "bytes": 2560,
+      "sha256": "8e556a6c5bfaac6f83a914ff50bb7b9455c173c84083817e24fbc24ca1f7efe6"
+    },
+    {
+      "name": "malformed/case-0739.dll",
+      "bytes": 2560,
+      "sha256": "e21acdde72ec1b7c5b97c862eeb858e005c45338a5101fe060f991f56c04f824"
+    },
+    {
+      "name": "malformed/case-0740.dll",
+      "bytes": 1176,
+      "sha256": "601c08ab7f44b5b101e785585e84b7fd0971000f2a1539f81d29e2260af7a2a8"
+    },
+    {
+      "name": "malformed/case-0741.dll",
+      "bytes": 2560,
+      "sha256": "91c26b1b511bfdf88bbaaaace9814996e705f118fbc76908d357efe14faaa18c"
+    },
+    {
+      "name": "malformed/case-0742.dll",
+      "bytes": 2560,
+      "sha256": "dd19886e5de2bd59c051a30b5b81fb251e8fab3f721903643aea942363388004"
+    },
+    {
+      "name": "malformed/case-0743.dll",
+      "bytes": 2560,
+      "sha256": "e88f285e2230cf1df6168e592cd6359027b8dc83635c260d2094d5f87c4f0e3f"
+    },
+    {
+      "name": "malformed/case-0744.dll",
+      "bytes": 2560,
+      "sha256": "6f3dd9b9813e01294687ca43175d0970ed7c8abda65e1c1a4b11049077b315db"
+    },
+    {
+      "name": "malformed/case-0745.dll",
+      "bytes": 519,
+      "sha256": "31763f26939e94e2bf748871b76b43c5366eed60c2764d1fa8a907f1cf39b7ce"
+    },
+    {
+      "name": "malformed/case-0746.dll",
+      "bytes": 2560,
+      "sha256": "8e8109eaf4ea52d3ca6c2ce1932ec43b7199a0dd289a90d51df449d532b20d18"
+    },
+    {
+      "name": "malformed/case-0747.dll",
+      "bytes": 2560,
+      "sha256": "117be72419fd1b1ff3f1f5395ab2bac75e983304b0d77beb31ab590919ea54ec"
+    },
+    {
+      "name": "malformed/case-0748.dll",
+      "bytes": 2560,
+      "sha256": "99028f1a12808783fc641b37092929be161d42f76a2cb1f214e23850059481af"
+    },
+    {
+      "name": "malformed/case-0749.dll",
+      "bytes": 2560,
+      "sha256": "f58bef46331dbcd6de35c21645fc11d6318a9a466c9fedd2c32241c65b1127ad"
+    },
+    {
+      "name": "malformed/case-0750.dll",
+      "bytes": 186,
+      "sha256": "6af686bbb753071b59b3ce3f9c5efcc53bb4544acaa9a6608d950696de3fe0be"
+    },
+    {
+      "name": "malformed/case-0751.dll",
+      "bytes": 2560,
+      "sha256": "4304ca5ceaaf2df31ef3cdad350a2efeb9d7a51c2ddf53a89d755161eaa8b205"
+    },
+    {
+      "name": "malformed/case-0752.dll",
+      "bytes": 2560,
+      "sha256": "9a21616b41dbc3b34be865cf571c84573e03cb25ebedcecc2c7bf43f4d5a8be3"
+    },
+    {
+      "name": "malformed/case-0753.dll",
+      "bytes": 2560,
+      "sha256": "058069c28219846a8f323dfcec6f8af304cdad57976ac525ed140e968243c93d"
+    },
+    {
+      "name": "malformed/case-0754.dll",
+      "bytes": 2560,
+      "sha256": "2de75df1ba14cc3167cdb36fe8f0aabc13a430733985130daa856ab2462e5352"
+    },
+    {
+      "name": "malformed/case-0755.dll",
+      "bytes": 1923,
+      "sha256": "e906177cf43babf75ad67299a9cb10cd04e09d1e4f0551c93fc27d784af0c5cf"
+    },
+    {
+      "name": "malformed/case-0756.dll",
+      "bytes": 2560,
+      "sha256": "af1ac247e7598232e60fb65d43911d2bd2960690b179ddc15467672124840a3b"
+    },
+    {
+      "name": "malformed/case-0757.dll",
+      "bytes": 2560,
+      "sha256": "5a9c21d2d6d03fbb783ff7dbc8a78752a12f0b3756aaaa6cd5770642e7d4eeba"
+    },
+    {
+      "name": "malformed/case-0758.dll",
+      "bytes": 2560,
+      "sha256": "9bf37d0f8cc72a2cd1c172ab515edf019459b9df9eb43ea1822f8ffc3fac32e1"
+    },
+    {
+      "name": "malformed/case-0759.dll",
+      "bytes": 2560,
+      "sha256": "f6cf03cb0f7c843056ba50a09595a12810aa302a3becfab6809cc6c436909e53"
+    },
+    {
+      "name": "malformed/case-0760.dll",
+      "bytes": 1212,
+      "sha256": "6ed4213d74d7dde44b2cd2c913a234460fc808655f918c1b76b0719b2d73bbd9"
+    },
+    {
+      "name": "malformed/case-0761.dll",
+      "bytes": 2560,
+      "sha256": "38039cc6b999c62bd0add75f4d1dceb5e48b7a235d5f5ebec12d7dd4ad98afe5"
+    },
+    {
+      "name": "malformed/case-0762.dll",
+      "bytes": 2560,
+      "sha256": "fc6c4bf5b40975b84c86e9c0c095c6881ac65b470f711b8f4a99424bb2213dee"
+    },
+    {
+      "name": "malformed/case-0763.dll",
+      "bytes": 2560,
+      "sha256": "bcf1b7a557c83249fa0aa11e131c6953d8f9150c4416e3dc17c3b84d6481007d"
+    },
+    {
+      "name": "malformed/case-0764.dll",
+      "bytes": 2560,
+      "sha256": "dfc4fb009281b0214becd1cb7a97876fb62638d1bb467b3c2704faa33a66dd42"
+    },
+    {
+      "name": "malformed/case-0765.dll",
+      "bytes": 1843,
+      "sha256": "efa7dd90f8f46a5dc2961692873bdd0220f38db3f75370ca1c22a0fbf36fcdf2"
+    },
+    {
+      "name": "malformed/case-0766.dll",
+      "bytes": 2560,
+      "sha256": "54ead405eda36610277abcd2a2cdcb733c821f0045b1d77de2218feacc3f40be"
+    },
+    {
+      "name": "malformed/case-0767.dll",
+      "bytes": 2560,
+      "sha256": "95f922ef8c00cfda655088599ef9fd054a520af340dc61f0ca2b071b6aeef6b9"
+    },
+    {
+      "name": "malformed/case-0768.dll",
+      "bytes": 2560,
+      "sha256": "75daf88a0a542d171cd98626158ab4232d14de3be04a99860ac9dbc43d62fc20"
+    },
+    {
+      "name": "malformed/case-0769.dll",
+      "bytes": 2560,
+      "sha256": "6b6409be94d070bb5f48a61aae0bc06d99518febe01606f977b8ad778716e22c"
+    },
+    {
+      "name": "malformed/case-0770.dll",
+      "bytes": 1426,
+      "sha256": "85bc5a35fa016456ffb64a1eb247aa54aee94f54c973d6fe8b05c53703349881"
+    },
+    {
+      "name": "malformed/case-0771.dll",
+      "bytes": 2560,
+      "sha256": "4e10207f2d7567d54466b6c2c6e12e9a8509b42713e48bd604b3e527cbcbee4c"
+    },
+    {
+      "name": "malformed/case-0772.dll",
+      "bytes": 2560,
+      "sha256": "eb6769963c79e131670c2e26f564226a7453ec1f9a131e29367a1a275fc84fe6"
+    },
+    {
+      "name": "malformed/case-0773.dll",
+      "bytes": 2560,
+      "sha256": "893b941760118d33025c7a6289503f262e85c76da2812c276f299622484dd0f9"
+    },
+    {
+      "name": "malformed/case-0774.dll",
+      "bytes": 2560,
+      "sha256": "339694f0d454025352090af5908f79cd5f4e55dded7b3ed439213bdc260c1d7f"
+    },
+    {
+      "name": "malformed/case-0775.dll",
+      "bytes": 2278,
+      "sha256": "857e9a231f3b75767e44c61148546f4e74fa45be05fc5b03a48f09bcafcb16c5"
+    },
+    {
+      "name": "malformed/case-0776.dll",
+      "bytes": 2560,
+      "sha256": "1ddbfe81e4a7dcb0cccc70272c24db39f93a1f3aea90de13092236f9b69f9cd3"
+    },
+    {
+      "name": "malformed/case-0777.dll",
+      "bytes": 2560,
+      "sha256": "cbc738f9c61d9647e09a0414dcb24d2ea18a602d4186630d3fb6144cc83ae1ec"
+    },
+    {
+      "name": "malformed/case-0778.dll",
+      "bytes": 2560,
+      "sha256": "d4192e2b972ec48f032adb53cdf8cb96a78ffb010230e3a5c866bfcbdc117748"
+    },
+    {
+      "name": "malformed/case-0779.dll",
+      "bytes": 2560,
+      "sha256": "0ffb7e5a62685bfaafdab041f976f4ae148af6d60491fa5906987e458fdac192"
+    },
+    {
+      "name": "malformed/case-0780.dll",
+      "bytes": 1031,
+      "sha256": "e181557b16e3f599c0914e74c754f045094b4fd112436df6f181dca2655ea485"
+    },
+    {
+      "name": "malformed/case-0781.dll",
+      "bytes": 2560,
+      "sha256": "75bf57a83e89d61b6b143a9e419e387329e0960064a45e5695dcafd79b102e57"
+    },
+    {
+      "name": "malformed/case-0782.dll",
+      "bytes": 2560,
+      "sha256": "00225cfb5e60708e27978fadb183cc51e741367e37e0323ee321e413297686ea"
+    },
+    {
+      "name": "malformed/case-0783.dll",
+      "bytes": 2560,
+      "sha256": "c71aaf3ce3e2f6068096745acf606cff9295aab65c87db20bf91bc642c04f1cc"
+    },
+    {
+      "name": "malformed/case-0784.dll",
+      "bytes": 2560,
+      "sha256": "b7de985a58704e96b65def8da97d2d3630095e06cecd7ad51b8a7f182dd2ba8f"
+    },
+    {
+      "name": "malformed/case-0785.dll",
+      "bytes": 1899,
+      "sha256": "9a54e9ddfdc87acb3c95b821e7642bf306127024070dccf34d2fb6cc9c733877"
+    },
+    {
+      "name": "malformed/case-0786.dll",
+      "bytes": 2560,
+      "sha256": "478a698e409600c0e8c1a67d0e5fd465fcf2c26517a278f9f6a1146e6ade2d33"
+    },
+    {
+      "name": "malformed/case-0787.dll",
+      "bytes": 2560,
+      "sha256": "123970ee5b8fb506235fc4db359a91addaed129bb3a5f991ae7b1cac39e2e39e"
+    },
+    {
+      "name": "malformed/case-0788.dll",
+      "bytes": 2560,
+      "sha256": "447d04907205f7930d916e67c8ced821e6684d1ffe5662faf1fda0e52bdc930c"
+    },
+    {
+      "name": "malformed/case-0789.dll",
+      "bytes": 2560,
+      "sha256": "704bb7d8c8ebef2b21415736140efdc58b68f0ba66b0854504f08355ac62379b"
+    },
+    {
+      "name": "malformed/case-0790.dll",
+      "bytes": 1989,
+      "sha256": "ecb033c82e45c7b5b0ac80618ef2361a9e0dcdeec12424f9841620175ee05ec4"
+    },
+    {
+      "name": "malformed/case-0791.dll",
+      "bytes": 2560,
+      "sha256": "cc29a27b3ab6c8a9f27253bba063938e5657595e1da7ded10677a31eb4591e72"
+    },
+    {
+      "name": "malformed/case-0792.dll",
+      "bytes": 2560,
+      "sha256": "07918b9795c3a2d8854ca7ce993d2d771e2ce080ee858232acd542b8b7fa78cd"
+    },
+    {
+      "name": "malformed/case-0793.dll",
+      "bytes": 2560,
+      "sha256": "359e86d13b69e0c3de60ff09878ad6fbb601b762c562cb74e3f750125f103477"
+    },
+    {
+      "name": "malformed/case-0794.dll",
+      "bytes": 2560,
+      "sha256": "ecf8e028ef2fc16c34127ed4a37c86812517f8a3d178c8b9acf2d39731e2684d"
+    },
+    {
+      "name": "malformed/case-0795.dll",
+      "bytes": 1202,
+      "sha256": "8fdeccf12f8d513a1167c5a1a262b28fb4026c4b47aca9d425f6f84ff702c22c"
+    },
+    {
+      "name": "malformed/case-0796.dll",
+      "bytes": 2560,
+      "sha256": "f04553a4f6f3b9a5ab5b571464cdfed616e3ac9a214dca96300a320ec5daa546"
+    },
+    {
+      "name": "malformed/case-0797.dll",
+      "bytes": 2560,
+      "sha256": "e410d25ebc4ada116e15b663075c11027d83bcc2559511c28bc3a531dab5bdda"
+    },
+    {
+      "name": "malformed/case-0798.dll",
+      "bytes": 2560,
+      "sha256": "a517bd12105a3dcc261d2252e402509fecec971f74011c475402c2ad0584ee03"
+    },
+    {
+      "name": "malformed/case-0799.dll",
+      "bytes": 2560,
+      "sha256": "3372906fec03e85fdabbfb96e3be82d814a190bfa85b38340e90bbb241ec515b"
+    },
+    {
+      "name": "malformed/case-0800.dll",
+      "bytes": 1239,
+      "sha256": "c47e244c7a1d1425c4bd281faa00738f7e47987864ec45798a77b244ea1030b4"
+    },
+    {
+      "name": "malformed/case-0801.dll",
+      "bytes": 2560,
+      "sha256": "458bdcc8e5e5c112e3e237f8d450ce2c697309da4e388f3f3b523fd045907885"
+    },
+    {
+      "name": "malformed/case-0802.dll",
+      "bytes": 2560,
+      "sha256": "2891d4f4d84f3decdf3fd5d31c0e7dea4d9e0920bb357b7e5ee0fa3b42aff4e2"
+    },
+    {
+      "name": "malformed/case-0803.dll",
+      "bytes": 2560,
+      "sha256": "f3b7dcae065a8ff5afc1d1fc090113fcabca0ee5741de3816c0d033f0e72cbce"
+    },
+    {
+      "name": "malformed/case-0804.dll",
+      "bytes": 2560,
+      "sha256": "cd1c306e27d1b520fa72bfe8acfec2d00e0f426703977d978418434893d46e20"
+    },
+    {
+      "name": "malformed/case-0805.dll",
+      "bytes": 184,
+      "sha256": "c49e1d58f6e4acd857884e9478bce52631edb98c08c77c06d360c1319c713b2e"
+    },
+    {
+      "name": "malformed/case-0806.dll",
+      "bytes": 2560,
+      "sha256": "2e7418a65daaf158a837f2ff4dcd6cc7e2020b01fe2e54995370571a1d73c6aa"
+    },
+    {
+      "name": "malformed/case-0807.dll",
+      "bytes": 2560,
+      "sha256": "dacfac9f137ad51968396d24794c6ea9276607d1722ab6a2ca9a83578b9aeff3"
+    },
+    {
+      "name": "malformed/case-0808.dll",
+      "bytes": 2560,
+      "sha256": "0604b4765d5ee417bda6fd73807bd7d61c87371f8c78748fa6c6868934b81be5"
+    },
+    {
+      "name": "malformed/case-0809.dll",
+      "bytes": 2560,
+      "sha256": "83cbb58bddc55c22ea0c661429edf3f00632201f45d993f3042067a1077898fd"
+    },
+    {
+      "name": "malformed/case-0810.dll",
+      "bytes": 2140,
+      "sha256": "beec0fced68ae0d0e988680d2600ef36b90909bcdc31ad2626afd85490242ae8"
+    },
+    {
+      "name": "malformed/case-0811.dll",
+      "bytes": 2560,
+      "sha256": "ebac0a2b63e4d88b6ba8d50e366b57395bdb16c32068e4d5f350bc45c7610559"
+    },
+    {
+      "name": "malformed/case-0812.dll",
+      "bytes": 2560,
+      "sha256": "a2dced8873165b97593592697241c38def51674d85b15d9c4478d73b83c50ba9"
+    },
+    {
+      "name": "malformed/case-0813.dll",
+      "bytes": 2560,
+      "sha256": "32ccc3c70a67b172a2ce2751aa35edea6e69953a3b40fd8ac9a23d728092c4d1"
+    },
+    {
+      "name": "malformed/case-0814.dll",
+      "bytes": 2560,
+      "sha256": "6d09a1e9a9436cee26991fa3371f5e6574afc749021d2db08e144a665a49e16c"
+    },
+    {
+      "name": "malformed/case-0815.dll",
+      "bytes": 1900,
+      "sha256": "e5c10ce651d7688ddbd492b6bdd5812e65d3f000d8db50984f47bf0ca50b37d1"
+    },
+    {
+      "name": "malformed/case-0816.dll",
+      "bytes": 2560,
+      "sha256": "3a6855d75445bd10c1d5f0c3ea20d5a1d4754af0740b0e83b362e513d6518e7b"
+    },
+    {
+      "name": "malformed/case-0817.dll",
+      "bytes": 2560,
+      "sha256": "911c215b2faa79537b9fff5f4fda5703ef3816d279910d6f7476da993e257a5c"
+    },
+    {
+      "name": "malformed/case-0818.dll",
+      "bytes": 2560,
+      "sha256": "a917293b3bb1b9a7ffbbac2b81ee732e57438894ae6c7f6f71b1ae141f2f57c8"
+    },
+    {
+      "name": "malformed/case-0819.dll",
+      "bytes": 2560,
+      "sha256": "ebc82d7a7a463a69b6e80a0c74bd3abfa1f328444e98addbe7d4ef48ce5847ea"
+    },
+    {
+      "name": "malformed/case-0820.dll",
+      "bytes": 1288,
+      "sha256": "e9cedc66a83fec147d4b943a52c9012279b07d84d6b790b2479b209eb6306d29"
+    },
+    {
+      "name": "malformed/case-0821.dll",
+      "bytes": 2560,
+      "sha256": "a650ef27d06f4d7a8618b25e2a771b4bbfec47e4e6c25f9259adb18607d51ea2"
+    },
+    {
+      "name": "malformed/case-0822.dll",
+      "bytes": 2560,
+      "sha256": "e3abbbc0a1ae3758f919b756d96e575bdfb43aab1b5ac713c24c4d8be9d07fa2"
+    },
+    {
+      "name": "malformed/case-0823.dll",
+      "bytes": 2560,
+      "sha256": "bda523d121e20e2606c531b0c94388361b10539dd2bbcfadfbcc37eb19040ee6"
+    },
+    {
+      "name": "malformed/case-0824.dll",
+      "bytes": 2560,
+      "sha256": "6253e181474cdf9d5354ff348eb7eb00621a0a2aaf6abe5d99b36d76968fc5cf"
+    },
+    {
+      "name": "malformed/case-0825.dll",
+      "bytes": 2475,
+      "sha256": "46ad3a5b73278a4c55f8d4882e51b5042430db250adbbb7017d6728c8150e569"
+    },
+    {
+      "name": "malformed/case-0826.dll",
+      "bytes": 2560,
+      "sha256": "c31bb14a6c85de0571886557e056d13bbbfa5b1457c9c970a2e6d6319b0f3a39"
+    },
+    {
+      "name": "malformed/case-0827.dll",
+      "bytes": 2560,
+      "sha256": "776d321d2cbc4551059e559131a98aa272bd81a8f3c6b030dd3b0a2c08b6a3db"
+    },
+    {
+      "name": "malformed/case-0828.dll",
+      "bytes": 2560,
+      "sha256": "ba77693d0d962e095374a7da310e536c4fa0cfde5801782f5831eced307d3fcb"
+    },
+    {
+      "name": "malformed/case-0829.dll",
+      "bytes": 2560,
+      "sha256": "da943e37e3b29a78c4a2dd076aa5075eba45d94f45ed50bc97377c5e478e2203"
+    },
+    {
+      "name": "malformed/case-0830.dll",
+      "bytes": 582,
+      "sha256": "d17f63cb732795b90269ad11dc800a7e20b3e586806dd418b9e25941ae4d203b"
+    },
+    {
+      "name": "malformed/case-0831.dll",
+      "bytes": 2560,
+      "sha256": "a5952f8bac66f08ee4a257e147f07b5348a5a0d3ed02bdbbd58d0e3212819ebe"
+    },
+    {
+      "name": "malformed/case-0832.dll",
+      "bytes": 2560,
+      "sha256": "ef2b595b998bac823dcd0524aac3c0cc8067641b865008a5570cc74bd2347612"
+    },
+    {
+      "name": "malformed/case-0833.dll",
+      "bytes": 2560,
+      "sha256": "e09378158c9bd711d4ac02f45d11486df141000bbf7860e4f03c42be4e50ec4b"
+    },
+    {
+      "name": "malformed/case-0834.dll",
+      "bytes": 2560,
+      "sha256": "e3a49c413a68bbf919ad3b948175e64b58304f1c8ad5af5627c33faa7b29d122"
+    },
+    {
+      "name": "malformed/case-0835.dll",
+      "bytes": 1432,
+      "sha256": "295421f5ad795a5bf2ead16cea03e62afa8673e93c2305a367c3fbf5967aee5d"
+    },
+    {
+      "name": "malformed/case-0836.dll",
+      "bytes": 2560,
+      "sha256": "321ad9ab50620f4e2045b6de7c874094bc34ba36ae95dbb93b2096942d755ab8"
+    },
+    {
+      "name": "malformed/case-0837.dll",
+      "bytes": 2560,
+      "sha256": "d4ce06d2e32180f249b6112c7f4d8a6fc1f8f39d6cfa7203b6fda7771ec09647"
+    },
+    {
+      "name": "malformed/case-0838.dll",
+      "bytes": 2560,
+      "sha256": "4600021e122d183cde689daafdffb78c9ce48f550df24fce10ed97d7aeb37895"
+    },
+    {
+      "name": "malformed/case-0839.dll",
+      "bytes": 2560,
+      "sha256": "cdc291d4656b442f49501a540c5e064c9f38704ce6d42c187779c9fa551f81ec"
+    },
+    {
+      "name": "malformed/case-0840.dll",
+      "bytes": 2103,
+      "sha256": "3959325ebce94ba87642a6a1eef393ee8178c1f334e75ad09e25de5556d40691"
+    },
+    {
+      "name": "malformed/case-0841.dll",
+      "bytes": 2560,
+      "sha256": "e6f221131abe30ad5c644905f0598ff7cc3ba651293bcd7bf3da712a0166d8a9"
+    },
+    {
+      "name": "malformed/case-0842.dll",
+      "bytes": 2560,
+      "sha256": "edd5ab4c1ed6029ab0020661ad2b2824b1ab8bb48edde93b098553a75004459c"
+    },
+    {
+      "name": "malformed/case-0843.dll",
+      "bytes": 2560,
+      "sha256": "b8ea7882fef25a651a3ac637aef3c3b8a4b54f30dd08fa863391e434f289fafe"
+    },
+    {
+      "name": "malformed/case-0844.dll",
+      "bytes": 2560,
+      "sha256": "947d34ce10741ad9d514ebc09fdbfeab57464c9bda6e2118861695ca725858bb"
+    },
+    {
+      "name": "malformed/case-0845.dll",
+      "bytes": 571,
+      "sha256": "20e03b318a8775a52162f3142a608abfb24c19b3bcd281d822686ed87294c756"
+    },
+    {
+      "name": "malformed/case-0846.dll",
+      "bytes": 2560,
+      "sha256": "1de37778c6fa106af440b01cbe89f4dadf702b6b0c54ff529586759c09b8c8f4"
+    },
+    {
+      "name": "malformed/case-0847.dll",
+      "bytes": 2560,
+      "sha256": "7fad495d4a270ed41f2fc190374d7f60535d16d81b18d40327344afdfcd45cb9"
+    },
+    {
+      "name": "malformed/case-0848.dll",
+      "bytes": 2560,
+      "sha256": "6c2238f3b899af756228b9db7560afb91db2f7834665c40ee08011432d1f3dce"
+    },
+    {
+      "name": "malformed/case-0849.dll",
+      "bytes": 2560,
+      "sha256": "f78534642f5cb95558c96cd304a764495557365b71bf522814c4a338e2103bd6"
+    },
+    {
+      "name": "malformed/case-0850.dll",
+      "bytes": 1814,
+      "sha256": "072545e268ec810ada711bef047e012a4eb59b8da6a707cdd0df8f09fe2093b4"
+    },
+    {
+      "name": "malformed/case-0851.dll",
+      "bytes": 2560,
+      "sha256": "f8005df5dc0f04bd545fa45eb0cce9d39592d6e373bb37cf8ae91de7de7cfd12"
+    },
+    {
+      "name": "malformed/case-0852.dll",
+      "bytes": 2560,
+      "sha256": "6ae2e58edb725e3a8256cd61134eaf721a76dfc4f3cd597fe3fca767d6a4803d"
+    },
+    {
+      "name": "malformed/case-0853.dll",
+      "bytes": 2560,
+      "sha256": "84ccc8a6c062901da9a29d124b32d78a65f57276594625a663535344cfedf029"
+    },
+    {
+      "name": "malformed/case-0854.dll",
+      "bytes": 2560,
+      "sha256": "ba50178f136894f832c3edebc4f3ea5b7a3a9063e3556fef28ba155710d0c6cb"
+    },
+    {
+      "name": "malformed/case-0855.dll",
+      "bytes": 614,
+      "sha256": "cd58f26624c2b5257bc0d956b53b26938116d617cea8b88caa19e3b7359b744d"
+    },
+    {
+      "name": "malformed/case-0856.dll",
+      "bytes": 2560,
+      "sha256": "e1b1c41059d918875b4a1513bcd0250f7c6eb5eda52c2ea7a7502ad7d7ea9bb3"
+    },
+    {
+      "name": "malformed/case-0857.dll",
+      "bytes": 2560,
+      "sha256": "80bbf7b19baf8c2b2e2cd0d273c4e233c01327df6081ec5c9320c777047a73c0"
+    },
+    {
+      "name": "malformed/case-0858.dll",
+      "bytes": 2560,
+      "sha256": "98f0d6177896555e6caf837c2077289f4dbab1099334c6bfd30dd4666a3ddcc8"
+    },
+    {
+      "name": "malformed/case-0859.dll",
+      "bytes": 2560,
+      "sha256": "041d9f7f72fdeac913a73cc8bca2f408f7ed01deb7941cfe0ff2cfb66b0f9951"
+    },
+    {
+      "name": "malformed/case-0860.dll",
+      "bytes": 276,
+      "sha256": "0b49ee5d26d52596bc5b1a36a1555132a94ae1e763c856cc2ef6795f5da401f2"
+    },
+    {
+      "name": "malformed/case-0861.dll",
+      "bytes": 2560,
+      "sha256": "f0df0ac483bc95c6178b0da0df6c100b255b1ee54ac93edb2d9b91dae6a6e30c"
+    },
+    {
+      "name": "malformed/case-0862.dll",
+      "bytes": 2560,
+      "sha256": "856a94711012a011d200ac96b32c515425ba4ce947798603c54590793fa31c63"
+    },
+    {
+      "name": "malformed/case-0863.dll",
+      "bytes": 2560,
+      "sha256": "fd660683f2da5ee18873b40167f967af8a3805a1f927672bac10bf66e576053a"
+    },
+    {
+      "name": "malformed/case-0864.dll",
+      "bytes": 2560,
+      "sha256": "53a3cd98f1d72a14c08b6b87346800c7b11880358c8440b4828f887a8038d908"
+    },
+    {
+      "name": "malformed/case-0865.dll",
+      "bytes": 365,
+      "sha256": "084cbf416c27d5821a5e1e25ded1233e151692bdeaed614ae25b3b09ef90cb6d"
+    },
+    {
+      "name": "malformed/case-0866.dll",
+      "bytes": 2560,
+      "sha256": "3aa6495b5d7b0731d2fdd896338dfdb755ff587325a22c4fa3cf92ad8e3f4bf4"
+    },
+    {
+      "name": "malformed/case-0867.dll",
+      "bytes": 2560,
+      "sha256": "4c36d977ab0b8a521860ffc4ffc5e337ef725892ba85bc3f9ce055022b7a3186"
+    },
+    {
+      "name": "malformed/case-0868.dll",
+      "bytes": 2560,
+      "sha256": "3d6cb5be253c9b5ddbae1c20dc33ba4372a5dbf38aff91f8e406f45d611fb457"
+    },
+    {
+      "name": "malformed/case-0869.dll",
+      "bytes": 2560,
+      "sha256": "0308fbbceab5989339f7b3c988a91fb71ab8883911aec160700b490ae8c4d65b"
+    },
+    {
+      "name": "malformed/case-0870.dll",
+      "bytes": 1216,
+      "sha256": "1217866420df5afe94a0fa670201baecea876b7a22e3b2f371a33dc8e02989bc"
+    },
+    {
+      "name": "malformed/case-0871.dll",
+      "bytes": 2560,
+      "sha256": "fad3469143e25be0f2e900fdf677f0f3fda9f3d2f584860174994521712edc55"
+    },
+    {
+      "name": "malformed/case-0872.dll",
+      "bytes": 2560,
+      "sha256": "a565c2f1f3f0e6da34cf91112fef8e53bfb84007c7acbda5b1a3c303613f34b1"
+    },
+    {
+      "name": "malformed/case-0873.dll",
+      "bytes": 2560,
+      "sha256": "00c91b114a6f05bf68ee6d74d2260590bcce06eb8d76e11a1e65f4b19499b5fe"
+    },
+    {
+      "name": "malformed/case-0874.dll",
+      "bytes": 2560,
+      "sha256": "d1caa1b3ec8cf2e34eb9f92667a75ac4fac8050bb52eb602b454e414432fb97e"
+    },
+    {
+      "name": "malformed/case-0875.dll",
+      "bytes": 1158,
+      "sha256": "388e2722fe418d0b76a3143b85f696a01522a4d08e93e517ba64e9948aadb4ec"
+    },
+    {
+      "name": "malformed/case-0876.dll",
+      "bytes": 2560,
+      "sha256": "1b0599e7935eaeb84abdb1e6e5e934eaad3830364b3aeed12924d7d91748f34e"
+    },
+    {
+      "name": "malformed/case-0877.dll",
+      "bytes": 2560,
+      "sha256": "f32f77aab9482efb534b95493bcc03bd016b2c6d1c2b5c1631314aaa7132ae0f"
+    },
+    {
+      "name": "malformed/case-0878.dll",
+      "bytes": 2560,
+      "sha256": "ec7775dea0903f28c452f6d7e8b10c58dbad47efc7da4c8c80c8e1ada5eb0ce2"
+    },
+    {
+      "name": "malformed/case-0879.dll",
+      "bytes": 2560,
+      "sha256": "e04ba2e6bdbf2c20ae9da7586aced08a4692cafea2c89fc6083c53f501c599a5"
+    },
+    {
+      "name": "malformed/case-0880.dll",
+      "bytes": 1188,
+      "sha256": "00c8f53d93bdadd29d6d0212358c22be8740c6b5036a1d078c45f54cae91d0fc"
+    },
+    {
+      "name": "malformed/case-0881.dll",
+      "bytes": 2560,
+      "sha256": "cf67b196bbd818b1ad9b8231755b30953fb6a847935cdd265f3edf84812628b1"
+    },
+    {
+      "name": "malformed/case-0882.dll",
+      "bytes": 2560,
+      "sha256": "1e6c6e55a66f06026c295e6fe5855f6a5d4ce96eaf36da029854db4d2a891340"
+    },
+    {
+      "name": "malformed/case-0883.dll",
+      "bytes": 2560,
+      "sha256": "7ae7e53abde81704274afd08e8b5fe125a43ac5288a422b6ace37492dcbc223e"
+    },
+    {
+      "name": "malformed/case-0884.dll",
+      "bytes": 2560,
+      "sha256": "791a59f03e1b727dee2db74980110e9cfd12ab437263f6246ef000901cb3f72f"
+    },
+    {
+      "name": "malformed/case-0885.dll",
+      "bytes": 626,
+      "sha256": "16262cc904222e53fc36dbc74dc656e19a6e86670f54ca1d875aa132dd42222f"
+    },
+    {
+      "name": "malformed/case-0886.dll",
+      "bytes": 2560,
+      "sha256": "b427aa2d3f5ff57b20f387bd9e1de8d52d7aed0088acd9cc56790bcec21019c2"
+    },
+    {
+      "name": "malformed/case-0887.dll",
+      "bytes": 2560,
+      "sha256": "813c24bae84397f62895b0afe84a8c1aaabec99a76182ba6fc6f7c6d9819bdcd"
+    },
+    {
+      "name": "malformed/case-0888.dll",
+      "bytes": 2560,
+      "sha256": "9114eb430e8719acdb28743dbe4b8a3778f9dcd356423046ee87d837251f499d"
+    },
+    {
+      "name": "malformed/case-0889.dll",
+      "bytes": 2560,
+      "sha256": "893f718bd777146c9b052159c2f69edab6684784d9ba8f87702114083d908768"
+    },
+    {
+      "name": "malformed/case-0890.dll",
+      "bytes": 851,
+      "sha256": "c3aa7197159dcec6bd10b271ee9878a08ee59baf4a6dd70a070e13bf7ab548bc"
+    },
+    {
+      "name": "malformed/case-0891.dll",
+      "bytes": 2560,
+      "sha256": "0230e84db14eb5155d926ea7819bd08fb652a6bc3369adb5ebdb4b848be5e0fe"
+    },
+    {
+      "name": "malformed/case-0892.dll",
+      "bytes": 2560,
+      "sha256": "a6f481214e2cdf18699e179d34805bfc2ecead30290eb73a5b5602a661f688b6"
+    },
+    {
+      "name": "malformed/case-0893.dll",
+      "bytes": 2560,
+      "sha256": "3545e07d0d172532fe195c6e12889e6ca1ce621f5f350ac47b7cbd4a25e67c01"
+    },
+    {
+      "name": "malformed/case-0894.dll",
+      "bytes": 2560,
+      "sha256": "fa5fcf065ed5f2498e2c6042478754b1179c78982296a65a8b45998745c3a92a"
+    },
+    {
+      "name": "malformed/case-0895.dll",
+      "bytes": 2352,
+      "sha256": "643c17c809294c7ce571f3c604986dc5b4212e74712dbec6d6c71bb51585563a"
+    },
+    {
+      "name": "malformed/case-0896.dll",
+      "bytes": 2560,
+      "sha256": "52921215e5f1e5ca08fcf8d6d0c9fe0b9511b30f39d2274df7acfc2aa973666f"
+    },
+    {
+      "name": "malformed/case-0897.dll",
+      "bytes": 2560,
+      "sha256": "75fbbba163003ac431d97c7264afa08070d2460a36e84d9cda9a3fab81cde502"
+    },
+    {
+      "name": "malformed/case-0898.dll",
+      "bytes": 2560,
+      "sha256": "416d3e42e687f18d844faa8739cef8b2b874761f18ca37374e49cdfff8422179"
+    },
+    {
+      "name": "malformed/case-0899.dll",
+      "bytes": 2560,
+      "sha256": "3655a697a46c90a36f9290147fba1e26e32e70f549216cba1362eb262a676240"
+    },
+    {
+      "name": "malformed/case-0900.dll",
+      "bytes": 249,
+      "sha256": "16faab1bb0f249456755a7f1a48b6ba5bdeba289e0bb9a5b8511d860df6355b0"
+    },
+    {
+      "name": "malformed/case-0901.dll",
+      "bytes": 2560,
+      "sha256": "facaae94f6b291357b4fa43e86ba7333160095d5e653a4be3534ca0f9211420c"
+    },
+    {
+      "name": "malformed/case-0902.dll",
+      "bytes": 2560,
+      "sha256": "7c30da6f24886c764192e661de6f812bc5be20d1742992d30d2fe5b78ebfc0fe"
+    },
+    {
+      "name": "malformed/case-0903.dll",
+      "bytes": 2560,
+      "sha256": "b40b9a2ecd43d5707e518d9bfb416d2b4928a8a2f1c322e1415313faf888e7ab"
+    },
+    {
+      "name": "malformed/case-0904.dll",
+      "bytes": 2560,
+      "sha256": "897afbf5c59d0ef35b1873e06d5e609d6916e4d54358ecb3f146f7d23ed542d1"
+    },
+    {
+      "name": "malformed/case-0905.dll",
+      "bytes": 1098,
+      "sha256": "84eb13d2ca633540287d0c8795308369413b243b0df4477bcddabf32bb62b5f1"
+    },
+    {
+      "name": "malformed/case-0906.dll",
+      "bytes": 2560,
+      "sha256": "ae8476a71a9fa7129737381882cf1000ccb3f63a71ecff2526a507f492a26470"
+    },
+    {
+      "name": "malformed/case-0907.dll",
+      "bytes": 2560,
+      "sha256": "c8fbd07e1aade7cfad6efc461fd4fc1e6ecf0d2858e7df6c78a5443065d1f5f4"
+    },
+    {
+      "name": "malformed/case-0908.dll",
+      "bytes": 2560,
+      "sha256": "58cfc444526b440e97d87887f9ba7814fd28ab09886fab3b061ef42836f322d1"
+    },
+    {
+      "name": "malformed/case-0909.dll",
+      "bytes": 2560,
+      "sha256": "5a1359d615e21dab3ba1d6cc1651e71b06a5821af1d04d1b5a97c7bbe98f1a10"
+    },
+    {
+      "name": "malformed/case-0910.dll",
+      "bytes": 397,
+      "sha256": "e1f0f4ab1ccd859cce198cf6796fe9ed36de688b189ab7f7ccce3fc9637196ff"
+    },
+    {
+      "name": "malformed/case-0911.dll",
+      "bytes": 2560,
+      "sha256": "c62bfdb112233b871f2cfd2f46bcd8fd0fd016af450acce11a8673a80e16a53d"
+    },
+    {
+      "name": "malformed/case-0912.dll",
+      "bytes": 2560,
+      "sha256": "cf75b97e4f6ab1f827802242a35a0515334baf2f6bcc80f3d4419d7c1f48535a"
+    },
+    {
+      "name": "malformed/case-0913.dll",
+      "bytes": 2560,
+      "sha256": "dfa0897a9c525eb43a947489f01e96757018579532cabdc5243414eaa51c8f6e"
+    },
+    {
+      "name": "malformed/case-0914.dll",
+      "bytes": 2560,
+      "sha256": "9c9879d0f27255a1865da57f18dcc7cf7710f495bf2723c9a155ebbea819d2e4"
+    },
+    {
+      "name": "malformed/case-0915.dll",
+      "bytes": 310,
+      "sha256": "f124d25234d7aa31e6603714c8e0ce437c7023ea6284c688001b0d3a6a219577"
+    },
+    {
+      "name": "malformed/case-0916.dll",
+      "bytes": 2560,
+      "sha256": "c8c4fbb5166dceb7790df0f052514489c648bc9cba3be24437630b5cef19834b"
+    },
+    {
+      "name": "malformed/case-0917.dll",
+      "bytes": 2560,
+      "sha256": "86d46b183054233b68e9c5aa96a46d20aa00224e27be71c6b8778e9d1237d90c"
+    },
+    {
+      "name": "malformed/case-0918.dll",
+      "bytes": 2560,
+      "sha256": "a3e9171ca6bc1cdd653f692aac9be3c2f5b4a01f85d586ac757f228ef149d8a2"
+    },
+    {
+      "name": "malformed/case-0919.dll",
+      "bytes": 2560,
+      "sha256": "f707c6fe0e8ba97b1a16f34c856b22c159d0c97868ee5dd7fae6aa54eb134ea6"
+    },
+    {
+      "name": "malformed/case-0920.dll",
+      "bytes": 1709,
+      "sha256": "d895c9a119939eaaa3399c6250cf9a935a2ac91d8426fa44f3d0e2ec26390018"
+    },
+    {
+      "name": "malformed/case-0921.dll",
+      "bytes": 2560,
+      "sha256": "abcb233d86cf3c99d512d458fa2d5c7f60960f5702bee9ed5c602e3744e574f7"
+    },
+    {
+      "name": "malformed/case-0922.dll",
+      "bytes": 2560,
+      "sha256": "86a066ec854de541e084e96eda0b590b76ebb5bab9b0c0710d25b1f26f8f07ac"
+    },
+    {
+      "name": "malformed/case-0923.dll",
+      "bytes": 2560,
+      "sha256": "705254f64712b5b3e15fc61439aceb4d92b117a302bf65c0b9c30a2bbb8cad13"
+    },
+    {
+      "name": "malformed/case-0924.dll",
+      "bytes": 2560,
+      "sha256": "4a21c23ecc0845bf2252980a557ffac985e48b021303507db1a05d792516b835"
+    },
+    {
+      "name": "malformed/case-0925.dll",
+      "bytes": 2535,
+      "sha256": "e776af54a539609d1ee103db9c8fab362d9299602817d3a449b2207e24f14ca1"
+    },
+    {
+      "name": "malformed/case-0926.dll",
+      "bytes": 2560,
+      "sha256": "fe29224018d9da6ca8b50e0054d4084e98bcdb35787b58ade4432048bc4b2d1b"
+    },
+    {
+      "name": "malformed/case-0927.dll",
+      "bytes": 2560,
+      "sha256": "752f0ea849f94ca1cd6442be22652d1c89fc0f85d71bdbabcd5182b99232c9e2"
+    },
+    {
+      "name": "malformed/case-0928.dll",
+      "bytes": 2560,
+      "sha256": "9867f864d21c64e29aef3560bdede0ca86d6521600dd50abe22e144e21b80bb4"
+    },
+    {
+      "name": "malformed/case-0929.dll",
+      "bytes": 2560,
+      "sha256": "1de24fc223dc63a4e6a74c91dce59f0a8d50336188d05ba37808141eb5522aba"
+    },
+    {
+      "name": "malformed/case-0930.dll",
+      "bytes": 2090,
+      "sha256": "140e30914ac8f9563a67d577532edcd5eabf5ad94469c6c17dbfbc29bb6b6c51"
+    },
+    {
+      "name": "malformed/case-0931.dll",
+      "bytes": 2560,
+      "sha256": "1b8532fc7616241e16447f047cdeba715f4c41f3ccbbb5f8ad4f041d642e33de"
+    },
+    {
+      "name": "malformed/case-0932.dll",
+      "bytes": 2560,
+      "sha256": "25dd60542b47eb975b31d4fdda6f812ae9e722652fabc3e60c0eb9ba2c0bbfe0"
+    },
+    {
+      "name": "malformed/case-0933.dll",
+      "bytes": 2560,
+      "sha256": "fe08a056ecf6ada908dd8ca01ea0f4cf2c084fadffaa944f4408c072a5363339"
+    },
+    {
+      "name": "malformed/case-0934.dll",
+      "bytes": 2560,
+      "sha256": "1ba4290bc499fc6877478979c9f1c050d7440e8f4bbc02432dfae468feb9b1ca"
+    },
+    {
+      "name": "malformed/case-0935.dll",
+      "bytes": 42,
+      "sha256": "c2c138ee2120db032e39003276be1aa757895a47a2e44ce57fccdf6388ce3d34"
+    },
+    {
+      "name": "malformed/case-0936.dll",
+      "bytes": 2560,
+      "sha256": "6344c38bd6160890856fc95b5111b1ab97bf7a2170686bfdf4d9d5bff697c05f"
+    },
+    {
+      "name": "malformed/case-0937.dll",
+      "bytes": 2560,
+      "sha256": "f4b4fd84cf7805deef5bdcecc9087c4da35f9382d9b96ee137643f9134b418e3"
+    },
+    {
+      "name": "malformed/case-0938.dll",
+      "bytes": 2560,
+      "sha256": "3328bede2802f9e9765a73f8ffd48084af04ca2782cd11de3ac39554b5e8e41d"
+    },
+    {
+      "name": "malformed/case-0939.dll",
+      "bytes": 2560,
+      "sha256": "f843760cf80138e7709b2c3e9b09316123413a983f590b4860f2011ae6fa0f84"
+    },
+    {
+      "name": "malformed/case-0940.dll",
+      "bytes": 2309,
+      "sha256": "5405b9f02da21fef9c4bf44476e339a8bde72989535f96b052460f3106d7372e"
+    },
+    {
+      "name": "malformed/case-0941.dll",
+      "bytes": 2560,
+      "sha256": "d3f20d10167c721751c43967c328dccc09dff1ab152b31935e6c3a7049698a8e"
+    },
+    {
+      "name": "malformed/case-0942.dll",
+      "bytes": 2560,
+      "sha256": "6da58ca16ad9c78a1ad7ea471bc6d81bed3739cb9b78758b03808b65a8854003"
+    },
+    {
+      "name": "malformed/case-0943.dll",
+      "bytes": 2560,
+      "sha256": "0ff0f74426358fdd63775547a9744cd84b3a47489c22e0e8f2331edb145d0544"
+    },
+    {
+      "name": "malformed/case-0944.dll",
+      "bytes": 2560,
+      "sha256": "d4881fed89961a8c9ccc6087849c3264d90de0ccc70fabad5e6ce64658b23a5a"
+    },
+    {
+      "name": "malformed/case-0945.dll",
+      "bytes": 2365,
+      "sha256": "2f17316485c5e59669235762533c7a45fc3a9cc11f8e41b37b5bd384f9ab9cf8"
+    },
+    {
+      "name": "malformed/case-0946.dll",
+      "bytes": 2560,
+      "sha256": "ef30d3982440ff03a2d67bd8d7c01ef8f1c08516f705499c898b792b6c836fd3"
+    },
+    {
+      "name": "malformed/case-0947.dll",
+      "bytes": 2560,
+      "sha256": "67249546d28fa57eb4e3d347f6dc7101a6ab2b3d631cbff0ab27af72aaaf3d51"
+    },
+    {
+      "name": "malformed/case-0948.dll",
+      "bytes": 2560,
+      "sha256": "00739762f5d1053546ae4e0be0056152e577011921db021f00650735b4e2d564"
+    },
+    {
+      "name": "malformed/case-0949.dll",
+      "bytes": 2560,
+      "sha256": "5b43a4653554a861c7e40325ff33beab80b8747309bdd3cee84b78a7d78a926d"
+    },
+    {
+      "name": "malformed/case-0950.dll",
+      "bytes": 1594,
+      "sha256": "04554b834a0cbb0755289b134c4bacc4a80b49903c3006b0b40f64d7df403b32"
+    },
+    {
+      "name": "malformed/case-0951.dll",
+      "bytes": 2560,
+      "sha256": "1956e933a210fefa55f1ff54e4d37921ec1011bc6d6e6167047e19d03f0eebc7"
+    },
+    {
+      "name": "malformed/case-0952.dll",
+      "bytes": 2560,
+      "sha256": "7a17e785ebc3eca5a10373b02b68a65991a2bb17cbf0078f63f3a5b7da3c5383"
+    },
+    {
+      "name": "malformed/case-0953.dll",
+      "bytes": 2560,
+      "sha256": "d62518413014a5b1c8eeff69273b7251032ed6c04508bfebc88ca33feab5159c"
+    },
+    {
+      "name": "malformed/case-0954.dll",
+      "bytes": 2560,
+      "sha256": "96b0b907bc4cca58da8f0d3df3e7fc26087a83a3e7aec4131daf6335cb2cd571"
+    },
+    {
+      "name": "malformed/case-0955.dll",
+      "bytes": 372,
+      "sha256": "0f025ffc7bd57e15dcf6ac4c7598b7040b65276f14ab40cf0e883e7bf31c3746"
+    },
+    {
+      "name": "malformed/case-0956.dll",
+      "bytes": 2560,
+      "sha256": "46260009392013b8eaad32bba547ec1acb1600b2035692dd764a5d9500b52ff5"
+    },
+    {
+      "name": "malformed/case-0957.dll",
+      "bytes": 2560,
+      "sha256": "31cc7e2dafb829eb63cd5616b5450540b5d2829b3bb10834c57c8f792c0d0dea"
+    },
+    {
+      "name": "malformed/case-0958.dll",
+      "bytes": 2560,
+      "sha256": "0b3dce24eada16e4430cb3fff9bcca6968db585db4413024d58bce9373f95f34"
+    },
+    {
+      "name": "malformed/case-0959.dll",
+      "bytes": 2560,
+      "sha256": "56b7c755002dc969e89714ad1284ea239433e0aff49cb2b25670ad4954f93eee"
+    },
+    {
+      "name": "malformed/case-0960.dll",
+      "bytes": 73,
+      "sha256": "8e7c10f26e7063a9116205361e802d0dbacf6a23e797b09d09017c370d002b71"
+    },
+    {
+      "name": "malformed/case-0961.dll",
+      "bytes": 2560,
+      "sha256": "d61bc55764ae2bedd2027a433dbf55b67103c035721eda8867100e29ca0dad1f"
+    },
+    {
+      "name": "malformed/case-0962.dll",
+      "bytes": 2560,
+      "sha256": "0c28731a0bd52cb8bf1b1a9698ea4af500f2ca1db52662ec12b235945e693a0d"
+    },
+    {
+      "name": "malformed/case-0963.dll",
+      "bytes": 2560,
+      "sha256": "dc64e12b831c7f488aa011093a828555285adb46208adaf4d81521f4baa8b814"
+    },
+    {
+      "name": "malformed/case-0964.dll",
+      "bytes": 2560,
+      "sha256": "a4f298c3ec0ba9b8c76bbe553e1ec994d23e0314c8d60c9f6637318105423e1b"
+    },
+    {
+      "name": "malformed/case-0965.dll",
+      "bytes": 1210,
+      "sha256": "b662e8d9c9a6089add916e7e5e19c3c690dfd813181c11eea4dcc6fea4ec85b5"
+    },
+    {
+      "name": "malformed/case-0966.dll",
+      "bytes": 2560,
+      "sha256": "bd6edba9e9e0915b4bd0fd783a24ff6de7bd8a493b91e09a22a10a8ae18220b0"
+    },
+    {
+      "name": "malformed/case-0967.dll",
+      "bytes": 2560,
+      "sha256": "0dad1f89bf2d6ae2e52c82c56de0db33c0742ff0633da12f8d667b5061df3c1d"
+    },
+    {
+      "name": "malformed/case-0968.dll",
+      "bytes": 2560,
+      "sha256": "b180c6e950af3b072e76c650ab7c9131d2351377c134a2d0d05b0700771d9511"
+    },
+    {
+      "name": "malformed/case-0969.dll",
+      "bytes": 2560,
+      "sha256": "262d7cf55af6d273da780155b7ec78cfe365646ba092082104dfe46b07b5f37f"
+    },
+    {
+      "name": "malformed/case-0970.dll",
+      "bytes": 758,
+      "sha256": "52c29314871f620285e11921d61892c9360aadc2a23162b5da97ad25a692f1d6"
+    },
+    {
+      "name": "malformed/case-0971.dll",
+      "bytes": 2560,
+      "sha256": "d58d250993d1bc133b280e00d16387de3474176a7311a364574c28b3b38bcc10"
+    },
+    {
+      "name": "malformed/case-0972.dll",
+      "bytes": 2560,
+      "sha256": "19e0f3e02a0b5716d35f1935d956d3b75a734cccc22111c0845961bee5c8b565"
+    },
+    {
+      "name": "malformed/case-0973.dll",
+      "bytes": 2560,
+      "sha256": "357f7bfbc216e944ccea5aa478bd1d8aacf4c1aff461c079523e1e2d68f22ebc"
+    },
+    {
+      "name": "malformed/case-0974.dll",
+      "bytes": 2560,
+      "sha256": "7ed72f5c79e28f3c8aff269c02801fc79db792b600e17da2984c7b32526ead4b"
+    },
+    {
+      "name": "malformed/case-0975.dll",
+      "bytes": 1796,
+      "sha256": "ed784fd5a84a991ad79c76e075283954d5477cdff13eae1ba7630d9facf1ff7d"
+    },
+    {
+      "name": "malformed/case-0976.dll",
+      "bytes": 2560,
+      "sha256": "ca1a5aed6b86b65a618db4e05fa6de7affd24725ff7ed5233178d47323361b74"
+    },
+    {
+      "name": "malformed/case-0977.dll",
+      "bytes": 2560,
+      "sha256": "8b303e366582558a1e035eef4168b753d0fbd2e5540dc7814e1f85ec0c59e346"
+    },
+    {
+      "name": "malformed/case-0978.dll",
+      "bytes": 2560,
+      "sha256": "a3eb8157b417473d5e7eda72a1571710d856baf3cece33132fd32e9cd16c7208"
+    },
+    {
+      "name": "malformed/case-0979.dll",
+      "bytes": 2560,
+      "sha256": "b32a72c94a6f124d7e021d3bbbd0633b632486129e4bfa0415471d4b4e3c6231"
+    },
+    {
+      "name": "malformed/case-0980.dll",
+      "bytes": 2255,
+      "sha256": "ae58dbc625da1ba418a824f0a4048f076230677b9d7ffc51a3f015d40b6007b1"
+    },
+    {
+      "name": "malformed/case-0981.dll",
+      "bytes": 2560,
+      "sha256": "e51218c36ccbec7e43dd6ec1086d7e9ea955f438b80368fd6985662d40339207"
+    },
+    {
+      "name": "malformed/case-0982.dll",
+      "bytes": 2560,
+      "sha256": "bb4e255ee6294b91e1e1fa7356a707c403bd9ede92a33adea565f2bfcb3af323"
+    },
+    {
+      "name": "malformed/case-0983.dll",
+      "bytes": 2560,
+      "sha256": "7aa8d459352d0d06bdf1be3c44127aeef136acc2db6e307b1e06f52ba502af85"
+    },
+    {
+      "name": "malformed/case-0984.dll",
+      "bytes": 2560,
+      "sha256": "eddf1c3dafb5d0daa4c43c493e6cdbc92ccaea08c479696a6a5dfe8bbb5c0597"
+    },
+    {
+      "name": "malformed/case-0985.dll",
+      "bytes": 911,
+      "sha256": "2a59e3cb2a21820a1256138a284499b5855a567a808e17d648d47a5135399f3a"
+    },
+    {
+      "name": "malformed/case-0986.dll",
+      "bytes": 2560,
+      "sha256": "8c0d79d01b5617ebdfd355712b11996b53637eacc0950008f93778b9e09f7a9c"
+    },
+    {
+      "name": "malformed/case-0987.dll",
+      "bytes": 2560,
+      "sha256": "08dcb8aa6d6fbc1122a84a03cbf9106530fbf5b8b264b1292cff7ecab57dae26"
+    },
+    {
+      "name": "malformed/case-0988.dll",
+      "bytes": 2560,
+      "sha256": "0197a8d17b6d81c08f5b8a248899735baeb00c268d3e7277a10f4df33102ad26"
+    },
+    {
+      "name": "malformed/case-0989.dll",
+      "bytes": 2560,
+      "sha256": "4fe735cb92236892aa9311449abb6893dba0d76190871063ef78e4793ae11a7f"
+    },
+    {
+      "name": "malformed/case-0990.dll",
+      "bytes": 2425,
+      "sha256": "b91c406855b26a77cce8f766de09fe5e0667d6502a8235566c88e9f8b6c4610e"
+    },
+    {
+      "name": "malformed/case-0991.dll",
+      "bytes": 2560,
+      "sha256": "a27b3ed2484163cd40aca1970e62302a0fcfd255d53a0f60e7d2024ed3672d21"
+    },
+    {
+      "name": "malformed/case-0992.dll",
+      "bytes": 2560,
+      "sha256": "99aea700c958f632ea24748df40c5d3bbf48b4a837cfc0884d34bea0398c903c"
+    },
+    {
+      "name": "malformed/case-0993.dll",
+      "bytes": 2560,
+      "sha256": "3fa559c01bbedb7f925839277bc7919c5805068d4589f250cdc4c8c64bfa97e0"
+    },
+    {
+      "name": "malformed/case-0994.dll",
+      "bytes": 2560,
+      "sha256": "c54b4a0a4090fba6abbab58540133e3a62927f82cbc7f2b4bd2e69555889bbb0"
+    },
+    {
+      "name": "malformed/case-0995.dll",
+      "bytes": 170,
+      "sha256": "383ca314b15518c836336a25b42a5f3da99793c7a8baeb88838a604a9772289c"
+    },
+    {
+      "name": "malformed/case-0996.dll",
+      "bytes": 2560,
+      "sha256": "598f5575ae8d9f48e53925a257195944c7bb156c0628d6a05a61afb0a0322957"
+    },
+    {
+      "name": "malformed/case-0997.dll",
+      "bytes": 2560,
+      "sha256": "a36ca7d3df653b8033680a60206381a40681c9ca6ef417c690e0def486e58fd1"
+    },
+    {
+      "name": "malformed/case-0998.dll",
+      "bytes": 2560,
+      "sha256": "769777a8f57155d2f1e087530fdf09b00fdfd5fb5d69817680a97cd1976d217e"
+    },
+    {
+      "name": "malformed/case-0999.dll",
+      "bytes": 2560,
+      "sha256": "4527c1e11ffd0e323806bdac2b046e1759418d50e5413c3eba20be4a3ff504d1"
+    },
+    {
+      "name": "malformed/case-1000.dll",
+      "bytes": 356,
+      "sha256": "164d1d73f2c74dfb25dbd1ca10b63e1a255e6a5ccf51d9f2c1e5fae08de47352"
+    },
+    {
+      "name": "malformed/case-1001.dll",
+      "bytes": 2560,
+      "sha256": "277de039074ebc99561206dd8c8571e37985e37e65ca01d0e68f1dd9a63bb7b9"
+    },
+    {
+      "name": "malformed/case-1002.dll",
+      "bytes": 2560,
+      "sha256": "781d1381813be83b8968e486d41f516832c7818f8e92cf9af2fddf845ba935b0"
+    },
+    {
+      "name": "malformed/case-1003.dll",
+      "bytes": 2560,
+      "sha256": "c4fedf4f4b37c41b0eafa4dc1e1ec75fa42ce5d870887cd180c6aad9bc4b791b"
+    },
+    {
+      "name": "malformed/case-1004.dll",
+      "bytes": 2560,
+      "sha256": "b2ba1ed20d2c6d82d2223de8118f3b4a4f5239c69ef24ff3e18f0196c5737a17"
+    },
+    {
+      "name": "malformed/case-1005.dll",
+      "bytes": 655,
+      "sha256": "ee44270707ff7a2c031d101b3d075ff9a9cd03c2cb4f4460f1b6f72fbe1e568c"
+    },
+    {
+      "name": "malformed/case-1006.dll",
+      "bytes": 2560,
+      "sha256": "6e4670cb4569a4eac2878bc67b75a71e7f7603cd49f3faae8c7e803d08f94db5"
+    },
+    {
+      "name": "malformed/case-1007.dll",
+      "bytes": 2560,
+      "sha256": "78c6bca5c796b428a7e138e504612e7f3d56f9158436337fc4dbcbd341410965"
+    },
+    {
+      "name": "malformed/case-1008.dll",
+      "bytes": 2560,
+      "sha256": "7dd1c1882d0b8a0e5e869e29c945c705a34c9bf5745d260b62c3d4a6059673f6"
+    },
+    {
+      "name": "malformed/case-1009.dll",
+      "bytes": 2560,
+      "sha256": "b8c0894b0b27da6955952c55a6166f4f3860b24203e5d7539eb9d304c4540414"
+    },
+    {
+      "name": "malformed/case-1010.dll",
+      "bytes": 7,
+      "sha256": "a23365c79383ccf5aa7e3bfcdfdd7618b63b4ee24b21d7aa4d5c6e771e846875"
+    },
+    {
+      "name": "malformed/case-1011.dll",
+      "bytes": 2560,
+      "sha256": "9a5e8b729f4b2c2e97512742c536707ecb60a6ce203ec3c66a1bb34e621ee6c9"
+    },
+    {
+      "name": "malformed/case-1012.dll",
+      "bytes": 2560,
+      "sha256": "4edb6365c5b9d07536e99ebebfd16f1bd6773356030ec5837dcb67e55bddd868"
+    },
+    {
+      "name": "malformed/case-1013.dll",
+      "bytes": 2560,
+      "sha256": "9babc2728fc5ba2b3c9eee62ba262bf6dea7187ddb6211fd378ad24d6c5232c9"
+    },
+    {
+      "name": "malformed/case-1014.dll",
+      "bytes": 2560,
+      "sha256": "b341f193026581c3693d03942c5397c3e01af2ccd7017f90f28029cf380be95f"
+    },
+    {
+      "name": "malformed/case-1015.dll",
+      "bytes": 2232,
+      "sha256": "d4535953005c31f9ccc0bd6742fd80d511d6401a1df53f010675b1ddaebdc92b"
+    },
+    {
+      "name": "malformed/case-1016.dll",
+      "bytes": 2560,
+      "sha256": "5130b290346cc5e9d035837b8e2f3c82c072c7eec81e063e21e59c016b098a6e"
+    },
+    {
+      "name": "malformed/case-1017.dll",
+      "bytes": 2560,
+      "sha256": "ceea061d8df899ceea5b27f6b828e4f7bae8bce2f595d62455614dc8c6fd29dc"
+    },
+    {
+      "name": "malformed/case-1018.dll",
+      "bytes": 2560,
+      "sha256": "8577cdd5903ca6105eb6b1e89b9f25864e0efd1554f2b6f6a0164adccee0c5b3"
+    },
+    {
+      "name": "malformed/case-1019.dll",
+      "bytes": 2560,
+      "sha256": "da0166ff757dcf0f2d13ee079843f94e9081057a12905ca628b8c8764da8bec5"
+    },
+    {
+      "name": "malformed/case-1020.dll",
+      "bytes": 120,
+      "sha256": "bbec96f83a7ebfe16114934dab38b796ae296bfcc8ff6c8bc97511f872dec86d"
+    },
+    {
+      "name": "malformed/case-1021.dll",
+      "bytes": 2560,
+      "sha256": "b81ee653088847e7128767796a8d76c9c457ea215c697dd63e7efb91a2d05f02"
+    },
+    {
+      "name": "malformed/case-1022.dll",
+      "bytes": 2560,
+      "sha256": "3252484ce5671d338305ca86ef9d4d4d591f9779695f98d3372daa6cffc51636"
+    },
+    {
+      "name": "malformed/case-1023.dll",
+      "bytes": 2560,
+      "sha256": "1e64c3097b55da04cb04a1b2a7d6e0140cd4fc93ab92bebd618d69da0f7f88c9"
+    },
+    {
+      "name": "malformed/output.exe",
+      "bytes": 4139,
+      "sha256": "3040848ee4bf3a4dcc1487b69a2df0471cf2d481cbd3c17f31a55f1f8b0fb374"
+    },
+    {
+      "name": "logs/unit.log",
+      "bytes": 1539,
+      "sha256": "8ef4a8ba4f1a8ccda953d69fdb799fda16ad72fe348d2101bec5882c9726ec67"
+    },
+    {
+      "name": "logs/integration-build.log",
+      "bytes": 1193,
+      "sha256": "9e4e4afb83c5a84a3ff29b9e60b8dc0039cc8eb09eb1d58344f7f40ad3e4f4f5"
+    },
+    {
+      "name": "logs/integration.log",
+      "bytes": 3207,
+      "sha256": "80962ebec94e9ae065c10586068a6dc76677e166e278c63b0aff21977065a646"
+    },
+    {
+      "name": "logs/clippy.log",
+      "bytes": 166,
+      "sha256": "0d0eb3dfbc599bcbd03a0f9bee82bd80df7de95a3d8f405b7ca5ac5d663e00b7"
+    },
+    {
+      "name": "logs/release-regressions.log",
+      "bytes": 714,
+      "sha256": "3159a29856f9608322a503e3cc57afa215574445fb9ef0e0b5b33f4649704a88"
+    },
+    {
+      "name": "logs/malformed.log",
+      "bytes": 299,
+      "sha256": "2fe08c0e4e32799a4bb79b4b8a0c8f38a80bb469e4037f9c9625a5b5fab0c6b4"
+    },
+    {
+      "name": "results/regressions.json",
+      "bytes": 9150,
+      "sha256": "0a6916cce21b5ac25fe9746c3d68853189edaaa6f96d89a5bd7c9db0a3adc7d5"
+    },
+    {
+      "name": "results/malformed.json",
+      "bytes": 558618,
+      "sha256": "0bb28da596b80692c8b426dcb75a44a9d0211436ad55b74421750fc8bebe1cf0"
+    }
+  ]
+}
