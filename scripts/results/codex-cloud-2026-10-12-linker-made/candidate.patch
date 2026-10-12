@@ -1,0 +1,126 @@
+diff --git a/crates/bald-layout-bin-script/src/lib.rs b/crates/bald-layout-bin-script/src/lib.rs
+index 6a2dba469..d175fecd8 100644
+--- a/crates/bald-layout-bin-script/src/lib.rs
++++ b/crates/bald-layout-bin-script/src/lib.rs
+@@ -747,10 +747,30 @@ fn fill_item(bytes: &[u8]) -> ScriptItem {
+ /// The linker-made sections that exist, with their sizes and alignments as
+ /// they stand now: what `Synthetic` items in a replay stand for.
+ pub fn linker_made(outsecs: &[OutputSection]) -> Vec<LinkerMade> {
++    // Ordinary links have few output names: keep their allocation-free searches.
++    // With many orphan sections, index only the fixed producer names in one walk.
++    let indexed = (outsecs.len() > 256).then(|| {
++        let mut names: FxHashMap<&[u8], Option<usize>> = bald_script_sections::LINKER_MADE
++            .iter()
++            .map(|&(name, _)| (name, None))
++            .collect();
++        for (i, section) in outsecs.iter().enumerate() {
++            if let Some(id) = names.get_mut(section.name.as_ref())
++                && id.is_none()
++            {
++                // A first match without backend metadata still hides later matches.
++                *id = Some(i);
++            }
++        }
++        names
++    });
+     bald_script_sections::LINKER_MADE
+         .iter()
+         .filter_map(|&(name, _)| {
+-            let id = outsecs.iter().position(|o| o.name.as_ref() == name)?;
++            let id = match &indexed {
++                Some(names) => names[name],
++                None => outsecs.iter().position(|o| o.name.as_ref() == name),
++            }?;
+             if outsecs[id].backend_metadata == 0 {
+                 return None;
+             }
+diff --git a/crates/bald-layout-bin-script/tests/linker_made.rs b/crates/bald-layout-bin-script/tests/linker_made.rs
+new file mode 100644
+index 000000000..2a3872ac8
+--- /dev/null
++++ b/crates/bald-layout-bin-script/tests/linker_made.rs
+@@ -0,0 +1,84 @@
++use bald_elf_types::{SHF_ALLOC, SHF_WRITE, SHT_NOTE, SHT_PROGBITS};
++use bald_layout_bin_script::linker_made;
++use bald_layout_merge_types::OutputSection;
++
++fn section(name: &[u8], size: u64, generated: bool) -> OutputSection {
++    let mut section = OutputSection {
++        name: name.into(),
++        flags: SHF_WRITE,
++        sh_type: SHT_PROGBITS,
++        script_command: None,
++        align: 64,
++        size,
++        entsize: 0,
++        addr: 0,
++        lma: 0,
++        offset: 0,
++        rank: 0,
++        merged: false,
++        script_name_primary: false,
++        backend_metadata: 0,
++        script_input_policy: 0,
++    };
++    if generated {
++        section.set_generated_alignment(8);
++    }
++    section
++}
++
++#[test]
++fn producer_lookup_preserves_first_match_and_table_order_at_both_sizes() {
++    for padding in [0, 256, 257, 12_288] {
++        let mut sections: Vec<OutputSection> = (0..padding)
++            .map(|i| section(format!(".orphan.{i}").as_bytes(), 1, false))
++            .collect();
++        sections.push(section(b".dynamic", 37, true));
++        sections.push(section(b".got", 0, true));
++        sections.last_mut().unwrap().size = 91; // Empty producer with ordinary input.
++        sections.push(section(b".dynstr", 13, false));
++        sections.push(section(b".dynstr", 17, true)); // Hidden by first match.
++        sections.push(section(b".dynamic", 99, true)); // First generated match wins.
++        sections.push(section(b".note.gnu.property", 23, true));
++        sections.last_mut().unwrap().sh_type = SHT_NOTE;
++        let made = linker_made(&sections);
++        assert_eq!(
++            made.iter().map(|m| m.name).collect::<Vec<_>>(),
++            [b".note.gnu.property".as_slice(), b".dynamic", b".got"]
++        );
++        assert_eq!(made[0].id.unwrap().index(), padding + 5);
++        assert_eq!(made[0].sh_type, SHT_NOTE);
++        assert_eq!(made[0].flags, SHF_ALLOC);
++        assert_eq!(made[1].id.unwrap().index(), padding);
++        assert_eq!(made[1].size, 37);
++        assert_eq!(made[1].align, 8);
++        assert_eq!(made[2].size, 0);
++        assert_eq!(made[2].id.unwrap().index(), padding + 1);
++    }
++}
++
++#[test]
++fn producer_lookup_covers_every_known_name_and_ignores_unknown_generated_names() {
++    for padding in [0, 257] {
++        let mut sections: Vec<OutputSection> = (0..padding)
++            .map(|_| section(b".unknown.generated", 5, true))
++            .collect();
++        sections.extend(
++            bald_script_sections::LINKER_MADE
++                .iter()
++                .rev()
++                .map(|&(name, _)| section(name, 7, true)),
++        );
++        let made = linker_made(&sections);
++        assert_eq!(made.len(), bald_script_sections::LINKER_MADE.len());
++        for (i, (entry, &(name, _))) in made
++            .iter()
++            .zip(bald_script_sections::LINKER_MADE)
++            .enumerate()
++        {
++            assert_eq!(entry.name, name);
++            assert_eq!(entry.id.unwrap().index(), sections.len() - i - 1);
++            assert_eq!(entry.align, 8);
++            assert_eq!(entry.size, 7);
++        }
++    }
++}
