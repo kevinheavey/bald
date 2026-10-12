@@ -1,0 +1,40 @@
+{
+  "baseline_commit": "665d145b4db15c6704bdf000d1a25ea3f43cd1ca",
+  "baseline_provenance": "Fresh current-main release control built from clean shipping sources in /tmp/bald-non-script-audit, then snapshotted before applying the patch. Both arms use the same checkout path, target cache, compiler and ordinary locked release recipe.",
+  "build_recipe": "CARGO_TARGET_DIR=/tmp/bald-audit-target RUSTFLAGS=-Clink-arg=-Wl,-z,pack-relative-relocs cargo build --offline --release --locked -p bald (same target cache and recipe)",
+  "compiler": "rustc 1.99.0 (b940084d7 2026-09-28)\nbinary: rustc\ncommit-hash: b940084d7eb6a299eb4bfeb8e34901bc051e7ac4\ncommit-date: 2026-09-28\nhost: x86_64-unknown-linux-gnu\nrelease: 1.99.0\nLLVM version: 23.1.1\n",
+  "binary_sha256": {
+    "base": {
+      "bald": "aa4778d56f85a2d48aad9fdd71d3f632faf89e874c73fed4a6c66229a2e2b7a4",
+      "bald-dynamic": "ee455d62a97b408a2ec9257618f72e230ba03d8bf5bfc775ed25f7fad5c77524"
+    },
+    "cand": {
+      "bald": "bb8b608eab640e42a99e0d24b9cb6910a566d7461ebab213679b4ac0ed466c95",
+      "bald-dynamic": "62dcbb56c1d035045ca530636ac3909da91780ef2cf1a11c900344ec75c3b882"
+    }
+  },
+  "baseline_source_sha256": {
+    "crates/bald-output-apply-aarch64/src/lib.rs": "ec6d1f4158ec47db4bd39117f65199bdae2892713d311218801a7389b4706a98",
+    "crates/bald-output-apply/src/lib.rs": "fe4f10ee5c995a447e3c02d39451e918fdd160b8685d7dd8160c41534ecd223b",
+    "crates/bald-output-apply/src/arch.rs": "abfcf7a811963cefa1fa7b84ecb446895cab4181932ffff5cc0e510d195b47b2",
+    "crates/bald-output-apply-routing/src/lib.rs": "1058d4f7b338eb81ea9678a6dcc464deeb641c439352bf53327f30a728fb2718",
+    "crates/bald-reloc-scan-aarch64/src/lib.rs": "d61866586a73ae280999d87274f1aab627154574d7dea234edff6f8b4d7264db",
+    "crates/bald-output-apply-aarch64/src/tests.rs": null,
+    "crates/bald/tests/aarch64_relative.rs": null
+  },
+  "candidate_source_sha256": {
+    "crates/bald-output-apply-aarch64/src/lib.rs": "9c910205b9ec146c99e0f926962c116022afac255323406e641336025fb0d958",
+    "crates/bald-output-apply/src/lib.rs": "a3f88966de84ecf54272208c11353a3e993c3257ab55401a56f2c825831a90d6",
+    "crates/bald-output-apply/src/arch.rs": "1028baf5ee940dde601bbe5f8cccfa97b44de1b9791e378815aa04601c2d0fd2",
+    "crates/bald-output-apply-routing/src/lib.rs": "8967e908330bdd9c1a43bad7d9a7bcb90d2f87f1fa238b9fe523551cb098a6ab",
+    "crates/bald-reloc-scan-aarch64/src/lib.rs": "5a61da0e940d41f09799b9bd0dc12d007b1aba311ac0473cfc7be7391446e95a",
+    "crates/bald-output-apply-aarch64/src/tests.rs": "74802d8adf42c6069073a6ef98f4b7d76262083957e83fe61ad3559a1e8c156e",
+    "crates/bald/tests/aarch64_relative.rs": "5d8db46f4453c32ec632a71b2ff0eee081c93d9e4d219b874a720b73759adff9"
+  },
+  "cargo_lock_sha256": "c32842b0399942a9d2682c325214fcb3c7abe1e6b7bc58a13d4cf4341e1ab9df",
+  "baseline_build_log": "integrated-control-build.log.gz",
+  "candidate_build_log": "candidate-build-13.log.gz",
+  "scope": "Five shipping modules and two new regression files; no linker-script implementation changed.",
+  "experimental_evidence": "Rejected conditional-routing trials against e120823c and the excluded field-only profile against refreshed main; no samples pooled with final qualification.",
+  "integration": "Rebased without conflict onto 665d145b4. Fresh matched control/candidate release pairs supersede e81b4ef9 qualification. Short branches bypass GOT/TLS and veneer dispatch; repeated shared calls cache their exact per-section symbol PLT address. Fresh fixed final paired data supersede the inconclusive predecessor and its confirmation; no pooling."
+}
