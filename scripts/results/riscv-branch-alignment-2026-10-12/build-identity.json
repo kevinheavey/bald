@@ -1,0 +1,15 @@
+{
+  "baseline": "6ddb12cc6582335766f7e91fbc58d9231aa87e16",
+  "candidate": "75cff19316e1226d2725519adc806eb81b6b84aa",
+  "production_changes": "crates/bald-output-apply-riscv64/src/lib.rs\ncrates/bald/tests/riscv64.rs",
+  "baseline_manifests": {
+    "Cargo.toml": "24e380eeb4effe38a8626529cbdb13ff8c8d47e0",
+    "Cargo.lock": "185d34a20b5933d00b045ab4da674e1e3ae836eb",
+    "scripts/build-release.sh": "54ec17ad9579bcd71873301ba06a66c34b5dce0c"
+  },
+  "candidate_manifests": {
+    "Cargo.toml": "24e380eeb4effe38a8626529cbdb13ff8c8d47e0",
+    "Cargo.lock": "185d34a20b5933d00b045ab4da674e1e3ae836eb",
+    "scripts/build-release.sh": "54ec17ad9579bcd71873301ba06a66c34b5dce0c"
+  }
+}

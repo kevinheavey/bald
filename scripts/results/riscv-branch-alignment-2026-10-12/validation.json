@@ -1,0 +1,137 @@
+{
+  "status": "passed",
+  "tested_revision": "75cff19316e1226d2725519adc806eb81b6b84aa",
+  "baseline_revision": "6ddb12cc6582335766f7e91fbc58d9231aa87e16",
+  "rust_integration": {
+    "passed": 34,
+    "filtered_script_tests": 3
+  },
+  "relocation_unit_tests": 4,
+  "independent_differential_cases": 1040,
+  "partial_link_combinations": 544,
+  "valid_byte_identical_regression_images": 478,
+  "baseline_silent_errors": 474,
+  "cross_elf": {
+    "passed": 16,
+    "targets": [
+      "aarch64",
+      "riscv64"
+    ],
+    "skipped": [
+      "ppc64le: missing cross toolchain/sysroot"
+    ],
+    "affinity": [
+      1
+    ]
+  },
+  "relinks": {
+    "seeds": 48,
+    "cases_per_seed": 6,
+    "edits_per_case": 4,
+    "full": 210,
+    "null": 93,
+    "patch": 849,
+    "affinity": [
+      1
+    ]
+  },
+  "search_before_fix": {
+    "revision": "c75e8c1da1676bcef8b73ce0af64eba964b16b60",
+    "wasm": {
+      "tests": 212,
+      "passed": 203,
+      "skipped": 9
+    },
+    "symbol_resolution": {
+      "seconds": 180,
+      "seed": 2026101205,
+      "cases": 2800
+    },
+    "unwind": {
+      "seconds": 180,
+      "seed": 2026101206,
+      "cases": 937,
+      "images": 6559
+    }
+  },
+  "logs": {
+    "base-build.log": {
+      "sha256": "a40356bb76c5b167fd345c04abd600faef61ad3a6e3bc64934955f0da9138d69",
+      "bytes": 32639
+    },
+    "candidate-build.log": {
+      "sha256": "0c89bafb5ceae14568205ccd897336160d471df73ef0973aa4ed151f8eff4b8c",
+      "bytes": 1155
+    },
+    "rust-tests.log": {
+      "sha256": "64b6e6f3be710ec5d018451abb06f310ff712e0e552b74b3a1cf1f6cde79708f",
+      "bytes": 34724
+    },
+    "unit-tests.log": {
+      "sha256": "3b11a25b7fca34a10a1fdf22762fbf0d1f8e95375c40fce6331b74d215085287",
+      "bytes": 869
+    },
+    "clippy.log": {
+      "sha256": "1bc42a389a2bfc920ceed7b5d2d08fc52326cbb1aa96d3e7a2eaac74c512f82e",
+      "bytes": 1310
+    },
+    "cross-tests.log": {
+      "sha256": "63bd92ba93cb9a9ecf6835d8be319e60d04c367144f78c8216ac9a523fc937a7",
+      "bytes": 972
+    },
+    "relink-tests.log": {
+      "sha256": "574acb3f2fa83cba7d29e93670966ca06966fcbe6df35dfc812eb5c4a8fc7f26",
+      "bytes": 27
+    },
+    "crate-size.log": {
+      "sha256": "86c18a26e9ef06aeed389ed8a9b1e7d33a62ff86d6c943d0787c5787ed0234b6",
+      "bytes": 40
+    },
+    "wildcard-imports.log": {
+      "sha256": "9282024d548a4f52a9aaa10d96e4a55e3834aa5b0aa7e7dbbe14fb06b2aa642d",
+      "bytes": 21
+    },
+    "regressions.log": {
+      "sha256": "61292a82be6639a0338ce6ed5030bc2c0eb61cbba3bd1cb894fc7476d7621440",
+      "bytes": 284
+    },
+    "profiles.log": {
+      "sha256": "397dc1ebd72856dbebbc1ca5fcaa8934fe91ecb9e1406df90e9ec8cde3cd38ea",
+      "bytes": 453
+    },
+    "timing.log": {
+      "sha256": "010ef775a20d89de80c11039c387411a86361c76b6f6706720d78bb1419d5189",
+      "bytes": 879
+    },
+    "wasm-audit.log": {
+      "sha256": "2224d145b6f102723a3d268106f6824cfb0517423394dbd0e735d87088f67385",
+      "bytes": 325
+    },
+    "resolution-audit.log": {
+      "sha256": "9f8dfd43e2dd3d35ef6ff5661e2be252898892f02d63464993ebf7f9f1258274",
+      "bytes": 75
+    },
+    "unwind-audit.log": {
+      "sha256": "f59d0f4a1766ff2d98856a1fb89af16318e8c230180f2e9dd50e538d8d25cc67",
+      "bytes": 127
+    }
+  },
+  "versions": {
+    "rustc --version": "rustc 1.99.0 (b940084d7 2026-09-28)",
+    "clang --version": "Ubuntu clang version 18.1.3 (1ubuntu1)",
+    "riscv64-linux-gnu-ld --version": "GNU ld (GNU Binutils for Ubuntu) 2.42",
+    "qemu-riscv64-static --version": "qemu-riscv64 version 8.2.2 (Debian 1:8.2.2+ds-0ubuntu1.18)",
+    "node --version": "v22.23.3",
+    "valgrind --version": "valgrind-3.22.0"
+  },
+  "host": "Linux-6.8.0-146-generic-x86_64-with-glibc2.39",
+  "performance": {
+    "cells": 12,
+    "pairs_per_cell": 3000,
+    "total_timed_links": 72000,
+    "gate": "1% margin, Holm alpha .025; all passed; no follow-up",
+    "profile_runs": 72
+  },
+  "relocation_unit_tests_revision": "d741f69d",
+  "relocation_unit_source_unchanged_in_integrated_candidate": true
+}
