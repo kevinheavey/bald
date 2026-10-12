@@ -1,0 +1,235 @@
+{
+  "baseline": "e81b4ef97d0a5c8dbd563512e7df2ea2338d1657",
+  "baseline_identity_note": "Both baseline and candidate include upstream e00d516bf; normal release builds.",
+  "measured_source": "1f31e5067007eece579b9cdfa5cd78f0dd69d568",
+  "changes": [
+    "Use explicit archive provenance for plain filenames ending in parentheses.",
+    "Retain the complete archive path and complete member name, including parentheses and Unicode.",
+    "Propagate provenance through eager, lazy, thin, whole-archive, start-lib, LTO fallback, pipelined extraction and inherited COMMON records.",
+    "Reuse existing member records instead of copying four borrows into each loaded-input enum.",
+    "Keep GNU ABI detection independent of archive path lengths.",
+    "Skip the provenance write for ordinary objects."
+  ],
+  "cases": 3456,
+  "baseline_failure_proofs": 3,
+  "full_elf_tests": 766,
+  "full_elf_targets": 36,
+  "final_release_script_tests": 134,
+  "unit_tests": 9,
+  "drain_equivalence_tests": 1,
+  "crate_size_checked": 619,
+  "checks": {
+    "clippy": "workspace all-targets -D warnings passed",
+    "format": "passed",
+    "wildcards": "passed",
+    "diff": "passed"
+  },
+  "record_bytes": {
+    "ObjectFile": {
+      "before": 328,
+      "after": 328
+    },
+    "LoadedFile": {
+      "before": 72,
+      "after": 16
+    },
+    "MemberUnit": {
+      "before": 64,
+      "after": 72
+    },
+    "LtoUnit": {
+      "before": 72,
+      "after": 72
+    }
+  },
+  "oracle_note": "For start-lib tests, both symbol roots are required. GNU bfd eagerly naming the same objects supplies the reference layout because it has no start-lib option.",
+  "performance": {
+    "status": "PASS",
+    "workloads": 9,
+    "blocks": 192,
+    "budget_percent": 0.5,
+    "controls": "identical baseline A/AA",
+    "acceptance_eligible": true,
+    "rows": {
+      "generated_note_script": {
+        "AA/A": {
+          "change_percent": 0.08908181559489856,
+          "lower_percent": -0.0884228747690341,
+          "upper_percent": 0.3316215828642166,
+          "passes": true
+        },
+        "B/A": {
+          "change_percent": -0.74499552036438,
+          "lower_percent": -1.0375632392803147,
+          "upper_percent": -0.4761469207740232,
+          "passes": true
+        }
+      },
+      "mid9": {
+        "AA/A": {
+          "change_percent": 0.14196223028967045,
+          "lower_percent": -0.10577537141889248,
+          "upper_percent": 0.3447125459106637,
+          "passes": true
+        },
+        "B/A": {
+          "change_percent": -0.1569783796058909,
+          "lower_percent": -0.3904365474692306,
+          "upper_percent": 0.026647132716384192,
+          "passes": true
+        }
+      },
+      "nonallocated_512": {
+        "AA/A": {
+          "change_percent": 0.004799096080144797,
+          "lower_percent": -0.26112475656268064,
+          "upper_percent": 0.2530619125709954,
+          "passes": true
+        },
+        "B/A": {
+          "change_percent": -23.528536210563317,
+          "lower_percent": -23.679234914062697,
+          "upper_percent": -23.217726067026078,
+          "passes": true
+        }
+      },
+      "partial_script_provides": {
+        "AA/A": {
+          "change_percent": 0.01298659943203712,
+          "lower_percent": -0.1936343587457534,
+          "upper_percent": 0.2263336720818021,
+          "passes": true
+        },
+        "B/A": {
+          "change_percent": 0.20476342478487056,
+          "lower_percent": -0.011976268829538839,
+          "upper_percent": 0.40344564372374325,
+          "passes": true
+        }
+      },
+      "partial_sections": {
+        "AA/A": {
+          "change_percent": 0.11072120318505871,
+          "lower_percent": -0.18028110522608776,
+          "upper_percent": 0.4188955551377882,
+          "passes": true
+        },
+        "B/A": {
+          "change_percent": -0.17534451337792661,
+          "lower_percent": -0.41772598200537914,
+          "upper_percent": 0.11234244591151743,
+          "passes": true
+        }
+      },
+      "riscv_attribute_script": {
+        "AA/A": {
+          "change_percent": -0.10729737935942758,
+          "lower_percent": -0.4075169626743147,
+          "upper_percent": 0.12460504628004632,
+          "passes": true
+        },
+        "B/A": {
+          "change_percent": -0.8133969426224865,
+          "lower_percent": -0.9776483532288771,
+          "upper_percent": -0.5798394535049933,
+          "passes": true
+        }
+      },
+      "sorted_archive_6000": {
+        "AA/A": {
+          "change_percent": -0.041083502091326315,
+          "lower_percent": -0.3147248069441111,
+          "upper_percent": 0.14041671854601034,
+          "passes": true
+        },
+        "B/A": {
+          "change_percent": -1.922832265368302,
+          "lower_percent": -2.117767567168305,
+          "upper_percent": -1.7370760168804233,
+          "passes": true
+        }
+      },
+      "sorted_note_script": {
+        "AA/A": {
+          "change_percent": -0.16125304220745645,
+          "lower_percent": -0.325679428779313,
+          "upper_percent": 0.16043049790517294,
+          "passes": true
+        },
+        "B/A": {
+          "change_percent": -0.476445960235777,
+          "lower_percent": -0.812456197029876,
+          "upper_percent": -0.19794953516082403,
+          "passes": true
+        }
+      },
+      "unused_provides": {
+        "AA/A": {
+          "change_percent": 0.07116289018401831,
+          "lower_percent": -0.13479421645862244,
+          "upper_percent": 0.22213186311184074,
+          "passes": true
+        },
+        "B/A": {
+          "change_percent": -0.7354259900782232,
+          "lower_percent": -0.9219779650342153,
+          "upper_percent": -0.5383578009330314,
+          "passes": true
+        }
+      }
+    },
+    "elapsed_seconds": 1172.843584753
+  },
+  "binary_sha256": {
+    "/tmp/bald-sort-shared-candidate": "d01dae55cdb198d7a300599e9148f3dc7835d02035aac52eeed9990716c320d6",
+    "/tmp/bald-origin-fast-candidate": "3265bf2d3f3c75407785f0e8a02427eabf6e15dec45ecdb79128aab32ffb6cae",
+    "target/release/bald-bench": "393b49048225d4b1cae39786d86605288405920f4de61976604138b1169ee9e4",
+    "/tmp/bald-origin-exact-candidate": "38c5002744c84fe4632c38ffc63d9f5b9c9c9b15bf3eb532128254be7d58b8b6",
+    "/tmp/bald-origin-upstream-baseline": "7f94f98f5ec870ef64e77f554654fa09b8d241bde4094d33f32f963a2fac2d37",
+    "/tmp/bald-origin-body-symbol-candidate": "9cda0604605a85913bd0167cc12f3170d8fc483d2e03b9119c01b2bbfe2c9569",
+    "/tmp/bald-origin-final-baseline": "44385decb3e2a20d2852bc238e1b50265007c2fba67edd6ef960946345c209a6",
+    "/tmp/bald-origin-final-candidate": "104549675a37d09ccb2dfcb3188644693574e26440e90afa6a88e2bd0c38c233"
+  },
+  "source_commits": [
+    "9f65f5aca",
+    "eb2b6f9e4",
+    "ddb925615",
+    "f4b8db912",
+    "dadbab779",
+    "29ab951b4",
+    "3b1c3cad7",
+    "1f31e5067"
+  ],
+  "performance_changes": [
+    "Keep the original direct GNU ABI flag and store archive provenance in existing object padding.",
+    "Inline input wrappers and file comparison.",
+    "Index exact script patterns by full-name hash, merging exact and wildcard candidates in document order and verifying actual matches.",
+    "Inline unused PROVIDE checks and avoid hash lookups when the reference set is empty.",
+    "Skip body-symbol emission when its assignment index is empty.",
+    "Keep short exact-name prefix buckets as direct scans; hash buckets with at least 32 exact patterns. Use a two-list iterator when exact candidates are absent."
+  ],
+  "full_elf_tests_after_exact_index": 766,
+  "spec_index_oracle_tests": 1,
+  "retained_failed_confirmation": "bald-origin-fast-performance-confirm.json.gz",
+  "profile_scope": "INFO phase timings and cycle samples identified the claim loop. Cycle profiles written directly in /tmp include unrelated output-directory cleanup; profile samples are diagnostic, not performance acceptance.",
+  "layout_note": "The GNU ABI flag remains a separate plain boolean. Archive provenance consumes existing object padding; object size remains 328 bytes.",
+  "final_release_script_tests_after_exact_index": 134,
+  "initial_baseline": "a23c1f66ffa49e8f145d619e9d2dc8d6a6a647ba",
+  "full_elf_tests_after_upstream_merge": 766,
+  "riscv_integration_tests": 38,
+  "riscv_pc_relative_tests": 4,
+  "final_release_script_tests_after_empty_body_fast_path": 134,
+  "retained_failed_confirmations": [
+    "bald-origin-fast-performance-confirm.json.gz",
+    "bald-origin-exact-performance-confirm.json.gz",
+    "bald-origin-body-symbol-performance-confirm.json.gz"
+  ],
+  "upstream_baseline_failure_proof": "bald-origin-final-baseline-proof.log.gz",
+  "integrated_source": "3b1c3cad7",
+  "postmeasurement_upstream": "e81b4ef97",
+  "performance_scope": "Saved normal-release binaries at e81b4ef97 baseline and 1f31e5067 candidate; includes latest upstream parser and RISC-V fixes.",
+  "parser_prehashed_tests": 2,
+  "riscv_import_address_tests": 3,
+  "full_elf_tests_after_adaptive_index": 766,
+  "fixture_hashes_unchanged_during_final_run": true
+}
