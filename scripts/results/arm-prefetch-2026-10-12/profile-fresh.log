@@ -1,0 +1,16 @@
+0 263.701541
+1 267.916029
+2 270.166153
+3 261.865297
+4 264.770063
+5 263.810741
+6 267.591028
+7 260.816295
+8 260.603215
+9 268.77651
+10 269.454472
+11 267.079068
+[ perf record: Woken up 601 times to write data ]
+Warning:
+1 out of order events recorded.
+[ perf record: Captured and wrote 176.365 MB /home/user/bald-lo-evidence/fresh-calls.perf (19960 samples) ]
