@@ -1,4 +1,21 @@
-# Remaining ARM case experiments
+# Linux ARM merge gains and remaining-case experiments
+
+The qualified Linux ARM change enables the existing giant merge route only
+when second hashes are already available and the scan uses 32 shards. It
+reduces geomean link time **5.2% against incumbent Bald** in the same session.
+Against Mold the complete 84-case suite has **83 wins, zero losses and one
+not established**, with **Mold/Bald 1.410234**, or **29.1% less link time**.
+The remaining case is LibreOffice release, fresh output, fork enabled:
+Mold/Bald **1.050654 [0.994852, 1.109586]**. It does not clear the 1% margin.
+The TensorFlow debug fresh/no-fork case is now a win against Mold:
+**1.215133 [1.188039, 1.242845]**.
+
+The paired incumbent comparison establishes 19 improvements and no losses
+after adjustment; 65 cases do not establish a difference. Large gains include
+Clang debug (25.7–37.0% less time across its four modes), Godot debug
+(8.1–19.9%), and TensorFlow debug (8.3–15.4%). These ranges describe the
+paired ratio estimates, not confidence bounds. See [all cases](cells.md),
+[summary](summary.json), and [raw report](suite-final.json.gz).
 
 Control: `ec4855125`, plain release build on the existing Scaleway
 32-vCPU Neoverse N1 host, Ubuntu 24.04 / Linux 6.8, ext4, warm inputs,
@@ -51,7 +68,7 @@ phase data. TensorFlow was recorded with 99-Hz DWARF call stacks; the
 `tf-memcmp-callers.txt` report attributes most byte-comparison samples to
 `dedup_fragment_slice`, rather than only identifying libc's leaf function.
 
-## Portable giant merge route: initial gain, full qualification running
+## Portable giant merge route: qualified
 
 `long-table.patch` admits little-endian AArch64 to the existing giant-link
 deduplication policy previously enabled only on x86. It changes no thresholds,
@@ -76,14 +93,48 @@ Its exact source passes native N1 tests and Clippy. EPYC and Ryzen independent
 builds have identical `.text`, `.rodata` and `.eh_frame` sections to their
 controls; the same thirty panic source-line values change by ten.
 
-The final guarded 84-case suite is running against **both incumbent Bald and
+The guarded 84-case suite completed against **both incumbent Bald and
 Mold**, with ELF/export validation, output stability and poisoned-reuse
 checks, and the identical-binary controls. It uses `run-fixed.py`: twelve
 rounds in every case, no early stopping, ordinary 95% individual intervals,
 and the existing Holm adjustment across all 168 rival comparisons. Fixed
 samples keep the final inference independent of intermediate timing results.
-This tests regressions that a Mold-only win count could miss. Production
-qualification is still pending.
+This tests regressions that a Mold-only win count could miss. Its combined
+168-comparison family has 102 wins and zero losses (83 Mold wins plus 19
+incumbent wins). Separate 84-comparison families produce the same counts.
+All 3,024 timed samples, 252 ELF/export validation records and 63 passed
+poisoned-reuse records are retained; 24 poison records reuse an earlier
+check for identical binary/input identities. All three eight-pair A/A controls
+are inconclusive, with no false win or loss. They do not establish parity
+inside the 1% margin. Applications were not executed.
+
+The input manifest and Mold binary hashes match the prior AES qualification.
+The earlier 1.325 Mold/Bald geomean comes from a different session and adaptive
+sampling. The causal patch estimate is the same-session control/Bald
+**1.055088**, rather than the change between session headlines. Inputs are
+warm and outputs are ext4; the corpus has 18 cross-linked x86 workloads and
+three native ARM workloads. These data do not establish gains on other ARM
+CPUs or uncached-input workloads.
+
+The shipping `long-table-v4.patch` additionally limits the new route to Linux.
+A fresh native build retains identical `.text`, `.rodata`, `.eh_frame` and
+`.data.rel.ro` sections to the v3 binary measured by the suite, SHA-256
+`58ff71e3e0db1dc5a553c9f517b4d23daae31ba68ce15a7a603f5d092e024f3c`.
+The complete ELF binary hash changes; executable-code identity, rather than
+whole-file identity, is the qualification bridge. The source line count is
+unchanged from v3. Apple ARM retains its original
+route; M4 tests and Clippy pass. EPYC and Ryzen v3 builds already establish
+unchanged x86 code. Final v4 checks compare every loaded ELF section, including its virtual
+address and size, against v3 on all three Linux hosts. Only the GNU build-ID
+note differs; all other loaded sections match. The complete files also
+contain differing non-loaded metadata. `arm-loaded-v4.json`,
+`epyc-loaded-v4.json` and `ryzen-loaded-v4.json` retain these comparisons.
+
+`source.json` pins the source archive and candidate source hashes. Reproduce
+shipping source from the control archive plus `long-table-v4.patch`; the
+benchmarked binary comes from the same archive plus `long-table-v3.patch`.
+`artifacts.json` records the durable full input-manifest sidecar's location,
+size and verified SHA-256, stored outside Git. No GitHub CI was run.
 
 `preliminary-suite.json.gz` retains the eleven completed cells of the earlier
 adaptive v2 screen, and `preliminary-fixed-v2.json.gz` retains its one completed
@@ -112,18 +163,31 @@ The complete report and all 128 timed samples remain in `cleanup-lo.json`.
 Read-only filesystem metadata inspection occurred during the latter reuse
 part of this diagnostic screen; observed busy cores are retained per sample.
 
-## ARM lookahead hints: queued independent experiment
+## ARM lookahead hints: rejected
 
 The existing `prefetch_read` helper emits x86 hints but is a no-op on ARM.
 `prefetch.patch` adds Linux/little-endian AArch64 read hints to the existing
 lookahead walks, using the same `prfm pldl1keep` pattern as
 [Linux's arm64 prefetch helper](https://kernel.googlesource.com/pub/scm/linux/kernel/git/krzk/linux/+/d5c243989fb0cb03c74d7340daca3b819f706ee7/arch/arm64/include/asm/processor.h).
 It also tests live empty, unsized and ordinary references. No x86 or Darwin
-hint path changes. This patch is not in production and has no performance
-claim yet.
+hint path changes. Native tests and Clippy pass. The patch is rejected and
+the private checkout was restored; it is not in production.
 
-`prefetch-after-suite.sh` waits for successful full qualification and its
+`prefetch-after-suite.sh` waited for successful full qualification and its
 final consistency checks before modifying that private checkout, compiling,
-or benchmarking. It then tests LibreOffice's four modes against the immutable
+or benchmarking. It tested LibreOffice's four modes against the immutable
 giant-route v3 binary. Neither source nor candidate binaries used by the
-ongoing full qualification are changed during its run.
+full qualification were changed during its run.
+
+All four 16-pair LibreOffice release cases completed against immutable v3,
+with matching initial whole-output hashes and all 128 timed samples retained
+in `prefetch-lo.json`. Candidate/incumbent ratios and individual 95% intervals:
+
+| Case | Ratio [95% interval] |
+|---|---:|
+| Fresh, no fork | 0.988435 [0.972351, 1.004784] |
+| Fresh, fork | 0.999975 [0.986227, 1.013915] |
+| Reuse, no fork | 1.020037 [0.945831, 1.100065] |
+| Reuse, fork | 0.984058 [0.954718, 1.014299] |
+
+No case establishes a benefit; no additional prefetch paths were shipped.
