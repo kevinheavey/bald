@@ -1,0 +1,183 @@
+   Compiling memchr v2.8.3
+   Compiling bald-id v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-id)
+   Compiling bald-arithmetic v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-arithmetic)
+   Compiling bald-error v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-error)
+   Compiling bald-elf-types v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-elf-types)
+   Compiling cfg-if v1.0.4
+   Compiling bald-itanium-demangle-ast v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-itanium-demangle-ast)
+   Compiling bald-binary-read v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-binary-read)
+   Compiling bald-elf-abi v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-elf-abi)
+   Compiling bald-input-storage v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-input-storage)
+   Compiling bald-args-common v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-args-common)
+   Compiling bald-call-graph-types v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-call-graph-types)
+   Compiling getrandom v0.4.3
+   Compiling bald-pe-write-types v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-pe-write-types)
+   Compiling bald-itanium-demangle-parse v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-itanium-demangle-parse)
+   Compiling bald-script-expr v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-script-expr)
+   Compiling bald-itanium-demangle-print v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-itanium-demangle-print)
+   Compiling bald-aarch64-encoding v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-aarch64-encoding)
+   Compiling bald-parallel-write v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-parallel-write)
+   Compiling bald-elf-crel v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-elf-crel)
+   Compiling bald-itanium-demangle-expr v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-itanium-demangle-expr)
+   Compiling bald-args-pe v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-args-pe)
+   Compiling bald-input-relocations v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-input-relocations)
+   Compiling bald-symbol-pattern v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-symbol-pattern)
+   Compiling bald-script-decls v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-script-decls)
+   Compiling bald-itanium-demangle v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-itanium-demangle)
+   Compiling bald-byte-search v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-byte-search)
+   Compiling bald-script-sections v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-script-sections)
+   Compiling bald-version-script v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-version-script)
+   Compiling bald-dynamic v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-dynamic)
+   Compiling bald-section-class v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-section-class)
+   Compiling bald-layout-control v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-layout-control)
+   Compiling bald-balanced-order-types v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-balanced-order-types)
+   Compiling bald-aarch64-errata-types v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-aarch64-errata-types)
+   Compiling memmap2 v0.9.11
+   Compiling twox-hash v2.1.2
+   Compiling bald-args-macho v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-args-macho)
+   Compiling bald-dynamic-library v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-dynamic-library)
+   Compiling bald-script-types v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-script-types)
+   Compiling bald-args-elf v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-args-elf)
+   Compiling bald-chroot v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-chroot)
+   Compiling cpp_demangle v0.5.1
+   Compiling bald-script-parse-state v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-script-parse-state)
+   Compiling bald-elf64-view v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-elf64-view)
+   Compiling bald-eh-frame-read v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-eh-frame-read)
+   Compiling bald-env v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-env)
+   Compiling bald-script-parse-expr v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-script-parse-expr)
+   Compiling errno v0.3.14
+   Compiling bitflags v2.13.0
+   Compiling bald-args-state v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-args-state)
+   Compiling bald-input-cache-check v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-input-cache-check)
+   Compiling bald-cache-gc-codec v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-cache-gc-codec)
+   Compiling rustix v1.1.4
+   Compiling bald-script-parse-top v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-script-parse-top)
+   Compiling once_cell v1.21.4
+   Compiling bald-llvm-lto-types v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-llvm-lto-types)
+   Compiling fastrand v2.4.1
+   Compiling bald-input-cache-io v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-input-cache-io)
+   Compiling bald-script-parse v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-script-parse)
+   Compiling bald-script v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-script)
+   Compiling bald-cache-metadata-types v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-cache-metadata-types)
+   Compiling bald-performance-policy v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-performance-policy)
+   Compiling bald-input-script v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-input-script)
+   Compiling bald-llvm-lto-core v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-llvm-lto-core)
+   Compiling bald-input-cache-notes v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-input-cache-notes)
+   Compiling bald-sha256 v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-sha256)
+   Compiling bald-script-sort-section v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-script-sort-section)
+   Compiling bald-input-types v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-input-types)
+   Compiling bald-output-stage v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-output-stage)
+   Compiling bald-pool-policy v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-pool-policy)
+   Compiling bald-elf-ppc64-abi v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-elf-ppc64-abi)
+   Compiling bald-input-ppc64-opd v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-input-ppc64-opd)
+   Compiling zmij v1.0.23
+   Compiling bald-input-cache-types v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-input-cache-types)
+   Compiling bald-input-fingerprint v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-input-fingerprint)
+   Compiling bald-input-cache-format v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-input-cache-format)
+   Compiling serde_core v1.0.229
+   Compiling bald-input-cache-state v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-input-cache-state)
+   Compiling tempfile v3.27.0
+   Compiling bald-args-diagnostics v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-args-diagnostics)
+   Compiling bald-lto-build v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-lto-build)
+   Compiling bald-input-cache-fingerprint v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-input-cache-fingerprint)
+   Compiling bald-lto-request v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-lto-request)
+   Compiling bald-output-populate v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-output-populate)
+   Compiling bald-ar v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-ar)
+   Compiling bald-args-values v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-args-values)
+   Compiling bald-elf-byteorder v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-elf-byteorder)
+   Compiling itoa v1.0.18
+   Compiling adler2 v2.0.1
+   Compiling bald-args-script v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-args-script)
+   Compiling bald-input-be64 v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-input-be64)
+   Compiling miniz_oxide v0.9.1
+   Compiling bald-output-io v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-output-io)
+   Compiling bald-lto-built v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-lto-built)
+   Compiling bald-llvm-lto-bridge v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-llvm-lto-bridge)
+   Compiling bald-macho-types v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-macho-types)
+   Compiling bald-llvm-irsymtab v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-llvm-irsymtab)
+   Compiling bald-input-load v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-input-load)
+   Compiling bald-input-cache-patch v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-input-cache-patch)
+   Compiling bald-llvm-wasm-metadata v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-llvm-wasm-metadata)
+   Compiling bald-temporal-profile v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-temporal-profile)
+   Compiling bald-coff-archive v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-coff-archive)
+   Compiling bald-llvm-lto-capi v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-llvm-lto-capi)
+   Compiling serde_json v1.0.151
+   Compiling bald-args-types v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-args-types)
+   Compiling bald-coff-types v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-coff-types)
+   Compiling bald-pool-topology v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-pool-topology)
+   Compiling bald-process-lifetime v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-process-lifetime)
+   Compiling bald-coff-directives v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-coff-directives)
+   Compiling bald-args-parse-c v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-args-parse-c)
+   Compiling bald-fast-relink-plan v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-fast-relink-plan)
+   Compiling bald-coff v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-coff)
+   Compiling bald-input-archive v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-input-archive)
+   Compiling bald-macho-fat v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-macho-fat)
+   Compiling bald-macho-read v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-macho-read)
+   Compiling bald-timing v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-timing)
+   Compiling bald-args-parse-macho v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-args-parse-macho)
+   Compiling bald-elf-estimate v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-elf-estimate)
+   Compiling bald-args-pe-defaults v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-args-pe-defaults)
+   Compiling bald-args-pe-values v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-args-pe-values)
+   Compiling bald-args-pe-gnu v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-args-pe-gnu)
+   Compiling bald-output-retain v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-output-retain)
+   Compiling bald-args-parse-b v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-args-parse-b)
+   Compiling bald-fast-relink-cache v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-fast-relink-cache)
+   Compiling bald-args-pe-options v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-args-pe-options)
+   Compiling bald-args-parse-a v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-args-parse-a)
+   Compiling bald-pool v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-pool)
+   Compiling bald-reproduce v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-reproduce)
+   Compiling bald-layout-options v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-layout-options)
+   Compiling bald-lld-lto-options v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-lld-lto-options)
+   Compiling bald-alloc-pages v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-alloc-pages)
+   Compiling bald-args-spelling v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-args-spelling)
+   Compiling bald-driver-reports v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-driver-reports)
+   Compiling bald-args v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-args)
+   Compiling bald-bumpalloc v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-bumpalloc)
+   Compiling bald-input-arena-seed v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-input-arena-seed)
+   Compiling bald-fast-relink-probe v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-fast-relink-probe)
+   Compiling bald-input-cache-store v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-input-cache-store)
+   Compiling bald-subprocess v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-subprocess)
+   Compiling bald-relink-args v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-relink-args)
+   Compiling bald-special-output v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-special-output)
+   Compiling bald-llvm-lto-adapter v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-llvm-lto-adapter)
+   Compiling bald-llvm-lto v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-llvm-lto)
+   Compiling bald-input-format v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-input-format)
+   Compiling bald-native-types v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-native-types)
+   Compiling bald-native-runtime v0.1.0 (/private/tmp/bald-arm-seed-local/crates/bald-native-runtime)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 8.48s
+     Running unittests src/lib.rs (/private/tmp/bald-arm-seed-local-target/debug/deps/bald_native_runtime-c1efae49d5911aa9)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (/private/tmp/bald-arm-seed-local-target/debug/deps/bald_pool-c33d602a00d70ad1)
+
+running 12 tests
+test tests::large_expansion_preserves_explicit_widths_and_gc_routes ... ok
+test tests::only_large_routes_widen_for_a_reused_output ... ok
+test tests::full_input_single_pool_preserves_user_worker_choices ... ok
+test tests::small_pe_route_preserves_explicit_workers ... ok
+test tests::single_process_worker_needs_no_spawn_and_drains_parallel_jobs ... ok
+test tests::embedded_single_worker_leaves_the_caller_outside_rayon ... ok
+test tests::nested_process_pool_preserves_the_existing_worker_registry ... ok
+test tests::wider_process_pool_does_not_recruit_the_caller ... ok
+test tests::startup_guard_releases_waiters_on_unwind ... ok
+test tests::larger_or_unpriced_process_links_keep_a_dedicated_worker ... ok
+test tests::seeded_pool_preserves_width_arenas_and_nested_install ... ok
+test tests::wide_seeded_pool_runs_every_worker_and_wakes_after_idle ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.30s
+
+   Doc-tests bald_native_runtime
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests bald_pool
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

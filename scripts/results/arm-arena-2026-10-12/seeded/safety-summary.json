@@ -1,0 +1,9 @@
+{
+  "control_over_candidate": [
+    0.9951027506580316,
+    0.9917788007087462,
+    0.9984378408366276
+  ],
+  "one_sided_99_lower": 0.9911525809756488,
+  "excludes_slowdown_over_one_percent": true
+}
