@@ -1,0 +1,20 @@
+bald_x86_features passed with AVX2 disabled by GNU runtime policy
+
+running 1 test
+test tests::matches_standard_feature_detection ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+bald_input_name passed with AVX2 disabled by GNU runtime policy
+
+running 6 tests
+test nul_search_tests::scanner_respects_slice_bounds_alignment_and_termination ... ok
+test stable_name_tests::rustc_temporary_directories_get_one_name ... ok
+test tests::key_installation_is_scoped_to_one_context ... ok
+test tests::route_collision_keeps_distinct_keyed_identity ... ok
+test tests::combined_metadata_matches_separate_lanes ... ok
+test tests::hash_producers_agree_at_word_and_slice_boundaries ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

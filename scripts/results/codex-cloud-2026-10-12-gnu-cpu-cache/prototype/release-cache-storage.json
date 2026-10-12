@@ -1,0 +1,6 @@
+{
+  "source": "/workspace/bald/target/release/deps",
+  "stored_at": "/tmp/bald-cpu-build-caches-20261011/release-deps",
+  "access": "directory symlink; original Cargo paths remain usable",
+  "purpose": "Retain release intermediates while preserving unchanged output-space guard"
+}

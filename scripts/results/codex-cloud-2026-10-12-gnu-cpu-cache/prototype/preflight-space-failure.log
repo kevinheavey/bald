@@ -1,0 +1,7 @@
+Traceback (most recent call last):
+  File "/workspace/bench-cloud/cpu-startup-2026-10-11/check-identical.py", line 4, in <module>
+    os.sched_setaffinity(0,sorted(os.sched_getaffinity(0))[:4]);env=c.bench_env.cold_link_environment();c.bench_host.assert_no_compilers();c.bench_host.assert_output_space(c.OUT)
+                                                                                                                                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/bald/scripts/bench_host.py", line 84, in assert_output_space
+    raise RuntimeError(
+RuntimeError: /workspace/bench-cloud/outputs: only 19 GiB of 31 GiB free; output timings need 10% and 20 GiB free

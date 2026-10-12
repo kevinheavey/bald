@@ -1,0 +1,11 @@
+Traceback (most recent call last):
+  File "/workspace/bench-cloud/cpu-startup-2026-10-11/common-inode.py", line 49, in <module>
+    records=stage(arm);busy=quiet();report['stages'].append(dict(block=block,arm=arm,busy_before_timing=busy,files=records))
+            ^^^^^^^^^^
+  File "/workspace/bench-cloud/cpu-startup-2026-10-11/common-inode.py", line 35, in stage
+    with source.open('rb') as src,dest.open('r+b') as dst:
+                                  ^^^^^^^^^^^^^^^^
+  File "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/pathlib.py", line 1013, in open
+    return io.open(self, mode, buffering, encoding, errors, newline)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+OSError: [Errno 26] Text file busy: '/tmp/bald-cpu-common-inode-20261012/bald'

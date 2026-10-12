@@ -1,0 +1,20 @@
+   Compiling find-msvc-tools v0.1.14
+   Compiling shlex v2.0.1
+   Compiling cc v1.8.0
+   Compiling bald-x86-features v0.1.0 (/workspace/bald/crates/bald-x86-features)
+warning: bald-x86-features@0.1.0: Compiler family detection failed due to error: ToolExecError: command did not execute successfully (status code exit status: 1): "/bin/false" "-E" "/tmp/bald-cpu-sdk-fallback-20261012/ci-test/build/bald-x86-features-f952fbf74c73eafd/out/10785748897030848246detect_compiler_family.c"
+warning: bald-x86-features@0.1.0: Compiler family detection failed due to error: ToolExecError: command did not execute successfully (status code exit status: 1): "/bin/false" "-E" "/tmp/bald-cpu-sdk-fallback-20261012/ci-test/build/bald-x86-features-f952fbf74c73eafd/out/15469148329181653149detect_compiler_family.c"
+    Finished `ci-test` profile [optimized + debuginfo] target(s) in 2.73s
+     Running unittests src/lib.rs (/tmp/bald-cpu-sdk-fallback-20261012/ci-test/deps/bald_x86_features-2d1125f8a14cd4fe)
+
+running 1 test
+test tests::matches_standard_feature_detection ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+
+   Doc-tests bald_x86_features
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

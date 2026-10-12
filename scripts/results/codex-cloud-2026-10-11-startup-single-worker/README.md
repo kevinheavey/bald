@@ -1,4 +1,5 @@
 # Single-worker startup without a thread handoff
+Preparation qualification added October 12: these timings use one copied executable preparation per arm. Later same-code, independent-copy controls measured a 7.6% backing-file difference on this host. Treat the elapsed-time estimates as observations of those preparations, rather than isolated code-benefit estimates. See the [preparation-aware CPU-cache report](../codex-cloud-2026-10-12-gnu-cpu-cache/README.md) for controls and updated qualification.
 
 Retained source: `b4d5c46d135f6ebc3dfc426e9e58d8e1729c89d0`.
 Baseline: `acfea2e61ba6dd1714c515dc0c6c6dff1d9e5f4a`, including the retained

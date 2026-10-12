@@ -1,0 +1,23 @@
+# To display the perf.data header info, please use --header/--header-only options.
+#
+#
+# Total Lost Samples: 0
+#
+# Samples: 777  of event 'cpu-clock:u'
+# Event count (approx.): 779337993
+#
+# Overhead  Command  Shared Object     Symbol                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     
+# ........  .......  ................  ...........................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................
+#
+    27.93%  bald     bald              [.] intel_check_word.constprop.0
+    14.03%  bald     bald              [.] get_common_cache_info.constprop.0
+    10.30%  bald     bald              [.] _RNvNtNtCs2isY2vBRLTu_10std_detect6detect5cache21detect_and_initialize
+     8.88%  bald     bald              [.] _dl_relocate_static_pie
+     6.05%  bald     bald              [.] handle_intel.constprop.0
+     1.80%  python3  python3.12        [.] _PyEval_EvalFrameDefault
+     1.03%  bald     bald              [.] _RNvCs4YUhI1bwhhR_16bald_resolve_run14resolve_finish
+
+
+#
+# (Cannot load tips.txt file, please install perf!)
+#
