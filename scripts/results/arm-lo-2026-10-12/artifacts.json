@@ -1,0 +1,8 @@
+{
+  "qualification_inputs": {
+    "local_path": "/Users/kevinheavey/Projects/bald-benchmark-artifacts/2026-10-12-scaleway-arm/arm-lo/qualified.json.inputs.gz",
+    "remote_path": "/home/user/bald-lo-evidence/qualified.json.inputs.gz",
+    "bytes": 2018668,
+    "sha256": "8d6e421db9cbe8abc4b5376aaec49af1ce308bdb23f8d7264f6b2e58dcbcd916"
+  }
+}

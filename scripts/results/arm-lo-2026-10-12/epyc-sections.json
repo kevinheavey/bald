@@ -1,0 +1,43 @@
+{
+  "binaries": {
+    "/var/tmp/bald-lo-evidence/bald-control": "5438d8b9258be1be1c492a85195c99a392a7757674bd57a516e069484f00595b",
+    "/var/tmp/bald-lo-evidence/bald-fresh-forced": "f360d38c46c3a1f1e913d70e6342419f5f96c35fb753f6b02039b8609d85bfe2"
+  },
+  "sections": {
+    ".text": {
+      "size_base": 25750819,
+      "size_candidate": 25750819,
+      "sha256_base": "0f14bde6a8fd00fd017fb0102b565c570dd01b4fcb73c73db2aef7ec6ad3aaed",
+      "sha256_candidate": "0f14bde6a8fd00fd017fb0102b565c570dd01b4fcb73c73db2aef7ec6ad3aaed",
+      "different_bytes": 0
+    },
+    ".rodata": {
+      "size_base": 958016,
+      "size_candidate": 958016,
+      "sha256_base": "34f0acd3af575befe8a70d10a41229b546dade28a674b0f83cabbc942887bf11",
+      "sha256_candidate": "34f0acd3af575befe8a70d10a41229b546dade28a674b0f83cabbc942887bf11",
+      "different_bytes": 0
+    },
+    ".eh_frame": {
+      "size_base": 2523612,
+      "size_candidate": 2523612,
+      "sha256_base": "2798dff3b601226d700ea8d0576f7c1a3953efaf3a927abd4d260587f7e1c09f",
+      "sha256_candidate": "2798dff3b601226d700ea8d0576f7c1a3953efaf3a927abd4d260587f7e1c09f",
+      "different_bytes": 0
+    },
+    ".data.rel.ro": {
+      "size_base": 731080,
+      "size_candidate": 731080,
+      "sha256_base": "b8805408d1d6ccd9849065dfe6b3e231e6cdac50973146077e4dbf69cbfe28cd",
+      "sha256_candidate": "cf958adb90845d31965482b2efb2fb385e2e58c9e6a29ab7efcce7664dee8c37",
+      "different_bytes": 1,
+      "changed_words": [
+        {
+          "offset": 551528,
+          "base": 454,
+          "candidate": 473
+        }
+      ]
+    }
+  }
+}
