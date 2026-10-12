@@ -1,0 +1,507 @@
+{
+  "method": "Flat sampled user-CPU shares, conditioned on linker comm; 128 verified fresh links per arm; not elapsed savings",
+  "arms": {
+    "bald": {
+      "total_samples": 424,
+      "symbols": [
+        {
+          "percent": 9.67,
+          "samples": 41,
+          "symbol": "bald_input_parse::object_parse_impl (.llvm.5631718829782524325)",
+          "mangled": "_RNvCs2s1z0pcnkzQ_16bald_input_parse17object_parse_impl.llvm.5631718829782524325"
+        },
+        {
+          "percent": 7.55,
+          "samples": 32,
+          "symbol": "_dl_relocate_static_pie",
+          "mangled": "_dl_relocate_static_pie"
+        },
+        {
+          "percent": 6.13,
+          "samples": 26,
+          "symbol": "intel_check_word.constprop.0",
+          "mangled": "intel_check_word.constprop.0"
+        },
+        {
+          "percent": 3.07,
+          "samples": 13,
+          "symbol": "rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::iter::enumerate::EnumerateProducer<rayon::slice::IterProducer<&bald_input_types::ObjectFile>>, rayon::iter::map::MapConsumer<rayon::iter::collect::consumer::CollectConsumer<core::result::Result<bald_layout_bin_classify::PreFile, anyhow::Error>>, bald_layout_bin_classify::classify_all::{closure#1}>>",
+          "mangled": "_RINvNvNtNtCsdBAR2bEz1rd_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB6_9enumerate17EnumerateProducerINtNtB8_5slice12IterProducerRNtCsl8VSPoofYNY_16bald_input_types10ObjectFileEEINtNtB6_3map11MapConsumerINtNtNtB6_7collect8consumer15CollectConsumerINtNtCsevLNFiNqfJP_4core6result6ResultNtCs55MOAFhy3dr_24bald_layout_bin_classify7PreFileNtCsfilho3fVYlT_6anyhow5ErrorEENCNvB4O_12classify_alls_0EEB4O_"
+        },
+        {
+          "percent": 3.07,
+          "samples": 13,
+          "symbol": "bald_layout_bin_classify::pack_file",
+          "mangled": "_RNvCs55MOAFhy3dr_24bald_layout_bin_classify9pack_file"
+        },
+        {
+          "percent": 3.07,
+          "samples": 13,
+          "symbol": "<&bald_resolve_shards::resolve_mid::{closure#2} as core::ops::function::FnMut<(usize,)>>::call_mut",
+          "mangled": "_RNvXs_NtNtNtCsevLNFiNqfJP_4core3ops8function5implsRNCNvCs7Wu3CnddUTy_19bald_resolve_shards11resolve_mids0_0INtB6_5FnMutTjEE8call_mutBR_"
+        },
+        {
+          "percent": 2.36,
+          "samples": 10,
+          "symbol": "bald_layout_assign_locals::build_file_symbols::{closure#1}",
+          "mangled": "_RNCNvCs7FmNW74ktOP_25bald_layout_assign_locals18build_file_symbolss_0B3_"
+        },
+        {
+          "percent": 1.89,
+          "samples": 8,
+          "symbol": "bald_layout_bin_merge_scan::scan_merge_section_obj::<16, 17>",
+          "mangled": "_RINvCslcB8H2f6uVr_26bald_layout_bin_merge_scan22scan_merge_section_objKj10_Kj11_EB2_"
+        },
+        {
+          "percent": 1.89,
+          "samples": 8,
+          "symbol": "bald_layout_assign::assign_addresses",
+          "mangled": "_RNvCseuGftcDrT8b_18bald_layout_assign16assign_addresses"
+        },
+        {
+          "percent": 1.65,
+          "samples": 7,
+          "symbol": "<std::thread::local::LocalKey<bald_arena_core::AlignArena>>::with::<<bald_input_storage::LinkStorage>::with_arena<&mut bald_input_types::ObjectFile, bald_input_parse::object_parse_impl::{closure#3}>::{closure#0}, &mut bald_input_types::ObjectFile>",
+          "mangled": "_RINvMs2_NtNtCsgHYyB3hU8Ec_3std6thread5localINtB6_8LocalKeyNtCsbLsPS7StAQ6_15bald_arena_core10AlignArenaE4withNCINvMs2_Cs26AAKRTUEiP_18bald_input_storageNtB1S_11LinkStorage10with_arenaQNtCsl8VSPoofYNY_16bald_input_types10ObjectFileNCNvCs2s1z0pcnkzQ_16bald_input_parse17object_parse_impls1_0E0B2V_EB3K_"
+        },
+        {
+          "percent": 1.65,
+          "samples": 7,
+          "symbol": "bald_output_apply::apply_section (.llvm.16577455632121769035)",
+          "mangled": "_RNvCsdDj7H95XZDV_17bald_output_apply13apply_section.llvm.16577455632121769035"
+        },
+        {
+          "percent": 1.65,
+          "samples": 7,
+          "symbol": "<bald_bumpalloc::Bump as core::alloc::global::GlobalAlloc>::alloc (.llvm.12840092999369142021)",
+          "mangled": "_RNvXCs1wGUhnZi9wU_14bald_bumpallocNtB2_4BumpNtNtNtCsevLNFiNqfJP_4core5alloc6global11GlobalAlloc5alloc.llvm.12840092999369142021"
+        },
+        {
+          "percent": 1.65,
+          "samples": 7,
+          "symbol": "__memmove_avx512_unaligned_erms",
+          "mangled": "__memmove_avx512_unaligned_erms"
+        },
+        {
+          "percent": 1.65,
+          "samples": 7,
+          "symbol": "get_common_cache_info.constprop.0",
+          "mangled": "get_common_cache_info.constprop.0"
+        },
+        {
+          "percent": 1.42,
+          "samples": 6,
+          "symbol": "rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::iter::enumerate::EnumerateProducer<rayon::slice::IterProducer<&mut [bald_layout_placement::Placement]>>, rayon::iter::map::MapConsumer<rayon::iter::collect::consumer::CollectConsumer<bald_output_code_fill::FileFill>, bald_output_code_fill::write_code_fill::{closure#3}>>",
+          "mangled": "_RINvNvNtNtCsdBAR2bEz1rd_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB6_9enumerate17EnumerateProducerINtNtB8_5slice12IterProducerQSNtCsaM9QLAD0SVQ_21bald_layout_placement9PlacementEEINtNtB6_3map11MapConsumerINtNtNtB6_7collect8consumer15CollectConsumerNtCsfCS8Zlq2Auf_21bald_output_code_fill8FileFillENCNvB4g_15write_code_fills1_0EEB4g_"
+        },
+        {
+          "percent": 1.42,
+          "samples": 6,
+          "symbol": "rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::iter::enumerate::EnumerateProducer<rayon::slice::chunks::ChunksMutProducer<bald_resolve_types::Global>>, rayon::iter::for_each::ForEachConsumer<bald_layout_assign_symbols::collect_global_records<bald_layout_assign_values::GlobalOut, bald_layout_assign::assign_addresses::{closure#6}, bald_layout_assign::assign_addresses::{closure#7}>::{closure#0}>>",
+          "mangled": "_RINvNvNtNtCsdBAR2bEz1rd_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB6_9enumerate17EnumerateProducerINtNtNtB8_5slice6chunks17ChunksMutProducerNtCseNy6Pq07Evb_18bald_resolve_types6GlobalEEINtNtB6_8for_each15ForEachConsumerNCINvCsktWqA6sQFvf_26bald_layout_assign_symbols22collect_global_recordsNtCsdpceQzmz8jc_25bald_layout_assign_values9GlobalOutNCNvCseuGftcDrT8b_18bald_layout_assign16assign_addressess4_0NCB5N_s5_0E0EEB5P_"
+        },
+        {
+          "percent": 1.42,
+          "samples": 6,
+          "symbol": "rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::slice::IterProducer<(usize, usize)>, rayon::iter::map::MapConsumer<rayon::iter::collect::consumer::CollectConsumer<(alloc::vec::Vec<bald_resolve_extract_drain::QueueEntry>, alloc::vec::Vec<(&[u8], bald_resolve_extract_types::WhyReferrer)>)>, bald_resolve_extract_drain::speculate<bald_resolve_extract::engine::drain<bald_input_types::LoadedFile, bald_resolve_extract::engine::select_live_inputs<bald_input_types::LoadedFile>::{closure#2}, bald_resolve_extract::engine::drain_with_pipeline<bald_input_types::LoadedFile, bald_resolve_extract::engine::select_live_inputs<bald_input_types::LoadedFile>::{closure#2}>::{closure#1}>::{closure#0}, bald_resolve_extract::engine::select_live_inputs<bald_input_types::LoadedFile>::{closure#2}, bald_resolve_extract::engine::drain<bald_input_types::LoadedFile, bald_resolve_extract::engine::select_live_inputs<bald_input_types::LoadedFile>::{closure#2}, bald_resolve_extract::engine::drain_with_pipeline<bald_input_types::LoadedFile, bald_resolve_extract::engine::select_live_inputs<bald_input_types::LoadedFile>::{closure#2}>::{closure#1}>::{closure#1}>::{closure#1}::{closure#0}>>",
+          "mangled": "_RINvNvNtNtCsdBAR2bEz1rd_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB8_5slice12IterProducerTjjEEINtNtB6_3map11MapConsumerINtNtNtB6_7collect8consumer15CollectConsumerTINtNtCs1C1lLj4PWSY_5alloc3vec3VecNtCsa2JRwG2kqoc_26bald_resolve_extract_drain10QueueEntryEIB2T_TRShNtCslFx5pgA9win_26bald_resolve_extract_types11WhyReferrerEEEENCNCINvB3r_9speculateNCINvNtCsfmYZCIunx4l_20bald_resolve_extract6engine5drainNtCsl8VSPoofYNY_16bald_input_types10LoadedFileNCINvB5S_18select_live_inputsB6H_Es0_0NCINvB5S_19drain_with_pipelineB6H_B7r_Es_0E0B7r_NCB5P_s_0Es_00EEB5U_"
+        },
+        {
+          "percent": 1.42,
+          "samples": 6,
+          "symbol": "bald_input_archive::parse_archive_with_stats",
+          "mangled": "_RNvCs3UJHV2GV5jS_18bald_input_archive24parse_archive_with_stats"
+        },
+        {
+          "percent": 1.42,
+          "samples": 6,
+          "symbol": "<bald_layout_bin_chunks::Chunks>::push",
+          "mangled": "_RNvMs0_CsaCoakkwfskK_22bald_layout_bin_chunksNtB5_6Chunks4push"
+        },
+        {
+          "percent": 1.42,
+          "samples": 6,
+          "symbol": "handle_intel.constprop.0",
+          "mangled": "handle_intel.constprop.0"
+        },
+        {
+          "percent": 1.18,
+          "samples": 5,
+          "symbol": "rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::iter::len::MaxLenProducer<rayon::slice::IterProducer<bald_output_tail::write_tail::SymtabUnit>>, rayon::iter::map::MapConsumer<rayon::iter::try_reduce::TryReduceConsumer<rayon::iter::ParallelIterator::try_for_each::ok<core::result::Result<(), bald_elf_abi::Elf32RangeError>>, <() as core::default::Default>::default>, bald_output_tail::write_tail::{closure#3}>>",
+          "mangled": "_RINvNvNtNtCsdBAR2bEz1rd_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB6_3len14MaxLenProducerINtNtB8_5slice12IterProducerNtNvCs1Y534iQAUUS_16bald_output_tail10write_tail10SymtabUnitEEINtNtB6_3map11MapConsumerINtNtB6_10try_reduce17TryReduceConsumerINvNvNtB6_16ParallelIterator12try_for_each2okINtNtCsevLNFiNqfJP_4core6result6ResultuNtCskRIpPzMscKX_12bald_elf_abi15Elf32RangeErrorEENvYuNtNtB4X_7default7Default7defaultENCB29_s1_0EEB2b_"
+        },
+        {
+          "percent": 1.18,
+          "samples": 5,
+          "symbol": "rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::iter::enumerate::EnumerateProducer<rayon::slice::IterProducer<&bald_input_types::ObjectFile>>, rayon::iter::map::MapConsumer<rayon::iter::collect::consumer::CollectConsumer<&mut [bald_layout_placement::Placement]>, bald_layout_bin_core::parallel::bin::{closure#10}>>",
+          "mangled": "_RINvNvNtNtCsdBAR2bEz1rd_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB6_9enumerate17EnumerateProducerINtNtB8_5slice12IterProducerRNtCsl8VSPoofYNY_16bald_input_types10ObjectFileEEINtNtB6_3map11MapConsumerINtNtNtB6_7collect8consumer15CollectConsumerQSNtCsaM9QLAD0SVQ_21bald_layout_placement9PlacementENCNvNtCsf30xSAEZYpq_20bald_layout_bin_core8parallel3bins8_0EEB56_"
+        },
+        {
+          "percent": 1.18,
+          "samples": 5,
+          "symbol": "bald_layout_bin_core::parallel::bin::{closure#7}",
+          "mangled": "_RNCNvNtCsf30xSAEZYpq_20bald_layout_bin_core8parallel3bins5_0B5_"
+        },
+        {
+          "percent": 1.18,
+          "samples": 5,
+          "symbol": "<&bald_layout_bin_merge_dedup::dedup_frags<16, 17>::{closure#6} as core::ops::function::FnMut<(usize,)>>::call_mut",
+          "mangled": "_RNvXs_NtNtNtCsevLNFiNqfJP_4core3ops8function5implsRNCINvCslfa00kF7pxc_27bald_layout_bin_merge_dedup11dedup_fragsKj10_Kj11_Es4_0INtB6_5FnMutTjEE8call_mutBS_"
+        },
+        {
+          "percent": 0.94,
+          "samples": 4,
+          "symbol": "bald_layout_bin_merge_finish::finish_merge_dedup::<16, 17>",
+          "mangled": "_RINvCs7Em5EquRnnZ_28bald_layout_bin_merge_finish18finish_merge_dedupKj10_Kj11_ECs7kaCSdHfZ7D_15bald_layout_bin"
+        },
+        {
+          "percent": 0.94,
+          "samples": 4,
+          "symbol": "<hashbrown::raw::RawTable<(usize, ())>>::reserve_rehash::<hashbrown::map::make_hasher<usize, (), rustc_hash::FxBuildHasher>::{closure#0}>",
+          "mangled": "_RINvMs6_NtCskibSv91bgl1_9hashbrown3rawINtB6_8RawTableTjuEE14reserve_rehashNCINvNtB8_3map11make_hasherjuNtCsg5df56TFfH8_10rustc_hash13FxBuildHasherE0ECsa2JRwG2kqoc_26bald_resolve_extract_drain"
+        },
+        {
+          "percent": 0.94,
+          "samples": 4,
+          "symbol": "bald_resolve_extract::engine::select_live_inputs::<bald_input_types::LoadedFile> (.llvm.1859027028809828357)",
+          "mangled": "_RINvNtCsfmYZCIunx4l_20bald_resolve_extract6engine18select_live_inputsNtCsl8VSPoofYNY_16bald_input_types10LoadedFileEB4_.llvm.1859027028809828357"
+        },
+        {
+          "percent": 0.94,
+          "samples": 4,
+          "symbol": "rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::iter::enumerate::EnumerateProducer<rayon::slice::IterProducer<bald_input_types::LoadedFile>>, rayon::iter::map::MapConsumer<rayon::iter::collect::consumer::CollectConsumer<bald_resolve_extract::engine::FileSeed>, bald_resolve_extract::engine::collect_eager_seeds<bald_input_types::LoadedFile, bald_resolve_extract::engine::select_live_inputs<bald_input_types::LoadedFile>::{closure#2}>::{closure#0}>>",
+          "mangled": "_RINvNvNtNtCsdBAR2bEz1rd_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB6_9enumerate17EnumerateProducerINtNtB8_5slice12IterProducerNtCsl8VSPoofYNY_16bald_input_types10LoadedFileEEINtNtB6_3map11MapConsumerINtNtNtB6_7collect8consumer15CollectConsumerNtNtCsfmYZCIunx4l_20bald_resolve_extract6engine8FileSeedENCINvB4b_19collect_eager_seedsB2g_NCINvB4b_18select_live_inputsB2g_Es0_0E0EEB4d_"
+        },
+        {
+          "percent": 0.94,
+          "samples": 4,
+          "symbol": "bald_reloc_scan_x86_64::scan_file_x86_64",
+          "mangled": "_RNvCs4wKpVUgdR7M_22bald_reloc_scan_x86_6416scan_file_x86_64"
+        },
+        {
+          "percent": 0.94,
+          "samples": 4,
+          "symbol": "<bald_resolve_extract::engine::MemberResolver>::resolve",
+          "mangled": "_RNvMs0_NtCsfmYZCIunx4l_20bald_resolve_extract6engineNtB5_14MemberResolver7resolve"
+        },
+        {
+          "percent": 0.94,
+          "samples": 4,
+          "symbol": "<std::sys::sync::once::futex::Once>::call",
+          "mangled": "_RNvMs0_NtNtNtNtCsgHYyB3hU8Ec_3std3sys4sync4once5futexNtB5_4Once4call"
+        },
+        {
+          "percent": 0.94,
+          "samples": 4,
+          "symbol": "<bald_layout_bin_classify::ChunkLookup>::find",
+          "mangled": "_RNvMs_Cs55MOAFhy3dr_24bald_layout_bin_classifyNtB4_11ChunkLookup4find"
+        },
+        {
+          "percent": 0.94,
+          "samples": 4,
+          "symbol": "bald_layout_bin_core::parallel::bin",
+          "mangled": "_RNvNtCsf30xSAEZYpq_20bald_layout_bin_core8parallel3bin"
+        },
+        {
+          "percent": 0.94,
+          "samples": 4,
+          "symbol": "__memcmp_evex_movbe",
+          "mangled": "__memcmp_evex_movbe"
+        },
+        {
+          "percent": 0.71,
+          "samples": 3,
+          "symbol": "rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::iter::enumerate::EnumerateProducer<rayon::iter::len::MinLenProducer<rayon::slice::IterProducer<&bald_input_types::ObjectFile>>>, rayon::iter::map::MapConsumer<rayon::iter::collect::consumer::CollectConsumer<bald_layout_assign_locals::FileSymbols>, bald_layout_assign_locals::build_file_symbols::{closure#1}>>",
+          "mangled": "_RINvNvNtNtCsdBAR2bEz1rd_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB6_9enumerate17EnumerateProducerINtNtB6_3len14MinLenProducerINtNtB8_5slice12IterProducerRNtCsl8VSPoofYNY_16bald_input_types10ObjectFileEEEINtNtB6_3map11MapConsumerINtNtNtB6_7collect8consumer15CollectConsumerNtCs7FmNW74ktOP_25bald_layout_assign_locals11FileSymbolsENCNvB4F_18build_file_symbolss_0EEB4F_"
+        },
+        {
+          "percent": 0.71,
+          "samples": 3,
+          "symbol": "rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::iter::enumerate::EnumerateProducer<rayon::slice::IterProducer<&bald_input_types::ObjectFile>>, rayon::iter::map::MapConsumer<rayon::iter::collect::consumer::CollectConsumer<core::result::Result<bald_reloc_scan::ScanResult, anyhow::Error>>, bald_layout_dyn_scan::scan_pre::{closure#1}>>",
+          "mangled": "_RINvNvNtNtCsdBAR2bEz1rd_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB6_9enumerate17EnumerateProducerINtNtB8_5slice12IterProducerRNtCsl8VSPoofYNY_16bald_input_types10ObjectFileEEINtNtB6_3map11MapConsumerINtNtNtB6_7collect8consumer15CollectConsumerINtNtCsevLNFiNqfJP_4core6result6ResultNtCslqNJvOIRphC_15bald_reloc_scan10ScanResultNtCsfilho3fVYlT_6anyhow5ErrorEENCNvCsfTSb0OvjpdZ_20bald_layout_dyn_scan8scan_pres_0EEB64_"
+        },
+        {
+          "percent": 0.71,
+          "samples": 3,
+          "symbol": "bald_layout_bin_classify::classify_all",
+          "mangled": "_RNvCs55MOAFhy3dr_24bald_layout_bin_classify12classify_all"
+        },
+        {
+          "percent": 0.71,
+          "samples": 3,
+          "symbol": "bald_layout_dyn_scan::scan_pre",
+          "mangled": "_RNvCsfTSb0OvjpdZ_20bald_layout_dyn_scan8scan_pre"
+        },
+        {
+          "percent": 0.71,
+          "samples": 3,
+          "symbol": "bald_input_decompress::section_data",
+          "mangled": "_RNvCsgeS9vWp9BNb_21bald_input_decompress12section_data"
+        },
+        {
+          "percent": 0.71,
+          "samples": 3,
+          "symbol": "bald_layout_assign_symbols::section_sym_value",
+          "mangled": "_RNvCsktWqA6sQFvf_26bald_layout_assign_symbols17section_sym_value"
+        },
+        {
+          "percent": 0.71,
+          "samples": 3,
+          "symbol": "bald_layout_bin_merge_scan::scan_merge_sections_dispatch",
+          "mangled": "_RNvCslcB8H2f6uVr_26bald_layout_bin_merge_scan28scan_merge_sections_dispatch"
+        },
+        {
+          "percent": 0.71,
+          "samples": 3,
+          "symbol": "<bald_layout_bin_classify::NameLookup>::intern",
+          "mangled": "_RNvMCs55MOAFhy3dr_24bald_layout_bin_classifyNtB2_10NameLookup6intern"
+        },
+        {
+          "percent": 0.71,
+          "samples": 3,
+          "symbol": "<bald_layout_assign_values::GlobalResolveContext>::resolve_general",
+          "mangled": "_RNvMCsdpceQzmz8jc_25bald_layout_assign_valuesNtB2_20GlobalResolveContext15resolve_general"
+        },
+        {
+          "percent": 0.71,
+          "samples": 3,
+          "symbol": "bald_resolve_extract::engine::merge_file_seeds",
+          "mangled": "_RNvNtCsfmYZCIunx4l_20bald_resolve_extract6engine16merge_file_seeds"
+        },
+        {
+          "percent": 0.71,
+          "samples": 3,
+          "symbol": "__strlen_evex",
+          "mangled": "__strlen_evex"
+        }
+      ]
+    },
+    "wild": {
+      "total_samples": 410,
+      "symbols": [
+        {
+          "percent": 5.37,
+          "samples": 22,
+          "symbol": "rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::iter::zip::ZipProducer<rayon::slice::IterMutProducer<libwild::resolution::ResolvedGroup<libwild::elf::Elf<libwild::elf::Class64>>>, rayon::slice::IterMutProducer<sharded_vec_writer::Shard<libwild::part_id::PartId>>>, rayon::iter::map_with::MapInitConsumer<rayon::iter::try_reduce::TryReduceConsumer<rayon::iter::ParallelIterator::try_for_each_init::ok<core::result::Result<(), libwild::error::Error>>, <() as core::default::Default>::default>, libwild::resolution::resolve_sections<libwild::elf::Elf<libwild::elf::Class64>>::{closure#1}, libwild::resolution::resolve_sections<libwild::elf::Elf<libwild::elf::Class64>>::{closure#2}>>",
+          "mangled": "_RINvNvNtNtCsj0jRGqKMKiT_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB6_3zip11ZipProducerINtNtB8_5slice15IterMutProducerINtNtCs1KJgwSq3ynk_7libwild10resolution13ResolvedGroupINtNtB2c_3elf3ElfNtB32_7Class64EEEIB1D_INtCsgt7viPK89Za_18sharded_vec_writer5ShardNtNtB2c_7part_id6PartIdEEEINtNtB6_8map_with15MapInitConsumerINtNtB6_10try_reduce17TryReduceConsumerINvNvNtB6_16ParallelIterator17try_for_each_init2okINtNtCsc36rpYXAlPq_4core6result6ResultuNtNtB2c_5error5ErrorEENvYuNtNtB6N_7default7Default7defaultENCINvB2a_16resolve_sectionsB2Z_Es_0NCB8k_s0_0EEB2c_"
+        },
+        {
+          "percent": 4.39,
+          "samples": 18,
+          "symbol": "<libwild::layout::FileLayoutState<libwild::elf::Elf<libwild::elf::Class64>>>::finalise_layout",
+          "mangled": "_RNvMsm_NtCs1KJgwSq3ynk_7libwild6layoutINtB5_15FileLayoutStateINtNtB7_3elf3ElfNtB10_7Class64EE15finalise_layoutB7_"
+        },
+        {
+          "percent": 3.41,
+          "samples": 14,
+          "symbol": "libwild::elf_writer::apply_relocations::<libwild::elf::Class64, libwild::elf_x86_64::ElfX86_64, libwild::elf::ElfRela<libwild::elf::Class64>, core::iter::adapters::map::Map<core::slice::iter::Iter<object::elf::Rela64<object::endian::LittleEndian>>, libwild::elf_writer::write_object_section<libwild::elf::Class64, libwild::elf_x86_64::ElfX86_64>::{closure#0}>>",
+          "mangled": "_RINvNtCs1KJgwSq3ynk_7libwild10elf_writer17apply_relocationsNtNtB4_3elf7Class64NtNtB4_10elf_x86_649ElfX86_64INtBX_7ElfRelaBV_EINtNtNtNtCsc36rpYXAlPq_4core4iter8adapters3map3MapINtNtNtB28_5slice4iter4IterINtNtCs6g5IEAKlPi1_6object3elf6Rela64NtNtB3j_6endian12LittleEndianEENCINvB2_20write_object_sectionBV_B1e_E0EEB4_"
+        },
+        {
+          "percent": 2.93,
+          "samples": 12,
+          "symbol": "<libwild::resolution::Resolver<libwild::elf::Elf<libwild::elf::Class64>>>::resolve_symbols_and_select_archive_entries",
+          "mangled": "_RNvMNtCs1KJgwSq3ynk_7libwild10resolutionINtB2_8ResolverINtNtB4_3elf3ElfNtBU_7Class64EE42resolve_symbols_and_select_archive_entriesB4_"
+        },
+        {
+          "percent": 2.93,
+          "samples": 12,
+          "symbol": "0x0000000000015b0c",
+          "mangled": "0x0000000000015b0c"
+        },
+        {
+          "percent": 2.68,
+          "samples": 11,
+          "symbol": "<libwild::layout::ObjectLayoutState<libwild::elf::Elf<libwild::elf::Class64>>>::finalise_sizes",
+          "mangled": "_RNvMsI_NtCs1KJgwSq3ynk_7libwild6layoutINtB5_17ObjectLayoutStateINtNtB7_3elf3ElfNtB12_7Class64EE14finalise_sizesB7_"
+        },
+        {
+          "percent": 2.44,
+          "samples": 10,
+          "symbol": "<libwild::layout::GroupState<libwild::elf::Elf<libwild::elf::Class64>>>::do_pending_work::<libwild::elf_x86_64::ElfX86_64>",
+          "mangled": "_RINvMsj_NtCs1KJgwSq3ynk_7libwild6layoutINtB6_10GroupStateINtNtB8_3elf3ElfNtBW_7Class64EE15do_pending_workNtNtB8_10elf_x86_649ElfX86_64EB8_"
+        },
+        {
+          "percent": 2.2,
+          "samples": 9,
+          "symbol": "cfree",
+          "mangled": "cfree"
+        },
+        {
+          "percent": 2.2,
+          "samples": 9,
+          "symbol": "0x0000000000016074",
+          "mangled": "0x0000000000016074"
+        },
+        {
+          "percent": 2.2,
+          "samples": 9,
+          "symbol": "0x000000000001619f",
+          "mangled": "0x000000000001619f"
+        },
+        {
+          "percent": 1.95,
+          "samples": 8,
+          "symbol": "<libwild::elf::Elf<libwild::elf::Class64> as libwild::platform::Platform>::load_object_section_relocations::<libwild::elf_x86_64::ElfX86_64>",
+          "mangled": "_RINvXs9_NtCs1KJgwSq3ynk_7libwild3elfINtB6_3ElfNtB6_7Class64ENtNtB8_8platform8Platform31load_object_section_relocationsNtNtB8_10elf_x86_649ElfX86_64EB8_"
+        },
+        {
+          "percent": 1.95,
+          "samples": 8,
+          "symbol": "<core::iter::adapters::map::Map<core::iter::adapters::take_while::TakeWhile<core::iter::adapters::map::Map<core::iter::adapters::map::Map<core::slice::iter::IterMut<libwild::symbol_db::SymbolWriterShard<libwild::elf::Elf<libwild::elf::Class64>>>, &libwild::symbol_db::read_symbols<libwild::elf::Elf<libwild::elf::Class64>>::{closure#0}>, &<core::result::Result<_, _> as rayon::iter::FromParallelIterator<core::result::Result<_, _>>>::from_par_iter::ok<libwild::symbol_db::SymbolLoadOutputs, libwild::error::Error>::{closure#0}>, <rayon::iter::while_some::WhileSomeFolder<_> as rayon::iter::plumbing::Folder<core::option::Option<_>>>::consume_iter::some<libwild::symbol_db::SymbolLoadOutputs>::{closure#0}>, <core::option::Option<libwild::symbol_db::SymbolLoadOutputs>>::unwrap> as core::iter::traits::iterator::Iterator>::next",
+          "mangled": "_RNvXs0_NtNtNtCsc36rpYXAlPq_4core4iter8adapters3mapINtB5_3MapINtNtB7_10take_while9TakeWhileIBN_IBN_INtNtNtBb_5slice4iter7IterMutINtNtCs1KJgwSq3ynk_7libwild9symbol_db17SymbolWriterShardINtNtB26_3elf3ElfNtB2Y_7Class64EEERNCINvB24_12read_symbolsB2V_E0ERNCINvNvXs2_NtCsj0jRGqKMKiT_5rayon6resultINtNtBb_6result6ResultppEINtNtB4c_4iter20FromParallelIteratorIB4E_ppEE13from_par_iter2okNtB24_17SymbolLoadOutputsNtNtB26_5error5ErrorE0ENCINvNvXs2_NtB55_10while_someINtB70_15WhileSomeFolderpEINtNtB55_8plumbing6FolderINtNtBb_6option6OptionpEE12consume_iter4someB63_E0ENvMB8a_IB88_B63_E6unwrapENtNtNtB9_6traits8iterator8Iterator4nextB26_"
+        },
+        {
+          "percent": 1.71,
+          "samples": 7,
+          "symbol": "<libwild::layout::CommonGroupState<libwild::elf::Elf<libwild::elf::Class64>>>::store_section_attributes",
+          "mangled": "_RNvMsf_NtCs1KJgwSq3ynk_7libwild6layoutINtB5_16CommonGroupStateINtNtB7_3elf3ElfNtB11_7Class64EE24store_section_attributesB7_"
+        },
+        {
+          "percent": 1.71,
+          "samples": 7,
+          "symbol": "__cpu_indicator_init",
+          "mangled": "__cpu_indicator_init"
+        },
+        {
+          "percent": 1.71,
+          "samples": 7,
+          "symbol": "0x00000000000a03d6",
+          "mangled": "0x00000000000a03d6"
+        },
+        {
+          "percent": 1.46,
+          "samples": 6,
+          "symbol": "libwild::elf_writer::write_file::<libwild::elf::Class64, libwild::elf_x86_64::ElfX86_64>",
+          "mangled": "_RINvNtCs1KJgwSq3ynk_7libwild10elf_writer10write_fileNtNtB4_3elf7Class64NtNtB4_10elf_x86_649ElfX86_64EB4_"
+        },
+        {
+          "percent": 1.46,
+          "samples": 6,
+          "symbol": "libwild::elf_writer::write_symbols::<libwild::elf::Class64>",
+          "mangled": "_RINvNtCs1KJgwSq3ynk_7libwild10elf_writer13write_symbolsNtNtB4_3elf7Class64EB4_"
+        },
+        {
+          "percent": 1.46,
+          "samples": 6,
+          "symbol": "<hashbrown::raw::RawTable<libwild::layout_rules::SectionRule>>::find::<<libwild::layout_rules::SectionRules>::lookup_rule::{closure#0}>::{closure#0}",
+          "mangled": "_RNCINvMs6_NtCscKNBl81yTl0_9hashbrown3rawINtB8_8RawTableNtNtCs1KJgwSq3ynk_7libwild12layout_rules11SectionRuleE4findNCNvMs5_BT_NtBT_12SectionRules11lookup_rule0E0BV_"
+        },
+        {
+          "percent": 1.46,
+          "samples": 6,
+          "symbol": "<memchr::arch::x86_64::avx2::memchr::One>::find_raw_avx2",
+          "mangled": "_RNvMNtNtNtNtCslJCNgmHVBKD_6memchr4arch6x86_644avx26memchrNtB2_3One13find_raw_avx2"
+        },
+        {
+          "percent": 1.46,
+          "samples": 6,
+          "symbol": "0x000000000001602c",
+          "mangled": "0x000000000001602c"
+        },
+        {
+          "percent": 1.46,
+          "samples": 6,
+          "symbol": "0x00000000000a043d",
+          "mangled": "0x00000000000a043d"
+        },
+        {
+          "percent": 1.22,
+          "samples": 5,
+          "symbol": "<libwild::symbol_db::SymbolDb<libwild::elf::Elf<libwild::elf::Class64>>>::add_inputs",
+          "mangled": "_RNvMs1_NtCs1KJgwSq3ynk_7libwild9symbol_dbINtB5_8SymbolDbINtNtB7_3elf3ElfNtBV_7Class64EE10add_inputsB7_"
+        },
+        {
+          "percent": 1.22,
+          "samples": 5,
+          "symbol": "<libwild::elf::File<libwild::elf::Class64> as libwild::platform::ObjectFile>::section_name",
+          "mangled": "_RNvXsb_NtCs1KJgwSq3ynk_7libwild3elfINtB5_4FileNtB5_7Class64ENtNtB7_8platform10ObjectFile12section_nameB7_"
+        },
+        {
+          "percent": 1.22,
+          "samples": 5,
+          "symbol": "0x00000000000a03c2",
+          "mangled": "0x00000000000a03c2"
+        },
+        {
+          "percent": 0.98,
+          "samples": 4,
+          "symbol": "<libwild::layout::ObjectLayoutState<libwild::elf::Elf<libwild::elf::Class64>>>::load_section::<libwild::elf_x86_64::ElfX86_64>",
+          "mangled": "_RINvMsI_NtCs1KJgwSq3ynk_7libwild6layoutINtB6_17ObjectLayoutStateINtNtB8_3elf3ElfNtB13_7Class64EE12load_sectionNtNtB8_10elf_x86_649ElfX86_64EB8_"
+        },
+        {
+          "percent": 0.98,
+          "samples": 4,
+          "symbol": "rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::slice::IterMutProducer<libwild::layout::GroupState<libwild::elf::Elf<libwild::elf::Class64>>>, rayon::iter::map::MapConsumer<rayon::iter::try_reduce::TryReduceConsumer<rayon::iter::ParallelIterator::try_for_each::ok<core::result::Result<(), libwild::error::Error>>, <() as core::default::Default>::default>, libwild::layout::finalise_all_sizes<libwild::elf::Elf<libwild::elf::Class64>, libwild::elf_x86_64::ElfX86_64>::{closure#0}>>",
+          "mangled": "_RINvNvNtNtCsj0jRGqKMKiT_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB8_5slice15IterMutProducerINtNtCs1KJgwSq3ynk_7libwild6layout10GroupStateINtNtB1N_3elf3ElfNtB2v_7Class64EEEINtNtB6_3map11MapConsumerINtNtB6_10try_reduce17TryReduceConsumerINvNvNtB6_16ParallelIterator12try_for_each2okINtNtCsc36rpYXAlPq_4core6result6ResultuNtNtB1N_5error5ErrorEENvYuNtNtB4Q_7default7Default7defaultENCINvB1L_18finalise_all_sizesB2s_NtNtB1N_10elf_x86_649ElfX86_64E0EEB1N_"
+        },
+        {
+          "percent": 0.98,
+          "samples": 4,
+          "symbol": "alloc::fmt::format::format_inner",
+          "mangled": "_RNvNvNtCscHgRw1M2fX5_5alloc3fmt6format12format_inner"
+        },
+        {
+          "percent": 0.98,
+          "samples": 4,
+          "symbol": "<rayon_core::job::HeapJob<<rayon_core::scope::Scope>::spawn<libwild::layout::queue_initial_group_processing<libwild::elf_x86_64::ElfX86_64>::{closure#0}::{closure#0}>::{closure#0}> as rayon_core::job::Job>::execute",
+          "mangled": "_RNvXs4_NtCs9SMHWR58519_10rayon_core3jobINtB5_7HeapJobNCINvMNtB7_5scopeNtBV_5Scope5spawnNCNCINvNtCs1KJgwSq3ynk_7libwild6layout30queue_initial_group_processingNtNtB1w_10elf_x86_649ElfX86_64E00E0ENtB5_3Job7executeB1w_"
+        },
+        {
+          "percent": 0.98,
+          "samples": 4,
+          "symbol": "0x0000000000015c68",
+          "mangled": "0x0000000000015c68"
+        },
+        {
+          "percent": 0.98,
+          "samples": 4,
+          "symbol": "0x00000000000a06a6",
+          "mangled": "0x00000000000a06a6"
+        },
+        {
+          "percent": 0.73,
+          "samples": 3,
+          "symbol": "<libwild::string_merging::StringMergeInputs>::new::<libwild::elf::Elf<libwild::elf::Class64>>",
+          "mangled": "_RINvMs2_NtCs1KJgwSq3ynk_7libwild14string_mergingNtB6_17StringMergeInputs3newINtNtB8_3elf3ElfNtB1f_7Class64EEB8_"
+        },
+        {
+          "percent": 0.73,
+          "samples": 3,
+          "symbol": "memchr::arch::x86_64::memchr::memchr_raw::find_avx2",
+          "mangled": "_RNvNvNtNtNtCslJCNgmHVBKD_6memchr4arch6x86_646memchr10memchr_raw9find_avx2"
+        },
+        {
+          "percent": 0.73,
+          "samples": 3,
+          "symbol": "<&[u8] as object::read::read_ref::ReadRef>::read_bytes_at_until",
+          "mangled": "_RNvXNtNtCs6g5IEAKlPi1_6object4read8read_refRShNtB2_7ReadRef19read_bytes_at_until"
+        },
+        {
+          "percent": 0.73,
+          "samples": 3,
+          "symbol": "__libc_calloc",
+          "mangled": "__libc_calloc"
+        },
+        {
+          "percent": 0.73,
+          "samples": 3,
+          "symbol": "0x000000000009eb1d",
+          "mangled": "0x000000000009eb1d"
+        },
+        {
+          "percent": 0.73,
+          "samples": 3,
+          "symbol": "0x0000000000172221",
+          "mangled": "0x0000000000172221"
+        },
+        {
+          "percent": 0.73,
+          "samples": 3,
+          "symbol": "0x000000000017b800",
+          "mangled": "0x000000000017b800"
+        }
+      ]
+    }
+  }
+}

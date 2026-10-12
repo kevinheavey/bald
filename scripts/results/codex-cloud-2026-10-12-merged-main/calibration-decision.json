@@ -1,0 +1,9 @@
+{
+  "passed": false,
+  "ratio": [
+    0.9983147228204667,
+    0.989664382132524,
+    1.007040673377137
+  ],
+  "policy": "Preserve failed gate; no retry or pooling; continue original fixed-count source runs as diagnostics without source-only qualification. Independent-copy comparisons retain their own per-case negative controls."
+}

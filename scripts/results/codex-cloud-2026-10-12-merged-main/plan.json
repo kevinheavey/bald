@@ -1,0 +1,60 @@
+{
+  "source_commit": "b3fc01a23",
+  "baseline_source_commit": "9c3014b2d7bee46d91ba77b5b136e4d385e11cc8",
+  "fixed_counts": true,
+  "calibration": {
+    "units": 64,
+    "rounds": 32,
+    "cpu_limit": 1,
+    "gate": "95% CI within [.99,1.01]"
+  },
+  "tiny": {
+    "units": 128,
+    "rounds": 32,
+    "cpu_limit": 1
+  },
+  "corpus": {
+    "units": 16,
+    "rounds": 8,
+    "cpu_limit": 2,
+    "threads": [
+      1,
+      4
+    ],
+    "cases": "all 14 original workloads plus two relative-path chains"
+  },
+  "ripgrep_release_precision": {
+    "units": 256,
+    "rounds": 8,
+    "cpu_limit": 2,
+    "threads": [
+      1
+    ],
+    "interval": "95%; +/-1% parity requires entire CI inside [.99,1.01]; no adaptive stopping",
+    "expected_halfwidth_from_previous_unit_sd": 0.00661
+  },
+  "reference": {
+    "replicas": 20,
+    "blocks": 8,
+    "rounds": 40,
+    "cpu_limit": 2,
+    "case": "chain-9",
+    "simultaneous_contrasts": 6,
+    "control": "independently copied prior Bald",
+    "qualification": "1% margin plus negative-control uncertainty"
+  },
+  "policy": "Fresh output; no fork; BALD_CACHE=0; common tmpfs executables; warm inputs; verify every result; balanced orders and source assignments; no trimming or selection; preserve failed runs",
+  "reference_corpus": {
+    "replicas": 20,
+    "blocks": 1,
+    "rounds": 10,
+    "cpu_limit": 2,
+    "threads": [
+      1,
+      4
+    ],
+    "cases": "14 original workloads",
+    "inference": "Preparation-cluster intervals; exploratory per-cell 95% intervals and simultaneous family intervals; same-code-control uncertainty applied. Diagnostic ranking uses point estimates only.",
+    "preflight_adjustment": "Complete forward/reverse cyclic execution block for exact position and pairwise order balance; fixed before any timing."
+  }
+}

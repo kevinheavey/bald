@@ -1,0 +1,65 @@
+{
+  "source_commit": "b3fc01a23d08addfdb1ce29ef2762ec48c494f5b",
+  "baseline_source_commit": "9c3014b2d7bee46d91ba77b5b136e4d385e11cc8",
+  "binaries": [
+    {
+      "arm": "before",
+      "path": "/tmp/bald-merged-final-20261012/before/bald",
+      "source": "/tmp/bald-cpu-final-20261012/after1/bald",
+      "sha256": "f9dbb28d4273fa608cfdb6a19cb833310d9bed2e787abce2d8b47cd657733b4e",
+      "bytes": 235636072,
+      "preparation": "ordinary copy into common tmpfs"
+    },
+    {
+      "arm": "before",
+      "path": "/tmp/bald-merged-final-20261012/before/bald-dynamic",
+      "source": "/tmp/bald-cpu-final-20261012/after1/bald-dynamic",
+      "sha256": "03b0011de58a54e87afb3874edd3ce349f1bdff899f5ca5ac5947bc04df3c6b2",
+      "bytes": 234450936,
+      "preparation": "ordinary copy into common tmpfs"
+    },
+    {
+      "arm": "after1",
+      "path": "/tmp/bald-merged-final-20261012/after1/bald",
+      "source": "/workspace/bald/target/release/bald",
+      "sha256": "c29b47bfdfeb5ade3aebf86d959ab37143e3c6a22048618fedda1421d64b7ec7",
+      "bytes": 237911992,
+      "preparation": "ordinary copy into common tmpfs"
+    },
+    {
+      "arm": "after1",
+      "path": "/tmp/bald-merged-final-20261012/after1/bald-dynamic",
+      "source": "/workspace/bald/target/release/bald-dynamic",
+      "sha256": "d8a32797133dd92acd8268a164b1dc24b6d31392df60065fd05455b1797f1e53",
+      "bytes": 236741656,
+      "preparation": "ordinary copy into common tmpfs"
+    },
+    {
+      "arm": "wild00",
+      "path": "/tmp/bald-merged-final-20261012/wild00/wild",
+      "source": "/tmp/bald-cpu-final-20261012/wild00/wild",
+      "sha256": "63c03aadf2229078b257b1cb5d4f1d914664f547d675582fd2432f32e8b26a0c",
+      "bytes": 11407816,
+      "preparation": "ordinary copy into common tmpfs"
+    },
+    {
+      "arm": "mold00",
+      "path": "/tmp/bald-merged-final-20261012/mold00/mold",
+      "source": "/tmp/bald-cpu-final-20261012/mold00/mold",
+      "sha256": "f975a45353c9ddad3f98aa9bd2ad15385f00ad5021fe22e97aefdaf7ec967b7b",
+      "bytes": 29951576,
+      "preparation": "ordinary copy into common tmpfs"
+    }
+  ],
+  "host": [
+    "Linux",
+    "02a25d70d9a3",
+    "6.18.44",
+    "#1 SMP Sat Sep 26 20:02:31 UTC 2026",
+    "x86_64"
+  ],
+  "reference_revisions": {
+    "wild": "6a9928141efe12ecc2a647e44c36913d5903e777",
+    "mold": "9fcf4a97d957a44e41f9881dd182dc1c59904ea9"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "removed_generated_directories": [
+    "/tmp/bald-cpu-replicas-20261011",
+    "/tmp/bald-cpu-crossover-20261012",
+    "/tmp/bald-second-review-static",
+    "/tmp/bald-review-release-pair"
+  ],
+  "reason": "Old generated timing/diagnostic copies; their evidence is already archived. Frozen source snapshots and build caches retained."
+}

@@ -1,0 +1,74 @@
+{
+  "status": "passed",
+  "source_commit": "b3fc01a23d08addfdb1ce29ef2762ec48c494f5b",
+  "runs": [
+    {
+      "name": "calibration",
+      "links": 8192,
+      "verified": 8192,
+      "guarded_units": 128,
+      "throttle_delta": 0
+    },
+    {
+      "name": "tiny",
+      "links": 16384,
+      "verified": 16384,
+      "guarded_units": 256,
+      "throttle_delta": 0
+    },
+    {
+      "name": "artifact-matrix",
+      "links": 32000,
+      "verified": 32000,
+      "guarded_units": 160,
+      "throttle_delta": 0
+    },
+    {
+      "name": "corpus",
+      "links": 16384,
+      "verified": 16384,
+      "guarded_units": 32,
+      "throttle_delta": 0
+    },
+    {
+      "name": "ripgrep-release-precision",
+      "links": 8192,
+      "verified": 8192,
+      "guarded_units": 512,
+      "throttle_delta": 0
+    },
+    {
+      "name": "reference-corpus",
+      "links": 28000,
+      "verified": 28000,
+      "guarded_units": 20,
+      "throttle_delta": 0
+    },
+    {
+      "name": "reference-relative",
+      "links": 1000,
+      "verified": 1000,
+      "guarded_units": 20,
+      "throttle_delta": 0
+    }
+  ],
+  "total_verified_links": 110152,
+  "diagnostic_profile_verified_links": 256,
+  "calibration_gate_passed": false,
+  "calibration_policy": "Source-only results remain diagnostics; no isolated source win or parity qualification",
+  "helpers": {
+    "/workspace/bench-cloud/run.py": "876638b4f1c7039343333f739124aa19cce3ecebb719e309701c93cc03c71d49",
+    "/workspace/bald/scripts/bench_env.py": "c0af14769a982ef46f49ad5000293eb66be667e73c35e13b828b3dcd76cecd37",
+    "/workspace/bald/scripts/bench_exec.py": "3ea1a58073a73fe1e4a0edb126bb1435d894bf1a2ddeaf4af914e95016ba1bc0",
+    "/workspace/bald/scripts/bench_host.py": "3e202275c9db7fd07aa4a17eb2453dbb26b36032df772c0e68f8350845d4740c",
+    "/workspace/bald/scripts/bench_manifest.py": "a3fb1b2b0027585235cb685bb6893a9715f2ee15e60c8b82d018e24ac53f1650",
+    "/workspace/bald/scripts/bench_rwargs.py": "7f6c2fd78872a442b9c1402fb50cc8112f54b9cd275c63cddbbf7b2299f5c404",
+    "/workspace/bald/scripts/bench_stats.py": "b19e481f63f6eb294d3d266ef6bdcb8bb296560ca99d565f5974c5d507b812c5"
+  },
+  "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)\nbinary: rustc\ncommit-hash: b940084d7eb6a299eb4bfeb8e34901bc051e7ac4\ncommit-date: 2026-09-28\nhost: x86_64-unknown-linux-gnu\nrelease: 1.99.0\nLLVM version: 23.1.1\n",
+  "versions": {
+    "after1": "bald 0.1.0 (compatible with GNU linkers)",
+    "wild00": "Wild 6a9928141efe12ecc2a647e44c36913d5903e777 (compatible with GNU linkers)",
+    "mold00": "mold 3.0.0 (9fcf4a97d957a44e41f9881dd182dc1c59904ea9; compatible with GNU ld)"
+  }
+}

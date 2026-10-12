@@ -1,0 +1,172 @@
+Frozen and hash-verified all six executables b3fc01a23d08addfdb1ce29ef2762ec48c494f5b
+calibration units 8
+calibration units 16
+calibration units 24
+calibration units 32
+calibration units 40
+calibration units 48
+calibration units 56
+calibration units 64
+chain-9 1 (0.9983147228204667, 0.989664382132524, 1.007040673377137) inconclusive
+Traceback (most recent call last):
+  File "<stdin>", line 2, in <module>
+AssertionError: ('calibration failed; no source-only qualification', [0.9983147228204667, 0.989664382132524, 1.007040673377137])
+tiny units 8
+tiny units 16
+tiny units 24
+tiny units 32
+tiny units 40
+tiny units 48
+tiny units 56
+tiny units 64
+tiny units 72
+tiny units 80
+tiny units 88
+tiny units 96
+tiny units 104
+tiny units 112
+tiny units 120
+tiny units 128
+chain-9 1 (0.9926312905919069, 0.9874842557506738, 0.9978051531698888) inconclusive
+artifact-matrix completed replicas 1
+artifact-matrix completed replicas 2
+artifact-matrix completed replicas 3
+artifact-matrix completed replicas 4
+artifact-matrix completed replicas 5
+artifact-matrix completed replicas 6
+artifact-matrix completed replicas 7
+artifact-matrix completed replicas 8
+artifact-matrix completed replicas 9
+artifact-matrix completed replicas 10
+artifact-matrix completed replicas 11
+artifact-matrix completed replicas 12
+artifact-matrix completed replicas 13
+artifact-matrix completed replicas 14
+artifact-matrix completed replicas 15
+artifact-matrix completed replicas 16
+artifact-matrix completed replicas 17
+artifact-matrix completed replicas 18
+artifact-matrix completed replicas 19
+artifact-matrix completed replicas 20
+Negative-control bias bound 1.0513949287755824
+before/after (1.0014523956893675, 0.9882068442997527, 1.0148754854482285) qualified False conservative lower 0.9399007140452766
+control/before (1.0243164816303771, 0.9979354339872311, 1.0513949287755824) qualified False conservative lower 0.949153744872435
+wild/after (1.1800962754654574, 1.1589491234105773, 1.2016292960895427) qualified True conservative lower 1.1022966648319759
+mold/after (1.4842139784522672, 1.4631150369555195, 1.5056171785486734) qualified True conservative lower 1.391594154500452
+wild/before (1.1783847944695536, 1.1616224476038417, 1.1953890239478355) qualified True conservative lower 1.1048393099599847
+mold/before (1.482061438807166, 1.4595452676941947, 1.5049249632861548) qualified True conservative lower 1.3881988848794713
+corpus units 8
+corpus units 16
+chain-9 1 (1.0377009746934647, 0.9863041295847774, 1.091776137379752) inconclusive
+chain-61 1 (0.973688149490976, 0.9199690629126134, 1.0305440157493828) inconclusive
+chain-201 1 (0.9920016704698466, 0.9538336766368479, 1.0316969701517773) inconclusive
+chain-2000 1 (1.0116976845001397, 0.9521552871067627, 1.074963526099896) inconclusive
+cpp-debug 1 (1.0157644591790702, 0.9581204845328508, 1.076876502681613) inconclusive
+cpp-debug-gc 1 (0.9633249486764157, 0.9299527642298119, 0.997894723729313) inconclusive
+cpp-release 1 (0.9870700332750434, 0.937425242969202, 1.039343945447397) inconclusive
+archive-01-percent 1 (0.9701812116861724, 0.9299290944779492, 1.0121756476898454) inconclusive
+archive-25-percent 1 (0.9994997527276996, 0.9627357632004266, 1.0376676486824936) inconclusive
+archive-100-percent 1 (0.983312741368975, 0.9608947396903196, 1.0062537626651862) inconclusive
+custom-sections-12288 1 (0.9804573319645, 0.9531084953852064, 1.0085909258572185) inconclusive
+shared-library-400 1 (0.9785211048859112, 0.9322829371440687, 1.0270525336871827) inconclusive
+ripgrep-debug 1 (1.0410319519153797, 1.0189762712641517, 1.0635650264595837) win
+ripgrep-release 1 (0.9985664784911645, 0.9651153138342705, 1.0331770697998408) inconclusive
+chain-9-relative 1 (1.0152406397540057, 0.9720875738498503, 1.0603093634106342) inconclusive
+chain-2000-relative 1 (0.9934446536063354, 0.9647400120493874, 1.0230033661426372) inconclusive
+chain-9 4 (0.990056290180881, 0.9463386409893534, 1.0357935471196262) inconclusive
+chain-61 4 (0.9813974455950908, 0.9370416348227047, 1.0278528834023504) inconclusive
+chain-201 4 (1.0096819331629656, 0.9563016169539905, 1.0660419140593707) inconclusive
+chain-2000 4 (0.9888776635009725, 0.9514721236655863, 1.027753739756266) inconclusive
+cpp-debug 4 (1.019363152087268, 0.9792152198355, 1.0611571539991493) inconclusive
+cpp-debug-gc 4 (0.9849628137370491, 0.9458444215857977, 1.0256990709087797) inconclusive
+cpp-release 4 (0.9881517903587698, 0.9355134254350128, 1.0437519486534323) inconclusive
+archive-01-percent 4 (0.9926282547652743, 0.9455007587661084, 1.042104771490822) inconclusive
+archive-25-percent 4 (1.0134007646286267, 0.9732497154878326, 1.0552082301253185) inconclusive
+archive-100-percent 4 (0.9810458549815615, 0.9433595681086365, 1.0202376719474455) inconclusive
+custom-sections-12288 4 (0.987710079491479, 0.9497133831753688, 1.027226970169926) inconclusive
+shared-library-400 4 (0.9967444839647803, 0.9442774586269815, 1.052126742238246) inconclusive
+ripgrep-debug 4 (1.0117693475884304, 0.9752482734964355, 1.0496580619922107) inconclusive
+ripgrep-release 4 (1.00285267676885, 0.9576676795271902, 1.0501696076858078) inconclusive
+chain-9-relative 4 (0.9447297802097505, 0.9143557046119293, 0.9761128553290586) loss
+chain-2000-relative 4 (1.0585699152137733, 1.0144761170791496, 1.1045802326249028) win
+ripgrep-release-precision units 8
+ripgrep-release-precision units 16
+ripgrep-release-precision units 24
+ripgrep-release-precision units 32
+ripgrep-release-precision units 40
+ripgrep-release-precision units 48
+ripgrep-release-precision units 56
+ripgrep-release-precision units 64
+ripgrep-release-precision units 72
+ripgrep-release-precision units 80
+ripgrep-release-precision units 88
+ripgrep-release-precision units 96
+ripgrep-release-precision units 104
+ripgrep-release-precision units 112
+ripgrep-release-precision units 120
+ripgrep-release-precision units 128
+ripgrep-release-precision units 136
+ripgrep-release-precision units 144
+ripgrep-release-precision units 152
+ripgrep-release-precision units 160
+ripgrep-release-precision units 168
+ripgrep-release-precision units 176
+ripgrep-release-precision units 184
+ripgrep-release-precision units 192
+ripgrep-release-precision units 200
+ripgrep-release-precision units 208
+ripgrep-release-precision units 216
+ripgrep-release-precision units 224
+ripgrep-release-precision units 232
+ripgrep-release-precision units 240
+ripgrep-release-precision units 248
+ripgrep-release-precision units 256
+ripgrep-release 1 (1.0077471197540042, 1.000194677860466, 1.0153565899239552) inconclusive
+reference-corpus completed replicas 1
+reference-corpus completed replicas 2
+reference-corpus completed replicas 3
+reference-corpus completed replicas 4
+reference-corpus completed replicas 5
+reference-corpus completed replicas 6
+reference-corpus completed replicas 7
+reference-corpus completed replicas 8
+reference-corpus completed replicas 9
+reference-corpus completed replicas 10
+reference-corpus completed replicas 11
+reference-corpus completed replicas 12
+reference-corpus completed replicas 13
+reference-corpus completed replicas 14
+reference-corpus completed replicas 15
+reference-corpus completed replicas 16
+reference-corpus completed replicas 17
+reference-corpus completed replicas 18
+reference-corpus completed replicas 19
+reference-corpus completed replicas 20
+archive-100-percent 1 (1.1294005759297077, 1.093268187556245, 1.1667271356002322) qualified False
+chain-9 4 (1.2062963937459907, 1.1613049781402665, 1.2530308721270496) qualified False
+chain-9 1 (1.2218273090160878, 1.1467920957690394, 1.3017721159443294) qualified False
+archive-25-percent 1 (1.2745813259721335, 1.1781495706604685, 1.3789060378863085) qualified False
+chain-61 1 (1.2811313388270489, 1.1822872219172316, 1.3882392340020477) qualified False
+archive-01-percent 1 (1.2875843520167456, 1.2286871374556483, 1.3493048091896596) qualified True
+archive-100-percent 4 (1.454445476984676, 1.3778231203985862, 1.5353288925135908) qualified True
+ripgrep-release 4 (1.4571860980593652, 1.4057219319084304, 1.5105343924560728) qualified True
+cpp-release 1 (1.488641265504124, 1.4358623081644772, 1.5433602545042029) qualified True
+chain-201 1 (1.5262267984561504, 1.4376447468664473, 1.620266929923336) qualified True
+chain-61 4 (1.5340291701584317, 1.4578293028516554, 1.614211959036487) qualified True
+shared-library-400 1 (1.5734783944368496, 1.5011364126630042, 1.6493066432033683) qualified True
+archive-25-percent 4 (1.8114748164363923, 1.747013058034297, 1.8783151021638445) qualified True
+cpp-release 4 (1.8120137777240077, 1.7242874508688508, 1.904203344405923) qualified True
+archive-01-percent 4 (1.865171246296836, 1.7371719500215095, 2.0026018598616084) qualified True
+chain-2000 1 (2.0126266454131314, 1.9509458194716394, 2.0762575635872484) qualified True
+custom-sections-12288 1 (2.0801047076266794, 2.0160287193308206, 2.1462172404601843) qualified True
+ripgrep-debug 4 (2.1661232942677686, 2.1149899574173463, 2.218492863057869) qualified True
+cpp-debug-gc 1 (2.1838330141665927, 2.1057429415917928, 2.2648190050010677) qualified True
+custom-sections-12288 4 (2.2220091804627056, 2.123889767640194, 2.3246615117630585) qualified True
+cpp-debug 1 (2.308870717016808, 2.163942360957295, 2.46350553696791) qualified True
+cpp-debug-gc 4 (2.3382834435214157, 2.23533375560929, 2.445974543410436) qualified True
+chain-2000 4 (2.399436427765703, 2.2726363570680093, 2.5333112149612367) qualified True
+chain-201 4 (2.4041727792089413, 2.301891079458872, 2.510999240523586) qualified True
+shared-library-400 4 (2.410880820856942, 2.246703498310496, 2.5870553621101684) qualified True
+cpp-debug 4 (2.4965583880662563, 2.422172590743983, 2.573228600159143) qualified True
+ripgrep-debug 1 (2.6103833885058463, 2.506404078518364, 2.7186763273284136) qualified True
+ripgrep-release 1 (2.7955853643968616, 2.695655386270154, 2.899219822176) qualified True

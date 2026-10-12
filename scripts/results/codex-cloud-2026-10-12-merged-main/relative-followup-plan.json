@@ -1,0 +1,16 @@
+{
+  "trigger": "Corpus diagnostic chain-9-relative/t4 nominal loss; failed calibration means it is unqualified",
+  "case": "chain-9-relative",
+  "threads": 4,
+  "replicas": 20,
+  "blocks": 1,
+  "rounds": 10,
+  "arms": [
+    "before",
+    "after",
+    "control",
+    "wild",
+    "mold"
+  ],
+  "qualification": "Four simultaneous preparation-cluster intervals; same-code negative-control uncertainty; no adaptation, trimming or fast-copy selection"
+}
