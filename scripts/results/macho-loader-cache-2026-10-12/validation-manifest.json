@@ -1,0 +1,827 @@
+[
+  {
+    "path": "logs/bald-macho-next-final-base-build.log",
+    "size": 23827,
+    "sha256": "21f3bc00169495d6a66317c68ac7d017c639a01ad3b387e0b859f375a4c16e8c"
+  },
+  {
+    "path": "logs/bald-macho-next-final-cand-build.log",
+    "size": 14565,
+    "sha256": "2d131ffbf48eb2f9b6cf75e35612365633bd0cf8166ecc3f07d9d6f30c84ac15"
+  },
+  {
+    "path": "logs/bald-macho-next-final-clippy.log",
+    "size": 6962,
+    "sha256": "db6061576821201d9cd2ab155d7be6fb79b250484c6259792eb5b0ea107d45e8"
+  },
+  {
+    "path": "logs/bald-macho-next-final-core-tests.log",
+    "size": 1553,
+    "sha256": "36120431fab4091b8ac0f6a220a8e38245cb2ecdfd95d4f78ac559a4ac93eb51"
+  },
+  {
+    "path": "logs/bald-macho-next-final-diagnostics-tests.log",
+    "size": 1084,
+    "sha256": "160909402bb2e98048e40461d1d10e4aa02f47f0f7a8a5ade8e438262a3537d6"
+  },
+  {
+    "path": "logs/bald-macho-next-final-fast-relink-tests.log",
+    "size": 2881,
+    "sha256": "6058d0502b923de99ea9f36e54324eeb0e37eb437bfa8e64c221ec448d8aba31"
+  },
+  {
+    "path": "logs/bald-macho-next-final-fixups-tests.log",
+    "size": 1460,
+    "sha256": "eecbbdb96c0eff0b97ba5f5b1d998e1e47ec1d3360d7c4d7cd0bf7de192c7fdb"
+  },
+  {
+    "path": "logs/bald-macho-next-final-frontend-regressions.log",
+    "size": 710,
+    "sha256": "dd6100b00615e419dafb9daaf50e3b101dc4a177686507812facf543da5b3b0d"
+  },
+  {
+    "path": "logs/bald-macho-next-final-integration-build.log",
+    "size": 24473,
+    "sha256": "be0a17d49be20cb9b84a111d5fb0142f67f3a9bcd364c99503916bdf5e1cb149"
+  },
+  {
+    "path": "logs/bald-macho-next-final-option-tests.log",
+    "size": 437,
+    "sha256": "6d87e70151f31ff5790fd653229e6e77fb15bc1f853dffa1f313aeb97d0f0ac7"
+  },
+  {
+    "path": "logs/bald-macho-next-final-performance.log",
+    "size": 1526,
+    "sha256": "ee4b1e1130cc90d74872dee41d1164a774410d675076e2122d5670ce54237638"
+  },
+  {
+    "path": "logs/bald-macho-next-final-profile.log",
+    "size": 956,
+    "sha256": "704e5ae532e85d520ca0cbb267b49b6d5057c1e66f7611c2446d3f0f3cb27222"
+  },
+  {
+    "path": "logs/bald-macho-next-final-regressions.log",
+    "size": 710,
+    "sha256": "dd6100b00615e419dafb9daaf50e3b101dc4a177686507812facf543da5b3b0d"
+  },
+  {
+    "path": "logs/bald-macho-next-final-relocatable-tests.log",
+    "size": 948,
+    "sha256": "ab2047392de4aa9b6ebe3178896d2fbb7651484df36d13dca2b417818bc7bd05"
+  },
+  {
+    "path": "logs/bald-macho-next-final-unit.log",
+    "size": 9189,
+    "sha256": "db1da7444ffb12513260f0cbcadc01a8d530aa0b0fd2d1abb1c61d9a8e096947"
+  },
+  {
+    "path": "logs/bald-macho-next-malformed.log",
+    "size": 309,
+    "sha256": "320bedba08a3b606a5d1342201cabcac64f1396ed2686e0870f0567f8668f1e2"
+  },
+  {
+    "path": "probes/a.tbd",
+    "size": 181,
+    "sha256": "31294f9ff1bc46c2e658600ec42d5b78ed4fc1fb85d49f8ad5be1b7317ed8536"
+  },
+  {
+    "path": "probes/arm64-below-base",
+    "size": 33389,
+    "sha256": "3ba807cd8893313daacf61b546ef19e9b76010a488f3b989de7bb596fec033ef"
+  },
+  {
+    "path": "probes/arm64-below-base.bald-cache",
+    "size": 8656,
+    "sha256": "a81e5a2a64eeb9f72117893d3f848cc310147442d6209f4f2388dd06bba99a4f"
+  },
+  {
+    "path": "probes/arm64-below-base.bald-cache.macho-patch",
+    "size": 250,
+    "sha256": "19e27b0d61d1c93bbbba1528b1cd394180d2443bbd7a6ec95d1f7520e2a5243d"
+  },
+  {
+    "path": "probes/arm64-below-lld",
+    "size": 33424,
+    "sha256": "936156b007ddb810837c56eafc3ea07fc056bef4458ef8c633e22c652971418c"
+  },
+  {
+    "path": "probes/arm64-classic-empty.dylib",
+    "size": 33248,
+    "sha256": "8bf50bcfc6d136b79bd9c7d07e9b8b700157b3e28fc82e3c0aa81bfeb32f2dde"
+  },
+  {
+    "path": "probes/arm64-classic-zero.dylib",
+    "size": 33248,
+    "sha256": "e37c79b18a0f7d852ae6ec5254e60c0a47cf41021fa51f71c695b7307473deae"
+  },
+  {
+    "path": "probes/arm64-cross-base",
+    "size": 33373,
+    "sha256": "9b80a6b6838cc6227c0d904c68873491807e35e9c5257eb9a6a63dc137aab6a9"
+  },
+  {
+    "path": "probes/arm64-cross-base.bald-cache",
+    "size": 8504,
+    "sha256": "5affb6ccfe09c8211a28bbbdaf430251eb5e731c0cd8c662fd70daa0e3cc4ee2"
+  },
+  {
+    "path": "probes/arm64-cross-base.bald-cache.macho-patch",
+    "size": 296,
+    "sha256": "5d555453a9dbacc1455593dad3997ecc65bc6dbf26c18e2d396af83abaa8d87d"
+  },
+  {
+    "path": "probes/arm64-cross-lld",
+    "size": 33344,
+    "sha256": "90246ec967f8f55315b16cbe2678caed7db7ee4bd9c9fb5e5e5ecc06189e67c1"
+  },
+  {
+    "path": "probes/arm64-hidden-base.dylib",
+    "size": 33268,
+    "sha256": "e4a219c730e6d2a8156e918b538c26be25264368633fca7b39f38bd55aeffcfc"
+  },
+  {
+    "path": "probes/arm64-hidden-base.dylib.bald-cache",
+    "size": 8520,
+    "sha256": "8c004727dc7b830d6adb7c96b3e4a713215cd28e96496f69283a746e74641e5a"
+  },
+  {
+    "path": "probes/arm64-hidden-base.dylib.bald-cache.macho-patch",
+    "size": 225,
+    "sha256": "0a441e994c865a4872dc207e11af39ec6cec7891a5928f358616f254ede8ce0e"
+  },
+  {
+    "path": "probes/arm64-hidden-lld.dylib",
+    "size": 33232,
+    "sha256": "9af024f8394892404f3b664533edf0dacf7f31581c1f8071608821602f4c554b"
+  },
+  {
+    "path": "probes/arm64-modern-empty.dylib",
+    "size": 33248,
+    "sha256": "9821e0ad542e34f27e88d91b3eb88fe3ec95b8a97d9a13ed08c0695f108513b9"
+  },
+  {
+    "path": "probes/arm64-modern-zero.dylib",
+    "size": 33248,
+    "sha256": "8162ac655dae6f2876bdb16c50af24354a8b3093fd301555f7035c68f4085f3c"
+  },
+  {
+    "path": "probes/arm64-plain-reexport-base",
+    "size": 33398,
+    "sha256": "dd23058f0733e34028f50921567fec9dfb15f978f6bd7168b8572c780a5fd85a"
+  },
+  {
+    "path": "probes/arm64-plain-reexport-base.bald-cache",
+    "size": 8712,
+    "sha256": "8693574e679ba35ab310eb6b4cbaaac92aa56d29fc8ff7d3016f41b682b564db"
+  },
+  {
+    "path": "probes/arm64-plain-reexport-base.bald-cache.macho-patch",
+    "size": 225,
+    "sha256": "52be6909a9534c6ed28cf8bb51705a6923f285d6c777d958af1df4233f2abe80"
+  },
+  {
+    "path": "probes/arm64-plain-reexport-lld",
+    "size": 33296,
+    "sha256": "8b81f70148659d7f1ba4a5b8fdc0141f40b8e481c7be9c91b18df3776036f302"
+  },
+  {
+    "path": "probes/arm64-reexport-plain-base",
+    "size": 33398,
+    "sha256": "e6f42f8e83054f21f7f0cd591e85b6e68e2fe8511c1d1b6c689048ecfd89e7b9"
+  },
+  {
+    "path": "probes/arm64-reexport-plain-base.bald-cache",
+    "size": 8712,
+    "sha256": "e1dc5775541361542e4b12fe64266ff410f68debf7dd663ae88a3736a20bc5bf"
+  },
+  {
+    "path": "probes/arm64-reexport-plain-base.bald-cache.macho-patch",
+    "size": 225,
+    "sha256": "ea02d1195f433b3aa327b701f8dffbab202e8f6f01b23a40195412721d0303ee"
+  },
+  {
+    "path": "probes/arm64-reexport-plain-lld",
+    "size": 33296,
+    "sha256": "ff5efb472d86a834c91f466471e838072af757bfc256b75ee74cb7b49c9fc9d9"
+  },
+  {
+    "path": "probes/arm64-strong-weak-base",
+    "size": 33395,
+    "sha256": "2b8308edb8ba919ef591aafe90b8f7ea0dc48f00cfd2c16aef8339d29d536c18"
+  },
+  {
+    "path": "probes/arm64-strong-weak-base.bald-cache",
+    "size": 8712,
+    "sha256": "a43c9bbd4449482305339839627a505c5b941b08627401bad60ec2af38ea959d"
+  },
+  {
+    "path": "probes/arm64-strong-weak-base.bald-cache.macho-patch",
+    "size": 225,
+    "sha256": "6163087938899b0575b96f65d0836763d9719c2c919fb908ad88e6cde3a837be"
+  },
+  {
+    "path": "probes/arm64-strong-weak-lld",
+    "size": 33296,
+    "sha256": "0c7d9d4d7b96b7f616d4cf775b82d45cd187ecf33986ecc8364cb54c545506ea"
+  },
+  {
+    "path": "probes/arm64-weak-strong-base",
+    "size": 33395,
+    "sha256": "27384a24715600a56a697fd6b4162ad2e92a46e10dbbe8f71610ad5563d11af1"
+  },
+  {
+    "path": "probes/arm64-weak-strong-base.bald-cache",
+    "size": 8712,
+    "sha256": "3b7078977896ba614a89983bcb66283b77127e24097f87a8fc666558251de08d"
+  },
+  {
+    "path": "probes/arm64-weak-strong-base.bald-cache.macho-patch",
+    "size": 225,
+    "sha256": "4da5d9865095070de89bc1e8b9b1fb675b9a203523b06d03c79f6fe46a4a3d18"
+  },
+  {
+    "path": "probes/arm64-weak-strong-lld",
+    "size": 33296,
+    "sha256": "59ed6509d1050cf7258f98ec7e57a2e98b417e8f9e37e5888c4e65e2ecd7e6c6"
+  },
+  {
+    "path": "probes/arm64below.s.o",
+    "size": 488,
+    "sha256": "bb8f80e3615e4d354ae3f26d19684330dfc71a0a5a99e2e5ff751721bd51972f"
+  },
+  {
+    "path": "probes/arm64cross.o",
+    "size": 560,
+    "sha256": "497ceb610b0230a18fcf52bdef79720e833c508d947f9b72a795a6a177586b77"
+  },
+  {
+    "path": "probes/arm64hidden.o",
+    "size": 472,
+    "sha256": "29909585b453509825fda1e50bc9a335f22be6dce8ee1fc4fed1bcb64616ae8c"
+  },
+  {
+    "path": "probes/arm64hiddenuse.o",
+    "size": 560,
+    "sha256": "932921ab6ab9f9daaf54bfbe8c0bbb101ca41fe72b8ee08eefe75b7be7990dd4"
+  },
+  {
+    "path": "probes/arm64main.c.o",
+    "size": 568,
+    "sha256": "6f3eac95c293800e2f3b929d2e57c0258c2be3b23e612048f4b8c756c9370ad9"
+  },
+  {
+    "path": "probes/arm64visible.dylib",
+    "size": 33248,
+    "sha256": "4f925957b03f21e4eb366157be909e78066ae00ee81791bc5bef4fd9c7f508f9"
+  },
+  {
+    "path": "probes/auth-patched.dylib",
+    "size": 33551,
+    "sha256": "a42a9f814b9afe1508e0bd17e1862910b011b191768431a9a86b9205102dd23b"
+  },
+  {
+    "path": "probes/auth-patched.dylib.bald-cache",
+    "size": 8520,
+    "sha256": "f229152795f2942ae23d1055d0beb950fdf2cd6b89ed8be7cf781f211c81989c"
+  },
+  {
+    "path": "probes/auth-patched.dylib.bald-cache.macho-patch",
+    "size": 250,
+    "sha256": "d290423368418fe737dfe9af98251e00a0045a0beb76bc3b2e25a445ae671282"
+  },
+  {
+    "path": "probes/auth-patched.o",
+    "size": 648,
+    "sha256": "7c043fe37568a8c3f933a6accb629cc5e5c9f9e09c0c54e5e0f815f890bdb234"
+  },
+  {
+    "path": "probes/auth.dylib",
+    "size": 33559,
+    "sha256": "682b11b7eeb39004e43aab6f3f2702bc256b415ac339fd16ad9ece1dec053123"
+  },
+  {
+    "path": "probes/auth.dylib.bald-cache",
+    "size": 8504,
+    "sha256": "693fb565c42ec3d46e08994c93bf8062fc2b4d4a00518c95350b89b75d15b163"
+  },
+  {
+    "path": "probes/auth.dylib.bald-cache.macho-patch",
+    "size": 242,
+    "sha256": "a969f8ee2845438ea52018d0f74b237c9a7dc782c04f8250811bba0243cfcc48"
+  },
+  {
+    "path": "probes/auth.o",
+    "size": 648,
+    "sha256": "10109097f0b3dbb49e3e59b9f81dfc7d10ee747cfb6212a87cd588a0670fc163"
+  },
+  {
+    "path": "probes/auth.s",
+    "size": 345,
+    "sha256": "2ee8b5a152d2c4c99d18b3c87c3f10e5fbefac6e412e5aa023d28756ea1a91bb"
+  },
+  {
+    "path": "probes/auth300.dylib",
+    "size": 33562,
+    "sha256": "575097f89b9f50b683c20672c8674d13662d37289d2fd4347282eed7ff81d94e"
+  },
+  {
+    "path": "probes/auth300.dylib.bald-cache",
+    "size": 8504,
+    "sha256": "2f1a1064a1334b781f4c616b4d85777c292f5deb5aba0758576713e04c4ddebc"
+  },
+  {
+    "path": "probes/auth300.dylib.bald-cache.macho-patch",
+    "size": 245,
+    "sha256": "3ce36bcc2ab6574c1e81bfe98e66064754479aac6bbbe7b7ddc6b0360965df73"
+  },
+  {
+    "path": "probes/auth300.o",
+    "size": 648,
+    "sha256": "11b3152d38dae0f45d2742588706c4b9ace3aefbb21f72460fcccca10c657527"
+  },
+  {
+    "path": "probes/b.tbd",
+    "size": 181,
+    "sha256": "31294f9ff1bc46c2e658600ec42d5b78ed4fc1fb85d49f8ad5be1b7317ed8536"
+  },
+  {
+    "path": "probes/below.s",
+    "size": 132,
+    "sha256": "3998d6dd95d478f38ceadc3af674ebb28384abba6979a70f110427eb0f4c946b"
+  },
+  {
+    "path": "probes/cross.s",
+    "size": 196,
+    "sha256": "82cd78cc12c1067f484a3062ce03ad4a91c4078fe2d22b3d65db10f9b9b7c574"
+  },
+  {
+    "path": "probes/empty-probe.json",
+    "size": 3055,
+    "sha256": "1a542d02fef08009f2ca13acad5b09a7db81a3bf7397f9d4cac5356a2c9dee6e"
+  },
+  {
+    "path": "probes/empty-probe.py",
+    "size": 1458,
+    "sha256": "4649ce763dd8948741f9c7dac53325d30a7bc665d2c5658256b176df60682675"
+  },
+  {
+    "path": "probes/empty.exports",
+    "size": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "path": "probes/emptyconsumer.dylib",
+    "size": 8544,
+    "sha256": "4e1acfb87e2cca193d17a090928fdc14d7dc107f872b6e7288623a53c005d5a3"
+  },
+  {
+    "path": "probes/emptyconsumer.dylib.bald-cache",
+    "size": 8672,
+    "sha256": "0d52cf7314abe2cf5d781cb868393b86f8a7423ee28c18b8566aca29321a9909"
+  },
+  {
+    "path": "probes/emptyconsumer.dylib.bald-cache.macho-patch",
+    "size": 250,
+    "sha256": "c282302fea3cb409d42bb8d7832afe9cf0b6da90b51b1d0dd5ee2fe7504504a2"
+  },
+  {
+    "path": "probes/hidden.c",
+    "size": 15,
+    "sha256": "830c007ec47c7dc73f50b8f82520c74fd0d15469d434f2d2894926cdc9c11fba"
+  },
+  {
+    "path": "probes/hiddenuse.c",
+    "size": 49,
+    "sha256": "714e8d681eac9ab828d0d26ed1ce01d67809d2bb7b85cb6575f53114530e6a85"
+  },
+  {
+    "path": "probes/libSystem.tbd",
+    "size": 199,
+    "sha256": "6cc652c0b5544384efea9662a0e88703d8defba1cf8c79b3d61aa2385f24af03"
+  },
+  {
+    "path": "probes/main.c",
+    "size": 47,
+    "sha256": "1b7e4f393498ea691535f353e2838a0fb6830593201d425f685bc065797a4337"
+  },
+  {
+    "path": "probes/order.txt",
+    "size": 11,
+    "sha256": "190f404966491fd04c6e0ff1cf74bd56f23764fe4c14522daeead5cf99a0c61f"
+  },
+  {
+    "path": "probes/probe.json",
+    "size": 3115,
+    "sha256": "33c27e1f8e3d8615fe17c5fdd272f0655856fbb8ddf1cecc8fa53ca6589a4260"
+  },
+  {
+    "path": "probes/probe.py",
+    "size": 1952,
+    "sha256": "b406a9c8c90362d958c4ac66a5c9c683389763ae6a5df9843ac3e69958b79228"
+  },
+  {
+    "path": "probes/weakpac.c",
+    "size": 208,
+    "sha256": "3e1907679ea7e22422ccbfe36075ff3a71537fcd64936f2d832fa5802145b217"
+  },
+  {
+    "path": "probes/weakpac.dylib",
+    "size": 33562,
+    "sha256": "8f0eee375748c8c0c79f9cd0f1c8b4bc22607d41fe11b702003d1068f94bdde2"
+  },
+  {
+    "path": "probes/weakpac.dylib.bald-cache",
+    "size": 8504,
+    "sha256": "8faab10f3d4a52b9594593e0af73efd875c411c87ae466a0920de32b4bc35d71"
+  },
+  {
+    "path": "probes/weakpac.dylib.bald-cache.macho-patch",
+    "size": 277,
+    "sha256": "f49f7e5a9956ec4ac568d827c50f057589febacc12073994b3437a54ff341392"
+  },
+  {
+    "path": "probes/weakpac.o",
+    "size": 872,
+    "sha256": "e86bcfb0100f63c3b07e868d2e971e63a2cf218a84f3ad0a171dbb7412aed5be"
+  },
+  {
+    "path": "probes/weakpac.s",
+    "size": 1124,
+    "sha256": "f617854dd2f7187184b7e85cf85434f5c64942e2507c245ff46e78765a711e0b"
+  },
+  {
+    "path": "probes/x86_64-below-base",
+    "size": 8622,
+    "sha256": "dcfb008d37a192e66f01b061a7a7a9c1f1971b5c9034b1591271594153f32263"
+  },
+  {
+    "path": "probes/x86_64-below-base.bald-cache",
+    "size": 8656,
+    "sha256": "f1efe25c0444c51f53b168b017261057008a2de1c8960b7a14d5da4aabf66979"
+  },
+  {
+    "path": "probes/x86_64-below-base.bald-cache.macho-patch",
+    "size": 139,
+    "sha256": "39a3bdd1118a6c9412036fd607352660015a3d638343f630b55a083298fd5bfe"
+  },
+  {
+    "path": "probes/x86_64-below-lld",
+    "size": 8424,
+    "sha256": "bc47068ac9860f84e2bf24a01f0745d18191d96d93e98cb2fbf2885495a0fa93"
+  },
+  {
+    "path": "probes/x86_64-classic-empty.dylib",
+    "size": 8248,
+    "sha256": "9963b002e58f77ebd6ab5fb6a9fce7379c9fd868fbe1c6700c2ccdb4f1c77662"
+  },
+  {
+    "path": "probes/x86_64-classic-zero.dylib",
+    "size": 8248,
+    "sha256": "2812d7cb6b0983760957a703d91201368d6368693bb39f9108cce2017ea91323"
+  },
+  {
+    "path": "probes/x86_64-cross-base",
+    "size": 8606,
+    "sha256": "895125f53a7fc0b997dec2f7756b14ada4a58dd70d5021edcc493c41e1533757"
+  },
+  {
+    "path": "probes/x86_64-cross-base.bald-cache",
+    "size": 8520,
+    "sha256": "a0d87b5254e5b1880657741505b4f6e9b1eeb355abfd6a21fd74d766fb0fc742"
+  },
+  {
+    "path": "probes/x86_64-cross-base.bald-cache.macho-patch",
+    "size": 137,
+    "sha256": "dee268abb608376c5459fc45635b2442a7ed95c884af416dc14acda6350290ce"
+  },
+  {
+    "path": "probes/x86_64-cross-lld",
+    "size": 8344,
+    "sha256": "0b7fa504acd0b8b43b1f4f2b19a682ecb93216ca1b77643417e5b24476a010d4"
+  },
+  {
+    "path": "probes/x86_64-hidden-base.dylib",
+    "size": 8485,
+    "sha256": "cd7003189a735a86e629e50512faa8707a5c52c08d263bd248a8e78d41476fa7"
+  },
+  {
+    "path": "probes/x86_64-hidden-base.dylib.bald-cache",
+    "size": 8520,
+    "sha256": "e595f9505774a3d8804cf00b0db26f50cc970395696a66fa09da347c458aefc3"
+  },
+  {
+    "path": "probes/x86_64-hidden-base.dylib.bald-cache.macho-patch",
+    "size": 138,
+    "sha256": "860d8e6fe1ce6216ca6de3275a1baac7ac7d3468cd8ac3cfe329b18dd7c64673"
+  },
+  {
+    "path": "probes/x86_64-hidden-lld.dylib",
+    "size": 8232,
+    "sha256": "7c19af6fd17e605aa7d0e694416ddf54a544d35a40bdfa0f2b188f127cf7070f"
+  },
+  {
+    "path": "probes/x86_64-modern-empty.dylib",
+    "size": 8248,
+    "sha256": "be5b7dd2d8a26a8728ec82c1188f960114cbdf59c76c8325a6d1730d8518de91"
+  },
+  {
+    "path": "probes/x86_64-modern-zero.dylib",
+    "size": 8248,
+    "sha256": "dc81e62f64778a455db5dd68933032b2214272962956f64fa55d0d077d9e738c"
+  },
+  {
+    "path": "probes/x86_64-plain-reexport-base",
+    "size": 8631,
+    "sha256": "1ae572a8fbf291f38b4affd54a5890ac1bdf3723ed40b40cb982d963c4496898"
+  },
+  {
+    "path": "probes/x86_64-plain-reexport-base.bald-cache",
+    "size": 8712,
+    "sha256": "57ecace0cad930bbff8e2afc4cb74b08aa8acb8d1e9f28991a9114abe60a6136"
+  },
+  {
+    "path": "probes/x86_64-plain-reexport-base.bald-cache.macho-patch",
+    "size": 138,
+    "sha256": "540d59b7d9ba5f74035ed7d3f0c40ce5a8db9bf7a497c71350f2458ca12aa744"
+  },
+  {
+    "path": "probes/x86_64-plain-reexport-lld",
+    "size": 12384,
+    "sha256": "e64daa985740fa0a032954d1a467f4013dcac8702f3cb2cb88c5d2a7cf84932e"
+  },
+  {
+    "path": "probes/x86_64-reexport-plain-base",
+    "size": 8631,
+    "sha256": "ccc3d44f4973ff8f598c904cfab0f8d3999496ca54e4aa7518dea8748cdb410a"
+  },
+  {
+    "path": "probes/x86_64-reexport-plain-base.bald-cache",
+    "size": 8712,
+    "sha256": "5a80532a1c4abbaa7bd264af486e6600daa13b44b6050cd4ba22c53c318f92c8"
+  },
+  {
+    "path": "probes/x86_64-reexport-plain-base.bald-cache.macho-patch",
+    "size": 138,
+    "sha256": "552a15c204bfa3d89cfe542f1af25833aee03e0ad1560cd78a12ffde2c547109"
+  },
+  {
+    "path": "probes/x86_64-reexport-plain-lld",
+    "size": 12384,
+    "sha256": "91dbb0790e665ec40f7f8172e828c5c741958d6418e5d1f07ddb78d74b2ab3ea"
+  },
+  {
+    "path": "probes/x86_64-strong-weak-base",
+    "size": 8628,
+    "sha256": "f79c3cf50c540d08476361a8a924ba1a0642b1bfcbcdbce9742015fc7ef5e738"
+  },
+  {
+    "path": "probes/x86_64-strong-weak-base.bald-cache",
+    "size": 8712,
+    "sha256": "f56771e61615aac5b9068181ad1a40e429bc588bc5450816daac2f36839e8263"
+  },
+  {
+    "path": "probes/x86_64-strong-weak-base.bald-cache.macho-patch",
+    "size": 138,
+    "sha256": "160d9e8f192c1999b40f482fba25e02b939baea98b6a6599c7621a83a4ef9816"
+  },
+  {
+    "path": "probes/x86_64-strong-weak-lld",
+    "size": 12384,
+    "sha256": "d912497ed96c19a082ef06369c229fcb77512645a638b0a70b7ddcfcad839ce9"
+  },
+  {
+    "path": "probes/x86_64-weak-strong-base",
+    "size": 8628,
+    "sha256": "f7e96625b9fd62dcefcdf8ebcc63b7f0bbb9a96e68f43532706fcf1a98af259e"
+  },
+  {
+    "path": "probes/x86_64-weak-strong-base.bald-cache",
+    "size": 8712,
+    "sha256": "c8f31a713fae5f2630d2e7087f55dff43117d6c604baf950d83e156049f5e449"
+  },
+  {
+    "path": "probes/x86_64-weak-strong-base.bald-cache.macho-patch",
+    "size": 138,
+    "sha256": "e2b802a23d980d1f152038113c11eaff958ad3352f61d667c72c66b1d0c34690"
+  },
+  {
+    "path": "probes/x86_64-weak-strong-lld",
+    "size": 12384,
+    "sha256": "ece8436e3200ed02f3ac05c9dcc21e5ac76d959792750eb6e2feed3c65e5f4b5"
+  },
+  {
+    "path": "probes/x86_64below.s.o",
+    "size": 440,
+    "sha256": "96b1b48ccd4b298dd41f7eb1bd2415dcdf5441c25f5df7ba872c83e59c524273"
+  },
+  {
+    "path": "probes/x86_64cross.o",
+    "size": 520,
+    "sha256": "a846fa757ca91d48e804e8114d35e56f1667aab9eda8da346401e5b2df333a19"
+  },
+  {
+    "path": "probes/x86_64hidden.o",
+    "size": 432,
+    "sha256": "5425ee8dfd4de204c47246fcda7c58331ab11b852aaf94b4686e40fc8e60f202"
+  },
+  {
+    "path": "probes/x86_64hiddenuse.o",
+    "size": 648,
+    "sha256": "7a26a5b1cc11358fe49a84b0e0ef0511629593edb39a6983f4d20b061ec024b9"
+  },
+  {
+    "path": "probes/x86_64main.c.o",
+    "size": 656,
+    "sha256": "acf8ff3bead1523ea90117b4cec3943585c966c24d5df5279116a13098fa991c"
+  },
+  {
+    "path": "probes/x86_64visible.dylib",
+    "size": 8248,
+    "sha256": "30c0c439d6f2be8b897bf688da8a290767b6f5c9c0ee77ad1da6a87514690a87"
+  },
+  {
+    "path": "malformed/arm64.o",
+    "size": 720,
+    "sha256": "36348df48a72d24e5fe2ad9caa00994ccf14b749049df53d8faec14fff0fd36e"
+  },
+  {
+    "path": "malformed/seed.c",
+    "size": 87,
+    "sha256": "01a62fc3a6faa4a19e2b1d21e9c99a77a8945a5b1847dba7077ce6f5a6ce4aca"
+  },
+  {
+    "path": "malformed/x86_64.o",
+    "size": 792,
+    "sha256": "e0b142758dc31ff9472082a77b14427a7c6fe2b63b72a4fc7360f41e8e325cd8"
+  },
+  {
+    "path": "outputs/base/arm64-tiny/fixture.dylib",
+    "size": 33322,
+    "sha256": "9331f0c68002e14319f5ca377e1892333cc1807fbd707762960349f180753609"
+  },
+  {
+    "path": "outputs/base/x86_64-tiny/fixture.dylib",
+    "size": 8554,
+    "sha256": "b07eef1f59fb28104c69e3fd84474dc43e5968ff7a15f44426ee1468fae2bd52"
+  },
+  {
+    "path": "outputs/base/arm64-strong-chained-300/fixture.dylib",
+    "size": 53642,
+    "sha256": "a15c10392210155d13292aef6367c3b3ab3222bbab846518e3fb452d86bb3b73"
+  },
+  {
+    "path": "outputs/base/arm64-weak-classic-300/fixture.dylib",
+    "size": 57194,
+    "sha256": "b584aa0f30ceddaad9ccaf3150eb52e4839fcf1a2a3c034db48d5ed8d089be04"
+  },
+  {
+    "path": "outputs/base/arm64-weak-chained-300/fixture.dylib",
+    "size": 56970,
+    "sha256": "4b0eb2b147f74e8b61dcd39db6dabc54fe605c0c1eafa602c735ef12e3284239"
+  },
+  {
+    "path": "outputs/base/x86_64-weak-chained-300/fixture.dylib",
+    "size": 31898,
+    "sha256": "241abc9f60aaeaefebb94a6923393fb9d82b5934f74cf03c65b3079cf3c1bac0"
+  },
+  {
+    "path": "outputs/base/arm64-frontend-300/fixture.dylib",
+    "size": 53898,
+    "sha256": "d55c6d8677ab744ff670b6b84b8e8b5c40aeff288512f8af2c9c677504469e73"
+  },
+  {
+    "path": "outputs/base/x86_64-frontend-300/fixture.dylib",
+    "size": 28794,
+    "sha256": "5c6ff6c7b30ad7a6d50a84d0213fee12465d899585221eeeb0eff36aa0789b01"
+  },
+  {
+    "path": "outputs/base/input-dylib-classic/fixture.dylib",
+    "size": 33370,
+    "sha256": "41c04e0d9e9fee996cc53fae06f4593f1f3c76613f7b13f9bb701e6933e2e3f6"
+  },
+  {
+    "path": "outputs/base/input-dylib-modern/fixture.dylib",
+    "size": 33370,
+    "sha256": "41c04e0d9e9fee996cc53fae06f4593f1f3c76613f7b13f9bb701e6933e2e3f6"
+  },
+  {
+    "path": "outputs/base/cached-full-1/fixture.dylib",
+    "size": 33322,
+    "sha256": "9331f0c68002e14319f5ca377e1892333cc1807fbd707762960349f180753609"
+  },
+  {
+    "path": "outputs/base/cached-full-300/fixture.dylib",
+    "size": 53898,
+    "sha256": "d55c6d8677ab744ff670b6b84b8e8b5c40aeff288512f8af2c9c677504469e73"
+  },
+  {
+    "path": "outputs/base/cached-nofork-300/fixture.dylib",
+    "size": 53898,
+    "sha256": "d55c6d8677ab744ff670b6b84b8e8b5c40aeff288512f8af2c9c677504469e73"
+  },
+  {
+    "path": "outputs/base/cached-null-tiny/fixture.dylib",
+    "size": 33322,
+    "sha256": "9331f0c68002e14319f5ca377e1892333cc1807fbd707762960349f180753609"
+  },
+  {
+    "path": "outputs/base/cached-patch-tiny/fixture.dylib",
+    "size": 33306,
+    "sha256": "3641f2db6fa3628856a9c04609ccc0abfbc262f4213c1c7f7e529ea2f2f539f6"
+  },
+  {
+    "path": "outputs/base/elf-ordinary/fixture.exe",
+    "size": 608,
+    "sha256": "37ad432aef1fe4aef41c3f56c8c90dfa83f3c8d5172732cacc6f62ba58b80e15"
+  },
+  {
+    "path": "outputs/base/pe-ordinary/fixture.exe",
+    "size": 2874,
+    "sha256": "4bbbf8f06874f80d8d80e02fea9df866c2d2d788efc85e3145acf800c9f217d4"
+  },
+  {
+    "path": "outputs/cand/arm64-tiny/fixture.dylib",
+    "size": 33322,
+    "sha256": "9331f0c68002e14319f5ca377e1892333cc1807fbd707762960349f180753609"
+  },
+  {
+    "path": "outputs/cand/x86_64-tiny/fixture.dylib",
+    "size": 8554,
+    "sha256": "b07eef1f59fb28104c69e3fd84474dc43e5968ff7a15f44426ee1468fae2bd52"
+  },
+  {
+    "path": "outputs/cand/arm64-strong-chained-300/fixture.dylib",
+    "size": 53642,
+    "sha256": "a15c10392210155d13292aef6367c3b3ab3222bbab846518e3fb452d86bb3b73"
+  },
+  {
+    "path": "outputs/cand/arm64-weak-classic-300/fixture.dylib",
+    "size": 57194,
+    "sha256": "b584aa0f30ceddaad9ccaf3150eb52e4839fcf1a2a3c034db48d5ed8d089be04"
+  },
+  {
+    "path": "outputs/cand/arm64-weak-chained-300/fixture.dylib",
+    "size": 56970,
+    "sha256": "4b0eb2b147f74e8b61dcd39db6dabc54fe605c0c1eafa602c735ef12e3284239"
+  },
+  {
+    "path": "outputs/cand/x86_64-weak-chained-300/fixture.dylib",
+    "size": 31898,
+    "sha256": "241abc9f60aaeaefebb94a6923393fb9d82b5934f74cf03c65b3079cf3c1bac0"
+  },
+  {
+    "path": "outputs/cand/arm64-frontend-300/fixture.dylib",
+    "size": 53898,
+    "sha256": "d55c6d8677ab744ff670b6b84b8e8b5c40aeff288512f8af2c9c677504469e73"
+  },
+  {
+    "path": "outputs/cand/x86_64-frontend-300/fixture.dylib",
+    "size": 28794,
+    "sha256": "5c6ff6c7b30ad7a6d50a84d0213fee12465d899585221eeeb0eff36aa0789b01"
+  },
+  {
+    "path": "outputs/cand/input-dylib-classic/fixture.dylib",
+    "size": 33370,
+    "sha256": "41c04e0d9e9fee996cc53fae06f4593f1f3c76613f7b13f9bb701e6933e2e3f6"
+  },
+  {
+    "path": "outputs/cand/input-dylib-modern/fixture.dylib",
+    "size": 33370,
+    "sha256": "41c04e0d9e9fee996cc53fae06f4593f1f3c76613f7b13f9bb701e6933e2e3f6"
+  },
+  {
+    "path": "outputs/cand/cached-full-1/fixture.dylib",
+    "size": 33322,
+    "sha256": "9331f0c68002e14319f5ca377e1892333cc1807fbd707762960349f180753609"
+  },
+  {
+    "path": "outputs/cand/cached-full-300/fixture.dylib",
+    "size": 53898,
+    "sha256": "d55c6d8677ab744ff670b6b84b8e8b5c40aeff288512f8af2c9c677504469e73"
+  },
+  {
+    "path": "outputs/cand/cached-nofork-300/fixture.dylib",
+    "size": 53898,
+    "sha256": "d55c6d8677ab744ff670b6b84b8e8b5c40aeff288512f8af2c9c677504469e73"
+  },
+  {
+    "path": "outputs/cand/cached-null-tiny/fixture.dylib",
+    "size": 33322,
+    "sha256": "9331f0c68002e14319f5ca377e1892333cc1807fbd707762960349f180753609"
+  },
+  {
+    "path": "outputs/cand/cached-patch-tiny/fixture.dylib",
+    "size": 33306,
+    "sha256": "3641f2db6fa3628856a9c04609ccc0abfbc262f4213c1c7f7e529ea2f2f539f6"
+  },
+  {
+    "path": "outputs/cand/elf-ordinary/fixture.exe",
+    "size": 608,
+    "sha256": "37ad432aef1fe4aef41c3f56c8c90dfa83f3c8d5172732cacc6f62ba58b80e15"
+  },
+  {
+    "path": "outputs/cand/pe-ordinary/fixture.exe",
+    "size": 2874,
+    "sha256": "4bbbf8f06874f80d8d80e02fea9df866c2d2d788efc85e3145acf800c9f217d4"
+  }
+]

@@ -1,0 +1,1208 @@
+{
+  "baseline_revision": "76180d4f",
+  "candidate_revision": "150b2af0",
+  "binary_sha256": {
+    "base": {
+      "bald": "b17d09d597131fdc80f9a1879f1e4adce382a3b1353f425df7f774be294c5fbb",
+      "bald-macho": "070e31f72d00dc820a44179c5853842004da4e375c5506df6d1134f951babaa7",
+      "bald-dynamic": "db60f90844aeb90a9b75e9294108d3a9b2910a2a6a6eebfcc573ca1545cfda4b"
+    },
+    "cand": {
+      "bald": "68c9c4f3ce4d2e6ac9f4fd918bfaa7249c9dfb3a97d6a5c714f0bd9189574388",
+      "bald-macho": "5937bd6b7c8cae3cb6a32b481001dfe09a104ed499db4e2cd0c5e92cf6a45cd2",
+      "bald-dynamic": "df8fd02b6198d077fba4bea5cd3c450de88b828e49e143da5ebcb6fb70b0b84f"
+    }
+  },
+  "build_recipe": "scripts/build-release.sh -p bald -p bald-macho; matched canonical releases",
+  "scope": "Linux cross-link latency; warm inputs, fresh or explicitly verified cache route, one worker, equal-length binary/output paths; native Mach-O execution unavailable",
+  "profile_scope": "Three whole-process --no-fork Callgrind profiles per arm, including deferred cache work; native timings use default fork for cached-full/null/patch routes",
+  "cpu_affinity": [
+    0
+  ],
+  "rounds": 3000,
+  "margin_percent": 1,
+  "suite_alpha": 0.025,
+  "follow_up": "Fresh fixed 4000-pair confirmation at alpha .025 for inconclusive rows; no pooling/early stopping.",
+  "versions": {
+    "uname -a": "Linux Ubuntu-noble-latest-amd64-base.zst 6.8.0-146-generic #146-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep  3 16:12:30 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux",
+    "rustc --version": "rustc 1.99.0 (b940084d7 2026-09-28)",
+    "clang --version": "Ubuntu clang version 18.1.3 (1ubuntu1)\nTarget: x86_64-pc-linux-gnu\nThread model: posix\nInstalledDir: /usr/bin",
+    "valgrind --version": "valgrind-3.22.0"
+  },
+  "input_sha256": {
+    "arm64-weak-300.o": "d937dc2d58d99ffd8d75571b9742318f0a72efbc28c986e7d99ed21fda17dd47",
+    "consumer.o": "3ea01f93a8c9fe1b21468bffa0b010a5030c3092eba3b35c5b07477a309372d0",
+    "pe.c": "91933d178a95434284f7db04221126e58efe4cded62db174df8638bc7f4ce438",
+    "patch.o": "6487d226a0b0a354aadf52e72f7af8c6092cd1945696cd7a7d70303c9e574a6e",
+    "arm64-weak-300.s": "2ee4f275dc0b76f2c0e70af1d204d89725b08f0d76e44281bcba56f934590c82",
+    "patch.c": "9c8225aa47035d2955b543ee54b14b5ec38abb70df6f2afa05c03f6d3bd008a6",
+    "x86_64-strong-300.s": "17c57d7570ee4dde29c4f2fa4cfacd4bef916edd8da5074702449946775389b9",
+    "arm64-strong-1.o": "1095fa5b2c9350df468477efe488d25e5039463597b64bee258e065231c11b7a",
+    "provider-True.dylib": "fa76731d5d850bafdb61408b38795ff2939f576caada87c6c4e98dac79ea87d6",
+    "consumer.s": "05eaa7f1f52e31dc84d7b5863e75937957644454792cef4ffe7689c88050d664",
+    "arm64-strong-300.o": "7b5a979b37dce28041f43bc04dd1896cad563e0b07d00a35291c6ddafbc34465",
+    "elf.o": "b319e027d16c99ead3f58befdc64c3b6be71791264b80614172b933a8f3d340f",
+    "pe.obj": "0892589eddefffcfb2d56b0e7ff16e88ac9306751a49079d0d07345e89d26b36",
+    "arm64-strong-300.s": "17c57d7570ee4dde29c4f2fa4cfacd4bef916edd8da5074702449946775389b9",
+    "provider-False.dylib": "f289f266ad9c4c1c8515c194e74a6a5208e3c37c1b1d5670a17815ff1ca4e60a",
+    "x86_64-weak-300.s": "2ee4f275dc0b76f2c0e70af1d204d89725b08f0d76e44281bcba56f934590c82",
+    "arm64-strong-1.s": "406706cf85cfff955a73d260597cc78e062c106b56c5b0ec1c8d29447c8e9c5c",
+    "x86_64-strong-300.o": "5f5949dc85f70767754453ba967878551ab003cebf7d93cf623ad3a90a4a9d80",
+    "elf.s": "d869155b9cfcec1e89b9f7f70bda66069aa492bd2aa0c3e794b4d48ac1919960",
+    "x86_64-strong-1.o": "f4b81d53058ff4eb6afcf40aee78f4aa26b39af319e9b7a95f0dda41cf8293ae",
+    "x86_64-strong-1.s": "406706cf85cfff955a73d260597cc78e062c106b56c5b0ec1c8d29447c8e9c5c",
+    "x86_64-weak-300.o": "5fcd2f8f1c1d9d7d3edd8620e40bb608ca420cae79c5fb726743c10d630c85f7"
+  },
+  "load_start": [
+    7.50732421875,
+    3.50146484375,
+    3.24658203125
+  ],
+  "noninferiority": {
+    "cleared": [
+      "arm64-tiny",
+      "x86_64-tiny",
+      "arm64-strong-chained-300",
+      "arm64-weak-classic-300",
+      "arm64-weak-chained-300",
+      "x86_64-weak-chained-300",
+      "arm64-frontend-300",
+      "x86_64-frontend-300",
+      "input-dylib-classic",
+      "input-dylib-modern",
+      "cached-full-1",
+      "cached-full-300",
+      "cached-nofork-300",
+      "cached-null-tiny",
+      "cached-patch-tiny",
+      "elf-ordinary",
+      "pe-ordinary"
+    ],
+    "inconclusive": []
+  },
+  "load_end": [
+    1.373046875,
+    2.6572265625,
+    3.02880859375
+  ],
+  "cases": {
+    "arm64-tiny": {
+      "route": "fresh",
+      "kind": "strong",
+      "count": 1,
+      "argv": {
+        "base": [
+          "/tmp/bald-macho-next/base/bald",
+          "--stats",
+          "--threads=1",
+          "--no-fork",
+          "-dylib",
+          "-arch",
+          "arm64",
+          "-platform_version",
+          "macos",
+          "13",
+          "13",
+          "-install_name",
+          "/usr/lib/fixture.dylib",
+          "-no_fixup_chains",
+          "/tmp/bald-macho-next/perf-final/arm64-strong-1.o",
+          "-o",
+          "/tmp/bald-macho-next/perf-final/base/arm64-tiny/fixture.dylib"
+        ],
+        "cand": [
+          "/tmp/bald-macho-next/cand/bald",
+          "--stats",
+          "--threads=1",
+          "--no-fork",
+          "-dylib",
+          "-arch",
+          "arm64",
+          "-platform_version",
+          "macos",
+          "13",
+          "13",
+          "-install_name",
+          "/usr/lib/fixture.dylib",
+          "-no_fixup_chains",
+          "/tmp/bald-macho-next/perf-final/arm64-strong-1.o",
+          "-o",
+          "/tmp/bald-macho-next/perf-final/cand/arm64-tiny/fixture.dylib"
+        ]
+      },
+      "instructions": {
+        "base": [
+          1822547,
+          1827568,
+          1815407
+        ],
+        "cand": [
+          1816340,
+          1824299,
+          1820772
+        ]
+      },
+      "output_sha256": {
+        "0": "9331f0c68002e14319f5ca377e1892333cc1807fbd707762960349f180753609"
+      },
+      "instruction_delta_percent": -0.09739117838936107,
+      "candidate_over_baseline_95ci": [
+        0.9953262894648173,
+        0.9930140563083706,
+        0.9976439066559972
+      ],
+      "noninferiority_p_1_percent": 1.8776732447652697e-34
+    },
+    "x86_64-tiny": {
+      "route": "fresh",
+      "kind": "strong",
+      "count": 1,
+      "argv": {
+        "base": [
+          "/tmp/bald-macho-next/base/bald",
+          "--stats",
+          "--threads=1",
+          "--no-fork",
+          "-dylib",
+          "-arch",
+          "x86_64",
+          "-platform_version",
+          "macos",
+          "13",
+          "13",
+          "-install_name",
+          "/usr/lib/fixture.dylib",
+          "-no_fixup_chains",
+          "/tmp/bald-macho-next/perf-final/x86_64-strong-1.o",
+          "-o",
+          "/tmp/bald-macho-next/perf-final/base/x86_64-tiny/fixture.dylib"
+        ],
+        "cand": [
+          "/tmp/bald-macho-next/cand/bald",
+          "--stats",
+          "--threads=1",
+          "--no-fork",
+          "-dylib",
+          "-arch",
+          "x86_64",
+          "-platform_version",
+          "macos",
+          "13",
+          "13",
+          "-install_name",
+          "/usr/lib/fixture.dylib",
+          "-no_fixup_chains",
+          "/tmp/bald-macho-next/perf-final/x86_64-strong-1.o",
+          "-o",
+          "/tmp/bald-macho-next/perf-final/cand/x86_64-tiny/fixture.dylib"
+        ]
+      },
+      "instructions": {
+        "base": [
+          1775510,
+          1771816,
+          1771342
+        ],
+        "cand": [
+          1773310,
+          1772868,
+          1770965
+        ]
+      },
+      "output_sha256": {
+        "0": "b07eef1f59fb28104c69e3fd84474dc43e5968ff7a15f44426ee1468fae2bd52"
+      },
+      "instruction_delta_percent": 0.059374111081522685,
+      "candidate_over_baseline_95ci": [
+        0.9937512549332254,
+        0.9921636590217462,
+        0.9953413912126722
+      ],
+      "noninferiority_p_1_percent": 4.327884471747867e-83
+    },
+    "arm64-strong-chained-300": {
+      "route": "fresh",
+      "kind": "strong",
+      "count": 300,
+      "argv": {
+        "base": [
+          "/tmp/bald-macho-next/base/bald",
+          "--stats",
+          "--threads=1",
+          "--no-fork",
+          "-dylib",
+          "-arch",
+          "arm64",
+          "-platform_version",
+          "macos",
+          "13",
+          "13",
+          "-install_name",
+          "/usr/lib/fixture.dylib",
+          "-fixup_chains",
+          "/tmp/bald-macho-next/perf-final/arm64-strong-300.o",
+          "-o",
+          "/tmp/bald-macho-next/perf-final/base/arm64-strong-chained-300/fixture.dylib"
+        ],
+        "cand": [
+          "/tmp/bald-macho-next/cand/bald",
+          "--stats",
+          "--threads=1",
+          "--no-fork",
+          "-dylib",
+          "-arch",
+          "arm64",
+          "-platform_version",
+          "macos",
+          "13",
+          "13",
+          "-install_name",
+          "/usr/lib/fixture.dylib",
+          "-fixup_chains",
+          "/tmp/bald-macho-next/perf-final/arm64-strong-300.o",
+          "-o",
+          "/tmp/bald-macho-next/perf-final/cand/arm64-strong-chained-300/fixture.dylib"
+        ]
+      },
+      "instructions": {
+        "base": [
+          4851212,
+          4857373,
+          4854652
+        ],
+        "cand": [
+          4862399,
+          4861500,
+          4856460
+        ]
+      },
+      "output_sha256": {
+        "0": "a15c10392210155d13292aef6367c3b3ab3222bbab846518e3fb452d86bb3b73"
+      },
+      "instruction_delta_percent": 0.14106057447578202,
+      "candidate_over_baseline_95ci": [
+        0.9939443600992232,
+        0.9929118146200185,
+        0.9949779793396126
+      ],
+      "noninferiority_p_1_percent": 9.210995217348355e-176
+    },
+    "arm64-weak-classic-300": {
+      "route": "fresh",
+      "kind": "weak",
+      "count": 300,
+      "argv": {
+        "base": [
+          "/tmp/bald-macho-next/base/bald",
+          "--stats",
+          "--threads=1",
+          "--no-fork",
+          "-dylib",
+          "-arch",
+          "arm64",
+          "-platform_version",
+          "macos",
+          "13",
+          "13",
+          "-install_name",
+          "/usr/lib/fixture.dylib",
+          "-no_fixup_chains",
+          "/tmp/bald-macho-next/perf-final/arm64-weak-300.o",
+          "-o",
+          "/tmp/bald-macho-next/perf-final/base/arm64-weak-classic-300/fixture.dylib"
+        ],
+        "cand": [
+          "/tmp/bald-macho-next/cand/bald",
+          "--stats",
+          "--threads=1",
+          "--no-fork",
+          "-dylib",
+          "-arch",
+          "arm64",
+          "-platform_version",
+          "macos",
+          "13",
+          "13",
+          "-install_name",
+          "/usr/lib/fixture.dylib",
+          "-no_fixup_chains",
+          "/tmp/bald-macho-next/perf-final/arm64-weak-300.o",
+          "-o",
+          "/tmp/bald-macho-next/perf-final/cand/arm64-weak-classic-300/fixture.dylib"
+        ]
+      },
+      "instructions": {
+        "base": [
+          5821449,
+          5824277,
+          5819008
+        ],
+        "cand": [
+          5822288,
+          5826780,
+          5829621
+        ]
+      },
+      "output_sha256": {
+        "0": "b584aa0f30ceddaad9ccaf3150eb52e4839fcf1a2a3c034db48d5ed8d089be04"
+      },
+      "instruction_delta_percent": 0.09157513876700829,
+      "candidate_over_baseline_95ci": [
+        0.9948897718499587,
+        0.9939487276626962,
+        0.9958317069927987
+      ],
+      "noninferiority_p_1_percent": 5.99689225212431e-186
+    },
+    "arm64-weak-chained-300": {
+      "route": "fresh",
+      "kind": "weak",
+      "count": 300,
+      "argv": {
+        "base": [
+          "/tmp/bald-macho-next/base/bald",
+          "--stats",
+          "--threads=1",
+          "--no-fork",
+          "-dylib",
+          "-arch",
+          "arm64",
+          "-platform_version",
+          "macos",
+          "13",
+          "13",
+          "-install_name",
+          "/usr/lib/fixture.dylib",
+          "-fixup_chains",
+          "/tmp/bald-macho-next/perf-final/arm64-weak-300.o",
+          "-o",
+          "/tmp/bald-macho-next/perf-final/base/arm64-weak-chained-300/fixture.dylib"
+        ],
+        "cand": [
+          "/tmp/bald-macho-next/cand/bald",
+          "--stats",
+          "--threads=1",
+          "--no-fork",
+          "-dylib",
+          "-arch",
+          "arm64",
+          "-platform_version",
+          "macos",
+          "13",
+          "13",
+          "-install_name",
+          "/usr/lib/fixture.dylib",
+          "-fixup_chains",
+          "/tmp/bald-macho-next/perf-final/arm64-weak-300.o",
+          "-o",
+          "/tmp/bald-macho-next/perf-final/cand/arm64-weak-chained-300/fixture.dylib"
+        ]
+      },
+      "instructions": {
+        "base": [
+          6049586,
+          6055490,
+          6062200
+        ],
+        "cand": [
+          6059614,
+          6053609,
+          6059115
+        ]
+      },
+      "output_sha256": {
+        "0": "4b0eb2b147f74e8b61dcd39db6dabc54fe605c0c1eafa602c735ef12e3284239"
+      },
+      "instruction_delta_percent": 0.05986303337963683,
+      "candidate_over_baseline_95ci": [
+        0.9945397283324308,
+        0.9935940012031131,
+        0.9954863556280156
+      ],
+      "noninferiority_p_1_percent": 1.0443407518213274e-191
+    },
+    "x86_64-weak-chained-300": {
+      "route": "fresh",
+      "kind": "weak",
+      "count": 300,
+      "argv": {
+        "base": [
+          "/tmp/bald-macho-next/base/bald",
+          "--stats",
+          "--threads=1",
+          "--no-fork",
+          "-dylib",
+          "-arch",
+          "x86_64",
+          "-platform_version",
+          "macos",
+          "13",
+          "13",
+          "-install_name",
+          "/usr/lib/fixture.dylib",
+          "-fixup_chains",
+          "/tmp/bald-macho-next/perf-final/x86_64-weak-300.o",
+          "-o",
+          "/tmp/bald-macho-next/perf-final/base/x86_64-weak-chained-300/fixture.dylib"
+        ],
+        "cand": [
+          "/tmp/bald-macho-next/cand/bald",
+          "--stats",
+          "--threads=1",
+          "--no-fork",
+          "-dylib",
+          "-arch",
+          "x86_64",
+          "-platform_version",
+          "macos",
+          "13",
+          "13",
+          "-install_name",
+          "/usr/lib/fixture.dylib",
+          "-fixup_chains",
+          "/tmp/bald-macho-next/perf-final/x86_64-weak-300.o",
+          "-o",
+          "/tmp/bald-macho-next/perf-final/cand/x86_64-weak-chained-300/fixture.dylib"
+        ]
+      },
+      "instructions": {
+        "base": [
+          5971505,
+          5967190,
+          5964479
+        ],
+        "cand": [
+          5964800,
+          5969383,
+          5976680
+        ]
+      },
+      "output_sha256": {
+        "0": "241abc9f60aaeaefebb94a6923393fb9d82b5934f74cf03c65b3079cf3c1bac0"
+      },
+      "instruction_delta_percent": 0.03675096653534826,
+      "candidate_over_baseline_95ci": [
+        0.9936849670738007,
+        0.9927867074924203,
+        0.9945840393879358
+      ],
+      "noninferiority_p_1_percent": 5.6529087505840516e-229
+    },
+    "arm64-frontend-300": {
+      "route": "fresh",
+      "kind": "strong",
+      "count": 300,
+      "argv": {
+        "base": [
+          "/tmp/bald-macho-next/base/bald-macho",
+          "--stats",
+          "--threads=1",
+          "--no-fork",
+          "-dylib",
+          "-arch",
+          "arm64",
+          "-platform_version",
+          "macos",
+          "13",
+          "13",
+          "-install_name",
+          "/usr/lib/fixture.dylib",
+          "-no_fixup_chains",
+          "/tmp/bald-macho-next/perf-final/arm64-strong-300.o",
+          "-o",
+          "/tmp/bald-macho-next/perf-final/base/arm64-frontend-300/fixture.dylib"
+        ],
+        "cand": [
+          "/tmp/bald-macho-next/cand/bald-macho",
+          "--stats",
+          "--threads=1",
+          "--no-fork",
+          "-dylib",
+          "-arch",
+          "arm64",
+          "-platform_version",
+          "macos",
+          "13",
+          "13",
+          "-install_name",
+          "/usr/lib/fixture.dylib",
+          "-no_fixup_chains",
+          "/tmp/bald-macho-next/perf-final/arm64-strong-300.o",
+          "-o",
+          "/tmp/bald-macho-next/perf-final/cand/arm64-frontend-300/fixture.dylib"
+        ]
+      },
+      "instructions": {
+        "base": [
+          4737419,
+          4735985,
+          4737193
+        ],
+        "cand": [
+          4730082,
+          4729363,
+          4729929
+        ]
+      },
+      "output_sha256": {
+        "0": "d55c6d8677ab744ff670b6b84b8e8b5c40aeff288512f8af2c9c677504469e73"
+      },
+      "instruction_delta_percent": -0.15333975204303574,
+      "candidate_over_baseline_95ci": [
+        0.9992850420762154,
+        0.9981094216738966,
+        1.0004620471797505
+      ],
+      "noninferiority_p_1_percent": 1.622118217474453e-67
+    },
+    "x86_64-frontend-300": {
+      "route": "fresh",
+      "kind": "strong",
+      "count": 300,
+      "argv": {
+        "base": [
+          "/tmp/bald-macho-next/base/bald-macho",
+          "--stats",
+          "--threads=1",
+          "--no-fork",
+          "-dylib",
+          "-arch",
+          "x86_64",
+          "-platform_version",
+          "macos",
+          "13",
+          "13",
+          "-install_name",
+          "/usr/lib/fixture.dylib",
+          "-no_fixup_chains",
+          "/tmp/bald-macho-next/perf-final/x86_64-strong-300.o",
+          "-o",
+          "/tmp/bald-macho-next/perf-final/base/x86_64-frontend-300/fixture.dylib"
+        ],
+        "cand": [
+          "/tmp/bald-macho-next/cand/bald-macho",
+          "--stats",
+          "--threads=1",
+          "--no-fork",
+          "-dylib",
+          "-arch",
+          "x86_64",
+          "-platform_version",
+          "macos",
+          "13",
+          "13",
+          "-install_name",
+          "/usr/lib/fixture.dylib",
+          "-no_fixup_chains",
+          "/tmp/bald-macho-next/perf-final/x86_64-strong-300.o",
+          "-o",
+          "/tmp/bald-macho-next/perf-final/cand/x86_64-frontend-300/fixture.dylib"
+        ]
+      },
+      "instructions": {
+        "base": [
+          4649508,
+          4647541,
+          4642491
+        ],
+        "cand": [
+          4640744,
+          4641882,
+          4640027
+        ]
+      },
+      "output_sha256": {
+        "0": "5c6ff6c7b30ad7a6d50a84d0213fee12465d899585221eeeb0eff36aa0789b01"
+      },
+      "instruction_delta_percent": -0.1462493822001809,
+      "candidate_over_baseline_95ci": [
+        0.9999089920718397,
+        0.9987108544026263,
+        1.0011085671279283
+      ],
+      "noninferiority_p_1_percent": 2.144126389933392e-58
+    },
+    "input-dylib-classic": {
+      "route": "fresh",
+      "kind": "imports",
+      "count": 1,
+      "argv": {
+        "base": [
+          "/tmp/bald-macho-next/base/bald",
+          "--stats",
+          "--threads=1",
+          "--no-fork",
+          "-dylib",
+          "-arch",
+          "arm64",
+          "-platform_version",
+          "macos",
+          "13",
+          "13",
+          "-install_name",
+          "/usr/lib/fixture.dylib",
+          "-fixup_chains",
+          "/tmp/bald-macho-next/perf-final/consumer.o",
+          "/tmp/bald-macho-next/perf-final/provider-False.dylib",
+          "-o",
+          "/tmp/bald-macho-next/perf-final/base/input-dylib-classic/fixture.dylib"
+        ],
+        "cand": [
+          "/tmp/bald-macho-next/cand/bald",
+          "--stats",
+          "--threads=1",
+          "--no-fork",
+          "-dylib",
+          "-arch",
+          "arm64",
+          "-platform_version",
+          "macos",
+          "13",
+          "13",
+          "-install_name",
+          "/usr/lib/fixture.dylib",
+          "-fixup_chains",
+          "/tmp/bald-macho-next/perf-final/consumer.o",
+          "/tmp/bald-macho-next/perf-final/provider-False.dylib",
+          "-o",
+          "/tmp/bald-macho-next/perf-final/cand/input-dylib-classic/fixture.dylib"
+        ]
+      },
+      "instructions": {
+        "base": [
+          2338315,
+          2344783,
+          2338430
+        ],
+        "cand": [
+          2343330,
+          2341160,
+          2346341
+        ]
+      },
+      "output_sha256": {
+        "0": "41c04e0d9e9fee996cc53fae06f4593f1f3c76613f7b13f9bb701e6933e2e3f6"
+      },
+      "instruction_delta_percent": 0.20954229974812222,
+      "candidate_over_baseline_95ci": [
+        0.9940245532735891,
+        0.9929108523862324,
+        0.9951395033462714
+      ],
+      "noninferiority_p_1_percent": 1.1380702698949802e-152
+    },
+    "input-dylib-modern": {
+      "route": "fresh",
+      "kind": "imports",
+      "count": 1,
+      "argv": {
+        "base": [
+          "/tmp/bald-macho-next/base/bald",
+          "--stats",
+          "--threads=1",
+          "--no-fork",
+          "-dylib",
+          "-arch",
+          "arm64",
+          "-platform_version",
+          "macos",
+          "13",
+          "13",
+          "-install_name",
+          "/usr/lib/fixture.dylib",
+          "-fixup_chains",
+          "/tmp/bald-macho-next/perf-final/consumer.o",
+          "/tmp/bald-macho-next/perf-final/provider-True.dylib",
+          "-o",
+          "/tmp/bald-macho-next/perf-final/base/input-dylib-modern/fixture.dylib"
+        ],
+        "cand": [
+          "/tmp/bald-macho-next/cand/bald",
+          "--stats",
+          "--threads=1",
+          "--no-fork",
+          "-dylib",
+          "-arch",
+          "arm64",
+          "-platform_version",
+          "macos",
+          "13",
+          "13",
+          "-install_name",
+          "/usr/lib/fixture.dylib",
+          "-fixup_chains",
+          "/tmp/bald-macho-next/perf-final/consumer.o",
+          "/tmp/bald-macho-next/perf-final/provider-True.dylib",
+          "-o",
+          "/tmp/bald-macho-next/perf-final/cand/input-dylib-modern/fixture.dylib"
+        ]
+      },
+      "instructions": {
+        "base": [
+          2341930,
+          2344278,
+          2341959
+        ],
+        "cand": [
+          2334704,
+          2347165,
+          2346621
+        ]
+      },
+      "output_sha256": {
+        "0": "41c04e0d9e9fee996cc53fae06f4593f1f3c76613f7b13f9bb701e6933e2e3f6"
+      },
+      "instruction_delta_percent": 0.19906411683552339,
+      "candidate_over_baseline_95ci": [
+        0.9932918571926076,
+        0.9922374790800728,
+        0.994347355715556
+      ],
+      "noninferiority_p_1_percent": 1.6909884034380084e-181
+    },
+    "cached-full-1": {
+      "route": "cached-full",
+      "kind": "strong",
+      "count": 1,
+      "argv": {
+        "base": [
+          "/tmp/bald-macho-next/base/bald",
+          "--stats",
+          "--threads=1",
+          "-dylib",
+          "-arch",
+          "arm64",
+          "-platform_version",
+          "macos",
+          "13",
+          "13",
+          "-install_name",
+          "/usr/lib/fixture.dylib",
+          "-no_fixup_chains",
+          "/tmp/bald-macho-next/perf-final/arm64-strong-1.o",
+          "-o",
+          "/tmp/bald-macho-next/perf-final/base/cached-full-1/fixture.dylib"
+        ],
+        "cand": [
+          "/tmp/bald-macho-next/cand/bald",
+          "--stats",
+          "--threads=1",
+          "-dylib",
+          "-arch",
+          "arm64",
+          "-platform_version",
+          "macos",
+          "13",
+          "13",
+          "-install_name",
+          "/usr/lib/fixture.dylib",
+          "-no_fixup_chains",
+          "/tmp/bald-macho-next/perf-final/arm64-strong-1.o",
+          "-o",
+          "/tmp/bald-macho-next/perf-final/cand/cached-full-1/fixture.dylib"
+        ]
+      },
+      "instructions": {
+        "base": [
+          1919980,
+          1912968,
+          1926627
+        ],
+        "cand": [
+          1912935,
+          1922854,
+          1913205
+        ]
+      },
+      "output_sha256": {
+        "0": "9331f0c68002e14319f5ca377e1892333cc1807fbd707762960349f180753609"
+      },
+      "instruction_delta_percent": -0.3528682590443699,
+      "candidate_over_baseline_95ci": [
+        0.9518397036564007,
+        0.9510217767711092,
+        0.9526583340002311
+      ],
+      "noninferiority_p_1_percent": 0.0
+    },
+    "cached-full-300": {
+      "route": "cached-full",
+      "kind": "strong",
+      "count": 300,
+      "argv": {
+        "base": [
+          "/tmp/bald-macho-next/base/bald",
+          "--stats",
+          "--threads=1",
+          "-dylib",
+          "-arch",
+          "arm64",
+          "-platform_version",
+          "macos",
+          "13",
+          "13",
+          "-install_name",
+          "/usr/lib/fixture.dylib",
+          "-no_fixup_chains",
+          "/tmp/bald-macho-next/perf-final/arm64-strong-300.o",
+          "-o",
+          "/tmp/bald-macho-next/perf-final/base/cached-full-300/fixture.dylib"
+        ],
+        "cand": [
+          "/tmp/bald-macho-next/cand/bald",
+          "--stats",
+          "--threads=1",
+          "-dylib",
+          "-arch",
+          "arm64",
+          "-platform_version",
+          "macos",
+          "13",
+          "13",
+          "-install_name",
+          "/usr/lib/fixture.dylib",
+          "-no_fixup_chains",
+          "/tmp/bald-macho-next/perf-final/arm64-strong-300.o",
+          "-o",
+          "/tmp/bald-macho-next/perf-final/cand/cached-full-300/fixture.dylib"
+        ]
+      },
+      "instructions": {
+        "base": [
+          5099702,
+          5105017,
+          5103052
+        ],
+        "cand": [
+          5092075,
+          5096583,
+          5102332
+        ]
+      },
+      "output_sha256": {
+        "0": "d55c6d8677ab744ff670b6b84b8e8b5c40aeff288512f8af2c9c677504469e73"
+      },
+      "instruction_delta_percent": -0.12676727574009172,
+      "candidate_over_baseline_95ci": [
+        0.9547872286642085,
+        0.9540007938416303,
+        0.9555743117878512
+      ],
+      "noninferiority_p_1_percent": 0.0
+    },
+    "cached-nofork-300": {
+      "route": "cached-nofork",
+      "kind": "strong",
+      "count": 300,
+      "argv": {
+        "base": [
+          "/tmp/bald-macho-next/base/bald",
+          "--stats",
+          "--threads=1",
+          "--no-fork",
+          "-dylib",
+          "-arch",
+          "arm64",
+          "-platform_version",
+          "macos",
+          "13",
+          "13",
+          "-install_name",
+          "/usr/lib/fixture.dylib",
+          "-no_fixup_chains",
+          "/tmp/bald-macho-next/perf-final/arm64-strong-300.o",
+          "-o",
+          "/tmp/bald-macho-next/perf-final/base/cached-nofork-300/fixture.dylib"
+        ],
+        "cand": [
+          "/tmp/bald-macho-next/cand/bald",
+          "--stats",
+          "--threads=1",
+          "--no-fork",
+          "-dylib",
+          "-arch",
+          "arm64",
+          "-platform_version",
+          "macos",
+          "13",
+          "13",
+          "-install_name",
+          "/usr/lib/fixture.dylib",
+          "-no_fixup_chains",
+          "/tmp/bald-macho-next/perf-final/arm64-strong-300.o",
+          "-o",
+          "/tmp/bald-macho-next/perf-final/cand/cached-nofork-300/fixture.dylib"
+        ]
+      },
+      "instructions": {
+        "base": [
+          5101728,
+          5099253,
+          5106299
+        ],
+        "cand": [
+          5100934,
+          5097164,
+          5099704
+        ]
+      },
+      "output_sha256": {
+        "0": "d55c6d8677ab744ff670b6b84b8e8b5c40aeff288512f8af2c9c677504469e73"
+      },
+      "instruction_delta_percent": -0.03967283242070074,
+      "candidate_over_baseline_95ci": [
+        0.9522013506241416,
+        0.9513621032920322,
+        0.9530413383011542
+      ],
+      "noninferiority_p_1_percent": 0.0
+    },
+    "cached-null-tiny": {
+      "route": "null",
+      "kind": "strong",
+      "count": 1,
+      "argv": {
+        "base": [
+          "/tmp/bald-macho-next/base/bald",
+          "--stats",
+          "--threads=1",
+          "-dylib",
+          "-arch",
+          "arm64",
+          "-platform_version",
+          "macos",
+          "13",
+          "13",
+          "-install_name",
+          "/usr/lib/fixture.dylib",
+          "-no_fixup_chains",
+          "/tmp/bald-macho-next/perf-final/arm64-strong-1.o",
+          "-o",
+          "/tmp/bald-macho-next/perf-final/base/cached-null-tiny/fixture.dylib"
+        ],
+        "cand": [
+          "/tmp/bald-macho-next/cand/bald",
+          "--stats",
+          "--threads=1",
+          "-dylib",
+          "-arch",
+          "arm64",
+          "-platform_version",
+          "macos",
+          "13",
+          "13",
+          "-install_name",
+          "/usr/lib/fixture.dylib",
+          "-no_fixup_chains",
+          "/tmp/bald-macho-next/perf-final/arm64-strong-1.o",
+          "-o",
+          "/tmp/bald-macho-next/perf-final/cand/cached-null-tiny/fixture.dylib"
+        ]
+      },
+      "instructions": {
+        "base": [
+          755401,
+          759397,
+          755323
+        ],
+        "cand": [
+          755715,
+          759248,
+          755491
+        ]
+      },
+      "output_sha256": {
+        "0": "9331f0c68002e14319f5ca377e1892333cc1807fbd707762960349f180753609"
+      },
+      "instruction_delta_percent": 0.041567326492808476,
+      "candidate_over_baseline_95ci": [
+        0.9910834928537022,
+        0.9900806093780983,
+        0.9920873921812036
+      ],
+      "noninferiority_p_1_percent": 2.8673023741933025e-243
+    },
+    "cached-patch-tiny": {
+      "route": "patch",
+      "kind": "patch",
+      "count": 1,
+      "argv": {
+        "base": [
+          "/tmp/bald-macho-next/base/bald",
+          "--stats",
+          "--threads=1",
+          "-dylib",
+          "-arch",
+          "arm64",
+          "-platform_version",
+          "macos",
+          "13",
+          "13",
+          "-install_name",
+          "/usr/lib/fixture.dylib",
+          "-no_fixup_chains",
+          "/tmp/bald-macho-next/perf-final/patch.o",
+          "-o",
+          "/tmp/bald-macho-next/perf-final/base/cached-patch-tiny/fixture.dylib"
+        ],
+        "cand": [
+          "/tmp/bald-macho-next/cand/bald",
+          "--stats",
+          "--threads=1",
+          "-dylib",
+          "-arch",
+          "arm64",
+          "-platform_version",
+          "macos",
+          "13",
+          "13",
+          "-install_name",
+          "/usr/lib/fixture.dylib",
+          "-no_fixup_chains",
+          "/tmp/bald-macho-next/perf-final/patch.o",
+          "-o",
+          "/tmp/bald-macho-next/perf-final/cand/cached-patch-tiny/fixture.dylib"
+        ]
+      },
+      "instructions": {
+        "base": [
+          1898360,
+          1894791,
+          1894720
+        ],
+        "cand": [
+          1894877,
+          1894889,
+          1894799
+        ]
+      },
+      "input": "/tmp/bald-macho-next/perf-final/patch.o",
+      "field": 500,
+      "output_sha256": {
+        "0": "de6dd0bcf66eadc02776c1303ff850629058d69b043c6295ec5ce5b36670af08",
+        "1": "3641f2db6fa3628856a9c04609ccc0abfbc262f4213c1c7f7e529ea2f2f539f6"
+      },
+      "instruction_delta_percent": 0.004538759156025307,
+      "candidate_over_baseline_95ci": [
+        0.9957167864151145,
+        0.9947220273569113,
+        0.996712540269408
+      ],
+      "noninferiority_p_1_percent": 3.533685912722868e-153
+    },
+    "elf-ordinary": {
+      "route": "fresh",
+      "kind": "other",
+      "count": 1,
+      "argv": {
+        "base": [
+          "/tmp/bald-macho-next/base/bald",
+          "--no-fork",
+          "--stats",
+          "--threads=1",
+          "-static",
+          "-e",
+          "_start",
+          "/tmp/bald-macho-next/perf-final/elf.o",
+          "-o",
+          "/tmp/bald-macho-next/perf-final/base/elf-ordinary/fixture.exe"
+        ],
+        "cand": [
+          "/tmp/bald-macho-next/cand/bald",
+          "--no-fork",
+          "--stats",
+          "--threads=1",
+          "-static",
+          "-e",
+          "_start",
+          "/tmp/bald-macho-next/perf-final/elf.o",
+          "-o",
+          "/tmp/bald-macho-next/perf-final/cand/elf-ordinary/fixture.exe"
+        ]
+      },
+      "instructions": {
+        "base": [
+          873231,
+          870364,
+          872383
+        ],
+        "cand": [
+          864602,
+          868109,
+          872173
+        ]
+      },
+      "output_sha256": {
+        "0": "37ad432aef1fe4aef41c3f56c8c90dfa83f3c8d5172732cacc6f62ba58b80e15"
+      },
+      "instruction_delta_percent": -0.4899224308589245,
+      "candidate_over_baseline_95ci": [
+        0.9925459963849004,
+        0.9917569279655125,
+        0.9933356926082924
+      ],
+      "noninferiority_p_1_percent": 3.61092881e-315
+    },
+    "pe-ordinary": {
+      "route": "fresh",
+      "kind": "other",
+      "count": 1,
+      "argv": {
+        "base": [
+          "/tmp/bald-macho-next/base/bald",
+          "--no-fork",
+          "--stats",
+          "--threads=1",
+          "-m",
+          "i386pep",
+          "-e",
+          "entry",
+          "--subsystem",
+          "console",
+          "--no-insert-timestamp",
+          "/tmp/bald-macho-next/perf-final/pe.obj",
+          "-o",
+          "/tmp/bald-macho-next/perf-final/base/pe-ordinary/fixture.exe"
+        ],
+        "cand": [
+          "/tmp/bald-macho-next/cand/bald",
+          "--no-fork",
+          "--stats",
+          "--threads=1",
+          "-m",
+          "i386pep",
+          "-e",
+          "entry",
+          "--subsystem",
+          "console",
+          "--no-insert-timestamp",
+          "/tmp/bald-macho-next/perf-final/pe.obj",
+          "-o",
+          "/tmp/bald-macho-next/perf-final/cand/pe-ordinary/fixture.exe"
+        ]
+      },
+      "instructions": {
+        "base": [
+          1014735,
+          1020868,
+          1032281
+        ],
+        "cand": [
+          1030124,
+          1021411,
+          1036601
+        ]
+      },
+      "output_sha256": {
+        "0": "4bbbf8f06874f80d8d80e02fea9df866c2d2d788efc85e3145acf800c9f217d4"
+      },
+      "instruction_delta_percent": 0.9066794139888756,
+      "candidate_over_baseline_95ci": [
+        0.9951513395482308,
+        0.9944728515580449,
+        0.9958302904429112
+      ],
+      "noninferiority_p_1_percent": 1.41722829821914e-310
+    }
+  }
+}

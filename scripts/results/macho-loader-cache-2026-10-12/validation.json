@@ -1,0 +1,21 @@
+{
+  "test_pass_counts": {
+    "fixups": 23,
+    "diagnostics": 17,
+    "core": 27,
+    "option": 5,
+    "relocatable": 15,
+    "fast-relink": 45,
+    "unit": 62
+  },
+  "total_reported_passes": 194,
+  "native_macho_execution": false,
+  "conditional_native_assertions_return_early_on_linux": true,
+  "regressions_per_frontend": 4,
+  "auth_model_combinations": 32,
+  "rapid_relink_updates_per_run": 128,
+  "malformed_invocations": 2048,
+  "wine_control_images": 2,
+  "profile_archive_members_verified": true,
+  "validation_archive_members_verified": true
+}

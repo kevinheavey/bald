@@ -1,0 +1,622 @@
+[
+  {
+    "path": "perf-final/arm64-frontend-300-base-0.cg",
+    "size": 571343,
+    "sha256": "f9bda0ad4ca3274bafd7a22c09c0608de3de35fa756df27cd503e2786524851f"
+  },
+  {
+    "path": "perf-final/arm64-frontend-300-base-1.cg",
+    "size": 571673,
+    "sha256": "431334cd65bf7cf417fb02fd7f65273696c9a928eb644a18501f180a6786438f"
+  },
+  {
+    "path": "perf-final/arm64-frontend-300-base-2.cg",
+    "size": 571905,
+    "sha256": "34a581c236c533bca98999e87505d9ba023139597f401c4c631b9e8cff2e2b4d"
+  },
+  {
+    "path": "perf-final/arm64-frontend-300-cand-0.cg",
+    "size": 572428,
+    "sha256": "0a0e56edf2b4716c02c457f5fc0d3f10ab97f1efd2daa5d59ad542b1eee64760"
+  },
+  {
+    "path": "perf-final/arm64-frontend-300-cand-1.cg",
+    "size": 572180,
+    "sha256": "91b364ac5b86c322d38e9962d7a13b678822160a4fe7151bfb5ef6013414da9f"
+  },
+  {
+    "path": "perf-final/arm64-frontend-300-cand-2.cg",
+    "size": 571993,
+    "sha256": "105481868a51a5dfe2b43d6b0c5d2c05503eb384e430d7e89694b4d295e609fb"
+  },
+  {
+    "path": "perf-final/arm64-strong-1.o",
+    "size": 512,
+    "sha256": "1095fa5b2c9350df468477efe488d25e5039463597b64bee258e065231c11b7a"
+  },
+  {
+    "path": "perf-final/arm64-strong-1.s",
+    "size": 170,
+    "sha256": "406706cf85cfff955a73d260597cc78e062c106b56c5b0ec1c8d29447c8e9c5c"
+  },
+  {
+    "path": "perf-final/arm64-strong-300.o",
+    "size": 20240,
+    "sha256": "7b5a979b37dce28041f43bc04dd1896cad563e0b07d00a35291c6ddafbc34465"
+  },
+  {
+    "path": "perf-final/arm64-strong-300.s",
+    "size": 18409,
+    "sha256": "17c57d7570ee4dde29c4f2fa4cfacd4bef916edd8da5074702449946775389b9"
+  },
+  {
+    "path": "perf-final/arm64-strong-chained-300-base-0.cg",
+    "size": 477018,
+    "sha256": "a4f2d45e5ad22f65592877f02ab62658c299389e1a294dbbd76c14e628a5b31a"
+  },
+  {
+    "path": "perf-final/arm64-strong-chained-300-base-1.cg",
+    "size": 477801,
+    "sha256": "8a1548958759a75138fc97fab133233c2abe685254108d593998b3c324e72a28"
+  },
+  {
+    "path": "perf-final/arm64-strong-chained-300-base-2.cg",
+    "size": 477973,
+    "sha256": "4d06be1e09825c893a6f5e94a2c1ce5964e4ac13a2a6bb3e9bd5f663cc068516"
+  },
+  {
+    "path": "perf-final/arm64-strong-chained-300-cand-0.cg",
+    "size": 477962,
+    "sha256": "70fe8addd1b7bfaebcfdd115d0cd8de71eec2b60497eee72740afb9e89c18565"
+  },
+  {
+    "path": "perf-final/arm64-strong-chained-300-cand-1.cg",
+    "size": 478373,
+    "sha256": "d071019037ef0012123e2825c7b58a9e0082b6f192b33f70533b7946bfd97ded"
+  },
+  {
+    "path": "perf-final/arm64-strong-chained-300-cand-2.cg",
+    "size": 478288,
+    "sha256": "ff8501aa6b5f8953ae84c7510f17b7d660cf27864d61ed78911fba84019f7bd4"
+  },
+  {
+    "path": "perf-final/arm64-tiny-base-0.cg",
+    "size": 453294,
+    "sha256": "9b1d2850b497584178ce005f7716268a01954854e9da2940d65fc69de58e49c5"
+  },
+  {
+    "path": "perf-final/arm64-tiny-base-1.cg",
+    "size": 453491,
+    "sha256": "32303f941db1e0dee724e5760a522e009ff1efb87af24957e0adeeba9f995837"
+  },
+  {
+    "path": "perf-final/arm64-tiny-base-2.cg",
+    "size": 453175,
+    "sha256": "3763a9b9edf72f97b4ca9dbcf5d3ddee6bf36b7eb0e293892bf4f13462323a47"
+  },
+  {
+    "path": "perf-final/arm64-tiny-cand-0.cg",
+    "size": 453583,
+    "sha256": "0d15e81ce710f807a4d6b1e68eab1ebdb66aad0aa19e2cca042cc1fa6e2cc5b6"
+  },
+  {
+    "path": "perf-final/arm64-tiny-cand-1.cg",
+    "size": 453854,
+    "sha256": "f34176eef51e6a959ea586a55d537c821ec1b6dcac05843dbd29b9ff7cf6df64"
+  },
+  {
+    "path": "perf-final/arm64-tiny-cand-2.cg",
+    "size": 453873,
+    "sha256": "d7bf7472e5843746114a6124e277cb1490ed28b656563c3eaa29c04b1114d276"
+  },
+  {
+    "path": "perf-final/arm64-weak-300.o",
+    "size": 20240,
+    "sha256": "d937dc2d58d99ffd8d75571b9742318f0a72efbc28c986e7d99ed21fda17dd47"
+  },
+  {
+    "path": "perf-final/arm64-weak-300.s",
+    "size": 25609,
+    "sha256": "2ee4f275dc0b76f2c0e70af1d204d89725b08f0d76e44281bcba56f934590c82"
+  },
+  {
+    "path": "perf-final/arm64-weak-chained-300-base-0.cg",
+    "size": 514887,
+    "sha256": "0cae0b70bdc61f52cab1c1853c0aeaba4ec2fa774ca65cc987b72b8319d325c7"
+  },
+  {
+    "path": "perf-final/arm64-weak-chained-300-base-1.cg",
+    "size": 515023,
+    "sha256": "610e19d2d19783ad99b1440c8fe660c144ec9fc1c8bfe4282127f5a495e7f6bc"
+  },
+  {
+    "path": "perf-final/arm64-weak-chained-300-base-2.cg",
+    "size": 515347,
+    "sha256": "0c5056e3e498f1ddb02e278d5c5046d4e9ea7d3d8222311cad5812f5a34ceef5"
+  },
+  {
+    "path": "perf-final/arm64-weak-chained-300-cand-0.cg",
+    "size": 515727,
+    "sha256": "30bd363627c1f5a333cb85beeb998e95ba0beee8ab383fb00068e9b20a37ceb8"
+  },
+  {
+    "path": "perf-final/arm64-weak-chained-300-cand-1.cg",
+    "size": 515728,
+    "sha256": "b776b3c816d6801a37a46aee8ec79f2024083bc5492a9920b240babb63bb8f45"
+  },
+  {
+    "path": "perf-final/arm64-weak-chained-300-cand-2.cg",
+    "size": 515927,
+    "sha256": "1def8039c4b95373337a2f703dfaec6869d68e4ebc5bf011ef67e0f0e828e537"
+  },
+  {
+    "path": "perf-final/arm64-weak-classic-300-base-0.cg",
+    "size": 496940,
+    "sha256": "351c462441bdb7b8dd7c14f1ca40b3ea3906ec619ff89db38072a20f82fe1388"
+  },
+  {
+    "path": "perf-final/arm64-weak-classic-300-base-1.cg",
+    "size": 496588,
+    "sha256": "c29c5d8ae07f2765c4392c47af55cbbd22f568268bd32887ace93fcf73d4eda0"
+  },
+  {
+    "path": "perf-final/arm64-weak-classic-300-base-2.cg",
+    "size": 496349,
+    "sha256": "bdc708ead3d97124f4b72e8914958b1bbea5caf01e16779b01db7a3cdc0fb0f1"
+  },
+  {
+    "path": "perf-final/arm64-weak-classic-300-cand-0.cg",
+    "size": 497300,
+    "sha256": "3bb5f5dcfd9c4315f0ecd2339abf2d6d258d8ad68afd51ad0f263cdeda87fe48"
+  },
+  {
+    "path": "perf-final/arm64-weak-classic-300-cand-1.cg",
+    "size": 497431,
+    "sha256": "c9e64070ea5b0819a77b061102310b4f4161ce0e6e88ca353f6badd18b586c94"
+  },
+  {
+    "path": "perf-final/arm64-weak-classic-300-cand-2.cg",
+    "size": 497243,
+    "sha256": "addfa65795241c062e78f7bbcc3c17ac8e2d072bc8ca86ce8456404250c9bc6b"
+  },
+  {
+    "path": "perf-final/cached-full-1-base-0.cg",
+    "size": 535473,
+    "sha256": "6faf6347ddd94bffe1ac5560be02667d0bbee831b1465f8bdd2d21d40c6ee0e1"
+  },
+  {
+    "path": "perf-final/cached-full-1-base-1.cg",
+    "size": 534818,
+    "sha256": "93ac205e4dccb4285630c54954dbf819d1fad93319d9c640902162ba7ee3bd6d"
+  },
+  {
+    "path": "perf-final/cached-full-1-base-2.cg",
+    "size": 535533,
+    "sha256": "d7dacb68575438fced7fd862e3cc12b7b57948a7ad62bfe88edd90d3584bba20"
+  },
+  {
+    "path": "perf-final/cached-full-1-cand-0.cg",
+    "size": 539297,
+    "sha256": "b872ee68a1eaf9263495396e9f6acf4ea992001a706734fd453c5a9f2fa846b6"
+  },
+  {
+    "path": "perf-final/cached-full-1-cand-1.cg",
+    "size": 539285,
+    "sha256": "b34515d5a0e5bba3069a3d963a4c3eab81714da1dec933bc0d8f7c83cf1b2e1d"
+  },
+  {
+    "path": "perf-final/cached-full-1-cand-2.cg",
+    "size": 539161,
+    "sha256": "4fb4ff65d37540ddc29271180b4ad3cb53ef1b09891eebd8496c3f1e83ae52e2"
+  },
+  {
+    "path": "perf-final/cached-full-300-base-0.cg",
+    "size": 555416,
+    "sha256": "0120ec46a57162aaa5fc844f8432bc7364fe93c262599087ce4e432da6f9343b"
+  },
+  {
+    "path": "perf-final/cached-full-300-base-1.cg",
+    "size": 555945,
+    "sha256": "e466ddd75b85322fcd5c3a598fd98ccaf9b38ee1b414190c45e8487aa6a46beb"
+  },
+  {
+    "path": "perf-final/cached-full-300-base-2.cg",
+    "size": 555808,
+    "sha256": "ce821338697ae7f7201f49765dc11d176a36388a5135b20581374aa82b6f914b"
+  },
+  {
+    "path": "perf-final/cached-full-300-cand-0.cg",
+    "size": 559075,
+    "sha256": "a06143f27392ac84e7a2a503d50a10120667e3dcefa13834f8a0ddd57bead53a"
+  },
+  {
+    "path": "perf-final/cached-full-300-cand-1.cg",
+    "size": 559683,
+    "sha256": "4c2d200bdf995c1d40a5f2a2db6ed9b3d5353ee87284a831bd5668f260798c46"
+  },
+  {
+    "path": "perf-final/cached-full-300-cand-2.cg",
+    "size": 559538,
+    "sha256": "c15c7daca6b3a4f343f6ab487ac30abae997ae8fd09d96b9d6ca6257724a17ec"
+  },
+  {
+    "path": "perf-final/cached-nofork-300-base-0.cg",
+    "size": 555651,
+    "sha256": "f4155d1c850a7afd64c3db99bd59c19144bf904e666c05400b6e861ea1e8435f"
+  },
+  {
+    "path": "perf-final/cached-nofork-300-base-1.cg",
+    "size": 555717,
+    "sha256": "652cbc765be76f3f5779dfe4fa41f89b136024f729a5ed2f273b047e9d76b032"
+  },
+  {
+    "path": "perf-final/cached-nofork-300-base-2.cg",
+    "size": 555768,
+    "sha256": "ad699ff50575299453e31fb2af1cb9a7bb66fc28a731a9e1b5f067557398be91"
+  },
+  {
+    "path": "perf-final/cached-nofork-300-cand-0.cg",
+    "size": 559602,
+    "sha256": "e150a46c83e36760c0c69d2bffcd900339fb2e63d98f81834cf515e5a10cad59"
+  },
+  {
+    "path": "perf-final/cached-nofork-300-cand-1.cg",
+    "size": 559508,
+    "sha256": "4034de68e75b201ed4f8894a5c88c55df7cfe1a0f0dce1e9129896446816270c"
+  },
+  {
+    "path": "perf-final/cached-nofork-300-cand-2.cg",
+    "size": 559629,
+    "sha256": "e26116d962c308dc60a05ce3051f13140d774e95abf56c1757fe84c91bbec823"
+  },
+  {
+    "path": "perf-final/cached-null-tiny-base-0.cg",
+    "size": 166613,
+    "sha256": "5a2cbccb5929550ee5c639e532bb21ffc79c5c7660941d112e056c781e00229d"
+  },
+  {
+    "path": "perf-final/cached-null-tiny-base-1.cg",
+    "size": 171866,
+    "sha256": "126fe0c85238a57b7a4ba7e8785f72af502551da4aa3a0b4f6bc2c6960452afa"
+  },
+  {
+    "path": "perf-final/cached-null-tiny-base-2.cg",
+    "size": 166349,
+    "sha256": "2b63e3d328beaabc520583d0e16ec7b52c405d03a9f451a44c6dd6a284ca44d4"
+  },
+  {
+    "path": "perf-final/cached-null-tiny-cand-0.cg",
+    "size": 167334,
+    "sha256": "aca3e19dad97829828d0c494866321e63d6931859d485716cdb7ac0534e95bb5"
+  },
+  {
+    "path": "perf-final/cached-null-tiny-cand-1.cg",
+    "size": 172017,
+    "sha256": "190c32f23d829aa4622e292df3692739f5a67d0f6f179088c51b8ab726c72814"
+  },
+  {
+    "path": "perf-final/cached-null-tiny-cand-2.cg",
+    "size": 167170,
+    "sha256": "d040faf2b39128f1792c39dba2cebcef1d564366f562b125b973c114b4e23010"
+  },
+  {
+    "path": "perf-final/cached-patch-tiny-base-0.cg",
+    "size": 250890,
+    "sha256": "d690c7bef640c05a2f4061271a24600c53b0aac7c1b36179a3e5001dc947f08a"
+  },
+  {
+    "path": "perf-final/cached-patch-tiny-base-1.cg",
+    "size": 245979,
+    "sha256": "0d9a44cf3abf819df164b9a2c09784de93a7f69aa444ed007c03ff293fb60a91"
+  },
+  {
+    "path": "perf-final/cached-patch-tiny-base-2.cg",
+    "size": 246059,
+    "sha256": "4c6fe0df576b4daa62f0f043e6e0a7c26289815b6ef73ecb364588bf5556b2a3"
+  },
+  {
+    "path": "perf-final/cached-patch-tiny-cand-0.cg",
+    "size": 246620,
+    "sha256": "53a8d7de458fb2ab80f7ecf19cf94b9eb01ef3cf143ec6916d3dece3a8e86892"
+  },
+  {
+    "path": "perf-final/cached-patch-tiny-cand-1.cg",
+    "size": 246676,
+    "sha256": "60b5ff59fd6163c75262307092f57342fc56d721b074d31a1e09bedab9a61e1c"
+  },
+  {
+    "path": "perf-final/cached-patch-tiny-cand-2.cg",
+    "size": 246356,
+    "sha256": "337cb25c674bc943113ef22118658f318fa0e383a9d34ba62a07e6cc2da99afd"
+  },
+  {
+    "path": "perf-final/consumer.o",
+    "size": 512,
+    "sha256": "3ea01f93a8c9fe1b21468bffa0b010a5030c3092eba3b35c5b07477a309372d0"
+  },
+  {
+    "path": "perf-final/consumer.s",
+    "size": 107,
+    "sha256": "05eaa7f1f52e31dc84d7b5863e75937957644454792cef4ffe7689c88050d664"
+  },
+  {
+    "path": "perf-final/elf-ordinary-base-0.cg",
+    "size": 382373,
+    "sha256": "0ee3e8590e9d2ec99538f81ceabe7ecd27984716f0257c627f742982832a629e"
+  },
+  {
+    "path": "perf-final/elf-ordinary-base-1.cg",
+    "size": 382127,
+    "sha256": "0171ebcc87b0a4703f925ec6942b1c7a31be9a3ea243885a2459f8247563bd78"
+  },
+  {
+    "path": "perf-final/elf-ordinary-base-2.cg",
+    "size": 382306,
+    "sha256": "a865ff8ebc35e2642d7c9fe90b0fbf12337a6b5a78691a563735e57ccd1c00ea"
+  },
+  {
+    "path": "perf-final/elf-ordinary-cand-0.cg",
+    "size": 382171,
+    "sha256": "9e037f813b6482b070b15e86995855c955a92ea19525d2deae6367bee7710682"
+  },
+  {
+    "path": "perf-final/elf-ordinary-cand-1.cg",
+    "size": 382849,
+    "sha256": "6df4512d2418c02c74f52893724a4eb6f91244dc0a57bce05d7d915e4356d733"
+  },
+  {
+    "path": "perf-final/elf-ordinary-cand-2.cg",
+    "size": 382651,
+    "sha256": "b28b9bac1c8edc7b58e505a01d80ad72e68d2ac2da5e46f45164d5064cbd8619"
+  },
+  {
+    "path": "perf-final/elf.o",
+    "size": 416,
+    "sha256": "b319e027d16c99ead3f58befdc64c3b6be71791264b80614172b933a8f3d340f"
+  },
+  {
+    "path": "perf-final/elf.s",
+    "size": 56,
+    "sha256": "d869155b9cfcec1e89b9f7f70bda66069aa492bd2aa0c3e794b4d48ac1919960"
+  },
+  {
+    "path": "perf-final/input-dylib-classic-base-0.cg",
+    "size": 496654,
+    "sha256": "c48966c49408c65dc488215c4c920b612e93c409027a5cc1991c451e1c4a97ea"
+  },
+  {
+    "path": "perf-final/input-dylib-classic-base-1.cg",
+    "size": 497314,
+    "sha256": "e627316dbf314d98ff758735e599bcc957df08c0d6e2d81a497bca0698e47fc1"
+  },
+  {
+    "path": "perf-final/input-dylib-classic-base-2.cg",
+    "size": 497022,
+    "sha256": "d23c6647b67640fbc468526f8931a3612a6ad8360dd6af870887849461fbfbae"
+  },
+  {
+    "path": "perf-final/input-dylib-classic-cand-0.cg",
+    "size": 497119,
+    "sha256": "df4b05002f77cc1fd6648052685bdcb09f00dba12da542d524187458a4f270cb"
+  },
+  {
+    "path": "perf-final/input-dylib-classic-cand-1.cg",
+    "size": 496689,
+    "sha256": "8c936ec94fb2554304d6550b186e25f29cf5130c7bb0ed7f54e0da1c1d58d1e7"
+  },
+  {
+    "path": "perf-final/input-dylib-classic-cand-2.cg",
+    "size": 497457,
+    "sha256": "b3bf22ff5319a06caf7c6dc6172977f06b85df2506b1682ab9f0d56980ac8e96"
+  },
+  {
+    "path": "perf-final/input-dylib-modern-base-0.cg",
+    "size": 497316,
+    "sha256": "c6f63a5ab4c8df63f17e5b8dde42f0031b43435826e5babf1459db806ff13e52"
+  },
+  {
+    "path": "perf-final/input-dylib-modern-base-1.cg",
+    "size": 497033,
+    "sha256": "40464b9554534614dd1ec709bc451f9f0a5bc3dd972b475974752f40d64d2b2c"
+  },
+  {
+    "path": "perf-final/input-dylib-modern-base-2.cg",
+    "size": 496996,
+    "sha256": "d71990b976e6a6655474273365f4db749cba366e4ef736322a709009474705b7"
+  },
+  {
+    "path": "perf-final/input-dylib-modern-cand-0.cg",
+    "size": 496658,
+    "sha256": "501f30ba0dd8cf5e6a7922e39d0699b243516594cc0471b8cd303d99ac5b8618"
+  },
+  {
+    "path": "perf-final/input-dylib-modern-cand-1.cg",
+    "size": 497296,
+    "sha256": "bbfba01eaa354070a10cb9d8602a6d406ca1910dd58670e2fc4acf1d790ee8ec"
+  },
+  {
+    "path": "perf-final/input-dylib-modern-cand-2.cg",
+    "size": 497061,
+    "sha256": "d1eb8fdf619ac45e8bb16dd7d898e07a421291a532639fa500a66964cc8032b6"
+  },
+  {
+    "path": "perf-final/patch.c",
+    "size": 41,
+    "sha256": "9c8225aa47035d2955b543ee54b14b5ec38abb70df6f2afa05c03f6d3bd008a6"
+  },
+  {
+    "path": "perf-final/patch.o",
+    "size": 680,
+    "sha256": "6487d226a0b0a354aadf52e72f7af8c6092cd1945696cd7a7d70303c9e574a6e"
+  },
+  {
+    "path": "perf-final/pe-ordinary-base-0.cg",
+    "size": 355584,
+    "sha256": "c50ffde1c100fe0bb6a8374c55772cc8c3fbb6d67a4690c6287f9cf156dbd5da"
+  },
+  {
+    "path": "perf-final/pe-ordinary-base-1.cg",
+    "size": 355751,
+    "sha256": "476a9d24c03aa28a55d689c104f1be0c50aee0af45d678879c76a5300b72d700"
+  },
+  {
+    "path": "perf-final/pe-ordinary-base-2.cg",
+    "size": 355935,
+    "sha256": "bd9511faa213205ba0b526f9a2b55c2f55c4a82b5d00ba99f1dc0f42c5a084cd"
+  },
+  {
+    "path": "perf-final/pe-ordinary-cand-0.cg",
+    "size": 356537,
+    "sha256": "7d17a5bc520ff5aaddf4bd90db2ae37aa658ffd7f9cc7e55248f30e29cf6f3e1"
+  },
+  {
+    "path": "perf-final/pe-ordinary-cand-1.cg",
+    "size": 356364,
+    "sha256": "2fe2321f3b02e7a9ca855830f01160478e5d9b62c614ce5a544987144624d2f1"
+  },
+  {
+    "path": "perf-final/pe-ordinary-cand-2.cg",
+    "size": 356457,
+    "sha256": "9e5bc2ee608aa24a71efe294e0b699355793fe3e60cba5162704667209983670"
+  },
+  {
+    "path": "perf-final/pe.c",
+    "size": 28,
+    "sha256": "91933d178a95434284f7db04221126e58efe4cded62db174df8638bc7f4ce438"
+  },
+  {
+    "path": "perf-final/pe.obj",
+    "size": 420,
+    "sha256": "0892589eddefffcfb2d56b0e7ff16e88ac9306751a49079d0d07345e89d26b36"
+  },
+  {
+    "path": "perf-final/provider-False.dylib",
+    "size": 53552,
+    "sha256": "f289f266ad9c4c1c8515c194e74a6a5208e3c37c1b1d5670a17815ff1ca4e60a"
+  },
+  {
+    "path": "perf-final/provider-True.dylib",
+    "size": 53616,
+    "sha256": "fa76731d5d850bafdb61408b38795ff2939f576caada87c6c4e98dac79ea87d6"
+  },
+  {
+    "path": "perf-final/x86_64-frontend-300-base-0.cg",
+    "size": 566691,
+    "sha256": "3103ed4e39934e38c2f7c84cb135db70b535eaeb165ee9864c2d09358406be9d"
+  },
+  {
+    "path": "perf-final/x86_64-frontend-300-base-1.cg",
+    "size": 566378,
+    "sha256": "5082ecef2f540f4a6a7ceb71b2094b9c0b615264f73ce24ded57e7622449edfd"
+  },
+  {
+    "path": "perf-final/x86_64-frontend-300-base-2.cg",
+    "size": 566763,
+    "sha256": "f01701829e2bfafabc4e7f37d396d01547f49ae372e8964e2f5fdca4e950b733"
+  },
+  {
+    "path": "perf-final/x86_64-frontend-300-cand-0.cg",
+    "size": 566946,
+    "sha256": "f4851c03f155f1b3ac0deed6da1506a3d6a63ac7b8113c5c232e78b5b494dac5"
+  },
+  {
+    "path": "perf-final/x86_64-frontend-300-cand-1.cg",
+    "size": 567011,
+    "sha256": "980216de500b9ff0c6c0d5ebb020a84a71b61a8d6b6bc5ca69b680452c56ce60"
+  },
+  {
+    "path": "perf-final/x86_64-frontend-300-cand-2.cg",
+    "size": 566833,
+    "sha256": "2317e2a6c3711d5352fef9191cb56740c25898d6b8a9b0c503acc7c50495eacb"
+  },
+  {
+    "path": "perf-final/x86_64-strong-1.o",
+    "size": 464,
+    "sha256": "f4b81d53058ff4eb6afcf40aee78f4aa26b39af319e9b7a95f0dda41cf8293ae"
+  },
+  {
+    "path": "perf-final/x86_64-strong-1.s",
+    "size": 170,
+    "sha256": "406706cf85cfff955a73d260597cc78e062c106b56c5b0ec1c8d29447c8e9c5c"
+  },
+  {
+    "path": "perf-final/x86_64-strong-300.o",
+    "size": 19304,
+    "sha256": "5f5949dc85f70767754453ba967878551ab003cebf7d93cf623ad3a90a4a9d80"
+  },
+  {
+    "path": "perf-final/x86_64-strong-300.s",
+    "size": 18409,
+    "sha256": "17c57d7570ee4dde29c4f2fa4cfacd4bef916edd8da5074702449946775389b9"
+  },
+  {
+    "path": "perf-final/x86_64-tiny-base-0.cg",
+    "size": 447499,
+    "sha256": "3b805868a0fe5edf4b82c362933fd6415522c6c36ec05f11c3d60ecc5bbec093"
+  },
+  {
+    "path": "perf-final/x86_64-tiny-base-1.cg",
+    "size": 447130,
+    "sha256": "7655db35e97e9f55131acbfcb2b13c84d85132e327881190dba93919ade7cca3"
+  },
+  {
+    "path": "perf-final/x86_64-tiny-base-2.cg",
+    "size": 447329,
+    "sha256": "d9c54905ff56da4a072f44692cbe7da9bfc5d9b02552360977770f47104cbb94"
+  },
+  {
+    "path": "perf-final/x86_64-tiny-cand-0.cg",
+    "size": 447657,
+    "sha256": "b5dcc1c7affafaf5bc8b0e5e2d4b15af5230f89020fac3581863a3aa3b571646"
+  },
+  {
+    "path": "perf-final/x86_64-tiny-cand-1.cg",
+    "size": 447680,
+    "sha256": "b7f541b7b2f5cdcb2f34d68a865310b73dc386dcc5e6f763b67957c2f1ff47ef"
+  },
+  {
+    "path": "perf-final/x86_64-tiny-cand-2.cg",
+    "size": 447779,
+    "sha256": "b7cdbea894d3b13a3ee444f371b74d1a015246ad1981bb228736f9529825aee5"
+  },
+  {
+    "path": "perf-final/x86_64-weak-300.o",
+    "size": 19304,
+    "sha256": "5fcd2f8f1c1d9d7d3edd8620e40bb608ca420cae79c5fb726743c10d630c85f7"
+  },
+  {
+    "path": "perf-final/x86_64-weak-300.s",
+    "size": 25609,
+    "sha256": "2ee4f275dc0b76f2c0e70af1d204d89725b08f0d76e44281bcba56f934590c82"
+  },
+  {
+    "path": "perf-final/x86_64-weak-chained-300-base-0.cg",
+    "size": 510030,
+    "sha256": "2155954361af61ea6ac8f69fc93d288764adf7aaaee19c9938da0a3a3853eb66"
+  },
+  {
+    "path": "perf-final/x86_64-weak-chained-300-base-1.cg",
+    "size": 509969,
+    "sha256": "19688813ae09e206a4fc561834720e8aff0346ec2659ebbb8a8977e2d0d17c32"
+  },
+  {
+    "path": "perf-final/x86_64-weak-chained-300-base-2.cg",
+    "size": 509690,
+    "sha256": "45959c043fe67235c55b070ae89dfcb3293da0aaadd87a3568c86adab3ce2c77"
+  },
+  {
+    "path": "perf-final/x86_64-weak-chained-300-cand-0.cg",
+    "size": 509805,
+    "sha256": "4948a1e4ac61022353830e9629fba8a33171244058834b7e811540b1bd3cf1ca"
+  },
+  {
+    "path": "perf-final/x86_64-weak-chained-300-cand-1.cg",
+    "size": 510476,
+    "sha256": "36d4d49be6b8226694058f02f07adcc9606b52dd719e0b11333a472c3a47b44d"
+  },
+  {
+    "path": "perf-final/x86_64-weak-chained-300-cand-2.cg",
+    "size": 510328,
+    "sha256": "3ccaa71f67bf2983c1760e19193957ec61de911375c0df2d78ae3a97d1ba7425"
+  }
+]

@@ -1,0 +1,14 @@
+[
+  {
+    "arm": "base",
+    "exit_code": 42,
+    "sha256": "4bbbf8f06874f80d8d80e02fea9df866c2d2d788efc85e3145acf800c9f217d4",
+    "stderr": ""
+  },
+  {
+    "arm": "cand",
+    "exit_code": 42,
+    "sha256": "4bbbf8f06874f80d8d80e02fea9df866c2d2d788efc85e3145acf800c9f217d4",
+    "stderr": ""
+  }
+]

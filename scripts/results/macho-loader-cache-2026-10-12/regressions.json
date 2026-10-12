@@ -1,0 +1,66 @@
+[
+  {
+    "arm": "base",
+    "test": "executable_chained_rebases_below_the_image_base_are_rejected",
+    "exit_code": 101,
+    "descendants_drained": true,
+    "stderr": "\nthread 'executable_chained_rebases_below_the_image_base_are_rejected' (10) panicked at crates/bald/tests/macho/diagnostics.rs:743:13:\narm64: 0x80000000: \nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n",
+    "binary_sha256": "b17d09d597131fdc80f9a1879f1e4adce382a3b1353f425df7f774be294c5fbb"
+  },
+  {
+    "arm": "base",
+    "test": "authenticated_weak_pointers_coalesce_and_keep_their_signing_scheme",
+    "exit_code": 101,
+    "descendants_drained": true,
+    "stderr": "\nthread 'authenticated_weak_pointers_coalesce_and_keep_their_signing_scheme' (74) panicked at crates/bald/tests/macho/fixups.rs:1411:17:\nassertion `left != right` failed: MH_BINDS_TO_WEAK\n  left: 0\n right: 0\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n",
+    "binary_sha256": "b17d09d597131fdc80f9a1879f1e4adce382a3b1353f425df7f774be294c5fbb"
+  },
+  {
+    "arm": "base",
+    "test": "empty_dylib_export_commands_do_not_leak_symbol_table_definitions",
+    "exit_code": 101,
+    "descendants_drained": true,
+    "stderr": "\nthread 'empty_dylib_export_commands_do_not_leak_symbol_table_definitions' (137) panicked at crates/bald/tests/macho/fixups.rs:1548:17:\narm64: chains=false, size=0: \nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n",
+    "binary_sha256": "b17d09d597131fdc80f9a1879f1e4adce382a3b1353f425df7f774be294c5fbb"
+  },
+  {
+    "arm": "base",
+    "test": "rapid_forked_relinks_do_not_record_new_inputs_against_old_outputs",
+    "exit_code": 101,
+    "descendants_drained": true,
+    "stderr": "\nthread 'rapid_forked_relinks_do_not_record_new_inputs_against_old_outputs' (254) panicked at crates/bald/tests/macho/fast_relink.rs:2338:9:\nassertion `left == right` failed: generation 9: bald: patch-link:    1.158 ms  x2.32 cpus     454 flt  +  0.0MB (total 1.158 ms)\n\n  left: 2816\n right: 3073\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n",
+    "binary_sha256": "b17d09d597131fdc80f9a1879f1e4adce382a3b1353f425df7f774be294c5fbb"
+  },
+  {
+    "arm": "cand",
+    "test": "executable_chained_rebases_below_the_image_base_are_rejected",
+    "exit_code": 0,
+    "descendants_drained": true,
+    "stderr": "",
+    "binary_sha256": "68c9c4f3ce4d2e6ac9f4fd918bfaa7249c9dfb3a97d6a5c714f0bd9189574388"
+  },
+  {
+    "arm": "cand",
+    "test": "authenticated_weak_pointers_coalesce_and_keep_their_signing_scheme",
+    "exit_code": 0,
+    "descendants_drained": true,
+    "stderr": "",
+    "binary_sha256": "68c9c4f3ce4d2e6ac9f4fd918bfaa7249c9dfb3a97d6a5c714f0bd9189574388"
+  },
+  {
+    "arm": "cand",
+    "test": "empty_dylib_export_commands_do_not_leak_symbol_table_definitions",
+    "exit_code": 0,
+    "descendants_drained": true,
+    "stderr": "",
+    "binary_sha256": "68c9c4f3ce4d2e6ac9f4fd918bfaa7249c9dfb3a97d6a5c714f0bd9189574388"
+  },
+  {
+    "arm": "cand",
+    "test": "rapid_forked_relinks_do_not_record_new_inputs_against_old_outputs",
+    "exit_code": 0,
+    "descendants_drained": true,
+    "stderr": "",
+    "binary_sha256": "68c9c4f3ce4d2e6ac9f4fd918bfaa7249c9dfb3a97d6a5c714f0bd9189574388"
+  }
+]
