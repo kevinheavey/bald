@@ -1,0 +1,13 @@
+{
+  "control_commit": "38260764aed7e952ffe5449c769be782e07b1d97",
+  "archives": {
+    "/private/tmp/bald-lo-source.tar": {
+      "bytes": 30750720,
+      "sha256": "24a3592dc53ec3a0d011720c0f6d7f511ba5339b2eaf6da7b1c012aa2e5d2af9"
+    },
+    "/private/tmp/bald-lo-vendor.tar": {
+      "bytes": 1976320,
+      "sha256": "b5364a7b49983b3a52be2a13591bc29c35bd03a42ab4faaa4cc20a417597b4d6"
+    }
+  }
+}
