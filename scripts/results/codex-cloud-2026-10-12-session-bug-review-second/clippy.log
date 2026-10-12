@@ -1,0 +1,6 @@
+    Checking bald-native-process v0.1.0 (/workspace/bald/crates/bald-native-process)
+    Checking bald-elf v0.1.0 (/workspace/bald/crates/bald-elf)
+    Checking bald-macho v0.1.0 (/workspace/bald/crates/bald-macho)
+    Checking bald-pe v0.1.0 (/workspace/bald/crates/bald-pe)
+    Checking bald v0.1.0 (/workspace/bald/crates/bald)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 9.63s

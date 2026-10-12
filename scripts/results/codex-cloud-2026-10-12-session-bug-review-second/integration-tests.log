@@ -1,0 +1,43 @@
+   Compiling bald-pe-implib v0.1.0 (/workspace/bald/crates/bald-pe-implib)
+   Compiling bald-native-process v0.1.0 (/workspace/bald/crates/bald-native-process)
+   Compiling bald-pe-dll-import v0.1.0 (/workspace/bald/crates/bald-pe-dll-import)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.02s
+     Running unittests src/lib.rs (target/debug/deps/bald_native_process-a507874a713d3982)
+
+running 1 test
+test loader_host::tests::snapshot_replays_large_tokens_without_expanding_response_files_again ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
+
+     Running unittests src/lib.rs (target/debug/deps/bald_pe_dll_import-4a0a780190b9b036)
+
+running 14 tests
+test tests::declared_directory_count_must_fit_the_optional_header ... ok
+test tests::export_directory_cannot_read_past_the_sections_raw_bytes ... ok
+test tests::forwarders_in_readonly_data_retain_function_thunks ... ok
+test tests::exports_import_by_name_with_name_table_hints ... ok
+test tests::malformed_images_fail_without_panicking ... ok
+test tests::missing_ordinals_and_out_of_range_addresses_are_errors ... ok
+test tests::header_directory_can_refer_to_tables_in_sections ... ok
+test tests::named_exports_use_ordinals_for_classification_but_names_for_hints ... ok
+test tests::raw_data_supplies_extents_when_virtual_sizes_are_zero ... ok
+test tests::optional_headers_cannot_borrow_directory_fields_from_sections ... ok
+test tests::section_permissions_classify_custom_names ... ok
+test tests::the_entire_section_table_must_fit_even_without_exports ... ok
+test tests::table_rvas_are_independent_of_the_advertised_directory_extent ... ok
+test tests::section_directory_can_refer_to_names_in_headers ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests bald_native_process
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests bald_pe_dll_import
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
