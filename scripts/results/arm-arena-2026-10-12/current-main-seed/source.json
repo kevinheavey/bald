@@ -1,0 +1,8 @@
+{
+  "base_commit": "9fe55b03c51851a21fde49c789948ab426b684e5",
+  "archive_sha256": "9870117aef6fae54db5254a6df385d125b8e4b4aea3816ff81f5a2fee20eb0bf",
+  "archive_bytes": 19589120,
+  "candidate_patch": "../outlined/prototype.patch",
+  "harness": "Frozen previous private benchmark scripts; no changes to measurement contract",
+  "production_adopted": false
+}

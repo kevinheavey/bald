@@ -6,5 +6,11 @@
     "crates/bald-native-runtime/src/lib.rs": "560f6188ab4d455007b8284aaf4b45aefe5a290d393e690415a9722cf673d30f"
   },
   "patch_sha256": "231148bb6d17055118c557033fe49db3c6d09a9f00346ff8facb4cc7ebe89078",
-  "production_adopted": false
+  "production_adopted": false,
+  "measured_binary": {
+    "path": "/home/user/bald-arm-outline-evidence/bald-candidate",
+    "sha256": "dc9a37d3e0be6576cc20d01e67e5dddb9c6be2ef7b7c34bbbd10e416add62c78"
+  },
+  "forced_rebuild": "byte-identical",
+  "native_source_hashes_match": true
 }
