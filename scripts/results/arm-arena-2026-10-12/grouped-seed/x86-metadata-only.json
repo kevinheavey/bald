@@ -1,0 +1,41 @@
+{
+  "changes": [
+    {
+      "offset": 125984,
+      "file": "crates/bald-input-storage/src/lib.rs",
+      "before_line": 318,
+      "after_line": 324
+    },
+    {
+      "offset": 131184,
+      "file": "crates/bald-input-storage/src/lib.rs",
+      "before_line": 174,
+      "after_line": 180
+    },
+    {
+      "offset": 132624,
+      "file": "crates/bald-input-storage/src/lib.rs",
+      "before_line": 318,
+      "after_line": 324
+    },
+    {
+      "offset": 153192,
+      "file": "crates/bald-input-storage/src/lib.rs",
+      "before_line": 318,
+      "after_line": 324
+    },
+    {
+      "offset": 168400,
+      "file": "crates/bald-input-storage/src/lib.rs",
+      "before_line": 318,
+      "after_line": 324
+    },
+    {
+      "offset": 578056,
+      "file": "crates/bald-input-storage/src/lib.rs",
+      "before_line": 318,
+      "after_line": 324
+    }
+  ],
+  "conclusion": "Only panic source-line numbers changed in loaded data; all other differences are separately checked by compare-loaded."
+}
