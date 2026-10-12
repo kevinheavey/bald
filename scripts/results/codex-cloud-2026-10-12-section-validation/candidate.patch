@@ -1,0 +1,612 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 8198f07bc..53b2f4af9 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -1888,10 +1888,10 @@ dependencies = [
+  "bald-input-name",
+  "bald-input-relocations",
+  "bald-input-scan",
++ "bald-input-section-metadata",
+  "bald-input-storage",
+  "bald-input-types",
+  "bald-parallel-write",
+- "bald-section-class",
+  "bytemuck",
+  "rustc-hash",
+ ]
+@@ -1967,6 +1967,18 @@ dependencies = [
+  "bald-script-types",
+ ]
+ 
++[[package]]
++name = "bald-input-section-metadata"
++version = "0.1.0"
++dependencies = [
++ "bald-elf-abi",
++ "bald-elf-types",
++ "bald-input-name",
++ "bald-input-storage",
++ "bald-input-types",
++ "bald-section-class",
++]
++
+ [[package]]
+ name = "bald-input-storage"
+ version = "0.1.0"
+diff --git a/crates/bald-input-parse/Cargo.toml b/crates/bald-input-parse/Cargo.toml
+index 27e9b6b10..7e5015b25 100644
+--- a/crates/bald-input-parse/Cargo.toml
++++ b/crates/bald-input-parse/Cargo.toml
+@@ -6,7 +6,7 @@ edition.workspace = true
+ [dependencies]
+ bald-byte-search = { path = "../bald-byte-search" }
+ bald-parallel-write = { path = "../bald-parallel-write" }
+-bald-section-class = { path = "../bald-section-class" }
++bald-input-section-metadata = { path = "../bald-input-section-metadata" }
+ bald-input-relocations = { path = "../bald-input-relocations" }
+ bald-input-fingerprint = { path = "../bald-input-fingerprint" }
+ bald-input-decompress = { path = "../bald-input-decompress" }
+diff --git a/crates/bald-input-parse/src/lib.rs b/crates/bald-input-parse/src/lib.rs
+index b4d6071c5..bc1aa9843 100644
+--- a/crates/bald-input-parse/src/lib.rs
++++ b/crates/bald-input-parse/src/lib.rs
+@@ -8,7 +8,7 @@ use bald_elf_abi::{Ehdr, Shdr, Sym};
+ use bald_elf_types::{
+     Arch, EI_OSABI, EI_TRANSCODED_MSB, EI_WIDENED_ELF32, ELFCLASS32, ELFDATA2MSB, ELFOSABI_GNU,
+     ET_REL, GRP_COMDAT, SHF_COMPRESSED, SHN_LORESERVE, SHN_UNDEF, SHN_XINDEX,
+-    SHT_AARCH64_ATTRIBUTES, SHT_CREL, SHT_GROUP, SHT_LLVM_ADDRSIG, SHT_LLVM_CALL_GRAPH_PROFILE,
++    SHT_AARCH64_ATTRIBUTES, SHT_CREL, SHT_GROUP, SHT_LLVM_CALL_GRAPH_PROFILE,
+     SHT_LLVM_DEPENDENT_LIBRARIES, SHT_NOBITS, SHT_NULL, SHT_RELA, SHT_STRTAB, SHT_SYMTAB,
+     SHT_SYMTAB_SHNDX,
+ };
+@@ -21,12 +21,11 @@ use bald_input_elf32 as elf32;
+ use bald_input_fingerprint::probe_hash;
+ use bald_input_name::{NameHashKeys, c_str, c_str_hash2};
+ use bald_input_scan::is_bitcode;
++use bald_input_section_metadata::{Builder as SectionMetadataBuilder, SectionMetadata};
+ use bald_input_storage::LinkStorage;
+ use bald_input_types::{
+     COMDAT_OFFSETS_ZERO, ComdatGroup, ComdatGroupId, GsymMeta, NAME_SHARDS, ObjectFile, SectionId,
+-    SectionNameLength,
+ };
+-use bald_section_class::SectionClass;
+ use rustc_hash::FxHashMap;
+ 
+ fn aligned_slice<'link, T: bytemuck::Pod>(
+@@ -63,21 +62,6 @@ fn name_at(strtab: &[u8], offset: u32) -> &[u8] {
+     strtab.get(offset as usize..).unwrap_or(&[])
+ }
+ 
+-/// Marker in `sec_name_lens` for a section whose type makes its name
+-/// irrelevant to the normal link. In particular, relocation-section names
+-/// mirror their targets (`.rela.text.<long mangled name>`) but the relocation
+-/// table is reached through `sh_info`, never by that name. Keeping these lazy
+-/// avoids a full NUL scan over every mirrored name during parse. A cold or
+-/// diagnostic caller can still ask for one: `section_name` falls back to the
+-/// bounded scanner when it sees this marker.
+-#[inline]
+-fn section_name_is_lazy(sh_type: u32) -> bool {
+-    matches!(
+-        sh_type,
+-        SHT_NULL | SHT_SYMTAB | SHT_STRTAB | SHT_RELA | SHT_CREL | SHT_GROUP | SHT_LLVM_ADDRSIG
+-    )
+-}
+-
+ /// How one object is parsed. With `probe_lto`, parsing stops as soon as a
+ /// `.gnu.lto_*` section name is seen — the caller hands the raw bytes to the
+ /// linker plugin instead of linking them.
+@@ -99,6 +83,7 @@ struct Headers<'link> {
+ }
+ 
+ struct SectionScan<'link> {
++    metadata: Option<SectionMetadata<'link>>,
+     symtab: Option<&'link Shdr>,
+     shndx_ext: Option<&'link Shdr>,
+     groups: Vec<SectionId>,
+@@ -217,11 +202,13 @@ fn parse_headers<'link>(
+ /// search, the LTO and compressed-name probes, and RELA/GROUP mapping read
+ /// each header once and each section name at most once.
+ fn scan_sections<'link>(
++    storage: &'link LinkStorage,
+     name: &str,
+     headers: Headers<'link>,
+     options: ParseOptions<'link>,
+ ) -> Result<Option<SectionScan<'link>>> {
+     let mut scan = SectionScan {
++        metadata: None,
+         symtab: None,
+         shndx_ext: None,
+         groups: Vec::new(),
+@@ -233,6 +220,12 @@ fn scan_sections<'link>(
+         has_deplibs: false,
+         attributes_section: None,
+     };
++    // Without a loaded cache, finish section facts during validation. Cache
++    // readers defer them until the probe can supply recorded name lengths.
++    let mut metadata =
++        options.cache.read().loaded().is_none().then(|| {
++            SectionMetadataBuilder::new(storage, headers.sections, headers.shstrtab, None)
++        });
+     for (i, shdr) in headers.sections.iter().enumerate() {
+         // Headers stream in order, but their names are scattered over the
+         // string table: fetch the name a few headers ahead.
+@@ -270,6 +263,9 @@ fn scan_sections<'link>(
+         if shdr.sh_flags & SHF_COMPRESSED != 0 || nm.starts_with(b".zdebug_") {
+             scan.has_compressed = true;
+         }
++        if let Some(metadata) = metadata.as_mut() {
++            metadata.observe(i, shdr);
++        }
+         match shdr.sh_type {
+             SHT_NULL | SHT_NOBITS => continue,
+             SHT_SYMTAB => scan.symtab = scan.symtab.or(Some(shdr)),
+@@ -300,6 +296,7 @@ fn scan_sections<'link>(
+             );
+         }
+     }
++    scan.metadata = metadata.map(SectionMetadataBuilder::finish);
+     Ok(Some(scan))
+ }
+ 
+@@ -722,39 +719,6 @@ fn parse_comdat_tables<'link>(
+     })
+ }
+ 
+-fn section_name_lengths<'link>(
+-    storage: &'link LinkStorage,
+-    headers: Headers<'link>,
+-    lookup: CacheLookup<'link>,
+-) -> &'link [SectionNameLength] {
+-    match lookup.tables {
+-        // The cached lengths derive from shstrtab + sh_name, both
+-        // pinned by the probe; the count check is defensive.
+-        Some(tables) if tables.section_name_lengths.len() == headers.sections.len() => {
+-            tables.section_name_lengths
+-        }
+-        _ => {
+-            let lengths = storage.with_arena(|arena| {
+-                // SAFETY: one four-byte length corresponds to each much
+-                // larger Shdr in this already-valid section table.
+-                unsafe {
+-                    arena.slice_zeroed_trusted_len::<SectionNameLength>(headers.sections.len())
+-                }
+-            });
+-            for (i, shdr) in headers.sections.iter().enumerate() {
+-                lengths[i] = if section_name_is_lazy(shdr.sh_type) {
+-                    SectionNameLength::LAZY
+-                } else {
+-                    SectionNameLength::from_validated_length(
+-                        c_str(headers.shstrtab, shdr.sh_name).len(),
+-                    )
+-                };
+-            }
+-            lengths
+-        }
+-    }
+-}
+-
+ /// Parse one object, already arena-boxed: constructing in place spares each
+ /// caller moves of the wide `ObjectFile` through result rewraps.
+ fn object_parse_impl<'link>(
+@@ -765,7 +729,7 @@ fn object_parse_impl<'link>(
+ ) -> Result<ObjectParse<'link>> {
+     let name_hash_keys = storage.name_hash().keys();
+     let headers = parse_headers(storage, name, data)?;
+-    let Some(scan) = scan_sections(name, headers, options)? else {
++    let Some(scan) = scan_sections(storage, name, headers, options)? else {
+         return Ok(ObjectParse::Lto);
+     };
+     let symbols = parse_symbol_tables(storage, name, headers, &scan)?;
+@@ -802,38 +766,20 @@ fn object_parse_impl<'link>(
+         lookup,
+         options.cache_key.is_some(),
+     )?;
+-    let sec_name_lens = section_name_lengths(storage, headers, lookup);
+-    let sec_class =
+-        storage.with_arena(|arena| arena.slice(headers.sections.len(), SectionClass::default()));
+-    let (mut copied_bytes, mut merge_bytes) = (0u64, 0u64);
+-    // Section GC needs each allocated section's name; its lengths were just
+-    // measured, so slicing it here is cheaper than GC's cold reread later.
+-    let gc_names = storage.gc_names_enabled();
+-    // Only GC asks, so only a GC link pays to look; otherwise assume some.
+-    let mut may_have_link_order = !gc_names;
+-    for ((class, shdr), length) in sec_class
+-        .iter_mut()
+-        .zip(headers.sections)
+-        .zip(sec_name_lens)
+-    {
+-        *class = SectionClass::of(shdr);
+-        if gc_names && class.alloc() {
+-            may_have_link_order |= shdr.sh_flags & bald_elf_types::SHF_LINK_ORDER != 0;
+-            let start = shdr.sh_name as usize;
+-            let name = length
+-                .get()
+-                .and_then(|len| headers.shstrtab.get(start..start.checked_add(len)?))
+-                .unwrap_or_else(|| c_str(headers.shstrtab, shdr.sh_name));
+-            *class = class.with_gc_name(name, shdr);
+-        }
+-        if class.copied() {
+-            copied_bytes = copied_bytes.saturating_add(shdr.sh_size);
+-            if shdr.sh_flags & bald_elf_types::SHF_MERGE != 0 {
+-                merge_bytes = merge_bytes.saturating_add(shdr.sh_size);
+-            }
+-        }
+-    }
+-    let sec_class: &'link [SectionClass] = sec_class;
++    let SectionMetadata {
++        names: sec_name_lens,
++        classes: sec_class,
++        copied_bytes,
++        merge_bytes,
++        may_have_link_order,
++    } = scan.metadata.unwrap_or_else(|| {
++        bald_input_section_metadata::collect(
++            storage,
++            headers.sections,
++            headers.shstrtab,
++            lookup.tables.map(|tables| tables.section_name_lengths),
++        )
++    });
+     let cache_record = if let Some(key) = options.cache_key
+         && symbols.symbols.len() > symbols.first_global
+     {
+diff --git a/crates/bald-input-parse/tests/prehashed.rs b/crates/bald-input-parse/tests/prehashed.rs
+index 74384d00e..ce0abc5aa 100644
+--- a/crates/bald-input-parse/tests/prehashed.rs
++++ b/crates/bald-input-parse/tests/prehashed.rs
+@@ -1,4 +1,5 @@
+-use bald_input_parse::{parse_object, parse_object_prehashed};
++use bald_input_cache_state::CacheRecorder;
++use bald_input_parse::{parse_object, parse_object_or_lto, parse_object_prehashed};
+ use bald_input_scan::scan_elf_member;
+ use bald_input_storage::LinkStorage;
+ 
+@@ -82,3 +83,16 @@ fn prehashed_globals_do_not_hide_slim_lto() {
+         assert!(format!("{error:#}").contains("slim LTO"), "{error:#}");
+     }
+ }
++
++#[test]
++fn initial_metadata_does_not_delay_the_lto_probe() {
++    let storage = LinkStorage::new();
++    let mut bytes = object(true);
++    // The plugin owns LTO payload validation; stop before this bad range.
++    put64(&mut bytes, 64 + 4 * 64 + 32, u64::MAX);
++    assert!(
++        parse_object_or_lto(&storage, CacheRecorder::disabled(), "probe.o", &bytes, None,)
++            .unwrap()
++            .is_none()
++    );
++}
+diff --git a/crates/bald-input-parse/tests/section_metadata.rs b/crates/bald-input-parse/tests/section_metadata.rs
+new file mode 100644
+index 000000000..fff1415de
+--- /dev/null
++++ b/crates/bald-input-parse/tests/section_metadata.rs
+@@ -0,0 +1,135 @@
++use bald_input_parse::parse_object;
++use bald_input_storage::LinkStorage;
++use bald_input_types::SectionNameLength;
++
++fn object(link_order: bool) -> Vec<u8> {
++    let sections = [
++        ("", 0u32, 0u64, 0usize),
++        (".shstrtab", 3, 2, 0),
++        (".text", 1, 6, 3),
++        (".bss", 8, 3 | if link_order { 128 } else { 0 }, 19),
++        (".rodata.str1.1", 1, 50, 5),
++        (".init_array", 14, 3, 8),
++        (".eh_frame", 1, 2, 4),
++        (".sframe", 1, 2, 4),
++    ];
++    let mut bytes = vec![0; 64 + sections.len() * 64];
++    bytes[..7].copy_from_slice(b"\x7fELF\x02\x01\x01");
++    bytes[16..18].copy_from_slice(&1u16.to_le_bytes());
++    bytes[18..20].copy_from_slice(&62u16.to_le_bytes());
++    bytes[20..24].copy_from_slice(&1u32.to_le_bytes());
++    bytes[40..48].copy_from_slice(&64u64.to_le_bytes());
++    bytes[52..54].copy_from_slice(&64u16.to_le_bytes());
++    bytes[58..60].copy_from_slice(&64u16.to_le_bytes());
++    bytes[60..62].copy_from_slice(&(sections.len() as u16).to_le_bytes());
++    bytes[62..64].copy_from_slice(&1u16.to_le_bytes());
++    let names_at = bytes.len();
++    let mut offsets = Vec::new();
++    for (name, ..) in sections {
++        offsets.push((bytes.len() - names_at) as u32);
++        bytes.extend_from_slice(name.as_bytes());
++        bytes.push(0);
++    }
++    let names_size = bytes.len() - names_at;
++    for (i, ((_, kind, flags, size), name)) in sections.into_iter().zip(offsets).enumerate() {
++        let (offset, size) = if i == 1 {
++            (names_at, names_size)
++        } else {
++            let offset = bytes.len();
++            if kind != 8 {
++                bytes.resize(offset + size, 0);
++            }
++            (offset, size)
++        };
++        let at = 64 + i * 64;
++        bytes[at..at + 4].copy_from_slice(&name.to_le_bytes());
++        bytes[at + 4..at + 8].copy_from_slice(&kind.to_le_bytes());
++        bytes[at + 8..at + 16].copy_from_slice(&flags.to_le_bytes());
++        bytes[at + 24..at + 32].copy_from_slice(&(offset as u64).to_le_bytes());
++        bytes[at + 32..at + 40].copy_from_slice(&(size as u64).to_le_bytes());
++        bytes[at + 48..at + 56].copy_from_slice(&1u64.to_le_bytes());
++    }
++    bytes
++}
++
++#[test]
++fn section_names_and_classes_keep_gc_and_byte_accounting() {
++    for gc in [false, true] {
++        for link_order in [false, true] {
++            let storage = LinkStorage::new();
++            storage.classify_gc_names(gc);
++            let bytes = object(link_order);
++            let parsed = parse_object(&storage, "sections.o", &bytes).unwrap();
++            assert_eq!(parsed.copied_bytes, 24);
++            assert_eq!(parsed.merge_bytes, 5);
++            assert_eq!(parsed.may_have_link_order, !gc || link_order);
++            assert!(parsed.sec_name_lens[0].get().is_none());
++            assert!(parsed.sec_name_lens[1].get().is_none());
++            assert_eq!(parsed.sec_name_lens[2].get(), Some(5));
++            assert_eq!(parsed.sec_name_lens[3].get(), Some(4));
++            assert!(!parsed.sec_class[1].copied());
++            assert!(!parsed.sec_class[3].copied());
++            assert!(parsed.sec_class[4].merge());
++            if gc {
++                // A metadata section can be allocated yet have a lazy name.
++                assert_eq!(parsed.sec_class[1].gc_name(), Some((false, false, false)));
++                assert_eq!(parsed.sec_class[5].gc_name(), Some((true, false, false)));
++                assert_eq!(parsed.sec_class[6].gc_name(), Some((false, true, false)));
++                assert_eq!(parsed.sec_class[7].gc_name(), Some((false, false, true)));
++            } else {
++                assert!(
++                    parsed
++                        .sec_class
++                        .iter()
++                        .all(|class| class.gc_name().is_none())
++                );
++            }
++        }
++    }
++}
++
++#[test]
++fn initial_metadata_does_not_hide_invalid_file_ranges() {
++    let storage = LinkStorage::new();
++    let mut bytes = object(false);
++    let size = 64 + 7 * 64 + 32;
++    bytes[size..size + 8].copy_from_slice(&u64::MAX.to_le_bytes());
++    let error = parse_object(&storage, "invalid.o", &bytes).err().unwrap();
++    assert!(format!("{error:#}").contains("extends past the file"));
++}
++
++#[test]
++fn nobits_offsets_do_not_become_file_ranges() {
++    let storage = LinkStorage::new();
++    let mut bytes = object(false);
++    let offset = 64 + 3 * 64 + 24;
++    bytes[offset..offset + 8].copy_from_slice(&u64::MAX.to_le_bytes());
++    let parsed = parse_object(&storage, "nobits.o", &bytes).unwrap();
++    assert_eq!(parsed.copied_bytes, 24);
++}
++
++#[test]
++fn cached_lengths_are_reused_and_bad_counts_fall_back() {
++    let storage = LinkStorage::new();
++    let bytes = object(false);
++    let parsed = parse_object(&storage, "cache.o", &bytes).unwrap();
++    storage.classify_gc_names(true);
++    let cached = bald_input_section_metadata::collect(
++        &storage,
++        parsed.sections,
++        parsed.shstrtab,
++        Some(parsed.sec_name_lens),
++    );
++    assert!(std::ptr::eq(cached.names, parsed.sec_name_lens));
++    assert_eq!(cached.classes[6].gc_name(), Some((false, true, false)));
++    let wrong = vec![SectionNameLength::LAZY; parsed.sections.len() - 1];
++    let fresh = bald_input_section_metadata::collect(
++        &storage,
++        parsed.sections,
++        parsed.shstrtab,
++        Some(&wrong),
++    );
++    assert_eq!(fresh.names.len(), parsed.sections.len());
++    assert_eq!(fresh.names[2].get(), Some(5));
++    assert_eq!(fresh.copied_bytes, 24);
++}
+diff --git a/crates/bald-input-section-metadata/Cargo.toml b/crates/bald-input-section-metadata/Cargo.toml
+new file mode 100644
+index 000000000..bfa2234ca
+--- /dev/null
++++ b/crates/bald-input-section-metadata/Cargo.toml
+@@ -0,0 +1,15 @@
++[package]
++name = "bald-input-section-metadata"
++version.workspace = true
++edition.workspace = true
++
++[dependencies]
++bald-elf-abi = { path = "../bald-elf-abi" }
++bald-elf-types = { path = "../bald-elf-types" }
++bald-input-name = { path = "../bald-input-name" }
++bald-input-storage = { path = "../bald-input-storage" }
++bald-input-types = { path = "../bald-input-types" }
++bald-section-class = { path = "../bald-section-class" }
++
++[lints]
++workspace = true
+diff --git a/crates/bald-input-section-metadata/src/lib.rs b/crates/bald-input-section-metadata/src/lib.rs
+new file mode 100644
+index 000000000..3a1cd8323
+--- /dev/null
++++ b/crates/bald-input-section-metadata/src/lib.rs
+@@ -0,0 +1,138 @@
++//! Section facts collected while the parser validates each header.
++
++use bald_elf_abi::Shdr;
++use bald_elf_types::{
++    SHF_LINK_ORDER, SHF_MERGE, SHT_CREL, SHT_GROUP, SHT_LLVM_ADDRSIG, SHT_NULL, SHT_RELA,
++    SHT_STRTAB, SHT_SYMTAB,
++};
++use bald_input_name::c_str;
++use bald_input_storage::LinkStorage;
++use bald_input_types::SectionNameLength;
++use bald_section_class::SectionClass;
++
++pub struct SectionMetadata<'link> {
++    pub names: &'link [SectionNameLength],
++    pub classes: &'link [SectionClass],
++    pub copied_bytes: u64,
++    pub merge_bytes: u64,
++    pub may_have_link_order: bool,
++}
++
++enum Names<'link> {
++    Cached(&'link [SectionNameLength]),
++    Fresh(&'link mut [SectionNameLength]),
++}
++
++pub struct Builder<'link> {
++    names: Names<'link>,
++    classes: &'link mut [SectionClass],
++    strings: &'link [u8],
++    gc_names: bool,
++    copied_bytes: u64,
++    merge_bytes: u64,
++    may_have_link_order: bool,
++}
++
++impl<'link> Builder<'link> {
++    /// `strings` must fit the parser's compact-name representation.
++    pub fn new(
++        storage: &'link LinkStorage,
++        sections: &[Shdr],
++        strings: &'link [u8],
++        cached: Option<&'link [SectionNameLength]>,
++    ) -> Self {
++        assert!(strings.len() < u32::MAX as usize);
++        let names = match cached.filter(|names| names.len() == sections.len()) {
++            Some(names) => Names::Cached(names),
++            None => Names::Fresh(storage.with_arena(|arena| {
++                // SAFETY: one four-byte length per element of a valid,
++                // much wider Shdr slice cannot overflow the arena size.
++                unsafe { arena.slice_zeroed_trusted_len::<SectionNameLength>(sections.len()) }
++            })),
++        };
++        let classes = storage.with_arena(|arena| {
++            // SAFETY: one byte per element of the same valid Shdr slice.
++            unsafe { arena.slice_zeroed_trusted_len::<SectionClass>(sections.len()) }
++        });
++        let gc_names = storage.gc_names_enabled();
++        Self {
++            names,
++            classes,
++            strings,
++            gc_names,
++            copied_bytes: 0,
++            merge_bytes: 0,
++            may_have_link_order: !gc_names,
++        }
++    }
++
++    #[inline]
++    pub fn observe(&mut self, index: usize, header: &Shdr) {
++        let length = match &mut self.names {
++            Names::Cached(names) => names[index],
++            Names::Fresh(names) => {
++                let length = if matches!(
++                    header.sh_type,
++                    SHT_NULL
++                        | SHT_SYMTAB
++                        | SHT_STRTAB
++                        | SHT_RELA
++                        | SHT_CREL
++                        | SHT_GROUP
++                        | SHT_LLVM_ADDRSIG
++                ) {
++                    SectionNameLength::LAZY
++                } else {
++                    SectionNameLength::from_validated_length(
++                        c_str(self.strings, header.sh_name).len(),
++                    )
++                };
++                names[index] = length;
++                length
++            }
++        };
++        let mut class = SectionClass::of(header);
++        if self.gc_names && class.alloc() {
++            self.may_have_link_order |= header.sh_flags & SHF_LINK_ORDER != 0;
++            let start = header.sh_name as usize;
++            let name = length
++                .get()
++                .and_then(|len| self.strings.get(start..start.checked_add(len)?))
++                .unwrap_or_else(|| c_str(self.strings, header.sh_name));
++            class = class.with_gc_name(name, header);
++        }
++        if class.copied() {
++            self.copied_bytes = self.copied_bytes.saturating_add(header.sh_size);
++            if header.sh_flags & SHF_MERGE != 0 {
++                self.merge_bytes = self.merge_bytes.saturating_add(header.sh_size);
++            }
++        }
++        self.classes[index] = class;
++    }
++
++    pub fn finish(self) -> SectionMetadata<'link> {
++        SectionMetadata {
++            names: match self.names {
++                Names::Cached(names) => names,
++                Names::Fresh(names) => names,
++            },
++            classes: self.classes,
++            copied_bytes: self.copied_bytes,
++            merge_bytes: self.merge_bytes,
++            may_have_link_order: self.may_have_link_order,
++        }
++    }
++}
++
++pub fn collect<'link>(
++    storage: &'link LinkStorage,
++    sections: &[Shdr],
++    strings: &'link [u8],
++    cached: Option<&'link [SectionNameLength]>,
++) -> SectionMetadata<'link> {
++    let mut builder = Builder::new(storage, sections, strings, cached);
++    for (index, header) in sections.iter().enumerate() {
++        builder.observe(index, header);
++    }
++    builder.finish()
++}
+diff --git a/crates/bald-section-class/Cargo.toml b/crates/bald-section-class/Cargo.toml
+index 63e0f7f2c..f44cb8449 100644
+--- a/crates/bald-section-class/Cargo.toml
++++ b/crates/bald-section-class/Cargo.toml
+@@ -6,8 +6,6 @@ edition.workspace = true
+ [dependencies]
+ bald-elf-types = { path = "../bald-elf-types" }
+ bald-elf-abi = { path = "../bald-elf-abi" }
+-
+-[dev-dependencies]
+ bytemuck.workspace = true
+ 
+ [lints]
+diff --git a/crates/bald-section-class/src/lib.rs b/crates/bald-section-class/src/lib.rs
+index 8fd319c9c..44fd4e604 100644
+--- a/crates/bald-section-class/src/lib.rs
++++ b/crates/bald-section-class/src/lib.rs
+@@ -6,7 +6,7 @@ use bald_elf_abi::Shdr;
+ /// Header facts section walks filter on, one byte per section, so a walk
+ /// skips relocation and group sections without reading their headers.
+ #[repr(transparent)]
+-#[derive(Clone, Copy, Default)]
++#[derive(Clone, Copy, Default, bytemuck::Zeroable)]
+ pub struct SectionClass(u8);
+ 
+ impl SectionClass {
