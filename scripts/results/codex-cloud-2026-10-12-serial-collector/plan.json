@@ -1,0 +1,75 @@
+{
+  "baseline_commit": "7294689f5a87910166a19fd7d6af424bba98d7ef",
+  "candidate": "Only bald-input-storage::par_collect_ok: sequential producer inside installed one-worker pools; full evaluation and positional error selection retained",
+  "protocol": "Fresh output/process; BALD_CACHE=0; no fork; warm inputs; two CPU affinity; byte-identical common-tmpfs executable copies; every output verified; no concurrent builds/profilers; no trimming, adaptive counts, fast-copy selection or pooling",
+  "calibration": {
+    "units": 128,
+    "rounds": 32,
+    "cases": [
+      "chain-9",
+      "archive-100-percent"
+    ],
+    "threads": [
+      1
+    ],
+    "gate": "Both same-code 95% intervals wholly inside [.99,1.01]; no retry; source results unqualified if gate fails"
+  },
+  "screen": {
+    "units": 8,
+    "rounds": 4,
+    "cases": "14 original plus relative chain-9 and chain-2000",
+    "threads": [
+      1,
+      4
+    ],
+    "role": "exploratory, not qualification"
+  },
+  "focused": {
+    "units": 64,
+    "rounds": 16,
+    "cases": [
+      "archive-100-percent"
+    ],
+    "threads": [
+      1
+    ]
+  },
+  "corpus": {
+    "units": 16,
+    "rounds": 8,
+    "cases": "same 16 cases",
+    "threads": [
+      1,
+      4
+    ],
+    "role": "regression check; report nominal and simultaneous contrasts; no claim of parity from nonsignificance"
+  },
+  "preparations": {
+    "replicas": 48,
+    "blocks": 4,
+    "rounds": 24,
+    "cases": [
+      "archive-100-percent"
+    ],
+    "threads": [
+      1
+    ],
+    "arms": [
+      "before",
+      "after",
+      "control",
+      "wild"
+    ],
+    "batch_size": 3,
+    "contrasts": [
+      "before/after",
+      "control/before",
+      "wild/after",
+      "wild/before"
+    ],
+    "family_alpha": 0.05,
+    "control": "independently copied baseline",
+    "qualification": "Lower simultaneous ratio / max(control upper, reciprocal control lower, 1) > 1.01"
+  },
+  "retention": "Correctness checks pass; calibrated focused source gain and independently prepared source gain both exceed 1% gates; no corroborated corpus regression. Otherwise reject or leave unqualified, preserve observations, and do not promote performance claims. No adaptive rerun to get significance."
+}

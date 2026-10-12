@@ -1,0 +1,120 @@
+diff --git a/crates/bald-arena-core/src/lib.rs b/crates/bald-arena-core/src/lib.rs
+index 5dc40c37e..bd04c87c0 100644
+--- a/crates/bald-arena-core/src/lib.rs
++++ b/crates/bald-arena-core/src/lib.rs
+@@ -304,22 +304,22 @@ impl AlignArena {
+     const BLOCK: usize = 2 * 1024 * 1024;
+     /// Largest block growth step: 2 MiB << 4 = 32 MiB.
+     const MAX_BLOCK_SHIFT: u32 = 4;
+-    /// Smallest block given transparent huge pages. A huge-page fault zeroes
+-    /// all 2 MiB at once, on whichever worker touches it first, and every
+-    /// worker's partly used page is zeroed in full. On links that fit in a
+-    /// few blocks per worker that cost 1-2 ms of a 5-20 ms link at 16
+-    /// threads. Only arenas that have already grown past 14 MiB, or single
+-    /// allocations this large, use enough of each page to repay it.
+-    /// Workers of a pool this wide fault small-page blocks; one narrower, or
+-    /// the main thread, keeps huge pages for every 2 MiB block, since a
+-    /// single worker uses each page it faults and small pages cost it 1,800
+-    /// extra faults on a 20 ms link.
++    /// Wide pools advise from 16 MiB to avoid zeroing partly used small blocks.
++    /// Narrow pools use 2 MiB; eligible Linux ARM 16/32-worker links use 4 MiB.
++    /// The existing huge-page memory budget remains authoritative.
+     #[cfg(unix)]
+     fn huge_advice_min() -> usize {
+         const WIDE_WORKERS: usize = 4;
+         // Off a pool there is no index, so this never starts the global pool.
+         let wide =
+             rayon::current_thread_index().is_some() && rayon::current_num_threads() >= WIDE_WORKERS;
++        #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
++        if wide
++            && matches!(rayon::current_num_threads(), 16 | 32)
++            && bald_memory_advice::medium_arm_arena_enabled()
++        {
++            return 4 << 20;
++        }
+         if wide { 16 << 20 } else { 2 << 20 }
+     }
+     pub const fn new() -> Self {
+diff --git a/crates/bald-memory-advice/src/lib.rs b/crates/bald-memory-advice/src/lib.rs
+index 65b6f67bf..458d0a05c 100644
+--- a/crates/bald-memory-advice/src/lib.rs
++++ b/crates/bald-memory-advice/src/lib.rs
+@@ -110,6 +110,20 @@ pub unsafe fn heap(address: *mut libc::c_void, bytes: usize) {
+     }
+ }
+ 
++/// One-shot process policy, configured before link workers start.
++#[cfg(all(target_os = "linux", target_arch = "aarch64"))]
++static MEDIUM_ARM_ARENA: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++
++#[cfg(all(target_os = "linux", target_arch = "aarch64"))]
++pub fn configure_medium_arm_arena(enabled: bool) {
++    MEDIUM_ARM_ARENA.store(enabled, Ordering::Relaxed);
++}
++
++#[cfg(all(target_os = "linux", target_arch = "aarch64"))]
++pub fn medium_arm_arena_enabled() -> bool {
++    MEDIUM_ARM_ARENA.load(Ordering::Relaxed) && ARENA.load(Ordering::Relaxed) >= HUGE
++}
++
+ /// # Safety
+ /// The range must be a retained page-aligned anonymous mapping.
+ pub unsafe fn arena(address: *mut libc::c_void, bytes: usize) {
+diff --git a/crates/bald-native-runtime/src/lib.rs b/crates/bald-native-runtime/src/lib.rs
+index 9d210306c..a331da6dc 100644
+--- a/crates/bald-native-runtime/src/lib.rs
++++ b/crates/bald-native-runtime/src/lib.rs
+@@ -319,6 +319,18 @@ fn run(
+     } else {
+         bald_input_storage::LinkStorage::new()
+     };
++    #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
++    if one_shot {
++        bald_memory_advice::configure_medium_arm_arena(
++            elf_input
++                && full_input_bytes.is_some_and(|bytes| {
++                    bald_performance_policy::input::medium_arm_arena_pages(
++                        bytes,
++                        parsed.common.inputs.len(),
++                    )
++                }),
++        );
++    }
+     let link_storage = LinkLifetime::new(
+         match arena_counter {
+             Some(counter) => storage.with_arena_counter(counter),
+diff --git a/crates/bald-performance-policy/src/input.rs b/crates/bald-performance-policy/src/input.rs
+index c69e15851..2c2c74979 100644
+--- a/crates/bald-performance-policy/src/input.rs
++++ b/crates/bald-performance-policy/src/input.rs
+@@ -63,3 +63,30 @@ impl InputPolicy {
+             && total_bytes > priced_inputs as u64 * self.optimistic_read_max_bytes as u64
+     }
+ }
++
++/// Fully priced moderate large links can fill their workers' medium blocks.
++/// The caller also requires a one-shot Linux ARM ELF link, a 16/32-worker pool
++/// and remaining huge-page budget; other links keep the established threshold.
++pub fn medium_arm_arena_pages(bytes: u64, inputs: usize) -> bool {
++    ((1 << 30)..(2 << 30)).contains(&bytes) && (512..16_384).contains(&inputs)
++}
++
++#[cfg(test)]
++mod tests {
++    use super::medium_arm_arena_pages;
++
++    #[test]
++    fn medium_arm_arenas_require_the_complete_measured_band() {
++        for bytes in [1 << 30, (2 << 30) - 1] {
++            for inputs in [512, 16_383] {
++                assert!(medium_arm_arena_pages(bytes, inputs));
++            }
++        }
++        for bytes in [0, (1 << 30) - 1, 2 << 30, u64::MAX] {
++            assert!(!medium_arm_arena_pages(bytes, 6_000));
++        }
++        for inputs in [0, 511, 16_384, usize::MAX] {
++            assert!(!medium_arm_arena_pages(1 << 30, inputs));
++        }
++    }
++}

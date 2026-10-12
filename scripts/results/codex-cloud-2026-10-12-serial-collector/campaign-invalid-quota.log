@@ -1,0 +1,9 @@
+Frozen candidate 3e81a73a4b12de209c1503bfeb6fca280ce8ead7
+calibration units 8
+calibration units 16
+calibration units 24
+Traceback (most recent call last):
+  File "/workspace/bench-cloud/serial-collector-2026-10-12/crossover.py", line 61, in <module>
+    report['status']='invalid-interference';report['invalid_epoch']=dict(unit=unit,epoch=epoch,start=start,end=end);raise RuntimeError('Quota throttling invalidates campaign')
+                                                                                                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+RuntimeError: Quota throttling invalidates campaign

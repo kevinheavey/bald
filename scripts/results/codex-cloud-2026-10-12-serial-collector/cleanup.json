@@ -1,0 +1,10 @@
+{
+  "removed_generated_paths": [
+    "/tmp/bald-merged-crossover-20261012",
+    "/tmp/bald-cpu-common-inode-20261012",
+    "/tmp/bald-dynamic-static-review",
+    "/tmp/bald-third-review-cpu-fallback",
+    "/tmp/bald-cpu-final-ci-cache-20261012"
+  ],
+  "reason": "Completed, archived older tests and timing slots only; frozen binaries, corpus, toolchains and active build caches retained"
+}

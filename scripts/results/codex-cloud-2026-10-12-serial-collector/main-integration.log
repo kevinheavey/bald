@@ -1,0 +1,194 @@
+Updating 7294689f5..01f302ed7
+Fast-forward
+ Cargo.lock                                         |  27 ++
+ crates/bald-layout-assign-sections/Cargo.toml      |   2 +
+ crates/bald-layout-assign-sections/src/lib.rs      |  31 +-
+ crates/bald-layout-bin-names/src/lib.rs            |   9 +-
+ crates/bald-layout-bin-script/Cargo.toml           |   1 +
+ crates/bald-layout-bin-script/src/lib.rs           | 163 +++----
+ crates/bald-layout-bin/Cargo.toml                  |   1 +
+ crates/bald-layout-bin/src/lib.rs                  |  34 +-
+ crates/bald-layout-dyn-got/src/lib.rs              |  12 +-
+ crates/bald-layout-dyn-plt/src/lib.rs              |  14 +-
+ crates/bald-layout-dyn/src/lib.rs                  |   6 +-
+ crates/bald-layout-dyn/src/sections.rs             |  29 +-
+ crates/bald-layout-emit-relocs/src/lib.rs          |   4 +-
+ crates/bald-layout-merge-types/src/lib.rs          | 100 +++-
+ crates/bald-layout-placement/src/lib.rs            |  34 +-
+ crates/bald-layout-relax-drift/src/lib.rs          |   4 +-
+ crates/bald-layout-relax/src/lib.rs                |  41 +-
+ crates/bald-layout-script-input-order/Cargo.toml   |  16 +
+ crates/bald-layout-script-input-order/src/lib.rs   | 411 ++++++++++++++++
+ crates/bald-layout-script-merge/src/lib.rs         |  23 +
+ crates/bald-layout-script-order/Cargo.toml         |   1 +
+ crates/bald-layout-script-order/src/lib.rs         |   2 +-
+ crates/bald-layout-script-orphans/Cargo.toml       |  12 +
+ .../src/lib.rs}                                    |  96 +++-
+ crates/bald-layout-script-pass/src/lib.rs          |   4 +-
+ crates/bald-layout-script-state/src/lib.rs         |   2 +-
+ crates/bald-layout-script-types/src/lib.rs         |  56 ++-
+ crates/bald-native-process/src/loader_host.rs      |  64 +--
+ crates/bald-output-apply-riscv64/src/lib.rs        |  34 +-
+ crates/bald-output-code-fill/src/lib.rs            |   4 +-
+ crates/bald-output-dyn-meta/src/lib.rs             |   4 +-
+ crates/bald-output-synthetic/src/lib.rs            |   8 +-
+ crates/bald-riscv-encoding/src/lib.rs              |  31 ++
+ crates/bald/tests/elf/linker_script_semantics.rs   | 525 +++++++++++++++++++++
+ crates/bald/tests/riscv64.rs                       |  77 +++
+ .../riscv-padding-2026-10-12/baseline-build.log.gz | Bin 0 -> 1558 bytes
+ .../candidate-build-5.log.gz                       | Bin 0 -> 276 bytes
+ .../riscv-padding-2026-10-12/check-regressions.py  |  96 ++++
+ .../riscv-padding-2026-10-12/clippy-5.log.gz       | Bin 0 -> 272 bytes
+ .../debug-padding-clippy.log.gz                    | Bin 0 -> 138 bytes
+ .../debug-padding-test.log.gz                      | Bin 0 -> 284 bytes
+ .../fixtures-and-profiles.tar.gz                   | Bin 0 -> 5757056 bytes
+ .../results/riscv-padding-2026-10-12/measure.py    | 116 +++++
+ .../riscv-padding-2026-10-12/measurements.json.gz  | Bin 0 -> 209699 bytes
+ .../riscv-padding-2026-10-12/profiles-5.log.gz     | Bin 0 -> 221 bytes
+ .../riscv-padding-2026-10-12/regressions-5.log.gz  | Bin 0 -> 116 bytes
+ .../riscv-padding-2026-10-12/regressions.json.gz   | Bin 0 -> 8720 bytes
+ .../rejected-initial-profile.json.gz               | Bin 0 -> 2104 bytes
+ .../rejected-trial-3.json.gz                       | Bin 0 -> 169429 bytes
+ .../rejected-trial-4.json.gz                       | Bin 0 -> 210588 bytes
+ .../riscv-padding-2026-10-12/riscv-tests-5.log.gz  | Bin 0 -> 1442 bytes
+ .../riscv-padding-2026-10-12/source.patch.gz       | Bin 0 -> 4946 bytes
+ .../riscv-padding-2026-10-12/standard-gate.log.gz  | Bin 0 -> 407 bytes
+ .../results/riscv-padding-2026-10-12/summary.json  |  97 ++++
+ .../riscv-padding-2026-10-12/timings-5.log.gz      | Bin 0 -> 374 bytes
+ .../riscv-padding-2026-10-12/unit-tests-5.log.gz   | Bin 0 -> 916 bytes
+ .../bald-sort-baseline-proofs.log.gz               | Bin 0 -> 1205 bytes
+ .../bald-sort-clippy-final.log.gz                  | Bin 0 -> 444 bytes
+ .../bald-sort-fast-candidate-build.log.gz          | Bin 0 -> 1578 bytes
+ .../bald-sort-fast-clippy.log.gz                   | Bin 0 -> 3172 bytes
+ .../bald-sort-fast-performance-screen.json.gz      | Bin 0 -> 14110 bytes
+ .../bald-sort-fast-release-script.log.gz           | Bin 0 -> 207 bytes
+ .../bald-sort-fast-script-riscv.log.gz             | Bin 0 -> 6805 bytes
+ .../bald-sort-file-order-probe.log.gz              | Bin 0 -> 114 bytes
+ .../bald-sort-final-build.log.gz                   | Bin 0 -> 2126 bytes
+ .../bald-sort-full-elf-first.log.gz                | Bin 0 -> 531 bytes
+ .../bald-sort-inline-build.log.gz                  | Bin 0 -> 1544 bytes
+ .../bald-sort-inline-clippy.log.gz                 | Bin 0 -> 1533 bytes
+ .../bald-sort-inline-performance-confirm.json.gz   | Bin 0 -> 348391 bytes
+ .../bald-sort-inline-performance-confirm.log.gz    | Bin 0 -> 1187 bytes
+ .../bald-sort-inline-performance-screen.json.gz    | Bin 0 -> 14002 bytes
+ .../bald-sort-inline-performance-screen.log.gz     | Bin 0 -> 385 bytes
+ .../bald-sort-inline-release-script.log.gz         | Bin 0 -> 208 bytes
+ .../bald-sort-integrate.log.gz                     | Bin 0 -> 2989 bytes
+ .../bald-sort-integrated-baseline-build.log.gz     | Bin 0 -> 2589 bytes
+ .../bald-sort-integrated-baseline-proofs.log.gz    | Bin 0 -> 1213 bytes
+ .../bald-sort-integrated-clippy-2.log.gz           | Bin 0 -> 2022 bytes
+ .../bald-sort-integrated-clippy.log.gz             | Bin 0 -> 3019 bytes
+ .../bald-sort-integrated-elf.log.gz                | Bin 0 -> 580 bytes
+ .../bald-sort-integrated-final-build.log.gz        | Bin 0 -> 213 bytes
+ .../bald-sort-integrated-native-tests.log.gz       | Bin 0 -> 416 bytes
+ ...bald-sort-integrated-performance-screen.json.gz | Bin 0 -> 13845 bytes
+ .../bald-sort-integrated-performance-screen.log.gz | Bin 0 -> 382 bytes
+ .../bald-sort-integrated-release-script.log.gz     | Bin 0 -> 212 bytes
+ .../bald-sort-latest-baseline-build.log.gz         | Bin 0 -> 3130 bytes
+ .../bald-sort-latest-baseline-proofs.log.gz        | Bin 0 -> 1209 bytes
+ .../bald-sort-latest-format.log.gz                 | Bin 0 -> 48 bytes
+ .../bald-sort-performance-confirm.json.gz          | Bin 0 -> 348796 bytes
+ .../bald-sort-performance-confirm.log.gz           | Bin 0 -> 1197 bytes
+ .../bald-sort-performance-screen-2.json.gz         | Bin 0 -> 8506 bytes
+ .../bald-sort-performance-screen.json.gz           | Bin 0 -> 2625 bytes
+ .../bald-sort-performance-screen.log.gz            | Bin 0 -> 157 bytes
+ .../bald-sort-profile-summary.json.gz              | Bin 0 -> 171 bytes
+ .../bald-sort-release-script.log.gz                | Bin 0 -> 201 bytes
+ .../bald-sort-shared-candidate-build.log.gz        | Bin 0 -> 286 bytes
+ .../bald-sort-shared-clippy.log.gz                 | Bin 0 -> 273 bytes
+ .../bald-sort-shared-performance-confirm.json.gz   | Bin 0 -> 347851 bytes
+ .../bald-sort-shared-performance-confirm.log.gz    | Bin 0 -> 1173 bytes
+ .../bald-sort-shared-performance-screen.json.gz    | Bin 0 -> 13986 bytes
+ .../bald-sort-shared-release-script.log.gz         | Bin 0 -> 208 bytes
+ .../bald-sort-unit-tests.log.gz                    | Bin 0 -> 621 bytes
+ .../final-performance-plan.json                    | 176 +++++++
+ .../fixture-sha256-after.json                      |  21 +
+ .../fixture-sha256-before.json                     |  21 +
+ .../fixtures.tar.gz                                | Bin 0 -> 250005 bytes
+ .../integrated-source.patch.gz                     | Bin 0 -> 23157 bytes
+ .../latest-source.patch.gz                         | Bin 0 -> 23185 bytes
+ .../performance-plan.json                          | 155 ++++++
+ .../sha256.json                                    |  56 +++
+ .../source.patch.gz                                | Bin 0 -> 22316 bytes
+ .../validation.json                                | 221 +++++++++
+ 111 files changed, 2577 insertions(+), 264 deletions(-)
+ create mode 100644 crates/bald-layout-script-input-order/Cargo.toml
+ create mode 100644 crates/bald-layout-script-input-order/src/lib.rs
+ create mode 100644 crates/bald-layout-script-orphans/Cargo.toml
+ rename crates/{bald-layout-script-order/src/orphan.rs => bald-layout-script-orphans/src/lib.rs} (81%)
+ create mode 100644 scripts/results/riscv-padding-2026-10-12/baseline-build.log.gz
+ create mode 100644 scripts/results/riscv-padding-2026-10-12/candidate-build-5.log.gz
+ create mode 100644 scripts/results/riscv-padding-2026-10-12/check-regressions.py
+ create mode 100644 scripts/results/riscv-padding-2026-10-12/clippy-5.log.gz
+ create mode 100644 scripts/results/riscv-padding-2026-10-12/debug-padding-clippy.log.gz
+ create mode 100644 scripts/results/riscv-padding-2026-10-12/debug-padding-test.log.gz
+ create mode 100644 scripts/results/riscv-padding-2026-10-12/fixtures-and-profiles.tar.gz
+ create mode 100644 scripts/results/riscv-padding-2026-10-12/measure.py
+ create mode 100644 scripts/results/riscv-padding-2026-10-12/measurements.json.gz
+ create mode 100644 scripts/results/riscv-padding-2026-10-12/profiles-5.log.gz
+ create mode 100644 scripts/results/riscv-padding-2026-10-12/regressions-5.log.gz
+ create mode 100644 scripts/results/riscv-padding-2026-10-12/regressions.json.gz
+ create mode 100644 scripts/results/riscv-padding-2026-10-12/rejected-initial-profile.json.gz
+ create mode 100644 scripts/results/riscv-padding-2026-10-12/rejected-trial-3.json.gz
+ create mode 100644 scripts/results/riscv-padding-2026-10-12/rejected-trial-4.json.gz
+ create mode 100644 scripts/results/riscv-padding-2026-10-12/riscv-tests-5.log.gz
+ create mode 100644 scripts/results/riscv-padding-2026-10-12/source.patch.gz
+ create mode 100644 scripts/results/riscv-padding-2026-10-12/standard-gate.log.gz
+ create mode 100644 scripts/results/riscv-padding-2026-10-12/summary.json
+ create mode 100644 scripts/results/riscv-padding-2026-10-12/timings-5.log.gz
+ create mode 100644 scripts/results/riscv-padding-2026-10-12/unit-tests-5.log.gz
+ create mode 100644 scripts/results/synthetic-sorts-and-note-groups-2026-10-12/bald-sort-baseline-proofs.log.gz
+ create mode 100644 scripts/results/synthetic-sorts-and-note-groups-2026-10-12/bald-sort-clippy-final.log.gz
+ create mode 100644 scripts/results/synthetic-sorts-and-note-groups-2026-10-12/bald-sort-fast-candidate-build.log.gz
+ create mode 100644 scripts/results/synthetic-sorts-and-note-groups-2026-10-12/bald-sort-fast-clippy.log.gz
+ create mode 100644 scripts/results/synthetic-sorts-and-note-groups-2026-10-12/bald-sort-fast-performance-screen.json.gz
+ create mode 100644 scripts/results/synthetic-sorts-and-note-groups-2026-10-12/bald-sort-fast-release-script.log.gz
+ create mode 100644 scripts/results/synthetic-sorts-and-note-groups-2026-10-12/bald-sort-fast-script-riscv.log.gz
+ create mode 100644 scripts/results/synthetic-sorts-and-note-groups-2026-10-12/bald-sort-file-order-probe.log.gz
+ create mode 100644 scripts/results/synthetic-sorts-and-note-groups-2026-10-12/bald-sort-final-build.log.gz
+ create mode 100644 scripts/results/synthetic-sorts-and-note-groups-2026-10-12/bald-sort-full-elf-first.log.gz
+ create mode 100644 scripts/results/synthetic-sorts-and-note-groups-2026-10-12/bald-sort-inline-build.log.gz
+ create mode 100644 scripts/results/synthetic-sorts-and-note-groups-2026-10-12/bald-sort-inline-clippy.log.gz
+ create mode 100644 scripts/results/synthetic-sorts-and-note-groups-2026-10-12/bald-sort-inline-performance-confirm.json.gz
+ create mode 100644 scripts/results/synthetic-sorts-and-note-groups-2026-10-12/bald-sort-inline-performance-confirm.log.gz
+ create mode 100644 scripts/results/synthetic-sorts-and-note-groups-2026-10-12/bald-sort-inline-performance-screen.json.gz
+ create mode 100644 scripts/results/synthetic-sorts-and-note-groups-2026-10-12/bald-sort-inline-performance-screen.log.gz
+ create mode 100644 scripts/results/synthetic-sorts-and-note-groups-2026-10-12/bald-sort-inline-release-script.log.gz
+ create mode 100644 scripts/results/synthetic-sorts-and-note-groups-2026-10-12/bald-sort-integrate.log.gz
+ create mode 100644 scripts/results/synthetic-sorts-and-note-groups-2026-10-12/bald-sort-integrated-baseline-build.log.gz
+ create mode 100644 scripts/results/synthetic-sorts-and-note-groups-2026-10-12/bald-sort-integrated-baseline-proofs.log.gz
+ create mode 100644 scripts/results/synthetic-sorts-and-note-groups-2026-10-12/bald-sort-integrated-clippy-2.log.gz
+ create mode 100644 scripts/results/synthetic-sorts-and-note-groups-2026-10-12/bald-sort-integrated-clippy.log.gz
+ create mode 100644 scripts/results/synthetic-sorts-and-note-groups-2026-10-12/bald-sort-integrated-elf.log.gz
+ create mode 100644 scripts/results/synthetic-sorts-and-note-groups-2026-10-12/bald-sort-integrated-final-build.log.gz
+ create mode 100644 scripts/results/synthetic-sorts-and-note-groups-2026-10-12/bald-sort-integrated-native-tests.log.gz
+ create mode 100644 scripts/results/synthetic-sorts-and-note-groups-2026-10-12/bald-sort-integrated-performance-screen.json.gz
+ create mode 100644 scripts/results/synthetic-sorts-and-note-groups-2026-10-12/bald-sort-integrated-performance-screen.log.gz
+ create mode 100644 scripts/results/synthetic-sorts-and-note-groups-2026-10-12/bald-sort-integrated-release-script.log.gz
+ create mode 100644 scripts/results/synthetic-sorts-and-note-groups-2026-10-12/bald-sort-latest-baseline-build.log.gz
+ create mode 100644 scripts/results/synthetic-sorts-and-note-groups-2026-10-12/bald-sort-latest-baseline-proofs.log.gz
+ create mode 100644 scripts/results/synthetic-sorts-and-note-groups-2026-10-12/bald-sort-latest-format.log.gz
+ create mode 100644 scripts/results/synthetic-sorts-and-note-groups-2026-10-12/bald-sort-performance-confirm.json.gz
+ create mode 100644 scripts/results/synthetic-sorts-and-note-groups-2026-10-12/bald-sort-performance-confirm.log.gz
+ create mode 100644 scripts/results/synthetic-sorts-and-note-groups-2026-10-12/bald-sort-performance-screen-2.json.gz
+ create mode 100644 scripts/results/synthetic-sorts-and-note-groups-2026-10-12/bald-sort-performance-screen.json.gz
+ create mode 100644 scripts/results/synthetic-sorts-and-note-groups-2026-10-12/bald-sort-performance-screen.log.gz
+ create mode 100644 scripts/results/synthetic-sorts-and-note-groups-2026-10-12/bald-sort-profile-summary.json.gz
+ create mode 100644 scripts/results/synthetic-sorts-and-note-groups-2026-10-12/bald-sort-release-script.log.gz
+ create mode 100644 scripts/results/synthetic-sorts-and-note-groups-2026-10-12/bald-sort-shared-candidate-build.log.gz
+ create mode 100644 scripts/results/synthetic-sorts-and-note-groups-2026-10-12/bald-sort-shared-clippy.log.gz
+ create mode 100644 scripts/results/synthetic-sorts-and-note-groups-2026-10-12/bald-sort-shared-performance-confirm.json.gz
+ create mode 100644 scripts/results/synthetic-sorts-and-note-groups-2026-10-12/bald-sort-shared-performance-confirm.log.gz
+ create mode 100644 scripts/results/synthetic-sorts-and-note-groups-2026-10-12/bald-sort-shared-performance-screen.json.gz
+ create mode 100644 scripts/results/synthetic-sorts-and-note-groups-2026-10-12/bald-sort-shared-release-script.log.gz
+ create mode 100644 scripts/results/synthetic-sorts-and-note-groups-2026-10-12/bald-sort-unit-tests.log.gz
+ create mode 100644 scripts/results/synthetic-sorts-and-note-groups-2026-10-12/final-performance-plan.json
+ create mode 100644 scripts/results/synthetic-sorts-and-note-groups-2026-10-12/fixture-sha256-after.json
+ create mode 100644 scripts/results/synthetic-sorts-and-note-groups-2026-10-12/fixture-sha256-before.json
+ create mode 100644 scripts/results/synthetic-sorts-and-note-groups-2026-10-12/fixtures.tar.gz
+ create mode 100644 scripts/results/synthetic-sorts-and-note-groups-2026-10-12/integrated-source.patch.gz
+ create mode 100644 scripts/results/synthetic-sorts-and-note-groups-2026-10-12/latest-source.patch.gz
+ create mode 100644 scripts/results/synthetic-sorts-and-note-groups-2026-10-12/performance-plan.json
+ create mode 100644 scripts/results/synthetic-sorts-and-note-groups-2026-10-12/sha256.json
+ create mode 100644 scripts/results/synthetic-sorts-and-note-groups-2026-10-12/source.patch.gz
+ create mode 100644 scripts/results/synthetic-sorts-and-note-groups-2026-10-12/validation.json

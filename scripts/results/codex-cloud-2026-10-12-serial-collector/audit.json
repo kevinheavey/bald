@@ -1,0 +1,126 @@
+{
+  "status": "passed",
+  "source_commit": "3e81a73a4b12de209c1503bfeb6fca280ce8ead7",
+  "baseline_source_commit": "7294689f5a87910166a19fd7d6af424bba98d7ef",
+  "runs": [
+    {
+      "name": "calibration",
+      "links": 32768,
+      "verified": 32768,
+      "guards": 256,
+      "throttle_delta": 0
+    },
+    {
+      "name": "screen",
+      "links": 4096,
+      "verified": 4096,
+      "guards": 16,
+      "throttle_delta": 0
+    },
+    {
+      "name": "focused",
+      "links": 4096,
+      "verified": 4096,
+      "guards": 128,
+      "throttle_delta": 0
+    },
+    {
+      "name": "corpus",
+      "links": 16384,
+      "verified": 16384,
+      "guards": 32,
+      "throttle_delta": 0
+    },
+    {
+      "name": "artifact-matrix",
+      "links": 18432,
+      "verified": 18432,
+      "guards": 192,
+      "throttle_delta": 0
+    }
+  ],
+  "complete_verified_links": 75776,
+  "invalid_partial_verified_links": 8064,
+  "invalid_partial_in_inference": false,
+  "calibration_gate_passed": false,
+  "retained": false,
+  "correctness": {
+    "storage_tests_rust_1_99": 12,
+    "storage_tests_rust_1_98": 12,
+    "integration_tests": 100,
+    "outside_pool_probe_items": 257,
+    "root_clippy": "passed",
+    "crate_size": "passed",
+    "wildcards": "passed"
+  },
+  "helpers": {
+    "/workspace/bench-cloud/run.py": "876638b4f1c7039343333f739124aa19cce3ecebb719e309701c93cc03c71d49",
+    "/workspace/bald/scripts/bench_env.py": "c0af14769a982ef46f49ad5000293eb66be667e73c35e13b828b3dcd76cecd37",
+    "/workspace/bald/scripts/bench_exec.py": "3ea1a58073a73fe1e4a0edb126bb1435d894bf1a2ddeaf4af914e95016ba1bc0",
+    "/workspace/bald/scripts/bench_host.py": "3e202275c9db7fd07aa4a17eb2453dbb26b36032df772c0e68f8350845d4740c",
+    "/workspace/bald/scripts/bench_manifest.py": "a3fb1b2b0027585235cb685bb6893a9715f2ee15e60c8b82d018e24ac53f1650",
+    "/workspace/bald/scripts/bench_rwargs.py": "7f6c2fd78872a442b9c1402fb50cc8112f54b9cd275c63cddbbf7b2299f5c404",
+    "/workspace/bald/scripts/bench_stats.py": "b19e481f63f6eb294d3d266ef6bdcb8bb296560ca99d565f5974c5d507b812c5"
+  },
+  "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)\nbinary: rustc\ncommit-hash: b940084d7eb6a299eb4bfeb8e34901bc051e7ac4\ncommit-date: 2026-09-28\nhost: x86_64-unknown-linux-gnu\nrelease: 1.99.0\nLLVM version: 23.1.1\n",
+  "host": {
+    "cgroup": "/sys/fs/cgroup",
+    "cgroup_chain_leaf_to_root": [
+      {
+        "cgroup_type": "domain",
+        "cpu_max": "400000 100000",
+        "cpu_pressure": null,
+        "cpu_stat": "usage_usec 61549340516\nuser_usec 50685383119\nsystem_usec 10863957396\nnice_usec 0\nnr_periods 447736\nnr_throttled 44296\nthrottled_usec 1642931839\nnr_bursts 0\nburst_usec 0",
+        "cpu_weight": "100",
+        "cpuset_cpus_effective": "0-4",
+        "cpuset_mems_effective": "0",
+        "io_pressure": null,
+        "memory_events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0",
+        "memory_high": "max",
+        "memory_max": "34359738368",
+        "memory_pressure": null,
+        "memory_swap_max": "max",
+        "pids_events": "max 0",
+        "pids_max": "max",
+        "path": "/sys/fs/cgroup"
+      }
+    ],
+    "cpu_affinity": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "cpu_online": "0-4",
+    "smt_control": "notsupported",
+    "scaling_governors": [],
+    "scaling_drivers": [],
+    "boost": null,
+    "intel_no_turbo": null,
+    "amd_pstate_status": null,
+    "clocksource": "tsc",
+    "transparent_hugepage": "always [madvise] never",
+    "transparent_hugepage_defrag": "always defer defer+madvise [madvise] never",
+    "buddyinfo": "Node 0, zone      DMA      0      0      0      0      0      0      0      0      1      1      3 \nNode 0, zone    DMA32      5      6      2      3      5      4      5      5      3      2    739 \nNode 0, zone   Normal   1120  24356   6457  36604  18985  10413   4919   1723    526    168    764",
+    "memory_compaction_host_counters": {
+      "compact_migrate_scanned": 0,
+      "compact_free_scanned": 0,
+      "compact_isolated": 0,
+      "compact_stall": 0,
+      "compact_fail": 0,
+      "compact_success": 0,
+      "compact_daemon_wake": 0,
+      "compact_daemon_migrate_scanned": 0,
+      "compact_daemon_free_scanned": 0,
+      "thp_fault_alloc": 1454753,
+      "thp_fault_fallback": 5568350,
+      "thp_fault_fallback_charge": 0
+    },
+    "memory_available": "MemAvailable:   23489624 kB",
+    "proc_stat_cpu": "cpu  3844787 0 842319 35881215 8193 0 6366 1882524 0 0",
+    "cpu_pressure": null,
+    "memory_pressure": null,
+    "io_pressure": null
+  }
+}

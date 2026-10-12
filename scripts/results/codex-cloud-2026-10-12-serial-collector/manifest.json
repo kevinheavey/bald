@@ -1,0 +1,445 @@
+{
+  "files": [
+    {
+      "source": "/workspace/bench-cloud/serial-collector-2026-10-12/artifact-inference.json",
+      "archive": "artifact-inference.json",
+      "source_bytes": 7715,
+      "source_sha256": "99f1b9fcc201168d889e66232c1f3ec0c64c8310c5780284975fd9421dd667ba",
+      "archive_bytes": 7715,
+      "archive_sha256": "99f1b9fcc201168d889e66232c1f3ec0c64c8310c5780284975fd9421dd667ba"
+    },
+    {
+      "source": "/workspace/bench-cloud/serial-collector-2026-10-12/artifact-inference.log",
+      "archive": "artifact-inference.log",
+      "source_bytes": 554,
+      "source_sha256": "3f29c4f7852d716cc2533ffa537e0962d58bbdbe594ef14cd80ed93c2a781d5a",
+      "archive_bytes": 554,
+      "archive_sha256": "3f29c4f7852d716cc2533ffa537e0962d58bbdbe594ef14cd80ed93c2a781d5a"
+    },
+    {
+      "source": "/workspace/bench-cloud/serial-collector-2026-10-12/artifact-inference.py",
+      "archive": "artifact-inference.py",
+      "source_bytes": 1695,
+      "source_sha256": "cfe6de814235c8ecb3849d21d9f306b322881426063ddeaa48e1a9ee63ee1c17",
+      "archive_bytes": 1695,
+      "archive_sha256": "cfe6de814235c8ecb3849d21d9f306b322881426063ddeaa48e1a9ee63ee1c17"
+    },
+    {
+      "source": "/workspace/bench-cloud/serial-collector-2026-10-12/artifact-matrix.json",
+      "archive": "artifact-matrix.json.gz",
+      "source_bytes": 2813667,
+      "source_sha256": "6cd5e4f4badb460476fd42eb3cd2869dff04da35622b551adba992ce683fb25d",
+      "archive_bytes": 159959,
+      "archive_sha256": "31b1dcd986675fb9cb778f1a9345f0970b50a950dbf7f419ae36f92a9f0311ae"
+    },
+    {
+      "source": "/workspace/bench-cloud/serial-collector-2026-10-12/artifact-matrix.log",
+      "archive": "artifact-matrix.log",
+      "source_bytes": 1815,
+      "source_sha256": "eb82b3f652b8fb53f51b490560005b3c4a7965a6a5e88bffd83f936c8791ccb9",
+      "archive_bytes": 1815,
+      "archive_sha256": "eb82b3f652b8fb53f51b490560005b3c4a7965a6a5e88bffd83f936c8791ccb9"
+    },
+    {
+      "source": "/workspace/bench-cloud/serial-collector-2026-10-12/artifact-matrix.py",
+      "archive": "artifact-matrix.py",
+      "source_bytes": 5026,
+      "source_sha256": "35e15b09c33a0e19f15b0fd03770cc4814f222cca607f9ca4c95f0f97525dd66",
+      "archive_bytes": 5026,
+      "archive_sha256": "35e15b09c33a0e19f15b0fd03770cc4814f222cca607f9ca4c95f0f97525dd66"
+    },
+    {
+      "source": "/workspace/bench-cloud/serial-collector-2026-10-12/audit.json",
+      "archive": "audit.json",
+      "source_bytes": 4550,
+      "source_sha256": "295c1e1485ae2b2ddf22ba0eb3035f88a1117790d214097f727f7b0579116b25",
+      "archive_bytes": 4550,
+      "archive_sha256": "295c1e1485ae2b2ddf22ba0eb3035f88a1117790d214097f727f7b0579116b25"
+    },
+    {
+      "source": "/workspace/bench-cloud/serial-collector-2026-10-12/audit.py",
+      "archive": "audit.py",
+      "source_bytes": 2317,
+      "source_sha256": "f51068332a7a7da6364dbd9963b7ea69a4d7610e1b2eae51a55c0dbe3b21588d",
+      "archive_bytes": 2317,
+      "archive_sha256": "f51068332a7a7da6364dbd9963b7ea69a4d7610e1b2eae51a55c0dbe3b21588d"
+    },
+    {
+      "source": "/workspace/bench-cloud/serial-collector-2026-10-12/baseline-build.log",
+      "archive": "baseline-build.log",
+      "source_bytes": 30057,
+      "source_sha256": "9f853fefc11067a7def6d5d74bb98b50c0fcae098b9494b6ac9652288037ae45",
+      "archive_bytes": 30057,
+      "archive_sha256": "9f853fefc11067a7def6d5d74bb98b50c0fcae098b9494b6ac9652288037ae45"
+    },
+    {
+      "source": "/workspace/bench-cloud/serial-collector-2026-10-12/baseline-receipts.json",
+      "archive": "baseline-receipts.json",
+      "source_bytes": 1429,
+      "source_sha256": "f8c8b28e58bb01bad0aac769d02322bca5112df0c52958b1254a3e1246612b72",
+      "archive_bytes": 1429,
+      "archive_sha256": "f8c8b28e58bb01bad0aac769d02322bca5112df0c52958b1254a3e1246612b72"
+    },
+    {
+      "source": "/workspace/bench-cloud/serial-collector-2026-10-12/build-space-recovery.json",
+      "archive": "build-space-recovery.json",
+      "source_bytes": 262,
+      "source_sha256": "934760c5974e62fe12c2815ee3bfc31784184b7c87b9fb40ac5edc835c9d3704",
+      "archive_bytes": 262,
+      "archive_sha256": "934760c5974e62fe12c2815ee3bfc31784184b7c87b9fb40ac5edc835c9d3704"
+    },
+    {
+      "source": "/workspace/bench-cloud/serial-collector-2026-10-12/calibration-decision.json",
+      "archive": "calibration-decision.json",
+      "source_bytes": 8296,
+      "source_sha256": "f700ede5c420549ca29bba49542417019cbb043dbd53e025b66b58d80d004521",
+      "archive_bytes": 8296,
+      "archive_sha256": "f700ede5c420549ca29bba49542417019cbb043dbd53e025b66b58d80d004521"
+    },
+    {
+      "source": "/workspace/bench-cloud/serial-collector-2026-10-12/calibration-invalid-quota.json",
+      "archive": "calibration-invalid-quota.json.gz",
+      "source_bytes": 1745900,
+      "source_sha256": "817e7a3df5d9c3231d36998e991b1a3ee2b8ab97a131760ce7dd67da7b4261c1",
+      "archive_bytes": 72505,
+      "archive_sha256": "89b3e8b94bfaf8f1fa090d1e517ce79cdd19ac7a1534c65b926ecd994ee7013f"
+    },
+    {
+      "source": "/workspace/bench-cloud/serial-collector-2026-10-12/calibration-invalid-quota.log",
+      "archive": "calibration-invalid-quota.log",
+      "source_bytes": 62,
+      "source_sha256": "f6650b5f6862d88c249332512ec8395e0f5cf4ea74ab20817a172f72c0be4933",
+      "archive_bytes": 62,
+      "archive_sha256": "f6650b5f6862d88c249332512ec8395e0f5cf4ea74ab20817a172f72c0be4933"
+    },
+    {
+      "source": "/workspace/bench-cloud/serial-collector-2026-10-12/calibration.json",
+      "archive": "calibration.json.gz",
+      "source_bytes": 7113954,
+      "source_sha256": "7b84379698fc987344da6db88094caeb13f7758bf8f2cdac851bf3ab240722f0",
+      "archive_bytes": 291615,
+      "archive_sha256": "8f542d3fa28f1a88abde4284fd62eb318faf395e15cdc6f5f9aabd7a716b1761"
+    },
+    {
+      "source": "/workspace/bench-cloud/serial-collector-2026-10-12/calibration.log",
+      "archive": "calibration.log",
+      "source_bytes": 513,
+      "source_sha256": "7a53f7263749e4696bac37598748a38bb7cdfac214b553c025955c4827460e40",
+      "archive_bytes": 513,
+      "archive_sha256": "7a53f7263749e4696bac37598748a38bb7cdfac214b553c025955c4827460e40"
+    },
+    {
+      "source": "/workspace/bench-cloud/serial-collector-2026-10-12/campaign-invalid-quota.log",
+      "archive": "campaign-invalid-quota.log",
+      "source_bytes": 654,
+      "source_sha256": "b2aef068d083f4663c97292acd5fb1e5a224689af2999bb92a63d6b7a11603ba",
+      "archive_bytes": 654,
+      "archive_sha256": "b2aef068d083f4663c97292acd5fb1e5a224689af2999bb92a63d6b7a11603ba"
+    },
+    {
+      "source": "/workspace/bench-cloud/serial-collector-2026-10-12/campaign.log",
+      "archive": "campaign.log",
+      "source_bytes": 8953,
+      "source_sha256": "4fd5f3f8f0a2661daff1dd19e686b655c3acddf722ef1c463f222b1843935566",
+      "archive_bytes": 8953,
+      "archive_sha256": "4fd5f3f8f0a2661daff1dd19e686b655c3acddf722ef1c463f222b1843935566"
+    },
+    {
+      "source": "/workspace/bench-cloud/serial-collector-2026-10-12/campaign.sh",
+      "archive": "campaign.sh",
+      "source_bytes": 1412,
+      "source_sha256": "43176c14cebc6ca42ffae33d4bfba95a2cb63574318d334fc1e2eb6e9377479a",
+      "archive_bytes": 1412,
+      "archive_sha256": "43176c14cebc6ca42ffae33d4bfba95a2cb63574318d334fc1e2eb6e9377479a"
+    },
+    {
+      "source": "/workspace/bench-cloud/serial-collector-2026-10-12/candidate-build-failed-space.log",
+      "archive": "candidate-build-failed-space.log",
+      "source_bytes": 18517,
+      "source_sha256": "da5a2ffeedf16503fc397da7dc504187bec190bf3b5424f739cb0cf0450fef6e",
+      "archive_bytes": 18517,
+      "archive_sha256": "da5a2ffeedf16503fc397da7dc504187bec190bf3b5424f739cb0cf0450fef6e"
+    },
+    {
+      "source": "/workspace/bench-cloud/serial-collector-2026-10-12/candidate-build.log",
+      "archive": "candidate-build.log",
+      "source_bytes": 11032,
+      "source_sha256": "296941577098d3bafddca9de8a8b3b67bb5121694f7395ede339023ccf638ce1",
+      "archive_bytes": 11032,
+      "archive_sha256": "296941577098d3bafddca9de8a8b3b67bb5121694f7395ede339023ccf638ce1"
+    },
+    {
+      "source": "/workspace/bench-cloud/serial-collector-2026-10-12/cleanup.json",
+      "archive": "cleanup.json",
+      "source_bytes": 390,
+      "source_sha256": "517886c49c25e5a22e5d4bf8e3cea3564f093ca8ad4b124c2597b47285b2ab87",
+      "archive_bytes": 390,
+      "archive_sha256": "517886c49c25e5a22e5d4bf8e3cea3564f093ca8ad4b124c2597b47285b2ab87"
+    },
+    {
+      "source": "/workspace/bench-cloud/serial-collector-2026-10-12/corpus.json",
+      "archive": "corpus.json.gz",
+      "source_bytes": 3472056,
+      "source_sha256": "ff8c9ec158e74a9880897ea00beccc54772a1520181c6bd56515e90785d6129c",
+      "archive_bytes": 168693,
+      "archive_sha256": "ec266f1e50ec766b522e80c9ee5be10f7065ce583907740115987493dd6e6497"
+    },
+    {
+      "source": "/workspace/bench-cloud/serial-collector-2026-10-12/corpus.log",
+      "archive": "corpus.log",
+      "source_bytes": 2923,
+      "source_sha256": "cf33db6cb9451b6c55465a6b7f52c3b3c0bfd7b73b83954596cdb84e5c2933a4",
+      "archive_bytes": 2923,
+      "archive_sha256": "cf33db6cb9451b6c55465a6b7f52c3b3c0bfd7b73b83954596cdb84e5c2933a4"
+    },
+    {
+      "source": "/workspace/bench-cloud/serial-collector-2026-10-12/crate-size.log",
+      "archive": "crate-size.log",
+      "source_bytes": 40,
+      "source_sha256": "86c18a26e9ef06aeed389ed8a9b1e7d33a62ff86d6c943d0787c5787ed0234b6",
+      "archive_bytes": 40,
+      "archive_sha256": "86c18a26e9ef06aeed389ed8a9b1e7d33a62ff86d6c943d0787c5787ed0234b6"
+    },
+    {
+      "source": "/workspace/bench-cloud/serial-collector-2026-10-12/crossover.py",
+      "archive": "crossover.py",
+      "source_bytes": 5943,
+      "source_sha256": "45f2b91e7c1424fb7f214c0ff38031be09b61b2f4182c9e4becb05e9853d5600",
+      "archive_bytes": 5943,
+      "archive_sha256": "45f2b91e7c1424fb7f214c0ff38031be09b61b2f4182c9e4becb05e9853d5600"
+    },
+    {
+      "source": "/workspace/bench-cloud/serial-collector-2026-10-12/decision.json",
+      "archive": "decision.json",
+      "source_bytes": 2045,
+      "source_sha256": "19b8b7c049e1253973e567510d0bc25ebdcd82fa9557a583e1712114cadf8bb2",
+      "archive_bytes": 2045,
+      "archive_sha256": "19b8b7c049e1253973e567510d0bc25ebdcd82fa9557a583e1712114cadf8bb2"
+    },
+    {
+      "source": "/workspace/bench-cloud/serial-collector-2026-10-12/focused.json",
+      "archive": "focused.json.gz",
+      "source_bytes": 1018666,
+      "source_sha256": "b030e8c0dc9be437e73a9db94434f7016bd9019a8a861e08108b148f95590912",
+      "archive_bytes": 41595,
+      "archive_sha256": "5d0082575ca831603a38c19dc2467fe246a7672ca116e244b62bc6622741531a"
+    },
+    {
+      "source": "/workspace/bench-cloud/serial-collector-2026-10-12/focused.log",
+      "archive": "focused.log",
+      "source_bytes": 230,
+      "source_sha256": "8a3c49f7f05d35c9d89493abb3ad935c3b1d3b1b7607e83bea1c698ab58f1f2e",
+      "archive_bytes": 230,
+      "archive_sha256": "8a3c49f7f05d35c9d89493abb3ad935c3b1d3b1b7607e83bea1c698ab58f1f2e"
+    },
+    {
+      "source": "/workspace/bench-cloud/serial-collector-2026-10-12/inputs.json",
+      "archive": "inputs.json.gz",
+      "source_bytes": 653140,
+      "source_sha256": "f5a1dbf9f613df9c89f2370d7028a85f5d875487bd278c398be270d446f4886b",
+      "archive_bytes": 178666,
+      "archive_sha256": "ba35a2814403a0e637bb193ad9cfd51a8dffaabac1f8817a520bf7287b334229"
+    },
+    {
+      "source": "/workspace/bench-cloud/serial-collector-2026-10-12/integration-tests-failed-space.log",
+      "archive": "integration-tests-failed-space.log",
+      "source_bytes": 47016,
+      "source_sha256": "84838dc02892536a0babc94719ab249f720a386f6002ea99ce51e3b67462d0f0",
+      "archive_bytes": 47016,
+      "archive_sha256": "84838dc02892536a0babc94719ab249f720a386f6002ea99ce51e3b67462d0f0"
+    },
+    {
+      "source": "/workspace/bench-cloud/serial-collector-2026-10-12/integration-tests.log",
+      "archive": "integration-tests.log",
+      "source_bytes": 60452,
+      "source_sha256": "d91ccaddd4430edcfe84b4640f8ef5071499c50b880e31014b4b43ca8c4810df",
+      "archive_bytes": 60452,
+      "archive_sha256": "d91ccaddd4430edcfe84b4640f8ef5071499c50b880e31014b4b43ca8c4810df"
+    },
+    {
+      "source": "/workspace/bench-cloud/serial-collector-2026-10-12/interference-restart.json",
+      "archive": "interference-restart.json",
+      "source_bytes": 550,
+      "source_sha256": "61461cfeb4554163072791ab518d8c6bef812078335af6c7c642851c569eabca",
+      "archive_bytes": 550,
+      "archive_sha256": "61461cfeb4554163072791ab518d8c6bef812078335af6c7c642851c569eabca"
+    },
+    {
+      "source": "/workspace/bench-cloud/serial-collector-2026-10-12/main-integration.log",
+      "archive": "main-integration.log",
+      "source_bytes": 16077,
+      "source_sha256": "020520a158317e65eaf35adb9743f197d6145d6f7d752e02720a848fd9690dbb",
+      "archive_bytes": 16077,
+      "archive_sha256": "020520a158317e65eaf35adb9743f197d6145d6f7d752e02720a848fd9690dbb"
+    },
+    {
+      "source": "/workspace/bench-cloud/serial-collector-2026-10-12/msrv-tests.log",
+      "archive": "msrv-tests.log",
+      "source_bytes": 2556,
+      "source_sha256": "c8f42dff0d4a2fd3b9323d2a04ba9068d227717d1a26177885122b61037ec45c",
+      "archive_bytes": 2556,
+      "archive_sha256": "c8f42dff0d4a2fd3b9323d2a04ba9068d227717d1a26177885122b61037ec45c"
+    },
+    {
+      "source": "/workspace/bench-cloud/serial-collector-2026-10-12/outside-pool-probe.log",
+      "archive": "outside-pool-probe.log",
+      "source_bytes": 90,
+      "source_sha256": "a6eb8e354f8a6690fbe79e813ee7337e852b2de0b6833208e9bc7022dd55471e",
+      "archive_bytes": 90,
+      "archive_sha256": "a6eb8e354f8a6690fbe79e813ee7337e852b2de0b6833208e9bc7022dd55471e"
+    },
+    {
+      "source": "/workspace/bench-cloud/serial-collector-2026-10-12/outside-pool-probe.rs",
+      "archive": "outside-pool-probe.rs",
+      "source_bytes": 877,
+      "source_sha256": "484ad48c03573d0f25aac6094da3739e8a2383c009058a0dc91ab03310fe9afd",
+      "archive_bytes": 877,
+      "archive_sha256": "484ad48c03573d0f25aac6094da3739e8a2383c009058a0dc91ab03310fe9afd"
+    },
+    {
+      "source": "/workspace/bench-cloud/serial-collector-2026-10-12/plan.json",
+      "archive": "plan.json",
+      "source_bytes": 2217,
+      "source_sha256": "2958c714b672925e19e0069315b27bc3f3dadb139bde44463eba694a3b644931",
+      "archive_bytes": 2217,
+      "archive_sha256": "2958c714b672925e19e0069315b27bc3f3dadb139bde44463eba694a3b644931"
+    },
+    {
+      "source": "/workspace/bench-cloud/serial-collector-2026-10-12/receipts.json",
+      "archive": "receipts.json",
+      "source_bytes": 2312,
+      "source_sha256": "548bd9307ad9fd4186afd3de534285826a3ded5a2e345e31b12e313701819e4a",
+      "archive_bytes": 2312,
+      "archive_sha256": "548bd9307ad9fd4186afd3de534285826a3ded5a2e345e31b12e313701819e4a"
+    },
+    {
+      "source": "/workspace/bench-cloud/serial-collector-2026-10-12/restart-after-interference.sh",
+      "archive": "restart-after-interference.sh",
+      "source_bytes": 1382,
+      "source_sha256": "11b570c6613b4a54d47e8680c46609b7527a9ac29a0081fee2fa83deed2070a4",
+      "archive_bytes": 1382,
+      "archive_sha256": "11b570c6613b4a54d47e8680c46609b7527a9ac29a0081fee2fa83deed2070a4"
+    },
+    {
+      "source": "/workspace/bench-cloud/serial-collector-2026-10-12/root-clippy.log",
+      "archive": "root-clippy.log",
+      "source_bytes": 52507,
+      "source_sha256": "6a94ac24259b2aa981379f53ca178bc4411ca1c49eed3b4b817ed4122029c57a",
+      "archive_bytes": 52507,
+      "archive_sha256": "6a94ac24259b2aa981379f53ca178bc4411ca1c49eed3b4b817ed4122029c57a"
+    },
+    {
+      "source": "/workspace/bench-cloud/serial-collector-2026-10-12/screen.json",
+      "archive": "screen.json.gz",
+      "source_bytes": 885274,
+      "source_sha256": "f8532fbbf57c9f6badfd392d600c3aa5fb1a5323b78e2948fca479663e4a11c4",
+      "archive_bytes": 46363,
+      "archive_sha256": "e4017362a0f82b8b14e9e71d79530cecefe34fe18283a880a56f58df67ff798c"
+    },
+    {
+      "source": "/workspace/bench-cloud/serial-collector-2026-10-12/screen.log",
+      "archive": "screen.log",
+      "source_bytes": 2895,
+      "source_sha256": "5972b857ea028d10117da8d876bd61ff7d4edb8939f6b79b532d76f6b7b9ea55",
+      "archive_bytes": 2895,
+      "archive_sha256": "5972b857ea028d10117da8d876bd61ff7d4edb8939f6b79b532d76f6b7b9ea55"
+    },
+    {
+      "source": "/workspace/bench-cloud/serial-collector-2026-10-12/snapshot-candidate.py",
+      "archive": "snapshot-candidate.py",
+      "source_bytes": 1427,
+      "source_sha256": "cdfd247a1eb0c7a310efcc2aa751b6523ac5b677a4b9cb5bbe9d41d6ccc40911",
+      "archive_bytes": 1427,
+      "archive_sha256": "cdfd247a1eb0c7a310efcc2aa751b6523ac5b677a4b9cb5bbe9d41d6ccc40911"
+    },
+    {
+      "source": "/workspace/bench-cloud/serial-collector-2026-10-12/source-commit.log",
+      "archive": "source-commit.log",
+      "source_bytes": 155,
+      "source_sha256": "99a731ab1bed8b4a2997d329c90f0f1f85440ffda37528e54ba0e09e93fba0fc",
+      "archive_bytes": 155,
+      "archive_sha256": "99a731ab1bed8b4a2997d329c90f0f1f85440ffda37528e54ba0e09e93fba0fc"
+    },
+    {
+      "source": "/workspace/bench-cloud/serial-collector-2026-10-12/storage-clippy.log",
+      "archive": "storage-clippy.log",
+      "source_bytes": 155,
+      "source_sha256": "24fa69019cc54c65bcf6a1bac07e2805e6358f331697b0223752599f00c5e399",
+      "archive_bytes": 155,
+      "archive_sha256": "24fa69019cc54c65bcf6a1bac07e2805e6358f331697b0223752599f00c5e399"
+    },
+    {
+      "source": "/workspace/bench-cloud/serial-collector-2026-10-12/storage-tests.log",
+      "archive": "storage-tests.log",
+      "source_bytes": 1417,
+      "source_sha256": "3a483f1a205deb32d8e9c959d1df677ca71475f51ab739eadda7871eafa0f0ec",
+      "archive_bytes": 1417,
+      "archive_sha256": "3a483f1a205deb32d8e9c959d1df677ca71475f51ab739eadda7871eafa0f0ec"
+    },
+    {
+      "source": "/workspace/bench-cloud/serial-collector-2026-10-12/wildcards.log",
+      "archive": "wildcards.log",
+      "source_bytes": 21,
+      "source_sha256": "9282024d548a4f52a9aaa10d96e4a55e3834aa5b0aa7e7dbbe14fb06b2aa642d",
+      "archive_bytes": 21,
+      "archive_sha256": "9282024d548a4f52a9aaa10d96e4a55e3834aa5b0aa7e7dbbe14fb06b2aa642d"
+    },
+    {
+      "source": "/workspace/bench-cloud/serial-collector-2026-10-12/main-refresh-build.log",
+      "archive": "main-refresh-build.log",
+      "source_bytes": 29166,
+      "source_sha256": "0e879b6da76dcd842ed119a3021066b36d793fd3b5dce967ccb903e39ae48fa5",
+      "archive_bytes": 29166,
+      "archive_sha256": "0e879b6da76dcd842ed119a3021066b36d793fd3b5dce967ccb903e39ae48fa5"
+    },
+    {
+      "source": "/workspace/bench-cloud/serial-collector-2026-10-12/main-refresh-smoke.py",
+      "archive": "main-refresh-smoke.py",
+      "source_bytes": 1994,
+      "source_sha256": "752ccfb4d41aa8bc991ae2ece9c053718fa1308286641499fb3cb8e4d2685046",
+      "archive_bytes": 1994,
+      "archive_sha256": "752ccfb4d41aa8bc991ae2ece9c053718fa1308286641499fb3cb8e4d2685046"
+    },
+    {
+      "source": "/workspace/bench-cloud/serial-collector-2026-10-12/main-refresh-smoke.log",
+      "archive": "main-refresh-smoke.log",
+      "source_bytes": 126,
+      "source_sha256": "0b60854c7e245076a0a0d471ad57fe2803291e2a75f613f3fd1e2d5020d8f3de",
+      "archive_bytes": 126,
+      "archive_sha256": "0b60854c7e245076a0a0d471ad57fe2803291e2a75f613f3fd1e2d5020d8f3de"
+    },
+    {
+      "source": "/workspace/bench-cloud/serial-collector-2026-10-12/main-refresh-smoke.json",
+      "archive": "main-refresh-smoke.json",
+      "source_bytes": 3190,
+      "source_sha256": "d75a1c6302d3b3cde7db0d27b4e9978d75d5f8ca57f9260789fb91843557deef",
+      "archive_bytes": 3190,
+      "archive_sha256": "d75a1c6302d3b3cde7db0d27b4e9978d75d5f8ca57f9260789fb91843557deef"
+    },
+    {
+      "source": "/workspace/bench-cloud/serial-collector-2026-10-12/evidence-commit.log",
+      "archive": "evidence-commit.log",
+      "source_bytes": 5661,
+      "source_sha256": "bef8f8bc024ce2429be3955236cb6f8c93eb962a717693b8583762d5a59f140c",
+      "archive_bytes": 5661,
+      "archive_sha256": "bef8f8bc024ce2429be3955236cb6f8c93eb962a717693b8583762d5a59f140c"
+    },
+    {
+      "source": "/workspace/bench-cloud/serial-collector-2026-10-12/evidence-rebase.log",
+      "archive": "evidence-rebase.log",
+      "source_bytes": 65,
+      "source_sha256": "8211a0145312ce6c02a3b55605de38d46c9f8496115f15caabff4e0150b5e4bd",
+      "archive_bytes": 65,
+      "archive_sha256": "8211a0145312ce6c02a3b55605de38d46c9f8496115f15caabff4e0150b5e4bd"
+    }
+  ],
+  "helpers": {
+    "/workspace/bench-cloud/run.py": "876638b4f1c7039343333f739124aa19cce3ecebb719e309701c93cc03c71d49",
+    "/workspace/bald/scripts/bench_env.py": "c0af14769a982ef46f49ad5000293eb66be667e73c35e13b828b3dcd76cecd37",
+    "/workspace/bald/scripts/bench_exec.py": "3ea1a58073a73fe1e4a0edb126bb1435d894bf1a2ddeaf4af914e95016ba1bc0",
+    "/workspace/bald/scripts/bench_host.py": "3e202275c9db7fd07aa4a17eb2453dbb26b36032df772c0e68f8350845d4740c",
+    "/workspace/bald/scripts/bench_manifest.py": "a3fb1b2b0027585235cb685bb6893a9715f2ee15e60c8b82d018e24ac53f1650",
+    "/workspace/bald/scripts/bench_rwargs.py": "7f6c2fd78872a442b9c1402fb50cc8112f54b9cd275c63cddbbf7b2299f5c404",
+    "/workspace/bald/scripts/bench_stats.py": "b19e481f63f6eb294d3d266ef6bdcb8bb296560ca99d565f5974c5d507b812c5"
+  }
+}

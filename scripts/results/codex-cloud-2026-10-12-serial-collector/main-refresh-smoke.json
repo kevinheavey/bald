@@ -1,0 +1,166 @@
+{
+  "status": "passed",
+  "performance_claim": false,
+  "built_from_source_commit": "01f302ed7",
+  "current_head": "45772ef94bd6fda3b008060b87c2fbbbb59a87cc",
+  "production_sources_identical_to_build_start": true,
+  "cases": [
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "verified": true
+    },
+    {
+      "case": "chain-61",
+      "threads": 1,
+      "verified": true
+    },
+    {
+      "case": "chain-201",
+      "threads": 1,
+      "verified": true
+    },
+    {
+      "case": "chain-2000",
+      "threads": 1,
+      "verified": true
+    },
+    {
+      "case": "cpp-debug",
+      "threads": 1,
+      "verified": true
+    },
+    {
+      "case": "cpp-debug-gc",
+      "threads": 1,
+      "verified": true
+    },
+    {
+      "case": "cpp-release",
+      "threads": 1,
+      "verified": true
+    },
+    {
+      "case": "archive-01-percent",
+      "threads": 1,
+      "verified": true
+    },
+    {
+      "case": "archive-25-percent",
+      "threads": 1,
+      "verified": true
+    },
+    {
+      "case": "archive-100-percent",
+      "threads": 1,
+      "verified": true
+    },
+    {
+      "case": "custom-sections-12288",
+      "threads": 1,
+      "verified": true
+    },
+    {
+      "case": "shared-library-400",
+      "threads": 1,
+      "verified": true
+    },
+    {
+      "case": "ripgrep-debug",
+      "threads": 1,
+      "verified": true
+    },
+    {
+      "case": "ripgrep-release",
+      "threads": 1,
+      "verified": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 4,
+      "verified": true
+    },
+    {
+      "case": "chain-61",
+      "threads": 4,
+      "verified": true
+    },
+    {
+      "case": "chain-201",
+      "threads": 4,
+      "verified": true
+    },
+    {
+      "case": "chain-2000",
+      "threads": 4,
+      "verified": true
+    },
+    {
+      "case": "cpp-debug",
+      "threads": 4,
+      "verified": true
+    },
+    {
+      "case": "cpp-debug-gc",
+      "threads": 4,
+      "verified": true
+    },
+    {
+      "case": "cpp-release",
+      "threads": 4,
+      "verified": true
+    },
+    {
+      "case": "archive-01-percent",
+      "threads": 4,
+      "verified": true
+    },
+    {
+      "case": "archive-25-percent",
+      "threads": 4,
+      "verified": true
+    },
+    {
+      "case": "archive-100-percent",
+      "threads": 4,
+      "verified": true
+    },
+    {
+      "case": "custom-sections-12288",
+      "threads": 4,
+      "verified": true
+    },
+    {
+      "case": "shared-library-400",
+      "threads": 4,
+      "verified": true
+    },
+    {
+      "case": "ripgrep-debug",
+      "threads": 4,
+      "verified": true
+    },
+    {
+      "case": "ripgrep-release",
+      "threads": 4,
+      "verified": true
+    }
+  ],
+  "binaries": [
+    {
+      "path": "/workspace/bald/target/release/bald",
+      "sha256": "3d5557a49f84d8c8cf4eda2a7a732f90afa6764952d7423223f24e631ad74118",
+      "bytes": 238301952,
+      "pie": true,
+      "has_interpreter": false
+    },
+    {
+      "path": "/workspace/bald/target/release/bald-dynamic",
+      "sha256": "8e981c72810646da97f7082817b843a8c1d31ebebdc59b5c620e847b2d4bbae3",
+      "bytes": 237131552,
+      "pie": true,
+      "has_interpreter": true
+    }
+  ],
+  "experiment_present": false
+}
