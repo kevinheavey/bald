@@ -1,0 +1,469 @@
+{
+  "files": [
+    {
+      "source": "/workspace/bench-cloud/merged-main-2026-10-12/artifact-inference.json",
+      "archive": "artifact-inference.json",
+      "source_bytes": 6055,
+      "source_sha256": "0b818fb5dd57c02347def54cbfe7100a4a306441060befd8816229892b5cd6ab",
+      "archive_bytes": 6055,
+      "archive_sha256": "0b818fb5dd57c02347def54cbfe7100a4a306441060befd8816229892b5cd6ab"
+    },
+    {
+      "source": "/workspace/bench-cloud/merged-main-2026-10-12/artifact-inference.log",
+      "archive": "artifact-inference.log",
+      "source_bytes": 804,
+      "source_sha256": "6d98f3f88aa2c2fcf3db7c1f09bdd902cd5dbc929ab2882b6a54a2059961871b",
+      "archive_bytes": 804,
+      "archive_sha256": "6d98f3f88aa2c2fcf3db7c1f09bdd902cd5dbc929ab2882b6a54a2059961871b"
+    },
+    {
+      "source": "/workspace/bench-cloud/merged-main-2026-10-12/artifact-inference.py",
+      "archive": "artifact-inference.py",
+      "source_bytes": 1938,
+      "source_sha256": "7d8adaf2518d3d600cfd1c38685a45ff44fdcef3837eb6d0dbdfaeb2ecf0d0f6",
+      "archive_bytes": 1938,
+      "archive_sha256": "7d8adaf2518d3d600cfd1c38685a45ff44fdcef3837eb6d0dbdfaeb2ecf0d0f6"
+    },
+    {
+      "source": "/workspace/bench-cloud/merged-main-2026-10-12/artifact-matrix.json",
+      "archive": "artifact-matrix.json.gz",
+      "source_bytes": 4671569,
+      "source_sha256": "3c6c46abd4fe1040d7e6671aff129b500d9153b34eddf9fef620603630d6502f",
+      "archive_bytes": 255592,
+      "archive_sha256": "bec94fa3e609013007abc4d12e7fc088ef532977ef9e5775733df17ada56af26"
+    },
+    {
+      "source": "/workspace/bench-cloud/merged-main-2026-10-12/artifact-matrix.log",
+      "archive": "artifact-matrix.log",
+      "source_bytes": 751,
+      "source_sha256": "32e81d63e45f8f92e39e6bb6d34c25c4073915644ff5fe8ad844578fb1921ae2",
+      "archive_bytes": 751,
+      "archive_sha256": "32e81d63e45f8f92e39e6bb6d34c25c4073915644ff5fe8ad844578fb1921ae2"
+    },
+    {
+      "source": "/workspace/bench-cloud/merged-main-2026-10-12/artifact-matrix.py",
+      "archive": "artifact-matrix.py",
+      "source_bytes": 4987,
+      "source_sha256": "c6a1c838e7b623dbfcabedea80fdc5b882ef354ae9aec8dad43f815685fe2e24",
+      "archive_bytes": 4987,
+      "archive_sha256": "c6a1c838e7b623dbfcabedea80fdc5b882ef354ae9aec8dad43f815685fe2e24"
+    },
+    {
+      "source": "/workspace/bench-cloud/merged-main-2026-10-12/audit.json",
+      "archive": "audit.json",
+      "source_bytes": 2634,
+      "source_sha256": "4d869c92a92b3aae45a9ee5ab0e2c25ec5ee34141cfb978eb7d33669b548e820",
+      "archive_bytes": 2634,
+      "archive_sha256": "4d869c92a92b3aae45a9ee5ab0e2c25ec5ee34141cfb978eb7d33669b548e820"
+    },
+    {
+      "source": "/workspace/bench-cloud/merged-main-2026-10-12/audit.py",
+      "archive": "audit.py",
+      "source_bytes": 2246,
+      "source_sha256": "379e0eea666e728b9e2f5b9b523970029c00760fb14378e28b7f29f4e62939b6",
+      "archive_bytes": 2246,
+      "archive_sha256": "379e0eea666e728b9e2f5b9b523970029c00760fb14378e28b7f29f4e62939b6"
+    },
+    {
+      "source": "/workspace/bench-cloud/merged-main-2026-10-12/build.log",
+      "archive": "build.log",
+      "source_bytes": 16999,
+      "source_sha256": "6c942aacf371ec6a7bd322da318e2ce0b8845326fca293a05ccf530e20c49cc6",
+      "archive_bytes": 16999,
+      "archive_sha256": "6c942aacf371ec6a7bd322da318e2ce0b8845326fca293a05ccf530e20c49cc6"
+    },
+    {
+      "source": "/workspace/bench-cloud/merged-main-2026-10-12/calibration-decision.json",
+      "archive": "calibration-decision.json",
+      "source_bytes": 333,
+      "source_sha256": "f6033b46641810875573d4811cab160fbc969615c5b28cbd33b8286965044477",
+      "archive_bytes": 333,
+      "archive_sha256": "f6033b46641810875573d4811cab160fbc969615c5b28cbd33b8286965044477"
+    },
+    {
+      "source": "/workspace/bench-cloud/merged-main-2026-10-12/calibration.json",
+      "archive": "calibration.json.gz",
+      "source_bytes": 1796880,
+      "source_sha256": "fa811f79a6f1927cede0436da292cc9e77e9efc8b44bfa16c11028bb87ca8482",
+      "archive_bytes": 73065,
+      "archive_sha256": "daecfa51b7f37cbfca70ab282c5648e936ea2847babc2696196d8dc6159059fd"
+    },
+    {
+      "source": "/workspace/bench-cloud/merged-main-2026-10-12/calibration.log",
+      "archive": "calibration.log",
+      "source_bytes": 249,
+      "source_sha256": "fbf8e8c00d981b51bfdbf6447cd88355ac68b6a720339e5804dccef52d3b1a14",
+      "archive_bytes": 249,
+      "archive_sha256": "fbf8e8c00d981b51bfdbf6447cd88355ac68b6a720339e5804dccef52d3b1a14"
+    },
+    {
+      "source": "/workspace/bench-cloud/merged-main-2026-10-12/campaign.log",
+      "archive": "campaign.log",
+      "source_bytes": 9859,
+      "source_sha256": "06ac88225d7e096619ae4f4d4efe9ce1c9c0aa982d0014539fbd7c29cdd05527",
+      "archive_bytes": 9859,
+      "archive_sha256": "06ac88225d7e096619ae4f4d4efe9ce1c9c0aa982d0014539fbd7c29cdd05527"
+    },
+    {
+      "source": "/workspace/bench-cloud/merged-main-2026-10-12/campaign.sh",
+      "archive": "campaign.sh",
+      "source_bytes": 1311,
+      "source_sha256": "cb32b4b20833352a876517475cabe1d5d2757065799336a7f67dfd3bb1883d56",
+      "archive_bytes": 1311,
+      "archive_sha256": "cb32b4b20833352a876517475cabe1d5d2757065799336a7f67dfd3bb1883d56"
+    },
+    {
+      "source": "/workspace/bench-cloud/merged-main-2026-10-12/cleanup.json",
+      "archive": "cleanup.json",
+      "source_bytes": 340,
+      "source_sha256": "3950688bfab51541846d4b678886a319091254d404505d87acd3682b53dce0db",
+      "archive_bytes": 340,
+      "archive_sha256": "3950688bfab51541846d4b678886a319091254d404505d87acd3682b53dce0db"
+    },
+    {
+      "source": "/workspace/bench-cloud/merged-main-2026-10-12/continue.sh",
+      "archive": "continue.sh",
+      "source_bytes": 968,
+      "source_sha256": "fcbf88dd8f5d05f341d8c3859e435bc26c01d2d75c28761e0089c4b3c1a7af0c",
+      "archive_bytes": 968,
+      "archive_sha256": "fcbf88dd8f5d05f341d8c3859e435bc26c01d2d75c28761e0089c4b3c1a7af0c"
+    },
+    {
+      "source": "/workspace/bench-cloud/merged-main-2026-10-12/corpus.json",
+      "archive": "corpus.json.gz",
+      "source_bytes": 3471851,
+      "source_sha256": "81631da049fc3cfe059fd5efc047df5826c6de6a7b10175e5eb772af75f21dd1",
+      "archive_bytes": 168133,
+      "archive_sha256": "dd40f84dd807e6d1d6c0af218345d53bada363133b2542717b0b02c5b39bb165"
+    },
+    {
+      "source": "/workspace/bench-cloud/merged-main-2026-10-12/corpus.log",
+      "archive": "corpus.log",
+      "source_bytes": 2892,
+      "source_sha256": "9effd06fcf30a592f2ae1e8d39a4264915393a7e55bb6a4d58b117d2904b35ee",
+      "archive_bytes": 2892,
+      "archive_sha256": "9effd06fcf30a592f2ae1e8d39a4264915393a7e55bb6a4d58b117d2904b35ee"
+    },
+    {
+      "source": "/workspace/bench-cloud/merged-main-2026-10-12/crossover.py",
+      "archive": "crossover.py",
+      "source_bytes": 5938,
+      "source_sha256": "752d91bbd54669c9b2bef28b741595c150c92a000267fae137011e00bdfc499b",
+      "archive_bytes": 5938,
+      "archive_sha256": "752d91bbd54669c9b2bef28b741595c150c92a000267fae137011e00bdfc499b"
+    },
+    {
+      "source": "/workspace/bench-cloud/merged-main-2026-10-12/host.json",
+      "archive": "host.json",
+      "source_bytes": 2133,
+      "source_sha256": "e38ae84cbca138211fb3a43cdff24c517f3262c9d38d80f98c713a26228175d9",
+      "archive_bytes": 2133,
+      "archive_sha256": "e38ae84cbca138211fb3a43cdff24c517f3262c9d38d80f98c713a26228175d9"
+    },
+    {
+      "source": "/workspace/bench-cloud/merged-main-2026-10-12/inputs.json",
+      "archive": "inputs.json.gz",
+      "source_bytes": 685226,
+      "source_sha256": "4380e18aa613111d2d28a99ca026a1a813bdd9efb1c0e8c7c278d2c16a14cc54",
+      "archive_bytes": 178625,
+      "archive_sha256": "f4172a548fa59f3bb8130b2c459fe906b142fc4b055b210c02d20c5d5ad73514"
+    },
+    {
+      "source": "/workspace/bench-cloud/merged-main-2026-10-12/plan.json",
+      "archive": "plan.json",
+      "source_bytes": 1791,
+      "source_sha256": "ca4f980f0f5c996bb2979c37309a009f88ec17e42110b5f50c667968895e135c",
+      "archive_bytes": 1791,
+      "archive_sha256": "ca4f980f0f5c996bb2979c37309a009f88ec17e42110b5f50c667968895e135c"
+    },
+    {
+      "source": "/workspace/bench-cloud/merged-main-2026-10-12/profile-bald-callers-demangled.txt",
+      "archive": "profile-bald-callers-demangled.txt",
+      "source_bytes": 15965,
+      "source_sha256": "0d7c335bc3f440f855b85bcf5f9a18125acf959881edac24d5770cc734c6acb1",
+      "archive_bytes": 15965,
+      "archive_sha256": "0d7c335bc3f440f855b85bcf5f9a18125acf959881edac24d5770cc734c6acb1"
+    },
+    {
+      "source": "/workspace/bench-cloud/merged-main-2026-10-12/profile-bald-callers.txt",
+      "archive": "profile-bald-callers.txt",
+      "source_bytes": 14158,
+      "source_sha256": "161cf1e0e7d02c794dcb9904db051e51b4375f4f437e6836bb7f9aceee24f301",
+      "archive_bytes": 14158,
+      "archive_sha256": "161cf1e0e7d02c794dcb9904db051e51b4375f4f437e6836bb7f9aceee24f301"
+    },
+    {
+      "source": "/workspace/bench-cloud/merged-main-2026-10-12/profile-bald.data.gz",
+      "archive": "profile-bald.data.gz",
+      "source_bytes": 636487,
+      "source_sha256": "90bcc4790e2afc30b8b2922d289340027094d102dc99a204b76513fb1bb1bc9d",
+      "archive_bytes": 636487,
+      "archive_sha256": "90bcc4790e2afc30b8b2922d289340027094d102dc99a204b76513fb1bb1bc9d"
+    },
+    {
+      "source": "/workspace/bench-cloud/merged-main-2026-10-12/profile-bald.log",
+      "archive": "profile-bald.log",
+      "source_bytes": 141,
+      "source_sha256": "375a6652321ca3eaf319d6c66100b82855c16f69175ec4d88cf52c0846359de6",
+      "archive_bytes": 141,
+      "archive_sha256": "375a6652321ca3eaf319d6c66100b82855c16f69175ec4d88cf52c0846359de6"
+    },
+    {
+      "source": "/workspace/bench-cloud/merged-main-2026-10-12/profile-bald.txt",
+      "archive": "profile-bald.txt",
+      "source_bytes": 30940,
+      "source_sha256": "b7e37f5170eacfc6a356a85f0d4bb3d93b8bc784248e94cf180b2395678d7e95",
+      "archive_bytes": 30940,
+      "archive_sha256": "b7e37f5170eacfc6a356a85f0d4bb3d93b8bc784248e94cf180b2395678d7e95"
+    },
+    {
+      "source": "/workspace/bench-cloud/merged-main-2026-10-12/profile-loop.py",
+      "archive": "profile-loop.py",
+      "source_bytes": 1008,
+      "source_sha256": "6ffc1136be8fc19245be119df63143ff58170a7d2e4961e20b57719c9c483fba",
+      "archive_bytes": 1008,
+      "archive_sha256": "6ffc1136be8fc19245be119df63143ff58170a7d2e4961e20b57719c9c483fba"
+    },
+    {
+      "source": "/workspace/bench-cloud/merged-main-2026-10-12/profile-selection.json",
+      "archive": "profile-selection.json",
+      "source_bytes": 1445,
+      "source_sha256": "c1d1ae74b2933e900573cbcb1b40b7df745bce9c62461b986110c665e8e0dfa8",
+      "archive_bytes": 1445,
+      "archive_sha256": "c1d1ae74b2933e900573cbcb1b40b7df745bce9c62461b986110c665e8e0dfa8"
+    },
+    {
+      "source": "/workspace/bench-cloud/merged-main-2026-10-12/profile-summary.json",
+      "archive": "profile-summary.json",
+      "source_bytes": 31798,
+      "source_sha256": "7196c57a52779ac7105cc220042a7f6c6eb0bb18ee5fc8a68ee4408f615fe603",
+      "archive_bytes": 31798,
+      "archive_sha256": "7196c57a52779ac7105cc220042a7f6c6eb0bb18ee5fc8a68ee4408f615fe603"
+    },
+    {
+      "source": "/workspace/bench-cloud/merged-main-2026-10-12/profile-summary.py",
+      "archive": "profile-summary.py",
+      "source_bytes": 1407,
+      "source_sha256": "6cbf0475084f19fbaede06c106982e3c170e8c272249c4b7fa1a8814afb06bdd",
+      "archive_bytes": 1407,
+      "archive_sha256": "6cbf0475084f19fbaede06c106982e3c170e8c272249c4b7fa1a8814afb06bdd"
+    },
+    {
+      "source": "/workspace/bench-cloud/merged-main-2026-10-12/profile-wild-callers-demangled.txt",
+      "archive": "profile-wild-callers-demangled.txt",
+      "source_bytes": 20324,
+      "source_sha256": "f3bff410c91198be798cf97bb6f70c2ed5ad3d1d34e3653196533df4348ddd09",
+      "archive_bytes": 20324,
+      "archive_sha256": "f3bff410c91198be798cf97bb6f70c2ed5ad3d1d34e3653196533df4348ddd09"
+    },
+    {
+      "source": "/workspace/bench-cloud/merged-main-2026-10-12/profile-wild-callers.txt",
+      "archive": "profile-wild-callers.txt",
+      "source_bytes": 18019,
+      "source_sha256": "14e9c7607777dbc8cee3f6ea0752332584e8d17581f9173d531cb6e12be379a9",
+      "archive_bytes": 18019,
+      "archive_sha256": "14e9c7607777dbc8cee3f6ea0752332584e8d17581f9173d531cb6e12be379a9"
+    },
+    {
+      "source": "/workspace/bench-cloud/merged-main-2026-10-12/profile-wild.data.gz",
+      "archive": "profile-wild.data.gz",
+      "source_bytes": 985073,
+      "source_sha256": "c6fad15773a980df03843b9f1840a4c763e412d5a75e89720faea40af278ccfb",
+      "archive_bytes": 985073,
+      "archive_sha256": "c6fad15773a980df03843b9f1840a4c763e412d5a75e89720faea40af278ccfb"
+    },
+    {
+      "source": "/workspace/bench-cloud/merged-main-2026-10-12/profile-wild.log",
+      "archive": "profile-wild.log",
+      "source_bytes": 141,
+      "source_sha256": "591c8c718b26a8826eb7275cdf0f441029ec1aed4fcba5b52d6a3b576287e498",
+      "archive_bytes": 141,
+      "archive_sha256": "591c8c718b26a8826eb7275cdf0f441029ec1aed4fcba5b52d6a3b576287e498"
+    },
+    {
+      "source": "/workspace/bench-cloud/merged-main-2026-10-12/profile-wild.txt",
+      "archive": "profile-wild.txt",
+      "source_bytes": 35505,
+      "source_sha256": "ba68c0164b4718bbd258af478a1962a1f7d74c7f47976f746930a80045b51840",
+      "archive_bytes": 35505,
+      "archive_sha256": "ba68c0164b4718bbd258af478a1962a1f7d74c7f47976f746930a80045b51840"
+    },
+    {
+      "source": "/workspace/bench-cloud/merged-main-2026-10-12/profile.log",
+      "archive": "profile.log",
+      "source_bytes": 70,
+      "source_sha256": "5d2b705d61577dfd43610e46645c9b795331091a0b38e6c7ed0b9c56f70710fc",
+      "archive_bytes": 70,
+      "archive_sha256": "5d2b705d61577dfd43610e46645c9b795331091a0b38e6c7ed0b9c56f70710fc"
+    },
+    {
+      "source": "/workspace/bench-cloud/merged-main-2026-10-12/profile.py",
+      "archive": "profile.py",
+      "source_bytes": 1773,
+      "source_sha256": "7f56e9f7577ddaf6db8e705e5d7968dffee27f0051dc6849c81bede60dd206a1",
+      "archive_bytes": 1773,
+      "archive_sha256": "7f56e9f7577ddaf6db8e705e5d7968dffee27f0051dc6849c81bede60dd206a1"
+    },
+    {
+      "source": "/workspace/bench-cloud/merged-main-2026-10-12/receipts.json",
+      "archive": "receipts.json",
+      "source_bytes": 2374,
+      "source_sha256": "956daee3842f8d754a1198c741b68663bb4550796f4ddee5aabfff323b5d5fb7",
+      "archive_bytes": 2374,
+      "archive_sha256": "956daee3842f8d754a1198c741b68663bb4550796f4ddee5aabfff323b5d5fb7"
+    },
+    {
+      "source": "/workspace/bench-cloud/merged-main-2026-10-12/reference-corpus-inference.json",
+      "archive": "reference-corpus-inference.json.gz",
+      "source_bytes": 134245,
+      "source_sha256": "c6026da605496c46ffccaa10248cdd2a127f8cf8d3ea26150bb8c0f9de93ade7",
+      "archive_bytes": 33241,
+      "archive_sha256": "5017b848e0f681d84b38e5520bfb67b6674d8a7d54d9b25a0dcc39bd3eb19afc"
+    },
+    {
+      "source": "/workspace/bench-cloud/merged-main-2026-10-12/reference-corpus-inference.log",
+      "archive": "reference-corpus-inference.log",
+      "source_bytes": 2563,
+      "source_sha256": "92ea518aac23907a874902639b90ad45cc4b1929f088480744ba6e5707939be5",
+      "archive_bytes": 2563,
+      "archive_sha256": "92ea518aac23907a874902639b90ad45cc4b1929f088480744ba6e5707939be5"
+    },
+    {
+      "source": "/workspace/bench-cloud/merged-main-2026-10-12/reference-corpus-inference.py",
+      "archive": "reference-corpus-inference.py",
+      "source_bytes": 1884,
+      "source_sha256": "91adef24cbbcf9d74479ec43ba8f0dfc2fc0b7a3ed28433cd518f3cc9d9cb2e9",
+      "archive_bytes": 1884,
+      "archive_sha256": "91adef24cbbcf9d74479ec43ba8f0dfc2fc0b7a3ed28433cd518f3cc9d9cb2e9"
+    },
+    {
+      "source": "/workspace/bench-cloud/merged-main-2026-10-12/reference-corpus.json",
+      "archive": "reference-corpus.json.gz",
+      "source_bytes": 5487253,
+      "source_sha256": "efc927275a67ff7c3807b6ffc7a39cbe7a33795ab62ca6ce8fff23b4f4940e18",
+      "archive_bytes": 256288,
+      "archive_sha256": "6bb9a5f74840c7ba4fbbabcf814a1ed84eac119d3b02f12e2c02096aa450b365"
+    },
+    {
+      "source": "/workspace/bench-cloud/merged-main-2026-10-12/reference-corpus.log",
+      "archive": "reference-corpus.log",
+      "source_bytes": 771,
+      "source_sha256": "b515d2e1955391866d4addd1e7abd042fb5fe8513bf29279e2f1da0b4b06a658",
+      "archive_bytes": 771,
+      "archive_sha256": "b515d2e1955391866d4addd1e7abd042fb5fe8513bf29279e2f1da0b4b06a658"
+    },
+    {
+      "source": "/workspace/bench-cloud/merged-main-2026-10-12/reference-corpus.py",
+      "archive": "reference-corpus.py",
+      "source_bytes": 5145,
+      "source_sha256": "890f74e1faf252caba9d2a0903dfe2349d033e7c75054c1c1cbf69348bf87ef5",
+      "archive_bytes": 5145,
+      "archive_sha256": "890f74e1faf252caba9d2a0903dfe2349d033e7c75054c1c1cbf69348bf87ef5"
+    },
+    {
+      "source": "/workspace/bench-cloud/merged-main-2026-10-12/reference-relative-inference.json",
+      "archive": "reference-relative-inference.json",
+      "source_bytes": 5009,
+      "source_sha256": "d0ea1b7f7ce0f495f2615e7c81aa95dccd58509b7a726035f3eb0ee6afc05c58",
+      "archive_bytes": 5009,
+      "archive_sha256": "d0ea1b7f7ce0f495f2615e7c81aa95dccd58509b7a726035f3eb0ee6afc05c58"
+    },
+    {
+      "source": "/workspace/bench-cloud/merged-main-2026-10-12/reference-relative-inference.log",
+      "archive": "reference-relative-inference.log",
+      "source_bytes": 96,
+      "source_sha256": "567d2524bb1185988fa82c4745566d68d1026ca887d36db421f6d05a4af3eb50",
+      "archive_bytes": 96,
+      "archive_sha256": "567d2524bb1185988fa82c4745566d68d1026ca887d36db421f6d05a4af3eb50"
+    },
+    {
+      "source": "/workspace/bench-cloud/merged-main-2026-10-12/reference-relative-inference.py",
+      "archive": "reference-relative-inference.py",
+      "source_bytes": 1887,
+      "source_sha256": "55a667ae5c259803e134f498150d0021397d43b7c29cc4a8f64989b851b4f470",
+      "archive_bytes": 1887,
+      "archive_sha256": "55a667ae5c259803e134f498150d0021397d43b7c29cc4a8f64989b851b4f470"
+    },
+    {
+      "source": "/workspace/bench-cloud/merged-main-2026-10-12/reference-relative.json",
+      "archive": "reference-relative.json.gz",
+      "source_bytes": 260087,
+      "source_sha256": "97b47971c30273889ab6a66913a2e2448e73e4d87c603e0ceae20caaf2615ca9",
+      "archive_bytes": 11464,
+      "archive_sha256": "f5bbf8f380fe8a74f3eb91bff40329176b6b634f0905351828499cde0b0e743f"
+    },
+    {
+      "source": "/workspace/bench-cloud/merged-main-2026-10-12/reference-relative.log",
+      "archive": "reference-relative.log",
+      "source_bytes": 811,
+      "source_sha256": "83624efa2dab867acc0791f6d50de586727103167c5e693919499e7066e528f6",
+      "archive_bytes": 811,
+      "archive_sha256": "83624efa2dab867acc0791f6d50de586727103167c5e693919499e7066e528f6"
+    },
+    {
+      "source": "/workspace/bench-cloud/merged-main-2026-10-12/reference-relative.py",
+      "archive": "reference-relative.py",
+      "source_bytes": 5281,
+      "source_sha256": "6ee1bc87e866d18d049f91b70a1308c80e853b6d254edbf61aa10ba203ee485b",
+      "archive_bytes": 5281,
+      "archive_sha256": "6ee1bc87e866d18d049f91b70a1308c80e853b6d254edbf61aa10ba203ee485b"
+    },
+    {
+      "source": "/workspace/bench-cloud/merged-main-2026-10-12/relative-followup-plan.json",
+      "archive": "relative-followup-plan.json",
+      "source_bytes": 449,
+      "source_sha256": "7ad7ee11881797d3967e4d1addba0fa490514c8a60221cf84f98bff45d8d94c8",
+      "archive_bytes": 449,
+      "archive_sha256": "7ad7ee11881797d3967e4d1addba0fa490514c8a60221cf84f98bff45d8d94c8"
+    },
+    {
+      "source": "/workspace/bench-cloud/merged-main-2026-10-12/ripgrep-release-precision.json",
+      "archive": "ripgrep-release-precision.json.gz",
+      "source_bytes": 2300471,
+      "source_sha256": "2960c007187ba90b30db38fee34dd50c171465f44f25e9b4e57125687876a82c",
+      "archive_bytes": 97806,
+      "archive_sha256": "51899ae9b6d8e62b877adc0e38f2cad657bb3822e5be020a876e5584bc1149f2"
+    },
+    {
+      "source": "/workspace/bench-cloud/merged-main-2026-10-12/ripgrep-release-precision.log",
+      "archive": "ripgrep-release-precision.log",
+      "source_bytes": 1230,
+      "source_sha256": "fb5d29525d65d661a11de78d527e21dc11989f266b6f2651c8107c0d2f58698e",
+      "archive_bytes": 1230,
+      "archive_sha256": "fb5d29525d65d661a11de78d527e21dc11989f266b6f2651c8107c0d2f58698e"
+    },
+    {
+      "source": "/workspace/bench-cloud/merged-main-2026-10-12/snapshot.py",
+      "archive": "snapshot.py",
+      "source_bytes": 1666,
+      "source_sha256": "1ffba80b2be1f3545401da64166e75e1dd82c1b25f7d12265c0b408ccb0df93e",
+      "archive_bytes": 1666,
+      "archive_sha256": "1ffba80b2be1f3545401da64166e75e1dd82c1b25f7d12265c0b408ccb0df93e"
+    },
+    {
+      "source": "/workspace/bench-cloud/merged-main-2026-10-12/tiny.json",
+      "archive": "tiny.json.gz",
+      "source_bytes": 3598117,
+      "source_sha256": "030ef213fee7c06d7dd703e0e80c89c3b9a68204679058b2ddce4364a57fa3c0",
+      "archive_bytes": 144105,
+      "archive_sha256": "bcb9c47ae5ade7eaebd6d77b401b013e476e5875e4f4ecdcd8ec3f8d1149f161"
+    },
+    {
+      "source": "/workspace/bench-cloud/merged-main-2026-10-12/tiny.log",
+      "archive": "tiny.log",
+      "source_bytes": 311,
+      "source_sha256": "f76041a4cc8ee4cd0bda84d8aa5ee95c0e8b67736639a265b24747c8a818562c",
+      "archive_bytes": 311,
+      "archive_sha256": "f76041a4cc8ee4cd0bda84d8aa5ee95c0e8b67736639a265b24747c8a818562c"
+    }
+  ],
+  "helpers": {
+    "/workspace/bench-cloud/run.py": "876638b4f1c7039343333f739124aa19cce3ecebb719e309701c93cc03c71d49",
+    "/workspace/bald/scripts/bench_env.py": "c0af14769a982ef46f49ad5000293eb66be667e73c35e13b828b3dcd76cecd37",
+    "/workspace/bald/scripts/bench_exec.py": "3ea1a58073a73fe1e4a0edb126bb1435d894bf1a2ddeaf4af914e95016ba1bc0",
+    "/workspace/bald/scripts/bench_host.py": "3e202275c9db7fd07aa4a17eb2453dbb26b36032df772c0e68f8350845d4740c",
+    "/workspace/bald/scripts/bench_manifest.py": "a3fb1b2b0027585235cb685bb6893a9715f2ee15e60c8b82d018e24ac53f1650",
+    "/workspace/bald/scripts/bench_rwargs.py": "7f6c2fd78872a442b9c1402fb50cc8112f54b9cd275c63cddbbf7b2299f5c404",
+    "/workspace/bald/scripts/bench_stats.py": "b19e481f63f6eb294d3d266ef6bdcb8bb296560ca99d565f5974c5d507b812c5"
+  }
+}

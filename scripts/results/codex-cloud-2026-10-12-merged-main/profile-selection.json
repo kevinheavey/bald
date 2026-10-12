@@ -1,0 +1,51 @@
+{
+  "selection": "Smallest Wild/Bald point ratio among 28 original corpus/thread cells; exploratory ranking only",
+  "target": {
+    "case": "archive-100-percent",
+    "threads": 1,
+    "numerator": "wild",
+    "denominator": "after",
+    "ratio": [
+      1.1294005759297077,
+      1.093268187556245,
+      1.1667271356002322
+    ],
+    "simultaneous_ratio": [
+      1.1294005759297077,
+      1.0574606658115326,
+      1.2062346167093188
+    ],
+    "preparation_log_ratios": [
+      -0.011110044128629657,
+      0.06114304692810189,
+      0.04495242010360006,
+      0.09571618029431643,
+      0.18514086227658738,
+      0.12926264336079607,
+      0.19141643887052107,
+      0.13331527824919992,
+      0.079231589502705,
+      0.20922405171670794,
+      0.27375153106581007,
+      0.1267157301621072,
+      0.010767761429938382,
+      0.12252860858858972,
+      0.193700605108398,
+      0.14489196517687927,
+      0.10792266496928975,
+      0.14966428959696815,
+      0.06558327257244898,
+      0.11992166814652552
+    ],
+    "negative_control_bias_bound": 1.1600251099424363,
+    "conservative_lower_ratio": 0.911584289640081,
+    "qualified_win": false,
+    "conservative_upper_ratio": 1.3992624438646,
+    "qualified_loss": false
+  },
+  "repeats_per_arm": 128,
+  "event": "cpu-clock:u",
+  "frequency": 997,
+  "callgraph": "dwarf,4096",
+  "limits": "Sampled user-CPU shares, not wall-time savings; two-CPU affinity like reference comparison"
+}

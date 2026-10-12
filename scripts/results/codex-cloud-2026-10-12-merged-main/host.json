@@ -1,0 +1,60 @@
+{
+  "cgroup": "/sys/fs/cgroup",
+  "cgroup_chain_leaf_to_root": [
+    {
+      "cgroup_type": "domain",
+      "cpu_max": "400000 100000",
+      "cpu_pressure": null,
+      "cpu_stat": "usage_usec 49970200643\nuser_usec 42872494775\nsystem_usec 7097705868\nnice_usec 0\nnr_periods 356290\nnr_throttled 40887\nthrottled_usec 1374110203\nnr_bursts 0\nburst_usec 0",
+      "cpu_weight": "100",
+      "cpuset_cpus_effective": "0-4",
+      "cpuset_mems_effective": "0",
+      "io_pressure": null,
+      "memory_events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0",
+      "memory_high": "max",
+      "memory_max": "34359738368",
+      "memory_pressure": null,
+      "memory_swap_max": "max",
+      "pids_events": "max 0",
+      "pids_max": "max",
+      "path": "/sys/fs/cgroup"
+    }
+  ],
+  "cpu_affinity": [
+    0,
+    1,
+    2,
+    3,
+    4
+  ],
+  "cpu_online": "0-4",
+  "smt_control": "notsupported",
+  "scaling_governors": [],
+  "scaling_drivers": [],
+  "boost": null,
+  "intel_no_turbo": null,
+  "amd_pstate_status": null,
+  "clocksource": "tsc",
+  "transparent_hugepage": "always [madvise] never",
+  "transparent_hugepage_defrag": "always defer defer+madvise [madvise] never",
+  "buddyinfo": "Node 0, zone      DMA      0      0      0      0      0      0      0      0      1      1      3 \nNode 0, zone    DMA32      5      6      2      3      5      4      5      5      3      2    739 \nNode 0, zone   Normal    468    691     24   2456   2244   1678   1546    523    107     62   1694",
+  "memory_compaction_host_counters": {
+    "compact_migrate_scanned": 0,
+    "compact_free_scanned": 0,
+    "compact_isolated": 0,
+    "compact_stall": 0,
+    "compact_fail": 0,
+    "compact_success": 0,
+    "compact_daemon_wake": 0,
+    "compact_daemon_migrate_scanned": 0,
+    "compact_daemon_free_scanned": 0,
+    "thp_fault_alloc": 870416,
+    "thp_fault_fallback": 4284514,
+    "thp_fault_fallback_charge": 0
+  },
+  "memory_available": "MemAvailable:   21432624 kB",
+  "proc_stat_cpu": "cpu  3242441 0 552549 31405873 6941 0 5405 1536159 0 0",
+  "cpu_pressure": null,
+  "memory_pressure": null,
+  "io_pressure": null
+}
