@@ -1,0 +1,199 @@
+{
+  "baseline_commit": "e00d516bfb229fe9a8be652301994029b86da916",
+  "defects": [
+    "PC-relative executable references to DSO functions and data silently resolved to zero without creating loader fixups.",
+    "Address-taking references lacked canonical function pointers and data-copy storage; direct branches likewise lacked callable import addresses."
+  ],
+  "fix": "Record demands for executable imports in the six direct PC-relative relocation forms. Address-taking fields request canonical PLT entries/data copies; branches request callable PLT entries. Retain shared-output binding checks, skip harmless local fixed-image fields using a cached r_info boundary, and cache exact per-file import classification.",
+  "scope": "RV32/RV64 ELF import scan; no linker-script support changes.",
+  "validation": {
+    "targeted_tests_passed": 57,
+    "release_regression_matrix_cases": 16,
+    "qemu_rv64_process_checks": 20,
+    "old_failing_runtime_images": 10,
+    "corrected_runtime_images": 10,
+    "focused_valid_link_latency_gates_passed": 12,
+    "standard_seven_workload_instruction_gate": "passed",
+    "root_all_target_clippy": "passed",
+    "format_size_imports_whitespace": "passed",
+    "source_lines_in_changed_crate": 329
+  },
+  "performance": {
+    "margin_percent": 1,
+    "initial_pairs_per_cell": 2000,
+    "confirmation_pairs": 4000,
+    "initial_suite_alpha": 0.025,
+    "confirmation_suite_alpha": 0.025,
+    "scope": "Warm inputs, fresh output links, one worker, cache disabled, no fork; native host latency, QEMU runtime validation; not a universal no-overhead claim.",
+    "initial_noninferiority": {
+      "cleared": [
+        "riscv32-static-tiny",
+        "riscv32-static-dense",
+        "riscv32-pie-dense",
+        "riscv32-shared-dense",
+        "riscv32-dynamic-branches",
+        "riscv32-dynamic-highs",
+        "riscv64-static-dense",
+        "riscv64-pie-dense",
+        "riscv64-shared-dense",
+        "riscv64-dynamic-branches",
+        "riscv64-dynamic-highs"
+      ],
+      "inconclusive": [
+        "riscv64-static-tiny"
+      ]
+    },
+    "confirmation_noninferiority": {
+      "cleared": [
+        "riscv64-static-tiny"
+      ],
+      "inconclusive": []
+    },
+    "rows": [
+      {
+        "name": "riscv32-static-tiny",
+        "stage": "initial",
+        "pairs": 2000,
+        "latency_change_percent": 0.8519403062261954,
+        "latency_95ci_change_percent": [
+          0.7261367341501845,
+          0.9779010027513468
+        ],
+        "instruction_change_percent": -0.026483276054134475
+      },
+      {
+        "name": "riscv32-static-dense",
+        "stage": "initial",
+        "pairs": 2000,
+        "latency_change_percent": -0.04408779908767757,
+        "latency_95ci_change_percent": [
+          -0.12501169027975267,
+          0.036901660834631755
+        ],
+        "instruction_change_percent": -0.0007480935245163245
+      },
+      {
+        "name": "riscv32-pie-dense",
+        "stage": "initial",
+        "pairs": 2000,
+        "latency_change_percent": 0.194703434877308,
+        "latency_95ci_change_percent": [
+          0.12674055302956955,
+          0.26271244779136893
+        ],
+        "instruction_change_percent": 0.19861586257525765
+      },
+      {
+        "name": "riscv32-shared-dense",
+        "stage": "initial",
+        "pairs": 2000,
+        "latency_change_percent": 0.27448009973418674,
+        "latency_95ci_change_percent": [
+          0.2062786279665163,
+          0.3427279901575764
+        ],
+        "instruction_change_percent": 0.19786552631635423
+      },
+      {
+        "name": "riscv32-dynamic-branches",
+        "stage": "initial",
+        "pairs": 2000,
+        "latency_change_percent": 0.11218726233241938,
+        "latency_95ci_change_percent": [
+          0.04898797093941809,
+          0.175426475672813
+        ],
+        "instruction_change_percent": 0.7420275393056563
+      },
+      {
+        "name": "riscv32-dynamic-highs",
+        "stage": "initial",
+        "pairs": 2000,
+        "latency_change_percent": 0.3728685549299726,
+        "latency_95ci_change_percent": [
+          0.27620955983373996,
+          0.469620722288866
+        ],
+        "instruction_change_percent": 0.5187217078468809
+      },
+      {
+        "name": "riscv64-static-tiny",
+        "stage": "confirmation",
+        "pairs": 4000,
+        "latency_change_percent": 0.8572489869117739,
+        "latency_95ci_change_percent": [
+          0.7639170651728477,
+          0.9506673567351687
+        ],
+        "instruction_change_percent": -0.026387480606426816
+      },
+      {
+        "name": "riscv64-static-dense",
+        "stage": "initial",
+        "pairs": 2000,
+        "latency_change_percent": 0.1754088546851662,
+        "latency_95ci_change_percent": [
+          0.10099644533039243,
+          0.24987658023920556
+        ],
+        "instruction_change_percent": -0.0008453423492205125
+      },
+      {
+        "name": "riscv64-pie-dense",
+        "stage": "initial",
+        "pairs": 2000,
+        "latency_change_percent": 0.35045459060174533,
+        "latency_95ci_change_percent": [
+          0.27942157305045345,
+          0.42153792445425164
+        ],
+        "instruction_change_percent": 0.43280580600690843
+      },
+      {
+        "name": "riscv64-shared-dense",
+        "stage": "initial",
+        "pairs": 2000,
+        "latency_change_percent": 0.414153816014351,
+        "latency_95ci_change_percent": [
+          0.3414592058644583,
+          0.4869010913973959
+        ],
+        "instruction_change_percent": 0.43195785800178577
+      },
+      {
+        "name": "riscv64-dynamic-branches",
+        "stage": "initial",
+        "pairs": 2000,
+        "latency_change_percent": -0.04957504376248423,
+        "latency_95ci_change_percent": [
+          -0.11380223521521016,
+          0.014693446009883537
+        ],
+        "instruction_change_percent": 0.7911196862324887
+      },
+      {
+        "name": "riscv64-dynamic-highs",
+        "stage": "initial",
+        "pairs": 2000,
+        "latency_change_percent": -0.06723314070375963,
+        "latency_95ci_change_percent": [
+          -0.16189769860006642,
+          0.027521176295675076
+        ],
+        "instruction_change_percent": 0.5674875892746511
+      }
+    ]
+  },
+  "binary_sha256": {
+    "base": {
+      "bald": "2b133a14d81db0b1566225956b3a9e7b253671ae95d56161e955175cfe9bd44e",
+      "bald-dynamic": "a0cc6abe1bdc477422451725a6eb130d7f8442b6b88640dfb634b44f637d3a19"
+    },
+    "cand": {
+      "bald": "e3b8b12cd31c39b295bd7b6aa15ac50ce8ded60e637eaf5c50e6378713446381",
+      "bald-dynamic": "c4e111de6738c58774f63dec2133a5f273711ca8dd1512bd174b61f85af574c5"
+    }
+  },
+  "reference_scope": "GNU agrees on the non-PIE register-address and JAL cases. GNU refuses the tested relative-word imports and PIE direct imports; LLD accepts them. Candidate metadata and independent QEMU checks establish correctness for the supported cases. No consensus claim for the split cases.",
+  "rejected_trials": "Earlier variants did not clear the performance requirement. Their fixed-count data are retained and not pooled with final results. The remainder of their timing runs overlapped rebuilds after a clean early cell failed qualification, and is excluded from the final verdict."
+}

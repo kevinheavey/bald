@@ -1,0 +1,20 @@
+{
+  "baseline_commit": "e00d516bfb229fe9a8be652301994029b86da916",
+  "baseline_provenance": "Saved release pair from the previous verified binding fix. Hashes equal its build-receipts.json candidate pair; HEAD scanner source equals its tested-source hash.",
+  "build_recipe": "CARGO_TARGET_DIR=/tmp/bald-audit-target RUSTFLAGS=-Clink-arg=-Wl,-z,pack-relative-relocs cargo build --offline --release --locked -p bald",
+  "compiler": "rustc 1.99.0 (b940084d7 2026-09-28)\nbinary: rustc\ncommit-hash: b940084d7eb6a299eb4bfeb8e34901bc051e7ac4\ncommit-date: 2026-09-28\nhost: x86_64-unknown-linux-gnu\nrelease: 1.99.0\nLLVM version: 23.1.1\n",
+  "binary_sha256": {
+    "base": {
+      "bald": "2b133a14d81db0b1566225956b3a9e7b253671ae95d56161e955175cfe9bd44e",
+      "bald-dynamic": "a0cc6abe1bdc477422451725a6eb130d7f8442b6b88640dfb634b44f637d3a19"
+    },
+    "cand": {
+      "bald": "e3b8b12cd31c39b295bd7b6aa15ac50ce8ded60e637eaf5c50e6378713446381",
+      "bald-dynamic": "c4e111de6738c58774f63dec2133a5f273711ca8dd1512bd174b61f85af574c5"
+    }
+  },
+  "candidate_source_sha256": "8eceeac10957230b945a0c882eb29e1558b7b0c82c927dd215806e04e92d9de0",
+  "cargo_lock_sha256": "b9352501caee5b14c172296915d7eb6d04da6c2022f8935ba9fa598ddd764b12",
+  "changed_source": "crates/bald-reloc-scan-riscv64/src/lib.rs",
+  "candidate_build_log": "candidate-build-3.log.gz"
+}
