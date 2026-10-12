@@ -1,8 +1,8 @@
 {
   "baseline_commit": "5b224f61324733c13534d34b873c6484cc19d9ad",
   "baseline_provenance": "Immutable cand release pair from the published s390x fix; hashes match its build receipts.",
-  "publication_parent": "138390517908a3c4c7955d0fde4f2b266136189f",
-  "publication_equivalence": "5b224f613..138390517 changes only experiment evidence; all shipping Rust, Cargo manifests/lock and build scripts are unchanged.",
+  "publication_parent": "0b40a4e99",
+  "publication_equivalence": "5b224f613..0b40a4e99 changes only experiment evidence and benchmark shell helpers; all shipping Rust, Cargo manifests/lock and build scripts are unchanged. A normal merge preserves concurrent history; tested source hashes match the published patch.",
   "build_recipe": "CARGO_TARGET_DIR=/tmp/bald-audit-target RUSTFLAGS=-Clink-arg=-Wl,-z,pack-relative-relocs cargo build --offline --release --locked -p bald",
   "compiler": "rustc 1.99.0 (b940084d7 2026-09-28)\nbinary: rustc\ncommit-hash: b940084d7eb6a299eb4bfeb8e34901bc051e7ac4\ncommit-date: 2026-09-28\nhost: x86_64-unknown-linux-gnu\nrelease: 1.99.0\nLLVM version: 23.1.1\n",
   "binary_sha256": {
