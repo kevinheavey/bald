@@ -1,0 +1,69 @@
+{
+  "base_revision": "95cd1498fc5ec2d32c7002237ecdc61ab57d0d82",
+  "source_dirty": true,
+  "source_sha256": {
+    "README.md": "bae44c48a2ca160d225668b0dea2817fca934d83fe89ecb150c5ea8a5a771d6d",
+    "crates/bald-dynamic-library/src/library.rs": "528bcbef36ec2e636a0022b16c74f9764fafbfac963fa3314f2c7cd392322ce0",
+    "crates/bald-native-process/src/lib.rs": "69235a49553c80435a8b7a79fb9ba0d830e25ce621d4f9faa83f5c4efeffed87",
+    "crates/bald-native-process/src/loader_host.rs": "776dfcec420c1900d7443274f9f4f5d8cb3a64bf92c047b0754cf7f105177e60",
+    "crates/bald-subprocess/src/lib.rs": "fd3296f0680f3ab1c5cc8f9277825819f9e1ccefeb14c105ed8884b65b878cc0",
+    "crates/bald/Cargo.toml": "a9334be2c9347e7d29176ff4e536f809bd4e16f4212690a7d0a995c218e4c739",
+    "crates/bald/src/main.rs": "5fb56c3512e6f8135b49123277bf2dace43e4fab96dc5b5f3b9c83a26a5693ab",
+    "crates/bald/src/dynamic.rs": "4cebcf850e71ddf4fa8f7a50bb0ba4338a69ec42c5beadd5c6d8d95af2b132ee",
+    "scripts/build-release.sh": "55fab4a869643ca62d86dcc53e2eab997bee7d7a96247f451cca15d944140b4a",
+    "scripts/release-rustc.sh": "175e7b7fdf52aa9bc4039e57905165fe58d3f3a2b7d2cc14ca9ea9a794530cb1",
+    "scripts/check-linux-release-runtime.py": "f27f84b6480cb1299eecf08163e85ec4cabfdf0820cdd6245a853f8806b24bff"
+  },
+  "source_patch_sha256": "084bcbfb41c3888de787b85d1ec4a2581e3d012c8c4ec67ae594745beb6e3080",
+  "artifacts": {
+    "bald": {
+      "path": "/workspace/bald/target/release/bald",
+      "sha256": "ce1b67cccc037cd9987cfb142a6c4b9b8325039e6381cd31a5d2d72bfe00eb05"
+    },
+    "bald-dynamic": {
+      "path": "/workspace/bald/target/release/bald-dynamic",
+      "sha256": "f1f6fe7979200be5c39c99186a5d447e2f2600b37fa055aa5bd4e7b3d96644a0"
+    },
+    "baseline": {
+      "path": "/workspace/bench-cloud/host-tuning/bald-before",
+      "sha256": "3451294dacf00c381ed74fbbde1598b25a9b3aaf24a92751a5e17ddbf7450cd5"
+    },
+    "wild": {
+      "path": "/workspace/reference/wild/target/release/wild",
+      "sha256": "63c03aadf2229078b257b1cb5d4f1d914664f547d675582fd2432f32e8b26a0c"
+    },
+    "mold": {
+      "path": "/workspace/reference/mold/target/release/mold",
+      "sha256": "f975a45353c9ddad3f98aa9bd2ad15385f00ad5021fe22e97aefdaf7ec967b7b"
+    }
+  },
+  "toolchain": "rustc 1.99.0 (b940084d7 2026-09-28)\nbinary: rustc\ncommit-hash: b940084d7eb6a299eb4bfeb8e34901bc051e7ac4\ncommit-date: 2026-09-28\nhost: x86_64-unknown-linux-gnu\nrelease: 1.99.0\nLLVM version: 23.1.1\n",
+  "build_command": "scripts/build-release.sh -p bald --bin bald -j4",
+  "build_flags": "-Clink-arg=-Wl,-z,pack-relative-relocs; root bald executable additionally -C target-feature=+crt-static; no PGO",
+  "references": {
+    "wild": "6a9928141efe12ecc2a647e44c36913d5903e777",
+    "mold": "9fcf4a97d957a44e41f9881dd182dc1c59904ea9"
+  },
+  "shared_helpers": {
+    "bench_exec.py": "3ea1a58073a73fe1e4a0edb126bb1435d894bf1a2ddeaf4af914e95016ba1bc0",
+    "bench_env.py": "c0af14769a982ef46f49ad5000293eb66be667e73c35e13b828b3dcd76cecd37",
+    "bench_host.py": "3e202275c9db7fd07aa4a17eb2453dbb26b36032df772c0e68f8350845d4740c",
+    "bench_stats.py": "b19e481f63f6eb294d3d266ef6bdcb8bb296560ca99d565f5974c5d507b812c5",
+    "bench_manifest.py": "a3fb1b2b0027585235cb685bb6893a9715f2ee15e60c8b82d018e24ac53f1650"
+  },
+  "evidence_sha256": {
+    "run.py": "876638b4f1c7039343333f739124aa19cce3ecebb719e309701c93cc03c71d49",
+    "hybrid-aa.json.gz": "83f1a7c4aa5680a4784889e131fa837e0db7e48f419edb4608c0bbf9e869421d",
+    "validate-shipping.log": "8b0deb7b5b730e0794dfd63ddf992d11d22752bb4d8ac2ec2981116223f52a4c",
+    "static-pie-lto-backtrace.log": "883ecd342ae3628c860040bebe7c3e713327b90f8ac441217380b84e0c3d16cb",
+    "shipping-inference.json": "e8253620c66039b21ab7187fd2874b917a63f4ec5456e17d5cf9365fa8a70704",
+    "shipping-idle.json.gz": "f1afc495d033942ce5be336f76ed9265d86b6fd0e3bad594bcc9253640085320",
+    "blocked.py": "b1f55b1648239410a97ec04cb3dc76acab0720551d4128e7dc060e5e098fb50f",
+    "compare.py": "14a96744b9509726cd4fb9c62a165cf409d2538ab51203f287c1c43cf21284d0",
+    "source.patch": "084bcbfb41c3888de787b85d1ec4a2581e3d012c8c4ec67ae594745beb6e3080",
+    "shipping-blocked.json.gz": "eec9c5aaa0a58fcb46befe01ff5676facd93bfab0c27e048cb1f287d111ee8a2",
+    "validate.py": "d04a092c2daf0894f6f3b07947c77e65399b519ac857c8c7f2bca5d917559692",
+    "shipping-runtime-check.log": "e4193314eea41d5b15fc00f9eddf256278057fe38959089bce26d13df190a079",
+    "hybrid-blocked.json.gz": "4a7ecbf7648ada478497b52fb8bdcf5df6828144abb7f3a2cedb7838dd6a95af"
+  }
+}

@@ -1,0 +1,114 @@
+{
+  "source_commit": "a58f8655a32d0ff2d8ab567302e0c3ac359b53f3",
+  "baseline_source_commit": "b4d5c46d135f6ebc3dfc426e9e58d8e1729c89d0",
+  "binaries": [
+    {
+      "replica": "copy00",
+      "arm": "before",
+      "path": "/tmp/bald-cpu-replicas-20261011/copy00/before/bald",
+      "source": "/tmp/bald-cpu-cloud-20261011/before/bald",
+      "sha256": "699098d0b6ec2af3c813f3bce36154fb037bee536a3865209b4da51833d2b7a5",
+      "bytes": 235620608,
+      "preparation": "independent ordinary copied executable in common tmpfs"
+    },
+    {
+      "replica": "copy00",
+      "arm": "before",
+      "path": "/tmp/bald-cpu-replicas-20261011/copy00/before/bald-dynamic",
+      "source": "/tmp/bald-cpu-cloud-20261011/before/bald-dynamic",
+      "sha256": "32db8e451a72cf6df894c9b7e92f51551390e67c8fb2d110d893520eb3e72210",
+      "bytes": 234435368,
+      "preparation": "independent ordinary copied executable in common tmpfs"
+    },
+    {
+      "replica": "copy00",
+      "arm": "after1",
+      "path": "/tmp/bald-cpu-replicas-20261011/copy00/after1/bald",
+      "source": "/tmp/bald-cpu-cloud-20261011/after1/bald",
+      "sha256": "60255090db19dbb2e25fb534c66cbb2167a9df13f370d23770f659b784f9d574",
+      "bytes": 235625800,
+      "preparation": "independent ordinary copied executable in common tmpfs"
+    },
+    {
+      "replica": "copy00",
+      "arm": "after1",
+      "path": "/tmp/bald-cpu-replicas-20261011/copy00/after1/bald-dynamic",
+      "source": "/tmp/bald-cpu-cloud-20261011/after1/bald-dynamic",
+      "sha256": "fd25b0a174530f13e2863a68b9c13e1ff085ac83b0b67a5b1f2a75ced63f26fb",
+      "bytes": 234440720,
+      "preparation": "independent ordinary copied executable in common tmpfs"
+    },
+    {
+      "replica": "copy00",
+      "arm": "wild00",
+      "path": "/tmp/bald-cpu-replicas-20261011/copy00/wild00/wild",
+      "source": "/tmp/bald-cpu-cloud-20261011/wild00/wild",
+      "sha256": "63c03aadf2229078b257b1cb5d4f1d914664f547d675582fd2432f32e8b26a0c",
+      "bytes": 11407816,
+      "preparation": "independent ordinary copied executable in common tmpfs"
+    },
+    {
+      "replica": "copy00",
+      "arm": "mold00",
+      "path": "/tmp/bald-cpu-replicas-20261011/copy00/mold00/mold",
+      "source": "/tmp/bald-cpu-cloud-20261011/mold00/mold",
+      "sha256": "f975a45353c9ddad3f98aa9bd2ad15385f00ad5021fe22e97aefdaf7ec967b7b",
+      "bytes": 29951576,
+      "preparation": "independent ordinary copied executable in common tmpfs"
+    },
+    {
+      "replica": "copy01",
+      "arm": "before",
+      "path": "/tmp/bald-cpu-replicas-20261011/copy01/before/bald",
+      "source": "/tmp/bald-cpu-cloud-20261011/before/bald",
+      "sha256": "699098d0b6ec2af3c813f3bce36154fb037bee536a3865209b4da51833d2b7a5",
+      "bytes": 235620608,
+      "preparation": "independent ordinary copied executable in common tmpfs"
+    },
+    {
+      "replica": "copy01",
+      "arm": "before",
+      "path": "/tmp/bald-cpu-replicas-20261011/copy01/before/bald-dynamic",
+      "source": "/tmp/bald-cpu-cloud-20261011/before/bald-dynamic",
+      "sha256": "32db8e451a72cf6df894c9b7e92f51551390e67c8fb2d110d893520eb3e72210",
+      "bytes": 234435368,
+      "preparation": "independent ordinary copied executable in common tmpfs"
+    },
+    {
+      "replica": "copy01",
+      "arm": "after1",
+      "path": "/tmp/bald-cpu-replicas-20261011/copy01/after1/bald",
+      "source": "/tmp/bald-cpu-cloud-20261011/after1/bald",
+      "sha256": "60255090db19dbb2e25fb534c66cbb2167a9df13f370d23770f659b784f9d574",
+      "bytes": 235625800,
+      "preparation": "independent ordinary copied executable in common tmpfs"
+    },
+    {
+      "replica": "copy01",
+      "arm": "after1",
+      "path": "/tmp/bald-cpu-replicas-20261011/copy01/after1/bald-dynamic",
+      "source": "/tmp/bald-cpu-cloud-20261011/after1/bald-dynamic",
+      "sha256": "fd25b0a174530f13e2863a68b9c13e1ff085ac83b0b67a5b1f2a75ced63f26fb",
+      "bytes": 234440720,
+      "preparation": "independent ordinary copied executable in common tmpfs"
+    },
+    {
+      "replica": "copy01",
+      "arm": "wild00",
+      "path": "/tmp/bald-cpu-replicas-20261011/copy01/wild00/wild",
+      "source": "/tmp/bald-cpu-cloud-20261011/wild00/wild",
+      "sha256": "63c03aadf2229078b257b1cb5d4f1d914664f547d675582fd2432f32e8b26a0c",
+      "bytes": 11407816,
+      "preparation": "independent ordinary copied executable in common tmpfs"
+    },
+    {
+      "replica": "copy01",
+      "arm": "mold00",
+      "path": "/tmp/bald-cpu-replicas-20261011/copy01/mold00/mold",
+      "source": "/tmp/bald-cpu-cloud-20261011/mold00/mold",
+      "sha256": "f975a45353c9ddad3f98aa9bd2ad15385f00ad5021fe22e97aefdaf7ec967b7b",
+      "bytes": 29951576,
+      "preparation": "independent ordinary copied executable in common tmpfs"
+    }
+  ]
+}

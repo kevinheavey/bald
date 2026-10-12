@@ -1,0 +1,29 @@
+{
+  "cross-calibration-fixed": {
+    "status": "completed",
+    "verified_links": 8192,
+    "maximum_throttling_delta": 0
+  },
+  "cross-small": {
+    "status": "completed",
+    "verified_links": 16384,
+    "maximum_throttling_delta": 0
+  },
+  "cross-corpus": {
+    "status": "completed",
+    "verified_links": 8192,
+    "maximum_throttling_delta": 0
+  },
+  "release-regression-repeat": {
+    "status": "completed",
+    "verified_links": 1024,
+    "maximum_throttling_delta": 0
+  },
+  "artifact-matrix": {
+    "status": "completed",
+    "verified_links": 32000,
+    "maximum_throttling_delta": 0
+  },
+  "source_commit": "9c3014b2d7bee46d91ba77b5b136e4d385e11cc8",
+  "source_tree_clean": true
+}

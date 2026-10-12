@@ -1,0 +1,6 @@
+{"progress": "ripgrep-debug", "blocks": 8}
+{"progress": "ripgrep-debug", "blocks": 16}
+{"case": "ripgrep-debug", "threads": 4, "rival": "before", "ratio": [0.98498228774796, 0.9631098726149427, 1.0073514297419035], "verdict": "inconclusive"}
+{"progress": "chain-9-relative", "blocks": 8}
+{"progress": "chain-9-relative", "blocks": 16}
+{"case": "chain-9-relative", "threads": 4, "rival": "before", "ratio": [0.9219937314447196, 0.8840204807431352, 0.9615981296143279], "verdict": "loss"}

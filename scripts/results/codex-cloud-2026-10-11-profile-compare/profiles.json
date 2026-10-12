@@ -1,0 +1,1887 @@
+{
+  "profile_baseline_revision": "3c708a3368300ae9298029b5d794bff84028ea32",
+  "event": "cpu-clock:u",
+  "frequency_hz": 997,
+  "call_graph": "DWARF 4096 bytes",
+  "affinity": "first four permitted CPUs, both arms",
+  "cache": "BALD_CACHE=0; fresh outputs; warm input page cache",
+  "checks": "24 outputs verified per profile, 288 total",
+  "scope": "sampling profiles, not wall-time benchmark claims; comm-filtered bald/wild excludes separately named drain threads and output-verification processes",
+  "profiles": [
+    {
+      "arm": "bald",
+      "case": "ripgrep-debug",
+      "threads": 1,
+      "sampled_user_cpu_ns_approx": 3756268705,
+      "verified_links": 24,
+      "top_functions": [
+        {
+          "percent": "19.20%",
+          "samples": 719,
+          "symbol": "bald_output_apply::apply_section (.llvm.6211640142559819848)"
+        },
+        {
+          "percent": "8.09%",
+          "samples": 303,
+          "symbol": "__memcmp_evex_movbe"
+        },
+        {
+          "percent": "7.34%",
+          "samples": 275,
+          "symbol": "bald_layout_bin_merge_scan::scan_merge_section_obj::<32, 33>"
+        },
+        {
+          "percent": "5.85%",
+          "samples": 219,
+          "symbol": "__memmove_avx512_unaligned_erms"
+        },
+        {
+          "percent": "4.22%",
+          "samples": 158,
+          "symbol": "bald_layout_bin_merge_core::dedup_fragment_slice::<false>"
+        },
+        {
+          "percent": "3.23%",
+          "samples": 121,
+          "symbol": "bald_output_patch::digest_chunk_aes"
+        },
+        {
+          "percent": "2.56%",
+          "samples": 96,
+          "symbol": "bald_input_parse::object_parse_impl (.llvm.17798251816778520372)"
+        },
+        {
+          "percent": "2.51%",
+          "samples": 94,
+          "symbol": "rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::slice::IterProducer<&bald_input_types::ObjectFile>, rayon::iter::map::MapConsumer<rayon::iter::collect::consumer::CollectConsumer<core::result::Result<bald_gc_pre::precompute::FilePre, anyhow::Error>>, bald_gc_pre::precompute::{closure#2}>>"
+        },
+        {
+          "percent": "2.40%",
+          "samples": 90,
+          "symbol": "<std::sync::once::Once>::call_once::<<bald_parallel_write::SeededOnce<&bald_input_storage::LinkStorage, bald_merge_radix::PreparedOffsetMap>>::get_or_init<<bald_layout_merge_types::FragMap>::build_bucket::{closure#0}>::{closure#0}>::{closure#0}"
+        },
+        {
+          "percent": "2.35%",
+          "samples": 88,
+          "symbol": "<&bald_resolve_shards::resolve_mid::{closure#2} as core::ops::function::FnMut<(usize,)>>::call_mut"
+        },
+        {
+          "percent": "2.27%",
+          "samples": 85,
+          "symbol": "__strlen_evex"
+        },
+        {
+          "percent": "2.22%",
+          "samples": 83,
+          "symbol": "bald_input_scan::scan_member_impl (.llvm.10453483528962134220)"
+        },
+        {
+          "percent": "2.08%",
+          "samples": 78,
+          "symbol": "bald_layout_bin_merge_scan::bucket_by_shard::<32, 33>"
+        },
+        {
+          "percent": "1.74%",
+          "samples": 65,
+          "symbol": "bald_reloc_scan_loop::scan_sections::<bald_reloc_scan_x86_64::X86>"
+        },
+        {
+          "percent": "1.66%",
+          "samples": 62,
+          "symbol": "bald_gc_mark::drain_pre::go"
+        },
+        {
+          "percent": "1.63%",
+          "samples": 61,
+          "symbol": "rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::iter::enumerate::EnumerateProducer<rayon::slice::IterProducer<&bald_input_types::ObjectFile>>, rayon::iter::map::MapConsumer<rayon::iter::collect::consumer::CollectConsumer<core::result::Result<bald_layout_bin_classify::PreFile, anyhow::Error>>, bald_layout_bin_classify::classify_all::{closure#1}>>"
+        },
+        {
+          "percent": "1.07%",
+          "samples": 40,
+          "symbol": "bald_layout_assign_locals::build_file_symbols::{closure#1}"
+        },
+        {
+          "percent": "0.96%",
+          "samples": 36,
+          "symbol": "bald_reloc_scan::classify_gotpcrel"
+        },
+        {
+          "percent": "0.96%",
+          "samples": 36,
+          "symbol": "<bald_input_types::ObjectFile>::relas_for"
+        },
+        {
+          "percent": "0.93%",
+          "samples": 35,
+          "symbol": "rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::iter::len::MaxLenProducer<rayon::slice::IterProducer<bald_output_tail::write_tail::SymtabUnit>>, rayon::iter::map::MapConsumer<rayon::iter::try_reduce::TryReduceConsumer<rayon::iter::ParallelIterator::try_for_each::ok<core::result::Result<(), bald_elf_abi::Elf32RangeError>>, <() as core::default::Default>::default>, bald_output_tail::write_tail::{closure#3}>>"
+        },
+        {
+          "percent": "0.91%",
+          "samples": 34,
+          "symbol": "rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::vec::DrainProducer<(&[bald_layout_script_types::Frag], usize, &mut [u8])>, rayon::iter::map::MapConsumer<rayon::iter::collect::consumer::CollectConsumer<core::result::Result<bald_output_apply_eh::WrittenRun, anyhow::Error>>, bald_output_apply_eh::write_eh_frame::{closure#3}>>"
+        },
+        {
+          "percent": "0.85%",
+          "samples": 32,
+          "symbol": "<bald_layout_assign_values::GlobalResolveContext>::resolve_general"
+        },
+        {
+          "percent": "0.85%",
+          "samples": 32,
+          "symbol": "<&bald_layout_bin_merge_dedup::dedup_frags<32, 33>::{closure#6} as core::ops::function::FnMut<(usize,)>>::call_mut"
+        }
+      ]
+    },
+    {
+      "arm": "bald",
+      "case": "ripgrep-debug",
+      "threads": 4,
+      "sampled_user_cpu_ns_approx": 4498495365,
+      "verified_links": 24,
+      "top_functions": [
+        {
+          "percent": "18.62%",
+          "samples": 835,
+          "symbol": "bald_output_apply::apply_section (.llvm.6211640142559819848)"
+        },
+        {
+          "percent": "8.07%",
+          "samples": 362,
+          "symbol": "__memcmp_evex_movbe"
+        },
+        {
+          "percent": "6.15%",
+          "samples": 276,
+          "symbol": "bald_layout_bin_merge_scan::scan_merge_section_obj::<32, 33>"
+        },
+        {
+          "percent": "5.35%",
+          "samples": 240,
+          "symbol": "__memmove_avx512_unaligned_erms"
+        },
+        {
+          "percent": "5.33%",
+          "samples": 239,
+          "symbol": "bald_layout_bin_merge_core::dedup_fragment_slice::<false>"
+        },
+        {
+          "percent": "2.97%",
+          "samples": 133,
+          "symbol": "bald_output_patch::digest_chunk_aes"
+        },
+        {
+          "percent": "2.76%",
+          "samples": 124,
+          "symbol": "rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::slice::IterProducer<&bald_input_types::ObjectFile>, rayon::iter::map::MapConsumer<rayon::iter::collect::consumer::CollectConsumer<core::result::Result<bald_gc_pre::precompute::FilePre, anyhow::Error>>, bald_gc_pre::precompute::{closure#2}>>"
+        },
+        {
+          "percent": "2.59%",
+          "samples": 116,
+          "symbol": "<&bald_resolve_shards::resolve_mid::{closure#2} as core::ops::function::FnMut<(usize,)>>::call_mut"
+        },
+        {
+          "percent": "2.27%",
+          "samples": 102,
+          "symbol": "bald_input_parse::object_parse_impl (.llvm.17798251816778520372)"
+        },
+        {
+          "percent": "2.19%",
+          "samples": 98,
+          "symbol": "<std::sync::once::Once>::call_once::<<bald_parallel_write::SeededOnce<&bald_input_storage::LinkStorage, bald_merge_radix::PreparedOffsetMap>>::get_or_init<<bald_layout_merge_types::FragMap>::build_bucket::{closure#0}>::{closure#0}>::{closure#0}"
+        },
+        {
+          "percent": "2.12%",
+          "samples": 95,
+          "symbol": "bald_input_scan::scan_member_impl (.llvm.10453483528962134220)"
+        },
+        {
+          "percent": "2.01%",
+          "samples": 90,
+          "symbol": "__strlen_evex"
+        },
+        {
+          "percent": "1.90%",
+          "samples": 85,
+          "symbol": "rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::iter::enumerate::EnumerateProducer<rayon::slice::IterProducer<&bald_input_types::ObjectFile>>, rayon::iter::map::MapConsumer<rayon::iter::collect::consumer::CollectConsumer<core::result::Result<bald_layout_bin_classify::PreFile, anyhow::Error>>, bald_layout_bin_classify::classify_all::{closure#1}>>"
+        },
+        {
+          "percent": "1.78%",
+          "samples": 80,
+          "symbol": "bald_gc_mark::drain_pre::go"
+        },
+        {
+          "percent": "1.65%",
+          "samples": 74,
+          "symbol": "bald_reloc_scan_loop::scan_sections::<bald_reloc_scan_x86_64::X86>"
+        },
+        {
+          "percent": "1.32%",
+          "samples": 59,
+          "symbol": "<&bald_layout_bin_merge_dedup::dedup_frags<32, 33>::{closure#6} as core::ops::function::FnMut<(usize,)>>::call_mut"
+        },
+        {
+          "percent": "1.20%",
+          "samples": 54,
+          "symbol": "bald_input_relocations::parse"
+        },
+        {
+          "percent": "1.18%",
+          "samples": 53,
+          "symbol": "rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::vec::DrainProducer<(&[bald_layout_script_types::Frag], usize, &mut [u8])>, rayon::iter::map::MapConsumer<rayon::iter::collect::consumer::CollectConsumer<core::result::Result<bald_output_apply_eh::WrittenRun, anyhow::Error>>, bald_output_apply_eh::write_eh_frame::{closure#3}>>"
+        },
+        {
+          "percent": "1.11%",
+          "samples": 50,
+          "symbol": "bald_layout_bin_merge_scan::bucket_by_shard::<32, 33>"
+        },
+        {
+          "percent": "1.03%",
+          "samples": 46,
+          "symbol": "bald_layout_assign_locals::build_file_symbols::{closure#1}"
+        },
+        {
+          "percent": "1.00%",
+          "samples": 45,
+          "symbol": "rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::iter::len::MaxLenProducer<rayon::slice::IterProducer<bald_output_tail::write_tail::SymtabUnit>>, rayon::iter::map::MapConsumer<rayon::iter::try_reduce::TryReduceConsumer<rayon::iter::ParallelIterator::try_for_each::ok<core::result::Result<(), bald_elf_abi::Elf32RangeError>>, <() as core::default::Default>::default>, bald_output_tail::write_tail::{closure#3}>>"
+        },
+        {
+          "percent": "0.98%",
+          "samples": 44,
+          "symbol": "<bald_input_types::ObjectFile>::relas_for"
+        },
+        {
+          "percent": "0.91%",
+          "samples": 41,
+          "symbol": "<&bald_resolve_lazy_table::build_table<bald_input_types::LoadedFile, true>::{closure#2} as core::ops::function::FnMut<(usize,)>>::call_mut"
+        },
+        {
+          "percent": "0.87%",
+          "samples": 39,
+          "symbol": "<bald_layout_assign_values::GlobalResolveContext>::resolve_general"
+        },
+        {
+          "percent": "0.82%",
+          "samples": 37,
+          "symbol": "bald_layout_bin_classify::pack_file"
+        }
+      ]
+    },
+    {
+      "arm": "bald",
+      "case": "ripgrep-release",
+      "threads": 1,
+      "sampled_user_cpu_ns_approx": 1822467353,
+      "verified_links": 24,
+      "top_functions": [
+        {
+          "percent": "17.67%",
+          "samples": 321,
+          "symbol": "bald_output_apply::apply_section (.llvm.6211640142559819848)"
+        },
+        {
+          "percent": "7.65%",
+          "samples": 139,
+          "symbol": "__memmove_avx512_unaligned_erms"
+        },
+        {
+          "percent": "7.32%",
+          "samples": 133,
+          "symbol": "bald_layout_bin_merge_scan::scan_merge_section_obj::<32, 33>"
+        },
+        {
+          "percent": "5.34%",
+          "samples": 97,
+          "symbol": "__memcmp_evex_movbe"
+        },
+        {
+          "percent": "3.91%",
+          "samples": 71,
+          "symbol": "bald_output_patch::digest_chunk_aes"
+        },
+        {
+          "percent": "3.47%",
+          "samples": 63,
+          "symbol": "bald_layout_bin_merge_core::rehash_dedup_entry"
+        },
+        {
+          "percent": "3.14%",
+          "samples": 57,
+          "symbol": "<std::sync::once::Once>::call_once::<<bald_parallel_write::SeededOnce<&bald_input_storage::LinkStorage, bald_merge_radix::PreparedOffsetMap>>::get_or_init<<bald_layout_merge_types::FragMap>::build_bucket::{closure#0}>::{closure#0}>::{closure#0}"
+        },
+        {
+          "percent": "2.97%",
+          "samples": 54,
+          "symbol": "rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::slice::IterProducer<&bald_input_types::ObjectFile>, rayon::iter::map::MapConsumer<rayon::iter::collect::consumer::CollectConsumer<core::result::Result<bald_gc_pre::precompute::FilePre, anyhow::Error>>, bald_gc_pre::precompute::{closure#2}>>"
+        },
+        {
+          "percent": "2.92%",
+          "samples": 53,
+          "symbol": "bald_layout_bin_merge_core::dedup_fragment_slice::<false>"
+        },
+        {
+          "percent": "2.42%",
+          "samples": 44,
+          "symbol": "bald_input_parse::object_parse_impl (.llvm.17798251816778520372)"
+        },
+        {
+          "percent": "1.98%",
+          "samples": 36,
+          "symbol": "bald_reloc_scan_loop::scan_sections::<bald_reloc_scan_x86_64::X86>"
+        },
+        {
+          "percent": "1.93%",
+          "samples": 35,
+          "symbol": "bald_input_scan::scan_member_impl (.llvm.10453483528962134220)"
+        },
+        {
+          "percent": "1.87%",
+          "samples": 34,
+          "symbol": "__strlen_evex"
+        },
+        {
+          "percent": "1.65%",
+          "samples": 30,
+          "symbol": "rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::iter::enumerate::EnumerateProducer<rayon::slice::IterProducer<&bald_input_types::ObjectFile>>, rayon::iter::map::MapConsumer<rayon::iter::collect::consumer::CollectConsumer<core::result::Result<bald_layout_bin_classify::PreFile, anyhow::Error>>, bald_layout_bin_classify::classify_all::{closure#1}>>"
+        },
+        {
+          "percent": "1.49%",
+          "samples": 27,
+          "symbol": "bald_layout_assign_locals::build_file_symbols::{closure#1}"
+        },
+        {
+          "percent": "1.38%",
+          "samples": 25,
+          "symbol": "bald_layout_bin_merge_scan::bucket_by_shard::<32, 33>"
+        },
+        {
+          "percent": "1.32%",
+          "samples": 24,
+          "symbol": "std::sys::backtrace::__rust_begin_short_backtrace::<bald_output_populate::start::{closure#0}::{closure#0}::{closure#0}, ()>"
+        },
+        {
+          "percent": "1.21%",
+          "samples": 22,
+          "symbol": "bald_gc_mark::drain_pre::go"
+        },
+        {
+          "percent": "0.94%",
+          "samples": 17,
+          "symbol": "rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::vec::DrainProducer<(&[bald_layout_script_types::Frag], usize, &mut [u8])>, rayon::iter::map::MapConsumer<rayon::iter::collect::consumer::CollectConsumer<core::result::Result<bald_output_apply_eh::WrittenRun, anyhow::Error>>, bald_output_apply_eh::write_eh_frame::{closure#3}>>"
+        },
+        {
+          "percent": "0.94%",
+          "samples": 17,
+          "symbol": "<&bald_layout_bin_merge_dedup::dedup_frags<32, 33>::{closure#6} as core::ops::function::FnMut<(usize,)>>::call_mut"
+        },
+        {
+          "percent": "0.88%",
+          "samples": 16,
+          "symbol": "<bald_input_types::ObjectFile>::relas_for"
+        },
+        {
+          "percent": "0.83%",
+          "samples": 15,
+          "symbol": "<&bald_resolve_shards::resolve_mid::{closure#2} as core::ops::function::FnMut<(usize,)>>::call_mut"
+        }
+      ]
+    },
+    {
+      "arm": "bald",
+      "case": "ripgrep-release",
+      "threads": 4,
+      "sampled_user_cpu_ns_approx": 2045135351,
+      "verified_links": 24,
+      "top_functions": [
+        {
+          "percent": "17.17%",
+          "samples": 350,
+          "symbol": "bald_output_apply::apply_section (.llvm.6211640142559819848)"
+        },
+        {
+          "percent": "6.42%",
+          "samples": 131,
+          "symbol": "__memcmp_evex_movbe"
+        },
+        {
+          "percent": "6.42%",
+          "samples": 131,
+          "symbol": "__memmove_avx512_unaligned_erms"
+        },
+        {
+          "percent": "6.23%",
+          "samples": 127,
+          "symbol": "bald_layout_bin_merge_scan::scan_merge_section_obj::<32, 33>"
+        },
+        {
+          "percent": "4.66%",
+          "samples": 95,
+          "symbol": "bald_layout_bin_merge_core::dedup_fragment_slice::<false>"
+        },
+        {
+          "percent": "3.48%",
+          "samples": 71,
+          "symbol": "rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::slice::IterProducer<&bald_input_types::ObjectFile>, rayon::iter::map::MapConsumer<rayon::iter::collect::consumer::CollectConsumer<core::result::Result<bald_gc_pre::precompute::FilePre, anyhow::Error>>, bald_gc_pre::precompute::{closure#2}>>"
+        },
+        {
+          "percent": "2.94%",
+          "samples": 60,
+          "symbol": "bald_layout_bin_merge_core::rehash_dedup_entry"
+        },
+        {
+          "percent": "2.89%",
+          "samples": 59,
+          "symbol": "bald_output_patch::digest_chunk_aes"
+        },
+        {
+          "percent": "2.80%",
+          "samples": 57,
+          "symbol": "bald_input_parse::object_parse_impl (.llvm.17798251816778520372)"
+        },
+        {
+          "percent": "2.55%",
+          "samples": 52,
+          "symbol": "<std::sync::once::Once>::call_once::<<bald_parallel_write::SeededOnce<&bald_input_storage::LinkStorage, bald_merge_radix::PreparedOffsetMap>>::get_or_init<<bald_layout_merge_types::FragMap>::build_bucket::{closure#0}>::{closure#0}>::{closure#0}"
+        },
+        {
+          "percent": "1.86%",
+          "samples": 38,
+          "symbol": "bald_reloc_scan_loop::scan_sections::<bald_reloc_scan_x86_64::X86>"
+        },
+        {
+          "percent": "1.81%",
+          "samples": 37,
+          "symbol": "bald_gc_mark::drain_pre::go"
+        },
+        {
+          "percent": "1.72%",
+          "samples": 35,
+          "symbol": "std::sys::backtrace::__rust_begin_short_backtrace::<bald_output_populate::start::{closure#0}::{closure#0}::{closure#0}, ()>"
+        },
+        {
+          "percent": "1.62%",
+          "samples": 33,
+          "symbol": "bald_input_scan::scan_member_impl (.llvm.10453483528962134220)"
+        },
+        {
+          "percent": "1.57%",
+          "samples": 32,
+          "symbol": "rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::iter::enumerate::EnumerateProducer<rayon::slice::IterProducer<&bald_input_types::ObjectFile>>, rayon::iter::map::MapConsumer<rayon::iter::collect::consumer::CollectConsumer<core::result::Result<bald_layout_bin_classify::PreFile, anyhow::Error>>, bald_layout_bin_classify::classify_all::{closure#1}>>"
+        },
+        {
+          "percent": "1.32%",
+          "samples": 27,
+          "symbol": "bald_layout_assign_locals::build_file_symbols::{closure#1}"
+        },
+        {
+          "percent": "1.18%",
+          "samples": 24,
+          "symbol": "__strlen_evex"
+        },
+        {
+          "percent": "1.03%",
+          "samples": 21,
+          "symbol": "<bald_input_types::ObjectFile>::relas_for"
+        },
+        {
+          "percent": "1.03%",
+          "samples": 21,
+          "symbol": "<&bald_resolve_shards::resolve_mid::{closure#2} as core::ops::function::FnMut<(usize,)>>::call_mut"
+        },
+        {
+          "percent": "0.93%",
+          "samples": 19,
+          "symbol": "bald_layout_bin_merge_scan::bucket_by_shard::<32, 33>"
+        },
+        {
+          "percent": "0.83%",
+          "samples": 17,
+          "symbol": "rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::vec::DrainProducer<(&[bald_layout_script_types::Frag], usize, &mut [u8])>, rayon::iter::map::MapConsumer<rayon::iter::collect::consumer::CollectConsumer<core::result::Result<bald_output_apply_eh::WrittenRun, anyhow::Error>>, bald_output_apply_eh::write_eh_frame::{closure#3}>>"
+        },
+        {
+          "percent": "0.83%",
+          "samples": 17,
+          "symbol": "bald_input_relocations::parse"
+        }
+      ]
+    },
+    {
+      "arm": "bald",
+      "case": "chain-2000",
+      "threads": 1,
+      "sampled_user_cpu_ns_approx": 232698088,
+      "verified_links": 24,
+      "top_functions": [
+        {
+          "percent": "7.76%",
+          "samples": 18,
+          "symbol": "intel_check_word.constprop.0"
+        },
+        {
+          "percent": "6.47%",
+          "samples": 15,
+          "symbol": "bald_input_parse::object_parse_impl (.llvm.17798251816778520372)"
+        },
+        {
+          "percent": "5.60%",
+          "samples": 13,
+          "symbol": "<&bald_resolve_shards::resolve_mid::{closure#2} as core::ops::function::FnMut<(usize,)>>::call_mut"
+        },
+        {
+          "percent": "4.74%",
+          "samples": 11,
+          "symbol": "__memmove_avx512_unaligned_erms"
+        },
+        {
+          "percent": "3.88%",
+          "samples": 9,
+          "symbol": "__syscall_cancel_arch_end"
+        },
+        {
+          "percent": "3.45%",
+          "samples": 8,
+          "symbol": "rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::iter::enumerate::EnumerateProducer<rayon::slice::IterProducer<&bald_input_types::ObjectFile>>, rayon::iter::map::MapConsumer<rayon::iter::collect::consumer::CollectConsumer<core::result::Result<bald_layout_bin_classify::PreFile, anyhow::Error>>, bald_layout_bin_classify::classify_all::{closure#1}>>"
+        },
+        {
+          "percent": "3.45%",
+          "samples": 8,
+          "symbol": "__internal_syscall_cancel"
+        },
+        {
+          "percent": "3.02%",
+          "samples": 7,
+          "symbol": "bald_eh_frame::collect"
+        },
+        {
+          "percent": "3.02%",
+          "samples": 7,
+          "symbol": "<core::ffi::c_str::CStr>::from_bytes_with_nul"
+        },
+        {
+          "percent": "2.16%",
+          "samples": 5,
+          "symbol": "bald_layout_bin_classify::pack_file"
+        },
+        {
+          "percent": "2.16%",
+          "samples": 5,
+          "symbol": "<bald_input_types::ObjectFile>::relas_for"
+        },
+        {
+          "percent": "1.72%",
+          "samples": 4,
+          "symbol": "rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::slice::IterProducer<&bald_input_types::ObjectFile>, rayon::iter::map::MapConsumer<rayon::iter::collect::consumer::CollectConsumer<((&[bald_resolve_types::Occ], &[u32; 17]), alloc::vec::Vec<bald_resolve_types::WrappedOccurrence>)>, bald_resolve_shards::resolve_phase1::{closure#1}>>"
+        },
+        {
+          "percent": "1.72%",
+          "samples": 4,
+          "symbol": "bald_output_content::copy::run_fresh::{closure#0}::{closure#0}"
+        },
+        {
+          "percent": "1.72%",
+          "samples": 4,
+          "symbol": "bald_input_parse::section_name_lengths"
+        },
+        {
+          "percent": "1.72%",
+          "samples": 4,
+          "symbol": "<bald_layout_assign_values::GlobalResolveContext>::resolve_general"
+        },
+        {
+          "percent": "1.72%",
+          "samples": 4,
+          "symbol": "<bald_response::Arguments>::load"
+        },
+        {
+          "percent": "1.72%",
+          "samples": 4,
+          "symbol": "<bald_response::Arguments>::text"
+        },
+        {
+          "percent": "1.29%",
+          "samples": 3,
+          "symbol": "rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::iter::enumerate::EnumerateProducer<rayon::slice::IterProducer<bald_resolve_types::Global>>, rayon::iter::map::MapConsumer<rayon::iter::collect::consumer::CollectConsumer<u8>, bald_reloc::build_global_flags::{closure#0}>>"
+        },
+        {
+          "percent": "1.29%",
+          "samples": 3,
+          "symbol": "bald_input_cache_state::note_input"
+        },
+        {
+          "percent": "1.29%",
+          "samples": 3,
+          "symbol": "bald_output_apply::apply_section (.llvm.6211640142559819848)"
+        },
+        {
+          "percent": "1.29%",
+          "samples": 3,
+          "symbol": "bald_input_relocations::parse"
+        },
+        {
+          "percent": "1.29%",
+          "samples": 3,
+          "symbol": "<bald_layout_bin_chunks::Chunks>::push"
+        },
+        {
+          "percent": "1.29%",
+          "samples": 3,
+          "symbol": "handle_intel.constprop.0"
+        },
+        {
+          "percent": "0.86%",
+          "samples": 2,
+          "symbol": "bald_layout_bin_merge_scan::bucket_by_shard::<16, 17>"
+        },
+        {
+          "percent": "0.86%",
+          "samples": 2,
+          "symbol": "bald_reloc_scan_loop::scan_sections::<bald_reloc_scan_x86_64::X86>"
+        },
+        {
+          "percent": "0.86%",
+          "samples": 2,
+          "symbol": "<std::thread::local::LocalKey<bald_arena_core::AlignArena>>::with::<<bald_input_storage::LinkStorage>::with_arena<&mut bald_input_types::ObjectFile, bald_input_parse::object_parse_impl::{closure#3}>::{closure#0}, &mut bald_input_types::ObjectFile>"
+        },
+        {
+          "percent": "0.86%",
+          "samples": 2,
+          "symbol": "rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::iter::zip::ZipProducer<rayon::slice::chunks::ChunksProducer<core::option::Option<bald_layout_assign_values::GlobalOut>>, rayon::slice::IterProducer<(usize, usize)>>, rayon::iter::for_each::ForEachConsumer<bald_layout_assign_symbols::compact_global_records<bald_layout_assign_values::GlobalOut, bald_layout_assign::assign_addresses::{closure#11}::{closure#1}, bald_layout_assign::assign_addresses::{closure#11}::{closure#0}>::{closure#2}>>"
+        },
+        {
+          "percent": "0.86%",
+          "samples": 2,
+          "symbol": "rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::iter::enumerate::EnumerateProducer<rayon::iter::len::MinLenProducer<rayon::slice::IterProducer<&bald_input_types::ObjectFile>>>, rayon::iter::map::MapConsumer<rayon::iter::collect::consumer::CollectConsumer<bald_layout_assign_locals::FileSymbols>, bald_layout_assign_locals::build_file_symbols::{closure#1}>>"
+        },
+        {
+          "percent": "0.86%",
+          "samples": 2,
+          "symbol": "rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::iter::enumerate::EnumerateProducer<rayon::slice::IterProducer<&mut [bald_layout_placement::Placement]>>, rayon::iter::map::MapConsumer<rayon::iter::collect::consumer::CollectConsumer<bald_output_code_fill::FileFill>, bald_output_code_fill::write_code_fill::{closure#3}>>"
+        },
+        {
+          "percent": "0.86%",
+          "samples": 2,
+          "symbol": "rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::iter::enumerate::EnumerateProducer<rayon::slice::chunks::ChunksMutProducer<bald_resolve_types::Global>>, rayon::iter::for_each::ForEachConsumer<bald_layout_assign_symbols::collect_global_records<bald_layout_assign_values::GlobalOut, bald_layout_assign::assign_addresses::{closure#5}, bald_layout_assign::assign_addresses::{closure#6}>::{closure#0}>>"
+        },
+        {
+          "percent": "0.86%",
+          "samples": 2,
+          "symbol": "bald_layout_bin_core::parallel::bin::{closure#7}"
+        },
+        {
+          "percent": "0.86%",
+          "samples": 2,
+          "symbol": "bald_layout_bin_merge_dedup::collect_merge_inputs (.llvm.5380005843239714292)"
+        },
+        {
+          "percent": "0.86%",
+          "samples": 2,
+          "symbol": "bald_elf_prepare::prepare_link_expanded"
+        },
+        {
+          "percent": "0.86%",
+          "samples": 2,
+          "symbol": "bald_layout_assign_symbols::section_sym_value"
+        },
+        {
+          "percent": "0.86%",
+          "samples": 2,
+          "symbol": "bald_eh_frame::parse_records"
+        },
+        {
+          "percent": "0.86%",
+          "samples": 2,
+          "symbol": "bald_input::expand_path"
+        },
+        {
+          "percent": "0.86%",
+          "samples": 2,
+          "symbol": "<bald_input_prefetch::linux::Shared>::run"
+        },
+        {
+          "percent": "0.86%",
+          "samples": 2,
+          "symbol": "<bald_layout_bin_classify::ChunkLookup>::find"
+        },
+        {
+          "percent": "0.86%",
+          "samples": 2,
+          "symbol": "<bald_output_content::copy::JobWriter>::run"
+        },
+        {
+          "percent": "0.86%",
+          "samples": 2,
+          "symbol": "bald_layout_dyn_inputs::inputs::collect"
+        },
+        {
+          "percent": "0.86%",
+          "samples": 2,
+          "symbol": "<bald_bumpalloc::Bump as core::alloc::global::GlobalAlloc>::alloc (.llvm.13933683652911316514)"
+        },
+        {
+          "percent": "0.86%",
+          "samples": 2,
+          "symbol": "<core::str::lossy::Utf8Chunks as core::iter::traits::iterator::Iterator>::next"
+        },
+        {
+          "percent": "0.86%",
+          "samples": 2,
+          "symbol": "__strlen_evex"
+        },
+        {
+          "percent": "0.86%",
+          "samples": 2,
+          "symbol": "__syscall_cancel"
+        },
+        {
+          "percent": "0.86%",
+          "samples": 2,
+          "symbol": "update_active.constprop.0"
+        }
+      ]
+    },
+    {
+      "arm": "bald",
+      "case": "chain-2000",
+      "threads": 4,
+      "sampled_user_cpu_ns_approx": 325977925,
+      "verified_links": 24,
+      "top_functions": [
+        {
+          "percent": "7.38%",
+          "samples": 24,
+          "symbol": "<&bald_resolve_shards::resolve_mid::{closure#2} as core::ops::function::FnMut<(usize,)>>::call_mut"
+        },
+        {
+          "percent": "4.31%",
+          "samples": 14,
+          "symbol": "bald_input_parse::object_parse_impl (.llvm.17798251816778520372)"
+        },
+        {
+          "percent": "4.31%",
+          "samples": 14,
+          "symbol": "intel_check_word.constprop.0"
+        },
+        {
+          "percent": "4.00%",
+          "samples": 13,
+          "symbol": "__syscall_cancel_arch_end"
+        },
+        {
+          "percent": "3.69%",
+          "samples": 12,
+          "symbol": "__memcmp_evex_movbe"
+        },
+        {
+          "percent": "3.08%",
+          "samples": 10,
+          "symbol": "rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::iter::enumerate::EnumerateProducer<rayon::slice::IterProducer<&bald_input_types::ObjectFile>>, rayon::iter::map::MapConsumer<rayon::iter::collect::consumer::CollectConsumer<core::result::Result<bald_layout_bin_classify::PreFile, anyhow::Error>>, bald_layout_bin_classify::classify_all::{closure#1}>>"
+        },
+        {
+          "percent": "3.08%",
+          "samples": 10,
+          "symbol": "<bald_layout_assign_values::GlobalResolveContext>::resolve_general"
+        },
+        {
+          "percent": "2.77%",
+          "samples": 9,
+          "symbol": "bald_layout_assign_locals::build_file_symbols::{closure#1}"
+        },
+        {
+          "percent": "2.46%",
+          "samples": 8,
+          "symbol": "__strlen_evex"
+        },
+        {
+          "percent": "2.46%",
+          "samples": 8,
+          "symbol": "handle_intel.constprop.0"
+        },
+        {
+          "percent": "2.15%",
+          "samples": 7,
+          "symbol": "crossbeam_epoch::default::with_handle::<crossbeam_epoch::default::pin::{closure#0}, crossbeam_epoch::guard::Guard>"
+        },
+        {
+          "percent": "2.15%",
+          "samples": 7,
+          "symbol": "rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::iter::enumerate::EnumerateProducer<rayon::slice::IterProducer<bald_resolve_types::Global>>, rayon::iter::map::MapConsumer<rayon::iter::collect::consumer::CollectConsumer<u8>, bald_reloc::build_global_flags::{closure#0}>>"
+        },
+        {
+          "percent": "2.15%",
+          "samples": 7,
+          "symbol": "<&bald_layout_bin_merge_dedup::dedup_frags<16, 17>::{closure#6} as core::ops::function::FnMut<(usize,)>>::call_mut"
+        },
+        {
+          "percent": "1.54%",
+          "samples": 5,
+          "symbol": "rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::iter::enumerate::EnumerateProducer<rayon::slice::IterProducer<&mut [bald_layout_placement::Placement]>>, rayon::iter::map::MapConsumer<rayon::iter::collect::consumer::CollectConsumer<bald_output_code_fill::FileFill>, bald_output_code_fill::write_code_fill::{closure#3}>>"
+        },
+        {
+          "percent": "1.54%",
+          "samples": 5,
+          "symbol": "bald_output_apply::apply_section (.llvm.6211640142559819848)"
+        },
+        {
+          "percent": "1.54%",
+          "samples": 5,
+          "symbol": "<bald_input_types::ObjectFile>::relas_for"
+        },
+        {
+          "percent": "1.54%",
+          "samples": 5,
+          "symbol": "__memmove_avx512_unaligned_erms"
+        },
+        {
+          "percent": "1.23%",
+          "samples": 4,
+          "symbol": "<std::thread::local::LocalKey<bald_arena_core::AlignArena>>::with::<<bald_input_storage::LinkStorage>::with_arena<&mut bald_input_types::ObjectFile, bald_input_parse::object_parse_impl::{closure#3}>::{closure#0}, &mut bald_input_types::ObjectFile>"
+        },
+        {
+          "percent": "1.23%",
+          "samples": 4,
+          "symbol": "rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::vec::DrainProducer<(&[bald_layout_script_types::Frag], usize, &mut [u8])>, rayon::iter::map::MapConsumer<rayon::iter::collect::consumer::CollectConsumer<core::result::Result<bald_output_apply_eh::WrittenRun, anyhow::Error>>, bald_output_apply_eh::write_eh_frame::{closure#3}>>"
+        },
+        {
+          "percent": "1.23%",
+          "samples": 4,
+          "symbol": "rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::slice::IterProducer<bald_input_types::InputSectionId>, rayon::iter::map::MapConsumer<rayon::iter::collect::consumer::CollectConsumer<core::result::Result<(alloc::vec::Vec<bald_eh_frame::Rec>, alloc::vec::Vec<bald_eh_frame::CieKey>, bool), anyhow::Error>>, bald_eh_frame::collect::{closure#1}>>"
+        },
+        {
+          "percent": "1.23%",
+          "samples": 4,
+          "symbol": "bald_eh_frame::collect"
+        },
+        {
+          "percent": "1.23%",
+          "samples": 4,
+          "symbol": "bald_layout_bin_classify::pack_file"
+        },
+        {
+          "percent": "1.23%",
+          "samples": 4,
+          "symbol": "<bald_bumpalloc::Bump as core::alloc::global::GlobalAlloc>::alloc (.llvm.13933683652911316514)"
+        },
+        {
+          "percent": "1.23%",
+          "samples": 4,
+          "symbol": "__sched_yield"
+        },
+        {
+          "percent": "0.92%",
+          "samples": 3,
+          "symbol": "rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::iter::len::MaxLenProducer<rayon::slice::IterProducer<bald_output_tail::write_tail::SymtabUnit>>, rayon::iter::map::MapConsumer<rayon::iter::try_reduce::TryReduceConsumer<rayon::iter::ParallelIterator::try_for_each::ok<core::result::Result<(), bald_elf_abi::Elf32RangeError>>, <() as core::default::Default>::default>, bald_output_tail::write_tail::{closure#3}>>"
+        },
+        {
+          "percent": "0.92%",
+          "samples": 3,
+          "symbol": "rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::iter::enumerate::EnumerateProducer<rayon::slice::chunks::ChunksMutProducer<bald_resolve_types::Global>>, rayon::iter::for_each::ForEachConsumer<bald_layout_assign_symbols::collect_global_records<bald_layout_assign_values::GlobalOut, bald_layout_assign::assign_addresses::{closure#5}, bald_layout_assign::assign_addresses::{closure#6}>::{closure#0}>>"
+        },
+        {
+          "percent": "0.92%",
+          "samples": 3,
+          "symbol": "rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::slice::IterProducer<&bald_input_types::ObjectFile>, rayon::iter::map::MapConsumer<rayon::iter::collect::consumer::CollectConsumer<((&[bald_resolve_types::Occ], &[u32; 17]), alloc::vec::Vec<bald_resolve_types::WrappedOccurrence>)>, bald_resolve_shards::resolve_phase1::{closure#1}>>"
+        },
+        {
+          "percent": "0.92%",
+          "samples": 3,
+          "symbol": "bald_output_content::copy::run_fresh::{closure#0}::{closure#0}"
+        },
+        {
+          "percent": "0.92%",
+          "samples": 3,
+          "symbol": "bald_eh_frame::parse_records"
+        },
+        {
+          "percent": "0.92%",
+          "samples": 3,
+          "symbol": "<bald_input_prefetch::linux::Shared>::run"
+        },
+        {
+          "percent": "0.92%",
+          "samples": 3,
+          "symbol": "<bald_input_types::ObjectFile>::relas_scratch"
+        },
+        {
+          "percent": "0.92%",
+          "samples": 3,
+          "symbol": "_dl_relocate_static_pie"
+        }
+      ]
+    },
+    {
+      "arm": "wild",
+      "case": "ripgrep-debug",
+      "threads": 1,
+      "sampled_user_cpu_ns_approx": 6125375963,
+      "verified_links": 24,
+      "top_functions": [
+        {
+          "percent": "16.92%",
+          "samples": 1033,
+          "symbol": "libwild::elf_writer::apply_debug_relocation::<libwild::elf::Class64, libwild::elf_x86_64::ElfX86_64, libwild::elf::ElfRela<libwild::elf::Class64>>"
+        },
+        {
+          "percent": "7.91%",
+          "samples": 483,
+          "symbol": "libwild::elf_writer::apply_debug_relocations_impl::<libwild::elf::Class64, libwild::elf_x86_64::ElfX86_64, libwild::elf::ElfRela<libwild::elf::Class64>, core::iter::adapters::map::Map<core::iter::adapters::map::Map<core::iter::adapters::copied::Copied<core::slice::iter::Iter<object::elf::Rela64<object::endian::LittleEndian>>>, <libwild::elf::ElfRela<libwild::elf::Class64>>::new>, core::result::Result<libwild::elf::ElfRela<libwild::elf::Class64>, object::read::Error>::Ok>>"
+        },
+        {
+          "percent": "7.70%",
+          "samples": 470,
+          "symbol": "libwild::elf_writer::apply_relocations::<libwild::elf::Class64, libwild::elf_x86_64::ElfX86_64, libwild::elf::ElfRela<libwild::elf::Class64>, core::iter::adapters::map::Map<core::slice::iter::Iter<object::elf::Rela64<object::endian::LittleEndian>>, libwild::elf_writer::write_object_section<libwild::elf::Class64, libwild::elf_x86_64::ElfX86_64>::{closure#0}>>"
+        },
+        {
+          "percent": "6.99%",
+          "samples": 427,
+          "symbol": "<memchr::arch::x86_64::avx2::memchr::One>::find_raw_avx2"
+        },
+        {
+          "percent": "6.01%",
+          "samples": 367,
+          "symbol": "libwild::string_merging::find_string"
+        },
+        {
+          "percent": "4.86%",
+          "samples": 297,
+          "symbol": "_blake3_hash_many_avx512"
+        },
+        {
+          "percent": "4.63%",
+          "samples": 283,
+          "symbol": "<sharded_offset_map::OffsetMap<libwild::string_merging::BucketOffset, 256>>::get"
+        },
+        {
+          "percent": "4.29%",
+          "samples": 262,
+          "symbol": "<libwild::elf::Elf<libwild::elf::Class64> as libwild::platform::Platform>::load_object_section_relocations::<libwild::elf_x86_64::ElfX86_64>"
+        },
+        {
+          "percent": "2.82%",
+          "samples": 172,
+          "symbol": "<rayon_core::job::HeapJob<<rayon_core::scope::Scope>::spawn<libwild::string_merging::process_input_section_group::{closure#1}>::{closure#0}> as rayon_core::job::Job>::execute"
+        },
+        {
+          "percent": "2.52%",
+          "samples": 154,
+          "symbol": "libwild::string_merging::process_input_section::{closure#1}"
+        },
+        {
+          "percent": "1.96%",
+          "samples": 120,
+          "symbol": "<libwild::layout::ObjectLayoutState<libwild::elf::Elf<libwild::elf::Class64>>>::load_section::<libwild::elf_x86_64::ElfX86_64>"
+        },
+        {
+          "percent": "1.78%",
+          "samples": 109,
+          "symbol": "0x0000000000172246"
+        },
+        {
+          "percent": "1.46%",
+          "samples": 89,
+          "symbol": "libwild::resolution::process_object::<libwild::elf::Elf<libwild::elf::Class64>>"
+        },
+        {
+          "percent": "1.41%",
+          "samples": 86,
+          "symbol": "rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::iter::zip::ZipProducer<rayon::slice::IterMutProducer<libwild::resolution::ResolvedGroup<libwild::elf::Elf<libwild::elf::Class64>>>, rayon::slice::IterMutProducer<sharded_vec_writer::Shard<libwild::part_id::PartId>>>, rayon::iter::map_with::MapInitConsumer<rayon::iter::try_reduce::TryReduceConsumer<rayon::iter::ParallelIterator::try_for_each_init::ok<core::result::Result<(), libwild::error::Error>>, <() as core::default::Default>::default>, libwild::resolution::resolve_sections<libwild::elf::Elf<libwild::elf::Class64>>::{closure#1}, libwild::resolution::resolve_sections<libwild::elf::Elf<libwild::elf::Class64>>::{closure#2}>>"
+        },
+        {
+          "percent": "1.20%",
+          "samples": 73,
+          "symbol": "<hashbrown::raw::RawTable<(libwild::hash::PreHashed<libwild::symbol::UnversionedSymbolName>, libwild::symbol_db::SymbolId)>>::reserve_rehash::<hashbrown::map::make_hasher<libwild::hash::PreHashed<libwild::symbol::UnversionedSymbolName>, libwild::symbol_db::SymbolId, libwild::hash::PassThroughHasher>::{closure#0}>"
+        },
+        {
+          "percent": "1.20%",
+          "samples": 73,
+          "symbol": "0x000000000017bb72"
+        },
+        {
+          "percent": "1.16%",
+          "samples": 71,
+          "symbol": "0x000000000017221a"
+        },
+        {
+          "percent": "1.10%",
+          "samples": 67,
+          "symbol": "foldhash::hash_bytes_long"
+        },
+        {
+          "percent": "1.05%",
+          "samples": 64,
+          "symbol": "<libwild::layout::GroupState<libwild::elf::Elf<libwild::elf::Class64>>>::do_pending_work::<libwild::elf_x86_64::ElfX86_64>"
+        },
+        {
+          "percent": "0.95%",
+          "samples": 58,
+          "symbol": "<rayon_core::job::HeapJob<<rayon_core::scope::Scope>::spawn<libwild::string_merging::try_spawn_input_processing::{closure#0}>::{closure#0}> as rayon_core::job::Job>::execute"
+        },
+        {
+          "percent": "0.93%",
+          "samples": 57,
+          "symbol": "<libwild::layout::ObjectLayoutState<libwild::elf::Elf<libwild::elf::Class64>> as libwild::layout::SymbolRequestHandler<libwild::elf::Elf<libwild::elf::Class64>>>::load_symbol::<libwild::elf_x86_64::ElfX86_64>"
+        },
+        {
+          "percent": "0.90%",
+          "samples": 55,
+          "symbol": "0x000000000017b80f"
+        },
+        {
+          "percent": "0.88%",
+          "samples": 54,
+          "symbol": "<core::iter::adapters::map::Map<core::iter::adapters::take_while::TakeWhile<core::iter::adapters::map::Map<core::iter::adapters::map::Map<core::slice::iter::IterMut<libwild::symbol_db::SymbolWriterShard<libwild::elf::Elf<libwild::elf::Class64>>>, &libwild::symbol_db::read_symbols<libwild::elf::Elf<libwild::elf::Class64>>::{closure#0}>, &<core::result::Result<_, _> as rayon::iter::FromParallelIterator<core::result::Result<_, _>>>::from_par_iter::ok<libwild::symbol_db::SymbolLoadOutputs, libwild::error::Error>::{closure#0}>, <rayon::iter::while_some::WhileSomeFolder<_> as rayon::iter::plumbing::Folder<core::option::Option<_>>>::consume_iter::some<libwild::symbol_db::SymbolLoadOutputs>::{closure#0}>, <core::option::Option<libwild::symbol_db::SymbolLoadOutputs>>::unwrap> as core::iter::traits::iterator::Iterator>::next"
+        },
+        {
+          "percent": "0.87%",
+          "samples": 53,
+          "symbol": "libwild::elf_writer::write_eh_frame_relocations::<libwild::elf::Class64, libwild::elf_x86_64::ElfX86_64, libwild::elf::ElfRela<libwild::elf::Class64>, core::iter::adapters::map::Map<core::iter::adapters::copied::Copied<core::slice::iter::Iter<object::elf::Rela64<object::endian::LittleEndian>>>, <libwild::elf::ElfRela<libwild::elf::Class64>>::new>>"
+        },
+        {
+          "percent": "0.87%",
+          "samples": 53,
+          "symbol": "<libwild::layout::FileLayoutState<libwild::elf::Elf<libwild::elf::Class64>>>::finalise_layout"
+        }
+      ]
+    },
+    {
+      "arm": "wild",
+      "case": "ripgrep-debug",
+      "threads": 4,
+      "sampled_user_cpu_ns_approx": 8248746016,
+      "verified_links": 24,
+      "top_functions": [
+        {
+          "percent": "14.11%",
+          "samples": 1160,
+          "symbol": "libwild::elf_writer::apply_debug_relocation::<libwild::elf::Class64, libwild::elf_x86_64::ElfX86_64, libwild::elf::ElfRela<libwild::elf::Class64>>"
+        },
+        {
+          "percent": "7.34%",
+          "samples": 604,
+          "symbol": "libwild::elf_writer::apply_relocations::<libwild::elf::Class64, libwild::elf_x86_64::ElfX86_64, libwild::elf::ElfRela<libwild::elf::Class64>, core::iter::adapters::map::Map<core::slice::iter::Iter<object::elf::Rela64<object::endian::LittleEndian>>, libwild::elf_writer::write_object_section<libwild::elf::Class64, libwild::elf_x86_64::ElfX86_64>::{closure#0}>>"
+        },
+        {
+          "percent": "6.75%",
+          "samples": 555,
+          "symbol": "libwild::elf_writer::apply_debug_relocations_impl::<libwild::elf::Class64, libwild::elf_x86_64::ElfX86_64, libwild::elf::ElfRela<libwild::elf::Class64>, core::iter::adapters::map::Map<core::iter::adapters::map::Map<core::iter::adapters::copied::Copied<core::slice::iter::Iter<object::elf::Rela64<object::endian::LittleEndian>>>, <libwild::elf::ElfRela<libwild::elf::Class64>>::new>, core::result::Result<libwild::elf::ElfRela<libwild::elf::Class64>, object::read::Error>::Ok>>"
+        },
+        {
+          "percent": "6.75%",
+          "samples": 555,
+          "symbol": "<memchr::arch::x86_64::avx2::memchr::One>::find_raw_avx2"
+        },
+        {
+          "percent": "5.29%",
+          "samples": 435,
+          "symbol": "libwild::string_merging::find_string"
+        },
+        {
+          "percent": "4.64%",
+          "samples": 382,
+          "symbol": "_blake3_hash_many_avx512"
+        },
+        {
+          "percent": "3.88%",
+          "samples": 319,
+          "symbol": "<libwild::elf::Elf<libwild::elf::Class64> as libwild::platform::Platform>::load_object_section_relocations::<libwild::elf_x86_64::ElfX86_64>"
+        },
+        {
+          "percent": "3.68%",
+          "samples": 303,
+          "symbol": "<sharded_offset_map::OffsetMap<libwild::string_merging::BucketOffset, 256>>::get"
+        },
+        {
+          "percent": "3.45%",
+          "samples": 284,
+          "symbol": "<rayon_core::job::HeapJob<<rayon_core::scope::Scope>::spawn<libwild::string_merging::process_input_section_group::{closure#1}>::{closure#0}> as rayon_core::job::Job>::execute"
+        },
+        {
+          "percent": "2.53%",
+          "samples": 208,
+          "symbol": "libwild::string_merging::process_input_section::{closure#1}"
+        },
+        {
+          "percent": "2.07%",
+          "samples": 170,
+          "symbol": "libwild::resolution::process_object::<libwild::elf::Elf<libwild::elf::Class64>>"
+        },
+        {
+          "percent": "1.61%",
+          "samples": 132,
+          "symbol": "0x000000000017bb72"
+        },
+        {
+          "percent": "1.43%",
+          "samples": 118,
+          "symbol": "0x0000000000172246"
+        },
+        {
+          "percent": "1.43%",
+          "samples": 118,
+          "symbol": "0x000000000017b809"
+        },
+        {
+          "percent": "1.26%",
+          "samples": 104,
+          "symbol": "libwild::elf_writer::write_eh_frame_relocations::<libwild::elf::Class64, libwild::elf_x86_64::ElfX86_64, libwild::elf::ElfRela<libwild::elf::Class64>, core::iter::adapters::map::Map<core::iter::adapters::copied::Copied<core::slice::iter::Iter<object::elf::Rela64<object::endian::LittleEndian>>>, <libwild::elf::ElfRela<libwild::elf::Class64>>::new>>"
+        },
+        {
+          "percent": "1.25%",
+          "samples": 103,
+          "symbol": "<libwild::layout::ObjectLayoutState<libwild::elf::Elf<libwild::elf::Class64>>>::load_section::<libwild::elf_x86_64::ElfX86_64>"
+        },
+        {
+          "percent": "1.18%",
+          "samples": 97,
+          "symbol": "rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::iter::zip::ZipProducer<rayon::slice::IterMutProducer<libwild::resolution::ResolvedGroup<libwild::elf::Elf<libwild::elf::Class64>>>, rayon::slice::IterMutProducer<sharded_vec_writer::Shard<libwild::part_id::PartId>>>, rayon::iter::map_with::MapInitConsumer<rayon::iter::try_reduce::TryReduceConsumer<rayon::iter::ParallelIterator::try_for_each_init::ok<core::result::Result<(), libwild::error::Error>>, <() as core::default::Default>::default>, libwild::resolution::resolve_sections<libwild::elf::Elf<libwild::elf::Class64>>::{closure#1}, libwild::resolution::resolve_sections<libwild::elf::Elf<libwild::elf::Class64>>::{closure#2}>>"
+        },
+        {
+          "percent": "1.13%",
+          "samples": 93,
+          "symbol": "<hashbrown::raw::RawTable<(libwild::hash::PreHashed<libwild::symbol::UnversionedSymbolName>, libwild::symbol_db::SymbolId)>>::reserve_rehash::<hashbrown::map::make_hasher<libwild::hash::PreHashed<libwild::symbol::UnversionedSymbolName>, libwild::symbol_db::SymbolId, libwild::hash::PassThroughHasher>::{closure#0}>"
+        },
+        {
+          "percent": "1.06%",
+          "samples": 87,
+          "symbol": "libwild::elf_writer::write_file::<libwild::elf::Class64, libwild::elf_x86_64::ElfX86_64>"
+        },
+        {
+          "percent": "1.03%",
+          "samples": 85,
+          "symbol": "foldhash::hash_bytes_long"
+        },
+        {
+          "percent": "1.03%",
+          "samples": 85,
+          "symbol": "0x000000000017b80f"
+        },
+        {
+          "percent": "1.00%",
+          "samples": 82,
+          "symbol": "<libwild::layout::GroupState<libwild::elf::Elf<libwild::elf::Class64>>>::do_pending_work::<libwild::elf_x86_64::ElfX86_64>"
+        },
+        {
+          "percent": "1.00%",
+          "samples": 82,
+          "symbol": "<libwild::layout::FileLayoutState<libwild::elf::Elf<libwild::elf::Class64>>>::finalise_layout"
+        },
+        {
+          "percent": "0.89%",
+          "samples": 73,
+          "symbol": "<rayon_core::job::HeapJob<<rayon_core::scope::Scope>::spawn<libwild::string_merging::try_spawn_input_processing::{closure#0}>::{closure#0}> as rayon_core::job::Job>::execute"
+        },
+        {
+          "percent": "0.84%",
+          "samples": 69,
+          "symbol": "<core::iter::adapters::map::Map<core::iter::adapters::take_while::TakeWhile<core::iter::adapters::map::Map<core::iter::adapters::map::Map<core::slice::iter::IterMut<libwild::symbol_db::SymbolWriterShard<libwild::elf::Elf<libwild::elf::Class64>>>, &libwild::symbol_db::read_symbols<libwild::elf::Elf<libwild::elf::Class64>>::{closure#0}>, &<core::result::Result<_, _> as rayon::iter::FromParallelIterator<core::result::Result<_, _>>>::from_par_iter::ok<libwild::symbol_db::SymbolLoadOutputs, libwild::error::Error>::{closure#0}>, <rayon::iter::while_some::WhileSomeFolder<_> as rayon::iter::plumbing::Folder<core::option::Option<_>>>::consume_iter::some<libwild::symbol_db::SymbolLoadOutputs>::{closure#0}>, <core::option::Option<libwild::symbol_db::SymbolLoadOutputs>>::unwrap> as core::iter::traits::iterator::Iterator>::next"
+        }
+      ]
+    },
+    {
+      "arm": "wild",
+      "case": "ripgrep-release",
+      "threads": 1,
+      "sampled_user_cpu_ns_approx": 2747241651,
+      "verified_links": 24,
+      "top_functions": [
+        {
+          "percent": "20.96%",
+          "samples": 574,
+          "symbol": "libwild::elf_writer::apply_debug_relocation::<libwild::elf::Class64, libwild::elf_x86_64::ElfX86_64, libwild::elf::ElfRela<libwild::elf::Class64>>"
+        },
+        {
+          "percent": "10.88%",
+          "samples": 298,
+          "symbol": "libwild::elf_writer::apply_debug_relocations_impl::<libwild::elf::Class64, libwild::elf_x86_64::ElfX86_64, libwild::elf::ElfRela<libwild::elf::Class64>, core::iter::adapters::map::Map<core::iter::adapters::map::Map<core::iter::adapters::copied::Copied<core::slice::iter::Iter<object::elf::Rela64<object::endian::LittleEndian>>>, <libwild::elf::ElfRela<libwild::elf::Class64>>::new>, core::result::Result<libwild::elf::ElfRela<libwild::elf::Class64>, object::read::Error>::Ok>>"
+        },
+        {
+          "percent": "7.92%",
+          "samples": 217,
+          "symbol": "libwild::elf_writer::apply_relocations::<libwild::elf::Class64, libwild::elf_x86_64::ElfX86_64, libwild::elf::ElfRela<libwild::elf::Class64>, core::iter::adapters::map::Map<core::slice::iter::Iter<object::elf::Rela64<object::endian::LittleEndian>>, libwild::elf_writer::write_object_section<libwild::elf::Class64, libwild::elf_x86_64::ElfX86_64>::{closure#0}>>"
+        },
+        {
+          "percent": "7.12%",
+          "samples": 195,
+          "symbol": "<memchr::arch::x86_64::avx2::memchr::One>::find_raw_avx2"
+        },
+        {
+          "percent": "5.99%",
+          "samples": 164,
+          "symbol": "_blake3_hash_many_avx512"
+        },
+        {
+          "percent": "4.05%",
+          "samples": 111,
+          "symbol": "<libwild::elf::Elf<libwild::elf::Class64> as libwild::platform::Platform>::load_object_section_relocations::<libwild::elf_x86_64::ElfX86_64>"
+        },
+        {
+          "percent": "3.36%",
+          "samples": 92,
+          "symbol": "<sharded_offset_map::OffsetMap<libwild::string_merging::BucketOffset, 256>>::get"
+        },
+        {
+          "percent": "2.59%",
+          "samples": 71,
+          "symbol": "<rayon_core::job::HeapJob<<rayon_core::scope::Scope>::spawn<libwild::string_merging::process_input_section_group::{closure#1}>::{closure#0}> as rayon_core::job::Job>::execute"
+        },
+        {
+          "percent": "2.30%",
+          "samples": 63,
+          "symbol": "libwild::string_merging::process_input_section::{closure#1}"
+        },
+        {
+          "percent": "2.30%",
+          "samples": 63,
+          "symbol": "libwild::string_merging::find_string"
+        },
+        {
+          "percent": "1.75%",
+          "samples": 48,
+          "symbol": "foldhash::hash_bytes_long"
+        },
+        {
+          "percent": "1.57%",
+          "samples": 43,
+          "symbol": "0x000000000017bb72"
+        },
+        {
+          "percent": "1.24%",
+          "samples": 34,
+          "symbol": "<hashbrown::raw::RawTable<(libwild::hash::PreHashed<libwild::symbol::UnversionedSymbolName>, libwild::symbol_db::SymbolId)>>::reserve_rehash::<hashbrown::map::make_hasher<libwild::hash::PreHashed<libwild::symbol::UnversionedSymbolName>, libwild::symbol_db::SymbolId, libwild::hash::PassThroughHasher>::{closure#0}>"
+        },
+        {
+          "percent": "1.20%",
+          "samples": 33,
+          "symbol": "libwild::resolution::process_object::<libwild::elf::Elf<libwild::elf::Class64>>"
+        },
+        {
+          "percent": "1.13%",
+          "samples": 31,
+          "symbol": "rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::iter::zip::ZipProducer<rayon::slice::IterMutProducer<libwild::resolution::ResolvedGroup<libwild::elf::Elf<libwild::elf::Class64>>>, rayon::slice::IterMutProducer<sharded_vec_writer::Shard<libwild::part_id::PartId>>>, rayon::iter::map_with::MapInitConsumer<rayon::iter::try_reduce::TryReduceConsumer<rayon::iter::ParallelIterator::try_for_each_init::ok<core::result::Result<(), libwild::error::Error>>, <() as core::default::Default>::default>, libwild::resolution::resolve_sections<libwild::elf::Elf<libwild::elf::Class64>>::{closure#1}, libwild::resolution::resolve_sections<libwild::elf::Elf<libwild::elf::Class64>>::{closure#2}>>"
+        },
+        {
+          "percent": "1.06%",
+          "samples": 29,
+          "symbol": "0x000000000017b80f"
+        },
+        {
+          "percent": "1.02%",
+          "samples": 28,
+          "symbol": "<libwild::layout::ObjectLayoutState<libwild::elf::Elf<libwild::elf::Class64>>>::load_section::<libwild::elf_x86_64::ElfX86_64>"
+        },
+        {
+          "percent": "0.95%",
+          "samples": 26,
+          "symbol": "<libwild::layout::FileLayoutState<libwild::elf::Elf<libwild::elf::Class64>>>::finalise_layout"
+        },
+        {
+          "percent": "0.91%",
+          "samples": 25,
+          "symbol": "libwild::elf_writer::write_symbols::<libwild::elf::Class64>"
+        },
+        {
+          "percent": "0.88%",
+          "samples": 24,
+          "symbol": "libwild::elf_writer::write_eh_frame_relocations::<libwild::elf::Class64, libwild::elf_x86_64::ElfX86_64, libwild::elf::ElfRela<libwild::elf::Class64>, core::iter::adapters::map::Map<core::iter::adapters::copied::Copied<core::slice::iter::Iter<object::elf::Rela64<object::endian::LittleEndian>>>, <libwild::elf::ElfRela<libwild::elf::Class64>>::new>>"
+        },
+        {
+          "percent": "0.88%",
+          "samples": 24,
+          "symbol": "0x0000000000172246"
+        },
+        {
+          "percent": "0.84%",
+          "samples": 23,
+          "symbol": "libwild::elf_writer::write_file::<libwild::elf::Class64, libwild::elf_x86_64::ElfX86_64>"
+        }
+      ]
+    },
+    {
+      "arm": "wild",
+      "case": "ripgrep-release",
+      "threads": 4,
+      "sampled_user_cpu_ns_approx": 3057171432,
+      "verified_links": 24,
+      "top_functions": [
+        {
+          "percent": "20.83%",
+          "samples": 635,
+          "symbol": "libwild::elf_writer::apply_debug_relocation::<libwild::elf::Class64, libwild::elf_x86_64::ElfX86_64, libwild::elf::ElfRela<libwild::elf::Class64>>"
+        },
+        {
+          "percent": "9.84%",
+          "samples": 300,
+          "symbol": "libwild::elf_writer::apply_debug_relocations_impl::<libwild::elf::Class64, libwild::elf_x86_64::ElfX86_64, libwild::elf::ElfRela<libwild::elf::Class64>, core::iter::adapters::map::Map<core::iter::adapters::map::Map<core::iter::adapters::copied::Copied<core::slice::iter::Iter<object::elf::Rela64<object::endian::LittleEndian>>>, <libwild::elf::ElfRela<libwild::elf::Class64>>::new>, core::result::Result<libwild::elf::ElfRela<libwild::elf::Class64>, object::read::Error>::Ok>>"
+        },
+        {
+          "percent": "6.99%",
+          "samples": 213,
+          "symbol": "_blake3_hash_many_avx512"
+        },
+        {
+          "percent": "6.14%",
+          "samples": 187,
+          "symbol": "libwild::elf_writer::apply_relocations::<libwild::elf::Class64, libwild::elf_x86_64::ElfX86_64, libwild::elf::ElfRela<libwild::elf::Class64>, core::iter::adapters::map::Map<core::slice::iter::Iter<object::elf::Rela64<object::endian::LittleEndian>>, libwild::elf_writer::write_object_section<libwild::elf::Class64, libwild::elf_x86_64::ElfX86_64>::{closure#0}>>"
+        },
+        {
+          "percent": "5.12%",
+          "samples": 156,
+          "symbol": "<memchr::arch::x86_64::avx2::memchr::One>::find_raw_avx2"
+        },
+        {
+          "percent": "3.94%",
+          "samples": 120,
+          "symbol": "<rayon_core::job::HeapJob<<rayon_core::scope::Scope>::spawn<libwild::string_merging::process_input_section_group::{closure#1}>::{closure#0}> as rayon_core::job::Job>::execute"
+        },
+        {
+          "percent": "3.28%",
+          "samples": 100,
+          "symbol": "<libwild::elf::Elf<libwild::elf::Class64> as libwild::platform::Platform>::load_object_section_relocations::<libwild::elf_x86_64::ElfX86_64>"
+        },
+        {
+          "percent": "3.22%",
+          "samples": 98,
+          "symbol": "<sharded_offset_map::OffsetMap<libwild::string_merging::BucketOffset, 256>>::get"
+        },
+        {
+          "percent": "2.76%",
+          "samples": 84,
+          "symbol": "libwild::string_merging::process_input_section::{closure#1}"
+        },
+        {
+          "percent": "2.53%",
+          "samples": 77,
+          "symbol": "libwild::string_merging::find_string"
+        },
+        {
+          "percent": "2.03%",
+          "samples": 62,
+          "symbol": "0x000000000017bb72"
+        },
+        {
+          "percent": "1.38%",
+          "samples": 42,
+          "symbol": "foldhash::hash_bytes_long"
+        },
+        {
+          "percent": "1.35%",
+          "samples": 41,
+          "symbol": "<hashbrown::raw::RawTable<(libwild::hash::PreHashed<libwild::symbol::UnversionedSymbolName>, libwild::symbol_db::SymbolId)>>::reserve_rehash::<hashbrown::map::make_hasher<libwild::hash::PreHashed<libwild::symbol::UnversionedSymbolName>, libwild::symbol_db::SymbolId, libwild::hash::PassThroughHasher>::{closure#0}>"
+        },
+        {
+          "percent": "1.12%",
+          "samples": 34,
+          "symbol": "libwild::resolution::process_object::<libwild::elf::Elf<libwild::elf::Class64>>"
+        },
+        {
+          "percent": "1.08%",
+          "samples": 33,
+          "symbol": "rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::iter::zip::ZipProducer<rayon::slice::IterMutProducer<libwild::resolution::ResolvedGroup<libwild::elf::Elf<libwild::elf::Class64>>>, rayon::slice::IterMutProducer<sharded_vec_writer::Shard<libwild::part_id::PartId>>>, rayon::iter::map_with::MapInitConsumer<rayon::iter::try_reduce::TryReduceConsumer<rayon::iter::ParallelIterator::try_for_each_init::ok<core::result::Result<(), libwild::error::Error>>, <() as core::default::Default>::default>, libwild::resolution::resolve_sections<libwild::elf::Elf<libwild::elf::Class64>>::{closure#1}, libwild::resolution::resolve_sections<libwild::elf::Elf<libwild::elf::Class64>>::{closure#2}>>"
+        },
+        {
+          "percent": "1.05%",
+          "samples": 32,
+          "symbol": "<libwild::layout::ObjectLayoutState<libwild::elf::Elf<libwild::elf::Class64>>>::load_section::<libwild::elf_x86_64::ElfX86_64>"
+        },
+        {
+          "percent": "1.02%",
+          "samples": 31,
+          "symbol": "<libwild::layout::GroupState<libwild::elf::Elf<libwild::elf::Class64>>>::do_pending_work::<libwild::elf_x86_64::ElfX86_64>"
+        },
+        {
+          "percent": "0.98%",
+          "samples": 30,
+          "symbol": "libwild::elf_writer::write_symbols::<libwild::elf::Class64>"
+        },
+        {
+          "percent": "0.89%",
+          "samples": 27,
+          "symbol": "<libwild::layout::FileLayoutState<libwild::elf::Elf<libwild::elf::Class64>>>::finalise_layout"
+        },
+        {
+          "percent": "0.85%",
+          "samples": 26,
+          "symbol": "0x0000000000172246"
+        }
+      ]
+    },
+    {
+      "arm": "wild",
+      "case": "chain-2000",
+      "threads": 1,
+      "sampled_user_cpu_ns_approx": 365095276,
+      "verified_links": 24,
+      "top_functions": [
+        {
+          "percent": "4.40%",
+          "samples": 16,
+          "symbol": "0x0000000000016074"
+        },
+        {
+          "percent": "3.85%",
+          "samples": 14,
+          "symbol": "cfree"
+        },
+        {
+          "percent": "2.75%",
+          "samples": 10,
+          "symbol": "<libwild::file_kind::FileKind>::identify_bytes"
+        },
+        {
+          "percent": "2.75%",
+          "samples": 10,
+          "symbol": "<libwild::layout::FileLayoutState<libwild::elf::Elf<libwild::elf::Class64>>>::finalise_layout"
+        },
+        {
+          "percent": "2.75%",
+          "samples": 10,
+          "symbol": "<core::iter::adapters::map::Map<core::iter::adapters::take_while::TakeWhile<core::iter::adapters::map::Map<core::iter::adapters::map::Map<core::slice::iter::IterMut<libwild::symbol_db::SymbolWriterShard<libwild::elf::Elf<libwild::elf::Class64>>>, &libwild::symbol_db::read_symbols<libwild::elf::Elf<libwild::elf::Class64>>::{closure#0}>, &<core::result::Result<_, _> as rayon::iter::FromParallelIterator<core::result::Result<_, _>>>::from_par_iter::ok<libwild::symbol_db::SymbolLoadOutputs, libwild::error::Error>::{closure#0}>, <rayon::iter::while_some::WhileSomeFolder<_> as rayon::iter::plumbing::Folder<core::option::Option<_>>>::consume_iter::some<libwild::symbol_db::SymbolLoadOutputs>::{closure#0}>, <core::option::Option<libwild::symbol_db::SymbolLoadOutputs>>::unwrap> as core::iter::traits::iterator::Iterator>::next"
+        },
+        {
+          "percent": "2.47%",
+          "samples": 9,
+          "symbol": "libwild::resolution::process_object::<libwild::elf::Elf<libwild::elf::Class64>>"
+        },
+        {
+          "percent": "2.47%",
+          "samples": 9,
+          "symbol": "<std::path::Path as core::hash::Hash>::hash::<hashbrown::hasher::DefaultHasher>"
+        },
+        {
+          "percent": "2.47%",
+          "samples": 9,
+          "symbol": "<std::path::Components as core::iter::traits::double_ended::DoubleEndedIterator>::next_back"
+        },
+        {
+          "percent": "2.20%",
+          "samples": 8,
+          "symbol": "<libwild::layout::ObjectLayoutState<libwild::elf::Elf<libwild::elf::Class64>>>::load_section::<libwild::elf_x86_64::ElfX86_64>"
+        },
+        {
+          "percent": "2.20%",
+          "samples": 8,
+          "symbol": "libwild::elf_writer::apply_relocations::<libwild::elf::Class64, libwild::elf_x86_64::ElfX86_64, libwild::elf::ElfRela<libwild::elf::Class64>, core::iter::adapters::map::Map<core::slice::iter::Iter<object::elf::Rela64<object::endian::LittleEndian>>, libwild::elf_writer::write_object_section<libwild::elf::Class64, libwild::elf_x86_64::ElfX86_64>::{closure#0}>>"
+        },
+        {
+          "percent": "2.20%",
+          "samples": 8,
+          "symbol": "__madvise"
+        },
+        {
+          "percent": "1.65%",
+          "samples": 6,
+          "symbol": "libwild::elf_writer::write_symbols::<libwild::elf::Class64>"
+        },
+        {
+          "percent": "1.65%",
+          "samples": 6,
+          "symbol": "rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::iter::zip::ZipProducer<rayon::slice::IterMutProducer<libwild::resolution::ResolvedGroup<libwild::elf::Elf<libwild::elf::Class64>>>, rayon::slice::IterMutProducer<sharded_vec_writer::Shard<libwild::part_id::PartId>>>, rayon::iter::map_with::MapInitConsumer<rayon::iter::try_reduce::TryReduceConsumer<rayon::iter::ParallelIterator::try_for_each_init::ok<core::result::Result<(), libwild::error::Error>>, <() as core::default::Default>::default>, libwild::resolution::resolve_sections<libwild::elf::Elf<libwild::elf::Class64>>::{closure#1}, libwild::resolution::resolve_sections<libwild::elf::Elf<libwild::elf::Class64>>::{closure#2}>>"
+        },
+        {
+          "percent": "1.65%",
+          "samples": 6,
+          "symbol": "<libwild::input_data::TemporaryState<libwild::elf::Elf<libwild::elf::Class64>, libwild::fs::OsFileSystem>>::process_and_record_open_file_request"
+        },
+        {
+          "percent": "1.65%",
+          "samples": 6,
+          "symbol": "<std::path::Components>::parse_next_component_back"
+        },
+        {
+          "percent": "1.37%",
+          "samples": 5,
+          "symbol": "libwild::elf_writer::write_file::<libwild::elf::Class64, libwild::elf_x86_64::ElfX86_64>"
+        },
+        {
+          "percent": "1.37%",
+          "samples": 5,
+          "symbol": "<libwild::elf::Elf<libwild::elf::Class64> as libwild::platform::Platform>::load_exception_frame_data::<libwild::elf_x86_64::ElfX86_64>"
+        },
+        {
+          "percent": "1.37%",
+          "samples": 5,
+          "symbol": "<libwild::elf::Elf<libwild::elf::Class64> as libwild::platform::Platform>::load_object_section_relocations::<libwild::elf_x86_64::ElfX86_64>"
+        },
+        {
+          "percent": "1.37%",
+          "samples": 5,
+          "symbol": "<memchr::arch::x86_64::avx2::memchr::One>::find_raw_avx2"
+        },
+        {
+          "percent": "1.37%",
+          "samples": 5,
+          "symbol": "core::fmt::write"
+        },
+        {
+          "percent": "1.37%",
+          "samples": 5,
+          "symbol": "__mmap"
+        },
+        {
+          "percent": "1.10%",
+          "samples": 4,
+          "symbol": "libwild::elf_writer::write_eh_frame_relocations::<libwild::elf::Class64, libwild::elf_x86_64::ElfX86_64, libwild::elf::ElfRela<libwild::elf::Class64>, core::iter::adapters::map::Map<core::iter::adapters::copied::Copied<core::slice::iter::Iter<object::elf::Rela64<object::endian::LittleEndian>>>, <libwild::elf::ElfRela<libwild::elf::Class64>>::new>>"
+        },
+        {
+          "percent": "1.10%",
+          "samples": 4,
+          "symbol": "<libwild::resolution::Resolver<libwild::elf::Elf<libwild::elf::Class64>>>::resolve_symbols_and_select_archive_entries"
+        },
+        {
+          "percent": "1.10%",
+          "samples": 4,
+          "symbol": "<memchr::arch::x86_64::avx2::memchr::One>::find_raw"
+        },
+        {
+          "percent": "1.10%",
+          "samples": 4,
+          "symbol": "alloc::fmt::format::format_inner"
+        },
+        {
+          "percent": "1.10%",
+          "samples": 4,
+          "symbol": "0x000000000001619f"
+        },
+        {
+          "percent": "0.82%",
+          "samples": 3,
+          "symbol": "rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::slice::IterProducer<&dyn libwild::fs::InputFileData>, rayon::iter::for_each::ForEachConsumer<<libwild::LinkerOutput as core::ops::drop::Drop>::drop::{closure#0}::{closure#0}>>"
+        },
+        {
+          "percent": "0.82%",
+          "samples": 3,
+          "symbol": "<hashbrown::raw::RawTable<libwild::layout_rules::SectionRule>>::find::<<libwild::layout_rules::SectionRules>::lookup_rule::{closure#0}>::{closure#0}"
+        },
+        {
+          "percent": "0.82%",
+          "samples": 3,
+          "symbol": "__rustc::__rust_no_alloc_shim_is_unstable_v2"
+        },
+        {
+          "percent": "0.82%",
+          "samples": 3,
+          "symbol": "<colosseum::sync::Arena<libwild::input_data::InputFile<libwild::fs::OsInputFile>>>::alloc"
+        },
+        {
+          "percent": "0.82%",
+          "samples": 3,
+          "symbol": "<libwild::version_script::RegularVersionScript>::find_match"
+        },
+        {
+          "percent": "0.82%",
+          "samples": 3,
+          "symbol": "<libwild::symbol_db::SymbolBucket>::add_symbol"
+        },
+        {
+          "percent": "0.82%",
+          "samples": 3,
+          "symbol": "<alloc::string::String as core::fmt::Write>::write_str"
+        },
+        {
+          "percent": "0.82%",
+          "samples": 3,
+          "symbol": "__munmap"
+        },
+        {
+          "percent": "0.82%",
+          "samples": 3,
+          "symbol": "0x000000000009a72e"
+        },
+        {
+          "percent": "0.82%",
+          "samples": 3,
+          "symbol": "0x00000000000a030c"
+        },
+        {
+          "percent": "0.82%",
+          "samples": 3,
+          "symbol": "0x00000000000a03c2"
+        },
+        {
+          "percent": "0.82%",
+          "samples": 3,
+          "symbol": "0x000000000017221a"
+        },
+        {
+          "percent": "0.82%",
+          "samples": 3,
+          "symbol": "0x000000000017b80f"
+        },
+        {
+          "percent": "0.82%",
+          "samples": 3,
+          "symbol": "0x000000000017b874"
+        }
+      ]
+    },
+    {
+      "arm": "wild",
+      "case": "chain-2000",
+      "threads": 4,
+      "sampled_user_cpu_ns_approx": 537612824,
+      "verified_links": 24,
+      "top_functions": [
+        {
+          "percent": "3.36%",
+          "samples": 18,
+          "symbol": "<libwild::file_kind::FileKind>::identify_bytes"
+        },
+        {
+          "percent": "2.99%",
+          "samples": 16,
+          "symbol": "libwild::elf_writer::apply_relocations::<libwild::elf::Class64, libwild::elf_x86_64::ElfX86_64, libwild::elf::ElfRela<libwild::elf::Class64>, core::iter::adapters::map::Map<core::slice::iter::Iter<object::elf::Rela64<object::endian::LittleEndian>>, libwild::elf_writer::write_object_section<libwild::elf::Class64, libwild::elf_x86_64::ElfX86_64>::{closure#0}>>"
+        },
+        {
+          "percent": "2.80%",
+          "samples": 15,
+          "symbol": "crossbeam_epoch::default::with_handle::<crossbeam_epoch::default::pin::{closure#0}, crossbeam_epoch::guard::Guard>"
+        },
+        {
+          "percent": "2.80%",
+          "samples": 15,
+          "symbol": "rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::iter::zip::ZipProducer<rayon::slice::IterMutProducer<libwild::resolution::ResolvedGroup<libwild::elf::Elf<libwild::elf::Class64>>>, rayon::slice::IterMutProducer<sharded_vec_writer::Shard<libwild::part_id::PartId>>>, rayon::iter::map_with::MapInitConsumer<rayon::iter::try_reduce::TryReduceConsumer<rayon::iter::ParallelIterator::try_for_each_init::ok<core::result::Result<(), libwild::error::Error>>, <() as core::default::Default>::default>, libwild::resolution::resolve_sections<libwild::elf::Elf<libwild::elf::Class64>>::{closure#1}, libwild::resolution::resolve_sections<libwild::elf::Elf<libwild::elf::Class64>>::{closure#2}>>"
+        },
+        {
+          "percent": "2.43%",
+          "samples": 13,
+          "symbol": "<memchr::arch::x86_64::avx2::memchr::One>::find_raw_avx2"
+        },
+        {
+          "percent": "2.43%",
+          "samples": 13,
+          "symbol": "<libwild::layout::FileLayoutState<libwild::elf::Elf<libwild::elf::Class64>>>::finalise_layout"
+        },
+        {
+          "percent": "2.43%",
+          "samples": 13,
+          "symbol": "cfree"
+        },
+        {
+          "percent": "2.24%",
+          "samples": 12,
+          "symbol": "<libwild::layout::GroupState<libwild::elf::Elf<libwild::elf::Class64>>>::do_pending_work::<libwild::elf_x86_64::ElfX86_64>"
+        },
+        {
+          "percent": "2.05%",
+          "samples": 11,
+          "symbol": "<core::iter::adapters::map::Map<core::iter::adapters::take_while::TakeWhile<core::iter::adapters::map::Map<core::iter::adapters::map::Map<core::slice::iter::IterMut<libwild::symbol_db::SymbolWriterShard<libwild::elf::Elf<libwild::elf::Class64>>>, &libwild::symbol_db::read_symbols<libwild::elf::Elf<libwild::elf::Class64>>::{closure#0}>, &<core::result::Result<_, _> as rayon::iter::FromParallelIterator<core::result::Result<_, _>>>::from_par_iter::ok<libwild::symbol_db::SymbolLoadOutputs, libwild::error::Error>::{closure#0}>, <rayon::iter::while_some::WhileSomeFolder<_> as rayon::iter::plumbing::Folder<core::option::Option<_>>>::consume_iter::some<libwild::symbol_db::SymbolLoadOutputs>::{closure#0}>, <core::option::Option<libwild::symbol_db::SymbolLoadOutputs>>::unwrap> as core::iter::traits::iterator::Iterator>::next"
+        },
+        {
+          "percent": "1.68%",
+          "samples": 9,
+          "symbol": "libwild::resolution::process_object::<libwild::elf::Elf<libwild::elf::Class64>>"
+        },
+        {
+          "percent": "1.68%",
+          "samples": 9,
+          "symbol": "<memmap2::MmapRaw>::unchecked_advise"
+        },
+        {
+          "percent": "1.68%",
+          "samples": 9,
+          "symbol": "<std::path::Components as core::iter::traits::double_ended::DoubleEndedIterator>::next_back"
+        },
+        {
+          "percent": "1.68%",
+          "samples": 9,
+          "symbol": "0x0000000000016074"
+        },
+        {
+          "percent": "1.49%",
+          "samples": 8,
+          "symbol": "<libwild::elf::Elf<libwild::elf::Class64> as libwild::platform::Platform>::load_object_section_relocations::<libwild::elf_x86_64::ElfX86_64>"
+        },
+        {
+          "percent": "1.49%",
+          "samples": 8,
+          "symbol": "<colosseum::sync::Arena<libwild::input_data::InputFile<libwild::fs::OsInputFile>>>::alloc"
+        },
+        {
+          "percent": "1.49%",
+          "samples": 8,
+          "symbol": "__madvise"
+        },
+        {
+          "percent": "1.49%",
+          "samples": 8,
+          "symbol": "realloc"
+        },
+        {
+          "percent": "1.31%",
+          "samples": 7,
+          "symbol": "<libwild::input_data::TemporaryState<libwild::elf::Elf<libwild::elf::Class64>, libwild::fs::OsFileSystem>>::process_and_record_open_file_request"
+        },
+        {
+          "percent": "1.31%",
+          "samples": 7,
+          "symbol": "<core::iter::adapters::map::Map<core::iter::adapters::take_while::TakeWhile<core::iter::adapters::map::Map<core::iter::adapters::map::Map<core::iter::adapters::zip::Zip<core::ops::range::Range<usize>, core::iter::adapters::zip::Zip<core::iter::adapters::zip::Zip<rayon::vec::SliceDrain<libwild::layout::GroupState<libwild::elf::Elf<libwild::elf::Class64>>>, rayon::vec::SliceDrain<libwild::output_section_part_map::OutputSectionPartMap<u64>>>, core::slice::iter::IterMut<sharded_vec_writer::Shard<core::option::Option<libwild::layout::Resolution<libwild::elf::Elf<libwild::elf::Class64>>>>>>>, &libwild::layout::compute_symbols_and_layouts<libwild::elf::Elf<libwild::elf::Class64>>::{closure#0}>, &<core::result::Result<_, _> as rayon::iter::FromParallelIterator<core::result::Result<_, _>>>::from_par_iter::ok<libwild::layout::GroupLayout<libwild::elf::Elf<libwild::elf::Class64>>, libwild::error::Error>::{closure#0}>, <rayon::iter::while_some::WhileSomeFolder<_> as rayon::iter::plumbing::Folder<core::option::Option<_>>>::consume_iter::some<libwild::layout::GroupLayout<libwild::elf::Elf<libwild::elf::Class64>>>::{closure#0}>, <core::option::Option<libwild::layout::GroupLayout<libwild::elf::Elf<libwild::elf::Class64>>>>::unwrap> as core::iter::traits::iterator::Iterator>::next"
+        },
+        {
+          "percent": "1.31%",
+          "samples": 7,
+          "symbol": "0x000000000001602c"
+        },
+        {
+          "percent": "1.12%",
+          "samples": 6,
+          "symbol": "libwild::elf_writer::write_symbols::<libwild::elf::Class64>"
+        },
+        {
+          "percent": "1.12%",
+          "samples": 6,
+          "symbol": "rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::slice::IterProducer<&dyn libwild::fs::InputFileData>, rayon::iter::for_each::ForEachConsumer<<libwild::LinkerOutput as core::ops::drop::Drop>::drop::{closure#0}::{closure#0}>>"
+        },
+        {
+          "percent": "1.12%",
+          "samples": 6,
+          "symbol": "<libwild::elf::Elf<libwild::elf::Class64> as libwild::platform::Platform>::load_exception_frame_data::<libwild::elf_x86_64::ElfX86_64>"
+        },
+        {
+          "percent": "1.12%",
+          "samples": 6,
+          "symbol": "std_detect::detect::cache::detect_and_initialize"
+        },
+        {
+          "percent": "1.12%",
+          "samples": 6,
+          "symbol": "statx"
+        },
+        {
+          "percent": "1.12%",
+          "samples": 6,
+          "symbol": "0x0000000000172221"
+        },
+        {
+          "percent": "1.12%",
+          "samples": 6,
+          "symbol": "0x000000000017b80f"
+        },
+        {
+          "percent": "0.93%",
+          "samples": 5,
+          "symbol": "libwild::elf_writer::write_eh_frame_relocations::<libwild::elf::Class64, libwild::elf_x86_64::ElfX86_64, libwild::elf::ElfRela<libwild::elf::Class64>, core::iter::adapters::map::Map<core::iter::adapters::copied::Copied<core::slice::iter::Iter<object::elf::Rela64<object::endian::LittleEndian>>>, <libwild::elf::ElfRela<libwild::elf::Class64>>::new>>"
+        },
+        {
+          "percent": "0.93%",
+          "samples": 5,
+          "symbol": "<libwild::layout::ObjectLayoutState<libwild::elf::Elf<libwild::elf::Class64>> as libwild::layout::SymbolRequestHandler<libwild::elf::Elf<libwild::elf::Class64>>>::load_symbol::<libwild::elf_x86_64::ElfX86_64>"
+        },
+        {
+          "percent": "0.93%",
+          "samples": 5,
+          "symbol": "<libwild::output_section_part_map::OutputSectionPartMap<&mut [u8]>>::take_mut"
+        },
+        {
+          "percent": "0.93%",
+          "samples": 5,
+          "symbol": "<std::path::Components>::parse_next_component_back"
+        },
+        {
+          "percent": "0.93%",
+          "samples": 5,
+          "symbol": "<crossbeam_deque::deque::Stealer<rayon_core::job::JobRef>>::steal"
+        },
+        {
+          "percent": "0.93%",
+          "samples": 5,
+          "symbol": "alloc::fmt::format::format_inner"
+        },
+        {
+          "percent": "0.93%",
+          "samples": 5,
+          "symbol": "<libwild::fs::OsInputFile as libwild::fs::InputFileData>::release_memory"
+        },
+        {
+          "percent": "0.93%",
+          "samples": 5,
+          "symbol": "__cpu_indicator_init"
+        },
+        {
+          "percent": "0.93%",
+          "samples": 5,
+          "symbol": "__libc_calloc"
+        },
+        {
+          "percent": "0.93%",
+          "samples": 5,
+          "symbol": "0x000000000001619f"
+        },
+        {
+          "percent": "0.93%",
+          "samples": 5,
+          "symbol": "0x00000000000a043d"
+        }
+      ]
+    }
+  ],
+  "binary_identities": {
+    "bald": {
+      "path": "/workspace/bench-cloud/followup-install-root/bin/bald",
+      "sha256": "6a2720c44719dcd25554352a7ef9dd7102f527123d1d83428c2b919769484244"
+    },
+    "wild": {
+      "path": "/workspace/reference/wild/target/release/wild",
+      "sha256": "63c03aadf2229078b257b1cb5d4f1d914664f547d675582fd2432f32e8b26a0c"
+    }
+  },
+  "raw_profile_archives": {
+    "bald-chain-2000-t4.data.gz": {
+      "path": "/workspace/bench-cloud/profile-2026-10-11/bald-chain-2000-t4.data.gz",
+      "sha256": "49dcf94a54593d093bf401a7ca9616f3af501dd01193db0f2114c1f79bfc7c40",
+      "bytes": 430668
+    },
+    "bald-ripgrep-release-t4.data.gz": {
+      "path": "/workspace/bench-cloud/profile-2026-10-11/bald-ripgrep-release-t4.data.gz",
+      "sha256": "4289ec473fd05cfafc642aaf03a0a55ff0703eecf3102f6fad89b52e2d3389ef",
+      "bytes": 2106385
+    },
+    "wild-ripgrep-debug-t1.data.gz": {
+      "path": "/workspace/bench-cloud/profile-2026-10-11/wild-ripgrep-debug-t1.data.gz",
+      "sha256": "8e049a35f9b5226ab35814751a6755e13c4509d14395925a923d387882fc12b9",
+      "bytes": 4245013
+    },
+    "bald-ripgrep-debug-t1.data.gz": {
+      "path": "/workspace/bench-cloud/profile-2026-10-11/bald-ripgrep-debug-t1.data.gz",
+      "sha256": "d4932d0b951b082240e0938716aa1d4de7adc6a5b9be2aa8bb3cf45ea6033ce8",
+      "bytes": 2887795
+    },
+    "bald-ripgrep-debug-t4.data.gz": {
+      "path": "/workspace/bench-cloud/profile-2026-10-11/bald-ripgrep-debug-t4.data.gz",
+      "sha256": "30e8bf663d51737d4fd8da2e2222590404c32866660ed15792ea336178723630",
+      "bytes": 4267516
+    },
+    "bald-chain-2000-t1.data.gz": {
+      "path": "/workspace/bench-cloud/profile-2026-10-11/bald-chain-2000-t1.data.gz",
+      "sha256": "ecfd466340b192c6a0f4d3b8118820d0bcf62195673479776e42b61f01cfdc5b",
+      "bytes": 321772
+    },
+    "bald-ripgrep-release-t1.data.gz": {
+      "path": "/workspace/bench-cloud/profile-2026-10-11/bald-ripgrep-release-t1.data.gz",
+      "sha256": "78e9d59cd23fe8ead835306a45f2a1b0001cc4ec49bc6d10c2d1893fdb9be270",
+      "bytes": 1612949
+    },
+    "wild-ripgrep-debug-t4.data.gz": {
+      "path": "/workspace/bench-cloud/profile-2026-10-11/wild-ripgrep-debug-t4.data.gz",
+      "sha256": "bad724a8327102cc09481907538ee7eb3d5540b789c423aafafcd45abae019a1",
+      "bytes": 6956589
+    },
+    "wild-ripgrep-release-t1.data.gz": {
+      "path": "/workspace/bench-cloud/profile-2026-10-11/wild-ripgrep-release-t1.data.gz",
+      "sha256": "02cdbe0c44533116829a8531040e9425111490ff1c757a4c9d321fe533e42cbe",
+      "bytes": 2094725
+    },
+    "wild-chain-2000-t4.data.gz": {
+      "path": "/workspace/bench-cloud/profile-2026-10-11/wild-chain-2000-t4.data.gz",
+      "sha256": "a25e9d1a9f438b9108b35eb7d568296f45fca9e77a681ac809763569141a4221",
+      "bytes": 1509656
+    },
+    "wild-chain-2000-t1.data.gz": {
+      "path": "/workspace/bench-cloud/profile-2026-10-11/wild-chain-2000-t1.data.gz",
+      "sha256": "b17ff3056f29f3e953c3e950d90b738d710c6e5119bbcfd5984bb81b4df85229",
+      "bytes": 1197726
+    },
+    "wild-ripgrep-release-t4.data.gz": {
+      "path": "/workspace/bench-cloud/profile-2026-10-11/wild-ripgrep-release-t4.data.gz",
+      "sha256": "79fba7d058d5798ae9acd0935c84be122a6b4c60ddb72ad8c8a4eaae2ac1933c",
+      "bytes": 2917085
+    }
+  }
+}

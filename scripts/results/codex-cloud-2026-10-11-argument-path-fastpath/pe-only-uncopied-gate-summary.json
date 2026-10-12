@@ -1,0 +1,68 @@
+{
+  "source": "972b0b354cb5bd525053038f5236a4b210710312",
+  "binary_sha256": "6a9281e7b076e99c17e7a2e085176c44c883cf73b38fd4fea0b7434d72363032",
+  "preparation": "Copied baseline versus linker-written candidate",
+  "note": "Summary recovered from session tool outputs. The auxiliary raw gate file was overwritten by the copied rerun; individual observations are unavailable and this is not primary speedup evidence.",
+  "rows": [
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "ratio": [
+        0.871586965567232,
+        0.8313738909105157,
+        0.9137451234061681
+      ],
+      "verdict": "loss"
+    },
+    {
+      "case": "chain-61",
+      "threads": 1,
+      "ratio": [
+        0.9211907853187103,
+        0.8870283155775466,
+        0.9566689676682771
+      ],
+      "verdict": "loss"
+    },
+    {
+      "case": "chain-9-relative",
+      "threads": 1,
+      "ratio": [
+        0.9145217796819176,
+        0.8768514368474702,
+        0.9538104750326893
+      ],
+      "verdict": "loss"
+    },
+    {
+      "case": "chain-9",
+      "threads": 4,
+      "ratio": [
+        0.8899385656053251,
+        0.8511502168565692,
+        0.9304945647274917
+      ],
+      "verdict": "loss"
+    },
+    {
+      "case": "chain-61",
+      "threads": 4,
+      "ratio": [
+        0.9204256399702797,
+        0.8591622074945596,
+        0.9860575236254948
+      ],
+      "verdict": "loss"
+    },
+    {
+      "case": "chain-9-relative",
+      "threads": 4,
+      "ratio": [
+        0.9083733556481356,
+        0.8694134897526631,
+        0.9490790779956687
+      ],
+      "verdict": "loss"
+    }
+  ]
+}

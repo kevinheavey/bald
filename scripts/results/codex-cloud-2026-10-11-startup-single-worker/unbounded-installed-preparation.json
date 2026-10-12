@@ -1,0 +1,24 @@
+[
+  {
+    "path": "/workspace/bald/target/release/bald",
+    "sha256": "c6b4c3291f3ea3b851193c701abae989b779a98090d7091afe5a17e0bbbe0f0c",
+    "bytes": 235620664,
+    "old_inode": 1858454,
+    "new_inode": 1843181,
+    "cache_aliases": [
+      "/workspace/bald/target/release/deps/bald-0dd04e4adf00e8c5"
+    ],
+    "preparation": "shutil.copy2; identical bytes and metadata"
+  },
+  {
+    "path": "/workspace/bald/target/release/bald-dynamic",
+    "sha256": "d9dc58387121d40b55188ff215afaf7749d175a320dce748a81630a4e3446273",
+    "bytes": 234435392,
+    "old_inode": 1858620,
+    "new_inode": 1843177,
+    "cache_aliases": [
+      "/workspace/bald/target/release/deps/bald_dynamic-7284d448123d3911"
+    ],
+    "preparation": "shutil.copy2; identical bytes and metadata"
+  }
+]

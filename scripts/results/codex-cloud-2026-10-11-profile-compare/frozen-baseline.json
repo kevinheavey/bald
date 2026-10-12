@@ -1,0 +1,12 @@
+[
+  {
+    "preserved_path": "/workspace/bench-cloud/followup-install-root/bin/bald",
+    "sha256": "6a2720c44719dcd25554352a7ef9dd7102f527123d1d83428c2b919769484244",
+    "bytes": 235772784
+  },
+  {
+    "preserved_path": "/workspace/bench-cloud/followup-install-root/bin/bald-dynamic",
+    "sha256": "ac3ab7c58243613e6899158f1ec3831cf412d52462fb1a44b2a59a0ead644a54",
+    "bytes": 234587488
+  }
+]

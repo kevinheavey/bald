@@ -1,0 +1,146 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index e94aab90..e0068e60 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -1395,6 +1395,7 @@ dependencies = [
+  "bald-input-types",
+  "bald-script-sections",
+  "bald-section-class",
++ "bald-x86-features",
+  "rayon",
+ ]
+ 
+@@ -5398,6 +5399,7 @@ dependencies = [
+  "bald-layout-types",
+  "bald-output-io",
+  "bald-output-patch-validate",
++ "bald-x86-features",
+  "bytemuck",
+  "memmap2",
+  "rayon",
+@@ -8725,6 +8727,10 @@ dependencies = [
+  "hashbrown 0.15.5",
+ ]
+ 
++[[package]]
++name = "bald-x86-features"
++version = "0.1.0"
++
+ [[package]]
+ name = "bald-x86-got-reach"
+ version = "0.1.0"
+diff --git a/crates/bald-gc-pre/Cargo.toml b/crates/bald-gc-pre/Cargo.toml
+index 7d1bb924..4cdd74b7 100644
+--- a/crates/bald-gc-pre/Cargo.toml
++++ b/crates/bald-gc-pre/Cargo.toml
+@@ -4,6 +4,7 @@ version.workspace = true
+ edition.workspace = true
+ 
+ [dependencies]
++bald-x86-features = { path = "../bald-x86-features" }
+ bald-section-class = { path = "../bald-section-class" }
+ bald-cache-gc-codec = { path = "../bald-cache-gc-codec" }
+ bald-gc-edges = { path = "../bald-gc-edges" }
+diff --git a/crates/bald-gc-pre/src/lib.rs b/crates/bald-gc-pre/src/lib.rs
+index 84976687..a975e0ac 100644
+--- a/crates/bald-gc-pre/src/lib.rs
++++ b/crates/bald-gc-pre/src/lib.rs
+@@ -394,7 +394,7 @@ impl EdgeFilter {
+ /// per file and keep the feature test out of the per-edge path.
+ fn rank_and_renumber(referenced: &[u64], rank: &mut [u32], edges: &mut [GcEdge]) {
+     #[cfg(target_arch = "x86_64")]
+-    if std::arch::is_x86_feature_detected!("popcnt") {
++    if bald_x86_features::has_popcnt() {
+         // SAFETY: guarded by the runtime POPCNT feature test above.
+         unsafe { rank_and_renumber_popcnt(referenced, rank, edges) };
+         return;
+diff --git a/crates/bald-output-patch/Cargo.toml b/crates/bald-output-patch/Cargo.toml
+index 7a774c79..d244ab1f 100644
+--- a/crates/bald-output-patch/Cargo.toml
++++ b/crates/bald-output-patch/Cargo.toml
+@@ -4,6 +4,7 @@ version.workspace = true
+ edition.workspace = true
+ 
+ [dependencies]
++bald-x86-features = { path = "../bald-x86-features" }
+ bald-layout-records = { path = "../bald-layout-records" }
+ bald-elf-byteorder = { path = "../bald-elf-byteorder" }
+ bald-elf-code-fill = { path = "../bald-elf-code-fill" }
+diff --git a/crates/bald-output-patch/src/lib.rs b/crates/bald-output-patch/src/lib.rs
+index 2b3342f0..29c26f0f 100644
+--- a/crates/bald-output-patch/src/lib.rs
++++ b/crates/bald-output-patch/src/lib.rs
+@@ -678,7 +678,7 @@ pub unsafe fn digest_chunk_aes(ci: usize, chunk: &[u8]) -> DigestPartial {
+ 
+ pub fn digest_chunk_partial(ci: usize, chunk: &[u8]) -> DigestPartial {
+     #[cfg(target_arch = "x86_64")]
+-    if std::arch::is_x86_feature_detected!("aes") {
++    if bald_x86_features::has_aes() {
+         // SAFETY: guarded by the runtime AES-NI test.
+         return unsafe { digest_chunk_aes(ci, chunk) };
+     }
+diff --git a/crates/bald-x86-features/Cargo.toml b/crates/bald-x86-features/Cargo.toml
+new file mode 100644
+index 00000000..ec22a8b1
+--- /dev/null
++++ b/crates/bald-x86-features/Cargo.toml
+@@ -0,0 +1,7 @@
++[package]
++name = "bald-x86-features"
++version.workspace = true
++edition.workspace = true
++
++[lints]
++workspace = true
+diff --git a/crates/bald-x86-features/src/lib.rs b/crates/bald-x86-features/src/lib.rs
+new file mode 100644
+index 00000000..4f686087
+--- /dev/null
++++ b/crates/bald-x86-features/src/lib.rs
+@@ -0,0 +1,46 @@
++//! Narrow runtime probes for features that need no extended OS register state.
++
++#[cfg(target_arch = "x86_64")]
++fn leaf_one_ecx() -> u32 {
++    static FEATURES: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
++    *FEATURES.get_or_init(|| {
++        // CPUID leaf 1 is available on every x86-64 processor.
++        std::arch::x86_64::__cpuid(1).ecx
++    })
++}
++
++/// AES uses the baseline x86-64 XMM state; no AVX OS-state probe is needed.
++pub fn has_aes() -> bool {
++    #[cfg(target_arch = "x86_64")]
++    {
++        cfg!(target_feature = "aes") || leaf_one_ecx() & (1 << 25) != 0
++    }
++    #[cfg(not(target_arch = "x86_64"))]
++    {
++        false
++    }
++}
++
++/// POPCNT uses ordinary integer registers and needs no OS-state probe.
++pub fn has_popcnt() -> bool {
++    #[cfg(target_arch = "x86_64")]
++    {
++        cfg!(target_feature = "popcnt") || leaf_one_ecx() & (1 << 23) != 0
++    }
++    #[cfg(not(target_arch = "x86_64"))]
++    {
++        false
++    }
++}
++
++#[cfg(all(test, target_arch = "x86_64"))]
++mod tests {
++    #[test]
++    fn matches_standard_feature_detection() {
++        assert_eq!(super::has_aes(), std::arch::is_x86_feature_detected!("aes"));
++        assert_eq!(
++            super::has_popcnt(),
++            std::arch::is_x86_feature_detected!("popcnt")
++        );
++    }
++}

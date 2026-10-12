@@ -1,0 +1,35 @@
+[
+  {
+    "arm": "before",
+    "expected": [
+      0,
+      1,
+      2
+    ],
+    "observed_masks": [
+      "0-2"
+    ]
+  },
+  {
+    "arm": "after",
+    "expected": [
+      0,
+      1,
+      2
+    ],
+    "observed_masks": [
+      "0-2"
+    ]
+  },
+  {
+    "arm": "wild",
+    "expected": [
+      0,
+      1,
+      2
+    ],
+    "observed_masks": [
+      "0-2"
+    ]
+  }
+]

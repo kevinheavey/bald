@@ -1,0 +1,34 @@
+[
+  {
+    "arm": "before",
+    "source": "/workspace/bald/target/release/bald",
+    "path": "/tmp/bald-startup-cloud-20261011/before/bald",
+    "sha256": "82be6d1c6834ac7358296f4b0492b4bdc852560594f06bc61bea069d775d17eb",
+    "bytes": 235746280,
+    "preparation": "shutil.copy2 into common tmpfs snapshot filesystem"
+  },
+  {
+    "arm": "before",
+    "source": "/workspace/bald/target/release/bald-dynamic",
+    "path": "/tmp/bald-startup-cloud-20261011/before/bald-dynamic",
+    "sha256": "e568f3042e8b8a71144d6ed57a808edcce7c0b5080e857849e0ebeff4a6c8651",
+    "bytes": 234561016,
+    "preparation": "shutil.copy2 into common tmpfs snapshot filesystem"
+  },
+  {
+    "arm": "wild00",
+    "source": "/workspace/reference/wild/target/release/wild",
+    "path": "/tmp/bald-startup-cloud-20261011/wild00/wild",
+    "sha256": "63c03aadf2229078b257b1cb5d4f1d914664f547d675582fd2432f32e8b26a0c",
+    "bytes": 11407816,
+    "preparation": "shutil.copy2 into common tmpfs snapshot filesystem"
+  },
+  {
+    "arm": "mold00",
+    "source": "/workspace/reference/mold/target/release/mold",
+    "path": "/tmp/bald-startup-cloud-20261011/mold00/mold",
+    "sha256": "f975a45353c9ddad3f98aa9bd2ad15385f00ad5021fe22e97aefdaf7ec967b7b",
+    "bytes": 29951576,
+    "preparation": "shutil.copy2 into common tmpfs snapshot filesystem"
+  }
+]

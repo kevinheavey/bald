@@ -1,0 +1,2 @@
+[ perf record: Woken up 5 times to write data ]
+[ perf record: Captured and wrote 1.278 MB /workspace/bench-cloud/host-tuning/current-perf.data (17378 samples) ]

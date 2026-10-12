@@ -1,0 +1,100 @@
+   Compiling anyhow v1.0.103
+    Checking rustc-hash v2.1.3
+   Compiling proc-macro2 v1.0.106
+   Compiling unicode-ident v1.0.24
+   Compiling quote v1.0.46
+   Compiling crossbeam-utils v0.8.22
+   Compiling libc v0.2.186
+   Compiling crossbeam-epoch v0.9.20
+    Checking bald-error v0.1.0 (/workspace/bald/crates/bald-error)
+    Checking bald-id v0.1.0 (/workspace/bald/crates/bald-id)
+   Compiling crossbeam-deque v0.8.7
+    Checking bald-arithmetic v0.1.0 (/workspace/bald/crates/bald-arithmetic)
+    Checking memchr v2.8.3
+    Checking bald-script-expr v0.1.0 (/workspace/bald/crates/bald-script-expr)
+   Compiling syn v2.0.118
+    Checking bald-symbol-pattern v0.1.0 (/workspace/bald/crates/bald-symbol-pattern)
+   Compiling rayon-core v1.13.0 (/workspace/bald/third-party/rayon-core)
+    Checking bald-script-decls v0.1.0 (/workspace/bald/crates/bald-script-decls)
+    Checking bald-script-sections v0.1.0 (/workspace/bald/crates/bald-script-sections)
+    Checking bald-rustc-unit-name v0.1.0 (/workspace/bald/crates/bald-rustc-unit-name)
+    Checking either v1.16.0
+    Checking bald-script-types v0.1.0 (/workspace/bald/crates/bald-script-types)
+    Checking rayon v1.12.0
+    Checking bald-script-parse-state v0.1.0 (/workspace/bald/crates/bald-script-parse-state)
+    Checking allocator-api2 v0.2.21
+    Checking bald-arena-counter v0.1.0 (/workspace/bald/crates/bald-arena-counter)
+    Checking bald-input-name v0.1.0 (/workspace/bald/crates/bald-input-name)
+    Checking bald-memory-advice v0.1.0 (/workspace/bald/crates/bald-memory-advice)
+    Checking bald-script-parse-expr v0.1.0 (/workspace/bald/crates/bald-script-parse-expr)
+    Checking bald-elf-types v0.1.0 (/workspace/bald/crates/bald-elf-types)
+    Checking bald-script-parse-top v0.1.0 (/workspace/bald/crates/bald-script-parse-top)
+    Checking bald-aarch64-encoding v0.1.0 (/workspace/bald/crates/bald-aarch64-encoding)
+    Checking bald-itanium-demangle-ast v0.1.0 (/workspace/bald/crates/bald-itanium-demangle-ast)
+    Checking twox-hash v2.1.2
+    Checking bald-script-parse v0.1.0 (/workspace/bald/crates/bald-script-parse)
+    Checking bald-script v0.1.0 (/workspace/bald/crates/bald-script)
+    Checking bald-input-script v0.1.0 (/workspace/bald/crates/bald-input-script)
+    Checking bald-itanium-demangle-parse v0.1.0 (/workspace/bald/crates/bald-itanium-demangle-parse)
+    Checking bald-input-cache-check v0.1.0 (/workspace/bald/crates/bald-input-cache-check)
+    Checking bald-itanium-demangle-print v0.1.0 (/workspace/bald/crates/bald-itanium-demangle-print)
+    Checking bald-itanium-demangle-expr v0.1.0 (/workspace/bald/crates/bald-itanium-demangle-expr)
+   Compiling bytemuck_derive v1.11.0
+    Checking memmap2 v0.9.11
+    Checking bald-itanium-demangle v0.1.0 (/workspace/bald/crates/bald-itanium-demangle)
+    Checking bald-input-cache-io v0.1.0 (/workspace/bald/crates/bald-input-cache-io)
+    Checking foldhash v0.1.5
+    Checking bald-env v0.1.0 (/workspace/bald/crates/bald-env)
+    Checking equivalent v1.0.2
+    Checking bald-cache-metadata-types v0.1.0 (/workspace/bald/crates/bald-cache-metadata-types)
+    Checking hashbrown v0.15.5
+    Checking bald-parallel-write v0.1.0 (/workspace/bald/crates/bald-parallel-write)
+    Checking bald-version-script v0.1.0 (/workspace/bald/crates/bald-version-script)
+    Checking bald-layout-control v0.1.0 (/workspace/bald/crates/bald-layout-control)
+    Checking bald-performance-policy v0.1.0 (/workspace/bald/crates/bald-performance-policy)
+    Checking bald-balanced-order-types v0.1.0 (/workspace/bald/crates/bald-balanced-order-types)
+    Checking bald-args-common v0.1.0 (/workspace/bald/crates/bald-args-common)
+    Checking bald-cardinality v0.1.0 (/workspace/bald/crates/bald-cardinality)
+    Checking bald-call-graph-types v0.1.0 (/workspace/bald/crates/bald-call-graph-types)
+    Checking bald-aarch64-errata-types v0.1.0 (/workspace/bald/crates/bald-aarch64-errata-types)
+    Checking bald-veneer-routes v0.1.0 (/workspace/bald/crates/bald-veneer-routes)
+    Checking bald-args-elf v0.1.0 (/workspace/bald/crates/bald-args-elf)
+    Checking bald-elf-sparc64-plt v0.1.0 (/workspace/bald/crates/bald-elf-sparc64-plt)
+    Checking bald-layout-records v0.1.0 (/workspace/bald/crates/bald-layout-records)
+    Checking bytemuck v1.25.1
+    Checking bald-binary-read v0.1.0 (/workspace/bald/crates/bald-binary-read)
+    Checking bald-elf-abi v0.1.0 (/workspace/bald/crates/bald-elf-abi)
+    Checking bald-arena-core v0.1.0 (/workspace/bald/crates/bald-arena-core)
+    Checking bald-eh-frame-read v0.1.0 (/workspace/bald/crates/bald-eh-frame-read)
+    Checking bald-cache-gc-codec v0.1.0 (/workspace/bald/crates/bald-cache-gc-codec)
+    Checking bald-input-cache-notes v0.1.0 (/workspace/bald/crates/bald-input-cache-notes)
+    Checking bald-input-storage v0.1.0 (/workspace/bald/crates/bald-input-storage)
+    Checking bald-elf-crel v0.1.0 (/workspace/bald/crates/bald-elf-crel)
+    Checking bald-section-class v0.1.0 (/workspace/bald/crates/bald-section-class)
+    Checking bald-elf64-view v0.1.0 (/workspace/bald/crates/bald-elf64-view)
+    Checking bald-dynamic v0.1.0 (/workspace/bald/crates/bald-dynamic)
+    Checking bald-input-relocations v0.1.0 (/workspace/bald/crates/bald-input-relocations)
+    Checking bald-merge-radix v0.1.0 (/workspace/bald/crates/bald-merge-radix)
+    Checking bald-input-types v0.1.0 (/workspace/bald/crates/bald-input-types)
+    Checking bald-layout-merge-types v0.1.0 (/workspace/bald/crates/bald-layout-merge-types)
+    Checking bald-input-cache-types v0.1.0 (/workspace/bald/crates/bald-input-cache-types)
+    Checking bald-input-fingerprint v0.1.0 (/workspace/bald/crates/bald-input-fingerprint)
+    Checking bald-input-cache-format v0.1.0 (/workspace/bald/crates/bald-input-cache-format)
+    Checking bald-folded-sections v0.1.0 (/workspace/bald/crates/bald-folded-sections)
+    Checking bald-layout-bin-names v0.1.0 (/workspace/bald/crates/bald-layout-bin-names)
+    Checking bald-input-cache-state v0.1.0 (/workspace/bald/crates/bald-input-cache-state)
+    Checking bald-input-cache-fingerprint v0.1.0 (/workspace/bald/crates/bald-input-cache-fingerprint)
+    Checking bald-layout-script-types v0.1.0 (/workspace/bald/crates/bald-layout-script-types)
+    Checking bald-layout-placement v0.1.0 (/workspace/bald/crates/bald-layout-placement)
+    Checking bald-layout-bin-merge-core v0.1.0 (/workspace/bald/crates/bald-layout-bin-merge-core)
+    Checking bald-layout-script-flags v0.1.0 (/workspace/bald/crates/bald-layout-script-flags)
+    Checking bald-input-cache-store v0.1.0 (/workspace/bald/crates/bald-input-cache-store)
+    Checking bald-layout-script-replay v0.1.0 (/workspace/bald/crates/bald-layout-script-replay)
+    Checking bald-sframe v0.1.0 (/workspace/bald/crates/bald-sframe)
+    Checking bald-layout-bin-script v0.1.0 (/workspace/bald/crates/bald-layout-bin-script)
+    Checking bald-layout-types v0.1.0 (/workspace/bald/crates/bald-layout-types)
+    Checking bald-layout-bin-merge-scan v0.1.0 (/workspace/bald/crates/bald-layout-bin-merge-scan)
+    Checking bald-layout-bin-chunks v0.1.0 (/workspace/bald/crates/bald-layout-bin-chunks)
+    Checking bald-layout-bin-classify v0.1.0 (/workspace/bald/crates/bald-layout-bin-classify)
+    Checking bald-layout-bin-merge-dedup v0.1.0 (/workspace/bald/crates/bald-layout-bin-merge-dedup)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 6.35s

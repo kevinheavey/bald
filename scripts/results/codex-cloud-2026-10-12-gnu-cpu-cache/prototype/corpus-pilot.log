@@ -1,0 +1,64 @@
+{"progress": "chain-9", "blocks": 8}
+{"case": "chain-9", "threads": 1, "rival": "before", "ratio": [1.03650848241017, 0.919013432066794, 1.1690251704940802], "verdict": "inconclusive"}
+{"progress": "chain-61", "blocks": 8}
+{"case": "chain-61", "threads": 1, "rival": "before", "ratio": [1.0252168894123679, 0.93949626514114, 1.118758753318162], "verdict": "inconclusive"}
+{"progress": "chain-201", "blocks": 8}
+{"case": "chain-201", "threads": 1, "rival": "before", "ratio": [0.9912484992929854, 0.9453927845611966, 1.03932841819462], "verdict": "inconclusive"}
+{"progress": "chain-2000", "blocks": 8}
+{"case": "chain-2000", "threads": 1, "rival": "before", "ratio": [1.0638033840128782, 0.9526996456480612, 1.1878640293473004], "verdict": "inconclusive"}
+{"progress": "cpp-debug", "blocks": 8}
+{"case": "cpp-debug", "threads": 1, "rival": "before", "ratio": [1.0160980919950873, 0.9332047608656256, 1.1063545492399418], "verdict": "inconclusive"}
+{"progress": "cpp-debug-gc", "blocks": 8}
+{"case": "cpp-debug-gc", "threads": 1, "rival": "before", "ratio": [0.9627250010130807, 0.843599697764608, 1.098672071637293], "verdict": "inconclusive"}
+{"progress": "cpp-release", "blocks": 8}
+{"case": "cpp-release", "threads": 1, "rival": "before", "ratio": [0.995160582250173, 0.9357034823318947, 1.0583957451953003], "verdict": "inconclusive"}
+{"progress": "archive-01-percent", "blocks": 8}
+{"case": "archive-01-percent", "threads": 1, "rival": "before", "ratio": [1.0346610076153318, 0.9845839503440053, 1.0872850408596866], "verdict": "inconclusive"}
+{"progress": "archive-25-percent", "blocks": 8}
+{"case": "archive-25-percent", "threads": 1, "rival": "before", "ratio": [1.0274274509327335, 0.9729508429308634, 1.0849542652640922], "verdict": "inconclusive"}
+{"progress": "archive-100-percent", "blocks": 8}
+{"case": "archive-100-percent", "threads": 1, "rival": "before", "ratio": [1.029706784420532, 0.8842209583268051, 1.1991302082321718], "verdict": "inconclusive"}
+{"progress": "custom-sections-12288", "blocks": 8}
+{"case": "custom-sections-12288", "threads": 1, "rival": "before", "ratio": [0.922802230844007, 0.7148767100928386, 1.1912039449992522], "verdict": "inconclusive"}
+{"progress": "shared-library-400", "blocks": 8}
+{"case": "shared-library-400", "threads": 1, "rival": "before", "ratio": [0.9901640880222682, 0.9129339167197692, 1.0739275902156207], "verdict": "inconclusive"}
+{"progress": "ripgrep-debug", "blocks": 8}
+{"case": "ripgrep-debug", "threads": 1, "rival": "before", "ratio": [1.0083300674850681, 0.9758198960597126, 1.0419233396448662], "verdict": "inconclusive"}
+{"progress": "ripgrep-release", "blocks": 8}
+{"case": "ripgrep-release", "threads": 1, "rival": "before", "ratio": [0.9986889832177612, 0.9412590206575421, 1.0596229765785181], "verdict": "inconclusive"}
+{"progress": "chain-9-relative", "blocks": 8}
+{"case": "chain-9-relative", "threads": 1, "rival": "before", "ratio": [1.0582922901300353, 0.9859649991585734, 1.1359252836606497], "verdict": "inconclusive"}
+{"progress": "chain-2000-relative", "blocks": 8}
+{"case": "chain-2000-relative", "threads": 1, "rival": "before", "ratio": [1.0142802761271652, 0.9855921235114675, 1.0438034700148744], "verdict": "inconclusive"}
+{"progress": "chain-9", "blocks": 8}
+{"case": "chain-9", "threads": 4, "rival": "before", "ratio": [1.0319590714812636, 0.9883603658694297, 1.0774810099509382], "verdict": "inconclusive"}
+{"progress": "chain-61", "blocks": 8}
+{"case": "chain-61", "threads": 4, "rival": "before", "ratio": [0.9745043905003493, 0.914302492264303, 1.038670259721805], "verdict": "inconclusive"}
+{"progress": "chain-201", "blocks": 8}
+{"case": "chain-201", "threads": 4, "rival": "before", "ratio": [1.0402104254118172, 0.9945569665154339, 1.0879595292831747], "verdict": "inconclusive"}
+{"progress": "chain-2000", "blocks": 8}
+{"case": "chain-2000", "threads": 4, "rival": "before", "ratio": [1.0007225606900956, 0.9423405767852685, 1.0627215553961464], "verdict": "inconclusive"}
+{"progress": "cpp-debug", "blocks": 8}
+{"case": "cpp-debug", "threads": 4, "rival": "before", "ratio": [0.9790368571322088, 0.9185535710681769, 1.0435027393216354], "verdict": "inconclusive"}
+{"progress": "cpp-debug-gc", "blocks": 8}
+{"case": "cpp-debug-gc", "threads": 4, "rival": "before", "ratio": [0.9901467616758776, 0.8997900077217909, 1.089577124933307], "verdict": "inconclusive"}
+{"progress": "cpp-release", "blocks": 8}
+{"case": "cpp-release", "threads": 4, "rival": "before", "ratio": [1.0192079973773147, 0.9480236870809589, 1.0957373281635807], "verdict": "inconclusive"}
+{"progress": "archive-01-percent", "blocks": 8}
+{"case": "archive-01-percent", "threads": 4, "rival": "before", "ratio": [1.0296364187641491, 0.9784887856664284, 1.0834576444567172], "verdict": "inconclusive"}
+{"progress": "archive-25-percent", "blocks": 8}
+{"case": "archive-25-percent", "threads": 4, "rival": "before", "ratio": [0.9793150717812027, 0.9312847881533521, 1.029822479672992], "verdict": "inconclusive"}
+{"progress": "archive-100-percent", "blocks": 8}
+{"case": "archive-100-percent", "threads": 4, "rival": "before", "ratio": [0.9645244350948314, 0.8764850724932555, 1.0614069937878632], "verdict": "inconclusive"}
+{"progress": "custom-sections-12288", "blocks": 8}
+{"case": "custom-sections-12288", "threads": 4, "rival": "before", "ratio": [1.030397451652058, 0.9677900967193526, 1.0970549419446485], "verdict": "inconclusive"}
+{"progress": "shared-library-400", "blocks": 8}
+{"case": "shared-library-400", "threads": 4, "rival": "before", "ratio": [1.0046965163304535, 0.9348745982653047, 1.0797331447442868], "verdict": "inconclusive"}
+{"progress": "ripgrep-debug", "blocks": 8}
+{"case": "ripgrep-debug", "threads": 4, "rival": "before", "ratio": [0.9971674692253069, 0.9583436282775118, 1.037564118278112], "verdict": "inconclusive"}
+{"progress": "ripgrep-release", "blocks": 8}
+{"case": "ripgrep-release", "threads": 4, "rival": "before", "ratio": [0.9715999535834474, 0.8791430154962929, 1.073780321476418], "verdict": "inconclusive"}
+{"progress": "chain-9-relative", "blocks": 8}
+{"case": "chain-9-relative", "threads": 4, "rival": "before", "ratio": [1.0558823850183192, 0.9760139638484026, 1.1422865371679682], "verdict": "inconclusive"}
+{"progress": "chain-2000-relative", "blocks": 8}
+{"case": "chain-2000-relative", "threads": 4, "rival": "before", "ratio": [1.0361345730821196, 0.9853092915419158, 1.089581578852284], "verdict": "inconclusive"}

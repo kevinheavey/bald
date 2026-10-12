@@ -1,0 +1,570 @@
+diff --git a/README.md b/README.md
+index 50384ea8..23b73b61 100644
+--- a/README.md
++++ b/README.md
+@@ -68,7 +68,7 @@ uv python install
+ 
+ ```
+ scripts/test-all.sh   # project gate: tests, skip census, harnesses, fuzz build
+-cargo build --release # binary lands in target/release/bald
++scripts/build-release.sh -p bald # release executables land in target/release/
+ scripts/bench.sh      # synthetic benchmark vs system linkers
+ ```
+ 
+@@ -90,6 +90,19 @@ See [scripts/README.md](scripts/README.md) for the developer-tooling catalog
+ and [fuzz/corpus/README.md](fuzz/corpus/README.md) for the coverage-guided
+ parser corpora and their content-addressed filenames.
+ 
++Cargo release builds, including `cargo install bald`, automatically build
++`bald` as static PIE on native x86-64 GNU/Linux when the static glibc SDK and
++runtime probes succeed. This reduces process startup work while preserving
++address randomization. Cargo installs `bald` and `bald-dynamic` together in
++one command. For manual distribution, install `bald-dynamic` beside `bald`:
++shared plugins are handed to that companion
++with the original arguments, because static glibc cannot safely load LLVM's
++dynamic thread-local storage. Normal object links stay in the static process.
++Other hosts, debug builds and installations without a working static SDK
++retain their dynamic runtime defaults. Set `BALD_DYNAMIC_RUNTIME=1` during
++the build to explicitly select the dynamic runtime. Compact RELR relocations
++are enabled when the build-time runtime probe confirms host support.
++
+ The project is a cargo workspace of small crates, so release builds
+ parallelize codegen and an edit recompiles only its crate and dependents.
+ `crates/bald` dispatches to the format frontends and owns the integration tests.
+diff --git a/crates/bald-dynamic-library/src/library.rs b/crates/bald-dynamic-library/src/library.rs
+index c16aead7..c4e74ba2 100644
+--- a/crates/bald-dynamic-library/src/library.rs
++++ b/crates/bald-dynamic-library/src/library.rs
+@@ -6,6 +6,16 @@ use std::path::Path;
+ use std::ptr::NonNull;
+ use std::sync::atomic::{AtomicBool, Ordering};
+ 
++// A static glibc process cannot safely load libraries with dynamic TLS.
++// One-shot frontends may hand the invocation to a dynamic companion instead.
++static LOADER_HOST: std::sync::OnceLock<fn() -> Result<()>> = std::sync::OnceLock::new();
++
++/// Install a process handoff before any libraries or worker threads exist.
++/// The callback must replace this process or return an error.
++pub fn set_process_loader_host(host: fn() -> Result<()>) {
++    let _ = LOADER_HOST.set(host);
++}
++
+ static OPENED: AtomicBool = AtomicBool::new(false);
+ 
+ /// Whether any library was loaded; its exit handlers must then run.
+@@ -16,6 +26,10 @@ pub fn any_opened() -> bool {
+ pub struct DynamicLibrary(NonNull<c_void>);
+ impl DynamicLibrary {
+     pub fn open(path: &Path) -> Result<Self> {
++        if let Some(host) = LOADER_HOST.get() {
++            host()?;
++            anyhow::bail!("dynamic plugin host returned without replacing this process");
++        }
+         #[cfg(unix)]
+         let handle = {
+             let path = CString::new(path.as_os_str().as_encoded_bytes())?;
+diff --git a/crates/bald-native-process/src/lib.rs b/crates/bald-native-process/src/lib.rs
+index 35e82625..4395fed9 100644
+--- a/crates/bald-native-process/src/lib.rs
++++ b/crates/bald-native-process/src/lib.rs
+@@ -3,6 +3,15 @@
+ use bald_error::ErrorKind;
+ use bald_native_types::{CliFailure, Completion, Invocation};
+ 
++#[cfg(target_os = "linux")]
++mod loader_host;
++
++/// Configure the companion for a one-shot frontend linked with static glibc.
++#[cfg(target_os = "linux")]
++pub fn configure_static_loader_host() {
++    bald_dynamic_library::library::set_process_loader_host(loader_host::exec);
++}
++
+ pub type WasmLink = fn(&[&str]) -> anyhow::Result<()>;
+ 
+ pub fn main(
+diff --git a/crates/bald-subprocess/src/lib.rs b/crates/bald-subprocess/src/lib.rs
+index b27ad9fd..312b14a6 100644
+--- a/crates/bald-subprocess/src/lib.rs
++++ b/crates/bald-subprocess/src/lib.rs
+@@ -49,6 +49,15 @@ pub fn fork_early_exit(output: &std::path::Path) -> Option<i32> {
+         if libc::pipe(fds.as_mut_ptr()) != 0 {
+             return None;
+         }
++        // A plugin-host exec must not leave this pipe in its descendants.
++        // EOF makes the parent waitpid the same PID for its final exit status.
++        if libc::fcntl(fds[0], libc::F_SETFD, libc::FD_CLOEXEC) < 0
++            || libc::fcntl(fds[1], libc::F_SETFD, libc::FD_CLOEXEC) < 0
++        {
++            libc::close(fds[0]);
++            libc::close(fds[1]);
++            return None;
++        }
+         let pid = libc::fork();
+         if pid < 0 {
+             libc::close(fds[0]);
+diff --git a/crates/bald/Cargo.toml b/crates/bald/Cargo.toml
+index d9768be5..df7a0478 100644
+--- a/crates/bald/Cargo.toml
++++ b/crates/bald/Cargo.toml
+@@ -2,6 +2,15 @@
+ name = "bald"
+ version.workspace = true
+ edition.workspace = true
++default-run = "bald"
++
++[[bin]]
++name = "bald"
++path = "src/main.rs"
++
++[[bin]]
++name = "bald-dynamic"
++path = "src/dynamic.rs"
+ 
+ [dependencies]
+ bald-elf = { path = "../bald-elf" }
+diff --git a/crates/bald/src/main.rs b/crates/bald/src/main.rs
+index 17baa094..e358b142 100644
+--- a/crates/bald/src/main.rs
++++ b/crates/bald/src/main.rs
+@@ -4,5 +4,10 @@
+ static GLOBAL: bald_bumpalloc::Bump = bald_bumpalloc::Bump;
+ 
+ fn main() {
++    #[cfg(any(
++        bald_static_pie,
++        all(target_os = "linux", target_env = "gnu", target_feature = "crt-static")
++    ))]
++    bald_native_process::configure_static_loader_host();
+     bald_native_process::main(bald::link, Some(bald_wasm::run_one_shot));
+ }
+diff --git a/scripts/build-release.sh b/scripts/build-release.sh
+index 6d5247d2..54ec17ad 100755
+--- a/scripts/build-release.sh
++++ b/scripts/build-release.sh
+@@ -20,11 +20,22 @@ unset CARGO_ENCODED_RUSTFLAGS CARGO_MAKEFLAGS CARGO_TARGET_DIR MAKEFLAGS MFLAGS
+     NUM_JOBS RUSTC_WRAPPER RUSTC_WORKSPACE_WRAPPER RUSTFLAGS RUST_BACKTRACE \
+     RUST_LIB_BACKTRACE RUST_MIN_STACK
+ export LANG=C LC_ALL=C TZ=UTC
+-# Bald already requires the host glibc used to build it (currently 2.39), so
+-# GNU's compact RELR encoding does not raise its runtime floor. It replaces
+-# roughly nineteen thousand startup relocations with a 4 KiB bitmap and cuts
+-# deterministic loader work on every invocation. Other hosts keep their
+-# native linker defaults.
++# The bald package's build.rs owns static PIE and compact relocations, so
++# cargo install and this reproducible build use the same runtime policy.
++# Explicit selection of bald must also ship its plugin host.
++select_bin=
++for argument in "$@"; do
++    if [ "$select_bin" = yes ]; then
++        [ "$argument" != bald ] || set -- "$@" --bin bald-dynamic
++        select_bin=
++    fi
++    case "$argument" in
++        --bin) select_bin=yes ;;
++        --bin=bald) set -- "$@" --bin bald-dynamic ;;
++    esac
++done
++# Preserve compact relocations for standalone frontend packages too. The
++# bald package also supplies this per bin for ordinary Cargo installations.
+ SELF_LINK_FLAGS=
+ case $(rustc -vV | sed -n 's/^host: //p') in
+     *-linux-gnu) SELF_LINK_FLAGS='-Clink-arg=-Wl,-z,pack-relative-relocs' ;;
+diff --git a/crates/bald/build.rs b/crates/bald/build.rs
+new file mode 100644
+index 00000000..cff48b69
+--- /dev/null
++++ b/crates/bald/build.rs
+@@ -0,0 +1,175 @@
++//! Package-local runtime policy, including ordinary `cargo install` builds.
++use std::env;
++use std::fs;
++use std::path::{Path, PathBuf};
++use std::process::Command;
++
++fn main() {
++    println!("cargo:rustc-check-cfg=cfg(bald_static_pie)");
++    println!("cargo:rerun-if-changed=build.rs");
++    for name in ["BALD_DYNAMIC_RUNTIME", "RUSTC_LINKER", "RUSTC", "PATH"] {
++        println!("cargo:rerun-if-env-changed={name}");
++    }
++    let target = env::var("TARGET").unwrap_or_default();
++    if target != "x86_64-unknown-linux-gnu"
++        || env::var("HOST").unwrap_or_default() != target
++        || env::var("PROFILE").unwrap_or_default() != "release"
++    {
++        return;
++    }
++    let driver = env::var("RUSTC_LINKER").unwrap_or_else(|_| "cc".into());
++    let output = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo supplies OUT_DIR"));
++    let source = output.join("runtime-probe.rs");
++    fs::write(
++        &source,
++        "fn main() { std::panic::set_hook(Box::new(|_| {})); assert!(std::thread::spawn(|| std::panic::catch_unwind(|| panic!(\"probe\")).is_err()).join().unwrap()); }",
++    )
++    .expect("write runtime probe");
++    let compact = "-Wl,-z,pack-relative-relocs";
++    let relr = probe(&source, &output, &driver, &[compact], false);
++    if relr {
++        for binary in ["bald", "bald-dynamic"] {
++            println!("cargo:rustc-link-arg-bin={binary}={compact}");
++        }
++    }
++    if env::var_os("BALD_DYNAMIC_RUNTIME").is_some() {
++        return;
++    }
++    let native = output.join("static-runtime");
++    if !static_libraries(&native, &driver) {
++        println!("cargo:warning=static glibc SDK unavailable; building dynamically linked bald");
++        return;
++    }
++    let search = format!("-L{}", native.display());
++    let mut flags = vec!["-static-pie", search.as_str()];
++    if relr {
++        flags.push(compact);
++    }
++    if !probe(&source, &output, &driver, &flags, true) {
++        println!("cargo:warning=static PIE runtime probe failed; building dynamically linked bald");
++        return;
++    }
++    // Cargo cannot set crt-static for one bin. GNU INPUT scripts redirect
++    // rustc's native runtime library names to SDK archives, only for bald.
++    // The compiler driver selects rcrt1.o through -static-pie. Rust libraries,
++    // proc macros, tests and the dynamic companion keep their normal flags.
++    println!("cargo:rustc-link-arg-bin=bald=-static-pie");
++    println!("cargo:rustc-link-arg-bin=bald={search}");
++    println!("cargo:rustc-cfg=bald_static_pie");
++}
++
++fn static_libraries(directory: &Path, driver: &str) -> bool {
++    if fs::create_dir_all(directory).is_err() {
++        return false;
++    }
++    for (name, archive) in [
++        ("gcc_s", "gcc_eh"),
++        ("util", "util"),
++        ("rt", "rt"),
++        ("pthread", "pthread"),
++        ("m", "m"),
++        ("dl", "dl"),
++        ("c", "c"),
++    ] {
++        let Ok(result) = Command::new(driver)
++            .arg(format!("-print-file-name=lib{archive}.a"))
++            .output()
++        else {
++            return false;
++        };
++        let Ok(path) = std::str::from_utf8(&result.stdout) else {
++            return false;
++        };
++        let path = path.trim();
++        if !result.status.success()
++            || !Path::new(path).is_absolute()
++            || !Path::new(path).is_file()
++            || path.contains(['"', '\\', '\n', '\r'])
++        {
++            return false;
++        }
++        println!("cargo:rerun-if-changed={path}");
++        if fs::write(
++            directory.join(format!("lib{name}.so")),
++            format!("INPUT ( \"{path}\" )\n"),
++        )
++        .is_err()
++        {
++            return false;
++        }
++    }
++    true
++}
++
++fn probe(source: &Path, directory: &Path, driver: &str, flags: &[&str], static_pie: bool) -> bool {
++    let binary = directory.join("runtime-probe");
++    let mut command = Command::new(env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()));
++    command
++        .arg(source)
++        .args(["--crate-name", "bald_runtime_probe", "-C", "opt-level=1"])
++        .arg("-C")
++        .arg(format!("linker={driver}"))
++        .arg("-o")
++        .arg(&binary);
++    for flag in flags {
++        command.arg("-C").arg(format!("link-arg={flag}"));
++    }
++    command.output().is_ok_and(|result| result.status.success())
++        && (!static_pie || is_static_pie(&binary))
++        && Command::new(binary)
++            .output()
++            .is_ok_and(|result| result.status.success())
++}
++
++// Check ELF identity without requiring readelf on an installer's machine.
++fn is_static_pie(path: &Path) -> bool {
++    let Ok(data) = fs::read(path) else {
++        return false;
++    };
++    let number = |offset: usize, size: usize| -> Option<usize> {
++        let mut bytes = [0; 8];
++        bytes[..size].copy_from_slice(data.get(offset..offset.checked_add(size)?)?);
++        usize::try_from(u64::from_le_bytes(bytes)).ok()
++    };
++    if data.get(..6) != Some(b"\x7fELF\x02\x01") || number(16, 2) != Some(3) {
++        return false;
++    }
++    let (Some(offset), Some(size), Some(count)) = (number(32, 8), number(54, 2), number(56, 2))
++    else {
++        return false;
++    };
++    if size < 56 {
++        return false;
++    }
++    for index in 0..count {
++        let Some(header) = index.checked_mul(size).and_then(|n| offset.checked_add(n)) else {
++            return false;
++        };
++        match number(header, 4) {
++            Some(3) => return false, // PT_INTERP
++            Some(2) => {
++                let (Some(start), Some(length)) = (number(header + 8, 8), number(header + 32, 8))
++                else {
++                    return false;
++                };
++                let Some(entries) = start
++                    .checked_add(length)
++                    .and_then(|end| data.get(start..end))
++                else {
++                    return false;
++                };
++                let (entries, remainder) = entries.as_chunks::<16>();
++                if !remainder.is_empty()
++                    || entries
++                        .iter()
++                        .any(|entry| entry[..8] == 1_u64.to_le_bytes())
++                {
++                    return false; // DT_NEEDED
++                }
++            }
++            Some(_) => {}
++            None => return false,
++        }
++    }
++    true
++}
+diff --git a/crates/bald/src/dynamic.rs b/crates/bald/src/dynamic.rs
+new file mode 100644
+index 00000000..c16a81d3
+--- /dev/null
++++ b/crates/bald/src/dynamic.rs
+@@ -0,0 +1,7 @@
++//! Dynamic companion for shared plugins requested by the static frontend.
++#[global_allocator]
++static GLOBAL: bald_bumpalloc::Bump = bald_bumpalloc::Bump;
++
++fn main() {
++    bald_native_process::main(bald::link, Some(bald_wasm::run_one_shot));
++}
+diff --git a/crates/bald-native-process/src/loader_host.rs b/crates/bald-native-process/src/loader_host.rs
+new file mode 100644
+index 00000000..f5d9b285
+--- /dev/null
++++ b/crates/bald-native-process/src/loader_host.rs
+@@ -0,0 +1,29 @@
++//! Replace a static one-shot process when it first needs a shared plugin.
++use anyhow::{Context, Result, ensure};
++use std::os::unix::process::CommandExt;
++
++pub(crate) fn exec() -> Result<()> {
++    let current = std::env::current_exe().context("locating static linker executable")?;
++    let host = current.with_file_name("bald-dynamic");
++    ensure!(
++        host != current,
++        "dynamic loader companion must not be statically linked"
++    );
++    let mut arguments = std::env::args_os();
++    let program = arguments.next();
++    let mut command = std::process::Command::new(&host);
++    command.args(arguments);
++    if let Some(program) = program {
++        command.arg0(program);
++    }
++    // exec preserves the process group, inherited stdio and parent-death signal.
++    // It also keeps the original PID when invoked from a Linux worker thread.
++    // The fork completion pipe is close-on-exec: its parent falls back to
++    // waitpid and receives this host's exit status after the output is ready.
++    Err(command.exec()).with_context(|| {
++        format!(
++            "cannot execute dynamic plugin host {}; install it beside bald",
++            host.display()
++        )
++    })
++}
+diff --git a/scripts/check-cargo-install-runtime.py b/scripts/check-cargo-install-runtime.py
+new file mode 100644
+index 00000000..2cc7e7cf
+--- /dev/null
++++ b/scripts/check-cargo-install-runtime.py
+@@ -0,0 +1,81 @@
++"""Check package-local Cargo installation and static-runtime fallback policies.
++
++Run on native x86-64 GNU/Linux with the static glibc SDK installed. A tiny
++isolated package uses Bald's actual build.rs, without workspace configuration
++or release scripts. The real Bald pair is checked separately by
++check-linux-release-runtime.py.
++"""
++import os
++from pathlib import Path
++import shutil
++import subprocess
++import tempfile
++
++
++def run(command, environment):
++    result = subprocess.run(list(map(str, command)), env=environment,
++                            capture_output=True, text=True, timeout=120)
++    assert result.returncode == 0, (command, result.stdout, result.stderr)
++    return result.stdout
++
++
++with tempfile.TemporaryDirectory(prefix="bald-cargo-runtime-") as temporary:
++    root = Path(temporary)
++    source = root / "src"
++    source.mkdir()
++    (root / "Cargo.toml").write_text('''[package]
++name = "bald-cargo-runtime-check"
++version = "0.0.0"
++edition = "2024"
++default-run = "bald"
++[[bin]]
++name = "bald"
++path = "src/main.rs"
++[[bin]]
++name = "bald-dynamic"
++path = "src/dynamic.rs"
++''')
++    shutil.copy2(Path(__file__).resolve().parents[1] / "crates/bald/build.rs", root / "build.rs")
++    for name in ("main.rs", "dynamic.rs"):
++        (source / name).write_text('fn main() { println!("installed"); }\n')
++    driver = root / "missing-sdk-cc"
++    driver.write_text('''#!/bin/sh
++case "$1" in
++    -print-file-name=*) printf '%s\\n' "${1#-print-file-name=}" ;;
++    *) exec cc "$@" ;;
++esac
++''')
++    driver.chmod(0o755)
++    environment = dict(os.environ)
++    for name in ("RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "RUSTC_WRAPPER",
++                 "RUSTC_WORKSPACE_WRAPPER", "BALD_DYNAMIC_RUNTIME",
++                 "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER"):
++        environment.pop(name, None)
++    for name, override, extra, expected_static in (
++        ("default", {}, [], True),
++        ("explicit-dynamic", {"BALD_DYNAMIC_RUNTIME": "1"}, [], False),
++        ("missing-sdk", {"CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER": str(driver)}, [], False),
++        ("debug", {}, ["--debug"], False),
++    ):
++        current = environment | override
++        install = root / ("installed-" + name)
++        run(["cargo", "install", "--path", root, "--root", install,
++             "--target-dir", root / "target", "--offline", *extra], current)
++        binaries = install / "bin"
++        assert sorted(path.name for path in binaries.iterdir()) == ["bald", "bald-dynamic"]
++        primary = binaries / "bald"
++        dynamic = run(["readelf", "-d", primary], current)
++        headers = run(["readelf", "-l", primary], current)
++        assert ("NEEDED" not in dynamic) == expected_static, (name, dynamic)
++        assert ("INTERP" not in headers) == expected_static, (name, headers)
++        assert "NEEDED" in run(["readelf", "-d", binaries / "bald-dynamic"], current)
++        assert run([primary], current).strip() == "installed"
++        assert run([binaries / "bald-dynamic"], current).strip() == "installed"
++        print("Passed ordinary Cargo install:", name, flush=True)
++    # Cross builds and other targets must not run native-host probes.
++    script = next((root / "target/release/build").glob("*/build-script-build"))
++    for host, target in (("aarch64-unknown-linux-gnu", "x86_64-unknown-linux-gnu"),
++                         ("aarch64-unknown-linux-gnu", "aarch64-unknown-linux-gnu")):
++        output = run([script], environment | {"HOST": host, "TARGET": target, "PROFILE": "release"})
++        assert "rustc-link-arg" not in output and "rustc-cfg=" not in output, output
++    print("Passed cross-build and unsupported-target policy checks", flush=True)
+diff --git a/scripts/check-linux-release-runtime.py b/scripts/check-linux-release-runtime.py
+new file mode 100644
+index 00000000..f2723c59
+--- /dev/null
++++ b/scripts/check-linux-release-runtime.py
+@@ -0,0 +1,76 @@
++"""Check static PIE packaging and actual GCC/LLVM plugin behavior on x86-64 GNU/Linux.
++Run with managed Python after scripts/build-release.sh -p bald.
++"""
++import argparse
++import os
++from pathlib import Path
++import shutil
++import struct
++import subprocess
++import tempfile
++
++parser = argparse.ArgumentParser(description=__doc__)
++parser.add_argument("--binary", type=Path, default=Path("target/release/bald"))
++parser.add_argument("--llvm-library", type=Path, required=True)
++parser.add_argument("--adapter", type=Path, required=True)
++args = parser.parse_args()
++binary = args.binary.resolve()
++environment = dict(os.environ, BALD_CACHE="0")
++
++def run(command, expected=0):
++    result = subprocess.run(list(map(str, command)), env=environment,
++                            capture_output=True, text=True, timeout=60)
++    assert result.returncode == expected, (command, result.returncode, result.stderr)
++    return result.stdout
++
++assert "DYN (Position-Independent Executable file)" in run(["readelf", "-h", binary])
++assert "INTERP" not in run(["readelf", "-l", binary])
++assert "NEEDED" not in run(["readelf", "-d", binary])
++host = binary.with_name("bald-dynamic")
++assert "NEEDED" in run(["readelf", "-d", host])
++
++with tempfile.TemporaryDirectory(prefix="bald-release-runtime-") as temporary:
++    directory = Path(temporary)
++    c = directory / "start.c"
++    c.write_text('void _start(void) { __asm__ volatile("syscall" :: "a"(60), "D"(42)); __builtin_unreachable(); }\n')
++    obj = directory / "start.o"
++    run(["gcc", "-flto", "-c", "-O2", "-ffreestanding", "-fno-pie", c, "-o", obj])
++    ir = directory / "answer.ll"
++    ir.write_text('target triple = "x86_64-pc-windows-msvc"\ndefine i32 @answer() { ret i32 42 }\n')
++    for flags in (["--no-fork"], []):
++        output = directory / "gcc-lto"
++        run([binary, *flags, "--threads=1", "-e", "_start", obj, "-o", output])
++        run([output], expected=42)
++        for mode in ("full", "thin"):
++            bitcode = directory / f"answer-{mode}.bc"
++            run(["clang", "--target=x86_64-pc-windows-msvc", "-O2", "-c", f"-flto={mode}", ir, "-o", bitcode])
++            output = directory / f"answer-{mode}.dll"
++            command = [*flags, "--threads=1", "-shared", "/nodefaultlib", "--lto-library", args.llvm_library,
++                       "--lto-adapter", args.adapter, bitcode, "/export:answer", "-o", output]
++            run([binary, *command])
++            # Embedded-helper discovery must work through the companion too.
++            automatic = [item for item in command if item not in ("--lto-adapter", args.adapter)]
++            output.unlink()
++            run([binary, *automatic])
++            data = output.read_bytes()
++            pe = struct.unpack_from("<I", data, 0x3c)[0]
++            count = struct.unpack_from("<H", data, pe + 6)[0]
++            optional = struct.unpack_from("<H", data, pe + 20)[0]
++            code = None
++            for index in range(count):
++                section = pe + 24 + optional + index * 40
++                if data[section:section + 8].rstrip(b"\0") == b".text":
++                    offset = struct.unpack_from("<I", data, section + 20)[0]
++                    code = data[offset:offset + 6]
++            assert code == b"\xb8\x2a\0\0\0\xc3", code
++            print("Passed LLVM", mode, "fork=" + str(not flags), flush=True)
++    # A partial installation must give an error rather than attempt unsafe dlopen.
++    isolated = directory / "isolated"
++    isolated.mkdir()
++    copy = isolated / "bald"
++    shutil.copy2(binary, copy)
++    result = subprocess.run(list(map(str, [copy, *command])), env=environment,
++                            capture_output=True, text=True, timeout=60)
++    assert result.returncode == 1, result.stderr
++    assert "install it beside bald" in result.stderr, result.stderr
++print("Static PIE, dynamic companion, GCC LTO, LLVM full/thin LTO, fork completion and missing-host checks passed")

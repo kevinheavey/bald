@@ -1,0 +1,5 @@
+Passed LLVM full fork=False
+Passed LLVM thin fork=False
+Passed LLVM full fork=True
+Passed LLVM thin fork=True
+Static PIE, dynamic companion, GCC LTO, LLVM full/thin LTO, fork completion and missing-host checks passed

@@ -1,0 +1,12 @@
+chain-9 blocks 8
+chain-9 blocks 16
+{"case": "chain-9", "cold_ratio": [1.586547283214472, 1.504508811738079, 1.6730591819979528], "warm_ratio": [1.5861713455853035, 1.525664626398954, 1.6490777160471346], "medians_us": {"before": {"cold_parse_ns": 37.109, "warm_parse_ns": 4.0865}, "after": {"cold_parse_ns": 23.5645, "warm_parse_ns": 2.5415}}}
+chain-2000 blocks 8
+chain-2000 blocks 16
+{"case": "chain-2000", "cold_ratio": [4.830822746051597, 4.650217526822315, 5.018442313539796], "warm_ratio": [6.345662839695115, 6.220859092223147, 6.47297041745035], "medians_us": {"before": {"cold_parse_ns": 383.417, "warm_parse_ns": 367.511}, "after": {"cold_parse_ns": 79.5965, "warm_parse_ns": 56.0285}}}
+ripgrep-debug blocks 8
+ripgrep-debug blocks 16
+{"case": "ripgrep-debug", "cold_ratio": [2.1560178170318807, 2.019683453374794, 2.301555137064495], "warm_ratio": [3.211639849731901, 3.1172994969800905, 3.308835270521274], "medians_us": {"before": {"cold_parse_ns": 152.926, "warm_parse_ns": 89.889}, "after": {"cold_parse_ns": 77.65, "warm_parse_ns": 27.547}}}
+ripgrep-release blocks 8
+ripgrep-release blocks 16
+{"case": "ripgrep-release", "cold_ratio": [1.5032907388720202, 1.442246546082529, 1.5669186740067038], "warm_ratio": [1.7932661865015147, 1.7444569465641118, 1.8434410903539598], "medians_us": {"before": {"cold_parse_ns": 105.5345, "warm_parse_ns": 35.8835}, "after": {"cold_parse_ns": 69.888, "warm_parse_ns": 19.9425}}}

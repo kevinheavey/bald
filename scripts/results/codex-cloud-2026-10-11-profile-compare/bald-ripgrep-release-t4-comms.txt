@@ -1,0 +1,22 @@
+# To display the perf.data header info, please use --header/--header-only options.
+#
+#
+# Total Lost Samples: 0
+#
+# Samples: 2K of event 'cpu-clock:u'
+# Event count (approx.): 2227682989
+#
+# Overhead       Samples  Command        
+# ........  ............  ...............
+#
+    91.85%          2040  bald           
+     4.32%            96  python         
+     3.24%            72  profile-bald-ri
+     0.27%             6  bald-drain-0   
+     0.14%             3  bald-drain-1   
+     0.14%             3  bald-drain-2   
+
+
+#
+# (Cannot load tips.txt file, please install perf!)
+#

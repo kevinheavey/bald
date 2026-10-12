@@ -1,0 +1,79 @@
+{
+  "status": "passed",
+  "rows": [
+    {
+      "case": "chain-9",
+      "fork": false,
+      "arm": "before",
+      "verified_links": 3,
+      "identical_repeats": true,
+      "cache_written": true,
+      "descendants_reaped": true
+    },
+    {
+      "case": "chain-9",
+      "fork": false,
+      "arm": "after1",
+      "verified_links": 3,
+      "identical_repeats": true,
+      "cache_written": true,
+      "descendants_reaped": true
+    },
+    {
+      "case": "chain-9",
+      "fork": true,
+      "arm": "before",
+      "verified_links": 3,
+      "identical_repeats": true,
+      "cache_written": true,
+      "descendants_reaped": true
+    },
+    {
+      "case": "chain-9",
+      "fork": true,
+      "arm": "after1",
+      "verified_links": 3,
+      "identical_repeats": true,
+      "cache_written": true,
+      "descendants_reaped": true
+    },
+    {
+      "case": "chain-61",
+      "fork": false,
+      "arm": "before",
+      "verified_links": 3,
+      "identical_repeats": true,
+      "cache_written": true,
+      "descendants_reaped": true
+    },
+    {
+      "case": "chain-61",
+      "fork": false,
+      "arm": "after1",
+      "verified_links": 3,
+      "identical_repeats": true,
+      "cache_written": true,
+      "descendants_reaped": true
+    },
+    {
+      "case": "chain-61",
+      "fork": true,
+      "arm": "before",
+      "verified_links": 3,
+      "identical_repeats": true,
+      "cache_written": true,
+      "descendants_reaped": true
+    },
+    {
+      "case": "chain-61",
+      "fork": true,
+      "arm": "after1",
+      "verified_links": 3,
+      "identical_repeats": true,
+      "cache_written": true,
+      "descendants_reaped": true
+    }
+  ],
+  "verified_links": 24,
+  "note": "Functional only. The checker adopts and reaps forked descendants with a subreaper; benchmark timer unchanged."
+}

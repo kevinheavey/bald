@@ -1,0 +1,2 @@
+[ perf record: Woken up 2 times to write data ]
+[ perf record: Captured and wrote 0.395 MB /workspace/bench-cloud/cpu-startup-2026-10-11/current.perf (777 samples) ]

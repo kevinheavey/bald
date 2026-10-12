@@ -1,0 +1,19 @@
+[
+  {
+    "arm": "before",
+    "returncode": 0,
+    "stderr": "",
+    "output_exit": 42
+  },
+  {
+    "arm": "current",
+    "returncode": -11,
+    "stderr": ""
+  },
+  {
+    "arm": "dynamic",
+    "returncode": 0,
+    "stderr": "",
+    "output_exit": 42
+  }
+]

@@ -1,0 +1,7 @@
+{
+  "status": "not-qualified",
+  "copy_calibration": "Completed 16,384 verified links; parity gate failed, ratio 1.0759",
+  "precision_failure": "PosixPath in arguments metadata was not JSON serializable. Failed at first eight-block checkpoint after 1,024 verified timed links. Those raw samples were not persisted and are excluded from all inference. Log and exact failed script retained.",
+  "primary_status": "All primary data retained; comparative claims withheld pending explanation of independent-copy bias",
+  "fix": "Reference directory remains a JSON-serializable string in metadata; convert to Path only for executable selection"
+}

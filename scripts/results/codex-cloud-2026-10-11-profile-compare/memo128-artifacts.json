@@ -1,0 +1,10 @@
+{
+  "bald": {
+    "sha256": "d66fedfeeec35bab16108a4892ecdac682b60e40893482b5f27de5b8273b8b5b",
+    "bytes": 235772592
+  },
+  "bald-dynamic": {
+    "sha256": "0841ccb0091c898ceb6d228b327dece6a8366b9d97896fecb1be8bb6cda9a5b8",
+    "bytes": 234587304
+  }
+}

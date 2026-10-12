@@ -1,0 +1,12 @@
+[
+  {
+    "path": "/workspace/bald/target/release/bald",
+    "sha256": "60255090db19dbb2e25fb534c66cbb2167a9df13f370d23770f659b784f9d574",
+    "preparation": "byte-checked ordinary copy; unchanged source and executable contents"
+  },
+  {
+    "path": "/workspace/bald/target/release/bald-dynamic",
+    "sha256": "fd25b0a174530f13e2863a68b9c13e1ff085ac83b0b67a5b1f2a75ced63f26fb",
+    "preparation": "byte-checked ordinary copy; unchanged source and executable contents"
+  }
+]

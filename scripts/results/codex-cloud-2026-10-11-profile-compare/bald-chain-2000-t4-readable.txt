@@ -1,0 +1,32 @@
+   7.38%     24 <&bald_resolve_shards::resolve_mid::{closure#2} as core::ops::function::FnMut<(usize,)>>::call_mut
+   4.31%     14 bald_input_parse::object_parse_impl (.llvm.17798251816778520372)
+   4.31%     14 intel_check_word.constprop.0
+   4.00%     13 __syscall_cancel_arch_end
+   3.69%     12 __memcmp_evex_movbe
+   3.08%     10 rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::iter::enumerate::EnumerateProducer<rayon::slice::IterProducer<&bald_input_types::ObjectFile>>, rayon::iter::map::MapConsumer<rayon::iter::collect::consumer::CollectConsumer<core::result::Result<bald_layout_bin_classify::PreFile, anyhow::Error>>, bald_layout_bin_classify::classify_all::{closure#1}>>
+   3.08%     10 <bald_layout_assign_values::GlobalResolveContext>::resolve_general
+   2.77%      9 bald_layout_assign_locals::build_file_symbols::{closure#1}
+   2.46%      8 __strlen_evex
+   2.46%      8 handle_intel.constprop.0
+   2.15%      7 crossbeam_epoch::default::with_handle::<crossbeam_epoch::default::pin::{closure#0}, crossbeam_epoch::guard::Guard>
+   2.15%      7 rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::iter::enumerate::EnumerateProducer<rayon::slice::IterProducer<bald_resolve_types::Global>>, rayon::iter::map::MapConsumer<rayon::iter::collect::consumer::CollectConsumer<u8>, bald_reloc::build_global_flags::{closure#0}>>
+   2.15%      7 <&bald_layout_bin_merge_dedup::dedup_frags<16, 17>::{closure#6} as core::ops::function::FnMut<(usize,)>>::call_mut
+   1.54%      5 rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::iter::enumerate::EnumerateProducer<rayon::slice::IterProducer<&mut [bald_layout_placement::Placement]>>, rayon::iter::map::MapConsumer<rayon::iter::collect::consumer::CollectConsumer<bald_output_code_fill::FileFill>, bald_output_code_fill::write_code_fill::{closure#3}>>
+   1.54%      5 bald_output_apply::apply_section (.llvm.6211640142559819848)
+   1.54%      5 <bald_input_types::ObjectFile>::relas_for
+   1.54%      5 __memmove_avx512_unaligned_erms
+   1.23%      4 <std::thread::local::LocalKey<bald_arena_core::AlignArena>>::with::<<bald_input_storage::LinkStorage>::with_arena<&mut bald_input_types::ObjectFile, bald_input_parse::object_parse_impl::{closure#3}>::{closure#0}, &mut bald_input_types::ObjectFile>
+   1.23%      4 rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::vec::DrainProducer<(&[bald_layout_script_types::Frag], usize, &mut [u8])>, rayon::iter::map::MapConsumer<rayon::iter::collect::consumer::CollectConsumer<core::result::Result<bald_output_apply_eh::WrittenRun, anyhow::Error>>, bald_output_apply_eh::write_eh_frame::{closure#3}>>
+   1.23%      4 rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::slice::IterProducer<bald_input_types::InputSectionId>, rayon::iter::map::MapConsumer<rayon::iter::collect::consumer::CollectConsumer<core::result::Result<(alloc::vec::Vec<bald_eh_frame::Rec>, alloc::vec::Vec<bald_eh_frame::CieKey>, bool), anyhow::Error>>, bald_eh_frame::collect::{closure#1}>>
+   1.23%      4 bald_eh_frame::collect
+   1.23%      4 bald_layout_bin_classify::pack_file
+   1.23%      4 <bald_bumpalloc::Bump as core::alloc::global::GlobalAlloc>::alloc (.llvm.13933683652911316514)
+   1.23%      4 __sched_yield
+   0.92%      3 rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::iter::len::MaxLenProducer<rayon::slice::IterProducer<bald_output_tail::write_tail::SymtabUnit>>, rayon::iter::map::MapConsumer<rayon::iter::try_reduce::TryReduceConsumer<rayon::iter::ParallelIterator::try_for_each::ok<core::result::Result<(), bald_elf_abi::Elf32RangeError>>, <() as core::default::Default>::default>, bald_output_tail::write_tail::{closure#3}>>
+   0.92%      3 rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::iter::enumerate::EnumerateProducer<rayon::slice::chunks::ChunksMutProducer<bald_resolve_types::Global>>, rayon::iter::for_each::ForEachConsumer<bald_layout_assign_symbols::collect_global_records<bald_layout_assign_values::GlobalOut, bald_layout_assign::assign_addresses::{closure#5}, bald_layout_assign::assign_addresses::{closure#6}>::{closure#0}>>
+   0.92%      3 rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::slice::IterProducer<&bald_input_types::ObjectFile>, rayon::iter::map::MapConsumer<rayon::iter::collect::consumer::CollectConsumer<((&[bald_resolve_types::Occ], &[u32; 17]), alloc::vec::Vec<bald_resolve_types::WrappedOccurrence>)>, bald_resolve_shards::resolve_phase1::{closure#1}>>
+   0.92%      3 bald_output_content::copy::run_fresh::{closure#0}::{closure#0}
+   0.92%      3 bald_eh_frame::parse_records
+   0.92%      3 <bald_input_prefetch::linux::Shared>::run
+   0.92%      3 <bald_input_types::ObjectFile>::relas_scratch
+   0.92%      3 _dl_relocate_static_pie

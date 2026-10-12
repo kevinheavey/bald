@@ -1,0 +1,19 @@
+{
+  "selected_binaries": {
+    "bald": {
+      "selected_path": "/workspace/bald/target/release/bald",
+      "source_path": "/workspace/bench-cloud/followup-install-root/bin/bald",
+      "sha256": "6a2720c44719dcd25554352a7ef9dd7102f527123d1d83428c2b919769484244"
+    },
+    "bald-dynamic": {
+      "selected_path": "/workspace/bald/target/release/bald-dynamic",
+      "source_path": "/workspace/bench-cloud/followup-install-root/bin/bald-dynamic",
+      "sha256": "ac3ab7c58243613e6899158f1ec3831cf412d52462fb1a44b2a59a0ead644a54"
+    }
+  },
+  "source": "first-party source restored to the unchanged retained GNU-fix baseline",
+  "experimental_source_changes": false,
+  "candidate_acceptance": false,
+  "publication": false,
+  "free_gib": 20.09963607788086
+}

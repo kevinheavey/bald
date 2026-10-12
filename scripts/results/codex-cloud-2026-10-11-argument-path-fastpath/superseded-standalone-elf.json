@@ -1,0 +1,7 @@
+{
+  "path": "/workspace/bald/target/release/deps/bald_elf-60a7c1477fbef2fb",
+  "sha256": "f6336dc46ed8caecdd8b8b2d3d4ed1315e81a0338ccfb154aaedb2b6caf934aa",
+  "bytes": 125250848,
+  "archive": "/workspace/bench-cloud/args-paths-2026-10-11/superseded-standalone-elf.tar.gz",
+  "reason": "Superseded ordinary standalone cached executable with old global RELR flags; not selected by environment or benchmark. Lossless archive includes both hardlinks and fingerprint. No dataset, reference linker or frozen baseline removed."
+}

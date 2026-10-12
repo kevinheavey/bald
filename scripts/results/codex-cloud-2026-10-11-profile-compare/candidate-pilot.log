@@ -1,0 +1,11 @@
+{"progress": "ripgrep-debug", "blocks": 8}
+{"progress": "ripgrep-debug", "blocks": 16}
+{"case": "ripgrep-debug", "threads": 1, "rival": "before", "ratio": [1.022607280200181, 0.989157887769472, 1.0571877982760656], "verdict": "inconclusive"}
+{"progress": "ripgrep-release", "blocks": 8}
+{"progress": "ripgrep-release", "blocks": 16}
+{"case": "ripgrep-release", "threads": 1, "rival": "before", "ratio": [1.0000497418450989, 0.9809665151196694, 1.0195042040170406], "verdict": "inconclusive"}
+Traceback (most recent call last):
+  File "/workspace/bench-cloud/host-tuning/matrix.py", line 49, in <module>
+    if busy_end>1 or end['nr_throttled']!=start['nr_throttled']:raise RuntimeError('Host interference or quota throttling invalidates campaign')
+                                                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+RuntimeError: Host interference or quota throttling invalidates campaign

@@ -1,0 +1,76 @@
+[
+  {
+    "arm": "before",
+    "relr_words": 1509,
+    "relr_targets": 52049,
+    "target_4k_pages": 190,
+    "target_2m_pages": 1,
+    "load_segments": [
+      {
+        "offset": 0,
+        "vaddr": 0,
+        "filesz": 4722492,
+        "memsz": 4722492,
+        "flags": 4
+      },
+      {
+        "offset": 4722496,
+        "vaddr": 4726592,
+        "filesz": 25432080,
+        "memsz": 25432080,
+        "flags": 5
+      },
+      {
+        "offset": 30154576,
+        "vaddr": 30162768,
+        "filesz": 758496,
+        "memsz": 762032,
+        "flags": 6
+      },
+      {
+        "offset": 30913072,
+        "vaddr": 30925360,
+        "filesz": 9836,
+        "memsz": 36188,
+        "flags": 6
+      }
+    ]
+  },
+  {
+    "arm": "first",
+    "relr_words": 1509,
+    "relr_targets": 52049,
+    "target_4k_pages": 189,
+    "target_2m_pages": 1,
+    "load_segments": [
+      {
+        "offset": 0,
+        "vaddr": 0,
+        "filesz": 4722520,
+        "memsz": 4722520,
+        "flags": 4
+      },
+      {
+        "offset": 4722560,
+        "vaddr": 4726656,
+        "filesz": 25431696,
+        "memsz": 25431696,
+        "flags": 5
+      },
+      {
+        "offset": 30154256,
+        "vaddr": 30162448,
+        "filesz": 758496,
+        "memsz": 762352,
+        "flags": 6
+      },
+      {
+        "offset": 30912752,
+        "vaddr": 30925040,
+        "filesz": 9836,
+        "memsz": 36188,
+        "flags": 6
+      }
+    ]
+  }
+]

@@ -1,0 +1,51 @@
+   Compiling bald-output-patch v0.1.0 (/workspace/bald/crates/bald-output-patch)
+   Compiling bald-gc-pre v0.1.0 (/workspace/bald/crates/bald-gc-pre)
+    Finished `ci-test` profile [optimized + debuginfo] target(s) in 2.95s
+     Running unittests src/lib.rs (target/ci-test/deps/bald_gc_pre-84a1f944b65ccd38)
+
+running 5 tests
+test tests::gc_edge_variants_round_trip_without_growing ... ok
+test tests::oversized_merge_offset_has_an_explicit_marker ... ok
+test tests::file_edge_capability_rejects_inconsistent_tables ... ok
+test capacity_tests::fde_limit_is_fallible ... ok
+test tests::packed_table_writers_own_their_cursors ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/ci-test/deps/bald_output_patch-9d4375473e6472b5)
+
+running 6 tests
+test patched_exec_range_tests::reads_executable_ranges_from_valid_output ... ok
+test patched_exec_range_tests::reads_extended_section_count_from_section_zero ... ok
+test patched_exec_range_tests::rejects_malformed_output_metadata ... ok
+test digest_tests::digest_partial_splice_matches_whole_file ... ok
+test digest_tests::digest_unaligned_tail_splice_matches_whole_file ... ok
+test digest_tests::digest_chunk_aes_matches_scalar ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src/lib.rs (target/ci-test/deps/bald_x86_features-b9e2f1cff5c7e44c)
+
+running 1 test
+test tests::matches_standard_feature_detection ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests bald_gc_pre
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests bald_output_patch
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests bald_x86_features
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

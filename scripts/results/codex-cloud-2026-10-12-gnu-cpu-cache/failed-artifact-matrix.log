@@ -1,0 +1,5 @@
+Traceback (most recent call last):
+  File "/workspace/bench-cloud/cpu-cache-2026-10-12/artifact-matrix.py", line 30, in <module>
+    receipt=sources[arm];source=Path(receipt['path']);dest=d/arm_dirs[arm]/source.name;dest.parent.mkdir()
+            ~~~~~~~^^^^^
+KeyError: 'wild'

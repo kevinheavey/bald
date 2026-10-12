@@ -1,0 +1,24 @@
+{
+  "base_revision": "cfe8236935ebc9df073a4ad855f42cb1ec0d8c41",
+  "recorded_utc": "2026-10-11T17:16:02.179651+00:00",
+  "source_dirty": true,
+  "scope": "GNU loader correctness fix plus uncommitted argv[0] allocation-removal candidate",
+  "source_hashes": {
+    "Cargo.lock": "d71c319dcbe18cfb0b463652e7654dc6ecc79b25ea66b0d558b7268b27782b80",
+    "README.md": "72eaefcf5a87ae8038412f7dd67f65662fb0a91c3abb3d1eb148b1ba9534f769",
+    "crates/bald-dynamic-library/src/library.rs": "a5f52a0590dbfcff4340df6ada7af47da709e3292b6e19faf1a980636c5c58a8",
+    "crates/bald-link-lto/src/lib.rs": "ce6f60a4791e5451b67ecf0e64ebf85a67b54a94afd105218e3b465e654cf7cd",
+    "crates/bald-lto/Cargo.toml": "b0d4c321ed29788255cdfdd721d059efa42f7cab7dc1d2d69efe4693f29686f3",
+    "crates/bald-lto/src/lib.rs": "129d5df7a123b08fc118bdabd039146387273e6b77fcd519b51676b76ba99d4f",
+    "crates/bald-native-process/src/lib.rs": "e78e4cca58bbbef97a0d3fbd044d5d1ec9582fe7227abab9a809ed0c21f7bb12",
+    "crates/bald-response/src/lib.rs": "cc748cca281e66443f0d99cd075b62568cfa95f28276a1102570a7e6499fe789",
+    "scripts/check-linux-release-runtime.py": "a7580377c4ba56736d3149624f465139a35ef84c93f49136a76778ce41a1d203"
+  },
+  "binaries": {
+    "/workspace/bench-cloud/host-tuning/followup-bin/bald": "b8ba14103f58de138b29c13e2eea52223b5e8bfcbf6f9e3f4fba386991f96f6b",
+    "/workspace/bench-cloud/host-tuning/followup-bin/bald-dynamic": "d16d161278c51e30b95206e07d4ba84b6cd0d460ab579857467286257a4e9421",
+    "/workspace/bench-cloud/cargo-install-root/bin/bald": "47b0c95859fb2ea1ca0028ff7c96707d3e5208c41efce6d29d9bafb8980a0a85",
+    "/workspace/bench-cloud/cargo-install-root/bin/bald-dynamic": "556c52dc1c69b9dd5923175fd4985c41f70372abf1c1f00638d317409a31f327"
+  },
+  "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)\nbinary: rustc\ncommit-hash: b940084d7eb6a299eb4bfeb8e34901bc051e7ac4\ncommit-date: 2026-09-28\nhost: x86_64-unknown-linux-gnu\nrelease: 1.99.0\nLLVM version: 23.1.1\n"
+}

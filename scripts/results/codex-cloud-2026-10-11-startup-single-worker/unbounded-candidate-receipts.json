@@ -1,0 +1,16 @@
+[
+  {
+    "source": "/workspace/bald/target/release/bald",
+    "path": "/tmp/bald-startup-cloud-20261011/after1/bald",
+    "sha256": "c6b4c3291f3ea3b851193c701abae989b779a98090d7091afe5a17e0bbbe0f0c",
+    "bytes": 235620664,
+    "preparation": "shutil.copy2 into common tmpfs snapshot filesystem"
+  },
+  {
+    "source": "/workspace/bald/target/release/bald-dynamic",
+    "path": "/tmp/bald-startup-cloud-20261011/after1/bald-dynamic",
+    "sha256": "d9dc58387121d40b55188ff215afaf7749d175a320dce748a81630a4e3446273",
+    "bytes": 234435392,
+    "preparation": "shutil.copy2 into common tmpfs snapshot filesystem"
+  }
+]

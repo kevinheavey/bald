@@ -1,0 +1,25 @@
+  18.62%    835 bald_output_apply::apply_section (.llvm.6211640142559819848)
+   8.07%    362 __memcmp_evex_movbe
+   6.15%    276 bald_layout_bin_merge_scan::scan_merge_section_obj::<32, 33>
+   5.35%    240 __memmove_avx512_unaligned_erms
+   5.33%    239 bald_layout_bin_merge_core::dedup_fragment_slice::<false>
+   2.97%    133 bald_output_patch::digest_chunk_aes
+   2.76%    124 rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::slice::IterProducer<&bald_input_types::ObjectFile>, rayon::iter::map::MapConsumer<rayon::iter::collect::consumer::CollectConsumer<core::result::Result<bald_gc_pre::precompute::FilePre, anyhow::Error>>, bald_gc_pre::precompute::{closure#2}>>
+   2.59%    116 <&bald_resolve_shards::resolve_mid::{closure#2} as core::ops::function::FnMut<(usize,)>>::call_mut
+   2.27%    102 bald_input_parse::object_parse_impl (.llvm.17798251816778520372)
+   2.19%     98 <std::sync::once::Once>::call_once::<<bald_parallel_write::SeededOnce<&bald_input_storage::LinkStorage, bald_merge_radix::PreparedOffsetMap>>::get_or_init<<bald_layout_merge_types::FragMap>::build_bucket::{closure#0}>::{closure#0}>::{closure#0}
+   2.12%     95 bald_input_scan::scan_member_impl (.llvm.10453483528962134220)
+   2.01%     90 __strlen_evex
+   1.90%     85 rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::iter::enumerate::EnumerateProducer<rayon::slice::IterProducer<&bald_input_types::ObjectFile>>, rayon::iter::map::MapConsumer<rayon::iter::collect::consumer::CollectConsumer<core::result::Result<bald_layout_bin_classify::PreFile, anyhow::Error>>, bald_layout_bin_classify::classify_all::{closure#1}>>
+   1.78%     80 bald_gc_mark::drain_pre::go
+   1.65%     74 bald_reloc_scan_loop::scan_sections::<bald_reloc_scan_x86_64::X86>
+   1.32%     59 <&bald_layout_bin_merge_dedup::dedup_frags<32, 33>::{closure#6} as core::ops::function::FnMut<(usize,)>>::call_mut
+   1.20%     54 bald_input_relocations::parse
+   1.18%     53 rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::vec::DrainProducer<(&[bald_layout_script_types::Frag], usize, &mut [u8])>, rayon::iter::map::MapConsumer<rayon::iter::collect::consumer::CollectConsumer<core::result::Result<bald_output_apply_eh::WrittenRun, anyhow::Error>>, bald_output_apply_eh::write_eh_frame::{closure#3}>>
+   1.11%     50 bald_layout_bin_merge_scan::bucket_by_shard::<32, 33>
+   1.03%     46 bald_layout_assign_locals::build_file_symbols::{closure#1}
+   1.00%     45 rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::iter::len::MaxLenProducer<rayon::slice::IterProducer<bald_output_tail::write_tail::SymtabUnit>>, rayon::iter::map::MapConsumer<rayon::iter::try_reduce::TryReduceConsumer<rayon::iter::ParallelIterator::try_for_each::ok<core::result::Result<(), bald_elf_abi::Elf32RangeError>>, <() as core::default::Default>::default>, bald_output_tail::write_tail::{closure#3}>>
+   0.98%     44 <bald_input_types::ObjectFile>::relas_for
+   0.91%     41 <&bald_resolve_lazy_table::build_table<bald_input_types::LoadedFile, true>::{closure#2} as core::ops::function::FnMut<(usize,)>>::call_mut
+   0.87%     39 <bald_layout_assign_values::GlobalResolveContext>::resolve_general
+   0.82%     37 bald_layout_bin_classify::pack_file

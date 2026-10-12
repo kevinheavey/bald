@@ -1,0 +1,41 @@
+{
+  "status": "failed",
+  "arguments": {
+    "label": "artifact-matrix",
+    "replicas": 20,
+    "blocks": 8,
+    "rounds": 40,
+    "cpu_limit": 2,
+    "dry_run": false
+  },
+  "scope": "Ordinary-copy comparison clustered by independent artifact preparation.\nNo selection of fast copies. Preparation positions and execution orders balanced.\n",
+  "source_commit": "9c3014b2d7bee46d91ba77b5b136e4d385e11cc8",
+  "baseline_source_commit": "b4d5c46d135f6ebc3dfc426e9e58d8e1729c89d0",
+  "script_sha256": "92f8a35c460ca88d1ce7ebe8cee9c53bbc1aa0a08ee501af58c2891e8abcfac9",
+  "preparations": [
+    {
+      "replica": 0,
+      "arm": "control",
+      "preparation_order": [
+        "control",
+        "wild",
+        "mold",
+        "before",
+        "after"
+      ],
+      "path": "/tmp/bald-cpu-final-artifacts-20261012/batch-00/replica-00/ctrl00/bald",
+      "source": "/tmp/bald-cpu-final-20261012/before/bald",
+      "sha256": "699098d0b6ec2af3c813f3bce36154fb037bee536a3865209b4da51833d2b7a5",
+      "inode": 478260,
+      "bytes": 235620608,
+      "method": "ordinary independent copy; no relinking, padding, stripping or modification"
+    }
+  ],
+  "samples": [],
+  "blocks": [],
+  "affinity": [
+    0,
+    1
+  ],
+  "error": "'wild'"
+}

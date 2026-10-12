@@ -1,0 +1,124 @@
+1060204 execve("/tmp/bald-startup-cloud-20261011/after1/bald", ["/tmp/bald-startup-cloud-20261011"..., "--no-fork", "--threads=1", "-e", "_start", "/workspace/reference/bench/mid9/"..., "/workspace/reference/bench/mid9/"..., "/workspace/reference/bench/mid9/"..., "/workspace/reference/bench/mid9/"..., "/workspace/reference/bench/mid9/"..., "/workspace/reference/bench/mid9/"..., "/workspace/reference/bench/mid9/"..., "/workspace/reference/bench/mid9/"..., "/workspace/reference/bench/mid9/"..., "-o", "/workspace/bench-cloud/outputs/s"...], 0x7ffc62057ad0 /* 80 vars */) = 0
+1060204 brk(NULL)                       = 0x55558fa00000
+1060204 brk(0x55558fa01300)             = 0x55558fa01300
+1060204 arch_prctl(ARCH_SET_FS, 0x55558fa00980) = 0
+1060204 set_tid_address(0x55558fa00c50) = 1060204
+1060204 set_robust_list(0x55558fa00c60, 24) = 0
+1060204 rseq(0x55558fa00340, 0x20, 0, 0x53053053) = 0
+1060204 prlimit64(0, RLIMIT_STACK, NULL, {rlim_cur=8192*1024, rlim_max=RLIM64_INFINITY}) = 0
+1060204 readlinkat(AT_FDCWD, "/proc/self/exe", "/tmp/bald-startup-cloud-20261011"..., 4096) = 44
+1060204 getrandom("\x55\xc4\xfa\x28\xe1\x94\x3b\x6b", 8, GRND_NONBLOCK) = 8
+1060204 brk(NULL)                       = 0x55558fa01300
+1060204 brk(0x55558fa22300)             = 0x55558fa22300
+1060204 brk(0x55558fa23000)             = 0x55558fa23000
+1060204 mprotect(0x7f90a03fc000, 761856, PROT_READ) = 0
+1060204 poll([{fd=0, events=0}, {fd=1, events=0}, {fd=2, events=0}], 3, 0) = 0 (Timeout)
+1060204 rt_sigaction(SIGPIPE, {sa_handler=SIG_IGN, sa_mask=[PIPE], sa_flags=SA_RESTORER|SA_RESTART, sa_restorer=0x7f90a035e520}, {sa_handler=SIG_DFL, sa_mask=[], sa_flags=0}, 8) = 0
+1060204 openat(AT_FDCWD, "/proc/self/maps", O_RDONLY|O_CLOEXEC) = 3
+1060204 prlimit64(0, RLIMIT_STACK, NULL, {rlim_cur=8192*1024, rlim_max=RLIM64_INFINITY}) = 0
+1060204 fstat(3, {st_mode=S_IFREG|0444, st_size=0, ...}) = 0
+1060204 read(3, "55558fa00000-55558fa23000 rw-p 0"..., 1024) = 929
+1060204 close(3)                        = 0
+1060204 sched_getaffinity(1060204, 32, [0]) = 32
+1060204 rt_sigaction(SIGSEGV, NULL, {sa_handler=SIG_DFL, sa_mask=[], sa_flags=0}, 8) = 0
+1060204 sigaltstack(NULL, {ss_sp=NULL, ss_flags=SS_DISABLE, ss_size=0}) = 0
+1060204 mmap(NULL, 12288, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS|MAP_STACK, -1, 0) = 0x7f909e734000
+1060204 mprotect(0x7f909e734000, 4096, PROT_NONE) = 0
+1060204 sigaltstack({ss_sp=0x7f909e735000, ss_flags=0, ss_size=8192}, NULL) = 0
+1060204 gettid()                        = 1060204
+1060204 mmap(NULL, 68719476736, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS|MAP_NORESERVE, -1, 0) = 0x7f809e600000
+1060204 rt_sigaction(SIGSEGV, {sa_handler=0x7f90a03440b0, sa_mask=[], sa_flags=SA_RESTORER|SA_ONSTACK|SA_SIGINFO, sa_restorer=0x7f90a035e520}, NULL, 8) = 0
+1060204 rt_sigaction(SIGBUS, NULL, {sa_handler=SIG_DFL, sa_mask=[], sa_flags=0}, 8) = 0
+1060204 rt_sigaction(SIGBUS, {sa_handler=0x7f90a03440b0, sa_mask=[], sa_flags=SA_RESTORER|SA_ONSTACK|SA_SIGINFO, sa_restorer=0x7f90a035e520}, NULL, 8) = 0
+1060204 prctl(PR_GET_THP_DISABLE, 0, 0, 0, 0) = 0
+1060204 openat(AT_FDCWD, "/proc/self/cmdline", O_RDONLY|O_CLOEXEC) = 3
+1060204 statx(3, "", AT_STATX_SYNC_AS_STAT|AT_EMPTY_PATH, STATX_ALL, {stx_mask=STATX_BASIC_STATS|STATX_MNT_ID, stx_attributes=0, stx_mode=S_IFREG|0444, stx_size=0, ...}) = 0
+1060204 read(3, "/tmp/bald-startup-cloud-20261011", 32) = 32
+1060204 read(3, "/after1/bald\0--no-fork\0--threads", 32) = 32
+1060204 read(3, "=1\0-e\0_start\0/workspace/referenc"..., 64) = 64
+1060204 read(3, "erence/bench/mid9/s1.o\0/workspac"..., 128) = 128
+1060204 read(3, "/s4.o\0/workspace/reference/bench"..., 256) = 204
+1060204 read(3, "", 52)                 = 0
+1060204 close(3)                        = 0
+1060204 rt_sigaction(SIGINT, {sa_handler=0x7f909f93f790, sa_mask=[], sa_flags=SA_RESTORER, sa_restorer=0x7f90a035e520}, NULL, 8) = 0
+1060204 rt_sigaction(SIGTERM, {sa_handler=0x7f909f93f790, sa_mask=[], sa_flags=SA_RESTORER, sa_restorer=0x7f90a035e520}, NULL, 8) = 0
+1060204 rt_sigaction(SIGHUP, {sa_handler=0x7f909f93f790, sa_mask=[], sa_flags=SA_RESTORER, sa_restorer=0x7f90a035e520}, NULL, 8) = 0
+1060204 rt_sigaction(SIGBUS, {sa_handler=0x7f909f93f790, sa_mask=[], sa_flags=SA_RESTORER, sa_restorer=0x7f90a035e520}, NULL, 8) = 0
+1060204 statx(AT_FDCWD, "/workspace/bench-cloud/outputs/startup-trace", AT_STATX_SYNC_AS_STAT, STATX_ALL, 0x7ffdef173d90) = -1 ENOENT (No such file or directory)
+1060204 openat(AT_FDCWD, "/workspace/reference/bench/mid9/s0.o", O_RDONLY|O_CLOEXEC) = 3
+1060204 read(3, "\177ELF\2\1\1\0\0\0\0\0\0\0\0\0\1\0>\0\1\0\0\0\0\0\0\0\0\0\0\0"..., 56) = 56
+1060204 close(3)                        = 0
+1060204 statx(AT_FDCWD, "/workspace/reference/bench/mid9/s0.o", AT_STATX_SYNC_AS_STAT, STATX_ALL, {stx_mask=STATX_ALL|STATX_MNT_ID, stx_attributes=0, stx_mode=S_IFREG|0600, stx_size=1216, ...}) = 0
+1060204 statx(AT_FDCWD, "/workspace/reference/bench/mid9/s1.o", AT_STATX_SYNC_AS_STAT, STATX_ALL, {stx_mask=STATX_ALL|STATX_MNT_ID, stx_attributes=0, stx_mode=S_IFREG|0600, stx_size=1224, ...}) = 0
+1060204 statx(AT_FDCWD, "/workspace/reference/bench/mid9/s2.o", AT_STATX_SYNC_AS_STAT, STATX_ALL, {stx_mask=STATX_ALL|STATX_MNT_ID, stx_attributes=0, stx_mode=S_IFREG|0600, stx_size=1224, ...}) = 0
+1060204 statx(AT_FDCWD, "/workspace/reference/bench/mid9/s3.o", AT_STATX_SYNC_AS_STAT, STATX_ALL, {stx_mask=STATX_ALL|STATX_MNT_ID, stx_attributes=0, stx_mode=S_IFREG|0600, stx_size=1224, ...}) = 0
+1060204 statx(AT_FDCWD, "/workspace/reference/bench/mid9/s4.o", AT_STATX_SYNC_AS_STAT, STATX_ALL, {stx_mask=STATX_ALL|STATX_MNT_ID, stx_attributes=0, stx_mode=S_IFREG|0600, stx_size=1224, ...}) = 0
+1060204 statx(AT_FDCWD, "/workspace/reference/bench/mid9/s5.o", AT_STATX_SYNC_AS_STAT, STATX_ALL, {stx_mask=STATX_ALL|STATX_MNT_ID, stx_attributes=0, stx_mode=S_IFREG|0600, stx_size=1224, ...}) = 0
+1060204 statx(AT_FDCWD, "/workspace/reference/bench/mid9/s6.o", AT_STATX_SYNC_AS_STAT, STATX_ALL, {stx_mask=STATX_ALL|STATX_MNT_ID, stx_attributes=0, stx_mode=S_IFREG|0600, stx_size=1224, ...}) = 0
+1060204 statx(AT_FDCWD, "/workspace/reference/bench/mid9/s7.o", AT_STATX_SYNC_AS_STAT, STATX_ALL, {stx_mask=STATX_ALL|STATX_MNT_ID, stx_attributes=0, stx_mode=S_IFREG|0600, stx_size=1080, ...}) = 0
+1060204 statx(AT_FDCWD, "/workspace/reference/bench/mid9/main.o", AT_STATX_SYNC_AS_STAT, STATX_ALL, {stx_mask=STATX_ALL|STATX_MNT_ID, stx_attributes=0, stx_mode=S_IFREG|0600, stx_size=1232, ...}) = 0
+1060204 futex(0x7f809e601ba0, FUTEX_WAKE_PRIVATE, 2147483647) = 0
+1060204 statx(AT_FDCWD, "/workspace/bench-cloud/outputs/startup-trace", AT_STATX_SYNC_AS_STAT|AT_SYMLINK_NOFOLLOW, STATX_ALL, 0x7ffdef1724f0) = -1 ENOENT (No such file or directory)
+1060204 openat(AT_FDCWD, "/workspace/reference/bench/mid9/s0.o", O_RDONLY|O_CLOEXEC) = 3
+1060204 mmap(NULL, 4194304, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0) = 0x7f809e200000
+1060204 munmap(0x7f809e400000, 2097152) = 0
+1060204 madvise(0x7f809e200000, 2097152, MADV_HUGEPAGE) = 0
+1060204 pread64(3, "\177ELF\2\1\1\0\0\0\0\0\0\0\0\0\1\0>\0\1\0\0\0\0\0\0\0\0\0\0\0"..., 4097, 0) = 1216
+1060204 pread64(3, "", 2881, 1216)      = 0
+1060204 close(3)                        = 0
+1060204 getrandom("\xfe\x80\xe6\xf4\x34\xa1\x35\xbe\xc5\x01\xbe\x98\xda\xef\x68\x02\x25\x09\x73\xf3\xc7\xd0\xe6\x05\x4d\xed\x40\x90\x1c\x49\x9a\x3d"..., 8208, 0) = 8208
+1060204 openat(AT_FDCWD, "/workspace/reference/bench/mid9/s1.o", O_RDONLY|O_CLOEXEC) = 3
+1060204 pread64(3, "\177ELF\2\1\1\0\0\0\0\0\0\0\0\0\1\0>\0\1\0\0\0\0\0\0\0\0\0\0\0"..., 4097, 0) = 1224
+1060204 pread64(3, "", 2873, 1224)      = 0
+1060204 close(3)                        = 0
+1060204 openat(AT_FDCWD, "/workspace/reference/bench/mid9/s2.o", O_RDONLY|O_CLOEXEC) = 3
+1060204 pread64(3, "\177ELF\2\1\1\0\0\0\0\0\0\0\0\0\1\0>\0\1\0\0\0\0\0\0\0\0\0\0\0"..., 4097, 0) = 1224
+1060204 pread64(3, "", 2873, 1224)      = 0
+1060204 close(3)                        = 0
+1060204 openat(AT_FDCWD, "/workspace/reference/bench/mid9/s3.o", O_RDONLY|O_CLOEXEC) = 3
+1060204 pread64(3, "\177ELF\2\1\1\0\0\0\0\0\0\0\0\0\1\0>\0\1\0\0\0\0\0\0\0\0\0\0\0"..., 4097, 0) = 1224
+1060204 pread64(3, "", 2873, 1224)      = 0
+1060204 close(3)                        = 0
+1060204 openat(AT_FDCWD, "/workspace/reference/bench/mid9/s4.o", O_RDONLY|O_CLOEXEC) = 3
+1060204 pread64(3, "\177ELF\2\1\1\0\0\0\0\0\0\0\0\0\1\0>\0\1\0\0\0\0\0\0\0\0\0\0\0"..., 4097, 0) = 1224
+1060204 pread64(3, "", 2873, 1224)      = 0
+1060204 close(3)                        = 0
+1060204 openat(AT_FDCWD, "/workspace/reference/bench/mid9/s5.o", O_RDONLY|O_CLOEXEC) = 3
+1060204 pread64(3, "\177ELF\2\1\1\0\0\0\0\0\0\0\0\0\1\0>\0\1\0\0\0\0\0\0\0\0\0\0\0"..., 4097, 0) = 1224
+1060204 pread64(3, "", 2873, 1224)      = 0
+1060204 close(3)                        = 0
+1060204 openat(AT_FDCWD, "/workspace/reference/bench/mid9/s6.o", O_RDONLY|O_CLOEXEC) = 3
+1060204 pread64(3, "\177ELF\2\1\1\0\0\0\0\0\0\0\0\0\1\0>\0\1\0\0\0\0\0\0\0\0\0\0\0"..., 4097, 0) = 1224
+1060204 pread64(3, "", 2873, 1224)      = 0
+1060204 close(3)                        = 0
+1060204 openat(AT_FDCWD, "/workspace/reference/bench/mid9/s7.o", O_RDONLY|O_CLOEXEC) = 3
+1060204 pread64(3, "\177ELF\2\1\1\0\0\0\0\0\0\0\0\0\1\0>\0\1\0\0\0\0\0\0\0\0\0\0\0"..., 4097, 0) = 1080
+1060204 pread64(3, "", 3017, 1080)      = 0
+1060204 close(3)                        = 0
+1060204 openat(AT_FDCWD, "/workspace/reference/bench/mid9/main.o", O_RDONLY|O_CLOEXEC) = 3
+1060204 pread64(3, "\177ELF\2\1\1\0\0\0\0\0\0\0\0\0\1\0>\0\1\0\0\0\0\0\0\0\0\0\0\0"..., 4097, 0) = 1232
+1060204 pread64(3, "", 2865, 1232)      = 0
+1060204 close(3)                        = 0
+1060204 statx(AT_FDCWD, "/workspace/bench-cloud/outputs/startup-trace", AT_STATX_SYNC_AS_STAT, STATX_ALL, 0x7ffdef170290) = -1 ENOENT (No such file or directory)
+1060204 getpid()                        = 1060204
+1060204 readlink("/workspace", 0x7ffdef16e930, 1023) = -1 EINVAL (Invalid argument)
+1060204 readlink("/workspace/bench-cloud", 0x7ffdef16e930, 1023) = -1 EINVAL (Invalid argument)
+1060204 readlink("/workspace/bench-cloud/outputs", 0x7ffdef16e930, 1023) = -1 EINVAL (Invalid argument)
+1060204 statx(AT_FDCWD, "/workspace/bench-cloud/outputs/.startup-trace.bald-old-1060204", AT_STATX_SYNC_AS_STAT|AT_SYMLINK_NOFOLLOW, STATX_ALL, 0x7ffdef16ead0) = -1 ENOENT (No such file or directory)
+1060204 statx(AT_FDCWD, "/workspace/bench-cloud/outputs/.startup-trace.bald-1060204", AT_STATX_SYNC_AS_STAT|AT_SYMLINK_NOFOLLOW, STATX_ALL, 0x7ffdef16ead0) = -1 ENOENT (No such file or directory)
+1060204 statx(AT_FDCWD, "/workspace/bench-cloud/outputs/startup-trace", AT_STATX_SYNC_AS_STAT|AT_SYMLINK_NOFOLLOW, STATX_ALL, 0x7ffdef16ed00) = -1 ENOENT (No such file or directory)
+1060204 openat(AT_FDCWD, "/workspace/bench-cloud/outputs/.startup-trace.bald-1060204", O_RDWR|O_CREAT|O_TRUNC|O_CLOEXEC, 0777) = 3
+1060204 statx(3, "", AT_STATX_SYNC_AS_STAT|AT_EMPTY_PATH, STATX_ALL, {stx_mask=STATX_ALL|STATX_MNT_ID, stx_attributes=0, stx_mode=S_IFREG|0700, stx_size=0, ...}) = 0
+1060204 readlink("/workspace", 0x7ffdef16e850, 1023) = -1 EINVAL (Invalid argument)
+1060204 readlink("/workspace/bench-cloud", 0x7ffdef16e850, 1023) = -1 EINVAL (Invalid argument)
+1060204 readlink("/workspace/bench-cloud/outputs", 0x7ffdef16e850, 1023) = -1 EINVAL (Invalid argument)
+1060204 statx(3, "", AT_STATX_SYNC_AS_STAT|AT_EMPTY_PATH, STATX_ALL, {stx_mask=STATX_ALL|STATX_MNT_ID, stx_attributes=0, stx_mode=S_IFREG|0700, stx_size=0, ...}) = 0
+1060204 ftruncate(3, 9368)              = 0
+1060204 statx(3, "", AT_STATX_SYNC_AS_STAT|AT_EMPTY_PATH, STATX_ALL, {stx_mask=STATX_ALL|STATX_MNT_ID, stx_attributes=0, stx_mode=S_IFREG|0700, stx_size=9368, ...}) = 0
+1060204 mmap(NULL, 9368, PROT_READ|PROT_WRITE, MAP_SHARED, 3, 0) = 0x7f909e731000
+1060204 munmap(0x7f909e731000, 9368)    = 0
+1060204 close(3)                        = 0
+1060204 statx(AT_FDCWD, "/workspace/bench-cloud/outputs/startup-trace", AT_STATX_SYNC_AS_STAT|AT_SYMLINK_NOFOLLOW, STATX_ALL, 0x7ffdef173ce0) = -1 ENOENT (No such file or directory)
+1060204 rename("/workspace/bench-cloud/outputs/.startup-trace.bald-1060204", "/workspace/bench-cloud/outputs/startup-trace") = 0
+1060204 exit_group(0)                   = ?
+1060204 +++ exited with 0 +++
