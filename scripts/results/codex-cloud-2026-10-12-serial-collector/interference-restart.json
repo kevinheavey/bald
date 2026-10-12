@@ -1,0 +1,6 @@
+{
+  "reason": "Invalid control epoch: 10 cgroup throttle events, 0.925 seconds throttle time; no compiler or active build remained on inspection",
+  "cause": "Brief CPU spike not isolated; shell progress polling removed as avoidable co-tenant work",
+  "policy": "Restart invalid control from unit zero using identical frozen sources, seeds, counts and affinity; no pooling with invalid data; no retry of a statistically failed calibration",
+  "monitoring": "Stream stdout through existing session; no additional shell commands during measurements"
+}

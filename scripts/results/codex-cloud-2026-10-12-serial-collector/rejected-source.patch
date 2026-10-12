@@ -1,0 +1,126 @@
+commit 3e81a73a4b12de209c1503bfeb6fca280ce8ead7
+Author:     Kevin Heavey <kevinheavey123@gmail.com>
+AuthorDate: Mon Oct 12 11:12:05 2026 +0000
+Commit:     Kevin Heavey <kevinheavey123@gmail.com>
+CommitDate: Mon Oct 12 11:12:05 2026 +0000
+
+    Experiment with sequential indexed collection in one-worker pools
+
+diff --git a/crates/bald-input-storage/src/lib.rs b/crates/bald-input-storage/src/lib.rs
+index 970bd2089..d250e008e 100644
+--- a/crates/bald-input-storage/src/lib.rs
++++ b/crates/bald-input-storage/src/lib.rs
+@@ -608,7 +608,15 @@ where
+     I: rayon::iter::IndexedParallelIterator<Item = Result<T>>,
+     T: Send,
+ {
+-    let tmp: Vec<Result<T>> = iter.collect();
++    let tmp: Vec<Result<T>> =
++        if rayon::current_thread_index().is_some() && rayon::current_num_threads() == 1 {
++            // Keep the existing full evaluation and positional error selection,
++            // but avoid splitting an indexed iterator when no worker can steal.
++            // Outside a pool, retain Rayon's worker context and initialization.
++            iter.with_producer(SerialResults)
++        } else {
++            iter.collect()
++        };
+     let mut out = Vec::with_capacity(tmp.len());
+     for r in tmp {
+         out.push(r?);
+@@ -616,12 +624,96 @@ where
+     Ok(out)
+ }
+ 
++/// A producer's sequential iterator preserves the indexed input order and
++/// exact length, including adapters such as zip, enumerate and chain.
++struct SerialResults;
++
++impl<T: Send> rayon::iter::plumbing::ProducerCallback<Result<T>> for SerialResults {
++    type Output = Vec<Result<T>>;
++
++    fn callback<P>(self, producer: P) -> Self::Output
++    where
++        P: rayon::iter::plumbing::Producer<Item = Result<T>>,
++    {
++        producer.into_iter().collect()
++    }
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+     use bald_arena_core::MAX_ARENA_BYTES;
+     use std::sync::atomic::AtomicUsize;
+ 
++    #[test]
++    fn fallible_collection_preserves_indexed_adapters_and_owned_values() {
++        use rayon::iter::{IndexedParallelIterator, IntoParallelIterator, ParallelIterator};
++        for workers in [1, 4] {
++            let pool = rayon::ThreadPoolBuilder::new()
++                .num_threads(workers)
++                .build()
++                .unwrap();
++            pool.install(|| {
++                for len in [0, 1, 37, 256] {
++                    let input: Vec<_> = (0..len).map(|i| format!("item-{i}")).collect();
++                    let expected: Vec<_> = input
++                        .iter()
++                        .enumerate()
++                        .map(|(i, value)| (i, value.clone()))
++                        .collect();
++                    let got = par_collect_ok(
++                        input
++                            .into_par_iter()
++                            .zip(0..len)
++                            .enumerate()
++                            .with_min_len(3)
++                            .map(|(i, (value, index))| {
++                                assert_eq!(i, index);
++                                Ok((index, value))
++                            }),
++                    )
++                    .unwrap();
++                    assert_eq!(got, expected);
++                }
++                let got = par_collect_ok(
++                    (0..7)
++                        .into_par_iter()
++                        .chain((7..11).into_par_iter())
++                        .map(Ok),
++                )
++                .unwrap();
++                assert_eq!(got, (0..11).collect::<Vec<_>>());
++                let reversed = par_collect_ok((0..37).into_par_iter().map(Ok).rev()).unwrap();
++                assert_eq!(reversed, (0..37).rev().collect::<Vec<_>>());
++            });
++        }
++    }
++
++    #[test]
++    fn fallible_collection_finishes_mapping_and_selects_first_input_error() {
++        use rayon::iter::{IntoParallelIterator, ParallelIterator};
++        for workers in [1, 4] {
++            let pool = rayon::ThreadPoolBuilder::new()
++                .num_threads(workers)
++                .build()
++                .unwrap();
++            pool.install(|| {
++                let mapped = AtomicUsize::new(0);
++                let error = par_collect_ok((0..64).into_par_iter().map(|i| {
++                    mapped.fetch_add(1, Ordering::Relaxed);
++                    if i == 3 || i == 48 {
++                        Err(anyhow::anyhow!("input-{i}"))
++                    } else {
++                        Ok(i)
++                    }
++                }))
++                .unwrap_err();
++                assert_eq!(mapped.load(Ordering::Relaxed), 64);
++                assert_eq!(error.to_string(), "input-3");
++            });
++        }
++    }
++
+     #[test]
+     #[should_panic(expected = "link arena allocation exceeds the addressable slice size")]
+     fn arena_rounding_rejects_unaddressable_slices() {

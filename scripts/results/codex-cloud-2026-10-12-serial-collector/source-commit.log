@@ -1,0 +1,2 @@
+[perf/cloud-serial-collector 3e81a73a4] Experiment with sequential indexed collection in one-worker pools
+ 1 file changed, 93 insertions(+), 1 deletion(-)

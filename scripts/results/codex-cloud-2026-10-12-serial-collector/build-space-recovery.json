@@ -1,0 +1,10 @@
+{
+  "removed_generated_debug_cache": "/tmp/bald-cpu-build-caches-20261011/debug",
+  "corpus_references_removed_path": false,
+  "new_test_profile": {
+    "debug": 0,
+    "incremental": false
+  },
+  "release_profile_changed": false,
+  "no_timings_started": true
+}

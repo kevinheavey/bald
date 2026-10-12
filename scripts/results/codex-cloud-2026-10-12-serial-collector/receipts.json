@@ -1,0 +1,55 @@
+{
+  "baseline_source_commit": "7294689f5a87910166a19fd7d6af424bba98d7ef",
+  "binaries": [
+    {
+      "arm": "before",
+      "path": "/tmp/bald-serial-final-20261012/before/bald",
+      "source": "/workspace/bald/target/release/bald",
+      "sha256": "e031f95bbd5d40041b8a6e8aa85d997e96e2b9ef79dc335532084f68a13dc8fb",
+      "bytes": 237982104,
+      "preparation": "ordinary exact-byte copy to common tmpfs"
+    },
+    {
+      "arm": "before",
+      "path": "/tmp/bald-serial-final-20261012/before/bald-dynamic",
+      "source": "/workspace/bald/target/release/bald-dynamic",
+      "sha256": "15c5f5066552e7d2dd699aab40a24171f6956fd514381f2bde03884a4098fe5b",
+      "bytes": 236811776,
+      "preparation": "ordinary exact-byte copy to common tmpfs"
+    },
+    {
+      "arm": "wild00",
+      "path": "/tmp/bald-serial-final-20261012/wild00/wild",
+      "source": "/tmp/bald-merged-final-20261012/wild00/wild",
+      "sha256": "63c03aadf2229078b257b1cb5d4f1d914664f547d675582fd2432f32e8b26a0c",
+      "bytes": 11407816,
+      "preparation": "ordinary exact-byte copy to common tmpfs"
+    },
+    {
+      "arm": "mold00",
+      "path": "/tmp/bald-serial-final-20261012/mold00/mold",
+      "source": "/tmp/bald-merged-final-20261012/mold00/mold",
+      "sha256": "f975a45353c9ddad3f98aa9bd2ad15385f00ad5021fe22e97aefdaf7ec967b7b",
+      "bytes": 29951576,
+      "preparation": "ordinary exact-byte copy to common tmpfs"
+    },
+    {
+      "arm": "after1",
+      "path": "/tmp/bald-serial-final-20261012/after1/bald",
+      "source": "/workspace/bald/target/release/bald",
+      "sha256": "9d31dc46ea5a75a471ad3fbee3cec3b11c388150905ce2f58c8e0c760157bbdb",
+      "bytes": 238268376,
+      "preparation": "ordinary exact-byte copy to common tmpfs"
+    },
+    {
+      "arm": "after1",
+      "path": "/tmp/bald-serial-final-20261012/after1/bald-dynamic",
+      "source": "/workspace/bald/target/release/bald-dynamic",
+      "sha256": "99bb0409b895a80d5769ee996a9a863478fdb3d75b04b6c33cb8839e563e6dd1",
+      "bytes": 237098040,
+      "preparation": "ordinary exact-byte copy to common tmpfs"
+    }
+  ],
+  "source_commit": "3e81a73a4b12de209c1503bfeb6fca280ce8ead7",
+  "source_diff": " crates/bald-input-storage/src/lib.rs | 94 +++++++++++++++++++++++++++++++++++-\n 1 file changed, 93 insertions(+), 1 deletion(-)\n"
+}
