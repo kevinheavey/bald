@@ -8,5 +8,6 @@
   "binary_sha256": "7d8254d288e0398a7aeecbf1ef9b553adc12bdac646390f6fa507e54d079eb39",
   "dependency_graph_unchanged": true,
   "forced_rebuild": "byte-identical",
-  "production_adopted": false
+  "production_adopted": true,
+  "integration_base": "efae3703d21942082c665280ddf32f504ad393e8"
 }

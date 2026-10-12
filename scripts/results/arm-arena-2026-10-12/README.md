@@ -1,3 +1,13 @@
+# ARM arena follow-up: startup seeding
+
+Adopted design: [grouped startup seeding](grouped-seed/README.md), which keeps the common allocator and dependency graph unchanged. Eligible one-shot Linux ARM ELF links receive 8-MiB first blocks in owned eight-worker groups, on 4-KiB base pages and aligned reservations. Existing huge-page advice budgets remain authoritative; ordinary growth keeps its old policy.
+
+The independent LibreOffice fresh/fork confirmation uses 3.96% less time. Reuse modes in qualification use about 7–9% less time. The fixed 512-pair Clang reuse/fork safety check has no established zero-margin slowdown and excludes >0.5% slowdown at one-sided 99% confidence. Its point estimate is 0.12% more time, with parity inside the interval; this is a bounded practical result rather than proof of exact equality. Joint reporting over 50 comparisons has 30 wins, zero established losses and 20 not established; all 24 cases beat Mold. Native/local tests and Clippy pass. X86 loaded code and layout match, with only diagnostic source-line metadata and build IDs changed. No GitHub CI ran. Focused results do not replace the 84-case geomean.
+
+The earlier threshold and startup prototypes below remain retained, including rejected outcomes. The outlined design passed on the archived baseline but failed the tighter safety bound on the newer snapshot; [current-main validation](current-main-seed/README.md) records that outcome. The grouped implementation has no added dependency edges or new storage mapping primitive.
+
+---
+
 # LibreOffice ARM arena experiment: rejected
 
 Neither arena variant is adopted. The revised variant establishes a
