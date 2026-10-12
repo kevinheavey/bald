@@ -1,0 +1,13 @@
+{
+  "integration_base": "176d696d9f443c1505168904abe75618a81bd6d2",
+  "control_source": "../arm-prefetch-2026-10-12/source.json",
+  "prototype_sha256": "0d7fb537bfb0540c907d7b4c2c63fe771cac67a8ff93f6311ec5ba37559cf1ca",
+  "profile_raw_remote": "/home/user/bald-arm-arena-evidence/fresh-calls.perf",
+  "qualification_control_commit": "6ddb12cc6582335766f7e91fbc58d9231aa87e16",
+  "qualification_control_archive": {
+    "path": "/private/tmp/bald-arm-arena-base.tar",
+    "sha256": "ed85dc3ee693e638a1cdf97d9c780c581c02b08ba74a917f77a8789a9bf1903a",
+    "bytes": 17448960
+  },
+  "gated_patch_sha256": "254b078ca141cbe52710e17c81cb2e088d51c59d4270b9947327383a83e7b003"
+}
