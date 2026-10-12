@@ -1,0 +1,321 @@
+{
+  "family": {
+    "alpha": 0.05,
+    "comparisons": 32,
+    "wins": 25,
+    "losses": 0,
+    "not_established": 7
+  },
+  "counts": {
+    "control": {
+      "win": 9,
+      "not established": 7
+    },
+    "mold": {
+      "win": 16
+    }
+  },
+  "timed_samples": 1152,
+  "validation_records": 48,
+  "poisoned_reuse": {
+    "clang-release.mold": {
+      "digest": "ddd7006265dc55ad9234acfed4db78e2e881e50036ce72b61f87524d5cd51aca",
+      "bytes": 226054432,
+      "poisoned_reuse": "passed",
+      "inode_retained": true,
+      "cached": true
+    },
+    "clang-release.bald": {
+      "digest": "190b9b813c1c8d1d61b8ad4a5da54cfe57a35e1e08ba66304fd644f702e1a1f0",
+      "bytes": 224165024,
+      "poisoned_reuse": "passed",
+      "inode_retained": true
+    },
+    "clang-release.control": {
+      "digest": "190b9b813c1c8d1d61b8ad4a5da54cfe57a35e1e08ba66304fd644f702e1a1f0",
+      "bytes": 224165024,
+      "poisoned_reuse": "passed",
+      "inode_retained": true
+    },
+    "libmergedlo.so-release.control": {
+      "digest": "23e789da9e0c8312450464f9688c3ea580e38a2e28d73f8f55942bb9082db6ca",
+      "bytes": 200187176,
+      "poisoned_reuse": "passed",
+      "inode_retained": true,
+      "cached": true
+    },
+    "libmergedlo.so-release.mold": {
+      "digest": "3ea6bcd20f9c26d142264d0c8d887ef7c1ae872e126e69093776df83e135d604",
+      "bytes": 204233536,
+      "poisoned_reuse": "passed",
+      "inode_retained": false,
+      "cached": true
+    },
+    "libmergedlo.so-release.bald": {
+      "digest": "23e789da9e0c8312450464f9688c3ea580e38a2e28d73f8f55942bb9082db6ca",
+      "bytes": 200187176,
+      "poisoned_reuse": "passed",
+      "inode_retained": true
+    },
+    "tensorflow-release.control": {
+      "digest": "3dd3e065df452181a43a52ac8a4ea300208e771a713dd2a242f9c273c3048174",
+      "bytes": 775860256,
+      "poisoned_reuse": "passed",
+      "inode_retained": true,
+      "cached": true
+    },
+    "tensorflow-release.mold": {
+      "digest": "5fb392c39c345d2d307619963a06e8cbf1becd754b880c4a9c5201189e32f05c",
+      "bytes": 868541472,
+      "poisoned_reuse": "passed",
+      "inode_retained": false,
+      "cached": true
+    },
+    "tensorflow-release.bald": {
+      "digest": "3dd3e065df452181a43a52ac8a4ea300208e771a713dd2a242f9c273c3048174",
+      "bytes": 775860256,
+      "poisoned_reuse": "passed",
+      "inode_retained": true
+    },
+    "firefox-debug-arm64.control": {
+      "digest": "39ee7c926b226dfbc8c6ef85223638324ea5ad435dbf612de08bc7a412e4573b",
+      "bytes": 2605952408,
+      "poisoned_reuse": "passed",
+      "inode_retained": true,
+      "cached": true
+    },
+    "firefox-debug-arm64.mold": {
+      "digest": "12ece306b3f67008c2971a75c71e7ac9baac069f22427c107804c3df249d394e",
+      "bytes": 2607854784,
+      "poisoned_reuse": "passed",
+      "inode_retained": false,
+      "cached": true
+    },
+    "firefox-debug-arm64.bald": {
+      "digest": "39ee7c926b226dfbc8c6ef85223638324ea5ad435dbf612de08bc7a412e4573b",
+      "bytes": 2605952408,
+      "poisoned_reuse": "passed",
+      "inode_retained": true
+    }
+  },
+  "aa_control": {
+    "clang-release": {
+      "ratio_ci": [
+        1.0099828914774698,
+        0.9613614115312044,
+        1.0610634344606003
+      ],
+      "verdict": "inconclusive",
+      "ms": {
+        "bald": [
+          121.768591,
+          123.786636,
+          125.04696,
+          132.892459,
+          127.714046,
+          139.459236,
+          131.011134,
+          134.080783
+        ],
+        "bald-copy": [
+          126.799364,
+          122.229712,
+          130.836134,
+          124.466837,
+          144.468129,
+          133.703901,
+          130.804734,
+          133.05786
+        ]
+      }
+    },
+    "libmergedlo.so-release": {
+      "ratio_ci": [
+        0.9972124495330215,
+        0.9787464772525497,
+        1.0160268186048875
+      ],
+      "verdict": "inconclusive",
+      "ms": {
+        "bald": [
+          287.428333,
+          286.709651,
+          328.414796,
+          290.912381,
+          287.874373,
+          292.780705,
+          282.87596,
+          287.01641
+        ],
+        "bald-copy": [
+          285.968849,
+          288.127894,
+          314.540921,
+          285.165806,
+          285.950888,
+          292.975425,
+          287.548251,
+          295.933793
+        ]
+      }
+    },
+    "firefox-debug-arm64": {
+      "ratio_ci": [
+        1.015728601851697,
+        0.9477025978929922,
+        1.0886375060207405
+      ],
+      "verdict": "inconclusive",
+      "ms": {
+        "bald": [
+          1338.9902,
+          1359.761683,
+          1337.659104,
+          1341.255184,
+          1376.36627,
+          1320.135602,
+          1505.97246,
+          1408.237529
+        ],
+        "bald-copy": [
+          1526.102512,
+          1359.725006,
+          1419.799629,
+          1338.0399,
+          1363.975876,
+          1481.723526,
+          1344.737858,
+          1331.133498
+        ]
+      }
+    }
+  },
+  "binaries": {
+    "bald": {
+      "path": "/home/user/bald-prefetch-evidence/bald-prefetch",
+      "sha256": "c2bb4de5ee129329ff6b59607dca968156338d736de65401fcb2b0a8f10089b2"
+    },
+    "control": {
+      "path": "/home/user/bald-lo-evidence/bald-fresh-final",
+      "sha256": "9b651e08c211e6817a8a45b555f938667d52143c05a50643437c7a124e2f3ae3"
+    },
+    "mold": {
+      "path": "/home/user/reference/mold/target/release/mold",
+      "sha256": "9916e999039506346e1c9d50d01c96dbd5927678f83c94714bb2caf023b4b989"
+    }
+  },
+  "libreoffice": {
+    "libmergedlo.so-release.ext4.fresh.no-fork": {
+      "control": {
+        "ratio_ci": [
+          1.0374213530813519,
+          1.0179135034243323,
+          1.0573030618108377
+        ],
+        "p": {
+          "win": 0.003860043508562172,
+          "loss": 0.9999817343906359
+        },
+        "verdict": "win",
+        "family_verdict": "win"
+      },
+      "mold": {
+        "ratio_ci": [
+          1.1726288136531078,
+          1.137411432683978,
+          1.2089366214341064
+        ],
+        "p": {
+          "win": 3.002926796114025e-10,
+          "loss": 0.9999999999736262
+        },
+        "verdict": "win",
+        "family_verdict": "win"
+      }
+    },
+    "libmergedlo.so-release.ext4.fresh.fork": {
+      "control": {
+        "ratio_ci": [
+          1.0277150537924817,
+          1.0156456032660894,
+          1.039927931943176
+        ],
+        "p": {
+          "win": 0.0028758986507350093,
+          "loss": 0.9999994439472759
+        },
+        "verdict": "win",
+        "family_verdict": "win"
+      },
+      "mold": {
+        "ratio_ci": [
+          1.2253964905548727,
+          1.1821597915450752,
+          1.2702145427409786
+        ],
+        "p": {
+          "win": 4.864109115487736e-11,
+          "loss": 0.9999999999930864
+        },
+        "verdict": "win",
+        "family_verdict": "win"
+      }
+    },
+    "libmergedlo.so-release.ext4.reuse.no-fork": {
+      "control": {
+        "ratio_ci": [
+          1.0193264967137226,
+          1.0086972530988607,
+          1.0300677469980553
+        ],
+        "p": {
+          "win": 0.041377139206867586,
+          "loss": 0.999996392567095
+        },
+        "verdict": "inconclusive",
+        "family_verdict": "not established"
+      },
+      "mold": {
+        "ratio_ci": [
+          1.4409154298219329,
+          1.4237637857724226,
+          1.4582736944475114
+        ],
+        "p": {
+          "win": 0.0,
+          "loss": 1.0
+        },
+        "verdict": "win",
+        "family_verdict": "win"
+      }
+    },
+    "libmergedlo.so-release.ext4.reuse.fork": {
+      "control": {
+        "ratio_ci": [
+          1.0028857645951295,
+          0.967493803113351,
+          1.0395724020050603
+        ],
+        "p": {
+          "win": 0.6561158105403594,
+          "loss": 0.767971831649511
+        },
+        "verdict": "inconclusive",
+        "family_verdict": "not established"
+      },
+      "mold": {
+        "ratio_ci": [
+          1.1802055565245617,
+          1.1410384021424185,
+          1.2207171581921898
+        ],
+        "p": {
+          "win": 9.120849631116812e-10,
+          "loss": 0.9999999999076679
+        },
+        "verdict": "win",
+        "family_verdict": "win"
+      }
+    }
+  }
+}
