@@ -1,0 +1,31 @@
+{
+  "baseline_commit": "a86bce2690cbf30c4efbdcbbeb079d9575e1b23a",
+  "baseline_provenance": "Immutable cand-13 pair from the published AArch64 fix; hashes match its candidate build receipts. Publication only changed tests, benchmark tooling and evidence.",
+  "build_recipe": "CARGO_TARGET_DIR=/tmp/bald-audit-target RUSTFLAGS=-Clink-arg=-Wl,-z,pack-relative-relocs cargo build --offline --release --locked -p bald",
+  "compiler": "rustc 1.99.0 (b940084d7 2026-09-28)\nbinary: rustc\ncommit-hash: b940084d7eb6a299eb4bfeb8e34901bc051e7ac4\ncommit-date: 2026-09-28\nhost: x86_64-unknown-linux-gnu\nrelease: 1.99.0\nLLVM version: 23.1.1\n",
+  "binary_sha256": {
+    "base": {
+      "bald": "bb8b608eab640e42a99e0d24b9cb6910a566d7461ebab213679b4ac0ed466c95",
+      "bald-dynamic": "62dcbb56c1d035045ca530636ac3909da91780ef2cf1a11c900344ec75c3b882"
+    },
+    "cand": {
+      "bald": "6cf8f58e7d3756865c1d40cc2a2ab41edc752e06005126a042dab27c9e5bae72",
+      "bald-dynamic": "2da5966e099c0e6e16f8330f1fe6cdb15a4ee7f71576f16edd0b48094ab8c21c"
+    }
+  },
+  "baseline_source_sha256": {
+    "crates/bald-output-apply-s390x/src/lib.rs": "c3c6f8564bb98be8d47bdd6e7cbb6505ce1dd5ed3efe1aefd7e811382d98616a"
+  },
+  "candidate_source_sha256": {
+    "crates/bald-output-apply-s390x/src/lib.rs": "45041c94cdd675a73814083fb3163b39a5969d74565ff928e9783a035c38bf74",
+    "crates/bald/tests/s390x_displacements.rs": "3e42a5970cdf6f8a2ef2bd7d8c35b511108388c7914fef5cd2eb4faa1eedb34e"
+  },
+  "cargo_lock_sha256": "c32842b0399942a9d2682c325214fcb3c7abe1e6b7bc58a13d4cf4341e1ab9df",
+  "baseline_source_equivalence": "ffd071ca9..a86bce269 changes only tests, benchmark tooling and evidence; no shipping Rust or Cargo/build changes.",
+  "test_environment_limitations": [
+    "Two existing i386 glibc integration cases fail before linking because gcc -m32 resolves crti.o to an absent file; excluded from the available-suite rerun.",
+    "The eight existing s390x glibc tests skip because the GNU cross toolchain and sysroot are absent. New clang-based boundary and freestanding QEMU tests execute."
+  ],
+  "publication_parent": "30bb37cb4db5fe6779b3c82a4dc5c4bd2028e03f",
+  "publication_equivalence": "a86bce269..30bb37cb4 changes only ARM experiment evidence; shipping Rust, Cargo manifests/lock and build scripts are unchanged."
+}
