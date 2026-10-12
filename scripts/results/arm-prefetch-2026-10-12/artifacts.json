@@ -1,0 +1,9 @@
+{
+  "qualification_inputs": {
+    "local_path": "/Users/kevinheavey/Projects/bald-benchmark-artifacts/2026-10-12-scaleway-arm/arm-prefetch/qualified.json.inputs.gz",
+    "remote_path": "/home/user/bald-prefetch-evidence/qualified.json.inputs.gz",
+    "sha256": "c77da0cf5c469137b805a5ff2b8f828442032c51992d6f2a3b0dae36d3796ff0",
+    "bytes": 2055414
+  },
+  "profile_raw": "/home/user/bald-lo-evidence/fresh-calls.perf"
+}
