@@ -186,11 +186,12 @@
     },
     {
       "source": "/workspace/bench-cloud/merged-main-2026-10-12/profile-bald-callers.txt",
-      "archive": "profile-bald-callers.txt",
+      "archive": "profile-bald-callers.txt.gz",
       "source_bytes": 14158,
       "source_sha256": "161cf1e0e7d02c794dcb9904db051e51b4375f4f437e6836bb7f9aceee24f301",
-      "archive_bytes": 14158,
-      "archive_sha256": "161cf1e0e7d02c794dcb9904db051e51b4375f4f437e6836bb7f9aceee24f301"
+      "archive_bytes": 1595,
+      "archive_sha256": "c806bc8e2ef3f7eb1f96016837936293df2a4b59daf1b0aa792b7b26d17c6cf7",
+      "compression": "gzip"
     },
     {
       "source": "/workspace/bench-cloud/merged-main-2026-10-12/profile-bald.data.gz",
@@ -210,11 +211,12 @@
     },
     {
       "source": "/workspace/bench-cloud/merged-main-2026-10-12/profile-bald.txt",
-      "archive": "profile-bald.txt",
+      "archive": "profile-bald.txt.gz",
       "source_bytes": 30940,
       "source_sha256": "b7e37f5170eacfc6a356a85f0d4bb3d93b8bc784248e94cf180b2395678d7e95",
-      "archive_bytes": 30940,
-      "archive_sha256": "b7e37f5170eacfc6a356a85f0d4bb3d93b8bc784248e94cf180b2395678d7e95"
+      "archive_bytes": 2755,
+      "archive_sha256": "98c325a1b365121c59a4b5c32e6b6b9d939c21229b940443893ddb4317f161a7",
+      "compression": "gzip"
     },
     {
       "source": "/workspace/bench-cloud/merged-main-2026-10-12/profile-loop.py",
@@ -258,11 +260,12 @@
     },
     {
       "source": "/workspace/bench-cloud/merged-main-2026-10-12/profile-wild-callers.txt",
-      "archive": "profile-wild-callers.txt",
+      "archive": "profile-wild-callers.txt.gz",
       "source_bytes": 18019,
       "source_sha256": "14e9c7607777dbc8cee3f6ea0752332584e8d17581f9173d531cb6e12be379a9",
-      "archive_bytes": 18019,
-      "archive_sha256": "14e9c7607777dbc8cee3f6ea0752332584e8d17581f9173d531cb6e12be379a9"
+      "archive_bytes": 2090,
+      "archive_sha256": "0d0a0931df927c69c54d77772fab20d1aff762ec2319d8c5bb7302f61db33851",
+      "compression": "gzip"
     },
     {
       "source": "/workspace/bench-cloud/merged-main-2026-10-12/profile-wild.data.gz",
@@ -282,11 +285,12 @@
     },
     {
       "source": "/workspace/bench-cloud/merged-main-2026-10-12/profile-wild.txt",
-      "archive": "profile-wild.txt",
+      "archive": "profile-wild.txt.gz",
       "source_bytes": 35505,
       "source_sha256": "ba68c0164b4718bbd258af478a1962a1f7d74c7f47976f746930a80045b51840",
-      "archive_bytes": 35505,
-      "archive_sha256": "ba68c0164b4718bbd258af478a1962a1f7d74c7f47976f746930a80045b51840"
+      "archive_bytes": 2275,
+      "archive_sha256": "d68cd5002a2b52d5616b96f1175d2ef2ad208eac76efe086618bc9555866857d",
+      "compression": "gzip"
     },
     {
       "source": "/workspace/bench-cloud/merged-main-2026-10-12/profile.log",
