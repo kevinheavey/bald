@@ -1,0 +1,17 @@
+{
+  "control_commit": "6ddb12cc6",
+  "control_source": "source.json",
+  "patch": "fastguard.patch",
+  "patch_sha256": "282738afed4e85c5a606cef5b4332444c0d3a5ec522046eb85b17d7ac2118d8f",
+  "screen_binaries": {
+    "base": {
+      "path": "/home/user/bald-arm-arena-evidence/bald-current-control",
+      "sha256": "3c96cc9147591c50f82f5d1220a417d598e0d0f6b7d3c0244fbfb1d96541ffb3"
+    },
+    "candidate": {
+      "path": "/home/user/bald-arm-arena-evidence/bald-fastguard",
+      "sha256": "bf040e8f286520935fa206bde044faed965a3894c13e578c30481ab33272f3d4"
+    }
+  },
+  "design": "24 cases x 24 rounds with two rivals; independent target confirmation 64 pairs; joint Holm 49 comparisons; additional Clang reuse A/A controls 24 pairs per mode."
+}

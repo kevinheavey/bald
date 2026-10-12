@@ -68,3 +68,27 @@ Clang release reuse/no-fork and reuse/fork regressions (about 2.9% and 3.6%
 more time). LibreOffice gains hold, but they do not justify those losses.
 The full reports, source, confirmation and comparison proofs are retained in
 [gate512](gate512/README.md). The analysis explicitly reports both losses.
+
+The route diagnostic records Clang at 252 command inputs and an estimated
+660,273,912 bytes, so its medium-page policy was already disabled. LibreOffice
+remains eligible at 5,977 inputs and 1,636,363,386 bytes. Narrower size/count
+cutoffs cannot fix the inactive-path Clang regression.
+
+`fastguard.patch` checks the policy/budget flag before the second worker-count
+lookup, avoiding that lookup when the policy is disabled. Before viewing its
+new qualification results, the same six-workload 24-round matrix and a separate
+64-pair LibreOffice fresh/fork confirmation are predeclared again, with joint
+Holm adjustment across 49 comparisons. Only these new runs form this version's
+qualification; discovery and rejected-version samples are retained separately.
+Additionally, byte-identical current-control copies with equal-length names
+will test Clang's reused-output modes with 24 fixed pairs each; these are
+control diagnostics and do not count as performance gains.
+
+The fast-guard eight-case screen completed 384 timed samples with equal
+initial output hashes. Clang candidate/control ratios range from 1.002 to
+1.009, with all individual intervals crossing 1.0 and no established
+regressions. LibreOffice fresh/no-fork is 0.942482 [0.921653, 0.963783];
+reuse/fork is 0.879855 [0.849837, 0.910935]. These discovery samples do not
+enter the revised qualification. The static flag also does not share a
+cache line with the allocator TOP counter (the untimed symbol inspection
+places them 112 bytes apart on this 64-byte-line N1).
