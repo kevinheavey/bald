@@ -1,0 +1,81 @@
+{
+  "baseline_commit": "bfb1ddd49",
+  "baseline_provenance": "Immutable verified cand-4 release pair from the preceding LoongArch fix; hashes match its archived build-receipts.json. The publication equivalence report establishes the source equivalence through e333cceb1.",
+  "candidate_parent": "e333cceb1e196acc50855c79dfddd7cab97f231a",
+  "build_recipe": "CARGO_TARGET_DIR=/tmp/bald-audit-target RUSTFLAGS=-Clink-arg=-Wl,-z,pack-relative-relocs cargo build --offline --release --locked -p bald",
+  "compiler": "rustc 1.99.0 (b940084d7 2026-09-28)\nbinary: rustc\ncommit-hash: b940084d7eb6a299eb4bfeb8e34901bc051e7ac4\ncommit-date: 2026-09-28\nhost: x86_64-unknown-linux-gnu\nrelease: 1.99.0\nLLVM version: 23.1.1\n",
+  "binary_sha256": {
+    "base": {
+      "bald": "7bc17d9b6e01f06e3fd35af20340c93f3a21dd2fb7c0f06ae9ade5619c546669",
+      "bald-dynamic": "5b43e6af8ce9419871a452810d9598cbf29c02dc19d1f148da3fa898bee51c3e"
+    },
+    "cand-5": {
+      "bald": "dd7928c9db1ce82817c60b9f1c7cb15c4301cdb75059807ba91f6dae2beacb87",
+      "bald-dynamic": "dcfafb672dc253ea9c739224b241161de5ffdb4c46179452be5a24591014cdbf"
+    },
+    "cand-6": {
+      "bald": "0703df155b3cc9aa6b71c632643afac1b8cba4ccfbb7f38b9c6a65285c00ddd2",
+      "bald-dynamic": "f7c1001d4bb6bb1c95350ccf2a94ff3c6008d6e7f9af6a708240afca932ff862"
+    }
+  },
+  "candidate_source_sha256": {
+    "crates/bald-elf-arch-dynamic/src/lib.rs": "e42870a21f43a843d76d9469ffd0f2e32b4ae7b44d522d23d214fd30705c891f",
+    "crates/bald-output-plt/src/lib.rs": "e62f5eaec56a214f5f774826a6a6760dba534ff01b3eaa8f60905cb81824bcf5",
+    "crates/bald-reloc-scan-loop/src/demands.rs": "8a28a67a60d13b95149ef797b2e24ffbd9e3517bcc591cf4dfbf7bd4e8feb9fe",
+    "crates/bald-reloc-scan-ppc32/src/lib.rs": "e94c92f43039ae04e08bd3240df415405e72c900f4c1ae217fcab5ba6e2f8ef5",
+    "crates/bald-reloc-scan-sparc64/src/lib.rs": "8f072212f4f30a03b04389956c309d1b016a561733c53848e18e192af3293ae2"
+  },
+  "baseline_source_sha256": {
+    "crates/bald-elf-arch-dynamic/src/lib.rs": "942afd09c0bfcd2f5b044679529d8c7c377b43b34171da4cdf92920f1e8bd640",
+    "crates/bald-output-plt/src/lib.rs": "c5934f8a9c6b8907f3a640d0ff17ddadcd8ff9dc480b18196d75f02d71efeda8",
+    "crates/bald-reloc-scan-loop/src/demands.rs": "c5a0846efe1801caae7c192a645ba6883e5da4b049b209f72e2a98c2093a3a40",
+    "crates/bald-reloc-scan-ppc32/src/lib.rs": "c3277ee688e6d3b0a3dd9b06edff4438db2525ccbbd2be094be1b3fbf578ed4f",
+    "crates/bald-reloc-scan-sparc64/src/lib.rs": "70ecbb7eb338076eedc9fae0f6c2536bfd9dc9ae77c56532689b6c668ea95abe"
+  },
+  "cargo_lock_sha256": "c32842b0399942a9d2682c325214fcb3c7abe1e6b7bc58a13d4cf4341e1ab9df",
+  "preliminary_trials": "cand-1 through cand-4 were exploratory profiles and SH4 runtime repairs. cand-5 passed correctness and instruction checks; its latency run was stopped after 21 complete cells to replace its six-instruction SH4 PIC entry with a five-instruction entry. No preliminary or superseded timing sample contributes to final qualification. Candidate 6 is held for all final qualification.",
+  "packages": {
+    "libc6-armhf-cross_2.39-0ubuntu8cross1_all.deb": "4c61c413e2cc45ce2c5703a1564d1886f45c98ddbbd33d9f8b05736dee045ce1",
+    "libc6-s390x-cross_2.39-0ubuntu8cross1_all.deb": "fa9d487fd3a2e62f3e4a41c28c1d1ea93ed5e54d26946f2d9f0ee1a01c55f676",
+    "libc6-m68k-cross_2.39-0ubuntu8.2cross1_all.deb": "87a2a5a0d504946b07557b6ba68dd145105b6c035f827f2b9101cebe271c2ba4",
+    "libc6-sh4-cross_2.39-0ubuntu8.2cross1_all.deb": "1404e3d29c3b4527e453788707bd81f06ac120af3311c90c7d1ced75df92f277",
+    "binutils-m68k-linux-gnu_2.42-4ubuntu2.10_amd64.deb": "e12c81d8d7ecd645f0e6da4f536d91b3d465d2f775e914c90415108cb72b5784",
+    "binutils-sh4-linux-gnu_2.42-4ubuntu2.10_amd64.deb": "b88c9ea788e07da9ae3b423beb0d640eb01f8864c5a20fe5d9c106c7555d5366"
+  },
+  "publication_parent": "1f1637ccff82e869e30ea15316af051775b7a014",
+  "publication_equivalence": "bfb1ddd49 through 1f1637ccff82e869e30ea15316af051775b7a014 changes only benchmark scripts and experiment evidence; shipping Rust, Cargo manifests/lock and build scripts are unchanged. Final candidate sources match the frozen cand-6 build.",
+  "regression_source_sha256": {
+    "crates/bald/tests/pcrel_canonical.rs": "b1baee38b2168af229ede57c22bfa7cfd892e3c270b5a5b256b9aa665efa87f1",
+    "crates/bald/tests/pcrel_canonical/provider-sh4.s": "1dee81e551be8aafc54d082d54b94f9c556fc423398b1f6f8c7298d10f2e1cd1",
+    "crates/bald/tests/pcrel_canonical/sh4.s": "2ee981948a796b0e2d7d844d7c3ff2dcfa324d50488ee0a2d2f2c787ccd72b14",
+    "crates/bald/tests/pcrel_canonical/arm.s": "c2987e2ead0e0d9f8c811981c88da251525064f56b6259f88eca4caa55bf1c3b",
+    "crates/bald/tests/pcrel_canonical/i386.s": "085bd39d117ad619da28e04d41157919a473ab3113ae4fd08855e10b044475de",
+    "crates/bald/tests/pcrel_canonical/m68k.s": "51f4d46a9372a951ed5248609cc10e6989723492eee8cae19543c46e46a899b2"
+  },
+  "runtime_packages": {
+    "libc6-armhf-cross_2.39-0ubuntu8cross1_all.deb": {
+      "sha256": "4c61c413e2cc45ce2c5703a1564d1886f45c98ddbbd33d9f8b05736dee045ce1",
+      "package_fields": "Package: libc6-armhf-cross\nVersion: 2.39-0ubuntu8cross1\nArchitecture: all"
+    },
+    "libc6-s390x-cross_2.39-0ubuntu8cross1_all.deb": {
+      "sha256": "fa9d487fd3a2e62f3e4a41c28c1d1ea93ed5e54d26946f2d9f0ee1a01c55f676",
+      "package_fields": "Package: libc6-s390x-cross\nVersion: 2.39-0ubuntu8cross1\nArchitecture: all"
+    },
+    "libc6-m68k-cross_2.39-0ubuntu8.2cross1_all.deb": {
+      "sha256": "87a2a5a0d504946b07557b6ba68dd145105b6c035f827f2b9101cebe271c2ba4",
+      "package_fields": "Package: libc6-m68k-cross\nVersion: 2.39-0ubuntu8.2cross1\nArchitecture: all"
+    },
+    "libc6-sh4-cross_2.39-0ubuntu8.2cross1_all.deb": {
+      "sha256": "1404e3d29c3b4527e453788707bd81f06ac120af3311c90c7d1ced75df92f277",
+      "package_fields": "Package: libc6-sh4-cross\nVersion: 2.39-0ubuntu8.2cross1\nArchitecture: all"
+    },
+    "binutils-m68k-linux-gnu_2.42-4ubuntu2.10_amd64.deb": {
+      "sha256": "e12c81d8d7ecd645f0e6da4f536d91b3d465d2f775e914c90415108cb72b5784",
+      "package_fields": "Package: binutils-m68k-linux-gnu\nVersion: 2.42-4ubuntu2.10\nArchitecture: amd64"
+    },
+    "binutils-sh4-linux-gnu_2.42-4ubuntu2.10_amd64.deb": {
+      "sha256": "b88c9ea788e07da9ae3b423beb0d640eb01f8864c5a20fe5d9c106c7555d5366",
+      "package_fields": "Package: binutils-sh4-linux-gnu\nVersion: 2.42-4ubuntu2.10\nArchitecture: amd64"
+    }
+  }
+}
