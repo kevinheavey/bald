@@ -7,5 +7,5 @@
   "fixed_runner_sha256": "95beec0ebc794fc5779d14378c140d037589ca84bbe2c7372fd716631925ed86",
   "shipping_dedup_source_sha256": "3bc52e48d54639f32a789da8efadae3b58b81394a1c9a9cf933ad1eb262c3bd9",
   "qualification_binary_sha256": "58ff71e3e0db1dc5a553c9f517b4d23daae31ba68ce15a7a603f5d092e024f3c",
-  "shipping_binary_sha256": "2f541aa643184cb1814a8486ce92e4879008cb4f64375cd1ddabb37eda058614"
+  "isolated_shipping_candidate_binary_sha256": "2f541aa643184cb1814a8486ce92e4879008cb4f64375cd1ddabb37eda058614"
 }

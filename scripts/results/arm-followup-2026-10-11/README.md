@@ -131,7 +131,8 @@ contain differing non-loaded metadata. `arm-loaded-v4.json`,
 `epyc-loaded-v4.json` and `ryzen-loaded-v4.json` retain these comparisons.
 
 `source.json` pins the source archive and candidate source hashes. Reproduce
-shipping source from the control archive plus `long-table-v4.patch`; the
+the isolated shipping-patch candidate from the control archive plus
+`long-table-v4.patch`; the
 benchmarked binary comes from the same archive plus `long-table-v3.patch`.
 `artifacts.json` records the durable full input-manifest sidecar's location,
 size and verified SHA-256, stored outside Git. No GitHub CI was run.
@@ -191,3 +192,14 @@ in `prefetch-lo.json`. Candidate/incumbent ratios and individual 95% intervals:
 | Reuse, fork | 0.984058 [0.954718, 1.014299] |
 
 No case establishes a benefit; no additional prefetch paths were shipped.
+
+## Integration on current main
+
+The production patch was rebased onto concurrent main commit `e5852887f` and
+pushed as `13238ef9d`. Its deduplication source matches the pinned v4 source.
+The five affected-crate tests, affected-crate Clippy, and workspace size and
+wildcard guards pass after integration (615 first-party crates). This full
+suite isolates the patch against `ec4855125`; it does not benchmark the other
+changes merged concurrently onto main. `integration.json` records the checked
+revision and commands. The benchmark binary hashes above identify the
+isolated candidates rather than a build of the integrated main revision.
