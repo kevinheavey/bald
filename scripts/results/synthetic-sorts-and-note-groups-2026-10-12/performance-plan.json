@@ -1,0 +1,155 @@
+{
+  "binaries": {
+    "A": "/tmp/bald-sorting-main-baseline",
+    "AA": "/tmp/bald-sorting-main-baseline",
+    "B": "/tmp/bald-sort-final-candidate"
+  },
+  "comparisons": [
+    {
+      "before": "A",
+      "after": "B"
+    },
+    {
+      "before": "A",
+      "after": "AA",
+      "equivalence": true
+    }
+  ],
+  "workloads": [
+    {
+      "name": "unused_provides",
+      "cwd": "/tmp/bald-synthetic-confirm-fixtures",
+      "args": [
+        "-T",
+        "/tmp/bald-synthetic-confirm-fixtures/provides.ld",
+        "/tmp/bald-synthetic-confirm-fixtures/sections.o"
+      ],
+      "expected": 23,
+      "rounds": 12
+    },
+    {
+      "name": "mid9",
+      "cwd": "/home/user/reference/bench/mid9",
+      "args": [
+        "/home/user/reference/bench/mid9/s0.o",
+        "/home/user/reference/bench/mid9/s1.o",
+        "/home/user/reference/bench/mid9/s2.o",
+        "/home/user/reference/bench/mid9/s3.o",
+        "/home/user/reference/bench/mid9/s4.o",
+        "/home/user/reference/bench/mid9/s5.o",
+        "/home/user/reference/bench/mid9/s6.o",
+        "/home/user/reference/bench/mid9/s7.o",
+        "/home/user/reference/bench/mid9/main.o"
+      ],
+      "expected": 29,
+      "rounds": 12
+    },
+    {
+      "name": "partial_sections",
+      "cwd": "/tmp/bald-synthetic-confirm-fixtures",
+      "args": [
+        "-r",
+        "/tmp/bald-synthetic-confirm-fixtures/sections.o"
+      ],
+      "expected": 0,
+      "rounds": 12,
+      "check_command": [
+        "/usr/bin/readelf",
+        "-h",
+        "{output}"
+      ]
+    },
+    {
+      "name": "partial_script_provides",
+      "cwd": "/tmp/bald-synthetic-confirm-fixtures",
+      "args": [
+        "-r",
+        "-T",
+        "/tmp/bald-synthetic-confirm-fixtures/provides.ld",
+        "/tmp/bald-synthetic-confirm-fixtures/sections.o"
+      ],
+      "expected": 0,
+      "rounds": 12,
+      "check_command": [
+        "/usr/bin/readelf",
+        "-h",
+        "{output}"
+      ]
+    },
+    {
+      "name": "nonallocated_512",
+      "cwd": "/tmp/bald-next-performance-fixtures",
+      "args": [
+        "-T",
+        "/tmp/bald-next-performance-fixtures/nonallocated.ld",
+        "/tmp/bald-next-performance-fixtures/nonallocated.o"
+      ],
+      "expected": 0,
+      "rounds": 12,
+      "check_command": [
+        "/usr/bin/readelf",
+        "-h",
+        "{output}"
+      ]
+    },
+    {
+      "name": "riscv_attribute_script",
+      "cwd": "/tmp/bald-next-performance-fixtures",
+      "args": [
+        "-T",
+        "/tmp/bald-next-performance-fixtures/attributes.ld",
+        "/tmp/bald-next-performance-fixtures/attributes.o"
+      ],
+      "expected": 0,
+      "rounds": 12,
+      "check_command": [
+        "/usr/bin/readelf",
+        "-h",
+        "{output}"
+      ]
+    },
+    {
+      "name": "generated_note_script",
+      "cwd": "/tmp/bald-follow-on-performance-fixtures",
+      "args": [
+        "--build-id=0x01020304",
+        "-T",
+        "/tmp/bald-follow-on-performance-fixtures/generated-note.ld",
+        "/tmp/bald-follow-on-performance-fixtures/generated-note.o"
+      ],
+      "expected": 0,
+      "rounds": 12,
+      "check_command": [
+        "/usr/bin/readelf",
+        "-h",
+        "{output}"
+      ]
+    },
+    {
+      "name": "sorted_note_script",
+      "cwd": "/tmp/bald-sort-probe",
+      "args": [
+        "--build-id=0x01020304",
+        "-T",
+        "/tmp/bald-sort-probe/perf.ld",
+        "/tmp/bald-sort-probe/in.o"
+      ],
+      "expected": 0,
+      "rounds": 12,
+      "check_command": [
+        "/usr/bin/readelf",
+        "-h",
+        "{output}"
+      ]
+    }
+  ],
+  "seed": "synthetic-sorts-note-groups-192-fixed",
+  "threads": 4,
+  "budget_percent": 0.5,
+  "affinity": [
+    24,
+    25,
+    26,
+    27
+  ]
+}

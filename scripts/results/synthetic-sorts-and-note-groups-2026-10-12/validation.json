@@ -1,0 +1,221 @@
+{
+  "baseline": "dc0ed4f143370fd99da0a80040072178b3b10962",
+  "measured_source": "110d6d59ad7cf18ffc870e406b9120b0a2de7b9b",
+  "changes": [
+    "Sort rebuilt inputs within the wildcard that claimed them, using actual source order and natural alignment.",
+    "Preserve host alignment independently of rebuilt metadata alignment.",
+    "Respect leading data commands when typing sorted generated-note hosts.",
+    "Group loaded note orphans by alignment and preserve their statement-stage input types.",
+    "Only real backend producers create synthetic storage; ordinary reserved output names retain their requested bytes.",
+    "Clear MERGE and STRINGS when partial outputs mix merged strings with generated nonmerge storage."
+  ],
+  "regressions": {
+    "rebuilt_notes_obey_wildcard_sort_modes": 3072,
+    "metadata_hosts_retain_natural_alignment_and_body_boundaries": 288,
+    "loaded_note_orphans_form_alignment_groups": 384,
+    "reserved_section_names_do_not_create_phantom_backend_storage": 464,
+    "rebuilt_input_sorts_preserve_merged_blocks_and_scope_boundaries": 192
+  },
+  "new_script_case_count": 4400,
+  "baseline_failure_proofs": 5,
+  "checks": {
+    "elf": 765,
+    "release_script": 133,
+    "unit": 1,
+    "integrated_elf": 765,
+    "integrated_release_script": 133,
+    "native_process": 1,
+    "final_release_script": 133,
+    "riscv64": 37,
+    "post_type_cache_script": 133,
+    "post_type_cache_release_script": 133,
+    "final_shared_release_script": 133
+  },
+  "elf_test_targets": 36,
+  "crate_size_checked": 617,
+  "clippy": "workspace all targets -D warnings passed",
+  "format": "passed",
+  "wildcard_imports": "passed",
+  "diff_check": "passed",
+  "layout_record_bytes": {
+    "OutputSection": 88,
+    "ScriptSecPlan": 72,
+    "ScriptOrderGroup": 24,
+    "previous_order_group_range": 16
+  },
+  "oracle_notes": [
+    "Reserved-name regressions compare storage, addresses, and symbol boundaries independently of GNU ABI-specific header defaults.",
+    "Loaded-note orphan cases include duplicate coverage where a prefix is irrelevant without a generated host.",
+    "The performance sorted-note fixture uses SORT_BY_NAME so baseline and candidate outputs match; other sorting modes have separate GNU correctness comparisons."
+  ],
+  "additional_file_sort_probes": 3,
+  "source_reference": "https://gnu.googlesource.com/binutils-gdb/+/refs/tags/binutils-2_42/ld/ldlang.c?format=TEXT",
+  "performance": {
+    "status": "PASS",
+    "budget_percent": 0.5,
+    "blocks": 192,
+    "workloads": 8,
+    "control": "same baseline binary A/AA",
+    "retained_failed_confirmation": "bald-sort-performance-confirm.json.gz",
+    "initial_confirmation_passed": false,
+    "inputs_note": "Initial preintegration run has independent before/after fixture hashes. Final plan explicitly fingerprints all fixtures.",
+    "initial_screen_note": "Initial alignment-sorted fixture failed the benchmark byte-identity preflight because that ordering bug is fixed. Replaced it with the semantically unchanged SORT_BY_NAME fixture before screening and confirmation; retained the failure report and log.",
+    "retained_marginal_confirmation": "bald-sort-inline-performance-confirm.json.gz",
+    "marginal_confirmation_note": "All eight point estimates under 0.3%; all identical-binary controls pass. The 0.5% simultaneous confidence gate remained inconclusive for mid9 and attributes. Retained without treating it as acceptance.",
+    "report": "bald-sort-shared-performance-confirm.json.gz",
+    "measured_source": "110d6d59ad7cf18ffc870e406b9120b0a2de7b9b",
+    "baseline": "dc0ed4f143370fd99da0a80040072178b3b10962",
+    "summary": {
+      "acceptance_eligible": true,
+      "blocks": 192,
+      "family_tails": 24,
+      "passes": true,
+      "tail_probability": 0.002083333333333335
+    },
+    "rows": {
+      "generated_note_script": {
+        "AA/A": {
+          "change_percent": -0.17424054809433911,
+          "lower_percent": -0.409274705087459,
+          "passes": true,
+          "upper_percent": 0.003121969857988738
+        },
+        "B/A": {
+          "change_percent": -0.41200310145958474,
+          "lower_percent": -0.6214358213833093,
+          "passes": true,
+          "upper_percent": -0.13437190039484737
+        }
+      },
+      "mid9": {
+        "AA/A": {
+          "change_percent": -0.03230643541256617,
+          "lower_percent": -0.2685944976461352,
+          "passes": true,
+          "upper_percent": 0.2786241382932708
+        },
+        "B/A": {
+          "change_percent": 0.10414605261071849,
+          "lower_percent": -0.19295012211515417,
+          "passes": true,
+          "upper_percent": 0.290589039829392
+        }
+      },
+      "nonallocated_512": {
+        "AA/A": {
+          "change_percent": 0.06263011514120308,
+          "lower_percent": -0.1937646978604768,
+          "passes": true,
+          "upper_percent": 0.24962090270765902
+        },
+        "B/A": {
+          "change_percent": -1.6359970420202912,
+          "lower_percent": -1.8291842199524289,
+          "passes": true,
+          "upper_percent": -1.4767197337045568
+        }
+      },
+      "partial_script_provides": {
+        "AA/A": {
+          "change_percent": -0.13073198964773244,
+          "lower_percent": -0.28640132809616414,
+          "passes": true,
+          "upper_percent": 0.09664362135066717
+        },
+        "B/A": {
+          "change_percent": -0.43390559767607806,
+          "lower_percent": -0.6737771982340379,
+          "passes": true,
+          "upper_percent": -0.24190962153098905
+        }
+      },
+      "partial_sections": {
+        "AA/A": {
+          "change_percent": -0.02388476869538617,
+          "lower_percent": -0.2904941265105765,
+          "passes": true,
+          "upper_percent": 0.2077043630762887
+        },
+        "B/A": {
+          "change_percent": -0.29529959714285636,
+          "lower_percent": -0.48140051238630965,
+          "passes": true,
+          "upper_percent": -0.05603356575692997
+        }
+      },
+      "riscv_attribute_script": {
+        "AA/A": {
+          "change_percent": -0.05689426277893357,
+          "lower_percent": -0.32409370689300276,
+          "passes": true,
+          "upper_percent": 0.19912697876587337
+        },
+        "B/A": {
+          "change_percent": 0.042886290237249235,
+          "lower_percent": -0.24920582370385747,
+          "passes": true,
+          "upper_percent": 0.25752225317170474
+        }
+      },
+      "sorted_note_script": {
+        "AA/A": {
+          "change_percent": -0.09434613021659678,
+          "lower_percent": -0.39603033072677096,
+          "passes": true,
+          "upper_percent": 0.27587157061068623
+        },
+        "B/A": {
+          "change_percent": -0.24694495759647006,
+          "lower_percent": -0.47574382682773475,
+          "passes": true,
+          "upper_percent": -0.010505859564691189
+        }
+      },
+      "unused_provides": {
+        "AA/A": {
+          "change_percent": -0.045378725598069235,
+          "lower_percent": -0.13893827272786208,
+          "passes": true,
+          "upper_percent": 0.1385323732709276
+        },
+        "B/A": {
+          "change_percent": -0.2967509789753507,
+          "lower_percent": -0.4349352959898023,
+          "passes": true,
+          "upper_percent": -0.11441093912384348
+        }
+      }
+    }
+  },
+  "binary_sha256": {
+    "/tmp/bald-sorting-main-baseline": "7e139921dcfb44b8ce531a35f4772d8e5b1b43e8b0b3c04d5cd7d9d579da47b7",
+    "/tmp/bald-sort-final-candidate": "a0f0265ae6b081a13bfe442e840fc14ea4969edbf18ed350c2da54fa187f36ee",
+    "target/release/bald-bench": "393b49048225d4b1cae39786d86605288405920f4de61976604138b1169ee9e4",
+    "/tmp/bald-sort-integrated-baseline": "eb69f95df0b27c1049c2e151cd547f9be41458fc432bfde0dff02e4e54f8181e",
+    "/tmp/bald-sort-integrated-candidate": "89e422779d2ae641c9b105d48f69bfdc47f9646c4efbc4cbc28c48f8d616a44b",
+    "/tmp/bald-sort-inline-candidate": "f304ac584199f913c21e5abc31a8cf39772a9269632a9f47792cd79d3cc61811",
+    "/tmp/bald-sort-latest-baseline": "244ee43b5515a4acb6a600b70d5a751584daa21b2ac5346c46cd03a4209c8499",
+    "/tmp/bald-sort-shared-candidate": "d01dae55cdb198d7a300599e9148f3dc7835d02035aac52eeed9990716c320d6"
+  },
+  "initial_baseline": "e5852887f25f6e64bb967161a50e4ff76e5f58b2",
+  "initial_measured_source": "dbe123d4b21016095719b81a3fa650b806638675",
+  "source_commits": [
+    "dbe123d4b",
+    "0687c471c",
+    "eb84f0889",
+    "23c48b79b",
+    "54f0c615a",
+    "b07719981",
+    "110d6d59a"
+  ],
+  "performance_changes": [
+    "Inline small packed metadata predicates and shared section comparators across crate boundaries.",
+    "Avoid the property-note name check in ordinary backend producers.",
+    "Do not recompute backend input types immediately after the ordering pass cached them.",
+    "Reuse backend input geometry for ordering and note preparation instead of repeating allocation and lookup."
+  ],
+  "integrated_baseline_failure_proofs": 5,
+  "previous_integrated_baseline": "c75e8c1da1676bcef8b73ce0af64eba964b16b60",
+  "full_elf_measured_source": "0687c471c21ad6d2767857d5889f8084cc719edf",
+  "latest_baseline_failure_proofs": 5
+}
