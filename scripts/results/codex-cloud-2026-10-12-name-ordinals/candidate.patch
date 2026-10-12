@@ -1,0 +1,574 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 8198f07bc..35e639f4e 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -2346,14 +2346,13 @@ name = "bald-layout-bin-classify"
+ version = "0.1.0"
+ dependencies = [
+  "anyhow",
+- "bald-arithmetic",
+  "bald-elf-types",
+- "bald-error",
+  "bald-input-storage",
+  "bald-input-types",
+  "bald-layout-bin-chunks",
+  "bald-layout-bin-merge-scan",
+  "bald-layout-bin-names",
++ "bald-layout-bin-pack",
+  "bald-layout-bin-script",
+  "bald-layout-placement",
+  "bald-layout-types",
+@@ -2538,6 +2537,21 @@ dependencies = [
+  "rustc-hash",
+ ]
+ 
++[[package]]
++name = "bald-layout-bin-pack"
++version = "0.1.0"
++dependencies = [
++ "anyhow",
++ "bald-arithmetic",
++ "bald-elf-types",
++ "bald-error",
++ "bald-input-types",
++ "bald-layout-bin-chunks",
++ "bald-layout-bin-names",
++ "bald-layout-bin-script",
++ "bald-layout-placement",
++]
++
+ [[package]]
+ name = "bald-layout-bin-script"
+ version = "0.1.0"
+diff --git a/crates/bald-layout-bin-classify/Cargo.toml b/crates/bald-layout-bin-classify/Cargo.toml
+index e4af0debf..a582205bd 100644
+--- a/crates/bald-layout-bin-classify/Cargo.toml
++++ b/crates/bald-layout-bin-classify/Cargo.toml
+@@ -4,10 +4,9 @@ version.workspace = true
+ edition.workspace = true
+ 
+ [dependencies]
++bald-layout-bin-pack = { path = "../bald-layout-bin-pack" }
+ bald-layout-placement = { path = "../bald-layout-placement" }
+ bald-layout-bin-chunks = { path = "../bald-layout-bin-chunks" }
+-bald-arithmetic = { path = "../bald-arithmetic" }
+-bald-error = { path = "../bald-error" }
+ anyhow.workspace = true
+ rayon.workspace = true
+ rustc-hash.workspace = true
+diff --git a/crates/bald-layout-bin-classify/src/lib.rs b/crates/bald-layout-bin-classify/src/lib.rs
+index 84b9f87a4..403aa8d1f 100644
+--- a/crates/bald-layout-bin-classify/src/lib.rs
++++ b/crates/bald-layout-bin-classify/src/lib.rs
+@@ -1,26 +1,24 @@
+ //! Parallel input-section classification and packing.
+ 
+-use anyhow::{Result, bail};
+-use bald_layout_bin_chunks::ChunkId;
++use anyhow::Result;
+ use rayon::prelude::*;
+ use rustc_hash::FxHashMap;
+ 
+-use bald_arithmetic::align_up_pow2 as align_up;
+-use bald_elf_types::{SHF_EXECINSTR, SHF_LINK_ORDER, SHF_MERGE, SHF_WRITE, SHT_NOBITS};
++use bald_elf_types::{SHF_EXECINSTR, SHF_LINK_ORDER, SHF_MERGE};
+ use bald_input_storage::{LinkStorage, par_collect_ok};
+ use bald_input_types::{FileId, FileRef, InputSectionId, ObjectFile, SectionId};
+ use bald_layout_bin_merge_scan::is_mergeable;
+ use bald_layout_bin_names::{
+-    DebugOutput, OrphanNaming, SectionDisposition, decompressed_debug_suffix,
+-    incremental_pad_eligible, incremental_slot, is_eh_frame_section, is_gnu_property_section,
+-    is_riscv_attributes_section, name_irrelevant_type, scripted_orphan_name, section_disposition,
++    DebugOutput, OrphanNaming, SectionDisposition, decompressed_debug_suffix, is_eh_frame_section,
++    is_gnu_property_section, is_riscv_attributes_section, name_irrelevant_type,
++    scripted_orphan_name, section_disposition,
+ };
+ use bald_layout_bin_script::ContribRank;
+ use bald_layout_placement::Deletions;
+ use bald_layout_types::LinkWarning;
+ use bald_parallel_write::{assume_init_prefix, prefetch_ahead, prefetch_read};
+ 
+-use bald_layout_bin_chunks::{Chunk, Chunks, PackedClass, SecClass};
++use bald_layout_bin_chunks::{Chunks, PackedClass, SecClass};
+ 
+ /// Files almost always contribute to fewer than this many output names, where
+ /// pointer-first linear lookup is cheaper than allocating a table. Exotic
+@@ -135,8 +133,8 @@ pub struct PreFile<'link> {
+     /// GNU warning records found in the same section-name walk. The section
+     /// identity lets the later pack step apply any GC-expanded discard mask.
+     warning_secs: &'link [(SectionId, LinkWarning<'link>)],
+-    /// `-z keep-text-section-prefix`, for names the pack step recomputes.
+-    keep_text_prefix: bool,
++    /// Full ordinals for overflow-coded active entries, in stream order.
++    overflow_names: &'link [usize],
+ }
+ 
+ /// What layout will do with a section, decided by the name-heavy half of
+@@ -153,8 +151,7 @@ pub enum PreSec {
+     EhFrame,
+     /// Placed under the output name at this index in the file's name
+     /// table. The packed active stream carries the first 251 indices
+-    /// directly; its overflow code makes packing recompute `output_name`
+-    /// for later distinct names instead of limiting valid inputs.
++    /// directly; later indices live in the pre-file overflow side table.
+     Place(u8),
+ }
+ 
+@@ -353,6 +350,7 @@ fn prepass_file_impl<'link, const COMMON: bool>(
+     // entries index it. A file rarely has more than a dozen.
+     let mut onames: Vec<(&'link [u8], ContribRank)> = Vec::new();
+     let mut oname_lookup = NameLookup::default();
++    let mut overflow_names = Vec::new();
+     let mut script_names = Vec::new();
+     let ahead_on = prefetch_ahead();
+     for (shndx, shdr) in obj.sections.iter().enumerate() {
+@@ -466,7 +464,8 @@ fn prepass_file_impl<'link, const COMMON: bool>(
+                 link_order_secs.push(SectionId::from_usize_unchecked(shndx));
+             }
+             let ni = oname_lookup.intern(&mut onames, oname, rank);
+-            PreSec::Place(if ni >= PLACE_OVERFLOW as usize {
++            PreSec::Place(if ni > PreSec::PACKED_PLACE_MAX as usize {
++                overflow_names.push(ni);
+                 PLACE_OVERFLOW
+             } else {
+                 ni as u8
+@@ -483,14 +482,16 @@ fn prepass_file_impl<'link, const COMMON: bool>(
+         }
+         active_n += 1;
+     }
+-    let (names, link_order_secs, priority_secs, warning_secs) = storage.with_arena(|arena| {
+-        (
+-            &*arena.copy_slice(&onames),
+-            &*arena.copy_slice(&link_order_secs),
+-            &*arena.copy_slice(&priority_secs),
+-            &*arena.copy_slice(&warning_secs),
+-        )
+-    });
++    let (names, link_order_secs, priority_secs, warning_secs, overflow_names) =
++        storage.with_arena(|arena| {
++            (
++                &*arena.copy_slice(&onames),
++                &*arena.copy_slice(&link_order_secs),
++                &*arena.copy_slice(&priority_secs),
++                &*arena.copy_slice(&warning_secs),
++                &*arena.copy_slice(&overflow_names),
++            )
++        });
+     // SAFETY: exactly `active_n` consecutive slots were initialised above;
+     // the arena owns the allocation for the duration of the link.
+     let active = match active_buf {
+@@ -506,7 +507,7 @@ fn prepass_file_impl<'link, const COMMON: bool>(
+         priority_secs,
+         link_order_secs,
+         warning_secs,
+-        keep_text_prefix,
++        overflow_names,
+     })
+ }
+ 
+@@ -523,7 +524,7 @@ pub fn pack_file<'link>(
+     storage: &'link LinkStorage,
+     file: FileId,
+     obj: &ObjectFile<'link>,
+-    script: Option<&bald_script_sections::Sections>,
++    _script: Option<&bald_script_sections::Sections>,
+     pre: PreFile<'link>,
+     comdat_mask: Option<&[bool]>,
+     deletions: &Deletions,
+@@ -536,9 +537,11 @@ pub fn pack_file<'link>(
+         priority_secs,
+         link_order_secs,
+         warning_secs,
+-        keep_text_prefix,
++        overflow_names,
+     } = pre;
+-    let naming = OrphanNaming::of(keep_text_prefix, script);
++    let mut overflow = overflow_names.iter();
++    let mut name_chunks = (names.len() > PreSec::PACKED_PLACE_MAX as usize + 1)
++        .then(|| vec![usize::MAX; names.len()]);
+     let (classes, fb, merge_buf, special_buf) = storage.with_arena(|arena| {
+         let classes = arena.slice_zeroed::<PackedClass>(obj.sections.len());
+         let fb = arena.boxed(FileBin {
+@@ -569,6 +572,14 @@ pub fn pack_file<'link>(
+                 prefetch_read(header);
+             }
+         }
++        // Consume overflow ordinals before GC's expanded mask skips an entry.
++        let name_id = match p {
++            PreSec::Place(PLACE_OVERFLOW) => {
++                Some(*overflow.next().expect("classified overflow name"))
++            }
++            PreSec::Place(ni) => Some(ni as usize),
++            _ => None,
++        };
+         if comdat_mask.is_some_and(|m| m[shndx]) {
+             continue; // gc-sections addition; classes[shndx] stays Dropped
+         }
+@@ -592,40 +603,37 @@ pub fn pack_file<'link>(
+                 classes[shndx] = PackedClass::new(SecClass::EhFrame);
+                 fb.has_eh_frame = true;
+             }
+-            PreSec::Place(ni) => {
+-                let (name, rank) = if ni == PLACE_OVERFLOW {
+-                    // Past the packed index range: recompute what
+-                    // classification decided, script and all.
+-                    let in_name = obj.section_name(&obj.sections[shndx]);
+-                    match script.and_then(|sc| {
+-                        bald_layout_bin_names::script_place::<true>(
+-                            sc,
++            PreSec::Place(_) => {
++                let ni = name_id.expect("placed name ordinal");
++                let key = names[ni];
++                let section = InputSectionId::new(file, SectionId::from_usize_unchecked(shndx));
++                classes[shndx] = match &mut name_chunks {
++                    Some(indices) => {
++                        let existing = (indices[ni] != usize::MAX).then_some(indices[ni]);
++                        let packed = bald_layout_bin_pack::pack_section(
++                            &mut fb.chunks,
++                            existing,
+                             obj,
+-                            in_name,
+-                            obj.sections[shndx].sh_flags,
+-                        )
+-                    }) {
+-                        Some(bald_script_sections::Place::Into { name, rank, .. }) => (
+-                            storage.with_arena(|arena| arena.aligned_copy(name)),
+-                            ContribRank::named(rank)?,
+-                        ),
+-                        _ => (
+-                            scripted_orphan_name(obj.name, in_name, &obj.sections[shndx], naming),
+-                            ContribRank::ORPHAN,
+-                        ),
++                            section,
++                            key,
++                            deletions,
++                            incremental,
++                        )?;
++                        if existing.is_none() {
++                            indices[ni] = fb.chunks.as_slice().len() - 1;
++                        }
++                        packed
+                     }
+-                } else {
+-                    names[ni as usize]
++                    None => pack_section(
++                        &mut fb.chunks,
++                        &mut chunk_lookup,
++                        obj,
++                        section,
++                        key,
++                        deletions,
++                        incremental,
++                    )?,
+                 };
+-                classes[shndx] = pack_section(
+-                    &mut fb.chunks,
+-                    &mut chunk_lookup,
+-                    obj,
+-                    InputSectionId::new(file, SectionId::from_usize_unchecked(shndx)),
+-                    (name, rank),
+-                    deletions,
+-                    incremental,
+-                )?;
+             }
+         }
+     }
+@@ -864,79 +872,37 @@ fn classify_file_impl<'link, const COMMON: bool>(
+     Ok(fb)
+ }
+ 
+-/// Lay one placed section out in its file's chunk for `(name, rank)`.
++/// Pack through the name lookup used by the ordinary classification path.
+ #[inline(always)]
+ fn pack_section<'link>(
+     chunks: &mut Chunks<'link>,
+     lookup: &mut ChunkLookup<'link>,
+     obj: &ObjectFile<'link>,
+     section: InputSectionId,
+-    (name, rank): NameKey<'link>,
++    key: NameKey<'link>,
+     deletions: &Deletions,
+     incremental: bool,
+ ) -> Result<PackedClass> {
+-    let shndx = section.section().index();
+-    let shdr = &obj.sections[shndx];
+-    let (sec_size, align) = obj.section_geometry(shndx);
+-    let sec_size = sec_size - deletions.total(section);
+-    if !align.is_power_of_two() {
+-        bail!(
+-            "{}: section alignment {} is not a power of two",
+-            obj.name,
+-            align
+-        );
++    let existing = lookup.find(chunks, key.0, key.1);
++    let result = bald_layout_bin_pack::pack_section(
++        chunks,
++        existing,
++        obj,
++        section,
++        key,
++        deletions,
++        incremental,
++    )?;
++    if existing.is_none() {
++        lookup.inserted(chunks, chunks.as_slice().len() - 1);
+     }
+-    let ci = match lookup.find(chunks, name, rank) {
+-        Some(ci) => ci,
+-        None => {
+-            let ci = chunks.push(Chunk {
+-                name,
+-                rank,
+-                first_flags: shdr.sh_flags,
+-                wx: 0,
+-                sh_type: shdr.sh_type,
+-                size: 0,
+-                align: 1,
+-            });
+-            lookup.inserted(chunks, ci);
+-            ci
+-        }
+-    };
+-    let c = &mut chunks.as_mut_slice()[ci];
+-    c.wx |= shdr.sh_flags & (SHF_WRITE | SHF_EXECINSTR);
+-    if c.sh_type == SHT_NOBITS && shdr.sh_type != SHT_NOBITS {
+-        c.sh_type = shdr.sh_type;
+-    }
+-    c.align = c.align.max(align);
+-    c.size = align_up(c.size, align);
+-    if c.size > u32::MAX as u64 {
+-        return Err(bald_error::unsupported(format!(
+-            "{}: sections named {} exceed 4GiB in one object",
+-            obj.name,
+-            String::from_utf8_lossy(c.name)
+-        )));
+-    }
+-    if ci >= PackedClass::MAX_CHUNKS {
+-        return Err(bald_error::unsupported(format!(
+-            "{}: too many distinct output sections in one object",
+-            obj.name
+-        )));
+-    }
+-    let class = PackedClass::new(SecClass::Normal {
+-        chunk: ChunkId::from_usize_unchecked(ci),
+-        rel: c.size as u32,
+-    });
+-    c.size += if incremental && incremental_pad_eligible(shdr.sh_type, shdr.sh_flags, name) {
+-        incremental_slot(sec_size)
+-    } else {
+-        sec_size
+-    };
+-    Ok(class)
++    Ok(result)
+ }
+ 
+ #[cfg(test)]
+ mod tests {
+     use super::*;
++    use bald_layout_bin_chunks::Chunk;
+ 
+     fn distinct_names(count: usize) -> Vec<&'static [u8]> {
+         (0..count)
+diff --git a/crates/bald-layout-bin-pack/Cargo.toml b/crates/bald-layout-bin-pack/Cargo.toml
+new file mode 100644
+index 000000000..ce460b82a
+--- /dev/null
++++ b/crates/bald-layout-bin-pack/Cargo.toml
+@@ -0,0 +1,18 @@
++[package]
++name = "bald-layout-bin-pack"
++version.workspace = true
++edition.workspace = true
++
++[dependencies]
++anyhow.workspace = true
++bald-arithmetic = { path = "../bald-arithmetic" }
++bald-elf-types = { path = "../bald-elf-types" }
++bald-error = { path = "../bald-error" }
++bald-input-types = { path = "../bald-input-types" }
++bald-layout-bin-chunks = { path = "../bald-layout-bin-chunks" }
++bald-layout-bin-names = { path = "../bald-layout-bin-names" }
++bald-layout-bin-script = { path = "../bald-layout-bin-script" }
++bald-layout-placement = { path = "../bald-layout-placement" }
++
++[lints]
++workspace = true
+diff --git a/crates/bald-layout-bin-pack/src/lib.rs b/crates/bald-layout-bin-pack/src/lib.rs
+new file mode 100644
+index 000000000..6905a35c8
+--- /dev/null
++++ b/crates/bald-layout-bin-pack/src/lib.rs
+@@ -0,0 +1,75 @@
++//! Geometry and placement of one section into a known or new file-local chunk.
++use anyhow::{Result, bail};
++use bald_arithmetic::align_up_pow2 as align_up;
++use bald_elf_types::{SHF_EXECINSTR, SHF_WRITE, SHT_NOBITS};
++use bald_input_types::{InputSectionId, ObjectFile};
++use bald_layout_bin_chunks::{Chunk, ChunkId, Chunks, PackedClass, SecClass};
++use bald_layout_bin_names::{incremental_pad_eligible, incremental_slot};
++use bald_layout_bin_script::ContribRank;
++use bald_layout_placement::Deletions;
++
++/// Lay one placed section out in its file's chunk for `(name, rank)`.
++#[inline(always)]
++pub fn pack_section<'link>(
++    chunks: &mut Chunks<'link>,
++    existing: Option<usize>,
++    obj: &ObjectFile<'link>,
++    section: InputSectionId,
++    (name, rank): (&'link [u8], ContribRank),
++    deletions: &Deletions,
++    incremental: bool,
++) -> Result<PackedClass> {
++    let shndx = section.section().index();
++    let shdr = &obj.sections[shndx];
++    let (sec_size, align) = obj.section_geometry(shndx);
++    let sec_size = sec_size - deletions.total(section);
++    if !align.is_power_of_two() {
++        bail!(
++            "{}: section alignment {} is not a power of two",
++            obj.name,
++            align
++        );
++    }
++    let ci = match existing {
++        Some(ci) => ci,
++        None => chunks.push(Chunk {
++            name,
++            rank,
++            first_flags: shdr.sh_flags,
++            wx: 0,
++            sh_type: shdr.sh_type,
++            size: 0,
++            align: 1,
++        }),
++    };
++    let c = &mut chunks.as_mut_slice()[ci];
++    c.wx |= shdr.sh_flags & (SHF_WRITE | SHF_EXECINSTR);
++    if c.sh_type == SHT_NOBITS && shdr.sh_type != SHT_NOBITS {
++        c.sh_type = shdr.sh_type;
++    }
++    c.align = c.align.max(align);
++    c.size = align_up(c.size, align);
++    if c.size > u32::MAX as u64 {
++        return Err(bald_error::unsupported(format!(
++            "{}: sections named {} exceed 4GiB in one object",
++            obj.name,
++            String::from_utf8_lossy(c.name)
++        )));
++    }
++    if ci >= PackedClass::MAX_CHUNKS {
++        return Err(bald_error::unsupported(format!(
++            "{}: too many distinct output sections in one object",
++            obj.name
++        )));
++    }
++    let class = PackedClass::new(SecClass::Normal {
++        chunk: ChunkId::from_usize_unchecked(ci),
++        rel: c.size as u32,
++    });
++    c.size += if incremental && incremental_pad_eligible(shdr.sh_type, shdr.sh_flags, name) {
++        incremental_slot(sec_size)
++    } else {
++        sec_size
++    };
++    Ok(class)
++}
+diff --git a/crates/bald/Cargo.toml b/crates/bald/Cargo.toml
+index df7a0478c..c8e12ffdd 100644
+--- a/crates/bald/Cargo.toml
++++ b/crates/bald/Cargo.toml
+@@ -403,3 +403,7 @@ path = "tests/pe/i386.rs"
+ [[test]]
+ name = "determinism"
+ path = "tests/determinism/main.rs"
++
++[[test]]
++name = "elf_name_ordinals"
++path = "tests/elf/name_ordinals.rs"
+diff --git a/crates/bald/tests/elf/name_ordinals.rs b/crates/bald/tests/elf/name_ordinals.rs
+new file mode 100644
+index 000000000..dd06c9faa
+--- /dev/null
++++ b/crates/bald/tests/elf/name_ordinals.rs
+@@ -0,0 +1,80 @@
++#![cfg(not(windows))]
++
++use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, run};
++use bald_test_support_elf::elf_script::section_table;
++use std::collections::HashMap;
++
++const COUNT: usize = 9_000;
++const LIVE: [usize; 3] = [250, 252, COUNT - 1];
++
++fn value(i: usize, second: bool) -> usize {
++    (i * 17 + usize::from(second)) % 251
++}
++
++#[test]
++fn overflow_name_ordinals_survive_gc_holes_and_reversed_file_order() {
++    if !elf_x86_64_host() {
++        return;
++    }
++    let mut t = TestDir::new();
++    for second in [false, true] {
++        let prefix = if second { "b" } else { "a" };
++        let mut source = String::new();
++        if !second {
++            source.push_str(".text\n.globl _start\n_start:\n xor %edi,%edi\n");
++            for i in LIVE {
++                for p in ["a", "b"] {
++                    source.push_str(&format!("movzbl {p}{i}(%rip),%eax\nadd %eax,%edi\n"));
++                }
++            }
++            source.push_str("mov $60,%eax\nsyscall\n");
++        }
++        for n in 0..COUNT {
++            let i = if second { COUNT - n - 1 } else { n };
++            source.push_str(&format!(
++                ".section .named.{i},\"a\",@progbits\n.p2align {}\n.globl {prefix}{i}\n{prefix}{i}: .quad {}\n",
++                (i + usize::from(second)) % 5, value(i, second),
++            ));
++        }
++        t.compile(&format!("{prefix}.s"), &source, &[]);
++    }
++    for gc in [false, true] {
++        let mut serial_bytes = None;
++        for threads in ["1", "4"] {
++            let thread_option = format!("--threads={threads}");
++            let mut flags = vec!["-static", "-e", "_start", &thread_option];
++            if gc {
++                flags.push("--gc-sections");
++            }
++            let out = t.link_ok(&flags);
++            let expected = LIVE
++                .into_iter()
++                .map(|i| value(i, false) + value(i, true))
++                .sum::<usize>()
++                % 256;
++            assert_eq!(run(&out).status.code(), Some(expected as i32));
++            let sections: HashMap<String, (u64, u64)> = section_table(&out)
++                .into_iter()
++                .filter(|(name, _, _)| name.starts_with(".named."))
++                .map(|(name, addr, size)| (name, (addr, size)))
++                .collect();
++            assert_eq!(sections.len(), if gc { LIVE.len() } else { COUNT });
++            for i in if gc {
++                LIVE.to_vec()
++            } else {
++                (0..COUNT).collect()
++            } {
++                let (addr, size) = sections[&format!(".named.{i}")];
++                let first_align = 1u64 << (i % 5);
++                let second_align = 1u64 << ((i + 1) % 5);
++                assert_eq!(addr % first_align.max(second_align), 0);
++                assert_eq!(size, if second_align > 8 { 24 } else { 16 });
++            }
++            let bytes = std::fs::read(out).unwrap();
++            if let Some(previous) = &serial_bytes {
++                assert_eq!(&bytes, previous);
++            }
++            serial_bytes = Some(bytes);
++        }
++    }
++}
