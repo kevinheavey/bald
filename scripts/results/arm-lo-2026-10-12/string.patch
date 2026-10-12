@@ -1,0 +1,14 @@
+--- a/crates/bald-input-name/src/lib.rs
++++ b/crates/bald-input-name/src/lib.rs
+@@ -32,6 +32,11 @@
+     }
+     #[cfg(not(target_arch = "x86_64"))]
+     {
++        #[cfg(all(target_arch = "aarch64", target_os = "linux", target_env = "gnu"))]
++        if rest.last() == Some(&0) {
++            // SAFETY: the final NUL bounds libc's tuned scan to this live slice.
++            return unsafe { libc::strlen(rest.as_ptr().cast()) };
++        }
+         rest.iter().position(|&b| b == 0).unwrap_or(rest.len())
+     }
+ }

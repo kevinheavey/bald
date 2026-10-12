@@ -1,0 +1,25 @@
+   Compiling find-msvc-tools v0.1.14
+   Compiling shlex v2.0.1
+   Compiling bald-rustc-unit-name v0.1.0 (/home/user/bald-lo/crates/bald-rustc-unit-name)
+   Compiling cc v1.8.0
+   Compiling bald-x86-features v0.1.0 (/home/user/bald-lo/crates/bald-x86-features)
+   Compiling bald-input-name v0.1.0 (/home/user/bald-lo/crates/bald-input-name)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.17s
+     Running unittests src/lib.rs (/home/user/bald-arm-opt/target/debug/deps/bald_input_name-c750b8f944707fde)
+
+running 6 tests
+test nul_search_tests::scanner_respects_slice_bounds_alignment_and_termination ... ok
+test tests::key_installation_is_scoped_to_one_context ... ok
+test tests::route_collision_keeps_distinct_keyed_identity ... ok
+test stable_name_tests::rustc_temporary_directories_get_one_name ... ok
+test tests::combined_metadata_matches_separate_lanes ... ok
+test tests::hash_producers_agree_at_word_and_slice_boundaries ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+   Doc-tests bald_input_name
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
