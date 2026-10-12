@@ -1,0 +1,40 @@
+{
+  "baseline_commit": "5b224f61324733c13534d34b873c6484cc19d9ad",
+  "baseline_provenance": "Immutable cand release pair from the published s390x fix; hashes match its build receipts.",
+  "publication_parent": "0b40a4e99",
+  "publication_equivalence": "5b224f613..0b40a4e99 changes only experiment evidence and benchmark shell helpers; all shipping Rust, Cargo manifests/lock and build scripts are unchanged. A normal merge preserves concurrent history; tested source hashes match the published patch.",
+  "build_recipe": "CARGO_TARGET_DIR=/tmp/bald-audit-target RUSTFLAGS=-Clink-arg=-Wl,-z,pack-relative-relocs cargo build --offline --release --locked -p bald",
+  "compiler": "rustc 1.99.0 (b940084d7 2026-09-28)\nbinary: rustc\ncommit-hash: b940084d7eb6a299eb4bfeb8e34901bc051e7ac4\ncommit-date: 2026-09-28\nhost: x86_64-unknown-linux-gnu\nrelease: 1.99.0\nLLVM version: 23.1.1\n",
+  "binary_sha256": {
+    "base": {
+      "bald": "6cf8f58e7d3756865c1d40cc2a2ab41edc752e06005126a042dab27c9e5bae72",
+      "bald-dynamic": "2da5966e099c0e6e16f8330f1fe6cdb15a4ee7f71576f16edd0b48094ab8c21c"
+    },
+    "cand": {
+      "bald": "7bc17d9b6e01f06e3fd35af20340c93f3a21dd2fb7c0f06ae9ade5619c546669",
+      "bald-dynamic": "5b43e6af8ce9419871a452810d9598cbf29c02dc19d1f148da3fa898bee51c3e"
+    }
+  },
+  "source_sha256": {
+    "crates/bald-output-apply-loongarch64/src/lib.rs": "a2c96520233e1d6c95e8283dca6d37a5852aece4586d14fbe3e5d1e2d127dc33",
+    "crates/bald-reloc-scan-loongarch64/src/lib.rs": "8e85fee4403e35554de5b2b1958d397381c2bb489644e270dda8257aebc4026b",
+    "crates/bald/tests/loongarch_branches.rs": "60f52af73aaee252194f28b3f563a6ad159b0a3908dd9615a0927c8893d53686"
+  },
+  "cargo_lock_sha256": "c32842b0399942a9d2682c325214fcb3c7abe1e6b7bc58a13d4cf4341e1ab9df",
+  "runtime_package": {
+    "name": "libc6-loong64-cross",
+    "version": "2.39-0ubuntu8.2cross1",
+    "url": "http://mirror.hetzner.com/ubuntu/packages/pool/universe/c/cross-toolchain-base-ports/libc6-loong64-cross_2.39-0ubuntu8.2cross1_all.deb",
+    "sha256": "58ef7737295b134b4d988a3a825dfc464a484c1ebfffea2d6037883e7c21dd49",
+    "provenance": "Downloaded with apt-get; digest matches apt package metadata; extracted under /tmp without host installation."
+  },
+  "candidate_build_log": "build-4.log.gz",
+  "candidate_directory": "cand-4",
+  "qualification": "Fresh thirteen-cell run; rejected cand-3 samples are kept separately and not pooled.",
+  "test_scope": "72 active Rust tests: 65 existing ELF core/cross-arch/PIE tests plus seven new LoongArch tests. The two existing i386 cases requiring missing crti.o are filtered from the cross-arch suite. All 26 GNU-toolchain LoongArch tests skip; clang-based new tests execute for both ELF widths, and LoongArch64 runtime tests use the temporary sysroot.",
+  "rejected_trials": "cand-1/cand-2 instruction screens increased dense work and were not timed. cand-3 was rejected and stopped after five complete LA32 latency cells, with dense branch regressions exceeding 1%; raw records remain separate. None contributes final qualification samples.",
+  "baseline_source_sha256": {
+    "crates/bald-output-apply-loongarch64/src/lib.rs": "6cc55b8a979647af11c4920ac39db0c4ed6f2febce79be3ae3523e51066c936a",
+    "crates/bald-reloc-scan-loongarch64/src/lib.rs": "ea4c9485d7c4863e04681f579e3a8922760958f05caa58ed99928066156a75fe"
+  }
+}
