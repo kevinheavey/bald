@@ -1,0 +1,26 @@
+[
+  {
+    "path": "/tmp/bald-serial-tests/debug/bald",
+    "sha256": "84e510193427b5616415c1420ddbf259b31aadffa7bd09f3656962f229d4e436",
+    "bytes": 207290888,
+    "kind": "regenerable untimed debug cargo output"
+  },
+  {
+    "path": "/tmp/bald-serial-tests/debug/bald-dynamic",
+    "sha256": "a02918a244f62943720fed9d1dc261dab067e21805282fe706f5a242059b327f",
+    "bytes": 207292760,
+    "kind": "regenerable untimed debug cargo output"
+  },
+  {
+    "path": "/tmp/bald-serial-tests/debug/deps/bald-238be0fadd78a24a",
+    "sha256": "84e510193427b5616415c1420ddbf259b31aadffa7bd09f3656962f229d4e436",
+    "bytes": 207290888,
+    "kind": "regenerable untimed debug cargo output"
+  },
+  {
+    "path": "/tmp/bald-serial-tests/debug/deps/bald_dynamic-a5bdfa3f3c7f2f1d",
+    "sha256": "a02918a244f62943720fed9d1dc261dab067e21805282fe706f5a242059b327f",
+    "bytes": 207292760,
+    "kind": "regenerable untimed debug cargo output"
+  }
+]
