@@ -383,6 +383,54 @@
       "source_sha256": "9282024d548a4f52a9aaa10d96e4a55e3834aa5b0aa7e7dbbe14fb06b2aa642d",
       "archive_bytes": 21,
       "archive_sha256": "9282024d548a4f52a9aaa10d96e4a55e3834aa5b0aa7e7dbbe14fb06b2aa642d"
+    },
+    {
+      "source": "/workspace/bench-cloud/serial-collector-2026-10-12/main-refresh-build.log",
+      "archive": "main-refresh-build.log",
+      "source_bytes": 29166,
+      "source_sha256": "0e879b6da76dcd842ed119a3021066b36d793fd3b5dce967ccb903e39ae48fa5",
+      "archive_bytes": 29166,
+      "archive_sha256": "0e879b6da76dcd842ed119a3021066b36d793fd3b5dce967ccb903e39ae48fa5"
+    },
+    {
+      "source": "/workspace/bench-cloud/serial-collector-2026-10-12/main-refresh-smoke.py",
+      "archive": "main-refresh-smoke.py",
+      "source_bytes": 1994,
+      "source_sha256": "752ccfb4d41aa8bc991ae2ece9c053718fa1308286641499fb3cb8e4d2685046",
+      "archive_bytes": 1994,
+      "archive_sha256": "752ccfb4d41aa8bc991ae2ece9c053718fa1308286641499fb3cb8e4d2685046"
+    },
+    {
+      "source": "/workspace/bench-cloud/serial-collector-2026-10-12/main-refresh-smoke.log",
+      "archive": "main-refresh-smoke.log",
+      "source_bytes": 126,
+      "source_sha256": "0b60854c7e245076a0a0d471ad57fe2803291e2a75f613f3fd1e2d5020d8f3de",
+      "archive_bytes": 126,
+      "archive_sha256": "0b60854c7e245076a0a0d471ad57fe2803291e2a75f613f3fd1e2d5020d8f3de"
+    },
+    {
+      "source": "/workspace/bench-cloud/serial-collector-2026-10-12/main-refresh-smoke.json",
+      "archive": "main-refresh-smoke.json",
+      "source_bytes": 3190,
+      "source_sha256": "d75a1c6302d3b3cde7db0d27b4e9978d75d5f8ca57f9260789fb91843557deef",
+      "archive_bytes": 3190,
+      "archive_sha256": "d75a1c6302d3b3cde7db0d27b4e9978d75d5f8ca57f9260789fb91843557deef"
+    },
+    {
+      "source": "/workspace/bench-cloud/serial-collector-2026-10-12/evidence-commit.log",
+      "archive": "evidence-commit.log",
+      "source_bytes": 5661,
+      "source_sha256": "bef8f8bc024ce2429be3955236cb6f8c93eb962a717693b8583762d5a59f140c",
+      "archive_bytes": 5661,
+      "archive_sha256": "bef8f8bc024ce2429be3955236cb6f8c93eb962a717693b8583762d5a59f140c"
+    },
+    {
+      "source": "/workspace/bench-cloud/serial-collector-2026-10-12/evidence-rebase.log",
+      "archive": "evidence-rebase.log",
+      "source_bytes": 65,
+      "source_sha256": "8211a0145312ce6c02a3b55605de38d46c9f8496115f15caabff4e0150b5e4bd",
+      "archive_bytes": 65,
+      "archive_sha256": "8211a0145312ce6c02a3b55605de38d46c9f8496115f15caabff4e0150b5e4bd"
     }
   ],
   "helpers": {
