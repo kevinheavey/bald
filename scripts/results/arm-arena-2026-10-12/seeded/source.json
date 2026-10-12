@@ -1,0 +1,10 @@
+{
+  "control_commit": "6ddb12cc6582335766f7e91fbc58d9231aa87e16",
+  "source_sha256": {
+    "crates/bald-input-storage/Cargo.toml": "a8511a702178273443c5cb17d46856e2fac328dffba2a0fc5478d56ad730a3d6",
+    "crates/bald-input-storage/src/lib.rs": "d90bf7e584062c4b97635543e16a6909300f994c2416e0fc0650b50386ab1a37",
+    "crates/bald-native-runtime/src/lib.rs": "560f6188ab4d455007b8284aaf4b45aefe5a290d393e690415a9722cf673d30f"
+  },
+  "candidate_sha256": "6fd8459c39e822b08e7ce4acb60e151fac9deb5e0b5c02cad3a7d8793265a7ff",
+  "allocator_unchanged": true
+}

@@ -1,0 +1,84 @@
+--- a/crates/bald-input-storage/Cargo.toml
++++ b/crates/bald-input-storage/Cargo.toml
+@@ -4,6 +4,8 @@
+ edition.workspace = true
+ 
+ [dependencies]
++bald-memory-advice = { path = "../bald-memory-advice" }
++libc.workspace = true
+ bald-arena-counter = { path = "../bald-arena-counter" }
+ bald-arena-core = { path = "../bald-arena-core" }
+ anyhow.workspace = true
+--- a/crates/bald-input-storage/src/lib.rs
++++ b/crates/bald-input-storage/src/lib.rs
+@@ -102,6 +102,45 @@
+             storage,
+             base,
+             block_bytes,
++            slots,
++        })
++    }
++
++    /// Reserve aligned, huge-page-advised first blocks without changing the
++    /// ordinary allocator's mapping policy. This prototype is Linux ARM only.
++    #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
++    pub fn reserve_huge(storage: LinkStorage, workers: usize) -> Option<Self> {
++        const HUGE: usize = 2 << 20;
++        const BLOCK: usize = 8 << 20;
++        if !matches!(workers, 16 | 32) {
++            return None;
++        }
++        let bytes = workers * BLOCK;
++        let raw = bald_arena_core::map_anonymous(bytes + HUGE)?;
++        let start = raw as usize;
++        let base = start.checked_next_multiple_of(HUGE)?;
++        let tail = start + bytes + HUGE - base - bytes;
++        // SAFETY: trim only the unused ends of our fresh mapping. Storage
++        // retains the aligned region and its independent per-worker heads.
++        let mapping = unsafe {
++            if base > start {
++                libc::munmap(raw.cast(), base - start);
++            }
++            if tail > 0 {
++                libc::munmap((base + bytes) as *mut libc::c_void, tail);
++            }
++            bald_memory_advice::arena(base as *mut libc::c_void, bytes);
++            storage.retain_mapping(Mapping::new(base as *mut u8, bytes, workers))
++        };
++        let slots = mapping
++            .drop_heads()
++            .iter()
++            .map(|head| (AtomicBool::new(false), head as *const DropHead as usize))
++            .collect();
++        Some(Self {
++            storage,
++            base,
++            block_bytes: BLOCK,
+             slots,
+         })
+     }
+--- a/crates/bald-native-runtime/src/lib.rs
++++ b/crates/bald-native-runtime/src/lib.rs
+@@ -359,6 +359,22 @@
+             let startup_wait = pool::direct_startup_wait(short_search, builder.get_num_threads());
+             pool::build_seeded(builder, seed, true, startup_wait).map(Some)
+         } else {
++            #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
++            if one_shot
++                && elf_input
++                && full_input_bytes.is_some_and(|bytes| (1 << 30..2 << 30).contains(&bytes))
++                && (512..16384).contains(&parsed.common.inputs.len())
++                && matches!(builder.get_num_threads(), 16 | 32)
++            {
++                let seed = bald_input_storage::CompactArenaSeed::reserve_huge(
++                    link_storage.clone(),
++                    builder.get_num_threads(),
++                );
++                pool::build_seeded(builder, seed, false, pool::StartupWait::Backoff).map(Some)
++            } else {
++                pool::build_for_link(builder, one_shot && elf_input, estimate.bytes).map(Some)
++            }
++            #[cfg(not(all(target_os = "linux", target_arch = "aarch64")))]
+             pool::build_for_link(builder, one_shot && elf_input, estimate.bytes).map(Some)
+         }
+     } else {
