@@ -24,3 +24,9 @@ The fixed discovery screen completed all 384 timed samples with matching initial
 | clang-release.reuse.fork | 0.996007 [0.987480, 1.004607] |
 
 The screen supports further qualification. Native correctness checks and a forced rebuild precede the predeclared independent 256-pair Clang reuse/fork safety check. It is run before the wider matrix to reject cheaply if the inactive-path regression remains. No production adoption is inferred from this screen.
+
+Native ARM storage/memory-advice tests pass (14 tests), including a new check of aligned disjoint zero-filled worker slots and repeated installation preserving live allocations. Native affected Clippy passes; old-base size/wildcard guards pass (615 crates). Local Apple ARM affected tests and Clippy pass. Adding the test changes only build-ID and non-loaded debug bytes in a forced ARM rebuild; all loaded runtime code/data/layout match the discovery candidate.
+
+The tested final packaging restricts the two new dependencies to Linux AArch64; `tested-source.patch` adds the ownership test and that target-specific manifest. It must pass an additional ARM loaded-runtime equivalence check before the independent matrix. The discovery executable remains immutable.
+
+EPYC and Ryzen rebuilds against the same archived control have identical loaded machine code, addresses and sizes. The only changed read-only data are six panic source line numbers (`174 -> 213`, `318 -> 357`) for `bald-input-storage`, verified from their source-location records. Build-ID notes also differ. Both hosts produce the same binary hash pair, so the metadata-only analysis applies to both. Their private checkouts and default binaries have been restored; immutable artifacts remain. No x86 runtime performance claim is based on timing noise.

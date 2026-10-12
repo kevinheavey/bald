@@ -1,0 +1,42 @@
+{
+  "changed_u32_words": 6,
+  "changes": [
+    {
+      "offset": 125456,
+      "file": "crates/bald-input-storage/src/lib.rs",
+      "before_line": 318,
+      "after_line": 357
+    },
+    {
+      "offset": 130656,
+      "file": "crates/bald-input-storage/src/lib.rs",
+      "before_line": 174,
+      "after_line": 213
+    },
+    {
+      "offset": 132096,
+      "file": "crates/bald-input-storage/src/lib.rs",
+      "before_line": 318,
+      "after_line": 357
+    },
+    {
+      "offset": 152664,
+      "file": "crates/bald-input-storage/src/lib.rs",
+      "before_line": 318,
+      "after_line": 357
+    },
+    {
+      "offset": 167872,
+      "file": "crates/bald-input-storage/src/lib.rs",
+      "before_line": 318,
+      "after_line": 357
+    },
+    {
+      "offset": 575472,
+      "file": "crates/bald-input-storage/src/lib.rs",
+      "before_line": 318,
+      "after_line": 357
+    }
+  ],
+  "conclusion": "Only panic source line metadata moved; loaded machine code, addresses, sizes, and other data are identical."
+}

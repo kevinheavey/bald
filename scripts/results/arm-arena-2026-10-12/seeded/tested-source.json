@@ -1,0 +1,10 @@
+{
+  "control_commit": "6ddb12cc6582335766f7e91fbc58d9231aa87e16",
+  "source_sha256": {
+    "crates/bald-input-storage/Cargo.toml": "b665ba48085d547c15b2ca57be808ee1d50986ebf9da666f0ef6489d2ab3ce83",
+    "crates/bald-input-storage/src/lib.rs": "0196d2afd1a620dc5d181dcb479aea5ea8539d2851526e128e7f371794fb83d3",
+    "crates/bald-native-runtime/src/lib.rs": "560f6188ab4d455007b8284aaf4b45aefe5a290d393e690415a9722cf673d30f"
+  },
+  "patch_sha256": "f37160f8b6bbee62114ce9eafacb53d7577aa420bb97ced6435916110a83ab3f",
+  "status": "awaiting final targeted ARM rebuild equivalence and qualification"
+}
