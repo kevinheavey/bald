@@ -1,0 +1,206 @@
+{
+  "combined_family": {
+    "alpha": 0.05,
+    "comparisons": 168,
+    "wins": 102,
+    "losses": 0,
+    "not_established": 66
+  },
+  "comparisons": {
+    "mold": {
+      "geomean_rival_over_bald": 1.4102337170409722,
+      "combined_family_verdicts": {
+        "win": 83,
+        "not established": 1
+      },
+      "rival_only_family": {
+        "comparisons": 84,
+        "alpha": 0.05,
+        "wins": 83,
+        "losses": 0,
+        "not_established": 1
+      },
+      "not_combined_family_wins": [
+        "libmergedlo.so-release.ext4.fresh.fork"
+      ]
+    },
+    "control": {
+      "geomean_rival_over_bald": 1.0550879878129675,
+      "combined_family_verdicts": {
+        "not established": 65,
+        "win": 19
+      },
+      "rival_only_family": {
+        "comparisons": 84,
+        "alpha": 0.05,
+        "wins": 19,
+        "losses": 0,
+        "not_established": 65
+      },
+      "not_combined_family_wins": [
+        "blender-debug.ext4.fresh.no-fork",
+        "blender-debug.ext4.fresh.fork",
+        "blender-release.ext4.fresh.no-fork",
+        "blender-release.ext4.fresh.fork",
+        "blender-release.ext4.reuse.no-fork",
+        "blender-release.ext4.reuse.fork",
+        "clang-release.ext4.fresh.no-fork",
+        "clang-release.ext4.fresh.fork",
+        "clang-release.ext4.reuse.no-fork",
+        "clang-release.ext4.reuse.fork",
+        "clickhouse-debug.ext4.fresh.no-fork",
+        "clickhouse-debug.ext4.fresh.fork",
+        "clickhouse-release.ext4.fresh.no-fork",
+        "clickhouse-release.ext4.fresh.fork",
+        "clickhouse-release.ext4.reuse.no-fork",
+        "clickhouse-release.ext4.reuse.fork",
+        "firefox-debug.ext4.fresh.no-fork",
+        "firefox-debug.ext4.fresh.fork",
+        "firefox-debug.ext4.reuse.no-fork",
+        "firefox-debug.ext4.reuse.fork",
+        "firefox-release.ext4.fresh.no-fork",
+        "firefox-release.ext4.fresh.fork",
+        "firefox-release.ext4.reuse.no-fork",
+        "firefox-release.ext4.reuse.fork",
+        "godot-release.ext4.fresh.no-fork",
+        "godot-release.ext4.fresh.fork",
+        "godot-release.ext4.reuse.no-fork",
+        "godot-release.ext4.reuse.fork",
+        "libmergedlo.so-debug.ext4.fresh.no-fork",
+        "libmergedlo.so-debug.ext4.fresh.fork",
+        "libmergedlo.so-debug.ext4.reuse.no-fork",
+        "libmergedlo.so-debug.ext4.reuse.fork",
+        "libmergedlo.so-release.ext4.fresh.no-fork",
+        "libmergedlo.so-release.ext4.fresh.fork",
+        "libmergedlo.so-release.ext4.reuse.no-fork",
+        "libmergedlo.so-release.ext4.reuse.fork",
+        "pytorch-debug.ext4.fresh.no-fork",
+        "pytorch-debug.ext4.fresh.fork",
+        "pytorch-release.ext4.fresh.no-fork",
+        "pytorch-release.ext4.fresh.fork",
+        "pytorch-release.ext4.reuse.no-fork",
+        "pytorch-release.ext4.reuse.fork",
+        "tensorflow-release.ext4.fresh.no-fork",
+        "tensorflow-release.ext4.fresh.fork",
+        "tensorflow-release.ext4.reuse.no-fork",
+        "tensorflow-release.ext4.reuse.fork",
+        "chrome-debug-x86_64.ext4.fresh.no-fork",
+        "chrome-debug-x86_64.ext4.fresh.fork",
+        "chrome-debug-x86_64.ext4.reuse.no-fork",
+        "chrome-debug-x86_64.ext4.reuse.fork",
+        "chrome-debug-arm64.ext4.fresh.no-fork",
+        "chrome-debug-arm64.ext4.fresh.fork",
+        "chrome-debug-arm64.ext4.reuse.no-fork",
+        "chrome-debug-arm64.ext4.reuse.fork",
+        "chrome-release-x86_64.ext4.fresh.no-fork",
+        "chrome-release-x86_64.ext4.fresh.fork",
+        "chrome-release-x86_64.ext4.reuse.no-fork",
+        "chrome-release-x86_64.ext4.reuse.fork",
+        "chrome-release-arm64.ext4.fresh.no-fork",
+        "chrome-release-arm64.ext4.fresh.fork",
+        "chrome-release-arm64.ext4.reuse.no-fork",
+        "chrome-release-arm64.ext4.reuse.fork",
+        "firefox-debug-arm64.ext4.fresh.no-fork",
+        "firefox-debug-arm64.ext4.fresh.fork",
+        "firefox-debug-arm64.ext4.reuse.no-fork"
+      ]
+    }
+  },
+  "validation_records": 252,
+  "poisoned_reuse_checks": {
+    "passed": 63
+  },
+  "aa_control": {
+    "blender-debug": {
+      "ratio_ci": [
+        0.9829923160529834,
+        0.9434094059848407,
+        1.0242360180949215
+      ],
+      "verdict": "inconclusive",
+      "ms": {
+        "bald": [
+          1368.542508,
+          1314.043284,
+          1244.649312,
+          1300.535901,
+          1329.178878,
+          1283.585191,
+          1364.576347,
+          1381.196261
+        ],
+        "bald-copy": [
+          1246.232594,
+          1350.434955,
+          1297.344934,
+          1288.925079,
+          1284.621671,
+          1261.278467,
+          1263.896154,
+          1415.944168
+        ]
+      }
+    },
+    "libmergedlo.so-debug": {
+      "ratio_ci": [
+        1.0051978775608776,
+        0.9855940021657018,
+        1.0251916822065006
+      ],
+      "verdict": "inconclusive",
+      "ms": {
+        "bald": [
+          908.043753,
+          942.078299,
+          937.22901,
+          925.845388,
+          913.848925,
+          918.310855,
+          922.533184,
+          915.828171
+        ],
+        "bald-copy": [
+          897.409132,
+          920.018056,
+          908.437754,
+          943.300262,
+          933.563124,
+          939.515736,
+          949.445035,
+          931.11012
+        ]
+      }
+    },
+    "firefox-debug-arm64": {
+      "ratio_ci": [
+        0.9815006860721032,
+        0.948322653635757,
+        1.015839485713711
+      ],
+      "verdict": "inconclusive",
+      "ms": {
+        "bald": [
+          1450.535647,
+          1425.874721,
+          1402.528156,
+          1429.55509,
+          1368.886853,
+          1392.027259,
+          1406.499128,
+          1391.710701
+        ],
+        "bald-copy": [
+          1336.703667,
+          1340.110674,
+          1445.446879,
+          1383.36412,
+          1399.046072,
+          1422.832319,
+          1382.730802,
+          1351.179422
+        ]
+      }
+    }
+  },
+  "timed_samples": 3024
+}

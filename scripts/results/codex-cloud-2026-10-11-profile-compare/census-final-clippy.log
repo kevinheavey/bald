@@ -1,0 +1,11 @@
+    Checking twox-hash v2.1.2
+    Checking bald-input-cache-check v0.1.0 (/workspace/bald/crates/bald-input-cache-check)
+    Checking bald-input-fingerprint v0.1.0 (/workspace/bald/crates/bald-input-fingerprint)
+    Checking bald-input-cache-format v0.1.0 (/workspace/bald/crates/bald-input-cache-format)
+    Checking bald-input-cache-fingerprint v0.1.0 (/workspace/bald/crates/bald-input-cache-fingerprint)
+    Checking bald-input-cache-state v0.1.0 (/workspace/bald/crates/bald-input-cache-state)
+    Checking bald-input-cache-store v0.1.0 (/workspace/bald/crates/bald-input-cache-store)
+    Checking bald-layout-bin-merge-scan v0.1.0 (/workspace/bald/crates/bald-layout-bin-merge-scan)
+    Checking bald-layout-bin-classify v0.1.0 (/workspace/bald/crates/bald-layout-bin-classify)
+    Checking bald-layout-bin-merge-dedup v0.1.0 (/workspace/bald/crates/bald-layout-bin-merge-dedup)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.40s

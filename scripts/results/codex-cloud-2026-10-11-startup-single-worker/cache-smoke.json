@@ -1,0 +1,79 @@
+{
+  "status": "passed",
+  "rows": [
+    {
+      "case": "chain-9",
+      "fork": false,
+      "arm": "before",
+      "verified_links": 3,
+      "identical_repeats": true,
+      "cache_written": true,
+      "descendants_reaped": true
+    },
+    {
+      "case": "chain-9",
+      "fork": false,
+      "arm": "after1",
+      "verified_links": 3,
+      "identical_repeats": true,
+      "cache_written": true,
+      "descendants_reaped": true
+    },
+    {
+      "case": "chain-9",
+      "fork": true,
+      "arm": "before",
+      "verified_links": 3,
+      "identical_repeats": true,
+      "cache_written": true,
+      "descendants_reaped": true
+    },
+    {
+      "case": "chain-9",
+      "fork": true,
+      "arm": "after1",
+      "verified_links": 3,
+      "identical_repeats": true,
+      "cache_written": true,
+      "descendants_reaped": true
+    },
+    {
+      "case": "chain-61",
+      "fork": false,
+      "arm": "before",
+      "verified_links": 3,
+      "identical_repeats": true,
+      "cache_written": true,
+      "descendants_reaped": true
+    },
+    {
+      "case": "chain-61",
+      "fork": false,
+      "arm": "after1",
+      "verified_links": 3,
+      "identical_repeats": true,
+      "cache_written": true,
+      "descendants_reaped": true
+    },
+    {
+      "case": "chain-61",
+      "fork": true,
+      "arm": "before",
+      "verified_links": 3,
+      "identical_repeats": true,
+      "cache_written": true,
+      "descendants_reaped": true
+    },
+    {
+      "case": "chain-61",
+      "fork": true,
+      "arm": "after1",
+      "verified_links": 3,
+      "identical_repeats": true,
+      "cache_written": true,
+      "descendants_reaped": true
+    }
+  ],
+  "verified_links": 24,
+  "note": "Functional only. Initial benchmark-group-drain attempt failed on the unchanged baseline because PID 1 retained an orphan zombie. This checker adopts and reaps children; benchmark timer unchanged."
+}

@@ -1,0 +1,12 @@
+[
+  {
+    "source": "/workspace/bald/target/debug",
+    "stored_at": "/tmp/bald-cpu-build-caches-20261011/debug",
+    "purpose": "Retain reproducible validation caches outside output filesystem before timing"
+  },
+  {
+    "source": "/workspace/bald/target/ci-test",
+    "stored_at": "/tmp/bald-cpu-build-caches-20261011/ci-test",
+    "purpose": "Retain reproducible validation caches outside output filesystem before timing"
+  }
+]

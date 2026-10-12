@@ -1,0 +1,130 @@
+# To display the perf.data header info, please use --header/--header-only options.
+#
+# comm: bald
+#
+# Total Lost Samples: 0
+#
+# Samples: 627  of event 'cpu-clock:u'
+# Event count (approx.): 628886643
+#
+# Overhead       Samples  Shared Object  Symbol                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      
+# ........  ............  .............  ............................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................
+#
+    38.12%           239  bald           [.] intel_check_word.constprop.0
+    19.78%           124  bald           [.] get_common_cache_info.constprop.0
+     9.73%            61  bald           [.] handle_intel.constprop.0
+     5.74%            36  bald           [.] _dl_relocate_static_pie
+     1.75%            11  bald           [.] update_active.constprop.0
+     0.96%             6  bald           [.] _RNvXs_NtNtNtCsevLNFiNqfJP_4core3ops8function5implsRNCNvCsfKWRKlEkKXp_19bald_resolve_shards11resolve_mids0_0INtB6_5FnMutTjEE8call_mutBR_
+     0.96%             6  bald           [.] __memmove_avx512_unaligned_erms
+     0.64%             4  bald           [.] _RINvNvNtNtCsdBAR2bEz1rd_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB6_3zip11ZipProducerINtNtB8_3vec13DrainProducerQSINtNtNtCsevLNFiNqfJP_4core3mem12maybe_uninit11MaybeUninitNtCskv8WvudcLq_16bald_input_types14InputSectionIdEEIB1D_INtNtCs1C1lLj4PWSY_5alloc3vec3VecB30_EEEINtNtB6_8for_each15ForEachConsumerNCINvCs9d0Wno6MyYw_19bald_parallel_write11par_flattenB30_E0EECs6JfgRg4Z24I_13bald_eh_frame
+     0.64%             4  bald           [.] get_extended_indices.constprop.0
+     0.48%             3  bald           [.] _RINvNvNtNtCsdBAR2bEz1rd_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB6_9enumerate17EnumerateProducerINtNtB6_3zip11ZipProducerINtNtB8_5slice15IterMutProducerQSNtCsasTitMxE2aL_23bald_layout_merge_types9MergeFragEINtB2g_12IterProducerNtCs3NROuZ2bWEm_26bald_layout_bin_merge_core12MergeInputIdEEEINtNtB6_8for_each15ForEachConsumerNCINvCs2duV3inuzNN_28bald_layout_bin_merge_finish18finish_merge_dedupKj10_Kj11_Es0_0EECs7nDiQrjiObI_15bald_layout_bin
+     0.48%             3  bald           [.] _RNvCsfemsZPqpujY_21bald_elf_link_options5build
+     0.48%             3  bald           [.] _RNvCshzpF0vgZNsI_22bald_input_relocations5parse
+     0.48%             3  bald           [.] get_common_indices.constprop.0
+     0.32%             2  bald           [.] _RINvCs2duV3inuzNN_28bald_layout_bin_merge_finish18finish_merge_dedupKj10_Kj11_ECs7nDiQrjiObI_15bald_layout_bin
+     0.32%             2  bald           [.] _RINvCsexYiNIwFkYn_26bald_layout_bin_merge_scan19scan_merge_sectionsKj10_Kj11_EB2_.llvm.15876435822008464613
+     0.32%             2  bald           [.] _RINvCsgnknqi6NQaX_20bald_reloc_scan_loop13scan_sectionsNtCsdV3UMrs4QUi_22bald_reloc_scan_x86_643X86EBT_
+     0.32%             2  bald           [.] _RINvNtCsevLNFiNqfJP_4core3ptr9drop_glueINtNtNtCs1C1lLj4PWSY_5alloc3vec9into_iter8IntoIterINtNtB4_6result6ResultNtCs9Hzixg3tEad_10bald_input8RawGroupNtCsfilho3fVYlT_6anyhow5ErrorEEEB1N_
+     0.32%             2  bald           [.] _RINvNvNtNtCsdBAR2bEz1rd_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB8_5slice12IterProducerNtCskyJ5OVzee0N_16bald_args_common5InputEINtNtB6_3map11MapConsumerINtNtNtB6_7collect8consumer15CollectConsumerINtNtCsevLNFiNqfJP_4core6result6ResultNtCs9Hzixg3tEad_10bald_input8RawGroupNtCsfilho3fVYlT_6anyhow5ErrorEENCNvB45_18expand_inputs_modes0_0EEB45_
+     0.32%             2  bald           [.] _RNCINvNtCs30w18fp4zxu_10rayon_core4join12join_contextNCINvNvB4_4join4callTINtNtCs1C1lLj4PWSY_5alloc3vec3VecTNtCskRIpPzMscKX_12bald_elf_abi3SymRShEEIB1b_INtNtCsevLNFiNqfJP_4core6option6OptionNtCskv8WvudcLq_16bald_input_types13InputSymbolIdEEjENCNvCsv2jCHYySdd_18bald_layout_assign16assign_addressess9_0E0NCIBS_IB1b_NtCszApevjw3Ho_25bald_layout_assign_locals11FileSymbolsENCB3U_sa_0E0B19_B4X_E0B3W_
+     0.32%             2  bald           [.] _RNCNCNvNtCscprehy5kcXU_19bald_output_content4copy9run_fresh00B7_
+     0.32%             2  bald           [.] _RNvCs1vlZ51O1QsC_9bald_args12finish_parse
+     0.32%             2  bald           [.] _RNvCs2KsXsWGvOWr_28bald_layout_builtin_segments6layout
+     0.32%             2  bald           [.] _RNvCs2P01uA3Tk2V_17bald_output_apply13apply_section.llvm.11648297771319700556
+     0.32%             2  bald           [.] _RNvCs4Ygc3L8n9Kl_20bald_layout_bin_core8bin_core
+     0.32%             2  bald           [.] _RNvCs6JfgRg4Z24I_13bald_eh_frame13parse_records
+     0.32%             2  bald           [.] _RNvCs6JfgRg4Z24I_13bald_eh_frame7collect
+     0.32%             2  bald           [.] _RNvCs85u33vM6tJx_19bald_gnu_properties5merge
+     0.32%             2  bald           [.] _RNvCs9Hzixg3tEad_10bald_input11expand_path
+     0.32%             2  bald           [.] _RNvCsfKWRKlEkKXp_19bald_resolve_shards14resolve_phase1
+     0.32%             2  bald           [.] _RNvCsglxySxUdkXB_16bald_input_parse17object_parse_impl.llvm.1596982807792191032
+     0.32%             2  bald           [.] _RNvCskzgrGDYl6qf_26bald_layout_user_placement17segment_addresses
+     0.32%             2  bald           [.] _RNvCsuJ8m8U3CRw_23bald_ppc64_save_restore13append_member
+     0.32%             2  bald           [.] _RNvMNtCs1C1lLj4PWSY_5alloc6stringNtB2_6String15from_utf8_lossy
+     0.32%             2  bald           [.] _RNvNtCs9U6pJaSNjmc_26bald_elf_finish_resolution10resolution3run
+     0.32%             2  bald           [.] _RNvXCs1wGUhnZi9wU_14bald_bumpallocNtB2_4BumpNtNtNtCsevLNFiNqfJP_4core5alloc6global11GlobalAlloc5alloc.llvm.929976075567269748
+     0.32%             2  bald           [.] _RNvXCs1wGUhnZi9wU_14bald_bumpallocNtB2_4BumpNtNtNtCsevLNFiNqfJP_4core5alloc6global11GlobalAlloc7realloc
+     0.32%             2  bald           [.] _RNvXs1_NtNtCsdBAR2bEz1rd_5rayon4iter9enumerateINtB5_17EnumerateProducerINtNtB7_3zip11ZipProducerIB18_INtNtNtB9_5slice6chunks17ChunksMutProduceryEIB1C_RShEEIB1C_mEEENtNtB7_8plumbing8Producer9into_iterCshO3OKmsqaNH_27bald_layout_bin_merge_dedup
+     0.16%             1  bald           [.] _IO_str_init_static_internal
+     0.16%             1  bald           [.] _RINvCs3NROuZ2bWEm_26bald_layout_bin_merge_core20dedup_fragment_sliceKb0_ECshO3OKmsqaNH_27bald_layout_bin_merge_dedup
+     0.16%             1  bald           [.] _RINvCscHUfAVOX7ZR_19bald_native_runtime3runNtCse9TtRH0qnJw_4bald9UniversalEBH_.llvm.10855595052388495809
+     0.16%             1  bald           [.] _RINvCsfhzHoZtH5Fk_20bald_layout_segments19drop_empty_sectionsNCNvCskORzcqkieGC_27bald_layout_assign_sections7preparese_0EB11_
+     0.16%             1  bald           [.] _RINvMs2_NtNtCsgHYyB3hU8Ec_3std6thread5localINtB6_8LocalKeyNtCsfbKbFJUzYbF_15bald_arena_core10AlignArenaE4withNCINvMs2_CskrNiIgrwKdt_18bald_input_storageNtB1S_11LinkStorage10with_arenaQSNtCsdd2xLYqcSgr_18bald_section_class12SectionClassNCNvCsglxySxUdkXB_16bald_input_parse17object_parse_impl0E0B2V_EB3P_
+     0.16%             1  bald           [.] _RINvMs6_NtCsaUzNG46kfp6_9hashbrown3rawINtB6_8RawTableNtCs3NROuZ2bWEm_26bald_layout_bin_merge_core10DedupEntryE14reserve_rehashNvBR_18rehash_dedup_entryECshO3OKmsqaNH_27bald_layout_bin_merge_dedup
+     0.16%             1  bald           [.] _RINvMs6_NtCskibSv91bgl1_9hashbrown3rawINtB6_8RawTableTNtCs6JfgRg4Z24I_13bald_eh_frame6CieKeyNtCs6z6O2AEZ79k_24bald_layout_script_types17EhFrameFragmentIdEE14reserve_rehashNCINvNtB8_3map11make_hasherBQ_B1s_NtCsg5df56TFfH8_10rustc_hash13FxBuildHasherE0EBS_
+     0.16%             1  bald           [.] _RINvNtCs8sFd6Y2fOEd_20bald_resolve_extract6engine18select_live_inputsNtCskv8WvudcLq_16bald_input_types10LoadedFileEB4_.llvm.11607571265074569241
+     0.16%             1  bald           [.] _RINvNtCsevLNFiNqfJP_4core3ptr9drop_glueINtNtB4_6option6OptionNtCs4RejGg4gIi1_22bald_input_materialize9PreParsedEECs4NA0K0Dinoe_16bald_elf_prepare
+     0.16%             1  bald           [.] _RINvNtCsevLNFiNqfJP_4core3ptr9drop_glueINtNtCs1C1lLj4PWSY_5alloc3vec3VecNtCsdh7a5zrnvZc_16bald_script_expr6AssignEECsiQR2EkFAFl9_16bald_args_script
+     0.16%             1  bald           [.] _RINvNtCsevLNFiNqfJP_4core3ptr9drop_glueINtNtCs30w18fp4zxu_10rayon_core3job9JobResultINtNtB4_6result6ResultNtCs34qAirKv88o_20bald_layout_dyn_scan11ScanPrepareNtCsfilho3fVYlT_6anyhow5ErrorEEECs6fOprsrTozs_11bald_layout
+     0.16%             1  bald           [.] _RINvNtCsevLNFiNqfJP_4core3ptr9drop_glueINtNtNtB4_4iter8adapters12GenericShuntINtNtNtCs1C1lLj4PWSY_5alloc3vec9into_iter8IntoIterINtNtB4_6result6ResultTINtB1i_3VecNtCs6JfgRg4Z24I_13bald_eh_frame3RecEIB2p_NtB2B_6CieKeyEbENtCsfilho3fVYlT_6anyhow5ErrorEEIB22_NtNtB4_7convert10InfallibleB3u_EEEB2B_
+     0.16%             1  bald           [.] _RINvNtCsevLNFiNqfJP_4core3ptr9drop_glueNtCs8Cc03E2O9Gl_24bald_layout_assign_state15PreparedSymbolsECsv2jCHYySdd_18bald_layout_assign
+     0.16%             1  bald           [.] _RINvNvNtNtCsdBAR2bEz1rd_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB6_9enumerate17EnumerateProducerINtNtB6_3zip11ZipProducerIB1P_INtNtNtB8_5slice6chunks17ChunksMutProduceryEIB2j_RShEEIB2j_mEEEINtNtB6_3map11MapConsumerIB3k_INtNtB6_10while_some17WhileSomeConsumerNtNtB6_6extend15ListVecConsumerENCINvNvXs2_NtB8_6resultINtNtCsevLNFiNqfJP_4core6result6ResultppEINtB6_20FromParallelIteratorIB5k_ppEE13from_par_iter2okINtNtCs1C1lLj4PWSY_5alloc3vec3VecNtCshO3OKmsqaNH_27bald_layout_bin_merge_dedup9NameStatsENtCsfilho3fVYlT_6anyhow5ErrorE0ENCINvB7q_11dedup_fragsKj10_Kj11_E0EEB7q_
+     0.16%             1  bald           [.] _RINvNvNtNtCsdBAR2bEz1rd_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB6_9enumerate17EnumerateProducerINtNtB8_5slice12IterProducerNtCsaNrsyHghmnE_18bald_resolve_types6GlobalEEINtNtB6_3map11MapConsumerINtNtNtB6_7collect8consumer15CollectConsumerhENCNvCs7s4enGEhC3e_10bald_reloc18build_global_flags0EEB4c_
+     0.16%             1  bald           [.] _RINvNvNtNtCsdBAR2bEz1rd_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB6_9enumerate17EnumerateProducerINtNtB8_5slice12IterProducerQSNtCs1pFBInz42bk_21bald_layout_placement9PlacementEEINtNtB6_3map11MapConsumerINtNtNtB6_7collect8consumer15CollectConsumerINtNtCs1C1lLj4PWSY_5alloc3vec3VecNtCskv8WvudcLq_16bald_input_types14InputSectionIdEENCNvCs6JfgRg4Z24I_13bald_eh_frame7collect0EEB5E_
+     0.16%             1  bald           [.] _RINvNvNtNtCsdBAR2bEz1rd_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB8_5slice12IterProducerRNtCskv8WvudcLq_16bald_input_types10ObjectFileEINtNtB6_3map11MapConsumerINtNtNtB6_7collect8consumer15CollectConsumerTTRSNtCsaNrsyHghmnE_18bald_resolve_types3OccRAmj11_EINtNtCs1C1lLj4PWSY_5alloc3vec3VecNtB3D_17WrappedOccurrenceEEENCNvCsfKWRKlEkKXp_19bald_resolve_shards14resolve_phase1s_0EEB5q_
+     0.16%             1  bald           [.] _RINvNvNtNtCsdBAR2bEz1rd_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB8_5slice12IterProducerRSTNtCskRIpPzMscKX_12bald_elf_abi3SymRShEEINtNtB6_3map11MapConsumerINtNtNtB6_7collect8consumer15CollectConsumerjENCNvCsl6GkZHDXSXc_11bald_output15symbol_metadatas_0EEB3y_
+     0.16%             1  bald           [.] _RNCINvNtCs30w18fp4zxu_10rayon_core4join12join_contextNCINvNvB4_4join4callINtNtCsevLNFiNqfJP_4core6result6ResultINtNtCs1C1lLj4PWSY_5alloc3vec3VecINtNtB1e_6option6OptionIB1M_bEEENtCsfilho3fVYlT_6anyhow5ErrorENCNCNvCs5EgC1COV7eS_15bald_elf_finish20finish_link_expandeds_00E0NCIBS_IB1a_NtCsfKWRKlEkKXp_19bald_resolve_shards6Phase1B2O_ENCB3k_s_0E0B19_B4r_E0B3o_
+     0.16%             1  bald           [.] _RNCINvNtCs30w18fp4zxu_10rayon_core4join12join_contextNCINvNvB4_4join4callINtNtCsevLNFiNqfJP_4core6result6ResultNtNtCs9U6pJaSNjmc_26bald_elf_finish_resolution10resolution10ResolveArmNtCsfilho3fVYlT_6anyhow5ErrorENCNvB1N_3runs1_0E0NCIBS_IB1a_INtNtB1e_6option6OptionNtCsf6tZfdPdvri_21bald_layout_bin_types9PreLayoutEB2T_ENCB3p_s2_0E0B19_B3L_E0B1P_
+     0.16%             1  bald           [.] _RNCINvNtCs30w18fp4zxu_10rayon_core4join12join_contextNCINvNvB4_4join4callTINtNtCsevLNFiNqfJP_4core6result6ResultuNtCsfilho3fVYlT_6anyhow5ErrorEIB1b_NtCskstzVQaqELm_15bald_output_plt10RelAddendsB1N_EENCNCNvCsl6GkZHDXSXc_11bald_output14write_parallels3_00E0NCIBS_INtNtB1f_6option6OptionNtCshmEzT4VqQzg_23bald_output_image_edits8PreparedENCB3d_s_0E0B19_B4b_E0B3h_
+     0.16%             1  bald           [.] _RNCINvNtCs30w18fp4zxu_10rayon_core4join12join_contextNCINvNvNtNtCsdBAR2bEz1rd_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB10_5slice12IterProducerRNtCskv8WvudcLq_16bald_input_types10ObjectFileEINtNtBY_3map11MapConsumerINtNtBY_4find12FindConsumerNvYbNtNtCsevLNFiNqfJP_4core5clone5Clone5cloneENCNvCs34qAirKv88o_20bald_layout_dyn_scan12scan_preparesc_0EE0NCBR_s_0INtNtB4h_6option6OptionbEB60_E0B4X_
+     0.16%             1  bald           [.] _RNCINvNtCs30w18fp4zxu_10rayon_core4join12join_contextNCINvNvNtNtCsdBAR2bEz1rd_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtBY_9enumerate17EnumerateProducerINtNtB10_3vec13DrainProducerNtCsfKWRKlEkKXp_19bald_resolve_shards8ShardOutEEINtNtBY_3map11MapConsumerINtNtNtBY_7collect8consumer15CollectConsumerTINtNtCsaUzNG46kfp6_9hashbrown5table9HashTableNtCsaNrsyHghmnE_18bald_resolve_types10ShardEntryNtCskrNiIgrwKdt_18bald_input_storage10ArenaAllocEINtNtCs1C1lLj4PWSY_5alloc3vec3VecNtNtB7p_6string6StringEIB7l_NtB5N_17PositionalHistoryEIB7l_NtCskv8WvudcLq_16bald_input_types8GlobalIdEB8J_EENCNvCs60C4aLH74vS_16bald_resolve_run9merge_mids0_0EE0NCBR_s_0INtB4m_13CollectResultB51_EBaA_E0B9F_
+     0.16%             1  bald           [.] _RNCINvNvNtCs30w18fp4zxu_10rayon_core4join12join_context6call_bINtNtCsevLNFiNqfJP_4core6result6ResultINtNtCs1C1lLj4PWSY_5alloc3vec3VecIB1B_NtCskv8WvudcLq_16bald_input_types19SectionRelocationIdEENtCsfilho3fVYlT_6anyhow5ErrorENCINvNvB6_4join4callBY_NCNCNvCs6fOprsrTozs_11bald_layout7prepares5_0s_0E0E0B43_
+     0.16%             1  bald           [.] _RNvCs1NgSpgpRN3L_4bald4main
+     0.16%             1  bald           [.] _RNvCs34qAirKv88o_20bald_layout_dyn_scan12scan_prepare
+     0.16%             1  bald           [.] _RNvCs47B4GT3oXDs_13bald_arm_cmse6append
+     0.16%             1  bald           [.] _RNvCs4NA0K0Dinoe_16bald_elf_prepare21prepare_link_expanded
+     0.16%             1  bald           [.] _RNvCs4RejGg4gIi1_22bald_input_materialize15materialize_one
+     0.16%             1  bald           [.] _RNvCs4RejGg4gIi1_22bald_input_materialize23materialize_pre_indexed
+     0.16%             1  bald           [.] _RNvCs5EgC1COV7eS_15bald_elf_finish20finish_link_expanded
+     0.16%             1  bald           [.] _RNvCs5iDLZsjP2tn_13bald_link_lto3run
+     0.16%             1  bald           [.] _RNvCs60C4aLH74vS_16bald_resolve_run14resolve_finish
+     0.16%             1  bald           [.] _RNvCs6GKNj6H2QhT_16bald_elf_reports24write_extraction_reports
+     0.16%             1  bald           [.] _RNvCs6X9LpnBDwMo_15bald_input_load20mmap_input_meta_impl.llvm.2132387065647401821
+     0.16%             1  bald           [.] _RNvCs6fOprsrTozs_11bald_layout12compute_impl
+     0.16%             1  bald           [.] _RNvCs6fOprsrTozs_11bald_layout7compute
+     0.16%             1  bald           [.] _RNvCs6fOprsrTozs_11bald_layout7prepare
+     0.16%             1  bald           [.] _RNvCs75Nq8xxVnsB_21bald_output_code_fill15write_code_fill
+     0.16%             1  bald           [.] _RNvCs7nDiQrjiObI_15bald_layout_bin10bin_finish
+     0.16%             1  bald           [.] _RNvCsaNrsyHghmnE_18bald_resolve_types11lookup_gidx
+     0.16%             1  bald           [.] _RNvCsbkOlmdb5ysX_8bald_env5cache
+     0.16%             1  bald           [.] _RNvCsdtSMxSA38aw_7___rustc19___rust_alloc_zeroed
+     0.16%             1  bald           [.] _RNvCseXGpCKjo0Br_17bald_output_stage10aside_path.llvm.13683547504880842542
+     0.16%             1  bald           [.] _RNvCsglxySxUdkXB_16bald_input_parse19parse_object_or_lto
+     0.16%             1  bald           [.] _RNvCsjv9L52RWtMv_18bald_args_spelling15demangle_option
+     0.16%             1  bald           [.] _RNvCsjv9L52RWtMv_18bald_args_spelling16canonical_option
+     0.16%             1  bald           [.] _RNvCsjv9L52RWtMv_18bald_args_spelling19splits_joined_value
+     0.16%             1  bald           [.] _RNvCsjx4OTJ0fGWJ_21bald_input_decompress12section_data
+     0.16%             1  bald           [.] _RNvCskORzcqkieGC_27bald_layout_assign_sections16assign_addresses
+     0.16%             1  bald           [.] _RNvCskORzcqkieGC_27bald_layout_assign_sections7prepare
+     0.16%             1  bald           [.] _RNvMCsiiBDN2gRZJ3_15bald_input_be64NtB2_7InPlace3new
+     0.16%             1  bald           [.] _RNvMs1_NtCskibSv91bgl1_9hashbrown3mapINtB5_7HashMapINtNtCs1C1lLj4PWSY_5alloc3vec3VechENtCsasTitMxE2aL_23bald_layout_merge_types15OutputSectionIdNtCsg5df56TFfH8_10rustc_hash13FxBuildHasherE6insertCs6z6O2AEZ79k_24bald_layout_script_types
+     0.16%             1  bald           [.] _RNvMs3_NtNtCsevLNFiNqfJP_4core3ffi5c_strNtB5_4CStr19from_bytes_with_nul
+     0.16%             1  bald           [.] _RNvMs4_NtCs1C1lLj4PWSY_5alloc7raw_vecINtB5_6RawVecTRSNtCs6z6O2AEZ79k_24bald_layout_script_types4FragjQShEE8grow_oneCsfyMjxXHSYt0_20bald_output_apply_eh
+     0.16%             1  bald           [.] _RNvMs5_NtCs1C1lLj4PWSY_5alloc7raw_vecNtB5_11RawVecInner11finish_growCs4NA0K0Dinoe_16bald_elf_prepare
+     0.16%             1  bald           [.] _RNvMs5_NtCs1C1lLj4PWSY_5alloc7raw_vecNtB5_11RawVecInner14grow_amortizedCsbrektEtUoVb_15crossbeam_utils
+     0.16%             1  bald           [.] _RNvMs8_NtCs30w18fp4zxu_10rayon_core8registryNtB5_12WorkerThread14take_local_job
+     0.16%             1  bald           [.] _RNvMs8_NtCs30w18fp4zxu_10rayon_core8registryNtB5_12WorkerThread14take_local_job
+     0.16%             1  bald           [.] _RNvMs8_NtCs30w18fp4zxu_10rayon_core8registryNtB5_12WorkerThread14take_local_job
+     0.16%             1  bald           [.] _RNvMs_Cs4RejGg4gIi1_22bald_input_materializeNtB4_18MaterializedInputs3new
+     0.16%             1  bald           [.] _RNvMs_Csl5nbaNGsQgq_13bald_responseNtB4_9Arguments4text
+     0.16%             1  bald           [.] _RNvNtCsa0AQsWHarOO_20bald_args_pe_options5slash6handle
+     0.16%             1  bald           [.] _RNvXs2_NtNtCsevLNFiNqfJP_4core3str5lossyNtB5_10Utf8ChunksNtNtNtNtB9_4iter6traits8iterator8Iterator4next
+     0.16%             1  bald           [.] _RNvXs6_NtCs30w18fp4zxu_10rayon_core8registryNtB5_12WorkerThreadINtNtCsevLNFiNqfJP_4core7convert4FromNtB5_13ThreadBuilderE4from
+     0.16%             1  bald           [.] __brk
+     0.16%             1  bald           [.] __errno_location
+     0.16%             1  bald           [.] __internal_syscall_cancel
+     0.16%             1  bald           [.] __memchr_evex_rtm
+     0.16%             1  bald           [.] __memset_avx512_unaligned_erms
+     0.16%             1  bald           [.] __pthread_getattr_np
+     0.16%             1  bald           [.] __vfscanf_internal
+     0.16%             1  bald           [.] _int_malloc
+     0.16%             1  bald           [.] do_lookup_x
+     0.16%             1  bald           [.] getrandom_vdso
+     0.16%             1  bald           [.] init_cpu_features.constprop.0
+
+
+#
+# (Cannot load tips.txt file, please install perf!)
+#

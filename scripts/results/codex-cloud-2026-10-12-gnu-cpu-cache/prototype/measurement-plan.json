@@ -1,0 +1,42 @@
+{
+  "primary": "fresh-process small-link confirmation with one and two CPUs in separate families",
+  "cases": [
+    "chain-9",
+    "chain-61",
+    "chain-201"
+  ],
+  "threads": 1,
+  "arms": [
+    "before",
+    "after",
+    "wild",
+    "mold"
+  ],
+  "confirmation_blocks": 32,
+  "rounds_per_block": 32,
+  "family_alpha": 0.05,
+  "comparisons_per_affinity": 9,
+  "practical_margin": 0.01,
+  "calibration": {
+    "blocks": 128,
+    "rounds_per_block": 64,
+    "case": "chain-9",
+    "same_binary": "before",
+    "parity_interval_required": [
+      0.99,
+      1.01
+    ]
+  },
+  "pilot": {
+    "blocks": 8,
+    "rounds_per_block": 8,
+    "threads": [
+      1,
+      4
+    ],
+    "cases": 16
+  },
+  "guards": "unchanged quiet-host, no compilers, no cgroup throttling; invalidate complete campaign on interference",
+  "preparation": "all arms ordinary copied executables in common tmpfs; outputs on overlayfs; unchanged bench_exec and verification",
+  "rule": "preserve all observations including invalid attempts; no outlier trimming or timer changes; no performance claim without independent calibrated confirmation"
+}

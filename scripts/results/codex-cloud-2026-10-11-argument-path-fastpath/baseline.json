@@ -1,0 +1,12 @@
+[
+  {
+    "path": "/workspace/bench-cloud/args-paths-2026-10-11/baseline/bald",
+    "sha256": "0f8f32ff366a8336db53a52f4325e4ca7c45a464dd3c15e0dd1b786fa7dcfece",
+    "bytes": 235744072
+  },
+  {
+    "path": "/workspace/bench-cloud/args-paths-2026-10-11/baseline/bald-dynamic",
+    "sha256": "5f6b126ddfff378a101bf5c9c71d64bba4d672c1f9505398bb94ce5edc3a296e",
+    "bytes": 234558840
+  }
+]

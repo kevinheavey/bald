@@ -1,0 +1,8 @@
+Traceback (most recent call last):
+  File "/workspace/bench-cloud/cpu-cache-2026-10-12/crossover.py", line 49, in <module>
+    for arm in ['before','after']:report['stages'].append(dict(unit=unit,epoch=epoch,**stage(slots[arm],arm)))
+                                                                                       ^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/bench-cloud/cpu-cache-2026-10-12/crossover.py", line 42, in stage
+    buddy=d/'bald-dynamic';temporary=d/'buddy-stage';assert not temporary.exists();os.link(snapshot/source_arm/'bald-dynamic',temporary);os.replace(temporary,buddy)
+                                                            ^^^^^^^^^^^^^^^^^^^^^^
+AssertionError

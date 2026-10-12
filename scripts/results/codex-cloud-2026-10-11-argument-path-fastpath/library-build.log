@@ -1,0 +1,14 @@
+   Compiling libc v0.2.186
+   Compiling adler2 v2.0.1
+   Compiling miniz_oxide v0.9.1
+   Compiling bald-temporal-profile v0.1.0 (/workspace/bald/crates/bald-temporal-profile)
+   Compiling getrandom v0.4.3
+   Compiling bald-args-values v0.1.0 (/workspace/bald/crates/bald-args-values)
+   Compiling bald-args-script v0.1.0 (/workspace/bald/crates/bald-args-script)
+   Compiling bald-args-parse-macho v0.1.0 (/workspace/bald/crates/bald-args-parse-macho)
+   Compiling bald-args-parse-c v0.1.0 (/workspace/bald/crates/bald-args-parse-c)
+   Compiling bald-args-parse-b v0.1.0 (/workspace/bald/crates/bald-args-parse-b)
+   Compiling bald-args-pe-options v0.1.0 (/workspace/bald/crates/bald-args-pe-options)
+   Compiling bald-args-parse-a v0.1.0 (/workspace/bald/crates/bald-args-parse-a)
+   Compiling bald-args v0.1.0 (/workspace/bald/crates/bald-args)
+    Finished `release` profile [optimized + debuginfo] target(s) in 4.24s

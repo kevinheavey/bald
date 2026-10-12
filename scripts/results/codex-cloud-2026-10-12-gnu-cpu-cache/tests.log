@@ -1,0 +1,213 @@
+    Updating crates.io index
+     Locking 2 packages to highest Rust 1.99.0 compatible versions
+      Adding cc v1.8.0
+      Adding find-msvc-tools v0.1.14
+ Downloading crates ...
+  Downloaded cc v1.8.0
+   Compiling anyhow v1.0.103
+   Compiling libc v0.2.186
+   Compiling rustc-hash v2.1.3
+   Compiling shlex v2.0.1
+   Compiling find-msvc-tools v0.1.14
+   Compiling proc-macro2 v1.0.106
+   Compiling cc v1.8.0
+   Compiling quote v1.0.46
+   Compiling unicode-ident v1.0.24
+   Compiling syn v2.0.118
+   Compiling bald-x86-features v0.1.0 (/workspace/bald/crates/bald-x86-features)
+   Compiling bald-error v0.1.0 (/workspace/bald/crates/bald-error)
+   Compiling crossbeam-utils v0.8.22
+   Compiling memchr v2.8.3
+   Compiling bytemuck_derive v1.11.0
+   Compiling crossbeam-epoch v0.9.20
+   Compiling bytemuck v1.25.1
+   Compiling crossbeam-deque v0.8.7
+   Compiling rayon-core v1.13.0 (/workspace/bald/third-party/rayon-core)
+   Compiling bald-arithmetic v0.1.0 (/workspace/bald/crates/bald-arithmetic)
+   Compiling bald-id v0.1.0 (/workspace/bald/crates/bald-id)
+   Compiling bald-script-expr v0.1.0 (/workspace/bald/crates/bald-script-expr)
+   Compiling bald-symbol-pattern v0.1.0 (/workspace/bald/crates/bald-symbol-pattern)
+   Compiling bald-rustc-unit-name v0.1.0 (/workspace/bald/crates/bald-rustc-unit-name)
+   Compiling either v1.16.0
+   Compiling rayon v1.12.0
+   Compiling bald-script-decls v0.1.0 (/workspace/bald/crates/bald-script-decls)
+   Compiling bald-script-sections v0.1.0 (/workspace/bald/crates/bald-script-sections)
+   Compiling bald-input-name v0.1.0 (/workspace/bald/crates/bald-input-name)
+   Compiling bald-script-types v0.1.0 (/workspace/bald/crates/bald-script-types)
+   Compiling bald-elf-types v0.1.0 (/workspace/bald/crates/bald-elf-types)
+   Compiling bald-script-parse-state v0.1.0 (/workspace/bald/crates/bald-script-parse-state)
+   Compiling bald-binary-read v0.1.0 (/workspace/bald/crates/bald-binary-read)
+   Compiling bald-elf-abi v0.1.0 (/workspace/bald/crates/bald-elf-abi)
+   Compiling bald-memory-advice v0.1.0 (/workspace/bald/crates/bald-memory-advice)
+   Compiling bald-arena-counter v0.1.0 (/workspace/bald/crates/bald-arena-counter)
+   Compiling bald-arena-core v0.1.0 (/workspace/bald/crates/bald-arena-core)
+   Compiling bald-script-parse-expr v0.1.0 (/workspace/bald/crates/bald-script-parse-expr)
+   Compiling allocator-api2 v0.2.21
+   Compiling bald-input-storage v0.1.0 (/workspace/bald/crates/bald-input-storage)
+   Compiling bald-script-parse-top v0.1.0 (/workspace/bald/crates/bald-script-parse-top)
+   Compiling bald-script-parse v0.1.0 (/workspace/bald/crates/bald-script-parse)
+   Compiling bald-script v0.1.0 (/workspace/bald/crates/bald-script)
+   Compiling bald-elf-crel v0.1.0 (/workspace/bald/crates/bald-elf-crel)
+   Compiling bald-aarch64-encoding v0.1.0 (/workspace/bald/crates/bald-aarch64-encoding)
+   Compiling bald-dynamic v0.1.0 (/workspace/bald/crates/bald-dynamic)
+   Compiling bald-input-relocations v0.1.0 (/workspace/bald/crates/bald-input-relocations)
+   Compiling bald-input-script v0.1.0 (/workspace/bald/crates/bald-input-script)
+   Compiling bald-section-class v0.1.0 (/workspace/bald/crates/bald-section-class)
+   Compiling bald-parallel-write v0.1.0 (/workspace/bald/crates/bald-parallel-write)
+   Compiling bald-input-types v0.1.0 (/workspace/bald/crates/bald-input-types)
+   Compiling twox-hash v2.1.2
+   Compiling bald-input-cache-types v0.1.0 (/workspace/bald/crates/bald-input-cache-types)
+   Compiling bald-elf64-view v0.1.0 (/workspace/bald/crates/bald-elf64-view)
+   Compiling bald-eh-frame-read v0.1.0 (/workspace/bald/crates/bald-eh-frame-read)
+   Compiling memmap2 v0.9.11
+   Compiling bald-itanium-demangle-ast v0.1.0 (/workspace/bald/crates/bald-itanium-demangle-ast)
+   Compiling bald-input-fingerprint v0.1.0 (/workspace/bald/crates/bald-input-fingerprint)
+   Compiling bald-merge-radix v0.1.0 (/workspace/bald/crates/bald-merge-radix)
+   Compiling bald-layout-merge-types v0.1.0 (/workspace/bald/crates/bald-layout-merge-types)
+   Compiling bald-input-cache-fingerprint v0.1.0 (/workspace/bald/crates/bald-input-cache-fingerprint)
+   Compiling bald-itanium-demangle-parse v0.1.0 (/workspace/bald/crates/bald-itanium-demangle-parse)
+   Compiling bald-itanium-demangle-expr v0.1.0 (/workspace/bald/crates/bald-itanium-demangle-expr)
+   Compiling bald-itanium-demangle-print v0.1.0 (/workspace/bald/crates/bald-itanium-demangle-print)
+   Compiling bald-byte-search v0.1.0 (/workspace/bald/crates/bald-byte-search)
+   Compiling bald-itanium-demangle v0.1.0 (/workspace/bald/crates/bald-itanium-demangle)
+   Compiling bald-layout-placement v0.1.0 (/workspace/bald/crates/bald-layout-placement)
+   Compiling bald-elf-sparc64-plt v0.1.0 (/workspace/bald/crates/bald-elf-sparc64-plt)
+   Compiling bald-version-script v0.1.0 (/workspace/bald/crates/bald-version-script)
+   Compiling bald-input-cache-check v0.1.0 (/workspace/bald/crates/bald-input-cache-check)
+   Compiling bald-cache-gc-codec v0.1.0 (/workspace/bald/crates/bald-cache-gc-codec)
+   Compiling bald-layout-control v0.1.0 (/workspace/bald/crates/bald-layout-control)
+   Compiling bald-balanced-order-types v0.1.0 (/workspace/bald/crates/bald-balanced-order-types)
+   Compiling bald-call-graph-types v0.1.0 (/workspace/bald/crates/bald-call-graph-types)
+   Compiling bald-args-common v0.1.0 (/workspace/bald/crates/bald-args-common)
+   Compiling bald-aarch64-errata-types v0.1.0 (/workspace/bald/crates/bald-aarch64-errata-types)
+   Compiling bald-args-elf v0.1.0 (/workspace/bald/crates/bald-args-elf)
+   Compiling bald-input-cache-format v0.1.0 (/workspace/bald/crates/bald-input-cache-format)
+   Compiling bald-sframe v0.1.0 (/workspace/bald/crates/bald-sframe)
+   Compiling bald-layout-script-types v0.1.0 (/workspace/bald/crates/bald-layout-script-types)
+   Compiling bald-folded-sections v0.1.0 (/workspace/bald/crates/bald-folded-sections)
+   Compiling bald-input-cache-io v0.1.0 (/workspace/bald/crates/bald-input-cache-io)
+   Compiling bald-elf-byteorder v0.1.0 (/workspace/bald/crates/bald-elf-byteorder)
+   Compiling bald-veneer-routes v0.1.0 (/workspace/bald/crates/bald-veneer-routes)
+   Compiling bald-performance-policy v0.1.0 (/workspace/bald/crates/bald-performance-policy)
+   Compiling bald-env v0.1.0 (/workspace/bald/crates/bald-env)
+   Compiling bald-cache-metadata-types v0.1.0 (/workspace/bald/crates/bald-cache-metadata-types)
+   Compiling bald-layout-records v0.1.0 (/workspace/bald/crates/bald-layout-records)
+   Compiling bald-elf-ppc64-abi v0.1.0 (/workspace/bald/crates/bald-elf-ppc64-abi)
+   Compiling bald-elf-ppc64 v0.1.0 (/workspace/bald/crates/bald-elf-ppc64)
+   Compiling bald-layout-types v0.1.0 (/workspace/bald/crates/bald-layout-types)
+   Compiling bald-input-cache-state v0.1.0 (/workspace/bald/crates/bald-input-cache-state)
+   Compiling bald-elf-arm v0.1.0 (/workspace/bald/crates/bald-elf-arm)
+   Compiling bald-elf-sparc64 v0.1.0 (/workspace/bald/crates/bald-elf-sparc64)
+   Compiling bald-input-cache-patch v0.1.0 (/workspace/bald/crates/bald-input-cache-patch)
+   Compiling bald-output-populate v0.1.0 (/workspace/bald/crates/bald-output-populate)
+   Compiling bald-input-cache-notes v0.1.0 (/workspace/bald/crates/bald-input-cache-notes)
+   Compiling bald-output-stage v0.1.0 (/workspace/bald/crates/bald-output-stage)
+   Compiling bald-elf-loongarch v0.1.0 (/workspace/bald/crates/bald-elf-loongarch)
+   Compiling bald-elf-ppc32 v0.1.0 (/workspace/bald/crates/bald-elf-ppc32)
+   Compiling bald-output-io v0.1.0 (/workspace/bald/crates/bald-output-io)
+   Compiling bald-elf-code-fill v0.1.0 (/workspace/bald/crates/bald-elf-code-fill)
+   Compiling bald-input-cache-store v0.1.0 (/workspace/bald/crates/bald-input-cache-store)
+   Compiling bald-output-patch-validate v0.1.0 (/workspace/bald/crates/bald-output-patch-validate)
+   Compiling bald-arm-exidx v0.1.0 (/workspace/bald/crates/bald-arm-exidx)
+   Compiling bald-gc-edges v0.1.0 (/workspace/bald/crates/bald-gc-edges)
+   Compiling bald-gc-pre v0.1.0 (/workspace/bald/crates/bald-gc-pre)
+   Compiling bald-output-patch v0.1.0 (/workspace/bald/crates/bald-output-patch)
+   Compiling bald-sha256 v0.1.0 (/workspace/bald/crates/bald-sha256)
+    Finished `ci-test` profile [optimized + debuginfo] target(s) in 38.08s
+     Running unittests src/lib.rs (target/ci-test/deps/bald_byte_search-dc625d8051da4d72)
+
+running 2 tests
+test tests::respects_guard_pages_and_first_match ... ok
+test tests::matches_scalar_search_across_alignments_and_lengths ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src/lib.rs (target/ci-test/deps/bald_gc_pre-606cb3159ae4c8e9)
+
+running 5 tests
+test tests::file_edge_capability_rejects_inconsistent_tables ... ok
+test capacity_tests::fde_limit_is_fallible ... ok
+test tests::gc_edge_variants_round_trip_without_growing ... ok
+test tests::oversized_merge_offset_has_an_explicit_marker ... ok
+test tests::packed_table_writers_own_their_cursors ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/ci-test/deps/bald_input_name-1acac8ab3d0932e0)
+
+running 6 tests
+test nul_search_tests::scanner_respects_slice_bounds_alignment_and_termination ... ok
+test tests::hash_producers_agree_at_word_and_slice_boundaries ... ok
+test tests::combined_metadata_matches_separate_lanes ... ok
+test stable_name_tests::rustc_temporary_directories_get_one_name ... ok
+test tests::key_installation_is_scoped_to_one_context ... ok
+test tests::route_collision_keeps_distinct_keyed_identity ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/ci-test/deps/bald_output_patch-2287d7876eb2d5e5)
+
+running 6 tests
+test patched_exec_range_tests::reads_executable_ranges_from_valid_output ... ok
+test patched_exec_range_tests::reads_extended_section_count_from_section_zero ... ok
+test patched_exec_range_tests::rejects_malformed_output_metadata ... ok
+test digest_tests::digest_partial_splice_matches_whole_file ... ok
+test digest_tests::digest_unaligned_tail_splice_matches_whole_file ... ok
+test digest_tests::digest_chunk_aes_matches_scalar ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src/lib.rs (target/ci-test/deps/bald_sha256-82664935dacb9aa4)
+
+running 5 tests
+test tests::known_vectors ... ok
+test tests::scalar_known_vectors ... ok
+test tests::dispatch_matches_scalar ... ok
+test tests::throughput ... ignored
+test tests::multi_block ... ok
+
+test result: ok. 4 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/ci-test/deps/bald_x86_features-2d1125f8a14cd4fe)
+
+running 1 test
+test tests::matches_standard_feature_detection ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests bald_byte_search
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests bald_gc_pre
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests bald_input_name
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests bald_output_patch
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests bald_sha256
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests bald_x86_features
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

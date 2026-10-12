@@ -1,0 +1,16 @@
+{
+  "source_commit": "a58f8655a32d0ff2d8ab567302e0c3ac359b53f3",
+  "compiler_sdk_glibc": "glibc 2.41",
+  "source_references": [
+    {
+      "url": "https://raw.githubusercontent.com/bminor/glibc/release/2.41/master/sysdeps/x86/cpu-features.c",
+      "sha256": "9c0b1dbdffce414a51f857d961b98e4ac2b7ae9f211ab77e035cc1d86c5ae67e",
+      "purpose": "Unmodified explanatory reference; not rebuilt or linked into candidate"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/bminor/glibc/release/2.41/master/sysdeps/x86/dl-cacheinfo.h",
+      "sha256": "e46a4b095144430a61b09a59f6e830046b39a89644c14d424c4b932473968a92",
+      "purpose": "Unmodified explanatory reference; not rebuilt or linked into candidate"
+    }
+  ]
+}

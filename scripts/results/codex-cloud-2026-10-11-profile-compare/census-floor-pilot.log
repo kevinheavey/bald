@@ -1,0 +1,12 @@
+{"progress": "ripgrep-debug", "blocks": 8}
+{"progress": "ripgrep-debug", "blocks": 16}
+{"case": "ripgrep-debug", "threads": 1, "rival": "before", "ratio": [0.9872317429019827, 0.965359053277155, 1.0096000145072144], "verdict": "inconclusive"}
+{"progress": "ripgrep-release", "blocks": 8}
+{"progress": "ripgrep-release", "blocks": 16}
+{"case": "ripgrep-release", "threads": 1, "rival": "before", "ratio": [1.015673383009325, 0.9805342254644234, 1.0520718136738167], "verdict": "inconclusive"}
+{"progress": "ripgrep-debug", "blocks": 8}
+{"progress": "ripgrep-debug", "blocks": 16}
+{"case": "ripgrep-debug", "threads": 4, "rival": "before", "ratio": [0.963837822702654, 0.9503315706935761, 0.9775360275510965], "verdict": "loss"}
+{"progress": "ripgrep-release", "blocks": 8}
+{"progress": "ripgrep-release", "blocks": 16}
+{"case": "ripgrep-release", "threads": 4, "rival": "before", "ratio": [1.0094219399460522, 0.9728498002353626, 1.0473689284799563], "verdict": "inconclusive"}

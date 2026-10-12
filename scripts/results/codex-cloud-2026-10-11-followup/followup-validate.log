@@ -1,0 +1,15 @@
+Verified: chain-9
+Verified: chain-61
+Verified: chain-201
+Verified: chain-2000
+Verified: cpp-debug
+Verified: cpp-debug-gc
+Verified: cpp-release
+Verified: archive-01-percent
+Verified: archive-25-percent
+Verified: archive-100-percent
+Verified: custom-sections-12288
+Verified: shared-library-400
+Verified: ripgrep-debug
+Verified: ripgrep-release
+84 functional link checks passed; 4002 traced input files

@@ -1,0 +1,16 @@
+{
+  "source_commit": "ba1e4030d29f10cbadd80d4d2bbec3506825c20d",
+  "build": "ordinary cargo build --release --locked -p bald --bins -j 2; no caller RUSTFLAGS or wrappers",
+  "binaries": [
+    {
+      "path": "/workspace/bald/target/release/bald",
+      "bytes": 235744072,
+      "sha256": "0f8f32ff366a8336db53a52f4325e4ca7c45a464dd3c15e0dd1b786fa7dcfece"
+    },
+    {
+      "path": "/workspace/bald/target/release/bald-dynamic",
+      "bytes": 234558840,
+      "sha256": "5f6b126ddfff378a101bf5c9c71d64bba4d672c1f9505398bb94ce5edc3a296e"
+    }
+  ]
+}

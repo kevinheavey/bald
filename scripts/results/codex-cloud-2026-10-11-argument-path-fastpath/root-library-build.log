@@ -1,0 +1,8 @@
+   Compiling bald-args-pe-options v0.1.0 (/workspace/bald/crates/bald-args-pe-options)
+   Compiling bald-args v0.1.0 (/workspace/bald/crates/bald-args)
+   Compiling bald-native-runtime v0.1.0 (/workspace/bald/crates/bald-native-runtime)
+   Compiling bald-macho v0.1.0 (/workspace/bald/crates/bald-macho)
+   Compiling bald-elf v0.1.0 (/workspace/bald/crates/bald-elf)
+   Compiling bald-pe v0.1.0 (/workspace/bald/crates/bald-pe)
+   Compiling bald v0.1.0 (/workspace/bald/crates/bald)
+    Finished `release` profile [optimized + debuginfo] target(s) in 5.91s

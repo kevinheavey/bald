@@ -1,0 +1,11 @@
+{
+  "before": {
+    "/tmp/bald-cpu-replicas-20261011/copy00/before/bald": 379110,
+    "/tmp/bald-cpu-replicas-20261011/copy01/before/bald": 379121
+  },
+  "after": {
+    "/tmp/bald-cpu-replicas-20261011/copy00/before/bald": 379121,
+    "/tmp/bald-cpu-replicas-20261011/copy01/before/bald": 379110
+  },
+  "contents": "identical frozen baseline; no executable bytes changed"
+}

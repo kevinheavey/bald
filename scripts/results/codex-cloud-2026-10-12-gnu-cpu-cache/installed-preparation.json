@@ -1,0 +1,15 @@
+{
+  "binaries": [
+    {
+      "path": "/workspace/bald/target/release/bald",
+      "sha256": "f9dbb28d4273fa608cfdb6a19cb833310d9bed2e787abce2d8b47cd657733b4e",
+      "preparation": "byte-checked ordinary copy"
+    },
+    {
+      "path": "/workspace/bald/target/release/bald-dynamic",
+      "sha256": "03b0011de58a54e87afb3874edd3ce349f1bdff899f5ca5ac5947bc04df3c6b2",
+      "preparation": "byte-checked ordinary copy"
+    }
+  ],
+  "validation_cache": "/tmp/bald-cpu-final-ci-cache-20261012"
+}

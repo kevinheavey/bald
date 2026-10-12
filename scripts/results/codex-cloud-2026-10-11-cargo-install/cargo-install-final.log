@@ -1,0 +1,16 @@
+  Installing bald v0.1.0 (/workspace/bald/crates/bald)
+warning: default toolchain implicitly overridden with `1.99.0-x86_64-unknown-linux-gnu` by rustup toolchain file
+  |
+  = help: use `cargo +stable install` if you meant to use the stable toolchain
+  = note: rustup selects the toolchain based on the parent environment and not the environment of the package being installed
+warning: patch `wasmparser v0.258.0 (/workspace/bald/third-party/wasmparser)` was not used in the crate graph
+help: Check that the patched package version and available features are compatible
+      with the dependency requirements. If the patch has a different version from
+      what is locked in the Cargo.lock file, run `cargo update` to use the new
+      version. This may also occur with an optional dependency that is not enabled.
+   Compiling bald v0.1.0 (/workspace/bald/crates/bald)
+    Finished `release` profile [optimized + debuginfo] target(s) in 5m 03s
+   Replacing /workspace/bench-cloud/cargo-install-root/bin/bald
+   Replacing /workspace/bench-cloud/cargo-install-root/bin/bald-dynamic
+    Replaced package `bald v0.1.0 (/workspace/bald/crates/bald)` with `bald v0.1.0 (/workspace/bald/crates/bald)` (executables `bald`, `bald-dynamic`)
+warning: be sure to add `/workspace/bench-cloud/cargo-install-root/bin` to your PATH to be able to run the installed binaries

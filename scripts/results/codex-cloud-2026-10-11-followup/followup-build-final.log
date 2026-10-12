@@ -1,0 +1,10 @@
+   Compiling bald-lto v0.1.0 (/workspace/bald/crates/bald-lto)
+   Compiling bald-link-lto v0.1.0 (/workspace/bald/crates/bald-link-lto)
+   Compiling bald-elf-driver-state v0.1.0 (/workspace/bald/crates/bald-elf-driver-state)
+   Compiling bald-elf-archive-prepare v0.1.0 (/workspace/bald/crates/bald-elf-archive-prepare)
+   Compiling bald-elf-finish v0.1.0 (/workspace/bald/crates/bald-elf-finish)
+   Compiling bald-elf-prepare v0.1.0 (/workspace/bald/crates/bald-elf-prepare)
+   Compiling bald-elf-driver v0.1.0 (/workspace/bald/crates/bald-elf-driver)
+   Compiling bald-elf v0.1.0 (/workspace/bald/crates/bald-elf)
+   Compiling bald v0.1.0 (/workspace/bald/crates/bald)
+    Finished `release` profile [optimized + debuginfo] target(s) in 4m 05s

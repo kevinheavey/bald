@@ -1,0 +1,5 @@
+Passed ordinary Cargo install: default
+Passed ordinary Cargo install: explicit-dynamic
+Passed ordinary Cargo install: missing-sdk
+Passed ordinary Cargo install: debug
+Passed cross-build and unsupported-target policy checks

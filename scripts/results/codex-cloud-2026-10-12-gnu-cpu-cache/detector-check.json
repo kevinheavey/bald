@@ -1,0 +1,16 @@
+{
+  "status": "passed",
+  "scope": "Debugger diagnostic, not timed benchmarking; ASLR retained",
+  "rows": [
+    {
+      "arm": "before",
+      "detector_entries": 1,
+      "verified": true
+    },
+    {
+      "arm": "after1",
+      "detector_entries": 0,
+      "verified": true
+    }
+  ]
+}

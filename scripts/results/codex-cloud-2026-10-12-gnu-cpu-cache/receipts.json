@@ -1,0 +1,54 @@
+{
+  "source_commit": "9c3014b2d7bee46d91ba77b5b136e4d385e11cc8",
+  "baseline_source_commit": "b4d5c46d135f6ebc3dfc426e9e58d8e1729c89d0",
+  "binaries": [
+    {
+      "arm": "before",
+      "path": "/tmp/bald-cpu-final-20261012/before/bald",
+      "source": "/tmp/bald-cpu-cloud-20261011/before/bald",
+      "sha256": "699098d0b6ec2af3c813f3bce36154fb037bee536a3865209b4da51833d2b7a5",
+      "bytes": 235620608,
+      "preparation": "ordinary copy into common tmpfs"
+    },
+    {
+      "arm": "before",
+      "path": "/tmp/bald-cpu-final-20261012/before/bald-dynamic",
+      "source": "/tmp/bald-cpu-cloud-20261011/before/bald-dynamic",
+      "sha256": "32db8e451a72cf6df894c9b7e92f51551390e67c8fb2d110d893520eb3e72210",
+      "bytes": 234435368,
+      "preparation": "ordinary copy into common tmpfs"
+    },
+    {
+      "arm": "after1",
+      "path": "/tmp/bald-cpu-final-20261012/after1/bald",
+      "source": "/workspace/bald/target/release/bald",
+      "sha256": "f9dbb28d4273fa608cfdb6a19cb833310d9bed2e787abce2d8b47cd657733b4e",
+      "bytes": 235636072,
+      "preparation": "ordinary copy into common tmpfs"
+    },
+    {
+      "arm": "after1",
+      "path": "/tmp/bald-cpu-final-20261012/after1/bald-dynamic",
+      "source": "/workspace/bald/target/release/bald-dynamic",
+      "sha256": "03b0011de58a54e87afb3874edd3ce349f1bdff899f5ca5ac5947bc04df3c6b2",
+      "bytes": 234450936,
+      "preparation": "ordinary copy into common tmpfs"
+    },
+    {
+      "arm": "wild00",
+      "path": "/tmp/bald-cpu-final-20261012/wild00/wild",
+      "source": "/tmp/bald-cpu-cloud-20261011/wild00/wild",
+      "sha256": "63c03aadf2229078b257b1cb5d4f1d914664f547d675582fd2432f32e8b26a0c",
+      "bytes": 11407816,
+      "preparation": "ordinary copy into common tmpfs"
+    },
+    {
+      "arm": "mold00",
+      "path": "/tmp/bald-cpu-final-20261012/mold00/mold",
+      "source": "/tmp/bald-cpu-cloud-20261011/mold00/mold",
+      "sha256": "f975a45353c9ddad3f98aa9bd2ad15385f00ad5021fe22e97aefdaf7ec967b7b",
+      "bytes": 29951576,
+      "preparation": "ordinary copy into common tmpfs"
+    }
+  ]
+}

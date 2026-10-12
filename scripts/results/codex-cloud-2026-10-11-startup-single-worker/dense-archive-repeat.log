@@ -1,0 +1,5 @@
+{"progress": "archive-100-percent", "blocks": 8}
+{"progress": "archive-100-percent", "blocks": 16}
+{"progress": "archive-100-percent", "blocks": 24}
+{"progress": "archive-100-percent", "blocks": 32}
+{"case": "archive-100-percent", "threads": 1, "rival": "before", "ratio": [0.9457367985277171, 0.9026911377483278, 0.9908351314055123], "verdict": "inconclusive"}

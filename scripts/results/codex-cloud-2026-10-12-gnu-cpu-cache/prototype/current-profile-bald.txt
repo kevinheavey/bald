@@ -1,0 +1,23 @@
+# To display the perf.data header info, please use --header/--header-only options.
+#
+# comm: bald
+#
+# Total Lost Samples: 0
+#
+# Samples: 690  of event 'cpu-clock:u'
+# Event count (approx.): 692076210
+#
+# Overhead       Samples  Shared Object  Symbol                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     
+# ........  ............  .............  ...........................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................
+#
+    31.45%           217  bald           [.] intel_check_word.constprop.0
+    15.80%           109  bald           [.] get_common_cache_info.constprop.0
+    11.59%            80  bald           [.] _RNvNtNtCs2isY2vBRLTu_10std_detect6detect5cache21detect_and_initialize
+    10.00%            69  bald           [.] _dl_relocate_static_pie
+     6.81%            47  bald           [.] handle_intel.constprop.0
+     1.16%             8  bald           [.] _RNvCs4YUhI1bwhhR_16bald_resolve_run14resolve_finish
+
+
+#
+# (Cannot load tips.txt file, please install perf!)
+#

@@ -1,0 +1,22 @@
+{
+  "production_commit": "13238ef9d",
+  "concurrent_base": "e5852887f",
+  "qualified_control": "ec48551258f76081a7141ef5f2aa4c1054a0fc34",
+  "tests": {
+    "commands": [
+      "cargo test --locked -p bald-layout-bin-merge-dedup -p bald-layout-bin-merge-core",
+      "cargo clippy --locked -p bald-layout-bin-merge-dedup --all-targets -- -D warnings",
+      "python3 scripts/check-crate-size.py",
+      "python3 scripts/check-wildcard-imports.py"
+    ],
+    "exit_codes": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "unit_tests_passed": 5,
+    "first_party_crates": 615
+  },
+  "github_ci_invoked": false
+}

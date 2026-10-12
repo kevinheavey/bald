@@ -1,0 +1,45 @@
+   7.76%     18 intel_check_word.constprop.0
+   6.47%     15 bald_input_parse::object_parse_impl (.llvm.17798251816778520372)
+   5.60%     13 <&bald_resolve_shards::resolve_mid::{closure#2} as core::ops::function::FnMut<(usize,)>>::call_mut
+   4.74%     11 __memmove_avx512_unaligned_erms
+   3.88%      9 __syscall_cancel_arch_end
+   3.45%      8 rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::iter::enumerate::EnumerateProducer<rayon::slice::IterProducer<&bald_input_types::ObjectFile>>, rayon::iter::map::MapConsumer<rayon::iter::collect::consumer::CollectConsumer<core::result::Result<bald_layout_bin_classify::PreFile, anyhow::Error>>, bald_layout_bin_classify::classify_all::{closure#1}>>
+   3.45%      8 __internal_syscall_cancel
+   3.02%      7 bald_eh_frame::collect
+   3.02%      7 <core::ffi::c_str::CStr>::from_bytes_with_nul
+   2.16%      5 bald_layout_bin_classify::pack_file
+   2.16%      5 <bald_input_types::ObjectFile>::relas_for
+   1.72%      4 rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::slice::IterProducer<&bald_input_types::ObjectFile>, rayon::iter::map::MapConsumer<rayon::iter::collect::consumer::CollectConsumer<((&[bald_resolve_types::Occ], &[u32; 17]), alloc::vec::Vec<bald_resolve_types::WrappedOccurrence>)>, bald_resolve_shards::resolve_phase1::{closure#1}>>
+   1.72%      4 bald_output_content::copy::run_fresh::{closure#0}::{closure#0}
+   1.72%      4 bald_input_parse::section_name_lengths
+   1.72%      4 <bald_layout_assign_values::GlobalResolveContext>::resolve_general
+   1.72%      4 <bald_response::Arguments>::load
+   1.72%      4 <bald_response::Arguments>::text
+   1.29%      3 rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::iter::enumerate::EnumerateProducer<rayon::slice::IterProducer<bald_resolve_types::Global>>, rayon::iter::map::MapConsumer<rayon::iter::collect::consumer::CollectConsumer<u8>, bald_reloc::build_global_flags::{closure#0}>>
+   1.29%      3 bald_input_cache_state::note_input
+   1.29%      3 bald_output_apply::apply_section (.llvm.6211640142559819848)
+   1.29%      3 bald_input_relocations::parse
+   1.29%      3 <bald_layout_bin_chunks::Chunks>::push
+   1.29%      3 handle_intel.constprop.0
+   0.86%      2 bald_layout_bin_merge_scan::bucket_by_shard::<16, 17>
+   0.86%      2 bald_reloc_scan_loop::scan_sections::<bald_reloc_scan_x86_64::X86>
+   0.86%      2 <std::thread::local::LocalKey<bald_arena_core::AlignArena>>::with::<<bald_input_storage::LinkStorage>::with_arena<&mut bald_input_types::ObjectFile, bald_input_parse::object_parse_impl::{closure#3}>::{closure#0}, &mut bald_input_types::ObjectFile>
+   0.86%      2 rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::iter::zip::ZipProducer<rayon::slice::chunks::ChunksProducer<core::option::Option<bald_layout_assign_values::GlobalOut>>, rayon::slice::IterProducer<(usize, usize)>>, rayon::iter::for_each::ForEachConsumer<bald_layout_assign_symbols::compact_global_records<bald_layout_assign_values::GlobalOut, bald_layout_assign::assign_addresses::{closure#11}::{closure#1}, bald_layout_assign::assign_addresses::{closure#11}::{closure#0}>::{closure#2}>>
+   0.86%      2 rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::iter::enumerate::EnumerateProducer<rayon::iter::len::MinLenProducer<rayon::slice::IterProducer<&bald_input_types::ObjectFile>>>, rayon::iter::map::MapConsumer<rayon::iter::collect::consumer::CollectConsumer<bald_layout_assign_locals::FileSymbols>, bald_layout_assign_locals::build_file_symbols::{closure#1}>>
+   0.86%      2 rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::iter::enumerate::EnumerateProducer<rayon::slice::IterProducer<&mut [bald_layout_placement::Placement]>>, rayon::iter::map::MapConsumer<rayon::iter::collect::consumer::CollectConsumer<bald_output_code_fill::FileFill>, bald_output_code_fill::write_code_fill::{closure#3}>>
+   0.86%      2 rayon::iter::plumbing::bridge_producer_consumer::helper::<rayon::iter::enumerate::EnumerateProducer<rayon::slice::chunks::ChunksMutProducer<bald_resolve_types::Global>>, rayon::iter::for_each::ForEachConsumer<bald_layout_assign_symbols::collect_global_records<bald_layout_assign_values::GlobalOut, bald_layout_assign::assign_addresses::{closure#5}, bald_layout_assign::assign_addresses::{closure#6}>::{closure#0}>>
+   0.86%      2 bald_layout_bin_core::parallel::bin::{closure#7}
+   0.86%      2 bald_layout_bin_merge_dedup::collect_merge_inputs (.llvm.5380005843239714292)
+   0.86%      2 bald_elf_prepare::prepare_link_expanded
+   0.86%      2 bald_layout_assign_symbols::section_sym_value
+   0.86%      2 bald_eh_frame::parse_records
+   0.86%      2 bald_input::expand_path
+   0.86%      2 <bald_input_prefetch::linux::Shared>::run
+   0.86%      2 <bald_layout_bin_classify::ChunkLookup>::find
+   0.86%      2 <bald_output_content::copy::JobWriter>::run
+   0.86%      2 bald_layout_dyn_inputs::inputs::collect
+   0.86%      2 <bald_bumpalloc::Bump as core::alloc::global::GlobalAlloc>::alloc (.llvm.13933683652911316514)
+   0.86%      2 <core::str::lossy::Utf8Chunks as core::iter::traits::iterator::Iterator>::next
+   0.86%      2 __strlen_evex
+   0.86%      2 __syscall_cancel
+   0.86%      2 update_active.constprop.0

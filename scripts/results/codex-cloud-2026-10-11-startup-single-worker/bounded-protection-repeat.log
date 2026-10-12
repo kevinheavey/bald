@@ -1,0 +1,12 @@
+{"progress": "archive-100-percent", "blocks": 8}
+{"progress": "archive-100-percent", "blocks": 16}
+{"case": "archive-100-percent", "threads": 1, "rival": "before", "ratio": [0.9911244529429218, 0.9695745886828416, 1.0131532866964774], "verdict": "inconclusive"}
+{"progress": "shared-library-400", "blocks": 8}
+{"progress": "shared-library-400", "blocks": 16}
+{"case": "shared-library-400", "threads": 1, "rival": "before", "ratio": [0.9996346995956442, 0.9617312841045867, 1.0390319511817032], "verdict": "inconclusive"}
+{"progress": "archive-100-percent", "blocks": 8}
+{"progress": "archive-100-percent", "blocks": 16}
+{"case": "archive-100-percent", "threads": 4, "rival": "before", "ratio": [0.9947569810214042, 0.970615823958357, 1.0194985769501252], "verdict": "inconclusive"}
+{"progress": "shared-library-400", "blocks": 8}
+{"progress": "shared-library-400", "blocks": 16}
+{"case": "shared-library-400", "threads": 4, "rival": "before", "ratio": [1.003790751130423, 0.9741467430308763, 1.0343368483890134], "verdict": "inconclusive"}

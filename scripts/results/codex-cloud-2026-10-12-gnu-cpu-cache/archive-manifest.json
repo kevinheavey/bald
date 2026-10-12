@@ -1,0 +1,857 @@
+{
+  "status": "completed",
+  "files": [
+    {
+      "source": "/workspace/bench-cloud/cpu-cache-2026-10-12/artifact-plan.json",
+      "archived": "artifact-plan.json",
+      "source_sha256": "6e0788daedae1485a25bde2e19240ebf8c79459036dbdae64f2b64a9ed886d3d",
+      "source_bytes": 1426
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-cache-2026-10-12/detector-after1.log",
+      "archived": "detector-after1.log",
+      "source_sha256": "e9585c95e3f6fc211e16c67537775246a47397a2dbe2b6f194410c4de80e0604",
+      "source_bytes": 497
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-cache-2026-10-12/artifact-inference.py",
+      "archived": "artifact-inference.py",
+      "source_sha256": "a75a666006a8d7cc9c0e770d58ef943ecf329c5c3d43142cd2c704857e9af637",
+      "source_bytes": 1936
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-cache-2026-10-12/runtime.log",
+      "archived": "runtime.log",
+      "source_sha256": "3c985ea2598be3cecea64cb1e0d3da5a264fddedf13cf3731c8f132687d0a518",
+      "source_bytes": 280
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-cache-2026-10-12/cache.log",
+      "archived": "cache.log",
+      "source_sha256": "5cde2ff1f841ade9970a0c432be348fb90fef5d09a90310964658b0b1fecd8d6",
+      "source_bytes": 76
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-cache-2026-10-12/cross-calibration.json",
+      "archived": "cross-calibration.json",
+      "source_sha256": "ecb47703f114b7fa398be6c5b2b2a9ce118e3b69aac9345c638f9cbff45b74ea",
+      "source_bytes": 28621
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-cache-2026-10-12/final-audit.json",
+      "archived": "final-audit.json",
+      "source_sha256": "b567d54ed19862b8c71b5b7473e44867d7e054c0d41b69890e31862f40a01eff",
+      "source_bytes": 693
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-cache-2026-10-12/installed-preparation.json",
+      "archived": "installed-preparation.json",
+      "source_sha256": "35f5f0291ef4f4f09c2ea5b5e3c29f7cff86ecb98072abd586212e48f6f2789a",
+      "source_bytes": 494
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-cache-2026-10-12/build.log",
+      "archived": "build.log",
+      "source_sha256": "3e99807af11cd59b867f217bd43fd41f6405a741855af607556de200ac5f4780",
+      "source_bytes": 31870
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-cache-2026-10-12/cross-calibration-fixed.json",
+      "archived": "cross-calibration-fixed.json.gz",
+      "source_sha256": "e3329748b8dd90354d8078558ecc3963916dbd56cfcc8afe2344362f7af77ab0",
+      "source_bytes": 1795171
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-cache-2026-10-12/wildcard.log",
+      "archived": "wildcard.log",
+      "source_sha256": "9282024d548a4f52a9aaa10d96e4a55e3834aa5b0aa7e7dbbe14fb06b2aa642d",
+      "source_bytes": 21
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-cache-2026-10-12/identical.log",
+      "archived": "identical.log",
+      "source_sha256": "c233140808914ec4e12b103cd0645e615ce2ed1fd688d4feb06a2dc40ed4539a",
+      "source_bytes": 740
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-cache-2026-10-12/identical.json",
+      "archived": "identical.json",
+      "source_sha256": "02e53461fabfb7f06e0744efdcd6c10bf75202fcbe77b767a3776c38f790cab2",
+      "source_bytes": 8059
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-cache-2026-10-12/masked-avx2-tests.log",
+      "archived": "masked-avx2-tests.log",
+      "source_sha256": "30416746a28b6e7fec3fbf629ce0805443304dedec91b1f5d35108ae48e35122",
+      "source_bytes": 823
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-cache-2026-10-12/validate.log",
+      "archived": "validate.log",
+      "source_sha256": "8b0deb7b5b730e0794dfd63ddf992d11d22752bb4d8ac2ec2981116223f52a4c",
+      "source_bytes": 400
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-cache-2026-10-12/detector-before.log",
+      "archived": "detector-before.log",
+      "source_sha256": "1318e4b4ab09b15277fb1599e6dff175289c283ab88104b5d9b87661b8791618",
+      "source_bytes": 497
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-cache-2026-10-12/check-detector.py",
+      "archived": "check-detector.py",
+      "source_sha256": "291e29d770c3659cb38b076ce79596ed46aeca706adb09fe09b6e9dc3693d9c7",
+      "source_bytes": 1850
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-cache-2026-10-12/fallback-tests.log",
+      "archived": "fallback-tests.log",
+      "source_sha256": "c3d7cf6328b0c606ca7a2e995a75f110a737ded9656f0c1630144ac7af5c7a5c",
+      "source_bytes": 1305
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-cache-2026-10-12/snapshot.py",
+      "archived": "snapshot.py",
+      "source_sha256": "9329edd6d35cf9272a668e210f263c7de18bfffe85cf793d5daad627418dd96d",
+      "source_bytes": 1423
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-cache-2026-10-12/cross-calibration.log",
+      "archived": "cross-calibration.log",
+      "source_sha256": "11b19b6e9fc516f49a96e824a8efec04c0764d765467f600ce7923031b6b8e25",
+      "source_bytes": 691
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-cache-2026-10-12/cross-calibration-fixed.log",
+      "archived": "cross-calibration-fixed.log",
+      "source_sha256": "66ad7337c76bd84d0b5a7bdb671b63e2f2625b6fc0df5b23b6bdebef6e7e1235",
+      "source_bytes": 339
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-cache-2026-10-12/detector-check.json",
+      "archived": "detector-check.json",
+      "source_sha256": "6c62d5deb2c29a123334014e619407eb69da750f5cf88d722d5adb08359a4156",
+      "source_bytes": 290
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-cache-2026-10-12/routing.json",
+      "archived": "routing.json",
+      "source_sha256": "17be0bbfda0c1c833a289c1cc6623422a843e95367c07611d39640fa0383ab51",
+      "source_bytes": 5855
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-cache-2026-10-12/clippy.log",
+      "archived": "clippy.log",
+      "source_sha256": "4c4cb9bbf7a220c3341e29a9be1a77e5a2e84789221f0fb4df9227cfcb12e730",
+      "source_bytes": 31868
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-cache-2026-10-12/metadata-check.py",
+      "archived": "metadata-check.py",
+      "source_sha256": "e911474e47c33dc1e6d1859ad1c01b1eea2ed79752d831f02f7cdbcbbcf3838a",
+      "source_bytes": 484
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-cache-2026-10-12/crossover.py",
+      "archived": "crossover.py",
+      "source_sha256": "1e01a55f7284342765d4d25a5adb888d974d520e742f184cea8b61a924127918",
+      "source_bytes": 5930
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-cache-2026-10-12/artifact-matrix.json",
+      "archived": "artifact-matrix.json.gz",
+      "source_sha256": "23b3015ace14bc2d90bf98e66bdc6e9d14bc3278afb20ebfcb270919db9877d4",
+      "source_bytes": 4671482
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-cache-2026-10-12/release-regression-repeat.log",
+      "archived": "release-regression-repeat.log",
+      "source_sha256": "a7d82a0c68da888d89afef9ae4eb7913258d52e4fc69b0e448a5c194e863a01c",
+      "source_bytes": 229
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-cache-2026-10-12/cross-corpus.log",
+      "archived": "cross-corpus.log",
+      "source_sha256": "4e74e0739465d0b5a65a86501b475696fde99dc44714ddc8317e5485ecae4200",
+      "source_bytes": 2893
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-cache-2026-10-12/receipts.json",
+      "archived": "receipts.json",
+      "source_sha256": "d766560ae8eac701fbb2f9d37dfa80893f422b697036b28202a4739ebb9e913d",
+      "source_bytes": 2092
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-cache-2026-10-12/failed-crossover.py",
+      "archived": "failed-crossover.py",
+      "source_sha256": "6ab8b2c07fe6fbfe4c84cc8d04ed938af66fc0becf775d36f6160fa1d5a4b5c3",
+      "source_bytes": 5891
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-cache-2026-10-12/cross-small.log",
+      "archived": "cross-small.log",
+      "source_sha256": "1381a77a318cd4ec777335cbd89e48d46773029f5fdd242b60f8fa39772f5ea1",
+      "source_bytes": 413
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-cache-2026-10-12/crossover-plan.json",
+      "archived": "crossover-plan.json",
+      "source_sha256": "1ec1d7c763f20f8c69692081630eee6906ef2b8179f3ae319e0829d9b2890e14",
+      "source_bytes": 1151
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-cache-2026-10-12/README.md",
+      "archived": "README.md",
+      "source_sha256": "c3ff5589c524578de1d3a8a28d6d9f594d50e37622f33d73d1892d0ecc2b4e96",
+      "source_bytes": 10453
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-cache-2026-10-12/artifact-matrix.py",
+      "archived": "artifact-matrix.py",
+      "source_sha256": "5362060128a46767e9da8a5b97c1926e1b8858a01d8bdde2da3a18d995f74982",
+      "source_bytes": 4988
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-cache-2026-10-12/failed-artifact-matrix.py",
+      "archived": "failed-artifact-matrix.py",
+      "source_sha256": "92f8a35c460ca88d1ce7ebe8cee9c53bbc1aa0a08ee501af58c2891e8abcfac9",
+      "source_bytes": 4885
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-cache-2026-10-12/release-regression-repeat.json",
+      "archived": "release-regression-repeat.json.gz",
+      "source_sha256": "91115cdbf749ee8f6df07ccff78a25a27da61e9c390d7d2e2e64ef06b343e2cf",
+      "source_bytes": 286351
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-cache-2026-10-12/check-identical.py",
+      "archived": "check-identical.py",
+      "source_sha256": "003e4848f69a9ada02cf273572f2b73da9c409d540da7b5c4ed90422fcd27410",
+      "source_bytes": 1197
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-cache-2026-10-12/artifact-matrix.log",
+      "archived": "artifact-matrix.log",
+      "source_sha256": "32e81d63e45f8f92e39e6bb6d34c25c4073915644ff5fe8ad844578fb1921ae2",
+      "source_bytes": 751
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-cache-2026-10-12/check-routing.py",
+      "archived": "check-routing.py",
+      "source_sha256": "8b3a90c16b8ad7e020148ab82b7101708277c38ec68b0274ca25b9f4f7523640",
+      "source_bytes": 3803
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-cache-2026-10-12/check-cache.py",
+      "archived": "check-cache.py",
+      "source_sha256": "7382594aa6135c96277cfdcc936ec1414bffa94acc55fc19130d847516dccad6",
+      "source_bytes": 2165
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-cache-2026-10-12/failed-artifact-matrix.log",
+      "archived": "failed-artifact-matrix.log",
+      "source_sha256": "44a2a6e476b30a88964d5b1e3dd576494d0c3ea349a191851f526b43e3f355e6",
+      "source_bytes": 278
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-cache-2026-10-12/cross-small.json",
+      "archived": "cross-small.json.gz",
+      "source_sha256": "1fd26bcb0e12af5efb580de3576f78d3492b82b814e2063cde9c117ca155bb29",
+      "source_bytes": 3593758
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-cache-2026-10-12/routing.log",
+      "archived": "routing.log",
+      "source_sha256": "d853f804d8fda07fe077059f6ab5e7f19785f0b03dc9aa576086749290192649",
+      "source_bytes": 728
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-cache-2026-10-12/verify.sh",
+      "archived": "verify.sh",
+      "source_sha256": "9da750fca46798b31f9784bc00a39d22e967274ee390e1b040ae9d9bb7646762",
+      "source_bytes": 652
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-cache-2026-10-12/crate-size.log",
+      "archived": "crate-size.log",
+      "source_sha256": "bd58eb417e211d85180096f8cab83f68d9012f687bc63398da7fa123aee99b94",
+      "source_bytes": 40
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-cache-2026-10-12/artifact-inference.json",
+      "archived": "artifact-inference.json",
+      "source_sha256": "f2cb8203624aa2c30970f7668ca147c7121d32e9e826e6018c3f1aed3aa9d5ba",
+      "source_bytes": 6063
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-cache-2026-10-12/crossover-campaign.sh",
+      "archived": "crossover-campaign.sh",
+      "source_sha256": "942e2efb420189099dfd92d28558d2af4c597b5d5fe6c907bd26f5ff6534e1cc",
+      "source_bytes": 1064
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-cache-2026-10-12/cache-smoke.json",
+      "archived": "cache-smoke.json",
+      "source_sha256": "31de316fd8b4e338fa16fa4836ce9c5bbab8abe7a9d2af84a79b2eec716307e5",
+      "source_bytes": 1820
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-cache-2026-10-12/tests.log",
+      "archived": "tests.log",
+      "source_sha256": "48f63266ea09189a1a183bbd0561f523ed04189c27ad4cca72114c1f8c70721d",
+      "source_bytes": 11838
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-cache-2026-10-12/failed-artifact-matrix.json",
+      "archived": "failed-artifact-matrix.json",
+      "source_sha256": "404bbb4e58bedb770dca0f32ae51885fe9e049c39e1692215c8d4ab1f19d55df",
+      "source_bytes": 1235
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-cache-2026-10-12/cross-corpus.json",
+      "archived": "cross-corpus.json.gz",
+      "source_sha256": "c070c06fe52804f24ca95d3d6288eb02daeef9d5ee2f97b2a39c5ea19fd0297a",
+      "source_bytes": 1736392
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/artifact-plan.json",
+      "archived": "prototype/artifact-plan.json",
+      "source_sha256": "1774343b0120f93695263e07bfb068ef8939b2cd02b4ed496cf5377c5cb0f6ae",
+      "source_bytes": 1458
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/detector-after1.log",
+      "archived": "prototype/detector-after1.log",
+      "source_sha256": "0b8898f153d048534db92a507a8bf1af3c3d1f9fe07f8365c48a3af9c22e0fa8",
+      "source_bytes": 497
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/hardlink-resources.json",
+      "archived": "prototype/hardlink-resources.json.gz",
+      "source_sha256": "8803d9fe0c16904f00f268b244aee1883cabae1b7c7751f83761a48c4a7fcc79",
+      "source_bytes": 1220398
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/small-confirmation-cpu2.json",
+      "archived": "prototype/small-confirmation-cpu2.json.gz",
+      "source_sha256": "76e53693fc9304c6133cc6038ae00db5625a854d795935e80f8472ed5da4825f",
+      "source_bytes": 2107239
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/fenced-resources.py",
+      "archived": "prototype/fenced-resources.py",
+      "source_sha256": "95306b2cb74932a923152a131b4a457b98383ceaf2ba88ece3e111f747f068da",
+      "source_bytes": 2863
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/runtime.log",
+      "archived": "prototype/runtime.log",
+      "source_sha256": "3c985ea2598be3cecea64cb1e0d3da5a264fddedf13cf3731c8f132687d0a518",
+      "source_bytes": 280
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/inference-cpu1.json",
+      "archived": "prototype/inference-cpu1.json",
+      "source_sha256": "ac461a4d4d750464664803dd545809544ca8e61832f9c3960d92d4874313b92b",
+      "source_bytes": 10710
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/cache.log",
+      "archived": "prototype/cache.log",
+      "source_sha256": "5cde2ff1f841ade9970a0c432be348fb90fef5d09a90310964658b0b1fecd8d6",
+      "source_bytes": 76
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/preflight-space-failure.log",
+      "archived": "prototype/preflight-space-failure.log",
+      "source_sha256": "8eecbad9a1ea3340cee8354cff6e0428a4cec88ecfdbc24e0bc146636075b7e1",
+      "source_bytes": 706
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/release-cache-storage.json",
+      "archived": "prototype/release-cache-storage.json",
+      "source_sha256": "d5185f5f512c6e137852d1cf4035963e765c051bc068f1411fb1d56d1c91e673",
+      "source_bytes": 281
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/common-corpus.log",
+      "archived": "prototype/common-corpus.log",
+      "source_sha256": "3282b764a8a0c85554e151200bbae519b9f3bbd4a604e2faad667d255073e380",
+      "source_bytes": 810
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/copy-resources.log",
+      "archived": "prototype/copy-resources.log",
+      "source_sha256": "6bf76e5224937f51f604bb3531bba2765850771f34a9ed657f48ef6d1a5ec901",
+      "source_bytes": 1436
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/installed-preparation.json",
+      "archived": "prototype/installed-preparation.json",
+      "source_sha256": "ded51483f15f70fd0a0750b5f2d117417b1777da9b667c4bc91d1d086cfd0172",
+      "source_bytes": 475
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/common-small.json",
+      "archived": "prototype/common-small.json.gz",
+      "source_sha256": "3c6600bac70f9516d7f31212fd012b5fb3f7aef0aef3a82acf8b91d8587d9477",
+      "source_bytes": 2975779
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/inference.py",
+      "archived": "prototype/inference.py",
+      "source_sha256": "b431b2d86697457dda6916d52e2421f7a4347c9d12120544f41b1dd94fe64b59",
+      "source_bytes": 1565
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/build.log",
+      "archived": "prototype/build.log",
+      "source_sha256": "752b7b6bf03442de2c7437c7dcd3f72532cc6a4b9a5c3d119d78509ae4f79f94",
+      "source_bytes": 13317
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/cpuid-cost.csv",
+      "archived": "prototype/cpuid-cost.csv",
+      "source_sha256": "aef85e9cc9d113d1587da23acae7d9cd1fbefd52e605d48bb2ceb35ff86e51b7",
+      "source_bytes": 529
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/after.perf",
+      "archived": "prototype/after.perf.gz",
+      "source_sha256": "41fd31991dcf84daa216cdd76df4acc88bb1a47f2ffc73e10861d86afb168191",
+      "source_bytes": 416760
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/measurement-plan.json",
+      "archived": "prototype/measurement-plan.json",
+      "source_sha256": "d087b28430062d8f17d214a3737ead5a2a4f756a9f82bc93763a77b1233063dc",
+      "source_bytes": 1115
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/wildcard.log",
+      "archived": "prototype/wildcard.log",
+      "source_sha256": "9282024d548a4f52a9aaa10d96e4a55e3834aa5b0aa7e7dbbe14fb06b2aa642d",
+      "source_bytes": 21
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/diagnostic-references.json",
+      "archived": "prototype/diagnostic-references.json",
+      "source_sha256": "6499c41a7484fb51990603b31ea974ed747c90180e651469c473dd4082ba2c6d",
+      "source_bytes": 727
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/matrix.py",
+      "archived": "prototype/matrix.py",
+      "source_sha256": "2bb0031d955cee8a014d237f183537c4fa93453ac8de0ad3a2555085594208fd",
+      "source_bytes": 5037
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/replica-receipts.json",
+      "archived": "prototype/replica-receipts.json",
+      "source_sha256": "6646422ea8c59052518dbc6cb3fd025deb7574b2b7570ae9948f205d62f69bc4",
+      "source_bytes": 4766
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/corpus-pilot.json",
+      "archived": "prototype/corpus-pilot.json.gz",
+      "source_sha256": "1d6b2a80e576a3aebe2bac6326b863a622658f14143d0ac35c5a6b5805fcd549",
+      "source_bytes": 825525
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/inference-cpu2.json",
+      "archived": "prototype/inference-cpu2.json",
+      "source_sha256": "d9de3f3bd1eafd3dff1bd0a22ed17237f8882d70e035d9704b463eeac419c137",
+      "source_bytes": 10743
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/identical.log",
+      "archived": "prototype/identical.log",
+      "source_sha256": "c233140808914ec4e12b103cd0645e615ce2ed1fd688d4feb06a2dc40ed4539a",
+      "source_bytes": 740
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/calibration-cpu2.json",
+      "archived": "prototype/calibration-cpu2.json.gz",
+      "source_sha256": "6bb3bd4b02f875e088f44c451327dc9efcb27ba7ba43f1f8b18c9a98cc380dc1",
+      "source_bytes": 2811518
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/identical.json",
+      "archived": "prototype/identical.json",
+      "source_sha256": "02e53461fabfb7f06e0744efdcd6c10bf75202fcbe77b767a3776c38f790cab2",
+      "source_bytes": 8059
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/common-calibration.json",
+      "archived": "prototype/common-calibration.json.gz",
+      "source_sha256": "e7d94534a50f5c317d8a6399bd9198c48b974d9f461f8a15e6c53bd26726c72d",
+      "source_bytes": 796924
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/precision-matrix.py",
+      "archived": "prototype/precision-matrix.py",
+      "source_sha256": "0b1fb6bc65c491f97e5b7ad82c9ee32e4dc3ad23cf5089a84759f84900ff447f",
+      "source_bytes": 5229
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/primary-matrix.py",
+      "archived": "prototype/primary-matrix.py",
+      "source_sha256": "2bb0031d955cee8a014d237f183537c4fa93453ac8de0ad3a2555085594208fd",
+      "source_bytes": 5037
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/hardlink-resources.log",
+      "archived": "prototype/hardlink-resources.log",
+      "source_sha256": "f15fc7beee109f755572051c9ed1fa9996cb8a1d56031b0ac8a02a735e0ce885",
+      "source_bytes": 1798
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/validate.log",
+      "archived": "prototype/validate.log",
+      "source_sha256": "8b0deb7b5b730e0794dfd63ddf992d11d22752bb4d8ac2ec2981116223f52a4c",
+      "source_bytes": 400
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/stale-cache-storage.json",
+      "archived": "prototype/stale-cache-storage.json",
+      "source_sha256": "47db07a623cbaea90327fa3e137f1f9303e8e6d3909545e5a627ffa12223b9e9",
+      "source_bytes": 365
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/cpuid-cost.c",
+      "archived": "prototype/cpuid-cost.c",
+      "source_sha256": "52c0302afa021380cb968c7545460a17978473fe1fd7d3ffe6dca151aa03e361",
+      "source_bytes": 814
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/detector-before.log",
+      "archived": "prototype/detector-before.log",
+      "source_sha256": "bf3f5ae7708f3ca2c4c381a55c7b2357d2d7cad6dc8e7decb515df0c1603366a",
+      "source_bytes": 497
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/check-detector.py",
+      "archived": "prototype/check-detector.py",
+      "source_sha256": "923ba86deb8660b24fdb8772dfe294841f21ba7ca0d2d7b58440c77c3edcc802",
+      "source_bytes": 1852
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/common-calibration.log",
+      "archived": "prototype/common-calibration.log",
+      "source_sha256": "93dd7ffb21f5faeb888ad56affde71be6b1fbc69cd216aeff38d7c0bc98fd1fd",
+      "source_bytes": 315
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/snapshot.py",
+      "archived": "prototype/snapshot.py",
+      "source_sha256": "563a603f2e546b8a3e51d865dd0bbf1f15e82f2c62e092a507370c5139917300",
+      "source_bytes": 1429
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/current.perf",
+      "archived": "prototype/current.perf.gz",
+      "source_sha256": "449f975f18848a13eea21552c10706785570ba17f999128c8193a8ce3f7b1ae4",
+      "source_bytes": 419640
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/precision-inference.py",
+      "archived": "prototype/precision-inference.py",
+      "source_sha256": "9b6c088a891ea9077b627da76fcdc0f1c200e51a93db4d7038f507c5ca7b7fd6",
+      "source_bytes": 1796
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/replica-calibration-cpu2.log",
+      "archived": "prototype/replica-calibration-cpu2.log",
+      "source_sha256": "219b47f7b68bbcef0b032899e04ce057ddabb46a8440e86fdb12fe6dc579dfae",
+      "source_bytes": 752
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/copy-resources.py",
+      "archived": "prototype/copy-resources.py",
+      "source_sha256": "ecf50b2100aa4d5c1972849975c3641309d9d87f11c340e49e4dbfe185941e7a",
+      "source_bytes": 2489
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/detector-check.json",
+      "archived": "prototype/detector-check.json",
+      "source_sha256": "6c62d5deb2c29a123334014e619407eb69da750f5cf88d722d5adb08359a4156",
+      "source_bytes": 290
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/precision.sh",
+      "archived": "prototype/precision.sh",
+      "source_sha256": "d0c9cc193b3edb65fec586be7cbe782f66445aa78729cad233d87c88590b95e4",
+      "source_bytes": 726
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/routing.json",
+      "archived": "prototype/routing.json",
+      "source_sha256": "17be0bbfda0c1c833a289c1cc6623422a843e95367c07611d39640fa0383ab51",
+      "source_bytes": 5855
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/replica-precision-cpu2.log",
+      "archived": "prototype/replica-precision-cpu2.log",
+      "source_sha256": "fa4ab7bd4129d28e52ec87d178e0b543806fe19c45900571deb642f224fcd6b7",
+      "source_bytes": 1564
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/fenced-resources.log",
+      "archived": "prototype/fenced-resources.log",
+      "source_sha256": "5e10980ee4b7d4c1db9ecbeda835e4218ce477d39317228b92f77689bf858a8e",
+      "source_bytes": 1785
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/clippy.log",
+      "archived": "prototype/clippy.log",
+      "source_sha256": "01ada0a25df5c35dea723638df42ec220f2e31ede9dca61966e42eb0e421f1c9",
+      "source_bytes": 53098
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/copy-resources-original.py",
+      "archived": "prototype/copy-resources-original.py",
+      "source_sha256": "fb3466565cc2275b91ab8cd5e8f199396623ba7bb0d03acda73cfef088d32b95",
+      "source_bytes": 2126
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/cache-storage.json",
+      "archived": "prototype/cache-storage.json",
+      "source_sha256": "9617ab12e1320f51f9ef379d078b17bd66bca03c81ca234ee0a7f8adbad4050a",
+      "source_bytes": 431
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/common-plan.json",
+      "archived": "prototype/common-plan.json",
+      "source_sha256": "061deab84ea8c003ba7f96c1e43b5526f78092358da963f8115f262e67514855",
+      "source_bytes": 976
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/precision-plan.json",
+      "archived": "prototype/precision-plan.json",
+      "source_sha256": "4f1575ee596bac69ae586acabf4e6d3ec5cdfa3920078ba1be22a4b0ac5d0365",
+      "source_bytes": 1117
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/replication-status.json",
+      "archived": "prototype/replication-status.json",
+      "source_sha256": "9453303064e538d5c2177f1f961a33ab1a31a54b234beb611accf9fba2f62c21",
+      "source_bytes": 642
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/small-confirmation-cpu1.json",
+      "archived": "prototype/small-confirmation-cpu1.json.gz",
+      "source_sha256": "74449555e1b0dd6c62c157f8b9b31858bfe2e8f611fa9683ef367c2257e37615",
+      "source_bytes": 2106943
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/receipts.json",
+      "archived": "prototype/receipts.json",
+      "source_sha256": "fdea044ef0024f927c4ec4543173822af772a7423f02e3bf9880bc7e302f5e32",
+      "source_bytes": 2108
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/common-inode.py",
+      "archived": "prototype/common-inode.py",
+      "source_sha256": "be2c6b2845941be0ca0d4b1dc8a6e576a6c52b116456f587482cc2535567e8a6",
+      "source_bytes": 5565
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/after-profile-complete.txt",
+      "archived": "prototype/after-profile-complete.txt",
+      "source_sha256": "7f3579382049d49be8d45ea3a8067cb7d72ea1fa2430002d41396869310fb91a",
+      "source_bytes": 20522
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/copy-resources.json",
+      "archived": "prototype/copy-resources.json.gz",
+      "source_sha256": "dffcd481939dc4c63adc0520ee4c8dd1b989262191435f436a7a03cb088a0a40",
+      "source_bytes": 778506
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/after-profile-bald.txt",
+      "archived": "prototype/after-profile-bald.txt",
+      "source_sha256": "5778bf42f407b9472fe0b9e604b3075ae72bbf58a12b0582c433477fdd787dee",
+      "source_bytes": 2109
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/profile.log",
+      "archived": "prototype/profile.log",
+      "source_sha256": "ed54e75bc868010b646f25bdd64076cd8172b9d04b7cd8ccbf9b9d719dea5562",
+      "source_bytes": 166
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/swapped-resources.json",
+      "archived": "prototype/swapped-resources.json.gz",
+      "source_sha256": "be3f78c40c1d02236aaffdbfeb704f955d8fec6f66ac0ef2eef7e134256385e2",
+      "source_bytes": 1220417
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/artifact-matrix.py",
+      "archived": "prototype/artifact-matrix.py",
+      "source_sha256": "b541d6880eb4a29e7ba686646a9c4bda051aba1efb1108beb14b5e65303d0e17",
+      "source_bytes": 4881
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/common-inode-campaign.sh",
+      "archived": "prototype/common-inode-campaign.sh",
+      "source_sha256": "1b2bb2516a9f91b3a7a808df7dd1af30d56fe827abc58bbbd1a3573313095722",
+      "source_bytes": 760
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/check-identical.py",
+      "archived": "prototype/check-identical.py",
+      "source_sha256": "f15125b9074be1e83812193469586fbdfb8e1787961cc25cbb7505c579b068a8",
+      "source_bytes": 1199
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/check-routing.py",
+      "archived": "prototype/check-routing.py",
+      "source_sha256": "75766884a20b97526116048f4ca2f60154312afc3e11a90edd5759be0ce23e5d",
+      "source_bytes": 3805
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/check-cache.py",
+      "archived": "prototype/check-cache.py",
+      "source_sha256": "a09146389701ae6a398e80a36e25337892a65c45274e20b78c92ad007fd53f61",
+      "source_bytes": 2167
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/routing.log",
+      "archived": "prototype/routing.log",
+      "source_sha256": "d853f804d8fda07fe077059f6ab5e7f19785f0b03dc9aa576086749290192649",
+      "source_bytes": 728
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/replica-calibration-cpu2.json",
+      "archived": "prototype/replica-calibration-cpu2.json.gz",
+      "source_sha256": "e80b9cf3b11ceff492b6ef99a7c0d0cc6df2b986f5756108883fe8f4ffbdab3d",
+      "source_bytes": 2811699
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/fenced-resources.json",
+      "archived": "prototype/fenced-resources.json.gz",
+      "source_sha256": "deecda9cf64b91d68f96713fa04b6d3801de224c4542170ee39edc2cee1585ad",
+      "source_bytes": 1296303
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/current-profile.txt",
+      "archived": "prototype/current-profile.txt",
+      "source_sha256": "ef9850ea08a8c65e0d56ad827d1c28aa01dc712a2abe0b5b92901bb4013cba23",
+      "source_bytes": 2097
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/calibration-cpu2.log",
+      "archived": "prototype/calibration-cpu2.log",
+      "source_sha256": "efac16d3baa854eb0159ffcd086a6f38a601f970a63cadba4d68185a3caf37d6",
+      "source_bytes": 755
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/verify.sh",
+      "archived": "prototype/verify.sh",
+      "source_sha256": "b69649c50d3a4ee682755515eaa4606f67e97aa02a5c927a2086af479948e587",
+      "source_bytes": 654
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/crate-size.log",
+      "archived": "prototype/crate-size.log",
+      "source_sha256": "bd58eb417e211d85180096f8cab83f68d9012f687bc63398da7fa123aee99b94",
+      "source_bytes": 40
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/swapped-resources.log",
+      "archived": "prototype/swapped-resources.log",
+      "source_sha256": "14da065775342d53632fbea0667bb0158859b6d7f44afce38428606eabc23a3d",
+      "source_bytes": 1797
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/small-confirmation-cpu1.log",
+      "archived": "prototype/small-confirmation-cpu1.log",
+      "source_sha256": "61347581a44ef4e3228ba35d02954711935f46b1c80508ce5a3c7b61b387406f",
+      "source_bytes": 1748
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/failed-precision-matrix.py",
+      "archived": "prototype/failed-precision-matrix.py",
+      "source_sha256": "3e65b593c5fe01d7d88c36e57a795f9d5c09ff76d6418fe00d527958c555f201",
+      "source_bytes": 5227
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/after-profile.log",
+      "archived": "prototype/after-profile.log",
+      "source_sha256": "bd5a654cfd8aa6ecd5f6a32851eda1c2b00d2e1fe79e140b42847f074a0f170d",
+      "source_bytes": 164
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/inode-swap.json",
+      "archived": "prototype/inode-swap.json",
+      "source_sha256": "77a586f82b78fbb3efe3c8d7325ee5a663659765850d55774afbe9c3e48e31ef",
+      "source_bytes": 374
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/cache-smoke.json",
+      "archived": "prototype/cache-smoke.json",
+      "source_sha256": "31de316fd8b4e338fa16fa4836ce9c5bbab8abe7a9d2af84a79b2eec716307e5",
+      "source_bytes": 1820
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/calibration-cpu1.log",
+      "archived": "prototype/calibration-cpu1.log",
+      "source_sha256": "97bd18aa68dbb3ec99fef21ed0e36d645cfc7be35e9bcf52524136cb10b8bc50",
+      "source_bytes": 756
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/tests.log",
+      "archived": "prototype/tests.log",
+      "source_sha256": "d380552d509f40257977c0bca869a8af0f6fc79677f0d482981569aa323bbd2d",
+      "source_bytes": 10205
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/calibration-cpu1.json",
+      "archived": "prototype/calibration-cpu1.json.gz",
+      "source_sha256": "0943a6b3e47f182dae6c22589f4aa6732d6ae3677b51251ed162b2b74f7a3eeb",
+      "source_bytes": 2811519
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/current-profile-bald.txt",
+      "archived": "prototype/current-profile-bald.txt",
+      "source_sha256": "3bc33676570d5bdae0d611e33e154c332a534ba517074dcd23560e64f365a766",
+      "source_bytes": 2058
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/common-small.log",
+      "archived": "prototype/common-small.log",
+      "source_sha256": "514c2d2487030f2456a9db0029f955c60b830c5247e60f00e01034da8992d213",
+      "source_bytes": 445
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/campaign.sh",
+      "archived": "prototype/campaign.sh",
+      "source_sha256": "b6b402ff23851d041335ec86901b5cf6bfdb8d5a9c942e5cbf980b6b0095c237",
+      "source_bytes": 1257
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/small-confirmation-cpu2.log",
+      "archived": "prototype/small-confirmation-cpu2.log",
+      "source_sha256": "5970d59cecbfe1f70cfde7fb8cfb019565634cbde25dc0b4ef60e6af174e6fcd",
+      "source_bytes": 1755
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/corpus-pilot.log",
+      "archived": "prototype/corpus-pilot.log",
+      "source_sha256": "5ba4b89865174ca94f39c04c78cc6b9bf83e9d1c657a5f179d76b433b46117cb",
+      "source_bytes": 6439
+    },
+    {
+      "source": "/workspace/bench-cloud/cpu-startup-2026-10-11/replicas.py",
+      "archived": "prototype/replicas.py",
+      "source_sha256": "d92b7cf5392ecdb1542be0030c54b3b67aee53d6f9b7d864309094a8a444b1eb",
+      "source_bytes": 1153
+    },
+    {
+      "source": "/workspace/bench-cloud/readiness.json",
+      "archived": "readiness.json.gz",
+      "source_sha256": "df53dfce840b56e226558dec6485dd950b7a56e84b578b7376c00d902084ed39",
+      "source_bytes": 698423
+    }
+  ]
+}

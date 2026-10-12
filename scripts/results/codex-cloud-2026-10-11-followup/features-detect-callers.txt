@@ -1,0 +1,27 @@
+# To display the perf.data header info, please use --header/--header-only options.
+#
+# symbol: _RNvNtNtCs2isY2vBRLTu_10std_detect6detect5cache21detect_and_initialize
+#
+# Total Lost Samples: 0
+#
+# Samples: 62  of event 'cpu-clock:u'
+# Event count (approx.): 31015500
+#
+# Overhead  IPC   [IPC Coverage]
+# ........  ....................
+#
+   100.00%  -      -            
+           2.04%
+                _RNvCsfHJf6JS4DWK_10bald_input11expand_path
+                _RNvCsfHJf6JS4DWK_10bald_input10eager_unit
+                _RNvCs289D7CqjJzD_16bald_input_parse19parse_object_or_lto
+                _RNvCs289D7CqjJzD_16bald_input_parse17object_parse_impl.llvm.17798251816778520372
+                _RINvMs2_NtNtCsgHYyB3hU8Ec_3std6thread5localINtB6_8LocalKeyNtCsfbKbFJUzYbF_15bald_arena_core10AlignArenaE4withNCINvMs2_CskrNiIgrwKdt_18bald_input_storageNtB1S_11LinkStorage10with_arenaQNtCskv8WvudcLq_16bald_input_types10ObjectFileNCNvCs289D7CqjJzD_16bald_input_parse17object_parse_impls1_0E0B2V_EB3J_
+                _RNvNvNtNtNtCslbPeAvh7F6y_6memchr4arch6x86_646memchr10memchr_raw6detect
+                _RNvNtNtCs2isY2vBRLTu_10std_detect6detect5cache21detect_and_initialize
+
+
+
+#
+# (Cannot load tips.txt file, please install perf!)
+#

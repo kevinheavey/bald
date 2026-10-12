@@ -1,0 +1,10 @@
+1 old wall 2.689 usage {'ru_utime': 0.003717, 'ru_stime': 0.0, 'ru_minflt': 622.0, 'ru_majflt': 1.0, 'ru_nvcsw': 1.0, 'ru_nivcsw': 2.0, 'ru_inblock': 0.0, 'ru_oublock': 24.0}
+1 primary wall 2.5123 usage {'ru_utime': 0.003498, 'ru_stime': 0.0, 'ru_minflt': 622.0, 'ru_majflt': 1.0, 'ru_nvcsw': 1.0, 'ru_nivcsw': 2.0, 'ru_inblock': 0.0, 'ru_oublock': 24.0}
+1 copy00 wall 2.4575 usage {'ru_utime': 0.003519, 'ru_stime': 0.0, 'ru_minflt': 622.0, 'ru_majflt': 1.0, 'ru_nvcsw': 1.0, 'ru_nivcsw': 2.0, 'ru_inblock': 0.0, 'ru_oublock': 24.0}
+1 copy01 wall 2.6109 usage {'ru_utime': 0.003618, 'ru_stime': 0.0, 'ru_minflt': 622.0, 'ru_majflt': 1.0, 'ru_nvcsw': 1.0, 'ru_nivcsw': 2.0, 'ru_inblock': 0.0, 'ru_oublock': 24.0}
+1 hardlink wall 2.6131 usage {'ru_utime': 0.003609, 'ru_stime': 0.0, 'ru_minflt': 622.0, 'ru_majflt': 1.0, 'ru_nvcsw': 1.0, 'ru_nivcsw': 2.0, 'ru_inblock': 0.0, 'ru_oublock': 24.0}
+2 old wall 2.87 usage {'ru_utime': 0.003761, 'ru_stime': 0.0, 'ru_minflt': 622.0, 'ru_majflt': 1.0, 'ru_nvcsw': 2.0, 'ru_nivcsw': 0.0, 'ru_inblock': 0.0, 'ru_oublock': 24.0}
+2 primary wall 2.6806 usage {'ru_utime': 0.00367, 'ru_stime': 0.0, 'ru_minflt': 622.0, 'ru_majflt': 1.0, 'ru_nvcsw': 2.0, 'ru_nivcsw': 0.0, 'ru_inblock': 0.0, 'ru_oublock': 24.0}
+2 copy00 wall 2.659 usage {'ru_utime': 0.003591, 'ru_stime': 0.0, 'ru_minflt': 622.0, 'ru_majflt': 1.0, 'ru_nvcsw': 2.0, 'ru_nivcsw': 0.0, 'ru_inblock': 0.0, 'ru_oublock': 24.0}
+2 copy01 wall 2.8627 usage {'ru_utime': 0.003712, 'ru_stime': 0.0, 'ru_minflt': 622.0, 'ru_majflt': 1.0, 'ru_nvcsw': 2.0, 'ru_nivcsw': 0.0, 'ru_inblock': 0.0, 'ru_oublock': 24.0}
+2 hardlink wall 2.8397 usage {'ru_utime': 0.003835, 'ru_stime': 0.0, 'ru_minflt': 622.0, 'ru_majflt': 1.0, 'ru_nvcsw': 2.0, 'ru_nivcsw': 0.0, 'ru_inblock': 0.0, 'ru_oublock': 24.0}

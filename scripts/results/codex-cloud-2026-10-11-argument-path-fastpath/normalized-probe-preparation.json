@@ -1,0 +1,12 @@
+[
+  {
+    "path": "/workspace/bench-cloud/args-paths-2026-10-11/before-probe",
+    "sha256": "42a892c847498a75f3966da0bd1508a89273fac20eab49b90baa81c04f9f9b9e",
+    "preparation": "shutil.copy2 for both probes, unchanged bytes and metadata"
+  },
+  {
+    "path": "/workspace/bench-cloud/args-paths-2026-10-11/after-probe",
+    "sha256": "c91c524abb41d37576a907f5ff85cf10a8873cc4eabce6c5265595eee956c5e8",
+    "preparation": "shutil.copy2 for both probes, unchanged bytes and metadata"
+  }
+]

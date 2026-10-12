@@ -1,0 +1,124 @@
+{
+  "family_size": 9,
+  "margin": 0.01,
+  "alpha": 0.05,
+  "rows": [
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "rival": "before",
+      "ratio": [
+        1.2327355119361567,
+        1.2088044483500993,
+        1.257140345953107
+      ],
+      "verdict": "win",
+      "one_sided_win_p": 0.0,
+      "holm_win": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "rival": "wild",
+      "ratio": [
+        1.0770843492609181,
+        1.0534743334435845,
+        1.1012235026463904
+      ],
+      "verdict": "win",
+      "one_sided_win_p": 7.760776123966195e-07,
+      "holm_win": true
+    },
+    {
+      "case": "chain-9",
+      "threads": 1,
+      "rival": "mold",
+      "ratio": [
+        1.3227254672071522,
+        1.2930422420681245,
+        1.3530901038468939
+      ],
+      "verdict": "win",
+      "one_sided_win_p": 0.0,
+      "holm_win": true
+    },
+    {
+      "case": "chain-61",
+      "threads": 1,
+      "rival": "before",
+      "ratio": [
+        1.220633958050451,
+        1.1925191262414732,
+        1.2494116251551093
+      ],
+      "verdict": "win",
+      "one_sided_win_p": 0.0,
+      "holm_win": true
+    },
+    {
+      "case": "chain-61",
+      "threads": 1,
+      "rival": "wild",
+      "ratio": [
+        1.191020590933306,
+        1.1602972328819467,
+        1.2225574687477072
+      ],
+      "verdict": "win",
+      "one_sided_win_p": 2.853273173286652e-14,
+      "holm_win": true
+    },
+    {
+      "case": "chain-61",
+      "threads": 1,
+      "rival": "mold",
+      "ratio": [
+        1.3154839455820748,
+        1.2804897971991127,
+        1.3514344392820612
+      ],
+      "verdict": "win",
+      "one_sided_win_p": 0.0,
+      "holm_win": true
+    },
+    {
+      "case": "archive-100-percent",
+      "threads": 1,
+      "rival": "before",
+      "ratio": [
+        1.1359025020125575,
+        1.1194210989464728,
+        1.1526265632233585
+      ],
+      "verdict": "win",
+      "one_sided_win_p": 0.0,
+      "holm_win": true
+    },
+    {
+      "case": "archive-100-percent",
+      "threads": 1,
+      "rival": "wild",
+      "ratio": [
+        1.1257823893058587,
+        1.1051421655803368,
+        1.1468081008434539
+      ],
+      "verdict": "win",
+      "one_sided_win_p": 1.887379141862766e-13,
+      "holm_win": true
+    },
+    {
+      "case": "archive-100-percent",
+      "threads": 1,
+      "rival": "mold",
+      "ratio": [
+        1.3705305860348744,
+        1.34164189456322,
+        1.4000413186773706
+      ],
+      "verdict": "win",
+      "one_sided_win_p": 0.0,
+      "holm_win": true
+    }
+  ]
+}

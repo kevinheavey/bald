@@ -1,0 +1,143 @@
+   Compiling rustc-hash v2.1.3
+   Compiling anyhow v1.0.103
+   Compiling proc-macro2 v1.0.106
+   Compiling quote v1.0.46
+   Compiling unicode-ident v1.0.24
+   Compiling crossbeam-utils v0.8.22
+   Compiling libc v0.2.186
+   Compiling crossbeam-epoch v0.9.20
+   Compiling bald-error v0.1.0 (/workspace/bald/crates/bald-error)
+   Compiling crossbeam-deque v0.8.7
+   Compiling syn v2.0.118
+   Compiling bald-arithmetic v0.1.0 (/workspace/bald/crates/bald-arithmetic)
+   Compiling bald-id v0.1.0 (/workspace/bald/crates/bald-id)
+   Compiling memchr v2.8.3
+   Compiling bald-script-expr v0.1.0 (/workspace/bald/crates/bald-script-expr)
+   Compiling rayon-core v1.13.0 (/workspace/bald/third-party/rayon-core)
+   Compiling bald-script-decls v0.1.0 (/workspace/bald/crates/bald-script-decls)
+   Compiling bald-symbol-pattern v0.1.0 (/workspace/bald/crates/bald-symbol-pattern)
+   Compiling bald-script-sections v0.1.0 (/workspace/bald/crates/bald-script-sections)
+   Compiling bald-rustc-unit-name v0.1.0 (/workspace/bald/crates/bald-rustc-unit-name)
+   Compiling either v1.16.0
+   Compiling rayon v1.12.0
+   Compiling bald-input-name v0.1.0 (/workspace/bald/crates/bald-input-name)
+   Compiling bald-script-types v0.1.0 (/workspace/bald/crates/bald-script-types)
+   Compiling bald-script-parse-state v0.1.0 (/workspace/bald/crates/bald-script-parse-state)
+   Compiling bytemuck_derive v1.11.0
+   Compiling bald-memory-advice v0.1.0 (/workspace/bald/crates/bald-memory-advice)
+   Compiling allocator-api2 v0.2.21
+   Compiling bald-arena-counter v0.1.0 (/workspace/bald/crates/bald-arena-counter)
+   Compiling bald-script-parse-expr v0.1.0 (/workspace/bald/crates/bald-script-parse-expr)
+   Compiling bald-elf-types v0.1.0 (/workspace/bald/crates/bald-elf-types)
+   Compiling bald-aarch64-encoding v0.1.0 (/workspace/bald/crates/bald-aarch64-encoding)
+   Compiling bald-itanium-demangle-ast v0.1.0 (/workspace/bald/crates/bald-itanium-demangle-ast)
+   Compiling bald-script-parse-top v0.1.0 (/workspace/bald/crates/bald-script-parse-top)
+   Compiling bytemuck v1.25.1
+   Compiling bald-script-parse v0.1.0 (/workspace/bald/crates/bald-script-parse)
+   Compiling bald-elf-abi v0.1.0 (/workspace/bald/crates/bald-elf-abi)
+   Compiling bald-binary-read v0.1.0 (/workspace/bald/crates/bald-binary-read)
+   Compiling bald-arena-core v0.1.0 (/workspace/bald/crates/bald-arena-core)
+   Compiling bald-script v0.1.0 (/workspace/bald/crates/bald-script)
+   Compiling bald-input-script v0.1.0 (/workspace/bald/crates/bald-input-script)
+   Compiling bald-elf-crel v0.1.0 (/workspace/bald/crates/bald-elf-crel)
+   Compiling bald-input-storage v0.1.0 (/workspace/bald/crates/bald-input-storage)
+   Compiling bald-section-class v0.1.0 (/workspace/bald/crates/bald-section-class)
+   Compiling bald-dynamic v0.1.0 (/workspace/bald/crates/bald-dynamic)
+   Compiling bald-input-relocations v0.1.0 (/workspace/bald/crates/bald-input-relocations)
+   Compiling bald-parallel-write v0.1.0 (/workspace/bald/crates/bald-parallel-write)
+   Compiling bald-merge-radix v0.1.0 (/workspace/bald/crates/bald-merge-radix)
+   Compiling twox-hash v2.1.2
+   Compiling bald-input-types v0.1.0 (/workspace/bald/crates/bald-input-types)
+   Compiling bald-itanium-demangle-parse v0.1.0 (/workspace/bald/crates/bald-itanium-demangle-parse)
+   Compiling bald-layout-merge-types v0.1.0 (/workspace/bald/crates/bald-layout-merge-types)
+   Compiling bald-cardinality v0.1.0 (/workspace/bald/crates/bald-cardinality)
+   Compiling foldhash v0.1.5
+   Compiling equivalent v1.0.2
+   Compiling bald-itanium-demangle-expr v0.1.0 (/workspace/bald/crates/bald-itanium-demangle-expr)
+   Compiling bald-input-cache-types v0.1.0 (/workspace/bald/crates/bald-input-cache-types)
+   Compiling hashbrown v0.15.5
+   Compiling bald-input-cache-check v0.1.0 (/workspace/bald/crates/bald-input-cache-check)
+   Compiling bald-layout-placement v0.1.0 (/workspace/bald/crates/bald-layout-placement)
+   Compiling bald-layout-script-types v0.1.0 (/workspace/bald/crates/bald-layout-script-types)
+   Compiling bald-elf64-view v0.1.0 (/workspace/bald/crates/bald-elf64-view)
+   Compiling bald-cache-gc-codec v0.1.0 (/workspace/bald/crates/bald-cache-gc-codec)
+   Compiling bald-eh-frame-read v0.1.0 (/workspace/bald/crates/bald-eh-frame-read)
+   Compiling bald-itanium-demangle-print v0.1.0 (/workspace/bald/crates/bald-itanium-demangle-print)
+   Compiling memmap2 v0.9.11
+   Compiling bald-input-fingerprint v0.1.0 (/workspace/bald/crates/bald-input-fingerprint)
+   Compiling bald-input-cache-format v0.1.0 (/workspace/bald/crates/bald-input-cache-format)
+   Compiling bald-itanium-demangle v0.1.0 (/workspace/bald/crates/bald-itanium-demangle)
+   Compiling bald-layout-script-flags v0.1.0 (/workspace/bald/crates/bald-layout-script-flags)
+   Compiling bald-input-cache-io v0.1.0 (/workspace/bald/crates/bald-input-cache-io)
+   Compiling bald-env v0.1.0 (/workspace/bald/crates/bald-env)
+   Compiling bald-cache-metadata-types v0.1.0 (/workspace/bald/crates/bald-cache-metadata-types)
+   Compiling bald-layout-script-replay v0.1.0 (/workspace/bald/crates/bald-layout-script-replay)
+   Compiling bald-input-cache-state v0.1.0 (/workspace/bald/crates/bald-input-cache-state)
+   Compiling bald-input-cache-fingerprint v0.1.0 (/workspace/bald/crates/bald-input-cache-fingerprint)
+   Compiling bald-version-script v0.1.0 (/workspace/bald/crates/bald-version-script)
+   Compiling bald-layout-bin-merge-core v0.1.0 (/workspace/bald/crates/bald-layout-bin-merge-core)
+   Compiling bald-input-cache-notes v0.1.0 (/workspace/bald/crates/bald-input-cache-notes)
+   Compiling bald-layout-control v0.1.0 (/workspace/bald/crates/bald-layout-control)
+   Compiling bald-aarch64-errata-types v0.1.0 (/workspace/bald/crates/bald-aarch64-errata-types)
+   Compiling bald-call-graph-types v0.1.0 (/workspace/bald/crates/bald-call-graph-types)
+   Compiling bald-balanced-order-types v0.1.0 (/workspace/bald/crates/bald-balanced-order-types)
+   Compiling bald-args-common v0.1.0 (/workspace/bald/crates/bald-args-common)
+   Compiling bald-performance-policy v0.1.0 (/workspace/bald/crates/bald-performance-policy)
+   Compiling bald-input-cache-store v0.1.0 (/workspace/bald/crates/bald-input-cache-store)
+   Compiling bald-args-elf v0.1.0 (/workspace/bald/crates/bald-args-elf)
+   Compiling bald-layout-bin-script v0.1.0 (/workspace/bald/crates/bald-layout-bin-script)
+   Compiling bald-sframe v0.1.0 (/workspace/bald/crates/bald-sframe)
+   Compiling bald-layout-bin-names v0.1.0 (/workspace/bald/crates/bald-layout-bin-names)
+   Compiling bald-folded-sections v0.1.0 (/workspace/bald/crates/bald-folded-sections)
+   Compiling bald-veneer-routes v0.1.0 (/workspace/bald/crates/bald-veneer-routes)
+   Compiling bald-elf-sparc64-plt v0.1.0 (/workspace/bald/crates/bald-elf-sparc64-plt)
+   Compiling bald-layout-records v0.1.0 (/workspace/bald/crates/bald-layout-records)
+   Compiling bald-layout-types v0.1.0 (/workspace/bald/crates/bald-layout-types)
+   Compiling bald-layout-bin-merge-scan v0.1.0 (/workspace/bald/crates/bald-layout-bin-merge-scan)
+   Compiling bald-layout-bin-chunks v0.1.0 (/workspace/bald/crates/bald-layout-bin-chunks)
+   Compiling bald-layout-bin-classify v0.1.0 (/workspace/bald/crates/bald-layout-bin-classify)
+   Compiling bald-layout-bin-merge-dedup v0.1.0 (/workspace/bald/crates/bald-layout-bin-merge-dedup)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 17.95s
+     Running unittests src/lib.rs (target/ci-test/debug/deps/bald_cardinality-f5eb1a161aa3601d)
+
+running 2 tests
+test tests::duplicates_and_distinct_streams ... ok
+test tests::shard_conditioned_hashes_keep_useful_estimates ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running unittests src/lib.rs (target/ci-test/debug/deps/bald_layout_bin_merge_core-01b5f7161f01305d)
+
+running 4 tests
+test long_table::tests::a_first_hash_collision_is_resolved_by_the_second ... ok
+test long_table::tests::growth_and_empty_fragments_preserve_identity ... ok
+test long_table::tests::stronger_alignment_does_not_reuse_an_unaligned_fragment ... ok
+test sketch::tests::sketches_match_per_shard_estimates ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src/lib.rs (target/ci-test/debug/deps/bald_layout_bin_merge_dedup-0806f248a11c2611)
+
+running 1 test
+test tests::ordered_expansion_matches_shard_order_expansion ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests bald_cardinality
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests bald_layout_bin_merge_core
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests bald_layout_bin_merge_dedup
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

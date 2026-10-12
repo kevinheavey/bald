@@ -1,0 +1,7 @@
+Passed LLVMgold fork=False
+Passed LLVM full fork=False
+Passed LLVM thin fork=False
+Passed LLVMgold fork=True
+Passed LLVM full fork=True
+Passed LLVM thin fork=True
+Static PIE, dynamic companion, GCC LTO, LLVMgold, LLVM full/thin LTO, fork completion and missing-host checks passed

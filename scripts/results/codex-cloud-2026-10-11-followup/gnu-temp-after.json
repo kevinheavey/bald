@@ -1,0 +1,14 @@
+[
+  {
+    "fork": false,
+    "returncode": 0,
+    "stderr": "",
+    "remaining": []
+  },
+  {
+    "fork": true,
+    "returncode": 0,
+    "stderr": "",
+    "remaining": []
+  }
+]

@@ -1,0 +1,9 @@
+{"case": "gcc", "threads": 1, "candidate": "after", "ratio": [0.8968788663759036, 0.862843468641244, 0.9322568115610074], "verdict": "loss"}
+{"case": "gcc", "threads": 1, "candidate": "direct-dynamic", "ratio": [1.0099541478409837, 0.9590162285326169, 1.063597622640769], "verdict": "inconclusive"}
+{"case": "llvmgold", "threads": 1, "candidate": "after", "ratio": [0.8280782232798031, 0.7721653250291165, 0.8880398039686369], "verdict": "loss"}
+{"case": "llvmgold", "threads": 1, "candidate": "direct-dynamic", "ratio": [0.99118645762312, 0.9421263985352805, 1.0428012581994097], "verdict": "inconclusive"}
+Traceback (most recent call last):
+  File "/workspace/bench-cloud/host-tuning/plugin-matrix.py", line 49, in <module>
+    if busy_end>1 or end['nr_throttled']!=start['nr_throttled']:raise RuntimeError('host interference or quota throttling')
+                                                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+RuntimeError: host interference or quota throttling

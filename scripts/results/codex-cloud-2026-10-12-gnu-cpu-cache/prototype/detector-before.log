@@ -1,0 +1,8 @@
+Breakpoint 1 at 0x1c0ecc1: file library/std_detect/src/detect/cache.rs, line 178.
+[Inferior 1 (process 1522814) exited normally]
+DETECTOR_HITS=1
+warning: Missing auto-load script at offset 0 in section .debug_gdb_scripts
+of file /tmp/bald-cpu-cloud-20261011/before/bald.
+Use `info auto-load python-scripts [REGEXP]' to list them.
+warning: opening /proc/self/mem file failed: Read-only file system (30)
+warning: opening /proc/PID/mem file for lwp 1522814.1522814 failed: Read-only file system (30)

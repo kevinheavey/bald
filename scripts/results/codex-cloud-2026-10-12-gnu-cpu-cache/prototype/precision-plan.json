@@ -1,0 +1,39 @@
+{
+  "stage": "independent preparation and precision replication after primary smallest-case increment remained inconclusive",
+  "source_frozen": "a58f8655a32d0ff2d8ab567302e0c3ac359b53f3",
+  "cpu_limit": 2,
+  "case": "chain-9",
+  "threads": 1,
+  "replica_calibration": {
+    "blocks": 128,
+    "rounds_per_block": 64,
+    "before": "copy00/before/bald",
+    "after": "copy01/before/bald",
+    "required_95_percent_interval": [
+      0.99,
+      1.01
+    ]
+  },
+  "confirmation": {
+    "blocks": 256,
+    "rounds_per_block": 32,
+    "arms": [
+      "before",
+      "after",
+      "wild",
+      "mold"
+    ],
+    "replica": "copy00",
+    "family_alpha": 0.05,
+    "comparisons": [
+      "before/after",
+      "wild/after",
+      "mold/after",
+      "wild/before",
+      "mold/before"
+    ],
+    "practical_margin": 0.01
+  },
+  "rule": "Fixed counts, unchanged guards and timing; preserve every sample and invalid attempt; do not pool with primary or retry for significance",
+  "purpose": "Check independent-copy preparation and estimate incremental code benefit separately from the total lead over reference linkers"
+}

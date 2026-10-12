@@ -1,0 +1,70 @@
+{
+  "base_revision": "95cd1498fc5ec2d32c7002237ecdc61ab57d0d82",
+  "source_dirty": true,
+  "source_sha256": {
+    "README.md": "c455eb425132ebc769089edd099a77206bb80f45dc51738e68a76bf04a9b23d6",
+    "crates/bald/Cargo.toml": "a9334be2c9347e7d29176ff4e536f809bd4e16f4212690a7d0a995c218e4c739",
+    "crates/bald/build.rs": "ca24dbabbec7ffd41d2d248d243231611e8c7709815d92cd2f5df6a041426404",
+    "crates/bald/src/main.rs": "f244964a6623f7f591f0251e40ce138f299d1bd10842d3ed9a5b17da776fe129",
+    "crates/bald/src/dynamic.rs": "4cebcf850e71ddf4fa8f7a50bb0ba4338a69ec42c5beadd5c6d8d95af2b132ee",
+    "crates/bald-dynamic-library/src/library.rs": "528bcbef36ec2e636a0022b16c74f9764fafbfac963fa3314f2c7cd392322ce0",
+    "crates/bald-native-process/src/lib.rs": "69235a49553c80435a8b7a79fb9ba0d830e25ce621d4f9faa83f5c4efeffed87",
+    "crates/bald-native-process/src/loader_host.rs": "776dfcec420c1900d7443274f9f4f5d8cb3a64bf92c047b0754cf7f105177e60",
+    "crates/bald-subprocess/src/lib.rs": "fd3296f0680f3ab1c5cc8f9277825819f9e1ccefeb14c105ed8884b65b878cc0",
+    "scripts/build-release.sh": "4cb4296e26b73064abce2380671c0ae21b09d413ca2ed9a3731efb316bd793ca",
+    "scripts/check-cargo-install-runtime.py": "ab5e5ce13bb0b05601efcdfa09a2bbeb8575ed9c8c143cde40f534b912caf4ef",
+    "scripts/check-linux-release-runtime.py": "0d0673d1a95d6e9db7e32cfd3bb3e09b78db558fbcae5598518f36233d88991c"
+  },
+  "source_patch_sha256": "4dfbe55f6788e23fcb06e91960cd3834f1b51d8354cebef343d589883c65321a",
+  "toolchain": "rustc 1.99.0 (b940084d7 2026-09-28)\nbinary: rustc\ncommit-hash: b940084d7eb6a299eb4bfeb8e34901bc051e7ac4\ncommit-date: 2026-09-28\nhost: x86_64-unknown-linux-gnu\nrelease: 1.99.0\nLLVM version: 23.1.1\n",
+  "install_command": "cargo install --path crates/bald --root /workspace/bench-cloud/cargo-install-root --target-dir /workspace/bald/target --offline --locked --force -j4",
+  "compiler_wrapper": null,
+  "extra_rustflags": null,
+  "artifacts": {
+    "bald": {
+      "path": "/workspace/bench-cloud/cargo-install-root/bin/bald",
+      "sha256": "47b0c95859fb2ea1ca0028ff7c96707d3e5208c41efce6d29d9bafb8980a0a85"
+    },
+    "bald-dynamic": {
+      "path": "/workspace/bench-cloud/cargo-install-root/bin/bald-dynamic",
+      "sha256": "556c52dc1c69b9dd5923175fd4985c41f70372abf1c1f00638d317409a31f327"
+    }
+  },
+  "reference_binaries": {
+    "before": {
+      "path": "/workspace/bench-cloud/host-tuning/bald-before",
+      "sha256": "3451294dacf00c381ed74fbbde1598b25a9b3aaf24a92751a5e17ddbf7450cd5"
+    },
+    "wild": {
+      "path": "/workspace/reference/wild/target/release/wild",
+      "sha256": "63c03aadf2229078b257b1cb5d4f1d914664f547d675582fd2432f32e8b26a0c"
+    },
+    "mold": {
+      "path": "/workspace/reference/mold/target/release/mold",
+      "sha256": "f975a45353c9ddad3f98aa9bd2ad15385f00ad5021fe22e97aefdaf7ec967b7b"
+    }
+  },
+  "shared_helpers": {
+    "bench_exec.py": "3ea1a58073a73fe1e4a0edb126bb1435d894bf1a2ddeaf4af914e95016ba1bc0",
+    "bench_env.py": "c0af14769a982ef46f49ad5000293eb66be667e73c35e13b828b3dcd76cecd37",
+    "bench_host.py": "3e202275c9db7fd07aa4a17eb2453dbb26b36032df772c0e68f8350845d4740c",
+    "bench_stats.py": "b19e481f63f6eb294d3d266ef6bdcb8bb296560ca99d565f5974c5d507b812c5",
+    "bench_manifest.py": "a3fb1b2b0027585235cb685bb6893a9715f2ee15e60c8b82d018e24ac53f1650"
+  },
+  "benchmark_samples": 12288,
+  "evidence_sha256": {
+    "run.py": "876638b4f1c7039343333f739124aa19cce3ecebb719e309701c93cc03c71d49",
+    "cargo-installed-blocked.log": "baa1bc71ce5cae934d874076f14af05abf22e40bd16f46164e7a7a96a5a8e15f",
+    "cargo-installed-blocked.json.gz": "06e534050612af5bb17477f0b083fbe7a53e6056dc77c315ab842002dc26039e",
+    "cargo-install-final.log": "0b3b5b9c7019ec18e3d2d5c33879cfeb085d0100d27fbb32b85a140f5e1cea03",
+    "blocked.py": "b1f55b1648239410a97ec04cb3dc76acab0720551d4128e7dc060e5e098fb50f",
+    "cargo-build-script-output.txt": "40d958b29277fb152e93107891032ff43cb9fe4d67f82948636abb7a47455207",
+    "validate-cargo-installed.log": "8b0deb7b5b730e0794dfd63ddf992d11d22752bb4d8ac2ec2981116223f52a4c",
+    "source.patch": "4dfbe55f6788e23fcb06e91960cd3834f1b51d8354cebef343d589883c65321a",
+    "cargo-install-clippy.log": "811d85e57c8cb83567e4473db00368dad7614e35b10aa4c72005322b4704700e",
+    "cargo-install-policy.log": "3ea665bfb3e353ccb5d9fe192ea2cde8a77554e250cd18c184f578fc59925ce8",
+    "inference.json": "4fe7fd044adb23f66e4f0bca59d70b2b32eb5d872429f6c9dc41b1eb8e9b8bdb",
+    "cargo-install.log": "94bc9b520e2671347a0814ba6ba180035dcc900386cd921db95e26b8cec9c5d7",
+    "cargo-installed-runtime.log": "e4193314eea41d5b15fc00f9eddf256278057fe38959089bce26d13df190a079"
+  }
+}

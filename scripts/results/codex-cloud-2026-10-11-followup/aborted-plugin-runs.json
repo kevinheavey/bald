@@ -1,0 +1,14 @@
+{
+  "runs": [
+    {
+      "label": "final-retained-plugins",
+      "cpu_affinity_count": 4
+    },
+    {
+      "label": "final-retained-plugins-headroom",
+      "cpu_affinity_count": 3
+    }
+  ],
+  "status": "incomplete: guard rejected a subsequent block for host interference or quota throttling",
+  "policy": "Do not pool with completed two-core diagnostic or claim a complete four-core LTO qualification."
+}
