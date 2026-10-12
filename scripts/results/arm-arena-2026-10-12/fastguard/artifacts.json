@@ -1,0 +1,8 @@
+{
+  "qualification_inputs": {
+    "local_path": "/Users/kevinheavey/Projects/bald-benchmark-artifacts/2026-10-12-scaleway-arm/arm-arena/fastguard/v2-qualified.json.inputs.gz",
+    "remote_path": "/home/user/bald-arm-arena-evidence/v2-qualified.json.inputs.gz",
+    "sha256": "b107ce9c3bf87dc1e923f0a7c876c7cad26474052d16ba397ce53a58550352c3",
+    "bytes": 2142253
+  }
+}

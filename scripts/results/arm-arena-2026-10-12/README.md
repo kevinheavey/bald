@@ -1,4 +1,48 @@
-# LibreOffice ARM arena investigation
+# LibreOffice ARM arena experiment: rejected
+
+Neither arena variant is adopted. The revised variant establishes a
+**3.6% fresh/fork reduction** on LibreOffice in an independent 64-pair
+confirmation, and its 24-case matrix establishes **11.7% reuse/no-fork** and
+**10.1% reuse/fork** reductions. However, its final 256-pair Clang reuse/fork
+check measures **0.96% more time**, candidate/control **1.009634
+[1.006595, 1.012682]**. The one-sided 99% lower bound on control/candidate is
+**0.986915**, below the predeclared 0.99 safety limit. The candidate is
+**rejected**, and the four experimental source files were restored to main.
+The previously shipped fresh-worker and prefetch improvements remain intact.
+
+The revised joint analysis includes all 51 declared performance comparisons:
+24 Mold wins, three incumbent wins in the matrix, the primary confirmation
+win, zero adjusted losses and 23 not-established comparisons. Zero adjusted
+losses does not establish non-inferiority; the stricter Clang safety condition
+failed. Both the earlier 64-pair bound failure and the final 256-pair failure
+are retained. There is no further sampling extension for this candidate.
+See [revised results](fastguard/summary.json), [all matrix cases](fastguard/cells.md),
+and the [first rejected version](gate512/README.md).
+
+The revised run retains 1,728 matrix samples, 128 primary-confirmation samples,
+128 initial-safety samples and 512 final-safety samples. It has 72 structural
+validation records and 18 passed poisoned-reuse records. Three matrix A/A
+controls and two extra 24-pair Clang reuse A/A controls have no false win/loss
+verdict; their inconclusive results do not prove parity inside 1%.
+Applications were not executed. The focused runs do not replace the 84-case
+geomean. All data are warm-input, cache-disabled, ext4 results on N1.
+
+Forced native rebuilding is byte-identical to the revised measured candidate,
+SHA-256 `bf040e8f286520935fa206bde044faed965a3894c13e578c30481ab33272f3d4`.
+Before restoration, all four edited source hashes matched the measured source.
+Independent EPYC and Ryzen builds have identical
+loaded code/data and layout, with only build-ID notes changed. Apple ARM's
+path stays unchanged. Native and local affected tests and Clippy pass; size
+and wildcard guards pass. No GitHub CI was invoked.
+
+Instrumented diagnostic medians support the page-fault mechanism: expansion
+faults decline from 69,004 to 50,216 and resolution faults from 37,921 to 9,451.
+Those instrumented durations are not performance samples. The Clang route
+diagnostic shows the page policy disabled there, so its residual cost is not
+explained by changed page backing; inactive checks or code layout remain
+possible explanations rather than established attribution.
+
+## Experiment ledger
 
 Incumbent is the prefetch-qualified forced binary, SHA-256
 `8af35747053130348b89b805bc217465abf23d75e06206a22c76ab75d9d0ef9a`.
@@ -89,6 +133,35 @@ initial output hashes. Clang candidate/control ratios range from 1.002 to
 1.009, with all individual intervals crossing 1.0 and no established
 regressions. LibreOffice fresh/no-fork is 0.942482 [0.921653, 0.963783];
 reuse/fork is 0.879855 [0.849837, 0.910935]. These discovery samples do not
-enter the revised qualification. The static flag also does not share a
-cache line with the allocator TOP counter (the untimed symbol inspection
-places them 112 bytes apart on this 64-byte-line N1).
+enter the revised qualification. The untimed symbol inspection places the flag and allocator TOP counter
+112 bytes apart; this inspection is not used as performance attribution.
+
+Both additional 24-pair Clang reuse controls are inconclusive, with no false
+win/loss verdict. They use byte-identical current-control copies and equal
+length binary/output labels. Neither establishes parity inside the 1% margin.
+Revised forced EPYC and Ryzen builds retain identical loaded code/data and
+section layout, with only build-ID notes changed (`v2-*-loaded.json`). All four
+pending production files still match the native measured source hashes.
+
+The revised 24-case matrix completes with zero family-adjusted losses, but
+Clang reuse/fork still has an uncertain 1.5% slowdown point estimate. Before
+shipping, an additional independent 64-pair check of that case is declared,
+using equal-length binary and output labels. It runs after the source rebuild
+and instrumented diagnostics, with no overlap. The extra comparison joins
+the previous 49 tests (joint Holm family size 50); samples are not pooled.
+The candidate remains withheld while this concern is unresolved.
+
+For the added Clang safety check, adoption additionally requires the one-sided
+95% lower bound on control/candidate to exceed 0.99 (exclude a slowdown over
+1% in that case), besides zero joint-family losses and an established primary
+LibreOffice gain. This criterion is fixed before reading those new samples.
+
+The equal-label 64-pair check has control/candidate 0.994731
+[0.988861, 1.000635]. Its one-sided 95% lower bound is 0.989825, just below
+the predeclared 0.99 limit, so this safety criterion is **not passed**.
+This result is retained and not rounded into acceptance. A final independent
+256-pair equal-label check is now declared, with a stricter one-sided 99%
+lower-bound requirement above 0.99. Only this new check may resolve the
+remaining safety concern; its samples are not pooled with the 64-pair data.
+All regular performance comparisons will receive joint Holm adjustment
+across 51 tests. No further sampling extension is planned for this candidate.

@@ -1,0 +1,101 @@
+{
+  "diagnostic_only": true,
+  "rows": [
+    {
+      "arm": "control",
+      "round": 0,
+      "minor_faults": {
+        "startup": 965,
+        "expand": 80866,
+        "extract": 4951,
+        "resolve": 28639,
+        "layout": 5413,
+        "write": 218
+      },
+      "instrumented_ms_not_scored": 238.778852
+    },
+    {
+      "arm": "candidate",
+      "round": 0,
+      "minor_faults": {
+        "startup": 963,
+        "expand": 51552,
+        "extract": 7509,
+        "resolve": 8843,
+        "layout": 255,
+        "write": 210
+      },
+      "instrumented_ms_not_scored": 211.855086
+    },
+    {
+      "arm": "candidate",
+      "round": 1,
+      "minor_faults": {
+        "startup": 979,
+        "expand": 50216,
+        "extract": 7998,
+        "resolve": 9451,
+        "layout": 252,
+        "write": 210
+      },
+      "instrumented_ms_not_scored": 214.590411
+    },
+    {
+      "arm": "control",
+      "round": 1,
+      "minor_faults": {
+        "startup": 966,
+        "expand": 67126,
+        "extract": 9582,
+        "resolve": 37921,
+        "layout": 5120,
+        "write": 213
+      },
+      "instrumented_ms_not_scored": 213.332808
+    },
+    {
+      "arm": "control",
+      "round": 2,
+      "minor_faults": {
+        "startup": 963,
+        "expand": 69004,
+        "extract": 8177,
+        "resolve": 38513,
+        "layout": 3692,
+        "write": 224
+      },
+      "instrumented_ms_not_scored": 218.799298
+    },
+    {
+      "arm": "candidate",
+      "round": 2,
+      "minor_faults": {
+        "startup": 978,
+        "expand": 47735,
+        "extract": 7433,
+        "resolve": 11389,
+        "layout": 244,
+        "write": 952
+      },
+      "instrumented_ms_not_scored": 209.642962
+    }
+  ],
+  "median_minor_faults": {
+    "control": {
+      "startup": 965,
+      "expand": 69004,
+      "extract": 8177,
+      "resolve": 37921,
+      "layout": 5120,
+      "write": 218
+    },
+    "candidate": {
+      "startup": 978,
+      "expand": 50216,
+      "extract": 7509,
+      "resolve": 9451,
+      "layout": 252,
+      "write": 210
+    }
+  }
+}

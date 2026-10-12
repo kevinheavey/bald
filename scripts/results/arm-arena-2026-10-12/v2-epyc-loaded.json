@@ -1,0 +1,476 @@
+{
+  "binaries": {
+    "/var/tmp/bald-arm-arena-evidence/bald-control": "a198ab5de3e918444f2c1250543b52bfb02496fdb1f22c76eea33b8e88269fa0",
+    "/var/tmp/bald-arm-arena-evidence/bald-v2": "fb07607197fae625383979b7fcc1a169c98b6876682b3325322a7bfea46d74f6"
+  },
+  "loaded_sections": 29,
+  "changed_sections": [
+    ".note.gnu.build-id"
+  ],
+  "sections": {
+    ".note.ABI-tag": {
+      "base": {
+        "type": 7,
+        "flags": 2,
+        "address": 680,
+        "size": 32,
+        "sha256": "6e48317ad93a8ac2dc04321465ede06d1274543fc8ab172e68171a9d684bb313"
+      },
+      "candidate": {
+        "type": 7,
+        "flags": 2,
+        "address": 680,
+        "size": 32,
+        "sha256": "6e48317ad93a8ac2dc04321465ede06d1274543fc8ab172e68171a9d684bb313"
+      }
+    },
+    ".note.gnu.build-id": {
+      "base": {
+        "type": 7,
+        "flags": 2,
+        "address": 712,
+        "size": 36,
+        "sha256": "99e48cef4f4343c199f25daffc1f093d4651d98e087d4eff77dac24aa0012927"
+      },
+      "candidate": {
+        "type": 7,
+        "flags": 2,
+        "address": 712,
+        "size": 36,
+        "sha256": "5e954f7f9564e2cf5413ed6038dcd58771fdc18cf93b5f08cb1e6f95220fe369"
+      }
+    },
+    ".dynsym": {
+      "base": {
+        "type": 11,
+        "flags": 2,
+        "address": 752,
+        "size": 24,
+        "sha256": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0"
+      },
+      "candidate": {
+        "type": 11,
+        "flags": 2,
+        "address": 752,
+        "size": 24,
+        "sha256": "9d908ecfb6b256def8b49a7c504e6c889c4b0e41fe6ce3e01863dd7b61a20aa0"
+      }
+    },
+    ".gnu.hash": {
+      "base": {
+        "type": 1879048182,
+        "flags": 2,
+        "address": 776,
+        "size": 28,
+        "sha256": "98f5b0fc9e033fd9ceedeca5b9a2a45f9a18ed9d99d9a7701ff238c8c26f50ab"
+      },
+      "candidate": {
+        "type": 1879048182,
+        "flags": 2,
+        "address": 776,
+        "size": 28,
+        "sha256": "98f5b0fc9e033fd9ceedeca5b9a2a45f9a18ed9d99d9a7701ff238c8c26f50ab"
+      }
+    },
+    ".dynstr": {
+      "base": {
+        "type": 3,
+        "flags": 2,
+        "address": 804,
+        "size": 1,
+        "sha256": "6e340b9cffb37a989ca544e6bb780a2c78901d3fb33738768511a30617afa01d"
+      },
+      "candidate": {
+        "type": 3,
+        "flags": 2,
+        "address": 804,
+        "size": 1,
+        "sha256": "6e340b9cffb37a989ca544e6bb780a2c78901d3fb33738768511a30617afa01d"
+      }
+    },
+    ".rela.dyn": {
+      "base": {
+        "type": 4,
+        "flags": 2,
+        "address": 808,
+        "size": 768,
+        "sha256": "9b4669841de70a3f0f4e7557cb801044b5bd34a4b6eb782328a60c4e401fe376"
+      },
+      "candidate": {
+        "type": 4,
+        "flags": 2,
+        "address": 808,
+        "size": 768,
+        "sha256": "9b4669841de70a3f0f4e7557cb801044b5bd34a4b6eb782328a60c4e401fe376"
+      }
+    },
+    ".relr.dyn": {
+      "base": {
+        "type": 19,
+        "flags": 2,
+        "address": 1576,
+        "size": 12224,
+        "sha256": "0bd469cdf2d3a76312517fafd4c15631fa873ed7d4f4182e94e87037e75b0c54"
+      },
+      "candidate": {
+        "type": 19,
+        "flags": 2,
+        "address": 1576,
+        "size": 12224,
+        "sha256": "0bd469cdf2d3a76312517fafd4c15631fa873ed7d4f4182e94e87037e75b0c54"
+      }
+    },
+    ".rodata": {
+      "base": {
+        "type": 1,
+        "flags": 50,
+        "address": 13824,
+        "size": 958496,
+        "sha256": "5b05ae2d85e384e1e4da98adc848c7e82cb3cab505ed384ec97900844a3aed51"
+      },
+      "candidate": {
+        "type": 1,
+        "flags": 50,
+        "address": 13824,
+        "size": 958496,
+        "sha256": "5b05ae2d85e384e1e4da98adc848c7e82cb3cab505ed384ec97900844a3aed51"
+      }
+    },
+    ".gcc_except_table": {
+      "base": {
+        "type": 1,
+        "flags": 2,
+        "address": 972320,
+        "size": 887491,
+        "sha256": "84f3252a06e3e821c41b715f8176e233cf1604a22f0081a9dd7b34d072755745"
+      },
+      "candidate": {
+        "type": 1,
+        "flags": 2,
+        "address": 972320,
+        "size": 887491,
+        "sha256": "84f3252a06e3e821c41b715f8176e233cf1604a22f0081a9dd7b34d072755745"
+      }
+    },
+    ".debug_gdb_scripts": {
+      "base": {
+        "type": 1,
+        "flags": 50,
+        "address": 1859811,
+        "size": 34,
+        "sha256": "90b05a6111bee6fd5b996298dba2fda834c39fb2709fd7f2377455c439f84eee"
+      },
+      "candidate": {
+        "type": 1,
+        "flags": 50,
+        "address": 1859811,
+        "size": 34,
+        "sha256": "90b05a6111bee6fd5b996298dba2fda834c39fb2709fd7f2377455c439f84eee"
+      }
+    },
+    "rodata.cst32": {
+      "base": {
+        "type": 1,
+        "flags": 18,
+        "address": 1859872,
+        "size": 96,
+        "sha256": "21580ac964fc3bf608c873885cbee300d6fc4b8a1121d8eb4bb65dc2a2546a03"
+      },
+      "candidate": {
+        "type": 1,
+        "flags": 18,
+        "address": 1859872,
+        "size": 96,
+        "sha256": "21580ac964fc3bf608c873885cbee300d6fc4b8a1121d8eb4bb65dc2a2546a03"
+      }
+    },
+    ".eh_frame_hdr": {
+      "base": {
+        "type": 1,
+        "flags": 2,
+        "address": 1859968,
+        "size": 356548,
+        "sha256": "92da55541d4c2e31460f234f30391fe1bcdc1ebd935b3f431707e07e33e96e8b"
+      },
+      "candidate": {
+        "type": 1,
+        "flags": 2,
+        "address": 1859968,
+        "size": 356548,
+        "sha256": "92da55541d4c2e31460f234f30391fe1bcdc1ebd935b3f431707e07e33e96e8b"
+      }
+    },
+    ".eh_frame": {
+      "base": {
+        "type": 1,
+        "flags": 2,
+        "address": 2216520,
+        "size": 2526468,
+        "sha256": "e5c992a30c6d75b0026fe7ef3afce1f56ac28532b1b1ee5b276ffcb6c644faac"
+      },
+      "candidate": {
+        "type": 1,
+        "flags": 2,
+        "address": 2216520,
+        "size": 2526468,
+        "sha256": "e5c992a30c6d75b0026fe7ef3afce1f56ac28532b1b1ee5b276ffcb6c644faac"
+      }
+    },
+    ".text": {
+      "base": {
+        "type": 1,
+        "flags": 6,
+        "address": 4747136,
+        "size": 25770019,
+        "sha256": "6d27c5826faa00359679fefc93e3922ebefcbfe8f48fa426b6a725ffc96ca988"
+      },
+      "candidate": {
+        "type": 1,
+        "flags": 6,
+        "address": 4747136,
+        "size": 25770019,
+        "sha256": "6d27c5826faa00359679fefc93e3922ebefcbfe8f48fa426b6a725ffc96ca988"
+      }
+    },
+    ".init": {
+      "base": {
+        "type": 1,
+        "flags": 6,
+        "address": 30517156,
+        "size": 27,
+        "sha256": "d89c03e51611a3623bebb0713099ef32ae7bcc822a5e493f7e35703351936101"
+      },
+      "candidate": {
+        "type": 1,
+        "flags": 6,
+        "address": 30517156,
+        "size": 27,
+        "sha256": "d89c03e51611a3623bebb0713099ef32ae7bcc822a5e493f7e35703351936101"
+      }
+    },
+    ".fini": {
+      "base": {
+        "type": 1,
+        "flags": 6,
+        "address": 30517184,
+        "size": 13,
+        "sha256": "6a4f3e5efc7c1f7ee7d6f21afd9ed040ba1d7f0b97bb12b016f5b176cc558bd8"
+      },
+      "candidate": {
+        "type": 1,
+        "flags": 6,
+        "address": 30517184,
+        "size": 13,
+        "sha256": "6a4f3e5efc7c1f7ee7d6f21afd9ed040ba1d7f0b97bb12b016f5b176cc558bd8"
+      }
+    },
+    ".iplt": {
+      "base": {
+        "type": 1,
+        "flags": 6,
+        "address": 30517200,
+        "size": 512,
+        "sha256": "8eaa9f6f5d6510f8082348776b40004767f8d9799e887a9de514188c6c850ecb"
+      },
+      "candidate": {
+        "type": 1,
+        "flags": 6,
+        "address": 30517200,
+        "size": 512,
+        "sha256": "8eaa9f6f5d6510f8082348776b40004767f8d9799e887a9de514188c6c850ecb"
+      }
+    },
+    ".tdata": {
+      "base": {
+        "type": 1,
+        "flags": 1027,
+        "address": 30521808,
+        "size": 192,
+        "sha256": "e4b444ac741b3422a81c2c5d82fa96d2089cbcc5bab5b88af0162f5a273b8ae4"
+      },
+      "candidate": {
+        "type": 1,
+        "flags": 1027,
+        "address": 30521808,
+        "size": 192,
+        "sha256": "e4b444ac741b3422a81c2c5d82fa96d2089cbcc5bab5b88af0162f5a273b8ae4"
+      }
+    },
+    ".tbss": {
+      "base": {
+        "type": 8,
+        "flags": 1027,
+        "address": 30522000,
+        "size": 1368,
+        "sha256": null
+      },
+      "candidate": {
+        "type": 8,
+        "flags": 1027,
+        "address": 30522000,
+        "size": 1368,
+        "sha256": null
+      }
+    },
+    ".fini_array": {
+      "base": {
+        "type": 15,
+        "flags": 3,
+        "address": 30522000,
+        "size": 16,
+        "sha256": "ba59f33f055332013497ba8b298fbb5dd1d1c09a76d3eb8333c25ccb348a0c76"
+      },
+      "candidate": {
+        "type": 15,
+        "flags": 3,
+        "address": 30522000,
+        "size": 16,
+        "sha256": "ba59f33f055332013497ba8b298fbb5dd1d1c09a76d3eb8333c25ccb348a0c76"
+      }
+    },
+    ".init_array": {
+      "base": {
+        "type": 14,
+        "flags": 2097155,
+        "address": 30522016,
+        "size": 16,
+        "sha256": "7388565f2e52aecd43bd9054d2dc999f344ad12daef74b620f108038dc71401d"
+      },
+      "candidate": {
+        "type": 14,
+        "flags": 2097155,
+        "address": 30522016,
+        "size": 16,
+        "sha256": "7388565f2e52aecd43bd9054d2dc999f344ad12daef74b620f108038dc71401d"
+      }
+    },
+    ".data.rel.ro": {
+      "base": {
+        "type": 1,
+        "flags": 3,
+        "address": 30522048,
+        "size": 732072,
+        "sha256": "0963ca03c36cc3279fa724eda9ea49f6bb6924a0b8ba9b643af7a519b9d774b9"
+      },
+      "candidate": {
+        "type": 1,
+        "flags": 3,
+        "address": 30522048,
+        "size": 732072,
+        "sha256": "0963ca03c36cc3279fa724eda9ea49f6bb6924a0b8ba9b643af7a519b9d774b9"
+      }
+    },
+    ".dynamic": {
+      "base": {
+        "type": 6,
+        "flags": 3,
+        "address": 31254120,
+        "size": 336,
+        "sha256": "d151dc72c17364ea6169092838e0ef684a76bd1b04b8e2007d5df7becb32bcd6"
+      },
+      "candidate": {
+        "type": 6,
+        "flags": 3,
+        "address": 31254120,
+        "size": 336,
+        "sha256": "d151dc72c17364ea6169092838e0ef684a76bd1b04b8e2007d5df7becb32bcd6"
+      }
+    },
+    ".got": {
+      "base": {
+        "type": 1,
+        "flags": 3,
+        "address": 31254456,
+        "size": 35080,
+        "sha256": "3bf14f384df24242e05038911a16e1fe20e3ac5d207ef5ce62593e67c47e86db"
+      },
+      "candidate": {
+        "type": 1,
+        "flags": 3,
+        "address": 31254456,
+        "size": 35080,
+        "sha256": "3bf14f384df24242e05038911a16e1fe20e3ac5d207ef5ce62593e67c47e86db"
+      }
+    },
+    ".got.plt": {
+      "base": {
+        "type": 1,
+        "flags": 3,
+        "address": 31289536,
+        "size": 280,
+        "sha256": "8eb6a67f56a935fdc749c4e20ade1411bd08a6716dc260a96deb25355f4fac90"
+      },
+      "candidate": {
+        "type": 1,
+        "flags": 3,
+        "address": 31289536,
+        "size": 280,
+        "sha256": "8eb6a67f56a935fdc749c4e20ade1411bd08a6716dc260a96deb25355f4fac90"
+      }
+    },
+    ".relro_padding": {
+      "base": {
+        "type": 8,
+        "flags": 3,
+        "address": 31289816,
+        "size": 3624,
+        "sha256": null
+      },
+      "candidate": {
+        "type": 8,
+        "flags": 3,
+        "address": 31289816,
+        "size": 3624,
+        "sha256": null
+      }
+    },
+    ".tm_clone_table": {
+      "base": {
+        "type": 1,
+        "flags": 3,
+        "address": 31293912,
+        "size": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "candidate": {
+        "type": 1,
+        "flags": 3,
+        "address": 31293912,
+        "size": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    ".data": {
+      "base": {
+        "type": 1,
+        "flags": 3,
+        "address": 31293920,
+        "size": 9980,
+        "sha256": "48ea768e3ea265d1e7aeead141ba7629676e8f215bee0aacb38528cbf4bc55b7"
+      },
+      "candidate": {
+        "type": 1,
+        "flags": 3,
+        "address": 31293920,
+        "size": 9980,
+        "sha256": "48ea768e3ea265d1e7aeead141ba7629676e8f215bee0aacb38528cbf4bc55b7"
+      }
+    },
+    ".bss": {
+      "base": {
+        "type": 8,
+        "flags": 3,
+        "address": 31303904,
+        "size": 26188,
+        "sha256": null
+      },
+      "candidate": {
+        "type": 8,
+        "flags": 3,
+        "address": 31303904,
+        "size": 26188,
+        "sha256": null
+      }
+    }
+  }
+}

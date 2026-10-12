@@ -13,5 +13,22 @@
       "sha256": "bf040e8f286520935fa206bde044faed965a3894c13e578c30481ab33272f3d4"
     }
   },
-  "design": "24 cases x 24 rounds with two rivals; independent target confirmation 64 pairs; joint Holm 49 comparisons; additional Clang reuse A/A controls 24 pairs per mode."
+  "design": "24 cases x 24 rounds with two rivals; independent target confirmation 64 pairs; joint Holm 49 comparisons; additional Clang reuse A/A controls 24 pairs per mode.",
+  "qualified_source_sha256": {
+    "crates/bald-arena-core/src/lib.rs": "02d2cb2a767a53a880b334e0101a37632784096138941a463c7b27ad6c2c3584",
+    "crates/bald-memory-advice/src/lib.rs": "231c4b243384bcbc6115f2c0974b41b41e370516c4c62d3c5c8f6da8f2389d2f",
+    "crates/bald-native-runtime/src/lib.rs": "7a557ce620f963e96e6e470aa0655704e15741c87718ea6c5dea9138c22956e6",
+    "crates/bald-performance-policy/src/input.rs": "0efda4da86e41953b77cff5e7914686f3f5d43fe08ddc6c8cf2adda9a48d32d6"
+  },
+  "additional_controls": [
+    "aa-clang-reuse.no-fork.json",
+    "aa-clang-reuse.fork.json"
+  ],
+  "x86_proofs": [
+    "v2-epyc-loaded.json",
+    "v2-ryzen-loaded.json"
+  ],
+  "source_integrity_after_integration": "All four pending source files still match the measured native hashes; unrelated concurrent changes are preserved.",
+  "adopted": false,
+  "rejection": "Final independently fixed 256-pair Clang reuse/fork safety bound failed (one-sided 99% lower 0.9869147581398713 < 0.99). Experimental source restored; previous production improvements retained."
 }
