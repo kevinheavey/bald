@@ -1,0 +1,440 @@
+{
+  "baseline": "a63a3be18f40bb77f9550e05bd0467e5cb1e4cde",
+  "initial_baseline": "c6913e6a6e9b2b9b30fa42b2f11adeaab28d6cc6",
+  "measured_source": "08c12e4cffdef73fa6b637929a7826030deba981",
+  "source_commits": [
+    "d67153e88",
+    "2706de42b",
+    "74bc03ade",
+    "91dcbc430",
+    "769e52065",
+    "08c12e4cf"
+  ],
+  "changes": [
+    "Apply SUBALIGN to nonempty rebuilt metadata inputs, preserving empty-input behavior.",
+    "Do not walk absorbed rebuilt-input sections separately in partial links; retain own-name hosts.",
+    "Count late-created generated notes as real allocated inputs in INFO and COPY location counters.",
+    "Distinguish implicit synthetic alignment padding from explicit script storage when allocating attributes.",
+    "Prepare metadata host flags and types before orphan ordering.",
+    "Use actual rebuilt-input note types when anchoring note orphans on hosts containing script data.",
+    "Use actual section flags for data-only orphan-placement statements, including INFO and NOLOAD.",
+    "Replay provisional attribute alignment at known literal section addresses.",
+    "Keep potentially allocated counter-bearing script descriptions in order while symbolic addresses converge.",
+    "Parse symbolic output addresses followed by parenthesized section kinds without treating the kind as a function call.",
+    "Retain compatible input/header alignment at explicit VMAs, including partial links with SUBALIGN."
+  ],
+  "performance_changes": [
+    "Skip note-type preparation without a linker script.",
+    "Avoid replay and address/description lookups for pure attribute bodies without script storage.",
+    "Use one lazy orphan iterator and skip orphan setup when no allocated orphan exists.",
+    "Inline small alignment and manual-placement predicates across crate boundaries.",
+    "Skip potential-allocation body scans for sections already allocated.",
+    "Replace repeated script-section searches with one reusable command-index table.",
+    "Look up addressed synthetic/orphan inputs only for partial links with SUBALIGN.",
+    "Reuse command indexes in orphan statement lookups, removing another repeated output-section search."
+  ],
+  "new_regression_tests": 5,
+  "baseline_failure_proofs": 5,
+  "new_script_case_count": 1728,
+  "regressions": {
+    "rebuilt_notes_honor_subalignment": 576,
+    "rebuilt_attributes_distinguish_subalignment_from_script_storage": 288,
+    "generated_note_hosts_anchor_note_orphans_before_header_typing": 192,
+    "attribute_alignment_at_symbolic_addresses_preserves_section_order": 288,
+    "explicit_script_addresses_keep_compatible_header_alignment": 384
+  },
+  "oracle_notes": [
+    "GNU own-name attribute sections can overwrite or truncate leading bytes and alignment padding. Those cases compare headers, symbols and following sections, and independently verify the complete rebuilt payload, padding, exact size, byte commands and NOLOAD zeros.",
+    "GNU partial NOLOAD build-id writing can overwrite the following tail or orphan note. Only those corrupted reference bytes are normalized; Bald independently must retain the known tail byte and complete orphan-note payload. Headers and symbols remain compared.",
+    "An attempted test using INFO as an expression function operand was removed because GNU ld rejects that reserved-keyword script syntax."
+  ],
+  "elf_tests": {
+    "passed": 760,
+    "targets": 36
+  },
+  "full_elf_measured_source": "08c12e4cf",
+  "final_alignment_fast_path_rechecks": {
+    "script_tests": {
+      "passed": 128,
+      "targets": 1
+    },
+    "partial_link_tests": {
+      "passed": 20,
+      "targets": 1
+    }
+  },
+  "release_script_tests": {
+    "passed": 128,
+    "targets": 1
+  },
+  "release_script_measured_source": "08c12e4cf",
+  "release_verification_note": "Cargo overrides CARGO_BIN_EXE_bald when launching integration tests, so the Cargo-based follow-up release-script logs exercised the debug CLI. The authoritative saved-release check directly launches the integration-test executable with the desired CLI path in its runtime environment. The matched baseline failure proofs also use this direct launch.",
+  "unit_tests": {
+    "passed": 50,
+    "targets": 10
+  },
+  "checks": [
+    "Workspace Clippy all targets warnings denied",
+    "Format",
+    "613 first-party crate size caps",
+    "Wildcard imports",
+    "Diff whitespace"
+  ],
+  "record_sizes_64_bit": {
+    "output_section": 88,
+    "script_section_plan": 72,
+    "core_binning_options": 32,
+    "partial_output_plan": 192
+  },
+  "temporary_record_change": "ReplayOut gains an eight-byte synthetic-padding counter; the persistent records listed above keep their sizes.",
+  "performance": {
+    "protocol": "Fixed 192 independent executable-copy blocks, 12 rounds, four workers pinned to CPUs 24-27, seven workloads, 0.5% slowdown budget, identical-binary equivalence controls. All completed campaigns and exploratory screens are retained.",
+    "initial_confirmation": {
+      "passes": false,
+      "blocks": 192,
+      "elapsed_seconds": 1030.456674176,
+      "family_tails": 21,
+      "rows": {
+        "generated_note_script": {
+          "AA/A": {
+            "change_percent": -0.01904505403794191,
+            "lower_percent": -0.24043327261311642,
+            "passes": true,
+            "upper_percent": 0.22129722430770382
+          },
+          "B/A": {
+            "change_percent": 0.29014417589152636,
+            "lower_percent": 0.060411288967054944,
+            "passes": false,
+            "upper_percent": 0.523241847215683
+          }
+        },
+        "mid9": {
+          "AA/A": {
+            "change_percent": 0.07797902112968295,
+            "lower_percent": -0.12326349211647658,
+            "passes": true,
+            "upper_percent": 0.2533084914502437
+          },
+          "B/A": {
+            "change_percent": 0.4896310126736013,
+            "lower_percent": 0.3352811622693075,
+            "passes": false,
+            "upper_percent": 0.7143615304276763
+          }
+        },
+        "nonallocated_512": {
+          "AA/A": {
+            "change_percent": -0.034634183021858424,
+            "lower_percent": -0.2363555546300078,
+            "passes": true,
+            "upper_percent": 0.19451243879429203
+          },
+          "B/A": {
+            "change_percent": -0.45963322084526187,
+            "lower_percent": -0.6242466659823531,
+            "passes": true,
+            "upper_percent": -0.15856315083070394
+          }
+        },
+        "partial_script_provides": {
+          "AA/A": {
+            "change_percent": 0.0024572171745636754,
+            "lower_percent": -0.1275232080256372,
+            "passes": true,
+            "upper_percent": 0.20270439746954416
+          },
+          "B/A": {
+            "change_percent": -0.3405625360980885,
+            "lower_percent": -0.553503145288059,
+            "passes": true,
+            "upper_percent": -0.15627337133207186
+          }
+        },
+        "partial_sections": {
+          "AA/A": {
+            "change_percent": -0.0334324484609258,
+            "lower_percent": -0.24941660636236263,
+            "passes": true,
+            "upper_percent": 0.11725125334367537
+          },
+          "B/A": {
+            "change_percent": 0.16892976641542118,
+            "lower_percent": -0.16627625797887013,
+            "passes": true,
+            "upper_percent": 0.42421757951642824
+          }
+        },
+        "riscv_attribute_script": {
+          "AA/A": {
+            "change_percent": 0.10447003322576845,
+            "lower_percent": -0.11651502791693025,
+            "passes": true,
+            "upper_percent": 0.33306677743811797
+          },
+          "B/A": {
+            "change_percent": 0.44941468245853894,
+            "lower_percent": 0.27047157359485485,
+            "passes": false,
+            "upper_percent": 0.6765404019972721
+          }
+        },
+        "unused_provides": {
+          "AA/A": {
+            "change_percent": 0.011150598035816278,
+            "lower_percent": -0.13048444662920877,
+            "passes": true,
+            "upper_percent": 0.2050769822286691
+          },
+          "B/A": {
+            "change_percent": -0.19485785029411642,
+            "lower_percent": -0.3826121073279287,
+            "passes": true,
+            "upper_percent": 0.023807278804621745
+          }
+        }
+      }
+    },
+    "initial_source": "8a8df14008dc665faf924bc0bf6950e61e2a9b79",
+    "integrated_alignment_confirmation": {
+      "passes": false,
+      "blocks": 192,
+      "elapsed_seconds": 1023.642803203,
+      "family_tails": 21,
+      "rows": {
+        "generated_note_script": {
+          "AA/A": {
+            "change_percent": 0.10222726006744315,
+            "lower_percent": -0.11437112562675544,
+            "passes": true,
+            "upper_percent": 0.3010478425525376
+          },
+          "B/A": {
+            "change_percent": 0.03088766669563386,
+            "lower_percent": -0.2400914517683539,
+            "passes": true,
+            "upper_percent": 0.2990496052832192
+          }
+        },
+        "mid9": {
+          "AA/A": {
+            "change_percent": 0.07834085807312881,
+            "lower_percent": -0.14553103714503024,
+            "passes": true,
+            "upper_percent": 0.26860548907499116
+          },
+          "B/A": {
+            "change_percent": 0.03641494886145045,
+            "lower_percent": -0.20908110267315871,
+            "passes": true,
+            "upper_percent": 0.226291423609859
+          }
+        },
+        "nonallocated_512": {
+          "AA/A": {
+            "change_percent": 0.037730792593197754,
+            "lower_percent": -0.1708448536929974,
+            "passes": true,
+            "upper_percent": 0.2583360741599705
+          },
+          "B/A": {
+            "change_percent": 1.0929396172423946,
+            "lower_percent": 0.8166280750567134,
+            "passes": false,
+            "upper_percent": 1.2365183277612823
+          }
+        },
+        "partial_script_provides": {
+          "AA/A": {
+            "change_percent": 0.013930110677552336,
+            "lower_percent": -0.13628885363765608,
+            "passes": true,
+            "upper_percent": 0.2033387864073255
+          },
+          "B/A": {
+            "change_percent": -0.12011164612211463,
+            "lower_percent": -0.292733674168999,
+            "passes": true,
+            "upper_percent": 0.07984857019571745
+          }
+        },
+        "partial_sections": {
+          "AA/A": {
+            "change_percent": 0.02243114044691443,
+            "lower_percent": -0.1370098718929902,
+            "passes": true,
+            "upper_percent": 0.2605564050390585
+          },
+          "B/A": {
+            "change_percent": 0.21242798867272894,
+            "lower_percent": 0.05109724030185614,
+            "passes": true,
+            "upper_percent": 0.42996392671315053
+          }
+        },
+        "riscv_attribute_script": {
+          "AA/A": {
+            "change_percent": 0.12370211174157139,
+            "lower_percent": -0.23648208819949668,
+            "passes": true,
+            "upper_percent": 0.3305887845481026
+          },
+          "B/A": {
+            "change_percent": -0.0022793734388621245,
+            "lower_percent": -0.2589353673411954,
+            "passes": true,
+            "upper_percent": 0.26961649084813466
+          }
+        },
+        "unused_provides": {
+          "AA/A": {
+            "change_percent": 0.05285707362740412,
+            "lower_percent": -0.19502577467512827,
+            "passes": true,
+            "upper_percent": 0.1848931263772169
+          },
+          "B/A": {
+            "change_percent": -0.17820689594580863,
+            "lower_percent": -0.31835526258141567,
+            "passes": true,
+            "upper_percent": -0.04939157717582798
+          }
+        }
+      }
+    },
+    "integrated_alignment_source": "769e52065a3414d0611156e9332abf3b23a5c1d9",
+    "orphan_index_followup_reason": "The integrated alignment confirmation passed six workloads and all controls, but the 512-section script measured 1.09% slower. Profiling found repeated orphan statement output-section searches; reuse the existing command index for those searches and measure changed source with a new fixed 192-block confirmation.",
+    "followup_reason": "The initial confirmation did not clear the budget for ordinary links, generated-note scripts or attribute scripts. Remove redundant metadata work and repeated ordering searches, retain the failed report, integrate upstream PE fixes, and build matched baseline/candidate binaries from the same checkout before a new fixed confirmation.",
+    "final_confirmation": {
+      "passes": true,
+      "blocks": 192,
+      "elapsed_seconds": 1016.149119721,
+      "family_tails": 21,
+      "rows": {
+        "generated_note_script": {
+          "AA/A": {
+            "change_percent": -0.12461610242465257,
+            "lower_percent": -0.30464634611161445,
+            "passes": true,
+            "upper_percent": 0.20009322133509588
+          },
+          "B/A": {
+            "change_percent": 0.019837409709678944,
+            "lower_percent": -0.264002074955505,
+            "passes": true,
+            "upper_percent": 0.2856150691765036
+          }
+        },
+        "mid9": {
+          "AA/A": {
+            "change_percent": 0.06246694890934694,
+            "lower_percent": -0.22214292785226464,
+            "passes": true,
+            "upper_percent": 0.2676675022778019
+          },
+          "B/A": {
+            "change_percent": 0.0181049858700074,
+            "lower_percent": -0.17655988513775034,
+            "passes": true,
+            "upper_percent": 0.18462246863364395
+          }
+        },
+        "nonallocated_512": {
+          "AA/A": {
+            "change_percent": -0.03633994173246606,
+            "lower_percent": -0.3024203315913243,
+            "passes": true,
+            "upper_percent": 0.18905013419292516
+          },
+          "B/A": {
+            "change_percent": -8.825098124830564,
+            "lower_percent": -8.950074045110357,
+            "passes": true,
+            "upper_percent": -8.648997447474539
+          }
+        },
+        "partial_script_provides": {
+          "AA/A": {
+            "change_percent": -0.010303220842600531,
+            "lower_percent": -0.16945672077637308,
+            "passes": true,
+            "upper_percent": 0.1844959771978516
+          },
+          "B/A": {
+            "change_percent": -0.35518719112537717,
+            "lower_percent": -0.536151476161062,
+            "passes": true,
+            "upper_percent": -0.13162372958860358
+          }
+        },
+        "partial_sections": {
+          "AA/A": {
+            "change_percent": -0.05041949123744987,
+            "lower_percent": -0.19326606878624641,
+            "passes": true,
+            "upper_percent": 0.15722187808033805
+          },
+          "B/A": {
+            "change_percent": 0.2205163001676446,
+            "lower_percent": -0.037997782753673714,
+            "passes": true,
+            "upper_percent": 0.4154367854236618
+          }
+        },
+        "riscv_attribute_script": {
+          "AA/A": {
+            "change_percent": 0.11114209924691545,
+            "lower_percent": -0.1536746970775993,
+            "passes": true,
+            "upper_percent": 0.3400908401847813
+          },
+          "B/A": {
+            "change_percent": -0.05754376886841794,
+            "lower_percent": -0.2829666637589212,
+            "passes": true,
+            "upper_percent": 0.2102002035772932
+          }
+        },
+        "unused_provides": {
+          "AA/A": {
+            "change_percent": -0.07900444334478801,
+            "lower_percent": -0.24108997746993266,
+            "passes": true,
+            "upper_percent": 0.0430054571191274
+          },
+          "B/A": {
+            "change_percent": -0.14749489361785034,
+            "lower_percent": -0.3238572277977525,
+            "passes": true,
+            "upper_percent": 0.05128486738998905
+          }
+        }
+      }
+    },
+    "screens": [
+      "fast-path",
+      "storage-fast",
+      "orphan-fast",
+      "inline",
+      "integrated",
+      "indexed",
+      "lazy",
+      "orphan-indexed"
+    ],
+    "screen_limit": "Eight-block screens are exploratory and make no acceptance claim. No unchanged-source confirmation was repeated.",
+    "baseline_provenance": "The initial saved baseline was the preceding root-built final binary, with the same first-party source as c6913e6a6. The final baseline was built at a63a3be18 in this checkout, using the normal release profile; candidate builds before and after that checkout matched byte for byte. Upstream changes between these baselines are PE fixes and evidence files.",
+    "limitation": "This checks the listed native, script and partial-link workloads. Exact zero slowdown is not established."
+  },
+  "reproduction": {
+    "runner": "target/release/bald-bench confirm PLAN REPORT --blocks 192",
+    "build": "cargo build --release --locked -p bald -p bald-bench",
+    "source": "Apply initial-source.patch to c6913e6a6 or final-source.patch to a63a3be18. Decompress archives with gzip -dc.",
+    "fixtures": "Decompress the assembly, object and script archives, then update corresponding cwd/argument paths in the archived plans. mid9 requires the reference benchmark objects whose hashes are recorded.",
+    "checks": "Native programs must return their expected exit status; partial/non-native/script outputs are checked using readelf -h. Cache is disabled, and four workers are used for both arms.",
+    "baseline_proofs": "Directly launch the integration-test executable for each named new regression with CARGO_BIN_EXE_bald pointed at the saved pre-fix baseline; do not use Cargo to launch the overridden CLI tests."
+  },
+  "evidence": {
+    "manifest": "archive-manifest.json",
+    "fingerprints": "binary-and-corpus-hashes.json"
+  }
+}
