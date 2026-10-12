@@ -1,0 +1,15 @@
+    Checking bald-memory-advice v0.1.0 (/home/user/bald-lo/crates/bald-memory-advice)
+    Checking bald-arena-counter v0.1.0 (/home/user/bald-lo/crates/bald-arena-counter)
+    Checking bald-output-stage v0.1.0 (/home/user/bald-lo/crates/bald-output-stage)
+    Checking bald-pool-topology v0.1.0 (/home/user/bald-lo/crates/bald-pool-topology)
+    Checking bald-process-lifetime v0.1.0 (/home/user/bald-lo/crates/bald-process-lifetime)
+    Checking bald-performance-policy v0.1.0 (/home/user/bald-lo/crates/bald-performance-policy)
+    Checking bald-env v0.1.0 (/home/user/bald-lo/crates/bald-env)
+    Checking bald-pool-policy v0.1.0 (/home/user/bald-lo/crates/bald-pool-policy)
+    Checking rayon-core v1.13.0 (/home/user/bald-lo/third-party/rayon-core)
+    Checking bald-input-name v0.1.0 (/home/user/bald-lo/crates/bald-input-name)
+    Checking rayon v1.12.0
+    Checking bald-arena-core v0.1.0 (/home/user/bald-lo/crates/bald-arena-core)
+    Checking bald-input-storage v0.1.0 (/home/user/bald-lo/crates/bald-input-storage)
+    Checking bald-pool v0.1.0 (/home/user/bald-lo/crates/bald-pool)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2.55s

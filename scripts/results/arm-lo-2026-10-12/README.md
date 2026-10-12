@@ -42,3 +42,47 @@ with 512–16,383 command inputs on hosts with at least 32 physical cores to 16
 workers. Other routes and explicit user settings remain authoritative.
 This diagnosis does not yet establish that the production candidate wins
 against either incumbent Bald or Mold, or passes broader regression checks.
+
+## Broad ARM census narrowing: rejected
+
+`broad-policy.patch` changes the automatic fully priced 1–2 GiB route from
+32 to 16 workers for 512–16,383 inputs. The native tests and Clippy pass,
+but its complete 24-pair screen regresses reuse/no-fork. Candidate/control:
+
+| Case | Ratio [95% interval] |
+|---|---:|
+| Fresh, no fork | 0.952051 [0.938516, 0.965781] |
+| Fresh, fork | 0.874725 [0.855209, 0.894687] |
+| Reuse, no fork | 1.071764 [1.058940, 1.084744] |
+| Reuse, fork | 0.991888 [0.975036, 1.009032] |
+
+All 192 timed samples and equal initial whole-output hashes remain in
+`policy-lo.json`. The broad variant is not adopted.
+
+## Fresh-only census route: independent qualification running
+
+`fresh-policy.patch` retains the original chooser, including explicit user
+settings, then narrows only its eligible 32-worker Linux ARM decisions when
+the output path does not exist. Any existing output or metadata-check error
+retains the old decision. x86 and Apple ARM retain the old call path.
+The pure admission policy checks 1–2 GiB of fully priced inputs and a
+512–16,383 input fan-in; larger and differently shaped links retain their
+route. The Rust crate-size and wildcard guards pass, and native N1 and M4
+affected-crate tests and Clippy pass.
+
+A new 24-pair four-mode screen gives candidate/control:
+
+| Case | Ratio [95% interval] |
+|---|---:|
+| Fresh, no fork | 0.957981 [0.931992, 0.984695] |
+| Fresh, fork | 0.886581 [0.867599, 0.905979] |
+| Reuse, no fork | 0.996548 [0.967279, 1.026702] |
+| Reuse, fork | 1.003342 [0.983854, 1.023217] |
+
+All 192 samples and initial equal output hashes are retained in
+`fresh-lo.json`. Neither reused-output case establishes a regression. The
+independent three-arm qualification uses 24 fixed rounds per case, no interim
+stopping, the 1% practical margin and Holm adjustment across all comparisons.
+It includes LibreOffice release, TensorFlow release, and native ARM Firefox
+debug. It validates ELF/export identity, output stability and poisoned reuse,
+and runs identical-binary controls. Production qualification is pending.
