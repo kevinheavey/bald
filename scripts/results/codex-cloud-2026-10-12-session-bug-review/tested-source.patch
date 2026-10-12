@@ -1,0 +1,435 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 199f63efb..5c895837d 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -4707,6 +4707,8 @@ dependencies = [
+  "bald-output-unmap",
+  "bald-response",
+  "bald-run-wrapper",
++ "libc",
++ "tempfile",
+ ]
+ 
+ [[package]]
+diff --git a/crates/bald-native-process/Cargo.toml b/crates/bald-native-process/Cargo.toml
+index 2f757614b..67b2a360a 100644
+--- a/crates/bald-native-process/Cargo.toml
++++ b/crates/bald-native-process/Cargo.toml
+@@ -16,5 +16,9 @@ bald-response = { path = "../bald-response" }
+ bald-run-wrapper = { path = "../bald-run-wrapper" }
+ anyhow.workspace = true
+ 
++[target.'cfg(target_os = "linux")'.dependencies]
++libc.workspace = true
++tempfile.workspace = true
++
+ [lints]
+ workspace = true
+diff --git a/crates/bald-native-process/src/lib.rs b/crates/bald-native-process/src/lib.rs
+index c47812305..50d9e22b1 100644
+--- a/crates/bald-native-process/src/lib.rs
++++ b/crates/bald-native-process/src/lib.rs
+@@ -9,6 +9,7 @@ mod loader_host;
+ /// Configure the companion for a one-shot frontend linked with static glibc.
+ #[cfg(target_os = "linux")]
+ pub fn configure_static_loader_host() {
++    loader_host::enable();
+     bald_dynamic_library::library::set_process_loader_host(loader_host::exec);
+ }
+ 
+@@ -18,7 +19,23 @@ pub fn main(
+     link: impl Fn(&[&str], Invocation) -> Result<Completion, CliFailure>,
+     wasm: Option<WasmLink>,
+ ) {
+-    let completion = match run(link, wasm) {
++    main_inner(link, wasm, false);
++}
++
++/// Companion entry point accepting an anonymous expanded-argument handoff.
++pub fn main_dynamic(
++    link: impl Fn(&[&str], Invocation) -> Result<Completion, CliFailure>,
++    wasm: Option<WasmLink>,
++) {
++    main_inner(link, wasm, true);
++}
++
++fn main_inner(
++    link: impl Fn(&[&str], Invocation) -> Result<Completion, CliFailure>,
++    wasm: Option<WasmLink>,
++    replay: bool,
++) {
++    let completion = match run(link, wasm, replay) {
+         Ok(completion) => completion,
+         Err(failure) => {
+             failure.report();
+@@ -48,6 +65,7 @@ pub fn main(
+ fn run(
+     link: impl Fn(&[&str], Invocation) -> Result<Completion, CliFailure>,
+     wasm: Option<WasmLink>,
++    replay: bool,
+ ) -> Result<Completion, CliFailure> {
+     // Read while this process has one thread: see `umask`. Linux reads it
+     // from /proc, when first needed.
+@@ -66,7 +84,18 @@ fn run(
+     bald_bumpalloc::configure_one_shot_process();
+     // The expanded command line is both parsed and hashed (keying the
+     // null-link fast path).
+-    let arguments = bald_response::Arguments::load()?;
++    #[cfg_attr(not(target_os = "linux"), expect(unused_mut))]
++    let mut arguments = Some(bald_response::Arguments::load()?);
++    #[cfg(target_os = "linux")]
++    if replay {
++        arguments = Some(loader_host::replay(arguments.take().unwrap())?);
++    }
++    #[cfg(not(target_os = "linux"))]
++    let _ = replay;
++    #[cfg(target_os = "linux")]
++    let arguments = loader_host::retain(&mut arguments);
++    #[cfg(not(target_os = "linux"))]
++    let arguments = arguments.as_ref().unwrap();
+     let argv: Vec<&str> = arguments.iter().collect();
+     // mold's `bald -run COMMAND...`: does not return when it runs.
+     bald_run_wrapper::exec_if_requested(argv.first().copied())
+diff --git a/crates/bald-native-process/src/loader_host.rs b/crates/bald-native-process/src/loader_host.rs
+index f5d9b285d..e209b943b 100644
+--- a/crates/bald-native-process/src/loader_host.rs
++++ b/crates/bald-native-process/src/loader_host.rs
+@@ -1,6 +1,129 @@
+ //! Replace a static one-shot process when it first needs a shared plugin.
+ use anyhow::{Context, Result, ensure};
++use bald_response::Arguments;
++use std::io::{Read as _, Seek as _, Write as _};
++use std::os::fd::{AsRawFd as _, FromRawFd as _};
+ use std::os::unix::process::CommandExt;
++use std::sync::{
++    OnceLock,
++    atomic::{AtomicBool, Ordering},
++};
++
++static ENABLED: AtomicBool = AtomicBool::new(false);
++static ARGUMENTS: OnceLock<Arguments> = OnceLock::new();
++const REPLAY_OPTION: &str = "--bald-internal-expanded-arguments-fd=";
++const MAGIC: &[u8] = b"bald-expanded-arguments-v1\0";
++
++pub(crate) fn enable() {
++    ENABLED.store(true, Ordering::Relaxed);
++}
++
++// The static frontend is one-shot. Move its existing buffers into process-
++// lifetime storage without copying tokens; exec may need them from a worker.
++pub(crate) fn retain(arguments: &mut Option<Arguments>) -> &Arguments {
++    if ENABLED.load(Ordering::Relaxed) {
++        ARGUMENTS.get_or_init(|| arguments.take().unwrap())
++    } else {
++        arguments.as_ref().unwrap()
++    }
++}
++
++fn snapshot(arguments: &Arguments) -> Result<std::fs::File> {
++    // SAFETY: the name is terminated; a successful fd is immediately owned.
++    let fd = unsafe { libc::memfd_create(c"bald-expanded-arguments".as_ptr(), libc::MFD_CLOEXEC) };
++    let mut file = if fd >= 0 {
++        // SAFETY: memfd_create returned a new descriptor with no other owner.
++        unsafe { std::fs::File::from_raw_fd(fd) }
++    } else {
++        // Older kernels or seccomp policies may not provide memfd_create.
++        tempfile::tempfile().context("creating anonymous argument snapshot")?
++    };
++    if file.as_raw_fd() < 3 {
++        // SAFETY: duplicate the live file without filling a closed stdio slot.
++        let private = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_DUPFD_CLOEXEC, 3) };
++        ensure!(private >= 0, "creating private argument descriptor");
++        // SAFETY: successful F_DUPFD_CLOEXEC returns an independently owned fd.
++        file = unsafe { std::fs::File::from_raw_fd(private) };
++    }
++    {
++        let mut writer = std::io::BufWriter::new(&mut file);
++        writer.write_all(MAGIC)?;
++        for argument in arguments.iter() {
++            ensure!(!argument.contains('\0'), "NUL in expanded argument");
++            writer.write_all(argument.as_bytes())?;
++            writer.write_all(&[0])?;
++        }
++        writer.flush()?;
++    }
++    file.rewind()?;
++    Ok(file)
++}
++
++#[cfg(test)]
++mod tests {
++    use std::os::fd::IntoRawFd as _;
++
++    #[test]
++    fn snapshot_replays_large_tokens_without_expanding_response_files_again() {
++        let response = tempfile::NamedTempFile::new().unwrap();
++        std::fs::write(response.path(), "must-not-expand").unwrap();
++        let tokens = [
++            "".to_owned(),
++            format!("@{}", response.path().display()),
++            "literal 'quotes' \\\" and spaces".to_owned(),
++            "x".repeat(3 << 20),
++            "".to_owned(),
++        ];
++        let data: Vec<u8> = tokens.iter().flat_map(|s| s.bytes().chain([0])).collect();
++        let arguments =
++            bald_response::Arguments::from_expanded(Some("LiNk.ExE".into()), data).unwrap();
++        let file = super::snapshot(&arguments).unwrap();
++        let fd = file.into_raw_fd();
++        let command = format!("{}{fd}\0", super::REPLAY_OPTION).into_bytes();
++        let restored = super::replay(
++            bald_response::Arguments::from_expanded(Some("LiNk.ExE".into()), command).unwrap(),
++        )
++        .unwrap();
++        assert_eq!(restored.iter().collect::<Vec<_>>(), tokens);
++        assert_eq!(restored.program(), Some(std::ffi::OsStr::new("LiNk.ExE")));
++        // SAFETY: F_GETFD only checks whether the transferred fd is still open.
++        assert_eq!(unsafe { libc::fcntl(fd, libc::F_GETFD) }, -1);
++    }
++}
++
++pub(crate) fn replay(arguments: Arguments) -> bald_error::Result<Arguments> {
++    let fd = {
++        let mut tokens = arguments.iter();
++        let fd = tokens
++            .next()
++            .and_then(|arg| arg.strip_prefix(REPLAY_OPTION));
++        if tokens.next().is_some() { None } else { fd }
++    };
++    let Some(fd) = fd else {
++        return Ok(arguments);
++    };
++    let restore = || -> Result<Arguments> {
++        let fd: i32 = fd.parse().context("invalid expanded-argument descriptor")?;
++        ensure!(fd >= 3, "expanded arguments require a private descriptor");
++        // SAFETY: fcntl checks this inherited fd before transferring ownership.
++        ensure!(
++            unsafe { libc::fcntl(fd, libc::F_GETFD) } >= 0,
++            "closed expanded-argument descriptor"
++        );
++        let mut file = unsafe { std::fs::File::from_raw_fd(fd) };
++        let mut magic = vec![0; MAGIC.len()];
++        file.read_exact(&mut magic)?;
++        ensure!(magic == MAGIC, "invalid expanded-argument snapshot");
++        let mut data = Vec::new();
++        file.read_to_end(&mut data)?;
++        Ok(Arguments::from_expanded(
++            arguments.program().map(ToOwned::to_owned),
++            data,
++        )?)
++    };
++    use bald_error::ResultExt as _;
++    restore().with_kind(bald_error::ErrorKind::InvalidInvocation)
++}
+ 
+ pub(crate) fn exec() -> Result<()> {
+     let current = std::env::current_exe().context("locating static linker executable")?;
+@@ -9,13 +132,23 @@ pub(crate) fn exec() -> Result<()> {
+         host != current,
+         "dynamic loader companion must not be statically linked"
+     );
+-    let mut arguments = std::env::args_os();
+-    let program = arguments.next();
++    let arguments = ARGUMENTS
++        .get()
++        .context("retaining original linker arguments")?;
++    let snapshot = snapshot(arguments)?;
+     let mut command = std::process::Command::new(&host);
+-    command.args(arguments);
+-    if let Some(program) = program {
++    command.arg(format!("{REPLAY_OPTION}{}", snapshot.as_raw_fd()));
++    if let Some(program) = arguments.program() {
+         command.arg0(program);
+     }
++    // Only this snapshot survives exec, and the companion closes it before
++    // linking or forking. Large response files do not consume exec's ARG_MAX.
++    // SAFETY: this file remains owned until exec succeeds or returns an error.
++    ensure!(
++        unsafe { libc::fcntl(snapshot.as_raw_fd(), libc::F_SETFD, 0) } >= 0,
++        "preparing expanded arguments for exec: {}",
++        std::io::Error::last_os_error()
++    );
+     // exec preserves the process group, inherited stdio and parent-death signal.
+     // It also keeps the original PID when invoked from a Linux worker thread.
+     // The fork completion pipe is close-on-exec: its parent falls back to
+diff --git a/crates/bald-response/src/lib.rs b/crates/bald-response/src/lib.rs
+index bd403573b..e510680be 100644
+--- a/crates/bald-response/src/lib.rs
++++ b/crates/bald-response/src/lib.rs
+@@ -80,6 +80,27 @@ pub struct Arguments {
+ }
+ 
+ impl Arguments {
++    /// Restore a process handoff's expanded tokens without reading response files.
++    pub fn from_expanded(
++        program: Option<std::ffi::OsString>,
++        data: Vec<u8>,
++    ) -> bald_error::Result<Self> {
++        (|| {
++            if !data.is_empty() && data.last() != Some(&0) {
++                bail!("truncated expanded argument stream");
++            }
++            let text = String::from_utf8(data)?;
++            let expanded = nul_separated_spans(0, text.as_bytes());
++            Ok(Self {
++                program: program.map(Program::Environment),
++                buffers: vec![text],
++                expanded,
++                ..Self::default()
++            })
++        })()
++        .with_kind(ErrorKind::InvalidInvocation)
++    }
++
+     /// Read the process command line and recursively expand GNU `@file`
+     /// arguments. All I/O and syntax failures are returned to the caller.
+     pub fn load() -> bald_error::Result<Self> {
+@@ -416,7 +437,6 @@ fn decode_response(bytes: Vec<u8>) -> Result<String> {
+     }
+ }
+ 
+-#[cfg(target_os = "linux")]
+ fn nul_separated_spans(buffer: usize, bytes: &[u8]) -> Vec<Span> {
+     // A compiler-driver invocation nearly always crosses Vec's first
+     // four-element growth boundary (argv[0], inputs/response, and `-o out`).
+@@ -446,6 +466,13 @@ fn response_whitespace(byte: u8) -> bool {
+ 
+ #[cfg(test)]
+ mod tests {
++    #[test]
++    fn expanded_handoff_rejects_truncation_and_invalid_utf8() {
++        assert!(super::Arguments::from_expanded(None, b"unterminated".to_vec()).is_err());
++        assert!(super::Arguments::from_expanded(None, vec![0xff, 0]).is_err());
++        let empty = super::Arguments::from_expanded(None, Vec::new()).unwrap();
++        assert_eq!(empty.iter().count(), 0);
++    }
+     use super::*;
+ 
+     fn response_file(contents: &str) -> std::path::PathBuf {
+diff --git a/crates/bald/src/dynamic.rs b/crates/bald/src/dynamic.rs
+index c16a81d31..a7051f3c7 100644
+--- a/crates/bald/src/dynamic.rs
++++ b/crates/bald/src/dynamic.rs
+@@ -3,5 +3,5 @@
+ static GLOBAL: bald_bumpalloc::Bump = bald_bumpalloc::Bump;
+ 
+ fn main() {
+-    bald_native_process::main(bald::link, Some(bald_wasm::run_one_shot));
++    bald_native_process::main_dynamic(bald::link, Some(bald_wasm::run_one_shot));
+ }
+diff --git a/scripts/check-linux-release-runtime.py b/scripts/check-linux-release-runtime.py
+index 6d55a40a8..231b969c9 100644
+--- a/scripts/check-linux-release-runtime.py
++++ b/scripts/check-linux-release-runtime.py
+@@ -5,9 +5,11 @@ import argparse
+ import os
+ from pathlib import Path
+ import shutil
++import shlex
+ import struct
+ import subprocess
+ import tempfile
++import threading
+ 
+ parser = argparse.ArgumentParser(description=__doc__)
+ parser.add_argument("--binary", type=Path, default=Path("target/release/bald"))
+@@ -45,6 +47,26 @@ with tempfile.TemporaryDirectory(prefix="bald-release-runtime-") as temporary:
+         output = directory / "gcc-lto"
+         run([binary, *flags, "--threads=1", "-e", "_start", obj, "-o", output])
+         run([output], expected=42)
++        # A handoff must not reopen a response stream that was already consumed.
++        command = [*flags, "--threads=1", "-e", "_start", str(obj), "-o", str(output)]
++        response = shlex.join(command)
++        result = subprocess.run([binary, "@/dev/stdin"], input=response, text=True,
++                                capture_output=True, env=environment, timeout=60)
++        assert result.returncode == 0, result.stderr
++        run([output], expected=42)
++        fifo = directory / "arguments.fifo"
++        os.mkfifo(fifo)
++        def write_once():
++            with fifo.open("w") as stream:
++                stream.write(response)
++        writer = threading.Thread(target=write_once, daemon=True)
++        writer.start()
++        run([binary, "@" + str(fifo)])
++        writer.join(timeout=5)
++        assert not writer.is_alive(), "response FIFO writer did not finish"
++        fifo.unlink()
++        run([output], expected=42)
++        print("Passed stdin/FIFO response handoff fork=" + str(not flags), flush=True)
+         output = directory / "llvm-gold"
+         run([binary, *flags, "--threads=1", "--plugin", gold, "-e", "_start", llvm_obj, "-o", output])
+         run([output], expected=42)
+@@ -72,6 +94,72 @@ with tempfile.TemporaryDirectory(prefix="bald-release-runtime-") as temporary:
+                     code = data[offset:offset + 6]
+             assert code == b"\xb8\x2a\0\0\0\xc3", code
+             print("Passed LLVM", mode, "fork=" + str(not flags), flush=True)
++    # Expanded response files may exceed exec's ARG_MAX, including its per-token
++    # limit; the replay carries bytes in a descriptor rather than OS argv.
++    response = "--threads=1 " * 200000 + shlex.join(
++        ["--no-fork", "-e", "_start", str(obj), "-o", str(directory / "large-response")])
++    result = subprocess.run([binary, "@/dev/stdin"], input=response, text=True,
++                            capture_output=True, env=environment, timeout=60)
++    assert result.returncode == 0, result.stderr
++    run([directory / "large-response"], expected=42)
++    # Exercise anonymous-file fallback when memfd_create is unavailable.
++    filter_source = directory / "deny-memfd.c"
++    filter_source.write_text('''#include <errno.h>
++#include <stddef.h>
++#include <linux/filter.h>
++#include <linux/seccomp.h>
++#include <sys/prctl.h>
++#include <sys/syscall.h>
++#include <unistd.h>
++int main(int argc, char **argv) {
++    struct sock_filter rules[] = {
++        BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, nr)),
++        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_memfd_create, 0, 1),
++        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | ENOSYS),
++        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
++    };
++    struct sock_fprog program = { sizeof(rules) / sizeof(rules[0]), rules };
++    if (argc < 2 || prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0)
++        || prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &program)) return 125;
++    execv(argv[1], argv + 1);
++    return 126;
++}
++''')
++    filter_binary = directory / "deny-memfd"
++    run(["gcc", filter_source, "-o", filter_binary])
++    response = shlex.join(["--no-fork", "--threads=1", "-e", "_start", str(obj),
++                          "-o", str(directory / "fallback-response")])
++    result = subprocess.run([filter_binary, binary, "@/dev/stdin"], input=response,
++                            text=True, capture_output=True, env=environment, timeout=60)
++    assert result.returncode == 0, result.stderr
++    run([directory / "fallback-response"], expected=42)
++    result = subprocess.run([binary, "--no-fork", "--threads=1", "-e", "_start", obj,
++                             "-o", directory / "closed-stdin"], preexec_fn=lambda: os.close(0),
++                            capture_output=True, text=True, env=environment, timeout=60)
++    assert result.returncode == 0, result.stderr
++    run([directory / "closed-stdin"], expected=42)
++    # Preserve lld-link's original argv[0] through a streamed LLVM handoff.
++    response = shlex.join(["--no-fork", "--threads=1", "-dll", "-nodefaultlib", "-noentry",
++                          "--lto-library", str(args.llvm_library), str(bitcode), "/export:answer",
++                          "-out:" + str(directory / "alias.dll")])
++    result = subprocess.run(["/tools/LlD-LiNk.ExE", "@/dev/stdin"], executable=binary,
++                            input=response, text=True, capture_output=True,
++                            env=environment, timeout=60)
++    assert result.returncode == 0, result.stderr
++    assert b"\xb8\x2a\0\0\0\xc3" in (directory / "alias.dll").read_bytes()
++    wasm_source = directory / "answer.c"
++    wasm_source.write_text("int answer(void) { return 42; }\n")
++    wasm_bitcode = directory / "answer-wasm.o"
++    run(["clang", "--target=wasm32", "-flto", "-O2", "-c", wasm_source, "-o", wasm_bitcode])
++    response = shlex.join(["--threads=1", "--no-entry", "--export=answer",
++                          "--lto-library", str(args.llvm_library), str(wasm_bitcode),
++                          "-o", str(directory / "alias.wasm")])
++    result = subprocess.run(["/tools/wasm-ld", "@/dev/stdin"], executable=binary,
++                            input=response, text=True, capture_output=True,
++                            env=environment, timeout=60)
++    assert result.returncode == 0, result.stderr
++    assert (directory / "alias.wasm").read_bytes().startswith(b"\0asm\x01\0\0\0")
++    print("Passed large response and original-program streamed handoffs", flush=True)
+     # A partial installation must give an error rather than attempt unsafe dlopen.
+     isolated = directory / "isolated"
+     isolated.mkdir()
