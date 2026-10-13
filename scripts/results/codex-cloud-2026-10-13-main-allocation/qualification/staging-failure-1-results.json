@@ -1,0 +1,70 @@
+{
+  "status": "failed",
+  "plan": {
+    "baseline": "76e239391",
+    "candidate": "3c4117f78",
+    "cases": [
+      "archive-100-percent",
+      "custom-sections-12288"
+    ],
+    "replicas": 48,
+    "blocks": 4,
+    "rounds": 24,
+    "arms": [
+      "before",
+      "after",
+      "control"
+    ],
+    "cpu_limit": 2,
+    "threads": [
+      1
+    ],
+    "planned_links": 27648,
+    "family_contrasts": 4,
+    "method": "Independent ordinary copies; balanced preparation/execution/case order; clustered by all 48 preparations. Two source and two same-source control comparisons. Frozen lossless compressed archives expand to independent ordinary tmpfs primary files; buddy file per source hardlinked identically for all arms. All decompression/hash/preparation included in campaign quota guard and excluded from link clock.",
+    "bias": "Worst same-source interval bound across both cases corrects source bounds. Source gain iff corrected lower >1.01; source loss iff corrected upper <.99. Inconclusive is not equivalence. No valid statistical retry.",
+    "retention": "Qualification gain with no qualified loss; broader corpus reports all 32 cells, including inconclusive results. No claim of noninferiority from absence of qualified loss.",
+    "guards": "No active compilers, quiet host, verified fresh process/output, BALD_CACHE=0, every block and whole cohort zero quota delta including preparation; corrected Python clock stops before exit-event cleanup and reaping for all arms; no pooling with old-clock cohorts.",
+    "mechanism": "Same-layout dropless result-buffer reuse; no-script live per-file name lower-bound reservation; no packing-order or compact-header change.",
+    "stage": "qualification"
+  },
+  "script_sha256": "d6974e7bb5ee3108aad3cc952242cb05a2482575539ff20f2fdc0457a3adde99",
+  "affinity": [
+    0,
+    1
+  ],
+  "disk": {
+    "free_bytes": 22222315520,
+    "total_bytes": 33770192896
+  },
+  "preparations": [
+    {
+      "replica": 0,
+      "arm": "control",
+      "path": "/tmp/bald-main-allocation-artifacts-20261013-qualification/replica-00/control/bald",
+      "source": "/workspace/bench-cloud/allocation-main-2026-10-13/frozen/before/bald.gz",
+      "sha256": "aac337ac64ea58e4fa14f66ff13465519ef6f3099d47e93085026dfd7df51a01",
+      "inode": 1532166,
+      "order": [
+        "control",
+        "after",
+        "before"
+      ],
+      "method": "ordinary independent file, lossless verified expansion before timing"
+    }
+  ],
+  "samples": [],
+  "blocks": [],
+  "campaign_start": {
+    "usage_usec": 107319643385,
+    "user_usec": 85678540492,
+    "system_usec": 21641102892,
+    "nice_usec": 0,
+    "nr_periods": 834068,
+    "nr_throttled": 66810,
+    "throttled_usec": 2415951816,
+    "nr_bursts": 0,
+    "burst_usec": 0
+  },
+  "error": "OSError(28, 'No space left on device')"
+}
