@@ -1,0 +1,55 @@
+{
+  "status": "passed",
+  "rows": [
+    {
+      "arm": "section-validation",
+      "fat": {
+        "args": [
+          "/workspace/bald/target/release/bald",
+          "-plugin",
+          "/tmp/bald-main-allocation-lto-20261013/decline.so",
+          "-static",
+          "-e",
+          "_start",
+          "/tmp/bald-main-allocation-lto-20261013/start.o",
+          "/tmp/bald-main-allocation-lto-20261013/fat.a",
+          "-o",
+          "/tmp/bald-main-allocation-lto-20261013/section-validation-fat"
+        ],
+        "returncode": 0,
+        "stdout": "",
+        "stderr": ""
+      },
+      "execution": {
+        "args": [
+          "/tmp/bald-main-allocation-lto-20261013/section-validation-fat"
+        ],
+        "returncode": 42,
+        "stdout": "",
+        "stderr": ""
+      },
+      "slim": {
+        "args": [
+          "/workspace/bald/target/release/bald",
+          "-plugin",
+          "/tmp/bald-main-allocation-lto-20261013/decline.so",
+          "-static",
+          "-e",
+          "_start",
+          "-u",
+          "answer",
+          "-u",
+          "__gnu_lto_slim",
+          "/tmp/bald-main-allocation-lto-20261013/minimal.o",
+          "/tmp/bald-main-allocation-lto-20261013/slim.a",
+          "-o",
+          "/tmp/bald-main-allocation-lto-20261013/section-validation-slim"
+        ],
+        "returncode": 1,
+        "stdout": "",
+        "stderr": "bald: error[malformed-input]: failed to parse /tmp/bald-main-allocation-lto-20261013/slim.a(slim.o): /tmp/bald-main-allocation-lto-20261013/slim.a(slim.o): GCC LTO object with no machine code (slim LTO). bald does not run LTO; recompile with -ffat-lto-objects, or without -flto\n"
+      }
+    }
+  ],
+  "summary": "Declined fat LTO links and runs; selected slim LTO rejected with parse pipeline enabled"
+}

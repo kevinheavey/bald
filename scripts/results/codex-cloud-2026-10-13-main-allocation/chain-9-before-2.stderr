@@ -1,0 +1,11 @@
+==1420365== Callgrind, a call-graph generating cache profiler
+==1420365== Copyright (C) 2002-2017, and GNU GPL'd, by Josef Weidendorfer et al.
+==1420365== Using Valgrind-3.24.0 and LibVEX; rerun with -h for copyright info
+==1420365== Command: /tmp/bald-main-allocation-diagnostic/before/bald --no-fork --threads=1 -e _start /workspace/reference/bench/mid9/s0.o /workspace/reference/bench/mid9/s1.o /workspace/reference/bench/mid9/s2.o /workspace/reference/bench/mid9/s3.o /workspace/reference/bench/mid9/s4.o /workspace/reference/bench/mid9/s5.o /workspace/reference/bench/mid9/s6.o /workspace/reference/bench/mid9/s7.o /workspace/reference/bench/mid9/main.o -o /workspace/bench-cloud/outputs/chain-9-before-2
+==1420365== 
+==1420365== For interactive control, run 'callgrind_control -h'.
+==1420365== 
+==1420365== Events    : Ir
+==1420365== Collected : 987243
+==1420365== 
+==1420365== I   refs:      987,243

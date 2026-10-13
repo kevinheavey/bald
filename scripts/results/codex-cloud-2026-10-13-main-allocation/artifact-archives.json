@@ -1,0 +1,56 @@
+[
+  {
+    "arm": "before",
+    "path": "/workspace/bench-cloud/allocation-main-2026-10-13/frozen/before/bald.gz",
+    "sha256": "aac337ac64ea58e4fa14f66ff13465519ef6f3099d47e93085026dfd7df51a01",
+    "compressed_sha256": "8b45850e0665d8ac44e0f00976aac1a1eee6419c0081e6638643518b577a923a",
+    "bytes": 238581064,
+    "source": "/workspace/bald/target/release/bald",
+    "mode": 448
+  },
+  {
+    "arm": "before",
+    "path": "/workspace/bench-cloud/allocation-main-2026-10-13/frozen/before/bald-dynamic.gz",
+    "sha256": "73e9f60167f2a0fc5b757a0c91ec18e291b807c4711f0a58f2804d30b49e7c0e",
+    "compressed_sha256": "ce13845b4613ec32fd017624e84b7ad179e74b2312a9991f4f03582f08fa36fa",
+    "bytes": 237410728,
+    "source": "/workspace/bald/target/release/bald-dynamic",
+    "mode": 448
+  },
+  {
+    "arm": "after1",
+    "path": "/workspace/bench-cloud/allocation-main-2026-10-13/frozen/after1/bald.gz",
+    "sha256": "baf514a18522b294d6ebfb216fd551b174a15e0c52def658d6928b779a1ea786",
+    "compressed_sha256": "8d94f7d95c31075dfdcfe666477c46e58d6e5841a0ec506666e96b2a8dfd3ef8",
+    "bytes": 238601600,
+    "source": "/workspace/bald/target/release/bald",
+    "mode": 448
+  },
+  {
+    "arm": "after1",
+    "path": "/workspace/bench-cloud/allocation-main-2026-10-13/frozen/after1/bald-dynamic.gz",
+    "sha256": "32a8a7da7a9c5a01a003ffc3a88d44882ef4066a319217239727a133c566a08c",
+    "compressed_sha256": "7fbc2bf844f4c745d9fff1cf00bb5010674200986efda4133d8281ff74e7852d",
+    "bytes": 237431320,
+    "source": "/workspace/bald/target/release/bald-dynamic",
+    "mode": 448
+  },
+  {
+    "arm": "archived-ordinal",
+    "path": "/workspace/bench-cloud/allocation-main-2026-10-13/frozen/archived-ordinal/bald.gz",
+    "sha256": "3480dd6b23f2129ac3b5a2953b5a3a27ffe51db27bcfd2f0bac674ed5879edb3",
+    "compressed_sha256": "28bfbb9c9f662124c253ec5bf4cf5020a9775e799b8d1a67b8539af152dd744b",
+    "bytes": 238572456,
+    "source": "/workspace/bench-cloud/ordinals-allocation-2026-10-13/frozen/after1/bald",
+    "mode": 448
+  },
+  {
+    "arm": "archived-ordinal",
+    "path": "/workspace/bench-cloud/allocation-main-2026-10-13/frozen/archived-ordinal/bald-dynamic.gz",
+    "sha256": "da6b54e3171b3ffa2c393e3f4e19f8666c8348e7e43f0473ced1bb2d1e785a8e",
+    "compressed_sha256": "5602e4b43c7ea42cac64417400970ce5eb054441c0dd86bbc631729213b78836",
+    "bytes": 237402136,
+    "source": "/workspace/bench-cloud/ordinals-allocation-2026-10-13/frozen/after1/bald-dynamic",
+    "mode": 448
+  }
+]
