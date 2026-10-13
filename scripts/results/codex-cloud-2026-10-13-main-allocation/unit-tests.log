@@ -1,0 +1,38 @@
+   Compiling bald-memory-advice v0.1.0 (/workspace/bald/crates/bald-memory-advice)
+   Compiling bald-performance-policy v0.1.0 (/workspace/bald/crates/bald-performance-policy)
+   Compiling bald-arena-core v0.1.0 (/workspace/bald/crates/bald-arena-core)
+   Compiling bald-input-storage v0.1.0 (/workspace/bald/crates/bald-input-storage)
+    Finished `test` profile [unoptimized] target(s) in 1.28s
+     Running unittests src/lib.rs (/tmp/bald-serial-tests/debug/deps/bald_input_storage-6b59cc55ddd4ecca)
+
+running 13 tests
+test tests::arena_box_runs_nested_destructors_when_link_storage_drops ... ok
+test tests::arena_rounding_rejects_unaddressable_slices - should panic ... ok
+test tests::arena_array_size_rejects_multiplication_overflow - should panic ... ok
+test tests::arena_accounting_is_opt_in_and_link_local ... ok
+test tests::compact_seed_owns_mapping_until_its_last_storage_handle_drops ... ok
+test tests::in_place_error_returns_the_first_error_and_drops_the_rest ... ok
+test tests::only_the_latest_allocation_grows_and_its_tail_is_zero ... ok
+test tests::parallel_error_keeps_index_order_and_drops_every_owned_value_once ... ok
+test tests::compact_seed_duplicate_claims_on_other_threads_cannot_alias ... ok
+test tests::same_layout_results_reuse_the_indexed_allocation ... ok
+test tests::zero_sized_arena_arrays_do_not_overflow ... ok
+test tests::compact_start_handler_seeds_all_workers_without_replacing_live_ranges ... ok
+test tests::compact_arena_seeds_distinct_worker_blocks ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running unittests src/lib.rs (/tmp/bald-serial-tests/debug/deps/bald_performance_policy-f121815047c7aa2e)
+
+running 8 tests
+test extraction::tests::extraction_routes_preserve_boundaries ... ok
+test fast_relink::tests::inspection_routes_preserve_crossovers ... ok
+test macho::tests::incremental_patches_stop_short_of_the_break_even_share ... ok
+test lto::tests::generated_object_crossover_is_stable ... ok
+test merge::tests::measured_boundaries_are_stable ... ok
+test pool::tests::only_the_measured_census_band_narrows ... ok
+test symbols::tests::symbol_table_crossovers_are_stable ... ok
+test unwind::tests::fragment_route_boundary ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
