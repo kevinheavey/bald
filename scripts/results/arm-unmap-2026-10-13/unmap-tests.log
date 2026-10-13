@@ -1,0 +1,20 @@
+   Compiling rayon-core v1.13.0 (/home/user/bald-arm-20261013/third-party/rayon-core)
+   Compiling bald-output-policy v0.1.0 (/home/user/bald-arm-20261013/crates/bald-output-policy)
+   Compiling memmap2 v0.9.11
+   Compiling rayon v1.12.0
+   Compiling bald-output-unmap v0.1.0 (/home/user/bald-arm-20261013/crates/bald-output-unmap)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.69s
+     Running unittests src/lib.rs (/home/user/bald-arm-current-seed-target/debug/deps/bald_output_unmap-1b0cb4be11c4e94e)
+
+running 2 tests
+test tests::written_bytes_survive_background_discard ... ok
+test tests::written_bytes_survive_chunked_discard ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.18s
+
+   Doc-tests bald_output_unmap
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

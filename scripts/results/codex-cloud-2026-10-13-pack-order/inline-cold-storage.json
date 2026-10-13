@@ -1,0 +1,16 @@
+[
+  {
+    "original": "/workspace/bench-cloud/ordinals-inline-2026-10-12/frozen/after1/bald",
+    "compressed": "/tmp/bald-frozen-cold-storage-20261013/inline-rejected/bald.gz",
+    "sha256": "59c31be42dcabefc5cac9de6ba0cd5a7605d6d5c753d55fde50dd72edce7f75d",
+    "mode": 33216,
+    "mtime_ns": 1791847468869650733
+  },
+  {
+    "original": "/workspace/bench-cloud/ordinals-inline-2026-10-12/frozen/after1/bald-dynamic",
+    "compressed": "/tmp/bald-frozen-cold-storage-20261013/inline-rejected/bald-dynamic.gz",
+    "sha256": "fcb034dc8e6cb4070d5fe3ae0c2de619a23671e589a7b7c37fc99ac82bfb3ef6",
+    "mode": 33216,
+    "mtime_ns": 1791847551070095469
+  }
+]

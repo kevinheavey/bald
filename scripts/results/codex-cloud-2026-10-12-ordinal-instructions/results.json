@@ -1,0 +1,136 @@
+{
+  "scope": "Instruction diagnosis, not latency qualification. Fixed 3 repetitions, two cases.",
+  "binary_sha256": {
+    "baseline": "aad15162e4ff3cb19b535fa5a0cd93f3c67599a17581fe2df8e206c99a031f3a",
+    "ordinal": "536d4eb0f0650e0968608b5d62ac46e475c5772306cb4cd053e47b2898b97c22",
+    "compact": "0ee393572924e51e8b6a4ddf4772bf1282edc5bc5a96110261c5377543e377a0"
+  },
+  "samples": [
+    {
+      "case": "archive-100-percent",
+      "arm": "baseline",
+      "repeat": 0,
+      "instructions": 20306290,
+      "verified": true
+    },
+    {
+      "case": "archive-100-percent",
+      "arm": "ordinal",
+      "repeat": 0,
+      "instructions": 20541806,
+      "verified": true
+    },
+    {
+      "case": "archive-100-percent",
+      "arm": "compact",
+      "repeat": 0,
+      "instructions": 20462735,
+      "verified": true
+    },
+    {
+      "case": "archive-100-percent",
+      "arm": "ordinal",
+      "repeat": 1,
+      "instructions": 20540697,
+      "verified": true
+    },
+    {
+      "case": "archive-100-percent",
+      "arm": "compact",
+      "repeat": 1,
+      "instructions": 20463305,
+      "verified": true
+    },
+    {
+      "case": "archive-100-percent",
+      "arm": "baseline",
+      "repeat": 1,
+      "instructions": 20306530,
+      "verified": true
+    },
+    {
+      "case": "archive-100-percent",
+      "arm": "compact",
+      "repeat": 2,
+      "instructions": 20462989,
+      "verified": true
+    },
+    {
+      "case": "archive-100-percent",
+      "arm": "baseline",
+      "repeat": 2,
+      "instructions": 20306648,
+      "verified": true
+    },
+    {
+      "case": "archive-100-percent",
+      "arm": "ordinal",
+      "repeat": 2,
+      "instructions": 20542382,
+      "verified": true
+    },
+    {
+      "case": "custom-sections-12288",
+      "arm": "baseline",
+      "repeat": 0,
+      "instructions": 50847204,
+      "verified": true
+    },
+    {
+      "case": "custom-sections-12288",
+      "arm": "ordinal",
+      "repeat": 0,
+      "instructions": 46069086,
+      "verified": true
+    },
+    {
+      "case": "custom-sections-12288",
+      "arm": "compact",
+      "repeat": 0,
+      "instructions": 46057908,
+      "verified": true
+    },
+    {
+      "case": "custom-sections-12288",
+      "arm": "ordinal",
+      "repeat": 1,
+      "instructions": 46069387,
+      "verified": true
+    },
+    {
+      "case": "custom-sections-12288",
+      "arm": "compact",
+      "repeat": 1,
+      "instructions": 46058092,
+      "verified": true
+    },
+    {
+      "case": "custom-sections-12288",
+      "arm": "baseline",
+      "repeat": 1,
+      "instructions": 50846702,
+      "verified": true
+    },
+    {
+      "case": "custom-sections-12288",
+      "arm": "compact",
+      "repeat": 2,
+      "instructions": 46057908,
+      "verified": true
+    },
+    {
+      "case": "custom-sections-12288",
+      "arm": "baseline",
+      "repeat": 2,
+      "instructions": 50847505,
+      "verified": true
+    },
+    {
+      "case": "custom-sections-12288",
+      "arm": "ordinal",
+      "repeat": 2,
+      "instructions": 46069086,
+      "verified": true
+    }
+  ]
+}

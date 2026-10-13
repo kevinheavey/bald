@@ -1,0 +1,5 @@
+{'case': 'archive-100-percent', 'numerator': 'before', 'denominator': 'after', 'ratio': (0.9928387326069728, 0.9794003068740217, 1.0064615479964438), 'bias_bound': 1.016475606522448, 'corrected_lower': 0.9635256375947202, 'corrected_upper': 1.0230436124412072, 'qualified_loss': False, 'qualified_gain': False}
+{'case': 'archive-100-percent', 'numerator': 'control', 'denominator': 'before', 'ratio': (0.9977830686865238, 0.9837914393451956, 1.011973689077983)}
+{'case': 'custom-sections-12288', 'numerator': 'before', 'denominator': 'after', 'ratio': (0.9880357295801403, 0.9790571417980765, 0.9970966568244465), 'bias_bound': 1.016475606522448, 'corrected_lower': 0.963188034730723, 'corrected_upper': 1.0135244290071346, 'qualified_loss': False, 'qualified_gain': False}
+{'case': 'custom-sections-12288', 'numerator': 'control', 'denominator': 'before', 'ratio': (0.9984154434327708, 0.9880094157020177, 1.0089310707396133)}
+retained False

@@ -1,0 +1,914 @@
+{
+  "clang-release-flat": [
+    {
+      "percent": 7.46,
+      "samples": 382,
+      "kernel": true,
+      "symbol": "_raw_spin_unlock_irqrestore"
+    },
+    {
+      "percent": 6.15,
+      "samples": 414,
+      "kernel": true,
+      "symbol": "_raw_spin_unlock_irq"
+    },
+    {
+      "percent": 5.01,
+      "samples": 514,
+      "kernel": true,
+      "symbol": "__pi_clear_page"
+    },
+    {
+      "percent": 3.89,
+      "samples": 175,
+      "kernel": true,
+      "symbol": "__flush_tlb_range"
+    },
+    {
+      "percent": 3.58,
+      "samples": 135,
+      "kernel": false,
+      "symbol": "_RNvCs7sf1sv1myfB_17bald_output_apply13apply_section.llvm.4254726661988395678"
+    },
+    {
+      "percent": 3.4,
+      "samples": 139,
+      "kernel": true,
+      "symbol": "queued_spin_lock_slowpath"
+    },
+    {
+      "percent": 2.91,
+      "samples": 107,
+      "kernel": false,
+      "symbol": "__memcpy_generic"
+    },
+    {
+      "percent": 2.61,
+      "samples": 181,
+      "kernel": false,
+      "symbol": "_RNvCs54aHVmvsfqQ_15bald_input_scan16scan_member_impl.llvm.15844361489820333010"
+    },
+    {
+      "percent": 1.93,
+      "samples": 66,
+      "kernel": false,
+      "symbol": "_RINvNvNtNtCsi3dQ1gKtmic_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB6_9enumerate17EnumerateProducerINtNtNtB8_5slice6chunks17ChunksMutProducerNtCs6K7mQDFYTD_12bald_elf_abi3SymEEINtNtB6_3map11MapConsumerIB34_INtNtB6_10while_some17WhileSomeConsumerNtNtB6_6extend15ListVecConsumerENCINvNvXs2_NtB8_6resultINtNtCslpfLnFkgLmC_4core6result6ResultppEINtB6_20FromParallelIteratorIB54_ppEE13from_par_iter2okINtNtCscoGKTY0KSTf_5alloc3vec3VecTNtCslPYd924TXPh_16bald_input_types13InputSymbolIdNtB7b_15DynamicSymbolIdEENtCsb0FgV0PYtuE_6anyhow5ErrorE0ENCNvCsiqoWh0kTEG4_23bald_output_dyn_symbols13write_symbolssa_0EEB8V_"
+    },
+    {
+      "percent": 1.89,
+      "samples": 75,
+      "kernel": false,
+      "symbol": "_RNvNtCs5yTC5OkFBR0_17bald_output_patch10digest_arm16digest_chunk_aes.llvm.12514859982341641864"
+    },
+    {
+      "percent": 1.86,
+      "samples": 63,
+      "kernel": false,
+      "symbol": "_RNCNvCsiqhyVMzNXGp_25bald_layout_assign_locals18build_file_symbolss_0B3_"
+    },
+    {
+      "percent": 1.68,
+      "samples": 41,
+      "kernel": false,
+      "symbol": "_RINvCsDnafsUlIE4_20bald_reloc_scan_loop13scan_sectionsNtCsbKqwd8YqnKG_22bald_reloc_scan_x86_643X86EBS_"
+    },
+    {
+      "percent": 1.52,
+      "samples": 52,
+      "kernel": false,
+      "symbol": "_RNvXs_NtNtNtCslpfLnFkgLmC_4core3ops8function5implsRNCNvCs9hKUuHfpWU8_19bald_resolve_shards11resolve_mids0_0INtB6_5FnMutTjEE8call_mutBR_"
+    },
+    {
+      "percent": 1.5,
+      "samples": 47,
+      "kernel": false,
+      "symbol": "_RINvNvNtNtCsi3dQ1gKtmic_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB6_3len14MaxLenProducerINtNtB8_5slice12IterProducerNtNvCs7cu0RwAT2on_16bald_output_tail10write_tail10SymtabUnitEEINtNtB6_3map11MapConsumerINtNtB6_10try_reduce17TryReduceConsumerINvNvNtB6_16ParallelIterator12try_for_each2okINtNtCslpfLnFkgLmC_4core6result6ResultuNtCs6K7mQDFYTD_12bald_elf_abi15Elf32RangeErrorEENvYuNtNtB4X_7default7Default7defaultENCB29_s1_0EEB2b_"
+    },
+    {
+      "percent": 1.28,
+      "samples": 58,
+      "kernel": true,
+      "symbol": "zap_pte_range"
+    },
+    {
+      "percent": 1.16,
+      "samples": 57,
+      "kernel": true,
+      "symbol": "_raw_spin_lock"
+    },
+    {
+      "percent": 1.11,
+      "samples": 36,
+      "kernel": false,
+      "symbol": "_RNvXs_NtNtNtCslpfLnFkgLmC_4core3ops8function5implsRNCINvCskmvZVtQXFBW_27bald_layout_bin_merge_dedup11dedup_fragsKj20_Kj21_Es4_0INtB6_5FnMutTjEE8call_mutBS_"
+    },
+    {
+      "percent": 0.98,
+      "samples": 122,
+      "kernel": true,
+      "symbol": "arch_local_irq_enable"
+    },
+    {
+      "percent": 0.92,
+      "samples": 36,
+      "kernel": false,
+      "symbol": "_RINvNvNtNtCsi3dQ1gKtmic_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB6_9enumerate17EnumerateProducerINtNtB8_5slice12IterProducerRNtCslPYd924TXPh_16bald_input_types10ObjectFileEEINtNtB6_3map11MapConsumerINtNtNtB6_7collect8consumer15CollectConsumerINtNtCslpfLnFkgLmC_4core6result6ResultNtNtCs5WejgK0Rmp8_15bald_output_dyn6relocs15FileRelocationsNtCsb0FgV0PYtuE_6anyhow5ErrorEENCNvB4O_18write_pie_relative0EEB4Q_"
+    },
+    {
+      "percent": 0.89,
+      "samples": 61,
+      "kernel": true,
+      "symbol": "xas_start"
+    },
+    {
+      "percent": 0.87,
+      "samples": 18,
+      "kernel": false,
+      "symbol": "_RINvNvNtNtCsi3dQ1gKtmic_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB6_9enumerate17EnumerateProducerINtNtNtB8_5slice6chunks17ChunksMutProducerNtCs11tujoc67C4_18bald_resolve_types6GlobalEEINtNtB6_8for_each15ForEachConsumerNCINvCsapops09zNwf_26bald_layout_assign_symbols22collect_global_recordsNtCsikPaFhxwdZj_25bald_layout_assign_values9GlobalOutNCNvCscojhhjDFFRL_18bald_layout_assign16assign_addressess4_0NCB5N_s5_0E0EEB5P_"
+    },
+    {
+      "percent": 0.86,
+      "samples": 42,
+      "kernel": false,
+      "symbol": "_RINvNtCsglldNLq2JUU_15crossbeam_epoch7default11with_handleNCNvB2_3pin0NtNtB4_5guard5GuardECsl6eyseUo7pY_10rayon_core"
+    },
+    {
+      "percent": 0.86,
+      "samples": 20,
+      "kernel": false,
+      "symbol": "_RNvCsapops09zNwf_26bald_layout_assign_symbols17section_sym_value"
+    },
+    {
+      "percent": 0.86,
+      "samples": 42,
+      "kernel": true,
+      "symbol": "up_read"
+    },
+    {
+      "percent": 0.84,
+      "samples": 44,
+      "kernel": true,
+      "symbol": "next_uptodate_folio"
+    },
+    {
+      "percent": 0.84,
+      "samples": 49,
+      "kernel": true,
+      "symbol": "el0_da"
+    },
+    {
+      "percent": 0.83,
+      "samples": 47,
+      "kernel": false,
+      "symbol": "_RNvCsbaMXQQfbznK_16bald_input_parse20section_name_lengths"
+    },
+    {
+      "percent": 0.83,
+      "samples": 32,
+      "kernel": false,
+      "symbol": "_RINvNvNtNtCsi3dQ1gKtmic_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB8_3vec13DrainProducerTRSNtCs3LyNJV47R9q_24bald_layout_script_types4FragjQShEEINtNtB6_3map11MapConsumerINtNtNtB6_7collect8consumer15CollectConsumerINtNtCslpfLnFkgLmC_4core6result6ResultNtCs67PnerScgRb_20bald_output_apply_eh10WrittenRunNtCsb0FgV0PYtuE_6anyhow5ErrorEENCNvB4j_14write_eh_frames1_0EEB4j_"
+    },
+    {
+      "percent": 0.82,
+      "samples": 39,
+      "kernel": false,
+      "symbol": "_RNvMs8_NtCsR3a2GTeOyQ_15crossbeam_deque5dequeINtB5_7StealerNtNtCsl6eyseUo7pY_10rayon_core3job6JobRefE5stealBZ_"
+    },
+    {
+      "percent": 0.81,
+      "samples": 47,
+      "kernel": true,
+      "symbol": "__filemap_add_folio"
+    },
+    {
+      "percent": 0.8,
+      "samples": 16,
+      "kernel": false,
+      "symbol": "_RNvCs2vGNIgbNhGA_13bald_eh_frame13parse_records"
+    },
+    {
+      "percent": 0.79,
+      "samples": 41,
+      "kernel": true,
+      "symbol": "down_read_trylock"
+    },
+    {
+      "percent": 0.79,
+      "samples": 36,
+      "kernel": true,
+      "symbol": "_raw_read_lock"
+    },
+    {
+      "percent": 0.77,
+      "samples": 52,
+      "kernel": false,
+      "symbol": "_RNvCsbaMXQQfbznK_16bald_input_parse17object_parse_impl.llvm.2141619613343795653"
+    },
+    {
+      "percent": 0.72,
+      "samples": 55,
+      "kernel": true,
+      "symbol": "memset"
+    },
+    {
+      "percent": 0.72,
+      "samples": 34,
+      "kernel": true,
+      "symbol": "rwsem_read_trylock"
+    },
+    {
+      "percent": 0.59,
+      "samples": 10,
+      "kernel": false,
+      "symbol": "_RINvNvNtNtCsi3dQ1gKtmic_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB6_9enumerate17EnumerateProducerINtNtB6_3zip11ZipProducerINtNtNtB8_5slice6chunks14ChunksProducerRShEIB2e_NtCs9U54yuPBARI_17bald_layout_types15DynStringOffsetEEEINtNtB6_8for_each15ForEachConsumerNCNvNtCsjEttgopEWAf_20bald_layout_dyn_info6dynsym11build_larges3_0EEB4w_"
+    },
+    {
+      "percent": 0.59,
+      "samples": 20,
+      "kernel": false,
+      "symbol": "_RNvCshh7mMiVFg3V_24bald_layout_bin_classify9pack_file"
+    },
+    {
+      "percent": 0.58,
+      "samples": 23,
+      "kernel": false,
+      "symbol": "_RNvCsnEOtISrqli_22bald_input_relocations5parse"
+    },
+    {
+      "percent": 0.54,
+      "samples": 27,
+      "kernel": true,
+      "symbol": "__mark_inode_dirty"
+    },
+    {
+      "percent": 0.54,
+      "samples": 23,
+      "kernel": true,
+      "symbol": "block_dirty_folio"
+    },
+    {
+      "percent": 0.5,
+      "samples": 21,
+      "kernel": false,
+      "symbol": "_RNvMs7_CslPYd924TXPh_16bald_input_typesNtB5_10ObjectFile13relas_scratch"
+    },
+    {
+      "percent": 0.5,
+      "samples": 19,
+      "kernel": true,
+      "symbol": "find_lock_entries"
+    },
+    {
+      "percent": 0.5,
+      "samples": 26,
+      "kernel": true,
+      "symbol": "folio_end_read"
+    },
+    {
+      "percent": 0.49,
+      "samples": 16,
+      "kernel": false,
+      "symbol": "_RINvNvNtNtCsi3dQ1gKtmic_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB6_9enumerate17EnumerateProducerINtNtB8_5slice12IterProducerQSNtCs1PqmvuXkdMH_21bald_layout_placement9PlacementEEINtNtB6_3map11MapConsumerINtNtNtB6_7collect8consumer15CollectConsumerNtCsdbLOdGgmBf9_21bald_output_code_fill8FileFillENCNvB4g_15write_code_fills1_0EEB4g_"
+    },
+    {
+      "percent": 0.44,
+      "samples": 48,
+      "kernel": true,
+      "symbol": "el0_svc"
+    },
+    {
+      "percent": 0.44,
+      "samples": 18,
+      "kernel": false,
+      "symbol": "_RNvMs7_CslPYd924TXPh_16bald_input_typesNtB5_10ObjectFile9relas_for"
+    },
+    {
+      "percent": 0.43,
+      "samples": 22,
+      "kernel": true,
+      "symbol": "filemap_get_entry"
+    },
+    {
+      "percent": 0.42,
+      "samples": 17,
+      "kernel": false,
+      "symbol": "_RNCNCNvNtCsckeWaZGKGcV_19bald_output_content4copy9run_fresh00B7_"
+    },
+    {
+      "percent": 0.41,
+      "samples": 22,
+      "kernel": false,
+      "symbol": "_RNvMs5_NtCsglldNLq2JUU_15crossbeam_epoch8internalNtB5_6Global11try_advance.llvm.2579198692761688124"
+    },
+    {
+      "percent": 0.41,
+      "samples": 26,
+      "kernel": true,
+      "symbol": "xas_descend"
+    },
+    {
+      "percent": 0.4,
+      "samples": 21,
+      "kernel": true,
+      "symbol": "__mod_memcg_lruvec_state"
+    }
+  ],
+  "tensorflow-debug-flat": [
+    {
+      "percent": 6.36,
+      "samples": 26174,
+      "kernel": true,
+      "symbol": "_raw_spin_unlock_irqrestore"
+    },
+    {
+      "percent": 5.56,
+      "samples": 20377,
+      "kernel": true,
+      "symbol": "_raw_spin_unlock_irq"
+    },
+    {
+      "percent": 4.65,
+      "samples": 10013,
+      "kernel": false,
+      "symbol": "_RINvCs5CK9WWz3fQr_26bald_layout_bin_merge_scan22scan_merge_section_objKj20_Kj21_EB2_"
+    },
+    {
+      "percent": 4.28,
+      "samples": 10673,
+      "kernel": true,
+      "symbol": "__pi_clear_page"
+    },
+    {
+      "percent": 3.98,
+      "samples": 18248,
+      "kernel": false,
+      "symbol": "__memcpy_generic"
+    },
+    {
+      "percent": 3.92,
+      "samples": 7973,
+      "kernel": false,
+      "symbol": "_RNvCsbaMXQQfbznK_16bald_input_parse17object_parse_impl.llvm.2141619613343795653"
+    },
+    {
+      "percent": 3.53,
+      "samples": 7334,
+      "kernel": false,
+      "symbol": "_RINvCs6UJIfwm4V6c_26bald_layout_bin_merge_core25dedup_fragment_slice_longKb0_Kb1_ECskmvZVtQXFBW_27bald_layout_bin_merge_dedup"
+    },
+    {
+      "percent": 3.48,
+      "samples": 9931,
+      "kernel": true,
+      "symbol": "__flush_tlb_range"
+    },
+    {
+      "percent": 2.8,
+      "samples": 17715,
+      "kernel": true,
+      "symbol": "queued_spin_lock_slowpath"
+    },
+    {
+      "percent": 2.67,
+      "samples": 5482,
+      "kernel": false,
+      "symbol": "_RNvNtNtCslx7Mxk1V14X_6memchr6memmem8searcher18searcher_kind_neon"
+    },
+    {
+      "percent": 2.63,
+      "samples": 5941,
+      "kernel": false,
+      "symbol": "_RNvCs7sf1sv1myfB_17bald_output_apply13apply_section.llvm.4254726661988395678"
+    },
+    {
+      "percent": 2.1,
+      "samples": 3833,
+      "kernel": false,
+      "symbol": "_RNvCsbaMXQQfbznK_16bald_input_parse20section_name_lengths"
+    },
+    {
+      "percent": 1.78,
+      "samples": 3818,
+      "kernel": false,
+      "symbol": "_RNvXs_NtNtNtCslpfLnFkgLmC_4core3ops8function5implsRNCNvCs9hKUuHfpWU8_19bald_resolve_shards11resolve_mids0_0INtB6_5FnMutTjEE8call_mutBR_"
+    },
+    {
+      "percent": 1.7,
+      "samples": 4806,
+      "kernel": false,
+      "symbol": "_RNvNtCs5yTC5OkFBR0_17bald_output_patch10digest_arm16digest_chunk_aes.llvm.12514859982341641864"
+    },
+    {
+      "percent": 1.57,
+      "samples": 3491,
+      "kernel": false,
+      "symbol": "_RNSNvYNCNCINvCsli8EjJ7Lm3Y_28bald_layout_bin_merge_finish18finish_merge_dedupKj20_Kj21_Es3_0s0_0INtNtNtCslpfLnFkgLmC_4core3ops8function6FnOnceuE9call_once6vtableCseRZ0skibH42_15bald_layout_bin"
+    },
+    {
+      "percent": 1.45,
+      "samples": 2647,
+      "kernel": false,
+      "symbol": "_RNCNvCs28TapMdL2Tu_20bald_layout_dyn_scan12scan_prepares2_0B3_"
+    },
+    {
+      "percent": 1.15,
+      "samples": 2438,
+      "kernel": false,
+      "symbol": "_RINvNvNtNtCsi3dQ1gKtmic_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB6_9enumerate17EnumerateProducerINtNtNtB8_5slice6chunks17ChunksMutProducerNtCs6K7mQDFYTD_12bald_elf_abi3SymEEINtNtB6_3map11MapConsumerIB34_INtNtB6_10while_some17WhileSomeConsumerNtNtB6_6extend15ListVecConsumerENCINvNvXs2_NtB8_6resultINtNtCslpfLnFkgLmC_4core6result6ResultppEINtB6_20FromParallelIteratorIB54_ppEE13from_par_iter2okINtNtCscoGKTY0KSTf_5alloc3vec3VecTNtCslPYd924TXPh_16bald_input_types13InputSymbolIdNtB7b_15DynamicSymbolIdEENtCsb0FgV0PYtuE_6anyhow5ErrorE0ENCNvCsiqoWh0kTEG4_23bald_output_dyn_symbols13write_symbolssa_0EEB8V_"
+    },
+    {
+      "percent": 1.07,
+      "samples": 2000,
+      "kernel": false,
+      "symbol": "_RNvXs_NtNtNtCslpfLnFkgLmC_4core3ops8function5implsRNCNvCsl9lMlHwGLiI_19bald_resolve_comdat13dedup_comdatss0_0INtB6_5FnMutTjEE8call_mutBR_"
+    },
+    {
+      "percent": 1.05,
+      "samples": 2137,
+      "kernel": false,
+      "symbol": "_RINvNvNtNtCsi3dQ1gKtmic_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB8_5slice12IterProducerRNtCslPYd924TXPh_16bald_input_types10ObjectFileEINtNtB6_3map11MapConsumerINtNtNtB6_7collect8consumer15CollectConsumerINtNtCslpfLnFkgLmC_4core6result6ResultNtNvCs8fXDs93AtR6_11bald_gc_pre10precompute7FilePreNtCsb0FgV0PYtuE_6anyhow5ErrorEENCB4c_s0_0EEB4e_"
+    },
+    {
+      "percent": 0.99,
+      "samples": 4345,
+      "kernel": true,
+      "symbol": "_raw_spin_lock"
+    },
+    {
+      "percent": 0.95,
+      "samples": 1982,
+      "kernel": false,
+      "symbol": "_RINvNvNtNtCsi3dQ1gKtmic_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB8_5slice12IterProducerRNtCslPYd924TXPh_16bald_input_types10ObjectFileEINtNtB6_3map11MapConsumerINtNtNtB6_7collect8consumer15CollectConsumerINtNtCscoGKTY0KSTf_5alloc3vec3VecRShEENCNCNCNvCs5jROujPGkYF_16bald_resolve_run18classify_undefineds_000EEB4i_"
+    },
+    {
+      "percent": 0.86,
+      "samples": 1776,
+      "kernel": false,
+      "symbol": "_RNvXs_NtNtNtCslpfLnFkgLmC_4core3ops8function5implsRNCINvCskmvZVtQXFBW_27bald_layout_bin_merge_dedup11dedup_fragsKj20_Kj21_Es4_0INtB6_5FnMutTjEE8call_mutBS_"
+    },
+    {
+      "percent": 0.8,
+      "samples": 2623,
+      "kernel": true,
+      "symbol": "el0_da"
+    },
+    {
+      "percent": 0.8,
+      "samples": 1766,
+      "kernel": false,
+      "symbol": "_RINvCs5CK9WWz3fQr_26bald_layout_bin_merge_scan15bucket_by_shardKj20_Kj21_EB2_"
+    },
+    {
+      "percent": 0.8,
+      "samples": 3269,
+      "kernel": true,
+      "symbol": "memset"
+    },
+    {
+      "percent": 0.8,
+      "samples": 4051,
+      "kernel": false,
+      "symbol": "_RINvNvNtNtCsi3dQ1gKtmic_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB6_3len14MaxLenProducerINtNtB8_5slice12IterProducerNtNvCs7cu0RwAT2on_16bald_output_tail10write_tail10SymtabUnitEEINtNtB6_3map11MapConsumerINtNtB6_10try_reduce17TryReduceConsumerINvNvNtB6_16ParallelIterator12try_for_each2okINtNtCslpfLnFkgLmC_4core6result6ResultuNtCs6K7mQDFYTD_12bald_elf_abi15Elf32RangeErrorEENvYuNtNtB4X_7default7Default7defaultENCB29_s1_0EEB2b_"
+    },
+    {
+      "percent": 0.77,
+      "samples": 3297,
+      "kernel": true,
+      "symbol": "up_read"
+    },
+    {
+      "percent": 0.77,
+      "samples": 2622,
+      "kernel": true,
+      "symbol": "xas_start"
+    },
+    {
+      "percent": 0.72,
+      "samples": 2420,
+      "kernel": true,
+      "symbol": "zap_pte_range"
+    },
+    {
+      "percent": 0.71,
+      "samples": 1474,
+      "kernel": false,
+      "symbol": "_RNvMCshux7ldDqCw0_19bald_symbol_patternNtB2_7Pattern7matches"
+    },
+    {
+      "percent": 0.7,
+      "samples": 1106,
+      "kernel": false,
+      "symbol": "_RINvNvNtNtCsi3dQ1gKtmic_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB6_9enumerate17EnumerateProducerINtNtB8_5slice12IterProducerRNtCslPYd924TXPh_16bald_input_types10ObjectFileEEINtNtB6_3map11MapConsumerINtNtNtB6_7collect8consumer15CollectConsumerINtNtCslpfLnFkgLmC_4core6result6ResultNtCshh7mMiVFg3V_24bald_layout_bin_classify7PreFileNtCsb0FgV0PYtuE_6anyhow5ErrorEENCNvB4O_12classify_alls_0EEB4O_"
+    },
+    {
+      "percent": 0.69,
+      "samples": 1728,
+      "kernel": true,
+      "symbol": "next_uptodate_folio"
+    },
+    {
+      "percent": 0.69,
+      "samples": 2944,
+      "kernel": true,
+      "symbol": "_raw_read_lock"
+    },
+    {
+      "percent": 0.66,
+      "samples": 1370,
+      "kernel": false,
+      "symbol": "_RINvNvNtNtCsi3dQ1gKtmic_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB6_9enumerate17EnumerateProducerINtNtB8_5slice12IterProducerNtCs11tujoc67C4_18bald_resolve_types6GlobalEEINtNtB6_10filter_map17FilterMapConsumerNtNtB6_6extend15ListVecConsumerNCNvCsgJWW7QEC1EV_12bald_gc_mark22exported_section_roots0EEB4b_"
+    },
+    {
+      "percent": 0.66,
+      "samples": 1192,
+      "kernel": false,
+      "symbol": "_RINvCsDnafsUlIE4_20bald_reloc_scan_loop13scan_sectionsNtCsbKqwd8YqnKG_22bald_reloc_scan_x86_643X86EBS_"
+    },
+    {
+      "percent": 0.66,
+      "samples": 1229,
+      "kernel": false,
+      "symbol": "_RNCNvCsiqhyVMzNXGp_25bald_layout_assign_locals18build_file_symbolss_0B3_"
+    },
+    {
+      "percent": 0.62,
+      "samples": 2877,
+      "kernel": true,
+      "symbol": "rwsem_read_trylock"
+    },
+    {
+      "percent": 0.55,
+      "samples": 1164,
+      "kernel": false,
+      "symbol": "_RNvMs1_Cs6Ery70QUGHk_23bald_output_apply_typesNtB5_13DynamicLayout8plt_addr"
+    },
+    {
+      "percent": 0.52,
+      "samples": 1795,
+      "kernel": true,
+      "symbol": "__filemap_add_folio"
+    },
+    {
+      "percent": 0.51,
+      "samples": 2079,
+      "kernel": true,
+      "symbol": "down_read_trylock"
+    },
+    {
+      "percent": 0.51,
+      "samples": 907,
+      "kernel": false,
+      "symbol": "_RINvNvNtNtCsi3dQ1gKtmic_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB6_9enumerate17EnumerateProducerINtNtNtB8_5slice6chunks17ChunksMutProducerNtCs11tujoc67C4_18bald_resolve_types6GlobalEEINtNtB6_8for_each15ForEachConsumerNCINvCsapops09zNwf_26bald_layout_assign_symbols22collect_global_recordsNtCsikPaFhxwdZj_25bald_layout_assign_values13FastGlobalOutNCNvCscojhhjDFFRL_18bald_layout_assign16assign_addressess2_0NCB5S_s3_0E0EEB5U_"
+    },
+    {
+      "percent": 0.51,
+      "samples": 1675,
+      "kernel": true,
+      "symbol": "__mod_memcg_lruvec_state"
+    },
+    {
+      "percent": 0.51,
+      "samples": 3365,
+      "kernel": true,
+      "symbol": "block_dirty_folio"
+    },
+    {
+      "percent": 0.5,
+      "samples": 1075,
+      "kernel": false,
+      "symbol": "_RINvNvNtNtCsi3dQ1gKtmic_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB8_3vec13DrainProducerTRSNtCs3LyNJV47R9q_24bald_layout_script_types4FragjQShEEINtNtB6_3map11MapConsumerINtNtNtB6_7collect8consumer15CollectConsumerINtNtCslpfLnFkgLmC_4core6result6ResultNtCs67PnerScgRb_20bald_output_apply_eh10WrittenRunNtCsb0FgV0PYtuE_6anyhow5ErrorEENCNvB4j_14write_eh_frames1_0EEB4j_"
+    },
+    {
+      "percent": 0.47,
+      "samples": 971,
+      "kernel": false,
+      "symbol": "_RNvMs1_Cs9BFqeN3de6n_19bald_version_scriptNtB5_13VersionScript8classify"
+    },
+    {
+      "percent": 0.47,
+      "samples": 1961,
+      "kernel": true,
+      "symbol": "folio_end_read"
+    },
+    {
+      "percent": 0.46,
+      "samples": 695,
+      "kernel": false,
+      "symbol": "_RINvNvNtNtCsi3dQ1gKtmic_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB6_9enumerate17EnumerateProducerINtNtB8_5slice12IterProducerQSNtCs1PqmvuXkdMH_21bald_layout_placement9PlacementEEINtNtB6_3map11MapConsumerINtNtNtB6_7collect8consumer15CollectConsumerNtCsdbLOdGgmBf9_21bald_output_code_fill8FileFillENCNvB4g_15write_code_fills1_0EEB4g_"
+    },
+    {
+      "percent": 0.45,
+      "samples": 985,
+      "kernel": false,
+      "symbol": "_RNvNvCsgJWW7QEC1EV_12bald_gc_mark9drain_pre2go"
+    },
+    {
+      "percent": 0.42,
+      "samples": 849,
+      "kernel": false,
+      "symbol": "memcmp"
+    },
+    {
+      "percent": 0.4,
+      "samples": 1774,
+      "kernel": true,
+      "symbol": "__mark_inode_dirty"
+    }
+  ],
+  "libmergedlo.so-release-flat": [
+    {
+      "percent": 17.7,
+      "samples": 800,
+      "kernel": true,
+      "symbol": "__flush_tlb_range"
+    },
+    {
+      "percent": 3.67,
+      "samples": 318,
+      "kernel": true,
+      "symbol": "_raw_spin_unlock_irqrestore"
+    },
+    {
+      "percent": 3.61,
+      "samples": 295,
+      "kernel": true,
+      "symbol": "_raw_spin_unlock_irq"
+    },
+    {
+      "percent": 3.5,
+      "samples": 546,
+      "kernel": true,
+      "symbol": "__pi_clear_page"
+    },
+    {
+      "percent": 2.71,
+      "samples": 350,
+      "kernel": false,
+      "symbol": "_RNvCsbaMXQQfbznK_16bald_input_parse17object_parse_impl.llvm.2141619613343795653"
+    },
+    {
+      "percent": 2.46,
+      "samples": 113,
+      "kernel": false,
+      "symbol": "_RINvCsDnafsUlIE4_20bald_reloc_scan_loop13scan_sectionsNtCsbKqwd8YqnKG_22bald_reloc_scan_x86_643X86EBS_"
+    },
+    {
+      "percent": 2.31,
+      "samples": 158,
+      "kernel": true,
+      "symbol": "queued_spin_lock_slowpath"
+    },
+    {
+      "percent": 2.3,
+      "samples": 149,
+      "kernel": false,
+      "symbol": "_RNvCs7sf1sv1myfB_17bald_output_apply13apply_section.llvm.4254726661988395678"
+    },
+    {
+      "percent": 1.66,
+      "samples": 116,
+      "kernel": false,
+      "symbol": "_RINvNvNtNtCsi3dQ1gKtmic_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB6_3len14MaxLenProducerINtNtB8_5slice12IterProducerNtNvCs7cu0RwAT2on_16bald_output_tail10write_tail10SymtabUnitEEINtNtB6_3map11MapConsumerINtNtB6_10try_reduce17TryReduceConsumerINvNvNtB6_16ParallelIterator12try_for_each2okINtNtCslpfLnFkgLmC_4core6result6ResultuNtCs6K7mQDFYTD_12bald_elf_abi15Elf32RangeErrorEENvYuNtNtB4X_7default7Default7defaultENCB29_s1_0EEB2b_"
+    },
+    {
+      "percent": 1.61,
+      "samples": 93,
+      "kernel": false,
+      "symbol": "_RNvMs0_CshJXfmwSsER2_12bald_dynamicNtB5_12SharedObject5parse"
+    },
+    {
+      "percent": 1.55,
+      "samples": 108,
+      "kernel": false,
+      "symbol": "__memcpy_generic"
+    },
+    {
+      "percent": 1.29,
+      "samples": 45,
+      "kernel": false,
+      "symbol": "_RNvXs_NtNtNtCslpfLnFkgLmC_4core3ops8function5implsRNCINvCskmvZVtQXFBW_27bald_layout_bin_merge_dedup11dedup_fragsKj20_Kj21_Es4_0INtB6_5FnMutTjEE8call_mutBS_"
+    },
+    {
+      "percent": 1.27,
+      "samples": 84,
+      "kernel": false,
+      "symbol": "_RINvNvNtNtCsi3dQ1gKtmic_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB6_9enumerate17EnumerateProducerINtNtB8_5slice12IterProducerRNtCslPYd924TXPh_16bald_input_types10ObjectFileEEINtNtB6_3map11MapConsumerINtNtNtB6_7collect8consumer15CollectConsumerINtNtCslpfLnFkgLmC_4core6result6ResultNtNtCs5WejgK0Rmp8_15bald_output_dyn6relocs15FileRelocationsNtCsb0FgV0PYtuE_6anyhow5ErrorEENCNvB4O_18write_pie_relative0EEB4Q_"
+    },
+    {
+      "percent": 1.24,
+      "samples": 82,
+      "kernel": false,
+      "symbol": "_RNvXs_NtNtNtCslpfLnFkgLmC_4core3ops8function5implsRNCNvCs9hKUuHfpWU8_19bald_resolve_shards11resolve_mids0_0INtB6_5FnMutTjEE8call_mutBR_"
+    },
+    {
+      "percent": 1.23,
+      "samples": 85,
+      "kernel": false,
+      "symbol": "_RINvNvNtNtCsi3dQ1gKtmic_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB6_9enumerate17EnumerateProducerINtNtNtB8_5slice6chunks17ChunksMutProducerNtCs11tujoc67C4_18bald_resolve_types6GlobalEEINtNtB6_8for_each15ForEachConsumerNCINvCsapops09zNwf_26bald_layout_assign_symbols22collect_global_recordsNtCsikPaFhxwdZj_25bald_layout_assign_values13FastGlobalOutNCNvCscojhhjDFFRL_18bald_layout_assign16assign_addressess2_0NCB5S_s3_0E0EEB5U_"
+    },
+    {
+      "percent": 1.11,
+      "samples": 72,
+      "kernel": false,
+      "symbol": "_RNvNtCs86CFqbDiiC0_22bald_layout_dyn_select9selection13select_needed"
+    },
+    {
+      "percent": 1.09,
+      "samples": 64,
+      "kernel": true,
+      "symbol": "zap_pte_range"
+    },
+    {
+      "percent": 1.09,
+      "samples": 72,
+      "kernel": false,
+      "symbol": "_RNvNtCs5yTC5OkFBR0_17bald_output_patch10digest_arm16digest_chunk_aes.llvm.12514859982341641864"
+    },
+    {
+      "percent": 1.03,
+      "samples": 68,
+      "kernel": false,
+      "symbol": "_RNCNvCsiqhyVMzNXGp_25bald_layout_assign_locals18build_file_symbolss_0B3_"
+    },
+    {
+      "percent": 0.95,
+      "samples": 57,
+      "kernel": false,
+      "symbol": "_RNvCs5jROujPGkYF_16bald_resolve_run14resolve_finish"
+    },
+    {
+      "percent": 0.9,
+      "samples": 55,
+      "kernel": false,
+      "symbol": "_RINvNvNtNtCsi3dQ1gKtmic_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB8_3vec13DrainProducerTRRShRRNtCshJXfmwSsER2_12bald_dynamic6DsoSymEEINtNtB6_10filter_map17FilterMapConsumerNtNtB6_6extend15ListVecConsumerNCNCNvNtCs86CFqbDiiC0_22bald_layout_dyn_select9selection31mark_referenced_dso_definitionss0_00EEB3E_"
+    },
+    {
+      "percent": 0.89,
+      "samples": 62,
+      "kernel": false,
+      "symbol": "_RINvNvNtNtCsi3dQ1gKtmic_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB6_9enumerate17EnumerateProducerINtNtB8_5slice12IterProducerRNtCslPYd924TXPh_16bald_input_types10ObjectFileEEINtNtB6_3map11MapConsumerINtNtNtB6_7collect8consumer15CollectConsumerINtNtCslpfLnFkgLmC_4core6result6ResultNtCshh7mMiVFg3V_24bald_layout_bin_classify7PreFileNtCsb0FgV0PYtuE_6anyhow5ErrorEENCNvB4O_12classify_alls_0EEB4O_"
+    },
+    {
+      "percent": 0.86,
+      "samples": 66,
+      "kernel": true,
+      "symbol": "xas_start"
+    },
+    {
+      "percent": 0.85,
+      "samples": 59,
+      "kernel": false,
+      "symbol": "_RINvNvNtNtCsi3dQ1gKtmic_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB6_9enumerate17EnumerateProducerINtNtNtB8_5slice6chunks17ChunksMutProducerNtCs6K7mQDFYTD_12bald_elf_abi3SymEEINtNtB6_3map11MapConsumerIB34_INtNtB6_10while_some17WhileSomeConsumerNtNtB6_6extend15ListVecConsumerENCINvNvXs2_NtB8_6resultINtNtCslpfLnFkgLmC_4core6result6ResultppEINtB6_20FromParallelIteratorIB54_ppEE13from_par_iter2okINtNtCscoGKTY0KSTf_5alloc3vec3VecTNtCslPYd924TXPh_16bald_input_types13InputSymbolIdNtB7b_15DynamicSymbolIdEENtCsb0FgV0PYtuE_6anyhow5ErrorE0ENCNvCsiqoWh0kTEG4_23bald_output_dyn_symbols13write_symbolssa_0EEB8V_"
+    },
+    {
+      "percent": 0.81,
+      "samples": 52,
+      "kernel": false,
+      "symbol": "_RINvNvNtNtCsi3dQ1gKtmic_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB8_3vec13DrainProducerTRSNtCs3LyNJV47R9q_24bald_layout_script_types4FragjQShEEINtNtB6_3map11MapConsumerINtNtNtB6_7collect8consumer15CollectConsumerINtNtCslpfLnFkgLmC_4core6result6ResultNtCs67PnerScgRb_20bald_output_apply_eh10WrittenRunNtCsb0FgV0PYtuE_6anyhow5ErrorEENCNvB4j_14write_eh_frames1_0EEB4j_"
+    },
+    {
+      "percent": 0.81,
+      "samples": 31,
+      "kernel": true,
+      "symbol": "flush_tlb_mm"
+    },
+    {
+      "percent": 0.76,
+      "samples": 87,
+      "kernel": false,
+      "symbol": "_RINvNtCsglldNLq2JUU_15crossbeam_epoch7default11with_handleNCNvB2_3pin0NtNtB4_5guard5GuardECsl6eyseUo7pY_10rayon_core"
+    },
+    {
+      "percent": 0.73,
+      "samples": 92,
+      "kernel": false,
+      "symbol": "_RNvCsbaMXQQfbznK_16bald_input_parse20section_name_lengths"
+    },
+    {
+      "percent": 0.72,
+      "samples": 43,
+      "kernel": false,
+      "symbol": "_RNvMs7_CslPYd924TXPh_16bald_input_typesNtB5_10ObjectFile9relas_for"
+    },
+    {
+      "percent": 0.71,
+      "samples": 71,
+      "kernel": false,
+      "symbol": "_RNvMs8_NtCsR3a2GTeOyQ_15crossbeam_deque5dequeINtB5_7StealerNtNtCsl6eyseUo7pY_10rayon_core3job6JobRefE5stealBZ_"
+    },
+    {
+      "percent": 0.7,
+      "samples": 68,
+      "kernel": true,
+      "symbol": "next_uptodate_folio"
+    },
+    {
+      "percent": 0.68,
+      "samples": 40,
+      "kernel": false,
+      "symbol": "_RNvCs2vGNIgbNhGA_13bald_eh_frame13parse_records"
+    },
+    {
+      "percent": 0.64,
+      "samples": 40,
+      "kernel": false,
+      "symbol": "_RNvMNtCsjDouqi5gr7w_9hashbrown11rustc_entryINtNtB4_3map7HashMapRShRNtCshJXfmwSsER2_12bald_dynamic6DsoSymNtCsatdvl9E28KE_10rustc_hash13FxBuildHasherE11rustc_entryB15_"
+    },
+    {
+      "percent": 0.62,
+      "samples": 32,
+      "kernel": false,
+      "symbol": "memcmp"
+    },
+    {
+      "percent": 0.58,
+      "samples": 67,
+      "kernel": false,
+      "symbol": "_RNvCsnEOtISrqli_22bald_input_relocations5parse"
+    },
+    {
+      "percent": 0.57,
+      "samples": 41,
+      "kernel": true,
+      "symbol": "up_read"
+    },
+    {
+      "percent": 0.55,
+      "samples": 57,
+      "kernel": true,
+      "symbol": "_raw_spin_lock"
+    },
+    {
+      "percent": 0.54,
+      "samples": 28,
+      "kernel": false,
+      "symbol": "_RNvCs54aHVmvsfqQ_15bald_input_scan16scan_member_impl.llvm.15844361489820333010"
+    },
+    {
+      "percent": 0.53,
+      "samples": 148,
+      "kernel": true,
+      "symbol": "arch_local_irq_enable"
+    },
+    {
+      "percent": 0.52,
+      "samples": 36,
+      "kernel": false,
+      "symbol": "_RINvNvNtNtCsi3dQ1gKtmic_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB6_9enumerate17EnumerateProducerINtNtB8_5slice12IterProducerRNtCslPYd924TXPh_16bald_input_types10ObjectFileEEINtNtB6_3map11MapConsumerINtNtNtB6_7collect8consumer15CollectConsumerINtNtCslpfLnFkgLmC_4core6result6ResultNtNtCseqGNod1eV6F_22bald_layout_dyn_inputs11relocations18DynamicRelocCountsNtCsb0FgV0PYtuE_6anyhow5ErrorEENCNvB4O_31count_abs64_dynamic_relocations0EEB4Q_"
+    },
+    {
+      "percent": 0.52,
+      "samples": 35,
+      "kernel": false,
+      "symbol": "_RNvMs0_CsaGtNOHiUhD1_23bald_resolve_lazy_tableNtB5_9LazyTable13entry_by_name"
+    },
+    {
+      "percent": 0.51,
+      "samples": 45,
+      "kernel": true,
+      "symbol": "memset"
+    },
+    {
+      "percent": 0.48,
+      "samples": 19,
+      "kernel": false,
+      "symbol": "_RINvNvNtNtCsi3dQ1gKtmic_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB6_9enumerate17EnumerateProducerINtNtB8_5slice12IterProducerNtCs11tujoc67C4_18bald_resolve_types6GlobalEEINtNtB6_10filter_map17FilterMapConsumerNtNtB6_6extend15ListVecConsumerNCNvCs28TapMdL2Tu_20bald_layout_dyn_scan12scan_prepares0_0EEB4b_"
+    },
+    {
+      "percent": 0.46,
+      "samples": 25,
+      "kernel": false,
+      "symbol": "_RINvNvNtNtCsi3dQ1gKtmic_5rayon4iter8plumbing24bridge_producer_consumer6helperINtNtB6_9enumerate17EnumerateProducerINtNtB8_5slice12IterProducerNtCs11tujoc67C4_18bald_resolve_types6GlobalEEINtNtB6_3map11MapConsumerINtNtNtB6_7collect8consumer15CollectConsumerhENCNvCsermlV8ptZF8_10bald_reloc18build_global_flags0EEB4c_"
+    },
+    {
+      "percent": 0.45,
+      "samples": 30,
+      "kernel": false,
+      "symbol": "_RNCNCNvNtCsckeWaZGKGcV_19bald_output_content4copy9run_fresh00B7_"
+    },
+    {
+      "percent": 0.45,
+      "samples": 29,
+      "kernel": true,
+      "symbol": "rwsem_read_trylock"
+    },
+    {
+      "percent": 0.44,
+      "samples": 42,
+      "kernel": false,
+      "symbol": "_RNvMs5_NtCsglldNLq2JUU_15crossbeam_epoch8internalNtB5_6Global11try_advance.llvm.2579198692761688124"
+    },
+    {
+      "percent": 0.42,
+      "samples": 38,
+      "kernel": true,
+      "symbol": "el0_da"
+    },
+    {
+      "percent": 0.41,
+      "samples": 21,
+      "kernel": true,
+      "symbol": "folio_end_read"
+    }
+  ]
+}

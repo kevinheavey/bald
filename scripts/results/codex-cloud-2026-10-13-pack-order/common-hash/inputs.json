@@ -1,0 +1,22 @@
+[
+  {
+    "name": "False.o",
+    "sha256": "8bf0c156c9361ea130351161a54569fb1a4cbdd8051683e56e93a57d353a55b5"
+  },
+  {
+    "name": "False.s",
+    "sha256": "3b9a47e9acd79ab62f72d7c4bf19779f59664f3ab3560767b22bb4b79e8d4fe2"
+  },
+  {
+    "name": "True.o",
+    "sha256": "cdedfd79a6324a838dff3d386c2dfe050d30c55cf113f80045b2eec92e186ffe"
+  },
+  {
+    "name": "True.s",
+    "sha256": "cd0d7863db5afdbd12a85f45548ab696658481154ce36e5db46cc8a24b514937"
+  },
+  {
+    "name": "layout.ld",
+    "sha256": "b267c7720f645371ae191645aa974d6ac4ad8ef4b260c54d72966bc4548d5219"
+  }
+]

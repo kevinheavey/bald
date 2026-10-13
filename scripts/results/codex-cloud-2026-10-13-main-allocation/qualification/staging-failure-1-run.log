@@ -1,0 +1,9 @@
+Traceback (most recent call last):
+  File "/workspace/bench-cloud/allocation-main-2026-10-13/qualification/run.py", line 38, in <module>
+    expand(receipt,dst)
+  File "/workspace/bench-cloud/allocation-main-2026-10-13/qualification/run.py", line 27, in expand
+    with gzip.open(src,'rb') as f,dest.open('wb') as g:shutil.copyfileobj(f,g)
+                                                       ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/shutil.py", line 204, in copyfileobj
+    fdst_write(buf)
+OSError: [Errno 28] No space left on device

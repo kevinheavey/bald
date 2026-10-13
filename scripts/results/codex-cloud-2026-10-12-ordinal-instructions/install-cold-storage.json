@@ -1,0 +1,16 @@
+[
+  {
+    "original": "/workspace/bench-cloud/cargo-install-root/bin/bald",
+    "compressed": "/tmp/bald-frozen-cold-storage-20261012/cargo-install-root/bald.gz",
+    "sha256": "47b0c95859fb2ea1ca0028ff7c96707d3e5208c41efce6d29d9bafb8980a0a85",
+    "mode": 33216,
+    "mtime_ns": 1791735564958997932
+  },
+  {
+    "original": "/workspace/bench-cloud/cargo-install-root/bin/bald-dynamic",
+    "compressed": "/tmp/bald-frozen-cold-storage-20261012/cargo-install-root/bald-dynamic.gz",
+    "sha256": "556c52dc1c69b9dd5923175fd4985c41f70372abf1c1f00638d317409a31f327",
+    "mode": 33216,
+    "mtime_ns": 1791735565106991568
+  }
+]

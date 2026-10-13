@@ -1,0 +1,12 @@
+{
+  "base_commit": "16a2411f8d3d5e0b996bb95c0be586307ac434f3",
+  "production_adopted": false,
+  "candidate_source_sha256": "dbbb4b28890ef0285192090e2c565292f80cca1151b179148aa106a2f9906a78",
+  "source_lines": 996,
+  "guard_page_integration_test": "crates/bald-input-name/tests/guard_page.rs",
+  "remote_source": "/home/user/bald-arm-20261013",
+  "remote_evidence": "/home/user/bald-arm-20261013-evidence",
+  "x86_loaded_code_and_layout_unchanged": true,
+  "x86_diagnostic_line_changes": 17,
+  "github_ci": false
+}

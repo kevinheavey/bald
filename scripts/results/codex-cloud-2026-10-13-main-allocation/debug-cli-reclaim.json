@@ -1,0 +1,14 @@
+[
+  {
+    "path": "/tmp/bald-serial-tests/debug/deps/bald-2fd0bef562834b5d",
+    "sha256": "333630f2dada6f0b0a136ecdd9d524c46d1706807056a4353fb0793e47213245",
+    "bytes": 207303920,
+    "reason": "obsolete generated development CLI, never a campaign release image; rebuildable with Cargo"
+  },
+  {
+    "path": "/tmp/bald-serial-tests/debug/deps/bald_dynamic-89718c8684b7da40",
+    "sha256": "5c611b1a672f8823ccfbdc8c10ff709f279749b42c103d47fdf4de285ebc0169",
+    "bytes": 207305792,
+    "reason": "obsolete generated development CLI, never a campaign release image; rebuildable with Cargo"
+  }
+]

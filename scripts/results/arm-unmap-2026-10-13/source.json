@@ -1,0 +1,7 @@
+{
+  "base_commit": "16a2411f8d3d5e0b996bb95c0be586307ac434f3",
+  "archive_sha256": "ba840dd5015ef5c8407e64ccde88fcc11f564e5abc5578ece8478a0c779a1bad",
+  "remote_archive": "/home/user/bald-arm-20261013-base.tar.gz",
+  "remote_evidence": "/home/user/bald-arm-20261013-evidence",
+  "github_ci": false
+}

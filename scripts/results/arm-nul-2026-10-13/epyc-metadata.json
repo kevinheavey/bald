@@ -1,0 +1,107 @@
+{
+  "changes": [
+    {
+      "offset": 124272,
+      "file": "crates/bald-input-name/src/lib.rs",
+      "before_line": 943,
+      "after_line": 948
+    },
+    {
+      "offset": 124296,
+      "file": "crates/bald-input-name/src/lib.rs",
+      "before_line": 949,
+      "after_line": 954
+    },
+    {
+      "offset": 124320,
+      "file": "crates/bald-input-name/src/lib.rs",
+      "before_line": 950,
+      "after_line": 955
+    },
+    {
+      "offset": 124344,
+      "file": "crates/bald-input-name/src/lib.rs",
+      "before_line": 145,
+      "after_line": 150
+    },
+    {
+      "offset": 124368,
+      "file": "crates/bald-input-name/src/lib.rs",
+      "before_line": 133,
+      "after_line": 138
+    },
+    {
+      "offset": 124392,
+      "file": "crates/bald-input-name/src/lib.rs",
+      "before_line": 665,
+      "after_line": 670
+    },
+    {
+      "offset": 124416,
+      "file": "crates/bald-input-name/src/lib.rs",
+      "before_line": 667,
+      "after_line": 672
+    },
+    {
+      "offset": 124440,
+      "file": "crates/bald-input-name/src/lib.rs",
+      "before_line": 690,
+      "after_line": 695
+    },
+    {
+      "offset": 125728,
+      "file": "crates/bald-input-name/src/lib.rs",
+      "before_line": 268,
+      "after_line": 273
+    },
+    {
+      "offset": 125752,
+      "file": "crates/bald-input-name/src/lib.rs",
+      "before_line": 665,
+      "after_line": 670
+    },
+    {
+      "offset": 125776,
+      "file": "crates/bald-input-name/src/lib.rs",
+      "before_line": 667,
+      "after_line": 672
+    },
+    {
+      "offset": 130728,
+      "file": "crates/bald-input-name/src/lib.rs",
+      "before_line": 268,
+      "after_line": 273
+    },
+    {
+      "offset": 130752,
+      "file": "crates/bald-input-name/src/lib.rs",
+      "before_line": 665,
+      "after_line": 670
+    },
+    {
+      "offset": 130776,
+      "file": "crates/bald-input-name/src/lib.rs",
+      "before_line": 667,
+      "after_line": 672
+    },
+    {
+      "offset": 574592,
+      "file": "crates/bald-input-name/src/lib.rs",
+      "before_line": 268,
+      "after_line": 273
+    },
+    {
+      "offset": 574616,
+      "file": "crates/bald-input-name/src/lib.rs",
+      "before_line": 665,
+      "after_line": 670
+    },
+    {
+      "offset": 574640,
+      "file": "crates/bald-input-name/src/lib.rs",
+      "before_line": 667,
+      "after_line": 672
+    }
+  ],
+  "conclusion": "Only panic source-line numbers changed in loaded data; all other differences are separately checked by compare-loaded."
+}

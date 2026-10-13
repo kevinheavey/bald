@@ -1,0 +1,28 @@
+{
+  "binaries": [
+    {
+      "arm": "before",
+      "path": "/tmp/bald-name-ordinals-final-20261012/after1/bald",
+      "sha256": "536d4eb0f0650e0968608b5d62ac46e475c5772306cb4cd053e47b2898b97c22",
+      "size": 238551952
+    },
+    {
+      "arm": "before",
+      "path": "/tmp/bald-name-ordinals-final-20261012/after1/bald-dynamic",
+      "sha256": "4f41cce689f7230e2dcacc961c16fef35c0c808ca6c8dacf66b1fafb424feb79",
+      "size": 237381600
+    },
+    {
+      "arm": "after1",
+      "path": "/workspace/bench-cloud/ordinals-inline-2026-10-12/frozen/after1/bald",
+      "sha256": "59c31be42dcabefc5cac9de6ba0cd5a7605d6d5c753d55fde50dd72edce7f75d",
+      "size": 238547320
+    },
+    {
+      "arm": "after1",
+      "path": "/workspace/bench-cloud/ordinals-inline-2026-10-12/frozen/after1/bald-dynamic",
+      "sha256": "fcb034dc8e6cb4070d5fe3ae0c2de619a23671e589a7b7c37fc99ac82bfb3ef6",
+      "size": 237377008
+    }
+  ]
+}
