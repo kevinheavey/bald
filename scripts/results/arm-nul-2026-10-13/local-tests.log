@@ -1,18 +1,22 @@
-   Compiling bald-rustc-unit-name v0.1.0 (/private/tmp/bald-arm-20261013-local/crates/bald-rustc-unit-name)
-   Compiling bald-x86-features v0.1.0 (/private/tmp/bald-arm-20261013-local/crates/bald-x86-features)
    Compiling bald-input-name v0.1.0 (/private/tmp/bald-arm-20261013-local/crates/bald-input-name)
-    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.81s
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.84s
      Running unittests src/lib.rs (/private/tmp/bald-arm-grouped-integration-target/debug/deps/bald_input_name-f2e4f1a53471424e)
 
 running 6 tests
 test stable_name_tests::rustc_temporary_directories_get_one_name ... ok
-test tests::key_installation_is_scoped_to_one_context ... ok
 test tests::route_collision_keeps_distinct_keyed_identity ... ok
+test tests::key_installation_is_scoped_to_one_context ... ok
 test nul_search_tests::scanner_respects_slice_bounds_alignment_and_termination ... ok
 test tests::combined_metadata_matches_separate_lanes ... ok
 test tests::hash_producers_agree_at_word_and_slice_boundaries ... ok
 
-test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/guard_page.rs (/private/tmp/bald-arm-grouped-integration-target/debug/deps/guard_page-b0696a4b607f9c80)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
    Doc-tests bald_input_name
 
