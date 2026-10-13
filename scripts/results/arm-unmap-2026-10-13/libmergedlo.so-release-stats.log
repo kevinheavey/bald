@@ -1,0 +1,11 @@
+bald: fast relink fell back to full link: the cache is disabled for this link
+bald:  startup:   20.726 ms  x2.13 cpus     836 flt  +  0.0MB (total 20.726 ms)
+bald:   expand:   84.088 ms  x24.53 cpus   60292 flt  +109.5MB (total 104.813 ms)
+bald:      lto:    0.264 ms  x1.16 cpus       1 flt  +  0.0MB (total 105.077 ms)
+bald:    parse:    0.185 ms  x1.02 cpus       1 flt  +  0.0MB (total 105.262 ms)
+bald:  extract:   13.088 ms  x8.74 cpus     386 flt  +  3.8MB (total 118.350 ms)
+bald:  resolve:   70.714 ms  x7.96 cpus   26601 flt  +102.3MB (total 189.064 ms)
+bald:       gc:    0.090 ms  x0.94 cpus       0 flt  +  0.0MB (total 189.154 ms)
+bald:   layout:   92.857 ms  x5.79 cpus    7334 flt  + 32.1MB (total 282.011 ms)
+bald: compress-debug:    0.144 ms  x0.96 cpus       1 flt  +  0.0MB (total 282.155 ms)
+bald:    write:  114.742 ms  x12.96 cpus     235 flt  +  0.0MB (total 396.897 ms)
