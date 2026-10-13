@@ -1,0 +1,24 @@
+{
+  "case": "archive-100-percent",
+  "baseline": "30bb37cb4db5fe6779b3c82a4dc5c4bd2028e03f",
+  "candidate": "246ad4743fc1e11ba24964a3fb858f0c7e071b11",
+  "replicas": 48,
+  "blocks": 4,
+  "rounds": 24,
+  "arms": [
+    "baseline",
+    "ordinal",
+    "control"
+  ],
+  "affinity_cpu_counts": [
+    1,
+    2
+  ],
+  "threads": 1,
+  "planned_links": 27648,
+  "family_contrasts": 5,
+  "method": "Independent ordinary copies, balanced preparation/execution/affinity order, cluster intervals by all 48 preparations; two source contrasts, two same-source controls, one paired source-affinity interaction.",
+  "bias": "Worst same-source interval bound across both affinity settings corrects each source interval. Qualified source loss iff corrected upper <0.99, qualified gain iff corrected lower >1.01; otherwise inconclusive. Interaction remains diagnostic.",
+  "guard": "No active compilers, quiet host, fresh process/output, verified execution, BALD_CACHE=0, every block and whole cohort zero quota delta including preparation. Entire invalid cohorts excluded.",
+  "scope": "Investigate original dense source slowdown and control variation; previous successful cohorts remain unchanged. No valid statistical retry, trimming, early statistical stop, fast-copy selection or threshold changes."
+}

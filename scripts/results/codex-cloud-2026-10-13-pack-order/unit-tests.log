@@ -1,0 +1,40 @@
+   Compiling bald-memory-advice v0.1.0 (/workspace/bald/crates/bald-memory-advice)
+   Compiling bald-arena-core v0.1.0 (/workspace/bald/crates/bald-arena-core)
+   Compiling bald-input-storage v0.1.0 (/workspace/bald/crates/bald-input-storage)
+   Compiling bald-dynamic v0.1.0 (/workspace/bald/crates/bald-dynamic)
+   Compiling bald-input-relocations v0.1.0 (/workspace/bald/crates/bald-input-relocations)
+   Compiling bald-merge-radix v0.1.0 (/workspace/bald/crates/bald-merge-radix)
+   Compiling bald-input-types v0.1.0 (/workspace/bald/crates/bald-input-types)
+   Compiling bald-layout-merge-types v0.1.0 (/workspace/bald/crates/bald-layout-merge-types)
+   Compiling bald-folded-sections v0.1.0 (/workspace/bald/crates/bald-folded-sections)
+   Compiling bald-resolve-types v0.1.0 (/workspace/bald/crates/bald-resolve-types)
+   Compiling bald-input-cache-types v0.1.0 (/workspace/bald/crates/bald-input-cache-types)
+   Compiling bald-input-cache-format v0.1.0 (/workspace/bald/crates/bald-input-cache-format)
+   Compiling bald-input-fingerprint v0.1.0 (/workspace/bald/crates/bald-input-fingerprint)
+   Compiling bald-layout-script-types v0.1.0 (/workspace/bald/crates/bald-layout-script-types)
+   Compiling bald-layout-placement v0.1.0 (/workspace/bald/crates/bald-layout-placement)
+   Compiling bald-input-cache-fingerprint v0.1.0 (/workspace/bald/crates/bald-input-cache-fingerprint)
+   Compiling bald-sframe v0.1.0 (/workspace/bald/crates/bald-sframe)
+   Compiling bald-layout-script-state v0.1.0 (/workspace/bald/crates/bald-layout-script-state)
+   Compiling bald-layout-script-flags v0.1.0 (/workspace/bald/crates/bald-layout-script-flags)
+   Compiling bald-layout-types v0.1.0 (/workspace/bald/crates/bald-layout-types)
+   Compiling bald-layout-script-replay v0.1.0 (/workspace/bald/crates/bald-layout-script-replay)
+   Compiling bald-layout-script-input-order v0.1.0 (/workspace/bald/crates/bald-layout-script-input-order)
+   Compiling bald-input-cache-state v0.1.0 (/workspace/bald/crates/bald-input-cache-state)
+   Compiling bald-layout-bin-names v0.1.0 (/workspace/bald/crates/bald-layout-bin-names)
+   Compiling bald-input-cache-store v0.1.0 (/workspace/bald/crates/bald-input-cache-store)
+   Compiling bald-layout-bin-merge-core v0.1.0 (/workspace/bald/crates/bald-layout-bin-merge-core)
+   Compiling bald-layout-bin-script v0.1.0 (/workspace/bald/crates/bald-layout-bin-script)
+   Compiling bald-layout-bin-merge-scan v0.1.0 (/workspace/bald/crates/bald-layout-bin-merge-scan)
+   Compiling bald-layout-bin-chunks v0.1.0 (/workspace/bald/crates/bald-layout-bin-chunks)
+   Compiling bald-layout-bin-pack v0.1.0 (/workspace/bald/crates/bald-layout-bin-pack)
+   Compiling bald-layout-bin-classify v0.1.0 (/workspace/bald/crates/bald-layout-bin-classify)
+    Finished `test` profile [unoptimized] target(s) in 3.14s
+     Running unittests src/lib.rs (/tmp/bald-serial-tests/debug/deps/bald_layout_bin_classify-a42e938fddb3adf1)
+
+running 2 tests
+test tests::name_lookup_switches_to_hashing_without_changing_first_use_order ... ok
+test tests::chunk_lookup_indexes_exotic_tail_and_preserves_content_equality ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

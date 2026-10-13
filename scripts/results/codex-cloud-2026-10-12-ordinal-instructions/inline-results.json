@@ -1,0 +1,38 @@
+[
+  {
+    "case": "archive-100-percent",
+    "repeat": 0,
+    "instructions": 20562742,
+    "verified": true
+  },
+  {
+    "case": "archive-100-percent",
+    "repeat": 1,
+    "instructions": 20563726,
+    "verified": true
+  },
+  {
+    "case": "archive-100-percent",
+    "repeat": 2,
+    "instructions": 20563648,
+    "verified": true
+  },
+  {
+    "case": "custom-sections-12288",
+    "repeat": 0,
+    "instructions": 45946339,
+    "verified": true
+  },
+  {
+    "case": "custom-sections-12288",
+    "repeat": 1,
+    "instructions": 45946339,
+    "verified": true
+  },
+  {
+    "case": "custom-sections-12288",
+    "repeat": 2,
+    "instructions": 45946339,
+    "verified": true
+  }
+]

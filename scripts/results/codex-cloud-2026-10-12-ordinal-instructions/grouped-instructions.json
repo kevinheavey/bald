@@ -1,0 +1,7 @@
+{
+  "scope": "Self instruction counts from first repetition, grouped across inline source attribution; Callgrind Ir, not native hardware counters",
+  "baseline": {"preclassification":1198856,"packing_and_geometry":839513,"memcpy":245665,"total":20306290},
+  "ordinal": {"preclassification":1276871,"packing_and_geometry":976422,"memcpy":260077,"total":20541806},
+  "compact": {"preclassification":1230032,"packing_and_geometry":976422,"memcpy":231286,"total":20462735},
+  "inline": {"preclassification":1276871,"packing_and_geometry":999241,"memcpy":260100,"total":20562742}
+}
