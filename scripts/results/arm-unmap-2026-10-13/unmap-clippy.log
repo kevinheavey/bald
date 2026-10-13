@@ -1,0 +1,5 @@
+    Checking rayon-core v1.13.0 (/home/user/bald-arm-20261013/third-party/rayon-core)
+    Checking bald-output-policy v0.1.0 (/home/user/bald-arm-20261013/crates/bald-output-policy)
+    Checking rayon v1.12.0
+    Checking bald-output-unmap v0.1.0 (/home/user/bald-arm-20261013/crates/bald-output-unmap)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2.20s

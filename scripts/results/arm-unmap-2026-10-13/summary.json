@@ -1,0 +1,117 @@
+{
+  "production_adopted": false,
+  "complete": true,
+  "holm_comparisons": 12,
+  "wins": 0,
+  "losses": 2,
+  "cells": [
+    {
+      "case": "libmergedlo.so-release.fresh.no-fork",
+      "candidate_over_control": [
+        1.0128974581479921,
+        0.9693097317797978,
+        1.0584452286874755
+      ],
+      "verdict": "not_established"
+    },
+    {
+      "case": "libmergedlo.so-release.fresh.fork",
+      "candidate_over_control": [
+        0.9968432894005066,
+        0.9820297579308516,
+        1.0118802771481719
+      ],
+      "verdict": "not_established"
+    },
+    {
+      "case": "libmergedlo.so-release.reuse.no-fork",
+      "candidate_over_control": [
+        1.0506097376873371,
+        1.003261214641836,
+        1.100192855873039
+      ],
+      "verdict": "not_established"
+    },
+    {
+      "case": "libmergedlo.so-release.reuse.fork",
+      "candidate_over_control": [
+        1.0179190233574391,
+        1.0001425666371904,
+        1.0360114374462355
+      ],
+      "verdict": "not_established"
+    },
+    {
+      "case": "clang-release.fresh.no-fork",
+      "candidate_over_control": [
+        0.9976488430691156,
+        0.9686027350538495,
+        1.0275659752517743
+      ],
+      "verdict": "not_established"
+    },
+    {
+      "case": "clang-release.fresh.fork",
+      "candidate_over_control": [
+        0.9957140204153223,
+        0.9746174863449225,
+        1.0172672092821107
+      ],
+      "verdict": "not_established"
+    },
+    {
+      "case": "clang-release.reuse.no-fork",
+      "candidate_over_control": [
+        1.05209705186061,
+        1.039511952617064,
+        1.0648345156080667
+      ],
+      "verdict": "loss"
+    },
+    {
+      "case": "clang-release.reuse.fork",
+      "candidate_over_control": [
+        1.068351235247291,
+        1.0589434023156556,
+        1.0778426489635806
+      ],
+      "verdict": "loss"
+    },
+    {
+      "case": "tensorflow-debug.fresh.no-fork",
+      "candidate_over_control": [
+        0.988926476032226,
+        0.9513345323410748,
+        1.0280038637837345
+      ],
+      "verdict": "not_established"
+    },
+    {
+      "case": "tensorflow-debug.fresh.fork",
+      "candidate_over_control": [
+        1.0155423995722959,
+        0.9831449084370399,
+        1.0490074824967701
+      ],
+      "verdict": "not_established"
+    },
+    {
+      "case": "tensorflow-debug.reuse.no-fork",
+      "candidate_over_control": [
+        1.0137707004350043,
+        0.9851879944710277,
+        1.0431826603939625
+      ],
+      "verdict": "not_established"
+    },
+    {
+      "case": "tensorflow-debug.reuse.fork",
+      "candidate_over_control": [
+        1.0325708733580745,
+        1.0130070262492779,
+        1.05251255014009
+      ],
+      "verdict": "not_established"
+    }
+  ]
+}
