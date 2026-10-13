@@ -12,6 +12,10 @@ def current_command(linker,wl,out,threads):
  if linker=='control':argv[0]=str(r/'bald-control')
  return argv
 s.command=current_command
+original_speedup=s.paired_speedup
+def confirmation_speedup(a,b,level=.95):
+ return original_speedup(a,b,level)
+s.paired_speedup=confirmation_speedup
 report={'complete':False,'rounds':24,'threads':4,'interim_alpha':{},'binaries':{a:hashlib.file_digest(Path(p).open('rb'),'sha256').hexdigest() for a,p in [('bald',s.BALD),('control',r/'bald-control'),('mold',s.MOLD)]},'cells':[],'input_manifests':{}}
 runner=s.Runner()
 for wl in s.workload_matrix():
