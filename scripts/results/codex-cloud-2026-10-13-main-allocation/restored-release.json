@@ -1,0 +1,10 @@
+[
+  {
+    "path": "/workspace/bald/target/release/bald",
+    "sha256": "baf514a18522b294d6ebfb216fd551b174a15e0c52def658d6928b779a1ea786"
+  },
+  {
+    "path": "/workspace/bald/target/release/bald-dynamic",
+    "sha256": "32a8a7da7a9c5a01a003ffc3a88d44882ef4066a319217239727a133c566a08c"
+  }
+]

@@ -94,3 +94,12 @@ preserve main's 96-byte layout.
 
 Latest main 224070e88 adds experiment documentation only relative to tested
 baseline 76e239391; Rust sources, manifests and lockfile are identical.
+
+The raw native diagnostic's scope string inherited the previous runner's
+three-image/two-case wording. Its structured binary/sample fields record the
+actual two-image/four-case run (960 links); archived runner documentation is
+corrected. Measurements are unchanged.
+
+After studies, diagnostic image copies were removed and the verified candidate
+release pair restored; both CLIs return their version successfully. Artifact
+SHA restoration is recorded in restored-release.json.
