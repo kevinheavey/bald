@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 export PATH=/root/.cargo/bin:/root/.local/bin:$PATH
-while systemctl is-active --quiet bald-arm-20261013-stream-screen; do sleep 5; done
+while systemctl is-active --quiet bald-arm-20261013-nul-screen; do sleep 5; done
 r=/home/user/bald-arm-20261013-evidence
 python3 - <<'CHECK'
 import json
