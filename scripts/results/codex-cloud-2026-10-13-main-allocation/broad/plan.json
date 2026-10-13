@@ -1,0 +1,26 @@
+{
+  "baseline": "76e239391",
+  "candidate": "3c4117f78",
+  "cases": [],
+  "replicas": 18,
+  "blocks": 1,
+  "rounds": 12,
+  "arms": [
+    "before",
+    "after",
+    "control"
+  ],
+  "cpu_limit": 2,
+  "threads": [
+    1,
+    4
+  ],
+  "planned_links": 20736,
+  "family_contrasts": 64,
+  "method": "Independent ordinary copies; balanced preparation/execution/case order; clustered by all 48 preparations. Two source and two same-source control comparisons. Frozen lossless compressed archives expand to independent ordinary tmpfs primary files; buddy file per source hardlinked identically for all arms. All decompression/hash/preparation included in campaign quota guard and excluded from link clock.",
+  "bias": "Worst same-source interval bound across both cases corrects source bounds. Source gain iff corrected lower >1.01; source loss iff corrected upper <.99. Inconclusive is not equivalence. No valid statistical retry.",
+  "retention": "Qualification gain with no qualified loss; broader corpus reports all 32 cells, including inconclusive results. No claim of noninferiority from absence of qualified loss.",
+  "guards": "No active compilers, quiet host, verified fresh process/output, BALD_CACHE=0, every block and whole cohort zero quota delta including preparation; corrected Python clock stops before exit-event cleanup and reaping for all arms; no pooling with old-clock cohorts.",
+  "mechanism": "Same-layout dropless result-buffer reuse; no-script live per-file name lower-bound reservation; no packing-order or compact-header change.",
+  "stage": "broad"
+}
