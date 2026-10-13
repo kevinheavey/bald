@@ -1,0 +1,14 @@
+[
+  {
+    "path": "/workspace/bald/target/release/bald",
+    "source": "/tmp/bald-name-ordinals-final-20261012/before/bald",
+    "sha256": "aad15162e4ff3cb19b535fa5a0cd93f3c67599a17581fe2df8e206c99a031f3a",
+    "source_commit": "30bb37cb4db5fe6779b3c82a4dc5c4bd2028e03f"
+  },
+  {
+    "path": "/workspace/bald/target/release/bald-dynamic",
+    "source": "/tmp/bald-name-ordinals-final-20261012/before/bald-dynamic",
+    "sha256": "1a344e9d87723008922c2bbccfbab4764d3d6ee66a325cfa873b7fc5fe466c8b",
+    "source_commit": "30bb37cb4db5fe6779b3c82a4dc5c4bd2028e03f"
+  }
+]

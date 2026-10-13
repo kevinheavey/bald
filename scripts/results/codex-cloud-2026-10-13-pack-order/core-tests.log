@@ -1,0 +1,40 @@
+
+running 35 tests
+test archive_basic_extraction ... ok
+test archive_circular_deps_without_groups ... ok
+test archive_members_are_lazy ... ok
+test archive_members_defining_one_symbol_strongly_collide ... ok
+test archives_ignore_members_that_are_not_objects ... ok
+test c_code_with_data_rodata_and_bss ... ok
+test common_symbol_upgraded_by_archive_definition ... ok
+test common_symbols_merge ... ok
+test custom_entry_point ... ok
+test discard_all_omits_local_symbols_but_keeps_the_symbol_table ... ok
+test duplicate_symbol_is_an_error ... ok
+test earlier_archive_strong_definition_beats_later_weak_member ... ok
+test entry_and_defsym_names_extract_archive_members ... ok
+test gotpcrel_relaxation_keeps_the_slot_out_of_reach ... ok
+test gotpcrel_to_an_absolute_symbol_relaxes_only_at_a_fixed_address ... ok
+test huge_archive_keeps_raw_members_lazy ... ok
+test huge_section_alignment_leaves_the_padding_sparse ... ok
+test legacy_gotpcrel_data_bytes_keep_slot ... ok
+test legacy_gotpcrel_local_relaxation ... ok
+test legacy_gotpcrel_weak_undefined_keeps_slot ... ok
+test library_search_with_dash_l ... ok
+test linker_defined_symbols ... ok
+test many_objects_stress ... ok
+test minimal_exit_code ... ok
+test missing_library_is_an_error ... ok
+test multiple_files_cross_references ... ok
+test pic_objects_with_got_relaxation ... ok
+test real_got_slot_non_relaxable ... ok
+test sysroot_applies_to_absolute_inputs_in_nested_library_scripts ... ok
+test sysroot_expands_marked_library_search_paths ... ok
+test thin_archive ... ok
+test undefined_symbol_is_an_error ... ok
+test weak_definition_prevents_extraction ... ok
+test weak_symbol_overridden_by_strong ... ok
+test weak_undefined_resolves_to_zero ... ok
+
+test result: ok. 35 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.87s
+

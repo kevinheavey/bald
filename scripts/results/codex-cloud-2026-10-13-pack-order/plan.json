@@ -1,0 +1,25 @@
+{
+  "baseline": "246ad4743fc1e11ba24964a3fb858f0c7e071b11",
+  "candidate": "f6fbf8b8f067485c43fa16c6fe3693a2c4b5112e",
+  "cases": [
+    "archive-100-percent",
+    "custom-sections-12288"
+  ],
+  "replicas": 48,
+  "blocks": 4,
+  "rounds": 24,
+  "arms": [
+    "before",
+    "after",
+    "control"
+  ],
+  "cpu_limit": 2,
+  "threads": 1,
+  "planned_links": 27648,
+  "family_contrasts": 4,
+  "method": "Independent ordinary copies, balanced preparation/execution/case order, cluster intervals by all 48 preparations. Two source comparisons and two same-source controls.",
+  "bias": "Worst same-source interval bound across both cases corrects source bounds. Source gain iff corrected lower >1.01; source loss iff corrected upper <.99. Inconclusive is not equivalence. No valid statistical retry.",
+  "retention": "At least one qualified source gain among the two predeclared cases, no qualified source loss in the other; broader new-source validation needed before promotion.",
+  "guards": "No active compilers, quiet host, verified fresh process/output, BALD_CACHE=0, every block and whole cohort zero quota delta including preparation; corrected Python clock stops before exit-event cleanup and reaping for all arms; no pooling with old-clock cohorts.",
+  "mechanism": "Statically dispatched lookup after geometry validation; ordinary insert before chunk layout, original metadata, no geometry/deletion inline annotations."
+}
