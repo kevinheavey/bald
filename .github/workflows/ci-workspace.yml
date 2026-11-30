@@ -72,6 +72,8 @@ jobs:
           export SCCACHE_CACHE_SIZE=2G
           export SCCACHE_IDLE_TIMEOUT=0
           trap 'sccache --show-stats || true; sccache --stop-server || true' EXIT
+          # Start outside the test subreaper so it can finish before this step stops the server.
+          sccache --start-server
 
           targets=()
           if [[ "$SHARD" != control ]]; then
