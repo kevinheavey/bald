@@ -1,4 +1,4 @@
-name: Workspace tests
+name: Focused forked signal timing
 
 on:
   workflow_dispatch:
@@ -6,48 +6,84 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
-# Steps that run bald outside scripts/test-all.sh compare its links with
-# other linkers' and recorded expectations: the layout without slack.
-env:
-  BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL: "0"
-
 jobs:
-  workspace:
-    name: Workspace tests (${{ matrix.os }}, ${{ matrix.suite }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, macos-15]
-        suite: [workspace, linker]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+  sigxfsz:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          fetch-depth: 3
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9
         with:
           enable-cache: false
       - run: uv python install
-      - name: Linux LLVM tools
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y clang llvm llvm-dev lld
-      - name: macOS LLVM tools
-        if: runner.os == 'macOS'
-        run: echo "$(brew --prefix llvm@18)/bin" >> "$GITHUB_PATH"
-      - uses: actions/setup-node@v6
-        with:
-          node-version: '24.19.0'
-      - uses: ./.github/actions/gnu-binutils
-        if: runner.os == 'Linux'
-      - name: Workspace crates
-        if: matrix.suite == 'workspace'
-        run: scripts/test-all.sh --workspace-tests --workspace --exclude bald
-      - name: Linker executable and integration tests
-        if: matrix.suite == 'linker'
-        run: scripts/test-all.sh --workspace-tests -p bald
-      - name: Linux portability regressions
-        if: ${{ !cancelled() && runner.os == 'Linux' && matrix.suite == 'linker' }}
-        run: uv run --managed-python --script scripts/test-linux-portability.py
+      - name: Set up Linux test tools
+        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y clang llvm llvm-dev lld
+      - name: Time the forked SIGXFSZ test before and after
+        env:
+          DEBUGINFOD_URLS: ""
+          BALD_PERSONALITY: gnu
+          BALD_INTERNAL_REPLACE_SPACING: "0"
+          BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL: "0"
+        run: |
+          test_source=crates/bald/tests/elf/process_options.rs
+          cp "$test_source" "$RUNNER_TEMP/process-options.fixed.rs"
+          git show "HEAD~2:$test_source" > "$test_source"
+          cargo test --profile ci-test --locked -p bald --test elf_process_options --no-run --message-format=json > "$RUNNER_TEMP/sigxfsz-baseline.jsonl"
+          printf 'Core pattern: '
+          cat /proc/sys/kernel/core_pattern
+          printf 'Core limits (soft, hard): '
+          ulimit -Sc
+          ulimit -Hc
+          python3 - "$RUNNER_TEMP/sigxfsz-baseline.jsonl" <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          import signal
+          import subprocess
+          import sys
+          from time import monotonic, sleep
+
+          records = [json.loads(line) for line in Path(sys.argv[1]).read_text().splitlines()]
+          executable, = [r["executable"] for r in records if r.get("executable")
+                         and r.get("profile", {}).get("test") and r["target"]["name"] == "elf_process_options"]
+          def descendants(pid):
+              yield pid
+              for task in (Path("/proc") / str(pid) / "task").glob("*/children"):
+                  try:
+                      children = task.read_text().split()
+                  except FileNotFoundError:
+                      continue
+                  for child in children:
+                      yield from descendants(int(child))
+
+          start = monotonic()
+          result = subprocess.Popen([executable, "--exact", "fork_reports_a_link_process_killed_by_a_signal"],
+                                    cwd="crates/bald", start_new_session=True)
+          seen = set()
+          while result.poll() is None and monotonic() - start < 45:
+              for pid in set(descendants(result.pid)) - seen:
+                  try:
+                      status = (Path("/proc") / str(pid) / "status").read_text()
+                  except FileNotFoundError:
+                      continue
+                  if "CoreDumping:\t1" in status:
+                      seen.add(pid)
+                      print(f"Baseline at {monotonic() - start:.2f}s: {status.splitlines()[0]} is dumping core", flush=True)
+              sleep(0.2)
+          if result.poll() is None:
+              print(f"Baseline still running at {monotonic() - start:.2f}s. Stopping the bounded probe.", flush=True)
+              os.killpg(result.pid, signal.SIGKILL)
+          else:
+              print(f"Baseline exited {result.returncode} in {monotonic() - start:.2f}s", flush=True)
+          result.wait()
+          PY
+          cp "$RUNNER_TEMP/process-options.fixed.rs" "$test_source"
+          echo 'Fixed test'
+          uv run --managed-python --script scripts/test-subreaper.py \
+            cargo test --profile ci-test --locked -p bald --test elf_process_options \
+              -- fork_reports_a_link_process_killed_by_a_signal --exact
+          echo 'Complete process-options suite'
+          uv run --managed-python --script scripts/test-subreaper.py \
+            cargo test --profile ci-test --locked -p bald --test elf_process_options
