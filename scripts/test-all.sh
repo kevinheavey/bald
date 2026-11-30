@@ -60,7 +60,8 @@ workspace_tests() {
     echo "== test suite =="
     # Finish every target, then report failed tests and skipped test bodies.
     cargo test --profile ci-test --locked --no-fail-fast "$@" -- --nocapture 2>&1 | tee "$LOG" \
-        | grep --line-buffered -aE '^(test result|running [0-9]+ tests|error|test .* FAILED|thread .* panicked at|test .* has been running for)'
+        | grep --line-buffered -aE -e '^[[:space:]]*(Finished |Running (unittests |tests/)|Doc-tests )' \
+            -e '^(test result|running [0-9]+ tests|error|test .* FAILED|thread .* panicked at|test .* has been running for)'
     local suite_rc=${PIPESTATUS[0]}
 
     echo
