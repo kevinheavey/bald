@@ -2,6 +2,11 @@ name: Workspace tests
 
 on:
   workflow_dispatch:
+    inputs:
+      seed_cache:
+        description: Compile the linker test targets and save their compiler cache
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -21,7 +26,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [control, 1, 2]
+        shard: ${{ fromJSON(inputs.seed_cache && '["seed"]' || '["control", "1", "2"]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -44,16 +49,28 @@ jobs:
         with:
           path: ${{ runner.temp }}/bald-sccache
           key: bald-linker-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', '.cargo/config.toml') }}-${{ github.sha }}
-          fail-on-cache-miss: true
+          fail-on-cache-miss: ${{ !inputs.seed_cache }}
           restore-keys: |
             bald-linker-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', '.cargo/config.toml') }}-
+      - name: Seed linker compiler cache
+        if: inputs.seed_cache
+        env:
+          RUSTC_WRAPPER: sccache
+          SCCACHE_DIR: ${{ runner.temp }}/bald-sccache
+          SCCACHE_CACHE_SIZE: 2G
+          BALD_REQUIRE_NATIVE_LTO: '1'
+        run: |
+          trap 'sccache --show-stats || true; sccache --stop-server || true' EXIT
+          cargo test --profile ci-test --locked -p bald --no-run
       - name: Linker executable and integration tests
+        if: '!inputs.seed_cache'
         env:
           SHARD: ${{ matrix.shard }}
         run: |
           export RUSTC_WRAPPER=sccache
           export SCCACHE_DIR="$RUNNER_TEMP/bald-sccache"
           export SCCACHE_CACHE_SIZE=2G
+          export SCCACHE_IDLE_TIMEOUT=0
           trap 'sccache --show-stats || true; sccache --stop-server || true' EXIT
 
           targets=()
@@ -68,11 +85,11 @@ jobs:
           fi
           scripts/test-all.sh --workspace-tests -p bald "${targets[@]}"
       - name: Save linker compiler cache
-        if: matrix.shard == 'control' && steps.linker-cache.outputs.cache-hit != 'true'
+        if: inputs.seed_cache && steps.linker-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v5
         with:
           path: ${{ runner.temp }}/bald-sccache
           key: ${{ steps.linker-cache.outputs.cache-primary-key }}
       - name: Linux portability regressions
-        if: ${{ !cancelled() && matrix.shard != 2 }}
+        if: ${{ !cancelled() && !inputs.seed_cache && matrix.shard != '2' }}
         run: uv run --managed-python --script scripts/test-linux-portability.py

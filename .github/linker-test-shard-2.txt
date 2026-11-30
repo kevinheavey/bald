@@ -43,6 +43,7 @@ macho_diagnostics
 macho_fixups
 macho_icf_dynamic
 macho_import_policy
+macho_links
 macho_metadata
 macho_relink_fuzz
 macho_relocatable

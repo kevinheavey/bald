@@ -40,7 +40,6 @@ macho_fast_relink
 macho_import_relink
 macho_layout_options
 macho_ld64_options
-macho_links
 macho_lto_features
 macho_option_outputs
 macho_runtime
