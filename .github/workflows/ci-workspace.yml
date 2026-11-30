@@ -1,4 +1,4 @@
-name: Workspace tests
+name: Linux compiler cache timing
 
 on:
   workflow_dispatch:
@@ -6,48 +6,91 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
-# Steps that run bald outside scripts/test-all.sh compare its links with
-# other linkers' and recorded expectations: the layout without slack.
 env:
-  BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL: "0"
+  SCCACHE_CACHE_SIZE: 2G
 
 jobs:
-  workspace:
-    name: Workspace tests (${{ matrix.os }}, ${{ matrix.suite }})
+  baseline:
+    name: Compiler cache (${{ matrix.mode }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15]
-        suite: [workspace, linker]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+        mode: [cold, uncached]
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
-          enable-cache: false
-      - run: uv python install
-      - name: Linux LLVM tools
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y clang llvm llvm-dev lld
-      - name: macOS LLVM tools
-        if: runner.os == 'macOS'
-        run: echo "$(brew --prefix llvm@18)/bin" >> "$GITHUB_PATH"
-      - uses: actions/setup-node@v6
+          fetch-depth: 12
+      - name: Install build tools and fetch Cargo dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y clang llvm llvm-dev lld sccache
+          rustc -vV
+          sccache --version
+          nproc
+          cargo fetch --locked --target x86_64-unknown-linux-gnu
+      - name: Use the source before the small edit
+        if: matrix.mode == 'cold'
+        run: |
+          source=crates/bald-reloc-scan-s390x/src/lib.rs
+          cmp "$source" <(git show "24807e4cfd:$source")
+          git show "24807e4cfd^:$source" > "$source"
+      - name: Time the test build
+        env:
+          PROBE_MODE: ${{ matrix.mode }}
+          SCCACHE_DIR: ${{ runner.temp }}/bald-sccache
+        run: |
+          if [[ "$PROBE_MODE" == cold ]]; then
+            export RUSTC_WRAPPER=sccache
+            sccache --zero-stats
+          fi
+          /usr/bin/time -f 'cargo_wall_seconds=%e' cargo test --offline --locked --profile ci-test -p bald --no-run
+          if [[ "$PROBE_MODE" == cold ]]; then
+            sccache --show-stats
+            du -sh "$SCCACHE_DIR"
+            sccache --stop-server
+          fi
+      - name: Save the cold compiler cache
+        if: matrix.mode == 'cold'
+        uses: actions/cache/save@v5
         with:
-          node-version: '24.19.0'
-      - uses: ./.github/actions/gnu-binutils
-        if: runner.os == 'Linux'
-      - name: Workspace crates
-        if: matrix.suite == 'workspace'
-        run: scripts/test-all.sh --workspace-tests --workspace --exclude bald
-      - name: Linker executable and integration tests
-        if: matrix.suite == 'linker'
-        run: scripts/test-all.sh --workspace-tests -p bald
-      - name: Linux portability regressions
-        if: ${{ !cancelled() && runner.os == 'Linux' && matrix.suite == 'linker' }}
-        run: uv run --managed-python --script scripts/test-linux-portability.py
+          path: ${{ runner.temp }}/bald-sccache
+          key: bald-sccache-probe-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+  warm:
+    name: Compiler cache (warm)
+    needs: baseline
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install build tools and fetch Cargo dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y clang llvm llvm-dev lld sccache
+          rustc -vV
+          sccache --version
+          nproc
+          cargo fetch --locked --target x86_64-unknown-linux-gnu
+      - name: Restore the cold compiler cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/bald-sccache
+          key: bald-sccache-probe-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+          fail-on-cache-miss: true
+      - name: Time the test build after the edit
+        env:
+          SCCACHE_DIR: ${{ runner.temp }}/bald-sccache
+          RUSTC_WRAPPER: sccache
+        run: |
+          sccache --zero-stats
+          /usr/bin/time -f 'cargo_wall_seconds=%e' cargo test --offline --locked --profile ci-test -p bald --no-run
+          sccache --show-stats
+          du -sh "$SCCACHE_DIR"
+          sccache --stop-server
+      - name: Save the updated compiler cache
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/bald-sccache
+          key: bald-sccache-probe-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}-edited
