@@ -548,7 +548,6 @@ dependencies = [
  "bald-balanced-order-types",
  "bald-call-graph-types",
  "bald-chroot",
- "bald-driver-options",
  "bald-error",
  "bald-temporal-profile",
 ]
@@ -10779,6 +10778,7 @@ dependencies = [
  "bald-args-values",
  "bald-bumpalloc",
  "bald-cache-path-policy",
+ "bald-driver-options",
  "bald-driver-reports",
  "bald-elf-estimate",
  "bald-elf-replace-spaced",
