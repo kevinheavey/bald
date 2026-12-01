@@ -264,6 +264,10 @@ fn parse_with(
                     | "-t"
                     | "--time"
                     | "--stats"
+                    | "--fork"
+                    | "-fork"
+                    | "--no-fork"
+                    | "-no-fork"
                     | "--incremental"
                     | "--no-incremental"
                     | "--print-gc-sections"
@@ -314,6 +318,7 @@ fn parse_with(
                     | "--stack-first"
                     | "--no-stack-first"
                     | "--help"
+                    | "--help-all"
                     | "-h"
                     | "--version"
                     | "-v"
@@ -388,6 +393,10 @@ fn parse_with(
             "--trace" | "-t" => opts.trace = true,
             "--time" => opts.time = true,
             "--stats" => opts.stats = true,
+            "--fork" | "-fork" | "--no-fork" | "-no-fork" => {
+                opts.fork = matches!(key, "--fork" | "-fork");
+                opts.relink_ignored_args.push(original_args.len() - args.len() - 1);
+            }
             "--incremental" => explicit_incremental = Some(true),
             "--no-incremental" => explicit_incremental = Some(false),
             "--time-trace" => opts.time_trace = Some(inline.map_or_else(PathBuf::new, PathBuf::from)),
@@ -511,7 +520,7 @@ fn parse_with(
                 let base = integer(value()?).context("invalid global base")?;
                 opts.global_base = (base != 0).then_some(base);
             }
-            "--help" | "-h" => {
+            "--help" | "--help-all" | "-h" => {
                 if probe.is_none() {
                     print!("{HELP}");
                 }
