@@ -1,7 +1,12 @@
-name: Workspace tests
+name: Workspace tests (macOS linker cache comparison)
 
 on:
   workflow_dispatch:
+    inputs:
+      warm:
+        description: Compare only macOS linker jobs and require an existing compiler cache
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -17,12 +22,11 @@ env:
 
 jobs:
   workspace:
-    name: Workspace tests (${{ matrix.os }}, ${{ matrix.suite }})
+    name: Workspace tests (${{ matrix.os }}, ${{ matrix.suite }}, ${{ matrix.cache }})
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15]
-        suite: [workspace, linker]
+        include: ${{ fromJSON(inputs.warm && '[{"os":"macos-15","suite":"linker","cache":"off"},{"os":"macos-15","suite":"linker","cache":"on"}]' || '[{"os":"macos-15","suite":"linker","cache":"off"},{"os":"macos-15","suite":"linker","cache":"on"},{"os":"macos-15","suite":"workspace","cache":"off"},{"os":"ubuntu-24.04","suite":"linker","cache":"on"},{"os":"ubuntu-24.04","suite":"workspace","cache":"off"}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     steps:
@@ -45,6 +49,13 @@ jobs:
       - name: macOS LLVM tools
         if: runner.os == 'macOS'
         run: echo "$(brew --prefix llvm@18)/bin" >> "$GITHUB_PATH"
+      - name: macOS compiler cache tool
+        if: runner.os == 'macOS' && matrix.cache == 'on'
+        run: |
+          if ! command -v sccache >/dev/null; then
+            HOMEBREW_NO_AUTO_UPDATE=1 brew install sccache
+          fi
+          sccache --version
       - uses: actions/setup-node@v6
         with:
           node-version: '24.19.0'
@@ -59,26 +70,32 @@ jobs:
           fi
           scripts/test-all.sh --workspace-tests --workspace --exclude bald
       - name: Restore linker compiler cache
-        if: runner.os == 'Linux' && matrix.suite == 'linker'
+        if: matrix.cache == 'on'
         id: linker-cache
         uses: actions/cache/restore@v5
         with:
           path: ${{ runner.temp }}/bald-sccache
+          fail-on-cache-miss: ${{ inputs.warm }}
           key: bald-linker-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', '.cargo/config.toml') }}-${{ github.sha }}
           restore-keys: |
             bald-linker-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', '.cargo/config.toml') }}-
       - name: Linker executable and integration tests
         if: matrix.suite == 'linker'
+        env:
+          USE_COMPILER_CACHE: ${{ matrix.cache }}
         run: |
-          if [[ "$RUNNER_OS" == Linux ]]; then
+          if [[ "$USE_COMPILER_CACHE" == on ]]; then
             export RUSTC_WRAPPER=sccache
             export SCCACHE_DIR="$RUNNER_TEMP/bald-sccache"
             export SCCACHE_CACHE_SIZE=2G
             trap 'sccache --show-stats || true; sccache --stop-server || true' EXIT
+            if [[ "$RUNNER_OS" == macOS ]]; then
+              sccache --start-server
+            fi
           fi
           scripts/test-all.sh --workspace-tests -p bald
       - name: Save linker compiler cache
-        if: runner.os == 'Linux' && matrix.suite == 'linker' && steps.linker-cache.outputs.cache-hit != 'true'
+        if: matrix.cache == 'on' && steps.linker-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v5
         with:
           path: ${{ runner.temp }}/bald-sccache
