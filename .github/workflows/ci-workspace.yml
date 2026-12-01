@@ -1,7 +1,12 @@
-name: Workspace tests
+name: Workspace tests (Linux workspace cache comparison)
 
 on:
   workflow_dispatch:
+    inputs:
+      warm:
+        description: Compare only Linux workspace jobs and require an existing compiler cache
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -17,12 +22,11 @@ env:
 
 jobs:
   workspace:
-    name: Workspace tests (${{ matrix.os }}, ${{ matrix.suite }})
+    name: Workspace tests (${{ matrix.os }}, ${{ matrix.suite }}, ${{ matrix.cache }})
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15]
-        suite: [workspace, linker]
+        include: ${{ fromJSON(inputs.warm && '[{"os":"ubuntu-24.04","suite":"workspace","cache":"off"},{"os":"ubuntu-24.04","suite":"workspace","cache":"on"}]' || '[{"os":"ubuntu-24.04","suite":"workspace","cache":"off"},{"os":"ubuntu-24.04","suite":"workspace","cache":"on"},{"os":"ubuntu-24.04","suite":"linker","cache":"on"},{"os":"macos-15","suite":"workspace","cache":"off"},{"os":"macos-15","suite":"linker","cache":"on"}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     steps:
@@ -34,10 +38,10 @@ jobs:
       - name: Linux LLVM tools
         if: runner.os == 'Linux'
         env:
-          TEST_SUITE: ${{ matrix.suite }}
+          USE_COMPILER_CACHE: ${{ matrix.cache }}
         run: |
           tools=(clang llvm llvm-dev lld)
-          if [[ "$TEST_SUITE" == linker ]]; then
+          if [[ "$USE_COMPILER_CACHE" == on ]]; then
             tools+=(sccache)
           fi
           sudo apt-get update
@@ -56,23 +60,33 @@ jobs:
           node-version: '24.19.0'
       - uses: ./.github/actions/gnu-binutils
         if: runner.os == 'Linux'
+      - name: Restore compiler cache
+        if: matrix.cache == 'on'
+        id: compiler-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/bald-sccache
+          fail-on-cache-miss: ${{ inputs.warm }}
+          key: bald-${{ matrix.suite }}-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', '.cargo/config.toml') }}-${{ github.sha }}
+          restore-keys: |
+            bald-${{ matrix.suite }}-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', '.cargo/config.toml') }}-
       - name: Workspace crates
         if: matrix.suite == 'workspace'
+        env:
+          USE_COMPILER_CACHE: ${{ matrix.cache }}
         run: |
           if [[ "$RUNNER_OS" == macOS ]]; then
             export CARGO_PROFILE_CI_TEST_OPT_LEVEL=1
             export CARGO_PROFILE_CI_TEST_DEBUG=0
+          elif [[ "$USE_COMPILER_CACHE" == on ]]; then
+            export RUSTC_WRAPPER=sccache
+            export SCCACHE_DIR="$RUNNER_TEMP/bald-sccache"
+            export SCCACHE_CACHE_SIZE=2G
+            export SCCACHE_IDLE_TIMEOUT=0
+            trap 'sccache --stop-server || true' EXIT
+            sccache --start-server
           fi
           scripts/test-all.sh --workspace-tests --workspace --exclude bald
-      - name: Restore linker compiler cache
-        if: matrix.suite == 'linker'
-        id: linker-cache
-        uses: actions/cache/restore@v5
-        with:
-          path: ${{ runner.temp }}/bald-sccache
-          key: bald-linker-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', '.cargo/config.toml') }}-${{ github.sha }}
-          restore-keys: |
-            bald-linker-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', '.cargo/config.toml') }}-
       - name: Linker executable and integration tests
         if: matrix.suite == 'linker'
         run: |
@@ -86,12 +100,12 @@ jobs:
             sccache --start-server
           fi
           scripts/test-all.sh --workspace-tests -p bald
-      - name: Save linker compiler cache
-        if: matrix.suite == 'linker' && steps.linker-cache.outputs.cache-hit != 'true'
+      - name: Save compiler cache
+        if: matrix.cache == 'on' && steps.compiler-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v5
         with:
           path: ${{ runner.temp }}/bald-sccache
-          key: ${{ steps.linker-cache.outputs.cache-primary-key }}
+          key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
       - name: Linux portability regressions
         if: ${{ !cancelled() && runner.os == 'Linux' && matrix.suite == 'linker' }}
         run: uv run --managed-python --script scripts/test-linux-portability.py
