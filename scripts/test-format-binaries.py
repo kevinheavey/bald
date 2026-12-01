@@ -30,11 +30,11 @@ def binary(directory, name):
     return directory / (name + (".exe" if os.name == "nt" else ""))
 
 
-def run(command, *, success=True):
+def run(command, *, success=True, env=None):
     result = subprocess.run(
         list(map(str, command)),
         cwd=ROOT,
-        env=ENVIRONMENT,
+        env=ENVIRONMENT if env is None else env,
         text=True,
         capture_output=True,
         timeout=120,
@@ -101,6 +101,10 @@ def main():
         version = run([binary(directory, name), "--version"]).stdout
         title = summary.splitlines()[0]
         assert title.startswith(f"{name} "), title
+        if name != "bald-wasm":
+            failure = run([binary(directory, name)], success=False)
+            assert failure.stderr.startswith(f"{name}: error["), failure.stderr
+            assert "no input files" in failure.stderr, failure.stderr
         if name == "bald-wasm":
             assert detailed == summary, "bald-wasm --help-all differs from --help"
         if name in ["bald-macho", "bald-pe"]:
@@ -108,9 +112,48 @@ def main():
             assert option in summary and option in detailed, f"{name}: missing {option} in help"
             assert "elf64-x86-64" not in detailed, f"{name}: ELF targets leaked into help"
             assert version.startswith(f"{name} "), version
+        for variable, value in [
+            ("BALD_INCREMENTAL", "bad"), ("BALD_THREADS", "bad"),
+            ("BALD_CACHE", ""), ("BALD_LTO_ADAPTER", ""), ("BALD_PERSONALITY", "bad"),
+        ]:
+            failure = run([binary(directory, name), "--help"], success=False,
+                          env={**ENVIRONMENT, variable: value})
+            assert failure.returncode == 1, failure.stderr
+            assert variable in failure.stderr, failure.stderr
+            assert "panicked" not in failure.stderr, failure.stderr
+            assert failure.stderr.startswith(f"{name}: error["), failure.stderr
+        for flags, colored in [
+            (["--color-diagnostics=always"], True),
+            (["--color-diagnostics=auto"], False),
+            (["--color-diagnostics=never"], False),
+            (["--color-diagnostics=always", "--no-color-diagnostics"], False),
+            (["--no-color-diagnostics", "--color-diagnostics=always"], True),
+        ]:
+            failure = run([binary(directory, name), *flags, "--obviously-invalid"], success=False)
+            assert ("\x1b[" in failure.stderr) == colored, failure.stderr
+            assert failure.stderr.count("error[") == 1, failure.stderr
+        allowed = {"bald-elf": {"gnu"}, "bald-macho": {"darwin"},
+                   "bald-pe": {"link", "gnu"}, "bald-wasm": {"wasm"}}
+        if name in allowed:
+            for flavor in ["gnu", "darwin", "link", "wasm"]:
+                if flavor in allowed[name]:
+                    run([binary(directory, name), "-flavor", flavor, "--help"])
+                else:
+                    failure = run([binary(directory, name), "-flavor", flavor, "--help"], success=False)
+                    assert "cannot use -flavor" in failure.stderr, failure.stderr
     for flavor in ["darwin", "link", "wasm"]:
         version = run([binary(directory, "bald"), "-flavor", flavor, "--version"]).stdout
         assert "LLD" in version, f"{flavor}: missing compatibility version: {version}"
+        failure = run([binary(directory, "bald"), "-flavor", flavor,
+                       "--color-diagnostics=always", "--obviously-invalid"], success=False)
+        assert "\x1b[1;31merror[" in failure.stderr, failure.stderr
+        assert failure.stderr.count("error[") == 1, failure.stderr
+        assert "\x1b[1;31merror:" not in failure.stderr, failure.stderr
+        for flag in ["--help", "--help-all"]:
+            help_text = run([binary(directory, "bald"), "-flavor", flavor, flag]).stdout
+            option = {"darwin": "-platform_version", "link": "/machine:", "wasm": "--no-entry"}[flavor]
+            assert option in help_text, f"{flavor} {flag}: missing {option}"
+            assert "elf64-x86-64" not in help_text, f"{flavor} {flag}: ELF help leaked"
     check_dependencies()
     with tempfile.TemporaryDirectory(prefix="bald-format-binaries-") as temporary:
         root = Path(temporary)
@@ -133,10 +176,47 @@ def main():
             objects[package] = obj
             output = root / package
             check_equivalence(directory, package, [obj], flags, output)
+            if package in ["bald-macho", "bald-pe", "bald-wasm"]:
+                expected = output.read_bytes()
+                for override in [["--lto-library=unused-runtime"], ["--lto-library", "unused-runtime"]]:
+                    # A runtime override neither chooses a format nor depends on
+                    # where architecture options appear. No bitcode loads it.
+                    for arguments in [[*override, *flags], [*flags, *override]]:
+                        run([binary(directory, "bald"), *arguments, obj, "-o", output])
+                        assert output.read_bytes() == expected, f"{package}: override changed the format"
             if package != "bald-wasm":
                 dependency_file = root / f"{package}.d"
                 run([binary(directory, package), *flags, obj, "--dependency-file", dependency_file, "-o", output])
                 assert str(obj) in dependency_file.read_text(), f"{package}: missing dependency"
+        for flavor, package, flags in [
+            ("darwin", "bald-macho", ["-static", "-arch", "x86_64", "-platform_version", "macos", "11.0", "11.0"]),
+            ("link", "bald-pe", ["/entry:entry", "/subsystem:console"]),
+        ]:
+            for other, obj in objects.items():
+                if other == package or other == "bald-wasm":
+                    continue
+                output = root / "preserve-explicit-format-output"
+                output.write_bytes(b"previous output")
+                destination = [f"/out:{output}"] if flavor == "link" else ["-o", output]
+                failure = run([
+                    binary(directory, "bald"), "-flavor", flavor, *flags, obj, *destination,
+                ], success=False)
+                assert "this executable links" in failure.stderr, failure.stderr
+                assert output.read_bytes() == b"previous output", f"{flavor}: damaged previous output"
+        # GNU-style LLD also serves MinGW; pinning it to ELF would break Clang.
+        run([binary(directory, "bald"), "-flavor", "gnu", "-m", "i386pep",
+             "-e", "entry", objects["bald-pe"], "-o", root / "mingw-output"])
+        run([binary(directory, "bald-pe"), "-flavor", "gnu", "-m", "i386pep",
+             "-e", "entry", objects["bald-pe"], "-o", root / "standalone-mingw-output"])
+        ambiguous = root / "ambiguous.bc"
+        run([clang, "--target=x86_64-pc-windows-msvc", "-emit-llvm", "-c", source, "-o", ambiguous])
+        failure = run([binary(directory, "bald"), "--personality=gnu", "--lto-library=unused-runtime", ambiguous,
+                       "-o", root / "ambiguous-output"], success=False)
+        assert "cannot infer the target object format" in failure.stderr, failure.stderr
+        assert "-flavor" in failure.stderr, failure.stderr
+        failure = run([binary(directory, "bald"), "--lto-library=unused-runtime", objects["bald-elf"],
+                       "-o", root / "elf-lto-override"], success=False)
+        assert "--lto-library is not supported for ELF" in failure.stderr, failure.stderr
         for package in ["bald-elf", "bald-macho", "bald-pe"]:
             for other, obj in objects.items():
                 if other == package:

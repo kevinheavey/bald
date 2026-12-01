@@ -1,5 +1,7 @@
 # Bald
 
+<img src="assets/bald-logo.jpg" alt="Bald logo" width="200">
+
 Bald is the world's fastest linker for ELF, Mach-O, PE/COFF, and WebAssembly. It achieves superior performance by:
 
 1. Supporting incremental linking.
@@ -99,8 +101,15 @@ The following section describes how to use Bald directly from the command line, 
 ## Using Bald from the command line
 
 For direct linking, run `bald [options] <input>...`. Use `bald --help` for
-common options or `bald --help-all` for the full option reference. Bald detects
+common options or `bald --help-all` for detailed help. Bald detects
 the input format, including WebAssembly. Pass `--stats` to print link timings.
+
+To select a driver explicitly, put `-flavor` first: `gnu` for ELF or MinGW,
+`darwin` for Mach-O, `link` for PE/COFF, or `wasm` for WebAssembly.
+For example, `bald -flavor link --help` shows the Windows driver's options.
+For ELF, `--personality=gnu|lld` selects compatibility behavior within that
+format; it does not select an output format. Bald's cache, threading,
+incremental, and reporting options preserve the selected driver.
 
 Incremental linking is opt-out for debug-like builds (`--no-incremental`)
 and opt-in for release-like builds (`--incremental`). Bald uses debug information

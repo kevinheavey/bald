@@ -220,6 +220,84 @@ fn wasm_reports_preserve_input_output_and_stdout() {
 }
 
 #[test]
+fn wasm_thinlto_side_outputs_cannot_replace_inputs_or_reports() {
+    if !crate::harness::lto_helper() {
+        return;
+    }
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    compile(dir, "entry", "int f(void) { return 42; }", &["-flto=thin"]);
+    let input = dir.join("entry.o");
+    let bytes = std::fs::read(&input).unwrap();
+    let run = |flags: &[&str]| {
+        bald(dir, &[&["--cache=0", "--no-entry", "--export=f", "entry.o", "-o", "out.wasm"][..], flags].concat())
+    };
+    let index = dir.join("entry.o.thinlto.bc");
+    let imports = dir.join("entry.o.imports");
+    for (args, expected) in [
+        (&["--thinlto-index-only=entry.o"][..], "would replace input"),
+        (&["--thinlto-emit-index-files", "--Map=./entry.o.thinlto.bc"], "used more than once (ThinLTO)"),
+        (
+            &["--thinlto-emit-index-files", "--thinlto-emit-imports-files", "--Map=entry.o.imports"],
+            "used more than once (ThinLTO)",
+        ),
+        (&["--thinlto-emit-index-files", "--cache=entry.o.thinlto.bc"], "BALD_CACHE namespace conflicts"),
+    ] {
+        let output = run(args);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success() && stderr.contains(expected), "{args:?}: {stderr}");
+        assert_eq!(std::fs::read(&input).unwrap(), bytes);
+        assert!(!index.exists() && !imports.exists() && !dir.join("out.wasm").exists());
+    }
+    let output = run(&["--thinlto-emit-index-files", "--thinlto-emit-imports-files", "--Map=out.map"]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(std::fs::read(&index).unwrap().starts_with(b"BC\xc0\xde"));
+    assert!(imports.exists() && dir.join("out.map").exists());
+
+    std::fs::write(&index, b"previous index").unwrap();
+    std::fs::remove_file(&imports).unwrap();
+    let module = std::fs::read(dir.join("out.wasm")).unwrap();
+    let failed = bald(
+        dir,
+        &[
+            "--cache=0",
+            "--no-entry",
+            "--export=missing",
+            "--thinlto-emit-index-files",
+            "--thinlto-emit-imports-files",
+            "entry.o",
+            "-o",
+            "out.wasm",
+        ],
+    );
+    let stderr = String::from_utf8_lossy(&failed.stderr);
+    assert!(!failed.status.success() && stderr.contains("symbol exported via --export not found"), "{stderr}");
+    assert_eq!(std::fs::read(&index).unwrap(), b"previous index");
+    assert!(!imports.exists());
+    assert_eq!(std::fs::read(dir.join("out.wasm")).unwrap(), module);
+
+    let stage = dir.join("out.wasm.0.0.preopt.bc");
+    let failed = run(&["--save-temps", "--thinlto-index-only=out.wasm.0.0.preopt.bc"]);
+    let stderr = String::from_utf8_lossy(&failed.stderr);
+    assert!(!failed.status.success() && stderr.contains("used more than once (--save-temps)"), "{stderr}");
+    assert!(!stage.exists() && !imports.exists());
+    assert_eq!(std::fs::read(&index).unwrap(), b"previous index");
+    assert_eq!(std::fs::read(dir.join("out.wasm")).unwrap(), module);
+    let output = run(&["--save-temps", "--thinlto-index-only=listing"]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(std::fs::read(&stage).unwrap().starts_with(b"BC\xc0\xde"));
+    assert_eq!(std::fs::read_to_string(dir.join("listing")).unwrap().trim(), "entry.o");
+    assert_eq!(std::fs::read(dir.join("out.wasm")).unwrap(), module);
+
+    compile(dir, "second", "int g(void) { return 7; }", &["-flto=thin"]);
+    let output = run(&["--cache=task1", "--lto-obj-path=task", "--export=g", "second.o"]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success() && stderr.contains("BALD_CACHE namespace conflicts"), "{stderr}");
+    assert!(!dir.join("task").exists() && !dir.join("task1").exists());
+    assert_eq!(std::fs::read(dir.join("out.wasm")).unwrap(), module);
+}
+
+#[test]
 fn wasm_save_temps_cannot_replace_a_report() {
     if !crate::harness::lto_helper() {
         return;
