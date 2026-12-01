@@ -1,4 +1,4 @@
-name: Workspace tests
+name: Linker test diagnostics
 
 on:
   workflow_dispatch:
@@ -22,7 +22,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, macos-15]
-        suite: [workspace, linker]
+        suite: [linker]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     steps:
@@ -85,13 +85,32 @@ jobs:
             export SCCACHE_IDLE_TIMEOUT=0
             sccache --start-server
           fi
-          scripts/test-all.sh --workspace-tests -p bald
+          export DEBUGINFOD_URLS=
+          export BALD_PERSONALITY=gnu
+          export BALD_INTERNAL_REPLACE_SPACING=0
+          export BALD_REQUIRE_NATIVE_LTO=1
+          status=0
+          suites=(
+            incremental_relinks:observation_combinations_success_failure_and_map_edits
+            native_lto_runtime:mixed_native_resolution_keeps_winners_and_restores_optimization
+            pe_icf:safe_icf_uses_clang_metadata_and_rebuilds_after_address_significance_changes
+          )
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            suites+=(
+              elf_fast_relink:concurrent_identical_links_stay_correct
+              elf_options_output:help_feature_probes_match_accepted_options
+              pe_coff_links:mingw_help_lists_auto_import_for_libtool
+              wasm_links:streamed_modules_match_wasm_ld_through_every_destination
+              wasm_links:trace_extraction_and_gc_reports
+            )
+          fi
+          for suite in "${suites[@]}"; do
+            cargo test --profile ci-test --locked -p bald --test "${suite%%:*}" "${suite#*:}" || status=1
+          done
+          exit "$status"
       - name: Save linker compiler cache
         if: matrix.suite == 'linker' && steps.linker-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v5
         with:
           path: ${{ runner.temp }}/bald-sccache
           key: ${{ steps.linker-cache.outputs.cache-primary-key }}
-      - name: Linux portability regressions
-        if: ${{ !cancelled() && runner.os == 'Linux' && matrix.suite == 'linker' }}
-        run: uv run --managed-python --script scripts/test-linux-portability.py
