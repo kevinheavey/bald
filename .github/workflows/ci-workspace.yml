@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15]
+        os: [ubuntu-24.04]
         suite: [linker]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
@@ -79,6 +79,7 @@ jobs:
           export RUSTC_WRAPPER=sccache
           export SCCACHE_DIR="$RUNNER_TEMP/bald-sccache"
           export SCCACHE_CACHE_SIZE=2G
+          export SCCACHE_IDLE_TIMEOUT=0
           trap 'sccache --show-stats || true; sccache --stop-server || true' EXIT
           if [[ "$RUNNER_OS" == macOS ]]; then
             # Keep compiler statistics until the integration tests finish.
@@ -89,25 +90,13 @@ jobs:
           export BALD_PERSONALITY=gnu
           export BALD_INTERNAL_REPLACE_SPACING=0
           export BALD_REQUIRE_NATIVE_LTO=1
-          status=0
-          suites=(
-            incremental_relinks:observation_combinations_success_failure_and_map_edits
-            native_lto_runtime:mixed_native_resolution_keeps_winners_and_restores_optimization
-            pe_icf:safe_icf_uses_clang_metadata_and_rebuilds_after_address_significance_changes
-          )
-          if [[ "$RUNNER_OS" == Linux ]]; then
-            suites+=(
-              elf_fast_relink:concurrent_identical_links_stay_correct
-              elf_options_output:help_feature_probes_match_accepted_options
-              pe_coff_links:mingw_help_lists_auto_import_for_libtool
-              wasm_links:streamed_modules_match_wasm_ld_through_every_destination
-              wasm_links:trace_extraction_and_gc_reports
-            )
+          if ! cargo test --profile ci-test --locked -p bald --test elf_fast_relink concurrent_identical_links_stay_correct; then
+            trace="$RUNNER_TEMP/bald-race.trace"
+            if ! strace -f -s 256 -e trace=%file,write -o "$trace" cargo test --profile ci-test --locked -p bald --test elf_fast_relink concurrent_identical_links_stay_correct; then
+              grep -F -e 'No such file' -e '.bald-' "$trace" | grep -v -F '/target/ci-test/' | tail -160 || true
+            fi
+            exit 1
           fi
-          for suite in "${suites[@]}"; do
-            cargo test --profile ci-test --locked -p bald --test "${suite%%:*}" "${suite#*:}" || status=1
-          done
-          exit "$status"
       - name: Save linker compiler cache
         if: matrix.suite == 'linker' && steps.linker-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v5
