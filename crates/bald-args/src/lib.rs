@@ -107,22 +107,12 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
     }
     // lld reads its whole command line before warning: a later /WX or
     // --fatal-warnings still makes an option's warning an error.
-    let fatal = argv.iter().rev().find_map(|arg| {
-        if matches!(driver, bald_driver_options::Driver::Coff) {
-            let arg = arg.strip_prefix(['/', '-']).unwrap_or(arg).to_ascii_lowercase();
-            (arg == "wx").then_some(true).or((arg == "wx:no").then_some(false))
-        } else if lld {
-            match arg.trim_start_matches('-') {
-                "fatal-warnings" => Some(true),
-                "no-fatal-warnings" => Some(false),
-                _ => None,
-            }
-        } else {
-            None
-        }
-    });
+    let (fatal, silent) = scan::warning_controls(&argv, driver, lld);
     if fatal == Some(true) {
         diagnostics.report_warnings_as_errors();
+    }
+    if silent {
+        diagnostics.silence();
     }
     let mut argv = argv.into_iter();
     let parsed = bald_args_parser::parse_options(
@@ -137,7 +127,9 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
         Ok(parsed) => parsed,
         Err(error) => {
             if driver == bald_driver_options::Driver::Coff
-                && argv.as_slice().iter().any(|arg| arg.eq_ignore_ascii_case("--version"))
+                && scan::controls(argv.as_slice(), || driver, |arg| arg.eq_ignore_ascii_case("--version"))
+                    .next()
+                    .is_some()
             {
                 return Ok(ControlFlow::Break(bald_args_gnu_defaults::version(true)));
             }
@@ -146,6 +138,13 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
     };
     match parsed {
         ControlFlow::Continue(mut state) => {
+            // Automatic Mach-O detection may learn the driver after -w was
+            // parsed. Apply ld64's final policy before its deferred warnings.
+            if state.macho.ld64_syntax && state.common.fatal_warnings {
+                diagnostics.resume_warnings();
+                diagnostics.report_warnings_as_errors();
+                state.common.no_warnings = false;
+            }
             state.input.native_argv.finish().map_err(anyhow::Error::msg)?;
             if let Some(error) = &state.optimization.emulation_error {
                 bail!("{error}");
@@ -212,7 +211,9 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
                 state.common.aux_hash ^= (arch as u64).wrapping_add(1).rotate_left(29)
                     ^ u64::from(state.optimization.osabi.unwrap_or(0)).rotate_left(41);
             }
-            if let Some(text) = finish_information(&mut state, pe_gnu) {
+            if (state.common.information.print_output_format || state.elf_link.verbose)
+                && let Some(text) = bald_args_parser::information::finish(&mut state, pe_gnu, program)?
+            {
                 return Ok(ControlFlow::Break(text));
             }
             let mut args = finish_parse(diagnostics, state, pe_gnu, incremental)?;
@@ -384,6 +385,12 @@ fn finalize_state(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> Resu
     if state.elf_layout.build_id_ignored {
         diagnostics.warn(format_args!("unrecognized --build-id style ignored"));
     }
+    for value in state.elf_link.ignored_z.drain(..) {
+        if state.common.fatal_warnings && !diagnostics.silenced() {
+            return Err(bald_error::invalid_invocation(format!("unsupported option: -z {value}")));
+        }
+        diagnostics.warn(format_args!("-z {value} ignored"));
+    }
     (state.script.warnings.drain(..)).for_each(|w| diagnostics.warn(format_args!("{w}")));
     (state.optimization.memtag).settle(|w| diagnostics.warn(format_args!("{w}")));
     match (state.elf_link.orphan_handling, state.script.script_sections.as_mut()) {
@@ -523,15 +530,10 @@ fn finalize_state(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> Resu
         .diagnostics
         .separate_debug_on
         .then(|| state.diagnostics.separate_debug_file.take().unwrap_or_else(|| beside_output(".dbg")));
-    let time_trace = state.common.time_trace_on.then(|| {
-        state.common.time_trace.take().unwrap_or_else(|| {
-            beside_output(if state.common.llvm_grammar || state.pe.lld_link {
-                ".time-trace.json"
-            } else {
-                ".time-trace"
-            })
-        })
-    });
+    let time_trace = state
+        .common
+        .time_trace_on
+        .then(|| state.common.time_trace.take().unwrap_or_else(|| beside_output(".time-trace.json")));
     Ok(FinalizedPaths { auxiliary_files: std::mem::take(&mut state.common.aux_files), separate_debug_file, time_trace })
 }
 
@@ -755,54 +757,6 @@ fn finish_parse<'arg>(
         elf.linking.out_implib = pe.out_implib.clone();
     }
     Ok(Args { relink_ignored_args, common, macho, pe, elf })
-}
-
-fn finish_information(state: &mut ParseState<'_>, pe_gnu: bool) -> Option<String> {
-    if !state.common.information.print_output_format && !state.elf_link.verbose {
-        return None;
-    }
-    let arch = state.optimization.emulation.unwrap_or_else(bald_args_gnu_defaults::host);
-    let format = state.common.information.output_format.as_deref().unwrap_or_else(|| {
-        if pe_gnu {
-            match (state.pe.machine.unwrap_or(0x8664), state.common.relocatable) {
-                (0x14c, false) => "pei-i386",
-                (0x14c, true) => "pe-i386",
-                (0xaa64, false) => "pei-aarch64-little",
-                (0xaa64, true) => "pe-aarch64-little",
-                (_, false) => "pei-x86-64",
-                (_, true) => "pe-x86-64",
-            }
-        } else {
-            bald_script_targets::canonical_format(arch)
-        }
-    });
-    if state.common.information.print_output_format {
-        return Some(format!("{format}\n"));
-    }
-    if state.elf_link.verbose && !state.common.lld && !pe_gnu && !state.pe.lld_link && !state.macho.ld64_syntax {
-        let dirs = if state.common.information.no_standard_libraries {
-            Vec::new()
-        } else {
-            bald_args_gnu_defaults::search_dirs(arch)
-        };
-        if state.elf_link.verbose {
-            let text = bald_args_gnu_defaults::verbose_with_bind_now(
-                format,
-                arch,
-                state.common.image_base.unwrap_or_else(|| {
-                    if state.common.shared || state.elf_layout.pie { 0 } else { arch.default_image_base() }
-                }),
-                &dirs,
-                state.elf_link.z.now,
-            );
-            if state.input.inputs.is_empty() {
-                return Some(text);
-            }
-            use std::io::Write as _;
-            let _ = std::io::stdout().write_all(text.as_bytes());
-        }
-    }
-    None
 }
 
 // Wrapped command definitions use the same persistent provenance as scripts.

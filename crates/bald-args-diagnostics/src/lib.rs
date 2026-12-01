@@ -3,28 +3,54 @@ use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, AtomicUsize, Ordering};
 
 /// Resolve the last diagnostic color setting before the positional separator.
 pub fn requested_color(args: &[&str]) -> bool {
-    enum Color {
-        Always,
-        Never,
-        Auto,
+    color_from(args.iter().copied().take_while(|arg| *arg != "--"))
+}
+
+/// Resolve early error color using the selected frontend's operand grammar.
+/// Scan only through the last candidate and do no grammar work without one.
+pub fn color_with_operands(args: &[&str], separate_value: impl Fn(&str) -> bool) -> bool {
+    let end = args.iter().rposition(|arg| is_color_option(arg)).map_or(0, |at| at + 1);
+    let mut at = 0;
+    color_from(std::iter::from_fn(|| {
+        let arg = *args[..end].get(at)?;
+        if arg == "--" {
+            at = end;
+            return None;
+        }
+        at += 1 + usize::from(separate_value(arg));
+        Some(arg)
+    }))
+}
+
+enum Color {
+    Always,
+    Never,
+    Auto,
+}
+#[inline]
+fn color_setting(arg: &str) -> Option<Color> {
+    match arg {
+        "--color-diagnostics" | "-color-diagnostics" | "--color-diagnostics=always" | "-color-diagnostics=always" => {
+            Some(Color::Always)
+        }
+        "--no-color-diagnostics"
+        | "-no-color-diagnostics"
+        | "--color-diagnostics=never"
+        | "-color-diagnostics=never" => Some(Color::Never),
+        "--color-diagnostics=auto" | "-color-diagnostics=auto" => Some(Color::Auto),
+        _ => None,
     }
-    let choice = args
-        .iter()
-        .take_while(|arg| **arg != "--")
-        .filter_map(|arg| match *arg {
-            "--color-diagnostics"
-            | "-color-diagnostics"
-            | "--color-diagnostics=always"
-            | "-color-diagnostics=always" => Some(Color::Always),
-            "--no-color-diagnostics"
-            | "-no-color-diagnostics"
-            | "--color-diagnostics=never"
-            | "-color-diagnostics=never" => Some(Color::Never),
-            "--color-diagnostics=auto" | "-color-diagnostics=auto" => Some(Color::Auto),
-            _ => None,
-        })
-        .last();
-    match choice {
+}
+
+/// Recognize settings before consulting a command's operand grammar.
+#[inline]
+pub fn is_color_option(arg: &str) -> bool {
+    color_setting(arg).is_some()
+}
+
+/// Resolve color from option tokens supplied by the selected grammar.
+pub fn color_from<'a>(args: impl Iterator<Item = &'a str>) -> bool {
+    match args.filter_map(color_setting).last() {
         Some(Color::Always) => true,
         Some(Color::Auto) => std::io::IsTerminal::is_terminal(&std::io::stderr()),
         Some(Color::Never) | None => false,
@@ -131,6 +157,11 @@ impl Diagnostics {
     /// `-w`/`--no-warnings`: stop displaying and counting warnings.
     pub fn silence(&self) {
         self.quiet.store(true, Ordering::Relaxed);
+    }
+
+    /// ld64's fatal-warning policy takes precedence over its quiet switch.
+    pub fn resume_warnings(&self) {
+        self.quiet.store(false, Ordering::Relaxed);
     }
 
     /// Whether `-w`/`--no-warnings` silenced warnings.

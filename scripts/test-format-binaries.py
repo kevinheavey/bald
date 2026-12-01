@@ -87,6 +87,101 @@ def check_equivalence(directory, package, objects, flags, output):
     print(f"PASS: {package} direct and response-file output", flush=True)
 
 
+def check_time_trace(directory, name, objects, flags, output):
+    default = Path(str(output) + ".time-trace.json")
+    first, chosen = output.with_name("first-trace.json"), output.with_name("chosen-trace.json")
+    command = [binary(directory, name), *flags, *objects, "-o", output, "--no-fork"]
+    run(command)
+    expected = output.read_bytes()
+    for options, destination in [
+        (["--time-trace"], default),
+        (["--time-trace="], default),
+        ([f"--time-trace={first}", "--time-trace"], default),
+        ([f"--time-trace={first}", "--time-trace="], default),
+        (["--time-trace", f"--time-trace={chosen}"], chosen),
+        ([f"--time-trace={first}", f"--time-trace={chosen}"], chosen),
+    ]:
+        for path in [default, first, chosen]:
+            path.unlink(missing_ok=True)
+        run([*command, *options])
+        assert output.read_bytes() == expected, f"{name}: timing changed the linked output"
+        trace = json.loads(destination.read_text())
+        assert trace["traceEvents"], f"{name}: missing timing events"
+        assert {path for path in [default, first, chosen] if path.exists()} == {destination}, options
+    print(f"PASS: {name} timing uses the final destination and preserves output", flush=True)
+
+
+def check_map_precedence(directory, name, obj, root):
+    output, map_file = root / "map-output", root / "retained.map"
+    for personality in ["gnu", "lld"]:
+        command = [binary(directory, name), f"--personality={personality}", "--no-fork",
+                   "--no-incremental", obj, "-e", "entry", "-o", output]
+        expected = run([*command, "--print-map"]).stdout
+        assert expected
+        for file in [["-Map", str(map_file)], ["--Map", str(map_file)],
+                     [f"-Map={map_file}"], [f"--Map={map_file}"]]:
+            for file_last in [False, True]:
+                options = ["--print-map", *file] if file_last else [*file, "--print-map"]
+                map_file.write_text("previous map")
+                result = run([*command, *options])
+                file_wins = personality == "gnu" and file_last
+                assert result.stdout == ("" if file_wins else expected), (name, personality, options)
+                assert map_file.read_text() == (expected if file_wins else "previous map"), options
+        for options in [["--Map=-", "--print-map"], ["--print-map", "--Map=-"],
+                        [f"--Map={root / 'missing' / 'map'}", "--print-map"],
+                        [f"--Map={obj}", "--print-map"]]:
+            assert run([*command, *options]).stdout == expected, options
+        # A map destination still behaves the same when the output is cached.
+        map_file.write_text("previous map")
+        cache = root / f"{name}-{personality}-map.cache"
+        for _ in range(2):
+            result = run([*command, f"--cache={cache}", "--print-map", f"--Map={map_file}"])
+            assert result.stdout == ("" if personality == "gnu" else expected)
+            assert map_file.read_text() == (expected if personality == "gnu" else "previous map")
+    print(f"PASS: {name} map destinations follow GNU and LLVM precedence without duplicate writes", flush=True)
+
+
+def check_diagnostic_contracts(directory, objects, root):
+    # Driver-specific operand grammars also apply before the parser can
+    # produce an early error. Exercise explicit and detected Wasm routes.
+    for package, prefix, holders in [
+        ("bald-pe", ["-m", "i386pep"], ["--stack", "--output-def", "--file-alignment"]),
+        ("bald-wasm", [], ["--export", "--thinlto-cache-dir", "--allow-undefined-file", "-mllvm"]),
+    ]:
+        routes = [(package, prefix), ("bald", ["-flavor", "wasm"] if package == "bald-wasm" else prefix)]
+        if package == "bald-wasm":
+            routes.append(("bald", [objects[package]]))
+        for name, flags in routes:
+            for holder in holders:
+                for leading, value, colored in [
+                    ([], "--color-diagnostics=always", False),
+                    (["--color-diagnostics=always"], "--color-diagnostics=never", True),
+                ]:
+                    failure = run([binary(directory, name), *flags, *leading, holder, value,
+                                   "--obviously-invalid"], success=False, cwd=root)
+                    assert ("\x1b[" in failure.stderr) == colored, (name, flags, holder, failure.stderr)
+    macho = objects["bald-macho"]
+    for name in ["bald", "bald-macho"]:
+        base = [binary(directory, name), "-arch", "x86_64", "-dylib", "--no-fork",
+                "-platform_version", "macos", "11.0", "11.0", macho, "-o", root / "warnings.dylib"]
+        run([*base, "-s", "-w"])
+        for flags in [["-s", "-w", "-fatal_warnings"], ["-fatal_warnings", "-w", "-s"]]:
+            failure = run([*base, *flags], success=False)
+            assert "error: Option `-s' is obsolete" in failure.stderr, failure.stderr
+            assert "warning:" not in failure.stderr, failure.stderr
+    wasm = objects["bald-wasm"]
+    for name in ["bald", "bald-wasm"]:
+        for index_only in [[], ["--thinlto-index-only"]]:
+            output = root / "fatal-warning.wasm"
+            output.write_bytes(b"previous output")
+            failure = run([binary(directory, name), "--no-entry", wasm, "--no-fork",
+                           "-z", "unknown-diagnostic-test", "--fatal-warnings", *index_only,
+                           "-o", output], success=False)
+            assert failure.stderr == "bald: error: unknown -z value: unknown-diagnostic-test\n", failure.stderr
+            assert output.read_bytes() == b"previous output"
+    print("PASS: driver-specific operand color and fatal-warning policies", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path, help="directory containing all five binaries")
@@ -113,6 +208,18 @@ def main():
             assert option in summary and option in detailed, f"{name}: missing {option} in help"
             assert "elf64-x86-64" not in detailed, f"{name}: ELF targets leaked into help"
             assert version.startswith(f"{name} "), version
+            verbose = run([binary(directory, name), "--personality=gnu", "--verbose"], success=False)
+            assert "OUTPUT_FORMAT" not in verbose.stdout, verbose.stdout
+            assert "no input files" in verbose.stderr, verbose.stderr
+        if name == "bald-macho":
+            failure = run([binary(directory, name), "--print-output-format"], success=False)
+            assert "only available for ELF and PE/COFF" in failure.stderr, failure.stderr
+        if name == "bald-pe":
+            assert run([binary(directory, name), "--print-output-format"]).stdout == "pei-x86-64\n"
+            for machine, output_format in [("x64", "x86-64"), ("x86", "i386"), ("arm64", "aarch64-little")]:
+                for flags, prefix in [([], "pei-"), (["-r"], "pe-")]:
+                    result = run([binary(directory, name), f"/machine:{machine}", *flags, "--print-output-format"])
+                    assert result.stdout == prefix + output_format + "\n", result.stdout
         for variable, value in [
             ("BALD_INCREMENTAL", "bad"), ("BALD_THREADS", "bad"),
             ("BALD_CACHE", ""), ("BALD_LTO_ADAPTER", ""), ("BALD_PERSONALITY", "bad"),
@@ -133,6 +240,13 @@ def main():
             failure = run([binary(directory, name), *flags, "--obviously-invalid"], success=False)
             assert ("\x1b[" in failure.stderr) == colored, failure.stderr
             assert failure.stderr.count("error[") == 1, failure.stderr
+        for flags, colored in [
+            (["-o", "--color-diagnostics=always"], False),
+            (["--color-diagnostics=always", "-o", "--color-diagnostics=never"], True),
+            (["-o", "--", "--color-diagnostics=always"], True),
+        ]:
+            failure = run([binary(directory, name), *flags, "--obviously-invalid"], success=False)
+            assert ("\x1b[" in failure.stderr) == colored, failure.stderr
         allowed = {"bald-elf": {"gnu"}, "bald-macho": {"darwin"},
                    "bald-pe": {"link", "gnu"}, "bald-wasm": {"wasm"}}
         if name in allowed:
@@ -185,6 +299,8 @@ def main():
             objects[package] = obj
             output = root / package
             check_equivalence(directory, package, [obj], flags, output)
+            for name in ["bald", package]:
+                check_time_trace(directory, name, [obj], flags, root / f"{package}.linked")
             if package in ["bald-macho", "bald-pe", "bald-wasm"]:
                 expected = output.read_bytes()
                 for override in [["--lto-library=unused-runtime"], ["--lto-library", "unused-runtime"]]:
@@ -222,7 +338,12 @@ def main():
                         run(command)
                         assert output.read_bytes() == previous, f"{name}: valid relink changed the output"
                 print(f"PASS: {package} rejects ELF selectors and preserves cached outputs", flush=True)
+        check_diagnostic_contracts(directory, objects, root)
+        for name in ["bald", "bald-pe"]:
+            check_time_trace(directory, name, [objects["bald-pe"]],
+                             ["-flavor", "gnu", "-m", "i386pep", "-e", "entry"], root / "mingw.exe")
         for name in ["bald", "bald-elf"]:
+            check_map_precedence(directory, name, objects["bald-elf"], root)
             for personality, formats in [("lld", ["binary"]), ("gnu", ["binary", "ihex", "srec"])]:
                 for output_format in formats:
                     output = root / f"{name}-{personality}-{output_format}"
@@ -232,6 +353,36 @@ def main():
                     assert data and not data.startswith(b"\x7fELF"), f"{name}: ignored --oformat={output_format}"
                     if output_format in ["ihex", "srec"]:
                         assert data.startswith(b":" if output_format == "ihex" else b"S"), data[:32]
+            for extra, output_name, success, label in [
+                ([], "--fatal-warnings", True, "warning:"),
+                (["--fatal-warnings"], "--no-fatal-warnings", False, "error:"),
+                ([], "--no-warnings", True, "warning:"),
+                (["--no-warnings"], "quiet-output", True, None),
+            ]:
+                result = run([binary(directory, name), "--personality=lld", "--no-fork",
+                              "--warn-section-align", *extra, objects["bald-elf"], "-e", "entry",
+                              "-o", output_name], cwd=root, success=success)
+                if label is None:
+                    assert result.stderr == "", result.stderr
+                else:
+                    assert label in result.stderr, result.stderr
+                if label == "warning:":
+                    assert "error:" not in result.stderr, result.stderr
+            print(f"PASS: {name} warning switches respect operands and final LLVM policy", flush=True)
+        for operand_flag in ["--cache", "--lto-library", "--threads"]:
+            failure = run([binary(directory, "bald"), "-flavor", "link", "/invalid", operand_flag, "--version"], success=False)
+            assert "unknown option /invalid" in failure.stderr, failure.stderr
+            assert failure.stdout == "", failure.stdout
+        run([binary(directory, "bald"), "-flavor", "link", "/invalid", "--version"])
+        for wx in ["/WX", "/?wX", "-?WX"]:
+            result = run([binary(directory, "bald"), "-flavor", "link", "/WX:no", "--unknown",
+                          "--lto-library", wx, objects["bald-pe"], "/entry:entry", "/subsystem:console",
+                          f"/out:{root / 'warning-output.exe'}", "--no-fork"])
+            assert "warning:" in result.stderr and "error:" not in result.stderr, result.stderr
+            failure = run([binary(directory, "bald"), "-flavor", "link", "--unknown", wx,
+                           objects["bald-pe"], "/entry:entry", "/subsystem:console",
+                           f"/out:{root / 'fatal-output.exe'}", "--no-fork"], success=False)
+            assert "error:" in failure.stderr and "warning:" not in failure.stderr, failure.stderr
         for flavor, package, flags in [
             ("darwin", "bald-macho", ["-static", "-arch", "x86_64", "-platform_version", "macos", "11.0", "11.0"]),
             ("link", "bald-pe", ["/entry:entry", "/subsystem:console"]),
@@ -272,6 +423,8 @@ def main():
         if platform.system() == "Linux" and shutil.which("strace"):
             for arguments, environment_threads, maximum in [
                 (["--threads=1", "--cache=0"], "8", 0),
+                (["--no-threads", "--cache=0"], "8", 0),
+                (["--threads=2", "--no-threads", "--cache=0"], "8", 0),
                 (["--threads=1", f"--cache={root / 'thread-cache'}"], "8", 1),
                 (["--threads=1", f"--cache={root / 'thread-cache'}"], "8", 1),  # Warm proof path.
                 ([f"--cache={root / 'thread-cache'}"], "1", 1),

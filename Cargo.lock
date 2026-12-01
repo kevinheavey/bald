@@ -548,7 +548,6 @@ dependencies = [
  "bald-balanced-order-types",
  "bald-call-graph-types",
  "bald-chroot",
- "bald-driver-options",
  "bald-error",
  "bald-temporal-profile",
 ]
@@ -577,6 +576,7 @@ dependencies = [
  "bald-args-common",
  "bald-args-diagnostics",
  "bald-args-elf",
+ "bald-args-gnu-defaults",
  "bald-args-lto",
  "bald-args-native",
  "bald-args-parse-a",
@@ -596,6 +596,7 @@ dependencies = [
  "bald-error",
  "bald-native-argv",
  "bald-response",
+ "bald-script-targets",
 ]
 
 [[package]]
@@ -1444,12 +1445,17 @@ dependencies = [
  "bald-args-common",
  "bald-args-diagnostics",
  "bald-args-types",
+ "bald-chroot",
  "bald-env",
  "bald-error",
  "bald-error-core",
+ "bald-input-cache-notes",
  "bald-input-file-name",
+ "bald-input-load",
  "bald-output-io",
+ "bald-output-stage",
  "bald-reproduce",
+ "bald-special-output",
  "bald-timing",
  "rustc-hash",
  "tempfile",
@@ -10719,6 +10725,7 @@ dependencies = [
 name = "bald-native-dispatch"
 version = "1.0.0"
 dependencies = [
+ "bald-args-diagnostics",
  "bald-args-spelling",
  "bald-bumpalloc",
  "bald-driver-options",
@@ -10772,6 +10779,7 @@ dependencies = [
  "bald-args-values",
  "bald-bumpalloc",
  "bald-cache-path-policy",
+ "bald-driver-options",
  "bald-driver-reports",
  "bald-elf-estimate",
  "bald-elf-replace-spaced",
@@ -10795,7 +10803,6 @@ dependencies = [
  "bald-lto-process",
  "bald-memory-advice",
  "bald-native-types",
- "bald-output-io",
  "bald-output-retain",
  "bald-output-stage",
  "bald-output-superseded",
@@ -18476,6 +18483,7 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
+ "bald-args-spelling",
  "bald-bumpalloc",
  "bald-env",
  "bald-error",

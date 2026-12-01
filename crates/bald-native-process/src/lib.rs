@@ -101,7 +101,7 @@ fn run(
         })?;
         wasm(&argv).map_err(|error| {
             CliFailure::categorized(ErrorKind::InvalidInvocation, error, 1)
-                .with_color(bald_args_diagnostics::requested_color(&argv))
+                .with_color(bald_args_diagnostics::color_with_operands(&argv, bald_args_spelling::wasm::separate_value))
         })?;
         return Ok(Completion::default());
     }

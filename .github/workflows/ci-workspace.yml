@@ -90,13 +90,10 @@ jobs:
           export BALD_PERSONALITY=gnu
           export BALD_INTERNAL_REPLACE_SPACING=0
           export BALD_REQUIRE_NATIVE_LTO=1
-          if ! cargo test --profile ci-test --locked -p bald --test elf_fast_relink concurrent_identical_links_stay_correct; then
-            trace="$RUNNER_TEMP/bald-race.trace"
-            if ! strace -f -s 256 -e trace=%file,write -o "$trace" cargo test --profile ci-test --locked -p bald --test elf_fast_relink concurrent_identical_links_stay_correct; then
-              grep -F -e 'No such file' -e '.bald-' "$trace" | grep -v -F '/target/ci-test/' | tail -160 || true
-            fi
-            exit 1
-          fi
+          status=0
+          cargo test --profile ci-test --locked -p bald --test host_process_behaviour native_report_protection || status=1
+          cargo test --profile ci-test --locked -p bald --test wasm_links streamed_modules_match_wasm_ld_through_every_destination || status=1
+          exit "$status"
       - name: Save linker compiler cache
         if: matrix.suite == 'linker' && steps.linker-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v5

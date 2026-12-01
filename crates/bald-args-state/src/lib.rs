@@ -244,6 +244,15 @@ pub struct CommonState {
     pub cross_driver_options: bool,
     pub information: bald_args_gnu_defaults::Information,
 }
+impl CommonState {
+    /// GNU uses the last map destination; LLD gives -M precedence.
+    pub fn select_map_file(&mut self, reports: &mut DiagnosticsState, value: &str) {
+        if !self.lld || !reports.print_map {
+            self.map_file = (!value.is_empty()).then(|| value.into());
+            reports.print_map = false;
+        }
+    }
+}
 pub struct ElfLayoutState {
     pub xosegment: bool,
     pub gc_sections: bool,
@@ -285,6 +294,7 @@ pub struct ElfLayoutState {
     pub control: bald_layout_control::LayoutControl,
 }
 pub struct ElfLinkState {
+    pub ignored_z: Vec<String>,
     pub retain_symbols: Option<Vec<Vec<u8>>>,
     pub undef_action: UndefAction,
     pub noinhibit_exec: bool,
@@ -794,6 +804,7 @@ impl Default for ElfLayoutState {
 impl Default for ElfLinkState {
     fn default() -> Self {
         Self {
+            ignored_z: Vec::new(),
             retain_symbols: None,
             undef_action: UndefAction::default(),
             noinhibit_exec: false,
