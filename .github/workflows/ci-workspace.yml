@@ -1,7 +1,12 @@
-name: Workspace tests
+name: Linux linker sharding comparison
 
 on:
   workflow_dispatch:
+    inputs:
+      seed_cache:
+        description: Compile the linker test targets and save their compiler cache
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -17,13 +22,12 @@ env:
 
 jobs:
   workspace:
-    name: Workspace tests (${{ matrix.os }}, ${{ matrix.suite }})
+    name: Linux linker tests (${{ matrix.shard }})
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15]
-        suite: [workspace, linker]
-    runs-on: ${{ matrix.os }}
+        shard: ${{ fromJSON(inputs.seed_cache && '["seed"]' || '["control", "1", "2"]') }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
@@ -32,66 +36,80 @@ jobs:
           enable-cache: false
       - run: uv python install
       - name: Linux LLVM tools
-        if: runner.os == 'Linux'
-        env:
-          TEST_SUITE: ${{ matrix.suite }}
         run: |
-          tools=(clang llvm llvm-dev lld)
-          if [[ "$TEST_SUITE" == linker ]]; then
-            tools+=(sccache)
-          fi
           sudo apt-get update
-          sudo apt-get install -y "${tools[@]}"
-      - name: macOS LLVM tools
-        if: runner.os == 'macOS'
-        run: echo "$(brew --prefix llvm@18)/bin" >> "$GITHUB_PATH"
-      - name: macOS compiler cache tool
-        if: runner.os == 'macOS' && matrix.suite == 'linker'
-        run: |
-          if ! command -v sccache >/dev/null; then
-            HOMEBREW_NO_AUTO_UPDATE=1 brew install sccache
-          fi
+          sudo apt-get install -y clang llvm llvm-dev lld sccache
       - uses: actions/setup-node@v6
         with:
           node-version: '24.19.0'
       - uses: ./.github/actions/gnu-binutils
-        if: runner.os == 'Linux'
-      - name: Workspace crates
-        if: matrix.suite == 'workspace'
-        run: |
-          if [[ "$RUNNER_OS" == macOS ]]; then
-            export CARGO_PROFILE_CI_TEST_OPT_LEVEL=1
-            export CARGO_PROFILE_CI_TEST_DEBUG=0
-          fi
-          scripts/test-all.sh --workspace-tests --workspace --exclude bald
       - name: Restore linker compiler cache
-        if: matrix.suite == 'linker'
         id: linker-cache
         uses: actions/cache/restore@v5
         with:
           path: ${{ runner.temp }}/bald-sccache
           key: bald-linker-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', '.cargo/config.toml') }}-${{ github.sha }}
+          fail-on-cache-miss: ${{ !inputs.seed_cache }}
           restore-keys: |
             bald-linker-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', '.cargo/config.toml') }}-
+      - name: Seed linker compiler cache
+        if: inputs.seed_cache
+        env:
+          RUSTC_WRAPPER: sccache
+          SCCACHE_DIR: ${{ runner.temp }}/bald-sccache
+          SCCACHE_CACHE_SIZE: 2G
+          SCCACHE_IDLE_TIMEOUT: '0'
+          BALD_REQUIRE_NATIVE_LTO: '1'
+        run: |
+          trap 'sccache --show-stats || true; sccache --stop-server || true' EXIT
+          export BALD_PERSONALITY=gnu
+          export BALD_INTERNAL_REPLACE_SPACING=0
+          sccache --start-server
+          cargo test --profile ci-test --locked -p bald --no-run
       - name: Linker executable and integration tests
-        if: matrix.suite == 'linker'
+        if: '!inputs.seed_cache'
+        env:
+          SHARD: ${{ matrix.shard }}
         run: |
           export RUSTC_WRAPPER=sccache
           export SCCACHE_DIR="$RUNNER_TEMP/bald-sccache"
           export SCCACHE_CACHE_SIZE=2G
+          export SCCACHE_IDLE_TIMEOUT=0
           trap 'sccache --show-stats || true; sccache --stop-server || true' EXIT
-          if [[ "$RUNNER_OS" == macOS ]]; then
-            # Keep compiler statistics until the integration tests finish.
-            export SCCACHE_IDLE_TIMEOUT=0
-            sccache --start-server
+          # Start outside the test subreaper so it can finish before this step stops the server.
+          sccache --start-server
+
+          targets=()
+          if [[ "$SHARD" != control ]]; then
+            selection=$(cargo metadata --locked --no-deps --format-version 1 | python3 -c '
+          import json
+          from pathlib import Path
+          import sys
+
+          package = next(package for package in json.load(sys.stdin)["packages"] if package["name"] == "bald")
+          first_shard = set(Path(".github/linker-test-shard-1.txt").read_text().splitlines())
+          shard = sys.argv[1]
+          for target in package["targets"]:
+              kind = target["kind"]
+              if target["doctest"] or (target["test"] and kind not in (["bin"], ["test"])):
+                  sys.exit(f"Unsupported test target: {target}")
+              if target["test"] and (target["name"] in first_shard) == (shard == "1"):
+                  print("--bin" if kind == ["bin"] else "--test")
+                  print(target["name"])
+          ' "$SHARD")
+            if [[ -z "$selection" ]]; then
+              echo "No linker test targets selected for shard $SHARD" >&2
+              exit 1
+            fi
+            mapfile -t targets <<< "$selection"
           fi
-          scripts/test-all.sh --workspace-tests -p bald
+          scripts/test-all.sh --workspace-tests -p bald "${targets[@]}"
       - name: Save linker compiler cache
-        if: matrix.suite == 'linker' && steps.linker-cache.outputs.cache-hit != 'true'
+        if: inputs.seed_cache && steps.linker-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v5
         with:
           path: ${{ runner.temp }}/bald-sccache
           key: ${{ steps.linker-cache.outputs.cache-primary-key }}
       - name: Linux portability regressions
-        if: ${{ !cancelled() && runner.os == 'Linux' && matrix.suite == 'linker' }}
+        if: ${{ !cancelled() && !inputs.seed_cache && matrix.shard != '2' }}
         run: uv run --managed-python --script scripts/test-linux-portability.py
