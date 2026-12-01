@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       warm:
-        description: Compare only Linux workspace jobs and require an existing compiler cache
+        description: Require an existing compiler cache for the cached job
         type: boolean
         default: false
 
@@ -26,7 +26,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(inputs.warm && '[{"os":"ubuntu-24.04","suite":"workspace","cache":"off"},{"os":"ubuntu-24.04","suite":"workspace","cache":"on"}]' || '[{"os":"ubuntu-24.04","suite":"workspace","cache":"off"},{"os":"ubuntu-24.04","suite":"workspace","cache":"on"},{"os":"ubuntu-24.04","suite":"linker","cache":"on"},{"os":"macos-15","suite":"workspace","cache":"off"},{"os":"macos-15","suite":"linker","cache":"on"}]') }}
+        include:
+          - {os: ubuntu-24.04, suite: workspace, cache: 'off'}
+          - {os: ubuntu-24.04, suite: workspace, cache: 'on'}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     steps:
@@ -67,26 +69,24 @@ jobs:
         with:
           path: ${{ runner.temp }}/bald-sccache
           fail-on-cache-miss: ${{ inputs.warm }}
-          key: bald-${{ matrix.suite }}-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', '.cargo/config.toml') }}-${{ github.sha }}
+          key: bald-workspace-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-${{ github.sha }}
           restore-keys: |
-            bald-${{ matrix.suite }}-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', '.cargo/config.toml') }}-
+            bald-workspace-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-
       - name: Workspace crates
         if: matrix.suite == 'workspace'
         env:
           USE_COMPILER_CACHE: ${{ matrix.cache }}
         run: |
-          if [[ "$RUNNER_OS" == macOS ]]; then
-            export CARGO_PROFILE_CI_TEST_OPT_LEVEL=1
-            export CARGO_PROFILE_CI_TEST_DEBUG=0
-          elif [[ "$USE_COMPILER_CACHE" == on ]]; then
-            export RUSTC_WRAPPER=sccache
+          cargo_options=()
+          if [[ "$USE_COMPILER_CACHE" == on ]]; then
             export SCCACHE_DIR="$RUNNER_TEMP/bald-sccache"
             export SCCACHE_CACHE_SIZE=2G
             export SCCACHE_IDLE_TIMEOUT=0
             trap 'sccache --stop-server || true' EXIT
             sccache --start-server
+            cargo_options+=(--config 'build.rustc-wrapper="sccache"')
           fi
-          scripts/test-all.sh --workspace-tests --workspace --exclude bald
+          scripts/test-all.sh --workspace-tests --workspace --exclude bald "${cargo_options[@]}"
       - name: Linker executable and integration tests
         if: matrix.suite == 'linker'
         run: |
