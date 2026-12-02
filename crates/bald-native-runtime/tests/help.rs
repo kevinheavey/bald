@@ -12,12 +12,12 @@ fn help_names_each_executable() {
         (Some(InputFormat::Macho), "bald-macho — a fast Mach-O linker\n"),
         (Some(InputFormat::Coff), "bald-pe — a fast PE/COFF linker\n"),
     ] {
-        let text = help_for(help.clone(), target);
+        let text = help_for(help.clone(), target, None);
         assert!(text.starts_with(title), "{text}");
         let name = title.split(' ').next().unwrap();
         assert!(text.contains(&format!("\nUSAGE: {name} [OPTIONS]")), "{text}");
     }
     // Other informational output is left alone.
     let version = format!("{}\n", bald_args_values::VERSION);
-    assert_eq!(help_for(version.clone(), Some(InputFormat::Coff)), version);
+    assert_eq!(help_for(version.clone(), Some(InputFormat::Coff), None), version);
 }
