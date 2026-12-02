@@ -1,7 +1,12 @@
-name: Workspace tests
+name: macOS workspace compiler cache comparison
 
 on:
   workflow_dispatch:
+    inputs:
+      warm:
+        description: Require the cache from the previous revision
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -10,24 +15,17 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-# Steps that run bald outside scripts/test-all.sh compare its links with
-# other linkers' and recorded expectations: the layout without slack.
 env:
   BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL: "0"
 
 jobs:
   workspace:
-    name: Workspace tests (${{ matrix.os }}, ${{ matrix.suite }}${{ matrix.shard && format(', shard {0}', matrix.shard) || '' }})
+    name: macOS workspace (cache ${{ matrix.cache }})
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {os: ubuntu-24.04, suite: workspace}
-          - {os: macos-15, suite: workspace}
-          - {os: macos-15, suite: linker}
-          - {os: ubuntu-24.04, suite: linker, shard: '1'}
-          - {os: ubuntu-24.04, suite: linker, shard: '2'}
-    runs-on: ${{ matrix.os }}
+        cache: ['off', 'on']
+    runs-on: macos-15
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
@@ -35,90 +33,47 @@ jobs:
         with:
           enable-cache: false
       - run: uv python install
-      - name: Linux LLVM tools
-        if: runner.os == 'Linux'
-        env:
-          TEST_SUITE: ${{ matrix.suite }}
-        run: |
-          tools=(clang llvm llvm-dev lld)
-          if [[ "$TEST_SUITE" == linker ]]; then
-            tools+=(sccache)
-          fi
-          sudo apt-get update
-          sudo apt-get install -y "${tools[@]}"
       - name: macOS LLVM tools
-        if: runner.os == 'macOS'
         run: echo "$(brew --prefix llvm@18)/bin" >> "$GITHUB_PATH"
-      - name: macOS compiler cache tool
-        if: runner.os == 'macOS' && matrix.suite == 'linker'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24.19.0'
+      - name: Install sccache
+        if: matrix.cache == 'on'
         run: |
           if ! command -v sccache >/dev/null; then
             HOMEBREW_NO_AUTO_UPDATE=1 brew install sccache
           fi
-      - uses: actions/setup-node@v6
-        with:
-          node-version: '24.19.0'
-      - uses: ./.github/actions/gnu-binutils
-        if: runner.os == 'Linux'
-      - name: Workspace crates
-        if: matrix.suite == 'workspace'
-        run: |
-          if [[ "$RUNNER_OS" == macOS ]]; then
-            export CARGO_PROFILE_CI_TEST_OPT_LEVEL=1
-            export CARGO_PROFILE_CI_TEST_DEBUG=0
-          fi
-          scripts/test-all.sh --workspace-tests --workspace --exclude bald
-      - name: Restore linker compiler cache
-        if: matrix.suite == 'linker'
-        id: linker-cache
+          sccache --version
+      - name: Restore compiler cache
+        if: matrix.cache == 'on'
+        id: compiler-cache
         uses: actions/cache/restore@v5
         with:
-          path: ${{ runner.temp }}/bald-sccache
-          key: bald-linker-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', '.cargo/config.toml') }}-${{ github.sha }}
+          path: ${{ runner.temp }}/bald-workspace-sccache
+          key: bald-workspace-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-${{ github.sha }}
           restore-keys: |
-            bald-linker-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', '.cargo/config.toml') }}-
-      - name: Linker executable and integration tests
-        if: matrix.suite == 'linker'
+            bald-workspace-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-
+          fail-on-cache-miss: ${{ inputs.warm }}
+      - name: Workspace crates
         env:
-          LINKER_SHARD: ${{ matrix.shard }}
+          CARGO_PROFILE_CI_TEST_OPT_LEVEL: '1'
+          CARGO_PROFILE_CI_TEST_DEBUG: '0'
+          USE_COMPILER_CACHE: ${{ matrix.cache }}
         run: |
-          export RUSTC_WRAPPER=sccache
-          export SCCACHE_DIR="$RUNNER_TEMP/bald-sccache"
-          export SCCACHE_CACHE_SIZE=2G
-          export SCCACHE_IDLE_TIMEOUT=0
-          trap 'sccache --show-stats || true; sccache --stop-server || true' EXIT
-          # Start the server outside the Linux test subreaper.
-          sccache --start-server
-          targets=()
-          if [[ -n "$LINKER_SHARD" ]]; then
-            selection=$(cargo metadata --locked --no-deps --format-version 1 | python3 -c '
-          import json
-          from pathlib import Path
-          import sys
-
-          package = next(package for package in json.load(sys.stdin)["packages"] if package["name"] == "bald")
-          first_shard = set(Path(".github/linker-test-shard-1.txt").read_text().splitlines())
-          for target in package["targets"]:
-              kind = target["kind"]
-              if target["doctest"] or (target["test"] and kind not in (["bin"], ["test"])):
-                  sys.exit(f"Unsupported linker test target: {target}")
-              if target["test"] and (target["name"] in first_shard) == (sys.argv[1] == "1"):
-                  print("--bin" if kind == ["bin"] else "--test")
-                  print(target["name"])
-          ' "$LINKER_SHARD")
-            if [[ -z "$selection" ]]; then
-              echo "No linker test targets selected for shard $LINKER_SHARD" >&2
-              exit 1
-            fi
-            mapfile -t targets <<< "$selection"
+          cargo_options=()
+          if [[ "$USE_COMPILER_CACHE" == on ]]; then
+            export SCCACHE_DIR="$RUNNER_TEMP/bald-workspace-sccache"
+            export SCCACHE_CACHE_SIZE=2G
+            export SCCACHE_IDLE_TIMEOUT=0
+            trap 'sccache --stop-server || true' EXIT
+            sccache --start-server
+            cargo_options+=(--config 'build.rustc-wrapper="sccache"')
           fi
-          scripts/test-all.sh --workspace-tests -p bald "${targets[@]}"
-      - name: Save linker compiler cache
-        if: matrix.suite == 'linker' && matrix.shard != '2' && steps.linker-cache.outputs.cache-hit != 'true'
+          scripts/test-all.sh --workspace-tests --workspace --exclude bald "${cargo_options[@]}"
+      - name: Save compiler cache
+        if: matrix.cache == 'on' && steps.compiler-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v5
         with:
-          path: ${{ runner.temp }}/bald-sccache
-          key: ${{ steps.linker-cache.outputs.cache-primary-key }}
-      - name: Linux portability regressions
-        if: ${{ !cancelled() && runner.os == 'Linux' && matrix.shard == '1' }}
-        run: uv run --managed-python --script scripts/test-linux-portability.py
+          path: ${{ runner.temp }}/bald-workspace-sccache
+          key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
