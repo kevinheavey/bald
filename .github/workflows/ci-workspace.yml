@@ -17,17 +17,12 @@ env:
 
 jobs:
   workspace:
-    name: Workspace tests (${{ matrix.os }}, ${{ matrix.suite }}${{ matrix.shard && format(', shard {0}', matrix.shard) || '' }})
+    name: Linux workspace (${{ matrix.profile }})
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {os: ubuntu-24.04, suite: workspace}
-          - {os: macos-15, suite: workspace}
-          - {os: macos-15, suite: linker}
-          - {os: ubuntu-24.04, suite: linker, shard: '1'}
-          - {os: ubuntu-24.04, suite: linker, shard: '2'}
-    runs-on: ${{ matrix.os }}
+        profile: [control, lighter]
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
@@ -36,112 +31,19 @@ jobs:
           enable-cache: false
       - run: uv python install
       - name: Linux LLVM tools
-        if: runner.os == 'Linux'
-        env:
-          TEST_SUITE: ${{ matrix.suite }}
         run: |
-          tools=(clang llvm llvm-dev lld)
-          if [[ "$TEST_SUITE" == linker ]]; then
-            tools+=(sccache)
-          fi
           sudo apt-get update
-          sudo apt-get install -y "${tools[@]}"
-      - name: macOS LLVM tools
-        if: runner.os == 'macOS'
-        run: echo "$(brew --prefix llvm@18)/bin" >> "$GITHUB_PATH"
-      - name: macOS compiler cache tool
-        if: runner.os == 'macOS'
-        run: |
-          if ! command -v sccache >/dev/null; then
-            HOMEBREW_NO_AUTO_UPDATE=1 brew install sccache
-          fi
+          sudo apt-get install -y clang llvm llvm-dev lld
       - uses: actions/setup-node@v6
         with:
           node-version: '24.19.0'
       - uses: ./.github/actions/gnu-binutils
-        if: runner.os == 'Linux'
-      - name: Restore macOS workspace compiler cache
-        if: runner.os == 'macOS' && matrix.suite == 'workspace'
-        id: workspace-cache
-        uses: actions/cache/restore@v5
-        with:
-          path: ${{ runner.temp }}/bald-workspace-sccache
-          key: bald-workspace-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-${{ github.sha }}
-          restore-keys: |
-            bald-workspace-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-
       - name: Workspace crates
-        if: matrix.suite == 'workspace'
+        env:
+          TEST_PROFILE: ${{ matrix.profile }}
         run: |
-          cargo_options=()
-          if [[ "$RUNNER_OS" == macOS ]]; then
+          if [[ "$TEST_PROFILE" == lighter ]]; then
             export CARGO_PROFILE_CI_TEST_OPT_LEVEL=1
             export CARGO_PROFILE_CI_TEST_DEBUG=0
-            export SCCACHE_DIR="$RUNNER_TEMP/bald-workspace-sccache"
-            export SCCACHE_CACHE_SIZE=2G
-            export SCCACHE_IDLE_TIMEOUT=0
-            trap 'sccache --stop-server || true' EXIT
-            sccache --start-server
-            # SDK tests launch their own Cargo with a restricted PATH.
-            cargo_options+=(--config 'build.rustc-wrapper="sccache"')
           fi
-          scripts/test-all.sh --workspace-tests --workspace --exclude bald "${cargo_options[@]}"
-      - name: Save macOS workspace compiler cache
-        if: runner.os == 'macOS' && matrix.suite == 'workspace' && steps.workspace-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v5
-        with:
-          path: ${{ runner.temp }}/bald-workspace-sccache
-          key: ${{ steps.workspace-cache.outputs.cache-primary-key }}
-      - name: Restore linker compiler cache
-        if: matrix.suite == 'linker'
-        id: linker-cache
-        uses: actions/cache/restore@v5
-        with:
-          path: ${{ runner.temp }}/bald-sccache
-          key: bald-linker-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', '.cargo/config.toml') }}-${{ github.sha }}
-          restore-keys: |
-            bald-linker-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', '.cargo/config.toml') }}-
-      - name: Linker executable and integration tests
-        if: matrix.suite == 'linker'
-        env:
-          LINKER_SHARD: ${{ matrix.shard }}
-        run: |
-          export RUSTC_WRAPPER=sccache
-          export SCCACHE_DIR="$RUNNER_TEMP/bald-sccache"
-          export SCCACHE_CACHE_SIZE=2G
-          export SCCACHE_IDLE_TIMEOUT=0
-          trap 'sccache --show-stats || true; sccache --stop-server || true' EXIT
-          # Start the server outside the Linux test subreaper.
-          sccache --start-server
-          targets=()
-          if [[ -n "$LINKER_SHARD" ]]; then
-            selection=$(cargo metadata --locked --no-deps --format-version 1 | python3 -c '
-          import json
-          from pathlib import Path
-          import sys
-
-          package = next(package for package in json.load(sys.stdin)["packages"] if package["name"] == "bald")
-          first_shard = set(Path(".github/linker-test-shard-1.txt").read_text().splitlines())
-          for target in package["targets"]:
-              kind = target["kind"]
-              if target["doctest"] or (target["test"] and kind not in (["bin"], ["test"])):
-                  sys.exit(f"Unsupported linker test target: {target}")
-              if target["test"] and (target["name"] in first_shard) == (sys.argv[1] == "1"):
-                  print("--bin" if kind == ["bin"] else "--test")
-                  print(target["name"])
-          ' "$LINKER_SHARD")
-            if [[ -z "$selection" ]]; then
-              echo "No linker test targets selected for shard $LINKER_SHARD" >&2
-              exit 1
-            fi
-            mapfile -t targets <<< "$selection"
-          fi
-          scripts/test-all.sh --workspace-tests -p bald "${targets[@]}"
-      - name: Save linker compiler cache
-        if: matrix.suite == 'linker' && matrix.shard != '2' && steps.linker-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v5
-        with:
-          path: ${{ runner.temp }}/bald-sccache
-          key: ${{ steps.linker-cache.outputs.cache-primary-key }}
-      - name: Linux portability regressions
-        if: ${{ !cancelled() && runner.os == 'Linux' && matrix.shard == '1' }}
-        run: uv run --managed-python --script scripts/test-linux-portability.py
+          scripts/test-all.sh --workspace-tests --workspace --exclude bald

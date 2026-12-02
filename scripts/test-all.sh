@@ -57,7 +57,7 @@ workspace_tests() {
     echo "== test suite =="
     # Capture output per test so failures keep their diagnostics and successes feed the skip census.
     cargo test --profile ci-test --locked --no-fail-fast "$@" -- --show-output 2>&1 | tee "$LOG" \
-        | grep --line-buffered -aE '^(test result|running [0-9]+ tests|error|test .* FAILED|thread .* panicked at|test .* has been running for)'
+        | grep --line-buffered -aE '^( *Finished .* profile|test result|running [0-9]+ tests|error|test .* FAILED|thread .* panicked at|test .* has been running for)'
     local suite_rc=${PIPESTATUS[0]}
 
     echo
