@@ -425,13 +425,7 @@ fn parse_with(
                     // LLVM's option parser runs on every link, LTO or not.
                     let option = value()?;
                     anyhow::ensure!(option.starts_with('-'), "-mllvm: Unknown command line argument '{option}'");
-                    if let Some(level) =
-                        option.strip_prefix("-O").filter(|level| matches!(*level, "0" | "1" | "2" | "3"))
-                    {
-                        opts.lto_optimization = Some(lto_level(level)?);
-                    } else {
-                        opts.llvm_args.push(option.to_owned());
-                    }
+                    opts.llvm_args.push(option.to_owned());
                 }
                 "--page-size" => {
                     opts.page_size = integer(value()?).context("invalid memory page size")?;
