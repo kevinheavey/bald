@@ -58,6 +58,8 @@
         default = pkgs.bald;
       });
 
+      checks = forAllSystemsWithBald (pkgs: pkgs.callPackages ./nix/checks.nix { });
+
       devShells = forAllSystemsWithBald (
         pkgs:
         let
