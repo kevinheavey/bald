@@ -38,24 +38,31 @@
         ];
       };
       version = (lib.importTOML ./crates/bald/Cargo.toml).package.version;
-      bald-unwrapped =
-        pkgs:
-        pkgs.callPackage ./nix/package.nix {
+      overlay = final: _prev: {
+        bald-unwrapped = final.callPackage ./nix/package.nix {
           inherit src version;
-          llvmPackages = pkgs.llvmPackages_23;
+          llvmPackages = final.llvmPackages_23;
           cargoLock.lockFile = ./Cargo.lock;
         };
+        bald = final.callPackage ./nix/wrapper.nix { };
+      };
+      # nixpkgs with the overlay, once per system.
+      pkgsWithBald = lib.genAttrs systems (system: nixpkgs.legacyPackages.${system}.extend overlay);
+      forAllSystemsWithBald = f: lib.mapAttrs (_: f) pkgsWithBald;
     in
     {
-      packages = forAllSystems (pkgs: {
-        bald-unwrapped = bald-unwrapped pkgs;
+      overlays.default = overlay;
+
+      packages = forAllSystemsWithBald (pkgs: {
+        inherit (pkgs) bald-unwrapped bald;
+        default = pkgs.bald;
       });
 
-      devShells = forAllSystems (
+      devShells = forAllSystemsWithBald (
         pkgs:
         let
           rustToolchain = (rust-overlay.lib.mkRustBin { } pkgs).fromRustupToolchainFile ./rust-toolchain.toml;
-          inherit (bald-unwrapped pkgs) ltoEnv;
+          inherit (pkgs.bald-unwrapped) ltoEnv;
         in
         {
           # Plain mkShell rather than inputsFrom the package, which would put nixpkgs' rustc and
