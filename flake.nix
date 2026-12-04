@@ -25,13 +25,37 @@
         "aarch64-darwin"
       ];
       forAllSystems = f: lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
+
+      # Only what cargo needs: edits to the flake, docs, scripts or CI don't rebuild the package.
+      src = lib.fileset.toSource {
+        root = ./.;
+        fileset = lib.fileset.unions [
+          ./Cargo.toml
+          ./Cargo.lock
+          ./crates
+          ./third-party
+          ./LICENSE
+        ];
+      };
+      version = (lib.importTOML ./crates/bald/Cargo.toml).package.version;
+      bald-unwrapped =
+        pkgs:
+        pkgs.callPackage ./nix/package.nix {
+          inherit src version;
+          llvmPackages = pkgs.llvmPackages_23;
+          cargoLock.lockFile = ./Cargo.lock;
+        };
     in
     {
+      packages = forAllSystems (pkgs: {
+        bald-unwrapped = bald-unwrapped pkgs;
+      });
+
       devShells = forAllSystems (
         pkgs:
         let
           rustToolchain = (rust-overlay.lib.mkRustBin { } pkgs).fromRustupToolchainFile ./rust-toolchain.toml;
-          llvmPackages = pkgs.llvmPackages_23;
+          inherit (bald-unwrapped pkgs) ltoEnv;
         in
         {
           # Plain mkShell rather than inputsFrom the package, which would put nixpkgs' rustc and
@@ -44,10 +68,7 @@
             ];
             # LLVM SDK and C++ compiler for the embedded LTO helper (crates/bald-lto-built).
             # A shellHook, because stdenv's setup overwrites CXX set through `env`.
-            shellHook = ''
-              export LLVM_CONFIG=${lib.getDev llvmPackages.llvm}/bin/llvm-config
-              export CXX=${llvmPackages.clang}/bin/clang++
-            '';
+            shellHook = lib.concatMapAttrsStringSep "\n" (name: value: "export ${name}=${value}") ltoEnv;
           };
         }
       );
