@@ -34,6 +34,8 @@ vars! {
     Cache = "BALD_CACHE",
     /// The LLVM LTO helper, like `--lto-adapter=PATH`.
     LtoAdapter = "BALD_LTO_ADAPTER",
+    /// ELF: the LLVM gold plugin (`LLVMgold.so`) for LLVM bitcode.
+    LlvmPlugin = "BALD_LLVM_PLUGIN",
     /// Windows: off disables large pages; see [`large_pages_disabled`].
     LargePages = "BALD_LARGE_PAGES",
     /// Worker-pool size when `--threads` is absent.
@@ -227,6 +229,7 @@ pub fn check() -> Result<(), EnvError> {
 
 /// Validate settings that have no command-line override.
 pub fn check_always() -> Result<(), EnvError> {
+    llvm_plugin_value(get(Var::LlvmPlugin))?;
     switch(Var::LargePages)?;
     ctf_limits_value()?;
     replace_spacing_value()?;
@@ -490,6 +493,22 @@ pub fn lto_adapter() -> Option<PathBuf> {
 
 fn lto_adapter_value(value: Option<OsString>) -> Parsed<Option<PathBuf>> {
     Ok(present(Var::LtoAdapter, value, "a path")?.map(PathBuf::from))
+}
+
+/// `BALD_LLVM_PLUGIN`: the LLVM gold plugin's path, absolute because a
+/// slash-less name would be searched for as a library.
+pub fn llvm_plugin() -> Option<PathBuf> {
+    checked(llvm_plugin_value(get(Var::LlvmPlugin)))
+}
+
+fn llvm_plugin_value(value: Option<OsString>) -> Parsed<Option<PathBuf>> {
+    let Some(value) = present(Var::LlvmPlugin, value, "an absolute path")? else {
+        return Ok(None);
+    };
+    if !Path::new(&value).is_absolute() {
+        return refuse(Var::LlvmPlugin, value, "an absolute path");
+    }
+    Ok(Some(PathBuf::from(value)))
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -881,6 +900,17 @@ mod tests {
         assert_eq!(level("3"), Ok(Some(3)));
         assert!(level("4").is_err());
         assert!(level("00").is_err());
+    }
+
+    // `/opt/...` has no drive prefix, so it is not absolute on Windows.
+    #[cfg(unix)]
+    #[test]
+    fn llvm_plugin_must_be_an_absolute_path() {
+        let plugin = |text: &str| llvm_plugin_value(os(text));
+        assert_eq!(plugin("/opt/llvm/lib/LLVMgold.so"), Ok(Some(PathBuf::from("/opt/llvm/lib/LLVMgold.so"))));
+        assert!(plugin("LLVMgold.so").is_err());
+        assert!(plugin("").is_err());
+        assert_eq!(llvm_plugin_value(None), Ok(None));
     }
 
     #[test]

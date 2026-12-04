@@ -105,8 +105,25 @@ impl std::fmt::Display for OnloadFailed {
 
 impl std::error::Error for OnloadFailed {}
 
+impl OnloadFailed {
+    /// Only a plugin nobody named may decline the link; one that was named (by
+    /// `-plugin` or `BALD_LLVM_PLUGIN`) failing to load is an error.
+    pub fn may_decline(named: bool, error: &(dyn std::error::Error + 'static)) -> bool {
+        !named && error.is::<Self>()
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_named_plugin_that_fails_to_load_is_an_error() {
+        use super::OnloadFailed;
+        let declined = OnloadFailed { path: "LLVMgold.so".into(), status: 1 };
+        assert!(OnloadFailed::may_decline(false, &declined));
+        assert!(!OnloadFailed::may_decline(true, &declined));
+        assert!(!OnloadFailed::may_decline(false, &std::fmt::Error));
+    }
+
     use super::{LDPK_COMMON, LDPK_DEF, LDPK_UNDEF, LDPK_WEAKDEF, LDPK_WEAKUNDEF};
 
     #[test]

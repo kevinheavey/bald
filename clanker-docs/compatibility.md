@@ -274,7 +274,10 @@ older, takes LLVMgold.so from the nearest installed LLVM at least as new
 `/usr/lib64/llvm<major>`, Homebrew `llvm`/`llvm@<major>`). With none, the link
 fails naming the release to install (Debian/Ubuntu:
 `llvm-<major>-linker-tools`). `-plugin` always wins; `--verbose` reports the
-choice.
+choice. `BALD_LLVM_PLUGIN` (an absolute path) replaces that search for LLVM
+bitcode and is strict: a missing plugin, one that fails to load, or one
+whose release can be told and is older than the bitcode stops the link. In
+GNU mode an explicit `-plugin` still wins over it.
 
 - The plugin's objects take the place of the first claimed IR file, as in GNU
   ld (lld appends them), so `.init_array` follows GNU ld's order. References

@@ -2594,10 +2594,12 @@ dependencies = [
  "bald-input-file-name",
  "bald-input-load",
  "bald-input-probe",
+ "bald-input-storage",
  "bald-llvm-locate",
  "bald-lto-cache-dir",
  "bald-lto-control",
  "bald-toolchain-proof",
+ "tempfile",
 ]
 
 [[package]]
@@ -4203,8 +4205,10 @@ name = "bald-gcc-lto-discovery"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "bald-env",
  "bald-llvm-irsymtab",
  "bald-llvm-locate",
+ "tempfile",
 ]
 
 [[package]]

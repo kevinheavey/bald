@@ -151,6 +151,7 @@ Repeated `--cache` or `--lto-adapter` options must give the same value.
 | `BALD_INCREMENTAL` | `--incremental` (`1`), `--no-incremental` (`0`) | Incremental layout on or off. |
 | `BALD_THREADS` | `--threads=N` | Worker limit, max 4096. Background helpers stay within it: about N CPUs in all. |
 | `BALD_LTO_ADAPTER` | `--lto-adapter=PATH` | The LLVM LTO helper; see [advanced overrides](crates/bald-wasm/LTO.md#advanced-overrides). |
+| `BALD_LLVM_PLUGIN` | none | ELF: absolute path of the LLVM gold plugin for LLVM bitcode, for when no `-plugin` applies (as with `ld.bald`); keep the `LLVMgold.*` name, which relink caching relies on. Replaces the search through `clang` and the LLVM installations; a missing file, or one whose release can be told and is older than the bitcode, is an error. |
 | `BALD_LARGE_PAGES` | none | `0` turns off large pages on Windows. |
 
 

@@ -76,7 +76,7 @@ fn recorded<'a>(
             bald_input_probe::record_file_probe(context, Path::new(path)).ok()?;
         }
         if args.elf.linking.plugin.is_none() {
-            discovery(context)?;
+            discovery(context, bald_env::llvm_plugin().is_some())?;
         }
     }
     bald_toolchain_proof::null_only(context);
@@ -205,9 +205,16 @@ fn replace(text: &[u8], token: &[u8], value: &[u8]) -> Vec<u8> {
 /// consults: `PATH` and the listing of each of its directories, the `clang`
 /// and `cc` it runs, the installation containers and each installation's
 /// plugin. A plugin newly placed earlier in that compiler's own search,
-/// with the compiler unchanged, is not seen.
-fn discovery(context: &InputContext<'_>) -> Option<()> {
+/// with the compiler unchanged, is not seen. `BALD_LLVM_PLUGIN` (`named`)
+/// replaces the search: nothing else is recorded then, the plugin and its
+/// libLLVM already are.
+fn discovery(context: &InputContext<'_>, named: bool) -> Option<()> {
     let cache = context.cache_recorder();
+    // Always, so that setting the variable later is a change, not a null link.
+    note_miss(cache, Path::new(&bald_input_cache_notes::environment::snapshot(&[bald_env::Var::LlvmPlugin])));
+    if named {
+        return Some(());
+    }
     note_miss(cache, Path::new(&bald_input_cache_notes::environment::snapshot(&[bald_env::Var::Path])));
     let path = bald_env::get(bald_env::Var::Path).unwrap_or_default();
     let dirs: Vec<PathBuf> = std::env::split_paths(&path).collect();
@@ -236,6 +243,34 @@ mod tests {
         assert_eq!(super::plugin_kind(Path::new("/not-installed/liblto_plugin.so.0.0.0")), Some(true));
         for name in ["session.so", "custom_lto_plugin.so", "libLLVM-custom.so"] {
             assert_eq!(super::plugin_kind(&Path::new("/not-installed").join(name)), None, "{name}");
+        }
+    }
+
+    /// Recorded whether or not the variable is set, so that unset to set is not a null link.
+    #[cfg(unix)]
+    #[test]
+    fn discovery_always_records_the_plugin_variable() {
+        use bald_env::{CacheMode, Var};
+        use bald_input_cache_state::{CacheHandles, finish_recording, open_for_output};
+        let probe = bald_input_cache_notes::environment::snapshot(&[Var::LlvmPlugin]);
+        for named in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let storage = bald_input_storage::LinkStorage::new();
+            let session = open_for_output(
+                &storage,
+                &CacheMode::Path(dir.path().join("cache")),
+                &dir.path().join("out"),
+                1,
+                1,
+                0,
+                false,
+            )
+            .unwrap();
+            let handles = CacheHandles::new(Some(&session));
+            let context = bald_input_load::InputContext::new(&storage, handles.recorder(), false, false, None);
+            super::discovery(&context, named).unwrap();
+            let (_, data) = finish_recording(handles.commit(), Vec::new()).unwrap().into_parts();
+            assert!(data.misses.contains(&probe), "named: {named}");
         }
     }
 
