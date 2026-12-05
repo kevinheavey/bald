@@ -42,6 +42,13 @@ fn no_undefined_and_unresolved_symbols_take_the_later_one() {
 }
 
 #[test]
+fn lld_muldefs_survives_disabling_the_long_option() {
+    assert!(lld(&["-z", "muldefs", "--no-allow-multiple-definition", "a.o"]).common.allow_multiple_def);
+    assert!(lld(&["--no-allow-multiple-definition", "-zmuldefs", "a.o"]).common.allow_multiple_def);
+    assert!(!lld(&["--allow-multiple-definition", "--no-allow-multiple-definition", "a.o"]).common.allow_multiple_def);
+}
+
+#[test]
 fn lld_ignores_strip_options_in_a_relocatable_link() {
     let args = lld(&["-r", "-s", "a.o"]);
     assert!(!args.common.strip_all);

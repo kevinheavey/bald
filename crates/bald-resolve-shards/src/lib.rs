@@ -633,8 +633,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
                     |previous| obj.origin.loaded_before(files[previous.file.index()].origin),
                     |old| record_displaced(&mut positional_history, old, gidx),
                 ) {
-                    if allow_multiple_def
-                        || (lld_duplicates && real_bindings.get(g.name()) == Some(&false))
+                    if (lld_duplicates && real_bindings.get(g.name()) == Some(&false))
                         || (!lld_duplicates
                             && (just_section(obj, sym_idx)
                                 || matches!(g.def, Definition::Section(previous) if just_section(files[previous.file.index()], previous.sym.index()))))

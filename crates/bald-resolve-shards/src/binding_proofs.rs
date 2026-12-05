@@ -86,9 +86,9 @@ fn ordinary_binding_step() {
         let source = symbol();
         let policy = ResolvePolicy {
             relocatable: false,
-            allow_multiple_def: false,
+            allow_multiple_def: kani::any(),
             duplicate_warnings: None,
-            lld_duplicates: false,
+            lld_duplicates: kani::any(),
             demangle: false,
         };
         // Direct input objects arrive in load order. The displaced-history
@@ -102,7 +102,7 @@ fn ordinary_binding_step() {
             |_| false,
             |_| {},
         );
-        assert_eq!(collision.is_some(), !weak && prefix.first_strong.is_some());
+        assert_eq!(collision.is_some(), !weak && prefix.first_strong.is_some() && !policy.allow_multiple_def);
         if let Some(collision) = collision {
             assert!(!collision.previous_unique);
         }

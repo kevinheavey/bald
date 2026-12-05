@@ -2,7 +2,7 @@
 
 For one name in a static link, a later strong definition must replace an earlier
 weak one. Every live reference must then point to the strong definition,
-including references from files visited before the winner. A second strong
+including references from files visited before the winner. By default a second strong
 definition is an error even when both definitions have the same type and size.
 
 Run `python3 scripts/verify-static-bindings.py` on x86-64 Linux with the
@@ -19,7 +19,7 @@ rules after every prefix.
 
 | Input observed so far | Required resolver state or event |
 | --- | --- |
-| At least one strong section definition | The winner is the first strong definition, identified by both file and symbol index. Every subsequent strong definition signals a collision and retains that winner. |
+| At least one strong section definition | The winner is the first strong definition, identified by both file and symbol index. Every subsequent strong definition retains that winner. The selector returns a collision for reporting exactly when duplicate definitions are disallowed. |
 | Only weak section definitions | The first weak definition wins. This tie break is Bald's direct-input ordering rule. |
 | Strong undefined references | The resolver retains the first demanding file, independently of the winner. |
 | References and no definitions | The resolver has a zero value before layout. It classifies the name as unbound weak exactly when no strong reference has appeared. |
@@ -34,7 +34,9 @@ range over their production widths, with the three reserved strong-reference
 encodings excluded from demanding file indices.
 
 The proof calls the same Rust functions used by the shard, including its
-repeated-reference fast path. It assumes the shard supplies occurrences of
+repeated-reference fast path. The definition step checks both values of the
+LLD duplicate and allow-multiple-definition settings. The reference step
+uses GNU reference handling. It assumes the shard supplies occurrences of
 one ordinary, unversioned, default-visible name in input order, with non-TLS
 section definitions and untyped references. For direct objects in this order,
 the incoming object never loaded before the incumbent. The history callback
@@ -76,7 +78,9 @@ address (`0x405007`) and rejected the image.
 The induction starts after name grouping. The finite executable checks exercise
 parsing, grouping, diagnostic emission, layout and relocation together. A
 general proof of those stages remains open. This milestone covers ordinary
-direct objects in static GNU mode. Archives, shared objects, COMMON, COMDAT,
-TLS, symbol versions, visibility overrides and alternative duplicate policies
+direct objects. The 300 links above exercise the default GNU mode. The
+[LLD duplicate-option checks](elf-command-line-interactions.md#lld-duplicate-definition-options)
+exercise permissive and rejecting links through the ELF LLD driver. Archives,
+shared objects, COMMON, COMDAT, TLS, symbol versions, and visibility overrides
 need their own rules. The relocation arithmetic proof and its wider range of
 addends and layouts are described in [the PC32 milestone](static-pc32.md).

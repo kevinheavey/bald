@@ -207,6 +207,40 @@ operand. It checks the dynamic tags and nonzero sizes for ordinary RELA,
 Android RELA and RELR tables, or the diagnostic and absence of an output file.
 Pass `--linker PATH` to run just the complete links.
 
+## LLD duplicate-definition options
+
+ELF LLD allows multiple definitions if `-z muldefs` occurs anywhere or the
+last of `--allow-multiple-definition` and `--no-allow-multiple-definition`
+allows them. The default rejects duplicate strong definitions.
+[LLD 22.1.8 readConfigs](https://github.com/llvm/llvm-project/blob/llvmorg-22.1.8/lld/ELF/Driver.cpp#L1357-L1360)
+
+At `57945af61f`, the nine ordered pairs of these options were presented to
+Kani. It chose `-z muldefs --no-allow-multiple-definition`. On a real link
+Bald reported `duplicate symbol: selected`. LLD accepted the same objects
+and ran the first definition. To reproduce the failing assertion at that commit:
+
+```sh
+cargo kani --tests -p bald-args-common --harness lld_multiple_definitions_pairs -Z concrete-playback --concrete-playback print
+```
+
+The default and transition proofs now check the production option state, its
+effective permission, and whether a future long option can revoke that
+permission. Induction covers any finite sequence of the three options.
+The ordinary binding proof independently checks definition selection with
+either permission and either linker personality. For direct, unversioned
+strong and weak section definitions it checks the exact winning file and
+symbol index and whether a duplicate needs reporting. The CLI-to-resolver
+wiring and the emitted executable are exercised by complete links.
+
+Run `python3 scripts/verify-elf-multiple-definitions.py` on x86-64 Linux with
+Kani, GNU as, LLVM LLD and an executable temporary directory. It runs all four
+harnesses and 640 links: 40 option sequences of length zero through three,
+four pairs of strong/weak providers, both input orders, on Bald and LLD.
+Each accepted image must execute the correct provider. Rejections must name
+both providers and leave the output path absent. Use `--linker PATH` for just
+the complete links. The ELF GNU driver has its own option grammar; GNU ld
+2.44 rejects the negative long spelling.
+
 ## Extending coverage
 
 | Family still open | Property to verify | What an independent complete link can observe |

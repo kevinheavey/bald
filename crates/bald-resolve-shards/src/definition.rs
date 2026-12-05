@@ -51,7 +51,7 @@ pub(super) fn select(
     if (rank == RANK_STRONG && g.rank == RANK_STRONG || unique_collision)
         && !(allow_multiple_def && unique_collision && (rank > g.rank || (unique && g.rank == RANK_COMMON)))
     {
-        return Some(Collision { previous_unique });
+        return (!allow_multiple_def).then_some(Collision { previous_unique });
     }
     let earlier_weak = rank == RANK_WEAK
         && g.rank == RANK_WEAK
