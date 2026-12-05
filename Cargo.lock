@@ -2310,6 +2310,7 @@ dependencies = [
  "bald-resolve-run",
  "bald-resolve-shards",
  "bald-resolve-types",
+ "bald-resolve-wrappers",
  "bald-script-gc-roots",
  "bald-script-name",
  "bald-script-rejected",
@@ -16765,6 +16766,7 @@ dependencies = [
  "bald-resolve-lazy-table",
  "bald-resolve-types",
  "bald-script-name",
+ "bald-wrap-rename",
  "rustc-hash",
 ]
 
@@ -17079,6 +17081,7 @@ version = "1.0.0"
 dependencies = [
  "bald-byte-search",
  "bald-input-name",
+ "bald-input-storage",
  "bald-input-types",
  "bald-parallel-write",
  "bald-performance-policy",
@@ -17169,6 +17172,7 @@ dependencies = [
  "bald-rayon",
  "bald-resolve-bind-undefined",
  "bald-resolve-defsym",
+ "bald-resolve-name-table",
  "bald-resolve-section-names",
  "bald-resolve-shard-state",
  "bald-resolve-shards",
@@ -17258,6 +17262,7 @@ dependencies = [
  "bald-parallel-write",
  "bald-performance-policy",
  "bald-rayon",
+ "bald-resolve-name-table",
  "bald-resolve-shard-state",
  "bald-resolve-types",
  "bald-wrap-rename",
@@ -17305,6 +17310,7 @@ dependencies = [
  "bald-input-storage",
  "bald-input-types",
  "bald-rayon",
+ "bald-resolve-name-table",
  "hashbrown 0.15.5",
  "rustc-hash",
 ]
@@ -17329,8 +17335,10 @@ dependencies = [
  "bald-input-name",
  "bald-input-storage",
  "bald-input-types",
+ "bald-rayon",
  "bald-resolve-types",
  "bald-script-name",
+ "rustc-hash",
 ]
 
 [[package]]

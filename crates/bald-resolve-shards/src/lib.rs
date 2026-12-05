@@ -18,7 +18,7 @@ use bald_resolve_types::{
 };
 use bald_wrap_rename::build_wrap_rename_mode;
 use rayon::prelude::*;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU32, Ordering};
 pub struct Phase1<'link> {
     per_file: Vec<FileOccurrences<'link>>,
     wrapped: Vec<Vec<WrappedOccurrence<'link>>>,
@@ -224,6 +224,10 @@ pub struct ResolveMid<'link> {
     pub shard_out: Vec<ShardOut<'link>>,
     pub file_globals: Vec<&'link mut [ShardedGlobalId]>,
     pub errors: Vec<bald_args_diagnostics::ResolveError>,
+    /// Extraction's name table, and per name id the shard-local global plus
+    /// one; names it lacks are in the shards' maps.
+    pub names: Option<std::sync::Arc<bald_resolve_name_table::NameTable>>,
+    pub remap: &'link mut [u32],
 }
 impl ResolveMid<'_> {
     /// The phase-2 definition of `symbols[first_global + local_idx]` of
@@ -244,6 +248,14 @@ impl ResolveMid<'_> {
     /// Phase-2 lookup by name (shard-local probe). Section definitions are
     /// final; anything else may still be refined by the finish tail.
     pub fn lookup_def(&self, name: &[u8]) -> Option<&Definition> {
+        let h = bald_resolve_types::name_hash(name);
+        if let Some(names) = &self.names
+            && let Some(id) =
+                names.find(h, bald_resolve_types::name_confirm(self.name_hash_keys, name), name.len() as u32)
+        {
+            let local = self.remap[id as usize].checked_sub(1)?;
+            return Some(&self.shard_out[bald_resolve_types::shard_of_hash(h)].globals[local as usize].def);
+        }
         bald_resolve_shard_state::lookup_global(self.name_hash_keys, &self.shard_out, name).map(|g| &g.def)
     }
 }
@@ -408,6 +420,26 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
         .map(|(slots, object)| (SharedMut::new(slots), object.first_global))
         .collect();
     let fg_out = &fg_out;
+    // Extraction's name table names most globals: a name's first occurrence
+    // records its global under the name's id, later ones read it there.
+    // Each id belongs to one shard, which alone touches its cell.
+    let named = storage
+        .name_table(files.iter().map(|obj| (obj.gsym_meta.as_ptr() as usize, obj.gsym_meta.len())))
+        .and_then(|(table, inputs)| Some((table.downcast::<bald_resolve_name_table::NameTable>().ok()?, inputs)));
+    let names = named.as_ref().map(|(names, _)| names.clone());
+    let file_rows: Vec<Option<&[u32]>> = match &named {
+        Some((names, inputs)) => inputs.iter().map(|input| input.map(|input| names.rows(input))).collect(),
+        None => Vec::new(),
+    };
+    let remap: &'link mut [u32] = match &names {
+        Some(names) => storage.with_arena(|arena| arena.slice_zeroed::<u32>(names.id_bound())),
+        None => &mut [],
+    };
+    // SAFETY: AtomicU32 has u32's size, alignment and bit validity; the
+    // shard walks reach the cells only through this view, and `remap` is
+    // used again only after they have joined.
+    let firsts: &[AtomicU32] = unsafe { std::slice::from_raw_parts(remap.as_ptr().cast::<AtomicU32>(), remap.len()) };
+    let (names_ref, file_rows) = (names.as_deref(), &file_rows);
     let resolve_shard = |s: usize| {
         // Exact occurrence count for this shard; per-file offsets are u32-bounded,
         // so the sum cannot overflow usize on 64-bit hosts.
@@ -438,41 +470,71 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
             let comdat_mask = discarded[file_idx].as_deref();
             let excludes = EXCLUDE && obj.section_features.has_excluded(lld_duplicates);
             let (slots, fg) = fg_out[file_idx];
+            let rows = file_rows.get(file_idx).copied().flatten();
             for occ in occurrences {
                 if let Some(ahead) = &mut ahead {
                     ahead.step();
                 }
                 let sym_idx = occ.sym as usize;
                 let sym = &obj.symbols[sym_idx];
-                // Rebuild the name slice from the strtab (phase 1 stored
-                // only its length); --wrap renames live in the side list.
-                let (name, confirm): (&'link [u8], u64) = match occ.name() {
+                // The name's id in extraction's table, if it has one.
+                let id = names_ref.and_then(|names| match occ.name() {
+                    OccName::Original { len, confirm } => match rows {
+                        Some(rows) => Some(rows[sym_idx - fg]),
+                        None => names.find(obj.gsym_meta[sym_idx - fg].h, confirm, len as u32),
+                    },
                     OccName::Wrapped { index } => {
                         let wrapped = &wrapped[file_idx][index];
-                        debug_assert_eq!(wrapped.sym, occ.sym);
-                        (wrapped.name, wrapped.confirm)
+                        names.find(wrapped.hash, wrapped.confirm, wrapped.name.len() as u32)
                     }
-                    OccName::Original { len: 0, confirm } => (b"", confirm),
-                    OccName::Original { len: name_len, confirm } => {
-                        // SAFETY: a non-zero `occ.len` from `GsymMeta` means
-                        // `c_str_hash2` bounded the NUL scan inside the immutable
-                        // `strtab`; the zero case took the branch above.
-                        let name =
-                            unsafe { obj.strtab.get_unchecked(sym.st_name as usize..sym.st_name as usize + name_len) };
-                        (name, confirm)
-                    }
+                });
+                let known = id.map_or(0, |id| firsts[id as usize].load(Ordering::Relaxed));
+                let (name, gidx) = if known != 0 {
+                    let gidx = ShardGlobalId::from_u32(known - 1);
+                    (globals[gidx.index()].name(), gidx)
+                } else {
+                    // Rebuild the name slice from the strtab (phase 1 stored
+                    // only its length); --wrap renames live in the side list.
+                    let (name, confirm): (&'link [u8], u64) = match occ.name() {
+                        OccName::Wrapped { index } => {
+                            let wrapped = &wrapped[file_idx][index];
+                            debug_assert_eq!(wrapped.sym, occ.sym);
+                            (wrapped.name, wrapped.confirm)
+                        }
+                        OccName::Original { len: 0, confirm } => (b"", confirm),
+                        OccName::Original { len: name_len, confirm } => {
+                            // SAFETY: a non-zero `occ.len` from `GsymMeta` means
+                            // `c_str_hash2` bounded the NUL scan inside the immutable
+                            // `strtab`; the zero case took the branch above.
+                            let name = unsafe {
+                                obj.strtab.get_unchecked(sym.st_name as usize..sym.st_name as usize + name_len)
+                            };
+                            (name, confirm)
+                        }
+                    };
+                    let gidx = match id {
+                        Some(id) => {
+                            debug_assert_eq!(names_ref.map(|names| names.shard_of_id(id) % NSHARDS), Some(s));
+                            let gidx = ShardGlobalId::from_usize_unchecked(globals.len());
+                            globals.push(Global::undefined(name));
+                            firsts[id as usize].store(gidx.get() + 1, Ordering::Relaxed);
+                            gidx
+                        }
+                        None => {
+                            // Reuse both the parse-time identity and the vacant probe
+                            // position when this occurrence introduces a new name.
+                            let entry = map
+                                .entry(confirm, |entry| entry.matches(confirm, name.len()), |entry| entry.table_hash())
+                                .or_insert_with(|| {
+                                    let g = ShardGlobalId::from_usize_unchecked(globals.len());
+                                    globals.push(Global::undefined(name));
+                                    ShardEntry::new(confirm, name.len() as u32, g.get())
+                                });
+                            ShardGlobalId::from_u32(entry.get().global_index())
+                        }
+                    };
+                    (name, gidx)
                 };
-
-                // Reuse both the parse-time identity and the vacant probe
-                // position when this occurrence introduces a new name.
-                let entry = map
-                    .entry(confirm, |entry| entry.matches(confirm, name.len()), |entry| entry.table_hash())
-                    .or_insert_with(|| {
-                        let g = ShardGlobalId::from_usize_unchecked(globals.len());
-                        globals.push(Global::undefined(name));
-                        ShardEntry::new(confirm, name.len() as u32, g.get())
-                    });
-                let gidx = ShardGlobalId::from_u32(entry.get().global_index());
                 debug_assert!(gidx.get() <= LOCAL_MASK && (s as u32) < (1 << (32 - SHARD_SHIFT)));
                 let idx = occ.sym as usize - fg;
                 debug_assert!(idx < slots.len());
@@ -724,7 +786,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
     } else {
         (0..NSHARDS).into_par_iter().map(resolve_shard).collect()
     };
-    ResolveMid { name_hash_keys, shard_out, file_globals, errors: Vec::new() }
+    ResolveMid { name_hash_keys, shard_out, file_globals, errors: Vec::new(), names, remap }
 }
 
 /// A second definition of an absolute symbol with the same value is not a

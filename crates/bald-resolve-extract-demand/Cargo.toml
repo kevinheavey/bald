@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-wrap-rename.workspace = true
 bald-dso-definitions.workspace = true
 bald-resolve-demand-preparation.workspace = true
 bald-resolve-demand-state.workspace = true

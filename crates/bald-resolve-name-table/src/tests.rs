@@ -26,7 +26,7 @@ fn equal_names_share_ids_and_distinct_names_do_not() {
     for (input, metadata) in inputs.iter().enumerate() {
         for (row, meta) in metadata.iter().enumerate() {
             let id = table.rows(input)[row];
-            assert!((id as usize) < table.len());
+            assert!((id as usize) < table.id_bound());
             assert_eq!(*by_name.entry((meta.c, meta.len)).or_insert(id), id);
             assert_eq!(table.find(meta.h, meta.c, meta.len), Some(id));
             assert_eq!(table.shard_of_id(id), shard_of(meta.h));

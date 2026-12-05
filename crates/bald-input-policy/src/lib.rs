@@ -29,6 +29,16 @@ pub struct ParsePolicy {
     /// section while parse has its header and name in cache, with the
     /// keep-text-prefix setting it was built for.
     pub section_hints: OnceLock<(bool, SectionHinter)>,
+    /// The link's extraction name table (see `LinkStorage::publish_name_table`).
+    pub name_table: Mutex<NameTableHandle>,
+}
+
+/// A type-erased name table and, by the address of each input's global
+/// metadata, that input's index in it with its row count.
+#[derive(Default)]
+pub struct NameTableHandle {
+    pub table: Option<std::sync::Arc<dyn std::any::Any + Send + Sync>>,
+    pub inputs: std::collections::HashMap<usize, (usize, usize)>,
 }
 
 /// A section's placement hint from its header, name, machine and file name

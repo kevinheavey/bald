@@ -30,7 +30,7 @@ pub struct InputContext<'a> {
     lld: bool,
     no_standard_libraries: bool,
     diagnostics: Option<&'a bald_args_diagnostics::Diagnostics>,
-    wrap: Option<Box<bald_resolve_types::WrapRenames<'a>>>,
+    wrap: Option<Box<bald_wrap_rename::WrapRenames<'a>>>,
     cache_paths: Option<Box<bald_cache_path_policy::CachePaths>>,
     script_pages: Option<Box<(Option<u64>, Option<u64>)>>,
     script_memory: Option<Box<bald_script_types::memory::Order>>,

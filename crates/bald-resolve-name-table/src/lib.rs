@@ -23,8 +23,11 @@ struct Name {
 
 pub struct NameTable {
     shards: Vec<HashTable<Name>>,
-    /// `bases[s]` is shard `s`'s first id; `bases[SHARDS]` the name count.
+    /// Shard `s` owns ids `bases[s]..bases[s + 1]`, the first `counts[s]`
+    /// of them used: a base is fixed before the shard is built (by its row
+    /// count), so ids are final when assigned.
     bases: [u32; SHARDS + 1],
+    counts: [u32; SHARDS],
     /// Input `i`'s rows are `rows[starts[i]..starts[i + 1]]`.
     starts: Vec<usize>,
     rows: Vec<u32>,
@@ -143,11 +146,16 @@ impl NameTable {
         });
         let mut rows: Vec<u32> = vec![0u32; total];
         let out = Out(rows.as_mut_ptr());
+        let mut bases = [0u32; SHARDS + 1];
+        for shard in 0..SHARDS {
+            bases[shard + 1] = bases[shard] + sizes[shard] as u32;
+        }
         let built: Vec<(HashTable<Name>, u32, S)> = records
             .par_iter()
             .enumerate()
             .map(|(shard, records)| {
                 let out = out;
+                let base = bases[shard];
                 let mut state = init(shard);
                 let mut table: HashTable<Name> = HashTable::with_capacity(records.len() * 5 / 8 + 16);
                 let mut next = 0u32;
@@ -159,17 +167,17 @@ impl NameTable {
                         |name| name.confirm == record.confirm && name.len == len,
                         |name| name.confirm,
                     ) {
-                        Entry::Occupied(entry) => (entry.get().id, false),
+                        Entry::Occupied(entry) => (entry.get().id - base, false),
                         Entry::Vacant(entry) => {
                             let id = next;
                             next += 1;
-                            entry.insert(Name { confirm: record.confirm, len, id });
+                            entry.insert(Name { confirm: record.confirm, len, id: base + id });
                             (id, true)
                         }
                     };
                     let row = record.row as usize;
                     // SAFETY: each row is routed to exactly one shard.
-                    unsafe { out.0.add(row).write(local) };
+                    unsafe { out.0.add(row).write(base + local) };
                     // Records run in input order: advance to the row's input.
                     while starts_ref[input + 1] <= row {
                         input += 1;
@@ -190,30 +198,23 @@ impl NameTable {
                 (table, next, state)
             })
             .collect();
-        let mut bases = [0u32; SHARDS + 1];
+        let mut counts = [0u32; SHARDS];
         for (shard, (_, count, _)) in built.iter().enumerate() {
-            bases[shard + 1] = bases[shard] + count;
+            counts[shard] = *count;
         }
-        let (mut shards, states): (Vec<HashTable<Name>>, Vec<S>) =
+        let (shards, states): (Vec<HashTable<Name>>, Vec<S>) =
             built.into_iter().map(|(table, _, state)| (table, state)).unzip();
-        // Rebase from the shard records (read in order) rather than the
-        // inputs' metadata, which is cold by now.
-        shards.par_iter_mut().zip(records.par_iter()).enumerate().for_each(|(shard, (table, records))| {
-            let out = out;
-            for name in table.iter_mut() {
-                name.id += bases[shard];
-            }
-            for record in records {
-                // SAFETY: as in the build: this shard alone owns the row.
-                unsafe { *out.0.add(record.row as usize) += bases[shard] };
-            }
-        });
         std::thread::spawn(move || drop(records));
-        (Self { shards, bases, starts, rows }, states)
+        (Self { shards, bases, counts, starts, rows }, states)
     }
 
     /// The number of distinct names.
     pub fn len(&self) -> usize {
+        self.counts.iter().map(|&count| count as usize).sum()
+    }
+
+    /// Exclusive bound of the ids: arrays indexed by id need this many.
+    pub fn id_bound(&self) -> usize {
         self.bases[SHARDS] as usize
     }
 
@@ -224,9 +225,16 @@ impl NameTable {
     /// The id of the name with this route hash, confirm hash and length.
     #[inline]
     pub fn find(&self, route: u64, confirm: u64, len: u32) -> Option<u32> {
+        // Rows were named with lengths clipped the same way.
+        let len = len.min(LEN_MASK);
         self.shards[shard_of(route)]
             .find(confirm, |name| name.confirm == confirm && name.len == len)
             .map(|name| name.id)
+    }
+
+    /// The id range shard `shard` owns (its names use a prefix of it).
+    pub fn shard_ids(&self, shard: usize) -> std::ops::Range<u32> {
+        self.bases[shard]..self.bases[shard + 1]
     }
 
     /// Input `input`'s row ids, parallel to the metadata it was built from.
