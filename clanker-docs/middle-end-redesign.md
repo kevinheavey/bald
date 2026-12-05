@@ -659,6 +659,45 @@ ms, wherever it runs, so moving it does not help; the write must then fault
 what is left, which costs more. Its kernel time is page-cache lock
 contention (17% of its samples) and ext4's per-page bookkeeping.
 
+## Rewrite: one name table (branch `rewrite/name-table`, started 2026-12-06)
+
+The user chose the full rewrite. Goal: every global name is hashed once
+per link, into one table that extraction and resolution share, and
+resolution no longer interns names or merges shard tables.
+
+### Target
+
+- `NameTable` (new crate `bald-resolve-name-table`), built at extraction
+  start over every global row of every extraction input: eager objects'
+  `gsym_meta`, lazy members' scan metadata, definitions and references.
+  Fixed partition by route hash (`h`), each shard inserting in (file, row)
+  order, so a `NameId` (shard base + first-occurrence index) does not
+  depend on the thread count. Each input gets a `&'link [u32]` of row
+  NameIds. Identity is `(confirm, len)`, as in every table today.
+- Archive state keyed by NameId: `LazyTable` keeps its API but stores
+  provider metadata, states, multi/dup flags and providers per NameId
+  instead of hashing definitions again; `entry()` is None for names no
+  archive defines. `MemberResolver` becomes a row-array read (wrap renames
+  and filters keep their current rules).
+- Resolution keyed by NameId: phase 1 and the shard walk take each row's
+  NameId; a dense NameId -> global map replaces the hashbrown shard maps
+  and the name rebuild; Global records go straight to their final slots
+  (counts per shard known from the remap), so `merge_mid` stops copying.
+  Name lookups after resolution (`lookup_gidx` and friends) go through the
+  NameTable; names it lacks (linker-defined, script, LTO-generated objects)
+  keep a small side map.
+
+### Stages on the branch
+
+1. NameTable crate with unit tests; built in shadow mode at extraction
+   start, debug-checked against the archive table, cost measured.
+2. LazyTable and MemberResolver backed by it (old hashing removed).
+3. Resolution on NameIds (shard maps, name rebuild and merge removed).
+4. Measure the whole path against main; merge only if it wins.
+
+Global ID order may change (symbol-table order is cosmetic per
+output-order-policy.md) but must stay independent of thread count.
+
 ### Out of scope for now
 
 - Per-symbol summary shrinking (`LazySym` and `GsymMeta`): measured at ~0.5%
