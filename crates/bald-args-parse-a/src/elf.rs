@@ -1,6 +1,6 @@
 use super::{
     Bsymbolic, BuildId, CommonState, DiagnosticsState, ElfDynamicState, ElfLayoutState, ElfLinkState, Result,
-    UndefAction, load_dynamic_list, load_version_script, parse_orphan_handling, parse_section_address,
+    load_dynamic_list, load_version_script, parse_orphan_handling, parse_section_address,
     parse_section_start, parse_u64, parse_unresolved,
 };
 use bald_args_elf::ElfOnlyOption;
@@ -148,12 +148,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut 
             state.elf_layout.build_id_ignored = false;
             state.elf_layout.build_id_error = None;
         }
-        "--warn-unresolved-symbols" => state.elf_link.undef_action = UndefAction::Warn,
-        "--error-unresolved-symbols" => state.elf_link.undef_action = UndefAction::Fail,
-        "--noinhibit-exec" | "--noinhibit_exec" if arg == "--noinhibit-exec" || !state.common.lld => {
-            state.elf_link.undef_action = UndefAction::ReportOnly;
-            state.elf_link.noinhibit_exec = true;
-        }
+        flag if super::unresolved_action::apply(state.elf_link, flag, state.common.lld) => {}
         "--allow-shlib-undefined" => state.elf_link.set_allow_shlib_undefined(true),
         "--no-allow-shlib-undefined" => state.elf_link.set_allow_shlib_undefined(false),
         s if s.starts_with("--orphan-handling=") => {
