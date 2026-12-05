@@ -170,6 +170,43 @@ checks every sequence of zero, one, or two COPY keywords on Bald and LLVM
 LLD. It also checks that GNU ld and Bald's GNU mode diagnose the LLD-only
 positive spelling. `--linker PATH` runs only the executable cases.
 
+## LLD dynamic relocation packing
+
+With `--pack-dyn-relocs=unknown --pack-dyn-relocs=none`, LLD links a shared
+object using ordinary relocations. Bald used to stop at `unknown`. Kani chose
+this pair from 49 ordered pairs before it was tried on either linker. Replay
+the failing acceptance assertion at commit `ce033f041d` with:
+
+```sh
+cargo kani --lib -p bald-args-parse-b --harness lld_relocation_packing_acceptance -Z concrete-playback --concrete-playback print
+```
+
+Two independent choices determine what LLD emits. The last
+`-z pack-relative-relocs` or `-z nopack-relative-relocs` selects whether the
+glibc override is active (default off). When active, it selects RELR with the
+glibc ABI dependency policy and suppresses Android packing. Otherwise only
+the last `--pack-dyn-relocs` value matters (default `none`). An invalid value
+in that position fails the link. Turning the override off can therefore
+expose a previously masked error. See
+[LLD 22.1.8 Driver.cpp](https://github.com/llvm/llvm-project/blob/llvmorg-22.1.8/lld/ELF/Driver.cpp#L1914-L1921).
+
+The Kani base and transition harnesses call Bald's production format setter,
+`-z` keyword handler and packing resolver. They check the stored choice even
+while masked, including which invalid value is reported, and all three output
+settings (RELR, Android, glibc). The initial state and one step from every
+mode and switch setting establish the result for any finite sequence over
+the four supported modes, two representative invalid strings and both
+switches. Argument tokenization and relocation encoding are outside the proof.
+
+Run `python3 scripts/verify-elf-relocation-packing.py` on x86-64 Linux with
+Kani, GNU as and LLVM LLD on PATH. It runs the proofs and links a shared object
+with both a local pointer and a preemptible symbol reference. For each driver
+it checks all 400 sequences of up to three choices (four modes, one invalid
+value and both switches), exercising both long-option spellings and a missing
+operand. It checks the dynamic tags and nonzero sizes for ordinary RELA,
+Android RELA and RELR tables, or the diagnostic and absence of an output file.
+Pass `--linker PATH` to run just the complete links.
+
 ## Extending coverage
 
 | Family still open | Property to verify | What an independent complete link can observe |

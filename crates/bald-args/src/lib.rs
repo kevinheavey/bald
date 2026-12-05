@@ -792,7 +792,7 @@ fn finish_parse<'arg>(
         (standard_library_dirs, no_standard_libraries),
         link_static,
         as_needed,
-    );
+    )?;
     let mut elf = elf;
     bald_args_ordering_fragment::apply(&mut elf)?;
     elf.linking.lld_bracket_error = lld_bracket_error;

@@ -189,8 +189,8 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         s if s.starts_with("-m") && s.len() > 2 => emulation(&mut state, &s[2..])?,
         "-z" => z_option(diagnostics, next("-z")?, &mut state)?,
         s if s.starts_with("-z") && s.len() > 2 => z_option(diagnostics, &s[2..], &mut state)?,
-        "--pack-dyn-relocs" => pack_dyn_relocs(state.elf_link, next(arg)?)?,
-        s if s.starts_with("--pack-dyn-relocs=") => pack_dyn_relocs(state.elf_link, &s["--pack-dyn-relocs=".len()..])?,
+        "--pack-dyn-relocs" => pack_dyn_relocs(&mut state, next(arg)?)?,
+        s if s.starts_with("--pack-dyn-relocs=") => pack_dyn_relocs(&mut state, &s["--pack-dyn-relocs=".len()..])?,
         "-u" | "--undefined" => state.elf_dynamic.undefined.push(next(arg)?.into()),
         "--require-defined" => {
             let name = next(arg)?.to_string();
@@ -334,17 +334,13 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
     }
     Ok(ParseAction::Handled)
 }
-fn pack_dyn_relocs(link: &mut ElfLinkState, mode: &str) -> Result<()> {
-    set_packing(&mut link.z, mode).map_err(|other| msg(format!("unsupported --pack-dyn-relocs mode: {other}")))
-}
-fn set_packing<'a>(z: &mut bald_args_state::ZOptions, mode: &'a str) -> Result<(), &'a str> {
-    z.android_packed_relocs = matches!(mode, "android" | "android+relr");
-    z.pack_dyn_relr = match mode {
-        "relr" | "android+relr" => true,
-        "none" | "android" => false,
-        other => return Err(other),
-    };
-    Ok(())
+fn pack_dyn_relocs(state: &mut State<'_, '_>, mode: &str) -> Result<()> {
+    state
+        .elf_link
+        .z
+        .packing_format
+        .set(mode, state.common.lld)
+        .map_err(|other| msg(format!("unsupported --pack-dyn-relocs mode: {other}")))
 }
 /// A `-O` level: lld accepts 0 through 3 (larger values act as 3).
 fn opt_level(level: &str, lld: bool) -> Result<u8> {
@@ -436,5 +432,3 @@ fn z_option(diagnostics: &bald_args_diagnostics::Diagnostics, value: &str, state
     }
     Ok(())
 }
-#[cfg(kani)]
-include!("../proofs/relocation_packing.rs");
