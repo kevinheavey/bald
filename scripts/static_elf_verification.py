@@ -56,6 +56,22 @@ def static_image(path, layout):
     return elf, text, data
 
 
+def verify_policy_harnesses(harnesses, covers):
+    args = ["cargo", "kani", "--tests", "-p", "bald-args-state"]
+    for harness in harnesses:
+        args.extend(("--harness", harness))
+    proof = subprocess.run(args, cwd=Path(__file__).resolve().parents[1], stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, text=True)
+    print(proof.stdout, end="", flush=True)
+    proof.check_returncode()
+    # Kani 0.68 can print a success summary from a partial CBMC result after resource exhaustion.
+    require("out of memory" not in proof.stdout.lower()
+            and f"{len(harnesses)} successfully verified harnesses" in proof.stdout, "incomplete Kani verification")
+    for cover in covers:
+        require(any(cover in check and "Status: SATISFIED" in check for check in proof.stdout.split("\nCheck ")),
+                f"Kani did not establish reachability for {cover}")
+
+
 def build_linker():
     root = Path(__file__).resolve().parents[1]
     build = subprocess.run(["cargo", "build", "--locked", "--no-default-features", "-p", "bald-elf",

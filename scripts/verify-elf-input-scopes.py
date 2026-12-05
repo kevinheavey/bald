@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 
 from elf_facts import Elf
-from static_elf_verification import assemble, build_linker, require, section
+from static_elf_verification import assemble, build_linker, require, section, verify_policy_harnesses
 
 
 STATES = tuple(product((False, True), repeat=3))
@@ -151,18 +151,8 @@ def main():
     references = {name: shutil.which(name) for name in ("ld.bfd", "ld.lld")}
     require(all(references.values()), "ld.bfd and ld.lld must be on PATH")
     if supplied is None:
-        proof = subprocess.run(["cargo", "kani", "--tests", "-p", "bald-args-state", "--harness", "input_scope_nested",
-                                "--harness", "input_scope_empty", "--harness", "input_scope_stack_step"],
-                               cwd=Path(__file__).resolve().parents[1], stdout=subprocess.PIPE,
-                               stderr=subprocess.STDOUT, text=True)
-        print(proof.stdout, end="", flush=True)
-        proof.check_returncode()
-        # Kani 0.68 can report success from a partial CBMC result after resource exhaustion.
-        require("Out of memory" not in proof.stdout and "3 successfully verified harnesses" in proof.stdout,
-                "incomplete Kani verification")
-        for cover in ("deep growing push", "deep pop and spare capacity"):
-            require(any(cover in check and "Status: SATISFIED" in check for check in proof.stdout.split("\nCheck ")),
-                    f"Kani did not establish reachability for {cover}")
+        verify_policy_harnesses(("input_scope_nested", "input_scope_empty", "input_scope_stack_step"),
+                                ("deep growing push", "deep pop and spare capacity"))
         linker = build_linker()
     else:
         linker = supplied.resolve(strict=True)

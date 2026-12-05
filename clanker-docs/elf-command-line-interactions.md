@@ -4,8 +4,9 @@
 
 An unresolved reference can come from a regular object or from a shared
 library used as input. Each source has its own policy. The last option
-addressing that source wins. Until one is given, executables diagnose the
-reference and shared outputs permit it. This claim concerns ordinary strong,
+addressing that source wins. Until one is given, an executable normally
+diagnoses the reference and a shared output permits it. In GNU mode an earlier
+`-shared` can also change the default for a subsequent executable. This claim concerns ordinary strong,
 default-visible references with the default diagnostic severity.
 
 | Option | Object reference | Input shared library's reference |
@@ -44,10 +45,32 @@ GNU ld and LLVM LLD. A success must produce the requested ELF kind and retain
 the input that references the missing symbol. An error must name the missing
 symbol and leave no output. These are 472 scenarios and 1,888 linker runs.
 
-The induction covers the policy setters. The finite links cover token
-recognition, finalization, diagnostic emission and output together. Other
-options that affect the eventual diagnostic include output-mode changes,
-warning severity, `--require-defined`, and symbol visibility.
+### GNU output-mode history
+
+GNU ld keeps the permissive default from `-shared` when `-pie` or `-no-pie`
+switches the output back to an executable. An explicit option for one source
+of references overrides only that source. For example, with
+`-shared -no-pie -z defs`, a missing symbol in a regular object is an error.
+The same missing symbol in an input shared library is permitted. Bald formerly
+rejected both. The policy-setter proof passed on that implementation because
+the discrepancy arose when the parser finalized the settings.
+
+A third Kani harness checks the production finalizer against the rule above
+for every prior policy encoding admitted by the induction, every possible
+shared-mode history flag and each final executable, PIE or shared output. It
+checks the resulting object policy and calls the production predicate for
+reporting a shared library's missing symbol. Kani fails the latter assertion
+on the original implementation. The harness assumes the parser's mode-history
+flags describe the command line.
+
+The complete-link check exercises that boundary. It reaches all 45 combinations
+of output-mode history and unresolved-symbol policy, then tries each of the
+three mode flags and eight policy effects as the next option. Including the
+empty sequence, this gives 496 command lines, each tested with the reference
+in an object and in a DSO, on Bald in GNU mode and GNU ld. The checker reads
+the ELF type and the PIE flag as well as the diagnostics. The 1,984 additional
+links bring the suite to 3,872. Relocatable links, warning severity, forced
+undefined names and non-default visibility are outside this proof.
 
 ## Positional library selection
 
@@ -102,7 +125,7 @@ scripts, and arbitrary archive graphs remain outside this complete-link family.
 
 | Family still open | Property to verify | What an independent complete link can observe |
 | --- | --- | --- |
-| Output mode | `-r`, `-shared`, `-pie` and `-no-pie` obey each frontend's precedence and conflict rules. GNU's earlier `-shared` can also affect subsequent undefined references. | ELF type, interpreter, conflicting-option diagnostic and unresolved-reference outcome |
+| Relocatable output and mode conflicts | `-r` interacts with `-shared`, `-pie` and `-no-pie` according to each frontend's precedence and conflict rules. | ELF type, interpreter and conflicting-option diagnostic |
 | Diagnostic severity and output retention | Reporting policy combines correctly with `--warn-unresolved-symbols`, `--error-unresolved-symbols`, `--fatal-warnings` and `--noinhibit-exec`. | Symbol named, severity, exit status and whether a usable file was written |
 
 For each additional family, identify the state its handlers read and write.

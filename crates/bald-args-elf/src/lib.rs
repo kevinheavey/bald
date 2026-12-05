@@ -119,6 +119,9 @@ impl Unresolved {
     pub fn ignores_shared_libs(self) -> bool {
         matches!(self, Self::IgnoreAll | Self::IgnoreInSharedLibs)
     }
+    pub fn checks_shlib_undefined(self, kind: OutputKind, allow: bool, report: bool) -> bool {
+        !allow && !self.ignores_shared_libs() && (!kind.is_shared() || report) && !kind.is_relocatable()
+    }
     /// This mode after a later `--allow-shlib-undefined` (`allow`) or
     /// `--no-allow-shlib-undefined`: GNU ld keeps one setting for shared
     /// libraries' references, so the later option replaces that half.
@@ -210,10 +213,11 @@ impl ElfArgs {
     /// (`--no-allow-shlib-undefined`, an executable's default; a shared
     /// library's only when asked for).
     pub fn checks_shlib_undefined(&self) -> bool {
-        !self.linking.allow_shlib_undefined
-            && !self.linking.unresolved.ignores_shared_libs()
-            && (!self.output_kind.is_shared() || self.linking.report_shlib_undefined)
-            && !self.output_kind.is_relocatable()
+        self.linking.unresolved.checks_shlib_undefined(
+            self.output_kind,
+            self.linking.allow_shlib_undefined,
+            self.linking.report_shlib_undefined,
+        )
     }
 }
 #[derive(Clone)]

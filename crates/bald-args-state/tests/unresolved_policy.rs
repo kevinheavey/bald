@@ -1,7 +1,7 @@
 #![cfg(kani)]
 
-use bald_args_elf::Unresolved;
-use bald_args_state::ElfLinkState;
+use bald_args_elf::{OutputKind, Unresolved};
+use bald_args_state::{CommonState, ElfLinkState};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, kani::Arbitrary)]
 enum Policy {
@@ -66,8 +66,7 @@ fn unresolved_policy_base() {
     assert!(represents(&ElfLinkState::default(), Policy::Default, Policy::Default));
 }
 
-#[kani::proof]
-fn unresolved_policy_step() {
+fn arbitrary_prefix() -> (ElfLinkState, Policy, Policy) {
     let mut state = ElfLinkState::default();
     state.unresolved = if kani::any() { Unresolved::Default } else { mode(kani::any(), kani::any()) };
     state.z.no_undefined = kani::any();
@@ -76,6 +75,12 @@ fn unresolved_policy_step() {
     let (objects, libraries) = kani::any();
     kani::assume(represents(&state, objects, libraries));
 
+    (state, objects, libraries)
+}
+
+#[kani::proof]
+fn unresolved_policy_step() {
+    let (mut state, objects, libraries) = arbitrary_prefix();
     let effect = kani::any();
     match effect {
         OptionEffect::Both { objects, libraries } => state.set_unresolved(mode(objects, libraries)),
@@ -85,4 +90,45 @@ fn unresolved_policy_step() {
     }
     let (objects, libraries) = expected(effect, objects, libraries);
     assert!(represents(&state, objects, libraries));
+}
+
+impl Policy {
+    fn reports(self, shared_seen: bool) -> bool {
+        match self {
+            Self::Default => !shared_seen,
+            Self::Report => true,
+            Self::Ignore => false,
+        }
+    }
+}
+
+#[kani::proof]
+fn gnu_unresolved_after_output_mode_changes() {
+    let (mut state, objects, libraries) = arbitrary_prefix();
+    let mut common = CommonState::default();
+    common.shared = kani::any();
+    common.shared_seen = common.shared || kani::any();
+    let kind = if common.shared {
+        OutputKind::Shared
+    } else if kani::any() {
+        OutputKind::Pie
+    } else {
+        OutputKind::Executable
+    };
+    state.keep_shared_unresolved(&common);
+
+    // Interpret the policy for an ordinary, strong reference from a regular object.
+    let report_object = match state.unresolved {
+        Unresolved::Default => !common.shared || state.z.no_undefined,
+        Unresolved::IgnoreAll | Unresolved::IgnoreInObjectFiles => false,
+        Unresolved::ReportAll | Unresolved::IgnoreInSharedLibs => true,
+    };
+    assert_eq!(report_object, objects.reports(common.shared_seen));
+    let report_library =
+        state.unresolved.checks_shlib_undefined(kind, state.allow_shlib_undefined, state.report_shlib_undefined);
+    assert_eq!(report_library, libraries.reports(common.shared_seen));
+    kani::cover!(
+        common.shared_seen && !common.shared && objects == Policy::Report && libraries == Policy::Default,
+        "executable after shared with object-only reporting"
+    );
 }

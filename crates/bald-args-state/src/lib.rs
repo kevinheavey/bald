@@ -361,8 +361,7 @@ impl ElfLinkState {
         self.plugin_opts.push(option);
     }
 
-    /// `--unresolved-symbols` replaces the shlib policy; it and `-z defs` are last-wins.
-    /// GNU and LLD both apply command-line order.
+    /// `--unresolved-symbols` replaces both policies in command-line order.
     pub fn set_unresolved(&mut self, mode: Unresolved) {
         self.unresolved = mode;
         if matches!(mode, Unresolved::IgnoreAll | Unresolved::IgnoreInObjectFiles) {
@@ -385,22 +384,23 @@ impl ElfLinkState {
         self.unresolved = Unresolved::IgnoreInObjectFiles.with_shlib_undefined(self.allow_shlib_undefined);
     }
 
-    /// `--(no-)allow-shlib-undefined`, replacing the shared-library half of
-    /// an earlier `--unresolved-symbols=MODE`.
+    /// `--(no-)allow-shlib-undefined` replaces only the shared-library policy.
     pub fn set_allow_shlib_undefined(&mut self, allow: bool) {
         self.allow_shlib_undefined = allow;
         self.report_shlib_undefined = !allow;
         self.unresolved = self.unresolved.with_shlib_undefined(allow);
     }
 
-    /// GNU ld's -shared makes unresolved symbols ignored unless a policy was
-    /// given, and a later -pie or -no-pie makes an executable that keeps it;
-    /// -z defs is a policy too. An explicit --no-allow-shlib-undefined still
-    /// has shared libraries' references reported.
+    /// GNU keeps -shared's defaults after switching back to an executable.
+    /// Object-only options leave the shared-library default in force, and vice versa.
     pub fn keep_shared_unresolved(&mut self, common: &CommonState) {
-        if common.shared_seen && !common.shared && self.unresolved == Unresolved::Default && !self.z.no_undefined {
-            self.unresolved =
-                if self.report_shlib_undefined { Unresolved::IgnoreInObjectFiles } else { Unresolved::IgnoreAll };
+        if common.shared_seen && !common.shared {
+            if !self.report_shlib_undefined {
+                self.set_allow_shlib_undefined(true);
+            }
+            if self.unresolved == Unresolved::Default && !self.z.no_undefined {
+                self.set_undefs();
+            }
         }
     }
 }
