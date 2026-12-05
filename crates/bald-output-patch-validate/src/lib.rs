@@ -100,6 +100,14 @@ pub struct ValidatedWindowPatch<'a> {
     slot: ValidatedRange,
 }
 impl<'a> ValidatedWindowPatch<'a> {
+    /// Proof fixture for the writer. Its caller supplies sorted, disjoint,
+    /// in-bounds windows, the postcondition of patch-plan validation.
+    #[cfg(kani)]
+    pub fn for_copy_proof(input: &'a [u8], windows: WindowView<'a>) -> Self {
+        let output = ValidatedRange { start: 0, end: input.len() };
+        Self { output, input, windows, slot: output }
+    }
+
     #[inline]
     pub const fn output(&self) -> ValidatedRange {
         self.output
