@@ -1,12 +1,11 @@
 use super::{
-    CommonState, ElfLayoutState, Input, InputKind, InputState, MachoArgs, PathBuf, Result, bail, check_input_format,
+    CommonState, Input, InputKind, InputState, MachoArgs, PathBuf, Result, bail, check_input_format,
 };
 use bald_args_state::{ParseAction, PrintRequest};
 pub(super) struct State<'state, 'arg> {
     pub input: &'state mut InputState<'arg>,
     pub formats: &'state mut Vec<(usize, bool)>,
     pub common: &'state mut CommonState,
-    pub elf_layout: &'state mut ElfLayoutState,
     pub macho: &'state mut MachoArgs,
     pub elf_link: &'state mut bald_args_state::ElfLinkState,
     pub elf_dynamic: &'state mut bald_args_state::ElfDynamicState,

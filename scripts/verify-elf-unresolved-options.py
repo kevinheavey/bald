@@ -102,13 +102,24 @@ def check_link(work, driver, flags, kind, library, reject):
     args = [*driver, *flags, "--no-as-needed", "entry.o",
             "libmissing.so" if library else "object.o", "-o", output]
     result = subprocess.run(args, cwd=work, capture_output=True, text=True, env={"LC_ALL": "C"}, timeout=10)
+    if kind == "partial" and library:
+        require(result.returncode > 0 and "libmissing.so" in result.stderr and not output.exists(),
+                f"expected incompatible DSO in -r: {result.stderr}")
+        return
     if reject:
         require(result.returncode > 0 and name in result.stderr and "undefined" in result.stderr and not output.exists(),
                 f"expected rejection naming {name}, got {result.returncode}, {result.stderr!r}")
         return
     require(result.returncode == 0 and name not in result.stderr, result.stderr)
     elf = Elf(output.read_bytes())
-    require(elf.machine == 62 and elf.type == (2 if kind == "executable" else 3), "wrong ELF output kind")
+    require(elf.machine == 62 and elf.type == {"partial": 1, "executable": 2, "shared": 3, "pie": 3}[kind], "wrong ELF output kind")
+    if kind == "partial":
+        syms = elf.symbols(section(elf, ".symtab"))
+        undefined = next(i for i, sym in enumerate(syms) if sym["name"] == name and sym["shndx"] == 0)
+        rel = section(elf, ".rela.data")
+        require(any(elf.u("QQq", off)[1] >> 32 == undefined
+                    for off in range(rel["offset"], rel["offset"] + rel["size"], rel["entsize"])),
+                "partial link lost the unresolved relocation")
     if elf.type == 3:
         dyn = section(elf, ".dynamic")
         tags = (elf.u("qQ", i) for i in range(dyn["offset"], dyn["offset"] + dyn["size"], dyn["entsize"]))
@@ -125,6 +136,38 @@ def check_link(work, driver, flags, kind, library, reject):
                 "accepted link omitted the referring object")
 
 
+def mode_policy_cases(work, drivers):
+    # One representative of each independent (object, DSO) policy, both
+    # before and after the mode options. Partial links preserve unresolved objects.
+    policies = {}
+    for flags, pair in sequences():
+        policies.setdefault(pair, flags)
+    checked = 0
+    for name, pair in drivers.items():
+        lld = name == "ld.lld"
+        modes = [(("-pie",), "pie"), (("-r",), "partial"), (("-no-pie", "-r"), "partial"),
+                 (("-shared", "-no-pie"), "shared" if lld else "executable"),
+                 (("-r", "-no-pie"), "partial" if lld else "executable")]
+        for (flags, kind), (policy, controls), library, before in product(
+                modes, policies.items(), (False, True), (False, True)):
+            sequence = controls + flags if before else flags + controls
+            # After GNU -r -no-pie the canceled -r still selects archive search.
+            # Reset it for the DSO fixture and use a header-covering script for
+            # GNU's residual nonpaged layout (otherwise the PHDR can be uncovered).
+            if not lld and flags == ("-r", "-no-pie") and library:
+                sequence += ("-Bdynamic", "-T", "mode.ld")
+            ignore_default = "-shared" in flags
+            action = policy[int(library)]
+            reject = kind != "partial" and (not ignore_default if action is None else action)
+            for driver in pair:
+                try:
+                    check_link(work, driver, sequence, kind, library, reject)
+                except Exception as exc:
+                    raise RuntimeError(f"{driver[0]} {sequence}, {kind}, library={library}: {exc}") from exc
+                checked += 1
+    return checked
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--linker", type=Path, help="skip Kani and the build, and check this bald-elf binary")
@@ -132,7 +175,8 @@ def main():
     references = {name: shutil.which(name) for name in ("ld.bfd", "ld.lld")}
     require(all(references.values()), "GNU ld.bfd and LLVM ld.lld must both be on PATH")
     if supplied is None:
-        verify_policy_harnesses(("unresolved_policy_base", "unresolved_policy_step", "gnu_unresolved_after_output_mode_changes"),
+        verify_policy_harnesses(("unresolved_policy_base", "unresolved_policy_step", "gnu_unresolved_after_output_mode_changes",
+                                 "elf_unresolved_for_resolved_mode"),
                                 ("executable after shared with object-only reporting",))
         linker = build_linker()
     else:
@@ -140,6 +184,11 @@ def main():
     with tempfile.TemporaryDirectory(prefix="bald-cli-unresolved-") as tmp:
         work = Path(tmp)
         fixtures(work, references["ld.bfd"])
+        (work / "mode.ld").write_text(
+            "PHDRS { header PT_PHDR PHDRS; load PT_LOAD FILEHDR PHDRS; dynamic PT_DYNAMIC; } "
+            "SECTIONS { . = 0x400000 + SIZEOF_HEADERS; .text : { *(.text*) } :load "
+            ".data : { *(.data*) } .dynamic : { *(.dynamic) } :load :dynamic }")
+
         drivers = {}
         for name, reference in references.items():
             link = work / name
@@ -164,6 +213,7 @@ def main():
                 except Exception as exc:
                     raise RuntimeError(f"{driver[0]} {flags}, kind={kind}, library={library}: {exc}") from exc
                 checked += 1
+        checked += mode_policy_cases(work, drivers)
         print(f"Verified {checked} links across Bald's two personalities, GNU ld and LLD.")
 
 

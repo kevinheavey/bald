@@ -132,3 +132,28 @@ fn gnu_unresolved_after_output_mode_changes() {
         "executable after shared with object-only reporting"
     );
 }
+
+// Finalize any reachable policy prefix against any accepted mode, including a
+// partial link, where a reference is carried into the output for the next link.
+#[kani::proof]
+fn elf_unresolved_for_resolved_mode() {
+    let (mut state, objects, libraries) = arbitrary_prefix();
+    let mut common = CommonState::default();
+    common.lld = kani::any();
+    common.shared = kani::any();
+    common.shared_seen = common.shared || (!common.lld && kani::any());
+    let pie = kani::any();
+    common.relocatable = kani::any();
+    let Ok(kind) = OutputKind::resolve_for_driver(common.shared, pie, common.relocatable, common.lld) else { return };
+    kani::assume(!common.shared || !pie); // A GNU prefix selects just one kind.
+    state.keep_shared_unresolved(&common);
+    let ignore_by_default = if common.lld { common.shared } else { common.shared_seen };
+    assert_eq!(
+        state.unresolved.checks_object_undefined(kind, state.z.no_undefined),
+        !common.relocatable && objects.reports(ignore_by_default)
+    );
+    assert_eq!(
+        state.unresolved.checks_shlib_undefined(kind, state.allow_shlib_undefined, state.report_shlib_undefined),
+        !common.relocatable && libraries.reports(ignore_by_default)
+    );
+}

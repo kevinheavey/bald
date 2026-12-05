@@ -102,10 +102,7 @@ impl BuildId {
 }
 /// --unresolved-symbols=<mode>: which undefined references are errors.
 ///
-/// Measured against GNU ld on a reference from a regular object: ignore-all
-/// and ignore-in-object-files link, report-all and ignore-in-shared-libs
-/// fail, and report-all fails even for a shared library, where undefined
-/// symbols are otherwise allowed.
+/// Reporting policy for unresolved references in regular objects and shared libraries.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Unresolved {
     #[default]
@@ -116,15 +113,18 @@ pub enum Unresolved {
     IgnoreInSharedLibs,
 }
 impl Unresolved {
+    pub fn checks_object_undefined(self, kind: OutputKind, defs: bool) -> bool {
+        !kind.is_relocatable()
+            && !matches!(self, Self::IgnoreAll | Self::IgnoreInObjectFiles)
+            && (!kind.is_shared() || defs || self != Self::Default)
+    }
     pub fn ignores_shared_libs(self) -> bool {
         matches!(self, Self::IgnoreAll | Self::IgnoreInSharedLibs)
     }
     pub fn checks_shlib_undefined(self, kind: OutputKind, allow: bool, report: bool) -> bool {
         !allow && !self.ignores_shared_libs() && (!kind.is_shared() || report) && !kind.is_relocatable()
     }
-    /// This mode after a later `--allow-shlib-undefined` (`allow`) or
-    /// `--no-allow-shlib-undefined`: GNU ld keeps one setting for shared
-    /// libraries' references, so the later option replaces that half.
+    /// Replace only the DSO policy after a later `--(no-)allow-shlib-undefined`.
     pub fn with_shlib_undefined(self, allow: bool) -> Self {
         match (self, allow) {
             (Self::ReportAll, true) => Self::IgnoreInSharedLibs,
@@ -159,9 +159,7 @@ pub enum HashStyle {
     #[default]
     Both,
 }
-/// `-static` is deliberately not part of this enum: it controls dependency
-/// selection, while every one of these output kinds can be linked without
-/// dynamic dependencies.
+/// ELF file kind. Each kind can be linked without dynamic dependencies.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum OutputKind {
@@ -171,18 +169,20 @@ pub enum OutputKind {
     Relocatable,
 }
 impl OutputKind {
-    /// `None` for an incoherent combination; `-shared` wins over `-pie`.
-    pub const fn resolve(shared: bool, pie: bool, relocatable: bool) -> Option<Self> {
-        if relocatable && (shared || pie) {
-            None
-        } else if relocatable {
-            Some(Self::Relocatable)
-        } else if shared {
-            Some(Self::Shared)
-        } else if pie {
-            Some(Self::Pie)
-        } else {
-            Some(Self::Executable)
+    pub const fn resolve(shared: bool, pie: bool, partial: bool) -> Option<Self> {
+        match Self::resolve_for_driver(shared, pie, partial, false) {
+            Ok(kind) => Some(kind),
+            Err(_) => None,
+        }
+    }
+    pub const fn resolve_for_driver(shared: bool, pie: bool, partial: bool, elf_lld: bool) -> Result<Self, &'static str> {
+        match (shared, pie, partial) {
+            (true, true, _) if elf_lld => Err("-shared and -pie may not be used together"),
+            (true, _, true) | (_, true, true) => Err("-r cannot be combined with -shared or -pie"),
+            (_, _, true) => Ok(Self::Relocatable),
+            (true, _, _) => Ok(Self::Shared),
+            (_, true, _) => Ok(Self::Pie),
+            _ => Ok(Self::Executable),
         }
     }
     #[inline]

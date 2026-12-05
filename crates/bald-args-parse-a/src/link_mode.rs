@@ -64,6 +64,11 @@ pub fn apply(state: &mut State<'_, '_>, arg: &str) -> Result<bool, &'static str>
             } else if !state.common.lld && (state.common.shared || state.elf_layout.pie) {
                 return Err("-r and -shared/-pie may not be used together");
             }
+            // GNU's -r also switches subsequent library operands to archive search,
+            // even if -no-pie later replaces the partial output with an executable.
+            if !state.common.lld && !state.macho.ld64_syntax && state.macho.output_option.is_none() && !state.pe_gnu {
+                state.input.link_static = true;
+            }
             state.macho.static_executable = false;
             state.elf_link.relocatable_constructors |= arg == "-Ur";
             state.common.relocatable = true;

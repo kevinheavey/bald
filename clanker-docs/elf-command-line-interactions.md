@@ -1,5 +1,85 @@
 # ELF command-line interaction verification
 
+## ELF output mode and library search
+
+A final relocatable link takes an archive for every `-l` operand, even one
+before `-r`. An executable link can also take an archive because of a setting
+at the operand's position. The difference becomes visible when the command
+line cancels a partial link.
+
+| Command line | GNU ld | LLVM LLD |
+| --- | --- | --- |
+| `-r -no-pie -lchoice` | Executable, archive supplies `choice` | Relocatable object, archive supplies `choice` |
+| `-r -no-pie -Bdynamic -lchoice` | Executable, DSO supplies `choice` when dynamic output is permitted | Relocatable object, archive supplies `choice` |
+| `-shared -pie -no-pie` | Executable with GNU's permissive shared-mode unresolved defaults | Shared object |
+| `-r -pie -no-pie` | Error at `-pie` | Relocatable object |
+
+GNU rejects a request for partial output while shared or PIE output is active,
+and vice versa. LLD records partial and shared requests, lets the last PIE
+switch set or clear the PIE request, and rejects conflicting requests at the
+end. Push/pop saves the positional library-search setting. The output kind
+and GNU's history of having seen `-shared` survive a pop.
+[GNU ld option handling](https://github.com/RTEMS/sourceware-mirror-binutils-gdb/blob/binutils-2_44/ld/lexsup.c#L1242-L1381) · [GNU library search](https://github.com/RTEMS/sourceware-mirror-binutils-gdb/blob/binutils-2_44/ld/ldfile.c#L594-L598) · [LLD option handling](https://github.com/llvm/llvm-project/blob/llvmorg-22.1.8/lld/ELF/Driver.cpp)
+
+### A Kani counterexample
+
+At `87859aa0be`, Kani selected GNU `-r -no-pie`. Bald correctly switched
+back to executable output but searched for the next library dynamically.
+With both providers on disk, GNU ld linked in the archive and its executable
+returned 23. Bald recorded a dependency on `libchoice.so` and returned 37.
+The fix switches subsequent operands to archive search at GNU `-r`; a
+later `-Bdynamic` can still change that setting. To replay at that commit:
+
+```sh
+cargo kani --tests -p bald-args-parse-a --harness gnu_library_search_after_mode_sequence -Z concrete-playback --concrete-playback print
+```
+
+### Coverage and reproduction
+
+The defaults and transition harnesses call the production handlers for
+`-r`, `-shared`, `-pie`, `-no-pie`, `-static`, `-Bstatic` and `-Bdynamic`.
+One step from every admissible prefix state proves the conflict or accepted
+output kind for any finite ordering and repetition of these seven switches.
+It also checks the GNU leading-static marker, shared-mode history, and the
+effective search for an earlier operand and the next operand. A third harness
+captures operands inside and after a scope containing `-r`, with or without
+a later `-no-pie` and `-Bdynamic`. The input-scope harnesses below separately
+verify the stack operations.
+
+| CLI operation | Spellings exercised in complete links |
+| --- | --- |
+| Select output | `-r` and the long names `relocatable`, `shared`, `Bshareable`, `pie`, `pic-executable`, `no-pie` |
+| GNU partial/shared aliases | `-i`, `-Ur`, `--Ur`, and `-G` without a numeric operand |
+| Select search | Long names `static`, `Bstatic`, `dn`, `non_shared`, `Bdynamic`, `dy`, `call_shared`; GNU `-a archive`, `-a shared`, `-a default` and their joined forms |
+| Save/restore search | Long names `push-state` and `pop-state` |
+| Request a library | `-lchoice`, `-l choice`, `--library choice`, `--library=choice`; LLD also accepts the two single-dash long forms |
+| Bald GNU extensions | `-nopie`, `--nopie`, `-no-pic-executable`, `--no-pic-executable` after `-pie` |
+
+For entries described as long names, the checker exercises both one and two
+leading dashes. The spelling checks cover selection of output kind or library
+provider. They do not exercise target-specific meanings such as constructor
+handling under GNU `-Ur`.
+
+On x86-64 Linux with GNU binutils, LLD, the glibc interpreter and Kani
+0.68.0, run:
+
+```sh
+python3 scripts/verify-elf-link-modes.py
+python3 scripts/verify-elf-unresolved-options.py
+python3 scripts/verify-elf-input-scopes.py
+```
+
+Each runner accepts `--linker PATH` for complete links only. The mode runner's
+2,616 links cover every sequence of up to three canonical switches, operand
+placement around `-r` and nested scopes, the spellings above, and the GNU
+restriction on a selected DSO after a leading static request. It checks ELF
+type, the PIE flag, the `choice` symbol and dynamic dependencies. It executes
+the GNU counterexample. A header-covering script isolates GNU's retained
+nonpaged layout in canceled partial links that need dynamic headers.
+The proof starts after spelling resolution. File lookup, interpreter policy,
+the emitted ELF and execution are checked with concrete inputs. Response
+files, general linker scripts and other object formats are outside this family.
+
 ## Unresolved symbols
 
 An unresolved reference can come from a regular object or from a shared
@@ -69,8 +149,17 @@ three mode flags and eight policy effects as the next option. Including the
 empty sequence, this gives 496 command lines, each tested with the reference
 in an object and in a DSO, on Bald in GNU mode and GNU ld. The checker reads
 the ELF type and the PIE flag as well as the diagnostics. The 1,984 additional
-links bring the suite to 3,872. Relocatable links, warning severity, forced
-undefined names and non-default visibility are outside this proof.
+links bring these two families to 3,872.
+
+A fourth harness crosses both drivers' resolved output modes with every
+reachable policy pair. It checks the production predicates for ordinary
+object and DSO references. A further 720 links put each of the nine policy
+pairs before and after five mode sequences on Bald and the references,
+bringing the suite to 4,592. A partial link must retain the object's undefined
+symbol with a relocation referring to it, even under an explicit reporting
+policy. A directly named DSO must be rejected in partial output. Warning
+severity, forced undefined names and non-default visibility remain outside
+this proof.
 
 ## Positional library selection
 
@@ -245,7 +334,6 @@ the complete links. The ELF GNU driver has its own option grammar; GNU ld
 
 | Family still open | Property to verify | What an independent complete link can observe |
 | --- | --- | --- |
-| Relocatable output and mode conflicts | `-r` interacts with `-shared`, `-pie` and `-no-pie` according to each frontend's precedence and conflict rules. | ELF type, interpreter and conflicting-option diagnostic |
 | Diagnostic severity and output retention | Reporting policy combines correctly with `--warn-unresolved-symbols`, `--error-unresolved-symbols`, `--fatal-warnings` and `--noinhibit-exec`. | Symbol named, severity, exit status and whether a usable file was written |
 
 For each additional family, identify the state its handlers read and write.
