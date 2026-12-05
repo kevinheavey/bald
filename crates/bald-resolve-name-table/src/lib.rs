@@ -35,12 +35,32 @@ fn shard_of(route: u64) -> usize {
     (route & SHARD_MASK) as usize
 }
 
-/// A row as its shard's builder reads it: identity and global row index.
+/// A row as its shard's builder reads it: identity, the caller's tag above
+/// a 24-bit name length, and the global row index.
 #[derive(Clone, Copy)]
 struct Record {
     confirm: u64,
-    len: u32,
+    len_tag: u32,
     row: u32,
+}
+
+const LEN_BITS: u32 = 24;
+const LEN_MASK: u32 = (1 << LEN_BITS) - 1;
+
+/// One row as a shard builder's visitor sees it.
+#[derive(Clone, Copy)]
+pub struct Row {
+    /// The input and its row index.
+    pub input: usize,
+    pub row: usize,
+    /// The name's id within its shard (`NameTable::id` makes it global).
+    pub local: u32,
+    /// This row is the name's first.
+    pub new: bool,
+    pub confirm: u64,
+    pub len: u32,
+    /// The tag the caller gave this row.
+    pub tag: u8,
 }
 
 /// Disjoint writes from parallel builders.
@@ -54,6 +74,20 @@ unsafe impl<T> Sync for Out<T> {}
 impl NameTable {
     /// Name every global row of `inputs` (one metadata slice per input).
     pub fn build(inputs: &[&[GsymMeta]]) -> Self {
+        Self::build_with(inputs, |_| 0, |_| (), |_, _| {}).0
+    }
+
+    /// [`Self::build`], visiting each row in its shard's (input, row) order
+    /// with that shard's state: `init(shard)` makes it, `tag(meta)` labels
+    /// each row for the visitor. A shard's local ids follow first
+    /// occurrence, so states indexed by local id concatenate, in shard
+    /// order, into states indexed by global id.
+    pub fn build_with<S: Send>(
+        inputs: &[&[GsymMeta]],
+        tag: impl Fn(&GsymMeta) -> u8 + Sync,
+        init: impl Fn(usize) -> S + Sync,
+        visit: impl Fn(&mut S, &Row) + Sync,
+    ) -> (Self, Vec<S>) {
         let mut starts = Vec::with_capacity(inputs.len() + 1);
         let mut total = 0usize;
         for metadata in inputs {
@@ -101,46 +135,67 @@ impl NameTable {
                 let shard = shard_of(meta.h);
                 let at = cursor[shard] as usize;
                 cursor[shard] += 1;
+                let len_tag = meta.len.min(LEN_MASK) | u32::from(tag(meta)) << LEN_BITS;
                 // SAFETY: the prefix sums give each (input, shard) its own
                 // range of this shard's array, within its length.
-                unsafe {
-                    outs[shard].0.add(at).write(Record { confirm: meta.c, len: meta.len, row: (base + row) as u32 })
-                };
+                unsafe { outs[shard].0.add(at).write(Record { confirm: meta.c, len_tag, row: (base + row) as u32 }) };
             }
         });
         let mut rows: Vec<u32> = vec![0u32; total];
         let out = Out(rows.as_mut_ptr());
-        let built: Vec<(HashTable<Name>, u32)> = records
+        let built: Vec<(HashTable<Name>, u32, S)> = records
             .par_iter()
-            .map(|records| {
+            .enumerate()
+            .map(|(shard, records)| {
                 let out = out;
+                let mut state = init(shard);
                 let mut table: HashTable<Name> = HashTable::with_capacity(records.len() * 5 / 8 + 16);
                 let mut next = 0u32;
+                let mut input = 0usize;
                 for record in records {
-                    let id = match table.entry(
+                    let len = record.len_tag & LEN_MASK;
+                    let (local, new) = match table.entry(
                         record.confirm,
-                        |name| name.confirm == record.confirm && name.len == record.len,
+                        |name| name.confirm == record.confirm && name.len == len,
                         |name| name.confirm,
                     ) {
-                        Entry::Occupied(entry) => entry.get().id,
+                        Entry::Occupied(entry) => (entry.get().id, false),
                         Entry::Vacant(entry) => {
                             let id = next;
                             next += 1;
-                            entry.insert(Name { confirm: record.confirm, len: record.len, id });
-                            id
+                            entry.insert(Name { confirm: record.confirm, len, id });
+                            (id, true)
                         }
                     };
+                    let row = record.row as usize;
                     // SAFETY: each row is routed to exactly one shard.
-                    unsafe { out.0.add(record.row as usize).write(id) };
+                    unsafe { out.0.add(row).write(local) };
+                    // Records run in input order: advance to the row's input.
+                    while starts_ref[input + 1] <= row {
+                        input += 1;
+                    }
+                    visit(
+                        &mut state,
+                        &Row {
+                            input,
+                            row: row - starts_ref[input],
+                            local,
+                            new,
+                            confirm: record.confirm,
+                            len,
+                            tag: (record.len_tag >> LEN_BITS) as u8,
+                        },
+                    );
                 }
-                (table, next)
+                (table, next, state)
             })
             .collect();
         let mut bases = [0u32; SHARDS + 1];
-        for (shard, (_, count)) in built.iter().enumerate() {
+        for (shard, (_, count, _)) in built.iter().enumerate() {
             bases[shard + 1] = bases[shard] + count;
         }
-        let mut shards: Vec<HashTable<Name>> = built.into_iter().map(|(table, _)| table).collect();
+        let (mut shards, states): (Vec<HashTable<Name>>, Vec<S>) =
+            built.into_iter().map(|(table, _, state)| (table, state)).unzip();
         // Rebase from the shard records (read in order) rather than the
         // inputs' metadata, which is cold by now.
         shards.par_iter_mut().zip(records.par_iter()).enumerate().for_each(|(shard, (table, records))| {
@@ -154,7 +209,7 @@ impl NameTable {
             }
         });
         std::thread::spawn(move || drop(records));
-        Self { shards, bases, starts, rows }
+        (Self { shards, bases, starts, rows }, states)
     }
 
     /// The number of distinct names.
@@ -178,6 +233,12 @@ impl NameTable {
     #[inline]
     pub fn rows(&self, input: usize) -> &[u32] {
         &self.rows[self.starts[input]..self.starts[input + 1]]
+    }
+
+    /// The global id of shard `shard`'s local id `local`.
+    #[inline]
+    pub fn id(&self, shard: usize, local: u32) -> u32 {
+        self.bases[shard] + local
     }
 
     /// The shard a name id belongs to: ids are dense per shard.
