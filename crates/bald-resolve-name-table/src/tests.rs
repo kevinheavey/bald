@@ -51,3 +51,35 @@ fn ids_do_not_depend_on_the_thread_count() {
     };
     assert_eq!(build(1), build(4));
 }
+
+#[test]
+fn visitors_see_each_shard_in_input_order_with_first_occurrences() {
+    let inputs = sample();
+    let views: Vec<&[GsymMeta]> = inputs.iter().map(Vec::as_slice).collect();
+    let (table, states) = NameTable::build_with(
+        &views,
+        |meta| (meta.len % 7) as u8,
+        |shard| (shard, Vec::new(), 0u32),
+        |(_, seen, firsts), row| {
+            if row.new {
+                assert_eq!(row.local, *firsts);
+                *firsts += 1;
+            }
+            seen.push(*row);
+        },
+    );
+    let mut visited = 0;
+    for (shard, seen, firsts) in &states {
+        assert!(seen.windows(2).all(|pair| (pair[0].input, pair[0].row) < (pair[1].input, pair[1].row)));
+        for row in seen {
+            let meta = &inputs[row.input][row.row];
+            assert_eq!(shard_of(meta.h), *shard);
+            assert_eq!(row.tag, (meta.len % 7) as u8);
+            assert_eq!((row.confirm, row.len), (meta.c, meta.len));
+            assert_eq!(table.id(*shard, row.local), table.rows(row.input)[row.row]);
+            assert!(row.local < *firsts);
+        }
+        visited += seen.len();
+    }
+    assert_eq!(visited, inputs.iter().map(Vec::len).sum::<usize>());
+}
