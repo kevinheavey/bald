@@ -335,11 +335,14 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
     Ok(ParseAction::Handled)
 }
 fn pack_dyn_relocs(link: &mut ElfLinkState, mode: &str) -> Result<()> {
-    link.z.android_packed_relocs = matches!(mode, "android" | "android+relr");
-    link.z.pack_dyn_relr = match mode {
+    set_packing(&mut link.z, mode).map_err(|other| msg(format!("unsupported --pack-dyn-relocs mode: {other}")))
+}
+fn set_packing<'a>(z: &mut bald_args_state::ZOptions, mode: &'a str) -> Result<(), &'a str> {
+    z.android_packed_relocs = matches!(mode, "android" | "android+relr");
+    z.pack_dyn_relr = match mode {
         "relr" | "android+relr" => true,
         "none" | "android" => false,
-        other => return Err(msg(format!("unsupported --pack-dyn-relocs mode: {other}"))),
+        other => return Err(other),
     };
     Ok(())
 }
@@ -433,3 +436,5 @@ fn z_option(diagnostics: &bald_args_diagnostics::Diagnostics, value: &str, state
     }
     Ok(())
 }
+#[cfg(kani)]
+include!("../proofs/relocation_packing.rs");
