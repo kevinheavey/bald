@@ -17148,6 +17148,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-resolve-name-table"
+version = "1.0.0"
+dependencies = [
+ "bald-input-types",
+ "bald-rayon",
+ "hashbrown 0.15.5",
+]
+
+[[package]]
 name = "bald-resolve-queries"
 version = "1.0.0"
 dependencies = [
