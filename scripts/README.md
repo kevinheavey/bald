@@ -48,7 +48,8 @@ Each script's `--help` (or docstring) has its options.
 | Complete application corpus | `scripts/bench-corpus.py` | |
 | Large C++ inputs | `scripts/prepare-large-cpp-corpus.py`, `scripts/bench-large-cpp.py` | See [BENCHMARKS.md](../clanker-docs/BENCHMARKS.md#large-c-corpus). |
 | Measure the Rust compiler link | `scripts/bench-rustc.py prepare\|replay` | See [Rust compiler link](#rust-compiler-link). |
-| Record the Zed and Bevy links | `scripts/bench-rust-apps.py build\|save` | See [Rust application links](#rust-application-links). |
+| Record the Zed, Bevy and Mold debug links | `scripts/bench-apps.py build\|save` | See [Application links](#application-links). |
+| Replay a whole build's links | `scripts/bench-build.py build\|save\|run` | See [Whole-build links](#whole-build-links). |
 | ARM64 smoke runtime | `scripts/fetch-arm64-runtime.sh DIR` | For `bench-large-cpp.py --arm64-runtime DIR`. |
 | Qualify a build on one host | `scripts/bench-qualify.sh OUT BALD MOLD INPUTS REFERENCE` | |
 | Diagnose a candidate on large C++ | `scripts/bench-article.py` | |
@@ -60,7 +61,8 @@ Each script's `--help` (or docstring) has its options.
 | LLVM's YAML parser | `scripts/difftest-llvm-yaml.py --compare`, or without it to rewrite `crates/bald-llvm-yaml/tests/llvm/cases.jsonl` | Needs clang++ and LLVM's libraries (`--llvm-config llvm-config-18`). |
 | GNU gold's suite | `scripts/difftest-gold-testsuite.py WORK --expect scripts/expectations/gold-testsuite/bald-passes.txt --semantic-expect scripts/expectations/gold-testsuite/semantic-passes.txt` | Needs GCC/G++, make, bison, flex, texinfo, zlib headers, llvm-dwarfdump and GDB. |
 | Apple's ld64 suite | `scripts/difftest-ld64-testsuite.py WORK --mode native --report-only` (macOS) or `--mode cross --expect scripts/expectations/ld64-cross/bald-passes.txt --assertions-expect scripts/expectations/ld64-cross/bald-assertions.txt` (Linux) | Cross mode uses pinned LLD as reference and does not claim the Apple Makefiles pass. |
-| RAD Linker's PE/COFF suite | `scripts/difftest-rad-testsuite.py WORK --report-only` | |
+| RAD Linker's PE/COFF suite | `scripts/difftest-rad-testsuite.py WORK --report-only` | The manual RAD workflow checks native Linux and Windows baselines and verifies the mixed CodeView PDB on Windows. |
+| Windows RAD tests under Wine | `scripts/difftest-rad-wine.py WORK --source RAD_CHECKOUT --reference RADLINK_EXE --bald BALD_PE_EXE --report-only` | [Toolchain setup and results](rad-wine.md). |
 | LLD's lit suite | `scripts/difftest-lld-lit.py run --suite llvm-project/lld/test --work DIR`, then `report --work DIR` | Needs `llvm-23-tools`. |
 | Check every output a test suite links | `BALD_INTERNAL_VERIFY_OUTPUT=$PWD/scripts/verify-output.py cargo test -p bald` | `BALD_VERIFY_LOG=FILE`, `BALD_VERIFY_SKIP=rule,...`. Only a build with the `test-hooks` feature reads the variable; `cargo test` turns it on. |
 | Fuzz symbol resolution | `scripts/fuzz-symbolized-elf.py`, `fuzz-symbolized-pe.py`, `fuzz-symbolized-macho.py` | Compares outputs by what each relocated word resolves to, so different layouts compare equal. |
@@ -360,32 +362,66 @@ architecture it was captured on. The scorecard refuses a capture from
 another CPU family, so each host family needs its own: run this recipe on
 one host of the family, then copy the tree to the others.
 
-### Rust application links
+### Application links
 
-The scorecard's `zed-debug` and `bevy-dylib` rows replay two Rust links
-that `scripts/bench-rust-apps.py` records from pinned revisions: Zed's
-dev-profile executable and Bevy's `dynamic_linking` library. `build`
-checks the app out and builds it with Cargo through an `ld.lld` shim that
-records the final link's command and inputs, then prints that link record; `save` replays it with
+The scorecard's `zed-debug`, `bevy-dylib` and `mold-debug` rows replay three
+links that `scripts/bench-apps.py` records from pinned revisions: Zed's
+dev-profile executable, Bevy's `dynamic_linking` library, and Mold 2.42.1's
+RelWithDebInfo executable built with Clang (the last C++ Mold, a mid-size
+C++ debug link). `build` checks the app out and builds it (Cargo, or CMake
+and Ninja for Mold) through an `ld.lld` shim that records the final link's
+command and inputs, then prints that link record; `save` replays it with
 Wild's `WILD_SAVE_BASE` into the benchmark corpus. Zed needs the system
 packages its `script/linux` installs; Bevy needs ALSA, udev and Wayland
-development packages. Each build takes a few minutes on 32 CPUs.
+development packages; Mold needs zlib and zstd development packages. Each
+build takes a few minutes on 32 CPUs.
 
 ```sh
 reference=$(rustc +1.100.0 --print sysroot)/lib/rustlib/x86_64-unknown-linux-gnu/bin/gcc-ld/ld.lld
-for app in zed-debug bevy-dylib; do
-  link=$(scripts/bench-rust-apps.py build --app $app --work-dir "$work/$app" \
-    --cc "$(command -v clang)" --reference "$reference" | tail -n 1)
-  scripts/bench-rust-apps.py save --app $app --link "$link" \
+for app in zed-debug bevy-dylib mold-debug; do
+  link=$(scripts/bench-apps.py build --app $app --work-dir "$work/$app" \
+    --cc "$(command -v clang)" --cxx "$(command -v clang++)" \
+    --reference "$reference" | tail -n 1)
+  scripts/bench-apps.py save --app $app --link "$link" \
     --wild /home/user/reference/wild/target/release/wild \
     --output-dir /home/user/reference/bench/$app
 done
 ```
 
-The saved trees are about 6.5 GiB (Zed) and 6 GiB (Bevy). The scorecard
-runs `zed --help` (with `ZED_ALLOW_ROOT=true`) on Zed's output, so the host
-needs Zed's runtime libraries; it loads Bevy's library with the saved
-`libstd` and resolves the export `save` recorded.
+The saved trees are about 6.5 GiB (Zed), 6 GiB (Bevy) and 1 GiB (Mold). The
+scorecard runs `zed --help` (with `ZED_ALLOW_ROOT=true`) on Zed's output, so
+the host needs Zed's runtime libraries; it loads Bevy's library with the
+saved `libstd` and resolves the export `save` recorded; it runs
+`mold --version` on Mold's output.
+
+### Whole-build links
+
+`scripts/bench-build.py` replays all 497 links of Firedancer's `make all`
+(Clang, -g; mostly unit and fuzz tests sharing library objects) the way the
+build runs them: each round is a clean build, J links at a time on the
+first J CPUs, each link writing `$@.tmp` that is then renamed, with every
+linker's defaults (Bald's relink cache on). It reports the time until the
+last link returns, the time until every process the links left has exited,
+and the round's cgroup CPU time, as paired ratios against the first
+`--linker`; `--edits` adds an edit-relink loop on three outputs. This is
+where per-link fixed costs, contention between concurrent links and the
+default cache's work show; the single-link harnesses run cold with the
+cache off. It needs root (a cgroup per round) and a Clang toolchain, and
+the links still read the host's crt files, libc and libgcc, whose hashes
+the save records.
+
+```sh
+scripts/bench-build.py build --work-dir "$work/firedancer" \
+  --cc "$(command -v clang)" --cxx "$(command -v clang++)"
+scripts/bench-build.py save --work-dir "$work/firedancer" \
+  --output-dir /home/user/reference/bench/firedancer
+scripts/bench-build.py run --linker bald=target/release/bald \
+  --linker mold=/home/user/reference/mold/target/release/mold --edits
+```
+
+The build needs the packages Firedancer's `./deps.sh check` names and Mold
+on PATH (its Makefile then selects `-fuse-ld=mold`; the shim keeps the
+recorded arguments). The saved corpus is 178 MiB.
 
 ## Native Windows bootstrap
 

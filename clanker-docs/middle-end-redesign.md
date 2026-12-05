@@ -480,6 +480,185 @@ tables).
   precompute and edge reads. Estimate: ~0.3 CPU-s less, ~20 ms at 16
   threads, plus the edge and FDE memory (~130 MB fresh).
 
+### Fresh-memory diet, priced (2026-12-06)
+
+Landed:
+- `10190b36b1`: section names and symbol strings are touched once in
+  member parsing; symbol-order temporaries are 4-byte.
+- `3381a971df`: archive summary kinds live in `GsymMeta` flag bits, so
+  extraction's hot loops skip the `LazySym` rows. Zed: -2.3% user cycles,
+  -1.9% DRAM fills.
+
+Writing a second copy of every member's `LazySym` summary (106 MB fresh,
+in the DRAM-bound expand phase) costs only +2.4 ms on Zed (+0.26%, noise)
+and 9k page faults. Removing the array itself, a ~900-site refactor, is
+worth about that much. Measured this way, fresh memory costs ~20-25 ms per
+GB, half the earlier estimate from touching memory at layout start.
+Bald's whole fresh-memory excess over Wild (~1.7 GB) is then worth ~40 ms,
+spread over ~30 structures. Most cannot be shrunk without changing core
+types, so the diet cannot produce a clear margin.
+
+Bald already executes fewer cycles than Wild: on Zed, Wild spends ~31G
+kernel cycles faulting inputs and ~31G faulting the output (Bald: 6.7G
+and 3.5G), and more user cycles. Wild draws even by running 32 hardware
+threads, where Bald's latency-bound loops already use what 16 cores
+offer.
+
+### Thread scaling against Wild (2026-12-06)
+
+Zed, fresh outputs, ms:
+
+| Threads | 4 | 8 | 16 | 32 |
+|---|---:|---:|---:|---:|
+| Wild | 1687 | 1064 | 921 | 899 |
+| Bald | 1435 | 1004 | 913 | 903 |
+
+Bald is more efficient per thread, and both flatten at the same ~900 ms
+floor. Per phase, Bald gains only 1.04-1.18x from 8 to 16 threads while
+its CPU use doubles.
+
+Placement (16 threads, `taskset`):
+
+| Placement | Wild | Bald |
+|---|---:|---:|
+| Default | 907 | 905 |
+| Physical cores 0-15 | 926 | 944 |
+| V-cache chiplet with SMT siblings | **838** | 967 |
+| The other chiplet with SMT siblings | 909 | 1061 |
+
+Wild's best placement keeps every thread on one 96 MB L3. Bald loses
+there: under a restricted mask its host policies stop pre-faulting arena
+blocks on spare siblings (extract faults 224k -> 323k).
+
+Pinning only Bald's worker pool to that chiplet (helpers free) is worse
+still: 1061 ms with SMT siblings, 1212 ms with two workers per core.
+Turning off all software prefetching changes neither (1077 vs 1081 ms
+pinned), nor the 31-thread results (front end 640 vs 643 ms). So Bald's
+loss when threads share cores is not its prefetching.
+
+### Where the time goes at equal width (2026-12-06)
+
+The placement loss is not a placement problem. Forcing the full-affinity
+helper policies under the pinned mask changed nothing (972 vs 968 ms).
+Pinned, Bald and Wild spend the same user time (8.1 vs 8.3 s), and Bald's
+extra kernel time is output pre-population faulting on the workers' own
+cores plus ~350k more faults, roughly its ~1.5 GB of extra fresh memory.
+Wild's anonymous memory is ~1.0 GB against Bald's 2.5 GB (`kmem` census).
+
+Wild's own `--time` output shows that the two linkers split the work very
+differently (default threads, ms):
+
+| | Wild | Bald |
+|---|---:|---:|
+| Up to the end of layout | ~355 | ~600 |
+| Write (Wild: + build ID + unmap) | ~560 | ~285 |
+
+Bald's write is fast because it pre-populates the output during the front
+end. Turned off (experiment), the front end gets 67 ms faster and the
+write 178 ms slower, so pre-population pays. Wider write pools (24, 32)
+and lazily measured `.text.*` section names were noise.
+
+At 16 threads with no helpers, per phase (`perf stat -I 5`, summed over
+each phase's window; G cycles or instructions, GB of cache-line fills):
+
+| Phase (Bald / Wild) | User instructions | User cycles | All fills | DRAM fills | Kernel cycles |
+|---|---:|---:|---:|---:|---:|
+| expand / open + load | 2.5 / 2.2 | 5.5 / 3.3 | 7.1 / 4.2 | 2.1 / 1.4 | 4.4 / 2.4 |
+| extract + resolve / resolve + sections | **10.5 / 4.3** | **17.2 / 7.5** | **21.6 / 6.2** | 5.3 / 2.3 | **9.5 / 0.7** |
+| GC + layout / layout | 8.9 / 8.9 | 13.6 / 12.1 | 12.2 / 9.2 | 3.8 / 2.7 | 3.6 / 1.9 |
+| write / write | 9.1 / 15.3 | 14.6 / 12.7 | 12.5 / 20.5 | 4.7 / 5.1 | 6.7 / 20.9 |
+
+Whole link: the same user instructions (30.9 vs 30.6 G) but 49.6 against
+35.6 G user cycles (IPC 0.62 vs 0.86), 16.7 against 12.5 GB from DRAM.
+The gap is memory traffic, and nearly all of it is in extraction and
+resolution: 2.4x Wild's instructions, 3.5x its cache fills. In wall time
+that stretch is 228 ms against Wild's 124 (no helpers).
+
+Fill samples there (`ls_any_fills_from_sys.all`): the symbol pipeline is
+about 6.8 GB, more than Wild's whole resolve + sections. In order:
+`resolve_mid_exclusions` (re-interning every loaded global into shard
+tables, ~1.9 GB), `MemberResolver` (~1.6 GB), archive table
+`build_table` (~1.3 GB), `select_live_inputs` (~0.8 GB),
+`DefinitionRoutes` and lookahead (~0.7 GB), resolution phase 1 (~0.3 GB).
+Member parsing (names, headers, hints, classification) is ~3 GB, and GC
+precompute ~1.1 GB.
+
+By IBS op samples (instructions), extraction and resolution split
+differently: per-section passes 36% (classify prepass 9%, `scan_sections`
+9%, `classify_range` 8%, `object_parse_impl` 6%, section hints 5%), GC
+precompute 15%, resolution shards 12%. Zed's inputs hold 6.5M sections
+(3.8M `PROGBITS`, 2.6M relocation sections), so the section passes cost
+~570 ops per section against Wild's ~450 for its whole sections phase.
+Inside each pass the ops spread over contract lookups, output-name
+interning and name compares; trimming them is worth a few ms.
+
+Measured and dropped (Zed, paired runs of 5):
+
+| Change | Result |
+|---|---|
+| Full-affinity helper policies under a pinned mask | 972 -> 968 ms |
+| `.text.*`-style section names left unmeasured, hints from the prefix | noise (strlen moves, no stall saved) |
+| Same without prefix hints | resolve +34 ms (the prepass reads names) |
+| Write pool of 24 or 32 workers | noise |
+| 64 resolution shards instead of 16 (finer stealing) | resolve +20 ms, extract -8 ms |
+
+Wild builds one name map in its load phase and gives every symbol its ID
+there. Bald builds the archive name table, resolves loaded members against
+it, and then interns the same names again into resolution shards. The
+duplicated table and its second lookup pass are the clearest structural
+target.
+
+### One symbol table, step 1: archive-table keys in resolution (dropped, 2026-12-06)
+
+Extraction resolves every lazy member's global rows to archive-table
+entries. This step published those rows in link storage (keyed by the
+member's global-metadata slice, which a parsed member reuses verbatim) and
+let the resolution shards take a name's global from a dense array indexed
+by table key, probing the shard map only on a key's first occurrence.
+Output stayed byte-identical.
+
+On Zed, 2.23M of 4.48M global occurrences took the array (each name occurs
+about twice), 2.17M were first occurrences, 84k had no key. Resolve still
+got slower: +9 ms against a control built from the same base, and +8 to
++12 ms with the key cells prefetched 12 occurrences ahead. The shard walk
+already prefetches its map probes and names (`Lookahead`), so a skipped
+probe saves little, while keeping the rows for the link stops ~61 MB from
+being recycled (+20-25k faults in resolve) and adds a key read per
+occurrence. Patch: /root/scratch/name-keys-stage1.patch.
+
+This confirms stage A's no-go from the other side: the shard walk's cost
+is its per-symbol record work, not finding names. A unified table pays
+only if it also removes that work (one record per name built during
+extraction, no second walk over every loaded global), which is Wild's
+model rather than a lookup shortcut.
+
+### Stacking small steps (2026-12-06)
+
+Landed: `6a91151721` takes GC's global target cache (17.5 MB on Zed) from
+virgin arena pages. Since shared large-block recycling, a large zeroed Vec
+can come from a recycled block that the allocator clears serially; this
+one was a ~5 ms single-threaded stretch at GC start. Zed GC 57 -> 52.6 ms,
+whole link -4.4 ms median over 25 pairs. A memset shim
+(/root/scratch/rustlinks/shim/memlog.so, logs callers of large memsets)
+found four more such sites of 2-9 MB (`diagnose_undefined`,
+`relocation_globals`, GOT address offsets, `build_jobs`), each under 1 ms.
+
+Measured and dropped (Zed, paired or 2x6 phase runs):
+
+| Change | Result |
+|---|---|
+| Section headers prefetched 40 ahead in `scan_sections` | noise (+3 ms, sd 17) |
+| 64 archive-table shards instead of 32 at 16 threads | extract +3 to +9 ms |
+| Parallel DSO seed probes from 4096 names (was 16384) | noise |
+| 32 resolution shards | noise |
+| Output preparation deferred to the end of GC (4, 8, 12 workers) | front end -58 ms, layout +32, write +76: +39 ms net |
+| Parallel `gc_relocation_candidates` (a 5 ms serial window) | noise: not on the critical path |
+
+Preparation costs each phase it overlaps about 0.17 ms of worker time per
+ms, wherever it runs, so moving it does not help; the write must then fault
+what is left, which costs more. Its kernel time is page-cache lock
+contention (17% of its samples) and ext4's per-page bookkeeping.
+
 ### Out of scope for now
 
 - Per-symbol summary shrinking (`LazySym` and `GsymMeta`): measured at ~0.5%
