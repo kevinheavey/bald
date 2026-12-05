@@ -145,6 +145,7 @@ pub fn handle_z_with_warning(kw: &str, z: &mut ZOptions, lld: bool, mut ignored:
         "defs" => z.no_undefined = true,
         "undefs" => z.no_undefined = false,
         "muldefs" => z.allow_multiple_def = true,
+        "copyreloc" if lld => z.flags.no_copy_reloc = false,
         "nocopyreloc" => z.flags.no_copy_reloc = true,
         // Dynamic relocations are already combined, with RELATIVE entries
         // first; leaving them unsorted would only make the loader slower.

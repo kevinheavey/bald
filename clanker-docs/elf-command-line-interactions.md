@@ -121,6 +121,55 @@ diagnostic, dependency entries and runtime result. Together the two families
 give 2,336 complete links. Other spellings, response-file expansion, linker
 scripts, and arbitrary archive graphs remain outside this complete-link family.
 
+## LLD paired `-z` options
+
+LLD's `getZFlag` reads its argument list in order. Each spelling updates one
+boolean, so the last occurrence in a pair wins and the other settings retain
+their values. The proof uses the following pairs and defaults from
+[LLVM LLD 22.1.8](https://github.com/llvm/llvm-project/blob/llvmorg-22.1.8/lld/ELF/Driver.cpp).
+
+| Positive keyword | Negative keyword | Default |
+| --- | --- | --- |
+| `combreloc` | `nocombreloc` | On |
+| `copyreloc` | `nocopyreloc` | On |
+| `now` | `lazy` | Off |
+| `relro` | `norelro` | On |
+| `text` | `notext` | On |
+| `sectionheader` | `nosectionheader` | On |
+| `keep-text-section-prefix` | `nokeep-text-section-prefix` | Off |
+| `pack-relative-relocs` | `nopack-relative-relocs` | Off |
+
+The base harness checks Bald's defaults. The step starts with eight arbitrary
+policy values and symbolically chooses any of the 16 keywords. It calls the
+production keyword handler, checks for errors and unknown-option warnings, and
+compares all eight resulting values with the single change allowed by the
+rule. Together the checks cover any finite sequence of these keywords for
+the eight observed settings. The executable check below exercises the COPY
+relocation consequence of that rule.
+
+**Counterexample before the fix.** Kani chose pair 1 (zero-based), positive
+spelling, with the prior COPY setting disabled. It failed the state assertion.
+A second counterexample failed the recognition assertion for the same keyword.
+The failing proof is committed at `48c77af783` with the original production
+code. This command prints the solver's inputs at that revision.
+
+```sh
+cargo kani --tests -p bald-args-values --harness lld_z_pair_transition -Z concrete-playback --concrete-playback print
+```
+
+A regular object reads a variable in a DSO using x86-64 RIP-relative
+addressing. With `-z nocopyreloc -z copyreloc`, LLD emits a COPY relocation
+in the executable. Bald used to warn about the second keyword, retain the
+first setting, and reject the link. With the fix, Linux runs the executable
+and reads the DSO's initial value through the copy.
+
+Run `python3 scripts/verify-elf-z-pairs.py` on x86-64 Linux with the same
+Kani toolchain, GNU `as` and `readelf`, GNU ld, LLD, and the glibc
+interpreter at `/lib64/ld-linux-x86-64.so.2`. It runs both proofs and
+checks every sequence of zero, one, or two COPY keywords on Bald and LLVM
+LLD. It also checks that GNU ld and Bald's GNU mode diagnose the LLD-only
+positive spelling. `--linker PATH` runs only the executable cases.
+
 ## Extending coverage
 
 | Family still open | Property to verify | What an independent complete link can observe |

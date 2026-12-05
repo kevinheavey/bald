@@ -77,7 +77,8 @@ fn lld_z_pair_transition() {
     z.flags.no_copy_reloc = !before[1];
     z.now = before[2];
     z.relro = before[3];
-    z.flags.notext = Some(!before[4]);
+    z.relro_explicit = kani::any();
+    z.flags.notext = if before[4] && kani::any() { None } else { Some(!before[4]) };
     z.no_section_headers = !before[5];
     z.keep_text_section_prefix = before[6];
     z.pack_relative_relocs = before[7];
