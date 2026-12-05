@@ -40,19 +40,38 @@ pub fn default_lto_wrapper() -> Option<PathBuf> {
 /// own release or an older one, so when `bitcode` comes from a newer LLVM
 /// than that plugin's, the nearest installed release at least as new
 /// supplies it instead (see `bald_llvm_locate`), and failing that the link
-/// stops with what to install.
+/// stops with what to install. `BALD_LLVM_PLUGIN` replaces all of that
+/// search and is strict: a missing file, or one whose release can be told and
+/// is older than the bitcode, stops the link.
 pub fn default_llvm_plugin<'a>(
     bitcode: impl Iterator<Item = &'a [u8]>,
     verbose: bool,
     minimum: Option<u32>,
 ) -> anyhow::Result<Option<String>> {
-    let found = installed_llvm_plugin();
+    llvm_plugin_with(bald_env::llvm_plugin(), bitcode, verbose, minimum)
+}
+
+fn llvm_plugin_with<'a>(
+    explicit: Option<PathBuf>,
+    bitcode: impl Iterator<Item = &'a [u8]>,
+    verbose: bool,
+    minimum: Option<u32>,
+) -> anyhow::Result<Option<String>> {
+    if let Some(path) = &explicit {
+        anyhow::ensure!(path.is_file(), "BALD_LLVM_PLUGIN is not a file: {}", path.display());
+    }
+    let found = match &explicit {
+        Some(path) => Some(path.display().to_string()),
+        None => installed_llvm_plugin(),
+    };
     // Reading each file's producer is one block at its start.
     let producer = bitcode.filter_map(bald_llvm_irsymtab::producer_major).max();
     let Some(required) = producer.into_iter().chain(minimum).max() else {
         return Ok(found);
     };
     let producer = producer.unwrap_or(required);
+    // `--lto`'s floor, not the bitcode, sets the requirement.
+    let by_lto = minimum == Some(required);
     let mut selection = Selection::new(Some(required));
     let found_major = found.as_deref().and_then(|path| bald_llvm_locate::major_of_file(Path::new(path)));
     if let Some(path) = found.as_deref()
@@ -63,6 +82,19 @@ pub fn default_llvm_plugin<'a>(
         }
         return Ok(found);
     }
+    if let Some(path) = &explicit
+        && let Some(major) = found_major
+    {
+        let needs = if by_lto {
+            format!("--lto requires LLVM {required} or newer's gold plugin")
+        } else {
+            format!("LLVM {producer} wrote this bitcode, which needs LLVMgold.so from LLVM {producer} or newer")
+        };
+        anyhow::bail!(
+            "{needs}, but BALD_LLVM_PLUGIN points at {} (LLVM {major}); point it at a newer LLVMgold.so or unset it",
+            path.display()
+        );
+    }
     if let Some(newer) = selection.fallback(&["lib/LLVMgold.so"]) {
         if verbose {
             eprintln!("bald: LLVM {producer} bitcode: using LLVM {}'s {}", newer.major, newer.path.display());
@@ -70,18 +102,18 @@ pub fn default_llvm_plugin<'a>(
         return Ok(Some(newer.path.display().to_string()));
     }
     let found = selection.found_description();
-    if minimum.is_some_and(|version| producer < version) {
+    if by_lto {
         anyhow::bail!(
             "--lto requires LLVM {required} or newer's gold plugin, but {found}; \
                        install llvm-{required}-linker-tools, put clang-{required} on PATH, \
-                       or pass -plugin <LLVMgold.so>"
+                       pass -plugin <LLVMgold.so> or set BALD_LLVM_PLUGIN"
         );
     }
     anyhow::bail!(
         "LLVM {producer} wrote this bitcode, which needs LLVMgold.so from LLVM {producer} or \
          newer, but {found}; install LLVM {producer}'s gold plugin (on Debian and Ubuntu, \
          llvm-{producer}-linker-tools, which puts it in /usr/lib/llvm-{producer}/lib), put \
-         its clang-{producer} on PATH, or pass -plugin <LLVMgold.so>"
+         its clang-{producer} on PATH, pass -plugin <LLVMgold.so> or set BALD_LLVM_PLUGIN"
     )
 }
 
@@ -105,4 +137,32 @@ fn installed_llvm_plugin() -> Option<String> {
         found.sort();
         found.pop().map(|(_, plugin)| plugin.display().to_string())
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::llvm_plugin_with;
+
+    #[test]
+    fn explicit_llvm_plugin_is_strict() {
+        let none = || std::iter::empty::<&[u8]>();
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("LLVMgold.so");
+        let error = llvm_plugin_with(Some(missing), none(), false, None).unwrap_err();
+        assert!(error.to_string().contains("BALD_LLVM_PLUGIN is not a file"), "{error}");
+
+        // `llvm-18/lib` names the release; no installed LLVM may replace it.
+        std::fs::create_dir_all(dir.path().join("llvm-18/lib")).unwrap();
+        let plugin = dir.path().join("llvm-18/lib/LLVMgold.so");
+        std::fs::write(&plugin, b"").unwrap();
+        let expected = plugin.display().to_string();
+        assert_eq!(llvm_plugin_with(Some(plugin.clone()), none(), false, None).unwrap(), Some(expected));
+        let error = llvm_plugin_with(Some(plugin), none(), false, Some(20)).unwrap_err();
+        let message = error.to_string();
+        assert!(
+            message.contains("--lto requires LLVM 20 or newer's gold plugin, but BALD_LLVM_PLUGIN points at"),
+            "{message}"
+        );
+        assert!(message.contains("(LLVM 18)"), "{message}");
+    }
 }

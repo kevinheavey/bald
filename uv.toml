@@ -1,2 +1,3 @@
+# nix/uv.nix pins the same version for the Nix development shell.
 required-version = "==0.12.8"
 python-preference = "only-managed"

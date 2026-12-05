@@ -117,9 +117,9 @@ fn load_plugin<'link>(
             Ok(default_plugin())
         }
     };
-    let plugin_path = match config.path {
-        Some(path) => Some(path.to_owned()),
-        None => default()?,
+    let (plugin_path, named) = match config.path {
+        Some(path) => (Some(path.to_owned()), true),
+        None => (default()?, llvm && bald_env::llvm_plugin().is_some()),
     };
     let Some(plugin_path) = plugin_path else {
         bail!(
@@ -236,7 +236,7 @@ fn load_plugin<'link>(
         Ok(plugin) => plugin,
         // A plugin nobody named may decline the link, as GCC's does under
         // -fno-use-linker-plugin; GNU ld then links what machine code there is.
-        Err(error) if config.path.is_none() && error.is::<OnloadFailed>() => return Ok(None),
+        Err(error) if OnloadFailed::may_decline(named, error.as_ref()) => return Ok(None),
         Err(error) => return Err(error),
     };
     if config.save_temps {

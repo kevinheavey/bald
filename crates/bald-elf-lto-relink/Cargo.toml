@@ -25,6 +25,8 @@ bald-llvm-locate.workspace = true
 
 [dev-dependencies]
 bald-input-file-name = { path = "../bald-input-file-name" }
+bald-input-storage.workspace = true
+tempfile.workspace = true
 
 [lints]
 workspace = true

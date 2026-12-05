@@ -10,8 +10,12 @@ rust-version.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+bald-env.workspace = true
 bald-llvm-irsymtab.workspace = true
 bald-llvm-locate.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [lints]
 workspace = true
