@@ -49,11 +49,59 @@ recognition, finalization, diagnostic emission and output together. Other
 options that affect the eventual diagnostic include output-mode changes,
 warning severity, `--require-defined`, and symbol visibility.
 
+## Positional library selection
+
+Run `python3 scripts/verify-elf-input-scopes.py` on x86-64 Linux with the same
+tools, GNU `ar`, and the x86-64 glibc interpreter at
+`/lib64/ld-linux-x86-64.so.2`. Pass `--linker PATH` to check an existing Bald
+executable. The default command runs three Kani harnesses against the real
+`InputScope`, `InputState` and their Rust vector of saved frames.
+
+| Setting at an operand | Observable effect |
+| --- | --- |
+| `-Bstatic` or `-Bdynamic` | When an archive and a DSO both supply the requested library, the archive or DSO supplies its function. |
+| `--as-needed` or `--no-as-needed` | A DSO supplying a required symbol is retained. An otherwise unused DSO is retained only with `--no-as-needed`. |
+| `--whole-archive` or `--no-whole-archive` | An otherwise unreferenced archive member is included only with `--whole-archive`. |
+| GNU `--copy-dt-needed-entries` or its negation | An explicitly named DSO's dependency can satisfy a direct undefined reference when copying was enabled at the parent DSO. |
+
+A push saves the four flags active at that position. A pop restores the most
+recent saved settings. Operands that have already been recorded keep their
+original settings. Input format, lazy-object mode and group membership survive
+a pop with their current values.
+
+The base harness checks the default operand, empty-stack underflow, and reuse
+of an empty stack with arbitrary reserved capacity within the bound. The
+nested harness chooses all four flags independently in each of three scopes,
+records three operands, then pops twice. The stack-step harness starts with
+symbolic capacity and depth up to 1,048,576 frames. It selects an arbitrary
+older frame and checks that a push or pop preserves it. It checks the
+restored flags, stack length and the new top on a push, including a push that
+grows the allocation. Both deep pop and reallocation paths have reachability
+checks at 1,024 frames. The runner rejects an incomplete solver result. This
+bound applies to frame count. Allocation success and Kani's allocator model
+are assumptions.
+
+The link checker places five distinct sets of libraries before, inside and
+after two nested scopes. It exhausts all 512 assignments of the three common
+switches to the outer, middle and inner scopes, then makes 48 single-switch
+changes to check that the other settings survive. Four additional cases cover
+defaults, open frames at end of input and unmatched pops. These run on Bald
+in GNU and LLD mode and both reference linkers. Each successful image must
+have the expected archive definitions and ordered `DT_NEEDED` entries. Linux
+executes it and its exit status identifies which of the five functions came
+from archives. A referenced anchor DSO keeps the interpreter in use in every
+case. The entry object precedes the search switches, so output mode stays fixed.
+
+An additional 40 cases per GNU driver place a parent DSO in each scope and
+require its transitive dependency directly from the program. They check
+diagnostic, dependency entries and runtime result. Together the two families
+give 2,336 complete links. Other spellings, response-file expansion, linker
+scripts, and arbitrary archive graphs remain outside this complete-link family.
+
 ## Extending coverage
 
 | Family still open | Property to verify | What an independent complete link can observe |
 | --- | --- | --- |
-| Input scopes and library search | Each operand captures its own `-Bstatic`/`-Bdynamic`, `--as-needed`, and `--whole-archive` settings. Nested `--push-state` and `--pop-state` restore saved settings. | Which archive member supplied a symbol, which shared libraries occur in `DT_NEEDED`, and the diagnostic for an unmatched pop |
 | Output mode | `-r`, `-shared`, `-pie` and `-no-pie` obey each frontend's precedence and conflict rules. GNU's earlier `-shared` can also affect subsequent undefined references. | ELF type, interpreter, conflicting-option diagnostic and unresolved-reference outcome |
 | Diagnostic severity and output retention | Reporting policy combines correctly with `--warn-unresolved-symbols`, `--error-unresolved-symbols`, `--fatal-warnings` and `--noinhibit-exec`. | Symbol named, severity, exit status and whether a usable file was written |
 

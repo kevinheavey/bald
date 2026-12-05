@@ -36,7 +36,7 @@ pub struct ParseState<'arg> {
     pub optimization: OptimizationState,
     pub input_stack: Vec<SavedInputState>,
 }
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct SavedInputState {
     as_needed: bool,
     copy_needed: bool,
