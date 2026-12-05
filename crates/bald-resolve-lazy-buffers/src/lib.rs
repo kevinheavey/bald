@@ -36,6 +36,19 @@ impl<T: Copy + Send + Sync> Slots<T> {
             metadata: (0..count).map(|_| None).collect(),
         }
     }
+    /// Slots for these metadata, one per index, with cleared states.
+    pub fn from_metadata(metadata: Vec<Option<T>>) -> Self {
+        let states = if metadata.len() >= PARALLEL_FILL {
+            (0..metadata.len()).into_par_iter().map(|_| StatePair::default()).collect()
+        } else {
+            (0..metadata.len()).map(|_| StatePair::default()).collect()
+        };
+        Self { states, metadata }
+    }
+    #[inline]
+    pub fn has_metadata(&self, index: usize) -> bool {
+        self.metadata.get(index).is_some_and(Option::is_some)
+    }
     pub fn metadata_parts(&mut self, capacities: &[usize]) -> Vec<(usize, &mut [Option<T>])> {
         let mut rest = self.metadata.as_mut_slice();
         let mut start = 0;

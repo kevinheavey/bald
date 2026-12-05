@@ -17086,6 +17086,7 @@ dependencies = [
  "bald-resolve-extract-types",
  "bald-resolve-lazy-buffers",
  "bald-resolve-lazy-providers",
+ "bald-resolve-name-table",
  "bald-resolve-queries",
  "bald-resolve-scan-order",
  "bald-resolve-types",

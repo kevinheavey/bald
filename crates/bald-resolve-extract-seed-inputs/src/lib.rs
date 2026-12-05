@@ -121,8 +121,19 @@ pub fn collect_object_seed<'link, 'table, const SPARC: bool, R>(
     if !has_wrap {
         // Drive the ordinary path from compact metadata. Most symbols die at
         // the Bloom before the larger Sym and string-table streams are read.
+        // The name table named this object's globals with the archive table.
+        let ids = lazy.names().rows(file_index);
         let scan = |range: std::ops::Range<usize>, seed: &mut FileSeed<'link, 'table>| {
             for index in range {
+                if ids.len() == metadata.len() && index < ids.len() {
+                    let Some(target) = lazy.entry_of_id(ids[index]) else {
+                        continue;
+                    };
+                    let symbol = &object.symbols[first_global + index];
+                    let (name, ..) = object.sym_name_hashed2_at(name_hash_keys, first_global + index);
+                    record_object_hit::<SPARC>(lazy, file_index, symbol, name, target, want_why, seed);
+                    continue;
+                }
                 let hash = match metadata.get(index) {
                     Some(meta) => meta.h,
                     None => object.sym_name_hashed2_at(name_hash_keys, first_global + index).1,

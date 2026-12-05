@@ -58,7 +58,7 @@ fn visitors_see_each_shard_in_input_order_with_first_occurrences() {
     let views: Vec<&[GsymMeta]> = inputs.iter().map(Vec::as_slice).collect();
     let (table, states) = NameTable::build_with(
         &views,
-        |meta| (meta.len % 7) as u8,
+        |_, _, meta| (meta.len % 7) as u8,
         |shard| (shard, Vec::new(), 0u32),
         |(_, seen, firsts), row| {
             if row.new {

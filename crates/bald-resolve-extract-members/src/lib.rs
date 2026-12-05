@@ -83,7 +83,9 @@ impl<'link, 'table> MemberResolver<'_, 'link, 'table> {
         slots: &mut [Option<EntryRef<'table>>],
     ) {
         let metadata = self.lazy_metadata[index].0;
-        let rows = slots.len().min(syms.len()).min(metadata.len());
+        // The name table named every row when the archive table was built.
+        let ids = self.lazy.names().rows(index);
+        let rows = slots.len().min(syms.len()).min(metadata.len()).min(ids.len());
         for (row, (slot, meta)) in slots[..rows].iter_mut().zip(metadata).enumerate() {
             // An archive scan records each row's kind and name length in its
             // metadata: the summary row is read only for a --wrap rename.
@@ -96,21 +98,27 @@ impl<'link, 'table> MemberResolver<'_, 'link, 'table> {
                 None => syms[row].name().len(),
             };
             *slot = match kind {
-                LazyKind::WeakUndef if self.lazy.order().is_lld() => self.lazy.entry(meta.h, meta.c, len()),
+                LazyKind::WeakUndef if self.lazy.order().is_lld() => self.lazy.entry_of_id(ids[row]),
                 LazyKind::WeakUndef => None,
                 LazyKind::StrongUndef if meta.flags & GsymMeta::REGISTER_REFERENCE != 0 => None,
                 LazyKind::StrongUndef if self.has_wrap => {
                     let name = syms[row].name();
                     match (self.rename)(name) {
-                        Some(renamed) => {
-                            self.lazy.entry(name_hash(renamed), name_confirm(self.name_hash_keys, renamed), renamed.len())
-                        }
-                        None => self.lazy.entry(meta.h, meta.c, name.len()),
+                        Some(renamed) => self.lazy.entry(
+                            name_hash(renamed),
+                            name_confirm(self.name_hash_keys, renamed),
+                            renamed.len(),
+                        ),
+                        None => self.lazy.entry_of_id(ids[row]),
                     }
                 }
                 LazyKind::Def | LazyKind::StrongDef if FILTER && self.lazy.definition_is_unused(meta) => None,
                 LazyKind::StrongUndef | LazyKind::Common | LazyKind::Def | LazyKind::StrongDef => {
-                    self.lazy.entry(meta.h, meta.c, len())
+                    debug_assert_eq!(
+                        self.lazy.entry(meta.h, meta.c, len()).map(EntryRef::key),
+                        self.lazy.entry_of_id(ids[row]).map(EntryRef::key)
+                    );
+                    self.lazy.entry_of_id(ids[row])
                 }
             };
             let symbol_is_strong_undef = kind == LazyKind::StrongUndef;
@@ -227,4 +235,3 @@ fn resolve_eagerly<'r, 'link, 'table, T: ExtractionInput<'link>>(
 mod tests;
 
 pub mod symbols;
-
