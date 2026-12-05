@@ -186,6 +186,7 @@ fn run(
     let follow = !parsed.pe.lld_link && !parsed.elf.linking.ld_lld;
     let redirect = bald_special_output::redirect(&mut parsed.common.output, follow)
         .map_err(|error| CliFailure::categorized(ErrorKind::Environment, error, 1))?;
+    let automatic_width = parsed.common.threads.is_none() && !worker_environment.configured();
     let (worker_environment, threads) = pool::resolve_request(worker_environment, parsed.common.threads);
     parsed.common.threads = threads;
     // --verbose: the banner first, then every open the link attempts.
@@ -494,6 +495,8 @@ fn run(
             one_shot,
         );
         let link_storage = link_storage.value();
+        // In a build, each worker past the recipe's own slot waits for a token.
+        let job_slots = (one_shot && elf_input && automatic_width).then(bald_jobserver::JobSlots::join_build).flatten();
         let initial_pool = if let Some(route) = pe_route {
             pool::build(worker_environment, Some(route.bootstrap_workers)).map(Some)
         } else if fixed_macho_pool && !defer_pool {
@@ -701,6 +704,10 @@ fn run(
             Some(pool) => input_context.retain_executor(pool).install(link),
             None => link(),
         };
+        // Give the build its slots back (dropping them) before completion.
+        if let Some(slots) = job_slots.filter(|_| parsed.common.stats) {
+            eprintln!("bald: jobserver: held {} tokens", slots.held());
+        }
         #[cfg_attr(not(target_os = "linux"), expect(unused_mut))]
         let mut handoff = Completion::default();
         #[cfg(windows)]

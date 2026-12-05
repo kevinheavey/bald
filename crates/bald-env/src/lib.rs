@@ -93,6 +93,12 @@ vars! {
     InternalEarlyExitWorker = "BALD_INTERNAL_EARLY_EXIT_WORKER",
 
     // Toolchain and platform conventions.
+    /// Cargo's inherited GNU jobserver description.
+    CargoMakeFlags = "CARGO_MAKEFLAGS",
+    /// GNU Make flags, including jobserver authentication.
+    MakeFlags = "MAKEFLAGS",
+    /// Legacy Make flags.
+    MFlags = "MFLAGS",
     /// Program search.
     Path = "PATH",
     /// MSVC library search path.
@@ -161,6 +167,18 @@ impl Var {
 
 pub fn get(var: Var) -> Option<OsString> {
     std::env::var_os(var.name())
+}
+
+/// GNU Make uses the last jobserver option before command-line variable assignments.
+pub fn jobserver_auth() -> Option<String> {
+    let flags = [Var::CargoMakeFlags, Var::MakeFlags, Var::MFlags].into_iter().find_map(get)?;
+    flags
+        .to_str()?
+        .split_ascii_whitespace()
+        .take_while(|arg| *arg != "--")
+        .filter_map(|arg| arg.strip_prefix("--jobserver-auth=").or_else(|| arg.strip_prefix("--jobserver-fds=")))
+        .last()
+        .map(str::to_owned)
 }
 
 /// The value as Unicode; a non-Unicode value reads as unset. For the

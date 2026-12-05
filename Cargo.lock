@@ -5558,6 +5558,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-jobserver"
+version = "1.0.0"
+dependencies = [
+ "bald-env",
+ "bald-execution",
+ "bald-rayon",
+ "libc",
+]
+
+[[package]]
 name = "bald-join"
 version = "1.0.0"
 dependencies = [
@@ -10982,6 +10992,7 @@ dependencies = [
  "bald-input-format",
  "bald-input-load",
  "bald-input-storage",
+ "bald-jobserver",
  "bald-layout-options",
  "bald-link-outcome",
  "bald-lto-control",

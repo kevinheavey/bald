@@ -15,6 +15,46 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Once};
 use std::thread;
 
+/// Admission shared by one or more pools. Worker `i` of a gated pool waits
+/// outside work search until `i < active()`. A waiting worker still runs its
+/// broadcast jobs and exits on termination. The count only matters while a
+/// worker is waiting: an admitted worker stays admitted.
+pub struct WorkerGate {
+    active: AtomicUsize,
+    lock: std::sync::Mutex<()>,
+    changed: std::sync::Condvar,
+}
+
+impl WorkerGate {
+    /// A gate admitting `active` workers per pool (index 0 always runs).
+    pub fn new(active: usize) -> Self {
+        Self { active: AtomicUsize::new(active), lock: std::sync::Mutex::new(()), changed: std::sync::Condvar::new() }
+    }
+
+    /// Workers currently admitted per pool.
+    pub fn active(&self) -> usize {
+        self.active.load(Ordering::Acquire)
+    }
+
+    /// Admit `active` workers per pool and wake waiting ones.
+    pub fn set_active(&self, active: usize) {
+        self.active.store(active, Ordering::Release);
+        self.notify();
+    }
+
+    fn notify(&self) {
+        // Taking the lock orders this wake after a waiter's last check.
+        drop(self.lock.lock().unwrap_or_else(|p| p.into_inner()));
+        self.changed.notify_all();
+    }
+}
+
+impl fmt::Debug for WorkerGate {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("WorkerGate").field("active", &self.active()).finish()
+    }
+}
+
 /// Thread builder used for customization via [`ThreadPoolBuilder::spawn_handler()`].
 pub struct ThreadBuilder {
     name: Option<String>,
@@ -127,6 +167,7 @@ pub(super) struct Registry {
     sleep: Sleep,
     short_idle_search: bool,
     skip_empty_stealers: bool,
+    worker_gate: Option<Arc<WorkerGate>>,
     injected_jobs: Injector<JobRef>,
     broadcasts: Mutex<Vec<Worker<JobRef>>>,
     panic_handler: Option<Box<PanicHandler>>,
@@ -264,6 +305,7 @@ impl Registry {
             sleep: Sleep::new(n_threads),
             short_idle_search: builder.short_idle_search,
             skip_empty_stealers: builder.skip_empty_stealers,
+            worker_gate: builder.take_worker_gate(),
             injected_jobs: Injector::new(),
             broadcasts: Mutex::new(broadcasts),
             terminate_count: AtomicUsize::new(1),
@@ -467,6 +509,9 @@ impl Registry {
         for i in 0..self.num_threads() {
             self.sleep.notify_worker_latch_is_set(i);
         }
+        if let Some(gate) = &self.worker_gate {
+            gate.notify();
+        }
     }
 
     /// If already in a worker-thread of this registry, just execute `op`.
@@ -576,6 +621,9 @@ impl Registry {
         if self.terminate_count.fetch_sub(1, Ordering::AcqRel) == 1 {
             for (i, thread_info) in self.thread_infos.iter().enumerate() {
                 unsafe { OnceLatch::set_and_tickle_one(&thread_info.terminate, self, i) };
+            }
+            if let Some(gate) = &self.worker_gate {
+                gate.notify();
             }
         }
     }
@@ -944,6 +992,9 @@ impl WorkerThread {
         let registry = &*self.registry;
         let index = self.index;
 
+        if let Some(gate) = &registry.worker_gate {
+            self.wait_for_admission(gate, &registry.thread_infos[index].terminate);
+        }
         self.wait_until(&registry.thread_infos[index].terminate);
 
         // Should not be any work left in our queue.
@@ -951,6 +1002,27 @@ impl WorkerThread {
 
         // Let registry know we are done
         Latch::set(&registry.thread_infos[index].stopped);
+    }
+
+    /// Outside any job, so this worker owns no work others could wait on.
+    /// To the sleep protocol it looks busy: injected work wakes other workers.
+    fn wait_for_admission(&self, gate: &WorkerGate, terminate: &OnceLatch) {
+        let terminate = terminate.as_core_latch();
+        loop {
+            if self.index < gate.active() || terminate.probe() {
+                return;
+            }
+            // Broadcasts are addressed to this worker; it must run them.
+            if let Some(job) = self.take_local_job() {
+                unsafe { self.execute(job) };
+                continue;
+            }
+            let guard = gate.lock.lock().unwrap_or_else(|p| p.into_inner());
+            if self.index < gate.active() || terminate.probe() || !self.stealer.is_empty() {
+                continue;
+            }
+            drop(gate.changed.wait(guard).unwrap_or_else(|p| p.into_inner()));
+        }
     }
 
     fn find_work(&self) -> Option<JobRef> {

@@ -11,6 +11,30 @@ static EXPLICIT_WORKERS: AtomicUsize = AtomicUsize::new(0);
 
 pub mod threads;
 
+/// Width admission for an enclosing build's job slots: pools built after
+/// [`set_worker_gate`] admit workers as the callback secures slots for them.
+struct Admission {
+    gate: Arc<rayon::WorkerGate>,
+    /// Called with a new pool's worker count before its workers start.
+    demand: Box<dyn Fn(usize) + Send + Sync>,
+}
+static ADMISSION: std::sync::OnceLock<Admission> = std::sync::OnceLock::new();
+
+/// Gate every later pool's workers. Call once, before the link's pools.
+pub fn set_worker_gate(gate: Arc<rayon::WorkerGate>, demand: impl Fn(usize) + Send + Sync + 'static) {
+    let _ = ADMISSION.set(Admission { gate, demand: Box::new(demand) });
+}
+
+fn gated(builder: rayon::ThreadPoolBuilder) -> rayon::ThreadPoolBuilder {
+    match ADMISSION.get() {
+        Some(admission) if builder.get_worker_gate().is_none() => {
+            (admission.demand)(builder.get_num_threads());
+            builder.worker_gate(Some(admission.gate.clone()))
+        }
+        _ => builder,
+    }
+}
+
 thread_local! {
     static CURRENT: RefCell<Option<Arc<State>>> = const { RefCell::new(None) };
 }
@@ -108,7 +132,7 @@ pub fn mask() -> Option<u32> {
 /// Propagate the scope to dedicated workers; never register the host thread
 /// in Rayon. A ticket also makes pool teardown observable at call completion.
 pub fn builder(builder: rayon::ThreadPoolBuilder) -> rayon::ThreadPoolBuilder {
-    capped_builder(builder, maximum())
+    gated(capped_builder(builder, maximum()))
 }
 
 fn capped_builder(builder: rayon::ThreadPoolBuilder, maximum: Option<NonZeroUsize>) -> rayon::ThreadPoolBuilder {
@@ -136,11 +160,10 @@ where
 pub fn build(builder: rayon::ThreadPoolBuilder) -> Result<rayon::ThreadPool, rayon::ThreadPoolBuildError> {
     let state = CURRENT.with(|slot| slot.borrow().clone());
     let Some(state) = state else {
-        return capped_builder(builder, process_maximum()).build();
+        return gated(capped_builder(builder, process_maximum())).build();
     };
     let count = limit(builder.get_num_threads());
-    builder
-        .num_threads(count)
+    gated(builder.num_threads(count))
         .spawn_handler(move |thread| {
             let ticket = Ticket::new(state.clone());
             let mut host = std::thread::Builder::new();
