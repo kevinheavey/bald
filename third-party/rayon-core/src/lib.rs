@@ -88,6 +88,7 @@ mod test;
 pub use self::broadcast::{broadcast, spawn_broadcast, BroadcastContext};
 pub use self::join::{join, join_context};
 pub use self::registry::ThreadBuilder;
+pub use self::registry::WorkerGate;
 pub use self::scope::{in_place_scope, scope, Scope};
 pub use self::scope::{in_place_scope_fifo, scope_fifo, ScopeFifo};
 pub use self::spawn::{spawn, spawn_fifo};
@@ -98,6 +99,7 @@ pub use self::thread_pool::{yield_local, yield_now, Yield};
 
 #[cfg(not(feature = "web_spin_lock"))]
 use std::sync;
+use std::sync::Arc;
 
 #[cfg(feature = "web_spin_lock")]
 use wasm_sync as sync;
@@ -203,6 +205,9 @@ pub struct ThreadPoolBuilder<S = DefaultSpawn> {
     /// Use the opt-in short idle-search path.
     short_idle_search: bool,
     skip_empty_stealers: bool,
+
+    /// Holds workers above the gate's active count out of work search.
+    worker_gate: Option<Arc<WorkerGate>>,
 }
 
 /// Contains the rayon thread pool configuration. Use [`ThreadPoolBuilder`] instead.
@@ -241,6 +246,7 @@ impl Default for ThreadPoolBuilder {
             breadth_first: false,
             short_idle_search: false,
             skip_empty_stealers: false,
+            worker_gate: None,
         }
     }
 }
@@ -453,6 +459,7 @@ impl<S> ThreadPoolBuilder<S> {
             breadth_first: self.breadth_first,
             short_idle_search: self.short_idle_search,
             skip_empty_stealers: self.skip_empty_stealers,
+            worker_gate: self.worker_gate,
         }
     }
 
@@ -634,6 +641,23 @@ impl<S> ThreadPoolBuilder<S> {
         self
     }
 
+    /// Admit workers through a shared gate. Worker `i` searches for work
+    /// only while `i` is below the gate's active count; until then it runs
+    /// only its broadcast jobs. Index 0 is always active.
+    pub fn worker_gate(mut self, gate: Option<Arc<WorkerGate>>) -> Self {
+        self.worker_gate = gate;
+        self
+    }
+
+    /// Returns the configured worker gate, if any.
+    pub fn get_worker_gate(&self) -> Option<&Arc<WorkerGate>> {
+        self.worker_gate.as_ref()
+    }
+
+    fn take_worker_gate(&mut self) -> Option<Arc<WorkerGate>> {
+        self.worker_gate.take()
+    }
+
     fn get_breadth_first(&self) -> bool {
         self.breadth_first
     }
@@ -812,6 +836,7 @@ impl<S> fmt::Debug for ThreadPoolBuilder<S> {
             ref breadth_first,
             ref short_idle_search,
             ref skip_empty_stealers,
+            ref worker_gate,
         } = *self;
 
         // Just print `Some(<closure>)` or `None` to the debug
@@ -838,6 +863,7 @@ impl<S> fmt::Debug for ThreadPoolBuilder<S> {
             .field("breadth_first", &breadth_first)
             .field("short_idle_search", &short_idle_search)
             .field("skip_empty_stealers", &skip_empty_stealers)
+            .field("worker_gate", &worker_gate.is_some())
             .finish()
     }
 }

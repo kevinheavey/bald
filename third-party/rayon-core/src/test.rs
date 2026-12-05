@@ -224,3 +224,46 @@ fn empty_queue_hint_preserves_nested_work_and_wakeup() {
         }
     }
 }
+
+#[test]
+#[cfg_attr(any(target_os = "emscripten", target_family = "wasm"), ignore)]
+fn worker_gate_admits_workers_and_serves_broadcasts() {
+    use std::collections::BTreeSet;
+    use std::sync::Mutex;
+    for current in [false, true] {
+        let gate = Arc::new(crate::WorkerGate::new(1));
+        let builder = ThreadPoolBuilder::new().num_threads(4).worker_gate(Some(gate.clone()));
+        let pool = if current { builder.use_current_thread().build().unwrap() } else { builder.build().unwrap() };
+        let ran = |pool: &crate::ThreadPool| {
+            let seen = Mutex::new(BTreeSet::new());
+            pool.install(|| {
+                crate::scope(|scope| {
+                    for _ in 0..64 {
+                        scope.spawn(|_| {
+                            std::thread::sleep(std::time::Duration::from_millis(1));
+                            seen.lock().unwrap().insert(crate::current_thread_index().unwrap());
+                        });
+                    }
+                })
+            });
+            seen.into_inner().unwrap()
+        };
+        // Gated workers take no ordinary work, so nothing can wait on them.
+        if !current {
+            assert_eq!(ran(&pool), BTreeSet::from([0]));
+        }
+        // Broadcasts still reach every worker.
+        assert_eq!(pool.broadcast(|context| context.index()), vec![0, 1, 2, 3]);
+        gate.set_active(2);
+        assert!(ran(&pool).iter().all(|&index| index < 2));
+        gate.set_active(usize::MAX);
+        let start = std::time::Instant::now();
+        while ran(&pool).len() < 4 {
+            assert!(start.elapsed() < std::time::Duration::from_secs(10));
+        }
+        drop(pool);
+    }
+    // Termination releases workers that were never admitted.
+    let gate = Arc::new(crate::WorkerGate::new(1));
+    drop(ThreadPoolBuilder::new().num_threads(4).worker_gate(Some(gate)).build().unwrap());
+}
