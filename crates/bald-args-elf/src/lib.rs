@@ -46,13 +46,14 @@ pub enum OrphanHandling {
 pub enum UndefAction {
     #[default]
     Fail,
-    /// `--warn-unresolved-symbols`: a warning, and the output is written
-    /// with the reference left at zero.
     Warn,
-    /// `--noinhibit-exec`: reported as the error it is, but the output is
-    /// kept and the link succeeds — for the case where a partly-wrong
-    /// executable is more use than none.
+    /// Retain output despite the unresolved reference.
     ReportOnly,
+}
+impl UndefAction {
+    pub fn diagnostic(self, lld: bool) -> Self {
+        if lld && self == Self::ReportOnly { Self::Warn } else { self }
+    }
 }
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum BuildId {

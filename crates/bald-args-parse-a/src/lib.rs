@@ -51,6 +51,9 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(
     {
         return Ok(ParseAction::Handled);
     }
+    if unresolved_action::apply(state.common, state.elf_link, diagnostics, state.macho.ld64_syntax, arg) {
+        return Ok(ParseAction::Handled);
+    }
     if link_mode::apply(&mut state, arg).map_err(anyhow::Error::msg)? {
         return Ok(ParseAction::Handled);
     }
@@ -82,9 +85,6 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(
             pe_gnu: state.pe_gnu,
         },
     )? {
-        if state.elf_link.noinhibit_exec {
-            diagnostics.allow_recovered_errors();
-        }
         return Ok(ParseAction::Handled);
     }
     Ok(

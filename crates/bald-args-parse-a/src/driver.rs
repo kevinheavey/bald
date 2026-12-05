@@ -57,6 +57,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             state.common.entry_explicit = true;
             state.common.thumb_entry = true;
         }
+        // GNU interprets a directory as an rpath. LLD always treats -R as an rpath.
         "-R" | "--just-symbols" => {
             let rpath = state.common.lld && arg == "-R";
             just_symbols_or_rpath(next(arg)?.to_string(), rpath, &mut state);

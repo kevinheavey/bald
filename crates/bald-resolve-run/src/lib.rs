@@ -307,7 +307,7 @@ fn diagnose_undefined<'link>(
                 format!("undefined symbol: {}\n>>> referenced by {}", diagnostics.symbol(global.name()), referenced_by)
             }
         };
-        match inputs.undef_action {
+        match inputs.undef_action.diagnostic(inputs.ld_lld) {
             _ if unwaivable => errors.push(ResolveError::other(text)),
             UndefAction::Fail => errors.push(ResolveError::other(text)),
             UndefAction::Warn => warnings.push(text),
@@ -341,10 +341,6 @@ fn diagnose_undefined<'link>(
         diagnostics.warn(format_args!("{text}"));
     }
     for text in reports {
-        if inputs.ld_lld {
-            diagnostics.warn(format_args!("{text}"));
-            continue;
-        }
         // GNU ld reports it as it would an error, and writes the output.
         diagnostics.recovered_error(format_args!("{text}"));
     }

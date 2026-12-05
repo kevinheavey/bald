@@ -157,9 +157,61 @@ object and DSO references. A further 720 links put each of the nine policy
 pairs before and after five mode sequences on Bald and the references,
 bringing the suite to 4,592. A partial link must retain the object's undefined
 symbol with a relocation referring to it, even under an explicit reporting
-policy. A directly named DSO must be rejected in partial output. Warning
-severity, forced undefined names and non-default visibility remain outside
-this proof.
+policy. A directly named DSO must be rejected in partial output. The next
+family takes the resulting reporting decision as its input.
+
+## Unresolved diagnostic severity and output retention
+
+For an ordinary strong undefined reference selected for reporting, the last
+of `--warn-unresolved-symbols` and `--error-unresolved-symbols` requests its
+severity. The last of `--fatal-warnings` and `--no-fatal-warnings` controls
+promotion. A separate setting remembers whether `--noinhibit-exec` appeared.
+This produces observable differences between the two linkers.
+
+| Flags on an executable with one reported unresolved reference | GNU ld | LLVM LLD |
+| --- | --- | --- |
+| `--warn-unresolved-symbols --noinhibit-exec` | Warning, output written | Warning, output written |
+| `--noinhibit-exec --error-unresolved-symbols` | Error diagnostic, output written | Warning, output written |
+| `--warn-unresolved-symbols --fatal-warnings` | Warning, link fails | Error, link fails |
+| All of `--warn-unresolved-symbols`, `--fatal-warnings`, `--noinhibit-exec` | Warning, output written | Error, link fails |
+| `-w` alone | Silent, output written | Error, link fails |
+
+GNU keeps the diagnostic level and forced output independent. LLD makes a
+recoverable error a warning under `--noinhibit-exec`; its `--fatal-warnings`
+and `-w` then apply to that warning. An ignored ordinary reference produces no
+diagnostic in either driver.
+[GNU ld option handling](https://github.com/RTEMS/sourceware-mirror-binutils-gdb/blob/binutils-2_44/ld/lexsup.c#L1135-L1180) · [LLD recoverable errors](https://github.com/llvm/llvm-project/blob/llvmorg-22.1.8/lld/ELF/Driver.cpp#L83-L90) · [LLD warning controls](https://github.com/llvm/llvm-project/blob/llvmorg-22.1.8/lld/ELF/Driver.cpp#L656-L661)
+
+At `aa9b687a7b` Kani chose the first row from nine ordered pairs. The original
+Bald executable printed an error on the same input for which GNU ld printed a
+warning. Checking the second row also exposed an output difference: Bald in LLD
+mode exited 1 and left no file, while LLVM LLD exited 0 and wrote the image.
+To replay the original failing assertion at that commit:
+
+```sh
+cargo kani --tests -p bald-args-parse-a --harness gnu_unresolved_severity_pair -Z concrete-playback --concrete-playback print
+```
+
+The fixed default and transition harnesses use the production option handler,
+ordinary-reference diagnostic classification, and fatal-warning publication
+check. They check every finite sequence of the six canonical switches in both
+drivers. The reporting decision is symbolic, so each state is checked with
+a reference that should be reported and one that should be ignored. Both
+dialects' outcomes for an otherwise fatal warning under forced output have
+explicit reachability checks. The proof assumes one ordinary reference and
+no independent cause of link failure.
+
+Run `python3 scripts/verify-elf-unresolved-severity.py` with the same x86-64
+Linux toolchain. Pass `--linker PATH` for native checks only. The 1,480 links
+exercise all six switches after every distinct prefix policy (12 GNU and
+16 LLD), plus default and alias cases. The missing reference comes from a
+regular object or a DSO and is separately reported or ignored. The runner
+checks the named diagnostic, exit status, presence of a newly written output
+and ELF kind, then executes every accepted image. The object case reads the
+zero left by the unresolved relocation. The DSO case supplies the missing
+definition only at runtime. Diagnostic wording and output bytes are observed
+here on real files. Pre-existing output, other diagnostic classes and I/O
+failures have separate behavior outside this family.
 
 ## Positional library selection
 
@@ -334,7 +386,7 @@ the complete links. The ELF GNU driver has its own option grammar; GNU ld
 
 | Family still open | Property to verify | What an independent complete link can observe |
 | --- | --- | --- |
-| Diagnostic severity and output retention | Reporting policy combines correctly with `--warn-unresolved-symbols`, `--error-unresolved-symbols`, `--fatal-warnings` and `--noinhibit-exec`. | Symbol named, severity, exit status and whether a usable file was written |
+| Forced and visibility-constrained references | `-u`, `--require-defined`, and hidden or versioned references follow their own reporting rules under the ordinary policy switches. | Symbol binding and visibility, diagnostic, exit status, retained relocations |
 
 For each additional family, identify the state its handlers read and write.
 A flag that changes state consumed by two families needs a cross-family

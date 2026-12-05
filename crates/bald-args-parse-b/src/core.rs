@@ -59,18 +59,6 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         "--target-help" => {
             return Ok(ParseAction::Print(PrintRequest::TargetHelp));
         }
-        "-w" | "--no-warnings" => {
-            // An explicitly selected ld64 driver has already read its fatal policy.
-            if !state.macho.ld64_syntax || !diagnostics.warnings_are_errors() {
-                diagnostics.silence();
-            }
-            state.common.no_warnings = diagnostics.silenced();
-            if !state.common.lld && !state.macho.ld64_syntax {
-                state.elf_link.noinhibit_exec = true;
-                state.elf_link.undef_action = bald_args_elf::UndefAction::ReportOnly;
-                diagnostics.allow_recovered_errors();
-            }
-        }
         "--verbose" => state.elf_link.verbose = true,
         // GNU ld's lexsup.c alias of --verbose, in every emulation.
         "--dll-verbose" if !state.common.lld => state.elf_link.verbose = true,
@@ -126,13 +114,6 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         }
         "--no-print-gc-sections" => state.elf_link.print_gc_sections = false,
         "--start-stop" => state.elf_link.z.flags.symbols.start_stop_all = true,
-        "--fatal-warnings" => {
-            if !state.common.lld && !state.common.fatal_warnings {
-                diagnostics.begin_fatal_warnings();
-            }
-            state.common.fatal_warnings = true;
-        }
-        "--no-fatal-warnings" => state.common.fatal_warnings = false,
         s if s == "--retain-symbols-file" || s.starts_with("--retain-symbols-file=") => {
             let path = if s == "--retain-symbols-file" { next(arg)? } else { &s["--retain-symbols-file=".len()..] };
             state.elf_link.retain_symbols = Some(read_symbol_list(
