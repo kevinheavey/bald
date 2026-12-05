@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 bald-resolve-lazy-providers.workspace = true
+bald-resolve-name-table.workspace = true
 bald-resolve-queries.workspace = true
 bald-resolve-lazy-buffers.workspace = true
 bald-resolve-scan-order.workspace = true

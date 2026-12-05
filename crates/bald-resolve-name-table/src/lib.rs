@@ -74,17 +74,17 @@ unsafe impl<T> Sync for Out<T> {}
 impl NameTable {
     /// Name every global row of `inputs` (one metadata slice per input).
     pub fn build(inputs: &[&[GsymMeta]]) -> Self {
-        Self::build_with(inputs, |_| 0, |_| (), |_, _| {}).0
+        Self::build_with(inputs, |_, _, _| 0, |_| (), |_, _| {}).0
     }
 
     /// [`Self::build`], visiting each row in its shard's (input, row) order
-    /// with that shard's state: `init(shard)` makes it, `tag(meta)` labels
-    /// each row for the visitor. A shard's local ids follow first
+    /// with that shard's state: `init(shard)` makes it, `tag(input, row,
+    /// meta)` labels each row for the visitor. A shard's local ids follow first
     /// occurrence, so states indexed by local id concatenate, in shard
     /// order, into states indexed by global id.
     pub fn build_with<S: Send>(
         inputs: &[&[GsymMeta]],
-        tag: impl Fn(&GsymMeta) -> u8 + Sync,
+        tag: impl Fn(usize, usize, &GsymMeta) -> u8 + Sync,
         init: impl Fn(usize) -> S + Sync,
         visit: impl Fn(&mut S, &Row) + Sync,
     ) -> (Self, Vec<S>) {
@@ -135,7 +135,7 @@ impl NameTable {
                 let shard = shard_of(meta.h);
                 let at = cursor[shard] as usize;
                 cursor[shard] += 1;
-                let len_tag = meta.len.min(LEN_MASK) | u32::from(tag(meta)) << LEN_BITS;
+                let len_tag = meta.len.min(LEN_MASK) | u32::from(tag(input, row, meta)) << LEN_BITS;
                 // SAFETY: the prefix sums give each (input, shard) its own
                 // range of this shard's array, within its length.
                 unsafe { outs[shard].0.add(at).write(Record { confirm: meta.c, len_tag, row: (base + row) as u32 }) };
