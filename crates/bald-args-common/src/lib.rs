@@ -1,5 +1,25 @@
 use std::path::PathBuf;
 
+/// Selection of the policy for duplicate strong definitions.
+#[derive(Default)]
+pub struct MultipleDefinitions {
+    allowed: bool,
+}
+
+impl MultipleDefinitions {
+    pub fn set_long_option(&mut self, allow: bool) {
+        self.allowed = allow;
+    }
+
+    pub fn allow_from_z(&mut self) {
+        self.allowed = true;
+    }
+
+    pub fn allowed(&self) -> bool {
+        self.allowed
+    }
+}
+
 /// A positional input: an object/archive path, or a library reference.
 /// Order is preserved because it determines symbol-resolution precedence.
 #[derive(Clone)]

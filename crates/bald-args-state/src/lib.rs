@@ -967,7 +967,7 @@ pub struct ZOptions {
     /// -z mark-plt: PLT tags and JUMP_SLOT addends for glibc rewriting.
     pub mark_plt: bool,
     pub no_undefined: bool,
-    pub allow_multiple_def: bool,
+    pub multiple_definitions: bald_args_common::MultipleDefinitions,
     pub max_page_size: Option<u64>,
     pub no_section_headers: bool,
     pub relro_explicit: bool,
@@ -986,7 +986,7 @@ impl Default for ZOptions {
             packing_format: Default::default(),
             mark_plt: false,
             no_undefined: false,
-            allow_multiple_def: false,
+            multiple_definitions: Default::default(),
             max_page_size: None,
             no_section_headers: false,
             relro_explicit: false,

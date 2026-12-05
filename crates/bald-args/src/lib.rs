@@ -771,7 +771,7 @@ fn finish_parse<'arg>(
     } = input;
 
     let no_section_headers = elf_link.z.no_section_headers;
-    let allow_multiple_def = elf_link.z.allow_multiple_def;
+    let allow_multiple_def = elf_link.z.multiple_definitions.allowed();
     let aux_hash = common.aux_hash;
     let output_kind = OutputKind::resolve(common.shared, elf_layout.pie, common.relocatable)
         .ok_or_else(|| anyhow::anyhow!("-r cannot be combined with -shared or -pie"))?;
