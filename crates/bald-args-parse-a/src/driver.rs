@@ -148,59 +148,6 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         "--help" => {
             return Ok(ParseAction::Print(PrintRequest::Help));
         }
-        // GNU ld's -static ahead of every input makes the whole link static:
-        // no shared library links, even after a -Bdynamic. After an input
-        // it is a positional -Bstatic, which a later -Bdynamic ends.
-        "-static" | "--static" => {
-            state.elf_layout.static_mode |= state.input.inputs.is_empty();
-            state.input.link_static = true;
-            state.macho.static_executable = !state.common.relocatable;
-            if state.macho.static_executable && (state.macho.ld64_syntax || state.macho.output_option.is_some()) {
-                state.common.shared = false;
-                state.macho.bundle = false;
-            }
-        }
-        // Positional library-search toggles (GNU ld / Solaris ld spellings):
-        // they steer the inputs after them between lib<name>.a and
-        // lib<name>.so, and refuse a shared library named under -Bstatic.
-        "-Bstatic" | "-dn" | "-non_shared" => {
-            if !state.common.lld {
-                state.elf_layout.static_mode |= state.input.inputs.is_empty();
-            }
-            state.input.link_static = true;
-        }
-        "-Bdynamic" | "-dy" | "-call_shared" => state.input.link_static = false,
-        // GNU ELF takes the last of -pie, -no-pie and -shared. LLD rejects
-        // -shared -pie and treats -no-pie beside -shared as redundant.
-        "-pie" | "--pic-executable" => {
-            if !state.common.lld && !(state.macho.ld64_syntax || state.macho.output_option.is_some()) {
-                if state.common.relocatable {
-                    bail!("-r and -pie may not be used together");
-                }
-                state.common.shared = false;
-            }
-            state.elf_layout.pie = true;
-        }
-        "-no-pie" | "--no-pie" | "-nopie" | "--nopie" => {
-            state.elf_layout.pie = false;
-            if !state.common.lld {
-                state.common.shared = false;
-                state.common.relocatable = false;
-            }
-        }
-        "-shared" | "--shared" | "-Bshareable" | "--dll" => {
-            if arg == "--dll" {
-                state.common.pe_dll_option = Some("--dll");
-            }
-            if !state.common.lld && state.common.relocatable {
-                bail!("-r and -shared may not be used together");
-            }
-            state.common.shared = true;
-            if !state.common.lld {
-                state.elf_layout.pie = false;
-            }
-            state.common.shared_seen = true;
-        }
         // Not positional: ld64 loads every archive in full, wherever the
         // flag appears.
         "-all_load" if macho => state.macho.all_load = true,

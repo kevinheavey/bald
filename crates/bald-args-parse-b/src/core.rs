@@ -225,18 +225,6 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         // GNU ld names the archive members it extracts too under -t -t.
         "-t" | "--trace" => state.common.trace = state.common.trace.saturating_add(1),
         "-why_load" | "-whyload" => state.macho.why_load = true,
-        // GNU -Ur also binds start/stop symbols within this partial output.
-        "-r" | "--relocatable" | "-i" | "-Ur" => {
-            if state.macho.ld64_syntax || state.macho.output_option.is_some() {
-                state.common.shared = false;
-                state.macho.bundle = false;
-            } else if !state.common.lld && (state.common.shared || state.elf_layout.pie) {
-                return Err(literal("-r and -shared/-pie may not be used together"));
-            }
-            state.macho.static_executable = false;
-            state.elf_link.relocatable_constructors |= arg == "-Ur";
-            state.common.relocatable = true;
-        }
         "--allow-multiple-definition" => state.elf_link.z.multiple_definitions.set_long_option(true),
         "--defsym" => push_defsym(
             state.elf_dynamic,

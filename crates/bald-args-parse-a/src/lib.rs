@@ -1,5 +1,6 @@
 mod driver;
 mod elf;
+pub mod link_mode;
 mod reporting;
 use anyhow::{Result, bail};
 use bald_args_common::{Input, InputKind};
@@ -30,7 +31,7 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(
     diagnostics: &bald_args_diagnostics::Diagnostics,
     arg: &str,
     argv: &mut bald_args_spelling::JoinedValues<'_, 'arg, I>,
-    state: State<'_, 'arg>,
+    mut state: State<'_, 'arg>,
 ) -> Result<ParseAction> {
     if matches!(arg, "--help-all" | "--help-hidden") {
         return Ok(ParseAction::Print(bald_args_state::PrintRequest::DetailedHelp));
@@ -47,6 +48,9 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(
             },
         )?
     {
+        return Ok(ParseAction::Handled);
+    }
+    if link_mode::apply(&mut state, arg).map_err(anyhow::Error::msg)? {
         return Ok(ParseAction::Handled);
     }
     let action = driver::handle(
