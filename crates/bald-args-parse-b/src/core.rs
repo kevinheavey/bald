@@ -420,18 +420,16 @@ fn z_option(diagnostics: &bald_args_diagnostics::Diagnostics, value: &str, state
         }
         return Ok(());
     }
-    bald_args_values::handle_z_with_warning(value, &mut link.z, lld, |value| {
-        if lld {
-            diagnostics.warn(format_args!("unknown -z value: {value}"));
-        } else {
-            link.ignored_z.push(value.to_owned());
-        }
-    })?;
-    if value == "undefs" {
-        link.unresolved =
-            bald_args_elf::Unresolved::IgnoreInObjectFiles.with_shlib_undefined(link.allow_shlib_undefined);
-    } else if value == "defs" {
-        link.set_no_undefined();
+    match value {
+        "defs" => link.set_no_undefined(),
+        "undefs" => link.set_undefs(),
+        _ => bald_args_values::handle_z_with_warning(value, &mut link.z, lld, |value| {
+            if lld {
+                diagnostics.warn(format_args!("unknown -z value: {value}"));
+            } else {
+                link.ignored_z.push(value.to_owned());
+            }
+        })?,
     }
     Ok(())
 }

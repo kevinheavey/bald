@@ -115,7 +115,7 @@ pub struct InputState<'arg> {
     /// Last -Y [P,]DIRS default list, searched after -L.
     pub default_dirlist: Option<String>,
 }
-impl InputState<'_> {
+impl<'arg> InputState<'arg> {
     /// Inside `--start-group` ... `--end-group`.
     fn in_group(&self) -> bool {
         self.group_depth > 0
@@ -146,8 +146,6 @@ impl InputState<'_> {
         }
         self.lld_in_group = start;
     }
-}
-impl InputState<'_> {
     pub fn named_file_position(&self, index: usize) -> bald_args_common::NamedFilePosition {
         bald_args_common::NamedFilePosition {
             index,
@@ -158,8 +156,6 @@ impl InputState<'_> {
             link_static: self.link_static,
         }
     }
-}
-impl<'arg> InputState<'arg> {
     #[inline]
     pub fn input(&self, kind: InputKind<'arg>, direct: bool) -> Input<'arg> {
         Input {
@@ -383,6 +379,10 @@ impl ElfLinkState {
         if matches!(self.unresolved, Unresolved::IgnoreAll | Unresolved::IgnoreInObjectFiles) {
             self.unresolved = Unresolved::ReportAll.with_shlib_undefined(self.allow_shlib_undefined);
         }
+    }
+    pub fn set_undefs(&mut self) {
+        self.z.no_undefined = false;
+        self.unresolved = Unresolved::IgnoreInObjectFiles.with_shlib_undefined(self.allow_shlib_undefined);
     }
 
     /// `--(no-)allow-shlib-undefined`, replacing the shared-library half of
