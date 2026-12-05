@@ -2663,6 +2663,7 @@ dependencies = [
  "bald-pool-policy",
  "bald-pool-topology",
  "bald-rayon",
+ "tempfile",
 ]
 
 [[package]]
@@ -4132,6 +4133,7 @@ dependencies = [
  "bald-input-cache-state",
  "bald-input-cache-store",
  "bald-input-parse",
+ "bald-input-relocations",
  "bald-input-storage",
  "bald-input-types",
  "bald-rayon",
@@ -4149,6 +4151,7 @@ dependencies = [
  "bald-elf-abi",
  "bald-elf-types",
  "bald-gc-edges",
+ "bald-input-relocations",
  "bald-input-types",
  "bald-reloc-records",
  "bald-section-class",
@@ -18298,8 +18301,10 @@ version = "1.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-coff-types",
+ "bald-default-cache",
  "bald-pe-comdat",
  "bald-pe-write-types",
+ "bald-teardown-marker",
  "bald-test-support-base",
  "bald-test-support-lld",
  "tempfile",

@@ -261,6 +261,87 @@ Merging shard globals into one table copies ~100 MB. A non-contiguous global
 table would avoid it, but every user of `resolution.globals` indexes it as
 one slice. Each remaining item is worth ~0.3-0.7% on Zed.
 
+## Front-end gap to Wild, re-measured (2026-12-05, late)
+
+The scorecard compares fresh outputs, where Bald trails Wild by ~4% on Zed
+(929 vs 893 ms). Rebuilds usually overwrite the previous binary, and there
+the gap is 19% (835 vs 701 ms). Both linkers reuse the old output's inode,
+but overwriting makes the write cheap and exposes the front end. Per phase,
+overwriting, in ms:
+
+| Work | Wild | Bald |
+|---|---:|---:|
+| Open inputs, read symbols | ~80 | ~95 (expand) |
+| Archive selection, symbol resolution | ~54 | ~170 (extract) |
+| Section resolution | ~57 | ~77 (resolve) |
+| GC and layout | ~163 | ~225 |
+| Write | ~323 | ~240 |
+
+Instructions (user, G) in extract + resolve: Bald 10.9, Wild 4.4 (resolve
+plus sections). Bald's write executes fewer than Wild's, so whole-link
+counts looked equal earlier. Wild also runs every phase on all 32 hardware
+threads (~110 G cycles/s against Bald's ~70). Bald gains nothing past 16:
+at 31 threads expand, resolve and GC take the same time on twice the CPU,
+and extract, layout and write get slower, even with output prefaulting off.
+DRAM fill bandwidth stays at 12-21 GB/s in every phase, so the limit is
+miss latency and shared-core contention, not bandwidth.
+
+Inside extract (Zed, 16 threads), from 100 to 285 ms:
+
+- 110-150: archive table build.
+- 150-170: member resolution.
+- 170-285: member parsing (1.67 CPU-s) and the order-free drain on its own
+  8-thread pool (0.5 CPU-s after `57e2c414af`), sharing 16 cores.
+
+Of 2.24M strong references in loaded members, 133 are on names with several
+providers and 506 depend on shared-library events; the rest are
+order-independent. `57e2c414af` resolves each member's references once and
+takes definers from the table build (-1.1%).
+
+Tried and dropped as noise:
+- Splitting large members in metadata counting and member resolution.
+- Longer section-name prefetch.
+- Conditional `fetch_min` in the drain.
+
+The section-name first touch in `scan_sections` is the hottest parse line
+(~60 ns per name, 1.1 GB of names in Zed's members). Doubling the
+classification passes costs only ~7 ms.
+
+### Fresh-output gap closed to noise (2026-12-05, night)
+
+The scorecard links to a fresh output, where Zed trailed Wild by ~2.4%.
+`ba2158d6e5` leaves GC links' allocated relocation-table proof to the GC
+precompute, which walks those tables anyway (one cold read of 32M
+relocations fewer; zed-debug 1.010x). The harness now has Zed at 924-926 ms
+against Wild's 918-921 ms, inside run-to-run noise. Bevy dylib stays ahead
+(1445 vs 1514 ms), and so do the small links.
+
+Measured and dropped:
+
+| Change | Result |
+|---|---|
+| Skip parse-time section placement hints | +15 ms on Zed |
+| Output prefault workers 2, 6 or 8 instead of 4 | 4 is best |
+| Resolve archive members on demand | +8.5 ms |
+| Prefetch upcoming relocation sites in the layout scan | 0 |
+| Planning pool of 4, 12 or 16 threads instead of 8 | 4 is worse; 12 and 16 are neutral |
+| Doubling the layout `.eh_frame` parse | 0, so sharing GC's parse would not pay |
+| 128 MiB magazine limit | Zed -1%, Chrome release -1.6%, Bevy dylib +2% |
+
+A batch of serial-stretch fixes was measured as one change and dropped:
+skipping `alloc_zeroed`'s memset for fresh magazine carves, zeroing GC's
+target cache in parallel, allocating extracted members' object copies in
+per-worker arenas instead of the shared retained list, and splitting the
+drain's raise loop into symbol ranges. Zed 0.997x, Bevy 1.000x, and small
+links up to 6% slower (shared-dso 0.936x). Wild's own harness median moves
+by ~2% between sessions (898-921 ms), so single changes below 1% cannot be
+told apart there.
+
+The doubled layout relocation scan costs +26 ms, so the scan is worth
+~25-35 ms. It cannot move into GC mark: it needs final global flags,
+output-section facts and `.eh_frame` liveness, and GC mark reads only
+compact edges.
+
 ### Out of scope for now
 
 - Per-symbol summary shrinking (`LazySym` and `GsymMeta`): measured at ~0.5%
