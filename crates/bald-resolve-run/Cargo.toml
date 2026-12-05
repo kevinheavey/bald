@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 bald-dso-selection-policy.workspace = true
+bald-resolve-name-table.workspace = true
 bald-error.workspace = true
 bald-lto-abi.workspace = true
 bald-resolve-bind-undefined.workspace = true

@@ -145,7 +145,7 @@ pub struct MergedResolution<'link> {
     pub name_hash_keys: &'link NameHashKeys,
     pub globals: Vec<Global<'link>>,
     pub file_globals: Vec<&'link mut [GlobalId]>,
-    pub shards: Vec<Shard>,
+    pub shards: bald_resolve_types::NameIndex<'link>,
     pub errors: Vec<bald_args_diagnostics::ResolveError>,
     pub positional_history: Vec<PositionalHistory>,
     pub has_common: bool,

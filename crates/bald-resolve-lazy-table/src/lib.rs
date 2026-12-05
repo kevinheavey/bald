@@ -9,6 +9,7 @@ use bald_resolve_name_table::NameTable;
 use bald_resolve_queries::NameQueries;
 use bald_resolve_scan_order::ScanOrder;
 use bald_resolve_types::{name_confirm, name_hash};
+use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::marker::PhantomData;
 use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
@@ -147,8 +148,12 @@ pub struct LazyTable {
     plain_versions: FxHashMap<usize, Vec<NameOrdinal>>,
     queries: Option<NameQueries>,
     slots: Slots<ProviderMetadata>,
-    /// Every input's global names: an entry's index is its name id.
+    /// Every input's global names.
     names: std::sync::Arc<NameTable>,
+    /// Per name id: its entry index plus one, zero where no archive
+    /// provides it. Entry indexes are dense over provided names, so the
+    /// drain's state and provider reads stay compact.
+    ords: Vec<u32>,
     /// Per index: `MULTI` (several archives provide the name) and `DUP`
     /// (another member of the same archive does too).
     flags: Vec<u8>,
@@ -200,18 +205,37 @@ impl LazyTable {
     pub fn definition_is_unused(&self, meta: &GsymMeta) -> bool {
         self.queries.as_ref().is_some_and(|q| !q.relevant(meta))
     }
+    /// Publish the name table for resolution, with each input's metadata
+    /// address (`LinkStorage::name_table`).
+    pub fn publish_names<'link, T: ExtractionInput<'link>>(
+        &self,
+        storage: &bald_input_storage::LinkStorage,
+        files: &[T],
+    ) {
+        let inputs = files.iter().enumerate().map(|(index, file)| {
+            let metadata = match file.extraction_view() {
+                ExtractionView::Object(object) => object.gsym_meta,
+                ExtractionView::Summary { meta, .. } => meta,
+                ExtractionView::Dso(_) => &[],
+            };
+            (metadata.as_ptr() as usize, metadata.len(), index)
+        });
+        storage.publish_name_table(self.names.clone(), inputs);
+    }
     /// The name table every input's global rows were named in; the table's
     /// entry indexes are its name ids (aliases follow them).
     pub fn names(&self) -> &std::sync::Arc<NameTable> {
         &self.names
     }
+    /// The entry index of a name, if the name table or the aliases know it
+    /// (`Err` carries a known name id without an entry).
     #[inline]
-    fn index_of(&self, hash: u64, confirm: u64, name_len: usize) -> Option<usize> {
+    fn index_of(&self, hash: u64, confirm: u64, name_len: usize) -> Option<Result<usize, u32>> {
         let len = u32::try_from(name_len).ok()?;
         match self.names.find(hash, confirm, len) {
-            Some(id) => Some(id as usize),
+            Some(id) => Some(self.ords[id as usize].checked_sub(1).map(|ord| ord as usize).ok_or(id)),
             None if self.aliases.is_empty() => None,
-            None => self.aliases.get(&(confirm, len)).map(|&id| id as usize),
+            None => self.aliases.get(&(confirm, len)).map(|&ord| Ok(ord as usize)),
         }
     }
     #[inline]
@@ -219,14 +243,14 @@ impl LazyTable {
         if !self.may_contain(hash) {
             return None;
         }
-        let index = self.index_of(hash, confirm, name_len)?;
-        self.slots.has_metadata(index).then(|| EntryRef::at(self, index))
+        let index = self.index_of(hash, confirm, name_len)?.ok()?;
+        Some(EntryRef::at(self, index))
     }
     /// The entry of name id `id` if an archive provides that name.
     #[inline]
     pub fn entry_of_id(&self, id: u32) -> Option<EntryRef<'_>> {
-        let index = id as usize;
-        self.slots.has_metadata(index).then(|| EntryRef::at(self, index))
+        let ord = self.ords[id as usize].checked_sub(1)?;
+        Some(EntryRef::at(self, ord as usize))
     }
     #[inline]
     fn bloom_slot(hash: u64) -> (usize, u64) {
@@ -459,11 +483,14 @@ const VERSIONED: u8 = 1 << 5;
 
 /// One name-table shard's archive providers, indexed by local name id.
 struct ShardProviders {
+    /// Per local name id: its local entry index plus one, or zero.
+    ords: Vec<u32>,
+    /// Per local entry index.
     metadata: Vec<Option<ProviderMetadata>>,
     flags: Vec<u8>,
     /// `foo@@V` definitions, (file, symbol, strong): rare.
     versioned: Vec<(usize, usize, bool)>,
-    /// Names more than one archive provides, by local id: rare too.
+    /// Names more than one archive provides, by local entry index: rare too.
     providers: FxHashMap<u32, Vec<Provider>>,
     later_definers: Option<Vec<(u32, usize)>>,
 }
@@ -488,11 +515,22 @@ fn build_table<'link, T: ExtractionInput<'link>>(
     let lld = order.is_lld();
     let bloom: Vec<AtomicU64> = (0..BLOOM_WORDS).map(|_| AtomicU64::new(0)).collect();
     let later_limit = LATER_DEFINERS / bald_resolve_name_table::SHARDS + 1;
+    // Each input's lazy summary, looked up once rather than per row.
+    let lazy_syms: Vec<Option<&[LazySym<'link>]>> = files
+        .iter()
+        .map(|file| match file.extraction_view() {
+            ExtractionView::Summary { syms, lazy: true, .. } => Some(syms),
+            _ => None,
+        })
+        .collect();
     let tag = |input: usize, row: usize, meta: &GsymMeta| -> u8 {
-        let ExtractionView::Summary { syms, lazy: true, .. } = files[input].extraction_view() else {
+        let Some(syms) = lazy_syms[input] else {
             return 0;
         };
-        let kind = bald_input_types::LazyKind::of(syms, inputs[input], row);
+        let kind = match meta.lazy_kind() {
+            Some(kind) => Some(kind),
+            None => bald_input_types::LazyKind::of(syms, inputs[input], row),
+        };
         if !kind.is_some_and(bald_input_types::LazyKind::is_definition)
             || queries.as_ref().is_some_and(|q| !q.relevant(meta))
         {
@@ -511,6 +549,7 @@ fn build_table<'link, T: ExtractionInput<'link>>(
         PROVIDES | if real { REAL } else { 0 } | if meta.flags & GsymMeta::DEFAULT_VERSION != 0 { VERSIONED } else { 0 }
     };
     let init = |_| ShardProviders {
+        ords: Vec::new(),
         metadata: Vec::new(),
         flags: Vec::new(),
         versioned: Vec::new(),
@@ -519,24 +558,27 @@ fn build_table<'link, T: ExtractionInput<'link>>(
     };
     let visit = |shard: &mut ShardProviders, row: &bald_resolve_name_table::Row| {
         if row.new {
-            shard.metadata.push(None);
-            shard.flags.push(0);
+            shard.ords.push(0);
         }
         if row.tag & PROVIDES == 0 {
             return;
         }
-        let (file_index, local) = (row.input, row.local);
+        let file_index = row.input;
         let real = row.tag & REAL != 0;
         if row.tag & VERSIONED != 0 {
             shard.versioned.push((file_index, row.row, real));
         }
         // SAFETY: extraction checked all compact file indexes.
         let member = unsafe { MemberIndex::from_usize_unchecked(file_index) };
-        let slot = &mut shard.metadata[local as usize];
-        let Some(provider) = slot else {
-            *slot = Some(ProviderMetadata { any_member: member, real_member: real.then_some(member) });
+        let ord = &mut shard.ords[row.local as usize];
+        if *ord == 0 {
+            shard.metadata.push(Some(ProviderMetadata { any_member: member, real_member: real.then_some(member) }));
+            shard.flags.push(0);
+            *ord = shard.metadata.len() as u32;
             return;
-        };
+        }
+        let local = *ord - 1;
+        let Some(provider) = &mut shard.metadata[local as usize] else { unreachable!("entries have providers") };
         if provider.any_member.index() != file_index
             && let Some(list) = &mut shard.later_definers
         {
@@ -563,19 +605,68 @@ fn build_table<'link, T: ExtractionInput<'link>>(
     };
     let (names, shards) = NameTable::build_with(&inputs, tag, init, visit);
     let names = std::sync::Arc::new(names);
-    let mut metadata = Vec::with_capacity(names.len());
-    let mut flags = Vec::with_capacity(names.len());
+    // Concatenate the shards' parts in shard order, each into its own
+    // disjoint ranges, in parallel: the arrays run to millions of entries.
+    let mut entry_bases = Vec::with_capacity(shards.len() + 1);
+    entry_bases.push(0usize);
+    for part in &shards {
+        entry_bases.push(entry_bases.last().unwrap() + part.metadata.len());
+    }
+    let entries = *entry_bases.last().unwrap();
+    // Every element is written below, in parallel: no serial clearing.
+    let mut ords: Vec<u32> = Vec::with_capacity(names.id_bound());
+    let mut metadata: Vec<Option<ProviderMetadata>> = Vec::with_capacity(entries);
+    let mut flags: Vec<u8> = Vec::with_capacity(entries);
+    {
+        let mut jobs = Vec::with_capacity(shards.len());
+        let (mut ords_rest, mut metadata_rest, mut flags_rest) = (
+            &mut ords.spare_capacity_mut()[..names.id_bound()],
+            &mut metadata.spare_capacity_mut()[..entries],
+            &mut flags.spare_capacity_mut()[..entries],
+        );
+        for (shard, part) in shards.iter().enumerate() {
+            let ids = names.shard_ids(shard);
+            let (ord_part, tail) = std::mem::take(&mut ords_rest).split_at_mut((ids.end - ids.start) as usize);
+            ords_rest = tail;
+            let (metadata_part, tail) = std::mem::take(&mut metadata_rest).split_at_mut(part.metadata.len());
+            metadata_rest = tail;
+            let (flags_part, tail) = std::mem::take(&mut flags_rest).split_at_mut(part.flags.len());
+            flags_rest = tail;
+            jobs.push((entry_bases[shard] as u32, part, ord_part, metadata_part, flags_part));
+        }
+        jobs.into_par_iter().for_each(|(base, part, ord_part, metadata_part, flags_part)| {
+            let used = part.ords.len();
+            for (out, &ord) in ord_part[..used].iter_mut().zip(&part.ords) {
+                out.write(if ord == 0 { 0 } else { ord + base });
+            }
+            for out in &mut ord_part[used..] {
+                out.write(0);
+            }
+            for (out, &entry) in metadata_part.iter_mut().zip(&part.metadata) {
+                out.write(entry);
+            }
+            for (out, &flag) in flags_part.iter_mut().zip(&part.flags) {
+                out.write(flag);
+            }
+        });
+    }
+    // SAFETY: the shards' ranges partition each array, and every job wrote
+    // its whole range above.
+    unsafe {
+        ords.set_len(names.id_bound());
+        metadata.set_len(entries);
+        flags.set_len(entries);
+    }
     let mut versioned = Vec::new();
     let mut providers: FxHashMap<usize, Vec<Provider>> = FxHashMap::default();
     let mut later_definers = Some(Vec::new());
     for (shard, part) in shards.into_iter().enumerate() {
-        metadata.extend(part.metadata);
-        flags.extend(part.flags);
+        let base = entry_bases[shard] as u32;
         versioned.extend(part.versioned);
-        providers.extend(part.providers.into_iter().map(|(local, list)| (names.id(shard, local) as usize + 1, list)));
+        providers.extend(part.providers.into_iter().map(|(local, list)| ((base + local) as usize + 1, list)));
         later_definers = match (later_definers, part.later_definers) {
             (Some(mut all), Some(part)) => {
-                all.extend(part.into_iter().map(|(local, member)| (names.id(shard, local) as usize + 1, member)));
+                all.extend(part.into_iter().map(|(local, member)| ((base + local) as usize + 1, member)));
                 Some(all)
             }
             _ => None,
@@ -588,6 +679,7 @@ fn build_table<'link, T: ExtractionInput<'link>>(
         queries,
         slots: Slots::from_metadata(metadata),
         names,
+        ords,
         flags,
         aliases: FxHashMap::default(),
         bloom: bloom.into_iter().map(AtomicU64::into_inner).collect(),
@@ -669,16 +761,20 @@ fn add_default_version_aliases<'link, T: ExtractionInput<'link>>(
             // SAFETY: extraction checked all compact file indexes.
             let member = unsafe { MemberIndex::from_usize_unchecked(file_index) };
             let fresh = ProviderMetadata { any_member: member, real_member: real.then_some(member) };
-            let Some(index) = table.index_of(hash, confirm, alias.len()) else {
-                let index = table.slots.push(fresh);
-                table.flags.push(0);
-                table.aliases.insert((confirm, alias.len() as u32), index as u32);
-                continue;
+            let index = match table.index_of(hash, confirm, alias.len()) {
+                Some(Ok(index)) => index,
+                known => {
+                    let index = table.slots.push(fresh);
+                    table.flags.push(0);
+                    match known {
+                        Some(Err(id)) => table.ords[id as usize] = index as u32 + 1,
+                        _ => {
+                            table.aliases.insert((confirm, alias.len() as u32), index as u32);
+                        }
+                    }
+                    continue;
+                }
             };
-            if !table.slots.has_metadata(index) {
-                table.slots.set_metadata(index, fresh);
-                continue;
-            }
             let order = &table.order;
             let list = providers
                 .entry(index + 1)

@@ -84,7 +84,7 @@ pub struct UndefinedDiagnosticInputs<'a, 'link> {
 }
 /// Concatenate the shard-local tables and rebase every encoded global index.
 fn merge_mid<'link>(mid: ResolveMid<'link>, spare: usize) -> Result<MergedResolution<'link>> {
-    let ResolveMid { name_hash_keys, shard_out, mut file_globals, mut errors } = mid;
+    let ResolveMid { name_hash_keys, shard_out, mut file_globals, mut errors, names, remap } = mid;
     // This may conservatively remain true when a later strong definition overrides every COMMON, which is harmless.
     let has_common = shard_out.iter().any(|out| out.saw_common);
     let mut shard_base = [0u32; NSHARDS];
@@ -135,7 +135,7 @@ fn merge_mid<'link>(mid: ResolveMid<'link>, spare: usize) -> Result<MergedResolu
     let mut positional_history = Vec::new();
     let mut undefined = Vec::new();
     let mut tls_candidates = Vec::new();
-    let shards = merged_shards
+    let extra: Vec<_> = merged_shards
         .into_iter()
         .map(|(map, shard_errors, history, shard_undefined, shard_tls)| {
             errors.extend(shard_errors);
@@ -147,6 +147,28 @@ fn merge_mid<'link>(mid: ResolveMid<'link>, spare: usize) -> Result<MergedResolu
         .collect();
     // SAFETY: shard prefix sums partition [0, acc), each shard moved its full local vector into its assigned range, and all workers have joined.
     let globals = unsafe { globals.assume_init() };
+    // Each name id's shard-local global plus one becomes its global plus one.
+    if let Some(names) = &names {
+        let mut parts = Vec::with_capacity(bald_resolve_name_table::SHARDS);
+        let mut rest = &mut *remap;
+        for shard in 0..bald_resolve_name_table::SHARDS {
+            let ids = names.shard_ids(shard);
+            let (part, tail) = std::mem::take(&mut rest).split_at_mut((ids.end - ids.start) as usize);
+            parts.push((shard_base[shard % NSHARDS], part));
+            rest = tail;
+        }
+        let rebase = |(base, part): (u32, &mut [u32])| {
+            for cell in part.iter_mut().filter(|cell| **cell != 0) {
+                *cell += base;
+            }
+        };
+        if serial {
+            parts.into_iter().for_each(rebase);
+        } else {
+            parts.into_par_iter().for_each(rebase);
+        }
+    }
+    let shards = bald_resolve_types::NameIndex::new(names, remap, extra);
     let rebase_file = |symbols: &mut &'link mut [ShardedGlobalId]| {
         for value in symbols.iter_mut() {
             value.rebase_in_place(&shard_base);

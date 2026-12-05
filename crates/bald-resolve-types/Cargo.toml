@@ -11,6 +11,7 @@ rust-version.workspace = true
 [dependencies]
 bald-global-name.workspace = true
 rayon.workspace = true
+bald-resolve-name-table.workspace = true
 rustc-hash.workspace = true
 hashbrown.workspace = true
 bald-elf-types.workspace = true

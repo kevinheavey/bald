@@ -184,7 +184,7 @@ impl DemandCatalog {
 }
 impl DemandScan {
     /// Configure original wrapped IR references before recording first-read facts.
-    pub fn with_renames(cache: &mut Option<Self>, keys: &NameHashKeys, renames: &bald_resolve_types::WrapRenames<'_>) {
+    pub fn with_renames(cache: &mut Option<Self>, keys: &NameHashKeys, renames: &bald_wrap_rename::WrapRenames<'_>) {
         if renames.is_empty() {
             return;
         }
@@ -466,7 +466,7 @@ impl DemandScan {
         name_hash_keys: &NameHashKeys,
         files: &[T],
         lazy: &LazyTable,
-        renames: &bald_resolve_types::WrapRenames<'_>,
+        renames: &bald_wrap_rename::WrapRenames<'_>,
         plugin_libraries: bool,
         values: &[bald_resolve_extract_types::expressions::Provide],
     ) -> Option<Self> {

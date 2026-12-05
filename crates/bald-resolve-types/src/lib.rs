@@ -43,6 +43,97 @@ const _: [(); 16] = [(); std::mem::size_of::<ShardEntry>()];
 
 pub type Shard = hashbrown::HashTable<ShardEntry, bald_input_storage::ArenaAlloc>;
 
+/// The link's by-name index of globals. Names in extraction's name table
+/// map through a dense per-id array; any other name (linker-defined,
+/// renamed, from an object extraction never saw) lives in route-sharded
+/// side tables. A name is always on the same side, so each has one entry.
+pub struct NameIndex<'link> {
+    names: Option<std::sync::Arc<bald_resolve_name_table::NameTable>>,
+    /// Per name id: its global plus one, zero for none.
+    ids: &'link mut [u32],
+    extra: Vec<Shard>,
+}
+
+impl Default for NameIndex<'_> {
+    fn default() -> Self {
+        Self { names: None, ids: &mut [], extra: Vec::new() }
+    }
+}
+
+impl FromIterator<Shard> for NameIndex<'_> {
+    fn from_iter<I: IntoIterator<Item = Shard>>(shards: I) -> Self {
+        Self { names: None, ids: &mut [], extra: shards.into_iter().collect() }
+    }
+}
+
+impl<'link> NameIndex<'link> {
+    /// `ids[id]` is name `id`'s global plus one; `extra` indexes the rest.
+    pub fn new(
+        names: Option<std::sync::Arc<bald_resolve_name_table::NameTable>>,
+        ids: &'link mut [u32],
+        extra: Vec<Shard>,
+    ) -> Self {
+        debug_assert!(names.as_ref().is_none_or(|names| names.id_bound() == ids.len()));
+        Self { names, ids, extra }
+    }
+
+    #[inline]
+    fn id(&self, h: u64, c: u64, len: usize) -> Option<usize> {
+        let names = self.names.as_ref()?;
+        names.find(h, c, u32::try_from(len).ok()?).map(|id| id as usize)
+    }
+
+    /// The global named by route `h`, keyed identity `c` and length `len`.
+    #[inline]
+    pub fn find(&self, h: u64, c: u64, len: usize) -> Option<GlobalId> {
+        match self.id(h, c, len) {
+            Some(id) => self.ids[id].checked_sub(1).map(GlobalId::from_u32),
+            None => self
+                .extra
+                .get(shard_of_hash(h))?
+                .find(c, |entry| entry.matches(c, len))
+                .map(|entry| GlobalId::from_u32(entry.global_index())),
+        }
+    }
+
+    /// Forget this name if it names `global`.
+    pub fn remove(&mut self, h: u64, c: u64, len: usize, global: GlobalId) {
+        let index = global.index() as u32;
+        match self.id(h, c, len) {
+            Some(id) => {
+                if self.ids[id] == index + 1 {
+                    self.ids[id] = 0;
+                }
+            }
+            None => {
+                if let Some(shard) = self.extra.get_mut(shard_of_hash(h))
+                    && let Ok(entry) = shard.find_entry(c, |entry| entry.global_index() == index)
+                {
+                    entry.remove();
+                }
+            }
+        }
+    }
+
+    /// Name `global` this way unless the name already has a global.
+    pub fn insert(&mut self, h: u64, c: u64, len: usize, global: GlobalId) {
+        match self.id(h, c, len) {
+            Some(id) => {
+                if self.ids[id] == 0 {
+                    self.ids[id] = global.index() as u32 + 1;
+                }
+            }
+            None => {
+                let shard = &mut self.extra[shard_of_hash(h)];
+                if shard.find(c, |entry| entry.matches(c, len)).is_none() {
+                    let entry = ShardEntry::new(c, len as u32, global.index() as u32);
+                    shard.insert_unique(c, entry, |entry| entry.table_hash());
+                }
+            }
+        }
+    }
+}
+
 #[inline]
 pub fn name_confirm(keys: &NameHashKeys, name: &[u8]) -> u64 {
     bald_input_name::name_confirm(keys, name)
@@ -512,10 +603,8 @@ pub struct Resolution<'link> {
     pub globals: Vec<Global<'link>>,
     /// For each file, maps (symbol index - first_global) to a global index.
     pub file_globals: Vec<&'link mut [GlobalId]>,
-    /// Interning table, sharded by deterministic name route: each shard maps
-    /// a name to its index in `globals`. Sharding is what lets resolution run
-    /// in parallel; `lookup` recomputes the shard from the name.
-    pub shards: Vec<Shard>,
+    /// Every global by name (see `NameIndex`).
+    pub shards: NameIndex<'link>,
     /// Indices of `__start_`/`__stop_` encapsulation globals that resolved
     /// to LinkerDefined, recorded at assignment so gc-sections reads a
     /// short list for roots and collected-marker diagnostics.
@@ -630,9 +719,7 @@ impl<'link> Resolution<'link> {
     /// already computed under `name_hash_keys` (as parse-time `GsymMeta` is).
     #[inline]
     pub fn lookup_hashed(&self, h: u64, c: u64, len: usize) -> Option<GlobalId> {
-        self.shards[shard_of_hash(h)]
-            .find(c, |entry| entry.matches(c, len))
-            .map(|entry| GlobalId::from_u32(entry.global_index()))
+        self.shards.find(h, c, len)
     }
 
     /// How the script assignment that defines `global` is typed and placed.
@@ -707,41 +794,31 @@ pub enum ScriptSection {
     RelativeTo(GlobalId),
 }
 
-pub fn lookup_gidx(shards: &[Shard], keys: &NameHashKeys, name: &[u8]) -> Option<GlobalId> {
-    let h = name_hash(name);
-    let c = name_confirm(keys, name);
-    shards[shard_of_hash(h)]
-        .find(c, |entry| entry.matches(c, name.len()))
-        .map(|entry| GlobalId::from_u32(entry.global_index()))
+pub fn lookup_gidx(shards: &NameIndex<'_>, keys: &NameHashKeys, name: &[u8]) -> Option<GlobalId> {
+    shards.find(name_hash(name), name_confirm(keys, name), name.len())
 }
 
-/// Intern a linker-injected name (--defsym, -u, alias) into the sharded table, appending a placeholder undefined global if it is new. Used only for the handful of command-line-driven names, after the parallel phase.
+/// Intern a linker-injected name (--defsym, -u, alias), appending a placeholder undefined global if it is new. Used only for the handful of command-line-driven names, after the parallel phase.
 pub fn intern_extra<'link>(
-    shards: &mut [Shard],
+    shards: &mut NameIndex<'_>,
     globals: &mut Vec<Global<'link>>,
     keys: &NameHashKeys,
     name: &'link [u8],
 ) -> GlobalId {
     let h = name_hash(name);
     let c = name_confirm(keys, name);
-    let shard = &mut shards[shard_of_hash(h)];
-    if let Some(entry) = shard.find(c, |entry| entry.matches(c, name.len())) {
-        return GlobalId::from_u32(entry.global_index());
+    if let Some(global) = shards.find(h, c, name.len()) {
+        return global;
     }
-    let g = globals.len() as u32;
+    let g = GlobalId::from_usize_unchecked(globals.len());
     globals.push(Global::undefined(name));
-    shard.insert_unique(c, ShardEntry::new(c, name.len() as u32, g), |entry| entry.table_hash());
-    GlobalId::from_u32(g)
+    shards.insert(h, c, name.len(), g);
+    g
 }
 
 /// Make `name`, which no global has, another spelling of `target`: `lookup` then answers it with `target`. For `foo@@V`, which defines `foo` for a shared library's reference that no object shares.
-pub fn intern_alias(shards: &mut [Shard], keys: &NameHashKeys, name: &[u8], target: GlobalId) {
-    let c = name_confirm(keys, name);
-    let shard = &mut shards[shard_of_hash(name_hash(name))];
-    if shard.find(c, |entry| entry.matches(c, name.len())).is_none() {
-        let entry = ShardEntry::new(c, name.len() as u32, target.index() as u32);
-        shard.insert_unique(c, entry, |entry| entry.table_hash());
-    }
+pub fn intern_alias(shards: &mut NameIndex<'_>, keys: &NameHashKeys, name: &[u8], target: GlobalId) {
+    shards.insert(name_hash(name), name_confirm(keys, name), name.len(), target);
 }
 
 /// `__start_SECNAME` / `__stop_SECNAME` encapsulation symbols: if SECNAME is a valid C identifier, the linker defines them as the bounds of the output
@@ -801,84 +878,6 @@ pub fn is_other_iplt_bound(name: &[u8], rela: bool) -> bool {
 /// executable defines its own and exports it, as both linkers do.
 pub const STANDARD_LINKER_SYMBOLS: [&[u8]; 8] =
     [b"__bss_start", b"end", b"_end", b"etext", b"_etext", b"__etext", b"edata", b"_edata"];
-
-/// Exact wrap mappings with a conservative name-length rejection filter.
-pub struct WrapRenames<'link> {
-    names: FxHashMap<&'link [u8], &'link [u8]>,
-    lengths: u64,
-    max_len: usize,
-}
-
-impl<'link> WrapRenames<'link> {
-    pub fn new(names: FxHashMap<&'link [u8], &'link [u8]>) -> Self {
-        let (lengths, max_len) = names
-            .keys()
-            .fold((0u64, 0usize), |(bits, max), name| (bits | (1 << (name.len() % 64)), max.max(name.len())));
-        Self { names, lengths, max_len }
-    }
-    pub fn iter(&self) -> impl Iterator<Item = (&&'link [u8], &&'link [u8])> {
-        self.names.iter()
-    }
-
-    #[inline]
-    pub fn get(&self, name: &[u8]) -> Option<&&'link [u8]> {
-        if name.len() > self.max_len || self.lengths & (1 << (name.len() % 64)) == 0 {
-            return None;
-        }
-        self.lookup(name)
-    }
-
-    /// Out of line, so the length filter above inlines into hot name loops
-    /// and the hash lookup does not.
-    #[inline(never)]
-    fn lookup(&self, name: &[u8]) -> Option<&&'link [u8]> {
-        self.names.get(name)
-    }
-
-    pub fn remove(&mut self, name: &[u8]) {
-        // Stale length bits only admit extra exact lookups.
-        self.names.remove(name);
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.names.is_empty()
-    }
-}
-
-/// ld.lld's --wrap also sends a file's references through its own defined
-/// `foo` to `__wrap_foo` (GNU ld renames only undefined references, as
-/// phase 1 did), while `__real_foo` still names `foo`. Only a wrapper that
-/// something defines takes them over.
-pub fn redirect_wrapped_definitions(
-    files: &[bald_input_types::FileRef<'_>],
-    resolution: &mut Resolution<'_>,
-    wrap: &[String],
-) {
-    use rayon::prelude::{IntoParallelRefMutIterator, ParallelIterator};
-    let renames: FxHashMap<GlobalId, GlobalId> = (wrap.iter())
-        .filter_map(|name| {
-            let real = resolution.lookup_idx(name.as_bytes())?;
-            let wrapper = resolution.lookup_idx(format!("__wrap_{name}").as_bytes())?;
-            (real != wrapper).then_some((real, wrapper))
-        })
-        .collect();
-    if renames.is_empty() {
-        return;
-    }
-    let mut slots: Vec<_> = (files.iter())
-        .zip(resolution.file_globals.iter_mut())
-        .map(|(file, slots)| (&file.symbols[file.first_global.min(file.symbols.len())..], &mut **slots))
-        .collect();
-    slots.par_iter_mut().for_each(|(symbols, slots)| {
-        for (symbol, slot) in symbols.iter().zip(slots.iter_mut()) {
-            if !symbol.is_undef()
-                && let Some(&wrapper) = renames.get(slot)
-            {
-                *slot = wrapper;
-            }
-        }
-    });
-}
 
 /// One global-symbol occurrence from phase 1: symbol index, final (post
 /// --wrap) name length, and keyed identity. Its deterministic route is already

@@ -54,6 +54,39 @@ impl LinkStorage {
     pub fn section_hinter(&self) -> Option<&(bool, bald_input_policy::SectionHinter)> {
         self.parse.section_hints.get()
     }
+    /// Forget a published name table: extraction is starting over.
+    pub fn clear_name_table(&self) {
+        let mut handle = self.parse.name_table.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        handle.table = None;
+        handle.inputs.clear();
+    }
+    /// Publish extraction's name table for resolution: `inputs` holds each
+    /// input's (global metadata address, row count, index in the table).
+    pub fn publish_name_table(
+        &self,
+        table: std::sync::Arc<dyn std::any::Any + Send + Sync>,
+        inputs: impl Iterator<Item = (usize, usize, usize)>,
+    ) {
+        let mut handle = self.parse.name_table.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        handle.table = Some(table);
+        handle.inputs =
+            inputs.filter(|&(_, rows, _)| rows != 0).map(|(address, rows, input)| (address, (input, rows))).collect();
+    }
+    /// The published name table and, for each `(metadata address, row
+    /// count)`, the input index whose rows match it.
+    pub fn name_table(
+        &self,
+        metadata: impl Iterator<Item = (usize, usize)>,
+    ) -> Option<(std::sync::Arc<dyn std::any::Any + Send + Sync>, Vec<Option<usize>>)> {
+        let handle = self.parse.name_table.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let table = handle.table.clone()?;
+        let inputs = metadata
+            .map(|(address, rows)| {
+                handle.inputs.get(&address).filter(|&&(_, count)| count == rows).map(|&(input, _)| input)
+            })
+            .collect();
+        Some((table, inputs))
+    }
     pub fn gc_names_enabled(&self) -> bool {
         self.parse.gc_names.load(Ordering::Relaxed)
     }

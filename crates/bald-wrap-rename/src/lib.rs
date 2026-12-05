@@ -1,4 +1,3 @@
-use bald_resolve_types::WrapRenames;
 use rustc_hash::FxHashMap;
 
 /// Build the undefined-reference renames implied by --wrap. Both archive
@@ -28,4 +27,47 @@ pub fn build_wrap_rename_mode<'link>(
         }
     }
     WrapRenames::new(rename)
+}
+
+/// Exact wrap mappings with a conservative name-length rejection filter.
+pub struct WrapRenames<'link> {
+    names: FxHashMap<&'link [u8], &'link [u8]>,
+    lengths: u64,
+    max_len: usize,
+}
+
+impl<'link> WrapRenames<'link> {
+    pub fn new(names: FxHashMap<&'link [u8], &'link [u8]>) -> Self {
+        let (lengths, max_len) = names
+            .keys()
+            .fold((0u64, 0usize), |(bits, max), name| (bits | (1 << (name.len() % 64)), max.max(name.len())));
+        Self { names, lengths, max_len }
+    }
+    pub fn iter(&self) -> impl Iterator<Item = (&&'link [u8], &&'link [u8])> {
+        self.names.iter()
+    }
+
+    #[inline]
+    pub fn get(&self, name: &[u8]) -> Option<&&'link [u8]> {
+        if name.len() > self.max_len || self.lengths & (1 << (name.len() % 64)) == 0 {
+            return None;
+        }
+        self.lookup(name)
+    }
+
+    /// Out of line, so the length filter above inlines into hot name loops
+    /// and the hash lookup does not.
+    #[inline(never)]
+    fn lookup(&self, name: &[u8]) -> Option<&&'link [u8]> {
+        self.names.get(name)
+    }
+
+    pub fn remove(&mut self, name: &[u8]) {
+        // Stale length bits only admit extra exact lookups.
+        self.names.remove(name);
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.names.is_empty()
+    }
 }

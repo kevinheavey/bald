@@ -24,7 +24,7 @@ fn length_rejections_preserve_exact_wraps_and_removals() {
             expected.entry(real).or_insert(original);
         }
         queries.extend([b"not_wrapped".to_vec(), vec![0xff; 64]]);
-        let check = |actual: &bald_resolve_types::WrapRenames<'_>, expected: &HashMap<Vec<u8>, Vec<u8>>| {
+        let check = |actual: &bald_wrap_rename::WrapRenames<'_>, expected: &HashMap<Vec<u8>, Vec<u8>>| {
             assert_eq!(actual.is_empty(), expected.is_empty());
             for query in &queries {
                 assert_eq!(

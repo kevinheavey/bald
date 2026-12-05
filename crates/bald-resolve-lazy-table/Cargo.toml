@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-input-storage.workspace = true
 bald-resolve-lazy-providers.workspace = true
 bald-resolve-name-table.workspace = true
 bald-resolve-queries.workspace = true

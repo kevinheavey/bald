@@ -48,6 +48,9 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
     globs: Option<(&[String], usize)>,
 ) -> Result<Selection> {
     let provisional = values.is_some();
+    if !provisional {
+        storage.clear_name_table();
+    }
     let values = values.unwrap_or_else(|| roots.expressions.map_or(&[], |plan| plan.provides.as_slice()));
     let expanded = expressions::prepare(files, roots.undefined, roots.expressions, |plan| {
         let mut reading = roots;
@@ -115,6 +118,9 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
         }),
         ld_lld,
     );
+    if !provisional {
+        lazy.publish_names(storage, files);
+    }
     let initial = globs.map_or(undefined, |(_, start)| &undefined[..start]);
     let wrapped_roots = expressions::wrapped_roots(ld_lld, files, initial, wrap);
     let undefined = if wrapped_roots.is_empty() { initial } else { &wrapped_roots };
