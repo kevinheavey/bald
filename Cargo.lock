@@ -248,6 +248,7 @@ version = "1.0.0"
 name = "bald-arena-stock"
 version = "1.0.0"
 dependencies = [
+ "bald-execution",
  "bald-memory-advice",
  "libc",
 ]
@@ -9097,6 +9098,7 @@ dependencies = [
  "bald-env",
  "bald-error",
  "bald-error-core",
+ "bald-execution",
  "bald-fast-relink-commit",
  "bald-fast-relink-plan",
  "bald-fast-relink-probe",
@@ -16867,6 +16869,7 @@ name = "bald-resolve-extract-drain"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "bald-execution",
  "bald-input-name",
  "bald-input-types",
  "bald-parallel-write",
@@ -17033,6 +17036,7 @@ dependencies = [
  "anyhow",
  "bald-env",
  "bald-error",
+ "bald-execution",
  "bald-input-types",
  "bald-rayon",
  "bald-resolve-extract-chosen",

@@ -281,3 +281,25 @@ fn worker_gate_leases_bound_concurrency() {
     assert_eq!(peak(&pool), 1);
     drop(pool);
 }
+
+#[test]
+fn worker_gate_leases_to_outside_threads() {
+    use std::time::Duration;
+    let demanded = Arc::new(AtomicUsize::new(0));
+    let counter = demanded.clone();
+    let gate = crate::WorkerGate::new(move || {
+        counter.fetch_add(1, Ordering::Relaxed);
+    });
+    // No token: the wait times out, and it asked for one.
+    assert!(!gate.lease_for(Duration::from_millis(1)));
+    assert_eq!(demanded.load(Ordering::Relaxed), 1);
+    gate.add_tokens(1);
+    assert!(gate.lease_for(Duration::ZERO));
+    assert!(!gate.lease_for(Duration::ZERO));
+    // A leased token is not idle; a released one is.
+    assert_eq!(gate.take_idle(Duration::ZERO), Err(None));
+    gate.release_lease();
+    assert_eq!(gate.take_idle(Duration::ZERO), Ok(1));
+    assert_eq!(gate.open(), 0);
+    assert!(gate.lease_for(Duration::ZERO));
+}

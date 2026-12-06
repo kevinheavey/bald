@@ -152,6 +152,39 @@ impl WorkerGate {
         leased
     }
 
+    /// For threads outside a pool (such as output preparation helpers):
+    /// lease a token, waiting at most `timeout`. The wait counts as demand.
+    pub fn lease_for(&self, timeout: Duration) -> bool {
+        if self.try_lease() {
+            return true;
+        }
+        let deadline = Instant::now() + timeout;
+        self.lock().waiting += 1;
+        (self.demand)();
+        let mut state = self.lock();
+        let leased = loop {
+            if state.open {
+                break true;
+            }
+            if state.free() > 0 {
+                state.leased += 1;
+                state.note_free();
+                break true;
+            }
+            let Some(left) = deadline.checked_duration_since(Instant::now()).filter(|left| !left.is_zero()) else {
+                break false;
+            };
+            state = self.changed.wait_timeout(state, left).unwrap_or_else(|p| p.into_inner()).0;
+        };
+        state.waiting -= 1;
+        leased
+    }
+
+    /// Return a lease taken with [`Self::lease_for`].
+    pub fn release_lease(&self) {
+        self.release();
+    }
+
     /// Wake waiters to re-check `stop`.
     pub(super) fn notify(&self) {
         drop(self.lock());

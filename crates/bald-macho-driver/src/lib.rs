@@ -816,7 +816,7 @@ fn link_inner(
         .and_then(|_| {
             let cores = std::thread::available_parallelism().map_or(1, usize::from);
             (cores > rayon::current_num_threads())
-                .then(|| rayon::ThreadPoolBuilder::new().num_threads(cores).build().ok())
+                .then(|| bald_execution::build(rayon::ThreadPoolBuilder::new().num_threads(cores)).ok())
                 .flatten()
         });
     let map_libraries = map_file.map(|_| {

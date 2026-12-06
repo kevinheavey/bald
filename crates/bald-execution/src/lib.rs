@@ -14,10 +14,54 @@ pub mod threads;
 /// Width admission for an enclosing build's job slots: workers of pools
 /// built after [`set_worker_gate`] lease the gate's tokens to take work.
 static GATE: std::sync::OnceLock<Arc<rayon::WorkerGate>> = std::sync::OnceLock::new();
+/// Workers the enclosing build could run for this link now.
+static CAPACITY: std::sync::OnceLock<Box<dyn Fn() -> usize + Send + Sync>> = std::sync::OnceLock::new();
 
 /// Gate every later pool's workers. Call once, before the link's pools.
-pub fn set_worker_gate(gate: Arc<rayon::WorkerGate>) {
+/// `capacity` sizes helper threads like an explicit worker count.
+pub fn set_worker_gate(gate: Arc<rayon::WorkerGate>, capacity: impl Fn() -> usize + Send + Sync + 'static) {
     let _ = GATE.set(gate);
+    let _ = CAPACITY.set(Box::new(capacity));
+}
+
+/// A background helper's share of an enclosing build's job slots. Helper 0
+/// always runs; another runs only while it holds a lease, so helpers use
+/// slots the link's workers leave idle and widen as the build frees more.
+pub struct HelperSlot {
+    index: usize,
+    leased: bool,
+}
+
+impl HelperSlot {
+    pub fn new(index: usize) -> Self {
+        Self { index, leased: false }
+    }
+
+    /// Whether this helper may work now. Waits briefly for a slot.
+    pub fn acquire(&mut self) -> bool {
+        match GATE.get() {
+            Some(gate) if self.index > 0 && !self.leased => {
+                self.leased = gate.lease_for(std::time::Duration::from_millis(1));
+                self.leased
+            }
+            _ => true,
+        }
+    }
+
+    /// Give the slot back before waiting on something else.
+    pub fn release(&mut self) {
+        if std::mem::take(&mut self.leased)
+            && let Some(gate) = GATE.get()
+        {
+            gate.release_lease();
+        }
+    }
+}
+
+impl Drop for HelperSlot {
+    fn drop(&mut self) {
+        self.release();
+    }
 }
 
 fn gated(builder: rayon::ThreadPoolBuilder) -> rayon::ThreadPoolBuilder {
@@ -97,10 +141,14 @@ pub fn set_explicit_workers(workers: Option<usize>) {
 /// count bounds the whole link's CPU use, so helpers get a quarter of it, and
 /// none below four workers. At `--threads=4` more helpers only contended for
 /// the same page-cache lock: 16 output-preparation helpers used 7.7-11.2 CPUs
-/// and linked rustc, Clang and Firefox no faster than one did.
+/// and linked rustc, Clang and Firefox no faster than one did. Inside a
+/// build's jobserver, the build's capacity sizes them the same way (at
+/// least one), and each also takes a [`HelperSlot`].
 pub fn helpers(requested: usize) -> usize {
     match EXPLICIT_WORKERS.load(Ordering::Relaxed) {
-        0 => requested,
+        // At least one: output preparation must not stall a large link
+        // that started while the build was busy; slots admit the rest.
+        0 => CAPACITY.get().map_or(requested, |capacity| requested.min((capacity() / 4).max(1))),
         workers => requested.min(workers / 4),
     }
 }
