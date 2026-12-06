@@ -15,7 +15,7 @@ use bald_layout_bin_names::{DebugOutput, SectionDisposition};
 
 /// Output names a hint can carry. Each placed hinted section's input name
 /// maps here under `orphan_output_name`; non-allocated ones keep their own.
-pub const NAMES: &[&[u8]] = &[
+const SPELLINGS: &[&[u8]] = &[
     b".text",
     b".rodata",
     b".data",
@@ -50,6 +50,63 @@ pub const NAMES: &[&[u8]] = &[
     b".debug_cu_index",
     b".debug_tu_index",
 ];
+
+// Preserve the parse-time index in the canonical slice itself. Each name starts
+// one row after the previous name, regardless of the binary's load address.
+const ROW_BYTES: usize = {
+    let mut width = 1usize;
+    let mut i = 0;
+    while i < SPELLINGS.len() {
+        if SPELLINGS[i].len() > width {
+            width = SPELLINGS[i].len();
+        }
+        i += 1;
+    }
+    width.next_power_of_two()
+};
+static ROWS: [[u8; ROW_BYTES]; SPELLINGS.len()] = {
+    let mut rows = [[0; ROW_BYTES]; SPELLINGS.len()];
+    let mut i = 0;
+    while i < rows.len() {
+        rows[i].split_at_mut(SPELLINGS[i].len()).0.copy_from_slice(SPELLINGS[i]);
+        i += 1;
+    }
+    rows
+};
+
+pub const NAMES: &[&[u8]] = &{
+    let mut names: [&[u8]; SPELLINGS.len()] = [&[]; SPELLINGS.len()];
+    let mut i = 0;
+    while i < names.len() {
+        names[i] = ROWS[i].split_at(SPELLINGS[i].len()).0;
+        i += 1;
+    }
+    names
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HintedName(usize);
+
+impl HintedName {
+    /// Recover a slot only for the complete slice produced by the parser.
+    #[inline]
+    pub fn from_output(output: &[u8]) -> Option<Self> {
+        let offset = output.as_ptr().addr().wrapping_sub(ROWS.as_ptr().addr());
+        let index = offset / ROW_BYTES;
+        let canonical = *NAMES.get(index)?;
+        std::ptr::eq(canonical, output).then_some(Self(index))
+    }
+
+    #[inline]
+    pub fn index(self) -> usize {
+        self.0
+    }
+
+    #[inline]
+    pub fn bytes(self) -> &'static [u8] {
+        NAMES[self.0]
+    }
+}
 
 const ALLOC: u32 = 1 << 31;
 const TLS: u32 = 1 << 30;
