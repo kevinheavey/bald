@@ -110,9 +110,7 @@ impl JobSlots {
         if !automatic || !is_short(sizes) {
             return;
         }
-        if let bald_cache_placement::Placement::Confined(cores) =
-            bald_cache_placement::confine_to_local_cache(usize::MAX)
-        {
+        if let Some(cores) = bald_cache_placement::confine_to_local_cache() {
             bald_execution::cap_workers(cores);
         }
     }

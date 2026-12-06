@@ -31,30 +31,17 @@ pub fn unconfine() -> bool {
     }
 }
 
-/// What [`confine_to_local_cache`] did.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Placement {
-    /// Narrowed to this many cores of the local domain.
-    Confined(usize),
-    /// Placement applies here, but fewer than half a domain's CPUs are idle:
-    /// a saturated machine. The link should run one unpinned worker.
-    Busy,
-    /// Not applicable (one domain, a small pinned range, unknown topology).
-    Unchanged,
-}
-
 /// Narrow this thread's affinity (later threads inherit it) to the first SMT
-/// sibling of each core in the current CPU's last-level cache domain, when
-/// at least half a domain's worth of the allowed CPUs is idle (`idle`).
-pub fn confine_to_local_cache(idle: usize) -> Placement {
+/// sibling of each core in the current CPU's last-level cache domain.
+/// Returns that core count, or None when nothing changed.
+pub fn confine_to_local_cache() -> Option<usize> {
     #[cfg(target_os = "linux")]
     {
-        linux::confine(idle)
+        linux::confine()
     }
     #[cfg(not(target_os = "linux"))]
     {
-        let _ = idle;
-        Placement::Unchanged
+        None
     }
 }
 
@@ -62,11 +49,7 @@ pub fn confine_to_local_cache(idle: usize) -> Placement {
 mod linux {
     use std::collections::BTreeSet;
 
-    pub(super) fn confine(idle: usize) -> super::Placement {
-        confined(idle).unwrap_or(super::Placement::Unchanged)
-    }
-
-    fn confined(idle: usize) -> Option<super::Placement> {
+    pub(super) fn confine() -> Option<usize> {
         let allowed = current()?;
         // SAFETY: sched_getcpu takes no arguments.
         let cpu = usize::try_from(unsafe { libc::sched_getcpu() }).ok()?;
@@ -81,11 +64,6 @@ mod linux {
         let whole = domain.len() / per_core;
         if allowed.len() / per_core < 2 * whole {
             return None;
-        }
-        // A saturated machine: a link started where the scheduler found room
-        // only if some domain has room. Otherwise it should not be pinned.
-        if idle * 2 < whole {
-            return Some(super::Placement::Busy);
         }
         let mut local = BTreeSet::new();
         for &cpu in domain.intersection(&allowed) {
@@ -121,7 +99,7 @@ mod linux {
         // SAFETY: mask is a valid cpu_set_t of the size passed.
         let set = unsafe { libc::sched_setaffinity(0, std::mem::size_of::<libc::cpu_set_t>(), &mask) };
         CONFINED.store(if set == 0 { cores } else { 0 }, std::sync::atomic::Ordering::Relaxed);
-        (set == 0).then_some(super::Placement::Confined(cores))
+        (set == 0).then_some(cores)
     }
 
     static BEFORE: std::sync::OnceLock<libc::cpu_set_t> = std::sync::OnceLock::new();
