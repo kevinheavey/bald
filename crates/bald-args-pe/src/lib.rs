@@ -95,6 +95,9 @@ pub struct PeArgs {
     pub dll_search_prefix: Option<String>,
     /// `/NOENTRY`: a DLL with no entry point (resources only, or no CRT).
     pub no_entry: bool,
+    /// An `/ENTRY` followed `/NOENTRY`. link.exe takes the later option;
+    /// lld-link always takes `/NOENTRY`.
+    pub entry_after_no_entry: bool,
     /// `/DEMANGLE[:NO]`: demangle names in the map (the default).
     pub demangle: bool,
     pub profile: bool,
@@ -186,6 +189,8 @@ pub struct PeArgs {
     /// program is named `lld-link` or `link`, or the command line uses a
     /// recognised `/option`. Selects lld-link's defaults (see `pe_defaults`).
     pub lld_link: bool,
+    /// Native Microsoft-style input selection (explicit lld-link keeps its own policy).
+    pub native_msvc: bool,
     /// `/TSAWARE[:NO]`; `None` is lld-link's default (on for EXEs).
     pub terminal_server_aware: Option<bool>,
     /// `/HIGHENTROPYVA[:NO]` (on by default for 64-bit images).
@@ -242,6 +247,10 @@ pub struct PeArgs {
 }
 
 impl PeArgs {
+    pub fn msvc_weak_defaults(&self) -> bool {
+        self.native_msvc && !self.force_multiple && self.allow_duplicate_weak.is_none()
+    }
+
     #[inline]
     pub fn ignore_warning(&mut self, code: &str) {
         self.warning_flags |= match code {
@@ -379,6 +388,7 @@ impl Default for PeArgs {
             ignore_env: false,
             dll_search_prefix: None,
             no_entry: false,
+            entry_after_no_entry: false,
             demangle: true,
             profile: false,
             subsystem: None,
@@ -414,6 +424,7 @@ impl Default for PeArgs {
             large_address_aware: None,
             no_default_libraries: false,
             lld_link: false,
+            native_msvc: false,
             terminal_server_aware: None,
             high_entropy_va: true,
             allow_bind: true,

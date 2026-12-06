@@ -709,7 +709,7 @@ fn finish_parse<'arg>(
     if state.common.lld && state.optimization.emit_relocs && state.common.strip_all && !state.common.relocatable {
         bail!("--strip-all and --emit-relocs may not be used together");
     }
-    state.elf_link.keep_shared_unresolved(&state.common);
+    let left_shared_mode = state.common.shared_seen && !state.common.shared;
     bald_args_incremental::finish(&mut state, incremental);
     let FinalizedPaths { auxiliary_files: aux_files, separate_debug_file, time_trace } =
         finalize_state(diagnostics, &mut state)?;
@@ -768,8 +768,8 @@ fn finish_parse<'arg>(
     let allow_multiple_def = elf_link.z.multiple_definitions.allowed();
     let aux_hash = common.aux_hash;
     let elf_lld = common.lld && !macho.ld64_syntax && macho.output_option.is_none();
-    let output_kind =
-        OutputKind::resolve_for_driver(common.shared, elf_layout.pie, common.relocatable, elf_lld).map_err(anyhow::Error::msg)?;
+    let output_kind = OutputKind::resolve_for_driver(common.shared, elf_layout.pie, common.relocatable, elf_lld)
+        .map_err(anyhow::Error::msg)?;
     let common =
         build_common_args(inputs, lib_dirs, common, aux_files, time_trace, no_section_headers, allow_multiple_def);
     let (gcc_plugin, llvm_options) = (elf_link.plugin.is_some(), &common.llvm_options);
@@ -781,7 +781,7 @@ fn finish_parse<'arg>(
     pe.call_graph_order_file = optimization.call_graph_order_file;
     let elf = build_elf_args(
         ElfBuildStates { layout: elf_layout, link: elf_link, dynamic: elf_dynamic, diagnostics, script, optimization },
-        output_kind,
+        (output_kind, left_shared_mode),
         separate_debug_file,
         aux_hash,
         (standard_library_dirs, no_standard_libraries),

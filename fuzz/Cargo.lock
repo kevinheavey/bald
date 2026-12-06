@@ -180,8 +180,10 @@ dependencies = [
 name = "bald-args-build-elf"
 version = "1.0.0"
 dependencies = [
+ "anyhow",
  "bald-args-elf",
  "bald-args-state",
+ "bald-args-unresolved",
 ]
 
 [[package]]
@@ -197,7 +199,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-common"
-version = "1.0.0"
+version = "1.1.0"
 
 [[package]]
 name = "bald-args-defsym-lex"
@@ -262,7 +264,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-elf-formats"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
 ]
@@ -660,6 +662,7 @@ dependencies = [
  "bald-args-macho",
  "bald-args-pe",
  "bald-args-targets",
+ "bald-args-unresolved",
  "bald-balanced-order-types",
  "bald-call-graph-types",
  "bald-elf-types",
@@ -686,6 +689,13 @@ dependencies = [
  "bald-args-elf",
  "bald-args-macho",
  "bald-args-pe",
+]
+
+[[package]]
+name = "bald-args-unresolved"
+version = "1.0.0"
+dependencies = [
+ "bald-args-elf",
 ]
 
 [[package]]
@@ -870,7 +880,7 @@ dependencies = [
 
 [[package]]
 name = "bald-codeview-types"
-version = "2.0.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -934,7 +944,7 @@ dependencies = [
 
 [[package]]
 name = "bald-coff-types"
-version = "1.0.0"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -1044,7 +1054,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-driver-options"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bald-args-spelling",
 ]
@@ -3129,6 +3139,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-output-lease"
+version = "1.0.0"
+dependencies = [
+ "libc",
+ "linux-raw-sys",
+]
+
+[[package]]
 name = "bald-output-patch-write"
 version = "1.0.0"
 dependencies = [
@@ -3149,10 +3167,12 @@ dependencies = [
  "bald-input-cache-state",
  "bald-input-load",
  "bald-input-name",
+ "bald-output-lease",
  "bald-output-spare",
  "bald-retained-build-id",
  "libc",
  "memmap2",
+ "tempfile",
 ]
 
 [[package]]
@@ -3174,6 +3194,7 @@ dependencies = [
 name = "bald-output-spare"
 version = "1.0.0"
 dependencies = [
+ "bald-input-cache-io",
  "libc",
 ]
 
@@ -3216,7 +3237,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-incremental-state"
-version = "1.0.1"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-cache-codec",
@@ -3328,7 +3349,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-type-parallel"
-version = "1.0.1"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -5595,7 +5616,6 @@ dependencies = [
  "bald-error",
  "bald-input-archive",
  "bald-input-storage",
- "bald-pool",
  "bald-rayon",
  "bald-wasm-binary",
  "bald-wasm-definition-cache",
@@ -5604,7 +5624,6 @@ dependencies = [
  "bald-wasm-names",
  "bald-wasm-object",
  "bald-wasm-options",
- "bald-wasm-parse",
  "bald-wasm-resolution",
  "bald-wasm-values",
  "bald-wasm-variants",

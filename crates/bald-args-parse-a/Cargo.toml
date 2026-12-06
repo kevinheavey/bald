@@ -26,3 +26,6 @@ bald-args-values.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+bald-args-unresolved.workspace = true

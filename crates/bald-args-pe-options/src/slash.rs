@@ -10,6 +10,7 @@ use std::path::PathBuf;
 #[derive(Default)]
 pub struct Flags {
     program_is_lld_link: bool,
+    program_is_ms_link: bool,
     native_subsystem: bool,
     explicit_os_version: bool,
     explicit_ref: bool,
@@ -23,45 +24,45 @@ impl Flags {
     pub fn for_program(program: Option<&std::ffi::OsStr>) -> Self {
         let program_is_lld_link =
             bald_args_spelling::program::flavor(program) == Some(bald_args_spelling::program::Flavor::Coff);
-        Self { program_is_lld_link, ..Self::default() }
+        let program_is_ms_link =
+            bald_args_spelling::program::name(program).is_some_and(|name| name.eq_ignore_ascii_case("link"));
+        Self { program_is_lld_link, program_is_ms_link, ..Self::default() }
     }
     /// Note the GNU spellings that also decide lld-link's late defaults.
     pub fn gnu_option(&mut self, arg: &str) {
         // Bald's own process and LTO controls say nothing about the driver.
-        let name = arg.split('=').next().unwrap_or(arg).trim_start_matches('-');
-        self.gnu |= !matches!(
-            name,
-            "fork"
-                | "no-fork"
-                | "stats"
-                | "perf"
-                | "threads"
-                | "no-threads"
-                | "cache"
-                | "quick-exit"
-                | "no-quick-exit"
-                | "detach"
-                | "no-detach"
-                | "incremental"
-                | "no-incremental"
-                | "repro"
-                | "reproduce"
-                | "chroot"
-                | "dependency-file"
-                | "time-trace"
-                | "time-trace-file"
-                | "time-trace-granularity"
-                | "lto-library"
-                | "lto-adapter"
-                | "mmap-output-file"
-                | "no-mmap-output-file"
-        );
-        self.explicit_os_version |= matches!(
-            arg.split('=').next(),
-            Some(
-                "--major-os-version" | "--minor-os-version" | "--major-subsystem-version" | "--minor-subsystem-version"
-            )
-        );
+        // Once a GNU option has been seen, later options cannot undo that choice.
+        self.gnu = self.gnu
+            || !matches!(
+                arg.split('=').next().unwrap_or(arg).trim_start_matches('-'),
+                "fork"
+                    | "no-fork"
+                    | "stats"
+                    | "perf"
+                    | "threads"
+                    | "no-threads"
+                    | "cache"
+                    | "quick-exit"
+                    | "no-quick-exit"
+                    | "detach"
+                    | "no-detach"
+                    | "incremental"
+                    | "no-incremental"
+                    | "repro"
+                    | "reproduce"
+                    | "chroot"
+                    | "dependency-file"
+                    | "time-trace"
+                    | "time-trace-file"
+                    | "time-trace-granularity"
+                    | "lto-library"
+                    | "lto-adapter"
+                    | "mmap-output-file"
+                    | "no-mmap-output-file"
+            );
+        if let Some(version) = arg.strip_prefix("--major-").or_else(|| arg.strip_prefix("--minor-")) {
+            self.explicit_os_version |= matches!(version.split('=').next(), Some("os-version" | "subsystem-version"));
+        }
         self.explicit_ref |= matches!(arg, "--gc-sections" | "--no-gc-sections");
         self.explicit_icf |= arg.starts_with("--icf");
     }
@@ -170,6 +171,9 @@ pub fn check_input(arg: &str) -> Result<()> {
 /// the GNU defaults.
 pub fn finish(state: &mut ParseState<'_>, flags: Flags) -> Result<()> {
     state.pe.lld_link = flags.program_is_lld_link || (state.pe.lld_link && !flags.gnu);
+    state.pe.native_msvc =
+        state.pe.lld_link && (!flags.program_is_lld_link || flags.program_is_ms_link) && !state.pe.lld_mingw;
+    state.pe.no_entry &= !(state.pe.native_msvc && state.pe.entry_after_no_entry);
     if state.pe.lld_link {
         bald_args_pe_defaults::apply(state);
         if !state.pe.manifest_explicit && !state.pe.manifest_dependencies.is_empty() {

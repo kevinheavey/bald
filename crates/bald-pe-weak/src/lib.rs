@@ -54,6 +54,7 @@ pub struct Selection<'a> {
     anti: FxHashMap<&'a [u8], (Alias<'a>, usize, usize)>,
     nonzero: Option<FxHashSet<&'a [u8]>>,
     last: bool,
+    msvc: bool,
     gnu_ld: bool,
     auto_imports_loaded: bool,
     imports: std::cell::OnceCell<FxHashSet<Vec<u8>>>,
@@ -65,17 +66,24 @@ impl<'a> Selection<'a> {
         self.last = last;
         self
     }
+    /// LINK keeps the first library-search default. Only SEARCH_ALIAS can
+    /// supersede an existing anti-dependency.
+    pub fn for_link(gnu_ld: bool, prefer_nonzero: bool, msvc: bool) -> Self {
+        Self { last: !gnu_ld && !prefer_nonzero && !msvc, gnu_ld, msvc, ..Self::default() }
+    }
     /// GNU direct-DLL exports replace optional aliases after the input scan.
     pub fn gnu_ld(mut self, gnu: bool) -> Self {
         self.gnu_ld = gnu;
         self
     }
     /// Anti-dependencies can resolve directly, but cannot be traversed
-    /// from another weak alias unless a real definition supplants them.
-    pub fn stop_anti_chains(&mut self, resolved: impl Fn(&[u8]) -> bool) {
+    /// from another weak alias, or an `/ALTERNATENAME` (whose pair is
+    /// dropped), unless a real definition supplants them.
+    pub fn stop_anti_chains(&mut self, alternates: &mut Vec<(&[u8], &[u8])>, resolved: impl Fn(&[u8]) -> bool) {
         if self.anti.is_empty() {
             return;
         }
+        alternates.retain(|&(_, to)| !self.anti.contains_key(to) || resolved(to));
         for (&name, target) in &mut self.names {
             if self.anti.contains_key(*target) && !resolved(target) {
                 *target = name;
@@ -190,7 +198,9 @@ impl<'a> Selection<'a> {
                 }
             }
             std::collections::hash_map::Entry::Occupied(mut entry) => {
-                if alias.search == IMAGE_WEAK_EXTERN_ANTI_DEPENDENCY {
+                if alias.search == IMAGE_WEAK_EXTERN_ANTI_DEPENDENCY
+                    || self.msvc && alias.search != bald_coff_types::IMAGE_WEAK_EXTERN_SEARCH_ALIAS
+                {
                     return;
                 }
                 let replacement = if !self.anti.is_empty() { self.anti.remove(alias.name) } else { None };

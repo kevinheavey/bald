@@ -1,6 +1,4 @@
-use super::{
-    CommonState, Input, InputKind, InputState, MachoArgs, PathBuf, Result, bail, check_input_format,
-};
+use super::{CommonState, Input, InputKind, InputState, MachoArgs, PathBuf, Result, bail, check_input_format};
 use bald_args_state::{ParseAction, PrintRequest};
 pub(super) struct State<'state, 'arg> {
     pub input: &'state mut InputState<'arg>,

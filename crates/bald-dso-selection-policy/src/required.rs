@@ -103,6 +103,9 @@ pub fn check(
     mut dynamic_provider: impl FnMut(&[u8]) -> bool,
     diagnostics: &Diagnostics,
 ) -> Result<(), String> {
+    if names.is_empty() {
+        return Ok(());
+    }
     let keep = diagnostics.recovering_errors();
     let mut errors = String::new();
     let accepted = visit_missing(

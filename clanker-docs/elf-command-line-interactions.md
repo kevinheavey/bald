@@ -205,12 +205,12 @@ Run `python3 scripts/verify-elf-unresolved-options.py` on x86-64 Linux
 with the repository Rust toolchain, Kani 0.68.0, GNU `as`, `ld.bfd` and
 `ld.lld` on PATH. Use `--linker PATH` to run only the complete links.
 
-The Kani base case checks the production default. The induction step takes
-all encodings of a valid prior policy and applies one more option using the
-methods called by the real parser. A separate two-field specification checks
-that both settings have the expected meaning. This proves the policy update
-for any finite ordering or repetition of the eight effects in the table.
-GNU and LLD parsing both call those methods.
+Kani checks the production default, then chooses an arbitrary typed object
+policy, shared-library preference and next option. Each transition must
+preserve the other source's preference or update both as the table specifies.
+It also checks the effective `-z defs` bit and the mode passed to symbol binding.
+Every combination can be checked directly. The base case and symbolic step
+cover any finite ordering or repetition of these options.
 
 The complete-link checker reaches every pair of prior settings (default,
 report or ignore on each axis). From each pair it exercises 13 command-line
@@ -232,13 +232,11 @@ The same missing symbol in an input shared library is permitted. Bald formerly
 rejected both. The policy-setter proof passed on that implementation because
 the discrepancy arose when the parser finalized the settings.
 
-A third Kani harness checks the production finalizer against the rule above
-for every prior policy encoding admitted by the induction, every possible
-shared-mode history flag and each final executable, PIE or shared output. It
-checks the resulting object policy and calls the production predicate for
-reporting a shared library's missing symbol. Kani fails the latter assertion
-on the original implementation. The harness assumes the parser's mode-history
-flags describe the command line.
+Kani checks finalization after leaving shared mode for both executable and
+PIE output. A second finalization proof checks both production diagnostic
+predicates for all four output kinds, including relocatable links, which
+defer these references. A cover exercises the case with an explicit object
+reporting policy and an inherited shared-library policy.
 
 The complete-link check exercises that boundary. It reaches all 45 combinations
 of output-mode history and unresolved-symbol policy, then tries each of the

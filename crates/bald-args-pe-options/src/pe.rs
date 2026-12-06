@@ -66,6 +66,7 @@ pub fn handle(
         "entry" => {
             state.common.entry = required()?.into();
             state.common.entry_explicit = true;
+            state.pe.entry_after_no_entry = state.pe.no_entry;
         }
         "dll" => {
             no_value()?;
@@ -131,7 +132,8 @@ pub fn handle(
         "include" | "alternatename" | "defaultlib" | "section" | "merge" | "failifmismatch" => {
             state.pe.directives.push(format!("/{}:{}", key.to_ascii_lowercase(), required()?));
         }
-        "nodefaultlib" | "disallowlib" => {
+        // link.exe also takes /NOD for /NODEFAULTLIB.
+        "nodefaultlib" | "nod" | "disallowlib" => {
             if let Some(name) = value {
                 if !name.is_empty() {
                     state.pe.directives.push(format!("/nodefaultlib:{name}"));
@@ -216,6 +218,7 @@ pub fn handle(
         "noentry" => {
             no_value()?;
             state.pe.no_entry = true;
+            state.pe.entry_after_no_entry = false;
         }
         "demangle" => {
             state.pe.demangle = match value.map(str::to_ascii_lowercase).as_deref() {

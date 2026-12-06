@@ -37,6 +37,9 @@ pub struct OneHop<'r> {
     /// holds as lazy symbols.
     pub imports: &'r [ShortImport],
 }
+/// Prefer a nonzero weak, MinGW driver, leading underscore, GNU ld,
+/// MSVC weak defaults and strict MSVC absolutes.
+type Flags = (bool, bool, bool, bool, bool, bool);
 /// `one_hop`: apply `/ALTERNATENAME` as lld-link does (see
 /// [`one_hop_alternate_names`]) rather than following every chain.
 /// `stdcall`: select the driver's common alignment and MinGW list policy.
@@ -47,7 +50,7 @@ pub fn plan<'a>(
     imports: &[ShortImport],
     one_hop: Option<OneHop<'_>>,
     stdcall: bald_pe_write_types::StdcallExports,
-    (prefer_nonzero_weak, mingw_driver, leading_underscore, gnu_ld): (bool, bool, bool, bool),
+    (prefer_nonzero_weak, mingw_driver, leading_underscore, gnu_ld, msvc_weak, strict_msvc_absolutes): Flags,
 ) -> Result<SymbolPlan<'a>> {
     let bald_pe_symbol_declarations::Definitions {
         mut defined,
@@ -55,6 +58,7 @@ pub fn plan<'a>(
         dtor: references_dtor_list,
         absolutes: absolute_names,
         header_refs,
+        kinds,
     } = bald_pe_symbol_declarations::collect(
         objects,
         &sections.placements,
@@ -86,8 +90,10 @@ pub fn plan<'a>(
         }
     }
     let mut directive_aliases = bald_coff::alternate_names(objects)?;
-    let mut choices = bald_pe_weak::Selection::default().last_wins(!gnu_ld && !prefer_nonzero_weak).gnu_ld(gnu_ld);
-    choices.add_objects::<true>(objects, prefer_nonzero_weak, Some(imports))?;
+    let mut choices = bald_pe_weak::Selection::for_link(gnu_ld, prefer_nonzero_weak, msvc_weak);
+    if kinds.weak {
+        choices.add_objects::<true>(objects, prefer_nonzero_weak, Some(imports))?;
+    }
     // GNU/MinGW runtime lists need sentinels even when empty; i386 uses decorated 4-byte lists.
     let i386 = objects.iter().any(|object| object.header.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386);
     let (ctor, dtor): (&'static [u8], &'static [u8]) =
@@ -117,17 +123,22 @@ pub fn plan<'a>(
         && (linker_lists || !stdcall.msvc || !(defined.contains_key(dtor) || absolute_names.contains(dtor))))
     .then(|| synthesize_runtime_list(sections, &mut defined, b".dtors", dtor, width))
     .flatten();
-    let (common_place, common_out, common_spans) = allocate_commons(
-        objects,
-        sections,
-        &mut defined,
-        script.and_then(bald_script_sections::Sections::common_place),
-        if stdcall.msvc { 32 } else { 16 },
-        !gnu_ld,
-    )?;
+    let (common_place, common_out, common_spans) = if kinds.common {
+        allocate_commons(
+            objects,
+            sections,
+            &mut defined,
+            script.and_then(bald_script_sections::Sections::common_place),
+            if stdcall.msvc { 32 } else { 16 },
+            !gnu_ld,
+            strict_msvc_absolutes,
+        )?
+    } else {
+        Default::default()
+    };
     if !gnu_ld {
         let imported = std::cell::OnceCell::new();
-        choices.stop_anti_chains(|name| {
+        choices.stop_anti_chains(&mut directive_aliases, |name| {
             defined.contains_key(name)
                 || absolute_names.contains(name)
                 || name == b"__ImageBase"
@@ -406,6 +417,7 @@ fn allocate_commons<'a>(
     common_place: Option<bald_script_sections::Place<'a>>,
     max_align: u64,
     keep_history: bool,
+    strict_msvc_absolutes: bool,
 ) -> Result<CommonLayout<'a>> {
     if matches!(common_place, Some(bald_script_sections::Place::Discard)) {
         return Ok((FxHashMap::default(), None, Vec::new()));
@@ -414,7 +426,11 @@ fn allocate_commons<'a>(
         Some(bald_script_sections::Place::Into { name, .. }) => name,
         _ => b".bss",
     };
-    let mut commons = collect_commons(objects, defined, &sections.placements, max_align, keep_history);
+    let mut commons = if keep_history {
+        bald_pe_common_chunks::collect(objects, &sections.placements, max_align, strict_msvc_absolutes)?
+    } else {
+        bald_pe_common_chunks::gnu(objects, |name| defined.contains_key(name), max_align)
+    };
     if commons.is_empty() {
         return Ok((FxHashMap::default(), None, Vec::new()));
     }
@@ -497,47 +513,6 @@ fn output_section<'a>(
     index
 }
 
-/// Each common's size and natural alignment, the latter capped at
-/// `max_align`.
-fn collect_commons<'a>(
-    objects: &'a [CoffObject<'a>],
-    defined: &NameMap<'a, ()>,
-    placements: &[Vec<bald_pe_write_plan::Placement>],
-    max_align: u64,
-    keep_history: bool,
-) -> Vec<(&'a [u8], u64, u64, bool)> {
-    // LLD's history of COMMON chunks; it finds the COMMON names in parallel.
-    if keep_history {
-        return bald_pe_common_chunks::collect(objects, placements, max_align);
-    }
-    let mut commons: Vec<(&[u8], u64, u64, bool)> = Vec::new();
-    let mut indices: FxHashMap<&[u8], usize> = FxHashMap::default();
-    for object in objects {
-        for symbol in &object.symbols {
-            let Some(size) = symbol.common_size() else {
-                continue;
-            };
-            let name = object.symbol_name(symbol);
-            if defined.contains_key(name) {
-                continue;
-            }
-            let size = size as u64;
-            let align = size.next_power_of_two().clamp(1, max_align);
-            match indices.get(name) {
-                Some(&index) => {
-                    commons[index].1 = commons[index].1.max(size);
-                    commons[index].2 = commons[index].2.max(align);
-                }
-                None => {
-                    indices.insert(name, commons.len());
-                    commons.push((name, size, align, true));
-                }
-            }
-        }
-    }
-    commons
-}
-
 /// The same exact directive policy is used by scoped incremental proofs.
 pub fn common_alignment(value: &[u8]) -> Option<(&[u8], u64)> {
     value.iter().rposition(|&byte| byte == b',').and_then(|comma| {
@@ -585,11 +560,12 @@ pub fn check_duplicate_weak(
     symbols: &SymbolPlan<'_>,
     placements: &[Vec<bald_pe_write_plan::Placement>],
     warn: bool,
+    msvc_weak: bool,
 ) -> Result<Vec<bald_pe_warning::Warning>> {
     if symbols.weak_aliases.is_empty() {
         return Ok(Vec::new());
     }
-    let duplicates = bald_pe_weak::duplicates::definitions(objects, |oi, si| !placements[oi][si].dropped);
+    let duplicates = bald_pe_weak::duplicates::definitions(objects, msvc_weak, |oi, si| !placements[oi][si].dropped);
     if let Some(first) = duplicates.first().filter(|_| !warn) {
         anyhow::bail!("{first}");
     }

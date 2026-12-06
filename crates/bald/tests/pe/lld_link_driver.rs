@@ -247,3 +247,113 @@ fn librarian_mode_is_refused_clearly() {
     );
     assert!(error.contains("librarian mode) is not supported"), "{error}");
 }
+
+/// `/INFERASANLIBS` (as `cl /fsanitize=address` objects ask) adds the
+/// AddressSanitizer runtime for the CRT in use: its import library, and all of
+/// that CRT's thunk library, whose registration nothing references.
+#[test]
+fn infer_asan_libs_adds_the_runtime_for_the_crt() {
+    if !tools() {
+        return;
+    }
+    let t = P::new();
+    let library = |name: &str, src: &str| {
+        let object = t.cc(&format!("{name}.c"), src);
+        t.llvm_lib(&format!("{name}.lib"), &[&object])
+    };
+    // Each CRT names a library that defines the allocator the static thunk
+    // replaces, as libcmt names libucrt: the thunk must load before it.
+    library("ucrt", "int crt_free(void){ return 1; }\n");
+    for crt in ["msvcrt", "libcmt"] {
+        library(crt, &format!("#pragma comment(lib, \"ucrt\")\nint {crt}_marker = 1;\n"));
+    }
+    library("clang_rt.asan_dynamic-x86_64", "int asan_runtime(void){ return 3; }\n");
+    for (thunk, free) in [("dynamic", ""), ("static", "int crt_free(void){ return 2; }\n")] {
+        let src = format!("__attribute__((section(\".{thunk}\"), used)) static int registered = 7;\n{free}");
+        library(&format!("clang_rt.asan_{thunk}_runtime_thunk-x86_64"), &src);
+    }
+    let main = |crt: &str| {
+        let src = format!(
+            "#pragma comment(lib, \"{crt}\")\n#pragma comment(linker, \"/InferAsanLibs\")\n\
+             extern int {crt}_marker;\nint asan_runtime(void);\nint crt_free(void);\n\
+             int entry(void){{ return asan_runtime() + {crt}_marker + crt_free(); }}\n"
+        );
+        t.cc(&format!("main-{crt}.c"), &src)
+    };
+    let link = |object: &Path, extra: &[&str]| {
+        let mut command = bald_as_lld_link(t.dir.path());
+        command.args(["/entry:entry", "/subsystem:console"]).arg(format!("/libpath:{}", t.dir.path().display()));
+        command.args(extra).arg(format!("/out:{}", t.path("asan.exe").display())).arg(object);
+        command
+    };
+    for (crt, thunk, other) in [("msvcrt", ".dynamic", ".static"), ("libcmt", ".static", ".dynamic")] {
+        run(&mut link(&main(crt), &[]));
+        let image = t.path("asan.exe");
+        assert!(pe_has_section(&image, thunk.as_bytes()) && !pe_has_section(&image, other.as_bytes()), "{crt}");
+        // The command line can turn the inference off.
+        let error = run_err(&mut link(&main(crt), &["/inferasanlibs:no"]));
+        assert!(error.contains("asan_runtime"), "{error}");
+    }
+}
+
+/// link.exe forms lld-link leaves out, for Bald under its own name: `/NOD`
+/// for `/NODEFAULTLIB`, an extensionless `/DEFAULTLIB` naming an explicitly
+/// supplied library, and a `.idata$2` section that holds no import descriptors.
+#[test]
+fn link_exe_spellings_and_non_descriptor_idata() {
+    if !tools() {
+        return;
+    }
+    let t = P::new();
+    let main = t.assemble(
+        "main.obj",
+        TRIPLE,
+        ".text\n.globl entry\nentry: call provided\nret\n.section .idata$2,\"dr\"\n.long 1\n\
+         .section .drectve,\"yn\"\n.ascii \" /defaultlib:missing\"\n",
+    );
+    std::fs::create_dir(t.path("sdk libs")).unwrap();
+    let provider = t.assemble("provider.obj", TRIPLE, ".text\n.globl provided\nprovided: ret\n");
+    let library = t.llvm_lib("sdk libs/provider.lib", &[&provider]);
+    let link = |extra: &[&str]| {
+        let mut command = std::process::Command::new(bald_test_support_base::bald_executable());
+        command.args(["--no-fork", "/entry:entry", "/subsystem:console"]).args(extra);
+        command.arg(format!("/out:{}", t.path("a.exe").display())).arg(&main).arg(&library);
+        command
+    };
+    // Without /NOD, the directive's missing library stops the link.
+    assert!(run_err(&mut link(&[])).contains("missing"));
+    run(&mut link(&["/nod", "/defaultlib:provider"]));
+    run(&mut link(&["/NOD:missing.lib", "/defaultlib:PROVIDER"]));
+}
+
+/// link.exe takes the later of `/ENTRY` and `/NOENTRY`; lld-link always
+/// takes `/NOENTRY`.
+#[test]
+fn the_later_of_entry_and_noentry_wins_under_bald_s_own_name() {
+    if !tools() {
+        return;
+    }
+    let t = P::new();
+    let object = t.assemble("dll.obj", TRIPLE, ".text\nret\n.globl custom\ncustom: ret\n");
+    let image = t.path("a.dll");
+    let entry = |native: bool, options: &[&str]| {
+        let mut command = if native {
+            let mut command = std::process::Command::new(bald_test_support_base::bald_executable());
+            command.arg("--no-fork");
+            command
+        } else {
+            bald_as_lld_link(t.dir.path())
+        };
+        run(command
+            .args(["/dll", "/nodefaultlib"])
+            .args(options)
+            .arg(format!("/out:{}", image.display()))
+            .arg(&object));
+        let headers = readobj(&["--file-headers"], &image);
+        headers.lines().find(|line| line.contains("AddressOfEntryPoint")).unwrap().ends_with(" 0x0")
+    };
+    assert!(!entry(true, &["/noentry", "/entry:custom"]));
+    for (native, options) in [(true, ["/entry:custom", "/noentry"]), (false, ["/noentry", "/entry:custom"])] {
+        assert!(entry(native, &options), "{options:?}");
+    }
+}

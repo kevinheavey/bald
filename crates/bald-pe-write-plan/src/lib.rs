@@ -284,6 +284,9 @@ pub struct PeOptions {
     pub section_starts: Vec<(String, u64)>,
     /// lld-link's duplicate weak definitions (see `PrepareOptions`).
     pub duplicate_weak: Option<bool>,
+    pub msvc_weak: bool,
+    /// Diagnose native LINK conflicts between absolute and section or earlier common definitions.
+    pub strict_msvc_absolutes: bool,
     /// GNU `-x`: that table without the inputs' local symbols.
     pub discard_local_symbols: bool,
     /// GNU `--retain-symbols-file`: the only names that table lists.
@@ -435,6 +438,8 @@ impl Default for PeOptions {
             section_layout: Vec::new(),
             section_starts: Vec::new(),
             duplicate_weak: None,
+            msvc_weak: false,
+            strict_msvc_absolutes: false,
             discard_local_symbols: false,
             retain_symbols: None,
             writable_text: false,

@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use bald_args::parse_with_diagnostics_and_program;
 use bald_args_diagnostics::Diagnostics;
-use bald_args_elf::{BuildId, OutputKind, Unresolved};
+use bald_args_elf::{BuildId, OutputKind, UndefAction, Unresolved};
 use bald_args_types::Args;
 
 fn parse_as<'arg>(program: &str, argv: &'arg [&'arg str]) -> anyhow::Result<Args<'arg>> {
@@ -46,6 +46,21 @@ fn lld_muldefs_survives_disabling_the_long_option() {
     assert!(lld(&["-z", "muldefs", "--no-allow-multiple-definition", "a.o"]).common.allow_multiple_def);
     assert!(lld(&["--no-allow-multiple-definition", "-zmuldefs", "a.o"]).common.allow_multiple_def);
     assert!(!lld(&["--allow-multiple-definition", "--no-allow-multiple-definition", "a.o"]).common.allow_multiple_def);
+}
+
+#[test]
+fn lld_copyreloc_can_reenable_copy_relocations() {
+    assert!(lld(&["-z", "nocopyreloc", "a.o"]).elf.linking.z_flags.no_copy_reloc);
+    assert!(!lld(&["-z", "nocopyreloc", "-z", "copyreloc", "a.o"]).elf.linking.z_flags.no_copy_reloc);
+}
+
+#[test]
+fn forced_output_keeps_the_drivers_unresolved_severity() {
+    let args = gnu(&["--warn-unresolved-symbols", "--noinhibit-exec", "a.o"]);
+    assert!(args.elf.linking.noinhibit_exec);
+    assert_eq!(args.elf.linking.undef_action, UndefAction::Warn);
+    let args = lld(&["--noinhibit-exec", "--error-unresolved-symbols", "a.o"]);
+    assert_eq!(args.elf.linking.undef_action.diagnostic(true), UndefAction::Warn);
 }
 
 #[test]

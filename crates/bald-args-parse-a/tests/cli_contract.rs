@@ -7,6 +7,7 @@ use bald_args_diagnostics::{Diagnostics, warnings_block_output};
 use bald_args_elf::{OutputKind, UndefAction, Unresolved};
 use bald_args_parse_a::unresolved_action;
 use bald_args_state::{InputScope, ParseState};
+use bald_args_unresolved::Preference;
 use std::mem::ManuallyDrop;
 
 #[derive(Clone, Copy, PartialEq, Debug, kani::Arbitrary)]
@@ -144,22 +145,20 @@ impl Contract {
     }
 }
 
+fn request(preference: Preference) -> Option<bool> {
+    match preference {
+        Preference::Inherit => None,
+        Preference::Ignore => Some(false),
+        Preference::Report => Some(true),
+    }
+}
+
 // Relation between the independent prefix and Bald's representation. Distinguish
 // an explicit setting from the default even when they currently agree.
 fn global_state_matches(s: &ParseState<'_>, d: &Diagnostics, m: Contract) -> bool {
     let link = &s.elf_link;
-    let (object, valid) = match link.unresolved {
-        Unresolved::Default => (link.z.no_undefined.then_some(true), true),
-        Unresolved::IgnoreAll | Unresolved::IgnoreInObjectFiles => (Some(false), !link.z.no_undefined),
-        Unresolved::ReportAll | Unresolved::IgnoreInSharedLibs => (Some(true), true),
-    };
-    let consistent =
-        link.unresolved == Unresolved::Default || link.unresolved.ignores_shared_libs() == link.allow_shlib_undefined;
-    valid
-        && consistent
-        && object == m.objects
-        && (link.report_shlib_undefined, link.allow_shlib_undefined)
-            == (m.libraries == Some(true), m.libraries == Some(false))
+    request(link.z.unresolved.objects()) == m.objects
+        && request(link.z.unresolved.libraries()) == m.libraries
         && (s.common.shared, s.elf_layout.pie, s.common.relocatable, s.common.shared_seen)
             == (m.shared, m.pie, m.partial, m.shared_seen)
         && !s.elf_layout.static_mode
@@ -196,7 +195,7 @@ fn cli_contract_defaults() {
     assert!(represents(s, &Diagnostics::default(), model));
 }
 
-fn seed_globals(s: &mut ParseState<'_>, d: &Diagnostics, m: Contract, lld: bool) {
+fn seed_globals(s: &mut ParseState<'_>, d: &Diagnostics, m: &mut Contract, lld: bool) {
     kani::assume(m.operands.len <= LIMIT && m.saved.len <= LIMIT);
     s.common.lld = lld;
     kani::assume(m.valid_modes(lld));
@@ -204,16 +203,9 @@ fn seed_globals(s: &mut ParseState<'_>, d: &Diagnostics, m: Contract, lld: bool)
         (m.shared, m.pie, m.partial, m.shared_seen);
     s.input.link_static = m.search_archive;
     let link = &mut s.elf_link;
-    link.unresolved = match kani::any::<u8>() {
-        0 => Unresolved::IgnoreAll,
-        1 => Unresolved::ReportAll,
-        2 => Unresolved::IgnoreInObjectFiles,
-        3 => Unresolved::IgnoreInSharedLibs,
-        _ => Unresolved::Default,
-    };
-    link.z.no_undefined = kani::any();
-    link.report_shlib_undefined = m.libraries == Some(true);
-    link.allow_shlib_undefined = m.libraries == Some(false);
+    link.z.unresolved = kani::any();
+    m.objects = request(link.z.unresolved.objects());
+    m.libraries = request(link.z.unresolved.libraries());
     (s.common.fatal_warnings, s.common.no_warnings, link.noinhibit_exec) = (m.fatal, m.quiet, m.keep);
     if m.quiet {
         d.silence();
@@ -228,7 +220,7 @@ fn seed_globals(s: &mut ParseState<'_>, d: &Diagnostics, m: Contract, lld: bool)
     } else {
         UndefAction::Fail
     };
-    kani::assume(global_state_matches(s, d, m));
+    assert!(global_state_matches(s, d, *m));
 }
 
 // The vectors start with enough room for the modeled command. Building all
@@ -265,13 +257,13 @@ fn apply(s: &mut ParseState<'_>, diag: &Diagnostics, token: Token) -> bool {
             };
             return support::dispatch(s, flag) == Ok(true);
         }
-        ReportAll => s.elf_link.set_unresolved(Unresolved::ReportAll),
-        IgnoreAll => s.elf_link.set_unresolved(Unresolved::IgnoreAll),
-        IgnoreObjects => s.elf_link.set_unresolved(Unresolved::IgnoreInObjectFiles),
-        IgnoreLibraries => s.elf_link.set_unresolved(Unresolved::IgnoreInSharedLibs),
-        Defs => s.elf_link.set_no_undefined(),
-        Undefs => s.elf_link.set_undefs(),
-        AllowLibrary | DisallowLibrary => s.elf_link.set_allow_shlib_undefined(token == AllowLibrary),
+        ReportAll => s.elf_link.z.unresolved.set_mode(Unresolved::ReportAll),
+        IgnoreAll => s.elf_link.z.unresolved.set_mode(Unresolved::IgnoreAll),
+        IgnoreObjects => s.elf_link.z.unresolved.set_mode(Unresolved::IgnoreInObjectFiles),
+        IgnoreLibraries => s.elf_link.z.unresolved.set_mode(Unresolved::IgnoreInSharedLibs),
+        Defs => s.elf_link.z.unresolved.set_defs(),
+        Undefs => s.elf_link.z.unresolved.set_undefs(),
+        AllowLibrary | DisallowLibrary => s.elf_link.z.unresolved.set_allow_shlib_undefined(token == AllowLibrary),
         Warn | Error | Keep | Fatal | Nonfatal | Quiet => {
             let flag = match token {
                 Warn => "--warn-unresolved-symbols",
@@ -298,7 +290,7 @@ fn cli_contract_transition() {
     let diag = Diagnostics::default();
     let lld = kani::any();
     let mut model: Contract = kani::any();
-    seed_globals(s, &diag, model, lld);
+    seed_globals(s, &diag, &mut model, lld);
     seed_positions(s, model);
     let token: Token = kani::any();
     kani::assume(token != Token::Push || model.saved.len < LIMIT);
@@ -328,8 +320,8 @@ fn cli_contract_outcome() {
     let s = &mut *storage;
     let diag = Diagnostics::default();
     let lld = kani::any();
-    let m: Contract = kani::any();
-    seed_globals(s, &diag, m, lld);
+    let mut m: Contract = kani::any();
+    seed_globals(s, &diag, &mut m, lld);
 
     let expected_kind = match (m.partial, m.shared, m.pie) {
         (true, false, false) => Some(OutputKind::Relocatable),
@@ -353,7 +345,7 @@ fn cli_contract_outcome() {
         }
     }));
     finish_library_search(&mut inputs[..1 + m.operands.len], s.common.relocatable);
-    s.elf_link.keep_shared_unresolved(&s.common);
+    let policy = s.elf_link.z.unresolved.resolve(s.common.shared_seen && !s.common.shared);
     let link = &s.elf_link;
     let mut reports = 0u64;
     let mut expected_report = false;
@@ -368,9 +360,13 @@ fn cli_contract_outcome() {
         saw_archive |= archive;
         saw_dso |= !archive;
         let report = if archive {
-            link.unresolved.checks_object_undefined(kind, link.z.no_undefined)
+            policy.mode().checks_object_undefined(kind, policy.no_undefined())
         } else {
-            link.unresolved.checks_shlib_undefined(kind, link.allow_shlib_undefined, link.report_shlib_undefined)
+            policy.mode().checks_shlib_undefined(
+                kind,
+                policy.libraries() == Preference::Ignore,
+                policy.libraries() == Preference::Report,
+            )
         };
         let source_reports = !m.partial && (if captured { m.objects } else { m.libraries }).unwrap_or(!m.shared_seen);
         assert_eq!(report, source_reports);

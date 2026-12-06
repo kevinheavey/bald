@@ -313,6 +313,7 @@ dependencies = [
  "anyhow",
  "bald-args-elf",
  "bald-args-state",
+ "bald-args-unresolved",
 ]
 
 [[package]]
@@ -328,7 +329,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-common"
-version = "1.0.0"
+version = "1.1.0"
 
 [[package]]
 name = "bald-args-defsym-lex"
@@ -393,7 +394,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-elf-formats"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
 ]
@@ -495,6 +496,7 @@ dependencies = [
  "bald-args-script",
  "bald-args-spelling",
  "bald-args-state",
+ "bald-args-unresolved",
  "bald-args-values",
  "bald-driver-options",
  "bald-env",
@@ -793,6 +795,7 @@ dependencies = [
  "bald-args-macho",
  "bald-args-pe",
  "bald-args-targets",
+ "bald-args-unresolved",
  "bald-balanced-order-types",
  "bald-call-graph-types",
  "bald-elf-types",
@@ -819,6 +822,13 @@ dependencies = [
  "bald-args-elf",
  "bald-args-macho",
  "bald-args-pe",
+]
+
+[[package]]
+name = "bald-args-unresolved"
+version = "1.0.0"
+dependencies = [
+ "bald-args-elf",
 ]
 
 [[package]]
@@ -1228,7 +1238,7 @@ dependencies = [
 
 [[package]]
 name = "bald-codeview-reindex"
-version = "1.0.1"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -1239,7 +1249,7 @@ dependencies = [
 
 [[package]]
 name = "bald-codeview-types"
-version = "2.0.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -1306,7 +1316,7 @@ dependencies = [
 
 [[package]]
 name = "bald-coff-types"
-version = "1.0.0"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -1455,7 +1465,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-driver-options"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bald-args-spelling",
 ]
@@ -12733,7 +12743,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-unmap"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bald-execution",
  "bald-output-digest",
@@ -12827,7 +12837,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-incremental"
-version = "1.0.1"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -12888,7 +12898,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-incremental-state"
-version = "1.0.1"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-bumpalloc",
@@ -13016,7 +13026,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-type-parallel"
-version = "1.0.1"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -13068,6 +13078,15 @@ dependencies = [
  "bald-pe-frontend",
  "bald-test-support-lld",
  "tempfile",
+]
+
+[[package]]
+name = "bald-pe-asan-libs"
+version = "1.0.0"
+dependencies = [
+ "bald-coff-directive-option",
+ "bald-coff-types",
+ "rustc-hash",
 ]
 
 [[package]]
@@ -13154,8 +13173,10 @@ dependencies = [
 name = "bald-pe-common-chunks"
 version = "1.0.0"
 dependencies = [
+ "anyhow",
  "bald-coff",
  "bald-coff-types",
+ "bald-error",
  "bald-pe-write-plan",
  "bald-rayon",
  "rustc-hash",
@@ -13479,6 +13500,7 @@ dependencies = [
  "bald-input-script",
  "bald-input-storage",
  "bald-llvm-lto",
+ "bald-pe-asan-libs",
  "bald-pe-binary-input",
  "bald-pe-driver-directives",
  "bald-pe-extract-types",

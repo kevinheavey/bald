@@ -1,159 +1,132 @@
 #![cfg(kani)]
 
 use bald_args_elf::{OutputKind, Unresolved};
-use bald_args_state::{CommonState, ElfLinkState};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, kani::Arbitrary)]
-enum Policy {
-    Default,
-    Ignore,
-    Report,
-}
+use bald_args_unresolved::{Preference, UnresolvedPolicy};
 
 #[derive(Clone, Copy, kani::Arbitrary)]
 enum OptionEffect {
-    Both { objects: bool, libraries: bool },
-    Objects(bool),
-    Libraries(bool),
-}
-
-fn policy(report: bool) -> Policy {
-    if report { Policy::Report } else { Policy::Ignore }
-}
-
-// Independent semantics: the last option addressing a source of undefined
-// references replaces its policy. The other source retains its own history.
-fn expected(effect: OptionEffect, objects: Policy, libraries: Policy) -> (Policy, Policy) {
-    match effect {
-        OptionEffect::Both { objects, libraries } => (policy(objects), policy(libraries)),
-        OptionEffect::Objects(report) => (policy(report), libraries),
-        OptionEffect::Libraries(report) => (objects, policy(report)),
-    }
-}
-
-fn mode(objects: bool, libraries: bool) -> Unresolved {
-    match (objects, libraries) {
-        (true, true) => Unresolved::ReportAll,
-        (false, true) => Unresolved::IgnoreInObjectFiles,
-        (true, false) => Unresolved::IgnoreInSharedLibs,
-        (false, false) => Unresolved::IgnoreAll,
-    }
-}
-
-// Relation between the abstract pair and all its concrete encodings.
-// Explicit Report and the output-kind-dependent Default must stay distinct.
-fn represents(state: &ElfLinkState, objects: Policy, libraries: Policy) -> bool {
-    let object_matches = match state.unresolved {
-        Unresolved::Default => objects == if state.z.no_undefined { Policy::Report } else { Policy::Default },
-        Unresolved::IgnoreAll | Unresolved::IgnoreInObjectFiles => objects == Policy::Ignore && !state.z.no_undefined,
-        Unresolved::ReportAll | Unresolved::IgnoreInSharedLibs => objects == Policy::Report,
-    };
-    let library_matches = match libraries {
-        Policy::Default => !state.allow_shlib_undefined && !state.report_shlib_undefined,
-        Policy::Ignore => state.allow_shlib_undefined && !state.report_shlib_undefined,
-        Policy::Report => !state.allow_shlib_undefined && state.report_shlib_undefined,
-    };
-    let mode_matches = match state.unresolved {
-        Unresolved::Default => true,
-        Unresolved::IgnoreAll | Unresolved::IgnoreInSharedLibs => libraries == Policy::Ignore,
-        Unresolved::ReportAll | Unresolved::IgnoreInObjectFiles => libraries != Policy::Ignore,
-    };
-    object_matches && library_matches && mode_matches
+    Both(u8),
+    Defs,
+    Undefs,
+    Library(bool),
 }
 
 #[kani::proof]
 fn unresolved_policy_base() {
-    assert!(represents(&ElfLinkState::default(), Policy::Default, Policy::Default));
-}
-
-fn arbitrary_prefix() -> (ElfLinkState, Policy, Policy) {
-    let mut state = ElfLinkState::default();
-    state.unresolved = if kani::any() { Unresolved::Default } else { mode(kani::any(), kani::any()) };
-    state.z.no_undefined = kani::any();
-    state.allow_shlib_undefined = kani::any();
-    state.report_shlib_undefined = kani::any();
-    let (objects, libraries) = kani::any();
-    kani::assume(represents(&state, objects, libraries));
-
-    (state, objects, libraries)
+    let state = UnresolvedPolicy::default();
+    assert_eq!(state.objects(), Preference::Inherit);
+    assert_eq!(state.libraries(), Preference::Inherit);
+    let out = state.resolve(false);
+    assert_eq!(out.mode(), Unresolved::Default);
+    assert!(!out.no_undefined());
 }
 
 #[kani::proof]
 fn unresolved_policy_step() {
-    let (mut state, objects, libraries) = arbitrary_prefix();
-    let effect = kani::any();
-    match effect {
-        OptionEffect::Both { objects, libraries } => state.set_unresolved(mode(objects, libraries)),
-        OptionEffect::Objects(true) => state.set_no_undefined(),
-        OptionEffect::Objects(false) => state.set_undefs(),
-        OptionEffect::Libraries(report) => state.set_allow_shlib_undefined(!report),
-    }
-    let (objects, libraries) = expected(effect, objects, libraries);
-    assert!(represents(&state, objects, libraries));
+    let mut state: UnresolvedPolicy = kani::any();
+    let before = state.resolve(false);
+    let object = state.objects();
+    let library = state.libraries();
+    let (object, library, defs, mode) = match kani::any() {
+        OptionEffect::Both(value) => {
+            let mode = match value {
+                0 => Unresolved::Default,
+                1 => Unresolved::IgnoreAll,
+                2 => Unresolved::IgnoreInObjectFiles,
+                3 => Unresolved::IgnoreInSharedLibs,
+                _ => Unresolved::ReportAll,
+            };
+            state.set_mode(mode);
+            let object = match mode {
+                Unresolved::IgnoreAll | Unresolved::IgnoreInObjectFiles => Preference::Ignore,
+                Unresolved::ReportAll | Unresolved::IgnoreInSharedLibs => Preference::Report,
+                Unresolved::Default if before.no_undefined() => Preference::Report,
+                Unresolved::Default => Preference::Inherit,
+            };
+            let library = match mode {
+                Unresolved::IgnoreAll | Unresolved::IgnoreInSharedLibs => Preference::Ignore,
+                _ => Preference::Report,
+            };
+            (object, library, before.no_undefined() && object != Preference::Ignore, mode)
+        }
+        OptionEffect::Defs => {
+            state.set_defs();
+            let mode = match before.mode() {
+                Unresolved::IgnoreAll => Unresolved::IgnoreInSharedLibs,
+                Unresolved::IgnoreInObjectFiles => Unresolved::ReportAll,
+                mode => mode,
+            };
+            (Preference::Report, library, true, mode)
+        }
+        OptionEffect::Undefs => {
+            state.set_undefs();
+            let mode =
+                if library == Preference::Ignore { Unresolved::IgnoreAll } else { Unresolved::IgnoreInObjectFiles };
+            (Preference::Ignore, library, false, mode)
+        }
+        OptionEffect::Library(allow) => {
+            state.set_allow_shlib_undefined(allow);
+            let mode = match before.mode() {
+                Unresolved::Default => Unresolved::Default,
+                Unresolved::IgnoreAll | Unresolved::IgnoreInObjectFiles if allow => Unresolved::IgnoreAll,
+                Unresolved::IgnoreAll | Unresolved::IgnoreInObjectFiles => Unresolved::IgnoreInObjectFiles,
+                _ if allow => Unresolved::IgnoreInSharedLibs,
+                _ => Unresolved::ReportAll,
+            };
+            (object, if allow { Preference::Ignore } else { Preference::Report }, before.no_undefined(), mode)
+        }
+    };
+    assert_eq!(state.objects(), object);
+    assert_eq!(state.libraries(), library);
+    let out = state.resolve(false);
+    assert_eq!(out.no_undefined(), defs);
+    assert_eq!(out.mode(), mode);
+    assert_eq!(out.libraries(), library);
 }
 
-impl Policy {
-    fn reports(self, shared_seen: bool) -> bool {
-        match self {
-            Self::Default => !shared_seen,
-            Self::Report => true,
-            Self::Ignore => false,
-        }
+fn reports(preference: Preference, shared_default: bool) -> bool {
+    match preference {
+        Preference::Report => true,
+        Preference::Ignore => false,
+        Preference::Inherit => !shared_default,
     }
+}
+
+fn check_final(state: UnresolvedPolicy, kind: OutputKind, left_shared_mode: bool) {
+    let resolved = state.resolve(left_shared_mode);
+    let shared_default = left_shared_mode || kind.is_shared();
+    assert_eq!(
+        resolved.mode().checks_object_undefined(kind, resolved.no_undefined()),
+        !kind.is_relocatable() && reports(state.objects(), shared_default)
+    );
+    assert_eq!(
+        resolved.mode().checks_shlib_undefined(
+            kind,
+            resolved.libraries() == Preference::Ignore,
+            resolved.libraries() == Preference::Report
+        ),
+        !kind.is_relocatable() && reports(state.libraries(), shared_default)
+    );
 }
 
 #[kani::proof]
 fn gnu_unresolved_after_output_mode_changes() {
-    let (mut state, objects, libraries) = arbitrary_prefix();
-    let mut common = CommonState::default();
-    common.shared = kani::any();
-    common.shared_seen = common.shared || kani::any();
-    let kind = if common.shared {
-        OutputKind::Shared
-    } else if kani::any() {
-        OutputKind::Pie
-    } else {
-        OutputKind::Executable
-    };
-    state.keep_shared_unresolved(&common);
-
-    // Interpret the policy for an ordinary, strong reference from a regular object.
-    let report_object = match state.unresolved {
-        Unresolved::Default => !common.shared || state.z.no_undefined,
-        Unresolved::IgnoreAll | Unresolved::IgnoreInObjectFiles => false,
-        Unresolved::ReportAll | Unresolved::IgnoreInSharedLibs => true,
-    };
-    assert_eq!(report_object, objects.reports(common.shared_seen));
-    let report_library =
-        state.unresolved.checks_shlib_undefined(kind, state.allow_shlib_undefined, state.report_shlib_undefined);
-    assert_eq!(report_library, libraries.reports(common.shared_seen));
+    let state: UnresolvedPolicy = kani::any();
+    let kind = if kani::any() { OutputKind::Executable } else { OutputKind::Pie };
+    check_final(state, kind, true);
     kani::cover!(
-        common.shared_seen && !common.shared && objects == Policy::Report && libraries == Policy::Default,
+        state.objects() == Preference::Report && state.libraries() == Preference::Inherit,
         "executable after shared with object-only reporting"
     );
 }
 
-// Finalize any reachable policy prefix against any accepted mode, including a
-// partial link, where a reference is carried into the output for the next link.
 #[kani::proof]
 fn elf_unresolved_for_resolved_mode() {
-    let (mut state, objects, libraries) = arbitrary_prefix();
-    let mut common = CommonState::default();
-    common.lld = kani::any();
-    common.shared = kani::any();
-    common.shared_seen = common.shared || (!common.lld && kani::any());
-    let pie = kani::any();
-    common.relocatable = kani::any();
-    let Ok(kind) = OutputKind::resolve_for_driver(common.shared, pie, common.relocatable, common.lld) else { return };
-    kani::assume(!common.shared || !pie); // A GNU prefix selects just one kind.
-    state.keep_shared_unresolved(&common);
-    let ignore_by_default = if common.lld { common.shared } else { common.shared_seen };
-    assert_eq!(
-        state.unresolved.checks_object_undefined(kind, state.z.no_undefined),
-        !common.relocatable && objects.reports(ignore_by_default)
-    );
-    assert_eq!(
-        state.unresolved.checks_shlib_undefined(kind, state.allow_shlib_undefined, state.report_shlib_undefined),
-        !common.relocatable && libraries.reports(ignore_by_default)
-    );
+    let kind = match kani::any::<u8>() {
+        0 => OutputKind::Executable,
+        1 => OutputKind::Pie,
+        2 => OutputKind::Shared,
+        _ => OutputKind::Relocatable,
+    };
+    check_final(kani::any(), kind, !kind.is_shared() && kani::any());
 }

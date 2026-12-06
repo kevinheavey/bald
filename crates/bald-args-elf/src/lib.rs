@@ -176,9 +176,9 @@ impl OutputKind {
             Err(_) => None,
         }
     }
-    pub const fn resolve_for_driver(shared: bool, pie: bool, partial: bool, elf_lld: bool) -> Result<Self, &'static str> {
+    pub const fn resolve_for_driver(shared: bool, pie: bool, partial: bool, lld: bool) -> Result<Self, &'static str> {
         match (shared, pie, partial) {
-            (true, true, _) if elf_lld => Err("-shared and -pie may not be used together"),
+            (true, true, _) if lld => Err("-shared and -pie may not be used together"),
             (true, _, true) | (_, true, true) => Err("-r cannot be combined with -shared or -pie"),
             (_, _, true) => Ok(Self::Relocatable),
             (true, _, _) => Ok(Self::Shared),

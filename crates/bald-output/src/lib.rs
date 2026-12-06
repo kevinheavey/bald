@@ -91,6 +91,8 @@ pub struct WriteRequest<'a, 'link> {
     /// fork parent is released: macOS writes back the mapping's dirty pages
     /// when the descriptor closes.
     pub defer_close: bool,
+    /// Nothing executes the output and the exiting process joins teardown.
+    pub teardown_after_release: bool,
 }
 
 struct ParallelWriteInputs<'a, 'link> {
@@ -627,6 +629,7 @@ fn write_inner(
         retained_build_id,
         final_bytes,
         defer_close,
+        teardown_after_release,
     } = request;
     let retained_merge_bytes = retained_merge_output_bytes(layout.sections.merge_writes.groups());
     let route = streaming_route(
@@ -979,7 +982,9 @@ fn write_inner(
     // keeps the dirty page-cache bytes); the drop below still releases the
     // writecount before the caller is notified. When .gdb_index is built from
     // this image next, the caller joins a background teardown after it.
-    if tail_follows {
+    // Only execve refuses a writably mapped file, so an output nothing
+    // executes may also be unmapped after the release.
+    if tail_follows || teardown_after_release && !defer_close {
         return Ok(Some(bald_output_unmap::discard_in_background(map)));
     }
     if !reused {
