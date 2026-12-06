@@ -421,6 +421,30 @@ impl<'link> Global<'link> {
         }
     }
 
+    /// Set the name of the global at `this` alone, as [`Self::undefined`] does.
+    ///
+    /// # Safety
+    /// `this` points at an initialized global that nothing else reads or
+    /// writes these fields of meanwhile.
+    pub unsafe fn write_name(this: *mut Self, name: &'link [u8]) {
+        let (name_start, name_len) = bald_global_name::NamePtr::new(name);
+        // SAFETY: the caller's contract covers these two fields.
+        unsafe {
+            std::ptr::addr_of_mut!((*this).name_start).write(name_start);
+            std::ptr::addr_of_mut!((*this).name_len).write(name_len);
+        }
+    }
+
+    /// Set the strong reference of the global at `this` alone.
+    ///
+    /// # Safety
+    /// As for [`Self::write_name`], for this field.
+    pub unsafe fn write_strong_ref(this: *mut Self, file: FileId) {
+        let strong = file.get().checked_add(3).expect("input file index overflow");
+        // SAFETY: the caller's contract covers this field.
+        unsafe { std::ptr::addr_of_mut!((*this).strong).write(strong) };
+    }
+
     #[inline]
     pub fn is_undefined_weak(&self) -> bool {
         match self.def {

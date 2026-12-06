@@ -16589,6 +16589,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-resolve-aggregate"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-types",
+ "bald-input-storage",
+ "bald-input-types",
+ "bald-parallel-write",
+ "bald-rayon",
+ "bald-resolve-name-table",
+ "bald-resolve-shard-state",
+ "bald-resolve-types",
+]
+
+[[package]]
 name = "bald-resolve-bind-undefined"
 version = "1.0.0"
 dependencies = [
@@ -17282,6 +17296,7 @@ dependencies = [
  "bald-parallel-write",
  "bald-performance-policy",
  "bald-rayon",
+ "bald-resolve-aggregate",
  "bald-resolve-name-table",
  "bald-resolve-shard-state",
  "bald-resolve-types",

@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 bald-resolve-name-table.workspace = true
+bald-resolve-aggregate.workspace = true
 bald-wrap-rename.workspace = true
 rustc-hash.workspace = true
 bald-error.workspace = true

@@ -24,6 +24,9 @@ pub struct Phase1<'link> {
     wrapped: Vec<Vec<WrappedOccurrence<'link>>>,
     distinct: Option<[usize; NSHARDS]>,
     real_bindings: rustc_hash::FxHashMap<Vec<u8>, bool>,
+    /// Every global row has a name id and nothing is wrapped: resolution
+    /// aggregates simple names and walks only the rest (`bald-resolve-aggregate`).
+    aggregate: bool,
 }
 const SKETCH_REGISTERS: usize = 512;
 struct NameSketches(Box<[AtomicU8]>);
@@ -62,6 +65,20 @@ pub fn resolve_phase1<'link>(
     // `__real_sym` -> `sym`. LinkStorage retains the derived names for the
     // symbol-name lifetime.
     let wrap_rename = build_wrap_rename_mode(storage, wrap, lld);
+    if wrap_rename.is_empty()
+        && named_rows(storage, files).is_some_and(|(_, rows)| {
+            rows.iter().zip(files).all(|(rows, obj)| rows.is_some() || obj.gsym_meta.is_empty())
+        })
+    {
+        let wrapped = files.iter().map(|_| Vec::new()).collect();
+        return Ok(Phase1 {
+            per_file: Vec::new(),
+            wrapped,
+            distinct: None,
+            real_bindings: Default::default(),
+            aggregate: true,
+        });
+    }
     // Sampled candidates only: the exact lookup below confirms the name.
     let renamed = bald_name_routes::Routes::new(wrap_rename.iter().map(|(name, _)| (*name, 0)));
     // Establish representation bounds before the parallel counting/scatter.
@@ -187,7 +204,16 @@ pub fn resolve_phase1<'link>(
         }
     }
     let distinct = sketches.map(NameSketches::estimates);
-    Ok(Phase1 { per_file, wrapped, distinct, real_bindings })
+    Ok(Phase1 { per_file, wrapped, distinct, real_bindings, aggregate: false })
+}
+/// Extraction's name table, and each file's input in it.
+fn named_rows(
+    storage: &LinkStorage,
+    files: &[FileRef<'_>],
+) -> Option<(std::sync::Arc<bald_resolve_name_table::NameTable>, Vec<Option<usize>>)> {
+    storage
+        .name_table(files.iter().map(|obj| (obj.gsym_meta.as_ptr() as usize, obj.gsym_meta.len())))
+        .and_then(|(table, inputs)| Some((table.downcast::<bald_resolve_name_table::NameTable>().ok()?, inputs)))
 }
 /// Prefix sums of per-shard counts: shard `s` owns `offsets[s]..offsets[s + 1]`.
 #[inline]
@@ -199,7 +225,15 @@ fn shard_offsets(counts: &[u32; NSHARDS]) -> [u32; NSHARDS + 1] {
     offsets
 }
 /// Record the history a new winner displaces from `g`.
-fn record_displaced(history: &mut Vec<UnrebasedPositionalHistory>, g: &Global<'_>, global: ShardGlobalId) {
+/// Record what a new definition displaces, at the current row `ordinal`
+/// (kept in `positions` when aggregate resolution merges history).
+fn record_displaced(
+    history: &mut Vec<UnrebasedPositionalHistory>,
+    positions: Option<(&mut Vec<u32>, u32)>,
+    g: &Global<'_>,
+    global: ShardGlobalId,
+) {
+    let before = history.len();
     match g.rank {
         RANK_UNDEF => {
             if let Some(StrongReference::File(file)) = g.strong_ref() {
@@ -212,6 +246,11 @@ fn record_displaced(history: &mut Vec<UnrebasedPositionalHistory>, g: &Global<'_
         }
         RANK_COMMON => history.push(UnrebasedPositionalHistory::CommonDefinition { global }),
         _ => {}
+    }
+    if let Some((positions, ordinal)) = positions
+        && history.len() > before
+    {
+        positions.push(ordinal);
     }
 }
 /// Resolution state at the phase2/merge boundary. Every OBJECT-file
@@ -396,7 +435,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
 ) -> ResolveMid<'link> {
     let ResolvePolicy { relocatable: _, allow_multiple_def, duplicate_warnings, lld_duplicates, demangle } = policy;
     let name_hash_keys = storage.name_hash().keys();
-    let Phase1 { per_file, wrapped, distinct, real_bindings } = phase1;
+    let Phase1 { per_file, wrapped, distinct, real_bindings, aggregate } = phase1;
 
     // Each name belongs to one parallel shard. Walking occurrences in
     // (file, symbol) order preserves serial ELF precedence and duplicate errors.
@@ -412,20 +451,10 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
     } else {
         files.par_iter().map(allocate_globals).collect()
     };
-    // Each file slice is one retained allocation. Shards share its capability
-    // but own disjoint symbol indices selected by the symbol-name hash.
-    let fg_out: Vec<(SharedMut<'_, ShardedGlobalId>, usize)> = file_globals
-        .iter_mut()
-        .zip(files)
-        .map(|(slots, object)| (SharedMut::new(slots), object.first_global))
-        .collect();
-    let fg_out = &fg_out;
     // Extraction's name table names most globals: a name's first occurrence
     // records its global under the name's id, later ones read it there.
     // Each id belongs to one shard, which alone touches its cell.
-    let named = storage
-        .name_table(files.iter().map(|obj| (obj.gsym_meta.as_ptr() as usize, obj.gsym_meta.len())))
-        .and_then(|(table, inputs)| Some((table.downcast::<bald_resolve_name_table::NameTable>().ok()?, inputs)));
+    let named = named_rows(storage, files);
     let names = named.as_ref().map(|(names, _)| names.clone());
     let file_rows: Vec<Option<&[u32]>> = match &named {
         Some((names, inputs)) => inputs.iter().map(|input| input.map(|input| names.rows(input))).collect(),
@@ -439,7 +468,41 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
     // shard walks reach the cells only through this view, and `remap` is
     // used again only after they have joined.
     let firsts: &[AtomicU32] = unsafe { std::slice::from_raw_parts(remap.as_ptr().cast::<AtomicU32>(), remap.len()) };
-    let (names_ref, file_rows) = (names.as_deref(), &file_rows);
+    // Simple names resolve from aggregates; the walk sees only the rest.
+    let plan = match (&names, aggregate) {
+        (Some(table), true) => {
+            let rows: Vec<&[u32]> = file_rows.iter().map(|rows| rows.unwrap_or(&[])).collect();
+            let inputs = bald_resolve_aggregate::Inputs {
+                storage,
+                files,
+                discarded,
+                names: table,
+                rows: &rows,
+                remap: firsts,
+                lld: lld_duplicates,
+                exclude: EXCLUDE,
+            };
+            Some(bald_resolve_aggregate::plan(inputs, &mut file_globals))
+        }
+        _ => None,
+    };
+    let (per_file, prepared, file_base) = match plan {
+        Some(plan) => (
+            plan.per_file,
+            plan.globals.into_iter().zip(plan.history).map(|shard| std::sync::Mutex::new(Some(shard))).collect(),
+            plan.file_base,
+        ),
+        None => (per_file, Vec::new(), Vec::new()),
+    };
+    let (names_ref, file_rows, file_base) = (names.as_deref(), &file_rows, &file_base);
+    // Each file slice is one retained allocation. Shards share its capability
+    // but own disjoint symbol indices selected by the symbol-name hash.
+    let fg_out: Vec<(SharedMut<'_, ShardedGlobalId>, usize)> = file_globals
+        .iter_mut()
+        .zip(files)
+        .map(|(slots, object)| (SharedMut::new(slots), object.first_global))
+        .collect();
+    let fg_out = &fg_out;
     let resolve_shard = |s: usize| {
         // Exact occurrence count for this shard; per-file offsets are u32-bounded,
         // so the sum cannot overflow usize on 64-bit hosts.
@@ -452,7 +515,13 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
         // Size from distinct names or 9/16 occurrences to avoid power-of-two overreservation.
         let reserve = distinct.map_or(cap * 9 / 16, |distinct| distinct[s].min(cap));
         let mut map: Shard = Shard::with_capacity_in(reserve, ArenaAlloc::new(storage));
-        let mut globals: Vec<Global<'link>> = Vec::with_capacity(cap);
+        let prepared = prepared.get(s).and_then(|cell| cell.lock().unwrap_or_else(|e| e.into_inner()).take());
+        let (mut globals, prepared_history) = match prepared {
+            Some((globals, history)) => (globals, Some(history)),
+            None => (Vec::with_capacity(cap), None),
+        };
+        assert!(globals.len() <= LOCAL_MASK as usize + 1, "too many global symbols in one resolution shard");
+        let mut positions = prepared_history.is_some().then(Vec::new);
         let mut errors: Vec<bald_args_diagnostics::ResolveError> = Vec::new();
         let mut unique_sources = None;
         let mut saw_common = false;
@@ -477,6 +546,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
                 }
                 let sym_idx = occ.sym as usize;
                 let sym = &obj.symbols[sym_idx];
+                let ordinal = file_base.get(file_idx).map_or(0, |base| base + (sym_idx - fg) as u32);
                 // The name's id in extraction's table, if it has one.
                 let id = names_ref.and_then(|names| match occ.name() {
                     OccName::Original { len, confirm } => match rows {
@@ -660,7 +730,12 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
                             }
                         }
                         _ => {
-                            record_displaced(&mut positional_history, g, gidx);
+                            record_displaced(
+                                &mut positional_history,
+                                positions.as_mut().map(|p| (&mut *p, ordinal)),
+                                g,
+                                gidx,
+                            );
                             g.def = Definition::Common { size: sym.st_size, align: common_align(sym.st_value) };
                             g.set_unresolved_type(sym.sym_type());
                             g.rank = RANK_COMMON;
@@ -672,7 +747,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
                 let weak = sym.binding() == STB_WEAK;
                 let unique = lld_duplicates && sym.binding() == bald_elf_types::STB_GNU_UNIQUE;
                 if g.rank == RANK_UNDEF {
-                    record_displaced(&mut positional_history, g, gidx);
+                    record_displaced(&mut positional_history, positions.as_mut().map(|p| (&mut *p, ordinal)), g, gidx);
                     g.def = Definition::Section(InputSymbolId::from_usize_unchecked(file_idx, sym_idx));
                     g.unique = if unique { UniqueState::SELECTED } else { UniqueState::NONE };
                     g.rank = if weak || unique { RANK_WEAK } else { RANK_STRONG };
@@ -759,7 +834,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
                     } else {
                         g.unique
                     };
-                    record_displaced(&mut positional_history, g, gidx);
+                    record_displaced(&mut positional_history, positions.as_mut().map(|p| (&mut *p, ordinal)), g, gidx);
                     g.def = Definition::Section(InputSymbolId::from_usize_unchecked(file_idx, sym_idx));
                     g.rank = rank;
                     g.unique = if unique {
@@ -779,6 +854,13 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
         tls_touched.sort_unstable();
         tls_touched.dedup();
         tls_touched.retain(|&index| globals[index as usize].rank != RANK_UNDEF);
+        // Aggregated names' history joins the walk's in row order.
+        if let (Some(simple), Some(positions)) = (prepared_history, positions) {
+            let walked = positions.into_iter().zip(positional_history);
+            let mut merged: Vec<(u32, UnrebasedPositionalHistory)> = simple.into_iter().chain(walked).collect();
+            merged.sort_by_key(|&(ordinal, _)| ordinal);
+            positional_history = merged.into_iter().map(|(_, history)| history).collect();
+        }
         ShardOut { map, globals, errors, saw_common, positional_history, undefined, tls_candidates: tls_touched }
     };
     let shard_out: Vec<ShardOut<'link>> = if serial {

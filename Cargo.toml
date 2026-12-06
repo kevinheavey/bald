@@ -1073,6 +1073,7 @@ bald-resolve-lazy-buffers = { path = "crates/bald-resolve-lazy-buffers", version
 bald-resolve-lazy-providers = { path = "crates/bald-resolve-lazy-providers", version = "1.0.0" }
 bald-resolve-lazy-table = { path = "crates/bald-resolve-lazy-table", version = "1.0.0" }
 bald-resolve-name-table = { path = "crates/bald-resolve-name-table", version = "1.0.0" }
+bald-resolve-aggregate = { path = "crates/bald-resolve-aggregate", version = "1.0.0" }
 bald-resolve-load-order = { path = "crates/bald-resolve-load-order", version = "1.0.0" }
 bald-resolve-map-walk = { path = "crates/bald-resolve-map-walk", version = "1.0.0" }
 bald-resolve-queries = { path = "crates/bald-resolve-queries", version = "1.0.0" }
