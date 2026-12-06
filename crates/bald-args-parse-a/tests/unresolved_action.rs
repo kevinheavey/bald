@@ -57,7 +57,7 @@ fn unresolved_severity_transition() {
     let warn = before.severity == Severity::Warning;
     let keep = before.retains_output();
     let quiet = kani::any::<bool>() && (lld || keep); // GNU -w also forces output.
-    common.lld = lld;
+    common.mode = bald_args_output_mode::OutputMode::new(lld);
     common.no_warnings = quiet;
     common.fatal_warnings = fatal;
     if quiet {

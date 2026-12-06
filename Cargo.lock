@@ -475,6 +475,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-args-output-mode"
+version = "1.0.0"
+dependencies = [
+ "bald-args-elf",
+]
+
+[[package]]
 name = "bald-args-package-metadata"
 version = "1.0.0"
 dependencies = [
@@ -491,6 +498,7 @@ dependencies = [
  "bald-args-diagnostics",
  "bald-args-elf",
  "bald-args-macho",
+ "bald-args-output-mode",
  "bald-args-parse-macho",
  "bald-args-pe-values",
  "bald-args-script",
@@ -737,6 +745,7 @@ version = "1.0.0"
 dependencies = [
  "bald-script-expr",
  "bald-script-sections",
+ "bytemuck",
  "rustc-hash",
 ]
 
@@ -793,6 +802,7 @@ dependencies = [
  "bald-args-elf-formats",
  "bald-args-gnu-defaults",
  "bald-args-macho",
+ "bald-args-output-mode",
  "bald-args-pe",
  "bald-args-targets",
  "bald-args-unresolved",
@@ -1752,12 +1762,14 @@ dependencies = [
 name = "bald-elf-absolute-assignments"
 version = "1.0.0"
 dependencies = [
+ "bald-input-storage",
  "bald-input-types",
  "bald-resolve-types",
  "bald-script-env",
  "bald-script-expr",
  "bald-script-rejected",
  "bald-script-sections",
+ "bald-test-support-resolution",
  "rustc-hash",
 ]
 
@@ -4042,6 +4054,7 @@ dependencies = [
  "bald-fast-relink-plan",
  "bald-input-cache-format",
  "bald-input-cache-io",
+ "bald-input-cache-manifest",
  "bald-input-cache-notes",
  "bald-input-cache-patch",
  "bald-input-cache-state",
@@ -4352,6 +4365,9 @@ dependencies = [
 [[package]]
 name = "bald-graph-components"
 version = "1.0.0"
+dependencies = [
+ "bytemuck",
+]
 
 [[package]]
 name = "bald-i386-tls"
@@ -7132,6 +7148,7 @@ dependencies = [
  "anyhow",
  "bald-elf-types",
  "bald-gnu-default-order",
+ "bald-graph-components",
  "bald-layout-merge-types",
  "bald-layout-script-types",
  "bald-script-decls",
@@ -7360,6 +7377,7 @@ dependencies = [
  "anyhow",
  "bald-error",
  "bald-error-core",
+ "bald-graph-components",
  "bald-layout-merge-types",
  "bald-layout-script-early",
  "bald-layout-script-empty",
@@ -12664,6 +12682,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-output-strtab"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-abi",
+ "bald-execution",
+ "bald-output-digest",
+ "bald-parallel-write",
+ "bald-rayon",
+ "bytemuck",
+ "libc",
+]
+
+[[package]]
 name = "bald-output-superseded"
 version = "1.0.1"
 dependencies = [
@@ -12722,10 +12753,12 @@ dependencies = [
  "bald-elf-byteorder",
  "bald-elf-types",
  "bald-error",
+ "bald-execution",
  "bald-layout-merge-types",
  "bald-layout-placement",
  "bald-layout-types",
  "bald-output-digest",
+ "bald-output-strtab",
  "bald-output-tail-compare",
  "bald-parallel-write",
  "bald-rayon",
@@ -13570,7 +13603,6 @@ dependencies = [
  "bald-error",
  "bald-error-core",
  "bald-fast-relink-commit",
- "bald-input-cache-format",
  "bald-input-cache-io",
  "bald-input-cache-manifest",
  "bald-input-cache-state",
@@ -16645,6 +16677,7 @@ dependencies = [
  "bald-dynamic",
  "bald-elf-types",
  "bald-error",
+ "bald-graph-components",
  "bald-input-name",
  "bald-input-storage",
  "bald-input-types",
@@ -19168,6 +19201,7 @@ name = "bald-wasm-global-order"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "bald-graph-components",
  "bald-wasm-binary",
  "bald-wasm-const-expr",
  "bald-wasm-object",

@@ -173,7 +173,11 @@ def main():
     parser.add_argument("--linker", type=Path, help="run complete links only, with this bald-elf")
     supplied = parser.parse_args().linker
     if supplied is None:
-        verify_policy_harnesses(("link_mode_defaults", "link_mode_transition", "scoped_partial_library_search"), (), package="bald-args-parse-a")
+        verify_policy_harnesses(
+            ("link_mode_defaults", "link_mode_transition", "scoped_partial_library_search", "format_output_transitions"),
+            ("LLD clears a pending PIE conflict", "GNU remembers a superseded shared output",
+             "Mach-O dylib with PIE preserves absent ELF shared history"),
+            package="bald-args-parse-a")
         linker = build_linker()
     else:
         linker = supplied.resolve(strict=True)

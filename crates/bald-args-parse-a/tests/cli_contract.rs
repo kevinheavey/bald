@@ -5,6 +5,7 @@ mod support;
 use bald_args_common::{InputKind, finish_library_search};
 use bald_args_diagnostics::{Diagnostics, warnings_block_output};
 use bald_args_elf::{OutputKind, UndefAction, Unresolved};
+use bald_args_output_mode::OutputMode;
 use bald_args_parse_a::unresolved_action;
 use bald_args_state::{InputScope, ParseState};
 use bald_args_unresolved::{Preference, Severity};
@@ -160,15 +161,16 @@ fn global_state_matches(s: &ParseState<'_>, d: &Diagnostics, m: Contract) -> boo
     let policy = link.unresolved_diagnostics;
     request(link.z.unresolved.objects()) == m.objects
         && request(link.z.unresolved.libraries()) == m.libraries
-        && (s.common.shared, s.elf_layout.pie, s.common.relocatable, s.common.shared_seen)
+        && (s.common.mode.shared(), s.common.mode.pie(), s.common.mode.relocatable(), s.common.mode.saw_shared())
             == (m.shared, m.pie, m.partial, m.shared_seen)
         && !s.elf_layout.static_mode
         && s.input.link_static == m.search_archive
         && (s.common.fatal_warnings, s.common.no_warnings, policy.retains_output()) == (m.fatal, m.quiet, m.keep)
         && (d.silenced(), d.recovering_errors()) == (m.quiet, m.keep)
         && (policy.severity == Severity::Warning) == m.warn
-        && (policy.action(s.common.lld) == UndefAction::ReportOnly) == (m.keep && (s.common.lld || !m.warn))
-        && (policy.action(s.common.lld) == UndefAction::Fail) == (!m.warn && !m.keep)
+        && (policy.action(s.common.mode.lld()) == UndefAction::ReportOnly)
+            == (m.keep && (s.common.mode.lld() || !m.warn))
+        && (policy.action(s.common.mode.lld()) == UndefAction::Fail) == (!m.warn && !m.keep)
 }
 
 fn represents(s: &ParseState<'_>, diag: &Diagnostics, m: Contract) -> bool {
@@ -190,7 +192,7 @@ fn cli_contract_defaults() {
     let s = &mut *storage;
     let lld = kani::any();
     s.set_lld(lld, Vec::new());
-    assert_eq!(s.common.lld, lld);
+    assert_eq!(s.common.mode.lld(), lld);
     entry(s);
     let model = Contract::default();
     assert!(model.valid_modes(lld));
@@ -199,14 +201,14 @@ fn cli_contract_defaults() {
 
 fn seed_globals(s: &mut ParseState<'_>, d: &Diagnostics, m: &mut Contract, lld: bool) {
     kani::assume(m.operands.len <= LIMIT && m.saved.len <= LIMIT);
-    s.common.lld = lld;
+    let mode = OutputMode::arbitrary_elf(lld);
+    s.common.mode = mode;
+    (m.shared, m.pie, m.partial, m.shared_seen) = (mode.shared(), mode.pie(), mode.relocatable(), mode.saw_shared());
     s.elf_link.unresolved_diagnostics = kani::any();
     m.warn = s.elf_link.unresolved_diagnostics.severity == Severity::Warning;
     m.keep = s.elf_link.unresolved_diagnostics.retains_output();
     m.quiet &= lld || m.keep;
-    kani::assume(m.valid_modes(lld));
-    (s.common.shared, s.elf_layout.pie, s.common.relocatable, s.common.shared_seen) =
-        (m.shared, m.pie, m.partial, m.shared_seen);
+    assert!(m.valid_modes(lld));
     s.input.link_static = m.search_archive;
     let link = &mut s.elf_link;
     link.z.unresolved = kani::any();
@@ -283,11 +285,20 @@ fn apply(s: &mut ParseState<'_>, diag: &Diagnostics, token: Token) -> bool {
 
 #[kani::proof]
 #[kani::unwind(32)]
-fn cli_contract_transition() {
+fn cli_contract_gnu_transition() {
+    check_transition(false);
+}
+
+#[kani::proof]
+#[kani::unwind(32)]
+fn cli_contract_lld_transition() {
+    check_transition(true);
+}
+
+fn check_transition(lld: bool) {
     let mut storage = ManuallyDrop::new(ParseState::default());
     let s = &mut *storage;
     let diag = Diagnostics::default();
-    let lld = kani::any();
     let mut model: Contract = kani::any();
     seed_globals(s, &diag, &mut model, lld);
     seed_positions(s, model);
@@ -296,7 +307,7 @@ fn cli_contract_transition() {
     kani::assume(token != Token::Library || model.operands.len < LIMIT);
     let ok = model.step(lld, token);
     assert_eq!(apply(s, &diag, token), ok);
-    assert_eq!(s.common.lld, lld);
+    assert_eq!(s.common.mode.lld(), lld);
     if ok {
         assert!(model.valid_modes(lld));
         assert!(represents(s, &diag, model));
@@ -329,7 +340,7 @@ fn cli_contract_outcome() {
         (false, false, false) => Some(OutputKind::Executable),
         _ => None,
     };
-    let kind = OutputKind::resolve_for_driver(s.common.shared, s.elf_layout.pie, s.common.relocatable, s.common.lld);
+    let kind = s.common.mode.resolve(false);
     assert_eq!(kind.ok(), expected_kind);
     let Ok(kind) = kind else { return };
     // The transition proof establishes the search bit at every position. Use
@@ -343,8 +354,8 @@ fn cli_contract_outcome() {
             s.input.input(InputKind::Lib(String::new()), false)
         }
     }));
-    finish_library_search(&mut inputs[..1 + m.operands.len], s.common.relocatable);
-    let policy = s.elf_link.z.unresolved.resolve(s.common.shared_seen && !s.common.shared);
+    finish_library_search(&mut inputs[..1 + m.operands.len], s.common.mode.relocatable());
+    let policy = s.elf_link.z.unresolved.resolve(s.common.mode.saw_shared() && !s.common.mode.shared());
     let link = &s.elf_link;
     let mut reports = 0u64;
     let mut expected_report = false;

@@ -9,9 +9,10 @@ the archive link and reject the DSO link. A later `-r` can change which
 provider is selected even after the operand has been read. GNU and LLD also
 disagree on whether forced output survives a fatal warning.
 
-Three Kani harnesses check this decision as one contract for both drivers.
-The base case uses the parser defaults after the entry object. The induction
-step selects an arbitrary valid prefix state and one more option or operand.
+Four Kani harnesses check this decision as one contract for both drivers.
+The base case uses the parser defaults after the entry object. One induction step per driver selects an arbitrary state of its production
+ELF output type and one more option or operand. Kani checks the mode
+invariants on those states without a validity assumption.
 It compares the production state to an independent model after each accepted
 step. That includes the search setting at each library operand, the saved
 settings restored by successive pops, and both sources' unresolved policies.
@@ -50,7 +51,7 @@ the glibc interpreter at `/lib64/ld-linux-x86-64.so.2`:
 python3 scripts/verify-elf-cli-contract.py
 ```
 
-The checker runs the three contract harnesses and the search-path proof
+The checker runs the four contract harnesses and the search-path proof
 below. Its 5,760 single-library link invocations cross five mode histories, both
 search settings, all nine object/DSO policy pairs, and all 16 combinations
 of warning severity, promotion, suppression and forced output on each of four
@@ -135,13 +136,26 @@ cargo kani --tests -p bald-args-parse-a --harness gnu_library_search_after_mode_
 
 The defaults and transition harnesses call the production handlers for
 `-r`, `-shared`, `-pie`, `-no-pie`, `-static`, `-Bstatic` and `-Bdynamic`.
-One step from every admissible prefix state proves the conflict or accepted
-output kind for any finite ordering and repetition of these seven switches.
-It also checks the GNU leading-static marker, shared-mode history, and the
-effective search for an earlier operand and the next operand. A third harness
-captures operands inside and after a scope containing `-r`, with or without
-a later `-no-pie` and `-Bdynamic`. The input-scope harnesses below separately
-verify the stack operations.
+GNU stores a single current output kind. Every shared state carries the fact
+that `-shared` occurred, and a later kind can retain that history. LLD stores
+three pending requests so a later `-no-pie` can repair a conflict. Both
+representations belong to the production parser.
+
+The transition proof starts from every value of each driver's ELF mode type.
+It compares the next state and finalization result with an independent switch
+table. Together with the default case this covers any finite ordering of the
+seven switches. A rejected GNU mode transition preserves the preceding mode
+and library search. The proof also checks the GNU leading-static marker,
+shared-mode history and the effective search for an earlier and a later
+operand. A third harness captures operands inside and after a scope containing
+`-r`, with or without a later `-no-pie` and `-Bdynamic`.
+
+A fourth harness checks the effects of clearing PIE for gold, suppressing
+dynamic output for GNU raw formats, and entering platform-specific mode
+through a PE shared setting or a Mach-O output selection. It checks the
+result of that transition from every ELF mode, including a Mach-O dylib with
+PIE and no earlier ELF `-shared`. The input-scope harnesses below cover the
+stack operations.
 
 | CLI operation | Spellings exercised in complete links |
 | --- | --- |

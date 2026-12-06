@@ -8,6 +8,9 @@ version = "1.0.0"
 edition.workspace = true
 rust-version.workspace = true
 
+[dev-dependencies]
+bald-args-output-mode.workspace = true
+
 [dependencies]
 bald-args-unresolved.workspace = true
 bald-driver-options.workspace = true
