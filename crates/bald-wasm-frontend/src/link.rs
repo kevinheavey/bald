@@ -118,7 +118,7 @@ pub fn link(
         }
         let placed = linked.placed.take().map(|placed| (placed, linked.data_end));
         let digests = bald_input_cache_state::output_digests(cache.commit().read());
-        crate::publish(opts, diagnostics, linked, digests, |files| {
+        bald_wasm_publish::publish(opts, diagnostics, linked, digests, |files| {
             report_files::check_saved_outputs(
                 opts,
                 transaction.as_ref(),

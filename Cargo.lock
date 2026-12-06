@@ -1191,6 +1191,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-cache-placement"
+version = "1.0.0"
+dependencies = [
+ "bald-pool-topology",
+ "libc",
+]
+
+[[package]]
 name = "bald-cache-session-config"
 version = "1.0.0"
 dependencies = [
@@ -5547,6 +5555,7 @@ dependencies = [
 name = "bald-jobserver"
 version = "1.0.0"
 dependencies = [
+ "bald-cache-placement",
  "bald-env",
  "bald-execution",
  "bald-rayon",
@@ -19100,6 +19109,7 @@ dependencies = [
  "bald-input-load",
  "bald-input-name",
  "bald-input-storage",
+ "bald-jobserver",
  "bald-lto-cache-dir",
  "bald-output-io",
  "bald-output-retain",
@@ -19137,6 +19147,7 @@ dependencies = [
  "bald-wasm-output",
  "bald-wasm-parse",
  "bald-wasm-partial",
+ "bald-wasm-publish",
  "bald-wasm-replace-relink",
  "bald-wasm-reports",
  "bald-wasm-resolution",
@@ -19824,6 +19835,19 @@ dependencies = [
  "bald-wasm-strings",
  "bald-wasm-values",
  "hashbrown 0.15.5",
+]
+
+[[package]]
+name = "bald-wasm-publish"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-args-diagnostics",
+ "bald-error",
+ "bald-input-cache-io",
+ "bald-special-output",
+ "bald-wasm-options",
+ "bald-wasm-output",
 ]
 
 [[package]]
