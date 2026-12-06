@@ -13,7 +13,6 @@ bald-wrap-rename.workspace = true
 bald-args-diagnostics.workspace = true
 bald-input-types.workspace = true
 bald-input-origin.workspace = true
-bald-resolve-types.workspace = true
 bald-input-snapshots.workspace = true
 bald-args-values.workspace = true
 bald-error.workspace = true
