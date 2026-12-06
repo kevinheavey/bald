@@ -5,11 +5,11 @@ use bald_args_elf::{UndefAction, Unresolved};
 use bald_input_storage::LinkStorage;
 use bald_input_types::{FileId, FileRef, GlobalId};
 use bald_resolve_section_names as section_names;
-use bald_resolve_shard_state::{JustSymbols, MergedResolution, UndefinedClassification};
+use bald_resolve_shard_state::{JustSymbols, MergedResolution, ShardOut, UndefinedClassification};
 use bald_resolve_shards::ResolveMid;
 use bald_resolve_types::{
-    Definition, DynamicSource, Global, RANK_UNDEF, Resolution, StrongReference,
-    intern_extra, lookup_gidx, visibility_name,
+    Definition, DynamicSource, Global, RANK_UNDEF, Resolution, StrongReference, intern_extra, lookup_gidx,
+    visibility_name,
 };
 use bald_script_gc_roots::ScriptReads;
 /// Inputs consumed by the merge-and-classify tail of symbol resolution.
@@ -86,9 +86,10 @@ fn merge_mid<'link>(mid: ResolveMid<'link>, spare: usize) -> Result<MergedResolu
     // This may conservatively remain true when a later strong definition overrides every COMMON, which is harmless.
     let has_common = shard_out.iter().any(|out| out.saw_common);
     globals.reserve(spare);
-    let mut positional_history = Vec::new();
-    let mut undefined = Vec::new();
-    let mut tls_candidates = Vec::new();
+    let total = |count: fn(&ShardOut<'link>) -> usize| shard_out.iter().map(count).sum::<usize>();
+    let mut positional_history = Vec::with_capacity(total(|out| out.positional_history.len()));
+    let mut undefined = Vec::with_capacity(total(|out| out.undefined.len()));
+    let mut tls_candidates = Vec::with_capacity(total(|out| out.tls_candidates.len()));
     let shards = shard_out
         .into_iter()
         .map(|out| {

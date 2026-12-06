@@ -65,6 +65,7 @@ pub fn resolve_phase1<'link>(
     files: &[FileRef<'link>],
     wrap: &[String],
     lld: bool,
+    keyed_numbering: bool,
 ) -> Result<Phase1<'link>> {
     let name_hash_keys = storage.name_hash().keys();
     // --wrap redirects undefined references only: `sym` -> `__wrap_sym`,
@@ -99,14 +100,22 @@ pub fn resolve_phase1<'link>(
     .filter(|&(bound, _)| bound == key_bound)
     .map_or_else(Vec::new, |(_, keys)| keys);
     let file_keys = &file_keys;
-    // Only a partitioned table's names are numbered by key: each
-    // resolution shard owns whole ranges of them. Names added past the
-    // partition (version aliases) and all names of small links go unkeyed.
-    // A table that filters definitions holds an unqueried one when the
-    // filter's per-link random hash lets it through: its names, and so
-    // their numbering, would differ from run to run.
+    // Only a partitioned table's names are numbered by key: each resolution
+    // shard owns whole ranges of them. Names added past the partition
+    // (version aliases) and all names of small links go unkeyed, and so do
+    // all names when keys do not pay (measured; numbering by first
+    // occurrence costs the same, and the restructured walk wins either way):
+    // - the caller asks (`keyed_numbering`: shared outputs look up their
+    //   exports by name, slower through the larger table);
+    // - the table filters definitions: it holds an unqueried one when the
+    //   filter's per-link random hash lets it through, so its names, and
+    //   so their numbering, would differ from run to run;
+    // - more than an eighth of the occurrences (objects' globals) have no
+    //   member row, and each would probe the table for its key.
+    let rowed: usize = file_keys.iter().flatten().map(|rows| rows.len()).sum();
     let ranges = table
         .filter(|table| !table.filters_definitions())
+        .filter(|_| keyed_numbering && (occurrences - rowed.min(occurrences)) * 8 <= occurrences)
         .and_then(bald_resolve_lazy_table::LazyTable::key_ranges)
         .filter(|ranges| ranges.len() > NSHARDS && (ranges.len() - 1).is_power_of_two());
     let partition_end = ranges.map_or(0, |ranges| ranges[ranges.len() - 1]);

@@ -2227,6 +2227,7 @@ dependencies = [
  "bald-elf-diagnostics",
  "bald-elf-driver-state",
  "bald-elf-finish-resolution",
+ "bald-elf-gc-report",
  "bald-elf-header-symbols",
  "bald-elf-link-options",
  "bald-elf-map",
@@ -2380,6 +2381,17 @@ dependencies = [
  "bald-resolve-extract-types",
  "bald-resolve-scan-order",
  "rustc-hash",
+]
+
+[[package]]
+name = "bald-elf-gc-report"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-args-elf",
+ "bald-elf-types",
+ "bald-input-types",
+ "bald-layout-merge-types",
 ]
 
 [[package]]
@@ -5250,7 +5262,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-policy"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -5434,7 +5446,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-storage"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "allocator-api2",
  "anyhow",
