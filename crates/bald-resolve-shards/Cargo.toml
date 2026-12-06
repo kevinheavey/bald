@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-resolve-names.workspace = true
 bald-resolve-occ.workspace = true
 bald-resolve-lazy-table.workspace = true
 bytemuck.workspace = true
