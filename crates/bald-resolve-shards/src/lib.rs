@@ -102,7 +102,11 @@ pub fn resolve_phase1<'link>(
     // Only a partitioned table's names are numbered by key: each
     // resolution shard owns whole ranges of them. Names added past the
     // partition (version aliases) and all names of small links go unkeyed.
+    // A table that filters definitions holds an unqueried one when the
+    // filter's per-link random hash lets it through: its names, and so
+    // their numbering, would differ from run to run.
     let ranges = table
+        .filter(|table| !table.filters_definitions())
         .and_then(bald_resolve_lazy_table::LazyTable::key_ranges)
         .filter(|ranges| ranges.len() > NSHARDS && (ranges.len() - 1).is_power_of_two());
     let partition_end = ranges.map_or(0, |ranges| ranges[ranges.len() - 1]);
