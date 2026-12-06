@@ -13,6 +13,9 @@ pub struct WorkerGate {
     state: Mutex<State>,
     changed: Condvar,
     demand: Box<dyn Fn() + Send + Sync>,
+    /// Re-run `demand` this often while a worker waits; for a budget that
+    /// is sampled, not pushed.
+    poll: Option<Duration>,
 }
 
 #[derive(Default)]
@@ -47,7 +50,13 @@ impl WorkerGate {
     /// `demand` runs, outside the gate's lock, whenever a woken worker waits
     /// for a token; it should add tokens with [`Self::add_tokens`] if it can.
     pub fn new(demand: impl Fn() + Send + Sync + 'static) -> Self {
-        Self { state: Mutex::default(), changed: Condvar::new(), demand: Box::new(demand) }
+        Self { state: Mutex::default(), changed: Condvar::new(), demand: Box::new(demand), poll: None }
+    }
+
+    /// As [`Self::new`], but waiting workers also re-run `demand` every
+    /// `poll`, so it can refresh a sampled budget with [`Self::set_tokens`].
+    pub fn polled(poll: Duration, demand: impl Fn() + Send + Sync + 'static) -> Self {
+        Self { poll: Some(poll), ..Self::new(demand) }
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
@@ -79,6 +88,28 @@ impl WorkerGate {
         state.note_free();
         drop(state);
         self.changed.notify_all();
+    }
+
+    /// Set the budget directly (for a budget that is not a token pool, such
+    /// as idle CPUs). Lowering it admits no new leases until running workers
+    /// sleep below it.
+    pub fn set_tokens(&self, tokens: usize) {
+        let mut state = self.lock();
+        if state.open || state.tokens == tokens {
+            return;
+        }
+        let raised = tokens > state.tokens;
+        state.tokens = tokens;
+        state.note_free();
+        drop(state);
+        if raised {
+            self.changed.notify_all();
+        }
+    }
+
+    /// Leases held now.
+    pub fn leased(&self) -> usize {
+        self.lock().leased
     }
 
     /// Remove tokens that stayed free for `idle`, for return to the budget.
@@ -146,7 +177,19 @@ impl WorkerGate {
             if stop() {
                 break false;
             }
-            state = self.changed.wait(state).unwrap_or_else(|p| p.into_inner());
+            state = match self.poll {
+                None => self.changed.wait(state).unwrap_or_else(|p| p.into_inner()),
+                Some(poll) => {
+                    let (state, timeout) = self.changed.wait_timeout(state, poll).unwrap_or_else(|p| p.into_inner());
+                    if !timeout.timed_out() {
+                        state
+                    } else {
+                        drop(state);
+                        (self.demand)();
+                        self.lock()
+                    }
+                }
+            };
         };
         state.waiting -= 1;
         leased

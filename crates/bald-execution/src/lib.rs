@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::io;
 use std::num::NonZeroUsize;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 static NEXT_GENERATION: AtomicU64 = AtomicU64::new(1);
 static PROCESS_MAXIMUM: AtomicUsize = AtomicUsize::new(0);
@@ -64,9 +64,43 @@ impl Drop for HelperSlot {
     }
 }
 
+static SIZE_TO_CAPACITY: AtomicBool = AtomicBool::new(false);
+/// A fixed worker ceiling for an ungated short link (0: none).
+static POOL_CAP: AtomicUsize = AtomicUsize::new(0);
+
+/// Create later pools no wider than `workers`, and size helpers to it as to
+/// an explicit worker count. For a short link that read its capacity once.
+pub fn cap_workers(workers: usize) {
+    POOL_CAP.store(workers.max(1), Ordering::Relaxed);
+}
+
+/// Create later pools no wider than the build's capacity at creation. For
+/// short links: their pools' thread starts cost more than gating saves, and
+/// they finish before capacity changes much. Longer links keep full pools,
+/// whose gated workers join as capacity returns.
+pub fn size_pools_to_capacity() {
+    SIZE_TO_CAPACITY.store(true, Ordering::Relaxed);
+}
+
 fn gated(builder: rayon::ThreadPoolBuilder) -> rayon::ThreadPoolBuilder {
+    let builder = match POOL_CAP.load(Ordering::Relaxed) {
+        0 => builder,
+        cap => {
+            let workers = builder.get_num_threads().min(cap);
+            builder.num_threads(workers)
+        }
+    };
     match GATE.get() {
-        Some(gate) if builder.get_worker_gate().is_none() => builder.worker_gate(Some(gate.clone())),
+        Some(gate) if builder.get_worker_gate().is_none() => {
+            let builder = match CAPACITY.get().filter(|_| SIZE_TO_CAPACITY.load(Ordering::Relaxed)) {
+                Some(capacity) => {
+                    let workers = builder.get_num_threads().min(capacity().max(1));
+                    builder.num_threads(workers)
+                }
+                None => builder,
+            };
+            builder.worker_gate(Some(gate.clone()))
+        }
         _ => builder,
     }
 }
@@ -148,7 +182,10 @@ pub fn helpers(requested: usize) -> usize {
     match EXPLICIT_WORKERS.load(Ordering::Relaxed) {
         // At least one: output preparation must not stall a large link
         // that started while the build was busy; slots admit the rest.
-        0 => CAPACITY.get().map_or(requested, |capacity| requested.min((capacity() / 4).max(1))),
+        0 => match POOL_CAP.load(Ordering::Relaxed) {
+            0 => CAPACITY.get().map_or(requested, |capacity| requested.min((capacity() / 4).max(1))),
+            cap => requested.min((cap / 4).max(1)),
+        },
         workers => requested.min(workers / 4),
     }
 }
