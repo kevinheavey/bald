@@ -4,6 +4,7 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 from itertools import product
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -61,14 +62,7 @@ def diagnosis(lld, report, warn, fatal, quiet, keep):
     return ("silent" if quiet else "warning" if warn else "error"), quiet or keep or (warn and not fatal)
 
 
-def check_image(work, kind, archive, follow_partial, gnu):
-    image = work / "image"
-    elf = Elf(image.read_bytes())
-    require(elf.machine == 62 and elf.type == {"exec": 2, "shared": 3, "pie": 3, "partial": 1}[kind],
-            "wrong output kind")
-    symbols = elf.symbols(section(elf, ".symtab"))
-    choice = [s for s in symbols if s["name"] == "choice"]
-    require(len(choice) == 1 and bool(choice[0]["shndx"]) == archive, "wrong definition of choice")
+def dynamic_flags(elf):
     needed = []
     pie = False
     for dyn in (s for s in elf.sections if s["type"] == 6):
@@ -79,6 +73,18 @@ def check_image(work, kind, archive, follow_partial, gnu):
                 needed.append(elf.cstr(strings["offset"] + value))
             if tag == 0x6ffffffb:
                 pie = bool(value & 0x08000000)
+    return needed, pie
+
+
+def check_image(work, kind, archive, follow_partial, gnu):
+    image = work / "image"
+    elf = Elf(image.read_bytes())
+    require(elf.machine == 62 and elf.type == {"exec": 2, "shared": 3, "pie": 3, "partial": 1}[kind],
+            "wrong output kind")
+    symbols = elf.symbols(section(elf, ".symtab"))
+    choice = [s for s in symbols if s["name"] == "choice"]
+    require(len(choice) == 1 and bool(choice[0]["shndx"]) == archive, "wrong definition of choice")
+    needed, pie = dynamic_flags(elf)
     require(pie == (kind == "pie") and needed == ([] if archive else ["libchoice.so"]), "wrong dynamic flags or dependencies")
     env = {"LD_LIBRARY_PATH": str(work.parent), "LD_PRELOAD": str(work.parent / "defs.so")}
     if kind == "partial":
@@ -161,6 +167,84 @@ def check_driver(root, name, driver, lld, gnu):
     return checked
 
 
+def nested_fixtures(root, gnu):
+    """Four required functions, each available from an archive and a DSO."""
+    note = '\n.section .note.GNU-stack,"",@progbits\n'
+    calls = "\n".join(f"call part{i}@PLT\nor %eax,%ebx" for i in range(4))
+    entry = ".globl _start\n_start: xor %ebx,%ebx\n" + calls + "\nmov %ebx,%edi\nmov $60,%eax\nsyscall"
+    (root / "nested.o").write_bytes(assemble(root, entry + note))
+    defs = [".data"]
+    for i, archive in product(range(4), (False, True)):
+        missing = f"missing_{'archive' if archive else 'dso'}_{i}"
+        defs.append(f".globl {missing}\n{missing}: .quad 0")
+        provider = (f".globl part{i}\n.type part{i},@function\npart{i}: mov ${1 << i if archive else 0},%eax\nret"
+                    f"\n.data\n.quad {missing}")
+        obj = root / f"part{i}.o"
+        obj.write_bytes(assemble(root, provider + note))
+        if archive:
+            subprocess.run(["ar", "rcs", f"libpart{i}.a", obj], check=True, cwd=root)
+        else:
+            lib = f"libpart{i}.so"
+            subprocess.run([gnu, "-shared", "-soname", lib, "-o", lib, obj], check=True, cwd=root)
+    (root / "nested-defs.o").write_bytes(assemble(root, "\n".join(defs) + note))
+    subprocess.run([gnu, "-shared", "-o", "nested-defs.so", "nested-defs.o"], check=True, cwd=root)
+
+
+def nested_links(root, name, driver, lld):
+    work = root / (name + "-nested")
+    work.mkdir()
+    image = work / "image"
+    checked = 0
+    # Check immediate failure, ordinary warnings, promoted warnings and forced output.
+    severities = ((False, False, False), (True, False, False), (True, True, False), (False, True, True))
+    for mask, partial, (objects, libraries), (warn, fatal, keep) in product(
+            range(16), (False, True), PAIR, severities):
+        archives = 15 if partial else mask
+        requested = {f"missing_{'archive' if archives & (1 << i) else 'dso'}_{i}"
+                     for i in range(4) if not partial and (objects if archives & (1 << i) else libraries)}
+        level, publish = diagnosis(lld, bool(requested), warn, fatal, False, keep)
+        search = ["-Bstatic" if mask & (1 << i) else "-Bdynamic" for i in range(4)]
+        tokens = (search[0], "-lpart0", "--push-state", search[3], "--push-state", search[1], "-lpart1",
+                  "--push-state", search[2], "--push-state", "-Bdynamic",
+                  *(("-r",) if partial else ()), *policy_flags(objects, libraries, True),
+                  "--pop-state", "-lpart2", "--pop-state", "--pop-state", "-lpart3", "--pop-state")
+        interpreter = ("--dynamic-linker=" + INTERP,) if archives != 15 else ()
+        args = [*driver, "-L..", *interpreter, "../nested.o", *tokens, "--warn-unresolved-symbols" if warn
+                else "--error-unresolved-symbols", *(("--fatal-warnings",) if fatal else ()),
+                *(("--noinhibit-exec",) if keep else ()), "-o", image]
+        image.unlink(missing_ok=True)
+        out = subprocess.run(args, cwd=work, capture_output=True, text=True, env={"LC_ALL": "C"}, timeout=10)
+        why = f"{args}: expected {level}, publish={publish}\n{out.stderr}"
+        require(out.returncode == (0 if publish else 1) and image.is_file() == publish, why)
+        names = set(re.findall(r"\bmissing_(?:archive|dso)_[0-3]\b", out.stderr))
+        if requested:
+            # A hard error can terminate one resolution phase before another runs.
+            require(names and names <= requested and ("warning:" in out.stderr) == (level == "warning"), why)
+            if publish:
+                require(names == requested, why)
+        else:
+            require(not out.stderr.strip(), why)
+        if publish:
+            elf = Elf(image.read_bytes())
+            require(elf.type == (1 if partial else 2), why)
+            symbols = elf.symbols(section(elf, ".symtab"))
+            expected = {f"part{i}": bool(archives & (1 << i)) for i in range(4)}
+            providers = {s["name"]: bool(s["shndx"]) for s in symbols if s["name"] in expected}
+            require(providers == expected, why)
+            needed, pie = dynamic_flags(elf)
+            require(not pie and needed == [f"lib{part}.so" for part, archive in expected.items() if not archive], why)
+            if partial:
+                reloc = section(elf, ".rela.data")
+                targets = {symbols[elf.u("QQq", offset)[1] >> 32]["name"]
+                           for offset in range(reloc["offset"], reloc["offset"] + reloc["size"], reloc["entsize"])}
+                require(targets == {f"missing_archive_{i}" for i in range(4)}, why)
+            else:
+                env = {"LD_LIBRARY_PATH": str(root), "LD_PRELOAD": str(root / "nested-defs.so")}
+                require(subprocess.run([image], env=env, cwd=work, timeout=5).returncode == archives, why)
+        checked += 1
+    return checked
+
+
 def check_script_search(root, driver, name):
     work = root / name
     work.mkdir()
@@ -197,7 +281,8 @@ def main():
     if linker is None:
         verify_policy_harnesses(("cli_contract_defaults", "cli_contract_transition", "cli_contract_outcome"),
                                 ("partial output changes the provider", "GNU preserves the DSO default after shared output",
-                                 "LLD fatal warning blocks forced archive output"), package="bald-args-parse-a")
+                                 "LLD fatal warning blocks forced archive output", "nested pop preserves four operands",
+                                 "four operands with mixed providers and two warnings"), package="bald-args-parse-a")
         verify_policy_harnesses(("lld_search_path_operand_role",), (), package="bald-driver-options")
         linker = build_linker()
     linker = linker.resolve(strict=True)
@@ -206,6 +291,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="bald-cli-contract-") as tmp:
         root = Path(tmp)
         fixtures(root, gnu)
+        nested_fixtures(root, gnu)
         with ThreadPoolExecutor(max_workers=4) as pool:
             jobs = []
             for lld, ref in ((False, gnu), (True, llvm)):
@@ -214,6 +300,7 @@ def main():
                 bald.symlink_to(linker)
                 for label, driver in (("reference", [ref]), ("bald", [bald, "--no-incremental", "--threads=1", "--no-fork"])):
                     jobs.append(pool.submit(check_driver, root, label + "-" + name, driver, lld, gnu))
+                    jobs.append(pool.submit(nested_links, root, label + "-" + name, driver, lld))
                     if lld:
                         jobs.append(pool.submit(check_script_search, root, driver, label + "-scripts"))
             total = sum(job.result() for job in jobs)

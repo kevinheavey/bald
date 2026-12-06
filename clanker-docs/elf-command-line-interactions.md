@@ -12,30 +12,36 @@ disagree on whether forced output survives a fatal warning.
 Three Kani harnesses check this decision as one contract for both drivers.
 The base case uses the parser defaults after the entry object. The induction
 step selects an arbitrary valid prefix state and one more option or operand.
-It compares the production state to an independent model, including the
-saved search setting, the setting recorded at the library, and both sources'
-unresolved policies. The final harness checks mode conflicts, archive or DSO
-search, which source's policy applies, diagnostic severity and the decision
-to publish an otherwise successful link. Reachability assertions exercise a
-partial link overriding earlier dynamic search, GNU shared-mode history, and
-LLD promoting a forced-output warning.
+It compares the production state to an independent model after each accepted
+step. That includes the search setting at each library operand, the saved
+settings restored by successive pops, and both sources' unresolved policies.
+The final harness checks mode conflicts, each operand's effective search
+after finalization, which providers' undefined references require reporting,
+and whether their combined diagnostics block an otherwise successful output.
+Kani must reach a pop that preserves four operands and a mix of archive and
+DSO providers that produces two warnings. It must also reach a partial link
+overriding an earlier dynamic search, GNU shared-mode history, and LLD
+promoting a forced-output warning.
 
 | Modeled events | Canonical switches |
 | --- | --- |
 | Output and library search | `-r`, `-shared`, `-pie`, `-no-pie`, `-static`, `-Bstatic`, `-Bdynamic` |
 | Object and DSO reporting | Four `--unresolved-symbols=MODE` values, `-z defs`, `-z undefs`, `--allow-shlib-undefined`, `--no-allow-shlib-undefined` |
 | Diagnostic and output policy | `--warn-unresolved-symbols`, `--error-unresolved-symbols`, `--noinhibit-exec`, `--fatal-warnings`, `--no-fatal-warnings`, `-w` |
-| Position and scope | `--push-state`, `--pop-state`, one required `-lchoice` operand |
+| Position and scope | `--push-state`, `--pop-state`, a required `-l` operand |
 
 The induction covers arbitrary finite interleavings of these 23 switch effects
-with one library operand, following the entry object. Any number of sequential
-scopes is allowed, with at most one frame open at a time. Popping an empty
-stack is checked. The assumptions are two compatible providers, one required
-archive member, one default-visible unresolved reference in the selected
-provider, a fresh output filename and no unrelated errors. The contract starts
-at the semantic handlers for normalized options. Native tests cover spelling,
-handler dispatch, filesystem lookup, ELF emission and execution. Deeper scope
-stacks are covered separately under positional library selection below.
+after the entry object, with up to four library operands and up to four
+simultaneously open scopes. The number of times scopes can open and close is
+unbounded. The proof checks an empty-stack pop and both drivers' mode
+conflicts. Each library has compatible archive and DSO providers, its archive
+member is required, and its selected provider contributes one distinct,
+ordinary, default-visible undefined reference. The output filename is fresh
+and there are no unrelated diagnostics or link failures. The proof starts
+at the semantic handlers for normalized options and ends at the output
+policy. The order of diagnostic messages, filesystem lookup and emitted
+bytes are outside that proof. The native checks exercise those links from
+argv through execution.
 
 Run the full check on x86-64 Linux with Kani 0.68.0, GNU binutils, LLD and
 the glibc interpreter at `/lib64/ld-linux-x86-64.so.2`:
@@ -45,16 +51,25 @@ python3 scripts/verify-elf-cli-contract.py
 ```
 
 The checker runs the three contract harnesses and the search-path proof
-below. Its 5,760 primary link invocations cross five mode histories, both
+below. Its 5,760 single-library link invocations cross five mode histories, both
 search settings, all nine object/DSO policy pairs, and all 16 combinations
 of warning severity, promotion, suppression and forced output on each of four
 drivers. It checks ELF type, the PIE flag, the provider's symbol and dynamic
 dependencies, as well as diagnostic and exit status. It executes published
 executables and PIEs, calls into published shared objects, and checks retained
 relocations in partial objects. Representative partial objects are linked a
-second time and executed. Another 32 invocations check mode conflicts and
-scope underflow, and ten check script selection. Pass `--linker PATH` to run
-only the native checks on an existing Bald binary.
+second time and executed.
+
+Another 2,048 invocations cover all 16 ways of selecting archive or DSO
+providers for four functions across four nested scopes. They cross executable
+and partial output with four explicit unresolved policies and four diagnostic
+settings on each driver. Each published executable returns a four-bit mask
+identifying exactly which functions came from archives. Each partial object
+must retain relocations against all four archives' missing symbols. The
+checker compares named diagnostics and inspects the symbol table. With 32
+mode-conflict and scope-underflow checks and ten script-selection checks,
+the runner makes 7,850 primary linker invocations. Pass `--linker PATH` to
+run only the native checks on an existing Bald binary.
 
 ### A filename that looked like a search option
 
