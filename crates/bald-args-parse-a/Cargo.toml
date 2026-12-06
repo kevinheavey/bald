@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-args-unresolved.workspace = true
 bald-driver-options.workspace = true
 bald-args-spelling.workspace = true
 bald-args-pe-values.workspace = true
@@ -26,6 +27,3 @@ bald-args-values.workspace = true
 
 [lints]
 workspace = true
-
-[dev-dependencies]
-bald-args-unresolved.workspace = true

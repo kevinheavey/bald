@@ -121,7 +121,8 @@ def main():
     if linker is None:
         verify_policy_harnesses(("unresolved_severity_defaults", "unresolved_severity_transition"),
                                 ("LLD forced output rejected after a fatal warning",
-                                 "GNU forced output survives a fatal warning"),
+                                 "GNU forced output survives a fatal warning",
+                                 "LLD rejects the GNU retention alias"),
                                 package="bald-args-parse-a")
         linker = build_linker()
     linker = linker.resolve(strict=True)
@@ -135,6 +136,16 @@ def main():
             bald = work / name
             bald.symlink_to(linker)
             lld = name == "ld.lld"
+            if lld:
+                # Forced output and warning suppression cannot recover an unknown option.
+                for driver, alias in product(([reference], [bald, "--no-fork"]), ("--noinhibit_exec", "-noinhibit_exec")):
+                    output = work / "alias-output"
+                    output.unlink(missing_ok=True)
+                    result = subprocess.run([*driver, KEEP, QUIET, alias, "entry.o", "object.o", "-o", output],
+                                            cwd=work, capture_output=True, text=True, timeout=10)
+                    require(result.returncode == 1 and alias in result.stderr and not output.exists(),
+                            f"{driver} failed to reject {alias}: {result.stderr}")
+                    checked += 1
             for flags, argv in cases(lld):
                 for driver, dso, report in product(([reference], [bald, "--no-incremental", "--no-fork", "--threads=1"]),
                                                    (False, True), (False, True)):

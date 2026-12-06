@@ -313,7 +313,8 @@ name. Use `--linker PATH` to run the native cases on an existing binary.
 For an ordinary strong undefined reference selected for reporting, the last
 of `--warn-unresolved-symbols` and `--error-unresolved-symbols` requests its
 severity. The last of `--fatal-warnings` and `--no-fatal-warnings` controls
-promotion. A separate setting remembers whether `--noinhibit-exec` appeared.
+promotion. A separate setting remembers a request to retain output, including
+the implicit request from GNU `-w`.
 This produces observable differences between the two linkers.
 
 | Flags on an executable with one reported unresolved reference | GNU ld | LLVM LLD |
@@ -342,18 +343,24 @@ cargo kani --tests -p bald-args-parse-a --harness gnu_unresolved_severity_pair -
 
 The fixed default and transition harnesses use the production option handler,
 ordinary-reference diagnostic classification, and fatal-warning publication
-check. They check every finite sequence of the six canonical switches in both
-drivers. The reporting decision is symbolic, so each state is checked with
-a reference that should be reported and one that should be ignored. Both
+check. They start from every typed combination of requested severity and output
+retention and check one option step against the independent model. Together
+with the default, this covers every finite sequence of the six switches in both
+drivers. The transition also checks the `--no-warnings` spelling and the GNU
+`--noinhibit_exec` alias, including rejection by LLD. The reporting decision is
+symbolic, so each state is checked with a reported and an ignored reference. Both
 dialects' outcomes for an otherwise fatal warning under forced output have
-explicit reachability checks. The proof assumes one ordinary reference and
-no independent cause of link failure.
+explicit reachability checks. As a sensitivity check, mapping every forced
+output to `ReportOnly` makes the transition proof fail for GNU warning mode.
+The proof assumes one ordinary reference and no independent cause of link failure.
 
 Run `python3 scripts/verify-elf-unresolved-severity.py` with the same x86-64
-Linux toolchain. Pass `--linker PATH` for native checks only. The 1,480 links
+Linux toolchain. Pass `--linker PATH` for native checks only. The 1,484 links
 exercise all six switches after every distinct prefix policy (12 GNU and
-16 LLD), plus default and alias cases. The missing reference comes from a
-regular object or a DSO and is separately reported or ignored. The runner
+16 LLD), plus default and alias cases. Four invocations check that LLD and
+Bald’s LLD driver reject the underscore alias even with forced output and
+suppressed warnings. The missing reference comes from a regular object or
+a DSO and is separately reported or ignored. The runner
 checks the named diagnostic, exit status, presence of a newly written output
 and ELF kind, then executes every accepted image. The object case reads the
 zero left by the unresolved relocation. The DSO case supplies the missing

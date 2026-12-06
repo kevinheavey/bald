@@ -4,15 +4,18 @@ use bald_args_diagnostics::{Diagnostics, warnings_block_output};
 use bald_args_elf::UndefAction;
 use bald_args_parse_a::unresolved_action::apply;
 use bald_args_state::{CommonState, ElfLinkState};
+use bald_args_unresolved::Severity;
 
 #[derive(Clone, Copy, Debug, PartialEq, kani::Arbitrary)]
 enum Flag {
     Warn,
     Error,
     KeepOutput,
+    KeepAlias,
     Fatal,
     Nonfatal,
     Quiet,
+    QuietLong,
 }
 
 impl Flag {
@@ -24,6 +27,8 @@ impl Flag {
             Self::Fatal => "--fatal-warnings",
             Self::Nonfatal => "--no-fatal-warnings",
             Self::Quiet => "-w",
+            Self::QuietLong => "--no-warnings",
+            Self::KeepAlias => "--noinhibit_exec",
         }
     }
 }
@@ -33,7 +38,9 @@ fn unresolved_severity_defaults() {
     let link = ElfLinkState::default();
     let common = CommonState::default();
     let diagnostics = Diagnostics::default();
-    assert!(link.undef_action == UndefAction::Fail && !link.noinhibit_exec);
+    let policy = link.unresolved_diagnostics;
+    assert!(policy.severity == Severity::Error && !policy.retains_output());
+    assert_eq!(policy.action(kani::any()), UndefAction::Fail);
     assert!(!common.fatal_warnings && !common.no_warnings);
     assert!(!diagnostics.silenced() && !diagnostics.recovering_errors());
 }
@@ -41,51 +48,51 @@ fn unresolved_severity_defaults() {
 #[kani::proof]
 #[kani::unwind(32)]
 fn unresolved_severity_transition() {
-    let (lld, warn, keep, quiet, fatal): (bool, bool, bool, bool, bool) = kani::any();
-    kani::assume(lld || !quiet || keep); // GNU -w also forces output.
+    let (lld, fatal): (bool, bool) = kani::any();
     let mut common = std::mem::ManuallyDrop::new(CommonState::default());
     let mut link = std::mem::ManuallyDrop::new(ElfLinkState::default());
     let diag = Diagnostics::default();
+    link.unresolved_diagnostics = kani::any();
+    let before = link.unresolved_diagnostics;
+    let warn = before.severity == Severity::Warning;
+    let keep = before.retains_output();
+    let quiet = kani::any::<bool>() && (lld || keep); // GNU -w also forces output.
     common.lld = lld;
     common.no_warnings = quiet;
     common.fatal_warnings = fatal;
-    link.noinhibit_exec = keep;
     if quiet {
         diag.silence();
     }
     if keep {
         diag.allow_recovered_errors();
     }
-    link.undef_action = if keep && (lld || !warn) {
-        UndefAction::ReportOnly
-    } else if warn {
-        UndefAction::Warn
-    } else {
-        UndefAction::Fail
-    };
-
     let flag: Flag = kani::any();
-    assert!(apply(&mut common, &mut link, &diag, false, flag.spelling()));
+    let accepted = flag != Flag::KeepAlias || !lld;
+    assert_eq!(apply(&mut common, &mut link, &diag, false, flag.spelling()), accepted);
+    let suppress = matches!(flag, Flag::Quiet | Flag::QuietLong);
     let warn = flag == Flag::Warn || (warn && flag != Flag::Error);
-    let keep = keep || flag == Flag::KeepOutput || (!lld && flag == Flag::Quiet);
-    let quiet = quiet || flag == Flag::Quiet;
+    let keep = keep || flag == Flag::KeepOutput || (flag == Flag::KeepAlias && accepted) || (!lld && suppress);
+    let quiet = quiet || suppress;
     let fatal = flag == Flag::Fatal || (fatal && flag != Flag::Nonfatal);
-    assert_eq!((common.no_warnings, common.fatal_warnings, link.noinhibit_exec), (quiet, fatal, keep));
+    let policy = link.unresolved_diagnostics;
+    assert_eq!(policy.severity == Severity::Warning, warn);
+    assert_eq!((common.no_warnings, common.fatal_warnings, policy.retains_output()), (quiet, fatal, keep));
     assert_eq!((diag.silenced(), diag.recovering_errors()), (quiet, keep));
-    assert_eq!(link.undef_action == UndefAction::ReportOnly, keep && (lld || !warn));
-    assert_eq!(link.undef_action == UndefAction::Fail, !warn && !keep);
+    assert_eq!(policy.action(lld) == UndefAction::ReportOnly, keep && (lld || !warn));
+    assert_eq!(policy.action(lld) == UndefAction::Fail, !warn && !keep);
 
     // At the reporting site, the existing symbol policy decides whether this
     // reference is reported. Counted warnings pass through the publication gate.
     let report: bool = kani::any();
-    let diagnostic = link.undef_action.diagnostic(lld);
+    let diagnostic = policy.action(lld).diagnostic(lld);
     assert_eq!(diagnostic == UndefAction::Warn, warn || (lld && keep));
     let counted = report && !diag.silenced() && diagnostic == UndefAction::Warn;
     let rejected = (report && diagnostic == UndefAction::Fail)
-        || warnings_block_output(common.fatal_warnings, u64::from(counted), !lld && link.noinhibit_exec);
+        || warnings_block_output(common.fatal_warnings, u64::from(counted), !lld && policy.retains_output());
     let expect_rejected =
         if lld { if warn || keep { fatal && !quiet } else { true } } else { !keep && (!warn || fatal) };
     assert_eq!(rejected, report && expect_rejected);
+    kani::cover!(flag == Flag::KeepAlias && lld && !keep, "LLD rejects the GNU retention alias");
     kani::cover!(lld && keep && counted && rejected, "LLD forced output rejected after a fatal warning");
     kani::cover!(!lld && keep && counted && fatal && !rejected, "GNU forced output survives a fatal warning");
 }

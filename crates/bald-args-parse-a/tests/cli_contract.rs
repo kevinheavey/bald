@@ -7,7 +7,7 @@ use bald_args_diagnostics::{Diagnostics, warnings_block_output};
 use bald_args_elf::{OutputKind, UndefAction, Unresolved};
 use bald_args_parse_a::unresolved_action;
 use bald_args_state::{InputScope, ParseState};
-use bald_args_unresolved::Preference;
+use bald_args_unresolved::{Preference, Severity};
 use std::mem::ManuallyDrop;
 
 #[derive(Clone, Copy, PartialEq, Debug, kani::Arbitrary)]
@@ -157,16 +157,18 @@ fn request(preference: Preference) -> Option<bool> {
 // an explicit setting from the default even when they currently agree.
 fn global_state_matches(s: &ParseState<'_>, d: &Diagnostics, m: Contract) -> bool {
     let link = &s.elf_link;
+    let policy = link.unresolved_diagnostics;
     request(link.z.unresolved.objects()) == m.objects
         && request(link.z.unresolved.libraries()) == m.libraries
         && (s.common.shared, s.elf_layout.pie, s.common.relocatable, s.common.shared_seen)
             == (m.shared, m.pie, m.partial, m.shared_seen)
         && !s.elf_layout.static_mode
         && s.input.link_static == m.search_archive
-        && (s.common.fatal_warnings, s.common.no_warnings, link.noinhibit_exec) == (m.fatal, m.quiet, m.keep)
+        && (s.common.fatal_warnings, s.common.no_warnings, policy.retains_output()) == (m.fatal, m.quiet, m.keep)
         && (d.silenced(), d.recovering_errors()) == (m.quiet, m.keep)
-        && (link.undef_action == UndefAction::ReportOnly) == (m.keep && (s.common.lld || !m.warn))
-        && (link.undef_action == UndefAction::Fail) == (!m.warn && !m.keep)
+        && (policy.severity == Severity::Warning) == m.warn
+        && (policy.action(s.common.lld) == UndefAction::ReportOnly) == (m.keep && (s.common.lld || !m.warn))
+        && (policy.action(s.common.lld) == UndefAction::Fail) == (!m.warn && !m.keep)
 }
 
 fn represents(s: &ParseState<'_>, diag: &Diagnostics, m: Contract) -> bool {
@@ -198,6 +200,10 @@ fn cli_contract_defaults() {
 fn seed_globals(s: &mut ParseState<'_>, d: &Diagnostics, m: &mut Contract, lld: bool) {
     kani::assume(m.operands.len <= LIMIT && m.saved.len <= LIMIT);
     s.common.lld = lld;
+    s.elf_link.unresolved_diagnostics = kani::any();
+    m.warn = s.elf_link.unresolved_diagnostics.severity == Severity::Warning;
+    m.keep = s.elf_link.unresolved_diagnostics.retains_output();
+    m.quiet &= lld || m.keep;
     kani::assume(m.valid_modes(lld));
     (s.common.shared, s.elf_layout.pie, s.common.relocatable, s.common.shared_seen) =
         (m.shared, m.pie, m.partial, m.shared_seen);
@@ -206,20 +212,13 @@ fn seed_globals(s: &mut ParseState<'_>, d: &Diagnostics, m: &mut Contract, lld: 
     link.z.unresolved = kani::any();
     m.objects = request(link.z.unresolved.objects());
     m.libraries = request(link.z.unresolved.libraries());
-    (s.common.fatal_warnings, s.common.no_warnings, link.noinhibit_exec) = (m.fatal, m.quiet, m.keep);
+    (s.common.fatal_warnings, s.common.no_warnings) = (m.fatal, m.quiet);
     if m.quiet {
         d.silence();
     }
     if m.keep {
         d.allow_recovered_errors();
     }
-    link.undef_action = if m.keep && (lld || !m.warn) {
-        UndefAction::ReportOnly
-    } else if m.warn {
-        UndefAction::Warn
-    } else {
-        UndefAction::Fail
-    };
     assert!(global_state_matches(s, d, *m));
 }
 
@@ -374,11 +373,12 @@ fn cli_contract_outcome() {
         expected_report |= source_reports;
     }
     let report = reports != 0;
-    let level = link.undef_action.diagnostic(lld);
+    let severity = link.unresolved_diagnostics;
+    let level = severity.action(lld).diagnostic(lld);
     let warnings = if level == UndefAction::Warn && !diag.silenced() { reports } else { 0 };
     let counted = warnings != 0;
     let hard_error = report && level == UndefAction::Fail;
-    let blocked = warnings_block_output(s.common.fatal_warnings, warnings, !lld && link.noinhibit_exec);
+    let blocked = warnings_block_output(s.common.fatal_warnings, warnings, !lld && severity.retains_output());
     let warn = m.warn || (lld && m.keep);
     let silent = !expected_report || (m.quiet && (!lld || warn));
     let published = !expected_report || if lld { warn && (m.quiet || !m.fatal) } else { m.keep || (warn && !m.fatal) };
