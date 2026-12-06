@@ -1,3 +1,8 @@
+/// String tables at least this large are written with `pwrite` from private
+/// memory rather than through the output mapping, and output preparation
+/// leaves their pages alone.
+pub const PWRITE_STRING_TABLE_MIN: u64 = 64 << 20;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct StreamingWriteRoute {
     pub workers: usize,

@@ -841,6 +841,15 @@ fn write_inner(
         stored: &bald_output_prepare::stored_ranges(&layout.sections.outsecs, (symtab_off, total_size)),
     })?;
     let out: &mut [u8] = &mut map[..total_size as usize];
+    // A large fresh string table is assembled privately and written with
+    // pwrite (see `StrtabFile`); the content writers never map its pages.
+    let strtab_file = (!strip
+        && !reused
+        && !compare_reused
+        && !tail_follows
+        && strtab_size >= bald_output_policy::output::PWRITE_STRING_TABLE_MIN)
+        .then(|| bald_output_tail::strtab_file::StrtabFile::new(&file, symtab_off + symtab_size, strtab_size as usize))
+        .flatten();
 
     let written = rayon::in_place_scope(|scope| {
         scope.spawn(|_| record());
@@ -871,6 +880,7 @@ fn write_inner(
                     strtab_off,
                     strtab_size,
                     first_global,
+                    strtab_file: strtab_file.as_ref(),
                 },
                 sections: bald_output_tail::SectionHeaderPlan {
                     shstrtab_off,
@@ -905,6 +915,9 @@ fn write_inner(
         hash_id,
         rooms,
     } = written?;
+    if let Some(strtab) = &strtab_file {
+        strtab.finish().map_err(|error| anyhow::Error::new(error).context("cannot write the string table"))?;
+    }
 
     if let Some(shrink) = shrink {
         shrink.join().map_err(|_| anyhow::anyhow!("output truncation panicked"))??;

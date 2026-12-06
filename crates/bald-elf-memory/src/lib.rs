@@ -506,7 +506,7 @@ pub fn symbol_tail_lower_bound(
         return 0;
     }
     // Sixteen bytes, an ELF32 entry, bounds both classes.
-    globals
+    let (entries, names) = globals
         .par_iter()
         .filter_map(|global| {
             let bald_resolve_types::Definition::Section(at) = global.def else { return None };
@@ -514,9 +514,11 @@ pub fn symbol_tail_lower_bound(
             let live = file.sym_real_section(at.sym.index()).is_none_or(|section| {
                 discarded.get(at.file.index()).and_then(Option::as_deref).is_none_or(|mask| !mask[section.index()])
             });
-            live.then(|| 16 + global.name().len() + 1)
+            live.then(|| (16, global.name().len() + 1))
         })
-        .sum()
+        .reduce(|| (0, 0), |a, b| (a.0 + b.0, a.1 + b.1));
+    // A string table this large is written with pwrite, not prepared.
+    if names as u64 >= bald_output_policy::output::PWRITE_STRING_TABLE_MIN { entries } else { entries + names }
 }
 
 /// Live copied bytes, less GNU pubnames when `--gdb-index` omits them.

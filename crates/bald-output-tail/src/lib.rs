@@ -1,3 +1,4 @@
+pub mod strtab_file;
 mod symbols64;
 use anyhow::{Context, Result};
 use bald_error::implementation::{integer_context as int_context, literal, message, missing};
@@ -14,6 +15,7 @@ use bald_layout_placement::sym_size;
 use bald_layout_types::OutputRelocationSection;
 use bald_layout_types::SymChunk;
 use bald_output_digest::{DIGEST_CHUNK, DigestPartial, digest_chunk_partial};
+use strtab_file::StrtabFile;
 
 #[derive(Clone, Copy)]
 pub struct TailLayout<'a> {
@@ -41,6 +43,8 @@ pub struct SymbolTablePlan<'a, 'link> {
     pub strtab_off: u64,
     pub strtab_size: u64,
     pub first_global: u32,
+    /// Assemble `.strtab` here and write it to the file, not the mapping.
+    pub strtab_file: Option<&'a StrtabFile>,
 }
 
 /// `.symtab_shndx`: the true section index of each symbol whose `st_shndx`
@@ -225,6 +229,7 @@ pub fn write_tail(request: TailRequest<'_, '_>, tail: &mut [u8]) -> Result<Optio
                 strtab_off,
                 strtab_size,
                 first_global,
+                strtab_file,
             },
         sections:
             SectionHeaderPlan {
@@ -277,6 +282,13 @@ pub fn write_tail(request: TailRequest<'_, '_>, tail: &mut [u8]) -> Result<Optio
         let (sym_region, str_region) = table_region.split_at_mut(symtab_size);
         let strtab_len = usize::try_from(strtab_size).map_err(|e| int_context(e, "string-table size exceeds usize"))?;
         let (str_region, shndx_region) = str_region.split_at_mut(strtab_len.min(str_region.len()));
+        // SAFETY: this writer is the buffer's only user until `write_out`.
+        let str_region = match strtab_file {
+            Some(file) if file.range() == (strtab_off as usize..strtab_off as usize + str_region.len()) => unsafe {
+                file.bytes_mut()
+            },
+            _ => str_region,
+        };
         // The padding up to `.symtab_shndx` and its entries, zero but for
         // the `SHN_XINDEX` ones: none at all in an ordinary link.
         shndx_region.fill(0);
@@ -481,6 +493,9 @@ pub fn write_tail(request: TailRequest<'_, '_>, tail: &mut [u8]) -> Result<Optio
         );
         locals?;
         globals?;
+        if let Some(file) = strtab_file {
+            file.write_out();
+        }
     }
     // -z nosectionheader: the file ends with the last section. No
     // header table, and none of the name and symbol tables that only
@@ -787,7 +802,10 @@ pub fn write_tail(request: TailRequest<'_, '_>, tail: &mut [u8]) -> Result<Optio
             // The complete chunk range was checked once above, keeping
             // this parallel hashing loop branch-free.
             let chunk_index = tail_chunk + k;
-            let partial = digest_chunk_partial(chunk_index, chunk);
+            let partial = match strtab_file.filter(|_| !strip) {
+                Some(file) => digest_with_strtab(file, chunk_index, chunk),
+                None => digest_chunk_partial(chunk_index, chunk),
+            };
             #[cfg(target_os = "linux")]
             if (streaming_write && !giant_write) || compare_reused {
                 let discard = chunk.len() & !4095;
@@ -801,6 +819,23 @@ pub fn write_tail(request: TailRequest<'_, '_>, tail: &mut [u8]) -> Result<Optio
         })
         .collect();
     Ok(Some(partials))
+}
+
+/// A digest chunk's partial when `.strtab` lives in `file`'s buffer rather
+/// than in the mapped `chunk`.
+fn digest_with_strtab(file: &StrtabFile, chunk_index: usize, chunk: &[u8]) -> DigestPartial {
+    let start = chunk_index * DIGEST_CHUNK;
+    let table = file.range();
+    let (from, to) = (start.max(table.start), (start + chunk.len()).min(table.end));
+    if from >= to {
+        return digest_chunk_partial(chunk_index, chunk);
+    }
+    if from == start && to == start + chunk.len() {
+        return digest_chunk_partial(chunk_index, &file.bytes()[from - table.start..to - table.start]);
+    }
+    let mut bytes = chunk.to_vec();
+    bytes[from - start..to - start].copy_from_slice(&file.bytes()[from - table.start..to - table.start]);
+    digest_chunk_partial(chunk_index, &bytes)
 }
 
 #[cfg(test)]
