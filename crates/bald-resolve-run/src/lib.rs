@@ -80,12 +80,22 @@ pub struct UndefinedDiagnosticInputs<'a, 'link> {
     pub ld_lld: bool,
     pub debug: bald_layout_bin_names::DebugOutput,
 }
+/// Globals few enough that `merge_mid` copies them.
+const SMALL_GLOBALS: usize = 1 << 16;
 /// Concatenate the shard-local tables and rebase every encoded global index.
 fn merge_mid<'link>(mid: ResolveMid<'link>, spare: usize) -> Result<MergedResolution<'link>> {
     let ResolveMid { name_hash_keys, mut globals, shard_out, file_globals, mut errors, keyed } = mid;
     // This may conservatively remain true when a later strong definition overrides every COMMON, which is harmless.
     let has_common = shard_out.iter().any(|out| out.saw_common);
     globals.reserve(spare);
+    // Small links: later stages read the records faster from a fresh copy
+    // than from the shards' parallel writes (rust-release layout -0.9 ms);
+    // the copy costs more than it saves past a few megabytes.
+    if globals.len() <= SMALL_GLOBALS {
+        let mut fresh = Vec::with_capacity(globals.capacity());
+        fresh.append(&mut globals);
+        globals = fresh;
+    }
     let total = |count: fn(&ShardOut<'link>) -> usize| shard_out.iter().map(count).sum::<usize>();
     let mut positional_history = Vec::with_capacity(total(|out| out.positional_history.len()));
     let mut undefined = Vec::with_capacity(total(|out| out.undefined.len()));
