@@ -706,7 +706,7 @@ same base: synthetic archive-scan +1.5 ms (+5%), sections +0.5 ms, Zed and
 rustc-driver within noise. Recording rows costs more than the probes it
 saves. Patch: /root/scratch/recorded-def-rows.patch.
 
-## Plan: keyed resolution (2026-12-06, started)
+## Plan: keyed resolution (2026-12-06, landed)
 
 ### Why
 
@@ -774,3 +774,43 @@ or slower alone; they are judged together.
   on the 4-thread headline, ~0 at 32 threads.
 - Huge-page budget changes: neutral on longer runs.
 - Write phase: Bald is already faster than Wild.
+
+### Result (landed 2026-12-07)
+
+What shipped differs from the plan in where the time went:
+
+- **Restructured walk (all links).** Resolution numbers each shard's
+  names first, then applies the rules to `Global`s in their final places
+  and writes final `GlobalId`s per (file, symbol). `merge_mid` only joins
+  small lists: no record copy, no id rebase. A small link (at most 64K
+  globals) still copies its records once, into a fresh array: later
+  stages read them faster from there (rust-release layout -0.9 ms).
+- **Key numbering (some executables).** Extraction keeps its final table
+  and the member rows (`bald-resolve-name-keys`). Phase 1 gives every
+  occurrence its key and marks the keys that occur. A shard numbers its
+  table range by key (word bases plus popcount), so only the unkeyed
+  names need the ordered numbering walk. Lookups by name probe the table
+  (`NameIndex`), and the shard maps hold only the unkeyed names. Measured
+  against first-occurrence numbering on the same walk: archive-scan
+  -0.6 ms, Zed and the debug shape level, rustc-driver +1.6 ms (a
+  shared library: its export lookups go through the larger table, about
+  4x a map probe). So keys apply only to executables whose occurrences
+  nearly all carry a member row (at most 1/8 without). They never apply
+  to a table that filters definitions, whose membership depends on a
+  per-link random hash.
+- **`.symtab` in global order** under the LLD personality too (Zed
+  -6 ms: layout's record compaction no longer gathers by first mention).
+- **Determinism fixes found on the way:** the table's shard count is now
+  fixed (16), not a function of the worker count, and the table filter's
+  randomness rules out key numbering (see above).
+
+Measured against main ad8ea4f0ea (scorecard-dev, 10 rounds, default
+threads, `--equivalent`; paired `ab.py` where the scorecard was noisy):
+rust-release +5.4%, w8-gc +2.6%, w6-nogc +2.1%, rustc-driver +1.9%,
+mold-debug +1.7%, w10-rust-dbg +1.1%, Zed -1.2 to -1.5% wall (paired),
+bevy-dylib -1.1% (paired), synthetic resolve-heavy -7%,
+version-classify -3.6%; the other rows are level.
+
+Not done, and why: retiring the shard maps outright (unkeyed names still
+need them) and a deterministic definition filter (the route hash reads
+three words: too many collisions to filter with).
