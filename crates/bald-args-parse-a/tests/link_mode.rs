@@ -1,26 +1,11 @@
 #![cfg(kani)]
 
+mod support;
+
 use bald_args_common::{InputKind, finish_library_search};
 use bald_args_elf::OutputKind;
-use bald_args_parse_a::{State, link_mode::apply};
 use bald_args_state::{InputScope, ParseState};
-
-fn dispatch(s: &mut ParseState<'_>, flag: &str) -> Result<bool, &'static str> {
-    apply(
-        &mut State {
-            input: &mut s.input,
-            formats: &mut s.script.input_format_events,
-            common: &mut s.common,
-            elf_layout: &mut s.elf_layout,
-            elf_link: &mut s.elf_link,
-            elf_dynamic: &mut s.elf_dynamic,
-            diagnostics: &mut s.diagnostics,
-            macho: &mut s.macho,
-            pe_gnu: false,
-        },
-        flag,
-    )
-}
+use support::dispatch;
 
 #[derive(Clone, Copy, Debug, PartialEq, kani::Arbitrary)]
 enum Switch {

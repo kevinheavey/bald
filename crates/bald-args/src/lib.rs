@@ -151,14 +151,13 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
     if silent {
         diagnostics.silence();
     }
-    let mut argv = argv.into_iter();
     let parsed = bald_args_parser::parse_options(
         diagnostics,
         (chroot, pe_gnu, slash::Flags::for_program(program), lld, driver),
         native_argv,
         script_remap,
         incremental.requested,
-        &mut bald_args_spelling::JoinedValues::new(&mut argv, syntax),
+        (&argv, syntax),
     );
     let parsed = match parsed {
         Ok(parsed) => parsed,

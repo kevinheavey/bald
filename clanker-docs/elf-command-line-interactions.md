@@ -1,5 +1,87 @@
 # ELF command-line interaction verification
 
+## Mixed ELF options from a library request to an output file
+
+For an entry object that calls `choice`, both `libchoice.a` and `libchoice.so`
+can supply it. Each provider has its own ordinary strong undefined reference.
+The same `--unresolved-symbols=ignore-in-object-files` can therefore allow
+the archive link and reject the DSO link. A later `-r` can change which
+provider is selected even after the operand has been read. GNU and LLD also
+disagree on whether forced output survives a fatal warning.
+
+Three Kani harnesses check this decision as one contract for both drivers.
+The base case uses the parser defaults after the entry object. The induction
+step selects an arbitrary valid prefix state and one more option or operand.
+It compares the production state to an independent model, including the
+saved search setting, the setting recorded at the library, and both sources'
+unresolved policies. The final harness checks mode conflicts, archive or DSO
+search, which source's policy applies, diagnostic severity and the decision
+to publish an otherwise successful link. Reachability assertions exercise a
+partial link overriding earlier dynamic search, GNU shared-mode history, and
+LLD promoting a forced-output warning.
+
+| Modeled events | Canonical switches |
+| --- | --- |
+| Output and library search | `-r`, `-shared`, `-pie`, `-no-pie`, `-static`, `-Bstatic`, `-Bdynamic` |
+| Object and DSO reporting | Four `--unresolved-symbols=MODE` values, `-z defs`, `-z undefs`, `--allow-shlib-undefined`, `--no-allow-shlib-undefined` |
+| Diagnostic and output policy | `--warn-unresolved-symbols`, `--error-unresolved-symbols`, `--noinhibit-exec`, `--fatal-warnings`, `--no-fatal-warnings`, `-w` |
+| Position and scope | `--push-state`, `--pop-state`, one required `-lchoice` operand |
+
+The induction covers arbitrary finite interleavings of these 23 switch effects
+with one library operand, following the entry object. Any number of sequential
+scopes is allowed, with at most one frame open at a time. Popping an empty
+stack is checked. The assumptions are two compatible providers, one required
+archive member, one default-visible unresolved reference in the selected
+provider, a fresh output filename and no unrelated errors. The contract starts
+at the semantic handlers for normalized options. Native tests cover spelling,
+handler dispatch, filesystem lookup, ELF emission and execution. Deeper scope
+stacks are covered separately under positional library selection below.
+
+Run the full check on x86-64 Linux with Kani 0.68.0, GNU binutils, LLD and
+the glibc interpreter at `/lib64/ld-linux-x86-64.so.2`:
+
+```sh
+python3 scripts/verify-elf-cli-contract.py
+```
+
+The checker runs the three contract harnesses and the search-path proof
+below. Its 5,760 primary link invocations cross five mode histories, both
+search settings, all nine object/DSO policy pairs, and all 16 combinations
+of warning severity, promotion, suppression and forced output on each of four
+drivers. It checks ELF type, the PIE flag, the provider's symbol and dynamic
+dependencies, as well as diagnostic and exit status. It executes published
+executables and PIEs, calls into published shared objects, and checks retained
+relocations in partial objects. Representative partial objects are linked a
+second time and executed. Another 32 invocations check mode conflicts and
+scope underflow, and ten check script selection. Pass `--linker PATH` to run
+only the native checks on an existing Bald binary.
+
+### A filename that looked like a search option
+
+With `ld.lld -T select.ld entry.o -o -Lghost -Lreal`, the word `-Lghost`
+names the output file. Bald also used it as a directory when looking ahead
+for linker scripts. With different copies of `select.ld` in `ghost` and
+`real`, both commands succeeded. Bald's executable returned 47 from the
+script in `ghost`. LLVM LLD's returned 19 from the script in `real`. With no
+real search path, LLD diagnosed a missing script and Bald wrote an executable.
+
+At `23cc9920d2` the failing proof gives Kani the choice of `-L` or `-o` as
+the owner of the following `-Lghost` word. It selects `-o` and fails the
+search-directory assertion. Replay it at that commit with:
+
+```sh
+cargo kani --tests -p bald-args-spelling --harness lld_search_path_operand_role -Z concrete-playback --concrete-playback print
+```
+
+The fixed lookahead uses the driver's existing option-arity scanner. A Kani
+harness checks the two token roles in the production scanner. A separate
+exhaustive Rust test puts a directory-looking operand and a genuine following
+directory after each spelling in the pinned 657-row ELF option schema,
+including both forms of joined-or-separate options. This also checks that
+the order of actual directories is preserved. Run it with
+`cargo test -p bald-driver-options --test library_path_roles`.
+[LLD search-path collection](https://github.com/llvm/llvm-project/blob/llvmorg-22.1.8/lld/ELF/Driver.cpp#L1550)
+
 ## ELF output mode and library search
 
 A final relocatable link takes an archive for every `-l` operand, even one
