@@ -5,9 +5,9 @@ use bald_codeview_types as types;
 use bald_error::implementation::integer_context as int_context;
 use bald_pdb_model::{Module, ModuleStream, begin_symbol_record, finish_symbol_record, push32};
 use rustc_hash::FxHashMap;
-pub fn build_module_stream(
+pub fn build_module_stream<K: std::borrow::Borrow<str> + Eq + std::hash::Hash>(
     module: &Module<'_>,
-    name_ids: &FxHashMap<&str, u32>,
+    name_ids: &FxHashMap<K, u32>,
     type_map: &types::Map,
     ids: &types::Records,
 ) -> Result<ModuleStream> {

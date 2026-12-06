@@ -133,11 +133,11 @@ pub(crate) fn has_object_name(module: &Module<'_>) -> bool {
 /// S_UDT/S_CONSTANT records go to `globals` instead: the global symbol stream carries them
 /// once for the whole PDB, as LLD and MSVC do, rather than in every module
 /// that includes the same headers.
-pub fn append(
+pub fn append<K: std::borrow::Borrow<str> + Eq + std::hash::Hash>(
     out: &mut Vec<u8>,
     globals: &mut Vec<u8>,
     module: &Module<'_>,
-    names: &FxHashMap<&str, u32>,
+    names: &FxHashMap<K, u32>,
     map: &Map,
     ids: &types::Records,
 ) -> Result<()> {
@@ -317,7 +317,7 @@ mod tests {
             &mut output,
             &mut Vec::new(),
             &module,
-            &FxHashMap::default(),
+            &FxHashMap::<&str, u32>::default(),
             &Map::default(),
             &types::Records::default(),
         )
@@ -338,7 +338,7 @@ mod tests {
             &mut output,
             &mut Vec::new(),
             &module,
-            &FxHashMap::default(),
+            &FxHashMap::<&str, u32>::default(),
             &Map::default(),
             &types::Records::default(),
         )
@@ -354,7 +354,7 @@ mod tests {
                 &mut vec![],
                 &mut vec![],
                 &module,
-                &FxHashMap::default(),
+                &FxHashMap::<&str, u32>::default(),
                 &Map::default(),
                 &types::Records::default()
             )
@@ -366,7 +366,7 @@ mod tests {
                 &mut vec![],
                 &mut vec![],
                 &module,
-                &FxHashMap::default(),
+                &FxHashMap::<&str, u32>::default(),
                 &Map::default(),
                 &types::Records::default()
             )

@@ -13,11 +13,12 @@ use bald_codeview_types::{
 };
 use bald_error::implementation::integer_context as int_context;
 use bald_graph_components::Components;
-use bald_parallel_write::{SharedMut, UninitVec};
+use bald_parallel_write::{SharedMut, UninitVec, assume_init_mut};
 use bald_pdb_model::TypeSource;
 use bald_pdb_type_server::type_server::{Dependency, Server};
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHasher};
+use std::mem::MaybeUninit;
 use std::{
     hash::{Hash, Hasher},
     path::{Path, PathBuf},
@@ -31,12 +32,21 @@ enum Input<'a> {
     Embedded(&'a [u8]),
     Server(Server),
 }
-struct Parsed<'a> {
-    records: Vec<Record<'a>>,
-    references: Vec<Reference>,
+/// One source's records and references, as `fingerprint` reads them.
+struct View<'v, 'a> {
+    records: &'v [Record<'a>],
+    references: &'v [Reference],
     id_start: Option<usize>,
-    order: Vec<usize>,
-    hashes: Vec<u64>,
+}
+/// A parsed source, borrowed from the merge's `Buffers`.
+struct Parsed<'v, 'a> {
+    records: &'v [Record<'a>],
+    references: &'v [Reference],
+    id_start: Option<usize>,
+    /// Record indices in the scalar merger's order; a source has fewer than
+    /// 2^32 records, as its references are numbered in `u32`.
+    order: &'v [u32],
+    hashes: &'v [u64],
 }
 #[derive(Clone, Copy)]
 struct Entry {
@@ -64,7 +74,8 @@ fn normalized(record: &Record<'_>, bytes: &mut Vec<u8>) -> Result<()> {
 /// replaced by its target's fingerprint or, for a target in `cycle` (the
 /// input-ordered records of the cycle being hashed), its position there.
 fn record_hash(
-    parsed: &Parsed<'_>,
+    parsed: &View<'_, '_>,
+    hashes: &[u64],
     index: usize,
     cycle: &[usize],
     bytes: &mut Vec<u8>,
@@ -78,7 +89,7 @@ fn record_hash(
         &bytes[..]
     };
     let mut at = 0;
-    for reference in record.references(&parsed.references) {
+    for reference in record.references(parsed.references) {
         let offset = usize::from(reference.at);
         // Length-delimited byte spans preserve field boundaries while
         // replacing local indices with structural target identities.
@@ -92,7 +103,7 @@ fn record_hash(
             let target = dependency(value, reference.space, parsed.id_start);
             match cycle.binary_search(&target) {
                 Ok(position) => (u64::MAX, position).hash(hash),
-                Err(_) => parsed.hashes[target].hash(hash),
+                Err(_) => hashes[target].hash(hash),
             }
         }
         at = offset + 4;
@@ -112,9 +123,15 @@ fn finish(hash: u64, space: Space) -> u64 {
 /// is found. A cycle's records take consecutive ranks in input order, and
 /// each one's fingerprint covers the whole cycle and its position in it, so
 /// an identical cycle groups as a unit, as the scalar merger's does.
-fn fingerprint(parsed: &mut Parsed<'_>) -> Result<()> {
+fn fingerprint(parsed: &View<'_, '_>, order: &mut [u32], hashes: &mut [u64]) -> Result<()> {
+    debug_assert!(order.len() == parsed.records.len() && hashes.len() == parsed.records.len());
     let mut states = vec![0u8; parsed.records.len()];
-    parsed.hashes.resize(parsed.records.len(), 0);
+    // The postorder visits every record exactly once, filling `order`.
+    let mut ordered = 0usize;
+    let mut emit = |index: usize| {
+        order[ordered] = index as u32;
+        ordered += 1;
+    };
     let mut stack = Vec::new();
     let mut bytes = Vec::new();
     // From the first cycle on: the component search, which records it may
@@ -132,7 +149,7 @@ fn fingerprint(parsed: &mut Parsed<'_>) -> Result<()> {
         while let Some((index, next_ref)) = stack.last_mut() {
             let index = *index;
             let record = &parsed.records[index];
-            let refs = record.references(&parsed.references);
+            let refs = record.references(parsed.references);
             if let Some(reference) = refs.get(*next_ref) {
                 *next_ref += 1;
                 let value = u32_at(record.bytes, reference.at as usize)?;
@@ -154,9 +171,9 @@ fn fingerprint(parsed: &mut Parsed<'_>) -> Result<()> {
                 continue;
             }
             let mut hash = FxHasher::default();
-            record_hash(parsed, index, &[], &mut bytes, &mut hash)?;
-            parsed.hashes[index] = finish(hash.finish(), record.space);
-            parsed.order.push(index);
+            record_hash(parsed, hashes, index, &[], &mut bytes, &mut hash)?;
+            hashes[index] = finish(hash.finish(), record.space);
+            emit(index);
             states[index] = 2;
             if let Some((_, done)) = search.as_mut() {
                 done[index] = true;
@@ -192,48 +209,218 @@ fn fingerprint(parsed: &mut Parsed<'_>) -> Result<()> {
                 let mut whole = FxHasher::default();
                 members.len().hash(&mut whole);
                 for &member in members {
-                    record_hash(parsed, member, members, &mut bytes, &mut whole)?;
+                    record_hash(parsed, hashes, member, members, &mut bytes, &mut whole)?;
                 }
                 let whole = whole.finish();
                 for (position, &member) in members.iter().enumerate() {
                     let mut hash = FxHasher::default();
                     (u64::MAX, whole, position).hash(&mut hash);
-                    parsed.hashes[member] = finish(hash.finish(), parsed.records[member].space);
+                    hashes[member] = finish(hash.finish(), parsed.records[member].space);
                 }
             } else {
                 let mut hash = FxHasher::default();
-                record_hash(parsed, members[0], &[], &mut bytes, &mut hash)?;
-                parsed.hashes[members[0]] = finish(hash.finish(), parsed.records[members[0]].space);
+                record_hash(parsed, hashes, members[0], &[], &mut bytes, &mut hash)?;
+                hashes[members[0]] = finish(hash.finish(), parsed.records[members[0]].space);
             }
             for &member in members {
-                parsed.order.push(member);
+                emit(member);
                 states[member] = 2;
             }
         }
     }
+    ensure!(ordered == parsed.records.len(), "CodeView type postorder skipped records");
     Ok(())
 }
 
-fn parse<'a>(source: &'a Source<'a>) -> Result<Option<Parsed<'a>>> {
-    let mut references = Vec::new();
-    let (records, id_start) = match &source.input {
+/// Parse a source's records in type-index order, appending their references
+/// to `references`. False for an embedded stream with precompiled types.
+fn each_record<'a>(
+    source: &'a Source<'a>,
+    references: &mut Vec<Reference>,
+    mut each: impl FnMut(Record<'a>) -> Result<()>,
+) -> Result<bool> {
+    let mut parse = |bytes: &'a [u8], expected: Option<Space>| -> Result<()> {
+        let record = parse_record(bytes, references)?;
+        if let Some(expected) = expected {
+            ensure!(record.space == expected, "type-server record is in the wrong TPI/IPI namespace");
+        }
+        each(record)
+    };
+    match &source.input {
         Input::Embedded(bytes) => {
             ensure!(u32_at(bytes, 0)? == 4, "unsupported CodeView type signature");
-            let mut records = Vec::new();
             for bytes in record_iter(&bytes[4..]) {
                 let bytes = bytes?;
                 if is_precompiled_end(bytes) {
+                    return Ok(false);
+                }
+                parse(bytes, None)?;
+            }
+        }
+        Input::Server(server) => {
+            let types = server.types.iter().map(|bytes| (bytes, Space::Type));
+            for (bytes, space) in types.chain(server.ids.iter().map(|bytes| (bytes, Space::Id))) {
+                parse(bytes, Some(space))?;
+            }
+        }
+    }
+    Ok(true)
+}
+
+fn id_start(source: &Source<'_>) -> Option<usize> {
+    match &source.input {
+        Input::Embedded(_) => None,
+        Input::Server(server) => Some(server.types.len()),
+    }
+}
+
+/// A source's record count, or `None` for precompiled types. Embedded
+/// streams are only framed, not parsed, except to report a malformed record
+/// before a precompiled-types end as an error, as parsing them would.
+fn count(source: &Source<'_>) -> Result<Option<usize>> {
+    match &source.input {
+        Input::Embedded(bytes) => {
+            ensure!(u32_at(bytes, 0)? == 4, "unsupported CodeView type signature");
+            let mut records = 0usize;
+            for bytes in record_iter(&bytes[4..]) {
+                if is_precompiled_end(bytes?) {
+                    each_record(source, &mut Vec::new(), |_| Ok(()))?;
                     return Ok(None);
                 }
-                records.push(parse_record(bytes, &mut references)?);
+                records += 1;
             }
-            (records, None)
+            Ok(Some(records))
         }
-        Input::Server(server) => (server.parse_records(&mut references)?, Some(server.types.len())),
-    };
-    let mut parsed = Parsed { records, references, id_start, order: Vec::new(), hashes: Vec::new() };
-    fingerprint(&mut parsed)?;
-    Ok(Some(parsed))
+        Input::Server(server) => Ok(Some(server.types.len() + server.ids.len())),
+    }
+}
+
+/// One source's exclusive ranges of the shared parse buffers.
+struct Slots<'s, 'a> {
+    records: &'s mut [MaybeUninit<Record<'a>>],
+    order: &'s mut [u32],
+    hashes: &'s mut [u64],
+}
+
+/// Parse a counted source into its slots, then fingerprint it, returning its
+/// references. Every slot is written exactly once, or an error is returned.
+fn parse<'a>(source: &'a Source<'a>, slots: Slots<'_, 'a>) -> Result<Vec<Reference>> {
+    let Slots { records, order, hashes } = slots;
+    let mut references = Vec::new();
+    let mut next = 0usize;
+    each_record(source, &mut references, |record| {
+        let slot = records.get_mut(next).context("CodeView types changed while merging")?;
+        slot.write(record);
+        next += 1;
+        Ok(())
+    })?;
+    ensure!(next == records.len(), "CodeView types changed while merging");
+    // SAFETY: every record slot was initialized above, and `Slots` borrows
+    // them exclusively.
+    let view =
+        View { records: unsafe { assume_init_mut(records) }, references: &references, id_start: id_start(source) };
+    fingerprint(&view, order, hashes)?;
+    Ok(references)
+}
+
+/// Split `buffer` into consecutive exclusive ranges of the given lengths.
+fn split_ranges<T>(mut buffer: &mut [T], lengths: impl Iterator<Item = usize>) -> Vec<&mut [T]> {
+    lengths
+        .map(|length| {
+            let (head, tail) = std::mem::take(&mut buffer).split_at_mut(length);
+            buffer = tail;
+            head
+        })
+        .collect()
+}
+
+/// Split `buffer` into consecutive shared ranges of the given lengths.
+fn ranges<T>(mut buffer: &[T], lengths: impl Iterator<Item = usize>) -> Vec<&[T]> {
+    lengths
+        .map(|length| {
+            let (head, tail) = buffer.split_at(length);
+            buffer = tail;
+            head
+        })
+        .collect()
+}
+
+fn outcome<T>(source: &Source<'_>, result: Result<Option<T>>) -> Result<Option<T>> {
+    match result {
+        // The scalar merger links without a type server it cannot read,
+        // as link.exe does (LNK4099), and names the server in its warning.
+        Err(_) if matches!(source.input, Input::Server(_)) => Ok(None),
+        result => result.with_context(|| format!("{}: merging CodeView types", source.name)),
+    }
+}
+
+/// Every source's parsed records, order and fingerprints, in exactly sized
+/// buffers partitioned by source (`lengths`), and its own references. All
+/// sources are live at once; whole allocations, released together after
+/// merging, keep most of this peak out of the size-class magazines, which
+/// would otherwise retain it for the rest of the link. Counting frames each
+/// stream without parsing it, so references, which only parsing finds, stay
+/// in one vector per source.
+struct Buffers<'a> {
+    lengths: Vec<usize>,
+    records: Box<[Record<'a>]>,
+    references: Vec<Vec<Reference>>,
+    order: Vec<u32>,
+    hashes: Vec<u64>,
+}
+
+impl<'a> Buffers<'a> {
+    /// Parse and fingerprint every source, or `None` if one is unusable.
+    fn parse(sources: &'a [Source<'a>]) -> Result<Option<Self>> {
+        let counted: Vec<Result<Option<usize>>> =
+            sources.par_iter().map(|source| outcome(source, count(source))).collect();
+        let lengths: Vec<usize> =
+            counted.iter().map(|counted| counted.as_ref().ok().copied().flatten().unwrap_or(0)).collect();
+        let total = lengths.iter().try_fold(0usize, |total, &length| total.checked_add(length));
+        let total = total.context("input type count overflow")?;
+        let mut record_slots = Box::<[Record<'a>]>::new_uninit_slice(total);
+        let mut order = vec![0u32; total];
+        let mut hashes = vec![0u64; total];
+        let jobs: Vec<_> = (sources.iter().zip(counted))
+            .zip(split_ranges(&mut record_slots, lengths.iter().copied()))
+            .zip(split_ranges(&mut order, lengths.iter().copied()))
+            .zip(split_ranges(&mut hashes, lengths.iter().copied()))
+            .map(|((((source, counted), records), order), hashes)| (source, counted, Slots { records, order, hashes }))
+            .collect();
+        // A source's outcome is its count's unless that succeeded. Errors take
+        // precedence over unusable inputs, in source order.
+        let outcomes: Vec<Result<Option<Vec<Reference>>>> = jobs
+            .into_par_iter()
+            .map(|(source, counted, slots)| match counted {
+                Ok(Some(_)) => outcome(source, parse(source, slots).map(Some)),
+                other => other.map(|_| None),
+            })
+            .collect();
+        let outcomes: Vec<Option<Vec<Reference>>> = outcomes.into_iter().collect::<Result<_>>()?;
+        let Some(references) = outcomes.into_iter().collect::<Option<Vec<_>>>() else {
+            return Ok(None);
+        };
+        // SAFETY: every source parsed successfully, initializing all of its
+        // slots, and the sources' ranges partition the buffer.
+        let records = unsafe { record_slots.assume_init() };
+        Ok(Some(Self { lengths, records, references, order, hashes }))
+    }
+
+    fn parsed<'v>(&'v self, sources: &[Source<'_>]) -> Vec<Parsed<'v, 'a>> {
+        let lengths = self.lengths.iter().copied();
+        (sources.iter().zip(&self.references))
+            .zip(ranges(&self.records, lengths.clone()))
+            .zip(ranges(&self.order, lengths.clone()))
+            .zip(ranges(&self.hashes, lengths))
+            .map(|((((source, references), records), order), hashes)| Parsed {
+                records,
+                references,
+                id_start: id_start(source),
+                order,
+                hashes,
+            })
+            .collect()
+    }
 }
 
 fn remap_record(record: &Record<'_>, references: &[Reference], map: &Map, bytes: &mut Vec<u8>) -> Result<()> {
@@ -273,7 +460,7 @@ fn matches_remapped(record: &Record<'_>, references: &[Reference], map: &Map, ex
         .all(|(i, &byte)| byte == 0xf0 + (size - record.bytes.len() - i) as u8))
 }
 
-fn grouped(parsed: &[Parsed<'_>], force_collision: bool, phase: &mut dyn FnMut(&str)) -> Result<Option<Merged>> {
+fn grouped(parsed: &[Parsed<'_, '_>], force_collision: bool, phase: &mut dyn FnMut(&str)) -> Result<Option<Merged>> {
     let mut starts = Vec::with_capacity(parsed.len());
     let mut total = 0usize;
     for source in parsed {
@@ -289,6 +476,7 @@ fn grouped(parsed: &[Parsed<'_>], force_collision: bool, phase: &mut dyn FnMut(&
     let writer = entries.writer();
     parsed.par_iter().zip(&starts).for_each(|(source, &start)| {
         for (rank, &index) in source.order.iter().enumerate() {
+            let index = index as usize;
             let entry = Entry {
                 hash: if force_collision {
                     u64::from(source.records[index].space == Space::Id)
@@ -364,7 +552,7 @@ fn grouped(parsed: &[Parsed<'_>], force_collision: bool, phase: &mut dyn FnMut(&
         .collect();
     let canonical = |source: usize, rank: usize| {
         let start = starts[source] + rank;
-        (representatives[start] as usize == start).then(|| &parsed[source].records[parsed[source].order[rank]])
+        (representatives[start] as usize == start).then(|| &parsed[source].records[parsed[source].order[rank] as usize])
     };
     // Per chunk and namespace (types, then IDs): record count and bytes.
     let sizes: Vec<[(usize, usize); 2]> = chunks
@@ -422,6 +610,7 @@ fn grouped(parsed: &[Parsed<'_>], force_collision: bool, phase: &mut dyn FnMut(&
         .map(|(source, &start)| {
             let mut records = vec![Index { space: Space::Type, value: 0 }; source.records.len()];
             for (rank, &index) in source.order.iter().enumerate() {
+                let index = index as usize;
                 records[index] = Index {
                     space: source.records[index].space,
                     value: indices[representatives[start + rank] as usize],
@@ -447,7 +636,7 @@ fn grouped(parsed: &[Parsed<'_>], force_collision: bool, phase: &mut dyn FnMut(&
                 let mut position = position;
                 let mut scratch = Vec::new();
                 for record in ranks.clone().filter_map(|rank| canonical(*source, rank)) {
-                    remap_record(record, &parsed[*source].references, &maps[*source], &mut scratch)?;
+                    remap_record(record, parsed[*source].references, &maps[*source], &mut scratch)?;
                     let space = usize::from(record.space == Space::Id);
                     let (count, at) = &mut position[space];
                     // SAFETY: prefix sums give every chunk disjoint record and
@@ -483,7 +672,7 @@ fn grouped(parsed: &[Parsed<'_>], force_collision: bool, phase: &mut dyn FnMut(&
                 let Some(expected) = table.get((mapped.value - FIRST) as usize) else {
                     return Ok(false);
                 };
-                if !matches_remapped(record, &source.references, map, expected)? {
+                if !matches_remapped(record, source.references, map, expected)? {
                     return Ok(false);
                 }
             }
@@ -544,19 +733,10 @@ pub fn merge_with_servers(
         };
         module_sources.push(Some(source));
     }
-    let parsed: Vec<Result<Option<Parsed<'_>>>> = sources
-        .par_iter()
-        .map(|source| match parse(source) {
-            // The scalar merger links without a type server it cannot read,
-            // as link.exe does (LNK4099), and names the server in its warning.
-            Err(_) if matches!(source.input, Input::Server(_)) => Ok(None),
-            parsed => parsed.with_context(|| format!("{}: merging CodeView types", source.name)),
-        })
-        .collect();
-    let parsed: Vec<_> = parsed.into_iter().collect::<Result<_>>()?;
-    let Some(parsed) = parsed.into_iter().collect::<Option<Vec<_>>>() else {
+    let Some(buffers) = Buffers::parse(&sources)? else {
         return Ok(None);
     };
+    let parsed = buffers.parsed(&sources);
     phase("pe-pdb-types-parse");
     let Some(mut merged) = grouped(&parsed, false, phase)? else {
         return Ok(None);
@@ -617,7 +797,8 @@ mod tests {
             [&raw[..], &padded].into_iter().map(|bytes| [4u32.to_le_bytes().as_slice(), bytes].concat()).collect();
         let sources: Vec<_> =
             inputs.iter().map(|bytes| Source { name: "padding.obj", input: Input::Embedded(bytes) }).collect();
-        let parsed: Vec<_> = sources.iter().map(|source| parse(source).unwrap().unwrap()).collect();
+        let buffers = Buffers::parse(&sources).unwrap().unwrap();
+        let parsed = buffers.parsed(&sources);
         assert_eq!(parsed[0].hashes, parsed[1].hashes);
         let merged = grouped(&parsed, false, &mut |_| {}).unwrap().unwrap();
         assert_eq!(merged.types.len(), 1);
@@ -628,8 +809,8 @@ mod tests {
         let mut bytes = vec![4, 0, 0, 0];
         bytes.extend_from_slice(&[10, 0, 2, 16, 0x74, 0, 0, 0, 12, 0, 1, 0]);
         bytes.extend_from_slice(&[10, 0, 2, 16, 0x75, 0, 0, 0, 12, 0, 1, 0]);
-        let source = Source { name: "collision.obj", input: Input::Embedded(&bytes) };
-        let parsed = parse(&source).unwrap().unwrap();
-        assert!(grouped(&[parsed], true, &mut |_| {}).unwrap().is_none());
+        let sources = [Source { name: "collision.obj", input: Input::Embedded(&bytes) }];
+        let buffers = Buffers::parse(&sources).unwrap().unwrap();
+        assert!(grouped(&buffers.parsed(&sources), true, &mut |_| {}).unwrap().is_none());
     }
 }
