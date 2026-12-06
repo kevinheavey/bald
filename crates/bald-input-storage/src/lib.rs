@@ -59,6 +59,16 @@ impl LinkStorage {
         let mut keys = self.parse.name_keys.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         keys.members.clear();
         keys.key_bound = 0;
+        keys.table = 0;
+    }
+    /// Publish the address of the archive-name table that this storage
+    /// retains for the link, for resolution to probe (see `name_table`).
+    pub fn publish_name_table(&self, table: usize) {
+        self.parse.name_keys.lock().unwrap_or_else(std::sync::PoisonError::into_inner).table = table;
+    }
+    /// The published archive-name table's address, or zero.
+    pub fn name_table(&self) -> usize {
+        self.parse.name_keys.lock().unwrap_or_else(std::sync::PoisonError::into_inner).table
     }
     /// Keep one extraction table's resolved member rows for the link and
     /// publish each member's rows under its global metadata's address:

@@ -289,6 +289,8 @@ pub fn run<'link>(
     let (resolve_arm, pre_core) = bald_join::join(
         rayon::current_num_threads() == 1,
         || -> anyhow::Result<ResolveArm<'link>> {
+            let xt = std::time::Instant::now();
+            if std::env::var_os("XPR").is_some() { eprintln!("XPR arm start"); }
             let mid = bald_resolve_shards::resolve_mid(
                 input_context.storage(),
                 files,
@@ -302,6 +304,8 @@ pub fn run<'link>(
                     demangle: diag.demangles(),
                 },
             );
+            if std::env::var_os("XPR").is_some() { eprintln!("XPR mid {:.2} ms", xt.elapsed().as_secs_f64() * 1e3); }
+            let xt = std::time::Instant::now();
             match gc_work {
                 GcWork::Ready(gc_pre)
                     if overlap_gc
@@ -323,7 +327,9 @@ pub fn run<'link>(
                         ),
                         &discarded,
                     );
-                    let (resolution, _) = rayon::join(|| finish(mid), || bald_gc_mark::gc_drain(&mut early, files));
+                    if std::env::var_os("XPR").is_some() { eprintln!("XPR gc_early {:.2} ms", xt.elapsed().as_secs_f64() * 1e3); }
+                    let xt = std::time::Instant::now();
+                    let (resolution, _) = rayon::join(|| { let r = finish(mid); if std::env::var_os("XPR").is_some() { eprintln!("XPR finish {:.2} ms", xt.elapsed().as_secs_f64() * 1e3); } r }, || { let xt = std::time::Instant::now(); bald_gc_mark::gc_drain(&mut early, files); if std::env::var_os("XPR").is_some() { eprintln!("XPR drain {:.2} ms", xt.elapsed().as_secs_f64() * 1e3); } });
                     Ok(ResolveArm::GcOverlapped { resolution: Box::new(resolution?), early })
                 }
                 GcWork::Ready(gc_pre) => Ok(ResolveArm::GcAfterResolve(mid, gc_pre)),
@@ -331,6 +337,8 @@ pub fn run<'link>(
             }
         },
         || -> anyhow::Result<Option<PreLayout<'link>>> {
+            let xt = std::time::Instant::now();
+            let r = (|| -> anyhow::Result<Option<PreLayout<'link>>> {
             if !pre_layout.enabled || late_constraints {
                 return Ok(None);
             }
@@ -389,8 +397,12 @@ pub fn run<'link>(
                     merge,
                 )?))))
             }
+            })();
+            if std::env::var_os("XPR").is_some() { eprintln!("XPR pre_core {:.2} ms", xt.elapsed().as_secs_f64() * 1e3); }
+            r
         },
     );
+    if std::env::var_os("XPR").is_some() { eprintln!("XPR joined"); }
     let resolve_arm = resolve_arm?;
     let pre_core = pre_core?;
     let before_gc = gc.print_collected_sections.then(|| discarded.clone());

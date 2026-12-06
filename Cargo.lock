@@ -17199,6 +17199,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-resolve-occ"
+version = "1.0.0"
+dependencies = [
+ "bald-input-types",
+]
+
+[[package]]
 name = "bald-resolve-queries"
 version = "1.0.0"
 dependencies = [
@@ -17297,6 +17304,7 @@ dependencies = [
  "bald-input-name",
  "bald-input-types",
  "bald-resolve-defsym",
+ "bald-resolve-occ",
  "bald-resolve-types",
  "bytemuck",
  "rustc-hash",
@@ -17320,6 +17328,8 @@ dependencies = [
  "bald-parallel-write",
  "bald-performance-policy",
  "bald-rayon",
+ "bald-resolve-lazy-table",
+ "bald-resolve-occ",
  "bald-resolve-shard-state",
  "bald-resolve-types",
  "bald-wrap-rename",

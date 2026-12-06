@@ -9,9 +9,10 @@ use bald_input_types::{FileId, FileRef, GlobalId, InputSymbolId};
 use bald_parallel_write::{SharedMut, assume_init_prefix, prefetch_ahead, prefetch_read};
 use bald_resolve_shard_state::undefined::{Declaration, UndefinedTypes};
 use bald_resolve_shard_state::{LOCAL_MASK, ShardGlobalId, ShardOut, UnrebasedPositionalHistory};
+use bald_resolve_occ::{FileOccurrences, Occ, OccName, WrappedOccurrence};
 use bald_resolve_types::{
-    Definition, FileOccurrences, Global, NSHARDS, Occ, OccName, RANK_COMMON, RANK_STRONG, RANK_UNDEF, RANK_WEAK, Shard,
-    ShardEntry, StrongReference, TLS_PLAIN_REFERENCE, TLS_REFERENCE, UniqueState, WrappedOccurrence, merge_visibility,
+    Definition, Global, NSHARDS, RANK_COMMON, RANK_STRONG, RANK_UNDEF, RANK_WEAK, Shard,
+    ShardEntry, StrongReference, TLS_PLAIN_REFERENCE, TLS_REFERENCE, UniqueState, merge_visibility,
     name_confirm, name_hash, shard_of_hash,
 };
 use bald_wrap_rename::build_wrap_rename_mode;
@@ -55,6 +56,7 @@ pub fn resolve_phase1<'link>(
     wrap: &[String],
     lld: bool,
 ) -> Result<Phase1<'link>> {
+    let xt = std::time::Instant::now();
     let name_hash_keys = storage.name_hash().keys();
     // --wrap redirects undefined references only: `sym` -> `__wrap_sym`,
     // `__real_sym` -> `sym`. LinkStorage retains the derived names for the
@@ -75,9 +77,31 @@ pub fn resolve_phase1<'link>(
         }
         occurrences += global_count;
     }
+    // Extraction's archive-name table, kept for the link, and the keys its
+    // final selection resolved each lazy member's global rows to. Every
+    // occurrence of a name the table holds carries the name's key: rows
+    // without one probe the table here, per file and in parallel.
+    let table = name_table(storage);
+    let key_bound = table.map_or(0, bald_resolve_lazy_table::LazyTable::name_key_bound);
+    let file_keys = storage
+        .name_keys(files.iter().map(|obj| (obj.gsym_meta.as_ptr() as usize, obj.gsym_meta.len())))
+        .filter(|&(bound, _)| bound == key_bound)
+        .map_or_else(Vec::new, |(_, keys)| keys);
+    let file_keys = &file_keys;
+    let key_of = |keys: Option<&[usize]>, row: usize, (hash, confirm, len): (u64, u64, usize)| -> u32 {
+        // An empty name is never keyed, so its occurrences agree.
+        if len == 0 {
+            return 0;
+        }
+        if let Some(key) = keys.map(|keys| keys[row] >> 2).filter(|&key| key != 0) {
+            return key as u32;
+        }
+        table.and_then(|table| table.entry(hash, confirm, len)).map_or(0, |entry| entry.key() as u32)
+    };
     let sketches = bald_performance_policy::symbols::PRODUCTION.sketch_shard_names(occurrences).then(NameSketches::new);
     let sketches = sketches.as_ref();
-    let collect_occurrences = |obj: &FileRef<'link>| {
+    let collect_occurrences = |(file_idx, obj): (usize, &FileRef<'link>)| {
+        let keys = file_keys.get(file_idx).copied().flatten();
         storage.with_arena(|arena| {
             let fg = obj.first_global.min(obj.symbols.len());
             let n = obj.symbols.len() - fg;
@@ -101,7 +125,8 @@ pub fn resolve_phase1<'link>(
                 for (i, m) in metas.iter().enumerate() {
                     let p = cursor[shard_of_hash(m.h)] as usize;
                     cursor[shard_of_hash(m.h)] += 1;
-                    sorted[p].write(Occ::original((fg + i) as u32, m.len, m.c));
+                    let key = key_of(keys, i, (m.h, m.c, m.len as usize));
+                    sorted[p].write(Occ::original((fg + i) as u32, m.len, m.c, key));
                 }
                 // SAFETY: the per-shard counts partition `0..n`, and the
                 // second metadata walk advances one matching cursor per row.
@@ -150,9 +175,10 @@ pub fn resolve_phase1<'link>(
                     Some((wrapped_index, wrapped)) if wrapped.sym == sym => {
                         // `peek` just proved that advancing yields this row.
                         let _ = next_wrapped.next();
-                        (Occ::wrapped(sym, wrapped_index as u32), wrapped.hash)
+                        let key = key_of(None, 0, (wrapped.hash, wrapped.confirm, wrapped.name.len()));
+                        (Occ::wrapped(sym, wrapped_index as u32, key), wrapped.hash)
                     }
-                    _ => (Occ::original(sym, m.len, m.c), m.h),
+                    _ => (Occ::original(sym, m.len, m.c, key_of(keys, i, (m.h, m.c, m.len as usize))), m.h),
                 };
                 let p = cursor[shard_of_hash(hash)] as usize;
                 cursor[shard_of_hash(hash)] += 1;
@@ -166,9 +192,9 @@ pub fn resolve_phase1<'link>(
         })
     };
     let per_file: Vec<_> = if rayon::current_num_threads() == 1 {
-        files.iter().map(collect_occurrences).collect()
+        files.iter().enumerate().map(collect_occurrences).collect()
     } else {
-        files.par_iter().map(collect_occurrences).collect()
+        files.par_iter().enumerate().map(collect_occurrences).collect()
     };
     let (per_file, wrapped): (Vec<_>, Vec<Vec<WrappedOccurrence>>) = per_file.into_iter().unzip();
     // Every undefined `__real_` spelling of a wrapped name was renamed above.
@@ -185,6 +211,7 @@ pub fn resolve_phase1<'link>(
         }
     }
     let distinct = sketches.map(NameSketches::estimates);
+    if std::env::var_os("XPR").is_some() { eprintln!("XPR phase1 {:.2} ms", xt.elapsed().as_secs_f64() * 1e3); }
     Ok(Phase1 { per_file, wrapped, distinct, real_bindings })
 }
 /// Prefix sums of per-shard counts: shard `s` owns `offsets[s]..offsets[s + 1]`.
@@ -387,6 +414,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
     phase1: Phase1<'link>,
     policy: ResolvePolicy<'_>,
 ) -> ResolveMid<'link> {
+    let xt0 = std::time::Instant::now();
     let ResolvePolicy { relocatable: _, allow_multiple_def, duplicate_warnings, lld_duplicates, demangle } = policy;
     let name_hash_keys = storage.name_hash().keys();
     let Phase1 { per_file, wrapped, distinct, real_bindings } = phase1;
@@ -415,13 +443,10 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
         .map(|(slots, object)| (SharedMut::new(slots), object.first_global))
         .collect();
     let fg_out = &fg_out;
-    // Extraction's archive-table keys for member globals: a name met again
-    // under the same key takes its number from its key's cell instead of a
-    // probe of the shard's name map. Each key names one string, so one
-    // shard alone reads and writes its cell.
-    let (key_bound, file_keys) = storage
-        .name_keys(files.iter().map(|obj| (obj.gsym_meta.as_ptr() as usize, obj.gsym_meta.len())))
-        .unwrap_or_default();
+    // A name's number for each archive-name table key, once met: each key
+    // names one string, so one shard alone reads and writes its cell.
+    if std::env::var_os("XPR").is_some() { eprintln!("XPR setup-0 {:.2} ms", xt0.elapsed().as_secs_f64() * 1e3); }
+    let key_bound = name_table(storage).map_or(0, bald_resolve_lazy_table::LazyTable::name_key_bound);
     let firsts: &[AtomicU32] = if key_bound == 0 {
         &[]
     } else {
@@ -430,7 +455,17 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
         // the cells are reached only through this shared atomic view.
         unsafe { &*(std::ptr::from_mut(cells) as *const [AtomicU32]) }
     };
-    let file_keys = &file_keys;
+    if std::env::var_os("XPR").is_some() { eprintln!("XPR setup-a {:.2} ms key_bound {} globals {}", xt0.elapsed().as_secs_f64() * 1e3, key_bound, fg_out.len()); }
+    // A name's identity without reading its symbol: confirm hash and length.
+    let identity_of = |file_idx: usize, occ: &Occ| -> (u64, u32) {
+        match occ.name() {
+            OccName::Wrapped { index } => {
+                let wrapped = &wrapped[file_idx][index];
+                (wrapped.confirm, wrapped.name.len() as u32)
+            }
+            OccName::Original { len, confirm } => (confirm, len as u32),
+        }
+    };
     let name_of = |file_idx: usize, obj: &FileRef<'link>, occ: &Occ| -> (&'link [u8], u64) {
         // Rebuild the name slice from the strtab (phase 1 stored only its
         // length); --wrap renames live in the side list.
@@ -451,70 +486,68 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
             }
         }
     };
-    let number_shard = |s: usize| -> (Shard, Vec<&'link [u8]>) {
+    let number_shard = |s: usize| -> Vec<(u64, u32)> {
         // Exact occurrence count for this shard; per-file offsets are u32-bounded,
         // so the sum cannot overflow usize on 64-bit hosts.
         let cap: usize = per_file.iter().map(|(_, off)| (off[s + 1] - off[s]) as usize).sum();
         assert!(cap <= LOCAL_MASK as usize + 1, "too many global symbols in one resolution shard");
         // Size from distinct names or 9/16 occurrences to avoid power-of-two overreservation.
         let reserve = distinct.map_or(cap * 9 / 16, |distinct| distinct[s].min(cap));
-        let mut map: Shard = Shard::with_capacity_in(reserve, ArenaAlloc::new(storage));
-        let mut names: Vec<&'link [u8]> = Vec::with_capacity(reserve);
-        for (file_idx, obj) in files.iter().enumerate() {
+        // Names the archive-name table lacks (or every name, without it).
+        let mut extra: Shard = Shard::with_capacity_in(if key_bound != 0 { 0 } else { reserve }, ArenaAlloc::new(storage));
+        // Each new name's identity (confirm hash, length), in numbering order.
+        let mut names: Vec<(u64, u32)> = Vec::with_capacity(reserve);
+        for file_idx in 0..files.len() {
             let (occs, offsets) = &per_file[file_idx];
             let occurrences = &occs[offsets[s] as usize..offsets[s + 1] as usize];
             if occurrences.is_empty() {
                 continue;
             }
-            let (slots, fg) = fg_out[file_idx];
-            let keys = file_keys.get(file_idx).copied().flatten();
-            let key_of = |occ: &Occ| match (keys, occ.name()) {
-                (Some(keys), OccName::Original { len, .. }) if len != 0 => keys[occ.sym as usize - fg] >> 2,
-                _ => 0,
-            };
             for (position, occ) in occurrences.iter().enumerate() {
                 if let Some(next) = occurrences.get(position + 12)
-                    && let Some(cell) = firsts.get(key_of(next))
+                    && let Some(cell) = firsts.get(next.key() as usize)
                 {
                     prefetch_read(cell);
                 }
-                let key = key_of(occ);
-                let known = if key == 0 { 0 } else { firsts[key].load(Ordering::Relaxed) };
-                let local = if known != 0 {
-                    known - 1
+                let key = occ.key() as usize;
+                let local = if key != 0 {
+                    match firsts[key].load(Ordering::Relaxed) {
+                        0 => {
+                            let local = names.len() as u32;
+                            names.push(identity_of(file_idx, occ));
+                            firsts[key].store(local + 1, Ordering::Relaxed);
+                            local
+                        }
+                        known => known - 1,
+                    }
                 } else {
-                    let (name, confirm) = name_of(file_idx, obj, occ);
-                    // Reuse both the parse-time identity and the vacant probe
-                    // position when this occurrence introduces a new name.
-                    let local = map
-                        .entry(confirm, |entry| entry.matches(confirm, name.len()), |entry| entry.table_hash())
+                    let (confirm, len) = identity_of(file_idx, occ);
+                    extra
+                        .entry(confirm, |entry| entry.matches(confirm, len as usize), |entry| entry.table_hash())
                         .or_insert_with(|| {
                             let local = names.len() as u32;
-                            names.push(name);
-                            ShardEntry::new(confirm, name.len() as u32, local)
+                            names.push((confirm, len));
+                            ShardEntry::new(confirm, len, local)
                         })
                         .get()
-                        .global_index();
-                    if key != 0 {
-                        firsts[key].store(local + 1, Ordering::Relaxed);
-                    }
-                    local
+                        .global_index()
                 };
-                // SAFETY: in bounds (parse validated the symbol index) and
-                // disjoint: this (file, symbol)'s name belongs to this shard alone.
-                unsafe { slots.write(occ.sym as usize - fg, local) };
+                occ.set_local(local);
             }
         }
-        (map, names)
+        names
     };
-    let numbered: Vec<(Shard, Vec<&'link [u8]>)> = if serial {
+    if std::env::var_os("XPR").is_some() { eprintln!("XPR mid setup {:.2} ms", xt0.elapsed().as_secs_f64() * 1e3); }
+    let xt = std::time::Instant::now();
+    let numbered: Vec<Vec<(u64, u32)>> = if serial {
         (0..NSHARDS).map(number_shard).collect()
     } else {
         (0..NSHARDS).into_par_iter().map(number_shard).collect()
     };
+    if std::env::var_os("XPR").is_some() { eprintln!("XPR stage number {:.2} ms", xt.elapsed().as_secs_f64() * 1e3); }
     let mut bases = [0u32; NSHARDS];
     let mut total = 0usize;
-    for (shard, (_, names)) in numbered.iter().enumerate() {
+    for (shard, names) in numbered.iter().enumerate() {
         bases[shard] = u32::try_from(total).expect("global-symbol count exceeds u32");
         total += names.len();
     }
@@ -524,24 +557,25 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
     let mut regions: Vec<&mut [std::mem::MaybeUninit<Global<'link>>]> = Vec::with_capacity(NSHARDS);
     {
         let mut rest = &mut globals.spare_capacity_mut()[..total];
-        for (_, names) in &numbered {
+        for names in &numbered {
             let (region, tail) = std::mem::take(&mut rest).split_at_mut(names.len());
             regions.push(region);
             rest = tail;
         }
     }
-    let resolve_shard = |(s, ((mut map, names), region)): (
-        usize,
-        ((Shard, Vec<&'link [u8]>), &mut [std::mem::MaybeUninit<Global<'link>>]),
-    )| {
+    let resolve_shard = |(s, (names, region)): (usize, (Vec<(u64, u32)>, &mut [std::mem::MaybeUninit<Global<'link>>]))| {
         let base = bases[s];
-        for (slot, name) in region.iter_mut().zip(&names) {
-            slot.write(Global::undefined(name));
+        // The shard's by-name index: every name is distinct here.
+        let mut map: Shard = Shard::with_capacity_in(names.len(), ArenaAlloc::new(storage));
+        for (index, &(confirm, len)) in names.iter().enumerate() {
+            map.insert_unique(confirm, ShardEntry::new(confirm, len, base + index as u32), |entry| entry.table_hash());
         }
         drop(names);
-        // SAFETY: every slot of the region was just initialized.
-        let globals: &mut [Global<'link>] =
-            unsafe { &mut *(std::ptr::from_mut(region) as *mut [Global<'link>]) };
+        // The walk meets the shard's names in numbering order: each global
+        // is initialized at its first occurrence, below `initialized`.
+        let mut initialized = 0usize;
+        let region_len = region.len();
+        let region_ptr = region.as_mut_ptr().cast::<Global<'link>>();
         let mut errors: Vec<bald_args_diagnostics::ResolveError> = Vec::new();
         let mut unique_sources = None;
         let mut saw_common = false;
@@ -566,11 +600,24 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
                 let sym_idx = occ.sym as usize;
                 let sym = &obj.symbols[sym_idx];
                 let idx = sym_idx - fg;
-                // SAFETY: as in the numbering pass, which wrote this slot.
-                let local = unsafe { slots.as_mut_ptr().add(idx).read() };
-                // SAFETY: as above; the final id replaces the local number.
+                let local = occ.local();
+                // SAFETY: in bounds (parse validated the symbol index) and
+                // disjoint: this (file, symbol)'s name belongs to this shard alone.
                 unsafe { slots.write(idx, base + local) };
                 let gidx = ShardGlobalId::from_u32(local);
+                if gidx.index() == initialized {
+                    let (name, _) = name_of(file_idx, obj, occ);
+                    debug_assert!(initialized < region_len);
+                    // SAFETY: `initialized` is below the region's length (the
+                    // numbering pass counted this shard's names), and the slot
+                    // is still uninitialized.
+                    unsafe { region_ptr.add(initialized).write(Global::undefined(name)) };
+                    initialized += 1;
+                }
+                debug_assert!(gidx.index() < initialized);
+                // SAFETY: globals below `initialized` are initialized, and
+                // this walk alone reaches the region.
+                let globals: &mut [Global<'link>] = unsafe { std::slice::from_raw_parts_mut(region_ptr, initialized) };
                 let name = globals[gidx.index()].name();
                 let g = &mut globals[gidx.index()];
                 let excluded = excludes
@@ -802,6 +849,9 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
                 }
             }
         }
+        debug_assert_eq!(initialized, region_len);
+        // SAFETY: the walk initialized every global of the region.
+        let globals: &mut [Global<'link>] = unsafe { std::slice::from_raw_parts_mut(region_ptr, initialized) };
         let undefined = (globals.iter().enumerate())
             .filter(|(_, global)| global.rank == RANK_UNDEF)
             .map(|(index, _)| GlobalId::from_u32(base + index as u32))
@@ -809,9 +859,6 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
         tls_touched.sort_unstable();
         tls_touched.dedup();
         tls_touched.retain(|&index| globals[index as usize].rank != RANK_UNDEF);
-        for entry in map.iter_mut() {
-            entry.rebase(base);
-        }
         ShardOut {
             map,
             errors,
@@ -822,6 +869,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
             marker: std::marker::PhantomData,
         }
     };
+    let xt = std::time::Instant::now();
     let work: Vec<_> = numbered.into_iter().zip(regions).enumerate().collect();
     let shard_out: Vec<ShardOut<'link>> = if serial {
         work.into_iter().map(resolve_shard).collect()
@@ -831,6 +879,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
     // SAFETY: the shard regions partition [0, total) and each shard
     // initialized its whole region before its walk.
     unsafe { globals.set_len(total) };
+    if std::env::var_os("XPR").is_some() { eprintln!("XPR rules {:.2} ms", xt.elapsed().as_secs_f64() * 1e3); }
     let file_globals = file_globals.into_iter().map(bytemuck::cast_slice_mut).collect();
     ResolveMid { name_hash_keys, globals, shard_out, file_globals, errors: Vec::new() }
 }
@@ -911,4 +960,14 @@ fn just_section(file: FileRef<'_>, symbol: usize) -> bool {
         .checked_sub(file.first_global)
         .and_then(|global| file.gsym_meta_all().get(global))
         .is_some_and(|meta| meta.flags & bald_input_types::GsymMeta::JUST_SYMBOLS_SECTION != 0)
+}
+
+/// The archive-name table extraction kept for the link, if any.
+fn name_table(storage: &LinkStorage) -> Option<&bald_resolve_lazy_table::LazyTable> {
+    match storage.name_table() {
+        0 => None,
+        // SAFETY: extraction retained this table in `storage`, which
+        // outlives this borrow, and published its address unchanged.
+        address => Some(unsafe { &*(address as *const bald_resolve_lazy_table::LazyTable) }),
+    }
 }
