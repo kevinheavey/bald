@@ -42,6 +42,9 @@ pub struct ParsePolicy {
 /// one table whose keys stay below `key_bound`.
 #[derive(Default)]
 pub struct NameKeys {
+    /// The address of the archive-name table itself, retained in link
+    /// storage, or zero: resolution probes it for names no row key covers.
+    pub table: usize,
     pub key_bound: usize,
     pub members: std::collections::HashMap<usize, (usize, usize)>,
 }
