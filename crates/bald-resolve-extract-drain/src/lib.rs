@@ -518,11 +518,12 @@ where
 fn drain_pool() -> Option<&'static rayon::ThreadPool> {
     static POOL: std::sync::OnceLock<Option<rayon::ThreadPool>> = std::sync::OnceLock::new();
     POOL.get_or_init(|| {
-        rayon::ThreadPoolBuilder::new()
-            .num_threads(rayon::current_num_threads().clamp(2, 8))
-            .thread_name(|index| format!("bald-drain-{index}"))
-            .build()
-            .ok()
+        bald_execution::build(
+            rayon::ThreadPoolBuilder::new()
+                .num_threads(rayon::current_num_threads().clamp(2, 8))
+                .thread_name(|index| format!("bald-drain-{index}")),
+        )
+        .ok()
     })
     .as_ref()
 }

@@ -3,13 +3,107 @@
 use std::cell::RefCell;
 use std::io;
 use std::num::NonZeroUsize;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 static NEXT_GENERATION: AtomicU64 = AtomicU64::new(1);
 static PROCESS_MAXIMUM: AtomicUsize = AtomicUsize::new(0);
 static EXPLICIT_WORKERS: AtomicUsize = AtomicUsize::new(0);
 
 pub mod threads;
+
+/// Width admission for an enclosing build's job slots: workers of pools
+/// built after [`set_worker_gate`] lease the gate's tokens to take work.
+static GATE: std::sync::OnceLock<Arc<rayon::WorkerGate>> = std::sync::OnceLock::new();
+/// Workers the enclosing build could run for this link now.
+static CAPACITY: std::sync::OnceLock<Box<dyn Fn() -> usize + Send + Sync>> = std::sync::OnceLock::new();
+
+/// Gate every later pool's workers. Call once, before the link's pools.
+/// `capacity` sizes helper threads like an explicit worker count.
+pub fn set_worker_gate(gate: Arc<rayon::WorkerGate>, capacity: impl Fn() -> usize + Send + Sync + 'static) {
+    let _ = GATE.set(gate);
+    let _ = CAPACITY.set(Box::new(capacity));
+}
+
+/// A background helper's share of an enclosing build's job slots. Helper 0
+/// always runs; another runs only while it holds a lease, so helpers use
+/// slots the link's workers leave idle and widen as the build frees more.
+pub struct HelperSlot {
+    index: usize,
+    leased: bool,
+}
+
+impl HelperSlot {
+    pub fn new(index: usize) -> Self {
+        Self { index, leased: false }
+    }
+
+    /// Whether this helper may work now. Waits briefly for a slot.
+    pub fn acquire(&mut self) -> bool {
+        match GATE.get() {
+            Some(gate) if self.index > 0 && !self.leased => {
+                self.leased = gate.lease_for(std::time::Duration::from_millis(1));
+                self.leased
+            }
+            _ => true,
+        }
+    }
+
+    /// Give the slot back before waiting on something else.
+    pub fn release(&mut self) {
+        if std::mem::take(&mut self.leased)
+            && let Some(gate) = GATE.get()
+        {
+            gate.release_lease();
+        }
+    }
+}
+
+impl Drop for HelperSlot {
+    fn drop(&mut self) {
+        self.release();
+    }
+}
+
+static SIZE_TO_CAPACITY: AtomicBool = AtomicBool::new(false);
+/// A fixed worker ceiling for an ungated short link (0: none).
+static POOL_CAP: AtomicUsize = AtomicUsize::new(0);
+
+/// Create later pools no wider than `workers`, and size helpers to it as to
+/// an explicit worker count. For a short link that read its capacity once.
+pub fn cap_workers(workers: usize) {
+    POOL_CAP.store(workers.max(1), Ordering::Relaxed);
+}
+
+/// Create later pools no wider than the build's capacity at creation. For
+/// short links: their pools' thread starts cost more than gating saves, and
+/// they finish before capacity changes much. Longer links keep full pools,
+/// whose gated workers join as capacity returns.
+pub fn size_pools_to_capacity() {
+    SIZE_TO_CAPACITY.store(true, Ordering::Relaxed);
+}
+
+fn gated(builder: rayon::ThreadPoolBuilder) -> rayon::ThreadPoolBuilder {
+    let builder = match POOL_CAP.load(Ordering::Relaxed) {
+        0 => builder,
+        cap => {
+            let workers = builder.get_num_threads().min(cap);
+            builder.num_threads(workers)
+        }
+    };
+    match GATE.get() {
+        Some(gate) if builder.get_worker_gate().is_none() => {
+            let builder = match CAPACITY.get().filter(|_| SIZE_TO_CAPACITY.load(Ordering::Relaxed)) {
+                Some(capacity) => {
+                    let workers = builder.get_num_threads().min(capacity().max(1));
+                    builder.num_threads(workers)
+                }
+                None => builder,
+            };
+            builder.worker_gate(Some(gate.clone()))
+        }
+        _ => builder,
+    }
+}
 
 thread_local! {
     static CURRENT: RefCell<Option<Arc<State>>> = const { RefCell::new(None) };
@@ -81,10 +175,17 @@ pub fn set_explicit_workers(workers: Option<usize>) {
 /// count bounds the whole link's CPU use, so helpers get a quarter of it, and
 /// none below four workers. At `--threads=4` more helpers only contended for
 /// the same page-cache lock: 16 output-preparation helpers used 7.7-11.2 CPUs
-/// and linked rustc, Clang and Firefox no faster than one did.
+/// and linked rustc, Clang and Firefox no faster than one did. Inside a
+/// build's jobserver, the build's capacity sizes them the same way (at
+/// least one), and each also takes a [`HelperSlot`].
 pub fn helpers(requested: usize) -> usize {
     match EXPLICIT_WORKERS.load(Ordering::Relaxed) {
-        0 => requested,
+        // At least one: output preparation must not stall a large link
+        // that started while the build was busy; slots admit the rest.
+        0 => match POOL_CAP.load(Ordering::Relaxed) {
+            0 => CAPACITY.get().map_or(requested, |capacity| requested.min((capacity() / 4).max(1))),
+            cap => requested.min((cap / 4).max(1)),
+        },
         workers => requested.min(workers / 4),
     }
 }
@@ -108,7 +209,7 @@ pub fn mask() -> Option<u32> {
 /// Propagate the scope to dedicated workers; never register the host thread
 /// in Rayon. A ticket also makes pool teardown observable at call completion.
 pub fn builder(builder: rayon::ThreadPoolBuilder) -> rayon::ThreadPoolBuilder {
-    capped_builder(builder, maximum())
+    gated(capped_builder(builder, maximum()))
 }
 
 fn capped_builder(builder: rayon::ThreadPoolBuilder, maximum: Option<NonZeroUsize>) -> rayon::ThreadPoolBuilder {
@@ -136,11 +237,10 @@ where
 pub fn build(builder: rayon::ThreadPoolBuilder) -> Result<rayon::ThreadPool, rayon::ThreadPoolBuildError> {
     let state = CURRENT.with(|slot| slot.borrow().clone());
     let Some(state) = state else {
-        return capped_builder(builder, process_maximum()).build();
+        return gated(capped_builder(builder, process_maximum())).build();
     };
     let count = limit(builder.get_num_threads());
-    builder
-        .num_threads(count)
+    gated(builder.num_threads(count))
         .spawn_handler(move |thread| {
             let ticket = Ticket::new(state.clone());
             let mut host = std::thread::Builder::new();

@@ -279,6 +279,13 @@ fn remember_inherited() {
     });
 }
 
+/// Record the CPUs the process started with before another crate narrows
+/// its affinity, so [`inherited_cpus`] still reports them to spawned tools.
+pub fn remember_inherited_cpus() {
+    #[cfg(target_os = "linux")]
+    remember_inherited();
+}
+
 /// Logical CPUs and physical cores in the kernel affinity mask, without
 /// CPU-quota capping. Unknown topology remains distinct from a measured mask.
 pub fn affinity_topology() -> Option<(usize, usize)> {

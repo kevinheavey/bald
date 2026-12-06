@@ -1,0 +1,122 @@
+//! Size a link's workers to the CPUs it can have. Inside a GNU Make or Cargo
+//! build, a link joins the build's jobserver: the recipe's own slot runs one
+//! worker, and each further worker leases a token taken as the build frees
+//! one. Without a jobserver, the budget is the allowed CPUs that other
+//! runnable tasks leave idle. Either way a link started on a busy machine
+//! widens as capacity returns, instead of fixing one width at startup.
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+mod load;
+
+/// This link's admission budget. Dropping it returns any tokens to the build
+/// and admits every worker.
+pub struct JobSlots {
+    #[cfg(target_os = "linux")]
+    inner: Inner,
+}
+
+/// Below this, a link is over before capacity changes much, and a full
+/// pool's thread starts cost more than gating its workers saves.
+pub const SHORT_LINK_BYTES: u64 = 256 << 20;
+
+/// Inputs the estimate samples before it stops.
+const SAMPLED_INPUTS: usize = 64;
+
+/// Whether a link's inputs are known or safely extrapolated to be below
+/// [`SHORT_LINK_BYTES`]. A prefix sample scales to the whole list with a 4x
+/// margin: one large input past it would only matter if the machine were
+/// also busy when the link started.
+pub fn is_short((priced, sampled, inputs): (Option<u64>, Option<u64>, usize)) -> bool {
+    let bytes = match (priced, sampled) {
+        (Some(priced), _) => priced,
+        (None, Some(sampled)) if inputs <= SAMPLED_INPUTS => sampled,
+        (None, Some(sampled)) => {
+            let scaled = sampled.saturating_mul(inputs as u64) / SAMPLED_INPUTS as u64;
+            scaled.saturating_mul(4)
+        }
+        (None, None) => return false,
+    };
+    bytes < SHORT_LINK_BYTES
+}
+
+#[cfg(target_os = "linux")]
+enum Inner {
+    Build(linux::Slots),
+    Load(load::LoadSlots),
+}
+
+impl JobSlots {
+    /// Gate this process's later worker pools on the inherited jobserver, or
+    /// on idle CPUs. None when neither is available; sizing is then unchanged.
+    /// A short link (see [`is_short`]) also creates its pools no wider than
+    /// the capacity it sees then. `sizes` is (all inputs' bytes if priced,
+    /// the sampled prefix's bytes, the input count).
+    pub fn join_build(sizes: (Option<u64>, Option<u64>, usize)) -> Option<Self> {
+        #[cfg(target_os = "linux")]
+        {
+            let short = is_short(sizes);
+            let inner = match linux::Slots::join_build() {
+                Some(slots) => Inner::Build(slots),
+                // A short link reads the load once: no sampler, no gate.
+                None if short => {
+                    bald_execution::cap_workers(1 + load::idle_cpus()?);
+                    return None;
+                }
+                None => Inner::Load(load::LoadSlots::start()?),
+            };
+            if short {
+                bald_execution::size_pools_to_capacity();
+            }
+            Some(Self { inner })
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = sizes;
+            None
+        }
+    }
+
+    /// Keep a short link on the cores of its local last-level cache domain
+    /// (see `bald_cache_placement`). Call as early as the sizes are known,
+    /// before the link reads much or starts threads.
+    /// Only for an automatically sized one-shot link (`automatic`).
+    pub fn place(automatic: bool, sizes: (Option<u64>, Option<u64>, usize)) {
+        if automatic && is_short(sizes) {
+            bald_cache_placement::confine_to_local_cache();
+        }
+    }
+
+    /// Most tokens held at once (jobserver), or the current budget (load).
+    pub fn held(&self) -> usize {
+        #[cfg(target_os = "linux")]
+        {
+            match &self.inner {
+                Inner::Build(slots) => slots.held(),
+                Inner::Load(slots) => slots.held(),
+            }
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            0
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SHORT_LINK_BYTES, is_short};
+
+    #[test]
+    fn short_links_need_known_or_safely_scaled_sizes() {
+        const MIB: u64 = 1 << 20;
+        assert!(is_short((Some(SHORT_LINK_BYTES - 1), None, 1000)));
+        assert!(!is_short((Some(SHORT_LINK_BYTES), Some(MIB), 10)));
+        assert!(is_short((None, Some(100 * MIB), 64)));
+        // 244 inputs, 3.4 MiB in the first 64: about 13 MiB, 52 with margin.
+        assert!(is_short((None, Some(3 * MIB + MIB / 2), 244)));
+        // 2,000 inputs with 15 MiB sampled: 469 MiB scaled.
+        assert!(!is_short((None, Some(15 * MIB), 2000)));
+        assert!(!is_short((None, None, 3)));
+    }
+}

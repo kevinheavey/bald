@@ -17,6 +17,7 @@ bald-resolve-extract-queue.workspace = true
 bald-resolve-extract-types.workspace = true
 bald-resolve-lazy-table.workspace = true
 rayon.workspace = true
+bald-execution.workspace = true
 rustc-hash.workspace = true
 bald-env.workspace = true
 

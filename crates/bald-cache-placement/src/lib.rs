@@ -1,0 +1,107 @@
+//! Keep a short link on the physical cores that share the last-level cache
+//! of the CPU it starts on. Its working set is small, so spreading its
+//! workers over other cache domains or onto SMT siblings only adds cache
+//! traffic: on a 96-CPU EPYC with 6-core L3 domains, Firedancer's 497 links
+//! one at a time took 5.2 s on one domain's cores, 6.4 s on 8 cores over two
+//! domains and 8.3 s on all CPUs. Concurrent links start on different CPUs,
+//! so they also spread over the domains.
+
+/// Narrow this thread's affinity (later threads inherit it) to the first
+/// SMT sibling of each core in the current CPU's last-level cache domain.
+/// Returns the new CPU count, or None when that would not narrow anything.
+pub fn confine_to_local_cache() -> Option<usize> {
+    #[cfg(target_os = "linux")]
+    {
+        linux::confine()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        None
+    }
+}
+
+#[cfg(target_os = "linux")]
+mod linux {
+    use std::collections::BTreeSet;
+
+    pub(super) fn confine() -> Option<usize> {
+        let allowed = current()?;
+        // SAFETY: sched_getcpu takes no arguments.
+        let cpu = usize::try_from(unsafe { libc::sched_getcpu() }).ok()?;
+        let domain = cpu_list(&format!("/sys/devices/system/cpu/cpu{cpu}/cache/index3/shared_cpu_list"))?;
+        let mut cores = BTreeSet::new();
+        for &cpu in domain.intersection(&allowed) {
+            let first = cpu_list(&format!("/sys/devices/system/cpu/cpu{cpu}/topology/thread_siblings_list"))
+                .and_then(|siblings| siblings.intersection(&allowed).next().copied())
+                .unwrap_or(cpu);
+            cores.insert(first);
+        }
+        // Only where the link would otherwise spread over two or more whole
+        // domains, and only to a whole domain. On a small pinned range that
+        // spans parts of two (8 CPUs over a 6-core and a 2-core domain),
+        // confining one-at-a-time links measured 19% slower.
+        let per_core = cpu_list(&format!("/sys/devices/system/cpu/cpu{cpu}/topology/thread_siblings_list"))
+            .map_or(1, |siblings| siblings.len().max(1));
+        let whole = domain.len() / per_core;
+        if cores.len() < 2 || cores.len() < whole || allowed.len() / per_core < 2 * whole {
+            return None;
+        }
+        bald_pool_topology::remember_inherited_cpus();
+        // SAFETY: an all-zero cpu_set_t is empty; CPU_SET stays in bounds below.
+        let mut mask: libc::cpu_set_t = unsafe { std::mem::zeroed() };
+        for &cpu in &cores {
+            if cpu >= libc::CPU_SETSIZE as usize {
+                return None;
+            }
+            // SAFETY: cpu is below CPU_SETSIZE.
+            unsafe { libc::CPU_SET(cpu, &mut mask) };
+        }
+        // SAFETY: mask is a valid cpu_set_t of the size passed.
+        let set = unsafe { libc::sched_setaffinity(0, std::mem::size_of::<libc::cpu_set_t>(), &mask) };
+        (set == 0).then_some(cores.len())
+    }
+
+    fn current() -> Option<BTreeSet<usize>> {
+        // SAFETY: an all-zero cpu_set_t is valid; the kernel fills it.
+        let mut mask: libc::cpu_set_t = unsafe { std::mem::zeroed() };
+        // SAFETY: mask has exactly the size reported to the kernel.
+        if unsafe { libc::sched_getaffinity(0, std::mem::size_of::<libc::cpu_set_t>(), &mut mask) } != 0 {
+            return None;
+        }
+        // SAFETY: CPU_ISSET reads within the set for cpu < CPU_SETSIZE.
+        Some((0..libc::CPU_SETSIZE as usize).filter(|&cpu| unsafe { libc::CPU_ISSET(cpu, &mask) }).collect())
+    }
+
+    fn cpu_list(path: &str) -> Option<BTreeSet<usize>> {
+        parse(&std::fs::read_to_string(path).ok()?)
+    }
+
+    pub(super) fn parse(list: &str) -> Option<BTreeSet<usize>> {
+        let mut cpus = BTreeSet::new();
+        for part in list.trim().split(',').filter(|part| !part.is_empty()) {
+            let (first, last): (usize, usize) = match part.split_once('-') {
+                Some((first, last)) => (first.trim().parse().ok()?, last.trim().parse().ok()?),
+                None => {
+                    let cpu = part.trim().parse().ok()?;
+                    (cpu, cpu)
+                }
+            };
+            if last < first {
+                return None;
+            }
+            cpus.extend(first..=last);
+        }
+        Some(cpus)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        #[test]
+        fn parses_cpu_lists() {
+            assert_eq!(super::parse("0-5,48-53\n").unwrap().len(), 12);
+            assert_eq!(super::parse("3").unwrap().into_iter().collect::<Vec<_>>(), [3]);
+            assert!(super::parse("5-2").is_none());
+            assert!(super::parse("x").is_none());
+        }
+    }
+}
