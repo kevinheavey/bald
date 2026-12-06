@@ -307,7 +307,7 @@ pub fn start(
         let address = map.as_mut_ptr() as usize;
         let next = AtomicUsize::new(0);
         std::thread::scope(|scope| {
-            for _ in 0..workers {
+            for index in 0..workers {
                 let next = &next;
                 let control = &control;
                 let empty = move |off: usize, end: usize| {
@@ -317,6 +317,7 @@ pub fn start(
                     })
                 };
                 scope.spawn(move || {
+                    let mut slot = bald_execution::HelperSlot::new(index);
                     loop {
                         if control.stopped() {
                             break;
@@ -324,6 +325,9 @@ pub fn start(
                         let off = next.load(Ordering::Relaxed);
                         if off >= len {
                             break;
+                        }
+                        if !slot.acquire() {
+                            continue;
                         }
                         if off >= control.end.load(Ordering::Acquire)
                             && control.requested.load(Ordering::Acquire) > control.end.load(Ordering::Acquire)
@@ -341,6 +345,7 @@ pub fn start(
                             }
                         }
                         if off >= bound.min(if reused { usize::MAX } else { hold }) {
+                            slot.release();
                             control.wait_for_progress(off, reused);
                             continue;
                         }

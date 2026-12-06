@@ -492,7 +492,7 @@ fn run(
         );
         let link_storage = link_storage.value();
         // In a build, each worker past the recipe's own slot waits for a token.
-        let job_slots = (one_shot && elf_input && automatic_width).then(bald_jobserver::JobSlots::join_build).flatten();
+        let job_slots = (one_shot && automatic_width).then(bald_jobserver::JobSlots::join_build).flatten();
         let initial_pool = if let Some(route) = pe_route {
             pool::build(worker_environment, Some(route.bootstrap_workers)).map(Some)
         } else if fixed_macho_pool && !defer_pool {

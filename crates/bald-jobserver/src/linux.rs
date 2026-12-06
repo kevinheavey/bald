@@ -13,6 +13,10 @@ pub(super) struct Slots {
     helper: Option<std::thread::JoinHandle<()>>,
 }
 
+/// A token the build just freed is left this long for the build's own
+/// queued jobs, whose blocked reads see it first; then the link may take it.
+const BUILD_FIRST: Duration = Duration::from_millis(1);
+
 /// Free tokens go back to the build after this long unleased: longer than
 /// the gaps between a link's parallel bursts, shorter than its serial phases.
 const IDLE_RETURN: Duration = Duration::from_millis(2);
@@ -37,7 +41,9 @@ struct State {
 impl Slots {
     pub(super) fn join_build() -> Option<Self> {
         let slots = Self::start(&bald_env::jobserver_auth()?)?;
-        bald_execution::set_worker_gate(slots.shared.gate.clone());
+        let shared = Arc::downgrade(&slots.shared);
+        let capacity = move || shared.upgrade().map_or(1, |shared| 1 + shared.gate.tokens() + shared.queued());
+        bald_execution::set_worker_gate(slots.shared.gate.clone(), capacity);
         Some(slots)
     }
 
@@ -117,6 +123,14 @@ impl Shared {
         state.peak = state.peak.max(state.tokens.len());
     }
 
+    /// Tokens waiting in the jobserver now.
+    fn queued(&self) -> usize {
+        let mut count: libc::c_int = 0;
+        // SAFETY: FIONREAD writes a c_int and consumes nothing.
+        let ok = unsafe { libc::ioctl(self.reader.as_raw_fd(), libc::FIONREAD, &mut count) } == 0;
+        if ok { usize::try_from(count).unwrap_or(0) } else { 0 }
+    }
+
     /// Return tokens that stayed unleased; how long until the next check.
     fn return_idle(&self) -> Option<Duration> {
         let mut state = self.lock();
@@ -177,6 +191,11 @@ impl Shared {
             unsafe { libc::read(self.wake.as_raw_fd(), drained.as_mut_ptr().cast(), drained.len()) };
             if reading && fds[1].revents & (libc::POLLHUP | libc::POLLERR) != 0 && fds[1].revents & libc::POLLIN == 0 {
                 return;
+            }
+            // A worker's own read found the pipe empty, so this token is new:
+            // the build's queued jobs come first.
+            if reading && fds[1].revents & libc::POLLIN != 0 {
+                std::thread::sleep(BUILD_FIRST);
             }
             self.take_available();
         }

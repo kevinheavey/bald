@@ -24,6 +24,7 @@ bald-macho-input.workspace = true
 bald-input-types.workspace = true
 bald-macho-patch.workspace = true
 rayon.workspace = true
+bald-execution.workspace = true
 bald-macho-finish-emit.workspace = true
 bald-macho-linkedit.workspace = true
 bald-macho-load-types.workspace = true
