@@ -20134,7 +20134,6 @@ name = "bald-wrap-rename"
 version = "1.0.0"
 dependencies = [
  "bald-input-storage",
- "bald-resolve-types",
  "rustc-hash",
 ]
 

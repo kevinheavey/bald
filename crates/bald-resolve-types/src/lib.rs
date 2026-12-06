@@ -96,6 +96,10 @@ impl<'link> NameIndex<'link> {
         }
     }
 
+    /// The side tables of names the name table lacks, by route shard.
+    pub fn extra(&self) -> &[Shard] {
+        &self.extra
+    }
     /// Forget this name if it names `global`.
     pub fn remove(&mut self, h: u64, c: u64, len: usize, global: GlobalId) {
         let index = global.index() as u32;

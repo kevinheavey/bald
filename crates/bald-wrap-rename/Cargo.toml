@@ -9,7 +9,6 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-bald-resolve-types.workspace = true
 bald-input-storage.workspace = true
 rustc-hash.workspace = true
 
