@@ -1,10 +1,12 @@
 //! Code that decides when workers should go to sleep. See README.md
 //! for an overview.
 
+use crate::gate::WorkerGate;
 use crate::latch::CoreLatch;
 use crate::sync::{Condvar, Mutex};
 use crossbeam_utils::CachePadded;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::thread;
 
 mod counters;
@@ -24,6 +26,11 @@ pub(super) struct Sleep {
     worker_sleep_states: Vec<CachePadded<WorkerSleepState>>,
 
     counters: AtomicCounters,
+
+    /// External admission; worker 0 never needs a lease.
+    gate: Option<Arc<WorkerGate>>,
+    /// Per worker: holds a lease from `gate`.
+    leased: Vec<CachePadded<AtomicBool>>,
 }
 
 /// An instance of this struct is created when a thread becomes idle.
@@ -37,6 +44,9 @@ pub(super) struct IdleState {
 
     /// How many rounds have we been circling without sleeping?
     rounds: u32,
+
+    /// Idle in the worker's main loop, outside any job.
+    main_loop: bool,
 
     /// Once we become sleepy, what was the sleepy counter value?
     /// Set to `INVALID_SLEEPY_COUNTER` otherwise.
@@ -68,19 +78,48 @@ const SHORT_ROUNDS_UNTIL_SLEEPY: u32 = 2;
 const BACKOFF_YIELD_INTERVAL: u32 = 4;
 
 impl Sleep {
-    pub(super) fn new(n_threads: usize) -> Sleep {
+    pub(super) fn new(n_threads: usize, gate: Option<Arc<WorkerGate>>) -> Sleep {
         assert!(n_threads <= THREADS_MAX);
         Sleep {
             worker_sleep_states: (0..n_threads).map(|_| Default::default()).collect(),
             counters: AtomicCounters::new(),
+            gate,
+            leased: (0..n_threads).map(|_| CachePadded::new(AtomicBool::new(false))).collect(),
         }
     }
 
     #[inline]
-    pub(super) fn start_looking(&self, worker_index: usize) -> IdleState {
+    pub(super) fn start_looking(&self, worker_index: usize, main_loop: bool) -> IdleState {
         self.counters.add_inactive_thread();
 
-        IdleState { worker_index, rounds: 0, jobs_counter: JobsEventCounter::DUMMY }
+        IdleState { worker_index, rounds: 0, jobs_counter: JobsEventCounter::DUMMY, main_loop }
+    }
+
+    /// Whether the worker may steal or take injected work.
+    #[inline]
+    pub(super) fn may_steal(&self, worker_index: usize) -> bool {
+        self.gate.is_none() || worker_index == 0 || self.leased[worker_index].load(Ordering::Relaxed)
+    }
+
+    /// The gate, if this worker needs a lease it does not hold.
+    pub(super) fn unleased_gate(&self, worker_index: usize) -> Option<&WorkerGate> {
+        self.gate.as_deref().filter(|_| !self.may_steal(worker_index))
+    }
+
+    pub(super) fn set_leased(&self, worker_index: usize) {
+        self.leased[worker_index].store(true, Ordering::Relaxed);
+    }
+
+    /// Stop counting a woken, unleased worker as an idle searcher, and give
+    /// the wake to worker 0 so the work it signalled is not stranded.
+    pub(super) fn pause_idle(&self, worker_index: usize) {
+        debug_assert_ne!(worker_index, 0);
+        self.counters.sub_inactive_thread();
+        self.wake_specific_thread(0);
+    }
+
+    pub(super) fn resume_idle(&self) {
+        self.counters.add_inactive_thread();
     }
 
     #[inline]
@@ -97,7 +136,7 @@ impl Sleep {
         idle_state: &mut IdleState,
         latch: &CoreLatch,
         has_injected_jobs: impl FnOnce() -> bool,
-    ) {
+    ) -> bool {
         if idle_state.rounds < ROUNDS_UNTIL_SLEEPY {
             if !BACKOFF || idle_state.rounds % BACKOFF_YIELD_INTERVAL == 0 {
                 thread::yield_now();
@@ -112,8 +151,9 @@ impl Sleep {
             thread::yield_now();
         } else {
             debug_assert_eq!(idle_state.rounds, ROUNDS_UNTIL_SLEEPING);
-            self.sleep(idle_state, latch, ROUNDS_UNTIL_SLEEPY, has_injected_jobs);
+            return self.sleep(idle_state, latch, ROUNDS_UNTIL_SLEEPY, has_injected_jobs);
         }
+        false
     }
 
     #[inline]
@@ -122,7 +162,7 @@ impl Sleep {
         idle_state: &mut IdleState,
         latch: &CoreLatch,
         has_injected_jobs: impl FnOnce() -> bool,
-    ) {
+    ) -> bool {
         if idle_state.rounds < WIDE_ROUNDS_UNTIL_SLEEPY {
             // Empty-queue searches already use bounded CPU backoff. Yielding
             // after every such search makes scheduler work dominate short
@@ -141,8 +181,9 @@ impl Sleep {
             thread::yield_now();
         } else {
             debug_assert_eq!(idle_state.rounds, WIDE_ROUNDS_UNTIL_SLEEPY + 1);
-            self.sleep(idle_state, latch, WIDE_ROUNDS_UNTIL_SLEEPY, has_injected_jobs);
+            return self.sleep(idle_state, latch, WIDE_ROUNDS_UNTIL_SLEEPY, has_injected_jobs);
         }
+        false
     }
 
     #[inline]
@@ -151,7 +192,7 @@ impl Sleep {
         idle_state: &mut IdleState,
         latch: &CoreLatch,
         has_injected_jobs: impl FnOnce() -> bool,
-    ) {
+    ) -> bool {
         if idle_state.rounds < SHORT_ROUNDS_UNTIL_SLEEPY {
             thread::yield_now();
             idle_state.rounds += 1;
@@ -164,8 +205,9 @@ impl Sleep {
             thread::yield_now();
         } else {
             debug_assert_eq!(idle_state.rounds, SHORT_ROUNDS_UNTIL_SLEEPY + 1);
-            self.sleep(idle_state, latch, SHORT_ROUNDS_UNTIL_SLEEPY, has_injected_jobs);
+            return self.sleep(idle_state, latch, SHORT_ROUNDS_UNTIL_SLEEPY, has_injected_jobs);
         }
+        false
     }
 
     #[cold]
@@ -180,11 +222,11 @@ impl Sleep {
         latch: &CoreLatch,
         sleepy_rounds: u32,
         has_injected_jobs: impl FnOnce() -> bool,
-    ) {
+    ) -> bool {
         let worker_index = idle_state.worker_index;
 
         if !latch.get_sleepy() {
-            return;
+            return false;
         }
 
         let sleep_state = &self.worker_sleep_states[worker_index];
@@ -195,7 +237,7 @@ impl Sleep {
         // will have some stuff to do.
         if !latch.fall_asleep() {
             idle_state.wake_fully();
-            return;
+            return false;
         }
 
         loop {
@@ -210,7 +252,7 @@ impl Sleep {
                 // work) go back to sleep.
                 idle_state.wake_partly(sleepy_rounds);
                 latch.wake_up();
-                return;
+                return false;
             }
 
             // Otherwise, let's move from IDLE to SLEEPING.
@@ -242,6 +284,12 @@ impl Sleep {
             // that whomever is coming to wake us will have to wait until we
             // release the mutex in the call to `wait`, so they will see this
             // boolean as true.)
+            // A sleeping worker gives its lease back to the gate.
+            if let Some(gate) = &self.gate {
+                if worker_index != 0 && self.leased[worker_index].swap(false, Ordering::Relaxed) {
+                    gate.release();
+                }
+            }
             *is_blocked = true;
             while *is_blocked {
                 is_blocked = sleep_state.condvar.wait(is_blocked).unwrap();
@@ -251,6 +299,7 @@ impl Sleep {
         // Update other state:
         idle_state.wake_fully();
         latch.wake_up();
+        true
     }
 
     /// Notify the given thread that it should wake up (if it is
@@ -370,6 +419,10 @@ impl Sleep {
 }
 
 impl IdleState {
+    pub(super) fn is_main_loop(&self) -> bool {
+        self.main_loop
+    }
+
     fn wake_fully(&mut self) {
         self.rounds = 0;
         self.jobs_counter = JobsEventCounter::DUMMY;
@@ -389,10 +442,10 @@ mod rearm_tests {
     use crate::latch::{AsCoreLatch, OnceLatch};
 
     fn partial_wake_refreshes_counter<const BACKOFF: bool>(rounds: u32) {
-        let sleep = Sleep::new(1);
+        let sleep = Sleep::new(1, None);
         let owner = OnceLatch::new();
         let latch = owner.as_core_latch();
-        let mut idle = sleep.start_looking(0);
+        let mut idle = sleep.start_looking(0, false);
         let step = |idle: &mut IdleState| match rounds {
             SHORT_ROUNDS_UNTIL_SLEEPY => sleep.no_work_found_short(idle, latch, || false),
             ROUNDS_UNTIL_SLEEPY => sleep.no_work_found::<BACKOFF>(idle, latch, || false),

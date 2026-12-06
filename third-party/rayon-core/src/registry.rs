@@ -1,6 +1,7 @@
+use crate::gate::WorkerGate;
 use crate::job::{JobFifo, JobRef, StackJob};
 use crate::latch::{AsCoreLatch, CoreLatch, Latch, LatchRef, LockLatch, OnceLatch, SpinLatch};
-use crate::sleep::Sleep;
+use crate::sleep::{IdleState, Sleep};
 use crate::sync::Mutex;
 use crate::unwind;
 use crate::{ErrorKind, ExitHandler, PanicHandler, StartHandler, ThreadPoolBuildError, ThreadPoolBuilder, Yield};
@@ -14,46 +15,6 @@ use std::ptr;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Once};
 use std::thread;
-
-/// Admission shared by one or more pools. Worker `i` of a gated pool waits
-/// outside work search until `i < active()`. A waiting worker still runs its
-/// broadcast jobs and exits on termination. The count only matters while a
-/// worker is waiting: an admitted worker stays admitted.
-pub struct WorkerGate {
-    active: AtomicUsize,
-    lock: std::sync::Mutex<()>,
-    changed: std::sync::Condvar,
-}
-
-impl WorkerGate {
-    /// A gate admitting `active` workers per pool (index 0 always runs).
-    pub fn new(active: usize) -> Self {
-        Self { active: AtomicUsize::new(active), lock: std::sync::Mutex::new(()), changed: std::sync::Condvar::new() }
-    }
-
-    /// Workers currently admitted per pool.
-    pub fn active(&self) -> usize {
-        self.active.load(Ordering::Acquire)
-    }
-
-    /// Admit `active` workers per pool and wake waiting ones.
-    pub fn set_active(&self, active: usize) {
-        self.active.store(active, Ordering::Release);
-        self.notify();
-    }
-
-    fn notify(&self) {
-        // Taking the lock orders this wake after a waiter's last check.
-        drop(self.lock.lock().unwrap_or_else(|p| p.into_inner()));
-        self.changed.notify_all();
-    }
-}
-
-impl fmt::Debug for WorkerGate {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("WorkerGate").field("active", &self.active()).finish()
-    }
-}
 
 /// Thread builder used for customization via [`ThreadPoolBuilder::spawn_handler()`].
 pub struct ThreadBuilder {
@@ -302,7 +263,7 @@ impl Registry {
 
         let registry = Arc::new(Registry {
             thread_infos: stealers.into_iter().map(ThreadInfo::new).collect(),
-            sleep: Sleep::new(n_threads),
+            sleep: Sleep::new(n_threads, builder.get_worker_gate().cloned()),
             short_idle_search: builder.short_idle_search,
             skip_empty_stealers: builder.skip_empty_stealers,
             worker_gate: builder.take_worker_gate(),
@@ -833,7 +794,7 @@ impl WorkerThread {
                 continue;
             }
 
-            let mut idle_state = self.registry.sleep.start_looking(self.index);
+            let mut idle_state = self.registry.sleep.start_looking(self.index, self.is_main_loop(latch));
             while !latch.probe() {
                 if let Some(job) = self.find_work() {
                     self.registry.sleep.work_found();
@@ -841,7 +802,10 @@ impl WorkerThread {
                     // The job might have injected local work, so go back to the outer loop.
                     continue 'outer;
                 } else {
-                    self.registry.sleep.no_work_found::<false>(&mut idle_state, latch, || self.has_injected_job())
+                    self.lease_if_work(&idle_state, latch);
+                    if self.registry.sleep.no_work_found::<false>(&mut idle_state, latch, || self.has_injected_job()) {
+                        self.lease_if_work(&idle_state, latch);
+                    }
                 }
             }
 
@@ -868,14 +832,21 @@ impl WorkerThread {
                 continue;
             }
 
-            let mut idle_state = self.registry.sleep.start_looking(self.index);
+            let mut idle_state = self.registry.sleep.start_looking(self.index, self.is_main_loop(latch));
             while !latch.probe() {
                 if let Some(job) = self.find_work() {
                     self.registry.sleep.work_found();
                     self.execute(job);
                     continue 'outer;
                 } else {
-                    self.registry.sleep.no_work_found_wide::<false>(&mut idle_state, latch, || self.has_injected_job())
+                    self.lease_if_work(&idle_state, latch);
+                    if self
+                        .registry
+                        .sleep
+                        .no_work_found_wide::<false>(&mut idle_state, latch, || self.has_injected_job())
+                    {
+                        self.lease_if_work(&idle_state, latch);
+                    }
                 }
             }
 
@@ -900,7 +871,7 @@ impl WorkerThread {
                 continue;
             }
 
-            let mut idle_state = self.registry.sleep.start_looking(self.index);
+            let mut idle_state = self.registry.sleep.start_looking(self.index, self.is_main_loop(latch));
             while !latch.probe() {
                 let work = if SKIP_EMPTY { self.find_work_skip_empty() } else { self.find_work() };
                 if let Some(job) = work {
@@ -908,7 +879,10 @@ impl WorkerThread {
                     self.execute(job);
                     continue 'outer;
                 } else {
-                    self.registry.sleep.no_work_found_short(&mut idle_state, latch, || self.has_injected_job())
+                    self.lease_if_work(&idle_state, latch);
+                    if self.registry.sleep.no_work_found_short(&mut idle_state, latch, || self.has_injected_job()) {
+                        self.lease_if_work(&idle_state, latch);
+                    }
                 }
             }
 
@@ -931,7 +905,7 @@ impl WorkerThread {
                 continue;
             }
 
-            let mut idle_state = self.registry.sleep.start_looking(self.index);
+            let mut idle_state = self.registry.sleep.start_looking(self.index, self.is_main_loop(latch));
             let backoff = crossbeam_utils::Backoff::new();
             while !latch.probe() {
                 if let Some(job) = self.find_work_skip_empty() {
@@ -940,7 +914,10 @@ impl WorkerThread {
                     continue 'outer;
                 } else {
                     backoff.spin();
-                    self.registry.sleep.no_work_found::<true>(&mut idle_state, latch, || self.has_injected_job())
+                    self.lease_if_work(&idle_state, latch);
+                    if self.registry.sleep.no_work_found::<true>(&mut idle_state, latch, || self.has_injected_job()) {
+                        self.lease_if_work(&idle_state, latch);
+                    }
                 }
             }
 
@@ -963,7 +940,7 @@ impl WorkerThread {
                 continue;
             }
 
-            let mut idle_state = self.registry.sleep.start_looking(self.index);
+            let mut idle_state = self.registry.sleep.start_looking(self.index, self.is_main_loop(latch));
             let backoff = crossbeam_utils::Backoff::new();
             while !latch.probe() {
                 if let Some(job) = self.find_work_skip_empty() {
@@ -976,7 +953,14 @@ impl WorkerThread {
                     // dependent phases with bounded CPU backoff, retaining
                     // periodic yields and the existing sleep/wakeup protocol.
                     backoff.spin();
-                    self.registry.sleep.no_work_found_wide::<true>(&mut idle_state, latch, || self.has_injected_job())
+                    self.lease_if_work(&idle_state, latch);
+                    if self
+                        .registry
+                        .sleep
+                        .no_work_found_wide::<true>(&mut idle_state, latch, || self.has_injected_job())
+                    {
+                        self.lease_if_work(&idle_state, latch);
+                    }
                 }
             }
 
@@ -992,9 +976,6 @@ impl WorkerThread {
         let registry = &*self.registry;
         let index = self.index;
 
-        if let Some(gate) = &registry.worker_gate {
-            self.wait_for_admission(gate, &registry.thread_infos[index].terminate);
-        }
         self.wait_until(&registry.thread_infos[index].terminate);
 
         // Should not be any work left in our queue.
@@ -1004,24 +985,38 @@ impl WorkerThread {
         Latch::set(&registry.thread_infos[index].stopped);
     }
 
-    /// Outside any job, so this worker owns no work others could wait on.
-    /// To the sleep protocol it looks busy: injected work wakes other workers.
-    fn wait_for_admission(&self, gate: &WorkerGate, terminate: &OnceLatch) {
-        let terminate = terminate.as_core_latch();
-        loop {
-            if self.index < gate.active() || terminate.probe() {
-                return;
+    fn is_main_loop(&self, latch: &CoreLatch) -> bool {
+        ptr::eq(latch, self.registry.thread_infos[self.index].terminate.as_core_latch())
+    }
+
+    /// An unleased worker that sees work it may not take asks for a lease.
+    /// In its main loop it hands its wake to worker 0, which always runs,
+    /// and waits outside the sleep protocol (counted busy, so later work
+    /// still wakes sleepers) for a lease, a broadcast or termination. Inside
+    /// a job (a broadcast's joins) it must keep going, so it never waits.
+    #[inline]
+    fn lease_if_work(&self, idle_state: &IdleState, latch: &CoreLatch) {
+        if let Some(gate) = self.registry.sleep.unleased_gate(self.index) {
+            self.lease(gate, idle_state, latch);
+        }
+    }
+
+    #[cold]
+    fn lease(&self, gate: &WorkerGate, idle_state: &IdleState, latch: &CoreLatch) {
+        let sleep = &self.registry.sleep;
+        let visible =
+            self.registry.has_injected_job() || self.registry.thread_infos.iter().any(|t| !t.stealer.is_empty());
+        if !visible {
+            return;
+        }
+        if gate.try_lease() {
+            sleep.set_leased(self.index);
+        } else if idle_state.is_main_loop() {
+            sleep.pause_idle(self.index);
+            if gate.wait_lease(|| latch.probe() || !self.stealer.is_empty()) {
+                sleep.set_leased(self.index);
             }
-            // Broadcasts are addressed to this worker; it must run them.
-            if let Some(job) = self.take_local_job() {
-                unsafe { self.execute(job) };
-                continue;
-            }
-            let guard = gate.lock.lock().unwrap_or_else(|p| p.into_inner());
-            if self.index < gate.active() || terminate.probe() || !self.stealer.is_empty() {
-                continue;
-            }
-            drop(gate.changed.wait(guard).unwrap_or_else(|p| p.into_inner()));
+            sleep.resume_idle();
         }
     }
 
@@ -1031,7 +1026,11 @@ impl WorkerThread {
         // deques, and finally to injected jobs from the
         // outside. The idea is to finish what we started before
         // we take on something new.
-        self.take_local_job().or_else(|| self.steal::<false>()).or_else(|| self.registry.pop_injected_job())
+        let local = self.take_local_job();
+        if local.is_some() || !self.registry.sleep.may_steal(self.index) {
+            return local;
+        }
+        self.steal::<false>().or_else(|| self.registry.pop_injected_job())
     }
 
     fn find_work_skip_empty(&self) -> Option<JobRef> {
@@ -1041,7 +1040,10 @@ impl WorkerThread {
         // still arrive, so preserve their priority and retry handling.
         debug_assert!(self.local_deque_is_empty());
         let broadcast = if self.stealer.is_empty() { None } else { self.take_local_job() };
-        broadcast.or_else(|| self.steal::<true>()).or_else(|| {
+        if broadcast.is_some() || !self.registry.sleep.may_steal(self.index) {
+            return broadcast;
+        }
+        self.steal::<true>().or_else(|| {
             // The injector exposes the same synchronized empty snapshot
             // used by the sleep protocol. A later push announces new work
             // there, just as after an unsuccessful steal.

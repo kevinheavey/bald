@@ -11,26 +11,18 @@ static EXPLICIT_WORKERS: AtomicUsize = AtomicUsize::new(0);
 
 pub mod threads;
 
-/// Width admission for an enclosing build's job slots: pools built after
-/// [`set_worker_gate`] admit workers as the callback secures slots for them.
-struct Admission {
-    gate: Arc<rayon::WorkerGate>,
-    /// Called with a new pool's worker count before its workers start.
-    demand: Box<dyn Fn(usize) + Send + Sync>,
-}
-static ADMISSION: std::sync::OnceLock<Admission> = std::sync::OnceLock::new();
+/// Width admission for an enclosing build's job slots: workers of pools
+/// built after [`set_worker_gate`] lease the gate's tokens to take work.
+static GATE: std::sync::OnceLock<Arc<rayon::WorkerGate>> = std::sync::OnceLock::new();
 
 /// Gate every later pool's workers. Call once, before the link's pools.
-pub fn set_worker_gate(gate: Arc<rayon::WorkerGate>, demand: impl Fn(usize) + Send + Sync + 'static) {
-    let _ = ADMISSION.set(Admission { gate, demand: Box::new(demand) });
+pub fn set_worker_gate(gate: Arc<rayon::WorkerGate>) {
+    let _ = GATE.set(gate);
 }
 
 fn gated(builder: rayon::ThreadPoolBuilder) -> rayon::ThreadPoolBuilder {
-    match ADMISSION.get() {
-        Some(admission) if builder.get_worker_gate().is_none() => {
-            (admission.demand)(builder.get_num_threads());
-            builder.worker_gate(Some(admission.gate.clone()))
-        }
+    match GATE.get() {
+        Some(gate) if builder.get_worker_gate().is_none() => builder.worker_gate(Some(gate.clone())),
         _ => builder,
     }
 }
