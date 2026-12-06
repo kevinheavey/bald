@@ -48,9 +48,6 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
     globs: Option<(&[String], usize)>,
 ) -> Result<Selection> {
     let provisional = values.is_some();
-    if !provisional {
-        storage.clear_name_keys();
-    }
     let values = values.unwrap_or_else(|| roots.expressions.map_or(&[], |plan| plan.provides.as_slice()));
     let expanded = expressions::prepare(files, roots.undefined, roots.expressions, |plan| {
         let mut reading = roots;
@@ -122,17 +119,8 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
     let wrapped_roots = expressions::wrapped_roots(ld_lld, files, initial, wrap);
     let undefined = if wrapped_roots.is_empty() { initial } else { &wrapped_roots };
     expressions::configure_table(&mut lazy, ld_lld, skip_backward, skip_backward_from_dsos, keep_commons);
-    // The final selection's table stays with the link: resolution numbers
-    // names by its keys and probes it for rows that carry none.
-    let provisional_table;
-    let lazy: &LazyTable = if provisional {
-        provisional_table = lazy;
-        &provisional_table
-    } else {
-        let table = storage.retain(lazy);
-        storage.publish_name_table(std::ptr::from_ref(table) as usize);
-        table
-    };
+    // The final selection's table and rows stay with the link (`bald_resolve_name_keys`).
+    let lazy = bald_resolve_name_keys::keep(storage, lazy, !provisional);
     let mut scan =
         DemandScan::for_candidates(name_hash_keys, files, &lazy, &wrap_rename, lto.library_rescan.is_some(), values);
     let common_names = bald_resolve_extract_shadows::common_names::potential(name_hash_keys, files, &lazy);
@@ -274,8 +262,6 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
             shadows: &shadows,
         },
     );
-    // Resolution may then take member globals' table keys instead of
-    // hashing their names again; --wrap renames make rows differ from names.
     if !provisional && wrap_rename.is_empty() {
         resolved.publish(storage, lazy.name_key_bound(), &lazy_metadata);
     }

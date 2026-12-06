@@ -32,7 +32,7 @@ pub struct ParsePolicy {
     /// keep-text-prefix setting it was built for.
     pub section_hints: OnceLock<(bool, SectionHinter)>,
     /// The archive-name table keys extraction resolved for each lazy
-    /// member's global rows (see `LinkStorage::publish_name_keys`).
+    /// member's global rows (see `bald_resolve_name_keys`).
     pub name_keys: Mutex<NameKeys>,
 }
 

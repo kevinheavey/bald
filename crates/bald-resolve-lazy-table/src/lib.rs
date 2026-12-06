@@ -447,7 +447,7 @@ fn build_lazy_table_query_for<'link, T: ExtractionInput<'link>, F: FnOnce() -> O
     // must not depend on the worker count. Several resolution shards' worth
     // keeps workers busy (with fewer, most sat idle), and each resolution
     // shard owns whole key ranges (`LazyTable::key_ranges`).
-    let wide = NSHARDS * 4;
+    let wide = NSHARDS;
     let shards = bald_performance_policy::extraction::PRODUCTION.lazy_shards(definitions, wide);
     if shards == 1 {
         build_table::<T, false, false>(keys, files, lazy_metadata, definitions, 1, order, None)
@@ -490,16 +490,14 @@ fn build_table<'link, T: ExtractionInput<'link>, const PARTITION: bool, const FI
     };
     let capacities: Vec<usize> = (0..shard_count)
         .into_par_iter()
-        .map(
-            |shard| {
-                if PARTITION {
-                    // Whole 64-key words per shard: see `LazyTable::key_ranges`.
-                    routes.iter().map(|route| route.shard(shard).len()).sum::<usize>().next_multiple_of(KEY_WORD)
-                } else {
-                    definition_count
-                }
-            },
-        )
+        .map(|shard| {
+            if PARTITION {
+                // Whole 64-key words per shard: see `LazyTable::key_ranges`.
+                routes.iter().map(|route| route.shard(shard).len()).sum::<usize>().next_multiple_of(KEY_WORD)
+            } else {
+                definition_count
+            }
+        })
         .collect();
     let mut slots: Slots<ProviderMetadata> = Slots::new(capacities.iter().sum());
     let key_ranges = PARTITION.then(|| {

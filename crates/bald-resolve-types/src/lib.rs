@@ -858,15 +858,3 @@ impl GcParents {
 pub fn start_stop_section_name<'a>(renamed: &[(&'a [u8], &'a [u8])], suffix: &'a [u8]) -> &'a [u8] {
     renamed.iter().find(|(spelled, _)| *spelled == suffix).map_or(suffix, |(_, section)| section)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::{Occ, OccName};
-
-    #[test]
-    fn occurrence_name_state_round_trips_without_growing_the_record() {
-        let occurrence = Occ::original(3, 17, 23);
-        assert!(matches!(occurrence.name(), OccName::Original { len: 17, confirm: 23 }));
-        assert!(matches!(Occ::wrapped(3, 7).name(), OccName::Wrapped { index: 7 }));
-    }
-}

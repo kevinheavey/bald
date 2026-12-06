@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 bald-input-types.workspace = true
+bald-parallel-write.workspace = true
 
 [lints]
 workspace = true

@@ -6,14 +6,13 @@ use bald_error::implementation::{integer_context as int_context, integer_context
 use bald_input_name::NameHashKeys;
 use bald_input_storage::{ArenaAlloc, LinkStorage};
 use bald_input_types::{FileId, FileRef, GlobalId, InputSymbolId};
-use bald_parallel_write::{SharedMut, assume_init_prefix, prefetch_ahead, prefetch_read};
+use bald_parallel_write::{SharedMut, assume_init_prefix, prefetch_ahead};
+use bald_resolve_occ::{FileOccurrences, Occ, OccName, WrappedOccurrence};
 use bald_resolve_shard_state::undefined::{Declaration, UndefinedTypes};
 use bald_resolve_shard_state::{LOCAL_MASK, ShardGlobalId, ShardOut, UnrebasedPositionalHistory};
-use bald_resolve_occ::{FileOccurrences, Occ, OccName, WrappedOccurrence};
 use bald_resolve_types::{
-    Definition, Global, NSHARDS, RANK_COMMON, RANK_STRONG, RANK_UNDEF, RANK_WEAK, Shard,
-    ShardEntry, StrongReference, TLS_PLAIN_REFERENCE, TLS_REFERENCE, UniqueState, merge_visibility,
-    name_confirm, name_hash, shard_of_hash,
+    Definition, Global, NSHARDS, RANK_COMMON, RANK_STRONG, RANK_UNDEF, RANK_WEAK, Shard, ShardEntry, StrongReference,
+    TLS_PLAIN_REFERENCE, TLS_REFERENCE, UniqueState, merge_visibility, name_confirm, name_hash, shard_of_hash,
 };
 use bald_wrap_rename::build_wrap_rename_mode;
 use rayon::prelude::*;
@@ -29,6 +28,8 @@ pub struct Phase1<'link> {
     /// per name index below its end, whether an occurrence holds the name.
     keyed: Option<KeyedNames<'link>>,
 }
+/// A shard's key words: (first word, each word's base, each word's bits).
+type KeyWords<'a> = Vec<(usize, &'a mut [u32], &'a mut [u64])>;
 struct KeyedNames<'link> {
     ranges: &'link [usize],
     seen: Box<[AtomicU8]>,
@@ -65,7 +66,6 @@ pub fn resolve_phase1<'link>(
     wrap: &[String],
     lld: bool,
 ) -> Result<Phase1<'link>> {
-    let xt = std::time::Instant::now();
     let name_hash_keys = storage.name_hash().keys();
     // --wrap redirects undefined references only: `sym` -> `__wrap_sym`,
     // `__real_sym` -> `sym`. LinkStorage retains the derived names for the
@@ -90,12 +90,14 @@ pub fn resolve_phase1<'link>(
     // final selection resolved each lazy member's global rows to. Every
     // occurrence of a name the table holds carries the name's key: rows
     // without one probe the table here, per file and in parallel.
-    let table = name_table(storage);
+    let table = bald_resolve_name_keys::table(storage);
     let key_bound = table.map_or(0, bald_resolve_lazy_table::LazyTable::name_key_bound);
-    let file_keys = storage
-        .name_keys(files.iter().map(|obj| (obj.gsym_meta.as_ptr() as usize, obj.gsym_meta.len())))
-        .filter(|&(bound, _)| bound == key_bound)
-        .map_or_else(Vec::new, |(_, keys)| keys);
+    let file_keys = bald_resolve_name_keys::rows(
+        storage,
+        files.iter().map(|obj| (obj.gsym_meta.as_ptr() as usize, obj.gsym_meta.len())),
+    )
+    .filter(|&(bound, _)| bound == key_bound)
+    .map_or_else(Vec::new, |(_, keys)| keys);
     let file_keys = &file_keys;
     // Only a partitioned table's names are numbered by key: each
     // resolution shard owns whole ranges of them. Names added past the
@@ -111,9 +113,8 @@ pub fn resolve_phase1<'link>(
     let seen: &[AtomicU8] = keyed.as_ref().map_or(&[], |keyed| &keyed.seen);
     // Without keys, every name goes in a shard map: size each from a
     // sketch of its distinct names.
-    let sketches = (partition_end == 0
-        && bald_performance_policy::symbols::PRODUCTION.sketch_shard_names(occurrences))
-    .then(NameSketches::new);
+    let sketches = (partition_end == 0 && bald_performance_policy::symbols::PRODUCTION.sketch_shard_names(occurrences))
+        .then(NameSketches::new);
     let sketches = sketches.as_ref();
     let key_of = |keys: Option<&[usize]>, row: usize, (hash, confirm, len): (u64, u64, usize)| -> u32 {
         // An empty name is never keyed, so its occurrences agree.
@@ -252,7 +253,6 @@ pub fn resolve_phase1<'link>(
         }
     }
     let distinct = sketches.map(NameSketches::estimates);
-    if std::env::var_os("XPR").is_some() { eprintln!("XPR phase1 {:.2} ms", xt.elapsed().as_secs_f64() * 1e3); }
     Ok(Phase1 { per_file, wrapped, distinct, real_bindings, unkeyed, keyed })
 }
 /// Prefix sums of per-shard counts: shard `s` owns `offsets[s]..offsets[s + 1]`.
@@ -329,102 +329,6 @@ impl ResolveMid<'_> {
     }
 }
 
-/// Occurrences ahead of the resolving walk whose symbol records are fetched.
-const SYMBOL_AHEAD: usize = 16;
-/// Files ahead whose occurrence-offset row is fetched; the first occurrence
-/// and the symbol-table header are fetched half as far ahead.
-const FILE_AHEAD: usize = 8;
-
-/// A second walk over one shard's occurrences, kept a fixed distance ahead
-/// of the memory-latency-bound resolving walk, prefetching the symbol
-/// records, occurrence slices and COMDAT flags it will read. Only large
-/// links run it (`prefetch_ahead`).
-struct Cursor<'a, 'link> {
-    files: &'a [FileRef<'link>],
-    per_file: &'a [FileOccurrences<'link>],
-    shard: usize,
-    /// The file `rest` belongs to (`usize::MAX` before the first).
-    file: usize,
-    rest: &'a [Occ],
-}
-
-impl<'a, 'link> Cursor<'a, 'link> {
-    fn new(files: &'a [FileRef<'link>], per_file: &'a [FileOccurrences<'link>], shard: usize) -> Self {
-        Self { files, per_file, shard, file: usize::MAX, rest: &[] }
-    }
-
-    /// The next occurrence and its file, or `None` past the last.
-    #[inline(always)]
-    fn next(&mut self) -> Option<(usize, &'a Occ)> {
-        loop {
-            if let Some((occ, rest)) = self.rest.split_first() {
-                self.rest = rest;
-                return Some((self.file, occ));
-            }
-            if !self.next_file() {
-                return None;
-            }
-        }
-    }
-
-    #[inline(never)]
-    fn next_file(&mut self) -> bool {
-        let file = self.file.wrapping_add(1);
-        let Some((occs, offsets)) = self.per_file.get(file) else {
-            self.file = self.per_file.len();
-            return false;
-        };
-        self.file = file;
-        self.rest = occs.get(offsets[self.shard] as usize..offsets[self.shard + 1] as usize).unwrap_or(&[]);
-        true
-    }
-}
-
-struct Lookahead<'a, 'link> {
-    symbols: Cursor<'a, 'link>,
-}
-
-impl<'a, 'link> Lookahead<'a, 'link> {
-    fn new(files: &'a [FileRef<'link>], per_file: &'a [FileOccurrences<'link>], shard: usize) -> Self {
-        let mut ahead = Self { symbols: Cursor::new(files, per_file, shard) };
-        for _ in 0..SYMBOL_AHEAD {
-            ahead.step();
-        }
-        ahead
-    }
-
-    #[inline(always)]
-    fn step(&mut self) {
-        let cursor = &mut self.symbols;
-        let before = cursor.file;
-        if let Some((file, occ)) = cursor.next() {
-            if file != before {
-                Self::prefetch_files(cursor, file);
-            }
-            if let Some(sym) = cursor.files[file].symbols.get(occ.sym as usize) {
-                prefetch_read(sym);
-            }
-        }
-    }
-
-    #[inline(never)]
-    fn prefetch_files(cursor: &Cursor<'a, 'link>, file: usize) {
-        let s = cursor.shard;
-        if let Some((_, far)) = cursor.per_file.get(file + FILE_AHEAD) {
-            prefetch_read(&far[s]);
-        }
-        let near = file + FILE_AHEAD / 2;
-        if let Some((occs, offsets)) = cursor.per_file.get(near)
-            && let Some(first) = occs.get(offsets[s] as usize)
-        {
-            prefetch_read(first);
-        }
-        if let Some(object) = cursor.files.get(near) {
-            prefetch_read(&object.symbols);
-        }
-    }
-}
-
 /// A tentative definition's alignment, from its `st_value`. GNU ld rounds
 /// one that is not a power of two up to the next (`bfd_log2`); lld rejects it.
 fn common_align(value: u64) -> u64 {
@@ -463,7 +367,6 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
     phase1: Phase1<'link>,
     policy: ResolvePolicy<'_>,
 ) -> ResolveMid<'link> {
-    let xt0 = std::time::Instant::now();
     let ResolvePolicy { relocatable: _, allow_multiple_def, duplicate_warnings, lld_duplicates, demangle } = policy;
     let name_hash_keys = storage.name_hash().keys();
     let Phase1 { per_file, wrapped, distinct, real_bindings, unkeyed, keyed } = phase1;
@@ -499,7 +402,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
     let words = keyed.as_ref().map_or(0, |keyed| keyed.seen.len() / bald_resolve_lazy_table::KEY_WORD);
     let mut word_bases: Vec<u32> = vec![0; words];
     let mut word_bits: Vec<u64> = vec![0; words];
-    let mut owned: Vec<Vec<(usize, &mut [u32], &mut [u64])>> = (0..NSHARDS).map(|_| Vec::new()).collect();
+    let mut owned: Vec<KeyWords<'_>> = (0..NSHARDS).map(|_| Vec::new()).collect();
     if let Some(keyed) = &keyed {
         let (mut bases_rest, mut bits_rest) = (word_bases.as_mut_slice(), word_bits.as_mut_slice());
         for (table_shard, range) in keyed.ranges.windows(2).enumerate() {
@@ -512,7 +415,8 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
         }
     }
     // SAFETY: phase 1's writers are done; AtomicU8 has u8's layout.
-    let seen: &[u8] = keyed.as_ref().map_or(&[], |keyed| unsafe { &*(std::ptr::from_ref(&*keyed.seen) as *const [u8]) });
+    let seen: &[u8] =
+        keyed.as_ref().map_or(&[], |keyed| unsafe { &*(std::ptr::from_ref(&*keyed.seen) as *const [u8]) });
     // A name's identity without reading its symbol: confirm hash and length.
     let identity_of = |file_idx: usize, occ: &Occ| -> (u64, u32) {
         match occ.name() {
@@ -545,15 +449,17 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
     };
     // Number the shard's keyed names, then its unkeyed ones in the order
     // they first occur (file, symbol), after them.
-    let number_shard = |(s, owned): (usize, Vec<(usize, &mut [u32], &mut [u64])>)| -> (u32, u32, Shard) {
+    let number_shard = |(s, owned): (usize, KeyWords<'_>)| -> (u32, u32, Shard) {
         let mut keyed_count = 0u32;
         for (first_word, bases, bits) in owned {
             for (word, (base, bit)) in bases.iter_mut().zip(bits.iter_mut()).enumerate() {
                 let at = (first_word + word) * bald_resolve_lazy_table::KEY_WORD;
                 let mut packed = 0u64;
-                for (byte, chunk) in seen[at..at + bald_resolve_lazy_table::KEY_WORD].chunks_exact(8).enumerate() {
+                for (byte, chunk) in
+                    seen[at..at + bald_resolve_lazy_table::KEY_WORD].as_chunks::<8>().0.iter().enumerate()
+                {
                     // Eight 0/1 bytes to eight bits, the first lowest.
-                    let x = u64::from_le_bytes(chunk.try_into().unwrap());
+                    let x = u64::from_le_bytes(*chunk);
                     packed |= (x.wrapping_mul(0x0102_0408_1020_4080) >> 56) << (byte * 8);
                 }
                 *base = keyed_count;
@@ -591,8 +497,6 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
         );
         (keyed_count, unkeyed_count, extra)
     };
-    if std::env::var_os("XPR").is_some() { eprintln!("XPR mid setup {:.2} ms", xt0.elapsed().as_secs_f64() * 1e3); }
-    let xt = std::time::Instant::now();
     let numbered: Vec<(u32, u32, Shard)> = if serial {
         owned.into_iter().enumerate().map(number_shard).collect()
     } else {
@@ -614,8 +518,6 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
         }
     }
     let (word_bases, word_bits) = (&word_bases, &word_bits);
-    if std::env::var_os("XPR").is_some() { eprintln!("XPR stage number {:.2} ms", xt.elapsed().as_secs_f64() * 1e3); }
-    if std::env::var_os("XPR").is_some() { eprintln!("XPR names {}", numbered.iter().map(|(k, n, _)| (k + n) as usize).sum::<usize>()); }
     let mut bases = [0u32; NSHARDS];
     let mut total = 0usize;
     for (shard, (keyed_count, unkeyed_count, _)) in numbered.iter().enumerate() {
@@ -652,7 +554,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
         let mut positional_history = Vec::new();
         let mut tls_touched = Vec::new();
         let mut undefined_types = UndefinedTypes::default();
-        let mut ahead = prefetch_ahead().then(|| Lookahead::new(files, &per_file, s));
+        let mut ahead = prefetch_ahead().then(|| bald_resolve_occ::Lookahead::new(files, &per_file, s));
 
         for (file_idx, obj) in files.iter().enumerate() {
             let (occs, offsets) = &per_file[file_idx];
@@ -940,13 +842,15 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
             map,
             errors,
             saw_common,
-            positional_history: positional_history.into_iter().map(|history: UnrebasedPositionalHistory| history.rebase(base)).collect(),
+            positional_history: positional_history
+                .into_iter()
+                .map(|history: UnrebasedPositionalHistory| history.rebase(base))
+                .collect(),
             undefined,
             tls_candidates: tls_touched.into_iter().map(|index| GlobalId::from_u32(base + index)).collect(),
             marker: std::marker::PhantomData,
         }
     };
-    let xt = std::time::Instant::now();
     let work: Vec<_> = numbered.into_iter().zip(regions).enumerate().collect();
     let shard_out: Vec<ShardOut<'link>> = if serial {
         work.into_iter().map(resolve_shard).collect()
@@ -956,11 +860,10 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
     // SAFETY: the shard regions partition [0, total) and each shard
     // initialized its whole region before its walk.
     unsafe { globals.set_len(total) };
-    if std::env::var_os("XPR").is_some() { eprintln!("XPR rules {:.2} ms", xt.elapsed().as_secs_f64() * 1e3); }
     let file_globals = file_globals.into_iter().map(bytemuck::cast_slice_mut).collect();
-    let keyed = keyed.zip(name_table(storage)).map(|(_, table)| {
-        bald_resolve_names::KeyedNames::new(table, word_bases.clone(), word_bits.clone())
-    });
+    let keyed = keyed
+        .zip(bald_resolve_name_keys::table(storage))
+        .map(|(_, table)| bald_resolve_names::KeyedNames::new(table, word_bases.clone(), word_bits.clone()));
     ResolveMid { name_hash_keys, globals, shard_out, file_globals, errors: Vec::new(), keyed }
 }
 
@@ -1040,14 +943,4 @@ fn just_section(file: FileRef<'_>, symbol: usize) -> bool {
         .checked_sub(file.first_global)
         .and_then(|global| file.gsym_meta_all().get(global))
         .is_some_and(|meta| meta.flags & bald_input_types::GsymMeta::JUST_SYMBOLS_SECTION != 0)
-}
-
-/// The archive-name table extraction kept for the link, if any.
-fn name_table(storage: &LinkStorage) -> Option<&bald_resolve_lazy_table::LazyTable> {
-    match storage.name_table() {
-        0 => None,
-        // SAFETY: extraction retained this table in `storage`, which
-        // outlives this borrow, and published its address unchanged.
-        address => Some(unsafe { &*(address as *const bald_resolve_lazy_table::LazyTable) }),
-    }
 }

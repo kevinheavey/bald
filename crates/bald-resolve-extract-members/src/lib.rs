@@ -2,6 +2,7 @@
 
 pub mod metadata;
 use bald_input_name::NameHashKeys;
+use bald_input_storage::LinkStorage;
 use bald_input_types::{GsymMeta, LazyKind, LazySym};
 use bald_performance_policy::extraction::PRODUCTION as EXTRACTION;
 use bald_resolve_extract_queue::QueueEntry;
@@ -20,12 +21,9 @@ pub struct ResolvedMembers<'r, 'link, 'table> {
     starts: Vec<usize>,
     entries: Vec<Option<EntryRef<'table>>>,
     /// `entries` once [`ResolvedMembers::publish`] moved them to the link.
-    published: Option<&'link [usize]>,
+    published: Option<&'table [Option<EntryRef<'table>>]>,
     on_demand: Option<OnDemand<'r, 'link, 'table>>,
 }
-
-// `Option<EntryRef>` is one nonzero word: published rows are plain words.
-const _: [(); std::mem::size_of::<usize>()] = [(); std::mem::size_of::<Option<EntryRef<'_>>>()];
 
 struct OnDemand<'r, 'link, 'table> {
     cells: Vec<std::sync::OnceLock<Box<[Option<EntryRef<'table>>]>>>,
@@ -44,51 +42,27 @@ pub struct MemberResolver<'r, 'link, 'table> {
 
 impl<'link, 'table> MemberResolver<'_, 'link, 'table> {
     fn resolve(&self, index: usize, start: usize, syms: &[LazySym<'link>], slots: &mut [Option<EntryRef<'table>>]) {
-        // Static links keep the existing loop: no per-symbol shadow test.
-        if self.shadows.is_empty() {
-            self.resolve_with::<false>(index, start, syms, slots);
-        } else {
-            self.resolve_with::<true>(index, start, syms, slots);
+        // Static links keep the plain loop: no per-symbol shadow test.
+        let shadows = !self.shadows.is_empty();
+        let flags = self.lazy_metadata[index].0.first().map_or(0, |meta| meta.flags);
+        let plugin =
+            !self.lazy.order().is_lld() && flags & (GsymMeta::PLUGIN_IR_SOURCE | GsymMeta::NATIVE_PLUGIN_SUMMARY) != 0;
+        let args = (index, start, syms, slots);
+        match (shadows, self.lazy.filters_definitions(), plugin) {
+            (false, false, false) => self.resolve_filtered::<false, false, false>(args),
+            (false, false, true) => self.resolve_filtered::<false, false, true>(args),
+            (false, true, false) => self.resolve_filtered::<false, true, false>(args),
+            (false, true, true) => self.resolve_filtered::<false, true, true>(args),
+            (true, false, false) => self.resolve_filtered::<true, false, false>(args),
+            (true, false, true) => self.resolve_filtered::<true, false, true>(args),
+            (true, true, false) => self.resolve_filtered::<true, true, false>(args),
+            (true, true, true) => self.resolve_filtered::<true, true, true>(args),
         }
     }
 
-    fn resolve_with<const SHADOWS: bool>(
-        &self,
-        index: usize,
-        start: usize,
-        syms: &[LazySym<'link>],
-        slots: &mut [Option<EntryRef<'table>>],
-    ) {
-        if !self.lazy.order().is_lld()
-            && self.lazy_metadata[index]
-                .0
-                .first()
-                .is_some_and(|meta| meta.flags & (GsymMeta::PLUGIN_IR_SOURCE | GsymMeta::NATIVE_PLUGIN_SUMMARY) != 0)
-        {
-            self.resolve_kind::<SHADOWS, true>(index, start, syms, slots);
-        } else {
-            self.resolve_kind::<SHADOWS, false>(index, start, syms, slots);
-        }
-    }
-    fn resolve_kind<const SHADOWS: bool, const PLUGIN: bool>(
-        &self,
-        index: usize,
-        start: usize,
-        syms: &[LazySym<'link>],
-        slots: &mut [Option<EntryRef<'table>>],
-    ) {
-        if self.lazy.filters_definitions() {
-            self.resolve_filtered::<SHADOWS, true, PLUGIN>(index, start, syms, slots);
-        } else {
-            self.resolve_filtered::<SHADOWS, false, PLUGIN>(index, start, syms, slots);
-        }
-    }
     fn resolve_filtered<const SHADOWS: bool, const FILTER: bool, const PLUGIN: bool>(
         &self,
-        index: usize,
-        start: usize,
-        syms: &[LazySym<'link>],
-        slots: &mut [Option<EntryRef<'table>>],
+        (index, start, syms, slots): (usize, usize, &[LazySym<'link>], &mut [Option<EntryRef<'table>>]),
     ) {
         let metadata = self.lazy_metadata[index].0.get(start..).unwrap_or_default();
         let rows = slots.len().min(syms.len()).min(metadata.len());
@@ -153,14 +127,7 @@ impl<'table> ResolvedMembers<'_, '_, 'table> {
     #[inline(always)]
     pub fn member(&self, index: usize) -> &[Option<EntryRef<'table>>] {
         match &self.on_demand {
-            None if let Some(words) = self.published => {
-                let words = &words[self.starts[index]..self.starts[index + 1]];
-                // SAFETY: `publish` moved these words out of `entries`
-                // unchanged, and `Option<EntryRef>` is a transparent
-                // `Option<NonZeroUsize>` (same size, zero is None).
-                unsafe { &*(std::ptr::from_ref(words) as *const [Option<EntryRef<'table>>]) }
-            }
-            None => &self.entries[self.starts[index]..self.starts[index + 1]],
+            None => &self.published.unwrap_or(&self.entries)[self.starts[index]..self.starts[index + 1]],
             Some(on_demand) => match on_demand.cells[index].get() {
                 Some(entries) => entries,
                 None => on_demand.initialize(index),
@@ -168,34 +135,23 @@ impl<'table> ResolvedMembers<'_, '_, 'table> {
         }
     }
 }
-impl<'link> ResolvedMembers<'_, 'link, '_> {
-    /// Keep eagerly resolved rows for the link and publish them, so that
-    /// resolution can take each member global's archive-table key instead
-    /// of hashing its name again (`LinkStorage::name_keys`). On-demand rows
-    /// are partial and stay private. `lazy_metadata` is the one the rows
-    /// were resolved from; `key_bound` is the table's.
+impl<'link, 'table> ResolvedMembers<'_, 'link, 'table> {
+    /// Publish eager rows for the link (`bald_resolve_name_keys`), resolved
+    /// from `lazy_metadata` against a table of `key_bound`; on-demand ones are partial.
     pub fn publish(
         &mut self,
-        storage: &'link bald_input_storage::LinkStorage,
+        storage: &'table LinkStorage,
         key_bound: usize,
         lazy_metadata: &[(&'link [GsymMeta], usize)],
     ) {
         if self.on_demand.is_some() || self.published.is_some() || lazy_metadata.len() + 1 != self.starts.len() {
             return;
         }
-        let entries = std::mem::ManuallyDrop::new(std::mem::take(&mut self.entries));
-        let (pointer, length, capacity) = (entries.as_ptr(), entries.len(), entries.capacity());
-        // SAFETY: the allocation came from a Vec of one-word values with
-        // usize's size and alignment; each nonzero niche value is a valid usize.
-        let words = unsafe { Vec::from_raw_parts(pointer.cast_mut().cast::<usize>(), length, capacity) };
-        let members: Vec<(usize, usize, usize)> = lazy_metadata
-            .iter()
-            .enumerate()
-            .map(|(index, (metadata, _))| {
-                (metadata.as_ptr() as usize, self.starts[index], self.starts[index + 1] - self.starts[index])
-            })
+        let members: Vec<(usize, usize, usize)> = (lazy_metadata.iter().enumerate())
+            .map(|(index, (metadata, _))| (metadata.as_ptr() as usize, self.starts[index], metadata.len()))
             .collect();
-        self.published = Some(storage.publish_name_keys(key_bound, words, &members));
+        let entries = std::mem::take(&mut self.entries);
+        self.published = Some(bald_resolve_name_keys::publish_rows(storage, key_bound, entries, &members));
     }
 }
 

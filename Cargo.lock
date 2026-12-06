@@ -16793,6 +16793,7 @@ dependencies = [
  "bald-resolve-lazy-table",
  "bald-resolve-load-order",
  "bald-resolve-map-walk",
+ "bald-resolve-name-keys",
  "bald-resolve-queries",
  "bald-resolve-script-opening",
  "bald-resolve-types",
@@ -16911,6 +16912,7 @@ dependencies = [
  "bald-resolve-extract-shadows",
  "bald-resolve-extract-types",
  "bald-resolve-lazy-table",
+ "bald-resolve-name-keys",
  "bald-resolve-queries",
  "bald-resolve-types",
 ]
@@ -17200,6 +17202,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-resolve-name-keys"
+version = "1.0.0"
+dependencies = [
+ "bald-input-storage",
+ "bald-resolve-lazy-table",
+]
+
+[[package]]
 name = "bald-resolve-names"
 version = "1.0.0"
 dependencies = [
@@ -17212,6 +17222,7 @@ name = "bald-resolve-occ"
 version = "1.0.0"
 dependencies = [
  "bald-input-types",
+ "bald-parallel-write",
 ]
 
 [[package]]
@@ -17338,6 +17349,7 @@ dependencies = [
  "bald-performance-policy",
  "bald-rayon",
  "bald-resolve-lazy-table",
+ "bald-resolve-name-keys",
  "bald-resolve-names",
  "bald-resolve-occ",
  "bald-resolve-shard-state",
