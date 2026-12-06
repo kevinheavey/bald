@@ -257,6 +257,59 @@ symbol with a relocation referring to it, even under an explicit reporting
 policy. A directly named DSO must be rejected in partial output. The next
 family takes the resulting reporting decision as its input.
 
+### Required symbols, archive extraction and retained shared libraries
+
+Both GNU ld and ELF LLD use `-u name` to request archive extraction. A name
+mentioned only by `-u` may remain undefined. GNU also accepts
+`--require-defined=name`. Every occurrence adds a separate obligation,
+including repetitions of the same name. GNU checks these in reverse command
+line order. LLD rejects this option at argument parsing.
+
+For example, suppose `both.so` exports `a` and `b`, and `entry.o` needs
+neither. Under `--as-needed` GNU drops the library. With
+`--require-defined=a --require-defined=b`, GNU reports first `b`, then `a`.
+Kani selected these two different missing names at commit `ecbca49080`.
+Bald's dependency checker reported only `a`. Replay the failing assertion with
+
+```sh
+cargo kani --lib -p bald-dso-selection-policy --harness gnu_required_symbol_occurrences -Z concrete-playback --concrete-playback print
+```
+
+Native testing found a separate publication error. Adding `--noinhibit-exec`
+made GNU report the missing names and write the output. Bald still returned a
+failure and left no executable. The fixed checker keeps these diagnostics
+independent of ordinary reference severity and warning promotion. GNU `-w`
+silences them and permits output. An object relocation against a required
+name still has its own ordinary unresolved-symbol policy.
+
+The Kani harness checks zero to three occurrences over two names, including
+duplicates, regular definitions, absent or weakly undefined names, and two
+candidate DSOs with independent export and retention choices. It checks the
+exact sequence of diagnostics and the decision to continue with or without
+forced output. It starts with the requirement list and symbol/provider facts.
+Real links check parsing, archive extraction, DSO retention, actual diagnostics
+and publication. A different fatal error may stop the link before final DSO
+selection. The proof makes no claim about the remaining diagnostics on that
+path.
+
+Native checks also exercise the ELF header anchor. GNU can emit an automatic
+`__ehdr_start` in the finished image and still diagnose
+`--require-defined=__ehdr_start` because it checked the requirement earlier.
+An explicit script assignment or `--defsym` can satisfy it. The checker
+examines the symbol in the forced output both with and without mapped headers.
+
+On x86-64 Linux with Kani, GNU binutils, ELF LLD and glibc, run
+
+```sh
+python3 scripts/verify-elf-required-symbols.py
+```
+
+The 1,544 native checks compare executable, PIE, shared and partial outputs
+across Bald's two ELF drivers and the two references. It inspects symbol tables and
+dynamic dependencies, executes published executables and PIEs, and checks
+that a partial link can preserve a relocation against a missing required
+name. Use `--linker PATH` to run the native cases on an existing binary.
+
 ## Unresolved diagnostic severity and output retention
 
 For an ordinary strong undefined reference selected for reporting, the last
@@ -483,7 +536,7 @@ the complete links. The ELF GNU driver has its own option grammar; GNU ld
 
 | Family still open | Property to verify | What an independent complete link can observe |
 | --- | --- | --- |
-| Forced and visibility-constrained references | `-u`, `--require-defined`, and hidden or versioned references follow their own reporting rules under the ordinary policy switches. | Symbol binding and visibility, diagnostic, exit status, retained relocations |
+| Visibility-constrained and versioned references | Hidden and versioned references follow their own reporting rules under the ordinary policy switches. | Symbol binding and visibility, diagnostic, exit status, retained relocations |
 
 For each additional family, identify the state its handlers read and write.
 A flag that changes state consumed by two families needs a cross-family

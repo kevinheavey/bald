@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 
 from elf_facts import Elf
-from static_elf_verification import assemble, build_linker, require, section, verify_policy_harnesses
+from static_elf_verification import assemble, build_linker, dynamic_flags, require, section, verify_policy_harnesses
 
 
 INTERP = "/lib64/ld-linux-x86-64.so.2"
@@ -60,20 +60,6 @@ def diagnosis(lld, report, warn, fatal, quiet, keep):
             return "silent", True
         return ("error", False) if fatal else ("warning", True)
     return ("silent" if quiet else "warning" if warn else "error"), quiet or keep or (warn and not fatal)
-
-
-def dynamic_flags(elf):
-    needed = []
-    pie = False
-    for dyn in (s for s in elf.sections if s["type"] == 6):
-        strings = elf.sections[dyn["link"]]
-        for off in range(dyn["offset"], dyn["offset"] + dyn["size"], dyn["entsize"]):
-            tag, value = elf.u("qQ", off)
-            if tag == 1:
-                needed.append(elf.cstr(strings["offset"] + value))
-            if tag == 0x6ffffffb:
-                pie = bool(value & 0x08000000)
-    return needed, pie
 
 
 def check_image(work, kind, archive, follow_partial, gnu):

@@ -1,5 +1,6 @@
 pub mod forced;
 pub mod order;
+pub mod required;
 use bald_dynamic::{DsoRefKind, SharedObject};
 use bald_elf_types::STT_NOTYPE;
 use bald_input_types::{DsoId, FileRef, GlobalId};
@@ -72,39 +73,6 @@ pub fn validate_undefined_globs(globs: &[String]) -> anyhow::Result<()> {
     }
     Ok(())
 }
-
-pub fn check_required(
-    dsos: &[SharedObject<'_>],
-    resolution: &Resolution<'_>,
-    required: &[String],
-    used: &FxHashSet<DsoId>,
-) -> anyhow::Result<()> {
-    let missing = first_missing_required(required.iter().map(String::as_str), |name| {
-        resolution.lookup(name.as_bytes()).is_some_and(|id| match id.def {
-            Definition::Dynamic { .. } => used.iter().any(|id| dsos[id.index()].defs.contains_key(name.as_bytes())),
-            Definition::WeakUndef | Definition::DeferredUndef => false,
-            Definition::Section(_)
-            | Definition::Common { .. }
-            | Definition::LinkerDefined
-            | Definition::Absolute { .. }
-            | Definition::DiscardedCommon { .. } => true,
-        })
-    });
-    if let Some(name) = missing {
-        anyhow::bail!("required symbol `{name}' not defined");
-    }
-    Ok(())
-}
-
-fn first_missing_required<'a>(
-    mut required: impl Iterator<Item = &'a str>,
-    mut defined: impl FnMut(&str) -> bool,
-) -> Option<&'a str> {
-    required.find(|name| !defined(name))
-}
-
-#[cfg(kani)]
-mod required_proof;
 
 /// Retain each COMMON arrival: a later declaration can replace a regular weak
 /// definition after an earlier declaration was displaced by a DSO provider.

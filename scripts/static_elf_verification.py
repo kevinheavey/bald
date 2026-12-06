@@ -24,6 +24,20 @@ def section(elf, name):
     return entries[0]
 
 
+def dynamic_flags(elf):
+    needed = []
+    pie = False
+    for dyn in (s for s in elf.sections if s["type"] == 6):
+        strings = elf.sections[dyn["link"]]
+        for off in range(dyn["offset"], dyn["offset"] + dyn["size"], dyn["entsize"]):
+            tag, value = elf.u("qQ", off)
+            if tag == 1:
+                needed.append(elf.cstr(strings["offset"] + value))
+            if tag == 0x6ffffffb:
+                pie = bool(value & 0x08000000)
+    return needed, pie
+
+
 def assemble(work, source):
     path = work / "template.o"
     subprocess.run(["as", "--64", "-o", path], input=source, text=True, check=True)
