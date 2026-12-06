@@ -62,6 +62,8 @@ fn merged_snapshot(workers: usize) -> Vec<String> {
                 shard_out,
                 file_globals,
                 errors: vec![ResolveError::other("initial".to_string())],
+                names: None,
+                remap: &mut [],
             },
             8,
         )
@@ -80,7 +82,7 @@ fn merged_snapshot(workers: usize) -> Vec<String> {
         assert!(merged.undefined.iter().all(|global| merged.globals[global.index()].rank == RANK_UNDEF));
         assert_eq!(merged.tls_candidates.len(), names.len());
         let mut snapshot: Vec<String> = merged.errors.into_iter().map(|error| error.message).collect();
-        for (shard, map) in merged.shards.iter().enumerate() {
+        for (shard, map) in merged.shards.extra().iter().enumerate() {
             let mut indices: Vec<_> = map.iter().map(|entry| entry.global_index()).collect();
             indices.sort_unstable();
             snapshot.push(format!("shard {shard}: {indices:?}"));
@@ -104,7 +106,8 @@ fn serial_and_parallel_merge_preserve_global_order_maps_and_rebased_ids() {
 fn shared_real_alias_mentions_cannot_inherit_literal_option_force() {
     let storage = LinkStorage::new();
     let keys = storage.name_hash().keys();
-    let mut shards: Vec<_> = (0..NSHARDS).map(|_| Shard::new_in(ArenaAlloc::new(&storage))).collect();
+    let mut shards: bald_resolve_types::NameIndex<'_> =
+        (0..NSHARDS).map(|_| Shard::new_in(ArenaAlloc::new(&storage))).collect();
     let mut globals = Vec::new();
     let foo = bald_resolve_types::intern_extra(&mut shards, &mut globals, keys, b"foo");
     globals[foo.index()].set_strong_ref(Some(bald_resolve_types::StrongReference::Forced));
