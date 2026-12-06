@@ -17156,6 +17156,7 @@ dependencies = [
  "bald-resolve-extract-types",
  "bald-resolve-lazy-buffers",
  "bald-resolve-lazy-providers",
+ "bald-resolve-names",
  "bald-resolve-queries",
  "bald-resolve-scan-order",
  "bald-resolve-types",
@@ -17195,6 +17196,14 @@ dependencies = [
  "bald-script-name",
  "hashbrown 0.15.5",
  "rustc-hash",
+]
+
+[[package]]
+name = "bald-resolve-names"
+version = "1.0.0"
+dependencies = [
+ "bald-input-storage",
+ "hashbrown 0.15.5",
 ]
 
 [[package]]
@@ -17328,6 +17337,7 @@ dependencies = [
  "bald-performance-policy",
  "bald-rayon",
  "bald-resolve-lazy-table",
+ "bald-resolve-names",
  "bald-resolve-occ",
  "bald-resolve-shard-state",
  "bald-resolve-types",
@@ -17377,6 +17387,7 @@ dependencies = [
  "bald-input-storage",
  "bald-input-types",
  "bald-rayon",
+ "bald-resolve-names",
  "hashbrown 0.15.5",
  "rustc-hash",
 ]
