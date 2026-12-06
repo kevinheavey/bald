@@ -5,12 +5,17 @@ use std::fs::{File, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::fs::{FileTypeExt, OpenOptionsExt};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
+use std::time::Duration;
 
 pub(super) struct Slots {
     shared: Arc<Shared>,
     helper: Option<std::thread::JoinHandle<()>>,
 }
+
+/// Free tokens go back to the build after this long unleased: longer than
+/// the gaps between a link's parallel bursts, shorter than its serial phases.
+const IDLE_RETURN: Duration = Duration::from_millis(2);
 
 struct Shared {
     reader: File,
@@ -25,16 +30,14 @@ struct Shared {
 struct State {
     /// Bytes read from the jobserver; each is written back unchanged.
     tokens: Vec<u8>,
-    /// Tokens worth holding: the widest gated pool's workers beyond the first.
-    wanted: usize,
+    peak: usize,
     stopped: bool,
 }
 
 impl Slots {
     pub(super) fn join_build() -> Option<Self> {
         let slots = Self::start(&bald_env::jobserver_auth()?)?;
-        let shared = slots.shared.clone();
-        bald_execution::set_worker_gate(slots.shared.gate.clone(), move |workers| shared.demand(workers));
+        bald_execution::set_worker_gate(slots.shared.gate.clone());
         Some(slots)
     }
 
@@ -47,40 +50,41 @@ impl Slots {
         }
         // SAFETY: wake is a fresh descriptor owned here.
         let wake = unsafe { OwnedFd::from_raw_fd(wake) };
-        let gate = Arc::new(rayon::WorkerGate::new(1));
-        let shared = Arc::new(Shared { reader, writer, wake, gate, state: Mutex::new(State::default()) });
+        let shared = Arc::new_cyclic(|this: &Weak<Shared>| {
+            let this = this.clone();
+            // A worker waits for a token: take free ones now, and leave the
+            // helper polling for the rest.
+            let gate = rayon::WorkerGate::new(move || {
+                if let Some(shared) = this.upgrade() {
+                    shared.take_available();
+                    if shared.gate.wanted() > 0 {
+                        shared.signal();
+                    }
+                }
+            });
+            Shared { reader, writer, wake, gate: Arc::new(gate), state: Mutex::new(State::default()) }
+        });
         let worker = shared.clone();
         let helper = std::thread::Builder::new().name("bald-jobserver".into()).spawn(move || worker.run()).ok()?;
         Some(Self { shared, helper: Some(helper) })
     }
 
+    /// Most tokens held at once.
     pub(super) fn held(&self) -> usize {
-        self.shared.lock().tokens.len()
+        self.shared.lock().peak
     }
 }
 
 impl Drop for Slots {
     fn drop(&mut self) {
-        let tokens = {
-            let mut state = self.shared.lock();
-            state.stopped = true;
-            std::mem::take(&mut state.tokens)
-        };
+        self.shared.lock().stopped = true;
         self.shared.signal();
         if let Some(helper) = self.helper.take() {
             let _ = helper.join();
         }
-        let mut writer = &self.shared.writer;
-        for token in tokens {
-            // The pipe has room for every token the build issued.
-            while let Err(error) = writer.write_all(&[token]) {
-                if error.kind() != ErrorKind::Interrupted && error.kind() != ErrorKind::WouldBlock {
-                    break;
-                }
-                wait_for(writer.as_raw_fd(), libc::POLLOUT);
-            }
-        }
-        self.shared.gate.set_active(usize::MAX);
+        self.shared.gate.open();
+        let tokens = std::mem::take(&mut self.shared.lock().tokens);
+        self.shared.give_back(&tokens);
     }
 }
 
@@ -89,33 +93,56 @@ impl Shared {
         self.state.lock().unwrap_or_else(|p| p.into_inner())
     }
 
-    /// A pool of `workers` is about to start: take what tokens are free now
-    /// and let the helper wait for the rest.
-    fn demand(&self, workers: usize) {
+    /// Read as many tokens as waiting workers want, without blocking.
+    fn take_available(&self) {
         let mut state = self.lock();
-        state.wanted = state.wanted.max(workers.saturating_sub(1));
-        self.take_available(&mut state);
-        if !state.stopped && state.tokens.len() < state.wanted {
-            self.signal();
-        }
-    }
-
-    fn take_available(&self, state: &mut State) {
         if state.stopped {
             return;
         }
-        let before = state.tokens.len();
         let mut reader = &self.reader;
-        while state.tokens.len() < state.wanted {
+        let mut taken = 0;
+        while taken < self.gate.wanted() {
             let mut token = [0];
             match reader.read(&mut token) {
-                Ok(1) => state.tokens.push(token[0]),
+                Ok(1) => {
+                    state.tokens.push(token[0]);
+                    taken += 1;
+                    // A free token lowers `wanted` for the next read.
+                    self.gate.add_tokens(1);
+                }
                 Err(error) if error.kind() == ErrorKind::Interrupted => {}
                 _ => break,
             }
         }
-        if state.tokens.len() != before {
-            self.gate.set_active(1 + state.tokens.len());
+        state.peak = state.peak.max(state.tokens.len());
+    }
+
+    /// Return tokens that stayed unleased; how long until the next check.
+    fn return_idle(&self) -> Option<Duration> {
+        let mut state = self.lock();
+        match self.gate.take_idle(IDLE_RETURN) {
+            Ok(count) => {
+                let at = state.tokens.len() - count;
+                let tokens = state.tokens.split_off(at);
+                drop(state);
+                self.give_back(&tokens);
+                Some(IDLE_RETURN)
+            }
+            // Leased tokens can come free while the helper sleeps.
+            Err(wait) => (!state.tokens.is_empty()).then(|| wait.unwrap_or(IDLE_RETURN)),
+        }
+    }
+
+    fn give_back(&self, tokens: &[u8]) {
+        let mut writer = &self.writer;
+        for &token in tokens {
+            // The pipe has room for every token the build issued.
+            while let Err(error) = writer.write_all(&[token]) {
+                if error.kind() != ErrorKind::Interrupted && error.kind() != ErrorKind::WouldBlock {
+                    break;
+                }
+                wait_for(writer.as_raw_fd(), libc::POLLOUT);
+            }
         }
     }
 
@@ -127,20 +154,19 @@ impl Shared {
 
     fn run(&self) {
         loop {
-            let reading = {
-                let state = self.lock();
-                if state.stopped {
-                    return;
-                }
-                state.tokens.len() < state.wanted
-            };
+            if self.lock().stopped {
+                return;
+            }
+            let timeout = self.return_idle();
+            let reading = self.gate.wanted() > 0;
             let mut fds = [
                 libc::pollfd { fd: self.wake.as_raw_fd(), events: libc::POLLIN, revents: 0 },
                 libc::pollfd { fd: self.reader.as_raw_fd(), events: libc::POLLIN, revents: 0 },
             ];
             let count = if reading { 2 } else { 1 };
+            let timeout = timeout.map_or(-1, |wait| i32::try_from(wait.as_millis().max(1)).unwrap_or(i32::MAX));
             // SAFETY: fds holds `count` initialized pollfd entries.
-            if unsafe { libc::poll(fds.as_mut_ptr(), count, -1) } < 0 {
+            if unsafe { libc::poll(fds.as_mut_ptr(), count, timeout) } < 0 {
                 if std::io::Error::last_os_error().kind() == ErrorKind::Interrupted {
                     continue;
                 }
@@ -152,8 +178,7 @@ impl Shared {
             if reading && fds[1].revents & (libc::POLLHUP | libc::POLLERR) != 0 && fds[1].revents & libc::POLLIN == 0 {
                 return;
             }
-            let mut state = self.lock();
-            self.take_available(&mut state);
+            self.take_available();
         }
     }
 }
@@ -213,6 +238,7 @@ mod tests {
     use super::Slots;
     use std::io::{Read, Write};
     use std::os::fd::AsRawFd;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::{Duration, Instant};
 
     fn eventually(check: impl Fn() -> bool) {
@@ -224,7 +250,7 @@ mod tests {
     }
 
     #[test]
-    fn takes_tokens_as_they_appear_and_returns_them() {
+    fn leases_tokens_for_waiting_workers_and_returns_idle_ones() {
         let (mut read, mut write) = std::io::pipe().unwrap();
         write.write_all(b"ab").unwrap();
         for auth in
@@ -232,23 +258,32 @@ mod tests {
         {
             let slots = Slots::start(&auth).unwrap();
             let gate = slots.shared.gate.clone();
-            assert_eq!(gate.active(), 1);
-            slots.shared.demand(4);
-            assert_eq!((slots.held(), gate.active()), (2, 3));
-            write.write_all(b"c").unwrap();
-            eventually(|| slots.held() == 3);
-            assert_eq!(gate.active(), 4);
-            // No more than the widest pool's extra workers.
-            write.write_all(b"d").unwrap();
-            std::thread::sleep(Duration::from_millis(20));
-            assert_eq!(slots.held(), 3);
-            drop(slots);
-            assert_eq!(gate.active(), usize::MAX);
-            let mut tokens = [0; 4];
+            let pool = rayon::ThreadPoolBuilder::new().num_threads(4).worker_gate(Some(gate.clone())).build().unwrap();
+            let (running, peak) = (AtomicUsize::new(0), AtomicUsize::new(0));
+            pool.install(|| {
+                rayon::scope(|scope| {
+                    for _ in 0..64 {
+                        scope.spawn(|_| {
+                            let now = running.fetch_add(1, Ordering::SeqCst) + 1;
+                            peak.fetch_max(now, Ordering::SeqCst);
+                            std::thread::sleep(Duration::from_millis(2));
+                            running.fetch_sub(1, Ordering::SeqCst);
+                        });
+                    }
+                })
+            });
+            // Worker 0 plus one worker per token in the pipe.
+            assert!(peak.into_inner() <= 3);
+            assert_eq!(slots.held(), 2);
+            // Idle tokens go back to the build.
+            eventually(|| slots.shared.lock().tokens.is_empty());
+            let mut tokens = [0; 2];
             read.read_exact(&mut tokens).unwrap();
             tokens.sort();
-            assert_eq!(&tokens, b"abcd");
+            assert_eq!(&tokens, b"ab");
             write.write_all(b"ab").unwrap();
+            drop(pool);
+            drop(slots);
         }
     }
 

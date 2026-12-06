@@ -227,43 +227,57 @@ fn empty_queue_hint_preserves_nested_work_and_wakeup() {
 
 #[test]
 #[cfg_attr(any(target_os = "emscripten", target_family = "wasm"), ignore)]
-fn worker_gate_admits_workers_and_serves_broadcasts() {
-    use std::collections::BTreeSet;
-    use std::sync::Mutex;
-    for current in [false, true] {
-        let gate = Arc::new(crate::WorkerGate::new(1));
-        let builder = ThreadPoolBuilder::new().num_threads(4).worker_gate(Some(gate.clone()));
-        let pool = if current { builder.use_current_thread().build().unwrap() } else { builder.build().unwrap() };
-        let ran = |pool: &crate::ThreadPool| {
-            let seen = Mutex::new(BTreeSet::new());
-            pool.install(|| {
-                crate::scope(|scope| {
-                    for _ in 0..64 {
-                        scope.spawn(|_| {
-                            std::thread::sleep(std::time::Duration::from_millis(1));
-                            seen.lock().unwrap().insert(crate::current_thread_index().unwrap());
-                        });
-                    }
-                })
-            });
-            seen.into_inner().unwrap()
-        };
-        // Gated workers take no ordinary work, so nothing can wait on them.
-        if !current {
-            assert_eq!(ran(&pool), BTreeSet::from([0]));
+fn worker_gate_leases_bound_concurrency() {
+    use std::time::Duration;
+    let demanded = Arc::new(AtomicUsize::new(0));
+    let counter = demanded.clone();
+    let gate = Arc::new(crate::WorkerGate::new(move || {
+        counter.fetch_add(1, Ordering::Relaxed);
+    }));
+    let pool = ThreadPoolBuilder::new().num_threads(4).worker_gate(Some(gate.clone())).build().unwrap();
+    // Peak number of jobs running at once.
+    let peak = |pool: &crate::ThreadPool| {
+        let (running, peak) = (AtomicUsize::new(0), AtomicUsize::new(0));
+        pool.install(|| {
+            crate::scope(|scope| {
+                for _ in 0..64 {
+                    scope.spawn(|_| {
+                        let now = running.fetch_add(1, Ordering::SeqCst) + 1;
+                        peak.fetch_max(now, Ordering::SeqCst);
+                        std::thread::sleep(Duration::from_millis(1));
+                        running.fetch_sub(1, Ordering::SeqCst);
+                    });
+                }
+            })
+        });
+        peak.into_inner()
+    };
+    // Without tokens only worker 0 takes work; woken workers ask for tokens.
+    assert_eq!(peak(&pool), 1);
+    assert!(demanded.load(Ordering::Relaxed) > 0);
+    // Broadcasts still reach every worker.
+    assert_eq!(pool.broadcast(|context| context.index()), vec![0, 1, 2, 3]);
+    gate.add_tokens(1);
+    assert!(peak(&pool) <= 2);
+    // Leases come back once their workers sleep; idle tokens can be returned.
+    let start = std::time::Instant::now();
+    loop {
+        match gate.take_idle(Duration::ZERO) {
+            Ok(1) => break,
+            _ => assert!(start.elapsed() < Duration::from_secs(10), "lease never returned"),
         }
-        // Broadcasts still reach every worker.
-        assert_eq!(pool.broadcast(|context| context.index()), vec![0, 1, 2, 3]);
-        gate.set_active(2);
-        assert!(ran(&pool).iter().all(|&index| index < 2));
-        gate.set_active(usize::MAX);
-        let start = std::time::Instant::now();
-        while ran(&pool).len() < 4 {
-            assert!(start.elapsed() < std::time::Duration::from_secs(10));
-        }
-        drop(pool);
+        std::thread::sleep(Duration::from_millis(1));
     }
-    // Termination releases workers that were never admitted.
-    let gate = Arc::new(crate::WorkerGate::new(1));
-    drop(ThreadPoolBuilder::new().num_threads(4).worker_gate(Some(gate)).build().unwrap());
+    assert_eq!(gate.tokens(), 0);
+    assert_eq!(gate.open(), 0);
+    let start = std::time::Instant::now();
+    while peak(&pool) < 2 {
+        assert!(start.elapsed() < Duration::from_secs(10), "open gate never admitted workers");
+    }
+    drop(pool);
+    // Termination releases workers waiting for a lease.
+    let gate = Arc::new(crate::WorkerGate::new(|| {}));
+    let pool = ThreadPoolBuilder::new().num_threads(4).worker_gate(Some(gate)).build().unwrap();
+    assert_eq!(peak(&pool), 1);
+    drop(pool);
 }
