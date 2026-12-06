@@ -643,9 +643,6 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
         }
         // Which globals the walk has initialized, at first occurrence.
         let mut ready = vec![0u64; region.len().div_ceil(64)];
-        }
-        // The walk meets the shard's names in numbering order: each global
-        // is initialized at its first occurrence.
         let mut initialized = 0usize;
         let region_len = region.len();
         let region_ptr = region.as_mut_ptr().cast::<Global<'link>>();
