@@ -426,18 +426,25 @@ impl<'a, 'arg, I: Iterator<Item = &'arg str>> JoinedValues<'a, 'arg, I> {
     where
         I: Clone,
     {
+        self.lld_library_paths().map(std::path::PathBuf::from).collect()
+    }
+
+    pub fn lld_library_paths(&self) -> impl Iterator<Item = &'arg str>
+    where
+        I: Clone,
+    {
         let mut argv = self.rest.clone();
-        let mut dirs = Vec::new();
-        while let Some(arg) = argv.next().filter(|_| self.lld) {
-            let dir = match arg {
-                "-L" | "--library-path" | "-library-path" => argv.next(),
-                _ => {
-                    ["-L", "--library-path=", "-library-path="].into_iter().find_map(|prefix| arg.strip_prefix(prefix))
-                }
-            };
-            dirs.extend(dir.map(std::path::PathBuf::from));
-        }
-        dirs
+        let lld = self.lld;
+        std::iter::from_fn(move || {
+            while let Some(arg) = argv.next().filter(|_| lld) {
+                let dir = match arg {
+                    "-L" | "--library-path" | "-library-path" => argv.next(),
+                    _ => ["-L", "--library-path=", "-library-path="].into_iter().find_map(|prefix| arg.strip_prefix(prefix)),
+                };
+                if dir.is_some() { return dir; }
+            }
+            None
+        })
     }
 
     /// Retry an expanded option before reading another operand.
