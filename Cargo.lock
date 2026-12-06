@@ -16900,6 +16900,7 @@ dependencies = [
  "bald-error",
  "bald-input-materialize",
  "bald-input-name",
+ "bald-input-storage",
  "bald-input-types",
  "bald-performance-policy",
  "bald-rayon",
@@ -17322,6 +17323,7 @@ dependencies = [
  "bald-resolve-shard-state",
  "bald-resolve-types",
  "bald-wrap-rename",
+ "bytemuck",
  "rustc-hash",
  "tempfile",
 ]

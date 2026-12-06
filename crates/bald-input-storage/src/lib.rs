@@ -54,6 +54,51 @@ impl LinkStorage {
     pub fn section_hinter(&self) -> Option<&(bool, bald_input_policy::SectionHinter)> {
         self.parse.section_hints.get()
     }
+    /// Forget published archive-name keys: a new extraction table is coming.
+    pub fn clear_name_keys(&self) {
+        let mut keys = self.parse.name_keys.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        keys.members.clear();
+        keys.key_bound = 0;
+    }
+    /// Keep one extraction table's resolved member rows for the link and
+    /// publish each member's rows under its global metadata's address:
+    /// `members` holds (metadata address, first row, row count). Replaces
+    /// anything published before. Returns the retained rows.
+    pub fn publish_name_keys(&self, key_bound: usize, rows: Vec<usize>, members: &[(usize, usize, usize)]) -> &[usize] {
+        let rows = self.retain(rows).as_slice();
+        let mut keys = self.parse.name_keys.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        keys.members.clear();
+        keys.key_bound = key_bound;
+        keys.members.reserve(members.len());
+        for &(metadata, start, count) in members {
+            if count != 0 {
+                keys.members.insert(metadata, (rows[start..start + count].as_ptr() as usize, count));
+            }
+        }
+        rows
+    }
+    /// Each `(metadata address, row count)`'s published key words, and the
+    /// key bound they share; None when nothing is published. A member whose
+    /// metadata is not the published slice (or not of that length) gets None.
+    pub fn name_keys<'s>(
+        &'s self,
+        metadata: impl Iterator<Item = (usize, usize)>,
+    ) -> Option<(usize, Vec<Option<&'s [usize]>>)> {
+        let keys = self.parse.name_keys.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if keys.members.is_empty() {
+            return None;
+        }
+        let rows = metadata
+            .map(|(address, count)| {
+                keys.members.get(&address).filter(|&&(_, len)| len == count).map(|&(rows, len)| {
+                    // SAFETY: the rows were retained by this storage in
+                    // `publish_name_keys` and live as long as it does.
+                    unsafe { std::slice::from_raw_parts(rows as *const usize, len) }
+                })
+            })
+            .collect();
+        Some((keys.key_bound, rows))
+    }
     pub fn gc_names_enabled(&self) -> bool {
         self.parse.gc_names.load(Ordering::Relaxed)
     }

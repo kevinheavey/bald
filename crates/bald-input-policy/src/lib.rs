@@ -31,6 +31,19 @@ pub struct ParsePolicy {
     /// section while parse has its header and name in cache, with the
     /// keep-text-prefix setting it was built for.
     pub section_hints: OnceLock<(bool, SectionHinter)>,
+    /// The archive-name table keys extraction resolved for each lazy
+    /// member's global rows (see `LinkStorage::publish_name_keys`).
+    pub name_keys: Mutex<NameKeys>,
+}
+
+/// Archive-name table keys by member: each member's global metadata
+/// address maps to the address and length of its rows' key words (the
+/// table's packed entry handles, zero for none) in link storage, all from
+/// one table whose keys stay below `key_bound`.
+#[derive(Default)]
+pub struct NameKeys {
+    pub key_bound: usize,
+    pub members: std::collections::HashMap<usize, (usize, usize)>,
 }
 
 /// A section's placement hint from its header, name, machine and file name

@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bytemuck.workspace = true
 bald-wrap-rename.workspace = true
 rustc-hash.workspace = true
 bald-error.workspace = true

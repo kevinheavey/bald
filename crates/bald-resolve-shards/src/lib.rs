@@ -5,12 +5,10 @@ use bald_elf_types::{SHF_TLS, STB_WEAK, STT_NOTYPE, STT_TLS};
 use bald_error::implementation::{integer_context as int_context, integer_context_message as int_context_message};
 use bald_input_name::NameHashKeys;
 use bald_input_storage::{ArenaAlloc, LinkStorage};
-use bald_input_types::{FileId, FileRef, InputSymbolId};
+use bald_input_types::{FileId, FileRef, GlobalId, InputSymbolId};
 use bald_parallel_write::{SharedMut, assume_init_prefix, prefetch_ahead, prefetch_read};
 use bald_resolve_shard_state::undefined::{Declaration, UndefinedTypes};
-use bald_resolve_shard_state::{
-    LOCAL_MASK, SHARD_SHIFT, ShardGlobalId, ShardOut, ShardedGlobalId, UnrebasedPositionalHistory,
-};
+use bald_resolve_shard_state::{LOCAL_MASK, ShardGlobalId, ShardOut, UnrebasedPositionalHistory};
 use bald_resolve_types::{
     Definition, FileOccurrences, Global, NSHARDS, Occ, OccName, RANK_COMMON, RANK_STRONG, RANK_UNDEF, RANK_WEAK, Shard,
     ShardEntry, StrongReference, TLS_PLAIN_REFERENCE, TLS_REFERENCE, UniqueState, WrappedOccurrence, merge_visibility,
@@ -18,7 +16,7 @@ use bald_resolve_types::{
 };
 use bald_wrap_rename::build_wrap_rename_mode;
 use rayon::prelude::*;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU32, Ordering};
 pub struct Phase1<'link> {
     per_file: Vec<FileOccurrences<'link>>,
     wrapped: Vec<Vec<WrappedOccurrence<'link>>>,
@@ -221,30 +219,37 @@ fn record_displaced(history: &mut Vec<UnrebasedPositionalHistory>, g: &Global<'_
 /// section targets from this view while `resolve_finish` runs.
 pub struct ResolveMid<'link> {
     pub name_hash_keys: &'link NameHashKeys,
+    /// Every global, in its final place; capacity is left for later names.
+    pub globals: Vec<Global<'link>>,
     pub shard_out: Vec<ShardOut<'link>>,
-    pub file_globals: Vec<&'link mut [ShardedGlobalId]>,
+    pub file_globals: Vec<&'link mut [GlobalId]>,
     pub errors: Vec<bald_args_diagnostics::ResolveError>,
 }
 impl ResolveMid<'_> {
-    /// The phase-2 definition of `symbols[first_global + local_idx]` of
-    /// `file`, decoded through the shard-encoded per-file table.
+    /// The phase-2 definition of `symbols[first_global + local_idx]` of `file`.
     #[inline]
     pub fn peek_def(&self, file: usize, local_idx: usize) -> &Definition {
-        let v = self.file_globals[file][local_idx];
-        &self.shard_out[v.shard()].globals[v.local().index()].def
+        &self.globals[self.file_globals[file][local_idx].index()].def
     }
-    /// Where the phase-2 definition `peek_def` returns lives: its shard and
-    /// its index in that shard's `globals`.
+    /// The global `peek_def` reads.
     #[inline]
-    pub fn def_slot(&self, file: usize, local_idx: usize) -> (usize, usize) {
-        let v = self.file_globals[file][local_idx];
-        (v.shard(), v.local().index())
+    pub fn def_slot(&self, file: usize, local_idx: usize) -> usize {
+        self.file_globals[file][local_idx].index()
     }
 
-    /// Phase-2 lookup by name (shard-local probe). Section definitions are
-    /// final; anything else may still be refined by the finish tail.
+    /// Phase-2 lookup by name. Section definitions are final; anything else
+    /// may still be refined by the finish tail.
     pub fn lookup_def(&self, name: &[u8]) -> Option<&Definition> {
-        bald_resolve_shard_state::lookup_global(self.name_hash_keys, &self.shard_out, name).map(|g| &g.def)
+        self.lookup_global(name).map(|g| &g.def)
+    }
+
+    /// The complete phase-2 global named `name`, before script overrides.
+    pub fn lookup_global(&self, name: &[u8]) -> Option<&Global<'_>> {
+        let hash = name_hash(name);
+        let confirm = name_confirm(self.name_hash_keys, name);
+        let shard = &self.shard_out[shard_of_hash(hash)];
+        let entry = shard.map.find(confirm, |entry| entry.matches(confirm, name.len()))?;
+        Some(&self.globals[entry.global_index() as usize])
     }
 }
 
@@ -387,40 +392,156 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
     let Phase1 { per_file, wrapped, distinct, real_bindings } = phase1;
 
     // Each name belongs to one parallel shard. Walking occurrences in
-    // (file, symbol) order preserves serial ELF precedence and duplicate errors.
-    // Shards write disjoint (file, symbol) entries as (shard << 28) | local
-    // index, then rebase after the prefix sum, avoiding a scatter replay.
+    // (file, symbol) order preserves serial ELF precedence and duplicate
+    // errors. Two passes: the first numbers each shard's names in the order
+    // they first occur and writes the shard-local number per (file, symbol);
+    // once every shard's count is known, the second applies the resolution
+    // rules to `Global`s in their final places and rewrites each number as
+    // its final `GlobalId`. Nothing is copied or renumbered afterwards.
     let serial = rayon::current_num_threads() == 1;
     let allocate_globals = |o: &FileRef<'link>| {
-        storage
-            .with_arena(|arena| arena.slice_zeroed::<ShardedGlobalId>(o.symbols.len().saturating_sub(o.first_global)))
+        storage.with_arena(|arena| arena.slice_zeroed::<u32>(o.symbols.len().saturating_sub(o.first_global)))
     };
-    let mut file_globals: Vec<&'link mut [ShardedGlobalId]> = if serial {
+    let mut file_globals: Vec<&'link mut [u32]> = if serial {
         files.iter().map(allocate_globals).collect()
     } else {
         files.par_iter().map(allocate_globals).collect()
     };
     // Each file slice is one retained allocation. Shards share its capability
     // but own disjoint symbol indices selected by the symbol-name hash.
-    let fg_out: Vec<(SharedMut<'_, ShardedGlobalId>, usize)> = file_globals
+    let fg_out: Vec<(SharedMut<'_, u32>, usize)> = file_globals
         .iter_mut()
         .zip(files)
         .map(|(slots, object)| (SharedMut::new(slots), object.first_global))
         .collect();
     let fg_out = &fg_out;
-    let resolve_shard = |s: usize| {
+    // Extraction's archive-table keys for member globals: a name met again
+    // under the same key takes its number from its key's cell instead of a
+    // probe of the shard's name map. Each key names one string, so one
+    // shard alone reads and writes its cell.
+    let (key_bound, file_keys) = storage
+        .name_keys(files.iter().map(|obj| (obj.gsym_meta.as_ptr() as usize, obj.gsym_meta.len())))
+        .unwrap_or_default();
+    let firsts: &[AtomicU32] = if key_bound == 0 {
+        &[]
+    } else {
+        let cells = storage.with_arena(|arena| arena.slice_zeroed::<u32>(key_bound + 1));
+        // SAFETY: AtomicU32 has u32's size, alignment and bit validity, and
+        // the cells are reached only through this shared atomic view.
+        unsafe { &*(std::ptr::from_mut(cells) as *const [AtomicU32]) }
+    };
+    let file_keys = &file_keys;
+    let name_of = |file_idx: usize, obj: &FileRef<'link>, occ: &Occ| -> (&'link [u8], u64) {
+        // Rebuild the name slice from the strtab (phase 1 stored only its
+        // length); --wrap renames live in the side list.
+        match occ.name() {
+            OccName::Wrapped { index } => {
+                let wrapped = &wrapped[file_idx][index];
+                debug_assert_eq!(wrapped.sym, occ.sym);
+                (wrapped.name, wrapped.confirm)
+            }
+            OccName::Original { len: 0, confirm } => (b"", confirm),
+            OccName::Original { len: name_len, confirm } => {
+                let sym = &obj.symbols[occ.sym as usize];
+                // SAFETY: a non-zero `occ.len` from `GsymMeta` means
+                // `c_str_hash2` bounded the NUL scan inside the immutable
+                // `strtab`; the zero case took the branch above.
+                let name = unsafe { obj.strtab.get_unchecked(sym.st_name as usize..sym.st_name as usize + name_len) };
+                (name, confirm)
+            }
+        }
+    };
+    let number_shard = |s: usize| -> (Shard, Vec<&'link [u8]>) {
         // Exact occurrence count for this shard; per-file offsets are u32-bounded,
         // so the sum cannot overflow usize on 64-bit hosts.
         let cap: usize = per_file.iter().map(|(_, off)| (off[s + 1] - off[s]) as usize).sum();
-        // A file-global entry packs the shard-local GlobalId below the
-        // shard tag. The occurrence count is an upper bound on distinct
-        // names, so validating it once proves every `globals.len() as
-        // u32` in this shard without a branch per new symbol.
         assert!(cap <= LOCAL_MASK as usize + 1, "too many global symbols in one resolution shard");
         // Size from distinct names or 9/16 occurrences to avoid power-of-two overreservation.
         let reserve = distinct.map_or(cap * 9 / 16, |distinct| distinct[s].min(cap));
         let mut map: Shard = Shard::with_capacity_in(reserve, ArenaAlloc::new(storage));
-        let mut globals: Vec<Global<'link>> = Vec::with_capacity(cap);
+        let mut names: Vec<&'link [u8]> = Vec::with_capacity(reserve);
+        for (file_idx, obj) in files.iter().enumerate() {
+            let (occs, offsets) = &per_file[file_idx];
+            let occurrences = &occs[offsets[s] as usize..offsets[s + 1] as usize];
+            if occurrences.is_empty() {
+                continue;
+            }
+            let (slots, fg) = fg_out[file_idx];
+            let keys = file_keys.get(file_idx).copied().flatten();
+            let key_of = |occ: &Occ| match (keys, occ.name()) {
+                (Some(keys), OccName::Original { len, .. }) if len != 0 => keys[occ.sym as usize - fg] >> 2,
+                _ => 0,
+            };
+            for (position, occ) in occurrences.iter().enumerate() {
+                if let Some(next) = occurrences.get(position + 12)
+                    && let Some(cell) = firsts.get(key_of(next))
+                {
+                    prefetch_read(cell);
+                }
+                let key = key_of(occ);
+                let known = if key == 0 { 0 } else { firsts[key].load(Ordering::Relaxed) };
+                let local = if known != 0 {
+                    known - 1
+                } else {
+                    let (name, confirm) = name_of(file_idx, obj, occ);
+                    // Reuse both the parse-time identity and the vacant probe
+                    // position when this occurrence introduces a new name.
+                    let local = map
+                        .entry(confirm, |entry| entry.matches(confirm, name.len()), |entry| entry.table_hash())
+                        .or_insert_with(|| {
+                            let local = names.len() as u32;
+                            names.push(name);
+                            ShardEntry::new(confirm, name.len() as u32, local)
+                        })
+                        .get()
+                        .global_index();
+                    if key != 0 {
+                        firsts[key].store(local + 1, Ordering::Relaxed);
+                    }
+                    local
+                };
+                // SAFETY: in bounds (parse validated the symbol index) and
+                // disjoint: this (file, symbol)'s name belongs to this shard alone.
+                unsafe { slots.write(occ.sym as usize - fg, local) };
+            }
+        }
+        (map, names)
+    };
+    let numbered: Vec<(Shard, Vec<&'link [u8]>)> = if serial {
+        (0..NSHARDS).map(number_shard).collect()
+    } else {
+        (0..NSHARDS).into_par_iter().map(number_shard).collect()
+    };
+    let mut bases = [0u32; NSHARDS];
+    let mut total = 0usize;
+    for (shard, (_, names)) in numbered.iter().enumerate() {
+        bases[shard] = u32::try_from(total).expect("global-symbol count exceeds u32");
+        total += names.len();
+    }
+    u32::try_from(total).expect("global-symbol count exceeds u32");
+    // Room for the linker's own names, which resolution appends later.
+    let mut globals: Vec<Global<'link>> = Vec::with_capacity(total + total / 64 + 4096);
+    let mut regions: Vec<&mut [std::mem::MaybeUninit<Global<'link>>]> = Vec::with_capacity(NSHARDS);
+    {
+        let mut rest = &mut globals.spare_capacity_mut()[..total];
+        for (_, names) in &numbered {
+            let (region, tail) = std::mem::take(&mut rest).split_at_mut(names.len());
+            regions.push(region);
+            rest = tail;
+        }
+    }
+    let resolve_shard = |(s, ((mut map, names), region)): (
+        usize,
+        ((Shard, Vec<&'link [u8]>), &mut [std::mem::MaybeUninit<Global<'link>>]),
+    )| {
+        let base = bases[s];
+        for (slot, name) in region.iter_mut().zip(&names) {
+            slot.write(Global::undefined(name));
+        }
+        drop(names);
+        // SAFETY: every slot of the region was just initialized.
+        let globals: &mut [Global<'link>] =
+            unsafe { &mut *(std::ptr::from_mut(region) as *mut [Global<'link>]) };
         let mut errors: Vec<bald_args_diagnostics::ResolveError> = Vec::new();
         let mut unique_sources = None;
         let mut saw_common = false;
@@ -444,42 +565,13 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
                 }
                 let sym_idx = occ.sym as usize;
                 let sym = &obj.symbols[sym_idx];
-                // Rebuild the name slice from the strtab (phase 1 stored
-                // only its length); --wrap renames live in the side list.
-                let (name, confirm): (&'link [u8], u64) = match occ.name() {
-                    OccName::Wrapped { index } => {
-                        let wrapped = &wrapped[file_idx][index];
-                        debug_assert_eq!(wrapped.sym, occ.sym);
-                        (wrapped.name, wrapped.confirm)
-                    }
-                    OccName::Original { len: 0, confirm } => (b"", confirm),
-                    OccName::Original { len: name_len, confirm } => {
-                        // SAFETY: a non-zero `occ.len` from `GsymMeta` means
-                        // `c_str_hash2` bounded the NUL scan inside the immutable
-                        // `strtab`; the zero case took the branch above.
-                        let name =
-                            unsafe { obj.strtab.get_unchecked(sym.st_name as usize..sym.st_name as usize + name_len) };
-                        (name, confirm)
-                    }
-                };
-
-                // Reuse both the parse-time identity and the vacant probe
-                // position when this occurrence introduces a new name.
-                let entry = map
-                    .entry(confirm, |entry| entry.matches(confirm, name.len()), |entry| entry.table_hash())
-                    .or_insert_with(|| {
-                        let g = ShardGlobalId::from_usize_unchecked(globals.len());
-                        globals.push(Global::undefined(name));
-                        ShardEntry::new(confirm, name.len() as u32, g.get())
-                    });
-                let gidx = ShardGlobalId::from_u32(entry.get().global_index());
-                debug_assert!(gidx.get() <= LOCAL_MASK && (s as u32) < (1 << (32 - SHARD_SHIFT)));
-                let idx = occ.sym as usize - fg;
-                debug_assert!(idx < slots.len());
-                // SAFETY: in-bounds (parse validated the symbol index;
-                // idx < slots.len() by construction) and disjoint — this
-                // (file, sym)'s name belongs to this shard alone.
-                unsafe { slots.write(idx, ShardedGlobalId::new(s, gidx)) };
+                let idx = sym_idx - fg;
+                // SAFETY: as in the numbering pass, which wrote this slot.
+                let local = unsafe { slots.as_mut_ptr().add(idx).read() };
+                // SAFETY: as above; the final id replaces the local number.
+                unsafe { slots.write(idx, base + local) };
+                let gidx = ShardGlobalId::from_u32(local);
+                let name = globals[gidx.index()].name();
                 let g = &mut globals[gidx.index()];
                 let excluded = excludes
                     && obj.sym_real_section(sym_idx).is_some_and(|section| {
@@ -712,19 +804,35 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
         }
         let undefined = (globals.iter().enumerate())
             .filter(|(_, global)| global.rank == RANK_UNDEF)
-            .map(|(index, _)| index as u32)
+            .map(|(index, _)| GlobalId::from_u32(base + index as u32))
             .collect();
         tls_touched.sort_unstable();
         tls_touched.dedup();
         tls_touched.retain(|&index| globals[index as usize].rank != RANK_UNDEF);
-        ShardOut { map, globals, errors, saw_common, positional_history, undefined, tls_candidates: tls_touched }
+        for entry in map.iter_mut() {
+            entry.rebase(base);
+        }
+        ShardOut {
+            map,
+            errors,
+            saw_common,
+            positional_history: positional_history.into_iter().map(|history: UnrebasedPositionalHistory| history.rebase(base)).collect(),
+            undefined,
+            tls_candidates: tls_touched.into_iter().map(|index| GlobalId::from_u32(base + index)).collect(),
+            marker: std::marker::PhantomData,
+        }
     };
+    let work: Vec<_> = numbered.into_iter().zip(regions).enumerate().collect();
     let shard_out: Vec<ShardOut<'link>> = if serial {
-        (0..NSHARDS).map(resolve_shard).collect()
+        work.into_iter().map(resolve_shard).collect()
     } else {
-        (0..NSHARDS).into_par_iter().map(resolve_shard).collect()
+        work.into_par_iter().map(resolve_shard).collect()
     };
-    ResolveMid { name_hash_keys, shard_out, file_globals, errors: Vec::new() }
+    // SAFETY: the shard regions partition [0, total) and each shard
+    // initialized its whole region before its walk.
+    unsafe { globals.set_len(total) };
+    let file_globals = file_globals.into_iter().map(bytemuck::cast_slice_mut).collect();
+    ResolveMid { name_hash_keys, globals, shard_out, file_globals, errors: Vec::new() }
 }
 
 /// A second definition of an absolute symbol with the same value is not a

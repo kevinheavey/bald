@@ -19,8 +19,13 @@ use rayon::prelude::*;
 pub struct ResolvedMembers<'r, 'link, 'table> {
     starts: Vec<usize>,
     entries: Vec<Option<EntryRef<'table>>>,
+    /// `entries` once [`ResolvedMembers::publish`] moved them to the link.
+    published: Option<&'link [usize]>,
     on_demand: Option<OnDemand<'r, 'link, 'table>>,
 }
+
+// `Option<EntryRef>` is one nonzero word: published rows are plain words.
+const _: [(); std::mem::size_of::<usize>()] = [(); std::mem::size_of::<Option<EntryRef<'_>>>()];
 
 struct OnDemand<'r, 'link, 'table> {
     cells: Vec<std::sync::OnceLock<Box<[Option<EntryRef<'table>>]>>>,
@@ -148,6 +153,13 @@ impl<'table> ResolvedMembers<'_, '_, 'table> {
     #[inline(always)]
     pub fn member(&self, index: usize) -> &[Option<EntryRef<'table>>] {
         match &self.on_demand {
+            None if let Some(words) = self.published => {
+                let words = &words[self.starts[index]..self.starts[index + 1]];
+                // SAFETY: `publish` moved these words out of `entries`
+                // unchanged, and `Option<EntryRef>` is a transparent
+                // `Option<NonZeroUsize>` (same size, zero is None).
+                unsafe { &*(std::ptr::from_ref(words) as *const [Option<EntryRef<'table>>]) }
+            }
             None => &self.entries[self.starts[index]..self.starts[index + 1]],
             Some(on_demand) => match on_demand.cells[index].get() {
                 Some(entries) => entries,
@@ -156,6 +168,37 @@ impl<'table> ResolvedMembers<'_, '_, 'table> {
         }
     }
 }
+impl<'link> ResolvedMembers<'_, 'link, '_> {
+    /// Keep eagerly resolved rows for the link and publish them, so that
+    /// resolution can take each member global's archive-table key instead
+    /// of hashing its name again (`LinkStorage::name_keys`). On-demand rows
+    /// are partial and stay private. `lazy_metadata` is the one the rows
+    /// were resolved from; `key_bound` is the table's.
+    pub fn publish(
+        &mut self,
+        storage: &'link bald_input_storage::LinkStorage,
+        key_bound: usize,
+        lazy_metadata: &[(&'link [GsymMeta], usize)],
+    ) {
+        if self.on_demand.is_some() || self.published.is_some() || lazy_metadata.len() + 1 != self.starts.len() {
+            return;
+        }
+        let entries = std::mem::ManuallyDrop::new(std::mem::take(&mut self.entries));
+        let (pointer, length, capacity) = (entries.as_ptr(), entries.len(), entries.capacity());
+        // SAFETY: the allocation came from a Vec of one-word values with
+        // usize's size and alignment; each nonzero niche value is a valid usize.
+        let words = unsafe { Vec::from_raw_parts(pointer.cast_mut().cast::<usize>(), length, capacity) };
+        let members: Vec<(usize, usize, usize)> = lazy_metadata
+            .iter()
+            .enumerate()
+            .map(|(index, (metadata, _))| {
+                (metadata.as_ptr() as usize, self.starts[index], self.starts[index + 1] - self.starts[index])
+            })
+            .collect();
+        self.published = Some(storage.publish_name_keys(key_bound, words, &members));
+    }
+}
+
 impl<'table> OnDemand<'_, '_, 'table> {
     #[inline(never)]
     fn initialize(&self, index: usize) -> &[Option<EntryRef<'table>>] {
@@ -194,6 +237,7 @@ fn resolve_on_demand<'r, 'link, 'table, T: ExtractionInput<'link>>(
     ResolvedMembers {
         starts: Vec::new(),
         entries: Vec::new(),
+        published: None,
         on_demand: Some(OnDemand {
             cells: (0..files.len()).map(|_| std::sync::OnceLock::new()).collect(),
             syms: files.iter().map(lazy_syms).collect(),
@@ -230,7 +274,7 @@ fn resolve_eagerly<'r, 'link, 'table, T: ExtractionInput<'link>>(
         let syms = lazy_syms(&files[index]);
         resolver.resolve(index, start, &syms[start.min(syms.len())..], slots);
     });
-    ResolvedMembers { starts, entries, on_demand: None }
+    ResolvedMembers { starts, entries, published: None, on_demand: None }
 }
 
 #[cfg(test)]
