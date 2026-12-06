@@ -49,6 +49,7 @@ Each script's `--help` (or docstring) has its options.
 | Large C++ inputs | `scripts/prepare-large-cpp-corpus.py`, `scripts/bench-large-cpp.py` | See [BENCHMARKS.md](../clanker-docs/BENCHMARKS.md#large-c-corpus). |
 | Measure the Rust compiler link | `scripts/bench-rustc.py build\|replay\|save` | See [Rust compiler link](#rust-compiler-link). |
 | Record the Zed, Bevy and Mold debug links | `scripts/bench-apps.py build\|save` | See [Application links](#application-links). |
+| Isolate one link cost synthetically | `scripts/bench-synth.py gen\|run` | See [Synthetic links](#synthetic-links). |
 | Replay a whole build's links | `scripts/bench-build.py build\|save\|run` | See [Whole-build links](#whole-build-links). |
 | ARM64 smoke runtime | `scripts/fetch-arm64-runtime.sh DIR` | For `bench-large-cpp.py --arm64-runtime DIR`. |
 | Qualify a build on one host | `scripts/bench-qualify.sh OUT BALD MOLD INPUTS REFERENCE` | |
@@ -71,6 +72,8 @@ Each script's `--help` (or docstring) has its options.
 | Fuzz Mach-O and COFF inputs | `scripts/fuzz-link-inputs.py BALD OUT --seconds 600` | Use `-C overflow-checks=on -C debug-assertions=on` to catch silent wraparound. |
 | Check Mach-O relocations | `scripts/verify-macho-relocs.py OUTPUT MAP` | Link with `-map MAP`. |
 | Check PE relocations | `scripts/verify-coff-relocs.py IMAGE MAP [ARCHIVE...]` | Link with `/lldmap:MAP /demangle:no`. |
+| Check relink crash recovery at every cache-write byte prefix | `scripts/test-relink-crash-prefixes.py BALD` | Linux x86-64, dynamically linked Bald, `cc`, and COFF-capable Clang. Compares recovered ELF and PE/PDB outputs with clean links. |
+| Check the ELF mapped-commit threshold and crash recovery | `scripts/test-relink-crash-prefixes.py --mapped target/ci-test/bald` | Build with `cargo build --locked --profile ci-test --no-default-features -p bald -p bald-fast-relink-commit --features bald-fast-relink-commit/mapped-crash-test`. On Linux x86-64 with `cc`, checks the 63-file positional control and every byte prefix of three selected stores in a 64-file mapped commit. |
 | Check relinks against full links | `scripts/test-riscv-relink.py BALD`, `scripts/test-wasm-relink.py BALD` | |
 | Check output determinism | `cargo test --release -p bald --test determinism -- --nocapture` | `BALD_DETERMINISM_LONG=1` for the long run, `BALD_DETERMINISM_KEEP=1` keeps case directories. |
 | Fuzz relinks | `BALD_RELINK_FUZZ_STEPS=40 cargo test --profile ci-test -p bald --test elf_relink_fuzz` (also `pe_`, `macho_`, `wasm_relink_fuzz`) | See [Relink fuzzing](#relink-fuzzing). |
@@ -331,6 +334,27 @@ scorecard runs `zed --help` (with `ZED_ALLOW_ROOT=true`) on Zed's output, so
 the host needs Zed's runtime libraries; it loads Bevy's library with the
 saved `libstd` and resolves the export `save` recorded; it runs
 `mold --version` on Mold's output.
+
+### Synthetic links
+
+`scripts/bench-synth.py` generates C links shaped like large Rust links where
+it matters to a linker (v0-mangled names of 100+ bytes, one section per
+function, archives of which only part is needed, version scripts listing
+thousands of exports), one shape per cost: `archive-scan` (member scan,
+lazy table, member parse), `version-classify` (a dylib's export list),
+`resolve-heavy`, `sections` (many small named sections) and `debug`
+(write-heavy). Each links in 15-45 ms, so a change worth 1 ms on
+rustc-driver shows clearly. `gen` compiles them with Clang into
+`/root/scratch/synth` (about 1.5 GiB; `--scale N` multiplies the object
+counts); `run` compares Bald with Wild, or with another Bald build
+(`--b-bald`), in paired fresh-output runs, and `--phases` adds each
+linker's phase medians.
+
+```sh
+scripts/bench-synth.py gen
+scripts/bench-synth.py run --phases
+scripts/bench-synth.py run --shapes archive-scan --bald base/bald --b-bald target/release/bald
+```
 
 ### Whole-build links
 

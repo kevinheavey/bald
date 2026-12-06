@@ -458,6 +458,7 @@ pub fn finish_link_expanded<'link>(
     } else {
         opts
     };
+    opts.symbols.parsed_version_classes = input_context.storage().name_classes_current();
     if args.elf.output_kind.is_relocatable() {
         if !dsos.is_empty()
             && (dsos.iter().any(|dso| dso.archive_mode.is_none())
@@ -833,7 +834,7 @@ pub fn finish_link_expanded<'link>(
             eprintln!("{line}");
         }
     }
-    bald_pool_topology::TopologySnapshot::enter_output_placement();
+    bald_pool_topology::TopologySnapshot::enter_output_placement(layout.image.file_data_end);
     let write_workers = output::streaming_write_workers(
         layout.image.file_data_end,
         &layout.sections.merge_writes,
@@ -867,7 +868,7 @@ pub fn finish_link_expanded<'link>(
                 retained_build_id: Some(&retained_build_id),
                 final_bytes: bald_elf_link_options::output_final_at_write(args),
                 defer_close: cfg!(target_os = "macos") && args.common.fork && storage.is_one_shot(),
-                teardown_after_release: storage.is_one_shot() && !executable,
+                teardown_after_release: !cfg!(target_os = "macos") && storage.is_one_shot() && !executable,
             },
             args.common.stats,
         )

@@ -809,6 +809,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-cache-domain"
+version = "1.0.0"
+
+[[package]]
 name = "bald-cache-gc-codec"
 version = "1.0.0"
 dependencies = [
@@ -1096,7 +1100,7 @@ dependencies = [
 
 [[package]]
 name = "bald-dso-definitions"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-dso-gnu-hash",
  "bald-elf-abi",
@@ -1454,7 +1458,7 @@ dependencies = [
 
 [[package]]
 name = "bald-env"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "bald-default-cache",
  "windows-sys",
@@ -1675,7 +1679,7 @@ dependencies = [
 
 [[package]]
 name = "bald-graph-components"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bytemuck",
 ]
@@ -1937,7 +1941,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-decompress"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -2200,7 +2204,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-policy"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -2211,7 +2215,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-ppc64-opd"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -2231,7 +2235,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-relocations"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -2264,6 +2268,7 @@ dependencies = [
  "bald-input-types",
  "bald-llvm-irsymtab",
  "bald-parallel-write",
+ "memchr",
 ]
 
 [[package]]
@@ -2327,7 +2332,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-storage"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "allocator-api2",
  "anyhow",
@@ -3071,7 +3076,7 @@ dependencies = [
 
 [[package]]
 name = "bald-merge-radix"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-input-storage",
  "bytemuck",
@@ -3503,7 +3508,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pool"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-args-common",
  "bald-bumpalloc",
@@ -3532,8 +3537,9 @@ dependencies = [
 
 [[package]]
 name = "bald-pool-topology"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
+ "bald-cache-domain",
  "bald-execution",
  "libc",
 ]
@@ -4419,7 +4425,7 @@ dependencies = [
 
 [[package]]
 name = "bald-version-script-exact"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-symbol-pattern",
  "bald-version-script-lex",
@@ -4429,7 +4435,7 @@ dependencies = [
 
 [[package]]
 name = "bald-version-script-lex"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bald-llvm-glob",
  "bald-symbol-pattern",

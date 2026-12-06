@@ -39,7 +39,6 @@ dependencies = [
  "bald-binary-read",
  "bald-bumpalloc",
  "bald-coff",
- "bald-dynamic-library",
  "bald-elf-lib",
  "bald-elf-types",
  "bald-elf64-view",
@@ -51,7 +50,6 @@ dependencies = [
  "bald-lib",
  "bald-llvm-irsymtab",
  "bald-llvm-lto",
- "bald-llvm-lto-bridge",
  "bald-llvm-lto-types",
  "bald-lto-build-lib",
  "bald-macho-incr-state",
@@ -67,8 +65,6 @@ dependencies = [
  "bald-pe-incr-pseudo-state",
  "bald-pe-incr-state",
  "bald-pe-lib",
- "bald-pe-lto-selection",
- "bald-pe-lto-support",
  "bald-performance-policy",
  "bald-relink-cost",
  "bald-test-support-base",
@@ -79,6 +75,7 @@ dependencies = [
  "bald-test-support-elf-rewrite",
  "bald-test-support-host-tools",
  "bald-test-support-incremental",
+ "bald-test-support-installed-lto",
  "bald-test-support-lld",
  "bald-test-support-lld-work",
  "bald-test-support-lto",
@@ -1144,6 +1141,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-cache-domain"
+version = "1.0.0"
+
+[[package]]
 name = "bald-cache-gc-codec"
 version = "1.0.0"
 dependencies = [
@@ -1518,7 +1519,7 @@ dependencies = [
 
 [[package]]
 name = "bald-dso-definitions"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-dso-gnu-hash",
  "bald-elf-abi",
@@ -3977,7 +3978,7 @@ dependencies = [
 
 [[package]]
 name = "bald-env"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "bald-default-cache",
  "windows-sys",
@@ -4364,7 +4365,7 @@ dependencies = [
 
 [[package]]
 name = "bald-graph-components"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bytemuck",
 ]
@@ -4624,7 +4625,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-arena-seed"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-args-common",
  "bald-elf-estimate",
@@ -4651,7 +4652,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-binary-object"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-elf-abi",
@@ -4879,7 +4880,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-decompress"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -5249,7 +5250,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-policy"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -5260,7 +5261,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-ppc64-opd"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -5309,7 +5310,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-relocations"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -5345,6 +5346,7 @@ dependencies = [
  "bald-llvm-irsymtab",
  "bald-parallel-write",
  "bytemuck",
+ "memchr",
 ]
 
 [[package]]
@@ -5432,7 +5434,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-storage"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "allocator-api2",
  "anyhow",
@@ -5792,6 +5794,7 @@ dependencies = [
  "bald-layout-types",
  "bald-rayon",
  "bald-resolve-types",
+ "bald-version-codes",
  "bald-version-script",
  "rustc-hash",
 ]
@@ -6919,6 +6922,7 @@ dependencies = [
  "bald-resolve-types",
  "bald-script-sections",
  "bald-tls-ie-bounds",
+ "bald-version-codes",
  "bald-version-script",
  "rustc-hash",
 ]
@@ -8135,6 +8139,7 @@ dependencies = [
  "bald-byte-search",
  "bald-demangle",
  "bald-error",
+ "bald-error-core",
  "bald-input-types",
  "bald-layout-dyn-common",
  "bald-rayon",
@@ -10837,7 +10842,7 @@ dependencies = [
 
 [[package]]
 name = "bald-merge-radix"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-input-storage",
  "bytemuck",
@@ -15891,7 +15896,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pool"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-args-common",
  "bald-bumpalloc",
@@ -15921,8 +15926,9 @@ dependencies = [
 
 [[package]]
 name = "bald-pool-topology"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
+ "bald-cache-domain",
  "bald-execution",
  "libc",
  "tempfile",
@@ -18331,6 +18337,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-test-support-installed-lto"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-dynamic-library",
+ "bald-llvm-lto",
+ "bald-llvm-lto-bridge",
+ "bald-llvm-lto-types",
+ "bald-pe-lto-selection",
+ "bald-pe-lto-support",
+ "bald-test-support-lld",
+ "bald-test-support-lto",
+ "bald-test-support-pe",
+ "tempfile",
+]
+
+[[package]]
 name = "bald-test-support-lld"
 version = "1.0.0"
 
@@ -18698,6 +18721,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-version-codes"
+version = "1.0.0"
+dependencies = [
+ "bald-input-types",
+ "bald-resolve-types",
+ "bald-version-script",
+]
+
+[[package]]
 name = "bald-version-collating"
 version = "1.0.0"
 dependencies = [
@@ -18724,11 +18756,12 @@ dependencies = [
  "bald-version-wildcards",
  "bstr",
  "rustc-hash",
+ "tempfile",
 ]
 
 [[package]]
 name = "bald-version-script-exact"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-symbol-pattern",
  "bald-version-script-lex",
@@ -18738,7 +18771,7 @@ dependencies = [
 
 [[package]]
 name = "bald-version-script-lex"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bald-llvm-glob",
  "bald-symbol-pattern",
