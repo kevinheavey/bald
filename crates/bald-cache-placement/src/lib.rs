@@ -6,13 +6,11 @@
 //! domains and 8.3 s on all CPUs. Concurrent links start on different CPUs,
 //! so they also spread over the domains.
 
-/// Narrow this thread's affinity (later threads inherit it) to the first SMT
-/// sibling of each core in the current CPU's last-level cache domain.
-/// Returns that core count, or None when nothing changed.
-pub fn confine_to_local_cache() -> Option<usize> {
+/// The cores this link is confined to now, if it is.
+pub fn confined() -> Option<usize> {
     #[cfg(target_os = "linux")]
     {
-        linux::confine()
+        Some(linux::CONFINED.load(std::sync::atomic::Ordering::Relaxed)).filter(|&cores| cores != 0)
     }
     #[cfg(not(target_os = "linux"))]
     {
@@ -20,11 +18,55 @@ pub fn confine_to_local_cache() -> Option<usize> {
     }
 }
 
+/// Undo [`confine_to_local_cache`] for this thread (later threads inherit
+/// the restored mask), when the link finds its domain crowded.
+pub fn unconfine() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        linux::unconfine()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        false
+    }
+}
+
+/// What [`confine_to_local_cache`] did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Placement {
+    /// Narrowed to this many cores of the local domain.
+    Confined(usize),
+    /// Placement applies here, but fewer than half a domain's CPUs are idle:
+    /// a saturated machine. The link should run one unpinned worker.
+    Busy,
+    /// Not applicable (one domain, a small pinned range, unknown topology).
+    Unchanged,
+}
+
+/// Narrow this thread's affinity (later threads inherit it) to the first SMT
+/// sibling of each core in the current CPU's last-level cache domain, when
+/// at least half a domain's worth of the allowed CPUs is idle (`idle`).
+pub fn confine_to_local_cache(idle: usize) -> Placement {
+    #[cfg(target_os = "linux")]
+    {
+        linux::confine(idle)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = idle;
+        Placement::Unchanged
+    }
+}
+
 #[cfg(target_os = "linux")]
 mod linux {
     use std::collections::BTreeSet;
 
-    pub(super) fn confine() -> Option<usize> {
+    pub(super) fn confine(idle: usize) -> super::Placement {
+        confined(idle).unwrap_or(super::Placement::Unchanged)
+    }
+
+    fn confined(idle: usize) -> Option<super::Placement> {
         let allowed = current()?;
         // SAFETY: sched_getcpu takes no arguments.
         let cpu = usize::try_from(unsafe { libc::sched_getcpu() }).ok()?;
@@ -39,6 +81,11 @@ mod linux {
         let whole = domain.len() / per_core;
         if allowed.len() / per_core < 2 * whole {
             return None;
+        }
+        // A saturated machine: a link started where the scheduler found room
+        // only if some domain has room. Otherwise it should not be pinned.
+        if idle * 2 < whole {
+            return Some(super::Placement::Busy);
         }
         let mut local = BTreeSet::new();
         for &cpu in domain.intersection(&allowed) {
@@ -55,6 +102,13 @@ mod linux {
             return None;
         }
         bald_pool_topology::remember_inherited_cpus();
+        // SAFETY: an all-zero cpu_set_t is valid; the kernel fills it.
+        let mut before: libc::cpu_set_t = unsafe { std::mem::zeroed() };
+        // SAFETY: before has exactly the size reported to the kernel.
+        if unsafe { libc::sched_getaffinity(0, std::mem::size_of::<libc::cpu_set_t>(), &mut before) } != 0 {
+            return None;
+        }
+        let _ = BEFORE.set(before);
         // SAFETY: an all-zero cpu_set_t is empty; CPU_SET stays in bounds below.
         let mut mask: libc::cpu_set_t = unsafe { std::mem::zeroed() };
         for &cpu in &local {
@@ -66,7 +120,21 @@ mod linux {
         }
         // SAFETY: mask is a valid cpu_set_t of the size passed.
         let set = unsafe { libc::sched_setaffinity(0, std::mem::size_of::<libc::cpu_set_t>(), &mask) };
-        (set == 0).then_some(cores)
+        CONFINED.store(if set == 0 { cores } else { 0 }, std::sync::atomic::Ordering::Relaxed);
+        (set == 0).then_some(super::Placement::Confined(cores))
+    }
+
+    static BEFORE: std::sync::OnceLock<libc::cpu_set_t> = std::sync::OnceLock::new();
+    pub(super) static CONFINED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+    pub(super) fn unconfine() -> bool {
+        let Some(mask) = BEFORE.get() else { return false };
+        // SAFETY: mask is a valid cpu_set_t of the size passed.
+        let restored = unsafe { libc::sched_setaffinity(0, std::mem::size_of::<libc::cpu_set_t>(), mask) == 0 };
+        if restored {
+            CONFINED.store(0, std::sync::atomic::Ordering::Relaxed);
+        }
+        restored
     }
 
     fn current() -> Option<BTreeSet<usize>> {

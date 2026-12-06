@@ -30,11 +30,17 @@ struct Shared {
 
 /// Allowed CPUs that other runnable tasks leave idle, beyond this thread.
 pub(super) fn idle_cpus() -> Option<usize> {
+    let (others, cpus) = others()?;
+    Some(cpus.saturating_sub(others.max(1)))
+}
+
+/// Runnable tasks other than this process's own, and the CPUs this process
+/// may use. This process's runnable threads (this one, helpers it started)
+/// are not competition; early in a link there are few to look at.
+pub(super) fn others() -> Option<(usize, usize)> {
     let cpus = bald_pool_topology::usable_cpus();
     let running = runnable(&File::open("/proc/loadavg").ok()?)?;
-    // This process's own runnable threads (this one, helpers it started) are
-    // not competition. Early in a link there are few threads to look at.
-    Some(cpus.saturating_sub(running.saturating_sub(own_runnable()).max(1)))
+    Some((running.saturating_sub(own_runnable()), cpus))
 }
 
 /// Threads of this process that are runnable now. Early in a link there
@@ -48,6 +54,16 @@ fn own_runnable() -> usize {
         .filter(|stat| stat.rsplit_once(')').is_some_and(|(_, rest)| rest.trim_start().starts_with('R')))
         .count()
         .max(1)
+}
+
+/// Whether this thread has waited for a CPU at least a tenth as long as it
+/// has run (`/proc/thread-self/schedstat`: run and run-queue wait in ns). A
+/// link a few milliseconds in waits that long only on a crowded machine.
+pub(super) fn contended() -> Option<bool> {
+    let text = std::fs::read_to_string("/proc/thread-self/schedstat").ok()?;
+    let mut fields = text.split_ascii_whitespace().map(str::parse::<u64>);
+    let (run, wait) = (fields.next()?.ok()?, fields.next()?.ok()?);
+    Some(wait.saturating_mul(10) > run)
 }
 
 /// Tasks runnable system-wide now.

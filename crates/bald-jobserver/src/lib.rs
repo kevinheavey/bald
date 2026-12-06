@@ -70,13 +70,22 @@ impl JobSlots {
         #[cfg(target_os = "linux")]
         {
             let short = is_short(sizes);
+            if short {
+                Self::reconsider_placement();
+            }
             // A giant link is usually the build's last step, which nothing
             // else can overlap: it does not wait behind queued jobs.
             let inner = match linux::Slots::join_build(!is_giant(sizes)) {
                 Some(slots) => Inner::Build(slots),
-                // A short link reads the load once: no sampler, no gate.
+                // A short link reads the load once: no sampler, no gate. One
+                // confined to its cache domain keeps the domain's width: the
+                // machine-wide load is mostly other domains'.
                 None if short => {
-                    bald_execution::cap_workers(1 + load::idle_cpus()?);
+                    let idle = load::idle_cpus()?;
+                    // Confined: at least half the domain's cores, whatever
+                    // the machine-wide load (mostly other domains') says.
+                    let floor = bald_cache_placement::confined().map_or(0, |cores| cores / 2);
+                    bald_execution::cap_workers((1 + idle).max(floor));
                     return None;
                 }
                 None => Inner::Load(load::LoadSlots::start()?),
@@ -98,11 +107,26 @@ impl JobSlots {
     /// before the link reads much or starts threads.
     /// Only for an automatically sized one-shot link (`automatic`).
     pub fn place(automatic: bool, sizes: (Option<u64>, Option<u64>, usize)) {
-        if automatic
-            && is_short(sizes)
-            && let Some(cores) = bald_cache_placement::confine_to_local_cache()
+        if !automatic || !is_short(sizes) {
+            return;
+        }
+        if let bald_cache_placement::Placement::Confined(cores) =
+            bald_cache_placement::confine_to_local_cache(usize::MAX)
         {
             bald_execution::cap_workers(cores);
+        }
+    }
+
+    /// A confined short link that has since waited for a CPU (a tenth as
+    /// long as it ran) is on a saturated machine: its domain is crowded.
+    /// Undo the placement and take one worker, like `--threads=1`, so the
+    /// scheduler can balance it. Call before its pools exist. With 96
+    /// Firedancer links at once, confined links took 63 ms each (median)
+    /// against 33 ms for unpinned single-worker links.
+    #[cfg(target_os = "linux")]
+    fn reconsider_placement() {
+        if load::contended() == Some(true) && bald_cache_placement::unconfine() {
+            bald_execution::cap_workers(1);
         }
     }
 
