@@ -110,6 +110,17 @@ impl Sleep {
         self.leased[worker_index].store(true, Ordering::Relaxed);
     }
 
+    /// Give this worker's lease, if it holds one, back to the gate: when it
+    /// blocks in sleep, and when it leaves its main loop (a pool dropped
+    /// while the worker was still searching would otherwise keep it).
+    pub(super) fn release_lease(&self, worker_index: usize) {
+        if let Some(gate) = &self.gate {
+            if worker_index != 0 && self.leased[worker_index].swap(false, Ordering::Relaxed) {
+                gate.release();
+            }
+        }
+    }
+
     /// Stop counting a woken, unleased worker as an idle searcher, and give
     /// the wake to worker 0 so the work it signalled is not stranded.
     pub(super) fn pause_idle(&self, worker_index: usize) {
@@ -285,11 +296,7 @@ impl Sleep {
             // release the mutex in the call to `wait`, so they will see this
             // boolean as true.)
             // A sleeping worker gives its lease back to the gate.
-            if let Some(gate) = &self.gate {
-                if worker_index != 0 && self.leased[worker_index].swap(false, Ordering::Relaxed) {
-                    gate.release();
-                }
-            }
+            self.release_lease(worker_index);
             *is_blocked = true;
             while *is_blocked {
                 is_blocked = sleep_state.condvar.wait(is_blocked).unwrap();

@@ -977,6 +977,7 @@ impl WorkerThread {
         let index = self.index;
 
         self.wait_until(&registry.thread_infos[index].terminate);
+        registry.sleep.release_lease(index);
 
         // Should not be any work left in our queue.
         debug_assert!(self.take_local_job().is_none());

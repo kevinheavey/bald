@@ -303,3 +303,39 @@ fn worker_gate_leases_to_outside_threads() {
     assert_eq!(gate.open(), 0);
     assert!(gate.lease_for(Duration::ZERO));
 }
+
+#[test]
+#[cfg_attr(any(target_os = "emscripten", target_family = "wasm"), ignore)]
+fn worker_gate_leases_return_when_a_pool_stops() {
+    let gate = Arc::new(crate::WorkerGate::new(|| {}));
+    gate.add_tokens(3);
+    for _ in 0..20 {
+        let exited = Arc::new(AtomicUsize::new(0));
+        let counter = exited.clone();
+        let pool = ThreadPoolBuilder::new()
+            .num_threads(4)
+            .worker_gate(Some(gate.clone()))
+            .exit_handler(move |_| {
+                counter.fetch_add(1, Ordering::SeqCst);
+            })
+            .build()
+            .unwrap();
+        // Keep every worker busy, then drop the pool while they still search.
+        pool.install(|| {
+            crate::scope(|scope| {
+                for _ in 0..64 {
+                    scope.spawn(|_| std::thread::sleep(std::time::Duration::from_micros(200)));
+                }
+            })
+        });
+        drop(pool);
+        let start = std::time::Instant::now();
+        while exited.load(Ordering::SeqCst) < 4 {
+            assert!(start.elapsed() < std::time::Duration::from_secs(10), "workers did not stop");
+            std::thread::yield_now();
+        }
+        // Every lease came back: all three tokens are free again.
+        assert_eq!(gate.take_idle(std::time::Duration::ZERO), Ok(3));
+        gate.add_tokens(3);
+    }
+}
