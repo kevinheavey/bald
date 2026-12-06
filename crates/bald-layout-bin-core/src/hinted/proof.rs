@@ -1,7 +1,4 @@
-use super::HintedSections;
-use bald_layout_merge_types::OutputSectionId;
-use bald_layout_script_types::OutSecs;
-use bald_section_hints::{HintedName, NAMES};
+use super::{HintedName, HintedSections, NAMES, OutSecs, OutputSectionId};
 
 // Model the one primary binding that populated the cache.
 thread_local! {
@@ -15,8 +12,7 @@ fn primary_binding(_: &OutSecs, name: &[u8]) -> Option<OutputSectionId> {
 #[kani::stub(OutSecs::primary_section, primary_binding)]
 #[kani::unwind(2)]
 fn hinted_lookup_matches_ordinary_lookup() {
-    let index: usize = kani::any();
-    kani::assume(index < NAMES.len());
+    let index = kani::any_where(|i: &usize| *i < NAMES.len());
     let name = HintedName::from_output(NAMES[index]).unwrap();
     KEY.set(name.bytes());
     let mut out = std::mem::ManuallyDrop::new(OutSecs::default());
@@ -31,6 +27,7 @@ fn hinted_lookup_matches_ordinary_lookup() {
         out.secs[id].inputs.add_ordinary();
     }
     let hit = cache.hit(&out, name, incoming);
+    assert_eq!(hit.is_some(), incoming == previous);
     kani::cover!(hit.is_some() && occupied, "a populated cached section can be reused");
     kani::cover!(hit.is_none() && occupied, "a type change can require ordinary lookup");
     if let Some(hit) = hit {

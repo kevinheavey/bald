@@ -3,10 +3,10 @@ use bald_layout_script_types::OutSecs;
 use bald_section_hints::{HintedName, NAMES};
 
 /// Ordinary LLD output names have one primary binding throughout the fold.
-pub(super) struct HintedSections([Option<OutputSectionId>; NAMES.len()]);
+pub struct HintedSections([Option<OutputSectionId>; NAMES.len()]);
 
 impl HintedSections {
-    pub(super) fn new() -> Self {
+    pub fn new() -> Self {
         Self([None; NAMES.len()])
     }
 
@@ -16,7 +16,7 @@ impl HintedSections {
     }
 
     #[inline]
-    pub(super) fn section(&mut self, out: &mut OutSecs, name: HintedName, flags: u64, sh_type: u32) -> OutputSectionId {
+    pub fn section(&mut self, out: &mut OutSecs, name: HintedName, flags: u64, sh_type: u32) -> OutputSectionId {
         if let Some(id) = self.hit(out, name, sh_type) {
             return id;
         }

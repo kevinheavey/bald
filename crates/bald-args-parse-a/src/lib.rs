@@ -1,7 +1,13 @@
 mod driver;
 mod elf;
+#[cfg(not(kani))]
+mod link_mode;
+#[cfg(kani)]
 pub mod link_mode;
 mod reporting;
+#[cfg(not(kani))]
+mod unresolved_action;
+#[cfg(kani)]
 pub mod unresolved_action;
 use anyhow::{Result, bail};
 use bald_args_common::{Input, InputKind};

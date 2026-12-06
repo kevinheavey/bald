@@ -350,7 +350,7 @@ pub struct OutSecs {
 impl OutSecs {
     /// The primary output section currently bound to this name.
     #[inline]
-    pub fn primary_section(&self, name: &[u8]) -> Option<OutputSectionId> {
+    fn primary_section(&self, name: &[u8]) -> Option<OutputSectionId> {
         self.by_name.get(name).copied()
     }
 
