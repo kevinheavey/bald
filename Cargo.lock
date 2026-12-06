@@ -6114,6 +6114,7 @@ dependencies = [
  "bald-performance-policy",
  "bald-rayon",
  "bald-script-sections",
+ "bald-section-hints",
  "rustc-hash",
 ]
 

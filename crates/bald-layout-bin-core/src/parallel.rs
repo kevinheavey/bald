@@ -96,6 +96,7 @@ pub(super) fn bin<'link>(
     let mut has_eh_frame = false;
     let mut chunk_places: Vec<&'link mut [(OutputSectionId, u64)]> = Vec::with_capacity(files.len());
     let mut fold_chunks = |scripted: bool| -> Result<()> {
+        let mut hinted = crate::hinted::HintedSections::new();
         let mut sec_cache = [(0usize, 0usize, OutputSectionId::from_u32(0)); SEC_CACHE_SLOTS];
         for (fi, fb) in file_bins.iter().enumerate() {
             let chunks = fb.chunks.as_slice();
@@ -104,7 +105,12 @@ pub(super) fn bin<'link>(
                 let key = (c.name.as_ptr() as usize, c.name.len());
                 let slot = key.0.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> (usize::BITS - SEC_CACHE_BITS);
                 let e = &mut sec_cache[slot];
-                let idx = if scripted && let Some(command) = c.rank.spec().and_then(|spec| bindings.command(spec)) {
+                let idx = if !scripted
+                    && opts.mode.lld()
+                    && let Some(name) = bald_section_hints::HintedName::from_output(c.name)
+                {
+                    hinted.section(&mut outsecs, name, c.first_flags, c.sh_type)
+                } else if scripted && let Some(command) = c.rank.spec().and_then(|spec| bindings.command(spec)) {
                     outsecs.get_script_sec(c.name, c.first_flags, c.sh_type, command)
                 } else if (e.0, e.1) == key && {
                     let previous = &outsecs.secs[e.2];
