@@ -497,7 +497,6 @@ fn run(
             one_shot,
         );
         let link_storage = link_storage.value();
-        // In a build, each worker past the recipe's own slot waits for a token.
         let job_slots = (one_shot && automatic_width).then(|| bald_jobserver::JobSlots::join_build(sizes)).flatten();
         let initial_pool = if let Some(route) = pe_route {
             pool::build(worker_environment, Some(route.bootstrap_workers)).map(Some)
@@ -706,10 +705,7 @@ fn run(
             Some(pool) => input_context.retain_executor(pool).install(link),
             None => link(),
         };
-        // Give the build its slots back (dropping them) before completion.
-        if let Some(slots) = job_slots.filter(|_| parsed.common.stats) {
-            eprintln!("bald: jobserver: held {} tokens", slots.held());
-        }
+        bald_jobserver::JobSlots::release(job_slots, parsed.common.stats);
         #[cfg_attr(not(target_os = "linux"), expect(unused_mut))]
         let mut handoff = Completion::default();
         #[cfg(windows)]

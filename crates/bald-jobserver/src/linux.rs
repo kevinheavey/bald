@@ -28,6 +28,8 @@ struct Shared {
     wake: OwnedFd,
     gate: Arc<rayon::WorkerGate>,
     state: Mutex<State>,
+    /// Leave freshly freed tokens to the build's queued jobs first.
+    build_first: bool,
 }
 
 #[derive(Default)]
@@ -39,15 +41,22 @@ struct State {
 }
 
 impl Slots {
-    pub(super) fn join_build() -> Option<Self> {
-        let slots = Self::start(&bald_env::jobserver_auth()?)?;
+    pub(super) fn join_build(build_first: bool) -> Option<Self> {
+        let slots = Self::start(&bald_env::jobserver_auth()?, build_first)?;
         let shared = Arc::downgrade(&slots.shared);
-        let capacity = move || shared.upgrade().map_or(1, |shared| 1 + shared.gate.tokens() + shared.queued());
+        // A giant link's helpers (output preparation for gigabytes) start
+        // while the build is busy; a count fixed then would hold for the
+        // whole link. Each helper past the first leases a token anyway.
+        let capacity = move || match shared.upgrade() {
+            Some(_) if !build_first => usize::MAX,
+            Some(shared) => 1 + shared.gate.tokens() + shared.queued(),
+            None => 1,
+        };
         bald_execution::set_worker_gate(slots.shared.gate.clone(), capacity);
         Some(slots)
     }
 
-    fn start(auth: &str) -> Option<Self> {
+    fn start(auth: &str, build_first: bool) -> Option<Self> {
         let (reader, writer) = open(auth)?;
         // SAFETY: eventfd returns a new descriptor or -1.
         let wake = unsafe { libc::eventfd(0, libc::EFD_CLOEXEC | libc::EFD_NONBLOCK) };
@@ -68,11 +77,16 @@ impl Slots {
                     }
                 }
             });
-            Shared { reader, writer, wake, gate: Arc::new(gate), state: Mutex::new(State::default()) }
+            Shared { reader, writer, wake, gate: Arc::new(gate), state: Mutex::new(State::default()), build_first }
         });
         let worker = shared.clone();
         let helper = std::thread::Builder::new().name("bald-jobserver".into()).spawn(move || worker.run()).ok()?;
         Some(Self { shared, helper: Some(helper) })
+    }
+
+    #[cfg(test)]
+    fn start_test(auth: &str) -> Option<Self> {
+        Self::start(auth, true)
     }
 
     /// Most tokens held at once.
@@ -194,7 +208,7 @@ impl Shared {
             }
             // A worker's own read found the pipe empty, so this token is new:
             // the build's queued jobs come first.
-            if reading && fds[1].revents & libc::POLLIN != 0 {
+            if self.build_first && reading && fds[1].revents & libc::POLLIN != 0 {
                 std::thread::sleep(BUILD_FIRST);
             }
             self.take_available();
@@ -275,7 +289,7 @@ mod tests {
         for auth in
             [format!("{},{}", read.as_raw_fd(), write.as_raw_fd()), format!("fifo:/proc/self/fd/{}", read.as_raw_fd())]
         {
-            let slots = Slots::start(&auth).unwrap();
+            let slots = Slots::start(&auth, true).unwrap();
             let gate = slots.shared.gate.clone();
             let pool = rayon::ThreadPoolBuilder::new().num_threads(4).worker_gate(Some(gate.clone())).build().unwrap();
             let (running, peak) = (AtomicUsize::new(0), AtomicUsize::new(0));
@@ -310,8 +324,8 @@ mod tests {
     fn rejects_unusable_descriptions() {
         let (read, _) = std::io::pipe().unwrap();
         let (_, unrelated) = std::io::pipe().unwrap();
-        assert!(Slots::start(&format!("{},{}", read.as_raw_fd(), unrelated.as_raw_fd())).is_none());
-        assert!(Slots::start("-2,-2").is_none());
-        assert!(Slots::start("fifo:/dev/null").is_none());
+        assert!(Slots::start_test(&format!("{},{}", read.as_raw_fd(), unrelated.as_raw_fd())).is_none());
+        assert!(Slots::start_test("-2,-2").is_none());
+        assert!(Slots::start_test("fifo:/dev/null").is_none());
     }
 }

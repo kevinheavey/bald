@@ -122,7 +122,7 @@ pub unsafe fn parse(b: &[u8], keep: &Arc<dyn Send + Sync>, lld: bool) -> Option<
     if b.get(start) == Some(&b':') {
         return None;
     }
-    let parts = std::thread::available_parallelism().map_or(1, usize::from).min(16).min((end - start) / RUN).max(1);
+    let parts = bald_execution::parallelism().min(16).min((end - start) / RUN).max(1);
     // Cut after a semicolon near each even share: never inside a pair.
     let mut cuts = vec![start];
     for part in 1..parts {

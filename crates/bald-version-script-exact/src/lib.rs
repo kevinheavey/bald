@@ -46,7 +46,7 @@ fn shard(hash: u64, shards: usize) -> usize {
 /// Run `work(0..parts)` across at most sixteen scoped threads, the caller
 /// taking the first share.
 fn parallel(parts: usize, work: impl Fn(usize) + Sync) {
-    let threads = std::thread::available_parallelism().map_or(1, usize::from).clamp(1, SHARDS).min(parts);
+    let threads = bald_execution::parallelism().clamp(1, SHARDS).min(parts);
     std::thread::scope(|scope| {
         for thread in 1..threads {
             let work = &work;

@@ -6,9 +6,9 @@
 //! domains and 8.3 s on all CPUs. Concurrent links start on different CPUs,
 //! so they also spread over the domains.
 
-/// Narrow this thread's affinity (later threads inherit it) to the first
-/// SMT sibling of each core in the current CPU's last-level cache domain.
-/// Returns the new CPU count, or None when that would not narrow anything.
+/// Narrow this thread's affinity (later threads inherit it) to the first SMT
+/// sibling of each core in the current CPU's last-level cache domain.
+/// Returns that core count, or None when nothing changed.
 pub fn confine_to_local_cache() -> Option<usize> {
     #[cfg(target_os = "linux")]
     {
@@ -40,20 +40,24 @@ mod linux {
         if allowed.len() / per_core < 2 * whole {
             return None;
         }
-        let mut cores = BTreeSet::new();
+        let mut local = BTreeSet::new();
         for &cpu in domain.intersection(&allowed) {
             let first = cpu_list(&format!("/sys/devices/system/cpu/cpu{cpu}/topology/thread_siblings_list"))
                 .and_then(|siblings| siblings.intersection(&allowed).next().copied())
                 .unwrap_or(cpu);
-            cores.insert(first);
+            local.insert(first);
         }
-        if cores.len() < 2 || cores.len() < whole {
+        // First siblings only: with SMT siblings in the mask, 96 links at
+        // once used 63% more CPU for the same wall time, and single links
+        // on 24 CPUs lost their gain.
+        let cores = local.len();
+        if cores < 2 || cores < whole {
             return None;
         }
         bald_pool_topology::remember_inherited_cpus();
         // SAFETY: an all-zero cpu_set_t is empty; CPU_SET stays in bounds below.
         let mut mask: libc::cpu_set_t = unsafe { std::mem::zeroed() };
-        for &cpu in &cores {
+        for &cpu in &local {
             if cpu >= libc::CPU_SETSIZE as usize {
                 return None;
             }
@@ -62,7 +66,7 @@ mod linux {
         }
         // SAFETY: mask is a valid cpu_set_t of the size passed.
         let set = unsafe { libc::sched_setaffinity(0, std::mem::size_of::<libc::cpu_set_t>(), &mask) };
-        (set == 0).then_some(cores.len())
+        (set == 0).then_some(cores)
     }
 
     fn current() -> Option<BTreeSet<usize>> {

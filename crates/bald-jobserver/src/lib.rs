@@ -40,6 +40,20 @@ pub fn is_short((priced, sampled, inputs): (Option<u64>, Option<u64>, usize)) ->
     bytes < SHORT_LINK_BYTES
 }
 
+/// At or above this, a link skips the build-first delay for freed tokens.
+pub const GIANT_LINK_BYTES: u64 = 1 << 30;
+
+/// Whether a link's inputs are known or estimated to reach
+/// [`GIANT_LINK_BYTES`] (a prefix sample scaled to the whole list).
+pub fn is_giant((priced, sampled, inputs): (Option<u64>, Option<u64>, usize)) -> bool {
+    let bytes = match (priced, sampled) {
+        (Some(priced), _) => priced,
+        (None, Some(sampled)) => sampled.saturating_mul(inputs.max(1) as u64) / inputs.clamp(1, SAMPLED_INPUTS) as u64,
+        (None, None) => return false,
+    };
+    bytes >= GIANT_LINK_BYTES
+}
+
 #[cfg(target_os = "linux")]
 enum Inner {
     Build(linux::Slots),
@@ -56,7 +70,9 @@ impl JobSlots {
         #[cfg(target_os = "linux")]
         {
             let short = is_short(sizes);
-            let inner = match linux::Slots::join_build() {
+            // A giant link is usually the build's last step, which nothing
+            // else can overlap: it does not wait behind queued jobs.
+            let inner = match linux::Slots::join_build(!is_giant(sizes)) {
                 Some(slots) => Inner::Build(slots),
                 // A short link reads the load once: no sampler, no gate.
                 None if short => {
@@ -82,8 +98,19 @@ impl JobSlots {
     /// before the link reads much or starts threads.
     /// Only for an automatically sized one-shot link (`automatic`).
     pub fn place(automatic: bool, sizes: (Option<u64>, Option<u64>, usize)) {
-        if automatic && is_short(sizes) {
-            bald_cache_placement::confine_to_local_cache();
+        if automatic
+            && is_short(sizes)
+            && let Some(cores) = bald_cache_placement::confine_to_local_cache()
+        {
+            bald_execution::cap_workers(cores);
+        }
+    }
+
+    /// Give the build its tokens back and admit every worker, before the
+    /// link's completion releases the recipe. Reports them under `--stats`.
+    pub fn release(slots: Option<Self>, stats: bool) {
+        if let Some(slots) = slots.filter(|_| stats) {
+            eprintln!("bald: jobserver: held {} tokens", slots.held());
         }
     }
 

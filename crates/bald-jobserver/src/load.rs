@@ -37,12 +37,17 @@ pub(super) fn idle_cpus() -> Option<usize> {
     Some(cpus.saturating_sub(running.saturating_sub(own_runnable()).max(1)))
 }
 
-/// This process's threads, all counted as runnable: early in a link there
-/// are few, and one read beats reading each thread's state.
+/// Threads of this process that are runnable now. Early in a link there
+/// are few. (Counting every thread instead let 96 concurrent links run
+/// wider and use 9% more CPU.)
 fn own_runnable() -> usize {
-    let Ok(stat) = std::fs::read_to_string("/proc/self/stat") else { return 1 };
-    // "pid (name) S ppid ...": num_threads is the 18th field after the name.
-    stat.rsplit_once(')').and_then(|(_, rest)| rest.split_ascii_whitespace().nth(17)?.parse().ok()).unwrap_or(1)
+    let Ok(tasks) = std::fs::read_dir("/proc/self/task") else { return 1 };
+    tasks
+        .filter_map(|task| std::fs::read_to_string(task.ok()?.path().join("stat")).ok())
+        // "tid (name) S ...": the state follows the last ')'.
+        .filter(|stat| stat.rsplit_once(')').is_some_and(|(_, rest)| rest.trim_start().starts_with('R')))
+        .count()
+        .max(1)
 }
 
 /// Tasks runnable system-wide now.

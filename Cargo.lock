@@ -18835,6 +18835,7 @@ dependencies = [
 name = "bald-version-script-exact"
 version = "2.0.0"
 dependencies = [
+ "bald-execution",
  "bald-symbol-pattern",
  "bald-version-script-lex",
  "hashbrown 0.15.5",
@@ -18845,6 +18846,7 @@ dependencies = [
 name = "bald-version-script-lex"
 version = "1.1.0"
 dependencies = [
+ "bald-execution",
  "bald-llvm-glob",
  "bald-symbol-pattern",
  "bstr",

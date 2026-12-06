@@ -64,6 +64,18 @@ impl Drop for HelperSlot {
     }
 }
 
+/// How many threads a link's own fan-out (scoped threads outside Rayon)
+/// should use: its cap or current build capacity when it has one, otherwise
+/// every allowed CPU.
+pub fn parallelism() -> usize {
+    match POOL_CAP.load(Ordering::Relaxed) {
+        0 => CAPACITY
+            .get()
+            .map_or_else(|| std::thread::available_parallelism().map_or(1, usize::from), |capacity| capacity().max(1)),
+        cap => cap,
+    }
+}
+
 static SIZE_TO_CAPACITY: AtomicBool = AtomicBool::new(false);
 /// A fixed worker ceiling for an ungated short link (0: none).
 static POOL_CAP: AtomicUsize = AtomicUsize::new(0);
@@ -71,7 +83,10 @@ static POOL_CAP: AtomicUsize = AtomicUsize::new(0);
 /// Create later pools no wider than `workers`, and size helpers to it as to
 /// an explicit worker count. For a short link that read its capacity once.
 pub fn cap_workers(workers: usize) {
-    POOL_CAP.store(workers.max(1), Ordering::Relaxed);
+    // The tightest of several caps (cache placement, then load) holds.
+    let workers = workers.max(1);
+    let _ =
+        POOL_CAP.try_update(Ordering::Relaxed, Ordering::Relaxed, |cap| (cap == 0 || workers < cap).then_some(workers));
 }
 
 /// Create later pools no wider than the build's capacity at creation. For
@@ -184,7 +199,8 @@ pub fn helpers(requested: usize) -> usize {
         // that started while the build was busy; slots admit the rest.
         0 => match POOL_CAP.load(Ordering::Relaxed) {
             0 => CAPACITY.get().map_or(requested, |capacity| requested.min((capacity() / 4).max(1))),
-            cap => requested.min((cap / 4).max(1)),
+            // A short link's cap: as an explicit count, none below four.
+            cap => requested.min(cap / 4),
         },
         workers => requested.min(workers / 4),
     }
