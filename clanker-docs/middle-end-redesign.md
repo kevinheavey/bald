@@ -698,6 +698,35 @@ resolution no longer interns names or merges shard tables.
 Global ID order may change (symbol-table order is cosmetic per
 output-order-policy.md) but must stay independent of thread count.
 
+### Status (2026-12-06, end of first push)
+
+Stages 1-3 are on the branch, byte-identical on Zed, with the same 17
+failing tests as main. Zed, 3x8 runs per side, averaged phases against
+main: extract +12.9 ms, resolve -9.1 ms, gc +1.7 ms, others flat: net
+about +5 ms. Extraction's name table costs ~35 ms (count 4.6, scatter 9,
+shard inserts and the archive visitor ~22) against the old archive
+table's ~24 ms: it names all 4.5M rows (2.26M are members' references,
+2.22M definitions, 50k eager rows) where the old table hashed only
+definitions.
+
+Tried on the branch and dropped:
+- Two-pass resolution writing globals straight to their final slots (no
+  merge copy): resolve +11 ms; records created on a name's first sight
+  are hot for the precedence work, a separate init pass is not.
+  /root/scratch/two-pass-resolve.patch.
+- Leaving members' reference rows out of the table (lookup instead):
+  extract +25, resolve +13. /root/scratch/name-table-skip-undefs.patch.
+- On-demand member resolution from row ids: neutral on average.
+- 128 name-table shards: neutral.
+
+Kept: a parallel, uninitialized concatenation of the archive table's
+per-shard parts (14 -> 3 ms), compact entry ordinals over provided names,
+the Bloom prefilter for hashed lookups.
+
+Remaining candidates: count rows per shard during the archive scan
+(~4.6 ms), trim the archive visitor (~5 ms). Even both leave the branch
+near parity, so it is not merged.
+
 ### Out of scope for now
 
 - Per-symbol summary shrinking (`LazySym` and `GsymMeta`): measured at ~0.5%
