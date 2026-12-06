@@ -438,6 +438,8 @@ fn run(
         if allow_automatic_route && one_shot && full_input_bytes.is_none() {
             pool::prefer_cache_domain(input_estimate.and_then(|estimate| estimate.bytes));
         }
+        let sizes = (full_input_bytes, input_estimate.and_then(|estimate| estimate.bytes), parsed.common.inputs.len());
+        bald_jobserver::JobSlots::place(one_shot && automatic_width, sizes);
         if allow_automatic_route && one_shot && parsed.elf.output_kind.is_shared() && parsed.elf.layout.gc_sections {
             parsed.common.threads = pool::fresh_hybrid_gc_shared_workers(
                 parsed.common.inputs.len(),
@@ -496,7 +498,6 @@ fn run(
         );
         let link_storage = link_storage.value();
         // In a build, each worker past the recipe's own slot waits for a token.
-        let sizes = (full_input_bytes, input_estimate.and_then(|estimate| estimate.bytes), parsed.common.inputs.len());
         let job_slots = (one_shot && automatic_width).then(|| bald_jobserver::JobSlots::join_build(sizes)).flatten();
         let initial_pool = if let Some(route) = pe_route {
             pool::build(worker_environment, Some(route.bootstrap_workers)).map(Some)

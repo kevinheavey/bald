@@ -32,8 +32,20 @@ struct Shared {
 pub(super) fn idle_cpus() -> Option<usize> {
     let cpus = std::thread::available_parallelism().ok()?.get();
     let running = runnable(&File::open("/proc/loadavg").ok()?)?;
-    // This thread is one of the runnable tasks.
-    Some(cpus.saturating_sub(running.max(1)))
+    // This process's own runnable threads (this one, helpers it started) are
+    // not competition. Early in a link there are few threads to look at.
+    Some(cpus.saturating_sub(running.saturating_sub(own_runnable()).max(1)))
+}
+
+/// Threads of this process that are runnable now.
+fn own_runnable() -> usize {
+    let Ok(tasks) = std::fs::read_dir("/proc/self/task") else { return 1 };
+    tasks
+        .filter_map(|task| std::fs::read_to_string(task.ok()?.path().join("stat")).ok())
+        // "tid (name) S ...": the state follows the last ')'.
+        .filter(|stat| stat.rsplit_once(')').is_some_and(|(_, rest)| rest.trim_start().starts_with('R')))
+        .count()
+        .max(1)
 }
 
 /// Tasks runnable system-wide now.
