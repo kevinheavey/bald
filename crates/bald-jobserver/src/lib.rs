@@ -77,6 +77,16 @@ impl JobSlots {
         }
     }
 
+    /// Keep a short link on the cores of its local last-level cache domain
+    /// (see `bald_cache_placement`). Call as early as the sizes are known,
+    /// before the link reads much or starts threads.
+    /// Only for an automatically sized one-shot link (`automatic`).
+    pub fn place(automatic: bool, sizes: (Option<u64>, Option<u64>, usize)) {
+        if automatic && is_short(sizes) {
+            bald_cache_placement::confine_to_local_cache();
+        }
+    }
+
     /// Most tokens held at once (jobserver), or the current budget (load).
     pub fn held(&self) -> usize {
         #[cfg(target_os = "linux")]
