@@ -5573,6 +5573,7 @@ dependencies = [
  "bald-cache-placement",
  "bald-env",
  "bald-execution",
+ "bald-pool-topology",
  "bald-rayon",
  "libc",
 ]

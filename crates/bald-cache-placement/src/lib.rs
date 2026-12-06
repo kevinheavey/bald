@@ -29,6 +29,17 @@ mod linux {
         // SAFETY: sched_getcpu takes no arguments.
         let cpu = usize::try_from(unsafe { libc::sched_getcpu() }).ok()?;
         let domain = cpu_list(&format!("/sys/devices/system/cpu/cpu{cpu}/cache/index3/shared_cpu_list"))?;
+        // Only where the link would otherwise spread over two or more whole
+        // domains, and only to a whole domain. On a small pinned range that
+        // spans parts of two (8 CPUs over a 6-core and a 2-core domain),
+        // confining one-at-a-time links measured 19% slower. Decide before
+        // reading every core's siblings.
+        let per_core = cpu_list(&format!("/sys/devices/system/cpu/cpu{cpu}/topology/thread_siblings_list"))
+            .map_or(1, |siblings| siblings.len().max(1));
+        let whole = domain.len() / per_core;
+        if allowed.len() / per_core < 2 * whole {
+            return None;
+        }
         let mut cores = BTreeSet::new();
         for &cpu in domain.intersection(&allowed) {
             let first = cpu_list(&format!("/sys/devices/system/cpu/cpu{cpu}/topology/thread_siblings_list"))
@@ -36,14 +47,7 @@ mod linux {
                 .unwrap_or(cpu);
             cores.insert(first);
         }
-        // Only where the link would otherwise spread over two or more whole
-        // domains, and only to a whole domain. On a small pinned range that
-        // spans parts of two (8 CPUs over a 6-core and a 2-core domain),
-        // confining one-at-a-time links measured 19% slower.
-        let per_core = cpu_list(&format!("/sys/devices/system/cpu/cpu{cpu}/topology/thread_siblings_list"))
-            .map_or(1, |siblings| siblings.len().max(1));
-        let whole = domain.len() / per_core;
-        if cores.len() < 2 || cores.len() < whole || allowed.len() / per_core < 2 * whole {
+        if cores.len() < 2 || cores.len() < whole {
             return None;
         }
         bald_pool_topology::remember_inherited_cpus();

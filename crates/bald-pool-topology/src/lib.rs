@@ -235,6 +235,17 @@ fn cpu_budget() -> usize {
     *BUDGET.get_or_init(available_parallelism)
 }
 
+/// CPUs this process may use now: the current affinity mask, capped by the
+/// CPU quota read once per process (re-reading the cgroup files costs five
+/// opens a call).
+pub fn usable_cpus() -> usize {
+    #[cfg(target_os = "linux")]
+    if let Some(mask) = CpuMask::current() {
+        return mask.count().min(cpu_budget()).max(1);
+    }
+    cpu_budget()
+}
+
 #[cfg(target_os = "macos")]
 fn macos_performance_cores() -> Option<usize> {
     fn sysctl_usize(name: &[u8]) -> Option<usize> {
