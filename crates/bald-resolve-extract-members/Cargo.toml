@@ -16,6 +16,7 @@ anyhow.workspace = true
 bald-error.workspace = true
 bald-resolve-extract-chosen.workspace = true
 bald-input-name.workspace = true
+bald-input-storage.workspace = true
 bald-input-types.workspace = true
 bald-performance-policy.workspace = true
 bald-resolve-extract-queue.workspace = true

@@ -48,6 +48,9 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
     globs: Option<(&[String], usize)>,
 ) -> Result<Selection> {
     let provisional = values.is_some();
+    if !provisional {
+        storage.clear_name_keys();
+    }
     let values = values.unwrap_or_else(|| roots.expressions.map_or(&[], |plan| plan.provides.as_slice()));
     let expanded = expressions::prepare(files, roots.undefined, roots.expressions, |plan| {
         let mut reading = roots;
@@ -249,7 +252,7 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
             }
         }
     }
-    let resolved = resolve_lazy_members(
+    let mut resolved = resolve_lazy_members(
         files,
         MemberResolver {
             name_hash_keys,
@@ -260,6 +263,11 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
             shadows: &shadows,
         },
     );
+    // Resolution may then take member globals' table keys instead of
+    // hashing their names again; --wrap renames make rows differ from names.
+    if !provisional && wrap_rename.is_empty() {
+        resolved.publish(storage, lazy.name_key_bound(), &lazy_metadata);
+    }
     let parsed_scheduled: Vec<AtomicBool> = (0..files.len()).map(|_| AtomicBool::new(false)).collect();
     let archive_bytes = files.iter().fold(0usize, |total, file| {
         total.saturating_add(match file.extraction_view() {
@@ -437,7 +445,7 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
             }
             replayed = activated.clone();
             forget_attempt(&lazy, why.as_deref_mut(), recorded);
-            let rebound = resolve_lazy_members(
+            let mut rebound = resolve_lazy_members(
                 files,
                 MemberResolver {
                     name_hash_keys,
@@ -448,6 +456,9 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
                     shadows: &activated,
                 },
             );
+            if !provisional && wrap_rename.is_empty() {
+                rebound.publish(storage, lazy.name_key_bound(), &lazy_metadata);
+            }
             let live = selected.live.clone();
             let replay = Link {
                 demand_live: Some(&live),
