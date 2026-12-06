@@ -160,9 +160,7 @@ pub enum HashStyle {
     #[default]
     Both,
 }
-/// `-static` is deliberately not part of this enum: it controls dependency
-/// selection, while every one of these output kinds can be linked without
-/// dynamic dependencies.
+/// ELF file kind. Each kind can be linked without dynamic dependencies.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum OutputKind {
@@ -172,18 +170,20 @@ pub enum OutputKind {
     Relocatable,
 }
 impl OutputKind {
-    /// `None` for an incoherent combination; `-shared` wins over `-pie`.
-    pub const fn resolve(shared: bool, pie: bool, relocatable: bool) -> Option<Self> {
-        if relocatable && (shared || pie) {
-            None
-        } else if relocatable {
-            Some(Self::Relocatable)
-        } else if shared {
-            Some(Self::Shared)
-        } else if pie {
-            Some(Self::Pie)
-        } else {
-            Some(Self::Executable)
+    pub const fn resolve(shared: bool, pie: bool, partial: bool) -> Option<Self> {
+        match Self::resolve_for_driver(shared, pie, partial, false) {
+            Ok(kind) => Some(kind),
+            Err(_) => None,
+        }
+    }
+    pub const fn resolve_for_driver(shared: bool, pie: bool, partial: bool, lld: bool) -> Result<Self, &'static str> {
+        match (shared, pie, partial) {
+            (true, true, _) if lld => Err("-shared and -pie may not be used together"),
+            (true, _, true) | (_, true, true) => Err("-r cannot be combined with -shared or -pie"),
+            (_, _, true) => Ok(Self::Relocatable),
+            (true, _, _) => Ok(Self::Shared),
+            (_, true, _) => Ok(Self::Pie),
+            _ => Ok(Self::Executable),
         }
     }
     #[inline]

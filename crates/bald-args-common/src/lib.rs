@@ -108,6 +108,15 @@ pub fn script_entry_group(enclosing: u32, base: u32, local: u32) -> u32 {
     }
 }
 
+/// A partial link selects archives for every library operand, including ones preceding -r.
+pub fn finish_library_search(inputs: &mut [Input<'_>], relocatable: bool) {
+    if relocatable {
+        for input in inputs {
+            input.link_static = true;
+        }
+    }
+}
+
 /// Script position and final mode for files implicitly loaded by SECTIONS.
 #[derive(Clone, Copy)]
 pub struct NamedFilePosition {

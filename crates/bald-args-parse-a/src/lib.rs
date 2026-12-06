@@ -1,8 +1,8 @@
 mod driver;
 mod elf;
-mod link_mode;
+pub mod link_mode;
 mod reporting;
-mod unresolved_action;
+pub mod unresolved_action;
 use anyhow::{Result, bail};
 use bald_args_common::{Input, InputKind};
 use bald_args_elf::{Bsymbolic, BuildId, SectionOrder};

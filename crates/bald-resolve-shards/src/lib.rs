@@ -1,4 +1,7 @@
 //! Parallel final ELF symbol resolution.
+#[cfg(kani)]
+mod binding_proofs;
+mod definition;
 use anyhow::{Result, bail};
 use bald_cardinality::Cardinality;
 use bald_elf_types::{SHF_TLS, STB_WEAK, STT_NOTYPE, STT_TLS};
@@ -198,6 +201,29 @@ fn shard_offsets(counts: &[u32; NSHARDS]) -> [u32; NSHARDS + 1] {
     }
     offsets
 }
+#[inline]
+fn observe_reference(
+    lld: bool,
+    undefined_types: &mut UndefinedTypes,
+    index: ShardGlobalId,
+    global: &mut Global<'_>,
+    declaration: Declaration,
+    tls_touched: &mut Vec<u32>,
+) {
+    // Visibility and variant conventions were merged by the caller.
+    // Another plain NOTYPE reference cannot refine this state.
+    if declaration.symbol_type == STT_NOTYPE && global.strong_ref().is_some() && global.tls & TLS_PLAIN_REFERENCE != 0 {
+        return;
+    }
+    if declaration.symbol_type == STT_TLS {
+        global.tls |= TLS_REFERENCE;
+        tls_touched.push(index.get());
+    } else {
+        global.tls |= TLS_PLAIN_REFERENCE;
+    }
+    undefined_types.observe(lld, index.index(), global, declaration);
+}
+
 /// Record the history a new winner displaces from `g`.
 fn record_displaced(history: &mut Vec<UnrebasedPositionalHistory>, g: &Global<'_>, global: ShardGlobalId) {
     match g.rank {
@@ -517,26 +543,17 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
                 }
 
                 if sym.is_undef() {
-                    // Visibility and variant conventions were merged above.
-                    // Another plain NOTYPE reference cannot refine this state.
-                    if sym.sym_type() == STT_NOTYPE && g.strong_ref().is_some() && g.tls & TLS_PLAIN_REFERENCE != 0 {
-                        continue;
-                    }
-                    if sym.sym_type() == STT_TLS {
-                        g.tls |= TLS_REFERENCE;
-                        tls_touched.push(gidx.get());
-                    } else {
-                        g.tls |= TLS_PLAIN_REFERENCE;
-                    }
-                    undefined_types.observe(
+                    observe_reference(
                         lld_duplicates,
-                        gidx.index(),
+                        &mut undefined_types,
+                        gidx,
                         g,
                         Declaration {
                             file: FileId::from_usize_unchecked(file_idx),
                             symbol_type: sym.sym_type(),
                             weak: sym.binding() == STB_WEAK,
                         },
+                        &mut tls_touched,
                     );
                     continue;
                 }
@@ -607,38 +624,16 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
                     continue;
                 }
 
-                let weak = sym.binding() == STB_WEAK;
-                let unique = lld_duplicates && sym.binding() == bald_elf_types::STB_GNU_UNIQUE;
-                if g.rank == RANK_UNDEF {
-                    record_displaced(&mut positional_history, g, gidx);
-                    g.def = Definition::Section(InputSymbolId::from_usize_unchecked(file_idx, sym_idx));
-                    g.unique = if unique { UniqueState::SELECTED } else { UniqueState::NONE };
-                    g.rank = if weak || unique { RANK_WEAK } else { RANK_STRONG };
-                    continue;
-                }
-                // An ordinary UNIQUE loses to the selected WEAK in arrival order.
-                // Only extracted archive members can reverse that weak ordering.
-                if unique
-                    && g.rank == RANK_WEAK
-                    && g.unique != UniqueState::SELECTED
-                    && obj.origin.extraction_order() == 0
-                    && !matches!(g.def, Definition::Section(previous) if obj.origin.loaded_before(files[previous.file.index()].origin))
-                {
-                    if g.unique == UniqueState::NONE {
-                        g.unique = UniqueState::lost(file_idx);
-                    }
-                    continue;
-                }
-                let rank = if weak || unique { RANK_WEAK } else { RANK_STRONG };
-                let previous_unique = (unique || (lld_duplicates && rank == RANK_STRONG))
-                    && matches!(g.rank, RANK_WEAK | RANK_COMMON)
-                    && (g.unique == UniqueState::SELECTED || (g.unique.is_lost() && !(unique && g.rank == RANK_WEAK)));
-                let unique_collision = (unique && g.rank == RANK_STRONG) || previous_unique;
-                if (rank == RANK_STRONG && g.rank == RANK_STRONG || unique_collision)
-                    && !(allow_multiple_def && unique_collision && (rank > g.rank || (unique && g.rank == RANK_COMMON)))
-                {
-                    if allow_multiple_def
-                        || (lld_duplicates && real_bindings.get(g.name()) == Some(&false))
+                if let Some(definition::Collision { previous_unique }) = definition::select(
+                    g,
+                    InputSymbolId::from_usize_unchecked(file_idx, sym_idx),
+                    sym.binding(),
+                    &policy,
+                    obj.origin.extraction_order() != 0,
+                    |previous| obj.origin.loaded_before(files[previous.file.index()].origin),
+                    |old| record_displaced(&mut positional_history, old, gidx),
+                ) {
+                    if (lld_duplicates && real_bindings.get(g.name()) == Some(&false))
                         || (!lld_duplicates
                             && (just_section(obj, sym_idx)
                                 || matches!(g.def, Definition::Section(previous) if just_section(files[previous.file.index()], previous.sym.index()))))
@@ -677,36 +672,6 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
                             report,
                         ));
                     }
-                    continue;
-                }
-                let earlier_weak = rank == RANK_WEAK
-                    && g.rank == RANK_WEAK
-                    && matches!(g.def, Definition::Section(previous) if {
-                        let previous = files[previous.file.index()];
-                        obj.origin.loaded_before(previous.origin)
-                    });
-                if unique && g.rank == RANK_WEAK && !earlier_weak && g.unique == UniqueState::NONE {
-                    g.unique = UniqueState::lost(file_idx);
-                }
-                // UNIQUE ties WEAK in arrival order but outranks COMMON.
-                // A scalar rank cannot express both relations.
-                if rank > g.rank || earlier_weak || (unique && g.rank == RANK_COMMON) {
-                    let lost_unique = if g.unique == UniqueState::SELECTED {
-                        // Only a section definition is ever selected as unique.
-                        UniqueState::lost(g.def.section().unwrap().file.index())
-                    } else {
-                        g.unique
-                    };
-                    record_displaced(&mut positional_history, g, gidx);
-                    g.def = Definition::Section(InputSymbolId::from_usize_unchecked(file_idx, sym_idx));
-                    g.rank = rank;
-                    g.unique = if unique {
-                        UniqueState::SELECTED
-                    } else if rank == RANK_WEAK {
-                        lost_unique
-                    } else {
-                        UniqueState::NONE
-                    };
                 }
             }
         }

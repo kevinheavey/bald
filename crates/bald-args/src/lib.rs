@@ -477,12 +477,7 @@ fn finalize_state(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> Resu
         state.script.script_targets.clear();
         state.script.script_targets.push(format.clone());
     }
-    if state.common.relocatable {
-        // A partial link cannot consume a shared library, even after -Bdynamic.
-        for input in &mut state.input.inputs {
-            input.link_static = true;
-        }
-    }
+    bald_args_common::finish_library_search(&mut state.input.inputs, state.common.relocatable);
     // A replacing script controls .eh_frame_hdr placement, as in GNU ld.
     if !state.elf_layout.eh_frame_hdr_explicit
         && (state.optimization.oformat.is_some()
@@ -773,8 +768,9 @@ fn finish_parse<'arg>(
     let allow_multiple_def = elf_link.z.multiple_definitions.allowed();
     let lld = common.lld;
     let aux_hash = common.aux_hash;
-    let output_kind = OutputKind::resolve(common.shared, elf_layout.pie, common.relocatable)
-        .ok_or_else(|| anyhow::anyhow!("-r cannot be combined with -shared or -pie"))?;
+    let elf_lld = common.lld && !macho.ld64_syntax && macho.output_option.is_none();
+    let output_kind = OutputKind::resolve_for_driver(common.shared, elf_layout.pie, common.relocatable, elf_lld)
+        .map_err(anyhow::Error::msg)?;
     let common =
         build_common_args(inputs, lib_dirs, common, aux_files, time_trace, no_section_headers, allow_multiple_def);
     let (gcc_plugin, llvm_options) = (elf_link.plugin.is_some(), &common.llvm_options);

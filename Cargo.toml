@@ -1296,6 +1296,9 @@ codegen-units = 16
 # Development-only differential oracles; see third-party/wasmparser/BALD-PATCH.md.
 wasmparser = { path = "third-party/wasmparser" }
 
+[workspace.lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }
+
 [workspace.lints.clippy]
 # Only the public link crates may re-export; scripts/check-pub-use.py enforces it.
 pub_use = "deny"

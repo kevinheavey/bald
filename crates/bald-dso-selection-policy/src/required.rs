@@ -130,3 +130,6 @@ pub fn check(
     );
     if accepted { Ok(()) } else { Err(errors) }
 }
+
+#[cfg(kani)]
+mod proof;
