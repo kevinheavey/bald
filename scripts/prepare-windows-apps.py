@@ -17,7 +17,7 @@ import urllib.request
 import zipfile
 
 import windows_app_common as common
-from script_support import save_json
+from script_support import load_script, save_json
 
 PINS = {
     'godot': ('https://github.com/godotengine/godot.git', '4.4.1-stable',
@@ -133,6 +133,34 @@ def finalize(root: Path, name: str, source: Path, config: dict, llvm: Path, fixt
     print('CAPTURE', path, len(report['inputs']), 'preserved inputs', flush=True)
 
 
+def recipe_for(name: str, config: dict, llvm: Path) -> dict:
+    """Everything a capture's build depends on; equal recipes give equal captures."""
+    return {'source': config, 'godot_flags': GODOT_FLAGS if name == 'godot' else None,
+            'rustflags': RUST_FLAGS if name == 'ripgrep' else None,
+            'sqlite_flags': SQLITE_FLAGS if name == 'sqlite' else None,
+            'scons': '4.10.1' if name == 'godot' else None,
+            'rustc': subprocess.check_output(['rustc', '-Vv'], text=True) if name == 'ripgrep' else None,
+            'compiler': common.record(llvm / 'bin/clang-cl.exe'),
+            'reference_linker': common.record(llvm / 'bin/lld-link.exe')}
+
+
+def fetch_published(root: Path, name: str, recipe: dict) -> bool:
+    """Fetch the published capture of exactly this recipe (scripts/artifacts.py) instead of
+    building it. False when none is published or a capture already exists here."""
+    if (root / f'{name}-capture/capture.json').exists():
+        return False
+    artifacts = load_script('artifacts.py', 'artifacts')
+    result = subprocess.run(['uv', 'run', '--managed-python', '--script', str(Path(__file__).with_name('artifacts.py')),
+                             'fetch', name, '--root', str(root), '--recipe', artifacts.recipe_key(recipe, str(root))])
+    if result.returncode == artifacts.UNAVAILABLE:
+        return False
+    if result.returncode:
+        raise RuntimeError(f'Fetching the published {name} capture failed; rerun with --no-fetch to build it')
+    common.verify_inputs(json.loads((root / f'{name}-capture/capture.json').read_text()))
+    print('FETCHED', name, flush=True)
+    return True
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', type=Path, default=Path(r'D:\bald-workloads'))
@@ -140,6 +168,7 @@ def main():
     parser.add_argument('--only', nargs='+', choices=['godot', 'ripgrep', 'sqlite'], default=['godot', 'ripgrep', 'sqlite'])
     parser.add_argument('--jobs', type=int, default=24)
     parser.add_argument('--finalize-only', action='store_true', help='Finalize already successful captured builds')
+    parser.add_argument('--no-fetch', action='store_true', help='Build even when the same capture is published')
     args = parser.parse_args()
     if os.name != 'nt':
         parser.error('Prepare on native Windows after loading windows-env.ps1')
@@ -154,10 +183,16 @@ def main():
     for name in args.only:
         capture_path = root / f'{name}-capture/capture.json'
         if name in PINS:
-            source = checkout(root, name)
             url, tag, revision = PINS[name]
-            config = {'url': url, 'tag': tag, 'revision': revision, 'directory': str(source)}
+            config = {'url': url, 'tag': tag, 'revision': revision, 'directory': str(root / name)}
+            if not args.no_fetch and fetch_published(root, name, recipe_for(name, config, args.llvm)):
+                continue
+            source = checkout(root, name)
         else:
+            config = {'url': SQLITE_URL, 'archive_sha256': SQLITE_SHA256, 'version': '3.50.4',
+                      'directory': str(root / 'sqlite-amalgamation-3500400')}
+            if not args.no_fetch and fetch_published(root, name, recipe_for(name, config, args.llvm)):
+                continue
             archive = root / 'sqlite-amalgamation-3500400.zip'
             if not archive.exists():
                 urllib.request.urlretrieve(SQLITE_URL, archive)
@@ -175,13 +210,7 @@ def main():
                     if not member.is_dir() and (root / member.filename).read_bytes() != zip_file.read(member):
                         raise ValueError(f'SQLite source differs from pinned archive: {member.filename}')
             config = {'url': SQLITE_URL, 'archive_sha256': SQLITE_SHA256, 'version': '3.50.4', 'directory': str(source)}
-        recipe = {'source': config, 'godot_flags': GODOT_FLAGS if name == 'godot' else None,
-                  'rustflags': RUST_FLAGS if name == 'ripgrep' else None,
-                  'sqlite_flags': SQLITE_FLAGS if name == 'sqlite' else None,
-                  'scons': '4.10.1' if name == 'godot' else None,
-                  'rustc': subprocess.check_output(['rustc', '-Vv'], text=True) if name == 'ripgrep' else None,
-                  'compiler': common.record(args.llvm / 'bin/clang-cl.exe'),
-                  'reference_linker': common.record(args.llvm / 'bin/lld-link.exe')}
+        recipe = recipe_for(name, config, args.llvm)
         successful = capture_path.is_file() and json.loads(capture_path.read_text()).get('reference_exit_code') == 0
         if successful:
             previous = json.loads(capture_path.read_text())

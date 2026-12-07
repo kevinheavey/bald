@@ -67,8 +67,15 @@ fn lld_lto_link_ranks_native_members_at_extraction() {
     );
     t.cc("ir", UNRELATED_IR, &["-flto"]);
     t.ar("lib.a", &["ma.o", "mb.o"]);
+    // Without LTO, constructors of different archive members may follow
+    // Bald's member load order (clanker-docs/output-order-policy.md).
     let (reference, bald) = t.both_ok(&["main.o", "lib.a"]);
-    assert_eq!(bald, reference, "without LTO bald already matches LLD");
+    let sorted = |text: &str| {
+        let mut lines: Vec<&str> = text.lines().collect();
+        lines[1..].sort_unstable();
+        lines.join("\n")
+    };
+    assert_eq!(sorted(&bald), sorted(&reference), "without LTO bald runs the same constructors, main.o's first");
     let (reference, bald) = t.both_ok(&["main.o", "ir.o", "lib.a"]);
     assert_eq!(reference, "ctor main\nctor mb\nctor ma\n", "LLD 23 loads mb.o when main.o's x extracts it");
     assert_eq!(bald, reference, "an LTO input must not reorder the native archive members' constructors");

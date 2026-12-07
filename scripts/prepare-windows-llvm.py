@@ -27,6 +27,7 @@ def main():
     parser.add_argument('--llvm', type=Path, default=Path(r'C:\bald-tools\llvm-22.1.8'))
     parser.add_argument('--only', nargs='+', choices=list(SOURCE_FILES), default=list(SOURCE_FILES))
     parser.add_argument('--jobs', type=int, default=24)
+    parser.add_argument('--no-fetch', action='store_true', help='Build even when the same capture is published')
     args = parser.parse_args()
     if os.name != 'nt':
         parser.error('Prepare on native Windows after loading windows-env.ps1')
@@ -34,16 +35,7 @@ def main():
     root = args.root.resolve()
     python = prepare.cmake_python(root, 'llvm')
     source = root / 'llvm-project'
-    if not source.exists():
-        prepare.run(['git', 'clone', '--depth', '1', '--branch', TAG, URL, str(source)], root, root / 'llvm-fetch.log')
-    if subprocess.check_output(['git', '-C', str(source), 'rev-parse', 'HEAD'], text=True).strip() != REVISION:
-        raise ValueError('LLVM source revision differs; use a separate corpus root')
-    if subprocess.check_output(['git', '-C', str(source), 'status', '--porcelain'], text=True).strip():
-        raise ValueError('LLVM source checkout is dirty')
-    prepare.shim(root)
     build = root / 'llvm-build'
-    env = prepare.capture_environment(root, 'clang', args.llvm, python)
-    env['PATH'] = str(python.parent) + os.pathsep + env['PATH']
     cmake = python.parent / 'cmake.exe'
     configure = [str(cmake), '-G', 'Ninja', '-S', str(source / 'llvm'), '-B', str(build),
                  '-DCMAKE_BUILD_TYPE=RelWithDebInfo', '-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded',
@@ -61,6 +53,26 @@ def main():
               'compiler': common.record(args.llvm / 'bin/clang-cl.exe'),
               'reference_linker': common.record(args.llvm / 'bin/lld-link.exe'),
               'cmake': '3.31.6', 'ninja': '1.11.1.4'}
+    # A published capture of this exact recipe needs neither the checkout nor the build.
+    if not args.no_fetch:
+        for name in args.only:
+            prepare.fetch_published(root, name, recipe)
+    captures = [root / f'{name}-capture/capture.json' for name in args.only]
+    if all(path.exists() for path in captures):
+        manifests = [json.loads(path.read_text()) for path in captures]
+        if all(manifest.get('preparation') == recipe and manifest.get('prepared') for manifest in manifests):
+            for manifest in manifests:
+                common.verify_inputs(manifest)
+            return
+    if not source.exists():
+        prepare.run(['git', 'clone', '--depth', '1', '--branch', TAG, URL, str(source)], root, root / 'llvm-fetch.log')
+    if subprocess.check_output(['git', '-C', str(source), 'rev-parse', 'HEAD'], text=True).strip() != REVISION:
+        raise ValueError('LLVM source revision differs; use a separate corpus root')
+    if subprocess.check_output(['git', '-C', str(source), 'status', '--porcelain'], text=True).strip():
+        raise ValueError('LLVM source checkout is dirty')
+    prepare.shim(root)
+    env = prepare.capture_environment(root, 'clang', args.llvm, python)
+    env['PATH'] = str(python.parent) + os.pathsep + env['PATH']
     for name in args.only:
         manifest_path = root / f'{name}-capture/capture.json'
         if manifest_path.exists():

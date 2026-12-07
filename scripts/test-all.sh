@@ -32,9 +32,16 @@ fi
 
 MODE=${1:-}
 [ "$#" -eq 0 ] || shift
+release_suite=all
 case "$MODE" in
-    ""|--full|--release-checks|--workspace-tests|--deep-tests) ;;
-    *) echo "usage: $0 [--full|--release-checks|--workspace-tests [cargo test options]|--deep-tests]" >&2; exit 2 ;;
+    --release-checks)
+        release_suite=${1-all}
+        if [[ $# -gt 1 || ! $release_suite =~ ^(all|harnesses|binaries)$ ]]; then
+            echo "usage: $0 --release-checks [all|harnesses|binaries]" >&2
+            exit 2
+        fi ;;
+    ""|--full|--workspace-tests|--deep-tests) ;;
+    *) echo "usage: $0 [--full|--release-checks [all|harnesses|binaries]|--workspace-tests [cargo test options]|--deep-tests]" >&2; exit 2 ;;
 esac
 # Per-fuzzer budget in the --full sweep. Short by default so the gate stays
 # runnable; raise it for a real soak (FUZZ_SECS=300 scripts/test-all.sh --full).
@@ -126,6 +133,7 @@ if [ "$MODE" = "--deep-tests" ]; then
     export BALD_REQUIRE_NATIVE_LTO=1
 else
 
+if [ "$release_suite" != binaries ]; then
 if [ "$(uname -s)" = Linux ]; then
     start_release_section "test process reaping"
     uv run --managed-python --script scripts/test-test-subreaper.py || exit 1
@@ -203,6 +211,7 @@ uv run --managed-python --script scripts/test-bench-wasm-partial-size.py || exit
 uv run --managed-python --script scripts/test-wasm-partial-driver.py || exit 1
 uv run --managed-python --script scripts/test-pgo-source-key.py || exit 1
 uv run --managed-python --script scripts/test-pgo-storage.py || exit 1
+uv run --managed-python --script scripts/test-artifacts.py || exit 1
 uv run --managed-python --script scripts/test-pgo-retain-unchanged.py || exit 1
 uv run --managed-python --script scripts/test-route-capture-compiler.py || exit 1
 uv run --managed-python --script scripts/test-route-replay-compiler.py || exit 1
@@ -213,6 +222,9 @@ start_release_section "native fuzz harness check"
 cargo check --manifest-path fuzz/Cargo.toml --all-targets --locked || exit 1
 cargo test --manifest-path fuzz/Cargo.toml --test codec_contracts --locked || exit 1
 echo
+
+fi
+[ "$release_suite" != harnesses ] || exit 0
 
 start_release_section "production release build"
 # Build the shipping ThinLTO configuration once. Tests use the ci-test profile

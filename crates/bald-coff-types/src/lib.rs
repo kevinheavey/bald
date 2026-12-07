@@ -1,4 +1,5 @@
 pub mod sections;
+pub mod symbol_encoding;
 use anyhow::Result;
 use bald_binary_read::{FixedRecord, FixedRecordTable};
 use bytemuck::{Pod, Zeroable};

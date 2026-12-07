@@ -14,6 +14,15 @@ pub fn add(
     names: &rustc_hash::FxHashMap<&str, u32>,
     streams: &mut Vec<Vec<u8>>,
 ) -> Result<Vec<(String, u32)>> {
+    add_keyed(sources, names, streams)
+}
+
+/// [`add`] with names keyed by any string type.
+pub fn add_keyed<K: std::borrow::Borrow<str> + Eq + std::hash::Hash>(
+    sources: &[(String, Vec<u8>)],
+    names: &rustc_hash::FxHashMap<K, u32>,
+    streams: &mut Vec<Vec<u8>>,
+) -> Result<Vec<(String, u32)>> {
     let mut named = vec![("/LinkInfo".to_owned(), 5), ("/names".to_owned(), 6)];
     if sources.is_empty() {
         return Ok(named);

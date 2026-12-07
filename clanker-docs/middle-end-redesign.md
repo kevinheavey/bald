@@ -672,18 +672,165 @@ domain:
 | Archive table build (`build_lazy_table_query_for_driver`) | +1.6 ms | +0.8 ms |
 | Member row resolution (`resolve_eagerly`) | +0.6 ms (CI crosses 0) | +0.5 ms |
 
-A repeat runs on warm caches, so its cost is each stage's work, about
-1 ms; the rest of the stage's 3-4 ms window is the first, cold read of
-symbols, names and metadata. A single table must still read every
-symbol once, as Wild does in its load phase, so it removes the repeat
-passes but not that read: about 3 ms on rustc-driver at best, for a
-rewrite of the GNU/LLD resolution rules. With the earlier key-sharing
-step measured slower, the single table is a no-go on this evidence.
+A repeat runs straight after the first, on warm caches, so it prices each
+stage's own work and not the cold re-reads a single pass would also save:
+it is a lower bound, not a ceiling. The stages' own wall times, timed in
+the link (medians):
+
+| Link | Archive table | Member rows | Shard walk | Sum | Share |
+|---|---:|---:|---:|---:|---:|
+| synthetic archive-scan | 1.0 | 0.7 | 1.4 | 3.2 ms | ~11% |
+| synthetic sections | 0.7 | 1.0 | 1.2 | 2.9 ms | ~18% |
+| rustc-driver | 1.5 | 1.0 | 3.1 | 5.6 ms | ~6% |
+| Zed debug | 32 | 14 | 34 | 80 ms | ~10% |
+
+A single table still reads every symbol once and applies the resolution
+rules per occurrence; about half of these windows is a realistic saving
+(~40 ms on Zed). It stays a candidate, measured against Zed and the
+synthetic links, but must remove per-occurrence record work (the key-
+sharing step above did not).
 
 The front-end gap to Wild on rustc-driver (46 vs 28 ms) is instead spread
 over cold-memory reads in many passes: member parse (~9.5 ms against
 Wild's ~5 ms section resolution), the member scan, start-up and the
 hand-offs between phases.
+
+### Definition rows from the build (dropped, 2026-12-06)
+
+Member row resolution probes the archive table for every row, including
+the definitions the build has just inserted. The build recorded each
+definition row's slot (a zeroed u32 per row, written by the row's shard)
+and the final ordinal of every slot; the resolver then read those for
+definition rows and probed only references. Against a control from the
+same base: synthetic archive-scan +1.5 ms (+5%), sections +0.5 ms, Zed and
+rustc-driver within noise. Recording rows costs more than the probes it
+saves. Patch: /root/scratch/recorded-def-rows.patch.
+
+## Plan: keyed resolution (2026-12-06, landed)
+
+### Why
+
+Bald names every global three times before layout: the archive table
+(extraction) inserts every archive definition; member row resolution looks
+up every archive member's rows; resolution re-interns every loaded global
+occurrence into 16 hash shards, then copies the shards' records into one
+array and renumbers everything. Timed in the link (ms):
+
+| Stage | Zed | rustc-driver | synth archive-scan | synth sections |
+|---|---:|---:|---:|---:|
+| archive table | 32.5 | 1.5 | 1.0 | 0.7 |
+| member rows | 13.8 | 1.1 | 0.7 | 1.0 |
+| phase 1 (occurrence sort; overlapped) | 7.8 | 0.5 | 0.3 | 0.2 |
+| shard walk | 33.6 | 3.3 | 1.4 | 1.1 |
+| merge (copy 56 B records, rebase maps and ids) | 23.8 | 1.5 | 0.4 | 0.6 |
+| total | ~112 | ~8 | ~3.8 | ~3.6 |
+
+Wild gives every symbol one id at load, inserts only definitions into its
+name map once, resolves references by lookup and runs its precedence
+rules only for names with several definitions.
+
+### Target
+
+One deterministic **link name table**: keys are a pure function of the
+inputs (not of thread count). Every loaded global occurrence gets its key
+during extraction (definitions as they are inserted, references by the
+lookups extraction already makes), names no definition provides are
+inserted in a deterministic batch, and resolution then runs keyed:
+
+- no hash probes or name inserts in the resolution walk;
+- final GlobalIds keep today's numbering (hash shard, then first loaded
+  occurrence in file order within the shard), so outputs stay
+  byte-identical through every stage: per-shard loaded-name counts are
+  known before the walk, so `Global` records are written in their final
+  slots and `file_globals` gets final ids directly; the merge's copy and
+  rebasing disappear;
+- the table, with a key -> GlobalId array, is the by-name index that
+  replaces `Resolution.shards` (`lookup_idx`, `intern_extra`,
+  `intern_alias`, version-node reset).
+
+Estimate: Zed ~112 -> ~75 ms (merge ~-20, walk ~-10, member rows ~-5);
+the synthetic archive links ~-1 ms each. Individual stages may be neutral
+or slower alone; they are judged together.
+
+### Stages (branch rewrite/keyed-resolution)
+
+1. Deterministic table keys: the archive table's keys stop depending on
+   the thread count (fixed shard count for keys, per-shard order by input
+   position).
+2. Row keys survive extraction: definition rows keep the key the build
+   gave them, reference rows the key their lookup found; direct objects'
+   globals get keys from the seeding lookups. Keys live with the link.
+3. Missing names: every loaded occurrence whose name has no key gets one,
+   in a deterministic batch after extraction.
+4. Keyed walk: resolution reads keys instead of probing shard maps,
+   counts loaded names per shard first, writes `Global`s and `file_globals`
+   in their final places; `merge_mid` keeps only the small lists.
+5. By-name index: `Resolution` lookups go through the table; shard maps
+   are no longer built.
+
+### Survey: what a single table must serve (2026-12-06)
+
+Two code surveys mapped the name structures before the rewrite.
+
+Resolution side (before the rewrite):
+
+- `GlobalId` order was hash shard, then first occurrence in file order
+  within the shard, then late additions. GNU `.symtab` follows it, and so
+  do non-LLD `.dynsym` exports (`scan_exports` walks globals by index).
+  `undefined`, `defsym_aliases`, `script_symbols` and `absolute_assigned`
+  must stay sorted by id.
+- `Resolution.shards` was the only by-name index after resolution:
+  - `lookup_idx`: 83 calls in 39 files;
+  - `lookup` and its wrappers: about 60 calls;
+  - raw `lookup_gidx`: 34 calls in 9 files;
+  - `lookup_hashed` reuses parse-time `GsymMeta` (symbol insertion, DSO
+    types).
+- Names are added after resolution:
+  - `intern_extra`, about 21 sites: defsym, `-u`, PROVIDE, version nodes,
+    wrap;
+  - `intern_alias`, in symver: several names for one global;
+  - `layout-dyn-version-nodes` pops its appended globals and removes their
+    entries again.
+- Between `resolve_mid` and `resolve_finish`:
+  - `gc_early` needs per-(file, symbol) definitions and final-id-compatible
+    numbering;
+  - `script-rejected` and `eh_frame_hdr` look names up;
+  - `saw_common` gates the GC overlap.
+- `file_globals` has about 280 readers in 87 crates, mostly relocation and
+  output. Its writers are symver alias folding, LLD wrap redirection and
+  synthetic COMMON files.
+
+Extraction side:
+
+- The archive table holds only lazy members' definitions (plus `foo` /
+  `foo@V` aliases for `foo@@V`). Objects, DSOs and undefined names are
+  only probed against it.
+- Its keys were computation-local:
+  - they depended on the worker count, through the table's shard count;
+  - they depended on the definition filter;
+  - the table was rebuilt on every `select_live_inputs` run (expression
+    pass, gc-backrefs replay, LTO rescans) and dropped with it.
+- The only identity shared with resolution is `GsymMeta {h, c}`: `h`
+  routes, `c` confirms. A member's metadata rows are 1:1 with its ELF
+  globals. That fails for LTO summaries, and for LLD `@@` reference
+  rewrites, which force a rehash.
+
+How the landed design meets these constraints (see Result):
+
+| Constraint | How it is met |
+|---|---|
+| Keys depend on the worker count | The table now has a fixed 16 shards. |
+| The definition filter makes table membership vary by run | Links with a filtered table never number by key. |
+| Only the final selection's table is valid | Only it is published (`bald-resolve-name-keys`); provisional runs keep theirs private. |
+| Rows exist only for members | Object occurrences probe the table. Above 1/8 of occurrences that costs more than keys save, so those links use first-occurrence numbering. |
+| `--wrap` and alias spellings | Rows are not published under `--wrap`. Alias keys past the partition are treated as unkeyed. |
+| The by-name API | It stays as it was, behind `NameIndex`: keyed names via the table, all others plus late additions via shard maps. Version-node removal goes through `NameIndex::remove_mapped`. |
+| `gc_early` | Its numbering became the final `GlobalId`s directly. |
+
+The stage-5 goal of building no shard maps at all is not reachable while
+unkeyed names exist. Bulk by-name lookups (version checks on shared
+outputs) are also about 4x slower through the archive table than through
+a map.
 
 ### Out of scope for now
 
@@ -691,3 +838,153 @@ hand-offs between phases.
   on the 4-thread headline, ~0 at 32 threads.
 - Huge-page budget changes: neutral on longer runs.
 - Write phase: Bald is already faster than Wild.
+
+### Result (landed 2026-12-07)
+
+What shipped differs from the plan in where the time went:
+
+- **Restructured walk (all links).** Resolution numbers each shard's
+  names first, then applies the rules to `Global`s in their final places
+  and writes final `GlobalId`s per (file, symbol). `merge_mid` only joins
+  small lists: no record copy, no id rebase. A small link (at most 64K
+  globals) still copies its records once, into a fresh array: later
+  stages read them faster from there (rust-release layout -0.9 ms).
+- **Key numbering (some executables).** Extraction keeps its final table
+  and the member rows (`bald-resolve-name-keys`). Phase 1 gives every
+  occurrence its key and marks the keys that occur. A shard numbers its
+  table range by key (word bases plus popcount), so only the unkeyed
+  names need the ordered numbering walk. Lookups by name probe the table
+  (`NameIndex`), and the shard maps hold only the unkeyed names. Measured
+  against first-occurrence numbering on the same walk: archive-scan
+  -0.6 ms, Zed and the debug shape level, rustc-driver +1.6 ms (a
+  shared library: its export lookups go through the larger table, about
+  4x a map probe). So keys apply only to executables whose occurrences
+  nearly all carry a member row (at most 1/8 without). They never apply
+  to a table that filters definitions, whose membership depends on a
+  per-link random hash.
+- **`.symtab` in global order** under the LLD personality too (Zed
+  -6 ms: layout's record compaction no longer gathers by first mention).
+- **Determinism fixes found on the way:** the table's shard count is now
+  fixed (16), not a function of the worker count, and the table filter's
+  randomness rules out key numbering (see above).
+
+Measured against main ad8ea4f0ea (scorecard-dev, 10 rounds, default
+threads, `--equivalent`; paired `ab.py` where the scorecard was noisy).
+Link time saved, so higher is better: rust-release 5%, w8-gc 3%,
+w6-nogc 2%, rustc-driver 1.5%, w10-rust-dbg 1%, Zed 1.2-1.5%,
+bevy-dylib 1.1%, synthetic resolve-heavy 7%, version-classify 3.6%. No
+row is slower: the other rows are level within run-to-run noise (paired
+re-runs of the scorecard's apparent losses on archive-01,
+custom-sections and archive-25 showed no difference).
+
+Not done, and why: retiring the shard maps outright (unkeyed names still
+need them) and a deterministic definition filter (the route hash reads
+three words: too many collisions to filter with).
+
+## Plan: one-pass front end (2026-12-07; stage 1 landed, stage 2 dropped)
+
+### Evidence
+
+Bald's front end trails Wild's on every large link while its write phase
+leads: front end plus layout, Bald / Wild, Zed 566 / 354 ms, Bevy dylib
+827 / 581, rustc-driver 67 / 52, w8-gc 28 / 20. Targeted fixes to single
+passes measured as noise (see `wild-gap` notes): the cost is the number of
+passes over the same input metadata. Per member, Bald runs a summary scan
+(expand), an archive name table build, member row resolution, an
+extraction drain or order-free plan, a full parse (section headers, names,
+symbols, relocations, classification, hints) and a second interning of
+every loaded global into resolution shards. Each is memory-latency bound and
+re-reads what an earlier pass read.
+
+Wild (libwild, mapped 2026-12-07) parses every member as zero-copy views,
+walks each symbol table once, hashes each global *definition* name once into
+per-group, per-shard lists, builds one map per shard in group order, and runs
+member selection and undefined-symbol resolution as one work-stealing graph
+walk that hashes undefined names only in files that load.
+
+### Prototype (`crates/bald-frontend-proto`, branch proto/front-end)
+
+The Wild model for member selection alone: map inputs, split archives, parse
+ELF views, read symbols into a per-shard name map, select members by graph
+walk. A name no object defines loads its first defining member in
+command-line order.
+
+| Link | Prototype (open to member selection) | Members vs Bald `--why-extract` |
+|---|---:|---|
+| synthetic front-load | 8.3-9.3 ms | identical (2850) |
+| Zed debug | 95-103 ms (read symbols 40, walk 22) | identical but one (a libc member reached through shared-library inputs the prototype ignores) |
+
+Bald's corresponding work on Zed is expand (79 ms) plus archive table
+(30), member rows (13) and drain, and on front-load ~20 ms; Wild's open,
+read and resolve-symbols phases are ~130 ms on Zed, ~13 ms on front-load.
+
+### Stages
+
+Each stage is a fast path with a proof of equivalence, falling back to the
+current pipeline where it cannot decide (as order-free extraction does),
+and a verification mode that runs both and compares.
+
+1. Member selection from one symbol read. For LLD-personality ELF links
+   without LTO members, `--wrap`, `--whole-archive` mixes or script-defined
+   symbols, replace the member summary scan, archive name table, member
+   rows and drain with the symbol read, name map and walk. Shared libraries
+   and the order-sensitive cases (several providers of a name, definitions
+   that tie with a reference's read point) go through the same rules as the
+   order-free planner, or fall back. Loaded members still parse as today,
+   taking their global metadata (route and confirm hashes) from the symbol
+   read. Gate: identical member sets and outputs; front-load, Zed and the
+   scorecard faster.
+   Result (2026-12-07, `bald-resolve-extract-onepass`): member selection
+   from one map of archive definitions, built in one parallel pass over the
+   member summaries, and the planner's relaxation run only over members that
+   load. Eligible: lld driver, no script expressions, LTO, `--wrap`,
+   versioned archive names, COMDAT-upgradeable COMMONs, or shared-library
+   references to archive names; it falls back to the engine otherwise
+   (rustc-driver's libLLVM references some). It covers Zed, Bevy, Mold and
+   every synthetic shape. `BALD_INTERNAL_VERIFY_ONEPASS=1` runs both and
+   compares: no difference on the scorecard, the synthetic shapes or the
+   ELF suite. Members load in (time, input position) order on every
+   eligible link, as the order-free planner already did on large ones
+   (output-order-policy requirement 1); one test that pinned lld's
+   depth-first winner between two weak definitions now accepts either.
+   Paired wall time against main: front-scan -15%, front-load -11%,
+   archive-scan -10%, debug -8%, Zed -2.2%, Bevy -1.4%. Front-load and
+   front-scan now beat Wild. Member parses start when a member is first
+   proposed, overlapping the plan: noise on Zed and front-load, but w8-gc
+   -3% and w6-nogc -2.5%, where parsing outweighs the plan. Links that must
+   fall back check shared-library references while the summaries are read,
+   before building the map (rustc-driver had paid +3% for a discarded map).
+   Scorecard (10 rounds, `--equivalent`): every row level or faster (musl,
+   archive-01/25/100 +4 to +7%, w6/w8/w10-rust-dbg +2 to +3%, Zed +1.7%);
+   six rows differ from main only in member order, with identical loaded
+   members by `--why-extract`. On Zed the extract
+   stage is now ~43 ms of selection plus ~70 ms of member parsing, and
+   resolve ~100 ms (phase 1 ~11, numbering and rules ~50, GC setup ~12,
+   finish beside the GC drain ~23).
+2. Resolution from the name map: the map's entries are the link's names, so
+   resolution numbers globals by entry and applies precedence per name from
+   its definition list instead of walking every occurrence through shard
+   maps.
+   Result (2026-12-07, dropped; patch `mapped-resolution-stage2.patch` in
+   the scratch area): the map published with dense keys (bucket base plus
+   place), one file-parallel pass probing each loaded row's key and merging
+   per-name facts with atomic minimums and ors (first strong reference,
+   first undefined declaration and its type, strictest visibility, the
+   definition, the name), globals of order-free names built in key order,
+   and the shard walk run over the rest only (several definitions, COMMON,
+   UNIQUE, TLS, discarded or excluded copies, a reference and the
+   definition in one file, unkeyed names). On Zed 98% of the 4.48M rows
+   take the keyed path, yet resolve stays level (108-114 against 115 ms)
+   and uses as much CPU: the pass probes one 2.2M-name map and touches one
+   32-byte state per row at random (~32 ms with phase 1's neighbours), and
+   most loaded files have discarded COMDAT copies (8,916 of 14,540), which
+   must be found again after deduplication. The shard walk is cache-local
+   (each worker's shard map and global region stay in cache) and the keyed
+   pass is not; the 2026-12-06 aggregate-resolution attempt measured the
+   same. Bald already uses about a third less CPU than Wild on Zed (11.3
+   against 17.0 CPU-s); Wild's wall-time lead there comes from running on
+   ~24 hardware threads, and Bald's phases do not scale past ~16 (memory
+   bound), so passes that trade locality for fewer reads do not pay on this
+   host.
+3. Section resolution in one pass per loaded object (scan, classification,
+   hints and name lengths fused, each name read once).

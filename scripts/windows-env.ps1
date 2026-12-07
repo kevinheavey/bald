@@ -69,8 +69,12 @@ $msys2Root = [Environment]::GetEnvironmentVariable('BALD_MSYS2', 'User')
 
 # VsDevCmd preserves its inherited PATH but prepends the MSVC/SDK tools. Add
 # our portable tools afterwards so this pinned clang wins over any optional
-# Visual Studio LLVM component.
-Import-VsDevEnvironment
+# Visual Studio LLVM component. A shell that already has the x64 environment
+# keeps it: each VsDevCmd run prepends its tools again, and a few repeats
+# exceed cmd's command-line limit ("The input line is too long").
+if ($env:VSCMD_ARG_TGT_ARCH -ne 'x64' -or $env:VSCMD_ARG_HOST_ARCH -ne 'x64') {
+    Import-VsDevEnvironment
+}
 foreach ($path in @(
     (Join-Path $env:USERPROFILE '.cargo\bin'),
     $radRoot,
@@ -84,13 +88,24 @@ foreach ($path in @(
     }
 }
 
-# MinGW GCC and GNU binutils serve the tests that name them. Append them so
-# they never shadow the pinned LLVM or MSVC tools above.
+# MinGW GCC and GNU binutils serve the tests that name them. Place them after
+# the pinned LLVM and MSVC tools so they never shadow those, but ahead of any
+# directory holding same-named runtime DLLs: Git Bash puts Git's UCRT
+# libintl/zlib/libzstd first, and MSYS2's msvcrt binutils crash on them.
 if ($msys2Root) {
     $mingwBin = Join-Path $msys2Root 'mingw64\bin'
-    if ((Test-Path -LiteralPath $mingwBin -PathType Container) -and
-        -not (@($env:PATH -split ';') -contains $mingwBin)) {
-        $env:PATH = "$env:PATH;$mingwBin"
+    if (Test-Path -LiteralPath $mingwBin -PathType Container) {
+        $runtimeDlls = @('libintl-8.dll', 'libiconv-2.dll', 'zlib1.dll', 'libzstd.dll', 'libwinpthread-1.dll', 'libgcc_s_seh-1.dll', 'libstdc++-6.dll')
+        $entries = @($env:PATH -split ';' | Where-Object { $_ -and $_.TrimEnd('\') -ne $mingwBin })
+        $at = $entries.Count
+        for ($i = 0; $i -lt $entries.Count; $i++) {
+            $entry = $entries[$i]
+            if ($runtimeDlls | Where-Object { Test-Path -LiteralPath (Join-Path $entry $_) -PathType Leaf }) {
+                $at = $i
+                break
+            }
+        }
+        $env:PATH = (@($entries | Select-Object -First $at) + $mingwBin + @($entries | Select-Object -Skip $at)) -join ';'
     }
 }
 

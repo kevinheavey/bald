@@ -151,6 +151,17 @@ vars! {
     LlvmPlugin = "BALD_LLVM_PLUGIN",
     /// The store number and byte prefix used by the mapped-crash-test build.
     InternalTestMappedCommit = "BALD_INTERNAL_TEST_MAPPED_COMMIT",
+    /// Select archive members the old way (`1`), not by the one-pass
+    /// symbol map; for comparisons.
+    InternalNoOnepass = "BALD_INTERNAL_NO_ONEPASS",
+    /// Select archive members both ways and panic if the member sets differ.
+    InternalVerifyOnepass = "BALD_INTERNAL_VERIFY_ONEPASS",
+    /// Cargo's inherited GNU jobserver description.
+    CargoMakeFlags = "CARGO_MAKEFLAGS",
+    /// GNU Make flags, including jobserver authentication.
+    MakeFlags = "MAKEFLAGS",
+    /// Legacy Make flags.
+    MFlags = "MFLAGS",
 }
 
 impl Var {
@@ -161,6 +172,18 @@ impl Var {
 
 pub fn get(var: Var) -> Option<OsString> {
     std::env::var_os(var.name())
+}
+
+/// GNU Make uses the last jobserver option before command-line variable assignments.
+pub fn jobserver_auth() -> Option<String> {
+    let flags = [Var::CargoMakeFlags, Var::MakeFlags, Var::MFlags].into_iter().find_map(get)?;
+    flags
+        .to_str()?
+        .split_ascii_whitespace()
+        .take_while(|arg| *arg != "--")
+        .filter_map(|arg| arg.strip_prefix("--jobserver-auth=").or_else(|| arg.strip_prefix("--jobserver-fds=")))
+        .last()
+        .map(str::to_owned)
 }
 
 /// The value as Unicode; a non-Unicode value reads as unset. For the
@@ -565,6 +588,12 @@ pub fn ordered_drain() -> bool {
 }
 pub fn verify_unordered() -> bool {
     checked(switch(Var::InternalVerifyUnordered).map(Option::unwrap_or_default))
+}
+pub fn no_onepass() -> bool {
+    checked(switch(Var::InternalNoOnepass).map(Option::unwrap_or_default))
+}
+pub fn verify_onepass() -> bool {
+    checked(switch(Var::InternalVerifyOnepass).map(Option::unwrap_or_default))
 }
 
 /// The section whose ICF equivalence hash is explained on stderr.

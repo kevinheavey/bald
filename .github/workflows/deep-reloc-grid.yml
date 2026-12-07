@@ -31,7 +31,32 @@ env:
   BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL: "0"
 
 jobs:
+  build-linker:
+    if: inputs.shard == 'all'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install LLVM build prerequisites
+        run: |
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install --no-install-recommends -y clang llvm llvm-dev
+      - name: Build the debug linker
+        run: cargo build --locked -p bald
+      - name: Archive the debug linker
+        run: tar -I 'zstd -T0 -3' -cf "$RUNNER_TEMP/reloc-grid-bald.tar.zst" -C target/debug bald
+      - uses: actions/upload-artifact@v7
+        with:
+          name: reloc-grid-bald
+          path: ${{ runner.temp }}/reloc-grid-bald.tar.zst
+          if-no-files-found: error
+          overwrite: true
+          compression-level: 0
+          retention-days: 30
+
   reloc-grid:
+    needs: build-linker
+    if: ${{ !cancelled() && (needs.build-linker.result == 'success' || (inputs.shard != 'all' && needs.build-linker.result == 'skipped')) }}
     name: Relocation grid (${{ matrix.shard }})
     strategy:
       fail-fast: false
@@ -64,8 +89,12 @@ jobs:
       - name: Install grid toolchains
         env:
           GRID_SHARD: ${{ matrix.shard }}
+          BUILD_LOCALLY: ${{ inputs.shard != 'all' }}
         run: |
-          packages=(clang llvm llvm-dev)
+          packages=(clang llvm)
+          if [[ "$BUILD_LOCALLY" == true ]]; then
+            packages+=(llvm-dev)
+          fi
           if [[ "$GRID_SHARD" == x86 ]]; then
             sudo dpkg --add-architecture i386
             packages+=(libc6-dev:i386)
@@ -79,7 +108,18 @@ jobs:
           sudo apt-get -o Acquire::Retries=3 update
           sudo apt-get -o Acquire::Retries=3 install --no-install-recommends -y "${packages[@]}"
       - name: Build the debug linker
+        if: inputs.shard != 'all'
         run: cargo build --locked -p bald
+      - uses: actions/download-artifact@v8
+        if: inputs.shard == 'all'
+        with:
+          name: reloc-grid-bald
+          path: ${{ runner.temp }}
+      - name: Extract the debug linker
+        if: inputs.shard == 'all'
+        run: |
+          mkdir -p target/debug
+          tar -xf "$RUNNER_TEMP/reloc-grid-bald.tar.zst" -C target/debug
       - name: Fetch GNU binutils 2.44 and cross sysroots
         env:
           RELOC_GRID_WORK: ${{ runner.temp }}/reloc-grid

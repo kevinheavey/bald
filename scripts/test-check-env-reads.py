@@ -33,6 +33,7 @@ class EnvReadTests(unittest.TestCase):
             'use std::env;\nfn f() { env::var("X").ok(); }',
             "fn f() { unsafe { std::env::remove_var(NAME) } }",
             "fn f() { unsafe { libc::getenv(name) }; }",
+            "fn f() { unsafe { GetEnvironmentVariableW(name, buf, size) }; }",
             "fn f() { bald_env::get(bald_env::Var::InternalReplaceSpacing); }",
             "fn f() { bald_env::get_string(Var::Personality); }",
             "fn f() { bald_env::get(bald_env::Var::LlvmPlugin); }",
@@ -53,6 +54,8 @@ class EnvReadTests(unittest.TestCase):
                 '#[cfg(all(test, unix))]\nfn g() { std::env::var_os("X"); }\n'
                 "#[cfg(test)]\nmod outside;\n"
             ),
+            "crates/a/src/standalone.rs": "#[cfg(test)]\nmod reads;\n",
+            "crates/a/src/standalone/reads.rs": 'fn f() { std::env::var_os("X"); }',
             "crates/a/src/outside.rs": 'fn f() { std::env::var_os("X"); }',
             "crates/a/src/outside/deeper.rs": 'fn f() { std::env::var_os("X"); }',
             "crates/a/tests/t.rs": 'fn f() { std::env::var_os("X"); }',

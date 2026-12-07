@@ -1,0 +1,22 @@
+[package]
+name = "bald-jobserver"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-cache-placement.workspace = true
+bald-execution.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+bald-env.workspace = true
+bald-pool-topology.workspace = true
+libc.workspace = true
+rayon.workspace = true
+
+[lints]
+workspace = true

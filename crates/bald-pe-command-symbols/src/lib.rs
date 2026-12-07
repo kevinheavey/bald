@@ -4,6 +4,7 @@
 
 use anyhow::{Result, ensure};
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_coff_types::symbol_encoding::{append_strings, write_name};
 use rustc_hash::FxHashMap;
 
 pub mod absolute;
@@ -200,21 +201,13 @@ pub fn absolute_object(machine: u16, symbols: &[(String, u64)]) -> Result<Vec<u8
             "--defsym {name}: a PE absolute symbol is a nonempty name with a 32-bit value"
         );
         let mut record = [0u8; 18];
-        if name.len() <= 8 {
-            record[..name.len()].copy_from_slice(name.as_bytes());
-        } else {
-            Le::put_at(&mut record, 4, u32::try_from(strings.len())?);
-            strings.extend_from_slice(name.as_bytes());
-            strings.push(0);
-        }
+        write_name(&mut record, &mut strings, name.as_bytes())?;
         Le::put_at(&mut record, 8, *value as u32);
         Le::put_at(&mut record, 12, -1i16);
         record[16] = IMAGE_SYM_CLASS_EXTERNAL;
         out.extend_from_slice(&record);
     }
-    let size = u32::try_from(strings.len())?;
-    Le::put_at::<u32>(&mut strings, 0, size);
-    out.extend_from_slice(&strings);
+    append_strings(&mut out, strings)?;
     Ok(out)
 }
 

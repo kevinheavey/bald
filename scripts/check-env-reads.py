@@ -40,6 +40,7 @@ ACCESS = re.compile(
     r"|\b(?:getenv|GetEnvironmentVariable[AW]?|environ)\b"
 )
 TEST_ATTRIBUTE = re.compile(r"#\[cfg\((?:all\()?test\b[^\]]*\]")
+BRACE = re.compile(r"[{}]")
 MODULE = re.compile(r"\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*;")
 CODE = re.compile(
     r'(?P<comment>//[^\n]*|/\*[\s\S]*?\*/)'
@@ -63,13 +64,13 @@ def test_regions(code: str) -> tuple[list[tuple[int, int]], list[str]]:
         brace, semicolon = code.find("{", attribute.end()), code.find(";", attribute.end())
         if brace < 0 or 0 <= semicolon < brace:
             continue
-        depth, position = 0, brace
-        while position < len(code):
-            depth += {"{": 1, "}": -1}.get(code[position], 0)
-            position += 1
+        depth, end = 0, len(code)
+        for token in BRACE.finditer(code, brace):
+            depth += 1 if token[0] == "{" else -1
             if depth == 0:
+                end = token.end()
                 break
-        regions.append((attribute.start(), position))
+        regions.append((attribute.start(), end))
     return regions, modules
 
 
@@ -78,7 +79,11 @@ def exempt(crate: str) -> bool:
 
 
 def accesses(source: Path) -> tuple[list[int], list[Path]]:
-    code = blank(source.read_text("utf-8"))
+    text = source.read_text("utf-8")
+    # Test-module declarations can exempt other files even when this file has no reads.
+    if "env" not in text and "Environment" not in text and "#[cfg(" not in text:
+        return [], []
+    code = blank(text)
     regions, modules = test_regions(code)
     lines = [
         code.count("\n", 0, match.start()) + 1

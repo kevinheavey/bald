@@ -6,7 +6,7 @@ use bald_pdb_model::{
 };
 use bald_pdb_msf::msf;
 use bald_pdb_sections::sections;
-use bald_pdb_symbols::{build_module_stream, symbols};
+use bald_pdb_symbols::{build_module_stream_keyed, symbols};
 use bald_pdb_type_merge::types;
 use bald_pdb_type_server::type_server;
 
@@ -109,6 +109,8 @@ fn build_pdb(guid: [u8; 16], machine: u16, modules: &mut [Module<'_>]) -> Result
 }
 
 /// Write with optional types prepared from exactly these immutable modules.
+/// Each module's stream inputs are released as its stream is built (see
+/// `Module::release_stream_inputs`); write a PDB from a set of modules once.
 #[expect(clippy::too_many_arguments)]
 pub fn write_pdb_with_prepared_types_timed(
     guid: [u8; 16],
@@ -153,7 +155,6 @@ pub fn write_pdb_with_prepared_types_timed(
         warnings.push(bald_pe_warning::Warning::MissingDebug { module: module.name.to_string(), why: why.to_string() });
         module.drop_debug_info();
     }
-    let modules = &*modules;
     let incremental = options
         .incremental_inputs
         .map_or_else(Vec::new, |inputs| bald_pdb_incremental_state::state::record(modules, &merged, inputs));
@@ -162,14 +163,20 @@ pub fn write_pdb_with_prepared_types_timed(
         options.injected_sources.iter().flat_map(|(name, _)| [name.clone(), injected::virtual_name(name)]).collect();
     let (names_stream, name_ids) = build_names_with_extra(modules, &extra_names)?;
     phase("pe-pdb-names");
+    // A module's relocated symbols and lines are read only to build its
+    // stream. Release them as each stream is built, so a large link does not
+    // hold its debug input, its module streams and the mapped PDB at once.
     let built: Vec<Result<ModuleStream>> = modules
-        .par_iter()
+        .par_iter_mut()
         .enumerate()
         .map(|(i, module)| {
-            build_module_stream(module, &name_ids, &merged.maps[i], &merged.ids)
-                .with_context(|| format!("{}: writing PDB module", module.name))
+            let stream = build_module_stream_keyed(module, &name_ids, &merged.maps[i], &merged.ids)
+                .with_context(|| format!("{}: writing PDB module", module.name));
+            module.release_stream_inputs();
+            stream
         })
         .collect();
+    let modules = &*modules;
     // Import thunks' modules and the linker module have no types or lines
     // of their own. An import library's `<dll>` module has no stream: it
     // takes a placeholder here, which keeps module streams in module order
@@ -207,7 +214,7 @@ pub fn write_pdb_with_prepared_types_timed(
     let synthetic_streams =
         import_modules.iter().flat_map(|module| [None, Some(module)]).chain(linker.as_ref().map(Some)).map(|module| {
             match module {
-                Some(module) => build_module_stream(module, &name_ids, &no_types, &merged.ids),
+                Some(module) => build_module_stream_keyed(module, &name_ids, &no_types, &merged.ids),
                 None => placeholder(),
             }
         });
@@ -395,7 +402,7 @@ pub fn write_pdb_with_prepared_types_timed(
         bald_pdb_uses::uses::encode(guid, &types, &indexes.module_refs)
     });
     phase("pe-pdb-uses");
-    let mut named = injected::add(options.injected_sources, &name_ids, &mut streams)?;
+    let mut named = injected::add_keyed(options.injected_sources, &name_ids, &mut streams)?;
     for (name, content) in options.named_streams {
         anyhow::ensure!(named.iter().all(|(existing, _)| existing != name), "Stream already exists: {name}");
         named.push((name.clone(), u32::try_from(streams.len())?));
@@ -413,11 +420,13 @@ pub fn write_pdb_with_prepared_types_timed(
     Ok(Written { incremental, reference_bytes, uses, warnings, crc_positions })
 }
 
-fn build_names_with_extra<'a>(
-    modules: &'a [Module<'_>],
-    extra: &'a [String],
-) -> Result<(Vec<u8>, FxHashMap<&'a str, u32>)> {
-    let mut ids: FxHashMap<&str, u32> = FxHashMap::default();
+/// Each /names string's ID. Its keys are owned, so modules can release
+/// their symbols while the names are still being looked up.
+type NameIds = FxHashMap<Box<str>, u32>;
+
+/// The /names stream and its IDs.
+fn build_names_with_extra(modules: &[Module<'_>], extra: &[String]) -> Result<(Vec<u8>, NameIds)> {
+    let mut ids = NameIds::default();
     let mut buffer = vec![0u8];
     for source in modules
         .iter()
@@ -434,7 +443,7 @@ fn build_names_with_extra<'a>(
             continue;
         }
         let id = u32::try_from(buffer.len()).map_err(|e| int_context(e, "PDB name table exceeds 4 GiB"))?;
-        ids.insert(source, id);
+        ids.insert(source.as_str().into(), id);
         buffer.extend_from_slice(&bald_input_file_name::restore(source.as_bytes()));
         buffer.push(0);
     }
@@ -442,7 +451,7 @@ fn build_names_with_extra<'a>(
     let capacity =
         requested_capacity.checked_next_power_of_two().context("PDB name-bucket capacity overflows usize")?;
     let mut buckets = vec![0u32; capacity];
-    for (&name, &id) in &ids {
+    for (name, &id) in &ids {
         let mut i = usize::try_from(hash_string_v1(&bald_input_file_name::restore(name.as_bytes())))
             .map_err(|e| int_context(e, "PDB name hash exceeds usize"))?
             & (capacity - 1);
@@ -488,7 +497,7 @@ pub fn fuzz_decoders(data: &[u8]) {
         &mut Vec::new(),
         &mut Vec::new(),
         &module,
-        &FxHashMap::default(),
+        &FxHashMap::<&str, u32>::default(),
         &bald_codeview_types::Map::default(),
         &bald_codeview_types::Records::default(),
     );
@@ -540,15 +549,18 @@ mod tests {
     fn prepared_types_preserve_pdb_bytes_and_reject_different_inputs() {
         // Two modules share a pointer type, exercising the per-module index maps.
         let types = [4, 0, 0, 0, 10, 0, 2, 16, 0x74, 0, 0, 0, 12, 0, 1, 0];
-        let mut modules: Vec<_> = ["first.obj", "second.obj"]
-            .into_iter()
-            .map(|name| Module {
-                name: name.to_owned(),
-                types: &types,
-                codeview_symbols: vec![vec![10, 0, 8, 17, 0, 16, 0, 0, b'T', 0, 0, 0]],
-                ..Module::default()
-            })
-            .collect();
+        // Writing releases each module's symbols, so each write gets its own.
+        let make = || -> Vec<_> {
+            ["first.obj", "second.obj"]
+                .into_iter()
+                .map(|name| Module {
+                    name: name.to_owned(),
+                    types: &types,
+                    codeview_symbols: vec![vec![10, 0, 8, 17, 0, 16, 0, 0, b'T', 0, 0, 0]],
+                    ..Module::default()
+                })
+                .collect()
+        };
         let sources =
             [TypeSource { name: "first.obj", types: &types }, TypeSource { name: "second.obj", types: &types }];
         let write = |modules: &mut [Module<'_>], options: BuildOptions<'_>| {
@@ -570,9 +582,11 @@ mod tests {
             Ok::<_, anyhow::Error>(bytes)
         };
         assert_eq!(
-            write(&mut modules, BuildOptions::default()).unwrap(),
-            build_pdb([0x5a; 16], 0x8664, &mut modules).unwrap(),
+            write(&mut make(), BuildOptions::default()).unwrap(),
+            build_pdb([0x5a; 16], 0x8664, &mut make()).unwrap(),
         );
+        // The remaining writes fail before any module stream is built.
+        let mut modules = make();
         assert!(write(&mut modules[..1], BuildOptions::default()).is_err());
         modules.swap(0, 1);
         assert!(write(&mut modules, BuildOptions::default()).is_err());

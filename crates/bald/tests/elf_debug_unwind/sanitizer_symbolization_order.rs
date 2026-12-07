@@ -28,11 +28,12 @@ fn symtab_order(file: &Path, names: &[&str]) -> Vec<String> {
         .collect()
 }
 
-/// LLD 23 writes the non-local `.symtab` entries in symbol-table insertion
-/// order (files in command-line order, each file's symbols in its own symtab
-/// order).
+/// Same-address aliases of one function may appear in any `.symtab` order
+/// (clanker-docs/output-order-policy.md), so llvm-symbolizer, which names an
+/// address after the last such alias, must print one of them. Every alias
+/// keeps its entry, and the output is the same whatever the thread count.
 #[test]
-fn lld_symtab_globals_keep_insertion_order_for_alias_symbolization() {
+fn command_line_alias_symbolization_names_a_defining_alias_deterministically() {
     if !tools_available(&["clang", "nm", "readelf", "llvm-symbolizer"]) {
         return;
     }
@@ -50,29 +51,37 @@ fn lld_symtab_globals_keep_insertion_order_for_alias_symbolization() {
     output_ok(Command::new("clang").current_dir(dir).args(["-O1", "-c", "al.c", "-o", "al.o"]), "clang -c");
     let bald = bald_as(dir, "ld.lld");
     let names = ["impl", "alias_m", "alias_z", "alias_a"];
-    let mut results = Vec::new();
-    for (linker, output) in [(reference_lld_path(Flavor::LdLld), "ref"), (bald, "bald")] {
+    let mut previous: Option<Vec<u8>> = None;
+    for threads in ["--threads=1", "--threads=4", "--threads=8"] {
         output_ok(
             Command::new("clang")
                 .current_dir(dir)
                 .env("BALD_CACHE", "0")
                 .arg("-fuse-ld=lld")
-                .arg(format!("--ld-path={}", linker.display()))
-                .args(["al.o", "-o", output]),
-            output,
+                .arg(format!("--ld-path={}", bald.display()))
+                .arg(format!("-Wl,{threads}"))
+                .args(["al.o", "-o", "bald"]),
+            "bald",
         );
-        let file = dir.join(output);
+        let file = dir.join("bald");
+        let mut order = symtab_order(&file, &names);
+        order.sort();
+        let mut expected = names.map(str::to_owned);
+        expected.sort();
+        assert_eq!(order, expected, "{threads}: every alias keeps its .symtab entry");
         let address = symbol_address(&file, "impl");
         let out = output_ok(
             Command::new("llvm-symbolizer").arg(format!("--obj={}", file.display())).arg(&address),
             "llvm-symbolizer",
         );
         let name = String::from_utf8_lossy(&out.stdout).lines().next().unwrap_or_default().to_owned();
-        results.push((symtab_order(&file, &names), name));
+        assert!(names.contains(&name.as_str()), "{threads}: symbolized as {name:?}");
+        let bytes = std::fs::read(&file).expect("read output");
+        if let Some(previous) = &previous {
+            assert!(&bytes == previous, "{threads} changed the output");
+        }
+        previous = Some(bytes);
     }
-    assert_eq!(results[0].0, names, "LLD 23 behaviour changed");
-    assert_eq!(results[0].1, "alias_a", "LLD 23 behaviour changed");
-    assert_eq!(results[1], results[0], "(.symtab alias order, llvm-symbolizer name): bald vs LLD 23");
 }
 
 #[test]

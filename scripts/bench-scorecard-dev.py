@@ -39,6 +39,9 @@ def main():
     parser.add_argument("--rounds", type=int, default=3)
     parser.add_argument("--threads", type=int, default=4, help="0 selects automatic width")
     parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument("--equivalent", action="store_true",
+                        help="accept candidate output that bald-elf-equiv finds equivalent to the control's "
+                        "(for changes to cosmetic orders, clanker-docs/output-order-policy.md)")
     args = parser.parse_args()
     if args.rounds < 2 or args.threads < 0:
         parser.error("rounds must be >= 2 and threads >= 0")
@@ -104,9 +107,47 @@ def main():
                         raise RuntimeError((name, arm, "output changed between runs"))
                 if index:
                     samples[arm].append(ms)
-                output.unlink()
+                if index == 0 and args.equivalent and arm in ("control", "candidate"):
+                    output.replace(output_dir / (name + "-" + arm + ".first"))
+                else:
+                    output.unlink()
         if goldens["control"] != goldens["candidate"]:
-            raise RuntimeError((name, "control/candidate output bytes differ"))
+            firsts = [output_dir / (name + "-" + arm + ".first") for arm in ("control", "candidate")]
+            equiv = str(ROOT / "target/release/bald-elf-equiv")
+            if not args.equivalent:
+                raise RuntimeError((name, "control/candidate outputs differ"))
+            if subprocess.run([equiv, *map(str, firsts)], capture_output=True).returncode != 0:
+                # A different member placement moves code: compare with
+                # relocations kept, which the tool normalizes.
+                relocated = []
+                for arm in ("control", "candidate"):
+                    out = output_dir / (name + "-" + arm + ".relocs")
+                    command = list(commands[arm])
+                    command[command.index("-o") + 1] = str(out)
+                    run(command + ["--emit-relocs"], cwd=workload.cwd, environment=env, timeout=300)
+                    relocated.append(str(out))
+                same = subprocess.run([equiv, *relocated], capture_output=True).returncode == 0
+                for out in relocated:
+                    Path(out).unlink(missing_ok=True)
+                if not same:
+                    # Member load order may differ (lld driver, output-order
+                    # policy requirement 1): then the same members must load.
+                    loaded = []
+                    for arm in ("control", "candidate"):
+                        why = output_dir / (name + "-" + arm + ".why")
+                        out = output_dir / (name + "-" + arm + ".why.out")
+                        command = list(commands[arm])
+                        command[command.index("-o") + 1] = str(out)
+                        run(command + [f"--why-extract={why}"], cwd=workload.cwd, environment=env, timeout=300)
+                        rows = why.read_text().splitlines()[1:]
+                        loaded.append(sorted({row.split("\t")[1] for row in rows if "\t" in row}))
+                        why.unlink(missing_ok=True)
+                        out.unlink(missing_ok=True)
+                    if loaded[0] != loaded[1]:
+                        raise RuntimeError((name, "control/candidate outputs differ"))
+                    report.setdefault("member_order_only", []).append(name)
+        for arm in ("control", "candidate"):
+            (output_dir / (name + "-" + arm + ".first")).unlink(missing_ok=True)
         speedup = math.exp(statistics.mean(
             math.log(a / b) for a, b in zip(samples["control"], samples["candidate"], strict=True)
         ))

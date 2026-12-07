@@ -118,11 +118,19 @@ fn classify_range(
     for (offset, class) in classes.iter_mut().enumerate() {
         let index = first + offset;
         let (shdr, length) = (&sections[index], lengths[index]);
+        // The parse measured every eagerly named section's name.
+        let measured = || {
+            let start = shdr.sh_name as usize;
+            length
+                .get()
+                .and_then(|len| shstrtab.get(start..start.checked_add(len)?))
+                .unwrap_or_else(|| c_str(shstrtab, shdr.sh_name))
+        };
         if shdr.sh_flags & SHF_ALLOC == 0
             && (!inputs.relas.get(index).is_empty()
                 || inputs.lazy_relas.binary_search_by_key(&(index as u32), |table| table.target).is_ok())
         {
-            summary.name_flags.note_gc_metadata(c_str(shstrtab, shdr.sh_name), shdr.sh_type);
+            summary.name_flags.note_gc_metadata(measured(), shdr.sh_type);
         }
         let name_at = shstrtab.get(shdr.sh_name as usize..).unwrap_or(&[]);
         summary.name_flags.note_ctf(length.get() == Some(4) && name_at.starts_with(b".ctf\0"));
@@ -143,12 +151,7 @@ fn classify_range(
             return Err(msg(format!("{name}: SHF_LINK_ORDER section has invalid sh_link {}", { shdr.sh_link })));
         }
         if inputs.gc_names && class.gc_candidate(shdr) {
-            let start = shdr.sh_name as usize;
-            let section = length
-                .get()
-                .and_then(|len| shstrtab.get(start..start.checked_add(len)?))
-                .unwrap_or_else(|| c_str(shstrtab, shdr.sh_name));
-            *class = class.with_gc_name(section, shdr);
+            *class = class.with_gc_name(measured(), shdr);
         }
         if class.copied() {
             summary.copied_bytes = summary.copied_bytes.saturating_add(shdr.sh_size);

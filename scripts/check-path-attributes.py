@@ -60,6 +60,8 @@ def attribute_paths(attribute: list[tuple[str, int]]) -> list[int]:
 
 
 def path_attribute_lines(text: str) -> list[int]:
+    if "path" not in text or "#" not in text:
+        return []
     source = tokens(text)
     positions = []
     index = 0

@@ -517,6 +517,12 @@ fn link_inner(
         diagnostics.warn(format_args!("{text}"))
     })
     .map_err(anyhow::Error::msg)?;
+    // Refuse a report that would replace an input before the image is opened:
+    // reusing the previous output's file consumes it, so a refusal found only
+    // when the reports are published would leave no previous output to keep.
+    for report in map_file.into_iter().chain(macho_args.dependency_info.as_deref()) {
+        output_transaction.check_artifact(report)?;
+    }
     if relocatable {
         if explicit_dylibs > 0 {
             diagnostics.warn(format_args!("-r ignores dynamic libraries on the command line"));
@@ -810,7 +816,7 @@ fn link_inner(
         .and_then(|_| {
             let cores = std::thread::available_parallelism().map_or(1, usize::from);
             (cores > rayon::current_num_threads())
-                .then(|| rayon::ThreadPoolBuilder::new().num_threads(cores).build().ok())
+                .then(|| bald_execution::build(rayon::ThreadPoolBuilder::new().num_threads(cores)).ok())
                 .flatten()
         });
     let map_libraries = map_file.map(|_| {

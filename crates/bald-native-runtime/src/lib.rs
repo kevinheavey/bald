@@ -186,6 +186,7 @@ fn run(
     let follow = !parsed.pe.lld_link && !parsed.elf.linking.ld_lld;
     let redirect = bald_special_output::redirect(&mut parsed.common.output, follow)
         .map_err(|error| CliFailure::categorized(ErrorKind::Environment, error, 1))?;
+    let automatic_width = parsed.common.threads.is_none() && !worker_environment.configured();
     let (worker_environment, threads) = pool::resolve_request(worker_environment, parsed.common.threads);
     parsed.common.threads = threads;
     // --verbose: the banner first, then every open the link attempts.
@@ -437,6 +438,8 @@ fn run(
         if allow_automatic_route && one_shot && full_input_bytes.is_none() {
             pool::prefer_cache_domain(input_estimate.and_then(|estimate| estimate.bytes));
         }
+        let sizes = (full_input_bytes, input_estimate.and_then(|estimate| estimate.bytes), parsed.common.inputs.len());
+        bald_jobserver::JobSlots::place(one_shot && automatic_width, sizes);
         if allow_automatic_route && one_shot && parsed.elf.output_kind.is_shared() && parsed.elf.layout.gc_sections {
             parsed.common.threads = pool::fresh_hybrid_gc_shared_workers(
                 parsed.common.inputs.len(),
@@ -494,6 +497,7 @@ fn run(
             one_shot,
         );
         let link_storage = link_storage.value();
+        let job_slots = (one_shot && automatic_width).then(|| bald_jobserver::JobSlots::join_build(sizes)).flatten();
         let initial_pool = if let Some(route) = pe_route {
             pool::build(worker_environment, Some(route.bootstrap_workers)).map(Some)
         } else if fixed_macho_pool && !defer_pool {
@@ -701,6 +705,7 @@ fn run(
             Some(pool) => input_context.retain_executor(pool).install(link),
             None => link(),
         };
+        bald_jobserver::JobSlots::release(job_slots, parsed.common.stats);
         #[cfg_attr(not(target_os = "linux"), expect(unused_mut))]
         let mut handoff = Completion::default();
         #[cfg(windows)]

@@ -13,7 +13,7 @@
 edition = "2021"
 rust-version = "1.80"
 name = "bald-rayon-core"
-version = "1.13.0"
+version = "1.14.0"
 build = "build.rs"
 exclude = ["/Cargo.toml.orig"]
 links = "bald-rayon-core"

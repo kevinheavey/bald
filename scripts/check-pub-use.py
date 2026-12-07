@@ -56,6 +56,8 @@ def main() -> int:
                 for glob in GLOB.finditer(text):
                     number = text.count("\n", 0, glob.start()) + 1
                     found.append(f"{source.relative_to(root)}:{number}: re-export items by name, not with *")
+            if "pub_use" not in text:
+                continue
             for number, line in enumerate(text.split("\n"), 1):
                 if not MENTION.search(line) or DENIED.search(line):
                     continue

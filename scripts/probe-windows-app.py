@@ -52,13 +52,59 @@ def functional_cases(name: str, fixture: Path, directory: Path | None = None) ->
     if name == 'godot':
         return [{'arguments': ['--headless', '--path', str(fixture), '--script', str(fixture / 'check.gd')],
                  'exit_code': 0, 'stdout_contains': 'BALD_GODOT_OK:42', 'stderr_forbidden': 'SCRIPT ERROR'}]
+    if name == 'zstd':
+        if directory is None:
+            raise ValueError('zstd validation needs an independent output directory')
+        sample = fixture / 'sample.txt'
+        packed = directory / 'sample.txt.zst'
+        return [{'arguments': ['-q', '-19', '-T2', '-f', str(sample), '-o', str(packed)], 'exit_code': 0},
+                {'arguments': ['-q', '-d', '-c', str(packed)], 'exit_code': 0,
+                 'stdout': sample.read_text(encoding='utf-8')},
+                {'arguments': ['-q', '-t', str(fixture / 'corrupt.zst')], 'exit_code': 1}]
+    if name == 'cpython':
+        # python.exe runs the measured python313.dll copied beside it.
+        return [{'arguments': ['-s', str(fixture / 'check.py')], 'exit_code': 0,
+                 'stdout': 'BALD_CPYTHON_OK: 42\n', 'stderr_forbidden': 'Traceback'},
+                {'arguments': ['-s', '-c', 'import sys; sys.exit(7)'], 'exit_code': 7}]
+    if name == 'curl':
+        # curl.exe runs the measured libcurl.dll copied beside it.
+        message = fixture / 'message.txt'
+        url = message.as_uri()
+        return [{'arguments': ['--version'], 'exit_code': 0, 'stdout_contains': 'Schannel'},
+                {'arguments': ['-s', '-S', url], 'exit_code': 0,
+                 'stdout': message.read_text(encoding='utf-8')},
+                {'arguments': ['-s', (fixture / 'missing.txt').as_uri()], 'exit_code': 37}]
+    if name == 'uv':
+        if directory is None:
+            raise ValueError('uv validation needs an independent output directory')
+        return [{'arguments': ['--version'], 'exit_code': 0, 'stdout_contains': 'uv 0.13.13'},
+                {'arguments': ['cache', 'dir', '--cache-dir', str(directory / 'uv-cache')], 'exit_code': 0,
+                 'stdout_contains': 'uv-cache'},
+                {'arguments': ['definitely-not-a-command'], 'exit_code': 2,
+                 'stderr_contains': 'unrecognized subcommand'}]
+    if name == 'cmake':
+        return [{'arguments': ['--version'], 'exit_code': 0, 'stdout_contains': 'cmake version 3.31.12'},
+                {'arguments': ['-P', str(fixture / 'check.cmake')], 'exit_code': 0,
+                 'stdout_contains': 'BALD_CMAKE_OK:42'},
+                {'arguments': ['-E', 'not-a-command'], 'exit_code': 1}]
+    if name == 'duckdb':
+        return [{'arguments': ['-list', '-noheader', '-c', 'select 40 + 2'], 'exit_code': 0, 'stdout': '42\n'},
+                {'arguments': ['-list', '-noheader', '-c',
+                               # count is built in; sum lives in the skipped core_functions extension.
+                               "select count(*) from range(12) t(i) where regexp_matches(i::varchar, '^[0-9]$')"],
+                 'exit_code': 0, 'stdout': '10\n'},
+                {'arguments': ['-c', 'select * from missing_table'], 'exit_code': 1,
+                 'stderr_contains': 'Catalog Error'}]
     raise ValueError(f'No validation adapter for {name}')
 
 
 def debug_config(name: str, source: Path, fixture: Path) -> dict:
     relative = {'sqlite': 'shell.c', 'ripgrep': 'crates/core/main.rs', 'godot': 'main/main.cpp',
                 'clang': 'clang/tools/driver/driver.cpp', 'lld': 'lld/tools/lld/lld.cpp',
-                'blender': 'source/creator/creator.cc'}[name]
+                'blender': 'source/creator/creator.cc', 'zstd': 'programs/zstdcli.c',
+                'cpython': 'Python/pythonrun.c', 'curl': 'lib/transfer.c',
+                'uv': 'crates/uv/src/commands/cache_dir.rs', 'cmake': 'Source/cmakemain.cxx',
+                'duckdb': 'tools/shell/shell.cpp'}[name]
     path = source / relative
     lines = path.read_text(encoding='utf-8').splitlines()
     if name == 'blender':
@@ -97,6 +143,62 @@ def debug_config(name: str, source: Path, fixture: Path) -> dict:
                              r'\(bool\) haystack.strip_dot_prefix = false\b',
                              r'\(bool\) searcher.config.search_zip = false\b'],
                 'stack': [r'rg::search', r'rg::main']}
+    if name == 'zstd':
+        # Optimized main keeps no stable locals; a callee's parameters at entry do.
+        path = source / 'programs/fileio.c'
+        lines = path.read_text(encoding='utf-8').splitlines()
+        start = next(i for i, text in enumerate(lines) if text.startswith('int FIO_compressFilename('))
+        line = next(i + 1 for i in range(start, len(lines)) if 'cRess_t ress = FIO_createCResources(' in lines[i])
+        return {'file': path, 'line': line,
+                # Beside, not inside, the recorded fixture directory.
+                'arguments': ['-q', '-19', '-f', str(fixture / 'sample.txt'), '-o', str(fixture.parent / 'zstd-debug.zst')],
+                'variables': ['compressionLevel', 'srcFileName', 'prefs->overwrite'],
+                'patterns': [r'\(int\) compressionLevel = 19\b',
+                             r'\(const char \*\) srcFileName = 0x[0-9a-fA-F]+ "[^"]*sample\.txt"',
+                             r'\(int\) prefs->overwrite = 1\b'],
+                'stack': [r'FIO_compressFilename\b', r'\bmain\b']}
+    if name == 'cmake':
+        start = next(i for i, text in enumerate(lines) if text.startswith('int do_command('))
+        line = next(i + 1 for i in range(start, len(lines)) if 'args.reserve(ac - 1);' in lines[i])
+        return {'file': path, 'line': line, 'arguments': ['-E', 'echo', 'bald'],
+                'variables': ['ac', 'av[1]'],
+                'patterns': [r'\(int\) ac = 4\b', r'\(const char \*const\) av\[1\] = 0x[0-9a-fA-F]+ "-E"'],
+                'stack': [r'\bdo_command\b', r'\bmain\b']}
+    if name == 'duckdb':
+        start = next(i for i, text in enumerate(lines) if text.startswith('int ShellState::RunInitialCommand('))
+        line = next(i + 1 for i in range(start, len(lines)) if 'int rc = 0;' in lines[i])
+        return {'file': path, 'line': line, 'arguments': ['-list', '-noheader', '-c', 'select 40 + 2'],
+                'variables': ['sql', 'this->mode'],
+                'patterns': [r'\(const char \*\) sql = 0x[0-9a-fA-F]+ "select 40 \+ 2"',
+                             r'\((?:duckdb_shell::)?RenderMode\) this->mode = LIST\b'],
+                'stack': [r'ShellState::RunInitialCommand\b', r'\bw?main\b']}
+    if name == 'uv':
+        line = next(i + 1 for i, text in enumerate(lines) if text.strip() == 'writeln!(')
+        return {'file': path, 'line': line,
+                'arguments': ['cache', 'dir', '--cache-dir', str(fixture.parent / 'uv-debug-cache')],
+                # Optimized Rust keeps none of these locals: check the merged
+                # enum type record and its variants instead.
+                'variables': [], 'commands': ['type lookup uv_command_support::printer::Printer'],
+                'patterns': [r'enum Printer \{[^}]*\n\s*Silent,\s*Quiet,\s*Default,\s*Verbose,\s*NoProgress\s*\}'],
+                'stack': [r'uv::commands::cache_dir::cache_dir\b', r'uv::run\b']}
+    if name == 'curl':
+        # In libcurl.dll: every transfer of the easy handle passes here.
+        start = next(i for i, text in enumerate(lines) if text.startswith('CURLcode Curl_pretransfer('))
+        line = next(i + 1 for i in range(start, len(lines)) if 'data->state.retrycount = 0;' in lines[i])
+        return {'file': path, 'line': line, 'arguments': ['-s', (fixture / 'message.txt').as_uri()],
+                'variables': ['data->magic'],
+                'patterns': [r'\((?:uint32_t|unsigned int)\) data->magic = 3235830701\b'],
+                'stack': [r'Curl_pretransfer\b', r'curl_easy_perform\b', r'curl\.exe`']}
+    if name == 'cpython':
+        # In python313.dll, reached from python.exe -c through pymain_run_command.
+        start = next(i for i, text in enumerate(lines) if text.startswith('_PyRun_SimpleString('))
+        line = next(i + 1 for i in range(start, len(lines)) if 'PyImport_AddModuleRef("__main__")' in lines[i])
+        return {'file': path, 'line': line, 'arguments': ['-s', '-c', 'print(6*7)'],
+                'variables': ['command', 'flags->cf_flags'],
+                # pymain_run_command appends a newline to the -c source.
+                'patterns': [r'\(const char \*\) command = 0x[0-9a-fA-F]+ "print\(6\*7\)\\n"',
+                             r'\(int\) flags->cf_flags = 2048\b'],
+                'stack': [r'_PyRun_SimpleString\b', r'pymain_run_python\b', r'python\.exe`']}
     start = next(i for i, line in enumerate(lines) if 'Error Main::setup(' in line)
     line = start + 2
     return {'file': path, 'line': line,
@@ -134,9 +236,21 @@ def validate(manifest: dict, executable: Path, directory: Path, lldb: Path, pyth
         runtime_dir = Path(manifest['runtime_directory'])
         runtime_env['PATH'] = str(runtime_dir) + os.pathsep + runtime_env['PATH']
         runtime_env['BLENDER_SYSTEM_RESOURCES'] = str(runtime_dir / '4.5')
+    if manifest['name'] == 'cmake':
+        # A build-tree CMake finds its Modules through this marker above its
+        # directory; the copied image has no install tree of its own.
+        marker = executable.parent.parent / 'CMakeFiles/CMakeSourceDir.txt'
+        marker.parent.mkdir(exist_ok=True)
+        marker.write_text(manifest['source']['directory'].replace('\\', '/') + '\n', encoding='utf-8')
+    # A linked DLL runs and is debugged through its host program, copied
+    # beside it so the loader picks the measured DLL by name.
+    program = executable
+    if 'host' in manifest:
+        program = executable.parent / Path(manifest['host']['executable']).name
+        runtime_env.update(manifest['host'].get('environment', {}))
     runtime = []
     for index, case in enumerate(functional_cases(manifest['name'], fixture, directory)):
-        command = [str(executable), *case['arguments']]
+        command = [str(program), *case['arguments']]
         result = subprocess.run(command, capture_output=True, text=True, encoding='utf-8',
                                 errors='replace', timeout=90, check=False, env=runtime_env)
         log = directory / f'runtime-{index}.log'
@@ -156,10 +270,19 @@ def validate(manifest: dict, executable: Path, directory: Path, lldb: Path, pyth
                 raise ValueError(f'Executable produced by LLD failed: {child.returncode}')
             runtime[-1]['linked_program'] = {'artifact': common.record(output), 'exit_code': child.returncode}
     config = debug_config(manifest['name'], Path(manifest['source']['directory']), fixture)
-    commands = ['settings set auto-confirm true', 'target create ' + lldb_quote(executable),
-                f'breakpoint set --file {lldb_quote(config["file"])} --line {config["line"]}',
-                'run ' + ' '.join(lldb_quote(a) for a in config['arguments']),
-                'thread backtrace', 'frame variable --show-types ' + ' '.join(config['variables']), 'quit']
+    # A capture restored under another root (scripts/artifacts.py) keeps its
+    # compile-time paths in the debug information, which breakpoints match.
+    breakpoint_file = str(config['file'])
+    if relocated := manifest.get('relocated'):
+        if breakpoint_file.lower().startswith(relocated['to'].lower()):
+            breakpoint_file = relocated['from'] + breakpoint_file[len(relocated['to']):]
+    commands = ['settings set auto-confirm true', 'target create ' + lldb_quote(program),
+                f'breakpoint set --file {lldb_quote(breakpoint_file)} --line {config["line"]}',
+                'run ' + ' '.join(lldb_quote(a) for a in config['arguments']), 'thread backtrace']
+    if config['variables']:
+        commands.append('frame variable --show-types ' + ' '.join(config['variables']))
+    # Optimized code can keep no typed local; type records still prove the PDB.
+    commands += [*config.get('commands', []), 'quit']
     script = directory / 'debug.lldb'
     script.write_text('\n'.join(commands) + '\n', encoding='utf-8')
     env = dict(runtime_env)

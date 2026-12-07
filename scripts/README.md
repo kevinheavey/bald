@@ -343,12 +343,15 @@ function, archives of which only part is needed, version scripts listing
 thousands of exports), one shape per cost: `archive-scan` (member scan,
 lazy table, member parse), `version-classify` (a dylib's export list),
 `resolve-heavy`, `sections` (many small named sections) and `debug`
-(write-heavy). Each links in 15-45 ms, so a change worth 1 ms on
-rustc-driver shows clearly. `gen` compiles them with Clang into
-`/root/scratch/synth` (about 1.5 GiB; `--scale N` multiplies the object
-counts); `run` compares Bald with Wild, or with another Bald build
-(`--b-bald`), in paired fresh-output runs, and `--phases` adds each
-linker's phase medians.
+(write-heavy). `front-scan` (a twentieth of the archive members load) and
+`front-load` (nearly all load, as in Zed) isolate the front end: tiny
+function bodies and `--strip-all` leave little to lay out or write, so
+Bald's write lead cannot hide a front-end loss. Each links in 15-45 ms,
+so a change worth 1 ms on rustc-driver shows clearly. `gen` compiles them
+with Clang into `/root/scratch/synth` (about 2 GiB; `--scale N` multiplies
+the object counts); `run` compares Bald with Wild, or with another Bald
+build (`--b-bald`), in paired fresh-output runs, and `--phases` adds each
+linker's phase medians, grouped into front end, layout and write.
 
 ```sh
 scripts/bench-synth.py gen
@@ -426,6 +429,58 @@ In each later PowerShell session, load the LLVM and MSVC environment:
 cd C:\src\bald
 . .\scripts\windows-env.ps1
 ```
+
+## Prebuilt artifacts
+
+Preparing a host compiles workloads and toolchains for hours, but their
+results do not depend on the host. `scripts/artifacts.py` fetches them from
+the public releases of
+[bald-artifacts](https://github.com/kevinheavey/bald-artifacts) without
+credentials; `scripts/artifacts.json` pins each by SHA-256. You rarely call
+it directly: `setup-windows.ps1` fetches the test LLVM and PE LTO SDK, and
+`prepare-windows-apps.py`, `prepare-windows-llvm.py` and
+`prepare-windows-blender.py` fetch each capture, before building them. A
+toolchain is fetched only for its build script's exact contents and LLVM
+version (`artifacts.py key`), a capture only for its exact preparation recipe;
+otherwise, or with `-NoFetch`/`--no-fetch`, they build as before. Fetching all
+six application captures takes about a minute instead of hours.
+
+```powershell
+uv run --script scripts/artifacts.py fetch godot --platform windows-x64
+```
+
+A release holds one kind and platform (`captures-windows-x64`,
+`tools-windows-x64`, `sources-any`). Each artifact
+is a manifest plus `.tar.zst` parts below GitHub's 2 GiB asset limit. A
+capture's archive holds exactly the inputs it records under the workload root
+(`D:\bald-workloads` by default), its fixtures and runtime files, and the
+license notices of its object code. Inputs outside the root are host
+toolchain files: vendor SDKs and runtimes (Microsoft's licenses forbid
+redistributing them) and the pinned LLVM. Fetching requires each by SHA-256
+before downloading, and restores the capture's copies of vendor libraries from
+the host's originals. `--root` restores elsewhere: paths are rewritten, and
+the debugger probe sets breakpoints at the compile-time paths.
+
+To publish, prepare a workload as usual, then pack it with its notices and
+upload it with `gh` logged in; commit the updated `artifacts.json`:
+
+```powershell
+uv run --script scripts/artifacts.py pack-windows-app lld --out D:\artifacts `
+    --license D:\bald-workloads\llvm-project\llvm\LICENSE.TXT `
+    --license D:\bald-workloads\llvm-project\lld\LICENSE.TXT
+uv run --script scripts/artifacts.py publish D:\artifacts\lld-<key>.json
+```
+
+`--cargo-lock` adds the notices of every crate a Rust workload compiled;
+`pack-tree --key "$(artifacts.py key SCRIPT --extra VERSION)"` packs a
+toolchain installation. Object code under GPL, LGPL or MPL terms also needs
+its corresponding source published beside it: the Blender capture links
+FFmpeg, GMP, FFTW, FLAC, x264, libsndfile, OpenAL and others, so `sources-any`
+holds Blender's pinned source and each such dependency's upstream archive,
+verified against Blender's own `versions.cmake` hashes, with a `SOURCES.md`.
+`pack-chromium` packs the captured `chrome.dll` link and what its probes run;
+Chromium links FFmpeg, WebKit-derived Blink code and other LGPL/MPL code, so
+it is published only with those sources.
 
 ## WebAssembly
 

@@ -26,7 +26,8 @@ param(
     [switch]$SkipLtoSdk,
     [switch]$SkipTestLlvm,
     [switch]$SkipMsys2,
-    [switch]$SkipPowerPlan
+    [switch]$SkipPowerPlan,
+    [switch]$NoFetch
 )
 
 $script:ForwardedSetupParameters = @{}
@@ -185,6 +186,30 @@ function Invoke-Native {
     & $File @Arguments
     if ($LASTEXITCODE -ne 0) {
         throw "$File failed with exit code $LASTEXITCODE"
+    }
+}
+
+# Fetch the published build of exactly this recipe (scripts/artifacts.py)
+# into a missing installation. The build script then finds it current, or
+# rebuilds what differs; without a published build it builds as before.
+function Get-PublishedTool {
+    param(
+        [Parameter(Mandatory)] [string]$Uv,
+        [Parameter(Mandatory)] [string]$Name,
+        [Parameter(Mandatory)] [string]$Script,
+        [Parameter(Mandatory)] [string]$Version,
+        [Parameter(Mandatory)] [string]$Install
+    )
+    if ($NoFetch -or (Test-Path -LiteralPath $Install)) {
+        return
+    }
+    $key = (& $Uv run --managed-python --script scripts\artifacts.py key $Script --extra $Version |
+        Select-Object -Last 1).Trim()
+    & $Uv run --managed-python --script scripts\artifacts.py fetch $Name --kind tools `
+        --platform windows-x64 --root $Install --key $key
+    # 3: not published for this recipe.
+    if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 3) {
+        throw "fetching the published $Name failed; rerun with -NoFetch to build it"
     }
 }
 
@@ -803,6 +828,9 @@ try {
         if (-not $SkipTestLlvm) {
             Write-Step "building the all-target test LLVM $nativeLlvmVersion"
             $testLlvmRoot = Join-Path $ToolRoot "test-llvm-$nativeLlvmVersion"
+            Get-PublishedTool -Uv (Join-Path $uvRoot 'uv.exe') -Name "test-llvm-$nativeLlvmVersion" `
+                -Script 'scripts\build-windows-test-llvm.py' -Version $nativeLlvmVersion `
+                -Install (Join-Path $testLlvmRoot 'install')
             Invoke-Native -File (Join-Path $uvRoot 'uv.exe') -Arguments @(
                 'run', '--managed-python', '--with', 'cmake==3.31.6', '--with', 'ninja==1.11.1.4',
                 '--script', 'scripts\build-windows-test-llvm.py', '--directory', $testLlvmRoot,
@@ -811,6 +839,9 @@ try {
         }
         Write-Step "building the PE LTO runtime and helper from LLVM $nativeLlvmVersion"
         $peLtoRoot = Join-Path $ToolRoot "pe-lto-llvm-$nativeLlvmVersion"
+        Get-PublishedTool -Uv (Join-Path $uvRoot 'uv.exe') -Name "pe-lto-llvm-$nativeLlvmVersion" `
+            -Script 'scripts\build-pe-llvm-sdk.py' -Version $nativeLlvmVersion `
+            -Install (Join-Path $peLtoRoot 'install')
         Invoke-Native -File (Join-Path $uvRoot 'uv.exe') -Arguments (@(
             'run', '--managed-python', '--with', 'cmake==3.31.6', '--with', 'ninja==1.11.1.4',
             '--script', 'scripts\build-pe-llvm-sdk.py', '--directory', $peLtoRoot,

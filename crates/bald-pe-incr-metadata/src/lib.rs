@@ -14,14 +14,6 @@ fn definition(state: &State, names: &[&[u8]]) -> Option<u64> {
         _ => None,
     })
 }
-fn location(state: &State, rva: u64, len: u64) -> Option<usize> {
-    state.outputs.iter().find_map(|out| {
-        let offset = rva.checked_sub(out.rva)?;
-        (offset.checked_add(len)? <= out.size)
-            .then(|| usize::try_from(out.file_off.checked_add(offset)?).ok())
-            .flatten()
-    })
-}
 fn read32(image: &Image<'_>, at: usize) -> Result<u32, String> {
     image.read_u32(at).ok_or_else(|| "loader metadata is outside the image".into())
 }
@@ -92,7 +84,7 @@ pub fn rewrite(
     if let Some(rva) = tls {
         let len = if pe32 { 24 } else { 40 };
         contribution_bound(state, objects, layouts, rva, len)?;
-        let at = location(state, rva, len).ok_or("the TLS directory is outside the image")?;
+        let at = state.file_offset(rva, len).ok_or("the TLS directory is outside the image")?;
         image.read(at, len as usize).ok_or("the TLS directory is truncated")?;
         if state.outputs.iter().any(|out| out.name == b".tls" && out.rva != 0) {
             let alignment = state.tls_alignments.iter().map(|&(_, a)| a).max().unwrap_or(0);
@@ -107,10 +99,10 @@ pub fn rewrite(
     }
     let config = state.load_config();
     let size = if let Some(rva) = config {
-        let at = location(state, rva, 4).ok_or("the load configuration is outside the image")?;
+        let at = state.file_offset(rva, 4).ok_or("the load configuration is outside the image")?;
         let size = read32(image, at)?;
         contribution_bound(state, objects, layouts, rva, u64::from(size))?;
-        location(state, rva, u64::from(size)).ok_or("the load configuration extends past the image")?;
+        state.file_offset(rva, u64::from(size)).ok_or("the load configuration extends past the image")?;
         size
     } else {
         0
@@ -120,7 +112,7 @@ pub fn rewrite(
         let required = field as u32 + 2;
         if let Some(rva) = config.filter(|_| size >= required) {
             let at =
-                location(state, rva, u64::from(required)).ok_or("the dependent-load field is outside the image")?;
+                state.file_offset(rva, u64::from(required)).ok_or("the dependent-load field is outside the image")?;
             write(image, at + field, &flags.to_le_bytes())?;
         }
     }

@@ -15,18 +15,12 @@ pub fn enabled(state: &State) -> bool {
     state.guard.as_ref().is_some_and(|guard| guard.active.cf())
 }
 
-fn location(state: &State, rva: u64, len: u64) -> Option<usize> {
-    state.outputs.iter().find_map(|out| {
-        let off = rva.checked_sub(out.rva)?;
-        (off.checked_add(len)? <= out.size).then(|| usize::try_from(out.file_off.checked_add(off)?).ok()).flatten()
-    })
-}
 fn read(state: &State, image: &Image<'_>, table: Table) -> Result<Vec<u32>, String> {
     if table.count == 0 {
         return Ok(Vec::new());
     }
     let len = u64::from(table.count) * 4;
-    let at = location(state, u64::from(table.rva), len).ok_or("a canonical guard table is outside its output")?;
+    let at = state.file_offset(u64::from(table.rva), len).ok_or("a canonical guard table is outside its output")?;
     let bytes = image.read(at, len as usize).ok_or("a canonical guard table is outside the image")?;
     let values: Vec<u32> = bytes.as_chunks::<4>().0.iter().map(|b| u32::from_le_bytes(*b)).collect();
     if values.windows(2).any(|w| w[0] >= w[1]) {
@@ -188,7 +182,8 @@ pub fn prepare(
             }
             table.count = u32::try_from(values.len()).map_err(|_| "guard table count exceeds u32")?;
             if !values.is_empty() {
-                let at = location(state, u64::from(table.rva), values.len() as u64 * 4)
+                let at = state
+                    .file_offset(u64::from(table.rva), values.len() as u64 * 4)
                     .ok_or("a guard table exceeds its output")?;
                 let bytes: Vec<u8> = values.iter().flat_map(|v| v.to_le_bytes()).collect();
                 if image.read(at, bytes.len()).as_deref() != Some(bytes.as_slice()) {

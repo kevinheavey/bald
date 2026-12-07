@@ -132,6 +132,19 @@ pub struct Module<'a> {
 }
 
 impl Module<'_> {
+    /// Free what only its module stream reads, once that is built: symbols,
+    /// their name patches, inlinee indices and checksum names, and lines
+    /// unless an incremental link's patches still measure them.
+    pub fn release_stream_inputs(&mut self) {
+        self.codeview_symbols = Vec::new();
+        self.symbol_names = Vec::new();
+        self.inlinee_indices = Vec::new();
+        self.checksum_names = Vec::new();
+        if self.c13_patches.is_empty() {
+            self.c13 = Vec::new();
+        }
+    }
+
     /// Keep the module, its public symbols and contributions, but none of
     /// its symbols, lines, frame data or source files. Its `types` stay, as
     /// the type merge's input.

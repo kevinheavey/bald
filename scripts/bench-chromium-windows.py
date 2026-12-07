@@ -39,6 +39,15 @@ def git(repo: Path, *args: str) -> str:
     return subprocess.check_output(["git", "-C", str(repo), *args], text=True).strip()
 
 
+def chromium_revision(build: Path) -> str:
+    """The checkout's revision; a copy restored by scripts/artifacts.py has no
+    Git checkout, and records the revision it was captured from instead."""
+    recorded = build.parent.parent / "bald-chromium" / "revision.txt"
+    if recorded.is_file() and not (build.parent.parent / ".git").exists():
+        return recorded.read_text(encoding="utf-8").strip()
+    return git(build, "rev-parse", "HEAD")
+
+
 def inventory(paths: list[Path]) -> str:
     digest = hashlib.sha256()
     for path in sorted(set(paths)):
@@ -512,7 +521,7 @@ def run(args) -> None:
     orders = bench_stats.balanced_arm_orders(list(binaries), args.rounds, key)
     report = {
         "started_utc": stamp, "revision": revision, "candidate_build_command": build_command,
-        "chromium_revision": git(args.build, "rev-parse", "HEAD"),
+        "chromium_revision": chromium_revision(args.build),
         "build_args": read_text(args.build / "args.gn"),
         "cache": "warm; one untimed warmup per arm; untimed runtime/debug checks between links; no cache eviction",
         "input_inventory_count": len(set(paths)), "input_inventory_sha256": before,

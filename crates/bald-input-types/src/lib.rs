@@ -911,7 +911,18 @@ pub enum RawInput<'link> {
     Member(&'link MemberUnit<'link>),
     Dso(Box<bald_dynamic::SharedObject<'link>>),
 }
-
+impl RawInput<'_> {
+    /// A plain input can anchor the placement of GNU LTO plugin output.
+    #[inline]
+    pub fn is_plain_input(&self) -> bool {
+        match self {
+            Self::Object(object) => object.origin.archive_name_len() == 0,
+            Self::Lto(unit) => !unit.lazy && unit.archive_name_len == 0,
+            Self::Member(_) => false,
+            Self::Dso(_) => true,
+        }
+    }
+}
 // All raw variants carry one pointer. Catch metadata growth that would make
 // archive collection and flattening copy a large payload for every member.
 const _: [(); 2 * std::mem::size_of::<usize>()] = [(); std::mem::size_of::<RawInput<'static>>()];

@@ -120,15 +120,7 @@ pub fn plugin_insertion(kept: &[RawInput<'_>], at: usize, claimed_member: bool) 
     if !claimed_member {
         return at;
     }
-    kept[..at]
-        .iter()
-        .rposition(|unit| match unit {
-            RawInput::Object(object) => object.origin.archive_name_len() == 0,
-            RawInput::Lto(unit) => !unit.lazy && unit.archive_name_len == 0,
-            RawInput::Member(_) => false,
-            RawInput::Dso(_) => true,
-        })
-        .map_or(0, |index| index + 1)
+    kept[..at].iter().rposition(RawInput::is_plain_input).map_or(0, |index| index + 1)
 }
 
 /// GNU ld scans again, once a linker plugin has added files, every archive

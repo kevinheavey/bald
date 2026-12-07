@@ -54,6 +54,26 @@ output. Behaviour compatibility and determinism are.
    - section sizes LLD would shrink that bald leaves padded, such as unused
      trailing `.eh_frame_hdr` rows, or merge strings `--gc-sections` keeps.
 
+## Current choices
+
+- Global numbering. Globals are grouped by name shard. In an executable
+  whose occurrences nearly all come with archive-name table keys, each
+  shard numbers the names of its table range by key, then its other names
+  in order of first occurrence (file, then symbol); every other link
+  numbers all names by first occurrence. Table keys depend only on the
+  inputs: the table has a fixed shard count, whatever the worker count. A
+  table that filters definitions holds some names only through its
+  per-link random filter hash, so those links never number by key.
+- Archive member load order. In the ld.lld driver, links the one-pass
+  selection decides (`bald-resolve-extract-onepass`: no script expressions,
+  LTO, `--wrap`, versioned archive names or shared-library references to
+  archive names) load members by the time lld would take up each member's
+  first extracting reference, then input position, as the order-free
+  planner already did for large links. Other links keep lld's depth-first
+  order where the ordered drain decides them.
+- `.symtab` globals follow global numbering under both personalities, except
+  in links whose IFUNC plan keeps LLD's insertion ranks.
+
 ## Verification
 
 - Determinism tests link the same inputs at several thread counts and compare
@@ -63,3 +83,9 @@ output. Behaviour compatibility and determinism are.
   exactly.
 - Tests that assert one of LLD's cosmetic orders should assert the underlying
   behaviour instead.
+- `scripts/bench-scorecard-dev.py --equivalent` accepts a candidate whose
+  output `bald-elf-equiv` finds equivalent to the control's, for changes to
+  the orders of requirement 4; failing that, one equivalent when both are
+  relinked with `--emit-relocs` (member placement moves code); failing
+  that, one that loads the same members (`--why-extract`), for changes to
+  member load order under requirement 1.

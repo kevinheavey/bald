@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-execution.workspace = true
 bald-symbol-pattern.workspace = true
 bald-version-script-lex.workspace = true
 hashbrown.workspace = true

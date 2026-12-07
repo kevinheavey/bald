@@ -17,6 +17,7 @@ bald-resolve-extract-queue.workspace = true
 bald-resolve-scan-order.workspace = true
 anyhow.workspace = true
 rayon.workspace = true
+bald-execution.workspace = true
 rustc-hash.workspace = true
 bald-input-types.workspace = true
 bald-parallel-write.workspace = true

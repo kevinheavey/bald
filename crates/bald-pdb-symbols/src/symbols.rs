@@ -141,6 +141,18 @@ pub fn append(
     map: &Map,
     ids: &types::Records,
 ) -> Result<()> {
+    append_keyed(out, globals, module, names, map, ids)
+}
+
+/// [`append`] with names keyed by any string type.
+pub fn append_keyed<K: std::borrow::Borrow<str> + Eq + std::hash::Hash>(
+    out: &mut Vec<u8>,
+    globals: &mut Vec<u8>,
+    module: &Module<'_>,
+    names: &FxHashMap<K, u32>,
+    map: &Map,
+    ids: &types::Records,
+) -> Result<()> {
     // A large module contains millions of small symbols. Reuse remapping
     // storage rather than allocating and freeing a buffer for each record.
     let mut bytes = Vec::new();
@@ -317,7 +329,7 @@ mod tests {
             &mut output,
             &mut Vec::new(),
             &module,
-            &FxHashMap::default(),
+            &FxHashMap::<&str, u32>::default(),
             &Map::default(),
             &types::Records::default(),
         )
@@ -338,7 +350,7 @@ mod tests {
             &mut output,
             &mut Vec::new(),
             &module,
-            &FxHashMap::default(),
+            &FxHashMap::<&str, u32>::default(),
             &Map::default(),
             &types::Records::default(),
         )
@@ -354,7 +366,7 @@ mod tests {
                 &mut vec![],
                 &mut vec![],
                 &module,
-                &FxHashMap::default(),
+                &FxHashMap::<&str, u32>::default(),
                 &Map::default(),
                 &types::Records::default()
             )
@@ -366,7 +378,7 @@ mod tests {
                 &mut vec![],
                 &mut vec![],
                 &module,
-                &FxHashMap::default(),
+                &FxHashMap::<&str, u32>::default(),
                 &Map::default(),
                 &types::Records::default()
             )
