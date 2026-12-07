@@ -1035,6 +1035,16 @@ and is judged on the stage shapes at 1x/4x/16x, then the scorecard.
    (`bald-riscv-eflags`, `bald-incremental-slots`) to keep it at 1,000 lines.
 2. Phase-1 occurrences without a copy of the name identity: numbering and
    the walk read `GsymMeta` through the file and row they already have.
+   Result (2026-12-07): done differently. Occurrences are 16 bytes again
+   (24 since keyed numbering): an archive-name key goes to the global slot
+   phase 1 now allocates, flagged in the name length's top bit, and
+   numbering stores the shard-local number over the confirm hash, which
+   the walk no longer needs. Writing local numbers to the slots instead
+   made Zed +1.3% and Bevy +0.8%: neighbouring rows belong to different
+   shards, so sixteen workers wrote the same cache lines. stage-resolve
+   -3.4% at 16x; Zed, Bevy, w6-nogc, w8-gc, mold-debug level (paired).
+   Also landed beside it: one-pass references as 8-byte tagged entry
+   pointers (32 before; front-load -1.3%, 16x selection -1.4..-1.7%).
 3. Member parse reusing the scan's validated views (section headers, symbol
    tables) instead of re-reading and re-allocating them.
 4. Globals and slots sized and placed once (no growth), reusing memory freed
