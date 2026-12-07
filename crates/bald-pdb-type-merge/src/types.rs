@@ -45,11 +45,14 @@ pub fn merge_sources_with_servers_timed(
     inputs: &[([u8; 16], PathBuf)],
     phase: &mut dyn FnMut(&str),
 ) -> Result<Merged> {
+    // A /Zi object embeds only its type-server reference: the types it adds
+    // are in the server PDB, so embedded bytes do not measure the work.
+    let large = || {
+        modules.iter().map(|module| module.types.len()).fold(0usize, usize::saturating_add) >= 32 * 1024 * 1024
+            || modules.iter().any(|module| matches!(Dependency::parse(module.types), Ok(Some(_))))
+    };
     if !modules.iter().any(|m| precomp::uses(m.types))
-        && (cfg!(test)
-            || (rayon::current_num_threads() > 1
-                && modules.iter().map(|module| module.types.len()).fold(0usize, usize::saturating_add)
-                    >= 32 * 1024 * 1024))
+        && (cfg!(test) || (rayon::current_num_threads() > 1 && large()))
         && let Some(merged) = parallel::merge_with_servers(modules, output_dir, inputs, phase)?
     {
         #[cfg(test)]
