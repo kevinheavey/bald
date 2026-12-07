@@ -353,8 +353,10 @@ each make one stage dominate: `stage-startup` (hundreds of near-empty
 inputs), `stage-scan` (archives of which no member loads), `stage-select`
 and `stage-select-wide` (every member loads; the same names in a quarter as
 many members, to tell per-member from per-name costs), `stage-sections`
-(few symbols, many sections) and `stage-resolve` (objects only, many
-distinct names). They are small at scale 1; run them across `--scales
+(few symbols, many sections), `stage-resolve` (objects only, many
+distinct names) and `stage-gc` (every member loads for one function whose
+siblings only call each other, so nearly every section and relocation is
+garbage: per-section work done before or despite collection shows here). They are small at scale 1; run them across `--scales
 1,4,16` to see a cost grow from cache-resident to real-link sizes, and judge
 a change by the whole curve: one that wins small and loses large shows as a
 crossover here rather than as a regression on a large real link.
