@@ -3,7 +3,7 @@
 
 use crate::{
     msf,
-    types::{FIRST, Record, Reference, Space, cstring_end, parse_record, records, u16_at, u32_at},
+    types::{FIRST, Record, Reference, Space, cstring_end, parse_record, record_iter, records, u16_at, u32_at},
 };
 use anyhow::{Context, Result, ensure};
 use bald_binary_read::endian::{ByteOrder, Le};
@@ -127,15 +127,18 @@ impl Records {
         let size = u32_at(&stream, 16)? as usize;
         ensure!(size <= stream.len() - header, "truncated TPI/IPI records");
         ensure!(u32::try_from(stream.len()).is_ok(), "TPI/IPI stream exceeds 4 GiB");
-        let base = stream.as_ptr() as usize;
-        let ranges = records(&stream[header..header + size])?
-            .into_iter()
-            .map(|record| {
-                let start = record.as_ptr() as usize - base;
-                (start as u32, (start + record.len()) as u32)
-            })
-            .collect::<Vec<_>>();
-        ensure!(ranges.len() == (end - first) as usize, "TPI/IPI record count mismatch");
+        // The header gives the count: size the table exactly, with no
+        // intermediate list of record slices for millions of records.
+        let count = (end - first) as usize;
+        let mut ranges = Vec::with_capacity(count);
+        let mut at = header;
+        for record in record_iter(&stream[header..header + size]) {
+            let start = at;
+            at += record?.len();
+            ensure!(ranges.len() < count, "TPI/IPI record count mismatch");
+            ranges.push((start as u32, at as u32));
+        }
+        ensure!(ranges.len() == count, "TPI/IPI record count mismatch");
         Ok(Self { bytes: stream, ranges })
     }
 
