@@ -814,7 +814,7 @@ bald-output-reloc-order = { path = "crates/bald-output-reloc-order", version = "
 bald-output-retain = { path = "crates/bald-output-retain", version = "1.0.0" }
 bald-output-section-bits = { path = "crates/bald-output-section-bits", version = "1.0.0" }
 bald-output-side = { path = "crates/bald-output-side", version = "1.0.0" }
-bald-output-spare = { path = "crates/bald-output-spare", version = "1.0.0" }
+bald-output-spare = { path = "crates/bald-output-spare", version = "1.1.0" }
 bald-output-stage = { path = "crates/bald-output-stage", version = "1.0.0" }
 bald-output-superseded = { path = "crates/bald-output-superseded", version = "1.0.1" }
 bald-output-synthetic = { path = "crates/bald-output-synthetic", version = "1.0.0" }

@@ -77,7 +77,7 @@ impl Snapshot {
                 return bald_atomic_write::replace(&super::stamp_path(&kept), &stamp);
             }
             if !cloned {
-                let _ = std::fs::remove_file(&spare);
+                bald_output_spare::drop_name(&spare, &self.output);
                 super::linux::copy_guarded(&source, self.copy.as_file(), len, unwritten)?;
             }
             if !lease.finish() {

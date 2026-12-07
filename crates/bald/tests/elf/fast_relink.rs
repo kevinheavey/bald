@@ -715,6 +715,51 @@ fn rustc_shaped_relinks_restore_the_deleted_output() {
 }
 
 #[test]
+fn null_links_in_a_row_keep_a_large_rustc_output_current() {
+    if !x86_64_host() {
+        return;
+    }
+    // An output of at least 64 MiB keeps a spare: a second name of the file.
+    // A null link leaves the output, which the spare names already; naming
+    // it again moved its ctime after the cache recorded it, so every link
+    // after a null link took the output for changed and linked in full.
+    let mut t = TestDir::new();
+    // In an object of its own, which no edit changes.
+    t.compile("big.s", ".section .debug_retention,\"\",@progbits\n.zero 69206016\n", &[]);
+    t.compile("a.s", FAST_A_ASM, &[]);
+    t.compile("start.s", FAST_START_ASM, &[]);
+    let symbols = t.obj("symbols.s", "", &[]);
+    let link = |t: &mut TestDir, temp: &str| {
+        let dir = t.path(temp);
+        std::fs::create_dir_all(dir.join("raw-dylibs")).unwrap();
+        let moved = dir.join("symbols.o");
+        std::fs::copy(&symbols, &moved).unwrap();
+        t.objects.retain(|o| !o.ends_with("symbols.o"));
+        t.objects.push(moved);
+        let search = format!("-L{}", dir.join("raw-dylibs").display());
+        let out = t.link(&["--no-fork", "--incremental", "--stats", &search]);
+        std::fs::remove_dir_all(dir).unwrap();
+        out
+    };
+    let (_, out) = link(&mut t, "rustcAAAAAA");
+    assert_verdict(&out, Verdict::Full);
+    for temp in ["rustcBBBBBB", "rustcCCCCCC", "rustcDDDDDD"] {
+        let (exe, out) = link(&mut t, temp);
+        assert_verdict(&out, Verdict::Null);
+        assert_eq!(run(&exe).status.code(), Some(0x2a));
+    }
+    // The spare is a second name of the output, so the edit is not patched
+    // in place: it links in full, and the image must be the edited one.
+    t.obj("a.s", &FAST_A_ASM.replace("$0x2a", "$0x4d"), &[]);
+    let (exe, _) = link(&mut t, "rustcEEEEEE");
+    assert_eq!(run(&exe).status.code(), Some(0x4d));
+    let image = std::fs::read(&exe).unwrap();
+    t.objects.retain(|o| !o.ends_with("symbols.o"));
+    t.objects.push(symbols);
+    assert_eq!(image, link_image(&t, "scratch", &["--no-fork", "--incremental"], UNCACHED));
+}
+
+#[test]
 fn positional_renames_patch_without_incremental() {
     if !x86_64_host() {
         return;

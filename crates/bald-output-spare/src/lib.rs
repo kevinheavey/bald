@@ -36,8 +36,13 @@ const PIECE: u64 = 4 << 20;
 
 /// Name `output`'s file once more, at `spare`, in place of what was there,
 /// noting the ctime the new name gives the output for its next link's proof
-/// (`bald_input_cache_io::spare_note`).
+/// (`bald_input_cache_io::spare_note`). A spare that names the file already
+/// stays: taking the name away and back moves the output's ctime twice,
+/// and the note can tell only the second move.
 pub fn name(output: &Path, spare: &Path) {
+    if names(spare, output) {
+        return;
+    }
     let _ = std::fs::remove_file(spare);
     let _ = std::fs::remove_file(bald_input_cache_io::spare_note::spare_note(spare));
     let Ok(before) = std::fs::metadata(output) else {
@@ -85,6 +90,25 @@ pub fn claim(spare: &Path, source: &File, wait: Duration) -> Option<File> {
         }
     }
     (file.metadata().ok()?.nlink() == 1).then_some(file)
+}
+
+/// Whether `spare` is a name of `output`'s own file. A null link leaves
+/// the output its last link named, so the spare still names it; removing
+/// that name moves the output's ctime after the relink cache recorded it,
+/// and the next link would take the output for one changed outside it.
+pub fn names(spare: &Path, output: &Path) -> bool {
+    match (std::fs::symlink_metadata(spare), std::fs::metadata(output)) {
+        (Ok(spare), Ok(output)) => spare.is_file() && spare.dev() == output.dev() && spare.ino() == output.ino(),
+        _ => false,
+    }
+}
+
+/// Take the name `spare` away, unless it is `output`'s own file: removing
+/// that name would move the output's ctime past what the cache recorded.
+pub fn drop_name(spare: &Path, output: &Path) {
+    if !names(spare, output) {
+        let _ = std::fs::remove_file(spare);
+    }
 }
 
 /// Where the output a copy at `kept` is of is named once more.
