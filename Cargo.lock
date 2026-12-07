@@ -10866,6 +10866,7 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-error",
+ "bald-execution",
  "bald-input-file-name",
  "bald-macho-aliases",
  "bald-macho-commands",
