@@ -1,4 +1,3 @@
-pub mod brackets;
 use bald_args_common::{IcfArg, Input, InputKind};
 use bald_args_elf::{
     Bsymbolic, BuildId, ContentOptions, DebugCompress, HashStyle, Magic, OrphanHandling, SectionOrder, ZFlags,
@@ -7,6 +6,7 @@ use bald_args_elf_formats::Memtag;
 use bald_args_macho::MachoArgs;
 use bald_args_pe::PeArgs;
 use bald_call_graph_types::NamedCallGraphEdge;
+use bald_layout_control::{InvalidSectionAddress, ShortSection};
 use std::path::PathBuf;
 pub enum ParseAction {
     Unrecognized,
@@ -37,6 +37,7 @@ pub struct ParseState<'arg> {
     pub input_stack: Vec<SavedInputState>,
 }
 #[derive(Clone, Copy)]
+#[cfg_attr(kani, derive(PartialEq, Eq))]
 pub struct SavedInputState {
     as_needed: bool,
     copy_needed: bool,
@@ -75,21 +76,8 @@ impl<'state, 'arg> InputScope<'state, 'arg> {
     pub fn set_whole_archive(&mut self, enabled: bool) {
         self.input.whole_archive = enabled;
     }
-    pub fn lld_bracket(&mut self, event: brackets::Bracket) {
-        self.input.lld_brackets.advance(event);
-    }
-    /// Enter (`true`) or leave a group; the previous state.
-    pub fn set_in_group(&mut self, inside: bool) -> bool {
-        let previous = self.input.in_group();
-        if inside {
-            if self.input.group_depth == 0 {
-                self.input.groups += 1;
-            }
-            self.input.group_depth += 1;
-        } else {
-            self.input.group_depth = self.input.group_depth.saturating_sub(1);
-        }
-        previous
+    pub fn bracket(&mut self, bracket: bald_args_brackets::Bracket, lld: bool) -> Result<(), &'static str> {
+        self.input.bracket(bracket, lld)
     }
 }
 #[derive(Default)]
@@ -105,9 +93,15 @@ pub struct InputState<'arg> {
     pub lazy_objects: bool,
     /// How deeply `--start-group` ... `--end-group` brackets are open.
     pub group_depth: u32,
+    /// Number of distinct group IDs allocated so far.
     pub groups: u32,
+    /// ID to stamp on grouped inputs. LLD clears it even if later objects remain lazy.
+    operand_group: u32,
     /// LLD bracket policy and its first misuse; GNU ignores it.
-    pub lld_brackets: brackets::LldBrackets,
+    pub lld_brackets: bald_args_brackets::LldBrackets,
+    /// Inside an LLD group, opened by `--start-group` or `--start-lib`. It
+    /// keeps following the brackets after a misuse, unlike `lld_brackets`.
+    pub lld_in_group: bool,
     /// A GNU failure with an LLD-only option suggests running as ld.lld.
     pub lld_options: bool,
     /// Last -Y [P,]DIRS default list, searched after -L.
@@ -127,6 +121,40 @@ impl<'arg> InputState<'arg> {
             let dirs = list.split(':').filter(|dir| !dir.is_empty());
             self.lib_dirs.extend(dirs.map(PathBuf::from));
         }
+    }
+    pub fn bracket(&mut self, bracket: bald_args_brackets::Bracket, lld: bool) -> Result<(), &'static str> {
+        use bald_args_brackets::Bracket::{EndGroup, EndLib, StartGroup, StartLib};
+        let start = matches!(bracket, StartGroup | StartLib);
+        self.lld_brackets.advance(bracket);
+        if matches!(bracket, StartLib | EndLib) {
+            self.lazy_objects = start;
+        }
+        let was_in_group = self.lld_in_group;
+        self.lld_in_group = start;
+        if lld {
+            // Both openers establish a group. --end-group can close it while
+            // leaving --start-lib's lazy extraction in effect for later inputs.
+            if start && !was_in_group {
+                self.groups += 1;
+            }
+            self.group_depth = u32::from(start);
+            self.operand_group = if start { self.groups } else { 0 };
+        } else {
+            match bracket {
+                StartLib => self.groups += 1,
+                StartGroup => {
+                    if self.group_depth == 0 {
+                        self.groups += 1;
+                    }
+                    self.group_depth += 1;
+                }
+                EndGroup if self.group_depth == 0 => return Err("group ended before it began"),
+                EndGroup => self.group_depth -= 1,
+                EndLib => {}
+            }
+            self.operand_group = self.groups;
+        }
+        Ok(())
     }
     pub fn named_file_position(&self, index: usize) -> bald_args_common::NamedFilePosition {
         bald_args_common::NamedFilePosition {
@@ -151,7 +179,7 @@ impl<'arg> InputState<'arg> {
             link_static: self.link_static,
             binary: self.binary_format,
             lazy: self.lazy_objects,
-            group: if self.in_group() || self.lazy_objects { self.groups } else { 0 },
+            group: if self.in_group() || self.lazy_objects { self.operand_group } else { 0 },
         }
     }
     #[inline]
@@ -265,7 +293,9 @@ pub struct ElfLayoutState {
     pub hash_style: HashStyle,
     pub compress_debug: DebugCompress,
     pub section_start: Vec<(String, u64)>,
-    pub section_start_short: [bool; 3],
+    pub named_address_error: Option<anyhow::Error>,
+    /// LLD validates only the last short address for each section.
+    short_address_errors: Option<Box<[Option<InvalidSectionAddress>; 3]>>,
     pub content: ContentOptions,
     pub control: bald_layout_control::LayoutControl,
 }
@@ -414,16 +444,44 @@ impl ParseState<'_> {
 }
 
 impl ElfLayoutState {
-    pub fn set_section_start(&mut self, request: (String, u64), short: bool, lld: bool) {
-        if short && let Some(index) = [".text", ".data", ".bss"].iter().position(|&name| name == request.0) {
-            self.control.short_segment_starts[index] = Some(request.1);
-        }
-        if lld && let Some(index) = [".text", ".data", ".bss"].iter().position(|&s| s == request.0) {
-            if !short && self.section_start_short[index] {
-                return;
+    pub fn set_short_section_start(
+        &mut self,
+        section: ShortSection,
+        address: Result<u64, InvalidSectionAddress>,
+        lld: bool,
+    ) -> Result<(), InvalidSectionAddress> {
+        let index = section as usize;
+        let address = match address {
+            Ok(value) => value,
+            Err(error) if lld => {
+                self.short_address_errors.get_or_insert_with(Default::default)[index] = Some(error);
+                return Ok(());
             }
-            self.section_start_short[index] |= short;
+            Err(error) => return Err(error),
+        };
+        if let Some(errors) = &mut self.short_address_errors {
+            errors[index] = None;
         }
+        self.control.short_segment_starts[index] = Some(address);
+        self.store_section_start((section.name().into(), address));
+        Ok(())
+    }
+
+    pub fn check_short_section_starts(&mut self) -> Result<(), InvalidSectionAddress> {
+        self.short_address_errors.take().and_then(|errors| (*errors).into_iter().flatten().next()).map_or(Ok(()), Err)
+    }
+
+    pub fn set_section_start(&mut self, request: (String, u64), lld: bool) {
+        if lld
+            && let Some(section) = ShortSection::from_name(&request.0)
+            && self.control.short_segment_starts[section as usize].is_some()
+        {
+            return;
+        }
+        self.store_section_start(request);
+    }
+
+    fn store_section_start(&mut self, request: (String, u64)) {
         if let Some(existing) = self.section_start.iter_mut().find(|(name, _)| *name == request.0) {
             existing.1 = request.1;
         } else {
@@ -733,7 +791,8 @@ impl Default for ElfLayoutState {
             hash_style: HashStyle::Both,
             compress_debug: DebugCompress::None,
             section_start: Vec::new(),
-            section_start_short: [false; 3],
+            named_address_error: None,
+            short_address_errors: None,
             content: ContentOptions::default(),
             control: Default::default(),
         }

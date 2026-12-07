@@ -1,0 +1,632 @@
+# ELF command-line interaction verification
+
+## Mixed ELF options from a library request to an output file
+
+For an entry object that calls `choice`, both `libchoice.a` and `libchoice.so`
+can supply it. Each provider has its own ordinary strong undefined reference.
+The same `--unresolved-symbols=ignore-in-object-files` can therefore allow
+the archive link and reject the DSO link. A later `-r` can change which
+provider is selected even after the operand has been read. GNU and LLD also
+disagree on whether forced output survives a fatal warning.
+
+Four Kani harnesses check this decision as one contract for both drivers.
+The base case uses the parser defaults after the entry object. One induction step per driver selects an arbitrary state of its production
+ELF output type and one more option or operand. Kani checks the mode
+invariants on those states without a validity assumption.
+It compares the production state to an independent model after each accepted
+step. That includes the search setting at each library operand, the saved
+settings restored by successive pops, and both sources' unresolved policies.
+The final harness checks mode conflicts, each operand's effective search
+after finalization, which providers' undefined references require reporting,
+and whether their combined diagnostics block an otherwise successful output.
+Kani must reach a pop that preserves four operands and a mix of archive and
+DSO providers that produces two warnings. It must also reach a partial link
+overriding an earlier dynamic search, GNU shared-mode history, and LLD
+promoting a forced-output warning.
+
+| Modeled events | Canonical switches |
+| --- | --- |
+| Output and library search | `-r`, `-shared`, `-pie`, `-no-pie`, `-static`, `-Bstatic`, `-Bdynamic` |
+| Object and DSO reporting | Four `--unresolved-symbols=MODE` values, `-z defs`, `-z undefs`, `--allow-shlib-undefined`, `--no-allow-shlib-undefined` |
+| Diagnostic and output policy | `--warn-unresolved-symbols`, `--error-unresolved-symbols`, `--noinhibit-exec`, `--fatal-warnings`, `--no-fatal-warnings`, `-w` |
+| Position and scope | `--push-state`, `--pop-state`, a required `-l` operand |
+
+The induction covers arbitrary finite interleavings of these 23 switch effects
+after the entry object, with up to four library operands and up to four
+simultaneously open scopes. The number of times scopes can open and close is
+unbounded. The proof checks an empty-stack pop and both drivers' mode
+conflicts. Each library has compatible archive and DSO providers, its archive
+member is required, and its selected provider contributes one distinct,
+ordinary, default-visible undefined reference. The output filename is fresh
+and there are no unrelated diagnostics or link failures. The proof starts
+at the semantic handlers for normalized options and ends at the output
+policy. The order of diagnostic messages, filesystem lookup and emitted
+bytes are outside that proof. The native checks exercise those links from
+argv through execution.
+
+Run the full check on x86-64 Linux with Kani 0.68.0, GNU binutils, LLD and
+the glibc interpreter at `/lib64/ld-linux-x86-64.so.2`:
+
+```sh
+python3 scripts/verify-elf-cli-contract.py
+```
+
+The checker runs the four contract harnesses and the search-path proof
+below. Its 5,760 single-library link invocations cross five mode histories, both
+search settings, all nine object/DSO policy pairs, and all 16 combinations
+of warning severity, promotion, suppression and forced output on each of four
+drivers. It checks ELF type, the PIE flag, the provider's symbol and dynamic
+dependencies, as well as diagnostic and exit status. It executes published
+executables and PIEs, calls into published shared objects, and checks retained
+relocations in partial objects. Representative partial objects are linked a
+second time and executed.
+
+Another 2,048 invocations cover all 16 ways of selecting archive or DSO
+providers for four functions across four nested scopes. They cross executable
+and partial output with four explicit unresolved policies and four diagnostic
+settings on each driver. Each published executable returns a four-bit mask
+identifying exactly which functions came from archives. Each partial object
+must retain relocations against all four archives' missing symbols. The
+checker compares named diagnostics and inspects the symbol table. With 32
+mode-conflict and scope-underflow checks and ten script-selection checks,
+the runner makes 7,850 primary linker invocations. Pass `--linker PATH` to
+run only the native checks on an existing Bald binary.
+
+### A filename that looked like a search option
+
+With `ld.lld -T select.ld entry.o -o -Lghost -Lreal`, the word `-Lghost`
+names the output file. Bald also used it as a directory when looking ahead
+for linker scripts. With different copies of `select.ld` in `ghost` and
+`real`, both commands succeeded. Bald's executable returned 47 from the
+script in `ghost`. LLVM LLD's returned 19 from the script in `real`. With no
+real search path, LLD diagnosed a missing script and Bald wrote an executable.
+
+At `23cc9920d2` the failing proof gives Kani the choice of `-L` or `-o` as
+the owner of the following `-Lghost` word. It selects `-o` and fails the
+search-directory assertion. Replay it at that commit with:
+
+```sh
+cargo kani --tests -p bald-args-spelling --harness lld_search_path_operand_role -Z concrete-playback --concrete-playback print
+```
+
+The fixed lookahead uses the driver's existing option-arity scanner. A Kani
+harness checks the two token roles in the production scanner. A separate
+exhaustive Rust test puts a directory-looking operand and a genuine following
+directory after each spelling in the pinned 657-row ELF option schema,
+including both forms of joined-or-separate options. This also checks that
+the order of actual directories is preserved. Run it with
+`cargo test -p bald-driver-options --test library_path_roles`.
+[LLD search-path collection](https://github.com/llvm/llvm-project/blob/llvmorg-22.1.8/lld/ELF/Driver.cpp#L1550)
+
+## ELF output mode and library search
+
+A final relocatable link takes an archive for every `-l` operand, even one
+before `-r`. An executable link can also take an archive because of a setting
+at the operand's position. The difference becomes visible when the command
+line cancels a partial link.
+
+| Command line | GNU ld | LLVM LLD |
+| --- | --- | --- |
+| `-r -no-pie -lchoice` | Executable, archive supplies `choice` | Relocatable object, archive supplies `choice` |
+| `-r -no-pie -Bdynamic -lchoice` | Executable, DSO supplies `choice` when dynamic output is permitted | Relocatable object, archive supplies `choice` |
+| `-shared -pie -no-pie` | Executable with GNU's permissive shared-mode unresolved defaults | Shared object |
+| `-r -pie -no-pie` | Error at `-pie` | Relocatable object |
+
+GNU rejects a request for partial output while shared or PIE output is active,
+and vice versa. LLD records partial and shared requests, lets the last PIE
+switch set or clear the PIE request, and rejects conflicting requests at the
+end. Push/pop saves the positional library-search setting. The output kind
+and GNU's history of having seen `-shared` survive a pop.
+[GNU ld option handling](https://github.com/RTEMS/sourceware-mirror-binutils-gdb/blob/binutils-2_44/ld/lexsup.c#L1242-L1381) · [GNU library search](https://github.com/RTEMS/sourceware-mirror-binutils-gdb/blob/binutils-2_44/ld/ldfile.c#L594-L598) · [LLD option handling](https://github.com/llvm/llvm-project/blob/llvmorg-22.1.8/lld/ELF/Driver.cpp)
+
+### A Kani counterexample
+
+At `87859aa0be`, Kani selected GNU `-r -no-pie`. Bald correctly switched
+back to executable output but searched for the next library dynamically.
+With both providers on disk, GNU ld linked in the archive and its executable
+returned 23. Bald recorded a dependency on `libchoice.so` and returned 37.
+The fix switches subsequent operands to archive search at GNU `-r`; a
+later `-Bdynamic` can still change that setting. To replay at that commit:
+
+```sh
+cargo kani --tests -p bald-args-parse-a --harness gnu_library_search_after_mode_sequence -Z concrete-playback --concrete-playback print
+```
+
+### Coverage and reproduction
+
+The defaults and transition harnesses call the production handlers for
+`-r`, `-shared`, `-pie`, `-no-pie`, `-static`, `-Bstatic` and `-Bdynamic`.
+GNU stores a single current output kind. Every shared state carries the fact
+that `-shared` occurred, and a later kind can retain that history. LLD stores
+three pending requests so a later `-no-pie` can repair a conflict. Both
+representations belong to the production parser.
+
+The transition proof starts from every value of each driver's ELF mode type.
+It compares the next state and finalization result with an independent switch
+table. Together with the default case this covers any finite ordering of the
+seven switches. A rejected GNU mode transition preserves the preceding mode
+and library search. The proof also checks the GNU leading-static marker,
+shared-mode history and the effective search for an earlier and a later
+operand. A third harness captures operands inside and after a scope containing
+`-r`, with or without a later `-no-pie` and `-Bdynamic`.
+
+A fourth harness checks the effects of clearing PIE for gold, suppressing
+dynamic output for GNU raw formats, and entering platform-specific mode
+through a PE shared setting or a Mach-O output selection. It checks the
+result of that transition from every ELF mode, including a Mach-O dylib with
+PIE and no earlier ELF `-shared`. The input-scope harnesses below cover the
+stack operations.
+
+| CLI operation | Spellings exercised in complete links |
+| --- | --- |
+| Select output | `-r` and the long names `relocatable`, `shared`, `Bshareable`, `pie`, `pic-executable`, `no-pie` |
+| GNU partial/shared aliases | `-i`, `-Ur`, `--Ur`, and `-G` without a numeric operand |
+| Select search | Long names `static`, `Bstatic`, `dn`, `non_shared`, `Bdynamic`, `dy`, `call_shared`; GNU `-a archive`, `-a shared`, `-a default` and their joined forms |
+| Save/restore search | Long names `push-state` and `pop-state` |
+| Request a library | `-lchoice`, `-l choice`, `--library choice`, `--library=choice`; LLD also accepts the two single-dash long forms |
+| Bald GNU extensions | `-nopie`, `--nopie`, `-no-pic-executable`, `--no-pic-executable` after `-pie` |
+
+For entries described as long names, the checker exercises both one and two
+leading dashes. The spelling checks cover selection of output kind or library
+provider. They do not exercise target-specific meanings such as constructor
+handling under GNU `-Ur`.
+
+On x86-64 Linux with GNU binutils, LLD, the glibc interpreter and Kani
+0.68.0, run:
+
+```sh
+python3 scripts/verify-elf-link-modes.py
+python3 scripts/verify-elf-unresolved-options.py
+python3 scripts/verify-elf-input-scopes.py
+```
+
+Each runner accepts `--linker PATH` for complete links only. The mode runner's
+2,616 links cover every sequence of up to three canonical switches, operand
+placement around `-r` and nested scopes, the spellings above, and the GNU
+restriction on a selected DSO after a leading static request. It checks ELF
+type, the PIE flag, the `choice` symbol and dynamic dependencies. It executes
+the GNU counterexample. A header-covering script isolates GNU's retained
+nonpaged layout in canceled partial links that need dynamic headers.
+The proof starts after spelling resolution. File lookup, interpreter policy,
+the emitted ELF and execution are checked with concrete inputs. Response
+files, general linker scripts and other object formats are outside this family.
+
+## Unresolved symbols
+
+An unresolved reference can come from a regular object or from a shared
+library used as input. Each source has its own policy. The last option
+addressing that source wins. Until one is given, an executable normally
+diagnoses the reference and a shared output permits it. In GNU mode an earlier
+`-shared` can also change the default for a subsequent executable. This claim concerns ordinary strong,
+default-visible references with the default diagnostic severity.
+
+| Option | Object reference | Input shared library's reference |
+| --- | --- | --- |
+| `--unresolved-symbols=report-all` | Report | Report |
+| `--unresolved-symbols=ignore-all` | Ignore | Ignore |
+| `--unresolved-symbols=ignore-in-object-files` | Ignore | Report |
+| `--unresolved-symbols=ignore-in-shared-libs` | Report | Ignore |
+| `-z defs`, `--no-undefined` | Report | Preserve |
+| `-z undefs` | Ignore | Preserve |
+| `--allow-shlib-undefined` | Preserve | Ignore |
+| `--no-allow-shlib-undefined` | Preserve | Report |
+
+For example, `--unresolved-symbols=report-all -z undefs` still requires
+an error for a missing symbol in an input shared library. Reversing the two
+options also requires an error for a missing symbol in a regular object.
+
+Run `python3 scripts/verify-elf-unresolved-options.py` on x86-64 Linux
+with the repository Rust toolchain, Kani 0.68.0, GNU `as`, `ld.bfd` and
+`ld.lld` on PATH. Use `--linker PATH` to run only the complete links.
+
+Kani checks the production default, then chooses an arbitrary typed object
+policy, shared-library preference and next option. Each transition must
+preserve the other source's preference or update both as the table specifies.
+It also checks the effective `-z defs` bit and the mode passed to symbol binding.
+Every combination can be checked directly. The base case and symbolic step
+cover any finite ordering or repetition of these options.
+
+The complete-link checker reaches every pair of prior settings (default,
+report or ignore on each axis). From each pair it exercises 13 command-line
+spellings, including joined and separate `--unresolved-symbols` arguments,
+plus the empty command-line policy. It links each sequence as an executable
+and as a shared library, with the missing symbol in each of the two kinds of
+input. It checks every outcome independently on Bald's GNU and LLD drivers,
+GNU ld and LLVM LLD. A success must produce the requested ELF kind and retain
+the input that references the missing symbol. An error must name the missing
+symbol and leave no output. These are 472 scenarios and 1,888 linker runs.
+
+### GNU output-mode history
+
+GNU ld keeps the permissive default from `-shared` when `-pie` or `-no-pie`
+switches the output back to an executable. An explicit option for one source
+of references overrides only that source. For example, with
+`-shared -no-pie -z defs`, a missing symbol in a regular object is an error.
+The same missing symbol in an input shared library is permitted. Bald formerly
+rejected both. The policy-setter proof passed on that implementation because
+the discrepancy arose when the parser finalized the settings.
+
+Kani checks finalization after leaving shared mode for both executable and
+PIE output. A second finalization proof checks both production diagnostic
+predicates for all four output kinds, including relocatable links, which
+defer these references. A cover exercises the case with an explicit object
+reporting policy and an inherited shared-library policy.
+
+The complete-link check exercises that boundary. It reaches all 45 combinations
+of output-mode history and unresolved-symbol policy, then tries each of the
+three mode flags and eight policy effects as the next option. Including the
+empty sequence, this gives 496 command lines, each tested with the reference
+in an object and in a DSO, on Bald in GNU mode and GNU ld. The checker reads
+the ELF type and the PIE flag as well as the diagnostics. The 1,984 additional
+links bring these two families to 3,872.
+
+A fourth harness crosses both drivers' resolved output modes with every
+reachable policy pair. It checks the production predicates for ordinary
+object and DSO references. A further 720 links put each of the nine policy
+pairs before and after five mode sequences on Bald and the references,
+bringing the suite to 4,592. A partial link must retain the object's undefined
+symbol with a relocation referring to it, even under an explicit reporting
+policy. A directly named DSO must be rejected in partial output. The next
+family takes the resulting reporting decision as its input.
+
+### Required symbols, archive extraction and retained shared libraries
+
+Both GNU ld and ELF LLD use `-u name` to request archive extraction. A name
+mentioned only by `-u` may remain undefined. GNU also accepts
+`--require-defined=name`. Every occurrence adds a separate obligation,
+including repetitions of the same name. GNU checks these in reverse command
+line order. LLD rejects this option at argument parsing.
+
+For example, suppose `both.so` exports `a` and `b`, and `entry.o` needs
+neither. Under `--as-needed` GNU drops the library. With
+`--require-defined=a --require-defined=b`, GNU reports first `b`, then `a`.
+Kani selected these two different missing names at commit `ecbca49080`.
+Bald's dependency checker reported only `a`. Replay the failing assertion with
+
+```sh
+cargo kani --lib -p bald-dso-selection-policy --harness gnu_required_symbol_occurrences -Z concrete-playback --concrete-playback print
+```
+
+Native testing found a separate publication error. Adding `--noinhibit-exec`
+made GNU report the missing names and write the output. Bald still returned a
+failure and left no executable. The fixed checker keeps these diagnostics
+independent of ordinary reference severity and warning promotion. GNU `-w`
+silences them and permits output. An object relocation against a required
+name still has its own ordinary unresolved-symbol policy.
+
+The Kani harness checks zero to three occurrences over two names, including
+duplicates, regular definitions, absent or weakly undefined names, and two
+candidate DSOs with independent export and retention choices. It checks the
+exact sequence of diagnostics and the decision to continue with or without
+forced output. It starts with the requirement list and symbol/provider facts.
+Real links check parsing, archive extraction, DSO retention, actual diagnostics
+and publication. A different fatal error may stop the link before final DSO
+selection. The proof makes no claim about the remaining diagnostics on that
+path.
+
+Native checks also exercise the ELF header anchor. GNU can emit an automatic
+`__ehdr_start` in the finished image and still diagnose
+`--require-defined=__ehdr_start` because it checked the requirement earlier.
+An explicit script assignment or `--defsym` can satisfy it. The checker
+examines the symbol in the forced output both with and without mapped headers.
+
+On x86-64 Linux with Kani, GNU binutils, ELF LLD and glibc, run
+
+```sh
+python3 scripts/verify-elf-required-symbols.py
+```
+
+The 1,544 native checks compare executable, PIE, shared and partial outputs
+across Bald's two ELF drivers and the two references. It inspects symbol tables and
+dynamic dependencies, executes published executables and PIEs, and checks
+that a partial link can preserve a relocation against a missing required
+name. Use `--linker PATH` to run the native cases on an existing binary.
+
+## Unresolved diagnostic severity and output retention
+
+For an ordinary strong undefined reference selected for reporting, the last
+of `--warn-unresolved-symbols` and `--error-unresolved-symbols` requests its
+severity. The last of `--fatal-warnings` and `--no-fatal-warnings` controls
+promotion. A separate setting remembers a request to retain output, including
+the implicit request from GNU `-w`.
+This produces observable differences between the two linkers.
+
+| Flags on an executable with one reported unresolved reference | GNU ld | LLVM LLD |
+| --- | --- | --- |
+| `--warn-unresolved-symbols --noinhibit-exec` | Warning, output written | Warning, output written |
+| `--noinhibit-exec --error-unresolved-symbols` | Error diagnostic, output written | Warning, output written |
+| `--warn-unresolved-symbols --fatal-warnings` | Warning, link fails | Error, link fails |
+| All of `--warn-unresolved-symbols`, `--fatal-warnings`, `--noinhibit-exec` | Warning, output written | Error, link fails |
+| `-w` alone | Silent, output written | Error, link fails |
+
+GNU keeps the diagnostic level and forced output independent. LLD makes a
+recoverable error a warning under `--noinhibit-exec`; its `--fatal-warnings`
+and `-w` then apply to that warning. An ignored ordinary reference produces no
+diagnostic in either driver.
+[GNU ld option handling](https://github.com/RTEMS/sourceware-mirror-binutils-gdb/blob/binutils-2_44/ld/lexsup.c#L1135-L1180) · [LLD recoverable errors](https://github.com/llvm/llvm-project/blob/llvmorg-22.1.8/lld/ELF/Driver.cpp#L83-L90) · [LLD warning controls](https://github.com/llvm/llvm-project/blob/llvmorg-22.1.8/lld/ELF/Driver.cpp#L656-L661)
+
+At `aa9b687a7b` Kani chose the first row from nine ordered pairs. The original
+Bald executable printed an error on the same input for which GNU ld printed a
+warning. Checking the second row also exposed an output difference: Bald in LLD
+mode exited 1 and left no file, while LLVM LLD exited 0 and wrote the image.
+To replay the original failing assertion at that commit:
+
+```sh
+cargo kani --tests -p bald-args-parse-a --harness gnu_unresolved_severity_pair -Z concrete-playback --concrete-playback print
+```
+
+The fixed default and transition harnesses use the production option handler,
+ordinary-reference diagnostic classification, and fatal-warning publication
+check. They start from every typed combination of requested severity and output
+retention and check one option step against the independent model. Together
+with the default, this covers every finite sequence of the six switches in both
+drivers. The transition also checks the `--no-warnings` spelling and the GNU
+`--noinhibit_exec` alias, including rejection by LLD. The reporting decision is
+symbolic, so each state is checked with a reported and an ignored reference. Both
+dialects' outcomes for an otherwise fatal warning under forced output have
+explicit reachability checks. As a sensitivity check, mapping every forced
+output to `ReportOnly` makes the transition proof fail for GNU warning mode.
+The proof assumes one ordinary reference and no independent cause of link failure.
+
+Run `python3 scripts/verify-elf-unresolved-severity.py` with the same x86-64
+Linux toolchain. Pass `--linker PATH` for native checks only. The 1,484 links
+exercise all six switches after every distinct prefix policy (12 GNU and
+16 LLD), plus default and alias cases. Four invocations check that LLD and
+Bald’s LLD driver reject the underscore alias even with forced output and
+suppressed warnings. The missing reference comes from a regular object or
+a DSO and is separately reported or ignored. The runner
+checks the named diagnostic, exit status, presence of a newly written output
+and ELF kind, then executes every accepted image. The object case reads the
+zero left by the unresolved relocation. The DSO case supplies the missing
+definition only at runtime. Diagnostic wording and output bytes are observed
+here on real files. Pre-existing output, other diagnostic classes and I/O
+failures have separate behavior outside this family.
+
+## Positional library selection
+
+Run `python3 scripts/verify-elf-input-scopes.py` on x86-64 Linux with the same
+tools, GNU `ar`, and the x86-64 glibc interpreter at
+`/lib64/ld-linux-x86-64.so.2`. Pass `--linker PATH` to check an existing Bald
+executable. The default command runs three Kani harnesses against the real
+`InputScope`, `InputState` and their Rust vector of saved frames.
+
+| Setting at an operand | Observable effect |
+| --- | --- |
+| `-Bstatic` or `-Bdynamic` | When an archive and a DSO both supply the requested library, the archive or DSO supplies its function. |
+| `--as-needed` or `--no-as-needed` | A DSO supplying a required symbol is retained. An otherwise unused DSO is retained only with `--no-as-needed`. |
+| `--whole-archive` or `--no-whole-archive` | An otherwise unreferenced archive member is included only with `--whole-archive`. |
+| GNU `--copy-dt-needed-entries` or its negation | An explicitly named DSO's dependency can satisfy a direct undefined reference when copying was enabled at the parent DSO. |
+
+A push saves the four flags active at that position. A pop restores the most
+recent saved settings. Operands that have already been recorded keep their
+original settings. Input format, lazy-object mode and group membership survive
+a pop with their current values.
+
+The base harness checks the default operand, empty-stack underflow, and reuse
+of an empty stack with arbitrary reserved capacity within the bound. The
+nested harness chooses all four flags independently in each of three scopes,
+records three operands, then pops twice. The stack-step harness starts with
+symbolic capacity and depth up to 1,048,576 frames. It selects an arbitrary
+older frame and checks that a push or pop preserves it. It checks the
+restored flags, stack length and the new top on a push, including a push that
+grows the allocation. Both deep pop and reallocation paths have reachability
+checks at 1,024 frames. The runner rejects an incomplete solver result. This
+bound applies to frame count. Allocation success and Kani's allocator model
+are assumptions.
+
+The link checker places five distinct sets of libraries before, inside and
+after two nested scopes. It exhausts all 512 assignments of the three common
+switches to the outer, middle and inner scopes, then makes 48 single-switch
+changes to check that the other settings survive. Four additional cases cover
+defaults, open frames at end of input and unmatched pops. These run on Bald
+in GNU and LLD mode and both reference linkers. Each successful image must
+have the expected archive definitions and ordered `DT_NEEDED` entries. Linux
+executes it and its exit status identifies which of the five functions came
+from archives. A referenced anchor DSO keeps the interpreter in use in every
+case. The entry object precedes the search switches, so output mode stays fixed.
+
+An additional 40 cases per GNU driver place a parent DSO in each scope and
+require its transitive dependency directly from the program. They check
+diagnostic, dependency entries and runtime result. Together the two families
+give 2,336 complete links. Other spellings, response-file expansion, linker
+scripts, and arbitrary archive graphs remain outside this complete-link family.
+
+## LLD paired `-z` options
+
+LLD's `getZFlag` reads its argument list in order. Each spelling updates one
+boolean, so the last occurrence in a pair wins and the other settings retain
+their values. The proof uses the following pairs and defaults from
+[LLVM LLD 22.1.8](https://github.com/llvm/llvm-project/blob/llvmorg-22.1.8/lld/ELF/Driver.cpp).
+
+| Positive keyword | Negative keyword | Default |
+| --- | --- | --- |
+| `combreloc` | `nocombreloc` | On |
+| `copyreloc` | `nocopyreloc` | On |
+| `now` | `lazy` | Off |
+| `relro` | `norelro` | On |
+| `text` | `notext` | On |
+| `sectionheader` | `nosectionheader` | On |
+| `keep-text-section-prefix` | `nokeep-text-section-prefix` | Off |
+| `pack-relative-relocs` | `nopack-relative-relocs` | Off |
+
+The base harness checks Bald's defaults. The step starts with eight arbitrary
+policy values and symbolically chooses any of the 16 keywords. It calls the
+production keyword handler, checks for errors and unknown-option warnings, and
+compares all eight resulting values with the single change allowed by the
+rule. Together the checks cover any finite sequence of these keywords for
+the eight observed settings. The executable check below exercises the COPY
+relocation consequence of that rule.
+
+**Counterexample before the fix.** Kani chose pair 1 (zero-based), positive
+spelling, with the prior COPY setting disabled. It failed the state assertion.
+A second counterexample failed the recognition assertion for the same keyword.
+The failing proof is committed at `48c77af783` with the original production
+code. This command prints the solver's inputs at that revision.
+
+```sh
+cargo kani --tests -p bald-args-values --harness lld_z_pair_transition -Z concrete-playback --concrete-playback print
+```
+
+A regular object reads a variable in a DSO using x86-64 RIP-relative
+addressing. With `-z nocopyreloc -z copyreloc`, LLD emits a COPY relocation
+in the executable. Bald used to warn about the second keyword, retain the
+first setting, and reject the link. With the fix, Linux runs the executable
+and reads the DSO's initial value through the copy.
+
+Run `python3 scripts/verify-elf-z-pairs.py` on x86-64 Linux with the same
+Kani toolchain, GNU `as` and `readelf`, GNU ld, LLD, and the glibc
+interpreter at `/lib64/ld-linux-x86-64.so.2`. It runs both proofs and
+checks every sequence of zero, one, or two COPY keywords on Bald and LLVM
+LLD. It also checks that GNU ld and Bald's GNU mode diagnose the LLD-only
+positive spelling. `--linker PATH` runs only the executable cases.
+
+## LLD dynamic relocation packing
+
+With `--pack-dyn-relocs=unknown --pack-dyn-relocs=none`, LLD links a shared
+object using ordinary relocations. Bald used to stop at `unknown`. Kani chose
+this pair from 49 ordered pairs before it was tried on either linker. Replay
+the failing acceptance assertion at commit `ce033f041d` with:
+
+```sh
+cargo kani --lib -p bald-args-parse-b --harness lld_relocation_packing_acceptance -Z concrete-playback --concrete-playback print
+```
+
+Two independent choices determine what LLD emits. The last
+`-z pack-relative-relocs` or `-z nopack-relative-relocs` selects whether the
+glibc override is active (default off). When active, it selects RELR with the
+glibc ABI dependency policy and suppresses Android packing. Otherwise only
+the last `--pack-dyn-relocs` value matters (default `none`). An invalid value
+in that position fails the link. Turning the override off can therefore
+expose a previously masked error. See
+[LLD 22.1.8 Driver.cpp](https://github.com/llvm/llvm-project/blob/llvmorg-22.1.8/lld/ELF/Driver.cpp#L1914-L1921).
+
+The Kani base and transition harnesses call Bald's production format setter,
+`-z` keyword handler and packing resolver. They check the stored choice even
+while masked, including which invalid value is reported, and all three output
+settings (RELR, Android, glibc). The initial state and one step from every
+mode and switch setting establish the result for any finite sequence over
+the four supported modes, two representative invalid strings and both
+switches. Argument tokenization and relocation encoding are outside the proof.
+
+Run `python3 scripts/verify-elf-relocation-packing.py` on x86-64 Linux with
+Kani, GNU as and LLVM LLD on PATH. It runs the proofs and links a shared object
+with both a local pointer and a preemptible symbol reference. For each driver
+it checks all 400 sequences of up to three choices (four modes, one invalid
+value and both switches), exercising both long-option spellings and a missing
+operand. It checks the dynamic tags and nonzero sizes for ordinary RELA,
+Android RELA and RELR tables, or the diagnostic and absence of an output file.
+Pass `--linker PATH` to run just the complete links.
+
+## LLD duplicate-definition options
+
+ELF LLD allows multiple definitions if `-z muldefs` occurs anywhere or the
+last of `--allow-multiple-definition` and `--no-allow-multiple-definition`
+allows them. The default rejects duplicate strong definitions.
+[LLD 22.1.8 readConfigs](https://github.com/llvm/llvm-project/blob/llvmorg-22.1.8/lld/ELF/Driver.cpp#L1357-L1360)
+
+At `57945af61f`, the nine ordered pairs of these options were presented to
+Kani. It chose `-z muldefs --no-allow-multiple-definition`. On a real link
+Bald reported `duplicate symbol: selected`. LLD accepted the same objects
+and ran the first definition. To reproduce the failing assertion at that commit:
+
+```sh
+cargo kani --tests -p bald-args-common --harness lld_multiple_definitions_pairs -Z concrete-playback --concrete-playback print
+```
+
+The default and transition proofs now check the production option state, its
+effective permission, and whether a future long option can revoke that
+permission. Induction covers any finite sequence of the three options.
+The ordinary binding proof independently checks definition selection with
+either permission and either linker personality. For direct, unversioned
+strong and weak section definitions it checks the exact winning file and
+symbol index and whether a duplicate needs reporting. The CLI-to-resolver
+wiring and the emitted executable are exercised by complete links.
+
+Run `python3 scripts/verify-elf-multiple-definitions.py` on x86-64 Linux with
+Kani, GNU as, LLVM LLD and an executable temporary directory. It runs all four
+harnesses and 640 links: 40 option sequences of length zero through three,
+four pairs of strong/weak providers, both input orders, on Bald and LLD.
+Each accepted image must execute the correct provider. Rejections must name
+both providers and leave the output path absent. Use `--linker PATH` for just
+the complete links. The ELF GNU driver has its own option grammar; GNU ld
+2.44 rejects the negative long spelling.
+
+## ELF archive group and library brackets
+
+LLVM ELF LLD uses one flag for group membership and another for lazy library
+extraction. Either opener enters a group. Closing a group can leave extraction
+lazy. For example, `--start-lib a.o --end-group b.o --end-lib c.o` makes both
+`a.o` and `b.o` lazy. Only `a.o` belongs to the group, and `c.o` is eager.
+At `c452e3a6b6`, Bald rejected the first `--end-group`. LLVM LLD 22 accepted
+the same link. Given a symbolic choice between the two openers, Kani selected
+`--start-lib` as the counterexample for the old group-close check. GNU ld
+permits nested explicit groups and rejects a close outside a group.
+[LLVM ELF Driver.cpp, createFiles](https://github.com/llvm/llvm-project/blob/llvmorg-22.1.8/lld/ELF/Driver.cpp#L2173-L2208)
+
+The Kani base and transition harnesses compare the production bracket handler
+against a four-state table. The transition ranges over both openers, both
+closers, every previous bracket diagnostic and every representable group ID.
+It checks the first diagnostic, group membership and the ID and laziness
+stamped on the next input. Bald uses a nonzero ID for a shared archive scan
+rank and zero for independently ranked inputs. Induction covers finite sequences
+whose group IDs fit in `u32`. A separate GNU harness checks one explicit group
+operation at arbitrary representable nesting depths, including the stray-close error.
+
+Run `python3 scripts/verify-elf-input-brackets.py` on x86-64 Linux with Kani,
+GNU as and LLVM LLD on PATH. It runs the three proofs and compares 341 command
+lines of up to four bracket options with LLVM LLD, including the short group
+spellings `-(` and `-)`. A distinct unreferenced object after each option
+makes lazy extraction visible in the output symbol table. Rejected commands
+must report the same first bracket error and leave no output. Pass `--linker PATH` to run just the 682 complete links.
+
+## ELF section address options
+
+GNU ld processes each `-Ttext`, `-Tdata`, `-Tbss` and `--section-start` in
+command-line order. LLD validates every named `--section-start`, then applies
+only the last short option for each of the three sections, in text/data/bss
+order. Consequently, LLD accepts `-Ttext=broken -Ttext=400000`. GNU ld
+diagnoses `broken`. Replacing the second option with `-Tdata=400000` or
+`--section-start=.text=400000` leaves the error pending in LLD. Bald
+previously rejected all three cases. The repeated-short mismatch surfaced in a reference-link comparison.
+[LLVM ELF Driver.cpp, getSectionStartMap](https://github.com/llvm/llvm-project/blob/llvmorg-22.1.8/lld/ELF/Driver.cpp)
+
+The state harnesses call the production option handlers. The precedence
+property covers both frontends, all four short/named pairings for each of the
+three sections and every 64-bit operand. A named request for a fourth section
+separates the pair. The harness reserves space for those two distinct names.
+The assertions check both effective addresses, the unique entry per section
+and the short addresses retained for linker scripts.
+A second property supplies two bad short operands, then a named override
+and an optional short repair. It checks the first surviving error for every
+ordered pair of sections. Clearing all pending errors
+on a repair made this assertion fail in Kani.
+
+GNU ld also saturates hexadecimal magnitudes above 64 bits to `UINT64_MAX`,
+including with a minus sign. An in-range negative magnitude wraps modulo
+2^64. The numeric harness compares the production parser with those rules
+and LLD's unsigned, range-checked grammar. It checks six boundary spellings
+across both frontends, including a padded maximum, a negative maximum and
+trailing junk after overflow. The old parser
+fails the Kani assertion for `10000000000000000` in GNU mode.
+
+Run `python3 scripts/verify-elf-section-starts.py` on x86-64 Linux with Kani,
+GNU as, GNU ld and LLVM LLD on PATH. The executable links compare the emitted
+addresses of `.text`, `.data`, `.bss` and `.extra`, or the first offending
+operand and absence of output. Relocatable links exercise boundary addresses
+without needing a loadable segment at the end of the address space. LLD
+information requests also check whether help takes priority and whether a
+version banner accompanies an address diagnostic. The runner compares 350
+frontend/argument combinations (700 invocations). Pass `--linker PATH`
+to run those comparisons alone.
+
+## Extending coverage
+
+| Family still open | Property to verify | What an independent complete link can observe |
+| --- | --- | --- |
+| Visibility-constrained and versioned references | Hidden and versioned references follow their own reporting rules under the ordinary policy switches. | Symbol binding and visibility, diagnostic, exit status, retained relocations |
+
+For each additional family, identify the state its handlers read and write.
+A flag that changes state consumed by two families needs a cross-family
+property. The driver's spelling tables identify aliases and argument arities.
+The semantic rules also need the production handlers and an independent
+reference for each frontend.

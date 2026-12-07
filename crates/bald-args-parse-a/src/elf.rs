@@ -1,9 +1,10 @@
 use super::{
     Bsymbolic, BuildId, CommonState, DiagnosticsState, ElfDynamicState, ElfLayoutState, ElfLinkState, Result,
-    load_dynamic_list, load_version_script, parse_orphan_handling, parse_section_address, parse_section_start,
+    apply_section_start, load_dynamic_list, load_version_script, parse_orphan_handling, parse_section_address,
     parse_u64, parse_unresolved,
 };
 use bald_args_elf::ElfOnlyOption;
+use bald_layout_control::ShortSection;
 pub(super) struct State<'state> {
     pub common: &'state mut CommonState,
     /// The `-L` directories so far, which ld searches for named scripts.
@@ -116,20 +117,16 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut 
             state.elf_dynamic.bsymbolic = Bsymbolic::NonWeakFunctions
         }
         "--no-undefined" | "-no-undefined" => state.elf_link.z.unresolved.set_defs(),
-        s if s.starts_with("--section-start=") => state.elf_layout.set_section_start(
-            parse_section_start(&s["--section-start=".len()..], state.common.mode.lld())?,
-            false,
-            state.common.mode.lld(),
-        ),
-        // -Ttext/-Tdata/-Tbss name the same request for the three
-        // sections a bare-metal link usually places by hand.
-        s if s.starts_with("-Ttext=") || s.starts_with("-Tdata=") || s.starts_with("-Tbss=") => {
-            let (which, addr) = s.split_once('=').unwrap();
-            state.elf_layout.set_section_start(
-                (format!(".{}", &which[2..]), parse_section_address(addr, state.common.mode.lld())?),
-                true,
-                state.common.mode.lld(),
-            );
+        s if s.starts_with("--section-start=") => {
+            apply_section_start(state.elf_layout, &s["--section-start=".len()..], state.common.mode.lld())?
+        }
+        s if let Some((section, joined)) = short_section_option(s) => {
+            let value = match joined {
+                Some(value) => value,
+                None => next(s)?,
+            };
+            let lld = state.common.mode.lld();
+            state.elf_layout.set_short_section_start(section, parse_section_address(value, lld), lld)?;
         }
         s if s.starts_with("--spare-dynamic-tags=") => {
             let value = &s["--spare-dynamic-tags=".len()..];
@@ -227,4 +224,16 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut 
         _ => return Ok(false),
     }
     Ok(true)
+}
+
+fn short_section_option(arg: &str) -> Option<(ShortSection, Option<&str>)> {
+    let tail = arg.strip_prefix("-T")?;
+    let (name, value) = tail.split_once('=').map_or((tail, None), |(name, value)| (name, Some(value)));
+    let section = match name {
+        "text" => ShortSection::Text,
+        "data" => ShortSection::Data,
+        "bss" => ShortSection::Bss,
+        _ => return None,
+    };
+    Some((section, value))
 }

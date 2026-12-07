@@ -305,6 +305,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-args-brackets"
+version = "1.0.0"
+
+[[package]]
 name = "bald-args-build-elf"
 version = "1.0.0"
 dependencies = [
@@ -492,10 +496,12 @@ name = "bald-args-parse-a"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "bald-args-brackets",
  "bald-args-common",
  "bald-args-diagnostics",
  "bald-args-elf",
  "bald-args-macho",
+ "bald-args-output-mode",
  "bald-args-parse-macho",
  "bald-args-pe-values",
  "bald-args-script",
@@ -505,6 +511,7 @@ dependencies = [
  "bald-args-values",
  "bald-driver-options",
  "bald-env",
+ "bald-layout-control",
  "bald-pool-policy",
 ]
 
@@ -514,6 +521,7 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-aarch64-errata-types",
+ "bald-args-brackets",
  "bald-args-common",
  "bald-args-diagnostics",
  "bald-args-elf",
@@ -794,6 +802,7 @@ name = "bald-args-state"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "bald-args-brackets",
  "bald-args-common",
  "bald-args-elf",
  "bald-args-elf-formats",
@@ -6162,6 +6171,7 @@ dependencies = [
  "bald-performance-policy",
  "bald-rayon",
  "bald-script-sections",
+ "bald-section-hints",
  "rustc-hash",
 ]
 
@@ -16723,6 +16733,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-resolve-binding"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-types",
+ "bald-input-types",
+ "bald-resolve-shard-state",
+ "bald-resolve-types",
+]
+
+[[package]]
 name = "bald-resolve-comdat"
 version = "1.0.0"
 dependencies = [
@@ -17432,6 +17452,7 @@ dependencies = [
  "bald-parallel-write",
  "bald-performance-policy",
  "bald-rayon",
+ "bald-resolve-binding",
  "bald-resolve-lazy-table",
  "bald-resolve-name-keys",
  "bald-resolve-names",

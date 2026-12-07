@@ -348,6 +348,12 @@ pub struct OutSecs {
     pub by_command: FxHashMap<usize, OutputSectionId>,
 }
 impl OutSecs {
+    /// The primary output section currently bound to this name.
+    #[inline]
+    fn primary_section(&self, name: &[u8]) -> Option<OutputSectionId> {
+        self.by_name.get(name).copied()
+    }
+
     /// The allocated sections' total size, saturating rather than wrapping.
     pub fn alloc_size(&self) -> u64 {
         self.secs.iter().filter(|s| s.flags & SHF_ALLOC != 0).map(|s| s.size).fold(0, u64::saturating_add)
@@ -357,7 +363,7 @@ impl OutSecs {
         if let Some(&index) = self.by_command.get(&command) {
             return index;
         }
-        let index = match self.by_name.get(name).copied() {
+        let index = match self.primary_section(name) {
             Some(previous) if self.secs[previous].script_index().is_some() => {
                 let index = self.add_unique(name, flags & !SHF_GROUP, array_type(name, sh_type));
                 let earlier = Some(command) < self.secs[previous].script_index();
@@ -440,7 +446,7 @@ impl OutSecs {
         let sh_type = if lld { sh_type } else { array_type(name, sh_type) };
         // Ordinary tables favor read-only hits; wide tables amortize entries.
         if self.by_name.len() < 256
-            && let Some(&index) = self.by_name.get(name)
+            && let Some(index) = self.primary_section(name)
             && (self.secs[index].script_index().is_some()
                 || if lld {
                     (self.secs[index].sh_type == SHT_NOTE) == (sh_type == SHT_NOTE)

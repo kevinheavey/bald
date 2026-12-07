@@ -111,6 +111,9 @@ fn image_base_follows_each_frontend() {
         ("+0x1000000", Some(0x100_0000), None),
         ("-1000", Some(0u64.wrapping_sub(0x1000)), None),
         (" 1000000", Some(0x100_0000), None),
+        ("0x10000000000000000", Some(u64::MAX), None),
+        ("-0x10000000000000000", Some(u64::MAX), None),
+        ("0x10000000000000000g", None, None),
         ("1g", None, None),
     ] {
         assert_eq!(image_base("ld.bfd", &["-Ttext-segment", value]), gnu, "ld -Ttext-segment {value:?}");
@@ -123,4 +126,18 @@ fn image_base_follows_each_frontend() {
     for program in ["ld.bfd", "ld.lld", "x86_64-w64-mingw32-ld"] {
         assert_eq!(image_base(program, &["-m", "i386pep", "--image-base=4194304"]), Some(0x40_0000), "{program}");
     }
+}
+
+#[test]
+fn only_lld_discards_a_superseded_short_address_error_for_the_same_section() {
+    for flag in ["-Ttext", "-Tdata", "-Tbss"] {
+        let bad = format!("{flag}=broken");
+        let repaired = [bad.as_str(), flag, "400000"];
+        assert!(accepted("ld.lld", &repaired));
+        assert!(!accepted("ld.bfd", &repaired));
+        assert!(!accepted("ld.lld", &[flag, "400000", &bad]));
+        assert!(!accepted("ld.lld", &[&bad, "--section-start", &format!(".{}=400000", &flag[2..])]));
+        assert!(!accepted("ld.lld", &["--section-start", &format!(".{}=broken", &flag[2..]), flag, "400000"]));
+    }
+    assert!(!accepted("ld.lld", &["-Tbss=broken", "-Tdata=broken", "-Tbss=600000"]));
 }

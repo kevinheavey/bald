@@ -2,6 +2,7 @@
 use bald_args_elf::{UndefAction, Unresolved};
 
 /// The most recent explicit choice between --warn- and --error-unresolved-symbols.
+#[cfg_attr(kani, derive(kani::Arbitrary))]
 #[derive(Clone, Copy, Default, Eq, PartialEq)]
 pub enum Severity {
     #[default]
@@ -10,6 +11,7 @@ pub enum Severity {
 }
 
 /// Diagnostic requests are independent until the driver resolves them.
+#[cfg_attr(kani, derive(kani::Arbitrary))]
 #[derive(Clone, Copy, Default)]
 pub struct DiagnosticPolicy {
     pub severity: Severity,
@@ -34,6 +36,7 @@ impl DiagnosticPolicy {
     }
 }
 
+#[cfg_attr(kani, derive(kani::Arbitrary))]
 #[derive(Clone, Copy, Default, Debug, Eq, PartialEq)]
 pub enum Preference {
     #[default]
@@ -44,6 +47,7 @@ pub enum Preference {
 
 // Resolution and binding also observe whether -z defs is active. A later
 // reporting mode preserves it, while an ignoring mode clears it.
+#[cfg_attr(kani, derive(kani::Arbitrary))]
 #[derive(Clone, Copy, Default)]
 enum ObjectPolicy {
     #[default]
@@ -54,6 +58,7 @@ enum ObjectPolicy {
     Ignore,
 }
 
+#[cfg_attr(kani, derive(kani::Arbitrary))]
 #[derive(Clone, Copy, Default)]
 pub struct UnresolvedPolicy {
     objects: ObjectPolicy,

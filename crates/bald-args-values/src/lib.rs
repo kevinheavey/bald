@@ -8,7 +8,7 @@ use bald_elf_types::{
     DF_1_ORIGIN, DF_ORIGIN,
 };
 use bald_error::implementation::{literal, message as msg, missing_message as missing_msg};
-use bald_layout_control::SeparateCode;
+use bald_layout_control::{InvalidSectionAddress, SeparateCode};
 use std::path::{Path, PathBuf};
 /// Consume the next option value, retaining the flag in missing-value errors.
 #[inline]
@@ -624,6 +624,17 @@ pub fn parse_unresolved(mode: &str) -> Result<Unresolved> {
         }
     })
 }
+pub fn apply_section_start(layout: &mut ElfLayoutState, spec: &str, lld: bool) -> Result<()> {
+    match parse_section_start(spec, lld) {
+        Ok(request) => layout.set_section_start(request, lld),
+        Err(error) if lld => {
+            layout.named_address_error.get_or_insert(error);
+        }
+        Err(error) => return Err(error),
+    }
+    Ok(())
+}
+
 pub fn parse_section_start(spec: &str, lld: bool) -> Result<(String, u64)> {
     let Some((name, addr)) = spec.split_once('=').filter(|(_, addr)| !addr.is_empty()) else {
         return Err(msg(format!("--section-start expects NAME=ADDRESS, got `{spec}`")));
@@ -631,8 +642,8 @@ pub fn parse_section_start(spec: &str, lld: bool) -> Result<(String, u64)> {
     Ok((name.to_string(), parse_section_address(addr, lld)?))
 }
 /// Hexadecimal section/segment addresses. GNU also takes leading ASCII space, a
-/// sign (mod 2^64), `0X`, and "" as 0 (strtoul). No trailing padding.
-pub fn parse_section_address(text: &str, lld: bool) -> Result<u64> {
+/// sign, `0X`, and "" as 0. GNU strtoul returns u64::MAX on overflow for either sign.
+pub fn parse_section_address(text: &str, lld: bool) -> Result<u64, InvalidSectionAddress> {
     let body = if lld { text } else { text.trim_start_matches([' ', '\t', '\n', '\r', '\x0b', '\x0c']) };
     let (negative, body) = match (lld, body.as_bytes().first()) {
         (false, Some(b'-')) => (true, &body[1..]),
@@ -640,12 +651,17 @@ pub fn parse_section_address(text: &str, lld: bool) -> Result<u64> {
         _ => (false, body),
     };
     let hex = body.strip_prefix("0x").or_else(|| if lld { None } else { body.strip_prefix("0X") }).unwrap_or(body);
-    let value = match u64::from_str_radix(hex, 16) {
-        _ if !lld && text.is_empty() => 0,
-        Ok(value) if hex.bytes().all(|b| b.is_ascii_hexdigit()) => value,
-        _ => return Err(msg(format!("cannot parse address `{text}`"))),
-    };
-    Ok(if negative { value.wrapping_neg() } else { value })
+    if !lld && text.is_empty() {
+        return Ok(0);
+    }
+    if !hex.is_empty() && hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        match u64::from_str_radix(hex, 16) {
+            Ok(value) => return Ok(if negative { value.wrapping_neg() } else { value }),
+            Err(_) if !lld => return Ok(u64::MAX),
+            Err(_) => {}
+        }
+    }
+    Err(InvalidSectionAddress(text.into()))
 }
 pub fn parse_u64(val: &str) -> Result<u64, std::num::ParseIntError> {
     if let Some(hex) = val.strip_prefix("0x").or_else(|| val.strip_prefix("0X")) {

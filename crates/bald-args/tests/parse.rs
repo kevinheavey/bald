@@ -362,6 +362,27 @@ fn groups_must_be_balanced_brackets() {
 }
 
 #[test]
+fn lld_group_end_preserves_library_extraction_and_diagnostics() {
+    let parse_lld = |args| {
+        parse_with_diagnostics_and_program(
+            &bald_args_diagnostics::Diagnostics::default(),
+            args,
+            Some(std::ffi::OsStr::new("ld.lld")),
+        )
+    };
+    let words = ["--start-lib", "one.o", "--end-group", "two.o", "--start-group", "three.o", "--end-lib", "four.o"];
+    let ControlFlow::Continue(args) = parse_lld(words.as_slice().iter().copied()).unwrap() else { panic!() };
+    let inputs: Vec<_> = args.common.inputs.iter().map(|input| (input.group, input.lazy)).collect();
+    assert_eq!(inputs, [(1, true), (0, true), (2, true), (0, false)]);
+
+    let invalid = ["--end-lib", "--end-group", "entry.o"];
+    let error = parse_lld(invalid.as_slice().iter().copied()).err().unwrap();
+    assert!(error.to_string().contains("stray --end-lib"), "{error}");
+    let help = ["--end-group", "--help"];
+    assert!(matches!(parse_lld(help.as_slice().iter().copied()).unwrap(), ControlFlow::Break(_)));
+}
+
+#[test]
 fn joined_short_options_take_their_values() {
     let a = ok_bfd(&["-usym", "-R/no/such/dir", "a.o"]);
     assert_eq!(a.elf.dynamic.undefined, ["sym", "_start"]);

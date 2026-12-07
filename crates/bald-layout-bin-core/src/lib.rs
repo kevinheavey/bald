@@ -1,4 +1,8 @@
 mod gnu_text;
+#[cfg(not(kani))]
+mod hinted;
+#[cfg(kani)]
+pub mod hinted;
 mod parallel;
 mod serial;
 use anyhow::Result;

@@ -141,7 +141,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         // command line without inputs stops there.
         "-v" | "-V" => state.common.print_version = true,
         "--help" if state.common.mode.lld() => {
-            state.common.deferred_print.get_or_insert(PrintRequest::Help);
+            state.common.deferred_print = Some(PrintRequest::Help);
         }
         "--help" => {
             return Ok(ParseAction::Print(PrintRequest::Help));

@@ -1,4 +1,4 @@
-use bald_args_state::brackets::{Bracket, LldBrackets};
+use bald_args_brackets::{Bracket, LldBrackets};
 
 #[test]
 fn all_short_bracket_sequences_preserve_the_first_diagnostic() {

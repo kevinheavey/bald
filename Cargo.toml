@@ -53,6 +53,7 @@ bald-arena-core = { path = "crates/bald-arena-core", version = "1.0.0" }
 bald-arena-counter = { path = "crates/bald-arena-counter", version = "1.0.0" }
 bald-arena-stock = { path = "crates/bald-arena-stock", version = "1.0.0" }
 bald-args = { path = "crates/bald-args", version = "1.0.0" }
+bald-args-brackets = { path = "crates/bald-args-brackets", version = "1.0.0" }
 bald-args-build-elf = { path = "crates/bald-args-build-elf", version = "1.0.0" }
 bald-args-build-id = { path = "crates/bald-args-build-id", version = "1.0.0" }
 bald-args-common = { path = "crates/bald-args-common", version = "1.1.0" }
@@ -1085,6 +1086,7 @@ bald-resolve-run = { path = "crates/bald-resolve-run", version = "1.0.0" }
 bald-resolve-scan-order = { path = "crates/bald-resolve-scan-order", version = "1.0.0" }
 bald-resolve-script-opening = { path = "crates/bald-resolve-script-opening", version = "1.0.0" }
 bald-resolve-section-names = { path = "crates/bald-resolve-section-names", version = "1.0.0" }
+bald-resolve-binding = { path = "crates/bald-resolve-binding", version = "1.0.0" }
 bald-resolve-shard-state = { path = "crates/bald-resolve-shard-state", version = "1.0.0" }
 bald-resolve-shards = { path = "crates/bald-resolve-shards", version = "1.0.0" }
 bald-resolve-symver = { path = "crates/bald-resolve-symver", version = "1.0.0" }
@@ -1308,6 +1310,9 @@ codegen-units = 16
 [patch.crates-io]
 # Development-only differential oracles; see third-party/wasmparser/BALD-PATCH.md.
 wasmparser = { path = "third-party/wasmparser" }
+
+[workspace.lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }
 
 [workspace.lints.clippy]
 # Only the public link crates may re-export; scripts/check-pub-use.py enforces it.

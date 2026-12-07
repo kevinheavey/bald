@@ -185,6 +185,21 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
             if let Some(error) = &state.optimization.emulation_error {
                 bail!("{error}");
             }
+            if matches!(state.common.deferred_print, Some(PrintRequest::Help)) {
+                return Ok(ControlFlow::Break(render(PrintRequest::Help)));
+            }
+            let address_error = state
+                .elf_layout
+                .named_address_error
+                .take()
+                .or_else(|| state.elf_layout.check_short_section_starts().err().map(anyhow::Error::from));
+            if let Some(error) = address_error {
+                if state.common.print_version || matches!(state.common.deferred_print, Some(PrintRequest::Version)) {
+                    use std::io::Write as _;
+                    let _ = write!(std::io::stdout(), "{}", version());
+                }
+                return Err(error);
+            }
             let mut version_banner = None;
             if state.common.print_version {
                 if state.macho.ld64_syntax {
@@ -231,6 +246,12 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
             }
             if let Some(request) = state.common.deferred_print.take() {
                 return Ok(ControlFlow::Break(render(request)));
+            }
+            if lld
+                && !pe_gnu
+                && let Some(error) = state.input.lld_brackets.error()
+            {
+                bail!("{error}");
             }
             if state.input.default_dirlist.is_some() {
                 state.common.information.no_standard_libraries = true;
@@ -476,12 +497,7 @@ fn finalize_state(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> Resu
         state.script.script_targets.clear();
         state.script.script_targets.push(format.clone());
     }
-    if state.common.mode.relocatable() {
-        // A partial link cannot consume a shared library, even after -Bdynamic.
-        for input in &mut state.input.inputs {
-            input.link_static = true;
-        }
-    }
+    bald_args_common::finish_library_search(&mut state.input.inputs, state.common.mode.relocatable());
     // A replacing script controls .eh_frame_hdr placement, as in GNU ld.
     if !state.elf_layout.eh_frame_hdr_explicit
         && (state.optimization.oformat.is_some()
@@ -750,22 +766,7 @@ fn finish_parse<'arg>(
         input_stack: _,
     } = state;
     optimization.opt_level = Some(macho.optimize);
-    let InputState {
-        native_argv: _,
-        inputs,
-        lib_dirs,
-        as_needed,
-        copy_needed: _,
-        whole_archive: _,
-        link_static,
-        binary_format: _,
-        lazy_objects: _,
-        group_depth: _,
-        groups: _,
-        lld_brackets,
-        lld_options,
-        default_dirlist: _,
-    } = input;
+    let InputState { inputs, lib_dirs, as_needed, link_static, lld_brackets, lld_options, .. } = input;
 
     let no_section_headers = elf_link.z.no_section_headers;
     let allow_multiple_def = elf_link.z.multiple_definitions.allowed();

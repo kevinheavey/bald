@@ -1,8 +1,14 @@
 mod driver;
 mod elf;
+#[cfg(not(kani))]
 mod link_mode;
+#[cfg(kani)]
+pub mod link_mode;
 mod reporting;
+#[cfg(not(kani))]
 mod unresolved_action;
+#[cfg(kani)]
+pub mod unresolved_action;
 use anyhow::{Result, bail};
 use bald_args_common::{Input, InputKind};
 use bald_args_elf::{Bsymbolic, BuildId, SectionOrder};
@@ -12,7 +18,7 @@ use bald_args_state::{
     CommonState, DiagnosticsState, ElfDynamicState, ElfLayoutState, ElfLinkState, InputState, ParseAction,
 };
 use bald_args_values::{
-    check_input_format, parse_compress_rule, parse_orphan_handling, parse_section_address, parse_section_start,
+    apply_section_start, check_input_format, parse_compress_rule, parse_orphan_handling, parse_section_address,
     parse_u64, parse_unresolved,
 };
 use std::path::PathBuf;

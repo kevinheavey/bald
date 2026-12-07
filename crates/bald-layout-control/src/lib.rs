@@ -1,5 +1,39 @@
 use anyhow::{Result, bail};
 
+/// An invalid numeric operand retained until the frontend decides whether to report it.
+#[derive(Debug, PartialEq, Eq)]
+pub struct InvalidSectionAddress(pub Box<str>);
+
+impl std::fmt::Display for InvalidSectionAddress {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "cannot parse address `{}`", self.0)
+    }
+}
+
+impl std::error::Error for InvalidSectionAddress {}
+
+/// ELF sections with a dedicated command-line address option.
+#[derive(Clone, Copy)]
+pub enum ShortSection {
+    Text,
+    Data,
+    Bss,
+}
+
+impl ShortSection {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Text => ".text",
+            Self::Data => ".data",
+            Self::Bss => ".bss",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        [Self::Text, Self::Data, Self::Bss].into_iter().find(|section| section.name() == name)
+    }
+}
+
 /// `-z separate-loadable-segments`, `-z separate-code`, `-z noseparate-code`:
 /// how much padding goes between LOAD segments whose permissions differ.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]

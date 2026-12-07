@@ -1,0 +1,99 @@
+"""Shared setup and ELF image checks for the static x86-64 verification families."""
+
+import json
+from pathlib import Path
+import subprocess
+
+from elf_facts import Elf
+from elf_verify import Checker
+
+
+LEA = bytes.fromhex("48 8d 3d")
+EXIT = bytes.fromhex("b8 3c 00 00 00 0f 05")
+COLD_FLAGS = ("--no-incremental", "--no-fork", "--threads=1", "-static", "-e", "_start")
+
+
+def require(condition, reason):
+    if not condition:
+        raise ValueError(reason)
+
+
+def section(elf, name):
+    entries = [s for s in elf.sections if s["name"] == name]
+    require(len(entries) == 1, f"expected one {name} section, got {len(entries)}")
+    return entries[0]
+
+
+def dynamic_flags(elf):
+    needed = []
+    pie = False
+    for dyn in (s for s in elf.sections if s["type"] == 6):
+        strings = elf.sections[dyn["link"]]
+        for off in range(dyn["offset"], dyn["offset"] + dyn["size"], dyn["entsize"]):
+            tag, value = elf.u("qQ", off)
+            if tag == 1:
+                needed.append(elf.cstr(strings["offset"] + value))
+            if tag == 0x6ffffffb:
+                pie = bool(value & 0x08000000)
+    return needed, pie
+
+
+def assemble(work, source):
+    path = work / "template.o"
+    subprocess.run(["as", "--64", "-o", path], input=source, text=True, check=True)
+    return path.read_bytes()
+
+
+def static_image(path, layout):
+    elf = Elf(path.read_bytes())
+    require((elf.is64, elf.e, elf.type, elf.machine) == (True, "<", 2, 62), "expected a static x86-64 ET_EXEC")
+    require(all(p["type"] not in (2, 3) for p in elf.segments), "unexpected PT_DYNAMIC or PT_INTERP")
+    checks = Checker(elf)
+    checks.structure()
+    checks.segments()
+    checks.symbols()
+    require(not checks.problems, checks.problems)
+
+    text, data = section(elf, ".text"), section(elf, ".data")
+    require((text["type"], text["flags"], data["type"], data["flags"]) == (1, 6, 1, 3), "wrong section type or flags")
+    require(layout is None or (text["addr"], data["addr"]) == layout, "requested VMAs were not honored")
+    loads = [p for p in elf.segments if p["type"] == 1 and p["memsz"]]
+    last_page_end = 0
+    for p in loads:
+        end = p["vaddr"] + p["memsz"]
+        require((p["offset"] - p["vaddr"]) % 4096 == 0 and end <= 1 << 64, "invalid load geometry")
+        require(p["vaddr"] // 4096 >= last_page_end, "load mappings overlap at page granularity")
+        last_page_end = (end + 4095) // 4096
+    for s, flags in ((text, 5), (data, 6)):
+        load = checks.load_of(s)
+        require(load is not None and load["flags"] == flags, f"wrong load permissions for {s['name']}")
+    return elf, text, data
+
+
+def verify_policy_harnesses(harnesses, covers, package="bald-args-state", target="--tests"):
+    args = ["cargo", "kani", target, "-p", package]
+    for harness in harnesses:
+        args.extend(("--harness", harness))
+    proof = subprocess.run(args, cwd=Path(__file__).resolve().parents[1], stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, text=True)
+    print(proof.stdout, end="", flush=True)
+    proof.check_returncode()
+    # Kani 0.68 can print a success summary from a partial CBMC result after resource exhaustion.
+    require("out of memory" not in proof.stdout.lower()
+            and f"{len(harnesses)} successfully verified harnesses" in proof.stdout, "incomplete Kani verification")
+    for cover in covers:
+        require(any(cover in check and "Status: SATISFIED" in check for check in proof.stdout.split("\nCheck ")),
+                f"Kani did not establish reachability for {cover}")
+
+
+def build_linker():
+    root = Path(__file__).resolve().parents[1]
+    build = subprocess.run(["cargo", "build", "--locked", "--no-default-features", "-p", "bald-elf",
+                            "--message-format=json-render-diagnostics"], cwd=root, stdout=subprocess.PIPE,
+                           text=True, check=True)
+    for line in build.stdout.splitlines():
+        artifact = json.loads(line)
+        if (artifact["reason"] == "compiler-artifact" and artifact["target"]["name"] == "bald-elf"
+                and artifact.get("executable")):
+            return Path(artifact["executable"])
+    raise RuntimeError("Cargo did not report a bald-elf executable")
