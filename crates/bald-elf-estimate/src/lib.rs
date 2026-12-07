@@ -296,7 +296,7 @@ pub fn input_bytes_estimate(inputs: &[Input], allow_archive_rescue: bool) -> Inp
 
 #[cfg(test)]
 mod tests {
-    use super::{ESTIMATE_POLICY, names_shared_library, placement_sizes};
+    use super::{ESTIMATE_POLICY, names_shared_library, placement_sizes, placement_sizes_known};
     use bald_args_common::{Input, InputKind};
 
     #[test]
@@ -316,13 +316,13 @@ mod tests {
         };
         let few: Vec<_> = (0..3).map(|i| input(&i.to_string())).collect();
         let nominal = ESTIMATE_POLICY.nominal_library_bytes();
-        assert_eq!(placement_sizes(&few, None, None, false, None), (None, None, 3));
-        assert_eq!(placement_sizes(&few, Some(7), None, true, None), (Some(7), None, 3));
-        assert_eq!(placement_sizes(&few, None, None, true, Some(9)), (Some(9), None, 3));
-        assert_eq!(placement_sizes(&few, None, None, true, None), (Some(3 * nominal), None, 3));
+        assert_eq!(placement_sizes(&few, None, None, false), (None, None, 3));
+        assert_eq!(placement_sizes(&few, Some(7), None, true), (Some(7), None, 3));
+        assert_eq!(placement_sizes_known(&few, None, None, true, Some(9)), (Some(9), None, 3));
+        assert_eq!(placement_sizes(&few, None, None, true), (Some(3 * nominal), None, 3));
         // Pricing stops at the first input past the short-link bound.
         let many: Vec<_> = (0..10_000).map(|i| input(&i.to_string())).collect();
-        let (priced, _, _) = placement_sizes(&many, None, None, true, None);
+        let (priced, _, _) = placement_sizes(&many, None, None, true);
         let priced = priced.unwrap();
         assert!((bald_jobserver::SHORT_LINK_BYTES..bald_jobserver::SHORT_LINK_BYTES + nominal).contains(&priced));
     }
