@@ -1122,3 +1122,41 @@ byte-identical unless a stage says otherwise.
 Gate for continuing after stages 1-2: the ladder's 128-function `dead`
 link and `stage-gc` must improve by at least the map build's cost, and no
 real row may regress.
+
+### Stages 1-2 results (2026-12-08): dropped
+
+Built on branch `rewrite/one-pass-definitions`. A crate
+`bald-resolve-link-names` scatters every input's global rows into
+occurrences and numbers each name once per hash bucket in input order, with
+the per-name facts one-pass selection needs. Selection reads it instead of
+its own map. Resolution adopts the numbered occurrences through a
+`KeyTable` trait (`adopted_key`, `key_in_shard`) and numbers by key.
+Outputs stayed byte-identical and the one-pass check passed throughout.
+
+Against the base, the definition-heavy links improved: `stage-gc` x16
+-5 to -6 ms (-6%), the ladder's 128-function `dead` link -2 ms. Every
+variant lost elsewhere:
+
+| Variant | Zed | Bevy | Small archive links | `stage-select` x4 |
+|---|---:|---:|---:|---:|
+| Per-input occurrences, all rows numbered | -0.3% (noise, 15 pairs) | -0.4% (noise) | +0.1 to +0.2 ms | +9% |
+| Definitions only, objects by lookup | +1.1% | +1.9% | +0.1 ms | +1 ms |
+| Shard-major occurrences | +1.3 to +2.0% | +1.6% | +0.2 to +0.3 ms | worse |
+
+On reference-heavy links (`stage-select` x16, three rows per definition)
+selection paid ~4.6 ms more: counting and scattering every row (1.5 ms,
+cold metadata), numbering (1.9 ms against the old map's 0.7), a slower
+wave phase (+1 ms) and publishing occurrences (0.7 ms). Resolution gave
+back only ~0.5 ms there, since references still need a probe per
+occurrence.
+
+Lessons:
+- A shared table helps only where definitions dominate occurrences. Real
+  Rust links are not that shape: their gain stayed inside the noise.
+- Moving occurrence building from resolution (where phase 1 overlaps COMDAT
+  dedup) into selection puts it on the critical path.
+- Table sizing matters: half-sized tables rehash on unique-definition
+  archives (numbering 5.95 ms instead of ~1.5); per-input atomic counters
+  contended badly.
+- Early "-1.8% on Zed" readings from 9 pairs were noise; Zed needs 15+
+  pairs, or more, to resolve 1%.
