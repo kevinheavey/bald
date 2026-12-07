@@ -1,10 +1,9 @@
-use bald_address_domains::{FileOffset, Lma};
-use bald_layout_merge_types::{OutputSection, OutputSectionId};
-use bald_layout_script_state::{PassInputs, ScriptLayoutInputs};
+mod support;
+
+use bald_layout_merge_types::OutputSectionId;
 use bald_layout_script_types::LinkerMade;
-use bald_output_section_bits::{BackendMetadata, HostedInputs, ScriptInputPolicy};
-use bald_script_sections::Command;
-use std::num::NonZeroU32;
+use bald_output_section_bits::BackendMetadata;
+use support::{WalkOptions, script_section, walk};
 
 #[test]
 fn empty_backend_after_overlay_keeps_aligned_history_for_overlapping_data() {
@@ -24,32 +23,11 @@ fn empty_backend_after_overlay_keeps_aligned_history_for_overlapping_data() {
         ]
         .into_iter()
         .map(|(name, size, flags, sh_type, align)| {
-            let command = script
-                .commands()
-                .iter()
-                .position(|command| matches!(command, Command::Output(output) if output.name.as_bytes() == name));
-            OutputSection {
-                mbind_node: 0,
-                name: name.into(),
-                flags,
-                sh_type,
-                script_command: command.and_then(|at| NonZeroU32::new(at as u32 + 1)),
-                align,
-                size,
-                entsize: 0,
-                addr: 0,
-                lma: Lma::new(0),
-                offset: FileOffset::new(0),
-                rank: 0,
-                inputs: HostedInputs::ORDINARY,
-                script_name_primary: true,
-                backend_metadata: if command.is_none() {
-                    BackendMetadata::generated(align, true)
-                } else {
-                    BackendMetadata::NONE
-                },
-                script_input_policy: ScriptInputPolicy::NONE,
+            let mut output = script_section(&script, name, flags, sh_type, size, align);
+            if output.script_command.is_none() {
+                output.backend_metadata = BackendMetadata::generated(align, true);
             }
+            output
         })
         .collect();
         let generated = [
@@ -71,44 +49,18 @@ fn empty_backend_after_overlay_keeps_aligned_history_for_overlapping_data() {
             },
         ];
         let order: Vec<_> = (0..6).map(OutputSectionId::from_u32).collect();
-        bald_layout_script_walk::one_pass(
+        walk(
             &mut outputs,
-            &mut [],
-            &PassInputs {
-                empty_retention: Default::default(),
-                reserved_loads: 0,
-                reuse: None,
-                layout: ScriptLayoutInputs {
-                    by_command: &[],
-                    early_defined: None,
-                    sections: &script,
-                    order: &order,
-                    script_dots: &[],
-                    object_symbols: &Default::default(),
-                    provided_symbols: &Default::default(),
-                    base: 0,
-                    page: 4096,
-                    segments: bald_layout_placement::SegmentRules::gnu(false),
-                    headerless: false,
-                    load_headers: false,
-                    always_made: &[(b".rela.dyn", 2), (b".got", 3)],
-                },
-                plans: &[],
-                anchors: &[1, 2, 3, 3, 4, 4],
-                dots: &Default::default(),
-                previous_sections: &Default::default(),
-                previous_relro_len: None,
-                previous_symbols: None,
-                headers_size: 64,
-                assign_addresses: true,
-                relocatable: false,
-                lld: false,
-                injected_tails: &[],
+            &script,
+            &order,
+            &[1, 2, 3, 3, 4, 4],
+            WalkOptions {
+                headerless: false,
+                always_made: &[(b".rela.dyn", 2), (b".got", 3)],
                 linker_made: &generated,
+                ..WalkOptions::default()
             },
-            bald_elf_types::Arch::X86_64,
-        )
-        .unwrap();
+        );
         assert_eq!(outputs[4].addr, 0x20005);
         assert_eq!(outputs[4].lma.get(), expected, "data size {data_size}");
     }

@@ -1,9 +1,9 @@
-use bald_layout_merge_types::{OutputSection, OutputSectionId};
-use bald_layout_script_state::{PassInputs, ScriptLayoutInputs};
+mod support;
+
+use bald_layout_merge_types::OutputSectionId;
 use bald_script_env::SectionRef;
 use bald_script_expr::eval::SymbolSection;
-use bald_script_sections::Command;
-use std::num::NonZeroU32;
+use support::{WalkOptions, script_section, walk};
 
 #[test]
 fn lld_restores_nonalloc_dot_without_restoring_the_current_output_owner() {
@@ -17,15 +17,9 @@ fn lld_restores_nonalloc_dot_without_restoring_the_current_output_owner() {
                 [(b".text".as_slice(), 12, 6), (b".query", 48, 2), (b".info", 1, 0), (b".tail", 1, 2)]
                     .into_iter()
                     .map(|(name, size, flags)| {
-                        let command = script
-                            .commands()
-                            .iter()
-                            .position(|c| matches!(c, Command::Output(o) if o.name.as_bytes() == name))
-                            .unwrap();
-                        OutputSection {
-                            script_command: NonZeroU32::new(command as u32 + 1),
-                            ..bald_test_support_output_section::section(name, flags, 1, size, 1, 0)
-                        }
+                        let output = script_section(&script, name, flags, 1, size, 1);
+                        assert!(output.script_command.is_some());
+                        output
                     })
                     .collect();
             let order: Vec<_> = (0..4).map(OutputSectionId::from_u32).collect();
@@ -36,48 +30,18 @@ fn lld_restores_nonalloc_dot_without_restoring_the_current_output_owner() {
                 .map(|a| (a.id, u64::from(a.name == "inside_end")))
                 .collect();
             let provided = script.effective_assignments().filter(|a| a.provide).map(|a| a.id).collect();
-            let (pass, _) = bald_layout_script_walk::one_pass(
+            let pass = walk(
                 &mut outputs,
-                &mut [],
-                &PassInputs {
-                    reserved_loads: 0,
-                    empty_retention: Default::default(),
-                    reuse: None,
-                    layout: ScriptLayoutInputs {
-                        by_command: &[],
-                        early_defined: None,
-                        sections: &script,
-                        order: &order,
-                        script_dots: &[],
-                        object_symbols: &Default::default(),
-                        provided_symbols: &provided,
-                        base: 0,
-                        page: 4096,
-                        segments: bald_layout_placement::SegmentRules {
-                            separate_code: false,
-                            lld: bald_layout_placement::LldSegments::when(true, true, None),
-                            paging: bald_layout_placement::Paging::Demand,
-                        },
-                        headerless: true,
-                        load_headers: false,
-                        always_made: &[],
-                    },
-                    plans: &[],
-                    anchors: &anchors,
-                    dots: &dots,
-                    previous_sections: &Default::default(),
-                    previous_relro_len: None,
-                    previous_symbols: None,
-                    headers_size: 64,
-                    assign_addresses: true,
+                &script,
+                &order,
+                &anchors,
+                WalkOptions {
+                    dots: Some(&dots),
+                    provided_symbols: Some(&provided),
                     relocatable: partial,
-                    lld: true,
-                    injected_tails: &[],
-                    linker_made: &[],
+                    ..WalkOptions::demand_paged_lld()
                 },
-                bald_elf_types::Arch::X86_64,
-            )
-            .unwrap();
+            );
             for name in [b"after".as_slice(), b"alias", b"provided", b"hidden"] {
                 assert_eq!(pass.symbols[name], 0x401030);
                 assert_eq!(

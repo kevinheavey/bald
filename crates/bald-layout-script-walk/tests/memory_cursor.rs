@@ -1,9 +1,8 @@
-use bald_address_domains::FileOffset;
-use bald_address_domains::Lma;
-use bald_layout_merge_types::{OutputSection, OutputSectionId};
-use bald_layout_script_state::{PassInputs, ScriptLayoutInputs};
-use bald_script_sections::Command;
-use std::num::NonZeroU32;
+mod support;
+
+use bald_layout_merge_types::OutputSectionId;
+use bald_output_section_bits::HostedInputs;
+use support::{WalkOptions, script_section, walk};
 
 // LLD's ByteCommand evaluates expressions after assignAddresses, whereas an
 // outside assignment reads the live dot before the following orphan events.
@@ -36,32 +35,12 @@ fn memory_cursor_retains_the_final_raw_walk_including_empty_orphan_resets() {
             let mut outputs: Vec<_> = names
                 .iter()
                 .map(|&(name, size, flags)| {
-                    let command = script
-                        .commands()
-                        .iter()
-                        .position(|command| matches!(command, Command::Output(section) if section.name == name));
-                    OutputSection {
-                        mbind_node: 0,
-                        name: name.to_vec().into_boxed_slice(),
-                        flags,
-                        sh_type: if name == b".tbss" { 8 } else { 1 },
-                        script_command: command.and_then(|n| NonZeroU32::new(n as u32 + 1)),
-                        align: 1,
-                        size,
-                        entsize: 0,
-                        addr: 0,
-                        lma: Lma::new(0),
-                        offset: FileOffset::new(0),
-                        rank: 0,
-                        inputs: if name == b".note" {
-                            bald_output_section_bits::HostedInputs::NONE
-                        } else {
-                            bald_output_section_bits::HostedInputs::ORDINARY
-                        },
-                        script_name_primary: true,
-                        backend_metadata: bald_output_section_bits::BackendMetadata::NONE,
-                        script_input_policy: bald_output_section_bits::ScriptInputPolicy::NONE,
+                    let sh_type = if name == b".tbss" { 8 } else { 1 };
+                    let mut output = script_section(&script, name, flags, sh_type, size, 1);
+                    if name == b".note" {
+                        output.inputs = HostedInputs::NONE;
                     }
+                    output
                 })
                 .collect();
             let order: Vec<_> = (0..outputs.len()).map(|n| OutputSectionId::from_u32(n as u32)).collect();
@@ -74,44 +53,13 @@ fn memory_cursor_retains_the_final_raw_walk_including_empty_orphan_resets() {
                 .filter(|assignment| assignment.name == "note_start")
                 .map(|assignment| (assignment.id, 0))
                 .collect();
-            let (result, _) = bald_layout_script_walk::one_pass(
+            let result = walk(
                 &mut outputs,
-                &mut [],
-                &PassInputs {
-                    reserved_loads: 0,
-                    empty_retention: Default::default(),
-                    reuse: None,
-                    layout: ScriptLayoutInputs {
-                        by_command: &[],
-                        early_defined: None,
-                        sections: &script,
-                        order: &order,
-                        script_dots: &[],
-                        object_symbols: &Default::default(),
-                        provided_symbols: &Default::default(),
-                        base: 0,
-                        page: 4096,
-                        segments: bald_layout_placement::SegmentRules::gnu(false),
-                        headerless: true,
-                        load_headers: false,
-                        always_made: &[],
-                    },
-                    plans: &[],
-                    anchors: &anchors,
-                    dots: &dots,
-                    previous_sections: &Default::default(),
-                    previous_relro_len: None,
-                    previous_symbols: None,
-                    headers_size: 64,
-                    assign_addresses: true,
-                    relocatable: partial,
-                    lld: true,
-                    injected_tails: &[],
-                    linker_made: &[],
-                },
-                bald_elf_types::Arch::X86_64,
-            )
-            .unwrap();
+                &script,
+                &order,
+                &anchors,
+                WalkOptions { dots: Some(&dots), relocatable: partial, lld: true, ..WalkOptions::default() },
+            );
             let expected = if orphans && !partial { 0x401008 } else { 0x509123 };
             assert_eq!(
                 result.replayed.empty.memory_cursor,
