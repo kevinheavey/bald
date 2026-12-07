@@ -1092,3 +1092,12 @@ index `globals` with the mark.
    across scales, then mold-debug, w8-gc, rustc-driver.
 2. Widen: links without `--gc-sections`, other targets' apply paths.
 3. Shared outputs: private only for hidden or non-exported definitions.
+
+### Upper bound, measured before building (2026-12-07)
+
+CPU in every pass that scales with the number of `Global` records (phase 1,
+numbering and walk, global record collection and values, global flags, GC
+targets, `.symtab` writing): mold-debug 1.1% of the link's CPU (81% of its
+names singletons), stage-gc at 16x 20%. Removing all of the singletons'
+share would gain under 1% on mold-debug and similar C++ and rustc links;
+only stage-gc gains much. Not started on these numbers.
