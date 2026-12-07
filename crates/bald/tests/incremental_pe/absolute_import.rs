@@ -1,8 +1,8 @@
+use crate::support::{assemble_for, provider_library, provider_link};
 use bald_pe_incr_model::Resolved;
 use bald_pe_incr_pseudo_state::View;
 use bald_pe_incr_state::state::State;
-use bald_test_support_base::bald_executable;
-use bald_test_support_pe::pe::{P, has, read_at_rva, run, tools};
+use bald_test_support_pe::pe::{P, has, read_at_rva, tools};
 use std::process::Command;
 #[test]
 fn absolute_providers_rebind_unchanged_consumers_and_restore_auto_imports() {
@@ -17,20 +17,8 @@ fn absolute_providers_rebind_unchanged_consumers_and_restore_auto_imports() {
         let runtime = if machine == "x86" { "__pei386_runtime_relocator" } else { "_pei386_runtime_relocator" };
         for derived in [false, true] {
             let t = P::new();
-            std::fs::write(t.path("provider.def"), "LIBRARY provider.dll\nEXPORTS\nvalues DATA\n").unwrap();
-            run(Command::new("llvm-dlltool")
-                .args(["-m", dll_machine, "-d"])
-                .arg(t.path("provider.def"))
-                .arg("-l")
-                .arg(t.path("provider.lib")));
-            let compile = |name: &str, source: String| {
-                std::fs::write(t.path(&format!("{name}.s")), source).unwrap();
-                run(Command::new("clang")
-                    .args(["-target", target, "-c"])
-                    .arg(t.path(&format!("{name}.s")))
-                    .arg("-o")
-                    .arg(t.path(&format!("{name}.obj"))));
-            };
+            provider_library(&t, dll_machine, "values DATA\n");
+            let compile = |name, source: String| assemble_for(&t, target, name, &source);
             let source = if derived { "alias" } else { base };
             compile(
                 "consumer",
@@ -45,27 +33,8 @@ fn absolute_providers_rebind_unchanged_consumers_and_restore_auto_imports() {
                     let _ = std::fs::remove_file(t.path("fresh.cache"));
                     let _ = std::fs::remove_file(t.path("fresh.cache.pe-incr"));
                 }
-                let mut command = Command::new(bald_executable());
-                command
-                    .args([
-                        "--no-fork",
-                        "--threads=1",
-                        "--stats",
-                        "--enable-auto-import",
-                        "/incremental",
-                        "/nodefaultlib",
-                        "/entry:entry",
-                        "/subsystem:console",
-                        "/opt:noref",
-                        "/safeseh:no",
-                    ])
-                    .arg(format!("/machine:{machine}"))
-                    .arg(format!("/out:{}", t.path(&format!("{prefix}.exe")).display()))
-                    .arg(t.path("consumer.obj"))
-                    .arg(t.path("definition.obj"))
-                    .arg(t.path("unchanged.obj"))
-                    .arg(t.path("provider.lib"))
-                    .env("BALD_CACHE", t.path(&format!("{prefix}.cache")));
+                let mut command =
+                    provider_link(&t, prefix, machine, &["consumer.obj", "definition.obj", "unchanged.obj"]);
                 if derived {
                     command.arg(format!("/alternatename:alias={base}"));
                 }

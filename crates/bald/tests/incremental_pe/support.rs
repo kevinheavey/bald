@@ -1,6 +1,8 @@
 //! Helpers shared by this binary's modules.
 
+use bald_pe_incr_model::Resolved;
 use bald_pe_incr_provider_facts::codec::Owner;
+use bald_pe_incr_state::state::State;
 use bald_pe_incr_state::state::name_key;
 use bald_test_support_base::bald_executable;
 use bald_test_support_pe::pe::P;
@@ -123,12 +125,67 @@ pub(crate) fn corrupt_unneeded_owner(path: &Path, name: &[u8]) {
 
 /// Assemble `source` for x86-64 MinGW into `<dir>/<name>.obj`.
 pub(crate) fn assemble(t: &P, name: &str, source: &str) {
+    assemble_for(t, "x86_64-w64-windows-gnu", name, source);
+}
+
+pub(crate) fn assemble_for(t: &P, target: &str, name: &str, source: &str) {
     std::fs::write(t.path(&format!("{name}.s")), source).unwrap();
     run(Command::new("clang")
-        .args(["-target", "x86_64-w64-windows-gnu", "-c"])
+        .args(["-target", target, "-c"])
         .arg(t.path(&format!("{name}.s")))
         .arg("-o")
         .arg(t.path(&format!("{name}.obj"))));
+}
+
+pub(crate) fn provider_library(t: &P, machine: &str, exports: &str) {
+    std::fs::write(t.path("provider.def"), format!("LIBRARY provider.dll\nEXPORTS\n{exports}")).unwrap();
+    run(Command::new("llvm-dlltool")
+        .args(["-m", machine, "-d"])
+        .arg(t.path("provider.def"))
+        .arg("-l")
+        .arg(t.path("provider.lib")));
+}
+
+pub(crate) fn provider_link(t: &P, prefix: &str, machine: &str, inputs: &[&str]) -> Command {
+    let mut command = Command::new(bald_executable());
+    command
+        .args([
+            "--no-fork",
+            "--threads=1",
+            "--stats",
+            "--enable-auto-import",
+            "/incremental",
+            "/nodefaultlib",
+            "/entry:entry",
+            "/subsystem:console",
+            "/opt:noref",
+            "/safeseh:no",
+        ])
+        .arg(format!("/machine:{machine}"))
+        .arg(format!("/out:{}", t.path(&format!("{prefix}.exe")).display()))
+        .args(inputs.iter().map(|name| t.path(name)))
+        .arg(t.path("provider.lib"))
+        .env("BALD_CACHE", t.path(&format!("{prefix}.cache")));
+    command
+}
+
+pub(crate) fn link_common_provider(t: &P, prefix: &str, bindings: &[(&[u8], &[u8], u64)]) -> String {
+    let output = provider_link(t, prefix, "x64", &["consumer.obj", "one.obj", "two.obj"]).output().unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let log = String::from_utf8(output.stderr).unwrap();
+    let bytes = std::fs::read(t.path(&format!("{prefix}.cache.pe-incr"))).unwrap();
+    let state = State::decode(&bytes).unwrap();
+    for &(name, pointer, addend) in bindings {
+        let Some(Resolved::Defined { rva, .. }) = state.resolve(name) else {
+            panic!("COMMON not defined");
+        };
+        let expected = state.image_base + rva + addend;
+        let Some(Resolved::Defined { rva, .. }) = state.resolve(pointer) else {
+            panic!("consumer missing");
+        };
+        assert_eq!(read_at_rva(&t.path(&format!("{prefix}.exe")), rva, 8), expected.to_le_bytes());
+    }
+    log
 }
 
 /// An /INCREMENTAL link of `inputs` into `app.exe`, with its cache, and its log.
