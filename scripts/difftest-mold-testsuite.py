@@ -55,6 +55,8 @@ import sys
 import time
 from pathlib import Path
 
+from upstream_testsuite import gate_passes, prepare_work, select_arches, write_causes
+
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -180,15 +182,8 @@ def main():
     parser.add_argument("--expect", type=Path, help="tests Bald must still pass")
     parser.add_argument("--update", action="store_true", help="rewrite --expect")
     args = parser.parse_args()
-    work = args.work.resolve()
-    work.mkdir(parents=True, exist_ok=True)
-    bald = args.bald.resolve()
-    if not bald.exists():
-        raise SystemExit(f"{bald} missing: build bald first")
-    arches = list(ARCHES) if args.arch == "all" else args.arch.split(",")
-    unknown = set(arches) - set(ARCHES)
-    if unknown:
-        raise SystemExit(f"unknown --arch {', '.join(sorted(unknown))}")
+    work, bald = prepare_work(args.work, args.bald)
+    arches = select_arches(args.arch, ARCHES)
     check_cross(arches)
     source = checkout(work, args.version)
     mold = args.mold.resolve() if args.mold else build_mold(source, work)
@@ -246,11 +241,7 @@ def main():
         arch, test = name.split("/", 1)
         grouped[cause(work / "logs" / arch / f"bald-{mode}" / f"{test}.log")].append(
             f"{mode}: {name}")
-    with open(work / "causes.txt", "w") as out:
-        for key, names in sorted(grouped.items(), key=lambda item: -len(item[1])):
-            out.write(f"{len(names):5} {key}\n")
-            for name in names:
-                out.write(f"        {name}\n")
+    write_causes(work / "causes.txt", grouped)
     for arch in arches:
         for side in results:
             found = [v for n, (v, _) in results[side].items() if n.startswith(f"{arch}/")]
@@ -263,28 +254,10 @@ def main():
 
     passing = sorted(f"{mode}\t{name}" for mode in ("gnu", "lld") for name in results[mode]
                      if passes(f"bald-{mode}", name))
-    if args.expect is None:
-        return 1 if findings else 0
+    # The gate includes architectures this run did not exercise.
+    return gate_passes(args, passing, findings, in_scope=lambda line: line.split("\t")[1].split("/")[0] in arches,
+                       updated=f"mode/test passes for {', '.join(arches)}")
 
-    # The file covers every architecture; a run judges the ones it ran.
-    def ran(line):
-        return line.split("\t")[1].split("/")[0] in arches
-
-    kept = []
-    if args.expect.exists():
-        kept = [line for line in args.expect.read_text().splitlines() if line and not ran(line)]
-    if args.update:
-        args.expect.parent.mkdir(parents=True, exist_ok=True)
-        args.expect.write_text("\n".join(sorted(kept + passing)) + "\n")
-        print(f"updated {args.expect}: {len(passing)} mode/test passes for {', '.join(arches)}")
-        return 0
-    expected = [line for line in args.expect.read_text().splitlines() if line and ran(line)]
-    lost = sorted(set(expected) - set(passing))
-    print(f"against {args.expect}: {len(lost)} expected passes lost, "
-          f"{len(set(passing) - set(expected))} new")
-    for line in lost:
-        print(f"  lost: {line}")
-    return 1 if lost else 0
 
 if __name__ == "__main__":
     sys.exit(main())

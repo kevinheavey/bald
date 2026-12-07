@@ -135,3 +135,50 @@ def report(work, baseline, candidate, metadata, args):
             print(f"lost: {name}")
         return int(bool(lost))
     return 0 if args.report_only else int(bool(findings))
+
+
+def prepare_work(work, bald):
+    work, bald = work.resolve(), bald.resolve()
+    work.mkdir(parents=True, exist_ok=True)
+    if not bald.exists():
+        raise SystemExit(f"{bald} missing: build bald first")
+    return work, bald
+
+
+def select_arches(value, available):
+    arches = list(available) if value == "all" else value.split(",")
+    unknown = set(arches) - set(available)
+    if unknown:
+        raise SystemExit(f"unknown --arch {', '.join(sorted(unknown))}")
+    return arches
+
+
+def write_causes(path, groups):
+    with path.open("w") as out:
+        for key, names in sorted(groups.items(), key=lambda item: -len(item[1])):
+            out.write(f"{len(names):5} {key}\n")
+            out.writelines(f"        {name}\n" for name in names)
+
+
+def gate_passes(args, passing, findings, *, in_scope=None, updated, source=None):
+    if args.expect is None:
+        return int(bool(findings))
+    if args.update:
+        kept = []
+        if in_scope is not None and args.expect.exists():
+            kept = [line for line in args.expect.read_text().splitlines() if line and not in_scope(line)]
+        args.expect.parent.mkdir(parents=True, exist_ok=True)
+        if source is None:
+            args.expect.write_text("\n".join(sorted(kept + passing)) + "\n")
+        else:
+            shutil.copy2(source, args.expect)
+        print(f"updated {args.expect}: {len(passing)} {updated}")
+        return 0
+    expected = {line for line in args.expect.read_text().splitlines()
+                if line and (in_scope is None or in_scope(line))}
+    passing = set(passing)
+    lost = sorted(expected - passing)
+    print(f"against {args.expect}: {len(lost)} expected passes lost, {len(passing - expected)} new")
+    for line in lost:
+        print(f"  lost: {line}")
+    return int(bool(lost))

@@ -45,6 +45,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from upstream_testsuite import gate_passes, prepare_work, select_arches, write_causes
+
 ROOT = Path(__file__).resolve().parent.parent
 REVISION = "837de6ccdad9d155299e15f1b4e99eaf9a1cb0b5"
 UNDER_TEST = 'std::env::var_os("BALD_WILD_UNDER_TEST").is_none()'
@@ -215,15 +217,8 @@ def main():
     parser.add_argument("--expect", type=Path, help="tests Bald must still pass")
     parser.add_argument("--update", action="store_true", help="rewrite --expect")
     args = parser.parse_args()
-    work = args.work.resolve()
-    work.mkdir(parents=True, exist_ok=True)
-    bald = args.bald.resolve()
-    if not bald.exists():
-        raise SystemExit(f"{bald} missing: build bald first")
-    arches = list(ARCHES) if args.arch == "all" else args.arch.split(",")
-    unknown = set(arches) - set(ARCHES)
-    if unknown:
-        raise SystemExit(f"unknown --arch {', '.join(sorted(unknown))}")
+    work, bald = prepare_work(args.work, args.bald)
+    arches = select_arches(args.arch, ARCHES)
     check_cross(arches)
     source = checkout(work, args.revision)
     tests, wild, real = build(source)
@@ -258,11 +253,7 @@ def main():
     grouped = collections.defaultdict(list)
     for name in findings:
         grouped[causes[name]].append(name)
-    with open(work / "causes.txt", "w") as out:
-        for key, names in sorted(grouped.items(), key=lambda item: -len(item[1])):
-            out.write(f"{len(names):5} {key}\n")
-            for name in names:
-                out.write(f"        {name}\n")
+    write_causes(work / "causes.txt", grouped)
     passes = lambda found: sum(v == "ok" for v in found.values())
     for arch in arches:
         def mine(found, arch=arch):
@@ -273,27 +264,9 @@ def main():
     print(f"details: {work / 'findings.tsv'}, {work / 'causes.txt'}")
 
     passing = sorted(name for name, verdict in candidate.items() if verdict == "ok")
-    if args.expect is None:
-        return 1 if findings else 0
-    # The file covers every architecture; a run judges the ones it ran.
-    def ran(name):
-        return name.split("/")[1] in arches
-
-    kept = []
-    if args.expect.exists():
-        kept = [line for line in args.expect.read_text().splitlines() if line and not ran(line)]
-    if args.update:
-        args.expect.parent.mkdir(parents=True, exist_ok=True)
-        args.expect.write_text("\n".join(sorted(kept + passing)) + "\n")
-        print(f"updated {args.expect}: {len(passing)} tests for {', '.join(arches)}")
-        return 0
-    expected = [line for line in args.expect.read_text().splitlines() if line and ran(line)]
-    lost = sorted(set(expected) - set(passing))
-    print(f"against {args.expect}: {len(lost)} expected passes lost, "
-          f"{len(set(passing) - set(expected))} new")
-    for line in lost:
-        print(f"  lost: {line}")
-    return 1 if lost else 0
+    # The gate includes architectures this run did not exercise.
+    return gate_passes(args, passing, findings, in_scope=lambda line: line.split("/")[1] in arches,
+                       updated=f"tests for {', '.join(arches)}")
 
 
 if __name__ == "__main__":

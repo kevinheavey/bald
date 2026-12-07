@@ -45,6 +45,8 @@ import tarfile
 import urllib.request
 from pathlib import Path
 
+from upstream_testsuite import gate_passes, prepare_work, write_causes
+
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -150,11 +152,7 @@ def main():
     args = parser.parse_args()
     if not shutil.which("runtest"):
         raise SystemExit("DejaGnu's runtest is required")
-    work = args.work.resolve()
-    work.mkdir(parents=True, exist_ok=True)
-    bald = args.bald.resolve()
-    if not bald.exists():
-        raise SystemExit(f"{bald} missing: build bald first")
+    work, bald = prepare_work(args.work, args.bald)
     tree = build(work, args.version, args.target)
     suffix = f"-{args.target}" if args.target else ""
 
@@ -180,10 +178,7 @@ def main():
     with open(out("regressions.tsv"), "w") as file:
         file.writelines(f"{directory}\t{candidate.get((directory, name), 'MISSING')}\t{name}\n" for directory, name in regressions)
     grouped = causes(out("bald.log"), {name for _, name in regressions})
-    with open(out("causes.txt"), "w") as file:
-        for key, names in sorted(grouped.items(), key=lambda item: -len(item[1])):
-            file.write(f"{len(names):5} {key}\n")
-            file.writelines(f"        {name}\n" for name in names)
+    write_causes(out("causes.txt"), grouped)
     passing = sorted(f"{d}\t{name}" for (d, name), verdict in candidate.items()
                      if verdict == "PASS")
     out("bald-passes.txt").write_text("\n".join(passing) + "\n")
@@ -191,20 +186,7 @@ def main():
     print(f"GNU ld passes {passes(gnu)}, Bald passes {passes(candidate)}; "
           f"{len(regressions)} pass with GNU ld only (excluding {', '.join(sorted(excluded))})")
     print(f"details: {out('regressions.tsv')}, {out('causes.txt')}")
-    if args.expect is None:
-        return 1 if regressions else 0
-    if args.update:
-        args.expect.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(out("bald-passes.txt"), args.expect)
-        print(f"updated {args.expect}: {len(passing)} cases")
-        return 0
-    expected = [line for line in args.expect.read_text().splitlines() if line]
-    lost = sorted(set(expected) - set(passing))
-    gained = len(set(passing) - set(expected))
-    print(f"against {args.expect}: {len(lost)} expected passes lost, {gained} new")
-    for line in lost:
-        print(f"  lost: {line}")
-    return 1 if lost else 0
+    return gate_passes(args, passing, regressions, updated="cases", source=out("bald-passes.txt"))
 
 
 if __name__ == "__main__":
