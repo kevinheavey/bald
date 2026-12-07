@@ -263,6 +263,45 @@ class BatchTests(unittest.TestCase):
         steps = self.batch(packages, {"done": [{"num": "1.0.0"}]}, publish=True, limit=2)
         self.assertEqual([name for name, step in steps if step == "publish"], ["third", "first"])
 
+    def test_batch_removes_its_build_directories_even_when_a_check_fails(self):
+        made = []
+        real_mkdtemp = tempfile.mkdtemp
+        def mkdtemp(**kwargs):
+            made.append(real_mkdtemp(dir=self.root, **kwargs))
+            return made[-1]
+        def fail_publish(command, root):
+            if command[0] != "rustup":
+                raise subprocess.CalledProcessError(101, command)
+        packages = [self.package("first")]
+        args = argparse.Namespace(package=None, all=True, target=[], publish=True, allow_dirty=False, limit=None)
+        with mock.patch.object(CHECKER, "workspace_packages", return_value=packages), \
+             mock.patch.object(CHECKER, "registry_crate", return_value=None), \
+             mock.patch.object(CHECKER.tempfile, "mkdtemp", side_effect=mkdtemp), \
+             mock.patch.object(CHECKER, "run", side_effect=fail_publish), \
+             mock.patch.object(CHECKER, "upload_waiting", side_effect=fail_publish):
+            with self.assertRaises(subprocess.CalledProcessError):
+                CHECKER.release_all(args, self.root, pause=0)
+        self.assertEqual(len(made), 1)
+        self.assertFalse(Path(made[0]).exists())
+
+    def test_low_disk_removes_build_directories_and_publish_leftovers(self):
+        target = self.root / "msrv"
+        target.mkdir()
+        for leftover in ("package", "semver-checks", "debug"):
+            (self.root / "target" / leftover).mkdir(parents=True)
+        targets = {"1.97.0": str(target)}
+        plenty = lambda path: shutil._ntuple_diskusage(0, 0, CHECKER.LOW_DISK_BYTES)
+        CHECKER.free_build_space(self.root, targets, disk_usage=plenty)
+        self.assertTrue(target.exists())
+        low = lambda path: shutil._ntuple_diskusage(0, 0, CHECKER.LOW_DISK_BYTES - 1)
+        with mock.patch("sys.stdout"):
+            CHECKER.free_build_space(self.root, targets, disk_usage=low)
+        self.assertEqual(targets, {})
+        self.assertFalse(target.exists())
+        self.assertFalse((self.root / "target" / "package").exists())
+        self.assertFalse((self.root / "target" / "semver-checks").exists())
+        self.assertTrue((self.root / "target" / "debug").exists())
+
     def test_limit_needs_all_and_a_positive_number(self):
         for argv in (["bald-error", "--limit", "2"], ["--all", "--limit", "0"]):
             with self.assertRaises(SystemExit), mock.patch("sys.stderr"):
