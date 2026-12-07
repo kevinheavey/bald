@@ -72,12 +72,10 @@ pub fn image(input: Image<'_, '_>) -> Result<Linked> {
         mut global_imports,
         mut imports,
         init_flag,
-        initial,
+        memory_type,
         libraries,
         live_globals,
         live_tags,
-        maximum,
-        memory64,
         objects,
         opts,
         passive_data,
@@ -110,6 +108,7 @@ pub fn image(input: Image<'_, '_>) -> Result<Linked> {
         mut weak_functions,
         weak_start,
     } = input;
+    let memory64 = memory_type.memory64();
     // As in wasm-ld, live TLS needs atomics and bulk-memory, with or
     // without shared memory; cooperative threading needs no atomics.
     if opts.check_features && data.iter().any(|&(oi, di)| objects[oi].data[di].tls) {
@@ -272,9 +271,7 @@ pub fn image(input: Image<'_, '_>) -> Result<Linked> {
         tag_imports: &tag_imports,
         import_order: import_order.as_deref(),
         tables: &tables,
-        maximum,
-        memory64,
-        initial,
+        memory_type,
         function_count,
         functions: &functions,
         type_maps: &type_maps,

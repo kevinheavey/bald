@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-wasm-memory-policy.workspace = true
 bald-wasm-value-types.workspace = true
 bald-wasm-types.workspace = true
 bald-wasm-tables.workspace = true

@@ -19103,6 +19103,7 @@ dependencies = [
  "bald-lld-lto-options",
  "bald-native-argv",
  "bald-wasm-binary",
+ "bald-wasm-memory-policy",
  "bald-wasm-options",
 ]
 
@@ -19114,6 +19115,7 @@ dependencies = [
  "bald-binary-read",
  "bald-binary-write",
  "bald-ragged-table",
+ "bald-wasm-memory-policy",
  "getrandom",
  "hashbrown 0.15.5",
  "sha1",
@@ -19464,6 +19466,7 @@ dependencies = [
  "bald-wasm-import-names",
  "bald-wasm-incr-fingerprint",
  "bald-wasm-inputs",
+ "bald-wasm-memory-policy",
  "bald-wasm-object",
  "bald-wasm-options",
  "bald-wasm-resolution",
@@ -19482,6 +19485,7 @@ dependencies = [
  "anyhow",
  "bald-wasm-binary",
  "bald-wasm-dso",
+ "bald-wasm-memory-policy",
  "bald-wasm-object",
  "bald-wasm-options",
  "bald-wasm-tables",
@@ -19777,14 +19781,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-wasm-memory-policy"
+version = "1.0.0"
+
+[[package]]
 name = "bald-wasm-memory-types"
 version = "1.0.0"
 dependencies = [
- "anyhow",
  "bald-ragged-table",
  "bald-wasm-const-expr",
  "bald-wasm-definitions",
  "bald-wasm-inputs",
+ "bald-wasm-memory-policy",
  "bald-wasm-object",
  "bald-wasm-options",
  "bald-wasm-strings",
@@ -19856,6 +19864,7 @@ dependencies = [
  "bald-relink-reuse",
  "bald-special-output",
  "bald-wasm-binary",
+ "bald-wasm-memory-policy",
  "tempfile",
 ]
 
@@ -19918,7 +19927,6 @@ dependencies = [
  "bald-binary-write",
  "bald-wasm-binary",
  "bald-wasm-emit",
- "bald-wasm-memory-types",
  "bald-wasm-metadata",
  "bald-wasm-object",
  "bald-wasm-options",

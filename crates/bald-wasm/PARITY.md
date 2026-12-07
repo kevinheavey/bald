@@ -55,6 +55,44 @@ Toolchain and runtime acceptance covers:
 
 These are acceptance workloads, not a claim that every project works.
 
+### Linear-memory options
+
+The parser keeps the last operand of each of `--initial-heap`, `--initial-memory`,
+`--max-memory` and `--page-size`. For example, `--page-size=0 --page-size=1`
+selects one-byte pages. `--no-growable-memory --max-memory=131072 --max-memory=0`
+selects a fixed maximum because the final zero clears the explicit limit.
+LLD reads these numbers as signed decimal 64-bit integers before assigning them to
+unsigned byte counts. Kani produced `--initial-heap=-8` as a counterexample to
+the previous unsigned grammar. With one-byte pages, the value reaches layout
+and earns a heap-size diagnostic. `-0` is accepted as zero.
+[LLVM integer option reader](https://github.com/llvm/llvm-project/blob/llvmorg-22.1.8/lld/Common/Args.cpp)
+and [Wasm configuration](https://github.com/llvm/llvm-project/blob/llvmorg-22.1.8/lld/wasm/Driver.cpp#L634-L644).
+
+The memory-policy proofs exercise option replacement and signed numeric boundaries.
+A separate oracle computes the required page counts in 128-bit arithmetic for
+every 64-bit heap base, heap size, initial size and maximum. It checks admission
+and both resulting limits for wasm32 and memory64, one-byte and 64 KiB pages,
+shared memory and PIC. Bald retains its format check that a wasm32 one-byte-page
+count fits in a `u32`. One encoder harness records the values the descriptor writer passes to its
+unsigned LEB128 writer, including the optional page exponent. A second harness
+checks the real LEB128 writer for every `u64`. A third runs both together on
+the longest legal descriptor. These checks start
+from the layout's heap base. Object placement has its own tests.
+
+Run the proofs and compare the linked memory descriptors from the repository root.
+
+```sh
+cargo kani --tests -p bald-wasm-memory-policy
+cargo kani -Z stubbing --tests -p bald-wasm-binary --harness memory_type_
+cargo build --no-default-features -p bald-wasm --bin bald-wasm
+python3 scripts/verify-wasm-memory-options.py --linker target/debug/bald-wasm
+```
+
+The comparison uses `clang`, `obj2yaml` and `wasm-ld` on PATH. Pass
+`--reference PATH` to select another `wasm-ld`. It covers imported and
+defined memory in executables, relocatable files, shared libraries and PIEs,
+as well as numeric diagnostics and information requests.
+
 ## Known differences
 
 - **Local `NO_STRIP`.** Bald retains local functions marked `NO_STRIP` under

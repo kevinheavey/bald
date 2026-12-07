@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 use anyhow::{Context, Result};
-use bald_wasm_binary::binary::{blob, memory_type, name, section, uint};
+use bald_wasm_binary::binary::{blob, name, section, uint};
 use std::collections::BTreeMap;
 
 pub struct Prefix<'ctx, 'a> {
@@ -20,9 +20,7 @@ pub struct Prefix<'ctx, 'a> {
     pub tag_imports: &'ctx [(bald_wasm_object::object::Import<'a>, u32)],
     pub import_order: Option<&'ctx [(u8, u32)]>,
     pub tables: &'ctx bald_wasm_tables::tables::Tables<'a>,
-    pub maximum: Option<u64>,
-    pub memory64: bool,
-    pub initial: u64,
+    pub memory_type: bald_wasm_memory_policy::MemoryType,
     pub function_count: u32,
     pub signature_prefix: usize,
     pub functions: &'ctx [(usize, usize)],
@@ -56,9 +54,7 @@ pub fn emit(input: Prefix<'_, '_>) -> Result<(Vec<u8>, Vec<u8>)> {
         tag_imports,
         import_order,
         tables,
-        maximum,
-        memory64,
-        initial,
+        memory_type,
         function_count,
         functions,
         signature_prefix,
@@ -215,7 +211,7 @@ pub fn emit(input: Prefix<'_, '_>) -> Result<(Vec<u8>, Vec<u8>)> {
             name(&mut p, module);
             name(&mut p, field);
             p.push(2);
-            memory_type(&mut p, initial, maximum, memory64, opts.shared_memory(), opts.page_size);
+            bald_wasm_binary::binary::memory_type(&mut p, memory_type);
         }
         for (import, ty) in &tables.imports {
             name(&mut p, import.module);
@@ -310,7 +306,7 @@ pub fn emit(input: Prefix<'_, '_>) -> Result<(Vec<u8>, Vec<u8>)> {
     }
     p.clear();
     uint(&mut p, 1);
-    memory_type(&mut p, initial, maximum, memory64, opts.shared_memory(), opts.page_size);
+    bald_wasm_binary::binary::memory_type(&mut p, memory_type);
     if opts.import_memory.is_none() {
         section(&mut output, 5, &p);
     }

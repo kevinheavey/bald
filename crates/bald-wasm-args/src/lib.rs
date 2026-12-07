@@ -2,6 +2,7 @@
 use anyhow::{Context, Result, ensure};
 use bald_error::implementation::{io_context_message, literal, message, missing, missing_message};
 use bald_wasm_binary::build_id;
+use bald_wasm_memory_policy::args::{Operand, Requests};
 use bald_wasm_options::{Options, OutputKind, Threading, Unresolved};
 use std::path::PathBuf;
 fn trim_allowlist(line: &str) -> &str {
@@ -196,6 +197,7 @@ fn parse_with(
         Options { reproduce: bald_env::get(bald_env::Var::LldReproduce).map(PathBuf::from), ..Options::default() };
     let mut explicit_output = false;
     let mut repro = false;
+    let mut memory: Option<Requests> = None;
     let mut explicit_table_base = false;
     opts.lto_adapter.process_lifetime = process_lifetime;
     let original_args = args;
@@ -434,11 +436,8 @@ fn parse_with(
                         opts.llvm_args.push(option.to_owned());
                     }
                 }
-                "--page-size" => {
-                    opts.page_size = integer(value()?).context("invalid memory page size")?;
-                    ensure!(matches!(opts.page_size, 1 | 65536), "memory page size must be 1 or 65536");
-                }
-                "--initial-heap" => opts.initial_heap = integer(value()?).context("invalid initial heap")?,
+                "--page-size" => memory.get_or_insert_default().set(Operand::PageSize, value()?),
+                "--initial-heap" => memory.get_or_insert_default().set(Operand::InitialHeap, value()?),
                 "-r" | "--relocatable" => {
                     relocatable = true;
                 }
@@ -468,7 +467,7 @@ fn parse_with(
                 "--shared-memory" => shared_memory = true,
                 "--cooperative-threading" => cooperative_threading = true,
                 "--compress-relocations" => opts.compress_relocations = true,
-                "--no-growable-memory" => opts.no_growable_memory = true,
+                "--no-growable-memory" => memory.get_or_insert_default().fix_maximum(),
                 "--table-base" => {
                     explicit_table_base = true;
                     opts.table_base = integer(value()?).context("invalid table base")?;
@@ -653,15 +652,8 @@ fn parse_with(
                     opts.strip_debug = true;
                 }
                 "--strip-debug" | "-S" => opts.strip_debug = true,
-                // As in wasm-ld, a zero size leaves the limit to the layout.
-                "--initial-memory" => {
-                    let bytes = integer(value()?).context("invalid initial memory")?;
-                    opts.initial_memory = (bytes != 0).then_some(bytes);
-                }
-                "--max-memory" => {
-                    let bytes = integer(value()?).context("invalid maximum memory")?;
-                    opts.max_memory = (bytes != 0).then_some(bytes);
-                }
+                "--initial-memory" => memory.get_or_insert_default().set(Operand::InitialMemory, value()?),
+                "--max-memory" => memory.get_or_insert_default().set(Operand::MaxMemory, value()?),
                 "-z" => {
                     let v = value()?;
                     if v == "muldefs" {
@@ -744,10 +736,18 @@ fn parse_with(
         } else {
             print!("{}", bald_args_gnu_defaults::lld_version(false));
         }
-        return option_error.map_or(Ok(None), Err);
     }
     if let Some(error) = option_error {
         return Err(error);
+    }
+    if help {
+        return Ok(None);
+    }
+    if let Some(requests) = memory {
+        opts.memory = requests.resolve().map_err(|e| message(e.to_string()))?;
+    }
+    if version {
+        return Ok(None);
     }
     for path in &opts.aux_files {
         let text = std::fs::read_to_string(path)
@@ -830,12 +830,6 @@ fn parse_with(
         opts.unresolved = Unresolved::IgnoreAll;
     }
     ensure!(!(shared && pie), "--shared and --pie cannot be combined");
-    // wasm-ld 18 lacks --no-growable-memory; wasm-ld 19, which added it,
-    // rejects a maximum alongside it rather than choosing one.
-    ensure!(
-        !(opts.no_growable_memory && opts.max_memory.is_some()),
-        "--max-memory is incompatible with --no-growable-memory"
-    );
     ensure!(!(relocatable && pie), "-r and -pie may not be used together");
     opts.output_kind = match (relocatable, shared, pie) {
         (false, false, false) => OutputKind::Executable,

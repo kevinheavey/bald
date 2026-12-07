@@ -112,9 +112,7 @@ pub struct Options {
     pub llvm_args: Vec<String>,
     pub memory64: Option<bool>,
     pub threading: Threading,
-    pub initial_heap: u64,
-    pub page_size: u64,
-    pub no_growable_memory: bool,
+    pub memory: bald_wasm_memory_policy::MemoryConfig,
     pub strip_debug: bool,
     pub compress_relocations: bool,
     pub strip_all: bool,
@@ -151,8 +149,6 @@ pub struct Options {
     pub stack_first: bool,
     pub global_base: Option<u64>,
     pub threads: Option<usize>,
-    pub initial_memory: Option<u64>,
-    pub max_memory: Option<u64>,
 }
 impl Options {
     /// Resolve a requested trace lazily; default names retain the output's extension.
@@ -207,7 +203,18 @@ impl Options {
     /// stack comes first (it would follow the data otherwise) and the
     /// memory's size is not given.
     pub fn reserves_memory_room(&self) -> bool {
-        self.reserves_room() && self.stack_first && self.initial_memory.is_none() && self.max_memory.is_none()
+        self.reserves_room()
+            && self.stack_first
+            && self.memory.initial.is_none()
+            && !matches!(self.memory.maximum, bald_wasm_memory_policy::Maximum::Bytes(_))
+    }
+
+    pub fn memory_type(
+        &self,
+        heap_base: u64,
+        memory64: bool,
+    ) -> Result<bald_wasm_memory_policy::MemoryType, bald_wasm_memory_policy::LimitError> {
+        self.memory.limits(heap_base, memory64, self.shared_memory(), self.pic())
     }
 
     /// The arguments of `argv` that named direct inputs, in order.
@@ -370,9 +377,7 @@ impl Default for Options {
             llvm_args: vec![],
             memory64: None,
             threading: Threading::Single,
-            initial_heap: 0,
-            page_size: 65536,
-            no_growable_memory: false,
+            memory: Default::default(),
             strip_debug: false,
             compress_relocations: false,
             strip_all: false,
@@ -407,8 +412,6 @@ impl Default for Options {
             stack_first: true,
             global_base: None,
             threads: None,
-            initial_memory: None,
-            max_memory: None,
         }
     }
 }

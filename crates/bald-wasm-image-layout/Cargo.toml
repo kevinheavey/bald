@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-wasm-memory-policy.workspace = true
 bald-wasm-import-names.workspace = true
 bald-input-archive.workspace = true
 bald-wasm-incr-fingerprint.workspace = true

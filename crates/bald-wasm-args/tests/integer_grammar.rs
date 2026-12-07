@@ -1,7 +1,7 @@
 use bald_wasm_args::parse;
 
 #[test]
-fn wasm_integer_options_reject_signs_and_whitespace() {
+fn wasm_integer_options_follow_their_sign_and_whitespace_rules() {
     for (option, value) in [
         ("--initial-memory", "131072"),
         ("--max-memory", "131072"),
@@ -31,15 +31,17 @@ fn wasm_integer_options_reject_signs_and_whitespace() {
             String::new(),
             format!("{value}junk"),
         ] {
-            let negative_error_limit = matches!(option, "--error-limit" | "-O") && malformed.starts_with('-');
+            let accepts_negative =
+                matches!(option, "--error-limit" | "-O" | "--initial-heap" | "--initial-memory" | "--max-memory")
+                    && malformed.starts_with('-');
             assert_eq!(
                 parse(&["-o", "test.wasm", option, &malformed, "input.o"], false).is_ok(),
-                negative_error_limit,
+                accepts_negative && !joined_only,
                 "{option} {malformed:?}"
             );
             assert_eq!(
                 parse(&["-o", "test.wasm", &format!("{option}={malformed}"), "input.o"], false).is_ok(),
-                negative_error_limit,
+                accepts_negative,
                 "{option}={malformed:?}"
             );
         }

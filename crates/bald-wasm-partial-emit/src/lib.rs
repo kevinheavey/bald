@@ -79,7 +79,7 @@ pub fn emit(
     let (data_bases, segment_addresses, data_end) = data_layout.addresses(objects)?;
     ensure!(memory64 || data_end <= 1 << 32, "relocatable output data exceeds 4 GiB");
     // Relocatable output reserves data and the requested heap, with no stack.
-    let (initial, maximum) = bald_wasm_memory_types::limits(opts, data_end, memory64)?;
+    let limits = opts.memory_type(data_end, memory64)?;
     let section_offsets = common::section_offsets(opts, &live);
     let mut code_starts = HashMap::new();
     let mut code_cursor = uint_len(functions.len() as u32) as u64;
@@ -154,7 +154,7 @@ pub fn emit(
         .map(|(module, name)| (module.as_str(), name.as_str()))
         .or(opts.shared().then_some(("env", "memory")));
     let mut memory = Vec::new();
-    memory_type(&mut memory, initial, maximum, memory64, false, opts.page_size);
+    memory_type(&mut memory, limits);
     uint(&mut p, types.values.len() as u32);
     for ty in &types.values {
         p.extend(ty);
