@@ -114,15 +114,7 @@ pub fn read_frontier(
         return kept
             .iter()
             .zip(positions)
-            .rposition(|(unit, &position)| {
-                ranks[position] < ranks[first]
-                    && match unit {
-                        RawInput::Object(object) => object.origin.archive_name_len() == 0,
-                        RawInput::Lto(unit) => !unit.lazy && unit.archive_name_len == 0,
-                        RawInput::Member(_) => false,
-                        RawInput::Dso(_) => true,
-                    }
-            })
+            .rposition(|(unit, &position)| ranks[position] < ranks[first] && unit.is_plain_input())
             .map_or(0, |index| index + 1);
     }
     positions.partition_point(|&position| position < first)
