@@ -24,6 +24,9 @@ env:
 jobs:
   windows:
     name: ${{ matrix.job }}
+    permissions:
+      contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix:
@@ -66,28 +69,9 @@ jobs:
           if ((Get-Command clang.exe).Source -ne (Join-Path $env:BALD_NATIVE_LLVM 'bin\clang.exe')) {
             throw 'windows-env.ps1 did not prioritize the configured native LLVM'
           }
-      - name: Restore PE LTO runtime
-        id: pe-lto-cache
-        uses: actions/cache/restore@v5
+      - uses: ./.github/actions/windows-pe-lto
         with:
-          path: ${{ runner.temp }}/pe-lto-llvm/install
-          key: pe-lto-llvm22-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build-pe-llvm-sdk.py') }}
-      - name: PE LTO runtime and helper
-        # A release LTO.dll links LLVM statically, so Bald's helper cannot
-        # share its runtime. Put a DLL-built LLVM's LTO.dll first on PATH.
-        shell: powershell
-        run: |
-          . .\scripts\windows-env.ps1 -Quiet
-          uv run --managed-python --script scripts/build-pe-llvm-sdk.py --directory "$env:RUNNER_TEMP\pe-lto-llvm" --llvm $env:BALD_NATIVE_LLVM
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Add-Content -Path $env:GITHUB_PATH -Value "$env:RUNNER_TEMP\pe-lto-llvm\install\bin"
-          Add-Content -Path $env:GITHUB_ENV -Value "LLVM_CONFIG=$env:RUNNER_TEMP\pe-lto-llvm\install\bin\llvm-config.exe"
-      - name: Save PE LTO runtime
-        if: matrix.job == 'windows' && steps.pe-lto-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v5
-        with:
-          path: ${{ runner.temp }}/pe-lto-llvm/install
-          key: ${{ steps.pe-lto-cache.outputs.cache-primary-key }}
+          save: ${{ matrix.job == 'windows' }}
       - name: Toolchain
         run: |
           rustup show active-toolchain
