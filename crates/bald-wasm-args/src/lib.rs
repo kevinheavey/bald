@@ -3,9 +3,19 @@ use anyhow::{Context, Result, ensure};
 use bald_error::implementation::{io_context_message, literal, message, missing, missing_message};
 use bald_wasm_binary::build_id;
 use bald_wasm_memory_policy::args::{Operand, Requests};
-use bald_wasm_options::{Options, Threading, Unresolved};
+use bald_wasm_options::{Options, Unresolved};
 use bald_wasm_output_kind as output;
 use std::path::PathBuf;
+#[cold]
+fn configuration_error(
+    numbers: Option<bald_wasm_memory_policy::args::Errors<'_, '_>>,
+    interfaces: Option<output::InterfaceConflicts>,
+    limit: usize,
+) -> anyhow::Error {
+    let numbers = numbers.into_iter().flat_map(|errors| errors.diagnostics()).map(|error| error.to_string());
+    let interfaces = interfaces.into_iter().flat_map(output::InterfaceConflicts::messages).map(str::to_owned);
+    message(output::limit_errors(numbers.chain(interfaces), limit).collect::<Vec<_>>().join("\n"))
+}
 fn trim_allowlist(line: &str) -> &str {
     let bytes = line.as_bytes();
     let padding = |b: &u8| *b == b' ' || b.wrapping_sub(b'\t') <= b'\r' - b'\t';
@@ -230,7 +240,7 @@ fn parse_with(
     let mut inputs = Vec::<(Named, bool)>::new();
     let mut output = output::Requests::default();
     let mut table = output::table::Requests::default();
-    let (mut shared_memory, mut cooperative_threading) = (false, false);
+    let mut threading = output::ThreadRequests::default();
     let mut print_version = false;
     let (mut help, mut version) = (false, false);
     let (mut invalid_thread_jobs, mut explicit_lto_jobs) = (None, false);
@@ -256,10 +266,10 @@ fn parse_with(
             None => arg.split_once('=').map_or((arg, None), |(k, v)| (k, Some(v))),
         };
         let key = option_key(key);
-        let (key, inline) = ["-o", "-O", "-e", "-z", "-m", "-L", "-l", "-u", "-y"]
-            .into_iter()
-            .find(|prefix| key.starts_with(prefix) && key.len() > prefix.len())
-            .map_or((key, inline), |prefix| (prefix, Some(&arg[prefix.len()..])));
+        let (key, inline) = match key.as_bytes() {
+            [b'-', b'o' | b'O' | b'e' | b'z' | b'm' | b'L' | b'l' | b'u' | b'y', _, ..] => (&key[..2], Some(&arg[2..])),
+            _ => (key, inline),
+        };
         let parsed = (|| -> Result<()> {
             if inline.is_some()
                 && matches!(
@@ -463,8 +473,8 @@ fn parse_with(
                 "--extra-features" => opts.extra_features = feature_list(value()?),
                 "--merge-data-segments" => explicit_merge_data_segments = Some(true),
                 "--no-merge-data-segments" => explicit_merge_data_segments = Some(false),
-                "--shared-memory" => shared_memory = true,
-                "--cooperative-threading" => cooperative_threading = true,
+                "--shared-memory" => threading.shared_memory = true,
+                "--cooperative-threading" => threading.cooperative = true,
                 "--compress-relocations" => opts.compress_relocations = true,
                 "--no-growable-memory" => memory.get_or_insert_default().fix_maximum(),
                 "--table-base" => {
@@ -729,12 +739,14 @@ fn parse_with(
     if help {
         return Ok(None);
     }
-    if let Some(requests) = memory {
-        opts.memory = requests.resolve().map_err(|e| message(e.to_string()))?;
+    let interfaces = output.interfaces(memory_names, table, threading);
+    if let Some(requests) = &memory {
+        match requests.resolve() {
+            Ok(limits) => opts.memory = limits,
+            Err(errors) => return Err(configuration_error(Some(errors), interfaces.err(), opts.error_limit)),
+        }
     }
-    let (memory_names, table) = output
-        .interfaces(memory_names, table, cooperative_threading)
-        .map_err(|conflicts| message(conflicts.messages(opts.error_limit).collect::<Vec<_>>().join("\n")))?;
+    let interfaces = interfaces.map_err(|errors| configuration_error(None, Some(errors), opts.error_limit))?;
     if version {
         return Ok(None);
     }
@@ -816,7 +828,8 @@ fn parse_with(
     }
     // As in wasm-ld, -r --shared output exports nothing by default.
     opts.export_dynamic = explicit_export_dynamic.unwrap_or(opts.shared() && !opts.relocatable());
-    opts.memory_interface = memory_names.into_owned();
+    opts.memory_interface = interfaces.memory.into_owned();
+    opts.threading = interfaces.threading;
     if opts.pic() {
         ensure!(
             opts.global_base.is_none_or(|base| base == 0) && (!explicit_table_base || opts.table_base == 0),
@@ -853,30 +866,20 @@ fn parse_with(
         !opts.compress_relocations || opts.strip_debug,
         "--compress-relocations requires --strip-debug or --strip-all"
     );
-    opts.table = table.for_link().map_err(literal)?;
+    opts.table = interfaces.table.for_link().map_err(literal)?;
     if opts.relocatable() {
         let others = [
             (!opts.undefined.is_empty(), "-r and --undefined may not be used together"),
             (opts.entry.is_some(), "entry point specified for relocatable output file"),
             (opts.gc, "-r and --gc-sections may not be used together"),
             (opts.compress_relocations, "-r -and --compress-relocations may not be used together"),
-            (shared_memory, "-r and --shared-memory may not be used together"),
+            (opts.shared_memory(), "-r and --shared-memory may not be used together"),
             (opts.global_base.is_some_and(|base| base != 0), "-r and --global-base may not by used together"),
         ];
         let errors =
             others.iter().filter(|(failed, _)| *failed).map(|(_, error)| *error).collect::<Vec<_>>().join("\n");
         ensure!(errors.is_empty(), "{errors}");
     }
-    if cooperative_threading {
-        ensure!(!shared_memory, "--cooperative-threading is incompatible with --shared-memory");
-    }
-    opts.threading = if cooperative_threading {
-        Threading::Cooperative
-    } else if shared_memory {
-        Threading::SharedMemory
-    } else {
-        Threading::Single
-    };
     ensure!(explicit_output, "no output file specified");
     ensure!(!opts.inputs.is_empty(), "no WebAssembly input files");
     if repro && opts.reproduce.is_none() {

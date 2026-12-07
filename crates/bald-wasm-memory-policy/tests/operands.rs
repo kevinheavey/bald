@@ -28,7 +28,7 @@ fn replacing_memory_operands() {
         requests.set(kind, "x");
         requests.set(kind, repaired);
     }
-    let actual = requests.resolve();
+    let actual = requests.resolve().map_err(|errors| errors.diagnostics().next().unwrap());
     if malformed_last {
         assert!(matches!(actual, Err(Error::Number(which, "x")) if which == kind));
     } else if zero && kind == Operand::PageSize {
@@ -66,7 +66,7 @@ fn signed_memory_decimal() {
     let word = std::str::from_utf8(if prefix == 0 { &bytes[1..] } else { &bytes }).unwrap();
     let mut requests = Requests::default();
     requests.set(Operand::InitialHeap, word);
-    let result = requests.resolve();
+    let result = requests.resolve().map_err(|errors| errors.diagnostics().next().unwrap());
     if prefix == 2 {
         assert!(matches!(result, Err(Error::Number(Operand::InitialHeap, _))));
     } else {
@@ -91,4 +91,43 @@ fn signed_memory_decimal_limits() {
     check("-9223372036854775808", Some(i64::MIN));
     check("9223372036854775807", Some(i64::MAX));
     check("9223372036854775808", None);
+}
+
+// Independently select malformed operands, an invalid numeric page size and a
+// fixed maximum. Check every reported error, its operand and its position.
+#[kani::proof]
+#[kani::unwind(8)]
+fn memory_configuration_reports_all_operand_errors() {
+    let bad: [bool; 4] = kani::any();
+    let fixed = kani::any();
+    let invalid_page = kani::any();
+    let nonzero_max = kani::any();
+    let fields = [Operand::InitialHeap, Operand::InitialMemory, Operand::MaxMemory, Operand::PageSize];
+    let values = ["1", "1", if nonzero_max { "1" } else { "0" }, if invalid_page { "2" } else { "1" }];
+    let mut requests = Requests::default();
+    for i in 0..4 {
+        requests.set(fields[i], if bad[i] { "x" } else { values[i] });
+    }
+    if fixed {
+        requests.fix_maximum();
+    }
+    let result = requests.resolve();
+    let maximum_conflict = fixed && nonzero_max && !bad[2];
+    assert_eq!(result.is_err(), bad.contains(&true) || invalid_page || maximum_conflict);
+    if let Err(errors) = result {
+        let mut actual = errors.diagnostics();
+        for i in 0..4 {
+            if bad[i] {
+                assert_eq!(actual.next(), Some(Error::Number(fields[i], "x")));
+            }
+        }
+        if bad[3] || invalid_page {
+            assert_eq!(actual.next(), Some(Error::PageSize));
+        }
+        if maximum_conflict {
+            assert_eq!(actual.next(), Some(Error::ConflictingMaximum));
+        }
+        assert!(actual.next().is_none());
+        kani::cover!(bad[0] && bad[1] && bad[3] && maximum_conflict, "five numeric errors together");
+    }
 }

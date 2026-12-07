@@ -1,6 +1,6 @@
 use bald_wasm_args::parse;
-use bald_wasm_options::{Options, Threading, Unresolved};
-use bald_wasm_output_kind::OutputKind;
+use bald_wasm_options::{Options, Unresolved};
+use bald_wasm_output_kind::{OutputKind, Threading};
 
 fn options(args: &[&str]) -> Options {
     parse(args, false).unwrap().unwrap().0
@@ -114,4 +114,37 @@ fn named_memory_operands_survive_bare_flags_and_become_owned() {
     };
     assert_eq!(opts.memory_interface.import(), Some(("", "heap,aux")));
     assert_eq!(opts.memory_interface.export(), Some(""));
+}
+
+#[test]
+fn version_checks_threading_with_other_configuration_errors() {
+    let flags = ["--shared-memory", "--cooperative-threading", "--version"];
+    assert_eq!(
+        parse(&flags, false).err().unwrap().to_string(),
+        "--cooperative-threading is incompatible with --shared-memory"
+    );
+    assert!(parse(&[&flags[..], &["--help"]].concat(), false).unwrap().is_none());
+    assert!(parse(&["-r", "--shared-memory", "--version"], false).unwrap().is_none());
+
+    let errors = parse(
+        &[
+            "--page-size=x",
+            "--shared",
+            "--export-memory",
+            "--error-limit=3",
+            "--shared-memory",
+            "--cooperative-threading",
+            "--version",
+        ],
+        false,
+    )
+    .err()
+    .unwrap();
+    assert_eq!(
+        errors.to_string(),
+        "--page-size=x: number expected, but got 'x'\n\
+        --page_size=N must be either 1 or 65536\n\
+        --export-memory is incompatible with --shared\n\
+        too many errors emitted, stopping now (use -error-limit=0 to see all errors)"
+    );
 }

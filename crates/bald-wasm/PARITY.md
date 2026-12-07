@@ -109,6 +109,30 @@ The output-kind Kani suite checks table policy, error ordering and slot
 coordinates using wider arithmetic for every base, slot count and offset in
 both table widths. Linked fixtures exercise the mapping from functions to slots.
 
+### Threading and configuration errors
+
+LLVM 23 supports single-threaded output, shared linear memory, or cooperative
+threading. Passing both threading flags is a configuration error, including
+with `--version`. Help exits before this check. By comparison, shared memory
+in a relocatable object is a link-time error, so `-r --shared-memory --version`
+succeeds. Cooperative threading exports a defined ABI table when the module
+uses it, while an imported table stays private.
+
+A malformed final numeric memory operand reports its original spelling. A
+malformed page size also fails the allowed-size check. The driver reports
+numeric errors first, then table, memory export and threading conflicts.
+One `--error-limit` covers this sequence. Zero prints every error, and a
+positive limit prints a truncation message only if another error exists.
+
+Kani checks threading selection, table visibility and configuration conflict
+order for every combination of the corresponding request bits and every error
+limit. A separate proof checks the numeric error sequence for all combinations
+of malformed fields, invalid page size and conflicting fixed maximum. The
+combined budget proof allows zero to five diagnostics from each phase.
+The differential runners compare the combined diagnostics and the emitted
+table and memory descriptors on wasm32 and wasm64.
+[LLVM Wasm configuration](https://github.com/llvm/llvm-project/blob/0a5579eb649d3634a9c30ac873300cc2944fa070/lld/wasm/Driver.cpp#L634-L770)
+
 ### Memory import and export names
 
 For `--import-memory` and `--export-memory`, the last named spelling wins

@@ -114,7 +114,7 @@ def compare(linker, reference, work):
 
 
 def compare_tables(linker, reference, work):
-    options = ["--import-table", "--export-table", "--growable-table"]
+    options = ["--import-table", "--export-table", "--growable-table", "--shared-memory"]
     if "--cooperative-threading" in subprocess.check_output([reference, "--help"], text=True):
         options.append("--cooperative-threading")
     modes = ((), ("-r",), ("--shared",), ("--pie",), ("-r", "--shared"))
@@ -127,6 +127,19 @@ def compare_tables(linker, reference, work):
         for flags in (("--import-table", "--export-table"), ("-r", "--export-table"), ("--pie", "--export-table"),
                       ("--pie", "--shared", "--export-table"), ("-r", "--shared", "--export-table", "--growable-table")):
             cases.add((*flags, tail))
+    # Configuration errors precede the version early exit. Exercise every
+    # truncation boundary with errors from numeric, table, memory and thread flags.
+    numeric = ("--initial-heap=x", "--initial-memory=y", "--max-memory=1", "--no-growable-memory", "--page-size=z")
+    interfaces = ("-r", "--shared", "--export-table", "--growable-table", "--export-memory", "--shared-memory")
+    if "--cooperative-threading" in options:
+        interfaces += ("--cooperative-threading",)
+        for order in permutations(("--shared-memory", "--cooperative-threading")):
+            for tail in ((), ("--version",), ("--help",), (order[0], "--version")):
+                cases.add((*order, *tail))
+    for flags in ((*numeric, *interfaces), tuple(reversed((*numeric, *interfaces)))):
+        cases.add((*flags, "--help"))
+        for limit in range(12):
+            cases.add((*flags, f"--error-limit={limit}", "--version"))
     for flags in (("--export-table", "--pie", "--no-pie"), ("--export-table", "--no-pie", "--pie"),
                   ("--growable-table", "--growable-table", "-r"), ("--export-table", "--import-table", "-r")):
         cases.add(flags)
@@ -248,4 +261,4 @@ if __name__ == "__main__":
         tables = compare_tables(args.linker.resolve(strict=True), args.reference, Path(directory))
         partial = compare_partial_bases(args.linker.resolve(strict=True), args.reference, Path(directory))
         names = compare_memory_interfaces(args.linker.resolve(strict=True), args.reference, Path(directory))
-    print(f"Verified {count} output-kind, {tables} table-option, {partial} partial-link and {names} memory-interface comparisons.")
+    print(f"Verified {count} output-kind, {tables} table and threading, {partial} partial-link and {names} memory-interface comparisons.")

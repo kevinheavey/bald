@@ -3,23 +3,13 @@ pub mod saved;
 pub mod thin_outputs;
 pub mod trace;
 use bald_wasm_binary::build_id;
-use bald_wasm_output_kind::OutputKind;
+use bald_wasm_output_kind::{OutputKind, Threading};
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashSet};
 use std::path::PathBuf;
 
 pub fn names_stdout(path: &std::path::Path) -> bool {
     bald_special_output::names_stdout(path)
-}
-/// How threads share the module's memory. wasm-ld rejects
-/// `--shared-memory` with `--cooperative-threading`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Threading {
-    Single,
-    /// `--shared-memory`.
-    SharedMemory,
-    /// `--cooperative-threading`.
-    Cooperative,
 }
 /// `--unresolved-symbols`: what becomes of a symbol nothing defines.
 /// `--warn-unresolved-symbols` and `--import-undefined` are separate.

@@ -81,10 +81,48 @@ impl Requests {
     }
 }
 
+/// How threads share the module's memory. wasm-ld rejects
+/// `--shared-memory` with `--cooperative-threading`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Threading {
+    Single,
+    /// `--shared-memory`.
+    SharedMemory,
+    /// `--cooperative-threading`.
+    Cooperative,
+}
+
+/// Requests remain independent until configuration so incompatible flags can be
+/// reported together with earlier table and memory diagnostics.
+#[derive(Clone, Copy, Default)]
+pub struct ThreadRequests {
+    pub shared_memory: bool,
+    pub cooperative: bool,
+}
+
+impl ThreadRequests {
+    fn resolve(self) -> Option<Threading> {
+        match (self.shared_memory, self.cooperative) {
+            (false, false) => Some(Threading::Single),
+            (true, false) => Some(Threading::SharedMemory),
+            (false, true) => Some(Threading::Cooperative),
+            (true, true) => None,
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct Interfaces<'a> {
+    pub memory: memory::Interface<&'a str>,
+    pub table: table::Configured,
+    pub threading: Threading,
+}
+
 #[derive(Debug)]
 pub struct InterfaceConflicts {
     table: Option<table::Conflicts>,
     memory_export: bool,
+    threading: bool,
 }
 
 impl Requests {
@@ -92,27 +130,36 @@ impl Requests {
         self,
         memory: memory::Requests<'a>,
         table: table::Requests,
-        cooperative: bool,
-    ) -> Result<(memory::Interface<&'a str>, table::Configured), InterfaceConflicts> {
-        match (memory.resolve(self), table.configure(self, cooperative)) {
-            (Some(memory), Ok(table)) => Ok((memory, table)),
-            (memory, table) => Err(InterfaceConflicts { table: table.err(), memory_export: memory.is_none() }),
+        threads: ThreadRequests,
+    ) -> Result<Interfaces<'a>, InterfaceConflicts> {
+        match (memory.resolve(self), table.configure(self, threads.cooperative), threads.resolve()) {
+            (Some(memory), Ok(table), Some(threading)) => Ok(Interfaces { memory, table, threading }),
+            (memory, table, threading) => Err(InterfaceConflicts {
+                table: table.err(),
+                memory_export: memory.is_none(),
+                threading: threading.is_none(),
+            }),
         }
     }
 }
 
 impl InterfaceConflicts {
-    pub fn messages(self, limit: usize) -> impl Iterator<Item = &'static str> {
-        let limit = if limit == 0 { usize::MAX } else { limit };
+    pub fn messages(self) -> impl Iterator<Item = &'static str> {
         let [pic_export, reloc_export, reloc_growth] = self.table.map_or([None; 3], table::Conflicts::messages);
         let memory_export = self.memory_export.then_some("--export-memory is incompatible with --shared");
-        [pic_export, reloc_export, reloc_growth, memory_export]
-            .into_iter()
-            .flatten()
-            .enumerate()
-            .take(limit.saturating_add(1))
-            .map(move |(i, message)| if i == limit { ERROR_LIMIT_REACHED } else { message })
+        let threading = self.threading.then_some("--cooperative-threading is incompatible with --shared-memory");
+        [pic_export, reloc_export, reloc_growth, memory_export, threading].into_iter().flatten()
     }
+}
+
+/// An extra diagnostic at the limit produces the truncation message. A limit
+/// of zero is unlimited.
+pub fn limit_errors<T: From<&'static str>>(messages: impl Iterator<Item = T>, limit: usize) -> impl Iterator<Item = T> {
+    let limit = if limit == 0 { usize::MAX } else { limit };
+    messages
+        .enumerate()
+        .take(limit.saturating_add(1))
+        .map(move |(i, message)| if i == limit { ERROR_LIMIT_REACHED.into() } else { message })
 }
 
 impl Conflict {

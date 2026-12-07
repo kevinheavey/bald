@@ -127,16 +127,31 @@ fn interface_conflict_order_and_error_limit() {
     if memory_export {
         memory.export(None);
     }
-    let configured = output.interfaces(memory, table, kani::any());
+    let cooperative = kani::any();
+    let shared_memory = kani::any();
+    let configured = output.interfaces(memory, table, crate::ThreadRequests { cooperative, shared_memory });
     let rules = [
         ((output.shared || output.pie) && table.export, "-shared/-pie is incompatible with --export-table"),
         (output.relocatable && table.export, "--relocatable is incompatible with --export-table"),
         (output.relocatable && table.growable, "--relocatable is incompatible with --growable-table"),
         (output.shared && memory_export, "--export-memory is incompatible with --shared"),
+        (cooperative && shared_memory, "--cooperative-threading is incompatible with --shared-memory"),
     ];
     assert_eq!(configured.is_err(), rules.iter().any(|(applies, _)| *applies));
-    let Err(conflicts) = configured else { return };
-    let mut actual = conflicts.messages(limit);
+    let conflicts = match configured {
+        Ok(interfaces) => {
+            assert_eq!(interfaces.threading == crate::Threading::SharedMemory, shared_memory);
+            assert_eq!(interfaces.threading == crate::Threading::Cooperative, cooperative);
+            assert_eq!(interfaces.threading == crate::Threading::Single, !cooperative && !shared_memory);
+            if let Ok(policy) = interfaces.table.for_link() {
+                let imported = table.import || output.relocatable || output.shared || output.pie;
+                assert_eq!(policy.exported(false), !imported && (cooperative || table.export));
+            }
+            return;
+        }
+        Err(conflicts) => conflicts,
+    };
+    let mut actual = crate::limit_errors(conflicts.messages(), limit);
     let mut count = 0;
     for (applies, expected) in rules {
         if applies {
@@ -150,7 +165,7 @@ fn interface_conflict_order_and_error_limit() {
         }
     }
     assert!(actual.next().is_none());
-    kani::cover!(count == 4, "all four table and memory configuration conflicts are reported");
+    kani::cover!(count == 5, "all five table, memory and threading conflicts are reported");
 }
 
 #[kani::proof]
@@ -176,4 +191,33 @@ fn table_extent_matches_wide_arithmetic() {
             kani::cover!(base != 0 && offset == 0 && value == 0, "a relative slot omits the nonzero table base");
         }
     }
+}
+
+// The numeric and interface phases can contribute up to five diagnostics each.
+// Check that the shared budget preserves the entire prefix, including across
+// the boundary between the two phases.
+#[kani::proof]
+#[kani::unwind(12)]
+fn combined_configuration_error_budget() {
+    let numbers = usize::from(kani::any::<u8>());
+    let interfaces = usize::from(kani::any::<u8>());
+    kani::assume(numbers <= 5 && interfaces <= 5);
+    let limit: usize = kani::any();
+    let total = numbers + interfaces;
+    let truncated = limit != 0 && limit < total;
+    let prefix = if truncated { limit } else { total };
+    let numeric = ["heap", "initial", "max", "page", "size"];
+    let interface = ["pic", "export", "growth", "memory", "thread"];
+    let input = numeric[..numbers].iter().chain(&interface[..interfaces]).copied();
+    let mut messages = crate::limit_errors(input, limit);
+    for i in 0..prefix {
+        same_text(messages.next().unwrap(), if i < numbers { numeric[i] } else { interface[i - numbers] });
+    }
+    if truncated {
+        same_text(
+            messages.next().unwrap(),
+            "too many errors emitted, stopping now (use -error-limit=0 to see all errors)",
+        );
+    }
+    assert!(messages.next().is_none());
 }

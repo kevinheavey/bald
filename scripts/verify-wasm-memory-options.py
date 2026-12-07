@@ -46,6 +46,9 @@ def outcome(driver, flags, obj, image):
 
 def compare(linker, reference, work):
     count = 0
+    thread_flags = ["--shared-memory"]
+    if "--cooperative-threading" in subprocess.check_output([reference, "--help"], text=True):
+        thread_flags.append("--cooperative-threading")
     for width in (32, 64):
         obj = work / f"data{width}.o"
         subprocess.run(["clang", f"--target=wasm{width}", "-fPIC", "-matomics", "-mbulk-memory",
@@ -66,6 +69,11 @@ def compare(linker, reference, work):
                 for sizes in ([], ["--initial-heap=65536", "--max-memory=262144"], ["--no-growable-memory"],
                               ["--page-size=1", "--initial-memory=131072", "--max-memory=262144"]):
                     check([*mode, *imported, *sizes])
+        # Compare the actual shared flag and limits for imports and definitions.
+        for flag in thread_flags:
+            for mode in ([], ["--pie", "--experimental-pic"], ["--shared", "--experimental-pic"]):
+                for imported in ([], ["--import-memory=host,heap"]):
+                    check([*mode, flag, *imported, "--max-memory=262144"])
         for key, repair in (("page-size", "1"), ("initial-heap", "0"), ("initial-memory", "0"), ("max-memory", "0")):
             bad, good = f"--{key}=bad", f"--{key}={repair}"
             for flags in ([bad, good], [good, bad], [bad, "--help"], [bad, "--version"], [f"--{key}", good]):
