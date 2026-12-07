@@ -5,6 +5,7 @@
 # ///
 """Check artifact packing and restoring without the network."""
 import argparse
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -67,7 +68,9 @@ class ArtifactTests(unittest.TestCase):
             self.assertEqual(sorted(tree(root)), ['tool-arm/bin/ld', 'tool/bin/alias', 'tool/bin/multi',
                                               'tool/licenses/COPYING'])
             self.assertEqual((root / 'tool' / 'bin' / 'alias').readlink(), Path('multi'))
-            self.assertEqual((root / 'tool-arm' / 'bin' / 'ld').readlink(), prefix / 'tool' / 'bin' / 'multi')
+            # Windows reads an absolute link target back in its verbatim form.
+            target = str((root / 'tool-arm' / 'bin' / 'ld').readlink()).removeprefix(r'\\?' + '\\')
+            self.assertEqual(Path(target), prefix / 'tool' / 'bin' / 'multi')
 
     def test_a_changed_part_is_refused(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -78,6 +81,9 @@ class ArtifactTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 self.fetch(manifest, scratch / 'restored')
 
+    # Mach-O captures, and the POSIX paths their arguments record, are made
+    # and packed on macOS; the packer reads only `/`-rooted paths as absolute.
+    @unittest.skipIf(os.name == 'nt', 'Mach-O captures are packed on macOS')
     def test_a_macho_capture_replays_where_it_is_fetched(self):
         with tempfile.TemporaryDirectory() as directory:
             scratch = Path(directory).resolve()
