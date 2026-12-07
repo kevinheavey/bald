@@ -5,7 +5,7 @@ inputs:
     description: Release checks to run with the compiler cache
     default: all
   group:
-    description: Build and upload just the universal or standalone binaries
+    description: Build and upload one group of release binaries
     default: ''
 runs:
   using: composite
@@ -40,13 +40,13 @@ runs:
 
         export RUSTC_WRAPPER="$BALD_RELEASE_RUSTC_WRAPPER"
         case "$RELEASE_GROUP" in
-          universal)
-            cargo build --release --locked -p bald
-            binaries=(bald)
+          universal-macho)
+            cargo build --release --locked -p bald -p bald-macho
+            binaries=(bald bald-macho)
             ;;
-          standalone)
-            cargo build --release --locked -p bald-elf -p bald-macho -p bald-pe -p bald-wasm
-            binaries=(bald-elf bald-macho bald-pe bald-wasm bald-wasm-lto)
+          elf-pe-wasm)
+            cargo build --release --locked -p bald-elf -p bald-pe -p bald-wasm
+            binaries=(bald-elf bald-pe bald-wasm bald-wasm-lto)
             ;;
           *) echo "Unknown release binary group: $RELEASE_GROUP" >&2; exit 2 ;;
         esac
@@ -62,7 +62,7 @@ runs:
         overwrite: true
     # The universal linker builds the shared dependencies of all four formats.
     - uses: actions/cache/save@v5
-      if: inputs.group != 'standalone' && steps.cache.outputs.cache-hit != 'true'
+      if: inputs.group != 'elf-pe-wasm' && steps.cache.outputs.cache-hit != 'true'
       with:
         path: ${{ runner.temp }}/bald-release-sccache
         key: ${{ steps.cache.outputs.cache-primary-key }}
