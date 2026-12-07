@@ -421,7 +421,7 @@ the output before each sample, disabled Bald's cache and incremental layout,
 and used its default fork mode. Times are medians of 11 rounds with rotating
 linker order. Ratios divide the other linker's median by Bald's and include
 95% paired bootstrap intervals. The README's Mach-O figures are geometric
-means across these 14 rows.
+means across these 13 rows.
 
 | Program | Bald | Apple `ld` | `ld64.lld` 23.1.0 |
 |---|---:|---:|---:|
@@ -434,7 +434,6 @@ means across these 14 rows.
 | ruff, release (ThinLTO) | 58 ms | 1.74 [1.72, 1.76] | 2.58 [2.53, 2.60] |
 | typst, debug | 133 ms | 1.71 [1.68, 1.73] | 2.92 [2.89, 2.95] |
 | typst, release (ThinLTO) | 48 ms | 1.64 [1.61, 1.66] | 2.35 [2.30, 2.37] |
-| Bald (September 2026 source), debug | 263 ms | 1.59 [1.57, 1.62] | 2.91 [2.87, 2.93] |
 | rust-analyzer, debug | 233 ms | 1.59 [1.58, 1.60] | 3.22 [3.19, 3.23] |
 | rust-analyzer, release | 65 ms | 1.81 [1.74, 1.85] | 2.86 [2.80, 2.88] |
 | ripgrep, debug | 28 ms | 1.87 [1.78, 1.92] | 2.83 [2.70, 2.85] |
@@ -442,9 +441,8 @@ means across these 14 rows.
 
 The LLVM 21.1.0, rust-analyzer (`3332931`), and ripgrep 15.2.0 rows use
 October captures. We rebuilt the other inputs from SwiftFormat 602.0.0
-with Swift 6.2.1, Ruff 0.16.9 and Typst 0.14.2 with Rust 1.99.0, and
-Bald `b205f7ac01` with Rust 1.97.1. Ruff and Typst release inputs use
-ThinLTO. Each linker's output passed the same smoke check for its row.
+with Swift 6.2.1, and Ruff 0.16.9 and Typst 0.14.2 with Rust 1.99.0. Ruff
+and Typst release inputs use ThinLTO. Each linker's output passed the same smoke check for its row.
 The [September scorecard](https://github.com/kevinheavey/bald/blob/b205f7ac010535733b947e83be2f33cad8d6e56c/BENCHMARKS.md#real-programs)
 has different input captures and cannot be used to calculate a
 release-to-release speedup.

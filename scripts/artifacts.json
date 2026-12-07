@@ -4,10 +4,6 @@
    "manifest": "bald-1.0.0-debug-e111d8aea2b1d2b2.json",
    "sha256": "cf471f0cf8bae0d8c6d8249c9e704c1861b7bd1da73f92894bc46fda0850f3e2"
   },
-  "bald-b205f7ac-debug": {
-   "manifest": "bald-b205f7ac-debug-0baf333f02b0d84a.json",
-   "sha256": "d77df96950b6bd26b64af1cad6b1c9b993e6b9b194c9272db1894ec4ffb6549d"
-  },
   "clang-21": {
    "manifest": "clang-21-252d35bcf53963d9.json",
    "sha256": "945888c121db0bdc1f3348f72b7017e01507db9932f8f621f474425c6dbbe373"

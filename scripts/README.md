@@ -514,18 +514,18 @@ it is published only with those sources.
 
 ### Mach-O captures
 
-`captures-macos-arm64` holds the 17 arm64 links behind the
+`captures-macos-arm64` holds the 16 arm64 links behind the
 [Mach-O benchmarks](../clanker-docs/BENCHMARKS.md#mach-o), captured on an
 Apple M4 with Xcode's SDK 26.1: `clang-21`, `clang-tblgen`, `llvm-tblgen`,
 `libLLVM.dylib`, `lld` and `opt` (LLVM 21.1.0), `ra-debug` and `ra-release`
 (rust-analyzer `3332931`), `rg-debug` and `rg-release` (ripgrep 15.2.0),
 `swift-format` (602.0.0), `ruff-debug` and `ruff-release` (0.16.9),
-`typst-debug` and `typst-release` (0.14.2), `bald-b205f7ac-debug` (the
-September source) and `bald-1.0.0-debug`. Each one is a link captured by
-wrapping Apple `ld`: `NAME/links/exe.args` holds the arguments, one per line
-and without `-o`, and `NAME/inputs/` the object files and archives the build
-made. Fetching rewrites the arguments to the new location, so a link replays
-directly. All 17 are 1.7 GiB to download and 9.6 GiB unpacked:
+`typst-debug` and `typst-release` (0.14.2), and `bald-1.0.0-debug`. Each
+one is a link captured by wrapping Apple `ld`: `NAME/links/exe.args` holds
+the arguments, one per line and without `-o`, and `NAME/inputs/` the object
+files and archives the build made. Fetching rewrites the arguments to the new
+location, so a link replays directly. All 16 are 1.5 GiB to download and
+8.3 GiB unpacked:
 
 ```sh
 uv run --script scripts/artifacts.py fetch clang-21 --root ~/bald-bench/cap
@@ -533,7 +533,7 @@ target/release/bald $(cat ~/bald-bench/cap/clang-21/links/exe.args) -o /tmp/clan
 ```
 
 The root defaults to `~/bald-workloads`. Inputs read from Xcode, the SDK,
-rustup (Rust 1.97.1, 1.99.0 or 1.100.0) and Homebrew (`libzstd.dylib`, for
+rustup (Rust 1.99.0 or 1.100.0) and Homebrew (`libzstd.dylib`, for
 the LLVM links) are not published. Fetching requires them by SHA-256, and the
 SDK by its `SDKSettings.json`, because `-lSystem` and the other libraries
 come from it. After an Xcode update `--allow-host-differences` fetches anyway
