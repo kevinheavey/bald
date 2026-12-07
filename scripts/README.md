@@ -430,6 +430,42 @@ cd C:\src\bald
 . .\scripts\windows-env.ps1
 ```
 
+## Prebuilt artifacts
+
+Preparing a host compiles workloads for hours, but captured links do not
+depend on the host. `scripts/artifacts.py` fetches them from the public
+releases of [bald-artifacts](https://github.com/kevinheavey/bald-artifacts)
+without credentials; `scripts/artifacts.json` pins each by SHA-256:
+
+```powershell
+uv run --script scripts/artifacts.py fetch godot --platform windows-x64
+```
+
+A release holds one kind and platform (`captures-windows-x64`). Each artifact
+is a manifest plus `.tar.zst` parts below GitHub's 2 GiB asset limit. A
+capture's archive holds exactly the inputs it records under the workload root
+(`D:\bald-workloads` by default), its fixtures and runtime files, and the
+license notices of its object code. Inputs outside the root are host
+toolchain files: vendor SDKs and runtimes (Microsoft's licenses forbid
+redistributing them) and the pinned LLVM. Fetching requires each by SHA-256
+before downloading, and restores the capture's copies of vendor libraries from
+the host's originals. `--root` restores elsewhere: paths are rewritten, and
+the debugger probe sets breakpoints at the compile-time paths.
+
+To publish, prepare a workload as usual, then pack it with its notices and
+upload it with `gh` logged in; commit the updated `artifacts.json`:
+
+```powershell
+uv run --script scripts/artifacts.py pack-windows-app lld --out D:\artifacts `
+    --license D:\bald-workloads\llvm-project\llvm\LICENSE.TXT `
+    --license D:\bald-workloads\llvm-project\lld\LICENSE.TXT
+uv run --script scripts/artifacts.py publish D:\artifacts\lld-<key>.json
+```
+
+`--cargo-lock` adds the notices of every crate a Rust workload compiled.
+Blender is not published: it links FFmpeg, GMP, FFTW, libsndfile and OpenAL,
+whose (L)GPL terms also require publishing their sources.
+
 ## WebAssembly
 
 [The backend guide](../crates/bald-wasm/README.md) describes scope, and

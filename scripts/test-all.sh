@@ -203,6 +203,7 @@ uv run --managed-python --script scripts/test-bench-wasm-partial-size.py || exit
 uv run --managed-python --script scripts/test-wasm-partial-driver.py || exit 1
 uv run --managed-python --script scripts/test-pgo-source-key.py || exit 1
 uv run --managed-python --script scripts/test-pgo-storage.py || exit 1
+uv run --managed-python --script scripts/test-artifacts.py || exit 1
 uv run --managed-python --script scripts/test-pgo-retain-unchanged.py || exit 1
 uv run --managed-python --script scripts/test-route-capture-compiler.py || exit 1
 uv run --managed-python --script scripts/test-route-replay-compiler.py || exit 1

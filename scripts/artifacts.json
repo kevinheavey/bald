@@ -1,0 +1,24 @@
+{
+ "captures-windows-x64": {
+  "clang": {
+   "manifest": "clang-f3cdfb174baca341.json",
+   "sha256": "041b2fc5c552d4c641ca06201c6bdb1f7e0d7b84bde9197263151625b98b52ce"
+  },
+  "godot": {
+   "manifest": "godot-c1b2a3028fbcfbd5.json",
+   "sha256": "2a9a591b0332322b0be763c70c31247ad36726554c7c008a5226d19b6f1902c9"
+  },
+  "lld": {
+   "manifest": "lld-6a3042d2c1e38506.json",
+   "sha256": "c62a876a0736278fc4746cec3fdf45fc8e67c642a402d067ec27cc7eb5f7f616"
+  },
+  "ripgrep": {
+   "manifest": "ripgrep-f8a886d9dd58f681.json",
+   "sha256": "e471a9f08eaa0cba7069ebceba3ae6b6205503d7f3e8ac98d590c44cdffa68c2"
+  },
+  "sqlite": {
+   "manifest": "sqlite-4e766172363e320a.json",
+   "sha256": "246fc27dd0e24b61c5b39bcb3b66306f31555ebc6041ee04de09408b3820e733"
+  }
+ }
+}

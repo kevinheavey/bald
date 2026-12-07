@@ -270,8 +270,14 @@ def validate(manifest: dict, executable: Path, directory: Path, lldb: Path, pyth
                 raise ValueError(f'Executable produced by LLD failed: {child.returncode}')
             runtime[-1]['linked_program'] = {'artifact': common.record(output), 'exit_code': child.returncode}
     config = debug_config(manifest['name'], Path(manifest['source']['directory']), fixture)
+    # A capture restored under another root (scripts/artifacts.py) keeps its
+    # compile-time paths in the debug information, which breakpoints match.
+    breakpoint_file = str(config['file'])
+    if relocated := manifest.get('relocated'):
+        if breakpoint_file.lower().startswith(relocated['to'].lower()):
+            breakpoint_file = relocated['from'] + breakpoint_file[len(relocated['to']):]
     commands = ['settings set auto-confirm true', 'target create ' + lldb_quote(program),
-                f'breakpoint set --file {lldb_quote(config["file"])} --line {config["line"]}',
+                f'breakpoint set --file {lldb_quote(breakpoint_file)} --line {config["line"]}',
                 'run ' + ' '.join(lldb_quote(a) for a in config['arguments']), 'thread backtrace']
     if config['variables']:
         commands.append('frame variable --show-types ' + ' '.join(config['variables']))
