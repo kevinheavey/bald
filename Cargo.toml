@@ -110,7 +110,7 @@ bald-balanced-order-types = { path = "crates/bald-balanced-order-types", version
 bald-balanced-partition = { path = "crates/bald-balanced-partition", version = "1.0.0" }
 bald-bb-jumps = { path = "crates/bald-bb-jumps", version = "1.0.0" }
 bald-bench-support = { path = "crates/bald-bench-support", version = "1.0.0" }
-bald-binary-read = { path = "crates/bald-binary-read", version = "1.0.0" }
+bald-binary-read = { path = "crates/bald-binary-read", version = "1.1.0" }
 bald-binary-write = { path = "crates/bald-binary-write", version = "1.0.0" }
 bald-bitcode-blob = { path = "crates/bald-bitcode-blob", version = "1.0.0" }
 bald-branch-chain = { path = "crates/bald-branch-chain", version = "1.0.0" }
