@@ -636,7 +636,8 @@ pub fn merge_with_servers(
     let mut seen = rustc_hash::FxHashSet::default();
     for module in modules {
         let dependency = if module.types.is_empty() { None } else { Dependency::parse(module.types)? };
-        let path = dependency.as_ref().map(|dependency| resolutions.resolve(dependency, module.name, output_dir, inputs));
+        let path =
+            dependency.as_ref().map(|dependency| resolutions.resolve(dependency, module.name, output_dir, inputs));
         if let Some(Ok(path)) = &path
             && seen.insert(path.clone())
         {
