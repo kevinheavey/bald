@@ -265,7 +265,18 @@ pub fn resolve_phase1<'link>(
             }
         }
     }
-    let distinct = sketches.map(NameSketches::estimates);
+    // Without a sketch, size each shard's map for half its occurrences: every
+    // name occurs at least once, most more, and growing the map costs more.
+    let distinct = Some(sketches.map_or_else(
+        || {
+            let totals = per_file
+                .par_iter()
+                .map(|(_, offsets): &FileOccurrences<'_>| std::array::from_fn(|s| offsets[s + 1] - offsets[s]))
+                .reduce(|| [0u32; NSHARDS], |a, b| std::array::from_fn(|s| a[s] + b[s]));
+            std::array::from_fn(|s| totals[s] as usize / 2)
+        },
+        NameSketches::estimates,
+    ));
     Ok(Phase1 { per_file, wrapped, distinct, real_bindings, unkeyed, keyed })
 }
 /// Prefix sums of per-shard counts: shard `s` owns `offsets[s]..offsets[s + 1]`.
