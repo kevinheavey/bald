@@ -13,6 +13,10 @@ TOKEN = re.compile(
     r'|(?P<word>(?:r#)?[^\W\d]\w*)|(?P<punct>\S)'
 )
 BLOCK = re.compile(r'/\*|\*/')
+# An attribute name follows '[' or a cfg_attr comma. Between them the tokenizer
+# can skip whitespace, comments (ending in '/' or newline) and literals (ending
+# in a quote or '#'). The '#' also admits raw identifiers such as r#path.
+POSSIBLE_PATH = re.compile(r"""[\[,/'"#\n][^\S\n]*path\b""")
 
 
 def tokens(text: str) -> list[tuple[str, int]]:
@@ -60,7 +64,7 @@ def attribute_paths(attribute: list[tuple[str, int]]) -> list[int]:
 
 
 def path_attribute_lines(text: str) -> list[int]:
-    if "path" not in text or "#" not in text:
+    if "path" not in text or "#" not in text or not POSSIBLE_PATH.search(text):
         return []
     source = tokens(text)
     positions = []
