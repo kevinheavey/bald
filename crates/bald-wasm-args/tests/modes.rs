@@ -1,5 +1,6 @@
 use bald_wasm_args::parse;
-use bald_wasm_options::{Options, OutputKind, Threading, Unresolved};
+use bald_wasm_options::{Options, Threading, Unresolved};
+use bald_wasm_output_kind::OutputKind;
 
 fn options(args: &[&str]) -> Options {
     parse(args, false).unwrap().unwrap().0
@@ -48,4 +49,26 @@ fn empty_arguments_are_skipped_as_wasm_ld_skips_them() {
     let opts = options(&["", "-o", "out.wasm", "", "in.o", ""]);
     let inputs: Vec<_> = opts.inputs.iter().map(|(path, _)| path.to_str().unwrap()).collect();
     assert_eq!(inputs, ["in.o"]);
+}
+
+#[test]
+fn cancelling_pie_restores_the_defaults_of_the_remaining_kind() {
+    for (flags, kind, entry, collect, export) in [
+        (&[][..], OutputKind::Executable, Some("_start"), true, false),
+        (&["-shared"][..], OutputKind::Shared, Some("__wasm_call_ctors"), true, true),
+        (&["-r"][..], OutputKind::Relocatable, None, false, false),
+        (&["-relocatable", "--shared"][..], OutputKind::RelocatableShared, None, false, false),
+    ] {
+        let mut args = vec!["-o", "out.wasm", "in.o", "-pie"];
+        args.extend_from_slice(flags);
+        args.push("-no-pie");
+        let opts = options(&args);
+        assert_eq!(opts.output_kind, kind);
+        assert_eq!(opts.entry.as_deref(), entry);
+        assert_eq!(opts.gc, collect);
+        assert_eq!(opts.merge_data_segments, collect);
+        assert_eq!(opts.export_dynamic, export);
+        assert_eq!(opts.import_memory.is_some(), kind.shared());
+        assert_eq!(opts.export_memory.is_some(), !kind.shared());
+    }
 }

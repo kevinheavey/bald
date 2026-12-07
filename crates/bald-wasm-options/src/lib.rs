@@ -3,22 +3,13 @@ pub mod saved;
 pub mod thin_outputs;
 pub mod trace;
 use bald_wasm_binary::build_id;
+use bald_wasm_output_kind::OutputKind;
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashSet};
 use std::path::PathBuf;
 
 pub fn names_stdout(path: &std::path::Path) -> bool {
     bald_special_output::names_stdout(path)
-}
-/// What the link produces. wasm-ld rejects `--shared --pie` and `-r -pie`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum OutputKind {
-    Executable,
-    Pie,
-    Shared,
-    Relocatable,
-    /// `-r --shared`: a relocatable object that keeps PIC code.
-    RelocatableShared,
 }
 /// How threads share the module's memory. wasm-ld rejects
 /// `--shared-memory` with `--cooperative-threading`.
@@ -238,17 +229,17 @@ impl Options {
     }
 
     pub fn relocatable(&self) -> bool {
-        matches!(self.output_kind, OutputKind::Relocatable | OutputKind::RelocatableShared)
+        self.output_kind.relocatable()
     }
     /// `--shared`, alone or with `-r`.
     pub fn shared(&self) -> bool {
-        matches!(self.output_kind, OutputKind::Shared | OutputKind::RelocatableShared)
+        self.output_kind.shared()
     }
     pub fn pie(&self) -> bool {
         self.output_kind == OutputKind::Pie
     }
     pub fn pic(&self) -> bool {
-        self.shared() || self.pie()
+        self.output_kind.pic()
     }
     pub fn shared_memory(&self) -> bool {
         self.threading == Threading::SharedMemory

@@ -3,7 +3,8 @@ use anyhow::{Context, Result, ensure};
 use bald_error::implementation::{io_context_message, literal, message, missing, missing_message};
 use bald_wasm_binary::build_id;
 use bald_wasm_memory_policy::args::{Operand, Requests};
-use bald_wasm_options::{Options, OutputKind, Threading, Unresolved};
+use bald_wasm_options::{Options, Threading, Unresolved};
+use bald_wasm_output_kind as output;
 use std::path::PathBuf;
 fn trim_allowlist(line: &str) -> &str {
     let bytes = line.as_bytes();
@@ -226,7 +227,7 @@ fn parse_with(
     // The inputs in command-line order, with whether each is in a
     // --whole-archive span.
     let mut inputs = Vec::<(Named, bool)>::new();
-    let (mut relocatable, mut shared, mut pie) = (false, false, false);
+    let mut output = output::Requests::default();
     let (mut shared_memory, mut cooperative_threading) = (false, false);
     let mut print_version = false;
     let (mut help, mut version) = (false, false);
@@ -438,14 +439,10 @@ fn parse_with(
                 }
                 "--page-size" => memory.get_or_insert_default().set(Operand::PageSize, value()?),
                 "--initial-heap" => memory.get_or_insert_default().set(Operand::InitialHeap, value()?),
-                "-r" | "--relocatable" => {
-                    relocatable = true;
-                }
-                "--shared" | "-shared" => {
-                    shared = true;
-                }
-                "--pie" | "-pie" => pie = true,
-                "--no-pie" => pie = false,
+                "-r" | "--relocatable" => output.apply(output::Flag::Relocatable),
+                "--shared" | "-shared" => output.apply(output::Flag::Shared),
+                "--pie" | "-pie" => output.apply(output::Flag::Pie),
+                "--no-pie" => output.apply(output::Flag::NoPie),
                 "--Bsymbolic" | "-Bsymbolic" => opts.symbolic = true,
                 "--soname" | "-soname" => opts.soname = Some(value()?.to_owned()),
                 "--demangle" => opts.demangle = true,
@@ -720,7 +717,7 @@ fn parse_with(
                 .zip(&input_modes)
                 .filter_map(|((input, _), is_static)| {
                     let Named::Library(name) = input else { return None };
-                    library(name, &search, !is_static.unwrap_or(!(shared || pie)), &mut misses).ok()
+                    library(name, &search, !is_static.unwrap_or(!output.prefer_shared_libraries()), &mut misses).ok()
                 })
                 .collect();
             probe(&mut libraries.iter().map(PathBuf::as_path))
@@ -775,7 +772,6 @@ fn parse_with(
     if let Some(start) = start_lib {
         opts.lazy_inputs.extend(start..inputs.len());
     }
-    opts.gc = explicit_gc.unwrap_or(!relocatable);
     if debug_info.is_some() {
         bald_env::check_incremental(explicit_incremental.is_some())?;
     }
@@ -793,24 +789,6 @@ fn parse_with(
                 probe(&paths) != Some(false)
             })
     });
-    opts.merge_data_segments = explicit_merge_data_segments.unwrap_or(!relocatable);
-    // wasm-ld's default entry of a shared library is its constructors.
-    if !explicit_entry && relocatable {
-        opts.entry = None;
-    } else if !explicit_entry && shared {
-        opts.entry = Some("__wasm_call_ctors".to_owned());
-    }
-    // As in wasm-ld, -r --shared output exports nothing by default.
-    opts.export_dynamic = explicit_export_dynamic.unwrap_or(shared && !relocatable);
-    if let Some(import) = named_memory_import {
-        opts.import_memory = Some(import);
-    }
-    if let Some(name) = named_memory_export {
-        opts.export_memory = Some(name);
-    }
-    if !explicit_memory_export && (opts.import_memory.is_some() || shared) {
-        opts.export_memory = None;
-    }
     ensure!(
         !(opts.lto_adapter.emit_indexes
             && !opts.lto_adapter.index_only
@@ -829,15 +807,32 @@ fn parse_with(
         opts.allow_undefined = true;
         opts.unresolved = Unresolved::IgnoreAll;
     }
-    ensure!(!(shared && pie), "--shared and --pie cannot be combined");
-    ensure!(!(relocatable && pie), "-r and -pie may not be used together");
-    opts.output_kind = match (relocatable, shared, pie) {
-        (false, false, false) => OutputKind::Executable,
-        (false, false, true) => OutputKind::Pie,
-        (false, true, _) => OutputKind::Shared,
-        (true, false, _) => OutputKind::Relocatable,
-        (true, true, _) => OutputKind::RelocatableShared,
-    };
+    opts.output_kind = output.resolve().map_err(|conflict| {
+        let (first, second) = conflict.messages(opts.error_limit);
+        match second {
+            None => literal(first),
+            Some(second) => message(format!("{first}\n{second}")),
+        }
+    })?;
+    opts.gc = explicit_gc.unwrap_or(!opts.relocatable());
+    opts.merge_data_segments = explicit_merge_data_segments.unwrap_or(!opts.relocatable());
+    // wasm-ld's default entry of a shared library is its constructors.
+    if !explicit_entry && opts.relocatable() {
+        opts.entry = None;
+    } else if !explicit_entry && opts.shared() {
+        opts.entry = Some("__wasm_call_ctors".to_owned());
+    }
+    // As in wasm-ld, -r --shared output exports nothing by default.
+    opts.export_dynamic = explicit_export_dynamic.unwrap_or(opts.shared() && !opts.relocatable());
+    if let Some(import) = named_memory_import {
+        opts.import_memory = Some(import);
+    }
+    if let Some(name) = named_memory_export {
+        opts.export_memory = Some(name);
+    }
+    if !explicit_memory_export && (opts.import_memory.is_some() || opts.shared()) {
+        opts.export_memory = None;
+    }
     if opts.pic() {
         ensure!(
             opts.global_base.is_none_or(|base| base == 0) && (!explicit_table_base || opts.table_base == 0),

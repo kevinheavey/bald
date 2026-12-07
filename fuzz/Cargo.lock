@@ -4640,6 +4640,7 @@ dependencies = [
  "bald-wasm-binary",
  "bald-wasm-memory-policy",
  "bald-wasm-options",
+ "bald-wasm-output-kind",
 ]
 
 [[package]]
@@ -5371,6 +5372,7 @@ dependencies = [
  "bald-special-output",
  "bald-wasm-binary",
  "bald-wasm-memory-policy",
+ "bald-wasm-output-kind",
  "tempfile",
 ]
 
@@ -5387,6 +5389,10 @@ dependencies = [
  "bald-wasm-segments",
  "tempfile",
 ]
+
+[[package]]
+name = "bald-wasm-output-kind"
+version = "1.0.0"
 
 [[package]]
 name = "bald-wasm-parse"

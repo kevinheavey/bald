@@ -55,6 +55,34 @@ Toolchain and runtime acceptance covers:
 
 These are acceptance workloads, not a claim that every project works.
 
+### Output kind
+
+`-r` and `--shared` each remain active once seen. The last of `--pie` and
+`--no-pie` determines whether PIE is active. An active PIE conflicts with
+either of the first two flags. With both present, wasm-ld reports the shared
+conflict first, then the relocatable conflict, subject to the error limit.
+For example, `-r --shared --pie --no-pie` produces a relocatable PIC object
+with both the `linking` and `dylink.0` custom sections.
+
+Kani checks the empty request and every possible next flag from every request
+state. This establishes the selection rule for any finite sequence of those
+four flags. A second harness checks which conflict messages are returned, in
+order, for every error limit. The executable comparison exercises the argument
+spellings, scans the linked files' custom sections, imports and exports, and
+checks the diagnostics on rejection.
+
+```sh
+cargo kani --tests -p bald-wasm-output-kind
+cargo build --no-default-features -p bald-wasm --bin bald-wasm
+python3 scripts/verify-wasm-output-kinds.py --linker target/debug/bald-wasm
+```
+
+The runner uses `clang`, `obj2yaml` and `wasm-ld` on PATH and accepts
+`--reference PATH`. LLVM 22 warns that PIC is experimental. The shared
+comparison uses `--experimental-pic` to suppress that warning. Bald follows
+the pinned LLVM 23 behavior for bare `--shared` and `--pie`, including with
+`--fatal-warnings`.
+
 ### Linear-memory options
 
 The parser keeps the last operand of each of `--initial-heap`, `--initial-memory`,
