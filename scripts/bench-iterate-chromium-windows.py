@@ -49,7 +49,7 @@ def validation_context(repo: Path, build: Path, inputs: str, response: Path, evi
         "schema": "bald.chromium-iteration", "input_inventory_sha256": inputs,
         "command_sha256": benchmark.sha256(evidence / "chrome-link-command.txt"),
         "response_sha256": benchmark.sha256(response),
-        "chromium_revision": benchmark.git(build, "rev-parse", "HEAD"),
+        "chromium_revision": benchmark.chromium_revision(build),
         "runtime_content_sha256": content_inventory(runtime_files(build), build),
         # LLDB loads the launcher PDB as well as the candidate DLL's PDB.
         "launcher_pdb_sha256": benchmark.sha256(build / "chrome.exe.pdb"),

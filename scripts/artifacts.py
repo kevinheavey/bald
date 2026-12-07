@@ -114,8 +114,14 @@ def pack_chromium(args: argparse.Namespace) -> None:
                 add(path)
     # Chromium's own lld-link is the benchmark's LLD arm.
     add(root / 'third_party/llvm-build/Release+Asserts/bin/lld-link.exe')
-    # The captured command line, where the benchmark's --evidence expects it.
+    # The captured command line, where the benchmark's --evidence expects it,
+    # and the revision a restored copy (without Git) reports.
     files['bald-chromium/chrome-link-command.txt'] = args.evidence / 'chrome-link-command.txt'
+    args.out.mkdir(parents=True, exist_ok=True)
+    revision = args.out / 'chromium-revision.txt'
+    revision.write_text(subprocess.check_output(['git', '-C', str(root), 'rev-parse', 'HEAD'], text=True),
+                        encoding='utf-8', newline='\n')
+    files['bald-chromium/revision.txt'] = revision
     for source in args.license:
         source = source.resolve()
         files[f'bald-chromium/licenses/{source.name}'] = source
