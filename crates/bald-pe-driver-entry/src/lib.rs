@@ -56,8 +56,9 @@ pub fn mangled_entry(entry: &str, i386: bool, cache: &bald_pe_extract_types::Ext
         object.symbols.iter().filter(defined).map(|symbol| object.symbol_name(symbol)).find(|&name| mangled(name))
     });
     let found = found.or_else(|| {
-        (cache.names.par_iter())
-            .find_map_first(|(id, name)| (cache.definers.get(id).is_some_and(Option::is_some) && mangled(name)).then_some(name))
+        (cache.names.par_iter()).find_map_first(|(id, name)| {
+            (cache.definers.get(id).is_some_and(Option::is_some) && mangled(name)).then_some(name)
+        })
     });
     found.map(|name| String::from_utf8_lossy(name).into_owned())
 }

@@ -611,7 +611,9 @@ pub fn windows_file_identity(file: &std::fs::File) -> Option<WindowsFileIdentity
 #[cfg(windows)]
 pub fn windows_entry(path: &std::path::Path) -> std::io::Result<WindowsEntry> {
     use std::os::windows::ffi::OsStrExt as _;
-    use windows_sys::Win32::Storage::FileSystem::{GetFileAttributesExW, GetFileExInfoStandard, WIN32_FILE_ATTRIBUTE_DATA};
+    use windows_sys::Win32::Storage::FileSystem::{
+        GetFileAttributesExW, GetFileExInfoStandard, WIN32_FILE_ATTRIBUTE_DATA,
+    };
     let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
     let mut data = WIN32_FILE_ATTRIBUTE_DATA::default();
     // SAFETY: `wide` is NUL-terminated and `data` is the standard level's

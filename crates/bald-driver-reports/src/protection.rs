@@ -158,7 +158,8 @@ fn may_alias(input: &Path, target_name: &[u8], entries: &Entries) -> bool {
         return true;
     };
     let end = name.iter().rposition(|&byte| byte != b'.' && byte != b' ').map_or(0, |at| at + 1);
-    if !name.is_ascii() || name[..end].eq_ignore_ascii_case(target_name) || name.contains(&b'~') || name.contains(&b':') {
+    if !name.is_ascii() || name[..end].eq_ignore_ascii_case(target_name) || name.contains(&b'~') || name.contains(&b':')
+    {
         return true;
     }
     let mut entries = entries.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -190,7 +191,9 @@ fn find_in_directories<'a>(
     }
     for (parent, inputs) in directories {
         if inputs.len() < 16 {
-            if let Some(input) = inputs.into_iter().filter(|input| may_alias(input, target_name, entries)).find(&aliases) {
+            if let Some(input) =
+                inputs.into_iter().filter(|input| may_alias(input, target_name, entries)).find(&aliases)
+            {
                 return Some(input);
             }
             continue;
