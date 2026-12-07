@@ -60,9 +60,9 @@ pub fn build_elf_args(
         hash_style,
         compress_debug,
         section_start,
-        section_start_short: _,
         content,
         mut control,
+        ..
     } = elf_layout;
     let ElfLinkState {
         retain_symbols,

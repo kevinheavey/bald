@@ -124,3 +124,17 @@ fn image_base_follows_each_frontend() {
         assert_eq!(image_base(program, &["-m", "i386pep", "--image-base=4194304"]), Some(0x40_0000), "{program}");
     }
 }
+
+#[test]
+fn only_lld_discards_a_superseded_short_address_error_for_the_same_section() {
+    for flag in ["-Ttext", "-Tdata", "-Tbss"] {
+        let bad = format!("{flag}=broken");
+        let repaired = [bad.as_str(), flag, "400000"];
+        assert!(accepted("ld.lld", &repaired));
+        assert!(!accepted("ld.bfd", &repaired));
+        assert!(!accepted("ld.lld", &[flag, "400000", &bad]));
+        assert!(!accepted("ld.lld", &[&bad, "--section-start", &format!(".{}=400000", &flag[2..])]));
+        assert!(!accepted("ld.lld", &["--section-start", &format!(".{}=broken", &flag[2..]), flag, "400000"]));
+    }
+    assert!(!accepted("ld.lld", &["-Tbss=broken", "-Tdata=broken", "-Tbss=600000"]));
+}

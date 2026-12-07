@@ -8,7 +8,7 @@ use bald_elf_types::{
     DF_1_ORIGIN, DF_ORIGIN,
 };
 use bald_error::implementation::{literal, message as msg, missing_message as missing_msg};
-use bald_layout_control::SeparateCode;
+use bald_layout_control::{InvalidSectionAddress, SeparateCode};
 use std::path::{Path, PathBuf};
 /// Consume the next option value, retaining the flag in missing-value errors.
 #[inline]
@@ -632,7 +632,7 @@ pub fn parse_section_start(spec: &str, lld: bool) -> Result<(String, u64)> {
 }
 /// Hexadecimal section/segment addresses. GNU also takes leading ASCII space, a
 /// sign (mod 2^64), `0X`, and "" as 0 (strtoul). No trailing padding.
-pub fn parse_section_address(text: &str, lld: bool) -> Result<u64> {
+pub fn parse_section_address(text: &str, lld: bool) -> Result<u64, InvalidSectionAddress> {
     let body = if lld { text } else { text.trim_start_matches([' ', '\t', '\n', '\r', '\x0b', '\x0c']) };
     let (negative, body) = match (lld, body.as_bytes().first()) {
         (false, Some(b'-')) => (true, &body[1..]),
@@ -643,7 +643,7 @@ pub fn parse_section_address(text: &str, lld: bool) -> Result<u64> {
     let value = match u64::from_str_radix(hex, 16) {
         _ if !lld && text.is_empty() => 0,
         Ok(value) if hex.bytes().all(|b| b.is_ascii_hexdigit()) => value,
-        _ => return Err(msg(format!("cannot parse address `{text}`"))),
+        _ => return Err(InvalidSectionAddress(text.into())),
     };
     Ok(if negative { value.wrapping_neg() } else { value })
 }

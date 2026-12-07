@@ -12,6 +12,7 @@ rust-version.workspace = true
 bald-args-output-mode.workspace = true
 
 [dependencies]
+bald-layout-control.workspace = true
 bald-args-unresolved.workspace = true
 bald-driver-options.workspace = true
 bald-args-spelling.workspace = true

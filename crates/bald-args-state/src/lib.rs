@@ -6,6 +6,7 @@ use bald_args_elf_formats::Memtag;
 use bald_args_macho::MachoArgs;
 use bald_args_pe::PeArgs;
 use bald_call_graph_types::NamedCallGraphEdge;
+use bald_layout_control::{InvalidSectionAddress, ShortSection};
 use std::path::PathBuf;
 pub enum ParseAction {
     Unrecognized,
@@ -307,7 +308,8 @@ pub struct ElfLayoutState {
     pub hash_style: HashStyle,
     pub compress_debug: DebugCompress,
     pub section_start: Vec<(String, u64)>,
-    pub section_start_short: [bool; 3],
+    /// LLD validates only the last short address for each section.
+    short_address_errors: Option<Box<[Option<InvalidSectionAddress>; 3]>>,
     pub content: ContentOptions,
     pub control: bald_layout_control::LayoutControl,
 }
@@ -456,16 +458,49 @@ impl ParseState<'_> {
 }
 
 impl ElfLayoutState {
-    pub fn set_section_start(&mut self, request: (String, u64), short: bool, lld: bool) {
-        if short && let Some(index) = [".text", ".data", ".bss"].iter().position(|&name| name == request.0) {
-            self.control.short_segment_starts[index] = Some(request.1);
-        }
-        if lld && let Some(index) = [".text", ".data", ".bss"].iter().position(|&s| s == request.0) {
-            if !short && self.section_start_short[index] {
-                return;
+    pub fn set_short_section_start(
+        &mut self,
+        section: ShortSection,
+        address: Result<u64, InvalidSectionAddress>,
+        lld: bool,
+    ) -> Result<(), InvalidSectionAddress> {
+        let index = section as usize;
+        let address = match address {
+            Ok(value) => value,
+            Err(error) if lld => {
+                self.short_address_errors.get_or_insert_with(Default::default)[index] = Some(error);
+                return Ok(());
             }
-            self.section_start_short[index] |= short;
+            Err(error) => return Err(error),
+        };
+        if let Some(errors) = &mut self.short_address_errors {
+            errors[index] = None;
         }
+        self.control.short_segment_starts[index] = Some(address);
+        self.store_section_start((section.name().into(), address));
+        Ok(())
+    }
+
+    pub fn check_short_section_starts(&mut self) -> Result<(), InvalidSectionAddress> {
+        if let Some(errors) = self.short_address_errors.take()
+            && let Some(error) = (*errors).into_iter().flatten().next()
+        {
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    pub fn set_section_start(&mut self, request: (String, u64), lld: bool) {
+        if lld
+            && let Some(section) = ShortSection::from_name(&request.0)
+            && self.control.short_segment_starts[section as usize].is_some()
+        {
+            return;
+        }
+        self.store_section_start(request);
+    }
+
+    fn store_section_start(&mut self, request: (String, u64)) {
         if let Some(existing) = self.section_start.iter_mut().find(|(name, _)| *name == request.0) {
             existing.1 = request.1;
         } else {
@@ -775,7 +810,7 @@ impl Default for ElfLayoutState {
             hash_style: HashStyle::Both,
             compress_debug: DebugCompress::None,
             section_start: Vec::new(),
-            section_start_short: [false; 3],
+            short_address_errors: None,
             content: ContentOptions::default(),
             control: Default::default(),
         }

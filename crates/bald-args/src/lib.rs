@@ -346,6 +346,7 @@ fn finalize_state(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> Resu
     if state.common.mode.lld() {
         check_lld_globs(diagnostics, state)?;
     }
+    state.elf_layout.check_short_section_starts()?;
     if let Some(error) = state.elf_layout.build_id_error.take() {
         return Err(error);
     }
