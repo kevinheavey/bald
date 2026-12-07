@@ -58,6 +58,12 @@ impl Name {
         self.flags.load(Relaxed) & HIDDEN != 0
     }
 
+    /// Record an object's hidden or protected reference to the name.
+    #[inline]
+    pub fn mark_hidden(&self) {
+        self.flags.fetch_or(HIDDEN, Relaxed);
+    }
+
     /// Whether an object defines the name as COMMON.
     #[inline]
     pub fn common(&self) -> bool {

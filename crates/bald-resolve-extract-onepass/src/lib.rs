@@ -259,8 +259,11 @@ fn decide<'link, T: ExtractionInput<'link>>(
         .iter()
         .map(|file| match file.extraction_view() {
             ExtractionView::Summary { meta, lazy: true, .. } => bald_resolve_link_names::Rows::Member(meta),
-            ExtractionView::Object(object) => bald_resolve_link_names::Rows::Object(object.gsym_meta_all()),
-            ExtractionView::Summary { .. } | ExtractionView::Dso(_) => bald_resolve_link_names::Rows::None,
+            // Objects are few: their globals are looked up below, and
+            // resolution keys them by lookup too.
+            ExtractionView::Object(_) | ExtractionView::Summary { .. } | ExtractionView::Dso(_) => {
+                bald_resolve_link_names::Rows::None
+            }
         })
         .collect();
     let kind = |index: usize, row: usize| -> RowKind {
@@ -307,59 +310,57 @@ fn decide<'link, T: ExtractionInput<'link>>(
 
     // The objects' references to archive names (the roots, made when the
     // object is read), and shared libraries' definitions of them.
+    // The objects' definitions of and references to archive names (the
+    // roots, made when the object is read).
     let object_roots: Vec<Vec<Reference<'_>>> = (0..end)
         .into_par_iter()
         .map(|index| {
             let mut found = Vec::new();
-            match files[index].extraction_view() {
-                ExtractionView::Object(_) => {
-                    let (occs, offsets) = map.per_file[index];
-                    for shard in 0..bald_input_types::NAME_SHARDS {
-                        for occ in &occs[offsets[shard] as usize..offsets[shard + 1] as usize] {
-                            let entry = map.name_of(shard, occ);
-                            if !entry.archived() {
-                                continue;
-                            }
-                            let local = match occ.kind() {
-                                // A COMMON may be upgraded by an archive's
-                                // definition: the engine's business.
-                                RowKind::Common => {
-                                    blocked.store(true, Relaxed);
-                                    continue;
-                                }
-                                RowKind::Reference => false,
-                                RowKind::HiddenReference => true,
-                                RowKind::Definition | RowKind::Other | RowKind::HiddenWeakReference => continue,
-                            };
-                            found.push(Reference {
-                                name: name_in(&map, entry),
-                                at: entry.first.max(index as u32),
-                                local,
-                            });
-                        }
+            let ExtractionView::Object(object) = files[index].extraction_view() else { return found };
+            let globals = &object.symbols[object.first_global.min(object.symbols.len())..];
+            for (symbol, m) in globals.iter().zip(object.gsym_meta_all()) {
+                if m.len == 0 {
+                    continue;
+                }
+                let Some(entry) = map.find(m.h, m.c, m.len as usize).filter(|entry| entry.archived()) else {
+                    continue;
+                };
+                if symbol.is_common() {
+                    // A COMMON may be upgraded by an archive's definition:
+                    // the engine's business.
+                    blocked.store(true, Relaxed);
+                } else if !symbol.is_undef() {
+                    entry.object.fetch_min(index as u32, Relaxed);
+                } else {
+                    let local = symbol.st_other & 3 != 0;
+                    if local {
+                        entry.mark_hidden();
+                    }
+                    if symbol.binding() != bald_elf_types::STB_WEAK {
+                        found.push(Reference { name: name_in(map, entry), at: entry.first.max(index as u32), local });
                     }
                 }
-                ExtractionView::Dso(dso) => {
-                    for defined in dso.defs.keys() {
-                        let hash = bald_input_name::name_bytes_hash(defined);
-                        let confirm = bald_input_name::name_confirm(keys, defined);
-                        if let Some(entry) = map.find(hash, confirm, defined.len()).filter(|entry| entry.archived()) {
-                            // A shared definition displaces a lazy symbol, and a
-                            // hidden or protected reference then leaves the name
-                            // undefined without making the member lazy again
-                            // (LLD's Symbol::resolve): the engine's business.
-                            if entry.hidden() {
-                                blocked.store(true, Relaxed);
-                            }
-                            entry.shared.fetch_min(index as u32, Relaxed);
-                        }
-                    }
-                }
-                ExtractionView::Summary { .. } => {}
             }
             found
         })
         .collect();
+    // Shared libraries' definitions of archive names. A shared definition
+    // displaces a lazy symbol, and a hidden or protected reference then
+    // leaves the name undefined without making the member lazy again (LLD's
+    // Symbol::resolve): the engine's business.
+    (0..end).into_par_iter().for_each(|index| {
+        let ExtractionView::Dso(dso) = files[index].extraction_view() else { return };
+        for defined in dso.defs.keys() {
+            let hash = bald_input_name::name_bytes_hash(defined);
+            let confirm = bald_input_name::name_confirm(keys, defined);
+            if let Some(entry) = map.find(hash, confirm, defined.len()).filter(|entry| entry.archived()) {
+                if entry.hidden() {
+                    blocked.store(true, Relaxed);
+                }
+                entry.shared.fetch_min(index as u32, Relaxed);
+            }
+        }
+    });
     if blocked.load(Relaxed) {
         return None;
     }
