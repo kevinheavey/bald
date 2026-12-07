@@ -152,10 +152,11 @@ impl RelocScan for X86<'_> {
         if relas.is_empty() {
             return Ok(X86Section { bytes: &[], executable: false, writable: false });
         }
+        let flags = cx.obj.section_facts().flags(shndx);
         Ok(X86Section {
             bytes: cx.obj.section_bytes(shndx)?,
-            executable: cx.obj.sections[shndx].sh_flags & SHF_EXECINSTR != 0,
-            writable: cx.obj.sections[shndx].sh_flags & SHF_WRITE != 0 || cx.common.notext_words,
+            executable: flags & SHF_EXECINSTR != 0,
+            writable: flags & SHF_WRITE != 0 || cx.common.notext_words,
         })
     }
 

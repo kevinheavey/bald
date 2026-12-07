@@ -542,7 +542,7 @@ fn scan_relocations<'a, A: RelocScan, const IFUNCS: bool>(
 ) -> Result<()> {
     let (mut decoded, mut index) = (std::mem::MaybeUninit::uninit(), 0);
     // Allocated input sections' symbol indices were checked as they were read.
-    let loose = cx.obj.sections[shndx].sh_flags & SHF_ALLOC == 0;
+    let loose = cx.obj.section_facts().flags(shndx) & SHF_ALLOC == 0;
     while index < relas.len() {
         let rela = relas.at_with_scratch(index, &mut decoded);
         if loose && rela.sym() as usize >= cx.obj.symbols.len() {

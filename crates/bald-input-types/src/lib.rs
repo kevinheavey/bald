@@ -598,10 +598,8 @@ pub struct ObjectFile<'link> {
     /// Stable group indices partitioned by `ComdatGroup::shard`.
     pub comdat_order: &'link [ComdatGroupId],
     pub comdat_offsets: &'link [u32; NAME_SHARDS + 1],
-    /// Per `comdat_groups` entry, the copied bytes (`sec_class` copied
-    /// sections' `sh_size`) of its members, summed while parse had the
-    /// headers in cache. `COMDAT_BYTES_UNKNOWN` throughout a file whose
-    /// groups share a member or whose sums overflow; empty without groups.
+    /// Per `comdat_groups` entry, its members' copied bytes summed at parse;
+    /// `COMDAT_BYTES_UNKNOWN` throughout on shared members or overflow.
     pub comdat_bytes: &'link [u32],
     /// (name length, deterministic route, keyed hash) per global symbol
     /// (`symbols[first_global..]`). See `sym_name_hashed2_at`.
@@ -615,6 +613,8 @@ pub struct ObjectFile<'link> {
     pub copied_bytes: u64,
     /// Each section's `sh_size`, recorded where parsing walked the headers.
     pub section_sizes: bald_input_facts::section_sizes::SectionSizes<'link>,
+    /// Compact copies of the headers' filter fields; see [`Self::section_facts`].
+    pub section_facts: bald_input_facts::section_facts::SectionFacts<'link>,
     /// The `SHF_MERGE` part of `copied_bytes`, which deduplication shrinks.
     pub merge_bytes: u64,
     /// Some name in the string table may carry a symbol version (`@`); a
@@ -674,12 +674,8 @@ pub fn aligned_slice<'link, T: bytemuck::Pod>(
 }
 
 impl<'link> ObjectFile<'link> {
-    /// Effective section index of symbol `i`: st_shndx, or its
-    /// SHT_SYMTAB_SHNDX entry when st_shndx is SHN_XINDEX (>64k-section
-    /// objects). Parse bounds-checked every XINDEX entry against the
-    /// section count, so for defined symbols the result always indexes
-    /// `sections`/placements. Reserved indices (ABS/COMMON/UNDEF) pass
-    /// through unchanged, widened to u32.
+    /// Symbol `i`'s st_shndx, or its parse-checked SHT_SYMTAB_SHNDX entry for
+    /// SHN_XINDEX; reserved indices (ABS/COMMON/UNDEF) pass through widened.
     #[inline]
     pub fn sym_shndx(&self, i: usize) -> u32 {
         let raw = self.symbols[i].st_shndx;
@@ -700,10 +696,8 @@ impl<'link> ObjectFile<'link> {
         }
     }
 
-    /// Section name, served from the parse-time per-section cache when
-    /// `shdr` is one of this file's headers (recovered by pointer offset —
-    /// every hot caller passes `&self.sections[i]`). A synthetic Shdr from
-    /// anywhere else falls back to the strtab scan.
+    /// Section name, from the parse-time lengths when `shdr` is one of this
+    /// file's headers (by pointer offset); a strtab scan otherwise.
     #[inline]
     pub fn section_name(&self, shdr: &Shdr) -> &'link [u8] {
         let off = (shdr as *const Shdr as usize).wrapping_sub(self.sections.as_ptr() as usize);
@@ -804,18 +798,22 @@ impl<'link> ObjectFile<'link> {
         {
             return Ok(bytes);
         }
-        let Some(shdr) = self.sections.get(idx) else {
+        let Some((kind, start, size)) = self.section_facts().located(idx) else {
             bail!("{}: section index {idx} out of range", self.name);
         };
-        if matches!(shdr.sh_type, SHT_NOBITS | SHT_NULL) {
+        if matches!(kind, SHT_NOBITS | SHT_NULL) {
             return Ok(&[]);
         }
         // No offset/size validation here: the parser's section walk already
-        // proved every non-NULL, non-NOBITS section's `sh_offset + sh_size`
-        // range lies within the file, and this runs several times per section
-        // over a link.
-        let start = shdr.sh_offset as usize;
-        Ok(&self.data[start..start + shdr.sh_size as usize])
+        // proved every non-NULL, non-NOBITS section's range lies within the file.
+        Ok(&self.data[start as usize..(start + size) as usize])
+    }
+
+    /// The headers' filter fields, from the compact facts when they describe
+    /// these headers: a pass over many objects then misses the cache less.
+    #[inline]
+    pub fn section_facts(&self) -> bald_input_facts::section_facts::Sections<'link> {
+        bald_input_facts::section_facts::Sections::new(self.sections, self.section_facts)
     }
 
     /// Output-relevant (size, alignment) of section `idx`: the decompressed
@@ -895,7 +893,7 @@ pub enum LoadedFile<'link> {
 }
 const _: [(); 2 * std::mem::size_of::<usize>()] = [(); std::mem::size_of::<LoadedFile<'static>>()];
 #[cfg(target_pointer_width = "64")]
-const _: [(); 440] = [(); std::mem::size_of::<ObjectFile<'static>>()];
+const _: [(); 464] = [(); std::mem::size_of::<ObjectFile<'static>>()];
 
 /// An input unit produced by path expansion. Only LTO candidates stay raw,
 /// because a linker plugin must consume their bits.

@@ -114,8 +114,9 @@ pub fn build_jobs<'link>(
         // candidates can be jobs, and their headers are all this reads.
         let listed = layout.candidates.get(file_idx).copied().flatten().filter(|_| !record);
         debug_assert!(bald_layout_placement::candidates_cover(layout.placements[file_idx], listed));
+        let facts = obj.section_facts();
         for shndx in bald_layout_placement::Candidates::new(listed, obj.sections.len()) {
-            let shdr = &obj.sections[shndx];
+            let (kind, header_size) = (facts.kind(shndx), facts.size(shndx));
             let p = &layout.placements[file_idx][shndx];
             let Some(output_section) = p.out_sec.output_section() else {
                 continue;
@@ -123,11 +124,11 @@ pub fn build_jobs<'link>(
             if layout.only.is_some_and(|only| !only.get(output_section.index()).is_some_and(|&built| built)) {
                 continue;
             }
-            if record && shdr.sh_size == 0 {
+            if record && header_size == 0 {
                 file_jobs.push(SectionCopyRecord::unwritten(shndx));
             }
-            if shdr.sh_type == SHT_NOBITS
-                    || shdr.sh_size == 0
+            if kind == SHT_NOBITS
+                    || header_size == 0
                     // --icf: a folded placement aliases its representative's
                     // range; the representative's job writes the bytes.
                     || (!layout.icf_folded.is_empty()
@@ -157,7 +158,7 @@ pub fn build_jobs<'link>(
             check_job(obj, section_id, p, osec, layout.deletions)?;
             let out_off = osec.offset + p.offset;
             // riscv relaxation shrinks the copied span (0 elsewhere).
-            let size = obj.section_geometry(shndx).0
+            let size = copied_size(obj, shndx)
                 - layout.deletions.total(InputSectionId::from_usize_unchecked(file_idx, shndx));
             out.push(StagedJob {
                 shndx: SectionId::from_usize_unchecked(shndx),
@@ -445,6 +446,13 @@ fn check_job_tables(files: &[FileRef<'_>], layout: JobLayout<'_, '_>) -> Result<
     Ok(starts_len)
 }
 
+/// A section's copied size: its decompressed size, or its header's (read
+/// from the compact section facts).
+#[inline]
+fn copied_size(object: &ObjectFile<'_>, index: usize) -> u64 {
+    if object.decompressed.is_some() { object.section_geometry(index).0 } else { object.section_facts().size(index) }
+}
+
 /// Prove one materialized job's input and output ranges fit, so its output
 /// range can be built unchecked.
 #[inline]
@@ -455,9 +463,7 @@ fn check_job(
     output: &OutputSection,
     deletions: &Deletions,
 ) -> Result<()> {
-    let size = object
-        .section_geometry(section_id.section().index())
-        .0
+    let size = copied_size(object, section_id.section().index())
         .checked_sub(deletions.total(section_id))
         .internal_context("internal error: relaxed bytes exceed input section size")?;
     let relative_end =
@@ -478,7 +484,8 @@ fn validate_job_inputs(files: &[FileRef<'_>], layout: JobLayout<'_, '_>) -> Resu
     check_job_tables(files, layout)?;
     files.par_iter().enumerate().try_for_each(|(file_index, object)| -> Result<()> {
         let placements = &*layout.placements[file_index];
-        for (section_index, (section, placement)) in object.sections.iter().zip(placements).enumerate() {
+        let facts = object.section_facts();
+        for (section_index, placement) in placements.iter().enumerate().take(object.sections.len()) {
             let Some(output_id) = placement.out_sec.output_section() else {
                 continue;
             };
@@ -486,8 +493,8 @@ fn validate_job_inputs(files: &[FileRef<'_>], layout: JobLayout<'_, '_>) -> Resu
                 .outsecs
                 .get(output_id.index())
                 .internal_context("internal error: copy-job placement references missing output section")?;
-            if section.sh_type == SHT_NOBITS
-                || section.sh_size == 0
+            if facts.kind(section_index) == SHT_NOBITS
+                || facts.size(section_index) == 0
                 || output.is_nobits()
                 || output.ignores_input_contents()
                 || output.flags & SHF_COMPRESSED != 0

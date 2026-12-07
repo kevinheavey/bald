@@ -880,22 +880,25 @@ fn pack_section<'link>(
     incremental: bool,
 ) -> Result<PackedClass> {
     let shndx = section.section().index();
-    let shdr = &obj.sections[shndx];
-    let (sec_size, align) = obj.section_geometry(shndx);
+    // The compact facts: at scale, the headers left the cache at parse.
+    let facts = obj.section_facts();
+    let (sh_type, sh_flags) = (facts.kind(shndx), facts.flags(shndx));
+    let (sec_size, align) =
+        if obj.decompressed.is_some() { obj.section_geometry(shndx) } else { (facts.size(shndx), facts.align(shndx)) };
     let sec_size = sec_size - deletions.total(section);
     if !align.is_power_of_two() {
         bail!("{}: section alignment {} is not a power of two", obj.name, align);
     }
-    let ci = match lookup.find(chunks, name, rank, shdr.sh_type, shdr.sh_flags) {
+    let ci = match lookup.find(chunks, name, rank, sh_type, sh_flags) {
         Some(ci) => ci,
-        None if let Some(ci) = lookup.find_default(chunks, name, rank, shdr.sh_type, shdr.sh_flags) => ci,
+        None if let Some(ci) = lookup.find_default(chunks, name, rank, sh_type, sh_flags) => ci,
         None => {
             let ci = chunks.push(Chunk {
                 name,
                 rank,
-                first_flags: shdr.sh_flags,
+                first_flags: sh_flags,
                 wx: 0,
-                sh_type: shdr.sh_type,
+                sh_type: sh_type,
                 size: 0,
                 align: 1,
             });
@@ -904,14 +907,14 @@ fn pack_section<'link>(
         }
     };
     let c = &mut chunks.as_mut_slice()[ci];
-    if (c.first_flags ^ shdr.sh_flags) & SHF_TLS != 0 {
+    if (c.first_flags ^ sh_flags) & SHF_TLS != 0 {
         return Err(bald_elf_section_contracts::tls_mismatch(c.name));
     }
-    c.wx |= shdr.sh_flags & (SHF_ALLOC | SHF_WRITE | SHF_EXECINSTR | SHF_TLS);
+    c.wx |= sh_flags & (SHF_ALLOC | SHF_WRITE | SHF_EXECINSTR | SHF_TLS);
     if obj.e_machine == bald_elf_types::EM_X86_64 {
-        c.wx |= shdr.sh_flags & 0x1000_0000;
+        c.wx |= sh_flags & 0x1000_0000;
     }
-    lookup.merge_type(&mut c.sh_type, shdr.sh_type);
+    lookup.merge_type(&mut c.sh_type, sh_type);
     c.align = c.align.max(align);
     c.size = align_up(c.size, align).context("input section alignment overflows u64")?;
     if c.size > u32::MAX as u64 {
@@ -925,7 +928,7 @@ fn pack_section<'link>(
         return Err(bald_error::unsupported(format!("{}: too many distinct output sections in one object", obj.name)));
     }
     let class = PackedClass::new(SecClass::Normal { chunk: ChunkId::from_usize_unchecked(ci), rel: c.size as u32 });
-    let advance = if incremental && incremental_pad_eligible(shdr.sh_type, shdr.sh_flags, name) {
+    let advance = if incremental && incremental_pad_eligible(sh_type, sh_flags, name) {
         incremental_slot(sec_size)
     } else {
         sec_size

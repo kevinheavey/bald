@@ -12,5 +12,8 @@ rust-version.workspace = true
 bald-elf-abi.workspace = true
 bald-elf-types.workspace = true
 
+[dev-dependencies]
+bytemuck.workspace = true
+
 [lints]
 workspace = true

@@ -680,7 +680,10 @@ fn object_parse_impl<'link>(
     let hinter = storage.section_hinter();
     let place_hints: &mut [u32] =
         if hinter.is_some() { storage.with_arena(|arena| arena.slice(headers.sections.len(), 0u32)) } else { &mut [] };
-    let sizes = storage.with_arena(|arena| arena.slice(headers.sections.len(), 0u16));
+    let (sizes, facts) = storage.with_arena(|arena| {
+        let count = headers.sections.len();
+        (arena.slice(count, 0u16), arena.slice(count, bald_input_facts::section_facts::SectionFact::default()))
+    });
     let classified = bald_input_section_classify::classify(
         bald_input_section_classify::Inputs {
             name,
@@ -750,6 +753,7 @@ fn object_parse_impl<'link>(
             attributes_section: scan.attributes_section,
             sections: headers.sections,
             section_sizes: bald_input_facts::section_sizes::SectionSizes::record(headers.sections, sizes),
+            section_facts: bald_input_facts::section_facts::SectionFacts::record(headers.sections, facts),
             shstrtab: headers.shstrtab,
             symbols: symbols.symbols,
             strtab: symbols.strtab,
