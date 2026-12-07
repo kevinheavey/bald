@@ -1,8 +1,10 @@
+mod nested;
 use anyhow::{Context, Result};
 use bald_address_domains::FileOffset;
 use bald_error::InternalErrorExt as _;
 use bald_error::implementation::integer_context as int_context;
 use memmap2::MmapMut;
+use nested::NestedRanges;
 use rayon::prelude::*;
 #[cfg(target_os = "linux")]
 use std::os::unix::io::AsRawFd;
@@ -126,11 +128,10 @@ pub fn open_and_plan(request: OpenPlanRequest<'_, '_>) -> Result<OpenPlan> {
             }
             let offset = job_layout.outsecs[section].offset;
             let contents = ((offset + start).get(), (offset + end).get());
-            let at = nested.partition_point(|&range| range < contents);
-            nested.insert(at, contents);
+            nested.push(contents);
         }
         // So are a script's data commands in code: no-op padding restarts
-        // after `BYTE(1)` as in a fresh output (ranges kept disjoint).
+        // after `BYTE(1)` as in a fresh output.
         for write in job_layout.script_writes {
             let output = &job_layout.outsecs[write.out_sec];
             if output.flags & bald_elf_types::SHF_EXECINSTR == 0 || write.pattern.is_empty() {
@@ -138,14 +139,11 @@ pub fn open_and_plan(request: OpenPlanRequest<'_, '_>) -> Result<OpenPlan> {
             }
             let start = output.offset + write.offset;
             let contents = (start.get(), (start + write.len).get());
-            let at = nested.partition_point(|&range| range < contents);
-            if nested.get(at).is_none_or(|next| next.0 >= contents.1) && (at == 0 || nested[at - 1].1 <= contents.0) {
-                nested.insert(at, contents);
-            }
+            nested.push(contents);
         }
-        nested
+        NestedRanges::new(nested).internal_context("internal error: reversed nested output range")?
     } else {
-        Vec::new()
+        NestedRanges::default()
     };
     for &span in &spans {
         let range = span.range();
@@ -185,15 +183,14 @@ pub fn open_and_plan(request: OpenPlanRequest<'_, '_>) -> Result<OpenPlan> {
                 } else if nested.is_empty() {
                     (start - previous_end) as u64
                 } else {
-                    let mut pieces = uncovered(previous_end as u64, start as u64, &nested);
-                    let leading = match pieces.last() {
-                        Some(&(from, to)) if to == start as u64 => {
-                            pieces.pop();
-                            to - from
+                    let mut leading = 0;
+                    nested.uncovered(previous_end as u64, start as u64, |(from, to)| {
+                        if to == start as u64 {
+                            leading = to - from;
+                        } else {
+                            pieces_to.push((from, to));
                         }
-                        _ => 0,
-                    };
-                    pieces_to.extend(pieces);
+                    });
                     leading
                 };
                 job_gaps.push(JobGap::new(
@@ -210,18 +207,20 @@ pub fn open_and_plan(request: OpenPlanRequest<'_, '_>) -> Result<OpenPlan> {
                 if output_end < previous_end {
                     return Err(bald_error::internal("internal error: copy job exceeds its output section"));
                 }
-                let mut pieces = uncovered(previous_end as u64, output_end as u64, &nested);
-                if let Some(split) = slot_end.filter(|&end| end < output_end) {
-                    pieces = vec![(previous_end as u64, split as u64), (split as u64, output_end as u64)];
-                }
-                let trailing = match pieces.first() {
-                    Some(&(from, to)) if from == previous_end as u64 => {
-                        pieces.remove(0);
-                        to - from
-                    }
-                    _ => 0,
+                let trailing = if let Some(split) = slot_end.filter(|&end| end < output_end) {
+                    pieces_to.push((split as u64, output_end as u64));
+                    (split - previous_end) as u64
+                } else {
+                    let mut trailing = 0;
+                    nested.uncovered(previous_end as u64, output_end as u64, |(from, to)| {
+                        if from == previous_end as u64 {
+                            trailing = to - from;
+                        } else {
+                            pieces_to.push((from, to));
+                        }
+                    });
+                    trailing
                 };
-                pieces_to.extend(pieces);
                 last.set_trailing(
                     u32::try_from(trailing)
                         .map_err(|error| int_context(error, "reused output gap exceeds the supported 4 GiB limit"))?,
@@ -252,7 +251,7 @@ pub fn open_and_plan(request: OpenPlanRequest<'_, '_>) -> Result<OpenPlan> {
         }
         // A nested section's writer need not store every byte of it (the
         // reserved .got.plt words): start it from zeros, as a fresh file.
-        upfront.extend(nested);
+        upfront.extend(nested.into_ranges());
         // A contiguous retained merge stream overwrites every byte in its
         // range. Omit that range from synthetic-section clearing; ordinary
         // copy padding remains fused with the existing per-job writers.
@@ -294,37 +293,10 @@ fn nested_ranges(outsecs: &[bald_layout_merge_types::OutputSection]) -> Vec<(u64
     nested
 }
 
-// The parts of `start..end` no nested range covers; `nested` is sorted
-// and disjoint.
-fn uncovered(mut start: u64, end: u64, nested: &[(u64, u64)]) -> Vec<(u64, u64)> {
-    let mut pieces = Vec::new();
-    let first = nested.partition_point(|&(_, to)| to <= start);
-    for &(from, to) in nested[first..].iter().take_while(|&&(from, _)| from < end) {
-        if from > start {
-            pieces.push((start, from));
-        }
-        start = start.max(to);
-    }
-    if start < end {
-        pieces.push((start, end));
-    }
-    pieces
-}
-
-// Both lists describe file ranges. Coalesce clear ranges, then omit only
-// bytes covered by validated, contiguous merge writes.
 /// Remove fully owned writer ranges after the final image policy is known.
-pub fn subtract_covered(mut clear: Vec<(u64, u64)>, mut covered: Vec<(u64, u64)>) -> Vec<(u64, u64)> {
-    clear.sort_unstable();
+pub fn subtract_covered(clear: Vec<(u64, u64)>, mut covered: Vec<(u64, u64)>) -> Vec<(u64, u64)> {
+    let merged = nested::coalesce(clear);
     covered.sort_unstable();
-    let mut merged: Vec<(u64, u64)> = Vec::new();
-    for (start, end) in clear {
-        if let Some(last) = merged.last_mut().filter(|last| last.1 >= start) {
-            last.1 = last.1.max(end);
-        } else {
-            merged.push((start, end));
-        }
-    }
     let mut result = Vec::new();
     let mut index = 0;
     for (mut start, end) in merged {
@@ -771,6 +743,14 @@ mod tests {
             assert_eq!(std::fs::read(file.path()).unwrap()[8191], 42);
             drop(restore);
         });
+    }
+
+    #[test]
+    fn a_shorter_nested_range_cannot_hide_its_enclosing_writer() {
+        let nested = NestedRanges::new(vec![(1, 14), (2, 5)]).unwrap();
+        let mut pieces = Vec::new();
+        nested.uncovered(7, 16, |piece| pieces.push(piece));
+        assert_eq!(pieces, [(14, 16)]);
     }
 
     #[test]
