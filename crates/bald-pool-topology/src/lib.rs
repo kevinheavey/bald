@@ -428,22 +428,31 @@ impl CpuMask {
     }
 }
 
+/// Decode the comma-separated CPU ranges reported by Linux sysfs.
+#[cfg(target_os = "linux")]
+#[inline]
+pub fn cpu_ranges(input: &str) -> impl Iterator<Item = Option<std::ops::RangeInclusive<usize>>> + '_ {
+    input.trim().split(',').filter(|part| !part.is_empty()).map(|part| {
+        let (first, last) = if let Some((first, last)) = part.split_once('-') {
+            (first.trim().parse().ok()?, last.trim().parse().ok()?)
+        } else {
+            let cpu = part.trim().parse().ok()?;
+            (cpu, cpu)
+        };
+        (first <= last).then_some(first..=last)
+    })
+}
+
 #[cfg(target_os = "linux")]
 fn parse_cpu_list(input: &str) -> Option<CpuMask> {
     let mut mask = CpuMask::empty();
     let mut count = 0;
-    for part in input.trim().split(',').filter(|part| !part.is_empty()) {
-        let (first, last) = match part.split_once('-') {
-            Some((first, last)) => (first.trim().parse().ok()?, last.trim().parse().ok()?),
-            None => {
-                let cpu = part.trim().parse().ok()?;
-                (cpu, cpu)
-            }
-        };
-        if last < first || last >= libc::CPU_SETSIZE as usize {
+    for range in cpu_ranges(input) {
+        let range = range?;
+        if *range.end() >= libc::CPU_SETSIZE as usize {
             return None;
         }
-        for cpu in first..=last {
+        for cpu in range {
             if !mask.contains(cpu) {
                 count += 1;
                 mask.insert(cpu);
