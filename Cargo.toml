@@ -56,7 +56,7 @@ bald-args = { path = "crates/bald-args", version = "1.0.0" }
 bald-args-brackets = { path = "crates/bald-args-brackets", version = "1.0.0" }
 bald-args-build-elf = { path = "crates/bald-args-build-elf", version = "1.0.0" }
 bald-args-build-id = { path = "crates/bald-args-build-id", version = "1.0.0" }
-bald-args-common = { path = "crates/bald-args-common", version = "1.1.0" }
+bald-args-common = { path = "crates/bald-args-common", version = "1.2.0" }
 bald-args-defsym-lex = { path = "crates/bald-args-defsym-lex", version = "1.0.0" }
 bald-args-defsym-order = { path = "crates/bald-args-defsym-order", version = "1.0.0" }
 bald-args-diagnostics = { path = "crates/bald-args-diagnostics", version = "1.0.0" }
@@ -461,7 +461,7 @@ bald-layout-builtin-reuse = { path = "crates/bald-layout-builtin-reuse", version
 bald-layout-builtin-segments = { path = "crates/bald-layout-builtin-segments", version = "1.0.0" }
 bald-layout-builtin-step = { path = "crates/bald-layout-builtin-step", version = "1.0.0" }
 bald-layout-common-storage = { path = "crates/bald-layout-common-storage", version = "1.0.0" }
-bald-layout-control = { path = "crates/bald-layout-control", version = "1.0.0" }
+bald-layout-control = { path = "crates/bald-layout-control", version = "1.1.0" }
 bald-layout-default-names = { path = "crates/bald-layout-default-names", version = "1.0.0" }
 bald-layout-default-queries = { path = "crates/bald-layout-default-queries", version = "1.0.0" }
 bald-layout-dyn = { path = "crates/bald-layout-dyn", version = "1.0.0" }

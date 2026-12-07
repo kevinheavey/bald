@@ -204,7 +204,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-common"
-version = "1.1.0"
+version = "1.2.0"
 
 [[package]]
 name = "bald-args-defsym-lex"
@@ -2520,7 +2520,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-control"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "bald-elf-types",
