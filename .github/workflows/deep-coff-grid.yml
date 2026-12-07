@@ -75,6 +75,10 @@ jobs:
     # these GNU ld, Wine and LLVM builds; nothing changes under it.
     container:
       image: ubuntu:24.04@sha256:561618e2c15bf2397621dd04f96926663a3b5616c189cf7e38db7e82f5c538ea
+      # GitHub's PID 1 here (tail) reaps nothing; the orphans bald's workers
+      # and Wine leave would exhaust the process limit (37,551 zombies on
+      # the AMD64 data cells alone).
+      options: --init
     defaults:
       run:
         shell: bash
