@@ -77,15 +77,16 @@ def capture(values: list[str], cwd: Path, directory: Path, name: str, inputs: Pa
             preserve(path, destination, digest)
             rewritten.append(prefix + str(destination))
             paths.add(destination)
-            # /Zi objects name their compiler PDB by absolute path. Linkers
-            # also look beside the object or archive, so a copy there keeps
-            # the capture's debug types wherever it is restored.
+            # /Zi objects name their compiler PDB by absolute path, where RAD
+            # alone looks. LLD, link.exe and Bald also look beside the object or
+            # archive, so a copy there keeps the debug types wherever the
+            # capture is restored. Packing stores the identical files once.
             if destination.suffix.lower() in ('.lib', '.obj'):
                 for server in sorted(common.type_servers(destination)):
                     source = Path(server)
                     if source.is_file():
                         preserve(source, destination.parent / source.name, common.sha256(source))
-                        paths.add(destination.parent / source.name)
+                        paths.update((source, destination.parent / source.name))
         else:
             rewritten.append(value)
     # Resolve embedded /DEFAULTLIB directives in an explicit, recorded search

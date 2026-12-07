@@ -90,6 +90,32 @@ class ArtifactTests(unittest.TestCase):
             artifacts.fetch(argparse.Namespace(source=manifest, root=root, name='tool', kind='captures',
                                                platform='test', allow_host_differences=True))
 
+    def test_identical_capture_inputs_are_packed_once_and_restored_twice(self):
+        with tempfile.TemporaryDirectory() as directory:
+            scratch = Path(directory)
+            root = scratch / 'root'
+            files = {'build/Game.pdb': b'compiler pdb', 'app-capture/inputs/d1/Game.pdb': b'compiler pdb',
+                     'app-capture/inputs/d1/game.lib': b'archive', 'src/main.cpp': b'int main() {}'}
+            for name, data in files.items():
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_bytes(data)
+            inputs = [{'path': str(root / name), 'bytes': len(data), 'sha256': artifacts.hashlib.sha256(data).hexdigest()}
+                      for name, data in files.items()]
+            (root / 'app-capture/capture.json').write_text(artifacts.json.dumps(
+                {'inputs': inputs, 'cwd': str(root / 'build'), 'source': {'directory': str(root / 'src')}}))
+            artifacts.pack_windows_app(argparse.Namespace(name='app', root=root, platform='test', out=scratch / 'out',
+                                                          license=[], cargo_lock=None))
+            manifest_path = next((scratch / 'out').glob('app-*.json'))
+            manifest = artifacts.json.loads(manifest_path.read_text())
+            self.assertEqual(sum(part['files'] for part in manifest['parts']) + len(manifest['copies']), 5)
+            self.assertEqual(len(manifest['copies']), 1)
+            manifest['capture'] = None  # Restore in place: no capture paths to rewrite.
+            manifest_path.write_text(artifacts.json.dumps(manifest))
+            artifacts.fetch(argparse.Namespace(source=manifest_path, root=scratch / 'restored', name='app',
+                                               kind='captures', platform='test'))
+            for name, data in files.items():
+                self.assertEqual((scratch / 'restored' / name).read_bytes(), data)
+
     def test_only_paths_under_the_old_root_move(self):
         moved = artifacts.rewrite_root(
             {'a': [r'D:\Work\x.obj', r'C:\tools\y.lib', r'-DCMAKE_LINKER=D:\work\bin\link.exe',

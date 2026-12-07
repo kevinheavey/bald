@@ -185,9 +185,11 @@ O3DE keeps its gem registry and downloaded third-party packages under the
 root (`o3de-home`, `o3de-packages`), not the user profile. Its preparation
 fetches only the two Git LFS images the launcher embeds, and accepts one
 change to a checkout: registering the sample pins its `engine_version` to
-the engine's. The capture keeps a copy of each compiler PDB beside the
-archive naming it, where every linker also looks, so a restored capture
-links with its debug types without the original build tree.
+the engine's. The capture records each compiler PDB at the path its objects
+name and keeps a copy beside the archive naming it, where LLD, `link.exe`
+and Bald also look. RAD reads only the named path, so benchmark a restored
+capture at its original root (see the prebuilt artifacts section of
+`README.md`).
 
 `setup-windows-apps.ps1` installs the
 [Server Core application compatibility component](https://learn.microsoft.com/en-us/windows-server/get-started/server-core-app-compatibility-feature-on-demand)

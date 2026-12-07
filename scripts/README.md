@@ -457,12 +457,13 @@ the public releases of
 [bald-artifacts](https://github.com/kevinheavey/bald-artifacts) without
 credentials; `scripts/artifacts.json` pins each by SHA-256. You rarely call
 it directly: `setup-windows.ps1` fetches the test LLVM and PE LTO SDK, and
-`prepare-windows-apps.py`, `prepare-windows-llvm.py` and
-`prepare-windows-blender.py` fetch each capture, before building them. A
+`prepare-windows-apps.py`, `prepare-windows-llvm.py`,
+`prepare-windows-blender.py` and `prepare-windows-o3de.py` fetch each
+capture, before building them. A
 toolchain is fetched only for its build script's exact contents and LLVM
 version (`artifacts.py key`), a capture only for its exact preparation recipe;
 otherwise, or with `-NoFetch`/`--no-fetch`, they build as before. Fetching all
-six application captures takes about a minute instead of hours.
+seven application captures takes about a minute instead of hours.
 
 ```powershell
 uv run --script scripts/artifacts.py fetch godot --platform windows-x64
@@ -488,7 +489,12 @@ toolchain files: vendor SDKs and runtimes (Microsoft's licenses forbid
 redistributing them) and the pinned LLVM. Fetching requires each by SHA-256
 before downloading, and restores the capture's copies of vendor libraries from
 the host's originals. `--root` restores elsewhere: paths are rewritten, and
-the debugger probe sets breakpoints at the compile-time paths.
+the debugger probe sets breakpoints at the compile-time paths. Identical
+inputs are packed once and copied when fetched. Objects compiled with `/Zi`
+(O3DE) name their compiler PDBs by absolute path; the capture also keeps a copy
+beside each archive, where LLD, `link.exe` and Bald look next, but RAD reads
+only the named path. Restore such a capture at its original root
+(`D:\bald-workloads`) to benchmark RAD with its debug types.
 
 To publish, prepare a workload as usual, then pack it with its notices and
 upload it with `gh` logged in; commit the updated `artifacts.json`:

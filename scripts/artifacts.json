@@ -90,6 +90,11 @@
    "recipe": "5e03cde820dea4b9",
    "sha256": "c62a876a0736278fc4746cec3fdf45fc8e67c642a402d067ec27cc7eb5f7f616"
   },
+  "o3de": {
+   "manifest": "o3de-0cdf587da0adb20e.json",
+   "recipe": "588685b20ad3279c",
+   "sha256": "fdb380fb17041060da4e61c346f17c6ac07c9451fb5508071825bf6aa7473e9e"
+  },
   "ripgrep": {
    "manifest": "ripgrep-f8a886d9dd58f681.json",
    "recipe": "02f170b4b392ef16",

@@ -283,10 +283,22 @@ def pack_windows_app(args: argparse.Namespace) -> None:
     key = identity.hexdigest()[:16]
     stem = f'{args.name}-{key}'
     args.out.mkdir(parents=True, exist_ok=True)
-    parts = write_parts([(path, name) for name, path in files.items()], args.out, stem)
+    # Identical recorded inputs (a compiler PDB and its copy beside the archive
+    # naming it) are packed once; fetching copies the rest from it.
+    recorded = {Path(entry['path']).resolve(): entry['sha256'] for entry in capture['inputs']}
+    first: dict[str, str] = {}
+    copies = []
+    for name in sorted(files):
+        digest = recorded.get(files[name].resolve())
+        if digest in first:
+            copies.append({'path': name, 'from': first[digest]})
+        elif digest:
+            first[digest] = name
+    packed = {item['path'] for item in copies}
+    parts = write_parts([(path, name) for name, path in files.items() if name not in packed], args.out, stem)
     finish_manifest(args.out, {
         'schema': 'bald.artifact', 'kind': 'captures', 'platform': args.platform, 'name': args.name, 'key': key,
-        'root': str(root), 'parts': parts, 'host_inputs': restored, 'host_required': required,
+        'root': str(root), 'parts': parts, 'copies': copies, 'host_inputs': restored, 'host_required': required,
         'directories': sorted({relative(Path(capture['cwd'])), relative(Path(capture['source']['directory']))}),
         'capture': relative(capture_dir / 'capture.json'),
     })
@@ -524,6 +536,10 @@ def fetch(args: argparse.Namespace) -> None:
                 with tarfile.open(fileobj=stream, mode='r|') as tar:
                     tar.extractall(root, filter='data')
             archive.unlink()
+        for entry in manifest.get('copies', []):
+            target = root / entry['path']
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(root / entry['from'], target)
         for entry in manifest['host_inputs']:
             target = root / entry['path']
             target.parent.mkdir(parents=True, exist_ok=True)
