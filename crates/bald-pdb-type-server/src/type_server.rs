@@ -181,16 +181,38 @@ impl ServerStreams {
         // SAFETY: as for link inputs, the mapping is only read, and dropped
         // once the streams are copied out of it.
         let map = unsafe { memmap2::Mmap::map(&file) }.with_context(context)?;
-        Self::read(&map).with_context(context)
+        // Read the type and item streams, nearly all of a compiler PDB, from
+        // the file into their buffers: copying them out of the mapping would
+        // fault in every page of both.
+        Self::read_streams(&map, |msf, index| {
+            let Some(runs) = msf.stream_runs(index) else {
+                return Ok(None);
+            };
+            let mut stream = vec![0; runs.iter().map(|run| run.1).sum()];
+            let mut at = 0;
+            for (offset, length) in runs {
+                read_exact_at(&file, &mut stream[at..at + length], offset as u64)?;
+                at += length;
+            }
+            Ok(Some(stream))
+        })
+        .with_context(context)
     }
 
     pub fn read(bytes: &[u8]) -> Result<Self> {
+        Self::read_streams(bytes, |msf, index| msf.stream(index))
+    }
+
+    fn read_streams(
+        bytes: &[u8],
+        mut large: impl FnMut(&msf::Reader<'_>, usize) -> Result<Option<Vec<u8>>>,
+    ) -> Result<Self> {
         let msf = msf::Reader::new(bytes)?;
         let info = msf.stream(1)?.context("type-server PDB has no info stream")?;
         let guid = info.get(12..28).context("truncated PDB info GUID")?.try_into().unwrap();
         let age = u32_at(&info, 8)?;
-        let types = Records::new(msf.stream(2)?.context("type-server PDB has no TPI stream")?)?;
-        let mut ids = match msf.stream(4)? {
+        let types = Records::new(large(&msf, 2)?.context("type-server PDB has no TPI stream")?)?;
+        let mut ids = match large(&msf, 4)? {
             Some(stream) if !stream.is_empty() => Records::new(stream)?,
             _ => Records::default(),
         };
@@ -249,6 +271,19 @@ impl ServerStreams {
     pub fn parse_records<'a>(&'a self, references: &mut Vec<Reference>) -> Result<Vec<Record<'a>>> {
         parse_records(self.types.iter(), self.ids.iter(), references)
     }
+}
+
+fn read_exact_at(file: &std::fs::File, mut buffer: &mut [u8], mut offset: u64) -> Result<()> {
+    while !buffer.is_empty() {
+        #[cfg(windows)]
+        let read = std::os::windows::fs::FileExt::seek_read(file, buffer, offset)?;
+        #[cfg(unix)]
+        let read = std::os::unix::fs::FileExt::read_at(file, buffer, offset)?;
+        ensure!(read != 0, "type-server PDB ends inside a stream");
+        buffer = &mut buffer[read..];
+        offset += read as u64;
+    }
+    Ok(())
 }
 
 fn parse_records<'a>(

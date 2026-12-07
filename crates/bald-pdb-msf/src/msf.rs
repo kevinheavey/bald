@@ -441,6 +441,20 @@ impl<'a> Reader<'a> {
         Some(ranges)
     }
 
+    /// The file byte ranges holding a stream, in stream order, with adjacent
+    /// pages joined: a caller can read a stream with one read per run.
+    pub fn stream_runs(&self, stream: usize) -> Option<Vec<(usize, usize)>> {
+        let (size, _) = self.streams.get(stream)?.as_ref()?;
+        let mut runs: Vec<(usize, usize)> = Vec::new();
+        for (offset, length) in self.ranges_from_end(stream, *size, *size)? {
+            match runs.last_mut() {
+                Some(last) if last.0 + last.1 == offset => last.1 += length,
+                _ => runs.push((offset, length)),
+            }
+        }
+        Some(runs)
+    }
+
     /// Patching requires exclusive page ownership, including MSF metadata.
     pub fn unaliased(&self) -> Option<()> {
         let mut used = vec![false; self.bytes.len() / self.block_size];
