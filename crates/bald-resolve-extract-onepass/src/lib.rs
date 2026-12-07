@@ -241,6 +241,15 @@ fn decide<'link, T: ExtractionInput<'link>>(
         dso_bits[(m.h as usize >> 6) & 1023] & (1 << (m.h & 63)) != 0 && dso_refs.contains(&(m.c, m.len as usize))
     };
     let blocked = AtomicBool::new(false);
+    // Checked before anything is numbered: a declined link pays only this.
+    let dso_referenced = |index: usize| {
+        member(index).is_some_and(|(syms, meta)| {
+            (meta.iter().enumerate()).any(|(row, m)| m.len != 0 && definition(syms, meta, row) && referenced_by_dso(m))
+        })
+    };
+    if !dso_refs.is_empty() && (0..end).into_par_iter().any(dso_referenced) {
+        return None;
+    }
 
     // Every input's global rows, numbered once per shard in input order:
     // the names' records say who defines and who refers to each.
@@ -257,9 +266,6 @@ fn decide<'link, T: ExtractionInput<'link>>(
             ExtractionView::Summary { syms, meta, .. } => {
                 let m = &meta[row];
                 if definition(syms, meta, row) {
-                    if m.len != 0 && !dso_refs.is_empty() && referenced_by_dso(m) {
-                        blocked.store(true, Relaxed);
-                    }
                     RowKind::Definition
                 } else if LazyKind::of(syms, meta, row) == Some(LazyKind::StrongUndef)
                     && m.flags & GsymMeta::REGISTER_REFERENCE == 0
