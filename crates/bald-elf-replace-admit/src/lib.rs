@@ -9,6 +9,19 @@ use bald_args_elf::{Bsymbolic, LinkArgs, OutputKind};
 use bald_elf_types::{Arch, SHT_X86_64_UNWIND};
 use bald_input_types::FileRef;
 
+/// The names the link itself refers to: the entry, the initializers and
+/// finalizers, `-u` names and `--defsym` aliases' targets.
+pub fn required(args: &LinkArgs<'_, '_>) -> rustc_hash::FxHashSet<Vec<u8>> {
+    let elf = args.elf;
+    let mut required = rustc_hash::FxHashSet::default();
+    required.insert(args.common.entry_name().to_vec());
+    let names = args.common.init.iter().chain(elf.linking.fini.iter());
+    required.extend(names.map(|name| name.as_bytes().to_vec()));
+    required.extend(elf.dynamic.undefined.iter().map(|name| name.as_bytes().to_vec()));
+    required.extend(elf.dynamic.defsym_aliases.iter().map(|(_, name)| name.as_bytes().to_vec()));
+    required
+}
+
 /// Why no link with these options is re-placed, if none is.
 pub fn refusal(args: &LinkArgs<'_, '_>) -> Option<&'static str> {
     let elf = args.elf;

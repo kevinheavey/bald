@@ -10,6 +10,12 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Install uv for release input checks
+      if: inputs.group == 'elf'
+      uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+      with:
+        resolution-strategy: lowest
+        enable-cache: false
     - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
       with:
         version: v0.16.0
@@ -55,12 +61,18 @@ runs:
         targets=()
         for binary in "${binaries[@]}"; do targets+=(--bin "$binary"); done
         cargo build --release --locked "${packages[@]}" "${targets[@]}"
-        tar -C target/release -cf - "${binaries[@]}" | zstd -1 -T0 -o "$RUNNER_TEMP/$RELEASE_GROUP.tar.zst"
+        artifacts="$RUNNER_TEMP/release-binaries"
+        mkdir -p "$artifacts"
+        if [[ "$RELEASE_GROUP" == elf ]]; then
+          uv run --managed-python --script scripts/test-format-binaries.py --checks dependencies
+          cargo run --quiet --locked -p bald-lto-build -- --output "$artifacts/libbald-lto.so"
+        fi
+        tar -C target/release -cf - "${binaries[@]}" | zstd -1 -T0 -o "$artifacts/$RELEASE_GROUP.tar.zst"
     - uses: actions/upload-artifact@v7
       if: inputs.group != ''
       with:
         name: release-binaries-${{ inputs.group }}
-        path: ${{ runner.temp }}/${{ inputs.group }}.tar.zst
+        path: ${{ runner.temp }}/release-binaries/
         compression-level: 0
         if-no-files-found: error
         retention-days: 30

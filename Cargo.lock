@@ -3039,11 +3039,12 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-admit"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bald-args-elf",
  "bald-elf-types",
  "bald-input-types",
+ "rustc-hash",
 ]
 
 [[package]]
@@ -3101,7 +3102,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-complete"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bald-elf-replace",
  "bald-elf-replace-demand",
@@ -3216,7 +3217,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-dynsym"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bald-elf-replace-elf",
  "bald-elf-replace-image",
@@ -3725,7 +3726,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-spaced"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bald-env",
  "bald-input-cache-io",

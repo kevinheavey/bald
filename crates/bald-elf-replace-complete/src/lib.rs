@@ -28,36 +28,11 @@ fn tls_runtime(object: &Object<'_>, index: usize) -> bool {
             .any(|section| (object.applied_relocations_of(section).iter()).any(|r| r.sym as usize == index))
 }
 type Missing = (Vec<Vec<u8>>, Vec<(Vec<u8>, bool)>);
-fn missing(image: &Image<'_>, changed: &[Changed<'_>]) -> Missing {
-    let mut defined: FxHashSet<&[u8]> = FxHashSet::default();
-    let mut undefined: Vec<(&[u8], bool)> = Vec::new();
-    for c in changed.iter().filter(|c| c.old.present.is_none()) {
-        for (i, symbol) in c.object.symbols.iter().enumerate() {
-            if symbol.binding() == STB_LOCAL {
-                continue;
-            }
-            let name = c.object.symbol_name(i);
-            if symbol.in_section() {
-                defined.insert(name);
-            } else if symbol.shndx == u32::from(SHN_UNDEF) && !name.is_empty() && !tls_runtime(&c.object, i) {
-                undefined.push((name, symbol.binding() == STB_WEAK));
-            }
-        }
-    }
-    let mut wanted: FxHashSet<&[u8]> = undefined.iter().map(|&(name, _)| name).collect();
-    let mut memo = Vec::new();
-    loop {
-        reached(changed, &wanted, &mut memo);
-        let before = wanted.len();
-        wanted.extend((memo.iter().flatten()).flat_map(|(_, (_, uses))| uses.iter().map(|&(name, _)| name)));
-        if wanted.len() == before {
-            break;
-        }
-    }
-    for (_, (defines, uses)) in memo.into_iter().flatten() {
-        defined.extend(defines);
-        undefined.extend(uses);
-    }
+fn missing<'a>(image: &Image<'_>, changed: &[Changed<'a>], reach: &mut Reach<'a>) -> Missing {
+    reach.extend(changed);
+    let defined = &reach.defined;
+    let mut undefined = reach.undefined.clone();
+    undefined.extend(reach.uses.iter().flatten().copied());
     let mut dropped: Vec<Vec<u8>> = (changed.iter())
         .flat_map(|c| c.old.globals.keys())
         .filter(|name| !defined.contains(name.as_slice()))
@@ -84,52 +59,130 @@ fn missing(image: &Image<'_>, changed: &[Changed<'_>]) -> Missing {
     needed.sort_unstable();
     (dropped, needed)
 }
-type Reached<'a> = (Vec<&'a [u8]>, Vec<(&'a [u8], bool)>);
-type Memo<'a> = Option<(Vec<usize>, Reached<'a>)>;
-fn reached<'a>(changed: &'a [Changed<'_>], wanted: &FxHashSet<&[u8]>, memo: &mut Vec<Memo<'a>>) {
-    memo.resize(changed.len(), None);
-    (changed.par_iter().zip(memo.par_iter_mut())).filter(|(c, _)| c.old.present.is_some()).for_each(|(c, memo)| {
-        let object = &c.object;
-        let present = |i: usize| c.old.present.as_ref().is_some_and(|p| p.contains_key(&i));
-        let mut roots = Vec::new();
-        for (i, symbol) in object.symbols.iter().enumerate() {
-            if symbol.binding() == STB_LOCAL || !symbol.in_section() {
-                continue;
-            }
-            if !present(symbol.shndx as usize) && wanted.contains(object.symbol_name(i)) {
-                roots.push(symbol.shndx as usize);
-            }
-        }
-        roots.sort_unstable();
-        roots.dedup();
-        if memo.as_ref().is_some_and(|(before, _)| *before == roots) {
-            return;
-        }
-        let defines: Vec<&[u8]> = match memo.take() {
-            Some((_, (defines, _))) => defines,
-            None => (object.symbols.iter().enumerate())
-                .filter(|(_, s)| s.binding() != STB_LOCAL && s.in_section())
-                .map(|(i, _)| object.symbol_name(i))
-                .collect(),
-        };
-        let mut uses = Vec::new();
-        if !roots.is_empty() {
-            let live = object.live(roots.clone(), &present);
-            for section in (0..live.len()).filter(|&i| live[i]) {
-                for rela in object.applied_relocations_of(section) {
-                    let index = rela.sym as usize;
-                    let Some(symbol) = object.symbols.get(index) else {
-                        continue;
-                    };
-                    let name = object.symbol_name(index);
-                    if symbol.binding() != STB_LOCAL && symbol.shndx == u32::from(SHN_UNDEF) && !name.is_empty() {
-                        uses.push((name, symbol.binding() == STB_WEAK));
+/// What the changed objects define and use, as far as `complete` has read
+/// them: it only adds objects, so each is read once. An object the image
+/// has (`present`) uses what the sections of it the image lacks use, once a
+/// global defined there is used by a changed object or such a section; only
+/// names newly used are looked up, and only the objects they reach walked
+/// again (a patch that pulled in 550 such objects read them all some 25
+/// times over in each of a dozen rounds).
+#[derive(Default)]
+struct Reach<'a> {
+    read: usize,
+    defined: FxHashSet<&'a [u8]>,
+    undefined: Vec<(&'a [u8], bool)>,
+    /// The globals present objects define in sections the image lacks.
+    definers: FxHashMap<&'a [u8], Vec<(usize, usize)>>,
+    roots: Vec<Vec<usize>>,
+    uses: Vec<Vec<(&'a [u8], bool)>>,
+    wanted: FxHashSet<&'a [u8]>,
+}
+
+fn present(c: &Changed<'_>, section: usize) -> bool {
+    c.old.present.as_ref().is_some_and(|p| p.contains_key(&section))
+}
+
+impl<'a> Reach<'a> {
+    fn extend(&mut self, changed: &[Changed<'a>]) {
+        let start = std::mem::replace(&mut self.read, changed.len());
+        self.roots.resize(changed.len(), Vec::new());
+        self.uses.resize(changed.len(), Vec::new());
+        let mut queue = Vec::new();
+        for c in changed[start..].iter().filter(|c| c.old.present.is_none()) {
+            for (i, symbol) in c.object.symbols.iter().enumerate() {
+                if symbol.binding() == STB_LOCAL {
+                    continue;
+                }
+                let name = c.object.symbol_name(i);
+                if symbol.in_section() {
+                    self.defined.insert(name);
+                } else if symbol.shndx == u32::from(SHN_UNDEF) && !name.is_empty() && !tls_runtime(&c.object, i) {
+                    self.undefined.push((name, symbol.binding() == STB_WEAK));
+                    if self.wanted.insert(name) {
+                        queue.push(name);
                     }
                 }
             }
         }
-        *memo = Some((roots, (defines, uses)));
-    });
+        type Read<'a> = (usize, Vec<&'a [u8]>, Vec<(&'a [u8], usize)>);
+        let read: Vec<Read<'a>> = (changed[start..].par_iter().enumerate())
+            .filter(|(_, c)| c.old.present.is_some())
+            .map(|(at, c)| {
+                let (mut defines, mut absent) = (Vec::new(), Vec::new());
+                for (i, symbol) in c.object.symbols.iter().enumerate() {
+                    if symbol.binding() == STB_LOCAL || !symbol.in_section() {
+                        continue;
+                    }
+                    let name = c.object.symbol_name(i);
+                    defines.push(name);
+                    if !present(c, symbol.shndx as usize) {
+                        absent.push((name, symbol.shndx as usize));
+                    }
+                }
+                (start + at, defines, absent)
+            })
+            .collect();
+        let mut grown = Vec::new();
+        for (at, defines, absent) in read {
+            self.defined.extend(defines);
+            for (name, section) in absent {
+                self.definers.entry(name).or_default().push((at, section));
+                if self.wanted.contains(name) && !self.roots[at].contains(&section) {
+                    self.roots[at].push(section);
+                    grown.push(at);
+                }
+            }
+        }
+        self.walk(changed, queue, grown);
+    }
+
+    fn walk(&mut self, changed: &[Changed<'a>], mut queue: Vec<&'a [u8]>, mut grown: Vec<usize>) {
+        loop {
+            for name in queue.drain(..) {
+                for &(at, section) in self.definers.get(name).into_iter().flatten() {
+                    if !self.roots[at].contains(&section) {
+                        self.roots[at].push(section);
+                        grown.push(at);
+                    }
+                }
+            }
+            grown.sort_unstable();
+            grown.dedup();
+            if grown.is_empty() {
+                return;
+            }
+            let roots = &self.roots;
+            let walked: Vec<(usize, Vec<(&'a [u8], bool)>)> = (grown.par_iter())
+                .map(|&at| {
+                    let c = &changed[at];
+                    let object = &c.object;
+                    let mut sorted = roots[at].clone();
+                    sorted.sort_unstable();
+                    let live = object.live(sorted, &|i| present(c, i));
+                    let mut found = Vec::new();
+                    for section in (0..live.len()).filter(|&i| live[i]) {
+                        for rela in object.applied_relocations_of(section) {
+                            let index = rela.sym as usize;
+                            let Some(symbol) = object.symbols.get(index) else {
+                                continue;
+                            };
+                            let name = object.symbol_name(index);
+                            if symbol.binding() != STB_LOCAL && symbol.shndx == u32::from(SHN_UNDEF) && !name.is_empty()
+                            {
+                                found.push((name, symbol.binding() == STB_WEAK));
+                            }
+                        }
+                    }
+                    (at, found)
+                })
+                .collect();
+            grown.clear();
+            for (at, found) in walked {
+                queue.extend(found.iter().map(|&(name, _)| name).filter(|&name| self.wanted.insert(name)));
+                self.uses[at] = found;
+            }
+        }
+    }
 }
 /// What the objects a patch placed and leaves unchanged use: their records
 /// are the only account of them where a codegen unit's name changed with
@@ -139,6 +192,19 @@ fn uses_in_state<'s>(state: Option<&'s State>, changed: &FxHashSet<String>) -> F
     let unchanged = state.into_iter().flat_map(|s| &s.objects).filter(|o| !changed.contains(&o.key));
     unchanged.flat_map(|o| &o.undefined).map(Vec::as_slice).collect()
 }
+/// The `--stats` line of a re-placement: of `changed`, the first `named`
+/// are the edit's own objects.
+pub fn report(changed: &[Changed<'_>], named: usize, miss: &impl std::fmt::Debug) {
+    let bytes: usize = changed.iter().map(|c| c.object.elf.data.len()).sum();
+    eprintln!(
+        "bald: incremental re-place: {} objects changed, {} added from unchanged inputs, {} MB, after {:?}",
+        named,
+        changed.len() - named,
+        bytes >> 20,
+        miss
+    );
+}
+
 /// What [`complete`] finds.
 pub struct Completed<'a> {
     /// The relink's changed objects with the unchanged ones their new uses need.
@@ -165,8 +231,9 @@ pub fn complete<'a>(
     let mut unused = FxHashSet::default();
     let mut wanted = FxHashSet::default();
     let mut asked: FxHashSet<Vec<u8>> = FxHashSet::default();
+    let mut reach = Reach::default();
     loop {
-        let (dropped, needed) = missing(image, &changed);
+        let (dropped, needed) = missing(image, &changed, &mut reach);
         let fresh: FxHashSet<Vec<u8>> = (dropped.iter().chain(needed.iter().map(|(n, _)| n)))
             .filter(|name| !asked.contains(*name))
             .cloned()
@@ -331,6 +398,17 @@ pub fn transitions<'s>(
             }
         }
     }
+    // A section a patch adds to an object the image has (a function the
+    // full link collected, now used) may call into a shared library the
+    // image does not import yet.
+    for c in changed.iter().filter(|c| c.old.present.is_some()) {
+        for (i, symbol) in c.object.symbols.iter().enumerate() {
+            let name = c.object.symbol_name(i);
+            if symbol.shndx == u32::from(SHN_UNDEF) && symbol.binding() != STB_LOCAL && wanted.contains(name) {
+                undefined.insert(name.to_vec());
+            }
+        }
+    }
     named.extend(undefined.iter().cloned());
     let unimported = bald_elf_replace_imports::prove(image, changed, shelf, tables, &named, removable)?;
     weak::copies_still_read(image, changed, &|key, name| previously_named(shelf, key, name))?;
@@ -416,7 +494,7 @@ pub fn transitions<'s>(
     }
     let dsos = shelf.others.dsos(&queried)?;
     let strong = |name: &[u8]| {
-        changed.iter().filter(|c| c.old.present.is_none()).any(|c| {
+        changed.iter().filter(|c| c.old.present.is_none() || wanted.contains(name)).any(|c| {
             (c.object.symbols.iter().enumerate()).any(|(i, s)| {
                 s.shndx == u32::from(SHN_UNDEF) && s.binding() != STB_WEAK && c.object.symbol_name(i) == name
             })

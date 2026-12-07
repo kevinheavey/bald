@@ -33,15 +33,24 @@ fi
 MODE=${1:-}
 [ "$#" -eq 0 ] || shift
 release_suite=all
+validation_inputs=
 case "$MODE" in
     --release-checks)
         release_suite=${1-all}
-        if [[ $# -gt 1 || ! $release_suite =~ ^(all|harnesses|binaries|prebuilt)$ ]]; then
-            echo "usage: $0 --release-checks [all|harnesses|binaries|prebuilt]" >&2
+        if [[ ! $release_suite =~ ^(all|harnesses|binaries|prebuilt)$ || $# -gt 2 || ( $# -eq 2 && $release_suite != prebuilt ) ]]; then
+            echo "usage: $0 --release-checks [all|harnesses|binaries|prebuilt [validation-inputs-dir]]" >&2
             exit 2
+        fi
+        # The ELF job checks the package graph and supplies the verified helper.
+        if [ "$#" -eq 2 ]; then
+            validation_inputs=$2
+            if [ ! -s "$validation_inputs/libbald-lto.so" ]; then
+                echo "Missing verified helper: $validation_inputs/libbald-lto.so" >&2
+                exit 1
+            fi
         fi ;;
     ""|--full|--workspace-tests|--deep-tests) ;;
-    *) echo "usage: $0 [--full|--release-checks [all|harnesses|binaries|prebuilt]|--workspace-tests [cargo test options]|--deep-tests]" >&2; exit 2 ;;
+    *) echo "usage: $0 [--full|--release-checks [all|harnesses|binaries|prebuilt [validation-inputs-dir]]|--workspace-tests [cargo test options]|--deep-tests]" >&2; exit 2 ;;
 esac
 # Per-fuzzer budget in the --full sweep. Short by default so the gate stays
 # runnable; raise it for a real soak (FUZZ_SECS=300 scripts/test-all.sh --full).
@@ -243,14 +252,20 @@ if [ "$release_suite" != prebuilt ]; then
 fi
 
 start_release_section "standalone format binaries"
-uv run --managed-python --script scripts/test-format-binaries.py target/release || exit 1
+format_checks=all
+[ -z "$validation_inputs" ] || format_checks=binaries
+uv run --managed-python --script scripts/test-format-binaries.py --checks "$format_checks" target/release || exit 1
 uv run --managed-python --script scripts/test-process-heap-policy.py target/release || exit 1
 echo
 
 start_release_section "required native LTO helper"
 # The LTO tests build their helper into the profile directory on demand;
 # this copy serves the scripts. Here a missing LLVM fails instead of skipping.
-cargo run --quiet --locked -p bald-lto-build -- || exit 1
+if [ -n "$validation_inputs" ]; then
+    install -D "$validation_inputs/libbald-lto.so" target/ci-test/libbald-lto.so || exit 1
+else
+    cargo run --quiet --locked -p bald-lto-build -- || exit 1
+fi
 export BALD_REQUIRE_NATIVE_LTO=1
 echo
 
