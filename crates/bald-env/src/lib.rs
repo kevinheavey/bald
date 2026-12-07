@@ -93,12 +93,6 @@ vars! {
     InternalEarlyExitWorker = "BALD_INTERNAL_EARLY_EXIT_WORKER",
 
     // Toolchain and platform conventions.
-    /// Cargo's inherited GNU jobserver description.
-    CargoMakeFlags = "CARGO_MAKEFLAGS",
-    /// GNU Make flags, including jobserver authentication.
-    MakeFlags = "MAKEFLAGS",
-    /// Legacy Make flags.
-    MFlags = "MFLAGS",
     /// Program search.
     Path = "PATH",
     /// MSVC library search path.
@@ -162,6 +156,12 @@ vars! {
     InternalNoOnepass = "BALD_INTERNAL_NO_ONEPASS",
     /// Select archive members both ways and panic if the member sets differ.
     InternalVerifyOnepass = "BALD_INTERNAL_VERIFY_ONEPASS",
+    /// Cargo's inherited GNU jobserver description.
+    CargoMakeFlags = "CARGO_MAKEFLAGS",
+    /// GNU Make flags, including jobserver authentication.
+    MakeFlags = "MAKEFLAGS",
+    /// Legacy Make flags.
+    MFlags = "MFLAGS",
 }
 
 impl Var {

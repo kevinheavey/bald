@@ -133,7 +133,19 @@ pub(crate) fn has_object_name(module: &Module<'_>) -> bool {
 /// S_UDT/S_CONSTANT records go to `globals` instead: the global symbol stream carries them
 /// once for the whole PDB, as LLD and MSVC do, rather than in every module
 /// that includes the same headers.
-pub fn append<K: std::borrow::Borrow<str> + Eq + std::hash::Hash>(
+pub fn append(
+    out: &mut Vec<u8>,
+    globals: &mut Vec<u8>,
+    module: &Module<'_>,
+    names: &FxHashMap<&str, u32>,
+    map: &Map,
+    ids: &types::Records,
+) -> Result<()> {
+    append_keyed(out, globals, module, names, map, ids)
+}
+
+/// [`append`] with names keyed by any string type.
+pub fn append_keyed<K: std::borrow::Borrow<str> + Eq + std::hash::Hash>(
     out: &mut Vec<u8>,
     globals: &mut Vec<u8>,
     module: &Module<'_>,

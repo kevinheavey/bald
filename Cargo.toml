@@ -23,7 +23,7 @@ libc = "0.2.186"
 linux-raw-sys = "0.12.1"
 memmap2 = "0.9.11"
 memchr = "2.8.3"
-rayon = { package = "bald-rayon", version = "1.12.0", path = "third-party/rayon" }
+rayon = { package = "bald-rayon", version = "1.13.0", path = "third-party/rayon" }
 rustc-hash = "2.1.3"
 hashbrown = "0.15.2"
 gimli = { version = "0.34.0", default-features = false, features = ["read", "std"] }
@@ -140,7 +140,7 @@ bald-coff-archive = { path = "crates/bald-coff-archive", version = "1.0.0" }
 bald-coff-directive-option = { path = "crates/bald-coff-directive-option", version = "1.0.0" }
 bald-coff-directive-sources = { path = "crates/bald-coff-directive-sources", version = "1.0.0" }
 bald-coff-directives = { path = "crates/bald-coff-directives", version = "1.0.0" }
-bald-coff-types = { path = "crates/bald-coff-types", version = "1.2.0" }
+bald-coff-types = { path = "crates/bald-coff-types", version = "1.3.0" }
 bald-comdat-twins = { path = "crates/bald-comdat-twins", version = "1.0.0" }
 bald-ctf-dedup = { path = "crates/bald-ctf-dedup", version = "1.0.0" }
 bald-ctf-link = { path = "crates/bald-ctf-link", version = "1.0.0" }
@@ -309,10 +309,10 @@ bald-elf-types = { path = "crates/bald-elf-types", version = "1.0.0" }
 bald-elf-x86-64 = { path = "crates/bald-elf-x86-64", version = "1.0.0" }
 bald-elf64-view = { path = "crates/bald-elf64-view", version = "1.0.0" }
 bald-default-cache = { path = "crates/bald-default-cache", version = "1.0.0" }
-bald-env = { path = "crates/bald-env", version = "2.3.0" }
+bald-env = { path = "crates/bald-env", version = "2.4.0" }
 bald-error = { path = "crates/bald-error", version = "1.0.0" }
 bald-error-core = { path = "crates/bald-error-core", version = "1.0.0" }
-bald-execution = { path = "crates/bald-execution", version = "1.1.0" }
+bald-execution = { path = "crates/bald-execution", version = "1.2.0" }
 bald-cache-placement = { path = "crates/bald-cache-placement", version = "1.0.0" }
 bald-jobserver = { path = "crates/bald-jobserver", version = "1.0.0" }
 bald-wasm-publish = { path = "crates/bald-wasm-publish", version = "1.0.0" }
@@ -832,11 +832,11 @@ bald-pdb-incremental-linker = { path = "crates/bald-pdb-incremental-linker", ver
 bald-pdb-incremental-state = { path = "crates/bald-pdb-incremental-state", version = "1.0.0" }
 bald-pdb-index = { path = "crates/bald-pdb-index", version = "1.0.0" }
 bald-pdb-linker = { path = "crates/bald-pdb-linker", version = "1.0.0" }
-bald-pdb-model = { path = "crates/bald-pdb-model", version = "1.0.0" }
+bald-pdb-model = { path = "crates/bald-pdb-model", version = "1.1.0" }
 bald-pdb-msf = { path = "crates/bald-pdb-msf", version = "1.0.0" }
 bald-pdb-msf-write = { path = "crates/bald-pdb-msf-write", version = "1.0.0" }
 bald-pdb-sections = { path = "crates/bald-pdb-sections", version = "1.0.0" }
-bald-pdb-symbols = { path = "crates/bald-pdb-symbols", version = "1.0.0" }
+bald-pdb-symbols = { path = "crates/bald-pdb-symbols", version = "1.1.0" }
 bald-pdb-type-index = { path = "crates/bald-pdb-type-index", version = "1.0.0" }
 bald-pdb-type-merge = { path = "crates/bald-pdb-type-merge", version = "1.0.0" }
 bald-pdb-type-parallel = { path = "crates/bald-pdb-type-parallel", version = "1.0.0" }
@@ -1003,7 +1003,7 @@ bald-plt-unwind = { path = "crates/bald-plt-unwind", version = "1.0.0" }
 bald-plt-unwind-types = { path = "crates/bald-plt-unwind-types", version = "1.0.0" }
 bald-pool = { path = "crates/bald-pool", version = "3.0.0" }
 bald-pool-policy = { path = "crates/bald-pool-policy", version = "1.0.0" }
-bald-pool-topology = { path = "crates/bald-pool-topology", version = "2.0.0" }
+bald-pool-topology = { path = "crates/bald-pool-topology", version = "2.1.0" }
 bald-posix-glob = { path = "crates/bald-posix-glob", version = "1.0.0" }
 bald-ppc32-attributes = { path = "crates/bald-ppc32-attributes", version = "1.0.0" }
 bald-ppc64-calls = { path = "crates/bald-ppc64-calls", version = "1.0.0" }

@@ -129,6 +129,7 @@ version = "1.0.0"
 name = "bald-arena-stock"
 version = "1.0.0"
 dependencies = [
+ "bald-execution",
  "bald-memory-advice",
  "libc",
 ]
@@ -859,6 +860,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-cache-placement"
+version = "1.0.0"
+dependencies = [
+ "bald-pool-topology",
+ "libc",
+]
+
+[[package]]
 name = "bald-cache-session-config"
 version = "1.0.0"
 dependencies = [
@@ -958,7 +967,7 @@ dependencies = [
 
 [[package]]
 name = "bald-coff-types"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -1459,7 +1468,7 @@ dependencies = [
 
 [[package]]
 name = "bald-env"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "bald-default-cache",
  "windows-sys",
@@ -1484,7 +1493,7 @@ dependencies = [
 
 [[package]]
 name = "bald-execution"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "bald-rayon",
  "tempfile",
@@ -2443,6 +2452,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-jobserver"
+version = "1.0.0"
+dependencies = [
+ "bald-cache-placement",
+ "bald-env",
+ "bald-execution",
+ "bald-pool-topology",
+ "bald-rayon",
+ "libc",
+]
+
+[[package]]
 name = "bald-layout-bin-attrs"
 version = "1.0.0"
 dependencies = [
@@ -3294,7 +3315,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-model"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -3342,7 +3363,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-symbols"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -3538,7 +3559,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pool-topology"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "bald-cache-domain",
  "bald-execution",
@@ -3555,7 +3576,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-rayon"
-version = "1.12.0"
+version = "1.13.0"
 dependencies = [
  "bald-rayon-core",
  "either",
@@ -3563,7 +3584,7 @@ dependencies = [
 
 [[package]]
 name = "bald-rayon-core"
-version = "1.13.0"
+version = "1.14.0"
 dependencies = [
  "crossbeam-deque",
  "crossbeam-utils",
@@ -4437,6 +4458,7 @@ dependencies = [
 name = "bald-version-script-exact"
 version = "2.0.0"
 dependencies = [
+ "bald-execution",
  "bald-symbol-pattern",
  "bald-version-script-lex",
  "hashbrown 0.15.5",
@@ -4447,6 +4469,7 @@ dependencies = [
 name = "bald-version-script-lex"
 version = "1.1.0"
 dependencies = [
+ "bald-execution",
  "bald-llvm-glob",
  "bald-symbol-pattern",
  "bstr",
@@ -4765,6 +4788,7 @@ dependencies = [
  "bald-input-load",
  "bald-input-name",
  "bald-input-storage",
+ "bald-jobserver",
  "bald-lto-cache-dir",
  "bald-output-io",
  "bald-output-retain",
@@ -4802,6 +4826,7 @@ dependencies = [
  "bald-wasm-output",
  "bald-wasm-parse",
  "bald-wasm-partial",
+ "bald-wasm-publish",
  "bald-wasm-replace-relink",
  "bald-wasm-reports",
  "bald-wasm-resolution",
@@ -5461,6 +5486,19 @@ dependencies = [
  "bald-wasm-strings",
  "bald-wasm-values",
  "hashbrown 0.15.5",
+]
+
+[[package]]
+name = "bald-wasm-publish"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-args-diagnostics",
+ "bald-error",
+ "bald-input-cache-io",
+ "bald-special-output",
+ "bald-wasm-options",
+ "bald-wasm-output",
 ]
 
 [[package]]

@@ -9,7 +9,16 @@ pub fn virtual_name(name: &str) -> String {
     name
 }
 
-pub fn add<K: std::borrow::Borrow<str> + Eq + std::hash::Hash>(
+pub fn add(
+    sources: &[(String, Vec<u8>)],
+    names: &rustc_hash::FxHashMap<&str, u32>,
+    streams: &mut Vec<Vec<u8>>,
+) -> Result<Vec<(String, u32)>> {
+    add_keyed(sources, names, streams)
+}
+
+/// [`add`] with names keyed by any string type.
+pub fn add_keyed<K: std::borrow::Borrow<str> + Eq + std::hash::Hash>(
     sources: &[(String, Vec<u8>)],
     names: &rustc_hash::FxHashMap<K, u32>,
     streams: &mut Vec<Vec<u8>>,

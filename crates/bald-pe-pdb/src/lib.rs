@@ -6,7 +6,7 @@ use bald_pdb_model::{
 };
 use bald_pdb_msf::msf;
 use bald_pdb_sections::sections;
-use bald_pdb_symbols::{build_module_stream, symbols};
+use bald_pdb_symbols::{build_module_stream_keyed, symbols};
 use bald_pdb_type_merge::types;
 use bald_pdb_type_server::type_server;
 
@@ -170,7 +170,7 @@ pub fn write_pdb_with_prepared_types_timed(
         .par_iter_mut()
         .enumerate()
         .map(|(i, module)| {
-            let stream = build_module_stream(module, &name_ids, &merged.maps[i], &merged.ids)
+            let stream = build_module_stream_keyed(module, &name_ids, &merged.maps[i], &merged.ids)
                 .with_context(|| format!("{}: writing PDB module", module.name));
             module.release_stream_inputs();
             stream
@@ -214,7 +214,7 @@ pub fn write_pdb_with_prepared_types_timed(
     let synthetic_streams =
         import_modules.iter().flat_map(|module| [None, Some(module)]).chain(linker.as_ref().map(Some)).map(|module| {
             match module {
-                Some(module) => build_module_stream(module, &name_ids, &no_types, &merged.ids),
+                Some(module) => build_module_stream_keyed(module, &name_ids, &no_types, &merged.ids),
                 None => placeholder(),
             }
         });
@@ -402,7 +402,7 @@ pub fn write_pdb_with_prepared_types_timed(
         bald_pdb_uses::uses::encode(guid, &types, &indexes.module_refs)
     });
     phase("pe-pdb-uses");
-    let mut named = injected::add(options.injected_sources, &name_ids, &mut streams)?;
+    let mut named = injected::add_keyed(options.injected_sources, &name_ids, &mut streams)?;
     for (name, content) in options.named_streams {
         anyhow::ensure!(named.iter().all(|(existing, _)| existing != name), "Stream already exists: {name}");
         named.push((name.clone(), u32::try_from(streams.len())?));

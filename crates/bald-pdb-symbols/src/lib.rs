@@ -5,7 +5,17 @@ use bald_codeview_types as types;
 use bald_error::implementation::integer_context as int_context;
 use bald_pdb_model::{Module, ModuleStream, begin_symbol_record, finish_symbol_record, push32};
 use rustc_hash::FxHashMap;
-pub fn build_module_stream<K: std::borrow::Borrow<str> + Eq + std::hash::Hash>(
+pub fn build_module_stream(
+    module: &Module<'_>,
+    name_ids: &FxHashMap<&str, u32>,
+    type_map: &types::Map,
+    ids: &types::Records,
+) -> Result<ModuleStream> {
+    build_module_stream_keyed(module, name_ids, type_map, ids)
+}
+
+/// [`build_module_stream`] with names keyed by any string type.
+pub fn build_module_stream_keyed<K: std::borrow::Borrow<str> + Eq + std::hash::Hash>(
     module: &Module<'_>,
     name_ids: &FxHashMap<K, u32>,
     type_map: &types::Map,
@@ -20,7 +30,7 @@ pub fn build_module_stream<K: std::borrow::Borrow<str> + Eq + std::hash::Hash>(
         .context("PDB module size overflow")?;
     bytes.reserve(capacity);
     let mut globals = Vec::new();
-    symbols::append(&mut bytes, &mut globals, module, name_ids, type_map, ids)?;
+    symbols::append_keyed(&mut bytes, &mut globals, module, name_ids, type_map, ids)?;
     let symbols_size = u32::try_from(bytes.len()).map_err(|e| int_context(e, "PDB module symbols are too large"))?;
     let c13_size = u32::try_from(module.c13.len()).map_err(|e| int_context(e, "PDB module lines are too large"))?;
     let extra = module.c13.len().checked_add(4).context("PDB module stream size overflows usize")?;

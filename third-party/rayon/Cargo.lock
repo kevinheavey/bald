@@ -3,6 +3,26 @@
 version = 3
 
 [[package]]
+name = "bald-rayon"
+version = "1.13.0"
+dependencies = [
+ "bald-rayon-core",
+ "either",
+ "rand",
+ "rand_xorshift",
+ "wasm_sync",
+]
+
+[[package]]
+name = "bald-rayon-core"
+version = "1.14.0"
+dependencies = [
+ "crossbeam-deque",
+ "crossbeam-utils",
+ "wasm_sync",
+]
+
+[[package]]
 name = "bumpalo"
 version = "3.20.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -148,26 +168,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "513962919efc330f829edb2535844d1b912b0fbe2ca165d613e4e8788bb05a5a"
 dependencies = [
  "rand_core",
-]
-
-[[package]]
-name = "bald-rayon"
-version = "1.12.0"
-dependencies = [
- "either",
- "rand",
- "rand_xorshift",
- "bald-rayon-core",
- "wasm_sync",
-]
-
-[[package]]
-name = "bald-rayon-core"
-version = "1.13.0"
-dependencies = [
- "crossbeam-deque",
- "crossbeam-utils",
- "wasm_sync",
 ]
 
 [[package]]
