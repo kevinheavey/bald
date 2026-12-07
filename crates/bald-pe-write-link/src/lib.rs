@@ -188,8 +188,13 @@ fn link_output<'a>(
     let parallel_types =
         type_sources.iter().map(|source| source.types.len()).fold(0usize, usize::saturating_add) >= 32 * 1024 * 1024;
     let (mut prepared, prepared_types) = if parallel_types {
-        let merge =
-            || bald_pe_pdb::prepare_types_with_servers(&type_sources, opts.type_server_dir.as_deref(), &opts.type_server_inputs);
+        let merge = || {
+            bald_pe_pdb::prepare_types_with_servers(
+                &type_sources,
+                opts.type_server_dir.as_deref(),
+                &opts.type_server_inputs,
+            )
+        };
         let (types, sections) = match background_pool(&type_sources) {
             Some(pool) => bald_execution::threads::scope(|scope| {
                 let types = scope.spawn(|| pool.install(merge));

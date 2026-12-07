@@ -87,7 +87,9 @@ static POOL_CAP: AtomicUsize = AtomicUsize::new(0);
 pub fn lower_thread_priority() {
     #[cfg(windows)]
     {
-        use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL};
+        use windows_sys::Win32::System::Threading::{
+            GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL,
+        };
         // SAFETY: the pseudo-handle names this thread.
         unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL) };
     }
