@@ -1,3 +1,5 @@
+mod batch;
+
 use super::RecordCopy;
 use bald_elf_abi::Rela;
 
