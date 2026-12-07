@@ -1049,3 +1049,46 @@ and is judged on the stage shapes at 1x/4x/16x, then the scorecard.
    tables) instead of re-reading and re-allocating them.
 4. Globals and slots sized and placed once (no growth), reusing memory freed
    by earlier stages.
+
+## Plan: private definitions (2026-12-07, started)
+
+### Evidence
+
+`stage-gc` (`scripts/bench-synth.py`: every member loads for one function
+whose 63 siblings only call each other) runs 1.6x Wild's time on the same
+cache domain at 16x scale, with every stage about twice Wild's. Resolution
+is 25 ms against Wild's 7.6: the link has a million global names, each
+defined once and named nowhere else. Bald gives every name a `Global` and
+walks it through phase 1, numbering and the rule walk; Wild keys symbols by
+(file, symbol) and resolves references only. Names defined once and never
+referenced elsewhere ("singletons") are common on real links too: mold-debug
+81%, rust-release 71%, w8-gc 67%, rustc-driver 55%, Zed 28%, Bevy 3% (and
+13% on stage-select, so this is not that shape's lever).
+
+### Design
+
+A singleton definition that nothing can name becomes *private*: numbering,
+which already sees every occurrence, finds names with exactly one
+occurrence, a definition; such a row gets a `PRIVATE` mark in its file slot
+instead of a `GlobalId`, no `Global`, and no walk. Consumers treat it as a
+local of its file: its value and flags come from the per-file table
+(`build_file_symbols` already holds every row), GC targets its own section,
+relocation scan and apply take the local path, and the `.symtab` writer
+emits it as a global record per file. Excluded (kept as globals): COMMON,
+TLS, GNU_UNIQUE, discarded or excluded copies, and any name that can be
+looked up by name (entry, `-u`, `--require-defined`, scripts, `--defsym`,
+`--wrap`, version scripts, dynamic exports, `--trace-symbol`). All access
+goes through one accessor returning `Option<GlobalId>`, so no site can
+index `globals` with the mark.
+
+### Stages
+
+1. Static executables with `--gc-sections`, no scripts or version scripts:
+   the mark in resolution, the eight consumers mapped on 2026-12-07 (GC
+   `key_of` and `relocation_target`, value assignment, the scan's
+   `FileCx::global` and `bald-reloc` helpers, x86-64 GOTPCRELX, `.symtab`
+   records, `relocation_globals`, the map file), behind a verification
+   switch comparing outputs with `bald-elf-equiv`. Judge on stage-gc
+   across scales, then mold-debug, w8-gc, rustc-driver.
+2. Widen: links without `--gc-sections`, other targets' apply paths.
+3. Shared outputs: private only for hidden or non-exported definitions.
