@@ -1,5 +1,5 @@
 use bald_input_name::{NameHashContext, name_bytes_hash, name_confirm};
-use bald_input_types::{GsymMeta, LazySym, LoadedFile, MemberUnit};
+use bald_input_types::{GsymMeta, LazyRows, LazySym, LoadedFile, MemberUnit};
 use bald_resolve_lazy_table::Definition;
 use bald_resolve_lazy_table::build_lazy_table;
 use bald_resolve_map_walk::MapWalk;
@@ -34,12 +34,12 @@ fn serial_and_parallel_common_collection_preserve_full_map_history() {
                         rank: 2,
                         read_until: Default::default(),
                         data: &[],
-                        syms: &definition_symbols,
+                        syms: LazyRows::Ready(&definition_symbols),
                         meta: &definition_metadata,
                     };
                     let common = MemberUnit {
                         grouped: Default::default(),
-                        syms: &common_symbols,
+                        syms: LazyRows::Ready(&common_symbols),
                         meta: &metadata,
                         read_until: Default::default(),
                         ..definition
@@ -58,7 +58,7 @@ fn serial_and_parallel_common_collection_preserve_full_map_history() {
                     let entries = [Some(entry)];
                     let members = |index: usize| {
                         let member = if has_common && index == count - 1 { &common } else { &definition };
-                        Some((member.syms, member.meta, entries.as_slice()))
+                        Some((member.syms.rows(), member.meta, entries.as_slice()))
                     };
                     let mut tracked = MapWalk::default();
                     tracked.track_commons(keys, &files, &lazy, &|_| None);

@@ -2,7 +2,7 @@
 
 use bald_elf_types::{ET_REL, SHF_GROUP, SHT_GROUP, SHT_LLVM_DEPENDENT_LIBRARIES, SHT_SYMTAB, STB_GLOBAL};
 use bald_elf64_view::{Elf64View, SymbolTable};
-use bald_input_types::{GsymMeta, LazySym};
+use bald_input_types::{GsymMeta, LazyRows, LazySym};
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView};
 
 #[inline(never)]
@@ -83,10 +83,10 @@ pub fn plain_object(object: &bald_input_types::ObjectFile<'_>) -> bool {
 // or future/plugin-produced definitions. Certify only complete native ELF64LE
 // relocatables, retaining the conservative path for every other shape.
 #[inline]
-pub fn plain_member(data: &[u8], syms: &[LazySym<'_>], meta: &[GsymMeta]) -> bool {
+pub fn plain_member(data: &[u8], syms: LazyRows<'_>, meta: &[GsymMeta]) -> bool {
     syms.len() == meta.len()
         && (meta.first().is_some_and(|row| row.flags & GsymMeta::PLAIN_NATIVE_MEMBER != 0)
-            || unmarked_member(data, syms))
+            || unmarked_member(data, syms.rows()))
 }
 
 #[cold]
@@ -139,7 +139,7 @@ fn unmarked_member(data: &[u8], syms: &[LazySym<'_>]) -> bool {
 mod tests {
     use super::{plain_member, plain_native_inputs};
     use bald_binary_read::endian::{ByteOrder, Le};
-    use bald_input_types::{GsymMeta, LazySym};
+    use bald_input_types::{GsymMeta, LazyRows, LazySym};
     use bald_resolve_extract_types::{ExtractionInput, ExtractionView};
 
     fn elf(section_name: &[u8], section_type: u32, flags: u64, binding: u8) -> Vec<u8> {
@@ -182,22 +182,22 @@ mod tests {
     #[test]
     fn certifies_only_complete_plain_native_summaries() {
         let data = elf(b".text", 1, 6, 1);
-        assert!(plain_member(&data, &[LazySym::StrongDef(b"f")], &[metadata()]));
+        assert!(plain_member(&data, LazyRows::Ready(&[LazySym::StrongDef(b"f")]), &[metadata()]));
         let mut marked = metadata();
         marked.flags = GsymMeta::PLAIN_NATIVE_MEMBER;
-        assert!(plain_member(&data, &[LazySym::StrongDef(b"f")], &[marked]));
-        assert!(!plain_member(&data, &[], &[marked]));
-        assert!(plain_member(&data, &[LazySym::StrongUndef(b"f")], &[metadata()]));
+        assert!(plain_member(&data, LazyRows::Ready(&[LazySym::StrongDef(b"f")]), &[marked]));
+        assert!(!plain_member(&data, LazyRows::Ready(&[]), &[marked]));
+        assert!(plain_member(&data, LazyRows::Ready(&[LazySym::StrongUndef(b"f")]), &[metadata()]));
         for symbol in [LazySym::Def(b"f"), LazySym::Common(b"f"), LazySym::WeakUndef(b"f")] {
-            assert!(!plain_member(&data, &[symbol], &[metadata()]));
+            assert!(!plain_member(&data, LazyRows::Ready(&[symbol]), &[metadata()]));
         }
-        assert!(!plain_member(&data, &[LazySym::StrongDef(b"f")], &[]));
-        assert!(!plain_member(&data, &[], &[]));
-        assert!(!plain_member(&data, &[LazySym::StrongDef(b"f@V")], &[metadata()]));
+        assert!(!plain_member(&data, LazyRows::Ready(&[LazySym::StrongDef(b"f")]), &[]));
+        assert!(!plain_member(&data, LazyRows::Ready(&[]), &[]));
+        assert!(!plain_member(&data, LazyRows::Ready(&[LazySym::StrongDef(b"f@V")]), &[metadata()]));
         let mut ifunc = data.clone();
         let info = ifunc.len() - 20;
         ifunc[info] |= 10;
-        assert!(!plain_member(&ifunc, &[LazySym::StrongDef(b"f")], &[metadata()]));
+        assert!(!plain_member(&ifunc, LazyRows::Ready(&[LazySym::StrongDef(b"f")]), &[metadata()]));
     }
 
     #[test]
@@ -212,7 +212,11 @@ mod tests {
             (b".deplibs", 0x6fff_4c04, 0, 1),
             (b".text", 1, 6, 10),
         ] {
-            assert!(!plain_member(&elf(name, kind, flags, binding), &[LazySym::StrongDef(b"f")], &[metadata()]));
+            assert!(!plain_member(
+                &elf(name, kind, flags, binding),
+                LazyRows::Ready(&[LazySym::StrongDef(b"f")]),
+                &[metadata()]
+            ));
         }
     }
 
@@ -236,7 +240,13 @@ mod tests {
                 self.archive
             }
             fn extraction_view(&self) -> ExtractionView<'_, 'a> {
-                ExtractionView::Summary { name: self.name, data: self.data, syms: &[], meta: &[], lazy: true }
+                ExtractionView::Summary {
+                    name: self.name,
+                    data: self.data,
+                    syms: LazyRows::EMPTY,
+                    meta: &[],
+                    lazy: true,
+                }
             }
         }
         // A known native object with no global symbol table is still a complete summary.
@@ -261,13 +271,13 @@ mod tests {
         for offset in [4, 5, 16] {
             let old = data[offset];
             data[offset] = 3;
-            assert!(!plain_member(&data, &[LazySym::StrongDef(b"f")], &[metadata()]));
+            assert!(!plain_member(&data, LazyRows::Ready(&[LazySym::StrongDef(b"f")]), &[metadata()]));
             data[offset] = old;
         }
-        assert!(!plain_member(b"BC\xc0\xde", &[], &[]));
+        assert!(!plain_member(b"BC\xc0\xde", LazyRows::Ready(&[]), &[]));
         let mut retired = metadata();
         retired.flags = 64;
-        assert!(!plain_member(&elf(b".llvm.lto", 1, 0, 1), &[LazySym::StrongDef(b"f")], &[retired]));
+        assert!(!plain_member(&elf(b".llvm.lto", 1, 0, 1), LazyRows::Ready(&[LazySym::StrongDef(b"f")]), &[retired]));
         struct Unknown;
         impl ExtractionInput<'static> for Unknown {
             fn extraction_queries_complete(&self) -> bool {
@@ -305,7 +315,7 @@ mod tests {
             fn extraction_view(&self) -> ExtractionView<'_, 'a> {
                 match self {
                     Self::Member(data, _) => {
-                        ExtractionView::Summary { name: "lib.a(x)", data, syms: &[], meta: &[], lazy: true }
+                        ExtractionView::Summary { name: "lib.a(x)", data, syms: LazyRows::EMPTY, meta: &[], lazy: true }
                     }
                     Self::Dso(dso) => ExtractionView::Dso(dso),
                 }

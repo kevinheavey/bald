@@ -4,6 +4,7 @@ use anyhow::{Context, Result, ensure};
 use bald_elf_types::SHT_GNU_OBJECT_ONLY;
 use bald_input_storage::LinkStorage;
 use bald_input_types::GsymMeta;
+use bald_input_types::LazyRows;
 
 /// Read only when the existing section scan found the native container.
 /// A full transcode preserves payload bytes for ELF32/big-endian inputs.
@@ -41,7 +42,7 @@ pub(super) fn with_native_symbols<'link>(
             !native.is_lto && !native.has_object_only,
             "{name}: native partial payload contains IR or nested payloads"
         );
-        symbols.extend_from_slice(native.symbols);
+        symbols.extend_from_slice(native.symbols.rows());
         metadata.extend_from_slice(native.metadata);
         scan.has_deplibs |= native.has_deplibs;
     }
@@ -52,7 +53,7 @@ pub(super) fn with_native_symbols<'link>(
     }
     // SAFETY: symbol names borrow retained input bytes; dropping these rows
     // never reads the borrowed content, and link storage outlives the view.
-    scan.symbols = unsafe { storage.retain_borrowed(symbols) }.as_slice();
+    scan.symbols = LazyRows::Ready(unsafe { storage.retain_borrowed(symbols) }.as_slice());
     scan.metadata = storage.retain(metadata).as_slice();
     Ok(scan)
 }

@@ -791,7 +791,13 @@ mod tests {
     }
     impl<'a> ExtractionInput<'a> for Input<'a> {
         fn extraction_view(&self) -> ExtractionView<'_, 'a> {
-            ExtractionView::Summary { name: self.name, data: &[], syms: self.syms, meta: self.meta, lazy: true }
+            ExtractionView::Summary {
+                name: self.name,
+                data: &[],
+                syms: bald_input_types::LazyRows::Ready(self.syms),
+                meta: self.meta,
+                lazy: true,
+            }
         }
         fn archive_name_len(&self) -> u32 {
             self.name.find('(').unwrap_or(0) as u32

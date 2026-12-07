@@ -222,6 +222,12 @@ impl<'a> SymbolTable<'a> {
         self.records.len() - self.first_global
     }
 
+    /// The global symbols' records, 24 bytes each, as `globals` reads them.
+    #[inline]
+    pub fn global_bytes(self) -> &'a [u8] {
+        &self.records.bytes()[self.first_global * std::mem::size_of::<Sym>()..]
+    }
+
     #[inline(always)]
     pub fn globals(self) -> impl ExactSizeIterator<Item = Symbol<'a>> {
         self.records.iter().skip(self.first_global).map(|record| Symbol { record })

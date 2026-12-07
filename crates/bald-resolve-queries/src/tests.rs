@@ -1,6 +1,6 @@
 use super::NameQueries;
 use bald_input_name::{NameHashContext, name_confirm};
-use bald_input_types::{GsymMeta, LazySym};
+use bald_input_types::{GsymMeta, LazyRows, LazySym};
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView};
 struct Input<'a> {
     syms: &'a [LazySym<'a>],
@@ -9,7 +9,13 @@ struct Input<'a> {
 }
 impl<'a> ExtractionInput<'a> for Input<'a> {
     fn extraction_view(&self) -> ExtractionView<'_, 'a> {
-        ExtractionView::Summary { name: "archive(member)", data: &[], syms: self.syms, meta: self.meta, lazy: true }
+        ExtractionView::Summary {
+            name: "archive(member)",
+            data: &[],
+            syms: LazyRows::Ready(self.syms),
+            meta: self.meta,
+            lazy: true,
+        }
     }
     fn extraction_queries_complete(&self) -> bool {
         self.complete

@@ -1,4 +1,4 @@
-use bald_input_types::LazySym;
+use bald_input_types::{LazyRows, LazySym};
 use bald_resolve_extract_globs::expand;
 use bald_script_name::Name;
 
@@ -24,7 +24,13 @@ fn lazy_undefineds_do_not_insert_names_but_eager_declarations_do() {
     }
     impl<'link> ExtractionInput<'link> for &'link Input {
         fn extraction_view(&self) -> ExtractionView<'_, 'link> {
-            ExtractionView::Summary { name: "input", data: &[], syms: &self.syms, meta: &[], lazy: self.lazy }
+            ExtractionView::Summary {
+                name: "input",
+                data: &[],
+                syms: LazyRows::Ready(&self.syms),
+                meta: &[],
+                lazy: self.lazy,
+            }
         }
     }
     for strong in [false, true] {
@@ -48,7 +54,13 @@ fn already_read_weak_names_follow_actual_frontiers_and_archive_declarations() {
     }
     impl<'link> ExtractionInput<'link> for &'link Input {
         fn extraction_view(&self) -> ExtractionView<'_, 'link> {
-            ExtractionView::Summary { name: "input", data: &[], syms: &self.syms, meta: &[], lazy: true }
+            ExtractionView::Summary {
+                name: "input",
+                data: &[],
+                syms: LazyRows::Ready(&self.syms),
+                meta: &[],
+                lazy: true,
+            }
         }
         fn archive_name_len(&self) -> u32 {
             5

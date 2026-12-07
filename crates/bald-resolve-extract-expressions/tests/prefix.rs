@@ -1,4 +1,4 @@
-use bald_input_types::{GsymMeta, LazySym};
+use bald_input_types::{GsymMeta, LazyRows, LazySym};
 use bald_resolve_extract_expressions::{definitions, prefix};
 use bald_resolve_extract_types::expressions::{Plan, Provide, Read};
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView};
@@ -34,7 +34,7 @@ impl<'link> ExtractionInput<'link> for &'link Member {
         ExtractionView::Summary {
             name: member.name,
             data: &[],
-            syms: &member.symbols,
+            syms: LazyRows::Ready(&member.symbols),
             meta: &member.metadata,
             lazy: true,
         }

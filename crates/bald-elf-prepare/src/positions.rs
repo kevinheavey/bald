@@ -64,7 +64,7 @@ mod tests {
             rank: 2,
             grouped: false.into(),
             read_until: Default::default(),
-            syms: &[],
+            syms: bald_input_types::LazyRows::EMPTY,
             meta: &[],
             has_deplibs: false,
         };

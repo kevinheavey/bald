@@ -12,7 +12,7 @@ use std::ops::Range;
 
 enum Candidate<'link> {
     Object(FileRef<'link>, Place),
-    Member(&'link [LazySym<'link>], &'link str, Place),
+    Member(bald_input_types::LazyRows<'link>, &'link str, Place),
     Summary(Vec<LazySym<'link>>, &'link str, Place, bool),
 }
 impl<'link> Candidate<'link> {

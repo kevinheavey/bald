@@ -11,7 +11,7 @@ use bald_input_load::{InputContext, InputTime, mmap_input_at};
 use bald_input_parse::{parse_object, parse_object_or_lto};
 use bald_input_scan::{MemberScan, scan_member_retained};
 use bald_input_storage::LinkStorage;
-use bald_input_types::{LtoUnit, MemberUnit, RawInput};
+use bald_input_types::{LazyRows, LtoUnit, MemberUnit, RawInput};
 /// An LTO unit for bitcode `scan` describes.
 pub fn lto_unit<'link>(
     storage: &'link LinkStorage,
@@ -40,7 +40,7 @@ pub fn lto_unit<'link>(
             archive_offset,
             rank,
             data,
-            syms: scan.summary_known.then_some(scan.symbols),
+            syms: scan.summary_known.then(|| scan.symbols.rows()),
             meta: scan.metadata,
             lazy,
         })
@@ -114,7 +114,7 @@ fn lazy_scanned_unit_at<'link>(
                         })
                         .collect();
                 let original = scan.symbols;
-                scan.symbols = storage.with_arena(|arena| arena.copy_slice(&symbols));
+                scan.symbols = LazyRows::Ready(storage.with_arena(|arena| arena.copy_slice(&symbols)));
                 scan.metadata = storage.with_arena(|arena| {
                     let metadata = arena.copy_slice(scan.metadata);
                     // A demoted row's recorded kind must say so too:

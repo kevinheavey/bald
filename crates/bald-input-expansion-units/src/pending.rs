@@ -157,7 +157,7 @@ mod tests {
         let mut metadata = [GsymMeta { len: 0, flags: 0, h: 0, c: 0 }; 3];
         metadata[0].flags = GsymMeta::PLAIN_NATIVE_MEMBER;
         let scan = MemberScan {
-            symbols: &symbols,
+            symbols: bald_input_types::LazyRows::Ready(&symbols),
             metadata: &metadata,
             is_lto: false,
             summary_known: true,
@@ -287,7 +287,7 @@ mod native_tests {
             assert_eq!((row.len, row.flags, row.h, row.c), before);
             assert!(matches!(scan.symbols[0], LazySym::Def(_) | LazySym::Common(_)));
             let outside = [LazySym::Def(b"outside")];
-            let fake = bald_input_scan::MemberScan { symbols: &outside, ..scan };
+            let fake = bald_input_scan::MemberScan { symbols: bald_input_types::LazyRows::Ready(&outside), ..scan };
             let bytes = [1u32.to_be_bytes().as_slice(), 64u32.to_be_bytes().as_slice(), b"outside\0"].concat();
             let index = Index::parse(&bytes, false).unwrap();
             assert!(!certify(

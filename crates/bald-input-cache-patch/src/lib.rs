@@ -21,7 +21,8 @@ use bald_input_patch_bytes::InputBytes;
 use bald_input_patch_compare::{Comparison, compare_output};
 use bald_input_patch_spans::union::WindowUnion;
 use bald_input_patch_spans::{GapCopy, PatchWindow, gap_copies};
-use bald_input_types::{SectionId, SymbolId, incremental_slot_of};
+use bald_input_types::{SectionId, SymbolId};
+use bald_incremental_slots::incremental_slot_of;
 
 pub enum PatchMode {
     /// Same size: copy the new bytes, restore the previously-applied

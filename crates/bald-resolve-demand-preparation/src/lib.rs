@@ -23,10 +23,10 @@ pub fn scan_input(
             }
         }
         ExtractionView::Summary { syms, meta, .. } if plugin => {
-            summary::scan::<true>(keys, syms, meta, names, renames, &mut hits);
+            summary::scan::<true>(keys, syms.rows(), meta, names, renames, &mut hits);
         }
         ExtractionView::Summary { syms, meta, .. } => {
-            summary::scan::<false>(keys, syms, meta, names, renames, &mut hits)
+            summary::scan::<false>(keys, syms.rows(), meta, names, renames, &mut hits)
         }
         ExtractionView::Dso(_) => {}
     }

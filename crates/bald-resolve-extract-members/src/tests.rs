@@ -1,6 +1,6 @@
 use super::*;
 use bald_input_name::NameHashContext;
-use bald_input_types::{LoadedFile, MemberUnit};
+use bald_input_types::{LazySym, LoadedFile, MemberUnit};
 use bald_resolve_extract_chosen::Chosen;
 use bald_resolve_lazy_table::Definition;
 use bald_resolve_lazy_table::{build_lazy_table, raise_definition_state};
@@ -41,9 +41,9 @@ fn recording_multiply_provided_definitions_preserves_states_and_symbol_order() {
         meta,
     };
     let members = [
-        member("a.a(first)", &first[..], &a[..]),
-        member("a.a(second)", &second[..], &b[..]),
-        member("b.a(third)", &third[..], &c[..]),
+        member("a.a(first)", LazyRows::Ready(&first[..]), &a[..]),
+        member("a.a(second)", LazyRows::Ready(&second[..]), &b[..]),
+        member("b.a(third)", LazyRows::Ready(&third[..]), &c[..]),
     ];
     let files = members.each_ref().map(LoadedFile::Lazy);
     let lazy_metadata = [(&a[..], 4), (&b[..], 1), (&c[..], 2)];
@@ -133,7 +133,7 @@ fn on_demand_member_resolution_matches_eager_across_state_reset() {
             rank: 0,
             read_until: Default::default(),
             data: &[],
-            syms: &first_syms,
+            syms: LazyRows::Ready(&first_syms),
             meta: &first_meta,
         },
         MemberUnit {
@@ -144,7 +144,7 @@ fn on_demand_member_resolution_matches_eager_across_state_reset() {
             rank: 0,
             read_until: Default::default(),
             data: &[],
-            syms: &second_syms,
+            syms: LazyRows::Ready(&second_syms),
             meta: &second_meta,
         },
     ];
@@ -225,7 +225,7 @@ fn shared_shadows_filter_member_references_in_both_resolution_routes() {
             rank: 0,
             read_until: Default::default(),
             data: &[],
-            syms: &providers,
+            syms: LazyRows::Ready(&providers),
             meta: &definitions,
         },
         MemberUnit {
@@ -236,7 +236,7 @@ fn shared_shadows_filter_member_references_in_both_resolution_routes() {
             rank: 0,
             read_until: Default::default(),
             data: &[],
-            syms: &users,
+            syms: LazyRows::Ready(&users),
             meta: &references,
         },
     ];
@@ -290,7 +290,7 @@ fn fused_walk_settles_a_forward_wrapped_self_reference() {
             rank: 0,
             read_until: Default::default(),
             data: &[],
-            syms: &first,
+            syms: LazyRows::Ready(&first),
             meta: &metadata[1..],
         },
         MemberUnit {
@@ -301,7 +301,7 @@ fn fused_walk_settles_a_forward_wrapped_self_reference() {
             rank: 1,
             read_until: Default::default(),
             data: &[],
-            syms: &second,
+            syms: LazyRows::Ready(&second),
             meta: &metadata,
         },
     ];
@@ -374,7 +374,7 @@ fn gnu_definition_walk_skips_only_proven_unused_names() {
         rank: 1,
         read_until: Default::default(),
         data: &[],
-        syms: &syms,
+        syms: LazyRows::Ready(&syms),
         meta: &metadata,
     };
     let files = [LoadedFile::Lazy(&member)];
@@ -456,8 +456,8 @@ fn gnu_plugin_references_respect_the_original_archive_scan() {
             has_deplibs: false,
         };
         let mut members = [
-            member(&provider[..], &defined[..]),
-            member(&reference[usize::from(mixed == 0)..], &referenced[usize::from(mixed == 0)..]),
+            member(LazyRows::Ready(&provider[..]), &defined[..]),
+            member(LazyRows::Ready(&reference[usize::from(mixed == 0)..]), &referenced[usize::from(mixed == 0)..]),
         ];
         if forward {
             members.swap(0, 1);

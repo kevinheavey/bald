@@ -57,7 +57,7 @@ pub fn catalog_inputs<'link, T: bald_resolve_extract_types::ExtractionInput<'lin
         undefined,
         patterns,
         inputs.iter().filter_map(|input| match input.extraction_view() {
-            bald_resolve_extract_types::ExtractionView::Summary { syms, lazy: true, .. } => Some(syms),
+            bald_resolve_extract_types::ExtractionView::Summary { syms, lazy: true, .. } => Some(syms.rows()),
             bald_resolve_extract_types::ExtractionView::Summary { .. }
             | bald_resolve_extract_types::ExtractionView::Object(_)
             | bald_resolve_extract_types::ExtractionView::Dso(_) => None,

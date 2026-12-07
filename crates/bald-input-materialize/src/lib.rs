@@ -5,7 +5,7 @@ use std::sync::OnceLock;
 use bald_input_parse::{parse_object, parse_object_prehashed};
 use bald_input_scan::{is_bitcode, scan_elf_member};
 use bald_input_storage::{LinkStorage, par_collect_ok};
-use bald_input_types::{FileRef, GsymMeta, LoadedFile, MemberUnit, ObjectFile, RawInput};
+use bald_input_types::{FileRef, GsymMeta, LazyRows, LoadedFile, MemberUnit, ObjectFile, RawInput};
 
 /// Loaded files and optional raw indices of unclaimed partial-link IR.
 pub type Materialized<'link> = (Vec<LoadedFile<'link>>, Option<Box<Vec<usize>>>);
@@ -89,7 +89,7 @@ fn materialize_one<'link>(storage: &'link LinkStorage, raw: RawInput<'link>, lld
                                 archive_name_len: u.archive_name_len,
                                 rank: u.rank,
                                 read_until: u.rank.into(),
-                                syms: &[],
+                                syms: LazyRows::EMPTY,
                                 meta: &[],
                             })
                         })));

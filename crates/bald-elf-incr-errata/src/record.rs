@@ -65,7 +65,7 @@ impl Capture {
                                 header.sh_flags,
                                 &output.name,
                             ) {
-                            bald_input_types::incremental_slot_of(job.size)
+                            bald_incremental_slots::incremental_slot_of(job.size)
                         } else {
                             job.size
                         };

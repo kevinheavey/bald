@@ -1,4 +1,4 @@
-use bald_input_types::IncrementalSlack;
+use bald_incremental_slots::IncrementalSlack;
 use bald_macho_core::OutSec;
 use bald_macho_incr_state::AtomState;
 use bald_macho_input::{MachoObject, MachoSection};

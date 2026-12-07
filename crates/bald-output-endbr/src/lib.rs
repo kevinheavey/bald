@@ -151,7 +151,7 @@ fn rewrite(
                         let grows = potential
                             && header.sh_size != 0
                             && symbol.st_value.checked_add(4).is_some_and(|end| {
-                                end <= bald_input_types::incremental_slot_of(object.section_geometry(section.index()).0)
+                                end <= bald_incremental_slots::incremental_slot_of(object.section_geometry(section.index()).0)
                             })
                             && object.section_name(header).starts_with(b".text")
                             && placed(layout, file, section.index()).is_some_and(|(out, off)| {
@@ -302,7 +302,7 @@ fn code_offset_min(
             || !layout.incremental
             || size == 0
             || !bald_layout_bin_names::incremental_pad_eligible(header.sh_type, header.sh_flags, &output.name)
-            || value.checked_add(4)? > bald_input_types::incremental_slot_of(size))
+            || value.checked_add(4)? > bald_incremental_slots::incremental_slot_of(size))
     {
         return None;
     }

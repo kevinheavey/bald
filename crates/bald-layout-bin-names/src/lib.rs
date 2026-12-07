@@ -6,7 +6,8 @@ use bald_elf_types::{
 };
 use bald_input_policy::{is_linker_ir_section, warnings::Sections as WarningSections};
 use bald_input_storage::LinkStorage;
-use bald_input_types::{ObjectFile, SectionId, incremental_slot_of};
+use bald_input_types::{ObjectFile, SectionId};
+use bald_incremental_slots::incremental_slot_of;
 use bald_layout_types::LinkWarning;
 /// Suffix of decompressed `.zdebug_*` data. Callers retain the reconstructed `.debug_*` name in the link arena; this hot-loop predicate allocates nothing.
 #[inline(always)]

@@ -12,7 +12,7 @@ use bald_elf64_view::{Elf64View, SymbolTable};
 use bald_input_elf32 as elf32;
 use bald_input_name::{NameHashKeys, c_str_hash2, name_bytes_hash, name_confirm};
 use bald_input_storage::LinkStorage;
-use bald_input_types::{GsymMeta, LazySym};
+use bald_input_types::{GsymMeta, LazyKind, LazyRowSource, LazyRows, LazySym};
 use bald_llvm_irsymtab::SymbolKind;
 use bald_parallel_write::assume_init_prefix;
 
@@ -257,7 +257,7 @@ pub fn scan_lazy_symbols<'link>(
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct MemberScan<'link> {
-    pub symbols: &'link [LazySym<'link>],
+    pub symbols: LazyRows<'link>,
     pub metadata: &'link [GsymMeta],
     pub is_lto: bool,
     pub summary_known: bool,
@@ -265,7 +265,7 @@ pub struct MemberScan<'link> {
     pub has_object_only: bool,
 }
 
-const _: [(); std::mem::size_of::<(&'static [LazySym<'static>], &'static [GsymMeta], bool, bool, bool, bool)>()] =
+const _: [(); std::mem::size_of::<(LazyRows<'static>, &'static [GsymMeta], bool, bool, bool, bool)>()] =
     [(); std::mem::size_of::<MemberScan<'static>>()];
 
 /// Compact IDs name table entries and string lengths, not physical file offsets.
@@ -417,7 +417,7 @@ fn scan_member_impl<'link>(
     if is_bitcode(data) {
         let summary = scan_bitcode_symbols(storage, name_hash_keys, data);
         return Ok(MemberScan {
-            symbols: summary.map_or(&[], |summary| summary.0),
+            symbols: summary.map_or(LazyRows::EMPTY, |summary| LazyRows::Ready(summary.0)),
             metadata: summary.map_or(&[], |summary| summary.1),
             has_deplibs: false,
             has_object_only: false,
@@ -513,14 +513,14 @@ fn scan_member_impl<'link>(
         return Ok(MemberScan {
             has_deplibs,
             has_object_only,
-            symbols: summary.0,
+            symbols: LazyRows::Ready(summary.0),
             metadata: summary.1,
             is_lto: true,
             summary_known: true,
         });
     }
 
-    let mut syms: &'link [LazySym<'link>] = &[];
+    let mut syms = LazyRows::EMPTY;
     let mut meta: &'link [GsymMeta] = &[];
     if let Some((symtab_index, sh)) = symtab_section {
         // Construction couples the entry-size, divisibility, first-global,
@@ -545,16 +545,12 @@ fn scan_member_impl<'link>(
             .and_then(|table| table.file_range(data.len()))
             .map_or(&[][..], |range| &data[range]);
         let nglobals = symtab.global_count();
-        let (sym_slots, globals) = storage.with_arena(|arena| {
+        let (globals, source) = storage.with_arena(|arena| {
             // SAFETY: the count comes from a validated suffix of the ELF Sym
-            // table; LazySym and GsymMeta are each the same width as Sym.
-            unsafe {
-                (
-                    arena.slice_uninit_trusted_len::<LazySym<'link>>(nglobals),
-                    arena.slice_zeroed_trusted_len::<GsymMeta>(nglobals),
-                )
-            }
+            // table; GsymMeta is the same width as Sym.
+            (unsafe { arena.slice_zeroed_trusted_len::<GsymMeta>(nglobals) }, arena.slice_uninit::<LazyRowSource>(1))
         });
+        let records = symtab.global_bytes();
         // Whether a global's name holds `@` (a symbol version), checked while
         // each name is in cache; local names never need versions.
         let mut holds_at = false;
@@ -611,32 +607,29 @@ fn scan_member_impl<'link>(
             {
                 globals[gi].flags |= GsymMeta::GROUPED_DEFINITION;
             }
-            let summary = if undefined {
-                if binding == STB_WEAK { LazySym::WeakUndef(nm) } else { LazySym::StrongUndef(nm) }
+            let kind = if undefined {
+                if binding == STB_WEAK { LazyKind::WeakUndef } else { LazyKind::StrongUndef }
             } else if st_shndx == SHN_COMMON || st_shndx == 0xff02 && view.machine() == bald_elf_types::EM_X86_64 {
                 plain = false;
-                LazySym::Common(nm)
+                LazyKind::Common
             } else if binding == STB_WEAK {
-                LazySym::Def(nm)
+                LazyKind::Def
             } else {
-                LazySym::StrongDef(nm)
+                LazyKind::StrongDef
             };
-            globals[gi] = globals[gi].with_kind(summary.kind());
-            sym_slots[gi].write(summary);
+            globals[gi] = globals[gi].with_kind(kind);
         }
-        // SAFETY: the validated typed table yields exactly `nglobals` records,
-        // and the loop initialized the correspondingly indexed slot each time.
-        syms = unsafe { assume_init_prefix(sym_slots, sym_slots.len()) };
         if holds_at {
             plain = false;
+            // Versioned names: whether each definition spells a default version.
+            for (record, row) in records.as_chunks::<24>().0.iter().zip(globals.iter_mut()) {
+                if matches!(row.lazy_kind(), Some(LazyKind::Def | LazyKind::StrongDef)) {
+                    let start = u32::from_le_bytes(record[..4].try_into().expect("four bytes")) as usize;
+                    row.flags |= default_version_flag(true, &strtab[start..start + row.len as usize]);
+                }
+            }
             if let Some(first) = globals.first_mut() {
                 first.flags |= GsymMeta::MEMBER_NAMES_HOLD_AT;
-            }
-            for (row, symbol) in globals.iter_mut().zip(syms.iter()) {
-                let (LazySym::Def(name) | LazySym::StrongDef(name)) = *symbol else {
-                    continue;
-                };
-                row.flags |= default_version_flag(true, name);
             }
         }
         if plain
@@ -647,6 +640,7 @@ fn scan_member_impl<'link>(
             first.flags |= GsymMeta::PLAIN_NATIVE_MEMBER;
         }
         meta = globals;
+        syms = LazyRows::Deferred(source[0].write(LazyRowSource::new(storage, records, strtab, meta)));
     }
     Ok(MemberScan {
         has_deplibs,

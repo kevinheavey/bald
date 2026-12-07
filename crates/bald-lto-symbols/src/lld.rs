@@ -76,7 +76,7 @@ pub fn preserve<'link>(
                     RawInput::Member(unsafe {
                         arena.boxed_borrowed(MemberUnit {
                             grouped: member.grouped.load(Ordering::Relaxed).into(),
-                            syms: symbols,
+                            syms: symbols.into(),
                             meta: metadata,
                             read_until: member.read_until.load(Ordering::Relaxed).into(),
                             ..**member

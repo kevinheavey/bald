@@ -1,6 +1,6 @@
 use bald_input_name::{NameHashContext, name_bytes_hash, name_confirm};
 use bald_input_script::opening::Position;
-use bald_input_types::{GsymMeta, LazySym};
+use bald_input_types::{GsymMeta, LazyRows, LazySym};
 use bald_resolve_extract_queue::QueueEntry;
 use bald_resolve_extract_types::expressions::{Provide, Read};
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView};
@@ -14,7 +14,13 @@ struct Input<'a> {
 }
 impl<'a> ExtractionInput<'a> for Input<'a> {
     fn extraction_view(&self) -> ExtractionView<'_, 'a> {
-        ExtractionView::Summary { name: "input.o", data: &[], syms: self.symbols, meta: self.metadata, lazy: self.lazy }
+        ExtractionView::Summary {
+            name: "input.o",
+            data: &[],
+            syms: LazyRows::Ready(self.symbols),
+            meta: self.metadata,
+            lazy: self.lazy,
+        }
     }
 }
 

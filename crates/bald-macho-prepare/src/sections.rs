@@ -142,12 +142,12 @@ fn merge_impl<const ROUTED: bool>(
             .map(|kept| kept.size)
             .collect();
         let arm64 = objects.first().is_some_and(|object| object.cputype == bald_macho_types::CPU_TYPE_ARM64);
-        bald_input_types::IncrementalSlack {
+        bald_incremental_slots::IncrementalSlack {
             frames: bald_macho_core::eh_frame_slack(frames),
-            code: bald_input_types::incremental_code_level(&code, arm64),
+            code: bald_incremental_slots::incremental_code_level(&code, arm64),
         }
     } else {
-        bald_input_types::IncrementalSlack::default()
+        bald_incremental_slots::IncrementalSlack::default()
     };
     let mut output = Vec::new();
     let mut output_of_key: Vec<Option<usize>> = vec![None; keys.len()];

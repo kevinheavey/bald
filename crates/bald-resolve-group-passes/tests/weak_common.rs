@@ -1,5 +1,5 @@
 use bald_input_name::NameHashContext;
-use bald_input_types::LazySym;
+use bald_input_types::{LazyRows, LazySym};
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView};
 use bald_resolve_group_passes::tracking::GroupTracking;
 use bald_resolve_lazy_table::build_lazy_table;
@@ -7,7 +7,7 @@ use bald_resolve_lazy_table::build_lazy_table;
 struct Input(&'static str, &'static [LazySym<'static>], bool);
 impl<'link> ExtractionInput<'link> for Input {
     fn extraction_view(&self) -> ExtractionView<'_, 'link> {
-        ExtractionView::Summary { name: self.0, data: &[], syms: self.1, meta: &[], lazy: self.2 }
+        ExtractionView::Summary { name: self.0, data: &[], syms: LazyRows::Ready(self.1), meta: &[], lazy: self.2 }
     }
     fn rank(&self) -> u32 {
         if self.2 { 4 } else { 2 }

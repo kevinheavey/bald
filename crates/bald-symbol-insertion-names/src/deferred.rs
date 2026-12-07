@@ -1,14 +1,14 @@
 //! Borrow input views; expand archive catalogs only once ranks are planned.
 use crate::{Insertion, Insertions, NAMES_PER_PART, Name, Part, kind, push_names};
 use bald_input_storage::LinkStorage;
-use bald_input_types::{GsymMeta, LazySym, RawInput};
+use bald_input_types::{GsymMeta, LazyRows, LazySym, RawInput};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 pub(super) enum Source<'a> {
     Archive(u32, &'a str),
     Dso(u32, String),
     Opaque(u32, &'a str, bool),
-    Symbols(u32, &'a [LazySym<'a>], &'a [GsymMeta], bool),
+    Symbols(u32, LazyRows<'a>, &'a [GsymMeta], bool),
 }
 
 pub fn capture<'a>(storage: &'a LinkStorage, raw: &[RawInput<'a>]) -> Insertions<'a> {
@@ -35,7 +35,12 @@ pub fn capture<'a>(storage: &'a LinkStorage, raw: &[RawInput<'a>]) -> Insertions
             }
             RawInput::Lto(unit) => {
                 if let Some(symbols) = unit.syms {
-                    out.deferred.push(Source::Symbols(position, symbols, unit.meta, unit.archive_name_len != 0));
+                    out.deferred.push(Source::Symbols(
+                        position,
+                        LazyRows::Ready(symbols),
+                        unit.meta,
+                        unit.archive_name_len != 0,
+                    ));
                 } else {
                     out.deferred.push(Source::Opaque(position, unit.name, unit.archive_name_len != 0));
                 }
@@ -52,7 +57,7 @@ impl<'a> Insertions<'a> {
             if let Source::Opaque(position, name, lazy) = source
                 && let Some((_, syms, meta)) = symbols.iter().find(|(unit, _, _)| unit == name)
             {
-                *source = Source::Symbols(*position, syms, meta, *lazy);
+                *source = Source::Symbols(*position, LazyRows::Ready(syms), meta, *lazy);
             }
         }
     }

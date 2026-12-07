@@ -307,7 +307,7 @@ bald-elf-stack-policy = { path = "crates/bald-elf-stack-policy", version = "1.0.
 bald-elf-target-defaults = { path = "crates/bald-elf-target-defaults", version = "1.0.0" }
 bald-elf-types = { path = "crates/bald-elf-types", version = "1.0.0" }
 bald-elf-x86-64 = { path = "crates/bald-elf-x86-64", version = "1.0.0" }
-bald-elf64-view = { path = "crates/bald-elf64-view", version = "1.0.0" }
+bald-elf64-view = { path = "crates/bald-elf64-view", version = "1.1.0" }
 bald-default-cache = { path = "crates/bald-default-cache", version = "1.0.0" }
 bald-env = { path = "crates/bald-env", version = "2.4.0" }
 bald-error = { path = "crates/bald-error", version = "1.0.0" }
@@ -408,14 +408,14 @@ bald-input-probe-digests = { path = "crates/bald-input-probe-digests", version =
 bald-input-shared-digests = { path = "crates/bald-input-shared-digests", version = "1.0.0" }
 bald-input-rank = { path = "crates/bald-input-rank", version = "1.0.0" }
 bald-input-relocations = { path = "crates/bald-input-relocations", version = "3.0.0" }
-bald-input-scan = { path = "crates/bald-input-scan", version = "1.0.0" }
+bald-input-scan = { path = "crates/bald-input-scan", version = "2.0.0" }
 bald-input-script = { path = "crates/bald-input-script", version = "1.0.0" }
 bald-input-script-depth = { path = "crates/bald-input-script-depth", version = "1.0.0" }
 bald-input-section-classify = { path = "crates/bald-input-section-classify", version = "1.0.0" }
 bald-input-shared = { path = "crates/bald-input-shared", version = "1.0.0" }
 bald-input-snapshots = { path = "crates/bald-input-snapshots", version = "1.0.0" }
 bald-input-storage = { path = "crates/bald-input-storage", version = "3.0.0" }
-bald-input-types = { path = "crates/bald-input-types", version = "1.0.0" }
+bald-input-types = { path = "crates/bald-input-types", version = "2.0.0" }
 bald-input-window-proof = { path = "crates/bald-input-window-proof", version = "1.0.0" }
 bald-itanium-context = { path = "crates/bald-itanium-context", version = "1.0.0" }
 bald-itanium-demangle = { path = "crates/bald-itanium-demangle", version = "1.0.0" }
@@ -1066,8 +1066,8 @@ bald-resolve-extract-queue = { path = "crates/bald-resolve-extract-queue", versi
 bald-resolve-extract-seed-inputs = { path = "crates/bald-resolve-extract-seed-inputs", version = "1.0.0" }
 bald-resolve-extract-seeds = { path = "crates/bald-resolve-extract-seeds", version = "1.0.0" }
 bald-resolve-extract-shadows = { path = "crates/bald-resolve-extract-shadows", version = "1.0.0" }
-bald-resolve-extract-types = { path = "crates/bald-resolve-extract-types", version = "1.0.0" }
-bald-resolve-extract-unordered = { path = "crates/bald-resolve-extract-unordered", version = "1.0.0" }
+bald-resolve-extract-types = { path = "crates/bald-resolve-extract-types", version = "2.0.0" }
+bald-resolve-extract-unordered = { path = "crates/bald-resolve-extract-unordered", version = "2.0.0" }
 bald-resolve-extract-waiting = { path = "crates/bald-resolve-extract-waiting", version = "1.0.0" }
 bald-resolve-extract-worklist = { path = "crates/bald-resolve-extract-worklist", version = "1.0.0" }
 bald-resolve-extract-wrap = { path = "crates/bald-resolve-extract-wrap", version = "1.0.0" }
@@ -1078,7 +1078,7 @@ bald-resolve-group-queries = { path = "crates/bald-resolve-group-queries", versi
 bald-resolve-lazy-buffers = { path = "crates/bald-resolve-lazy-buffers", version = "1.1.0" }
 bald-resolve-lazy-providers = { path = "crates/bald-resolve-lazy-providers", version = "1.0.0" }
 bald-resolve-lazy-table = { path = "crates/bald-resolve-lazy-table", version = "1.0.0" }
-bald-resolve-load-order = { path = "crates/bald-resolve-load-order", version = "1.0.0" }
+bald-resolve-load-order = { path = "crates/bald-resolve-load-order", version = "2.0.0" }
 bald-resolve-map-walk = { path = "crates/bald-resolve-map-walk", version = "1.0.0" }
 bald-resolve-queries = { path = "crates/bald-resolve-queries", version = "1.0.0" }
 bald-resolve-run = { path = "crates/bald-resolve-run", version = "1.0.0" }
@@ -1193,6 +1193,8 @@ bald-version-script-lex = { path = "crates/bald-version-script-lex", version = "
 bald-cache-domain = { path = "crates/bald-cache-domain", version = "1.0.0" }
 bald-resolve-occ = { path = "crates/bald-resolve-occ", version = "1.0.0" }
 bald-resolve-names = { path = "crates/bald-resolve-names", version = "1.0.0" }
+bald-incremental-slots = { path = "crates/bald-incremental-slots", version = "1.0.0" }
+bald-riscv-eflags = { path = "crates/bald-riscv-eflags", version = "1.0.0" }
 bald-resolve-name-keys = { path = "crates/bald-resolve-name-keys", version = "1.0.0" }
 bald-resolve-extract-onepass = { path = "crates/bald-resolve-extract-onepass", version = "1.0.0" }
 bald-elf-gc-report = { path = "crates/bald-elf-gc-report", version = "1.0.0" }

@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-incremental-slots.workspace = true
 bald-input-cache-format.workspace = true
 bald-input-patch-bytes.workspace = true
 bald-input-patch-relocs.workspace = true

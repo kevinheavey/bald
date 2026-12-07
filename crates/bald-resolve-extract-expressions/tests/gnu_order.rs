@@ -1,4 +1,4 @@
-use bald_input_types::LazySym;
+use bald_input_types::{LazyRows, LazySym};
 use bald_resolve_extract_expressions::expand;
 use bald_resolve_extract_types::expressions::{Plan, Provide, Read};
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView};
@@ -9,7 +9,13 @@ struct Input {
 }
 impl<'link> ExtractionInput<'link> for &'link Input {
     fn extraction_view(&self) -> ExtractionView<'_, 'link> {
-        ExtractionView::Summary { name: "input", data: &[], syms: &self.symbols, meta: &[], lazy: self.lazy }
+        ExtractionView::Summary {
+            name: "input",
+            data: &[],
+            syms: LazyRows::Ready(&self.symbols),
+            meta: &[],
+            lazy: self.lazy,
+        }
     }
 }
 

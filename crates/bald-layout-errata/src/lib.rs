@@ -884,5 +884,5 @@ fn pool_capacity(files: &[FileRef], layout: ErrataLayout<'_, '_>, file: usize, s
             header.sh_flags,
             &layout.outsecs[output].name,
         ))
-    .then(|| bald_input_types::incremental_slot_of(object.section_geometry(section).0))
+    .then(|| bald_incremental_slots::incremental_slot_of(object.section_geometry(section).0))
 }

@@ -1,5 +1,5 @@
 use bald_input_name::{NameHashContext, name_confirm};
-use bald_input_types::{GsymMeta, LazySym, LoadedFile, MemberUnit};
+use bald_input_types::{GsymMeta, LazyRows, LazySym, LoadedFile, MemberUnit};
 use bald_resolve_lazy_table::build_lazy_table_query_for_driver;
 use bald_resolve_queries::NameQueries;
 use bald_resolve_types::name_hash;
@@ -26,7 +26,7 @@ fn qualified_archive_names_do_not_alias_default_names_in_lld() {
             rank: 2,
             read_until: Default::default(),
             data: &[],
-            syms: &syms,
+            syms: LazyRows::Ready(&syms),
             meta: &meta,
         };
         let files = [LoadedFile::Lazy(&member)];

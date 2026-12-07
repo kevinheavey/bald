@@ -141,9 +141,15 @@ pub(super) fn members(
                     &mut growth,
                     shared_defines,
                 ),
-                RawInput::Member(unit) => {
-                    record(unit.syms, unit.meta, unit.rank, &mut commons, &mut defined, &mut growth, shared_defines)
-                }
+                RawInput::Member(unit) => record(
+                    unit.syms.rows(),
+                    unit.meta,
+                    unit.rank,
+                    &mut commons,
+                    &mut defined,
+                    &mut growth,
+                    shared_defines,
+                ),
                 RawInput::Dso(dso) if !dso.as_needed || kept_dsos.contains(&read) => {
                     // Query only the active COMMON names, never all shared symbols.
                     commons.retain(|name, &mut (_, local)| {
@@ -230,7 +236,7 @@ impl<'a> Growth<'a> {
                     continue;
                 }
                 RawInput::Lto(unit) => unit.syms.unwrap_or(&[]),
-                RawInput::Member(unit) => unit.syms,
+                RawInput::Member(unit) => unit.syms.rows(),
                 RawInput::Dso(dso) => {
                     if !dso.as_needed || kept.contains(&index) {
                         for reference in &dso.refs {

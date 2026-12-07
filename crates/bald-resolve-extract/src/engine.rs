@@ -834,7 +834,7 @@ where
         }
     };
     let members = |index: usize| match files[index].extraction_view() {
-        ExtractionView::Summary { syms, meta, lazy: true, .. } => Some((syms, meta, resolved.member(index))),
+        ExtractionView::Summary { syms, meta, lazy: true, .. } => Some((syms.rows(), meta, resolved.member(index))),
         ExtractionView::Object(_) | ExtractionView::Summary { .. } | ExtractionView::Dso(_) => None,
     };
     let mut on_extract = |member: usize, cause: Option<bald_resolve_extract_queue::Cause<'link>>| {

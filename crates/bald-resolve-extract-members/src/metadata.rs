@@ -51,7 +51,7 @@ pub fn later_conditional_reference<'link, T: ExtractionInput<'link>>(
             });
         let members = selected.1.iter().copied().filter(|&file| file > boundary).flat_map(|file| {
             let (syms, meta) = match files[file].extraction_view() {
-                ExtractionView::Summary { syms, meta, lazy: true, .. } => (syms, meta),
+                ExtractionView::Summary { syms, meta, lazy: true, .. } => (syms.rows(), meta),
                 ExtractionView::Object(_) | ExtractionView::Summary { .. } | ExtractionView::Dso(_) => {
                     (&[][..], &[][..])
                 }

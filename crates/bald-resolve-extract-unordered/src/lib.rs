@@ -15,7 +15,7 @@
 //!   that depends on it is taken up.
 
 use anyhow::Result;
-use bald_input_types::{FileId, GsymMeta, LazyKind, LazySym};
+use bald_input_types::{FileId, GsymMeta, LazyKind, LazyRows, LazySym};
 use bald_resolve_extract_chosen::{Chosen, MemberSymbols};
 use bald_resolve_extract_queue::{Cause, QueueEntry, ReadDefinition};
 use bald_resolve_extract_types::WhyReferrer;
@@ -350,12 +350,12 @@ const EXPOSED_DEPTH: usize = 32;
 /// workers parsing while the drain walks, and planning costs more than it
 /// saves (Chrome: 1.4M references, 512k roots, 3% slower).
 fn exposed_drain<'link>(
-    summaries: &(dyn Fn(usize) -> Option<&'link [LazySym<'link>]> + Sync),
+    summaries: &(dyn Fn(usize) -> Option<LazyRows<'link>> + Sync),
     end: usize,
     roots: usize,
 ) -> bool {
     // Every reference is a symbol: most links stop at this bound.
-    let symbols: usize = (0..end).filter_map(summaries).map(<[LazySym<'link>]>::len).sum();
+    let symbols: usize = (0..end).filter_map(summaries).map(|symbols| symbols.len()).sum();
     if symbols < EXPOSED_REFERENCES || symbols < roots.saturating_mul(EXPOSED_DEPTH) {
         return false;
     }
@@ -375,7 +375,7 @@ fn exposed_drain<'link>(
 pub fn drain<'a, 'link, 'table, M, R, E>(
     lazy: &'table LazyTable,
     chosen: &mut Chosen<'link>,
-    (members, summaries): (&M, &(dyn Fn(usize) -> Option<&'link [LazySym<'link>]> + Sync)),
+    (members, summaries): (&M, &(dyn Fn(usize) -> Option<LazyRows<'link>> + Sync)),
     rename: &R,
     want_why: bool,
     (queue, causes): (&[QueueEntry<'table>], &[Cause<'link>]),
@@ -499,7 +499,8 @@ where
             let Some((symbols, metadata, resolved)) = members(member) else { return Box::default() };
             (resolved.iter().enumerate().take(symbols.len()))
                 .filter_map(|(index, entry)| {
-                    let (Some(LazyKind::StrongUndef), Some(entry)) = (LazyKind::of(symbols, metadata, index), *entry)
+                    let (Some(LazyKind::StrongUndef), Some(entry)) =
+                        (LazyKind::of(LazyRows::Ready(symbols), metadata, index), *entry)
                     else {
                         return None;
                     };
@@ -644,7 +645,7 @@ where
             {
                 if let Some((symbols, metadata, resolved)) = members(member) {
                     for (index, entry) in resolved.iter().enumerate().take(symbols.len()) {
-                        let Some(kind) = LazyKind::of(symbols, metadata, index) else { continue };
+                        let Some(kind) = LazyKind::of(LazyRows::Ready(symbols), metadata, index) else { continue };
                         let state = match kind {
                             LazyKind::Common => Definition::Common,
                             LazyKind::Def => Definition::Weak,

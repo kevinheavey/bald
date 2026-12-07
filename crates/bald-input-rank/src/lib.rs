@@ -152,7 +152,7 @@ mod tests {
             rank: u32::MAX - 1,
             read_until: 0.into(),
             data: &[],
-            syms: &[],
+            syms: bald_input_types::LazyRows::EMPTY,
             meta: &[],
         };
         let ordinary = bald_input_types::MemberUnit {
@@ -163,7 +163,7 @@ mod tests {
             rank: (1 << 31) + 2048,
             read_until: 0.into(),
             data: &[],
-            syms: &[],
+            syms: bald_input_types::LazyRows::EMPTY,
             meta: &[],
         };
         let units = [bald_input_types::RawInput::Member(&synthetic), bald_input_types::RawInput::Member(&ordinary)];

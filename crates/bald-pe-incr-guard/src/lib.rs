@@ -47,7 +47,7 @@ fn allocate(state: &mut State, count: usize) -> Result<Table, Decline> {
             ),
         ));
     }
-    let capacity = bald_input_types::incremental_slot_of(len).min(available) & !3;
+    let capacity = bald_incremental_slots::incremental_slot_of(len).min(available) & !3;
     out.cursor = at + capacity;
     Ok(Table {
         rva: u32::try_from(out.rva.checked_add(at).ok_or("guard table RVA overflows")?)

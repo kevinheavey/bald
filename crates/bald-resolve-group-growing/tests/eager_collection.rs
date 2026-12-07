@@ -1,7 +1,7 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_dynamic::SharedObject;
 use bald_input_name::{NameHashContext, name_bytes_hash, name_confirm};
-use bald_input_types::{GsymMeta, LazySym};
+use bald_input_types::{GsymMeta, LazyRows, LazySym};
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView};
 use bald_resolve_group_growing::{Event, eager};
 use bald_resolve_scan_order::ScanOrder;
@@ -23,9 +23,13 @@ impl<'a> ExtractionInput<'a> for Input<'a> {
     }
     fn extraction_view(&self) -> ExtractionView<'_, 'a> {
         match self.source {
-            Source::Summary(syms, meta, lazy) => {
-                ExtractionView::Summary { name: "archive.a(member.o)", data: &[], syms, meta, lazy }
-            }
+            Source::Summary(syms, meta, lazy) => ExtractionView::Summary {
+                name: "archive.a(member.o)",
+                data: &[],
+                syms: LazyRows::Ready(syms),
+                meta,
+                lazy,
+            },
             Source::Dso(dso) => ExtractionView::Dso(dso),
         }
     }

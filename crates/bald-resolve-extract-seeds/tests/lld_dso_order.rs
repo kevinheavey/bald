@@ -4,7 +4,7 @@ mod support;
 use bald_dynamic::{DsoRef, DsoRefKind, SharedObject};
 use bald_input_name::name_confirm;
 use bald_input_storage::LinkStorage;
-use bald_input_types::{GsymMeta, LazySym};
+use bald_input_types::{GsymMeta, LazyRows, LazySym};
 use bald_resolve_extract_seeds::collect_eager_seeds;
 use bald_resolve_extract_shadows::common_names::Names;
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView};
@@ -29,7 +29,13 @@ impl<'a> ExtractionInput<'a> for Input<'a> {
     fn extraction_view(&self) -> ExtractionView<'_, 'a> {
         match self {
             Self::Summary { symbols, metadata, lazy, .. } | Self::Rescanned { symbols, metadata, lazy, .. } => {
-                ExtractionView::Summary { name: "input", data: &[], syms: symbols, meta: metadata, lazy: *lazy }
+                ExtractionView::Summary {
+                    name: "input",
+                    data: &[],
+                    syms: LazyRows::Ready(symbols),
+                    meta: metadata,
+                    lazy: *lazy,
+                }
             }
             Self::Library(dso) => ExtractionView::Dso(dso),
         }

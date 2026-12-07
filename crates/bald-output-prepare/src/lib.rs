@@ -203,7 +203,7 @@ pub fn open_and_plan(request: OpenPlanRequest<'_, '_>) -> Result<OpenPlan> {
                 ));
                 previous_end = job.output.end();
                 slot_end = slotted
-                    .then(|| start + bald_input_types::incremental_slot_of(job.output.len() as u64) as usize)
+                    .then(|| start + bald_incremental_slots::incremental_slot_of(job.output.len() as u64) as usize)
                     .filter(|&end| end > previous_end);
             }
             if let Some(last) = job_gaps.last_mut() {

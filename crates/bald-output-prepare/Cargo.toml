@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-incremental-slots.workspace = true
 bald-address-domains.workspace = true
 bald-execution.workspace = true
 bald-output-populate.workspace = true

@@ -186,7 +186,7 @@ mod tests {
             rank: 0,
             read_until: Default::default(),
             data: first_bytes.as_slice(),
-            syms: &[],
+            syms: bald_input_types::LazyRows::EMPTY,
             meta: &[],
         };
         let repeated_name = String::from("a(member)");
@@ -198,7 +198,7 @@ mod tests {
             rank: 0,
             read_until: 7.into(),
             data: first_bytes.as_slice(),
-            syms: &[],
+            syms: bald_input_types::LazyRows::EMPTY,
             meta: &[],
         };
         let alias = MemberUnit {
@@ -209,7 +209,7 @@ mod tests {
             rank: 0,
             read_until: Default::default(),
             data: first_bytes.as_slice(),
-            syms: &[],
+            syms: bald_input_types::LazyRows::EMPTY,
             meta: &[],
         };
         let different = MemberUnit {
@@ -220,7 +220,7 @@ mod tests {
             rank: 0,
             read_until: Default::default(),
             data: other_bytes.as_slice(),
-            syms: &[],
+            syms: bald_input_types::LazyRows::EMPTY,
             meta: &[],
         };
         let lto = LtoUnit {
@@ -270,7 +270,7 @@ mod tests {
             rank: 0,
             read_until: Default::default(),
             data: &data,
-            syms: &[],
+            syms: bald_input_types::LazyRows::EMPTY,
             meta: &[],
         };
         for bytes in [0, (256 << 20) - 1] {

@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-incremental-slots.workspace = true
 bald-input-types.workspace = true
 rustc-hash.workspace = true
 bald-macho-core.workspace = true

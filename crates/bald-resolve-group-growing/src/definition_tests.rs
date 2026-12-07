@@ -1,6 +1,6 @@
 use super::{DEFINED, EagerName, Event, GrowingPasses};
 use bald_input_name::{NameHashContext, name_bytes_hash, name_confirm};
-use bald_input_types::{GsymMeta, LazySym};
+use bald_input_types::{GsymMeta, LazyRows, LazySym};
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView};
 use bald_resolve_lazy_table::{build_lazy_table_query, raise_definition_state};
 use bald_resolve_queries::NameQueries;
@@ -15,7 +15,7 @@ impl<'a> ExtractionInput<'a> for Input<'a> {
         ExtractionView::Summary {
             name: "archive(member)",
             data: &[],
-            syms: self.symbols,
+            syms: LazyRows::Ready(self.symbols),
             meta: self.metadata,
             lazy: true,
         }

@@ -1,5 +1,5 @@
 use bald_input_name::{NameHashContext, name_bytes_hash, name_confirm};
-use bald_input_types::{GsymMeta, LazySym, LoadedFile, MemberUnit};
+use bald_input_types::{GsymMeta, LazyRows, LazySym, LoadedFile, MemberUnit};
 use bald_resolve_lazy_table::Definition;
 use bald_resolve_lazy_table::build_lazy_table;
 use bald_resolve_map_walk::MapWalk;
@@ -53,7 +53,7 @@ fn common_history_keeps_all_provider_members_and_skips_unrelated_archives() {
                     rank: [1, 1, 2, 3, 4][index],
                     read_until: Default::default(),
                     data: &[],
-                    syms: &symbols[index],
+                    syms: LazyRows::Ready(&symbols[index]),
                     meta: &metadata[index],
                 })
                 .collect();
@@ -73,10 +73,10 @@ fn common_history_keeps_all_provider_members_and_skips_unrelated_archives() {
             let calls: Vec<_> = (0..files.len()).map(|_| Cell::new(0)).collect();
             let tracked_members = |index: usize| {
                 calls[index].set(calls[index].get() + 1);
-                Some((members[index].syms, members[index].meta, resolved[index].as_slice()))
+                Some((members[index].syms.rows(), members[index].meta, resolved[index].as_slice()))
             };
             let original_members =
-                |index: usize| Some((members[index].syms, members[index].meta, resolved[index].as_slice()));
+                |index: usize| Some((members[index].syms.rows(), members[index].meta, resolved[index].as_slice()));
             let mut tracked = MapWalk::default();
             tracked.track_commons(keys, &files, &lazy, &|_| None);
             let mut original = MapWalk::default();

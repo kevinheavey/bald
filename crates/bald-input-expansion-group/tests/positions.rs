@@ -1,6 +1,6 @@
 use bald_input_expansion_group::deduplicate;
 use bald_input_script::ImplicitScript;
-use bald_input_types::{MemberUnit, RawInput};
+use bald_input_types::{LazyRows, MemberUnit, RawInput};
 use bald_script_expr::AssignId;
 
 fn member<'a>(name: &'a str, data: &'a [u8]) -> MemberUnit<'a> {
@@ -12,7 +12,7 @@ fn member<'a>(name: &'a str, data: &'a [u8]) -> MemberUnit<'a> {
         rank: 2,
         read_until: 2.into(),
         data,
-        syms: &[],
+        syms: LazyRows::EMPTY,
         meta: &[],
     }
 }

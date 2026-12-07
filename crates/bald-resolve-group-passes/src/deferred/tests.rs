@@ -8,7 +8,7 @@ use bald_resolve_scan_order::ScanOrder;
 struct Input<'link>(u32, &'link [LazySym<'link>], &'link [GsymMeta]);
 impl<'link> ExtractionInput<'link> for Input<'link> {
     fn extraction_view(&self) -> ExtractionView<'_, 'link> {
-        ExtractionView::Summary { name: "one(member)", data: &[], syms: self.1, meta: self.2, lazy: true }
+        ExtractionView::Summary { name: "one(member)", data: &[], syms: self.1.into(), meta: self.2, lazy: true }
     }
     fn archive_name_len(&self) -> u32 {
         3

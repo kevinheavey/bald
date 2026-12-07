@@ -1,5 +1,5 @@
 use bald_input_name::NameHashContext;
-use bald_input_types::{FileId, GsymMeta, LazySym, LoadedFile, MemberUnit};
+use bald_input_types::{FileId, GsymMeta, LazyRows, LazySym, LoadedFile, MemberUnit};
 use bald_resolve_extract_chosen::reasons::Index;
 use bald_resolve_extract_queue::QueueEntry;
 use bald_resolve_extract_types::WhyReferrer;
@@ -28,7 +28,7 @@ fn reports_use_definition_order_and_index_new_references_between_pops() {
             rank: 0,
             read_until: Default::default(),
             data: &[],
-            syms: &symbols,
+            syms: LazyRows::Ready(&symbols),
             meta: &metadata,
         },
         MemberUnit {
@@ -39,7 +39,7 @@ fn reports_use_definition_order_and_index_new_references_between_pops() {
             rank: 0,
             read_until: Default::default(),
             data: &[],
-            syms: &[],
+            syms: LazyRows::EMPTY,
             meta: &[],
         },
     ];

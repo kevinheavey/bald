@@ -1,6 +1,6 @@
 use anyhow::{Context, Result, bail};
 use bald_elf_abi::{Shdr, Sym};
-use bald_elf_types::{Arch, SHN_LORESERVE, SHN_UNDEF, SHN_XINDEX, SHT_NOBITS, SHT_NULL};
+use bald_elf_types::{SHN_LORESERVE, SHN_UNDEF, SHN_XINDEX, SHT_NOBITS, SHT_NULL};
 use bald_error::implementation::{anyhow_context_message as context_error, integer_context as integer};
 use bald_input_name::{NameHashKeys, c_str, c_str_hash2};
 use bald_input_relocations::lazy::{LazyRelocations, ScratchRelocations};
@@ -205,116 +205,6 @@ impl SectionFold {
 
 const _: [(); std::mem::size_of::<((u32, u32), (u32, u32))>()] = [(); std::mem::size_of::<SectionFold>()];
 
-// RISC-V ELF header flags. RVC and TSO describe capabilities and merge by
-// union; the remaining public ABI fields must agree across every input.
-const EF_RISCV_RVC: u32 = 0x0001;
-const EF_RISCV_FLOAT_ABI: u32 = 0x0006;
-const EF_RISCV_RVE: u32 = 0x0008;
-const EF_RISCV_TSO: u32 = 0x0010;
-const EF_RISCV_RV64ILP32: u32 = 0x0020;
-
-/// Merge RISC-V processor flags according to the ELF psABI. Unknown bits
-/// are treated as ABI selectors: accepting a disagreement would be unsafe.
-pub fn merge_riscv_eflags(arch: Arch, flags: impl IntoIterator<Item = u32>) -> Result<u32> {
-    // Bits no ABI defines are the first input's, as in GNU ld and lld.
-    let union_mask = EF_RISCV_RVC | EF_RISCV_TSO;
-    let mut flags = flags.into_iter().peekable();
-    // RV64ILP32 names 64-bit code with 32-bit pointers; on an ELFCLASS32
-    // object it describes a machine the file is not for.
-    if matches!(arch, Arch::Riscv32 | Arch::Riscv32Be)
-        && flags.peek().is_some_and(|first| first & EF_RISCV_RV64ILP32 != 0)
-    {
-        bail!("RV32 input claims the RV64ILP32 ABI");
-    }
-    let Some(first) = flags.next() else {
-        return Ok(0);
-    };
-    let mut merged = first;
-    for next in flags {
-        if (first ^ next) & EF_RISCV_FLOAT_ABI != 0 {
-            bail!("incompatible RISC-V floating-point ABIs in input files");
-        }
-        if (first ^ next) & EF_RISCV_RVE != 0 {
-            bail!("cannot link RISC-V base and embedded ABIs together");
-        }
-        if (first ^ next) & EF_RISCV_RV64ILP32 != 0 {
-            bail!("cannot link RISC-V LP64 and RV64ILP32 ABIs together");
-        }
-        merged |= next & union_mask;
-    }
-    Ok(merged)
-}
-
-/// The --incremental slot rule. Lives in this lowest-layer crate because the
-/// cache's size-drift patcher must recompute the exact same quantized
-/// slot: a patch is sound only while slot(new) == slot(old).
-pub fn incremental_slot_of(size: u64) -> u64 {
-    if size == 0 {
-        return 0;
-    }
-    // 1-1.5-2 ladder (64, 96, 128, 192, 256, 384, ...): the smallest rung
-    // that fits the section plus 50% + 48 bytes of headroom. The ladder —
-    // rather than plain rounding — keeps the growth tolerance PROPORTIONAL
-    // at every size (~22-33%): a fixed alignment quantum left a 20-byte
-    // function 3 bytes of drift room and a 10 KB function 40, both useless.
-    let need = size + size / 2 + 48;
-    let mut v = 64u64;
-    loop {
-        if v >= need {
-            return v;
-        }
-        let v2 = v + v / 2;
-        if v2 >= need {
-            return v2;
-        }
-        v *= 2;
-    }
-}
-
-/// The code, and the quarter more kept past it, an arm64 `--incremental`
-/// image may lay out and still reach its stubs with a branch (128 MiB).
-pub const INCREMENTAL_ARM64_CODE: u64 = 120 << 20;
-
-/// The room levels code slots take, roomiest first.
-const INCREMENTAL_CODE_LEVELS: u8 = 4;
-// bald-env refuses a forced level past the last.
-const _: () = assert!(bald_env::MAX_INCREMENTAL_CODE_LEVEL == INCREMENTAL_CODE_LEVELS - 1);
-
-/// How a Mach-O `--incremental` layout slots atoms: the thousandths its
-/// DWARF frames grow by, and its code's room level.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct IncrementalSlack {
-    pub frames: u64,
-    pub code: u8,
-}
-
-/// A code slot at room `level`: 0 is `incremental_slot_of`'s ladder, and
-/// each later level keeps less headroom (a quarter and 12 bytes, an eighth
-/// and 3, a sixteenth), on 16 bytes, for images the ladder would not fit.
-pub fn incremental_code_slot(size: u64, level: u8) -> u64 {
-    match level {
-        _ if size == 0 => 0,
-        0 => incremental_slot_of(size),
-        _ => (size + (size >> (level + 1)) + (48 >> (2 * level))).next_multiple_of(16),
-    }
-}
-
-/// The roomiest level at which code of `sizes`, with the quarter more a
-/// layout keeps past it, stays within a branch's reach on arm64 (other
-/// targets reach further than any image's size limit); else the tightest.
-/// `BALD_INTERNAL_TEST_INCREMENTAL_CODE_LEVEL` picks one, for tests of small images.
-pub fn incremental_code_level(sizes: &[u64], arm64: bool) -> u8 {
-    if let Some(level) = bald_env::incremental_code_level() {
-        return level;
-    }
-    let budget = if arm64 { INCREMENTAL_ARM64_CODE } else { u64::MAX };
-    let fits = |level| {
-        let slots: u64 = sizes.iter().map(|&size| incremental_code_slot(size, level)).sum();
-        slots.saturating_add(slots / 4) <= budget
-    };
-    (0..INCREMENTAL_CODE_LEVELS - 1).find(|&level| fits(level)).unwrap_or(INCREMENTAL_CODE_LEVELS - 1)
-}
-
 /// Per-global parse product: name length + deterministic routing sample +
 /// keyed identity hash. `#[repr(C)]` + Pod so the warm-relink cache can
 /// serialize the table as raw bytes and serve it back zero-copy from its mmap.
@@ -459,10 +349,10 @@ impl LazyKind {
     /// The kind of summary row `index`: from its metadata when the producer
     /// recorded it, else from the row itself.
     #[inline(always)]
-    pub fn of(syms: &[LazySym<'_>], meta: &[GsymMeta], index: usize) -> Option<Self> {
+    pub fn of(syms: LazyRows<'_>, meta: &[GsymMeta], index: usize) -> Option<Self> {
         match meta.get(index).and_then(GsymMeta::lazy_kind) {
             Some(kind) => Some(kind),
-            None => syms.get(index).map(|symbol| symbol.kind()),
+            None => syms.rows().get(index).map(|symbol| symbol.kind()),
         }
     }
     #[inline(always)]
@@ -509,6 +399,116 @@ impl<'link> LazySym<'link> {
             | Self::StrongDef(name)
             | Self::Common(name) => name,
         }
+    }
+}
+
+/// A member's global symbols, to build its [`LazySym`] rows only on demand:
+/// one-pass selection reads only the metadata.
+pub struct LazyRowSource<'link> {
+    /// The member's global ELF symbol records, 24 bytes each, `st_name` first.
+    pub records: &'link [u8],
+    pub strtab: &'link [u8],
+    /// One row per record, each with its kind and name length recorded.
+    pub meta: &'link [GsymMeta],
+    storage: &'link bald_input_storage::LinkStorage,
+    /// Built rows in the storage's arena, `'link` erased: a cell over it would
+    /// make summaries invariant, where the slices they replace were covariant.
+    rows: std::sync::OnceLock<&'static [LazySym<'static>]>,
+}
+
+impl<'link> LazyRowSource<'link> {
+    /// A source whose rows `storage`'s arena will hold. It owns nothing that
+    /// needs dropping: keep it in that arena too, unregistered.
+    pub fn new(
+        storage: &'link bald_input_storage::LinkStorage,
+        records: &'link [u8],
+        strtab: &'link [u8],
+        meta: &'link [GsymMeta],
+    ) -> Self {
+        debug_assert_eq!(records.len(), meta.len() * 24);
+        Self { records, strtab, meta, storage, rows: std::sync::OnceLock::new() }
+    }
+
+    fn rows(&self) -> &[LazySym<'link>] {
+        self.rows.get_or_init(|| {
+            let slots = self.storage.with_arena(|arena| arena.slice_uninit::<LazySym<'link>>(self.meta.len()));
+            let rows = (self.records.as_chunks::<24>().0.iter().zip(self.meta))
+                .map(|(record, meta)| {
+                    let start = u32::from_le_bytes(record[..4].try_into().expect("four bytes")) as usize;
+                    let name = &self.strtab[start..start + meta.len as usize];
+                    match meta.lazy_kind().expect("an archive scan records each row's kind") {
+                        LazyKind::StrongUndef => LazySym::StrongUndef(name),
+                        LazyKind::WeakUndef => LazySym::WeakUndef(name),
+                        LazyKind::Def => LazySym::Def(name),
+                        LazyKind::StrongDef => LazySym::StrongDef(name),
+                        LazyKind::Common => LazySym::Common(name),
+                    }
+                });
+            for (slot, row) in slots.iter_mut().zip(rows) {
+                slot.write(row);
+            }
+            // SAFETY: every slot was written above. The rows borrow `strtab`
+            // and live in the storage's arena, both outliving any `'link`
+            // this source is viewed at (covariance only shortens it); they
+            // are read back only at `'link`.
+            unsafe { std::mem::transmute::<&[std::mem::MaybeUninit<LazySym<'link>>], &'static [LazySym<'static>]>(slots) }
+        })
+    }
+}
+
+/// A summary's [`LazySym`] rows: built already, or built from their
+/// [`LazyRowSource`] on first use. Its length never builds them.
+#[derive(Clone, Copy)]
+pub enum LazyRows<'link> {
+    Ready(&'link [LazySym<'link>]),
+    Deferred(&'link LazyRowSource<'link>),
+}
+
+impl<'link> LazyRows<'link> {
+    pub const EMPTY: Self = Self::Ready(&[]);
+
+    #[inline]
+    pub fn len(&self) -> usize {
+        match self {
+            Self::Ready(rows) => rows.len(),
+            Self::Deferred(source) => source.meta.len(),
+        }
+    }
+
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// The rows, built now if deferred.
+    #[inline]
+    pub fn rows(self) -> &'link [LazySym<'link>] {
+        match self {
+            Self::Ready(rows) => rows,
+            Self::Deferred(source) => source.rows(),
+        }
+    }
+}
+
+impl<'link> std::ops::Deref for LazyRows<'link> {
+    type Target = [LazySym<'link>];
+    #[inline]
+    fn deref(&self) -> &[LazySym<'link>] {
+        self.rows()
+    }
+}
+
+impl<'link> IntoIterator for LazyRows<'link> {
+    type Item = &'link LazySym<'link>;
+    type IntoIter = std::slice::Iter<'link, LazySym<'link>>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.rows().iter()
+    }
+}
+
+impl<'link> From<&'link [LazySym<'link>]> for LazyRows<'link> {
+    fn from(rows: &'link [LazySym<'link>]) -> Self {
+        Self::Ready(rows)
     }
 }
 
@@ -972,7 +972,7 @@ pub struct MemberUnit<'link> {
     /// command line, which input dedup may drop, raises it.
     pub read_until: std::sync::atomic::AtomicU32,
     pub data: &'link [u8],
-    pub syms: &'link [LazySym<'link>],
+    pub syms: LazyRows<'link>,
     pub meta: &'link [GsymMeta],
 }
 

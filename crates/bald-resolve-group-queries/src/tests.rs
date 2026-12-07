@@ -11,7 +11,13 @@ struct Input<'link> {
 }
 impl<'link> ExtractionInput<'link> for Input<'link> {
     fn extraction_view(&self) -> ExtractionView<'_, 'link> {
-        ExtractionView::Summary { name: self.name, data: &[], syms: self.symbols, meta: self.metadata, lazy: true }
+        ExtractionView::Summary {
+            name: self.name,
+            data: &[],
+            syms: bald_input_types::LazyRows::Ready(self.symbols),
+            meta: self.metadata,
+            lazy: true,
+        }
     }
     fn archive_name_len(&self) -> u32 {
         self.name.find('(').unwrap() as u32

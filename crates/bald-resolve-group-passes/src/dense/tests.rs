@@ -8,7 +8,7 @@ use bald_resolve_scan_order::ScanOrder;
 struct Input(&'static str);
 impl ExtractionInput<'static> for Input {
     fn extraction_view(&self) -> ExtractionView<'_, 'static> {
-        ExtractionView::Summary { name: self.0, data: &[], syms: &[], meta: &[], lazy: true }
+        ExtractionView::Summary { name: self.0, data: &[], syms: [].as_slice().into(), meta: &[], lazy: true }
     }
     fn archive_name_len(&self) -> u32 {
         3
@@ -21,7 +21,7 @@ impl ExtractionInput<'static> for Input {
 struct Member<'link>(&'link [LazySym<'link>]);
 impl<'link> ExtractionInput<'link> for Member<'link> {
     fn extraction_view(&self) -> ExtractionView<'_, 'link> {
-        ExtractionView::Summary { name: "one(member)", data: &[], syms: self.0, meta: &[], lazy: true }
+        ExtractionView::Summary { name: "one(member)", data: &[], syms: self.0.into(), meta: &[], lazy: true }
     }
     fn archive_name_len(&self) -> u32 {
         3

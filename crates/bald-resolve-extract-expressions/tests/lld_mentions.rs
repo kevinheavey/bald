@@ -1,4 +1,4 @@
-use bald_input_types::LazySym;
+use bald_input_types::{LazyRows, LazySym};
 use bald_resolve_extract_expressions::{expand, needs_expansion};
 use bald_resolve_extract_types::expressions::{Plan, Provide, Read};
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView};
@@ -6,7 +6,13 @@ use bald_resolve_extract_types::{ExtractionInput, ExtractionView};
 struct Member(Vec<LazySym<'static>>);
 impl<'link> ExtractionInput<'link> for &'link Member {
     fn extraction_view(&self) -> ExtractionView<'_, 'link> {
-        ExtractionView::Summary { name: "lib.a(member.o)", data: &[], syms: &self.0, meta: &[], lazy: true }
+        ExtractionView::Summary {
+            name: "lib.a(member.o)",
+            data: &[],
+            syms: LazyRows::Ready(&self.0),
+            meta: &[],
+            lazy: true,
+        }
     }
 }
 
@@ -56,7 +62,7 @@ fn selected_reference_does_not_read_dead_archive_catalogs() {
                 Self::Root => ExtractionView::Summary {
                     name: "main.o",
                     data: &[],
-                    syms: &[LazySym::StrongUndef(b"hook")],
+                    syms: LazyRows::Ready(&[LazySym::StrongUndef(b"hook")]),
                     meta: &[],
                     lazy: false,
                 },

@@ -20,7 +20,7 @@
 //! engine decides as before.
 
 use bald_input_materialize::PreParsed;
-use bald_input_types::{GsymMeta, LazyKind, LazySym, ObjectFile};
+use bald_input_types::{GsymMeta, LazyKind, LazyRows, ObjectFile};
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView, Roots, Selection};
 use rayon::prelude::*;
 use std::sync::OnceLock;
@@ -210,7 +210,7 @@ fn decide<'link, T: ExtractionInput<'link>>(
         ExtractionView::Summary { syms, meta, lazy: true, .. } => Some((syms, meta)),
         ExtractionView::Object(_) | ExtractionView::Summary { .. } | ExtractionView::Dso(_) => None,
     };
-    let definition = |syms: &[LazySym<'_>], meta: &[GsymMeta], index: usize| {
+    let definition = |syms: LazyRows<'_>, meta: &[GsymMeta], index: usize| {
         matches!(LazyKind::of(syms, meta, index), Some(LazyKind::Def | LazyKind::StrongDef | LazyKind::Common))
     };
     let members = (0..end).filter(|&index| member(index).is_some()).count();

@@ -988,3 +988,54 @@ and a verification mode that runs both and compares.
    host.
 3. Section resolution in one pass per loaded object (scan, classification,
    hints and name lengths fused, each name read once).
+
+## Plan: zero-copy ingest (2026-12-07, started)
+
+### Evidence
+
+The `stage-*` synthetic links (`scripts/bench-synth.py`, swept over
+`--scales 1,4,16`) put Bald behind Wild pinned to the same cache domain only
+in member selection and loading, and more so with size: stage-select -15%,
+stage-select-wide -19% at 16x (before the shard-map presizing and the 32 MiB
+prefetch gate, which recovered 2-4 points). On stage-select-wide at 16x Bald
+uses 252 CPU-ms to Wild's 228 but takes 26.4K page faults to Wild's 15.8K and
+spends 9.5% of its CPU zeroing fresh pages to Wild's 2.1%: about 100 MB of
+fresh memory for 70 MB of inputs. Bald's pool stays ~12 workers busy and
+gains nothing from 16; Wild scales to 16. Wild reads symbols in place with a
+few bytes of state per symbol; Bald writes a table per symbol row at several
+stages, each into fresh memory:
+
+| Stage | Per row | Faults (select-wide 16x) |
+|---|---|---:|
+| archive member scan (`LazySym` + `GsymMeta`) | 48 B, every member's every global | 4,490 |
+| resolution walk (globals, slots) | 56 B per name, 4 B per row | 2,661 |
+| phase 1 occurrences | 24 B | 2,345 |
+| bin packing, symbol tables, code fill, relocation parse | various | ~4,200 |
+
+Rejected on the way (measured): shard-major occurrence layout (numbering
+-15%, walk level, the copy costs more); helper-thread pool spawning; wider
+pools; keyed (mapped) resolution (see stage 2 above).
+
+### Steps
+
+Each step removes a per-row table from the path one-pass links take, keeps
+the old engine's view through an accessor that builds the table on demand,
+and is judged on the stage shapes at 1x/4x/16x, then the scorecard.
+
+1. `LazySym` rows built lazily: the scan writes only `GsymMeta` (kind and
+   name length included) and a per-member `LazyRowSource` (global records,
+   string table); `LazyRows` builds the rows on first use. One-pass
+   selection reads only metadata, so its links never build them.
+   Result (2026-12-07): stage-scan -4.6%, stage-select-wide -4.0%,
+   stage-select -2.2%, stage-resolve -1.1% at 16x, level at 1x; zed-debug
+   -0.8% (paired); the tiny archive rows level once each member's source
+   went into the arena with its metadata in one allocation (a retained,
+   registered source per member cost archive-25 +3.6%). `merge_riscv_eflags`
+   and the incremental slot rules moved out of `bald-input-types`
+   (`bald-riscv-eflags`, `bald-incremental-slots`) to keep it at 1,000 lines.
+2. Phase-1 occurrences without a copy of the name identity: numbering and
+   the walk read `GsymMeta` through the file and row they already have.
+3. Member parse reusing the scan's validated views (section headers, symbol
+   tables) instead of re-reading and re-allocating them.
+4. Globals and slots sized and placed once (no growth), reusing memory freed
+   by earlier stages.

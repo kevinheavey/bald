@@ -6,7 +6,7 @@ use bald_input_cache_state as cache;
 use bald_input_expansion_group::RawGroup;
 use bald_input_load::InputContext;
 use bald_input_scan::is_bitcode;
-use bald_input_types::{MemberUnit, RawInput};
+use bald_input_types::{LazyRows, MemberUnit, RawInput};
 use rayon::prelude::*;
 use std::path::Path;
 
@@ -66,7 +66,7 @@ pub fn expand<'link>(
                     rank,
                     read_until: rank.into(),
                     data: member.data,
-                    syms: &[],
+                    syms: LazyRows::EMPTY,
                     meta: &[],
                 })
             })));
@@ -139,7 +139,7 @@ pub fn expand<'link>(
                     rank,
                     read_until: rank.into(),
                     data: member.data,
-                    syms,
+                    syms: LazyRows::Ready(syms),
                     meta,
                 })
             })));
@@ -154,7 +154,7 @@ pub fn expand<'link>(
                     rank,
                     read_until: rank.into(),
                     data: member.data,
-                    syms: &[],
+                    syms: LazyRows::EMPTY,
                     meta: &[],
                 })
             })));

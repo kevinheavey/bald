@@ -94,9 +94,9 @@ pub fn apply_bindings<'link>(
 fn retained_catalog<'link>(
     storage: &'link LinkStorage,
     original: &MemberUnit<'link>,
-    symbols: &'link [bald_input_types::LazySym<'link>],
+    symbols: bald_input_types::LazyRows<'link>,
     metadata: &'link [bald_input_types::GsymMeta],
-) -> (&'link [bald_input_types::LazySym<'link>], &'link [bald_input_types::GsymMeta]) {
+) -> (bald_input_types::LazyRows<'link>, &'link [bald_input_types::GsymMeta]) {
     use bald_input_types::LazySym;
     if original.syms.len() == symbols.len() {
         return (symbols, metadata);
@@ -119,7 +119,7 @@ fn retained_catalog<'link>(
     let (symbols, metadata): (Vec<_>, Vec<_>) =
         symbols.iter().copied().zip(metadata.iter().copied()).filter(|(symbol, _)| retained(symbol)).unzip();
     // SAFETY: every symbol name refers to this link's retained input bytes.
-    (unsafe { storage.retain_borrowed(symbols) }.as_slice(), storage.retain(metadata).as_slice())
+    (unsafe { storage.retain_borrowed(symbols) }.as_slice().into(), storage.retain(metadata).as_slice())
 }
 
 pub fn opaque_inputs(raw: &[RawInput<'_>]) -> (bool, bool) {

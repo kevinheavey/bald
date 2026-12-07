@@ -2,7 +2,7 @@ use bald_binary_read::endian::{ByteOrder, Le};
 use bald_input_name::{NameHashContext, NameHashKeys};
 use bald_input_parse::parse_object;
 use bald_input_storage::{ArenaAlloc, LinkStorage};
-use bald_input_types::GlobalId;
+use bald_input_types::{GlobalId, LazyRows};
 use bald_resolve_types::{NSHARDS, Resolution, Shard, intern_alias, intern_extra};
 use bald_symbol_insertion::insertion_ranks;
 use bald_symbol_insertion_names::Insertion;
@@ -365,7 +365,7 @@ fn a_late_member_and_empty_objects_keep_the_original_insertion_order() {
         rank: 2,
         read_until: 2.into(),
         data: &[],
-        syms: &[bald_input_types::LazySym::StrongDef(b"bar")],
+        syms: LazyRows::Ready(&[bald_input_types::LazySym::StrongDef(b"bar")]),
         meta: &[],
     };
     for raw in [

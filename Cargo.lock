@@ -2528,6 +2528,7 @@ dependencies = [
  "bald-elf-incr-geometry",
  "bald-elf-types",
  "bald-fast-relink-plan",
+ "bald-incremental-slots",
  "bald-input-cache-io",
  "bald-input-cache-patch",
  "bald-input-cache-state",
@@ -2553,6 +2554,7 @@ name = "bald-elf-incr-geometry"
 version = "1.0.0"
 dependencies = [
  "bald-ar",
+ "bald-incremental-slots",
  "bald-input-cache-fingerprint",
  "bald-input-cache-patch",
  "bald-input-cache-state",
@@ -2627,6 +2629,7 @@ dependencies = [
  "bald-layout-options",
  "bald-ppc64-calls",
  "bald-rayon",
+ "bald-riscv-eflags",
  "bald-script-early",
  "bald-script-targets",
  "bald-section-class",
@@ -3994,7 +3997,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf64-view"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bald-binary-read",
  "bald-elf-abi",
@@ -4581,6 +4584,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-incremental-slots"
+version = "1.0.0"
+dependencies = [
+ "bald-env",
+]
+
+[[package]]
 name = "bald-indexed-names"
 version = "1.0.0"
 
@@ -4770,6 +4780,7 @@ dependencies = [
  "bald-elf-incr-route",
  "bald-elf-types",
  "bald-elf64-view",
+ "bald-incremental-slots",
  "bald-input-cache-fingerprint",
  "bald-input-cache-format",
  "bald-input-fingerprint",
@@ -5352,7 +5363,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-scan"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -5477,7 +5488,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-types"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -6280,6 +6291,7 @@ dependencies = [
  "bald-aarch64-pauth",
  "bald-elf-abi",
  "bald-elf-types",
+ "bald-incremental-slots",
  "bald-input-origin",
  "bald-input-policy",
  "bald-input-storage",
@@ -7087,6 +7099,7 @@ dependencies = [
  "bald-error",
  "bald-folded-sections",
  "bald-got-types",
+ "bald-incremental-slots",
  "bald-input-types",
  "bald-layout-bin-names",
  "bald-layout-bin-types",
@@ -9042,6 +9055,7 @@ dependencies = [
  "bald-arithmetic",
  "bald-binary-read",
  "bald-error",
+ "bald-incremental-slots",
  "bald-input-types",
  "bald-macho-atoms",
  "bald-macho-ids",
@@ -9116,6 +9130,7 @@ dependencies = [
  "bald-fast-relink-commit",
  "bald-fast-relink-plan",
  "bald-fast-relink-probe",
+ "bald-incremental-slots",
  "bald-input-cache-io",
  "bald-input-cache-state",
  "bald-input-file-name",
@@ -9815,6 +9830,7 @@ name = "bald-macho-incr-live"
 version = "1.0.0"
 dependencies = [
  "bald-id",
+ "bald-incremental-slots",
  "bald-input-types",
  "bald-macho-core",
  "bald-macho-ids",
@@ -9906,6 +9922,7 @@ dependencies = [
 name = "bald-macho-incr-record"
 version = "1.0.0"
 dependencies = [
+ "bald-incremental-slots",
  "bald-input-types",
  "bald-macho-core",
  "bald-macho-ids",
@@ -10420,6 +10437,7 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-error",
+ "bald-incremental-slots",
  "bald-input-types",
  "bald-macho-atoms",
  "bald-macho-call-graph-order",
@@ -11697,6 +11715,7 @@ dependencies = [
  "bald-bucket-sort",
  "bald-elf-code-fill",
  "bald-elf-types",
+ "bald-incremental-slots",
  "bald-input-types",
  "bald-layout-merge-types",
  "bald-layout-placement",
@@ -12078,6 +12097,7 @@ dependencies = [
  "bald-elf-incr-endbr",
  "bald-elf-incr-endbr-codec",
  "bald-elf-types",
+ "bald-incremental-slots",
  "bald-input-cache-state",
  "bald-input-types",
  "bald-layout-bin-names",
@@ -12424,6 +12444,7 @@ dependencies = [
  "bald-elf-types",
  "bald-error",
  "bald-execution",
+ "bald-incremental-slots",
  "bald-input-cache-state",
  "bald-input-storage",
  "bald-input-types",
@@ -14294,6 +14315,7 @@ version = "1.0.0"
 dependencies = [
  "bald-coff",
  "bald-coff-types",
+ "bald-incremental-slots",
  "bald-input-types",
  "bald-pe-comdat",
  "bald-pe-guard-proof",
@@ -14509,6 +14531,7 @@ dependencies = [
  "bald-coff",
  "bald-coff-directive-option",
  "bald-coff-types",
+ "bald-incremental-slots",
  "bald-input-types",
  "bald-pe-comdat",
  "bald-pe-incr-model",
@@ -15770,6 +15793,7 @@ dependencies = [
  "bald-coff-directive-option",
  "bald-coff-types",
  "bald-error",
+ "bald-incremental-slots",
  "bald-input-types",
  "bald-pe-export-request",
  "bald-pe-guid",
@@ -17050,7 +17074,7 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-extract-types"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-dynamic",
  "bald-input-script",
@@ -17064,7 +17088,7 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-extract-unordered"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-env",
@@ -17229,7 +17253,7 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-load-order"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -17523,6 +17547,14 @@ dependencies = [
  "bald-output-digest",
  "libc",
  "tempfile",
+]
+
+[[package]]
+name = "bald-riscv-eflags"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-elf-types",
 ]
 
 [[package]]

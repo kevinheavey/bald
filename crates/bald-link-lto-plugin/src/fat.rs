@@ -38,7 +38,7 @@ pub fn extract<'link>(storage: &'link LinkStorage, raw: &mut [RawInput<'link>]) 
                 archive_name_len,
                 rank,
                 data,
-                syms: scan.summary_known.then_some(scan.symbols),
+                syms: scan.summary_known.then(|| scan.symbols.rows()),
                 meta: scan.metadata,
                 lazy,
             })

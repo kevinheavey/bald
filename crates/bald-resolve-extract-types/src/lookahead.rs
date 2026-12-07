@@ -83,7 +83,7 @@ impl<'a, 'link, T: ExtractionInput<'link>> DefinitionLookahead<'a, 'link, T> {
             if let ExtractionView::Summary { syms, lazy: true, .. } = input.extraction_view() {
                 self.rest = routes.shard(self.shard);
                 self.metadata = metadata;
-                self.syms = syms;
+                self.syms = syms.rows();
                 return true;
             }
         }

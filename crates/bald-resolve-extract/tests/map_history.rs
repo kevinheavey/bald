@@ -1,5 +1,5 @@
 use bald_input_name::NameHashContext;
-use bald_input_types::{GsymMeta, LazySym, LoadedFile, MemberUnit};
+use bald_input_types::{GsymMeta, LazyRows, LazySym, LoadedFile, MemberUnit};
 use bald_resolve_lazy_table::Definition;
 use bald_resolve_lazy_table::{build_lazy_table, raise_definition_state};
 use bald_resolve_types::{name_confirm, name_hash};
@@ -26,7 +26,7 @@ fn map_history_includes_commons_in_unselected_members() {
             rank: 0,
             read_until: Default::default(),
             data: &[],
-            syms: &definitions,
+            syms: LazyRows::Ready(&definitions),
             meta: &metadata,
         },
         MemberUnit {
@@ -37,7 +37,7 @@ fn map_history_includes_commons_in_unselected_members() {
             rank: 0,
             read_until: Default::default(),
             data: &[],
-            syms: &common,
+            syms: LazyRows::Ready(&common),
             meta: &metadata[..1],
         },
     ];
@@ -46,7 +46,7 @@ fn map_history_includes_commons_in_unselected_members() {
     let table = build_lazy_table(keys, &files, &lazy_metadata);
     let entries: Vec<_> = names.iter().map(|name| table.entry_by_name(keys, name)).collect();
     let member_symbols =
-        |index: usize| Some((members[index].syms, members[index].meta, &entries[..members[index].syms.len()]));
+        |index: usize| Some((members[index].syms.rows(), members[index].meta, &entries[..members[index].syms.len()]));
     let mut full = bald_resolve_map_walk::MapWalk::default();
     let mut filtered = bald_resolve_map_walk::MapWalk::default();
     filtered.track_commons(keys, &files, &table, &|_| None);

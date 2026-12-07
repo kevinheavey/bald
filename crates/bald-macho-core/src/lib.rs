@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_error::implementation::integer_context_message as int_context_message;
-use bald_input_types::IncrementalSlack;
+use bald_incremental_slots::IncrementalSlack;
 use bald_macho_ids::{AtomId, InputSectionId, InputSymbolId, ObjectId, OutputSectionId};
 use bald_macho_names::NameId;
 use bald_macho_types::{
@@ -491,7 +491,7 @@ pub fn incremental_section(segname: &str, sectname: &str, flags: u32) -> bool {
 pub fn incremental_atom_slot(segname: &str, sectname: &str, flags: u32, size: u64, slack: IncrementalSlack) -> u64 {
     let frames_slack = slack.frames;
     if flags & bald_macho_types::S_ATTR_PURE_INSTRUCTIONS != 0 {
-        return bald_input_types::incremental_code_slot(size, slack.code);
+        return bald_incremental_slots::incremental_code_slot(size, slack.code);
     }
     // An object's pruned DWARF frames are one atom that grows and shrinks
     // with its functions; `__unwind_info` finds each frame by offset, so

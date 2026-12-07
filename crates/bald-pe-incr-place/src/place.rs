@@ -501,7 +501,7 @@ pub fn place(
                 let capacity = match size {
                     0 => 0,
                     65536.. => size + (size / 16).max(4096),
-                    _ => bald_input_types::incremental_slot_of(size),
+                    _ => bald_incremental_slots::incremental_slot_of(size),
                 };
                 if at + capacity > output.reserve.1 {
                     return Err(bald_relink_reason::Decline::reserve_full(

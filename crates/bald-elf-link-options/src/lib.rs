@@ -324,7 +324,7 @@ pub fn build(inputs: LinkOptionsInputs<'_>) -> Result<Options<'_>> {
         let mut flags = code_flags.chain(dso_flags.filter(|_| !ld_lld)).peekable();
         let first = flags.peek().copied().unwrap_or(0);
         let flags = flags.filter(|&next| !relax || (first ^ next) & RISCV_ABI_SELECTORS == 0);
-        bald_input_types::merge_riscv_eflags(arch, flags)?
+        bald_riscv_eflags::merge_riscv_eflags(arch, flags)?
     } else if arch.is_sh4() {
         // GNU ld merges regular objects only; libc.so says sh4 while crt1.o
         // says sh1, and the output claims what the linked code needs.

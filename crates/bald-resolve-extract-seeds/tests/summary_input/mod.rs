@@ -1,6 +1,6 @@
 //! Summary and DSO extraction inputs shared by the alias and version tests.
 use bald_dynamic::SharedObject;
-use bald_input_types::{GsymMeta, LazySym};
+use bald_input_types::{GsymMeta, LazyRows, LazySym};
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView};
 
 pub struct Input<'a> {
@@ -19,7 +19,7 @@ impl<'a> ExtractionInput<'a> for Input<'a> {
             ExtractionView::Summary {
                 name: "input",
                 data: &[],
-                syms: self.symbols,
+                syms: LazyRows::Ready(self.symbols),
                 meta: self.metadata,
                 lazy: self.lazy,
             },

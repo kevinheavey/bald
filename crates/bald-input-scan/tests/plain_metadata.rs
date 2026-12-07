@@ -70,7 +70,7 @@ fn plain_certificate_is_an_independent_first_row_bit() {
     let bytes = object(b"f", 0x12, 1, b".text", 1, 6);
     let storage = LinkStorage::new();
     let scan = scan_member_retained(&storage, "plain.o", &bytes).unwrap();
-    assert!(matches!(scan.symbols, [LazySym::StrongDef(b"f")]));
+    assert!(matches!(scan.symbols.rows(), [LazySym::StrongDef(b"f")]));
     assert_eq!(
         scan.metadata[0].flags,
         strong_definition(GsymMeta::NON_DATA_DEFINITION | GsymMeta::PLAIN_NATIVE_MEMBER | NATIVE_SECTION_DEFINITION)
@@ -279,7 +279,7 @@ fn raw_index_requires_exact_count_terminators_and_exhaustion() {
         let (scan, matched) =
             bald_input_scan::scan_raw_indexed_member(&storage, "raw.o", &bytes, names, count).unwrap();
         assert_eq!(matched, expected, "{names:?} count {count}");
-        assert!(matches!(scan.symbols, [LazySym::StrongDef(b"f")]));
+        assert!(matches!(scan.symbols.rows(), [LazySym::StrongDef(b"f")]));
         assert_ne!(scan.metadata[0].flags & GsymMeta::PLAIN_NATIVE_MEMBER, 0);
     }
 }

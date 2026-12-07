@@ -1,6 +1,6 @@
 use crate::{GroupPasses, dense::DensePasses};
 use bald_input_name::NameHashContext;
-use bald_input_types::LazySym;
+use bald_input_types::{LazyRows, LazySym};
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView};
 use bald_resolve_group_growing::{EagerName, Event, GrowingPasses};
 use bald_resolve_scan_order::ScanOrder;
@@ -11,7 +11,7 @@ struct Member<'a>(&'static str, &'a [LazySym<'a>], &'a [bald_input_types::GsymMe
 struct Eager<'a>(&'a [LazySym<'a>], &'a [bald_input_types::GsymMeta]);
 impl<'a> ExtractionInput<'a> for Eager<'a> {
     fn extraction_view(&self) -> ExtractionView<'_, 'a> {
-        ExtractionView::Summary { name: "eager", data: &[], syms: self.0, meta: self.1, lazy: false }
+        ExtractionView::Summary { name: "eager", data: &[], syms: LazyRows::Ready(self.0), meta: self.1, lazy: false }
     }
     fn rank(&self) -> u32 {
         2
@@ -55,7 +55,7 @@ fn seeded_wrapped_references_keep_group_rescans_with_short_metadata() {
 }
 impl<'a> ExtractionInput<'a> for Member<'a> {
     fn extraction_view(&self) -> ExtractionView<'_, 'a> {
-        ExtractionView::Summary { name: self.0, data: &[], syms: self.1, meta: self.2, lazy: true }
+        ExtractionView::Summary { name: self.0, data: &[], syms: LazyRows::Ready(self.1), meta: self.2, lazy: true }
     }
     fn archive_name_len(&self) -> u32 {
         3

@@ -901,7 +901,7 @@ pub fn incremental_slot(object: &CoffObject<'_>, index: usize) -> u64 {
         .iter()
         .any(|prefix| name == *prefix || name.strip_prefix(*prefix).is_some_and(|tail| tail.starts_with(b"$")));
     if eligible && section.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA == 0 {
-        bald_input_types::incremental_slot_of(section.size_of_raw_data as u64)
+        bald_incremental_slots::incremental_slot_of(section.size_of_raw_data as u64)
     } else if section.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA != 0 {
         section.size_of_raw_data.max(section.virtual_size) as u64
     } else {

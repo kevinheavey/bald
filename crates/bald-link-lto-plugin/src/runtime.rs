@@ -171,7 +171,7 @@ pub fn select<'link>(
                                 archive_name_len: input.archive_name_len,
                                 rank: input.rank,
                                 data: input.data,
-                                syms: Some(input.syms),
+                                syms: Some(input.syms.rows()),
                                 meta: input.meta,
                                 lazy: false,
                             };
@@ -256,7 +256,7 @@ pub fn select<'link>(
     for unit in raw {
         let (symbols, ir) = match unit {
             RawInput::Lto(input) if input.lazy => (input.syms.unwrap_or_default(), true),
-            RawInput::Member(input) => (input.syms, false),
+            RawInput::Member(input) => (input.syms.rows(), false),
             RawInput::Object(_) | RawInput::Lto(_) | RawInput::Dso(_) => continue,
         };
         for name in symbols.iter().filter_map(defined).filter(|name| calls.contains(*name)) {

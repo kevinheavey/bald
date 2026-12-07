@@ -1,5 +1,5 @@
 use bald_input_name::{NameHashContext, NameHashKeys};
-use bald_input_types::{GsymMeta, LazySym};
+use bald_input_types::{GsymMeta, LazyRows, LazySym};
 use bald_resolve_extract_shadows::commons::Commons;
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView};
 use bald_resolve_lazy_table::build_lazy_table;
@@ -11,7 +11,13 @@ struct Input {
 }
 impl<'link> ExtractionInput<'link> for Input {
     fn extraction_view(&self) -> ExtractionView<'_, 'link> {
-        ExtractionView::Summary { name: "input", data: &[], syms: self.symbols, meta: self.metadata, lazy: self.lazy }
+        ExtractionView::Summary {
+            name: "input",
+            data: &[],
+            syms: LazyRows::Ready(self.symbols),
+            meta: self.metadata,
+            lazy: self.lazy,
+        }
     }
 }
 fn input(keys: &NameHashKeys, symbol: Option<LazySym<'static>>, local: bool, lazy: bool) -> Input {

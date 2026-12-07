@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-incremental-slots.workspace = true
 bald-input-fingerprint.workspace = true
 bald-ar.workspace = true
 bald-input-cache-fingerprint.workspace = true

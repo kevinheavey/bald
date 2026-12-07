@@ -1,5 +1,5 @@
 use bald_input_name::NameHashContext;
-use bald_input_types::LazySym;
+use bald_input_types::{LazyRows, LazySym};
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView};
 use bald_resolve_lazy_table::build_lazy_table;
 use bald_resolve_script_opening::{Commands, State};
@@ -13,7 +13,13 @@ impl<'a> ExtractionInput<'a> for Input<'a> {
         self.plugin
     }
     fn extraction_view(&self) -> ExtractionView<'_, 'a> {
-        ExtractionView::Summary { name: "input.o", data: &[], syms: self.symbols, meta: &[], lazy: false }
+        ExtractionView::Summary {
+            name: "input.o",
+            data: &[],
+            syms: LazyRows::Ready(self.symbols),
+            meta: &[],
+            lazy: false,
+        }
     }
 }
 

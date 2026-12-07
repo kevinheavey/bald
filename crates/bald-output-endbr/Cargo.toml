@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-incremental-slots.workspace = true
 bald-elf-incr-endbr-codec.workspace = true
 bald-reloc-scan.workspace = true
 bald-elf-incr-cet-state.workspace = true

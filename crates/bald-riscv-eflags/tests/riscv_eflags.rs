@@ -1,5 +1,5 @@
 use bald_elf_types::Arch;
-use bald_input_types::merge_riscv_eflags;
+use bald_riscv_eflags::merge_riscv_eflags;
 
 #[test]
 fn unknown_riscv_eflags_bits_are_the_first_inputs() {

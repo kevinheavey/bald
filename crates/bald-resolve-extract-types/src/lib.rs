@@ -5,13 +5,13 @@ pub mod input_ref;
 pub mod lookahead;
 pub mod roots;
 
-use bald_input_types::{FileId, GsymMeta, LazySym, LoadedFile, ObjectFile, RawInput};
+use bald_input_types::{FileId, GsymMeta, LazyRows, LoadedFile, ObjectFile, RawInput};
 use std::sync::atomic::Ordering;
 
 /// A symbol-level view shared by materialized inputs and pre-plugin raw input.
 pub enum ExtractionView<'a, 'link> {
     Object(&'a ObjectFile<'link>),
-    Summary { name: &'link str, data: &'link [u8], syms: &'link [LazySym<'link>], meta: &'link [GsymMeta], lazy: bool },
+    Summary { name: &'link str, data: &'link [u8], syms: LazyRows<'link>, meta: &'link [GsymMeta], lazy: bool },
     Dso(&'a bald_dynamic::SharedObject<'link>),
 }
 
@@ -146,7 +146,7 @@ impl<'link> ExtractionInput<'link> for RawInput<'link> {
             RawInput::Lto(unit) => ExtractionView::Summary {
                 name: unit.name,
                 data: unit.data,
-                syms: unit.syms.unwrap_or(&[]),
+                syms: unit.syms.map_or(LazyRows::EMPTY, LazyRows::Ready),
                 meta: unit.meta,
                 lazy: unit.lazy,
             },
@@ -189,7 +189,7 @@ impl DefinitionRoutes {
     pub fn for_input<'link>(file: &impl ExtractionInput<'link>, meta: &[GsymMeta], shards: usize) -> Self {
         let syms = match file.extraction_view() {
             ExtractionView::Summary { syms, lazy: true, .. } => syms,
-            ExtractionView::Object(_) | ExtractionView::Summary { .. } | ExtractionView::Dso(_) => &[],
+            ExtractionView::Object(_) | ExtractionView::Summary { .. } | ExtractionView::Dso(_) => LazyRows::EMPTY,
         };
         Self::new(syms, meta, shards)
     }
@@ -202,16 +202,16 @@ impl DefinitionRoutes {
     ) -> Self {
         let syms = match file.extraction_view() {
             ExtractionView::Summary { syms, lazy: true, .. } => syms,
-            ExtractionView::Object(_) | ExtractionView::Summary { .. } | ExtractionView::Dso(_) => &[],
+            ExtractionView::Object(_) | ExtractionView::Summary { .. } | ExtractionView::Dso(_) => LazyRows::EMPTY,
         };
         Self::matching(syms, meta, shards, keep)
     }
 
-    fn new(syms: &[LazySym<'_>], meta: &[GsymMeta], shards: usize) -> Self {
+    fn new(syms: LazyRows<'_>, meta: &[GsymMeta], shards: usize) -> Self {
         Self::matching(syms, meta, shards, &|_| true)
     }
 
-    fn matching(syms: &[LazySym<'_>], meta: &[GsymMeta], shards: usize, keep: &impl Fn(&GsymMeta) -> bool) -> Self {
+    fn matching(syms: LazyRows<'_>, meta: &[GsymMeta], shards: usize, keep: &impl Fn(&GsymMeta) -> bool) -> Self {
         assert!(shards.is_power_of_two());
         let mut counts = vec![0usize; shards];
         // The scan records each row's kind in its metadata: read only that.
@@ -259,6 +259,7 @@ pub fn eager_inputs<'link, T: ExtractionInput<'link>>(files: &[T]) -> Vec<bool> 
 #[cfg(test)]
 mod route_tests {
     use super::*;
+    use bald_input_types::LazySym;
 
     #[test]
     fn partition_retains_only_definitions_in_original_order() {
@@ -271,7 +272,7 @@ mod route_tests {
         ];
         let meta = [1, 3, 2, 1, 0].map(|h| GsymMeta { len: 1, flags: 0, h, c: 0 });
         for shards in [1, 2, 4, 8] {
-            let routes = DefinitionRoutes::new(&syms, &meta, shards);
+            let routes = DefinitionRoutes::new(LazyRows::Ready(&syms), &meta, shards);
             for shard in 0..shards {
                 let expected: Vec<_> =
                     [1, 2, 3].into_iter().filter(|&i| meta[i].h as usize & (shards - 1) == shard).collect();

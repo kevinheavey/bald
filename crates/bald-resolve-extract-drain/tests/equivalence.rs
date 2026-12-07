@@ -1,7 +1,7 @@
 //! Speculative draining must extract exactly what the serial drain does.
 
 use bald_input_name::NameHashContext;
-use bald_input_types::{FileId, GsymMeta, LazySym, LoadedFile, MemberUnit};
+use bald_input_types::{FileId, GsymMeta, LazyRows, LazySym, LoadedFile, MemberUnit};
 use bald_resolve_extract_chosen::{Chosen, DrainOrder};
 use bald_resolve_extract_drain::{DrainState, drain_with_threshold};
 use bald_resolve_extract_queue::QueueEntry;
@@ -106,7 +106,7 @@ fn run_referrers(
             rank: 0,
             read_until: Default::default(),
             data: &[],
-            syms,
+            syms: LazyRows::Ready(syms),
             meta,
         })
         .collect();

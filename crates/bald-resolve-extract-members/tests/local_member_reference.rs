@@ -1,5 +1,5 @@
 use bald_input_name::NameHashContext;
-use bald_input_types::{GsymMeta, LazySym, LoadedFile, MemberUnit};
+use bald_input_types::{GsymMeta, LazyRows, LazySym, LoadedFile, MemberUnit};
 use bald_resolve_extract_chosen::Chosen;
 use bald_resolve_extract_members::symbols::append_references;
 use bald_resolve_extract_members::{MemberResolver, resolve_lazy_members};
@@ -37,7 +37,7 @@ fn member_local_references_require_regular_definitions_at_queue_pop() {
             rank: 0,
             read_until: Default::default(),
             data: &[],
-            syms: &users,
+            syms: LazyRows::Ready(&users),
             meta: &references,
         },
         MemberUnit {
@@ -48,7 +48,7 @@ fn member_local_references_require_regular_definitions_at_queue_pop() {
             rank: 2,
             read_until: Default::default(),
             data: &[],
-            syms: &definitions,
+            syms: LazyRows::Ready(&definitions),
             meta: &provided,
         },
     ];

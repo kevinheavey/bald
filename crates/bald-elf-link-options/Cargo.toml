@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-riscv-eflags.workspace = true
 bald-args-targets.workspace = true
 bald-section-class.workspace = true
 bald-elf-error-policy.workspace = true

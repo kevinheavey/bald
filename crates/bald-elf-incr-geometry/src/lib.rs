@@ -105,6 +105,6 @@ fn padded_slots(object: &bald_input_cache_fingerprint::PatchBlobView<'_>) -> FxH
         .jobs
         .iter()
         .filter(|&(section, _)| object.flags[section.index()] & (2 | 64) == 2)
-        .map(|(&section, &(_, size))| (section, bald_input_types::incremental_slot_of(size)))
+        .map(|(&section, &(_, size))| (section, bald_incremental_slots::incremental_slot_of(size)))
         .collect()
 }

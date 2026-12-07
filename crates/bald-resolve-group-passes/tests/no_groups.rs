@@ -1,5 +1,5 @@
 use bald_input_name::NameHashContext;
-use bald_input_types::LazySym;
+use bald_input_types::{LazyRows, LazySym};
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView};
 use bald_resolve_group_passes::tracking::GroupTracking;
 use bald_resolve_lazy_table::build_lazy_table;
@@ -16,7 +16,7 @@ impl<'link> ExtractionInput<'link> for Input {
         ExtractionView::Summary {
             name: self.name,
             data: &[],
-            syms: if lazy { &[] } else { &REFERENCES },
+            syms: if lazy { LazyRows::EMPTY } else { LazyRows::Ready(&REFERENCES) },
             meta: &[],
             lazy,
         }

@@ -2,7 +2,7 @@ use bald_binary_read::endian::{ByteOrder, Le};
 use bald_dynamic::SharedObject;
 use bald_input_name::name_bytes_hash;
 use bald_input_storage::LinkStorage;
-use bald_input_types::{GsymMeta, LazySym, LtoUnit, RawInput};
+use bald_input_types::{GsymMeta, LazyRows, LazySym, LtoUnit, RawInput};
 use bald_resolve_extract::{select_raw_recorded, select_raw_recorded_with_catalog};
 use bald_resolve_extract_demand::{
     DemandScan, as_needed_libraries_demanded, as_needed_libraries_demanded_at_read, at_read_with_kept,
@@ -25,7 +25,7 @@ impl<'link> ExtractionInput<'link> for Input<'_, 'link> {
             None => ExtractionView::Summary {
                 name: "input",
                 data: &[],
-                syms: if self.visible { self.symbols } else { &[] },
+                syms: if self.visible { LazyRows::Ready(self.symbols) } else { LazyRows::EMPTY },
                 meta: if self.visible { self.metadata } else { &[] },
                 lazy: false,
             },
@@ -596,7 +596,7 @@ fn native_binding_query_keeps_ir_definitions_without_ir_reference_flags() {
         fn extraction_view(&self) -> ExtractionView<'_, 'a> {
             match self {
                 Self::Ir(syms, meta) | Self::Native(syms, meta) => {
-                    ExtractionView::Summary { name: "query", data: &[], syms, meta, lazy: false }
+                    ExtractionView::Summary { name: "query", data: &[], syms: LazyRows::Ready(syms), meta, lazy: false }
                 }
                 Self::Dso(dso) => ExtractionView::Dso(dso),
             }

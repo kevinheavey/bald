@@ -1,7 +1,7 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_input_parse::parse_object;
 use bald_input_storage::LinkStorage;
-use bald_input_types::{GsymMeta, LazySym, LoadedFile, MemberUnit};
+use bald_input_types::{GsymMeta, LazyRows, LazySym, LoadedFile, MemberUnit};
 use bald_resolve_extract_seeds::collect_eager_seeds;
 use bald_resolve_extract_shadows::common_names::Names;
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView};
@@ -56,7 +56,7 @@ impl<'a> ExtractionInput<'a> for Summary<'a> {
         ExtractionView::Summary {
             name: "lib.a(input)",
             data: &[],
-            syms: self.symbols,
+            syms: LazyRows::Ready(self.symbols),
             meta: self.metadata,
             lazy: self.lazy,
         }
@@ -149,7 +149,7 @@ fn materialized_native_payload_does_not_reopen_a_passed_archive() {
             read_until: if rescan { u32::MAX } else { 0 }.into(),
             grouped: group.into(),
             has_deplibs: false,
-            syms: &symbols,
+            syms: LazyRows::Ready(&symbols),
             meta: &defined,
         };
         let mut files = [LoadedFile::Lazy(&provider), LoadedFile::Eager(reference)];

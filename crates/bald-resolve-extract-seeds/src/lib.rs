@@ -77,6 +77,7 @@ where
                     }
                 }
                 ExtractionView::Summary { syms, meta, lazy: false, .. } => {
+                    let syms = syms.rows();
                     let plugin = !lld && file.is_plugin_input();
                     collect_summary_seed(
                         name_hash_keys,

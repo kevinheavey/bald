@@ -352,7 +352,7 @@ mod tests {
     struct Input;
     impl ExtractionInput<'static> for Input {
         fn extraction_view(&self) -> ExtractionView<'_, 'static> {
-            ExtractionView::Summary { name: "input", data: &[], syms: &[], meta: &[], lazy: false }
+            ExtractionView::Summary { name: "input", data: &[], syms: [].as_slice().into(), meta: &[], lazy: false }
         }
     }
     #[test]

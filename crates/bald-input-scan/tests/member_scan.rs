@@ -163,7 +163,7 @@ fn extended_section_indices_mark_grouped_definitions() {
         let storage = LinkStorage::new();
         let data = elf_with_grouped_weak_definition(xindex);
         let scan = scan_member_retained(&storage, "grouped.o", &data).unwrap();
-        assert!(matches!(scan.symbols, [LazySym::Def(b"w")]));
+        assert!(matches!(scan.symbols.rows(), [LazySym::Def(b"w")]));
         assert_ne!(scan.metadata[0].flags & GsymMeta::GROUPED_DEFINITION, 0);
     }
 }

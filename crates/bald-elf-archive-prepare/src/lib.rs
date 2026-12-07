@@ -126,7 +126,7 @@ impl<'link> ArchivePopulation<'link> for RawArchivePopulation<'link> {
 
     fn lazy_symbols(unit: &Self::Unit) -> Option<&'link [LazySym<'link>]> {
         match unit {
-            RawInput::Member(member) => Some(member.syms),
+            RawInput::Member(member) => Some(member.syms.rows()),
             RawInput::Lto(unit) => unit.syms,
             RawInput::Object(_) | RawInput::Dso(_) => None,
         }
@@ -188,7 +188,7 @@ impl<'link> ArchivePopulation<'link> for LoadedArchivePopulation<'link> {
 
     fn lazy_symbols(unit: &Self::Unit) -> Option<&'link [LazySym<'link>]> {
         match unit {
-            LoadedFile::Lazy(member) => Some(member.syms),
+            LoadedFile::Lazy(member) => Some(member.syms.rows()),
             LoadedFile::Eager(_) | LoadedFile::Dso(_) => None,
         }
     }
@@ -738,7 +738,7 @@ mod tests {
             rank: 0,
             read_until: Default::default(),
             data: b"object bytes",
-            syms: &symbols,
+            syms: bald_input_types::LazyRows::Ready(&symbols),
             meta: &metadata,
         };
         let raw = RawArchivePopulation(vec![RawInput::Member(&member)]);

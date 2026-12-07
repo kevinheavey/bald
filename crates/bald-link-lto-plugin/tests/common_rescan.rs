@@ -3,7 +3,7 @@ use bald_input_load::InputContext;
 use bald_input_parse::parse_object;
 use bald_input_scan::{retain_plugin_summary, retain_summary};
 use bald_input_storage::LinkStorage;
-use bald_input_types::{LazySym, LtoUnit, MemberUnit, RawInput};
+use bald_input_types::{LazyRows, LazySym, LtoUnit, MemberUnit, RawInput};
 use bald_link_lto_plugin::runtime::select;
 use bald_resolve_extract_types::Roots;
 use bald_test_support_elf_images::{object_bytes, shared_image};
@@ -53,7 +53,7 @@ fn common_rescan_preserves_a_library_already_needed_before_late_member_reference
         rank: 4,
         read_until: Default::default(),
         data: &[],
-        syms: retained[2].0,
+        syms: LazyRows::Ready(retained[2].0),
         meta: retained[2].1,
     };
     let native_image = object_bytes(&[(b"f3", true)]);

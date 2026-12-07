@@ -73,7 +73,7 @@ fn incremental_fits(objects: &[bald_macho_input::MachoObject<'_>], arm64: bool) 
                 || section.is_section(bald_macho_types::SectionKind::CompactUnwind);
             let unwritten = dropped || matches!(section.flags & bald_macho_types::SECTION_TYPE, 0x1 | 0xc | 0x12);
             if section.flags & bald_macho_types::S_ATTR_PURE_INSTRUCTIONS != 0 {
-                ladder += bald_input_types::incremental_slot_of(section.size);
+                ladder += bald_incremental_slots::incremental_slot_of(section.size);
                 tight += section.size + section.size / 16 + 15;
             } else if !unwritten {
                 image += section.size + section.size / 8;
@@ -82,7 +82,7 @@ fn incremental_fits(objects: &[bald_macho_input::MachoObject<'_>], arm64: bool) 
         (ladder, tight) = (ladder + functions * 48, tight + functions * 15);
     }
     let code = if arm64 { tight + tight / 4 + (1 << 20) } else { ladder + ladder / 8 };
-    !(arm64 && code > bald_input_types::INCREMENTAL_ARM64_CODE) && code + image < 448 << 20
+    !(arm64 && code > bald_incremental_slots::INCREMENTAL_ARM64_CODE) && code + image < 448 << 20
 }
 /// Loaded input relocations from which a link runs on every core; see
 /// `link_inner`.

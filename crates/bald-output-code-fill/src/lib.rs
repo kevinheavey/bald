@@ -189,7 +189,7 @@ pub fn write_code_fill(out: &mut [u8], files: &[FileRef], layout: CodeFillLayout
             .filter(|&&(section, _, size)| size > 0 && slotted(section))
             .map(|&(section, offset, size)| {
                 let at = layout.outsecs[section].offset + offset;
-                let end = (at + bald_input_types::incremental_slot_of(size)).get() as usize;
+                let end = (at + bald_incremental_slots::incremental_slot_of(size)).get() as usize;
                 (end, end)
             });
         veneer_spans.extend(ends);

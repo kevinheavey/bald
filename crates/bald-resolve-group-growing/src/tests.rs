@@ -31,7 +31,7 @@ fn closed_queries_prune_unused_definitions_without_losing_renamed_weak_history()
             ExtractionView::Summary {
                 name: "one(member)",
                 data: &[],
-                syms: self.symbols,
+                syms: bald_input_types::LazyRows::Ready(self.symbols),
                 meta: self.metadata,
                 lazy: true,
             }

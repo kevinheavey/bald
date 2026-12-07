@@ -1,4 +1,4 @@
-use bald_input_types::LazySym;
+use bald_input_types::{LazyRows, LazySym};
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView};
 use bald_resolve_extract_wrap::plugin_roots;
 
@@ -12,7 +12,13 @@ impl<'a> ExtractionInput<'a> for Input<'a> {
         self.plugin
     }
     fn extraction_view(&self) -> ExtractionView<'_, 'a> {
-        ExtractionView::Summary { name: "input.o", data: &[], syms: self.symbols, meta: &[], lazy: self.lazy }
+        ExtractionView::Summary {
+            name: "input.o",
+            data: &[],
+            syms: LazyRows::Ready(self.symbols),
+            meta: &[],
+            lazy: self.lazy,
+        }
     }
 }
 

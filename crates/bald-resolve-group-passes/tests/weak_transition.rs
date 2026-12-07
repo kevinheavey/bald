@@ -1,6 +1,6 @@
 //! A speculative definition cannot erase GNU's weak-to-strong list growth.
 use bald_input_name::{NameHashContext, name_bytes_hash, name_confirm};
-use bald_input_types::{GsymMeta, LazySym};
+use bald_input_types::{GsymMeta, LazyRows, LazySym};
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView};
 use bald_resolve_group_growing::GrowingPasses;
 use bald_resolve_group_passes::GroupPasses;
@@ -16,7 +16,7 @@ impl<'a> ExtractionInput<'a> for Input<'a> {
         ExtractionView::Summary {
             name: "lib.a(provider)",
             data: &[],
-            syms: self.symbols,
+            syms: LazyRows::Ready(self.symbols),
             meta: self.metadata,
             lazy: true,
         }
@@ -68,7 +68,13 @@ struct GroupInput<'a> {
 }
 impl<'a> ExtractionInput<'a> for GroupInput<'a> {
     fn extraction_view(&self) -> ExtractionView<'_, 'a> {
-        ExtractionView::Summary { name: self.name, data: &[], syms: self.symbols, meta: self.metadata, lazy: self.lazy }
+        ExtractionView::Summary {
+            name: self.name,
+            data: &[],
+            syms: LazyRows::Ready(self.symbols),
+            meta: self.metadata,
+            lazy: self.lazy,
+        }
     }
     fn rank(&self) -> u32 {
         2

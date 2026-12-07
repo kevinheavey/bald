@@ -1,11 +1,11 @@
-use bald_input_types::LazySym;
+use bald_input_types::{LazyRows, LazySym};
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView};
 use bald_resolve_extract_wrap::{forces_wrapper, real_root};
 
 struct Input<'a>(&'a [LazySym<'a>]);
 impl<'a> ExtractionInput<'a> for Input<'a> {
     fn extraction_view(&self) -> ExtractionView<'_, 'a> {
-        ExtractionView::Summary { name: "eager.o", data: &[], syms: self.0, meta: &[], lazy: false }
+        ExtractionView::Summary { name: "eager.o", data: &[], syms: LazyRows::Ready(self.0), meta: &[], lazy: false }
     }
 }
 #[test]
@@ -28,7 +28,13 @@ fn lazy_wrappers_inherit_weak_binding_but_unused_lazy_originals_are_strong() {
 struct LazyInput<'a>(&'a [LazySym<'a>]);
 impl<'a> ExtractionInput<'a> for LazyInput<'a> {
     fn extraction_view(&self) -> ExtractionView<'_, 'a> {
-        ExtractionView::Summary { name: "archive(member.o)", data: &[], syms: self.0, meta: &[], lazy: true }
+        ExtractionView::Summary {
+            name: "archive(member.o)",
+            data: &[],
+            syms: LazyRows::Ready(self.0),
+            meta: &[],
+            lazy: true,
+        }
     }
 }
 #[test]

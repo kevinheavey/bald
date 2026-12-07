@@ -3,7 +3,7 @@
 pub mod metadata;
 use bald_input_name::NameHashKeys;
 use bald_input_storage::LinkStorage;
-use bald_input_types::{GsymMeta, LazyKind, LazySym};
+use bald_input_types::{GsymMeta, LazyKind, LazyRows};
 use bald_performance_policy::extraction::PRODUCTION as EXTRACTION;
 use bald_resolve_extract_queue::QueueEntry;
 use bald_resolve_extract_shadows::DsoShadows;
@@ -27,7 +27,7 @@ pub struct ResolvedMembers<'r, 'link, 'table> {
 
 struct OnDemand<'r, 'link, 'table> {
     cells: Vec<std::sync::OnceLock<Box<[Option<EntryRef<'table>>]>>>,
-    syms: Vec<&'link [LazySym<'link>]>,
+    syms: Vec<LazyRows<'link>>,
     resolver: MemberResolver<'r, 'link, 'table>,
 }
 
@@ -41,7 +41,7 @@ pub struct MemberResolver<'r, 'link, 'table> {
 }
 
 impl<'link, 'table> MemberResolver<'_, 'link, 'table> {
-    fn resolve(&self, index: usize, start: usize, syms: &[LazySym<'link>], slots: &mut [Option<EntryRef<'table>>]) {
+    fn resolve(&self, index: usize, start: usize, syms: LazyRows<'link>, slots: &mut [Option<EntryRef<'table>>]) {
         // Static links keep the plain loop: no per-symbol shadow test.
         let shadows = !self.shadows.is_empty();
         let flags = self.lazy_metadata[index].0.first().map_or(0, |meta| meta.flags);
@@ -62,27 +62,27 @@ impl<'link, 'table> MemberResolver<'_, 'link, 'table> {
 
     fn resolve_filtered<const SHADOWS: bool, const FILTER: bool, const PLUGIN: bool>(
         &self,
-        (index, start, syms, slots): (usize, usize, &[LazySym<'link>], &mut [Option<EntryRef<'table>>]),
+        (index, start, syms, slots): (usize, usize, LazyRows<'link>, &mut [Option<EntryRef<'table>>]),
     ) {
         let metadata = self.lazy_metadata[index].0.get(start..).unwrap_or_default();
-        let rows = slots.len().min(syms.len()).min(metadata.len());
+        let rows = slots.len().min(syms.len().saturating_sub(start)).min(metadata.len());
         for (row, (slot, meta)) in slots[..rows].iter_mut().zip(metadata).enumerate() {
             // An archive scan records each row's kind and name length in its
             // metadata: the summary row is read only for a --wrap rename.
             let kind = match meta.lazy_kind() {
                 Some(kind) => kind,
-                None => syms[row].kind(),
+                None => syms[start + row].kind(),
             };
             let len = || match meta.lazy_kind() {
                 Some(_) => meta.len as usize,
-                None => syms[row].name().len(),
+                None => syms[start + row].name().len(),
             };
             *slot = match kind {
                 LazyKind::WeakUndef if self.lazy.order().is_lld() => self.lazy.entry(meta.h, meta.c, len()),
                 LazyKind::WeakUndef => None,
                 LazyKind::StrongUndef if meta.flags & GsymMeta::REGISTER_REFERENCE != 0 => None,
                 LazyKind::StrongUndef if self.has_wrap => {
-                    let name = syms[row].name();
+                    let name = syms[start + row].name();
                     match (self.rename)(name) {
                         Some(renamed) => self.lazy.entry(
                             name_hash(renamed),
@@ -179,10 +179,10 @@ pub fn resolve_lazy_members<'r, 'link, 'table, T: ExtractionInput<'link>>(
     }
 }
 
-fn lazy_syms<'link, T: ExtractionInput<'link>>(file: &T) -> &'link [LazySym<'link>] {
+fn lazy_syms<'link, T: ExtractionInput<'link>>(file: &T) -> LazyRows<'link> {
     match file.extraction_view() {
         ExtractionView::Summary { syms, lazy: true, .. } => syms,
-        ExtractionView::Object(_) | ExtractionView::Summary { .. } | ExtractionView::Dso(_) => &[],
+        ExtractionView::Object(_) | ExtractionView::Summary { .. } | ExtractionView::Dso(_) => LazyRows::EMPTY,
     }
 }
 
@@ -227,8 +227,7 @@ fn resolve_eagerly<'r, 'link, 'table, T: ExtractionInput<'link>>(
         .flat_map(|(index, slots)| slots.chunks_mut(4096).enumerate().map(move |(at, slots)| (index, at * 4096, slots)))
         .collect();
     chunks.into_par_iter().for_each(|(index, start, slots)| {
-        let syms = lazy_syms(&files[index]);
-        resolver.resolve(index, start, &syms[start.min(syms.len())..], slots);
+        resolver.resolve(index, start, lazy_syms(&files[index]), slots);
     });
     ResolvedMembers { starts, entries, published: None, on_demand: None }
 }

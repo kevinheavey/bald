@@ -1459,7 +1459,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf64-view"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bald-binary-read",
  "bald-elf-abi",
@@ -1699,6 +1699,13 @@ name = "bald-id"
 version = "1.0.0"
 
 [[package]]
+name = "bald-incremental-slots"
+version = "1.0.0"
+dependencies = [
+ "bald-env",
+]
+
+[[package]]
 name = "bald-indexed-names"
 version = "1.0.0"
 
@@ -1831,6 +1838,7 @@ dependencies = [
  "bald-elf-incr-route",
  "bald-elf-types",
  "bald-elf64-view",
+ "bald-incremental-slots",
  "bald-input-cache-fingerprint",
  "bald-input-cache-format",
  "bald-input-fingerprint",
@@ -2262,7 +2270,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-scan"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-byte-search",
@@ -2360,7 +2368,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-types"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -2485,6 +2493,7 @@ dependencies = [
  "bald-aarch64-pauth",
  "bald-elf-abi",
  "bald-elf-types",
+ "bald-incremental-slots",
  "bald-input-origin",
  "bald-input-policy",
  "bald-input-storage",

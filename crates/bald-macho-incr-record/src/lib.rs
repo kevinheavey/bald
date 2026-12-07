@@ -44,9 +44,9 @@ pub fn record(uuid: [u8; 16], source: &PatchSource<'_>) -> Option<IncrState> {
         .filter(|&(id, _)| source.placements.get(id).is_some() && !folded.contains(&id))
         .map(|(_, size)| size)
         .collect();
-    let slack = bald_input_types::IncrementalSlack {
+    let slack = bald_incremental_slots::IncrementalSlack {
         frames: bald_macho_core::eh_frame_slack(frames),
-        code: bald_input_types::incremental_code_level(
+        code: bald_incremental_slots::incremental_code_level(
             &code,
             objects.first().is_some_and(|object| object.cputype == bald_macho_types::CPU_TYPE_ARM64),
         ),

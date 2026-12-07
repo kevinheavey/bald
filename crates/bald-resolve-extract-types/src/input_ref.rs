@@ -1,6 +1,6 @@
 use crate::{ExtractionInput, ExtractionView};
 use bald_dynamic::SharedObject;
-use bald_input_types::{GsymMeta, LazySym, LoadedFile, LtoUnit, MemberUnit, ObjectFile, RawInput};
+use bald_input_types::{GsymMeta, LazyRows, LazySym, LoadedFile, LtoUnit, MemberUnit, ObjectFile, RawInput};
 use std::sync::atomic::Ordering;
 
 /// Any linker input, for the rare paths that need not be specialized per
@@ -28,7 +28,7 @@ const _: [(); 2 * size_of::<usize>()] = [(); size_of::<InputRef<'static, 'static
 pub struct InputSummary<'link> {
     pub name: &'link str,
     pub data: &'link [u8],
-    pub syms: &'link [LazySym<'link>],
+    pub syms: LazyRows<'link>,
     pub meta: &'link [GsymMeta],
     pub lazy: bool,
     grouped: bool,
@@ -51,7 +51,7 @@ impl<'link> InputSummary<'link> {
         Self {
             name,
             data,
-            syms,
+            syms: LazyRows::Ready(syms),
             meta,
             lazy,
             grouped: original.grouped(),
@@ -102,7 +102,7 @@ impl<'a, 'link> InputRef<'a, 'link> {
             InputRef::Lto(unit) => ExtractionView::Summary {
                 name: unit.name,
                 data: unit.data,
-                syms: unit.syms.unwrap_or(&[]),
+                syms: unit.syms.map_or(LazyRows::EMPTY, LazyRows::Ready),
                 meta: unit.meta,
                 lazy: unit.lazy,
             },

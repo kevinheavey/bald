@@ -10,7 +10,7 @@ fn member<'a>(name: &'a str, data: &'a [u8], meta: &'a [GsymMeta]) -> MemberUnit
         rank: 7,
         read_until: 7.into(),
         data,
-        syms: &[],
+        syms: LazyRows::EMPTY,
         meta,
     }
 }

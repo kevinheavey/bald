@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-incremental-slots.workspace = true
 bald-pe-incr-roots.workspace = true
 bald-pe-guard-proof.workspace = true
 bald-pe-incr-synthetic.workspace = true

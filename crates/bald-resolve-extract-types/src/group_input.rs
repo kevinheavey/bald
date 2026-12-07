@@ -1,5 +1,6 @@
 //! A conditional DSO view at one chronological group pass.
 use crate::{ExtractionInput, ExtractionView};
+use bald_input_types::LazyRows;
 
 pub struct Input<'a, T> {
     pub file: &'a T,
@@ -17,7 +18,7 @@ impl<'link, T: ExtractionInput<'link>> ExtractionInput<'link> for Input<'_, T> {
         if self.visible {
             self.file.extraction_view()
         } else {
-            ExtractionView::Summary { name: "", data: &[], syms: &[], meta: &[], lazy: true }
+            ExtractionView::Summary { name: "", data: &[], syms: LazyRows::EMPTY, meta: &[], lazy: true }
         }
     }
     fn unfiltered_view(&self) -> ExtractionView<'_, 'link> {

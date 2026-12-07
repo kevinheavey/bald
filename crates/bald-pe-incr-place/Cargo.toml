@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-incremental-slots.workspace = true
 bald-coff-directive-option.workspace = true
 bald-pe-incr-model.workspace = true
 bald-pe-incr-select.workspace = true
