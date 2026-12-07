@@ -1,6 +1,6 @@
 use super::{
     CommonState, DiagnosticsState, ElfDynamicState, ElfLayoutState, ElfLinkState, OptimizationState, Result,
-    parse_hash_style, parse_section_start, parse_unresolved,
+    apply_section_start, parse_hash_style, parse_unresolved,
 };
 use bald_args_elf::ElfOnlyOption;
 use bald_error::implementation::{literal, message};
@@ -79,9 +79,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             )));
         }
         "--hash-style" => state.elf_layout.hash_style = parse_hash_style(next(arg)?)?,
-        "--section-start" => state
-            .elf_layout
-            .set_section_start(parse_section_start(next(arg)?, state.common.mode.lld())?, state.common.mode.lld()),
+        "--section-start" => apply_section_start(state.elf_layout, next(arg)?, state.common.mode.lld())?,
         "--unresolved-symbols" => state.elf_link.z.unresolved.set_mode(parse_unresolved(next(arg)?)?),
         "--undefined-glob" => state.elf_dynamic.undefined_glob.push(next(arg)?.to_string()),
         s if s.starts_with("--undefined-glob=") => {

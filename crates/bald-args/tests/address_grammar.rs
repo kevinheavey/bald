@@ -111,6 +111,9 @@ fn image_base_follows_each_frontend() {
         ("+0x1000000", Some(0x100_0000), None),
         ("-1000", Some(0u64.wrapping_sub(0x1000)), None),
         (" 1000000", Some(0x100_0000), None),
+        ("0x10000000000000000", Some(u64::MAX), None),
+        ("-0x10000000000000000", Some(u64::MAX), None),
+        ("0x10000000000000000g", None, None),
         ("1g", None, None),
     ] {
         assert_eq!(image_base("ld.bfd", &["-Ttext-segment", value]), gnu, "ld -Ttext-segment {value:?}");

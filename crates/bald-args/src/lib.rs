@@ -185,6 +185,21 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
             if let Some(error) = &state.optimization.emulation_error {
                 bail!("{error}");
             }
+            if matches!(state.common.deferred_print, Some(PrintRequest::Help)) {
+                return Ok(ControlFlow::Break(render(PrintRequest::Help)));
+            }
+            let address_error = state
+                .elf_layout
+                .named_address_error
+                .take()
+                .or_else(|| state.elf_layout.check_short_section_starts().err().map(anyhow::Error::from));
+            if let Some(error) = address_error {
+                if state.common.print_version || matches!(state.common.deferred_print, Some(PrintRequest::Version)) {
+                    use std::io::Write as _;
+                    let _ = write!(std::io::stdout(), "{}", version());
+                }
+                return Err(error);
+            }
             let mut version_banner = None;
             if state.common.print_version {
                 if state.macho.ld64_syntax {
@@ -346,7 +361,6 @@ fn finalize_state(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> Resu
     if state.common.mode.lld() {
         check_lld_globs(diagnostics, state)?;
     }
-    state.elf_layout.check_short_section_starts()?;
     if let Some(error) = state.elf_layout.build_id_error.take() {
         return Err(error);
     }

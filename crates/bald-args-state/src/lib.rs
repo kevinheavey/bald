@@ -308,6 +308,7 @@ pub struct ElfLayoutState {
     pub hash_style: HashStyle,
     pub compress_debug: DebugCompress,
     pub section_start: Vec<(String, u64)>,
+    pub named_address_error: Option<anyhow::Error>,
     /// LLD validates only the last short address for each section.
     short_address_errors: Option<Box<[Option<InvalidSectionAddress>; 3]>>,
     pub content: ContentOptions,
@@ -482,12 +483,7 @@ impl ElfLayoutState {
     }
 
     pub fn check_short_section_starts(&mut self) -> Result<(), InvalidSectionAddress> {
-        if let Some(errors) = self.short_address_errors.take()
-            && let Some(error) = (*errors).into_iter().flatten().next()
-        {
-            return Err(error);
-        }
-        Ok(())
+        self.short_address_errors.take().and_then(|errors| (*errors).into_iter().flatten().next()).map_or(Ok(()), Err)
     }
 
     pub fn set_section_start(&mut self, request: (String, u64), lld: bool) {
@@ -810,6 +806,7 @@ impl Default for ElfLayoutState {
             hash_style: HashStyle::Both,
             compress_debug: DebugCompress::None,
             section_start: Vec::new(),
+            named_address_error: None,
             short_address_errors: None,
             content: ContentOptions::default(),
             control: Default::default(),

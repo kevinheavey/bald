@@ -18,7 +18,7 @@ use bald_args_state::{
     CommonState, DiagnosticsState, ElfDynamicState, ElfLayoutState, ElfLinkState, InputState, ParseAction,
 };
 use bald_args_values::{
-    check_input_format, parse_compress_rule, parse_orphan_handling, parse_section_address, parse_section_start,
+    apply_section_start, check_input_format, parse_compress_rule, parse_orphan_handling, parse_section_address,
     parse_u64, parse_unresolved,
 };
 use std::path::PathBuf;

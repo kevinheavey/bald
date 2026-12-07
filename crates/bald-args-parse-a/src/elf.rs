@@ -1,6 +1,6 @@
 use super::{
     Bsymbolic, BuildId, CommonState, DiagnosticsState, ElfDynamicState, ElfLayoutState, ElfLinkState, Result,
-    load_dynamic_list, load_version_script, parse_orphan_handling, parse_section_address, parse_section_start,
+    apply_section_start, load_dynamic_list, load_version_script, parse_orphan_handling, parse_section_address,
     parse_u64, parse_unresolved,
 };
 use bald_args_elf::ElfOnlyOption;
@@ -117,10 +117,9 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut 
             state.elf_dynamic.bsymbolic = Bsymbolic::NonWeakFunctions
         }
         "--no-undefined" | "-no-undefined" => state.elf_link.z.unresolved.set_defs(),
-        s if s.starts_with("--section-start=") => state.elf_layout.set_section_start(
-            parse_section_start(&s["--section-start=".len()..], state.common.mode.lld())?,
-            state.common.mode.lld(),
-        ),
+        s if s.starts_with("--section-start=") => {
+            apply_section_start(state.elf_layout, &s["--section-start=".len()..], state.common.mode.lld())?
+        }
         s if let Some((section, joined)) = short_section_option(s) => {
             let value = match joined {
                 Some(value) => value,
