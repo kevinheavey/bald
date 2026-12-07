@@ -63,11 +63,6 @@ vars! {
     InternalOrderedDrain = "BALD_INTERNAL_ORDERED_DRAIN",
     /// `1`: check an order-free extraction plan against the ordered drain.
     InternalVerifyUnordered = "BALD_INTERNAL_VERIFY_UNORDERED",
-    /// Select archive members the old way (`1`), not by the one-pass
-    /// symbol map; for comparisons.
-    InternalNoOnepass = "BALD_INTERNAL_NO_ONEPASS",
-    /// Select archive members both ways and panic if the member sets differ.
-    InternalVerifyOnepass = "BALD_INTERNAL_VERIFY_ONEPASS",
     /// Names one section whose ICF equivalence hash is explained on stderr.
     InternalEquivExplain = "BALD_INTERNAL_EQUIV_EXPLAIN",
     /// `0`: the incremental layout only when asked for, for tests and
@@ -156,6 +151,11 @@ vars! {
     LlvmPlugin = "BALD_LLVM_PLUGIN",
     /// The store number and byte prefix used by the mapped-crash-test build.
     InternalTestMappedCommit = "BALD_INTERNAL_TEST_MAPPED_COMMIT",
+    /// Select archive members the old way (`1`), not by the one-pass
+    /// symbol map; for comparisons.
+    InternalNoOnepass = "BALD_INTERNAL_NO_ONEPASS",
+    /// Select archive members both ways and panic if the member sets differ.
+    InternalVerifyOnepass = "BALD_INTERNAL_VERIFY_ONEPASS",
 }
 
 impl Var {
