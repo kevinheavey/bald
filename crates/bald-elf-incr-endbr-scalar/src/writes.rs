@@ -32,40 +32,64 @@ impl Writes {
         }
     }
     pub(crate) fn fragments(offset: u64, mask: u8, stored: &[u8], old: [u8; 8], new: [u8; 8]) -> Option<Self> {
-        let mut changed = 0u8;
-        for i in 0..stored.len() {
-            if mask & (1 << i) != 0 {
-                if stored[i] != old[i] {
-                    return None;
-                }
-                if new[i] != stored[i] {
-                    changed |= 1 << i;
-                }
-            }
-        }
+        let changed = changed_bytes(mask, stored, &old, &new)?;
         if changed == 0 {
             return Some(Self::Empty);
         }
         let mut writes = Vec::new();
-        let mut i = 0;
-        while i < stored.len() {
-            if changed & (1 << i) == 0 {
-                i += 1;
-                continue;
-            }
-            let start = i;
-            while i < stored.len() && changed & (1 << i) != 0 {
-                i += 1;
-            }
-            let mut bytes = [0; 8];
-            bytes[..i - start].copy_from_slice(&new[start..i]);
-            writes.push(FieldWrite {
-                target: FieldTarget::Section,
-                output_offset: offset.checked_add(start as u64)?,
-                value: u64::from_le_bytes(bytes),
-                width: (i - start) as u8,
-            });
-        }
+        emit_fragments(offset, changed, stored.len(), &new, |write| writes.push(write))?;
         Some(Self::Fragments(writes))
     }
 }
+
+#[inline]
+fn changed_bytes(mask: u8, stored: &[u8], old: &[u8; 8], new: &[u8; 8]) -> Option<u8> {
+    let mut changed = 0u8;
+    for i in 0..stored.len() {
+        if mask & (1 << i) != 0 {
+            if stored[i] != old[i] {
+                return None;
+            }
+            if new[i] != stored[i] {
+                changed |= 1 << i;
+            }
+        }
+    }
+    Some(changed)
+}
+
+#[inline]
+fn emit_fragments(
+    offset: u64,
+    changed: u8,
+    width: usize,
+    new: &[u8; 8],
+    mut emit: impl FnMut(FieldWrite),
+) -> Option<()> {
+    let mut i = 0;
+    while i < width {
+        if changed & (1 << i) == 0 {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        while i < width && changed & (1 << i) != 0 {
+            i += 1;
+        }
+        let mut bytes = [0; 8];
+        bytes[..i - start].copy_from_slice(&new[start..i]);
+        emit(FieldWrite {
+            target: FieldTarget::Section,
+            output_offset: offset.checked_add(start as u64)?,
+            value: u64::from_le_bytes(bytes),
+            width: (i - start) as u8,
+        });
+    }
+    Some(())
+}
+
+#[cfg(kani)]
+mod proofs;
+
+#[cfg(test)]
+mod replay;
