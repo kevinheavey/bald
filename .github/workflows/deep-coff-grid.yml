@@ -1,0 +1,108 @@
+name: PE/COFF relocation grid
+
+on:
+  schedule:
+    - cron: '17 0 * * *' # 04:17 in Asia/Dubai, after the Kani harnesses start
+  workflow_dispatch:
+    inputs:
+      arch:
+        description: Machine to run
+        type: choice
+        default: all
+        options:
+          - all
+          - amd64
+          - i386
+          - arm64
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.arch || 'all' }}
+  cancel-in-progress: true
+
+# Steps that run bald outside scripts/test-all.sh compare its links with
+# other linkers' and recorded expectations: the layout without slack.
+env:
+  BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL: "0"
+  # Keep file and line information for backtraces from the linker under test.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+
+jobs:
+  build-linker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install LLVM build prerequisites
+        run: |
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install --no-install-recommends -y clang llvm llvm-dev
+      - name: Build the debug linker
+        run: cargo build --locked -p bald
+      - name: Archive the debug linker
+        run: tar -I 'zstd -T0 -3' -cf "$RUNNER_TEMP/coff-grid-bald.tar.zst" -C target/debug bald
+      - uses: actions/upload-artifact@v7
+        with:
+          name: coff-grid-bald
+          path: ${{ runner.temp }}/coff-grid-bald.tar.zst
+          if-no-files-found: error
+          overwrite: true
+          compression-level: 0
+          retention-days: 30
+
+  coff-grid:
+    needs: build-linker
+    name: PE/COFF grid (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: >-
+          ${{ fromJSON((inputs.arch || 'all') == 'all' && '["amd64","i386","arm64"]' ||
+              format('[{0}]', toJSON(inputs.arch))) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the grid's tools
+        env:
+          GRID_ARCH: ${{ matrix.arch }}
+        run: |
+          # llvm-mc, llvm-dlltool and clang; GNU ld for MinGW is Ubuntu's,
+          # the version known-differences.toml was triaged against.
+          packages=(clang llvm binutils-mingw-w64-x86-64 binutils-mingw-w64-i686)
+          if [[ "$GRID_ARCH" != arm64 ]]; then
+            # AMD64 and i386 outputs run under Wine; ARM64 cells are structural.
+            sudo dpkg --add-architecture i386
+            packages+=(wine64 wine32:i386)
+          fi
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install --no-install-recommends -y "${packages[@]}"
+      - name: Initialize the Wine prefix
+        if: matrix.arch != 'arm64'
+        run: |
+          WINEDEBUG=-all timeout 300 wineboot --init
+          wineserver --wait
+      - uses: actions/download-artifact@v8
+        with:
+          name: coff-grid-bald
+          path: ${{ runner.temp }}
+      - name: Extract the debug linker
+        run: |
+          mkdir -p target/debug
+          tar -xf "$RUNNER_TEMP/coff-grid-bald.tar.zst" -C target/debug
+      - name: Relocation grid
+        env:
+          COFF_GRID_WORK: ${{ runner.temp }}/coff-grid
+          GRID_ARCH: ${{ matrix.arch }}
+        run: scripts/coff-grid/run.sh --arch "$GRID_ARCH" --jobs "$(nproc)" --fail-on-untriaged
+      - name: Preserve grid report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: coff-grid-${{ matrix.arch }}
+          path: |
+            ${{ runner.temp }}/coff-grid/results/report.txt
+            ${{ runner.temp }}/coff-grid/results/*.jsonl
+          if-no-files-found: ignore
