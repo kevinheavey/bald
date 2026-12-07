@@ -1,5 +1,6 @@
 use super::{CommonState, DiagnosticsState, ElfLayoutState, IcfArg, OptimizationState, PathBuf, Result, check_oformat};
 use anyhow::Context as _;
+use bald_args_script_files::{read_aux_file, trim_list_line};
 use bald_call_graph_types::CallGraphProfileSort;
 use bald_error::implementation::{io_context_message, literal, message};
 pub(super) struct State<'state> {
@@ -58,11 +59,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut 
                 Some((_, value)) => value,
                 None => next(arg)?,
             };
-            state.common.aux_files.push(path.into());
-            let root = state.common.chroot.as_deref();
-            let bytes = std::fs::read(bald_chroot::resolve(root, path.as_ref()))
-                .map_err(|error| io_context_message(error, format!("cannot read {path}")))?;
-            state.common.aux_hash = state.common.aux_hash.rotate_left(5) ^ bald_args_values::content_hash(&bytes);
+            let bytes = read_option_file(path, state.common)?;
             state.optimization.balanced_order.traces =
                 Some(bald_temporal_profile::read(&bytes).with_context(|| format!("{path}: invalid temporal profile"))?);
         }
@@ -165,19 +162,17 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut 
     }
     Ok(true)
 }
+fn read_option_file(path: &str, common: &mut CommonState) -> Result<Vec<u8>> {
+    read_aux_file(&mut common.aux_files, common.chroot.as_deref(), path, &mut common.aux_hash, 5)
+        .map_err(|error| io_context_message(error, format!("cannot read {path}")))
+}
+
 pub fn call_graph_file(path: &str, common: &mut CommonState, optimization: &mut OptimizationState) -> Result<()> {
-    common.aux_files.push(path.into());
-    let text = std::fs::read(bald_chroot::resolve(common.chroot.as_deref(), path.as_ref()))
-        .map_err(|error| io_context_message(error, format!("cannot read {path}")))?;
-    common.aux_hash = common.aux_hash.rotate_left(5) ^ bald_args_values::content_hash(&text);
+    let text = read_option_file(path, common)?;
     optimization.call_graph_order_file = true;
     optimization.call_graph_order.clear();
     for (n, line) in text.split(|&byte| byte == b'\n').enumerate() {
-        let space = |b: &u8| b.is_ascii_whitespace() || *b == 0x0b;
-        let start = line.iter().position(|b| !space(b)).unwrap_or(line.len());
-        let line = &line[start..];
-        let end = line.iter().rposition(|b| !space(b)).map_or(0, |i| i + 1);
-        let line = &line[..end];
+        let line = trim_list_line(line);
         if line.is_empty() || line.starts_with(b"#") {
             continue;
         }

@@ -5,6 +5,33 @@ use bald_args_values::{parse_remap_bytes, parse_remap_bytes_for};
 use std::path::{Path, PathBuf};
 pub mod named;
 
+/// Record an option file and fold its contents into the null-link fingerprint.
+#[inline]
+pub fn read_aux_file(
+    aux_files: &mut Vec<PathBuf>,
+    root: Option<&Path>,
+    path: &str,
+    aux_hash: &mut u64,
+    rotation: u32,
+) -> std::io::Result<Vec<u8>> {
+    aux_files.push(path.into());
+    let bytes = std::fs::read(bald_chroot::resolve(root, Path::new(path)))?;
+    *aux_hash = aux_hash.rotate_left(rotation) ^ bald_args_values::content_hash(&bytes);
+    Ok(bytes)
+}
+
+fn list_space(byte: &u8) -> bool {
+    byte.is_ascii_whitespace() || *byte == 0x0b
+}
+
+/// Trim the ASCII separators used by LLD's text input files, including VT.
+#[inline]
+pub fn trim_list_line(line: &[u8]) -> &[u8] {
+    let start = line.iter().position(|byte| !list_space(byte)).unwrap_or(line.len());
+    let end = line.iter().rposition(|byte| !list_space(byte)).map_or(start, |i| i + 1);
+    &line[start..end]
+}
+
 /// Read LLD line-based symbol/section lists, or GNU retain-file tokens.
 pub fn read_symbol_list(
     aux_files: &mut Vec<PathBuf>,
@@ -13,23 +40,14 @@ pub fn read_symbol_list(
     aux_hash: &mut u64,
     gnu_tokens: bool,
 ) -> Result<Vec<Vec<u8>>> {
-    aux_files.push(path.into());
-    let text = std::fs::read(bald_chroot::resolve(root, Path::new(path)))
-        .with_context(|| format!("reading symbol list {path}"))?;
-    // The null-link fast path must relink when the content changes.
-    *aux_hash = aux_hash.rotate_left(9) ^ bald_args_values::content_hash(&text);
-    let space = |b: &u8| b.is_ascii_whitespace() || *b == 0x0b;
+    let text =
+        read_aux_file(aux_files, root, path, aux_hash, 9).with_context(|| format!("reading symbol list {path}"))?;
     if gnu_tokens {
-        return Ok(text.split(space).filter(|name| !name.is_empty()).map(<[u8]>::to_vec).collect());
+        return Ok(text.split(list_space).filter(|name| !name.is_empty()).map(<[u8]>::to_vec).collect());
     }
     Ok(text
         .split(|&b| b == b'\n')
-        .map(|line| {
-            line.iter().position(|b| !space(b)).map_or(&line[..0], |start| {
-                let end = line.iter().rposition(|b| !space(b)).unwrap();
-                &line[start..=end]
-            })
-        })
+        .map(trim_list_line)
         .filter(|name| !name.is_empty() && !name.starts_with(b"#"))
         .map(<[u8]>::to_vec)
         .collect())
@@ -53,10 +71,7 @@ fn read_remap_file_for(
     aux_hash: &mut u64,
     lld: bool,
 ) -> Result<()> {
-    aux_files.push(path.into());
-    let text =
-        std::fs::read(bald_chroot::resolve(root, Path::new(path))).with_context(|| format!("cannot read {path}"))?;
-    *aux_hash = aux_hash.rotate_left(7) ^ bald_args_values::content_hash(&text);
+    let text = read_aux_file(aux_files, root, path, aux_hash, 7).with_context(|| format!("cannot read {path}"))?;
     for line in text.split(|b| *b == b'\n') {
         if !lld {
             if let Some(rule) = gnu_remap(line)? {
@@ -66,10 +81,7 @@ fn read_remap_file_for(
         }
         // LLD trims ASCII separators and recognizes only whole-line comments.
         // Hashes and Unicode whitespace within a rule are filename bytes.
-        let space = |b: &u8| b.is_ascii_whitespace() || *b == 0x0b;
-        let start = line.iter().position(|b| !space(b)).unwrap_or(line.len());
-        let end = line.iter().rposition(|b| !space(b)).map_or(start, |i| i + 1);
-        let line = &line[start..end];
+        let line = trim_list_line(line);
         if !line.is_empty() && !line.starts_with(b"#") {
             rules.push(parse_remap_bytes(line)?);
         }
