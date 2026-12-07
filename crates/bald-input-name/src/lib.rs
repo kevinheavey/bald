@@ -162,6 +162,27 @@ fn name_route_hash(name: &[u8]) -> u64 {
     name_hash_finish(sampled, len)
 }
 
+/// Whether a global name is no spelling the linker defines, finds or
+/// rewrites by name: not a reserved identifier (`_` and an upper-case
+/// letter or `_`, except mangled C++ `_Z` and Rust `_R` names), not dotted,
+/// not versioned and not GNU's unprefixed image bounds.
+#[inline]
+pub fn plain_spelling(name: &[u8]) -> bool {
+    plain_unversioned_spelling(name) && !name.contains(&b'@')
+}
+
+/// [`plain_spelling`] for a name already known to hold no `@`.
+#[inline]
+pub fn plain_unversioned_spelling(name: &[u8]) -> bool {
+    let reserved = match name {
+        [] | [b'.', ..] => true,
+        [b'_', b'Z' | b'R', ..] => false,
+        [b'_', ..] => true,
+        _ => false,
+    };
+    !reserved && !matches!(name, b"end" | b"etext" | b"edata")
+}
+
 #[cfg(test)]
 fn c_str_hash(strtab: &[u8], offset: u32) -> (&[u8], u64) {
     let offset = offset as usize;
@@ -872,5 +893,18 @@ mod tests {
         assert_eq!(first.keys().words(), &first_words);
         assert_eq!(second.keys().words(), &second_words);
         assert!(!first.install(&second_words));
+    }
+}
+
+#[cfg(test)]
+mod plain_spelling_tests {
+    #[test]
+    fn plain_spellings() {
+        for name in [&b"_end"[..], b"__start_foo", b"_GLOBAL_OFFSET_TABLE_", b".TOC.", b"end", b"f@V1", b""] {
+            assert!(!super::plain_spelling(name), "{}", String::from_utf8_lossy(name));
+        }
+        for name in [&b"_ZN3foo3barEv"[..], b"_RNvCs1_5crate3foo", b"main", b"helper_1"] {
+            assert!(super::plain_spelling(name), "{}", String::from_utf8_lossy(name));
+        }
     }
 }

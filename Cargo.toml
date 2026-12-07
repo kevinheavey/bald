@@ -393,7 +393,7 @@ bald-input-libsearch = { path = "crates/bald-input-libsearch", version = "1.0.0"
 bald-input-load = { path = "crates/bald-input-load", version = "1.0.0" }
 bald-input-materialize = { path = "crates/bald-input-materialize", version = "1.0.0" }
 bald-input-member-hashes = { path = "crates/bald-input-member-hashes", version = "1.0.0" }
-bald-input-name = { path = "crates/bald-input-name", version = "1.0.0" }
+bald-input-name = { path = "crates/bald-input-name", version = "1.1.0" }
 bald-input-note = { path = "crates/bald-input-note", version = "1.0.0" }
 bald-input-origin = { path = "crates/bald-input-origin", version = "1.0.0" }
 bald-input-origins = { path = "crates/bald-input-origins", version = "1.0.0" }
@@ -417,7 +417,7 @@ bald-input-section-classify = { path = "crates/bald-input-section-classify", ver
 bald-input-shared = { path = "crates/bald-input-shared", version = "1.0.0" }
 bald-input-snapshots = { path = "crates/bald-input-snapshots", version = "1.0.0" }
 bald-input-storage = { path = "crates/bald-input-storage", version = "3.0.0" }
-bald-input-types = { path = "crates/bald-input-types", version = "2.0.0" }
+bald-input-types = { path = "crates/bald-input-types", version = "2.1.0" }
 bald-input-window-proof = { path = "crates/bald-input-window-proof", version = "1.0.0" }
 bald-itanium-context = { path = "crates/bald-itanium-context", version = "1.0.0" }
 bald-itanium-demangle = { path = "crates/bald-itanium-demangle", version = "1.0.0" }
@@ -1197,7 +1197,7 @@ bald-version-script = { path = "crates/bald-version-script", version = "1.0.0" }
 bald-version-script-exact = { path = "crates/bald-version-script-exact", version = "2.0.0" }
 bald-version-script-lex = { path = "crates/bald-version-script-lex", version = "1.1.0" }
 bald-cache-domain = { path = "crates/bald-cache-domain", version = "1.0.0" }
-bald-resolve-occ = { path = "crates/bald-resolve-occ", version = "2.0.0" }
+bald-resolve-occ = { path = "crates/bald-resolve-occ", version = "2.1.0" }
 bald-resolve-names = { path = "crates/bald-resolve-names", version = "1.1.0" }
 bald-incremental-slots = { path = "crates/bald-incremental-slots", version = "1.0.0" }
 bald-riscv-eflags = { path = "crates/bald-riscv-eflags", version = "1.0.0" }

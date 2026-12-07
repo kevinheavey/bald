@@ -27,7 +27,9 @@ pub const KEYED: u32 = 1 << 31;
 /// The name's length in the low 31 bits, `WRAPPED` there for a --wrap
 /// side-table name (input parsing rejects string tables that large), and
 /// in the top bit whether the name has an archive-name table key (phase 1
-/// writes the key to the occurrence's global slot). Keeping the encoding
+/// writes the key to the occurrence's global slot), in the next whether the
+/// row could be a private definition were it its name's only occurrence
+/// (`bald-resolve-private`). Keeping the encoding
 /// private keeps it from escaping as a section or symbol index, and keeps
 /// the 16-byte occurrence record.
 #[repr(transparent)]
@@ -35,8 +37,9 @@ pub const KEYED: u32 = 1 << 31;
 struct OccNameLength(u32);
 
 impl OccNameLength {
-    const WRAPPED: u32 = u32::MAX >> 1;
+    const WRAPPED: u32 = u32::MAX >> 2;
     const KEYED: u32 = 1 << 31;
+    const CANDIDATE: u32 = 1 << 30;
 
     #[inline(always)]
     const fn new(length: u32, keyed: bool) -> Self {
@@ -46,7 +49,7 @@ impl OccNameLength {
 
     #[inline(always)]
     const fn original_len(self) -> Option<usize> {
-        let length = self.0 & !Self::KEYED;
+        let length = self.0 & !(Self::KEYED | Self::CANDIDATE);
         if length == Self::WRAPPED { None } else { Some(length as usize) }
     }
 }
@@ -71,6 +74,21 @@ impl Occ {
             name_len: OccNameLength::new(OccNameLength::WRAPPED, keyed),
             identity_or_wrapped: AtomicU64::new(index as u64),
         }
+    }
+
+    /// The same occurrence, marked as one that could be a private definition.
+    #[inline(always)]
+    pub const fn private_candidate(mut self, candidate: bool) -> Self {
+        if candidate {
+            self.name_len.0 |= OccNameLength::CANDIDATE;
+        }
+        self
+    }
+
+    /// Whether `private_candidate` marked this occurrence.
+    #[inline(always)]
+    pub fn is_private_candidate(&self) -> bool {
+        self.name_len.0 & OccNameLength::CANDIDATE != 0
     }
 
     /// Whether the name has an archive-name table key (in its global slot).

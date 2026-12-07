@@ -243,15 +243,15 @@ impl GsymMeta {
     pub const NON_DATA_DEFINITION: u32 = 8;
     /// Addressless SPARC reservation; not an archive extraction demand.
     pub const REGISTER_REFERENCE: u32 = 16;
-    /// GNU's GCC-plugin archive check accepts any claimed IR definition
-    /// when deciding whether a member can replace a COMMON.
+    /// GNU's GCC-plugin check: a claimed IR definition may replace a COMMON.
     pub const PLUGIN_IR_DEFINITION: u32 = 64;
     /// Pre-codegen references follow GNU scan order, before lenient native fallback.
     pub const PLUGIN_IR_SOURCE: u32 = 1 << 11;
     pub const JUST_SYMBOLS_SECTION: u32 = 32;
-    /// First archive-summary row certifies an ordinary, all-strong native member.
-    /// Optimization only; consumers must not interpret it as a symbol property.
+    /// First summary row: an ordinary all-strong native member (a hint, not a symbol property).
     pub const PLAIN_NATIVE_MEMBER: u32 = 128;
+    /// Its producer found the name no reserved spelling (`bald_input_name::plain_spelling`).
+    pub const PLAIN_NAME: u32 = 1 << 24;
     /// First summary row also contains native definitions/references beside plugin IR.
     pub const NATIVE_PLUGIN_SUMMARY: u32 = 1 << 12;
     /// First global row marks a materialized native payload's original scan boundary.
