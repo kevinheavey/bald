@@ -341,26 +341,6 @@ impl<'a> InputContext<'a> {
             _ => Ok(()),
         }
     }
-    /// Record `path` as an input without reading it, for a file a later stage
-    /// reads itself when no cache captures inputs: dependency reports read it
-    /// from its path. As for any input named by path, it must not be the
-    /// output file.
-    pub fn record_unread_input(&self, path: &Path) -> Result<()> {
-        let mapped = self.remap.as_ref().and_then(|remap| remap(path, 0));
-        let path = mapped.as_deref().unwrap_or(path);
-        if let Some(output) = &self.output
-            && output.is_named_like(&self.resolve(path))
-        {
-            return Err(bald_special_output::OutputFile::error(&path.to_string_lossy()));
-        }
-        if self.record_dependencies {
-            self.dependencies.record(path);
-        }
-        if self.verbose {
-            eprintln!("bald: attempt to open {} succeeded", path.display());
-        }
-        Ok(())
-    }
     /// Where the filesystem finds the logical `path` (see `bald_chroot`).
     #[inline]
     pub fn resolve<'p>(&self, path: &'p Path) -> std::borrow::Cow<'p, Path> {

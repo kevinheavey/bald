@@ -554,7 +554,11 @@ pub fn finish<'link>(
                 if found && input_context.cache_recorder().is_enabled() {
                     mmap_input(input_context, &path)?;
                 } else if found {
-                    input_context.record_unread_input(&path)?;
+                    // Reports read it from its path. Never the output, as for any input.
+                    input_context.check_not_output(&path.to_string_lossy(), &path)?;
+                    if input_context.record_dependencies {
+                        input_context.dependency_ledger().record(&path);
+                    }
                 }
                 probed.insert(path, found);
                 if found {
