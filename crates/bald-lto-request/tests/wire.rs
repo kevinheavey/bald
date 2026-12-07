@@ -27,6 +27,7 @@ fn emit_flags_round_trip() {
         bald_lto_request::FORCE_MULTIPLE,
         bald_lto_request::CS_PROFILE_GENERATE,
         bald_lto_request::SAVE_MACHO_OBJECTS,
+        bald_lto_request::BACKEND_DEFAULT_THREADS,
     ] {
         let config = Config { flags, partitions: 1, ..Default::default() };
         let wire = encode(&config, &modules).unwrap();

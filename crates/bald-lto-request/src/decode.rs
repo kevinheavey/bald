@@ -67,7 +67,8 @@ pub fn decode(bytes: &[u8]) -> Result<Request<'_>> {
                 | PRESERVE_RELOCATION_MODEL
                 | crate::LINKER_REDEFINED
                 | crate::NATIVE_PREVAILING
-                | crate::STAGE_WASM_TEMPS)
+                | crate::STAGE_WASM_TEMPS
+                | crate::BACKEND_DEFAULT_THREADS)
             == 0
             && settings[1] <= 3
             && settings[2] <= 3

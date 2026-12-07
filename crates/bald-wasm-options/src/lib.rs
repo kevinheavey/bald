@@ -87,7 +87,7 @@ pub struct Options {
     /// Private LLVM stage paths, published with the image after a successful link.
     pub saved_lto: Option<std::sync::Arc<saved::Saved>>,
     pub lto_optimization: Option<u8>,
-    pub lto_threads: Option<usize>,
+    pub lto_threads: bald_lld_lto_options::wasm::Jobs,
     pub lto_object: Option<PathBuf>,
     pub lto_cache: Option<PathBuf>,
     pub llvm_args: Vec<String>,
@@ -127,6 +127,12 @@ pub struct Options {
     pub threads: Option<usize>,
 }
 impl Options {
+    /// Width passed to LLVM, with zero selecting the backend default strategy.
+    pub fn lto_workers(&self, pool_width: usize) -> usize {
+        self.lto_threads
+            .workers(self.threads.unwrap_or(pool_width), || std::thread::available_parallelism().map_or(1, usize::from))
+    }
+
     /// Resolve a requested trace lazily; default names retain the output's extension.
     pub fn time_trace_file(&self) -> Option<Cow<'_, std::path::Path>> {
         self.time_trace.as_deref().map(|path| {
@@ -346,7 +352,7 @@ impl Default for Options {
             lto_backend: None,
             lto_adapter: Default::default(),
             lto_optimization: None,
-            lto_threads: None,
+            lto_threads: Default::default(),
             lto_object: None,
             lto_cache: None,
             llvm_args: vec![],

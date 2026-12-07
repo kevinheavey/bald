@@ -25,10 +25,6 @@ fn trace(name: &str, metadata: &Metadata<'_>, opts: &crate::Options) {
     }
 }
 
-fn worker_threads(opts: &crate::Options, pool_width: usize) -> usize {
-    opts.lto_threads.or(opts.threads).unwrap_or(pool_width)
-}
-
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct NativeDefinition {
     #[serde(default)]
@@ -612,7 +608,7 @@ impl<'a> Lto<'a> {
                     skipped: &skipped_names,
                     output: saved_output.as_deref().unwrap_or(&opts.output),
                     optimize: opts.lto_optimization.unwrap_or(2),
-                    threads: worker_threads(opts, pool_width),
+                    threads: opts.lto_workers(pool_width),
                     // Like wasm-ld, --unresolved-symbols=import-dynamic
                     // compiles PIC too, so code reaches imports through the
                     // GOT.
@@ -646,17 +642,6 @@ impl<'a> Lto<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn lto_adapters_reuse_pool_width_unless_explicitly_overridden() {
-        let mut opts = crate::Options::default();
-        assert_eq!(worker_threads(&opts, 4), 4);
-        assert_eq!(worker_threads(&opts, 1), 1);
-        opts.threads = Some(2);
-        assert_eq!(worker_threads(&opts, 8), 2);
-        opts.lto_threads = Some(6);
-        assert_eq!(worker_threads(&opts, 8), 6);
-    }
 
     #[test]
     fn native_arrivals_only_reconsider_bitcode_definitions() {

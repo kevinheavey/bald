@@ -125,7 +125,17 @@ impl Errors {
     }
 
     pub fn messages(self) -> impl Iterator<Item = &'static str> {
-        self.rules().into_iter().filter_map(|(applies, message)| applies.then_some(message))
+        Self::with_workers(Some(self), std::iter::empty())
+    }
+
+    /// wasm-ld checks worker operands after debug compression and before output conflicts.
+    pub fn with_workers<T: From<&'static str>>(
+        errors: Option<Self>,
+        workers: impl Iterator<Item = T>,
+    ) -> impl Iterator<Item = T> {
+        let mut rules = errors.map(Self::rules).unwrap_or([(false, ""); 13]).into_iter();
+        let message = |(applies, text): (bool, &'static str)| applies.then(|| T::from(text));
+        rules.next().and_then(message).into_iter().chain(workers).chain(rules.filter_map(message))
     }
 }
 

@@ -219,14 +219,22 @@ static Error run(const wire::Request &request, Inputs &inputs, void *context, Em
     std::lock_guard<std::mutex> lock(diagnostics);
     if (request.has(wire::EmitIndexes)) emit(context, 2, name.data(), name.size());
   };
+  // wasm-ld uses physical cores for the in-process backend's default.
+  // An explicit count (and index-only mode) uses hardware_concurrency.
+  auto strategy = hardware_concurrency(threads);
+  if (request.has(wire::BackendDefaultThreads)) {
+    if (!indexOnly && !inputs.files.empty() && Triple(inputs.files.front()->getTargetTriple()).isWasm())
+      strategy = heavyweight_hardware_concurrency(threads);
+    strategy.Limit = true; // An embedding host's ceiling may narrow the default.
+  }
   auto backend = indexOnly
       ? lto::createWriteIndexesThinBackend(
 #if LLVM_VERSION_MAJOR >= 20
-          hardware_concurrency(threads),
+          strategy,
 #endif
           request.old_prefix.str(), request.new_prefix.str(),
           request.native_prefix.str(), imports, linked.get(), onIndex)
-      : lto::createInProcessThinBackend(hardware_concurrency(threads), onIndex,
+      : lto::createInProcessThinBackend(strategy, onIndex,
           request.has(wire::EmitIndexes), imports);
   unsigned partitions = request.partitions;
   auto &files = inputs.files;

@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 use anyhow::{Context, Result, ensure};
 use bald_error::implementation::{io_context_message, literal, message, missing, missing_message};
+use bald_lld_lto_options::wasm::{Requests as WorkerRequests, ThreadError};
 use bald_wasm_binary::build_id;
 use bald_wasm_memory_policy::args::{Operand, Requests};
 use bald_wasm_options::{Options, Unresolved};
@@ -8,13 +9,38 @@ use bald_wasm_output_kind as output;
 use std::path::PathBuf;
 #[cold]
 fn configuration_error(
+    partitions: Option<&str>,
     numbers: Option<bald_wasm_memory_policy::args::Errors<'_, '_>>,
+    threads: Option<ThreadError>,
     interfaces: Option<output::InterfaceConflicts>,
     limit: usize,
 ) -> anyhow::Error {
+    let partitions = partitions.map(|v| format!("--lto-partitions={v}: number expected, but got '{v}'"));
+    let threads = threads.map(|error| match error {
+        ThreadError::Invalid(v) => format!("--threads: expected a positive integer, but got '{v}'"),
+        ThreadError::AboveLimit(v) => format!("--threads: expected a count in 1..={}, got {v}", bald_env::MAX_THREADS),
+    });
     let numbers = numbers.into_iter().flat_map(|errors| errors.diagnostics()).map(|error| error.to_string());
     let interfaces = interfaces.into_iter().flat_map(output::InterfaceConflicts::messages).map(str::to_owned);
-    message(output::limit_errors(numbers.chain(interfaces), limit).collect::<Vec<_>>().join("\n"))
+    message(
+        output::limit_errors(partitions.into_iter().chain(numbers).chain(threads).chain(interfaces), limit)
+            .collect::<Vec<_>>()
+            .join("\n"),
+    )
+}
+#[cold]
+fn link_error(
+    link: Option<output::link::Errors>,
+    backend: Option<bald_lld_lto_options::wasm::BackendErrors>,
+    limit: usize,
+) -> anyhow::Error {
+    let partitions = backend
+        .as_ref()
+        .filter(|e| e.zero_partitions())
+        .map(|_| "--lto-partitions: number of threads must be > 0".to_owned());
+    let jobs = backend.and_then(|e| e.invalid_jobs()).map(|text| format!("--thinlto-jobs: invalid job count: {text}"));
+    let errors = output::link::Errors::with_workers(link, partitions.into_iter().chain(jobs));
+    message(output::limit_errors(errors, limit).collect::<Vec<_>>().join("\n"))
 }
 fn trim_allowlist(line: &str) -> &str {
     let bytes = line.as_bytes();
@@ -244,7 +270,7 @@ fn parse_with(
     let mut threading = output::ThreadRequests::default();
     let mut print_version = false;
     let (mut help, mut version) = (false, false);
-    let (mut invalid_thread_jobs, mut explicit_lto_jobs) = (None, false);
+    let mut workers: Option<WorkerRequests> = None;
     // The -Bstatic/-Bdynamic state at each input; an argument that adds
     // inputs never changes the state.
     let mut input_modes = Vec::new();
@@ -492,10 +518,7 @@ fn parse_with(
                 "--lto-adapter" => bald_lld_lto_options::set_adapter(&mut opts.lto_adapter.helper, value()?)?,
                 "--cache" => bald_env::set_cache_option(&mut opts.cache, value()?).map_err(message)?,
                 "--lto-CGO" => opts.lto_adapter.codegen_level = Some(codegen_level(value()?)?),
-                "--lto-partitions" => {
-                    let n = bald_lld_lto_options::lto_partitions(value()?)?;
-                    opts.lto_adapter.partitions = Some(n as usize);
-                }
+                "--lto-partitions" => workers.get_or_insert_default().partitions = Some(value()?),
                 "--save-temps" => opts.lto_adapter.save_temps = true,
                 "--thinlto-cache-policy" => opts.lto_adapter.cache_policy = Some(value()?.into()),
                 "--thinlto-emit-index-files" => opts.lto_adapter.emit_indexes = true,
@@ -520,16 +543,7 @@ fn parse_with(
                 "--lto-debug-pass-manager" => opts.lto_adapter.debug_pass_manager = true,
                 "--disable-verify" => opts.llvm_args.push("-disable-llvm-verifier".into()),
                 "--lto-obj-path" => opts.lto_object = Some(value()?.into()),
-                "--thinlto-jobs" => {
-                    explicit_lto_jobs = true;
-                    let jobs = value()?;
-                    opts.lto_threads = if jobs == "all" {
-                        Some(std::thread::available_parallelism()?.get())
-                    } else {
-                        let n = integer(jobs).context("invalid ThinLTO job count")?;
-                        (n != 0).then_some(n)
-                    };
-                }
+                "--thinlto-jobs" => workers.get_or_insert_default().jobs = Some(value()?),
                 "--lto-library" => opts.lto_library = Some(value()?.into()),
                 "--lto-backend" => opts.lto_backend = Some(value()?.into()),
                 "--thinlto-cache-dir" => opts.lto_cache = Some(value()?.into()),
@@ -596,21 +610,8 @@ fn parse_with(
                     // As in wasm-ld, an empty entry is no entry (--no-entry).
                     opts.entry = Some(value()?.to_owned()).filter(|entry| !entry.is_empty());
                 }
-                "--threads" | "--no-threads" => {
-                    let text = if key == "--no-threads" { "1" } else { value()? };
-                    let n = usize::try_from(auto_radix(text).context("invalid thread count")?)?;
-                    invalid_thread_jobs = bald_args_spelling::numbers::llvm_unsigned(text, 10)
-                        .and_then(|n| u32::try_from(n).ok())
-                        .is_none()
-                        .then_some(text);
-                    ensure!(n != 0, "thread count must be positive");
-                    ensure!(
-                        n <= bald_env::MAX_THREADS,
-                        "--threads: expected a count in 1..={}, got {text}",
-                        bald_env::MAX_THREADS
-                    );
-                    opts.threads = Some(n);
-                }
+                "--threads" => workers.get_or_insert_default().threads = Some(value()?),
+                "--no-threads" => workers.get_or_insert_default().threads = Some("1"),
                 "--no-entry" => {
                     explicit_entry = true;
                     opts.entry = None;
@@ -737,18 +738,23 @@ fn parse_with(
         return Ok(None);
     }
     let interfaces = output.interfaces(memory_names, table, threading);
-    if let Some(requests) = &memory {
-        match requests.resolve() {
-            Ok(limits) => opts.memory = limits,
-            Err(errors) => return Err(configuration_error(Some(errors), interfaces.err(), opts.error_limit)),
+    let limits = memory.as_ref().map(Requests::resolve).transpose();
+    let (partitions, threads) = match &workers {
+        Some(requests) => (requests.partition_count(), requests.linker_workers(bald_env::MAX_THREADS)),
+        None => (Ok(Default::default()), Ok(None)),
+    };
+    let (partitions, interfaces) = match (partitions, limits, threads, interfaces) {
+        (Ok(p), Ok(limits), Ok(threads), Ok(interfaces)) => {
+            if let Some(limits) = limits {
+                opts.memory = limits;
+            }
+            opts.threads = threads;
+            (p, interfaces)
         }
-    }
-    let interfaces = interfaces.map_err(|errors| configuration_error(None, Some(errors), opts.error_limit))?;
+        (p, m, t, i) => return Err(configuration_error(p.err(), m.err(), t.err(), i.err(), opts.error_limit)),
+    };
     if version {
         return Ok(None);
-    }
-    if let Some(value) = invalid_thread_jobs.filter(|_| !explicit_lto_jobs) {
-        return Err(message(format!("--thinlto-jobs: invalid job count: {value}")));
     }
     if print_version {
         let version = bald_args_gnu_defaults::lld_version(false);
@@ -827,9 +833,17 @@ fn parse_with(
     link.global_base = opts.global_base.is_some_and(|base| base != 0);
     link.table_base = explicit_table_base && opts.table_base != 0;
     link.missing_output = (!explicit_output || opts.output.as_os_str().is_empty()) && !opts.lto_adapter.index_only;
-    let validated = link.validate(output, interfaces.table).map_err(|errors| {
-        message(output::limit_errors(errors.messages(), opts.error_limit).collect::<Vec<_>>().join("\n"))
-    })?;
+    let backend = workers.map(|requests| requests.backend(partitions)).transpose();
+    let validated = match (link.validate(output, interfaces.table), backend) {
+        (Ok(validated), Ok(backend)) => {
+            if let Some(backend) = backend {
+                opts.lto_adapter.partitions = backend.partitions.map(|n| n.get() as usize);
+                opts.lto_threads = backend.jobs;
+            }
+            validated
+        }
+        (link, backend) => return Err(link_error(link.err(), backend.err(), opts.error_limit)),
+    };
     opts.sections = validated.sections;
     opts.output_kind = validated.kind;
     opts.table = validated.table;

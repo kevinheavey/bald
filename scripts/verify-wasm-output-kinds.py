@@ -313,6 +313,34 @@ def compare_link_checks(linker, reference, work):
     return count
 
 
+def compare_workers(linker, reference, work):
+    obj = work / "workers.o"
+    subprocess.run(["clang", "--target=wasm32", "-x", "c", "-c", "-", "-o", obj],
+                   input="void _start(void) {}", text=True, check=True)
+    cases = set()
+    for option, valid in (("--threads", "010"), ("--thinlto-jobs", ""), ("--lto-partitions", "4294967297")):
+        bad, good = f"{option}=bad", f"{option}={valid}"
+        for seq in ((bad,), (bad, good), (good, bad)):
+            for mode in ((), ("--help",), ("--version",)):
+                cases.add((*seq, *mode))
+    for threads in ("0x2", "010", "0", "bad"):
+        for jobs in ("", "0", "all", "02", "+2", "4294967295", "4294967296"):
+            pair = (f"--threads={threads}", f"--thinlto-jobs={jobs}")
+            cases.update((pair, pair[::-1]))
+    for errors in (("--lto-partitions=bad", "--page-size=x", "-threads=0", "-r", "--export-table"),
+                   ("--thinlto-jobs=bad", "--lto-partitions=4294967296", "-r", "--compress-relocations"),
+                   ("--thinlto-jobs=bad", "--lto-partitions=0", "--import-table", "--export-table")):
+        for seq in (errors, tuple(reversed(errors))):
+            for mode in (("--help",), ("--version",), *((f"--error-limit={n}",) for n in range(6))):
+                cases.add((*seq, *mode))
+    for flags in sorted(cases):
+        expected = outcome(reference, flags, obj, work / "ref.wasm")
+        actual = outcome(linker, flags, obj, work / "bald.wasm")
+        if expected != actual:
+            raise ValueError((flags, expected, actual))
+    return len(cases)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--linker", type=Path, required=True)
@@ -324,4 +352,5 @@ if __name__ == "__main__":
         partial = compare_partial_bases(args.linker.resolve(strict=True), args.reference, Path(directory))
         names = compare_memory_interfaces(args.linker.resolve(strict=True), args.reference, Path(directory))
         checks = compare_link_checks(args.linker.resolve(strict=True), args.reference, Path(directory))
-    print(f"Verified {count} output-kind, {tables} table and threading, {partial} partial-link and {names} memory-interface and {checks} link-validation comparisons.")
+        workers = compare_workers(args.linker.resolve(strict=True), args.reference, Path(directory))
+    print(f"Verified {workers} worker-control, {count} output-kind, {tables} table and threading, {partial} partial-link and {names} memory-interface and {checks} link-validation comparisons.")

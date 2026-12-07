@@ -8446,6 +8446,7 @@ name = "bald-lld-lto-options"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "bald-args-spelling",
  "bald-lto-control",
  "libc",
 ]
@@ -19861,6 +19862,7 @@ dependencies = [
  "bald-cache-path-policy",
  "bald-env",
  "bald-input-file-name",
+ "bald-lld-lto-options",
  "bald-llvm-lto-adapter",
  "bald-llvm-lto-types",
  "bald-lto-assembly",

@@ -41,7 +41,7 @@ fn wasm_integer_options_follow_their_sign_and_whitespace_rules() {
             );
             assert_eq!(
                 parse(&["-o", "test.wasm", &format!("{option}={malformed}"), "input.o"], false).is_ok(),
-                accepts_negative,
+                accepts_negative || (option == "--thinlto-jobs" && malformed.is_empty()),
                 "{option}={malformed:?}"
             );
         }
