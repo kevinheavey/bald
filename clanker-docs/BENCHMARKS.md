@@ -324,20 +324,26 @@ branch, compared against wrong output.
 Native Windows links of public applications replayed with
 `scripts/bench-windows-apps.py`: fresh full links with a full PDB,
 `BALD_CACHE=0`, warm inputs; every output passed runtime and LLDB checks.
-2026-12-06, AMD EPYC 9254 (24 cores, 48 threads, Windows Server 2025) after a
-reboot, Bald 5e419f9316, medians of eight rounds in position- and
+2026-12-07, AMD EPYC 9254 (24 cores, 48 threads, Windows Server 2025),
+Bald ccbce4e55, medians of eight rounds in position- and
 predecessor-balanced order, rival/Bald paired median ratios with 95%
 bootstrap intervals ("Fastest RAD" is the faster of RAD 0.9.28-alpha's two
-page modes; Bald beat both modes and LLD in all 48 rounds):
+page modes; Bald beat both modes and LLD in all 96 rounds):
 
 | Program | Bald | Fastest RAD/Bald | LLD/Bald |
 |---|---:|---:|---:|
-| SQLite 3.50.4 | 35.0 ms | 2.17 [2.03, 2.18] | 2.26 [2.15, 2.27] |
-| ripgrep 15.1.0 | 96.5 ms | 1.69 [1.66, 1.70] | 2.12 [2.09, 2.14] |
-| Godot 4.4.1 | 0.851 s | 1.43 [1.43, 1.45] | 3.23 [3.18, 3.26] |
-| Clang 22.1.8 | 0.763 s | 1.69 [1.65, 1.71] | 3.10 [3.06, 3.13] |
-| LLD 22.1.8 | 0.483 s | 1.63 [1.60, 1.64] | 2.95 [2.90, 2.98] |
-| Blender 4.5.3 | 1.560 s | 1.53 [1.48, 1.55] | 2.44 [2.31, 2.47] |
+| SQLite 3.50.4 | 34.4 ms | 2.23 [2.21, 2.24] | 2.33 [2.30, 2.36] |
+| ripgrep 15.1.0 | 98.3 ms | 1.66 [1.65, 1.68] | 2.13 [2.10, 2.14] |
+| Godot 4.4.1 | 0.864 s | 1.59 [1.56, 1.60] | 3.25 [3.20, 3.28] |
+| Clang 22.1.8 | 0.779 s | 1.85 [1.83, 1.86] | 3.13 [3.10, 3.15] |
+| LLD 22.1.8 | 0.492 s | 1.78 [1.67, 1.79] | 2.91 [2.76, 2.94] |
+| Blender 4.5.3 | 1.602 s | 1.62 [1.55, 1.65] | 2.39 [2.28, 2.43] |
+| zstd 1.5.7 | 47.3 ms | 1.80 [1.78, 1.80] | 2.70 [2.66, 2.71] |
+| CPython 3.13.18 (`python313.dll`) | 76.4 ms | 1.36 [1.35, 1.37] | 2.44 [2.43, 2.46] |
+| curl 8.23.0 (`libcurl.dll`) | 45.4 ms | 1.47 [1.45, 1.48] | 1.88 [1.87, 1.91] |
+| uv 0.13.13 | 1.138 s | 1.48 [1.45, 1.49] | 2.69 [2.63, 2.72] |
+| CMake 3.31.12 (MSVC) | 0.481 s | 1.47 [1.46, 1.49] | 2.63 [2.61, 2.67] |
+| DuckDB 1.5.6 (MSVC) | 0.833 s | 1.19 [1.17, 1.21] | 2.39 [2.37, 2.43] |
 
 Chromium's `chrome.dll` (pinned revision, monolithic full-debug build, 23,844
 inputs) replayed with `scripts/bench-chromium-windows.py`: 2026-12-06, the
@@ -403,6 +409,24 @@ its image and PDB:
 The set's CPU time fell from 7.8 to 2.4 s (J=1). 22163729a opened the shared
 `vc143.pdb` once per object; 48 links doing so at once serialized on that
 file, 1.6 s per link.
+
+9254208cd then confined each short link to the SMT sibling of the CPU it
+starts on rather than always the first: piled links had crowded the first
+siblings and left the others idle. Against 4486d1f17's placement, N copies
+at once (24 rounds, an identical-binary control within 3%): SQLite 0.784
+(N=48) and 0.861 (96), zstd 0.942 (48), curl 0.904 (48), `python313.dll`
+0.870 (48); one link at a time unchanged. Whole build sets at Bald
+9254208cd (six rounds), with uv's 82 links (build scripts, proc-macro DLLs
+and `uv.exe`, Cargo profiling profile):
+
+| Link set | Bald | LLD 22.1.8 | MSVC `link.exe` 14.52 |
+|---|---:|---:|---:|
+| uv, J=1 | 3.752 s | 8.865 s | 9.559 s |
+| uv, J=8 | 1.531 s | 4.013 s | 4.535 s |
+| uv, J=48 | 1.358 s | 3.473 s | 4.093 s |
+| CPython, J=1 | 1.278 s | 2.401 s | 2.394 s |
+| CPython, J=8 | 0.196 s | 0.380 s | 0.409 s |
+| CPython, J=48 | 0.136 s | 0.323 s | 0.320 s |
 
 The previous snapshot (2026-11-24 to 26, Ryzen 9 9950X, 16 cores) measured
 Bald 1.15-1.66 times faster than the fastest RAD and 1.65-2.13 times faster
