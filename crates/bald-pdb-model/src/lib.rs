@@ -2,6 +2,7 @@ use anyhow::Result;
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_error::implementation::integer_context as int_context;
 pub mod injected;
+pub mod names;
 pub mod scope;
 #[derive(Clone)]
 pub struct PublicSymbol<'a> {
