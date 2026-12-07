@@ -32,6 +32,19 @@ also exercises link-then-rename, strip-in-place and delete-before-link with
 successive edits. Use `--targets` to change the fan-out, and
 `--linker-threads N` to pass `--threads=N` to the measured linker.
 
+## Cargo test link waves, linkers only
+
+`scripts/bench-cargo-test.py capture` builds a real workspace's test
+binaries from scratch and after each of a few code edits, recording every
+link; `run` replays each state's links as Cargo ran them, `--jobs` at a time,
+for each linker, with no compilation in the timing. State s0 is a clean (CI)
+build, later states edits. Writes are flushed between states, as compiling
+between link waves lets them be: without that, an edit's links measured two
+to four times slower on nushell. 2026-12-08 on 96 CPUs: nushell's 64 test
+binaries (0.2-4 GB), clean build Bald 5.9-8.2 s and Mold 3 7.3-7.7 s, first
+edit 5.4-6.9 s and 5.0-5.3 s, later edits 0.8-2.1 s and 4.8-5.2 s; tokio's
+190 on 8 CPUs, clean 2.97 s and 3.91 s, edits 1.57 s and 3.56 s.
+
 ## Development iteration
 
 Use a short, targeted comparison while changing code. With frozen baseline

@@ -563,7 +563,7 @@ pub fn tried(
     }
     let bytes = inputs.iter().map(|input| input.data.len()).sum::<usize>();
     match bald_elf_replace_spaced::Record::of(Some(cache)).large(bytes) {
-        true => Err(format!("the edit changes {} MiB, as much as one a full link placed sooner", bytes >> 20)),
+        true => Err(format!("the edit changes {} KiB, as much as one a full link placed sooner", bytes >> 10)),
         false => Ok(()),
     }
 }

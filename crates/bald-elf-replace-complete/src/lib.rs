@@ -152,7 +152,7 @@ impl<'a> Reach<'a> {
                 return;
             }
             let roots = &self.roots;
-            let walked: Vec<(usize, Vec<(&'a [u8], bool)>)> = (grown.par_iter())
+            let walked: Vec<_> = (grown.par_iter())
                 .map(|&at| {
                     let c = &changed[at];
                     let object = &c.object;

@@ -67,8 +67,7 @@ def summarize(samples: list[dict], rounds: int) -> dict:
     return result
 
 
-def run_sample(manifest, arm, binary, directory, round_index, probe, lldb, python_home, runtime_cache=None,
-               validated=None):
+def run_sample(manifest, arm, binary, directory, round_index, probe, lldb, python_home, runtime_cache=None):
     directory.mkdir(parents=True, exist_ok=False)
     # A DLL keeps the name its host imports; the host is copied beside it.
     executable = directory / manifest.get('output_name', 'app.exe')
@@ -111,17 +110,8 @@ def run_sample(manifest, arm, binary, directory, round_index, probe, lldb, pytho
         sample['artifacts'] = common.output_artifacts(executable)
         sample['timings_seconds']['output_hash'] = time.perf_counter() - start
         start = time.perf_counter()
-        # Outputs are deterministic: bytes already validated in this workload
-        # behave identically, so check each distinct output once. Different
-        # bytes, or no record of earlier ones, get the full native validation.
-        identity = tuple((Path(a['path']).name, a['bytes'], a['sha256']) for a in sample['artifacts'])
-        if validated is not None and identity in validated:
-            sample['validation'] = {'passed': True, 'reused_from': validated[identity]}
-        else:
-            sample['validation'] = probe.validate(manifest, executable, directory, lldb, python_home,
-                                                   artifacts=sample['artifacts'])
-            if validated is not None and sample['validation'].get('passed'):
-                validated[identity] = str(directory)
+        sample['validation'] = probe.validate(manifest, executable, directory, lldb, python_home,
+                                               artifacts=sample['artifacts'])
         sample['timings_seconds']['validation'] = time.perf_counter() - start
         start = time.perf_counter()
         if [common.record(Path(r['path'])) for r in sample.get('runtime_support', [])] != sample.get('runtime_support', []):
@@ -239,7 +229,6 @@ def main():
                 paths = [Path(item['path']) for item in manifest['inputs']] + [manifest_path, *script_paths, *binaries.values(), lldb]
                 initial = common.snapshot(paths)
                 workload = {'manifest': manifest, 'manifest_file': common.record(manifest_path), 'samples': [], 'disabled': {}}
-                validated: dict = {}
                 report['workloads'][name] = workload
                 save_json(report_path, report)
                 orders = comparison_orders(rounds)
@@ -253,8 +242,7 @@ def main():
                             raise ValueError('Inputs or benchmark tools changed during comparison')
                         idle = chromium.quiet_cpu()
                         sample_dir = directory / name / f'{round_index + 1:02}-{arm}'
-                        sample = run_sample(manifest, arm, binaries[arm], sample_dir, round_index, probe, lldb, python_home,
-                                            validated=validated)
+                        sample = run_sample(manifest, arm, binaries[arm], sample_dir, round_index, probe, lldb, python_home)
                         sample['pre_sample_cpu_percent'] = idle
                         workload['samples'].append(sample)
                         if 'failure' in sample:
