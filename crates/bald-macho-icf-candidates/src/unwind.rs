@@ -107,7 +107,7 @@ pub(crate) fn scan(
             match &mut boundaries {
                 InlineRecords::Empty if count > 1 => boundaries = InlineRecords::Many(Vec::with_capacity(count)),
                 InlineRecords::Many(boundaries) => boundaries.reserve(count),
-                _ => {}
+                InlineRecords::Empty | InlineRecords::One(_) => {}
             }
         }
         for (index, [function, personality, lsda]) in relocs.iter().copied().enumerate() {
@@ -182,7 +182,7 @@ fn finish_tables(
             values.as_slice()
         }
         // A table can only be clipped when there is another start in the same section.
-        _ => &[],
+        InlineRecords::Empty | InlineRecords::One(_) => &[],
     };
     let mut next_boundary = 0;
     let mut previous: Option<MetadataRange> = None;
