@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import hashlib
 import importlib.util
 import json
@@ -13,6 +14,16 @@ import subprocess
 import sys
 from pathlib import Path
 from types import ModuleType
+
+
+def files_outside_target(directory: Path, pattern: str) -> list[Path]:
+    """Return sorted matching paths without walking Cargo build directories."""
+    matches = []
+    for parent, dirs, files in os.walk(directory):
+        if "target" in dirs:
+            dirs.remove("target")
+        matches.extend(Path(parent, name) for name in fnmatch.filter(dirs + files, pattern))
+    return sorted(matches)
 
 
 def require_linux_x86_64(test) -> None:

@@ -4,6 +4,8 @@
 from pathlib import Path
 import re
 
+from script_support import files_outside_target
+
 
 TOKEN = re.compile(
     r'(?P<comment>//[^\n]*)|(?P<block>/\*)'
@@ -95,9 +97,7 @@ def main(root: Path | None = None) -> int:
     root = root if root is not None else Path(__file__).resolve().parent.parent
     found = []
     for directory in ("crates", "fuzz"):
-        for source in sorted((root / directory).rglob("*.rs")):
-            if "target" in source.relative_to(root).parts:
-                continue
+        for source in files_outside_target(root / directory, "*.rs"):
             for line in path_attribute_lines(source.read_text("utf-8")):
                 found.append(f"{source.relative_to(root)}:{line}: forbidden #[path] attribute")
     for entry in found:
