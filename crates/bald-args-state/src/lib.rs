@@ -75,22 +75,16 @@ impl<'state, 'arg> InputScope<'state, 'arg> {
     pub fn set_whole_archive(&mut self, enabled: bool) {
         self.input.whole_archive = enabled;
     }
-    pub fn lld_bracket(&mut self, start: bool, lib: bool) {
-        self.input.lld_bracket(start, lib);
+    pub fn bracket(&mut self, bracket: InputBracket, lld: bool) -> Result<(), &'static str> {
+        self.input.bracket(bracket, lld)
     }
-    /// Enter (`true`) or leave a group; the previous state.
-    pub fn set_in_group(&mut self, inside: bool) -> bool {
-        let previous = self.input.in_group();
-        if inside {
-            if self.input.group_depth == 0 {
-                self.input.groups += 1;
-            }
-            self.input.group_depth += 1;
-        } else {
-            self.input.group_depth = self.input.group_depth.saturating_sub(1);
-        }
-        previous
-    }
+}
+#[derive(Clone, Copy)]
+pub enum InputBracket {
+    StartGroup,
+    EndGroup,
+    StartLib,
+    EndLib,
 }
 #[derive(Default)]
 pub struct InputState<'arg> {
@@ -105,7 +99,10 @@ pub struct InputState<'arg> {
     pub lazy_objects: bool,
     /// How deeply `--start-group` ... `--end-group` brackets are open.
     pub group_depth: u32,
+    /// Number of distinct group IDs allocated so far.
     pub groups: u32,
+    /// ID to stamp on grouped inputs. LLD clears it even if later objects remain lazy.
+    operand_group: u32,
     /// LLD bracket policy and its first misuse; GNU ignores it.
     pub lld_in_lib: bool,
     pub lld_in_group: bool,
@@ -130,21 +127,48 @@ impl<'arg> InputState<'arg> {
             self.lib_dirs.extend(dirs.map(PathBuf::from));
         }
     }
-    /// Track LLD group/lib brackets, preserving the first error.
-    pub fn lld_bracket(&mut self, start: bool, lib: bool) {
-        let error = match (start, lib) {
-            (true, false) if self.lld_in_group => Some("nested --start-group"),
-            (false, false) if !self.lld_in_group => Some("stray --end-group"),
-            (true, true) if self.lld_in_lib => Some("nested --start-lib"),
-            (true, true) if self.lld_in_group => Some("may not nest --start-lib in --start-group"),
-            (false, true) if !self.lld_in_lib => Some("stray --end-lib"),
+    pub fn bracket(&mut self, bracket: InputBracket, lld: bool) -> Result<(), &'static str> {
+        use InputBracket::{EndGroup, EndLib, StartGroup, StartLib};
+        let start = matches!(bracket, StartGroup | StartLib);
+        let error = match bracket {
+            StartGroup if self.lld_in_group => Some("nested --start-group"),
+            EndGroup if !self.lld_in_group => Some("stray --end-group"),
+            StartLib if self.lld_in_lib => Some("nested --start-lib"),
+            StartLib if self.lld_in_group => Some("may not nest --start-lib in --start-group"),
+            EndLib if !self.lld_in_lib => Some("stray --end-lib"),
             _ => None,
         };
         self.lld_bracket_error = self.lld_bracket_error.or(error);
-        if lib {
+        if matches!(bracket, StartLib | EndLib) {
             self.lld_in_lib = start;
+            self.lazy_objects = start;
         }
+        let was_in_group = self.lld_in_group;
         self.lld_in_group = start;
+        if lld {
+            // Both openers establish a group. --end-group can close it while
+            // leaving --start-lib's lazy extraction in effect for later inputs.
+            if start && !was_in_group {
+                self.groups += 1;
+            }
+            self.group_depth = u32::from(start);
+            self.operand_group = if start { self.groups } else { 0 };
+        } else {
+            match bracket {
+                StartLib => self.groups += 1,
+                StartGroup => {
+                    if self.group_depth == 0 {
+                        self.groups += 1;
+                    }
+                    self.group_depth += 1;
+                }
+                EndGroup if self.group_depth == 0 => return Err("group ended before it began"),
+                EndGroup => self.group_depth -= 1,
+                EndLib => {}
+            }
+            self.operand_group = self.groups;
+        }
+        Ok(())
     }
     pub fn named_file_position(&self, index: usize) -> bald_args_common::NamedFilePosition {
         bald_args_common::NamedFilePosition {
@@ -169,7 +193,7 @@ impl<'arg> InputState<'arg> {
             link_static: self.link_static,
             binary: self.binary_format,
             lazy: self.lazy_objects,
-            group: if self.in_group() || self.lazy_objects { self.groups } else { 0 },
+            group: if self.in_group() || self.lazy_objects { self.operand_group } else { 0 },
         }
     }
     #[inline]

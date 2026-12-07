@@ -141,17 +141,10 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             state.pe.no_default_libraries = true;
             state.common.information.no_standard_libraries = true;
         }
-        "--start-group" | "-(" => {
-            state.input.lld_bracket(true, false);
-            if state.input.set_in_group(true) && state.common.mode.lld() {
-                return Err(msg(format!("{arg}: may not nest groups")));
-            }
-        }
-        "--end-group" | "-)" => {
-            state.input.lld_bracket(false, false);
-            if !state.input.set_in_group(false) {
-                return Err(msg(format!("{arg}: group ended before it began")));
-            }
+        "--start-group" | "-(" | "--end-group" | "-)" => {
+            use bald_args_state::InputBracket::{EndGroup, StartGroup};
+            let bracket = if matches!(arg, "--start-group" | "-(") { StartGroup } else { EndGroup };
+            state.input.bracket(bracket, state.common.mode.lld()).map_err(|error| msg(format!("{arg}: {error}")))?;
         }
         // GNU ld and lld keep one discard mode, so either undoes an earlier
         // -x; ld64's -X does nothing.

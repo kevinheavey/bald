@@ -171,14 +171,10 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         // --start-lib/--end-lib: the objects between them join the link
         // the way archive members do — only if they resolve something.
         // rustc's lld invocations bracket rlib objects this way.
-        "--start-lib" => {
-            state.input.lld_bracket(true, true);
-            state.input.groups += 1;
-            state.input.lazy_objects = true;
-        }
-        "--end-lib" => {
-            state.input.lld_bracket(false, true);
-            state.input.lazy_objects = false;
+        "--start-lib" | "--end-lib" => {
+            use bald_args_state::InputBracket::{EndLib, StartLib};
+            let bracket = if arg == "--start-lib" { StartLib } else { EndLib };
+            state.input.bracket(bracket, state.common.mode.lld()).map_err(anyhow::Error::msg)?;
         }
         // As in GNU ld and lld, both also stop linking against shared
         // libraries from here on (-Bstatic): one unaligned segment is no
