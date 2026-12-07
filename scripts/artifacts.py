@@ -53,6 +53,8 @@ def sha256(path: Path) -> str:
 VENDOR_RUNTIME_FILES = {'ucrtbase.dll', 'vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll', 'concrt140.dll',
                         'msvcp140_atomic_wait.dll', 'vccorlib140.dll', 'dbghelp.dll', 'dbgcore.dll', 'symsrv.dll',
                         'msdia140.dll', 'd3dcompiler_47.dll', 'dxil.dll'}
+# lld-link options whose value is an input file the link reads.
+FILE_OPTIONS = {'manifestinput', 'natvis', 'def', 'order', 'stub'}
 # What scripts/windows-probes/chromium-runtime-probe.ps1 copies to run chrome.exe.
 CHROMIUM_RUNTIME = ('.dll', '.pak', '.bin', '.dat', '.manifest', '.xml')
 
@@ -86,7 +88,14 @@ def pack_chromium(args: argparse.Namespace) -> None:
     bench = load_script('bench-chromium-windows.py', 'chromium_bench')
     build = args.build.resolve()
     root = build.parent.parent
-    _, _, _, _, paths = bench.capture_inputs(build, args.evidence)
+    _, arguments, _, response_text, paths = bench.capture_inputs(build, args.evidence)
+    # Options name inputs too: manifests, debugger visualizers, definitions.
+    for token in bench.windows_arguments(arguments) + bench.windows_arguments(response_text):
+        option, _, value = token.partition(':')
+        if option.lower().lstrip('/-') in FILE_OPTIONS and value:
+            path = build / value.lstrip('@')
+            if path.is_file():
+                paths.append(path)
     files: dict[str, Path] = {}
     required = []
 
