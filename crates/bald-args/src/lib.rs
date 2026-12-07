@@ -249,7 +249,7 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
             }
             if lld
                 && !pe_gnu
-                && let Some(error) = state.input.lld_bracket_error
+                && let Some(error) = state.input.lld_brackets.error()
             {
                 bail!("{error}");
             }
@@ -766,7 +766,7 @@ fn finish_parse<'arg>(
         input_stack: _,
     } = state;
     optimization.opt_level = Some(macho.optimize);
-    let InputState { inputs, lib_dirs, as_needed, link_static, lld_bracket_error, lld_options, .. } = input;
+    let InputState { inputs, lib_dirs, as_needed, link_static, lld_brackets, lld_options, .. } = input;
 
     let no_section_headers = elf_link.z.no_section_headers;
     let allow_multiple_def = elf_link.z.multiple_definitions.allowed();
@@ -793,7 +793,7 @@ fn finish_parse<'arg>(
         as_needed,
     )?;
     bald_args_ordering_fragment::apply(&mut elf)?;
-    elf.linking.lld_bracket_error = lld_bracket_error;
+    elf.linking.lld_bracket_error = lld_brackets.error();
     elf.linking.lld_options = lld_options;
     if elf.linking.in_implib.is_some() && !elf.linking.cmse_implib {
         bail!("--in-implib may not be used without --cmse-implib");

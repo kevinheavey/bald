@@ -1,6 +1,6 @@
 //! Forced real-name aliases retain their literal binding until wrapping is captured.
 use bald_input_name::NameHashKeys;
-use bald_resolve_types::{Global, RANK_STRONG, RANK_WEAK, NameIndex, lookup_gidx};
+use bald_resolve_types::{Global, NameIndex, RANK_STRONG, RANK_WEAK, lookup_gidx};
 use bald_script_name::Name;
 
 /// Normalize only real aliases. `-u X` must not strengthen a resolved weak X.

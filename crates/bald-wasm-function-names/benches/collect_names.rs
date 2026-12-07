@@ -1,6 +1,7 @@
 //! Function-name collection; objects, maps and output storage are built untimed.
 use bald_ragged_table::RaggedTable;
 use bald_wasm_binary::binary::{name, section};
+use bald_wasm_binary::debug_names::DebugNamesBuilder;
 use bald_wasm_function_names::function_names::{collect, collect_serial};
 use bald_wasm_object::object::Symbol;
 use bald_wasm_parse::parse::parse;
@@ -26,6 +27,7 @@ fn main() {
     let mut functions = Vec::new();
     let mut expected = Vec::new();
     for (oi, object) in objects.iter_mut().enumerate() {
+        let mut debug = DebugNamesBuilder::default();
         for (ci, id) in ids[oi].iter_mut().enumerate() {
             let index = (oi * per + ci) as u32;
             *id = Some(index);
@@ -40,15 +42,13 @@ fn main() {
                 name: "fallback",
             });
             if mode != "none" && (mode != "sparse" || ci.is_multiple_of(16)) {
-                object.debug_names.insert((1, ci as u32), "literal");
+                debug.insert((1, ci as u32), "literal");
                 if demangle {
                     expected.push(index);
                 }
             }
         }
-    }
-    for object in &mut objects {
-        object.debug_names.compact();
+        object.debug_names = debug.finish();
     }
     let mut names = vec![None; count * per];
     let run = |names: &mut [_]| {

@@ -1,40 +1,17 @@
-use crate::{DEFINED, Frontier, IdState, REFERENCED, SymbolIds, mark};
+use crate::{Frontier, IdState, SymbolIds};
 use anyhow::Result;
 use rustc_hash::FxHashSet;
-use std::cmp::Reverse;
-use std::collections::BinaryHeap;
+use std::{cmp::Reverse, collections::BinaryHeap};
 type Member = (usize, u64);
 type Key = (u64, usize, usize, u64, usize);
 
 /// Walk ordinary archives in command-line order.
 pub fn extend<D, I, F, S>(
-    previous: IdState,
-    defined: D,
-    roots: I,
-    definer: impl FnMut(usize) -> Option<Member>,
-    load: F,
-) -> Result<(FxHashSet<Member>, IdState)>
-where
-    D: IntoIterator<Item = usize>,
-    I: IntoIterator<Item = (usize, bool)>,
-    F: FnMut(Member, &usize, &Frontier<'_>) -> Result<S>,
-    S: SymbolIds,
-{
-    scheduled(previous, defined, roots, definer, load, |member, _| member.0 as u64)
-}
-
-/// Continue extraction in archive/map order. A newly referenced member before
-/// the current cursor waits for the next pass over that archive; a later one
-/// joins this pass. Sorted initial roots merge with a heap of new references,
-/// without rescanning every archive symbol for each extracted member. The
-/// scheduler places group rescans and repeated archive occurrences in input order.
-fn scheduled<D, I, F, S>(
-    previous: IdState,
+    mut state: IdState,
     defined: D,
     roots: I,
     mut definer: impl FnMut(usize) -> Option<Member>,
     mut load: F,
-    mut schedule: impl FnMut(Member, usize) -> u64,
 ) -> Result<(FxHashSet<Member>, IdState)>
 where
     D: IntoIterator<Item = usize>,
@@ -42,67 +19,105 @@ where
     F: FnMut(Member, &usize, &Frontier<'_>) -> Result<S>,
     S: SymbolIds,
 {
-    anyhow::ensure!(previous.can_extend(), "cannot extend unresolved archive claims");
-    let mut state = previous.bits;
-    for id in defined {
-        mark(&mut state, id, DEFINED)?;
+    anyhow::ensure!(state.can_extend(), "cannot extend unresolved archive claims");
+    state.add_definitions(defined)?;
+    let mut members = ScheduledMembers::default();
+    let mut schedule = |member: Member, _| member.0 as u64;
+    members.add_roots(&mut state, roots, &mut definer, &mut schedule)?;
+    while members.step(&mut state, &mut definer, &mut load, &mut schedule)? {}
+    Ok((members.into_pulled(), state))
+}
+
+/// Continue extraction in archive/map order. A newly referenced member before
+/// the current cursor waits for the next pass over that archive; a later one
+/// joins this pass. Sorted roots merge with a heap of dynamic references.
+#[derive(Default)]
+pub struct ScheduledMembers {
+    queue: BinaryHeap<Reverse<(Key, bool)>>,
+    roots: Vec<(Key, bool)>,
+    pending: Vec<usize>,
+    pulled: FxHashSet<Member>,
+}
+
+impl ScheduledMembers {
+    #[inline]
+    pub fn add_roots(
+        &mut self,
+        state: &mut IdState,
+        roots: impl IntoIterator<Item = (usize, bool)>,
+        definer: &mut impl FnMut(usize) -> Option<Member>,
+        schedule: &mut impl FnMut(Member, usize) -> u64,
+    ) -> Result<()> {
+        self.queue.extend(self.roots.drain(..).map(Reverse));
+        for (id, force) in roots {
+            if state.reference(id)?
+                && (force || !state.is_defined(id))
+                && let Some((archive, offset)) = definer(id)
+            {
+                self.roots.push(((schedule((archive, offset), id), 0, archive, offset, id), force));
+                self.pending.push(id);
+            }
+        }
+        self.roots.sort_unstable_by(|a, b| b.cmp(a));
+        Ok(())
     }
-    let mut queue: BinaryHeap<Reverse<(Key, bool)>> = BinaryHeap::new();
-    let mut initial = Vec::new();
-    let mut pending = Vec::new();
-    for (id, force) in roots {
-        if mark(&mut state, id, REFERENCED)?
-            && (force || state[id] & DEFINED == 0)
-            && let Some((archive, offset)) = definer(id)
-        {
-            initial.push(((schedule((archive, offset), id), 0, archive, offset, id), force));
-            pending.push(id);
+
+    #[inline]
+    pub fn next_event(&self) -> Option<u64> {
+        let root = self.roots.last().map(|entry| (entry.0).0);
+        let queued = self.queue.peek().map(|Reverse(entry)| (entry.0).0);
+        match (root, queued) {
+            (Some(root), Some(queued)) => Some(root.min(queued)),
+            (root, queued) => root.or(queued),
         }
     }
-    initial.sort_unstable_by(|a, b| b.cmp(a));
-    let mut pulled = FxHashSet::default();
-    let mut unresolved_claims = Vec::new();
-    loop {
-        let next = if initial.last().is_some_and(|root| queue.peek().is_none_or(|queued| *root <= queued.0)) {
-            initial.pop()
+
+    /// Consume one scheduled claim so callers can interleave ordinary inputs.
+    /// Returns false when both queues are exhausted.
+    #[inline]
+    pub fn step<S: SymbolIds>(
+        &mut self,
+        state: &mut IdState,
+        definer: &mut impl FnMut(usize) -> Option<Member>,
+        load: &mut impl FnMut(Member, &usize, &Frontier<'_>) -> Result<S>,
+        schedule: &mut impl FnMut(Member, usize) -> u64,
+    ) -> Result<bool> {
+        let next = if self.roots.last().is_some_and(|root| self.queue.peek().is_none_or(|member| *root <= member.0)) {
+            self.roots.pop()
         } else {
-            queue.pop().map(|Reverse(entry)| entry)
+            self.queue.pop().map(|Reverse(entry)| entry)
         };
-        let Some(((event, pass, archive, offset, name), force)) = next else { break };
-        if !force && state[name] & DEFINED != 0 {
-            continue;
+        let Some(((event, pass, archive, offset, name), force)) = next else { return Ok(false) };
+        if !force && state.is_defined(name) {
+            return Ok(true);
         }
         let member = (archive, offset);
-        if !pulled.insert(member) {
-            if state[name] & DEFINED == 0 {
-                unresolved_claims.push(name);
+        if !self.pulled.insert(member) {
+            if !state.is_defined(name) {
+                state.claim(name);
             }
-            continue;
+            return Ok(true);
         }
-        let frontier = Frontier { queue: &pending, state: &state, event };
-        let symbols = load(member, &name, &frontier)?;
-        for &id in symbols.defined() {
-            mark(&mut state, id, DEFINED)?;
-        }
-        if state[name] & DEFINED == 0 {
-            unresolved_claims.push(name);
+        let symbols = load(member, &name, &state.frontier(&self.pending, event))?;
+        state.add_definitions(symbols.defined().iter().copied())?;
+        if !state.is_defined(name) {
+            state.claim(name);
         }
         for &id in symbols.undefined() {
-            if mark(&mut state, id, REFERENCED)?
-                && state[id] & DEFINED == 0
-                && let Some((next_archive, next_offset)) = definer(id)
+            if state.reference(id)?
+                && !state.is_defined(id)
+                && let Some(member) = definer(id)
             {
-                let member = (next_archive, next_offset);
                 let next_event = schedule(member, id);
-                let next_pass = if next_event == event && next_archive == archive {
-                    pass + usize::from(next_offset < offset)
-                } else {
-                    0
-                };
-                queue.push(Reverse(((next_event, next_pass, next_archive, next_offset, id), false)));
-                pending.push(id);
+                let next_pass =
+                    if next_event == event && member.0 == archive { pass + usize::from(member.1 < offset) } else { 0 };
+                self.queue.push(Reverse(((next_event, next_pass, member.0, member.1, id), false)));
+                self.pending.push(id);
             }
         }
+        Ok(true)
     }
-    Ok((pulled, IdState { bits: state, unresolved_claims }))
+    pub fn into_pulled(self) -> FxHashSet<Member> {
+        self.pulled
+    }
 }

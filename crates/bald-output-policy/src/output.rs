@@ -29,6 +29,8 @@ pub struct OutputPolicy {
     large_section_copy_min_bytes: usize,
     large_section_copy_chunks_per_worker: usize,
     large_section_copy_min_chunk_bytes: usize,
+    ordered_piece_jobs: usize,
+    hybrid_ordered_piece_jobs: usize,
 }
 
 pub const PRODUCTION: OutputPolicy = OutputPolicy {
@@ -54,6 +56,8 @@ pub const PRODUCTION: OutputPolicy = OutputPolicy {
     large_section_copy_min_bytes: 4 << 20,
     large_section_copy_chunks_per_worker: 8,
     large_section_copy_min_chunk_bytes: 1 << 20,
+    ordered_piece_jobs: 2048,
+    hybrid_ordered_piece_jobs: 256,
 };
 
 impl OutputPolicy {
@@ -153,6 +157,20 @@ impl OutputPolicy {
         let chunks = workers.saturating_mul(self.large_section_copy_chunks_per_worker);
         Some(bytes.div_ceil(chunks).max(self.large_section_copy_min_chunk_bytes))
     }
+
+    /// The most jobs one piece of an ordered (streaming) write takes,
+    /// whatever their bytes. Without a cap, a run of tiny sections becomes
+    /// one piece and the write's tail (ClickHouse's 100k-job `.rodata`
+    /// runs). A hybrid host's pieces are smaller: a piece's cost follows its
+    /// relocations, not its bytes, and one left on an efficiency core ends
+    /// the write. On the i9, Godot debug's ~2,600 `.debug_macro` jobs (a
+    /// kept-twin lookup per relocation) were the last two pieces, on 1-3
+    /// threads: 256 made the link 3.5% faster and ClickHouse release 1.3%,
+    /// other links level. The EPYC measured level to 2.5% slower with 256.
+    #[inline]
+    pub fn ordered_piece_jobs(self, hybrid: bool) -> usize {
+        if hybrid { self.hybrid_ordered_piece_jobs } else { self.ordered_piece_jobs }
+    }
 }
 
 #[cfg(test)]
@@ -186,6 +204,12 @@ mod tests {
             PRODUCTION.streaming_write(true, 2 << 30, 0),
             Some(StreamingWriteRoute { workers: 32, ordered_chunk_bytes: 8 << 20, giant: true })
         );
+    }
+
+    #[test]
+    fn hybrid_hosts_take_smaller_ordered_pieces() {
+        assert_eq!(PRODUCTION.ordered_piece_jobs(false), 2048);
+        assert_eq!(PRODUCTION.ordered_piece_jobs(true), 256);
     }
 
     #[test]

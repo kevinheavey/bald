@@ -305,6 +305,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-args-brackets"
+version = "1.0.0"
+
+[[package]]
 name = "bald-args-build-elf"
 version = "1.0.0"
 dependencies = [
@@ -492,6 +496,7 @@ name = "bald-args-parse-a"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "bald-args-brackets",
  "bald-args-common",
  "bald-args-diagnostics",
  "bald-args-elf",
@@ -516,6 +521,7 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-aarch64-errata-types",
+ "bald-args-brackets",
  "bald-args-common",
  "bald-args-diagnostics",
  "bald-args-elf",
@@ -796,6 +802,7 @@ name = "bald-args-state"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "bald-args-brackets",
  "bald-args-common",
  "bald-args-elf",
  "bald-args-elf-formats",
@@ -2097,6 +2104,7 @@ dependencies = [
  "bald-native-types",
  "bald-output-io",
  "bald-output-policy",
+ "bald-output-prepopulate",
  "bald-output-retain",
  "bald-performance-policy",
  "bald-pool",
@@ -8221,7 +8229,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-link-isolate"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bald-env",
  "bald-error",
@@ -11797,6 +11805,7 @@ dependencies = [
  "bald-output-policy",
  "bald-output-synthetic",
  "bald-parallel-write",
+ "bald-pool-topology",
  "bald-rayon",
  "bald-resolve-types",
  "bald-sframe",
@@ -12399,7 +12408,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-policy"
-version = "1.1.0"
+version = "1.2.0"
 
 [[package]]
 name = "bald-output-populate"
@@ -13016,7 +13025,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-model"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -19053,7 +19062,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-binary"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -19067,7 +19076,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-code-relocs"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-wasm-const-expr",
@@ -19078,7 +19087,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-compress"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -19090,7 +19099,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-const-expr"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-write",
@@ -19132,7 +19141,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-dso"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-write",
@@ -19340,7 +19349,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-global-order"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-graph-components",
@@ -19593,7 +19602,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-input-relocs"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-wasm-binary",
@@ -19623,7 +19632,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-instructions"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-test-support-wasm-instructions",
@@ -19776,7 +19785,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-object"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-wasm-binary",
@@ -19981,7 +19990,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-rec-types"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-write",
@@ -20195,7 +20204,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-stubs"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-wasm-object",
  "bald-wasm-values",
@@ -20217,7 +20226,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-type-check"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-wasm-rec-types",
@@ -20226,7 +20235,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-types"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-write",
@@ -20252,7 +20261,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-value-types"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-write",

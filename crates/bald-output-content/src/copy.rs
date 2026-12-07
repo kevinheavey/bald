@@ -25,9 +25,6 @@ struct JobWriter<'a, 'link> {
     output: SharedMut<'a, u8>,
     validated: ValidatedOutput,
 }
-/// The most jobs one parallel write piece takes, whatever their bytes.
-const MAX_PIECE_JOBS: usize = 2048;
-
 impl<'link> JobWriter<'_, 'link> {
     /// # Safety
     /// The job length must equal the section's byte length minus its deletions.
@@ -169,6 +166,8 @@ struct OrderedCopy<'a, 'writer, 'link> {
 }
 impl OrderedCopy<'_, '_, '_> {
     fn run(self, chunk_bytes: usize, overlap_merge: bool) {
+        let max_piece_jobs =
+            bald_output_policy::output::PRODUCTION.ordered_piece_jobs(bald_pool_topology::linux_hybrid_host());
         let mut pieces = Vec::<(usize, usize, usize)>::new();
         let mut span_piece_counts = Vec::with_capacity(self.spans.len());
         for (span_index, span) in self.spans.iter().enumerate() {
@@ -183,7 +182,7 @@ impl OrderedCopy<'_, '_, '_> {
                 // .rodata or .data.rel.ro pieces: 100k+ jobs on ClickHouse)
                 // become one piece and the write's tail; each job also costs
                 // its relocations and fixed overhead.
-                while next < end && next - first < MAX_PIECE_JOBS && self.jobs[next].output.end() - base <= chunk_bytes
+                while next < end && next - first < max_piece_jobs && self.jobs[next].output.end() - base <= chunk_bytes
                 {
                     next += 1;
                 }

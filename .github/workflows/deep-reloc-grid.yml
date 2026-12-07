@@ -29,6 +29,8 @@ concurrency:
 # other linkers' and recorded expectations: the layout without slack.
 env:
   BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL: "0"
+  # Keep file and line information for backtraces from the linker under test.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
 
 jobs:
   build-linker:

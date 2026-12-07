@@ -3,6 +3,7 @@ use super::{
     OptimizationState, PathBuf, PeArgs, Result, parse_package_metadata, push_defsym, read_symbol_list,
 };
 use anyhow::bail;
+use bald_args_brackets::Bracket;
 use bald_args_state::{ParseAction, PrintRequest};
 use bald_error::implementation::{literal, message as msg};
 pub(super) struct State<'state, 'arg> {
@@ -142,7 +143,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             state.common.information.no_standard_libraries = true;
         }
         "--start-group" | "-(" | "--end-group" | "-)" => {
-            use bald_args_state::InputBracket::{EndGroup, StartGroup};
+            use Bracket::{EndGroup, StartGroup};
             let bracket = if matches!(arg, "--start-group" | "-(") { StartGroup } else { EndGroup };
             state.input.bracket(bracket, state.common.mode.lld()).map_err(|error| msg(format!("{arg}: {error}")))?;
         }

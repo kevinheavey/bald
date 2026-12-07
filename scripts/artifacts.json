@@ -5,6 +5,10 @@
    "recipe": "003b9c9583c2a911",
    "sha256": "b9cc399f8763b6cf2131d9fac975344c9c53af6b191ff9bf25398615e88a2240"
   },
+  "chromium": {
+   "manifest": "chromium-4e01caae084965a6.json",
+   "sha256": "e54824639cd4abb2504d85284e5528a73a1a8561823bf06bbc0f7533a84f4b2d"
+  },
   "clang": {
    "manifest": "clang-f3cdfb174baca341.json",
    "recipe": "5e03cde820dea4b9",
@@ -35,6 +39,10 @@
   "blender-4.5.3": {
    "manifest": "blender-4.5.3-67807e1800cc.json",
    "sha256": "1039bd05eb6c9a71943d08299965cb64ea73eb58fac69cab51f3e8b8de5a1557"
+  },
+  "chromium-775573f2": {
+   "manifest": "chromium-775573f2-775573f25968.json",
+   "sha256": "244dab62163036af1c2bec1e1ca9578abf755ffd08828c78fcad902881e49272"
   }
  },
  "tools-windows-x64": {

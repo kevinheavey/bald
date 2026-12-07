@@ -59,7 +59,7 @@ pub fn run_impl(
     let sizes = (None, None, opts.inputs.len());
     let slots = automatic.then(|| bald_jobserver::JobSlots::join_build(sizes)).flatten();
     let result = link::link(&opts, &diagnostics, args, workers, done);
-    drop(slots);
+    bald_jobserver::JobSlots::release(slots, false);
     if let Some(trace) = &opts.input_trace {
         trace.flush();
     }

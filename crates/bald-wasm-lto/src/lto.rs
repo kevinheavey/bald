@@ -57,11 +57,12 @@ pub struct Resolution<'a> {
 /// An LTO input's name and its symbols with libLTO's flags.
 pub type NamedInput<'b, 'a> = (&'b str, &'b [(Cow<'a, [u8]>, u32)]);
 
-/// libLTO and the helper processes opened beside it, all or none.
+/// libLTO, its helper processes, and the discovery evidence for this session.
 struct Opened {
     session: Session,
     metadata_reader: bald_llvm_wasm_metadata::wasm_metadata::Reader,
     compiler: bald_llvm_lto_bridge::Compiler,
+    toolchain: Toolchain,
 }
 
 #[derive(Default)]
@@ -82,7 +83,6 @@ pub struct Lto<'a> {
     pub winning_comdats: HashSet<String>,
     /// The bitcode releases of the link's inputs, for choosing libLTO.
     producers: bald_llvm_lto_adapter::discovery::Producers,
-    toolchain: Option<Toolchain>,
 }
 
 /// Every file discovery consulted to choose libLTO, its LLVM runtime and the
@@ -98,7 +98,7 @@ impl<'a> Lto<'a> {
     }
     /// What chose this link's compiler, once one was opened.
     pub fn toolchain(&self) -> Option<Toolchain> {
-        self.toolchain.clone()
+        self.opened.as_ref().map(|opened| opened.toolchain.clone())
     }
     /// The link's inputs (archives included) beyond the bitcode file that
     /// opens libLTO, which must read their newest bitcode too. Call it
@@ -111,7 +111,9 @@ impl<'a> Lto<'a> {
     /// Opens libLTO for the first bitcode file, `bytes`, and the inputs noted.
     fn session(&mut self, opts: &crate::Options, bytes: &[u8]) -> Result<&Opened> {
         Session::require_support()?;
-        if self.opened.is_none() {
+        if let Some(ref opened) = self.opened {
+            Ok(opened)
+        } else {
             #[cfg(target_os = "linux")]
             bald_loader_host::prepare_optional_handoff(|| {
                 // Avoid another frontend startup on tiny LTO. This runs only
@@ -202,10 +204,9 @@ impl<'a> Lto<'a> {
             };
             let metadata_reader = bald_llvm_wasm_metadata::wasm_metadata::Reader::open(&helper, runtime)?;
             let compiler = bald_llvm_lto_bridge::Compiler::open(&helper, runtime)?;
-            self.opened = Some(Opened { session, metadata_reader, compiler });
-            self.toolchain = Some(Toolchain { files: consulted.into_inner() });
+            let toolchain = Toolchain { files: consulted.into_inner() };
+            Ok(self.opened.insert(Opened { session, metadata_reader, compiler, toolchain }))
         }
-        Ok(self.opened.as_ref().expect("opened above"))
     }
     pub fn metadata(&mut self, bytes: &'a [u8], opts: &crate::Options) -> Result<Metadata<'a>> {
         let opened = self.session(opts, bytes)?;

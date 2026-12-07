@@ -18,17 +18,20 @@ use bald_error_core::ErrorKind;
 use bald_fast_relink_cache::recent_fast_relink;
 use bald_input_cache_state as input_cache;
 use bald_input_load::InputContext;
+use bald_input_types::ExpandedInputs;
 use bald_native_types::{LinkExecution, LinkRuntime};
 
 use bald_output_io::OutputTransaction;
 #[cfg(test)]
 use bald_output_policy::memory::PRODUCTION as MEMORY_POLICY;
+use bald_output_prepopulate::LayoutPrepopulate;
 #[cfg(test)]
 use bald_performance_policy::estimate::PRODUCTION as ESTIMATE_POLICY;
 use bald_pool as pool;
 use bald_pool_policy::AutomaticRoute;
 use bald_process_lifetime::LinkLifetime;
 use bald_timing::Timer;
+use std::borrow::Cow;
 
 fn two_stage_plan(
     requested_threads: Option<usize>,
@@ -282,6 +285,62 @@ fn link_full_scoped<'arg: 'link, 'link>(
     if rayon::current_thread_index().is_some() { run() } else { rayon::scope(|_| run()) }
 }
 
+#[inline]
+fn prepopulate_full_link(
+    input_context: &InputContext<'_>,
+    args: &LinkArgs<'_, '_>,
+    output_transaction: &OutputTransaction,
+    runtime: LinkRuntime<'_>,
+    estimate: InputEstimate,
+    workers: usize,
+) -> Result<Option<LayoutPrepopulate>> {
+    let lib_dirs: Vec<_> = args.common.lib_dirs.iter().cloned().chain(input_context.search_dirs()).collect();
+    start_layout_prepopulate(
+        &args.common.inputs,
+        runtime.primed_sizes,
+        &lib_dirs,
+        estimate.bytes,
+        output_transaction,
+        &args.common.output,
+        args.elf.output_kind.is_relocatable(),
+        args.elf.layout.gc_sections,
+        workers,
+        args.common.strip_debug || args.common.strip_all,
+        !args.elf.layout.gc_sections
+            && args.common.icf == bald_args_common::IcfArg::None
+            && !args.elf.linking.incremental,
+    )
+}
+
+type ScriptedArgs<'view, 'arg> = (Cow<'view, bald_args_common::CommonArgs<'arg>>, bald_args_elf::ElfArgs);
+
+#[inline(always)]
+fn apply_expanded_scripts<'view, 'arg>(
+    input_context: &InputContext<'_>,
+    configuration: &mut LinkConfiguration<'view, 'arg>,
+    expanded: &mut ExpandedInputs<'_>,
+    output_transaction: &OutputTransaction,
+    layout_prepopulate: &mut Option<LayoutPrepopulate>,
+) -> Result<Option<ScriptedArgs<'view, 'arg>>> {
+    if expanded.scripts.iter().any(|script| !script.version.is_empty() || script.implicit_version.is_some()) {
+        input_context.storage().invalidate_name_classes();
+    }
+    let scripted =
+        bald_args_script::implicit_script_args_mut(configuration.common, configuration.elf, &mut expanded.scripts)?;
+    if let Some((common, _)) = &scripted
+        && common.output != configuration.common.output
+    {
+        *layout_prepopulate = None;
+        output_transaction.discard(&configuration.common.output)?;
+    }
+    let elf = scripted.as_ref().map_or(&*configuration.elf, |(_, elf)| elf);
+    bald_fast_relink_probe::veto_rename_for_script(
+        input_context.cache_recorder(),
+        elf.script.script_sections.as_deref(),
+    );
+    Ok(scripted)
+}
+
 fn link_full<'arg: 'link, 'link>(
     input_context: &InputContext<'link>,
     diagnostics: &Diagnostics,
@@ -303,24 +362,8 @@ fn link_full<'arg: 'link, 'link>(
         .then(|| bald_input_storage::CompactArena::install_current_pool(input_context.storage()))
         .flatten();
     let workers = rayon::current_num_threads();
-    let start_preparation = || {
-        let lib_dirs: Vec<_> = args.common.lib_dirs.iter().cloned().chain(input_context.search_dirs()).collect();
-        start_layout_prepopulate(
-            &args.common.inputs,
-            runtime.primed_sizes,
-            &lib_dirs,
-            input_estimate.bytes,
-            output_transaction,
-            &args.common.output,
-            args.elf.output_kind.is_relocatable(),
-            args.elf.layout.gc_sections,
-            workers,
-            args.common.strip_debug || args.common.strip_all,
-            !args.elf.layout.gc_sections
-                && args.common.icf == bald_args_common::IcfArg::None
-                && !args.elf.linking.incremental,
-        )
-    };
+    let start_preparation =
+        || prepopulate_full_link(input_context, args, output_transaction, runtime, input_estimate, workers);
     let deferred = defer_layout_prepopulate(args.common.inputs.len());
     let mut layout_prepopulate = if deferred { None } else { start_preparation()? };
     let mut expanded = expand_inputs(input_context, args, input_estimate.prefer_known_len)?;
@@ -328,22 +371,16 @@ fn link_full<'arg: 'link, 'link>(
         layout_prepopulate = start_preparation()?;
     }
     timer.phase("expand");
-    if expanded.scripts.iter().any(|script| !script.version.is_empty() || script.implicit_version.is_some()) {
-        input_context.storage().invalidate_name_classes();
-    }
-    let scripted =
-        bald_args_script::implicit_script_args_mut(configuration.common, configuration.elf, &mut expanded.scripts)?;
+    let scripted = apply_expanded_scripts(
+        input_context,
+        configuration,
+        &mut expanded,
+        output_transaction,
+        &mut layout_prepopulate,
+    )?;
     let args = &configuration.view();
     let scripted = scripted.as_ref().map(|(common, elf)| LinkArgs { common, elf });
-    if let Some(scripted) = &scripted
-        && scripted.common.output != args.common.output
-    {
-        layout_prepopulate = None;
-        output_transaction.discard(&args.common.output)?;
-    }
     let args = scripted.as_ref().unwrap_or(args);
-    let script = args.elf.script.script_sections.as_deref();
-    bald_fast_relink_probe::veto_rename_for_script(input_context.cache_recorder(), script);
     let mut raw = expanded.units;
     append_implied_inputs(input_context, args, &mut raw)?;
     if let Some(post_workers) = pool::expanded_refinement_workers(
@@ -502,24 +539,8 @@ fn link_full_two_stage<'arg: 'link, 'link>(
         }
         timer.phase("fast-relink");
     }
-    let start_preparation = || {
-        let lib_dirs: Vec<_> = args.common.lib_dirs.iter().cloned().chain(input_context.search_dirs()).collect();
-        start_layout_prepopulate(
-            &args.common.inputs,
-            runtime.primed_sizes,
-            &lib_dirs,
-            input_estimate.bytes,
-            output_transaction,
-            &args.common.output,
-            args.elf.output_kind.is_relocatable(),
-            args.elf.layout.gc_sections,
-            plan.post_workers,
-            args.common.strip_debug || args.common.strip_all,
-            !args.elf.layout.gc_sections
-                && args.common.icf == bald_args_common::IcfArg::None
-                && !args.elf.linking.incremental,
-        )
-    };
+    let start_preparation =
+        || prepopulate_full_link(input_context, args, output_transaction, runtime, input_estimate, plan.post_workers);
     configure_parse(input_context, args, input_estimate);
     let deferred = defer_layout_prepopulate(args.common.inputs.len());
     let mut layout_prepopulate = if deferred { None } else { start_preparation()? };
@@ -534,22 +555,16 @@ fn link_full_two_stage<'arg: 'link, 'link>(
     if deferred {
         layout_prepopulate = start_preparation()?;
     }
-    if expanded.scripts.iter().any(|script| !script.version.is_empty() || script.implicit_version.is_some()) {
-        input_context.storage().invalidate_name_classes();
-    }
-    let scripted =
-        bald_args_script::implicit_script_args_mut(configuration.common, configuration.elf, &mut expanded.scripts)?;
+    let scripted = apply_expanded_scripts(
+        input_context,
+        configuration,
+        &mut expanded,
+        output_transaction,
+        &mut layout_prepopulate,
+    )?;
     let args = &configuration.view();
     let scripted = scripted.as_ref().map(|(common, elf)| LinkArgs { common, elf });
-    if let Some(scripted) = &scripted
-        && scripted.common.output != args.common.output
-    {
-        layout_prepopulate = None;
-        output_transaction.discard(&args.common.output)?;
-    }
     let args = scripted.as_ref().unwrap_or(args);
-    let script = args.elf.script.script_sections.as_deref();
-    bald_fast_relink_probe::veto_rename_for_script(input_context.cache_recorder(), script);
     // Measure the fixed-width expansion itself before dropping its executor.
     timer.phase("expand-work");
     let retain_bootstrap = plan.bootstrap_workers == plan.post_workers && precreated_post_pool.is_none();

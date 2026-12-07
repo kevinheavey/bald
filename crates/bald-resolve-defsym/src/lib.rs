@@ -8,7 +8,8 @@ use bald_input_name::NameHashKeys;
 use bald_input_storage::LinkStorage;
 use bald_input_types::GlobalId;
 use bald_resolve_types::{
-    Definition, Global, RANK_STRONG, RANK_UNDEF, NameIndex, intern_extra, lookup_gidx, merge_visibility, start_stop_target,
+    Definition, Global, NameIndex, RANK_STRONG, RANK_UNDEF, intern_extra, lookup_gidx, merge_visibility,
+    start_stop_target,
 };
 use rustc_hash::FxHashMap;
 
@@ -47,8 +48,7 @@ pub struct DefsymAliases<'a> {
     pub aliases: &'a [(String, String)],
     pub relocatable: bool,
     pub allocate_common: bool,
-    /// GNU aliases inherit their target's visibility; ld.lld keeps the
-    /// alias's own visibility instead.
+    /// GNU aliases inherit target visibility. ld.lld aliases keep their own.
     pub inherit_visibility: bool,
 }
 

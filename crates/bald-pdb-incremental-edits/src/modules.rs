@@ -5,7 +5,7 @@ use anyhow::{Context, Result, ensure};
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_codeview_types::{u16_at, u32_at};
 use bald_error::implementation::integer_context as int_context;
-use bald_pdb_model::{hash_string_v1, push16, push32};
+use bald_pdb_model::{hash_string_v1, names, push16, push32};
 use rustc_hash::FxHashMap;
 use std::borrow::Cow;
 
@@ -44,26 +44,8 @@ pub fn extend_names<'a>(stream: &[u8], wanted: impl IntoIterator<Item = &'a str>
     if !added {
         return Ok(None);
     }
-    let capacity = (ids.len() * 2).max(1).next_power_of_two();
-    let mut buckets = vec![0u32; capacity];
-    for (name, &id) in &ids {
-        let mut i = hash_string_v1(name) as usize & (capacity - 1);
-        while buckets[i] != 0 {
-            i = (i + 1) & (capacity - 1);
-        }
-        buckets[i] = id;
-    }
-    let mut out = Vec::new();
-    push32(&mut out, 0xeffe_effe);
-    push32(&mut out, 1);
-    push32(&mut out, u32::try_from(buffer.len())?);
-    out.extend_from_slice(&buffer);
-    push32(&mut out, u32::try_from(capacity)?);
-    for bucket in buckets {
-        push32(&mut out, bucket);
-    }
-    push32(&mut out, u32::try_from(ids.len() + 1)?);
-    Ok(Some(out))
+    let entries = ids.iter().map(|(name, &id)| (hash_string_v1(name), id));
+    names::encode(&buffer, entries).map(Some)
 }
 
 /// Append DBI module records for new modules: (module and object names,

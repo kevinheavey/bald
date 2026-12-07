@@ -3315,7 +3315,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-model"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -4622,7 +4622,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-binary"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -4636,7 +4636,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-code-relocs"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-wasm-instructions",
@@ -4646,7 +4646,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-compress"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-write",
@@ -4657,7 +4657,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-const-expr"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-write",
@@ -4698,7 +4698,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-dso"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-wasm-binary",
@@ -4901,7 +4901,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-global-order"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-graph-components",
@@ -5153,7 +5153,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-input-relocs"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-wasm-binary",
@@ -5183,7 +5183,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-instructions"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-wasm-binary",
@@ -5316,7 +5316,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-object"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-wasm-binary",
@@ -5515,7 +5515,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-rec-types"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-write",
@@ -5724,7 +5724,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-stubs"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-wasm-object",
  "bald-wasm-values",
@@ -5746,7 +5746,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-type-check"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-wasm-rec-types",
@@ -5755,7 +5755,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-types"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-write",
@@ -5780,7 +5780,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-value-types"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-write",

@@ -2,7 +2,7 @@ use bald_binary_read::endian::{ByteOrder, Le};
 use bald_error::implementation::integer_context as int_context;
 use bald_pdb_index::index;
 use bald_pdb_model::{
-    Contribution, Module, ModuleStream, OutputWriter, TypeSource, hash_string_v1, info_stream, injected, push32,
+    Contribution, Module, ModuleStream, OutputWriter, TypeSource, hash_string_v1, info_stream, injected, names, push32,
 };
 use bald_pdb_msf::msf;
 use bald_pdb_sections::sections;
@@ -447,33 +447,8 @@ fn build_names_with_extra(modules: &[Module<'_>], extra: &[String]) -> Result<(V
         buffer.extend_from_slice(&bald_input_file_name::restore(source.as_bytes()));
         buffer.push(0);
     }
-    let requested_capacity = ids.len().checked_mul(2).context("PDB name-bucket count overflows usize")?.max(1);
-    let capacity =
-        requested_capacity.checked_next_power_of_two().context("PDB name-bucket capacity overflows usize")?;
-    let mut buckets = vec![0u32; capacity];
-    for (name, &id) in &ids {
-        let mut i = usize::try_from(hash_string_v1(&bald_input_file_name::restore(name.as_bytes())))
-            .map_err(|e| int_context(e, "PDB name hash exceeds usize"))?
-            & (capacity - 1);
-        while buckets[i] != 0 {
-            i = (i + 1) & (capacity - 1);
-        }
-        buckets[i] = id;
-    }
-    let mut out = Vec::new();
-    push32(&mut out, 0xeffe_effe);
-    push32(&mut out, 1);
-    push32(&mut out, u32::try_from(buffer.len()).map_err(|e| int_context(e, "PDB name buffer exceeds 4 GiB"))?);
-    out.extend_from_slice(&buffer);
-    push32(&mut out, u32::try_from(capacity).map_err(|e| int_context(e, "PDB name-bucket count exceeds u32"))?);
-    for bucket in buckets {
-        push32(&mut out, bucket);
-    }
-    push32(
-        &mut out,
-        u32::try_from(ids.len().checked_add(1).context("PDB name count overflows usize")?)
-            .map_err(|e| int_context(e, "PDB name count exceeds u32"))?,
-    ); // include the empty string
+    let entries = ids.iter().map(|(name, &id)| (hash_string_v1(&bald_input_file_name::restore(name.as_bytes())), id));
+    let out = names::encode(&buffer, entries)?;
     Ok((out, ids))
 }
 

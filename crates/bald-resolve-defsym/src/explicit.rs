@@ -4,7 +4,7 @@ use bald_input_name::NameHashKeys;
 use bald_input_storage::LinkStorage;
 use bald_input_types::{FileRef, GlobalId, SymbolValue};
 use bald_resolve_types::{
-    Definition, Global, ProvideActivation, RANK_STRONG, RANK_UNDEF, NameIndex, intern_extra, lookup_gidx, tls_mismatch,
+    Definition, Global, NameIndex, ProvideActivation, RANK_STRONG, RANK_UNDEF, intern_extra, lookup_gidx, tls_mismatch,
 };
 use bald_script_gc_roots::ScriptReads;
 use bald_script_sections::{Command, SecCommand, Sections};

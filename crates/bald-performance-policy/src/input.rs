@@ -11,6 +11,8 @@ pub struct InputPolicy {
     narrow_pool_workers: usize,
     /// Links whose objects total at least this run the lookahead prefetch
     /// walks; smaller links spend instructions on them for no wall time.
+    /// From 32 MiB the resolution walk's scattered symbol reads miss cache:
+    /// stage-resolve at 16x scale (149 MiB) -4.5%, w6-nogc -1.5%.
     prefetch_ahead_min_object_bytes: u64,
     /// Tiny inputs' ordinary section metadata is cheap to revisit in a
     /// small private cache; avoid parse-time callbacks and their extra table
@@ -27,7 +29,7 @@ pub const PRODUCTION: InputPolicy = InputPolicy {
     large_link_bytes: 4 << 30,
     large_link_read_max_bytes: 16 << 10,
     narrow_pool_workers: 16,
-    prefetch_ahead_min_object_bytes: 256 << 20,
+    prefetch_ahead_min_object_bytes: 32 << 20,
     section_hints_min_input_bytes: 64 << 10,
 };
 

@@ -2,6 +2,7 @@ use super::{
     CommonState, DiagnosticsState, ElfLayoutState, InputState, PathBuf, Result, SectionOrder, bail,
     parse_compress_rule, parse_u64, read_symbol_list,
 };
+use bald_args_brackets::Bracket;
 use bald_args_elf::ElfOnlyOption;
 
 pub(super) struct State<'state, 'arg> {
@@ -172,7 +173,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         // the way archive members do — only if they resolve something.
         // rustc's lld invocations bracket rlib objects this way.
         "--start-lib" | "--end-lib" => {
-            use bald_args_state::InputBracket::{EndLib, StartLib};
+            use Bracket::{EndLib, StartLib};
             let bracket = if arg == "--start-lib" { StartLib } else { EndLib };
             state.input.bracket(bracket, state.common.mode.lld()).map_err(anyhow::Error::msg)?;
         }

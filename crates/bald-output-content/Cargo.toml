@@ -20,6 +20,7 @@ bald-folded-sections.workspace = true
 bald-elf-code-fill.workspace = true
 bald-output-bytes.workspace = true
 bald-output-policy.workspace = true
+bald-pool-topology.workspace = true
 bald-output-content-tables.workspace = true
 bald-resolve-types.workspace = true
 anyhow.workspace = true

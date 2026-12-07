@@ -90,7 +90,7 @@ fn input_scope_nested() {
     input.lazy_objects = lazy;
     if groups > 0 {
         input.groups = groups - 1;
-        input.bracket(bald_args_state::InputBracket::StartGroup, false).unwrap();
+        input.bracket(bald_args_brackets::Bracket::StartGroup, false).unwrap();
     }
     input.group_depth = depth;
     for (expected, remaining) in [(middle, 1), (outside, 0)] {

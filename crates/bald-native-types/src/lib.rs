@@ -143,6 +143,18 @@ impl<'program> Invocation<'program> {
     }
 }
 
+/// Invoke a native frontend with the limits and program name of a library call.
+#[inline]
+pub fn link_embedded(
+    argv: &[&str],
+    program: &std::ffi::OsStr,
+    maximum: Option<std::num::NonZeroUsize>,
+    link: impl FnOnce(&[&str], Invocation<'_>) -> Result<Completion, CliFailure>,
+) -> bald_error_core::Result<()> {
+    let invocation = Invocation::embedded().with_program(Some(program)).with_max_threads(maximum);
+    link(argv, invocation).map(|_| ()).map_err(CliFailure::into_error)
+}
+
 /// What a successful link leaves to its process.
 #[derive(Default)]
 pub struct Completion {

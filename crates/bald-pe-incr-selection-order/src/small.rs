@@ -1,5 +1,5 @@
 //! Bounded order proofs committed with the main state instead of a side store.
-use super::{MAGIC, admit_owner, decode, dirty_owners, encode, indices, require_physical_order};
+use super::{MAGIC, admit_owner, decode, dirty_owners, encode, indices, owner_witness, require_physical_order};
 use bald_cache_codec::{Cursor, write_usize};
 use bald_coff::CoffObject;
 use bald_input_cache_state::CacheRead;
@@ -7,7 +7,7 @@ use bald_pe_incr_namespace::{self as namespace, semantic};
 use bald_pe_incr_roots::order::{Form, INLINE_LIMIT};
 use bald_pe_incr_source_state::Pending;
 use bald_pe_incr_state::state::State;
-use bald_relink_reason::{Cause, Decline};
+use bald_relink_reason::Decline;
 use bald_relink_reuse::{Key, Session};
 use bald_relink_state_map::initial;
 const MAGIC_SMALL: &[u8; 8] = b"PEORDINL";
@@ -176,27 +176,15 @@ pub(super) fn prepare(
             born = true;
             valid = false;
         }
-        let dependencies = namespace::dependencies(object);
-        if previous.as_ref().is_some_and(|p| p[32..] != dependencies) && !selection_proven && !native_selection {
-            return Err(Decline::because(Cause::ArchiveSelectionChanged, "archive selection dependencies changed"));
-        }
-        let mut guard = [0; 16];
-        if let Some(scope) = namespace::parse(object) {
-            let current = namespace::shared::guard(object, &scope, &state.names, *oi as u32);
-            guard = current.unwrap_or([0; 16]);
-            if current.is_none()
-                || previous.as_ref().is_some_and(|p| p[16..32] != guard)
-                || scope.common.iter().any(|key| state.names.strong(*key))
-            {
-                valid = false;
-            }
-        } else {
-            valid = false;
-        }
-        let mut row = [0; 48];
-        row[..16].copy_from_slice(&digest);
-        row[16..32].copy_from_slice(&guard);
-        row[32..].copy_from_slice(&dependencies);
+        let (row, witnessed) = owner_witness(
+            object,
+            previous.as_ref(),
+            digest,
+            selection_proven || native_selection,
+            |scope| namespace::shared::guard(object, scope, &state.names, *oi as u32),
+            |key| state.names.strong(*key),
+        )?;
+        valid &= witnessed;
         match at {
             Ok(at) => small.rows[at].1 = row,
             Err(at) => small.rows.insert(at, (*oi as u32, row)),

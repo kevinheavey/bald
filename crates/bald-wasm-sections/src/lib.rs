@@ -142,21 +142,7 @@ fn u32(reader: &mut Reader<'_>) -> Step<u32> {
 
 #[inline(always)]
 fn u32_multibyte(reader: &mut Reader<'_>) -> Step<u32> {
-    // Body lengths commonly take two or three bytes.
-    if let Some(bytes) = reader.bytes.get(reader.pos..)
-        && bytes.len() >= 2
-    {
-        let low = u32::from(bytes[0] & 0x7f);
-        if bytes[1] < 0x80 {
-            reader.pos += 2;
-            return Ok(low | (u32::from(bytes[1]) << 7));
-        }
-        if bytes.len() >= 3 && bytes[2] < 0x80 {
-            reader.pos += 3;
-            return Ok(low | (u32::from(bytes[1] & 0x7f) << 7) | (u32::from(bytes[2]) << 14));
-        }
-    }
-    u32_general(reader)
+    bald_binary_read::leb128::read_uleb128_2_or_3(reader, |reader| (reader.bytes, &mut reader.pos), u32_general)
 }
 
 fn u32_general(reader: &mut Reader<'_>) -> Step<u32> {

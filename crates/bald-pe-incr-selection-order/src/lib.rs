@@ -384,6 +384,37 @@ pub fn prepare(
     }
     prepare_present(state, objects, cache, selection_proven, needs_guid_order, pending)
 }
+
+/// Validate the changed owner's namespace and encode the witness shared by
+/// inline and tree-backed order proofs.
+#[inline(always)]
+fn owner_witness(
+    object: &CoffObject<'_>,
+    previous: Option<&[u8; 48]>,
+    digest: Id,
+    selection_current: bool,
+    scope_guard: impl FnOnce(&namespace::Namespace) -> Option<Id>,
+    has_strong: impl FnMut(&u128) -> bool,
+) -> Result<([u8; 48], bool), Decline> {
+    let dependencies = namespace::dependencies(object);
+    if previous.is_some_and(|p| p[32..] != dependencies) && !selection_current {
+        return Err(Decline::because(Cause::ArchiveSelectionChanged, "archive selection dependencies changed"));
+    }
+    let mut guard = [0; 16];
+    let valid = if let Some(scope) = namespace::parse(object) {
+        let current = scope_guard(&scope);
+        guard = current.unwrap_or([0; 16]);
+        current.is_some() && previous.is_none_or(|p| p[16..32] == guard) && !scope.common.iter().any(has_strong)
+    } else {
+        false
+    };
+    let mut row = [0; 48];
+    row[..16].copy_from_slice(&digest);
+    row[16..32].copy_from_slice(&guard);
+    row[32..].copy_from_slice(&dependencies);
+    Ok((row, valid))
+}
+
 #[inline(never)]
 fn prepare_present(
     state: &mut State<'_>,
@@ -421,8 +452,12 @@ fn prepare_present(
     for (oi, object) in objects.iter().filter(|(oi, _)| semantic(&state.objects[*oi].name)) {
         let digest = bald_pe_write_plan::coff_content_digest(object);
         let previous = owners.get(*oi as u128).ok_or("selected owner lookup failed")?;
-        if let Some(previous) = &previous {
-            if previous.len() != 48 || previous[..16] != state.objects[*oi].digest {
+        let previous = previous
+            .as_deref()
+            .map(|row| <&[u8; 48]>::try_from(row).map_err(|_| "selected namespace owner is stale"))
+            .transpose()?;
+        if let Some(previous) = previous {
+            if previous[..16] != state.objects[*oi].digest {
                 return Err("selected namespace owner is stale".into());
             }
         } else {
@@ -435,36 +470,25 @@ fn prepare_present(
             born = true;
             valid = false;
         }
-        let dependencies = namespace::dependencies(object);
-        if previous.as_ref().is_some_and(|p| p[32..] != dependencies) && !selection_proven && !native_selection {
-            return Err(Decline::because(Cause::ArchiveSelectionChanged, "archive selection dependencies changed"));
-        }
-        let scope = namespace::parse(object);
-        let mut guard = [0; 16];
-        if let Some(scope) = scope {
-            let current = if counts {
-                namespace::shared::guard(object, &scope, &state.names, *oi as u32)
-            } else {
-                Some(scope.guard)
-            };
-            guard = current.unwrap_or([0; 16]);
-            if current.is_none()
-                || previous.as_ref().is_some_and(|p| p[16..32] != guard)
-                || scope.common.iter().any(|key| {
-                    strong.as_ref().map_or_else(
-                        || state.names.strong(*key),
-                        |strong| strong.get(*key).is_none_or(|row| row.is_some()),
-                    )
-                })
-            {
-                valid = false;
-            }
-        } else {
-            valid = false;
-        }
-        let mut row = digest.to_vec();
-        row.extend_from_slice(&guard);
-        row.extend_from_slice(&dependencies);
+        let (row, witnessed) = owner_witness(
+            object,
+            previous,
+            digest,
+            selection_proven || native_selection,
+            |scope| {
+                if counts {
+                    namespace::shared::guard(object, scope, &state.names, *oi as u32)
+                } else {
+                    Some(scope.guard)
+                }
+            },
+            |key| {
+                strong
+                    .as_ref()
+                    .map_or_else(|| state.names.strong(*key), |strong| strong.get(*key).is_none_or(|row| row.is_some()))
+            },
+        )?;
+        valid &= witnessed;
         owners.set(*oi as u128, Some(&row)).ok_or("selected owner publication failed")?;
     }
     if !valid {

@@ -9,6 +9,8 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -240,9 +242,38 @@ def upload_waiting(command, root, sleep=time.sleep, clock=None):
         sleep(delay)
 
 
+LOW_DISK_BYTES = 20 << 30
+
+
+def free_build_space(root, targets, disk_usage=shutil.disk_usage):
+    """With under LOW_DISK_BYTES free, remove the batch's build directories:
+    the minimum-Rust checks' and what publish verification and
+    cargo-semver-checks leave under target/. Later checks rebuild."""
+    if disk_usage(root).free >= LOW_DISK_BYTES:
+        return
+    print("Low on disk space: removing the batch's build directories", flush=True)
+    remove_build_directories(targets)
+    for leftover in ("package", "semver-checks"):
+        shutil.rmtree(Path(root) / "target" / leftover, ignore_errors=True)
+
+
+def remove_build_directories(targets):
+    for target in targets.values():
+        shutil.rmtree(target, ignore_errors=True)
+    targets.clear()
+
+
 def release_all(args, root=ROOT, pause=1.0):
     """Release every publishable crate not yet on crates.io, in dependency order.
     A dry run can only check crates whose dependencies are already published."""
+    targets = {}
+    try:
+        release_batch(args, root, pause, targets)
+    finally:
+        remove_build_directories(targets)
+
+
+def release_batch(args, root, pause, targets):
     cargo = os.environ.get("CARGO", "cargo")
     packages = workspace_packages(root, cargo)
     for name, requirement in sorted(outside_prerequisites(packages).items()):
@@ -250,7 +281,7 @@ def release_all(args, root=ROOT, pause=1.0):
             raise ReleaseError(f"publish {name} ({requirement}) first; see scripts/README.md")
         time.sleep(pause)
     names = {p["name"] for p in packages}
-    published, waiting, targets = set(), [], {}
+    published, waiting = set(), []
     upload = upload_waiting if args.publish else run
     released = 0
     for package in publish_order(packages):
@@ -266,6 +297,7 @@ def release_all(args, root=ROOT, pause=1.0):
         if not args.publish and not registry_dependencies(package, names) <= published:
             waiting.append(package["name"])
             continue
+        free_build_space(root, targets)
         release_package(package, versions, args, root, cargo, upload, targets)
         released += 1
         if args.publish:
@@ -292,6 +324,8 @@ def main(argv=None):
         parser.error("name one package, or pass --all")
     if args.limit is not None and (not args.all or args.limit < 1):
         parser.error("--limit needs --all and a positive number")
+    # Stopping the batch with SIGTERM still runs its cleanup.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     try:
         release_all(args) if args.all else release(args)
     except (ReleaseError, subprocess.CalledProcessError, OSError, ValueError, KeyError) as error:

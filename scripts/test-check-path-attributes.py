@@ -28,6 +28,9 @@ class PathAttributeTests(unittest.TestCase):
     def test_conditional_attributes_are_rejected_even_when_disabled(self):
         for source in [
             '#[cfg_attr(any(), path = "other.rs")] mod other;',
+            '#[cfg_attr(any(), /* nested /* comment */ */path = "other.rs")]',
+            '#[cfg_attr(any(), // next attribute\n\tpath = "other.rs")]',
+            '#[cfg_attr(any(),\u2003r#path = "other.rs")]',
             '#[cfg_attr(all(), allow(dead_code), path = "other.rs")] mod other;',
             '#[cfg_attr(any(), cfg_attr(all(unix, not(test)), path = "other.rs"))]',
             '#[cfg_attr(\nany(),\npath = "other.rs",\n)] mod other;',

@@ -132,18 +132,8 @@ mod linux {
 
     pub(super) fn parse(list: &str) -> Option<BTreeSet<usize>> {
         let mut cpus = BTreeSet::new();
-        for part in list.trim().split(',').filter(|part| !part.is_empty()) {
-            let (first, last): (usize, usize) = match part.split_once('-') {
-                Some((first, last)) => (first.trim().parse().ok()?, last.trim().parse().ok()?),
-                None => {
-                    let cpu = part.trim().parse().ok()?;
-                    (cpu, cpu)
-                }
-            };
-            if last < first {
-                return None;
-            }
-            cpus.extend(first..=last);
+        for range in bald_pool_topology::cpu_ranges(list) {
+            cpus.extend(range?);
         }
         Some(cpus)
     }

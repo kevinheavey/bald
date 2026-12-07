@@ -76,16 +76,9 @@ impl<'state, 'arg> InputScope<'state, 'arg> {
     pub fn set_whole_archive(&mut self, enabled: bool) {
         self.input.whole_archive = enabled;
     }
-    pub fn bracket(&mut self, bracket: InputBracket, lld: bool) -> Result<(), &'static str> {
+    pub fn bracket(&mut self, bracket: bald_args_brackets::Bracket, lld: bool) -> Result<(), &'static str> {
         self.input.bracket(bracket, lld)
     }
-}
-#[derive(Clone, Copy)]
-pub enum InputBracket {
-    StartGroup,
-    EndGroup,
-    StartLib,
-    EndLib,
 }
 #[derive(Default)]
 pub struct InputState<'arg> {
@@ -105,9 +98,10 @@ pub struct InputState<'arg> {
     /// ID to stamp on grouped inputs. LLD clears it even if later objects remain lazy.
     operand_group: u32,
     /// LLD bracket policy and its first misuse; GNU ignores it.
-    pub lld_in_lib: bool,
+    pub lld_brackets: bald_args_brackets::LldBrackets,
+    /// Inside an LLD group, opened by `--start-group` or `--start-lib`. It
+    /// keeps following the brackets after a misuse, unlike `lld_brackets`.
     pub lld_in_group: bool,
-    pub lld_bracket_error: Option<&'static str>,
     /// A GNU failure with an LLD-only option suggests running as ld.lld.
     pub lld_options: bool,
     /// Last -Y [P,]DIRS default list, searched after -L.
@@ -128,20 +122,11 @@ impl<'arg> InputState<'arg> {
             self.lib_dirs.extend(dirs.map(PathBuf::from));
         }
     }
-    pub fn bracket(&mut self, bracket: InputBracket, lld: bool) -> Result<(), &'static str> {
-        use InputBracket::{EndGroup, EndLib, StartGroup, StartLib};
+    pub fn bracket(&mut self, bracket: bald_args_brackets::Bracket, lld: bool) -> Result<(), &'static str> {
+        use bald_args_brackets::Bracket::{EndGroup, EndLib, StartGroup, StartLib};
         let start = matches!(bracket, StartGroup | StartLib);
-        let error = match bracket {
-            StartGroup if self.lld_in_group => Some("nested --start-group"),
-            EndGroup if !self.lld_in_group => Some("stray --end-group"),
-            StartLib if self.lld_in_lib => Some("nested --start-lib"),
-            StartLib if self.lld_in_group => Some("may not nest --start-lib in --start-group"),
-            EndLib if !self.lld_in_lib => Some("stray --end-lib"),
-            StartGroup | EndGroup | StartLib | EndLib => None,
-        };
-        self.lld_bracket_error = self.lld_bracket_error.or(error);
+        self.lld_brackets.advance(bracket);
         if matches!(bracket, StartLib | EndLib) {
-            self.lld_in_lib = start;
             self.lazy_objects = start;
         }
         let was_in_group = self.lld_in_group;
