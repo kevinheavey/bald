@@ -5604,10 +5604,20 @@ dependencies = [
  "bald-cache-placement",
  "bald-env",
  "bald-execution",
+ "bald-jobserver-unix",
  "bald-pool-topology",
  "bald-rayon",
- "libc",
  "windows-sys",
+]
+
+[[package]]
+name = "bald-jobserver-unix"
+version = "1.0.0"
+dependencies = [
+ "bald-env",
+ "bald-execution",
+ "bald-rayon",
+ "libc",
 ]
 
 [[package]]

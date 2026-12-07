@@ -316,6 +316,7 @@ bald-error-core = { path = "crates/bald-error-core", version = "1.0.0" }
 bald-execution = { path = "crates/bald-execution", version = "1.3.0" }
 bald-cache-placement = { path = "crates/bald-cache-placement", version = "1.0.0" }
 bald-jobserver = { path = "crates/bald-jobserver", version = "1.0.0" }
+bald-jobserver-unix = { path = "crates/bald-jobserver-unix", version = "1.0.0" }
 bald-wasm-publish = { path = "crates/bald-wasm-publish", version = "1.0.0" }
 bald-fast-relink = { path = "crates/bald-fast-relink", version = "1.0.0" }
 bald-fast-relink-cache = { path = "crates/bald-fast-relink-cache", version = "1.0.0" }
