@@ -762,9 +762,7 @@ fn finish_parse<'arg>(
         lazy_objects: _,
         group_depth: _,
         groups: _,
-        lld_in_lib: _,
-        lld_in_group: _,
-        lld_bracket_error,
+        lld_brackets,
         lld_options,
         default_dirlist: _,
     } = input;
@@ -794,7 +792,7 @@ fn finish_parse<'arg>(
         as_needed,
     )?;
     bald_args_ordering_fragment::apply(&mut elf)?;
-    elf.linking.lld_bracket_error = lld_bracket_error;
+    elf.linking.lld_bracket_error = lld_brackets.error();
     elf.linking.lld_options = lld_options;
     if elf.linking.in_implib.is_some() && !elf.linking.cmse_implib {
         bail!("--in-implib may not be used without --cmse-implib");

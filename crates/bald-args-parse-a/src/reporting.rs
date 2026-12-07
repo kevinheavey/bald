@@ -3,6 +3,7 @@ use super::{
     parse_compress_rule, parse_u64, read_symbol_list,
 };
 use bald_args_elf::ElfOnlyOption;
+use bald_args_state::brackets::Bracket;
 
 pub(super) struct State<'state, 'arg> {
     pub input: &'state mut InputState<'arg>,
@@ -172,12 +173,12 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         // the way archive members do — only if they resolve something.
         // rustc's lld invocations bracket rlib objects this way.
         "--start-lib" => {
-            state.input.lld_bracket(true, true);
+            state.input.lld_brackets.advance(Bracket::StartLib);
             state.input.groups += 1;
             state.input.lazy_objects = true;
         }
         "--end-lib" => {
-            state.input.lld_bracket(false, true);
+            state.input.lld_brackets.advance(Bracket::EndLib);
             state.input.lazy_objects = false;
         }
         // As in GNU ld and lld, both also stop linking against shared

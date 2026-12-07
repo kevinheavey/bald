@@ -3,7 +3,7 @@ use super::{
     OptimizationState, PathBuf, PeArgs, Result, parse_package_metadata, push_defsym, read_symbol_list,
 };
 use anyhow::bail;
-use bald_args_state::{ParseAction, PrintRequest};
+use bald_args_state::{ParseAction, PrintRequest, brackets::Bracket};
 use bald_error::implementation::{literal, message as msg};
 pub(super) struct State<'state, 'arg> {
     pub input: InputScope<'state, 'arg>,
@@ -142,13 +142,13 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             state.common.information.no_standard_libraries = true;
         }
         "--start-group" | "-(" => {
-            state.input.lld_bracket(true, false);
+            state.input.lld_bracket(Bracket::StartGroup);
             if state.input.set_in_group(true) && state.common.mode.lld() {
                 return Err(msg(format!("{arg}: may not nest groups")));
             }
         }
         "--end-group" | "-)" => {
-            state.input.lld_bracket(false, false);
+            state.input.lld_bracket(Bracket::EndGroup);
             if !state.input.set_in_group(false) {
                 return Err(msg(format!("{arg}: group ended before it began")));
             }

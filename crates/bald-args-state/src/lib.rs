@@ -1,3 +1,4 @@
+pub mod brackets;
 use bald_args_common::{IcfArg, Input, InputKind};
 use bald_args_elf::{
     Bsymbolic, BuildId, ContentOptions, DebugCompress, HashStyle, Magic, OrphanHandling, SectionOrder, ZFlags,
@@ -74,8 +75,8 @@ impl<'state, 'arg> InputScope<'state, 'arg> {
     pub fn set_whole_archive(&mut self, enabled: bool) {
         self.input.whole_archive = enabled;
     }
-    pub fn lld_bracket(&mut self, start: bool, lib: bool) {
-        self.input.lld_bracket(start, lib);
+    pub fn lld_bracket(&mut self, event: brackets::Bracket) {
+        self.input.lld_brackets.advance(event);
     }
     /// Enter (`true`) or leave a group; the previous state.
     pub fn set_in_group(&mut self, inside: bool) -> bool {
@@ -106,9 +107,7 @@ pub struct InputState<'arg> {
     pub group_depth: u32,
     pub groups: u32,
     /// LLD bracket policy and its first misuse; GNU ignores it.
-    pub lld_in_lib: bool,
-    pub lld_in_group: bool,
-    pub lld_bracket_error: Option<&'static str>,
+    pub lld_brackets: brackets::LldBrackets,
     /// A GNU failure with an LLD-only option suggests running as ld.lld.
     pub lld_options: bool,
     /// Last -Y [P,]DIRS default list, searched after -L.
@@ -128,22 +127,6 @@ impl<'arg> InputState<'arg> {
             let dirs = list.split(':').filter(|dir| !dir.is_empty());
             self.lib_dirs.extend(dirs.map(PathBuf::from));
         }
-    }
-    /// Track LLD group/lib brackets, preserving the first error.
-    pub fn lld_bracket(&mut self, start: bool, lib: bool) {
-        let error = match (start, lib) {
-            (true, false) if self.lld_in_group => Some("nested --start-group"),
-            (false, false) if !self.lld_in_group => Some("stray --end-group"),
-            (true, true) if self.lld_in_lib => Some("nested --start-lib"),
-            (true, true) if self.lld_in_group => Some("may not nest --start-lib in --start-group"),
-            (false, true) if !self.lld_in_lib => Some("stray --end-lib"),
-            _ => None,
-        };
-        self.lld_bracket_error = self.lld_bracket_error.or(error);
-        if lib {
-            self.lld_in_lib = start;
-        }
-        self.lld_in_group = start;
     }
     pub fn named_file_position(&self, index: usize) -> bald_args_common::NamedFilePosition {
         bald_args_common::NamedFilePosition {
