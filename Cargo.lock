@@ -5198,7 +5198,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-name"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bald-binary-read",
  "bald-rustc-unit-name",
@@ -5517,7 +5517,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-types"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -17380,7 +17380,7 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-occ"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "bald-input-types",
  "bald-parallel-write",
@@ -17391,8 +17391,8 @@ name = "bald-resolve-private"
 version = "1.0.0"
 dependencies = [
  "bald-elf-types",
+ "bald-input-name",
  "bald-input-types",
- "rustc-hash",
 ]
 
 [[package]]
@@ -17509,6 +17509,7 @@ dependencies = [
  "bald-cardinality",
  "bald-elf-error-policy",
  "bald-elf-types",
+ "bald-env",
  "bald-error",
  "bald-input-name",
  "bald-input-parse",

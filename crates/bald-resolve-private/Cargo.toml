@@ -9,9 +9,9 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-input-name.workspace = true
 bald-elf-types.workspace = true
 bald-input-types.workspace = true
-rustc-hash.workspace = true
 
 [lints]
 workspace = true

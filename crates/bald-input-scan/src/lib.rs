@@ -567,7 +567,9 @@ fn scan_member_impl<'link>(
             // Find the NUL and build both hashes in the summary's first walk.
             // Resolution and any later full parse consume these exact bits.
             let (nm, h, c) = c_str_hash2(name_hash_keys, strtab, st_name);
-            holds_at |= memchr::memchr(b'@', nm).is_some();
+            let versioned = memchr::memchr(b'@', nm).is_some();
+            holds_at |= versioned;
+            let plain_name = !versioned && bald_input_name::plain_unversioned_spelling(nm);
             let undefined = st_shndx == SHN_UNDEF;
             // Local visibility also prevents a shared definition from
             // displacing a tentative definition in a selected member.
@@ -575,6 +577,7 @@ fn scan_member_impl<'link>(
             globals[gi] = GsymMeta {
                 len: nm.len() as u32,
                 flags: (if local { GsymMeta::LOCAL_REFERENCE } else { 0 })
+                    | (if plain_name { GsymMeta::PLAIN_NAME } else { 0 })
                     | GsymMeta::replace_flags(u32::from(st_shndx), st_info, symbol.other()),
                 h,
                 c,

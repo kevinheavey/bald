@@ -2129,7 +2129,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-name"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bald-binary-read",
  "bald-rustc-unit-name",
@@ -2379,7 +2379,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-types"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -3720,8 +3720,8 @@ name = "bald-resolve-private"
 version = "1.0.0"
 dependencies = [
  "bald-elf-types",
+ "bald-input-name",
  "bald-input-types",
- "rustc-hash",
 ]
 
 [[package]]

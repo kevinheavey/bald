@@ -154,6 +154,9 @@ pub fn resolve_phase1<'link>(
             None => 0,
         }
     };
+    // Rows that could be private definitions, marked while each file's rows
+    // are read in order (the gate decides later whether any become private).
+    let private_rows = bald_env::private_defs() && wrap.is_empty();
     let collect_occurrences = |(file_idx, obj): (usize, &FileRef<'link>)| {
         let keys = file_keys.get(file_idx).copied().flatten();
         storage.with_arena(|arena| {
@@ -186,7 +189,8 @@ pub fn resolve_phase1<'link>(
                     if key != 0 {
                         slots[i] = key | KEYED;
                     }
-                    sorted[p].write(Occ::original((fg + i) as u32, m.len, m.c, key != 0));
+                    let candidate = private_rows && bald_resolve_private::candidate(obj, fg + i, m);
+                    sorted[p].write(Occ::original((fg + i) as u32, m.len, m.c, key != 0).private_candidate(candidate));
                 }
                 // SAFETY: the per-shard counts partition `0..n`, and the
                 // second metadata walk advances one matching cursor per row.
@@ -513,6 +517,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
         let mut extra: Shard = Shard::with_capacity_in(reserve, ArenaAlloc::new(storage));
         let mut unkeyed_count = 0u32;
         let mut census = private.map(|_| bald_resolve_private::Census::with_capacity(reserve));
+        let root_names = private.map_or_else(Vec::new, |policy| policy.root_identities(name_hash_keys));
         for file_idx in 0..files.len() {
             if unkeyed[file_idx] & (1 << s) == 0 {
                 continue;
@@ -533,17 +538,15 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
                     .global_index();
                 occ.set_local(local);
                 if let Some(census) = &mut census {
-                    census.occur((local - keyed_count) as usize, file_idx, occ.sym);
+                    let candidate = occ.is_private_candidate() && !root_names.contains(&(confirm, len));
+                    census.occur((local - keyed_count) as usize, candidate);
                 }
             }
         }
         // Names that occur once, at an eligible definition, become private:
         // the others are renumbered densely and the map forgets them.
-        let numbers = census.zip(private).map(|(census, policy)| {
-            let (numbers, privates) = census.renumber(|file, symbol| {
-                let obj = &files[file];
-                policy.eligible(obj, symbol, discarded[file].as_deref(), obj.sym_name(&obj.symbols[symbol]))
-            });
+        let numbers = census.map(|census| {
+            let (numbers, privates) = census.renumber();
             if privates != 0 {
                 unkeyed_count -= privates;
                 extra.retain(|entry| match numbers[(entry.global_index() - keyed_count) as usize] {
