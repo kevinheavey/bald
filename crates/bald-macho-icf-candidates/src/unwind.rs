@@ -2,17 +2,18 @@
 //! instructions never refer to it. Borrow LSDA bytes and append their
 //! dependencies to the handler's existing refinement node.
 
-use bald_binary_read::{read_u32_le, read_u64_le};
+use bald_binary_read::read_u64_le;
 use bald_macho_icf_types::RefinementTarget;
 use bald_macho_icf_types::metadata::{
-    ExceptionTable, MetadataRange, ObjectUnwind, PlainFrames, RelocationOrder, UnwindRecord, UnwindRecords,
+    ExceptionTable, InlineRecords, MetadataRange, ObjectUnwind, PendingMetadataRange, PlainFrames, RelocationOrder,
+    UnwindRecord, UnwindRecords,
 };
-use bald_macho_ids::{InputSectionId, ObjectId};
-use bald_macho_input::{MachoObject, MachoSection};
+use bald_macho_ids::{InputSectionId, ObjectId, SymbolId};
+use bald_macho_input::MachoObject;
 use bald_macho_types::{RelocationInfo, UNWIND_ARM64_MODE_DWARF, UNWIND_MODE_MASK, UNWIND_X86_64_MODE_DWARF};
 
-fn pointer(object: &MachoObject, section: &MachoSection, relocation: RelocationInfo) -> Option<(InputSectionId, u64)> {
-    let value = read_u64_le(object.section_bytes(section), usize::try_from(relocation.r_address).ok()?)?;
+fn pointer(object: &MachoObject, bytes: &[u8], relocation: RelocationInfo) -> Option<(InputSectionId, u64)> {
+    let value = read_u64_le(bytes, usize::try_from(relocation.r_address).ok()?)?;
     let (target, address) = if relocation.is_extern() {
         let index = relocation.symbolnum() as usize;
         let symbol = object.symbols.get(index)?;
@@ -26,6 +27,17 @@ fn pointer(object: &MachoObject, section: &MachoSection, relocation: RelocationI
     Some((target, address.checked_sub(object.sections.get(target.index())?.addr)?))
 }
 
+enum ScannedTable {
+    Ready(ExceptionTable),
+    Pending { range: PendingMetadataRange, personality: Option<SymbolId> },
+}
+
+// Equal record layouts let Vec collect the prepared records in the scan allocation.
+const _: () = {
+    assert!(size_of::<UnwindRecord<ScannedTable>>() == size_of::<UnwindRecord>());
+    assert!(align_of::<UnwindRecord<ScannedTable>>() == align_of::<UnwindRecord>());
+};
+
 pub(crate) fn scan(
     object: &MachoObject,
     code: &[usize],
@@ -34,11 +46,11 @@ pub(crate) fn scan(
     ids: &[u32],
     screened: bool,
 ) -> ObjectUnwind {
-    let mut unwind = ObjectUnwind::default();
     if code.is_empty() {
-        return unwind;
+        return ObjectUnwind::default();
     }
-    let records = &mut unwind.exceptions;
+    let mut plain = Vec::new();
+    let mut records = InlineRecords::Empty;
     let selected = |function: InputSectionId| {
         if screened {
             code.binary_search(&function.index()).is_ok()
@@ -46,8 +58,8 @@ pub(crate) fn scan(
             ids.get(function.index()).is_some_and(|&id| id != u32::MAX)
         }
     };
-    let mut boundaries = Vec::new();
-    let mut first_boundary = None;
+    let mut boundaries = InlineRecords::Empty;
+    let mut first_order = None;
     let mut orders = Vec::new();
     for section in object.sections.iter().filter(|s| s.is_section(bald_macho_types::SectionKind::CompactUnwind)) {
         let bytes = object.section_bytes(section);
@@ -55,11 +67,11 @@ pub(crate) fn scan(
         // relocations directly, without building exception records or targets.
         if section.relocs.iter().all(|r| r.r_address % 32 == 0) {
             for &r in &section.relocs {
-                let Some((function, offset)) = pointer(object, section, r) else {
+                let Some((function, offset)) = pointer(object, bytes, r) else {
                     continue;
                 };
                 if selected(function) {
-                    plain_frame((object, oi), &mut unwind.plain, function, offset, bytes, r.r_address as usize);
+                    plain_frame((object, oi), &mut plain, function, offset, bytes, r.r_address as usize);
                 }
             }
             continue;
@@ -72,7 +84,7 @@ pub(crate) fn scan(
             multiple.resize(bytes.len() / 32, [None; 3]);
             &mut multiple[..]
         };
-        for &r in &section.relocs {
+        for r in &section.relocs {
             let Ok(address) = usize::try_from(r.r_address) else {
                 continue;
             };
@@ -89,77 +101,70 @@ pub(crate) fn scan(
         if relocs.len() > 1 {
             let count = relocs.iter().filter(|r| r[1].is_some() || r[2].is_some()).count();
             let capacity = count.min(code.len());
-            if matches!(records, UnwindRecords::Empty) && capacity > 1 {
-                *records = UnwindRecords::Many(Vec::with_capacity(capacity));
+            if matches!(records, InlineRecords::Empty) && capacity > 1 {
+                records = InlineRecords::Many(Vec::with_capacity(capacity));
             }
-            boundaries.reserve(count);
+            match &mut boundaries {
+                InlineRecords::Empty if count > 1 => boundaries = InlineRecords::Many(Vec::with_capacity(count)),
+                InlineRecords::Many(boundaries) => boundaries.reserve(count),
+                _ => {}
+            }
         }
         for (index, [function, personality, lsda]) in relocs.iter().copied().enumerate() {
-            let Some((function, offset)) = function.and_then(|r| pointer(object, section, r)) else {
+            let Some((function, offset)) = function.and_then(|&r| pointer(object, bytes, r)) else {
                 continue;
             };
             if personality.is_none() && lsda.is_none() {
                 if selected(function) {
-                    plain_frame((object, oi), &mut unwind.plain, function, offset, bytes, index * 32);
+                    plain_frame((object, oi), &mut plain, function, offset, bytes, index * 32);
                 }
                 continue;
             }
-            let lsda = lsda.and_then(|r| pointer(object, section, r));
+            let lsda = lsda.and_then(|&r| pointer(object, bytes, r));
             if let Some((section, offset)) = lsda {
-                let boundary = (section.index(), offset);
-                if let Some(first) = first_boundary.take() {
-                    boundaries.extend([first, boundary]);
-                } else if boundaries.is_empty() {
-                    first_boundary = Some(boundary);
-                } else {
-                    boundaries.push(boundary);
-                }
+                boundaries.push((section.index(), offset));
             }
             if !selected(function) {
                 continue;
             }
-            let personality = personality.and_then(|r| object.pointer_symbol(bytes, &r));
+            let personality = personality.and_then(|r| object.pointer_symbol(bytes, r));
             let lsda = match lsda {
-                None => ExceptionTable::Absent(personality),
+                None => ScannedTable::Ready(ExceptionTable::Absent(personality)),
                 Some((id, offset)) => {
                     let section = &object.sections[id.index()];
-                    let range = MetadataRange::new(id, section, offset, || {
+                    let range = PendingMetadataRange::new(id, section, offset, || {
                         if section.relocs.len() < 2 {
-                            RelocationOrder::Ascending
-                        } else if bytes.len() == 32 {
-                            RelocationOrder::of(&section.relocs)
-                        } else {
-                            if orders.is_empty() {
-                                orders.resize(object.sections.len(), None);
-                            }
-                            *orders[id.index()].get_or_insert_with(|| RelocationOrder::of(&section.relocs))
+                            return RelocationOrder::Ascending;
                         }
+                        // Most objects have one LSDA section. Cache its order inline.
+                        let (first, order) =
+                            *first_order.get_or_insert_with(|| (id, RelocationOrder::of(&section.relocs)));
+                        if first == id {
+                            return order;
+                        }
+                        if bytes.len() == 32 {
+                            return RelocationOrder::of(&section.relocs);
+                        }
+                        if orders.is_empty() {
+                            orders.resize(object.sections.len(), None);
+                        }
+                        *orders[id.index()].get_or_insert_with(|| RelocationOrder::of(&section.relocs))
                     });
                     match range {
-                        Some(range) => ExceptionTable::Borrowed { range, personality },
-                        None => ExceptionTable::Unsupported(personality),
+                        Some(range) => ScannedTable::Pending { range, personality },
+                        None => ScannedTable::Ready(ExceptionTable::Unsupported(personality)),
                     }
                 }
             };
-            let [offset, encoding_length] = frame_identity(
-                (object, oi),
-                function,
-                offset,
-                u64::from(read_u32_le(bytes, index * 32 + 8).unwrap())
-                    | (u64::from(read_u32_le(bytes, index * 32 + 12).unwrap()) << 32),
-            );
+            let [offset, encoding_length] =
+                frame_identity((object, oi), function, offset, read_u64_le(bytes, index * 32 + 8).unwrap());
             records.push(UnwindRecord { function: function.index(), offset, encoding_length, lsda });
         }
     }
-    let records = records.as_mut_slice();
-    if records.is_empty() {
-        return unwind;
+    if records.as_slice().is_empty() {
+        return ObjectUnwind { plain, exceptions: UnwindRecords::Empty };
     }
-    if first_boundary.is_some() || !boundaries.is_empty() {
-        finish_tables(object, oi, names, ids, records, boundaries);
-    }
-    records.sort_by_key(|record| record.function);
-    unwind
+    ObjectUnwind { plain, exceptions: finish_tables(object, oi, names, ids, records, boundaries) }
 }
 
 fn finish_tables(
@@ -167,47 +172,69 @@ fn finish_tables(
     oi: ObjectId,
     names: super::Bindings<'_>,
     ids: &[u32],
-    records: &mut [UnwindRecord],
-    mut boundaries: Vec<(usize, u64)>,
-) {
-    boundaries.sort_unstable();
-    boundaries.dedup();
+    records: InlineRecords<UnwindRecord<ScannedTable>>,
+    mut boundaries: InlineRecords<(usize, u64)>,
+) -> UnwindRecords {
+    let boundaries = match &mut boundaries {
+        InlineRecords::Many(values) => {
+            values.sort_unstable();
+            values.dedup();
+            values.as_slice()
+        }
+        // A table can only be clipped when there is another start in the same section.
+        _ => &[],
+    };
     let mut next_boundary = 0;
     let mut previous: Option<MetadataRange> = None;
-    for record in records {
-        if let ExceptionTable::Borrowed { range, personality } = &mut record.lsda {
-            let key = (range.section().index(), u64::from(range.start()));
-            if previous
-                .is_some_and(|prev| (prev.section().index(), prev.start()) > (range.section().index(), range.start()))
-            {
-                next_boundary = boundaries.partition_point(|&boundary| boundary <= key);
-            } else {
-                while boundaries.get(next_boundary).is_some_and(|&boundary| boundary <= key) {
-                    next_boundary += 1;
+    let mut finish = |record: UnwindRecord<ScannedTable>| {
+        let lsda = match record.lsda {
+            ScannedTable::Ready(table) => table,
+            ScannedTable::Pending { mut range, personality } => {
+                let key = (range.section().index(), u64::from(range.start()));
+                if previous.is_some_and(|prev| {
+                    (prev.section().index(), prev.start()) > (range.section().index(), range.start())
+                }) {
+                    next_boundary = boundaries.partition_point(|&boundary| boundary <= key);
+                } else {
+                    while boundaries.get(next_boundary).is_some_and(|&boundary| boundary <= key) {
+                        next_boundary += 1;
+                    }
+                }
+                if let Some(&(section, offset)) = boundaries.get(next_boundary)
+                    && section == range.section().index()
+                {
+                    range.limit_end(offset);
+                }
+                let range = range.prepare(object, previous);
+                previous = Some(range);
+                if let Some(words) = range.inline_signature(object)
+                    && let Some(symbol) = personality
+                    && let Some(RefinementTarget::Name(personality)) = table_target(
+                        object,
+                        oi,
+                        names,
+                        ids,
+                        &RelocationInfo { r_address: 0, r_info: symbol.get() | (1 << 27) },
+                    )
+                    && let Some(r) = range.relocations(object).next()
+                    && let Some(RefinementTarget::Name(exception)) =
+                        super::target_of(object, oi, names, ids, r, Some(&object.sections[range.section().index()]))
+                {
+                    ExceptionTable::Inline { words, names: [personality, exception] }
+                } else {
+                    ExceptionTable::Borrowed { range, personality }
                 }
             }
-            if let Some(&(section, offset)) = boundaries.get(next_boundary)
-                && section == range.section().index()
-            {
-                range.limit_end(offset);
-            }
-            range.set_bounds(object, previous);
-            previous = Some(*range);
-            if let Some(words) = range.inline_signature(object)
-                && let Some(symbol) = *personality
-                && let Some(RefinementTarget::Name(personality)) = table_target(
-                    object,
-                    oi,
-                    names,
-                    ids,
-                    &RelocationInfo { r_address: 0, r_info: symbol.get() | (1 << 27) },
-                )
-                && let Some(r) = range.relocations(object).next()
-                && let Some(RefinementTarget::Name(exception)) =
-                    super::target_of(object, oi, names, ids, r, Some(&object.sections[range.section().index()]))
-            {
-                record.lsda = ExceptionTable::Inline { words, names: [personality, exception] };
-            }
+        };
+        UnwindRecord { function: record.function, offset: record.offset, encoding_length: record.encoding_length, lsda }
+    };
+    match records {
+        InlineRecords::Empty => InlineRecords::Empty,
+        InlineRecords::One(record) => InlineRecords::One(finish(record)),
+        InlineRecords::Many(records) => {
+            let mut records: Vec<_> = records.into_iter().map(finish).collect();
+            records.sort_by_key(|record| record.function);
+            InlineRecords::Many(records)
         }
     }
 }

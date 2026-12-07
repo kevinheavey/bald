@@ -28,17 +28,50 @@ impl RelocationOrder {
     }
 }
 
+/// Relocation indices computed for a table's final byte range.
 #[derive(Clone, Copy)]
-pub struct MetadataRange {
+pub struct RelocationSpan {
+    from: u32,
+    to: u32,
+}
+
+#[derive(Clone, Copy)]
+pub struct MetadataRange<S = RelocationSpan> {
     section: InputSectionId,
     start: u32,
     end: u32,
-    reloc_from: u32,
-    reloc_to: u32,
     order: RelocationOrder,
+    span: S,
 }
 
-impl MetadataRange {
+/// File-backed LSDA bytes whose end can still be clipped by the next table.
+/// Only a prepared range can supply relocations to ICF.
+///
+/// ```compile_fail,E0599
+/// use bald_macho_icf_types::metadata::PendingMetadataRange;
+/// use bald_macho_input::MachoObject;
+/// fn read_early(range: PendingMetadataRange, object: &MachoObject) {
+///     let _ = range.relocations(object);
+/// }
+/// ```
+pub type PendingMetadataRange = MetadataRange<Unprepared>;
+
+/// A pending range has no cached relocation indices.
+pub struct Unprepared;
+
+impl<S> MetadataRange<S> {
+    #[inline]
+    pub fn section(&self) -> InputSectionId {
+        self.section
+    }
+
+    #[inline]
+    pub fn start(&self) -> u32 {
+        self.start
+    }
+}
+
+impl PendingMetadataRange {
     /// A file-backed LSDA with nonempty bounds representable by Mach-O relocation addresses.
     #[inline]
     pub fn new(
@@ -50,17 +83,7 @@ impl MetadataRange {
         if offset >= input.size || input.size > i32::MAX as u64 || input.is_zerofill() {
             return None;
         }
-        Some(Self { section, start: offset as u32, end: input.size as u32, reloc_from: 0, reloc_to: 0, order: order() })
-    }
-
-    #[inline]
-    pub fn section(&self) -> InputSectionId {
-        self.section
-    }
-
-    #[inline]
-    pub fn start(&self) -> u32 {
-        self.start
+        Some(Self { section, start: offset as u32, end: input.size as u32, order: order(), span: Unprepared })
     }
 
     #[inline]
@@ -70,23 +93,20 @@ impl MetadataRange {
         }
     }
 
+    /// Consume the final byte bounds and cache the relocation span for all subsequent reads.
     #[inline]
-    fn bytes<'a>(&self, object: &'a MachoObject) -> &'a [u8] {
-        &object.section_bytes(&object.sections[self.section.index()])[self.start as usize..self.end as usize]
+    pub fn prepare(self, object: &MachoObject, previous: Option<MetadataRange>) -> MetadataRange {
+        let (from, to) = self.relocation_bounds(object, previous);
+        MetadataRange {
+            section: self.section,
+            start: self.start,
+            end: self.end,
+            order: self.order,
+            span: RelocationSpan { from, to },
+        }
     }
 
-    #[inline]
-    pub fn relocations<'a>(&self, object: &'a MachoObject) -> impl DoubleEndedIterator<Item = &'a RelocationInfo> + 'a {
-        let all = &object.sections[self.section.index()].relocs;
-        let (start, end, order) = (self.start as i32, self.end as i32, self.order);
-        all[self.reloc_from as usize..self.reloc_to as usize]
-            .iter()
-            .filter(move |r| order != RelocationOrder::Unordered || (r.r_address >= start && r.r_address < end))
-    }
-
-    /// Cache relocation bounds once, instead of searching the entire LSDA
-    /// section during every hash, dependency walk and equality comparison.
-    pub fn set_bounds(&mut self, object: &MachoObject, previous: Option<Self>) {
+    fn relocation_bounds(&self, object: &MachoObject, previous: Option<MetadataRange>) -> (u32, u32) {
         let all = &object.sections[self.section.index()].relocs;
         let (start, end) = (self.start as i32, self.end as i32);
         if let Some(prev) = previous
@@ -95,22 +115,18 @@ impl MetadataRange {
             && prev.end == self.start
         {
             if self.order == RelocationOrder::Ascending {
-                self.reloc_from = prev.reloc_to;
-                let mut to = self.reloc_from as usize;
+                let mut to = prev.span.to as usize;
                 while to < all.len() && all[to].r_address < end {
                     to += 1;
                 }
-                self.reloc_to = to as u32;
-                return;
+                return (prev.span.to, to as u32);
             }
             if self.order == RelocationOrder::Descending {
-                self.reloc_to = prev.reloc_from;
-                let mut from = self.reloc_to as usize;
+                let mut from = prev.span.from as usize;
                 while from > 0 && all[from - 1].r_address < end {
                     from -= 1;
                 }
-                self.reloc_from = from as u32;
-                return;
+                return (from as u32, prev.span.from);
             }
         }
         let (from, to) = match self.order {
@@ -122,8 +138,23 @@ impl MetadataRange {
             }
             RelocationOrder::Unordered => (0, all.len()),
         };
-        self.reloc_from = from as u32;
-        self.reloc_to = to as u32;
+        (from as u32, to as u32)
+    }
+}
+
+impl MetadataRange {
+    #[inline]
+    fn bytes<'a>(&self, object: &'a MachoObject) -> &'a [u8] {
+        &object.section_bytes(&object.sections[self.section.index()])[self.start as usize..self.end as usize]
+    }
+
+    #[inline]
+    pub fn relocations<'a>(&self, object: &'a MachoObject) -> impl DoubleEndedIterator<Item = &'a RelocationInfo> + 'a {
+        let all = &object.sections[self.section.index()].relocs;
+        let (start, end, order) = (self.start as i32, self.end as i32, self.order);
+        all[self.span.from as usize..self.span.to as usize]
+            .iter()
+            .filter(move |r| order != RelocationOrder::Unordered || (r.r_address >= start && r.r_address < end))
     }
 
     // ARM64 POINTER_TO_GOT replaces the entire field, ignoring its input
@@ -232,11 +263,11 @@ pub enum ExceptionTable {
     Unsupported(Option<SymbolId>),
 }
 
-pub struct UnwindRecord {
+pub struct UnwindRecord<T = ExceptionTable> {
     pub function: usize,
     pub offset: u64,
     pub encoding_length: u64,
-    pub lsda: ExceptionTable,
+    pub lsda: T,
 }
 
 /// Ordinary frames have no graph dependencies. Keep their exact scalar
@@ -339,8 +370,8 @@ impl<T> InlineRecords<T> {
 
 #[cfg(test)]
 mod tests {
-    use super::{ExceptionTable, RelocationOrder, UnwindRecord};
-    use bald_macho_ids::SymbolId;
+    use super::{ExceptionTable, PendingMetadataRange, RelocationOrder, UnwindRecord};
+    use bald_macho_ids::{InputSectionId, SymbolId};
     use bald_macho_input::MachoObject;
     use bald_macho_types::{CPU_TYPE_ARM64, RelocationInfo};
 
@@ -357,6 +388,29 @@ mod tests {
         ] {
             let relocs: Vec<_> = addresses.iter().map(|&r_address| RelocationInfo { r_address, r_info: 0 }).collect();
             assert_eq!(RelocationOrder::of(&relocs), expected, "{addresses:?}");
+        }
+    }
+
+    #[test]
+    fn prepared_ranges_select_relocations_within_the_final_byte_bounds() {
+        let id = InputSectionId::from_u32(0);
+        for addresses in [[0, 2, 4, 4, 6, 8], [8, 6, 4, 4, 2, 0], [4, 0, 8, 6, 4, 2]] {
+            let mut object = MachoObject::empty(CPU_TYPE_ARM64);
+            object.sections[0].size = 10;
+            object.sections[0].relocs = addresses.map(|r_address| RelocationInfo { r_address, r_info: 0 }).into();
+            let section = &object.sections[0];
+            let mut previous = None;
+            for (start, end) in [(0, 4), (4, 6), (6, 10), (2, 6)] {
+                let mut range =
+                    PendingMetadataRange::new(id, section, start, || RelocationOrder::of(&section.relocs)).unwrap();
+                range.limit_end(end);
+                let range = range.prepare(&object, previous);
+                let actual: Vec<_> = range.relocations(&object).map(|r| r.r_address).collect();
+                let expected: Vec<_> =
+                    addresses.into_iter().filter(|&a| (start as i32..end as i32).contains(&a)).collect();
+                assert_eq!(actual, expected);
+                previous = Some(range);
+            }
         }
     }
 
