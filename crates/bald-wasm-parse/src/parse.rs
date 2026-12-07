@@ -2,6 +2,7 @@ use crate::object::{Chunk, Comdat, Custom, Import, Object, Symbol};
 use anyhow::{Context, Result, bail, ensure};
 use bald_input_archive::display_name as member;
 use bald_wasm_binary::binary::Reader;
+use bald_wasm_binary::debug_names::DebugNamesBuilder;
 pub fn parse<'a>(name: String, bytes: &'a [u8]) -> Result<Object<'a>> {
     parse_checked(name.clone(), bytes, false).with_context(|| member(&name).into_owned())
 }
@@ -72,6 +73,7 @@ fn parse_checked<'a>(name: String, bytes: &'a [u8], strip_debug: bool) -> Result
 fn parse_inner<'a>(name: String, bytes: &'a [u8], strip_debug: bool) -> Result<Object<'a>> {
     let mut r = Reader::new(bytes);
     ensure!(r.take(8)? == b"\0asm\x01\0\0\0", "expected a WebAssembly relocatable object");
+    let mut debug_names = None;
     let mut table_symbols = 0;
     let mut o = Object { name, file: bytes, ..Default::default() };
     let mut sections = Vec::new();
@@ -130,12 +132,13 @@ fn parse_inner<'a>(name: String, bytes: &'a [u8], strip_debug: bool) -> Result<O
                                 let count = sub.u32()? as usize;
                                 // Each entry needs an index and a name-length byte.
                                 // Bound the reservation by actual input, not its count.
-                                o.debug_names.reserve(count.min((sub.bytes.len() - sub.pos) / 2));
+                                let debug_names = debug_names.get_or_insert_with(DebugNamesBuilder::default);
+                                debug_names.reserve(count.min((sub.bytes.len() - sub.pos) / 2));
                                 for _ in 0..count {
                                     let index = sub.u32()?;
                                     let name = sub.name_ref()?;
                                     ensure!(
-                                        o.debug_names.insert((kind, index), name).is_none(),
+                                        debug_names.insert((kind, index), name).is_none(),
                                         "duplicate debug name index"
                                     );
                                 }
@@ -398,25 +401,26 @@ fn parse_inner<'a>(name: String, bytes: &'a [u8], strip_debug: bool) -> Result<O
     for reference in o.global_refs.iter().flatten().filter(|r| r.kind == 6) {
         ensure!((reference.index as usize) < o.type_info.len(), "invalid global initializer type index");
     }
-    // Lookup order is irrelevant for names. Retain the ordered map's first
-    // invalid-index diagnostic without comparison trees on every insertion.
-    if let Some(&(kind, index)) = o
-        .debug_names
-        .keys()
-        .filter(|&&(kind, index)| {
-            let count = match kind {
-                1 => o.imports.len() + o.functions.len(),
-                7 => o.globals.len() + o.defined_globals.len(),
-                9 => o.data.len(),
-                _ => unreachable!(),
-            };
-            index as usize >= count
-        })
-        .min()
-    {
-        bail!("invalid name index {index} in subsection {kind}");
+    if let Some(debug_names) = debug_names {
+        // Lookup order is irrelevant for names. Retain the ordered map's first
+        // invalid-index diagnostic without comparison trees on every insertion.
+        if let Some(&(kind, index)) = debug_names
+            .keys()
+            .filter(|&&(kind, index)| {
+                let count = match kind {
+                    1 => o.imports.len() + o.functions.len(),
+                    7 => o.globals.len() + o.defined_globals.len(),
+                    9 => o.data.len(),
+                    _ => unreachable!(),
+                };
+                index as usize >= count
+            })
+            .min()
+        {
+            bail!("invalid name index {index} in subsection {kind}");
+        }
+        o.debug_names = debug_names.finish();
     }
-    o.debug_names.compact();
     let mut s = Reader::new(linking.context("missing linking metadata: final modules are not object files")?);
     ensure!(s.u32()? == 2, "unsupported linking metadata version");
     let mut seen = [false; 256];

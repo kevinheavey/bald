@@ -37,7 +37,7 @@ fn collect_object<'a>(
             names[(index - base) as usize].get_or_insert_with(|| symbol.name.into());
         }
     }
-    if matches!(debug, DebugNames::Sparse(map) if map.is_empty()) {
+    if debug.is_empty() {
         // No overrides to look up, but retain the live-index validation.
         for &(_, ci) in functions {
             ids[ci].expect("missing function index");
@@ -113,6 +113,7 @@ pub fn collect<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::debug_names::DebugNamesBuilder;
     #[test]
     fn empty_serial_collection_leaves_existing_names_intact() {
         let mut names = vec![Some(Cow::Borrowed("synthetic"))];
@@ -142,8 +143,9 @@ mod tests {
             symbol(0, 99, "absent"),
         ];
         let ids = [Some(4), None, Some(5)];
-        let mut debug = DebugNames::default();
+        let mut debug = DebugNamesBuilder::default();
         debug.insert((1, 3), "literal");
+        let debug = debug.finish();
         for demangle in [false, true] {
             let mut names = vec![None; 2];
             let mut literal = Vec::new();
@@ -185,7 +187,9 @@ mod tests {
                 name: text,
             });
         }
-        objects[2].debug_names.insert((1, 1), "debug");
+        let mut debug = DebugNamesBuilder::default();
+        debug.insert((1, 1), "debug");
+        objects[2].debug_names = debug.finish();
         for threads in [1, 2, 8] {
             let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
             let mut names = vec![Some("import".into()), None, None, None, Some("synthetic".into())];

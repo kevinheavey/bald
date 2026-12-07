@@ -214,6 +214,8 @@ pub struct Object<'a> {
     pub exports: Vec<(String, u32)>,
     pub custom: Vec<Custom<'a>>,
     pub producers: Vec<(String, String, String)>,
+    /// Debug names ready for lookup. Construct the table with
+    /// [`DebugNamesBuilder::finish`](bald_wasm_binary::debug_names::DebugNamesBuilder::finish).
     pub debug_names: crate::debug_names::DebugNames<'a>,
 }
 impl<'a> Object<'a> {

@@ -2,73 +2,107 @@
 use bald_ragged_table::RaggedTable;
 use hashbrown::HashMap;
 
-pub enum DebugNames<'a> {
-    Sparse(HashMap<(u8, u32), &'a str>),
-    Ordered(Vec<((u8, u32), &'a str)>),
-    Dense(RaggedTable<Option<&'a str>>),
+const DENSE_MIN: usize = 4096;
+
+type Key = (u8, u32);
+type NameMap<'a> = HashMap<Key, &'a str>;
+
+/// Collects encoded names and exposes their keys for index validation.
+/// Consume the builder with [`Self::finish`] to obtain a lookup table.
+///
+/// ```
+/// use bald_wasm_binary::debug_names::DebugNamesBuilder;
+/// let mut names = DebugNamesBuilder::default();
+/// names.insert((1, 0), "entry");
+/// let names = names.finish();
+/// assert_eq!(names.get(&(1, 0)), Some(&"entry"));
+/// ```
+///
+/// ```compile_fail
+/// use bald_wasm_binary::debug_names::DebugNamesBuilder;
+/// let names = DebugNamesBuilder::default();
+/// names.get(&(1, 0));
+/// ```
+pub struct DebugNamesBuilder<'a>(Pending<'a>);
+
+enum Pending<'a> {
+    Sparse(NameMap<'a>),
+    Ordered(Vec<(Key, &'a str)>),
 }
 
-impl Default for DebugNames<'_> {
+impl Default for DebugNamesBuilder<'_> {
+    #[inline]
     fn default() -> Self {
-        Self::Sparse(HashMap::new())
+        Self(Pending::Sparse(HashMap::new()))
     }
 }
 
-impl<'a> DebugNames<'a> {
+impl<'a> DebugNamesBuilder<'a> {
     // Capacity comes from the encoded count bounded by available input bytes.
     // Large, increasing name lists can be checked without hashing each entry.
     pub fn reserve(&mut self, additional: usize) {
-        if matches!(self, Self::Sparse(map) if map.is_empty()) && additional >= 4096 {
-            *self = Self::Ordered(Vec::with_capacity(additional));
+        if matches!(&self.0, Pending::Sparse(map) if map.is_empty()) && additional >= DENSE_MIN {
+            self.0 = Pending::Ordered(Vec::with_capacity(additional));
             return;
         }
-        match self {
-            Self::Sparse(map) => map.reserve(additional),
-            Self::Ordered(entries) => entries.reserve(additional),
-            Self::Dense(_) => unreachable!("name map already finalized"),
+        match &mut self.0 {
+            Pending::Sparse(map) => map.reserve(additional),
+            Pending::Ordered(entries) => entries.reserve(additional),
         }
     }
-    pub fn insert(&mut self, key: (u8, u32), name: &'a str) -> Option<&'a str> {
-        if let Self::Ordered(entries) = self {
-            if entries.last().is_none_or(|&(last, _)| last < key) {
+
+    #[inline]
+    pub fn insert(&mut self, key: Key, name: &'a str) -> Option<&'a str> {
+        match &mut self.0 {
+            Pending::Sparse(map) => map.insert(key, name),
+            Pending::Ordered(entries) if entries.last().is_none_or(|&(last, _)| last < key) => {
                 entries.push((key, name));
-                return None;
+                None
             }
-            // Arbitrary subsection/index order remains valid. Falling back also
-            // detects duplicates anywhere in the previously ordered prefix.
-            self.make_sparse(1);
-        }
-        match self {
-            Self::Sparse(map) => map.insert(key, name),
-            Self::Ordered(_) | Self::Dense(_) => unreachable!("name map already finalized"),
+            Pending::Ordered(entries) => {
+                // Arbitrary order is valid. Preserve duplicate detection across the ordered prefix.
+                let mut map = Self::hash_entries(std::mem::take(entries), 1);
+                let previous = map.insert(key, name);
+                self.0 = Pending::Sparse(map);
+                previous
+            }
         }
     }
-    fn make_sparse(&mut self, additional: usize) {
-        if !matches!(self, Self::Ordered(_)) {
-            return;
-        }
-        let Self::Ordered(entries) = std::mem::take(self) else { unreachable!() };
+
+    fn hash_entries(entries: Vec<(Key, &'a str)>, additional: usize) -> NameMap<'a> {
         let mut map = HashMap::with_capacity(entries.len() + additional);
         map.extend(entries);
-        *self = Self::Sparse(map);
+        map
     }
+
+    #[inline]
     pub fn keys(&self) -> impl Iterator<Item = &(u8, u32)> {
-        let (map, entries) = match self {
-            Self::Sparse(map) => (Some(map), &[][..]),
-            Self::Ordered(entries) => (None, entries.as_slice()),
-            Self::Dense(_) => unreachable!("name map already finalized"),
+        let (map, entries) = match &self.0 {
+            Pending::Sparse(map) => (Some(map), &[][..]),
+            Pending::Ordered(entries) => (None, entries.as_slice()),
         };
         map.into_iter().flat_map(|map| map.keys()).chain(entries.iter().map(|(key, _)| key))
     }
-    fn dense_lengths(&self) -> Option<[usize; 10]> {
-        let count = match self {
-            Self::Sparse(map) => map.len(),
-            Self::Ordered(entries) => entries.len(),
-            Self::Dense(_) => return None,
+    /// Choose the lookup representation for the collected names.
+    #[must_use]
+    #[inline]
+    pub fn finish(self) -> DebugNames<'a> {
+        let count = match &self.0 {
+            Pending::Sparse(map) => map.len(),
+            Pending::Ordered(entries) => entries.len(),
         };
-        if count < 4096 {
-            return None;
-        }
+        if count < DENSE_MIN { self.into_sparse() } else { self.finish_large(count) }
+    }
+
+    fn into_sparse(self) -> DebugNames<'a> {
+        let map = match self.0 {
+            Pending::Sparse(map) => map,
+            Pending::Ordered(entries) => Self::hash_entries(entries, 0),
+        };
+        DebugNames(Lookup::Sparse(map))
+    }
+
+    fn dense_lengths(&self, count: usize) -> Option<[usize; 10]> {
         let mut lengths = [0usize; 10];
         for &(kind, index) in self.keys() {
             let length = lengths.get_mut(kind as usize)?;
@@ -78,33 +112,60 @@ impl<'a> DebugNames<'a> {
         let slots = lengths.iter().try_fold(0usize, |sum, n| sum.checked_add(*n))?;
         (slots <= count.saturating_mul(2)).then_some(lengths)
     }
-    pub fn compact(&mut self) {
-        let Some(lengths) = self.dense_lengths() else {
-            self.make_sparse(0);
-            return;
+    fn finish_large(self, count: usize) -> DebugNames<'a> {
+        let Some(lengths) = self.dense_lengths(count) else {
+            return self.into_sparse();
         };
         let mut table = RaggedTable::filled(lengths, None);
-        match std::mem::take(self) {
-            Self::Sparse(map) => {
+        match self.0 {
+            Pending::Sparse(map) => {
                 for ((kind, index), name) in map {
                     table[kind as usize][index as usize] = Some(name);
                 }
             }
-            Self::Ordered(entries) => {
+            Pending::Ordered(entries) => {
                 for ((kind, index), name) in entries {
                     table[kind as usize][index as usize] = Some(name);
                 }
             }
-            Self::Dense(_) => unreachable!(),
         }
-        *self = Self::Dense(table);
+        DebugNames(Lookup::Dense(table))
     }
+}
+
+/// A finished lookup table of names borrowed from the input.
+///
+/// ```compile_fail
+/// use bald_wasm_binary::debug_names::DebugNamesBuilder;
+/// let mut names = DebugNamesBuilder::default().finish();
+/// names.insert((1, 0), "late");
+/// ```
+pub struct DebugNames<'a>(Lookup<'a>);
+
+enum Lookup<'a> {
+    Sparse(NameMap<'a>),
+    Dense(RaggedTable<Option<&'a str>>),
+}
+
+impl Default for DebugNames<'_> {
+    #[inline]
+    fn default() -> Self {
+        Self(Lookup::Sparse(HashMap::new()))
+    }
+}
+
+impl<'a> DebugNames<'a> {
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        // A dense table has at least 4096 entries.
+        matches!(&self.0, Lookup::Sparse(map) if map.is_empty())
+    }
+
     #[inline]
     pub fn get(&self, &(kind, index): &(u8, u32)) -> Option<&&'a str> {
-        match self {
-            Self::Sparse(map) => map.get(&(kind, index)),
-            Self::Ordered(_) => unreachable!("name map not finalized"),
-            Self::Dense(table) => table.get(kind as usize)?.get(index as usize)?.as_ref(),
+        match &self.0 {
+            Lookup::Sparse(map) => map.get(&(kind, index)),
+            Lookup::Dense(table) => table.get(kind as usize)?.get(index as usize)?.as_ref(),
         }
     }
 }
@@ -122,15 +183,15 @@ mod tests {
     #[test]
     fn dense_names_preserve_holes_kinds_and_borrowed_bytes() {
         let names: Vec<_> = (0..5000).map(|n| format!("name-{n}-☃")).collect();
-        let mut map = DebugNames::default();
+        let mut map = DebugNamesBuilder::default();
         map.reserve(5000);
         for (index, name) in names.iter().enumerate() {
             assert!(map.insert((1, index as u32 * 2), name).is_none());
         }
         assert_eq!(map.insert((7, 0), "global"), None);
-        assert!(matches!(map, DebugNames::Ordered(_)));
-        map.compact();
-        assert!(matches!(map, DebugNames::Dense(_)));
+        assert!(matches!(map.0, Pending::Ordered(_)));
+        let map = map.finish();
+        assert!(matches!(map.0, Lookup::Dense(_)));
         for (index, name) in names.iter().enumerate() {
             let actual = map.get(&(1, index as u32 * 2)).unwrap();
             assert_eq!(*actual, name);
@@ -142,58 +203,58 @@ mod tests {
     }
     #[test]
     fn sparse_names_do_not_allocate_from_large_indices() {
-        let mut map = DebugNames::default();
+        let mut map = DebugNamesBuilder::default();
         for index in 0..5000 {
             map.insert((1, index), "function");
         }
         map.insert((9, u32::MAX), "sparse");
-        map.compact();
-        assert!(matches!(map, DebugNames::Sparse(_)));
+        let map = map.finish();
+        assert!(matches!(map.0, Lookup::Sparse(_)));
         assert_eq!(map.get(&(9, u32::MAX)), Some(&"sparse"));
-        let mut tiny = DebugNames::default();
+        let mut tiny = DebugNamesBuilder::default();
         tiny.insert((1, 0), "tiny");
-        tiny.compact();
-        assert!(matches!(tiny, DebugNames::Sparse(_)));
+        let tiny = tiny.finish();
+        assert!(matches!(tiny.0, Lookup::Sparse(_)));
     }
     #[test]
     fn unordered_names_fall_back_and_find_duplicates_in_the_prefix() {
         for key in [(1, 0), (1, 2499), (1, 4999)] {
-            let mut map = DebugNames::default();
+            let mut map = DebugNamesBuilder::default();
             map.reserve(5000);
             for index in 0..5000 {
                 assert_eq!(map.insert((1, index), "old"), None);
             }
             assert_eq!(map.insert(key, "replacement"), Some("old"));
-            assert!(matches!(map, DebugNames::Sparse(_)));
-            map.compact();
+            assert!(matches!(map.0, Pending::Sparse(_)));
+            let map = map.finish();
             assert_eq!(map.get(&key), Some(&"replacement"));
         }
-        let mut map = DebugNames::default();
+        let mut map = DebugNamesBuilder::default();
         map.reserve(5000);
         for index in 0..5000 {
             map.insert((9, index), "data");
         }
         assert_eq!(map.insert((1, 0), "function"), None);
-        map.compact();
+        let map = map.finish();
         assert_eq!(map.get(&(9, 4999)), Some(&"data"));
         assert_eq!(map.get(&(1, 0)), Some(&"function"));
     }
     #[test]
     fn ordered_sparse_and_short_lists_finalize_without_dense_allocation() {
-        let mut map = DebugNames::default();
+        let mut map = DebugNamesBuilder::default();
         map.reserve(5000);
         for index in 0..5000 {
             map.insert((1, index), "function");
         }
         map.insert((9, u32::MAX), "sparse");
-        map.compact();
-        assert!(matches!(map, DebugNames::Sparse(_)));
+        let map = map.finish();
+        assert!(matches!(map.0, Lookup::Sparse(_)));
         assert_eq!(map.get(&(9, u32::MAX)), Some(&"sparse"));
-        let mut short = DebugNames::default();
+        let mut short = DebugNamesBuilder::default();
         short.reserve(5000);
         short.insert((1, 0), "one");
-        short.compact();
-        assert!(matches!(short, DebugNames::Sparse(_)));
+        let short = short.finish();
+        assert!(matches!(short.0, Lookup::Sparse(_)));
         assert_eq!(short.get(&(1, 0)), Some(&"one"));
     }
 }
