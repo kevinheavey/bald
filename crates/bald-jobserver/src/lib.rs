@@ -5,14 +5,14 @@
 //! runnable tasks leave idle. Either way a link started on a busy machine
 //! widens as capacity returns, instead of fixing one width at startup.
 #[cfg(target_os = "linux")]
-mod linux;
-#[cfg(target_os = "linux")]
 mod load;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod unix;
 
 /// This link's admission budget. Dropping it returns any tokens to the build
 /// and admits every worker.
 pub struct JobSlots {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     inner: Inner,
 }
 
@@ -54,9 +54,10 @@ pub fn is_giant((priced, sampled, inputs): (Option<u64>, Option<u64>, usize)) ->
     bytes >= GIANT_LINK_BYTES
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 enum Inner {
-    Build(linux::Slots),
+    Build(unix::Slots),
+    #[cfg(target_os = "linux")]
     Load(load::LoadSlots),
 }
 
@@ -75,7 +76,7 @@ impl JobSlots {
             }
             // A giant link is usually the build's last step, which nothing
             // else can overlap: it does not wait behind queued jobs.
-            let inner = match linux::Slots::join_build(!is_giant(sizes)) {
+            let inner = match unix::Slots::join_build(!is_giant(sizes)) {
                 Some(slots) => Inner::Build(slots),
                 // A short link reads the load once: no sampler, no gate. One
                 // confined to its cache domain keeps the domain's width: the
@@ -95,7 +96,21 @@ impl JobSlots {
             }
             Some(Self { inner })
         }
-        #[cfg(not(target_os = "linux"))]
+        // No idle-CPU budget without a jobserver: macOS has no cheap count
+        // of runnable tasks (summing proc_pidinfo's running threads over the
+        // user's processes takes 0.4-0.9 ms), and on a 10-core M4 ten
+        // concurrent links at --threads=1 were only 2-5% faster than at
+        // their default width.
+        #[cfg(target_os = "macos")]
+        {
+            let short = is_short(sizes);
+            let inner = Inner::Build(unix::Slots::join_build(!is_giant(sizes))?);
+            if short {
+                bald_execution::size_pools_to_capacity();
+            }
+            Some(Self { inner })
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
         {
             let _ = sizes;
             None
@@ -138,14 +153,15 @@ impl JobSlots {
 
     /// Most tokens held at once (jobserver), or the current budget (load).
     pub fn held(&self) -> usize {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         {
             match &self.inner {
                 Inner::Build(slots) => slots.held(),
+                #[cfg(target_os = "linux")]
                 Inner::Load(slots) => slots.held(),
             }
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
         {
             0
         }

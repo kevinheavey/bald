@@ -13,8 +13,10 @@ bald-cache-placement.workspace = true
 bald-execution.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
-bald-env.workspace = true
 bald-pool-topology.workspace = true
+
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+bald-env.workspace = true
 libc.workspace = true
 rayon.workspace = true
 
