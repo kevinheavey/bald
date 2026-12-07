@@ -3,6 +3,7 @@
 use anyhow::Result;
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_coff::CoffObject;
+use bald_coff_types::symbol_encoding::{append_strings, write_name};
 use bald_coff_types::{IMAGE_FILE_MACHINE_I386, IMAGE_SYM_CLASS_EXTERNAL};
 use rustc_hash::FxHashSet;
 
@@ -74,24 +75,12 @@ pub fn objects<'a>(
 }
 fn symbol(out: &mut Vec<u8>, strings: &mut Vec<u8>, name: &[u8], section: i16, class: u8, aux: u8) -> Result<()> {
     let mut record = [0; 18];
-    if name.len() <= 8 {
-        record[..name.len()].copy_from_slice(name);
-    } else {
-        Le::put_at(&mut record, 4, u32::try_from(strings.len())?);
-        strings.extend_from_slice(name);
-        strings.push(0);
-    }
+    write_name(&mut record, strings, name)?;
     Le::put_at(&mut record, 12, section);
     record[16] = class;
     record[17] = aux;
     out.extend_from_slice(&record);
     Ok(())
-}
-fn finish(mut out: Vec<u8>, mut strings: Vec<u8>) -> Result<Vec<u8>> {
-    let size = u32::try_from(strings.len())?;
-    Le::put_at::<u32>(&mut strings, 0, size);
-    out.extend_from_slice(&strings);
-    Ok(out)
 }
 fn pointer(machine: u16, slot: &[u8], target: &[u8]) -> Result<Vec<u8>> {
     let word = if machine == IMAGE_FILE_MACHINE_I386 { 4u32 } else { 8 };
@@ -119,5 +108,6 @@ fn pointer(machine: u16, slot: &[u8], target: &[u8]) -> Result<Vec<u8>> {
     let mut strings = vec![0; 4];
     symbol(&mut out, &mut strings, target, 0, 2, 0)?;
     symbol(&mut out, &mut strings, slot, 1, 2, 0)?;
-    finish(out, strings)
+    append_strings(&mut out, strings)?;
+    Ok(out)
 }

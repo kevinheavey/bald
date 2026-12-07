@@ -4,6 +4,7 @@ use anyhow::{Result, ensure};
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_coff as coff;
 use bald_coff_archive as coff_archive;
+use bald_coff_types::symbol_encoding::{append_strings, write_name};
 use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_WEAK_EXTERNAL};
 use bald_pe_extract_types::{ExtractionCache, ParsedCoff};
 use rustc_hash::FxHashSet;
@@ -117,13 +118,7 @@ pub fn object(machine: u16, aliases: &[Alias]) -> Result<Vec<u8>> {
         for (name, weak) in [(to, false), (from, true)] {
             ensure!(!name.is_empty() && !name.contains(&0), "invalid auto-import symbol");
             let mut record = [0; 18];
-            if name.len() <= 8 {
-                record[..name.len()].copy_from_slice(name);
-            } else {
-                Le::put_at(&mut record, 4, u32::try_from(strings.len())?);
-                strings.extend_from_slice(name);
-                strings.push(0);
-            }
+            write_name(&mut record, &mut strings, name)?;
             record[16] = if weak { IMAGE_SYM_CLASS_WEAK_EXTERNAL } else { IMAGE_SYM_CLASS_EXTERNAL };
             record[17] = u8::from(weak);
             out.extend_from_slice(&record);
@@ -133,9 +128,7 @@ pub fn object(machine: u16, aliases: &[Alias]) -> Result<Vec<u8>> {
         Le::put_at(&mut aux, 4, 3u32); // IMAGE_WEAK_EXTERN_SEARCH_ALIAS
         out.extend_from_slice(&aux);
     }
-    let size = u32::try_from(strings.len())?;
-    Le::put_at::<u32>(&mut strings, 0, size);
-    out.extend_from_slice(&strings);
+    append_strings(&mut out, strings)?;
     Ok(out)
 }
 
