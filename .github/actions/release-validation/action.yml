@@ -1,9 +1,12 @@
 name: Release validation
-description: Run release checks with a persistent Rust compiler cache for the production build
+description: Build shipping binaries with a shared compiler cache and run release checks or export a binary group
 inputs:
   suite:
     description: Release checks to run with the compiler cache
     default: all
+  group:
+    description: Build and upload just the universal or standalone binaries
+    default: ''
 runs:
   using: composite
   steps:
@@ -11,7 +14,8 @@ runs:
       with:
         version: v0.16.0
         disable_annotations: true
-    - uses: actions/cache@v5
+    - uses: actions/cache/restore@v5
+      id: cache
       with:
         path: ${{ runner.temp }}/bald-release-sccache
         key: bald-release-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml') }}-${{ github.sha }}
@@ -19,6 +23,7 @@ runs:
           bald-release-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml') }}-
     - shell: bash
       env:
+        RELEASE_GROUP: ${{ inputs.group }}
         RELEASE_SUITE: ${{ inputs.suite }}
         BALD_RELEASE_RUSTC_WRAPPER: sccache
         SCCACHE_DIR: ${{ runner.temp }}/bald-release-sccache
@@ -28,4 +33,36 @@ runs:
         # The Linux test subreaper waits for every descendant, including daemons.
         sccache --start-server
         trap 'sccache --show-stats || true; sccache --stop-server || true' EXIT
-        scripts/test-all.sh --release-checks "$RELEASE_SUITE"
+        if [[ -z "$RELEASE_GROUP" ]]; then
+          scripts/test-all.sh --release-checks "$RELEASE_SUITE"
+          exit
+        fi
+
+        export RUSTC_WRAPPER="$BALD_RELEASE_RUSTC_WRAPPER"
+        case "$RELEASE_GROUP" in
+          universal)
+            cargo build --release --locked -p bald
+            binaries=(bald)
+            ;;
+          standalone)
+            cargo build --release --locked -p bald-elf -p bald-macho -p bald-pe -p bald-wasm
+            binaries=(bald-elf bald-macho bald-pe bald-wasm bald-wasm-lto)
+            ;;
+          *) echo "Unknown release binary group: $RELEASE_GROUP" >&2; exit 2 ;;
+        esac
+        tar -C target/release -cf - "${binaries[@]}" | zstd -1 -T0 -o "$RUNNER_TEMP/$RELEASE_GROUP.tar.zst"
+    - uses: actions/upload-artifact@v7
+      if: inputs.group != ''
+      with:
+        name: release-binaries-${{ inputs.group }}
+        path: ${{ runner.temp }}/${{ inputs.group }}.tar.zst
+        compression-level: 0
+        if-no-files-found: error
+        retention-days: 30
+        overwrite: true
+    # The universal linker builds the shared dependencies of all four formats.
+    - uses: actions/cache/save@v5
+      if: inputs.group != 'standalone' && steps.cache.outputs.cache-hit != 'true'
+      with:
+        path: ${{ runner.temp }}/bald-release-sccache
+        key: ${{ steps.cache.outputs.cache-primary-key }}

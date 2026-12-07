@@ -36,12 +36,12 @@ release_suite=all
 case "$MODE" in
     --release-checks)
         release_suite=${1-all}
-        if [[ $# -gt 1 || ! $release_suite =~ ^(all|harnesses|binaries)$ ]]; then
-            echo "usage: $0 --release-checks [all|harnesses|binaries]" >&2
+        if [[ $# -gt 1 || ! $release_suite =~ ^(all|harnesses|binaries|prebuilt)$ ]]; then
+            echo "usage: $0 --release-checks [all|harnesses|binaries|prebuilt]" >&2
             exit 2
         fi ;;
     ""|--full|--workspace-tests|--deep-tests) ;;
-    *) echo "usage: $0 [--full|--release-checks [all|harnesses|binaries]|--workspace-tests [cargo test options]|--deep-tests]" >&2; exit 2 ;;
+    *) echo "usage: $0 [--full|--release-checks [all|harnesses|binaries|prebuilt]|--workspace-tests [cargo test options]|--deep-tests]" >&2; exit 2 ;;
 esac
 # Per-fuzzer budget in the --full sweep. Short by default so the gate stays
 # runnable; raise it for a real soak (FUZZ_SECS=300 scripts/test-all.sh --full).
@@ -133,7 +133,7 @@ if [ "$MODE" = "--deep-tests" ]; then
     export BALD_REQUIRE_NATIVE_LTO=1
 else
 
-if [ "$release_suite" != binaries ]; then
+if [[ "$release_suite" != binaries && "$release_suite" != prebuilt ]]; then
 if [ "$(uname -s)" = Linux ]; then
     start_release_section "test process reaping"
     uv run --managed-python --script scripts/test-test-subreaper.py || exit 1
@@ -228,17 +228,19 @@ echo
 fi
 [ "$release_suite" != harnesses ] || exit 0
 
-start_release_section "production release build"
-# Build the shipping ThinLTO configuration once. Tests use the ci-test profile
-# below so Cargo does not repeat whole-program optimization for every crate's
-# independently linked test harness.
-(
-    if [ -n "${BALD_RELEASE_RUSTC_WRAPPER:-}" ]; then
-        export RUSTC_WRAPPER="$BALD_RELEASE_RUSTC_WRAPPER"
-    fi
-    cargo build --release --locked -p bald -p bald-elf -p bald-macho -p bald-pe -p bald-wasm
-) || exit 1
-echo
+if [ "$release_suite" != prebuilt ]; then
+    start_release_section "production release build"
+    # Build the shipping ThinLTO configuration once. Tests use the ci-test profile
+    # below so Cargo does not repeat whole-program optimization for every crate's
+    # independently linked test harness.
+    (
+        if [ -n "${BALD_RELEASE_RUSTC_WRAPPER:-}" ]; then
+            export RUSTC_WRAPPER="$BALD_RELEASE_RUSTC_WRAPPER"
+        fi
+        cargo build --release --locked -p bald -p bald-elf -p bald-macho -p bald-pe -p bald-wasm
+    ) || exit 1
+    echo
+fi
 
 start_release_section "standalone format binaries"
 uv run --managed-python --script scripts/test-format-binaries.py target/release || exit 1
