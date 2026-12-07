@@ -189,7 +189,9 @@ pub fn select<'link, T: ExtractionInput<'link>>(
     // occurrences it built, instead of sorting and hashing them again.
     bald_resolve_name_keys::publish_key_table(storage, map);
     let inputs: Vec<(usize, bald_resolve_occ::FileOccurrences<'link>)> = (files.iter().zip(&map.per_file))
-        .filter_map(|(file, &occurrences)| {
+        .zip(&selection.live)
+        .filter(|&(_, &live)| live)
+        .filter_map(|((file, &occurrences), _)| {
             let metadata = match file.extraction_view() {
                 ExtractionView::Summary { meta, lazy: true, .. } => meta,
                 ExtractionView::Object(object) => object.gsym_meta_all(),

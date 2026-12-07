@@ -161,72 +161,75 @@ pub fn build<'link>(
         .sum();
     let subs = if rows < SPLIT_ROWS { 1 } else { SUBS };
     let buckets = NAME_SHARDS * subs;
-    // Each input's occurrences and bucket starts; its shard offsets, which
-    // resolution keeps, go into one table for every input.
-    let collect = |(input, rows): (usize, &Rows<'_>)| -> (&'link [Occ], [u32; BUCKETS + 1]) {
-        let metas = match *rows {
-            Rows::None => return (&[], [0; BUCKETS + 1]),
+    // Per group of inputs, in one task: each input's occurrences sorted by
+    // bucket and its shard offsets (one allocation each for the group), and
+    // each bucket's non-empty (input, start, end) runs, so a bucket's
+    // numbering reads only its own runs.
+    type Group<'link> = (Vec<FileOccurrences<'link>>, [u32; BUCKETS + 1], Vec<(u32, u32, u32)>);
+    let collect = |group: usize| -> Group<'link> {
+        let range = group * GROUP..((group + 1) * GROUP).min(inputs.len());
+        let metas_of = |input: usize| match inputs[input] {
+            Rows::None => &[][..],
             Rows::Member(metas) | Rows::Object(metas) => metas,
         };
-        let mut starts = [0u32; BUCKETS + 1];
-        for m in metas {
-            starts[bucket_of(m.h, subs) + 1] += 1;
-        }
-        for bucket in 0..buckets {
-            starts[bucket + 1] += starts[bucket];
-        }
-        let sorted = storage.with_arena(|arena| arena.slice_sparse_prefault::<Occ>(metas.len()));
-        let mut cursor = starts;
-        for (row, m) in metas.iter().enumerate() {
-            let bucket = bucket_of(m.h, subs);
-            let at = cursor[bucket] as usize;
-            cursor[bucket] += 1;
-            sorted[at].write(Occ::classified(row as u32, m.len, m.c, kind(input, row), true));
-        }
-        // SAFETY: the per-bucket counts partition the rows, and each row
-        // advanced exactly one matching cursor.
-        (unsafe { assume_init_prefix(sorted, sorted.len()) }, starts)
-    };
-    let collected: Vec<(&'link [Occ], [u32; BUCKETS + 1])> = inputs.par_iter().enumerate().map(collect).collect();
-    let offsets: &'link Vec<[u32; NAME_SHARDS + 1]> = storage.retain(
-        collected.iter().map(|(_, starts)| std::array::from_fn(|shard| starts[shard * subs])).collect(),
-    );
-    let per_file: Vec<FileOccurrences<'link>> =
-        collected.iter().zip(offsets).map(|(&(occurrences, _), offsets)| (occurrences, offsets)).collect();
-    let buckets_of: Vec<&[u32; BUCKETS + 1]> = collected.iter().map(|(_, starts)| starts).collect();
-    // Per group of inputs, each bucket's non-empty (input, start, end)
-    // runs: a bucket's numbering then reads only its own, not every input's
-    // bucket starts.
-    let groups: Vec<([u32; BUCKETS + 1], Vec<(u32, u32, u32)>)> = (0..inputs.len().div_ceil(GROUP))
-        .into_par_iter()
-        .map(|group| {
-            let range = group * GROUP..((group + 1) * GROUP).min(inputs.len());
-            let mut counts = [0u32; BUCKETS];
-            for starts in &buckets_of[range.clone()] {
-                for bucket in 0..buckets {
-                    counts[bucket] += u32::from(starts[bucket] != starts[bucket + 1]);
-                }
+        let total: usize = range.clone().map(|input| metas_of(input).len()).sum();
+        let (mut slots, offsets) = storage.with_arena(|arena| {
+            (arena.slice_sparse_prefault::<Occ>(total), arena.slice_uninit::<[u32; NAME_SHARDS + 1]>(range.len()))
+        });
+        let mut counts = [0u32; BUCKETS];
+        let mut per_input: Vec<(usize, [u32; BUCKETS + 1])> = Vec::with_capacity(range.len());
+        for (slot, input) in range.clone().enumerate() {
+            let metas = metas_of(input);
+            let mut starts = [0u32; BUCKETS + 1];
+            for m in metas {
+                starts[bucket_of(m.h, subs) + 1] += 1;
             }
-            let mut at = [0u32; BUCKETS + 1];
             for bucket in 0..buckets {
-                at[bucket + 1] = at[bucket] + counts[bucket];
+                counts[bucket] += u32::from(starts[bucket + 1] != 0);
+                starts[bucket + 1] += starts[bucket];
             }
-            let mut runs = vec![(0u32, 0u32, 0u32); at[buckets] as usize];
-            let mut cursor = at;
-            for (input, starts) in range.clone().zip(&buckets_of[range]) {
-                for bucket in 0..buckets {
-                    if starts[bucket] != starts[bucket + 1] {
-                        runs[cursor[bucket] as usize] = (input as u32, starts[bucket], starts[bucket + 1]);
-                        cursor[bucket] += 1;
-                    }
+            let (sorted, rest) = std::mem::take(&mut slots).split_at_mut(metas.len());
+            slots = rest;
+            let mut cursor = starts;
+            for (row, m) in metas.iter().enumerate() {
+                let bucket = bucket_of(m.h, subs);
+                let at = cursor[bucket] as usize;
+                cursor[bucket] += 1;
+                sorted[at].write(Occ::classified(row as u32, m.len, m.c, kind(input, row), true));
+            }
+            offsets[slot].write(std::array::from_fn(|shard| starts[shard * subs]));
+            per_input.push((sorted.as_ptr() as usize, starts));
+        }
+        // SAFETY: every slot of `offsets` was written above, one per input.
+        let offsets: &'link [[u32; NAME_SHARDS + 1]] = unsafe { assume_init_prefix(offsets, range.len()) };
+        let mut at = [0u32; BUCKETS + 1];
+        for bucket in 0..buckets {
+            at[bucket + 1] = at[bucket] + counts[bucket];
+        }
+        let mut runs = vec![(0u32, 0u32, 0u32); at[buckets] as usize];
+        let mut cursor = at;
+        let mut files = Vec::with_capacity(range.len());
+        for ((input, (address, starts)), offsets) in range.zip(per_input).zip(offsets) {
+            for bucket in 0..buckets {
+                if starts[bucket] != starts[bucket + 1] {
+                    runs[cursor[bucket] as usize] = (input as u32, starts[bucket], starts[bucket + 1]);
+                    cursor[bucket] += 1;
                 }
             }
-            (at, runs)
-        })
-        .collect();
+            let len = metas_of(input).len();
+            // SAFETY: the input's rows were scattered into exactly these
+            // `len` slots, each written once (the per-bucket counts partition
+            // its rows).
+            let occurrences: &'link [Occ] = unsafe { std::slice::from_raw_parts(address as *const Occ, len) };
+            files.push((occurrences, offsets));
+        }
+        (files, at, runs)
+    };
+    let groups: Vec<Group<'link>> = (0..inputs.len().div_ceil(GROUP)).into_par_iter().map(collect).collect();
+    let per_file: Vec<FileOccurrences<'link>> = groups.iter().flat_map(|(files, _, _)| files.iter().copied()).collect();
     let number = |bucket: usize| -> ShardNames {
         let runs = || {
-            groups.iter().flat_map(move |(at, runs)| &runs[at[bucket] as usize..at[bucket + 1] as usize])
+            groups.iter().flat_map(move |(_, at, runs)| &runs[at[bucket] as usize..at[bucket + 1] as usize])
         };
         let count: usize = runs().map(|&(_, start, end)| (end - start) as usize).sum();
         let sub = ((bucket % subs) as u32) << SUB_SHIFT;
