@@ -13162,13 +13162,14 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-type-server"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
  "bald-codeview-types",
  "bald-error",
  "bald-pdb-msf",
+ "memmap2",
  "rustc-hash",
 ]
 

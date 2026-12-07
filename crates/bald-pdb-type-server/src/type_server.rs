@@ -109,39 +109,79 @@ pub struct Server {
     pub ids: Vec<Vec<u8>>,
 }
 
-fn type_records(stream: &[u8]) -> Result<Vec<Vec<u8>>> {
-    ensure!(u32_at(stream, 0)? == 20040203, "unsupported type-server TPI/IPI version");
-    let header = u32_at(stream, 4)? as usize;
-    ensure!(header >= 56 && header <= stream.len(), "invalid TPI/IPI header size");
-    let first = u32_at(stream, 8)?;
-    let end = u32_at(stream, 12)?;
-    ensure!(first == FIRST && end >= first, "invalid TPI/IPI index range");
-    let size = u32_at(stream, 16)? as usize;
-    ensure!(size <= stream.len() - header, "truncated TPI/IPI records");
-    let records = records(&stream[header..header + size])?;
-    ensure!(records.len() == (end - first) as usize, "TPI/IPI record count mismatch");
-    Ok(records.into_iter().map(<[u8]>::to_vec).collect())
+/// A TPI or IPI stream's records, kept in the stream they were read from.
+#[derive(Default)]
+pub struct Records {
+    bytes: Vec<u8>,
+    ranges: Vec<(u32, u32)>,
 }
 
-impl Server {
-    pub fn load(path: &Path) -> Result<Self> {
-        let context = || format!("reading type-server `{}`", path.display());
-        Self::read(&std::fs::read(path).with_context(context)?).with_context(context)
+impl Records {
+    fn new(stream: Vec<u8>) -> Result<Self> {
+        ensure!(u32_at(&stream, 0)? == 20040203, "unsupported type-server TPI/IPI version");
+        let header = u32_at(&stream, 4)? as usize;
+        ensure!(header >= 56 && header <= stream.len(), "invalid TPI/IPI header size");
+        let first = u32_at(&stream, 8)?;
+        let end = u32_at(&stream, 12)?;
+        ensure!(first == FIRST && end >= first, "invalid TPI/IPI index range");
+        let size = u32_at(&stream, 16)? as usize;
+        ensure!(size <= stream.len() - header, "truncated TPI/IPI records");
+        ensure!(u32::try_from(stream.len()).is_ok(), "TPI/IPI stream exceeds 4 GiB");
+        let base = stream.as_ptr() as usize;
+        let ranges = records(&stream[header..header + size])?
+            .into_iter()
+            .map(|record| {
+                let start = record.as_ptr() as usize - base;
+                (start as u32, (start + record.len()) as u32)
+            })
+            .collect::<Vec<_>>();
+        ensure!(ranges.len() == (end - first) as usize, "TPI/IPI record count mismatch");
+        Ok(Self { bytes: stream, ranges })
     }
 
-    /// Parse every TPI then IPI record, checking each is in its stream's
-    /// namespace.
-    pub fn parse_records<'a>(&'a self, references: &mut Vec<Reference>) -> Result<Vec<Record<'a>>> {
-        self.types
-            .iter()
-            .map(|bytes| (bytes, Space::Type))
-            .chain(self.ids.iter().map(|bytes| (bytes, Space::Id)))
-            .map(|(bytes, expected)| {
-                let record = parse_record(bytes, references)?;
-                ensure!(record.space == expected, "type-server record is in the wrong TPI/IPI namespace");
-                Ok(record)
-            })
-            .collect()
+    pub fn len(&self) -> usize {
+        self.ranges.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.ranges.is_empty()
+    }
+
+    pub fn get(&self, index: usize) -> &[u8] {
+        let (start, end) = self.ranges[index];
+        &self.bytes[start as usize..end as usize]
+    }
+
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = &[u8]> {
+        self.ranges.iter().map(|&(start, end)| &self.bytes[start as usize..end as usize])
+    }
+
+    fn push(&mut self, record: &[u8]) -> Result<()> {
+        let start = u32::try_from(self.bytes.len()).context("type-server records exceed 4 GiB")?;
+        self.bytes.extend_from_slice(record);
+        let end = u32::try_from(self.bytes.len()).context("type-server records exceed 4 GiB")?;
+        self.ranges.push((start, end));
+        Ok(())
+    }
+}
+
+/// `Server`'s content without a copy of each record: each stream is read
+/// once into one buffer. For merges that read many large compiler PDBs.
+pub struct ServerStreams {
+    pub guid: [u8; 16],
+    pub age: u32,
+    pub types: Records,
+    pub ids: Records,
+}
+
+impl ServerStreams {
+    pub fn load(path: &Path) -> Result<Self> {
+        let context = || format!("reading type-server `{}`", path.display());
+        let file = std::fs::File::open(path).with_context(context)?;
+        // SAFETY: as for link inputs, the mapping is only read, and dropped
+        // once the streams are copied out of it.
+        let map = unsafe { memmap2::Mmap::map(&file) }.with_context(context)?;
+        Self::read(&map).with_context(context)
     }
 
     pub fn read(bytes: &[u8]) -> Result<Self> {
@@ -149,10 +189,10 @@ impl Server {
         let info = msf.stream(1)?.context("type-server PDB has no info stream")?;
         let guid = info.get(12..28).context("truncated PDB info GUID")?.try_into().unwrap();
         let age = u32_at(&info, 8)?;
-        let types = type_records(&msf.stream(2)?.context("type-server PDB has no TPI stream")?)?;
+        let types = Records::new(msf.stream(2)?.context("type-server PDB has no TPI stream")?)?;
         let mut ids = match msf.stream(4)? {
-            Some(stream) if !stream.is_empty() => type_records(&stream)?,
-            _ => Vec::new(),
+            Some(stream) if !stream.is_empty() => Records::new(stream)?,
+            _ => Records::default(),
         };
         // Linker-produced PDBs can use a /names offset instead of LF_STRING_ID.
         // Convert that source reference back to a normal item dependency before
@@ -168,11 +208,11 @@ impl Server {
             let mut strings_to_ids = FxHashMap::default();
             let count = ids.len();
             for i in 0..count {
-                if u16_at(&ids[i], 2)? != 0x1607 {
+                if u16_at(ids.get(i), 2)? != 0x1607 {
                     continue;
                 }
-                ensure!(ids[i].len() >= 18, "truncated LF_UDT_MOD_SRC_LINE");
-                let offset = u32_at(&ids[i], 8)?;
+                ensure!(ids.get(i).len() >= 18, "truncated LF_UDT_MOD_SRC_LINE");
+                let offset = u32_at(ids.get(i), 8)?;
                 let id = if let Some(&id) = strings_to_ids.get(&offset) {
                     id
                 } else {
@@ -188,17 +228,67 @@ impl Server {
                         .map_err(|error| int_context(error, "type-server source path is too long"))?;
                     Le::put_at::<u16>(&mut rec, 0, length);
                     let id = FIRST.checked_add(u32::try_from(ids.len())?).context("type-server ID overflow")?;
-                    ids.push(rec);
+                    ids.push(&rec)?;
                     strings_to_ids.insert(offset, id);
                     id
                 };
-                ids[i].truncate(16);
-                Le::put_at::<u16>(&mut ids[i], 0, 14);
-                Le::put_at::<u16>(&mut ids[i], 2, 0x1606);
-                Le::put_at::<u32>(&mut ids[i], 8, id);
+                // Rewrite as LF_UDT_SRC_LINE in place, within the record's own bytes.
+                let (start, _) = ids.ranges[i];
+                ids.ranges[i].1 = start + 16;
+                let record = &mut ids.bytes[start as usize..start as usize + 16];
+                Le::put_at::<u16>(record, 0, 14);
+                Le::put_at::<u16>(record, 2, 0x1606);
+                Le::put_at::<u32>(record, 8, id);
             }
         }
         Ok(Self { guid, age, types, ids })
+    }
+
+    /// Parse every TPI then IPI record, checking each is in its stream's
+    /// namespace.
+    pub fn parse_records<'a>(&'a self, references: &mut Vec<Reference>) -> Result<Vec<Record<'a>>> {
+        parse_records(self.types.iter(), self.ids.iter(), references)
+    }
+}
+
+fn parse_records<'a>(
+    types: impl Iterator<Item = &'a [u8]>,
+    ids: impl Iterator<Item = &'a [u8]>,
+    references: &mut Vec<Reference>,
+) -> Result<Vec<Record<'a>>> {
+    types
+        .map(|bytes| (bytes, Space::Type))
+        .chain(ids.map(|bytes| (bytes, Space::Id)))
+        .map(|(bytes, expected)| {
+            let record = parse_record(bytes, references)?;
+            ensure!(record.space == expected, "type-server record is in the wrong TPI/IPI namespace");
+            Ok(record)
+        })
+        .collect()
+}
+
+impl Server {
+    pub fn load(path: &Path) -> Result<Self> {
+        Ok(Self::from_streams(ServerStreams::load(path)?))
+    }
+
+    /// Parse every TPI then IPI record, checking each is in its stream's
+    /// namespace.
+    pub fn parse_records<'a>(&'a self, references: &mut Vec<Reference>) -> Result<Vec<Record<'a>>> {
+        parse_records(self.types.iter().map(Vec::as_slice), self.ids.iter().map(Vec::as_slice), references)
+    }
+
+    pub fn read(bytes: &[u8]) -> Result<Self> {
+        Ok(Self::from_streams(ServerStreams::read(bytes)?))
+    }
+
+    fn from_streams(streams: ServerStreams) -> Self {
+        Self {
+            guid: streams.guid,
+            age: streams.age,
+            types: streams.types.iter().map(<[u8]>::to_vec).collect(),
+            ids: streams.ids.iter().map(<[u8]>::to_vec).collect(),
+        }
     }
 }
 

@@ -15,7 +15,7 @@ use bald_error::implementation::integer_context as int_context;
 use bald_graph_components::Components;
 use bald_parallel_write::{SharedMut, UninitVec};
 use bald_pdb_model::TypeSource;
-use bald_pdb_type_server::type_server::{Dependency, Resolutions, Server};
+use bald_pdb_type_server::type_server::{Dependency, Resolutions, ServerStreams as Server};
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHasher};
 use std::{
@@ -712,8 +712,8 @@ pub fn merge_with_servers(
         .map(|source| source.map_or_else(Map::default, |index| merged.maps[index].clone()))
         .collect();
     merged.unusable = unusable;
-    // A type server holds each record in its own allocation: freeing a large
-    // /Zi link's servers on one thread took 0.18 s, so free them on every worker.
+    // A large /Zi link's servers hold gigabytes: free them on every worker
+    // rather than at the end of the merge on one thread.
     drop(parsed);
     drop(buffers);
     sources.into_par_iter().for_each(drop);
