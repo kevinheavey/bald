@@ -65,30 +65,30 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
-      - name: Name this week's package cache
-        id: week
-        run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
-      # Wine's 32-bit side is about 290 MB of packages; a slow mirror once took
-      # 41 minutes to deliver them. A weekly cache follows Ubuntu's updates:
-      # apt still downloads any package newer than the cached one.
+      # The tools are pinned: known-differences.toml was triaged against these
+      # GNU ld and Wine builds, and an upgrade would change verdicts for
+      # reasons that are not bald's. Each is in noble's release pocket, which
+      # never changes, so the downloaded packages are cached for good; a
+      # slow mirror once took 41 minutes to deliver Wine's 290 MB.
       - name: Restore downloaded packages
         uses: actions/cache@v5
         with:
           path: ${{ runner.temp }}/apt-archives
-          key: coff-grid-apt-${{ matrix.arch }}-${{ steps.week.outputs.week }}
-          restore-keys: coff-grid-apt-${{ matrix.arch }}-
+          key: coff-grid-apt-${{ matrix.arch }}-${{ hashFiles('.github/workflows/deep-coff-grid.yml') }}
       - name: Install the grid's tools
         env:
           GRID_ARCH: ${{ matrix.arch }}
         run: |
-          # llvm-mc, llvm-dlltool and clang; GNU ld for MinGW is Ubuntu's,
-          # the version known-differences.toml was triaged against.
-          packages=(clang llvm binutils-mingw-w64-x86-64 binutils-mingw-w64-i686)
+          # llvm-mc, llvm-dlltool and clang (the image's LLVM 18, checked
+          # below) and Ubuntu's MinGW GNU ld.
+          packages=(clang=1:18.0-59~exp2 llvm=1:18.0-59~exp2
+                    binutils-mingw-w64-x86-64=2.41.90.20240122-1ubuntu1+11.4
+                    binutils-mingw-w64-i686=2.41.90.20240122-1ubuntu1+11.4)
           if [[ "$GRID_ARCH" != arm64 ]]; then
             # AMD64 and i386 outputs run under Wine; ARM64 cells are structural.
             sudo dpkg --add-architecture i386
             # wine supplies the wine, wineboot and wineserver commands.
-            packages+=(wine wine64 wine32:i386)
+            packages+=(wine=9.0~repack-4build3 wine64=9.0~repack-4build3 wine32:i386=9.0~repack-4build3)
           fi
           archives="$RUNNER_TEMP/apt-archives"
           mkdir -p "$archives/partial"
@@ -98,6 +98,10 @@ jobs:
           # apt leaves its downloads root-owned; the cache step saves them as the runner.
           sudo chown -R "$(id -u):$(id -g)" "$archives"
           rm -rf "$archives/partial" "$archives/lock"
+          # The image installs LLVM 18 from noble-updates; pinning the release
+          # pocket's build would downgrade it, so hold the version instead.
+          llvm-mc --version | grep -q 'LLVM version 18\.1\.3' || {
+            llvm-mc --version; echo "the grid was triaged with LLVM 18.1.3" >&2; exit 1; }
       - name: Initialize the Wine prefix
         if: matrix.arch != 'arm64'
         run: |
