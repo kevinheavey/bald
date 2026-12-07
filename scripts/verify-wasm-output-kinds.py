@@ -1,6 +1,6 @@
 """Compare WebAssembly output-kind diagnostics and linked artifacts with LLVM wasm-ld."""
 import argparse
-from itertools import permutations, product
+from itertools import combinations, permutations, product
 from pathlib import Path
 import re
 import subprocess
@@ -26,10 +26,33 @@ def artifact(image):
     return frozenset(metadata), frozenset(imports), frozenset(exports)
 
 
-def outcome(driver, flags, obj, image):
+def table_artifact(image):
+    yaml = subprocess.check_output(["obj2yaml", image], text=True)
+    imported = re.search(r"^        Field:\s+__indirect_function_table\n        Kind:\s+TABLE$", yaml, re.M)
+    defined = re.search(r"^  - Type:\s+TABLE$", yaml, re.M)
+    exported = bool(re.search(r"- Name:\s+__indirect_function_table\n\s+Kind:\s+TABLE$", yaml, re.M))
+    if imported and defined:
+        raise ValueError("the fixture has both a defined and an imported table")
+    section = imported or defined
+    if not section:
+        if exported:
+            raise ValueError("exported table without an import or definition")
+        return None
+    limits = re.match(r"\n\s+(?:Table|Tables):\n\s+-? *Index:\s+0\n\s+ElemType:\s+(\S+)\n\s+Limits:\n"
+                      r"(?:\s+Flags:\s+\[ ([^\]]+) \]\n)?\s+Minimum:\s+(\S+)(?:\n\s+Maximum:\s+(\S+))?",
+                      yaml[section.end():])
+    if not limits:
+        raise ValueError(("unreadable ABI table", yaml[section.end():][:250]))
+    element, flags, minimum, maximum = limits.groups()
+    return bool(imported), exported, element, flags, int(minimum, 0), int(maximum, 0) if maximum else None
+
+
+def outcome(driver, flags, obj, image, read_image=artifact):
     image.unlink(missing_ok=True)
     command = [driver, *flags, obj, "-o", image]
     result = subprocess.run(command, capture_output=True, text=True, timeout=15)
+    if ("--help" in flags or "--version" in flags) and not result.stdout:
+        raise ValueError((command, "missing information banner"))
     if result.returncode < 0:
         raise ValueError((command, result.returncode))
     if result.returncode:
@@ -44,7 +67,7 @@ def outcome(driver, flags, obj, image):
         if image.exists() or not result.stdout:
             raise ValueError((command, "expected information without a linked file"))
         return "information"
-    return artifact(image)
+    return read_image(image)
 
 
 def compare(linker, reference, work):
@@ -90,6 +113,89 @@ def compare(linker, reference, work):
     return len(cases) * 2
 
 
+def compare_tables(linker, reference, work):
+    options = ["--import-table", "--export-table", "--growable-table"]
+    if "--cooperative-threading" in subprocess.check_output([reference, "--help"], text=True):
+        options.append("--cooperative-threading")
+    modes = ((), ("-r",), ("--shared",), ("--pie",), ("-r", "--shared"))
+    cases = {(*mode, *flags) for mode in modes for length in range(len(options) + 1)
+             for flags in combinations(options, length)}
+    for mode in modes:
+        for flags in ((), ("--import-table",), ("--export-table",), ("--growable-table",)):
+            cases.add((*mode, *flags, "--export-all"))
+    for tail in ("--help", "--version", "--error-limit=0", "--error-limit=1", "--error-limit=2"):
+        for flags in (("--import-table", "--export-table"), ("-r", "--export-table"), ("--pie", "--export-table"),
+                      ("--pie", "--shared", "--export-table"), ("-r", "--shared", "--export-table", "--growable-table")):
+            cases.add((*flags, tail))
+    for flags in (("--export-table", "--pie", "--no-pie"), ("--export-table", "--no-pie", "--pie"),
+                  ("--growable-table", "--growable-table", "-r"), ("--export-table", "--import-table", "-r")):
+        cases.add(flags)
+    count = 0
+    for width in (32, 64):
+        for used in (False, True):
+            source = "void _start(void) {}"
+            if used:
+                source += ' __attribute__((export_name("call"))) int call(int (*f)(void)) { return f(); }'
+            obj = work / "table.o"
+            subprocess.run(["clang", f"--target=wasm{width}", "-O2", "-fPIC", "-matomics", "-mbulk-memory",
+                            "-x", "c", "-c", "-", "-o", obj], input=source, text=True, check=True)
+            for seq in sorted(cases):
+                args = (f"-mwasm{width}", "--experimental-pic", *seq)
+                expected = outcome(reference, args, obj, work / "ref.wasm", table_artifact)
+                got = outcome(linker, args, obj, work / "bald.wasm", table_artifact)
+                if got != expected:
+                    raise ValueError((args, "live indirect call" if used else "unused table", expected, got))
+                if not seq and (expected is not None) != used:
+                    raise ValueError(("fixture failed to distinguish live and unused tables", used, expected))
+                count += 1
+    return count
+
+
+def partial_shape(image):
+    yaml = subprocess.check_output(["obj2yaml", image], text=True)
+    elements = re.findall(r"- Offset:\n\s+Opcode:\s+(I(?:32|64)_CONST)\n\s+Value:\s+(\d+)\n"
+                          r"\s+Functions:\s+\[ ([^\]]+) \]", yaml)
+    code = tuple(re.findall(r"^        Body:\s+(\S+)", yaml, re.M))
+    if len(elements) != 1 or not code:
+        raise ValueError(("expected one active element segment and live code", image, elements))
+    opcode, base, functions = elements[0]
+    return table_artifact(image), opcode, int(base), tuple(map(int, functions.split(", "))), code
+
+
+def compare_partial_bases(linker, reference, work):
+    source = """
+        static int a(void) { return 7; }
+        static int b(void) { return 9; }
+        __attribute__((export_name("first"))) unsigned long first(void) { return (unsigned long)&a; }
+        __attribute__((export_name("again"))) unsigned long again(void) { return (unsigned long)&a; }
+        __attribute__((export_name("second"))) unsigned long second(void) { return (unsigned long)&b; }
+        void _start(void) {}
+    """
+    count = 0
+    for width in (32, 64):
+        obj = work / "addresses.o"
+        subprocess.run(["clang", f"--target=wasm{width}", "-O2", "-fPIC", "-x", "c", "-c", "-", "-o", obj],
+                       input=source, text=True, check=True)
+        for base in (0, 7, 127):
+            partials = (work / "llvm.o", work / "bald.o")
+            args = (f"-mwasm{width}", "-r", f"--table-base={base}")
+            shapes = [outcome(driver, args, obj, path, partial_shape)
+                      for driver, path in zip((reference, linker), partials)]
+            descriptor, opcode, start, functions, _ = shapes[0]
+            if (shapes[0] != shapes[1] or not descriptor[0] or opcode != f"I{width}_CONST"
+                    or start != max(1, base) or len(set(functions)) != len(functions) or len(functions) != 2
+                    or descriptor[-2:] != (start + 2, None)):
+                raise ValueError(("partial table, active elements or patched code differ", args, shapes))
+            count += 1
+            for consumer in (reference, linker):
+                args = (f"-mwasm{width}", "--table-base=13")
+                final = [outcome(consumer, args, path, work / "final.wasm", partial_shape) for path in partials]
+                if final[0] != final[1] or final[0][2] != 13:
+                    raise ValueError(("second-stage link differs", consumer, width, base, final))
+                count += 1
+    return count
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--linker", type=Path, required=True)
@@ -97,4 +203,6 @@ if __name__ == "__main__":
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as directory:
         count = compare(args.linker.resolve(strict=True), args.reference, Path(directory))
-    print(f"Verified {count} WebAssembly output-kind command lines on both linkers.")
+        tables = compare_tables(args.linker.resolve(strict=True), args.reference, Path(directory))
+        partial = compare_partial_bases(args.linker.resolve(strict=True), args.reference, Path(directory))
+    print(f"Verified {count} WebAssembly output-kind, {tables} table-option and {partial} partial-link comparisons.")

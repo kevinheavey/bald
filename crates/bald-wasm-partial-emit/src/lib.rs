@@ -56,7 +56,7 @@ pub fn emit(
         type_maps,
         refs,
         extra_flags,
-        tables,
+        mut tables,
         symbol_ids,
         functions,
         globals,
@@ -92,33 +92,46 @@ pub fn emit(
     let mut table_functions = Vec::new();
     let mut table_seen = vec![false; if need_table { counts[0] as usize + functions.len() } else { 0 }];
     if need_table {
+        let mut add_function = |value: u32| -> Result<()> {
+            if !std::mem::replace(table_seen.get_mut(value as usize).context("invalid partial table target")?, true) {
+                table_functions.push(u64::from(value));
+            }
+            Ok(())
+        };
         for &(oi, object) in &live {
-            for chunk in object.code.iter().chain(&object.data) {
-                if chunk.discarded {
-                    continue;
-                }
+            let chunks = object.code.iter().chain(&object.data).chain(&object.defined_globals).chain(
+                object.custom.iter().filter(|section| opts.keep_custom(&section.name)).map(|section| &section.chunk),
+            );
+            for chunk in chunks.filter(|c| !c.discarded) {
                 for rel in object.relocs(chunk) {
                     if matches!(rel.kind, 1 | 2 | 12 | 18 | 19 | 24)
                         && let Some(&value) = values.get(&resolve((oi, rel.index())))
-                        && !std::mem::replace(
-                            table_seen.get_mut(value as usize).context("invalid partial table target")?,
-                            true,
-                        )
                     {
-                        table_functions.push(u64::from(value));
+                        add_function(value)?;
                     }
                 }
             }
-        }
-        for value in 0..counts[0] + functions.len() as u32 {
-            if !std::mem::replace(&mut table_seen[value as usize], true) {
-                table_functions.push(u64::from(value));
+            for (gi, refs) in
+                object.global_refs.iter().enumerate().filter(|(gi, _)| !object.defined_globals[*gi].discarded)
+            {
+                for reference in refs.iter().filter(|r| r.kind == 0) {
+                    let symbol = object.global_symbol(gi, reference)?;
+                    add_function(*values.get(&resolve((oi, symbol))).context("missing partial function value")?)?;
+                }
             }
         }
     }
-    let table_indices = bald_wasm_values::values::TableIndices::new(&table_functions, 1);
+    let slots = bald_wasm_partial_types::table::FunctionSlots::new(
+        &table_functions,
+        if need_table { opts.table_base } else { 0 },
+        table64,
+    )
+    .map_err(anyhow::Error::msg)?;
+    if let Some(index) = tables.indirect {
+        tables.imports[index as usize].1.minimum = slots.extent().minimum();
+    }
     let patcher = Patcher {
-        table_indices: &table_indices,
+        table_slots: &slots,
         code_starts: &code_starts,
         section_offsets: &section_offsets,
         replan: opts.replan.as_deref(),
@@ -296,32 +309,29 @@ pub fn emit(
     }
     // Declare every function so ref.func initializers remain valid after remapping.
     let declare_functions = live.iter().any(|(_, o)| o.declares_functions());
-    let declaration = (need_table || declare_functions) && counts[0] + functions.len() as u32 != 0;
-    if declaration || !passive_elements.is_empty() {
+    let declaration = declare_functions && counts[0] + functions.len() as u32 != 0;
+    if declaration || !table_functions.is_empty() || !passive_elements.is_empty() {
         p.clear();
-        uint(&mut p, passive_elements.len() as u32 + u32::from(declaration));
+        uint(&mut p, passive_elements.len() as u32 + u32::from(!table_functions.is_empty()) + u32::from(declaration));
         for &(oi, _, element) in &passive_elements {
             element.write(&mut p, &type_maps[oi], |si| {
                 Ok(*values.get(&resolve((oi, si as usize))).context("passive element references a discarded symbol")?)
             })?;
         }
-        if declaration {
-            if need_table {
-                uint(&mut p, 0);
-                pointer(&mut p, 1, table64);
-            } else {
-                uint(&mut p, 3);
-                p.push(0);
+        if !table_functions.is_empty() {
+            uint(&mut p, 0);
+            pointer(&mut p, slots.extent().base(), table64);
+            uint(&mut p, table_functions.len().try_into()?);
+            for &value in &table_functions {
+                uint(&mut p, value.try_into()?);
             }
+        }
+        if declaration {
+            uint(&mut p, 3);
+            p.push(0);
             uint(&mut p, counts[0] + functions.len() as u32);
-            if need_table {
-                for &value in &table_functions {
-                    uint(&mut p, value.try_into()?);
-                }
-            } else {
-                for i in 0..counts[0] + functions.len() as u32 {
-                    uint(&mut p, i);
-                }
+            for i in 0..counts[0] + functions.len() as u32 {
+                uint(&mut p, i);
             }
         }
         out.section(9, &p);

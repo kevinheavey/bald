@@ -1,5 +1,8 @@
 //! Output flags describe requests until the last --[no-]pie is known.
 #![forbid(unsafe_code)]
+pub mod table;
+
+const ERROR_LIMIT_REACHED: &str = "too many errors emitted, stopping now (use -error-limit=0 to see all errors)";
 
 /// What the link produces. wasm-ld rejects `--shared --pie` and `-r -pie`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,11 +89,7 @@ impl Conflict {
             Self::PieWithShared => (SHARED, None),
             Self::PieWithRelocatable => (RELOCATABLE, None),
             Self::PieWithBoth => {
-                let second = if limit == 1 {
-                    "too many errors emitted, stopping now (use -error-limit=0 to see all errors)"
-                } else {
-                    RELOCATABLE
-                };
+                let second = if limit == 1 { ERROR_LIMIT_REACHED } else { RELOCATABLE };
                 (SHARED, Some(second))
             }
         }

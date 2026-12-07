@@ -88,6 +88,8 @@ fn option_key(key: &str) -> &str {
         "-V" => "-v",
         "--library" | "-library" => "-l",
         "--library-path" | "-library-path" => "-L",
+        // The table below matches only single-dash aliases of GNU long options.
+        _ if !key.starts_with('-') || key.starts_with("--") => key,
         _ => GNU.iter().copied().find(|name| &name[1..] == key).unwrap_or(key),
     }
 }
@@ -228,6 +230,7 @@ fn parse_with(
     // --whole-archive span.
     let mut inputs = Vec::<(Named, bool)>::new();
     let mut output = output::Requests::default();
+    let mut table = output::table::Requests::default();
     let (mut shared_memory, mut cooperative_threading) = (false, false);
     let mut print_version = false;
     let (mut help, mut version) = (false, false);
@@ -589,9 +592,9 @@ fn parse_with(
                         named_memory_export = Some(name.into());
                     }
                 }
-                "--import-table" => opts.import_table = true,
-                "--export-table" => opts.export_table = true,
-                "--growable-table" => opts.growable_table = true,
+                "--import-table" => table.import = true,
+                "--export-table" => table.export = true,
+                "--growable-table" => table.growable = true,
                 "--entry" | "-e" => {
                     explicit_entry = true;
                     // As in wasm-ld, an empty entry is no entry (--no-entry).
@@ -743,6 +746,9 @@ fn parse_with(
     if let Some(requests) = memory {
         opts.memory = requests.resolve().map_err(|e| message(e.to_string()))?;
     }
+    let table = table
+        .configure(output, cooperative_threading)
+        .map_err(|conflicts| message(conflicts.messages(opts.error_limit).collect::<Vec<_>>().join("\n")))?;
     if version {
         return Ok(None);
     }
@@ -840,13 +846,11 @@ fn parse_with(
         );
         // As in wasm-ld, the loader owns the table, while memory limits and
         // the initial heap still apply to the memory the module asks for.
-        ensure!(!opts.export_table, "-shared/-pie is incompatible with --export-table");
         if opts.shared() {
             ensure!(opts.export_memory.is_none(), "--export-memory is incompatible with --shared");
             opts.import_memory.get_or_insert_with(|| ("env".into(), "memory".into()));
             opts.export_memory = None;
         }
-        opts.import_table = true;
         opts.table_base = 0;
         opts.global_base = Some(0);
         // The dynamic loader owns stack allocation for both PIE and shared output.
@@ -876,16 +880,8 @@ fn parse_with(
         !opts.compress_relocations || opts.strip_debug,
         "--compress-relocations requires --strip-debug or --strip-all"
     );
-    ensure!(
-        opts.pic() || !(opts.import_table && opts.export_table),
-        "--import-table and --export-table may not be used together"
-    );
+    opts.table = table.for_link().map_err(literal)?;
     if opts.relocatable() {
-        // wasm-ld's diagnostics; it stops after the table ones.
-        let table = [
-            (opts.export_table, "--relocatable is incompatible with --export-table"),
-            (opts.growable_table, "--relocatable is incompatible with --growable-table"),
-        ];
         let others = [
             (!opts.undefined.is_empty(), "-r and --undefined may not be used together"),
             (opts.entry.is_some(), "entry point specified for relocatable output file"),
@@ -894,19 +890,12 @@ fn parse_with(
             (shared_memory, "-r and --shared-memory may not be used together"),
             (opts.global_base.is_some_and(|base| base != 0), "-r and --global-base may not by used together"),
         ];
-        let errors = |checks: &[(bool, &str)]| {
-            (checks.iter().filter(|(failed, _)| *failed).map(|(_, error)| *error)).collect::<Vec<_>>().join("\n")
-        };
-        let errors = Some(errors(&table)).filter(|errors| !errors.is_empty()).unwrap_or_else(|| errors(&others));
+        let errors =
+            others.iter().filter(|(failed, _)| *failed).map(|(_, error)| *error).collect::<Vec<_>>().join("\n");
         ensure!(errors.is_empty(), "{errors}");
     }
     if cooperative_threading {
         ensure!(!shared_memory, "--cooperative-threading is incompatible with --shared-memory");
-        // As in wasm-ld, the embedder reads the functions it spawns from
-        // the table, so a table not imported is exported.
-        if !opts.import_table && !opts.relocatable() && !opts.pic() {
-            opts.export_table = true;
-        }
     }
     opts.threading = if cooperative_threading {
         Threading::Cooperative

@@ -255,7 +255,7 @@ pub fn prepare<'ctx, 'a>(input: LiveInputs<'ctx, 'a>) -> Result<Prepared<'ctx, '
             // non-PIC __memory_base and __table_base are globals too.
             || (!opts.pic()
                 && (name == opts.stack_pointer_name()
-                    || matches!(name, "__memory_base" | "__table_base") || (name == INDIRECT && !opts.import_table)))
+                    || matches!(name, "__memory_base" | "__table_base") || (name == INDIRECT && !opts.table.imported())))
         {
             runtime_exports.insert(name.to_owned());
             true

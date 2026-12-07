@@ -83,6 +83,32 @@ comparison uses `--experimental-pic` to suppress that warning. Bald follows
 the pinned LLVM 23 behavior for bare `--shared` and `--pie`, including with
 `--fatal-warnings`.
 
+### Indirect function tables
+
+Table requests are resolved in two stages. PIC and relocatable configurations
+require an imported ABI table when the program uses one. They reject explicit
+exports, and relocatable configurations also reject `--growable-table`.
+These configuration errors are visible under `--version`. For an ordinary
+executable, the conflict between explicit import and export is checked only
+when linking. Cooperative threading requests an export for a defined table.
+Imported tables have no maximum and table flags never export them.
+
+The output-kind runner also compares wasm32 and wasm64 table imports,
+exports, minimums and maximums, both with and without a live indirect call.
+It exercises cooperative threading on references that support the flag. In
+ordinary relocatable objects, the requested base reserves the prefix, and
+each distinct address-taken function occupies a slot. An active element
+segment starts at that base. Relative table relocations encode the offset
+within the segment. The runner inspects the patched function bodies and
+relinks the resulting objects with both linkers at a different base. The
+option matrix covers `-r --shared` with and without an indirect call. The
+address-taken cross-link fixture uses ordinary `-r` because LLVM 23 crashes
+when producing its `-r --shared` variant.
+
+The output-kind Kani suite checks table policy, error ordering and slot
+coordinates using wider arithmetic for every base, slot count and offset in
+both table widths. Linked fixtures exercise the mapping from functions to slots.
+
 ### Linear-memory options
 
 The parser keeps the last operand of each of `--initial-heap`, `--initial-memory`,

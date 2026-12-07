@@ -332,7 +332,13 @@ pub fn prepare<'ctx, 'a>(mut input: Image<'ctx, 'a>) -> Result<(Image<'ctx, 'a>,
                     && !is_stub(value)
                     && !(served && dynamic_got.contains_key(&target))
                     && if objects[target.0].symbols[target.1].undefined() {
-                        let slot = opts.table_base + table_functions.len() as u64;
+                        let slot = bald_wasm_output_kind::table::Extent::new(
+                            opts.table_base,
+                            table_functions.len() as u64,
+                            table64,
+                        )
+                        .map_err(anyhow::Error::msg)?
+                        .minimum();
                         let name = objects[target.0].symbols[target.1].name;
                         let first = match undefined_slots.entry(name) {
                             hashbrown::hash_map::Entry::Vacant(entry) => {
@@ -376,14 +382,14 @@ pub fn prepare<'ctx, 'a>(mut input: Image<'ctx, 'a>) -> Result<(Image<'ctx, 'a>,
             }
         }
     }
-    let table_size =
-        opts.table_base.checked_add(table_functions.len().try_into()?).context("function table size overflow")?;
-    ensure!(table64 || table_size <= u64::from(u32::MAX), "32-bit function table size overflow");
+    let table_size = bald_wasm_output_kind::table::Extent::new(opts.table_base, table_functions.len() as u64, table64)
+        .map_err(anyhow::Error::msg)?
+        .minimum();
     // Like wasm-ld, an object that names the table through a symbol needs
     // it only while that symbol is live; dead code's uses do not keep it.
     // Older (MVP) objects import it without any table symbol, and always
     // keep it. Only links without table entries get this far.
-    let need_table = opts.export_table
+    let need_table = opts.table.exported(false)
         || !table_functions.is_empty()
         || symbols.iter().any(|&(oi, si)| {
             let s = &objects[oi].symbols[si];
@@ -396,7 +402,7 @@ pub fn prepare<'ctx, 'a>(mut input: Image<'ctx, 'a>) -> Result<(Image<'ctx, 'a>,
         });
     // Like wasm-ld, --import-table imports the table only when something
     // uses it.
-    let import_table = opts.import_table && need_table;
+    let import_table = opts.table.imported() && need_table;
     // Ordinary LLVM tables use only the reserved ABI symbol. Build the name
     // map again only for application-owned imports needing spelling inheritance.
     let table_names = symbols
@@ -418,7 +424,7 @@ pub fn prepare<'ctx, 'a>(mut input: Image<'ctx, 'a>) -> Result<(Image<'ctx, 'a>,
                 element: 0x70,
                 wide: table64,
                 minimum: table_size,
-                maximum: (!import_table && !opts.growable_table).then_some(table_size),
+                maximum: opts.table.maximum(table_size),
             },
         )),
     )?;

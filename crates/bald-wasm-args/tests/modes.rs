@@ -72,3 +72,20 @@ fn cancelling_pie_restores_the_defaults_of_the_remaining_kind() {
         assert_eq!(opts.export_memory.is_some(), !kind.shared());
     }
 }
+
+#[test]
+fn version_observes_table_configuration_errors() {
+    let base = ["-r", "--shared", "--export-table", "--growable-table"];
+    let mut args = base.to_vec();
+    args.push("--version");
+    let error = parse(&args, false).err().unwrap();
+    assert_eq!(
+        error.to_string(),
+        "-shared/-pie is incompatible with --export-table\n\
+        --relocatable is incompatible with --export-table\n\
+        --relocatable is incompatible with --growable-table"
+    );
+    assert!(parse(&["--version", "--import-table", "--export-table"], false).unwrap().is_none());
+    args.push("--help");
+    assert!(parse(&args, false).unwrap().is_none());
+}

@@ -78,3 +78,94 @@ fn output_kind_conflict_diagnostics() {
         kani::cover!(limit == 1 && second.is_some(), "a one-error limit reports truncation");
     }
 }
+
+// The reference configures forced imports before --version, then checks the
+// explicit import/export pair when running a link. Even conflicting output
+// requests can reach the first phase.
+#[kani::proof]
+fn table_request_phases_and_limits() {
+    use crate::table;
+    let output = Requests { relocatable: kani::any(), shared: kani::any(), pie: kani::any() };
+    let table = table::Requests { import: kani::any(), export: kani::any(), growable: kani::any() };
+    let cooperative = kani::any();
+    let minimum: u64 = kani::any();
+    let export_all = kani::any();
+    let forced_import = output.relocatable || output.pie || output.shared;
+    let configuration_error = (table.export && forced_import) || (output.relocatable && table.growable);
+    let configured = table.configure(output, cooperative);
+    assert_eq!(configured.is_err(), configuration_error);
+    if let Ok(configured) = configured {
+        let link = configured.for_link();
+        assert_eq!(link.is_err(), table.export && table.import);
+        if let Ok(policy) = link {
+            let imported = table.import || forced_import;
+            assert_eq!(policy.imported(), imported);
+            assert_eq!(policy.exported(false), !imported && (table.export || cooperative));
+            assert_eq!(policy.exported(export_all), !imported && (table.export || cooperative || export_all));
+            assert_eq!(policy.maximum(minimum), (!imported && !table.growable).then_some(minimum));
+            kani::cover!(
+                cooperative && table.import && !policy.exported(true),
+                "cooperative imported table stays private"
+            );
+            kani::cover!(
+                minimum == u64::MAX && policy.maximum(minimum) == Some(minimum),
+                "full-width fixed table limit"
+            );
+        }
+    }
+}
+
+#[kani::proof]
+#[kani::unwind(8)]
+fn table_conflict_order_and_error_limit() {
+    use crate::table;
+    let output = Requests { relocatable: kani::any(), shared: kani::any(), pie: kani::any() };
+    let table = table::Requests { import: kani::any(), export: kani::any(), growable: kani::any() };
+    let limit: usize = kani::any();
+    let Err(conflicts) = table.configure(output, kani::any()) else { return };
+    let mut actual = conflicts.messages(limit);
+    let mut count = 0;
+    let rules = [
+        ((output.shared || output.pie) && table.export, "-shared/-pie is incompatible with --export-table"),
+        (output.relocatable && table.export, "--relocatable is incompatible with --export-table"),
+        (output.relocatable && table.growable, "--relocatable is incompatible with --growable-table"),
+    ];
+    for (applies, expected) in rules {
+        if applies {
+            let message = actual.next().unwrap();
+            if count == limit && limit != 0 {
+                same_text(message, "too many errors emitted, stopping now (use -error-limit=0 to see all errors)");
+                break;
+            }
+            same_text(message, expected);
+            count += 1;
+        }
+    }
+    assert!(actual.next().is_none());
+    kani::cover!(count == 3, "all three table configuration conflicts are reported");
+}
+
+#[kani::proof]
+fn table_extent_matches_wide_arithmetic() {
+    let base: u64 = kani::any();
+    let entries: u64 = kani::any();
+    let wide: bool = kani::any();
+    let expected = u128::from(base) + u128::from(entries);
+    let limit = if wide { u128::from(u64::MAX) } else { u128::from(u32::MAX) };
+    let extent = crate::table::Extent::new(base, entries, wide);
+    assert_eq!(extent.is_ok(), expected <= limit);
+    if let Ok(extent) = extent {
+        assert_eq!(u128::from(extent.minimum()), expected);
+        assert_eq!(extent.base(), base);
+        let offset: u64 = kani::any();
+        let kind: u8 = kani::any();
+        let coordinate = extent.relocation(offset, kind);
+        assert_eq!(coordinate.is_some(), offset < entries && matches!(kind, 1 | 2 | 12 | 18 | 19 | 24));
+        if let Some(value) = coordinate {
+            let absolute = u128::from(base) + u128::from(offset);
+            assert!(absolute < expected);
+            assert_eq!(u128::from(value), if matches!(kind, 1 | 2 | 18 | 19) { absolute } else { u128::from(offset) });
+            kani::cover!(base != 0 && offset == 0 && value == 0, "a relative slot omits the nonzero table base");
+        }
+    }
+}

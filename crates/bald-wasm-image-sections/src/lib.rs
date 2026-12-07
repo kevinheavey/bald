@@ -100,7 +100,7 @@ pub fn emit(input: Input<'_, '_>) -> Result<(usize, u8)> {
         export_rows.push((name.clone(), 2, 0));
     }
     // --export-all exports the table wasm-ld defines (not one imported).
-    let export_table = opts.export_table || (opts.export_all && !opts.pic() && !opts.import_table);
+    let export_table = opts.table.exported(opts.export_all);
     if let Some(table) = tables.indirect.filter(|_| export_table) {
         ensure!(
             opts.export_memory.as_deref() != Some("__indirect_function_table"),
