@@ -303,40 +303,34 @@ pub fn pdb(
             code_publics: options.gnu_symbols,
         },
     )?;
-    if let Some(base) = &options.pdb_source_path {
-        for module in &mut modules {
-            for name in &mut module.sources {
-                *name = source_path(base, name);
-            }
-            for (_, name) in &mut module.checksum_names {
-                *name = source_path(base, name);
-            }
-        }
-    } else if let Ok(cwd) = std::env::current_dir() {
-        // lld-link makes relative source names absolute in the directory it
-        // links in; Windows-absolute ones stay as written.
-        // Modules share most headers: resolve each name once.
-        let cwd = bald_input_file_name::of_path(&cwd).into_owned();
-        let mut resolved: FxHashMap<String, String> = FxHashMap::default();
-        let mut absolute = |name: &mut String| {
-            if bald_pe_write_types::is_absolute_pdb_path(name) {
-                return;
-            }
-            if let Some(path) = resolved.get(name.as_str()) {
-                name.clone_from(path);
-            } else {
-                let path = source_path(&cwd, name);
-                resolved.insert(std::mem::replace(name, path.clone()), path);
-            }
-        };
-        for module in &mut modules {
+    // Source names are made absolute under /PDBSOURCEPATH or, as lld-link
+    // does, in the directory it links in, where Windows-absolute ones stay
+    // as written. Modules share most headers: each thread resolves a name
+    // once, the modules in parallel (Chromium's 23,844 took 1 s serially).
+    let base = match &options.pdb_source_path {
+        Some(base) => Some((base.clone(), false)),
+        None => std::env::current_dir().ok().map(|cwd| (bald_input_file_name::of_path(&cwd).into_owned(), true)),
+    };
+    if let Some((base, keep_absolute)) = &base {
+        modules.par_iter_mut().for_each_init(FxHashMap::<String, String>::default, |resolved, module| {
+            let mut absolute = |name: &mut String| {
+                if *keep_absolute && bald_pe_write_types::is_absolute_pdb_path(name) {
+                    return;
+                }
+                if let Some(path) = resolved.get(name.as_str()) {
+                    name.clone_from(path);
+                } else {
+                    let path = source_path(base, name);
+                    resolved.insert(std::mem::replace(name, path.clone()), path);
+                }
+            };
             for name in &mut module.sources {
                 absolute(name);
             }
             for (_, name) in &mut module.checksum_names {
                 absolute(name);
             }
-        }
+        });
     }
     if let Some(names) = &options.pdb_names {
         for (module, names) in modules.iter_mut().zip(names) {
