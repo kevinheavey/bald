@@ -431,6 +431,11 @@ def fetch(args: argparse.Namespace) -> None:
             shutil.copy2(entry['original'], target)
         for directory in manifest['directories']:
             (root / directory).mkdir(parents=True, exist_ok=True)
+        if 'replay' in manifest and os.name == 'nt':
+            # As Chromium's gn gen does (build/win/set_appcontainer_acls.py): its sandboxed
+            # processes must read the build directory as ALL RESTRICTED APPLICATION PACKAGES.
+            subprocess.run(['icacls', str(root / manifest['replay']['build']), '/grant', '*S-1-15-2-2:(OI)(CI)(RX)'],
+                           check=True, stdout=subprocess.DEVNULL)
         if manifest.get('capture') and Path(manifest['root']) != root:
             capture = root / manifest['capture']
             data = rewrite_root(json.loads(capture.read_text(encoding='utf-8')), manifest['root'], str(root))
