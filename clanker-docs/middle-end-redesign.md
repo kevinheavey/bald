@@ -934,6 +934,26 @@ and a verification mode that runs both and compares.
    taking their global metadata (route and confirm hashes) from the symbol
    read. Gate: identical member sets and outputs; front-load, Zed and the
    scorecard faster.
+   Result (2026-12-07, `bald-resolve-extract-onepass`): member selection
+   from one map of archive definitions, built in one parallel pass over the
+   member summaries, and the planner's relaxation run only over members that
+   load. Eligible: lld driver, no script expressions, LTO, `--wrap`,
+   versioned archive names, COMDAT-upgradeable COMMONs, or shared-library
+   references to archive names; it falls back to the engine otherwise
+   (rustc-driver's libLLVM references some). It covers Zed, Bevy, Mold and
+   every synthetic shape. `BALD_INTERNAL_VERIFY_ONEPASS=1` runs both and
+   compares: no difference on the scorecard, the synthetic shapes or the
+   ELF suite. Members load in (time, input position) order on every
+   eligible link, as the order-free planner already did on large ones
+   (output-order-policy requirement 1); one test that pinned lld's
+   depth-first winner between two weak definitions now accepts either.
+   Paired wall time against main: front-scan -15%, front-load -11%,
+   archive-scan -10%, debug -8%, Zed -2.2%, Bevy -1.4%, the rest level.
+   Front-load and front-scan now beat Wild. Starting member parses at
+   proposal (overlapping the plan) measured as noise. On Zed the extract
+   stage is now ~43 ms of selection plus ~70 ms of member parsing, and
+   resolve ~100 ms (phase 1 ~11, numbering and rules ~50, GC setup ~12,
+   finish beside the GC drain ~23).
 2. Resolution from the name map: the map's entries are the link's names, so
    resolution numbers globals by entry and applies precedence per name from
    its definition list instead of walking every occurrence through shard
