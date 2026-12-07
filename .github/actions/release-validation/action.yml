@@ -1,5 +1,9 @@
 name: Release validation
 description: Run release checks with a persistent Rust compiler cache for the production build
+inputs:
+  suite:
+    description: Release checks to run with the compiler cache
+    default: all
 runs:
   using: composite
   steps:
@@ -15,6 +19,7 @@ runs:
           bald-release-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml') }}-
     - shell: bash
       env:
+        RELEASE_SUITE: ${{ inputs.suite }}
         BALD_RELEASE_RUSTC_WRAPPER: sccache
         SCCACHE_DIR: ${{ runner.temp }}/bald-release-sccache
         SCCACHE_CACHE_SIZE: 1G
@@ -23,4 +28,4 @@ runs:
         # The Linux test subreaper waits for every descendant, including daemons.
         sccache --start-server
         trap 'sccache --show-stats || true; sccache --stop-server || true' EXIT
-        scripts/test-all.sh --release-checks
+        scripts/test-all.sh --release-checks "$RELEASE_SUITE"

@@ -76,6 +76,8 @@ jobs:
           cargo clippy --manifest-path fuzz/Cargo.toml --all-targets --locked -- -D warnings
           cargo clippy --manifest-path third-party/rayon-core/Cargo.toml --all-targets --locked -- -D warnings
           cargo test --manifest-path third-party/rayon-core/Cargo.toml --locked
+      - name: Source guards and release harness tests
+        run: scripts/test-all.sh --release-checks harnesses
       - name: Wasmparser fork
         run: |
           cargo test --manifest-path third-party/wasmparser/Cargo.toml --locked
@@ -102,5 +104,7 @@ jobs:
         with:
           node-version: '24.19.0'
       - uses: ./.github/actions/gnu-binutils
-      - name: Release builds and validation harnesses
+      - name: Build and validate the release binaries
         uses: ./.github/actions/release-validation
+        with:
+          suite: binaries
