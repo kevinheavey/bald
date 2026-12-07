@@ -265,7 +265,8 @@ pub fn resolve_phase1<'link>(
         files.par_iter().enumerate().map(collect_occurrences).collect()
     };
     let (per_file, rest): (Vec<_>, Vec<FileRest<'_, 'link>>) = per_file.into_iter().unzip();
-    let (mut wrapped, mut unkeyed, mut slots) = (Vec::with_capacity(files.len()), Vec::with_capacity(files.len()), Vec::with_capacity(files.len()));
+    let (mut wrapped, mut unkeyed, mut slots) =
+        (Vec::with_capacity(files.len()), Vec::with_capacity(files.len()), Vec::with_capacity(files.len()));
     for (file_wrapped, file_unkeyed, file_slots) in rest {
         wrapped.push(file_wrapped);
         unkeyed.push(file_unkeyed);

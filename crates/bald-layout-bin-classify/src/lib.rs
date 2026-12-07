@@ -695,7 +695,8 @@ pub fn pack_file<'link>(
         }
     }
     fb.classes = classes;
-    (fb.merge_secs, fb.special_secs) = storage.with_arena(|arena| (arena.copy_slice(&merge), arena.copy_slice(&special)));
+    (fb.merge_secs, fb.special_secs) =
+        storage.with_arena(|arena| (arena.copy_slice(&merge), arena.copy_slice(&special)));
     Ok(fb)
 }
 
@@ -857,7 +858,8 @@ fn classify_file_impl<'link, const COMMON: bool>(
         )?;
     }
     fb.classes = classes;
-    (fb.merge_secs, fb.special_secs) = storage.with_arena(|arena| (arena.copy_slice(&merge), arena.copy_slice(&special)));
+    (fb.merge_secs, fb.special_secs) =
+        storage.with_arena(|arena| (arena.copy_slice(&merge), arena.copy_slice(&special)));
     storage.with_arena(|arena| {
         fb.priority_secs = arena.copy_slice(&priority_secs);
         fb.warning_secs = arena.copy_slice(&warning_secs);
