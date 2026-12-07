@@ -580,6 +580,8 @@ fn place(
     if patched.gnu_calls_changed {
         bald_elf_replace_state::calls::invalidate(cache_path)?;
     }
+    #[cfg(target_os = "linux")]
+    bald_output_spare::release(output, cache_path);
     bald_output_io::stage_for_patch(output, &file, transaction, bald_output_io::OutputMode::Executable)
         .map_err(|error| error.to_string())?;
     let mut dirty = Vec::with_capacity(patched.writes.bytes.len());

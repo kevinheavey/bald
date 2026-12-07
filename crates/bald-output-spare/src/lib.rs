@@ -111,6 +111,20 @@ pub fn drop_name(spare: &Path, output: &Path) {
     }
 }
 
+/// Before a patch writes `output` in place: take away the name the spare
+/// beside `cache` gives it. rustc leaves its output where it is, so after
+/// a link the spare names the output itself, and a file with a second name
+/// is not patched in place (`bald_output_stage::reusable_metadata`): every
+/// edit of a large program would link in full. The patch rewrites the file
+/// anyway, and the copy kept after it names it again.
+pub fn release(output: &Path, cache: &Path) {
+    let spare = bald_input_cache_io::side_file(cache, ".output.spare");
+    if names(&spare, output) {
+        let _ = std::fs::remove_file(&spare);
+        let _ = std::fs::remove_file(bald_input_cache_io::spare_note::spare_note(&spare));
+    }
+}
+
 /// Where the output a copy at `kept` is of is named once more.
 pub fn beside(kept: &Path) -> std::path::PathBuf {
     let mut path = kept.as_os_str().to_owned();

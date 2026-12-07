@@ -99,6 +99,8 @@ impl Plan<'_> {
         timer.phase("replace-plan");
         let read = cache.read();
         let (loaded, cache_path) = read.loaded().zip(read.cache_path()).ok_or("the cache is unreadable")?;
+        #[cfg(target_os = "linux")]
+        bald_output_spare::release(output, cache_path);
         bald_output_io::stage_for_patch(output, file, transaction, bald_output_io::OutputMode::Executable)
             .map_err(|error| error.to_string())?;
         let mut dirty = self.dirty;

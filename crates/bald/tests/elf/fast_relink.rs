@@ -715,14 +715,15 @@ fn rustc_shaped_relinks_restore_the_deleted_output() {
 }
 
 #[test]
-fn null_links_in_a_row_keep_a_large_rustc_output_current() {
+fn large_rustc_outputs_left_in_place_take_null_links_and_patches() {
     if !x86_64_host() {
         return;
     }
-    // An output of at least 64 MiB keeps a spare: a second name of the file.
-    // A null link leaves the output, which the spare names already; naming
-    // it again moved its ctime after the cache recorded it, so every link
-    // after a null link took the output for changed and linked in full.
+    // rustc leaves its output in place, and an output of at least 64 MiB
+    // keeps a spare: a second name of the file. A null link renamed the
+    // spare and moved the output's ctime after the cache recorded it, so the
+    // link after it linked in full; and a file with a second name was never
+    // patched in place, so every edit linked in full.
     let mut t = TestDir::new();
     // In an object of its own, which no edit changes.
     t.compile("big.s", ".section .debug_retention,\"\",@progbits\n.zero 69206016\n", &[]);
@@ -743,17 +744,17 @@ fn null_links_in_a_row_keep_a_large_rustc_output_current() {
     };
     let (_, out) = link(&mut t, "rustcAAAAAA");
     assert_verdict(&out, Verdict::Full);
-    for temp in ["rustcBBBBBB", "rustcCCCCCC", "rustcDDDDDD"] {
+    let mut value = 0x2a;
+    for (temp, edit) in [("rustcBBBBBB", 0x4d), ("rustcCCCCCC", 0), ("rustcDDDDDD", 0), ("rustcEEEEEE", 0x31)] {
+        if edit != 0 {
+            t.obj("a.s", &FAST_A_ASM.replace("$0x2a", &format!("${edit:#x}")), &[]);
+            value = edit;
+        }
         let (exe, out) = link(&mut t, temp);
-        assert_verdict(&out, Verdict::Null);
-        assert_eq!(run(&exe).status.code(), Some(0x2a));
+        assert_verdict(&out, if edit != 0 { Verdict::Patch } else { Verdict::Null });
+        assert_eq!(run(&exe).status.code(), Some(value));
     }
-    // The spare is a second name of the output, so the edit is not patched
-    // in place: it links in full, and the image must be the edited one.
-    t.obj("a.s", &FAST_A_ASM.replace("$0x2a", "$0x4d"), &[]);
-    let (exe, _) = link(&mut t, "rustcEEEEEE");
-    assert_eq!(run(&exe).status.code(), Some(0x4d));
-    let image = std::fs::read(&exe).unwrap();
+    let image = std::fs::read(t.path("out")).unwrap();
     t.objects.retain(|o| !o.ends_with("symbols.o"));
     t.objects.push(symbols);
     assert_eq!(image, link_image(&t, "scratch", &["--no-fork", "--incremental"], UNCACHED));
