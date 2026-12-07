@@ -4131,6 +4131,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-frontend-proto"
+version = "0.0.0"
+dependencies = [
+ "bald-elf64-view",
+ "bald-input-name",
+ "bald-rayon",
+ "hashbrown 0.15.5",
+ "memmap2",
+]
+
+[[package]]
 name = "bald-gc-edges"
 version = "1.0.0"
 dependencies = [
