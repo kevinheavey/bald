@@ -13,6 +13,28 @@ fn byte(bytes: &[u8], position: &mut usize) -> Result<u8, Leb128Error> {
     Ok(byte)
 }
 
+/// Return a two- or three-byte unsigned LEB128 value from the enclosing
+/// decoder. The caller has handled one-byte values. On fallthrough, the
+/// input position is unchanged.
+#[macro_export]
+macro_rules! return_uleb128_2_or_3 {
+    ($bytes:expr, $position:expr) => {
+        if let Some(bytes) = ($bytes).get(($position)..)
+            && bytes.len() >= 2
+        {
+            let low = u32::from(bytes[0] & 0x7f);
+            if bytes[1] < 0x80 {
+                ($position) += 2;
+                return Ok(low | (u32::from(bytes[1]) << 7));
+            }
+            if bytes.len() >= 3 && bytes[2] < 0x80 {
+                ($position) += 3;
+                return Ok(low | (u32::from(bytes[1] & 0x7f) << 7) | (u32::from(bytes[2]) << 14));
+            }
+        }
+    };
+}
+
 /// Decode a u64, accepting padded encodings that still fit in ten bytes.
 /// On failure, `position` includes every byte inspected, including the byte
 /// that proves overflow or excessive length. No shift discards payload bits.

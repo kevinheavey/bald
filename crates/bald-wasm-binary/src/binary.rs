@@ -39,21 +39,7 @@ impl<'a> Reader<'a> {
     }
     #[inline(always)]
     fn u32_multibyte(&mut self) -> Result<u32> {
-        // Relocation offsets and symbol indices commonly occupy two or three
-        // bytes. The caller has already observed the first continuation bit.
-        if let Some(bytes) = self.bytes.get(self.pos..)
-            && bytes.len() >= 2
-        {
-            let low = u32::from(bytes[0] & 0x7f);
-            if bytes[1] < 0x80 {
-                self.pos += 2;
-                return Ok(low | (u32::from(bytes[1]) << 7));
-            }
-            if bytes.len() >= 3 && bytes[2] < 0x80 {
-                self.pos += 3;
-                return Ok(low | (u32::from(bytes[1] & 0x7f) << 7) | (u32::from(bytes[2]) << 14));
-            }
-        }
+        bald_binary_read::return_uleb128_2_or_3!(self.bytes, self.pos);
         self.u32_general()
     }
     fn u32_general(&mut self) -> Result<u32> {
