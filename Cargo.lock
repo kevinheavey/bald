@@ -11795,6 +11795,7 @@ dependencies = [
  "bald-output-policy",
  "bald-output-synthetic",
  "bald-parallel-write",
+ "bald-pool-topology",
  "bald-rayon",
  "bald-resolve-types",
  "bald-sframe",
@@ -12397,7 +12398,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-policy"
-version = "1.1.0"
+version = "1.2.0"
 
 [[package]]
 name = "bald-output-populate"
