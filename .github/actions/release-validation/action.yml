@@ -28,7 +28,9 @@ runs:
         restore-keys: |
           bald-release-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml') }}-
     - shell: bash
+      id: build
       env:
+        RESTORED_CACHE: ${{ steps.cache.outputs.cache-matched-key }}
         RELEASE_GROUP: ${{ inputs.group }}
         RELEASE_SUITE: ${{ inputs.suite }}
         BALD_RELEASE_RUSTC_WRAPPER: sccache
@@ -68,6 +70,15 @@ runs:
           cargo run --quiet --locked -p bald-lto-build -- --output "$artifacts/libbald-lto.so"
         fi
         tar -C target/release -cf - "${binaries[@]}" | zstd -1 -T0 -o "$artifacts/$RELEASE_GROUP.tar.zst"
+        # A nearly unchanged 1 GiB cache can cost more to upload than to rebuild
+        # its few misses. Let those misses accumulate against the restored cache.
+        if [[ "$RELEASE_GROUP" == universal-macho && -n "$RESTORED_CACHE" ]]; then
+          if sccache --show-stats --stats-format=json |
+              jq -e 'select(.stats.compile_requests > 0) | .stats.compiler_write_duration.secs | numbers | . < 10' >/dev/null; then
+            echo "Reusing the restored cache (sccache recorded under 10 seconds of compilation)."
+            echo "reuse-cache=true" >> "$GITHUB_OUTPUT"
+          fi
+        fi
     - uses: actions/upload-artifact@v7
       if: inputs.group != ''
       with:
@@ -79,7 +90,9 @@ runs:
         overwrite: true
     # The universal linker builds the shared dependencies of all four formats.
     - uses: actions/cache/save@v5
-      if: (inputs.group == '' || inputs.group == 'universal-macho') && steps.cache.outputs.cache-hit != 'true'
+      if: >-
+        (inputs.group == '' || inputs.group == 'universal-macho') &&
+        steps.cache.outputs.cache-hit != 'true' && steps.build.outputs.reuse-cache != 'true'
       with:
         path: ${{ runner.temp }}/bald-release-sccache
         key: ${{ steps.cache.outputs.cache-primary-key }}
