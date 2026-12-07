@@ -65,6 +65,18 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
+      - name: Name this week's package cache
+        id: week
+        run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+      # Wine's 32-bit side is about 290 MB of packages; a slow mirror once took
+      # 41 minutes to deliver them. A weekly cache follows Ubuntu's updates:
+      # apt still downloads any package newer than the cached one.
+      - name: Restore downloaded packages
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/apt-archives
+          key: coff-grid-apt-${{ matrix.arch }}-${{ steps.week.outputs.week }}
+          restore-keys: coff-grid-apt-${{ matrix.arch }}-
       - name: Install the grid's tools
         env:
           GRID_ARCH: ${{ matrix.arch }}
@@ -78,8 +90,14 @@ jobs:
             # wine supplies the wine, wineboot and wineserver commands.
             packages+=(wine wine64 wine32:i386)
           fi
+          archives="$RUNNER_TEMP/apt-archives"
+          mkdir -p "$archives/partial"
           sudo apt-get -o Acquire::Retries=3 update
-          sudo apt-get -o Acquire::Retries=3 install --no-install-recommends -y "${packages[@]}"
+          sudo apt-get -o Acquire::Retries=3 -o Dir::Cache::Archives="$archives" \
+            -o APT::Keep-Downloaded-Packages=true install --no-install-recommends -y "${packages[@]}"
+          # apt leaves its downloads root-owned; the cache step saves them as the runner.
+          sudo chown -R "$(id -u):$(id -g)" "$archives"
+          rm -rf "$archives/partial" "$archives/lock"
       - name: Initialize the Wine prefix
         if: matrix.arch != 'arm64'
         run: |
