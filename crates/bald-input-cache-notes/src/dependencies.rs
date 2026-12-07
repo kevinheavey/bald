@@ -7,6 +7,11 @@ use std::sync::{Arc, Mutex, MutexGuard};
 #[derive(Clone)]
 pub struct Ledger(Option<Arc<Mutex<State>>>);
 
+std::thread_local! {
+    /// What this thread records while `Ledger::deferring` runs.
+    static DEFERRED: std::cell::RefCell<Option<Vec<PathBuf>>> = const { std::cell::RefCell::new(None) };
+}
+
 #[derive(Default)]
 struct State {
     paths: Vec<PathBuf>,
@@ -25,9 +30,33 @@ impl Ledger {
     }
 
     pub fn record(&self, path: &Path) {
-        if let Some(mut state) = self.state() {
+        if let Some(mut state) = self.state()
+            && DEFERRED
+                .with_borrow_mut(|deferred| deferred.as_mut().map(|paths| paths.push(path.to_path_buf())))
+                .is_none()
+        {
             state.paths.push(path.to_path_buf());
         }
+    }
+
+    /// Run a read ahead of its input's selection, returning what it would
+    /// `record` instead, for its user to `record` once the input is used:
+    /// reports then list used inputs only, in the order they were used.
+    pub fn deferring<R>(&self, read: impl FnOnce() -> R) -> (R, Vec<PathBuf>) {
+        struct Restore(Option<Vec<PathBuf>>);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                DEFERRED.set(self.0.take());
+            }
+        }
+        if self.0.is_none() {
+            return (read(), Vec::new());
+        }
+        let restore = Restore(DEFERRED.replace(Some(Vec::new())));
+        let result = read();
+        let deferred = DEFERRED.with_borrow_mut(Option::take).unwrap_or_default();
+        drop(restore);
+        (result, deferred)
     }
 
     pub fn begin_batch(&self) -> usize {

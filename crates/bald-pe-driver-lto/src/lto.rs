@@ -41,6 +41,8 @@ pub struct Lto<'ctx, 'link> {
     /// First selection order survives archive restarts after code generation.
     input_positions: FxHashMap<usize, usize>,
     thin_datas: FxHashMap<PathBuf, &'link [u8]>,
+    /// Dependency notes deferred by members read ahead, until each is loaded.
+    thin_deferred: FxHashMap<PathBuf, Vec<PathBuf>>,
     /// The link's inputs, whose bitcode decides which libLTO bald picks.
     link_inputs: Vec<&'link [u8]>,
     wrap: Wrap,
@@ -227,6 +229,7 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
             selected_native: Vec::new(),
             input_positions: Default::default(),
             thin_datas: FxHashMap::default(),
+            thin_deferred: FxHashMap::default(),
             link_inputs: Vec::new(),
             wrap: Wrap::default(),
             output: PathBuf::new(),
@@ -254,13 +257,23 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
     pub fn input_context(&self) -> &'ctx InputContext<'link> {
         self.context
     }
-    /// A thin member read ahead of its turn (`mmap_input`): its later
-    /// [`Self::load_thin`] returns these bytes without reading it again.
-    pub fn adopt_thin(&mut self, path: PathBuf, bytes: &'link [u8]) {
-        self.thin_datas.entry(path).or_insert(bytes);
+    /// A thin member read ahead of its turn (`Ledger::deferring`): its later
+    /// [`Self::load_thin`] returns these bytes without reading it again, and
+    /// only then notes the dependencies its read deferred, in load order.
+    pub fn adopt_thin(&mut self, path: PathBuf, bytes: &'link [u8], deferred: Vec<PathBuf>) {
+        if let std::collections::hash_map::Entry::Vacant(entry) = self.thin_datas.entry(path) {
+            if !deferred.is_empty() {
+                self.thin_deferred.insert(entry.key().clone(), deferred);
+            }
+            entry.insert(bytes);
+        }
     }
     pub fn load_thin(&mut self, path: &Path) -> Result<&'link [u8]> {
         if let Some(&bytes) = self.thin_datas.get(path) {
+            if let Some(deferred) = self.thin_deferred.remove(path) {
+                let ledger = self.context.dependency_ledger();
+                deferred.iter().for_each(|path| ledger.record(path));
+            }
             return Ok(bytes);
         }
         let bytes = mmap_input(self.context, path)?;

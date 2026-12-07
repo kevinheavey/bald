@@ -205,10 +205,12 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
     // Members already considered for speculative parsing.
     let mut speculated: rustc_hash::FxHashSet<(usize, u64)> = Default::default();
     // Thin members are files of their own: read them ahead in parallel too,
-    // unless a dependency report or --verbose records reads in their order
-    // (cache notes are sorted when stored).
+    // unless --verbose reports opens as they happen. A read ahead defers its
+    // dependency notes until the member is loaded, so reports list only
+    // selected members, in selection order (cache notes are sorted when
+    // stored).
     let context = lto.input_context();
-    let thin_ahead = !context.record_dependencies && !context.verbose();
+    let thin_ahead = !context.verbose();
     let mut runtime_checked = exports.gnu;
     let mut runtime_roots = Vec::new();
     loop {
@@ -338,8 +340,8 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
                         .collect();
                     level.clear();
                     for (key, object, planned, next, thin) in parsed {
-                        if let Some((path, raw)) = thin {
-                            lto.adopt_thin(path, raw);
+                        if let Some((path, raw, deferred)) = thin {
+                            lto.adopt_thin(path, raw, deferred);
                         }
                         cached_objects.insert(key, object);
                         symbol_cache.planned.insert(key, planned);
@@ -610,8 +612,9 @@ fn weak_definitions(
 
 /// A member's name and bytes for a speculative parse, named as its load
 /// names it; for a thin member (read only when `thin`), also its path and
-/// unrewritten bytes, which its load then takes rather than read it again.
-type Speculated<'a> = (String, &'a [u8], Option<(std::path::PathBuf, &'a [u8])>);
+/// unrewritten bytes, which its load then takes rather than read it again,
+/// and the dependency notes that load makes.
+type Speculated<'a> = (String, &'a [u8], Option<(std::path::PathBuf, &'a [u8], Vec<std::path::PathBuf>)>);
 
 fn speculative_member<'a>(
     archives: &rustc_hash::FxHashMap<usize, bald_pe_extract_types::CachedArchive<'a>>,
@@ -626,8 +629,9 @@ fn speculative_member<'a>(
         coff_archive::Member::Coff(bytes) => Some((archive.object_name(&paths[key.0], key.1), bytes, None)),
         coff_archive::Member::Thin(_) if thin => {
             let (path, name) = archive.thin_member(&paths[key.0], key.1)?;
-            let raw = bald_input_load::mmap_input(context, &path).ok()?;
-            Some((name, rewrite.and_then(|rewrite| rewrite(raw)).unwrap_or(raw), Some((path, raw))))
+            let (raw, deferred) = context.dependency_ledger().deferring(|| bald_input_load::mmap_input(context, &path));
+            let raw = raw.ok()?;
+            Some((name, rewrite.and_then(|rewrite| rewrite(raw)).unwrap_or(raw), Some((path, raw, deferred))))
         }
         coff_archive::Member::Thin(_) | coff_archive::Member::Import(_) | coff_archive::Member::Meta => None,
     }
