@@ -36,7 +36,9 @@ jobs:
       - name: Check detector behavior and report stability
         run: uv run --managed-python --script scripts/test-check-duplicates.py
       - name: Report copied and near-duplicated code
-        run: uv run --managed-python --script scripts/check-duplicates.py
+        run: |
+          printf '%s\n' exact near | xargs -n 1 -P 2 \
+            uv run --managed-python --script scripts/check-duplicates.py --mode
       - uses: actions/upload-artifact@v7
         with:
           name: duplicate-code
