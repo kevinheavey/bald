@@ -627,26 +627,56 @@ pub fn merge_with_servers(
     inputs: &[([u8; 16], PathBuf)],
     phase: &mut dyn FnMut(&str),
 ) -> Result<Option<Merged>> {
+    // Resolve every module's type server in module order, then read the
+    // distinct servers at once: a /Zi link reads hundreds of compiler PDBs,
+    // and reading them one by one dominated its type merge.
+    let mut resolutions = Resolutions::default();
+    let mut plans = Vec::with_capacity(modules.len());
+    let mut paths = Vec::new();
+    let mut seen = rustc_hash::FxHashSet::default();
+    for module in modules {
+        let dependency = if module.types.is_empty() { None } else { Dependency::parse(module.types)? };
+        let path = dependency.as_ref().map(|dependency| resolutions.resolve(dependency, module.name, output_dir, inputs));
+        if let Some(Ok(path)) = &path
+            && seen.insert(path.clone())
+        {
+            paths.push(path.clone());
+        }
+        plans.push((dependency, path));
+    }
+    // Errors are kept as messages: each module naming an unreadable server
+    // reports it, as when each read it again.
+    let mut loaded: FxHashMap<PathBuf, std::result::Result<Server, String>> = paths
+        .into_par_iter()
+        .map(|path| {
+            let server = Server::load(&path).map_err(|error| format!("{error:#}"));
+            (path, server)
+        })
+        .collect();
     let mut sources = Vec::new();
     let mut module_sources = Vec::with_capacity(modules.len());
     let mut servers: FxHashMap<PathBuf, usize> = FxHashMap::default();
-    let mut resolutions = Resolutions::default();
     let mut unusable = Vec::new();
-    for (module_index, module) in modules.iter().enumerate() {
+    for (module_index, (module, (dependency, path))) in modules.iter().zip(plans).enumerate() {
         if module.types.is_empty() {
             module_sources.push(None);
             continue;
         }
-        let source = if let Some(dependency) = Dependency::parse(module.types)? {
+        let source = if let Some(dependency) = dependency {
             let source = (|| -> Result<usize> {
-                let path = resolutions.resolve(&dependency, module.name, output_dir, inputs)?;
+                let path = path.expect("a type-server dependency has a resolution")?;
                 if let Some(&index) = servers.get(&path) {
                     let Source { input: Input::Server(server), .. } = &sources[index] else { unreachable!() };
                     dependency.validate(server.guid, server.age)?;
                     return Ok(index);
                 }
-                let server = Server::load(&path)?;
+                let server = match loaded.get(&path).expect("every resolved server was read") {
+                    Ok(server) => server,
+                    Err(error) => anyhow::bail!("{error}"),
+                };
+                // A server a module rejects stays available to later modules.
                 dependency.validate(server.guid, server.age)?;
+                let Some(Ok(server)) = loaded.remove(&path) else { unreachable!() };
                 sources.push(Source { name: module.name, input: Input::Server(server) });
                 servers.insert(path, sources.len() - 1);
                 Ok(sources.len() - 1)
@@ -667,6 +697,7 @@ pub fn merge_with_servers(
         };
         module_sources.push(Some(source));
     }
+    phase("pe-pdb-types-servers");
     let Some(buffers) = Buffers::parse(&sources)? else {
         return Ok(None);
     };
