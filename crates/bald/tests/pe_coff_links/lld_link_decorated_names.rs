@@ -144,17 +144,33 @@ fn entry_takes_a_cpp_function_of_its_name() {
         return;
     }
     let f = Fixture::new();
-    let function = |name: &str, value: u8| format!(".globl \"{name}\"
+    let function = |name: &str, value: u8| {
+        format!(
+            ".globl \"{name}\"
 \"{name}\":
 movl ${value}, %eax
 ret
-");
-    let first = f.cc("first", &format!(".text
-{}{}", function("?start@@YAHXZ", 1), function("?both@@YAHXZ", 4)), Arch::X64);
+"
+        )
+    };
+    let first = f.cc(
+        "first",
+        &format!(
+            ".text
+{}{}",
+            function("?start@@YAHXZ", 1),
+            function("?both@@YAHXZ", 4)
+        ),
+        Arch::X64,
+    );
     let member = f.cc(
         "member",
-        &format!(".text
-{}{}", function("?only@@YAHXZ", 3), function("?both@@YAXXZ", 5)),
+        &format!(
+            ".text
+{}{}",
+            function("?only@@YAHXZ", 3),
+            function("?both@@YAXXZ", 5)
+        ),
         Arch::X64,
     );
     let library = f.path("member.lib");
