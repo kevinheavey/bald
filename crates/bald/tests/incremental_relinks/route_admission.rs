@@ -51,7 +51,11 @@ fn deferred_scalar_routes_require_the_invocations_binding_proof() {
                 "x86_64-linux-gnu",
                 "pointer",
                 &format!(
-                    ".globl first,second\n.data\n.globl pointer\npointer: .quad {target}\n.fill 32,1,0\n.fill 4096,1,7\n{IBT}"
+                    ".globl first,second\n.data\n.globl pointer\npointer: .quad {target}\n\
+                     .quad {target}-.\n.long {target}\n.long {target}-.\n\
+                     .reloc .,R_X86_64_32S,{target}-0x1000000\n.long 0\n\
+                     .reloc .,R_X86_64_PLT32,{target}-4\n.long 0\n\
+                     .fill 32,1,0\n.fill 4096,1,7\n{IBT}"
                 ),
             );
             let log = link(false);
