@@ -75,9 +75,20 @@ pub fn prime_input_sizes(inputs: &[Input]) -> Option<PrimedSizes> {
 ///
 /// Small PE links (`pe`) take a fixed route without a sampled estimate, and a
 /// sampled prefix scaled to a few hundred objects overstates the rest: price
-/// a PE link's command inputs outright ([`short_link_bytes`], or `known`
-/// when the caller already has it), stopping once it is not short.
+/// a PE link's command inputs outright ([`short_link_bytes`]), stopping once
+/// it is not short.
 pub fn placement_sizes(
+    inputs: &[Input],
+    full: Option<u64>,
+    estimate: Option<InputEstimate>,
+    pe: bool,
+) -> (Option<u64>, Option<u64>, usize) {
+    placement_sizes_known(inputs, full, estimate, pe, None)
+}
+
+/// [`placement_sizes`], taking a PE link's short-link total as `known` when
+/// the caller already has it.
+pub fn placement_sizes_known(
     inputs: &[Input],
     full: Option<u64>,
     estimate: Option<InputEstimate>,

@@ -435,8 +435,13 @@ fn run(
             pool::prefer_cache_domain(input_estimate.and_then(|estimate| estimate.bytes));
         }
         let pe = cfg!(windows) && input_format == InputFormat::Coff && one_shot && automatic_width;
-        let sizes =
-            bald_elf_estimate::placement_sizes(&parsed.common.inputs, full_input_bytes, input_estimate, pe, priced);
+        let sizes = bald_elf_estimate::placement_sizes_known(
+            &parsed.common.inputs,
+            full_input_bytes,
+            input_estimate,
+            pe,
+            priced,
+        );
         bald_jobserver::JobSlots::place(one_shot && automatic_width, sizes);
         if allow_automatic_route && one_shot && parsed.elf.output_kind.is_shared() && parsed.elf.layout.gc_sections {
             parsed.common.threads = pool::fresh_hybrid_gc_shared_workers(
