@@ -621,6 +621,34 @@ fn validate_writes(
     Ok(result)
 }
 
+/// Read a relocation field as it was before earlier code repairs.
+#[inline]
+fn original_field<'a>(
+    image: &'a [u8],
+    range: Range<usize>,
+    originals: &[ValidatedWrite],
+    restored: &'a mut [u8; 8],
+) -> Option<&'a [u8]> {
+    let source = image.get(range.clone())?;
+    let Range { start, end } = range;
+    // The common case has no prior code repairs. Read the field directly
+    // from the image, restoring a local copy only for overlapping repairs.
+    let first = originals.partition_point(|write| write.output.end() <= start);
+    if originals.get(first).is_some_and(|write| write.output.start < end) {
+        let restored = restored.get_mut(..source.len())?;
+        restored.copy_from_slice(source);
+        for write in originals[first..].iter().take_while(|write| write.output.start < end) {
+            let a = start.max(write.output.start);
+            let b = end.min(write.output.end());
+            restored[a - start..b - start]
+                .copy_from_slice(&write.bytes()[a - write.output.start..b - write.output.start]);
+        }
+        Some(restored)
+    } else {
+        Some(source)
+    }
+}
+
 fn compile_transplant(
     map: &[u8],
     originals: &[ValidatedWrite],
@@ -635,23 +663,9 @@ fn compile_transplant(
 
     let start = output_offset.checked_add(old_offset).context("transplant output offset overflows")?;
     let end = start.checked_add(width).context("old transplant range overflows")?;
-    let source = map.get(start..end).context("old transplant range exceeds output")?;
-    // The common case has no prior code repairs. Read the field directly
-    // from the image, restoring a local copy only for overlapping repairs.
     let mut restored = [0; 8];
-    let first = originals.partition_point(|write| write.output.end() <= start);
-    let old = if originals.get(first).is_some_and(|write| write.output.start < end) {
-        restored[..width].copy_from_slice(source);
-        for write in originals[first..].iter().take_while(|write| write.output.start < end) {
-            let a = start.max(write.output.start);
-            let b = end.min(write.output.end());
-            restored[a - start..b - start]
-                .copy_from_slice(&write.bytes()[a - write.output.start..b - write.output.start]);
-        }
-        &restored[..width]
-    } else {
-        source
-    };
+    let old =
+        original_field(map, start..end, originals, &mut restored).context("old transplant range exceeds output")?;
     if matches!(kind, PatchReloc::Fixed(_) | PatchReloc::Branch26(_)) {
         anyhow::ensure!(old_offset == new_offset, "fixed relocation window moved");
     }
@@ -686,3 +700,6 @@ fn compile_transplant(
     let output_end = output_start.checked_add(width).context("new transplant output range overflows")?;
     Ok(ValidatedWrite { output: ValidatedRange { start: output_start, end: output_end }, bytes })
 }
+
+#[cfg(kani)]
+mod proofs;
