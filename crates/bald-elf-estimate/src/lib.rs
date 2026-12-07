@@ -75,26 +75,30 @@ pub fn prime_input_sizes(inputs: &[Input]) -> Option<PrimedSizes> {
 ///
 /// Small PE links (`pe`) take a fixed route without a sampled estimate, and a
 /// sampled prefix scaled to a few hundred objects overstates the rest: price
-/// a PE link's command inputs outright, stopping once it is not short.
+/// a PE link's command inputs outright ([`short_link_bytes`], or `known`
+/// when the caller already has it), stopping once it is not short.
 pub fn placement_sizes(
     inputs: &[Input],
     full: Option<u64>,
     estimate: Option<InputEstimate>,
     pe: bool,
+    known: Option<u64>,
 ) -> (Option<u64>, Option<u64>, usize) {
-    let priced = full.or_else(|| {
-        pe.then(|| {
-            let mut total = 0u64;
-            for input in inputs {
-                total = total.saturating_add(price(input));
-                if total >= bald_jobserver::SHORT_LINK_BYTES {
-                    break;
-                }
-            }
-            total
-        })
-    });
+    let priced = full.or_else(|| pe.then(|| known.unwrap_or_else(|| short_link_bytes(inputs))));
     (priced, estimate.and_then(|estimate| estimate.bytes), inputs.len())
+}
+
+/// The command inputs' total size, pricing them one by one only until it
+/// reaches `bald_jobserver::SHORT_LINK_BYTES` (then at least that).
+pub fn short_link_bytes(inputs: &[Input]) -> u64 {
+    let mut total = 0u64;
+    for input in inputs {
+        total = total.saturating_add(price(input));
+        if total >= bald_jobserver::SHORT_LINK_BYTES {
+            break;
+        }
+    }
+    total
 }
 
 /// The size of `input`, from `primed` when it priced this input.
@@ -124,20 +128,11 @@ fn file_len(path: &std::path::Path) -> std::io::Result<u64> {
     std::fs::metadata(path).map(|metadata| metadata.len())
 }
 
-/// Whether the files at `paths` add up to at least `limit` bytes, sizing
-/// each only until they do; a missing one adds nothing.
-pub fn lengths_reach<'a>(paths: impl IntoIterator<Item = &'a str>, limit: u64) -> bool {
-    let mut total = 0u64;
-    paths.into_iter().any(|path| {
-        total = total.saturating_add(file_len(std::path::Path::new(path)).unwrap_or(0));
-        total >= limit
-    })
-}
-
 fn price(input: &Input) -> u64 {
     match &input.kind {
-        InputKind::File(path) => file_len(std::path::Path::new(path.as_ref()))
-            .unwrap_or_else(|_| ESTIMATE_POLICY.nominal_library_bytes()),
+        InputKind::File(path) => {
+            file_len(std::path::Path::new(path.as_ref())).unwrap_or_else(|_| ESTIMATE_POLICY.nominal_library_bytes())
+        }
         InputKind::NativeFile(path) => file_len(path).unwrap_or_else(|_| ESTIMATE_POLICY.nominal_library_bytes()),
         InputKind::ScriptFile(file) => file_len(&file.path).unwrap_or_else(|_| ESTIMATE_POLICY.nominal_library_bytes()),
         InputKind::Lib(_) | InputKind::Framework(_) => ESTIMATE_POLICY.nominal_library_bytes(),
@@ -310,12 +305,13 @@ mod tests {
         };
         let few: Vec<_> = (0..3).map(|i| input(&i.to_string())).collect();
         let nominal = ESTIMATE_POLICY.nominal_library_bytes();
-        assert_eq!(placement_sizes(&few, None, None, false), (None, None, 3));
-        assert_eq!(placement_sizes(&few, Some(7), None, true), (Some(7), None, 3));
-        assert_eq!(placement_sizes(&few, None, None, true), (Some(3 * nominal), None, 3));
+        assert_eq!(placement_sizes(&few, None, None, false, None), (None, None, 3));
+        assert_eq!(placement_sizes(&few, Some(7), None, true, None), (Some(7), None, 3));
+        assert_eq!(placement_sizes(&few, None, None, true, Some(9)), (Some(9), None, 3));
+        assert_eq!(placement_sizes(&few, None, None, true, None), (Some(3 * nominal), None, 3));
         // Pricing stops at the first input past the short-link bound.
         let many: Vec<_> = (0..10_000).map(|i| input(&i.to_string())).collect();
-        let (priced, _, _) = placement_sizes(&many, None, None, true);
+        let (priced, _, _) = placement_sizes(&many, None, None, true, None);
         let priced = priced.unwrap();
         assert!((bald_jobserver::SHORT_LINK_BYTES..bald_jobserver::SHORT_LINK_BYTES + nominal).contains(&priced));
     }

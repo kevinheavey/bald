@@ -252,9 +252,13 @@ fn run(
     // 140, of 5 GB, took 0.1 s. An incremental link also records its
     // patch state and caches after the output is done (~0.5 s there): the
     // build need not wait for them.
+    // Priced once, also for placement, whose short-link bound is this one.
+    const _: () = assert!(bald_jobserver::SHORT_LINK_BYTES == 256 << 20);
+    let priced = (cfg!(windows) && parsed.common.inputs.len() < 256 && !parsed.elf.linking.incremental)
+        .then(|| bald_elf_estimate::short_link_bytes(&parsed.common.inputs));
     let worth = parsed.common.inputs.len() >= 256
         || parsed.elf.linking.incremental
-        || cfg!(windows) && bald_elf_estimate::lengths_reach(direct_input_paths(&parsed.common.inputs), 256 << 20);
+        || priced.is_some_and(|bytes| bytes >= 256 << 20);
     let done_fd = if parsed.common.fork && !bald_env::isolated::active() {
         subprocess::early_exit(&parsed.common.output, worth)
     } else {
@@ -431,7 +435,8 @@ fn run(
             pool::prefer_cache_domain(input_estimate.and_then(|estimate| estimate.bytes));
         }
         let pe = cfg!(windows) && input_format == InputFormat::Coff && one_shot && automatic_width;
-        let sizes = bald_elf_estimate::placement_sizes(&parsed.common.inputs, full_input_bytes, input_estimate, pe);
+        let sizes =
+            bald_elf_estimate::placement_sizes(&parsed.common.inputs, full_input_bytes, input_estimate, pe, priced);
         bald_jobserver::JobSlots::place(one_shot && automatic_width, sizes);
         if allow_automatic_route && one_shot && parsed.elf.output_kind.is_shared() && parsed.elf.layout.gc_sections {
             parsed.common.threads = pool::fresh_hybrid_gc_shared_workers(
