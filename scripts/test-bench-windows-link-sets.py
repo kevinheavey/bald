@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from script_support import load_script
 
@@ -12,6 +13,8 @@ bench = load_script('bench-windows-link-sets.py', 'bench_link_sets')
 capture = load_script('capture-windows-link.py', 'capture_link_sets')
 
 
+# Captures resolve libraries through LIB too, which a Windows build shell sets.
+@patch.dict('os.environ', {'LIB': ''})
 class LinkSetTests(unittest.TestCase):
     def test_set_links_share_inputs_and_leave_libraries_to_preparation(self):
         with tempfile.TemporaryDirectory() as directory:
