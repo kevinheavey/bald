@@ -347,14 +347,32 @@ lazy table, member parse), `version-classify` (a dylib's export list),
 `front-load` (nearly all load, as in Zed) isolate the front end: tiny
 function bodies and `--strip-all` leave little to lay out or write, so
 Bald's write lead cannot hide a front-end loss. Each links in 15-45 ms,
-so a change worth 1 ms on rustc-driver shows clearly. `gen` compiles them
-with Clang into `/root/scratch/synth` (about 2 GiB; `--scale N` multiplies
-the object counts); `run` compares Bald with Wild, or with another Bald
-build (`--b-bald`), in paired fresh-output runs, and `--phases` adds each
-linker's phase medians, grouped into front end, layout and write.
+so a change worth 1 ms on rustc-driver shows clearly. The `stage-*` shapes
+each make one stage dominate: `stage-startup` (hundreds of near-empty
+inputs), `stage-scan` (archives of which no member loads), `stage-select`
+and `stage-select-wide` (every member loads; the same names in a quarter as
+many members, to tell per-member from per-name costs), `stage-sections`
+(few symbols, many sections) and `stage-resolve` (objects only, many
+distinct names). They are small at scale 1; run them across `--scales
+1,4,16` to see a cost grow from cache-resident to real-link sizes, and judge
+a change by the whole curve: one that wins small and loses large shows as a
+crossover here rather than as a regression on a large real link.
+
+`gen` compiles the shapes with Clang into `/root/scratch/synth/SHAPE` (scale
+1) or `SHAPE-xN` (keep them out of Git). `run` compares Bald with Wild, or
+with another Bald build (`--b-bald`), in paired fresh-output runs timed to
+the original process's exit. Against Wild it also runs Wild pinned to the
+CPUs of the host's largest last-level-cache domain (`--wild-cpus`, `auto` by
+default, `none` to skip): Bald restricts itself to that domain on hosts with
+several, so the pinned run compares the linkers on equal hardware.
+`--phases` adds each linker's phase medians, grouped into front end, layout
+and write, from separate runs: Wild's `--time` reads the clock often, which
+is slow on hosts using the HPET clock source, so take totals from the plain
+runs.
 
 ```sh
-scripts/bench-synth.py gen
+scripts/bench-synth.py gen --shapes stage-select,stage-resolve --scales 1,4,16
+scripts/bench-synth.py run --shapes stage-select,stage-resolve --scales 1,4,16
 scripts/bench-synth.py run --phases
 scripts/bench-synth.py run --shapes archive-scan --bald base/bald --b-bald target/release/bald
 ```
