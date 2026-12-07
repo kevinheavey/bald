@@ -14,9 +14,12 @@ Rungs (each includes everything above it):
   sections  eight functions per member, each in its own section
   unused    as many members again that nothing references
   flags     rustc's flags: --gc-sections, --build-id, -z relro/now, --strip-all
+  dead      only each member's first function is reachable: GC drops the rest
+  unwind    unwind info (.eh_frame, one FDE per function), as compilers emit
+  deadcalls the unreachable functions call each other: dead code with relocations
 
   bench-ladder.py gen [--rungs a,b] [--sizes 1000,4000] [--root DIR]
-  bench-ladder.py run [--rungs a,b] [--sizes 1000,4000] [--pairs N] [--bald BIN]
+  bench-ladder.py run [--rungs a,b] [--sizes 1000,4000] [--functions F] [--pairs N] [--bald BIN]
                       [--wild BIN] [--wild-cpus LIST] [--root DIR] [--phases]
 
 Inputs are assembled from generated assembly into ROOT/RUNG-N (default
@@ -37,7 +40,7 @@ _spec = importlib.util.spec_from_file_location("bench_synth", HERE / "bench-synt
 synth = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(synth)
 
-RUNGS = ["empty", "objects", "archives", "calls", "names", "sections", "unused", "flags"]
+RUNGS = ["empty", "objects", "archives", "calls", "names", "sections", "unused", "flags", "dead", "unwind", "deadcalls"]
 DEFAULT_ROOT = Path("/root/scratch/ladder")
 MEMBERS_PER_ARCHIVE = 20
 FUNCTIONS_PER_SECTIONED_MEMBER = 8
@@ -60,16 +63,23 @@ def member_asm(rung: str, names: list[list[str]], member: int, rng: random.Rando
     for function, name in enumerate(names[member]):
         section = f".text.{name}" if has(rung, "sections") else ".text"
         lines += [f".section {section},\"ax\",@progbits", f".globl {name}", f".type {name},@function", f"{name}:"]
+        if has(rung, "unwind"):
+            lines.append("  .cfi_startproc")
         targets = []
         if has(rung, "calls") and function == 0:
             live = len(names) // 2 if has(rung, "unused") else len(names)
             targets += [names[rng.randrange(live)][0] for _ in range(2)]
-        if has(rung, "sections") and function == 0:
+        if has(rung, "sections") and function == 0 and not has(rung, "dead"):
             targets += names[member][1:]
+        if has(rung, "deadcalls") and function != 0:
+            targets += [names[member][1 + (function + k) % (len(names[member]) - 1)] for k in range(2)]
         if targets:
             # Never taken: the entry clears %edi, and nothing here sets it.
             lines += ["  test %edi, %edi", "  jne 1f", "  ret", "1:"] + [f"  call {target}" for target in targets]
-        lines += ["  ret", f".size {name}, .-{name}"]
+        lines.append("  ret")
+        if has(rung, "unwind"):
+            lines.append("  .cfi_endproc")
+        lines.append(f".size {name}, .-{name}")
     lines.append('.section .note.GNU-stack,"",@progbits')
     return "\n".join(lines) + "\n"
 
@@ -85,15 +95,16 @@ def assemble(source: Path) -> None:
     subprocess.run(["as", "--64", "-o", str(source.with_suffix(".o")), str(source)], check=True)
 
 
-def generate(rung: str, size: int, root: Path) -> Path:
-    directory = root / f"{rung}-{size}"
+def generate(rung: str, size: int, root: Path, functions: int = FUNCTIONS_PER_SECTIONED_MEMBER) -> Path:
+    suffix = "" if functions == FUNCTIONS_PER_SECTIONED_MEMBER else f"-f{functions}"
+    directory = root / f"{rung}-{size}{suffix}"
     if (directory / "link.json").exists():
         return directory
     src = directory / "src"
     src.mkdir(parents=True, exist_ok=True)
     rng = random.Random(f"{rung}-{size}")
     members = 0 if rung == "empty" else size * (2 if has(rung, "unused") else 1)
-    per = FUNCTIONS_PER_SECTIONED_MEMBER if has(rung, "sections") else 1
+    per = functions if has(rung, "sections") else 1
     names = [[name_of(rung, rng, member, function) for function in range(per)] for member in range(members)]
     sources = [src / "entry.s"]
     sources[0].write_text(entry_asm(names, size if members else 0))
@@ -136,6 +147,8 @@ def main() -> None:
     parser.add_argument("--wild", default=str(synth.WILD))
     parser.add_argument("--wild-cpus", default="auto")
     parser.add_argument("--phases", action="store_true")
+    parser.add_argument("--functions", type=int, default=FUNCTIONS_PER_SECTIONED_MEMBER,
+                        help="functions (sections) per member from the sections rung on")
     options = parser.parse_args()
     rungs = [rung for rung in options.rungs.split(",") if rung]
     for rung in rungs:
@@ -144,14 +157,15 @@ def main() -> None:
     sizes = [int(size) for size in options.sizes.split(",") if size]
     for size in sizes:
         for rung in rungs:
-            generate(rung, size, options.root)
+            generate(rung, size, options.root, options.functions)
     if options.command == "gen":
         return
     cpus = synth.largest_cache_cpus() if options.wild_cpus == "auto" else options.wild_cpus
     sides = [("bald", options.bald, "bald"), ("wild", options.wild, f"wild@{cpus}")]
     for size in sizes:
         for rung in rungs:
-            synth.compare(f"{rung}-{size}", options.root, options.pairs, sides, options.phases)
+            directory = generate(rung, size, options.root, options.functions)
+            synth.compare(directory.name, options.root, options.pairs, sides, options.phases)
 
 
 if __name__ == "__main__":

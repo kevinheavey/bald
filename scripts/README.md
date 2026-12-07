@@ -388,8 +388,10 @@ scripts/bench-synth.py run --shapes archive-scan --bald base/bald --b-bald targe
 cache domain) on the simplest links that differ by one thing each: one
 object; N objects of one empty function; the same in archives; cross-member
 calls; long Rust-like names; eight functions per member, one section each;
-as many unreferenced members again; and rustc's flags (`--gc-sections`,
-`--build-id`, `-z relro -z now`, `--strip-all`). Inputs are assembled from
+as many unreferenced members again; rustc's flags (`--gc-sections`,
+`--build-id`, `-z relro -z now`, `--strip-all`); then members whose other
+functions are garbage, with unwind info, and calling each other.
+`--functions` sets the functions per member from the sections rung on. Inputs are assembled from
 generated assembly, and large links pass a response file. Where Bald's ratio
 to Wild drops between two rungs, the rung's addition is the cost to find;
 run several sizes, since some costs appear only once a link outgrows the
@@ -398,6 +400,7 @@ cache.
 ```sh
 scripts/bench-ladder.py run --sizes 1000,4000,16000
 scripts/bench-ladder.py run --rungs unused,flags --sizes 16000,64000 --pairs 15
+scripts/bench-ladder.py run --rungs flags,dead,unwind,deadcalls --sizes 4000 --functions 64
 ```
 
 ### Whole-build links
