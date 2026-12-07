@@ -6,7 +6,7 @@
 //!
 //! LINK.json holds `{"args": [...]}` as `scripts/bench-synth.py` writes it;
 //! relative paths resolve against the file's directory.
-#![allow(clippy::print_stderr, clippy::print_stdout, reason = "prototype report")]
+#![allow(clippy::print_stderr, clippy::print_stdout, clippy::needless_range_loop, reason = "prototype")]
 
 use bald_elf64_view::{Elf64View, SymbolTable};
 use rayon::prelude::*;
