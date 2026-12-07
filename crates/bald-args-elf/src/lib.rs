@@ -160,11 +160,11 @@ pub enum HashStyle {
     #[default]
     Both,
 }
-/// `-static` is deliberately not part of this enum: it controls dependency
-/// selection, while every one of these output kinds can be linked without
-/// dynamic dependencies.
+/// `-static` controls dependency selection. Every output kind can be
+/// linked without dynamic dependencies.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(kani, derive(kani::Arbitrary))]
 pub enum OutputKind {
     Executable,
     Pie,
