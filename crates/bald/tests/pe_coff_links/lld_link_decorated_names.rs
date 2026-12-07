@@ -133,3 +133,48 @@ fn lto_force_multiple_keeps_the_first_strong_definition() {
         }
     }
 }
+
+/// lld-link's findMangle(): an x64 `/entry` with no plain definition takes a
+/// C++ function of its name, from the command line or a library's index.
+/// Among several, lld-link takes its symbol table's hash order; Bald the
+/// command line's first, then the library's.
+#[test]
+fn entry_takes_a_cpp_function_of_its_name() {
+    if !available(&[]) {
+        return;
+    }
+    let f = Fixture::new();
+    let function = |name: &str, value: u8| format!(".globl \"{name}\"
+\"{name}\":
+movl ${value}, %eax
+ret
+");
+    let first = f.cc("first", &format!(".text
+{}{}", function("?start@@YAHXZ", 1), function("?both@@YAHXZ", 4)), Arch::X64);
+    let member = f.cc(
+        "member",
+        &format!(".text
+{}{}", function("?only@@YAHXZ", 3), function("?both@@YAXXZ", 5)),
+        Arch::X64,
+    );
+    let library = f.path("member.lib");
+    f.tool("llvm-ar", &[std::path::Path::new("rcs"), &library, &member]);
+    let entered = |linker, entry: &str| {
+        let out = f.path(&format!("{entry}-{linker:?}.exe"));
+        let output = f
+            .command(linker)
+            .args([format!("/entry:{entry}"), "/subsystem:console".into(), "/nodefaultlib".into()])
+            .arg(format!("/out:{}", out.display()))
+            .args([&first, &library])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{linker:?} {entry}: {}", String::from_utf8_lossy(&output.stderr));
+        let image = crate::lld_link_fixture::Image::read(&out);
+        image.bytes(image.entry, 5)[1]
+    };
+    for linker in LINKERS {
+        assert_eq!(entered(linker, "start"), 1, "{linker:?}");
+        assert_eq!(entered(linker, "only"), 3, "{linker:?}");
+    }
+    assert_eq!(entered(crate::lld_link_fixture::Linker::Bald, "both"), 4);
+}
