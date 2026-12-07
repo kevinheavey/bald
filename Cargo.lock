@@ -17035,6 +17035,8 @@ dependencies = [
  "bald-performance-policy",
  "bald-rayon",
  "bald-resolve-extract-types",
+ "bald-resolve-name-keys",
+ "bald-resolve-names",
  "bald-resolve-scan-order",
  "hashbrown 0.15.5",
 ]
@@ -17330,6 +17332,7 @@ version = "1.0.0"
 dependencies = [
  "bald-input-storage",
  "bald-resolve-lazy-table",
+ "bald-resolve-names",
 ]
 
 [[package]]

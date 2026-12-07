@@ -95,7 +95,7 @@ pub fn resolve_phase1<'link>(
     // occurrence of a name the table holds carries the name's key: rows
     // without one probe the table here, per file and in parallel.
     let table = bald_resolve_name_keys::table(storage);
-    let key_bound = table.map_or(0, bald_resolve_lazy_table::LazyTable::name_key_bound);
+    let key_bound = table.map_or(0, |table| table.name_key_bound());
     let file_keys = bald_resolve_name_keys::rows(
         storage,
         files.iter().map(|obj| (obj.gsym_meta.as_ptr() as usize, obj.gsym_meta.len())),
@@ -119,7 +119,7 @@ pub fn resolve_phase1<'link>(
     let ranges = table
         .filter(|table| !table.filters_definitions())
         .filter(|_| keyed_numbering && (occurrences - rowed.min(occurrences)) * 8 <= occurrences)
-        .and_then(bald_resolve_lazy_table::LazyTable::key_ranges)
+        .and_then(|table| table.key_ranges())
         .filter(|ranges| ranges.len() > NSHARDS && (ranges.len() - 1).is_power_of_two());
     let partition_end = ranges.map_or(0, |ranges| ranges[ranges.len() - 1]);
     let keyed = ranges.map(|ranges| KeyedNames {
@@ -139,7 +139,7 @@ pub fn resolve_phase1<'link>(
         }
         let key = match keys.map(|keys| keys[row] >> 2).filter(|&key| key != 0) {
             Some(key) => key,
-            None => table.and_then(|table| table.entry(hash, confirm, len)).map_or(0, |entry| entry.key()),
+            None => table.and_then(|table| table.key(hash, confirm, len)).unwrap_or(0),
         };
         assert!(key < KEYED as usize, "archive-name table key exceeds the slot encoding");
         match seen.get(key.wrapping_sub(1)) {

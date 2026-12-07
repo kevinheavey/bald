@@ -4,6 +4,7 @@
 //! member global's key instead of hashing its name again.
 use bald_input_storage::LinkStorage;
 use bald_resolve_lazy_table::{EntryRef, LazyTable};
+use bald_resolve_names::KeyTable;
 
 // `Option<EntryRef>` is one nonzero word: published rows are plain words.
 const _: [(); std::mem::size_of::<usize>()] = [(); std::mem::size_of::<Option<EntryRef<'_>>>()];
@@ -12,11 +13,21 @@ const _: [(); std::mem::size_of::<usize>()] = [(); std::mem::size_of::<Option<En
 /// of anything published before.
 pub fn publish_table(storage: &LinkStorage, table: LazyTable) -> &LazyTable {
     let table = storage.retain(table);
+    publish_key_table(storage, table);
+    table
+}
+
+/// Publish `table`, which `storage` retains, as the link's name-key table
+/// in place of anything published before.
+pub fn publish_key_table<'link>(storage: &'link LinkStorage, table: &'link dyn KeyTable) {
+    // SAFETY: only the lifetime changes; `table` borrows from `storage`,
+    // and `table()` hands it out for no longer than `storage` lives.
+    let table: &'static dyn KeyTable = unsafe { std::mem::transmute::<&'link dyn KeyTable, _>(table) };
+    let holder: &&'static dyn KeyTable = storage.retain(table);
     let mut keys = storage.name_key_state();
     keys.members.clear();
     keys.key_bound = 0;
-    keys.table = std::ptr::from_ref(table) as usize;
-    table
+    keys.table = std::ptr::from_ref(holder) as usize;
 }
 
 /// An extraction's table: the link's once published, else its own.
@@ -41,11 +52,11 @@ pub fn keep(storage: &LinkStorage, table: LazyTable, publish: bool) -> Kept<'_> 
 }
 
 /// The published table, if any.
-pub fn table(storage: &LinkStorage) -> Option<&LazyTable> {
+pub fn table(storage: &LinkStorage) -> Option<&dyn KeyTable> {
     let address = storage.name_key_state().table;
-    // SAFETY: `publish_table` stored the address of a table `storage`
-    // retains for as long as it lives.
-    (address != 0).then(|| unsafe { &*(address as *const LazyTable) })
+    // SAFETY: `publish_key_table` stored the address of a table reference
+    // `storage` retains, to a table it retains, for as long as it lives.
+    (address != 0).then(|| unsafe { *(address as *const &dyn KeyTable) })
 }
 
 /// Keep one table's resolved member rows for the link and publish each
@@ -62,6 +73,20 @@ pub fn publish_rows<'link, 'table>(
     // SAFETY: the allocation came from a Vec of one-word values with
     // usize's size and alignment; each is a nonzero handle or zero (None).
     let words = unsafe { Vec::from_raw_parts(rows.as_ptr().cast_mut().cast::<usize>(), rows.len(), rows.capacity()) };
+    let words = publish_key_words(storage, key_bound, words, members);
+    // SAFETY: the words are the rows' handles, unchanged.
+    unsafe { &*(std::ptr::from_ref(words) as *const [Option<EntryRef<'table>>]) }
+}
+
+/// Keep key words (each row's key shifted left by two, zero for none) for
+/// the link and publish each member's under its global metadata's address,
+/// as [`publish_rows`] does; returns the retained words.
+pub fn publish_key_words<'link>(
+    storage: &'link LinkStorage,
+    key_bound: usize,
+    words: Vec<usize>,
+    members: &[(usize, usize, usize)],
+) -> &'link [usize] {
     let words = storage.retain(words).as_slice();
     let mut keys = storage.name_key_state();
     keys.members.clear();
@@ -70,8 +95,7 @@ pub fn publish_rows<'link, 'table>(
     for &(metadata, start, count) in members.iter().filter(|member| member.2 != 0) {
         keys.members.insert(metadata, (words[start..start + count].as_ptr() as usize, count));
     }
-    // SAFETY: the words are the rows' handles, unchanged.
-    unsafe { &*(std::ptr::from_ref(words) as *const [Option<EntryRef<'table>>]) }
+    words
 }
 
 /// Each `(metadata address, row count)`'s published key words (each row's

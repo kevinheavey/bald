@@ -24,30 +24,40 @@ use bald_input_types::{GsymMeta, LazyKind, LazyRows, ObjectFile};
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView, Roots, Selection};
 use rayon::prelude::*;
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering::Relaxed};
 
 /// Name-map shards, by the name's route hash.
 const BUCKETS: usize = 64;
 /// Inputs per summary-reading task.
 const GROUP: usize = 64;
 const NONE: u32 = u32::MAX;
+/// In `Entry::len`: an object refers to the name with hidden or protected
+/// visibility.
+const LOCAL: u32 = 1 << 31;
 
 /// One archive-defined name.
 struct Entry {
     confirm: u64,
-    len: u32,
+    /// The name's length, and [`LOCAL`].
+    len: AtomicU32,
     /// The first member defining it, by input position: lld's provider.
     first: u32,
     /// The earliest object (regular) and shared-library definitions.
     object: AtomicU32,
     shared: AtomicU32,
-    /// Whether an object refers to it with hidden or protected visibility.
-    local_ref: AtomicBool,
     /// Index of its definers in the bucket's list when several members
     /// define it, else `NONE`.
     definers: u32,
-    /// Its bucket, to find those definers from the entry alone.
-    bucket: u8,
+    /// Its key: one plus its index, in its bucket's range (`Map::ranges`).
+    key: u32,
+}
+const _: [(); 32] = [(); std::mem::size_of::<Entry>()];
+
+impl Entry {
+    #[inline]
+    fn is(&self, confirm: u64, len: usize) -> bool {
+        self.confirm == confirm && (self.len.load(Relaxed) & !LOCAL) as usize == len
+    }
 }
 
 struct Bucket {
@@ -64,22 +74,76 @@ struct Name<'m> {
 
 struct Map {
     buckets: Vec<Bucket>,
+    /// Bucket `b`'s entries have the indexes `ranges[b]..ranges[b + 1]`,
+    /// room for each of its definitions, a multiple of `KEY_WORD` long.
+    ranges: Vec<usize>,
 }
 
 impl Map {
     #[inline]
     fn find(&self, hash: u64, confirm: u64, len: usize) -> Option<Name<'_>> {
         let bucket = &self.buckets[hash as usize & (self.buckets.len() - 1)];
-        let entry = bucket.table.find(confirm, |e| e.confirm == confirm && e.len as usize == len)?;
+        let entry = bucket.table.find(confirm, |e| e.is(confirm, len))?;
         Some(self.name(entry))
     }
 
     #[inline]
     fn name<'m>(&'m self, entry: &'m Entry) -> Name<'m> {
-        let bucket = &self.buckets[entry.bucket as usize];
-        let definers = if entry.definers == NONE { &[][..] } else { &bucket.definers[entry.definers as usize] };
-        Name { entry, definers }
+        if entry.definers == NONE {
+            return Name { entry, definers: &[] };
+        }
+        let bucket = self.ranges.partition_point(|&start| start < entry.key as usize) - 1;
+        Name { entry, definers: &self.buckets[bucket].definers[entry.definers as usize] }
     }
+
+    /// Whether the buckets partition the keys the way resolution's shards
+    /// partition names (`bald_resolve_names::KeyTable::key_ranges`).
+    fn keyed(&self) -> bool {
+        self.buckets.len() >= bald_input_types::NAME_SHARDS
+    }
+}
+
+impl bald_resolve_names::KeyProbe for Map {
+    #[inline]
+    fn key(&self, hash: u64, confirm: u64, len: usize) -> Option<usize> {
+        self.find(hash, confirm, len).map(|name| name.entry.key as usize)
+    }
+}
+
+impl bald_resolve_names::KeyTable for Map {
+    fn name_key_bound(&self) -> usize {
+        self.ranges.last().map_or(0, |end| end + 1)
+    }
+    fn key_ranges(&self) -> Option<&[usize]> {
+        self.keyed().then_some(&self.ranges[..])
+    }
+    fn filters_definitions(&self) -> bool {
+        false
+    }
+}
+
+/// `words` as atomics, in place: a zeroed allocation needs no pass to
+/// initialize, and the build's tasks write disjoint rows of it.
+fn atomic_words(words: Vec<usize>) -> Vec<AtomicUsize> {
+    let mut words = std::mem::ManuallyDrop::new(words);
+    // SAFETY: AtomicUsize has usize's size, alignment and bit validity.
+    unsafe { Vec::from_raw_parts(words.as_mut_ptr().cast::<AtomicUsize>(), words.len(), words.capacity()) }
+}
+
+/// The inverse of [`atomic_words`], once no task writes.
+fn plain_words(words: Vec<AtomicUsize>) -> Vec<usize> {
+    let mut words = std::mem::ManuallyDrop::new(words);
+    // SAFETY: as in `atomic_words`; the Vec is owned, so nothing else reads it.
+    unsafe { Vec::from_raw_parts(words.as_mut_ptr().cast::<usize>(), words.len(), words.capacity()) }
+}
+
+/// The keys one-pass selection resolved the loaded members' rows to, for
+/// resolution to number names by (`bald_resolve_name_keys`).
+struct Keys<'link> {
+    map: &'link Map,
+    words: Vec<usize>,
+    /// (metadata address, first word, row count) per loaded member.
+    members: Vec<(usize, usize, usize)>,
 }
 
 /// A member's strong reference, resolved once: its entry's address with
@@ -217,10 +281,20 @@ pub fn select<'link, T: ExtractionInput<'link>>(
     if !simple || !files.iter().any(lazy) || !eligible(files, roots) {
         return None;
     }
-    let selection = decide(storage, files, roots, parse)?;
+    let (selection, keys) = decide(storage, files, roots, parse)?;
     if bald_env::verify_onepass() {
         *PLANNED.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(selection.live);
         return None;
+    }
+    if let Some(Keys { map, words, members }) = keys {
+        // The table first: publishing it clears the rows.
+        bald_resolve_name_keys::publish_key_table(storage, map);
+        bald_resolve_name_keys::publish_key_words(
+            storage,
+            bald_resolve_names::KeyTable::name_key_bound(map),
+            words,
+            &members,
+        );
     }
     Some(selection)
 }
@@ -231,7 +305,7 @@ fn decide<'link, T: ExtractionInput<'link>>(
     files: &[T],
     roots: &Roots<'_>,
     (pre, on_parsed): Parse<'_, 'link>,
-) -> Option<Selection> {
+) -> Option<(Selection, Option<Keys<'link>>)> {
     let keys = storage.name_hash().keys();
     let end = files.len();
     let member = |index: usize| match files[index].extraction_view() {
@@ -274,18 +348,18 @@ fn decide<'link, T: ExtractionInput<'link>>(
 
     // One pass over the members' summaries: each definition into its
     // bucket's list, grouped by input so the map is built in input order.
-    let groups: Vec<Vec<Vec<(u64, u32, u32)>>> = (0..end.div_ceil(GROUP))
+    let groups: Vec<Vec<Vec<(u64, u32, u32, u32)>>> = (0..end.div_ceil(GROUP))
         .into_par_iter()
         .map(|group| {
-            let mut lists: Vec<Vec<(u64, u32, u32)>> = (0..buckets).map(|_| Vec::new()).collect();
+            let mut lists: Vec<Vec<(u64, u32, u32, u32)>> = (0..buckets).map(|_| Vec::new()).collect();
             for index in group * GROUP..((group + 1) * GROUP).min(end) {
                 let Some((syms, meta)) = member(index) else { continue };
                 for (row, m) in meta.iter().enumerate() {
                     if definition(syms, meta, row) && m.len != 0 {
-                        if !dso_refs.is_empty() && referenced_by_dso(m) {
+                        if !dso_refs.is_empty() && referenced_by_dso(m) || m.len & LOCAL != 0 {
                             blocked.store(true, Relaxed);
                         }
-                        lists[m.h as usize & (buckets - 1)].push((m.c, m.len, index as u32));
+                        lists[m.h as usize & (buckets - 1)].push((m.c, m.len, index as u32, row as u32));
                     }
                 }
             }
@@ -295,28 +369,63 @@ fn decide<'link, T: ExtractionInput<'link>>(
     if blocked.load(Relaxed) {
         return None;
     }
-    let map = Map {
-        buckets: (0..buckets)
+    // Each bucket's keys: room for each of its definitions, in words of
+    // KEY_WORD, so the buckets partition the keys as resolution's shards do
+    // the names when there are at least as many buckets as shards.
+    let mut ranges = Vec::with_capacity(buckets + 1);
+    ranges.push(0usize);
+    for bucket in 0..buckets {
+        let count: usize = groups.iter().map(|group| group[bucket].len()).sum();
+        ranges.push(ranges[bucket] + count.next_multiple_of(bald_resolve_names::KEY_WORD));
+    }
+    // One key word (key shifted left by two) per lazy member row, which the
+    // build and the members' reference resolution fill: resolution then
+    // takes each row's key instead of hashing its name again.
+    let keyed = buckets >= bald_input_types::NAME_SHARDS;
+    let mut starts = Vec::with_capacity(if keyed { end + 1 } else { 0 });
+    if keyed {
+        starts.push(0usize);
+        for index in 0..end {
+            starts.push(starts[index] + member(index).map_or(0, |(_, meta)| meta.len()));
+        }
+    }
+    let words = atomic_words(vec![0usize; starts.last().copied().unwrap_or(0)]);
+    let word = |index: usize, row: usize, key: u32| {
+        if keyed {
+            words[starts[index] + row].store((key as usize) << 2, Relaxed);
+        }
+    };
+    // Each bucket's keys in the order its build met its definitions: a
+    // second pass writes them group by group, each group's rows together,
+    // instead of every bucket scattering writes over all the rows.
+    let (built, ordered): (Vec<Bucket>, Vec<Vec<u32>>) = (0..buckets)
             .into_par_iter()
             .map(|bucket| {
                 let count: usize = groups.iter().map(|group| group[bucket].len()).sum();
                 let mut table: hashbrown::HashTable<Entry> = hashbrown::HashTable::with_capacity(count);
                 let mut definers: Vec<Vec<u32>> = Vec::new();
+                let mut next = ranges[bucket] as u32;
+                let mut ordered = Vec::with_capacity(if keyed { count } else { 0 });
                 for group in &groups {
-                    for &(confirm, len, file) in &group[bucket] {
+                    for &(confirm, len, file, _) in &group[bucket] {
                         let entry = table
-                            .entry(confirm, |e| e.confirm == confirm && e.len == len, |e| e.confirm)
-                            .or_insert(Entry {
-                                confirm,
-                                len,
-                                first: file,
-                                object: AtomicU32::new(NONE),
-                                shared: AtomicU32::new(NONE),
-                                local_ref: AtomicBool::new(false),
-                                definers: NONE,
-                                bucket: bucket as u8,
+                            .entry(confirm, |e| e.is(confirm, len as usize), |e| e.confirm)
+                            .or_insert_with(|| {
+                                next += 1;
+                                Entry {
+                                    confirm,
+                                    len: AtomicU32::new(len),
+                                    first: file,
+                                    object: AtomicU32::new(NONE),
+                                    shared: AtomicU32::new(NONE),
+                                    definers: NONE,
+                                    key: next,
+                                }
                             })
                             .into_mut();
+                        if keyed {
+                            ordered.push(entry.key);
+                        }
                         if entry.first != file {
                             if entry.definers == NONE {
                                 entry.definers = definers.len() as u32;
@@ -329,10 +438,34 @@ fn decide<'link, T: ExtractionInput<'link>>(
                         }
                     }
                 }
-                Bucket { table, definers }
+                (Bucket { table, definers }, ordered)
             })
-            .collect(),
-    };
+            .unzip();
+    if keyed {
+        // Where each group's run of each bucket's keys starts.
+        let mut at = vec![0usize; buckets];
+        let firsts: Vec<Vec<usize>> = groups
+            .iter()
+            .map(|group| {
+                let first = at.clone();
+                for (bucket, list) in group.iter().enumerate() {
+                    at[bucket] += list.len();
+                }
+                first
+            })
+            .collect();
+        groups.par_iter().zip(&firsts).for_each(|(group, first)| {
+            for (bucket, list) in group.iter().enumerate() {
+                let keys = &ordered[bucket][first[bucket]..first[bucket] + list.len()];
+                for (&(_, _, file, row), &key) in list.iter().zip(keys) {
+                    word(file as usize, row as usize, key);
+                }
+            }
+        });
+    }
+    let map = Map { buckets: built, ranges };
+    // Retained for the link: resolution numbers names by its keys.
+    let map: &'link Map = storage.retain(map);
     drop(groups);
 
     // Objects' and shared libraries' definitions of archive names, and the
@@ -358,7 +491,7 @@ fn decide<'link, T: ExtractionInput<'link>>(
                         } else {
                             let local = symbol.st_other & 3 != 0;
                             if local {
-                                name.entry.local_ref.store(true, Relaxed);
+                                name.entry.len.fetch_or(LOCAL, Relaxed);
                                 any_local.store(true, Relaxed);
                             }
                             if symbol.binding() != bald_elf_types::STB_WEAK {
@@ -386,7 +519,7 @@ fn decide<'link, T: ExtractionInput<'link>>(
     // protected reference then leaves the name undefined without making the
     // member lazy again (LLD's Symbol::resolve): the engine's business.
     let shared_and_local = |bucket: &Bucket| {
-        bucket.table.iter().any(|entry| entry.local_ref.load(Relaxed) && entry.shared.load(Relaxed) != NONE)
+        bucket.table.iter().any(|entry| entry.len.load(Relaxed) & LOCAL != 0 && entry.shared.load(Relaxed) != NONE)
     };
     if blocked.load(Relaxed)
         || any_local.load(Relaxed) && any_shared.load(Relaxed) && map.buckets.par_iter().any(shared_and_local)
@@ -423,6 +556,7 @@ fn decide<'link, T: ExtractionInput<'link>>(
                         return None;
                     }
                     let name = map.find(m.h, m.c, m.len as usize)?;
+                    word(index, row, name.entry.key);
                     Some(Ref::new(name.entry, m.flags & GsymMeta::LOCAL_REFERENCE != 0))
                 })
                 .collect()
@@ -543,7 +677,13 @@ fn decide<'link, T: ExtractionInput<'link>>(
             load_at.push((index, read));
         }
     }
-    Some(Selection {
+    let keys = keyed.then(|| {
+        let members = (by_time.iter())
+            .filter_map(|&(_, index)| member(index).map(|(_, meta)| (meta.as_ptr() as usize, starts[index], meta.len())))
+            .collect();
+        Keys { map, words: plain_words(words), members }
+    });
+    let selection = Selection {
         live,
         order: by_time.into_iter().map(|(_, index)| index).collect(),
         load_order: None,
@@ -551,5 +691,6 @@ fn decide<'link, T: ExtractionInput<'link>>(
         script_undefined: None,
         script_provided: None,
         script_definitions: Vec::new(),
-    })
+    };
+    Some((selection, keys))
 }

@@ -50,6 +50,21 @@ pub trait KeyProbe: Sync {
     fn key(&self, hash: u64, confirm: u64, len: usize) -> Option<usize>;
 }
 
+/// A name table resolution can number names by: the archive-name table of
+/// extraction's engine, or one-pass selection's name map.
+pub trait KeyTable: KeyProbe {
+    /// Exclusive bound of the keys, including names past the partition.
+    fn name_key_bound(&self) -> usize;
+    /// For a partitioned table, the index bounds of each hash shard's names:
+    /// shard `t` (the names whose hash has `t` in its low bits) holds the
+    /// indexes `ranges[t]..ranges[t + 1]`, where a key is its index plus
+    /// one. Every bound is a multiple of [`KEY_WORD`].
+    fn key_ranges(&self) -> Option<&[usize]>;
+    /// Whether the table holds names some runs would not: its keys then
+    /// vary by run and must not number globals.
+    fn filters_definitions(&self) -> bool;
+}
+
 /// The globals of a name table's keys: for each word of keys, the global
 /// of its first key that occurs and which of its keys occur. A key's
 /// global is its word's plus the count of keys before it that occur.

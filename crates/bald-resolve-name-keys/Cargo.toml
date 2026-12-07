@@ -11,6 +11,7 @@ rust-version.workspace = true
 [dependencies]
 bald-input-storage.workspace = true
 bald-resolve-lazy-table.workspace = true
+bald-resolve-names.workspace = true
 
 [lints]
 workspace = true

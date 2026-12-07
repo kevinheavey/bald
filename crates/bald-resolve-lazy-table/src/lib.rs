@@ -172,6 +172,17 @@ impl bald_resolve_names::KeyProbe for LazyTable {
         self.entry(hash, confirm, len).map(EntryRef::key)
     }
 }
+impl bald_resolve_names::KeyTable for LazyTable {
+    fn name_key_bound(&self) -> usize {
+        LazyTable::name_key_bound(self)
+    }
+    fn key_ranges(&self) -> Option<&[usize]> {
+        LazyTable::key_ranges(self)
+    }
+    fn filters_definitions(&self) -> bool {
+        LazyTable::filters_definitions(self)
+    }
+}
 impl LazyTable {
     /// Exclusive bound for immutable name keys, including version aliases.
     /// A dense index for this table's definition-state cells (regular and
