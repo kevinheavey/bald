@@ -27,5 +27,8 @@ bald-args-elf.workspace = true
 bald-elf-estimate.workspace = true
 bald-pool.workspace = true
 
+[dev-dependencies]
+bald-args-elf-formats.workspace = true
+
 [lints]
 workspace = true

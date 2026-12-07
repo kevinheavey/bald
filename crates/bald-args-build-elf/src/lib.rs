@@ -8,6 +8,7 @@ use bald_args_state::{
 use bald_args_unresolved::Preference;
 use std::path::PathBuf;
 pub struct ElfBuildStates {
+    pub build_id: Option<bald_args_elf::BuildId>,
     pub lld: bool,
     pub elf_layout: ElfLayoutState,
     pub elf_link: ElfLinkState,
@@ -27,16 +28,13 @@ pub fn build_elf_args(
     late_static: bool,
     late_as_needed: bool,
 ) -> anyhow::Result<ElfArgs> {
-    let ElfBuildStates { lld, elf_layout, elf_link, elf_dynamic, diagnostics, script, optimization } = states;
+    let ElfBuildStates { lld, build_id, elf_layout, elf_link, elf_dynamic, diagnostics, script, optimization } = states;
     let ElfLayoutState {
         xosegment,
         gc_sections,
         static_mode,
         dynamic_linker,
         dynamic_linker_given,
-        build_id,
-        build_id_ignored: _,
-        build_id_error: _,
         package_metadata,
         magic,
         lld_nmagic: _,

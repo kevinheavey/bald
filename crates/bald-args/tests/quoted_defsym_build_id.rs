@@ -1,6 +1,7 @@
 use bald_args::parse_with_diagnostics_and_program;
 use bald_args_diagnostics::Diagnostics;
 use bald_args_elf::BuildId;
+use bald_args_elf_formats::BuildIdHash;
 use bald_args_types::Args;
 use std::{ffi::OsStr, ops::ControlFlow};
 
@@ -108,7 +109,7 @@ fn only_the_selected_build_id_style_can_fail() {
         for first in ["--build-id=bad", "--build-id=0xgg", "--build-id=0X12"] {
             for (last, expected) in [
                 ("--build-id=0x12", Some(BuildId::Hex(vec![0x12]))),
-                ("--build-id", Some(BuildId::Hash(20))),
+                ("--build-id", Some(BuildId::Hash(BuildIdHash::Sha1))),
                 ("--build-id=none", None),
             ] {
                 let options = [first, last, "a.o"];
@@ -118,4 +119,22 @@ fn only_the_selected_build_id_style_can_fail() {
         }
     }
     assert!(parse_as("ld.lld", &["--build-id=0x12", "--build-id=bad", "a.o"]).is_err());
+}
+
+#[test]
+fn disable_replaces_an_invalid_or_ignored_build_id() {
+    for program in ["bald", "bald-elf", "ld.bfd"] {
+        for disable in ["--no-build-id", "--build-id=none"] {
+            let diagnostics = Diagnostics::default();
+            let result = parse_with_diagnostics_and_program(
+                &diagnostics,
+                ["--build-id=bad", disable, "input.o"].into_iter(),
+                Some(OsStr::new(program)),
+            )
+            .unwrap();
+            let ControlFlow::Continue(args) = result else { panic!("expected a link") };
+            assert_eq!(args.elf.layout.build_id, None);
+            assert_eq!(diagnostics.warnings(), 0);
+        }
+    }
 }

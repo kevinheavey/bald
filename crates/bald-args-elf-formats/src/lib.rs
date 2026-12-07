@@ -168,3 +168,13 @@ impl RawFormat {
         })
     }
 }
+
+/// Descriptor sizes for the supported ELF content-hash styles. The 32-byte
+/// style uses SHA-256. The others use Bald's non-cryptographic content hash.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BuildIdHash {
+    Fast = 8,
+    Md5 = 16,
+    Sha1 = 20,
+    Sha256 = 32,
+}

@@ -324,7 +324,7 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut I, mut 
         "-thread_count" => {
             let value = next(arg)?;
             match value.parse::<usize>() {
-                Ok(count) if count > 0 => state.common.threads = Some(count),
+                Ok(count) if count > 0 => state.common.threads = bald_args_spelling::threads::Threads::count(count),
                 _ => bail!("-thread_count: expected a positive count, got {value}"),
             }
         }

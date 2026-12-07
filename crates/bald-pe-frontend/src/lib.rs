@@ -211,6 +211,6 @@ mod tests {
         let mut guid = [0u8; 16];
         guid[2..4].copy_from_slice(&[0x34, 0x12]);
         assert_eq!(gnu_build_id(&short), GnuBuildId::Fixed(guid));
-        assert_eq!(gnu_build_id(&BuildId::Hash(20)), GnuBuildId::Hashed);
+        assert_eq!(gnu_build_id(&BuildId::Hash(bald_args_elf_formats::BuildIdHash::Sha1)), GnuBuildId::Hashed);
     }
 }

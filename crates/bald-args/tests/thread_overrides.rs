@@ -35,3 +35,18 @@ fn a_later_gold_worker_count_replaces_an_earlier_llvm_job_count() {
         }
     }
 }
+
+#[test]
+fn explicit_thinlto_jobs_override_only_the_fallback() {
+    for options in [["--thinlto-jobs=3", "--threads=0x2", "input.o"], ["--threads=0x2", "--thinlto-jobs=3", "input.o"]]
+    {
+        let result = parse_with_diagnostics_and_program(
+            &Diagnostics::default(),
+            options.into_iter(),
+            Some(OsStr::new("ld.lld")),
+        )
+        .unwrap();
+        let ControlFlow::Continue(args) = result else { panic!("expected a link") };
+        assert_eq!(args.common.threads, Some(2));
+    }
+}

@@ -9,10 +9,8 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-anyhow.workspace = true
+bald-args-elf-formats.workspace = true
 bald-args-elf.workspace = true
-bald-args-state.workspace = true
-bald-error.workspace = true
 getrandom = "0.4.3"
 
 [lints]

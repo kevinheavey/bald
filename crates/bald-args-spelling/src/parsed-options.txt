@@ -494,12 +494,9 @@ single O2
 single O3
 single ObjC
 single Qy
-single Tbss
-single Tdata
 single Tldata-segment
 single Told
 single Trodata-segment
-single Ttext
 single Ttext-segment
 single Ur
 single aarchive
