@@ -9,6 +9,8 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-lld-lto-options.workspace = true
+bald-lto-request.workspace = true
 bald-env.workspace = true
 bald-error.workspace = true
 serde = { version = "1", features = ["derive"] }

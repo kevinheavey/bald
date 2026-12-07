@@ -2,7 +2,7 @@ use anyhow::{Context, Result, ensure};
 use bald_llvm_lto_bridge::{Compiler, Select};
 use bald_llvm_lto_core::runtime::Runtime;
 use bald_llvm_lto_types::{Module, NativeSymbols};
-use bald_lto_request::{self as request_data, Module as ModulePayload};
+use bald_lto_request::{self as request_data, Module as ModulePayload, abi::Version};
 use std::{
     borrow::Cow,
     path::{Path, PathBuf},
@@ -148,17 +148,27 @@ impl Options {
         &self,
         library: &Path,
         runtime: &Runtime,
+        probe: impl FnMut(&Path) -> Result<()>,
+    ) -> Result<PathBuf> {
+        self.discover_for(library, runtime, Version::V6, probe)
+    }
+
+    pub fn discover_for(
+        &self,
+        library: &Path,
+        runtime: &Runtime,
+        required: Version,
         mut probe: impl FnMut(&Path) -> Result<()>,
     ) -> Result<PathBuf> {
         let version = runtime.version();
         if let Some(path) = self.helper.clone().or_else(bald_env::lto_adapter) {
             probe(&path)?;
-            Compiler::open(&path, runtime)?;
+            Compiler::open_for(&path, runtime, required)?;
             return Ok(path);
         }
         // Source-built static SDKs can embed the helper in libLTO itself.
         probe(library)?;
-        if Compiler::open(library, runtime).is_ok() {
+        if Compiler::open_for(library, runtime, required).is_ok() {
             return Ok(library.to_owned());
         }
         let major = llvm_major(version).context("cannot determine libLTO version")?;
@@ -202,7 +212,7 @@ impl Options {
                 if !path.is_file() {
                     continue;
                 }
-                match Compiler::open(&path, runtime) {
+                match Compiler::open_for(&path, runtime, required) {
                     Ok(_) => return Ok(path),
                     Err(error) => skip(&path, error),
                 }
@@ -213,7 +223,7 @@ impl Options {
         match bald_lto_built::bundle::find(&manifest, version, runtime.image()) {
             Ok(Some(path)) => {
                 probe(&path)?;
-                match Compiler::open(&path, runtime) {
+                match Compiler::open_for(&path, runtime, required) {
                     Ok(_) => return Ok(path),
                     Err(error) => skip(&path, error),
                 }
@@ -224,7 +234,7 @@ impl Options {
         match bald_lto_built::builtin::helper(version) {
             Ok(Some(path)) => {
                 probe(&path)?;
-                match Compiler::open(&path, runtime) {
+                match Compiler::open_for(&path, runtime, required) {
                     Ok(_) => return Ok(path),
                     Err(error) => skip(&path, error),
                 }

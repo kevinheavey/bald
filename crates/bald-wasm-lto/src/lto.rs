@@ -176,6 +176,11 @@ impl<'a> Lto<'a> {
             let session = Session::open_with_options(&path, &args)?;
             let runtime = session.runtime();
             consult(runtime.image());
+            let required = if opts.lto_threads == bald_lld_lto_options::wasm::Jobs::BackendDefault {
+                bald_lto_request::abi::Version::V7
+            } else {
+                bald_lto_request::abi::Version::V6
+            };
             let helper = if let Some(backend) = backend {
                 backend.validate(runtime)?;
                 if opts.verbose {
@@ -188,7 +193,7 @@ impl<'a> Lto<'a> {
                     verbose: opts.verbose,
                     ..opts.lto_adapter.clone()
                 }
-                .discover(&path, runtime, |probed| {
+                .discover_for(&path, runtime, required, |probed| {
                     consult(probed);
                     Ok(())
                 })?;
@@ -198,8 +203,8 @@ impl<'a> Lto<'a> {
                 }
                 helper
             };
+            let compiler = bald_llvm_lto_bridge::Compiler::open_for(&helper, runtime, required)?;
             let metadata_reader = bald_llvm_wasm_metadata::wasm_metadata::Reader::open(&helper, runtime)?;
-            let compiler = bald_llvm_lto_bridge::Compiler::open(&helper, runtime)?;
             let toolchain = Toolchain { files: consulted.into_inner() };
             Ok(self.opened.insert(Opened { session, metadata_reader, compiler, toolchain }))
         }

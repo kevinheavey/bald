@@ -7,15 +7,13 @@ use anyhow::{Result, ensure};
 use bald_dynamic_library::library::DynamicLibrary;
 use bald_llvm_lto_output as outputs;
 use bald_llvm_lto_types::Module;
+use bald_lto_request::abi::Version;
 use std::{
     collections::{BTreeMap, BTreeSet},
     ffi::{CStr, c_char, c_void},
     io::Write,
     path::{Path, PathBuf},
 };
-
-/// The helper's request ABI (`BALD_LTO_ABI_VERSION` in adapter/abi.h).
-const ABI_VERSION: u32 = 7;
 
 #[repr(C)]
 struct Bytes {
@@ -51,6 +49,7 @@ pub type Select<'a> = dyn FnMut(&[Probe<'_>]) -> Result<Vec<(usize, Vec<u8>)>> +
 type EmitObject = unsafe extern "C" fn(*mut c_void, u32, *const c_char, usize);
 type Emit = unsafe extern "C" fn(*mut c_void, u32, *const c_char, usize);
 pub struct Compiler {
+    request_abi: Version,
     _library: DynamicLibrary,
     path: PathBuf,
     runtime_image: PathBuf,
@@ -64,11 +63,15 @@ pub struct Compiler {
 }
 impl Compiler {
     pub fn open(path: &Path, runtime: &bald_llvm_lto_core::runtime::Runtime) -> Result<Self> {
+        Self::open_for(path, runtime, Version::V6)
+    }
+
+    pub fn open_for(path: &Path, runtime: &bald_llvm_lto_core::runtime::Runtime, required: Version) -> Result<Self> {
         let _operation = bald_llvm_lto_core::runtime::operation()?;
         let version = runtime.version();
         let library = DynamicLibrary::open(path)?;
-        type Version = unsafe extern "C" fn() -> *const c_char;
-        let get = bald_dynamic_library::symbol!(&library, "bald_lto_version", Version);
+        type GetVersion = unsafe extern "C" fn() -> *const c_char;
+        let get = bald_dynamic_library::symbol!(&library, "bald_lto_version", GetVersion);
         // SAFETY: this ABI returns a static C string owned by the live library.
         let actual = unsafe { get() };
         ensure!(!actual.is_null(), "null LLVM helper version");
@@ -79,23 +82,25 @@ impl Compiler {
             ))
             .into());
         }
-        // A helper of another request ABI would misread what is asked of it.
+        // Check the request layout and required features independently of the LLVM version.
         type AbiVersion = unsafe extern "C" fn() -> u32;
         // SAFETY: a lookup in the live library; the symbol is checked below.
         let abi = unsafe { library.symbol(c"bald_lto_abi_version".as_ptr()) };
         // SAFETY: bald_lto_abi_version takes nothing and returns a u32.
         let abi = (!abi.is_null()).then(|| unsafe { std::mem::transmute::<*mut c_void, AbiVersion>(abi)() });
-        if abi != Some(ABI_VERSION) {
+        let Some(request_abi) = abi.and_then(Version::reported) else {
             return Err(bald_llvm_lto_core::runtime::HelperMismatch(format!(
-                "LLVM helper {} speaks request ABI {}, not {ABI_VERSION}; rebuild it",
+                "LLVM helper {} speaks unsupported request ABI {} (supported: 6 and 7); rebuild it",
                 path.display(),
                 abi.map_or("1".to_owned(), |abi| abi.to_string())
             ))
             .into());
-        }
+        };
+        check_version(path, request_abi, required)?;
         runtime.check_helper(&library)?;
         bald_llvm_lto_core::runtime::keep_loaded(path)?;
         Ok(Self {
+            request_abi,
             runtime_image: runtime.image().to_owned(),
             fingerprints: Default::default(),
             create: bald_dynamic_library::symbol!(&library, "bald_lto_inputs_create", abi::Create),
@@ -135,9 +140,19 @@ impl Compiler {
     ) -> Result<Vec<Vec<u8>>> {
         let _operation = bald_llvm_lto_core::runtime::operation()?;
         let request = bald_lto_request::decode::decode(request)?;
+        check_version(&self.path, self.request_abi, Version::for_flags(request.settings[0]))?;
         ensure!(request.modules.len() == modules.len(), "LTO input count does not match module count");
         orchestration::compile(self, &request, modules, select)
     }
+}
+fn check_version(path: &Path, actual: Version, required: Version) -> Result<()> {
+    if !actual.supports(required) {
+        return Err(bald_llvm_lto_core::runtime::HelperMismatch(format!(
+            "LLVM helper {} uses request ABI {}; the backend-default thread strategy requires ABI {}; rebuild the helper",
+            path.display(), actual as u32, required as u32,
+        )).into());
+    }
+    Ok(())
 }
 #[derive(Default)]
 struct Output {

@@ -12,6 +12,7 @@
 use anyhow::{Context, Result};
 use bald_llvm_lto_bridge::Compiler;
 use bald_llvm_lto_core::runtime::Runtime;
+use bald_lto_request::abi::Version;
 use std::path::{Path, PathBuf};
 
 /// The helper for `library` (whose LLVM is `runtime`), built now or by an
@@ -40,7 +41,7 @@ pub(crate) fn helper(library: &Path, runtime: &Runtime) -> Result<std::result::R
     })();
     if let Ok(path) = &path
         && path.is_file()
-        && Compiler::open(path, runtime).is_ok()
+        && Compiler::open_for(path, runtime, Version::V7).is_ok()
     {
         return Ok(Ok(path.clone()));
     }
@@ -55,7 +56,7 @@ pub(crate) fn helper(library: &Path, runtime: &Runtime) -> Result<std::result::R
     let directory = path.parent().unwrap();
     let lock = std::fs::File::create(directory.join("lock"))?;
     lock.lock().with_context(|| format!("locking {}", directory.display()))?;
-    if path.is_file() && Compiler::open(&path, runtime).is_ok() {
+    if path.is_file() && Compiler::open_for(&path, runtime, Version::V7).is_ok() {
         return Ok(Ok(path));
     }
     eprintln!("bald: building the LTO helper for LLVM {release} into {} (once)", directory.display());
@@ -71,6 +72,7 @@ pub(crate) fn helper(library: &Path, runtime: &Runtime) -> Result<std::result::R
     // Loading it below checks it against this very LLVM runtime.
     bald_lto_build_lib::build::helper(&options, |_, _, _| Ok(()))
         .with_context(|| format!("building the LTO helper for LLVM {release}"))?;
-    Compiler::open(&path, runtime).with_context(|| format!("loading the LTO helper built at {}", path.display()))?;
+    Compiler::open_for(&path, runtime, Version::V7)
+        .with_context(|| format!("loading the LTO helper built at {}", path.display()))?;
     Ok(Ok(path))
 }

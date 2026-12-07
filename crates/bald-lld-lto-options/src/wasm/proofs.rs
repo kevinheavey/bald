@@ -84,3 +84,43 @@ fn narrowing_a_partition_operand_and_validating_the_backend() {
     }
     kani::cover!(n != 0 && zero && bad_jobs, "narrowing to zero and an independent invalid job count");
 }
+
+/// Exercise the actual decimal reader on arbitrary short operands, including
+/// punctuation, control characters, leading zeroes, and the keyword "all".
+#[kani::proof]
+#[kani::unwind(5)]
+fn short_explicit_operands_override_a_hex_linker_count() {
+    let bytes: [u8; 3] = kani::any();
+    let len: usize = kani::any();
+    kani::assume(len <= bytes.len());
+    let bytes = &bytes[..len];
+    let Ok(text) = std::str::from_utf8(bytes) else { return };
+    let req = Requests { threads: Some("0x2"), jobs: Some(text), partitions: None };
+    let actual = req.backend(super::Partitions::default());
+    let mut decimal = 0u32;
+    let mut digits = true;
+    for &byte in bytes {
+        if byte.is_ascii_digit() {
+            decimal = decimal * 10 + u32::from(byte - b'0');
+        } else {
+            digits = false;
+        }
+    }
+    let expected = if bytes == b"all" {
+        Some(Jobs::All)
+    } else if digits {
+        Some(NonZeroU32::new(decimal).map_or(Jobs::BackendDefault, Jobs::Count))
+    } else {
+        None
+    };
+    match actual {
+        Ok(backend) => assert_eq!(Some(backend.jobs), expected),
+        Err(errors) => {
+            assert!(expected.is_none());
+            assert!(!errors.zero_partitions());
+            assert_eq!(errors.invalid_jobs(), Some(text));
+        }
+    }
+    kani::cover!(bytes == b"all", "the all-workers keyword overrides a nondecimal fallback");
+    kani::cover!(len == 3 && decimal == 0 && digits, "an explicit zero requests the backend default");
+}
