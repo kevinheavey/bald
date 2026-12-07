@@ -203,11 +203,12 @@ def run(args):
     print("median wall seconds per state (s0 = clean build)")
     for arm in arms:
         print(f"{arm:10} " + " ".join(f"{statistics.median(times[arm][s]):7.2f}" for s in states))
+    print(f"speedup over {base} (its time / the linker's; win: the linker is faster)")
     for arm in list(arms)[1:]:
         for state in states:
-            # (paired_ratio(a, b) is b/a: above 1, the baseline is faster.)
-            ratio = bench_stats.paired_ratio(times[base][state], times[arm][state], f"bench-cargo-test:{arm}:{state}")
-            print(f"{arm}/{base} s{state}: {ratio[0]:.3f} [{ratio[1]:.3f}, {ratio[2]:.3f}] {bench_stats.verdict(ratio)}")
+            # paired_ratio(a, b) is b/a.
+            ratio = bench_stats.paired_ratio(times[arm][state], times[base][state], f"bench-cargo-test:{arm}:{state}")
+            print(f"{arm:10} s{state}: {ratio[0]:.3f} [{ratio[1]:.3f}, {ratio[2]:.3f}] {bench_stats.verdict(ratio)}")
 
 
 def main():
