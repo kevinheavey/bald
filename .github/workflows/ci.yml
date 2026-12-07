@@ -96,7 +96,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [universal-macho, elf-pe-wasm]
+        group: [universal-macho, elf, pe-wasm]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -134,7 +134,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p target/release
-          for group in universal-macho elf-pe-wasm; do
+          for group in universal-macho elf pe-wasm; do
             zstd -dc "$RUNNER_TEMP/release-binaries/$group.tar.zst" | tar -xf - -C target/release
           done
           scripts/test-all.sh --release-checks prebuilt

@@ -510,7 +510,8 @@ mod tests {
     fn jobservers() -> Vec<(String, std::fs::File, std::fs::File)> {
         let (read, write) = std::io::pipe().unwrap();
         let pipe = format!("{},{}", read.as_raw_fd(), write.as_raw_fd());
-        let mut forms = vec![(pipe, std::fs::File::from(OwnedFd::from(read)), std::fs::File::from(OwnedFd::from(write)))];
+        let mut forms =
+            vec![(pipe, std::fs::File::from(OwnedFd::from(read)), std::fs::File::from(OwnedFd::from(write)))];
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let name = format!("bald-jobserver-test-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
         let path = std::env::temp_dir().join(name);
