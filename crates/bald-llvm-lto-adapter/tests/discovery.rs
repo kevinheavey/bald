@@ -70,52 +70,5 @@ fn capability_checks_reject_stale_and_incompatible_helpers() {
             assert!(probed.contains(&fake), "must reject the host's actual helper filename");
             assert_eq!(selected, lib_dir.join("../bin").join(HELPER_FILE_NAME));
         }
-
-        #[cfg(target_os = "linux")]
-        {
-            use bald_llvm_lto_bridge::Compiler;
-            use bald_lto_request::abi::Version;
-
-            // The wrapper reports ABI 6 and gets its unchanged entry points from the real helper.
-            let major = lib.runtime().version().strip_prefix("LLVM version ").unwrap().split('.').next().unwrap();
-            let old = lib_dir.join(format!("libbald-lto-{major}.so"));
-            std::fs::write(&source, "unsigned bald_lto_abi_version(void) { return 6; }").unwrap();
-            assert!(
-                Command::new(&toolchain.clang)
-                    .args(["-shared", "-fPIC"])
-                    .arg(&source)
-                    .arg("-Wl,--no-as-needed")
-                    .arg(&helper)
-                    .arg("-o")
-                    .arg(&old)
-                    .status()
-                    .unwrap()
-                    .success()
-            );
-            let compiler = Compiler::open(&old, lib.runtime()).unwrap();
-            let request = bald_lto_request::encode(
-                &bald_lto_request::Config {
-                    flags: bald_lto_request::BACKEND_DEFAULT_THREADS,
-                    partitions: 1,
-                    ..Default::default()
-                },
-                &[],
-            )
-            .unwrap();
-            let why = compiler.run(&request, &[]).unwrap_err().to_string();
-            assert!(why.contains("requires ABI 7"), "{why}");
-            let pinned = Options { helper: Some(old.clone()), ..Options::default() };
-            let why = pinned.discover_for(&linked, lib.runtime(), Version::V7, |_| Ok(())).unwrap_err().to_string();
-            assert!(why.contains("requires ABI 7"), "{why}");
-            if selected != linked {
-                assert_eq!(Options::default().helper(&linked, lib.runtime()).unwrap(), old);
-                if Compiler::open_for(&installed, lib.runtime(), Version::V7).is_ok() {
-                    assert_eq!(
-                        Options::default().discover_for(&linked, lib.runtime(), Version::V7, |_| Ok(())).unwrap(),
-                        lib_dir.join("../bin").join(HELPER_FILE_NAME)
-                    );
-                }
-            }
-        }
     }
 }

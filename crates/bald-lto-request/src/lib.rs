@@ -2,7 +2,6 @@
 //! strings; no native padding, alignment assumptions, pointer serialization or
 //! per-symbol textual conversion. Rust validates and decodes before the C boundary.
 #![forbid(unsafe_code)]
-pub mod abi;
 pub mod decode;
 use anyhow::{Context, Result, ensure};
 use bald_error::implementation::integer_context as int_context;
