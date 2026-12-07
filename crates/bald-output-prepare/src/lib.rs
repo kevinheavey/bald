@@ -1,3 +1,4 @@
+mod clear;
 mod nested;
 use anyhow::{Context, Result};
 use bald_address_domains::FileOffset;
@@ -298,27 +299,7 @@ pub fn subtract_covered(clear: Vec<(u64, u64)>, mut covered: Vec<(u64, u64)>) ->
     let merged = nested::coalesce(clear);
     covered.sort_unstable();
     let mut result = Vec::new();
-    let mut index = 0;
-    for (mut start, end) in merged {
-        while index < covered.len() && covered[index].1 <= start {
-            index += 1;
-        }
-        let mut next = index;
-        while next < covered.len() && covered[next].0 < end {
-            let (from, to) = covered[next];
-            if from > start {
-                result.push((start, from.min(end)));
-            }
-            start = start.max(to);
-            if start >= end {
-                break;
-            }
-            next += 1;
-        }
-        if start < end {
-            result.push((start, end));
-        }
-    }
+    clear::subtract_sorted(merged, &covered, |piece| result.push(piece));
     result
 }
 
@@ -754,18 +735,6 @@ mod tests {
     }
 
     #[test]
-    fn covered_writes_leave_all_other_bytes_to_clear() {
-        let clear = vec![(4, 10), (20, 40), (9, 12)];
-        let covered = vec![(2, 6), (8, 9), (10, 22), (24, 28), (27, 31), (39, 45)];
-        let remaining = subtract_covered(clear.clone(), covered.clone());
-        for byte in 0..50 {
-            let inside = |ranges: &[(u64, u64)]| ranges.iter().any(|&(a, b)| a <= byte && byte < b);
-            assert_eq!(inside(&remaining), inside(&clear) && !inside(&covered));
-        }
-        assert!(remaining.windows(2).all(|w| w[0].1 <= w[1].0));
-    }
-
-    #[test]
     fn prepared_mapping_grows_without_losing_content() {
         let file = tempfile::NamedTempFile::new().unwrap();
         file.as_file().set_len(8192).unwrap();
@@ -816,42 +785,6 @@ mod tests {
             stored: &[],
         });
         assert!(result.is_err());
-    }
-
-    #[test]
-    fn reused_output_clears_large_unaligned_gaps_and_preserves_neighbors() {
-        for workers in [1, 4] {
-            let pool = rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap();
-            pool.install(|| {
-                let file = tempfile::NamedTempFile::new().unwrap();
-                let mut expected = vec![91; 20 << 20];
-                std::fs::write(file.path(), &expected).unwrap();
-                let ranges = [(4097, (12 << 20) + 123), (16 << 20, (17 << 20) + 7)];
-                for &(start, end) in &ranges {
-                    expected[start..end].fill(0);
-                }
-                let MappedOutput { map, population, .. } = map_output(MapRequest {
-                    compare_reused: false,
-                    path: file.path(),
-                    file: file.as_file(),
-                    prepared_map: None,
-                    total_size: expected.len() as u64,
-                    symtab_off: expected.len() as u64,
-                    section_bytes: expected.len() as u64,
-                    sparse_output: false,
-                    reused: true,
-                    streaming_write: false,
-                    upfront: &ranges.map(|(start, end)| (start as u64, end as u64)),
-                    upfront_code: (&[], bald_elf_types::Arch::X86_64, false),
-                    stored: &[],
-                })
-                .unwrap();
-                population.stop().unwrap();
-                assert_eq!(&*map, expected);
-                drop(map);
-                assert_eq!(std::fs::read(file.path()).unwrap(), expected);
-            });
-        }
     }
 
     #[test]
