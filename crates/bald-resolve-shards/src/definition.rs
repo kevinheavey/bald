@@ -9,7 +9,7 @@ pub(super) struct Collision {
     pub previous_unique: bool,
 }
 
-#[inline]
+#[inline(always)]
 pub(super) fn select(
     g: &mut Global<'_>,
     source: InputSymbolId,

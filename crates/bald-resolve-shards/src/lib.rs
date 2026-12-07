@@ -201,7 +201,8 @@ fn shard_offsets(counts: &[u32; NSHARDS]) -> [u32; NSHARDS + 1] {
     }
     offsets
 }
-#[inline]
+// The per-symbol loop needs this inlined; plain #[inline] left a call (w6 +0.33%).
+#[inline(always)]
 fn observe_reference(
     lld: bool,
     undefined_types: &mut UndefinedTypes,
