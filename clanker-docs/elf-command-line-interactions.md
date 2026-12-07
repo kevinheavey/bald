@@ -551,6 +551,34 @@ both providers and leave the output path absent. Use `--linker PATH` for just
 the complete links. The ELF GNU driver has its own option grammar; GNU ld
 2.44 rejects the negative long spelling.
 
+## ELF archive group and library brackets
+
+LLVM ELF LLD uses one flag for group membership and another for lazy library
+extraction. Either opener enters a group. Closing a group can leave extraction
+lazy. For example, `--start-lib a.o --end-group b.o --end-lib c.o` makes both
+`a.o` and `b.o` lazy. Only `a.o` belongs to the group, and `c.o` is eager.
+At `c452e3a6b6`, Bald rejected the first `--end-group`. LLVM LLD 22 accepted
+the same link. Given a symbolic choice between the two openers, Kani selected
+`--start-lib` as the counterexample for the old group-close check. GNU ld
+permits nested explicit groups and rejects a close outside a group.
+[LLVM ELF Driver.cpp, createFiles](https://github.com/llvm/llvm-project/blob/llvmorg-22.1.8/lld/ELF/Driver.cpp#L2173-L2208)
+
+The Kani base and transition harnesses compare the production bracket handler
+against a four-state table. The transition ranges over both openers, both
+closers, every previous bracket diagnostic and every representable group ID.
+It checks the first diagnostic, group membership and the ID and laziness
+stamped on the next input. Bald uses a nonzero ID for a shared archive scan
+rank and zero for independently ranked inputs. Induction covers finite sequences
+whose group IDs fit in `u32`. A separate GNU harness checks one explicit group
+operation at arbitrary representable nesting depths, including the stray-close error.
+
+Run `python3 scripts/verify-elf-input-brackets.py` on x86-64 Linux with Kani,
+GNU as and LLVM LLD on PATH. It runs the three proofs and compares 341 command
+lines of up to four bracket options with LLVM LLD, including the short group
+spellings `-(` and `-)`. A distinct unreferenced object after each option
+makes lazy extraction visible in the output symbol table. Rejected commands
+must report the same first bracket error and leave no output. Pass `--linker PATH` to run just the 682 complete links.
+
 ## Extending coverage
 
 | Family still open | Property to verify | What an independent complete link can observe |

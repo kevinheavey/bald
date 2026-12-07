@@ -88,8 +88,11 @@ fn input_scope_nested() {
     let (binary, lazy, depth, groups) = kani::any();
     input.binary_format = binary;
     input.lazy_objects = lazy;
+    if groups > 0 {
+        input.groups = groups - 1;
+        input.bracket(bald_args_state::InputBracket::StartGroup, false).unwrap();
+    }
     input.group_depth = depth;
-    input.groups = groups;
     for (expected, remaining) in [(middle, 1), (outside, 0)] {
         assert!(InputScope::new(&mut input, &mut stack).pop_state());
         assert_eq!(stack.len(), remaining);
