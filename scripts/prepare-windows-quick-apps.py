@@ -4,6 +4,10 @@
 Each recipe builds a public program in minutes and captures one final link,
 as prepare-windows-apps.py does for Godot, ripgrep and SQLite. Run via uv in
 scripts/windows-env.ps1; bench-windows-apps.py then replays the captures.
+
+With --all-links, a CPython or Cargo recipe instead captures every link of its
+build (<name>-links/links/*/capture.json, in start order) for
+bench-windows-link-sets.py. Use a separate --root: the build must link afresh.
 """
 from __future__ import annotations
 
@@ -153,7 +157,14 @@ def checkout(name: str, recipe: dict, root: Path, prepare) -> Path:
     return source
 
 
-def prepare_cpython(recipe: dict, root: Path, llvm: Path, jobs: int, prepare) -> tuple[Path, list, dict]:
+def capture_target(name: str, recipe: dict, root: Path, all_links: bool) -> dict:
+    if all_links:
+        return {'BALD_CAPTURE_NAME': name, 'BALD_CAPTURE_MATCH': '*', 'BALD_CAPTURE_DIRECTORY': str(root / f'{name}-links')}
+    return {'BALD_CAPTURE_MATCH': recipe['output'], 'BALD_CAPTURE_DIRECTORY': str(root / f'{name}-capture')}
+
+
+def prepare_cpython(recipe: dict, root: Path, llvm: Path, jobs: int, prepare,
+                    all_links: bool = False) -> tuple[Path, list, dict]:
     source = checkout('cpython', recipe, root, prepare)
     prepare.shim(root)
     overrides = root / 'cpython-overrides.props'
@@ -172,8 +183,7 @@ def prepare_cpython(recipe: dict, root: Path, llvm: Path, jobs: int, prepare) ->
               'reference_linker': common.record(llvm / 'bin/lld-link.exe')}
     python = root / 'python/Scripts/python.exe'
     env = prepare.capture_environment(root, 'cpython', llvm, python)
-    env.update(BALD_CAPTURE_MATCH=recipe['output'], BALD_CAPTURE_DIRECTORY=str(root / 'cpython-capture'),
-               BALD_CAPTURE_PREPARATION=json.dumps(record))
+    env.update(capture_target('cpython', recipe, root, all_links), BALD_CAPTURE_PREPARATION=json.dumps(record))
     # build.bat runs its helper scripts by bare name from PCbuild.
     env.pop('NoDefaultCurrentDirectoryInExePath', None)
     prepare.run(command, source, root / 'cpython-build.log', env)
@@ -185,7 +195,8 @@ def prepare_cpython(recipe: dict, root: Path, llvm: Path, jobs: int, prepare) ->
     return source, command, {'output_name': recipe['output'], 'host': host, 'extra_inputs': extra}
 
 
-def prepare_cargo(name: str, recipe: dict, root: Path, llvm: Path, jobs: int, prepare) -> tuple[Path, list]:
+def prepare_cargo(name: str, recipe: dict, root: Path, llvm: Path, jobs: int, prepare,
+                  all_links: bool = False) -> tuple[Path, list]:
     source = checkout(name, recipe, root, prepare)
     prepare.shim(root)
     command = ['cargo', *recipe['cargo'], '-j', str(jobs)]
@@ -193,8 +204,8 @@ def prepare_cargo(name: str, recipe: dict, root: Path, llvm: Path, jobs: int, pr
               'environment': recipe['cargo_env'], 'compiler': {'rustc': subprocess.check_output(['rustc', '-Vv'], text=True)},
               'reference_linker': common.record(llvm / 'bin/lld-link.exe')}
     env = prepare.capture_environment(root, name, llvm, root / 'python/Scripts/python.exe')
-    env.update(recipe['cargo_env'], BALD_CAPTURE_MATCH=recipe['output'],
-               BALD_CAPTURE_DIRECTORY=str(root / f'{name}-capture'), BALD_CAPTURE_PREPARATION=json.dumps(record),
+    env.update(recipe['cargo_env'], **capture_target(name, recipe, root, all_links),
+               BALD_CAPTURE_PREPARATION=json.dumps(record),
                CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=str(root / 'capture-bin/link.exe'))
     prepare.run(command, source, root / f'{name}-build.log', env)
     return source, command
@@ -229,18 +240,74 @@ def preparation(name: str, recipe: dict, llvm: Path, configure: list) -> dict:
             'reference_linker': common.record(llvm / 'bin/lld-link.exe'), 'cmake': '3.31.6', 'ninja': '1.11.1.4'}
 
 
+def recipe_source(recipe: dict) -> dict:
+    return {key: recipe[key] for key in ('url', 'tag', 'revision')}
+
+
+def prepare_link_set(name: str, recipe: dict, root: Path, llvm: Path, jobs: int, prepare) -> None:
+    directory = root / f'{name}-links'
+    path = directory / 'set.json'
+    if path.is_file():
+        common.verify_inputs(json.loads(path.read_text()))
+        print('PREPARED', path, flush=True)
+        return
+    if (directory / 'links').exists():
+        raise ValueError(f'{directory}: an unfinished capture exists; remove it and its build to recapture')
+    extra = []
+    if name == 'cpython':
+        source, command, _ = prepare_cpython(recipe, root, llvm, jobs, prepare, all_links=True)
+        # /Zi objects name compiler PDBs that a replay must read too.
+        extra = sorted((source / 'PCbuild/obj').rglob('*.pdb'))
+    elif 'cargo' in recipe:
+        source, command = prepare_cargo(name, recipe, root, llvm, jobs, prepare, all_links=True)
+    else:
+        raise ValueError(f'{name}: link sets need a CPython or Cargo recipe')
+    # One record per file for the whole set: links share libraries and PDBs.
+    records = {str(p): common.record(p) for p in extra}
+    links = []
+    for link in sorted(p.name for p in (directory / 'links').iterdir()):
+        manifest_path = directory / 'links' / link / 'capture.json'
+        manifest = json.loads(manifest_path.read_text())
+        if manifest.get('reference_exit_code') != 0:
+            raise ValueError(f'{name}: reference link failed: {manifest_path}')
+        for library_directory in map(Path, manifest['library_directories']):
+            for library in [*library_directory.glob('*.lib'), *library_directory.glob('*.pdb')]:
+                if str(library) not in records:
+                    records[str(library)] = common.record(library)
+        records.update((item['path'], item) for item in manifest['inputs'])
+        manifest.update(prepared=True, source={**manifest['preparation']['source'], 'directory': str(source)})
+        save_json(manifest_path, manifest)
+        links.append(f'links/{link}')
+    inputs = sorted(records.values(), key=lambda item: item['path'])
+    save_json(path, {'schema': common.SCHEMA, 'name': name, 'prepared': True, 'build_command': command,
+                     'source': {**recipe_source(recipe), 'directory': str(source)},
+                     'preparation_script': common.record(Path(__file__).resolve()), 'links': links,
+                     'inputs': inputs, 'input_content_sha256': common.content_identity(inputs)})
+    print('LINK SET', path, len(links), 'links', flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', type=Path, default=Path(r'D:\bald-workloads'))
     parser.add_argument('--llvm', type=Path, default=Path(r'C:\bald-tools\llvm-22.1.8'))
     parser.add_argument('--only', nargs='+', choices=list(RECIPES), default=list(RECIPES))
     parser.add_argument('--jobs', type=int, default=24)
+    parser.add_argument('--all-links', action='store_true',
+                        help='Capture every link of a CPython or Cargo build as a link set')
     args = parser.parse_args()
     if os.name != 'nt':
         parser.error('Prepare on native Windows after loading windows-env.ps1')
     prepare = load_script('prepare-windows-apps.py', 'prepare_apps')
     root = args.root.resolve()
     root.mkdir(parents=True, exist_ok=True)
+    # The capture shim runs capture-windows-link.py with the root's Python.
+    if not (root / 'python/Scripts/python.exe').is_file():
+        prepare.run(['uv', 'venv', '--managed-python', '--python', '3.13', str(root / 'python')], root,
+                    root / 'python-setup.log')
+    if args.all_links:
+        for name in args.only:
+            prepare_link_set(name, RECIPES[name], root, args.llvm, args.jobs, prepare)
+        return
     for name in args.only:
         recipe = RECIPES[name]
         manifest_path = root / f'{name}-capture/capture.json'

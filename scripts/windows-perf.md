@@ -209,6 +209,31 @@ These are smoke and debug checks, not application test suites.
 `--diagnostic --bald <existing-binary>` does one link per arm and supports no
 performance claim.
 
+### Concurrent links
+
+The comparison above gives each link the whole machine; a build links beside
+other links. `bench-windows-link-sets.py` replays many links at once inside
+one job object per trial and reports the makespan (first start to last link
+exit), the job's CPU time and peak commit, with paired ratios against the
+first `--arm`:
+
+```powershell
+# Every link of a CPython build (46 links), in build start order.
+uv run --script scripts/prepare-windows-quick-apps.py --root D:\bald-workloads\linksets --only cpython --all-links
+uv run --script scripts/bench-windows-link-sets.py --output link-sets.json --jobs 1,8,48 `
+  --arm main=<bald.exe> --arm candidate=<bald.exe> --arm lld=C:\bald-tools\llvm-22.1.8\bin\lld-link.exe `
+  --set D:\bald-workloads\linksets\cpython-links `
+  --pile D:\bald-workloads\curl-capture:12 --pile D:\bald-workloads\cpython-capture:48
+```
+
+A `--set` runs a build's links with at most J at once (`--jobs`); a `--pile`
+starts N copies of one captured link together. `--all-links` captures with
+`BALD_CAPTURE_MATCH=*` and needs a fresh `--root`, since the build must link
+again; it records each library directory once per set rather than per link.
+Links must exit 0 and write their image and PDB; the images are not run.
+Short links (cache-domain placement) and per-link fixed costs that a single
+link hides, such as reopening a shared compiler PDB per object, show here.
+
 ### Iteration
 
 ```powershell
@@ -293,6 +318,7 @@ uv run --script scripts/test-bench-chromium-windows.py
 uv run --script scripts/test-bench-iterate-chromium-windows.py
 uv run --script scripts/test-bench-windows-apps.py
 uv run --script scripts/test-bench-iterate-windows-apps.py
+uv run --script scripts/test-bench-windows-link-sets.py
 ```
 
 Two import cases that need GNU dlltool run on Linux only.

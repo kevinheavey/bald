@@ -380,6 +380,30 @@ which costs most of a full load. A fresh `/INCREMENTAL` link costs about
 0.1 s more than a plain one: it also lays out objects for patching and builds
 the relink cache the patches use.
 
+Concurrent links: `scripts/bench-windows-link-sets.py` replays all 46 links
+of a CPython 3.13 MSVC build (`/Zi` objects, full PDBs) with at most J at
+once, and starts N copies of one captured link together. 2026-12-07, the same
+EPYC 9254 host; Bald 4486d1f17 against 22163729a, which read each object's
+compiler PDB again and did not confine short Windows links to a cache domain.
+Makespan medians (six rounds for the set, twelve for the copies, rotated arm
+order), Bald 4486d1f17's ratio to 22163729a in brackets (the N-copy rows ran
+its two Windows changes applied to 22163729a); every link exited 0 and wrote
+its image and PDB:
+
+| Workload | Bald 4486d1f17 | Bald 22163729a | LLD 22.1.8 | MSVC `link.exe` 14.52 |
+|---|---:|---:|---:|---:|
+| CPython build, J=1 | 1.283 s (0.865) | 1.483 s | 2.407 s | 2.423 s |
+| CPython build, J=8 | 0.210 s (0.865) | 0.241 s | 0.387 s | 0.419 s |
+| CPython build, J=48 | 0.155 s (0.895) | 0.173 s | 0.319 s | 0.321 s |
+| 12 × `python313.dll` | 0.191 s (0.359) | 0.528 s | 0.296 s | |
+| 48 × `python313.dll` | 0.691 s (0.272) | 2.510 s | 0.725 s | |
+| 48 × `libcurl.dll` | 0.323 s (0.828) | 0.387 s | 0.454 s | |
+| 48 × SQLite | 0.142 s (1.016) | 0.142 s | 0.308 s | |
+
+The set's CPU time fell from 7.8 to 2.4 s (J=1). 22163729a opened the shared
+`vc143.pdb` once per object; 48 links doing so at once serialized on that
+file, 1.6 s per link.
+
 The previous snapshot (2026-11-24 to 26, Ryzen 9 9950X, 16 cores) measured
 Bald 1.15-1.66 times faster than the fastest RAD and 1.65-2.13 times faster
 than LLD on the applications above, and 12.44 s for `chrome.dll`. The hosts

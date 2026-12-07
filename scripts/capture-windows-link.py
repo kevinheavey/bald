@@ -3,7 +3,9 @@
 
 Flatten temporary response files and copy explicit link inputs before the
 compiler can delete them. Forward the original invocation to the reference
-linker. Only the selected final executable becomes a corpus workload.
+linker. Only the selected final executable becomes a corpus workload, or,
+with BALD_CAPTURE_MATCH=*, every link of the build becomes one link of a
+set (links/<sequence>-<output>/capture.json) for concurrent replay.
 """
 from __future__ import annotations
 
@@ -13,13 +15,15 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tempfile
+import time
 
 import windows_app_common as common
 from script_support import save_json
 
 
-def capture(values: list[str], cwd: Path, directory: Path, name: str) -> None:
-    inputs = directory / 'inputs'
+def capture(values: list[str], cwd: Path, directory: Path, name: str, inputs: Path | None = None) -> None:
+    inputs = inputs or directory / 'inputs'
     inputs.mkdir(parents=True, exist_ok=True)
     rewritten = []
     paths = set()
@@ -48,7 +52,14 @@ def capture(values: list[str], cwd: Path, directory: Path, name: str) -> None:
             destination = inputs / digest / path.name
             destination.parent.mkdir(exist_ok=True)
             if not destination.exists():
-                shutil.copyfile(path, destination)
+                # Concurrent links of a set may preserve one input at once.
+                with tempfile.NamedTemporaryFile(dir=destination.parent, delete=False) as part:
+                    pass
+                shutil.copyfile(path, part.name)
+                try:
+                    os.replace(part.name, destination)
+                except PermissionError:
+                    os.unlink(part.name)
             if common.sha256(destination) != digest:
                 raise ValueError(f'Corrupt input copy: {destination}')
             rewritten.append(prefix + str(destination))
@@ -57,13 +68,16 @@ def capture(values: list[str], cwd: Path, directory: Path, name: str) -> None:
             rewritten.append(value)
     # Resolve embedded /DEFAULTLIB directives in an explicit, recorded search
     # path. Include compiler type-server PDBs beside the import/static libraries.
+    # A link of a set leaves them to its preparation, which records each once.
     for directory_path in dict.fromkeys(lib_dirs):
         rewritten.append('/LIBPATH:' + str(directory_path))
-        paths.update(directory_path.glob('*.lib'))
-        paths.update(directory_path.glob('*.pdb'))
+        if inputs == directory / 'inputs':
+            paths.update(directory_path.glob('*.lib'))
+            paths.update(directory_path.glob('*.pdb'))
     save_json(directory / 'capture.json', {
         'schema': common.SCHEMA, 'name': name, 'prepared': False,
         'cwd': str(cwd), 'original_arguments': values, 'arguments': rewritten,
+        'library_directories': [str(p) for p in dict.fromkeys(lib_dirs)],
         'inputs': [common.record(p) for p in sorted(paths)],
         'lib_environment': os.environ.get('LIB', ''),
         'preparation': json.loads(os.environ.get('BALD_CAPTURE_PREPARATION', '{}')),
@@ -79,14 +93,27 @@ def main() -> None:
     output = common.output_path(flat, cwd)
     name = os.environ.get('BALD_CAPTURE_NAME', '')
     match = os.environ.get('BALD_CAPTURE_MATCH', '')
-    selected = output is not None and match and output.name == match
-    if selected:
-        capture(flat, cwd, Path(os.environ['BALD_CAPTURE_DIRECTORY']), name)
+    directory = Path(os.environ.get('BALD_CAPTURE_DIRECTORY', '.'))
+    selected = output is not None and match and (match == '*' or output.name == match)
+    if selected and match == '*':
+        # Name each link by its start, so a replay can follow build order.
+        links = directory / 'links'
+        links.mkdir(parents=True, exist_ok=True)
+        started = time.time_ns()
+        link_directory = links / f'{started}-{os.getpid()}-{output.name}'
+        link_directory.mkdir()
+        capture(flat, cwd, link_directory, f'{name}:{output.name}', inputs=directory / 'inputs')
+        directory = link_directory
+    elif selected:
+        capture(flat, cwd, directory, name)
+    started = time.time_ns()
     result = subprocess.run([os.environ['BALD_CAPTURE_REAL_LINKER'], *values], check=False)
     if selected:
-        path = Path(os.environ['BALD_CAPTURE_DIRECTORY']) / 'capture.json'
+        path = directory / 'capture.json'
         report = json.loads(path.read_text())
         report['reference_exit_code'] = result.returncode
+        if match == '*':
+            report.update(output_name=output.name, reference_seconds=(time.time_ns() - started) / 1e9)
         save_json(path, report)
     sys.exit(result.returncode)
 
