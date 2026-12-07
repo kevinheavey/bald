@@ -43,6 +43,7 @@ Each script's `--help` (or docstring) has its options.
 | Measure Wasm final links | `scripts/bench-wasm-final.py` | |
 | Profile Wasm runtime costs | `scripts/profile-wasm-runtime.py` | |
 | Screen or confirm wall-time changes | `target/release/bald-bench screen\|confirm PLAN REPORT ...` | See [usage](bench-replicas.md). |
+| Mach-O scorecard | `scripts/bench-macho-captures.py --bald target/release/bald` | Fetches the captures; see [Mach-O captures](#mach-o-captures). |
 | Mach-O unwind workload | `scripts/generate-macho-unwind-corpus.py OUTPUT` | |
 | Captured-app corpus | `scripts/bench-captured-apps.py` | |
 | Complete application corpus | `scripts/bench-corpus.py` | |
@@ -521,7 +522,8 @@ Apple M4 with Xcode's SDK 26.1: `clang-21`, `clang-tblgen`, `llvm-tblgen`,
 (rust-analyzer `3332931`), `rg-debug` and `rg-release` (ripgrep 15.2.0),
 `swift-format` (602.0.0), `ruff-debug` and `ruff-release` (0.16.9),
 `typst-debug` and `typst-release` (0.14.2), and `bald-1.0.0-debug`. Each
-one is a link captured by wrapping Apple `ld`: `NAME/links/exe.args` holds
+one is a link captured by `scripts/capture-macho-link.py`, a wrapper around
+Apple `ld` that the build used as its linker: `NAME/links/exe.args` holds
 the arguments, one per line and without `-o`, and `NAME/inputs/` the object
 files and archives the build made. Fetching rewrites the arguments to the new
 location, so a link replays directly. All 16 are 1.5 GiB to download and
@@ -532,6 +534,15 @@ uv run --script scripts/artifacts.py fetch clang-21 --root ~/bald-bench/cap
 target/release/bald $(cat ~/bald-bench/cap/clang-21/links/exe.args) -o /tmp/clang-21
 ```
 
+`scripts/bench-macho-captures.py` runs the scorecard: it fetches whichever
+rows are missing, links each with Bald, Apple `ld` and `ld64.lld`, checks
+that every output gives the same answer to a small input (compiling a C
+function, formatting Python or Swift, rendering a Typst page, searching
+text), times rotated rounds, and prints the table with bootstrap intervals
+and the geometric means the README quotes. `--rounds 0` only links and checks;
+naming cases (`clang-tblgen`, `llvm-tblgen` and `bald-1.0.0-debug` are not
+table rows) runs just those.
+
 The root defaults to `~/bald-workloads`. Inputs read from Xcode, the SDK,
 rustup (Rust 1.99.0 or 1.100.0) and Homebrew (`libzstd.dylib`, for
 the LLVM links) are not published. Fetching requires them by SHA-256, and the
@@ -541,7 +552,10 @@ and lists what differs: the link still replays, but against other SDK files.
 Search paths into the original build tree become empty directories, since no
 library was found in them.
 
-To publish another capture, pack its directory with its notices:
+To capture a build, point its linker at the wrapper and set `CAPTURE_DIR`,
+for example `RUSTFLAGS="-C link-arg=-fuse-ld=$PWD/scripts/capture-macho-link.py"`
+for Cargo or `-Xswiftc -ld-path=...` for SwiftPM. To publish the capture, pack
+its directory with its notices:
 
 ```sh
 uv run --script scripts/artifacts.py pack-macho-capture ruff-debug CAPTURE_DIR --out /tmp/artifacts \

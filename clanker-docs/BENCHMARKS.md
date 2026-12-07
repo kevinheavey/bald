@@ -421,7 +421,8 @@ the output before each sample, disabled Bald's cache and incremental layout,
 and used its default fork mode. Times are medians of 11 rounds with rotating
 linker order. Ratios divide the other linker's median by Bald's and include
 95% paired bootstrap intervals. The README's Mach-O figures are geometric
-means across these 13 rows.
+means across these 13 rows. `scripts/bench-macho-captures.py` reproduces the
+table from the published captures.
 
 | Program | Bald | Apple `ld` | `ld64.lld` 23.1.0 |
 |---|---:|---:|---:|
