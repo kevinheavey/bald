@@ -2,10 +2,19 @@
 use crate::support::{checked, scratch, stdout_of};
 use bald_test_support_base::elf_tools::available;
 
-/// GNU ld and LLD load archive members in the order the link comes to need
-/// them, and that order is the order of their `.init_array` entries, so of
-/// their constructors. `libreg.a` holds `m1.o` (defines `f1`, a constructor)
-/// before `m2.o` (defines `f2`, which calls `f1`, a constructor).
+fn sorted_lines(text: &str) -> Vec<&str> {
+    let mut lines: Vec<&str> = text.lines().collect();
+    lines.sort_unstable();
+    lines
+}
+
+/// GNU ld loads archive members in the order the link comes to need them,
+/// and that order is the order of their `.init_array` entries, so of their
+/// constructors. `libreg.a` holds `m1.o` (defines `f1`, a constructor) before
+/// `m2.o` (defines `f2`, which calls `f1`, a constructor). In the ld.lld
+/// driver the constructors of different members may follow Bald's own member
+/// load order (clanker-docs/output-order-policy.md). A patched program must
+/// run them in a fresh link's order under either driver.
 #[test]
 fn patch_follows_the_archive_member_load_order_an_edit_changes() {
     if !available("gcc") || !available("ar") {
@@ -13,14 +22,24 @@ fn patch_follows_the_archive_member_load_order_an_edit_changes() {
         return;
     }
     for (personality, driver, flags) in
-        [("GNU", "gcc", vec!["-B"]), ("ld.lld", "clang", vec!["-fuse-ld=lld", "--ld-path="])]
+        [("GNU", "gcc", vec!["-B", "-fuse-ld=bfd"]), ("ld.lld", "clang", vec!["-fuse-ld=lld", "--ld-path="])]
     {
         if !available(driver) {
             eprintln!("skipping {personality}: {driver} not available");
             continue;
         }
-        let temp = scratch(&["ld", "ld.lld"]);
+        let temp = scratch(&["ld.bfd", "ld.lld"]);
         let dir = temp.path();
+        let gnu = personality == "GNU";
+        // GNU's order is exact. The ld.lld driver keeps main.o's output and
+        // runs each member's constructor once.
+        let expect = |actual: String, gnu_order: &str, context: &str| {
+            if gnu {
+                assert_eq!(actual, gnu_order, "{context}");
+            } else {
+                assert_eq!(sorted_lines(&actual), sorted_lines(gnu_order), "{context}");
+            }
+        };
         let flags: Vec<String> = (flags.iter())
             .map(|flag| match *flag {
                 "-B" => format!("-B{}", dir.display()),
@@ -53,7 +72,7 @@ fn patch_follows_the_archive_member_load_order_an_edit_changes() {
             checked(dir, driver, cache, &args)
         };
         link("prog", cache, "-Wl,--incremental,--no-fork");
-        assert_eq!(stdout_of(&dir.join("prog")), "init m1\ninit m2\n2 5\n");
+        expect(stdout_of(&dir.join("prog")), "init m1\ninit m2\n2 5\n", &format!("{personality}: the first link"));
         // The edit: main no longer calls f1 itself, and grows.
         write(
             "main.c",
@@ -63,11 +82,12 @@ fn patch_follows_the_archive_member_load_order_an_edit_changes() {
         checked(dir, "gcc", "0", &["-O1", "-c", "main.c"]);
         let stats = link("prog", cache, "-Wl,--incremental,--no-fork,--stats");
         link("fresh", "0", "-Wl,--no-fork");
-        assert_eq!(stdout_of(&dir.join("fresh")), "init m2\ninit m1\n36 5\n", "{personality}: the fresh link");
+        let fresh = stdout_of(&dir.join("fresh"));
+        expect(fresh.clone(), "init m2\ninit m1\n36 5\n", &format!("{personality}: the fresh link"));
         assert_eq!(
             stdout_of(&dir.join("prog")),
-            "init m2\ninit m1\n36 5\n",
-            "{personality}: the patched program keeps the old member order\n{stats}"
+            fresh,
+            "{personality}: the patched program runs the constructors in the fresh link's order\n{stats}"
         );
     }
 }
