@@ -33,9 +33,6 @@ where
     S: AsRef<std::ffi::OsStr>,
 {
     bald_link_isolate::run_native_args(argv, options, Target::Macho, "bald-macho", |argv, program| {
-        let invocation = bald_native_types::Invocation::embedded()
-            .with_program(Some(program))
-            .with_max_threads(options.max_threads());
-        bald_macho_frontend::link(argv, invocation).map(|_| ()).map_err(|e| e.into_error())
+        bald_native_types::link_embedded(argv, program, options.max_threads(), bald_macho_frontend::link)
     })
 }
