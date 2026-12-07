@@ -185,8 +185,11 @@ fn link_output<'a>(
     } else {
         Vec::new()
     };
-    let parallel_types =
-        type_sources.iter().map(|source| source.types.len()).fold(0usize, usize::saturating_add) >= 32 * 1024 * 1024;
+    // A /Zi object embeds only its LF_TYPESERVER2 reference (signature 4, then
+    // a record of kind 0x1515): its types are in the compiler PDB it names.
+    let parallel_types = type_sources.iter().map(|source| source.types.len()).fold(0usize, usize::saturating_add)
+        >= 32 * 1024 * 1024
+        || type_sources.iter().any(|source| source.types.get(6..8) == Some(&[0x15, 0x15]));
     let (mut prepared, prepared_types) = if parallel_types {
         let merge = || {
             bald_pe_pdb::prepare_types_with_servers(
