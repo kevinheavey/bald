@@ -67,7 +67,7 @@ jobs:
           cargo fmt --manifest-path third-party/rayon-core/Cargo.toml -- --check
       - name: Native LTO build prerequisites
         if: ${{ !cancelled() }}
-        run: sudo apt-get update && sudo apt-get install -y clang llvm llvm-dev lld
+        uses: ./.github/actions/linux-llvm
       - name: Apple-target Rust compilation (no Apple linker or SDK required)
         run: |
           rustup target add aarch64-apple-darwin
@@ -102,7 +102,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Native LTO build prerequisites
-        run: sudo apt-get update && sudo apt-get install -y clang llvm llvm-dev lld
+        uses: ./.github/actions/linux-llvm
       - uses: ./.github/actions/release-validation
         with:
           group: ${{ matrix.group }}
@@ -121,7 +121,7 @@ jobs:
       - name: Install uv-managed Python
         run: uv python install
       - name: Native LTO build prerequisites
-        run: sudo apt-get update && sudo apt-get install -y clang llvm llvm-dev lld
+        uses: ./.github/actions/linux-llvm
       - uses: actions/setup-node@v6
         with:
           node-version: '24.19.0'

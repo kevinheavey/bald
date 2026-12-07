@@ -1,0 +1,14 @@
+name: Ubuntu LLVM SDK
+description: Select Ubuntu 24.04's default LLVM 18 toolchain for native LTO
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        # Hosted runners carry the versioned packages. The unversioned packages
+        # chiefly add symlinks to the same tools.
+        if ! dpkg-checkbuilddeps -d 'clang-18, llvm-18-dev, lld-18' /dev/null; then
+          sudo apt-get update
+          sudo apt-get install -y clang-18 llvm-18-dev lld-18
+        fi
+        llvm-config-18 --bindir >> "$GITHUB_PATH"
