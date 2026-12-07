@@ -16698,6 +16698,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-resolve-binding"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-types",
+ "bald-input-types",
+ "bald-resolve-shard-state",
+ "bald-resolve-types",
+]
+
+[[package]]
 name = "bald-resolve-comdat"
 version = "1.0.0"
 dependencies = [
@@ -17407,6 +17417,7 @@ dependencies = [
  "bald-parallel-write",
  "bald-performance-policy",
  "bald-rayon",
+ "bald-resolve-binding",
  "bald-resolve-lazy-table",
  "bald-resolve-name-keys",
  "bald-resolve-names",

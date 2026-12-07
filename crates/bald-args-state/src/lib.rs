@@ -137,7 +137,7 @@ impl<'arg> InputState<'arg> {
             StartLib if self.lld_in_lib => Some("nested --start-lib"),
             StartLib if self.lld_in_group => Some("may not nest --start-lib in --start-group"),
             EndLib if !self.lld_in_lib => Some("stray --end-lib"),
-            _ => None,
+            StartGroup | EndGroup | StartLib | EndLib => None,
         };
         self.lld_bracket_error = self.lld_bracket_error.or(error);
         if matches!(bracket, StartLib | EndLib) {

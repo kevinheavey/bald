@@ -1,7 +1,8 @@
 //! Base and induction step for one ordinary, default-visible static ELF name.
-use crate::{ResolvePolicy, ShardGlobalId, definition, observe_reference};
+use crate::{DefinitionPolicy, observe_reference, select};
 use bald_elf_types::{STB_GLOBAL, STB_WEAK, STT_NOTYPE};
 use bald_input_types::{FileId, InputSymbolId, SymbolId};
+use bald_resolve_shard_state::ShardGlobalId;
 use bald_resolve_shard_state::undefined::{Declaration, UndefinedTypes};
 use bald_resolve_types::{
     Definition, Global, LostCopy, RANK_STRONG, RANK_UNDEF, RANK_WEAK, StrongReference, TLS_PLAIN_REFERENCE, UniqueState,
@@ -84,24 +85,11 @@ fn ordinary_binding_step() {
     let weak: bool = kani::any();
     if kani::any() {
         let source = symbol();
-        let policy = ResolvePolicy {
-            relocatable: false,
-            allow_multiple_def: kani::any(),
-            duplicate_warnings: None,
-            lld_duplicates: kani::any(),
-            demangle: false,
-        };
+        let policy = DefinitionPolicy { allow_multiple_def: kani::any(), lld_duplicates: kani::any() };
         // Direct input objects arrive in load order. The displaced-history
         // callback records archive/DSO metadata and only borrows the old global.
-        let collision = definition::select(
-            &mut global,
-            source,
-            if weak { STB_WEAK } else { STB_GLOBAL },
-            &policy,
-            false,
-            |_| false,
-            |_| {},
-        );
+        let collision =
+            select(&mut global, source, if weak { STB_WEAK } else { STB_GLOBAL }, policy, false, |_| false, |_| {});
         assert_eq!(collision.is_some(), !weak && prefix.first_strong.is_some() && !policy.allow_multiple_def);
         if let Some(collision) = collision {
             assert!(!collision.previous_unique);

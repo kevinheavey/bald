@@ -1,7 +1,4 @@
 //! Parallel final ELF symbol resolution.
-#[cfg(kani)]
-mod binding_proofs;
-mod definition;
 use anyhow::{Result, bail};
 use bald_cardinality::Cardinality;
 use bald_elf_types::{SHF_TLS, STB_WEAK, STT_NOTYPE, STT_TLS};
@@ -280,30 +277,6 @@ fn shard_offsets(counts: &[u32; NSHARDS]) -> [u32; NSHARDS + 1] {
     }
     offsets
 }
-// The per-symbol loop needs this inlined; plain #[inline] left a call (w6 +0.33%).
-#[inline(always)]
-fn observe_reference(
-    lld: bool,
-    undefined_types: &mut UndefinedTypes,
-    index: ShardGlobalId,
-    global: &mut Global<'_>,
-    declaration: Declaration,
-    tls_touched: &mut Vec<u32>,
-) {
-    // Visibility and variant conventions were merged by the caller.
-    // Another plain NOTYPE reference cannot refine this state.
-    if declaration.symbol_type == STT_NOTYPE && global.strong_ref().is_some() && global.tls & TLS_PLAIN_REFERENCE != 0 {
-        return;
-    }
-    if declaration.symbol_type == STT_TLS {
-        global.tls |= TLS_REFERENCE;
-        tls_touched.push(index.get());
-    } else {
-        global.tls |= TLS_PLAIN_REFERENCE;
-    }
-    undefined_types.observe(lld, index.index(), global, declaration);
-}
-
 /// Record the history a new winner displaces from `g`.
 fn record_displaced(history: &mut Vec<UnrebasedPositionalHistory>, g: &Global<'_>, global: ShardGlobalId) {
     match g.rank {
@@ -675,7 +648,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
                 }
 
                 if sym.is_undef() {
-                    observe_reference(
+                    bald_resolve_binding::observe_reference(
                         lld_duplicates,
                         &mut undefined_types,
                         gidx,
@@ -756,11 +729,11 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
                     continue;
                 }
 
-                if let Some(definition::Collision { previous_unique }) = definition::select(
+                if let Some(bald_resolve_binding::Collision { previous_unique }) = bald_resolve_binding::select(
                     g,
                     InputSymbolId::from_usize_unchecked(file_idx, sym_idx),
                     sym.binding(),
-                    &policy,
+                    bald_resolve_binding::DefinitionPolicy { lld_duplicates, allow_multiple_def },
                     obj.origin.extraction_order() != 0,
                     |previous| obj.origin.loaded_before(files[previous.file.index()].origin),
                     |old| record_displaced(&mut positional_history, old, gidx),

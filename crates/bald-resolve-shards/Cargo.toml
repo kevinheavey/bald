@@ -18,6 +18,7 @@ bald-wrap-rename.workspace = true
 rustc-hash.workspace = true
 bald-error.workspace = true
 bald-elf-error-policy.workspace = true
+bald-resolve-binding.workspace = true
 bald-resolve-shard-state.workspace = true
 bald-performance-policy.workspace = true
 bald-cardinality.workspace = true

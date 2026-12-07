@@ -1,20 +1,36 @@
-//! Select an object-file definition. The shard handles diagnostic policy and
+//! Bind one ordinary ELF symbol occurrence: record an undefined reference or
+//! select an object-file definition. The shard handles diagnostic policy and
 //! formatting after a collision, while retaining the original winner.
-use super::ResolvePolicy;
-use bald_elf_types::STB_WEAK;
+use bald_elf_types::{STB_WEAK, STT_NOTYPE, STT_TLS};
 use bald_input_types::InputSymbolId;
-use bald_resolve_types::{Definition, Global, RANK_COMMON, RANK_STRONG, RANK_UNDEF, RANK_WEAK, UniqueState};
+use bald_resolve_shard_state::ShardGlobalId;
+use bald_resolve_shard_state::undefined::{Declaration, UndefinedTypes};
+use bald_resolve_types::{
+    Definition, Global, RANK_COMMON, RANK_STRONG, RANK_UNDEF, RANK_WEAK, TLS_PLAIN_REFERENCE, TLS_REFERENCE,
+    UniqueState,
+};
 
-pub(super) struct Collision {
+#[cfg(kani)]
+mod binding_proofs;
+
+pub struct Collision {
     pub previous_unique: bool,
 }
 
+/// The definition-selection options that affect a binding.
+#[derive(Clone, Copy)]
+pub struct DefinitionPolicy {
+    pub lld_duplicates: bool,
+    pub allow_multiple_def: bool,
+}
+
+// The per-symbol loop needs this inlined across the crate boundary.
 #[inline(always)]
-pub(super) fn select(
+pub fn select(
     g: &mut Global<'_>,
     source: InputSymbolId,
     binding: u8,
-    policy: &ResolvePolicy<'_>,
+    policy: DefinitionPolicy,
     extracted: bool,
     loaded_before: impl Fn(InputSymbolId) -> bool,
     displaced: impl FnOnce(&Global<'_>),
@@ -80,4 +96,28 @@ pub(super) fn select(
         };
     }
     None
+}
+
+// The per-symbol loop needs this inlined; plain #[inline] left a call (w6 +0.33%).
+#[inline(always)]
+pub fn observe_reference(
+    lld: bool,
+    undefined_types: &mut UndefinedTypes,
+    index: ShardGlobalId,
+    global: &mut Global<'_>,
+    declaration: Declaration,
+    tls_touched: &mut Vec<u32>,
+) {
+    // Visibility and variant conventions were merged by the caller.
+    // Another plain NOTYPE reference cannot refine this state.
+    if declaration.symbol_type == STT_NOTYPE && global.strong_ref().is_some() && global.tls & TLS_PLAIN_REFERENCE != 0 {
+        return;
+    }
+    if declaration.symbol_type == STT_TLS {
+        global.tls |= TLS_REFERENCE;
+        tls_touched.push(index.get());
+    } else {
+        global.tls |= TLS_PLAIN_REFERENCE;
+    }
+    undefined_types.observe(lld, index.index(), global, declaration);
 }
