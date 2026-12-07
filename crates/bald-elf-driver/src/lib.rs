@@ -9,7 +9,7 @@ use bald_elf_estimate::{InputEstimate, input_bytes_estimate};
 use bald_elf_estimate::{archive_rescue_estimate, is_small_dynamic_link};
 use bald_elf_finish::finish_link_expanded;
 use bald_elf_memory::{
-    build_primed_route_pool, compact_wide_arena, defer_layout_prepopulate, start_layout_prepopulate,
+    build_route_pool, compact_wide_arena, defer_layout_prepopulate, start_layout_prepopulate,
 };
 use bald_elf_prepare::prepare_link_expanded;
 use bald_elf_relink::{cached as cached_elf_relink, complete as complete_fast_relink};
@@ -400,7 +400,7 @@ fn link_full<'arg: 'link, 'link>(
             args.elf.layout.gc_sections,
         )
     }) {
-        let pool = input_context.retain_executor(build_primed_route_pool(post_workers, runtime.riscv64)?);
+        let pool = input_context.retain_executor(build_route_pool(post_workers, runtime.riscv64)?);
         pool.install(|| {
             let prepared = prepare_link_expanded(
                 input_context,
@@ -483,7 +483,7 @@ fn link_full_two_stage<'arg: 'link, 'link>(
     // Prime the post pool; matching widths may expand on it. Repeated-warm
     // links use it for stat proof and defer bootstrap until full work is needed.
     let mut precreated_post_pool =
-        if plan.precreate_post { Some(build_primed_route_pool(plan.post_workers, runtime.riscv64)?) } else { None };
+        if plan.precreate_post { Some(build_route_pool(plan.post_workers, runtime.riscv64)?) } else { None };
     timer.phase("startup");
     let one_shot = input_context.storage().is_one_shot();
     if matches!(fast_relink_check, FastRelinkCheck::PrecreatedPostPool) {
@@ -511,7 +511,7 @@ fn link_full_two_stage<'arg: 'link, 'link>(
     }
     let bootstrap_pool = match precreated_post_pool.take_if(|_| plan.bootstrap_workers == plan.post_workers) {
         Some(pool) => pool,
-        None => build_primed_route_pool(plan.bootstrap_workers, runtime.riscv64)?,
+        None => build_route_pool(plan.bootstrap_workers, runtime.riscv64)?,
     };
     // Keep bootstrap construction out of the expansion sample.
     timer.phase("bootstrap-pool");
@@ -586,7 +586,7 @@ fn link_full_two_stage<'arg: 'link, 'link>(
         };
         drop(speculative_pool);
         (
-            build_primed_route_pool(
+            build_route_pool(
                 pool::large_expansion_workers(
                     runtime.workers,
                     args.common.threads,
@@ -604,7 +604,7 @@ fn link_full_two_stage<'arg: 'link, 'link>(
             Some(pool) => pool,
             None => match precreated_post_pool.take() {
                 Some(pool) => pool,
-                None => build_primed_route_pool(plan.post_workers, runtime.riscv64)?,
+                None => build_route_pool(plan.post_workers, runtime.riscv64)?,
             },
         };
         (post_pool, false)

@@ -555,12 +555,10 @@ pub fn live_gnu_pubnames_bytes(files: &[FileRef], discarded: &[Option<Vec<bool>>
         .sum()
 }
 
-pub fn build_primed_route_pool(workers: usize, empty_checks: bool) -> anyhow::Result<rayon::ThreadPool> {
-    let pool =
-        bald_execution::build(rayon::ThreadPoolBuilder::new().num_threads(workers).skip_empty_stealers(empty_checks))?;
-    // Local pools may return from `build` before every worker is ready.
-    pool.broadcast(|_| ());
-    Ok(pool)
+pub fn build_route_pool(workers: usize, empty_checks: bool) -> anyhow::Result<rayon::ThreadPool> {
+    // Not primed: waiting here for every worker to start (a broadcast) cost
+    // ~1 ms of startup; the first parallel work starts on those already up.
+    Ok(bald_execution::build(rayon::ThreadPoolBuilder::new().num_threads(workers).skip_empty_stealers(empty_checks))?)
 }
 
 #[cfg(test)]

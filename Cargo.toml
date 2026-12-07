@@ -222,7 +222,7 @@ bald-elf-lto-diagnostics = { path = "crates/bald-elf-lto-diagnostics", version =
 bald-elf-lto-relink = { path = "crates/bald-elf-lto-relink", version = "1.0.0" }
 bald-elf-m68k = { path = "crates/bald-elf-m68k", version = "1.0.0" }
 bald-elf-map = { path = "crates/bald-elf-map", version = "1.0.0" }
-bald-elf-memory = { path = "crates/bald-elf-memory", version = "1.0.0" }
+bald-elf-memory = { path = "crates/bald-elf-memory", version = "2.0.0" }
 bald-elf-needed = { path = "crates/bald-elf-needed", version = "1.0.0" }
 bald-elf-partial-align = { path = "crates/bald-elf-partial-align", version = "1.0.0" }
 bald-elf-partial-policy = { path = "crates/bald-elf-partial-policy", version = "1.0.0" }

@@ -896,7 +896,7 @@ pub fn finish_link_expanded<'link>(
     };
     let write_workers = write_workers.or(link_write_workers);
     let (written, input_pubs) = if let Some(workers) = write_workers {
-        let pool = LinkLifetime::new(memory::build_primed_route_pool(workers, arch.is_riscv())?, storage.is_one_shot());
+        let pool = LinkLifetime::new(memory::build_route_pool(workers, arch.is_riscv())?, storage.is_one_shot());
         rayon::join(|| pool.value().install(write), collect_pubs)
     } else {
         rayon::join(write, collect_pubs)
