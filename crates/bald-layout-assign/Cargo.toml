@@ -28,6 +28,7 @@ bald-folded-sections.workspace = true
 bald-layout-placement.workspace = true
 bald-layout-assign-records.workspace = true
 bald-layout-assign-values.workspace = true
+bald-layout-private-records.workspace = true
 bald-resolve-types.workspace = true
 anyhow.workspace = true
 bald-arm-cmse.workspace = true

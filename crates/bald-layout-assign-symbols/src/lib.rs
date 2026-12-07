@@ -66,7 +66,11 @@ pub fn relocation_globals(
     let filter = candidates.as_deref();
     let per_file: Vec<Vec<GlobalId>> = par_collect_ok(files.par_iter().enumerate().map(|(fi, obj)| -> Result<_> {
         let mut named = Vec::new();
-        if filter.is_some_and(|wanted| !resolution.file_globals[fi].iter().any(|g| wanted[g.index()])) {
+        if filter.is_some_and(|wanted| {
+            !resolution.file_globals[fi]
+                .iter()
+                .any(|g| bald_resolve_private::public(*g).is_some_and(|g| wanted[g.index()]))
+        }) {
             return Ok(named);
         }
         for (shndx, p) in placements[fi].iter().enumerate() {
@@ -84,7 +88,7 @@ pub fn relocation_globals(
             for rela in obj.relas_for(shndx)? {
                 let si = SymbolId::from_u32(rela.sym()).index();
                 if si >= obj.first_global {
-                    let Some(&global) = resolution.file_globals[fi].get(si - obj.first_global) else {
+                    let Some(&slot) = resolution.file_globals[fi].get(si - obj.first_global) else {
                         if p.out_sec == EH_FRAME_SEC
                             && eh
                                 .relocation_offset(InputSectionId::from_usize_unchecked(fi, shndx), rela.r_offset)
@@ -93,6 +97,11 @@ pub fn relocation_globals(
                             continue;
                         }
                         bail!("{}: relocation references bad symbol index {si}", obj.name);
+                    };
+                    // A private definition is no global: `.symtab` lists it
+                    // with its file's records regardless.
+                    let Some(global) = bald_resolve_private::public(slot) else {
+                        continue;
                     };
                     if filter.is_some_and(|wanted| !wanted[global.index()]) {
                         continue;

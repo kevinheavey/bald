@@ -45,8 +45,10 @@ pub fn section_target_from(
     let object = &files[file.index()];
     let index = symbol as usize;
     object.symbols.get(index)?;
-    let (file, index) = if index >= object.first_global {
-        let id = *file_globals.get(file.index())?.get(index - object.first_global)?;
+    let (file, index) = if index >= object.first_global
+        && let Some(id) =
+            bald_resolve_private::public(*file_globals.get(file.index())?.get(index - object.first_global)?)
+    {
         let Definition::Section(definition) = globals.get(id.index())?.def else {
             return None;
         };
@@ -331,12 +333,11 @@ pub fn converted_field(
         return Ok(false);
     }
     let symbol = relocation.sym() as usize;
-    let defined = if symbol < object.first_global {
-        object.sym_real_section(symbol).is_some()
-    } else {
-        globals
-            .get(symbol - object.first_global)
-            .is_some_and(|global| matches!(resolution.globals[global.index()].def, Definition::Section(_)))
+    let defined = match symbol.checked_sub(object.first_global).map(|row| globals.get(row).copied()) {
+        None | Some(Some(bald_resolve_private::PRIVATE)) => object.sym_real_section(symbol).is_some(),
+        Some(global) => {
+            global.is_some_and(|global| matches!(resolution.globals[global.index()].def, Definition::Section(_)))
+        }
     };
     if !defined {
         return Ok(false);

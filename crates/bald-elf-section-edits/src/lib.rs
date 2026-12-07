@@ -92,7 +92,10 @@ pub fn discard_common(
             }
             for relocation in file.relas_for(si)? {
                 let Some(local) = (relocation.sym() as usize).checked_sub(file.first_global) else { continue };
-                let Some(&id) = resolution.file_globals[fi].get(local) else { continue };
+                let Some(id) = resolution.file_globals[fi].get(local).copied().and_then(bald_resolve_private::public)
+                else {
+                    continue;
+                };
                 let global = &resolution.globals[id.index()];
                 if matches!(global.def, Definition::DiscardedCommon { .. }) {
                     return Err(bald_error::invalid_invocation(format!(
@@ -301,7 +304,8 @@ pub fn check_script_discarded_references(
                     }
                     continue;
                 };
-                let Some(&id) = resolution.file_globals[fi].get(local) else {
+                let Some(id) = resolution.file_globals[fi].get(local).copied().and_then(bald_resolve_private::public)
+                else {
                     continue;
                 };
                 let global = &resolution.globals[id.index()];

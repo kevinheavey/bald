@@ -1737,6 +1737,7 @@ dependencies = [
  "bald-error-core",
  "bald-input-types",
  "bald-layout-placement",
+ "bald-resolve-private",
  "bald-resolve-types",
  "rustc-hash",
 ]
@@ -1991,6 +1992,7 @@ dependencies = [
  "bald-layout-script-state",
  "bald-layout-types",
  "bald-output-section-bits",
+ "bald-resolve-private",
  "bald-resolve-types",
  "bald-script-env",
  "bald-script-expr",
@@ -2259,6 +2261,7 @@ dependencies = [
  "bald-elf-partial-policy",
  "bald-elf-post",
  "bald-elf-prepare",
+ "bald-elf-private-gate",
  "bald-elf-provide-facts",
  "bald-elf-replan",
  "bald-elf-reports",
@@ -2317,7 +2320,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-finish-resolution"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
@@ -2358,6 +2361,7 @@ dependencies = [
  "bald-output-io",
  "bald-rayon",
  "bald-resolve-dso-types",
+ "bald-resolve-private",
  "bald-resolve-run",
  "bald-resolve-shards",
  "bald-resolve-types",
@@ -2913,6 +2917,18 @@ dependencies = [
  "bald-symbol-insertion-names",
  "bald-timing",
  "rustc-hash",
+]
+
+[[package]]
+name = "bald-elf-private-gate"
+version = "1.0.0"
+dependencies = [
+ "bald-args-common",
+ "bald-args-elf",
+ "bald-elf-types",
+ "bald-env",
+ "bald-input-types",
+ "bald-resolve-private",
 ]
 
 [[package]]
@@ -3934,6 +3950,7 @@ dependencies = [
  "bald-layout-common-storage",
  "bald-layout-script-flags",
  "bald-rayon",
+ "bald-resolve-private",
  "bald-resolve-types",
  "bald-script-sections",
  "bald-section-class",
@@ -4015,7 +4032,7 @@ dependencies = [
 
 [[package]]
 name = "bald-env"
-version = "2.4.0"
+version = "2.5.0"
 dependencies = [
  "bald-default-cache",
  "windows-sys",
@@ -4177,6 +4194,7 @@ dependencies = [
  "bald-input-types",
  "bald-parallel-write",
  "bald-rayon",
+ "bald-resolve-private",
  "bald-resolve-shards",
  "bald-resolve-types",
  "bald-script-gc-roots",
@@ -4282,6 +4300,7 @@ dependencies = [
  "bald-eh-frame-read",
  "bald-elf-types",
  "bald-input-types",
+ "bald-resolve-private",
  "bald-resolve-types",
  "bald-section-class",
  "bald-symbol-pattern",
@@ -4382,6 +4401,7 @@ dependencies = [
  "bald-layout-types",
  "bald-rayon",
  "bald-reloc-scan",
+ "bald-resolve-private",
  "bald-resolve-types",
  "bald-script-sections",
  "bald-x86-got-relax",
@@ -5709,6 +5729,7 @@ dependencies = [
  "bald-layout-control",
  "bald-layout-dyn",
  "bald-layout-placement",
+ "bald-layout-private-records",
  "bald-layout-script-merge",
  "bald-layout-script-state",
  "bald-layout-segments",
@@ -5838,6 +5859,7 @@ dependencies = [
  "bald-layout-placement",
  "bald-parallel-write",
  "bald-rayon",
+ "bald-resolve-private",
  "bald-resolve-types",
  "rustc-hash",
 ]
@@ -5991,6 +6013,7 @@ dependencies = [
  "bald-parallel-write",
  "bald-performance-policy",
  "bald-rayon",
+ "bald-resolve-private",
  "bald-resolve-types",
  "bald-script-sections",
  "bald-test-support-output-section",
@@ -6339,6 +6362,7 @@ dependencies = [
  "bald-layout-merge-types",
  "bald-layout-placement",
  "bald-output-io",
+ "bald-resolve-private",
  "bald-resolve-types",
  "rustc-hash",
 ]
@@ -6879,6 +6903,7 @@ dependencies = [
  "bald-reloc-recovery-records",
  "bald-reloc-scan",
  "bald-reloc-scan-m68k",
+ "bald-resolve-private",
  "bald-resolve-types",
  "bald-version-script",
  "rustc-hash",
@@ -7196,6 +7221,7 @@ dependencies = [
  "bald-rayon",
  "bald-reloc",
  "bald-reloc-scan",
+ "bald-resolve-private",
  "bald-resolve-types",
 ]
 
@@ -7348,6 +7374,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-layout-private-records"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-elf-types",
+ "bald-env",
+ "bald-input-types",
+ "bald-layout-assign-values",
+ "bald-rayon",
+ "bald-resolve-private",
+ "bald-resolve-types",
+]
+
+[[package]]
 name = "bald-layout-records"
 version = "1.0.0"
 
@@ -7366,6 +7406,7 @@ dependencies = [
  "bald-ragged-table",
  "bald-rayon",
  "bald-reloc-records",
+ "bald-resolve-private",
  "bald-resolve-types",
  "bald-riscv-encoding",
  "rustc-hash",
@@ -7384,6 +7425,7 @@ dependencies = [
  "bald-layout-placement",
  "bald-layout-types",
  "bald-output-section-bits",
+ "bald-resolve-private",
  "bald-resolve-types",
  "bald-riscv-encoding",
 ]
@@ -8434,6 +8476,7 @@ dependencies = [
  "bald-input-types",
  "bald-lto-abi",
  "bald-lto-resolution",
+ "bald-resolve-private",
  "bald-resolve-types",
  "rustc-hash",
 ]
@@ -11341,6 +11384,7 @@ dependencies = [
  "bald-reloc",
  "bald-reloc-records",
  "bald-reloc-scan",
+ "bald-resolve-private",
  "bald-resolve-types",
 ]
 
@@ -11649,6 +11693,7 @@ dependencies = [
  "bald-output-apply-x86-64-errors",
  "bald-reloc",
  "bald-reloc-scan",
+ "bald-resolve-private",
  "bald-resolve-types",
  "bald-veneer-routes",
  "bald-x86-got-relax",
@@ -12125,6 +12170,7 @@ dependencies = [
  "bald-rayon",
  "bald-relink-reuse",
  "bald-reloc-scan",
+ "bald-resolve-private",
  "bald-resolve-types",
 ]
 
@@ -16339,6 +16385,7 @@ dependencies = [
  "bald-parallel-write",
  "bald-rayon",
  "bald-reloc-scan",
+ "bald-resolve-private",
  "bald-resolve-types",
  "rustc-hash",
 ]
@@ -16533,6 +16580,7 @@ dependencies = [
  "bald-layout-types",
  "bald-reloc-records",
  "bald-reloc-scan",
+ "bald-resolve-private",
 ]
 
 [[package]]
@@ -17324,7 +17372,7 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-names"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bald-input-storage",
  "hashbrown 0.15.5",
@@ -17336,6 +17384,15 @@ version = "2.0.0"
 dependencies = [
  "bald-input-types",
  "bald-parallel-write",
+]
+
+[[package]]
+name = "bald-resolve-private"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-types",
+ "bald-input-types",
+ "rustc-hash",
 ]
 
 [[package]]
@@ -17445,7 +17502,7 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-shards"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
@@ -17466,6 +17523,7 @@ dependencies = [
  "bald-resolve-name-keys",
  "bald-resolve-names",
  "bald-resolve-occ",
+ "bald-resolve-private",
  "bald-resolve-shard-state",
  "bald-resolve-types",
  "bald-wrap-rename",
@@ -17506,7 +17564,7 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-types"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bald-elf-types",
  "bald-global-name",
@@ -17515,6 +17573,7 @@ dependencies = [
  "bald-input-types",
  "bald-rayon",
  "bald-resolve-names",
+ "bald-resolve-private",
  "hashbrown 0.15.5",
  "rustc-hash",
 ]
@@ -18306,6 +18365,7 @@ dependencies = [
  "bald-input-types",
  "bald-name-routes",
  "bald-rayon",
+ "bald-resolve-private",
  "bald-resolve-types",
  "bald-symbol-insertion-names",
  "bald-test-support-elf-images",

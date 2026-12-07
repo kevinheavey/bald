@@ -379,8 +379,9 @@ impl Replayed {
                     if unranked == 0 {
                         return Vec::new();
                     }
+                    // A private definition's slot (`NONE`) names no global.
                     let unranked = ids.iter().map(|id| id.index() as u32);
-                    unranked.filter(|&id| table.slots[id as usize].rank == NONE).collect()
+                    unranked.filter(|&id| table.slots.get(id as usize).is_some_and(|slot| slot.rank == NONE)).collect()
                 })
                 .collect();
             for id in rest.into_iter().flatten() {
@@ -409,7 +410,9 @@ impl Replayed {
         } else {
             table.slots[..table.globals].par_iter().map(rank).collect()
         };
-        for id in resolution.file_globals.iter().flat_map(|ids| ids.iter()) {
+        for id in
+            resolution.file_globals.iter().flat_map(|ids| ids.iter().filter_map(|&id| bald_resolve_private::public(id)))
+        {
             if ranks[id.index()] == usize::MAX {
                 ranks[id.index()] = next;
                 next += 1;

@@ -77,15 +77,16 @@ pub fn plan<'link>(
                     if index >= file.symbols.len() {
                         continue;
                     }
-                    let (target_file, target_symbol) = if index < file.first_global {
-                        (fi, index)
-                    } else {
-                        let global = resolution.file_globals[fi][index - file.first_global];
-                        let Definition::Section(origin) = resolution.globals[global.index()].def else {
-                            continue;
+                    let (target_file, target_symbol) =
+                        if let Some(global) = resolution.symbol_global(fi, file.first_global, index) {
+                            let Definition::Section(origin) = resolution.globals[global.index()].def else {
+                                continue;
+                            };
+                            (origin.file.index(), origin.sym.index())
+                        } else {
+                            // A local, or a private definition: its own row.
+                            (fi, index)
                         };
-                        (origin.file.index(), origin.sym.index())
-                    };
                     let object = &files[target_file];
                     if let Some(section) = object.sym_real_section(target_symbol) {
                         let offset = (object.symbols[target_symbol].st_value)

@@ -60,15 +60,14 @@ pub fn folded_target(
     job: &Job,
     symbol: usize,
 ) -> bool {
-    let section = if symbol < obj.first_global {
-        obj.sym_real_section(symbol).map(|s| bald_input_types::InputSectionId::new(job.section.file(), s))
-    } else {
-        let id = resolution.file_globals[job.section.file().index()][symbol - obj.first_global];
+    let section = if let Some(id) = resolution.symbol_global(job.section.file().index(), obj.first_global, symbol) {
         resolution.globals[id.index()].def.section().and_then(|r| {
             layout.files[r.file.index()]
                 .sym_real_section(r.sym.index())
                 .map(|s| bald_input_types::InputSectionId::new(r.file, s))
         })
+    } else {
+        obj.sym_real_section(symbol).map(|s| bald_input_types::InputSectionId::new(job.section.file(), s))
     };
     section.is_some_and(|section| layout.icf_folded.contains(&section))
 }

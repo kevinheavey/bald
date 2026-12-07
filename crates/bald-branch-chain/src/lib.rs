@@ -170,7 +170,7 @@ pub fn resolved_target(
         {
             target = plt;
         }
-    } else if let Some(global) = sym.checked_sub(file.first_global).and_then(|at| resolution.file_globals[fi].get(at))
+    } else if let Some(global) = &resolution.symbol_global(fi, file.first_global, sym)
         && matches!(resolution.globals[global.index()].def, bald_resolve_types::Definition::Dynamic { .. })
     {
         // An executable's import is reached through its PLT entry; without

@@ -29,7 +29,8 @@ fn file_ranks_serial(resolution: &Resolution<'_>) -> Vec<usize> {
     let mut ranks = vec![usize::MAX; resolution.globals.len()];
     let mut next = 0;
     for globals in &resolution.file_globals {
-        for id in globals.iter() {
+        // A private definition's slot names no global.
+        for id in globals.iter().filter(|id| !bald_resolve_private::is_private(**id)) {
             if ranks[id.index()] == usize::MAX {
                 ranks[id.index()] = next;
                 next += 1;
@@ -62,13 +63,15 @@ fn file_ranks_parallel(resolution: &Resolution<'_>) -> Vec<usize> {
     resolution.file_globals.par_iter().enumerate().for_each(|(file, globals)| {
         for (position, id) in globals.iter().enumerate() {
             let here = point(file, position);
-            let slot = &first[id.index()];
+            let Some(slot) = first.get(id.index()) else { continue };
             if here < slot.load(Relaxed) {
                 slot.fetch_min(here, Relaxed);
             }
         }
     });
-    let owns = |file: usize, position: usize, id: &GlobalId| first[id.index()].load(Relaxed) == point(file, position);
+    let owns = |file: usize, position: usize, id: &GlobalId| {
+        first.get(id.index()).is_some_and(|first| first.load(Relaxed) == point(file, position))
+    };
     let counts: Vec<usize> = (resolution.file_globals.par_iter().enumerate())
         .map(|(file, globals)| globals.iter().enumerate().filter(|&(position, id)| owns(file, position, id)).count())
         .collect();

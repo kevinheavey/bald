@@ -235,8 +235,7 @@ fn referenced_heads(
                     let value = (relocation.r_addend + bias) as u64;
                     targets[i] = code_offset_min(layout, file, target, value, 0);
                 }
-            } else if index >= object.first_global {
-                let global = layout.resolution.file_globals[file][index - object.first_global];
+            } else if let Some(global) = layout.resolution.symbol_global(file, object.first_global, index) {
                 targets[0] = global_offset(layout, global);
             } else {
                 targets[0] = code_offset_min(layout, file, object.sym_real_section(index), symbol.st_value, 0);
@@ -394,15 +393,15 @@ fn view<'a, 'link>(
 /// Selected binding, not input visibility, determines whether the PLT is bypassed.
 fn plain_target(layout: EndbrLayout<'_, '_>, file: usize, object: &FileRef<'_>, index: usize) -> bool {
     use bald_reloc_scan::{GF_BASE_REL, GF_DYNAMIC, GF_IFUNC, GF_INTERPOSABLE, GF_RELAXABLE, GF_UNDEFINED_WEAK};
-    if index < object.first_global {
+    let Some(global) = layout.resolution.symbol_global(file, object.first_global, index) else {
+        // A local, or a private definition, which binds as one.
         return object.symbols.get(index).is_some_and(|symbol| {
             symbol.sym_type() != bald_elf_types::STT_GNU_IFUNC
                 && !symbol.is_undef()
                 && !symbol.is_abs()
                 && object.sym_real_section(index).is_some()
         });
-    }
-    let global = layout.resolution.file_globals[file][index - object.first_global];
+    };
     layout.global_flags.get(global.index()).is_some_and(|&flags| {
         flags & (GF_RELAXABLE | GF_BASE_REL) == (GF_RELAXABLE | GF_BASE_REL)
             && flags & (GF_INTERPOSABLE | GF_DYNAMIC | GF_IFUNC | GF_UNDEFINED_WEAK) == 0
@@ -424,8 +423,8 @@ fn binding(
     {
         return None;
     }
-    let (address, gnu_hidden) = if index >= object.first_global {
-        let global = layout.resolution.file_globals[file][index - object.first_global];
+    let (address, gnu_hidden) = if let Some(global) = layout.resolution.symbol_global(file, object.first_global, index)
+    {
         if !unique.get(global.index()).copied().unwrap_or(false) {
             return None;
         }
@@ -463,7 +462,9 @@ fn unique_bindings(layout: EndbrLayout<'_, '_>) -> Vec<bool> {
             if symbol.is_undef() || symbol.binding() == STB_LOCAL {
                 continue;
             }
-            let global = layout.resolution.file_globals[file][offset];
+            let Some(global) = bald_resolve_private::public(layout.resolution.file_globals[file][offset]) else {
+                continue;
+            };
             counts[global.index()] = counts[global.index()].saturating_add(1).min(2);
         }
     }

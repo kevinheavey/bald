@@ -187,7 +187,9 @@ pub fn fixed_target(
     let Some(index) = sym.checked_sub(obj.first_global) else {
         return obj.symbols.get(sym).is_some_and(|s| s.is_abs());
     };
-    let global = resolution.file_globals[file][index];
+    let Some(global) = bald_resolve_private::public(resolution.file_globals[file][index]) else {
+        return obj.symbols.get(sym).is_some_and(|s| s.is_abs());
+    };
     match resolution.globals[global.index()].def {
         Definition::Absolute { .. } => true,
         Definition::Section(r) => files[r.file.index()].symbols[r.sym.index()].is_abs(),

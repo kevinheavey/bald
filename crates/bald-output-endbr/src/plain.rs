@@ -43,8 +43,7 @@ fn heads(layout: EndbrLayout<'_, '_>, file: usize, object: &FileRef<'_>) -> Vec<
                 for bias in [0, 4] {
                     heads.extend(code_offset_min(layout, file, target, (relocation.r_addend + bias) as u64, 0));
                 }
-            } else if index >= object.first_global {
-                let global = layout.resolution.file_globals[file][index - object.first_global];
+            } else if let Some(global) = layout.resolution.symbol_global(file, object.first_global, index) {
                 heads.extend(global_offset(layout, global));
             } else {
                 heads.extend(code_offset_min(layout, file, object.sym_real_section(index), symbol.st_value, 0));

@@ -4,7 +4,7 @@ include.workspace = true
 license.workspace = true
 repository.workspace = true
 description.workspace = true
-version = "1.0.0"
+version = "2.0.0"
 edition.workspace = true
 rust-version.workspace = true
 
@@ -32,6 +32,7 @@ bald-layout-placement.workspace = true
 bald-version-script.workspace = true
 bald-resolve-run.workspace = true
 bald-resolve-types.workspace = true
+bald-resolve-private.workspace = true
 bald-args-elf.workspace = true
 bald-args-common.workspace = true
 bald-script-sections.workspace = true

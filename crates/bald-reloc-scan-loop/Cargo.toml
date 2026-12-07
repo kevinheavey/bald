@@ -16,6 +16,7 @@ anyhow.workspace = true
 bald-elf-types.workspace = true
 bald-elf-abi.workspace = true
 bald-input-types.workspace = true
+bald-resolve-private.workspace = true
 bald-layout-placement.workspace = true
 bald-layout-types.workspace = true
 bald-reloc-scan.workspace = true

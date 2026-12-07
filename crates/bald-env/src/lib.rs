@@ -162,6 +162,9 @@ vars! {
     MakeFlags = "MAKEFLAGS",
     /// Legacy Make flags.
     MFlags = "MFLAGS",
+    /// `1`: names defined once and named nowhere else get no global record
+    /// (private definitions), where the link's shape allows it.
+    InternalPrivateDefs = "BALD_INTERNAL_PRIVATE_DEFS",
 }
 
 impl Var {
@@ -594,6 +597,10 @@ pub fn no_onepass() -> bool {
 }
 pub fn verify_onepass() -> bool {
     checked(switch(Var::InternalVerifyOnepass).map(Option::unwrap_or_default))
+}
+/// `BALD_INTERNAL_PRIVATE_DEFS=1`: private definitions; off by default.
+pub fn private_defs() -> bool {
+    checked(switch(Var::InternalPrivateDefs).map(Option::unwrap_or_default))
 }
 
 /// The section whose ICF equivalence hash is explained on stderr.

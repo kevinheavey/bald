@@ -229,6 +229,12 @@ pub fn finish_link_expanded<'link>(
     let archive_visibility =
         bald_elf_common_policy::ArchiveVisibility::new(&args.elf.dynamic.exclude_libs, &excluded_lto_symbols);
     let required = RequiredSymbols::new(args.elf, &dsos);
+    let private = bald_elf_private_gate::policy(
+        args,
+        &files,
+        bald_elf_private_gate::Shape { has_dsos: !dsos.is_empty(), has_lto: lto.is_some() || lto_ir.is_some() },
+        (undefined.iter().chain(force_undefined.iter().flatten()).chain(&lto_undefined)).map(|name| name.as_bytes()),
+    );
     let resolution::ResolutionOutput { mut discarded, mut resolution, mut pre_core } = resolution::run(
         input_context,
         diagnostics,
@@ -271,6 +277,7 @@ pub fn finish_link_expanded<'link>(
                 just_symbols: &args.elf.linking.just_symbols,
                 script: args.elf.script.script_sections.as_deref(),
                 layout_control: &args.elf.layout.control,
+                private: private.as_ref(),
             },
             gc: bald_elf_common_policy::gc_exports::GcOptions {
                 lld: args.elf.linking.ld_lld,

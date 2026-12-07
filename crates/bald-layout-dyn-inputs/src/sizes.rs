@@ -36,7 +36,7 @@ pub fn settle(
             let relocation = object.relas_for(site.section().index())?.at(site.relocation().index());
             let global = (relocation.sym() as usize)
                 .checked_sub(object.first_global)
-                .and_then(|i| resolution.file_globals[file].get(i));
+                .and_then(|i| resolution.file_globals[file].get(i).copied().and_then(bald_resolve_private::public));
             if !(bald_reloc::size_site(arch, relocation.rtype())
                 && global.is_some_and(|g| flags[g.index()] & GF_STATIC_SIZE != 0))
             {
@@ -94,7 +94,7 @@ pub fn local_definitions(
                 })
                 && (relocation.sym() as usize)
                     .checked_sub(object.first_global)
-                    .and_then(|i| resolution.file_globals[file].get(i))
+                    .and_then(|i| resolution.file_globals[file].get(i).copied().and_then(bald_resolve_private::public))
                     .is_some_and(|global| flags[global.index()] & bald_reloc_scan::GF_BASE_REL != 0);
             if !local_size {
                 sites[kept] = site;
@@ -124,7 +124,7 @@ pub fn readonly_imports(
                 let relocation = object.relas_for(section)?.at(site.relocation().index());
                 (relocation.sym() as usize)
                     .checked_sub(object.first_global)
-                    .and_then(|i| resolution.file_globals[file].get(i))
+                    .and_then(|i| resolution.file_globals[file].get(i).copied().and_then(bald_resolve_private::public))
                     .is_some_and(|global| flags[global.index()] & bound == bound)
             } else {
                 false

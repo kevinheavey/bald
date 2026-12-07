@@ -381,20 +381,18 @@ impl<'a, 'link> RelocationLayout<'a, 'link> {
     /// input declaration may instead bind to a definition in another file.
     #[inline(always)]
     pub fn undefined_weak(&self, obj: &ObjectFile<'_>, resolution: &Resolution<'_>, symbol: InputSymbolId) -> bool {
-        let Some(index) = symbol.sym.index().checked_sub(obj.first_global) else {
+        let Some(global) = resolution.symbol_global(symbol.file.index(), obj.first_global, symbol.sym.index()) else {
             return false;
         };
-        let global = resolution.file_globals[symbol.file.index()][index];
         self.global_flags[global.index()] & bald_reloc_scan::GF_UNDEFINED_WEAK != 0
             && resolution.globals[global.index()].is_unbound_weak()
     }
 
     #[inline(always)]
     pub fn weak_tls(&self, obj: &ObjectFile<'_>, resolution: &Resolution<'_>, symbol: InputSymbolId) -> bool {
-        let Some(index) = symbol.sym.index().checked_sub(obj.first_global) else {
+        let Some(global) = resolution.symbol_global(symbol.file.index(), obj.first_global, symbol.sym.index()) else {
             return false;
         };
-        let global = resolution.file_globals[symbol.file.index()][index];
         let flags = self.global_flags[global.index()];
         flags & bald_reloc_scan::GF_UNDEFINED_WEAK != 0
             // LLD's local TLS expressions give an undefined weak symbol
@@ -502,14 +500,10 @@ impl<'a, 'link> RelocationLayout<'a, 'link> {
     ) -> bool {
         self.unapplied.is_some_and(|places| places.apply_relative)
             && obj.sections[job.section.section().index()].sh_flags & bald_elf_types::SHF_ALLOC != 0
-            && index
-                .checked_sub(obj.first_global)
-                .and_then(|local| resolution.file_globals[job.section.file().index()].get(local))
-                .is_some_and(|global| {
-                    self.global_flags[global.index()]
-                        & (bald_reloc_scan::GF_INTERPOSABLE | bald_reloc_scan::GF_BASE_REL)
-                        == bald_reloc_scan::GF_INTERPOSABLE
-                })
+            && resolution.symbol_global(job.section.file().index(), obj.first_global, index).is_some_and(|global| {
+                self.global_flags[global.index()] & (bald_reloc_scan::GF_INTERPOSABLE | bald_reloc_scan::GF_BASE_REL)
+                    == bald_reloc_scan::GF_INTERPOSABLE
+            })
     }
 
     /// A SIZE relocation's symbol size, unless a dynamic record supplies it
@@ -525,11 +519,7 @@ impl<'a, 'link> RelocationLayout<'a, 'link> {
         let alloc = obj.sections[section].sh_flags & bald_elf_types::SHF_ALLOC != 0;
         if alloc
             && matches!(self.arch, Arch::X86_64 | Arch::X86)
-            && let Some(global) = symbol
-                .sym
-                .index()
-                .checked_sub(obj.first_global)
-                .and_then(|i| resolution.file_globals[symbol.file.index()].get(i))
+            && let Some(global) = resolution.symbol_global(symbol.file.index(), obj.first_global, symbol.sym.index())
         {
             let flags = self.global_flags[global.index()];
             if self.arch == Arch::X86_64
@@ -578,11 +568,8 @@ impl<'a, 'link> RelocationLayout<'a, 'link> {
     /// and `-z nodynamic-undefined-weak` remain locally resolved.
     #[inline]
     pub fn tls_loader_bound(&self, obj: &ObjectFile<'_>, resolution: &Resolution<'_>, symbol: InputSymbolId) -> bool {
-        symbol
-            .sym
-            .index()
-            .checked_sub(obj.first_global)
-            .and_then(|index| resolution.file_globals[symbol.file.index()].get(index))
+        resolution
+            .symbol_global(symbol.file.index(), obj.first_global, symbol.sym.index())
             .is_some_and(|global| self.global_flags[global.index()] & bald_reloc_scan::GF_INTERPOSABLE != 0)
     }
 

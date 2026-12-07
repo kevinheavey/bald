@@ -69,10 +69,9 @@ pub fn report(
             }
             for relocation in file.relas_for(si)?.iter() {
                 let symbol = SymbolId::from_u32(relocation.sym());
-                let target = if symbol.index() < file.first_global {
-                    GotTarget::local(FileId::from_usize_unchecked(fi), symbol)
-                } else {
-                    GotTarget::global(resolution.file_globals[fi][symbol.index() - file.first_global])
+                let target = match resolution.symbol_global(fi, file.first_global, symbol.index()) {
+                    Some(global) => GotTarget::global(global),
+                    None => GotTarget::local(FileId::from_usize_unchecked(fi), symbol),
                 };
                 let Some(rows) = records.remove(&target) else {
                     continue;

@@ -554,8 +554,8 @@ fn build_object_symbols_inner<'a, 'link, const CURSOR: bool, const IFUNCS: bool,
     if (no_locals || file_local)
         && object.symbols.len() - local_capacity == 1
         && !matches!(object.symbols[local_capacity].sym_type(), STT_TLS | STT_SECTION)
+        && let Some(global) = bald_resolve_private::public(context.resolution.file_globals[file_index][0])
     {
-        let global = context.resolution.file_globals[file_index][0];
         let global = &context.resolution.globals[global.index()];
         let value = global.value;
         // Nonzero ordinary globals take none of the merge/TLS/discard flags.
@@ -800,7 +800,20 @@ fn build_object_symbols_inner<'a, 'link, const CURSOR: bool, const IFUNCS: bool,
         } else {
             None
         };
-        let global_index = file_globals[global_offset];
+        let Some(global_index) = bald_resolve_private::public(file_globals[global_offset]) else {
+            // A private definition is valued and flagged as a local of its
+            // file; `.symtab` lists it with the globals, not here.
+            let _ = visit_local::<CURSOR, IFUNCS, WIDE>(
+                context,
+                file_index,
+                (object, value_mask),
+                index,
+                (&mut values[index], &mut symbol_flags[index]),
+                &mut None,
+                &anchors,
+            );
+            continue;
+        };
         let global = &context.resolution.globals[global_index.index()];
         values[index] = global.value;
         // A surviving definition at address zero is not a discarded target.

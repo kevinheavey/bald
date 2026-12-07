@@ -299,12 +299,11 @@ fn relocation_target(
     let object = &files[file];
     if symbol >= object.symbols.len() {
         None
-    } else if symbol < object.first_global {
-        object.sym_real_section(symbol).map(|section| InputSectionId::from_usize_unchecked(file, section.index()))
+    } else if let Some(id) = resolution.symbol_global(file, object.first_global, symbol) {
+        definition_section(files, resolution.globals[id.index()].def)
     } else {
-        resolution.file_globals[file]
-            .get(symbol - object.first_global)
-            .and_then(|id| definition_section(files, resolution.globals[id.index()].def))
+        // A local or a private definition: its own section.
+        object.sym_real_section(symbol).map(|section| InputSectionId::from_usize_unchecked(file, section.index()))
     }
 }
 

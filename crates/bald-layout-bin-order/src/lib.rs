@@ -200,9 +200,10 @@ pub fn collect_call_graph(
     // that won may be in another object entirely.
     let section_of_sym = |file: usize, sym: usize| -> Option<InputSectionId> {
         let obj = &files[file];
-        let sym_ref = if sym >= obj.first_global {
-            let slot = sym - obj.first_global;
-            let gidx = *resolution.file_globals.get(file)?.get(slot)?;
+        let sym_ref = if sym >= obj.first_global
+            && let Some(gidx) =
+                bald_resolve_private::public(*resolution.file_globals.get(file)?.get(sym - obj.first_global)?)
+        {
             resolution.globals.get(gidx.index())?.def.section()?
         } else {
             InputSymbolId::from_usize_unchecked(file, sym)

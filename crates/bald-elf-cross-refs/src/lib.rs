@@ -19,7 +19,7 @@ pub enum TargetSection<'a> {
 }
 
 fn mapped_global(globals: &[GlobalId], first: usize, symbol: usize) -> Option<GlobalId> {
-    symbol.checked_sub(first).and_then(|index| globals.get(index)).copied()
+    bald_resolve_private::row_global(globals, first, symbol)
 }
 
 /// `NOCROSSREFS(.a .b)`: none of these output sections may reference

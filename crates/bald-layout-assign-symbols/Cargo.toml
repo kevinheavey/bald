@@ -21,6 +21,7 @@ bald-elf-ppc32.workspace = true
 bald-layout-placement.workspace = true
 bald-layout-common-storage.workspace = true
 bald-resolve-types.workspace = true
+bald-resolve-private.workspace = true
 anyhow.workspace = true
 bald-error.workspace = true
 rayon.workspace = true

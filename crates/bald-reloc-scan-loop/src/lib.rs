@@ -109,14 +109,13 @@ impl<'a> FileCx<'a> {
             has_ifuncs: common.has_ifuncs,
         }
     }
-    /// The global symbol `si` names: `None` for a local or an out-of-range
-    /// index.
+    /// The global symbol `si` names: `None` for a local, a private
+    /// definition (scanned as a local) or an out-of-range index.
     #[inline(always)]
     pub fn global(&self, si: usize) -> Option<GlobalId> {
         // `globals` has one entry per symbol from `first_global` on, so its
         // bound is the symbol table's.
-        let index = si.checked_sub(self.obj.first_global)?;
-        self.globals.get(index).copied()
+        bald_resolve_private::row_global(self.globals, self.obj.first_global, si)
     }
     /// `global` if that global has `flag` set.
     #[inline(always)]

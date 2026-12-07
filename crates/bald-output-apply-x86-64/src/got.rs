@@ -71,10 +71,8 @@ pub(crate) fn apply<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '
                     .dynamic
                     .as_ref()
                     .and_then(|dynamic| {
-                        let global = sym_idx
-                            .checked_sub(obj.first_global)
-                            .and_then(|index| resolution.file_globals[job.section.file().index()].get(index))?;
-                        dynamic.plt_addr(layout.outsecs, *global)
+                        let global = resolution.symbol_global(job.section.file().index(), obj.first_global, sym_idx)?;
+                        dynamic.plt_addr(layout.outsecs, global)
                     })
                     .map_or(s, |address| address as i64)
             } else {
@@ -91,10 +89,11 @@ pub(crate) fn apply<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '
         }
         Kind::GotPcRelative => {
             let may_relax = layout.x86_relax;
-            let global = (may_relax && sym_idx >= obj.first_global).then(|| {
-                let file_globals = &resolution.file_globals[job.section.file().index()];
-                layout.global_flags[file_globals[sym_idx - obj.first_global].index()]
-            });
+            // A private definition relaxes as a local does.
+            let global = may_relax
+                .then(|| resolution.symbol_global(job.section.file().index(), obj.first_global, sym_idx))
+                .flatten()
+                .map(|global| layout.global_flags[global.index()]);
             let symbol = &obj.symbols[sym_idx];
             let pic = layout.pie || layout.shared;
             let use_kind = if may_relax && gotpcrel_relaxable(global, symbol, pic, !layout.iplt.keys.is_empty()) {
