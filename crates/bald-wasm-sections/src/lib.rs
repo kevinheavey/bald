@@ -142,8 +142,7 @@ fn u32(reader: &mut Reader<'_>) -> Step<u32> {
 
 #[inline(always)]
 fn u32_multibyte(reader: &mut Reader<'_>) -> Step<u32> {
-    bald_binary_read::return_uleb128_2_or_3!(reader.bytes, reader.pos);
-    u32_general(reader)
+    bald_binary_read::leb128::read_uleb128_2_or_3(reader, |reader| (reader.bytes, &mut reader.pos), u32_general)
 }
 
 fn u32_general(reader: &mut Reader<'_>) -> Step<u32> {

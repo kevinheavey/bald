@@ -13,26 +13,29 @@ fn byte(bytes: &[u8], position: &mut usize) -> Result<u8, Leb128Error> {
     Ok(byte)
 }
 
-/// Return a two- or three-byte unsigned LEB128 value from the enclosing
-/// decoder. The caller has handled one-byte values. On fallthrough, the
-/// input position is unchanged.
-#[macro_export]
-macro_rules! return_uleb128_2_or_3 {
-    ($bytes:expr, $position:expr) => {
-        if let Some(bytes) = ($bytes).get(($position)..)
-            && bytes.len() >= 2
-        {
-            let low = u32::from(bytes[0] & 0x7f);
-            if bytes[1] < 0x80 {
-                ($position) += 2;
-                return Ok(low | (u32::from(bytes[1]) << 7));
-            }
-            if bytes.len() >= 3 && bytes[2] < 0x80 {
-                ($position) += 3;
-                return Ok(low | (u32::from(bytes[1] & 0x7f) << 7) | (u32::from(bytes[2]) << 14));
-            }
+/// Decode a two- or three-byte unsigned LEB128 value after the one-byte check.
+/// Pass longer and truncated inputs to the fallback at the original position.
+#[inline(always)]
+pub fn read_uleb128_2_or_3<R, E>(
+    reader: &mut R,
+    input: impl FnOnce(&mut R) -> (&[u8], &mut usize),
+    fallback: fn(&mut R) -> Result<u32, E>,
+) -> Result<u32, E> {
+    let (bytes, position) = input(reader);
+    if let Some(bytes) = bytes.get(*position..)
+        && bytes.len() >= 2
+    {
+        let low = u32::from(bytes[0] & 0x7f);
+        if bytes[1] < 0x80 {
+            *position += 2;
+            return Ok(low | (u32::from(bytes[1]) << 7));
         }
-    };
+        if bytes.len() >= 3 && bytes[2] < 0x80 {
+            *position += 3;
+            return Ok(low | (u32::from(bytes[1] & 0x7f) << 7) | (u32::from(bytes[2]) << 14));
+        }
+    }
+    fallback(reader)
 }
 
 /// Decode a u64, accepting padded encodings that still fit in ten bytes.
