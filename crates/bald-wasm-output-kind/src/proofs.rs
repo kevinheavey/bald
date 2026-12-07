@@ -117,19 +117,27 @@ fn table_request_phases_and_limits() {
 
 #[kani::proof]
 #[kani::unwind(8)]
-fn table_conflict_order_and_error_limit() {
+fn interface_conflict_order_and_error_limit() {
     use crate::table;
     let output = Requests { relocatable: kani::any(), shared: kani::any(), pie: kani::any() };
     let table = table::Requests { import: kani::any(), export: kani::any(), growable: kani::any() };
     let limit: usize = kani::any();
-    let Err(conflicts) = table.configure(output, kani::any()) else { return };
-    let mut actual = conflicts.messages(limit);
-    let mut count = 0;
+    let memory_export = kani::any();
+    let mut memory = crate::memory::Requests::default();
+    if memory_export {
+        memory.export(None);
+    }
+    let configured = output.interfaces(memory, table, kani::any());
     let rules = [
         ((output.shared || output.pie) && table.export, "-shared/-pie is incompatible with --export-table"),
         (output.relocatable && table.export, "--relocatable is incompatible with --export-table"),
         (output.relocatable && table.growable, "--relocatable is incompatible with --growable-table"),
+        (output.shared && memory_export, "--export-memory is incompatible with --shared"),
     ];
+    assert_eq!(configured.is_err(), rules.iter().any(|(applies, _)| *applies));
+    let Err(conflicts) = configured else { return };
+    let mut actual = conflicts.messages(limit);
+    let mut count = 0;
     for (applies, expected) in rules {
         if applies {
             let message = actual.next().unwrap();
@@ -142,7 +150,7 @@ fn table_conflict_order_and_error_limit() {
         }
     }
     assert!(actual.next().is_none());
-    kani::cover!(count == 3, "all three table configuration conflicts are reported");
+    kani::cover!(count == 4, "all four table and memory configuration conflicts are reported");
 }
 
 #[kani::proof]

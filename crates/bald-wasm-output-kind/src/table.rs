@@ -119,17 +119,11 @@ impl Requests {
 }
 
 impl Conflicts {
-    pub fn messages(self, limit: usize) -> impl Iterator<Item = &'static str> {
-        let limit = if limit == 0 { usize::MAX } else { limit };
+    pub(super) fn messages(self) -> [Option<&'static str>; 3] {
         [
             self.pic_export.then_some("-shared/-pie is incompatible with --export-table"),
             self.reloc_export.then_some("--relocatable is incompatible with --export-table"),
             self.reloc_growth.then_some("--relocatable is incompatible with --growable-table"),
         ]
-        .into_iter()
-        .flatten()
-        .enumerate()
-        .take(limit.saturating_add(1))
-        .map(move |(i, message)| if i == limit { super::ERROR_LIMIT_REACHED } else { message })
     }
 }

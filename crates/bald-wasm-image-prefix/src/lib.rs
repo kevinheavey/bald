@@ -193,7 +193,7 @@ pub fn emit(input: Prefix<'_, '_>) -> Result<(Vec<u8>, Vec<u8>)> {
         || !global_imports.is_empty()
         || !tag_imports.is_empty()
         || !tables.imports.is_empty()
-        || opts.import_memory.is_some()
+        || opts.memory_interface.imported()
     {
         p.clear();
         uint(
@@ -201,13 +201,13 @@ pub fn emit(input: Prefix<'_, '_>) -> Result<(Vec<u8>, Vec<u8>)> {
             imports.len() as u32
                 + global_imports.len() as u32
                 + tag_imports.len() as u32
-                + u32::from(opts.import_memory.is_some())
+                + u32::from(opts.memory_interface.imported())
                 + tables.imports.len() as u32,
         );
         // As in wasm-ld: the memory, then the table, the loader's bases,
         // the other imports and the GOT. Indices count each kind separately,
         // so the order of kinds is free.
-        if let Some((module, field)) = &opts.import_memory {
+        if let Some((module, field)) = opts.memory_interface.import() {
             name(&mut p, module);
             name(&mut p, field);
             p.push(2);
@@ -307,7 +307,7 @@ pub fn emit(input: Prefix<'_, '_>) -> Result<(Vec<u8>, Vec<u8>)> {
     p.clear();
     uint(&mut p, 1);
     bald_wasm_binary::binary::memory_type(&mut p, memory_type);
-    if opts.import_memory.is_none() {
+    if !opts.memory_interface.imported() {
         section(&mut output, 5, &p);
     }
     if !live_tags.is_empty() {

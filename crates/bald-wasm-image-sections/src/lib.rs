@@ -95,15 +95,15 @@ pub fn emit(input: Input<'_, '_>) -> Result<(usize, u8)> {
     let resolve = |r| patcher.resolve(r);
     let is_stub = |v| patcher.is_stub(v);
     let mut export_rows = Vec::new();
-    if let Some(name) = &opts.export_memory {
+    if let Some(name) = opts.memory_interface.export() {
         ensure!(!exports.contains_key(name) && !runtime_exports.contains(name), "conflicting export name: {name}");
-        export_rows.push((name.clone(), 2, 0));
+        export_rows.push((name.to_owned(), 2, 0));
     }
     // --export-all exports the table wasm-ld defines (not one imported).
     let export_table = opts.table.exported(opts.export_all);
     if let Some(table) = tables.indirect.filter(|_| export_table) {
         ensure!(
-            opts.export_memory.as_deref() != Some("__indirect_function_table"),
+            opts.memory_interface.export() != Some("__indirect_function_table"),
             "conflicting export name: __indirect_function_table"
         );
         if let Some(r) = exports.get("__indirect_function_table") {
@@ -240,7 +240,7 @@ pub fn emit(input: Input<'_, '_>) -> Result<(usize, u8)> {
     if opts.export_all && opts.shared_memory() && init_memory_id.is_some() {
         let flag = "__wasm_init_memory_flag";
         ensure!(
-            !export_ranks.contains_key(flag) && opts.export_memory.as_deref() != Some(flag),
+            !export_ranks.contains_key(flag) && opts.memory_interface.export() != Some(flag),
             "conflicting export name: {flag}"
         );
         // The flag is made by memory layout before section bounds. Both
@@ -266,7 +266,7 @@ pub fn emit(input: Input<'_, '_>) -> Result<(usize, u8)> {
     }
     let synthetic_export = |rows: &mut Vec<(String, u8, u32)>, name: &str, kind, index| -> Result<()> {
         ensure!(
-            !export_ranks.contains_key(name) && opts.export_memory.as_deref() != Some(name),
+            !export_ranks.contains_key(name) && opts.memory_interface.export() != Some(name),
             "conflicting export name: {name}"
         );
         let index = if kind == 0 {
@@ -297,7 +297,7 @@ pub fn emit(input: Input<'_, '_>) -> Result<(usize, u8)> {
     // the entry (a shared library's default), or by name. Code calling
     // __wasm_call_ctors (a reactor's _initialize) does not export it.
     if let Some(ctors_id) = ctors_id.filter(|_| want_ctors && asked) {
-        ensure!(opts.export_memory.as_deref() != Some(ctors), "conflicting export name: {ctors}");
+        ensure!(opts.memory_interface.export() != Some(ctors), "conflicting export name: {ctors}");
         if !export_rows.iter().any(|(n, _, _)| n == ctors) {
             export_rows.push(("__wasm_call_ctors".into(), 0, ctors_id));
         }

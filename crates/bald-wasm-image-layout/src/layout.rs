@@ -140,7 +140,7 @@ pub fn prepare<'ctx, 'a>(mut input: Image<'ctx, 'a>) -> Result<(Image<'ctx, 'a>,
     // wasm-ld always defines __wasm_call_ctors, and keeps it without
     // garbage collection.
     let emit_ctors = want_ctors || !constructors.is_empty() || (!opts.gc && !opts.relocatable());
-    let initialize_imported_bss = opts.import_memory.is_some()
+    let initialize_imported_bss = opts.memory_interface.imported()
         && !opts.emit_relocs
         && features.contains("bulk-memory")
         && (!commons.is_empty()

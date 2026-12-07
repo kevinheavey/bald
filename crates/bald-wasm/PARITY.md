@@ -109,6 +109,31 @@ The output-kind Kani suite checks table policy, error ordering and slot
 coordinates using wider arithmetic for every base, slot count and offset in
 both table widths. Linked fixtures exercise the mapping from functions to slots.
 
+### Memory import and export names
+
+For `--import-memory` and `--export-memory`, the last named spelling wins
+even if a bare flag follows it. Import names split at the first comma.
+Without a comma, the module name is `env`. Empty names are explicit values.
+For example, `--import-memory=host,heap --export-memory=public` imports
+`host.heap` and re-exports the same memory as `public`.
+
+Executables and PIEs export a defined memory as `memory` by default. An
+imported memory needs an explicit export request. Relocatable output omits
+memory exports. Shared output imports memory and rejects any explicit memory
+export, including with `--version`. A help request bypasses this check.
+When table and memory requests conflict, wasm-ld reports table errors first
+and applies one error limit across both.
+
+Kani checks one import or export flag from every prior request state, so the
+precedence rule holds for any number of flags. Separate harnesses check every
+combination of output flags and the order and limit of configuration errors.
+For all strings of up to four bytes made of commas and `x`, Kani also checks
+where the module and field split and whether the owned options preserve the
+original bytes. The output-kind runner compares the linked memory imports and exports in both
+address widths and all five output kinds, including empty names, Unicode names
+and re-exports. A Node test supplies the imported memory and checks that the
+re-export refers to that same object.
+
 ### Linear-memory options
 
 The parser keeps the last operand of each of `--initial-heap`, `--initial-memory`,

@@ -196,6 +196,48 @@ def compare_partial_bases(linker, reference, work):
     return count
 
 
+def memory_interface(image):
+    yaml = subprocess.check_output(["obj2yaml", image], text=True)
+    # Compare the scalar spellings from the same reader, including quoted empty names.
+    imports = re.findall(r"^      - Module: +(.+)\n        Field: +(.+)\n        Kind: +MEMORY$", yaml, re.M)
+    definitions = re.findall(r"^  - Type: +MEMORY$", yaml, re.M)
+    exports = re.findall(r"^      - Name: +(.+)\n        Kind: +MEMORY\n        Index: +(\d+)$", yaml, re.M)
+    if len(imports) + len(definitions) != 1 or len(exports) > 1 or any(index != "0" for _, index in exports):
+        raise ValueError(("invalid memory interface", imports, definitions, exports))
+    return tuple(imports), tuple(exports)
+
+
+def compare_memory_interfaces(linker, reference, work):
+    cases = set()
+    for mode in ((), ("-r",), ("--pie",), ("--shared",), ("-r", "--shared")):
+        for imp in ((), ("--import-memory",), ("--import-memory=heap",), ("--import-memory=host,field",)):
+            for exp in ((), ("--export-memory",), ("--export-memory=public",)):
+                cases.add((*mode, *imp, *exp))
+        for flag in ("--import-memory", "--export-memory"):
+            for operands in (("",), (",",), (",field",), ("host,",), ("host,a,b",), ("δοκιμή,名=1",),
+                             (None, "old", "new"), ("old", None), ("old", "new", None), ("old", "", None)):
+                cases.add((*mode, *(flag if name is None else f"{flag}={name}" for name in operands)))
+        cases.add((*mode, "--import-memory=host,field", "--export-memory=visible", "--export-all"))
+        cases.add((*mode, "--export-memory=visible", "--import-memory", "--export-memory", "--import-memory=x,"))
+    for mode in (("--shared",), ("-r", "--shared"), ("--pie", "--shared"),
+                 ("-r", "--pie", "--shared", "--no-pie")):
+        for table in ((), ("--export-table",), ("--export-table", "--growable-table")):
+            for tail in ((), ("--version",), ("--help",), ("--error-limit=0",),
+                         ("--error-limit=1",), ("--error-limit=2",), ("--error-limit=3",)):
+                cases.add((*mode, "--export-memory=", *table, *tail))
+    for width in (32, 64):
+        obj = work / "memory-name.o"
+        subprocess.run(["clang", f"--target=wasm{width}", "-O2", "-fPIC", "-x", "c", "-c", "-", "-o", obj],
+                       input="void _start(void) {}", text=True, check=True)
+        for seq in sorted(cases):
+            args = (f"-mwasm{width}", "--experimental-pic", *seq)
+            reference_interface = outcome(reference, args, obj, work / "ref.wasm", memory_interface)
+            got = outcome(linker, args, obj, work / "bald.wasm", memory_interface)
+            if got != reference_interface:
+                raise ValueError((args, reference_interface, got))
+    return len(cases) * 2
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--linker", type=Path, required=True)
@@ -205,4 +247,5 @@ if __name__ == "__main__":
         count = compare(args.linker.resolve(strict=True), args.reference, Path(directory))
         tables = compare_tables(args.linker.resolve(strict=True), args.reference, Path(directory))
         partial = compare_partial_bases(args.linker.resolve(strict=True), args.reference, Path(directory))
-    print(f"Verified {count} WebAssembly output-kind, {tables} table-option and {partial} partial-link comparisons.")
+        names = compare_memory_interfaces(args.linker.resolve(strict=True), args.reference, Path(directory))
+    print(f"Verified {count} output-kind, {tables} table-option, {partial} partial-link and {names} memory-interface comparisons.")

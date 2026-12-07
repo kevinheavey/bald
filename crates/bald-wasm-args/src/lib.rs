@@ -223,8 +223,7 @@ fn parse_with(
     let mut explicit_merge_data_segments = None;
     let mut explicit_entry = false;
     let mut explicit_export_dynamic = None;
-    let (mut named_memory_import, mut named_memory_export) = (None, None);
-    let mut explicit_memory_export = false;
+    let mut memory_names = output::memory::Requests::default();
     let mut unknown_z = Vec::new();
     // The inputs in command-line order, with whether each is in a
     // --whole-archive span.
@@ -577,21 +576,8 @@ fn parse_with(
                 "--no-warnings" => opts.no_warnings = true,
                 "--export" => opts.exports.push(value()?.to_owned()),
                 "--export-if-defined" => opts.export_if_defined.push(value()?.to_owned()),
-                "--import-memory" => {
-                    opts.import_memory = Some(("env".into(), "memory".into()));
-                    if let Some(v) = inline {
-                        // Like wasm-ld 22+, a bare name imports from `env`.
-                        let (module, name) = v.split_once(',').unwrap_or(("env", v));
-                        named_memory_import = Some((module.into(), name.into()));
-                    }
-                }
-                "--export-memory" => {
-                    explicit_memory_export = true;
-                    opts.export_memory = Some("memory".into());
-                    if let Some(name) = inline {
-                        named_memory_export = Some(name.into());
-                    }
-                }
+                "--import-memory" => memory_names.import(inline),
+                "--export-memory" => memory_names.export(inline),
                 "--import-table" => table.import = true,
                 "--export-table" => table.export = true,
                 "--growable-table" => table.growable = true,
@@ -746,8 +732,8 @@ fn parse_with(
     if let Some(requests) = memory {
         opts.memory = requests.resolve().map_err(|e| message(e.to_string()))?;
     }
-    let table = table
-        .configure(output, cooperative_threading)
+    let (memory_names, table) = output
+        .interfaces(memory_names, table, cooperative_threading)
         .map_err(|conflicts| message(conflicts.messages(opts.error_limit).collect::<Vec<_>>().join("\n")))?;
     if version {
         return Ok(None);
@@ -830,15 +816,7 @@ fn parse_with(
     }
     // As in wasm-ld, -r --shared output exports nothing by default.
     opts.export_dynamic = explicit_export_dynamic.unwrap_or(opts.shared() && !opts.relocatable());
-    if let Some(import) = named_memory_import {
-        opts.import_memory = Some(import);
-    }
-    if let Some(name) = named_memory_export {
-        opts.export_memory = Some(name);
-    }
-    if !explicit_memory_export && (opts.import_memory.is_some() || opts.shared()) {
-        opts.export_memory = None;
-    }
+    opts.memory_interface = memory_names.into_owned();
     if opts.pic() {
         ensure!(
             opts.global_base.is_none_or(|base| base == 0) && (!explicit_table_base || opts.table_base == 0),
@@ -846,11 +824,6 @@ fn parse_with(
         );
         // As in wasm-ld, the loader owns the table, while memory limits and
         // the initial heap still apply to the memory the module asks for.
-        if opts.shared() {
-            ensure!(opts.export_memory.is_none(), "--export-memory is incompatible with --shared");
-            opts.import_memory.get_or_insert_with(|| ("env".into(), "memory".into()));
-            opts.export_memory = None;
-        }
         opts.table_base = 0;
         opts.global_base = Some(0);
         // The dynamic loader owns stack allocation for both PIE and shared output.

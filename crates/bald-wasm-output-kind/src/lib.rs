@@ -1,5 +1,6 @@
 //! Output flags describe requests until the last --[no-]pie is known.
 #![forbid(unsafe_code)]
+pub mod memory;
 pub mod table;
 
 const ERROR_LIMIT_REACHED: &str = "too many errors emitted, stopping now (use -error-limit=0 to see all errors)";
@@ -77,6 +78,40 @@ impl Requests {
             (true, false, true) => Err(Conflict::PieWithRelocatable),
             (true, true, true) => Err(Conflict::PieWithBoth),
         }
+    }
+}
+
+#[derive(Debug)]
+pub struct InterfaceConflicts {
+    table: Option<table::Conflicts>,
+    memory_export: bool,
+}
+
+impl Requests {
+    pub fn interfaces<'a>(
+        self,
+        memory: memory::Requests<'a>,
+        table: table::Requests,
+        cooperative: bool,
+    ) -> Result<(memory::Interface<&'a str>, table::Configured), InterfaceConflicts> {
+        match (memory.resolve(self), table.configure(self, cooperative)) {
+            (Some(memory), Ok(table)) => Ok((memory, table)),
+            (memory, table) => Err(InterfaceConflicts { table: table.err(), memory_export: memory.is_none() }),
+        }
+    }
+}
+
+impl InterfaceConflicts {
+    pub fn messages(self, limit: usize) -> impl Iterator<Item = &'static str> {
+        let limit = if limit == 0 { usize::MAX } else { limit };
+        let [pic_export, reloc_export, reloc_growth] = self.table.map_or([None; 3], table::Conflicts::messages);
+        let memory_export = self.memory_export.then_some("--export-memory is incompatible with --shared");
+        [pic_export, reloc_export, reloc_growth, memory_export]
+            .into_iter()
+            .flatten()
+            .enumerate()
+            .take(limit.saturating_add(1))
+            .map(move |(i, message)| if i == limit { ERROR_LIMIT_REACHED } else { message })
     }
 }
 

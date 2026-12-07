@@ -163,9 +163,7 @@ pub fn emit(
     }
     // As in wasm-ld, the output defines the memory that holds the data,
     // unless --import-memory or --shared asks for the import.
-    let memory_import = (opts.import_memory.as_ref())
-        .map(|(module, name)| (module.as_str(), name.as_str()))
-        .or(opts.shared().then_some(("env", "memory")));
+    let memory_import = opts.memory_interface.import();
     let mut memory = Vec::new();
     memory_type(&mut memory, limits);
     uint(&mut p, types.values.len() as u32);

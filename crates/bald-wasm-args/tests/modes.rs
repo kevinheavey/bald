@@ -68,8 +68,8 @@ fn cancelling_pie_restores_the_defaults_of_the_remaining_kind() {
         assert_eq!(opts.gc, collect);
         assert_eq!(opts.merge_data_segments, collect);
         assert_eq!(opts.export_dynamic, export);
-        assert_eq!(opts.import_memory.is_some(), kind.shared());
-        assert_eq!(opts.export_memory.is_some(), !kind.shared());
+        assert_eq!(opts.memory_interface.imported(), kind.shared());
+        assert_eq!(opts.memory_interface.export().is_some(), !kind.shared() && !kind.relocatable());
     }
 }
 
@@ -88,4 +88,30 @@ fn version_observes_table_configuration_errors() {
     assert!(parse(&["--version", "--import-table", "--export-table"], false).unwrap().is_none());
     args.push("--help");
     assert!(parse(&args, false).unwrap().is_none());
+}
+
+#[test]
+fn shared_memory_export_is_checked_before_version_and_after_help() {
+    let flags = ["--shared", "--export-memory=", "--version"];
+    assert_eq!(parse(&flags, false).err().unwrap().to_string(), "--export-memory is incompatible with --shared");
+    assert!(parse(&["--help", "--shared", "--export-memory="], false).unwrap().is_none());
+
+    let error =
+        parse(&["-r", "--shared", "--growable-table", "--export-memory", "--error-limit=1"], false).err().unwrap();
+    assert_eq!(
+        error.to_string(),
+        "--relocatable is incompatible with --growable-table\n\
+        too many errors emitted, stopping now (use -error-limit=0 to see all errors)"
+    );
+}
+
+#[test]
+fn named_memory_operands_survive_bare_flags_and_become_owned() {
+    let (opts, _) = {
+        let source = String::from("--import-memory=,heap,aux");
+        let export = String::from("--export-memory=");
+        parse(&["-o", "out", "in.o", &source, &export, "--import-memory", "--export-memory"], false).unwrap().unwrap()
+    };
+    assert_eq!(opts.memory_interface.import(), Some(("", "heap,aux")));
+    assert_eq!(opts.memory_interface.export(), Some(""));
 }
