@@ -122,3 +122,14 @@ fn allow_undefined_file_contents_reach_the_relink_key() {
     assert_ne!(first, edited);
     assert_ne!(parse(&["a.o"], false).unwrap().unwrap().0.aux_hash, first);
 }
+
+#[test]
+fn filenames_with_equals_keep_their_input_positions_and_archive_modes() {
+    let first = "input=--color-diagnostics.o";
+    let archive = "archive=--no-whole-archive.a";
+    let args = [first, "", "--whole-archive", archive, "--no-whole-archive", "--", "--color-diagnostics"];
+    let (opts, _) = parse(&args, false).unwrap().unwrap();
+    assert_eq!(opts.inputs, [(first.into(), false), (archive.into(), true), ("--color-diagnostics".into(), false)]);
+    assert_eq!(opts.direct_inputs, [first, archive].map(|path| (path.as_ptr() as usize, path.len())));
+    assert!(!opts.color_diagnostics);
+}

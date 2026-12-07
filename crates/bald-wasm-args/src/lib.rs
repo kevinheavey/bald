@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 use anyhow::{Context, Result, ensure};
+use bald_args_diagnostics::ColorMode;
 use bald_error::implementation::{io_context_message, literal, message, missing, missing_message};
 use bald_lld_lto_options::wasm::{Requests as WorkerRequests, ThreadError};
 use bald_wasm_binary::build_id;
@@ -274,6 +275,7 @@ fn parse_with(
     // The -Bstatic/-Bdynamic state at each input; an argument that adds
     // inputs never changes the state.
     let mut input_modes = Vec::new();
+    let mut color_option = None;
     let mut option_error = None;
     while let Some(arg) = args.next() {
         input_modes.resize(inputs.len(), static_libraries);
@@ -282,8 +284,12 @@ fn parse_with(
             inputs.push((Named::Path(path), whole));
             continue;
         }
-        // wasm-ld skips an empty argument (`-Wl,` leaves one).
-        if arg.is_empty() {
+        if !arg.starts_with('-') {
+            // wasm-ld skips an empty argument (`-Wl,` leaves one).
+            if !arg.is_empty() {
+                opts.direct_inputs.push((arg.as_ptr() as usize, arg.len()));
+                inputs.push((Named::Path(arg.into()), whole));
+            }
             continue;
         }
         // A joined short option keeps an `=` in its value: `-o=out` names `=out`.
@@ -585,16 +591,7 @@ fn parse_with(
                     opts.error_limit = bald_args_spelling::numbers::llvm_signed(value()?, 10)
                         .ok_or_else(|| literal("invalid error limit"))? as usize
                 }
-                "--color-diagnostics" => {
-                    use std::io::IsTerminal;
-                    opts.color_diagnostics = match inline.unwrap_or("always") {
-                        "always" => true,
-                        "never" => false,
-                        "auto" => std::io::stderr().is_terminal(),
-                        _ => return Err(literal("invalid diagnostics color mode")),
-                    };
-                }
-                "--no-color-diagnostics" => opts.color_diagnostics = false,
+                "--color-diagnostics" | "--no-color-diagnostics" => color_option = Some(arg),
                 "--warn-unresolved-symbols" => opts.warn_unresolved = true,
                 "--error-unresolved-symbols" => opts.warn_unresolved = false,
                 "--no-warnings" => opts.no_warnings = true,
@@ -682,13 +679,7 @@ fn parse_with(
                 _ if arg.starts_with("-l") => {
                     inputs.push((Named::Library(arg[2..].to_owned()), whole));
                 }
-                _ if arg.starts_with('-') => {
-                    return Err(message(format!("unsupported WebAssembly option: {arg}")));
-                }
-                _ => {
-                    opts.direct_inputs.push((arg.as_ptr() as usize, arg.len()));
-                    inputs.push((Named::Path(arg.into()), whole));
-                }
+                _ => return Err(message(format!("unsupported WebAssembly option: {arg}"))),
             }
             Ok(())
         })();
@@ -730,6 +721,11 @@ fn parse_with(
         } else {
             print!("{}", bald_args_gnu_defaults::lld_version(false));
         }
+    }
+    if let Some(value) = color_option.and_then(bald_args_diagnostics::color_value) {
+        opts.color_diagnostics = ColorMode::parse(value)
+            .ok_or_else(|| message(format!("unknown option: --color-diagnostics={value}")))?
+            .enabled();
     }
     if let Some(error) = option_error {
         return Err(error);

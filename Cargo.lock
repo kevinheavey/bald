@@ -370,6 +370,7 @@ dependencies = [
 name = "bald-args-diagnostics"
 version = "1.0.0"
 dependencies = [
+ "bald-args-spelling",
  "bald-demangle",
  "bald-input-file-name",
 ]

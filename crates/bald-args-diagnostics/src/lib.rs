@@ -9,52 +9,73 @@ pub fn requested_color(args: &[&str]) -> bool {
 /// Resolve early error color using the selected frontend's operand grammar.
 /// Scan only through the last candidate and do no grammar work without one.
 pub fn color_with_operands(args: &[&str], separate_value: impl Fn(&str) -> bool) -> bool {
-    let end = args.iter().rposition(|arg| is_color_option(arg)).map_or(0, |at| at + 1);
-    let mut at = 0;
-    color_from(std::iter::from_fn(|| {
-        let arg = *args[..end].get(at)?;
-        if arg == "--" {
-            at = end;
-            return None;
+    let Some(last_candidate) = args.iter().rposition(|arg| color_value(arg).is_some()) else { return false };
+    let mut last = None;
+    let mut operand = false;
+    for (at, &arg) in args.iter().enumerate() {
+        if !operand {
+            if arg == "--" {
+                break;
+            }
+            if let Some(value) = color_value(arg) {
+                last = Some(value);
+            }
         }
-        at += 1 + usize::from(separate_value(arg));
-        Some(arg)
-    }))
+        if at == last_candidate {
+            break;
+        }
+        operand = !operand && separate_value(arg);
+    }
+    last.and_then(ColorMode::parse).is_some_and(ColorMode::enabled)
 }
 
-enum Color {
+/// The supported values of a diagnostic color option.
+pub enum ColorMode {
     Always,
     Never,
     Auto,
 }
-#[inline]
-fn color_setting(arg: &str) -> Option<Color> {
-    match arg {
-        "--color-diagnostics" | "-color-diagnostics" | "--color-diagnostics=always" | "-color-diagnostics=always" => {
-            Some(Color::Always)
+
+impl ColorMode {
+    #[inline]
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "always" => Some(Self::Always),
+            "never" => Some(Self::Never),
+            "auto" => Some(Self::Auto),
+            _ => None,
         }
-        "--no-color-diagnostics"
-        | "-no-color-diagnostics"
-        | "--color-diagnostics=never"
-        | "-color-diagnostics=never" => Some(Color::Never),
-        "--color-diagnostics=auto" | "-color-diagnostics=auto" => Some(Color::Auto),
-        _ => None,
+    }
+
+    #[inline]
+    pub fn enabled(self) -> bool {
+        match self {
+            Self::Always => true,
+            Self::Never => false,
+            Self::Auto => std::io::IsTerminal::is_terminal(&std::io::stderr()),
+        }
+    }
+}
+
+/// Extract the requested mode, including an unrecognized value that a later option can replace.
+#[inline]
+pub fn color_value(arg: &str) -> Option<&str> {
+    match arg {
+        "--color-diagnostics" | "-color-diagnostics" => Some("always"),
+        "--no-color-diagnostics" | "-no-color-diagnostics" => Some("never"),
+        _ => arg.strip_prefix("--color-diagnostics=").or_else(|| arg.strip_prefix("-color-diagnostics=")),
     }
 }
 
 /// Recognize settings before consulting a command's operand grammar.
 #[inline]
 pub fn is_color_option(arg: &str) -> bool {
-    color_setting(arg).is_some()
+    color_value(arg).and_then(ColorMode::parse).is_some()
 }
 
 /// Resolve color from option tokens supplied by the selected grammar.
 pub fn color_from<'a>(args: impl Iterator<Item = &'a str>) -> bool {
-    match args.filter_map(color_setting).last() {
-        Some(Color::Always) => true,
-        Some(Color::Auto) => std::io::IsTerminal::is_terminal(&std::io::stderr()),
-        Some(Color::Never) | None => false,
-    }
+    args.filter_map(color_value).filter_map(ColorMode::parse).last().is_some_and(ColorMode::enabled)
 }
 
 /// Per-link warning and diagnostic policy.
