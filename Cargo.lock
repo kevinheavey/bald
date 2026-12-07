@@ -5334,12 +5334,13 @@ dependencies = [
 
 [[package]]
 name = "bald-input-probe"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "bald-input-cache-state",
  "bald-input-load",
  "bald-input-name",
+ "tempfile",
 ]
 
 [[package]]
