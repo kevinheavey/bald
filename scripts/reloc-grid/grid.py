@@ -18,7 +18,6 @@ stored apart from the plain ones (results/<arch>.opt.jsonl, report-opt.txt).
 """
 
 import argparse
-import concurrent.futures as cf
 import importlib
 import json
 import os
@@ -27,6 +26,9 @@ import shutil
 import subprocess
 import sys
 import time
+
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from reloc_grid_run import add_cold_parsers, run_cells  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import config  # noqa: E402
@@ -410,38 +412,13 @@ def cmd_run(args):
             if not cells:
                 continue
             ctx.build_common(opts=bool(options.select(args.options)))
-            shutil.rmtree(ctx.work, ignore_errors=True)
-            os.makedirs(ctx.work)
-            t0 = time.time()
-            path = results_path(arch, args)
-            # A filtered run replaces only its own cells' records.
-            keep = {}
-            if args.filter or args.limit:
-                # ... and drops records of cells the module no longer has.
-                valid = {c["id"] for c in all_cells(ctx.mod, args)}
-                keep = {r["id"]: r for r in load_results([arch], args) if r["id"] in valid}
-            n = 0
-            with cf.ThreadPoolExecutor(args.jobs) as ex:
-                for rec in ex.map(lambda c: ctx.do_cell(c, args.keep), cells):
-                    keep[rec["id"]] = rec
-                    n += 1
-                    if n % 500 == 0:
-                        print(f"{arch}: {n}/{len(cells)} {time.time() - t0:.0f}s", flush=True)
-            with open(path + ".tmp", "w") as f:
-                for rec in keep.values():
-                    f.write(json.dumps(rec, separators=(",", ":")) + "\n")
-            os.replace(path + ".tmp", path)
-            el = time.time() - t0
-            m = dict(meta, arch=arch, cells=len(cells), seconds=round(el), jobs=args.jobs,
-                     filter=args.filter, options=args.options, binutils=config.BINUTILS,
-                     **tool_versions(ctx))
-            if args.filter or args.limit:
-                m["partial"] = True
-            with open(results_path(arch, args, "meta.json"), "w") as f:
-                json.dump(m, f, indent=1)
-            print(f"{arch}: {len(cells)} cells in {el:.0f}s")
-            if not args.keep:
-                shutil.rmtree(ctx.work, ignore_errors=True)
+            run_cells(ctx, arch, cells, args, results_path(arch, args),
+                      results_path(arch, args, "meta.json"), meta,
+                      all_cells=lambda: all_cells(ctx.mod, args),
+                      load_results=lambda: load_results([arch], args),
+                      tool_metadata=lambda: dict(options=args.options, binutils=config.BINUTILS,
+                                                 **tool_versions(ctx)),
+                      progress_every=500)
     finally:
         release_snapshot()
     cmd_report(args)
@@ -512,26 +489,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     sp = p.add_subparsers(dest="cmd", required=True)
-    r = sp.add_parser("run")
-    r.add_argument("--fail-on-untriaged", action="store_true")
-    r.add_argument("--arch")
-    r.add_argument("--jobs", type=int, default=os.cpu_count())
-    r.add_argument("--filter")
-    r.add_argument("--limit", type=int)
-    r.add_argument("--keep", action="store_true")
-    r.add_argument("-v", "--verbose", action="store_true")
-    r.add_argument("--options", default="none")
-    rp = sp.add_parser("report")
-    rp.add_argument("--fail-on-untriaged", action="store_true")
-    rp.add_argument("--arch")
-    rp.add_argument("-v", "--verbose", action="store_true")
-    rp.add_argument("--options", default="none")
-    o = sp.add_parser("one")
-    o.add_argument("id")
-    ls = sp.add_parser("list")
-    ls.add_argument("--arch")
-    ls.add_argument("--filter")
-    ls.add_argument("--options", default="none")
+    add_cold_parsers(sp, elf=True)
     import warm  # the warm mode (warm.py): warm, warm-report, warm-one
     cmds = {"run": cmd_run, "report": cmd_report, "one": cmd_one, "list": cmd_list,
             **warm.add_parsers(sp)}
