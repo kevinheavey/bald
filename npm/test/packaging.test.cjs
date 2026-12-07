@@ -159,14 +159,19 @@ function npm(args, options) {
   return cli ? run(process.execPath, [cli, ...args], options) : run('npm', args, options);
 }
 
-function pack(directory) {
-  const packed = JSON.parse(npm(['pack', '--json', '--ignore-scripts', '--offline'], { cwd: directory }));
-  const [result] = Array.isArray(packed) ? packed : Object.values(packed);
-  const files = result.files.map(file => file.path);
-  assert.ok(files.includes('LICENSE'));
-  assert.ok(files.includes('README.md'));
-  assert.ok(!files.some(file => file.startsWith('test/') || file.startsWith('native/')));
-  return path.join(directory, result.filename);
+function pack(directory, packages) {
+  const packed = JSON.parse(npm(['pack', '--json', '--ignore-scripts', '--offline', '--',
+    ...packages.map(name => `./${name}`)], { cwd: directory }));
+  const tarballs = new Map();
+  for (const result of Object.values(packed)) {
+    const files = result.files.map(file => file.path);
+    assert.ok(files.includes('LICENSE'));
+    assert.ok(files.includes('README.md'));
+    assert.ok(!files.some(file => file.startsWith('test/') || file.startsWith('native/')));
+    tarballs.set(result.name, path.join(directory, result.filename));
+  }
+  assert.equal(tarballs.size, packages.length);
+  return tarballs;
 }
 
 function compileFixture(root) {
@@ -183,7 +188,7 @@ fn main() {
     }
 }
 `);
-  run('rustc', [source, '-o', executable]);
+  run('rustc', [source, '-C', 'strip=symbols', '-o', executable]);
   return executable;
 }
 
@@ -230,10 +235,10 @@ test('tarballs install native commands globally without using Node at runtime', 
   prepare({ ...input, scope });
   const args = ['--version', 'argument with spaces', '$(literal)', '--flag=a&b'];
 
+  const payloads = pack(input.output, commands.map(command => `${command}-${key}`));
   for (const command of commands) {
-    const payload = `${command}-${key}`;
-    const name = `${scope}/${payload}`;
-    const payloadTarball = pack(path.join(input.output, payload));
+    const name = `${scope}/${command}-${key}`;
+    const payloadTarball = payloads.get(name);
     const directory = path.join(input.output, command);
     const installScript = path.join(directory, 'install.cjs');
     const missing = spawnSync(process.execPath, [installScript], { encoding: 'utf8' });
@@ -246,13 +251,17 @@ test('tarballs install native commands globally without using Node at runtime', 
     const manifest = JSON.parse(fs.readFileSync(file));
     manifest.optionalDependencies[name] = `file:${payloadTarball.replaceAll('\\', '/')}`;
     fs.writeFileSync(file, JSON.stringify(manifest));
+  }
+  const frontends = pack(input.output, commands);
+  for (const command of commands) {
     const prefix = path.join(input.root, `global ${command} with spaces`);
     const flags = ['install', '--global', '--offline', '--no-audit', '--no-fund'];
-    const tarball = pack(directory);
+    const tarball = frontends.get(`${scope}/${command}`);
     const allowScript = `--allow-scripts=file:${tarball.replaceAll('\\', '/')}`;
     npm([...flags, '--prefix', prefix, allowScript, tarball]);
     const modules = path.join(prefix, ...(windows ? [] : ['lib']), 'node_modules');
     const installed = path.join(modules, scope, command);
+    const manifest = JSON.parse(fs.readFileSync(path.join(input.output, command, 'package.json')));
     const executable = path.join(installed, manifest.bin[command]);
     assert.ok(fs.readFileSync(executable).equals(fs.readFileSync(nativeFixture)));
     runInstalled(prefix, command, args, 37);
@@ -268,7 +277,7 @@ test('tarballs install native commands globally without using Node at runtime', 
       assert.equal(fs.existsSync(path.join(installed, 'native', 'bin', worker)), shipsWorker);
 
       const direct = path.join(input.root, 'direct platform package');
-      npm([...flags, '--prefix', direct, '--ignore-scripts', payloadTarball]);
+      npm([...flags, '--prefix', direct, '--ignore-scripts', payloads.get(`${scope}/${command}-${key}`)]);
       runInstalled(direct, command, args, 0);
     }
   }
