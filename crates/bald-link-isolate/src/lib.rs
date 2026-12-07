@@ -1,7 +1,7 @@
 use bald_env::isolated::{Request, Target};
 use bald_error::ResultExt as _;
 use bald_error_core::{ErrorKind, Result};
-use bald_link_api::ProcessLinkOptions;
+use bald_link_api::{LinkOptions, ProcessLinkOptions};
 use std::ffi::OsStr;
 use std::process::{Command, Stdio};
 
@@ -22,6 +22,21 @@ pub fn run(
         return link(argv, path, target, options, Some(program.to_owned()));
     }
     in_process(argv, embedded)
+}
+
+/// Adapt an argument iterator for an embedded or isolated native link.
+#[inline]
+pub fn run_native_args<S: AsRef<OsStr>>(
+    argv: impl IntoIterator<Item = S>,
+    options: &LinkOptions,
+    target: Target,
+    default_program: &str,
+    embedded: impl FnOnce(&[&str], &OsStr) -> Result<()>,
+) -> Result<()> {
+    let argv: Vec<S> = argv.into_iter().collect();
+    let argv: Vec<&OsStr> = argv.iter().map(AsRef::as_ref).collect();
+    let program = options.program().unwrap_or_else(|| OsStr::new(default_program));
+    run(&argv, options.host(), target, program, |argv| embedded(argv, program))
 }
 
 /// Carry the typed output format through the isolated process boundary.

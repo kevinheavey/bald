@@ -20,6 +20,8 @@
 //! LTO fails.
 #![expect(clippy::pub_use, reason = "re-export the types `link` names so users need only this crate")]
 
+use bald_env::isolated::Target;
+
 #[doc(inline)]
 pub use bald_error_core::{Error, ErrorKind, Result};
 #[doc(inline)]
@@ -30,10 +32,7 @@ where
     I: IntoIterator<Item = S>,
     S: AsRef<std::ffi::OsStr>,
 {
-    let argv: Vec<S> = argv.into_iter().collect();
-    let argv: Vec<&std::ffi::OsStr> = argv.iter().map(AsRef::as_ref).collect();
-    let program = options.program().unwrap_or_else(|| std::ffi::OsStr::new("bald-pe"));
-    bald_link_isolate::run(&argv, options.host(), bald_env::isolated::Target::Coff, program, |argv| {
+    bald_link_isolate::run_native_args(argv, options, Target::Coff, "bald-pe", |argv, program| {
         let invocation = bald_native_types::Invocation::embedded()
             .with_program(Some(program))
             .with_max_threads(options.max_threads());
