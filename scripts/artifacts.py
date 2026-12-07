@@ -117,6 +117,8 @@ def pack_chromium(args: argparse.Namespace) -> None:
         if (path.is_file() and runtime and name not in VENDOR_RUNTIME_FILES and name != 'chrome.dll'
                 and 'check' not in name and not name.startswith('chrome-lld-repro')):
             add(path)
+    # The debug probe checks the frames above ChromeMain resolve to chrome.exe's symbols.
+    add(build / 'chrome.exe.pdb')
     for directory in ('locales', 'resources', 'swiftshader'):
         for path in (build / directory).rglob('*'):
             if path.is_file():
