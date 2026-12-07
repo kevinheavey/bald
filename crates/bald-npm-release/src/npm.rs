@@ -8,13 +8,14 @@ use serde::Deserialize;
 
 #[derive(Deserialize)]
 struct PackResult {
+    id: String,
     filename: String,
 }
 
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum PackResults {
-    List([PackResult; 1]),
+    List(Vec<PackResult>),
     Named(BTreeMap<String, PackResult>),
 }
 
@@ -63,21 +64,24 @@ pub(crate) fn checked_output(command: &mut Command) -> Result<Vec<u8>> {
     Ok(output.stdout)
 }
 
-pub(crate) fn pack(input: &Path, output: &Path) -> Result<String> {
+pub(crate) fn pack<'a>(
+    input: &Path,
+    output: &Path,
+    directories: impl Iterator<Item = &'a str>,
+) -> Result<BTreeMap<String, String>> {
     let packed = checked_output(
         npm()?
             .args(["pack", "--json", "--ignore-scripts", "--offline", "--pack-destination"])
             .arg(output)
+            .arg("--")
+            .args(directories.map(|directory| format!("./{directory}")))
             .current_dir(input),
     )?;
-    let result = match serde_json::from_slice(&packed).context("Reading npm pack output")? {
-        PackResults::List([result]) => result,
-        PackResults::Named(results) => {
-            ensure!(results.len() == 1, "Expected exactly one result from npm pack");
-            results.into_values().next().context("Missing npm pack result")?
-        }
+    let results = match serde_json::from_slice(&packed).context("Reading npm pack output")? {
+        PackResults::List(results) => results,
+        PackResults::Named(results) => results.into_values().collect(),
     };
-    Ok(result.filename)
+    Ok(results.into_iter().map(|result| (result.id, result.filename)).collect())
 }
 
 pub(crate) fn registry_integrity(spec: &str) -> Result<Option<String>> {

@@ -72,12 +72,15 @@ pub(crate) fn pack(input: &Path, output: &Path, frontends: &[&'static str]) -> R
     let output = std::path::absolute(output)?;
     let mut packages = Vec::new();
     // Publish order: all the native packages, then the installer packages.
-    for (package, frontend, target) in package_directories(frontends) {
-        let input = input.join(package);
-        let manifest_path = input.join("package.json");
+    let directories: Vec<_> = package_directories(frontends).collect();
+    let mut files = npm::pack(input, &output, directories.iter().map(|(name, ..)| name.as_str()))?;
+    ensure!(files.len() == directories.len(), "Unexpected number of packages from npm pack");
+    for (package, frontend, target) in directories {
+        let manifest_path = input.join(package).join("package.json");
         let manifest: Manifest = serde_json::from_reader(File::open(&manifest_path)?)
             .with_context(|| format!("Reading {}", manifest_path.display()))?;
-        let file = npm::pack(&input, &output)?;
+        let id = format!("{}@{}", manifest.name, manifest.version);
+        let file = files.remove(&id).with_context(|| format!("Missing npm pack result for {id}"))?;
         let packed = tarball_path(&output, &file)?;
         let file = if let Some(target) = target {
             let version = parse_version(&manifest.version, frontend)?;
