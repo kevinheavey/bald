@@ -591,22 +591,14 @@ fn put_relocation_runs<C: Capture>(
         }
         return Ok(());
     }
-    const STRIDE: usize = core::mem::size_of::<Rela>();
-    const _: () = assert!(STRIDE == RelaRun::STRIDE);
-    let total: usize = runs.iter().map(|run| run.relative.len()).sum();
-    let end = offset
-        .checked_add(total * STRIDE)
-        .filter(|&end| end <= out.len())
-        .internal_context("internal error: relative relocations overrun .rela.dyn")?;
-    let mut region = &mut out[*offset..end];
-    let mut pieces = Vec::with_capacity(runs.len());
-    for run in runs {
-        let (head, rest) = region.split_at_mut(run.relative.len() * STRIDE);
-        pieces.push((head, run.relative.as_slice()));
-        region = rest;
-    }
-    bald_output_record_copy::write(pieces, layout.compare_reused && !layout.arch.big_endian());
-    *offset = end;
+    const _: () = assert!(core::mem::size_of::<Rela>() == RelaRun::STRIDE);
+    *offset = bald_output_record_copy::write_runs(
+        out,
+        *offset,
+        runs.iter().map(|run| run.relative.as_slice()),
+        layout.compare_reused && !layout.arch.big_endian(),
+    )
+    .internal_context("internal error: relative relocations overrun .rela.dyn")?;
     Ok(())
 }
 
