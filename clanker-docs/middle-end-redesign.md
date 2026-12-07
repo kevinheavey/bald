@@ -1049,3 +1049,76 @@ and is judged on the stage shapes at 1x/4x/16x, then the scorecard.
    tables) instead of re-reading and re-allocating them.
 4. Globals and slots sized and placed once (no growth), reusing memory freed
    by earlier stages.
+
+## Plan: one pass per definition, Wild's model (2026-12-07)
+
+### Evidence
+
+Ladder links (`scripts/bench-ladder.py`) isolate the cost. With 4000 loaded
+and 4000 unused archive members, going from 64 to 128 functions per member
+(64 to 128 sections and definitions each, all but one garbage):
+
+| | Read symbols | Select and resolve |
+|---|---:|---:|
+| Bald | +3.7 ms (scan) | +11.7 ms (extract, resolve) |
+| Wild | +5.5 ms (load) | +0 ms (resolve symbols) |
+
+Wild's per-definition work happens once, in load: each defined name goes
+into its name map, and each symbol gets dense 12-byte records indexed by its
+position. Resolution then handles only loaded references. Bald runs three
+more per-definition passes after the member scan:
+
+| Pass | Cost at 128 functions per member |
+|---|---:|
+| One-pass selection's archive name map (all members' definitions) | ~3.7 ms (doubling) |
+| Resolution numbering (loaded definitions interned again) | ~3 ms (timed) |
+| Resolution walk (a 64-byte `Global` per name, per-occurrence rules) | ~2.5 ms (timed) |
+
+Section parsing is not the lever: a second, warm parse costs +1.6 ms, so
+parsing members while the scan has their data hot could save at most
+~1.4 ms, and Bald's parse costs about what Wild's section resolution does
+per section (~300 against ~440 cycles).
+
+Tried and dropped on the way (2026-12-07): one-pass map as resolution's key
+table (branch `redesign/onepass-keys`; recording row keys cost selection
+more than resolution saved), dense map layout, section facts (branch
+`redesign/section-facts`), per-global dropped bitmap for layout.
+
+### Target
+
+Every definition is named once. One deterministic name table, built from
+all inputs' definition rows in input order, serves selection, resolution's
+numbering and later by-name lookups. Resolution writes records only for
+names loaded files use, and applies precedence rules only where a name has
+several definitions or special flags.
+
+### Stages
+
+Each stage ships alone, judged on the ladder (`dead`, `sections` at 64 and
+128 functions per member), `stage-gc`, `stage-select` and the real rows
+(Zed, rustc-driver, Bevy, rust-release, w10, archive-25); outputs stay
+byte-identical unless a stage says otherwise.
+
+1. **Link name table.** Scatter every input's definition rows by
+   resolution shard (as resolution's phase 1 does) right after the member
+   scan, and number each shard's names in input order. Its per-name records
+   carry what selection needs: first definer, other definers, earliest
+   object and shared-library definitions, hidden-reference flag. One-pass
+   selection uses it instead of its own map; its strong-reference lookups
+   probe it.
+2. **Resolution on table ids.** Loaded definition rows already carry ids
+   from stage 1, and reference rows get them from selection's lookups or
+   one probe. Numbering stops hashing: a pass over loaded occurrences in
+   file order per shard, testing a first-seen bit per id, gives today's
+   GlobalIds (first loaded occurrence within each shard). So outputs stay
+   byte-identical.
+3. **Single-definition fast path in the walk.** A name with one definition
+   and no special flags gets its `Global` record from the definition alone,
+   with no per-occurrence precedence work; references only record their
+   strong-reference and type facts.
+4. **Record diet.** Narrow what the walk writes per name (split cold
+   `Global` fields), guided by the remaining profile.
+
+Gate for continuing after stages 1-2: the ladder's 128-function `dead`
+link and `stage-gc` must improve by at least the map build's cost, and no
+real row may regress.
