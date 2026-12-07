@@ -21,10 +21,44 @@ pub fn load_addresses(
     if sc.lld || !sc.phdrs().iter().any(|decl| decl.p_type == PT_LOAD && decl.at.is_some()) {
         return Ok(Vec::new());
     }
-    let placed = vec![true; outputs.len()];
+    with_env(sc, outputs, symbols, objects, headers_size, page, false, |env| {
+        sc.phdrs()
+            .iter()
+            .map(|decl| {
+                decl.at
+                    .as_ref()
+                    .filter(|_| decl.p_type == PT_LOAD)
+                    .map(|expr| {
+                        bald_layout_script_phdr_expr::evaluate(
+                            expr,
+                            env,
+                            false,
+                            bald_layout_placement::ehdr_size(arch),
+                            Some(sc),
+                            None,
+                        )
+                        .map_err(|error| bald_error::implementation::message(format!("PHDRS AT: {error}")))
+                    })
+                    .transpose()
+            })
+            .collect()
+    })
+}
+
+pub(super) fn with_env<T>(
+    sc: &Sections,
+    outputs: &[OutputSection],
+    symbols: ScriptSymbols<'_>,
+    objects: &FxHashMap<Vec<u8>, ObjSym>,
+    headers_size: u64,
+    page: u64,
+    relocatable: bool,
+    evaluate: impl FnOnce(&LayoutEnv<'_>) -> Result<T>,
+) -> Result<T> {
     let regions = evaluate_memory_regions(sc, page, objects)?;
+    let placed = vec![true; outputs.len()];
     let env = LayoutEnv {
-        relocatable: false,
+        relocatable,
         assignment: None,
         defined_at: None,
         dot_section: None,
@@ -48,24 +82,5 @@ pub fn load_addresses(
         page,
         empty: &EmptySections::default(),
     };
-    sc.phdrs()
-        .iter()
-        .map(|decl| {
-            decl.at
-                .as_ref()
-                .filter(|_| decl.p_type == PT_LOAD)
-                .map(|expr| {
-                    bald_layout_script_phdr_expr::evaluate(
-                        expr,
-                        &env,
-                        false,
-                        bald_layout_placement::ehdr_size(arch),
-                        Some(sc),
-                        None,
-                    )
-                    .map_err(|error| bald_error::implementation::message(format!("PHDRS AT: {error}")))
-                })
-                .transpose()
-        })
-        .collect()
+    evaluate(&env)
 }
