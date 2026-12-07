@@ -50,19 +50,24 @@ use linux as platform;
 #[cfg(windows)]
 use windows as platform;
 
-/// The first logical CPU of each allowed core in `cpu`'s last-level cache
-/// domain, as a group-0 mask, or None where confining does not pay: only
-/// where the allowed CPUs span at least two whole domains, and only to a
-/// whole domain (on a small pinned range over parts of two, confining
-/// one-at-a-time links measured 19% slower). First siblings only: with SMT
-/// siblings in the mask, 96 links at once used 63% more CPU for the same
-/// wall time. `domains` and `cores` are the masks of every last-level cache
-/// and every physical core.
+/// One logical CPU of each allowed core in `cpu`'s last-level cache domain,
+/// as a group-0 mask, or None where confining does not pay: only where the
+/// allowed CPUs span at least two whole domains, and only to a whole domain
+/// (on a small pinned range over parts of two, confining one-at-a-time links
+/// measured 19% slower). One sibling per core: with SMT siblings in the
+/// mask, 96 links at once used 63% more CPU for the same wall time. The
+/// sibling is `cpu`'s own (its rank within its core), so links that start on
+/// different siblings use different ones: always the first siblings, 48 or
+/// 96 SQLite links at once took 15% longer than unconfined, leaving the
+/// other siblings idle. `domains` and `cores` are the masks of every
+/// last-level cache and every physical core.
 #[cfg(any(windows, test))]
 fn plan(allowed: u64, cpu: u32, domains: &[u64], cores: &[u64]) -> Option<u64> {
     let bit = 1u64.checked_shl(cpu)?;
     let domain = *domains.iter().find(|&&domain| domain & bit != 0)?;
-    let per_core = cores.iter().find(|&&core| core & bit != 0).map_or(1, |core| core.count_ones().max(1));
+    let own = cores.iter().find(|&&core| core & bit != 0).copied().unwrap_or(bit);
+    let per_core = own.count_ones().max(1);
+    let rank = (own & (bit - 1)).count_ones();
     let whole = domain.count_ones() / per_core;
     if allowed.count_ones() / per_core < 2 * whole {
         return None;
@@ -70,8 +75,12 @@ fn plan(allowed: u64, cpu: u32, domains: &[u64], cores: &[u64]) -> Option<u64> {
     let mut local = 0u64;
     for &core in cores.iter().filter(|&&core| core & domain != 0) {
         let usable = core & domain & allowed;
-        // The core's lowest allowed CPU: its first sibling.
-        local |= usable.isolate_lowest_one();
+        // The core's allowed CPU of `cpu`'s rank, else its lowest.
+        let mut ranked = usable;
+        for _ in 0..rank {
+            ranked &= ranked.wrapping_sub(1);
+        }
+        local |= if ranked != 0 { ranked } else { usable }.isolate_lowest_one();
     }
     let count = local.count_ones();
     (count >= 2 && count >= whole).then_some(local)
@@ -90,8 +99,13 @@ mod plan_tests {
     fn confines_to_the_first_siblings_of_the_local_domain() {
         let (domains, cores) = host();
         let all = (1u64 << 48) - 1;
-        assert_eq!(super::plan(all, 3, &domains, &cores), Some(0x555));
+        assert_eq!(super::plan(all, 2, &domains, &cores), Some(0x555));
         assert_eq!(super::plan(all, 30, &domains, &cores), Some(0x555 << 24));
+        // A link starting on a second sibling takes the second siblings.
+        assert_eq!(super::plan(all, 3, &domains, &cores), Some(0xaaa));
+        assert_eq!(super::plan(all, 37, &domains, &cores), Some(0xaaa << 36));
+        // A core whose second sibling is not allowed gives its first.
+        assert_eq!(super::plan(all & !0x8, 1, &domains, &cores), Some(0xaa6));
     }
 
     #[test]
