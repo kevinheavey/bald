@@ -51,6 +51,7 @@ Each script's `--help` (or docstring) has its options.
 | Measure the Rust compiler link | `scripts/bench-rustc.py build\|replay\|save` | See [Rust compiler link](#rust-compiler-link). |
 | Record the Zed, Bevy and Mold debug links | `scripts/bench-apps.py build\|save` | See [Application links](#application-links). |
 | Isolate one link cost synthetically | `scripts/bench-synth.py gen\|run` | See [Synthetic links](#synthetic-links). |
+| Find which link feature Bald handles badly | `scripts/bench-ladder.py gen\|run` | See [Ladder links](#ladder-links). |
 | Replay a whole build's links | `scripts/bench-build.py build\|save\|run` | See [Whole-build links](#whole-build-links). |
 | ARM64 smoke runtime | `scripts/fetch-arm64-runtime.sh DIR` | For `bench-large-cpp.py --arm64-runtime DIR`. |
 | Qualify a build on one host | `scripts/bench-qualify.sh OUT BALD MOLD INPUTS REFERENCE` | |
@@ -379,6 +380,24 @@ scripts/bench-synth.py gen --shapes stage-select,stage-resolve --scales 1,4,16
 scripts/bench-synth.py run --shapes stage-select,stage-resolve --scales 1,4,16
 scripts/bench-synth.py run --phases
 scripts/bench-synth.py run --shapes archive-scan --bald base/bald --b-bald target/release/bald
+```
+
+### Ladder links
+
+`scripts/bench-ladder.py` times Bald against Wild (pinned to the largest
+cache domain) on the simplest links that differ by one thing each: one
+object; N objects of one empty function; the same in archives; cross-member
+calls; long Rust-like names; eight functions per member, one section each;
+as many unreferenced members again; and rustc's flags (`--gc-sections`,
+`--build-id`, `-z relro -z now`, `--strip-all`). Inputs are assembled from
+generated assembly, and large links pass a response file. Where Bald's ratio
+to Wild drops between two rungs, the rung's addition is the cost to find;
+run several sizes, since some costs appear only once a link outgrows the
+cache.
+
+```sh
+scripts/bench-ladder.py run --sizes 1000,4000,16000
+scripts/bench-ladder.py run --rungs unused,flags --sizes 16000,64000 --pairs 15
 ```
 
 ### Whole-build links
