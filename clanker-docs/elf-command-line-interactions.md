@@ -579,6 +579,46 @@ spellings `-(` and `-)`. A distinct unreferenced object after each option
 makes lazy extraction visible in the output symbol table. Rejected commands
 must report the same first bracket error and leave no output. Pass `--linker PATH` to run just the 682 complete links.
 
+## ELF section address options
+
+GNU ld processes each `-Ttext`, `-Tdata`, `-Tbss` and `--section-start` in
+command-line order. LLD validates every named `--section-start`, then applies
+only the last short option for each of the three sections, in text/data/bss
+order. Consequently, LLD accepts `-Ttext=broken -Ttext=400000`. GNU ld
+diagnoses `broken`. Replacing the second option with `-Tdata=400000` or
+`--section-start=.text=400000` leaves the error pending in LLD. Bald
+previously rejected all three cases. The repeated-short mismatch surfaced in a reference-link comparison.
+[LLVM ELF Driver.cpp, getSectionStartMap](https://github.com/llvm/llvm-project/blob/llvmorg-22.1.8/lld/ELF/Driver.cpp)
+
+The state harnesses call the production option handlers. The precedence
+property covers both frontends, all four short/named pairings for each of the
+three sections and every 64-bit operand. A named request for a fourth section
+separates the pair. The harness reserves space for those two distinct names.
+The assertions check both effective addresses, the unique entry per section
+and the short addresses retained for linker scripts.
+A second property supplies two bad short operands, then a named override
+and an optional short repair. It checks the first surviving error for every
+ordered pair of sections. Clearing all pending errors
+on a repair made this assertion fail in Kani.
+
+GNU ld also saturates hexadecimal magnitudes above 64 bits to `UINT64_MAX`,
+including with a minus sign. An in-range negative magnitude wraps modulo
+2^64. The numeric harness compares the production parser with those rules
+and LLD's unsigned, range-checked grammar. It checks six boundary spellings
+across both frontends, including a padded maximum, a negative maximum and
+trailing junk after overflow. The old parser
+fails the Kani assertion for `10000000000000000` in GNU mode.
+
+Run `python3 scripts/verify-elf-section-starts.py` on x86-64 Linux with Kani,
+GNU as, GNU ld and LLVM LLD on PATH. The executable links compare the emitted
+addresses of `.text`, `.data`, `.bss` and `.extra`, or the first offending
+operand and absence of output. Relocatable links exercise boundary addresses
+without needing a loadable segment at the end of the address space. LLD
+information requests also check whether help takes priority and whether a
+version banner accompanies an address diagnostic. The runner compares 350
+frontend/argument combinations (700 invocations). Pass `--linker PATH`
+to run those comparisons alone.
+
 ## Extending coverage
 
 | Family still open | Property to verify | What an independent complete link can observe |
