@@ -22,6 +22,30 @@ import windows_app_common as common
 from script_support import save_json
 
 
+def preserve(path: Path, destination: Path, digest: str) -> None:
+    """Copy `path` to `destination` once and check it. Concurrent links of a
+    set may preserve one input at once, and Windows refuses to replace or
+    open a file another process is replacing or reading: retry those."""
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    for _ in range(600):
+        try:
+            if not destination.exists():
+                with tempfile.NamedTemporaryFile(dir=destination.parent, delete=False) as part:
+                    pass
+                shutil.copyfile(path, part.name)
+                try:
+                    os.replace(part.name, destination)
+                except PermissionError:
+                    os.unlink(part.name)
+                    raise
+            if common.sha256(destination) != digest:
+                raise ValueError(f'Corrupt input copy: {destination}')
+            return
+        except PermissionError:
+            time.sleep(0.05)
+    raise PermissionError(f'Input copy stayed in use: {destination}')
+
+
 def capture(values: list[str], cwd: Path, directory: Path, name: str, inputs: Path | None = None) -> None:
     inputs = inputs or directory / 'inputs'
     inputs.mkdir(parents=True, exist_ok=True)
@@ -50,18 +74,7 @@ def capture(values: list[str], cwd: Path, directory: Path, name: str, inputs: Pa
             # Preserve archive basenames: embedded /DEFAULTLIB:name.lib must
             # recognize an explicitly supplied library after capture too.
             destination = inputs / digest / path.name
-            destination.parent.mkdir(exist_ok=True)
-            if not destination.exists():
-                # Concurrent links of a set may preserve one input at once.
-                with tempfile.NamedTemporaryFile(dir=destination.parent, delete=False) as part:
-                    pass
-                shutil.copyfile(path, part.name)
-                try:
-                    os.replace(part.name, destination)
-                except PermissionError:
-                    os.unlink(part.name)
-            if common.sha256(destination) != digest:
-                raise ValueError(f'Corrupt input copy: {destination}')
+            preserve(path, destination, digest)
             rewritten.append(prefix + str(destination))
             paths.add(destination)
         else:
