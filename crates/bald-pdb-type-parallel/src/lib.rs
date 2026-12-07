@@ -125,23 +125,39 @@ fn finish(hash: u64, space: Space) -> u64 {
 fn fingerprint_in_order(parsed: &View<'_, '_>, order: &mut [u32], hashes: &mut [u64]) -> Result<bool> {
     let mut bytes = Vec::new();
     for (index, record) in parsed.records.iter().enumerate() {
+        // One pass validates each reference and feeds `record_hash`'s exact
+        // sequence, so either path fingerprints equal records alike.
+        let normalized = if record.bytes.len().is_multiple_of(4) {
+            record.bytes
+        } else {
+            normalized(record, &mut bytes)?;
+            &bytes[..]
+        };
+        let mut hash = FxHasher::default();
+        let mut at = 0;
         for reference in record.references(parsed.references) {
-            let Ok(value) = u32_at(record.bytes, reference.at as usize) else {
+            let offset = usize::from(reference.at);
+            let Ok(value) = u32_at(record.bytes, offset) else {
                 return Ok(false);
             };
+            normalized[at..offset].hash(&mut hash);
+            (reference.space == Space::Id).hash(&mut hash);
+            (value < FIRST).hash(&mut hash);
             if value < FIRST {
                 if reference.space != Space::Type && value != 0 {
                     return Ok(false);
                 }
-                continue;
+                value.hash(&mut hash);
+            } else {
+                let target = dependency(value, reference.space, parsed.id_start);
+                if target >= index || parsed.records[target].space != reference.space {
+                    return Ok(false);
+                }
+                hashes[target].hash(&mut hash);
             }
-            let target = dependency(value, reference.space, parsed.id_start);
-            if target >= index || parsed.records[target].space != reference.space {
-                return Ok(false);
-            }
+            at = offset + 4;
         }
-        let mut hash = FxHasher::default();
-        record_hash(parsed, hashes, index, &[], &mut bytes, &mut hash)?;
+        normalized[at..].hash(&mut hash);
         hashes[index] = finish(hash.finish(), record.space);
         order[index] = index as u32;
     }
@@ -340,7 +356,14 @@ struct Scratch<'a> {
 fn parse_source<'a>(source: &'a Source<'a>, scratch: &mut Scratch<'a>) -> Result<Option<SourceBuffers<'a>>> {
     scratch.records.clear();
     scratch.references.clear();
-    let records = &mut scratch.records;
+    // A type server states its record count: parse straight into an exactly
+    // sized table rather than copying out of the scratch one.
+    let known = match &source.input {
+        Input::Server(server) => Some(server.types.len() + server.ids.len()),
+        Input::Embedded(_) => None,
+    };
+    let mut exact = Vec::with_capacity(known.unwrap_or(0));
+    let records = if known.is_some() { &mut exact } else { &mut scratch.records };
     if !each_record(source, &mut scratch.references, |record| {
         records.push(record);
         Ok(())
@@ -348,7 +371,8 @@ fn parse_source<'a>(source: &'a Source<'a>, scratch: &mut Scratch<'a>) -> Result
         return Ok(None);
     }
     // Exactly sized copies; the scratch vectors keep their capacity.
-    let records: Box<[Record<'a>]> = scratch.records.drain(..).collect();
+    let records: Box<[Record<'a>]> =
+        if known.is_some() { exact.into_boxed_slice() } else { scratch.records.drain(..).collect() };
     let references: Box<[Reference]> = scratch.references.as_slice().into();
     let mut order = vec![0u32; records.len()].into_boxed_slice();
     let mut hashes = vec![0u64; records.len()].into_boxed_slice();
