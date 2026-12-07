@@ -75,7 +75,8 @@ jobs:
           if [[ "$GRID_ARCH" != arm64 ]]; then
             # AMD64 and i386 outputs run under Wine; ARM64 cells are structural.
             sudo dpkg --add-architecture i386
-            packages+=(wine64 wine32:i386)
+            # wine supplies the wine, wineboot and wineserver commands.
+            packages+=(wine wine64 wine32:i386)
           fi
           sudo apt-get -o Acquire::Retries=3 update
           sudo apt-get -o Acquire::Retries=3 install --no-install-recommends -y "${packages[@]}"
