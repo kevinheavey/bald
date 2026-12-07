@@ -71,7 +71,23 @@ fork = {{ package = "wasmparser", path = {json.dumps(str(fork))} }}
 upstream = {{ package = "wasmparser-upstream", path = {json.dumps(str(upstream))} }}
 wasm-smith = "=0.258.0"
 arbitrary = "1.4.2"
-wat = "=1.258.0"
+# The handwritten WAT fixtures are all core modules.
+wat = {{ version = "=1.258.0", default-features = false }}
+
+# Keep full optimization on both validators. The driver only generates and checks one corpus.
+[profile.release]
+opt-level = 0
+
+[profile.release.package.wasmparser]
+opt-level = 3
+
+[profile.release.package.wasmparser-upstream]
+opt-level = 3
+
+# The rollback check starts in a fresh directory each time.
+[profile.dev]
+incremental = false
+debug = "line-tables-only"
 ''')
     env = os.environ.copy()
     env['CARGO_TARGET_DIR'] = str(directory / 'target')
