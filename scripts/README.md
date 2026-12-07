@@ -432,16 +432,25 @@ cd C:\src\bald
 
 ## Prebuilt artifacts
 
-Preparing a host compiles workloads for hours, but captured links do not
-depend on the host. `scripts/artifacts.py` fetches them from the public
-releases of [bald-artifacts](https://github.com/kevinheavey/bald-artifacts)
-without credentials; `scripts/artifacts.json` pins each by SHA-256:
+Preparing a host compiles workloads and toolchains for hours, but their
+results do not depend on the host. `scripts/artifacts.py` fetches them from
+the public releases of
+[bald-artifacts](https://github.com/kevinheavey/bald-artifacts) without
+credentials; `scripts/artifacts.json` pins each by SHA-256. You rarely call
+it directly: `setup-windows.ps1` fetches the test LLVM and PE LTO SDK, and
+`prepare-windows-apps.py`, `prepare-windows-llvm.py` and
+`prepare-windows-blender.py` fetch each capture, before building them. A
+toolchain is fetched only for its build script's exact contents and LLVM
+version (`artifacts.py key`), a capture only for its exact preparation recipe;
+otherwise, or with `-NoFetch`/`--no-fetch`, they build as before. Fetching all
+six application captures takes about a minute instead of hours.
 
 ```powershell
 uv run --script scripts/artifacts.py fetch godot --platform windows-x64
 ```
 
-A release holds one kind and platform (`captures-windows-x64`). Each artifact
+A release holds one kind and platform (`captures-windows-x64`,
+`tools-windows-x64`, `sources-any`). Each artifact
 is a manifest plus `.tar.zst` parts below GitHub's 2 GiB asset limit. A
 capture's archive holds exactly the inputs it records under the workload root
 (`D:\bald-workloads` by default), its fixtures and runtime files, and the
@@ -462,9 +471,16 @@ uv run --script scripts/artifacts.py pack-windows-app lld --out D:\artifacts `
 uv run --script scripts/artifacts.py publish D:\artifacts\lld-<key>.json
 ```
 
-`--cargo-lock` adds the notices of every crate a Rust workload compiled.
-Blender is not published: it links FFmpeg, GMP, FFTW, libsndfile and OpenAL,
-whose (L)GPL terms also require publishing their sources.
+`--cargo-lock` adds the notices of every crate a Rust workload compiled;
+`pack-tree --key "$(artifacts.py key SCRIPT --extra VERSION)"` packs a
+toolchain installation. Object code under GPL, LGPL or MPL terms also needs
+its corresponding source published beside it: the Blender capture links
+FFmpeg, GMP, FFTW, FLAC, x264, libsndfile, OpenAL and others, so `sources-any`
+holds Blender's pinned source and each such dependency's upstream archive,
+verified against Blender's own `versions.cmake` hashes, with a `SOURCES.md`.
+`pack-chromium` packs the captured `chrome.dll` link and what its probes run;
+Chromium links FFmpeg, WebKit-derived Blink code and other LGPL/MPL code, so
+it is published only with those sources.
 
 ## WebAssembly
 

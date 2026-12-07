@@ -1,24 +1,50 @@
 {
  "captures-windows-x64": {
+  "blender": {
+   "manifest": "blender-de4be033cb5f322c.json",
+   "recipe": "003b9c9583c2a911",
+   "sha256": "b9cc399f8763b6cf2131d9fac975344c9c53af6b191ff9bf25398615e88a2240"
+  },
   "clang": {
    "manifest": "clang-f3cdfb174baca341.json",
+   "recipe": "5e03cde820dea4b9",
    "sha256": "041b2fc5c552d4c641ca06201c6bdb1f7e0d7b84bde9197263151625b98b52ce"
   },
   "godot": {
    "manifest": "godot-c1b2a3028fbcfbd5.json",
+   "recipe": "fef9d4206901a24d",
    "sha256": "2a9a591b0332322b0be763c70c31247ad36726554c7c008a5226d19b6f1902c9"
   },
   "lld": {
    "manifest": "lld-6a3042d2c1e38506.json",
+   "recipe": "5e03cde820dea4b9",
    "sha256": "c62a876a0736278fc4746cec3fdf45fc8e67c642a402d067ec27cc7eb5f7f616"
   },
   "ripgrep": {
    "manifest": "ripgrep-f8a886d9dd58f681.json",
+   "recipe": "02f170b4b392ef16",
    "sha256": "e471a9f08eaa0cba7069ebceba3ae6b6205503d7f3e8ac98d590c44cdffa68c2"
   },
   "sqlite": {
    "manifest": "sqlite-4e766172363e320a.json",
+   "recipe": "880a50f01071a689",
    "sha256": "246fc27dd0e24b61c5b39bcb3b66306f31555ebc6041ee04de09408b3820e733"
+  }
+ },
+ "sources-any": {
+  "blender-4.5.3": {
+   "manifest": "blender-4.5.3-67807e1800cc.json",
+   "sha256": "1039bd05eb6c9a71943d08299965cb64ea73eb58fac69cab51f3e8b8de5a1557"
+  }
+ },
+ "tools-windows-x64": {
+  "pe-lto-llvm-22.1.8": {
+   "manifest": "pe-lto-llvm-22.1.8-5c1e0d5bbd5d8af1.json",
+   "sha256": "6253f85db55e792236b6b7e199e2bb7f966351d1925d3fa11b9a14ff83223752"
+  },
+  "test-llvm-22.1.8": {
+   "manifest": "test-llvm-22.1.8-8b89ae212532864e.json",
+   "sha256": "d4c690bbecee3cf24eab6b7f9a43936a020062190a72a9506c8cde3839dd6d42"
   }
  }
 }

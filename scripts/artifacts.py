@@ -23,6 +23,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -31,7 +32,8 @@ import tempfile
 import urllib.request
 from pathlib import Path
 
-import zstandard
+# Not published for the requested recipe or key: the caller builds it instead.
+UNAVAILABLE = 3
 
 REPOSITORY = 'kevinheavey/bald-artifacts'
 INDEX = Path(__file__).with_name('artifacts.json')
@@ -48,7 +50,86 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-VENDOR_RUNTIME_FILES = {'ucrtbase.dll', 'vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll', 'concrt140.dll'}
+VENDOR_RUNTIME_FILES = {'ucrtbase.dll', 'vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll', 'concrt140.dll',
+                        'msvcp140_atomic_wait.dll', 'vccorlib140.dll', 'dbghelp.dll', 'dbgcore.dll', 'symsrv.dll',
+                        'msdia140.dll', 'd3dcompiler_47.dll', 'dxil.dll'}
+# What scripts/windows-probes/chromium-runtime-probe.ps1 copies to run chrome.exe.
+CHROMIUM_RUNTIME = ('.dll', '.pak', '.bin', '.dat', '.manifest', '.xml')
+
+
+def thin_members(archive: Path) -> list[Path]:
+    """The member files of a GNU/LLVM thin archive, which stores only their names."""
+    data = archive.read_bytes()
+    if not data.startswith(b'!<thin>\n'):
+        return []
+    members, names, at = [], b'', 8
+    while at + 60 <= len(data):
+        name, size = data[at:at + 16].decode('ascii').rstrip(), int(data[at + 48:at + 58])
+        at += 60
+        if name in ('/', '/SYM64/', '//'):
+            if name == '//':
+                names = data[at:at + size]
+            at += size + (size & 1)
+            continue
+        if name.startswith('/'):
+            start = int(name[1:])
+            name = names[start:names.index(b'\n', start)].decode()
+        members.append(archive.parent / name.rstrip('/'))
+    return members
+
+
+def pack_chromium(args: argparse.Namespace) -> None:
+    """Pack what replaying and validating the captured chrome.dll link reads
+    (scripts/bench-chromium-windows.py), relative to the checkout root."""
+    sys.path.insert(0, str(Path(__file__).parent))
+    from script_support import load_script
+    bench = load_script('bench-chromium-windows.py', 'chromium_bench')
+    build = args.build.resolve()
+    root = build.parent.parent
+    _, _, _, _, paths = bench.capture_inputs(build, args.evidence)
+    files: dict[str, Path] = {}
+    required = []
+
+    def add(path: Path) -> None:
+        path = path.resolve()
+        if path.is_relative_to(root):
+            files[path.relative_to(root).as_posix()] = path
+        elif path != (args.evidence / 'chrome-link-command.txt').resolve():
+            required.append({'path': str(path), 'sha256': sha256(path)})
+
+    for path in paths:
+        add(path)
+        if path.suffix.lower() == '.lib' and path.resolve().is_relative_to(root):
+            for member in thin_members(path):
+                add(member)
+    for path in build.iterdir():
+        name = path.name.lower()
+        runtime = path.suffix.lower() in CHROMIUM_RUNTIME or (name.startswith('chrome') and name.endswith('.exe'))
+        if (path.is_file() and runtime and name not in VENDOR_RUNTIME_FILES and name != 'chrome.dll'
+                and 'check' not in name and not name.startswith('chrome-lld-repro')):
+            add(path)
+    for directory in ('locales', 'resources', 'swiftshader'):
+        for path in (build / directory).rglob('*'):
+            if path.is_file():
+                add(path)
+    # Chromium's own lld-link is the benchmark's LLD arm.
+    add(root / 'third_party/llvm-build/Release+Asserts/bin/lld-link.exe')
+    # The captured command line, where the benchmark's --evidence expects it.
+    files['bald-chromium/chrome-link-command.txt'] = args.evidence / 'chrome-link-command.txt'
+    for source in args.license:
+        source = source.resolve()
+        files[f'bald-chromium/licenses/{source.name}'] = source
+    identity = hashlib.sha256()
+    for name in sorted(files):
+        identity.update(f'{name}\0{files[name].stat().st_size}\n'.encode())
+    key = identity.hexdigest()[:16]
+    args.out.mkdir(parents=True, exist_ok=True)
+    parts = write_parts([(path, name) for name, path in files.items()], args.out, f'chromium-{key}')
+    finish_manifest(args.out, {
+        'schema': 'bald.artifact', 'kind': 'captures', 'platform': args.platform, 'name': 'chromium', 'key': key,
+        'root': str(root), 'parts': parts, 'host_inputs': [], 'host_required': required, 'directories': [],
+        'replay': {'build': build.relative_to(root).as_posix(), 'evidence': 'bald-chromium'},
+    })
 LICENSE_PREFIXES = ('license', 'licence', 'copying', 'unlicense', 'notice', 'copyright', 'authors')
 
 
@@ -101,6 +182,7 @@ def write_parts(files: list[tuple[Path, str]], out: Path, stem: str) -> list[dic
             size = 0
         groups[-1].append((source, name))
         size += length
+    import zstandard
     parts = []
     compressor = zstandard.ZstdCompressor(level=10, threads=-1)
     for index, group in enumerate(groups):
@@ -191,7 +273,13 @@ def pack_windows_app(args: argparse.Namespace) -> None:
 
 def pack_tree(args: argparse.Namespace) -> None:
     root = args.directory.resolve()
-    files = [(path, path.relative_to(root).as_posix()) for path in root.rglob('*') if path.is_file()]
+    files = [(path, path.relative_to(root).as_posix()) for path in root.rglob('*')
+             if path.is_file() and path.name.lower() not in VENDOR_RUNTIME_FILES]
+    for source in getattr(args, 'license', []):
+        source = source.resolve()
+        found = [source] if source.is_file() else [path for path in source.rglob('*') if path.is_file()]
+        files += [(path, f'licenses/{path.name if source.is_file() else source.name + "/" + path.relative_to(source).as_posix()}')
+                  for path in found]
     stem = f'{args.name}-{args.key}'
     args.out.mkdir(parents=True, exist_ok=True)
     parts = write_parts(files, args.out, stem)
@@ -222,22 +310,38 @@ def publish(args: argparse.Namespace) -> None:
     if manifest_path.name not in existing:
         gh('release', 'upload', tag, str(manifest_path), '--repo', REPOSITORY)
     index = json.loads(INDEX.read_text(encoding='utf-8')) if INDEX.exists() else {}
-    index.setdefault(tag, {})[manifest['name']] = {'manifest': manifest_path.name, 'sha256': sha256(manifest_path)}
+    pin = {'manifest': manifest_path.name, 'sha256': sha256(manifest_path)}
+    if manifest.get('capture'):
+        # Preparation fetches a capture only when its own recipe is the same.
+        capture = json.loads((Path(manifest['root']) / manifest['capture']).read_text(encoding='utf-8'))
+        pin['recipe'] = recipe_key(capture['preparation'], manifest['root'])
+    index.setdefault(tag, {})[manifest['name']] = pin
     INDEX.write_text(json.dumps(index, indent=1, sort_keys=True) + '\n', encoding='utf-8', newline='\n')
     print(f'pinned {manifest_path.name} in {INDEX.name}; commit it')
 
 
-def download(url: str, destination: Path, expected: str) -> None:
-    with urllib.request.urlopen(url) as response, destination.open('wb') as out:
-        shutil.copyfileobj(response, out, 1 << 22)
-    if sha256(destination) != expected:
-        destination.unlink()
-        raise SystemExit(f'{url}: SHA-256 does not match the pinned value')
+def download(url: str, destination: Path, expected: str, attempts: int = 4) -> None:
+    # A transfer can end early or arrive damaged; the pinned hash decides, so retry.
+    for attempt in range(1, attempts + 1):
+        try:
+            with urllib.request.urlopen(url, timeout=300) as response, destination.open('wb') as out:
+                shutil.copyfileobj(response, out, 1 << 22)
+            if sha256(destination) == expected:
+                return
+            problem = 'SHA-256 does not match the pinned value'
+        except OSError as error:
+            problem = str(error)
+        destination.unlink(missing_ok=True)
+        print(f'{url}: {problem} (attempt {attempt} of {attempts})', flush=True)
+    raise SystemExit(f'{url}: {problem}')
 
 
 def rewrite_root(value, old: str, new: str):
+    """Move every path under `old` to `new`, wherever it appears in a string
+    (`-DCMAKE_LINKER=<root>\\...`, `/OUT:<root>\\...`), as whole path components."""
     if isinstance(value, str):
-        return new + value[len(old):] if value.lower().startswith(old.lower()) else value
+        pattern = re.compile(re.escape(old.rstrip('\\/')) + r'(?=[\\/"\';]|$)', re.IGNORECASE)
+        return pattern.sub(lambda _: new, value)
     if isinstance(value, list):
         return [rewrite_root(item, old, new) for item in value]
     if isinstance(value, dict):
@@ -245,8 +349,35 @@ def rewrite_root(value, old: str, new: str):
     return value
 
 
+def recipe_key(recipe: dict, root: str) -> str:
+    """A preparation recipe's identity, independent of the workload root."""
+    normalized = json.dumps(rewrite_root(recipe, str(root), '<root>'), sort_keys=True, separators=(',', ':'))
+    return hashlib.sha256(normalized.encode()).hexdigest()[:16]
+
+
+def files_key(paths: list[Path], extra: str = '') -> str:
+    """A build recipe's identity: its scripts' contents and any pinned versions."""
+    digest = hashlib.sha256(extra.encode())
+    for path in paths:
+        digest.update(path.read_bytes())
+    return digest.hexdigest()[:16]
+
+
+def print_key(args: argparse.Namespace) -> None:
+    print(files_key(args.files, args.extra))
+
+
 def fetch(args: argparse.Namespace) -> None:
     root = args.root.resolve()
+    if not args.source:
+        index = json.loads(INDEX.read_text(encoding='utf-8'))
+        tag = release_tag(args.kind, args.platform)
+        pin = index.get(tag, {}).get(args.name)
+        wanted = (args.recipe and (pin or {}).get('recipe') != args.recipe
+                  or args.key and (pin or {}).get('manifest') != f'{args.name}-{args.key}.json')
+        if pin is None or wanted:
+            print(f'{args.name} is not published in {tag} for this recipe; build it instead', flush=True)
+            raise SystemExit(UNAVAILABLE)
     root.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=root) as scratch:
         scratch = Path(scratch)
@@ -254,11 +385,6 @@ def fetch(args: argparse.Namespace) -> None:
             # A packed artifact copied from another host: its manifest names its parts' hashes.
             manifest = json.loads(args.source.read_text(encoding='utf-8'))
         else:
-            index = json.loads(INDEX.read_text(encoding='utf-8'))
-            tag = release_tag(args.kind, args.platform)
-            pin = index.get(tag, {}).get(args.name)
-            if pin is None:
-                raise SystemExit(f'{args.name} is not published in {tag}')
             manifest_path = scratch / pin['manifest']
             download(asset_url(args.kind, args.platform, pin['manifest']), manifest_path, pin['sha256'])
             manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
@@ -279,6 +405,7 @@ def fetch(args: argparse.Namespace) -> None:
             else:
                 print(f"downloading {part['asset']} ({part['bytes'] / 2**20:.0f} MiB)", flush=True)
                 download(asset_url(args.kind, args.platform, part['asset']), archive, part['sha256'])
+            import zstandard
             with archive.open('rb') as raw, zstandard.ZstdDecompressor().stream_reader(raw) as stream:
                 with tarfile.open(fileobj=stream, mode='r|') as tar:
                     tar.extractall(root, filter='data')
@@ -314,6 +441,14 @@ def main() -> None:
                      help='a license file or directory to publish with the object code (repeatable)')
     app.add_argument('--cargo-lock', type=Path, help="also publish every registry crate's license files")
     app.set_defaults(run=pack_windows_app)
+    chromium = commands.add_parser('pack-chromium', help="pack the captured chrome.dll link and its validation files")
+    chromium.add_argument('--build', type=Path, default=Path(r'D:\chromium\src\out\BaldPerf'))
+    chromium.add_argument('--evidence', type=Path, required=True, help='holds chrome-link-command.txt')
+    chromium.add_argument('--platform', default='windows-x64')
+    chromium.add_argument('--out', type=Path, required=True)
+    chromium.add_argument('--license', type=Path, action='append', default=[],
+                          help='a notice file to publish with the object code (repeatable)')
+    chromium.set_defaults(run=pack_chromium)
     tree = commands.add_parser('pack-tree', help='pack a directory, such as a toolchain build')
     tree.add_argument('name')
     tree.add_argument('directory', type=Path)
@@ -321,6 +456,8 @@ def main() -> None:
     tree.add_argument('--kind', default='tools')
     tree.add_argument('--platform', required=True)
     tree.add_argument('--out', type=Path, required=True)
+    tree.add_argument('--license', type=Path, action='append', default=[],
+                      help='a license file or directory to publish under licenses/ (repeatable)')
     tree.set_defaults(run=pack_tree)
     pub = commands.add_parser('publish', help='upload a packed artifact and pin it in artifacts.json')
     pub.add_argument('manifest', type=Path)
@@ -331,7 +468,13 @@ def main() -> None:
     get.add_argument('--platform', default='windows-x64')
     get.add_argument('--root', type=Path, default=Path(r'D:\bald-workloads'))
     get.add_argument('--from', dest='source', type=Path, help='a local packed manifest instead of the release')
+    get.add_argument('--recipe', help=f'fetch only a capture prepared by this recipe_key, else exit {UNAVAILABLE}')
+    get.add_argument('--key', help=f'fetch only the artifact with this key, else exit {UNAVAILABLE}')
     get.set_defaults(run=fetch)
+    key = commands.add_parser('key', help="print a build recipe's key: its scripts' contents and pinned versions")
+    key.add_argument('files', type=Path, nargs='+')
+    key.add_argument('--extra', default='', help='pinned versions and other recipe inputs')
+    key.set_defaults(run=print_key)
     args = parser.parse_args()
     args.run(args)
 

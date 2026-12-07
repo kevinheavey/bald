@@ -21,6 +21,7 @@ def main():
     parser.add_argument('--root', type=Path, default=Path(r'D:\bald-workloads'))
     parser.add_argument('--llvm', type=Path, default=Path(r'C:\bald-tools\llvm-22.1.8'))
     parser.add_argument('--jobs', type=int, default=24)
+    parser.add_argument('--no-fetch', action='store_true', help='Build even when the same capture is published')
     args = parser.parse_args()
     if os.name != 'nt':
         parser.error('Prepare on native Windows after loading windows-env.ps1')
@@ -28,23 +29,7 @@ def main():
     root = args.root.resolve()
     python = prepare.cmake_python(root, 'blender')
     source = root / 'blender'
-    if not source.exists():
-        prepare.run(['git', 'clone', '--depth', '1', '--branch', 'v4.5.3', URL, str(source)], root, root / 'blender-fetch.log')
-    if subprocess.check_output(['git', '-C', str(source), 'rev-parse', 'HEAD'], text=True).strip() != REVISION:
-        raise ValueError('Blender revision differs; use a separate corpus root')
-    prepare.run(['git', '-C', str(source), '-c', 'submodule.lib/windows_x64.update=checkout',
-                 'submodule', 'update', '--init', '--depth', '1', 'lib/windows_x64'], root, root / 'blender-dependencies.log')
-    dependency = source / 'lib/windows_x64'
-    if subprocess.check_output(['git', '-C', str(dependency), 'rev-parse', 'HEAD'], text=True).strip() != DEPENDENCIES:
-        raise ValueError('Blender dependencies differ from the pinned revision')
-    for checkout in (source, dependency):
-        if subprocess.check_output(['git', '-C', str(checkout), 'status', '--porcelain'], text=True).strip():
-            raise ValueError(f'Dirty source checkout: {checkout}')
-    prepare.shim(root)
     build = root / 'blender-build'
-    env = prepare.capture_environment(root, 'blender', args.llvm, python)
-    env.update(BALD_CAPTURE_MATCH='blender.exe')
-    env['PATH'] = str(python.parent) + os.pathsep + env['PATH']
     cmake = python.parent / 'cmake.exe'
     configure = [str(cmake), '-G', 'Ninja', '-S', str(source), '-B', str(build),
                  '-DCMAKE_BUILD_TYPE=Release', '-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded',
@@ -60,6 +45,9 @@ def main():
               'configure': configure, 'compiler': common.record(args.llvm / 'bin/clang-cl.exe'),
               'reference_linker': common.record(args.llvm / 'bin/lld-link.exe'), 'cmake': '3.31.6', 'ninja': '1.11.1.4'}
     path = root / 'blender-capture/capture.json'
+    # A published capture of this exact recipe needs neither the checkout nor the build.
+    if not args.no_fetch:
+        prepare.fetch_published(root, 'blender', recipe)
     if path.exists():
         previous = json.loads(path.read_text())
         if previous.get('preparation') != recipe:
@@ -67,6 +55,22 @@ def main():
         if previous.get('prepared'):
             common.verify_inputs(previous)
             return
+    if not source.exists():
+        prepare.run(['git', 'clone', '--depth', '1', '--branch', 'v4.5.3', URL, str(source)], root, root / 'blender-fetch.log')
+    if subprocess.check_output(['git', '-C', str(source), 'rev-parse', 'HEAD'], text=True).strip() != REVISION:
+        raise ValueError('Blender revision differs; use a separate corpus root')
+    prepare.run(['git', '-C', str(source), '-c', 'submodule.lib/windows_x64.update=checkout',
+                 'submodule', 'update', '--init', '--depth', '1', 'lib/windows_x64'], root, root / 'blender-dependencies.log')
+    dependency = source / 'lib/windows_x64'
+    if subprocess.check_output(['git', '-C', str(dependency), 'rev-parse', 'HEAD'], text=True).strip() != DEPENDENCIES:
+        raise ValueError('Blender dependencies differ from the pinned revision')
+    for checkout in (source, dependency):
+        if subprocess.check_output(['git', '-C', str(checkout), 'status', '--porcelain'], text=True).strip():
+            raise ValueError(f'Dirty source checkout: {checkout}')
+    prepare.shim(root)
+    env = prepare.capture_environment(root, 'blender', args.llvm, python)
+    env.update(BALD_CAPTURE_MATCH='blender.exe')
+    env['PATH'] = str(python.parent) + os.pathsep + env['PATH']
     env['BALD_CAPTURE_PREPARATION'] = json.dumps(recipe)
     prepare.run(configure, root, root / 'blender-configure.log', env)
     command = [str(cmake), '--build', str(build), '--target', 'install', '-j', str(args.jobs), '--', '-d', 'keeprsp']

@@ -56,9 +56,20 @@ class ArtifactTests(unittest.TestCase):
                 self.fetch(manifest, scratch / 'restored')
 
     def test_only_paths_under_the_old_root_move(self):
-        moved = artifacts.rewrite_root({'a': [r'D:\Work\x.obj', r'C:\tools\y.lib'], 'n': 3},
-                                       r'D:\work', r'E:\new')
-        self.assertEqual(moved, {'a': [r'E:\new\x.obj', r'C:\tools\y.lib'], 'n': 3})
+        moved = artifacts.rewrite_root(
+            {'a': [r'D:\Work\x.obj', r'C:\tools\y.lib', r'-DCMAKE_LINKER=D:\work\bin\link.exe',
+                   r'D:\work-other\z.obj', r'D:\work'], 'n': 3},
+            r'D:\work', r'E:\new')
+        self.assertEqual(moved, {'a': [r'E:\new\x.obj', r'C:\tools\y.lib', r'-DCMAKE_LINKER=E:\new\bin\link.exe',
+                                       r'D:\work-other\z.obj', r'E:\new'], 'n': 3})
+
+    def test_recipes_under_different_roots_share_a_key(self):
+        recipe = lambda root: {'configure': [f'{root}\\python\\cmake.exe', f'-DCMAKE_LINKER={root}\\bin\\lld.exe'],
+                               'compiler': {'path': r'C:\tools\clang-cl.exe'}}
+        self.assertEqual(artifacts.recipe_key(recipe(r'D:\one'), r'D:\one'),
+                         artifacts.recipe_key(recipe(r'E:\two'), r'E:\two'))
+        self.assertNotEqual(artifacts.recipe_key(recipe(r'D:\one'), r'D:\one'),
+                            artifacts.recipe_key(recipe(r'D:\one'), r'D:\other'))
 
 
 if __name__ == '__main__':
