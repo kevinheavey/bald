@@ -396,11 +396,8 @@ fn run(
                 || pool::threads(worker_environment, parsed.common.threads) <= 4);
         let allow_automatic_route =
             elf_input && pool::allows_automatic_route(worker_environment, parsed.common.threads);
-        let input_estimate = if defer_pool || fixed_macho_pool || pe_route.is_some() {
-            None
-        } else {
-            Some(bald_elf_estimate::input_bytes_estimate(&parsed.common.inputs, allow_automatic_route))
-        };
+        let input_estimate = (!defer_pool && !fixed_macho_pool && pe_route.is_none())
+            .then(|| bald_elf_estimate::input_bytes_estimate(&parsed.common.inputs, allow_automatic_route));
         // Large links retain enough metadata to repay huge-page backing; small
         // links stay on ordinary magazines.
         let mut full_input_bytes = None;
@@ -438,7 +435,8 @@ fn run(
         if allow_automatic_route && one_shot && full_input_bytes.is_none() {
             pool::prefer_cache_domain(input_estimate.and_then(|estimate| estimate.bytes));
         }
-        let sizes = (full_input_bytes, input_estimate.and_then(|estimate| estimate.bytes), parsed.common.inputs.len());
+        let pe = cfg!(windows) && input_format == InputFormat::Coff && one_shot && automatic_width;
+        let sizes = bald_elf_estimate::placement_sizes(&parsed.common.inputs, full_input_bytes, input_estimate, pe);
         bald_jobserver::JobSlots::place(one_shot && automatic_width, sizes);
         if allow_automatic_route && one_shot && parsed.elf.output_kind.is_shared() && parsed.elf.layout.gc_sections {
             parsed.common.threads = pool::fresh_hybrid_gc_shared_workers(

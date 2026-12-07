@@ -70,6 +70,33 @@ pub fn prime_input_sizes(inputs: &[Input]) -> Option<PrimedSizes> {
     Some(PrimedSizes { start: inputs.as_ptr() as usize, bytes })
 }
 
+/// Sizes for short-link placement (`bald_jobserver::JobSlots::place`): the
+/// fully priced bytes, the sampled estimate and the command input count.
+///
+/// Small PE links (`pe`) take a fixed route without a sampled estimate, and a
+/// sampled prefix scaled to a few hundred objects overstates the rest: price
+/// a PE link's command inputs outright, stopping once it is not short.
+pub fn placement_sizes(
+    inputs: &[Input],
+    full: Option<u64>,
+    estimate: Option<InputEstimate>,
+    pe: bool,
+) -> (Option<u64>, Option<u64>, usize) {
+    let priced = full.or_else(|| {
+        pe.then(|| {
+            let mut total = 0u64;
+            for input in inputs {
+                total = total.saturating_add(price(input));
+                if total >= bald_jobserver::SHORT_LINK_BYTES {
+                    break;
+                }
+            }
+            total
+        })
+    });
+    (priced, estimate.and_then(|estimate| estimate.bytes), inputs.len())
+}
+
 /// The size of `input`, from `primed` when it priced this input.
 pub fn input_size_estimate(primed: Option<&PrimedSizes>, input: &Input) -> u64 {
     if let Some(primed) = primed {
@@ -245,7 +272,35 @@ pub fn input_bytes_estimate(inputs: &[Input], allow_archive_rescue: bool) -> Inp
 
 #[cfg(test)]
 mod tests {
-    use super::names_shared_library;
+    use super::{ESTIMATE_POLICY, names_shared_library, placement_sizes};
+    use bald_args_common::{Input, InputKind};
+
+    #[test]
+    fn pe_placement_prices_inputs_until_a_link_is_not_short() {
+        let input = |name: &str| Input {
+            kind: InputKind::File(format!("missing-bald-input-{name}.obj").into()),
+            direct: true,
+            script_applied: false,
+            as_needed: false,
+            copy_needed: false,
+            whole_archive: false,
+            weak: false,
+            lazy: false,
+            binary: false,
+            link_static: false,
+            group: 0,
+        };
+        let few: Vec<_> = (0..3).map(|i| input(&i.to_string())).collect();
+        let nominal = ESTIMATE_POLICY.nominal_library_bytes();
+        assert_eq!(placement_sizes(&few, None, None, false), (None, None, 3));
+        assert_eq!(placement_sizes(&few, Some(7), None, true), (Some(7), None, 3));
+        assert_eq!(placement_sizes(&few, None, None, true), (Some(3 * nominal), None, 3));
+        // Pricing stops at the first input past the short-link bound.
+        let many: Vec<_> = (0..10_000).map(|i| input(&i.to_string())).collect();
+        let (priced, _, _) = placement_sizes(&many, None, None, true);
+        let priced = priced.unwrap();
+        assert!((bald_jobserver::SHORT_LINK_BYTES..bald_jobserver::SHORT_LINK_BYTES + nominal).contains(&priced));
+    }
 
     #[test]
     fn shared_libraries_named_by_path_are_recognized() {
