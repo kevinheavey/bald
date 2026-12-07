@@ -1,7 +1,7 @@
 //! Phase-1 global-symbol occurrences: what resolution walks per shard.
 use bald_input_types::{FileRef, NAME_SHARDS};
 use bald_parallel_write::prefetch_read;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 /// One global-symbol occurrence from phase 1: symbol index, final (post
 /// --wrap) name length, and keyed identity. Its deterministic route is already
@@ -12,7 +12,7 @@ pub struct Occ {
     /// Name byte length; the slice itself is rebuilt from the symbol's
     /// strtab offset in phase 2 (16-byte entries instead of 40 — these
     /// tables are fresh arena pages, and pages are faults).
-    name_len: OccNameLength,
+    name_len: AtomicU32,
     /// Keyed identity for an original name, or the direct side-table index
     /// for a wrapped name. The private discriminant above controls access.
     /// Until numbering: an original name's confirm hash, or a wrapped
@@ -95,14 +95,18 @@ impl Occ {
     #[inline(always)]
     pub const fn original(row: u32, name_len: u32, confirm: u64, keyed: bool) -> Self {
         assert!(name_len < OccNameLength::WRAPPED, "symbol name longer than 256 MiB");
-        Self { row, name_len: OccNameLength::new(name_len, keyed), identity_or_wrapped: AtomicU64::new(confirm) }
+        Self {
+            row,
+            name_len: AtomicU32::new(OccNameLength::new(name_len, keyed).0),
+            identity_or_wrapped: AtomicU64::new(confirm),
+        }
     }
 
     #[inline]
     pub const fn wrapped(row: u32, index: u32, keyed: bool) -> Self {
         Self {
             row,
-            name_len: OccNameLength::new(OccNameLength::WRAPPED, keyed),
+            name_len: AtomicU32::new(OccNameLength::new(OccNameLength::WRAPPED, keyed).0),
             identity_or_wrapped: AtomicU64::new(index as u64),
         }
     }
@@ -115,7 +119,7 @@ impl Occ {
         let keyed = if keyed { OccNameLength::KEYED } else { 0 };
         Self {
             row,
-            name_len: OccNameLength(name_len | (kind as u32) << OccNameLength::KIND_SHIFT | keyed),
+            name_len: AtomicU32::new(name_len | (kind as u32) << OccNameLength::KIND_SHIFT | keyed),
             identity_or_wrapped: AtomicU64::new(confirm),
         }
     }
@@ -123,14 +127,26 @@ impl Occ {
     /// The kind `classified` recorded.
     #[inline(always)]
     pub fn kind(&self) -> RowKind {
-        let kind = (self.name_len.0 >> OccNameLength::KIND_SHIFT) & 7;
+        let kind = (self.length().0 >> OccNameLength::KIND_SHIFT) & 7;
         RowKind::ALL.get(kind as usize).copied().unwrap_or(RowKind::Other)
     }
 
     /// Whether the name has an archive-name table key (in its global slot).
     #[inline(always)]
     pub fn keyed(&self) -> bool {
-        self.name_len.0 & OccNameLength::KEYED != 0
+        self.length().0 & OccNameLength::KEYED != 0
+    }
+
+    /// Mark the name keyed: its key is in the occurrence's global slot. The
+    /// file's phase-1 owner alone writes it, before numbering reads it.
+    #[inline(always)]
+    pub fn set_keyed(&self) {
+        self.name_len.fetch_or(OccNameLength::KEYED, Ordering::Relaxed);
+    }
+
+    #[inline(always)]
+    fn length(&self) -> OccNameLength {
+        OccNameLength(self.name_len.load(Ordering::Relaxed))
     }
 
     /// Record the name's shard-local number in place of its confirm hash;
@@ -138,7 +154,7 @@ impl Occ {
     /// meaningless confirm (a wrapped name keeps its index).
     #[inline(always)]
     pub fn set_local(&self, local: u32) {
-        let kept = if self.name_len.original_len().is_none() {
+        let kept = if self.length().original_len().is_none() {
             self.identity_or_wrapped.load(Ordering::Relaxed) & u64::from(u32::MAX)
         } else {
             0
@@ -154,7 +170,7 @@ impl Occ {
 
     #[inline]
     pub fn name(&self) -> OccName {
-        match self.name_len.original_len() {
+        match self.length().original_len() {
             Some(len) => OccName::Original { len, confirm: self.identity_or_wrapped.load(Ordering::Relaxed) },
             None => OccName::Wrapped { index: self.identity_or_wrapped.load(Ordering::Relaxed) as u32 as usize },
         }

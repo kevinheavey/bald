@@ -177,11 +177,29 @@ pub fn resolve_phase1<'link>(
                 && let Some(Some((occurrences, offsets))) = adopted.get(file_idx)
                 && let Some(table) = table
             {
-                // Every occurrence is keyed (the table numbered it): its key
-                // goes to its global slot, as for a keyed row below.
+                // A keyed occurrence (the table numbered it) puts its key in
+                // its global slot, as a keyed row below does; the others are
+                // numbered by name, as unkeyed rows are.
+                let mut unkeyed = 0u16;
                 for shard in 0..NSHARDS {
                     for occ in &occurrences[offsets[shard] as usize..offsets[shard + 1] as usize] {
-                        let key = table.adopted_key(shard, occ.local()).expect("an adopting table keys its occurrences");
+                        let key = if occ.keyed() {
+                            table.adopted_key(shard, occ.local()).expect("an adopting table keys its occurrences")
+                        } else {
+                            let OccName::Original { len, confirm } = occ.name() else {
+                                unreachable!("adopted occurrences are unwrapped")
+                            };
+                            match table.key_in_shard(shard, confirm, len).filter(|_| len != 0) {
+                                Some(key) => {
+                                    occ.set_keyed();
+                                    key
+                                }
+                                None => {
+                                    unkeyed |= 1 << shard;
+                                    continue;
+                                }
+                            }
+                        };
                         assert!(key < KEYED as usize, "archive-name table key exceeds the slot encoding");
                         let cell = &seen[key - 1];
                         if cell.load(Ordering::Relaxed) == 0 {
@@ -190,7 +208,7 @@ pub fn resolve_phase1<'link>(
                         slots[occ.row as usize] = key as u32 | KEYED;
                     }
                 }
-                return ((*occurrences, *offsets), (Vec::new(), 0, slots));
+                return ((*occurrences, *offsets), (Vec::new(), unkeyed, slots));
             }
             if wrap_rename.is_empty() {
                 let mut counts = [0u32; NSHARDS];

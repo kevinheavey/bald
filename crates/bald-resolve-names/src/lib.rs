@@ -70,6 +70,12 @@ pub trait KeyTable: KeyProbe {
         let _ = (shard, local);
         None
     }
+    /// The key of a name in resolution shard `shard` by its confirm hash and
+    /// length, for occurrences of adopted tables the table did not number.
+    fn key_in_shard(&self, shard: usize, confirm: u64, len: usize) -> Option<usize> {
+        let _ = (shard, confirm, len);
+        None
+    }
 }
 
 /// The globals of a name table's keys: for each word of keys, the global

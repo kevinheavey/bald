@@ -116,7 +116,7 @@ impl LinkNames<'_> {
     /// The record of the name with this route hash, confirm hash and length.
     #[inline]
     pub fn find(&self, hash: u64, confirm: u64, len: usize) -> Option<&Name> {
-        let bucket = &self.buckets[bucket_of(hash, self.subs)];
+        let bucket = &self.buckets[bucket_of(hash, confirm, self.subs)];
         let entry = bucket.map.find(confirm, |entry| entry.matches(confirm, len))?;
         Some(&bucket.names[(entry.global_index() & SUB_MASK) as usize])
     }
@@ -139,9 +139,15 @@ const SUB_MASK: u32 = (1 << SUB_SHIFT) - 1;
 
 /// A route hash's bucket: its shard's sub-buckets are consecutive.
 #[inline]
-fn bucket_of(hash: u64, subs: usize) -> usize {
-    let shard = hash as usize & (NAME_SHARDS - 1);
-    shard * subs + (hash as usize >> NAME_SHARDS.trailing_zeros()) % subs
+fn bucket_of(hash: u64, confirm: u64, subs: usize) -> usize {
+    bucket_in(hash as usize & (NAME_SHARDS - 1), confirm, subs)
+}
+
+/// A name's bucket within its shard, from its confirm hash: an occurrence,
+/// which keeps only that hash, finds it too.
+#[inline]
+fn bucket_in(shard: usize, confirm: u64, subs: usize) -> usize {
+    shard * subs + (confirm >> 62) as usize % subs
 }
 
 /// Sort every input's rows into shard order and number each shard's names
@@ -180,9 +186,10 @@ pub fn build<'link>(
         let mut per_input: Vec<(usize, [u32; BUCKETS + 1])> = Vec::with_capacity(range.len());
         for (slot, input) in range.clone().enumerate() {
             let metas = metas_of(input);
+            let member = matches!(inputs[input], Rows::Member(_));
             let mut starts = [0u32; BUCKETS + 1];
             for m in metas {
-                starts[bucket_of(m.h, subs) + 1] += 1;
+                starts[bucket_of(m.h, m.c, subs) + 1] += 1;
             }
             for bucket in 0..buckets {
                 counts[bucket] += u32::from(starts[bucket + 1] != 0);
@@ -192,10 +199,16 @@ pub fn build<'link>(
             slots = rest;
             let mut cursor = starts;
             for (row, m) in metas.iter().enumerate() {
-                let bucket = bucket_of(m.h, subs);
+                let bucket = bucket_of(m.h, m.c, subs);
                 let at = cursor[bucket] as usize;
                 cursor[bucket] += 1;
-                sorted[at].write(Occ::classified(row as u32, m.len, m.c, kind(input, row), true));
+                // An archive member's references are not numbered here:
+                // selection looks up only loaded members', and resolution
+                // numbers them as it does any unkeyed name.
+                let row_kind = kind(input, row);
+                // An empty name is never keyed, so its occurrences agree.
+                let numbered = m.len != 0 && (!member || row_kind == RowKind::Definition);
+                sorted[at].write(Occ::classified(row as u32, m.len, m.c, row_kind, numbered));
             }
             offsets[slot].write(std::array::from_fn(|shard| starts[shard * subs]));
             per_input.push((sorted.as_ptr() as usize, starts));
@@ -239,7 +252,7 @@ pub fn build<'link>(
         for &(input, start, end) in runs() {
             let input = input as usize;
             let member = matches!(inputs[input], Rows::Member(_));
-            for occ in &per_file[input].0[start as usize..end as usize] {
+            for occ in per_file[input].0[start as usize..end as usize].iter().filter(|occ| occ.keyed()) {
                 let OccName::Original { len, confirm } = occ.name() else { unreachable!("built unwrapped") };
                 let local = map
                     .entry(confirm, |entry| entry.matches(confirm, len), ShardEntry::table_hash)
@@ -301,7 +314,7 @@ pub fn build<'link>(
 impl bald_resolve_names::KeyProbe for LinkNames<'_> {
     #[inline]
     fn key(&self, hash: u64, confirm: u64, len: usize) -> Option<usize> {
-        let index = bucket_of(hash, self.subs);
+        let index = bucket_of(hash, confirm, self.subs);
         let entry = self.buckets[index].map.find(confirm, |entry| entry.matches(confirm, len))?;
         Some(self.bases[index] + (entry.global_index() & SUB_MASK) as usize + 1)
     }
@@ -316,6 +329,12 @@ impl bald_resolve_names::KeyTable for LinkNames<'_> {
     }
     fn filters_definitions(&self) -> bool {
         false
+    }
+    #[inline]
+    fn key_in_shard(&self, shard: usize, confirm: u64, len: usize) -> Option<usize> {
+        let index = bucket_in(shard, confirm, self.subs);
+        let entry = self.buckets[index].map.find(confirm, |entry| entry.matches(confirm, len))?;
+        Some(self.bases[index] + (entry.global_index() & SUB_MASK) as usize + 1)
     }
     #[inline]
     fn adopted_key(&self, shard: usize, local: u32) -> Option<usize> {
