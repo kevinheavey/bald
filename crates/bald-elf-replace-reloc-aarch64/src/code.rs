@@ -40,7 +40,7 @@ pub fn thunk_size(guarded: bool) -> u64 {
 
 /// The branch at `at` to a function's body at `to`.
 pub fn thunk(guarded: bool, at: u64, to: u64) -> Result<Vec<u8>, String> {
-    let from = at + thunk_size(guarded) - 4;
+    let from = at.wrapping_add(thunk_size(guarded) - 4);
     let distance = (to as i64).wrapping_sub(from as i64);
     if distance & 3 != 0 || !(-(1 << 27)..(1 << 27)).contains(&distance) {
         return Err("a thunk is out of range".into());
