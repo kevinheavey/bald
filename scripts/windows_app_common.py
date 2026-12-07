@@ -4,6 +4,7 @@ from __future__ import annotations
 import ctypes
 import hashlib
 import json
+import mmap
 from pathlib import Path
 import subprocess
 
@@ -138,6 +139,49 @@ def replay_arguments(values: list[str], output: Path, arm: str) -> list[str]:
         out += ['/rad_env_lib:no', '/rad_time_stamp:1785646800',
                 '/rad_large_pages' if arm == 'rad-large-pages' else '/rad_large_pages:no']
     return out
+
+
+def coff_type_server(data: memoryview) -> str | None:
+    """The compiler PDB a /Zi object's LF_TYPESERVER2 record names, if any."""
+    if len(data) < 20:
+        return None
+    if int.from_bytes(data[0:2], 'little') == 0 and int.from_bytes(data[2:4], 'little') == 0xFFFF:
+        if int.from_bytes(data[4:6], 'little') < 2:
+            return None  # A short import object.
+        count, table = int.from_bytes(data[44:48], 'little'), 56  # /bigobj
+    else:
+        count, table = int.from_bytes(data[2:4], 'little'), 20 + int.from_bytes(data[16:18], 'little')
+    for index in range(count):
+        header = data[table + 40 * index:table + 40 * (index + 1)]
+        if bytes(header[:8]) != b'.debug$T':
+            continue
+        size, offset = int.from_bytes(header[16:20], 'little'), int.from_bytes(header[20:24], 'little')
+        types = bytes(data[offset:offset + size])
+        if len(types) < 29 or types[:4] != b'\x04\0\0\0' or types[6:8] != b'\x15\x15':
+            return None
+        return types[28:types.index(b'\0', 28)].decode('utf-8')
+    return None
+
+
+def type_servers(path: Path) -> set[str]:
+    """Compiler PDBs named by an object or by an archive's members."""
+    with path.open('rb') as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as mapped:
+        data = memoryview(mapped)
+        try:
+            if bytes(data[:8]) != b'!<arch>\n':
+                found = coff_type_server(data)
+                return {found} if found else set()
+            names, offset = set(), 8
+            while offset + 60 <= len(data):
+                header = bytes(data[offset:offset + 60])
+                size = int(header[48:58].decode().strip())
+                name = header[:16].decode('latin-1').strip()
+                if name not in ('/', '//', '/<ECSYMBOLS>/') and (found := coff_type_server(data[offset + 60:offset + 60 + size])):
+                    names.add(found)
+                offset += 60 + size + (size & 1)
+            return names
+        finally:
+            data.release()
 
 
 def response(path: Path, values: list[str]) -> None:

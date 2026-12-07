@@ -148,9 +148,15 @@ The harness runs the probes in `scripts/windows-probes/`:
 | Clang compiler | LLVM 22.1.8, `ca7933e47d3a3451d81e72ac174dcb5aa28b59d1` | Optimized native x64 build, X86 target backend, full embedded compiler debug records |
 | LLD linker | Same LLVM revision | Standalone multi-format linker, X86 target backend, optimized full debug build |
 | Blender | 4.5.3, `67807e1800cc48cc7bff3c793525e1179a4d64ca` | Release with full PDB; PCH/unity builds and precompiled GPU kernels disabled; Cycles retained |
+| O3DE MultiplayerSample | O3DE `2610.0`, `b6122815be0e5cd2a76d91d58773e744229f1e81` (with o3de-extras and the sample at `2610.0`) | Monolithic game launcher, MSVC, O3DE's profile configuration: unity builds, `/Zi` compiler PDBs |
 
 All use full PDB output, GC and ICF, without LTO or incremental linking. They
 are public breadth targets, not reproductions of RAD's UE5/Fortnite inputs.
+O3DE's networked shooter sample comes closest: one game executable linking
+an engine's renderer, physics, animation, networking, scripting and UI, from
+MSVC objects whose types are in 145 compiler PDBs (1.8 GB) rather than the
+objects. Its clang-cl build crashes at startup in O3DE's allocator (AVX code
+for an under-aligned object), so it uses O3DE's primary compiler.
 Build choices follow upstream guidance for
 [Godot](https://docs.godotengine.org/en/stable/development/compiling/compiling_for_windows.html),
 [ripgrep](https://github.com/BurntSushi/ripgrep/blob/15.1.0/Cargo.toml),
@@ -171,8 +177,17 @@ $ErrorActionPreference = 'Continue' # Native compiler stderr is diagnostic outpu
 uv run --script scripts/prepare-windows-apps.py --jobs 24
 uv run --script scripts/prepare-windows-llvm.py --jobs 24
 uv run --script scripts/prepare-windows-blender.py --jobs 24
+uv run --script scripts/prepare-windows-o3de.py --jobs 16
 uv run --script scripts/bench-windows-apps.py
 ```
+
+O3DE keeps its gem registry and downloaded third-party packages under the
+root (`o3de-home`, `o3de-packages`), not the user profile. Its preparation
+fetches only the two Git LFS images the launcher embeds, and accepts one
+change to a checkout: registering the sample pins its `engine_version` to
+the engine's. The capture keeps a copy of each compiler PDB beside the
+archive naming it, where every linker also looks, so a restored capture
+links with its debug types without the original build tree.
 
 `setup-windows-apps.ps1` installs the
 [Server Core application compatibility component](https://learn.microsoft.com/en-us/windows-server/get-started/server-core-app-compatibility-feature-on-demand)
@@ -204,6 +219,7 @@ execution plus a live LLDB breakpoint, typed-value and stack check:
 | Clang | Compiles a C++ template fixture to optimized IR; reports a deliberate error |
 | LLD | Links and runs a fixture returning 42; reports an undefined symbol |
 | Blender | Creates a mesh and evaluates a subdivision modifier in background mode |
+| O3DE | Starts every gem with the null renderer until the missing-asset fatal error dialog, then stops the process: O3DE crashes unloading modules after that error with any linker |
 
 These are smoke and debug checks, not application test suites.
 `--diagnostic --bald <existing-binary>` does one link per arm and supports no

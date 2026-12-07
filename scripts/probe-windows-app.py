@@ -95,7 +95,49 @@ def functional_cases(name: str, fixture: Path, directory: Path | None = None) ->
                  'exit_code': 0, 'stdout': '10\n'},
                 {'arguments': ['-c', 'select * from missing_table'], 'exit_code': 1,
                  'stderr_contains': 'Catalog Error'}]
+    if name == 'o3de':
+        # Without compiled assets the renderer reports a fatal error dialog once
+        # every gem has started; O3DE then crashes unloading modules after that
+        # error, whichever linker built it, so the probe stops at the dialog.
+        return [{'arguments': ['-rhi=null', '-bg_ConnectToAssetProcessor=0'], 'until_window': 'O3DE Fatal Error',
+                 'stdout_contains_all': ['Launcher: Running project "MultiplayerSample"',
+                                         'AZ::Event(RPC_TriggerBuildup Notify Event) accepts 1 parameters',
+                                         'Cloth: NVIDIA NvCloth Gem using CPU for cloth simulation.',
+                                         'RHISystem: Initializing RHI...',
+                                         'PhysX: Unable to save the default PhysX configuration.',
+                                         'Launcher: CriticalAssetsCompiled']}]
     raise ValueError(f'No validation adapter for {name}')
+
+
+def run_until_window(command: list[str], title: str, env: dict, timeout: float) -> subprocess.CompletedProcess:
+    """Run a GUI program until it shows its window titled `title`, then stop it."""
+    import ctypes
+    import tempfile
+    import time
+    from ctypes import wintypes
+    user32 = ctypes.WinDLL('user32', use_last_error=True)
+    user32.FindWindowW.restype = wintypes.HWND
+    user32.FindWindowW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR]
+    user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
+        process = subprocess.Popen(command, stdout=stdout, stderr=stderr, env=env, cwd=Path(command[0]).parent)
+        deadline, shown = time.monotonic() + timeout, False
+        while not shown and process.poll() is None and time.monotonic() < deadline:
+            window = user32.FindWindowW('#32770', title)
+            owner = wintypes.DWORD()
+            if window:
+                user32.GetWindowThreadProcessId(window, ctypes.byref(owner))
+            shown = bool(window) and owner.value == process.pid
+            time.sleep(0.1)
+        if process.poll() is None:
+            process.kill()
+        process.wait()
+        stdout.seek(0)
+        stderr.seek(0)
+        output = stdout.read().decode('utf-8', 'replace')
+        # Stopped at its window: success. Any earlier exit is a failure.
+        return subprocess.CompletedProcess(command, 0 if shown else (process.returncode or 1),
+                                           output, stderr.read().decode('utf-8', 'replace'))
 
 
 def debug_config(name: str, source: Path, fixture: Path) -> dict:
@@ -104,7 +146,7 @@ def debug_config(name: str, source: Path, fixture: Path) -> dict:
                 'blender': 'source/creator/creator.cc', 'zstd': 'programs/zstdcli.c',
                 'cpython': 'Python/pythonrun.c', 'curl': 'lib/transfer.c',
                 'uv': 'crates/uv/src/commands/cache_dir.rs', 'cmake': 'Source/cmakemain.cxx',
-                'duckdb': 'tools/shell/shell.cpp'}[name]
+                'duckdb': 'tools/shell/shell.cpp', 'o3de': 'Code/LauncherUnified/Launcher.cpp'}[name]
     path = source / relative
     lines = path.read_text(encoding='utf-8').splitlines()
     if name == 'blender':
@@ -114,6 +156,15 @@ def debug_config(name: str, source: Path, fixture: Path) -> dict:
                 'patterns': [r'\(int\) argc = 4\b', r'\(int\) C->data.recursion = 0\b',
                              r'\(bool\) C->data.py_init = false\b'],
                 'stack': [r'\bmain\b', r'__scrt_common_main']}
+    if name == 'o3de':
+        # Every gem has started; the fatal-error dialog comes after this line.
+        line = next(i + 1 for i, text in enumerate(lines) if text == '        if (systemInitParams.pSystem)')
+        return {'file': path, 'line': line, 'arguments': ['-rhi=null', '-bg_ConnectToAssetProcessor=0'],
+                'variables': ['mainInfo.m_argC', 'mainInfo.m_argV[1]', 'mainInfo.m_appResourcesPath'],
+                'patterns': [r'\(int\) mainInfo.m_argC = 3\b',
+                             r'\(char \*\) mainInfo.m_argV\[1\] = 0x[0-9a-fA-F]+ "-rhi=null"',
+                             r'\(const char \*\) mainInfo.m_appResourcesPath = 0x[0-9a-fA-F]+ "\."'],
+                'stack': [r'O3DELauncher::Run\b', r'\bWinMain\b']}
     if name == 'clang':
         line = next(i + 1 for i, text in enumerate(lines) if 'if (llvm::Error Err = expandResponseFiles(' in text)
         return {'file': path, 'line': line, 'arguments': ['--version'],
@@ -251,13 +302,18 @@ def validate(manifest: dict, executable: Path, directory: Path, lldb: Path, pyth
     runtime = []
     for index, case in enumerate(functional_cases(manifest['name'], fixture, directory)):
         command = [str(program), *case['arguments']]
-        result = subprocess.run(command, capture_output=True, text=True, encoding='utf-8',
-                                errors='replace', timeout=90, check=False, env=runtime_env)
+        if 'until_window' in case:
+            result = run_until_window(command, case['until_window'], runtime_env, 90)
+            case = {**case, 'exit_code': 0}
+        else:
+            result = subprocess.run(command, capture_output=True, text=True, encoding='utf-8',
+                                    errors='replace', timeout=90, check=False, env=runtime_env)
         log = directory / f'runtime-{index}.log'
         log.write_text(f'EXIT: {result.returncode}\n' + result.stdout + '\nSTDERR:\n' + result.stderr, encoding='utf-8')
         if (result.returncode != case['exit_code']
                 or ('stdout' in case and result.stdout != case['stdout'])
                 or ('stdout_contains' in case and case['stdout_contains'] not in result.stdout)
+                or any(text not in result.stdout for text in case.get('stdout_contains_all', []))
                 or ('stderr_contains' in case and case['stderr_contains'] not in result.stderr)
                 or ('stderr_forbidden' in case and case['stderr_forbidden'] in result.stderr)):
             raise ValueError(f'Functional validation failed: {log}')

@@ -90,6 +90,49 @@ class CorpusTests(unittest.TestCase):
             self.assertEqual(path.name, 'python311.lib')
             self.assertEqual(path.read_bytes(), b'library')
 
+    def test_capture_keeps_type_server_pdbs_beside_the_archives_naming_them(self):
+        def zi_object(server: Path, bigobj: bool) -> bytes:
+            name = str(server).encode() + b'\0'
+            record = b'\x15\x15' + bytes(16) + (1).to_bytes(4, 'little') + name
+            types = b'\x04\0\0\0' + len(record).to_bytes(2, 'little') + record
+            if bigobj:
+                header = bytearray(56)
+                header[2:4], header[4:6], header[44:48] = b'\xff\xff', (2).to_bytes(2, 'little'), (1).to_bytes(4, 'little')
+            else:
+                header = bytearray(20)
+                header[0:2], header[2:4] = b'\x64\x86', (1).to_bytes(2, 'little')
+            section = bytearray(40)
+            section[:8] = b'.debug$T'
+            section[16:20] = len(types).to_bytes(4, 'little')
+            section[20:24] = (len(header) + 40).to_bytes(4, 'little')
+            return bytes(header + section) + types
+
+        def archive(members: dict[str, bytes]) -> bytes:
+            data = b'!<arch>\n'
+            for name, body in members.items():
+                data += f'{name:<16}{0:<12}{0:<6}{0:<6}{0:<8}{len(body):<10}`\n'.encode() + body + b'\n' * (len(body) & 1)
+            return data
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            build, other = root / 'build', root / 'other'
+            build.mkdir()
+            other.mkdir()
+            (build / 'Game.pdb').write_bytes(b'compiler pdb')
+            (other / 'Tools.pdb').write_bytes(b'other compiler pdb')
+            (root / 'game.lib').write_bytes(archive({'/': b'', 'unity_0.obj/': zi_object(build / 'Game.pdb', True)}))
+            (root / 'tools.obj').write_bytes(zi_object(other / 'Tools.pdb', False))
+            self.assertEqual(common.type_servers(root / 'game.lib'), {str(build / 'Game.pdb')})
+            self.assertEqual(common.type_servers(root / 'tools.obj'), {str(other / 'Tools.pdb')})
+            with patch.dict('os.environ', {'LIB': '', 'BALD_CAPTURE_PREPARATION': '{}'}):
+                capture.capture(['game.lib', 'tools.obj'], root, root / 'capture', 'fixture')
+            manifest = json.loads((root / 'capture/capture.json').read_text())
+            lib, obj = (Path(argument) for argument in manifest['arguments'][:2])
+            self.assertEqual((lib.parent / 'Game.pdb').read_bytes(), b'compiler pdb')
+            self.assertEqual((obj.parent / 'Tools.pdb').read_bytes(), b'other compiler pdb')
+            recorded = {Path(item['path']) for item in manifest['inputs']}
+            self.assertLessEqual({lib.parent / 'Game.pdb', obj.parent / 'Tools.pdb'}, recorded)
+
     def test_optional_image_artifacts_are_hashed(self):
         with tempfile.TemporaryDirectory() as directory:
             image = Path(directory) / 'app.exe'
