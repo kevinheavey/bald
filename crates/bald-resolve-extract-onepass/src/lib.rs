@@ -64,7 +64,7 @@ struct Map {
 impl Map {
     #[inline]
     fn find(&self, hash: u64, confirm: u64, len: usize) -> Option<Name<'_>> {
-        let bucket = &self.buckets[hash as usize % BUCKETS];
+        let bucket = &self.buckets[hash as usize & (self.buckets.len() - 1)];
         let entry = bucket.table.find(confirm, |e| e.confirm == confirm && e.len as usize == len)?;
         let definers = if entry.definers == NONE { &[][..] } else { &bucket.definers[entry.definers as usize] };
         Some(Name { entry, definers })
@@ -181,7 +181,9 @@ pub fn select<'link, T: ExtractionInput<'link>>(
     parse: Parse<'_, 'link>,
     simple: bool,
 ) -> Option<Selection> {
-    if !simple || !eligible(files, roots) {
+    // Links without archive members are the engine's at no cost.
+    let lazy = |file: &T| matches!(file.extraction_view(), ExtractionView::Summary { lazy: true, .. });
+    if !simple || !files.iter().any(lazy) || !eligible(files, roots) {
         return None;
     }
     let selection = decide(storage, files, roots, parse)?;
@@ -208,26 +210,59 @@ fn decide<'link, T: ExtractionInput<'link>>(
     let definition = |syms: &[LazySym<'_>], meta: &[GsymMeta], index: usize| {
         matches!(LazyKind::of(syms, meta, index), Some(LazyKind::Def | LazyKind::StrongDef | LazyKind::Common))
     };
+    let members = (0..end).filter(|&index| member(index).is_some()).count();
+    // One shard per thirty-two members, up to BUCKETS.
+    let buckets = (members / 32).next_power_of_two().clamp(1, BUCKETS);
+    // A shared library's reference to an archive name binds by lld's order:
+    // the engine's business. Archive names hold no `@` here, so only plain
+    // references can name one: those are checked as definitions are read,
+    // before the map is built.
+    let mut dso_refs: hashbrown::HashSet<(u64, usize)> = hashbrown::HashSet::new();
+    let mut dso_bits = vec![0u64; 1 << 10];
+    for file in files {
+        let ExtractionView::Dso(dso) = file.extraction_view() else { continue };
+        for reference in &dso.refs {
+            let name = reference.name;
+            if !matches!(reference.kind, bald_dynamic::DsoRefKind::Strong | bald_dynamic::DsoRefKind::Weak)
+                || name.contains(&b'@')
+            {
+                continue;
+            }
+            let hash = bald_input_name::name_bytes_hash(name);
+            dso_bits[(hash as usize >> 6) & 1023] |= 1 << (hash & 63);
+            dso_refs.insert((bald_input_name::name_confirm(keys, name), name.len()));
+        }
+    }
+    let referenced_by_dso = |m: &GsymMeta| {
+        dso_bits[(m.h as usize >> 6) & 1023] & (1 << (m.h & 63)) != 0 && dso_refs.contains(&(m.c, m.len as usize))
+    };
+    let blocked = AtomicBool::new(false);
 
     // One pass over the members' summaries: each definition into its
     // bucket's list, grouped by input so the map is built in input order.
     let groups: Vec<Vec<Vec<(u64, u32, u32)>>> = (0..end.div_ceil(GROUP))
         .into_par_iter()
         .map(|group| {
-            let mut buckets: Vec<Vec<(u64, u32, u32)>> = (0..BUCKETS).map(|_| Vec::new()).collect();
+            let mut lists: Vec<Vec<(u64, u32, u32)>> = (0..buckets).map(|_| Vec::new()).collect();
             for index in group * GROUP..((group + 1) * GROUP).min(end) {
                 let Some((syms, meta)) = member(index) else { continue };
                 for (row, m) in meta.iter().enumerate() {
                     if definition(syms, meta, row) && m.len != 0 {
-                        buckets[m.h as usize % BUCKETS].push((m.c, m.len, index as u32));
+                        if !dso_refs.is_empty() && referenced_by_dso(m) {
+                            blocked.store(true, Relaxed);
+                        }
+                        lists[m.h as usize & (buckets - 1)].push((m.c, m.len, index as u32));
                     }
                 }
             }
-            buckets
+            lists
         })
         .collect();
+    if blocked.load(Relaxed) {
+        return None;
+    }
     let map = Map {
-        buckets: (0..BUCKETS)
+        buckets: (0..buckets)
             .into_par_iter()
             .map(|bucket| {
                 let count: usize = groups.iter().map(|group| group[bucket].len()).sum();
@@ -266,7 +301,6 @@ fn decide<'link, T: ExtractionInput<'link>>(
 
     // Objects' and shared libraries' definitions of archive names, and the
     // objects' references to them (the roots, made when the object is read).
-    let blocked = AtomicBool::new(false);
     let object_roots: Vec<Vec<Reference<'_>>> = (0..end)
         .into_par_iter()
         .map(|index| {
@@ -292,24 +326,6 @@ fn decide<'link, T: ExtractionInput<'link>>(
                     }
                 }
                 ExtractionView::Dso(dso) => {
-                    // A shared library's reference to an archive name binds
-                    // by lld's order: the engine's business.
-                    let archived = |name: &[u8]| {
-                        map.find(
-                            bald_input_name::name_bytes_hash(name),
-                            bald_input_name::name_confirm(keys, name),
-                            name.len(),
-                        )
-                        .is_some()
-                    };
-                    // As the engine seeds them: lld records strong and weak
-                    // references by their exact (qualified) spelling.
-                    if dso.refs.iter().any(|reference| {
-                        matches!(reference.kind, bald_dynamic::DsoRefKind::Strong | bald_dynamic::DsoRefKind::Weak)
-                            && archived(reference.name)
-                    }) {
-                        blocked.store(true, Relaxed);
-                    }
                     for name in dso.defs.keys() {
                         let hash = bald_input_name::name_bytes_hash(name);
                         let confirm = bald_input_name::name_confirm(keys, name);
@@ -361,6 +377,34 @@ fn decide<'link, T: ExtractionInput<'link>>(
                 .collect()
         })
     };
+    // A member's parse starts once it is first proposed: times only fall,
+    // so a proposed member stays loaded (and should the plan be refused, the
+    // engine reads the same slot).
+    let archive_bytes = files.iter().fold(0usize, |total, file| {
+        total.saturating_add(match file.extraction_view() {
+            ExtractionView::Summary { lazy: true, data, .. } => data.len(),
+            ExtractionView::Object(_) | ExtractionView::Summary { .. } | ExtractionView::Dso(_) => 0,
+        })
+    });
+    let started: Vec<AtomicBool> = (0..if pre.is_some() { end } else { 0 }).map(|_| AtomicBool::new(false)).collect();
+    let parse_member = |index: usize| {
+        let (Some(parsed), ExtractionView::Summary { name, data, .. }) = (pre, files[index].extraction_view()) else {
+            return;
+        };
+        if !bald_performance_policy::extraction::PRODUCTION.spawn_parsed_member(archive_bytes, data.len()) {
+            return;
+        }
+        if let Some((_, meta)) = member(index) {
+            parsed.remember_globals(index, meta);
+        }
+        let origin = (files[index].archive_name_len(), files[index].rank());
+        if let Some(object) = parsed.fill(storage, index, name, data, origin)
+            && let Some(analyze) = on_parsed
+        {
+            analyze(index, object);
+        }
+    };
+    let parse_member = &parse_member;
     let time: Vec<AtomicU32> = (0..end).map(|_| AtomicU32::new(NONE)).collect();
     let propose = |r: Reference<'_>| -> Option<usize> {
         match unmet(&time, r) {
@@ -371,57 +415,64 @@ fn decide<'link, T: ExtractionInput<'link>>(
             Some(false) => None,
         }
     };
-    let mut frontier: Vec<usize> = roots_list.par_iter().filter_map(|&r| propose(r)).collect();
-    while !frontier.is_empty() {
-        frontier.sort_unstable();
-        frontier.dedup();
-        frontier = frontier
-            .par_iter()
-            .flat_map_iter(|&index| {
-                let at = time[index].load(Relaxed);
-                let mut next = Vec::new();
-                for &(name, local) in refs_of(index) {
-                    next.extend(propose(Reference { name, at: name.entry.first.max(at), local }));
+    let planned = rayon::scope(|scope| {
+        let mut frontier: Vec<usize> = roots_list.par_iter().filter_map(|&r| propose(r)).collect();
+        while !frontier.is_empty() {
+            frontier.sort_unstable();
+            frontier.dedup();
+            for &index in &frontier {
+                if started.get(index).is_some_and(|started| !started.swap(true, Relaxed)) {
+                    scope.spawn(move |_| parse_member(index));
                 }
-                next
-            })
-            .collect();
-    }
-
-    // Fixpoint: every loaded member's time is its earliest valid reference,
-    // and no valid reference leaves its provider unloaded.
-    let best: Vec<AtomicU32> = (0..end).map(|_| AtomicU32::new(NONE)).collect();
-    let consistent = AtomicBool::new(true);
-    let ties = std::sync::Mutex::new(Vec::new());
-    let check = |r: Reference<'_>| match unmet(&time, r) {
-        Some(true) => {
-            let provider = r.name.entry.first as usize;
-            if time[provider].load(Relaxed) == NONE {
-                consistent.store(false, Relaxed);
             }
-            best[provider].fetch_min(r.at, Relaxed);
+            frontier = frontier
+                .par_iter()
+                .flat_map_iter(|&index| {
+                    let at = time[index].load(Relaxed);
+                    let mut next = Vec::new();
+                    for &(name, local) in refs_of(index) {
+                        next.extend(propose(Reference { name, at: name.entry.first.max(at), local }));
+                    }
+                    next
+                })
+                .collect();
         }
-        Some(false) => {}
-        None => {
-            ties.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push((r.name.entry.first as usize, r.at))
-        }
-    };
-    roots_list.par_iter().for_each(|&r| check(r));
-    let loaded: Vec<usize> = (0..end).into_par_iter().filter(|&index| time[index].load(Relaxed) != NONE).collect();
-    loaded.par_iter().for_each(|&index| {
-        let at = time[index].load(Relaxed);
-        for &(name, local) in refs_of(index) {
-            check(Reference { name, at: name.entry.first.max(at), local });
-        }
+
+        // Fixpoint: every loaded member's time is its earliest valid reference,
+        // and no valid reference leaves its provider unloaded.
+        let best: Vec<AtomicU32> = (0..end).map(|_| AtomicU32::new(NONE)).collect();
+        let consistent = AtomicBool::new(true);
+        let ties = std::sync::Mutex::new(Vec::new());
+        let check = |r: Reference<'_>| match unmet(&time, r) {
+            Some(true) => {
+                let provider = r.name.entry.first as usize;
+                if time[provider].load(Relaxed) == NONE {
+                    consistent.store(false, Relaxed);
+                }
+                best[provider].fetch_min(r.at, Relaxed);
+            }
+            Some(false) => {}
+            None => {
+                ties.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push((r.name.entry.first as usize, r.at))
+            }
+        };
+        roots_list.par_iter().for_each(|&r| check(r));
+        let loaded: Vec<usize> = (0..end).into_par_iter().filter(|&index| time[index].load(Relaxed) != NONE).collect();
+        loaded.par_iter().for_each(|&index| {
+            let at = time[index].load(Relaxed);
+            for &(name, local) in refs_of(index) {
+                check(Reference { name, at: name.entry.first.max(at), local });
+            }
+        });
+        let fixed = loaded.par_iter().all(|&index| best[index].load(Relaxed) == time[index].load(Relaxed));
+        let decided =
+            ties.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner).iter().all(|&(provider, at)| {
+                let loaded = time[provider].load(Relaxed);
+                loaded < at || (loaded == at && best[provider].load(Relaxed) == at)
+            });
+        (consistent.load(Relaxed) && fixed && decided).then_some(loaded)
     });
-    let fixed = loaded.par_iter().all(|&index| best[index].load(Relaxed) == time[index].load(Relaxed));
-    let decided = ties.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner).iter().all(|&(provider, at)| {
-        let loaded = time[provider].load(Relaxed);
-        loaded < at || (loaded == at && best[provider].load(Relaxed) == at)
-    });
-    if !consistent.load(Relaxed) || !fixed || !decided {
-        return None;
-    }
+    let loaded = planned?;
 
     // The selection, as the engine reports an order-free plan's.
     let mut order = bald_resolve_scan_order::ScanOrder::new(files);
@@ -437,29 +488,6 @@ fn decide<'link, T: ExtractionInput<'link>>(
         if read > order.archive_start(index) {
             load_at.push((index, read));
         }
-    }
-    if let Some(parsed) = pre {
-        let archive_bytes = files.iter().fold(0usize, |total, file| {
-            total.saturating_add(match file.extraction_view() {
-                ExtractionView::Summary { lazy: true, data, .. } => data.len(),
-                ExtractionView::Object(_) | ExtractionView::Summary { .. } | ExtractionView::Dso(_) => 0,
-            })
-        });
-        by_time.par_iter().for_each(|&(_, index)| {
-            let ExtractionView::Summary { name, data, .. } = files[index].extraction_view() else { return };
-            if !bald_performance_policy::extraction::PRODUCTION.spawn_parsed_member(archive_bytes, data.len()) {
-                return;
-            }
-            if let Some((_, meta)) = member(index) {
-                parsed.remember_globals(index, meta);
-            }
-            let origin = (files[index].archive_name_len(), files[index].rank());
-            if let Some(object) = parsed.fill(storage, index, name, data, origin)
-                && let Some(analyze) = on_parsed
-            {
-                analyze(index, object);
-            }
-        });
     }
     Some(Selection {
         live,

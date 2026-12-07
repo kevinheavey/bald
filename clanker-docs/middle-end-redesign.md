@@ -948,9 +948,16 @@ and a verification mode that runs both and compares.
    (output-order-policy requirement 1); one test that pinned lld's
    depth-first winner between two weak definitions now accepts either.
    Paired wall time against main: front-scan -15%, front-load -11%,
-   archive-scan -10%, debug -8%, Zed -2.2%, Bevy -1.4%, the rest level.
-   Front-load and front-scan now beat Wild. Starting member parses at
-   proposal (overlapping the plan) measured as noise. On Zed the extract
+   archive-scan -10%, debug -8%, Zed -2.2%, Bevy -1.4%. Front-load and
+   front-scan now beat Wild. Member parses start when a member is first
+   proposed, overlapping the plan: noise on Zed and front-load, but w8-gc
+   -3% and w6-nogc -2.5%, where parsing outweighs the plan. Links that must
+   fall back check shared-library references while the summaries are read,
+   before building the map (rustc-driver had paid +3% for a discarded map).
+   Scorecard (10 rounds, `--equivalent`): every row level or faster (musl,
+   archive-01/25/100 +4 to +7%, w6/w8/w10-rust-dbg +2 to +3%, Zed +1.7%);
+   six rows differ from main only in member order, with identical loaded
+   members by `--why-extract`. On Zed the extract
    stage is now ~43 ms of selection plus ~70 ms of member parsing, and
    resolve ~100 ms (phase 1 ~11, numbering and rules ~50, GC setup ~12,
    finish beside the GC drain ~23).
