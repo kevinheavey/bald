@@ -1,6 +1,7 @@
 use anyhow::{Result, bail};
 use bald_elf_abi::Rela;
 use bald_elf_arch_dynamic::{r_abs64, r_copy, r_glob_dat, r_irelative, r_relative, r_tpoff64};
+use bald_elf_incr_loader::capture::{CapturedSite, RelaIndex, RelaRun};
 use bald_elf_types::{Arch, STT_SECTION};
 use bald_error::InternalErrorExt as _;
 use bald_got_types::{GotEntry, GotTarget};
@@ -353,28 +354,28 @@ fn symbolic_type(arch: Arch, rtype: u32) -> u32 {
 trait Capture {
     const ENABLED: bool;
     type Rows: Default + Send;
-    fn add(rows: &mut Self::Rows, site: bald_elf_incr_loader::Site);
+    fn add(rows: &mut Self::Rows, site: CapturedSite);
     fn publish(
         rows: &mut Self::Rows,
         session: &bald_relink_reuse::Session,
         generation: [u8; 16],
         path: &str,
         member: &str,
-        offset: u64,
+        run: RelaRun,
     );
 }
 struct Ignore;
 impl Capture for Ignore {
     const ENABLED: bool = false;
     type Rows = ();
-    fn add(_: &mut (), _: bald_elf_incr_loader::Site) {}
-    fn publish(_: &mut (), _: &bald_relink_reuse::Session, _: [u8; 16], _: &str, _: &str, _: u64) {}
+    fn add(_: &mut (), _: CapturedSite) {}
+    fn publish(_: &mut (), _: &bald_relink_reuse::Session, _: [u8; 16], _: &str, _: &str, _: RelaRun) {}
 }
 struct Track;
 impl Capture for Track {
     const ENABLED: bool = true;
-    type Rows = Vec<bald_elf_incr_loader::Site>;
-    fn add(rows: &mut Self::Rows, site: bald_elf_incr_loader::Site) {
+    type Rows = Vec<CapturedSite>;
+    fn add(rows: &mut Self::Rows, site: CapturedSite) {
         rows.push(site);
     }
     fn publish(
@@ -383,18 +384,9 @@ impl Capture for Track {
         generation: [u8; 16],
         path: &str,
         member: &str,
-        offset: u64,
+        run: RelaRun,
     ) {
-        let mut sites = std::mem::take(rows);
-        if sites.is_empty() {
-            return;
-        }
-        for site in &mut sites {
-            if let Some(index) = site.row {
-                site.row = Some(offset + index * 24);
-            }
-        }
-        let _ = bald_elf_incr_loader::record(session, generation, path, member, sites);
+        let _ = run.record(session, generation, path, member, std::mem::take(rows));
     }
 }
 // The ordinary specialization's capture field is zero-sized, with no
@@ -513,17 +505,6 @@ fn pie_file_relocations<C: Capture, const TAGGED: bool>(
                     r_offset | address,
                     layout.arch.word_size(),
                 );
-            if C::ENABLED && relocation.rtype() == bald_elf_types::R_X86_64_64 {
-                C::add(
-                    &mut found.cet,
-                    bald_elf_incr_loader::Site {
-                        section: site.section().index() as u32,
-                        ordinal: site.relocation().index() as u32,
-                        address,
-                        row: rela.then_some(found.relative.len() as u64),
-                    },
-                );
-            }
             if !layout.lld && layout.arch.is_ppc64() && bald_elf_ppc64::absolute_field(relocation.rtype()) {
                 found.symbolic.push((address, u32::MAX - 1, relocation.rtype(), value as i64));
             } else if bald_reloc::unaligned_dynamic_word(layout.arch, layout.lld, address) {
@@ -533,12 +514,29 @@ fn pie_file_relocations<C: Capture, const TAGGED: bool>(
                     unaligned_type(layout.arch, false, 1, r_abs64(layout.arch)),
                     value as i64,
                 ));
-            } else if rela {
-                found.relative.push(Rela {
-                    r_offset: address,
-                    r_info: r_relative(layout.arch) as u64,
-                    r_addend: value as i64,
-                });
+            } else {
+                let row = if rela {
+                    let index = RelaIndex(found.relative.len());
+                    found.relative.push(Rela {
+                        r_offset: address,
+                        r_info: r_relative(layout.arch) as u64,
+                        r_addend: value as i64,
+                    });
+                    Some(index)
+                } else {
+                    None
+                };
+                if C::ENABLED && relocation.rtype() == bald_elf_types::R_X86_64_64 {
+                    C::add(
+                        &mut found.cet,
+                        CapturedSite {
+                            section: site.section().index() as u32,
+                            ordinal: site.relocation().index() as u32,
+                            address,
+                            row,
+                        },
+                    );
+                }
             }
         } else if bald_reloc_scan::module_tls_word(layout.arch, relocation.rtype()) {
             let value = layout.values[file_index][relocation.sym() as usize]
@@ -594,6 +592,7 @@ fn put_relocation_runs<C: Capture>(
         return Ok(());
     }
     const STRIDE: usize = core::mem::size_of::<Rela>();
+    const _: () = assert!(STRIDE == RelaRun::STRIDE);
     let total: usize = runs.iter().map(|run| run.relative.len()).sum();
     let end = offset
         .checked_add(total * STRIDE)
@@ -672,11 +671,13 @@ fn write_pie_relative<C: Capture, const INPUT_ONLY: bool>(
             let origins = origins::Origins::new(notes);
             let mut offset = start as u64;
             for (object, run) in files.iter().zip(&mut runs) {
+                let Some(placed) = RelaRun::take(&mut offset, run.relative.len()) else {
+                    return;
+                };
                 let (path, member) = object.origin.file_names(object.name);
                 if let Some((path, member)) = origins.get(path, member.unwrap_or(""), object.data) {
-                    C::publish(&mut run.cet, session, generation, path, member, offset);
+                    C::publish(&mut run.cet, session, generation, path, member, placed);
                 }
-                offset += run.relative.len() as u64 * 24;
             }
         });
     }

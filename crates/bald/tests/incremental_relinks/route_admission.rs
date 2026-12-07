@@ -99,7 +99,8 @@ fn pie_retargets_repair_explicit_and_packed_loader_addends() {
                 ".text\n.globl entry\nentry: endbr64\ncall *aligned(%rip)\nmov %eax,%ebx\ncall *odd(%rip)\n\
                  lea (%rax,%rbx,2),%edi\nmov $60,%eax\nsyscall\n\
                  .globl first,second\n.hidden first,second\n.type first,@function\n.type second,@function\n\
-                 first: endbr64\nmov $11,%eax\nret\nsecond: endbr64\nmov $19,%eax\nret\n{IBT}"
+                 first: endbr64\nmov $11,%eax\nret\nsecond: endbr64\nmov $19,%eax\nret\n\
+                 .data\n.p2align 3\n.byte 0\n.quad first,second\n{IBT}"
             ),
         );
         let link = |cold| {
@@ -127,7 +128,8 @@ fn pie_retargets_repair_explicit_and_packed_loader_addends() {
                 if cold { "fresh" } else { "out" },
             ]))
         };
-        // The odd address always needs RELA. Packing moves only the aligned pointer to RELR.
+        // entry.o contributes two odd-address RELA rows before pointers.o. The
+        // latter's run starts past both, even when its aligned pointer moves to RELR.
         for (step, (aligned, odd, exit)) in
             [("first", "second", 41), ("second", "second", 57), ("second", "first", 49), ("first", "second", 41)]
                 .into_iter()
@@ -149,7 +151,7 @@ fn pie_retargets_repair_explicit_and_packed_loader_addends() {
             let bytes = std::fs::read(dir.join("out")).unwrap();
             let view = Elf64View::parse(&bytes).unwrap();
             let size = |name| view.sections().find(|&s| view.section_name_eq(s, name)).map_or(0, |s| s.size());
-            assert_eq!(size(b".rela.dyn"), if packed { 24 } else { 48 });
+            assert_eq!(size(b".rela.dyn"), if packed { 72 } else { 96 });
             assert_eq!(size(b".relr.dyn"), if packed { 8 } else { 0 });
             if can_execute {
                 assert_eq!(
