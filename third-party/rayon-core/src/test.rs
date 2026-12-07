@@ -542,6 +542,29 @@ mod gate_review {
         assert!(peak.into_inner() <= 2);
     }
 
+    /// The stall check still rescues a blocked pool when the budget was
+    /// lowered under a lease held elsewhere (leased above tokens).
+    #[test]
+    #[cfg_attr(any(target_os = "emscripten", target_family = "wasm"), ignore)]
+    fn stall_check_works_over_a_lowered_budget() {
+        let gate = Arc::new(WorkerGate::new(|| {}));
+        gate.set_tokens(1);
+        assert!(gate.lease_for(Duration::ZERO));
+        gate.set_tokens(0);
+        let pool = ThreadPoolBuilder::new().num_threads(2).worker_gate(Some(gate.clone())).build().unwrap();
+        let rescued = pool.install(|| {
+            let (send, receive) = mpsc::channel();
+            crate::spawn(move || send.send(()).unwrap());
+            let rescued = receive.recv_timeout(Duration::from_secs(2)).is_ok();
+            if !rescued {
+                gate.release_lease();
+                receive.recv().unwrap();
+            }
+            rescued
+        });
+        assert!(rescued);
+    }
+
     /// Token churn, outside leases and a mid-run open keep pools correct.
     #[test]
     #[cfg_attr(any(target_os = "emscripten", target_family = "wasm"), ignore)]

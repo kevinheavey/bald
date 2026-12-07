@@ -34,6 +34,10 @@ struct State {
     free_since: Option<Instant>,
     /// Admit every worker; the budget no longer applies.
     open: bool,
+    /// Leases taken beyond the budget by the stall check: at most one, and
+    /// never more than the current overrun (`leased - tokens`), so it ends
+    /// by itself as leases return or the budget grows.
+    borrowed: usize,
 }
 
 impl State {
@@ -42,6 +46,7 @@ impl State {
     }
 
     fn note_free(&mut self) {
+        self.borrowed = self.borrowed.min(self.leased.saturating_sub(self.tokens));
         if self.free() == 0 {
             self.free_since = None;
         } else if self.free_since.is_none() {
@@ -197,7 +202,8 @@ impl WorkerGate {
                 // One borrowed lease at a time: one more worker is enough to
                 // run what a blocked worker 0 waits for, and it bounds the
                 // overrun when worker 0 is only in one long job.
-                if stalled() && state.leased <= state.tokens {
+                if stalled() && state.borrowed == 0 {
+                    state.borrowed = 1;
                     state.leased += 1;
                     break true;
                 }
