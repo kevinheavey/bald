@@ -80,7 +80,6 @@ impl<'link> Strategy<'link> {
         paths: Option<&CachePaths>,
         storage: &'link bald_input_storage::LinkStorage,
         continuation: Option<Box<continuation::ColdContinuation<'link>>>,
-        input_bytes: Option<u64>,
     ) -> Self {
         let mut strategy = Self {
             cache,
@@ -121,7 +120,7 @@ impl<'link> Strategy<'link> {
             }
             return strategy;
         }
-        if let Some(why) = speculative_cold(cache, args, format, input_bytes)
+        if let Some(why) = speculative_cold(cache, args, format)
             && bald_input_cache_store::disown_output(cache).is_ok()
         {
             strategy.route = Route::Cold { inputs: Vec::new() };
@@ -430,9 +429,6 @@ impl<'link> Strategy<'link> {
     }
 }
 
-/// Inputs past this many bytes are prepared for at once, as asked or not.
-const FIRST_COLD_MOST: u64 = 256 << 20;
-
 /// Why a link that keeps a relink cache unasked (the incremental layout and
 /// the cache both its defaults) defers its preparation as a cold link does,
 /// recording only the inputs it read for a null proof, if it does. A cache
@@ -443,20 +439,17 @@ const FIRST_COLD_MOST: u64 = 256 << 20;
 ///   build from scratch links most of its outputs once (a test suite's
 ///   hundreds of binaries): preparing their caches took Firedancer's 497
 ///   links 30% more CPU than linking them, and lost them a parallel build to
-///   Mold. Its next link prepares. One past [`FIRST_COLD_MOST`] of inputs,
-///   whose full relinks cost most, prepares at once.
+///   Mold. Its next link prepares. So does a large one: Cargo links a
+///   workspace's test binaries (nushell's 64 of 0.2-4 GB) at once, and
+///   their caches and kept copies tripled what the build wrote, which held
+///   the links on writeback: 45 s instead of 5 on 96 CPUs.
 /// - A link whose output's last link left it elsewhere, or changed (a build
 ///   that links to a temporary name and renames it, or strips it after):
 ///   no patch could have used a cache then, and preparing one took
 ///   Firedancer's relinks 11-17% more CPU for nothing. rustc deletes its
 ///   output before each link, and the copy kept beside the cache stands
 ///   for it: its links prepare.
-fn speculative_cold(
-    cache: CacheCommit<'_>,
-    args: &Args<'_>,
-    format: InputFormat,
-    input_bytes: Option<u64>,
-) -> Option<&'static str> {
+fn speculative_cold(cache: CacheCommit<'_>, args: &Args<'_>, format: InputFormat) -> Option<&'static str> {
     let unasked = cfg!(unix)
         && format == InputFormat::Elf
         && args.elf.linking.incremental
@@ -468,10 +461,7 @@ fn speculative_cold(
         return None;
     }
     match previous_output_kept(cache)? {
-        None => input_bytes
-            .or_else(|| few_input_bytes(args))
-            .is_some_and(|bytes| bytes <= FIRST_COLD_MOST)
-            .then_some("first link"),
+        None => Some("first link"),
         Some(false)
             if !bald_output_retain::driven_by_rustc(bald_fast_relink_probe::direct_input_paths(
                 &args.common.inputs,
@@ -548,14 +538,6 @@ fn mark(cache: &std::path::Path, output: &std::path::Path) {
         [id.size, id.mtime_ns, id.inode, id.device].into_iter().flat_map(u64::to_le_bytes).collect()
     });
     let _ = std::fs::write(first_mark(cache), bytes);
-}
-
-/// What a link of a few inputs, which samples none for its pool, reads.
-fn few_input_bytes(args: &Args<'_>) -> Option<u64> {
-    let inputs = &args.common.inputs;
-    (inputs.len() < 64).then(|| {
-        (inputs.iter()).map(|input| bald_elf_estimate::input_size_estimate(None, input)).fold(0u64, u64::saturating_add)
-    })
 }
 
 fn fresh_history(cache: CacheCommit<'_>) -> History {

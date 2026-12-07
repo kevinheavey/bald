@@ -619,7 +619,6 @@ fn run(
             cache_paths.as_ref(),
             link_storage,
             continuation,
-            full_input_bytes.or(input_estimate.and_then(|estimate| estimate.bytes)),
         );
         let cache_handles = strategy.handles(cache_handles);
         if bald_driver_reports::reports_reading_inputs(&parsed) {
