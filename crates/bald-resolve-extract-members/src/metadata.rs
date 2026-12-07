@@ -17,10 +17,9 @@ pub fn collect_lazy_metadata<'link, T: ExtractionInput<'link>>(
                 return (&[][..], 0);
             };
             debug_assert_eq!(syms.len(), meta.len());
-            let definition_count = syms
-                .iter()
-                .filter(|&&symbol| matches!(symbol, LazySym::Def(_) | LazySym::Common(_) | LazySym::StrongDef(_)))
-                .count();
+            // Classify rows as the table build does, or its slots run short.
+            let kind = |row| bald_input_types::LazyKind::of(syms, meta, row);
+            let definition_count = (0..syms.len()).filter(|&row| kind(row).is_some_and(|k| k.is_definition())).count();
             if let Some(parsed) = pre {
                 parsed.remember_globals(index, meta);
             }

@@ -113,9 +113,17 @@ fn lazy_scanned_unit_at<'link>(
                             }
                         })
                         .collect();
+                let original = scan.symbols;
                 scan.symbols = storage.with_arena(|arena| arena.copy_slice(&symbols));
                 scan.metadata = storage.with_arena(|arena| {
                     let metadata = arena.copy_slice(scan.metadata);
+                    // A demoted row's recorded kind must say so too:
+                    // extraction reads the kind from the metadata.
+                    for (row, symbol) in metadata.iter_mut().zip(original) {
+                        if unindexed(symbol) {
+                            *row = row.with_kind(bald_input_types::LazyKind::WeakUndef);
+                        }
+                    }
                     if let Some(first) = metadata.first_mut() {
                         first.flags &= !bald_input_types::GsymMeta::PLAIN_NATIVE_MEMBER;
                     }
