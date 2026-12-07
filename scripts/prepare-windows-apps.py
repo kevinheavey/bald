@@ -111,26 +111,49 @@ func _initialize():
     return directory
 
 
+def capture_cmake_command(cmake, source, build, llvm, root, build_type):
+    return [str(cmake), '-G', 'Ninja', '-S', str(source), '-B', str(build),
+            '-DCMAKE_BUILD_TYPE=' + build_type, '-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded',
+            '-DCMAKE_C_COMPILER=' + str(llvm / 'bin/clang-cl.exe'),
+            '-DCMAKE_CXX_COMPILER=' + str(llvm / 'bin/clang-cl.exe'),
+            '-DCMAKE_LINKER=' + str(root / 'capture-bin/lld-link.exe')]
+
+
+def capture_configuration(**extra):
+    return {'architecture': 'x86_64', 'lto': False, 'debug': 'full PDB', 'gc': True,
+            'icf': True, 'incremental': False, **extra}
+
+
+def prepared_manifest(manifest, recipe, source, command, fixture, script, **configuration):
+    manifest.update(prepared=True,
+                    source={**recipe['source'], 'directory': str(source), 'build_command': command},
+                    configuration=capture_configuration(**configuration),
+                    fixture_directory=str(fixture), compiler=recipe['compiler'],
+                    preparation_script=common.record(Path(script).resolve()))
+
+
+def save_capture(path, manifest, inputs):
+    manifest['inputs'] += [common.record(p) for p in inputs]
+    manifest['inputs'] = list({item['path']: item for item in manifest['inputs']}.values())
+    manifest['input_content_sha256'] = common.content_identity(manifest['inputs'])
+    manifest['prepared'] = True
+    save_json(path, manifest)
+    print('CAPTURE', path, len(manifest['inputs']), 'preserved inputs', flush=True)
+
+
 def finalize(root: Path, name: str, source: Path, config: dict, llvm: Path, fixture: Path) -> None:
     path = root / f'{name}-capture/capture.json'
     report = json.loads(path.read_text())
     if report.get('reference_exit_code') != 0:
         raise RuntimeError(f'Reference build did not link successfully: {name}')
-    report.update(source=config, configuration={'architecture': 'x86_64', 'lto': False,
-                  'debug': 'full PDB', 'gc': True, 'icf': True, 'incremental': False},
+    report.update(source=config, configuration=capture_configuration(),
                   preparation_script=common.record(Path(__file__).resolve()),
                   compiler=common.record(llvm / 'bin/clang-cl.exe'), fixture_directory=str(fixture))
     if name == 'ripgrep':
         report['compiler'] = {'rustc': subprocess.check_output(['rustc', '-Vv'], text=True),
                               'rustflags': RUST_FLAGS}
-    report['inputs'] += [common.record(p) for p in sorted(fixture.iterdir()) if p.is_file()]
     source_file = source / {'godot': 'main/main.cpp', 'ripgrep': 'crates/core/main.rs', 'sqlite': 'shell.c'}[name]
-    report['inputs'].append(common.record(source_file))
-    report['inputs'] = list({item['path']: item for item in report['inputs']}.values())
-    report['input_content_sha256'] = common.content_identity(report['inputs'])
-    report['prepared'] = True
-    save_json(path, report)
-    print('CAPTURE', path, len(report['inputs']), 'preserved inputs', flush=True)
+    save_capture(path, report, [*(p for p in sorted(fixture.iterdir()) if p.is_file()), source_file])
 
 
 def recipe_for(name: str, config: dict, llvm: Path) -> dict:

@@ -9,7 +9,7 @@ from pathlib import Path
 import subprocess
 
 import windows_app_common as common
-from script_support import load_script, save_json
+from script_support import load_script
 
 URL = 'https://projects.blender.org/blender/blender.git'
 REVISION = '67807e1800cc48cc7bff3c793525e1179a4d64ca'
@@ -31,11 +31,7 @@ def main():
     source = root / 'blender'
     build = root / 'blender-build'
     cmake = python.parent / 'cmake.exe'
-    configure = [str(cmake), '-G', 'Ninja', '-S', str(source), '-B', str(build),
-                 '-DCMAKE_BUILD_TYPE=Release', '-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded',
-                 '-DCMAKE_C_COMPILER=' + str(args.llvm / 'bin/clang-cl.exe'),
-                 '-DCMAKE_CXX_COMPILER=' + str(args.llvm / 'bin/clang-cl.exe'),
-                 '-DCMAKE_LINKER=' + str(root / 'capture-bin/lld-link.exe'),
+    configure = [*prepare.capture_cmake_command(cmake, source, build, args.llvm, root, 'Release'),
                  '-DWITH_WINDOWS_RELEASE_PDB=ON', '-DWITH_WINDOWS_STRIPPED_PDB=OFF',
                  '-DWITH_COMPILER_PRECOMPILED_HEADERS=OFF', '-DCMAKE_INTERPROCEDURAL_OPTIMIZATION=OFF',
                  '-DWITH_UNITY_BUILD=OFF', '-DWITH_CYCLES_CUDA_BINARIES=OFF',
@@ -95,17 +91,10 @@ evaluated.to_mesh_clear()
 print('BALD_BLENDER_OK:26')
 ''')
     runtime = build / 'bin'
-    manifest.update(prepared=True, source={**recipe['source'], 'directory': str(source), 'build_command': command},
-                    configuration={'architecture': 'x86_64', 'lto': False, 'debug': 'full PDB', 'gc': True,
-                                   'icf': True, 'incremental': False}, runtime_directory=str(runtime),
-                    fixture_directory=str(fixture), compiler=recipe['compiler'],
-                    preparation_script=common.record(Path(__file__).resolve()))
+    prepare.prepared_manifest(manifest, recipe, source, command, fixture, __file__)
+    manifest['runtime_directory'] = str(runtime)
     support = [p for p in runtime.rglob('*') if p.is_file() and p.suffix.lower() not in {'.exe', '.pdb', '.lib', '.exp'}]
-    manifest['inputs'] += [common.record(p) for p in [*support, fixture / 'check.py', source / 'source/creator/creator.cc']]
-    manifest['inputs'] = list({item['path']: item for item in manifest['inputs']}.values())
-    manifest['input_content_sha256'] = common.content_identity(manifest['inputs'])
-    save_json(path, manifest)
-    print('CAPTURE', path, len(manifest['inputs']), 'preserved inputs', flush=True)
+    prepare.save_capture(path, manifest, [*support, fixture / 'check.py', source / 'source/creator/creator.cc'])
 
 
 if __name__ == '__main__':

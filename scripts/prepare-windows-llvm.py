@@ -13,7 +13,7 @@ from pathlib import Path
 import subprocess
 
 import windows_app_common as common
-from script_support import load_script, save_json
+from script_support import load_script
 
 TAG = 'llvmorg-22.1.8'
 REVISION = 'ca7933e47d3a3451d81e72ac174dcb5aa28b59d1'
@@ -37,11 +37,7 @@ def main():
     source = root / 'llvm-project'
     build = root / 'llvm-build'
     cmake = python.parent / 'cmake.exe'
-    configure = [str(cmake), '-G', 'Ninja', '-S', str(source / 'llvm'), '-B', str(build),
-                 '-DCMAKE_BUILD_TYPE=RelWithDebInfo', '-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded',
-                 '-DCMAKE_C_COMPILER=' + str(args.llvm / 'bin/clang-cl.exe'),
-                 '-DCMAKE_CXX_COMPILER=' + str(args.llvm / 'bin/clang-cl.exe'),
-                 '-DCMAKE_LINKER=' + str(root / 'capture-bin/lld-link.exe'),
+    configure = [*prepare.capture_cmake_command(cmake, source / 'llvm', build, args.llvm, root, 'RelWithDebInfo'),
                  '-DCMAKE_C_FLAGS_RELWITHDEBINFO=/O2 /Ob2 /DNDEBUG /Z7',
                  '-DCMAKE_CXX_FLAGS_RELWITHDEBINFO=/O2 /Ob2 /DNDEBUG /Z7',
                  '-DCMAKE_EXE_LINKER_FLAGS_RELWITHDEBINFO=/DEBUG:FULL /INCREMENTAL:NO /OPT:REF,ICF',
@@ -109,17 +105,9 @@ def main():
             library = next(Path(p) / 'kernel32.lib' for p in env['LIB'].split(';') if p and (Path(p) / 'kernel32.lib').is_file())
             import shutil
             shutil.copyfile(library, fixture / 'kernel32.lib')
-        manifest.update(prepared=True, source={**recipe['source'], 'directory': str(source), 'build_command': command},
-                        configuration={'architecture': 'x86_64', 'lto': False, 'debug': 'full PDB', 'gc': True,
-                                       'icf': True, 'incremental': False, 'llvm_targets': ['X86']},
-                        fixture_directory=str(fixture), compiler=recipe['compiler'],
-                        preparation_script=common.record(Path(__file__).resolve()))
-        manifest['inputs'] += [common.record(p) for p in sorted(fixture.iterdir()) if p.is_file()]
-        manifest['inputs'].append(common.record(source / SOURCE_FILES[name]))
-        manifest['inputs'] = list({item['path']: item for item in manifest['inputs']}.values())
-        manifest['input_content_sha256'] = common.content_identity(manifest['inputs'])
-        save_json(manifest_path, manifest)
-        print('CAPTURE', manifest_path, len(manifest['inputs']), 'preserved inputs', flush=True)
+        prepare.prepared_manifest(manifest, recipe, source, command, fixture, __file__, llvm_targets=['X86'])
+        inputs = [p for p in sorted(fixture.iterdir()) if p.is_file()]
+        prepare.save_capture(manifest_path, manifest, [*inputs, source / SOURCE_FILES[name]])
 
 
 if __name__ == '__main__':

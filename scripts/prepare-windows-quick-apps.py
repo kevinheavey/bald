@@ -331,21 +331,12 @@ def main():
         if manifest.get('reference_exit_code') != 0:
             raise ValueError(f'{name}: reference link failed')
         fixture = fixtures(root, name)
-        manifest.update(prepared=True,
-                        source={**manifest['preparation']['source'], 'directory': str(source), 'build_command': command},
-                        configuration={'architecture': 'x86_64', 'lto': False, 'debug': 'full PDB', 'gc': True,
-                                       'icf': True, 'incremental': False},
-                        fixture_directory=str(fixture), compiler=manifest['preparation']['compiler'],
-                        preparation_script=common.record(Path(__file__).resolve()))
+        prepare.prepared_manifest(manifest, manifest['preparation'], source, command, fixture, __file__)
         if extra:
             manifest.update(output_name=extra['output_name'], host=extra['host'])
-            manifest['inputs'] += [common.record(p) for p in extra['extra_inputs']]
-        manifest['inputs'] += [common.record(p) for p in sorted(fixture.iterdir()) if p.is_file()]
-        manifest['inputs'].append(common.record(source / recipe['source_file']))
-        manifest['inputs'] = list({item['path']: item for item in manifest['inputs']}.values())
-        manifest['input_content_sha256'] = common.content_identity(manifest['inputs'])
-        save_json(manifest_path, manifest)
-        print('CAPTURE', manifest_path, len(manifest['inputs']), 'preserved inputs', flush=True)
+        inputs = [p for p in sorted(fixture.iterdir()) if p.is_file()]
+        prepare.save_capture(manifest_path, manifest, [*extra.get('extra_inputs', []), *inputs,
+                                                       source / recipe['source_file']])
 
 
 if __name__ == '__main__':
