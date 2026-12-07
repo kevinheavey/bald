@@ -1,4 +1,74 @@
 {
+ "captures-macos-arm64": {
+  "bald-1.0.0-debug": {
+   "manifest": "bald-1.0.0-debug-e111d8aea2b1d2b2.json",
+   "sha256": "cf471f0cf8bae0d8c6d8249c9e704c1861b7bd1da73f92894bc46fda0850f3e2"
+  },
+  "bald-b205f7ac-debug": {
+   "manifest": "bald-b205f7ac-debug-0baf333f02b0d84a.json",
+   "sha256": "d77df96950b6bd26b64af1cad6b1c9b993e6b9b194c9272db1894ec4ffb6549d"
+  },
+  "clang-21": {
+   "manifest": "clang-21-252d35bcf53963d9.json",
+   "sha256": "945888c121db0bdc1f3348f72b7017e01507db9932f8f621f474425c6dbbe373"
+  },
+  "clang-tblgen": {
+   "manifest": "clang-tblgen-b61d848e1e32ee25.json",
+   "sha256": "e6b175c0b9791e34beb44eb8e6d5abc3d1c2d42c5629fe517e91f9b7a04f8048"
+  },
+  "libLLVM.dylib": {
+   "manifest": "libLLVM.dylib-1fba9536412eb0a8.json",
+   "sha256": "1568aaeaebeca13eb52ca5a4670489ec50f516987db7d0ea6bc3ec6efe1df962"
+  },
+  "lld": {
+   "manifest": "lld-42686f92afa58064.json",
+   "sha256": "1d9eedb7a9dbc1562eb3eb1d9259a916861568de1120a69a5c4f0b7e627bda9a"
+  },
+  "llvm-tblgen": {
+   "manifest": "llvm-tblgen-73c175c959ce801a.json",
+   "sha256": "ca5f40c5b134e2a53478ae4cb0d951824ae132df7688907ae54390ee07844203"
+  },
+  "opt": {
+   "manifest": "opt-8758908e00adc509.json",
+   "sha256": "933b78c8ae0e48314660dd25e66eb4b1c52014f3b583b842a7eadda619d9703f"
+  },
+  "ra-debug": {
+   "manifest": "ra-debug-11f6ec55c58c5866.json",
+   "sha256": "7d00d3ce5688ac7cc507c4701b3665f42d7acffe2a944956c1be13b944d8c8a0"
+  },
+  "ra-release": {
+   "manifest": "ra-release-bc6a8939880f4766.json",
+   "sha256": "4d2db9c8347b8bc3ed4fc0524c2087628b30bb3faff379e4f4a65a95c6b9771f"
+  },
+  "rg-debug": {
+   "manifest": "rg-debug-f37e75ff039e2fd9.json",
+   "sha256": "343152109bd31b6c932401df7d6ba299de79a7f710821b5f1515104dd0c926e2"
+  },
+  "rg-release": {
+   "manifest": "rg-release-c75f0f511614d2fd.json",
+   "sha256": "b57d141ec9e99cf3eb240c3361a9c422f1ef9ea1c4aaf20fd26b0da936bb3d90"
+  },
+  "ruff-debug": {
+   "manifest": "ruff-debug-335f8a35bd4aae77.json",
+   "sha256": "7ab6c996a8ac61ab1a2324808a897ee9baf9f2fc247533b5108e44bb034572a8"
+  },
+  "ruff-release": {
+   "manifest": "ruff-release-01246b54b7fc7ed5.json",
+   "sha256": "09d2f2b7af2d6c3bb7880def3d767887e0627bc91b2bcfe0e67e5a301b3d4752"
+  },
+  "swift-format": {
+   "manifest": "swift-format-e3d857c7e24ec2ad.json",
+   "sha256": "ef9be8b25b9c6df5a95ab9cfbc474b49bec5e388217692eb6ebde173ef251a36"
+  },
+  "typst-debug": {
+   "manifest": "typst-debug-9d1b1592b53f8432.json",
+   "sha256": "7d5efbbde1e36efb0001bd6872e4734d6cb0d8b58aede958286f4e358223c416"
+  },
+  "typst-release": {
+   "manifest": "typst-release-067f405dc5ab8d1c.json",
+   "sha256": "9a9e16262584db81e7f495cffc5de8c3d77e68477d6fd06ec148212bc05d9e59"
+  }
+ },
  "captures-windows-x64": {
   "blender": {
    "manifest": "blender-de4be033cb5f322c.json",
@@ -43,6 +113,10 @@
   "chromium-775573f2": {
    "manifest": "chromium-775573f2-775573f25968.json",
    "sha256": "244dab62163036af1c2bec1e1ca9578abf755ffd08828c78fcad902881e49272"
+  },
+  "crates-mpl": {
+   "manifest": "crates-mpl-0a91b8d19b2c1be6.json",
+   "sha256": "2a3dc3edf149e6a5fa14643735d2eed30c509b1b00f8602f8ae586ac404a2c36"
   }
  },
  "tools-windows-x64": {

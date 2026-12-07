@@ -9,11 +9,11 @@ Preparing a host compiles workloads and toolchains for hours; their results do
 not depend on the host. An artifact is one prepared workload or tree, packed as
 `.tar.zst` parts (files grouped, never split, below GitHub's 2 GiB asset limit)
 plus a JSON manifest. Releases are per kind and platform (`captures-windows-x64`,
-`tools-windows-x64`). `scripts/artifacts.json` pins each artifact's manifest by
+`captures-macos-arm64`, `tools-windows-x64`). `scripts/artifacts.json` pins each artifact's manifest by
 SHA-256; fetching needs no credentials, publishing needs `gh` logged in.
 
-Vendor SDK and runtime libraries are never published: Microsoft's licenses do not
-permit redistributing them. A capture records each such input's original path and
+Vendor SDK and runtime libraries are never published: Microsoft's and Apple's
+licenses do not permit redistributing them. A capture records each such input's original path and
 SHA-256, and fetching restores it from the host's own toolchain, failing if the
 installed version differs.
 """
@@ -36,6 +36,7 @@ from pathlib import Path
 UNAVAILABLE = 3
 
 REPOSITORY = 'kevinheavey/bald-artifacts'
+HOST_PLATFORM = 'macos-arm64' if sys.platform == 'darwin' else 'windows-x64'
 INDEX = Path(__file__).with_name('artifacts.json')
 PART_LIMIT = 1_800 * 2**20  # uncompressed bytes per part, below the 2 GiB asset limit
 # Inputs from these locations are host toolchain files, restored rather than published.
@@ -168,7 +169,10 @@ def cargo_licenses(lock: Path) -> list[tuple[str, Path]]:
         notices = [path for path in directory.iterdir()
                    if path.is_file() and path.name.lower().startswith(LICENSE_PREFIXES)]
         if not notices:
-            raise SystemExit(f'{directory} has no license file to publish with its object code')
+            # Some crates ship no license file; their manifest states the license and authors.
+            print(f"{package['name']} {package['version']} has no license file; publishing its Cargo.toml",
+                  flush=True)
+            notices = [directory / 'Cargo.toml']
         found += [(f"{package['name']}-{package['version']}/{path.name}", path) for path in notices]
     return found
 
@@ -288,6 +292,94 @@ def pack_windows_app(args: argparse.Namespace) -> None:
     })
 
 
+# Trees a capture-ld link reads in place rather than copying: Xcode, the SDK,
+# Homebrew and rustup toolchains. They come from the host, checked by hash.
+MACHO_STABLE = ('/Applications/', '/Library/', '/usr/', '/System/', '/opt/homebrew/',
+                str(Path.home() / '.rustup') + '/')
+
+
+def home_relative(path: str) -> str:
+    """Spell a path under the home directory as ~/..., so another user's host matches it."""
+    home = str(Path.home())
+    return '~' + path[len(home):] if path == home or path.startswith(home + '/') else path
+
+
+def pack_macho_capture(args: argparse.Namespace) -> None:
+    """Pack a capture-ld link (links/exe.args, its copied inputs, corpus.json) under NAME/."""
+    capture = args.capture.resolve()
+    arguments = (capture / 'links/exe.args').read_text(encoding='utf-8').splitlines()
+    # The capture's directory as the arguments spell it (~/bald-bench may be a symlink).
+    original = next((argument.rsplit('/inputs/', 1)[0] for argument in arguments
+                     if '/inputs/' in argument and Path(argument).resolve().is_relative_to(capture)), None)
+    if original is None:
+        raise SystemExit(f'{capture}/links/exe.args names none of its copied inputs')
+    files: dict[str, Path] = {}
+    required: dict[str, str] = {}
+    rewritten, searches = [], []
+    for argument in arguments:
+        flag = argument[:2] if argument[:2] in ('-L', '-F') else ''
+        value = argument[len(flag):]
+        path = Path(value)
+        if not value.startswith('/') or value.startswith(original + '/'):
+            rewritten.append(argument)
+        elif flag and not value.startswith(MACHO_STABLE):
+            # A search path into the build tree: no -l resolved there (they all come
+            # from the SDK), so an empty directory keeps the same search order.
+            searches.append(f'{args.name}/search/{len(searches)}')
+            rewritten.append(f'{flag}{original}/search/{len(searches) - 1}')
+        else:
+            if path.is_file():
+                required[home_relative(value)] = sha256(path)
+            elif path.is_dir() and (path / 'SDKSettings.json').is_file():
+                # Libraries found by -l come from the SDK: pin its exact version.
+                required[home_relative(str(path / 'SDKSettings.json'))] = sha256(path / 'SDKSettings.json')
+            elif not flag and not path.is_dir() and not (rewritten and rewritten[-1].startswith('-')):
+                # A directory, or an option's value (-rpath, -install_name), is not an input.
+                raise SystemExit(f'{value} is outside the capture and missing; it cannot be required by hash')
+            rewritten.append(argument)
+    for path in capture.rglob('*'):
+        relative = path.relative_to(capture)
+        # Only the link: Bald's caches (*.macho-*) from replays beside it stay out.
+        if path.is_file() and relative.parts[0] in ('inputs', 'links', 'corpus.json'):
+            files[f'{args.name}/{relative.as_posix()}'] = path
+    args.out.mkdir(parents=True, exist_ok=True)
+    packed_args = args.out / f'{args.name}-exe.args'
+    packed_args.write_text('\n'.join(rewritten) + '\n', encoding='utf-8', newline='\n')
+    files[f'{args.name}/links/exe.args'] = packed_args
+    notices = f'{args.name}/licenses'
+    for source in args.license:
+        source = source.resolve()
+        found = [source] if source.is_file() else [path for path in source.rglob('*') if path.is_file()]
+        for path in found:
+            inner = path.name if source.is_file() else f'{source.name}/{path.relative_to(source).as_posix()}'
+            files[f'{notices}/{inner}'] = path
+    for name, path in cargo_licenses(args.cargo_lock) if args.cargo_lock else []:
+        files[f'{notices}/crates/{name}'] = path
+    identity = hashlib.sha256(json.dumps(sorted(required.items())).encode())
+    for name in sorted(files):
+        identity.update(f'{name}\0{files[name].stat().st_size}\n'.encode())
+    key = identity.hexdigest()[:16]
+    parts = write_parts([(path, name) for name, path in files.items()], args.out, f'{args.name}-{key}')
+    packed_args.unlink()
+    finish_manifest(args.out, {
+        'schema': 'bald.artifact', 'kind': 'captures', 'platform': args.platform, 'name': args.name, 'key': key,
+        'root': str(Path(original).parent), 'parts': parts, 'host_inputs': [],
+        'host_required': [{'path': path, 'sha256': digest} for path, digest in sorted(required.items())],
+        'directories': searches,
+        'macho': {'capture': original, 'home': str(Path.home())},
+    })
+
+
+def relocate_macho(root: Path, manifest: dict) -> None:
+    """Point a fetched capture's arguments at where it now lives and at this host's home."""
+    arguments = root / manifest['name'] / 'links/exe.args'
+    text = arguments.read_text(encoding='utf-8')
+    for old, new in ((manifest['macho']['capture'], str(root / manifest['name'])),
+                     (manifest['macho']['home'], str(Path.home()))):
+        text = re.sub(re.escape(old) + r'(?=/|$)', lambda _: new, text, flags=re.MULTILINE)
+    arguments.write_text(text, encoding='utf-8', newline='\n')
+
+
 def pack_tree(args: argparse.Namespace) -> None:
     root = args.directory.resolve()
     files = [(path, path.relative_to(root).as_posix()) for path in root.rglob('*')
@@ -385,7 +477,8 @@ def print_key(args: argparse.Namespace) -> None:
 
 
 def fetch(args: argparse.Namespace) -> None:
-    root = args.root.resolve()
+    default = Path.home() / 'bald-workloads' if args.platform.startswith('macos') else Path(r'D:\bald-workloads')
+    root = (args.root or default).resolve()
     if not args.source:
         index = json.loads(INDEX.read_text(encoding='utf-8'))
         tag = release_tag(args.kind, args.platform)
@@ -409,10 +502,14 @@ def fetch(args: argparse.Namespace) -> None:
         required = {entry['original']: entry['sha256'] for entry in manifest['host_inputs']}
         required.update({entry['path']: entry['sha256'] for entry in manifest.get('host_required', [])})
         missing = [path for path, digest in sorted(required.items())
-                   if not Path(path).is_file() or sha256(Path(path)) != digest]
+                   if not Path(path).expanduser().is_file() or sha256(Path(path).expanduser()) != digest]
         if missing:
-            raise SystemExit('the host toolchain differs from the capture\'s; missing or different:\n  '
-                             + '\n  '.join(missing[:20]))
+            message = ('the host toolchain differs from the capture\'s; missing or different:\n  '
+                       + '\n  '.join(missing[:20]))
+            if not getattr(args, 'allow_host_differences', False):
+                raise SystemExit(message)
+            # Another Xcode or SDK: the link still replays, but it is not the captured link.
+            print(f'warning: {message}', flush=True)
         for part in manifest['parts']:
             archive = scratch / part['asset']
             if args.source:
@@ -433,6 +530,8 @@ def fetch(args: argparse.Namespace) -> None:
             shutil.copy2(entry['original'], target)
         for directory in manifest['directories']:
             (root / directory).mkdir(parents=True, exist_ok=True)
+        if 'macho' in manifest:
+            relocate_macho(root, manifest)
         if 'replay' in manifest and os.name == 'nt':
             # As Chromium's gn gen does (build/win/set_appcontainer_acls.py): its sandboxed
             # processes must read the build directory as ALL RESTRICTED APPLICATION PACKAGES.
@@ -471,6 +570,15 @@ def main() -> None:
     chromium.add_argument('--license', type=Path, action='append', default=[],
                           help='a notice file to publish with the object code (repeatable)')
     chromium.set_defaults(run=pack_chromium)
+    macho = commands.add_parser('pack-macho-capture', help='pack a capture-ld link (links/exe.args and its inputs)')
+    macho.add_argument('name')
+    macho.add_argument('capture', type=Path, help='the directory holding links/exe.args, inputs/ and corpus.json')
+    macho.add_argument('--platform', default='macos-arm64')
+    macho.add_argument('--out', type=Path, required=True)
+    macho.add_argument('--license', type=Path, action='append', default=[],
+                       help='a license file or directory to publish with the object code (repeatable)')
+    macho.add_argument('--cargo-lock', type=Path, help="also publish every registry crate's license files")
+    macho.set_defaults(run=pack_macho_capture)
     tree = commands.add_parser('pack-tree', help='pack a directory, such as a toolchain build')
     tree.add_argument('name')
     tree.add_argument('directory', type=Path)
@@ -487,11 +595,13 @@ def main() -> None:
     get = commands.add_parser('fetch', help='download a pinned artifact (no credentials needed)')
     get.add_argument('name')
     get.add_argument('--kind', default='captures')
-    get.add_argument('--platform', default='windows-x64')
-    get.add_argument('--root', type=Path, default=Path(r'D:\bald-workloads'))
+    get.add_argument('--platform', default=HOST_PLATFORM)
+    get.add_argument('--root', type=Path, help=r'default D:\bald-workloads, or ~/bald-workloads on macOS')
     get.add_argument('--from', dest='source', type=Path, help='a local packed manifest instead of the release')
     get.add_argument('--recipe', help=f'fetch only a capture prepared by this recipe_key, else exit {UNAVAILABLE}')
     get.add_argument('--key', help=f'fetch only the artifact with this key, else exit {UNAVAILABLE}')
+    get.add_argument('--allow-host-differences', action='store_true',
+                     help="warn, rather than fail, when the host's toolchain files differ (another Xcode, say)")
     get.set_defaults(run=fetch)
     key = commands.add_parser('key', help="print a build recipe's key: its scripts' contents and pinned versions")
     key.add_argument('files', type=Path, nargs='+')

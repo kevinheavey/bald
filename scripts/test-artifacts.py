@@ -55,6 +55,41 @@ class ArtifactTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 self.fetch(manifest, scratch / 'restored')
 
+    def test_a_macho_capture_replays_where_it_is_fetched(self):
+        with tempfile.TemporaryDirectory() as directory:
+            scratch = Path(directory).resolve()
+            capture = scratch / 'caps' / 'tool'
+            (capture / 'inputs').mkdir(parents=True)
+            (capture / 'links').mkdir()
+            (capture / 'inputs' / '0-main.o').write_bytes(b'object')
+            (capture / '1.macho-reuse').write_bytes(b'cache')
+            (capture / 'corpus.json').write_text('{}')
+            toolchain = scratch / 'toolchain.a'
+            toolchain.write_bytes(b'host')
+            (capture / 'links' / 'exe.args').write_text('\n'.join([
+                '-arch', 'arm64', f'{capture}/inputs/0-main.o', str(toolchain),
+                f'-L{scratch}/build/out', '-lSystem']) + '\n')
+            artifacts.pack_macho_capture(argparse.Namespace(
+                name='tool', capture=capture, platform='test', out=scratch / 'out', license=[], cargo_lock=None))
+            manifest, = (scratch / 'out').glob('tool-*.json')
+            data = artifacts.json.loads(manifest.read_text())
+            self.assertEqual([entry['path'] for entry in data['host_required']], [str(toolchain)])
+            root = scratch / 'restored'
+            artifacts.fetch(argparse.Namespace(source=manifest, root=root, name='tool', kind='captures',
+                                               platform='test'))
+            self.assertEqual(sorted(tree(root / 'tool')), ['corpus.json', 'inputs/0-main.o', 'links/exe.args'])
+            self.assertEqual((root / 'tool' / 'links' / 'exe.args').read_text().splitlines(), [
+                '-arch', 'arm64', f'{root}/tool/inputs/0-main.o', str(toolchain),
+                f'-L{root}/tool/search/0', '-lSystem'])
+            self.assertTrue((root / 'tool' / 'search' / '0').is_dir())
+            # A different toolchain file stops the fetch unless the caller accepts it.
+            toolchain.write_bytes(b'other')
+            with self.assertRaises(SystemExit):
+                artifacts.fetch(argparse.Namespace(source=manifest, root=root, name='tool', kind='captures',
+                                                   platform='test'))
+            artifacts.fetch(argparse.Namespace(source=manifest, root=root, name='tool', kind='captures',
+                                               platform='test', allow_host_differences=True))
+
     def test_only_paths_under_the_old_root_move(self):
         moved = artifacts.rewrite_root(
             {'a': [r'D:\Work\x.obj', r'C:\tools\y.lib', r'-DCMAKE_LINKER=D:\work\bin\link.exe',
