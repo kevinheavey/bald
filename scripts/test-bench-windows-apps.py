@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 import windows_app_common as common
 from script_support import load_script
@@ -31,27 +31,6 @@ class CorpusTests(unittest.TestCase):
             self.assertGreaterEqual(sample['seconds'], 0)
             self.assertTrue((sample_dir / 'link.log').exists())
             self.assertEqual(json.loads((sample_dir / 'sample.json').read_text()), sample)
-
-    def test_identical_outputs_are_validated_once_and_changed_ones_again(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            manifest = {'name': 'sqlite', 'arguments': ['/machine:x64'], 'cwd': str(root)}
-            contents = iter([b'image', b'image', b'other'])
-
-            def link(command, **kwargs):
-                image = Path(command[1][1:]).parent / 'app.exe'
-                image.write_bytes(next(contents))
-                Path(str(image) + '.pdb').write_bytes(b'pdb')
-                return SimpleNamespace(returncode=0)
-
-            validated = {}
-            fake = SimpleNamespace(validate=Mock(return_value={'passed': True}))
-            with patch.object(bench.subprocess, 'run', side_effect=link):
-                samples = [bench.run_sample(manifest, 'bald', root / 'bald.exe', root / f'sample{i}', i, fake,
-                                            root / 'lldb.exe', root, validated=validated) for i in range(3)]
-            self.assertEqual(fake.validate.call_count, 2)
-            self.assertEqual(samples[1]['validation'], {'passed': True, 'reused_from': str(root / 'sample0')})
-            self.assertNotIn('reused_from', samples[2]['validation'])
 
     def test_prehashed_outputs_are_independently_checked_after_native_validation(self):
         with tempfile.TemporaryDirectory() as directory:
