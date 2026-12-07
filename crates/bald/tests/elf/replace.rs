@@ -5653,3 +5653,87 @@ fn a_renamed_rlib_member_after_a_patch_still_serves_the_binary() {
     let (output, log) = link(&t, &inputs, &rlib, "out");
     assert_eq!(output, link(&t, &inputs, &rlib, "fresh").0, "{log}");
 }
+
+/// An archive member the image has, whose other function the full link
+/// collected, comes to have that function used: the patch adds its section
+/// to the member, and the C library function it calls, which the image never
+/// imported, is imported as a full link imports it. (rustc's std member
+/// whose `read_dir` a test starts to use, needing `readdir64`.)
+#[test]
+fn a_collected_function_coming_into_use_imports_what_it_calls() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let mut t = TestDir::new();
+    let helper = t.obj(
+        "h.c",
+        "#include <pwd.h>\n#include <stddef.h>\nint used(int x) { return x + 1; }\n\
+         int lookup(int x) { return getpwnam(\"root\") != NULL ? x * 2 : x; }\n",
+        FLAGS,
+    );
+    let archive = t.path("libhelp.a");
+    output_ok(Command::new("ar").arg("rcs").arg(&archive).arg(helper), "pack helper");
+    let lib = |call: &str| {
+        format!(
+            "int {call}(int); int value(int x) {{ return {call}(x); }} const char *greet(void) {{ return \"hi\"; }}"
+        )
+    };
+    let main = t.obj("main.c", MAIN, FLAGS);
+    t.obj("lib.c", &lib("used"), FLAGS);
+    let inputs = [main, t.path("lib.o"), archive];
+    assert_eq!(route(&link(&t, &inputs, false).1), "full");
+    t.obj("lib.c", &lib("lookup"), FLAGS);
+    let (_, log) = link(&t, &inputs, false);
+    assert!(!log.contains("needs a new strong definition"), "{log}");
+    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+}
+
+/// Links spaced after refused patches are not laid out again, but a quiet
+/// edit (one that changes bytes, not sizes or names) is still written where
+/// it is: it costs a fraction of the link, and it says nothing of the next
+/// re-placement, so the record of refusals stays as it was.
+#[test]
+fn a_quiet_edit_is_patched_while_re_placements_wait() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let mut t = TestDir::new();
+    let main = t.obj("main.c", MAIN, FLAGS);
+    // `more` functions, and the word `greet` returns.
+    let lib = |more: i32, word: &str| {
+        let extra: String = (0..more).map(|m| format!("int more{m}(int x) {{ return x * {m}; }}\n")).collect();
+        let calls: String = (0..more).map(|m| format!(" + more{m}(x)")).collect();
+        format!("{extra}int value(int x) {{ return x * 5{calls}; }} const char *greet(void) {{ return \"{word}\"; }}")
+    };
+    t.obj("lib.c", &lib(0, "hi"), FLAGS);
+    let inputs = [main, t.path("lib.o")];
+    let relink = |t: &TestDir| {
+        let mut command = driver(t, "cc");
+        command.args(LINK).arg("-o").arg(t.path("out")).args(&inputs).env_remove("BALD_INTERNAL_REPLACE_SPACING");
+        let out = command.env("BALD_CACHE", t.path("cache")).output().unwrap();
+        assert_success(&out);
+        String::from_utf8_lossy(&out.stderr).into_owned()
+    };
+    assert_eq!(route(&relink(&t)), "full");
+    // Laid out again once: later edits are the re-placing patch's.
+    t.obj("lib.c", &lib(1, "hi"), FLAGS);
+    let log = relink(&t);
+    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+    // Three refusals, four links not to lay out again.
+    let words = |record: &[u8]| -> Vec<u32> {
+        record.chunks(4).map(|word| u32::from_le_bytes(word.try_into().unwrap())).collect()
+    };
+    let record: Vec<u8> = [3u32, 4, 1, 0, 0, 0].iter().flat_map(|word| word.to_le_bytes()).collect();
+    std::fs::write(t.path("cache.elf-refused"), record).unwrap();
+    t.obj("lib.c", &lib(1, "ho"), FLAGS);
+    let log = relink(&t);
+    assert!(!log.contains("replace-scan"), "{log}");
+    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+    let after = words(&std::fs::read(t.path("cache.elf-refused")).unwrap());
+    assert_eq!(after[..2], [3, 3], "the quiet patch counts as a link waited, nothing more");
+    // An edit that grows the code waits.
+    t.obj("lib.c", &lib(2, "ho"), FLAGS);
+    let log = relink(&t);
+    assert!(log.contains("attempts were refused: 2 more links"), "{log}");
+    assert_runs_like_fresh(&t, &inputs, &log, "full");
+}
