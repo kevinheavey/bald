@@ -354,9 +354,16 @@ fn global_section_value(
     sym: usize,
     addend: i64,
 ) -> Result<u64> {
-    let global = resolution.files[job.section.file().index()][sym - obj.first_global];
-    let bald_resolve_types::Definition::Section(reference) = resolution.globals[global.index()].def else {
-        anyhow::bail!("merge section symbol has no selected definition");
+    let slot = resolution.files[job.section.file().index()][sym - obj.first_global];
+    // A private definition is its own selected definition.
+    let reference = match bald_resolve_private::public(slot) {
+        None => bald_input_types::InputSymbolId::from_usize_unchecked(job.section.file().index(), sym),
+        Some(global) => {
+            let bald_resolve_types::Definition::Section(reference) = resolution.globals[global.index()].def else {
+                anyhow::bail!("merge section symbol has no selected definition");
+            };
+            reference
+        }
     };
     let target = layout.files[reference.file.index()];
     let section = target

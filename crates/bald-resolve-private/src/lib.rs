@@ -55,7 +55,7 @@ impl Policy {
     }
 
     /// The roots' (confirm hash, length), to compare with an occurrence's.
-    pub fn root_identities(&self, keys: &bald_input_name::NameHashKeys) -> Vec<(u64, u32)> {
+    pub fn root_identities(&self, keys: &bald_input_name::NameHashKeys) -> rustc_hash::FxHashSet<(u64, u32)> {
         self.roots.iter().map(|root| (bald_input_name::name_confirm(keys, root), root.len() as u32)).collect()
     }
 }
@@ -125,28 +125,6 @@ impl Census {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn census_renumbers_densely() {
-        let mut census = Census::default();
-        // Names 0 and 2 occur once, 1 twice; name 2's row is no candidate.
-        census.occur(0, true);
-        census.occur(1, true);
-        census.occur(1, true);
-        census.occur(2, false);
-        let (numbers, privates) = census.renumber();
-        assert_eq!(numbers, [NO_NUMBER, 0, 1]);
-        assert_eq!(privates, 1);
-        assert_eq!(PRIVATE.get(), u32::MAX);
-        assert_eq!(row_global(&[GlobalId::from_u32(3), PRIVATE], 2, 3), None);
-        assert_eq!(row_global(&[GlobalId::from_u32(3), PRIVATE], 2, 2), Some(GlobalId::from_u32(3)));
-        assert_eq!(row_global(&[GlobalId::from_u32(3), PRIVATE], 2, 1), None);
-    }
-}
-
 /// Whether global row `symbol` of `file`, with metadata `meta`, could be a
 /// private definition: an ordinary GLOBAL or WEAK, non-TLS, non-IFUNC
 /// definition with a plain name, in a kept section outside any group (only
@@ -169,4 +147,26 @@ pub fn candidate(file: &FileRef<'_>, symbol: usize, meta: &bald_input_types::Gsy
     file.sections
         .get(section.index())
         .is_some_and(|header| header.sh_flags & (SHF_EXCLUDE | SHF_TLS | SHF_GROUP) == 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn census_renumbers_densely() {
+        let mut census = Census::default();
+        // Names 0 and 2 occur once, 1 twice; name 2's row is no candidate.
+        census.occur(0, true);
+        census.occur(1, true);
+        census.occur(1, true);
+        census.occur(2, false);
+        let (numbers, privates) = census.renumber();
+        assert_eq!(numbers, [NO_NUMBER, 0, 1]);
+        assert_eq!(privates, 1);
+        assert_eq!(PRIVATE.get(), u32::MAX);
+        assert_eq!(row_global(&[GlobalId::from_u32(3), PRIVATE], 2, 3), None);
+        assert_eq!(row_global(&[GlobalId::from_u32(3), PRIVATE], 2, 2), Some(GlobalId::from_u32(3)));
+        assert_eq!(row_global(&[GlobalId::from_u32(3), PRIVATE], 2, 1), None);
+    }
 }

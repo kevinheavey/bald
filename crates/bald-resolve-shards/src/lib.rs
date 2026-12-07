@@ -495,6 +495,9 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
     };
     // Number the shard's keyed names, then its unkeyed ones in the order
     // they first occur (file, symbol), after them.
+    // Names that stay global though they may occur once, by identity.
+    let root_names = private.map(|policy| policy.root_identities(name_hash_keys)).unwrap_or_default();
+    let root_names = &root_names;
     let number_shard = |(s, owned): (usize, KeyWords<'_>)| -> Numbered {
         let mut keyed_count = 0u32;
         for (first_word, bases, bits) in owned {
@@ -517,7 +520,6 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
         let mut extra: Shard = Shard::with_capacity_in(reserve, ArenaAlloc::new(storage));
         let mut unkeyed_count = 0u32;
         let mut census = private.map(|_| bald_resolve_private::Census::with_capacity(reserve));
-        let root_names = private.map_or_else(Vec::new, |policy| policy.root_identities(name_hash_keys));
         for file_idx in 0..files.len() {
             if unkeyed[file_idx] & (1 << s) == 0 {
                 continue;

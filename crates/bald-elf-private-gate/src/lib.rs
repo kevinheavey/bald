@@ -41,7 +41,9 @@ pub fn policy<'a>(
 fn supported(args: &LinkArgs<'_, '_>, files: &[FileRef<'_>], shape: Shape) -> bool {
     let (common, elf) = (args.common, args.elf);
     let (layout, linking, dynamic, diagnostics) = (&elf.layout, &elf.linking, &elf.dynamic, &elf.diagnostics);
-    let executable = !elf.output_kind.is_shared() && !elf.output_kind.is_relocatable() && !elf.output_kind.is_pie();
+    // PIE included: a private row's absolute references become relative
+    // relocations, as a local's do.
+    let executable = !elf.output_kind.is_shared() && !elf.output_kind.is_relocatable();
     // Versioned names (`foo@V`) fold into their base names by lookup.
     let x86_64 = !files.is_empty()
         && files
@@ -78,9 +80,7 @@ fn supported(args: &LinkArgs<'_, '_>, files: &[FileRef<'_>], shape: Shape) -> bo
         || diagnostics.print_dependencies;
     executable
         && x86_64
-        && !shape.has_dsos
         && !shape.has_lto
-        && layout.gc_sections
         && !linking.incremental
         && common.icf == bald_args_common::IcfArg::None
         && !elf.optimization.emit_relocs

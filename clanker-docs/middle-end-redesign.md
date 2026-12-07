@@ -1116,3 +1116,22 @@ LTO, scripts, versioned inputs, name-driven options or reports, ICF,
 and `-u`/`--require-defined` roots global. `.symtab` lists private
 definitions after the resolution's globals, per file in symbol order
 (`bald-layout-private-records`).
+
+### Stage 1 and 2 results (2026-12-07): not merged
+
+Stage 1 (static `--gc-sections` executables) and stage 2 (PIE, without
+`--gc-sections`, executables using shared libraries, whose references and
+definitions, DT_NEEDED libraries' included, stay global) are built on branch
+`redesign/private-defs-impl`: equivalent outputs on the synthetic shapes,
+and the full test suite with `BALD_INTERNAL_PRIVATE_DEFS=1` fails only what
+it fails without. Eligibility comes from parse-time facts (`PLAIN_NAME` in
+`GsymMeta`, a candidate bit set in phase 1); checking each singleton's name,
+symbol and section at random during numbering had cost resolve 18 ms on
+stage-gc. Measured with the switch (paired, same binary): stage-gc -12% at
+1x, -4.6% at 4x, -8.1% at 16x; but real links lose: w6-nogc +9%, w8-gc
++7.4%, rust-release +5.7%, w10-rust-dbg +4%, mold-debug +1.5%. Shared
+libraries' definitions as roots force their lazily read symbol tables in
+full; without them the links still lose 2-4% (w8-gc +3.7%, rust-release
++2.4%, w6-nogc +1.8%): the candidate checks, the census and the separate
+`.symtab` path for private records cost more than the singletons' share of
+the global passes (1.1% of mold-debug's CPU) saves. Left unmerged.
