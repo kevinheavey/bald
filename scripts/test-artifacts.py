@@ -46,6 +46,29 @@ class ArtifactTests(unittest.TestCase):
             self.fetch(manifest, scratch / 'restored')
             self.assertEqual(tree(scratch / 'restored'), tree(scratch / 'source'))
 
+    def test_a_prefix_entry_packs_with_its_symlinks(self):
+        with tempfile.TemporaryDirectory() as directory:
+            scratch = Path(directory)
+            prefix = scratch / 'prefix'
+            (prefix / 'tool' / 'bin').mkdir(parents=True)
+            (prefix / 'tool' / 'bin' / 'multi').write_text('#!/bin/sh\n')
+            (prefix / 'tool' / 'bin' / 'alias').symlink_to('multi')
+            (prefix / 'tool-arm' / 'bin').mkdir(parents=True)
+            (prefix / 'tool-arm' / 'bin' / 'ld').symlink_to(prefix / 'tool' / 'bin' / 'multi')
+            (prefix / 'other').mkdir()
+            (prefix / 'other' / 'unrelated').write_text('not packed')
+            notice = scratch / 'COPYING'
+            notice.write_text('license')
+            artifacts.pack_tree(argparse.Namespace(directory=prefix, name='tool', key='k', kind='tools', platform='test',
+                                                   out=scratch / 'out', license=[notice], only=['tool', 'tool-arm'],
+                                                   license_prefix='tool/licenses'))
+            root = scratch / 'restored'
+            self.fetch(scratch / 'out' / 'tool-k.json', root)
+            self.assertEqual(sorted(tree(root)), ['tool-arm/bin/ld', 'tool/bin/alias', 'tool/bin/multi',
+                                              'tool/licenses/COPYING'])
+            self.assertEqual((root / 'tool' / 'bin' / 'alias').readlink(), Path('multi'))
+            self.assertEqual((root / 'tool-arm' / 'bin' / 'ld').readlink(), prefix / 'tool' / 'bin' / 'multi')
+
     def test_a_changed_part_is_refused(self):
         with tempfile.TemporaryDirectory() as directory:
             scratch = Path(directory)
@@ -115,6 +138,40 @@ class ArtifactTests(unittest.TestCase):
                                                kind='captures', platform='test'))
             for name, data in files.items():
                 self.assertEqual((scratch / 'restored' / name).read_bytes(), data)
+
+    @unittest.skipUnless(Path('/usr/lib/x86_64-linux-gnu/crti.o').is_file() or Path('/usr/lib/aarch64-linux-gnu/crti.o').is_file(),
+                         'needs a Linux host with glibc start files')
+    def test_a_linux_capture_leaves_distribution_files_to_the_host(self):
+        with tempfile.TemporaryDirectory() as directory:
+            scratch = Path(directory).resolve()
+            host = next(Path(f'/usr/lib/{triple}-linux-gnu/crti.o') for triple in ('x86_64', 'aarch64')
+                        if Path(f'/usr/lib/{triple}-linux-gnu/crti.o').is_file())
+            save = scratch / 'bench' / 'app'
+            mirrored = save / host.relative_to('/')
+            mirrored.parent.mkdir(parents=True)
+            mirrored.write_bytes(host.read_bytes())
+            # Wild rewrites glibc's linker scripts, so its copy is published.
+            (mirrored.parent / 'libc.so').write_text('/* GNU ld script */\nGROUP ( libc.so.6 )\n')
+            (save / 'lib').symlink_to('usr/lib')
+            build = save / 'var' / 'build'
+            (build / 'raw-dylibs').mkdir(parents=True)
+            (build / 'main.o').write_bytes(b'object')
+            (build / '00007-crti.o').write_bytes(host.read_bytes())
+            (save / 'run-with').write_text('#!/bin/sh\n')
+            artifacts.pack_linux_capture(argparse.Namespace(
+                name='app', capture=save, platform='test', out=scratch / 'out', license=[], cargo_lock=[],
+                crates_from_objects=False))
+            manifest, = (scratch / 'out').glob('app-*.json')
+            data = artifacts.json.loads(manifest.read_text())
+            self.assertEqual(sorted(entry['path'] for entry in data['host_inputs']),
+                             sorted(['app/var/build/00007-crti.o', f'app/{host.relative_to("/")}']))
+            self.assertEqual(sum(part['files'] for part in data['parts']), 3)
+            root = scratch / 'restored'
+            artifacts.fetch(argparse.Namespace(source=manifest, root=root, name='app', kind='captures',
+                                               platform='test'))
+            self.assertEqual(tree(root / 'app'), tree(save))
+            self.assertEqual((root / 'app' / 'lib').readlink(), Path('usr/lib'))
+            self.assertTrue((root / 'app' / 'var' / 'build' / 'raw-dylibs').is_dir())
 
     def test_only_paths_under_the_old_root_move(self):
         moved = artifacts.rewrite_root(

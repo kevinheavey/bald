@@ -9,11 +9,13 @@ Preparing a host compiles workloads and toolchains for hours; their results do
 not depend on the host. An artifact is one prepared workload or tree, packed as
 `.tar.zst` parts (files grouped, never split, below GitHub's 2 GiB asset limit)
 plus a JSON manifest. Releases are per kind and platform (`captures-windows-x64`,
-`captures-macos-arm64`, `tools-windows-x64`). `scripts/artifacts.json` pins each artifact's manifest by
+`captures-macos-arm64`, `captures-linux-x64`, `tools-windows-x64`). `scripts/artifacts.json` pins each artifact's manifest by
 SHA-256; fetching needs no credentials, publishing needs `gh` logged in.
 
 Vendor SDK and runtime libraries are never published: Microsoft's and Apple's
-licenses do not permit redistributing them. A capture records each such input's original path and
+licenses do not permit redistributing them. Linux captures likewise leave out
+the distribution's own files (glibc, libgcc, libstdc++, X11 and the like), which
+would need their sources published beside them. A capture records each such input's original path and
 SHA-256, and fetching restores it from the host's own toolchain, failing if the
 installed version differs.
 """
@@ -36,7 +38,19 @@ from pathlib import Path
 UNAVAILABLE = 3
 
 REPOSITORY = 'kevinheavey/bald-artifacts'
-HOST_PLATFORM = 'macos-arm64' if sys.platform == 'darwin' else 'windows-x64'
+
+def host_platform() -> str:
+    if sys.platform == 'darwin':
+        return 'macos-arm64'
+    if sys.platform.startswith('linux'):
+        machine = os.uname().machine
+        return 'linux-' + {'x86_64': 'x64', 'aarch64': 'arm64'}.get(machine, machine)
+    return 'windows-x64'
+
+
+HOST_PLATFORM = host_platform()
+# Where the Linux benchmark scripts look for their corpora (bench-scorecard.py's BENCH).
+LINUX_ROOT = Path(os.environ.get('BALD_BENCH_ROOT', '/home/user/reference/bench'))
 INDEX = Path(__file__).with_name('artifacts.json')
 PART_LIMIT = 1_800 * 2**20  # uncompressed bytes per part, below the 2 GiB asset limit
 # Inputs from these locations are host toolchain files, restored rather than published.
@@ -382,6 +396,160 @@ def pack_macho_capture(args: argparse.Namespace) -> None:
     })
 
 
+# A Wild WILD_SAVE_BASE tree mirrors each input's absolute path below it; these
+# top-level directories hold the distribution's files rather than the build's.
+LINUX_SYSTEM_TOPS = ('usr', 'lib', 'lib64', 'etc')
+LINUX_SYSTEM_DIRS = ('/usr/lib/x86_64-linux-gnu', '/usr/lib/aarch64-linux-gnu', '/usr/lib', '/usr/lib64',
+                     '/lib/x86_64-linux-gnu', '/lib/aarch64-linux-gnu')
+CAPTURE_COPY_PREFIX = re.compile(r'^[0-9]+-')
+
+
+def linux_system_index() -> dict[str, list[Path]]:
+    """The host's system libraries and start files by name, including GCC's per-version directories."""
+    index: dict[str, list[Path]] = {}
+    directories = [Path(path) for path in LINUX_SYSTEM_DIRS]
+    directories += [version for triple in Path('/usr/lib/gcc').glob('*') for version in triple.glob('*')]
+    for directory in directories:
+        if directory.is_dir():
+            for path in directory.iterdir():
+                if path.is_file():
+                    index.setdefault(path.name, []).append(path)
+    return index
+
+
+def system_original(name: str, path: Path, index: dict[str, list[Path]], digest: str) -> str | None:
+    """The host file a capture copied (`inputs/00721-libz.so`), if it is a distribution file."""
+    base = CAPTURE_COPY_PREFIX.sub('', name)
+    if not ('.so' in base or base.endswith(('.a', '.o'))):
+        return None
+    for candidate in index.get(base, []):
+        if candidate.stat().st_size == path.stat().st_size and sha256(candidate) == digest:
+            return str(candidate)
+    return None
+
+
+# Debug information names each crate's source directory in Cargo's home.
+EMBEDDED_CRATE = re.compile(rb'(registry/src/[^/\x00]+/[A-Za-z0-9_.+-]+-[0-9]+\.[0-9]+\.[0-9]+[A-Za-z0-9_.+-]*'
+                            rb'|git/checkouts/[^/\x00]+/[0-9a-f]+)/')
+RUSTUP_TOOLCHAIN = re.compile(r'^(.*/\.rustup/toolchains/[^/]+)/')
+
+
+def license_files(directory: Path) -> list[Path]:
+    return sorted(path for path in directory.iterdir()
+                  if path.is_file() and path.name.lower().startswith(LICENSE_PREFIXES)) if directory.is_dir() else []
+
+
+def embedded_crate_licenses(paths: list[Path]) -> list[tuple[str, Path]]:
+    """The license files of every crate whose source the objects' debug
+    information names: exactly the crates compiled into them."""
+    names: set[bytes] = set()
+    for path in paths:
+        if path.suffix in ('.rlib', '.o', '.a') or '.so' in path.name:
+            names.update(EMBEDDED_CRATE.findall(path.read_bytes()))
+    cargo_home = Path(os.environ.get('CARGO_HOME', Path.home() / '.cargo'))
+    found = []
+    for name in sorted(name.decode() for name in names):
+        directory = cargo_home / name
+        notices = license_files(directory)
+        if not notices and (directory / 'Cargo.toml').is_file():
+            notices = [directory / 'Cargo.toml']
+        if not notices:
+            print(f'warning: no license file for {name} in {cargo_home}', flush=True)
+        label = directory.name if name.startswith('registry/') else '/'.join(Path(name).parts[-2:])
+        found += [(f'{label}/{path.name}', path) for path in notices]
+    print(f'{len(names)} crates named by the objects\' debug information', flush=True)
+    return found
+
+
+def is_linker_script(path: Path) -> bool:
+    if path.stat().st_size > 4096:
+        return False
+    head = path.read_bytes()
+    return head.isascii() and (b'GROUP' in head or b'INPUT' in head or head.startswith(b'/*'))
+
+
+def pack_linux_capture(args: argparse.Namespace) -> None:
+    """Pack a Linux link corpus directory (a Wild save with its run-with script, a
+    bench-build.py corpus) under NAME/, leaving the distribution's files to the host."""
+    capture = args.capture.resolve()
+    index = linux_system_index()
+    files: dict[str, Path] = {}
+    restored, symlinks, differing, directories = [], [], [], []
+    for path in sorted(capture.rglob('*')):
+        relative = path.relative_to(capture)
+        name = f'{args.name}/{relative.as_posix()}'
+        if path.is_symlink():
+            symlinks.append({'path': name, 'target': os.readlink(path)})
+            continue
+        if path.is_dir():
+            if not any(path.iterdir()):
+                # Search directories (-L.../raw-dylibs) that found nothing still exist.
+                directories.append(name)
+            continue
+        if not path.is_file():
+            continue
+        digest = None
+        if relative.parts[0] in LINUX_SYSTEM_TOPS and is_linker_script(path):
+            # Wild rewrites the paths in glibc's libc.so and libm.so scripts; keep its copy.
+            original = None
+        elif relative.parts[0] in LINUX_SYSTEM_TOPS:
+            original = '/' + relative.as_posix()
+            digest = sha256(path)
+            if not Path(original).is_file() or sha256(Path(original)) != digest:
+                differing.append(original)
+        elif '.so' in path.name or path.name.endswith(('.a', '.o')):
+            digest = sha256(path)
+            original = system_original(path.name, path, index, digest)
+        else:
+            original = None
+        if original:
+            restored.append({'path': name, 'original': original, 'sha256': digest})
+        else:
+            files[name] = path
+    if differing:
+        # The capture keeps its own hashes; fetching needs --allow-host-differences on such hosts.
+        print('warning: the capture read other versions of these distribution files than the host has; '
+              'fetching will need --allow-host-differences:\n  ' + '\n  '.join(differing[:20]), flush=True)
+    # Inputs a corpus reads in place on the host (bench-build.py records their hashes).
+    required = {}
+    links = capture / 'links.json'
+    if links.is_file():
+        required = json.loads(links.read_text(encoding='utf-8')).get('system_inputs', {})
+    notices = f'{args.name}/licenses'
+    for source in args.license:
+        source = source.resolve()
+        found = [source] if source.is_file() else [path for path in source.rglob('*') if path.is_file()]
+        for path in found:
+            inner = path.name if source.is_file() else f'{source.name}/{path.relative_to(source).as_posix()}'
+            files[f'{notices}/{inner}'] = path
+    for lock in args.cargo_lock:
+        for name, path in cargo_licenses(lock):
+            files[f'{notices}/crates/{name}'] = path
+    if args.crates_from_objects:
+        for name, path in embedded_crate_licenses(list(files.values())):
+            files[f'{notices}/crates/{name}'] = path
+        # The Rust standard library a mirrored rustup toolchain supplied.
+        for toolchain in sorted({match.group(1) for name in files if (match := RUSTUP_TOOLCHAIN.match(name))}):
+            original = Path('/' + toolchain.split('/', 1)[1]) / 'share/doc/rust'
+            for path in license_files(original):
+                files[f'{notices}/rust-{original.parent.parent.name}/{path.name}'] = path
+            if not license_files(original):
+                print(f'warning: {original} has no Rust license files to publish', flush=True)
+    identity = hashlib.sha256(json.dumps([sorted(required.items()), restored, symlinks, directories]).encode())
+    for name in sorted(files):
+        identity.update(f'{name}\0{files[name].stat().st_size}\n'.encode())
+    key = identity.hexdigest()[:16]
+    args.out.mkdir(parents=True, exist_ok=True)
+    parts = write_parts([(path, name) for name, path in files.items()], args.out, f'{args.name}-{key}')
+    print(f'{len(restored)} distribution files restored from the host, {len(required)} read in place', flush=True)
+    finish_manifest(args.out, {
+        'schema': 'bald.artifact', 'kind': 'captures', 'platform': args.platform, 'name': args.name, 'key': key,
+        'root': str(capture.parent), 'parts': parts, 'host_inputs': restored,
+        'host_required': [{'path': path, 'sha256': digest} for path, digest in sorted(required.items())],
+        'directories': directories, 'symlinks': symlinks,
+    })
+
+
 def relocate_macho(root: Path, manifest: dict) -> None:
     """Point a fetched capture's arguments at where it now lives and at this host's home."""
     arguments = root / manifest['name'] / 'links/exe.args'
@@ -394,19 +562,28 @@ def relocate_macho(root: Path, manifest: dict) -> None:
 
 def pack_tree(args: argparse.Namespace) -> None:
     root = args.directory.resolve()
-    files = [(path, path.relative_to(root).as_posix()) for path in root.rglob('*')
-             if path.is_file() and path.name.lower() not in VENDOR_RUNTIME_FILES]
+    # --only packs some entries of a shared prefix (/opt/bald-test/binutils-2.44*).
+    tops = [root / name for name in getattr(args, 'only', None) or []] or [root]
+    files, symlinks = [], []
+    for top in tops:
+        for path in sorted([top, *top.rglob('*')] if top.is_dir() and not top.is_symlink() else [top]):
+            name = path.relative_to(root).as_posix()
+            if path.is_symlink():
+                symlinks.append({'path': name, 'target': os.readlink(path)})
+            elif path.is_file() and path.name.lower() not in VENDOR_RUNTIME_FILES:
+                files.append((path, name))
+    notices = getattr(args, 'license_prefix', None) or 'licenses'
     for source in getattr(args, 'license', []):
         source = source.resolve()
         found = [source] if source.is_file() else [path for path in source.rglob('*') if path.is_file()]
-        files += [(path, f'licenses/{path.name if source.is_file() else source.name + "/" + path.relative_to(source).as_posix()}')
+        files += [(path, f'{notices}/{path.name if source.is_file() else source.name + "/" + path.relative_to(source).as_posix()}')
                   for path in found]
     stem = f'{args.name}-{args.key}'
     args.out.mkdir(parents=True, exist_ok=True)
     parts = write_parts(files, args.out, stem)
     finish_manifest(args.out, {'schema': 'bald.artifact', 'kind': args.kind, 'platform': args.platform,
                                'name': args.name, 'key': args.key, 'root': str(root), 'parts': parts,
-                               'host_inputs': [], 'directories': []})
+                               'host_inputs': [], 'directories': [], 'symlinks': symlinks})
 
 
 def gh(*arguments: str, check: bool = True) -> subprocess.CompletedProcess:
@@ -489,7 +666,12 @@ def print_key(args: argparse.Namespace) -> None:
 
 
 def fetch(args: argparse.Namespace) -> None:
-    default = Path.home() / 'bald-workloads' if args.platform.startswith('macos') else Path(r'D:\bald-workloads')
+    if args.platform.startswith('macos'):
+        default = Path.home() / 'bald-workloads'
+    elif args.platform.startswith('linux'):
+        default = LINUX_ROOT
+    else:
+        default = Path(r'D:\bald-workloads')
     root = (args.root or default).resolve()
     if not args.source:
         index = json.loads(INDEX.read_text(encoding='utf-8'))
@@ -546,6 +728,12 @@ def fetch(args: argparse.Namespace) -> None:
             shutil.copy2(entry['original'], target)
         for directory in manifest['directories']:
             (root / directory).mkdir(parents=True, exist_ok=True)
+        for entry in manifest.get('symlinks', []):
+            link = root / entry['path']
+            link.parent.mkdir(parents=True, exist_ok=True)
+            if link.is_symlink() or link.is_file():
+                link.unlink()
+            link.symlink_to(entry['target'])
         if 'macho' in manifest:
             relocate_macho(root, manifest)
         if 'replay' in manifest and os.name == 'nt':
@@ -595,6 +783,19 @@ def main() -> None:
                        help='a license file or directory to publish with the object code (repeatable)')
     macho.add_argument('--cargo-lock', type=Path, help="also publish every registry crate's license files")
     macho.set_defaults(run=pack_macho_capture)
+    linux = commands.add_parser('pack-linux-capture',
+                                help='pack a Linux link corpus: a Wild save (run-with) or a bench-build.py corpus')
+    linux.add_argument('name')
+    linux.add_argument('capture', type=Path, help='the corpus directory, e.g. /home/user/reference/bench/NAME')
+    linux.add_argument('--platform', default=HOST_PLATFORM)
+    linux.add_argument('--out', type=Path, required=True)
+    linux.add_argument('--license', type=Path, action='append', default=[],
+                       help='a license file or directory to publish with the object code (repeatable)')
+    linux.add_argument('--cargo-lock', type=Path, action='append', default=[],
+                       help="also publish every registry crate's license files (repeatable)")
+    linux.add_argument('--crates-from-objects', action='store_true',
+                       help="publish the license files of every crate the objects' debug information names")
+    linux.set_defaults(run=pack_linux_capture)
     tree = commands.add_parser('pack-tree', help='pack a directory, such as a toolchain build')
     tree.add_argument('name')
     tree.add_argument('directory', type=Path)
@@ -604,6 +805,9 @@ def main() -> None:
     tree.add_argument('--out', type=Path, required=True)
     tree.add_argument('--license', type=Path, action='append', default=[],
                       help='a license file or directory to publish under licenses/ (repeatable)')
+    tree.add_argument('--only', action='append', default=[],
+                      help='pack only this entry of the directory (repeatable), as from a shared install prefix')
+    tree.add_argument('--license-prefix', default='licenses', help='where the notices go in the tree')
     tree.set_defaults(run=pack_tree)
     pub = commands.add_parser('publish', help='upload a packed artifact and pin it in artifacts.json')
     pub.add_argument('manifest', type=Path)
@@ -612,7 +816,8 @@ def main() -> None:
     get.add_argument('name')
     get.add_argument('--kind', default='captures')
     get.add_argument('--platform', default=HOST_PLATFORM)
-    get.add_argument('--root', type=Path, help=r'default D:\bald-workloads, or ~/bald-workloads on macOS')
+    get.add_argument('--root', type=Path, help=r'default D:\bald-workloads, ~/bald-workloads on macOS, '
+                     'or $BALD_BENCH_ROOT (/home/user/reference/bench) on Linux')
     get.add_argument('--from', dest='source', type=Path, help='a local packed manifest instead of the release')
     get.add_argument('--recipe', help=f'fetch only a capture prepared by this recipe_key, else exit {UNAVAILABLE}')
     get.add_argument('--key', help=f'fetch only the artifact with this key, else exit {UNAVAILABLE}')

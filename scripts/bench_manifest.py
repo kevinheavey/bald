@@ -444,3 +444,19 @@ def manifest_fingerprint(
         digest.update(str(identity["bytes"]).encode() + b"\0")
         digest.update(str(identity["sha256"]).encode() + b"\0")
     return digest.hexdigest()
+
+
+def fetch_published_corpus(directory: Path) -> bool:
+    """Fetch a missing link corpus (directory.name) from bald-artifacts into
+    directory.parent; capturing one builds an application for minutes to hours.
+    The host's distribution files (glibc, libgcc) stand in for the captured
+    ones when they differ, as a fresh capture here would read them. False when
+    nothing is published for this name and platform."""
+    script = Path(__file__).with_name("artifacts.py")
+    print(f"fetching {directory.name} from bald-artifacts into {directory.parent}", flush=True)
+    status = subprocess.run(
+        ["uv", "run", "--script", str(script), "fetch", directory.name,
+         "--root", str(directory.parent), "--allow-host-differences"],
+        check=False,
+    ).returncode
+    return status == 0

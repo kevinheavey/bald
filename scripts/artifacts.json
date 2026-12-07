@@ -1,4 +1,26 @@
 {
+ "captures-linux-x64": {
+  "bevy-dylib": {
+   "manifest": "bevy-dylib-f421f4529edffa92.json",
+   "sha256": "b661f0540e90eb7a170fbbf6bff4b8a814f0c22eb7cad44fc9a4ca6d8c485809"
+  },
+  "firedancer": {
+   "manifest": "firedancer-5c3ba15b4242228c.json",
+   "sha256": "5b4ef795eccdbf8d4df9fec61d7d97907407b556159873239af088618f88ae98"
+  },
+  "mold-debug": {
+   "manifest": "mold-debug-b4ec9bcb1c00360c.json",
+   "sha256": "e67c6944a2c17bee4276dd3c02ef15e47173bfaa2a1e14998454f65c6325d986"
+  },
+  "rustc-driver": {
+   "manifest": "rustc-driver-db9e147988e58f2d.json",
+   "sha256": "d0cde7ee253cf91106a5dbdb79651023117fe5f1f394f3e89af88078980efc94"
+  },
+  "zed-debug": {
+   "manifest": "zed-debug-f9dca6344c6dd2dd.json",
+   "sha256": "4bf8d1b34dbfe4e3ac10d2f4b2e0ef429f45db8095175e451e3b89dafb857707"
+  }
+ },
  "captures-macos-arm64": {
   "bald-1.0.0-debug": {
    "manifest": "bald-1.0.0-debug-e111d8aea2b1d2b2.json",
@@ -107,6 +129,10 @@
   }
  },
  "sources-any": {
+  "binutils-2.44": {
+   "manifest": "binutils-2.44-2.44.json",
+   "sha256": "afa582ecd5a02fd7fb74aaf7af494be71e62ba77fd78edb546321ea4474cf490"
+  },
   "blender-4.5.3": {
    "manifest": "blender-4.5.3-67807e1800cc.json",
    "sha256": "1039bd05eb6c9a71943d08299965cb64ea73eb58fac69cab51f3e8b8de5a1557"
@@ -118,6 +144,16 @@
   "crates-mpl": {
    "manifest": "crates-mpl-0a91b8d19b2c1be6.json",
    "sha256": "2a3dc3edf149e6a5fa14643735d2eed30c509b1b00f8602f8ae586ac404a2c36"
+  },
+  "zed-f6b2faf8": {
+   "manifest": "zed-f6b2faf8-f6b2faf8e992.json",
+   "sha256": "19ef0477d4e5a33a021b476f24b6a5a5206515c5cb70e3a14b7fdb4fbc9007b4"
+  }
+ },
+ "tools-linux-x64": {
+  "binutils-2.44": {
+   "manifest": "binutils-2.44-4a5ac5a7499c8cd7.json",
+   "sha256": "279437935de8dbeb812a22493760df0010d811b89770b471dcc0407a40675cbd"
   }
  },
  "tools-windows-x64": {

@@ -482,7 +482,8 @@ uv run --script scripts/bench-chromium-windows.py --build D:\chromium-restore\sr
 ```
 
 A release holds one kind and platform (`captures-windows-x64`,
-`captures-macos-arm64`, `tools-windows-x64`, `sources-any`). Each artifact
+`captures-macos-arm64`, `captures-linux-x64`, `tools-windows-x64`,
+`tools-linux-x64`, `sources-any`). Each artifact
 is a manifest plus `.tar.zst` parts below GitHub's 2 GiB asset limit. A
 capture's archive holds exactly the inputs it records under the workload root
 (`D:\bald-workloads` by default), its fixtures and runtime files, and the
@@ -574,6 +575,50 @@ uv run --script scripts/artifacts.py publish /tmp/artifacts/ruff-debug-<key>.jso
 The rust-analyzer, Ruff and Typst links contain MPL-2.0 crates
 (`option-ext`, `colored`, `version-ranges`). `sources-any`'s `crates-mpl`
 holds their crates.io source archives.
+
+### Linux captures
+
+`captures-linux-x64` holds the expensive rows of the canonical scorecard and the
+whole-build replay, captured on the devbox (Ubuntu 24.04): `rustc-driver`
+([Rust compiler link](#rust-compiler-link)), `zed-debug`, `bevy-dylib` and
+`mold-debug` ([Application links](#application-links)), each a Wild
+`WILD_SAVE_BASE` tree with its `run-with` script, and `firedancer`
+([Whole-build links](#whole-build-links)). `bench-scorecard.py` and
+`bench-build.py run` fetch whichever is missing from `BALD_BENCH_ROOT`
+(default `/home/user/reference/bench`), so a new host needs no Rust compiler,
+Zed, Bevy, Mold or Firedancer build. By hand:
+
+```sh
+uv run --script scripts/artifacts.py fetch zed-debug --allow-host-differences
+```
+
+The trees publish the build's own objects and archives. The distribution's
+files (glibc, libgcc, libstdc++, and the system libraries Zed and Bevy link,
+whether mirrored under `usr/` or copied into a capture's `inputs/`) are
+required by SHA-256 and copied from the host, so their packages need to be
+installed. Wild's rewritten `libc.so` and `libm.so` scripts are published.
+After a distribution update, `--allow-host-differences` (which the benchmark
+scripts pass) lists the differing files and uses the host's, as a fresh
+capture there would. Rust captures carry the license files of every crate
+their objects' debug information names (`--crates-from-objects`); Zed is
+GPL-3.0-or-later, so `sources-any`'s `zed-f6b2faf8` holds its source at the
+captured revision and every dependency's (`cargo vendor`).
+
+To publish a capture, pack its directory with its notices:
+
+```sh
+uv run --script scripts/artifacts.py pack-linux-capture bevy-dylib /home/user/reference/bench/bevy-dylib \
+    --out /tmp/artifacts --license BEVY/LICENSE-MIT --license BEVY/LICENSE-APACHE --crates-from-objects
+uv run --script scripts/artifacts.py publish /tmp/artifacts/bevy-dylib-<key>.json
+```
+
+`tools-linux-x64` holds the GNU ld 2.44 builds `build-gnu-ld.sh` installs
+under `/opt/bald-test` (native with libctf, MinGW, and the multi-target cross
+ld), about nine CPU-minutes of compiling. The script fetches a build of its
+exact contents for that prefix (`artifacts.py key build-gnu-ld.sh --extra
+PREFIX`) before compiling; GNU ld embeds its prefix, so another prefix,
+`BALD_NO_FETCH=1` or a host without uv builds as before. `sources-any`'s `binutils-2.44` holds the upstream release
+and the build script.
 
 ## WebAssembly
 
