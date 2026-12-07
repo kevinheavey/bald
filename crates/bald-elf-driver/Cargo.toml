@@ -40,6 +40,7 @@ bald-input-storage.workspace = true
 bald-input-types.workspace = true
 bald-layout-options.workspace = true
 bald-output-io.workspace = true
+bald-output-prepopulate.workspace = true
 bald-pool.workspace = true
 bald-pool-policy.workspace = true
 bald-performance-policy.workspace = true
