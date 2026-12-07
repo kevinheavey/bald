@@ -15,7 +15,7 @@ use bald_error::implementation::integer_context as int_context;
 use bald_graph_components::Components;
 use bald_parallel_write::{SharedMut, UninitVec};
 use bald_pdb_model::TypeSource;
-use bald_pdb_type_server::type_server::{Dependency, Server};
+use bald_pdb_type_server::type_server::{Dependency, Resolutions, Server};
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHasher};
 use std::{
@@ -630,6 +630,7 @@ pub fn merge_with_servers(
     let mut sources = Vec::new();
     let mut module_sources = Vec::with_capacity(modules.len());
     let mut servers: FxHashMap<PathBuf, usize> = FxHashMap::default();
+    let mut resolutions = Resolutions::default();
     let mut unusable = Vec::new();
     for (module_index, module) in modules.iter().enumerate() {
         if module.types.is_empty() {
@@ -638,7 +639,7 @@ pub fn merge_with_servers(
         }
         let source = if let Some(dependency) = Dependency::parse(module.types)? {
             let source = (|| -> Result<usize> {
-                let path = dependency.resolve_with_inputs(module.name, output_dir, inputs)?;
+                let path = resolutions.resolve(&dependency, module.name, output_dir, inputs)?;
                 if let Some(&index) = servers.get(&path) {
                     let Source { input: Input::Server(server), .. } = &sources[index] else { unreachable!() };
                     dependency.validate(server.guid, server.age)?;

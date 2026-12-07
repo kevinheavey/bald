@@ -1,6 +1,6 @@
 #[cfg(test)]
 mod tests {
-    use crate::type_server::{Dependency, Server};
+    use crate::type_server::{Dependency, Resolutions, Server};
     use crate::types;
     use bald_binary_read::endian::{ByteOrder, Le};
     use bald_codeview_types::{FIRST, Space, u16_at, u32_at};
@@ -84,6 +84,26 @@ mod tests {
         assert!(wrong.validate([0xab; 16], 7).is_err());
         let no_parent = module("missing/input.obj".into(), &a);
         assert!(types::merge(&[no_parent], Some(dir.path())).is_ok());
+    }
+
+    #[test]
+    fn resolutions_probe_each_candidate_path_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let pdb = dir.path().join("compiler.pdb");
+        std::fs::write(&pdb, fixture()).unwrap();
+        let recorded = pdb.to_str().unwrap();
+        let dependency = Dependency { guid: [0xab; 16], age: 1, name: recorded };
+        let mut resolutions = Resolutions::default();
+        let first = dir.path().join("a").join("first.obj");
+        assert_eq!(resolutions.resolve(&dependency, first.to_str().unwrap(), None, &[]).unwrap(), pdb);
+        // Every later object finds the recorded path from the first probe.
+        std::fs::remove_file(&pdb).unwrap();
+        let second = dir.path().join("b").join("second.obj");
+        assert_eq!(resolutions.resolve(&dependency, second.to_str().unwrap(), None, &[]).unwrap(), pdb);
+        assert!(Resolutions::default().resolve(&dependency, second.to_str().unwrap(), None, &[]).is_err());
+        // A command-line PDB of the same GUID still comes first.
+        let named = [([0xab; 16], dir.path().join("named.pdb"))];
+        assert_eq!(resolutions.resolve(&dependency, second.to_str().unwrap(), None, &named).unwrap(), named[0].1);
     }
 
     #[test]

@@ -7,7 +7,7 @@
 use bald_pdb_type_parallel as parallel;
 mod precomp;
 
-use crate::type_server::{Dependency, Server};
+use crate::type_server::{Dependency, Resolutions, Server};
 use anyhow::{Context, Result, ensure};
 #[cfg(test)]
 use bald_pdb_model::Module;
@@ -79,6 +79,7 @@ fn merge_sequential(
     // Microsoft CRT PDBs use a sentinel GUID, so identity alone is not a cache
     // key. Retain the resolved path and validate every dependency's GUID/age.
     let mut servers: FxHashMap<PathBuf, ([u8; 16], u32, Map)> = FxHashMap::default();
+    let mut resolutions = Resolutions::default();
     let mut unusable = Vec::new();
     for index in plan.order(modules.len()) {
         let module = &modules[index];
@@ -89,7 +90,7 @@ fn merge_sequential(
             ensure!(u32_at(module.types, 0)? == 4, "unsupported CodeView type signature");
             if let Some(dependency) = Dependency::parse(module.types)? {
                 let map = (|| -> Result<Map> {
-                    let path = dependency.resolve_with_inputs(module.name, output_dir, inputs)?;
+                    let path = resolutions.resolve(&dependency, module.name, output_dir, inputs)?;
                     if let Some((guid, age, map)) = servers.get(&path) {
                         dependency.validate(*guid, *age)?;
                         return Ok(map.clone());

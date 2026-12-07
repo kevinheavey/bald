@@ -13120,7 +13120,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-type-server"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",

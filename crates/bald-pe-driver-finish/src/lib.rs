@@ -532,14 +532,27 @@ pub fn finish<'link>(
     // Compiler PDBs are read during PDB writing: record them for the cache
     // and for reports such as `/reproduce`, which must ship them too.
     if pe_args.pdb.is_some() && (input_context.cache_recorder().is_enabled() || input_context.record_dependencies) {
+        // The objects of one project name one compiler PDB: probe each path
+        // and map each file once, not once per object.
+        let mut probed = rustc_hash::FxHashMap::default();
         for object in &objects {
             let types = object.codeview_types()?;
             if types.is_empty() {
                 continue;
             }
             for path in bald_pe_pdb::type_server_search_paths(types, &object.name, opts.type_server_dir.as_deref())? {
-                if bald_input_probe::is_file(input_context.cache_recorder(), &path) {
+                if let Some(&found) = probed.get(&path) {
+                    if found {
+                        break;
+                    }
+                    continue;
+                }
+                let found = bald_input_probe::is_file(input_context.cache_recorder(), &path);
+                if found {
                     mmap_input(input_context, &path)?;
+                }
+                probed.insert(path, found);
+                if found {
                     break;
                 }
             }

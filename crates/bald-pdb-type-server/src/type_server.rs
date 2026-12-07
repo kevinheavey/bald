@@ -34,8 +34,8 @@ impl<'a> Dependency<'a> {
         Ok(Some(Self { guid, age, name }))
     }
 
-    fn resolve(&self, module: &str, output_dir: Option<&Path>) -> Result<PathBuf> {
-        self.search_paths(module, output_dir).into_iter().find(|p| p.is_file())
+    fn resolve(&self, module: &str, output_dir: Option<&Path>, is_file: &mut dyn FnMut(&Path) -> bool) -> Result<PathBuf> {
+        self.search_paths(module, output_dir).into_iter().find(|p| is_file(p))
             .with_context(|| format!("type-server PDB `{}` was not found at its recorded path, beside `{module}`, or in the output directory", self.name))
     }
 
@@ -50,7 +50,7 @@ impl<'a> Dependency<'a> {
         if let Some((_, path)) = inputs.iter().find(|(guid, _)| *guid == self.guid) {
             return Ok(path.clone());
         }
-        self.resolve(module, output_dir)
+        self.resolve(module, output_dir, &mut |path| path.is_file())
     }
 
     pub fn search_paths(&self, module: &str, output_dir: Option<&Path>) -> Vec<PathBuf> {
@@ -72,6 +72,29 @@ impl<'a> Dependency<'a> {
         // Earlier objects legitimately name an older age of the current file.
         ensure!(age >= self.age, "type-server PDB age {age} precedes required age {}", self.age);
         Ok(())
+    }
+}
+
+/// `Dependency::resolve_with_inputs`, probing each candidate path once: the
+/// objects of one project name one compiler PDB, and a probe per object
+/// contends with concurrent links opening that same file.
+#[derive(Default)]
+pub struct Resolutions(FxHashMap<PathBuf, bool>);
+
+impl Resolutions {
+    pub fn resolve(
+        &mut self,
+        dependency: &Dependency<'_>,
+        module: &str,
+        output_dir: Option<&Path>,
+        inputs: &[([u8; 16], PathBuf)],
+    ) -> Result<PathBuf> {
+        if let Some((_, path)) = inputs.iter().find(|(guid, _)| *guid == dependency.guid) {
+            return Ok(path.clone());
+        }
+        dependency.resolve(module, output_dir, &mut |path| {
+            *self.0.entry(path.to_owned()).or_insert_with(|| path.is_file())
+        })
     }
 }
 
