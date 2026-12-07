@@ -99,7 +99,7 @@ fn option_key(key: &str) -> &str {
         "--library" | "-library" => "-l",
         "--library-path" | "-library-path" => "-L",
         // The table below matches only single-dash aliases of GNU long options.
-        _ if !key.starts_with('-') || key.starts_with("--") => key,
+        _ if key.len() <= 2 || !key.starts_with('-') || key.starts_with("--") => key,
         _ => GNU.iter().copied().find(|name| &name[1..] == key).unwrap_or(key),
     }
 }
@@ -209,6 +209,7 @@ fn parse_with(
     let mut opts =
         Options { reproduce: bald_env::get(bald_env::Var::LldReproduce).map(PathBuf::from), ..Options::default() };
     let mut explicit_output = false;
+    let mut link = output::link::LinkOptions::default();
     let mut repro = false;
     let mut memory: Option<Requests> = None;
     let mut explicit_table_base = false;
@@ -260,10 +261,9 @@ fn parse_with(
             continue;
         }
         // A joined short option keeps an `=` in its value: `-o=out` names `=out`.
-        let joined_eq = ["-o=", "-e=", "-u=", "-l=", "-L=", "-y="].iter().find(|prefix| arg.starts_with(**prefix));
-        let (key, inline) = match joined_eq {
-            Some(prefix) => (&arg[..2], Some(&arg[prefix.len() - 1..])),
-            None => arg.split_once('=').map_or((arg, None), |(k, v)| (k, Some(v))),
+        let (key, inline) = match arg.as_bytes() {
+            [b'-', b'o' | b'e' | b'u' | b'l' | b'L' | b'y', b'=', ..] => (&arg[..2], Some(&arg[2..])),
+            _ => arg.split_once('=').map_or((arg, None), |(k, v)| (k, Some(v))),
         };
         let key = option_key(key);
         let (key, inline) = match key.as_bytes() {
@@ -475,7 +475,7 @@ fn parse_with(
                 "--no-merge-data-segments" => explicit_merge_data_segments = Some(false),
                 "--shared-memory" => threading.shared_memory = true,
                 "--cooperative-threading" => threading.cooperative = true,
-                "--compress-relocations" => opts.compress_relocations = true,
+                "--compress-relocations" => link.compress = true,
                 "--no-growable-memory" => memory.get_or_insert_default().fix_maximum(),
                 "--table-base" => {
                     explicit_table_base = true;
@@ -643,11 +643,8 @@ fn parse_with(
                 }
                 "--whole-archive" => whole = true,
                 "--no-whole-archive" => whole = false,
-                "--strip-all" | "-s" => {
-                    opts.strip_all = true;
-                    opts.strip_debug = true;
-                }
-                "--strip-debug" | "-S" => opts.strip_debug = true,
+                "--strip-all" | "-s" => link.strip = output::link::Strip::All,
+                "--strip-debug" | "-S" => link.strip.strip_debug(),
                 "--initial-memory" => memory.get_or_insert_default().set(Operand::InitialMemory, value()?),
                 "--max-memory" => memory.get_or_insert_default().set(Operand::MaxMemory, value()?),
                 "-z" => {
@@ -750,14 +747,6 @@ fn parse_with(
     if version {
         return Ok(None);
     }
-    for path in &opts.aux_files {
-        let text = std::fs::read_to_string(path)
-            .map_err(|error| io_context_message(error, format!("reading {}", path.display())))?;
-        opts.aux_hash = text
-            .bytes()
-            .fold(opts.aux_hash.rotate_left(5) ^ 0xff, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01B3));
-        opts.allowed_undefined.extend(text.lines().map(trim_allowlist).filter(|s| !s.is_empty()).map(str::to_owned));
-    }
     if let Some(value) = invalid_thread_jobs.filter(|_| !explicit_lto_jobs) {
         return Err(message(format!("--thinlto-jobs: invalid job count: {value}")));
     }
@@ -779,7 +768,9 @@ fn parse_with(
     if debug_info.is_some() {
         bald_env::check_incremental(explicit_incremental.is_some())?;
     }
-    let release = opts.strip_all || opts.optimize >= 2 || opts.lto_optimization.is_some_and(|level| level > 0);
+    let release = link.strip == output::link::Strip::All
+        || opts.optimize >= 2
+        || opts.lto_optimization.is_some_and(|level| level > 0);
     opts.incremental = explicit_incremental.unwrap_or_else(|| {
         default_incremental
             && !release
@@ -811,13 +802,45 @@ fn parse_with(
         opts.allow_undefined = true;
         opts.unresolved = Unresolved::IgnoreAll;
     }
-    opts.output_kind = output.resolve().map_err(|conflict| {
-        let (first, second) = conflict.messages(opts.error_limit);
-        match second {
-            None => literal(first),
-            Some(second) => message(format!("{first}\n{second}")),
-        }
+    for ((input, whole), is_static) in inputs.into_iter().zip(&input_modes) {
+        let path = match input {
+            Named::Path(path) => path,
+            Named::Library(n) => {
+                let shared = !is_static.unwrap_or(!output.prefer_shared_libraries());
+                library(&n, &search, shared, &mut opts.library_misses)?
+            }
+        };
+        opts.inputs.push((path, whole));
+    }
+    // Like wasm-ld 20+, a static link mode rejects shared-library inputs.
+    opts.static_inputs = input_modes
+        .into_iter()
+        .enumerate()
+        .filter(|(_, is_static)| is_static.unwrap_or(!output.prefer_shared_libraries()))
+        .map(|(index, _)| index)
+        .collect();
+    ensure!(!opts.inputs.is_empty(), "no WebAssembly input files");
+    link.explicit_entry = explicit_entry && opts.entry.is_some();
+    link.explicit_gc = explicit_gc == Some(true);
+    link.force_undefined = !opts.undefined.is_empty();
+    link.shared_memory = interfaces.threading == output::Threading::SharedMemory;
+    link.global_base = opts.global_base.is_some_and(|base| base != 0);
+    link.table_base = explicit_table_base && opts.table_base != 0;
+    link.missing_output = (!explicit_output || opts.output.as_os_str().is_empty()) && !opts.lto_adapter.index_only;
+    let validated = link.validate(output, interfaces.table).map_err(|errors| {
+        message(output::limit_errors(errors.messages(), opts.error_limit).collect::<Vec<_>>().join("\n"))
     })?;
+    opts.sections = validated.sections;
+    opts.output_kind = validated.kind;
+    opts.table = validated.table;
+    for path in &opts.aux_files {
+        let text = std::fs::read_to_string(path)
+            .map_err(|error| io_context_message(error, format!("reading {}", path.display())))?;
+        opts.aux_hash = text
+            .bytes()
+            .fold(opts.aux_hash.rotate_left(5) ^ 0xff, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01B3));
+        opts.allowed_undefined.extend(text.lines().map(trim_allowlist).filter(|s| !s.is_empty()).map(str::to_owned));
+    }
     opts.gc = explicit_gc.unwrap_or(!opts.relocatable());
     opts.merge_data_segments = explicit_merge_data_segments.unwrap_or(!opts.relocatable());
     // wasm-ld's default entry of a shared library is its constructors.
@@ -831,10 +854,6 @@ fn parse_with(
     opts.memory_interface = interfaces.memory.into_owned();
     opts.threading = interfaces.threading;
     if opts.pic() {
-        ensure!(
-            opts.global_base.is_none_or(|base| base == 0) && (!explicit_table_base || opts.table_base == 0),
-            "PIC output uses loader-provided memory and table bases"
-        );
         // As in wasm-ld, the loader owns the table, while memory limits and
         // the initial heap still apply to the memory the module asks for.
         opts.table_base = 0;
@@ -845,43 +864,6 @@ fn parse_with(
     } else {
         opts.table_base = opts.table_base.max(1);
     }
-    for ((input, whole), is_static) in inputs.into_iter().zip(&input_modes) {
-        let path = match input {
-            Named::Path(path) => path,
-            Named::Library(n) => {
-                let shared = !is_static.unwrap_or(!opts.pic());
-                library(&n, &search, shared, &mut opts.library_misses)?
-            }
-        };
-        opts.inputs.push((path, whole));
-    }
-    // Like wasm-ld 20+, a static link mode rejects shared-library inputs.
-    opts.static_inputs = input_modes
-        .into_iter()
-        .enumerate()
-        .filter(|(_, is_static)| is_static.unwrap_or(!opts.pic()))
-        .map(|(index, _)| index)
-        .collect();
-    ensure!(
-        !opts.compress_relocations || opts.strip_debug,
-        "--compress-relocations requires --strip-debug or --strip-all"
-    );
-    opts.table = interfaces.table.for_link().map_err(literal)?;
-    if opts.relocatable() {
-        let others = [
-            (!opts.undefined.is_empty(), "-r and --undefined may not be used together"),
-            (opts.entry.is_some(), "entry point specified for relocatable output file"),
-            (opts.gc, "-r and --gc-sections may not be used together"),
-            (opts.compress_relocations, "-r -and --compress-relocations may not be used together"),
-            (opts.shared_memory(), "-r and --shared-memory may not be used together"),
-            (opts.global_base.is_some_and(|base| base != 0), "-r and --global-base may not by used together"),
-        ];
-        let errors =
-            others.iter().filter(|(failed, _)| *failed).map(|(_, error)| *error).collect::<Vec<_>>().join("\n");
-        ensure!(errors.is_empty(), "{errors}");
-    }
-    ensure!(explicit_output, "no output file specified");
-    ensure!(!opts.inputs.is_empty(), "no WebAssembly input files");
     if repro && opts.reproduce.is_none() {
         let mut path = opts.output.clone().into_os_string();
         path.push(".repro.tar");

@@ -1,5 +1,6 @@
 //! Output flags describe requests until the last --[no-]pie is known.
 #![forbid(unsafe_code)]
+pub mod link;
 pub mod memory;
 pub mod table;
 
@@ -38,7 +39,7 @@ pub enum Flag {
     NoPie,
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct Requests {
     relocatable: bool,
     shared: bool,
@@ -160,22 +161,6 @@ pub fn limit_errors<T: From<&'static str>>(messages: impl Iterator<Item = T>, li
         .enumerate()
         .take(limit.saturating_add(1))
         .map(move |(i, message)| if i == limit { ERROR_LIMIT_REACHED.into() } else { message })
-}
-
-impl Conflict {
-    #[cold]
-    pub fn messages(self, limit: usize) -> (&'static str, Option<&'static str>) {
-        const SHARED: &str = "-shared and -pie may not be used together";
-        const RELOCATABLE: &str = "-r and -pie may not be used together";
-        match self {
-            Self::PieWithShared => (SHARED, None),
-            Self::PieWithRelocatable => (RELOCATABLE, None),
-            Self::PieWithBoth => {
-                let second = if limit == 1 { ERROR_LIMIT_REACHED } else { RELOCATABLE };
-                (SHARED, Some(second))
-            }
-        }
-    }
 }
 
 #[cfg(kani)]

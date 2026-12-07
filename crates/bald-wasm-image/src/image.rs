@@ -221,7 +221,7 @@ pub fn image(input: Image<'_, '_>) -> Result<Linked> {
     };
     let resolve = |r| patcher.resolve(r);
     let mut compressed_bodies = Vec::new();
-    if opts.compress_relocations {
+    if opts.sections.compressed() {
         let mut offset = Vec::new();
         uint(&mut offset, function_count);
         let mut position = offset.len() as u32;

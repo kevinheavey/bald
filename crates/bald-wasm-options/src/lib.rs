@@ -94,9 +94,7 @@ pub struct Options {
     pub memory64: Option<bool>,
     pub threading: Threading,
     pub memory: bald_wasm_memory_policy::MemoryConfig,
-    pub strip_debug: bool,
-    pub compress_relocations: bool,
-    pub strip_all: bool,
+    pub sections: bald_wasm_output_kind::link::Sections,
     pub inputs: Vec<(PathBuf, bool)>,
     /// The argument tokens (address, length) the parser took as direct path
     /// inputs, for the relink key that lets those paths change.
@@ -165,11 +163,10 @@ impl Options {
         }
     }
     pub fn keep_custom(&self, name: &str) -> bool {
-        !matches!(name, ".llvmbc" | ".llvmcmd")
-            && !((self.strip_all || self.strip_debug) && name.starts_with(".debug_"))
+        !matches!(name, ".llvmbc" | ".llvmcmd") && !(self.sections.strips_debug() && name.starts_with(".debug_"))
     }
     pub fn keep_metadata(&self, name: &str) -> bool {
-        !self.strip_all || self.keep_sections.contains(name)
+        !self.sections.strips_all() || self.keep_sections.contains(name)
     }
     /// Whether the image keeps room in the file for a re-placing patch
     /// (`bald_wasm_room`): an `--incremental` executable with no map.
@@ -356,9 +353,7 @@ impl Default for Options {
             memory64: None,
             threading: Threading::Single,
             memory: Default::default(),
-            strip_debug: false,
-            compress_relocations: false,
-            strip_all: false,
+            sections: Default::default(),
             inputs: vec![],
             direct_inputs: vec![],
             lazy_inputs: Default::default(),

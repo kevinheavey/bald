@@ -66,8 +66,8 @@ with both the `linking` and `dylink.0` custom sections.
 
 Kani checks the empty request and every possible next flag from every request
 state. This establishes the selection rule for any finite sequence of those
-four flags. A second harness checks which conflict messages are returned, in
-order, for every error limit. The executable comparison exercises the argument
+four flags. The link-policy harness checks both PIE conflicts alongside the
+other output restrictions. The executable comparison exercises the argument
 spellings, scans the linked files' custom sections, imports and exports, and
 checks the diagnostics on rejection.
 
@@ -82,6 +82,29 @@ The runner uses `clang`, `obj2yaml` and `wasm-ld` on PATH and accepts
 comparison uses `--experimental-pic` to suppress that warning. Bald follows
 the pinned LLVM 23 behavior for bare `--shared` and `--pie`, including with
 `--fatal-warnings`.
+
+### Stripping and link-time output checks
+
+`--compress-relocations` changes instruction offsets and requires either
+`--strip-debug` or `--strip-all`. A relocatable object cannot compress
+relocations even when debug information is stripped. With `-r --compress-relocations`
+both errors are reported. With `--error-limit=1` the first error is followed
+by the truncation message. These checks run after the `--version` early exit.
+
+The output resolver also checks the output path, explicit table import and
+export, entry point, garbage collection, forced undefined symbols, shared
+memory and explicit bases against the requested output kind. Kani checks
+acceptance and all applicable output conflicts for every combination of the
+mode and request flags. For successful resolutions it checks the kind, table
+and stripping policy passed to the linker. A separate proof checks the two
+compression diagnostics and their order at every error limit.
+
+The LLVM comparison exercises combined failures, missing output paths and
+flags that cancel earlier requests. For successful links it compares function
+body bytes and the presence of the name and debug sections, including when
+`-S` follows `-s`. The fixture contains a call relocation whose encoding
+shrinks under compression.
+[LLVM Wasm output checks](https://github.com/llvm/llvm-project/blob/0a5579eb649d3634a9c30ac873300cc2944fa070/lld/wasm/Driver.cpp#L775-L821)
 
 ### Indirect function tables
 

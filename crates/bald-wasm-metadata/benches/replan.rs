@@ -6,6 +6,7 @@ use bald_input_storage::LinkStorage;
 use bald_relink_reuse::Session;
 use bald_wasm_metadata::metadata::append;
 use bald_wasm_options::Options;
+use bald_wasm_output_kind::link::Sections;
 use std::{collections::BTreeSet, hint::black_box, path::Path, sync::Arc, time::Instant};
 
 fn session(path: &Path) -> Arc<Session> {
@@ -29,7 +30,14 @@ fn main() {
     let mode = fields[3];
     let iterations: usize = args[2].parse().unwrap();
     let (objects, active) = metadata_fixture::fixture(count, width, shape);
-    let mut opts = Options { strip_all: matches!(shape, "strip" | "keep"), ..Options::default() };
+    let mut opts = Options {
+        sections: if matches!(shape, "strip" | "keep") {
+            Sections::StripAll { compress: false }
+        } else {
+            Sections::Keep
+        },
+        ..Options::default()
+    };
     if shape == "keep" {
         opts.keep_sections.insert("producers".into());
     }

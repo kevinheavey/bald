@@ -47,9 +47,11 @@ def table_artifact(image):
     return bool(imported), exported, element, flags, int(minimum, 0), int(maximum, 0) if maximum else None
 
 
-def outcome(driver, flags, obj, image, read_image=artifact):
+def outcome(driver, flags, obj, image, read_image=artifact, *, provide_output=True):
     image.unlink(missing_ok=True)
-    command = [driver, *flags, obj, "-o", image]
+    command = [driver, *flags, obj]
+    if provide_output:
+        command.extend(["-o", image])
     result = subprocess.run(command, capture_output=True, text=True, timeout=15)
     if ("--help" in flags or "--version" in flags) and not result.stdout:
         raise ValueError((command, "missing information banner"))
@@ -251,6 +253,66 @@ def compare_memory_interfaces(linker, reference, work):
     return len(cases) * 2
 
 
+def strip_artifact(image):
+    yaml = subprocess.check_output(["obj2yaml", image], text=True)
+    names = set(re.findall(r"^    Name: +([^\n]+)$", yaml, re.M))
+    bodies = tuple(re.findall(r"^        Body: +([A-Fa-f0-9]+)$", yaml, re.M))
+    if not bodies:
+        raise ValueError(("missing code", image))
+    return ".debug_info" in names, "name" in names, bodies
+
+
+def compare_link_checks(linker, reference, work):
+    count = 0
+    maximal = ("--shared", "--pie", "-r", "--compress-relocations", "-eentry", "--gc-sections",
+               "-uforced", "--shared-memory", "--global-base=64", "--table-base=12")
+    cases = set()
+    for seq in (maximal, tuple(reversed(maximal)),
+                ("--import-table", "--export-table", "--compress-relocations"),
+                ("-r", "--compress-relocations")):
+        for output in (False, True):
+            for limit in range(14):
+                cases.add(((*seq, f"--error-limit={limit}"), output))
+            for info in ("--help", "--version"):
+                cases.add(((*seq, info), output))
+    for mode in (("-r",), ("-r", "--shared"), ("--pie",), ("--shared",)):
+        for flag in ("--global-base=1", "--table-base=2", "--gc-sections", "-eentry", "-uforced", "--shared-memory"):
+            cases.add(((*mode, flag, "--compress-relocations"), True))
+    # Repairs must clear exactly their own request, regardless of earlier operands.
+    for repair in (("--no-entry",), ("--no-gc-sections",), ("--no-pie",), ("--global-base=0",),
+                   ("--table-base=0",), ("-s",), ("-S",)):
+        cases.add(((*maximal, *repair), True))
+    for width in (32, 64):
+        obj = work / "strip.o"
+        subprocess.run(["clang", f"--target=wasm{width}", "-O1", "-g", "-fPIC", "-matomics", "-mbulk-memory",
+                        "-x", "c", "-c", "-", "-o", obj], check=True, text=True,
+                       input="__attribute__((noinline)) int step(int a){return a+1;} int _start(int x){return step(x);}")
+        def check(seq, output=True):
+            args = (f"-mwasm{width}", "--experimental-pic", "-O2", *seq)
+            expected = outcome(reference, args, obj, work / "ref.wasm", strip_artifact, provide_output=output)
+            actual = outcome(linker, args, obj, work / "bald.wasm", strip_artifact, provide_output=output)
+            if actual != expected:
+                raise ValueError((args, output, expected, actual))
+            return actual
+
+        for flags, output in sorted(cases):
+            check(flags, output)
+            count += 1
+        shapes = {}
+        for strip in ((), ("-S",), ("-s",), ("--strip-all", "-S"), ("--strip-debug", "-s")):
+            for compress in ((), ("--compress-relocations",)):
+                shapes[strip, compress] = check((*compress, *strip))
+                count += 1
+        debug, names, uncompressed = shapes[(), ()]
+        compressed = shapes[("-S",), ("--compress-relocations",)][2]
+        if not (debug and names and shapes[("-S",), ()] == (False, True, uncompressed)
+                and shapes[("-s",), ()] == (False, False, uncompressed)
+                and shapes[("--strip-all", "-S"), ("--compress-relocations",)] == (False, False, compressed)
+                and sum(map(len, compressed)) < sum(map(len, uncompressed))):
+            raise ValueError(("fixture did not exercise stripping and compression", shapes))
+    return count
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--linker", type=Path, required=True)
@@ -261,4 +323,5 @@ if __name__ == "__main__":
         tables = compare_tables(args.linker.resolve(strict=True), args.reference, Path(directory))
         partial = compare_partial_bases(args.linker.resolve(strict=True), args.reference, Path(directory))
         names = compare_memory_interfaces(args.linker.resolve(strict=True), args.reference, Path(directory))
-    print(f"Verified {count} output-kind, {tables} table and threading, {partial} partial-link and {names} memory-interface comparisons.")
+        checks = compare_link_checks(args.linker.resolve(strict=True), args.reference, Path(directory))
+    print(f"Verified {count} output-kind, {tables} table and threading, {partial} partial-link and {names} memory-interface and {checks} link-validation comparisons.")

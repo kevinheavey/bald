@@ -148,3 +148,25 @@ fn version_checks_threading_with_other_configuration_errors() {
         too many errors emitted, stopping now (use -error-limit=0 to see all errors)"
     );
 }
+
+#[test]
+fn relocatable_compression_collects_link_errors_after_version() {
+    let base = ["-o", "out", "in.o", "-r", "--compress-relocations"];
+    let debug = "--compress-relocations is incompatible with output debug information. Please pass --strip-debug or --strip-all";
+    let partial = "-r -and --compress-relocations may not be used together";
+    for (extra, expected) in [
+        (&[][..], format!("{debug}\n{partial}")),
+        (
+            &["--error-limit=1"][..],
+            format!("{debug}\ntoo many errors emitted, stopping now (use -error-limit=0 to see all errors)"),
+        ),
+        (&["--error-limit=2"][..], format!("{debug}\n{partial}")),
+        (&["-s", "-S"][..], partial.to_owned()),
+    ] {
+        let args = [&base[..], extra].concat();
+        assert_eq!(parse(&args, false).err().unwrap().to_string(), expected);
+    }
+    assert!(parse(&[&base[..], &["--version"]].concat(), false).unwrap().is_none());
+    let opts = options(&["--thinlto-index-only", "in.o"]);
+    assert!(opts.lto_adapter.index_only);
+}

@@ -19828,6 +19828,7 @@ dependencies = [
  "bald-wasm-binary",
  "bald-wasm-object",
  "bald-wasm-options",
+ "bald-wasm-output-kind",
  "hashbrown 0.15.5",
  "tempfile",
 ]
@@ -19905,6 +19906,7 @@ dependencies = [
  "bald-wasm-input-relocs",
  "bald-wasm-object",
  "bald-wasm-options",
+ "bald-wasm-output-kind",
  "bald-wasm-section-rank",
  "bald-wasm-types",
  "bald-wasm-value-types",

@@ -47,35 +47,11 @@ fn output_kind_induction() {
 }
 
 // Equality of length and of every byte, without unwinding libc's memcmp.
-fn same_text(actual: &str, expected: &str) {
+pub(super) fn same_text(actual: &str, expected: &str) {
     assert_eq!(actual.len(), expected.len());
     let at: usize = kani::any();
     if at < expected.len() {
         assert_eq!(actual.as_bytes()[at], expected.as_bytes()[at]);
-    }
-}
-
-#[kani::proof]
-fn output_kind_conflict_diagnostics() {
-    let requests = Requests { relocatable: kani::any(), shared: kani::any(), pie: kani::any() };
-    let limit: usize = kani::any();
-    let result = requests.resolve();
-    assert_eq!(result.is_err(), requests.pie && (requests.shared || requests.relocatable));
-    if let Err(conflict) = result {
-        let (first, second) = conflict.messages(limit);
-        let shared = "-shared and -pie may not be used together";
-        let relocatable = "-r and -pie may not be used together";
-        same_text(first, if requests.shared { shared } else { relocatable });
-        assert_eq!(second.is_some(), requests.relocatable && requests.shared);
-        if let Some(second) = second {
-            if limit == 1 {
-                same_text(second, "too many errors emitted, stopping now (use -error-limit=0 to see all errors)");
-            } else {
-                same_text(second, relocatable);
-            }
-        }
-        kani::cover!(limit == 0 && second.is_some(), "unlimited diagnostics report both PIE conflicts");
-        kani::cover!(limit == 1 && second.is_some(), "a one-error limit reports truncation");
     }
 }
 
