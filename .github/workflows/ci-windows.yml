@@ -113,10 +113,10 @@ jobs:
           .\scripts\test-pdb-windows.ps1 -TypeServer -GcSections -Icf -OutputDirectory "$root\type-server"
       - name: Workspace unit tests
         if: matrix.job == 'windows'
-        run: cargo test --config "build.rustc-wrapper='sccache'" --profile ci-test --workspace --lib --bins --locked -- --nocapture
+        run: cargo test --config .github/windows-native-tests.toml --profile ci-test --workspace --lib --bins --locked -- --nocapture
       - name: LTO helper builder tests
         if: matrix.job == 'windows'
-        run: cargo test --config "build.rustc-wrapper='sccache'" --profile ci-test --locked -p bald-lto-build -p bald-lto-build-lib -- --nocapture
+        run: cargo test --config .github/windows-native-tests.toml --profile ci-test --locked -p bald-lto-build -p bald-lto-build-lib -- --nocapture
       - name: Native PE integration tests
         if: matrix.job == 'windows'
         shell: powershell
@@ -125,7 +125,7 @@ jobs:
         run: |
           . .\scripts\windows-env.ps1 -Quiet
           Get-Command mt.exe -ErrorAction Stop | Out-Null
-          cargo test --config "build.rustc-wrapper='sccache'" --profile ci-test --locked -p bald `
+          cargo test --config .github/windows-native-tests.toml --profile ci-test --locked -p bald `
           --test pe `
           --test pe_archives_comdat `
           --test pe_arm64 `
@@ -139,7 +139,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           # Windows reuses any existing output in place (no execute bit to
           # check), so a refused report must leave the previous output intact.
-          cargo test --config "build.rustc-wrapper='sccache'" --profile ci-test --locked -p bald --test host_process_behaviour native_report_protection:: -- --nocapture
+          cargo test --config .github/windows-native-tests.toml --profile ci-test --locked -p bald --test host_process_behaviour native_report_protection:: -- --nocapture
           exit $LASTEXITCODE
       - name: Report compiler cache statistics
         if: matrix.job == 'windows'
