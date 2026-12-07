@@ -13,12 +13,11 @@ use bald_codeview_types::{
 };
 use bald_error::implementation::integer_context as int_context;
 use bald_graph_components::Components;
-use bald_parallel_write::{SharedMut, UninitVec, assume_init_mut};
+use bald_parallel_write::{SharedMut, UninitVec};
 use bald_pdb_model::TypeSource;
 use bald_pdb_type_server::type_server::{Dependency, Server};
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHasher};
-use std::mem::MaybeUninit;
 use std::{
     hash::{Hash, Hasher},
     path::{Path, PathBuf},
@@ -274,77 +273,6 @@ fn id_start(source: &Source<'_>) -> Option<usize> {
     }
 }
 
-/// A source's record count, or `None` for precompiled types. Embedded
-/// streams are only framed, not parsed, except to report a malformed record
-/// before a precompiled-types end as an error, as parsing them would.
-fn count(source: &Source<'_>) -> Result<Option<usize>> {
-    match &source.input {
-        Input::Embedded(bytes) => {
-            ensure!(u32_at(bytes, 0)? == 4, "unsupported CodeView type signature");
-            let mut records = 0usize;
-            for bytes in record_iter(&bytes[4..]) {
-                if is_precompiled_end(bytes?) {
-                    each_record(source, &mut Vec::new(), |_| Ok(()))?;
-                    return Ok(None);
-                }
-                records += 1;
-            }
-            Ok(Some(records))
-        }
-        Input::Server(server) => Ok(Some(server.types.len() + server.ids.len())),
-    }
-}
-
-/// One source's exclusive ranges of the shared parse buffers.
-struct Slots<'s, 'a> {
-    records: &'s mut [MaybeUninit<Record<'a>>],
-    order: &'s mut [u32],
-    hashes: &'s mut [u64],
-}
-
-/// Parse a counted source into its slots, then fingerprint it, returning its
-/// references. Every slot is written exactly once, or an error is returned.
-fn parse<'a>(source: &'a Source<'a>, slots: Slots<'_, 'a>) -> Result<Vec<Reference>> {
-    let Slots { records, order, hashes } = slots;
-    let mut references = Vec::new();
-    let mut next = 0usize;
-    each_record(source, &mut references, |record| {
-        let slot = records.get_mut(next).context("CodeView types changed while merging")?;
-        slot.write(record);
-        next += 1;
-        Ok(())
-    })?;
-    ensure!(next == records.len(), "CodeView types changed while merging");
-    // SAFETY: every record slot was initialized above, and `Slots` borrows
-    // them exclusively.
-    let view =
-        View { records: unsafe { assume_init_mut(records) }, references: &references, id_start: id_start(source) };
-    fingerprint(&view, order, hashes)?;
-    Ok(references)
-}
-
-/// Split `buffer` into consecutive exclusive ranges of the given lengths.
-fn split_ranges<T>(mut buffer: &mut [T], lengths: impl Iterator<Item = usize>) -> Vec<&mut [T]> {
-    lengths
-        .map(|length| {
-            let (head, tail) = std::mem::take(&mut buffer).split_at_mut(length);
-            buffer = tail;
-            head
-        })
-        .collect()
-}
-
-/// Split `buffer` into consecutive shared ranges of the given lengths.
-fn ranges<T>(mut buffer: &[T], lengths: impl Iterator<Item = usize>) -> Vec<&[T]> {
-    lengths
-        .map(|length| {
-            let (head, tail) = buffer.split_at(length);
-            buffer = tail;
-            head
-        })
-        .collect()
-}
-
 fn outcome<T>(source: &Source<'_>, result: Result<Option<T>>) -> Result<Option<T>> {
     match result {
         // The scalar merger links without a type server it cannot read,
@@ -354,70 +282,75 @@ fn outcome<T>(source: &Source<'_>, result: Result<Option<T>>) -> Result<Option<T
     }
 }
 
-/// Every source's parsed records, order and fingerprints, in exactly sized
-/// buffers partitioned by source (`lengths`), and its own references. All
-/// sources are live at once; whole allocations, released together after
-/// merging, keep most of this peak out of the size-class magazines, which
-/// would otherwise retain it for the rest of the link. Counting frames each
-/// stream without parsing it, so references, which only parsing finds, stay
-/// in one vector per source.
-struct Buffers<'a> {
-    lengths: Vec<usize>,
+/// One source's parsed records, references, order and fingerprints, each in
+/// an exactly sized allocation. All sources are live at once until merging
+/// ends; exact sizes leave no growth slack, and parsing grows only per-worker
+/// scratch vectors reused across sources, so no grown-out copies are left in
+/// the size-class magazines, which would retain them for the rest of the link.
+/// Each stream is read once: counting it first cost a second full read.
+struct SourceBuffers<'a> {
     records: Box<[Record<'a>]>,
-    references: Vec<Vec<Reference>>,
-    order: Vec<u32>,
-    hashes: Vec<u64>,
+    references: Box<[Reference]>,
+    order: Box<[u32]>,
+    hashes: Box<[u64]>,
+}
+
+/// A worker's reused parse vectors.
+#[derive(Default)]
+struct Scratch<'a> {
+    records: Vec<Record<'a>>,
+    references: Vec<Reference>,
+}
+
+/// Parse and fingerprint one source, or `None` for precompiled types.
+fn parse_source<'a>(source: &'a Source<'a>, scratch: &mut Scratch<'a>) -> Result<Option<SourceBuffers<'a>>> {
+    scratch.records.clear();
+    scratch.references.clear();
+    let records = &mut scratch.records;
+    if !each_record(source, &mut scratch.references, |record| {
+        records.push(record);
+        Ok(())
+    })? {
+        return Ok(None);
+    }
+    // Exactly sized copies; the scratch vectors keep their capacity.
+    let records: Box<[Record<'a>]> = scratch.records.drain(..).collect();
+    let references: Box<[Reference]> = scratch.references.as_slice().into();
+    let mut order = vec![0u32; records.len()].into_boxed_slice();
+    let mut hashes = vec![0u64; records.len()].into_boxed_slice();
+    let view = View { records: &records, references: &references, id_start: id_start(source) };
+    fingerprint(&view, &mut order, &mut hashes)?;
+    Ok(Some(SourceBuffers { records, references, order, hashes }))
+}
+
+/// Every source's buffers, in source order.
+struct Buffers<'a> {
+    sources: Vec<SourceBuffers<'a>>,
 }
 
 impl<'a> Buffers<'a> {
     /// Parse and fingerprint every source, or `None` if one is unusable.
+    /// Errors take precedence over unusable inputs, in source order.
     fn parse(sources: &'a [Source<'a>]) -> Result<Option<Self>> {
-        let counted: Vec<Result<Option<usize>>> =
-            sources.par_iter().map(|source| outcome(source, count(source))).collect();
-        let lengths: Vec<usize> =
-            counted.iter().map(|counted| counted.as_ref().ok().copied().flatten().unwrap_or(0)).collect();
-        let total = lengths.iter().try_fold(0usize, |total, &length| total.checked_add(length));
-        let total = total.context("input type count overflow")?;
-        let mut record_slots = Box::<[Record<'a>]>::new_uninit_slice(total);
-        let mut order = vec![0u32; total];
-        let mut hashes = vec![0u64; total];
-        let jobs: Vec<_> = (sources.iter().zip(counted))
-            .zip(split_ranges(&mut record_slots, lengths.iter().copied()))
-            .zip(split_ranges(&mut order, lengths.iter().copied()))
-            .zip(split_ranges(&mut hashes, lengths.iter().copied()))
-            .map(|((((source, counted), records), order), hashes)| (source, counted, Slots { records, order, hashes }))
+        let outcomes: Vec<Result<Option<SourceBuffers<'a>>>> = sources
+            .par_iter()
+            .map_init(Scratch::default, |scratch, source| outcome(source, parse_source(source, scratch)))
             .collect();
-        // A source's outcome is its count's unless that succeeded. Errors take
-        // precedence over unusable inputs, in source order.
-        let outcomes: Vec<Result<Option<Vec<Reference>>>> = jobs
-            .into_par_iter()
-            .map(|(source, counted, slots)| match counted {
-                Ok(Some(_)) => outcome(source, parse(source, slots).map(Some)),
-                other => other.map(|_| None),
-            })
-            .collect();
-        let outcomes: Vec<Option<Vec<Reference>>> = outcomes.into_iter().collect::<Result<_>>()?;
-        let Some(references) = outcomes.into_iter().collect::<Option<Vec<_>>>() else {
+        let outcomes: Vec<Option<SourceBuffers<'a>>> = outcomes.into_iter().collect::<Result<_>>()?;
+        let Some(sources) = outcomes.into_iter().collect::<Option<Vec<_>>>() else {
             return Ok(None);
         };
-        // SAFETY: every source parsed successfully, initializing all of its
-        // slots, and the sources' ranges partition the buffer.
-        let records = unsafe { record_slots.assume_init() };
-        Ok(Some(Self { lengths, records, references, order, hashes }))
+        Ok(Some(Self { sources }))
     }
 
     fn parsed<'v>(&'v self, sources: &[Source<'_>]) -> Vec<Parsed<'v, 'a>> {
-        let lengths = self.lengths.iter().copied();
-        (sources.iter().zip(&self.references))
-            .zip(ranges(&self.records, lengths.clone()))
-            .zip(ranges(&self.order, lengths.clone()))
-            .zip(ranges(&self.hashes, lengths))
-            .map(|((((source, references), records), order), hashes)| Parsed {
-                records,
-                references,
+        (sources.iter().zip(&self.sources))
+            .map(|(source, buffers)| Parsed {
+                records: &buffers.records,
+                references: &buffers.references,
                 id_start: id_start(source),
-                order,
-                hashes,
+                order: &buffers.order,
+                hashes: &buffers.hashes,
             })
             .collect()
     }
