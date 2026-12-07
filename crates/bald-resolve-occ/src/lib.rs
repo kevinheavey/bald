@@ -25,9 +25,10 @@ pub struct Occ {
 /// before resolution numbers the slot's name (keys stay below it).
 pub const KEYED: u32 = 1 << 31;
 
-/// The name's length in the low 31 bits, `WRAPPED` there for a --wrap
-/// side-table name (input parsing rejects string tables that large), and
-/// in the top bit whether the name has an archive-name table key (phase 1
+/// The name's length in the low 28 bits, `WRAPPED` there for a --wrap
+/// side-table name (input parsing rejects string tables that large); in
+/// bits 28-30 the row's [`RowKind`] when the builder recorded one; and in
+/// the top bit whether the name has an archive-name table key (phase 1
 /// writes the key to the occurrence's global slot). Keeping the encoding
 /// private keeps it from escaping as a section or symbol index, and keeps
 /// the 16-byte occurrence record.
@@ -36,8 +37,9 @@ pub const KEYED: u32 = 1 << 31;
 struct OccNameLength(u32);
 
 impl OccNameLength {
-    const WRAPPED: u32 = u32::MAX >> 1;
+    const WRAPPED: u32 = (1 << 28) - 1;
     const KEYED: u32 = 1 << 31;
+    const KIND_SHIFT: u32 = 28;
 
     #[inline(always)]
     const fn new(length: u32, keyed: bool) -> Self {
@@ -47,9 +49,40 @@ impl OccNameLength {
 
     #[inline(always)]
     const fn original_len(self) -> Option<usize> {
-        let length = self.0 & !Self::KEYED;
+        let length = self.0 & Self::WRAPPED;
         if length == Self::WRAPPED { None } else { Some(length as usize) }
     }
+}
+
+/// What a row is, as one-pass selection reads it: recorded in the
+/// occurrence by the builder that knows the row (zero otherwise).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)]
+pub enum RowKind {
+    /// Anything selection ignores: a weak or register reference, or a row
+    /// no builder classified.
+    Other = 0,
+    /// A definition: an archive member's, or an object's in a section.
+    Definition = 1,
+    /// An object's tentative (COMMON) definition.
+    Common = 2,
+    /// A strong reference.
+    Reference = 3,
+    /// A strong reference with hidden or protected visibility.
+    HiddenReference = 4,
+    /// A weak reference with hidden or protected visibility.
+    HiddenWeakReference = 5,
+}
+
+impl RowKind {
+    const ALL: [Self; 6] = [
+        Self::Other,
+        Self::Definition,
+        Self::Common,
+        Self::Reference,
+        Self::HiddenReference,
+        Self::HiddenWeakReference,
+    ];
 }
 
 #[derive(Clone, Copy)]
@@ -61,7 +94,7 @@ pub enum OccName {
 impl Occ {
     #[inline(always)]
     pub const fn original(row: u32, name_len: u32, confirm: u64, keyed: bool) -> Self {
-        debug_assert!(name_len < OccNameLength::WRAPPED);
+        assert!(name_len < OccNameLength::WRAPPED, "symbol name longer than 256 MiB");
         Self { row, name_len: OccNameLength::new(name_len, keyed), identity_or_wrapped: AtomicU64::new(confirm) }
     }
 
@@ -72,6 +105,26 @@ impl Occ {
             name_len: OccNameLength::new(OccNameLength::WRAPPED, keyed),
             identity_or_wrapped: AtomicU64::new(index as u64),
         }
+    }
+
+    /// An original name's occurrence with its row's kind; names are
+    /// shorter than 2^28 bytes (longer ones panic, as in `original`).
+    #[inline(always)]
+    pub const fn classified(row: u32, name_len: u32, confirm: u64, kind: RowKind, keyed: bool) -> Self {
+        assert!(name_len < OccNameLength::WRAPPED, "symbol name longer than 256 MiB");
+        let keyed = if keyed { OccNameLength::KEYED } else { 0 };
+        Self {
+            row,
+            name_len: OccNameLength(name_len | (kind as u32) << OccNameLength::KIND_SHIFT | keyed),
+            identity_or_wrapped: AtomicU64::new(confirm),
+        }
+    }
+
+    /// The kind `classified` recorded.
+    #[inline(always)]
+    pub fn kind(&self) -> RowKind {
+        let kind = (self.name_len.0 >> OccNameLength::KIND_SHIFT) & 7;
+        RowKind::ALL.get(kind as usize).copied().unwrap_or(RowKind::Other)
     }
 
     /// Whether the name has an archive-name table key (in its global slot).

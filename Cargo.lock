@@ -17045,6 +17045,9 @@ dependencies = [
  "bald-performance-policy",
  "bald-rayon",
  "bald-resolve-extract-types",
+ "bald-resolve-link-names",
+ "bald-resolve-name-keys",
+ "bald-resolve-occ",
  "bald-resolve-scan-order",
  "hashbrown 0.15.5",
 ]
@@ -17301,6 +17304,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-resolve-link-names"
+version = "1.0.0"
+dependencies = [
+ "bald-input-storage",
+ "bald-input-types",
+ "bald-parallel-write",
+ "bald-rayon",
+ "bald-resolve-names",
+ "bald-resolve-occ",
+]
+
+[[package]]
 name = "bald-resolve-load-order"
 version = "2.0.0"
 dependencies = [
@@ -17339,7 +17354,10 @@ name = "bald-resolve-name-keys"
 version = "1.0.0"
 dependencies = [
  "bald-input-storage",
+ "bald-input-types",
  "bald-resolve-lazy-table",
+ "bald-resolve-names",
+ "bald-resolve-occ",
 ]
 
 [[package]]

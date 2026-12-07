@@ -1195,6 +1195,7 @@ bald-version-script = { path = "crates/bald-version-script", version = "1.0.0" }
 bald-version-script-exact = { path = "crates/bald-version-script-exact", version = "2.0.0" }
 bald-version-script-lex = { path = "crates/bald-version-script-lex", version = "1.1.0" }
 bald-cache-domain = { path = "crates/bald-cache-domain", version = "1.0.0" }
+bald-resolve-link-names = { path = "crates/bald-resolve-link-names", version = "1.0.0" }
 bald-resolve-occ = { path = "crates/bald-resolve-occ", version = "3.0.0" }
 bald-resolve-names = { path = "crates/bald-resolve-names", version = "1.0.0" }
 bald-incremental-slots = { path = "crates/bald-incremental-slots", version = "1.0.0" }

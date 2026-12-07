@@ -4,6 +4,8 @@
 //! member global's key instead of hashing its name again.
 use bald_input_storage::LinkStorage;
 use bald_resolve_lazy_table::{EntryRef, LazyTable};
+use bald_resolve_names::KeyTable;
+use bald_resolve_occ::{FileOccurrences, Occ};
 
 // `Option<EntryRef>` is one nonzero word: published rows are plain words.
 const _: [(); std::mem::size_of::<usize>()] = [(); std::mem::size_of::<Option<EntryRef<'_>>>()];
@@ -12,11 +14,58 @@ const _: [(); std::mem::size_of::<usize>()] = [(); std::mem::size_of::<Option<En
 /// of anything published before.
 pub fn publish_table(storage: &LinkStorage, table: LazyTable) -> &LazyTable {
     let table = storage.retain(table);
+    publish_key_table(storage, table);
+    table
+}
+
+/// Publish `table`, which `storage` retains, as the link's name-key table
+/// in place of anything published before.
+pub fn publish_key_table<'link>(storage: &'link LinkStorage, table: &'link dyn KeyTable) {
+    // SAFETY: only the lifetime changes; `table` borrows from `storage`,
+    // and `table()` hands it out for no longer than `storage` lives.
+    let table: &'static dyn KeyTable = unsafe { std::mem::transmute::<&'link dyn KeyTable, _>(table) };
+    let holder: &&'static dyn KeyTable = storage.retain(table);
     let mut keys = storage.name_key_state();
     keys.members.clear();
+    keys.occurrences.clear();
     keys.key_bound = 0;
-    keys.table = std::ptr::from_ref(table) as usize;
-    table
+    keys.table = std::ptr::from_ref(holder) as usize;
+}
+
+/// Publish the occurrence tables the published table numbered itself, each
+/// under its input's global-metadata address, for resolution to adopt
+/// (`KeyTable::adopted_key` gives their keys).
+pub fn publish_occurrences<'link>(storage: &'link LinkStorage, inputs: &[(usize, FileOccurrences<'link>)]) {
+    let mut keys = storage.name_key_state();
+    keys.occurrences.clear();
+    keys.occurrences.reserve(inputs.len());
+    for &(metadata, (occurrences, offsets)) in inputs {
+        keys.occurrences.insert(
+            metadata,
+            (occurrences.as_ptr() as usize, occurrences.len(), std::ptr::from_ref(offsets) as usize),
+        );
+    }
+}
+
+/// Each `(metadata address, row count)`'s published occurrence table, if
+/// one covers exactly that many rows.
+pub fn occurrences<'link>(
+    storage: &'link LinkStorage,
+    metadata: impl Iterator<Item = (usize, usize)>,
+) -> Vec<Option<FileOccurrences<'link>>> {
+    let keys = storage.name_key_state();
+    metadata
+        .map(|(address, count)| {
+            let &(occurrences, len, offsets) = keys.occurrences.get(&address).filter(|entry| entry.1 == count)?;
+            // SAFETY: `publish_occurrences` stored a table `storage` retains.
+            Some(unsafe {
+                (
+                    std::slice::from_raw_parts(occurrences as *const Occ, len),
+                    &*(offsets as *const [u32; bald_input_types::NAME_SHARDS + 1]),
+                )
+            })
+        })
+        .collect()
 }
 
 /// An extraction's table: the link's once published, else its own.
@@ -41,11 +90,11 @@ pub fn keep(storage: &LinkStorage, table: LazyTable, publish: bool) -> Kept<'_> 
 }
 
 /// The published table, if any.
-pub fn table(storage: &LinkStorage) -> Option<&LazyTable> {
+pub fn table(storage: &LinkStorage) -> Option<&dyn KeyTable> {
     let address = storage.name_key_state().table;
-    // SAFETY: `publish_table` stored the address of a table `storage`
-    // retains for as long as it lives.
-    (address != 0).then(|| unsafe { &*(address as *const LazyTable) })
+    // SAFETY: `publish_key_table` stored the address of a table reference
+    // `storage` retains, to a table it retains, for as long as it lives.
+    (address != 0).then(|| unsafe { *(address as *const &dyn KeyTable) })
 }
 
 /// Keep one table's resolved member rows for the link and publish each

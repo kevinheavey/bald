@@ -1,0 +1,20 @@
+[package]
+name = "bald-resolve-link-names"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-input-storage.workspace = true
+bald-input-types.workspace = true
+bald-parallel-write.workspace = true
+bald-resolve-names.workspace = true
+bald-resolve-occ.workspace = true
+rayon.workspace = true
+
+[lints]
+workspace = true

@@ -47,6 +47,10 @@ pub struct NameKeys {
     pub table: usize,
     pub key_bound: usize,
     pub members: std::collections::HashMap<usize, (usize, usize)>,
+    /// Inputs' occurrence tables the table numbered itself, by the input's
+    /// global-metadata address: (occurrences address, their count,
+    /// shard offsets address), all in link storage.
+    pub occurrences: std::collections::HashMap<usize, (usize, usize, usize)>,
 }
 
 /// A section's placement hint from its header, name, machine and file name

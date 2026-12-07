@@ -95,7 +95,7 @@ pub fn resolve_phase1<'link>(
     // occurrence of a name the table holds carries the name's key: rows
     // without one probe the table here, per file and in parallel.
     let table = bald_resolve_name_keys::table(storage);
-    let key_bound = table.map_or(0, bald_resolve_lazy_table::LazyTable::name_key_bound);
+    let key_bound = table.map_or(0, |table| table.name_key_bound());
     let file_keys = bald_resolve_name_keys::rows(
         storage,
         files.iter().map(|obj| (obj.gsym_meta.as_ptr() as usize, obj.gsym_meta.len())),
@@ -115,11 +115,23 @@ pub fn resolve_phase1<'link>(
     //   so their numbering, would differ from run to run;
     // - more than an eighth of the occurrences (objects' globals) have no
     //   member row, and each would probe the table for its key.
-    let rowed: usize = file_keys.iter().flatten().map(|rows| rows.len()).sum();
+    // Inputs whose occurrences the table built and numbered itself (one-pass
+    // selection's link name table): resolution adopts them as they are.
+    let adopted: Vec<Option<FileOccurrences<'link>>> = if wrap_rename.is_empty() && table.is_some() {
+        bald_resolve_name_keys::occurrences(
+            storage,
+            files.iter().map(|obj| (obj.gsym_meta.as_ptr() as usize, obj.gsym_meta.len())),
+        )
+    } else {
+        Vec::new()
+    };
+    let adopted = &adopted;
+    let rowed: usize = file_keys.iter().flatten().map(|rows| rows.len()).sum::<usize>()
+        + adopted.iter().flatten().map(|(occurrences, _)| occurrences.len()).sum::<usize>();
     let ranges = table
         .filter(|table| !table.filters_definitions())
         .filter(|_| keyed_numbering && (occurrences - rowed.min(occurrences)) * 8 <= occurrences)
-        .and_then(bald_resolve_lazy_table::LazyTable::key_ranges)
+        .and_then(|table| table.key_ranges())
         .filter(|ranges| ranges.len() > NSHARDS && (ranges.len() - 1).is_power_of_two());
     let partition_end = ranges.map_or(0, |ranges| ranges[ranges.len() - 1]);
     let keyed = ranges.map(|ranges| KeyedNames {
@@ -139,7 +151,7 @@ pub fn resolve_phase1<'link>(
         }
         let key = match keys.map(|keys| keys[row] >> 2).filter(|&key| key != 0) {
             Some(key) => key,
-            None => table.and_then(|table| table.entry(hash, confirm, len)).map_or(0, |entry| entry.key()),
+            None => table.and_then(|table| table.key(hash, confirm, len)).unwrap_or(0),
         };
         assert!(key < KEYED as usize, "archive-name table key exceeds the slot encoding");
         match seen.get(key.wrapping_sub(1)) {
@@ -161,6 +173,25 @@ pub fn resolve_phase1<'link>(
             let n = obj.symbols.len() - fg;
             let metas = obj.gsym_meta_all();
             let slots = arena.slice_zeroed::<u32>(n);
+            if partition_end != 0
+                && let Some(Some((occurrences, offsets))) = adopted.get(file_idx)
+                && let Some(table) = table
+            {
+                // Every occurrence is keyed (the table numbered it): its key
+                // goes to its global slot, as for a keyed row below.
+                for shard in 0..NSHARDS {
+                    for occ in &occurrences[offsets[shard] as usize..offsets[shard + 1] as usize] {
+                        let key = table.adopted_key(shard, occ.local()).expect("an adopting table keys its occurrences");
+                        assert!(key < KEYED as usize, "archive-name table key exceeds the slot encoding");
+                        let cell = &seen[key - 1];
+                        if cell.load(Ordering::Relaxed) == 0 {
+                            cell.store(1, Ordering::Relaxed);
+                        }
+                        slots[occ.row as usize] = key as u32 | KEYED;
+                    }
+                }
+                return ((*occurrences, *offsets), (Vec::new(), 0, slots));
+            }
             if wrap_rename.is_empty() {
                 let mut counts = [0u32; NSHARDS];
                 if let Some(sketches) = sketches {
