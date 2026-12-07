@@ -1104,6 +1104,7 @@ dependencies = [
  "bald-env",
  "bald-error",
  "bald-error-core",
+ "bald-execution",
  "bald-input-cache-notes",
  "bald-input-file-name",
  "bald-input-format",

@@ -76,8 +76,20 @@ fn guarded_transaction(args: &Args<'_>, context: &InputContext<'_>, has_image: b
     let root = args.common.chroot.clone();
     let output = args.common.output.clone();
     let ledger = context.dependency_ledger();
-    // Each input's directory entry, read once for all of the link's outputs.
-    let entries = Entries::default();
+    // Each input's directory entry, read once for all of the link's outputs:
+    // on Windows ahead, while the link runs (255 of them took CPython's
+    // 72 ms link 1.7 ms at the end).
+    let entries = std::sync::Arc::new(Entries::default());
+    #[cfg(windows)]
+    if declared.len() >= 32 && !bald_execution::embedded() {
+        let (entries, declared) = (entries.clone(), declared.clone());
+        std::thread::spawn(move || {
+            for input in declared {
+                let plain = entry_unknown(&input);
+                entries.lock().unwrap_or_else(std::sync::PoisonError::into_inner).entry(input).or_insert(plain);
+            }
+        });
+    }
     let cached = context.cache_read().loaded().map_or_else(Vec::new, |loaded| {
         let cached = bald_input_cache_notes::dependencies::Ledger::new(true);
         cached.restore(loaded.notes, loaded.notes_off);
@@ -162,11 +174,21 @@ fn may_alias(input: &Path, target_name: &[u8], entries: &Entries) -> bool {
     {
         return true;
     }
-    let mut entries = entries.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    *entries.entry(input.to_path_buf()).or_insert_with(|| match bald_input_name::windows_entry(input) {
+    if let Some(&unknown) = entries.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(input) {
+        return unknown;
+    }
+    let unknown = entry_unknown(input);
+    entries.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(input.to_path_buf(), unknown);
+    unknown
+}
+
+/// Whether `input`'s directory entry is a link, a directory or unreadable.
+#[cfg(windows)]
+fn entry_unknown(input: &Path) -> bool {
+    match bald_input_name::windows_entry(input) {
         Ok(entry) => !entry.is_plain_file(),
         Err(error) => error.kind() != std::io::ErrorKind::NotFound,
-    })
+    }
 }
 
 #[cfg(not(windows))]
