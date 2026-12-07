@@ -548,8 +548,13 @@ pub fn finish<'link>(
                     continue;
                 }
                 let found = bald_input_probe::is_file(input_context.cache_recorder(), &path);
-                if found {
+                // The cache notes their content. Otherwise only the path is
+                // needed: reading 1.8 GB of compiler PDBs here, serially, took
+                // 0.27 s of O3DE's link before the type merge read them again.
+                if found && input_context.cache_recorder().is_enabled() {
                     mmap_input(input_context, &path)?;
+                } else if found {
+                    input_context.record_unread_input(&path)?;
                 }
                 probed.insert(path, found);
                 if found {
