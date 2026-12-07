@@ -45,10 +45,7 @@ pub fn exchange(cache: CacheRead<'_>) -> Option<Record> {
         Some(record) if previous != Some(record) => {
             let mut bytes = record.strict.to_le_bytes().to_vec();
             bytes.extend(record.churn.to_le_bytes());
-            let temporary = bald_input_cache_io::side_file(&path, ".tmp");
-            if std::fs::write(&temporary, bytes).is_err() || std::fs::rename(&temporary, &path).is_err() {
-                let _ = std::fs::remove_file(&path);
-            }
+            bald_input_cache_io::write_side_record(&path, bytes);
         }
         Some(_) => {}
         None if previous.is_some() => {

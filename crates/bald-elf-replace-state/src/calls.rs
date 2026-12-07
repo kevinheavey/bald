@@ -166,10 +166,7 @@ impl Proof {
     }
     pub fn save(&self, cache: &Path, generation: [u8; 16]) {
         let path = bald_input_cache_io::side_file(cache, ".elf-hidden-calls");
-        let temporary = bald_input_cache_io::side_file(&path, ".tmp");
-        if std::fs::write(&temporary, self.encode(generation)).is_err() || std::fs::rename(&temporary, &path).is_err() {
-            let _ = std::fs::remove_file(path);
-        }
+        bald_input_cache_io::write_side_record(&path, self.encode(generation));
     }
 }
 /// An explicit empty proof distinguishes no sensitive calls from missing provenance.

@@ -108,10 +108,7 @@ impl Kept {
             let _ = std::fs::remove_file(&path);
             return;
         };
-        let temporary = bald_input_cache_io::side_file(&path, ".tmp");
-        if std::fs::write(&temporary, kept.encode(generation)).is_err() || std::fs::rename(&temporary, &path).is_err() {
-            let _ = std::fs::remove_file(&path);
-        }
+        bald_input_cache_io::write_side_record(&path, kept.encode(generation));
     }
 
     /// The chains of the full link whose cache has `generation`, if it

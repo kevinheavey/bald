@@ -43,10 +43,7 @@ pub fn write(cache: &Path, generation: [u8; 16], sections: &[Placed]) {
     // A patch binds to the addresses noted here: the record ends in a
     // checksum, and one damaged on disk is read as none.
     record.extend_from_slice(&bald_input_cache_check::blob_check(&record).to_le_bytes());
-    let temporary = bald_input_cache_io::side_file(&path, ".tmp");
-    if std::fs::write(&temporary, record).and_then(|()| std::fs::rename(&temporary, &path)).is_err() {
-        let _ = std::fs::remove_file(&path);
-    }
+    bald_input_cache_io::write_side_record(&path, record);
 }
 
 /// Each object's zero-filled sections: (section, address, size), by owner.

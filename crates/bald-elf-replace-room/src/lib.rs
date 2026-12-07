@@ -60,10 +60,7 @@ pub fn write(cache: &Path, generation: [u8; 16], room: Room) {
         record.extend_from_slice(&second.to_le_bytes());
     }
     record.extend_from_slice(&bald_input_cache_check::blob_check(&record).to_le_bytes());
-    let temporary = bald_input_cache_io::side_file(&path, ".tmp");
-    if std::fs::write(&temporary, record).and_then(|()| std::fs::rename(&temporary, &path)).is_err() {
-        let _ = std::fs::remove_file(&path);
-    }
+    bald_input_cache_io::write_side_record(&path, record);
 }
 
 /// The room the full link whose cache has `generation` left.

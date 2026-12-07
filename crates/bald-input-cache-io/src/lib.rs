@@ -89,6 +89,16 @@ pub fn side_file(cache: &std::path::Path, suffix: &str) -> std::path::PathBuf {
     path.into()
 }
 
+/// Publish a cache side record with its sibling temporary file. A failed
+/// write or rename invalidates the previous record.
+#[inline]
+pub fn write_side_record(path: &std::path::Path, record: Vec<u8>) {
+    let temporary = side_file(path, ".tmp");
+    if std::fs::write(&temporary, record).is_err() || std::fs::rename(&temporary, path).is_err() {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
 pub fn stat_id(md: &std::fs::Metadata) -> MetadataIdentity {
     metadata_identity(md)
 }
