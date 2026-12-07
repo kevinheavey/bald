@@ -80,6 +80,9 @@ jobs:
         shell: bash
     env:
       SNAPSHOT: 20261207T000000Z
+      # The job's HOME is the host runner's, which Wine refuses to use as
+      # root; its prefix lives in the container instead.
+      WINEPREFIX: /root/wine-prefix
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
