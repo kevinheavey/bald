@@ -467,6 +467,16 @@ six application captures takes about a minute instead of hours.
 uv run --script scripts/artifacts.py fetch godot --platform windows-x64
 ```
 
+The Chromium `chrome.dll` capture (2.7 GB) replaces a Chromium checkout and
+build for `bench-chromium-windows.py`. Its restore holds the captured command
+line and revision where `--evidence` expects them:
+
+```powershell
+uv run --script scripts/artifacts.py fetch chromium --root D:\chromium-restore\src
+uv run --script scripts/bench-chromium-windows.py --build D:\chromium-restore\src\out\BaldPerf `
+    --evidence D:\chromium-restore\src\bald-chromium --include-lld
+```
+
 A release holds one kind and platform (`captures-windows-x64`,
 `tools-windows-x64`, `sources-any`). Each artifact
 is a manifest plus `.tar.zst` parts below GitHub's 2 GiB asset limit. A
@@ -496,6 +506,8 @@ its corresponding source published beside it: the Blender capture links
 FFmpeg, GMP, FFTW, FLAC, x264, libsndfile, OpenAL and others, so `sources-any`
 holds Blender's pinned source and each such dependency's upstream archive,
 verified against Blender's own `versions.cmake` hashes, with a `SOURCES.md`.
+Likewise `sources-any`'s `chromium-775573f2` holds the Chromium capture's
+FFmpeg, Blink, ISimpleDOM and Symphonia sources at the captured revision.
 `pack-chromium` packs the captured `chrome.dll` link and what its probes run;
 Chromium links FFmpeg, WebKit-derived Blink code and other LGPL/MPL code, so
 it is published only with those sources.
