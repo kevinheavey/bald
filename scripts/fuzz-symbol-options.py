@@ -16,11 +16,8 @@ Usage: uv run --script scripts/fuzz-symbol-options.py [seconds] [random-seed] [-
 """
 
 
-import random
 import shutil
 import sys
-import tempfile
-import time
 from pathlib import Path
 
 from fuzz_support import (
@@ -28,6 +25,8 @@ from fuzz_support import (
     make_case_runner,
     make_runner,
     make_success_checker,
+    semantic_seeds,
+    semantic_workspace,
 )
 from fuzz_support import (
     write_text as write,
@@ -391,19 +390,12 @@ def main():
     if not bald.exists():
         raise SystemExit(f"build the release binary first ({bald} missing)")
 
-    rng = random.Random(seed)
-    work = Path(tempfile.mkdtemp(prefix="bald-symbol-options-"))
-    failures = work / "failures"
-    failures.mkdir()
     counts = {name: 0 for name, _ in FUZZERS}
     skipped = 0
-    started = time.monotonic()
     cases = 0
     fixtures = {}
-    try:
-        while cases == 0 or time.monotonic() - started < budget:
-            case_seed = rng.getrandbits(64)
-            case_rng = random.Random(case_seed)
+    with semantic_workspace("bald-symbol-options-") as (work, failures):
+        for case_seed, case_rng in semantic_seeds(budget, seed, lambda: cases):
             kind, fuzz = FUZZERS[cases % len(FUZZERS)]
             target, mode = case_rng.choice(targets), case_rng.choice(modes)
             if target.name not in fixtures:
@@ -426,9 +418,6 @@ def main():
             counts[kind] += 1
             cases += 1
             shutil.rmtree(case)
-    finally:
-        if failures.exists() and not any(failures.iterdir()):
-            shutil.rmtree(work, ignore_errors=True)
     summary = ", ".join(f"{counts[name]} {name}" for name, _ in FUZZERS)
     print(f"{cases} semantic symbol-option cases ({summary}; {skipped} refused by LLD) "
           "— clean")

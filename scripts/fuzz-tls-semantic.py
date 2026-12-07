@@ -14,21 +14,19 @@ Usage: uv run --script scripts/fuzz-tls-semantic.py [seconds] [seed] [--bald PAT
            [--arch x86_64,aarch64,...] [--mode gnu,lld]
 """
 
-import hashlib
 import json
-import os
-import random
 import shutil
 import sys
-import tempfile
-import time
 from pathlib import Path
 
 from fuzz_support import (
     add_coverage,
     coverage_summary,
     make_argument_parser,
+    make_case_runner,
     make_runner,
+    semantic_seeds,
+    semantic_workspace,
 )
 from fuzz_support import (
     write_text as write,
@@ -319,50 +317,28 @@ def main():
     if not arches:
         print("skipping semantic TLS fuzzing: no usable toolchain")
         return 0
-    rng = random.Random(seed)
-    work = Path(tempfile.mkdtemp(prefix="bald-tls-semantic-"))
-    failures = work / "failures"
-    failures.mkdir()
     cases = 0
     unsupported = 0
     unsupported_kinds = set()
     covered = {}
-    started = time.monotonic()
-    try:
-        while cases == 0 or time.monotonic() - started < budget:
-            case_seed = rng.getrandbits(64)
-            case_rng = random.Random(case_seed)
+    run_case = make_case_runner(Finding, HarnessError)
+    with semantic_workspace("bald-tls-semantic-") as (work, failures):
+        for case_seed, case_rng in semantic_seeds(budget, seed, lambda: cases):
             case = work / f"case-{cases:06d}"
             case.mkdir()
             try:
-                fuzz_case(case, bald, case_rng, arches, modes)
+                status = run_case(case, failures, case_seed, cases,
+                                  lambda: fuzz_case(case, bald, case_rng, arches, modes))
             except Unsupported as exc:
                 unsupported += 1
                 unsupported_kinds.add(str(exc).split(":")[-1].strip())
                 shutil.rmtree(case)
                 continue
-            except HarnessError as exc:
-                target = failures / f"harness-{case_seed}"
-                os.replace(case, target)
-                print(
-                    f"harness error at case {cases}, seed {case_seed}: {exc}",
-                    file=sys.stderr,
-                )
-                print(f"preserved at {target}", file=sys.stderr)
-                return 2
-            except Finding as exc:
-                digest = hashlib.sha1(str(exc).encode()).hexdigest()[:12]
-                target = failures / f"finding-{case_seed}-{digest}"
-                os.replace(case, target)
-                print(f"[{cases}] finding, seed {case_seed}: {exc}", file=sys.stderr)
-                print(f"preserved at {target}", file=sys.stderr)
-                return 1
+            if status:
+                return status
             add_coverage(covered, case / "manifest.json")
             cases += 1
             shutil.rmtree(case)
-    finally:
-        if failures.exists() and not any(failures.iterdir()):
-            shutil.rmtree(work, ignore_errors=True)
     # Skips first: the gate shows a fuzzer's last line, so the case count has
     # to be the last thing printed or the summary vanishes behind them.
     if unsupported:

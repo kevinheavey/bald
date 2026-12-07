@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 
@@ -206,6 +207,27 @@ def semantic_tools_available(name: str, bald: Path, tools) -> bool:
     return True
 
 
+@contextmanager
+def semantic_workspace(prefix):
+    work = Path(tempfile.mkdtemp(prefix=prefix))
+    failures = work / "failures"
+    failures.mkdir()
+    try:
+        yield work, failures
+    finally:
+        if failures.exists() and not any(failures.iterdir()):
+            shutil.rmtree(work, ignore_errors=True)
+
+
+def semantic_seeds(budget, seed, completed):
+    """Keep drawing seeds until a case has completed and the budget expires."""
+    rng = random.Random(seed)
+    started = time.monotonic()
+    while completed() == 0 or time.monotonic() - started < budget:
+        case_seed = rng.getrandbits(64)
+        yield case_seed, random.Random(case_seed)
+
+
 def run_cases(prefix, budget, seed, fuzz_one, finding_error, harness_error):
     """Run ``fuzz_one(case, rng)`` in fresh case directories until ``budget``.
 
@@ -215,26 +237,16 @@ def run_cases(prefix, budget, seed, fuzz_one, finding_error, harness_error):
     2 for a harness error, 1 for a finding, and 0 when every case passed.
     """
     run_case = make_case_runner(finding_error, harness_error)
-    rng = random.Random(seed)
-    work = Path(tempfile.mkdtemp(prefix=prefix))
-    failures = work / "failures"
-    failures.mkdir()
     cases = 0
-    started = time.monotonic()
-    try:
-        while cases == 0 or time.monotonic() - started < budget:
-            case_seed = rng.getrandbits(64)
+    with semantic_workspace(prefix) as (work, failures):
+        for case_seed, case_rng in semantic_seeds(budget, seed, lambda: cases):
             case = work / f"case-{cases:06d}"
             case.mkdir()
-            status = run_case(case, failures, case_seed, cases,
-                              lambda: fuzz_one(case, random.Random(case_seed)))
+            status = run_case(case, failures, case_seed, cases, lambda: fuzz_one(case, case_rng))
             if status:
                 return status, cases
             cases += 1
             shutil.rmtree(case)
-    finally:
-        if failures.exists() and not any(failures.iterdir()):
-            shutil.rmtree(work, ignore_errors=True)
     return 0, cases
 
 
@@ -331,17 +343,19 @@ def run_mutations(seeds, mutate, classify, modes, crash_dir, work, budget):
     return 1 if seen else 0
 
 
-def preserve_failure(case, failures, case_seed, cases, error, *, kind=None, harness=False):
+def preserve_failure(case, failures, case_seed, cases, error, *, kind=None, mode=None, harness=False):
     """Preserve a semantic case with its seed and original classification."""
+    seed_label = str(case_seed) if mode is None else f"{case_seed}-{mode}"
+    case_label = f"seed {case_seed}" if mode is None else f"seed {case_seed}, mode {mode}"
     if harness:
         tag = f"harness-{kind}" if kind else "harness"
-        target = failures / f"{tag}-{case_seed}"
-        message = f"harness error at case {cases}, seed {case_seed}: {error}"
+        target = failures / f"{tag}-{seed_label}"
+        message = f"harness error at case {cases}, {case_label}: {error}"
     else:
         digest = hashlib.sha1(str(error).encode()).hexdigest()[:12]
-        target = failures / f"{kind or 'finding'}-{case_seed}-{digest}"
+        target = failures / f"{kind or 'finding'}-{seed_label}-{digest}"
         label = f"{kind} finding" if kind else "finding"
-        message = f"[{cases}] {label}, seed {case_seed}: {error}"
+        message = f"[{cases}] {label}, {case_label}: {error}"
     os.replace(case, target)
     print(message, file=sys.stderr)
     print(f"preserved at {target}", file=sys.stderr)
@@ -350,13 +364,13 @@ def preserve_failure(case, failures, case_seed, cases, error, *, kind=None, harn
 
 def make_case_runner(finding_error, harness_error):
     """Bind semantic case preservation to a harness's exception types."""
-    def run_case(case, failures, seed, index, execute, *, kind=None):
+    def run_case(case, failures, seed, index, execute, *, kind=None, mode=None):
         try:
             execute()
         except harness_error as error:
-            return preserve_failure(case, failures, seed, index, error, kind=kind, harness=True)
+            return preserve_failure(case, failures, seed, index, error, kind=kind, mode=mode, harness=True)
         except finding_error as error:
-            return preserve_failure(case, failures, seed, index, error, kind=kind)
+            return preserve_failure(case, failures, seed, index, error, kind=kind, mode=mode)
         return 0
     return run_case
 

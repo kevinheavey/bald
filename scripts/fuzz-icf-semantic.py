@@ -12,27 +12,25 @@ or output-equivalence-based folding policies are not treated as identical.
 Usage: uv run --script scripts/fuzz-icf-semantic.py [seconds] [random-seed] [--bald PATH]
 """
 
-import hashlib
 import json
-import os
 from pathlib import Path
-import random
 import re
 import shutil
 import sys
-import tempfile
-import time
 
 from reference_lld import reference_lld
 
 from fuzz_support import (
     make_argument_parser,
+    make_case_runner,
     make_assembler,
     make_executor,
     make_runner,
     make_success_checker,
     semantic_tools_available,
     write_text as write,
+    semantic_seeds,
+    semantic_workspace,
 )
 
 
@@ -427,47 +425,21 @@ def main():
     if not semantic_tools_available("semantic ICF", bald, ("clang", "ld.gold", "readelf")):
         return 0
 
-    rng = random.Random(seed)
-    work = Path(tempfile.mkdtemp(prefix="bald-icf-semantic-"))
-    failures = work / "failures"
-    failures.mkdir()
     cases = 0
     modes = {"all": 0, "safe": 0}
-    started = time.monotonic()
-    try:
-        while cases == 0 or time.monotonic() - started < budget:
-            case_seed = rng.getrandbits(64)
+    run_case = make_case_runner(Finding, HarnessError)
+    with semantic_workspace("bald-icf-semantic-") as (work, failures):
+        for case_seed, case_rng in semantic_seeds(budget, seed, lambda: cases):
             mode = "all" if cases % 2 == 0 else "safe"
-            case_rng = random.Random(case_seed)
             case = work / f"case-{cases:06d}-{mode}"
             case.mkdir()
-            try:
-                fuzz_case(case, bald, case_rng, mode)
-            except HarnessError as exc:
-                target = failures / f"harness-{case_seed}-{mode}"
-                os.replace(case, target)
-                print(
-                    f"harness error at case {cases}, seed {case_seed}, mode {mode}: {exc}",
-                    file=sys.stderr,
-                )
-                print(f"preserved at {target}", file=sys.stderr)
-                return 2
-            except Finding as exc:
-                digest = hashlib.sha1(str(exc).encode()).hexdigest()[:12]
-                target = failures / f"finding-{case_seed}-{mode}-{digest}"
-                os.replace(case, target)
-                print(
-                    f"[{cases}] finding, seed {case_seed}, mode {mode}: {exc}",
-                    file=sys.stderr,
-                )
-                print(f"preserved at {target}", file=sys.stderr)
-                return 1
+            status = run_case(case, failures, case_seed, cases,
+                              lambda: fuzz_case(case, bald, case_rng, mode), mode=mode)
+            if status:
+                return status
             cases += 1
             modes[mode] += 1
             shutil.rmtree(case)
-    finally:
-        if failures.exists() and not any(failures.iterdir()):
-            shutil.rmtree(work, ignore_errors=True)
     print(
         f"{cases} semantic ICF graph cases "
         f"({modes['all']} all, {modes['safe']} safe) — clean"

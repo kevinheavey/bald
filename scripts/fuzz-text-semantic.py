@@ -14,13 +14,10 @@ Usage: uv run --script scripts/fuzz-text-semantic.py [seconds] [random-seed] [--
 
 
 import os
-import random
 import re
 import shutil
 import subprocess
 import sys
-import tempfile
-import time
 from pathlib import Path
 
 from script_support import load_script
@@ -29,6 +26,8 @@ from fuzz_support import (
     make_argument_parser,
     make_case_runner,
     make_success_checker,
+    semantic_seeds,
+    semantic_workspace,
 )
 from fuzz_support import (
     write_text as write,
@@ -545,18 +544,11 @@ def main():
     if not bald.exists():
         raise SystemExit(f"build the release binary first ({bald} missing)")
 
-    rng = random.Random(seed)
-    work = Path(tempfile.mkdtemp(prefix="bald-text-semantic-"))
-    failures = work / "failures"
-    failures.mkdir()
     counts = {"version": 0, "input": 0}
-    started = time.monotonic()
     cases = 0
     fixtures = {}
-    try:
-        while cases == 0 or time.monotonic() - started < budget:
-            case_seed = rng.getrandbits(64)
-            case_rng = random.Random(case_seed)
+    with semantic_workspace("bald-text-semantic-") as (work, failures):
+        for case_seed, case_rng in semantic_seeds(budget, seed, lambda: cases):
             TARGET, MODE = case_rng.choice(targets), case_rng.choice(modes)
             if TARGET.name not in fixtures:
                 fixtures[TARGET.name] = build_fixtures(work, TARGET)
@@ -573,9 +565,6 @@ def main():
             counts[kind] += 1
             cases += 1
             shutil.rmtree(case)
-    finally:
-        if failures.exists() and not any(failures.iterdir()):
-            shutil.rmtree(work, ignore_errors=True)
     print(
         f"{cases} semantic text cases "
         f"({counts['version']} version scripts, {counts['input']} input scripts) — clean"
