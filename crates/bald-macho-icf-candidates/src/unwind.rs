@@ -5,7 +5,7 @@
 use bald_binary_read::{read_u32_le, read_u64_le};
 use bald_macho_icf_types::RefinementTarget;
 use bald_macho_icf_types::metadata::{
-    ExceptionTable, MetadataRange, ObjectUnwind, PlainFrames, UnwindRecord, UnwindRecords,
+    ExceptionTable, MetadataRange, ObjectUnwind, PlainFrames, RelocationOrder, UnwindRecord, UnwindRecords,
 };
 use bald_macho_ids::{InputSectionId, ObjectId};
 use bald_macho_input::{MachoObject, MachoSection};
@@ -118,42 +118,29 @@ pub(crate) fn scan(
             if !selected(function) {
                 continue;
             }
-            let lsda = lsda.map(|(id, offset)| {
-                let section = &object.sections[id.index()];
-                // Unsupported ranges keep this function out of folding;
-                // they must not look like a frame without an LSDA.
-                let invalid = MetadataRange { section: id, start: 0, end: 0, reloc_from: 0, reloc_to: 0, order: 2 };
-                let Ok(start) = u32::try_from(offset) else {
-                    return invalid;
-                };
-                let Ok(end) = u32::try_from(section.size) else {
-                    return invalid;
-                };
-                if start >= end || end > i32::MAX as u32 || section.is_zerofill() {
-                    return invalid;
-                }
-                let order_of = || {
-                    if section.relocs.windows(2).all(|r| r[0].r_address <= r[1].r_address) {
-                        0
-                    } else if section.relocs.windows(2).all(|r| r[0].r_address >= r[1].r_address) {
-                        1
-                    } else {
-                        2
-                    }
-                };
-                let order = if section.relocs.len() < 2 {
-                    0
-                } else if bytes.len() == 32 {
-                    order_of()
-                } else {
-                    if orders.is_empty() {
-                        orders.resize(object.sections.len(), None);
-                    }
-                    *orders[id.index()].get_or_insert_with(order_of)
-                };
-                MetadataRange { section: id, start, end, reloc_from: 0, reloc_to: 0, order }
-            });
             let personality = personality.and_then(|r| object.pointer_symbol(bytes, &r));
+            let lsda = match lsda {
+                None => ExceptionTable::Absent(personality),
+                Some((id, offset)) => {
+                    let section = &object.sections[id.index()];
+                    let range = MetadataRange::new(id, section, offset, || {
+                        if section.relocs.len() < 2 {
+                            RelocationOrder::Ascending
+                        } else if bytes.len() == 32 {
+                            RelocationOrder::of(&section.relocs)
+                        } else {
+                            if orders.is_empty() {
+                                orders.resize(object.sections.len(), None);
+                            }
+                            *orders[id.index()].get_or_insert_with(|| RelocationOrder::of(&section.relocs))
+                        }
+                    });
+                    match range {
+                        Some(range) => ExceptionTable::Borrowed { range, personality },
+                        None => ExceptionTable::Unsupported(personality),
+                    }
+                }
+            };
             let [offset, encoding_length] = frame_identity(
                 (object, oi),
                 function,
@@ -161,25 +148,38 @@ pub(crate) fn scan(
                 u64::from(read_u32_le(bytes, index * 32 + 8).unwrap())
                     | (u64::from(read_u32_le(bytes, index * 32 + 12).unwrap()) << 32),
             );
-            records.push(UnwindRecord {
-                function: function.index(),
-                offset,
-                encoding_length,
-                lsda: match lsda {
-                    Some(range) => ExceptionTable::Borrowed { range, personality },
-                    None => ExceptionTable::Absent(personality),
-                },
-            });
+            records.push(UnwindRecord { function: function.index(), offset, encoding_length, lsda });
         }
     }
+    let records = records.as_mut_slice();
+    if records.is_empty() {
+        return unwind;
+    }
+    if first_boundary.is_some() || !boundaries.is_empty() {
+        finish_tables(object, oi, names, ids, records, boundaries);
+    }
+    records.sort_by_key(|record| record.function);
+    unwind
+}
+
+fn finish_tables(
+    object: &MachoObject,
+    oi: ObjectId,
+    names: super::Bindings<'_>,
+    ids: &[u32],
+    records: &mut [UnwindRecord],
+    mut boundaries: Vec<(usize, u64)>,
+) {
     boundaries.sort_unstable();
     boundaries.dedup();
     let mut next_boundary = 0;
     let mut previous: Option<MetadataRange> = None;
-    for record in records.as_mut_slice() {
+    for record in records {
         if let ExceptionTable::Borrowed { range, personality } = &mut record.lsda {
-            let key = (range.section.index(), u64::from(range.start));
-            if previous.is_some_and(|prev| (prev.section.index(), prev.start) > (range.section.index(), range.start)) {
+            let key = (range.section().index(), u64::from(range.start()));
+            if previous
+                .is_some_and(|prev| (prev.section().index(), prev.start()) > (range.section().index(), range.start()))
+            {
                 next_boundary = boundaries.partition_point(|&boundary| boundary <= key);
             } else {
                 while boundaries.get(next_boundary).is_some_and(|&boundary| boundary <= key) {
@@ -187,9 +187,9 @@ pub(crate) fn scan(
                 }
             }
             if let Some(&(section, offset)) = boundaries.get(next_boundary)
-                && section == range.section.index()
+                && section == range.section().index()
             {
-                range.end = range.end.min(u32::try_from(offset).unwrap_or(range.end));
+                range.limit_end(offset);
             }
             range.set_bounds(object, previous);
             previous = Some(*range);
@@ -204,14 +204,12 @@ pub(crate) fn scan(
                 )
                 && let Some(r) = range.relocations(object).next()
                 && let Some(RefinementTarget::Name(exception)) =
-                    super::target_of(object, oi, names, ids, r, Some(&object.sections[range.section.index()]))
+                    super::target_of(object, oi, names, ids, r, Some(&object.sections[range.section().index()]))
             {
                 record.lsda = ExceptionTable::Inline { words, names: [personality, exception] };
             }
         }
     }
-    records.as_mut_slice().sort_by_key(|record| record.function);
-    unwind
 }
 
 /// A frame in the DWARF mode keeps its CFI and LSDA in `__eh_frame`, which
@@ -248,12 +246,13 @@ fn plain_frame(
     frames[function.index()].push(frame_identity((object, oi), function, offset, encoding_length));
 }
 
+#[inline]
 pub(crate) fn target_count(object: &MachoObject, record: &UnwindRecord) -> usize {
     match &record.lsda {
         ExceptionTable::Inline { .. } => 1,
         ExceptionTable::Borrowed { range, .. } => 2 + range.relocations(object).count(),
         ExceptionTable::Absent(None) => 1,
-        ExceptionTable::Absent(Some(_)) => 2,
+        ExceptionTable::Absent(Some(_)) | ExceptionTable::Unsupported(_) => 2,
     }
 }
 
@@ -280,7 +279,7 @@ pub(crate) fn append(
     );
     if let ExceptionTable::Borrowed { range, .. } = &record.lsda {
         targets.extend(range.relocations(object).map(|r| {
-            super::target_of(object, oi, names, ids, r, Some(&object.sections[range.section.index()]))
+            super::target_of(object, oi, names, ids, r, Some(&object.sections[range.section().index()]))
                 .unwrap_or(RefinementTarget::Missing)
         }));
     }

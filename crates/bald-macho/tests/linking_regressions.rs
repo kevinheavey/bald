@@ -438,3 +438,34 @@ fn default_string_folding_preserves_the_strongest_alignment() {
         assert_eq!(read_at_vmaddr(&std::fs::read(&image).unwrap(), address, 5).unwrap(), b"same\0");
     }
 }
+
+#[test]
+fn icf_keeps_functions_with_unsupported_exception_tables_distinct() {
+    if !have_tools() {
+        return;
+    }
+    let t = Md::new();
+    let tables = [("table", "Llsda"), ("tail", "Ltail"), ("outside", "Llsda+64"), ("zero", "_bss"), ("absent", "0")];
+    for (arch, length) in [("arm64", 8), ("x86_64", 2)] {
+        let mut code = String::from(".subsections_via_symbols\n.text\n");
+        let mut unwind = String::from(".section __LD,__compact_unwind,regular,debug\n.p2align 3\n");
+        for (group, target) in tables {
+            for i in 0..2 {
+                let name = format!("_{group}{i}");
+                code += &format!(".globl {name}\n.private_extern {name}\n{name}: nop\nret\n");
+                unwind += &format!(".quad {name}\n.long {length}, 0x02000000\n.quad _personality, {target}\n");
+            }
+        }
+        code += ".data\n_personality: .long 1\n.section __DATA,__gcc_except_tab,regular\n\
+                 Llsda: .quad _personality, _personality\nLtail: .quad 1\n.zerofill __DATA,__bss,_bss,24,3\n";
+        code += &unwind;
+        let obj = t.cc_for(&format!("{arch}-apple-macos11"), "frames.s", &code);
+        let image = linked(&t, "frames.dylib", arch, &[&obj], &["-dylib", "--icf=all", "--no-incremental"]);
+        for (group, folded) in [("table", true), ("tail", true), ("outside", false), ("zero", false), ("absent", true)]
+        {
+            let addr = |i| sym_addr(&image, &format!("_{group}{i}"));
+            assert_eq!(addr(0) == addr(1), folded, "{arch}/{group}");
+        }
+        assert_ne!(sym_addr(&image, "_table0"), sym_addr(&image, "_tail0"));
+    }
+}

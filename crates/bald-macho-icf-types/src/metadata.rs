@@ -1,22 +1,75 @@
 use crate::{hash, hash_bytes};
 use bald_binary_read::{read_u32_le, read_u64_le};
 use bald_macho_ids::{InputSectionId, SymbolId};
-use bald_macho_input::MachoObject;
+use bald_macho_input::{MachoObject, MachoSection};
 use bald_macho_names::NameId;
 use bald_macho_types::{ARM64_RELOC_POINTER_TO_GOT, CPU_TYPE_ARM64, CPU_TYPE_X86_64, RelocationInfo, X86_64_RELOC_GOT};
 
+const LSDA_SEED: u64 = 0x7d37_c013;
+
+/// Order of relocation addresses as stored in the input section.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RelocationOrder {
+    Ascending,
+    Descending,
+    Unordered,
+}
+
+impl RelocationOrder {
+    #[inline]
+    pub fn of(relocs: &[RelocationInfo]) -> Self {
+        if relocs.windows(2).all(|r| r[0].r_address <= r[1].r_address) {
+            Self::Ascending
+        } else if relocs.windows(2).all(|r| r[0].r_address >= r[1].r_address) {
+            Self::Descending
+        } else {
+            Self::Unordered
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct MetadataRange {
-    pub section: InputSectionId,
-    pub start: u32,
-    pub end: u32,
-    pub reloc_from: u32,
-    pub reloc_to: u32,
-    /// 0: ascending, 1: descending, 2: unordered relocation addresses.
-    pub order: u8,
+    section: InputSectionId,
+    start: u32,
+    end: u32,
+    reloc_from: u32,
+    reloc_to: u32,
+    order: RelocationOrder,
 }
 
 impl MetadataRange {
+    /// A file-backed LSDA with nonempty bounds representable by Mach-O relocation addresses.
+    #[inline]
+    pub fn new(
+        section: InputSectionId,
+        input: &MachoSection,
+        offset: u64,
+        order: impl FnOnce() -> RelocationOrder,
+    ) -> Option<Self> {
+        if offset >= input.size || input.size > i32::MAX as u64 || input.is_zerofill() {
+            return None;
+        }
+        Some(Self { section, start: offset as u32, end: input.size as u32, reloc_from: 0, reloc_to: 0, order: order() })
+    }
+
+    #[inline]
+    pub fn section(&self) -> InputSectionId {
+        self.section
+    }
+
+    #[inline]
+    pub fn start(&self) -> u32 {
+        self.start
+    }
+
+    #[inline]
+    pub fn limit_end(&mut self, boundary: u64) {
+        if boundary > u64::from(self.start) && boundary < u64::from(self.end) {
+            self.end = boundary as u32;
+        }
+    }
+
     #[inline]
     fn bytes<'a>(&self, object: &'a MachoObject) -> &'a [u8] {
         &object.section_bytes(&object.sections[self.section.index()])[self.start as usize..self.end as usize]
@@ -28,7 +81,7 @@ impl MetadataRange {
         let (start, end, order) = (self.start as i32, self.end as i32, self.order);
         all[self.reloc_from as usize..self.reloc_to as usize]
             .iter()
-            .filter(move |r| order != 2 || (r.r_address >= start && r.r_address < end))
+            .filter(move |r| order != RelocationOrder::Unordered || (r.r_address >= start && r.r_address < end))
     }
 
     /// Cache relocation bounds once, instead of searching the entire LSDA
@@ -41,7 +94,7 @@ impl MetadataRange {
             && prev.order == self.order
             && prev.end == self.start
         {
-            if self.order == 0 {
+            if self.order == RelocationOrder::Ascending {
                 self.reloc_from = prev.reloc_to;
                 let mut to = self.reloc_from as usize;
                 while to < all.len() && all[to].r_address < end {
@@ -50,7 +103,7 @@ impl MetadataRange {
                 self.reloc_to = to as u32;
                 return;
             }
-            if self.order == 1 {
+            if self.order == RelocationOrder::Descending {
                 self.reloc_to = prev.reloc_from;
                 let mut from = self.reloc_to as usize;
                 while from > 0 && all[from - 1].r_address < end {
@@ -61,9 +114,13 @@ impl MetadataRange {
             }
         }
         let (from, to) = match self.order {
-            0 => (all.partition_point(|r| r.r_address < start), all.partition_point(|r| r.r_address < end)),
-            1 => (all.partition_point(|r| r.r_address >= end), all.partition_point(|r| r.r_address >= start)),
-            _ => (0, all.len()),
+            RelocationOrder::Ascending => {
+                (all.partition_point(|r| r.r_address < start), all.partition_point(|r| r.r_address < end))
+            }
+            RelocationOrder::Descending => {
+                (all.partition_point(|r| r.r_address >= end), all.partition_point(|r| r.r_address >= start))
+            }
+            RelocationOrder::Unordered => (0, all.len()),
         };
         self.reloc_from = from as u32;
         self.reloc_to = to as u32;
@@ -77,9 +134,9 @@ impl MetadataRange {
     fn chunks<'a>(&self, object: &'a MachoObject) -> impl Iterator<Item = &'a [u8]> + 'a {
         let bytes = self.bytes(object);
         let start = self.start as usize;
-        let mask = object.cputype == CPU_TYPE_ARM64 && self.order != 2;
+        let mask = object.cputype == CPU_TYPE_ARM64 && self.order != RelocationOrder::Unordered;
         let mut relocs = self.relocations(object);
-        let reverse = self.order == 1;
+        let reverse = self.order == RelocationOrder::Descending;
         let mut offset = 0;
         let mut done = false;
         std::iter::from_fn(move || {
@@ -107,7 +164,7 @@ impl MetadataRange {
     pub fn inline_signature(&self, object: &MachoObject) -> Option<[u64; 3]> {
         let section = &object.sections[self.section.index()];
         if self.end - self.start != 20
-            || self.order == 2
+            || self.order == RelocationOrder::Unordered
             || section.flags != 0
             || !section.in_segment(bald_macho_types::Segment::Text)
             || section.sectname != "__gcc_except_tab"
@@ -134,7 +191,7 @@ impl MetadataRange {
     }
 
     fn shape(&self, object: &MachoObject) -> u64 {
-        let mut seed = hash(0x7d37_c013, u64::from(self.end - self.start));
+        let mut seed = hash(LSDA_SEED, u64::from(self.end - self.start));
         for chunk in self.chunks(object) {
             seed = hash_bytes(seed, chunk);
         }
@@ -146,9 +203,7 @@ impl MetadataRange {
 
     fn equivalent(&self, other: &Self, a: &MachoObject, b: &MachoObject) -> bool {
         let (asec, bsec) = (&a.sections[self.section.index()], &b.sections[other.section.index()]);
-        self.end != 0
-            && other.end != 0
-            && (self.order == 2) == (other.order == 2)
+        (self.order == RelocationOrder::Unordered) == (other.order == RelocationOrder::Unordered)
             && self.end - self.start == other.end - other.start
             && asec.flags == bsec.flags
             && asec.sectname == bsec.sectname
@@ -165,8 +220,16 @@ impl MetadataRange {
 /// in each frame wasted cache space on objects with hundreds of handlers.
 pub enum ExceptionTable {
     Absent(Option<SymbolId>),
-    Borrowed { range: MetadataRange, personality: Option<SymbolId> },
-    Inline { words: [u64; 3], names: [NameId; 2] },
+    Borrowed {
+        range: MetadataRange,
+        personality: Option<SymbolId>,
+    },
+    Inline {
+        words: [u64; 3],
+        names: [NameId; 2],
+    },
+    /// A present LSDA with unusable bounds prevents folding, even with another unsupported table.
+    Unsupported(Option<SymbolId>),
 }
 
 pub struct UnwindRecord {
@@ -195,18 +258,24 @@ impl ObjectUnwind {
 }
 
 impl UnwindRecord {
+    #[inline]
     pub fn personality(&self) -> Option<SymbolId> {
         match &self.lsda {
-            ExceptionTable::Absent(personality) | ExceptionTable::Borrowed { personality, .. } => *personality,
+            ExceptionTable::Absent(personality)
+            | ExceptionTable::Unsupported(personality)
+            | ExceptionTable::Borrowed { personality, .. } => *personality,
             ExceptionTable::Inline { .. } => None,
         }
     }
+    #[inline]
     pub fn shape(&self, object: &MachoObject) -> u64 {
         let table = match &self.lsda {
             ExceptionTable::Absent(_) => 0,
+            // Preserve the refinement seed of the former empty-range representation.
+            ExceptionTable::Unsupported(_) => hash_bytes(hash(LSDA_SEED, 0), &[]),
             ExceptionTable::Borrowed { range, .. } => range.shape(object),
             ExceptionTable::Inline { words, names } => {
-                names.iter().fold(words.iter().copied().fold(0x7d37_c013, hash), |h, name| hash(h, name.index() as u64))
+                names.iter().fold(words.iter().copied().fold(LSDA_SEED, hash), |h, name| hash(h, name.index() as u64))
             }
         };
         hash(hash(self.offset, self.encoding_length), table)
@@ -265,5 +334,42 @@ impl<T> InlineRecords<T> {
                 *self = Self::Many(vec![first, record]);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ExceptionTable, RelocationOrder, UnwindRecord};
+    use bald_macho_ids::SymbolId;
+    use bald_macho_input::MachoObject;
+    use bald_macho_types::{CPU_TYPE_ARM64, RelocationInfo};
+
+    #[test]
+    fn relocation_order_handles_ties_and_direction_changes() {
+        use RelocationOrder::{Ascending, Descending, Unordered};
+        for (addresses, expected) in [
+            (&[][..], Ascending),
+            (&[5][..], Ascending),
+            (&[5, 5][..], Ascending),
+            (&[1, 1, 4][..], Ascending),
+            (&[4, 4, 1][..], Descending),
+            (&[4, 1, 5][..], Unordered),
+        ] {
+            let relocs: Vec<_> = addresses.iter().map(|&r_address| RelocationInfo { r_address, r_info: 0 }).collect();
+            assert_eq!(RelocationOrder::of(&relocs), expected, "{addresses:?}");
+        }
+    }
+
+    #[test]
+    fn unsupported_exception_tables_never_fold() {
+        let object = MachoObject::empty(CPU_TYPE_ARM64);
+        let personality = Some(SymbolId::from_u32(2));
+        let record = |lsda| UnwindRecord { function: 0, offset: 0, encoding_length: 1, lsda };
+        let unsupported = record(ExceptionTable::Unsupported(personality));
+        let absent = record(ExceptionTable::Absent(personality));
+        assert_eq!(unsupported.personality(), personality);
+        assert!(!unsupported.equivalent(&unsupported, &object, &object));
+        assert!(!unsupported.equivalent(&absent, &object, &object));
+        assert!(absent.equivalent(&absent, &object, &object));
     }
 }
