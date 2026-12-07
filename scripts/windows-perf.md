@@ -210,8 +210,14 @@ for these activation contexts.
 blocks of eight rounds in which every linker takes each position and follows
 each linker equally often (`--rounds` must be a multiple of eight; simple
 rotation does not balance predecessor effects). Link wall time includes
-linker subprocesses such as resource conversion. Every sample must pass
-execution plus a live LLDB breakpoint, typed-value and stack check:
+linker subprocesses such as resource conversion. Every sample's output must
+pass execution plus a live LLDB breakpoint, typed-value and stack check. Each
+round of a linker links to the same path (`<app>/link-<arm>/`), so a
+deterministic linker writes identical bytes each round: bytes already
+validated in the workload reuse that validation and are not kept again; new
+bytes are validated, then kept with their sample. LLD stamps each link with
+the time and a new PDB identity, so its outputs are validated and kept every
+round:
 
 | Program | Functional check |
 | --- | --- |
