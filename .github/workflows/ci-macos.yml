@@ -21,11 +21,21 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+      - name: Install uv
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          resolution-strategy: lowest
+          enable-cache: false
+      - name: Install uv-managed Python
+        run: uv python install
       - name: LLVM tools
         # llvm@18 is in the hosted image but keg-only.
         run: echo "$(brew --prefix llvm@18)/bin" >> "$GITHUB_PATH"
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Source guards and release harness tests
+        if: ${{ !cancelled() }}
+        run: scripts/test-all.sh --release-checks harnesses
 
   macos:
     # Apple silicon: arm64 output runs natively, x86-64 through Rosetta.
@@ -49,8 +59,10 @@ jobs:
           rustup show active-toolchain
           "$(uv run --managed-python --script scripts/reference_lld.py ld64.lld)" --version
           llvm-config --version
-      - name: Release builds and validation harnesses
+      - name: Build and validate the release binaries
         uses: ./.github/actions/release-validation
+        with:
+          suite: binaries
       - name: Real Mach-O applications
         run: |
           uv run --script scripts/real-macho.py \
