@@ -46,6 +46,8 @@ struct Entry {
     /// Index of its definers in the bucket's list when several members
     /// define it, else `NONE`.
     definers: u32,
+    /// Its bucket, to find those definers from the entry alone.
+    bucket: u8,
 }
 
 struct Bucket {
@@ -69,8 +71,34 @@ impl Map {
     fn find(&self, hash: u64, confirm: u64, len: usize) -> Option<Name<'_>> {
         let bucket = &self.buckets[hash as usize & (self.buckets.len() - 1)];
         let entry = bucket.table.find(confirm, |e| e.confirm == confirm && e.len as usize == len)?;
+        Some(self.name(entry))
+    }
+
+    #[inline]
+    fn name<'m>(&'m self, entry: &'m Entry) -> Name<'m> {
+        let bucket = &self.buckets[entry.bucket as usize];
         let definers = if entry.definers == NONE { &[][..] } else { &bucket.definers[entry.definers as usize] };
-        Some(Name { entry, definers })
+        Name { entry, definers }
+    }
+}
+
+/// A member's strong reference, resolved once: its entry's address with
+/// the reference's locality in the low bit (entries are 8-byte aligned).
+#[derive(Clone, Copy)]
+struct Ref(usize);
+
+impl Ref {
+    fn new(entry: &Entry, local: bool) -> Self {
+        Self(std::ptr::from_ref(entry) as usize | usize::from(local))
+    }
+
+    /// The name and locality, from `map`, which holds the entry.
+    #[inline]
+    fn get(self, map: &Map) -> (Name<'_>, bool) {
+        // SAFETY: built by `new` from an entry `map` holds, which lives as
+        // long as `map`; the low bit is the flag, not part of the address.
+        let entry = unsafe { &*((self.0 & !1) as *const Entry) };
+        (map.name(entry), self.0 & 1 != 0)
     }
 }
 
@@ -173,7 +201,7 @@ pub fn check_plan(live: &[bool]) {
 type Parse<'p, 'link> = (Option<&'p PreParsed<'link>>, Option<&'p (dyn Fn(usize, &'link ObjectFile<'link>) + Sync)>);
 
 /// A member's strong references, resolved to names once.
-type MemberRefs<'m> = OnceLock<Box<[(Name<'m>, bool)]>>;
+type MemberRefs = OnceLock<Box<[Ref]>>;
 
 /// The members lld loads, or None where the engine must decide (`simple`:
 /// the caller asks for nothing the engine alone records).
@@ -283,6 +311,7 @@ fn decide<'link, T: ExtractionInput<'link>>(
                                 shared: AtomicU32::new(NONE),
                                 local_ref: AtomicBool::new(false),
                                 definers: NONE,
+                                bucket: bucket as u8,
                             })
                             .into_mut();
                         if entry.first != file {
@@ -373,8 +402,8 @@ fn decide<'link, T: ExtractionInput<'link>>(
     }
 
     // Each member's strong references, resolved once.
-    let member_refs: Vec<MemberRefs<'_>> = (0..end).map(|_| OnceLock::new()).collect();
-    let refs_of = |index: usize| -> &[(Name<'_>, bool)] {
+    let member_refs: Vec<MemberRefs> = (0..end).map(|_| OnceLock::new()).collect();
+    let refs_of = |index: usize| -> &[Ref] {
         member_refs[index].get_or_init(|| {
             let Some((syms, meta)) = member(index) else { return Box::default() };
             (0..syms.len())
@@ -387,7 +416,7 @@ fn decide<'link, T: ExtractionInput<'link>>(
                         return None;
                     }
                     let name = map.find(m.h, m.c, m.len as usize)?;
-                    Some((name, m.flags & GsymMeta::LOCAL_REFERENCE != 0))
+                    Some(Ref::new(name.entry, m.flags & GsymMeta::LOCAL_REFERENCE != 0))
                 })
                 .collect()
         })
@@ -445,7 +474,7 @@ fn decide<'link, T: ExtractionInput<'link>>(
                 .flat_map_iter(|&index| {
                     let at = time[index].load(Relaxed);
                     let mut next = Vec::new();
-                    for &(name, local) in refs_of(index) {
+                    for (name, local) in refs_of(index).iter().map(|r| r.get(&map)) {
                         next.extend(propose(Reference { name, at: name.entry.first.max(at), local }));
                     }
                     next
@@ -478,7 +507,7 @@ fn decide<'link, T: ExtractionInput<'link>>(
         let loaded: Vec<usize> = (0..end).into_par_iter().filter(|&index| time[index].load(Relaxed) != NONE).collect();
         loaded.par_iter().for_each(|&index| {
             let at = time[index].load(Relaxed);
-            for &(name, local) in refs_of(index) {
+            for (name, local) in refs_of(index).iter().map(|r| r.get(&map)) {
                 check(Reference { name, at: name.entry.first.max(at), local });
             }
         });
