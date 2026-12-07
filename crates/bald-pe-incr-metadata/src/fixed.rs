@@ -14,11 +14,11 @@ pub fn repair(
     let tls = super::definition(state, &[if pe32 { b"__tls_used" } else { b"_tls_used" }]);
     if let Some(rva) = tls {
         let len = if pe32 { 24 } else { 40 };
-        let at = super::location(state, rva, len).ok_or("TLS directory exceeds the image")?;
+        let at = state.file_offset(rva, len).ok_or("TLS directory exceeds the image")?;
         ranges.push((at + len as usize - 4, 4));
     }
     if let Some(rva) = state.load_config() {
-        let at = super::location(state, rva, 4).ok_or("load configuration exceeds the image")?;
+        let at = state.file_offset(rva, 4).ok_or("load configuration exceeds the image")?;
         let size = u64::from(super::read32(image, at)?);
         // Fixed placement does not permit Size to read through the next input.
         let fits = state.objects.iter().filter_map(|o| o.detail.as_ref()).any(|d| {

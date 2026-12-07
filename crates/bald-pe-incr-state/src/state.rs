@@ -157,6 +157,18 @@ pub struct State<'a> {
 }
 
 impl<'proof> State<'proof> {
+    /// File offset of a range wholly contained in one output.
+    #[inline]
+    pub fn file_offset(&self, rva: u64, len: u64) -> Option<usize> {
+        self.outputs.iter().find_map(|out| {
+            let offset = rva.checked_sub(out.rva)?;
+            if offset.checked_add(len)? > out.size {
+                return None;
+            }
+            usize::try_from(out.file_off.checked_add(offset)?).ok()
+        })
+    }
+
     /// The immutable full-record generation, including bundled states.
     pub fn recorded_generation(bytes: &[u8]) -> Option<[u8; 16]> {
         let (bytes, _) = bald_pe_incr_container::payload(bytes)?;

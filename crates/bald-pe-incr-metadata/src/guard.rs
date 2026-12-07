@@ -17,7 +17,7 @@ pub fn rewrite(state: &State, headers: &Headers, image: &mut Image<'_>) -> Resul
         return Ok(());
     }
     let len = u64::from(size.min(0x118));
-    let at = super::location(state, u64::from(rva), len).ok_or("the load configuration is outside its output")?;
+    let at = state.file_offset(u64::from(rva), len).ok_or("the load configuration is outside its output")?;
     let config = image.read(at, len as usize).ok_or("the load configuration is outside the image")?;
     let (width, flags_at, fields) =
         if headers.pe32 { (4, 0x58, [0x50, 0x68, 0x70, 0xa4, 0x40]) } else { (8, 0x90, [0x80, 0xa0, 0xb0, 0x108, 0]) };
@@ -48,7 +48,7 @@ pub fn rewrite(state: &State, headers: &Headers, image: &mut Image<'_>) -> Resul
         }
         let stride = if kind == 4 { 4 } else { 4 + extra as usize };
         let len = count.checked_mul(stride as u64).ok_or("a custom guard table size overflows")?;
-        let at = super::location(state, rva, len).ok_or("a custom guard table is outside its output")?;
+        let at = state.file_offset(rva, len).ok_or("a custom guard table is outside its output")?;
         tables.push((at, usize::try_from(len).map_err(|_| "guard size exceeds usize")?, stride));
     }
     drop(config);
