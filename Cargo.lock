@@ -8219,7 +8219,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-link-isolate"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bald-env",
  "bald-error",
@@ -13015,7 +13015,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-model"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",

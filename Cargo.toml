@@ -546,7 +546,7 @@ bald-layout-veneer-view = { path = "crates/bald-layout-veneer-view", version = "
 bald-layout-version-checks = { path = "crates/bald-layout-version-checks", version = "1.0.0" }
 bald-layout-zero-to-bss = { path = "crates/bald-layout-zero-to-bss", version = "1.0.0" }
 bald-link-api = { path = "crates/bald-link-api", version = "1.0.0" }
-bald-link-isolate = { path = "crates/bald-link-isolate", version = "1.0.0" }
+bald-link-isolate = { path = "crates/bald-link-isolate", version = "1.1.0" }
 bald-link-lto = { path = "crates/bald-link-lto", version = "1.0.0" }
 bald-link-lto-generated = { path = "crates/bald-link-lto-generated", version = "1.0.0" }
 bald-link-lto-plugin = { path = "crates/bald-link-lto-plugin", version = "1.0.0" }
@@ -832,7 +832,7 @@ bald-pdb-incremental-linker = { path = "crates/bald-pdb-incremental-linker", ver
 bald-pdb-incremental-state = { path = "crates/bald-pdb-incremental-state", version = "1.0.0" }
 bald-pdb-index = { path = "crates/bald-pdb-index", version = "1.0.0" }
 bald-pdb-linker = { path = "crates/bald-pdb-linker", version = "1.0.0" }
-bald-pdb-model = { path = "crates/bald-pdb-model", version = "1.1.0" }
+bald-pdb-model = { path = "crates/bald-pdb-model", version = "1.2.0" }
 bald-pdb-msf = { path = "crates/bald-pdb-msf", version = "1.0.0" }
 bald-pdb-msf-write = { path = "crates/bald-pdb-msf-write", version = "1.0.0" }
 bald-pdb-sections = { path = "crates/bald-pdb-sections", version = "1.0.0" }
