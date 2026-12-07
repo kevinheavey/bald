@@ -15,5 +15,8 @@ bald-args-common.workspace = true
 bald-pool-policy.workspace = true
 bald-performance-policy.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+bald-input-name.workspace = true
+
 [lints]
 workspace = true

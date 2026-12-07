@@ -111,17 +111,25 @@ pub fn input_size_estimate(primed: Option<&PrimedSizes>, input: &Input) -> u64 {
     price(input)
 }
 
+/// A file's length, following links. On Windows from its directory entry,
+/// without opening it: opening each of CPython's 255 inputs to price them
+/// took 4 ms of a 90 ms link.
+fn file_len(path: &std::path::Path) -> std::io::Result<u64> {
+    #[cfg(windows)]
+    match bald_input_name::windows_entry(path) {
+        Ok(entry) if entry.is_plain_file() => return Ok(entry.len),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Err(error),
+        _ => {}
+    }
+    std::fs::metadata(path).map(|metadata| metadata.len())
+}
+
 fn price(input: &Input) -> u64 {
     match &input.kind {
-        InputKind::File(path) => std::fs::metadata(path.as_ref())
-            .map(|metadata| metadata.len())
+        InputKind::File(path) => file_len(std::path::Path::new(path.as_ref()))
             .unwrap_or_else(|_| ESTIMATE_POLICY.nominal_library_bytes()),
-        InputKind::NativeFile(path) => std::fs::metadata(path)
-            .map(|metadata| metadata.len())
-            .unwrap_or_else(|_| ESTIMATE_POLICY.nominal_library_bytes()),
-        InputKind::ScriptFile(file) => std::fs::metadata(&file.path)
-            .map(|metadata| metadata.len())
-            .unwrap_or_else(|_| ESTIMATE_POLICY.nominal_library_bytes()),
+        InputKind::NativeFile(path) => file_len(path).unwrap_or_else(|_| ESTIMATE_POLICY.nominal_library_bytes()),
+        InputKind::ScriptFile(file) => file_len(&file.path).unwrap_or_else(|_| ESTIMATE_POLICY.nominal_library_bytes()),
         InputKind::Lib(_) | InputKind::Framework(_) => ESTIMATE_POLICY.nominal_library_bytes(),
     }
 }

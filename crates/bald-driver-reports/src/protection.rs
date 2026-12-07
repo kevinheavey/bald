@@ -140,6 +140,32 @@ fn single_link_name(_: &Path) -> Option<std::ffi::OsString> {
     None
 }
 
+/// Whether `input` may be another spelling of a singly linked destination
+/// named `target_name`: only its file identity can tell unless its name is
+/// plainly another (ASCII, no 8.3 `~` or stream `:`, still different once
+/// Windows drops trailing dots and spaces) and it is no link. Without this,
+/// inputs one to a directory (a captured CPython link's 255) were each
+/// opened again for every output.
+#[cfg(windows)]
+fn may_alias(input: &Path, target_name: &[u8]) -> bool {
+    let Some(name) = input.file_name().map(std::ffi::OsStr::as_encoded_bytes) else {
+        return true;
+    };
+    let end = name.iter().rposition(|&byte| byte != b'.' && byte != b' ').map_or(0, |at| at + 1);
+    if !name.is_ascii() || name[..end].eq_ignore_ascii_case(target_name) || name.contains(&b'~') || name.contains(&b':') {
+        return true;
+    }
+    match bald_input_name::windows_entry(input) {
+        Ok(entry) => !entry.is_plain_file(),
+        Err(error) => error.kind() != std::io::ErrorKind::NotFound,
+    }
+}
+
+#[cfg(not(windows))]
+fn may_alias(_: &Path, _: &[u8]) -> bool {
+    true
+}
+
 fn ascii_name(path: &Path) -> Option<std::ffi::OsString> {
     path.file_name().filter(|name| name.as_encoded_bytes().is_ascii()).map(ToOwned::to_owned)
 }
@@ -156,7 +182,7 @@ fn find_in_directories<'a>(
     }
     for (parent, inputs) in directories {
         if inputs.len() < 16 {
-            if let Some(input) = inputs.into_iter().find(&aliases) {
+            if let Some(input) = inputs.into_iter().filter(|input| may_alias(input, target_name)).find(&aliases) {
                 return Some(input);
             }
             continue;
@@ -183,4 +209,24 @@ fn find_in_directories<'a>(
         }
     }
     None
+}
+
+#[cfg(all(test, windows))]
+mod alias_tests {
+    use super::may_alias;
+
+    #[test]
+    fn only_other_spellings_or_links_may_alias_a_singly_linked_output() {
+        let dir = tempfile::tempdir().unwrap();
+        let plain = dir.path().join("plain.obj");
+        std::fs::write(&plain, b"object").unwrap();
+        let target = b"out.dll";
+        assert!(!may_alias(&plain, target));
+        assert!(!may_alias(&dir.path().join("missing.obj"), target));
+        for spelling in ["OUT.DLL", "out.dll.", "out.dll .", "OUT~1.DLL", "plain.obj:stream", "\u{e9}.obj"] {
+            assert!(may_alias(&dir.path().join(spelling), target), "{spelling}");
+        }
+        // A directory, like a link, is no ordinary file of another name.
+        assert!(may_alias(dir.path(), target));
+    }
 }
