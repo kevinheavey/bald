@@ -6,9 +6,6 @@
 #else
 #define BALD_EXPORT extern "C" __attribute__((visibility("default")))
 #endif
-// Bumped when a request's meaning changes, so Rust refuses an older helper
-// that would ignore what it asks (version 7: backend-default thread strategy).
-#define BALD_LTO_ABI_VERSION 7
 struct RunInputBytes { const char *data; size_t size; };
 template <typename T> struct Array { const T *data; size_t size; };
 struct ModuleInput { RunInputBytes identifier, bytes; };

@@ -201,8 +201,8 @@ clang --target=wasm32 -nostdlib -flto=thin \
 ```
 
 The package pins its LLVM components; compiler bitcode must still be
-compatible with that LLVM version. Rebuild packages with the linker, since the
-manifest's `library`/`helper` pair and the helper ABI change together.
+compatible with that LLVM version. Build the linker and its helper from the
+same Bald revision when packaging or installing a separate helper.
 Validated hosts are Linux x86_64 (including an Ubuntu 22.04/glibc 2.35
 userspace) and MinGW Windows binaries under Wine; native macOS and
 Windows/MSVC acceptance is pending.

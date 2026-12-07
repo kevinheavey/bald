@@ -325,7 +325,6 @@ static Error run(const wire::Request &request, Inputs &inputs, void *context, Em
   return Error::success();
 }
 BALD_EXPORT const char *bald_lto_version() { return LLVM_VERSION_STRING; }
-BALD_EXPORT uint32_t bald_lto_abi_version() { return BALD_LTO_ABI_VERSION; }
 // Consumes the InputFiles; Rust destroys the handle afterward, even on failure.
 BALD_EXPORT uint32_t bald_lto_run_configured(
     const RunRequest *request, Inputs *inputs, void *context, Emit emit, EmitObject emitObject) {
