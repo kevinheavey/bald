@@ -103,6 +103,7 @@ impl<'link> Strategy<'link> {
             first: false,
             first_records: false,
         };
+        note_deletion(cache, args);
         if let Some(continuation) = continuation
             && bald_input_cache_store::disown_output(cache).is_ok()
         {
@@ -507,6 +508,39 @@ fn previous_output_kept(cache: CacheCommit<'_>) -> Option<Option<bool>> {
 /// (Firedancer's `-o $@.tmp && mv $@.tmp $@`).
 fn first_mark(cache: &std::path::Path) -> PathBuf {
     bald_input_cache_io::side_file(cache, ".linked")
+}
+
+/// The note beside a cache that a link found its output deleted, as rustc
+/// deletes a binary Cargo also names under `target/<profile>/` before each
+/// link. Only such an output needs a copy kept beside its cache
+/// (`bald_output_retain`) to patch from; rustc leaves test binaries where
+/// they are, and copying them doubled what a `cargo test` build wrote.
+fn deleted_note(cache: &std::path::Path) -> PathBuf {
+    bald_input_cache_io::side_file(cache, ".output-deleted")
+}
+
+/// Note a deletion: an output gone though an earlier link left a cache or a
+/// first-link mark beside it.
+fn note_deletion(cache: CacheCommit<'_>, args: &Args<'_>) {
+    let (Some(output), Some(path)) = (cache.output_path(), cache.cache_path()) else {
+        return;
+    };
+    if std::fs::symlink_metadata(output).is_err()
+        && (path.exists() || first_mark(path).exists())
+        && !deleted_note(path).exists()
+        && bald_output_retain::driven_by_rustc(bald_fast_relink_probe::direct_input_paths(&args.common.inputs))
+    {
+        let _ = std::fs::write(deleted_note(path), []);
+    }
+}
+
+/// Whether a link keeps a copy of its output beside `cache`: once a link of
+/// it found it deleted. Otherwise a copy an earlier link kept is dropped.
+pub fn keeps_copy(cache: &std::path::Path) -> bool {
+    deleted_note(cache).exists() || {
+        bald_output_retain::forget(cache);
+        false
+    }
 }
 
 fn mark(cache: &std::path::Path, output: &std::path::Path) {

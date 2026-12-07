@@ -120,6 +120,13 @@ fn personality_link(
 
 /// [`MAIN`]'s object where rustc leaves it: in a temporary directory of
 /// its own, as `symbols.o`.
+/// A copy of the output is kept beside the cache only once a link has found
+/// the output deleted, as rustc deletes a binary Cargo also names under
+/// `target/`: these tests start in that state.
+fn deletes_outputs(t: &TestDir) {
+    std::fs::write(t.path("cache.output-deleted"), []).unwrap();
+}
+
 fn rustc_main(t: &mut TestDir) -> std::path::PathBuf {
     let main = t.obj("main.c", MAIN, FLAGS);
     std::fs::create_dir(t.path("rustcABC123")).unwrap();
@@ -1372,6 +1379,7 @@ fn refused_restored_output_is_written_over_and_rearms() {
     }
     for unlink in [false, true] {
         let mut t = TestDir::new();
+        deletes_outputs(&t);
         let rustc_main = rustc_main(&mut t);
         let member = t.obj("m.c", "int helped(int x) { return x * 7; }", FLAGS);
         let archive = t.path("libhelp.a");
@@ -1416,6 +1424,7 @@ fn a_full_link_writes_over_the_kept_copy_of_a_deleted_output() {
         return;
     }
     let mut t = TestDir::new();
+    deletes_outputs(&t);
     let rustc_main = rustc_main(&mut t);
     t.obj("lib.c", "int value(int x) { return x + 2; } const char *greet(void) { return \"hi\"; }", FLAGS);
     let inputs = [rustc_main, t.path("lib.o")];
@@ -1967,6 +1976,7 @@ fn repack_null_proof_archive(t: &TestDir, marker: u8) {
 
 fn first_null_proof_fixture() -> (TestDir, Vec<std::path::PathBuf>) {
     let mut t = TestDir::new();
+    deletes_outputs(&t);
     let rustc_main = rustc_main(&mut t);
     t.obj("value.c", "int value(int x) { return x * 5; }\n", FLAGS);
     t.obj("greet.c", "const char *greet(void) { return \"hello\"; }\n", FLAGS);
@@ -3535,6 +3545,7 @@ fn the_copy_of_a_large_output_is_kept_in_the_file_the_last_one_was() {
         return;
     }
     let mut t = TestDir::new();
+    deletes_outputs(&t);
     let rustc_main = rustc_main(&mut t);
     let lib =
         |add: i32| format!("int value(int x) {{ return x + {add}; }} const char *greet(void) {{ return \"hi\"; }}");

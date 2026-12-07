@@ -776,6 +776,7 @@ fn run(
                 if elf_input
                     && let Some(cache) = cache_handles.commit().cache_path()
                     && bald_output_retain::driven_by_rustc(direct_input_paths(&parsed.common.inputs))
+                    && bald_relink_strategy::keeps_copy(cache)
                 {
                     let (output, cache) = (parsed.common.output.to_path_buf(), cache.to_owned());
                     if done_fd.is_some() {

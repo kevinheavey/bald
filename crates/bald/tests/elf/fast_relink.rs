@@ -693,7 +693,12 @@ fn rustc_shaped_relinks_restore_the_deleted_output() {
         std::fs::remove_dir_all(dir).unwrap();
         out
     };
-    let (exe, out) = link(&mut t, "rustcAAAAAA");
+    let (_, out) = link(&mut t, "rustcAAAAAA");
+    assert_verdict(&out, Verdict::Full);
+    // No copy is kept of an output no link has found deleted (rustc leaves
+    // test binaries in place): the first deletion links in full, and from
+    // then on a copy is kept.
+    let (exe, out) = link(&mut t, "rustcAAAAAB");
     assert_verdict(&out, Verdict::Full);
     let peer = t.path("cargo-uplift");
     std::fs::hard_link(&exe, &peer).unwrap();
@@ -754,6 +759,8 @@ fn large_rustc_outputs_left_in_place_take_null_links_and_patches() {
         assert_verdict(&out, if edit != 0 { Verdict::Patch } else { Verdict::Null });
         assert_eq!(run(&exe).status.code(), Some(value));
     }
+    // An output no link found deleted keeps no copy beside its cache.
+    assert!(t.path("out.bald-cache.d").is_dir() && !t.path("out.bald-cache.d/out.bald-cache.output").exists());
     let image = std::fs::read(t.path("out")).unwrap();
     t.objects.retain(|o| !o.ends_with("symbols.o"));
     t.objects.push(symbols);
