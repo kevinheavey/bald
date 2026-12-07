@@ -40,6 +40,8 @@ pub struct ResolveOptions<'a> {
     pub script: Option<&'a bald_script_sections::Sections>,
     pub layout_control: &'a bald_layout_control::LayoutControl,
     pub synthetic: bald_layout_bin_names::SyntheticPolicy,
+    /// Private definitions (`bald_elf_private_gate`), when the link allows them.
+    pub private: Option<&'a bald_resolve_private::Policy>,
 }
 #[derive(Clone, Copy)]
 pub struct PreLayoutOptions<'a> {
@@ -300,6 +302,7 @@ pub fn run<'link>(
                     duplicate_warnings: resolve.noinhibit_exec.then_some(diag),
                     lld_duplicates: resolve.lld_duplicates,
                     demangle: diag.demangles(),
+                    private: resolve.private,
                 },
             );
             match gc_work {

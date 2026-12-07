@@ -43,12 +43,9 @@ pub fn merge(
             let object = &files[file.index()];
             let relocation = object.relas_for(site.section().index())?.at(site.relocation().index());
             let symbol = bald_input_types::SymbolId::from_u32(relocation.sym());
-            let target = if symbol.index() < object.first_global {
-                bald_got_types::GotTarget::Local(file, symbol)
-            } else {
-                bald_got_types::GotTarget::Global(
-                    resolution.file_globals[file.index()][symbol.index() - object.first_global],
-                )
+            let target = match resolution.symbol_global(file.index(), object.first_global, symbol.index()) {
+                Some(global) => bald_got_types::GotTarget::Global(global),
+                None => bald_got_types::GotTarget::Local(file, symbol),
             };
             if matches!(key, bald_got_types::GotEntry::DtpOffAt(..)) {
                 got.add_dtpoff_at(key, target, relocation.r_addend);

@@ -57,8 +57,7 @@ pub fn order(input: Input<'_, '_>) -> Result<Vec<InputSectionId>> {
             if symbol.sym_type() == STT_SECTION || file.sym_name(symbol).is_empty() {
                 continue;
             }
-            if si >= file.first_global {
-                let global = input.resolution.file_globals[fi][si - file.first_global];
+            if let Some(global) = input.resolution.symbol_global(fi, file.first_global, si) {
                 let this = InputSymbolId::from_usize_unchecked(fi, si);
                 if !matches!(input.resolution.globals[global.index()].def,
                     Definition::Section(origin) if origin == this)

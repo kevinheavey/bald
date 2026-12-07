@@ -170,7 +170,10 @@ pub fn collect(inputs: Inputs<'_, '_>) -> References {
         .map(|(file_index, object)| {
             let (mut live, mut dead_refs) = (Vec::new(), Vec::new());
             // A file whose symbol table names no candidate can't reference one.
-            if !inputs.file_globals[file_index].iter().any(|global| inputs.candidate[global.index()] != 0) {
+            if !inputs.file_globals[file_index]
+                .iter()
+                .any(|global| inputs.candidate.get(global.index()).is_some_and(|&c| c != 0))
+            {
                 return (live, dead_refs);
             }
             for section in 0..object.sections.len() {
@@ -231,7 +234,7 @@ pub fn collect(inputs: Inputs<'_, '_>) -> References {
                     if symbol >= object.first_global
                         && !(skip_none && relocation.rtype() == 0)
                         && let Some(&global) = inputs.file_globals[file_index].get(symbol - object.first_global)
-                        && match inputs.candidate[global.index()] {
+                        && match inputs.candidate.get(global.index()).copied().unwrap_or(0) {
                             0 => false,
                             1 => true,
                             _ => !object.symbols[symbol].is_undef(),

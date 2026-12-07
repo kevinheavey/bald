@@ -186,8 +186,7 @@ pub fn scan_eh_frame_absolute(
     let mut relative_fields = None;
     for rela in obj.relas_for(shndx)? {
         let si = SymbolId::from_u32(rela.sym()).index();
-        let import = (si.checked_sub(obj.first_global))
-            .and_then(|index| common.resolution.file_globals[file_idx.index()].get(index).copied())
+        let import = (common.resolution.symbol_global(file_idx.index(), obj.first_global, si))
             .filter(|g| common.global_flags[g.index()] & GF_DYNAMIC != 0);
         // A PC-relative personality needs an address only for an import.
         let relative = rela.rtype() == relative && import.is_some();

@@ -560,6 +560,14 @@ pub struct NodeOriginal {
 }
 
 impl<'link> Resolution<'link> {
+    /// The global of `symbol` of `file`, whose first global row is
+    /// `first_global`: `None` for a local, a private definition
+    /// (`bald_resolve_private`) or an index past the table.
+    #[inline(always)]
+    pub fn symbol_global(&self, file: usize, first_global: usize, symbol: usize) -> Option<GlobalId> {
+        bald_resolve_private::row_global(self.file_globals[file], first_global, symbol)
+    }
+
     pub fn active_provide(&self, name: &[u8]) -> bool {
         match &self.active_script_provides {
             ProvideActivation::Inactive => return false,

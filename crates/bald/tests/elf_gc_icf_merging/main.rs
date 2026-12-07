@@ -36,6 +36,7 @@ mod parallel_gc_scan;
 mod partial_gc_folding_and_merge_references;
 mod print_gc_sections_commons;
 mod print_gc_sections_skips_relocations;
+mod private_definitions;
 mod script_merge_section_gc;
 mod section_group_contracts;
 mod section_groups_and_symbol_values;

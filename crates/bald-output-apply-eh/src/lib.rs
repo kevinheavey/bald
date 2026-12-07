@@ -68,8 +68,7 @@ impl<'a, 'link> EhLayout<'a, 'link> {
     /// nothing.
     #[cold]
     fn imported(&self, obj: &ObjectFile<'_>, file: usize, si: usize) -> bool {
-        si.checked_sub(obj.first_global)
-            .and_then(|index| self.resolution.file_globals[file].get(index))
+        (self.resolution.symbol_global(file, obj.first_global, si))
             .is_some_and(|g| self.global_flags[g.index()] & GF_DYNAMIC != 0)
     }
 
@@ -365,6 +364,7 @@ fn write_run<const BE: bool, const CLEAR_GAPS: bool, const REPLAY: bool, const E
                     && pointer == rel
                 {
                     let global = layout.resolution.file_globals[frag.section.file().index()][si - obj.first_global];
+                    debug_assert!(bald_resolve_private::public(global).is_some(), "an imported personality is global");
                     let target = bald_got_types::GotTarget::Global(global);
                     let slot = layout.got_addr + layout.got.address_offset(target, rela.r_addend)?;
                     // DW_EH_PE_indirect | pcrel | sdata8, preserving CIE size.

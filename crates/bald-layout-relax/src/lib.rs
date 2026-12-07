@@ -582,8 +582,11 @@ impl Section<'_, '_, '_> {
         match sym.checked_sub(obj.first_global) {
             None => obj.symbols.get(sym).is_some_and(|s| !s.is_abs() && !s.is_undef()),
             Some(global) => {
-                let g = self.layout.resolution.file_globals[self.file_idx][global];
-                self.movable[g.index()]
+                match bald_resolve_private::public(self.layout.resolution.file_globals[self.file_idx][global]) {
+                    Some(g) => self.movable[g.index()],
+                    // A private definition moves as a local does.
+                    None => obj.symbols.get(sym).is_some_and(|s| !s.is_abs() && !s.is_undef()),
+                }
             }
         }
     }

@@ -70,8 +70,7 @@ pub fn weak_call_plt(
     if !call {
         return None;
     }
-    let index = sym_idx.checked_sub(obj.first_global)?;
-    let global = *resolution.file_globals[job.section.file().index()].get(index)?;
+    let global = resolution.symbol_global(job.section.file().index(), obj.first_global, sym_idx)?;
     let resolved = &resolution.globals[global.index()];
     if !resolved.is_undefined_weak() && !matches!(resolved.def, bald_resolve_types::Definition::Dynamic { .. }) {
         return None;
@@ -85,7 +84,7 @@ pub fn undefined_weak(
     job: &Job,
     sym_idx: usize,
 ) -> Option<GlobalId> {
-    let global = resolution.file_globals[job.section.file().index()][sym_idx.checked_sub(obj.first_global)?];
+    let global = resolution.symbol_global(job.section.file().index(), obj.first_global, sym_idx)?;
     let global_ref = &resolution.globals[global.index()];
     global_ref.is_unbound_weak().then_some(global)
 }
@@ -98,8 +97,7 @@ pub fn plt_address(
     job: &Job,
     sym_idx: usize,
 ) -> Option<i64> {
-    let index = sym_idx.checked_sub(obj.first_global)?;
-    let global = *resolution.file_globals[job.section.file().index()].get(index)?;
+    let global = resolution.symbol_global(job.section.file().index(), obj.first_global, sym_idx)?;
     Some(layout.dynamic.as_ref()?.plt_addr(layout.outsecs, global)? as i64)
 }
 /// A validated i386 TLS call and its executable or shared-IE rewrite.
@@ -281,8 +279,7 @@ pub fn ifunc_address_slot(
     layout: &RelocationLayout<'_, '_>,
     target: bald_input_types::InputSymbolId,
 ) -> anyhow::Result<Option<u64>> {
-    let global = (target.sym.index() >= obj.first_global)
-        .then(|| resolution.file_globals[target.file.index()][target.sym.index() - obj.first_global]);
+    let global = resolution.symbol_global(target.file.index(), obj.first_global, target.sym.index());
     let Some(ifunc) = bald_reloc_scan::ifunc_target(obj, layout.global_flags, global, target) else {
         return Ok(None);
     };
@@ -312,11 +309,10 @@ pub fn got_addr_offset(
     target: bald_input_types::InputSymbolId,
 ) -> anyhow::Result<u64> {
     let sym_idx = target.sym.index();
-    if sym_idx >= obj.first_global {
-        let global = resolution.file_globals[target.file.index()][sym_idx - obj.first_global];
-        if let Some(offset) = layout.got.global_addr_offset(global, layout.got_addr_off_global) {
-            return Ok(offset);
-        }
+    if let Some(global) = resolution.symbol_global(target.file.index(), obj.first_global, sym_idx)
+        && let Some(offset) = layout.got.global_addr_offset(global, layout.got_addr_off_global)
+    {
+        return Ok(offset);
     }
     if (layout.pie || !layout.lld || !layout.iplt.keys.is_empty())
         && let Some(slot) = ifunc_address_slot(obj, resolution, layout, target)?
@@ -342,12 +338,9 @@ pub fn forced_import_field(
         && layout.lld
         && layout.arch == bald_elf_types::Arch::X86_64
         && rtype == bald_elf_types::R_X86_64_PC32
-        && symbol
-            .checked_sub(obj.first_global)
-            .and_then(|index| resolution.file_globals[job.section.file().index()].get(index))
-            .is_some_and(|g| {
-                matches!(resolution.globals[g.index()].def, bald_resolve_types::Definition::Dynamic { .. })
-            })
+        && resolution.symbol_global(job.section.file().index(), obj.first_global, symbol).is_some_and(|g| {
+            matches!(resolution.globals[g.index()].def, bald_resolve_types::Definition::Dynamic { .. })
+        })
 }
 
 #[cfg(test)]

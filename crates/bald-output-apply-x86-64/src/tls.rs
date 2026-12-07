@@ -93,10 +93,9 @@ fn put_i32<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '_>, value
 #[inline(always)]
 fn imported(input: ApplyInput<'_, '_>) -> bool {
     let ApplyInput { job, obj, resolution, sym_idx, layout, .. } = input;
-    sym_idx >= obj.first_global
-        && layout.global_flags[resolution.file_globals[job.section.file().index()][sym_idx - obj.first_global].index()]
-            & bald_reloc_scan::GF_INTERPOSABLE
-            != 0
+    resolution
+        .symbol_global(job.section.file().index(), obj.first_global, sym_idx)
+        .is_some_and(|global| layout.global_flags[global.index()] & bald_reloc_scan::GF_INTERPOSABLE != 0)
 }
 #[inline(always)]
 fn apply_offset<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '_>, kind: Kind) -> Result<()> {

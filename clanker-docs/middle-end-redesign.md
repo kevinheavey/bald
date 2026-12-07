@@ -1101,3 +1101,18 @@ targets, `.symtab` writing): mold-debug 1.1% of the link's CPU (81% of its
 names singletons), stage-gc at 16x 20%. Removing all of the singletons'
 share would gain under 1% on mold-debug and similar C++ and rustc links;
 only stage-gc gains much. Not started on these numbers.
+
+### Stage 1 built (2026-12-07), behind `BALD_INTERNAL_PRIVATE_DEFS=1`
+
+`bald-resolve-private` holds the mark (`PRIVATE`, `u32::MAX`, past any
+global table), the accessor (`public`, `row_global`;
+`Resolution::symbol_global`) and the numbering census; `number_shard`
+counts each unkeyed name's occurrences and renumbers densely without the
+eligible singletons, whose map entries it drops. `bald-elf-private-gate`
+enables it only for x86-64 non-PIE executables without shared libraries,
+LTO, scripts, versioned inputs, name-driven options or reports, ICF,
+`--emit-relocs` or incremental layout, and keeps reserved spellings
+(`_` + capital or `_`, dotted, `@`, GNU's bare bounds), the entry, hooks
+and `-u`/`--require-defined` roots global. `.symtab` lists private
+definitions after the resolution's globals, per file in symbol order
+(`bald-layout-private-records`).

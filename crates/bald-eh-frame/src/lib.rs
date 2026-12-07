@@ -803,8 +803,8 @@ fn resolve_target<'link>(
     if i >= obj.symbols.len() {
         return Err(message(format!("relocation references bad symbol index {i}")));
     }
-    if i >= obj.first_global {
-        Ok(GotTarget::global(resolution.file_globals[file.index()][i - obj.first_global]))
+    if let Some(global) = resolution.symbol_global(file.index(), obj.first_global, i) {
+        Ok(GotTarget::global(global))
     } else {
         Ok(GotTarget::local(file, SymbolId::from_u32(sym_idx)))
     }

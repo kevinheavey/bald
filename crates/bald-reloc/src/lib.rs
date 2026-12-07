@@ -196,8 +196,7 @@ pub fn base_relative_target_cached(
     if i >= obj.symbols.len() {
         return false;
     }
-    if i >= obj.first_global {
-        let gidx = resolution.file_globals[target.file.index()][i - obj.first_global];
+    if let Some(gidx) = resolution.symbol_global(target.file.index(), obj.first_global, i) {
         global_flags[gidx.index()] & GF_BASE_REL != 0
     } else {
         let sym = &obj.symbols[i];
@@ -228,8 +227,7 @@ pub fn base_relative_site(
             || arch.is_riscv()
             || arch.is_ppc64()
             || matches!(arch, Arch::X86 | Arch::X86_64 | Arch::Ppc64V1));
-    let relative = if i >= obj.first_global {
-        let gidx = resolution.file_globals[target.file.index()][i - obj.first_global];
+    let relative = if let Some(gidx) = resolution.symbol_global(target.file.index(), obj.first_global, i) {
         let flags = global_flags[gidx.index()];
         if flags & (GF_IFUNC | GF_BASE_REL) == (GF_IFUNC | GF_BASE_REL)
             && !(arch == Arch::Ppc64V1 && iplt.is_some_and(|table| table.canonical.contains(&GotTarget::global(gidx))))
@@ -279,8 +277,7 @@ pub fn irelative_site(
 ) -> Option<GotTarget> {
     let i = target.sym.index();
     let sym = obj.symbols.get(i)?;
-    if i >= obj.first_global {
-        let gidx = resolution.file_globals[target.file.index()][i - obj.first_global];
+    if let Some(gidx) = resolution.symbol_global(target.file.index(), obj.first_global, i) {
         let flags = global_flags[gidx.index()];
         (flags & GF_IFUNC != 0
             && flags & GF_BASE_REL != 0
@@ -342,10 +339,10 @@ pub fn interposable_gidx(
     target: InputSymbolId,
 ) -> Option<GlobalId> {
     let i = target.sym.index();
-    if i < obj.first_global || i >= obj.symbols.len() {
+    if i >= obj.symbols.len() {
         return None;
     }
-    let gidx = resolution.file_globals[target.file.index()][i - obj.first_global];
+    let gidx = resolution.symbol_global(target.file.index(), obj.first_global, i)?;
     is_interposable(resolution, preemptible, gidx).then_some(gidx)
 }
 /// The global an absolute word names if the loader binds the word by name:
@@ -365,10 +362,10 @@ pub fn symbolic_word_gidx(
     weak_words: bool,
 ) -> Option<GlobalId> {
     let i = target.sym.index();
-    if i < obj.first_global || i >= obj.symbols.len() {
+    if i >= obj.symbols.len() {
         return None;
     }
-    let gidx = resolution.file_globals[target.file.index()][i - obj.first_global];
+    let gidx = resolution.symbol_global(target.file.index(), obj.first_global, i)?;
     (global_flags[gidx.index()] & GF_DYNAMIC != 0
         || preemptible.contains(&gidx)
         || global_flags[gidx.index()] & (GF_IFUNC | GF_INTERPOSABLE) == (GF_IFUNC | GF_INTERPOSABLE)
@@ -408,8 +405,11 @@ pub fn symbol_size(
     if i < obj.first_global {
         return obj.symbols.get(i).map_or(0, |_| section_size(obj, target));
     }
-    let Some(&gidx) = resolution.file_globals[target.file.index()].get(i - obj.first_global) else {
+    let Some(&slot) = resolution.file_globals[target.file.index()].get(i - obj.first_global) else {
         return 0;
+    };
+    let Some(gidx) = bald_resolve_private::public(slot) else {
+        return section_size(obj, target);
     };
     // A --defsym alias shares its target's address, but its own ELF size
     // is zero. This also keeps ICF's SIZE identities equal to emitted Z + A.
@@ -589,10 +589,7 @@ pub fn got_target(obj: &ObjectFile, resolution: &Resolution, target: InputSymbol
     if i >= obj.symbols.len() {
         bail!("{}: relocation references bad symbol index {i}", obj.name);
     }
-    Ok(target_of(
-        (i >= obj.first_global).then(|| resolution.file_globals[target.file.index()][i - obj.first_global]),
-        target,
-    ))
+    Ok(target_of(resolution.symbol_global(target.file.index(), obj.first_global, i), target))
 }
 
 /// The exact layout state needed to discover RELR relocation sites.

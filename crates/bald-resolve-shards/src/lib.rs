@@ -299,6 +299,9 @@ pub fn resolve_phase1<'link>(
     ));
     Ok(Phase1 { per_file, slots, wrapped, distinct, real_bindings, unkeyed, keyed })
 }
+/// A shard's numbering: keyed and unkeyed name counts, the unkeyed names'
+/// map and, when some names are private, the renumbering of its unkeyed ones.
+type Numbered = (u32, u32, Shard, Option<Vec<u32>>);
 /// A file's phase-1 products beside its occurrences: wrapped names, the
 /// shards holding unkeyed names, and its global slots.
 type FileRest<'w, 'link> = (Vec<WrappedOccurrence<'w>>, u16, &'link mut [u32]);
@@ -344,15 +347,11 @@ pub struct ResolveMid<'link> {
     pub keyed: Option<bald_resolve_names::KeyedNames<'link>>,
 }
 impl ResolveMid<'_> {
-    /// The phase-2 definition of `symbols[first_global + local_idx]` of `file`.
+    /// The global of `symbols[first_global + local_idx]` of `file`; `None`
+    /// for a private row (`bald_resolve_private`).
     #[inline]
-    pub fn peek_def(&self, file: usize, local_idx: usize) -> &Definition {
-        &self.globals[self.file_globals[file][local_idx].index()].def
-    }
-    /// The global `peek_def` reads.
-    #[inline]
-    pub fn def_slot(&self, file: usize, local_idx: usize) -> usize {
-        self.file_globals[file][local_idx].index()
+    pub fn def_slot(&self, file: usize, local_idx: usize) -> Option<usize> {
+        bald_resolve_private::public(self.file_globals[file][local_idx]).map(GlobalId::index)
     }
 
     /// Phase-2 lookup by name. Section definitions are final; anything else
@@ -391,6 +390,8 @@ pub struct ResolvePolicy<'a> {
     pub duplicate_warnings: Option<&'a bald_args_diagnostics::Diagnostics>,
     pub lld_duplicates: bool,
     pub demangle: bool,
+    /// Make names that occur once private where this policy allows.
+    pub private: Option<&'a bald_resolve_private::Policy>,
 }
 
 pub fn resolve_mid<'link>(
@@ -414,7 +415,8 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
     phase1: Phase1<'link>,
     policy: ResolvePolicy<'_>,
 ) -> ResolveMid<'link> {
-    let ResolvePolicy { relocatable: _, allow_multiple_def, duplicate_warnings, lld_duplicates, demangle } = policy;
+    let ResolvePolicy { relocatable: _, allow_multiple_def, duplicate_warnings, lld_duplicates, demangle, private } =
+        policy;
     let name_hash_keys = storage.name_hash().keys();
     let Phase1 { per_file, slots: file_globals, wrapped, distinct, real_bindings, unkeyed, keyed } = phase1;
 
@@ -489,7 +491,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
     };
     // Number the shard's keyed names, then its unkeyed ones in the order
     // they first occur (file, symbol), after them.
-    let number_shard = |(s, owned): (usize, KeyWords<'_>)| -> (u32, u32, Shard) {
+    let number_shard = |(s, owned): (usize, KeyWords<'_>)| -> Numbered {
         let mut keyed_count = 0u32;
         for (first_word, bases, bits) in owned {
             for (word, (base, bit)) in bases.iter_mut().zip(bits.iter_mut()).enumerate() {
@@ -510,6 +512,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
         let reserve = distinct.map_or(0, |distinct| distinct[s]);
         let mut extra: Shard = Shard::with_capacity_in(reserve, ArenaAlloc::new(storage));
         let mut unkeyed_count = 0u32;
+        let mut census = private.map(|_| bald_resolve_private::Census::with_capacity(reserve));
         for file_idx in 0..files.len() {
             if unkeyed[file_idx] & (1 << s) == 0 {
                 continue;
@@ -529,15 +532,37 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
                     .get()
                     .global_index();
                 occ.set_local(local);
+                if let Some(census) = &mut census {
+                    census.occur((local - keyed_count) as usize, file_idx, occ.sym);
+                }
             }
         }
+        // Names that occur once, at an eligible definition, become private:
+        // the others are renumbered densely and the map forgets them.
+        let numbers = census.zip(private).map(|(census, policy)| {
+            let (numbers, privates) = census.renumber(|file, symbol| {
+                let obj = &files[file];
+                policy.eligible(obj, symbol, discarded[file].as_deref(), obj.sym_name(&obj.symbols[symbol]))
+            });
+            if privates != 0 {
+                unkeyed_count -= privates;
+                extra.retain(|entry| match numbers[(entry.global_index() - keyed_count) as usize] {
+                    bald_resolve_private::NO_NUMBER => false,
+                    number => {
+                        entry.set_global_index(keyed_count + number);
+                        true
+                    }
+                });
+            }
+            numbers
+        });
         assert!(
             keyed_count as usize + unkeyed_count as usize <= LOCAL_MASK as usize + 1,
             "too many global symbols in one resolution shard"
         );
-        (keyed_count, unkeyed_count, extra)
+        (keyed_count, unkeyed_count, extra, numbers.filter(|numbers| numbers.len() as u32 != unkeyed_count))
     };
-    let numbered: Vec<(u32, u32, Shard)> = if serial {
+    let numbered: Vec<Numbered> = if serial {
         owned.into_iter().enumerate().map(number_shard).collect()
     } else {
         owned.into_par_iter().enumerate().map(number_shard).collect()
@@ -546,7 +571,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
     if let Some(keyed) = &keyed {
         let mut shard_base = [0u32; NSHARDS];
         let mut sum = 0u32;
-        for (shard, (keyed_count, unkeyed_count, _)) in numbered.iter().enumerate() {
+        for (shard, (keyed_count, unkeyed_count, ..)) in numbered.iter().enumerate() {
             shard_base[shard] = sum;
             sum += keyed_count + unkeyed_count;
         }
@@ -560,7 +585,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
     let (word_bases, word_bits) = (&word_bases, &word_bits);
     let mut bases = [0u32; NSHARDS];
     let mut total = 0usize;
-    for (shard, (keyed_count, unkeyed_count, _)) in numbered.iter().enumerate() {
+    for (shard, (keyed_count, unkeyed_count, ..)) in numbered.iter().enumerate() {
         bases[shard] = u32::try_from(total).expect("global-symbol count exceeds u32");
         total += (keyed_count + unkeyed_count) as usize;
     }
@@ -570,14 +595,14 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
     let mut regions: Vec<&mut [std::mem::MaybeUninit<Global<'link>>]> = Vec::with_capacity(NSHARDS);
     {
         let mut rest = &mut globals.spare_capacity_mut()[..total];
-        for (keyed_count, unkeyed_count, _) in &numbered {
+        for (keyed_count, unkeyed_count, ..) in &numbered {
             let (region, tail) = std::mem::take(&mut rest).split_at_mut((keyed_count + unkeyed_count) as usize);
             regions.push(region);
             rest = tail;
         }
     }
     type Region<'r, 'link> = &'r mut [std::mem::MaybeUninit<Global<'link>>];
-    let resolve_shard = |(s, ((_, _, mut map), region)): (usize, ((u32, u32, Shard), Region<'_, 'link>))| {
+    let resolve_shard = |(s, ((keyed_count, _, mut map, numbers), region)): (usize, (Numbered, Region<'_, 'link>))| {
         let base = bases[s];
         // The shard's map of unkeyed names, now by global.
         for entry in map.iter_mut() {
@@ -613,7 +638,17 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
                 let sym = &obj.symbols[sym_idx];
                 let idx = sym_idx - fg;
                 let local = match occ.keyed() {
-                    false => occ.local(),
+                    false => match &numbers {
+                        None => occ.local(),
+                        Some(numbers) => match numbers[(occ.local() - keyed_count) as usize] {
+                            bald_resolve_private::NO_NUMBER => {
+                                // SAFETY: in bounds and this shard's alone, as below.
+                                unsafe { slots.write(idx, bald_resolve_private::PRIVATE.get()) };
+                                continue;
+                            }
+                            number => keyed_count + number,
+                        },
+                    },
                     true => {
                         // SAFETY: in bounds and this shard's alone, as below.
                         let index = (unsafe { slots.as_mut_ptr().add(idx).read() } & !KEYED) as usize - 1;

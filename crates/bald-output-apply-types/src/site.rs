@@ -54,8 +54,10 @@ impl Site<'_, '_> {
             return self.symbol;
         }
         let sym_idx = SymbolId::from_u32(self.rela.sym()).index();
-        if let Some(index) = sym_idx.checked_sub(self.obj.first_global) {
-            let global = || self.resolution.file_globals[self.job.section.file().index()][index];
+        if let Some(global) =
+            self.resolution.symbol_global(self.job.section.file().index(), self.obj.first_global, sym_idx)
+        {
+            let global = || global;
             if let Some(dynamic) = self.shared_dyn {
                 if let Some(address) = dynamic.preemptible_plt(self.layout.outsecs, global()) {
                     return address as i64;

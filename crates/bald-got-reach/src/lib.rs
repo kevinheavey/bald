@@ -175,10 +175,12 @@ fn file_far_targets(
             let Some(symbol) = obj.symbols.get(sym) else {
                 continue;
             };
-            let gidx = sym.checked_sub(obj.first_global).and_then(|index| globals.get(index).copied());
-            if sym >= obj.first_global && gidx.is_none() {
+            let slot = sym.checked_sub(obj.first_global).and_then(|index| globals.get(index).copied());
+            if sym >= obj.first_global && slot.is_none() {
                 continue;
             }
+            // A private definition is reached as a local is.
+            let gidx = slot.and_then(bald_resolve_private::public);
             let target = target_of(
                 gidx,
                 InputSymbolId::new(FileId::from_usize_unchecked(file), SymbolId::from_usize_unchecked(sym)),

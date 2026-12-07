@@ -15,6 +15,7 @@ bald-arithmetic.workspace = true
 bald-call-graph-types.workspace = true
 bald-binary-read.workspace = true
 bald-resolve-types.workspace = true
+bald-resolve-private.workspace = true
 anyhow.workspace = true
 rustc-hash.workspace = true
 bald-elf-types.workspace = true

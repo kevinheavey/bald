@@ -18,6 +18,7 @@ bald-layout-placement.workspace = true
 bald-layout-types.workspace = true
 bald-reloc-scan.workspace = true
 bald-resolve-types.workspace = true
+bald-resolve-private.workspace = true
 bald-script-sections.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true

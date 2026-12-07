@@ -746,11 +746,10 @@ fn apply_relocations_loop<
         if A64 && matches!(rtype, bald_elf_types::R_AARCH64_CONDBR19 | bald_elf_types::R_AARCH64_TSTBR14) {
             // Like B/BL, an unresolved weak branch falls through when no
             // PLT entry can bind it. This matches lld's P+4 treatment.
-            let unresolved = (s == 0 && sym_idx >= obj.first_global)
-                .then(|| {
-                    let g = resolution.file_globals[job.section.file().index()][sym_idx - obj.first_global];
-                    &resolution.globals[g.index()]
-                })
+            let unresolved = (s == 0)
+                .then(|| resolution.symbol_global(job.section.file().index(), obj.first_global, sym_idx))
+                .flatten()
+                .map(|g| &resolution.globals[g.index()])
                 .filter(|g| g.is_undefined_weak());
             if !layout.lld && unresolved.is_some_and(|g| !g.is_unbound_weak()) {
                 return Err(reloc_err(obj, rtype, sym_idx, "conditional branch to undefined symbol not allowed"));

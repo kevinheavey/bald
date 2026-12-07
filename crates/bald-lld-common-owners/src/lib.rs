@@ -76,6 +76,10 @@ pub fn owners(
     let mut events: FxHashMap<GlobalId, Vec<(usize, Event<InputSymbolId>)>> = FxHashMap::default();
     for (file_index, file) in files.iter().enumerate() {
         for (local, &id) in resolution.file_globals[file_index].iter().enumerate() {
+            // A private definition is no COMMON.
+            if bald_resolve_private::is_private(id) {
+                continue;
+            }
             let symbol = &file.symbols[file.first_global + local];
             if !matches!(resolution.globals[id.index()].def, Definition::Common { .. }) {
                 continue;

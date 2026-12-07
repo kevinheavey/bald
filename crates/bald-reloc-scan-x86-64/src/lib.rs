@@ -675,7 +675,7 @@ impl X86<'_> {
                     || s.flags & GF_UNDEFINED_WEAK != 0 && (!s.cx.common.lld || s.flags & GF_INTERPOSABLE != 0)
             }
             None => {
-                s.si < obj.first_global && s.si < obj.symbols.len() && {
+                s.si < obj.symbols.len() && {
                     let symbol = &obj.symbols[s.si];
                     !symbol.is_undef() && !symbol.is_abs()
                 }
@@ -820,7 +820,7 @@ impl X86<'_> {
             | R_X86_64_CODE_6_GOTPCRELX) => {
                 out.relaxable_got = true;
                 // Legacy GOTPCREL relaxes in both drivers (compatibility.md).
-                let relaxable = (s.gidx.is_some() || s.si < obj.first_global)
+                let relaxable = (s.gidx.is_some() || s.si < obj.symbols.len())
                     && gotpcrel_relaxable(
                         s.gidx.map(|_| s.flags),
                         &obj.symbols[s.si],

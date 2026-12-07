@@ -16,6 +16,7 @@ bald-layout-common-storage.workspace = true
 bald-layout-script-flags.workspace = true
 bald-args-diagnostics.workspace = true
 bald-resolve-types.workspace = true
+bald-resolve-private.workspace = true
 bald-script-sections.workspace = true
 anyhow.workspace = true
 memchr.workspace = true

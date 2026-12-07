@@ -78,12 +78,11 @@ pub(super) fn sweep(
                     if symbol >= object.symbols.len() {
                         return None;
                     }
-                    let target = if symbol < object.first_global {
-                        object.sym_real_section(symbol).map(|section| InputSectionId::new(source.file(), section))
-                    } else {
-                        resolution.file_globals[source.file().index()]
-                            .get(symbol - object.first_global)
-                            .and_then(|id| definition_section(files, resolution.globals[id.index()].def))
+                    let target = match resolution.symbol_global(source.file().index(), object.first_global, symbol) {
+                        Some(id) => definition_section(files, resolution.globals[id.index()].def),
+                        None => {
+                            object.sym_real_section(symbol).map(|section| InputSectionId::new(source.file(), section))
+                        }
                     }?;
                     (!files[target.file().index()].sec_class[target.section().index()].alloc()
                         && !discarded_view[target.file().index()]

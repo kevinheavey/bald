@@ -1193,6 +1193,7 @@ dependencies = [
  "bald-error-core",
  "bald-input-types",
  "bald-layout-placement",
+ "bald-resolve-private",
  "bald-resolve-types",
  "rustc-hash",
 ]
@@ -1478,7 +1479,7 @@ dependencies = [
 
 [[package]]
 name = "bald-env"
-version = "2.4.0"
+version = "2.5.0"
 dependencies = [
  "bald-default-cache",
  "windows-sys",
@@ -3710,15 +3711,24 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-names"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bald-input-storage",
  "hashbrown 0.15.5",
 ]
 
 [[package]]
-name = "bald-resolve-types"
+name = "bald-resolve-private"
 version = "1.0.0"
+dependencies = [
+ "bald-elf-types",
+ "bald-input-types",
+ "rustc-hash",
+]
+
+[[package]]
+name = "bald-resolve-types"
+version = "1.1.0"
 dependencies = [
  "bald-elf-types",
  "bald-global-name",
@@ -3727,6 +3737,7 @@ dependencies = [
  "bald-input-types",
  "bald-rayon",
  "bald-resolve-names",
+ "bald-resolve-private",
  "hashbrown 0.15.5",
  "rustc-hash",
 ]

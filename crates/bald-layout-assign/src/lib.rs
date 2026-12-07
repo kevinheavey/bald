@@ -462,6 +462,7 @@ pub fn assign_addresses<'link>(
     if let Some(copies) = &bulk_copies {
         bulk_copy_records(&mut global_records, resolution, &resolve_context, copies);
     }
+    let private_records = bald_layout_private_records::records(files, resolution, &resolve_context, prep.emit_symtab)?;
     let mut metadata_locals = if prep.emit_symtab {
         bald_layout_assign_records::metadata_locals(
             &resolve_context,
@@ -666,7 +667,9 @@ pub fn assign_addresses<'link>(
         .collect();
     let preserve_bound =
         |symbol: &Sym, name: &[u8]| symbol.binding() != bald_elf_types::STB_LOCAL && gnu_bounds.contains(name);
-    let global_order = if options.sections.lld && prep.emit_symtab { order::indices(resolution) } else { Vec::new() };
+    let mut global_order =
+        if options.sections.lld && prep.emit_symtab { order::indices(resolution) } else { Vec::new() };
+    bald_layout_private_records::append(&mut global_records, &mut global_order, private_records);
     let local_record = |symbol: &Sym, name: &[u8]| {
         symtab_local(symbol, name, options.sections.lld, localize_hidden)
             && (options.sections.lld || !preserve_bound(symbol, name))

@@ -35,6 +35,12 @@ impl ShardEntry {
     pub fn rebase(&mut self, base: u32) {
         self.global_index += base;
     }
+
+    /// Renumber the entry's global (numbering drops private names).
+    #[inline(always)]
+    pub fn set_global_index(&mut self, global_index: u32) {
+        self.global_index = global_index;
+    }
 }
 
 const _: [(); 16] = [(); std::mem::size_of::<ShardEntry>()];

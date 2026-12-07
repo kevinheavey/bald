@@ -44,8 +44,10 @@ pub fn why_live(
     // section. One pass over the relocations that survived.
     let mut referrers: FxHashMap<InputSectionId, Vec<InputSectionId>> = FxHashMap::default();
     let target_of = |fi: usize, obj: &FileRef, sym: usize| -> Option<InputSectionId> {
-        let r = if sym >= obj.first_global {
-            let gidx = *resolution.file_globals.get(fi)?.get(sym - obj.first_global)?;
+        let r = if sym >= obj.first_global
+            && let Some(gidx) =
+                bald_resolve_private::public(*resolution.file_globals.get(fi)?.get(sym - obj.first_global)?)
+        {
             resolution.globals.get(gidx.index())?.def.section()?
         } else {
             InputSymbolId::from_usize_unchecked(fi, sym)

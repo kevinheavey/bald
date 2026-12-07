@@ -17,6 +17,7 @@ bald-got-types.workspace = true
 bald-parallel-write.workspace = true
 bald-layout-placement.workspace = true
 bald-resolve-types.workspace = true
+bald-resolve-private.workspace = true
 rayon.workspace = true
 anyhow.workspace = true
 rustc-hash.workspace = true

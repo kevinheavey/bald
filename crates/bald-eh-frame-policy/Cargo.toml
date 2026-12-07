@@ -19,6 +19,7 @@ bald-eh-frame-read.workspace = true
 anyhow.workspace = true
 rustc-hash.workspace = true
 bald-input-types.workspace = true
+bald-resolve-private.workspace = true
 bald-resolve-types.workspace = true
 
 bald-elf-reloc-names.workspace = true

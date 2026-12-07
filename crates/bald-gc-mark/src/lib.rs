@@ -181,6 +181,14 @@ impl<'link> TargetCache<'link> {
     }
 }
 
+/// A referenced global row's target: a global's cache slot and definition,
+/// or, for a private definition, the row's own section, as for a local.
+#[derive(Clone, Copy)]
+enum GcKey<'d> {
+    Global(usize, &'d Definition),
+    Own,
+}
+
 /// `key_of` names a referenced global symbol's cache slot and its definition
 /// (not read on a cache hit); `None` leaves the symbol without a target.
 fn prepare_gc<'link, 'd, F>(
@@ -193,7 +201,7 @@ fn prepare_gc<'link, 'd, F>(
     discarded: &[Option<Vec<bool>>],
 ) -> GcEarly<'link>
 where
-    F: Fn(FileId, SymbolId) -> Option<(usize, &'d Definition)> + Sync,
+    F: Fn(FileId, SymbolId) -> Option<GcKey<'d>> + Sync,
 {
     let live = Live::recording(files, record);
     let mut worklist = Vec::new();
@@ -223,14 +231,16 @@ where
             // prefetching its cache slot and definition, and waits in a ring.
             const AHEAD: usize = 8;
             let lookup = |i: usize| {
-                let (key, def) = (i < obj.symbols.len())
+                let key = (i < obj.symbols.len())
                     .then(|| key_of(FileId::from_usize_unchecked(fi), SymbolId::from_usize_unchecked(i)))
                     .flatten()?;
-                if let Some(slot) = cache.0.get(key) {
-                    prefetch_read(slot);
+                if let GcKey::Global(key, def) = key {
+                    if let Some(slot) = cache.0.get(key) {
+                        prefetch_read(slot);
+                    }
+                    prefetch_read(def);
                 }
-                prefetch_read(def);
-                Some((key, def))
+                Some((key, i))
             };
             let mut ahead = referenced();
             let mut ring = [None; AHEAD];
@@ -240,8 +250,14 @@ where
             let mut di = 0usize;
             for _ in referenced() {
                 let next = ahead.next().and_then(lookup);
-                if let Some((key, def)) = std::mem::replace(&mut ring[di % AHEAD], next) {
-                    t[di] = cache.get(key, || definition_section(files, *def));
+                match std::mem::replace(&mut ring[di % AHEAD], next) {
+                    Some((GcKey::Global(key, def), _)) => t[di] = cache.get(key, || definition_section(files, *def)),
+                    Some((GcKey::Own, i)) => {
+                        if let Some(section) = obj.sym_real_section(i) {
+                            t[di] = GcTarget::resolved(InputSectionId::new(FileId::from_usize_unchecked(fi), section));
+                        }
+                    }
+                    None => {}
                 }
                 di += 1;
             }
@@ -346,7 +362,10 @@ pub fn gc_early<'link>(
         |file, symbol| {
             let obj = &files[file.index()];
             let local = symbol.index().checked_sub(obj.first_global)?;
-            Some((mid.def_slot(file.index(), local), mid.peek_def(file.index(), local)))
+            Some(match mid.def_slot(file.index(), local) {
+                Some(global) => GcKey::Global(global, &mid.globals[global].def),
+                None => GcKey::Own,
+            })
         },
         discarded,
     );
@@ -566,14 +585,15 @@ fn collect_resolved<'link, const CONDITIONAL: bool>(
         |file, symbol| {
             let obj = &files[file.index()];
             let global = symbol.index().checked_sub(obj.first_global)?;
-            let global_index = *resolution.file_globals.get(file.index())?.get(global)?;
+            let slot = *resolution.file_globals.get(file.index())?.get(global)?;
+            let Some(global_index) = bald_resolve_private::public(slot) else { return Some(GcKey::Own) };
             let global = resolution.globals.get(global_index.index())?;
             let def = if CONDITIONAL && matches!(global.def, Definition::LinkerDefined) {
                 resolution.rejected_symbols.get(&global_index).and_then(|s| s.original.as_ref()).unwrap_or(&global.def)
             } else {
                 &global.def
             };
-            Some((global_index.index(), def))
+            Some(GcKey::Global(global_index.index(), def))
         },
         inputs.discarded,
     );

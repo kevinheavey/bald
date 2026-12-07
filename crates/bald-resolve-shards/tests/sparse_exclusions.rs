@@ -42,6 +42,7 @@ fn empty_file_shards_preserve_dense_symbol_targets() {
             allow_multiple_def: false,
             lld_duplicates: false,
             demangle: false,
+            private: None,
         },
     );
     assert!(mid.errors.is_empty() && mid.shard_out.iter().all(|shard| shard.errors.is_empty()));
@@ -79,6 +80,7 @@ fn excluded_definitions_keep_frontend_and_partial_policy() {
                         allow_multiple_def: false,
                         lld_duplicates: lld,
                         demangle: false,
+                        private: None,
                     },
                 );
                 assert_eq!(mid.shard_out.iter().any(|shard| !shard.errors.is_empty()), partial);
@@ -111,6 +113,7 @@ fn excluded_only_definition_retains_strong_discarded_demand() {
                 allow_multiple_def: false,
                 lld_duplicates: lld,
                 demangle: false,
+                private: None,
             },
         );
         let global = mid.globals.iter().find(|global| global.name() == b"foo").unwrap();

@@ -45,8 +45,7 @@ pub fn bind<'link>(
                     continue;
                 }
                 let symbol = relocation.sym() as usize;
-                let null = if symbol >= file.first_global {
-                    let target = resolution.file_globals[file_index][symbol - file.first_global];
+                let null = if let Some(target) = resolution.symbol_global(file_index, file.first_global, symbol) {
                     is_null(resolution, index, target)
                 } else {
                     symbol != 0 && file.symbols[symbol].is_undef()
