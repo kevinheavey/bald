@@ -1,0 +1,21 @@
+[package]
+name = "bald-wasm-publish"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+bald-args-diagnostics.workspace = true
+bald-error.workspace = true
+bald-input-cache-io.workspace = true
+bald-special-output.workspace = true
+bald-wasm-options.workspace = true
+bald-wasm-output.workspace = true
+
+[lints]
+workspace = true

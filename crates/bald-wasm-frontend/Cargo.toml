@@ -12,6 +12,8 @@ rust-version.workspace = true
 fuzzing = []
 
 [dependencies]
+bald-jobserver.workspace = true
+bald-wasm-publish.workspace = true
 bald-error-core.workspace = true
 bald-wasm-replace-relink.workspace = true
 bald-wasm-room.workspace = true

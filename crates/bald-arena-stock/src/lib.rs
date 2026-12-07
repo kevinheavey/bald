@@ -70,10 +70,18 @@ pub fn stock(threads: usize, blocks: usize) {
     START.call_once(|| {
         ACTIVE.store(true, Ordering::Release);
         let remaining = Arc::new(AtomicUsize::new(blocks));
-        for _ in 0..threads {
+        for index in 0..threads {
             let remaining = remaining.clone();
             let _ = std::thread::Builder::new().name("bald-arena-stock".into()).spawn(move || {
-                while remaining.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1)).is_ok() {
+                // Inside a build, helpers past the first run on spare job slots.
+                let mut slot = bald_execution::HelperSlot::new(index);
+                while remaining.load(Ordering::Relaxed) > 0 {
+                    if !slot.acquire() {
+                        continue;
+                    }
+                    if remaining.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1)).is_err() {
+                        break;
+                    }
                     let Some(addr) = populated_block() else { return };
                     READY.lock().unwrap_or_else(PoisonError::into_inner).push(addr);
                 }

@@ -50,11 +50,12 @@ fn lower_rank(cell: &AtomicU64, value: u64) {
 fn on_plan_pool<T: Send>(work: impl FnOnce() -> T + Send) -> T {
     static POOL: std::sync::OnceLock<Option<rayon::ThreadPool>> = std::sync::OnceLock::new();
     let pool = POOL.get_or_init(|| {
-        rayon::ThreadPoolBuilder::new()
-            .num_threads(rayon::current_num_threads().clamp(2, 8))
-            .thread_name(|index| format!("bald-extract-{index}"))
-            .build()
-            .ok()
+        bald_execution::build(
+            rayon::ThreadPoolBuilder::new()
+                .num_threads(rayon::current_num_threads().clamp(2, 8))
+                .thread_name(|index| format!("bald-extract-{index}")),
+        )
+        .ok()
     });
     match pool {
         Some(pool) if rayon::current_num_threads() > 1 => pool.install(work),

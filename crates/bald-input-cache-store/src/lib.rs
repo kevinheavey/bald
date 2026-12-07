@@ -444,7 +444,7 @@ fn try_persist(cache: CacheCommit<'_>, pending: PendingCacheData<'_>, foreground
         .filter(|_| !incremental && !has_dynsym)
         .and_then(|l| bald_input_cache_refresh::Refresh::new(l, eff_args, symtab_off));
     let size_relocations = AtomicBool::new(false);
-    let threads = std::thread::available_parallelism().map_or(1, usize::from).min(16);
+    let threads = bald_execution::parallelism().min(16);
     let blobs = parallel_map(
         threads,
         &records,

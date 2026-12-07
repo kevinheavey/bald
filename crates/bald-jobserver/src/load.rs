@@ -1,0 +1,134 @@
+//! Without a jobserver, budget workers by idle CPUs: the allowed CPUs that
+//! other runnable tasks leave free. `/proc/loadavg`'s fourth field counts
+//! runnable tasks system-wide at the moment it is read. While workers wait
+//! for a token, one of them re-reads it each millisecond. So concurrent
+//! links, compilers and tests share the CPUs instead of each starting a full
+//! pool, and a link widens again as they finish.
+use std::fs::File;
+use std::os::unix::fs::FileExt;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Weak};
+use std::time::{Duration, Instant};
+
+const PERIOD: Duration = Duration::from_millis(1);
+/// Threads of this link outside the gate's leases that may be running:
+/// the sampling waiter, worker 0 and the first helper.
+const OWN_UNLEASED: usize = 3;
+
+pub(super) struct LoadSlots {
+    shared: Arc<Shared>,
+}
+
+struct Shared {
+    loadavg: File,
+    cpus: usize,
+    gate: Arc<rayon::WorkerGate>,
+    /// When the budget was last sampled, in microseconds since `epoch`.
+    sampled: AtomicU64,
+    epoch: Instant,
+}
+
+/// Allowed CPUs that other runnable tasks leave idle, beyond this thread.
+pub(super) fn idle_cpus() -> Option<usize> {
+    let (others, cpus) = others()?;
+    Some(cpus.saturating_sub(others.max(1)))
+}
+
+/// Runnable tasks other than this process's own, and the CPUs this process
+/// may use. This process's runnable threads (this one, helpers it started)
+/// are not competition; early in a link there are few to look at.
+pub(super) fn others() -> Option<(usize, usize)> {
+    let cpus = bald_pool_topology::usable_cpus();
+    let running = runnable(&File::open("/proc/loadavg").ok()?)?;
+    Some((running.saturating_sub(own_runnable()), cpus))
+}
+
+/// Threads of this process that are runnable now. Early in a link there
+/// are few. (Counting every thread instead let 96 concurrent links run
+/// wider and use 9% more CPU.)
+fn own_runnable() -> usize {
+    let Ok(tasks) = std::fs::read_dir("/proc/self/task") else { return 1 };
+    tasks
+        .filter_map(|task| std::fs::read_to_string(task.ok()?.path().join("stat")).ok())
+        // "tid (name) S ...": the state follows the last ')'.
+        .filter(|stat| stat.rsplit_once(')').is_some_and(|(_, rest)| rest.trim_start().starts_with('R')))
+        .count()
+        .max(1)
+}
+
+/// Whether this thread has waited for a CPU at least a tenth as long as it
+/// has run (`/proc/thread-self/schedstat`: run and run-queue wait in ns). A
+/// link a few milliseconds in waits that long only on a crowded machine.
+pub(super) fn contended() -> Option<bool> {
+    let text = std::fs::read_to_string("/proc/thread-self/schedstat").ok()?;
+    let mut fields = text.split_ascii_whitespace().map(str::parse::<u64>);
+    let (run, wait) = (fields.next()?.ok()?, fields.next()?.ok()?);
+    Some(wait.saturating_mul(10) > run)
+}
+
+/// Tasks runnable system-wide now.
+fn runnable(loadavg: &File) -> Option<usize> {
+    let mut text = [0u8; 128];
+    let read = loadavg.read_at(&mut text, 0).ok()?;
+    // "0.52 0.58 0.59 3/1280 12345": runnable/total is the fourth field.
+    let field = std::str::from_utf8(&text[..read]).ok()?.split_ascii_whitespace().nth(3)?;
+    field.split_once('/')?.0.parse().ok()
+}
+
+impl LoadSlots {
+    pub(super) fn start() -> Option<Self> {
+        let loadavg = File::open("/proc/loadavg").ok()?;
+        let cpus = bald_pool_topology::usable_cpus();
+        // Workers waiting for a token refresh the sampled budget: no thread
+        // of its own, and no sampling while every worker is running or idle.
+        let shared = Arc::new_cyclic(|this: &Weak<Shared>| {
+            let this = this.clone();
+            let gate = rayon::WorkerGate::polled(PERIOD, move || {
+                if let Some(shared) = this.upgrade() {
+                    shared.refresh();
+                }
+            });
+            Shared { loadavg, cpus, gate: Arc::new(gate), sampled: AtomicU64::new(0), epoch: Instant::now() }
+        });
+        shared.gate.set_tokens(shared.budget()?);
+        let capacity = Arc::downgrade(&shared);
+        bald_execution::set_worker_gate(shared.gate.clone(), move || {
+            capacity.upgrade().map_or(1, |shared| 1 + shared.gate.tokens())
+        });
+        Some(Self { shared })
+    }
+
+    pub(super) fn held(&self) -> usize {
+        self.shared.gate.tokens()
+    }
+}
+
+impl Drop for LoadSlots {
+    fn drop(&mut self) {
+        self.shared.gate.open();
+    }
+}
+
+impl Shared {
+    /// Tokens for workers beyond worker 0: allowed CPUs not running others.
+    fn budget(&self) -> Option<usize> {
+        let running = runnable(&self.loadavg)?;
+        let others = running.saturating_sub(OWN_UNLEASED + self.gate.leased());
+        Some(self.cpus.saturating_sub(1 + others))
+    }
+
+    /// Re-sample at most once per period, whichever waiter asks first.
+    fn refresh(&self) {
+        let now = u64::try_from(self.epoch.elapsed().as_micros()).unwrap_or(u64::MAX);
+        let last = self.sampled.load(Ordering::Relaxed);
+        let period = u64::try_from(PERIOD.as_micros()).unwrap_or(u64::MAX);
+        if now.saturating_sub(last) < period
+            || self.sampled.compare_exchange(last, now, Ordering::Relaxed, Ordering::Relaxed).is_err()
+        {
+            return;
+        }
+        if let Some(budget) = self.budget() {
+            self.gate.set_tokens(budget);
+        }
+    }
+}

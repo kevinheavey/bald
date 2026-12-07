@@ -6,7 +6,6 @@ mod relink;
 use anyhow::Result;
 use bald_error::ResultExt as _;
 use bald_error_core::ErrorKind;
-use bald_input_cache_io::output_digest::OutputDigests;
 
 /// Parser entry points used by the separate cargo-fuzz workspace.
 #[cfg(feature = "fuzzing")]
@@ -55,7 +54,12 @@ pub fn run_impl(
     let done = ((recording || early) && opts.fork && !bald_env::isolated::active())
         .then(|| bald_subprocess::fork_early_exit(&opts.output))
         .flatten();
+    // In a build, workers past the recipe's own slot wait for capacity.
+    let automatic = process && opts.threads.is_none() && !workers.configured();
+    let sizes = (None, None, opts.inputs.len());
+    let slots = automatic.then(|| bald_jobserver::JobSlots::join_build(sizes)).flatten();
     let result = link::link(&opts, &diagnostics, args, workers, done);
+    drop(slots);
     if let Some(trace) = &opts.input_trace {
         trace.flush();
     }
@@ -70,70 +74,4 @@ fn recording_lock(output: &std::path::Path) -> Option<std::fs::File> {
     let file = std::fs::File::options().create(true).truncate(false).write(true).open(path).ok()?;
     file.lock().ok()?;
     Some(file)
-}
-
-fn publish(
-    opts: &bald_wasm_options::Options,
-    diagnostics: &bald_args_diagnostics::Diagnostics,
-    linked: bald_wasm_output::output::Linked,
-    digests: Option<&OutputDigests>,
-    check: impl FnOnce(&[(std::path::PathBuf, std::path::PathBuf)]) -> Result<()>,
-) -> Result<()> {
-    let bald_wasm_output::output::Linked { mut bytes, staged, .. } = linked;
-    if opts.fatal_warnings && diagnostics.warnings() != 0 {
-        return Err(bald_error::fatal_warnings().into());
-    }
-    if opts.lto_adapter.index_only {
-        return opts.saved_lto.as_ref().map_or(Ok(()), |saved| saved.publish(None, check));
-    }
-    if let Some(build_id) = &opts.build_id {
-        build_id.append(&mut bytes)?;
-    }
-    if let Some(saved) = &opts.saved_lto {
-        let full_image = staged.is_none();
-        let mut tmp = if let Some(staged) = staged {
-            staged.complete(&bytes)?
-        } else {
-            let mut tmp = bald_wasm_output::output::temporary_for(&opts.output)?;
-            std::io::Write::write_all(&mut tmp, &bytes)?;
-            tmp
-        };
-        std::io::Write::flush(&mut tmp)?;
-        if opts.output.as_os_str() == "-" {
-            saved.publish(None, check)?;
-            return std::io::copy(&mut std::fs::File::open(tmp.path())?, &mut std::io::stdout().lock())
-                .map(|_| ())
-                .map_err(Into::into);
-        }
-        if bald_special_output::is_special(&opts.output) {
-            saved.publish(None, check)?;
-            return bald_special_output::copy_into(tmp.path(), &opts.output);
-        }
-        saved.publish(Some((tmp.path(), &opts.output)), check)?;
-        if full_image && let Some(digests) = digests {
-            digests.note_written(&opts.output, &[&bytes]);
-        }
-        return Ok(());
-    }
-    if let Some(staged) = staged {
-        debug_assert!(opts.build_id.is_none() && !opts.relocatable());
-        return staged.finish(&bytes, &opts.output);
-    }
-    if opts.output.as_os_str() == "-" {
-        use std::io::Write;
-        return std::io::stdout().lock().write_all(&bytes).map_err(Into::into);
-    }
-    // Atomic publication also preserves an existing output on any earlier failure.
-    let mut tmp = bald_wasm_output::output::temporary_for(&opts.output)?;
-    std::io::Write::write_all(&mut tmp, &bytes)?;
-    // `-o /dev/null` and friends are written through, never replaced.
-    if bald_special_output::is_special(&opts.output) {
-        std::io::Write::flush(&mut tmp)?;
-        return bald_special_output::copy_into(tmp.path(), &opts.output);
-    }
-    // The bytes are the output: where the cache needs its digest, hash them.
-    if let Some(digests) = digests {
-        digests.note_written(&opts.output, &[&bytes]);
-    }
-    bald_wasm_output::output::publish(tmp, &opts.output)
 }

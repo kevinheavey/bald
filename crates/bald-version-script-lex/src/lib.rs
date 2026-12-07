@@ -124,7 +124,7 @@ fn tokenize_lines_in_parallel(
     if !lld || b.len() < 4 * RUN {
         return None;
     }
-    let threads = std::thread::available_parallelism().map_or(1, usize::from).min(16).min(b.len() / RUN);
+    let threads = bald_execution::parallelism().min(16).min(b.len() / RUN);
     if threads < 2 {
         return None;
     }
