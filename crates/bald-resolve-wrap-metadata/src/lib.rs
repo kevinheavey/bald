@@ -2,7 +2,7 @@
 use bald_input_name::NameHashKeys;
 use bald_input_types::{FileId, FileRef, GlobalId};
 use bald_resolve_types::{
-    Definition, Global, RANK_STRONG, RANK_UNDEF, RANK_WEAK, NameIndex, StrongReference, intern_extra, lookup_gidx,
+    Definition, Global, NameIndex, RANK_STRONG, RANK_UNDEF, RANK_WEAK, StrongReference, intern_extra, lookup_gidx,
     merge_visibility,
 };
 
