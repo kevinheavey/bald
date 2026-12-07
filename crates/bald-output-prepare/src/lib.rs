@@ -547,6 +547,10 @@ pub fn map_output(request: MapRequest<'_>) -> Result<MappedOutput> {
             libc::madvise(map.as_mut_ptr().cast::<libc::c_void>(), map.len(), libc::MADV_HUGEPAGE);
             libc::madvise(map.as_mut_ptr().cast::<libc::c_void>(), map.len(), libc::MADV_RANDOM);
         }
+    } else if !reused && bald_large_folio_output::large_folios(file) {
+        // Workers then fault fresh output pages in large folios (see the crate);
+        // reused outputs were not measured.
+        unsafe { libc::madvise(map.as_mut_ptr().cast::<libc::c_void>(), map.len(), libc::MADV_HUGEPAGE) };
     }
 
     let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));

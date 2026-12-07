@@ -5610,6 +5610,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-large-folio-output"
+version = "1.0.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "bald-layout"
 version = "1.0.0"
 dependencies = [
@@ -12458,6 +12465,7 @@ dependencies = [
  "bald-input-cache-state",
  "bald-input-storage",
  "bald-input-types",
+ "bald-large-folio-output",
  "bald-layout-merge-types",
  "bald-output-apply-types",
  "bald-output-build",

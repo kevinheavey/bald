@@ -17,6 +17,7 @@ bald-output-prepopulate.workspace = true
 bald-bucket-sort.workspace = true
 bald-elf-types.workspace = true
 bald-elf-code-fill.workspace = true
+bald-large-folio-output.workspace = true
 bald-layout-merge-types.workspace = true
 bald-output-policy.workspace = true
 anyhow.workspace = true
