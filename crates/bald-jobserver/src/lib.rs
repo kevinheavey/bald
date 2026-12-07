@@ -1,5 +1,6 @@
 //! Size a link's workers to the CPUs it can have. Inside a GNU Make or Cargo
-//! build, a link joins the build's jobserver: the recipe's own slot runs one
+//! build (on Windows, Cargo's or make's named semaphore), a link joins the
+//! build's jobserver: the recipe's own slot runs one
 //! worker, and each further worker leases a token taken as the build frees
 //! one. Without a jobserver, the budget is the allowed CPUs that other
 //! runnable tasks leave idle. Either way a link started on a busy machine
@@ -8,12 +9,16 @@
 mod linux;
 #[cfg(target_os = "linux")]
 mod load;
+#[cfg(windows)]
+mod windows;
 
 /// This link's admission budget. Dropping it returns any tokens to the build
 /// and admits every worker.
 pub struct JobSlots {
     #[cfg(target_os = "linux")]
     inner: Inner,
+    #[cfg(windows)]
+    slots: windows::Slots,
 }
 
 /// Below this, a link is over before capacity changes much, and a full
@@ -95,7 +100,17 @@ impl JobSlots {
             }
             Some(Self { inner })
         }
-        #[cfg(not(target_os = "linux"))]
+        // Cargo hands rustc, and so the linker, a semaphore jobserver. Without
+        // one, Windows sizing is unchanged: it has no load average to read.
+        #[cfg(windows)]
+        {
+            let slots = windows::Slots::join_build(!is_giant(sizes))?;
+            if is_short(sizes) {
+                bald_execution::size_pools_to_capacity();
+            }
+            Some(Self { slots })
+        }
+        #[cfg(not(any(target_os = "linux", windows)))]
         {
             let _ = sizes;
             None
@@ -145,7 +160,11 @@ impl JobSlots {
                 Inner::Load(slots) => slots.held(),
             }
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(windows)]
+        {
+            self.slots.held()
+        }
+        #[cfg(not(any(target_os = "linux", windows)))]
         {
             0
         }

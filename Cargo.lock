@@ -5607,6 +5607,7 @@ dependencies = [
  "bald-pool-topology",
  "bald-rayon",
  "libc",
+ "windows-sys",
 ]
 
 [[package]]

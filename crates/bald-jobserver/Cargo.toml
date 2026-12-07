@@ -18,5 +18,10 @@ bald-pool-topology.workspace = true
 libc.workspace = true
 rayon.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+bald-env.workspace = true
+rayon.workspace = true
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Threading"] }
+
 [lints]
 workspace = true
