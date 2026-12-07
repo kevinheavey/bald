@@ -64,6 +64,7 @@ jobs:
           cargo fmt --manifest-path fuzz/Cargo.toml -- --check
           cargo fmt --manifest-path third-party/rayon-core/Cargo.toml -- --check
       - name: Native LTO build prerequisites
+        if: ${{ !cancelled() }}
         run: sudo apt-get update && sudo apt-get install -y clang llvm llvm-dev lld
       - name: Apple-target Rust compilation (no Apple linker or SDK required)
         run: |
@@ -76,8 +77,6 @@ jobs:
           cargo clippy --manifest-path fuzz/Cargo.toml --all-targets --locked -- -D warnings
           cargo clippy --manifest-path third-party/rayon-core/Cargo.toml --all-targets --locked -- -D warnings
           cargo test --manifest-path third-party/rayon-core/Cargo.toml --locked
-      - name: Source guards and release harness tests
-        run: scripts/test-all.sh --release-checks harnesses
       - name: Wasmparser fork
         run: |
           cargo test --manifest-path third-party/wasmparser/Cargo.toml --locked
@@ -85,6 +84,11 @@ jobs:
           cargo check --manifest-path third-party/wasmparser/Cargo.toml --locked --no-default-features
           uv run --managed-python --script scripts/test-wasmparser-fork.py --directory "$RUNNER_TEMP/wasmparser-oracle" --modules 2000
           uv run --managed-python --script scripts/test-wasmparser-fork.py --directory "$RUNNER_TEMP/wasmparser-rollback" --modules 200 --try-op
+
+      # Keep the independent harness diagnostics even when a lint or format check fails.
+      - name: Source guards and release harness tests
+        if: ${{ !cancelled() }}
+        run: scripts/test-all.sh --release-checks harnesses
 
   release-validation:
     runs-on: ubuntu-24.04
