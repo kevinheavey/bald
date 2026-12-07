@@ -1,5 +1,6 @@
 use bald_error::implementation::integer_context as int_context;
 use bald_input_patch_relocs::PatchReloc;
+use bald_input_patch_relocs::width::ScalarWidth;
 use bald_input_patch_spans::union::WindowView;
 use std::ops::Range;
 mod loader;
@@ -391,15 +392,7 @@ pub fn validate_patch_plan<'a>(
                     }
                     let mut writes = Vec::with_capacity(transplants.len());
                     for transplant in transplants {
-                        let width = match transplant.reloc {
-                            PatchReloc::Fixed(width @ (1 | 2 | 4 | 8))
-                            | PatchReloc::Pc(width @ (2 | 4 | 8))
-                            | PatchReloc::Abs(width @ (2 | 4 | 8)) => usize::from(width),
-                            PatchReloc::Branch26(_) => 4,
-                            PatchReloc::Abs(_) | PatchReloc::Pc(_) | PatchReloc::Fixed(_) => {
-                                anyhow::bail!("invalid relocation transplant width")
-                            }
-                        };
+                        let width = usize::from(transplant.reloc.width());
                         let old_offset = usize::try_from(transplant.old_offset)
                             .map_err(|error| int_context(error, "old transplant offset exceeds address space"))?;
                         let new_offset = usize::try_from(transplant.new_offset)
@@ -416,9 +409,7 @@ pub fn validate_patch_plan<'a>(
                             map,
                             &originals,
                             output_offset,
-                            old_offset,
-                            new_offset,
-                            (transplant.reloc, width),
+                            *transplant,
                             &patch_file.data[section.src_off + new_offset..section.src_off + new_end],
                         )?);
                     }
@@ -634,34 +625,38 @@ fn compile_transplant(
     map: &[u8],
     originals: &[ValidatedWrite],
     output_offset: usize,
-    old_offset: usize,
-    new_offset: usize,
-    reloc: (bald_input_patch_relocs::PatchReloc, usize),
+    transplant: bald_input_patch_relocs::RelocTransplant,
     input: &[u8],
 ) -> Result<ValidatedWrite> {
-    use bald_input_patch_relocs::PatchReloc;
-    let (kind, width) = reloc;
+    let kind = transplant.reloc;
+    let width = usize::from(kind.width());
+    let old_offset = transplant.old_offset as usize;
+    let new_offset = transplant.new_offset as usize;
 
     let start = output_offset.checked_add(old_offset).context("transplant output offset overflows")?;
     let end = start.checked_add(width).context("old transplant range overflows")?;
     let source = map.get(start..end).context("old transplant range exceeds output")?;
+    // The common case has no prior code repairs. Read the field directly
+    // from the image, restoring a local copy only for overlapping repairs.
     let mut restored = [0; 8];
-    anyhow::ensure!(width <= restored.len(), "invalid transplant width");
-    restored[..width].copy_from_slice(source);
     let first = originals.partition_point(|write| write.output.end() <= start);
-    for write in originals[first..].iter().take_while(|write| write.output.start < end) {
-        let a = start.max(write.output.start);
-        let b = end.min(write.output.end());
-        restored[a - start..b - start].copy_from_slice(&write.bytes()[a - write.output.start..b - write.output.start]);
-    }
-    let old = &restored[..width];
-    let delta = i64::try_from(old_offset).map_err(|e| int_context(e, "old transplant offset exceeds i64"))?
-        - i64::try_from(new_offset).map_err(|e| int_context(e, "new transplant offset exceeds i64"))?;
+    let old = if originals.get(first).is_some_and(|write| write.output.start < end) {
+        restored[..width].copy_from_slice(source);
+        for write in originals[first..].iter().take_while(|write| write.output.start < end) {
+            let a = start.max(write.output.start);
+            let b = end.min(write.output.end());
+            restored[a - start..b - start]
+                .copy_from_slice(&write.bytes()[a - write.output.start..b - write.output.start]);
+        }
+        &restored[..width]
+    } else {
+        source
+    };
     if matches!(kind, PatchReloc::Fixed(_) | PatchReloc::Branch26(_)) {
         anyhow::ensure!(old_offset == new_offset, "fixed relocation window moved");
     }
     let big = map.get(5) == Some(&ELFDATA2MSB);
-    let value = match kind {
+    let bytes = match kind {
         PatchReloc::Branch26(call) => {
             let machine = if big { [0, 183] } else { [183, 0] };
             anyhow::ensure!(map.get(18..20) == Some(&machine), "branch transplant requires AArch64");
@@ -672,43 +667,22 @@ fn compile_transplant(
                 old & 0xfc00_0000 == expected && new & 0xfc00_0000 == expected,
                 "branch transplant opcode changed or was relaxed"
             );
-            u64::from(old)
+            u64::from(old).to_le_bytes()
         }
-        PatchReloc::Pc(2) => {
-            let bytes: [u8; 2] = old.try_into().context("invalid PC16 transplant width")?;
-            let old = if big { i16::from_be_bytes(bytes) } else { i16::from_le_bytes(bytes) };
-            let adjusted = i64::from(old) + delta;
-            u64::from(
-                i16::try_from(adjusted).map_err(|e| int_context(e, "transplanted PC16 out of range"))?.cast_unsigned(),
-            )
+        PatchReloc::Pc(field) => {
+            field.project_pc(old, transplant.old_offset, transplant.new_offset, big).with_context(|| match field {
+                ScalarWidth::B2 => "transplanted PC16 out of range",
+                ScalarWidth::B4 => "transplanted PC32 out of range",
+                ScalarWidth::B8 => "invalid PC64 transplant width",
+            })?
         }
-        PatchReloc::Pc(4) => {
-            let bytes: [u8; 4] = old.try_into().context("invalid PC32 transplant width")?;
-            let old = if big { i32::from_be_bytes(bytes) } else { i32::from_le_bytes(bytes) };
-            let adjusted = i64::from(old) + delta;
-            u64::from(
-                i32::try_from(adjusted).map_err(|e| int_context(e, "transplanted PC32 out of range"))?.cast_unsigned(),
-            )
-        }
-        PatchReloc::Pc(8) => {
-            let bytes: [u8; 8] = old.try_into().context("invalid PC64 transplant width")?;
-            let old = if big { i64::from_be_bytes(bytes) } else { i64::from_le_bytes(bytes) };
-            old.wrapping_add(delta).cast_unsigned()
-        }
-        PatchReloc::Abs(2 | 4 | 8) | PatchReloc::Fixed(1 | 2 | 4 | 8) => {
-            let mut bytes = [0u8; 8];
+        PatchReloc::Abs(_) | PatchReloc::Fixed(_) => {
+            let mut bytes = [0; 8];
             bytes[..width].copy_from_slice(old);
-            u64::from_le_bytes(bytes)
-        }
-        PatchReloc::Abs(_) | PatchReloc::Pc(_) | PatchReloc::Fixed(_) => {
-            anyhow::bail!("invalid relocation transplant width")
+            bytes
         }
     };
     let output_start = output_offset.checked_add(new_offset).context("new transplant output offset overflows")?;
     let output_end = output_start.checked_add(width).context("new transplant output range overflows")?;
-    let mut bytes = value.to_le_bytes();
-    if big && matches!(kind, PatchReloc::Pc(_)) {
-        bytes[..width].reverse();
-    }
     Ok(ValidatedWrite { output: ValidatedRange { start: output_start, end: output_end }, bytes })
 }

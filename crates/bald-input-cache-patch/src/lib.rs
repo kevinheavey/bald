@@ -15,7 +15,7 @@ use bald_elf_types::{
     Arch, R_AARCH64_ABS32, R_AARCH64_ABS64, R_AARCH64_PREL32, R_AARCH64_PREL64, R_RISCV_32, R_RISCV_32_PCREL,
     R_RISCV_64, R_X86_64_32, R_X86_64_32S, R_X86_64_64, R_X86_64_PC32, R_X86_64_PC64, R_X86_64_PLT32,
 };
-use bald_incremental_slots::incremental_slot_of;
+use bald_incremental_slots::checked_incremental_slot;
 use bald_input_cache_fingerprint::{PatchBlobView, decode_patch_blob};
 use bald_input_fingerprint::{Fingerprint, SectionCheck, aggregate_hash, fingerprint_for_patch_reusing};
 use bald_input_patch_bytes::InputBytes;
@@ -474,7 +474,7 @@ pub fn build_patch_file(
                 && !(pb.incremental
                     && cached.incremental
                     && pb.flags[i] & (2 | 64) == 2
-                    && incremental_slot_of(job_size) == incremental_slot_of(sec.body.len as u64))
+                    && checked_incremental_slot(job_size)? == checked_incremental_slot(sec.body.len as u64)?)
             {
                 return None;
             }
@@ -521,7 +521,7 @@ pub fn build_patch_file(
         // old relocation offsets are positions in the PREVIOUS content
         // (which may itself have drifted within the slot via an earlier
         // patch); the slot is the readable bound, not the layout-time size.
-        let slot = incremental_slot_of(old_size);
+        let slot = checked_incremental_slot(old_size)?;
         // A thunk can occupy nominal slot slack. A resize would overwrite it
         // or leave it at an address a cold link moves: only reuse plain fill.
         let tail_at = usize::try_from(out_off.checked_add(old_size)?).ok()?;
@@ -550,7 +550,7 @@ pub fn build_patch_file(
                 capacity: slot,
             });
         }
-        if incremental_slot_of(job_size) != slot || incremental_slot_of(sec.body.len as u64) != slot {
+        if checked_incremental_slot(job_size)? != slot || checked_incremental_slot(sec.body.len as u64)? != slot {
             return None;
         }
         let snapshot = pb.relocation_snapshot(section)?;

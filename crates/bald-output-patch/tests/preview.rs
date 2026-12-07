@@ -1,4 +1,5 @@
 use bald_input_cache_patch::{FieldWrite, PatchFile, PatchMode, PatchPlan, PatchSec};
+use bald_input_patch_relocs::width::ScalarWidth;
 use bald_input_patch_relocs::{PatchReloc, RelocTransplant};
 use bald_input_patch_spans::union::{RegularWindows, WindowUnion};
 use bald_input_patch_spans::{GapCopy, PatchWindow};
@@ -78,8 +79,8 @@ fn bounded_reads_match_native_window_gap_and_resize_execution() {
                 new_size: 17,
                 slot: 32,
                 transplants: vec![
-                    RelocTransplant { old_offset: 0, new_offset: 8, reloc: PatchReloc::Abs(8) },
-                    RelocTransplant { old_offset: 12, new_offset: 0, reloc: PatchReloc::Pc(4) },
+                    RelocTransplant { old_offset: 0, new_offset: 8, reloc: PatchReloc::Abs(ScalarWidth::B8) },
+                    RelocTransplant { old_offset: 12, new_offset: 0, reloc: PatchReloc::Pc(ScalarWidth::B4) },
                 ],
                 snapshot_file_off: 0,
                 new_rela: Vec::new(),
