@@ -263,10 +263,13 @@ impl Registry {
 
         let registry = Arc::new(Registry {
             thread_infos: stealers.into_iter().map(ThreadInfo::new).collect(),
-            sleep: Sleep::new(n_threads, builder.get_worker_gate().cloned()),
+            // A caller-owned worker 0 runs pool work only while its thread is
+            // inside the pool, so the gate's "worker 0 always runs" premise
+            // fails: such pools are not gated.
+            sleep: Sleep::new(n_threads, builder.get_worker_gate().filter(|_| !builder.use_current_thread).cloned()),
             short_idle_search: builder.short_idle_search,
             skip_empty_stealers: builder.skip_empty_stealers,
-            worker_gate: builder.take_worker_gate(),
+            worker_gate: builder.take_worker_gate().filter(|_| !builder.use_current_thread),
             injected_jobs: Injector::new(),
             broadcasts: Mutex::new(broadcasts),
             terminate_count: AtomicUsize::new(1),
@@ -616,13 +619,22 @@ struct ThreadInfo {
     /// reaches zero.
     terminate: OnceLatch,
 
+    /// Jobs this worker has started, for gated pools' stall detection.
+    started: crossbeam_utils::CachePadded<AtomicUsize>,
+
     /// the "stealer" half of the worker's deque
     stealer: Stealer<JobRef>,
 }
 
 impl ThreadInfo {
     fn new(stealer: Stealer<JobRef>) -> ThreadInfo {
-        ThreadInfo { primed: LockLatch::new(), stopped: LockLatch::new(), terminate: OnceLatch::new(), stealer }
+        ThreadInfo {
+            primed: LockLatch::new(),
+            stopped: LockLatch::new(),
+            terminate: OnceLatch::new(),
+            started: crossbeam_utils::CachePadded::new(AtomicUsize::new(0)),
+            stealer,
+        }
     }
 }
 
@@ -748,7 +760,9 @@ impl WorkerThread {
     }
 
     fn has_injected_job(&self) -> bool {
-        !self.stealer.is_empty() || self.registry.has_injected_job()
+        // An unleased worker may not take injected work, so it must not stay
+        // awake for it (in a nested wait it would spin a core).
+        !self.stealer.is_empty() || (self.registry.sleep.may_steal(self.index) && self.registry.has_injected_job())
     }
 
     /// Wait until the latch is set. Try to keep busy by popping and
@@ -1002,19 +1016,47 @@ impl WorkerThread {
         }
     }
 
+    /// Work this worker could take if it held a lease: injected jobs or
+    /// another worker's deque.
+    fn work_visible(&self) -> bool {
+        self.registry.has_injected_job() || self.registry.thread_infos.iter().any(|t| !t.stealer.is_empty())
+    }
+
+    /// Jobs started anywhere in this pool so far.
+    fn jobs_started(&self) -> usize {
+        self.registry.thread_infos.iter().fold(0, |sum, t| sum.wrapping_add(t.started.load(Ordering::Relaxed)))
+    }
+
     #[cold]
     fn lease(&self, gate: &WorkerGate, idle_state: &IdleState, latch: &CoreLatch) {
         let sleep = &self.registry.sleep;
-        let visible =
-            self.registry.has_injected_job() || self.registry.thread_infos.iter().any(|t| !t.stealer.is_empty());
-        if !visible {
+        if !self.work_visible() {
             return;
         }
         if gate.try_lease() {
             sleep.set_leased(self.index);
-        } else if idle_state.is_main_loop() {
+        } else if !idle_state.is_main_loop() {
+            // Inside a job this worker may not wait for a lease; make sure
+            // worker 0 is not asleep while work it can take is queued.
+            sleep.wake_worker_zero();
+        } else {
             sleep.pause_idle(self.index);
-            if gate.wait_lease(|| latch.probe() || !self.stealer.is_empty()) {
+            // Stop waiting once the work is gone (worker 0 or a leased worker
+            // took it), on a broadcast for this worker, or on termination.
+            // If visible work stays queued while no job starts anywhere in the
+            // pool (worker 0 blocked outside Rayon on work only this queue
+            // holds), take a lease anyway rather than stall.
+            let mut progress = self.jobs_started();
+            let leased = gate.wait_lease(
+                || latch.probe() || !self.stealer.is_empty() || !self.work_visible(),
+                || {
+                    let now = self.jobs_started();
+                    let stalled = now == progress;
+                    progress = now;
+                    stalled
+                },
+            );
+            if leased {
                 sleep.set_leased(self.index);
             }
             sleep.resume_idle();
@@ -1074,7 +1116,18 @@ impl WorkerThread {
 
     #[inline]
     pub(super) unsafe fn execute(&self, job: JobRef) {
+        self.note_progress();
         job.execute();
+    }
+
+    /// Count a job started here, for a gated pool's stall check. Joins call
+    /// it too: they run their halves inline, never through `execute`.
+    #[inline]
+    pub(super) fn note_progress(&self) {
+        if self.registry.worker_gate.is_some() {
+            let started = &self.registry.thread_infos[self.index].started;
+            started.store(started.load(Ordering::Relaxed).wrapping_add(1), Ordering::Relaxed);
+        }
     }
 
     /// Try to steal a single job and return it.

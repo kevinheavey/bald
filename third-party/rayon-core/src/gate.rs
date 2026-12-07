@@ -8,6 +8,10 @@ use std::fmt;
 use std::sync::{Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+/// How long a worker waits for a lease before checking that its pool still
+/// makes progress without it.
+const STALL_CHECK: Duration = Duration::from_millis(50);
+
 /// Shared by every pool built with [`crate::ThreadPoolBuilder::worker_gate`].
 pub struct WorkerGate {
     state: Mutex<State>,
@@ -157,14 +161,25 @@ impl WorkerGate {
             state.leased -= 1;
             state.note_free();
         }
+        let waiting = state.waiting > 0;
+        drop(state);
+        // A freed token is for a worker that already waits for one.
+        if waiting {
+            self.changed.notify_all();
+        }
     }
 
     /// Wait for a lease, or until `stop` holds (checked after each wake).
-    /// Returns whether this worker now holds a lease.
-    pub(super) fn wait_lease(&self, stop: impl Fn() -> bool) -> bool {
+    /// Returns whether this worker now holds a lease. Every [`STALL_CHECK`]
+    /// the waiter asks `stalled`; when it says the pool made no progress
+    /// since the last check, the worker takes a lease beyond the budget (one
+    /// at a time per gate), so work that only a gated worker could run never
+    /// waits forever.
+    pub(super) fn wait_lease(&self, stop: impl Fn() -> bool, mut stalled: impl FnMut() -> bool) -> bool {
         self.lock().waiting += 1;
         (self.demand)();
         let mut state = self.lock();
+        let mut since_check = Instant::now();
         let leased = loop {
             if state.open {
                 break true;
@@ -177,18 +192,24 @@ impl WorkerGate {
             if stop() {
                 break false;
             }
-            state = match self.poll {
-                None => self.changed.wait(state).unwrap_or_else(|p| p.into_inner()),
-                Some(poll) => {
-                    let (state, timeout) = self.changed.wait_timeout(state, poll).unwrap_or_else(|p| p.into_inner());
-                    if !timeout.timed_out() {
-                        state
-                    } else {
-                        drop(state);
-                        (self.demand)();
-                        self.lock()
-                    }
+            if since_check.elapsed() >= STALL_CHECK {
+                since_check = Instant::now();
+                // One borrowed lease at a time: one more worker is enough to
+                // run what a blocked worker 0 waits for, and it bounds the
+                // overrun when worker 0 is only in one long job.
+                if stalled() && state.leased <= state.tokens {
+                    state.leased += 1;
+                    break true;
                 }
+            }
+            let wait = self.poll.unwrap_or(STALL_CHECK).min(STALL_CHECK);
+            let (next, timeout) = self.changed.wait_timeout(state, wait).unwrap_or_else(|p| p.into_inner());
+            state = if timeout.timed_out() && self.poll.is_some() {
+                drop(next);
+                (self.demand)();
+                self.lock()
+            } else {
+                next
             };
         };
         state.waiting -= 1;

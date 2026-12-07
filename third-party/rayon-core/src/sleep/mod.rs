@@ -129,6 +129,10 @@ impl Sleep {
         self.wake_specific_thread(0);
     }
 
+    pub(super) fn wake_worker_zero(&self) {
+        self.wake_specific_thread(0);
+    }
+
     pub(super) fn resume_idle(&self) {
         self.counters.add_inactive_thread();
     }
