@@ -712,6 +712,12 @@ pub fn merge_with_servers(
         .map(|source| source.map_or_else(Map::default, |index| merged.maps[index].clone()))
         .collect();
     merged.unusable = unusable;
+    // A type server holds each record in its own allocation: freeing a large
+    // /Zi link's servers on one thread took 0.18 s, so free them on every worker.
+    drop(parsed);
+    drop(buffers);
+    sources.into_par_iter().for_each(drop);
+    phase("pe-pdb-types-free");
     Ok(Some(merged))
 }
 
