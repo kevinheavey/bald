@@ -40,7 +40,14 @@ jobs:
           )
           rustup toolchain install "$version" --profile minimal
       - name: Install SemVer checker
-        run: cargo install cargo-semver-checks --version 0.51.0 --locked
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl --fail --silent --show-error --location --retry 3 \
+            https://github.com/obi1kenobi/cargo-semver-checks/releases/download/v0.51.0/cargo-semver-checks-x86_64-unknown-linux-gnu.tar.gz \
+            --output cargo-semver-checks.tar.gz
+          echo "cacadafaa5cd27ae6d05a74a103266917ebab4c5e43c898360e177d4fbf06a65  cargo-semver-checks.tar.gz" | sha256sum --check
+          tar -xzf cargo-semver-checks.tar.gz -C "${CARGO_HOME:-$HOME/.cargo}/bin" cargo-semver-checks
+          cargo semver-checks --version
       - name: Test the release gate
         run: uv run --managed-python --script scripts/test-publish-crate.py
       - name: Check the selected release and package
