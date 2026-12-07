@@ -12,7 +12,8 @@ from pathlib import Path
 
 COMMENT = re.compile(r"//[^\n]*")
 USE = re.compile(r"(?<![\w.'\"])use\s+(?:::)?[A-Za-z_{][^;]*;")
-STAR = re.compile(r"([\w:]*)::\s*\*")
+GLOB = re.compile(r"::\s*\*")
+STAR = re.compile(r"([\w:]*)" + GLOB.pattern)
 MOD = re.compile(r"^(\s*)(?:pub(?:\([^)]*\))?\s+)?mod\s+\w+\s*\{")
 
 
@@ -39,6 +40,8 @@ def main() -> int:
             if "target" in source.relative_to(root).parts:
                 continue
             text = COMMENT.sub(lambda comment: " " * len(comment.group(0)), source.read_text("utf-8"))
+            if not GLOB.search(text):
+                continue
             lines = text.split("\n")
             for statement in USE.finditer(text):
                 for star in STAR.finditer(statement.group(0)):
