@@ -5,11 +5,23 @@ use bald_input_cache_state::{CacheRecorder, note_miss};
 use std::path::Path;
 
 pub fn exists(cache: CacheRecorder<'_>, path: &Path) -> bool {
-    let found = path.exists();
+    let found = entry_exists(path);
     if !found {
         note_miss(cache, path);
     }
     found
+}
+
+/// `path.exists()`, which on Windows opens the file: read its directory
+/// entry instead, unless it is a link or directory.
+fn entry_exists(path: &Path) -> bool {
+    #[cfg(windows)]
+    match bald_input_name::windows_entry(path) {
+        Ok(entry) if entry.is_plain_file() => return true,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return false,
+        _ => {}
+    }
+    path.exists()
 }
 
 pub fn is_file(cache: CacheRecorder<'_>, path: &Path) -> bool {

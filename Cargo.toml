@@ -196,7 +196,7 @@ bald-elf-driver = { path = "crates/bald-elf-driver", version = "1.0.0" }
 bald-elf-driver-inputs = { path = "crates/bald-elf-driver-inputs", version = "1.0.0" }
 bald-elf-driver-state = { path = "crates/bald-elf-driver-state", version = "1.0.0" }
 bald-elf-error-policy = { path = "crates/bald-elf-error-policy", version = "1.0.0" }
-bald-elf-estimate = { path = "crates/bald-elf-estimate", version = "1.1.0" }
+bald-elf-estimate = { path = "crates/bald-elf-estimate", version = "1.2.0" }
 bald-elf-expression-demand = { path = "crates/bald-elf-expression-demand", version = "1.0.0" }
 bald-elf-extraction-dependencies = { path = "crates/bald-elf-extraction-dependencies", version = "1.0.0" }
 bald-elf-finish = { path = "crates/bald-elf-finish", version = "1.0.0" }

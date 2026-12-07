@@ -2199,7 +2199,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-estimate"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "bald-args-common",
  "bald-execution",
@@ -5338,6 +5338,7 @@ dependencies = [
  "anyhow",
  "bald-input-cache-state",
  "bald-input-load",
+ "bald-input-name",
 ]
 
 [[package]]

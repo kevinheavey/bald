@@ -254,12 +254,7 @@ fn run(
     // build need not wait for them.
     let worth = parsed.common.inputs.len() >= 256
         || parsed.elf.linking.incremental
-        || cfg!(windows)
-            && direct_input_paths(&parsed.common.inputs)
-                .filter_map(|path| std::fs::metadata(path).ok())
-                .map(|metadata| metadata.len())
-                .sum::<u64>()
-                >= 256 << 20;
+        || cfg!(windows) && bald_elf_estimate::lengths_reach(direct_input_paths(&parsed.common.inputs), 256 << 20);
     let done_fd = if parsed.common.fork && !bald_env::isolated::active() {
         subprocess::early_exit(&parsed.common.output, worth)
     } else {

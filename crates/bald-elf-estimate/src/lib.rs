@@ -124,6 +124,16 @@ fn file_len(path: &std::path::Path) -> std::io::Result<u64> {
     std::fs::metadata(path).map(|metadata| metadata.len())
 }
 
+/// Whether the files at `paths` add up to at least `limit` bytes, sizing
+/// each only until they do; a missing one adds nothing.
+pub fn lengths_reach<'a>(paths: impl IntoIterator<Item = &'a str>, limit: u64) -> bool {
+    let mut total = 0u64;
+    paths.into_iter().any(|path| {
+        total = total.saturating_add(file_len(std::path::Path::new(path)).unwrap_or(0));
+        total >= limit
+    })
+}
+
 fn price(input: &Input) -> u64 {
     match &input.kind {
         InputKind::File(path) => file_len(std::path::Path::new(path.as_ref()))

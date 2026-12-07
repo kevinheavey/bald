@@ -1309,10 +1309,11 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-estimate"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "bald-args-common",
  "bald-execution",
+ "bald-input-name",
  "bald-jobserver",
  "bald-performance-policy",
  "bald-pool-policy",
