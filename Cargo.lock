@@ -4739,7 +4739,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-notes"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bald-binary-read",
  "bald-env",

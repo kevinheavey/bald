@@ -365,7 +365,7 @@ bald-input-cache-fingerprint = { path = "crates/bald-input-cache-fingerprint", v
 bald-input-cache-format = { path = "crates/bald-input-cache-format", version = "1.0.0" }
 bald-input-cache-io = { path = "crates/bald-input-cache-io", version = "1.0.0" }
 bald-input-cache-manifest = { path = "crates/bald-input-cache-manifest", version = "1.0.0" }
-bald-input-cache-notes = { path = "crates/bald-input-cache-notes", version = "1.0.0" }
+bald-input-cache-notes = { path = "crates/bald-input-cache-notes", version = "1.1.0" }
 bald-input-cache-patch = { path = "crates/bald-input-cache-patch", version = "1.0.0" }
 bald-input-cache-prepare = { path = "crates/bald-input-cache-prepare", version = "1.0.0" }
 bald-input-cache-refresh = { path = "crates/bald-input-cache-refresh", version = "1.0.0" }
