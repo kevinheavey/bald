@@ -16,7 +16,7 @@ pub fn sources_sha256() -> &'static str {
     include_str!(concat!(env!("OUT_DIR"), "/sources.sha256"))
 }
 
-/// The caller records probes and validates the helper ABI/runtime before use.
+/// The caller records probes and checks the helper's entry points and LLVM runtime before use.
 pub fn find(manifest: &Path, version: &str, runtime_image: &Path) -> Result<Option<PathBuf>> {
     if !manifest.try_exists()? {
         return Ok(None);
