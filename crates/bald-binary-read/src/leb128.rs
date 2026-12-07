@@ -22,9 +22,8 @@ pub fn read_uleb128_2_or_3<R, E>(
     fallback: fn(&mut R) -> Result<u32, E>,
 ) -> Result<u32, E> {
     let (bytes, position) = input(reader);
-    if let Some(bytes) = bytes.get(*position..)
-        && bytes.len() >= 2
-    {
+    // No `let` chain: the crate's minimum Rust is 1.85.
+    if let Some(bytes) = bytes.get(*position..).filter(|bytes| bytes.len() >= 2) {
         let low = u32::from(bytes[0] & 0x7f);
         if bytes[1] < 0x80 {
             *position += 2;
