@@ -186,7 +186,7 @@ pub fn resolve_phase1<'link>(
                     if key != 0 {
                         slots[i] = key | KEYED;
                     }
-                    sorted[p].write(Occ::original((fg + i) as u32, m.len, m.c, key != 0));
+                    sorted[p].write(Occ::original(i as u32, m.len, m.c, key != 0));
                 }
                 // SAFETY: the per-shard counts partition `0..n`, and the
                 // second metadata walk advances one matching cursor per row.
@@ -237,11 +237,11 @@ pub fn resolve_phase1<'link>(
                         // `peek` just proved that advancing yields this row.
                         let _ = next_wrapped.next();
                         let key = key_of(None, 0, (wrapped.hash, wrapped.confirm, wrapped.name.len()));
-                        (Occ::wrapped(sym, wrapped_index as u32, key != 0), wrapped.hash, key)
+                        (Occ::wrapped(i as u32, wrapped_index as u32, key != 0), wrapped.hash, key)
                     }
                     _ => {
                         let key = key_of(keys, i, (m.h, m.c, m.len as usize));
-                        (Occ::original(sym, m.len, m.c, key != 0), m.h, key)
+                        (Occ::original(i as u32, m.len, m.c, key != 0), m.h, key)
                     }
                 };
                 let p = cursor[shard_of_hash(hash)] as usize;
@@ -473,12 +473,12 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
         match occ.name() {
             OccName::Wrapped { index } => {
                 let wrapped = &wrapped[file_idx][index];
-                debug_assert_eq!(wrapped.sym, occ.sym);
+                debug_assert_eq!(wrapped.sym as usize, obj.first_global + occ.row as usize);
                 (wrapped.name, wrapped.confirm)
             }
             OccName::Original { len: 0, confirm } => (b"", confirm),
             OccName::Original { len: name_len, confirm } => {
-                let sym = &obj.symbols[occ.sym as usize];
+                let sym = &obj.symbols[obj.first_global + occ.row as usize];
                 // SAFETY: a non-zero `occ.len` from `GsymMeta` means
                 // `c_str_hash2` bounded the NUL scan inside the immutable
                 // `strtab`; the zero case took the branch above.
@@ -609,9 +609,9 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
                 if let Some(ahead) = &mut ahead {
                     ahead.step();
                 }
-                let sym_idx = occ.sym as usize;
+                let idx = occ.row as usize;
+                let sym_idx = fg + idx;
                 let sym = &obj.symbols[sym_idx];
-                let idx = sym_idx - fg;
                 let local = match occ.keyed() {
                     false => occ.local(),
                     true => {

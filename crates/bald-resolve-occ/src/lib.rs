@@ -7,7 +7,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// --wrap) name length, and keyed identity. Its deterministic route is already
 /// represented by which shard slice owns the entry, so it is not stored.
 pub struct Occ {
-    pub sym: u32,
+    /// The symbol's global row: its index minus its file's `first_global`.
+    pub row: u32,
     /// Name byte length; the slice itself is rebuilt from the symbol's
     /// strtab offset in phase 2 (16-byte entries instead of 40 — these
     /// tables are fresh arena pages, and pages are faults).
@@ -59,15 +60,15 @@ pub enum OccName {
 
 impl Occ {
     #[inline(always)]
-    pub const fn original(sym: u32, name_len: u32, confirm: u64, keyed: bool) -> Self {
+    pub const fn original(row: u32, name_len: u32, confirm: u64, keyed: bool) -> Self {
         debug_assert!(name_len < OccNameLength::WRAPPED);
-        Self { sym, name_len: OccNameLength::new(name_len, keyed), identity_or_wrapped: AtomicU64::new(confirm) }
+        Self { row, name_len: OccNameLength::new(name_len, keyed), identity_or_wrapped: AtomicU64::new(confirm) }
     }
 
     #[inline]
-    pub const fn wrapped(sym: u32, index: u32, keyed: bool) -> Self {
+    pub const fn wrapped(row: u32, index: u32, keyed: bool) -> Self {
         Self {
-            sym,
+            row,
             name_len: OccNameLength::new(OccNameLength::WRAPPED, keyed),
             identity_or_wrapped: AtomicU64::new(index as u64),
         }
@@ -197,7 +198,8 @@ impl<'a, 'link> Lookahead<'a, 'link> {
             if file != before {
                 Self::prefetch_files(cursor, file);
             }
-            if let Some(sym) = cursor.files[file].symbols.get(occ.sym as usize) {
+            let object = &cursor.files[file];
+            if let Some(sym) = object.symbols.get(object.first_global + occ.row as usize) {
                 prefetch_read(sym);
             }
         }

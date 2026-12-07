@@ -164,12 +164,13 @@ pub fn unique_sources<'a>(
     let mut sources = FxHashMap::default();
     for (file, (obj, (occs, offsets))) in files.iter().zip(per_file).enumerate() {
         for occ in &occs[offsets[shard] as usize..offsets[shard + 1] as usize] {
-            let sym = &obj.symbols[occ.sym as usize];
+            let index = obj.first_global + occ.row as usize;
+            let sym = &obj.symbols[index];
             if sym.binding() != bald_elf_types::STB_GNU_UNIQUE
                 || sym.is_undef()
                 || sym.is_common()
                 || obj
-                    .sym_real_section(occ.sym as usize)
+                    .sym_real_section(index)
                     .is_some_and(|section| discarded[file].as_ref().is_some_and(|mask| mask[section.index()]))
             {
                 continue;
