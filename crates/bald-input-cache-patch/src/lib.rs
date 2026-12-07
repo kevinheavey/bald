@@ -15,6 +15,7 @@ use bald_elf_types::{
     Arch, R_AARCH64_ABS32, R_AARCH64_ABS64, R_AARCH64_PREL32, R_AARCH64_PREL64, R_RISCV_32, R_RISCV_32_PCREL,
     R_RISCV_64, R_X86_64_32, R_X86_64_32S, R_X86_64_64, R_X86_64_PC32, R_X86_64_PC64, R_X86_64_PLT32,
 };
+use bald_incremental_slots::incremental_slot_of;
 use bald_input_cache_fingerprint::{PatchBlobView, decode_patch_blob};
 use bald_input_fingerprint::{Fingerprint, SectionCheck, aggregate_hash, fingerprint_for_patch_reusing};
 use bald_input_patch_bytes::InputBytes;
@@ -22,7 +23,6 @@ use bald_input_patch_compare::{Comparison, compare_output};
 use bald_input_patch_spans::union::WindowUnion;
 use bald_input_patch_spans::{GapCopy, PatchWindow, gap_copies};
 use bald_input_types::{SectionId, SymbolId};
-use bald_incremental_slots::incremental_slot_of;
 
 pub enum PatchMode {
     /// Same size: copy the new bytes, restore the previously-applied

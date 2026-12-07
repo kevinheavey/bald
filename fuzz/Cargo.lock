@@ -865,6 +865,7 @@ version = "1.0.0"
 dependencies = [
  "bald-pool-topology",
  "libc",
+ "windows-sys",
 ]
 
 [[package]]
@@ -1304,6 +1305,7 @@ version = "1.1.0"
 dependencies = [
  "bald-args-common",
  "bald-execution",
+ "bald-jobserver",
  "bald-performance-policy",
  "bald-pool-policy",
 ]

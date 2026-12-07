@@ -432,26 +432,26 @@ impl<'link> LazyRowSource<'link> {
     fn rows(&self) -> &[LazySym<'link>] {
         self.rows.get_or_init(|| {
             let slots = self.storage.with_arena(|arena| arena.slice_uninit::<LazySym<'link>>(self.meta.len()));
-            let rows = (self.records.as_chunks::<24>().0.iter().zip(self.meta))
-                .map(|(record, meta)| {
-                    let start = u32::from_le_bytes(record[..4].try_into().expect("four bytes")) as usize;
-                    let name = &self.strtab[start..start + meta.len as usize];
-                    match meta.lazy_kind().expect("an archive scan records each row's kind") {
-                        LazyKind::StrongUndef => LazySym::StrongUndef(name),
-                        LazyKind::WeakUndef => LazySym::WeakUndef(name),
-                        LazyKind::Def => LazySym::Def(name),
-                        LazyKind::StrongDef => LazySym::StrongDef(name),
-                        LazyKind::Common => LazySym::Common(name),
-                    }
-                });
+            let rows = (self.records.as_chunks::<24>().0.iter().zip(self.meta)).map(|(record, meta)| {
+                let start = u32::from_le_bytes(record[..4].try_into().expect("four bytes")) as usize;
+                let name = &self.strtab[start..start + meta.len as usize];
+                match meta.lazy_kind().expect("an archive scan records each row's kind") {
+                    LazyKind::StrongUndef => LazySym::StrongUndef(name),
+                    LazyKind::WeakUndef => LazySym::WeakUndef(name),
+                    LazyKind::Def => LazySym::Def(name),
+                    LazyKind::StrongDef => LazySym::StrongDef(name),
+                    LazyKind::Common => LazySym::Common(name),
+                }
+            });
             for (slot, row) in slots.iter_mut().zip(rows) {
                 slot.write(row);
             }
-            // SAFETY: every slot was written above. The rows borrow `strtab`
-            // and live in the storage's arena, both outliving any `'link`
-            // this source is viewed at (covariance only shortens it); they
-            // are read back only at `'link`.
-            unsafe { std::mem::transmute::<&[std::mem::MaybeUninit<LazySym<'link>>], &'static [LazySym<'static>]>(slots) }
+            // SAFETY: every slot was written above. The rows borrow `strtab` and live in the storage's
+            // arena, both outliving any `'link` this source is viewed at (covariance only shortens it);
+            // they are read back only at `'link`.
+            unsafe {
+                std::mem::transmute::<&[std::mem::MaybeUninit<LazySym<'link>>], &'static [LazySym<'static>]>(slots)
+            }
         })
     }
 }

@@ -34,7 +34,12 @@ impl<'a> Dependency<'a> {
         Ok(Some(Self { guid, age, name }))
     }
 
-    fn resolve(&self, module: &str, output_dir: Option<&Path>, is_file: &mut dyn FnMut(&Path) -> bool) -> Result<PathBuf> {
+    fn resolve(
+        &self,
+        module: &str,
+        output_dir: Option<&Path>,
+        is_file: &mut dyn FnMut(&Path) -> bool,
+    ) -> Result<PathBuf> {
         self.search_paths(module, output_dir).into_iter().find(|p| is_file(p))
             .with_context(|| format!("type-server PDB `{}` was not found at its recorded path, beside `{module}`, or in the output directory", self.name))
     }
@@ -92,9 +97,8 @@ impl Resolutions {
         if let Some((_, path)) = inputs.iter().find(|(guid, _)| *guid == dependency.guid) {
             return Ok(path.clone());
         }
-        dependency.resolve(module, output_dir, &mut |path| {
-            *self.0.entry(path.to_owned()).or_insert_with(|| path.is_file())
-        })
+        dependency
+            .resolve(module, output_dir, &mut |path| *self.0.entry(path.to_owned()).or_insert_with(|| path.is_file()))
     }
 }
 
