@@ -40,16 +40,21 @@ runs:
 
         export RUSTC_WRAPPER="$BALD_RELEASE_RUSTC_WRAPPER"
         case "$RELEASE_GROUP" in
-          universal-macho)
-            cargo build --release --locked -p bald -p bald-macho
-            binaries=(bald bald-macho)
-            ;;
-          elf-pe-wasm)
-            cargo build --release --locked -p bald-elf -p bald-pe -p bald-wasm
-            binaries=(bald-elf bald-pe bald-wasm bald-wasm-lto)
-            ;;
+          universal-macho) binaries=(bald bald-macho) ;;
+          elf) binaries=(bald-elf) ;;
+          pe-wasm) binaries=(bald-pe bald-wasm bald-wasm-lto) ;;
           *) echo "Unknown release binary group: $RELEASE_GROUP" >&2; exit 2 ;;
         esac
+        # Keep Cargo's unified dependency features identical when splitting the
+        # standalone build. Only the final binary targets differ by runner.
+        if [[ "$RELEASE_GROUP" == universal-macho ]]; then
+          packages=(-p bald -p bald-macho)
+        else
+          packages=(-p bald-elf -p bald-pe -p bald-wasm)
+        fi
+        targets=()
+        for binary in "${binaries[@]}"; do targets+=(--bin "$binary"); done
+        cargo build --release --locked "${packages[@]}" "${targets[@]}"
         tar -C target/release -cf - "${binaries[@]}" | zstd -1 -T0 -o "$RUNNER_TEMP/$RELEASE_GROUP.tar.zst"
     - uses: actions/upload-artifact@v7
       if: inputs.group != ''
@@ -62,7 +67,7 @@ runs:
         overwrite: true
     # The universal linker builds the shared dependencies of all four formats.
     - uses: actions/cache/save@v5
-      if: inputs.group != 'elf-pe-wasm' && steps.cache.outputs.cache-hit != 'true'
+      if: (inputs.group == '' || inputs.group == 'universal-macho') && steps.cache.outputs.cache-hit != 'true'
       with:
         path: ${{ runner.temp }}/bald-release-sccache
         key: ${{ steps.cache.outputs.cache-primary-key }}
