@@ -15,7 +15,8 @@
 //! same for references with default visibility. Where this cannot prove it
 //! matches lld (two definers of one name loading at the same time), or the
 //! link uses anything else (scripts, LTO, --wrap, versioned archive names,
-//! shared-library references, COMMON upgrades), it returns `None` and the
+//! shared-library references, COMMON upgrades, hidden references to names a
+//! shared library defines), it returns `None` and the
 //! engine decides as before.
 
 use bald_input_materialize::PreParsed;
@@ -40,6 +41,8 @@ struct Entry {
     /// The earliest object (regular) and shared-library definitions.
     object: AtomicU32,
     shared: AtomicU32,
+    /// Whether an object refers to it with hidden or protected visibility.
+    local_ref: AtomicBool,
     /// Index of its definers in the bucket's list when several members
     /// define it, else `NONE`.
     definers: u32,
@@ -278,6 +281,7 @@ fn decide<'link, T: ExtractionInput<'link>>(
                                 first: file,
                                 object: AtomicU32::new(NONE),
                                 shared: AtomicU32::new(NONE),
+                                local_ref: AtomicBool::new(false),
                                 definers: NONE,
                             })
                             .into_mut();
@@ -319,9 +323,14 @@ fn decide<'link, T: ExtractionInput<'link>>(
                             blocked.store(true, Relaxed);
                         } else if !symbol.is_undef() {
                             name.entry.object.fetch_min(index as u32, Relaxed);
-                        } else if symbol.binding() != bald_elf_types::STB_WEAK {
-                            let at = name.entry.first.max(index as u32);
-                            found.push(Reference { name, at, local: symbol.st_other & 3 != 0 });
+                        } else {
+                            let local = symbol.st_other & 3 != 0;
+                            if local {
+                                name.entry.local_ref.store(true, Relaxed);
+                            }
+                            if symbol.binding() != bald_elf_types::STB_WEAK {
+                                found.push(Reference { name, at: name.entry.first.max(index as u32), local });
+                            }
                         }
                     }
                 }
@@ -339,7 +348,13 @@ fn decide<'link, T: ExtractionInput<'link>>(
             found
         })
         .collect();
-    if blocked.load(Relaxed) {
+    // A shared definition displaces a lazy symbol, and a hidden or
+    // protected reference then leaves the name undefined without making the
+    // member lazy again (LLD's Symbol::resolve): the engine's business.
+    let shared_and_local = |bucket: &Bucket| {
+        bucket.table.iter().any(|entry| entry.local_ref.load(Relaxed) && entry.shared.load(Relaxed) != NONE)
+    };
+    if blocked.load(Relaxed) || map.buckets.par_iter().any(shared_and_local) {
         return None;
     }
     let mut roots_list: Vec<Reference<'_>> = object_roots.into_iter().flatten().collect();
@@ -444,6 +459,9 @@ fn decide<'link, T: ExtractionInput<'link>>(
         let consistent = AtomicBool::new(true);
         let ties = std::sync::Mutex::new(Vec::new());
         let check = |r: Reference<'_>| match unmet(&time, r) {
+            // A member's hidden reference to a name a shared library defines
+            // (see above).
+            _ if r.local && r.name.entry.shared.load(Relaxed) != NONE => consistent.store(false, Relaxed),
             Some(true) => {
                 let provider = r.name.entry.first as usize;
                 if time[provider].load(Relaxed) == NONE {
