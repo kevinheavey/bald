@@ -96,11 +96,12 @@ def quiet_cpu() -> list[float]:
             raise ctypes.WinError()
         return idle.value, kernel.value + user.value
 
+    # Two consecutive quiet quarter-seconds, waiting up to 12 s in all.
     samples = []
     consecutive = 0
-    for _ in range(12):
+    for _ in range(48):
         before_idle, before_total = times()
-        time.sleep(1)
+        time.sleep(0.25)
         after_idle, after_total = times()
         busy = 100 * (1 - (after_idle - before_idle) / max(1, after_total - before_total))
         samples.append(busy)

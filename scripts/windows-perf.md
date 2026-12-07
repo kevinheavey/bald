@@ -210,8 +210,11 @@ for these activation contexts.
 blocks of eight rounds in which every linker takes each position and follows
 each linker equally often (`--rounds` must be a multiple of eight; simple
 rotation does not balance predecessor effects). Link wall time includes
-linker subprocesses such as resource conversion. Every sample must pass
-execution plus a live LLDB breakpoint, typed-value and stack check:
+linker subprocesses such as resource conversion. Every sample's output must
+pass execution plus a live LLDB breakpoint, typed-value and stack check. The
+linkers' outputs are deterministic, so a sample whose output bytes match an
+already validated one of the same workload reuses that validation; different
+bytes are validated in full:
 
 | Program | Functional check |
 | --- | --- |
