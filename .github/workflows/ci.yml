@@ -17,8 +17,9 @@ env:
 
 jobs:
   duplicates:
+    name: Duplicate code and vendored crates
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - name: Install uv
@@ -43,6 +44,20 @@ jobs:
         with:
           name: duplicate-code
           path: target/duplicate-code/
+
+      - name: Rayon fork
+        if: ${{ !cancelled() }}
+        run: |
+          cargo clippy --manifest-path third-party/rayon-core/Cargo.toml --all-targets --locked -- -D warnings
+          cargo test --manifest-path third-party/rayon-core/Cargo.toml --locked
+      - name: Wasmparser fork
+        if: ${{ !cancelled() }}
+        run: |
+          cargo test --manifest-path third-party/wasmparser/Cargo.toml --locked
+          cargo test --manifest-path third-party/wasmparser/Cargo.toml --locked --all-features
+          cargo check --manifest-path third-party/wasmparser/Cargo.toml --locked --no-default-features
+          uv run --managed-python --script scripts/test-wasmparser-fork.py --directory "$RUNNER_TEMP/wasmparser-oracle" --modules 2000
+          uv run --managed-python --script scripts/test-wasmparser-fork.py --directory "$RUNNER_TEMP/wasmparser-rollback" --modules 200 --try-op
 
   check:
     runs-on: ubuntu-24.04
@@ -74,19 +89,8 @@ jobs:
           cargo check --locked --target aarch64-apple-darwin -p bald-lto
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - name: Excluded package gates
-        run: |
-          cargo clippy --manifest-path fuzz/Cargo.toml --all-targets --locked -- -D warnings
-          cargo clippy --manifest-path third-party/rayon-core/Cargo.toml --all-targets --locked -- -D warnings
-          cargo test --manifest-path third-party/rayon-core/Cargo.toml --locked
-      - name: Wasmparser fork
-        run: |
-          cargo test --manifest-path third-party/wasmparser/Cargo.toml --locked
-          cargo test --manifest-path third-party/wasmparser/Cargo.toml --locked --all-features
-          cargo check --manifest-path third-party/wasmparser/Cargo.toml --locked --no-default-features
-          uv run --managed-python --script scripts/test-wasmparser-fork.py --directory "$RUNNER_TEMP/wasmparser-oracle" --modules 2000
-          uv run --managed-python --script scripts/test-wasmparser-fork.py --directory "$RUNNER_TEMP/wasmparser-rollback" --modules 200 --try-op
-
+      - name: Fuzz package Clippy
+        run: cargo clippy --manifest-path fuzz/Cargo.toml --all-targets --locked -- -D warnings
       # Keep the independent harness diagnostics even when a lint or format check fails.
       - name: Source guards and release harness tests
         if: ${{ !cancelled() }}
@@ -137,4 +141,4 @@ jobs:
           for group in universal-macho elf pe-wasm; do
             zstd -dc "$RUNNER_TEMP/release-binaries/$group.tar.zst" | tar -xf - -C target/release
           done
-          scripts/test-all.sh --release-checks prebuilt
+          scripts/test-all.sh --release-checks prebuilt "$RUNNER_TEMP/release-binaries"
