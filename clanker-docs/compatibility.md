@@ -263,15 +263,19 @@ See [measuring Cargo relinks](cargo-relink-benchmark.md) for a comparison
 on a particular filesystem or project.
 
 A link that is incremental
-only by default (no `--incremental`, `BALD_INCREMENTAL` or named cache) and
-reads at most 256 MiB prepares no cache on its output's first link: a build
+only by default (no `--incremental`, `BALD_INCREMENTAL` or named cache)
+prepares no cache on its output's first link: a build
 from scratch links most outputs once, and preparing a cache costs CPU. The
 output's next link prepares it, so the first relink after a clean build links
 in full and later ones patch. Nor does such a link prepare one when the
 output's last link left it moved or changed (a build that links to a temporary
 name and renames it, or strips it in place), as nothing could patch it;
 rustc's links, whose output is restored from a copy kept beside the cache,
-still do. Pass `--incremental` to prepare a cache at every link. Links share
+still do. A copy of a rustc-driven output is kept beside its cache only once a
+link has found that output deleted (rustc deletes a binary Cargo also names
+under `target/<profile>/` before each link); that link links in full. Test
+binaries, which rustc leaves in place, keep no copy. Pass `--incremental` to
+prepare a cache at every link. Links share
 the digests of the inputs they read through `$XDG_CACHE_HOME/bald/digests` (or
 `~/.cache/bald/digests`), which may be deleted at any time.
 

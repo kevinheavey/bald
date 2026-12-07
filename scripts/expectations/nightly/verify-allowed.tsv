@@ -1,6 +1,7 @@
 # Rule and output file name of each output-verifier rejection the nightly
-# verify stage accepts: GNU ld behaviour bald reproduces on purpose, which
-# elf_verify.py's reference-free rules do not allow for.
+# verify stage accepts: GNU ld behaviour bald reproduces on purpose, and
+# inputs tests make malformed on purpose, which the reference-free rules of
+# elf_verify.py, macho_verify.py and pe_verify.py do not allow for.
 #
 # A rejected ONLY_IF section's assignment leaves its undefined symbol the
 # value it computed, as in GNU ld (rejected_constraints_evaluate_...).
@@ -13,3 +14,26 @@ gnu-hash	out
 versym	out
 # A script host section holding .dynsym and other contents.
 entsize	synthetic-constraints.out
+#
+# PE tests that pass handwritten directory contents through unchanged, as
+# lld-link and GNU ld do: raw .pdata words (lld_link_input_tables::*, and
+# lld_link_and_mingw_differential::* with gnu_pe_section_creation::*), a
+# four-byte .rsrc and a zero .edata header.
+pdata-overlap	records.exe
+pdata-range	records.exe
+pdata-unwind	records.exe
+pdata-unwind	cached.exe
+pdata-range	a.exe
+pdata-unwind	a.exe
+pdata-range	image.exe
+pdata-unwind	image.exe
+resource-tree	a.exe
+resource-tree	g.exe
+export-table	g.exe
+# GNU ld 2.44 keeps a collected function's unwind record at address 0 under a
+# replacement script without KEEP (gnu_default_keep_roots_unwind_...).
+pdata-range	replacement.exe
+# /force:unresolved with a missing /entry enters at address 0, as LLD does.
+entry	entry.exe
+# /filealign above /align, which lld-link also accepts.
+section-alignment	out

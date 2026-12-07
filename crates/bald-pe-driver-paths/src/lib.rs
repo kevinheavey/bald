@@ -116,16 +116,11 @@ pub fn load_unique_inputs<'a>(
     Ok(StagedInputs { data: slots.into_iter().map(|index| loaded[index]).collect(), duplicates })
 }
 
-fn pe_library_key(path: &Path) -> PathBuf {
-    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
-}
-
 // Input paths and search directories are fixed for a link. Cache filesystem
 // identity across extraction restarts, while evaluating directive order afresh.
 #[derive(Clone)]
 struct ResolvedLibrary {
     path: PathBuf,
-    key: PathBuf,
     spelling: Vec<u8>,
     found: bool,
 }
@@ -134,7 +129,7 @@ struct ResolvedLibrary {
 pub struct DefaultLibraryCache {
     pub mingw: bool,
     overlay: Option<bald_vfs_overlay::Overlay>,
-    loaded: FxHashSet<PathBuf>,
+    loaded: bald_input_probe::CanonicalSet,
     loaded_names: FxHashSet<Vec<u8>>,
     resolved: FxHashMap<Vec<u8>, ResolvedLibrary>,
     /// Whether a command-line `/DEFAULTLIB` has been loaded.
@@ -171,7 +166,7 @@ impl DefaultLibraryCache {
     }
 
     pub fn mark_loaded(&mut self, path: &Path) {
-        self.loaded.insert(pe_library_key(path));
+        self.loaded.insert(path);
         if let Some(name) = path.file_name() {
             self.loaded_names.insert(name.as_encoded_bytes().to_ascii_lowercase());
         }
@@ -184,9 +179,8 @@ impl DefaultLibraryCache {
     ) -> Result<&ResolvedLibrary> {
         if !self.resolved.contains_key(name) {
             let (path, found) = find_pe_default_library(name, dirs, recorder, self.overlay.as_ref(), self.mingw)?;
-            let key = pe_library_key(&path);
             let spelling = path.as_os_str().as_encoded_bytes().to_ascii_lowercase();
-            self.resolved.insert(name.to_vec(), ResolvedLibrary { path, key, spelling, found });
+            self.resolved.insert(name.to_vec(), ResolvedLibrary { path, spelling, found });
         }
         Ok(&self.resolved[name])
     }
@@ -342,7 +336,7 @@ impl Request<'_> {
             return Ok(None);
         }
         let library = cache.resolve(name, dirs, recorder)?.clone();
-        if self.suppressed.contains(&library.spelling) || cache.loaded.contains(&library.key) {
+        if self.suppressed.contains(&library.spelling) || cache.loaded.contains(&library.path) {
             return Ok(None);
         }
         // link.exe gives an extensionless name `.lib`, as resolution does:

@@ -309,9 +309,11 @@ pub fn build(
     // Which type and constant records repeat an earlier one: those share
     // its offset. Found in parallel; offsets follow in module order.
     let dedup = |entry: &&GlobalRecord<'_>| matches!(entry.kind, 0x1107 | 0x1108);
-    let candidates: Vec<(u64, &[u8])> = (selected.iter())
-        .flat_map(|(selected, scope_free)| scope_free.iter().chain(selected.iter().filter(dedup)))
-        .map(|entry| (entry.hash, entry.record))
+    // Gathered in parallel, in module order: millions for a large link.
+    let candidates: Vec<(u64, &[u8])> = (selected.par_iter())
+        .flat_map_iter(|(selected, scope_free)| {
+            scope_free.iter().chain(selected.iter().filter(dedup)).map(|entry| (entry.hash, entry.record))
+        })
         .collect();
     let first = first_occurrences(&candidates);
     drop(candidates);

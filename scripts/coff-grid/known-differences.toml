@@ -52,6 +52,19 @@ reason = "LLD 23 (lld-link and its MinGW driver) writes an IMAGE_REL_AMD64_ADDR3
 ref = "lld/COFF/Chunks.cpp applyRelX64 (add32 without a range check); GNU ld: coff-x86_64.c complain_overflow_bitfield"
 
 [[rule]]
+id = "REF-LLD-addr32nb-truncated"
+class = "reference-bug"
+kind = "run"
+arch = ["amd64", "arm64"]
+type = "ADDR32NB"
+personality = ["link", "lld", "ld"]  # ld: ARM64, where LLD is its only reference
+ref_sig = "val"
+bald_sig = "ref"
+bald_msg = "absolute ADDR32NB relocation value .* is outside unsigned 32-bit RVA range"
+reason = "LLD 23 writes an IMAGE_REL_*_ADDR32NB whose target lies below the image base (an absolute symbol, an undefined weak's 0) as the wrapped difference, with no diagnostic: an RVA naming some other address; bald refuses it in every PE driver since a7aa96800b"
+ref = "clanker-docs/compatibility.md PE/COFF ('Relocation ranges: AMD64 and ARM64 ADDR32 and ADDR32NB fields ... are range-checked in every PE driver')"
+
+[[rule]]
 id = "REF-LLD-rel32-wrapped"
 class = "reference-bug"
 kind = "run"
@@ -125,6 +138,21 @@ personality = ["ld", "lld"]
 gnu_msg = "0-bit reloc in dll"
 reason = "GNU ld fails ('0-bit reloc in dll') on an IMAGE_REL_*_ABSOLUTE against a section-defined symbol: its base-relocation generator does not skip type 0"
 ref = "binutils ld/pe-dll.c generate_reloc"
+
+# Equivalent results
+
+[[rule]]
+id = "EQ-arm64-mingw-import-thunk-veneer"
+class = "equivalent"
+kind = "run"
+arch = "arm64"
+type = "tbz"
+sym = "dso_f"
+personality = ["ld", "lld"]
+ref_sig = "ok"
+bald_sig = "val"
+reason = "In both MinGW personalities bald sends a TBZ to a DLL function's import thunk through a range-extension veneer placed after the branch, although the thunk is in TBZ's +-32 KiB reach; the veneer reaches the thunk, but the structural ARM64 evaluator follows only the direct branch. An unneeded veneer, not a wrong target (lld-link personality: direct)"
+ref = "scripts/coff-grid: arm64-insn-BRANCH14-tbz-dso_f-p0-text-exe disassembly (veneer adrp/add/br x16 to dso_f)"
 
 # Documented differences
 

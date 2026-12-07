@@ -268,6 +268,9 @@ fn decide<'link, T: ExtractionInput<'link>>(
         dso_bits[(m.h as usize >> 6) & 1023] & (1 << (m.h & 63)) != 0 && dso_refs.contains(&(m.c, m.len as usize))
     };
     let blocked = AtomicBool::new(false);
+    // Whether any name has a hidden reference, and any a shared definition:
+    // without both, no name can have both, and the map need not be scanned.
+    let (any_local, any_shared) = (AtomicBool::new(false), AtomicBool::new(false));
 
     // One pass over the members' summaries: each definition into its
     // bucket's list, grouped by input so the map is built in input order.
@@ -356,6 +359,7 @@ fn decide<'link, T: ExtractionInput<'link>>(
                             let local = symbol.st_other & 3 != 0;
                             if local {
                                 name.entry.local_ref.store(true, Relaxed);
+                                any_local.store(true, Relaxed);
                             }
                             if symbol.binding() != bald_elf_types::STB_WEAK {
                                 found.push(Reference { name, at: name.entry.first.max(index as u32), local });
@@ -369,6 +373,7 @@ fn decide<'link, T: ExtractionInput<'link>>(
                         let confirm = bald_input_name::name_confirm(keys, name);
                         if let Some(found) = map.find(hash, confirm, name.len()) {
                             found.entry.shared.fetch_min(index as u32, Relaxed);
+                            any_shared.store(true, Relaxed);
                         }
                     }
                 }
@@ -383,7 +388,9 @@ fn decide<'link, T: ExtractionInput<'link>>(
     let shared_and_local = |bucket: &Bucket| {
         bucket.table.iter().any(|entry| entry.local_ref.load(Relaxed) && entry.shared.load(Relaxed) != NONE)
     };
-    if blocked.load(Relaxed) || map.buckets.par_iter().any(shared_and_local) {
+    if blocked.load(Relaxed)
+        || any_local.load(Relaxed) && any_shared.load(Relaxed) && map.buckets.par_iter().any(shared_and_local)
+    {
         return None;
     }
     let mut roots_list: Vec<Reference<'_>> = object_roots.into_iter().flatten().collect();

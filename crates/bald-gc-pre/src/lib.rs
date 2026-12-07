@@ -701,16 +701,23 @@ pub fn precompute_pipelined<'link>(
     // Only selected input slots are needed. Taking directly avoids converting
     // the entire expanded population, including unselected archive members.
     let mut slots = pipeline.slots;
-    let mut pieces = Vec::with_capacity(files.len());
-    for (&obj, &loaded_idx) in files.iter().zip(file_indices) {
-        pieces.push(match slots[loaded_idx].take().flatten() {
-            Some(pre) => pre,
-            // Members below the parse-pipeline byte threshold, and any
-            // speculative analysis that hit malformed data, retain the
-            // ordinary final-pass behavior.
-            None => precompute(storage, cache_session, std::slice::from_ref(&obj))?,
-        });
+    let taken: Vec<Option<GcPre<'link>>> =
+        file_indices.iter().map(|&loaded_idx| slots[loaded_idx].take().flatten()).collect();
+    // Members below the parse-pipeline byte threshold, and any speculative
+    // analysis that hit malformed data, take the ordinary pass: over all
+    // files at once when the pipeline analyzed none (small members), and
+    // otherwise per missing file, in parallel either way.
+    if taken.iter().all(Option::is_none) {
+        return precompute(storage, cache_session, files);
     }
+    let pieces: Vec<GcPre<'link>> = taken
+        .into_par_iter()
+        .zip(files.par_iter())
+        .map(|(pre, &obj)| match pre {
+            Some(pre) => Ok(pre),
+            None => precompute(storage, cache_session, std::slice::from_ref(&obj)),
+        })
+        .collect::<Result<_>>()?;
     let pinned_count: usize = pieces.iter().map(|pre| pre.pinned.len()).sum();
     let fde_group_count: usize = pieces.iter().map(|pre| pre.fde_groups.len()).sum();
     let mut out = GcPre {

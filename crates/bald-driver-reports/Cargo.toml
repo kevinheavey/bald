@@ -30,6 +30,7 @@ bald-timing.workspace = true
 rustc-hash.workspace = true
 
 [target.'cfg(windows)'.dependencies]
+bald-execution.workspace = true
 bald-input-name.workspace = true
 
 [dev-dependencies]

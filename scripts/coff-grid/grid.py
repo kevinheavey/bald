@@ -397,7 +397,9 @@ def arches(args):
 def cmd_run(args):
     os.makedirs(RESULTS, exist_ok=True)
     meta = snapshot_bald()
-    start_wine()
+    # ARM64 cells are structural: a run of them alone needs no Wine.
+    if any(config.MACHINES[arch].runs for arch in arches(args)):
+        start_wine()
     try:
         for arch in arches(args):
             ctx = Ctx(arch)
@@ -463,7 +465,8 @@ def cmd_one(args):
     if args.id not in cs:
         sys.exit(f"no cell {args.id}")
     snapshot_bald()
-    start_wine()
+    if config.MACHINES[arch].runs:
+        start_wine()
     try:
         ctx.build_common()
         rec = ctx.do_cell(cs[args.id], keep=True)

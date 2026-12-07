@@ -1,0 +1,5 @@
+[build]
+rustc-wrapper = "sccache"
+# sccache repeats the intermediate path for hundreds of dependencies when it
+# asks rustc for output filenames. Keep it short on the hosted Windows runner.
+build-dir = "D:/b"

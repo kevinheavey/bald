@@ -80,12 +80,9 @@ fn rust_lld() -> PathBuf {
         assert!(path.is_file(), "BALD_REFERENCE_LLD={} is not a file", path.display());
         return path;
     }
-    let sysroot = rustc(&["--print", "sysroot"]);
-    let verbose = rustc(&["-vV"]);
-    let host = verbose
-        .lines()
-        .find_map(|line| line.strip_prefix("host: "))
-        .unwrap_or_else(|| panic!("`rustc -vV` names no host:\n{verbose}"));
+    let info = rustc(&["--print", "sysroot", "--print", "host-tuple"]);
+    let (sysroot, host) =
+        info.trim_end().rsplit_once('\n').expect("rustc prints the sysroot and host on separate lines");
     let path = Path::new(sysroot.trim())
         .join("lib/rustlib")
         .join(host.trim())

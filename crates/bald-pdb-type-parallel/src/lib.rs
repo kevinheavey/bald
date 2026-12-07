@@ -117,6 +117,53 @@ fn finish(hash: u64, space: Space) -> u64 {
     (hash << 1) | u64::from(space == Space::Id)
 }
 
+/// `fingerprint` for a source whose every reference names an earlier record,
+/// as compilers write type streams: its postorder is its input order, so one
+/// pass hashes each record after its targets. False, with nothing to keep,
+/// at the first reference that is not such a valid backward one; the search
+/// then runs, and reports any error, as for every other source.
+fn fingerprint_in_order(parsed: &View<'_, '_>, order: &mut [u32], hashes: &mut [u64]) -> Result<bool> {
+    let mut bytes = Vec::new();
+    for (index, record) in parsed.records.iter().enumerate() {
+        // One pass validates each reference and feeds `record_hash`'s exact
+        // sequence, so either path fingerprints equal records alike.
+        let normalized = if record.bytes.len().is_multiple_of(4) {
+            record.bytes
+        } else {
+            normalized(record, &mut bytes)?;
+            &bytes[..]
+        };
+        let mut hash = FxHasher::default();
+        let mut at = 0;
+        for reference in record.references(parsed.references) {
+            let offset = usize::from(reference.at);
+            let Ok(value) = u32_at(record.bytes, offset) else {
+                return Ok(false);
+            };
+            normalized[at..offset].hash(&mut hash);
+            (reference.space == Space::Id).hash(&mut hash);
+            (value < FIRST).hash(&mut hash);
+            if value < FIRST {
+                if reference.space != Space::Type && value != 0 {
+                    return Ok(false);
+                }
+                value.hash(&mut hash);
+            } else {
+                let target = dependency(value, reference.space, parsed.id_start);
+                if target >= index || parsed.records[target].space != reference.space {
+                    return Ok(false);
+                }
+                hashes[target].hash(&mut hash);
+            }
+            at = offset + 4;
+        }
+        normalized[at..].hash(&mut hash);
+        hashes[index] = finish(hash.finish(), record.space);
+        order[index] = index as u32;
+    }
+    Ok(true)
+}
+
 /// Fingerprint every record, and list them in the scalar merger's order:
 /// DFS postorder, continued as strongly connected components once a cycle
 /// is found. A cycle's records take consecutive ranks in input order, and
@@ -124,6 +171,9 @@ fn finish(hash: u64, space: Space) -> u64 {
 /// an identical cycle groups as a unit, as the scalar merger's does.
 fn fingerprint(parsed: &View<'_, '_>, order: &mut [u32], hashes: &mut [u64]) -> Result<()> {
     debug_assert!(order.len() == parsed.records.len() && hashes.len() == parsed.records.len());
+    if fingerprint_in_order(parsed, order, hashes)? {
+        return Ok(());
+    }
     let mut states = vec![0u8; parsed.records.len()];
     // The postorder visits every record exactly once, filling `order`.
     let mut ordered = 0usize;
@@ -306,7 +356,14 @@ struct Scratch<'a> {
 fn parse_source<'a>(source: &'a Source<'a>, scratch: &mut Scratch<'a>) -> Result<Option<SourceBuffers<'a>>> {
     scratch.records.clear();
     scratch.references.clear();
-    let records = &mut scratch.records;
+    // A type server states its record count: parse straight into an exactly
+    // sized table rather than copying out of the scratch one.
+    let known = match &source.input {
+        Input::Server(server) => Some(server.types.len() + server.ids.len()),
+        Input::Embedded(_) => None,
+    };
+    let mut exact = Vec::with_capacity(known.unwrap_or(0));
+    let records = if known.is_some() { &mut exact } else { &mut scratch.records };
     if !each_record(source, &mut scratch.references, |record| {
         records.push(record);
         Ok(())
@@ -314,7 +371,8 @@ fn parse_source<'a>(source: &'a Source<'a>, scratch: &mut Scratch<'a>) -> Result
         return Ok(None);
     }
     // Exactly sized copies; the scratch vectors keep their capacity.
-    let records: Box<[Record<'a>]> = scratch.records.drain(..).collect();
+    let records: Box<[Record<'a>]> =
+        if known.is_some() { exact.into_boxed_slice() } else { scratch.records.drain(..).collect() };
     let references: Box<[Reference]> = scratch.references.as_slice().into();
     let mut order = vec![0u32; records.len()].into_boxed_slice();
     let mut hashes = vec![0u64; records.len()].into_boxed_slice();
@@ -586,32 +644,39 @@ fn grouped(parsed: &[Parsed<'_, '_>], force_collision: bool, phase: &mut dyn FnM
             .collect();
         written.into_iter().collect::<Result<()>>()?;
     }
-    drop(representatives);
     let [types, ids] = bytes;
     let [type_offsets, id_offsets] = offsets;
     let types = Records { bytes: types, offsets: type_offsets };
     let ids = Records { bytes: ids, offsets: id_offsets };
     phase("pe-pdb-types-remap");
     // Exact validation is essential: fingerprints are not evidence of equal
-    // types. Compare every fully remapped input against its proposed canonical
-    // payload. Parsing checked every reference before any grouping occurred.
-    let checks: Vec<Result<bool>> = parsed
+    // types. Compare every fully remapped duplicate against its proposed
+    // canonical payload; a canonical record's payload is its own remapping.
+    // Parsing checked every reference before any grouping occurred. Chunks
+    // rather than sources balance the work: one compiler PDB can hold a
+    // twentieth of a link's records.
+    let checks: Vec<Result<bool>> = chunks
         .par_iter()
-        .zip(&maps)
-        .map(|(source, map)| {
-            for (index, record) in source.records.iter().enumerate() {
+        .map(|(source, ranks)| {
+            let (parsed, map, start) = (&parsed[*source], &maps[*source], starts[*source]);
+            for rank in ranks.clone() {
+                if representatives[start + rank] as usize == start + rank {
+                    continue;
+                }
+                let index = parsed.order[rank] as usize;
                 let mapped = map.records[index];
                 let table = if mapped.space == Space::Type { &types } else { &ids };
                 let Some(expected) = table.get((mapped.value - FIRST) as usize) else {
                     return Ok(false);
                 };
-                if !matches_remapped(record, source.references, map, expected)? {
+                if !matches_remapped(&parsed.records[index], parsed.references, map, expected)? {
                     return Ok(false);
                 }
             }
             Ok(true)
         })
         .collect();
+    drop(representatives);
     for check in checks {
         if !check? {
             return Ok(None);

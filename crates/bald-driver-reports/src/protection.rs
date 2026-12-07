@@ -76,6 +76,20 @@ fn guarded_transaction(args: &Args<'_>, context: &InputContext<'_>, has_image: b
     let root = args.common.chroot.clone();
     let output = args.common.output.clone();
     let ledger = context.dependency_ledger();
+    // Each input's directory entry, read once for all of the link's outputs:
+    // on Windows ahead, while the link runs (255 of them took CPython's
+    // 72 ms link 1.7 ms at the end).
+    let entries = std::sync::Arc::new(Entries::default());
+    #[cfg(windows)]
+    if declared.len() >= 32 && !bald_execution::embedded() {
+        let (entries, declared) = (entries.clone(), declared.clone());
+        std::thread::spawn(move || {
+            for input in declared {
+                let plain = entry_unknown(&input);
+                entries.lock().unwrap_or_else(std::sync::PoisonError::into_inner).entry(input).or_insert(plain);
+            }
+        });
+    }
     let cached = context.cache_read().loaded().map_or_else(Vec::new, |loaded| {
         let cached = bald_input_cache_notes::dependencies::Ledger::new(true);
         cached.restore(loaded.notes, loaded.notes_off);
@@ -92,7 +106,7 @@ fn guarded_transaction(args: &Args<'_>, context: &InputContext<'_>, has_image: b
         let dependencies = ledger.snapshot();
         let resolved: Vec<_> = dependencies.iter().map(|input| bald_chroot::resolve(root.as_deref(), input)).collect();
         let inputs = declared.iter().chain(&cached).map(PathBuf::as_path).chain(resolved.iter().map(|p| p.as_ref()));
-        if let Some(input) = conflicting_input(destination, identity, inputs) {
+        if let Some(input) = conflicting_input(destination, identity, inputs, &entries) {
             return Err(bald_special_output::artifact_overwrites_input(path, input));
         }
         Ok(())
@@ -103,6 +117,7 @@ fn conflicting_input<'a>(
     destination: &Path,
     identity: bald_output_stage::FileIdentity,
     inputs: impl Iterator<Item = &'a Path>,
+    entries: &Entries,
 ) -> Option<&'a Path> {
     let inputs: rustc_hash::FxHashSet<_> = inputs.collect();
     let aliases = |input: &&Path| bald_output_stage::followed_identity(input).ok() == Some(identity);
@@ -111,7 +126,7 @@ fn conflicting_input<'a>(
     if inputs.len() >= 32
         && let Some(name) = single_link_name(destination)
     {
-        return find_in_directories(inputs, name.as_encoded_bytes(), aliases);
+        return find_in_directories(inputs, name.as_encoded_bytes(), aliases, entries);
     }
     inputs.into_iter().find(aliases)
 }
@@ -140,6 +155,47 @@ fn single_link_name(_: &Path) -> Option<std::ffi::OsString> {
     None
 }
 
+/// Whether `input` may be another spelling of a singly linked destination
+/// named `target_name`: only its file identity can tell unless its name is
+/// plainly another (ASCII, no 8.3 `~` or stream `:`, still different once
+/// Windows drops trailing dots and spaces) and it is no link. Without this,
+/// inputs one to a directory (a captured CPython link's 255) were each
+/// opened again for every output.
+/// Whether each input path read was a link, directory or unknown entry.
+type Entries = std::sync::Mutex<rustc_hash::FxHashMap<PathBuf, bool>>;
+
+#[cfg(windows)]
+fn may_alias(input: &Path, target_name: &[u8], entries: &Entries) -> bool {
+    let Some(name) = input.file_name().map(std::ffi::OsStr::as_encoded_bytes) else {
+        return true;
+    };
+    let end = name.iter().rposition(|&byte| byte != b'.' && byte != b' ').map_or(0, |at| at + 1);
+    if !name.is_ascii() || name[..end].eq_ignore_ascii_case(target_name) || name.contains(&b'~') || name.contains(&b':')
+    {
+        return true;
+    }
+    if let Some(&unknown) = entries.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(input) {
+        return unknown;
+    }
+    let unknown = entry_unknown(input);
+    entries.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(input.to_path_buf(), unknown);
+    unknown
+}
+
+/// Whether `input`'s directory entry is a link, a directory or unreadable.
+#[cfg(windows)]
+fn entry_unknown(input: &Path) -> bool {
+    match bald_input_name::windows_entry(input) {
+        Ok(entry) => !entry.is_plain_file(),
+        Err(error) => error.kind() != std::io::ErrorKind::NotFound,
+    }
+}
+
+#[cfg(not(windows))]
+fn may_alias(_: &Path, _: &[u8], _: &Entries) -> bool {
+    true
+}
+
 fn ascii_name(path: &Path) -> Option<std::ffi::OsString> {
     path.file_name().filter(|name| name.as_encoded_bytes().is_ascii()).map(ToOwned::to_owned)
 }
@@ -148,6 +204,7 @@ fn find_in_directories<'a>(
     inputs: rustc_hash::FxHashSet<&'a Path>,
     target_name: &[u8],
     aliases: impl Fn(&&Path) -> bool,
+    entries: &Entries,
 ) -> Option<&'a Path> {
     let mut directories = rustc_hash::FxHashMap::<_, Vec<_>>::default();
     for input in inputs {
@@ -156,7 +213,9 @@ fn find_in_directories<'a>(
     }
     for (parent, inputs) in directories {
         if inputs.len() < 16 {
-            if let Some(input) = inputs.into_iter().find(&aliases) {
+            if let Some(input) =
+                inputs.into_iter().filter(|input| may_alias(input, target_name, entries)).find(&aliases)
+            {
                 return Some(input);
             }
             continue;
@@ -183,4 +242,25 @@ fn find_in_directories<'a>(
         }
     }
     None
+}
+
+#[cfg(all(test, windows))]
+mod alias_tests {
+    use super::may_alias;
+
+    #[test]
+    fn only_other_spellings_or_links_may_alias_a_singly_linked_output() {
+        let dir = tempfile::tempdir().unwrap();
+        let plain = dir.path().join("plain.obj");
+        std::fs::write(&plain, b"object").unwrap();
+        let target = b"out.dll";
+        let entries = super::Entries::default();
+        assert!(!may_alias(&plain, target, &entries));
+        assert!(!may_alias(&dir.path().join("missing.obj"), target, &entries));
+        for spelling in ["OUT.DLL", "out.dll.", "out.dll .", "OUT~1.DLL", "plain.obj:stream", "\u{e9}.obj"] {
+            assert!(may_alias(&dir.path().join(spelling), target, &entries), "{spelling}");
+        }
+        // A directory, like a link, is no ordinary file of another name.
+        assert!(may_alias(dir.path(), target, &entries));
+    }
 }

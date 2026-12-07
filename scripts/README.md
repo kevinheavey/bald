@@ -51,6 +51,7 @@ Each script's `--help` (or docstring) has its options.
 | Measure the Rust compiler link | `scripts/bench-rustc.py build\|replay\|save` | See [Rust compiler link](#rust-compiler-link). |
 | Record the Zed, Bevy and Mold debug links | `scripts/bench-apps.py build\|save` | See [Application links](#application-links). |
 | Isolate one link cost synthetically | `scripts/bench-synth.py gen\|run` | See [Synthetic links](#synthetic-links). |
+| Find which link feature Bald handles badly | `scripts/bench-ladder.py gen\|run` | See [Ladder links](#ladder-links). |
 | Replay a whole build's links | `scripts/bench-build.py build\|save\|run` | See [Whole-build links](#whole-build-links). |
 | ARM64 smoke runtime | `scripts/fetch-arm64-runtime.sh DIR` | For `bench-large-cpp.py --arm64-runtime DIR`. |
 | Qualify a build on one host | `scripts/bench-qualify.sh OUT BALD MOLD INPUTS REFERENCE` | |
@@ -66,8 +67,9 @@ Each script's `--help` (or docstring) has its options.
 | RAD Linker's PE/COFF suite | `scripts/difftest-rad-testsuite.py WORK --report-only` | The manual RAD workflow checks both native baselines. On Windows each case must pass or satisfy a reviewed check for its diagnostic, PE output, PDB, or upstream skip. Unresolved failures fail the job and appear in `windows-failures.json`. |
 | Windows RAD tests under Wine | `scripts/difftest-rad-wine.py WORK --source RAD_CHECKOUT --reference RADLINK_EXE --bald BALD_PE_EXE --report-only` | [Toolchain setup and results](rad-wine.md). |
 | LLD's lit suite | `scripts/difftest-lld-lit.py run --suite llvm-project/lld/test --work DIR`, then `report --work DIR` | Needs `llvm-23-tools`. |
-| Check every output a test suite links | `BALD_INTERNAL_VERIFY_OUTPUT=$PWD/scripts/verify-output.py cargo test -p bald` | `BALD_VERIFY_LOG=FILE`, `BALD_VERIFY_SKIP=rule,...`. Only a build with the `test-hooks` feature reads the variable; `cargo test` turns it on. |
+| Check every output a test suite links | `BALD_INTERNAL_VERIFY_OUTPUT=$PWD/scripts/verify-output.py cargo test -p bald` | Checks ELF, Mach-O and PE outputs (`elf_verify.py`, `macho_verify.py`, `pe_verify.py`). `BALD_VERIFY_LOG=FILE`, `BALD_VERIFY_SKIP=rule,...`. Only a build with the `test-hooks` feature reads the variable; `cargo test` turns it on. |
 | Fuzz symbol resolution | `scripts/fuzz-symbolized-elf.py`, `fuzz-symbolized-pe.py`, `fuzz-symbolized-macho.py` | Compares outputs by what each relocated word resolves to, so different layouts compare equal. |
+| Fuzz PE semantics | `scripts/fuzz-gc-semantic-pe.py`, `fuzz-icf-semantic-pe.py`, `fuzz-init-order-pe.py`, `fuzz-tls-semantic-pe.py`, `fuzz-unwind-semantic-pe.py` | Compare bald with the pinned lld-link on x64 and ARM64 and, for initializers and TLS, with GNU ld 2.44 on MinGW x64 (`BALD_REFERENCE_MINGW_LD`). Models of GC, initializer order and TLS are checked against the reference first; images run under `pe-emulate.py`. C++ exception tables are compared symbolically off Windows; `--native` on Windows links the MSVC runtime and runs them. |
 | Fuzz linker-script layouts | `scripts/fuzz-script-exact.py`, then `--reduce WORK/c<seed> --symbol NAME` | |
 | Fuzz Lua incremental relinks | `scripts/fuzz-incremental-lua.py` | |
 | Fuzz Mach-O and COFF inputs | `scripts/fuzz-link-inputs.py BALD OUT --seconds 600` | Use `-C overflow-checks=on -C debug-assertions=on` to catch silent wraparound. |
@@ -378,6 +380,27 @@ scripts/bench-synth.py gen --shapes stage-select,stage-resolve --scales 1,4,16
 scripts/bench-synth.py run --shapes stage-select,stage-resolve --scales 1,4,16
 scripts/bench-synth.py run --phases
 scripts/bench-synth.py run --shapes archive-scan --bald base/bald --b-bald target/release/bald
+```
+
+### Ladder links
+
+`scripts/bench-ladder.py` times Bald against Wild (pinned to the largest
+cache domain) on the simplest links that differ by one thing each: one
+object; N objects of one empty function; the same in archives; cross-member
+calls; long Rust-like names; eight functions per member, one section each;
+as many unreferenced members again; rustc's flags (`--gc-sections`,
+`--build-id`, `-z relro -z now`, `--strip-all`); then members whose other
+functions are garbage, with unwind info, and calling each other.
+`--functions` sets the functions per member from the sections rung on. Inputs are assembled from
+generated assembly, and large links pass a response file. Where Bald's ratio
+to Wild drops between two rungs, the rung's addition is the cost to find;
+run several sizes, since some costs appear only once a link outgrows the
+cache.
+
+```sh
+scripts/bench-ladder.py run --sizes 1000,4000,16000
+scripts/bench-ladder.py run --rungs unused,flags --sizes 16000,64000 --pairs 15
+scripts/bench-ladder.py run --rungs flags,dead,unwind,deadcalls --sizes 4000 --functions 64
 ```
 
 ### Whole-build links

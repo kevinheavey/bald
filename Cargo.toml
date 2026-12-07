@@ -196,7 +196,7 @@ bald-elf-driver = { path = "crates/bald-elf-driver", version = "1.0.0" }
 bald-elf-driver-inputs = { path = "crates/bald-elf-driver-inputs", version = "1.0.0" }
 bald-elf-driver-state = { path = "crates/bald-elf-driver-state", version = "1.0.0" }
 bald-elf-error-policy = { path = "crates/bald-elf-error-policy", version = "1.0.0" }
-bald-elf-estimate = { path = "crates/bald-elf-estimate", version = "1.1.0" }
+bald-elf-estimate = { path = "crates/bald-elf-estimate", version = "1.2.0" }
 bald-elf-expression-demand = { path = "crates/bald-elf-expression-demand", version = "1.0.0" }
 bald-elf-extraction-dependencies = { path = "crates/bald-elf-extraction-dependencies", version = "1.0.0" }
 bald-elf-finish = { path = "crates/bald-elf-finish", version = "1.0.0" }
@@ -313,9 +313,10 @@ bald-default-cache = { path = "crates/bald-default-cache", version = "1.0.0" }
 bald-env = { path = "crates/bald-env", version = "2.4.0" }
 bald-error = { path = "crates/bald-error", version = "1.0.0" }
 bald-error-core = { path = "crates/bald-error-core", version = "1.0.0" }
-bald-execution = { path = "crates/bald-execution", version = "1.2.0" }
+bald-execution = { path = "crates/bald-execution", version = "1.3.0" }
 bald-cache-placement = { path = "crates/bald-cache-placement", version = "1.0.0" }
 bald-jobserver = { path = "crates/bald-jobserver", version = "1.0.0" }
+bald-jobserver-unix = { path = "crates/bald-jobserver-unix", version = "1.0.0" }
 bald-wasm-publish = { path = "crates/bald-wasm-publish", version = "1.0.0" }
 bald-fast-relink = { path = "crates/bald-fast-relink", version = "1.0.0" }
 bald-fast-relink-cache = { path = "crates/bald-fast-relink-cache", version = "1.0.0" }
@@ -387,12 +388,12 @@ bald-input-file-name = { path = "crates/bald-input-file-name", version = "1.0.0"
 bald-input-fingerprint = { path = "crates/bald-input-fingerprint", version = "1.0.0" }
 bald-input-format = { path = "crates/bald-input-format", version = "1.0.0" }
 bald-input-groups = { path = "crates/bald-input-groups", version = "1.0.0" }
-bald-input-io = { path = "crates/bald-input-io", version = "1.0.0" }
+bald-input-io = { path = "crates/bald-input-io", version = "1.1.0" }
 bald-input-libsearch = { path = "crates/bald-input-libsearch", version = "1.0.0" }
 bald-input-load = { path = "crates/bald-input-load", version = "1.0.0" }
 bald-input-materialize = { path = "crates/bald-input-materialize", version = "1.0.0" }
 bald-input-member-hashes = { path = "crates/bald-input-member-hashes", version = "1.0.0" }
-bald-input-name = { path = "crates/bald-input-name", version = "1.0.0" }
+bald-input-name = { path = "crates/bald-input-name", version = "1.1.0" }
 bald-input-note = { path = "crates/bald-input-note", version = "1.0.0" }
 bald-input-origin = { path = "crates/bald-input-origin", version = "1.0.0" }
 bald-input-origins = { path = "crates/bald-input-origins", version = "1.0.0" }
@@ -404,7 +405,7 @@ bald-input-patch-spans = { path = "crates/bald-input-patch-spans", version = "1.
 bald-input-policy = { path = "crates/bald-input-policy", version = "3.0.0" }
 bald-input-ppc64-opd = { path = "crates/bald-input-ppc64-opd", version = "3.0.0" }
 bald-input-prefetch = { path = "crates/bald-input-prefetch", version = "1.0.0" }
-bald-input-probe = { path = "crates/bald-input-probe", version = "1.0.0" }
+bald-input-probe = { path = "crates/bald-input-probe", version = "1.1.0" }
 bald-input-probe-digests = { path = "crates/bald-input-probe-digests", version = "1.0.0" }
 bald-input-shared-digests = { path = "crates/bald-input-shared-digests", version = "1.0.0" }
 bald-input-rank = { path = "crates/bald-input-rank", version = "1.0.0" }

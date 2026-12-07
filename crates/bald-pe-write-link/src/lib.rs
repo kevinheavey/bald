@@ -37,6 +37,25 @@ pub fn link_with_pdb_output_timed<'a>(
 }
 /// Write bounded images and PDBs to distinct destinations; the caller writes larger images later.
 /// Both writers finish before return, including on failure, so rollback is safe.
+/// A pool of its own for a large type merge, which overlaps section planning:
+/// two thirds of this pool's width, below normal priority. In one shared
+/// pool, planning's parallel loops waited on the merge tasks their threads
+/// stole (DuckDB's COMDAT pass took 120 ms, not 11); at normal priority the
+/// merge's threads crowded planning's. Windows only, where it was measured:
+/// DuckDB, CMake and Blender links 7-12% faster, uv's (merge-bound) within
+/// noise. A small merge (ripgrep's 33 MiB) keeps the shared pool.
+fn background_pool(sources: &[bald_pdb_model::TypeSource<'_>]) -> Option<rayon::ThreadPool> {
+    let bytes = sources.iter().map(|source| source.types.len()).fold(0usize, usize::saturating_add);
+    if !cfg!(windows) || bytes < 128 << 20 {
+        return None;
+    }
+    let width = (rayon::current_num_threads() * 2 / 3).max(1);
+    bald_execution::build(rayon::ThreadPoolBuilder::new().num_threads(width).start_handler(|_| {
+        bald_execution::lower_thread_priority();
+    }))
+    .ok()
+}
+
 pub fn link_with_outputs_timed<'a>(
     objects: &'a [CoffObject<'a>],
     imports: &[ShortImport],
@@ -166,19 +185,27 @@ fn link_output<'a>(
     } else {
         Vec::new()
     };
-    let parallel_types =
-        type_sources.iter().map(|source| source.types.len()).fold(0usize, usize::saturating_add) >= 32 * 1024 * 1024;
+    // A /Zi object embeds only its LF_TYPESERVER2 reference (signature 4, then
+    // a record of kind 0x1515): its types are in the compiler PDB it names.
+    let parallel_types = type_sources.iter().map(|source| source.types.len()).fold(0usize, usize::saturating_add)
+        >= 32 * 1024 * 1024
+        || type_sources.iter().any(|source| source.types.get(6..8) == Some(&[0x15, 0x15]));
     let (mut prepared, prepared_types) = if parallel_types {
-        let (types, sections) = rayon::join(
-            || {
-                bald_pe_pdb::prepare_types_with_servers(
-                    &type_sources,
-                    opts.type_server_dir.as_deref(),
-                    &opts.type_server_inputs,
-                )
-            },
-            || prepare_timed(objects, imports, prepare_options, &mut phase),
-        );
+        let merge = || {
+            bald_pe_pdb::prepare_types_with_servers(
+                &type_sources,
+                opts.type_server_dir.as_deref(),
+                &opts.type_server_inputs,
+            )
+        };
+        let (types, sections) = match background_pool(&type_sources) {
+            Some(pool) => bald_execution::threads::scope(|scope| {
+                let types = scope.spawn(|| pool.install(merge));
+                let sections = prepare_timed(objects, imports, prepare_options, &mut phase);
+                (types.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)), sections)
+            }),
+            None => rayon::join(merge, || prepare_timed(objects, imports, prepare_options, &mut phase)),
+        };
         (sections?, Some(types?))
     } else {
         (prepare_timed(objects, imports, prepare_options, &mut phase)?, None)

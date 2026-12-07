@@ -1,0 +1,90 @@
+name: Windows PE LTO SDK
+description: Restore or build the pinned shared LLVM runtime and build the helper from this checkout
+inputs:
+  save:
+    description: Save reusable SDKs from the native test job
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Identify SDK
+      id: sdk
+      shell: bash
+      run: echo "key=pe-lto-sdk-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build-pe-llvm-sdk.py', 'scripts/build-wasm-llvm-sdk.py', 'scripts/llvm_windows_dll.py', 'scripts/ci-install-windows-llvm.ps1') }}" >> "$GITHUB_OUTPUT"
+    - name: Restore PE LTO runtime
+      id: pe-lto-cache
+      uses: actions/cache/restore@v5
+      with:
+        path: ${{ runner.temp }}/pe-lto-llvm/install
+        key: ${{ steps.sdk.outputs.key }}
+    - name: Find the SDK artifact from main
+      id: archive
+      continue-on-error: true
+      if: steps.pe-lto-cache.outputs.cache-hit != 'true' || (inputs.save == 'true' && github.ref == 'refs/heads/main')
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        SDK_KEY: ${{ steps.sdk.outputs.key }}
+      run: |
+        # Only use SDKs published by this repository's Windows acceptance workflow on main.
+        endpoint="repos/$GITHUB_REPOSITORY/actions"
+        runs=$(gh api "$endpoint/artifacts?name=$SDK_KEY" --jq '.artifacts[] |
+          select(.expired == false and .workflow_run.head_branch == "main" and
+                 .workflow_run.head_repository_id == .workflow_run.repository_id) | .workflow_run.id')
+        for run in $runs; do
+          origin=$(gh api "$endpoint/runs/$run" --jq '[.path, .event] | join(" ")')
+          if [[ "$origin" == ".github/workflows/ci-windows.yml workflow_dispatch" ]]; then
+            echo "run=$run" >> "$GITHUB_OUTPUT"
+            break
+          fi
+        done
+    - name: Download the SDK on a cache miss
+      if: steps.pe-lto-cache.outputs.cache-hit != 'true' && steps.archive.outputs.run
+      id: download
+      continue-on-error: true
+      uses: actions/download-artifact@v8
+      with:
+        github-token: ${{ github.token }}
+        run-id: ${{ steps.archive.outputs.run }}
+        name: ${{ steps.sdk.outputs.key }}
+        path: ${{ runner.temp }}/pe-lto-artifact
+    - name: PE LTO runtime and helper
+      # A release LTO.dll links LLVM statically, so Bald's helper cannot
+      # share its runtime. Put a DLL-built LLVM's LTO.dll first on PATH.
+      shell: powershell
+      env:
+        SDK_DOWNLOADED: ${{ steps.download.outcome == 'success' }}
+      run: |
+        $archive = "$env:RUNNER_TEMP\pe-lto-artifact\sdk.tar"
+        if ($env:SDK_DOWNLOADED -eq 'true') {
+          $install = New-Item -Force -ItemType Directory "$env:RUNNER_TEMP\pe-lto-llvm\install"
+          tar -xf $archive -C $install.FullName
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        }
+        . .\scripts\windows-env.ps1 -Quiet
+        uv run --managed-python --script scripts/build-pe-llvm-sdk.py --directory "$env:RUNNER_TEMP\pe-lto-llvm" --llvm $env:BALD_NATIVE_LLVM
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        Add-Content -Path $env:GITHUB_PATH -Value "$env:RUNNER_TEMP\pe-lto-llvm\install\bin"
+        Add-Content -Path $env:GITHUB_ENV -Value "LLVM_CONFIG=$env:RUNNER_TEMP\pe-lto-llvm\install\bin\llvm-config.exe"
+    - name: Save PE LTO runtime
+      if: inputs.save == 'true' && steps.pe-lto-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v5
+      with:
+        path: ${{ runner.temp }}/pe-lto-llvm/install
+        key: ${{ steps.pe-lto-cache.outputs.cache-primary-key }}
+    - name: Pack the validated SDK
+      if: inputs.save == 'true' && github.ref == 'refs/heads/main' && steps.archive.outcome == 'success' && !steps.archive.outputs.run
+      shell: bash
+      run: |
+        # The builder recreates the native tool links and checkout-specific helper on every runner.
+        temp=$(cygpath -u "$RUNNER_TEMP")
+        tar -cf "$temp/sdk.tar" -C "$temp/pe-lto-llvm/install" \
+          --exclude='./bin/clang*.exe' --exclude='./bin/lld-link.exe' --exclude='./bin/llvm-ar.exe' \
+          --exclude='./bin/llvm-objdump.exe' --exclude='./bin/llvm-read*.exe' --exclude='./bin/bald-lto-*.dll' .
+    - name: Publish the SDK for future cache misses
+      if: inputs.save == 'true' && github.ref == 'refs/heads/main' && steps.archive.outcome == 'success' && !steps.archive.outputs.run
+      uses: actions/upload-artifact@v7
+      with:
+        name: ${{ steps.sdk.outputs.key }}
+        path: ${{ runner.temp }}/sdk.tar
+        if-no-files-found: error

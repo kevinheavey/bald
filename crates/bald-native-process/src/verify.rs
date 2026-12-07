@@ -22,7 +22,13 @@ pub(crate) fn link_then_verify(verifier: &OsString) -> ! {
         .and_then(|exe| Command::new(exe).arg0(&program).args(&args).env_remove(bald_env::VERIFY_OUTPUT).status());
     match linked {
         Ok(status) if status.success() => {}
-        Ok(status) => exit(exit_code(status)),
+        Ok(status) => match status.signal() {
+            // Die of the same signal, so a caller that checks how the link
+            // ended (a crash-injection test) sees what it would without
+            // verification.
+            Some(signal) => die_of(signal),
+            None => exit(exit_code(status)),
+        },
         Err(error) => {
             eprintln!("bald: cannot run the link to verify its output: {error}");
             exit(1);
@@ -39,6 +45,18 @@ pub(crate) fn link_then_verify(verifier: &OsString) -> ! {
             exit(1);
         }
     }
+}
+
+/// End this process with `signal`'s default action, as the child ended.
+fn die_of(signal: i32) -> ! {
+    // SAFETY: restoring the default disposition and raising a signal at this
+    // process touch no Rust state; nothing else runs here afterwards.
+    unsafe {
+        libc::signal(signal, libc::SIG_DFL);
+        libc::raise(signal);
+    }
+    // A signal whose default action does not end the process.
+    exit(128 + signal)
 }
 
 /// A child's exit code, with a signal reported as a shell does (128 + N).

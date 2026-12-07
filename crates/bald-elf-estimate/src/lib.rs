@@ -75,26 +75,41 @@ pub fn prime_input_sizes(inputs: &[Input]) -> Option<PrimedSizes> {
 ///
 /// Small PE links (`pe`) take a fixed route without a sampled estimate, and a
 /// sampled prefix scaled to a few hundred objects overstates the rest: price
-/// a PE link's command inputs outright, stopping once it is not short.
+/// a PE link's command inputs outright ([`short_link_bytes`]), stopping once
+/// it is not short.
 pub fn placement_sizes(
     inputs: &[Input],
     full: Option<u64>,
     estimate: Option<InputEstimate>,
     pe: bool,
 ) -> (Option<u64>, Option<u64>, usize) {
-    let priced = full.or_else(|| {
-        pe.then(|| {
-            let mut total = 0u64;
-            for input in inputs {
-                total = total.saturating_add(price(input));
-                if total >= bald_jobserver::SHORT_LINK_BYTES {
-                    break;
-                }
-            }
-            total
-        })
-    });
+    placement_sizes_known(inputs, full, estimate, pe, None)
+}
+
+/// [`placement_sizes`], taking a PE link's short-link total as `known` when
+/// the caller already has it.
+pub fn placement_sizes_known(
+    inputs: &[Input],
+    full: Option<u64>,
+    estimate: Option<InputEstimate>,
+    pe: bool,
+    known: Option<u64>,
+) -> (Option<u64>, Option<u64>, usize) {
+    let priced = full.or_else(|| pe.then(|| known.unwrap_or_else(|| short_link_bytes(inputs))));
     (priced, estimate.and_then(|estimate| estimate.bytes), inputs.len())
+}
+
+/// The command inputs' total size, pricing them one by one only until it
+/// reaches `bald_jobserver::SHORT_LINK_BYTES` (then at least that).
+pub fn short_link_bytes(inputs: &[Input]) -> u64 {
+    let mut total = 0u64;
+    for input in inputs {
+        total = total.saturating_add(price(input));
+        if total >= bald_jobserver::SHORT_LINK_BYTES {
+            break;
+        }
+    }
+    total
 }
 
 /// The size of `input`, from `primed` when it priced this input.
@@ -111,17 +126,26 @@ pub fn input_size_estimate(primed: Option<&PrimedSizes>, input: &Input) -> u64 {
     price(input)
 }
 
+/// A file's length, following links. On Windows from its directory entry,
+/// without opening it: opening each of CPython's 255 inputs to price them
+/// took 4 ms of a 90 ms link.
+fn file_len(path: &std::path::Path) -> std::io::Result<u64> {
+    #[cfg(windows)]
+    match bald_input_name::windows_entry(path) {
+        Ok(entry) if entry.is_plain_file() => return Ok(entry.len),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Err(error),
+        _ => {}
+    }
+    std::fs::metadata(path).map(|metadata| metadata.len())
+}
+
 fn price(input: &Input) -> u64 {
     match &input.kind {
-        InputKind::File(path) => std::fs::metadata(path.as_ref())
-            .map(|metadata| metadata.len())
-            .unwrap_or_else(|_| ESTIMATE_POLICY.nominal_library_bytes()),
-        InputKind::NativeFile(path) => std::fs::metadata(path)
-            .map(|metadata| metadata.len())
-            .unwrap_or_else(|_| ESTIMATE_POLICY.nominal_library_bytes()),
-        InputKind::ScriptFile(file) => std::fs::metadata(&file.path)
-            .map(|metadata| metadata.len())
-            .unwrap_or_else(|_| ESTIMATE_POLICY.nominal_library_bytes()),
+        InputKind::File(path) => {
+            file_len(std::path::Path::new(path.as_ref())).unwrap_or_else(|_| ESTIMATE_POLICY.nominal_library_bytes())
+        }
+        InputKind::NativeFile(path) => file_len(path).unwrap_or_else(|_| ESTIMATE_POLICY.nominal_library_bytes()),
+        InputKind::ScriptFile(file) => file_len(&file.path).unwrap_or_else(|_| ESTIMATE_POLICY.nominal_library_bytes()),
         InputKind::Lib(_) | InputKind::Framework(_) => ESTIMATE_POLICY.nominal_library_bytes(),
     }
 }
@@ -272,7 +296,7 @@ pub fn input_bytes_estimate(inputs: &[Input], allow_archive_rescue: bool) -> Inp
 
 #[cfg(test)]
 mod tests {
-    use super::{ESTIMATE_POLICY, names_shared_library, placement_sizes};
+    use super::{ESTIMATE_POLICY, names_shared_library, placement_sizes, placement_sizes_known};
     use bald_args_common::{Input, InputKind};
 
     #[test]
@@ -294,6 +318,7 @@ mod tests {
         let nominal = ESTIMATE_POLICY.nominal_library_bytes();
         assert_eq!(placement_sizes(&few, None, None, false), (None, None, 3));
         assert_eq!(placement_sizes(&few, Some(7), None, true), (Some(7), None, 3));
+        assert_eq!(placement_sizes_known(&few, None, None, true, Some(9)), (Some(9), None, 3));
         assert_eq!(placement_sizes(&few, None, None, true), (Some(3 * nominal), None, 3));
         // Pricing stops at the first input past the short-link bound.
         let many: Vec<_> = (0..10_000).map(|i| input(&i.to_string())).collect();

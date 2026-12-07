@@ -67,7 +67,7 @@ jobs:
           cargo fmt --manifest-path third-party/rayon-core/Cargo.toml -- --check
       - name: Native LTO build prerequisites
         if: ${{ !cancelled() }}
-        run: sudo apt-get update && sudo apt-get install -y clang llvm llvm-dev lld
+        uses: ./.github/actions/linux-llvm
       - name: Apple-target Rust compilation (no Apple linker or SDK required)
         run: |
           rustup target add aarch64-apple-darwin
@@ -92,7 +92,23 @@ jobs:
         if: ${{ !cancelled() }}
         run: scripts/test-all.sh --release-checks harnesses
 
+  build-release:
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [universal-macho, elf-pe-wasm]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: Native LTO build prerequisites
+        uses: ./.github/actions/linux-llvm
+      - uses: ./.github/actions/release-validation
+        with:
+          group: ${{ matrix.group }}
+
   release-validation:
+    needs: build-release
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -105,12 +121,20 @@ jobs:
       - name: Install uv-managed Python
         run: uv python install
       - name: Native LTO build prerequisites
-        run: sudo apt-get update && sudo apt-get install -y clang llvm llvm-dev lld
+        uses: ./.github/actions/linux-llvm
       - uses: actions/setup-node@v6
         with:
           node-version: '24.19.0'
-      - uses: ./.github/actions/gnu-binutils
-      - name: Build and validate the release binaries
-        uses: ./.github/actions/release-validation
+      - uses: actions/download-artifact@v8
         with:
-          suite: binaries
+          pattern: release-binaries-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/release-binaries
+      - name: Validate the release binaries
+        shell: bash
+        run: |
+          mkdir -p target/release
+          for group in universal-macho elf-pe-wasm; do
+            zstd -dc "$RUNNER_TEMP/release-binaries/$group.tar.zst" | tar -xf - -C target/release
+          done
+          scripts/test-all.sh --release-checks prebuilt
