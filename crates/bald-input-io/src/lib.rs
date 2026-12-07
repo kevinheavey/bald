@@ -33,3 +33,15 @@ pub fn read_stream(mut file: &File) -> std::io::Result<Vec<u8>> {
     file.read_to_end(&mut bytes)?;
     Ok(bytes)
 }
+
+/// Whether `file` starts like an `ar` archive, leaving it positioned at its
+/// start (on Windows, a positional read moves the file position). A link
+/// maps archives rather than reading them whole: only the members it
+/// extracts fault in, while a whole object is read faster than mapped.
+#[cfg(windows)]
+pub fn is_archive_file(mut file: &File) -> std::io::Result<bool> {
+    let mut magic = [0u8; 8];
+    let read = std::os::windows::fs::FileExt::seek_read(file, &mut magic, 0)?;
+    std::io::Seek::seek(&mut file, std::io::SeekFrom::Start(0))?;
+    Ok(read == 8 && &magic == b"!<arch>\n")
+}

@@ -387,7 +387,7 @@ bald-input-file-name = { path = "crates/bald-input-file-name", version = "1.0.0"
 bald-input-fingerprint = { path = "crates/bald-input-fingerprint", version = "1.0.0" }
 bald-input-format = { path = "crates/bald-input-format", version = "1.0.0" }
 bald-input-groups = { path = "crates/bald-input-groups", version = "1.0.0" }
-bald-input-io = { path = "crates/bald-input-io", version = "1.0.0" }
+bald-input-io = { path = "crates/bald-input-io", version = "1.1.0" }
 bald-input-libsearch = { path = "crates/bald-input-libsearch", version = "1.0.0" }
 bald-input-load = { path = "crates/bald-input-load", version = "1.0.0" }
 bald-input-materialize = { path = "crates/bald-input-materialize", version = "1.0.0" }
