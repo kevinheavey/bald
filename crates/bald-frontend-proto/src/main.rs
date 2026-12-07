@@ -47,6 +47,14 @@ struct Entry {
     len: u32,
     object: u32,
     member: u32,
+    id: u32,
+}
+/// Per-name resolution facts, merged order-free by file-parallel workers.
+struct State {
+    first_def: std::sync::atomic::AtomicU64,
+    first_strong_ref: std::sync::atomic::AtomicU32,
+    defs: std::sync::atomic::AtomicU8,
+    flags: std::sync::atomic::AtomicU8,
 }
 const NONE: u32 = u32::MAX;
 
@@ -142,6 +150,20 @@ fn main() {
         })
         .collect();
     let t_parse = t0.elapsed();
+    let row_hashes: Vec<Vec<(u64, u64, u32)>> = parsed
+        .par_iter()
+        .map(|p| {
+            let Some(symtab) = p.symtab else { return Vec::new() };
+            symtab
+                .globals()
+                .map(|symbol| {
+                    let (name, route, confirm) = bald_input_name::c_str_hash2(keys, p.strtab, symbol.name_offset());
+                    (route, confirm, name.len() as u32)
+                })
+                .collect()
+        })
+        .collect();
+    let t_hash = t0.elapsed();
 
     // Read symbols: each group of files hashes its global definitions once
     // into per-bucket lists.
@@ -181,7 +203,7 @@ fn main() {
                     let member = files[p.file as usize].member;
                     let entry = table
                         .entry(p.confirm, |e: &Entry| e.confirm == p.confirm && e.len == p.len, |e: &Entry| e.confirm)
-                        .or_insert(Entry { confirm: p.confirm, len: p.len, object: NONE, member: NONE })
+                        .or_insert_with(|| Entry { confirm: p.confirm, len: p.len, object: NONE, member: NONE, id: 0 })
                         .into_mut();
                     if member {
                         if entry.member == NONE {
@@ -195,6 +217,16 @@ fn main() {
             table
         })
         .collect();
+    let mut maps_by_bucket = maps_by_bucket;
+    let mut bases = vec![0u32; BUCKETS + 1];
+    for (b, table) in maps_by_bucket.iter_mut().enumerate() {
+        let mut next = bases[b];
+        for entry in table.iter_mut() {
+            entry.id = next;
+            next += 1;
+        }
+        bases[b + 1] = next;
+    }
     drop(groups);
     let t_map = t0.elapsed();
 
@@ -242,6 +274,76 @@ fn main() {
     });
     let t_resolve = t0.elapsed();
 
+    // Resolution: one file-parallel pass over every loaded file's globals,
+    // each row's id from the map and order-free merges per name.
+    let names = bases[BUCKETS] as usize;
+    let states: Vec<State> = (0..names)
+        .into_par_iter()
+        .map(|_| State {
+            first_def: std::sync::atomic::AtomicU64::new(u64::MAX),
+            first_strong_ref: std::sync::atomic::AtomicU32::new(u32::MAX),
+            defs: std::sync::atomic::AtomicU8::new(0),
+            flags: std::sync::atomic::AtomicU8::new(0),
+        })
+        .collect();
+    let t_states = t0.elapsed();
+    let live: Vec<usize> = (0..files.len()).filter(|&i| loaded[i].load(Relaxed)).collect();
+    let rows: usize = live.iter().map(|&i| row_hashes[i].len()).sum();
+    let missing = std::sync::atomic::AtomicUsize::new(0);
+    let ids: Vec<Vec<u32>> = live
+        .par_iter()
+        .map(|&index| {
+            let Some(symtab) = parsed[index].symtab else { return Vec::new() };
+            let mut out = Vec::with_capacity(row_hashes[index].len());
+            let mut lost = 0;
+            for (row, (symbol, &(route, confirm, len))) in symtab.globals().zip(&row_hashes[index]).enumerate() {
+                let Some(entry) = maps_by_bucket[route as usize % BUCKETS]
+                    .find(confirm, |e| e.confirm == confirm && e.len == len)
+                else {
+                    lost += 1;
+                    out.push(NONE);
+                    continue;
+                };
+                out.push(entry.id);
+                let state = &states[entry.id as usize];
+                let visibility = symbol.other() & 3;
+                if visibility != 0 {
+                    state.flags.fetch_or(visibility, Relaxed);
+                }
+                if symbol.section_index() == SHN_UNDEF {
+                    if symbol.info() >> 4 != STB_WEAK && state.first_strong_ref.load(Relaxed) > index as u32 {
+                        state.first_strong_ref.fetch_min(index as u32, Relaxed);
+                    }
+                    if state.flags.load(Relaxed) & 4 == 0 {
+                        state.flags.fetch_or(4, Relaxed);
+                    }
+                } else {
+                    let key = (index as u64) << 32 | row as u64;
+                    if state.defs.load(Relaxed) < 2 {
+                        state.defs.fetch_add(1, Relaxed);
+                    }
+                    if state.first_def.load(Relaxed) > key {
+                        state.first_def.fetch_min(key, Relaxed);
+                    }
+                }
+            }
+            missing.fetch_add(lost, Relaxed);
+            out
+        })
+        .collect();
+    let t_merge = t0.elapsed();
+    let multi = states.par_iter().filter(|s| s.defs.load(Relaxed) > 1).count();
+    let t_final = t0.elapsed();
+    println!(
+        "names {names} live files {} rows {rows} unmapped rows {} multi-def names {multi} ids {} | hash {:.2} states {:.2} merge {:.2} final {:.2} ms (cumulative)",
+        live.len(),
+        missing.load(Relaxed),
+        ids.len(),
+        t_hash.as_secs_f64() * 1e3,
+        t_states.as_secs_f64() * 1e3,
+        t_merge.as_secs_f64() * 1e3,
+        t_final.as_secs_f64() * 1e3
+    );
     let members: Vec<&str> =
         (0..files.len()).filter(|&i| files[i].member && loaded[i].load(Relaxed)).map(|i| files[i].name.as_str()).collect();
     let ms = |d: std::time::Duration| d.as_secs_f64() * 1e3;
