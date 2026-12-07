@@ -178,6 +178,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-args-brackets"
+version = "1.0.0"
+
+[[package]]
 name = "bald-args-build-elf"
 version = "1.0.0"
 dependencies = [
@@ -365,6 +369,7 @@ name = "bald-args-parse-a"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "bald-args-brackets",
  "bald-args-common",
  "bald-args-diagnostics",
  "bald-args-elf",
@@ -378,6 +383,7 @@ dependencies = [
  "bald-args-values",
  "bald-driver-options",
  "bald-env",
+ "bald-layout-control",
  "bald-pool-policy",
 ]
 
@@ -387,6 +393,7 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-aarch64-errata-types",
+ "bald-args-brackets",
  "bald-args-common",
  "bald-args-diagnostics",
  "bald-args-elf",
@@ -665,6 +672,7 @@ name = "bald-args-state"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "bald-args-brackets",
  "bald-args-common",
  "bald-args-elf",
  "bald-args-elf-formats",
