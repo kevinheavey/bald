@@ -104,6 +104,8 @@ fn qemu_run(qemu: &str, sysroot: &str, exe: &Path) -> Output {
     Command::new(qemu).args(["-L", sysroot]).arg(exe).output().unwrap()
 }
 
+mod b42;
+mod b44;
 mod b46;
 mod b47;
 mod b48;
