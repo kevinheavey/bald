@@ -162,7 +162,7 @@ pub fn garbage_collection(
     globals: &std::collections::BTreeSet<(usize, usize)>,
     tags: &std::collections::BTreeSet<(usize, usize)>,
 ) {
-    if !opts.print_gc || !opts.gc {
+    if !opts.gc.reports() {
         return;
     }
     for (oi, o) in objects.iter().enumerate().filter(|(i, _)| active[*i]) {
@@ -209,7 +209,7 @@ pub fn synthetic_garbage_collection<'a>(
     provided: impl Fn(&str) -> bool,
     collected_tls: &bald_wasm_options::CollectedTls,
 ) {
-    if !opts.print_gc || !opts.gc || opts.relocatable() {
+    if !opts.gc.reports() || opts.relocatable() {
         return;
     }
     let undefined = || {

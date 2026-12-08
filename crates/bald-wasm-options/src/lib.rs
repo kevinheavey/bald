@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+pub mod gc;
 pub mod saved;
 pub mod thin_outputs;
 pub mod trace;
@@ -54,7 +55,6 @@ pub struct Options {
     pub print_map: bool,
     pub trace_symbols: HashSet<String>,
     pub why_extract: Option<PathBuf>,
-    pub print_gc: bool,
     pub build_id: Option<build_id::BuildId>,
     pub output_kind: OutputKind,
     pub emit_relocs: bool,
@@ -110,7 +110,7 @@ pub struct Options {
     pub fatal_warnings: bool,
     pub no_warnings: bool,
     pub allowed_undefined: HashSet<String>,
-    pub gc: bool,
+    pub gc: gc::GarbageCollection,
     pub stack_size: u64,
     pub stack_first: bool,
     pub global_base: Option<u64>,
@@ -325,7 +325,6 @@ impl Default for Options {
             print_map: false,
             trace_symbols: Default::default(),
             why_extract: None,
-            print_gc: false,
             build_id: None,
             output_kind: OutputKind::Executable,
             emit_relocs: false,
@@ -375,7 +374,7 @@ impl Default for Options {
             fatal_warnings: false,
             no_warnings: false,
             allowed_undefined: Default::default(),
-            gc: true,
+            gc: gc::GarbageCollection::Collect { report: false },
             stack_size: 65536,
             // As in current wasm-ld, the stack sits below static data.
             stack_first: true,

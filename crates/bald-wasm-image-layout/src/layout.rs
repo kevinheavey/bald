@@ -139,7 +139,7 @@ pub fn prepare<'ctx, 'a>(mut input: Image<'ctx, 'a>) -> Result<(Image<'ctx, 'a>,
     let resolve = |r| resolution_cache.resolve(r, || bald_wasm_resolution::link::resolve(objects, defs, r));
     // wasm-ld always defines __wasm_call_ctors, and keeps it without
     // garbage collection.
-    let emit_ctors = want_ctors || !constructors.is_empty() || (!opts.gc && !opts.relocatable());
+    let emit_ctors = want_ctors || !constructors.is_empty() || (!opts.gc.enabled() && !opts.relocatable());
     let initialize_imported_bss = opts.memory_interface.imported()
         && !opts.emit_relocs
         && features.contains("bulk-memory")
@@ -210,7 +210,7 @@ pub fn prepare<'ctx, 'a>(mut input: Image<'ctx, 'a>) -> Result<(Image<'ctx, 'a>,
     tls_id = tls_id.map(|_| imported + u32::from(emit_ctors));
     let signature_start = imported + u32::from(emit_ctors) + u32::from(tls_id.is_some());
     weak_start = signature_start + signature_prefix as u32;
-    let reserved_prefix = u32::from(!opts.gc && !opts.relocatable());
+    let reserved_prefix = u32::from(!opts.gc.enabled() && !opts.relocatable());
     if prefix_count != reserved_prefix || !signature_stubs.is_empty() {
         for (index, &(oi, ci)) in functions.iter().enumerate() {
             function_ids[oi][ci] = Some(if index < signature_prefix {

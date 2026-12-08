@@ -108,6 +108,29 @@ operand slice for all four affected flag names, alongside the value-taking
 cargo kani --tests -Z stubbing -p bald-wasm-args
 ```
 
+### Section garbage collection and its report
+
+The last collection switch and the last reporting switch take effect independently.
+Final links collect by default. Relocatable links retain sections by default and
+reject an explicit request to collect. When collection is disabled,
+`--print-gc-sections` produces no text. The module can then go to stdout, and an
+unchanged incremental link can reuse its output. An active report is emitted on
+each invocation.
+
+Kani checks collection, reporting and link acceptance for every output-mode and
+GC-request combination. Bitmap proofs check that adding a late root across three
+objects changes only the requested function and that adding it again keeps the
+count unchanged. For an object with one live function among up to 64, the
+lookup used by the report must agree with the position used by layout. The executable comparison checks a
+retained caller and callee, a discarded function, removal messages, binary
+stdout, and cache reuse on wasm32 and wasm64. Run the output-kind comparison
+above and the proof suites:
+
+```sh
+cargo kani --tests -Z stubbing -p bald-wasm-options
+cargo kani --tests -Z stubbing -p bald-wasm-values
+```
+
 ### Stripping and link-time output checks
 
 `--compress-relocations` changes instruction offsets and requires either

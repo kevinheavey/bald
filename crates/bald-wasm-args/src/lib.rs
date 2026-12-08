@@ -184,7 +184,7 @@ fn parse_with(
     let mut unresolved = UnresolvedRequests::default();
     let mut allow_muldefs = false;
     let mut static_libraries = None;
-    let mut explicit_gc = None;
+    let mut print_gc = false;
     // BALD_INCREMENTAL, which `--[no-]incremental` overrides.
     let mut explicit_incremental = requested_incremental;
     let mut explicit_merge_data_segments = None;
@@ -276,8 +276,8 @@ fn parse_with(
                     let path = value()?;
                     opts.why_extract = (!path.is_empty()).then(|| path.into());
                 }
-                "--print-gc-sections" => opts.print_gc = true,
-                "--no-print-gc-sections" => opts.print_gc = false,
+                "--print-gc-sections" => print_gc = true,
+                "--no-print-gc-sections" => print_gc = false,
                 "--build-id" => build_id.select(inline),
                 "-O" => {
                     opts.optimize = (bald_args_spelling::numbers::llvm_signed(value()?, 10)
@@ -426,8 +426,8 @@ fn parse_with(
                 "--import-undefined" => unresolved.apply(UnresolvedFlag::ImportUndefined),
                 "--unresolved-symbols" => unresolved.apply(UnresolvedFlag::Symbols(value()?)),
                 "--allow-undefined-file" => opts.aux_files.push(value()?.into()),
-                "--gc-sections" => explicit_gc = Some(true),
-                "--no-gc-sections" => explicit_gc = Some(false),
+                "--gc-sections" => link.gc = Some(true),
+                "--no-gc-sections" => link.gc = Some(false),
                 "--start-lib" => {
                     ensure!(start_lib.is_none(), "nested --start-lib");
                     start_lib = Some(inputs.len());
@@ -626,7 +626,6 @@ fn parse_with(
         .map(|(index, _)| index)
         .collect();
     ensure!(!opts.inputs.is_empty(), "no WebAssembly input files");
-    link.explicit_gc = explicit_gc == Some(true);
     link.force_undefined = !opts.undefined.is_empty();
     link.shared_memory = interfaces.threading == output::Threading::SharedMemory;
     link.global_base = opts.global_base.is_some_and(|base| base != 0);
@@ -655,7 +654,7 @@ fn parse_with(
             .fold(opts.aux_hash.rotate_left(5) ^ 0xff, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01B3));
         opts.allowed_undefined.extend(text.lines().map(trim_allowlist).filter(|s| !s.is_empty()).map(str::to_owned));
     }
-    opts.gc = explicit_gc.unwrap_or(!opts.relocatable());
+    opts.gc = bald_wasm_options::gc::GarbageCollection::new(validated.gc, print_gc);
     opts.merge_data_segments = explicit_merge_data_segments.unwrap_or(!opts.relocatable());
     // As in wasm-ld, -r --shared output exports nothing by default.
     opts.export_dynamic = explicit_export_dynamic.unwrap_or(opts.shared() && !opts.relocatable());

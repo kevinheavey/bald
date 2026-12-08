@@ -182,7 +182,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
     // Like wasm-ld, the stack pointer is imported only when code uses it,
     // or always without garbage collection, which keeps every synthetic.
     let stack_pointer = || {
-        !opts.gc
+        !opts.gc.enabled()
             || symbols.iter().any(|r| {
                 let s = &objects[r.0].symbols[r.1];
                 s.kind == 2 && s.undefined() && s.name == opts.stack_pointer_name()
@@ -787,7 +787,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
     let stack_pointer = opts.stack_pointer();
     if !opts.pic()
         && !opts.relocatable()
-        && (named(stack_pointer.name()) || opts.export_all || opts.export_dynamic || !opts.gc)
+        && (named(stack_pointer.name()) || opts.export_all || opts.export_dynamic || !opts.gc.enabled())
         && !defs.contains_key(stack_pointer.name())
         && !synthetic_global_ids.contains_key(&stack_pointer)
     {
@@ -850,7 +850,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
     if opts.multithreaded() && !opts.relocatable() {
         // Cooperative threading keeps its TLS globals for the embedder.
         let kept = |name| {
-            !opts.gc
+            !opts.gc.enabled()
                 || opts.export_all
                 || named(name)
                 || opts.entry.as_deref() == Some(name)

@@ -47,7 +47,7 @@ def table_artifact(image):
     return bool(imported), exported, element, flags, int(minimum, 0), int(maximum, 0) if maximum else None
 
 
-def outcome(driver, flags, obj, image, read_image=artifact, *, provide_output=True):
+def outcome(driver, flags, obj, image, read_image=artifact, *, provide_output=True, include_stdout=False):
     image.unlink(missing_ok=True)
     command = [driver, *flags, obj]
     if provide_output:
@@ -58,6 +58,8 @@ def outcome(driver, flags, obj, image, read_image=artifact, *, provide_output=Tr
     if result.returncode < 0:
         raise ValueError((command, result.returncode))
     if result.returncode:
+        if include_stdout and result.stdout:
+            raise ValueError((command, "rejected link wrote a report", result.stdout))
         if image.exists():
             raise ValueError((command, "rejected link produced a file"))
         # Strip only the driver-specific error prefix. Keep every diagnostic in order.
@@ -69,7 +71,8 @@ def outcome(driver, flags, obj, image, read_image=artifact, *, provide_output=Tr
         if image.exists() or not result.stdout:
             raise ValueError((command, "expected information without a linked file"))
         return "information"
-    return read_image(image)
+    contents = read_image(image)
+    return (contents, result.stdout) if include_stdout else contents
 
 
 def compare(linker, reference, work):
@@ -377,6 +380,83 @@ def compare_entries(linker, reference, work):
     return 2 * len(cases)
 
 
+def gc_functions(image):
+    yaml = subprocess.check_output(["obj2yaml", image], text=True)
+    names = re.search(r"^    FunctionNames:\n((?:      - Index: +\d+\n        Name: +[^\n]+\n)+)", yaml, re.M)
+    if not names:
+        raise ValueError(("missing function names", image))
+    code = re.search(r"^  - Type: +CODE\n(.*?)(?=^  - Type:|^\.\.\.)", yaml, re.M | re.S)[1]
+    bodies = dict(re.findall(r"^      - Index: +(\d+)\n(?:        .*\n)*?        Body: +(\w+)$", code, re.M))
+    return {name: bodies[index] for index, name in re.findall(r"Index: +(\d+)\n        Name: +(\S+)", names[1])
+            if name in ("live_root", "live_leaf", "dead_function")}
+
+
+def compare_gc(linker, reference, work):
+    count = 0
+    modes = ((), ("--shared",), ("--pie",), ("-r",), ("--shared", "-r"), ("--pie", "-r", "--no-pie"))
+    gc_flags = ((), ("--gc-sections",), ("-no-gc-sections",), ("-gc-sections", "--no-gc-sections"),
+                ("--no-gc-sections", "--gc-sections"))
+    report_flags = ((), ("--print-gc-sections",), ("-print-gc-sections", "--no-print-gc-sections"),
+                    ("--no-print-gc-sections", "--print-gc-sections"))
+    for width in (32, 64):
+        obj = work / f"gc{width}.o"
+        subprocess.run(["clang", f"--target=wasm{width}", "-O0", "-fPIC", "-fvisibility=hidden", "-ffunction-sections",
+                        "-x", "c", "-c", "-", "-o", obj], check=True, text=True,
+                       input="__attribute__((noinline)) int live_leaf(void) { return 17; }"
+                             "int live_root(void) { volatile int x = live_leaf(); return x; } int dead_function(void) { return 37; }")
+        common = (f"-mwasm{width}", "--experimental-pic", "--no-entry", "--export=live_root")
+        for mode, gc, report in product(modes, gc_flags, report_flags):
+            flags = (*common, *gc, *mode, *report)
+            reference_result = outcome(reference, flags, obj, work / "ref.wasm", gc_functions, include_stdout=True)
+            actual = outcome(linker, flags, obj, work / "bald.wasm", gc_functions, include_stdout=True)
+            if actual != reference_result:
+                raise ValueError((flags, reference_result, actual))
+            count += 1
+            collect = gc[-1] in ("--gc-sections", "-gc-sections") if gc else "-r" not in mode
+            if "-r" in mode and collect:
+                if actual != (1, ("-r and --gc-sections may not be used together",)):
+                    raise ValueError((flags, actual))
+                continue
+            functions, text = actual
+            print_report = bool(report and report[-1] == "--print-gc-sections" and collect)
+            expected = {"live_root", "live_leaf"} if collect else {"live_root", "live_leaf", "dead_function"}
+            removed = f"removing unused section {obj}:(dead_function)"
+            if set(functions) != expected or (removed in text.splitlines()) != print_report or (text and not print_report):
+                raise ValueError((flags, functions, text))
+
+        for mode in (("-r",), ("-r", "--shared", "--no-gc-sections"), ("--no-gc-sections",),
+                     ("--gc-sections", "--no-gc-sections"),
+                     ("--no-print-gc-sections", "--gc-sections")):
+            flags = (*common, "--print-gc-sections", *mode, obj)
+            for driver in (linker, reference):
+                # The module name records the basename of -o. Match it in both outputs.
+                image = work / "-"
+                file_link = subprocess.run([driver, *flags, "-o", image], capture_output=True, check=True)
+                stream_link = subprocess.run([driver, *flags, "-o", "-"], capture_output=True, check=True)
+                if (file_link.stdout or file_link.stderr or stream_link.stderr or not stream_link.stdout.startswith(b"\0asm")
+                        or stream_link.stdout != image.read_bytes()):
+                    raise ValueError((driver, flags, "expected clean module on stdout"))
+            count += 1
+        # Bald protects binary stdout when an active report can write text there.
+        for flags in (("--print-gc-sections",), ("--no-gc-sections", "--print-gc-sections", "--print-map")):
+            result = subprocess.run([linker, *common, *flags, obj, "-o", "-"], capture_output=True)
+            if result.returncode != 1 or result.stdout or b"text reports to standard output" not in result.stderr:
+                raise ValueError((flags, result.returncode, result.stderr))
+
+        for flag in ("--no-gc-sections", "--gc-sections"):
+            image = work / f"cached-{width}{flag}.wasm"
+            command = [linker, *common, "--incremental", "--no-fork", "--stats", f"--cache={image}.cache",
+                       "--print-gc-sections", flag, obj, "-o", image]
+            first = subprocess.run(command, capture_output=True, check=True)
+            initial = image.read_bytes()
+            second = subprocess.run(command, capture_output=True, check=True)
+            reports = flag == "--gc-sections"
+            if (initial != image.read_bytes() or first.stdout != second.stdout or bool(second.stdout) != reports
+                    or (b"null-link:" in second.stderr) == reports):
+                raise ValueError(("cached GC report", command, second.stdout, second.stderr))
+    return count
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--linker", type=Path, required=True)
@@ -388,6 +468,7 @@ if __name__ == "__main__":
         partial = compare_partial_bases(args.linker.resolve(strict=True), args.reference, Path(directory))
         names = compare_memory_interfaces(args.linker.resolve(strict=True), args.reference, Path(directory))
         checks = compare_link_checks(args.linker.resolve(strict=True), args.reference, Path(directory))
+        gc = compare_gc(args.linker.resolve(strict=True), args.reference, Path(directory))
         entries = compare_entries(args.linker.resolve(strict=True), args.reference, Path(directory))
         workers = compare_workers(args.linker.resolve(strict=True), args.reference, Path(directory))
-    print(f"Verified {entries} entry-point, {workers} worker-control, {count} output-kind, {tables} table and threading, {partial} partial-link and {names} memory-interface and {checks} link-validation comparisons.")
+    print(f"Verified {gc} garbage-collection, {entries} entry-point, {workers} worker-control, {count} output-kind, {tables} table and threading, {partial} partial-link and {names} memory-interface and {checks} link-validation comparisons.")

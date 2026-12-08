@@ -106,7 +106,7 @@ fn args_hash(argv: &[&str], aux_hash: u64) -> u64 {
 pub(crate) fn side_effects(opts: &Options) -> bool {
     opts.print_map
         || opts.why_extract.is_some()
-        || opts.print_gc
+        || opts.gc.reports()
         || opts.trace
         || !opts.trace_symbols.is_empty()
         || opts.verbose

@@ -42,7 +42,7 @@ fn link_policy_and_all_conflicts() {
         } else {
             None
         },
-        explicit_gc: kani::any(),
+        gc: kani::any(),
         force_undefined: kani::any(),
         shared_memory: kani::any(),
         global_base: kani::any(),
@@ -63,7 +63,7 @@ fn link_policy_and_all_conflicts() {
     if reloc {
         expected[4..11].copy_from_slice(&[
             named_entry,
-            options.explicit_gc,
+            options.gc == Some(true),
             options.compress,
             options.force_undefined,
             pie,
@@ -84,6 +84,8 @@ fn link_policy_and_all_conflicts() {
             assert_eq!(validated.kind.shared(), shared);
             assert_eq!(validated.kind.pic(), shared || pie);
             assert_eq!(validated.table, policy);
+            assert_eq!(validated.gc, options.gc.unwrap_or(!reloc));
+            assert!(!reloc || !validated.gc);
             assert_eq!(validated.sections.strips_debug(), strip_debug || strip_all);
             assert_eq!(validated.sections.strips_all(), strip_all);
             assert_eq!(validated.sections.compressed(), options.compress);

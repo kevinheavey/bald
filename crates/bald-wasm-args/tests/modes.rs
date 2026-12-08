@@ -66,7 +66,7 @@ fn cancelling_pie_restores_the_defaults_of_the_remaining_kind() {
         let opts = options(&args);
         assert_eq!(opts.output_kind, kind);
         assert_eq!(opts.entry.as_deref(), entry);
-        assert_eq!(opts.gc, collect);
+        assert_eq!(opts.gc.enabled(), collect);
         assert_eq!(opts.merge_data_segments, collect);
         assert_eq!(opts.export_dynamic, export);
         assert_eq!(opts.memory_interface.imported(), kind.shared());

@@ -40,7 +40,7 @@ pub fn layout<'ctx, 'a>(input: MemoryInputs<'ctx, 'a>) -> Result<LaidOut<'ctx, '
     let mut function_ids = RaggedTable::filled(objects.iter().map(|object| object.code.len()), None);
     // No-GC output always retains the constructor dispatcher. Reserve its
     // prefix now so ordinary links do not need a second symbol-value walk.
-    let function_start = imports.len() as u32 + u32::from(!opts.gc && !opts.relocatable());
+    let function_start = imports.len() as u32 + u32::from(!opts.gc.enabled() && !opts.relocatable());
     for (index, &(oi, ci)) in functions.iter().enumerate() {
         function_ids[oi][ci] = Some(function_start + index as u32);
     }
