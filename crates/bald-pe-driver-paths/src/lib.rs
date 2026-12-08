@@ -335,30 +335,6 @@ pub fn next_pe_default_library(
     infer_asan(&asan, cache, &mut visited_names, (dirs, recorder), (suppress_all, &suppressed))
 }
 
-/// Add the next default library and, if `batch`, those objects name after it
-/// (each symbol still binds to the first defining library, as lld-link reads
-/// them in turn): one extraction round, not one each. Whether any was added.
-pub fn add_next_pe_default_libraries<'a>(
-    objects: &[ParsedCoff<'_>],
-    cache: &mut DefaultLibraryCache,
-    (dirs, suppress_all, lld_link): (&[PathBuf], bool, bool),
-    (recorder, batch): (bald_input_cache_state::CacheRecorder<'_>, bool),
-    (paths, datas, origins): (&mut Vec<PathBuf>, &mut Vec<&'a [u8]>, &mut FxHashMap<PathBuf, u32>),
-    read: impl Fn(&Path) -> Result<&'a [u8]>,
-) -> Result<bool> {
-    let mut added = false;
-    while (batch || !added)
-        && let Some((path, source, whole)) =
-            next_pe_default_library(objects, cache, dirs, suppress_all, lld_link, recorder, added)?
-    {
-        let data = read(&path)
-            .map_err(|e| e.context(format!("cannot read default library {} requested by {source}", path.display())))?;
-        cache.add((paths, datas), (path, data, whole), origins)?;
-        added = true;
-    }
-    Ok(added)
-}
-
 /// The next `/INFERASANLIBS` library not yet loaded, if any.
 fn infer_asan(
     asan: &bald_pe_asan_libs::Inference,

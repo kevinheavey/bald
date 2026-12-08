@@ -259,8 +259,14 @@ impl PeArgs {
             "4037" => 1,
             "4099" => 2,
             "4217" => 16,
+            "importeddllmain" => 32,
             _ => 0,
         };
+    }
+    /// `/IGNORE:importeddllmain`: no warning for a skipped imported `DllMain`.
+    #[inline]
+    pub fn ignore_imported_dll_main(&self) -> bool {
+        self.warning_flags & 32 != 0
     }
     #[inline]
     pub fn ignore_local_imports(&self) -> bool {

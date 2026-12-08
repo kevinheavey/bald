@@ -482,8 +482,13 @@ which plugin Bald selected.
 - **Archives** are extracted lazily in every PE driver, as in lld-link: the
   first archive provider wins regardless of position (`rt.o -lf1 o2.o -lf2`
   takes `foo` from `f1`; GNU MinGW ld takes it from `f2`), an intentional
-  exception. lld-link links load the members lld-link loads, including where
-  link.exe's library search would choose others (LLD #193627, #31950).
+  exception. lld-link links load the members lld-link 23 loads, in its
+  order of reading libraries, including where link.exe's library search
+  would choose others (LLD #193627, #31950; LLD PR #85290 would adopt
+  link.exe's order, not merged). As lld-link does, an import library never
+  provides `DllMain` (LLD #82050), with a warning `/IGNORE:importeddllmain`
+  silences. A chain of `/ALTERNATENAME`s lld-link leaves undefined (LLD
+  #159669) resolves, as in link.exe.
 - `.drectve` takes lld-link's image settings (`/SUBSYSTEM`, `/STACK`,
   `/ENTRY`, `/RELEASE`); `/HEAP`, `/GUARD` and `/OPT` there are refused.
   GNU-style links ignore these.

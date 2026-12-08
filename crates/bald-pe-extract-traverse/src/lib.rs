@@ -7,11 +7,11 @@ use std::borrow::Cow;
 use std::sync::Arc;
 
 use bald_pe_driver_lto::lto;
+use bald_pe_extract_scan::command_line;
 use bald_pe_extract_types::{
     ArchiveSymbols, ExportRoots, ExtractionCache, ParsedCoff, PlannedSymbols, cached_archive_symbols,
     cached_archive_symbols_all,
 };
-mod command_line;
 mod export_roots;
 use bald_pe_extract_scan::providers as gnu;
 mod runtime;
@@ -24,9 +24,13 @@ pub struct Input<'ctx, 'lto, 'a> {
     pub cache: &'ctx mut ExtractionCache<'a>,
     pub lto: &'ctx mut lto::Lto<'lto, 'a>,
     pub phase: &'ctx mut dyn FnMut(&str),
+    /// Each default library's input slot and the object that requested it.
+    pub requesters: &'ctx [(usize, String)],
+    /// lld-link mode's library indexes, kept across default-library rounds.
+    pub library_indexes: &'ctx mut rustc_hash::FxHashMap<usize, bald_pe_extract_scan::queue::LibraryIndex>,
 }
 pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec<coff_archive::ShortImport>)> {
-    let Input { paths, datas, entry, exports, mut objects, cache, lto, phase } = input;
+    let Input { paths, datas, entry, exports, mut objects, cache, lto, phase, requesters, library_indexes } = input;
     let ExtractionCache {
         names,
         scan_groups,
@@ -137,6 +141,35 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
         imports.iter().map(|import| import.member).chain(retained_native_members.iter().map(|(loc, _)| *loc)).collect();
     let mut archive_claims: rustc_hash::FxHashSet<usize> = Default::default();
     let mut previous_state: Option<archive_extract::IdState> = None;
+    // lld-link mode replays its task queue each pass: each loaded member's
+    // symbols and the libraries it queues, by location.
+    let queued_by =
+        |name: &str| -> Vec<usize> { requesters.iter().filter(|(_, by)| by == name).map(|&(slot, _)| slot).collect() };
+    let deferred_libraries: Vec<usize> = (requesters.iter())
+        .filter(|(_, by)| by == "<command line>" || by == "/INFERASANLIBS")
+        .map(|&(slot, _)| slot)
+        .collect();
+    let parsed = |object: &ParsedCoff<'a>,
+                  symbols: &Arc<ArchiveSymbols>,
+                  names: &mut bald_pe_extract_types::names::ArchiveNames<'a>| {
+        bald_pe_extract_scan::queue::Parsed {
+            symbols: symbols.clone(),
+            libraries: queued_by(&object.name),
+            alternates: bald_pe_extract_scan::queue::alternates(object, symbols, |name| names.intern(name)),
+        }
+    };
+    let mut replay: rustc_hash::FxHashMap<(usize, u64), Arc<bald_pe_extract_scan::queue::Parsed>> = Default::default();
+    for (index, (loc, object)) in retained_native_members.iter().enumerate() {
+        replay.insert(*loc, Arc::new(parsed(object, &summaries[eager_count + index], names)));
+    }
+    let fresh: std::cell::RefCell<Option<bald_pe_extract_scan::queue::Parsed>> = Default::default();
+    // Each object's member location, and the last pass's selection: a pass
+    // replays the queue, so its members, not every pass's, are the result.
+    let mut object_locs: Vec<Option<(usize, u64)>> = vec![None; objects.len()];
+    for (index, (loc, _)) in retained_native_members.iter().enumerate() {
+        object_locs[eager_count + index] = Some(*loc);
+    }
+    let mut selection: Option<Vec<(usize, u64)>> = None;
     let keep_out: rustc_hash::FxHashSet<usize> =
         (weak_defined.iter().copied()).chain(import_ids.iter().flat_map(|&(public, slot)| [public, slot])).collect();
     let mut gnu = exports
@@ -250,25 +283,11 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
                     .flat_map(|symbols| symbols.weak_ids.get().into_iter().flatten().copied()),
             );
         }
-        // A lld-link restart starts from the command line's definitions, marked once.
-        let marked = if exports.gnu || previous.is_some() { 0 } else { eager_count.min(initial.len()) };
-        let defined = (initial.iter().skip(marked))
-            .flat_map(|symbols| symbols.defined.iter().copied())
-            .chain(eager.defined.iter().copied());
-        // A restart replays the command line's queue, then the members
+        // GNU's walk replays the command line's queue, then the members
         // selected so far; continuation has nothing new to replay.
-        let (command_line, selected) = match initial.get(eager_count..) {
-            Some(selected) => (&command_line_roots[..], selected),
-            None => (&[][..], &[][..]),
-        };
-        let roots = (command_line.iter().copied())
-            .chain((selected.iter()).flat_map(|symbols| symbols.undefined.iter().map(|&id| (id, false))))
-            .chain(eager.undefined.iter().copied().map(|id| (id, false)));
+        let command_line = if initial.len() >= eager_count { &command_line_roots[..] } else { &[][..] };
         let state = match previous {
             Some(state) => state,
-            None if marked > 0 => {
-                eager_state(&mut aliases.eager_state, &objects[..marked], &initial[..marked], names.symbol_count())?
-            }
             None => archive_extract::IdState::new(names.symbol_count())?,
         };
         let gnu_reads = gnu.as_ref().map(|g| {
@@ -293,6 +312,49 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
             }
             member
         };
+        let queue_inputs = (!exports.gnu).then(|| {
+            let missing: Vec<usize> =
+                archives.keys().copied().filter(|slot| !library_indexes.contains_key(slot)).collect();
+            let known = &*names;
+            let built: Vec<_> = missing
+                .into_par_iter()
+                .map(|slot| {
+                    (
+                        slot,
+                        bald_pe_extract_scan::queue::library_index(&archives[&slot], slot, exports.i386, |n| {
+                            known.lookup(n)
+                        }),
+                    )
+                })
+                .collect();
+            library_indexes.extend(built);
+            // lld-link roots the delay-load helper with the entry point, after
+            // reading the inputs, not with the command line's /INCLUDEs.
+            let helper = names.lookup(if exports.i386 { b"___delayLoadHelper2@8" } else { b"__delayLoadHelper2" });
+            let mut helper_root = None;
+            let eager_parsed: Vec<_> = (objects[..eager_count].iter().zip(&summaries[..eager_count]))
+                .map(|(object, symbols)| {
+                    let mut parsed = parsed(object, symbols, names);
+                    parsed.libraries.retain(|slot| !deferred_libraries.contains(slot));
+                    if object.name == "<command line>" && helper.is_some_and(|h| symbols.undefined.contains(&h)) {
+                        let mut symbols = (**symbols).clone();
+                        symbols.undefined.retain(|&id| Some(id) != helper);
+                        (parsed.symbols, helper_root) = (Arc::new(symbols), helper);
+                    }
+                    parsed
+                })
+                .collect();
+            let defined: Vec<usize> = eager.defined.iter().copied().filter(|id| !archive_claims.contains(id)).collect();
+            // The queue references a fallback itself, once it applies; other
+            // roots (optional ones) stay.
+            let fallback_targets: rustc_hash::FxHashSet<usize> =
+                aliases.alternates().iter().filter_map(|(_, to)| names.lookup(to)).collect();
+            let stage_two: Vec<usize> = (eager.undefined.iter().copied())
+                .filter(|id| !(alternate_roots.ordered.contains(id) && fallback_targets.contains(id)))
+                .chain(helper_root)
+                .collect();
+            (names.symbol_count(), eager_parsed, defined, stage_two)
+        });
         let load = |loc: (usize, u64), reason: &usize, frontier: &archive_extract::Frontier<'_>| {
             archive_claims.insert(*reason);
             if !loaded_archive_members.insert(loc) {
@@ -432,6 +494,8 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
             if let Some(gnu) = &gnu {
                 gnu.references_at(&symbols, loc.0, frontier.event());
             }
+            *fresh.borrow_mut() = Some(parsed(&object, &symbols, names));
+            object_locs.push(Some(loc));
             summaries.push(symbols);
             objects.push(object);
             Ok(selected)
@@ -441,7 +505,45 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
                 gnu.arrival(id, loc.0)
             })
         } else {
-            archive_extract::extend_ids_with_state(state, defined, roots, definer, load)
+            let (symbol_count, eager_parsed, queue_defined, stage_two) =
+                queue_inputs.expect("lld-link mode prepares its queue");
+            use bald_pe_extract_scan::queue;
+            let defaults: rustc_hash::FxHashSet<usize> = requesters.iter().map(|&(slot, _)| slot).collect();
+            let mut steps: Vec<(usize, queue::Step<'_>)> = (0..eager_count)
+                .map(|i| (definition_slots[i], queue::Step::Object(&eager_parsed[i])))
+                .chain(archives.keys().filter(|slot| !defaults.contains(slot)).map(|&s| (s, queue::Step::Library(s))))
+                .collect();
+            steps.sort_by_key(|&(slot, _)| slot);
+            let walk = queue::Walk {
+                symbol_count,
+                defined: queue_defined,
+                command_line: steps.into_iter().map(|(_, step)| step).collect(),
+                deferred_libraries: &deferred_libraries,
+                stage_two: &stage_two,
+                // Each round replays the queue with every library known so far,
+                // so the last round alone decides, with fallbacks in place.
+                fallbacks: true,
+            };
+            let mut load = load;
+            let replay = &mut replay;
+            let fresh = &fresh;
+            let index = |slot| library_indexes.get(&slot).map_or(&[][..], Vec::as_slice);
+            let (pulled, state, missed) = queue::walk(walk, index, |loc, reason: &usize, frontier: &_| {
+                if let Some(known) = replay.get(&loc) {
+                    return Ok(known.clone());
+                }
+                let symbols = load(loc, reason, frontier)?;
+                let loaded = Arc::new(fresh.borrow_mut().take().unwrap_or(queue::Parsed {
+                    symbols,
+                    libraries: Vec::new(),
+                    alternates: Vec::new(),
+                }));
+                replay.insert(loc, loaded.clone());
+                Ok(loaded)
+            })?;
+            missing_definers.extend(missed);
+            selection = Some(pulled);
+            Ok((Default::default(), state))
         }?;
         // Both public and IAT spellings of a selected short import enter the
         // queue's definition set immediately, just like ordinary COFF symbols.
@@ -524,7 +626,13 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
             if requested {
                 active_alias_targets.insert(to);
             }
-            if requested && !live_state.is_defined(to) && !archive_claims.contains(&to) && alternate_roots.insert(to) {
+            // lld-link mode's queue applies fallbacks itself, at lld-link's points.
+            if requested
+                && exports.gnu
+                && !live_state.is_defined(to)
+                && !archive_claims.contains(&to)
+                && alternate_roots.insert(to)
+            {
                 if let Some(g) = &gnu {
                     g.reference_at(to, g.reference(from));
                 }
@@ -556,29 +664,28 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
         }
         gnu.restore_events(gnu_member_events);
     }
+    if let Some(selection) = selection {
+        // The command line's objects, then the last pass's members in load order.
+        let mut at: rustc_hash::FxHashMap<(usize, u64), usize> = Default::default();
+        for (index, loc) in object_locs.iter().enumerate() {
+            if let Some(loc) = loc {
+                at.insert(*loc, index);
+            }
+        }
+        let mut taken: Vec<Option<ParsedCoff<'a>>> = objects.into_iter().map(Some).collect();
+        let mut kept: Vec<_> = (0..taken.len()).filter(|&i| object_locs[i].is_none()).collect();
+        kept.extend(selection.iter().filter_map(|loc| at.get(loc).copied()));
+        objects = kept.into_iter().filter_map(|i| taken[i].take()).collect();
+        let selected: rustc_hash::FxHashSet<_> = selection.into_iter().collect();
+        let eager = eager_imports.len();
+        let mut index = 0;
+        imports.retain(|import| {
+            index += 1;
+            index <= eager || selected.contains(&import.member)
+        });
+    }
     phase("pe-archive-extract");
     Ok((objects, imports))
-}
-
-/// A restart's state with `objects`' definitions marked. Each default-library
-/// round restarts from the same command line, so they are marked once
-/// (marking Chromium's again took most of 63 ms a round).
-fn eager_state(
-    cached: &mut Option<(Vec<(usize, usize)>, archive_extract::IdState)>,
-    objects: &[ParsedCoff<'_>],
-    summaries: &[Arc<ArchiveSymbols>],
-    symbol_count: usize,
-) -> Result<archive_extract::IdState> {
-    let key: Vec<_> = objects.iter().map(|object| (object.data.as_ptr() as usize, object.data.len())).collect();
-    if let Some((cached_key, state)) = cached.as_ref()
-        && *cached_key == key
-    {
-        return Ok(state.clone());
-    }
-    let mut state = archive_extract::IdState::new(symbol_count)?;
-    state.add_definitions(summaries.iter().flat_map(|symbols| symbols.defined.iter().copied()))?;
-    *cached = Some((key, state.clone()));
-    Ok(state)
 }
 
 /// The names the input objects' weak externals satisfy for lld-link's

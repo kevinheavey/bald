@@ -27,7 +27,7 @@ fn name_key(name: &[u8]) -> Key<'_> {
     Key::Name(u64::from_be_bytes(prefix), name)
 }
 
-pub(super) struct Inputs<'s, 'a> {
+pub struct Inputs<'s, 'a> {
     pub summaries: &'s [Arc<ArchiveSymbols>],
     pub slots: &'s [usize],
     /// Each object's place for its definitions: its slot, or 0 for an object
@@ -45,7 +45,7 @@ pub(super) struct Inputs<'s, 'a> {
 /// later on the command line arrives after its member was queued. `keep_out`
 /// names definitions that are not an object's (weak aliases, imports): they
 /// keep their member out as before.
-pub(super) fn roots(inputs: Inputs<'_, '_>, keep_out: impl Fn(usize) -> bool) -> Vec<(usize, bool)> {
+pub fn roots(inputs: Inputs<'_, '_>, keep_out: impl Fn(usize) -> bool) -> Vec<(usize, bool)> {
     let Inputs { summaries, slots, definition_slots, definers, ranks, archives, symbol_count: count, by_name } = inputs;
     const NONE: usize = usize::MAX;
     let mut first_definition = vec![NONE; count];

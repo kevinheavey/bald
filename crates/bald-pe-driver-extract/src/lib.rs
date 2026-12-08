@@ -2,10 +2,20 @@ use anyhow::Result;
 use bald_coff_archive as coff_archive;
 use bald_pe_driver_lto::lto;
 use bald_pe_extract_types::{ExportRoots, ExtractionCache, ParsedCoff};
+use std::path::{Path, PathBuf};
 pub mod auto_import;
 pub mod import_wrap;
 pub mod stdcall;
 pub mod wrapping;
+
+/// What extraction keeps between default-library rounds.
+#[derive(Default)]
+pub struct Fallbacks {
+    /// Each default library's input slot and the object that requested it.
+    pub requesters: Vec<(usize, String)>,
+    /// Each library's names in lld-link's walk order, kept across rounds.
+    pub library_indexes: rustc_hash::FxHashMap<usize, bald_pe_extract_scan::queue::LibraryIndex>,
+}
 
 /// Parse eager COFF objects and lazily extract the live members of every
 /// archive currently in the PE input list. Kept separate from `bald_pe_driver::link` so
@@ -17,7 +27,7 @@ pub fn extract_coff_inputs<'a>(
     datas: &[&'a [u8]],
     entry: &str,
     mut exports: ExportRoots<'_>,
-    lazy: &[bool],
+    (lazy, fallbacks): (&[bool], &mut Fallbacks),
     cache: &mut ExtractionCache<'a>,
     lto: &mut lto::Lto<'_, 'a>,
     phase: &mut dyn FnMut(&str),
@@ -38,7 +48,82 @@ pub fn extract_coff_inputs<'a>(
                 cache,
                 lto,
                 phase,
+                requesters: &fallbacks.requesters,
+                library_indexes: &mut fallbacks.library_indexes,
             })
         }
     }
+}
+
+/// The input list a default library is appended to: paths, bytes, archive
+/// origins, and each library's slot and requester.
+type Inputs<'b, 'a> = (
+    &'b mut Vec<PathBuf>,
+    &'b mut Vec<&'a [u8]>,
+    &'b mut rustc_hash::FxHashMap<PathBuf, u32>,
+    &'b mut Vec<(usize, String)>,
+);
+
+/// Add the next default library and, if `batch`, those objects name after it
+/// (each still binds a name first, as lld-link reads them in turn) in one
+/// extraction round, noting each one's slot and requester. Whether any was.
+pub fn add_next_pe_default_libraries<'a>(
+    objects: &[ParsedCoff<'_>],
+    cache: &mut bald_pe_driver_paths::DefaultLibraryCache,
+    (dirs, suppress_all, lld_link): (&[PathBuf], bool, bool),
+    (recorder, batch): (bald_input_cache_state::CacheRecorder<'_>, bool),
+    (paths, datas, origins, requested): Inputs<'_, 'a>,
+    read: impl Fn(&Path) -> Result<&'a [u8]>,
+) -> Result<bool> {
+    let mut added = false;
+    while (batch || !added)
+        && let Some((path, source, whole)) = bald_pe_driver_paths::next_pe_default_library(
+            objects,
+            cache,
+            dirs,
+            suppress_all,
+            lld_link,
+            recorder,
+            // A batch takes the command line's too: lld-link mode reads each
+            // library when its requester loads, whenever it was added.
+            added && !batch,
+        )?
+    {
+        let data = read(&path)
+            .map_err(|e| e.context(format!("cannot read default library {} requested by {source}", path.display())))?;
+        requested.push((paths.len(), source));
+        cache.add((paths, datas), (path, data, whole), origins)?;
+        added = true;
+    }
+    Ok(added)
+}
+
+/// lld-link's warning for each import library whose `DllMain` it skipped
+/// (see `bald_pe_extract_scan::queue::imported_dll_main`), when `warn`.
+pub fn imported_dll_main_warnings(
+    cache: &ExtractionCache<'_>,
+    paths: &[PathBuf],
+    i386: bool,
+    warn: bool,
+) -> Vec<bald_pe_warning::Warning> {
+    let mut slots: Vec<usize> = (cache.archives.iter().filter(|_| warn))
+        .filter(|(_, archive)| {
+            let skipped = |&(name, offset): &(&[u8], u64)| {
+                bald_pe_extract_scan::queue::imported_dll_main(archive, name, offset, i386)
+            };
+            archive.index.iter().any(skipped)
+        })
+        .map(|(&slot, _)| slot)
+        .collect();
+    slots.sort_unstable();
+    (slots.into_iter())
+        .map(|slot| {
+            format!(
+                "{}: skipping imported DllMain symbol [importeddllmain]\nNOTE: this might be a mistake when the \
+                 DLL/library was produced.",
+                paths[slot].display()
+            )
+            .into()
+        })
+        .collect()
 }

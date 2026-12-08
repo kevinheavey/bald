@@ -12,10 +12,10 @@ use bald_pe_definition::parse_module_definition;
 use bald_pe_definition_types::ModuleDefinition;
 use bald_pe_driver_directives as directives;
 use bald_pe_driver_entry::{i386_entry, infer_subsystem, main_definitions, mangled_entry};
-use bald_pe_driver_extract::{auto_import, extract_coff_inputs, stdcall};
+use bald_pe_driver_extract::{add_next_pe_default_libraries, auto_import, extract_coff_inputs, stdcall};
 use bald_pe_driver_lto::lto;
 use bald_pe_driver_paths::inputs::{self, InputMode};
-use bald_pe_driver_paths::{DefaultLibraryCache, add_next_pe_default_libraries, load_unique_inputs};
+use bald_pe_driver_paths::{DefaultLibraryCache, load_unique_inputs};
 use bald_pe_driver_types::{LinkRequest, LoadedInputs, is_gui_subsystem};
 use bald_pe_extract_types::{
     COMPACT_INPUT_ARENA_BLOCK, COMPACT_INPUT_ARENA_MIN_FILES, CompletedExtraction, ExportRoots, ExtractionCache,
@@ -616,6 +616,7 @@ pub fn load<'link>(
     }
     let mut import_wrap = bald_pe_driver_extract::import_wrap::Roots::default();
     let mut eager_entry_definitions = None;
+    let mut fallbacks = bald_pe_driver_extract::Fallbacks::default();
     let (mut objects, imports) = loop {
         let (mut objects, mut imports) = extract_coff_inputs(
             &paths,
@@ -630,7 +631,7 @@ pub fn load<'link>(
                 mingw: pe_args.lld_mingw,
                 fixup: pe_args.stdcall.fixup,
             },
-            &lazy,
+            (&lazy, &mut fallbacks),
             &mut extraction_cache,
             &mut lto,
             &mut |name| timer.phase(name),
@@ -719,7 +720,7 @@ pub fn load<'link>(
             &mut default_libraries,
             (lib_dirs, pe_args.no_default_libraries, pe_args.lld_link || request.ld_lld),
             (input_context.cache_recorder(), dll || !defaulted_entry || pe_args.no_entry),
-            (&mut paths, &mut datas, &mut extraction_cache.archive_origins),
+            (&mut paths, &mut datas, &mut extraction_cache.archive_origins, &mut fallbacks.requesters),
             |path| mmap_input(input_context, path),
         )? {
             if late_wrapping.as_mut().is_some_and(|stage| stage.activate(&objects, &mut extraction_cache)) {
@@ -857,6 +858,8 @@ pub fn load<'link>(
     }
     let target = pe_args.machine.or(objects.first().map(|object| object.header.machine)).filter(|_| pe_args.lld_link);
     warnings.extend(bald_pe_driver_entry::machine_conflicts(target, &paths, &datas));
+    let warn = !gnu && !pe_args.ignore_imported_dll_main();
+    warnings.extend(bald_pe_driver_extract::imported_dll_main_warnings(&extraction_cache, &paths, i386, warn));
     if msvc_entries && !dll && !wdm {
         let mains = main_definitions(&mut eager_entry_definitions, &extraction_cache, prefix);
         warnings.extend(bald_pe_driver_entry::inference_warnings(
