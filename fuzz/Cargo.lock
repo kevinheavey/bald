@@ -1115,6 +1115,7 @@ dependencies = [
  "bald-input-name",
  "bald-output-io",
  "bald-output-stage",
+ "bald-rayon",
  "bald-reproduce",
  "bald-special-output",
  "bald-timing",
@@ -1283,7 +1284,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-code-fill"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bald-elf-loongarch",
  "bald-elf-ppc32",
