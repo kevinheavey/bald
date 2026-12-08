@@ -3,6 +3,11 @@ use bald_elf_types::{PT_INTERP, PT_LOAD, SHF_ALLOC};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_script_sections::{Command, Sections};
 
+/// PT_ARM_EXIDX, and PT_X86_64_UNWIND, as a `PHDRS` type number.
+const PT_UNWIND_TABLE: u32 = 0x7000_0001;
+/// SHT_ARM_EXIDX, and SHT_X86_64_UNWIND: the section such a header maps.
+const SHT_UNWIND_TABLE: u32 = 0x7000_0001;
+
 /// The output sections each `PHDRS` declaration holds, by index, in
 /// section order: those assigned to it (`:name`, or the previous section's
 /// assignment). GNU strips empty members; LLD retains empty input sections.
@@ -224,6 +229,17 @@ fn collect_for<const LLD: bool>(
             // runnable image fails execve. Explicit :interp assignments remain
             // the script's responsibility.
             if sc.phdrs()[d].p_type == PT_INTERP && own.is_none() && output.name.as_ref() != b".interp" {
+                continue;
+            }
+            // LLD keeps a script's PT_ARM_EXIDX (PT_X86_64_UNWIND has the same
+            // value) to its unwind table: a following section that merely
+            // inherits the tag, such as an orphan `.gnu.hash`, would otherwise
+            // be read as index entries by the unwinder (gold PR 20462).
+            if LLD
+                && sc.phdrs()[d].p_type == PT_UNWIND_TABLE
+                && output.sh_type != SHT_UNWIND_TABLE
+                && own.is_none_or(|os| os.phdrs.is_empty())
+            {
                 continue;
             }
             members[d].push(si);

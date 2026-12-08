@@ -106,7 +106,6 @@ fn pr_20443_sparc_register_symbols_with_gc_sections() {
 /// error). The link must succeed with the headers in the first `PT_LOAD`
 /// and `PT_ARM_EXIDX` covering exactly `.ARM.exidx`.
 #[test]
-#[ignore = "Bald shares gold PR 20462: bogus layout with this PHDRS script; PT_ARM_EXIDX also spans the orphan .gnu.hash"]
 fn pr_20462_arm_exidx_with_phdrs_script() {
     let Some(f) = Fixture::new(&["arm-linux-gnueabihf-as"]) else { return };
     f.gas("arm-linux-gnueabihf-as", "empty", ".text\n.fnstart\nnop\n.fnend\n", &[]);

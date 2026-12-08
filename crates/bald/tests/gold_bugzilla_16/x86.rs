@@ -313,7 +313,7 @@ fn pr_31415_gc_sections_keeps_unretained_part_of_start_stop_section() {
 /// `-mno-direct-extern-access`) and dropped it. Every input has
 /// `1_needed: indirect external access`, so the output must too.
 #[test]
-#[ignore = "Bald shares gold PR 33262: GNU_PROPERTY_1_NEEDED is dropped from the output .note.gnu.property"]
+#[ignore = "Bald follows LLD here: ld.lld 18 writes only the x86 feature word and drops GNU_PROPERTY_1_NEEDED (gold PR 33262)"]
 fn pr_33262_gnu_property_1_needed_is_merged() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
     let flags = ["-fPIC", "-O2", "-fvisibility=hidden", "-mno-direct-extern-access"];
