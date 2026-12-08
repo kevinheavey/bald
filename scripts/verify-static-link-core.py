@@ -7,7 +7,8 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from static_elf_verification import assemble, build_linker, require
+from elf_facts import Elf
+from static_elf_verification import assemble, build_linker, require, section
 from static_link_spec import Rejected, StaticLink, WIDTH
 
 
@@ -101,6 +102,33 @@ def check(binary, root, order, images, status, reserved, fixed, cache=0):
     return route, address
 
 
+def check_corruptions(path, spec):
+    original = path.read_bytes()
+    elf = Elf(original)
+    text = section(elf, ".text")
+    data = section(elf, ".data")
+    # In forward order _start begins with E8 disp32, and the first data
+    # contribution is a function pointer. The last writable LOAD owns BSS.
+    require(original[text["offset"]] == 0xe8, "expected entry call")
+    index = next(i for i, p in enumerate(elf.segments) if p["type"] == 1 and p["flags"] == 6
+                 and p["memsz"] > p["filesz"])
+    ph = elf.phoff + index * elf.phentsize
+    damaged = path.with_name("damaged")
+    for offset, replacement in ((text["offset"] + 1, None), (data["offset"], None),
+                                (ph + 4, None), (ph + 40, original[ph + 32:ph + 40])):
+        image = bytearray(original)
+        if replacement is None:
+            image[offset] ^= 1
+        else:
+            image[offset:offset + len(replacement)] = replacement
+        damaged.write_bytes(image)
+        try:
+            spec.check_image(damaged, {})
+        except ValueError:
+            continue
+        raise AssertionError(f"checker accepted damaged image at file offset {offset:#x}")
+
+
 def compiled_chain(binary, root):
     # Cross-translation-unit constants prevent the C compiler from folding the
     # expected checksum. Every input owns a function, pointer, constant and BSS.
@@ -140,7 +168,10 @@ def compiled_chain(binary, root):
             code, trace = link(binary, root, names, 0, reserved, {})
             require(code == 0, trace)
             path = root / "out"
-            StaticLink((images[n] for n in names), reserved).check_image(path, {})
+            spec = StaticLink((images[n] for n in names), reserved)
+            spec.check_image(path, {})
+            if names == order and not reserved:
+                check_corruptions(path, spec)
             result = subprocess.run([path], timeout=3).returncode
             require(result == (5 + sum(range(1, count + 1))) % 256, f"compiled program exited {result}")
     return 4
