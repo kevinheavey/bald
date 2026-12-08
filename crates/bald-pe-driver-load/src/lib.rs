@@ -760,7 +760,8 @@ pub fn load<'link>(
                 let bytes = directives::object(objects[0].header.machine, &directives)?;
                 paths.push(bald_coff_types::SyntheticObject::StdcallFixup.name().into());
                 datas.push(input_context.storage().retain(bytes).as_slice());
-                extraction_cache.reset();
+                // Appended like a default library: indexes stay, traversal restarts.
+                extraction_cache.completed = None;
                 eager_entry_definitions = None;
                 continue;
             }
@@ -772,7 +773,7 @@ pub fn load<'link>(
                 let bytes = auto_import::object(machine, &aliases)?;
                 paths.push(bald_coff_types::SyntheticObject::AutoImport.name().into());
                 datas.push(input_context.storage().retain(bytes).as_slice());
-                extraction_cache.reset();
+                extraction_cache.completed = None;
                 eager_entry_definitions = None;
                 continue;
             }
