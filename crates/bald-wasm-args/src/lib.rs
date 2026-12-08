@@ -3,6 +3,7 @@ mod spelling;
 use anyhow::{Context, Result, ensure};
 use bald_args_diagnostics::ColorMode;
 use bald_error::implementation::{io_context_message, literal, message, missing, missing_message};
+use bald_input_selection::wasm::{Mode as InputMode, Search};
 use bald_lld_lto_options::wasm::{Requests as WorkerRequests, ThreadError};
 use bald_wasm_binary::build_id;
 use bald_wasm_memory_policy::args::{Operand, Requests};
@@ -92,21 +93,17 @@ fn feature_list(text: &str) -> std::collections::BTreeSet<String> {
 }
 /// The first candidate for `-l name` that exists. Those tried before it go
 /// to `misses`.
-fn library(name: &str, search: &[PathBuf], shared: bool, misses: &mut Vec<PathBuf>) -> Result<PathBuf> {
-    let filenames = if let Some(exact) = name.strip_prefix(':') {
-        vec![exact.to_owned()]
-    } else if shared {
-        vec![format!("lib{name}.so"), format!("lib{name}.a")]
-    } else {
-        vec![format!("lib{name}.a")]
-    };
-    for candidate in search.iter().flat_map(|dir| filenames.iter().map(move |name| dir.join(name))) {
-        if candidate.is_file() {
-            return Ok(candidate);
+fn library(name: &str, search: &[PathBuf], static_only: bool, misses: &mut Vec<PathBuf>) -> Result<PathBuf> {
+    bald_input_selection::find(search, name, static_only, |dir, filename| {
+        let candidate = bald_input_selection::wasm::candidate_path(dir, filename);
+        if candidate.exists() {
+            Some(candidate)
+        } else {
+            misses.push(candidate);
+            None
         }
-        misses.push(candidate);
-    }
-    Err(message(format!("cannot find library {name}")))
+    })
+    .ok_or_else(|| message(format!("cannot find library {name}")))
 }
 /// A command-line input: a file, or a `-l` name searched for once the link
 /// mode is known.
@@ -179,11 +176,9 @@ fn parse_with(
     }
     let mut args = if native.active() { native_args.as_slice() } else { args }.iter().copied();
     let mut search = Vec::<PathBuf>::new();
-    let mut whole = false;
-    let mut start_lib = None;
+    let mut mode = InputMode::default();
     let mut unresolved = UnresolvedRequests::default();
     let mut allow_muldefs = false;
-    let mut static_libraries = None;
     let mut print_gc = false;
     // BALD_INCREMENTAL, which `--[no-]incremental` overrides.
     let mut explicit_incremental = requested_incremental;
@@ -191,44 +186,38 @@ fn parse_with(
     let mut explicit_export_dynamic = None;
     let mut memory_names = output::memory::Requests::default();
     let mut unknown_z = Vec::new();
-    // The inputs in command-line order, with whether each is in a
-    // --whole-archive span.
-    let mut inputs = Vec::<(Named, bool)>::new();
+    let mut inputs = Vec::<(Named, InputMode)>::new();
     let mut output = output::Requests::default();
     let mut table = output::table::Requests::default();
     let mut threading = output::ThreadRequests::default();
     let mut print_version = false;
     let (mut help, mut version) = (false, false);
     let mut workers: Option<WorkerRequests> = None;
-    // The -Bstatic/-Bdynamic state at each input; an argument that adds
-    // inputs never changes the state.
-    let mut input_modes = Vec::new();
     let mut build_id = build_id::Request::default();
     let mut color_option = None;
     let mut option_error = None;
     while let Some(arg) = args.next() {
-        input_modes.resize(inputs.len(), static_libraries);
         if let Some(path) = native.file(arg).map_err(anyhow::Error::msg)? {
             opts.direct_inputs.push((arg.as_ptr() as usize, arg.len()));
-            inputs.push((Named::Path(path), whole));
+            inputs.push((Named::Path(path), mode));
             continue;
         }
         if !arg.starts_with('-') {
             // wasm-ld skips an empty argument (`-Wl,` leaves one).
             if !arg.is_empty() {
                 opts.direct_inputs.push((arg.as_ptr() as usize, arg.len()));
-                inputs.push((Named::Path(arg.into()), whole));
+                inputs.push((Named::Path(arg.into()), mode));
             }
             continue;
         }
         let parsed = (|| -> Result<()> {
             let (key, inline) = spelling::split(arg).ok_or_else(|| message(format!("unknown argument: {arg}")))?;
             let mut value = || {
-                if inline.is_none() && !bald_args_spelling::wasm::separate_value(arg) {
-                    return Err(message(format!("unknown argument: {arg}")));
-                }
-                let missing = || missing_message(format!("missing value for {key}"));
-                let text = inline.or_else(|| args.next()).ok_or_else(missing)?;
+                use bald_input_selection::wasm::{OperandError, operand};
+                let text = operand(arg, inline, &mut args).map_err(|error| match error {
+                    OperandError::Missing => missing_message(format!("missing value for {key}")),
+                    OperandError::JoinedOnly => message(format!("unknown argument: {arg}")),
+                })?;
                 if text.is_empty() && matches!(key, "--lto-library" | "--lto-backend") {
                     return Err(message(format!("{key}: path is empty")));
                 }
@@ -308,10 +297,10 @@ fn parse_with(
                 "--no-demangle" => opts.demangle = false,
                 "--rpath" | "-rpath" => opts.runtime_paths.push(value()?.to_owned()),
                 "--Bstatic" | "-Bstatic" | "--static" | "-static" | "--non_shared" | "-non_shared" | "--dn" | "-dn" => {
-                    static_libraries = Some(true)
+                    mode.search = Search::Static
                 }
                 "--Bdynamic" | "-Bdynamic" | "--call_shared" | "-call_shared" | "--dy" | "-dy" => {
-                    static_libraries = Some(false)
+                    mode.search = Search::Dynamic
                 }
                 "--experimental-pic" => {}
                 "--check-features" => opts.check_features = true,
@@ -429,15 +418,15 @@ fn parse_with(
                 "--gc-sections" => link.gc = Some(true),
                 "--no-gc-sections" => link.gc = Some(false),
                 "--start-lib" => {
-                    ensure!(start_lib.is_none(), "nested --start-lib");
-                    start_lib = Some(inputs.len());
+                    ensure!(mode.start_lib(), "nested --start-lib");
                 }
                 "--end-lib" => {
-                    let start = start_lib.take().ok_or_else(|| missing("stray --end-lib"))?;
-                    opts.lazy_inputs.extend(start..inputs.len());
+                    if !mode.end_lib() {
+                        return Err(missing("stray --end-lib"));
+                    }
                 }
-                "--whole-archive" => whole = true,
-                "--no-whole-archive" => whole = false,
+                "--whole-archive" => mode.whole = true,
+                "--no-whole-archive" => mode.whole = false,
                 "--strip-all" | "-s" => link.strip = output::link::Strip::All,
                 "--strip-debug" | "-S" => link.strip.strip_debug(),
                 "--initial-memory" => memory.get_or_insert_default().set(Operand::InitialMemory, value()?),
@@ -460,15 +449,15 @@ fn parse_with(
                 "-L" => search.push(value()?.into()),
                 "-l" => {
                     let n = value()?;
-                    inputs.push((Named::Library(n.to_owned()), whole));
+                    inputs.push((Named::Library(n.to_owned()), mode));
                 }
                 "--" => {
                     if native.active() {
                         for path in native.positional_paths(args.by_ref()) {
-                            inputs.push((Named::Path(path.map_err(message)?), whole));
+                            inputs.push((Named::Path(path.map_err(message)?), mode));
                         }
                     } else {
-                        inputs.extend(args.by_ref().map(|a| (Named::Path(a.into()), whole)));
+                        inputs.extend(args.by_ref().map(|a| (Named::Path(a.into()), mode)));
                     }
                     return Ok(());
                 }
@@ -480,7 +469,7 @@ fn parse_with(
                 _ if arg.starts_with("-u") => opts.undefined.push(arg[2..].to_owned()),
                 _ if arg.starts_with("-L") => search.push(arg[2..].into()),
                 _ if arg.starts_with("-l") => {
-                    inputs.push((Named::Library(arg[2..].to_owned()), whole));
+                    inputs.push((Named::Library(arg[2..].to_owned()), mode));
                 }
                 _ => return Err(message(format!("unsupported WebAssembly option: {arg}"))),
             }
@@ -490,7 +479,6 @@ fn parse_with(
             option_error.get_or_insert(error);
         }
     }
-    input_modes.resize(inputs.len(), static_libraries);
     if let Some((probe, detected)) = probe {
         let mut paths = inputs
             .iter()
@@ -505,10 +493,9 @@ fn parse_with(
             let mut misses = Vec::new();
             let libraries: Vec<_> = inputs
                 .iter()
-                .zip(&input_modes)
-                .filter_map(|((input, _), is_static)| {
+                .filter_map(|(input, mode)| {
                     let Named::Library(name) = input else { return None };
-                    library(name, &search, !is_static.unwrap_or(!output.prefer_shared_libraries()), &mut misses).ok()
+                    library(name, &search, mode.search.static_only(output.prefer_shared_libraries()), &mut misses).ok()
                 })
                 .collect();
             probe(&mut libraries.iter().map(PathBuf::as_path))
@@ -579,10 +566,6 @@ fn parse_with(
             return Ok(None);
         }
     }
-    // As in wasm-ld, an unterminated --start-lib runs to the end.
-    if let Some(start) = start_lib {
-        opts.lazy_inputs.extend(start..inputs.len());
-    }
     if debug_info.is_some() {
         bald_env::check_incremental(explicit_incremental.is_some())?;
     }
@@ -614,23 +597,20 @@ fn parse_with(
         "ThinLTO native prefix requires --thinlto-index-only=FILE"
     );
     opts.allow_multiple_definition |= allow_muldefs;
-    for ((input, whole), is_static) in inputs.into_iter().zip(&input_modes) {
+    for (index, (input, mode)) in inputs.into_iter().enumerate() {
+        let static_only = mode.search.static_only(output.prefer_shared_libraries());
         let path = match input {
             Named::Path(path) => path,
-            Named::Library(n) => {
-                let shared = !is_static.unwrap_or(!output.prefer_shared_libraries());
-                library(&n, &search, shared, &mut opts.library_misses)?
-            }
+            Named::Library(name) => library(&name, &search, static_only, &mut opts.library_misses)?,
         };
-        opts.inputs.push((path, whole));
+        if mode.lazy() {
+            opts.lazy_inputs.insert(index);
+        }
+        if static_only {
+            opts.static_inputs.insert(index);
+        }
+        opts.inputs.push((path, mode.whole));
     }
-    // Like wasm-ld 20+, a static link mode rejects shared-library inputs.
-    opts.static_inputs = input_modes
-        .into_iter()
-        .enumerate()
-        .filter(|(_, is_static)| is_static.unwrap_or(!output.prefer_shared_libraries()))
-        .map(|(index, _)| index)
-        .collect();
     ensure!(!opts.inputs.is_empty(), "no WebAssembly input files");
     link.force_undefined = !opts.undefined.is_empty();
     link.shared_memory = interfaces.threading == output::Threading::SharedMemory;

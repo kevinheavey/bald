@@ -5130,6 +5130,7 @@ dependencies = [
  "bald-error-core",
  "bald-input-cache-state",
  "bald-input-load",
+ "bald-input-selection",
  "bald-input-storage",
  "bald-script-parse",
  "bald-script-targets",
@@ -5469,6 +5470,13 @@ dependencies = [
  "bald-rayon",
  "bald-section-class",
  "bald-section-hints",
+]
+
+[[package]]
+name = "bald-input-selection"
+version = "1.0.0"
+dependencies = [
+ "bald-args-spelling",
 ]
 
 [[package]]
@@ -19181,6 +19189,7 @@ dependencies = [
  "bald-debug-probe",
  "bald-env",
  "bald-error",
+ "bald-input-selection",
  "bald-lld-lto-options",
  "bald-native-argv",
  "bald-wasm-binary",

@@ -144,6 +144,29 @@ def copy_dependency_cases(work, gnu, drivers):
     return count
 
 
+def operand_collisions(work, drivers):
+    count = 0
+    for driver in drivers:
+        image = work / "collision.so"
+        subprocess.run([*driver, "-shared", "-heap", "anchor.o", "-o", image], cwd=work, check=True)
+        dynamic = subprocess.check_output(["readelf", "-d", image], text=True)
+        require("(SONAME)" in dynamic and "[eap]" in dynamic, "-heap must provide the ELF soname eap")
+        subprocess.run([*driver, "-r", "-output-def", "anchor.o", "-o", image], cwd=work, check=True)
+        elf = Elf(image.read_bytes())
+        require(any(s["name"] == "anchor" and s["shndx"] != 0 for s in elf.symbols(section(elf, ".symtab"))),
+                "-output-def must leave anchor.o as an input")
+        image.unlink()
+        bad = subprocess.run([*driver, "-major-os-version", "anchor.o", "-o", image],
+                             cwd=work, text=True, capture_output=True)
+        require(bad.returncode > 0 and "ajor-os-version" in bad.stderr and not image.exists(), bad.stderr)
+        count += 3
+    # Bald's --why-extract takes a path. All phases must leave its -m
+    # operand alone, including the GNU emulation prescan.
+    subprocess.run([*drivers[0], "--why-extract", "-m", "-r", "anchor.o", "-o", work / "report.o"],
+                   cwd=work, check=True)
+    return count + 1
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--linker", type=Path, help="use an existing bald-elf and skip Kani and the build")
@@ -165,6 +188,7 @@ def main():
             link = work / name
             link.symlink_to(linker)
             drivers[name] = ([link, "--no-incremental", "--no-fork", "--threads=1"], [reference])
+        checked += operand_collisions(work, drivers["ld.bfd"])
         checked += copy_dependency_cases(work, references["ld.bfd"], drivers["ld.bfd"])
         for args, snapshots in cases():
             for driver in chain.from_iterable(drivers.values()):

@@ -28,6 +28,18 @@ fn long_option_name(name: &str) -> bool {
         .is_ok()
 }
 
+/// A single-dash PE spelling with a valued GNU short prefix has a joined
+/// operand in ELF emulation. The shared --base-file extension accepts both
+/// dash forms. GNU's own long names (e.g. out-implib) still take precedence.
+pub fn elf_short_operand(arg: &str) -> bool {
+    let [b'-', short, _, ..] = arg.as_bytes() else { return false };
+    if !bald_args_spelling::scan::gnu_short_takes_value(*short) {
+        return false;
+    }
+    let name = arg[1..].split_once('=').map_or(&arg[1..], |(name, _)| name);
+    name != "base-file" && long_option_name(name) && !bald_args_spelling::known_gnu_long_option(arg)
+}
+
 /// Whether the command line selects a PE emulation, as GNU ld decides
 /// before it parses any option: `-m i386pep` (or `i386pe`, or ld.lld's
 /// `arm64pe`) anywhere, or a

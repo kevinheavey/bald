@@ -144,7 +144,7 @@ pub fn parse_options<'arg>(
         let canonical = if option.short_joined || matches!(driver, Driver::Macho | Driver::Coff) {
             None
         } else {
-            canonical_option(arg, syntax)
+            canonical_option(arg, syntax).filter(|_| driver != Driver::Gnu || !bald_args_pe_gnu::elf_short_operand(arg))
         };
         let arg = canonical.as_deref().unwrap_or(arg);
         if pe_gnu && !syntax && (arg == "-Ttext-segment" || arg.starts_with("-Ttext-segment=")) {
@@ -264,7 +264,7 @@ pub fn parse_options<'arg>(
         // Solaris spelling of -shared and the next argument stays in argv.
         let arg = if arg == "-G" && !syntax && !state.macho.ld64_syntax {
             if let Some(value) = argv.next() {
-                if bald_args_values::parse_c_u64(value).is_some() {
+                if bald_args_spelling::scan::g_operand(value) {
                     continue;
                 }
                 argv.prepend(value);
