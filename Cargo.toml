@@ -895,6 +895,7 @@ bald-pe-icf-types = { path = "crates/bald-pe-icf-types", version = "1.0.0" }
 bald-pe-image-layout = { path = "crates/bald-pe-image-layout", version = "1.0.0" }
 bald-pe-image-metadata = { path = "crates/bald-pe-image-metadata", version = "1.0.0" }
 bald-pe-image-relocations = { path = "crates/bald-pe-image-relocations", version = "1.0.0" }
+bald-pe-pseudo-reloc = { path = "crates/bald-pe-pseudo-reloc", version = "1.0.0" }
 bald-pe-implib = { path = "crates/bald-pe-implib", version = "1.0.0" }
 bald-pe-implib-archive = { path = "crates/bald-pe-implib-archive", version = "1.0.0" }
 bald-pe-implib-names = { path = "crates/bald-pe-implib-names", version = "1.0.0" }

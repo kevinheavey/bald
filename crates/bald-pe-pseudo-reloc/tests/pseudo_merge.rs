@@ -4,9 +4,9 @@ use bald_coff_types::{
     IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_ARM64, IMAGE_REL_AMD64_ADDR32, IMAGE_REL_ARM64_ADDR32,
 };
 use bald_pe_image_layout::symbols::{ImportAddresses, Symbols};
-use bald_pe_image_relocations::pseudo_reloc;
 use bald_pe_incr_pseudo_state::View;
 use bald_pe_names::names::NameMap;
+use bald_pe_pseudo_reloc as pseudo_reloc;
 use bald_pe_write_plan::{OutSec, PeOptions, Placement};
 use bald_pe_write_prepare::Prepared;
 use bald_pe_write_types::OutputSectionId;

@@ -13394,6 +13394,7 @@ dependencies = [
  "bald-pe-image-layout",
  "bald-pe-image-relocations",
  "bald-pe-incr-refs",
+ "bald-pe-pseudo-reloc",
  "bald-pe-write-plan",
  "bald-pe-write-prepare",
 ]
@@ -14129,15 +14130,11 @@ dependencies = [
  "bald-error",
  "bald-output-bytes",
  "bald-parallel-write",
- "bald-pe-auto-import-loader",
- "bald-pe-directory-merge",
  "bald-pe-gnu-reach",
  "bald-pe-image-layout",
- "bald-pe-incr-model",
- "bald-pe-incr-ordered-state",
- "bald-pe-incr-pseudo-state",
  "bald-pe-incr-refs",
  "bald-pe-names",
+ "bald-pe-pseudo-reloc",
  "bald-pe-relocation-routing",
  "bald-pe-resolve-target",
  "bald-pe-write-plan",
@@ -14145,8 +14142,6 @@ dependencies = [
  "bald-pe-write-reloc",
  "bald-pe-write-types",
  "bald-rayon",
- "bald-test-support-pe-prepared",
- "bstr",
  "rustc-hash",
 ]
 
@@ -15359,6 +15354,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-pe-pseudo-reloc"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-binary-read",
+ "bald-coff",
+ "bald-coff-types",
+ "bald-pe-auto-import-loader",
+ "bald-pe-directory-merge",
+ "bald-pe-image-layout",
+ "bald-pe-incr-model",
+ "bald-pe-incr-ordered-state",
+ "bald-pe-incr-pseudo-state",
+ "bald-pe-names",
+ "bald-pe-write-plan",
+ "bald-pe-write-prepare",
+ "bald-pe-write-reloc",
+ "bald-pe-write-types",
+ "bald-test-support-pe-prepared",
+ "bstr",
+ "rustc-hash",
+]
+
+[[package]]
 name = "bald-pe-range-thunks"
 version = "1.0.0"
 dependencies = [
@@ -15865,6 +15884,7 @@ dependencies = [
  "bald-pe-local-imports",
  "bald-pe-map",
  "bald-pe-pdb",
+ "bald-pe-pseudo-reloc",
  "bald-pe-script-placement",
  "bald-pe-script-synthetic",
  "bald-pe-section-discovery",
