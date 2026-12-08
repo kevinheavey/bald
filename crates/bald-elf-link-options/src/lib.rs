@@ -702,8 +702,6 @@ pub fn build(inputs: LinkOptionsInputs<'_>) -> Result<Options<'_>> {
     Ok(Options { stats: args.common.stats, target, image, sections, dynamic, symbols, script })
 }
 
-/// EF_RISCV_FLOAT_ABI and EF_RISCV_RVE.
-
 fn machine_mismatch(kind: &str, name: &str, machine: u16, elf32: bool, big_endian: bool, arch: Arch) -> anyhow::Error {
     anyhow::anyhow!(
         "{name}: {kind} machine {machine} ({}{}) does not match the link's architecture {arch:?}",

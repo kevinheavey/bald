@@ -80,7 +80,6 @@ enum ResolveArm<'link> {
     },
 }
 /// How GC marks once resolution is final.
-#[expect(clippy::large_enum_variant, reason = "one short-lived value per link, moved straight into marking")]
 enum GcMarking<'link> {
     Early(bald_gc_mark::GcEarly<'link>),
     AfterResolve(GcPre<'link>),

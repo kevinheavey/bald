@@ -304,10 +304,14 @@ fn icon_resources_are_embedded() {
         {
             assert!(dump.contains(text), "{}: {text}: {dump}", tag(reference));
         }
-        // The directory tree matches lld-link's apart from file names and where the data lies.
+        // The directory tree matches lld-link's apart from file names and where the
+        // data lies: Bald sizes the headers for the sections it keeps, as link.exe
+        // does, so `.rsrc` can start a file block earlier (LLD #39727).
         dumps.push(
             dump.lines()
-                .filter(|line| !line.contains("RVA") && !line.starts_with("File:"))
+                .filter(|line| {
+                    !line.contains("RVA") && !line.contains("Base Table Address") && !line.starts_with("File:")
+                })
                 .collect::<Vec<_>>()
                 .join("\n"),
         );

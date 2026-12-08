@@ -94,12 +94,8 @@ fn implicit_pairs(object: &MachoObject, index: usize) -> (Vec<RelocationInfo>, O
             _ if encoding & 0x0f == 0x03 => bald_binary_read::read_u32_le(bytes, at).map(i64::from),
             _ => bald_binary_read::read_i32_le(bytes, at).map(i64::from),
         };
-        let Some(value) = value.filter(|&value| value != 0) else {
-            return None;
-        };
-        let Some(target) = (section.addr.checked_add(at as u64)).map(|field| field.wrapping_add_signed(value)) else {
-            return None;
-        };
+        let value = value.filter(|&value| value != 0)?;
+        let target = (section.addr.checked_add(at as u64)).map(|field| field.wrapping_add_signed(value))?;
         let at = ranges.partition_point(|&(start, _, _)| start <= target);
         let Some(&(_, end, ordinal)) = at.checked_sub(1).and_then(|at| ranges.get(at)) else {
             return Some(target);
