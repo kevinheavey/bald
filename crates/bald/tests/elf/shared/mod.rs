@@ -29,6 +29,7 @@ mod lto_plugin_inputs;
 mod lto_resolution;
 mod lto_session;
 mod lto_symbol_rules;
+mod mold_issue_regressions;
 mod mold_regressions;
 mod needed_libraries;
 mod options;
