@@ -440,7 +440,6 @@ fn unwind_version(path: &Path) -> Option<u64> {
 /// rejects the same object. The link should fail with an error, or at least
 /// not write a broken `__unwind_info`.
 #[test]
-#[ignore = "Bald shares LLD #243297: an FDE for an address outside every section links, with an all-zero __unwind_info"]
 fn lld_243297_fde_pc_begin_outside_sections_is_rejected() {
     let Some(lab) = Lab::new() else { return };
     let good = eh_frame_object(&lab, "good", "_main - .");
