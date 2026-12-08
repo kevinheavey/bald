@@ -264,6 +264,13 @@ fn object(
             }
         }
     }
+    file.new_patch_check = updated_patch_check(&file, entry.patch, offset, entry.patch_check)?;
+    Some(file)
+}
+
+/// Checksum to publish alongside a patched object blob. The caller verified
+/// the previous checksum when it admitted the entry.
+pub fn updated_patch_check(file: &PatchFile, blob: &[u8], offset: usize, previous_check: u32) -> Option<u32> {
     let mut writes: Vec<(usize, Vec<u8>)> =
         file.symsize_commits.iter().map(|c| (c.cache_offset, c.size.to_le_bytes().to_vec())).collect();
     writes.extend(file.additional_checks.iter().map(|(at, word)| (*at, word.to_le_bytes().to_vec())));
@@ -278,13 +285,11 @@ fn object(
             writes.push((*snapshot_file_off, new_rela.clone()));
         }
     }
-    file.new_patch_check = if writes.is_empty() {
-        // patch_intact above already verified every unchanged proof byte.
-        entry.patch_check
+    if writes.is_empty() {
+        Some(previous_check)
     } else {
-        rewritten_blob_check(entry.patch, offset, writes.iter().map(|(at, bytes)| (*at, bytes.as_slice())))?
-    };
-    Some(file)
+        rewritten_blob_check(blob, offset, writes.iter().map(|(at, bytes)| (*at, bytes.as_slice())))
+    }
 }
 
 /// Build one transaction for a loose object or a whole regular archive.

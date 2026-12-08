@@ -35,3 +35,12 @@ workspace = true
 [dev-dependencies]
 bald-input-storage = { path = "../bald-input-storage" }
 tempfile.workspace = true
+bald-elf-types.workspace = true
+bald-input-cache-fingerprint.workspace = true
+bald-input-cache-types.workspace = true
+bald-input-fingerprint.workspace = true
+bald-input-types.workspace = true
+bald-output-patch-validate.workspace = true
+bald-output-patch-windows.workspace = true
+bald-elf-archive-patch.workspace = true
+bald-input-cache-check.workspace = true

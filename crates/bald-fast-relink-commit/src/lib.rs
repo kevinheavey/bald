@@ -204,3 +204,6 @@ fn write_code_root(plan: &CacheUpdatePlan, write: &mut impl FnMut(usize, &[u8]) 
         write(patch.offset(), patch.bytes())
     })
 }
+
+#[cfg(test)]
+mod fixed_layout;
