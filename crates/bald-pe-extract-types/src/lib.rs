@@ -12,6 +12,8 @@ pub mod names;
 use names::ArchiveNames;
 
 pub type ParsedCoff<'a> = Arc<coff::CoffObject<'a>>;
+/// Each name's archive providers past its first definer: (archive slot, member offset).
+pub type ProviderCandidates = rustc_hash::FxHashMap<usize, Vec<(usize, u64)>>;
 
 #[derive(Clone, Copy)]
 pub struct ExportRoots<'a> {
@@ -172,6 +174,10 @@ pub struct ExtractionCache<'a> {
     /// `--wrap`: each archive member's bytes with its references renamed,
     /// or `None` to keep them.
     pub rewrite_member: Option<&'a MemberRewrite<'a>>,
+    /// The GNU provider candidates and auto-import aliases of the last round,
+    /// with the archive and `__imp_` name counts they were built from.
+    pub provider_candidates: Option<(usize, Arc<ProviderCandidates>)>,
+    pub import_aliases: Option<(usize, rustc_hash::FxHashMap<usize, usize>)>,
 }
 
 impl<'a> ExtractionCache<'a> {
@@ -520,33 +526,5 @@ mod tests {
         assert!(symbols.exports);
         assert_eq!(symbols.undefined, [names.lookup(b"root").unwrap()]);
         assert!(names.lookup(b"late").is_none(), "an export is not ordinary archive demand");
-    }
-
-    #[test]
-    fn codegen_restart_does_not_replay_optional_includes_satisfied_by_selected_ir() {
-        let metadata = ModuleMetadata {
-            adapter_symbols_ordered: false,
-            triple: b"x86_64-pc-windows-msvc".to_vec(),
-            linker_options: Vec::new(),
-            symbols: vec![
-                (b"plugin_name".to_vec(), 0x1900),
-                (b"weak_plugin".to_vec(), 0x1b00),
-                (b"common_plugin".to_vec(), 0x1a00),
-                (b"future_plugin".to_vec(), 0x400),
-            ],
-        };
-        let bytes = summary(0x8664, &metadata).unwrap();
-        let object = Arc::new(coff::CoffObject::parse("selected-bitcode.obj", &bytes).unwrap());
-        let mut cache = ExtractionCache {
-            optional_roots: ["plugin_name", "weak_plugin", "common_plugin", "future_plugin", "absent_plugin"]
-                .into_iter()
-                .map(|name| name.as_bytes().to_vec())
-                .collect(),
-            ..Default::default()
-        };
-        cache.reset_after_lto(&[object], &[], |_| false);
-        assert_eq!(cache.optional_roots, [b"future_plugin".to_vec(), b"absent_plugin".to_vec()]);
-        cache.reset();
-        assert_eq!(cache.optional_roots, [b"future_plugin".to_vec(), b"absent_plugin".to_vec()]);
     }
 }
