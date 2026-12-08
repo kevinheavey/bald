@@ -474,7 +474,6 @@ fn pr_4424_weak_reference_to_library_function_stays_weak() {
 /// Checks the reporter's ARM link: `__data_start` and `_edata` are both
 /// 0x20000000.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 3223): ARM/AArch64 -Ttext 0 -Tdata 0x20000000 with empty .data: _edata=end of text page, __data_start ABS (GNU: both 0x20000000)"]
 fn pr_3223_tdata_on_empty_data_moves_edata() {
     if !have(&["arm-linux-gnueabihf-as"]) {
         return;
@@ -501,7 +500,6 @@ fn pr_3223_tdata_on_empty_data_moves_edata() {
 /// Checks `__init_array_start` is inside the RW segment and the file stays
 /// small with 2 MiB pages.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 3314): empty .init_array with max-page-size 2M noseparate-code: __init_array_start ABS at page boundary past .data"]
 fn pr_3314_empty_init_array_is_not_page_aligned() {
     if !elf_x86_64_host() {
         return;

@@ -53,6 +53,7 @@ bald-script-expr.workspace = true
 bald-script-env.workspace = true
 bald-script-sections.workspace = true
 bald-layout-segments.workspace = true
+bald-layout-symbol-range.workspace = true
 
 [lints]
 workspace = true

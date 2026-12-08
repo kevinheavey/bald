@@ -5774,6 +5774,7 @@ dependencies = [
  "bald-layout-script-merge",
  "bald-layout-script-state",
  "bald-layout-segments",
+ "bald-layout-symbol-range",
  "bald-layout-types",
  "bald-layout-user-placement",
  "bald-performance-policy",
