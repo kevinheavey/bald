@@ -232,6 +232,13 @@ reference linkers and known limitations.
   segments for every declaration (GNU ld before 2.46 put them in the last
   named LOAD, PR 33720), and an untagged section never inherits
   `PT_GNU_EH_FRAME`.
+- A `PHDRS` segment without `FLAGS()` takes its permissions from the
+  members that hold bytes; LLD also counts empty ones (an empty orphan
+  `.data` makes a code segment RWE). Every personality warns, as GNU ld
+  does, when a member's address and file position disagree with its LOAD
+  (`AT()` load offsets that differ within one segment).
+- `NOLOAD` on a non-allocated section (`.debug_info 0 (NOLOAD)`) keeps its
+  relocated bytes; GNU ld fills it with zeros and LLD makes it NOBITS.
 
 ### mold output options
 

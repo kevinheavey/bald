@@ -277,6 +277,10 @@ pub fn declared_phdrs(inputs: &DeclaredPhdrInputs<'_>) -> Result<(Vec<Phdr>, Vec
         // LLD starts every segment readable; GNU derives empty flags from zero.
         let mut flags = if lld { PF_R } else { 0 };
         let mut align = 0u64;
+        // An empty member (an input's empty `.data` placed after `.text`)
+        // puts nothing in the segment, so it gives no permission, unless
+        // nothing else does.
+        let sized = secs.iter().any(|&si| outsecs[si].size != 0);
         for &si in secs {
             let o = &outsecs[si];
             vaddr = Some(vaddr.map_or(o.addr, |current| current.min(o.addr)));
@@ -292,7 +296,9 @@ pub fn declared_phdrs(inputs: &DeclaredPhdrInputs<'_>) -> Result<(Vec<Phdr>, Vec
                 offset = Some(offset.map_or(o.offset.get(), |current| current.min(o.offset.get())));
                 file_end = file_end.max((o.offset + o.size).get());
             }
-            flags |= o.perm();
+            if o.size != 0 || !sized {
+                flags |= o.perm();
+            }
             align = align.max(o.align);
         }
         if lld && let (Some(&first), Some(&last)) = (secs.first(), secs.last()) {
@@ -618,10 +624,47 @@ pub fn declared_phdrs(inputs: &DeclaredPhdrInputs<'_>) -> Result<(Vec<Phdr>, Vec
             }
         }
     }
+    warn_unallocatable(&members, outsecs, &out, &warnings);
     // Every declared segment is emitted, even a LOAD whose sections are all
     // empty, as GNU ld does: LLD dropped it (LLD #94668).
     out.extend(implicit_phdrs(sc, outsecs, order, arch));
     Ok((out, warnings.into_inner()))
+}
+
+/// A LOAD maps its file bytes linearly from p_vaddr. A member whose address
+/// it does not cover, or whose bytes it maps at another address (its AT()
+/// keeps a different load-address offset from its neighbours', GNU ld PR
+/// 11219), is not where it says at run time: report it as GNU ld does. A
+/// segment of packed overlays (members sharing an address) is checked by
+/// file position only, as BFD does.
+#[cold]
+fn warn_unallocatable(
+    members: &[Vec<usize>],
+    outsecs: &[OutputSection],
+    out: &[Phdr],
+    warnings: &RefCell<Vec<String>>,
+) {
+    for (index, (members, header)) in members.iter().zip(out).enumerate() {
+        if header.p_type != PT_LOAD {
+            continue;
+        }
+        let held: Vec<&OutputSection> = (members.iter().map(|&si| &outsecs[si]))
+            .filter(|o| o.size != 0 && o.flags & SHF_ALLOC != 0 && !(o.flags & SHF_TLS != 0 && o.is_nobits()))
+            .collect();
+        let overlays = held.windows(2).any(|pair| pair[0].addr == pair[1].addr);
+        for o in held {
+            let covered = header.p_vaddr <= o.addr
+                && u128::from(o.addr) + u128::from(o.size) <= u128::from(header.p_vaddr) + u128::from(header.p_memsz);
+            let mapped =
+                o.is_nobits() || o.offset.get().wrapping_sub(header.p_offset) == o.addr.wrapping_sub(header.p_vaddr);
+            if !(overlays || covered && mapped) || overlays && !o.is_nobits() && o.offset.get() < header.p_offset {
+                warnings.borrow_mut().push(format!(
+                    "section `{}' can't be allocated in segment {index}",
+                    String::from_utf8_lossy(&o.name)
+                ));
+            }
+        }
+    }
 }
 
 /// Apply BFD's physical-address padding after all LOAD memberships are settled.

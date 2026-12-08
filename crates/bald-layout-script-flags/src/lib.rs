@@ -110,7 +110,8 @@ pub fn may_discard_relocations(script: &Sections) -> bool {
             .any(|(index, command)| !script.dropped(index) && matches!(command, Command::Discard(_)))
 }
 
-/// Does the script suppress the relocations in this input section?
+/// Does the script suppress the relocations in this input section? NOLOAD
+/// only does for allocated inputs, whose bytes it removes.
 pub fn input_relocations_discarded(
     script: &Sections,
     file: bald_input_origin::Source<'_>,
@@ -118,7 +119,8 @@ pub fn input_relocations_discarded(
     flags: u64,
 ) -> bool {
     match script.place(file, name, flags) {
-        Some(Place::Into { rank, .. }) => script.commands().iter().enumerate().any(|(index, command)| {
+        // A non-allocated input keeps its bytes under NOLOAD, relocated.
+        Some(Place::Into { rank, .. }) => flags & SHF_ALLOC != 0 && script.commands().iter().enumerate().any(|(index, command)| {
             matches!(command, Command::Output(output) if !script.dropped(index) && output.noload && output.body.iter().any(|item| matches!(item, SecCommand::Input(spec) if spec.rank == rank)))
         }),
         Some(Place::Discard) => true,
