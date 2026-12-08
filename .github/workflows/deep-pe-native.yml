@@ -52,10 +52,11 @@ jobs:
             Write-Host "$tool -> $($command.Source)"
           }
           [Environment]::SetEnvironmentVariable('BALD_NATIVE_LLVM', $env:BALD_NATIVE_LLVM, 'User')
-      - name: Build the debug linker and fetch the reference lld-link
-        run: |
-          cargo build --locked -p bald
-          uv run --managed-python --script scripts/reference_lld.py lld-link
+      - name: Build the debug linker
+        # Neither fuzzer links LTO objects: no LLVM build for the LTO feature.
+        run: cargo build --locked -p bald --no-default-features
+      - name: Fetch the reference lld-link
+        run: uv run --managed-python --script scripts/reference_lld.py lld-link
       - name: C++ exceptions through the MSVC runtime
         shell: powershell
         env:
