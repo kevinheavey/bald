@@ -112,7 +112,7 @@ fn dash_v_with_inputs_still_links() {
 
 #[test]
 fn informational_options_return_output_without_terminating_the_process() {
-    assert_eq!(printed(&["--version"]), bald_args_gnu_defaults::version(false));
+    assert_eq!(printed(&["--version"]), bald_args_gnu_defaults::version(true));
     assert!(parse(["--version", "--definitely-not-an-option"].into_iter()).is_err());
     // GNU ld's -v without inputs only prints the version.
     assert_eq!(printed(&["-v"]), printed(&["--version"]));
