@@ -89,7 +89,9 @@ def entry_source(anchors, used_inlines):
 def generate(case, rng, target, mode):
     count = rng.randint(2, 5)
     # MinGW objects carry no associative .CRT$XCU initializers (GCC and clang
-    # use .ctors there), and GNU ld 2.44 keeps some discarded copies' anyway.
+    # use .ctors there). GNU ld 2.44 also runs those of the copies it
+    # discards, so an initializer can run once per copy; bald runs only the
+    # selected copy's, as lld-link does (a subsequence of GNU ld's).
     inline_count = 0 if mode == "gnu" else rng.randint(0, 3)
     archived = {unit for unit in range(count) if rng.random() < 0.35}
     if len(archived) == count:
@@ -125,8 +127,13 @@ def generate(case, rng, target, mode):
     compile_c(case, target, "entry", entry_source(anchors, used_inlines), mingw=mode == "gnu")
     order = list(direct)
     rng.shuffle(order)
+    # MinGW builds archive with ar (GNU format), and GNU ld extracts from
+    # either kind in member order; lld-link /lib stores members reversed, and
+    # lld-link walks its sorted index by name, here the unit order.
+    gnu_format = mode == "gnu" and rng.random() < 0.5
+    reversed_members = mode == "gnu" and not gnu_format
     # Extracted members follow every object, in archive order.
-    loaded = order + anchors
+    loaded = order + (anchors[::-1] if reversed_members else anchors)
     selected = {index: next(unit for unit in loaded if unit in definers[index]) for index in range(inline_count)}
     expected = []
     for table in TABLES:
@@ -145,10 +152,8 @@ def generate(case, rng, target, mode):
         expected += [identifier for _key, identifier in sorted(items)]
 
     objects = ["entry.obj", *(f"unit-{unit}.obj" for unit in order)]
-    # MinGW builds archive with ar (GNU format); GNU ld extracts from an
-    # MSVC-format library in member order, which lld-link /lib reverses.
-    library = [archive(case, "units.a" if mode == "gnu" else "units.lib",
-                       [f"unit-{unit}.obj" for unit in sorted(archived)], gnu=mode == "gnu")] if archived else []
+    library = [archive(case, "units.a" if gnu_format else "units.lib",
+                       [f"unit-{unit}.obj" for unit in sorted(archived)], gnu=gnu_format)] if archived else []
     if mode == "gnu":
         arguments = [*(["--gc-sections"] if gc else []), *objects, *library, kernel32(case, target, KERNEL32)]
     else:

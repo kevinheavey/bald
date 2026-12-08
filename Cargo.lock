@@ -4739,7 +4739,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-binary-object"
-version = "3.1.0"
+version = "4.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-elf-abi",

@@ -102,9 +102,6 @@ The requirements above apply to the `lld-link` driver with these readings
   follows Bald's member load order. C++ leaves dynamic initialization order
   across translation units unspecified.
 
-The GNU driver for MinGW keeps GNU ld's member order, as the ELF GNU driver
-does: there no such exception applies.
-
 ## Verification
 
 - Determinism tests link the same inputs at several thread counts and compare
