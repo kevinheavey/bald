@@ -25,7 +25,7 @@ use bald_reloc_scan::x86_errors::{
 use bald_reloc_scan::{
     GF_BASE_REL, GF_DYNAMIC, GF_INTERPOSABLE, GF_UNDEFINED_WEAK, ScanCommonInputs, ScanResult, X86ScanOptions,
     absolute_global, absolute_pc_error, dynamic_pc32, gotpcrel_relaxable, gottpoff_relaxable, ifunc_target,
-    nocopy_object_word, pic_error, target_of, tlsdesc_relaxable, tlsgd_form, tlsld_form,
+    local_zero_weak, nocopy_object_word, pic_error, target_of, tlsdesc_relaxable, tlsgd_form, tlsld_form,
 };
 use bald_reloc_scan_loop::demands::Demands;
 use bald_reloc_scan_loop::{FileCx, RelocScan, Site, scan_sections};
@@ -158,7 +158,6 @@ impl RelocScan for X86<'_> {
             writable: cx.obj.sections[shndx].sh_flags & SHF_WRITE != 0 || cx.common.notext_words,
         })
     }
-
     #[inline(always)]
     fn classify<const IFUNCS: bool>(&self, cx: &FileCx<'_>, rela: &Rela, _: bool) -> Result<Option<u8>> {
         let rtype = rela.rtype();
@@ -168,18 +167,15 @@ impl RelocScan for X86<'_> {
         }
         Ok(Some(class))
     }
-
     #[inline(always)]
     fn absolute(&self, class: u8) -> bool {
         class & RC_ABS64 != 0
     }
-
     #[inline(always)]
     fn resolves(&self, cx: &FileCx<'_>, class: u8) -> bool {
         class & (RC_FULL | RC_PIE_ABS | RC_SYMBOL) != 0
             || cx.common.gnu_hidden_calls && (class >> RK_SHIFT) & RK_MASK == RK_PLTCALL
     }
-
     #[inline(always)]
     fn scan(&mut self, class: u8, s: &Site<'_>, section: &mut X86Section<'_>, out: &mut Demands) -> Result<usize> {
         if (class >> RK_SHIFT) & RK_MASK == RK_PLTCALL {
@@ -191,6 +187,7 @@ impl RelocScan for X86<'_> {
             && section.executable
             && matches!(s.rtype(), R_X86_64_PC32 | R_X86_64_PC64 | R_X86_64_PC16 | R_X86_64_PC8 | R_X86_64_GOTOFF64)
             && s.flags() & GF_UNDEFINED_WEAK != 0
+            && !s.cx.ignored_undefined(s.gidx())
         {
             return Err(direct_binding_error(s.cx, s.rela));
         }
@@ -254,7 +251,8 @@ impl RelocScan for X86<'_> {
                         && matches!(
                             s.rtype(),
                             R_X86_64_PC32 | R_X86_64_PC64 | R_X86_64_PC16 | R_X86_64_PC8 | R_X86_64_GOTOFF64
-                        ) =>
+                        )
+                        && (s.shared() || !s.cx.ignored_undefined(s.gidx())) =>
                 {
                     bald_elf_error_policy::report(
                         s.cx.common.report_errors.filter(|_| s.cx.common.lld),
@@ -341,7 +339,6 @@ impl RelocScan for X86<'_> {
         bald_reloc_scan_eh_x86_64::scan(cx, shndx, out, self.placements)
     }
 }
-
 /// GNU ld's read-only word naming a library's object under `-z nocopyreloc`
 /// ([`nocopy_object_word`]): a symbolic text relocation, not a copy.
 #[cold]
@@ -350,7 +347,6 @@ fn nocopy_word(out: &mut Demands, global: GlobalId) {
     out.import(global, ImportKind::AbsRef);
     out.import(global, ImportKind::TextWord);
 }
-
 /// A loader-bound SIZE field; keep the rare arm outside the scan loop.
 #[cold]
 #[inline(never)]
@@ -358,13 +354,11 @@ fn loader_site(out: &mut Demands, shndx: usize, index: usize, global: GlobalId, 
     out.absolute.push(SectionRelocationId::from_usize_unchecked(shndx, index));
     out.import(global, kind);
 }
-
 /// A PIE's unresolved weak reference may need loader lookup.
 #[inline(always)]
 fn loader_weak(cx: &FileCx<'_>, flags: u8) -> bool {
     cx.common.pic && flags & GF_UNDEFINED_WEAK != 0
 }
-
 #[cold]
 fn direct_binding_error(cx: &FileCx<'_>, relocation: &Rela) -> anyhow::Error {
     let si = SymbolId::from_u32(relocation.sym()).index();
@@ -380,14 +374,12 @@ fn direct_binding_error(cx: &FileCx<'_>, relocation: &Rela) -> anyhow::Error {
         },
     )
 }
-
 /// Provider-free weak imports retain link-time zero DTPOFF fields.
 #[inline]
 fn unresolved_weak(cx: &FileCx<'_>, global: GlobalId) -> bool {
     matches!(cx.common.resolution.globals[global.index()].def,
         bald_resolve_types::Definition::Dynamic { source, weak: true, .. } if source.dso().is_none())
 }
-
 #[inline(always)]
 fn record_interposable_import(
     s: Full<'_>,
@@ -479,7 +471,6 @@ fn record_interposable_import(
     }
     Ok(())
 }
-
 /// Scan only calls that an executable's GD/LD relaxation will remove.
 /// Check the instruction sequence and the relocation that resolves its call.
 #[inline(never)]
@@ -637,14 +628,23 @@ impl X86<'_> {
                     | R_X86_64_PLTOFF64
             )
             && match s.gidx {
+                // Not calls: a guarded call takes the address some other way.
+                Some(_) if local_zero_weak(s.flags) => {
+                    !matches!(s.rtype, R_X86_64_PLT32 | R_X86_64_PLTOFF64) && !s.cx.ignored_undefined(s.gidx)
+                }
                 Some(_) => absolute_global(s.flags),
                 None => s.cx.obj.symbols.get(s.si).is_some_and(|sym| sym.is_abs()),
             }
         {
+            let error = if local_zero_weak(s.flags) {
+                pic_error(rtype_name, s.cx.obj, s.rtype, s.si, "(undefined weak, so 0) in PIC output")
+            } else {
+                absolute_pc_error(rtype_name, s.cx.obj, s.rtype, s.si)
+            };
             bald_elf_error_policy::report(
                 s.cx.common.report_errors.filter(|_| s.cx.common.lld),
                 s.cx.common.lld,
-                absolute_pc_error(rtype_name, s.cx.obj, s.rtype, s.si),
+                error,
             )?;
         }
         if s.rtype == R_X86_64_PC64

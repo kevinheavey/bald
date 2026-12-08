@@ -924,13 +924,10 @@ pub fn got_target_value(target: GotTarget, resolution: &Resolution, values: &[&[
         GotTarget::Local(file, symbol) => values[file.index()][symbol.index()].resolved_value(),
     }
 }
-/// GNU imports ignored strong undefineds on RISC-V when a loader runs.
-pub fn imports_ignored_strong(files: &[FileRef<'_>], shared: bool, lld: bool, loader: bool) -> bool {
-    shared
-        || lld
-        || loader
-            && files
-                .iter()
-                .find(|file| file.e_machine != 0)
-                .is_some_and(|file| file.e_machine == bald_elf_types::EM_RISCV)
+/// Whether an undefined reference the user chose to ignore
+/// (`--unresolved-symbols`, `--noinhibit-exec`) stays a dynamic import, so
+/// that the loader binds it or reports it. GNU ld resolves it to 0 outside
+/// RISC-V, which can only crash; Bald imports it wherever a loader runs.
+pub fn imports_ignored_strong(shared: bool, lld: bool, loader: bool) -> bool {
+    shared || lld || loader
 }

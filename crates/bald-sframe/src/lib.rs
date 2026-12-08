@@ -198,7 +198,7 @@ pub fn plan(
         })
         .collect::<Result<Vec<_>>>()?;
     let mut merged: Option<Plan> = None;
-    for input in parsed {
+    for (input, section) in parsed.into_iter().zip(inputs) {
         let input = match input {
             Ok(input) => input,
             Err(reason) => return Ok(Err(reason)),
@@ -213,7 +213,9 @@ pub fn plan(
             big_endian: input.big_endian,
         });
         if input.version != plan.version {
-            return Ok(Err(MIXED_VERSIONS.into()));
+            // Name the input, as GNU ld does since PR 33849.
+            let (file, version) = (&files[section.file().index()].name, input.version);
+            return Ok(Err(format!("{file}: {MIXED_VERSIONS} (v{version} here, v{} before)", plan.version)));
         }
         if (input.abi, input.big_endian) != (plan.abi, plan.big_endian) {
             return Ok(Err("inputs disagree on the SFrame ABI".into()));
@@ -627,6 +629,9 @@ fn merge_impl<const STRIDE: usize, const ORDERED: bool>(
     let mut merged = vec![0; bytes.len()];
     let counts = [fdes.len() as u32, num_fres, fre_bytes as u32];
     header::<STRIDE>(&mut merged, big_endian, abi, frame_pointer, counts);
+    // FDEs in input order are not sorted by PC once a final link places the
+    // text sections (GNU ld PR 32789).
+    merged[3] &= !F_FDE_SORTED;
     let mut fre_at = 0;
     for (k, fde) in fdes.iter().enumerate() {
         let at = HEADER + k * STRIDE;
@@ -704,6 +709,7 @@ mod tests {
         assert_eq!(relocations, [fde(0, 0), fde(0, 1), fde(0, 2)]);
         let mut expected = tiny(3, 8);
         expected[HEADER + 3 * FDE + 8] = 16;
+        expected[3] &= !super::F_FDE_SORTED;
         expected.resize(bytes.len(), 0);
         assert_eq!(bytes, expected);
         // The merged table, zero-padded, parses as one.

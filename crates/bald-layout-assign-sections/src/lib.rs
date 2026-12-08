@@ -332,6 +332,7 @@ pub fn prepare<'link>(
         script_data,
         script_fills,
         has_eh_frame: _,
+        arm_exidx_deletions: _,
         hosted,
         script_merge,
         metadata,
@@ -627,7 +628,7 @@ pub fn prepare<'link>(
                 &mut placements,
                 extra_phdrs,
                 arch,
-                (files, opts.arm_merge_exidx),
+                (files, opts.arm_merge_exidx, deletions),
             )?;
             for message in &assigned.warnings {
                 diagnostics.warn(format_args!("{message}"));

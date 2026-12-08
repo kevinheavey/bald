@@ -65,7 +65,7 @@ pub fn assign_refined(
     placements: &mut [&mut [Placement]],
     extras: u64,
     arch: bald_elf_types::Arch,
-    (files, merge): (&[bald_input_types::FileRef], bool),
+    (files, merge, deletions): (&[bald_input_types::FileRef], bool, &bald_layout_placement::Deletions),
 ) -> Result<Assigned> {
     if inputs.lld
         && let Some(classes) = inputs.sections.classes.as_deref()
@@ -130,7 +130,7 @@ pub fn assign_refined(
         extras,
         arch,
     )?;
-    if !bald_arm_exidx::refine(files, placements, outsecs, plans, merge) {
+    if !bald_arm_exidx::refine(files, placements, outsecs, plans, (merge, deletions)) {
         return Ok(assigned);
     }
     inputs.object_symbols = assigned.object_symbols;

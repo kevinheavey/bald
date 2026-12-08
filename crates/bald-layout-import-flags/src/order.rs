@@ -211,3 +211,27 @@ mod tests {
         assert_eq!(order, [ids[1], ids[0], ids[3], ids[2], ids[4]]);
     }
 }
+/// `.symver foo_base, foo@` gives a base-version `foo` (empty version, not
+/// default) beside `foo@@V`, and glibc binds an unversioned reference (a
+/// binary linked before versioning) to whichever its hash chain reaches
+/// first. That must be the base one (GNU ld PR 33673): GNU hash chains run
+/// in .dynsym order, so it goes first; SysV chains run backwards, so there
+/// it goes last. `exports` are the hashed exports.
+pub fn base_versions_first_found<S: std::hash::BuildHasher>(
+    exports: &mut [GlobalId],
+    versions: &std::collections::HashMap<GlobalId, (Vec<u8>, bool), S>,
+    sysv: bool,
+) {
+    if versions.values().any(|(version, default)| version.is_empty() && !default) {
+        base_order(exports, versions, sysv);
+    }
+}
+#[cold]
+fn base_order<S: std::hash::BuildHasher>(
+    exports: &mut [GlobalId],
+    versions: &std::collections::HashMap<GlobalId, (Vec<u8>, bool), S>,
+    sysv: bool,
+) {
+    let base = |id: &GlobalId| versions.get(id).is_some_and(|(version, default)| version.is_empty() && !default);
+    exports.sort_by_key(|id| base(id) == sysv);
+}

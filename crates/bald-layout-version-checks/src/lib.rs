@@ -68,6 +68,7 @@ impl LazyDefinition {
         }
     }
 }
+pub mod defaults;
 mod expected;
 /// Each expected name's lazy definition, as a [`LazyDefinition`] code.
 use expected::Expected;

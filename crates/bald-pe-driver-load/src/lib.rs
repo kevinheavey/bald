@@ -15,7 +15,7 @@ use bald_pe_driver_entry::{i386_entry, infer_subsystem, main_definitions, mangle
 use bald_pe_driver_extract::{auto_import, extract_coff_inputs, stdcall};
 use bald_pe_driver_lto::lto;
 use bald_pe_driver_paths::inputs::{self, InputMode};
-use bald_pe_driver_paths::{DefaultLibraryCache, load_unique_inputs, next_pe_default_library};
+use bald_pe_driver_paths::{DefaultLibraryCache, add_next_pe_default_libraries, load_unique_inputs};
 use bald_pe_driver_types::{LinkRequest, LoadedInputs, is_gui_subsystem};
 use bald_pe_extract_types::{
     COMPACT_INPUT_ARENA_BLOCK, COMPACT_INPUT_ARENA_MIN_FILES, CompletedExtraction, ExportRoots, ExtractionCache,
@@ -714,15 +714,14 @@ pub fn load<'link>(
                 continue;
             }
         }
-        let Some((path, source, whole)) = next_pe_default_library(
+        if !add_next_pe_default_libraries(
             &objects,
             &mut default_libraries,
-            lib_dirs,
-            pe_args.no_default_libraries,
-            pe_args.lld_link || request.ld_lld,
-            input_context.cache_recorder(),
-        )?
-        else {
+            (lib_dirs, pe_args.no_default_libraries, pe_args.lld_link || request.ld_lld),
+            (input_context.cache_recorder(), dll || !defaulted_entry || pe_args.no_entry),
+            (&mut paths, &mut datas, &mut extraction_cache.archive_origins),
+            |path| mmap_input(input_context, path),
+        )? {
             if late_wrapping.as_mut().is_some_and(|stage| stage.activate(&objects, &mut extraction_cache)) {
                 continue;
             }
@@ -848,9 +847,6 @@ pub fn load<'link>(
             objects,
             imports,
         });
-        let data = mmap_input(input_context, &path)
-            .map_err(|e| ctx(e, format!("cannot read default library {} requested by {source}", path.display())))?;
-        default_libraries.add((&mut paths, &mut datas), (path, data, whole), &mut extraction_cache.archive_origins)?;
     };
     drop(late_wrapping);
     let mut imports = imports;

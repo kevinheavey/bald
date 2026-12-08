@@ -87,10 +87,14 @@ reference linkers and known limitations.
   ld: unsigned), and a size the loader binds becomes a dynamic SIZE32/SIZE64
   record, as in lld (GNU ld copies the value).
 - GNU mode links a few references GNU ld 2.44 refuses, writing LLD's value:
-  references to a global absolute symbol from a PIE, a position-dependent
-  executable's 32-bit absolute word naming a shared library's symbol, and
-  under `-z nodynamic-undefined-weak` a read-only PC-relative reference to an
-  undefined weak symbol from PIC output.
+  references to a global absolute symbol from a PIE, and a
+  position-dependent executable's 32-bit absolute word naming a shared
+  library's symbol.
+- An x86-64 PC-relative or GOT-relative reference (not a call) to an
+  undefined weak symbol bound locally (hidden, or no loader binds it) is
+  refused in PIC output, in both modes: the symbol is 0, which such a
+  reference cannot reach (it would read the load address). GNU ld refuses it
+  in a shared library; lld links it.
 - Local-exec TLS against a shared library's thread-local is refused on every
   target, as by lld; run as ld.lld, `--noinhibit-exec` only warns.
 - IE in a library uses TPOFF64 with DF_STATIC_TLS in both ELF drivers, as
@@ -114,6 +118,17 @@ reference linkers and known limitations.
   libraries gets no PT_INTERP, giving a static-PIE-shaped image the kernel
   loads directly. GNU ld 2.44 names `/lib/ld64.so.1`, which does not exist on
   Linux. With shared-library inputs bald names the target's glibc loader.
+- Symbol versions (both modes, where GNU ld 2.44 differs): a plain `foo` that
+  is `foo@@V`'s own definition folds into `foo@@V` whatever node the script
+  names it in (GNU ld refuses the link or exports a second default); a
+  separate plain `foo` the script puts in another node W is exported as the
+  non-default `foo@W`, so a name has one default version; in a node, an exact
+  `local:` name hides `foo@V` despite a `global: *`; an exact `--dynamic-list`
+  entry `foo` names `foo@@V`; and `.symver foo_base, foo@` is the hidden base
+  version (versym 1h), placed where glibc finds it before `foo@@V` for
+  unversioned references.
+- Under `--gc-sections` a `.gnu.warning.SYM` warning is given only for
+  references from kept sections (GNU ld 2.44 also warns for collected ones).
 - `-Bsymbolic-functions` and `-Bsymbolic-non-weak-functions` bind only
   STT_FUNC, as in lld: an IFUNC stays interposable (GNU ld binds it).
 - Under a dynamic list a library binds unlisted exports directly, including
@@ -129,6 +144,9 @@ reference linkers and known limitations.
 - Under `--gc-sections` a name only collected code referenced is no import,
   and an `--as-needed` library nothing live uses is not needed (lld; GNU ld
   keeps the library).
+- An undefined reference ignored with `--unresolved-symbols` or
+  `--noinhibit-exec` stays a dynamic import wherever a loader runs, so the
+  loader binds or reports it; GNU ld 2.44 resolves it to 0 outside RISC-V.
 - Undefined weak references stay in `.dynsym` and writable words naming them
   are symbolic relocations, except in i386, x86-64, RISC-V and LoongArch
   position-dependent executables (and GNU-mode x86 PIEs for data-only

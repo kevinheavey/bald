@@ -944,7 +944,7 @@ fn finish<'link>(
     resolution: &mut Resolution<'link>,
     prepared: Prepared<'link>,
     stubs: Option<Stubs<'_>>,
-    deletions: Deletions,
+    mut deletions: Deletions,
 ) -> Result<Layout<'link>> {
     let Prepared { mut bin, mut shape, jump_sites } = prepared;
     if let Some(stubs) = stubs {
@@ -974,6 +974,7 @@ fn finish<'link>(
         }
     }
     bald_layout_placement::apply_folds(&mut bin.placements, inputs.folds);
+    deletions.absorb(std::mem::take(&mut bin.arm_exidx_deletions));
     let lazy_locals = assign.lazy_local_values && deletions.is_empty();
     let stripped_debug = assign.stripped_debug.with_masks(inputs.discarded);
     let assign = bald_layout_assign::AssignOptions { lazy_local_values: lazy_locals, stripped_debug, ..assign };

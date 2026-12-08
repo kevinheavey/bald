@@ -315,12 +315,13 @@ pub fn bin_finish<'link>(inputs: BinInputs<'_, 'link>, core: BinCore<'link>) -> 
         None,
     );
     bald_arm_purecode::merge(files, &placements, &mut outsecs.secs);
-    if !relocatable {
+    let arm_exidx_deletions = if !relocatable {
         let (merge, plans) = (opts.arm_merge_exidx, &mut script_plans);
-        bald_arm_exidx::reserve(files, &placements, &mut outsecs.secs, plans, merge);
+        bald_arm_exidx::reserve(files, &mut placements, &mut outsecs.secs, plans, merge)
     } else {
         bald_arm_exidx_relocatable::reserve(files, &mut placements, &mut outsecs.secs);
-    }
+        Default::default()
+    };
     if !opts.lld && !scripted && !relocatable {
         ordering::sort_small_data(files, deletions, &mut outsecs, &mut placements);
     }
@@ -367,6 +368,9 @@ pub fn bin_finish<'link>(inputs: BinInputs<'_, 'link>, core: BinCore<'link>) -> 
         (Vec::new(), Vec::new())
     };
     let has_commons = !commons.is_empty() || !tls_commons.is_empty();
+    if has_commons {
+        bald_layout_common_storage::check_alignments(files, resolution, &[&commons, &tls_commons])?;
+    }
     let mut common_sec = None;
     let mut tls_common_sec = None;
     if !resolution.has_common {
@@ -732,6 +736,7 @@ pub fn bin_finish<'link>(inputs: BinInputs<'_, 'link>, core: BinCore<'link>) -> 
         link_warnings,
         has_eh_frame,
         hosted,
+        arm_exidx_deletions,
     };
     if opts.linker_version {
         bin.append_linker_version();

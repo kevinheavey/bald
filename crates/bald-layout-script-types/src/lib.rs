@@ -320,7 +320,9 @@ const _: [(); 56] = [(); std::mem::size_of::<LinkerMade>()];
 pub struct ReplayOut {
     /// A `. = <expr>` that tried to move the counter backwards, as
     /// (assignment id, from, to). ld refuses this and so does layout; the
-    /// replay only reports it.
+    /// replay only reports it. Layout ignores it on a first pass, which reads
+    /// symbols assigned later (`--defsym` after `-T`) as 0; every walk has a
+    /// second pass, as in ld and LLD, which refuse it only when settled.
     pub moved_back: Option<(AssignId, u64, u64)>,
     /// (assignment id, output section, offset).
     pub dots: Vec<ScriptDot>,

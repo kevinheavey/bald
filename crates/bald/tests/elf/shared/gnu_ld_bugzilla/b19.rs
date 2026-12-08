@@ -688,7 +688,6 @@ fn pr_17842_arm_strip_all_leaves_no_gap_before_section_headers() {
 /// Checks the undefined reference is reported without the `-fPIC` advice,
 /// also under upstream's `--noinhibit-exec -z notext`.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 17847): -pie --noinhibit-exec -z notext undefined foo: bogus \"undefined weak ... recompile with -fPIC\" and exit 1"]
 fn pr_17847_pie_undefined_symbol_has_no_fpic_advice() {
     if !elf_x86_64_host() || !have(&["as"]) {
         return;

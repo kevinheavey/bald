@@ -109,6 +109,12 @@ impl<'a> FileCx<'a> {
             has_ifuncs: common.has_ifuncs,
         }
     }
+    /// A strong undefined `--noinhibit-exec` or `--unresolved-symbols` let
+    /// through: already reported, so PIC advice about it is noise (GNU ld PR 17847).
+    #[cold]
+    pub fn ignored_undefined(&self, global: Option<GlobalId>) -> bool {
+        global.is_some_and(|g| self.common.resolution.globals[g.index()].strong_ref().is_some())
+    }
     /// The global symbol `si` names: `None` for a local or an out-of-range
     /// index.
     #[inline(always)]
