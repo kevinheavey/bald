@@ -282,7 +282,9 @@ where
         let object = &files[section.file().index()];
         let header = &object.sections[section.section().index()];
         if !relocatable && header.sh_flags & bald_elf_types::SHF_EXCLUDE != 0
-            || lld && !object.sec_class[section.section().index()].alloc()
+            || lld
+                && !object.sec_class[section.section().index()].alloc()
+                && !bald_section_class::lld_non_alloc_root(object.section_name(header), header)
         {
             continue;
         }

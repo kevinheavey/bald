@@ -110,7 +110,6 @@ fn pr_14861_static_gc_sections_link_is_quiet() {
 /// relocation. GNU ld keeps what kept notes reference, so the probe address
 /// and the `.stapsdt.base` address in the note must stay valid.
 #[test]
-#[ignore = "Bald follows LLD here (gold PR 14861): code referenced only from .note.stapsdt is garbage-collected (probe address becomes 0)"]
 fn pr_14861_note_stapsdt_keeps_probed_code() {
     let Some(f) = Fixture::native(&["as"]) else { return };
     f.asm(

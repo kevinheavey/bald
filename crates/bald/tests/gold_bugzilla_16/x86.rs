@@ -45,7 +45,6 @@ fn program_headers(f: &Fixture, file: &str) -> Vec<(String, u64, u64, u64, u64, 
 /// note sections outside groups as GC roots: the link must succeed and the
 /// probe must still point at the probed code.
 #[test]
-#[ignore = "Bald follows LLD here (gold PR 28139): --gc-sections drops the .text a .note.stapsdt probe points into (probe address becomes 0)"]
 fn pr_28139_gc_sections_keeps_code_named_by_stapsdt_note() {
     let Some(f) = Fixture::native(&["as"]) else { return };
     f.asm(
