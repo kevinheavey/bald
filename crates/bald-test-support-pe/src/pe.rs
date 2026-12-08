@@ -44,20 +44,22 @@ pub fn output_with_timeout(command: &mut Command, timeout: Duration) -> (Output,
 /// clang can emit COFF for the MSVC target, and the LLVM binutils understand
 /// PE — both are required.
 pub fn tools() -> bool {
-    // `-` (stdin) must be the only input, or clang refuses `-o` with multiple
-    // inputs. stdin is closed so the compiler reads EOF instead of blocking
-    // on the terminal. Tests probe in parallel, so each writes its own
-    // temporary output rather than racing on a shared path.
-    let Ok(probe_dir) = tempfile::tempdir() else {
-        return false;
-    };
-    let clang_coff = Command::new("clang")
-        .args(["--target=x86_64-pc-windows-msvc", "-c", "-x", "c", "-", "-o"])
-        .arg(probe_dir.path().join("probe.obj"))
-        .stdin(Stdio::null())
-        .output()
-        .is_ok_and(|o| o.status.success());
-    clang_coff && available("llvm-readobj")
+    static COFF_TOOLS: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+        // `-` (stdin) must be the only input, or clang refuses `-o` with multiple
+        // inputs. stdin is closed so the compiler reads EOF instead of blocking
+        // on the terminal.
+        let Ok(probe_dir) = tempfile::tempdir() else {
+            return false;
+        };
+        let clang_coff = Command::new("clang")
+            .args(["--target=x86_64-pc-windows-msvc", "-c", "-x", "c", "-", "-o"])
+            .arg(probe_dir.path().join("probe.obj"))
+            .stdin(Stdio::null())
+            .output()
+            .is_ok_and(|o| o.status.success());
+        clang_coff && available("llvm-readobj")
+    });
+    *COFF_TOOLS
 }
 
 /// Whether `program --version` can be launched at all (its status is ignored).
