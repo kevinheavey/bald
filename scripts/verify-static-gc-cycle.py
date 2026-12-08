@@ -204,6 +204,17 @@ def ordered_archive(work, driver, operands):
         compare(work, objects, gc=True)
         expected = (7 if operands == ("weak.a", "strong.a") else 5) if demand else 9
         require(subprocess.run([work / "out"]).returncode == expected, operands)
+        if driver.name == "ld.lld":
+            # For these forward demands LLD and BFD should agree. Check
+            # native LLD independently as well as the BFD byte oracle.
+            subprocess.run(["ld.lld", "-static", "--gc-sections", "--eh-frame-hdr", "-e", "_start",
+                            "-o", "fresh-lld", *objects], cwd=work, check=True)
+            def visible(path):
+                elf = Elf(path.read_bytes())
+                return {(s["name"], s["bind"], s["type"], s["size"]) for s in elf.symbols(section(elf, ".symtab"))
+                        if s["name"] in {"pick", "strong", "weak", "pulled_weak", "pulled_strong"}}
+            require(visible(work / "out") == visible(work / "fresh-lld"), operands)
+            require(subprocess.run([work / "fresh-lld"]).returncode == expected, operands)
         if stage:
             require("bald: replace-link:" in result.stderr, result.stderr)
 
@@ -281,14 +292,15 @@ def main():
                     archive_dead_demand(work, driver)
                 else:
                     history(work, driver, layout)
-        for operands in (("weak.a", "strong.a"), ("strong.a", "weak.a"), ("weak.a", "strong.o"), ("strong.o", "weak.a")):
-            work = root / "-".join(operands)
-            work.mkdir()
-            ordered_archive(work, root / "ld.bfd", operands)
+        for flavor in ("ld.bfd", "ld.lld"):
+            for operands in (("weak.a", "strong.a"), ("strong.a", "weak.a"), ("weak.a", "strong.o"), ("strong.o", "weak.a")):
+                work = root / (flavor + "-" + "-".join(operands))
+                work.mkdir()
+                ordered_archive(work, root / flavor, operands)
         work = root / "duplicate"
         work.mkdir()
         duplicate_archive(work, root / "ld.bfd")
-    print("Verified 90 GC images with 66 structural patches and two null archive edits, 12 archive-order images with eight structural patches, a duplicate-definition error and a backward-demand control.", flush=True)
+    print("Verified 90 GC images with 66 structural patches and two null archive edits, 24 archive-order images with 16 structural patches, a duplicate-definition error and a backward-demand control.", flush=True)
     if args.benchmark_against:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

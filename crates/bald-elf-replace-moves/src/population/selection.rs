@@ -212,13 +212,13 @@ pub fn read<'a>(
     // The unique-provider fast path only visits dependency edges. Competing
     // providers require the command's actual extraction and binding order.
     if !contested.is_empty() {
-        if shelf.context.lld()
-            || required.iter().any(|name| contested.contains(name.as_slice()))
+        if required.iter().any(|name| contested.contains(name.as_slice()))
             || weak.iter().any(|(_, name)| contested.contains(name))
         {
-            return None;
+            return Some(Outcome::FullLink("a competing root or weak reference needs full resolution"));
         }
-        let Some(winners) = ordered::scan(&rows, direct, &positions, &mut selected) else {
+        let search = if shelf.context.lld() { ordered::Search::Lazy } else { ordered::Search::Positional };
+        let Some(winners) = ordered::scan(&rows, direct, &positions, search, &mut selected) else {
             return Some(Outcome::FullLink("competing definitions or unresolved demands need full resolution"));
         };
         providers.extend(winners);
@@ -344,8 +344,12 @@ pub fn read<'a>(
         providers.into_iter().filter_map(|(name, i)| selected[i].then_some((name, owners[i]))).collect();
     let winners: FxHashMap<_, _> = contested.into_iter().filter_map(|n| definitions.get(n).map(|&i| (n, i))).collect();
     let files = all.into_iter().zip(selected).filter_map(|(f, selected)| selected.then_some(f)).collect();
-    let mut population =
-        analyze(image, shelf, files, Vec::new(), required, hooks, (!winners.is_empty()).then_some(&winners)).ok()??;
+    let Some(mut population) =
+        analyze(image, shelf, files, Vec::new(), required, hooks, (!winners.is_empty()).then_some(&winners)).ok()?
+    else {
+        return (!winners.is_empty())
+            .then_some(Outcome::FullLink("a competing symbol has no independent section ownership proof"));
+    };
     for input in &mut population.inputs {
         input.adopt |= readers.contains(input.key.as_str());
     }

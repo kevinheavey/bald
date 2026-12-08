@@ -24,6 +24,12 @@ impl Definition {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Search {
+    Positional,
+    Lazy,
+}
+
 pub struct Member<N> {
     pub definitions: Vec<(N, Binding)>,
     pub demands: Vec<N>,
@@ -37,10 +43,12 @@ pub fn scan<N: Copy + Hash + Eq>(
     members: &[Member<N>],
     direct: usize,
     positions: &[usize],
+    search: Search,
     selected: &mut [bool],
 ) -> Option<FxHashMap<N, usize>> {
     let mut owners = FxHashMap::default();
     let mut pending = FxHashSet::default();
+    let mut earlier = FxHashSet::default();
     let mut order: Vec<_> = (0..members.len()).collect();
     order.sort_by_key(|&i| positions[i]);
     for group in order.chunk_by(|&a, &b| positions[a] == positions[b]) {
@@ -79,13 +87,20 @@ pub fn scan<N: Copy + Hash + Eq>(
                 pending.remove(&name);
             }
             for &name in &members[i].demands {
-                if !owners.contains_key(&name)
-                    && pending.insert(name)
-                    && let Some(&provider) = local.get(&name)
-                {
-                    queue.push(provider);
+                if !owners.contains_key(&name) && pending.insert(name) {
+                    // The positional scan and a lazy scan agree until the
+                    // latter would extract from an already passed archive.
+                    if earlier.contains(&name) {
+                        return None;
+                    }
+                    if let Some(&provider) = local.get(&name) {
+                        queue.push(provider);
+                    }
                 }
             }
+        }
+        if search == Search::Lazy {
+            earlier.extend(local.into_keys());
         }
     }
     pending.is_empty().then(|| owners.into_iter().map(|(name, d)| (name, d.owner)).collect())

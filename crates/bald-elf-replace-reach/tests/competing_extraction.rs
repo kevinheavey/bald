@@ -1,4 +1,4 @@
-use bald_elf_replace_reach::archive::ordered::{Binding, Member, scan};
+use bald_elf_replace_reach::archive::ordered::{Binding, Member, Search, scan};
 
 /// Repeatedly read each archive until a complete pass adds nothing. Determine
 /// its final winners separately by ranking the definitions in load order.
@@ -74,9 +74,29 @@ fn selected_members_and_winners_match_fresh_extraction() {
                 continue; // This archive would have a repeated index entry.
             }
             let mut selected = [false; 4];
-            let observed = scan(&rows, 2, &positions, &mut selected)
+            let observed = scan(&rows, 2, &positions, Search::Positional, &mut selected)
                 .map(|owners| (selected.to_vec(), [owners.get(&0).copied(), owners.get(&1).copied()]));
             assert_eq!(observed, fresh(&rows, &positions));
         }
     }
+}
+
+#[test]
+fn an_earlier_lazy_provider_is_eligible_until_a_definition_satisfies_the_name() {
+    use Binding::{Strong, Weak};
+    let rows = [
+        Member { definitions: vec![], demands: vec![0] },
+        Member { definitions: vec![(0, Weak)], demands: vec![] },
+        Member { definitions: vec![(0, Strong)], demands: vec![] },
+    ];
+    let mut members = [false; 3];
+    // A positional link visits the weak archive too early. The lazy linker
+    // can still use it. The shared forward proof must decline this order.
+    let positional = scan(&rows, 1, &[1, 0, 2], Search::Positional, &mut members).unwrap();
+    assert_eq!((members, positional.get(&0)), ([true, false, true], Some(&2)));
+    members.fill(false);
+    assert!(scan(&rows, 1, &[1, 0, 2], Search::Lazy, &mut members).is_none());
+    members.fill(false);
+    let lazy = scan(&rows, 1, &[0, 1, 2], Search::Lazy, &mut members).unwrap();
+    assert_eq!((members, lazy.get(&0)), ([true, true, false], Some(&1)));
 }
