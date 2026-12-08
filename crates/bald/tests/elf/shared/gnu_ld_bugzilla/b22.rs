@@ -916,7 +916,6 @@ fn pr_20321_lto_duplicated_plugin_with_strip_all() {
 /// implementation, with default and protected IFUNCs called directly and
 /// through pointers, on ELFv1 big-endian and ELFv2 little-endian.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 20472): ppc64 BE ELFv1 -fpic exe with protected IFUNC: REL16 refs to static fns resolve into .plt instead of .opd, segfault"]
 fn pr_20472_ppc64_fpic_executable_ifuncs() {
     let module = "int global = -1;\n__asm__ (\".protected global\");\n\
         static int one (void) { return 1; }\nstatic int minus_one (void) { return -1; }\n\
