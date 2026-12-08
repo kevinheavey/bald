@@ -12967,8 +12967,10 @@ dependencies = [
  "bald-binary-read",
  "bald-error",
  "bald-input-file-name",
+ "bald-pdb-index",
  "bald-pdb-linker",
  "bald-pdb-model",
+ "bald-rayon",
  "rustc-hash",
 ]
 
