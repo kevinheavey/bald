@@ -51,6 +51,14 @@ runs:
     - name: Write no core files
       shell: bash
       run: echo core > /proc/sys/kernel/core_pattern
+    # Cache versions include the compression method. Install zstd before restore
+    # so it can read the archives written by the post-job save.
+    - name: Install the package cache decompressor
+      shell: bash
+      run: |
+        mkdir -p "$RUNNER_TEMP/apt-archives/partial"
+        apt-get -qq update
+        apt-get -qq install -y zstd
     # The snapshot never changes, so a job's packages are cached for good.
     - uses: actions/cache@v5
       with:
@@ -61,10 +69,8 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
-        mkdir -p "$RUNNER_TEMP/apt-archives/partial"
-        apt-get -qq update
         # sudo keeps the jobs' `sudo apt-get` lines working as root.
-        apt-get -qq install -y sudo git curl wget xz-utils zstd unzip file jq build-essential pkg-config \
+        apt-get -qq install -y sudo git curl wget xz-utils unzip file jq build-essential pkg-config \
           python3 python3-venv lsb-release strace gh ${{ inputs.packages }}
         rm -f "$RUNNER_TEMP/apt-archives/lock"
         git config --global --add safe.directory '*'
