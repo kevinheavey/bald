@@ -1323,6 +1323,7 @@ dependencies = [
  "bald-error",
  "bald-input-file-name",
  "bald-input-name",
+ "bald-rayon",
  "bald-test-support-codecs",
  "bstr",
  "memchr",
