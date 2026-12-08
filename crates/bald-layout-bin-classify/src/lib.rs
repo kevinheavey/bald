@@ -356,9 +356,11 @@ fn prepass_file_impl<'link, const COMMON: bool>(
     for (shndx, shdr) in obj.sections.iter().enumerate() {
         // The parse touched these headers and names long ago: fetch the
         // header 16 sections ahead and, once it is cached, the name 8 ahead.
-        // COMDAT losers' and hinted sections' headers are never read.
+        // COMDAT losers', hinted and unnamed (metadata) sections' headers are
+        // never read.
         if ahead_on
             && let Some(ahead) = obj.sections.get(shndx + 16)
+            && obj.sec_class.get(shndx + 16).is_none_or(|class| class.named())
             && !comdat_mask.is_some_and(|m| m[shndx + 16])
             && unhinted(shndx + 16)
         {
