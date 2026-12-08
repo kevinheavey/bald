@@ -248,17 +248,6 @@ fn collect_for<const LLD: bool>(
             {
                 continue;
             }
-            // Nor does an orphan that LLD's placement put after
-            // `.eh_frame_hdr` join PT_GNU_EH_FRAME, which must describe
-            // that table alone; GNU ld places such orphans elsewhere
-            // (LLD #47031).
-            if LLD
-                && sc.phdrs()[d].p_type == PT_GNU_EH_FRAME
-                && own.is_none()
-                && output.name.as_ref() != b".eh_frame_hdr"
-            {
-                continue;
-            }
             members[d].push(si);
         }
     }
