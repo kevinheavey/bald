@@ -805,9 +805,8 @@ fn build_object_symbols_inner<'a, 'link, const CURSOR: bool, const IFUNCS: bool,
         let global_index = file_globals[global_offset];
         // A global the GC sweep dropped is a section definition with value
         // zero, discarded and no import: its record is not read.
-        let swept = dead
-            .get(global_index.index() / 64)
-            .is_some_and(|word| word & (1 << (global_index.index() % 64)) != 0);
+        let swept =
+            dead.get(global_index.index() / 64).is_some_and(|word| word & (1 << (global_index.index() % 64)) != 0);
         let (value, discarded, import_flags) = if swept {
             (bald_input_types::SymbolValue::ZERO, true, 0)
         } else {
