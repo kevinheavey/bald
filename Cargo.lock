@@ -3643,7 +3643,12 @@ dependencies = [
 name = "bald-elf-replace-reloc"
 version = "1.0.0"
 dependencies = [
+ "bald-elf-replace-elf",
+ "bald-elf-replace-spans",
  "bald-elf-types",
+ "bald-input-types",
+ "bald-resolve-binding",
+ "bald-resolve-types",
  "bald-x86-got-relax",
  "rustc-hash",
 ]

@@ -1,6 +1,6 @@
 """Reference semantics for ordered direct ELF64 objects with ordinary allocated sections."""
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 import struct
 
 from elf_facts import Elf
@@ -143,12 +143,32 @@ class StaticLink:
         for (file, idx), (name, offset) in self.placements.items():
             align = max(1, self.objects[file].sections[idx]["align"])
             require((bases[name] + offset) % align == 0, "misaligned input contribution")
+        image = memoryview(elf.data)
         for name, start, data in self.contributions(bases):
-            require(elf.body(sections[name])[start:start + len(data)] == data, f"wrong bytes at {name}+{start:#x}")
+            offset = sections[name]["offset"] + start
+            require(image[offset:offset + len(data)] == data, f"wrong bytes at {name}+{start:#x}")
+        # Unstripped ordinary locals may share the same name across objects.
+        # Compare their records as a multiset so one cannot stand in for two.
+        def retained_local(sym):
+            return (sym["bind"] == 0 and sym["type"] in (0, 1, 2) and sym["name"]
+                    and not sym["name"].startswith(".L"))
+        def local_key(sym, value, section_index):
+            return sym["name"], sym["type"], sym["size"], value, section_index
+        wanted_locals = Counter()
+        for file, symbols in enumerate(self.symbols):
+            for index, sym in enumerate(symbols):
+                placed = self.placements.get((file, sym["shndx"]))
+                if placed is not None and retained_local(sym):
+                    wanted_locals[local_key(sym, self.address(bases, file, index), sections[placed[0]]["idx"])] += 1
+        reported_locals = Counter()
         reported = defaultdict(list)
         for sym in elf.symbols(section(elf, ".symtab")):
             if sym["bind"]:
                 reported[sym["name"]].append(sym)
+            elif retained_local(sym):
+                reported_locals[local_key(sym, sym["value"], sym["shndx"])] += 1
+        missing_locals = wanted_locals - reported_locals
+        require(not missing_locals, f"missing local symbols {missing_locals}")
         for name, (binding, file, index) in self.definitions.items():
             actual = reported[name]
             origin = self.symbols[file][index]

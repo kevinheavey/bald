@@ -70,7 +70,6 @@ fn emit(sections: &[OutputSection], segments: &[Segment], base: u64, entry: u64)
         0,
         0,
     )
-    .ok()
     .expect("three ordinary static LOAD headers must fit");
     header
 }
@@ -143,7 +142,7 @@ fn check_loads(sizes: [u16; 4], alignments: [u8; 4], page_number: u32) {
             }
         }
     }
-    assert!(sections[2].addr + u64::from(sizes[2]) + 1 <= sections[3].addr);
+    assert!(sections[2].addr + sections[2].size <= sections[3].addr);
 }
 
 #[test]

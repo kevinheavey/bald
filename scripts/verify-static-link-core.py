@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 
 from elf_facts import Elf
-from static_elf_verification import assemble, build_linker, require, section
+from static_elf_verification import assemble, build_linker, require, section, verify_policy_harnesses
 from static_link_spec import Rejected, StaticLink, WIDTH
 
 
@@ -113,9 +113,13 @@ def check_corruptions(path, spec):
     index = next(i for i, p in enumerate(elf.segments) if p["type"] == 1 and p["flags"] == 6
                  and p["memsz"] > p["filesz"])
     ph = elf.phoff + index * elf.phentsize
+    symtab = section(elf, ".symtab")
+    # All 32 translation units define their own local visits counter.
+    local = next(i for i, s in enumerate(elf.symbols(symtab)) if s["bind"] == 0 and s["name"] == "visits")
+    local_value = symtab["offset"] + local * symtab["entsize"] + 8
     damaged = path.with_name("damaged")
     for offset, replacement in ((text["offset"] + 1, None), (data["offset"], None),
-                                (ph + 4, None), (ph + 40, original[ph + 32:ph + 40])):
+                                (ph + 4, None), (ph + 40, original[ph + 32:ph + 40]), (local_value, None)):
         image = bytearray(original)
         if replacement is None:
             image[offset] ^= 1
@@ -255,21 +259,40 @@ def verify(binary, root):
     return counts
 
 
+def verify_proofs():
+    root = Path(__file__).resolve().parents[1]
+    subprocess.run(["cargo", "test", "--locked", "-p", "bald-layout-assign-addresses", "--test", "static_loads"],
+                   cwd=root, check=True)
+    verify_policy_harnesses(
+        ["replaced_64", "replaced_pc32", "replaced_plt32", "replaced_32", "replaced_32s", "replaced_pc64",
+         "bind_place_and_relocate_two_names"],
+        ["backward call through permuted caller slots", "forward call through displaced weak definition",
+         "an unrepresentable word is refused", "a representable word is published"],
+        package="bald-elf-replace-reloc", extra_args=("-Z", "stubbing"))
+    verify_policy_harnesses(
+        ["emitted_loads_map_file_bytes_and_exclude_bss"],
+        ["first BSS byte has no file offset", "last initialized byte has a file offset"],
+        package="bald-elf-replace-elf")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--linker", type=Path)
+    parser.add_argument("--with-proofs", action="store_true", help="also run the Kani and Rust layout checks")
     parser.add_argument("--check-image", type=Path, help="validate an existing static executable against its ordered inputs")
     parser.add_argument("--reserved", action="store_true", help="the supplied image uses --incremental text slots")
     parser.add_argument("objects", type=Path, nargs="*", help="ordered direct .o files for --check-image")
     args = parser.parse_args()
     if args.check_image:
-        if not args.objects or args.linker:
-            parser.error("--check-image requires ordered objects and takes no --linker")
+        if not args.objects or args.linker or args.with_proofs:
+            parser.error("--check-image takes ordered objects and optionally --reserved")
         StaticLink((p.read_bytes() for p in args.objects), args.reserved).check_image(args.check_image, {})
         print(f"Verified {args.check_image} against {len(args.objects)} objects")
         raise SystemExit(0)
     if args.objects or args.reserved:
         parser.error("ordered objects and --reserved require --check-image")
+    if args.with_proofs:
+        verify_proofs()
     binary = args.linker.resolve(strict=True) if args.linker else build_linker()
     with tempfile.TemporaryDirectory(prefix="bald-static-link-") as tmp:
         print(dict(sorted(verify(binary, Path(tmp)).items())))
