@@ -1,0 +1,166 @@
+"""Verify multi-object x86-64 ELF binding, placement, relocation, and repeated edits."""
+import argparse
+from collections import Counter
+from itertools import permutations, product
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+
+from static_elf_verification import assemble, build_linker, require
+from static_link_spec import Rejected, StaticLink
+
+
+NOTE = '\n.section .note.GNU-stack,"",@progbits\n'
+CLIENT = """
+.text
+.globl _start
+_start:
+    .byte 0xe8
+    .long target - . - 4
+    mov %eax, %ebx
+    call *pointer(%rip)
+    add %ebx, %eax
+    add zero(%rip), %eax
+    mov %eax, %edi
+    mov $60, %eax
+    syscall
+.data
+.balign 8
+.globl pointer
+pointer: .quad target
+    .weak missing_optional
+    .quad missing_optional + 7
+    .quad target - . + 3
+.bss
+.balign 16
+.globl zero
+zero: .zero 13
+"""
+NAMES = ("client", "left", "right")
+FIXED = {".text": 0x420000, ".data": 0x480000}
+
+
+def provider(work, name, role, growth, shifted, value):
+    label = "" if role == "absent" else f".{role} target\ntarget:"
+    return assemble(work, f"""
+        .text
+        .balign {16 if name == 'left' else 8}
+        .fill {80 * growth + 3 * shifted},1,0x90
+        {label}
+        movzbl literal(%rip), %eax
+        ret
+        .section .rodata
+        .balign {8 if shifted else 4}
+        .local literal
+        literal: .byte {value}
+        .data
+        .balign 4
+        .quad literal
+        .long literal - . + 2
+        .bss
+        .balign 8
+        .zero {5 + shifted}
+    """ + NOTE)
+
+
+def link(binary, root, order, cache, reserved, fixed):
+    run = subprocess.run([binary, "--no-fork", "--stats", "--threads=1", "-static", "-e", "_start",
+                          "--incremental" if reserved else "--no-incremental", "--build-id=none",
+                          *(f"--section-start={name}={base:#x}" for name, base in fixed.items()),
+                          "-o", "out", *(name + ".o" for name in order)], cwd=root,
+                         env=dict(os.environ, BALD_CACHE=str(cache), BALD_INTERNAL_REPLACE_SPACING="0"),
+                         capture_output=True, text=True, timeout=30)
+    return run.returncode, run.stderr + run.stdout
+
+
+def check(binary, root, order, images, status, reserved, fixed, cache=0):
+    for name, image in images.items():
+        path = root / (name + ".o")
+        if not path.exists() or path.read_bytes() != image:
+            path.write_bytes(image)
+    output = root / "out"
+    if not cache:
+        output.unlink(missing_ok=True)
+    code, trace = link(binary, root, order, cache, reserved, fixed)
+    try:
+        spec = StaticLink([images[n] for n in order], reserved)
+        # Rejected range trials have explicitly placed targets and sites.
+        if status is None:
+            list(spec.contributions({".text": fixed[".text"], ".data": fixed[".data"], ".rodata": 0, ".bss": 0}))
+    except Rejected as error:
+        require(status is None and code > 0 and str(error) in trace and not output.exists(),
+                f"expected {error}, exit {code}, output exists {output.exists()}: {trace}")
+        return "rejection", None
+    require(code == 0 and status is not None, f"unexpected result {code}: {trace}")
+    address = spec.check_image(output, fixed)
+    result = subprocess.run([output], timeout=3).returncode
+    require(result == status, f"Linux exit status {result}, expected {status}")
+    route = "patch" if "patch-link:" in trace else "null" if "null-link:" in trace else "full"
+    return route, address
+
+
+def verify(binary, root):
+    client = assemble(root, CLIENT + NOTE)
+    templates = {}
+    def objects(left, right, growth, shifted, edit=0):
+        images = {"client": client}
+        for name, role, grow, shift, value in (("left", left, growth, shifted, 9 + edit),
+                                               ("right", right, 0, 1 - shifted, 27)):
+            key = name, role, grow, shift, value
+            if key not in templates:
+                templates[key] = provider(root, *key)
+            images[name] = templates[key]
+        return images
+
+    counts = Counter()
+    roles = ("weak", "globl", "absent")
+    for order in permutations(NAMES):
+        for left, right, growth, shifted, reserved in product(roles, roles, range(2), range(2), (False, True)):
+            providers = [(n, left if n == "left" else right) for n in order if n != "client"]
+            strong = [n for n, role in providers if role == "globl"]
+            weak = [n for n, role in providers if role == "weak"]
+            winner = (strong or weak or [None])[0]
+            status = None if len(strong) > 1 or winner is None else 2 * (9 if winner == "left" else 27)
+            route, _ = check(binary, root, order, objects(left, right, growth, shifted), status, reserved, FIXED)
+            counts["cold " + route] += 1
+    for addend in (1 << 31, -(1 << 31)):
+        # Put the true field just outside signed PC32, independently of sign.
+        images = objects("weak", "globl", 0, 0)
+        images["client"] = assemble(root, CLIENT.replace("target - . - 4", f"target - . + {2 * addend}") + NOTE)
+        route, _ = check(binary, root, NAMES, images, None, False, FIXED)
+        counts["overflow " + route] += 1
+
+    # The caller object stays byte-identical while a function moves and a new
+    # strong definition replaces a weak one. After each fallback, patch again.
+    for order in permutations(NAMES):
+        with tempfile.TemporaryDirectory(dir=root) as directory:
+            job = Path(directory)
+            cache = job / "cache"
+            previous = None
+            states = [("weak","weak",0,0,0), ("weak","weak",0,0,1), ("weak","weak",0,0,1),
+                      ("weak","weak",1,1,1), ("weak","globl",1,1,1), ("globl","weak",1,1,1),
+                      ("globl","weak",1,1,0)]
+            for step, (left, right, growth, shifted, edit) in enumerate(states):
+                winner = "right" if right == "globl" else "left" if left == "globl" else next(n for n in order if n != "client")
+                status = 2 * (9 + edit if winner == "left" else 27)
+                images = objects(left, right, growth, shifted, edit)
+                route, address = check(binary, job, order, images, status, True, {}, cache)
+                if step in (1, 6):
+                    require(route == "patch", f"body edit requires patch, got {route} in {order}")
+                if step == 2:
+                    require(route == "null", "identical input requires a cache hit")
+                if step == 5:
+                    require(address != previous, "winner changed without moving the call target")
+                previous = address
+                counts["warm " + route] += 1
+    return counts
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--linker", type=Path)
+    args = parser.parse_args()
+    binary = args.linker.resolve(strict=True) if args.linker else build_linker()
+    with tempfile.TemporaryDirectory(prefix="bald-static-link-") as tmp:
+        print(dict(sorted(verify(binary, Path(tmp)).items())))
