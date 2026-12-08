@@ -27,13 +27,13 @@ pub struct DefinitionPolicy {
 // The per-symbol loop needs this inlined across the crate boundary.
 #[inline(always)]
 pub fn select(
-    mut g: bald_global_record::table::GlobalMut<'_, '_>,
+    mut g: bald_global_table::GlobalMut<'_, '_>,
     source: InputSymbolId,
     binding: u8,
     policy: DefinitionPolicy,
     extracted: bool,
     loaded_before: impl Fn(InputSymbolId) -> bool,
-    displaced: impl FnOnce(bald_global_record::table::GlobalRef<'_, '_>),
+    displaced: impl FnOnce(bald_global_table::GlobalRef<'_, '_>),
 ) -> Option<Collision> {
     let lld_duplicates = policy.lld_duplicates;
     let allow_multiple_def = policy.allow_multiple_def;
@@ -104,7 +104,7 @@ pub fn observe_reference(
     lld: bool,
     undefined_types: &mut UndefinedTypes,
     index: ShardGlobalId,
-    mut global: bald_global_record::table::GlobalMut<'_, '_>,
+    mut global: bald_global_table::GlobalMut<'_, '_>,
     declaration: Declaration,
     tls_touched: &mut Vec<u32>,
 ) {

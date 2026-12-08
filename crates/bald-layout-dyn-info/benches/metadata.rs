@@ -1,6 +1,7 @@
 use bald_args_elf::HashStyle;
 use bald_elf_types::{Arch, STT_FUNC};
-use bald_global_record::{Definition, DynamicSource, Global};
+use bald_global_record::{Definition, DynamicSource};
+use bald_global_table::Global;
 use bald_input_name::NameHashContext;
 use bald_input_types::GlobalId;
 use bald_layout_dyn_info::{DynInfoOptions, DynInfoRequest, build_dyn_info};

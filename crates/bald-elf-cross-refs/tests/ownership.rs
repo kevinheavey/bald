@@ -1,6 +1,6 @@
 use bald_elf_cross_refs::{BoundPolicy, OwnerInputs, TargetSection, record, target_section};
 use bald_global_record::Definition;
-use bald_global_record::Global;
+use bald_global_table::Global;
 use bald_input_name::NameHashContext;
 use bald_input_types::GlobalId;
 use bald_layout_merge_types::OutputSectionId;

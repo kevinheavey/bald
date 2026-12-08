@@ -59,7 +59,7 @@ pub(super) fn effective_dynamic(
     effective
 }
 #[expect(clippy::wildcard_enum_match_arm)]
-fn original_metadata(global: bald_global_record::table::GlobalRef<'_, '_>) -> EffectiveDynamic {
+fn original_metadata(global: bald_global_table::GlobalRef<'_, '_>) -> EffectiveDynamic {
     match global.def() {
         Definition::Dynamic { source, sym_type, size, .. } => EffectiveDynamic { source, sym_type, size },
         Definition::WeakUndef | Definition::DeferredUndef => {

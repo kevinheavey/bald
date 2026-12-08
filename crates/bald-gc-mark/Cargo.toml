@@ -21,6 +21,7 @@ bald-version-script.workspace = true
 bytemuck = { workspace = true, features = ["derive"] }
 bald-resolve-types.workspace = true
 bald-global-record.workspace = true
+bald-global-table.workspace = true
 rayon.workspace = true
 bald-elf-types.workspace = true
 bald-gc-pre.workspace = true

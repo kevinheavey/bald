@@ -1,7 +1,8 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_dynamic::SharedObject;
 use bald_elf_types::{SHF_ALLOC, SHF_WRITE, SHT_NOBITS, STT_OBJECT};
-use bald_global_record::{Definition, DynamicSource, Global, IR_COMMON_PROVIDER};
+use bald_global_record::{Definition, DynamicSource, IR_COMMON_PROVIDER};
+use bald_global_table::Global;
 use bald_input_storage::LinkStorage;
 use bald_input_types::{DsoId, DynamicSymbolId, GlobalId};
 use bald_layout_script_types::OutSecs;

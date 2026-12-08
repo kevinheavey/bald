@@ -38,7 +38,7 @@ pub fn section_target(
 #[inline]
 pub fn section_target_from(
     files: &[FileRef<'_>],
-    globals: &bald_global_record::table::GlobalTable<'_>,
+    globals: &bald_global_table::GlobalTable<'_>,
     file_globals: &[&mut [GlobalId]],
     file: FileId,
     symbol: u32,
@@ -63,7 +63,7 @@ pub fn section_target_from(
 /// Mirror the parser's known-dead target decisions; missing evidence stays live.
 pub fn dead_target(
     files: &[FileRef<'_>],
-    globals: &bald_global_record::table::GlobalTable<'_>,
+    globals: &bald_global_table::GlobalTable<'_>,
     file_globals: &[&mut [GlobalId]],
     file: FileId,
     symbol: u32,

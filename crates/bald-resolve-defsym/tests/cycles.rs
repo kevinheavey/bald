@@ -15,7 +15,7 @@ fn gnu_seeds_an_alias_cycle_only_when_it_precedes_its_external_user() {
         );
         let aliases: Vec<_> = pairs.into_iter().map(|(a, b)| (a.to_owned(), b.to_owned())).collect();
         let mut errors = Vec::new();
-        let mut globals = bald_global_record::table::GlobalTable::default();
+        let mut globals = bald_global_table::GlobalTable::default();
         resolve_defsym_aliases(
             &storage,
             storage.name_hash().keys(),

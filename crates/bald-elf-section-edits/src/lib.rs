@@ -239,7 +239,7 @@ pub fn check_script_discarded_references(
             }
         });
     }
-    let defined_in_gone = |global: bald_global_record::table::GlobalRef<'_, '_>| {
+    let defined_in_gone = |global: bald_global_table::GlobalRef<'_, '_>| {
         global.def().section().is_some_and(|r| {
             files[r.file.index()]
                 .sym_real_section(r.sym.index())

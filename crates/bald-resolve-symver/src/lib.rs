@@ -8,8 +8,8 @@ use bald_elf_types::{SHF_TLS, STT_NOTYPE, STT_TLS};
 use bald_global_record::{
     Definition, PositionalHistory, RANK_STRONG, RANK_UNDEF, StrongReference, TLS_PLAIN_REFERENCE, TLS_REFERENCE,
     merge_visibility,
-    table::{GlobalRef, GlobalTable},
 };
+use bald_global_table::{GlobalRef, GlobalTable};
 use bald_input_name::NameHashKeys;
 use bald_input_types::{FileRef, GlobalId, SymbolValue};
 use bald_resolve_types::{NameIndex, intern_alias, lookup_gidx};

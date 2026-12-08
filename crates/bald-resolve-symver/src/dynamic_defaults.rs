@@ -1,7 +1,7 @@
 //! Fold default-version aliases only after their providers have been selected.
 use super::Aliases;
 use bald_dynamic::SharedObject;
-use bald_global_record::{Definition, StrongReference, table::GlobalTable};
+use bald_global_record::{Definition, StrongReference};
 use bald_input_name::NameHashKeys;
 use bald_input_types::{FileRef, GlobalId};
 use bald_resolve_types::{NameIndex, intern_alias};
@@ -10,7 +10,7 @@ use rustc_hash::FxHashSet;
 #[derive(Default)]
 pub struct Pending(pub(super) Vec<(GlobalId, GlobalId)>);
 pub struct BoundInputs<'a, 'link> {
-    pub globals: &'a mut GlobalTable<'link>,
+    pub globals: &'a mut bald_global_table::GlobalTable<'link>,
     pub file_globals: &'a mut [&'link mut [GlobalId]],
     pub files: &'a [FileRef<'link>],
     pub dsos: &'a [SharedObject<'link>],

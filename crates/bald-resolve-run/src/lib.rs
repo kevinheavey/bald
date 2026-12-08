@@ -124,7 +124,7 @@ fn merge_mid<'link>(mid: ResolveMid<'link>, spare: usize) -> Result<MergedResolu
 fn diagnose_undefined<'link>(
     diagnostics: &bald_args_diagnostics::Diagnostics,
     candidates: Vec<(GlobalId, Option<StrongReference>, u8)>,
-    globals: &bald_global_record::table::GlobalTable<'link>,
+    globals: &bald_global_table::GlobalTable<'link>,
     file_globals: &[&'link mut [GlobalId]],
     inputs: UndefinedDiagnosticInputs<'_, 'link>,
     strong_dynamic_references: &mut Vec<GlobalId>,

@@ -9,7 +9,7 @@ use bald_script_name::Name;
 pub fn real(
     shards: &NameIndex<'_>,
     keys: &NameHashKeys,
-    globals: &mut bald_global_record::table::GlobalTable<'_>,
+    globals: &mut bald_global_table::GlobalTable<'_>,
     files: &[bald_input_types::FileRef<'_>],
     roots: &[Name],
     wrap: &[String],

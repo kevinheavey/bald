@@ -28,7 +28,7 @@ pub fn dynamic_list_roots(
 /// given) names it.
 fn export_root(
     files: &[FileRef],
-    g: bald_global_record::table::GlobalRef<'_, '_>,
+    g: bald_global_table::GlobalRef<'_, '_>,
     list: Option<(&bald_version_script::DynamicList, bool)>,
 ) -> Option<InputSectionId> {
     let Definition::Section(r) = g.def() else {

@@ -23,6 +23,7 @@ bald-resolve-shard-state.workspace = true
 bald-resolve-shards.workspace = true
 bald-resolve-types.workspace = true
 bald-global-record.workspace = true
+bald-global-table.workspace = true
 bytemuck.workspace = true
 rayon.workspace = true
 

@@ -4,10 +4,10 @@
 use crate::{Occurrence, Replayed, dropped, excludes, row_name};
 use bald_elf_types::{EM_AARCH64, EM_RISCV, SHF_EXCLUDE, SHF_TLS, STB_GNU_UNIQUE, STB_WEAK, STT_NOTYPE, STT_TLS};
 use bald_global_record::{
-    Definition, Global, LostCopy, PositionalHistory, RANK_COMMON, RANK_STRONG, RANK_UNDEF, RANK_WEAK, StrongReference,
+    Definition, LostCopy, PositionalHistory, RANK_COMMON, RANK_STRONG, RANK_UNDEF, RANK_WEAK, StrongReference,
     TLS_COMMON, TLS_PLAIN_REFERENCE, TLS_REFERENCE, UniqueState, merge_visibility,
-    table::{GlobalMut, GlobalRef},
 };
+use bald_global_table::{Global, GlobalMut, GlobalRef};
 use bald_input_types::{FileId, FileRef, GlobalId, InputSymbolId};
 use bald_resolve_shard_state::undefined::{Declaration, UndefinedTypes};
 use bald_resolve_shards::ResolvePolicy;

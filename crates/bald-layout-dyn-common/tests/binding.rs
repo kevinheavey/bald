@@ -4,7 +4,8 @@ use bald_elf_types::{
     EM_AARCH64, EM_PPC64, STB_GLOBAL, STB_GNU_UNIQUE, STB_WEAK, STT_FUNC, STT_GNU_IFUNC, STT_NOTYPE, STT_OBJECT,
     STT_TLS,
 };
-use bald_global_record::{Definition, Global};
+use bald_global_record::Definition;
+use bald_global_table::Global;
 use bald_input_name::{NameHashContext, NameHashKeys};
 use bald_input_parse::parse_object;
 use bald_input_storage::LinkStorage;

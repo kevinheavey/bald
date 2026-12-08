@@ -11,7 +11,7 @@ fn strong_ir_binding_survives_codegen_weakening_without_promoting_the_definition
         (0..NSHARDS).map(|_| Shard::with_capacity_in(0, ArenaAlloc::new(&storage))).collect(),
         None,
     );
-    let mut globals = bald_global_record::table::GlobalTable::default();
+    let mut globals = bald_global_table::GlobalTable::default();
     let original = intern_extra(&mut shards, &mut globals, keys, b"foo");
     let file = FileId::from_u32(0);
     globals.at_mut(original.index()).set_rank(RANK_WEAK);
@@ -36,7 +36,7 @@ fn weak_binding_and_independent_wrapper_demands_survive_interning() {
                         (0..NSHARDS).map(|_| Shard::with_capacity_in(0, ArenaAlloc::new(&storage))).collect(),
                         None,
                     );
-                    let mut globals = bald_global_record::table::GlobalTable::default();
+                    let mut globals = bald_global_table::GlobalTable::default();
                     let original = intern_extra(&mut shards, &mut globals, keys, b"foo");
                     let wrapper = intern_extra(&mut shards, &mut globals, keys, b"__wrap_foo");
                     globals.at_mut(original.index()).set_rank(rank);
@@ -71,7 +71,7 @@ fn forcing_a_real_alias_promotes_the_original_after_capturing_wrapper_binding() 
         (0..NSHARDS).map(|_| Shard::with_capacity_in(0, ArenaAlloc::new(&storage))).collect(),
         None,
     );
-    let mut globals = bald_global_record::table::GlobalTable::default();
+    let mut globals = bald_global_table::GlobalTable::default();
     let original = intern_extra(&mut shards, &mut globals, keys, b"foo");
     globals.at_mut(original.index()).set_rank(RANK_WEAK);
     globals

@@ -410,7 +410,7 @@ pub fn assign_addresses<'link>(
     let defsym_aliases = resolution.defsym_aliases.as_slice();
     let unversioned = |index,
                        mut record: bald_layout_assign_values::FastGlobalOut<'link>,
-                       global: bald_global_record::table::GlobalRef<'_, 'link>| {
+                       global: bald_global_table::GlobalRef<'_, 'link>| {
         let from_versioned = if let Definition::Section(origin) = global.def() {
             files[origin.file.index()].versioned_globals
         } else {

@@ -60,7 +60,7 @@ pub struct DefaultBounds(Vec<GlobalId>);
 
 pub fn default_bounds<'link>(
     shards: &mut NameIndex<'_>,
-    globals: &mut bald_global_record::table::GlobalTable<'link>,
+    globals: &mut bald_global_table::GlobalTable<'link>,
     keys: &NameHashKeys,
     machine: u16,
 ) -> DefaultBounds {
@@ -86,7 +86,7 @@ pub fn default_bounds<'link>(
 impl DefaultBounds {
     /// Evaluate earlier aliases first, preserving their observations of an
     /// explicit definition, then install the default's final bound value.
-    pub fn restore(self, globals: &mut bald_global_record::table::GlobalTable<'_>, aliases: &mut LinkerAliases<'_>) {
+    pub fn restore(self, globals: &mut bald_global_table::GlobalTable<'_>, aliases: &mut LinkerAliases<'_>) {
         aliases.retain(|(name, _)| !self.0.iter().any(|id| globals.at(id.index()).name() == *name));
         for id in self.0 {
             globals.at_mut(id.index()).set_def(Definition::LinkerDefined);
@@ -160,7 +160,7 @@ pub fn resolve_defsym_aliases<'link>(
     name_hash_keys: &NameHashKeys,
     DefsymAliases { aliases, relocatable, allocate_common, inherit_visibility }: DefsymAliases<'_>,
     shards: &mut NameIndex<'_>,
-    globals: &mut bald_global_record::table::GlobalTable<'link>,
+    globals: &mut bald_global_table::GlobalTable<'link>,
     start_stop_defined: &mut Vec<GlobalId>,
     errors: &mut Vec<bald_args_diagnostics::ResolveError>,
 ) -> (LinkerAliases<'link>, Vec<GlobalId>) {
@@ -261,7 +261,7 @@ pub fn resolve_defsym_aliases<'link>(
 /// file's `SHN_ABS` symbol) beside a strong one is a multiple definition,
 /// unless that one is absolute with the same value. Returns the error.
 pub fn bind_just_symbol(
-    mut global: bald_global_record::table::GlobalMut<'_, '_>,
+    mut global: bald_global_table::GlobalMut<'_, '_>,
     borrowed: &JustSymbol,
     files: &[bald_input_types::FileRef<'_>],
     gnu: bool,
@@ -296,7 +296,7 @@ pub fn bind_just_symbol(
 fn force_names<'link>(
     arena: &mut bald_input_storage::LinkArena<'_, 'link>,
     shards: &mut NameIndex<'_>,
-    globals: &mut bald_global_record::table::GlobalTable<'link>,
+    globals: &mut bald_global_table::GlobalTable<'link>,
     keys: &NameHashKeys,
     names: &[bald_script_name::Name],
 ) {
@@ -315,7 +315,7 @@ fn version_nodes<'link>(
     arena: &mut bald_input_storage::LinkArena<'_, 'link>,
     keys: &NameHashKeys,
     shards: &mut NameIndex<'_>,
-    globals: &mut bald_global_record::table::GlobalTable<'link>,
+    globals: &mut bald_global_table::GlobalTable<'link>,
     nodes: &[bald_version_script::VersionNode],
     (files, duplicate_warnings): (&[bald_input_types::FileRef<'link>], Option<&bald_args_diagnostics::Diagnostics>),
     errors: &mut Vec<bald_args_diagnostics::ResolveError>,

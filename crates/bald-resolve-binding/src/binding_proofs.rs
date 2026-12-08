@@ -2,8 +2,9 @@
 use crate::{DefinitionPolicy, observe_reference, select};
 use bald_elf_types::{STB_GLOBAL, STB_WEAK, STT_NOTYPE};
 use bald_global_record::{
-    Definition, Global, LostCopy, RANK_STRONG, RANK_UNDEF, RANK_WEAK, StrongReference, TLS_PLAIN_REFERENCE, UniqueState,
+    Definition, LostCopy, RANK_STRONG, RANK_UNDEF, RANK_WEAK, StrongReference, TLS_PLAIN_REFERENCE, UniqueState,
 };
+use bald_global_table::Global;
 use bald_input_types::{FileId, InputSymbolId, SymbolId};
 use bald_resolve_shard_state::ShardGlobalId;
 use bald_resolve_shard_state::undefined::{Declaration, UndefinedTypes};
@@ -40,7 +41,7 @@ impl Prefix {
         }
     }
 
-    fn check(&self, global: bald_global_record::table::GlobalRef<'_, '_>) {
+    fn check(&self, global: bald_global_table::GlobalRef<'_, '_>) {
         assert_eq!(global.rank, self.rank());
         assert_eq!(global.def.section(), self.winner());
         assert_eq!(global.strong_ref(), self.first_demand.map(StrongReference::File));

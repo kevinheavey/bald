@@ -10,7 +10,7 @@ pub fn apply<'link>(
     file_globals: &[&mut [GlobalId]],
     shards: &mut NameIndex<'_>,
     keys: &NameHashKeys,
-    globals: &mut bald_global_record::table::GlobalTable<'link>,
+    globals: &mut bald_global_table::GlobalTable<'link>,
 ) {
     let wrapped: rustc_hash::FxHashSet<_> = wrap.iter().map(|n| n.as_bytes()).collect();
     let undefined = Undefined::find(files, &wrapped, file_globals, globals);
@@ -94,7 +94,7 @@ impl Undefined {
         files: &[FileRef],
         wrapped: &rustc_hash::FxHashSet<&[u8]>,
         file_globals: &[&mut [GlobalId]],
-        globals: &bald_global_record::table::GlobalTable<'_>,
+        globals: &bald_global_table::GlobalTable<'_>,
     ) -> Vec<Self> {
         use rayon::prelude::*;
         (files.par_iter().zip(file_globals))
@@ -129,7 +129,7 @@ pub fn transfer<'a>(
     literal_roots: impl Iterator<Item = &'a [u8]>,
     shards: &NameIndex<'_>,
     keys: &NameHashKeys,
-    globals: &mut bald_global_record::table::GlobalTable<'_>,
+    globals: &mut bald_global_table::GlobalTable<'_>,
 ) {
     let wrapped: rustc_hash::FxHashSet<_> = wrap.iter().map(|n| n.as_bytes()).collect();
     let mut references = rustc_hash::FxHashMap::default();

@@ -36,6 +36,7 @@ bald-input-types.workspace = true
 bald-resolve-defsym.workspace = true
 bald-resolve-types.workspace = true
 bald-global-record.workspace = true
+bald-global-table.workspace = true
 bald-resolve-symver.workspace = true
 bald-resolve-tls.workspace = true
 bald-version-script.workspace = true

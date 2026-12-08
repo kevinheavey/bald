@@ -14,6 +14,7 @@ bald-output-debug-relocs.workspace = true
 bald-eh-frame-policy.workspace = true
 bald-resolve-types.workspace = true
 bald-global-record.workspace = true
+bald-global-table.workspace = true
 bald-eh-frame-live.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true

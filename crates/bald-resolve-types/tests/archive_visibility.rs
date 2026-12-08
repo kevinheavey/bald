@@ -1,5 +1,6 @@
 use bald_elf_types::{STT_COMMON, STT_FUNC, STT_OBJECT, STT_TLS};
-use bald_global_record::{Global, TLS_COMMON, merge_visibility};
+use bald_global_record::{TLS_COMMON, merge_visibility};
+use bald_global_table::Global;
 
 #[test]
 fn excluded_archive_provenance_preserves_every_elf_type_and_visibility() {

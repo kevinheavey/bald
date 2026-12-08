@@ -1,4 +1,5 @@
-use bald_global_record::{Definition, DynamicSource, Global, StrongReference};
+use bald_global_record::{Definition, DynamicSource, StrongReference};
+use bald_global_table::Global;
 use bald_input_types::SymbolValue;
 
 #[test]

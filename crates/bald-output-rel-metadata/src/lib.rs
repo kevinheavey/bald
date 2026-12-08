@@ -367,7 +367,7 @@ impl SymbolSection {
 }
 
 pub fn common_symbol(
-    g: bald_global_record::table::GlobalRef<'_, '_>,
+    g: bald_global_table::GlobalRef<'_, '_>,
     bin: &Bin<'_>,
     shndx: &[u32],
     offset: Option<u64>,
@@ -400,7 +400,7 @@ pub fn common_symbol(
 
 /// `-Ur` encapsulates this component's own identifier sections.
 pub fn constructor_symbol(
-    global: bald_global_record::table::GlobalRef<'_, '_>,
+    global: bald_global_table::GlobalRef<'_, '_>,
     bin: &Bin<'_>,
     indices: &[u32],
     visibility: u8,
