@@ -37,7 +37,7 @@ fn pr_5990_more_inputs_than_file_descriptors() {
 /// `.eh_frame_hdr` was requested. GNU ld and fixed gold link such objects,
 /// copying the unrecognised `.eh_frame` through.
 #[test]
-#[ignore = "Bald shares gold PR 6048: rejects the pre-GCC-3 \"eh\" CIE augmentation instead of linking the object"]
+#[ignore = "Bald follows LLD here (gold PR 6048): rejects the pre-GCC-3 \"eh\" CIE augmentation instead of linking the object"]
 fn pr_6048_old_eh_augmentation_links() {
     let Some(f) = Fixture::native(&["as"]) else { return };
     f.asm(
@@ -85,7 +85,7 @@ _start:
 /// preceding data (the kernel's piggy.o then failed to decompress). As in
 /// GNU ld, the blob must have alignment 1 and follow the previous byte.
 #[test]
-#[ignore = "Bald shares gold PR 6584: the -b binary .data section is 8-byte aligned, padding the blob"]
+#[ignore = "Bald follows LLD here (gold PR 6584): the -b binary .data section is 8-byte aligned, padding the blob"]
 fn pr_6584_binary_input_data_has_alignment_one() {
     let Some(f) = Fixture::native(&["as"]) else { return };
     f.write("blob.bin", "ABC");

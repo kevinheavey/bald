@@ -121,7 +121,7 @@ fn pr_11083_dash_g_creates_shared_object() {
 /// symbol table (`objdump -T` empty). Like GNU ld, it must fall back to the
 /// object's `.symtab`, resolve the reference and record the DT_NEEDED.
 #[test]
-#[ignore = "Bald shares gold PR 11084: ignores the .symtab of a DSO without .dynsym, so libfn is undefined"]
+#[ignore = "Bald follows LLD here (gold PR 11084): ignores the .symtab of a DSO without .dynsym, so libfn is undefined"]
 fn pr_11084_shared_object_without_dynsym_resolves_from_symtab() {
     let Some(f) = Fixture::new(&["as", "objcopy", "readelf"]) else { return };
     f.asm("l", "\t.text\n\t.globl libfn\n\t.type libfn,@function\nlibfn:\n\tmov $5, %eax\n\tret\n");

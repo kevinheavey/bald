@@ -93,7 +93,7 @@ fn pr_12898_phdrs_with_empty_segments_links() {
 /// Gold PR 12898, the program headers: GNU ld and fixed gold write every
 /// PHDRS entry of the script (five PT_LOADs and the PT_NOTE), empty or not.
 #[test]
-#[ignore = "Bald shares gold PR 12898 in part: the ld.gold personality drops the script's empty PHDRS segments (lld style)"]
+#[ignore = "Bald follows LLD here (gold PR 12898 in part): the ld.gold personality drops the script's empty PHDRS segments (lld style)"]
 fn pr_12898_every_phdrs_entry_is_written() {
     let Some(f) = Fixture::native(&["as"]) else { return };
     link_rom(&f);
