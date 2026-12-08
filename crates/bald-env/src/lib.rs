@@ -158,6 +158,11 @@ vars! {
     InternalVerifyOnepass = "BALD_INTERNAL_VERIFY_ONEPASS",
     /// Cargo's inherited GNU jobserver description.
     CargoMakeFlags = "CARGO_MAKEFLAGS",
+    /// The crate Cargo is building: set for every target, and
+    /// `build_script_<name>` for a build script.
+    CargoCrateName = "CARGO_CRATE_NAME",
+    /// Set by Cargo for binary and example targets only, not for tests.
+    CargoBinName = "CARGO_BIN_NAME",
     /// GNU Make flags, including jobserver authentication.
     MakeFlags = "MAKEFLAGS",
     /// Legacy Make flags.
