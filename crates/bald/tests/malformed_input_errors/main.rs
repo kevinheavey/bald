@@ -9,6 +9,7 @@ mod fuzzer_found_inputs;
 mod huge_object_relocation_errors;
 mod invalid_group_member_indices;
 mod lld_malformed_section_groups;
+mod mold_issue_inputs;
 mod overflowing_options_and_em_none_inputs;
 mod pc_relative_to_absolute_file_symbol;
 mod record_domains;

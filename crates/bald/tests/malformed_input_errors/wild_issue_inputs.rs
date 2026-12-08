@@ -15,7 +15,7 @@ fn u64_at(data: &[u8], at: usize) -> usize {
 }
 
 /// (name, sh_type, sh_offset, sh_size, sh_link) of each section.
-fn sections(data: &[u8]) -> Vec<(String, u32, usize, usize, usize)> {
+pub(crate) fn sections(data: &[u8]) -> Vec<(String, u32, usize, usize, usize)> {
     let shoff = u64_at(data, 0x28);
     let count = u16_at(data, 0x3c);
     let header = |index: usize| shoff + index * 64;
@@ -33,7 +33,7 @@ fn sections(data: &[u8]) -> Vec<(String, u32, usize, usize, usize)> {
         .collect()
 }
 
-fn assemble(dir: &Path, source: &str) -> Vec<u8> {
+pub(crate) fn assemble(dir: &Path, source: &str) -> Vec<u8> {
     let src = dir.join("control.s");
     std::fs::write(&src, source).unwrap();
     let object = dir.join("control.o");
