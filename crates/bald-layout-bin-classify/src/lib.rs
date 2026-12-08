@@ -634,7 +634,11 @@ pub fn pack_file<'link>(
     let mut chunk_lookup = ChunkLookup::new(naming.lld, script.is_none());
     let ahead_on = prefetch_ahead();
     for (position, (shndx, p)) in active.iter().enumerate() {
-        if ahead_on && let Some(ahead) = active.section_at(position + 8) {
+        // A dropped section's header is never read: fetch only kept ones.
+        if ahead_on
+            && let Some(ahead) = active.section_at(position + 8)
+            && !comdat_mask.is_some_and(|m| m.get(ahead).copied().unwrap_or(false))
+        {
             for header in obj.sections.get(ahead..).unwrap_or_default().iter().take(2) {
                 prefetch_read(header);
             }
