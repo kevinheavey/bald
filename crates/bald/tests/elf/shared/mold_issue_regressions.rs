@@ -804,3 +804,119 @@ fn mold_1786_relocatable_link_keeps_hidden_undefined_symbols_hidden() {
         );
     }
 }
+
+/// Mold #1788: `-r` merged two undefined references to `sig` by input
+/// order: weak then strong gave `WEAK UND`, and non-TLS then TLS gave
+/// `NOTYPE UND`. A TLS and a non-TLS reference to one name cannot both be
+/// right: GNU ld 2.44 refuses the mix in either order, in `-r` and
+/// `-shared`. LLD 23 accepts one order and then reads garbage through the
+/// non-TLS reference, and fails the other with a bogus "R_X86_64_TLSGD out
+/// of range", so both personalities must refuse the mix.
+#[test]
+fn mold_1788_merged_undefined_references_do_not_depend_on_order() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    let flags = ["-O0", "-fPIC"];
+    let strong =
+        compile_with(&t, "gcc", &flags, "strong.c", "extern int sig;\nint strong_read(void) { return sig; }\n");
+    let weak = compile_with(
+        &t,
+        "gcc",
+        &flags,
+        "weak.c",
+        "extern __attribute__((weak)) int sig;\nint weak_read(void) { return sig ? sig : 0; }\n",
+    );
+    let tls =
+        compile_with(&t, "gcc", &flags, "tls.c", "extern _Thread_local int sig;\nint tls_read(void) { return sig; }\n");
+    let ordinary =
+        compile_with(&t, "gcc", &flags, "ordinary.c", "extern int sig;\nint obj_read(void) { return sig; }\n");
+    let partial = t.path("partial.o");
+    for lld in [false, true] {
+        for inputs in [[&strong, &weak], [&weak, &strong]] {
+            checked(Command::new(personality_linker(&t, lld)).arg("-r").args(inputs).arg("-o").arg(&partial));
+            let symbols = readelf_ok(&["-sW"], &partial);
+            let line = symbols.lines().find(|line| line.ends_with(" sig")).unwrap_or_else(|| panic!("{symbols}"));
+            assert!(line.contains(" GLOBAL ") && line.contains(" UND "), "lld={lld} {inputs:?}: {line}");
+        }
+        for output in ["-r", "-shared"] {
+            for inputs in [[&tls, &ordinary], [&ordinary, &tls]] {
+                let out = Command::new(personality_linker(&t, lld))
+                    .arg(output)
+                    .args(inputs)
+                    .arg("-o")
+                    .arg(t.path("mixed.out"))
+                    .output()
+                    .unwrap();
+                let stderr = String::from_utf8_lossy(&out.stderr);
+                assert!(!out.status.success() && stderr.contains("sig"), "lld={lld} {output} {inputs:?}: {stderr}");
+            }
+        }
+    }
+}
+
+/// Mold #1765, GNU personality: GNU ld 2.44 links AArch64 local-exec
+/// relocations into a shared library, which then reads the executable's
+/// thread-locals instead of its own. Bald's GNU personality must refuse
+/// them as the LLD personality does.
+#[test]
+fn mold_1765_gnu_personality_refuses_aarch64_tlsle_in_shared_output() {
+    if !clang_targets("aarch64-linux-gnu") {
+        return;
+    }
+    let t = TestDir::new();
+    for (relocation, instruction) in [
+        ("R_AARCH64_TLSLE_ADD_TPREL_HI12", "add x0, x1, #0, lsl #12"),
+        ("R_AARCH64_TLSLE_ADD_TPREL_LO12_NC", "add x0, x1, #0"),
+    ] {
+        let object = compile_with(
+            &t,
+            "clang",
+            &["--target=aarch64-linux-gnu"],
+            "le.s",
+            &format!(
+                ".text\n.globl probe\n.type probe,%function\nprobe:\nmrs x1, tpidr_el0\n.reloc ., {relocation}, tvar\n{instruction}\nret\n\
+                 .section .tdata,\"awT\",%progbits\n.globl tvar\n.type tvar,%tls_object\ntvar: .xword 7\n.size tvar, 8\n"
+            ),
+        );
+        assert_refuses_local_exec_in_shared(&t, false, &object, relocation);
+    }
+}
+
+/// Mold #1791, LLD personality: LLD 23 links a hard-float caller with a
+/// soft-float callee without a word, and the program computes the wrong
+/// result. Bald's LLD personality must refuse the mix as its GNU one does.
+#[test]
+fn mold_1791_lld_personality_refuses_hard_and_soft_float_objects() {
+    if !tool_available("arm-linux-gnueabihf-gcc") {
+        return;
+    }
+    let t = TestDir::new();
+    let provider = compile_with(
+        &t,
+        "arm-linux-gnueabihf-gcc",
+        &["-O2", "-mfloat-abi=soft"],
+        "provider.c",
+        "float add_one(float value) { return value + 1.0f; }\n",
+    );
+    let main = compile_with(
+        &t,
+        "arm-linux-gnueabihf-gcc",
+        &["-O2", "-mfloat-abi=hard"],
+        "main.c",
+        "float add_one(float);\nint main(void) { return add_one(41.0f) == 42.0f ? 0 : 1; }\n",
+    );
+    for args in [&["-no-pie"][..], &["-nostdlib", "-r"]] {
+        let out = personality_driver(&t, "arm-linux-gnueabihf-gcc", true)
+            .args(args)
+            .arg(&main)
+            .arg(&provider)
+            .arg("-o")
+            .arg(t.path("mixed"))
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success() && stderr.contains("VFP"), "{args:?}: {stderr}");
+    }
+}

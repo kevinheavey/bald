@@ -11,11 +11,14 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use bald_dynamic::{DsoRefKind, SharedObject};
 use bald_elf_types::{SHF_TLS, SHN_ABS, STT_NOTYPE, STT_TLS};
 use bald_input_types::{FileRef, GlobalId};
-use bald_resolve_types::{Definition, Global, tls_mismatch};
+use bald_resolve_types::{Definition, Global, TLS_PLAIN_REFERENCE, TLS_REFERENCE, tls_mismatch};
 
 /// The other side of a confirmed mismatch, filled from the symbol scan.
 struct Mismatch {
     definition_is_tls: bool,
+    /// No definition: a TLS reference against a non-TLS one, the first of
+    /// each found by the scan.
+    references_only: Option<(Option<usize>, Option<usize>)>,
     reference: Option<(usize, bool)>,
     common: Option<usize>,
     plugin_defined: bool,
@@ -36,6 +39,32 @@ pub fn diagnose_tls_mismatches(
     let mut pending: FxHashMap<u32, Mismatch> = FxHashMap::default();
     for &id in candidates {
         let global = &globals[id.index()];
+        let unprovided = match global.def {
+            Definition::WeakUndef | Definition::DeferredUndef => true,
+            // LLD's `-r` imports an unresolved name with no library behind it.
+            Definition::Dynamic { source, .. } => source.dso().is_none(),
+            _ => false,
+        };
+        // Nothing defines the name (`-r`, or a library importing it): a TLS
+        // and a non-TLS reference still disagree, as GNU ld reports. LLD
+        // accepts one order and reads garbage through the non-TLS reference
+        // (Mold #1788).
+        if unprovided {
+            if global.tls & (TLS_REFERENCE | TLS_PLAIN_REFERENCE) == TLS_REFERENCE | TLS_PLAIN_REFERENCE {
+                pending.insert(
+                    id.get(),
+                    Mismatch {
+                        definition_is_tls: true,
+                        references_only: Some((None, None)),
+                        reference: None,
+                        common: None,
+                        plugin_defined: false,
+                        ignored_lto_reference: false,
+                    },
+                );
+            }
+            continue;
+        }
         let definition_is_tls = match global.def {
             Definition::Section(symbol) => {
                 let file = files[symbol.file.index()];
@@ -81,6 +110,7 @@ pub fn diagnose_tls_mismatches(
                 id.get(),
                 Mismatch {
                     definition_is_tls,
+                    references_only: None,
                     reference: None,
                     common: None,
                     plugin_defined: false,
@@ -109,7 +139,20 @@ pub fn diagnose_tls_mismatches(
             let Some(mismatch) = pending.get_mut(&id.get()) else {
                 continue;
             };
-            if lld && symbol.sym_type() == STT_NOTYPE {
+            if let Some((tls, plain)) = &mut mismatch.references_only {
+                // GCC writes `extern int x` as an untyped undefined symbol,
+                // and assemblers type any symbol a TLS relocation names, so
+                // an untyped reference is a non-TLS one in either
+                // personality.
+                let slot = if symbol.sym_type() == STT_TLS { tls } else { plain };
+                if symbol.is_undef() && slot.is_none() {
+                    *slot = Some(file_index);
+                }
+                continue;
+            }
+            // LLD skips untyped symbols; an untyped undefined reference is
+            // still a non-TLS one, as above.
+            if lld && symbol.sym_type() == STT_NOTYPE && !symbol.is_undef() {
                 continue;
             }
             // GNU knows original IR definitions before backend partitions add
@@ -149,6 +192,20 @@ pub fn diagnose_tls_mismatches(
     for id in ids {
         let mismatch = &pending[&id];
         let global = &globals[id as usize];
+        if let Some((tls, plain)) = mismatch.references_only {
+            if let (Some(tls), Some(plain)) = (tls, plain) {
+                errors.push(bald_args_diagnostics::ResolveError::new(
+                    bald_args_diagnostics::ResolveErrorKind::TlsMismatch,
+                    format!(
+                        "{}: TLS reference in {} mismatches non-TLS reference in {}",
+                        diagnostics.symbol(global.name()),
+                        files[tls].name,
+                        files[plain].name
+                    ),
+                ));
+            }
+            continue;
+        }
         let dynamic_reference = ((lld || mismatch.ignored_lto_reference) && mismatch.reference.is_none())
             .then(|| {
                 dsos.iter().find(|dso| {

@@ -524,10 +524,18 @@ pub fn output_eflags(e_flags: u32, merged: &[u8], big: bool) -> Result<u32> {
 }
 
 fn merge_lld(out: &mut BTreeMap<u64, Value>, input: BTreeMap<u64, Value>, name: &str) -> Result<()> {
-    if let (Some(a), Some(b)) = (out.get(&TAG_ABI_VFP_ARGS), input.get(&TAG_ABI_VFP_ARGS))
-        && a != b
-        && *a != Value::Int(VFP_ARGS_COMPATIBLE)
-        && *b != Value::Int(VFP_ARGS_COMPATIBLE)
+    // Tag_ABI_VFP_args defaults to the base (soft-float) convention, which
+    // GCC's -mfloat-abi=soft objects leave implicit. LLD compares the tag
+    // only when both sides spell it out, so it links hard-float callers to
+    // soft-float callees and the program reads its floats from the wrong
+    // registers (Mold #1791). As in GNU ld, a mismatch counts when both
+    // sides pass floating-point values at all.
+    let (a, b) = (int(out, TAG_ABI_VFP_ARGS), int(&input, TAG_ABI_VFP_ARGS));
+    if a != b
+        && a != VFP_ARGS_COMPATIBLE
+        && b != VFP_ARGS_COMPATIBLE
+        && int(out, TAG_ABI_FP_NUMBER_MODEL) != 0
+        && int(&input, TAG_ABI_FP_NUMBER_MODEL) != 0
     {
         return Err(bald_error::implementation::message(format!("{name} has incompatible VFP register arguments")));
     }
