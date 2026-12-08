@@ -4,29 +4,35 @@ use std::num::NonZeroU64;
 use std::ops::Bound::{Excluded, Unbounded};
 
 /// Address ranges, for quick lookups.
-pub struct Spans(Vec<(u64, u64)>);
+pub struct Spans(Vec<Occupied>);
 
 impl Spans {
-    /// Nonempty half-open ranges (start, size).
+    /// Build the union of the bytes covered by the input (start, size) ranges.
     pub fn new(ranges: impl IntoIterator<Item = (u64, u64)>) -> Self {
-        let mut spans: Vec<(u64, u64)> = (ranges.into_iter())
-            .filter(|&(_, size)| size != 0)
-            .map(|(start, size)| (start, start.saturating_add(size)))
-            .collect();
-        spans.sort_unstable();
-        let mut merged: Vec<(u64, u64)> = Vec::with_capacity(spans.len());
-        for (start, end) in spans {
-            match merged.last_mut() {
-                Some(last) if start <= last.1 => last.1 = last.1.max(end),
-                _ => merged.push((start, end)),
+        Self::from_occupied(ranges.into_iter().filter_map(|(first, size)| Occupied::new(first, size)).collect())
+    }
+
+    fn from_occupied(mut spans: Vec<Occupied>) -> Self {
+        spans.sort_unstable_by_key(|span| span.first);
+        if let Some(mut current) = spans.first().copied() {
+            // Write each merged span once, when a gap ends it.
+            let mut written = 0;
+            for read in 1..spans.len() {
+                let next = spans[read];
+                if !current.join_if_connected(next) {
+                    spans[written] = current;
+                    written += 1;
+                    current = next;
+                }
             }
+            spans[written] = current;
+            spans.truncate(written + 1);
         }
-        Self(merged)
+        Self(spans)
     }
 
     pub fn contains(&self, address: u64) -> bool {
-        let after = self.0.partition_point(|&(start, _)| start <= address);
-        after > 0 && address < self.0[after - 1].1
+        last_eligible(&self.0, |span| span.first <= address).is_some_and(|span| span.last >= address)
     }
 }
 
@@ -46,6 +52,16 @@ struct Occupied {
 impl Occupied {
     fn new(first: u64, size: u64) -> Option<Self> {
         Some(Self { first, last: first.saturating_add(size.checked_sub(1)?) })
+    }
+
+    /// For byte membership, adjacent spans can share one index entry.
+    /// The caller orders the spans by first address.
+    fn join_if_connected(&mut self, next: Self) -> bool {
+        if next.first.saturating_sub(1) > self.last {
+            return false;
+        }
+        self.last = self.last.max(next.last);
+        true
     }
 
     /// Join overlapping spans. Adjacent spans keep their common boundary.
@@ -125,21 +141,26 @@ fn holding_index(mut ranges: Vec<(u64, u64)>) -> impl Fn(u64, u64) -> bool {
     // A range inside the previous owner cannot extend its reach. The
     // retained ends increase, so only the last eligible owner needs testing.
     ranges.dedup_by(|next, previous| holds_from(*previous, next.0, next.1));
-    move |start, size| last_eligible(&ranges, start).is_some_and(|&owner| holds_from(owner, start, size))
+    move |start, size| {
+        last_eligible(&ranges, |&(at, _)| at <= start).is_some_and(|&owner| holds_from(owner, start, size))
+    }
 }
 
-fn last_eligible(mut owners: &[(u64, u64)], start: u64) -> Option<&(u64, u64)> {
-    if owners.first()?.0 > start {
+fn last_eligible<T>(mut entries: &[T], eligible: impl Fn(&T) -> bool) -> Option<&T> {
+    if !eligible(entries.first()?) {
         return None;
     }
-    // Each window starts with an eligible owner. Both halves have the same
+    // Each window starts with an eligible entry. Both halves have the same
     // length, sharing the middle entry when the length is odd.
-    while owners.len() > 1 {
-        let half = owners.len() / 2;
-        owners =
-            std::hint::select_unpredictable(owners[half].0 <= start, &owners[half..], &owners[..owners.len() - half]);
+    while entries.len() > 1 {
+        let half = entries.len() / 2;
+        entries = std::hint::select_unpredictable(
+            eligible(&entries[half]),
+            &entries[half..],
+            &entries[..entries.len() - half],
+        );
     }
-    owners.first()
+    entries.first()
 }
 
 /// Containment once the owner is known to start at or before `start`.
@@ -263,6 +284,8 @@ impl Own {
 mod collision_proofs;
 #[cfg(kani)]
 mod holding_proofs;
+#[cfg(kani)]
+mod membership_proofs;
 #[cfg(kani)]
 mod proofs;
 

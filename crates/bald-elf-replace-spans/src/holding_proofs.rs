@@ -45,6 +45,6 @@ fn search_returns_the_last_match_for_every_partition_through_32_owners() {
     // On sorted starts, the binary search sees precisely a matching prefix.
     // Distinct sizes identify which entry it actually returned.
     let owners: [(u64, u64); 32] = std::array::from_fn(|i| (u64::from(i >= eligible), i as u64));
-    let found = last_eligible(&owners[..len], 0);
+    let found = last_eligible(&owners[..len], |&(at, _)| at == 0);
     assert_eq!(found.map(|&(_, id)| id), eligible.checked_sub(1).map(|i| i as u64));
 }
