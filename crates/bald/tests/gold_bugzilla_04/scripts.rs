@@ -40,7 +40,6 @@ fn pr_12652_memory_lengths_take_suffixes() {
 /// attributes `(wiax)`, which GNU ld and gold accept (`i` is "initialized
 /// data").
 #[test]
-#[ignore = "Bald has this bug (gold PR 12652): ld.lld 18 also refuses MEMORY attribute `i` in (wiax) (gold PR 12652)"]
 fn pr_12652_memory_attributes_with_i_are_accepted() {
     let Some(f) = Fixture::native(&["as"]) else { return };
     memory_lengths(&f, "wiax");
