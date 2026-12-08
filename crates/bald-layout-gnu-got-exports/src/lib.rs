@@ -104,8 +104,8 @@ pub fn append(
 /// Classify in index order, parallel only above the measured threshold.
 #[inline]
 fn scan_globals<'g, T: Send>(
-    globals: &'g bald_global_record::table::GlobalTable<'_>,
-    classify: impl Fn((usize, bald_global_record::table::GlobalRef<'g, '_>)) -> Option<T> + Sync + Send,
+    globals: &'g bald_global_table::GlobalTable<'_>,
+    classify: impl Fn((usize, bald_global_table::GlobalRef<'g, '_>)) -> Option<T> + Sync + Send,
 ) -> Vec<T> {
     if bald_performance_policy::symbols::PRODUCTION.parallel_export_scan(globals.len()) {
         globals.par_iter().enumerate().filter_map(classify).collect()
@@ -239,14 +239,14 @@ fn executable_tls_backend(machine: u16, pie: bool) -> Option<bool> {
 /// Each choice keeps its own loop rather than testing `record` per global.
 #[inline]
 pub fn scan_exports<'g, T: Send>(
-    globals: &'g bald_global_record::table::GlobalTable<'_>,
-    classify: impl Fn((usize, bald_global_record::table::GlobalRef<'g, '_>)) -> Option<T> + Sync + Send,
-    record: Option<&(impl Fn(bald_global_record::table::GlobalRef<'_, '_>) + Sync)>,
+    globals: &'g bald_global_table::GlobalTable<'_>,
+    classify: impl Fn((usize, bald_global_table::GlobalRef<'g, '_>)) -> Option<T> + Sync + Send,
+    record: Option<&(impl Fn(bald_global_table::GlobalRef<'_, '_>) + Sync)>,
 ) -> Vec<T> {
     let Some(record) = record else {
         return scan_globals(globals, classify);
     };
-    scan_globals(globals, |entry: (usize, bald_global_record::table::GlobalRef<'g, '_>)| {
+    scan_globals(globals, |entry: (usize, bald_global_table::GlobalRef<'g, '_>)| {
         let result = classify(entry);
         if result.is_some() {
             record(entry.1);

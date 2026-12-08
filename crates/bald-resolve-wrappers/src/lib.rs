@@ -6,7 +6,7 @@ pub fn intern<'link>(
     storage: &'link bald_input_storage::LinkStorage,
     keys: &bald_input_name::NameHashKeys,
     shards: &mut NameIndex<'_>,
-    globals: &mut bald_global_record::table::GlobalTable<'link>,
+    globals: &mut bald_global_table::GlobalTable<'link>,
     wrap: &[String],
     strong_ir: &[Vec<u8>],
 ) {

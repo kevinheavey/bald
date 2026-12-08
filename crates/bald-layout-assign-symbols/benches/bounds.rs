@@ -1,7 +1,8 @@
 //! Complete global preparation; section, resolution and order setup are untimed.
 use bald_elf_abi::Sym;
 use bald_elf_types::{Arch, SHF_ALLOC, SHF_EXECINSTR, SHF_TLS, SHF_WRITE, SHN_ABS, SHT_NOBITS, SHT_PROGBITS};
-use bald_global_record::{Definition, Global, TLS_COMMON};
+use bald_global_record::{Definition, TLS_COMMON};
+use bald_global_table::Global;
 use bald_input_name::NameHashContext;
 use bald_input_types::GlobalId;
 use bald_layout_assign_symbols::prep::{GlobalPrep, GlobalPrepRequest, prepare_globals};
@@ -15,7 +16,7 @@ use std::{hint::black_box, time::Instant};
 #[global_allocator]
 static GLOBAL: bald_bumpalloc::Bump = bald_bumpalloc::Bump;
 
-fn capture(p: &GlobalPrep, globals: &bald_global_record::table::GlobalTable<'_>) -> String {
+fn capture(p: &GlobalPrep, globals: &bald_global_table::GlobalTable<'_>) -> String {
     let values = [
         p.image_end,
         p.file_backed_end,

@@ -18,7 +18,7 @@ pub struct Injected<'link> {
 /// Preserve PROVIDE demand before unconditional assignments create names.
 fn capture_provides<'a, 'link: 'a>(
     inputs: &Inputs<'a, 'link>,
-    globals: &bald_global_record::table::GlobalTable<'link>,
+    globals: &bald_global_table::GlobalTable<'link>,
     shards: &NameIndex<'_>,
     keys: &NameHashKeys,
 ) -> Option<FxHashSet<&'a [u8]>> {
@@ -119,7 +119,7 @@ pub struct Inputs<'a, 'link> {
 fn intern_default_provide_demand<'link>(
     inputs: &Inputs<'_, 'link>,
     shards: &mut NameIndex<'_>,
-    globals: &mut bald_global_record::table::GlobalTable<'link>,
+    globals: &mut bald_global_table::GlobalTable<'link>,
     keys: &NameHashKeys,
 ) {
     if inputs.lld || inputs.script_symbols.is_empty() || !inputs.files.iter().any(|file| file.versioned_globals) {
@@ -172,7 +172,7 @@ fn intern_default_provide_demand<'link>(
 /// Install non-object definitions before classifying undefined names.
 pub fn inject<'link>(
     shards: &mut NameIndex<'_>,
-    globals: &mut bald_global_record::table::GlobalTable<'link>,
+    globals: &mut bald_global_table::GlobalTable<'link>,
     name_hash_keys: &NameHashKeys,
     inputs: Inputs<'_, 'link>,
     errors: &mut Vec<bald_args_diagnostics::ResolveError>,

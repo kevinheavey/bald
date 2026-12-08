@@ -154,7 +154,7 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
                 Definition::Absolute { .. } | Definition::WeakUndef | Definition::DeferredUndef => STT_NOTYPE,
             };
             let mut copy = global.to_record();
-            self.resolve_general(index.index(), bald_global_record::table::GlobalMut::of(&mut copy))?;
+            self.resolve_general(index.index(), bald_global_table::GlobalMut::of(&mut copy))?;
             let dynamic = self.layout.synthetic.dyn_info.as_ref();
             if !self.lld
                 && matches!(global.def(), Definition::Dynamic { .. })
@@ -360,7 +360,7 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
     pub fn layout(&self) -> &'a PreparedLayout<'link> {
         self.layout
     }
-    fn unused_discarded_copy(&self, index: usize, global: bald_global_record::table::GlobalRef<'_, '_>) -> bool {
+    fn unused_discarded_copy(&self, index: usize, global: bald_global_table::GlobalRef<'_, '_>) -> bool {
         let ordinary = matches!(global.strong_ref(), None | Some(StrongReference::File(_)));
         (self.gc_sections || !self.lld && global.lost_copy() == LostCopy::Strong)
             && (ordinary || self.gc_sections && self.lld)
@@ -429,7 +429,7 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
         }
     }
     #[inline(always)]
-    pub fn prefetch(&self, global: bald_global_record::table::GlobalRef<'_, 'link>, stage: PrefetchStage) {
+    pub fn prefetch(&self, global: bald_global_table::GlobalRef<'_, 'link>, stage: PrefetchStage) {
         let Definition::Section(reference) = global.def() else {
             return;
         };
@@ -461,7 +461,7 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
     pub fn resolve_general(
         &self,
         global_index: usize,
-        mut global: bald_global_record::table::GlobalMut<'_, 'link>,
+        mut global: bald_global_table::GlobalMut<'_, 'link>,
     ) -> Result<Option<GlobalOut<'link>>> {
         let outsecs = &self.layout.sections.outsecs;
         let placements = &self.layout.sections.placements;
@@ -941,7 +941,7 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
     pub fn resolve_fast<const RELAXED: bool>(
         &self,
         global_index: usize,
-        mut global: bald_global_record::table::GlobalMut<'_, 'link>,
+        mut global: bald_global_table::GlobalMut<'_, 'link>,
     ) -> Result<Option<FastGlobalOut<'link>>> {
         if let Definition::Section(reference) = global.def() {
             let object = &self.files[reference.file.index()];
@@ -988,7 +988,7 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
 #[inline]
 pub fn defined_in_folded(
     files: &[FileRef],
-    global: bald_global_record::table::GlobalRef<'_, '_>,
+    global: bald_global_table::GlobalRef<'_, '_>,
     folded: &FoldedSections,
 ) -> bool {
     let Definition::Section(origin) = global.def() else { return false };

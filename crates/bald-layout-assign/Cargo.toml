@@ -30,6 +30,7 @@ bald-layout-assign-records.workspace = true
 bald-layout-assign-values.workspace = true
 bald-resolve-types.workspace = true
 bald-global-record.workspace = true
+bald-global-table.workspace = true
 anyhow.workspace = true
 bald-arm-cmse.workspace = true
 bald-args-diagnostics.workspace = true

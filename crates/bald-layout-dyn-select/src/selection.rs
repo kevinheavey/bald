@@ -194,10 +194,7 @@ fn collect_initial_demands<'link>(
         }
     }
 }
-fn collect_common_provider<'link>(
-    global: bald_global_record::table::GlobalRef<'_, 'link>,
-    state: &mut DemandState<'link>,
-) {
+fn collect_common_provider<'link>(global: bald_global_table::GlobalRef<'_, 'link>, state: &mut DemandState<'link>) {
     if global.undef_type() & bald_global_record::IR_COMMON_PROVIDER != 0
         && let Definition::Dynamic { source, .. } = global.def()
         && let Some(provider) = source.dso()

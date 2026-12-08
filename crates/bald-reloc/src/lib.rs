@@ -58,7 +58,7 @@ pub fn build_global_flags(
 ) -> Vec<u8> {
     let ahead_on = bald_parallel_write::prefetch_ahead();
     let globals = &resolution.globals;
-    let classify = |(g, glob): (usize, bald_global_record::table::GlobalRef<'_, '_>)| {
+    let classify = |(g, glob): (usize, bald_global_table::GlobalRef<'_, '_>)| {
         if ahead_on {
             prefetch_definition(files, &resolution.globals, g);
         }
@@ -126,7 +126,7 @@ pub fn build_global_flags(
     }
 }
 #[inline(always)]
-fn prefetch_definition(files: &[FileRef], globals: &bald_global_record::table::GlobalTable<'_>, g: usize) {
+fn prefetch_definition(files: &[FileRef], globals: &bald_global_table::GlobalTable<'_>, g: usize) {
     let definition = |ahead: usize| {
         globals
             .get(g + ahead)?

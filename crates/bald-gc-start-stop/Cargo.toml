@@ -22,6 +22,7 @@ bald-input-types.workspace = true
 bald-parallel-write.workspace = true
 bald-resolve-types.workspace = true
 bald-global-record.workspace = true
+bald-global-table.workspace = true
 bald-version-script.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true

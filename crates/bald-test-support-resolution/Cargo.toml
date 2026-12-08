@@ -13,6 +13,7 @@ publish = false
 bald-input-name.workspace = true
 bald-resolve-types.workspace = true
 bald-global-record.workspace = true
+bald-global-table.workspace = true
 
 [lints]
 workspace = true

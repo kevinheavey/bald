@@ -18,6 +18,7 @@ bald-dso-selection-policy.workspace = true
 rayon.workspace = true
 bald-resolve-types.workspace = true
 bald-global-record.workspace = true
+bald-global-table.workspace = true
 anyhow.workspace = true
 bald-args-elf.workspace = true
 bald-dynamic.workspace = true

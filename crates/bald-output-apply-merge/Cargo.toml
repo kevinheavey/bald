@@ -12,6 +12,7 @@ rust-version.workspace = true
 bald-error.workspace = true
 bald-resolve-types.workspace = true
 bald-global-record.workspace = true
+bald-global-table.workspace = true
 bald-output-apply-routing.workspace = true
 bald-elf-types.workspace = true
 bald-output-section-bits.workspace = true

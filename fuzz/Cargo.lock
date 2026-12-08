@@ -1197,6 +1197,7 @@ dependencies = [
  "bald-error",
  "bald-error-core",
  "bald-global-record",
+ "bald-global-table",
  "bald-input-types",
  "bald-layout-placement",
  "bald-resolve-types",
@@ -1673,7 +1674,16 @@ name = "bald-global-record"
 version = "1.0.0"
 dependencies = [
  "bald-elf-types",
+ "bald-input-types",
+]
+
+[[package]]
+name = "bald-global-table"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-types",
  "bald-global-name",
+ "bald-global-record",
  "bald-input-types",
  "bald-rayon",
 ]
@@ -3777,6 +3787,7 @@ dependencies = [
  "bald-elf-types",
  "bald-global-name",
  "bald-global-record",
+ "bald-global-table",
  "bald-input-name",
  "bald-input-storage",
  "bald-input-types",

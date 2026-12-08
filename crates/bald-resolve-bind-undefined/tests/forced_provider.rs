@@ -1,7 +1,8 @@
 use bald_args_elf::{SymbolPolicy, UndefAction, Unresolved};
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_dynamic::SharedObject;
-use bald_global_record::{Definition, Global, StrongReference};
+use bald_global_record::{Definition, StrongReference};
+use bald_global_table::Global;
 use bald_input_storage::LinkStorage;
 use bald_input_types::GlobalId;
 use bald_resolve_bind_undefined::{Inputs, classify};
@@ -36,7 +37,7 @@ fn explicit_undefined_strengthens_a_weak_dso_import_but_lld_globs_do_not() {
     let dsos = [SharedObject::parse(&storage, "weak.so".into(), "weak.so", &bytes, true).unwrap()];
     for lld in [false, true] {
         for explicit in [false, true] {
-            let mut globals = bald_global_record::table::GlobalTable::from_records(vec![Global::undefined(b"f")]);
+            let mut globals = bald_global_table::GlobalTable::from_records(vec![Global::undefined(b"f")]);
             globals.at_mut(0).set_strong_ref(Some(StrongReference::Forced));
             let symbols = SymbolPolicy { ld_lld: lld, ..SymbolPolicy::default() };
             classify::<true>(

@@ -1,6 +1,7 @@
 //! The checking build's comparison of two `ResolveMid`s for the same
 //! inputs: every global row's record, and the shard outputs, by name.
-use bald_global_record::{Definition, PositionalHistory, table::GlobalRef};
+use bald_global_record::{Definition, PositionalHistory};
+use bald_global_table::GlobalRef;
 use bald_input_types::{FileRef, GlobalId};
 use bald_resolve_shards::ResolveMid;
 

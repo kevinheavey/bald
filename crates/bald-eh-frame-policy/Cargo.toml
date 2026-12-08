@@ -21,6 +21,7 @@ rustc-hash.workspace = true
 bald-input-types.workspace = true
 bald-resolve-types.workspace = true
 bald-global-record.workspace = true
+bald-global-table.workspace = true
 
 bald-elf-reloc-names.workspace = true
 bald-elf-types.workspace = true

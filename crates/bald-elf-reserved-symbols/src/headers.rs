@@ -49,12 +49,7 @@ impl Policy {
         !self.assigned && name == b"__ehdr_start"
     }
 
-    pub fn missing(
-        self,
-        global: bald_global_record::table::GlobalRef<'_, '_>,
-        live: bool,
-        diagnose: bool,
-    ) -> Result<bool> {
+    pub fn missing(self, global: bald_global_table::GlobalRef<'_, '_>, live: bool, diagnose: bool) -> Result<bool> {
         if self.lld || self.address.is_some() || !self.auto(global.name()) {
             return Ok(false);
         }

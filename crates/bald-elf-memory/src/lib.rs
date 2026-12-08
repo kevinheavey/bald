@@ -512,7 +512,7 @@ pub fn symbol_tail_lower_bound(
     keeps_symbols: bool,
     files: &[FileRef],
     discarded: &[Option<Vec<bool>>],
-    globals: &bald_global_record::table::GlobalTable<'_>,
+    globals: &bald_global_table::GlobalTable<'_>,
 ) -> usize {
     if !keeps_symbols {
         return 0;

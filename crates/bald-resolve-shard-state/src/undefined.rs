@@ -21,7 +21,7 @@ impl UndefinedTypes {
         &mut self,
         lld: bool,
         index: usize,
-        mut global: bald_global_record::table::GlobalMut<'_, '_>,
+        mut global: bald_global_table::GlobalMut<'_, '_>,
         declaration: Declaration,
     ) {
         let had_strong = global.strong_ref().is_some();

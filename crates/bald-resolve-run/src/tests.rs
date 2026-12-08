@@ -1,6 +1,6 @@
 use super::*;
-use bald_global_record::Global;
 use bald_global_record::{PositionalHistory, RANK_COMMON};
+use bald_global_table::Global;
 use bald_input_storage::ArenaAlloc;
 use bald_resolve_shard_state::ShardOut;
 use bald_resolve_types::{NSHARDS, Shard, ShardEntry, name_confirm, name_hash, shard_of_hash};
@@ -61,7 +61,7 @@ fn merged_snapshot(workers: usize) -> Vec<String> {
         let merged = merge_mid(
             ResolveMid {
                 name_hash_keys: keys,
-                globals: bald_global_record::table::GlobalTable::from_records(globals),
+                globals: bald_global_table::GlobalTable::from_records(globals),
                 shard_out,
                 file_globals,
                 errors: vec![ResolveError::other("initial".to_string())],
@@ -112,7 +112,7 @@ fn shared_real_alias_mentions_cannot_inherit_literal_option_force() {
         (0..NSHARDS).map(|_| Shard::new_in(ArenaAlloc::new(&storage))).collect(),
         None,
     );
-    let mut globals = bald_global_record::table::GlobalTable::default();
+    let mut globals = bald_global_table::GlobalTable::default();
     let foo = bald_resolve_types::intern_extra(&mut shards, &mut globals, keys, b"foo");
     globals.at_mut(foo.index()).set_strong_ref(Some(bald_global_record::StrongReference::Forced));
     bald_resolve_wrap_metadata::transfer(

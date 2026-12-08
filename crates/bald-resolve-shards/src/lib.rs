@@ -3,11 +3,12 @@ use anyhow::{Result, bail};
 use bald_cardinality::Cardinality;
 use bald_elf_types::{SHF_TLS, STB_WEAK, STT_NOTYPE, STT_TLS};
 use bald_error::implementation::{integer_context as int_context, integer_context_message as int_context_message};
-use bald_global_record::table::{GlobalMut, GlobalRef, GlobalTable};
 use bald_global_record::{
-    Definition, Global, RANK_COMMON, RANK_STRONG, RANK_UNDEF, RANK_WEAK, StrongReference, TLS_PLAIN_REFERENCE,
-    TLS_REFERENCE, UniqueState, merge_visibility,
+    Definition, RANK_COMMON, RANK_STRONG, RANK_UNDEF, RANK_WEAK, StrongReference, TLS_PLAIN_REFERENCE, TLS_REFERENCE,
+    UniqueState, merge_visibility,
 };
+use bald_global_table::Global;
+use bald_global_table::{GlobalRef, GlobalTable};
 use bald_input_name::NameHashKeys;
 use bald_input_storage::{ArenaAlloc, LinkStorage};
 use bald_input_types::{FileId, FileRef, GlobalId, InputSymbolId};
@@ -316,7 +317,7 @@ fn shard_offsets(counts: &[u32; NSHARDS]) -> [u32; NSHARDS + 1] {
 /// Record the history a new winner displaces from `g`.
 fn record_displaced(
     history: &mut Vec<UnrebasedPositionalHistory>,
-    g: bald_global_record::table::GlobalRef<'_, '_>,
+    g: bald_global_table::GlobalRef<'_, '_>,
     global: ShardGlobalId,
 ) {
     match g.rank() {
@@ -341,7 +342,7 @@ fn record_displaced(
 pub struct ResolveMid<'link> {
     pub name_hash_keys: &'link NameHashKeys,
     /// Every global, in its final place; capacity is left for later names.
-    pub globals: bald_global_record::table::GlobalTable<'link>,
+    pub globals: bald_global_table::GlobalTable<'link>,
     pub shard_out: Vec<ShardOut<'link>>,
     pub file_globals: Vec<&'link mut [GlobalId]>,
     pub errors: Vec<bald_args_diagnostics::ResolveError>,
@@ -578,28 +579,21 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
     }
     u32::try_from(total).expect("global-symbol count exceeds u32");
     // Room for the linker's own names, which resolution appends later.
-    let mut globals: Vec<Global<'link>> = Vec::with_capacity(total + total / 64 + 4096);
-    let mut regions: Vec<&mut [std::mem::MaybeUninit<Global<'link>>]> = Vec::with_capacity(NSHARDS);
-    {
-        let mut rest = &mut globals.spare_capacity_mut()[..total];
-        for (keyed_count, unkeyed_count, _) in &numbered {
-            let (region, tail) = std::mem::take(&mut rest).split_at_mut((keyed_count + unkeyed_count) as usize);
-            regions.push(region);
-            rest = tail;
-        }
-    }
-    type Region<'r, 'link> = &'r mut [std::mem::MaybeUninit<Global<'link>>];
-    let resolve_shard = |(s, ((_, _, mut map), region)): (usize, ((u32, u32, Shard), Region<'_, 'link>))| {
+    let mut globals = GlobalTable::with_capacity(total + total / 64 + 4096);
+    // Each shard writes its region, [bases[s], bases[s] + its count), in place.
+    let spare = globals.spare(total);
+    let spare = &spare;
+    let regions: Vec<usize> = numbered.iter().map(|(keyed, unkeyed, _)| (keyed + unkeyed) as usize).collect();
+    let resolve_shard = |(s, ((_, _, mut map), region_len)): (usize, ((u32, u32, Shard), usize))| {
         let base = bases[s];
+        let region_at = base as usize;
         // The shard's map of unkeyed names, now by global.
         for entry in map.iter_mut() {
             entry.rebase(base);
         }
         // Which globals the walk has initialized, at first occurrence.
-        let mut ready = vec![0u64; region.len().div_ceil(64)];
+        let mut ready = vec![0u64; region_len.div_ceil(64)];
         let mut initialized = 0usize;
-        let region_len = region.len();
-        let region_ptr = region.as_mut_ptr().cast::<Global<'link>>();
         let mut errors: Vec<bald_args_diagnostics::ResolveError> = Vec::new();
         let mut unique_sources = None;
         let mut saw_common = false;
@@ -645,12 +639,12 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
                     let (name, _) = name_of(file_idx, obj, occ);
                     // SAFETY: in the region (checked above), and not yet
                     // initialized (its bit was clear).
-                    unsafe { region_ptr.add(gidx.index()).write(Global::undefined(name)) };
+                    unsafe { spare.write(region_at + gidx.index(), Global::undefined(name)) };
                     initialized += 1;
                 }
                 // SAFETY: initialized (its bit is set), and this walk alone
                 // reaches the region.
-                let mut g = GlobalMut::of(unsafe { &mut *region_ptr.add(gidx.index()) });
+                let mut g = unsafe { spare.at_mut(region_at + gidx.index()) };
                 let name = g.name();
                 let excluded = excludes
                     && obj.sym_real_section(sym_idx).is_some_and(|section| {
@@ -824,15 +818,16 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
             }
         }
         debug_assert_eq!(initialized, region_len);
-        // SAFETY: the walk initialized every global of the region.
-        let globals: &mut [Global<'link>] = unsafe { std::slice::from_raw_parts_mut(region_ptr, initialized) };
-        let undefined = (globals.iter().enumerate())
-            .filter(|(_, global)| global.rank() == RANK_UNDEF)
-            .map(|(index, _)| GlobalId::from_u32(base + index as u32))
+        // SAFETY: the walk initialized every global of the region, and its
+        // views are gone.
+        let rank = |index: usize| unsafe { spare.at(region_at + index) }.rank();
+        let undefined = (0..initialized)
+            .filter(|&index| rank(index) == RANK_UNDEF)
+            .map(|index| GlobalId::from_u32(base + index as u32))
             .collect();
         tls_touched.sort_unstable();
         tls_touched.dedup();
-        tls_touched.retain(|&index| globals[index as usize].rank() != RANK_UNDEF);
+        tls_touched.retain(|&index| rank(index as usize) != RANK_UNDEF);
         ShardOut {
             map,
             errors,
@@ -854,12 +849,11 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
     };
     // SAFETY: the shard regions partition [0, total) and each shard
     // initialized its whole region before its walk.
-    unsafe { globals.set_len(total) };
+    unsafe { globals.assume_written(total) };
     let file_globals = file_globals.into_iter().map(bytemuck::cast_slice_mut).collect();
     let keyed = keyed
         .zip(bald_resolve_name_keys::table(storage))
         .map(|(_, table)| bald_resolve_names::KeyedNames::new(table, word_bases.clone(), word_bits.clone()));
-    let globals = GlobalTable::from_records(globals);
     ResolveMid { name_hash_keys, globals, shard_out, file_globals, errors: Vec::new(), keyed }
 }
 
@@ -886,7 +880,7 @@ fn record_tls_definition(
     files: &[FileRef<'_>],
     file: usize,
     symbol: usize,
-    mut global: bald_global_record::table::GlobalMut<'_, '_>,
+    mut global: bald_global_table::GlobalMut<'_, '_>,
     index: u32,
     touched: &mut Vec<u32>,
 ) {

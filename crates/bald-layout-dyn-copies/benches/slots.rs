@@ -1,7 +1,8 @@
 mod reference;
 use bald_dynamic::SharedObject;
 use bald_elf_types::{SHF_ALLOC, SHF_WRITE, SHT_NOBITS, SHT_PROGBITS, STT_OBJECT};
-use bald_global_record::{Definition, DynamicSource, Global};
+use bald_global_record::{Definition, DynamicSource};
+use bald_global_table::Global;
 use bald_input_name::NameHashContext;
 use bald_input_storage::LinkStorage;
 use bald_input_types::{DsoId, DynamicSymbolId, GlobalId};

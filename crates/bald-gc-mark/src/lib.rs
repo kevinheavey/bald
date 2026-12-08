@@ -189,7 +189,7 @@ impl<'link> TargetCache<'link> {
 /// already.
 #[derive(Clone, Copy)]
 enum DefSource<'d> {
-    Global(bald_global_record::table::GlobalRef<'d, 'd>),
+    Global(bald_global_table::GlobalRef<'d, 'd>),
     Known(Definition),
 }
 

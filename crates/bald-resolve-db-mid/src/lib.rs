@@ -11,10 +11,8 @@
 //! first definition's input order, then every shard's undefined names, in
 //! their first occurrence's.
 use bald_elf_types::{EM_AARCH64, EM_RISCV, SHF_EXCLUDE, STB_GNU_UNIQUE, STB_WEAK, STT_NOTYPE, STT_TLS};
-use bald_global_record::{
-    Definition, Global, PositionalHistory, RANK_STRONG, RANK_WEAK, StrongReference, TLS_PLAIN_REFERENCE,
-    table::GlobalTable,
-};
+use bald_global_record::{Definition, PositionalHistory, RANK_STRONG, RANK_WEAK, StrongReference, TLS_PLAIN_REFERENCE};
+use bald_global_table::{Global, GlobalTable};
 use bald_input_storage::{ArenaAlloc, LinkStorage};
 use bald_input_types::{FileId, FileRef, GlobalId, InputSymbolId, NAME_SHARDS};
 use bald_resolve_names::{Shard, ShardEntry};

@@ -128,7 +128,7 @@ pub fn relocation_globals(
 
 #[inline]
 pub fn collect_global_records<'link, T, F, P>(
-    globals: &mut bald_global_record::table::GlobalTable<'link>,
+    globals: &mut bald_global_table::GlobalTable<'link>,
     swept: &[u64],
     symbols_per_task: usize,
     resolve: F,
@@ -136,8 +136,8 @@ pub fn collect_global_records<'link, T, F, P>(
 ) -> Result<Vec<Option<T>>>
 where
     T: Send,
-    F: Fn(usize, bald_global_record::table::GlobalMut<'_, 'link>) -> Result<Option<T>> + Sync,
-    P: Fn(bald_global_record::table::GlobalRef<'_, 'link>, PrefetchStage) + Sync,
+    F: Fn(usize, bald_global_table::GlobalMut<'_, 'link>) -> Result<Option<T>> + Sync,
+    P: Fn(bald_global_table::GlobalRef<'_, 'link>, PrefetchStage) + Sync,
 {
     const FARTHEST: usize = 24;
     const FAR: usize = 16;
@@ -151,7 +151,7 @@ where
     // a section definition whose value stays zero and which has no record:
     // neither its record nor its definition is read.
     let swept = |index: usize| swept.get(index / 64).is_some_and(|word| word & (1 << (index % 64)) != 0);
-    let prefetch = |index: usize, global: bald_global_record::table::GlobalRef<'_, 'link>, stage| {
+    let prefetch = |index: usize, global: bald_global_table::GlobalRef<'_, 'link>, stage| {
         if !swept(index) {
             prefetch(global, stage);
         }

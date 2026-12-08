@@ -1,6 +1,7 @@
 //! Typed state at the ELF resolution and shard boundaries.
 pub mod undefined;
-use bald_global_record::{Global, PositionalHistory};
+use bald_global_record::PositionalHistory;
+use bald_global_table::Global;
 use bald_input_name::NameHashKeys;
 use bald_input_types::{FileId, FileRef, GlobalId};
 use bald_resolve_occ::{FileOccurrences, OccName, WrappedOccurrence};
@@ -130,7 +131,7 @@ const _: [(); 4] = [(); std::mem::size_of::<ShardedGlobalId>()];
 /// Concatenated shards awaiting synthetic definitions and undefined binding.
 pub struct MergedResolution<'link> {
     pub name_hash_keys: &'link NameHashKeys,
-    pub globals: bald_global_record::table::GlobalTable<'link>,
+    pub globals: bald_global_table::GlobalTable<'link>,
     pub file_globals: Vec<&'link mut [GlobalId]>,
     pub shards: NameIndex<'link>,
     pub errors: Vec<bald_args_diagnostics::ResolveError>,

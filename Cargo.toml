@@ -1201,6 +1201,7 @@ bald-resolve-symbol-db = { path = "crates/bald-resolve-symbol-db", version = "0.
 bald-resolve-db-mid = { path = "crates/bald-resolve-db-mid", version = "0.1.0" }
 bald-resolve-name-rules = { path = "crates/bald-resolve-name-rules", version = "1.0.0" }
 bald-global-record = { path = "crates/bald-global-record", version = "1.0.0" }
+bald-global-table = { path = "crates/bald-global-table", version = "1.0.0" }
 bald-resolve-occ = { path = "crates/bald-resolve-occ", version = "1.0.0" }
 bald-resolve-names = { path = "crates/bald-resolve-names", version = "1.0.0" }
 bald-incremental-slots = { path = "crates/bald-incremental-slots", version = "1.1.0" }

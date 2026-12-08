@@ -11,11 +11,7 @@ use rustc_hash::FxHashSet;
 
 /// A command-line root can retain an archive DSO before a later regular
 /// definition replaces it; an earlier definition already settled the root.
-fn forced_archive_root(
-    global: bald_global_record::table::GlobalRef<'_, '_>,
-    order: order::InputOrder<'_>,
-    dso: usize,
-) -> bool {
+fn forced_archive_root(global: bald_global_table::GlobalRef<'_, '_>, order: order::InputOrder<'_>, dso: usize) -> bool {
     if !matches!(global.strong_reference(), Some(bald_global_record::StrongReference::Forced)) {
         return false;
     }
@@ -37,7 +33,7 @@ fn forced_archive_root(
 
 pub fn selected_metadata(
     dsos: &[SharedObject<'_>],
-    global: bald_global_record::table::GlobalRef<'_, '_>,
+    global: bald_global_table::GlobalRef<'_, '_>,
     retained: &[DsoId],
     lld: bool,
 ) -> (DynamicSource, u8, u64) {
@@ -108,7 +104,7 @@ pub fn common_positions(
 /// reference remains a use even when a forced root owns its provenance.
 #[inline]
 pub fn regular_demand(
-    global: bald_global_record::table::GlobalRef<'_, '_>,
+    global: bald_global_table::GlobalRef<'_, '_>,
     files: &[FileRef<'_>],
     resolution: &bald_resolve_types::Resolution<'_>,
 ) -> bool {
@@ -183,7 +179,7 @@ pub fn collect_nonpositional_common<'link>(
 }
 
 /// Undefined TLS definitions must never satisfy a loader hash lookup.
-pub fn unhashed_tls(global: bald_global_record::table::GlobalRef<'_, '_>) -> bool {
+pub fn unhashed_tls(global: bald_global_table::GlobalRef<'_, '_>) -> bool {
     global.is_undefined_weak() && global.tls() & bald_global_record::TLS_REFERENCE != 0
 }
 

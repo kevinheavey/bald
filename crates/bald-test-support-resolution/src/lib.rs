@@ -1,5 +1,5 @@
 //! Symbol-resolution fixtures for crate-level tests and benchmarks.
-use bald_global_record::Global;
+use bald_global_table::Global;
 use bald_input_name::NameHashKeys;
 use bald_resolve_types::Resolution;
 
@@ -12,7 +12,7 @@ pub fn empty_resolution<'a>(keys: &'a NameHashKeys, globals: Vec<Global<'a>>) ->
         lazy_definitions: Vec::new(),
         lazy_default_versions: Vec::new(),
         name_hash_keys: keys,
-        globals: bald_global_record::table::GlobalTable::from_records(globals),
+        globals: bald_global_table::GlobalTable::from_records(globals),
         file_globals: Vec::new(),
         shards: bald_resolve_types::NameIndex::new(Vec::new(), None),
         start_stop_defined: Vec::new(),

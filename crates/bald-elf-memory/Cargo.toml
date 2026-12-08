@@ -22,6 +22,7 @@ bald-output-populate.workspace = true
 bald-input-types.workspace = true
 bald-resolve-types.workspace = true
 bald-global-record.workspace = true
+bald-global-table.workspace = true
 bald-layout-bin-names.workspace = true
 bald-input-storage.workspace = true
 bald-output-io.workspace = true

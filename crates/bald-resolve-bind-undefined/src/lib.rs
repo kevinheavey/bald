@@ -29,7 +29,7 @@ pub struct Inputs<'a, 'link> {
 /// Bind names left undefined after object resolution to DSOs, synthetic
 /// linker definitions, deferred TLS, or the diagnostics pass.
 pub fn classify<'link, const HEADER_START: bool>(
-    globals: &mut bald_global_record::table::GlobalTable<'link>,
+    globals: &mut bald_global_table::GlobalTable<'link>,
     candidates: &[GlobalId],
     inputs: Inputs<'_, 'link>,
 ) -> UndefinedClassification<'link> {
@@ -287,7 +287,7 @@ pub fn classify<'link, const HEADER_START: bool>(
 /// Only unmatched lost strong definitions need this scan. Batch their uses
 /// so an ODR violation with many missing members remains linear in input size.
 fn reference_lost_strong<'link>(
-    globals: &mut bald_global_record::table::GlobalTable<'link>,
+    globals: &mut bald_global_table::GlobalTable<'link>,
     undefined: &[usize],
     files: &[FileRef<'link>],
     discarded: &[Option<Vec<bool>>],

@@ -15,6 +15,7 @@ bald-resolve-binding.workspace = true
 bald-resolve-shards.workspace = true
 bald-resolve-types.workspace = true
 bald-global-record.workspace = true
+bald-global-table.workspace = true
 hashbrown.workspace = true
 rayon.workspace = true
 

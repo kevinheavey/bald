@@ -150,7 +150,7 @@ pub fn scan_prepare(
         && has_ifuncs
         && files.first().is_some_and(|file| matches!(file.e_machine, EM_ARM | EM_PPC | EM_SPARCV9));
     let ifunc_exports = std::sync::Mutex::new(Vec::new());
-    let record_ifunc = |global: bald_global_record::table::GlobalRef<'_, '_>| {
+    let record_ifunc = |global: bald_global_table::GlobalRef<'_, '_>| {
         if let Definition::Section(origin) = global.def()
             && files[origin.file.index()].symbols[origin.sym.index()].sym_type() == bald_elf_types::STT_GNU_IFUNC
             && (global.visibility() == 3 || files[origin.file.index()].e_machine == EM_ARM)
@@ -183,7 +183,7 @@ pub fn scan_prepare(
     if shared || export_dynamic || list_only_exports {
         let nonexported_versions = std::sync::Mutex::new(Vec::new());
         let remember_nonexported = |index: usize,
-                                    global: bald_global_record::table::GlobalRef<'_, '_>,
+                                    global: bald_global_table::GlobalRef<'_, '_>,
                                     parsed: Option<Option<(&[u8], bool)>>| {
             let unversioned_input =
                 matches!(global.def(), Definition::Section(origin) if !files[origin.file.index()].versioned_globals);
@@ -209,7 +209,7 @@ pub fn scan_prepare(
                     .push((GlobalId::from_usize_unchecked(index), (version.to_vec(), default)));
             }
         };
-        let exported_vis = |id: GlobalId, g: bald_global_record::table::GlobalRef<'_, '_>| {
+        let exported_vis = |id: GlobalId, g: bald_global_table::GlobalRef<'_, '_>| {
             if g.version_alias() {
                 return false;
             }
@@ -271,7 +271,7 @@ pub fn scan_prepare(
         if version_script.is_none() {
             use std::sync::atomic::{AtomicBool, Ordering};
             let has_symver = AtomicBool::new(false);
-            let classify = |(gidx, g): (usize, bald_global_record::table::GlobalRef<'_, '_>)| {
+            let classify = |(gidx, g): (usize, bald_global_table::GlobalRef<'_, '_>)| {
                 if !exported_vis(GlobalId::from_usize_unchecked(gidx), g) {
                     remember_nonexported(gidx, g, None);
                     return None;
@@ -314,7 +314,7 @@ pub fn scan_prepare(
                 }
             }
         } else if let Some(vs) = version_script {
-            let classify = |(gidx, g): (usize, bald_global_record::table::GlobalRef<'_, '_>)| {
+            let classify = |(gidx, g): (usize, bald_global_table::GlobalRef<'_, '_>)| {
                 if !exported_vis(GlobalId::from_usize_unchecked(gidx), g) {
                     remember_nonexported(gidx, g, None);
                     return None;

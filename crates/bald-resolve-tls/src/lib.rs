@@ -26,7 +26,7 @@ struct Mismatch {
 /// type really disagrees with a reference's.
 pub fn diagnose_tls_mismatches(
     (files, dsos): (&[FileRef<'_>], &[SharedObject<'_>]),
-    globals: &bald_global_record::table::GlobalTable<'_>,
+    globals: &bald_global_table::GlobalTable<'_>,
     file_globals: &[&mut [GlobalId]],
     candidates: &[GlobalId],
     (lld, plugin_definitions): (bool, &[Vec<u8>]),

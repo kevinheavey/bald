@@ -14,6 +14,7 @@ bald-input-types.workspace = true
 bald-resolve-shard-state.workspace = true
 bald-resolve-types.workspace = true
 bald-global-record.workspace = true
+bald-global-table.workspace = true
 
 [lints]
 workspace = true

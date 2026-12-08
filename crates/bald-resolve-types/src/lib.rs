@@ -1,7 +1,8 @@
 //! Sharded global symbol resolution in deterministic input order.
 //! Per-file dense maps let relocations reference globals without hashing names.
 
-use bald_global_record::{Definition, Global, PositionalHistory, table};
+use bald_global_record::{Definition, PositionalHistory};
+use bald_global_table::Global;
 use bald_input_name::NameHashKeys;
 use bald_input_types::{GlobalId, SymbolValue};
 use rustc_hash::FxHashMap;
@@ -105,7 +106,7 @@ pub struct Resolution<'link> {
     pub lazy_default_versions: Vec<&'link [u8]>,
     /// Key material shared with parse-time metadata and this link's cache.
     pub name_hash_keys: &'link NameHashKeys,
-    pub globals: table::GlobalTable<'link>,
+    pub globals: bald_global_table::GlobalTable<'link>,
     /// For each file, maps (symbol index - first_global) to a global index.
     pub file_globals: Vec<&'link mut [GlobalId]>,
     /// Every global by name (see `NameIndex`).
@@ -207,7 +208,7 @@ impl<'link> Resolution<'link> {
         self.lookup(name).is_some_and(|g| matches!(g.def(), Definition::LinkerDefined))
     }
 
-    pub fn lookup(&self, name: &[u8]) -> Option<table::GlobalRef<'_, 'link>> {
+    pub fn lookup(&self, name: &[u8]) -> Option<bald_global_table::GlobalRef<'_, 'link>> {
         lookup_gidx(&self.shards, self.name_hash_keys, name).map(|i| self.globals.at(i.index()))
     }
 
@@ -311,7 +312,7 @@ pub fn lookup_gidx(shards: &NameIndex<'_>, keys: &NameHashKeys, name: &[u8]) -> 
 /// Intern a linker-injected name (--defsym, -u, alias) into the sharded table, appending a placeholder undefined global if it is new. Used only for the handful of command-line-driven names, after the parallel phase.
 pub fn intern_extra<'link>(
     shards: &mut NameIndex<'_>,
-    globals: &mut table::GlobalTable<'link>,
+    globals: &mut bald_global_table::GlobalTable<'link>,
     keys: &NameHashKeys,
     name: &'link [u8],
 ) -> GlobalId {

@@ -1,6 +1,6 @@
 use super::*;
 use bald_elf_types::{STT_FUNC, STT_OBJECT};
-use bald_global_record::Global;
+use bald_global_table::Global;
 
 #[test]
 fn weak_untyped_history_is_independent_at_word_and_growth_boundaries() {
@@ -11,7 +11,7 @@ fn weak_untyped_history_is_independent_at_word_and_growth_boundaries() {
             history.observe(
                 true,
                 index,
-                bald_global_record::table::GlobalMut::of(&mut global),
+                bald_global_table::GlobalMut::of(&mut global),
                 Declaration { file: FileId::from_u32(file), symbol_type, weak },
             );
             assert_eq!(global.undef_type(), STT_NOTYPE);
@@ -21,7 +21,7 @@ fn weak_untyped_history_is_independent_at_word_and_growth_boundaries() {
         history.observe(
             true,
             index + 8192,
-            bald_global_record::table::GlobalMut::of(&mut adjacent),
+            bald_global_table::GlobalMut::of(&mut adjacent),
             Declaration { file: FileId::from_u32(4), symbol_type: STT_FUNC, weak: false },
         );
         assert_eq!(adjacent.undef_type(), STT_FUNC);
@@ -35,7 +35,7 @@ fn gnu_metadata_uses_the_first_typed_declaration_without_weak_history_storage() 
         history.observe(
             false,
             usize::MAX,
-            bald_global_record::table::GlobalMut::of(&mut global),
+            bald_global_table::GlobalMut::of(&mut global),
             Declaration { file: FileId::from_u32(1), symbol_type, weak },
         );
     }
