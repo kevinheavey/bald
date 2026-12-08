@@ -965,3 +965,67 @@ fn mold_1762_icf_keeps_symtab_entries_of_folded_functions() {
         }
     }
 }
+
+/// Mold #1103: `--gdb-index` built from GCC's `.debug_gnu_pubtypes` omits
+/// nested types such as `Outer::Inner` (GCC does not list them there), so gdb
+/// shows `<incomplete type>`; `gdb-add-index`, which reads `.debug_info`,
+/// lists them. gold and LLD share the omission, so no reference linker is
+/// right here.
+#[test]
+fn mold_1103_gdb_index_lists_nested_types() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    write(
+        &t,
+        "foo.hpp",
+        "class Outer {\npublic:\n  class Inner {\n  public:\n    virtual ~Inner();\n    int x;\n  };\n  Inner* impl;\n  Outer();\n};\n",
+    );
+    let foo = compile_with(
+        &t,
+        "g++",
+        &["-g", "-O0", "-ggnu-pubnames", "-fPIC"],
+        "foo.cpp",
+        "#include \"foo.hpp\"\nOuter::Outer() { impl = new Inner(); }\nOuter::Inner::~Inner() {}\n",
+    );
+    for lld in [false, true] {
+        let library = t.path("libfoo.so");
+        output_ok(
+            personality_driver(&t, "g++", lld).args(["-shared", "-Wl,--gdb-index"]).arg(&foo).arg("-o").arg(&library),
+            "g++ -shared --gdb-index",
+        );
+        let index = readelf_ok(&["--debug-dump=gdb_index"], &library);
+        assert!(index.contains("Outer::Inner: 0 [global, type]"), "lld={lld}: {index}");
+    }
+    // End to end: with the index, gdb finds the nested type's definition.
+    if Command::new("gdb").arg("--version").output().is_err() {
+        return;
+    }
+    let main = compile_with(
+        &t,
+        "g++",
+        &["-g", "-O0", "-ggnu-pubnames", "-fPIC"],
+        "main.cpp",
+        "#include \"foo.hpp\"\nint main() {\n    Outer o;\n    return o.impl->x + 1;\n}\n",
+    );
+    let exe = t.path("main");
+    output_ok(
+        personality_driver(&t, "g++", true)
+            .arg(&main)
+            .arg(format!("-L{}", t.dir.path().display()))
+            .args(["-lfoo", "-Wl,-rpath,$ORIGIN", "-Wl,--gdb-index", "-o"])
+            .arg(&exe),
+        "g++ main",
+    );
+    let gdb = Command::new("gdb")
+        .args(["--nh", "-batch", "-ex", "break main", "-ex", "run", "-ex", "ptype o.impl"])
+        .arg(&exe)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&gdb.stdout);
+    // Some sandboxes forbid ptrace; judge the type only once gdb stopped.
+    if stdout.contains("Breakpoint 1, main") {
+        assert!(stdout.contains("int x;") && !stdout.contains("incomplete type"), "{stdout}");
+    }
+}

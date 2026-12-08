@@ -782,6 +782,7 @@ bald-output-gdb-cu-vector = { path = "crates/bald-output-gdb-cu-vector", version
 bald-output-gdb-hash = { path = "crates/bald-output-gdb-hash", version = "1.0.0" }
 bald-output-gdb-index = { path = "crates/bald-output-gdb-index", version = "1.0.0" }
 bald-output-gdb-inputs = { path = "crates/bald-output-gdb-inputs", version = "1.0.0" }
+bald-output-gdb-nested = { path = "crates/bald-output-gdb-nested", version = "1.0.0" }
 bald-output-gdb-pub-reuse = { path = "crates/bald-output-gdb-pub-reuse", version = "1.0.0" }
 bald-output-gdb-reuse = { path = "crates/bald-output-gdb-reuse", version = "1.0.0" }
 bald-output-gdb-rust = { path = "crates/bald-output-gdb-rust", version = "1.0.0" }
