@@ -32,14 +32,13 @@ fn tools() -> bool {
 }
 
 /// GNU ld 2.42 does not fold a plain global `foo` into its own `.symver
-/// foo,foo@@V3` alias (the assembler keeps both names). The plain name is a
-/// second definition, versioned by the script on its own: with `V1 { global:
-/// foo; }; V3 {};` GNU exports `foo@@V1` *and* `foo@@V3` (same address). When
-/// the script gives plain `foo` V3 or no version, GNU refuses the link
-/// ("multiple definition of `foo'", from the `*IND*` default-version alias).
-/// LLD 23 folds the pair, as bald's ld.lld mode does.
+/// foo,foo@@V3` alias: it exports `foo@@V1` beside `foo@@V3` when the script
+/// puts plain foo in V1, and refuses the link ("multiple definition") when
+/// the script puts it in V3. The plain name is the same definition, and a
+/// name has one default version (GNU ld PRs 33665 and 34550): bald folds
+/// the pair into `foo@@V3`, as LLD does.
 #[test]
-fn gnu_plain_name_beside_its_own_default_version_alias_keeps_its_script_version() {
+fn gnu_plain_name_beside_its_own_default_version_alias_folds_into_it() {
     if !tools() {
         return;
     }
@@ -48,11 +47,10 @@ fn gnu_plain_name_beside_its_own_default_version_alias_keeps_its_script_version(
     x86_64_assemble(dir, "a", ".text\n.globl foo\n.type foo,@function\nfoo:\n ret\n.symver foo,foo@@V3\n");
     std::fs::write(dir.join("v1.map"), "V1 { global: foo; }; V3 {};\n").unwrap();
     linked(dir, "ld", &["-shared", "a.o", "--version-script=v1.map", "-o", "a.so"]);
-    assert_eq!(dynsym_names(&dir.join("a.so")), ["foo@@V1", "foo@@V3"], "GNU ld 2.42 exports both spellings");
-    // With plain foo in V3 itself, GNU ld 2.42 refuses the pair.
+    assert_eq!(dynsym_names(&dir.join("a.so")), ["foo@@V3"]);
     std::fs::write(dir.join("v3.map"), "V3 { global: foo; };\n").unwrap();
-    let out = link(dir, "ld", &["-shared", "a.o", "--version-script=v3.map", "-o", "b.so"]);
-    assert!(!out.status.success(), "GNU ld 2.42: multiple definition of `foo'");
+    linked(dir, "ld", &["-shared", "a.o", "--version-script=v3.map", "-o", "b.so"]);
+    assert_eq!(dynsym_names(&dir.join("b.so")), ["foo@@V3"]);
 }
 
 /// GNU ld 2.42 refuses a weak undefined `name@VER` reference that no input

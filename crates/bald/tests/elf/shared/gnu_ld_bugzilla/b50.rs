@@ -162,7 +162,6 @@ fn pr_31067_gnu_warning_ignores_references_removed_by_gc() {
 /// script naming `foo`, failed with "multiple definition of `foo`".
 /// Checks that the library links and exports both versions.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 33665): GNU mode reports foo and its own foo@@V alias as multiple definitions"]
 fn pr_33665_symver_aliases_of_one_definition_are_not_duplicates() {
     if !elf_x86_64_host() {
         return;

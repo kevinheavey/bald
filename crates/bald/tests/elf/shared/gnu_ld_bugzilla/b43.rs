@@ -574,7 +574,6 @@ int onload(struct tv *tv) {
 /// after it in DT_GNU_HASH/DT_HASH lookup order.
 /// Checks that old and new binaries pick the right `foo` for every hash style.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 33673): `.symver foo_base, foo@` base symbol: unversioned references bind wrongly depending on hash style"]
 fn pr_33673_base_symbol_resolves_unversioned_references() {
     if !elf_x86_64_host() || !have(&["gcc"]) {
         return;

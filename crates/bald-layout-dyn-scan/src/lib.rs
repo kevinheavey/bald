@@ -364,10 +364,18 @@ pub fn scan_prepare(
     if shared {
         bald_layout_version_checks::undeclared(version_script, resolution, files, &explicit_ver, lld_exports)?;
     }
+    let hidden_base = bald_layout_version_checks::defaults::hidden_base_versions(&explicit_ver);
     explicit_ver.retain(|_, (version, _)| !version.is_empty());
     if let Some(script) = version_script {
         bald_layout_version_checks::check(script, resolution, files, no_undefined_version, &explicit_ver, diagnostics)?;
     }
+    bald_layout_version_checks::defaults::settle_defaults(
+        resolution,
+        version_script,
+        &export_node,
+        &mut explicit_ver,
+        hidden_base,
+    );
     if !shared
         && !export_dynamic
         && !lld_exports

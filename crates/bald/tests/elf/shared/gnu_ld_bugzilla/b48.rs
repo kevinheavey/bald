@@ -1040,7 +1040,6 @@ fn pr_35104_ppc32_protected_data_addressed_from_nonexec_code() {
 /// to prov was bound locally.
 /// Checks that the call keeps an R_X86_64_JUMP_SLOT against prov.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 34958): exact dynamic-list entry `{ prov; }` binds call to prov@@V1 locally (no JUMP_SLOT)"]
 fn pr_34958_dynamic_list_exact_entry_matches_symver_default() {
     if !elf_x86_64_host() {
         return;

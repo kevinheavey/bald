@@ -3,8 +3,6 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
 use bald_test_support_base::elf_tools::readelf_stdout;
-use bald_test_support_elf::elf_script::system_ld;
-use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -113,8 +111,11 @@ fn matching_tls_versions_still_link() {
     }
 }
 
+/// `.symver foo,foo@@V` leaves plain `foo` as the same definition: both
+/// dialects fold it into foo@@V rather than calling it a second definition
+/// (GNU ld 2.44 refuses it; GNU ld PR 33665).
 #[test]
-fn default_tls_version_self_alias_follows_the_linker_dialect() {
+fn default_tls_version_self_alias_folds_in_both_dialects() {
     if !elf_x86_64_host() {
         eprintln!("skipping: host cannot assemble x86-64 ELF");
         return;
@@ -128,21 +129,10 @@ fn default_tls_version_self_alias_follows_the_linker_dialect() {
     );
     for lld in [false, true] {
         let out = link(&t, &[&object], &["-flavor", if lld { "ld.lld" } else { "ld.bfd" }, "-shared", &script]);
-        assert_eq!(out.status.success(), lld, "{out:?}");
-        if !lld {
-            assert!(String::from_utf8_lossy(&out.stderr).contains("multiple definition"), "{out:?}");
-        }
-        let reference = if lld { Some(reference_lld_path(Flavor::LdLld)) } else { system_ld().map(Into::into) };
-        if let Some(reference) = reference {
-            let out = Command::new(reference)
-                .args(["-shared", &script])
-                .arg(&object)
-                .arg("-o")
-                .arg(t.path("reference"))
-                .output()
-                .unwrap();
-            assert_eq!(out.status.success(), lld, "{out:?}");
-        }
+        assert!(out.status.success(), "{out:?}");
+        let symbols = readelf_stdout(&["--dyn-syms", "-W"], &t.path("out"));
+        let foos: Vec<_> = symbols.lines().filter(|line| line.contains(" foo@")).collect();
+        assert!(foos.len() == 1 && foos[0].contains(" TLS ") && foos[0].ends_with(" foo@@V"), "{symbols}");
     }
 }
 

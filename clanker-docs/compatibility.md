@@ -118,6 +118,15 @@ reference linkers and known limitations.
   libraries gets no PT_INTERP, giving a static-PIE-shaped image the kernel
   loads directly. GNU ld 2.44 names `/lib/ld64.so.1`, which does not exist on
   Linux. With shared-library inputs bald names the target's glibc loader.
+- Symbol versions (both modes, where GNU ld 2.44 differs): a plain `foo` that
+  is `foo@@V`'s own definition folds into `foo@@V` whatever node the script
+  names it in (GNU ld refuses the link or exports a second default); a
+  separate plain `foo` the script puts in another node W is exported as the
+  non-default `foo@W`, so a name has one default version; in a node, an exact
+  `local:` name hides `foo@V` despite a `global: *`; an exact `--dynamic-list`
+  entry `foo` names `foo@@V`; and `.symver foo_base, foo@` is the hidden base
+  version (versym 1h), placed where glibc finds it before `foo@@V` for
+  unversioned references.
 - `-Bsymbolic-functions` and `-Bsymbolic-non-weak-functions` bind only
   STT_FUNC, as in lld: an IFUNC stays interposable (GNU ld binds it).
 - Under a dynamic list a library binds unlisted exports directly, including

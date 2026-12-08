@@ -141,14 +141,12 @@ fn one_name_has_one_default_version() {
         __asm__(\".symver a,foo@@V1\");\n__asm__(\".symver b,foo@@V2\");\n";
     let error = link_versioned(&t, "two.c", source, script, &[]).unwrap_err();
     assert!(error.contains("multiple definition of `foo'"), "{error}");
-    // GNU versions plain bar through the script independently of bar@@V2,
-    // exporting both defaults. LLD instead folds the pair into bar@@V2.
+    // Plain bar is bar@@V2's own definition: it folds into bar@@V2 rather
+    // than take a second default from the script (GNU ld 2.44 exports
+    // bar@@V1 too; GNU ld PRs 33665 and 34550), as in LLD.
     let source = "int bar(void) { return 1; }\n__asm__(\".symver bar, bar@@V2\");\n\
         int callbar(void) { return bar(); }\n";
-    assert_eq!(
-        link_versioned(&t, "same.c", source, script, &[]).unwrap(),
-        "GLOBAL bar@@V1\nGLOBAL bar@@V2\nGLOBAL callbar@@V1"
-    );
+    assert_eq!(link_versioned(&t, "same.c", source, script, &[]).unwrap(), "GLOBAL bar@@V2\nGLOBAL callbar@@V1");
 }
 
 #[test]

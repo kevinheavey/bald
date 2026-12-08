@@ -94,6 +94,8 @@ pub(super) fn build(
         let start = if sysv_order { 0 } else { undefined_imports.len() };
         bald_layout_import_flags::order::dynsyms(&mut order[start..], ranks, dsos, resolution);
     }
+    let (sysv, hashed) = (policy.hash_style == HashStyle::Sysv, order.len() - (exports.len() - unhashed_exports));
+    bald_layout_import_flags::order::base_versions_first_found(&mut order[hashed..], inputs.explicit_versions, sysv);
     let cached_hashes =
         bald_performance_policy::symbols::PRODUCTION.cache_dynsym_hashes(inputs.copies.len(), exports.len());
     let mut symbols = BuiltSymbols {
