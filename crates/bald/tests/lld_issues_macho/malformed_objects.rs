@@ -221,7 +221,6 @@ fn lld_243295_unpaired_addend_or_subtractor_is_an_error() {
 /// ld64.lld assert instead of reporting an invalid relocation. Bald must
 /// reject it with a diagnostic about the relocation.
 #[test]
-#[ignore = "Bald shares LLD #243298: an unknown arm64 relocation type is reported as an undefined symbol, not as an invalid relocation"]
 fn lld_243298_unknown_arm64_relocation_type_is_reported() {
     let Some(lab) = Lab::new() else { return };
     controls_link(&lab);
@@ -244,7 +243,6 @@ fn lld_243298_unknown_x86_64_relocation_type_is_reported() {
 /// or `0x17`) reaches `llvm_unreachable` in ld64.lld. It should be an error
 /// naming the symbol.
 #[test]
-#[ignore = "Bald shares LLD #243302: a symbol with a reserved n_type is silently linked as an undefined symbol"]
 fn lld_243302_reserved_symbol_type_is_an_error() {
     let Some(lab) = Lab::new() else { return };
     controls_link(&lab);

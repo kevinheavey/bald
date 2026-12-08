@@ -12,8 +12,8 @@ use bald_macho_types::{
     ARM64_RELOC_ADDEND, CPU_TYPE_ARM64, LC_LINKER_OPTIMIZATION_HINT, LC_LINKER_OPTION, LC_SEGMENT_64, LC_SYMTAB,
     LOH_ARM64_ADRP_ADD, LOH_ARM64_ADRP_ADD_LDR, LOH_ARM64_ADRP_ADD_STR, LOH_ARM64_ADRP_ADRP, LOH_ARM64_ADRP_LDR,
     LOH_ARM64_ADRP_LDR_GOT, LOH_ARM64_ADRP_LDR_GOT_LDR, LOH_ARM64_ADRP_LDR_GOT_STR, LinkeditDataCommand, MH_OBJECT,
-    MachHeader64, N_INDR, Nlist64, RelocationInfo, S_ATTR_PURE_INSTRUCTIONS, S_THREAD_LOCAL_ZEROFILL, S_ZEROFILL,
-    SECTION_TYPE, Section64, SegmentCommand64, SymtabCommand,
+    MachHeader64, N_ABS, N_INDR, N_PBUD, N_SECT, N_UNDF, Nlist64, RelocationInfo, S_ATTR_PURE_INSTRUCTIONS,
+    S_THREAD_LOCAL_ZEROFILL, S_ZEROFILL, SECTION_TYPE, Section64, SegmentCommand64, SymtabCommand,
 };
 
 use bald_macho_section_name::SectionName;
@@ -636,6 +636,15 @@ fn parse_bytes_impl(name: String, data: &[u8]) -> Result<MachoObject<'_>> {
         if sym.n_strx as usize >= strtab_len {
             let offset = sym.n_strx;
             bail!("{name}: symbol {index} name offset {offset} is outside its string table");
+        }
+        // N_TYPE values other than UNDF, ABS, INDR, PBUD and SECT are
+        // reserved; reading one as undefined would silently mislink.
+        if !sym.is_stab() && !matches!(sym.n_type_field(), N_UNDF | N_ABS | N_INDR | N_PBUD | N_SECT) {
+            let base = strtab_off + sym.n_strx as usize;
+            let rest = &data[base..strtab_off + strtab_len];
+            let end = memchr::memchr(0, rest).unwrap_or(rest.len());
+            let symbol = String::from_utf8_lossy(&rest[..end]);
+            bail!("{name}: symbol {index} ({symbol}) has reserved type {:#x}", sym.n_type);
         }
         if sym.n_type_field() == N_INDR {
             has_indirect_symbols |= !sym.is_stab() && sym.is_ext();
