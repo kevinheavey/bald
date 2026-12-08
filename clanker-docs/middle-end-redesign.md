@@ -1478,3 +1478,15 @@ byte-identical):
    inputs or drop.
 2. Relocation scan fused into the traversal (Wild's `process_relocation`).
 3. Per-file, per-symbol layout values and flags; then retire per-name records and the walk.
+
+Stage 1 bound (measured 2026-12-08): GC's scan with no ordinary-section edges at all (wrong
+output, timing only) saves extract 1.2 ms, resolve 1.6 ms and gc 0.4 ms on stage-gc x16, but
+layout gets 3.7 ms slower because the dead-globals bits switch off (their gate counts referenced
+globals) and layout's per-global passes then read every record. So lazy GC is worth at most
+~3 ms there, and only if dead-globals bits still come cheaply (from definitions' sections after
+marking). Eager consumers to replace (map of 2026-12-08): the target table (gc-mark prepare_gc),
+StartStop::referrers (scans every section's edges), the script alias-edge rewrite (re-expands
+live sections), FDE arming and GNU frame roots (need `.eh_frame` relocations regardless), the
+rank-total heuristics (gc_looks_up_many, the dead_globals gate), deferred relocation checks
+(every alloc table is checked today; LLD checks only scanned sections), the input-cache blob
+(edges cached per file, codec version 6), and elf-gc-backrefs' proof (full-file edges).
