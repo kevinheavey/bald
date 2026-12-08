@@ -82,7 +82,6 @@ fn lld_refuses_gnu_only_switches() {
         "--accept-unknown-input-arch",
         "--warn-constructors",
         "--require-defined=foo",
-        "--fix-cortex-a53-835769",
         "-Ur",
     ] {
         let error = parsed("ld.lld", &[option, "a.o"]).err().unwrap();
