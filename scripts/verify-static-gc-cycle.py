@@ -360,7 +360,20 @@ def graph_histories(root, driver):
     return linked
 
 
-def benchmark(root, baseline, candidate, pairs, extra, layout, calibrate, default_threads=False):
+def first_codegen_unit(work, driver):
+    env = dict(os.environ, BALD_CACHE=str(work / "cache"))
+    assemble(work, "entry", function("_start", "call choose\nmov %eax,%edi\nmov $60,%eax\nsyscall"))
+    assemble(work, "change.rcgu", function("change", "mov $9,%eax\nret"))
+    for step, added in enumerate((False, True, False, True)):
+        body = "jmp change" if added else "mov $7,%eax\nret"
+        assemble(work, "choose", function("choose", body + "\n.fill 16-(.-choose),1,0x90"))
+        inputs = ["entry.o", "choose.o"] + (["change.rcgu.o"] if added else [])
+        verify_edit(work, driver, inputs, env, step, 9 if added else 7)
+        if step == 0:
+            require(not (work / "cache.elf-churn").exists(), "ordinary cold command wrote a separate churn record")
+
+
+def benchmark(root, baseline, candidate, pairs, extra, layout, calibration_pairs, default_threads=False):
     # Use the normal spacing policy for timings. Assembly and editing are
     # outside the clock, and both binaries see the same paths and input bytes.
     assemble(root, "entry", function("_start", "call choose\nmov %eax,%edi\nmov $60,%eax\nsyscall"))
@@ -387,7 +400,7 @@ def benchmark(root, baseline, candidate, pairs, extra, layout, calibrate, defaul
     policy = "default workers" if default_threads else "one worker"
     label = f"{layout}, {extra} unrelated objects, {candidate.name}, {policy}"
     structural = {"remove", "restore"} if layout == "archive" else set()
-    timings(root, (baseline, candidate), args, inputs, stages, pairs, label, structural, calibrate)
+    timings(root, (baseline, candidate), args, inputs, stages, pairs, label, structural, calibration_pairs)
 
 
 def proofs():
@@ -400,6 +413,8 @@ def proofs():
                                  capture_output=True, text=True, check=True)
         require(checked.stdout.splitlines() == answers, f"{model}: {checked.stdout}")
     for crate, target, harnesses, covers in [
+        ("bald-input-cache-format", "--tests", ["cached_churn_identity_belongs_to_the_recorded_strict_command"],
+         ["ordinary full command certifies both argument hashes", "positional rename invalidates the certificate"]),
         ("bald-input-facts", "--tests", ["standalone_function_rejects_another_contribution"],
          ["ordinary standalone function certified"]),
         ("bald-elf-replace-reach", "--tests", ["reachable_sections_are_exactly_the_least_closed_set",
@@ -437,12 +452,15 @@ def main():
     parser.add_argument("--proofs", action="store_true", help="also check the Kani and SMT obligations")
     parser.add_argument("--graph-histories", action="store_true", help="also check every edit edge in a four-bit ELF input graph")
     parser.add_argument("--benchmark-layout", choices=("direct", "archive"), default="direct")
-    parser.add_argument("--calibrate", action="store_true", help="measure baseline against itself before comparing binaries")
+    parser.add_argument("--calibrate", nargs="?", type=int, const=0, dest="calibration_pairs", metavar="PAIRS",
+                        help="measure baseline repeatability first (default: as many pairs as the comparison)")
     parser.add_argument("--benchmark-default-threads", action="store_true", help="time the default worker policy")
     parser.add_argument("--benchmark-driver", choices=("ld.bfd", "ld.lld"), default="ld.bfd")
     parser.add_argument("--pairs", type=int, default=40)
     parser.add_argument("--other-objects", type=int, default=120)
     args = parser.parse_args()
+    if args.calibration_pairs is not None and args.calibration_pairs < 0:
+        parser.error("calibration pair count must be nonnegative")
     if args.pairs < 1 or args.other_objects < 0:
         parser.error("pairs must be positive and other-objects must be nonnegative")
     binary = args.linker.resolve(strict=True)
@@ -471,6 +489,9 @@ def main():
                 else:
                     history(work, driver, layout)
         for flavor in ("ld.bfd", "ld.lld"):
+            work = root / ("first-codegen-unit-" + flavor)
+            work.mkdir()
+            first_codegen_unit(work, root / flavor)
             for operands in (("weak.a", "strong.a"), ("strong.a", "weak.a"), ("weak.a", "strong.o"), ("strong.o", "weak.a")):
                 work = root / (flavor + "-" + "-".join(operands))
                 work.mkdir()
@@ -493,7 +514,7 @@ def main():
         work = root / "lazy-chain"
         work.mkdir()
         lazy_chain(work, root / "ld.lld")
-    print("Verified 114 GC images with 82 structural patches, two null archive edits and two failed state writes recovered by full links, 46 archive-order images with 31 structural patches, a duplicate-definition error and a backward-demand control.", flush=True)
+    print("Verified 114 GC images with 82 structural patches, two null archive edits and two failed state writes recovered by full links, 46 archive-order images with 31 structural patches, a duplicate-definition error and a backward-demand control. Verified eight images across additions and removals of the first codegen unit.", flush=True)
     if args.benchmark_against:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -503,7 +524,7 @@ def main():
                 driver = root / name / args.benchmark_driver
                 driver.symlink_to(path.resolve(strict=True))
                 drivers.append(driver)
-            benchmark(root, *drivers, args.pairs, args.other_objects, args.benchmark_layout, args.calibrate,
+            benchmark(root, *drivers, args.pairs, args.other_objects, args.benchmark_layout, args.calibration_pairs,
                       args.benchmark_default_threads)
 
 

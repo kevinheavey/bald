@@ -34,13 +34,26 @@ fn record_path(cache: CacheRead<'_>) -> Option<std::path::PathBuf> {
 /// link's in its place. A link that fails leaves a record its cache does
 /// not match.
 pub fn exchange(cache: CacheRead<'_>) -> Option<Record> {
+    let current = args_identity(cache).map(|args| Record { strict: args.args_hash(), churn: args.churn_args_hash() });
+    // The full cache certifies an ordinary command whose two hashes agree.
+    // A prior generation's certificate cannot follow a positional rename.
+    let loaded = cache.loaded();
+    let certified = loaded
+        .and_then(|loaded| loaded.strict_churn.for_command(loaded.recorded_command().strict()))
+        .map(|strict| Record { strict, churn: strict });
+    if let Some(record) = current
+        && record.strict != 0
+        && record.strict == record.churn
+        && (certified == current || loaded.is_none() && bald_input_cache_state::incremental_enabled(cache))
+    {
+        return certified;
+    }
     let path = record_path(cache)?;
     let previous = std::fs::read(&path).ok().and_then(|bytes| {
         let bytes: [u8; 16] = bytes.try_into().ok()?;
         let word = |at: usize| bytes[at..at + 8].try_into().map(u64::from_le_bytes);
         Some(Record { strict: word(0).ok()?, churn: word(8).ok()? })
     });
-    let current = args_identity(cache).map(|args| Record { strict: args.args_hash(), churn: args.churn_args_hash() });
     match current.filter(|record| record.churn != 0) {
         Some(record) if previous != Some(record) => {
             let mut bytes = record.strict.to_le_bytes().to_vec();
@@ -53,7 +66,7 @@ pub fn exchange(cache: CacheRead<'_>) -> Option<Record> {
         }
         None => {}
     }
-    previous
+    certified.or(previous)
 }
 
 /// What changed since the cached link, whose record `previous` is, when

@@ -83,6 +83,7 @@ fn pdb_replay_refreshes_a_new_inode_only_after_verifying_its_bytes() {
             entry_count: 0,
             args_hash: arguments.args_hash(),
             rename_args_hash: arguments.rename_args_hash(),
+            strict_churn: Default::default(),
             output: recorded,
             notes_offset: 0,
             notes_len: 0,

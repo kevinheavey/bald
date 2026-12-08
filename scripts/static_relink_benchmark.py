@@ -8,12 +8,12 @@ import time
 from static_elf_verification import require
 
 
-def timings(work, binaries, args, variants, stages, pairs, label, candidate_only=(), calibrate=False):
+def timings(work, binaries, args, variants, stages, pairs, label, candidate_only=(), calibration_pairs=None):
     """stages gives a label, an optional object rewrite and accepted warm-up modes."""
     repeatability = None
-    if calibrate:
+    if calibration_pairs is not None:
         reference = [(stage, edit, () if stage in candidate_only else modes) for stage, edit, modes in stages]
-        repeatability = timings(work, (binaries[0], binaries[0]), args, variants, reference, pairs,
+        repeatability = timings(work, (binaries[0], binaries[0]), args, variants, reference, calibration_pairs or pairs,
                                 "baseline repeatability, " + label)
     env = dict(os.environ, BALD_CACHE=str(work / "cache"))
     env.pop("BALD_INTERNAL_REPLACE_SPACING", None)

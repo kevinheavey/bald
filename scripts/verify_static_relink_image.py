@@ -105,7 +105,7 @@ def compare(work, objects, image=None, *, gc=False):
                 require(re.fullmatch(r"[A-Za-z0-9_]+[.]o", member), "expected a simple member basename")
                 files[f"{path}:{member}"] = Elf(subprocess.check_output(["ar", "p", path, member], cwd=work))
         else:
-            require(re.fullmatch(r"[A-Za-z0-9_]+[.]o", path), "expected a simple object basename")
+            require(re.fullmatch(r"[A-Za-z0-9_]+(?:[.][A-Za-z0-9_]+)*[.]o", path), "expected a simple object basename")
             files[path] = Elf(data)
     defined = {obj: symbols(input_elf) for obj, input_elf in files.items()}
     counts = Counter(name for names in defined.values() for name in names)

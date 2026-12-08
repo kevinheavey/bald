@@ -20,7 +20,7 @@ const MAGIC: &[u8; 8] = b"BALDHCE\0";
 /// [16..24] entry count, [24..32] total file len, [32..40] args hash
 /// (0 = null path disabled), [40..44] the notes blob's `blob_check`,
 /// rewritten with every note field, [44..60] full-record generation,
-/// [60..64] immutable header checksum, [64..72] reserved, [72..80] notes
+/// [60..64] immutable header checksum, [64..72] strict command with identical churn hash, [72..80] notes
 /// blob offset, [80..88] notes blob len, [88..96] build-id descriptor
 /// offset in the output, [96..100] its length, [100..101] its kind,
 /// [101..102] incremental mode, [102..103] recent fast-relink hint,
@@ -36,6 +36,7 @@ const HEADER_LEN: usize = 216;
 const OUTPUT_END: usize = 200;
 const HEADER_CODE_ROOT: usize = 200;
 const HEADER_ARGS: usize = 32;
+const HEADER_STRICT_CHURN: usize = 64;
 const HEADER_GENERATION: usize = 44;
 const HEADER_STATIC_CHECK: usize = 60;
 const HEADER_OUT_SIZE: usize = 120;
@@ -225,6 +226,7 @@ pub struct CacheHeader {
     pub entry_count: usize,
     pub args_hash: u64,
     pub rename_args_hash: u64,
+    pub strict_churn: recorded::StrictChurn,
     pub output: CacheOutputIdentity,
     pub notes_offset: usize,
     pub notes_len: usize,
@@ -270,6 +272,7 @@ impl CacheHeader {
             entry_count: usize::try_from(rd_u64(data, 16)?).ok()?,
             args_hash: rd_u64(data, HEADER_ARGS)?,
             rename_args_hash: rd_u64(data, HEADER_RENAME_ARGS)?,
+            strict_churn: recorded::StrictChurn::decode(rd_u64(data, HEADER_STRICT_CHURN)?),
             output: CacheOutputIdentity {
                 size: rd_u64(data, HEADER_OUT_SIZE)?,
                 mtime_ns: rd_u64(data, HEADER_OUT_MTIME)?,
@@ -317,6 +320,7 @@ impl CacheHeader {
         Le::put_at::<u64>(data, 16, self.entry_count as u64);
         Le::put_at::<u64>(data, 24, len as u64);
         Le::put_at::<u64>(data, HEADER_ARGS, self.args_hash);
+        Le::put_at::<u64>(data, HEADER_STRICT_CHURN, self.strict_churn.encode());
         Le::put_at::<u64>(data, HEADER_RENAME_ARGS, self.rename_args_hash);
         data[HEADER_OUT_SIZE..OUTPUT_END].copy_from_slice(&self.output.encode());
         Le::put_at::<u64>(data, HEADER_NOTES_OFF, self.notes_offset as u64);
@@ -637,6 +641,7 @@ pub struct Loaded<'link> {
     /// Null-link header state from the previous link (see module docs).
     pub args_hash: u64,
     pub rename_args_hash: u64,
+    pub strict_churn: recorded::StrictChurn,
     pub out_size: u64,
     pub out_mtime_ns: u64,
     pub out_ino: u64,
@@ -842,6 +847,7 @@ pub fn load<'link>(storage: &'link LinkStorage, path: &Path) -> Option<Loaded<'l
         key_check: key_check(&keys),
         args_hash: header.args_hash,
         rename_args_hash: header.rename_args_hash,
+        strict_churn: header.strict_churn,
         out_size: header.output.size,
         out_mtime_ns: header.output.mtime_ns,
         out_ino: header.output.inode,

@@ -590,6 +590,10 @@ fn try_persist(cache: CacheCommit<'_>, pending: PendingCacheData<'_>, foreground
         entry_count: count,
         args_hash: eff_args,
         rename_args_hash: eff_rename_args,
+        strict_churn: bald_input_cache_format::recorded::StrictChurn::from_hashes(
+            eff_args,
+            arguments.churn_args_hash(),
+        ),
         output,
         notes_offset: notes_off,
         notes_len,

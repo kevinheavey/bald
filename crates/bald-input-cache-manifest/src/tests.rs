@@ -29,6 +29,7 @@ fn image(notes: &[Note], direct: &[&str]) -> Vec<u8> {
         entry_count: 0,
         args_hash: 23,
         rename_args_hash: 29,
+        strict_churn: Default::default(),
         output: CacheOutputIdentity::new(MetadataIdentity { size: 1, mtime_ns: 2, inode: 3, device: 4 }, 5),
         notes_offset: tail,
         notes_len: len,

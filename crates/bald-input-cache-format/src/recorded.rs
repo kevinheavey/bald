@@ -44,6 +44,29 @@ impl RecordedCommand {
     }
 }
 
+/// A full link whose strict argument stream also identifies it after excluding
+/// codegen units. Later renames may change the cache's mutable strict hash.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StrictChurn(Option<NonZeroU64>);
+
+impl StrictChurn {
+    pub fn from_hashes(strict: u64, churn: u64) -> Self {
+        Self(NonZeroU64::new(strict).filter(|strict| strict.get() == churn))
+    }
+
+    pub fn for_command(self, strict: Option<u64>) -> Option<u64> {
+        self.0.map(NonZeroU64::get).filter(|&hash| Some(hash) == strict)
+    }
+
+    pub(crate) fn decode(stored: u64) -> Self {
+        Self(NonZeroU64::new(stored))
+    }
+
+    pub(crate) fn encode(self) -> u64 {
+        self.0.map_or(0, NonZeroU64::get)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::RecordedCommand;

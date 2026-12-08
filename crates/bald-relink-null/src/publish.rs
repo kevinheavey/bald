@@ -86,6 +86,7 @@ pub fn publish(finalized: FinalizedCache<'_>) -> Result<()> {
         entry_count: 0,
         args_hash: args.args_hash(),
         rename_args_hash: 0,
+        strict_churn: Default::default(),
         output,
         notes_offset: offset,
         notes_len: length,

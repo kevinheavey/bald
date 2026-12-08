@@ -29,6 +29,7 @@ fn foreign_batches_seal_all_fields_before_committing_the_output_identity() {
             entry_count: 0,
             args_hash: 1,
             rename_args_hash: 1,
+            strict_churn: Default::default(),
             output: stat.cache_identity(),
             notes_offset: offset,
             notes_len: len,

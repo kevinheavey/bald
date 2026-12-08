@@ -22,6 +22,7 @@ fn restored_null_commits_the_new_file_identity() {
         entry_count: 0,
         args_hash: 1,
         rename_args_hash: 1,
+        strict_churn: Default::default(),
         output: stat.cache_identity(),
         notes_offset: 0,
         notes_len: 0,
