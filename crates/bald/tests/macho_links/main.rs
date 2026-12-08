@@ -25,7 +25,6 @@ mod dependency_info_output_name;
 mod differential_harness;
 mod displaced_literal_addends;
 mod dylib_identity_options;
-#[cfg(any(target_os = "linux", windows))]
 mod dylib_link_fixture;
 mod elf_carrier;
 mod entry_and_undefined_roots;
