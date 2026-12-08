@@ -17,6 +17,7 @@ bald-layout-types.workspace = true
 bald-error.workspace = true
 bald-input-storage.workspace = true
 bald-output-gdb-rust.workspace = true
+bald-output-gdb-nested.workspace = true
 bald-dwarf-read.workspace = true
 bald-output-gdb-index.workspace = true
 bald-output-gdb-units.workspace = true

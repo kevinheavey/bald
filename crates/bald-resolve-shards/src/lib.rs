@@ -817,7 +817,14 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
             .collect();
         tls_touched.sort_unstable();
         tls_touched.dedup();
-        tls_touched.retain(|&index| globals[index as usize].rank != RANK_UNDEF);
+        // An undefined name stays a candidate only when a TLS and a non-TLS
+        // reference disagree (Mold #1788); one a definition never binds
+        // has nothing else to mismatch.
+        tls_touched.retain(|&index| {
+            let global = &globals[index as usize];
+            global.rank != RANK_UNDEF
+                || global.tls & (TLS_REFERENCE | TLS_PLAIN_REFERENCE) == TLS_REFERENCE | TLS_PLAIN_REFERENCE
+        });
         ShardOut {
             map,
             errors,

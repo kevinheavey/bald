@@ -44,7 +44,7 @@ pub struct FileSymbolContext<'a, 'link, 'retain> {
     pub gnu_unique: bool,
     pub deletions: &'a Deletions,
     pub retain: Option<&'a FxHashSet<&'retain [u8]>>,
-    /// Sections ICF folded away, whose symbols `.symtab` omits.
+    /// Sections ICF folded away, whose locals GNU-personality `.symtab` omits.
     pub folded: Option<&'a bald_folded_sections::FoldedSections>,
     /// A thunk-planning layout values eligible locals on demand instead
     /// (`bald_layout_local_value`); debug builds still assign and compare.
@@ -419,7 +419,10 @@ fn visit_local<'a, 'link, const CURSOR: bool, const IFUNCS: bool, const WIDE: bo
     if context.retain.is_some_and(|retain| !retain.contains(object.sym_name(symbol))) {
         return None;
     }
-    if let (Some(folded), Some((section, _))) = (context.folded, placed)
+    // gold drops the locals of a folded section; LLD keeps them at the
+    // kept copy's address, as both keep globals (Mold #1762).
+    if !context.prep.lld
+        && let (Some(folded), Some((section, _))) = (context.folded, placed)
         && folded.contains(&InputSectionId::new(FileId::from_usize_unchecked(file_index), section))
     {
         return None;

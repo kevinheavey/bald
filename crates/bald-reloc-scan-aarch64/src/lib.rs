@@ -373,11 +373,13 @@ impl RelocScan for Aarch64<'_> {
             }
             // Local-exec TLS: the thread pointer offset is fixed only in
             // the executable. The range is every MOVW, ADD and LDST form but
-            // the 128-bit loads, numbered apart.
+            // the 128-bit loads, numbered apart. GNU ld links these into a
+            // shared library, which then reads the executable's thread-locals
+            // (Mold #1765), so both personalities refuse them as LLD does.
             R_AARCH64_TLSLE_MOVW_TPREL_G2..=R_AARCH64_TLSLE_LDST64_TPREL_LO12_NC
             | R_AARCH64_TLSLE_LDST128_TPREL_LO12
             | R_AARCH64_TLSLE_LDST128_TPREL_LO12_NC
-                if shared && self.lld =>
+                if shared =>
             {
                 return Err(pic_error(rtype_name, s.cx.obj, rtype, s.si(), "cannot be used in a shared library"));
             }

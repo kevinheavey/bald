@@ -2838,6 +2838,7 @@ dependencies = [
  "bald-output-debug-split",
  "bald-output-gdb-index",
  "bald-output-gdb-inputs",
+ "bald-output-gdb-nested",
  "bald-output-gdb-reuse",
  "bald-output-gdb-rust",
  "bald-output-gdb-units",
@@ -6050,7 +6051,6 @@ dependencies = [
  "bald-elf-reserved-symbols",
  "bald-elf-types",
  "bald-error",
- "bald-folded-sections",
  "bald-got-types",
  "bald-input-types",
  "bald-layout-assign-state",
@@ -12228,6 +12228,18 @@ dependencies = [
  "bald-layout-bin-names",
  "bald-rayon",
  "bald-reloc-records",
+]
+
+[[package]]
+name = "bald-output-gdb-nested"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-binary-read",
+ "bald-output-gdb-units",
+ "bald-rayon",
+ "gimli",
+ "rustc-hash",
 ]
 
 [[package]]

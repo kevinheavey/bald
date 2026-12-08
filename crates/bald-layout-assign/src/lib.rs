@@ -19,7 +19,7 @@ use bald_layout_assign_symbols::prep::{GlobalPrepRequest, prepare_globals};
 use bald_layout_assign_symbols::{
     collect_global_records, compact_global_records, gc_relocation_candidates, relocation_globals,
 };
-use bald_layout_assign_values::{GlobalRecords, GlobalResolveContext, GlobalResolvePolicy, defined_in_folded};
+use bald_layout_assign_values::{GlobalRecords, GlobalResolveContext, GlobalResolvePolicy};
 use bald_layout_bin_types::Bin;
 use bald_layout_dyn::DynShape;
 use bald_layout_placement::Deletions;
@@ -387,17 +387,9 @@ pub fn assign_addresses<'link>(
     let symbols_per_task =
         if relaxing && resolution.globals.len() / rayon::current_num_threads() >= 128 { 128 } else { 1 };
     let folded = (prep.emit_symtab && !options.emit_relocs && !icf_folded.is_empty()).then_some(&icf_folded);
-    let aliases: FxHashSet<usize> = if folded.is_some() {
-        resolution.defsym_aliases.iter().map(|id| id.index()).collect()
-    } else {
-        FxHashSet::default()
-    };
-    let keep_record = |index, global: &bald_resolve_types::Global<'link>| {
-        !global.version_alias
-            && folded.is_none_or(|folded| {
-                !defined_in_folded(files, global, folded) || (!aliases.is_empty() && aliases.contains(&index))
-            })
-    };
+    // A global defined in a folded section keeps its `.symtab` entry at the
+    // kept copy's address, as in LLD and gold (Mold #1762).
+    let keep_record = |_index, global: &bald_resolve_types::Global<'link>| !global.version_alias;
     let lazy_versions = !resolution.lazy_default_versions.is_empty();
     let versions = options.sections.lld && (lazy_versions || files.iter().any(|file| file.versioned_globals));
     // LLD lists a defined global under its name before any default version.
