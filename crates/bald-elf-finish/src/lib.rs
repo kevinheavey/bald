@@ -495,7 +495,7 @@ pub fn finish_link_expanded<'link>(
         let alignment_padding = bald_elf_partial_align::prepare(&files, &mut bin, arch, args.elf.linking.ld_lld)?;
         let script = args.elf.script.script_sections.as_deref();
         let script_reuse = bald_relink_reuse::ReuseStore::ElfPartialScript.open_derived(input_context.cache_read());
-        let policy = (arch, args.elf.linking.ld_lld, !args.common.strip_all, args.elf.linking.orphan_handling);
+        let policy = (arch, args.elf.linking.ld_lld, args.elf.linking.orphan_handling);
         script.map(|sc| report_orphans(diagnostics, sc, &bin.outsecs.secs, &bin.placements, policy)).transpose()?;
         let script_symbols = match script {
             Some(sc) => Some(bald_layout_script_relocatable::assign_reusing(
