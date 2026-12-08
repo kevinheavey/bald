@@ -48,11 +48,11 @@ pub fn run_impl(
     opts.record_patch = relink::records_patches(&opts);
     opts.input_trace = (opts.trace || !opts.trace_symbols.is_empty()).then(|| std::sync::Arc::new(Default::default()));
     let recording = process && opts.record_patch && opts.output.as_os_str() != "-";
-    let _recording = recording.then(|| recording_lock(&opts.output)).flatten();
+    let lock = recording.then(|| recording_lock(&opts.output)).flatten();
     let early =
         process && bald_subprocess::early_exit_worth(&opts.output, opts.inputs.iter().map(|(p, _)| p.as_path()));
     let done = ((recording || early) && opts.fork && !bald_env::isolated::active())
-        .then(|| bald_subprocess::fork_early_exit(&opts.output))
+        .then(|| bald_subprocess::fork_early_exit(&opts.output, lock.as_ref()))
         .flatten();
     // In a build, workers past the recipe's own slot wait for capacity.
     let automatic = process && opts.threads.is_none() && !workers.configured();
@@ -67,7 +67,9 @@ pub fn run_impl(
 }
 
 /// Block until no other link of `output` is recording its cache, then hold
-/// the lock. A forked child inherits it and keeps it until it exits.
+/// the lock. A forked child inherits it and keeps it until it exits (or execs
+/// the LTO plugin host, which takes it again); the waiting parent drops its
+/// copy so that host does not wait for its own parent.
 fn recording_lock(output: &std::path::Path) -> Option<std::fs::File> {
     let mut path = output.as_os_str().to_owned();
     path.push(".bald-cache.lock");
