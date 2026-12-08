@@ -162,6 +162,8 @@ vars! {
     MakeFlags = "MAKEFLAGS",
     /// Legacy Make flags.
     MFlags = "MFLAGS",
+    /// Unix terminal name used for automatic diagnostic color.
+    Term = "TERM",
 }
 
 impl Var {

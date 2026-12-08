@@ -1,3 +1,6 @@
+#[cfg(unix)]
+mod terminal;
+
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, AtomicUsize, Ordering};
 
@@ -8,8 +11,8 @@ pub fn requested_color(args: &[&str]) -> bool {
 
 /// Resolve early error color using the selected frontend's operand grammar.
 /// Scan only through the last candidate and do no grammar work without one.
-pub fn color_with_operands(args: &[&str], separate_value: impl Fn(&str) -> bool) -> bool {
-    let Some(last_candidate) = args.iter().rposition(|arg| color_value(arg).is_some()) else { return false };
+pub fn color_mode_with_operands(args: &[&str], separate_value: impl Fn(&str) -> bool) -> ColorMode {
+    let Some(last_candidate) = args.iter().rposition(|arg| color_value(arg).is_some()) else { return ColorMode::Auto };
     let mut last = None;
     let mut operand = false;
     for (at, &arg) in args.iter().enumerate() {
@@ -26,13 +29,15 @@ pub fn color_with_operands(args: &[&str], separate_value: impl Fn(&str) -> bool)
         }
         operand = !operand && separate_value(arg);
     }
-    last.and_then(ColorMode::parse).is_some_and(ColorMode::enabled)
+    last.and_then(ColorMode::parse).unwrap_or(ColorMode::Auto)
 }
 
 /// The supported values of a diagnostic color option.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(u8)]
 pub enum ColorMode {
-    Always,
     Never,
+    Always,
     Auto,
 }
 
@@ -52,7 +57,19 @@ impl ColorMode {
         match self {
             Self::Always => true,
             Self::Never => false,
-            Self::Auto => std::io::IsTerminal::is_terminal(&std::io::stderr()),
+            Self::Auto => {
+                if !std::io::IsTerminal::is_terminal(&std::io::stderr()) {
+                    return false;
+                }
+                #[cfg(unix)]
+                {
+                    terminal::has_colors()
+                }
+                #[cfg(not(unix))]
+                {
+                    true
+                }
+            }
         }
     }
 }
@@ -86,7 +103,7 @@ pub struct Diagnostics {
     fatal: AtomicBool,
     recoverable_errors: AtomicBool,
     retained: Mutex<Option<Vec<String>>>,
-    color: AtomicBool,
+    color: AtomicU8,
     quiet: AtomicBool,
     // Bit 0 enables demangling; bit 1 selects LLVM rather than GNU spelling.
     name_style: AtomicU8,
@@ -109,7 +126,7 @@ impl Default for Diagnostics {
             fatal: AtomicBool::new(false),
             recoverable_errors: AtomicBool::new(false),
             retained: Mutex::new(None),
-            color: AtomicBool::new(false),
+            color: AtomicU8::new(ColorMode::Never as u8),
             quiet: AtomicBool::new(false),
             // ld and mold demangle symbol names in diagnostics by default.
             name_style: AtomicU8::new(1),
@@ -155,7 +172,7 @@ impl Diagnostics {
         }
         // lld prints a warning `--fatal-warnings` made an error as one.
         let warning = warning && !self.fatal.load(Ordering::Relaxed);
-        let prefix = match (warning, self.color.load(Ordering::Relaxed)) {
+        let prefix = match (warning, self.color_enabled()) {
             (true, true) => "bald: \x1b[1;35mwarning:\x1b[0m ",
             (true, false) => "bald: warning: ",
             (false, true) => "bald: \x1b[1;31merror:\x1b[0m ",
@@ -176,8 +193,22 @@ impl Diagnostics {
         self.retained.lock().unwrap().take().unwrap_or_default()
     }
 
-    pub fn set_color(&self, enabled: bool) {
-        self.color.store(enabled, Ordering::Relaxed);
+    pub fn set_color(&self, mode: ColorMode) {
+        self.color.store(mode as u8, Ordering::Relaxed);
+    }
+
+    /// Resolve automatic color on the first diagnostic of this link.
+    pub fn color_enabled(&self) -> bool {
+        let mode = self.color.load(Ordering::Relaxed);
+        if mode != ColorMode::Auto as u8 {
+            return mode == ColorMode::Always as u8;
+        }
+        let enabled = ColorMode::Auto.enabled();
+        let resolved = if enabled { ColorMode::Always } else { ColorMode::Never };
+        match self.color.compare_exchange(mode, resolved as u8, Ordering::Relaxed, Ordering::Relaxed) {
+            Ok(_) => enabled,
+            Err(current) => current == ColorMode::Always as u8,
+        }
     }
 
     /// `-w`/`--no-warnings`: stop displaying and counting warnings.

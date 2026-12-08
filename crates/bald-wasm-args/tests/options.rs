@@ -128,8 +128,8 @@ fn filenames_with_equals_keep_their_input_positions_and_archive_modes() {
     let first = "input=--color-diagnostics.o";
     let archive = "archive=--no-whole-archive.a";
     let args = [first, "", "--whole-archive", archive, "--no-whole-archive", "--", "--color-diagnostics"];
-    let (opts, _) = parse(&args, false).unwrap().unwrap();
+    let (opts, diagnostics) = parse(&args, false).unwrap().unwrap();
     assert_eq!(opts.inputs, [(first.into(), false), (archive.into(), true), ("--color-diagnostics".into(), false)]);
     assert_eq!(opts.direct_inputs, [first, archive].map(|path| (path.as_ptr() as usize, path.len())));
-    assert!(!opts.color_diagnostics);
+    assert_eq!(diagnostics.color_enabled(), bald_args_diagnostics::ColorMode::Auto.enabled());
 }

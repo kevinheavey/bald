@@ -722,11 +722,12 @@ fn parse_with(
             print!("{}", bald_args_gnu_defaults::lld_version(false));
         }
     }
-    if let Some(value) = color_option.and_then(bald_args_diagnostics::color_value) {
-        opts.color_diagnostics = ColorMode::parse(value)
-            .ok_or_else(|| message(format!("unknown option: --color-diagnostics={value}")))?
-            .enabled();
-    }
+    let color = match color_option.and_then(bald_args_diagnostics::color_value) {
+        Some(value) => {
+            ColorMode::parse(value).ok_or_else(|| message(format!("unknown option: --color-diagnostics={value}")))?
+        }
+        None => ColorMode::Auto,
+    };
     if let Some(error) = option_error {
         return Err(error);
     }
@@ -880,7 +881,7 @@ fn parse_with(
         opts.reproduce = Some(path.into());
     }
     let diagnostics = bald_args_diagnostics::Diagnostics::default();
-    diagnostics.set_color(opts.color_diagnostics);
+    diagnostics.set_color(color);
     diagnostics.set_error_limit(opts.error_limit);
     if opts.fatal_warnings {
         diagnostics.report_warnings_as_errors();

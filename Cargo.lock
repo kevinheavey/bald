@@ -372,6 +372,7 @@ version = "1.0.0"
 dependencies = [
  "bald-args-spelling",
  "bald-demangle",
+ "bald-env",
  "bald-input-file-name",
 ]
 
