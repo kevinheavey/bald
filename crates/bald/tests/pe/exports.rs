@@ -143,8 +143,11 @@ fn definition_constant_and_description_match_the_references() {
         .output()
         .unwrap();
     assert!(!lld.status.success());
+    // `constant` is GNU ld's attribute but another export name to lld-link.
+    let described_msvc = t.path("described_msvc.def");
+    fs::write(&described_msvc, "LIBRARY described\nDESCRIPTION \"a library\"\nEXPORTS\n get\n").unwrap();
     let bald = bald_lld_dll(&t, &t.path("described_bald.dll"))
-        .arg(format!("/def:{}", described.display()))
+        .arg(format!("/def:{}", described_msvc.display()))
         .arg(&object)
         .output()
         .unwrap();
