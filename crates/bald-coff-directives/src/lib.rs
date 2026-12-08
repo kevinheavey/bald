@@ -102,9 +102,20 @@ fn split(token: &[u8]) -> Option<(&[u8], Option<&[u8]>)> {
 }
 
 /// lld's (LLVM's TokenizeWindowsCommandLine) separators.
-fn separator(byte: u8) -> bool {
+const fn separator(byte: u8) -> bool {
     matches!(byte, b' ' | b'\t' | b'\r' | b'\n' | 0)
 }
+
+/// The bytes that end a plain run within a token: separators and quoting.
+static SPECIAL: [bool; 256] = {
+    let mut table = [false; 256];
+    let mut byte = 0;
+    while byte < 256 {
+        table[byte] = separator(byte as u8) || byte == b'\\' as usize || byte == b'"' as usize;
+        byte += 1;
+    }
+    table
+};
 
 // The caller has checked the first byte is ordinary. Probe nearby delimiters
 // inline, reserving the dispatched search for longer plain spans.
@@ -169,6 +180,16 @@ fn token(data: &[u8], start: usize) -> (usize, Cow<'_, [u8]>) {
     let mut out: Option<Vec<u8>> = None;
     let mut at = start;
     while at < data.len() {
+        // Skip a plain run with one table lookup a byte: rustc's MinGW objects
+        // carry megabytes of `-exclude-symbols:` tokens without quotes.
+        let plain = data[at..].iter().position(|&byte| SPECIAL[usize::from(byte)]).unwrap_or(data.len() - at);
+        if let Some(out) = &mut out {
+            out.extend_from_slice(&data[at..at + plain]);
+        }
+        at += plain;
+        if at == data.len() {
+            break;
+        }
         let byte = data[at];
         if separator(byte) {
             break;
