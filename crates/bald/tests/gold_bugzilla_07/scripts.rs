@@ -264,7 +264,6 @@ fn pr_16781_check(f: &Fixture) {
 /// unaligned offset. With the report's script (`/DISCARD/ : { *(*) }`),
 /// the variable must be 4096-byte aligned as with GNU ld.
 #[test]
-#[ignore = "Bald has this bug (gold PR 16781): ld.lld 18 also rejects `/DISCARD/ : { *(*) }` (\"discarding .shstrtab section is not allowed\") (gold PR 16781)"]
 fn pr_16781_aligned_bss_in_memory_region_discard_all() {
     let Some(f) = Fixture::native(&["as"]) else { return };
     let out = pr_16781_link(&f, "*( * )");
