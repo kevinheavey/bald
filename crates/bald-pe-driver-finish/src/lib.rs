@@ -631,7 +631,10 @@ pub fn finish<'link>(
             let image = overlap_image.then_some((image, MAX_PARALLEL_IMAGE_BYTES));
             link_with_pdb_timed(objects, &imports, opts, timer, image)?
         })
-    })?;
+    })
+    // A failed link still reports what loading found, as lld-link and
+    // link.exe do: a library for another machine explains undefined symbols.
+    .inspect_err(|_| warnings.iter().for_each(|warning| diagnostics.warn(format_args!("{warning}"))))?;
     timer.phase("pe-link");
     if let Some(reuse) = &opts.replan {
         // The deferred record adds to the store: it saves it once done.

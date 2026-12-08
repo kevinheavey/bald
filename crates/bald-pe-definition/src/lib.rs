@@ -222,6 +222,12 @@ fn image_version(source: &str, line: usize, tokens: &[Token], gnu: bool) -> Resu
     };
     Ok((parse(major)?, parse(minor)?))
 }
+/// The obsolete `NAME`/`LIBRARY` application types link.exe ignores.
+const APPLICATION_TYPES: [&str; 3] = ["WINDOWAPI", "WINDOWCOMPAT", "NOTWINDOWCOMPAT"];
+/// link.exe's LNK4017 for a `.def` keyword it ignores.
+fn ignored(source: &str, line: usize, keyword: &BStr) -> String {
+    format!("{source}:{line}: {keyword} statement not supported for the target platform; ignored")
+}
 const STATEMENTS: [&str; 15] = [
     "SECTIONS",
     "SEGMENTS",
@@ -627,6 +633,11 @@ pub fn parse_module_definition(source: &str, data: &[u8], gnu: bool) -> Result<M
             let mut at =
                 usize::from(tokens.get(1).and_then(Token::word).is_some() && !(gnu && is_keyword(&tokens[1], "BASE")))
                     + 1;
+            // link.exe ignores the obsolete application types (LLD #48151).
+            while !gnu && tokens.get(at).is_some_and(|token| APPLICATION_TYPES.iter().any(|&k| is_keyword(token, k))) {
+                result.warnings.push(ignored(source, line_number, tokens[at].word().map_or_default(|(word, _)| word)));
+                at += 1;
+            }
             if at < tokens.len() {
                 if !is_keyword(&tokens[at], "BASE") {
                     return Err(bald_error::unsupported(format!(
@@ -682,8 +693,10 @@ pub fn parse_module_definition(source: &str, data: &[u8], gnu: bool) -> Result<M
             continue;
         }
         if is_keyword(&tokens[0], "DESCRIPTION") {
-            // lld-link 23 has no DESCRIPTION.
-            bail!("{source}:{line_number}: unknown directive `DESCRIPTION`");
+            // link.exe ignores DESCRIPTION with LNK4017 (lld-link 23 rejects it, LLD #48151).
+            block_mode = Block::Other;
+            result.warnings.push(ignored(source, line_number, "DESCRIPTION".into()));
+            continue;
         }
         if gnu && is_keyword(&tokens[0], "IMPORTS") {
             block_mode = Block::Imports;

@@ -117,7 +117,8 @@ fn short_import_types(implib: &Path) -> (Vec<String>, String) {
 /// `.def` CONSTANT as each reference reads it: lld-link 23 makes the import
 /// member IMPORT_OBJECT_CONST (type 2, even with DATA) offering the bare name
 /// and `__imp_`; GNU ld (either case) changes nothing. GNU ld also takes and
-/// ignores `DESCRIPTION "text"`, which lld-link 23 rejects.
+/// ignores `DESCRIPTION "text"`, which lld-link 23 rejects; Bald's lld-link
+/// ignores it with a warning, as link.exe does (LNK4017, LLD #48151).
 #[test]
 fn definition_constant_and_description_match_the_references() {
     if !tools() || !has("llvm-nm") {
@@ -131,7 +132,7 @@ fn definition_constant_and_description_match_the_references() {
     let libraries = reference_import_libraries(&t, "constant", &object, &definition, short_import_types);
     assert_eq!(libraries[0].0, ["both 2", "get 0", "value 2"]);
     assert_eq!(libraries[0], libraries[1]);
-    // lld-link 23 has no DESCRIPTION; GNU ld ignores it.
+    // lld-link 23 has no DESCRIPTION; link.exe and GNU ld ignore it.
     let described = t.path("described.def");
     fs::write(&described, "LIBRARY described\nDESCRIPTION \"a library\"\nEXPORTS\n get constant\n").unwrap();
     let lld = reference_lld(Flavor::LldLink)
@@ -147,7 +148,9 @@ fn definition_constant_and_description_match_the_references() {
         .arg(&object)
         .output()
         .unwrap();
-    assert!(!bald.status.success());
+    let warning = String::from_utf8_lossy(&bald.stderr);
+    assert!(bald.status.success(), "{warning}");
+    assert!(warning.contains("DESCRIPTION statement not supported"), "{warning}");
     let gnu = t.path("described.dll");
     let gnu_implib = t.path("described_gnu.lib");
     run(bald_dll(&gnu).arg("--out-implib").arg(&gnu_implib).arg(&described).arg(&object));

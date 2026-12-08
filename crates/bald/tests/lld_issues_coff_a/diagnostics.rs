@@ -40,7 +40,6 @@ fn lld_35449_directive_include_error_names_the_object() {
 /// a cryptic undefined-symbol error; link.exe warns that the library's
 /// machine type conflicts with the target (LNK4272).
 #[test]
-#[ignore = "Bald shares LLD #38313: no diagnostic names the x64 library whose machine conflicts with x86"]
 fn lld_38313_wrong_machine_library_is_diagnosed() {
     let Some(t) = ready() else { return };
     if !has("llvm-dlltool") {
