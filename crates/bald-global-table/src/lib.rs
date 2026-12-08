@@ -1,7 +1,8 @@
-//! The resolved global table and its views. The table keeps each field of
-//! every global in a column of its own (struct of arrays), so a pass that
-//! reads definitions streams 24 bytes a global, not a whole record. Consumers
-//! read and write globals only through `GlobalRef` and `GlobalMut`.
+//! The resolved global table and its views. The table keeps its globals in
+//! three columns (definitions; state and name length; value and name start),
+//! so a pass that reads definitions streams 24 bytes a global, not a whole
+//! record. Consumers read and write globals only through `GlobalRef` and
+//! `GlobalMut`.
 use bald_elf_types::STT_NOTYPE;
 use bald_elf_types::{STB_GLOBAL, STB_WEAK};
 use bald_global_name::NamePtr;
@@ -12,7 +13,7 @@ use bald_global_record::{
 use bald_input_types::{FileId, SymbolValue};
 use rayon::prelude::*;
 
-/// One global's binding state, a table column of its own (8 bytes).
+/// One global's binding state (12 bytes).
 #[derive(Clone, Copy)]
 pub struct State {
     pub(crate) rank: u8,
@@ -54,14 +55,29 @@ pub struct Global<'link> {
     pub(crate) name: Name<'link>,
 }
 
-/// Every resolved global, indexed by `GlobalId`.
+/// A global's binding state and name length, one 16-byte column.
+#[derive(Clone, Copy)]
+struct Core {
+    state: State,
+    name_len: u32,
+}
+const _: [(); 16] = [(); size_of::<Core>()];
+
+/// The rest: what layout fills in, and where the name starts.
+#[derive(Clone, Copy)]
+struct Tail<'link> {
+    value: SymbolValue,
+    name_start: NamePtr<'link>,
+}
+
+/// Every resolved global, indexed by `GlobalId`, in three columns: dense
+/// definitions and states for the passes that scan them, while a first
+/// sight of a global writes three cache lines, not one per field.
 #[derive(Default)]
 pub struct GlobalTable<'link> {
     defs: Vec<Definition>,
-    values: Vec<SymbolValue>,
-    states: Vec<State>,
-    name_starts: Vec<NamePtr<'link>>,
-    name_lens: Vec<u32>,
+    cores: Vec<Core>,
+    tails: Vec<Tail<'link>>,
 }
 
 /// One global, read-only.
@@ -470,9 +486,20 @@ impl<'a, 'link> IntoIterator for &'a GlobalTable<'link> {
 
 impl<'link> GlobalTable<'link> {
     pub fn with_capacity(capacity: usize) -> Self {
-        let mut table = Self::default();
-        table.reserve(capacity);
-        table
+        if capacity < 1 << 16 {
+            return Self {
+                defs: Vec::with_capacity(capacity),
+                cores: Vec::with_capacity(capacity),
+                tails: Vec::with_capacity(capacity),
+            };
+        }
+        // A fresh large column costs a page fault on its allocating thread
+        // (the allocator writes into it): take the columns' in parallel.
+        let ((defs, cores), tails) = rayon::join(
+            || rayon::join(|| Vec::with_capacity(capacity), || Vec::with_capacity(capacity)),
+            || Vec::with_capacity(capacity),
+        );
+        Self { defs, cores, tails }
     }
     /// A table over rows.
     pub fn from_records(rows: Vec<Global<'link>>) -> Self {
@@ -497,17 +524,14 @@ impl<'link> GlobalTable<'link> {
     }
     pub fn reserve(&mut self, additional: usize) {
         self.defs.reserve(additional);
-        self.values.reserve(additional);
-        self.states.reserve(additional);
-        self.name_starts.reserve(additional);
-        self.name_lens.reserve(additional);
+        self.cores.reserve(additional);
+        self.tails.reserve(additional);
     }
     pub fn push(&mut self, row: Global<'link>) {
-        self.defs.push(row.def);
-        self.values.push(row.value);
-        self.states.push(row.state);
-        self.name_starts.push(row.name.start);
-        self.name_lens.push(row.name.len);
+        let (def, core, tail) = split(row);
+        self.defs.push(def);
+        self.cores.push(core);
+        self.tails.push(tail);
     }
     pub fn extend(&mut self, rows: impl IntoIterator<Item = Global<'link>>) {
         for row in rows {
@@ -522,13 +546,7 @@ impl<'link> GlobalTable<'link> {
             copy.append(&mut column);
             copy
         }
-        Self {
-            defs: fresh(self.defs),
-            values: fresh(self.values),
-            states: fresh(self.states),
-            name_starts: fresh(self.name_starts),
-            name_lens: fresh(self.name_lens),
-        }
+        Self { defs: fresh(self.defs), cores: fresh(self.cores), tails: fresh(self.tails) }
     }
     pub fn clear(&mut self) {
         self.truncate(0);
@@ -540,40 +558,22 @@ impl<'link> GlobalTable<'link> {
     }
     pub fn truncate(&mut self, len: usize) {
         self.defs.truncate(len);
-        self.values.truncate(len);
-        self.states.truncate(len);
-        self.name_starts.truncate(len);
-        self.name_lens.truncate(len);
+        self.cores.truncate(len);
+        self.tails.truncate(len);
     }
     /// Global `index`; panics past the end.
     #[inline]
     pub fn at(&self, index: usize) -> GlobalRef<'_, 'link> {
         let def = &self.defs[index];
         // SAFETY: every column has the definitions' length, checked above.
-        unsafe {
-            GlobalRef {
-                def,
-                value: self.values.get_unchecked(index),
-                state: self.states.get_unchecked(index),
-                name_start: self.name_starts.get_unchecked(index),
-                name_len: self.name_lens.get_unchecked(index),
-            }
-        }
+        unsafe { view(def, self.cores.get_unchecked(index), self.tails.get_unchecked(index)) }
     }
     /// Global `index`, writable; panics past the end.
     #[inline]
     pub fn at_mut(&mut self, index: usize) -> GlobalMut<'_, 'link> {
         let def = &mut self.defs[index];
         // SAFETY: every column has the definitions' length, checked above.
-        unsafe {
-            GlobalMut {
-                def,
-                value: self.values.get_unchecked_mut(index),
-                state: self.states.get_unchecked_mut(index),
-                name_start: self.name_starts.get_unchecked_mut(index),
-                name_len: self.name_lens.get_unchecked_mut(index),
-            }
-        }
+        unsafe { view_mut(def, self.cores.get_unchecked_mut(index), self.tails.get_unchecked_mut(index)) }
     }
     #[inline]
     pub fn get(&self, index: usize) -> Option<GlobalRef<'_, 'link>> {
@@ -590,70 +590,22 @@ impl<'link> GlobalTable<'link> {
         Iter { table: self, range: 0..self.len() }
     }
     pub fn iter_mut(&mut self) -> impl DoubleEndedIterator<Item = GlobalMut<'_, 'link>> + ExactSizeIterator {
-        let columns = self.columns_mut();
-        columns
-            .defs
-            .iter_mut()
-            .zip(columns.values.iter_mut())
-            .zip(columns.states.iter_mut())
-            .zip(columns.name_starts.iter_mut())
-            .zip(columns.name_lens.iter_mut())
-            .map(|((((def, value), state), name_start), name_len)| GlobalMut {
-                def,
-                value,
-                state,
-                name_start,
-                name_len,
-            })
+        let tails = self.cores.iter_mut().zip(self.tails.iter_mut());
+        self.defs.iter_mut().zip(tails).map(|(def, (core, tail))| view_mut(def, core, tail))
     }
     pub fn par_iter(&self) -> impl IndexedParallelIterator<Item = GlobalRef<'_, 'link>> {
         (0..self.len()).into_par_iter().map(|index| self.at(index))
     }
     pub fn par_iter_mut(&mut self) -> impl IndexedParallelIterator<Item = GlobalMut<'_, 'link>> {
-        let columns = self.columns_mut();
-        (
-            columns.defs.par_iter_mut(),
-            columns.values.par_iter_mut(),
-            columns.states.par_iter_mut(),
-            columns.name_starts.par_iter_mut(),
-            columns.name_lens.par_iter_mut(),
-        )
+        (self.defs.par_iter_mut(), self.cores.par_iter_mut(), self.tails.par_iter_mut())
             .into_par_iter()
-            .map(|(def, value, state, name_start, name_len)| GlobalMut {
-                def,
-                value,
-                state,
-                name_start,
-                name_len,
-            })
+            .map(|(def, core, tail)| view_mut(def, core, tail))
     }
     /// Disjoint runs of `size` globals (the last shorter), writable in parallel.
     pub fn par_chunks_mut(&mut self, size: usize) -> impl IndexedParallelIterator<Item = GlobalsMut<'_, 'link>> {
-        let columns = self.columns_mut();
-        (
-            columns.defs.par_chunks_mut(size),
-            columns.values.par_chunks_mut(size),
-            columns.states.par_chunks_mut(size),
-            columns.name_starts.par_chunks_mut(size),
-            columns.name_lens.par_chunks_mut(size),
-        )
+        (self.defs.par_chunks_mut(size), self.cores.par_chunks_mut(size), self.tails.par_chunks_mut(size))
             .into_par_iter()
-            .map(|(defs, values, states, name_starts, name_lens)| GlobalsMut {
-                defs,
-                values,
-                states,
-                name_starts,
-                name_lens,
-            })
-    }
-    fn columns_mut(&mut self) -> GlobalsMut<'_, 'link> {
-        GlobalsMut {
-            defs: &mut self.defs,
-            values: &mut self.values,
-            states: &mut self.states,
-            name_starts: &mut self.name_starts,
-            name_lens: &mut self.name_lens,
-        }
+            .map(|(defs, cores, tails)| GlobalsMut { defs, cores, tails })
     }
     /// Room for `len` globals past the end, to be written in place by
     /// disjoint `Spare::write`s before `assume_written`.
@@ -662,10 +614,8 @@ impl<'link> GlobalTable<'link> {
         let base = self.len();
         Spare {
             defs: self.defs.spare_capacity_mut().as_mut_ptr().cast(),
-            values: self.values.spare_capacity_mut().as_mut_ptr().cast(),
-            states: self.states.spare_capacity_mut().as_mut_ptr().cast(),
-            name_starts: self.name_starts.spare_capacity_mut().as_mut_ptr().cast(),
-            name_lens: self.name_lens.spare_capacity_mut().as_mut_ptr().cast(),
+            cores: self.cores.spare_capacity_mut().as_mut_ptr().cast(),
+            tails: self.tails.spare_capacity_mut().as_mut_ptr().cast(),
             len,
             base,
             _table: std::marker::PhantomData,
@@ -677,25 +627,37 @@ impl<'link> GlobalTable<'link> {
     /// Every one of them was written through `Spare::write`.
     pub unsafe fn assume_written(&mut self, len: usize) {
         let new = self.len() + len;
-        // SAFETY: the caller wrote every slot below `new` in every column.
+        // SAFETY: the caller wrote every slot below `new` in both columns.
         unsafe {
             self.defs.set_len(new);
-            self.values.set_len(new);
-            self.states.set_len(new);
-            self.name_starts.set_len(new);
-            self.name_lens.set_len(new);
+            self.cores.set_len(new);
+            self.tails.set_len(new);
         }
     }
+}
+
+#[inline(always)]
+fn split(row: Global<'_>) -> (Definition, Core, Tail<'_>) {
+    (row.def, Core { state: row.state, name_len: row.name.len }, Tail { value: row.value, name_start: row.name.start })
+}
+#[inline(always)]
+fn view<'a, 'link>(def: &'a Definition, core: &'a Core, tail: &'a Tail<'link>) -> GlobalRef<'a, 'link> {
+    let Core { state, name_len } = core;
+    GlobalRef { def, value: &tail.value, state, name_start: &tail.name_start, name_len }
+}
+#[inline(always)]
+fn view_mut<'a, 'link>(def: &'a mut Definition, core: &'a mut Core, tail: &'a mut Tail<'link>) -> GlobalMut<'a, 'link> {
+    let Core { state, name_len } = core;
+    let Tail { value, name_start } = tail;
+    GlobalMut { def, value, state, name_start, name_len }
 }
 
 /// Uninitialized room past a table's end, written in place by disjoint
 /// tasks (resolution's shard walks).
 pub struct Spare<'t, 'link> {
     defs: *mut Definition,
-    values: *mut SymbolValue,
-    states: *mut State,
-    name_starts: *mut NamePtr<'link>,
-    name_lens: *mut u32,
+    cores: *mut Core,
+    tails: *mut Tail<'link>,
     len: usize,
     base: usize,
     _table: std::marker::PhantomData<&'t mut GlobalTable<'link>>,
@@ -724,13 +686,12 @@ impl<'link> Spare<'_, 'link> {
     #[inline]
     pub unsafe fn write(&self, index: usize, row: Global<'link>) {
         debug_assert!(index < self.len);
+        let (def, core, tail) = split(row);
         // SAFETY: in the reserved room, and this caller's alone.
         unsafe {
-            self.defs.add(index).write(row.def);
-            self.values.add(index).write(row.value);
-            self.states.add(index).write(row.state);
-            self.name_starts.add(index).write(row.name.start);
-            self.name_lens.add(index).write(row.name.len);
+            self.defs.add(index).write(def);
+            self.cores.add(index).write(core);
+            self.tails.add(index).write(tail);
         }
     }
     /// A read-only view of an initialized slot.
@@ -741,15 +702,7 @@ impl<'link> Spare<'_, 'link> {
     pub unsafe fn at(&self, index: usize) -> GlobalRef<'_, 'link> {
         debug_assert!(index < self.len);
         // SAFETY: initialized and in the room; no writer now.
-        unsafe {
-            GlobalRef {
-                def: &*self.defs.add(index),
-                value: &*self.values.add(index),
-                state: &*self.states.add(index),
-                name_start: &*self.name_starts.add(index),
-                name_len: &*self.name_lens.add(index),
-            }
-        }
+        unsafe { view(&*self.defs.add(index), &*self.cores.add(index), &*self.tails.add(index)) }
     }
     /// A writable view of an initialized slot.
     ///
@@ -759,25 +712,15 @@ impl<'link> Spare<'_, 'link> {
     pub unsafe fn at_mut(&self, index: usize) -> GlobalMut<'_, 'link> {
         debug_assert!(index < self.len);
         // SAFETY: initialized, in the room, and this caller's alone.
-        unsafe {
-            GlobalMut {
-                def: &mut *self.defs.add(index),
-                value: &mut *self.values.add(index),
-                state: &mut *self.states.add(index),
-                name_start: &mut *self.name_starts.add(index),
-                name_len: &mut *self.name_lens.add(index),
-            }
-        }
+        unsafe { view_mut(&mut *self.defs.add(index), &mut *self.cores.add(index), &mut *self.tails.add(index)) }
     }
 }
 
 /// A run of globals, writable: one task's part of `par_chunks_mut`.
 pub struct GlobalsMut<'a, 'link> {
     defs: &'a mut [Definition],
-    values: &'a mut [SymbolValue],
-    states: &'a mut [State],
-    name_starts: &'a mut [NamePtr<'link>],
-    name_lens: &'a mut [u32],
+    cores: &'a mut [Core],
+    tails: &'a mut [Tail<'link>],
 }
 
 impl<'link> GlobalsMut<'_, 'link> {
@@ -793,15 +736,7 @@ impl<'link> GlobalsMut<'_, 'link> {
     pub fn at(&self, index: usize) -> GlobalRef<'_, 'link> {
         let def = &self.defs[index];
         // SAFETY: every column has the definitions' length, checked above.
-        unsafe {
-            GlobalRef {
-                def,
-                value: self.values.get_unchecked(index),
-                state: self.states.get_unchecked(index),
-                name_start: self.name_starts.get_unchecked(index),
-                name_len: self.name_lens.get_unchecked(index),
-            }
-        }
+        unsafe { view(def, self.cores.get_unchecked(index), self.tails.get_unchecked(index)) }
     }
     #[inline]
     pub fn get(&self, index: usize) -> Option<GlobalRef<'_, 'link>> {
@@ -811,15 +746,7 @@ impl<'link> GlobalsMut<'_, 'link> {
     pub fn at_mut(&mut self, index: usize) -> GlobalMut<'_, 'link> {
         let def = &mut self.defs[index];
         // SAFETY: every column has the definitions' length, checked above.
-        unsafe {
-            GlobalMut {
-                def,
-                value: self.values.get_unchecked_mut(index),
-                state: self.states.get_unchecked_mut(index),
-                name_start: self.name_starts.get_unchecked_mut(index),
-                name_len: self.name_lens.get_unchecked_mut(index),
-            }
-        }
+        unsafe { view_mut(def, self.cores.get_unchecked_mut(index), self.tails.get_unchecked_mut(index)) }
     }
     pub fn iter(&self) -> impl Iterator<Item = GlobalRef<'_, 'link>> {
         (0..self.len()).map(|index| self.at(index))
