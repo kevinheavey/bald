@@ -12,6 +12,7 @@ rust-version.workspace = true
 bald-error-core.workspace = true
 rustc-hash.workspace = true
 bald-input-file-name.workspace = true
+bald-input-load.workspace = true
 bald-input-name.workspace = true
 bald-coff.workspace = true
 bald-coff-types.workspace = true

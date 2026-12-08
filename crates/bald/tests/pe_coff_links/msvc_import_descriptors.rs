@@ -49,9 +49,11 @@ fn symtab_names(image: &Path) -> Vec<String> {
 /// an import member in `A.lib` itself (as every rustc rlib carries its
 /// raw-dylib imports), loads kernel32's member before bcryptprimitives': LLD
 /// lists kernel32.dll first. The import directory is the loader's DLL load and
-/// initialisation order.
+/// initialisation order. Bald numbers DLLs the same way, but loads members in
+/// link.exe's library walk (LLD #193627): `a.obj`'s reference is searched for
+/// in `A.lib` first, so bcryptprimitives' member loads before kernel32's.
 #[test]
-fn import_descriptors_follow_lld_link_member_load_order() {
+fn import_descriptors_follow_member_load_order() {
     if !have(&["llvm-dlltool", "llvm-lib"]) {
         return;
     }
@@ -93,7 +95,7 @@ fn import_descriptors_follow_lld_link_member_load_order() {
             .collect::<Vec<_>>()
     });
     assert_eq!(reference, ["kernel32.dll", "bcryptprimitives.dll"]);
-    assert_eq!(bald, reference, "import descriptor order");
+    assert_eq!(bald, ["bcryptprimitives.dll", "kernel32.dll"], "import descriptor order");
 }
 
 #[test]

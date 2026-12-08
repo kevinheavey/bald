@@ -46,6 +46,7 @@ pub fn append<'d>(
 }
 
 pub mod drop;
+pub mod library_search;
 pub mod provide;
 
 /// Names changed objects gave up that something else still uses, outside

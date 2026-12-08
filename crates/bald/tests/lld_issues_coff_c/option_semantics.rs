@@ -46,9 +46,10 @@ fn lld_190532_incremental_no_is_accepted_in_drectve() {
 /// LLD #193627: with `link main.obj a.lib b.lib`, where a.lib holds fa.dll's
 /// import members plus a dllimport caller of `print` and b.lib holds fb.dll's
 /// import members plus the object main pulls in (calling `print` directly),
-/// link.exe binds `print` to fb.dll but lld-link to fa.dll.
+/// link.exe binds `print` to fb.dll but lld-link to fa.dll. Bald follows
+/// link.exe: a library member's references are searched for in its own
+/// library first, then the libraries after it, then from the start.
 #[test]
-#[ignore = "Deliberate choice (LLD #193627): print binds to fa.dll from the earlier library, not fb.dll as link.exe does"]
 fn lld_193627_import_from_the_library_of_the_referencing_member() {
     if !coff_tools() || !has("llvm-dlltool") || !has("llvm-lib") {
         eprintln!("skipping: llvm-dlltool or llvm-lib is missing");
