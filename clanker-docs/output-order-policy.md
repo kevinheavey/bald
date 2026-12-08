@@ -1,7 +1,9 @@
 # Output order policy
 
 Exact byte identity with LLD (or GNU ld) is not a requirement for bald's ELF
-output. Behaviour compatibility and determinism are.
+output. Behaviour compatibility and determinism are. The same holds for PE/COFF
+output in the `lld-link` driver; see [PE/COFF](#pecoff) for how the rules
+carry over.
 
 ## Requirements
 
@@ -74,6 +76,35 @@ output. Behaviour compatibility and determinism are.
 - `.symtab` globals follow global numbering under both personalities, except
   in links whose IFUNC plan keeps LLD's insertion ranks.
 
+## PE/COFF
+
+The requirements above apply to the `lld-link` driver with these readings
+(decided 2026-12-08):
+
+- **Which members load is unchanged (requirement 1).** In COFF this is a
+  stronger claim than in ELF: an extracted member's `/DEFAULTLIB` directives
+  add libraries to the search, and weak externals that search libraries and
+  `/ALTERNATENAME` fallbacks resolve in passes. Member load order may differ
+  from lld-link's only where the set of loaded members, and the definition
+  each symbol binds to apart from the cases below, stay lld-link's.
+- **Load order may differ.** Bald may take up references in its own
+  deterministic order; for instance it resolves the entry point and the CRT
+  startup code it needs early, where lld-link reaches `mainCRTStartup`'s
+  members after the inputs' other references. As in ELF this changes only
+  the first copy of a `SELECT_ANY` COMDAT that differs between members (an
+  ODR violation: against the MSVC static runtime, a 27-byte rather than
+  30-byte copy of the same template destructor) and the order between
+  sections of different archive members.
+- **Runtime-visible orders (requirement 2).** `.CRT$XC*`/`.CRT$XI*`
+  initializer and `.CRT$XL*` TLS callback order keeps the `$` suffix
+  grouping and, within a group, command-line objects' order and the order
+  within one input; between sections of different archive members it
+  follows Bald's member load order. C++ leaves dynamic initialization order
+  across translation units unspecified.
+
+The GNU driver for MinGW keeps GNU ld's member order, as the ELF GNU driver
+does: there no such exception applies.
+
 ## Verification
 
 - Determinism tests link the same inputs at several thread counts and compare
@@ -89,3 +120,9 @@ output. Behaviour compatibility and determinism are.
   relinked with `--emit-relocs` (member placement moves code); failing
   that, one that loads the same members (`--why-extract`), for changes to
   member load order under requirement 1.
+- PE: `scripts/fuzz-unwind-semantic-pe.py --native` (weekly on Windows,
+  `deep-pe-native.yml`) links against the real MSVC static runtime and compares
+  only the case's own functions; `fuzz-tls-semantic-pe.py` takes the
+  reference's order of archive members' TLS callbacks. Checked 2026-12-08
+  against lld-link with `/map`: on a C++ exception program, the same 250
+  runtime members loaded, in a different order.
