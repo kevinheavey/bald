@@ -44,6 +44,19 @@ struct Plan {
     debug_target: bool,
     defers: bool,
     code: bool,
+    /// What the shared writer would add to the field, for the two forms
+    /// DWARF is made of, when nothing else applies.
+    fast: Fast,
+}
+/// A DWARF field's whole relocation: an addend to add, as the shared writer
+/// would (SECREL's section offset; ADDR64's address or, between debug
+/// sections, offset). Debug data is not loaded: its base relocations are
+/// discarded, so ADDR64 records none.
+#[derive(Clone, Copy)]
+enum Fast {
+    No,
+    Add32(u32),
+    Add64(u64),
 }
 struct SectionJob {
     object: usize,
@@ -309,7 +322,25 @@ fn apply_section(
             && target
                 .out
                 .is_some_and(|out| bald_coff_types::section_family::is_dwarf(&prepared.outsecs[out.index()].name));
+        let routed_absolute = target.absolute && !gnu_section_relative;
+        let fast = if !dwarf || gnu_unresolved || opts.machine != bald_coff_types::IMAGE_FILE_MACHINE_AMD64 {
+            Fast::No
+        } else {
+            match reloc.rtype {
+                bald_coff_types::IMAGE_REL_AMD64_SECREL if !routed_absolute => {
+                    target_section_offset.and_then(|offset| u32::try_from(offset).ok()).map_or(Fast::No, Fast::Add32)
+                }
+                bald_coff_types::IMAGE_REL_AMD64_ADDR64 if debug_target => {
+                    Fast::Add64(target_section_offset.unwrap_or(0))
+                }
+                bald_coff_types::IMAGE_REL_AMD64_ADDR64 if !routed_absolute => {
+                    Fast::Add64(target.rva.wrapping_add(opts.image_base))
+                }
+                _ => Fast::No,
+            }
+        };
         Ok(Step::Apply(Plan {
+            fast,
             target,
             gnu_unresolved,
             gnu_section_relative,
@@ -361,6 +392,7 @@ fn apply_section(
             debug_target,
             defers,
             code,
+            fast,
         } = plan;
         let symbol = &object.symbols[reloc.symbol.index()];
         deferred |= defers;
@@ -372,6 +404,24 @@ fn apply_section(
         }
         if absolute_section {
             applied.absolute_sections.push(job.file_start + reloc.virtual_address as usize);
+        }
+        let at = reloc.virtual_address as usize;
+        match fast {
+            Fast::Add32(addend) => {
+                if let Some(field) = file.get_mut(at..at + 4) {
+                    let value = u32::from_le_bytes(field.try_into().expect("four bytes")).wrapping_add(addend);
+                    field.copy_from_slice(&value.to_le_bytes());
+                    continue;
+                }
+            }
+            Fast::Add64(addend) => {
+                if let Some(field) = file.get_mut(at..at + 8) {
+                    let value = u64::from_le_bytes(field.try_into().expect("eight bytes")).wrapping_add(addend);
+                    field.copy_from_slice(&value.to_le_bytes());
+                    continue;
+                }
+            }
+            Fast::No => {}
         }
         let (target_rva, target_absolute) = maybe_write_range_thunk(
             output,
