@@ -884,7 +884,7 @@ bald-pe-driver-types = { path = "crates/bald-pe-driver-types", version = "1.0.0"
 bald-pe-export = { path = "crates/bald-pe-export", version = "1.0.0" }
 bald-pe-export-request = { path = "crates/bald-pe-export-request", version = "1.0.0" }
 bald-pe-extract-load = { path = "crates/bald-pe-extract-load", version = "1.0.0" }
-bald-pe-extract-scan = { path = "crates/bald-pe-extract-scan", version = "5.0.0" }
+bald-pe-extract-scan = { path = "crates/bald-pe-extract-scan", version = "6.0.0" }
 bald-pe-extract-traverse = { path = "crates/bald-pe-extract-traverse", version = "1.0.0" }
 bald-pe-extract-types = { path = "crates/bald-pe-extract-types", version = "5.0.0" }
 bald-pe-frontend = { path = "crates/bald-pe-frontend", version = "1.0.0" }
