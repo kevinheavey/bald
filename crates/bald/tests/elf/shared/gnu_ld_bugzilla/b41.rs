@@ -539,7 +539,6 @@ fn pr_32867_max_with_symbol_assigned_outside_section() {
 /// `foo@@FOO` ahead of an archive defining `foo` lost to the archive member.
 /// Checks the program binds to the shared library's definition.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 32854): LTO + --as-needed: archive foo wins over shared foo@@FOO (program prints FAIL)"]
 fn pr_32854_lto_prefers_default_versioned_shared_definition() {
     if !elf_x86_64_host() {
         return;

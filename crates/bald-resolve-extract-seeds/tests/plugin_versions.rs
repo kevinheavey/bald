@@ -41,7 +41,7 @@ fn fresh_retention_reuses_first_read_only_outside_groups() {
                             .collect();
                         let first = first_read_libraries(keys, &files, &[1], &[true; 3], &mut None);
                         let initial = as_needed_libraries_demanded(keys, &files, &[1], &[true; 3], &mut None);
-                        let demanded = !weak && (!plugin || !versioned);
+                        let demanded = !weak; // IR and native references alike (GNU ld PR 32854).
                         assert_eq!(first, [early && demanded]);
                         assert_eq!(initial, [(early || grouped) && demanded]);
                         if !grouped {
@@ -197,7 +197,7 @@ fn default_version_alias_distinguishes_native_ir_and_explicit_version_references
                 ];
                 let actual =
                     as_needed_libraries_demanded(storage.name_hash().keys(), &files, &[1], &[true; 2], &mut None);
-                assert_eq!(actual, [!plugin || !versioned || explicit], "{versioned}/{plugin}/{explicit}");
+                assert_eq!(actual, [true], "{versioned}/{plugin}/{explicit}");
             }
         }
     }
@@ -231,14 +231,10 @@ fn version_alias_only_defers_unneeded_plugin_archive_shadows() {
             let seeds = collect_eager_seeds(keys, &files, &table, &|_| None, false, false, (None, &Names::default()));
             let seeded: Vec<_> = files.iter().map(Seeded).collect();
             let mut shadows = dso_shadows(keys, &table, &seeded, &seeds, (0..0, &[]), &|_| None);
-            assert_eq!(shadows.plugin_version_aliases.len(), usize::from(plugin && versioned));
+            assert!(shadows.plugin_version_aliases.is_empty());
             let entry = table.entry_by_name(keys, b"hook").unwrap();
             let reference = QueueEntry::reference_from(&table, entry, 0);
-            assert_eq!(
-                shadows.hides(&reference, 0, table.order(), true),
-                !plugin || !versioned,
-                "{versioned}/{plugin}"
-            );
+            assert!(shadows.hides(&reference, 0, table.order(), true), "{versioned}/{plugin}");
             shadows.plugin_version_aliases.insert((entry.key(), 1));
             assert!(!shadows.hides_plugin_reference(&reference, 1, table.order()));
             shadows.record_active(1);
@@ -262,8 +258,8 @@ fn default_alias_policy_preserves_every_native_plugin_position_order() {
             for plugin in [0, 3, usize::MAX] {
                 seen.plugin_reference = vec![plugin];
                 assert_eq!(seen.reference(0, b"hook@V", &symbol), native.min(plugin));
-                let plain = if versioned { native } else { native.min(plugin) };
-                assert_eq!(seen.reference(0, b"hook", &symbol), plain, "{native}/{plugin}/{versioned}");
+                // A default-version alias takes the IR reference too (GNU ld PR 32854).
+                assert_eq!(seen.reference(0, b"hook", &symbol), native.min(plugin), "{native}/{plugin}/{versioned}");
             }
         }
     }
@@ -306,8 +302,7 @@ fn demand_boundary_distinguishes_native_plugin_and_explicit_aliases() {
                         .collect();
                     let actual =
                         as_needed_libraries_demanded(storage.name_hash().keys(), &files, &[3], &[true; 6], &mut None);
-                    let expected = native.is_some_and(|at| at < 3)
-                        || plugin.is_some_and(|at| at < 3) && (!versioned || name.contains(&b'@'));
+                    let expected = native.is_some_and(|at| at < 3) || plugin.is_some_and(|at| at < 3);
                     assert_eq!(actual, [expected], "{versioned}/{name:?}/{native:?}/{plugin:?}");
                 }
             }
@@ -336,7 +331,7 @@ fn dependency_history_respects_each_library_first_read_and_default_alias_flags()
     assert_eq!(dependencies.reference_at(0, b"hook", &symbol, 5, 5), 3);
     assert!(!original.retain_ir_dependencies);
     symbol.version = Some(b"V");
-    assert_eq!(dependencies.reference_at(0, b"hook", &symbol, 5, 5), usize::MAX);
+    assert_eq!(dependencies.reference_at(0, b"hook", &symbol, 5, 5), 3);
     assert_eq!(dependencies.reference_at(0, b"hook@V", &symbol, 5, 5), 3);
 }
 
@@ -714,12 +709,12 @@ fn embedded_native_reference_keeps_default_alias_as_native() {
             Input { library: None, symbols: &definitions, metadata: &defined, plugin: false, lazy: true },
         ];
         let actual = as_needed_libraries_demanded(keys, &files, &[1], &[true; 3], &mut None);
-        assert_eq!(actual, [native]);
+        assert_eq!(actual, [true]);
         let table = build_lazy_table(keys, &files, &[(&[], 0), (&[], 0), (&defined, 1)]);
         let seeds = collect_eager_seeds(keys, &files, &table, &|_| None, false, false, (None, &Names::default()));
         let seeded: Vec<_> = files.iter().map(Seeded).collect();
         let shadows = dso_shadows(keys, &table, &seeded, &seeds, (0..0, &[]), &|_| None);
         let reference = QueueEntry::reference_from(&table, table.entry_by_name(keys, b"hook").unwrap(), 0);
-        assert_eq!(shadows.hides(&reference, 0, table.order(), true), native);
+        assert!(shadows.hides(&reference, 0, table.order(), true));
     }
 }

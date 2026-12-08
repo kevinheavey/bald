@@ -379,6 +379,11 @@ which plugin Bald selected.
   member.
 - GNU mode keeps a shared library needed by strong IR references even if
   optimization removes them; LLD mode decides from the generated objects.
+- An IR reference keeps an `--as-needed` library and binds its symbols as a
+  native reference does, also when the library defines the name at a default
+  version (`foo@@V`); GNU ld 2.44 let a later archive member win (PR 32854).
+  A definition the IR shares with such a library is exported, as without
+  `--as-needed` (PR 22220).
 - ld.lld's LTO options become LLVMgold options. `--lto-CGO`,
   `--lto-newpm-passes`, `--lto-aa-pipeline`, the vtable checks,
   `--thinlto-single-module` and `--load-pass-plugin` have no plugin
