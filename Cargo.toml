@@ -878,7 +878,7 @@ bald-pe-export-request = { path = "crates/bald-pe-export-request", version = "1.
 bald-pe-extract-load = { path = "crates/bald-pe-extract-load", version = "1.0.0" }
 bald-pe-extract-scan = { path = "crates/bald-pe-extract-scan", version = "2.0.0" }
 bald-pe-extract-traverse = { path = "crates/bald-pe-extract-traverse", version = "1.0.0" }
-bald-pe-extract-types = { path = "crates/bald-pe-extract-types", version = "2.1.0" }
+bald-pe-extract-types = { path = "crates/bald-pe-extract-types", version = "2.2.0" }
 bald-pe-frontend = { path = "crates/bald-pe-frontend", version = "1.0.0" }
 bald-pe-gnu-defaults = { path = "crates/bald-pe-gnu-defaults", version = "1.0.0" }
 bald-pe-gnu-directives = { path = "crates/bald-pe-gnu-directives", version = "1.0.0" }
