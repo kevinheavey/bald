@@ -423,13 +423,25 @@ fn lld_icf_text_prefixes_fold_only_within_their_output() {
             args.extend_from_slice(&["-z", "keep-text-section-prefix"]);
         }
         linked(&dir, &args);
-        let symbols = symbols_by_address(&dir.join("t"));
-        let survivors: Vec<_> = symbols.iter().filter(|name| name.starts_with('g')).collect();
-        assert_eq!(survivors.len(), expected, "keep={keep}: {survivors:?}");
-        if keep {
-            for group in 0..groups.len() {
-                assert!(survivors.iter().any(|name| *name == &format!("g{group}c0")), "{survivors:?}");
-            }
+        // Folded clones keep their names at the kept copy's address
+        // (Mold #1762), so count the distinct addresses.
+        let text = tool("nm", &["-n"], &dir.join("t"));
+        let clones: Vec<(&str, &str)> = text
+            .lines()
+            .filter_map(|line| {
+                let mut fields = line.split_whitespace();
+                let address = fields.next()?;
+                let name = fields.nth(1)?;
+                name.starts_with('g').then_some((address, name))
+            })
+            .collect();
+        let mut addresses: Vec<&str> = clones.iter().map(|&(address, _)| address).collect();
+        addresses.dedup();
+        assert_eq!(addresses.len(), expected, "keep={keep}: {clones:?}");
+        let address = |name: String| clones.iter().find(|&&(_, n)| n == name).map(|&(a, _)| a);
+        for group in 0..groups.len() {
+            assert_eq!(address(format!("g{group}c0")), address(format!("g{group}c1")), "{clones:?}");
+            assert!(address(format!("g{group}c0")).is_some(), "{clones:?}");
         }
     }
 }
