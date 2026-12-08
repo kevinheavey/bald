@@ -237,6 +237,55 @@ fn same_size_edits_patch_loose_objects_and_archive_members() {
     assert!(patched(&stats), "a same-size member edit should patch:\n{stats}");
 }
 
+/// An image whose far branches go through thunks keeps its islands
+/// through same-size edits to the functions around one: the patch matches
+/// a scratch link, thunks and routed branches included.
+#[test]
+fn same_size_edits_patch_images_with_branch_thunks() {
+    let Some(p) = Project::with_sdk() else { return };
+    let far = |main: u32, helper: u32| {
+        format!(
+            r"
+.text
+.globl _main
+.p2align 2
+_main:
+  stp x29, x30, [sp, #-16]!
+  bl _far
+  bl _far
+  mov w1, #{main}
+  mov w0, #0
+  ldp x29, x30, [sp], #16
+  ret
+.zerofill __DATA,__bss,_gap,0x8000000
+.section __FAR,__text,regular,pure_instructions
+.globl _far
+.p2align 2
+_far:
+  b _helper
+.text
+.globl _helper
+.p2align 2
+_helper:
+  mov w2, #{helper}
+  ret
+.subsections_via_symbols
+"
+        )
+    };
+    let object = |main, helper| p.t.cc("far.s", &far(main, helper));
+    let first = object(1, 2);
+    let (out, stats) = p.link("cached", &[&first], true);
+    assert!(!patched(&stats), "{stats}");
+    assert!(std::fs::metadata(&out).unwrap().len() < 1 << 26, "the gap must take no file space");
+    for (main, helper) in [(3, 2), (3, 4)] {
+        p.settle();
+        let edited = object(main, helper);
+        let stats = p.relink(&[&edited], "");
+        assert!(patched(&stats), "a same-size edit beside thunks should patch:\n{stats}");
+    }
+}
+
 #[test]
 fn size_and_string_edits_link_in_full() {
     let Some(p) = Project::new() else { return };
