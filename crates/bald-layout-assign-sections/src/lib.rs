@@ -702,6 +702,18 @@ pub fn prepare<'link>(
         Some(p) => p.headers_size,
         None => ehdr_size(arch) + phnum * phdr_size(arch),
     };
+    if opts.lld
+        && opts.image_base.is_none()
+        && !pic_base
+        && opts.script.is_none()
+        && !opts.headerless
+        && opts.control.section_order.is_empty()
+        && let Some(lowered) =
+            user_placement::lld_placed_base(&outsecs, &order, opts.section_start, (base, page, headers_size))
+    {
+        requested_image_base = lowered;
+    }
+    let base = requested_image_base;
     let implicit_execute_only = opts.execute_only && ordered.is_none();
     let AssignedAddresses {
         headers_addr,

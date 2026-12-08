@@ -161,7 +161,6 @@ fn pr_13023_dot_assignment_stays_relative_under_ld_lld() {
 /// instead); gold has accepted it since 2013, as GNU ld does. It must set
 /// the address of the first (text) segment.
 #[test]
-#[ignore = "Bald has this bug (gold PR 13162): ld.lld 18 rejects -Ttext-segment in favour of --image-base (gold PR 13162)"]
 fn pr_13162_ttext_segment_sets_the_first_segment() {
     let Some(f) = Fixture::native(&["as"]) else { return };
     f.asm("start", START);
