@@ -39,7 +39,6 @@ fn lld_56386_incompatible_archive_member_does_not_hide_a_later_definition() {
 /// tarball without that directory, so replaying its response file fails
 /// with "directory not found" (an error under `-fatal_warnings`).
 #[test]
-#[ignore = "Bald shares LLD #62786: the reproduce tarball leaves out an empty -L directory, so its replay fails"]
 fn lld_62786_reproduce_tarball_replays_with_an_empty_search_directory() {
     let Some(lab) = Lab::new() else { return };
     lab.cc("arm64-apple-macos11", "main.c", "int main(void) { return 0; }\n", &[]);
