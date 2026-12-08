@@ -351,29 +351,66 @@ fn wild_3123_tls_and_non_tls_definitions_are_not_silently_merged() {
     }
 }
 
-/// Wild #3014: a huge COMMON symbol wrapped the .bss size modulo 2^64 and
-/// gave overlapping symbols (a panic in checked builds).
+/// Wild #3014: COMMON symbols whose total size passes 2^64 wrapped the .bss
+/// size and gave overlapping symbols in a too-small section (a panic in
+/// checked builds). GNU ld 2.44, LLD 23 and mold wrap the same way, though
+/// GNU ld and LLD reject one COMMON too large to fit; Bald rejects both.
 #[test]
 fn wild_3014_common_allocation_does_not_wrap() {
     if !elf_x86_64_host() {
         return;
     }
     let t = TestDir::new();
-    let huge = compile_with(&t, "cc", &[], "huge.s", ".comm huge, 0xfffffffffffffff0, 8\n");
-    let small = compile_with(&t, "cc", &[], "small.s", ".comm small, 32, 8\n");
-    let out = Command::new(bald_bfd_executable())
-        .args(["-m", "elf_x86_64", "-shared"])
-        .arg(&huge)
-        .arg(&small)
-        .arg("-o")
-        .arg(t.path("out.so"))
-        .output()
-        .unwrap();
-    // GNU ld and LLD both accept this and wrap .bss the same way, so either
-    // a link or a clean error will do; a crash will not.
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(matches!(out.status.code(), Some(0 | 1)), "{:?}: {stderr}", out.status);
-    assert!(!stderr.contains("panicked"), "{stderr}");
+    let objects = |name: &str, source: &str| compile_with(&t, "cc", &[], name, source);
+    let huge = objects("huge.s", ".comm huge, 0xfffffffffffffff0, 8\n");
+    let small = objects("small.s", ".comm small, 32, 8\n");
+    let half = objects("half.s", ".comm half, 0x8000000000000000, 8\n");
+    let other_half = objects("other_half.s", ".comm other_half, 0x8000000000000000, 8\n");
+    let tls_half = objects("tls_half.s", ".tls_common tls_half, 0x8000000000000000, 8\n");
+    let tls_other_half = objects("tls_other_half.s", ".tls_common tls_other_half, 0x8000000000000000, 8\n");
+    let start = objects("start.s", ".globl _start\n.text\n_start: ret\n.section .bss\n.quad 0\n");
+    write(&t, "order.txt", "small\nhuge\n");
+    write(&t, "common.ld", "SECTIONS { .text : { *(.text) } .bss : { *(.bss) *(COMMON) } }\n");
+    let order = format!("--symbol-ordering-file={}", t.path("order.txt").display());
+    let script = format!("-T{}", t.path("common.ld").display());
+    let pairs = [(&huge, &small), (&small, &huge), (&half, &other_half), (&tls_half, &tls_other_half)];
+    let modes: [(&str, &[&str]); 7] = [
+        ("ld", &["-shared"]),
+        ("ld", &["-static", "-e", "_start"]),
+        ("ld", &["-static", "-e", "_start", "--sort-common"]),
+        ("ld", &["-static", "-e", "_start", &script]),
+        ("ld.lld", &["-shared"]),
+        ("ld.lld", &["-static", "-e", "_start", &order]),
+        ("ld.lld", &["-static", "-e", "_start", &script]),
+    ];
+    for (driver, args) in modes {
+        for (first, second) in pairs {
+            let out = Command::new(bald_as(t.dir.path(), driver))
+                .args(args)
+                .arg(&start)
+                .arg(first)
+                .arg(second)
+                .arg("-o")
+                .arg(t.path("out"))
+                .output()
+                .unwrap();
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            let what = format!("{driver} {args:?} {} {}", first.display(), second.display());
+            assert_eq!(out.status.code(), Some(1), "{what} linked: {stderr}");
+            assert!(stderr.contains("overflow") && !stderr.contains("panicked"), "{what}: {stderr}");
+        }
+        // Commons that fit still link.
+        let fits = Command::new(bald_as(t.dir.path(), driver))
+            .args(args)
+            .arg(&start)
+            .arg(&small)
+            .arg(&half)
+            .arg("-o")
+            .arg(t.path("out"))
+            .output()
+            .unwrap();
+        assert_success(&fits);
+    }
 }
 
 /// Wild #3005: a copy relocation for one of several aliases took the size of
