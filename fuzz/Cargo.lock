@@ -243,6 +243,7 @@ name = "bald-args-diagnostics"
 version = "1.0.0"
 dependencies = [
  "bald-demangle",
+ "bald-env",
  "bald-input-file-name",
 ]
 
@@ -2717,6 +2718,7 @@ name = "bald-lld-lto-options"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "bald-args-spelling",
  "bald-lto-control",
  "libc",
 ]
@@ -4671,6 +4673,7 @@ dependencies = [
  "bald-wasm-memory-policy",
  "bald-wasm-options",
  "bald-wasm-output-kind",
+ "bald-wasm-unresolved",
 ]
 
 [[package]]
@@ -5394,6 +5397,7 @@ dependencies = [
  "bald-cache-path-policy",
  "bald-env",
  "bald-input-file-name",
+ "bald-lld-lto-options",
  "bald-llvm-lto-adapter",
  "bald-llvm-lto-types",
  "bald-lto-assembly",
@@ -5404,6 +5408,7 @@ dependencies = [
  "bald-wasm-binary",
  "bald-wasm-memory-policy",
  "bald-wasm-output-kind",
+ "bald-wasm-unresolved",
  "tempfile",
 ]
 
@@ -5832,6 +5837,10 @@ dependencies = [
  "bald-wasm-value-types",
  "hashbrown 0.15.5",
 ]
+
+[[package]]
+name = "bald-wasm-unresolved"
+version = "1.0.0"
 
 [[package]]
 name = "bald-wasm-used-types"
