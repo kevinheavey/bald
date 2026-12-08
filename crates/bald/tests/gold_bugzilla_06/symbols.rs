@@ -24,7 +24,6 @@ fn pr_14754_undefined_ifunc_is_an_undefined_reference() {
 /// undefined `xxx`; the program then died with "symbol lookup error". GNU ld
 /// reports the undefined `xxx`, and so must the link.
 #[test]
-#[ignore = "Bald follows LLD here (gold PR 15153): in its gold personality a weak undefined in the executable hides the library's strong undefined"]
 fn pr_15153_no_allow_shlib_undefined_sees_through_weak_undefined() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
     f.cc(

@@ -594,6 +594,16 @@ fn check_shared_objects<'link>(
     if !options.check_undefined && weak.is_empty() && options.generated_imports.is_none() {
         return Ok(());
     }
+    // The libraries the output names in DT_NEEDED.
+    let retained: Option<rustc_hash::FxHashSet<&[u8]>> = dynamic.map(|dynamic| {
+        (dynamic.metadata.needed_off.iter())
+            .filter_map(|&offset| {
+                let tail = dynamic.metadata.dynstr.get(offset.index()..)?;
+                let end = tail.iter().position(|&byte| byte == 0).unwrap_or(tail.len());
+                tail.get(..end)
+            })
+            .collect()
+    });
     // GNU ld keeps those and, transitively, what it loaded for them (layout
     // warned of an entry one of those needs that it could not find). LLD 23
     // checks every library on the line, an --as-needed one it drops too,
@@ -615,17 +625,8 @@ fn check_shared_objects<'link>(
         }
         kept
     } else {
-        let retained: rustc_hash::FxHashSet<&[u8]> = dynamic
-            .into_iter()
-            .flat_map(|dynamic| {
-                dynamic.metadata.needed_off.iter().filter_map(|&offset| {
-                    let tail = dynamic.metadata.dynstr.get(offset.index()..)?;
-                    let end = tail.iter().position(|&byte| byte == 0).unwrap_or(tail.len());
-                    tail.get(..end)
-                })
-            })
-            .collect();
-        let kept = closure(dsos, |index| retained.contains(dsos[index].soname.as_slice()), needed);
+        let retained = |index: usize| retained.as_ref().is_some_and(|r| r.contains(dsos[index].soname.as_slice()));
+        let kept = closure(dsos, retained, needed);
         kept.libraries(dsos, needed)
     };
     if let (Some(elf), Some(dynamic)) = (options.generated_imports, dynamic) {
@@ -646,7 +647,7 @@ fn check_shared_objects<'link>(
     check_shlib_undefined_with_action(
         diagnostics,
         options.dynamic_linker,
-        (dsos, &kept, options.ld_lld),
+        (dsos, &kept, retained.as_ref(), options.ld_lld),
         resolution,
         (options.gc_sections, options.ignore_regular, options.weak_ir, options.ir_definitions),
         (options.unresolved_action, options.wrap),
