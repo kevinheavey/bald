@@ -29,13 +29,13 @@ def assemble(work, name, functions):
     subprocess.run(["as", "-o", name + ".o"], input=source, cwd=work, text=True, check=True)
 
 
-def verify_edit(work, linker, objects, env, stage, expected):
+def verify_edit(work, linker, objects, env, stage, expected, mode="replace-link"):
     args = ["-static", "--gc-sections", "--eh-frame-hdr", "-e", "_start", *objects]
     result = subprocess.run([linker, "--incremental", "--stats", "--no-fork", "--threads=1",
                              "--build-id=none", "-o", "out", *args], cwd=work, env=env,
                             capture_output=True, text=True, check=True)
     if stage:
-        require("bald: replace-link:" in result.stderr, result.stderr)
+        require(f"bald: {mode}:" in result.stderr, result.stderr)
     compare(work, objects, gc=True)
     for image in ("out", "fresh"):
         require(subprocess.run([work / image]).returncode == expected, image)
@@ -61,6 +61,36 @@ def history(work, linker, layout):
         body = "jmp a" if live else "mov $9,%eax\nret"
         assemble(work, "choose", function("choose", body + "\n.fill 16-(.-choose),1,0x90") + (a + b if layout == "same-object" else ""))
         verify_edit(work, linker, objects, env, stage, 7 if live else 9)
+
+
+def changed_archive(work, driver):
+    # All edits here rebuild the archive itself. The direct object is unchanged.
+    assemble(work, "entry", function("_start", "call a\nmov %eax,%edi\nmov $60,%eax\nsyscall"))
+    env = dict(os.environ, BALD_CACHE=str(work / "cache"), BALD_INTERNAL_REPLACE_SPACING="0")
+    revisions = [(False, 7), (True, 7), (False, 7), (False, 11), (True, 11), (False, 11),
+                 (True, 11), (False, None), (True, 13)]
+    for stage, (calls, value) in enumerate(revisions):
+        body = "jmp b" if calls else "mov $9,%eax\nret"
+        assemble(work, "a", function("a", body + "\n.fill 16-(.-a),1,0x90"))
+        members = ["a.o"]
+        if value is not None:
+            assemble(work, "b", function("b", f"mov ${value},%eax\nret"))
+            members.append("b.o")
+        (work / "lib.a").unlink(missing_ok=True)
+        subprocess.run(["ar", "rcs", "lib.a", *members], cwd=work, check=True)
+        verify_edit(work, driver, ["entry.o", "lib.a"], env, stage, value if calls else 9,
+                    "null-link" if stage == 3 else "replace-link")
+
+    # b was just placed and recorded. Removing its body while a still
+    # refers to it must diagnose the missing definition on both linkers.
+    subprocess.run(["ar", "d", "lib.a", "b.o"], cwd=work, check=True)
+    args = ["-static", "--gc-sections", "--eh-frame-hdr", "-e", "_start", "entry.o", "lib.a"]
+    for binary, flags, output in [(driver, ["--incremental", "--stats", "--no-fork", "--threads=1",
+                                             "--build-id=none"], "out"), ("ld.bfd", [], "fresh")]:
+        result = subprocess.run([binary, *flags, "-o", output, *args], cwd=work, env=env,
+                                capture_output=True, text=True)
+        require(result.returncode != 0 and "undefined" in result.stderr.lower()
+                and "b" in result.stderr.split("undefined", 1)[-1], result.stderr)
 
 
 def two_archives(work, driver, interleaved):
@@ -215,11 +245,13 @@ def main():
         for flavor in ("ld.bfd", "ld.lld"):
             driver = root / flavor
             driver.symlink_to(binary)
-            for layout in ("same-object", "separate-objects", "archive", "archive-cold-live", "dead-demand", "weak-archive", "weak-cold-empty", "two-archives", "interleaved", "standalone"):
+            for layout in ("same-object", "separate-objects", "archive", "archive-cold-live", "changed-archive", "dead-demand", "weak-archive", "weak-cold-empty", "two-archives", "interleaved", "standalone"):
                 work = root / (flavor + "-" + layout)
                 work.mkdir()
                 if layout == "standalone":
                     standalone(work, driver)
+                elif layout == "changed-archive":
+                    changed_archive(work, driver)
                 elif layout in ("two-archives", "interleaved"):
                     two_archives(work, driver, layout == "interleaved")
                 elif layout in ("weak-archive", "weak-cold-empty"):
@@ -232,7 +264,7 @@ def main():
             work = root / "-".join(operands)
             work.mkdir()
             ordered_archive(work, root / "ld.bfd", operands)
-    print("Verified 72 GC images with 52 structural patches, 12 archive-order images and a backward-demand control.", flush=True)
+    print("Verified 90 GC images with 66 structural patches and two null archive edits, 12 archive-order images and a backward-demand control.", flush=True)
     if args.benchmark_against:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

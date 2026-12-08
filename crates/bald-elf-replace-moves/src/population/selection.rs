@@ -1,7 +1,7 @@
-//! Recompute membership of unchanged positional regular archives. With a
+//! Recompute membership of positional regular archives. With a
 //! unique provider for each name, its extraction is a least fixed point:
 //! every strong demand of every selected object participates before GC.
-mod membership;
+pub mod membership;
 use super::{Image, Object, Population, Shelf, analyze, ordinary};
 use bald_elf_replace::Changed;
 use bald_elf_replace_old::stable;
@@ -12,10 +12,16 @@ use rustc_hash::{FxHashMap, FxHashSet};
 pub struct Selection<'a> {
     population: Population<'a>,
     selected: Vec<String>,
-    added: Vec<(String, &'a [u8])>,
-    retired: Vec<(String, &'a [u8])>,
-    definitions: FxHashSet<&'a [u8]>,
+    hashes: Vec<(String, u64)>,
+    changes: Vec<(String, &'a [u8], MemberEdit)>,
+    definitions: FxHashMap<&'a [u8], usize>,
     rebound: FxHashMap<&'a [u8], bald_elf_replace_plan::WeakBinding>,
+}
+
+enum MemberEdit {
+    Rewrite(u64),
+    Add,
+    Retire,
 }
 
 type Files<'a> = Vec<(String, Object<'a>)>;
@@ -126,7 +132,6 @@ pub fn read<'a>(
         || shelf.state.is_some_and(|s| s.shared_ownership)
         || shelf.others.changes.cache.rename.is_some()
         || shelf.others.changes.churn.is_some()
-        || shelf.others.changes.files.iter().any(|c| c.data.starts_with(b"!<arch>\n"))
     {
         return None;
     }
@@ -145,9 +150,14 @@ pub fn read<'a>(
     {
         return None;
     }
-    if changed.iter().any(|c| !paths.contains(c.key.as_str()) || c.key.ends_with(".a")) {
-        return None;
-    }
+    let changed_archives: FxHashMap<_, _> = shelf
+        .others
+        .changes
+        .files
+        .iter()
+        .filter(|c| c.data.starts_with(b"!<arch>\n"))
+        .map(|c| (c.cache_path.as_str(), c.data))
+        .collect();
     let mut remaining =
         bald_performance_policy::fast_relink::PRODUCTION.replace_sooner_bytes(image.elf.data.len() as u64, false);
     let mut all = Vec::new();
@@ -157,9 +167,12 @@ pub fn read<'a>(
     let mut ordered: Vec<_> = paths.iter().copied().collect();
     ordered.sort_unstable_by_key(|p| shelf.order[*p]);
     for path in ordered {
-        let data = match changed.iter().find(|c| c.key == path) {
-            Some(c) => c.object.elf.data,
-            None => shelf.others.mapped(path).1?,
+        let data = match changed_archives.get(path) {
+            Some(&data) => data,
+            None => match changed.iter().find(|c| c.key == path) {
+                Some(c) => c.object.elf.data,
+                None => shelf.others.mapped(path).1?,
+            },
         };
         remaining = remaining.checked_sub(data.len() as u64)?;
         if path.ends_with(".a") {
@@ -211,44 +224,71 @@ pub fn read<'a>(
         return Some(Outcome::MissedEarlierArchive);
     }
     let member_keys: FxHashSet<_> = all[direct..].iter().map(|(k, _)| k.as_str()).collect();
-    let mut old = FxHashSet::default();
-    for &key in shelf.loaded.index.keys() {
-        let key = std::str::from_utf8(key).ok()?;
-        if !paths.contains(key) {
-            if !member_keys.contains(key) {
-                return None;
-            }
-            old.insert(key);
-        }
+    if changed.iter().any(|c| !paths.contains(c.key.as_str()) && !member_keys.contains(c.key.as_str())) {
+        return None;
     }
-    for o in shelf.state.into_iter().flat_map(|s| &s.objects) {
-        if !paths.contains(o.key.as_str()) {
-            if !member_keys.contains(o.key.as_str()) {
-                return None;
-            }
-            if previous.is_none() {
-                let (_, object) = all[direct..].iter().find(|(key, _)| *key == o.key)?;
-                if o.hash != bald_input_fingerprint::probe_hash(object.elf.data) {
+    let mut old = FxHashSet::default();
+    if let Some(previous) = previous {
+        // Cold records and placement tombstones may outlast a physical
+        // member. Only the last published selection owns the old image.
+        old.extend(previous.iter().map(String::as_str));
+    } else {
+        for &key in shelf.loaded.index.keys() {
+            let key = std::str::from_utf8(key).ok()?;
+            if !paths.contains(key) {
+                if !member_keys.contains(key) {
                     return None;
                 }
+                old.insert(key);
+            }
+        }
+        for o in shelf.state.into_iter().flat_map(|s| &s.objects).filter(|o| !paths.contains(o.key.as_str())) {
+            let (_, object) = all[direct..].iter().find(|(key, _)| *key == o.key)?;
+            if o.hash != bald_input_fingerprint::probe_hash(object.elf.data) && !changed.iter().any(|c| c.key == o.key)
+            {
+                return None;
             }
             old.insert(o.key.as_str());
         }
     }
-    if let Some(previous) = previous {
-        if previous.iter().any(|key| !member_keys.contains(key.as_str())) {
+    let mut changes = Vec::new();
+    let mut keys = Vec::new();
+    let mut hashes = Vec::new();
+    let known: FxHashMap<&str, u64> = shelf
+        .state
+        .into_iter()
+        .flat_map(|s| {
+            s.unchanged.iter().map(|(k, h)| (k.as_str(), *h)).chain(s.objects.iter().map(|o| (o.key.as_str(), o.hash)))
+        })
+        .collect();
+    for &key in old.iter().filter(|key| !member_keys.contains(**key)) {
+        // A verified edit of this archive explains the missing owner. Its
+        // previous placement comes from the state or cold placement record.
+        if !changed_archives.contains_key(key.split_once('(')?.0) || !known.contains_key(key) {
             return None;
         }
-        old = previous.iter().map(String::as_str).collect();
+        changes.push((key.to_owned(), bald_elf_replace_object::empty(), MemberEdit::Rewrite(0)));
     }
-    let mut added = Vec::new();
-    let mut retired = Vec::new();
-    let mut keys = Vec::new();
     for (i, (key, object)) in all.iter().enumerate().skip(direct) {
-        let member = || (key.clone(), object.elf.data);
+        let member = |edit| (key.clone(), object.elf.data, edit);
+        let in_edit = changed_archives.contains_key(key.split_once('(')?.0);
+        if selected[i] || (previous.is_some() && in_edit && old.contains(key.as_str())) {
+            let prior = known.get(key.as_str()).copied();
+            let hash = if in_edit || prior.is_none() || !old.contains(key.as_str()) {
+                bald_input_fingerprint::probe_hash(object.elf.data)
+            } else {
+                prior?
+            };
+            if previous.is_some() && in_edit && old.contains(key.as_str()) && hash != prior? {
+                changes.push(member(MemberEdit::Rewrite(hash)));
+            }
+            if selected[i] {
+                hashes.push((key.clone(), hash));
+            }
+        }
         match membership::Change::between(old.contains(key.as_str()), selected[i]) {
-            membership::Change::Add => added.push(member()),
-            membership::Change::Retire => retired.push(member()),
+            membership::Change::Add => changes.push(member(MemberEdit::Add)),
+            membership::Change::Retire => changes.push(member(MemberEdit::Retire)),
             membership::Change::Keep => {}
         }
         if selected[i] {
@@ -272,13 +312,23 @@ pub fn read<'a>(
             rebound.insert(name, binding);
         }
     }
-    let definitions = providers.into_iter().filter_map(|(name, i)| selected[i].then_some(name)).collect();
+    // analyze preserves the order of the selected inputs.
+    let mut next = 0usize;
+    let owners: Vec<_> = selected
+        .iter()
+        .map(|&used| {
+            let owner = next;
+            next += usize::from(used);
+            owner
+        })
+        .collect();
+    let definitions = providers.into_iter().filter_map(|(name, i)| selected[i].then_some((name, owners[i]))).collect();
     let files = all.into_iter().zip(selected).filter_map(|(f, selected)| selected.then_some(f)).collect();
     let mut population = analyze(image, shelf, files, Vec::new(), required, hooks).ok()??;
     for input in &mut population.inputs {
         input.adopt |= readers.contains(input.key.as_str());
     }
-    Some(Outcome::Selected(Selection { population, selected: keys, added, retired, definitions, rebound }))
+    Some(Outcome::Selected(Selection { population, selected: keys, hashes, changes, definitions, rebound }))
 }
 
 impl<'a> Selection<'a> {
@@ -288,8 +338,15 @@ impl<'a> Selection<'a> {
         &self.rebound
     }
 
-    pub fn into_members(self) -> Vec<String> {
-        self.selected
+    /// Inactive member bytes may change while both the selected owners and
+    /// every live contribution of the published image stay identical.
+    pub fn unchanged(&self) -> bool {
+        self.changes.is_empty() && self.population.inputs.iter().all(|i| !i.adopt)
+    }
+
+    pub fn record(self, state: &mut bald_elf_replace_state::State) {
+        state.selected_members = Some(self.selected);
+        state.remember(self.hashes);
     }
 
     pub fn apply(
@@ -299,25 +356,43 @@ impl<'a> Selection<'a> {
         changed: &mut Vec<Changed<'a>>,
     ) -> Result<FxHashSet<Vec<u8>>, String> {
         let mut unused = FxHashSet::default();
-        for (key, bytes) in &self.added {
-            if !changed.iter().any(|c| &c.key == key) {
-                changed.push(Changed {
-                    key: key.clone(),
-                    rekey: None,
-                    hash: bald_input_fingerprint::probe_hash(bytes),
-                    object: Object::parse_in(bytes, &shelf.copies)?,
-                    old: Old::default(),
-                });
-            }
-        }
-        for (key, bytes) in &self.retired {
-            super::super::adopt(shelf.loaded, image, shelf.state, changed, key, bytes, &shelf.copies)?;
-            let c = changed.iter_mut().find(|c| &c.key == key).ok_or("cannot recover retired archive member")?;
-            c.hash = 0;
-            c.object = Object::parse(bald_elf_replace_object::empty())?;
+        for (key, bytes, edit) in &self.changes {
+            let (old, hash) = match edit {
+                MemberEdit::Retire => {
+                    super::super::adopt(shelf.loaded, image, shelf.state, changed, key, bytes, &shelf.copies)?;
+                    let c =
+                        changed.iter_mut().find(|c| &c.key == key).ok_or("cannot recover retired archive member")?;
+                    c.hash = 0;
+                    c.object = Object::parse(bald_elf_replace_object::empty())?;
+                    continue;
+                }
+                _ if changed.iter().any(|c| &c.key == key) => continue,
+                MemberEdit::Rewrite(hash) => {
+                    let state = shelf.state.ok_or("missing archive selection state")?;
+                    (bald_elf_replace_old::edited_member(shelf.loaded, image, state, key, bytes)?, *hash)
+                }
+                MemberEdit::Add => (Old::default(), bald_input_fingerprint::probe_hash(bytes)),
+            };
+            changed.push(Changed {
+                key: key.clone(),
+                rekey: None,
+                hash,
+                object: Object::parse_in(bytes, &shelf.copies)?,
+                old,
+            });
         }
         for c in changed.iter() {
-            unused.extend(c.old.globals.keys().filter(|name| !self.definitions.contains(name.as_slice())).cloned());
+            for name in c.old.globals.keys() {
+                match self.definitions.get(name.as_slice()) {
+                    None => {
+                        unused.insert(name.clone());
+                    }
+                    Some(&owner) if self.population.inputs[owner].key != c.key => {
+                        return Err("a live symbol changed its defining object".into());
+                    }
+                    _ => {}
+                }
+            }
         }
         self.population.apply(image, shelf, changed, &mut unused)?;
         Ok(unused)

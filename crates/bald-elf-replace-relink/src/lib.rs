@@ -1,4 +1,5 @@
 mod capacity;
+use bald_elf_replace_churn::commit_changes as commit;
 use bald_elf_replace_complete as complete;
 mod exports;
 pub mod verified;
@@ -192,13 +193,6 @@ pub fn prepare(
         ForeignVerdict::Null(_) => Err(None),
     }
 }
-/// Commit the cache for `changes`, whose output the patch rewrote at `dirty`.
-fn commit(cache: CacheCommit<'_>, changes: &ForeignChanges, dirty: &[std::ops::Range<usize>]) {
-    match &changes.churn {
-        Some(churn) => bald_elf_replace_churn::commit(cache, changes, churn, dirty),
-        None => bald_fast_relink_commit::commit_foreign(cache, changes, dirty),
-    }
-}
 /// Patch the output and commit, or say why the link must run in full.
 pub fn run(
     attempt: &Attempt,
@@ -265,8 +259,7 @@ fn place(
     let image: &[u8] = &map;
     // What kept each member of the image's tables, if the link collected unused sections.
     bald_elf_replace_zeroed::load(cache_path, &loaded.generation);
-    // One reading of the image's tables serves finding what changed and
-    // placing it.
+    // Read the image tables once for discovery and placement.
     // Null archive edits recover no old owner, so they never load this proof.
     // Every real cache owner shares one generation-checked lazy result.
     let hidden_call_proof = std::sync::OnceLock::new();
@@ -312,13 +305,14 @@ fn place(
         &empty_hidden_calls
     };
     let verified: Vec<_> = remembered.into_iter().chain(verified).collect();
+    let replay = matches!(demand, complete::gc::Demand::ArchiveEdit);
     // A changed archive may contain no live edits. Preserve that null proof
     // even on an image without the tables a real re-placement requires.
-    if !inputs.is_empty() {
+    if replay || !inputs.is_empty() {
         capacity::supports(&parsed)?;
     }
     timer.phase("replace-inputs");
-    if inputs.is_empty() {
+    if inputs.is_empty() && !replay {
         demand.unchanged()?;
         drop(parsed);
         drop(map);
@@ -344,7 +338,7 @@ fn place(
         &parsed,
         state.as_ref(),
         &inputs,
-        read || matches!(demand, complete::gc::Demand::NeedsSelection(_)),
+        read || !matches!(demand, complete::gc::Demand::Admitted),
         precomputed,
     ) {
         // (The output is staged only with no mapping of it left.)
@@ -408,6 +402,12 @@ fn place(
     let settled = std::cell::RefCell::new((Vec::new(), Vec::new(), Vec::new()));
     let roots = ordinary.then_some(&attempt.required);
     let gc = complete::gc::Collection::read(&parsed, &shelf, &changed, roots, attempt.default_hooks, demand)?;
+    if replay && changed.is_empty() && matches!(&gc, complete::gc::Collection::Archive(s) if s.unchanged()) {
+        commit(cache, &attempt.changes, &[]);
+        bald_input_cache_state::set_recent_fast_relink_best_effort(cache, true);
+        timer.phase("null-link");
+        return Ok(());
+    }
     let rebound = match &gc {
         complete::gc::Collection::Archive(s) => Some(s.rebound()),
         complete::gc::Collection::Unknown | complete::gc::Collection::Direct(_) => None,

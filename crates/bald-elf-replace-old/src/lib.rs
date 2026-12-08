@@ -499,6 +499,22 @@ pub fn whole(old: Old, image: &Image<'_>, loaded: &Loaded<'_>, key: &str) -> Res
     Ok(Old { was, ..changed(old, image, loaded, key)? })
 }
 
+/// Recover a prior selected owner without using the edited member's bytes as
+/// evidence of where the old sections were placed.
+pub fn edited_member(
+    loaded: &Loaded<'_>,
+    image: &Image<'_>,
+    state: &State,
+    key: &str,
+    data: &[u8],
+) -> Result<Old, String> {
+    let old = match from_state(state, key) {
+        Some(old) => old,
+        None => from_cache(loaded, image, Some(state), key, None, data)?,
+    };
+    changed(old, image, loaded, key)
+}
+
 fn candidate(input: &ChangedInput) -> PatchCandidate<'_> {
     PatchCandidate {
         cache_path: &input.cache_path,
@@ -715,6 +731,11 @@ pub fn changed_objects<'a>(
         let bytes: &'static [u8] = input.data;
         if let Some(placed) = placed {
             found.push(placed?);
+            continue;
+        }
+        // A membership-changing patch records a later population than the
+        // cold archive blob. Its caller must revalidate that whole selection.
+        if state.is_some_and(|s| s.selected_members.is_some()) {
             continue;
         }
         let keys = keys.get_or_init(|| AllRecordedKeys::new(loaded));

@@ -11,6 +11,7 @@ use std::cell::OnceCell;
 pub enum Demand {
     Admitted,
     NeedsSelection(String),
+    ArchiveEdit,
 }
 
 impl Demand {
@@ -18,6 +19,7 @@ impl Demand {
         match self {
             Self::Admitted => Ok(()),
             Self::NeedsSelection(reason) => Err(reason),
+            Self::ArchiveEdit => Err("the edited archive needs fresh selection".into()),
         }
     }
 }
@@ -28,10 +30,13 @@ pub fn preflight<'a>(
     tables: &OnceCell<Tables<'a>>,
 ) -> Result<Demand, String> {
     let changes = shelf.others.changes;
-    if shelf.state.is_some_and(|s| s.selected_members.is_some())
-        && (!ordinary || changes.files.iter().any(|c| c.data.starts_with(b"!<arch>\n")))
-    {
-        return Err("changed archive membership needs fresh selection".into());
+    if shelf.state.is_some_and(|s| s.selected_members.is_some()) {
+        if !ordinary {
+            return Err("changed archive membership needs fresh selection".into());
+        }
+        if changes.files.iter().any(|c| c.data.starts_with(b"!<arch>\n")) {
+            return Ok(Demand::ArchiveEdit);
+        }
     }
     match bald_elf_replace_demand::preflight(shelf.state, changes, shelf, shelf.keys, tables) {
         Ok(()) => Ok(Demand::Admitted),
@@ -79,7 +84,7 @@ impl<'a> Collection<'a> {
 
     pub fn record(self, state: &mut State) {
         if let Self::Archive(selection) = self {
-            state.selected_members = Some(selection.into_members());
+            selection.record(state);
         }
     }
 }

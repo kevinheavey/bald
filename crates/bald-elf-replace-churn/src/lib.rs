@@ -336,3 +336,11 @@ pub fn commit(cache: CacheCommit<'_>, changes: &ForeignChanges, churn: &Churn, d
     bald_input_cache_store::settle_output_best_effort(cache);
     tx.seal(out, None);
 }
+
+/// Commit the cache for `changes`, whose output the patch rewrote at `dirty`.
+pub fn commit_changes(cache: CacheCommit<'_>, changes: &ForeignChanges, dirty: &[std::ops::Range<usize>]) {
+    match &changes.churn {
+        Some(churn) => commit(cache, changes, churn, dirty),
+        None => bald_fast_relink_commit::commit_foreign(cache, changes, dirty),
+    }
+}

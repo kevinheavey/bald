@@ -29,7 +29,7 @@ Run the following from the repository root with Kani 0.68, Z3, GNU binutils, a C
 cargo kani --tests -p bald-input-facts --harness standalone_function_rejects_another_contribution
 cargo kani --lib -p bald-elf-replace-reach --harness reachable_sections_are_exactly_the_least_closed_set
 cargo kani --lib -p bald-elf-replace-reach --harness positional_members_match_fresh_command_line_scan
-cargo kani --lib -p bald-elf-replace-moves --harness archive_patch_matches_fresh_scans_after_two_edits
+cargo kani --tests -p bald-elf-replace-moves --harness archive_patch_matches_fresh_scans_after_two_edits
 cargo kani --tests -p bald-elf-replace-moves --harness weak_pointer_bytes_follow_archive_selection_across_edits
 z3 verification/static-section-gc.smt2
 z3 verification/static-gc-detached.smt2
@@ -48,7 +48,7 @@ A direct-input edit can retire and restore members of multiple unchanged regular
 
 The patch verifies the archive index against the member symbol tables and stores the complete new member list in the checksummed replacement state. An authoritative empty list survives a restart and differs from an older state without a list. A structural change must revalidate this population. Publishing the patched cache requires a saved member list. In this fragment Kani checks the production selection traversal and add/retire decisions across two symbolic edits against independent repeated archive scans. The bound is one direct object and two members with distinct strong definitions. A separate harness varies their command-line positions and compares the selected members and unresolved demands with an independent positional scan. This harness calls the production ELF incremental selector. A second harness connects the production traversal and weak-binding change decision to the production x86-64 relocation writer. It checks an unchanged 64-bit pointer and both adjacent bytes across two edits for arbitrary fixed provider address and addend. Its input is the object dependency graph and it constructs the writer target from the binding. The SMT obligations connect extraction on any finite such archive to the least closed set and describe the membership ledger after each edit. The proofs leave ELF parsing, target lookup and filesystem publication as separate obligations.
 
-Edits to the archive file itself, interleaved competing providers, and ELF adapter and writer composition across arbitrary histories remain open.
+A rebuilt archive can change the contents of a selected member, introduce or remove demand for a second member, and physically delete or reinsert that member. A nine-revision differential history checks both driver modes while leaving the direct input unchanged. Editing only the contents of an inactive member yields a null relink. Deleting a member whose symbol is still required must diagnose the missing definition. The relinker recovers a deleted owner's placement from the published state or cold placement record. Interleaved competing providers, movement of a live definition between owners, and ELF adapter and writer composition across arbitrary histories remain open.
 
 To reproduce the structural-edit timing, pass the release build from main to the same cycle verifier. It runs the two binaries in alternating order, excludes compilation and edits from the timings and verifies the patch modes on four warm-up pairs. The default workload adds 120 independent object files. Both binaries use a single linker thread. The printed interval is a paired bootstrap interval for the median difference in wall-clock time.
 
