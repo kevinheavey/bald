@@ -218,6 +218,12 @@ fn patch(
     use bald_pe_incremental::incremental;
     use std::collections::BTreeMap;
     const CACHE: &str = "the relink cache is unreadable";
+    // These links record no patch state (see bald-pe-driver-finish): a patch
+    // would leave the hashed timestamp, checksum or function order stale.
+    let options = request.options;
+    if options.repro || options.release || !options.order.is_empty() {
+        return Err("/brepro, /release and /order links are always full".into());
+    }
     let loaded = context.cache_read().loaded().ok_or(CACHE)?;
     let args = bald_input_cache_state::args_identity(context.cache_read()).ok_or(CACHE)?;
     let preserve_geometry = !request.map_files().is_empty() || request.options.base_file.is_some();
