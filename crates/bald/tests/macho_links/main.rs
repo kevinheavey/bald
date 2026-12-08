@@ -86,5 +86,6 @@ mod weak_definition_imports_and_archive_search;
 mod weak_import_dead_strip_sweep;
 mod weak_import_promotion;
 mod weak_local_alias;
+mod wild_closed_issues;
 mod wrong_architecture_inputs;
 mod zerofill_growth;
