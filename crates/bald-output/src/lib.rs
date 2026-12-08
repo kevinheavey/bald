@@ -813,7 +813,8 @@ fn write_inner(
     // `total_size` are never read as part of this image.
     // Truncating an estimate-prepared fresh output drops its dirty excess
     // pages serially, so shrink beside the writes.
-    let current_len = file.metadata()?.len();
+    let (file, prepared_map, current_len) =
+        bald_output_oversized::settle(file, prepared_map, reused, total_size, (output_transaction, path))?;
     let shrink = (!bald_execution::embedded() && !reused && current_len > total_size)
         .then(|| file.try_clone().map(|f| std::thread::spawn(move || f.set_len(total_size))))
         .transpose()?;

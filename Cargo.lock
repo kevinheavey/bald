@@ -1840,7 +1840,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-arch-dynamic"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bald-elf-loongarch",
  "bald-elf-m68k",
@@ -6653,7 +6653,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-common-storage"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "anyhow",
  "bald-args-elf",
@@ -7432,7 +7432,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-placement"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "bald-elf-types",
@@ -8450,6 +8450,7 @@ dependencies = [
  "bald-input-archive",
  "bald-input-file-name",
  "bald-input-load",
+ "bald-input-name",
  "bald-input-parse",
  "bald-input-rank",
  "bald-input-scan",
@@ -11280,6 +11281,7 @@ dependencies = [
  "bald-output-image-edits",
  "bald-output-io",
  "bald-output-kept",
+ "bald-output-oversized",
  "bald-output-patch",
  "bald-output-plt",
  "bald-output-policy",
@@ -12451,6 +12453,16 @@ dependencies = [
  "linux-raw-sys",
  "memmap2",
  "tempfile",
+]
+
+[[package]]
+name = "bald-output-oversized"
+version = "1.0.0"
+dependencies = [
+ "bald-execution",
+ "bald-output-io",
+ "bald-output-prepare",
+ "memmap2",
 ]
 
 [[package]]
