@@ -351,6 +351,12 @@ impl Symbol {
 }
 
 impl Rela {
+    /// Pair this ELF field with the planner's target for its exact symbol index.
+    #[inline]
+    pub fn resolve<T: Copy>(&self, targets: &[Option<T>]) -> Option<((u32, u64, i64), T)> {
+        Some(((self.kind, self.offset, self.addend), targets.get(self.sym as usize).copied().flatten()?))
+    }
+
     pub fn read(data: &[u8], at: usize) -> Option<Self> {
         let info = u64_at(data, at + 8)?;
         Some(Self {
