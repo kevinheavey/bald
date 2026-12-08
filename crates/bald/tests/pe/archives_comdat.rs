@@ -1025,13 +1025,11 @@ fn archive_members_load_in_symbol_table_order() {
     }
 }
 
-/// In lld-link, a name still undefined when its library is read pulls the
-/// member even though an object after the library defines it: a `selectany`
-/// copy there leaves the member's other contents in, and a plain one is a
-/// duplicate (LLD #31950). link.exe reads every object before any library,
-/// so Bald leaves the member out and the later object's definition wins.
+/// A name still undefined when its library is read pulls the member even
+/// though an object after the library defines it: a `selectany` copy there
+/// leaves the member's other contents in, and a plain one is a duplicate.
 #[test]
-fn a_later_object_definition_keeps_the_member_out() {
+fn a_later_definition_does_not_cancel_a_queued_member() {
     if !tools() || !has("llvm-lib") {
         eprintln!("skipping: COFF tools unavailable");
         return;
@@ -1059,12 +1057,13 @@ fn a_later_object_definition_keeps_the_member_out() {
     assert!(link(&mut bald(), &comdat, &image).status.success());
     let lld = link(&mut lld_link("entry", &reference), &comdat, &reference);
     assert!(lld.status.success(), "{}", stderr(&lld));
-    let marker = 0x5a5a_5a5au32.to_le_bytes();
-    assert!(contains_bytes(&pe_section_bytes(&reference, b".data"), &marker));
-    assert!(!contains_bytes(&pe_section_bytes(&image, b".data"), &marker), "the member was loaded");
+    for image in [&image, &reference] {
+        let data = pe_section_bytes(image, b".data");
+        assert!(contains_bytes(&data, &0x5a5a_5a5au32.to_le_bytes()), "{}", image.display());
+    }
     let ours = link(&mut bald(), &plain, &image);
     let lld = link(&mut lld_link("entry", &reference), &plain, &reference);
     assert!(!lld.status.success() && stderr(&lld).contains("duplicate symbol"));
-    assert!(ours.status.success(), "{}", stderr(&ours));
-    assert!(contains_bytes(&pe_section_bytes(&image, b".data"), &7u32.to_le_bytes()));
+    assert!(!ours.status.success(), "a plain later definition links");
+    assert!(stderr(&ours).contains("duplicate symbol"), "{}", stderr(&ours));
 }
