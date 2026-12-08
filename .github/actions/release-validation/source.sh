@@ -10,9 +10,8 @@ archive="$RUNNER_TEMP/bald-release-source.tar"
 git archive --mtime=2000-01-01T00:00:00Z -o "$archive" 'HEAD^{tree}' -- "${inputs[@]}"
 tar -xf "$archive" -C "$src"
 
-# Only the universal group reuses its final output. An unknown runner image
-# can still build and validate normally.
-if [[ "$RELEASE_GROUP" == universal-macho && -n "${ImageVersion:-}" ]]; then
+# Build from source whenever the runner image is unknown.
+if [[ -n "${ImageVersion:-}" ]]; then
     key=$({
         sha256sum < "$archive"
         git ls-tree -rz HEAD -- .github/actions .github/workflows/ci.yml
