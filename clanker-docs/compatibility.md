@@ -54,8 +54,8 @@ reference linkers and known limitations.
   it).
 - A PIE or shared library refuses an absolute `.eh_frame` pointer to anything
   that moves, and a shared library a PC-relative one to a preemptible symbol
-  ("recompile with -fPIC"), even under `-z notext`; GNU ld writes text
-  relocations instead.
+  ("recompile with -fPIC"). LLD mode refuses them even under `-z notext`; GNU
+  mode, like GNU ld, writes text relocations (DT_TEXTREL) under `-z notext`.
 - An executable's function pointer in writable data to an import stays a
   symbolic dynamic relocation on every target (except GNU mode's RISC-V
   position-dependent executable pointing at a library IFUNC, which takes a
@@ -342,8 +342,9 @@ which plugin Bald selected.
   refused in both modes (LLD 23 accepts it). `R_386_TLS_LDO_32` against
   another module's thread-local is refused.
 - `R_386_SIZE32` works as on x86-64 (lld has no i386 SIZE32).
-- `R_386_GOT32`/`GOT32X` without a base register is refused in PIC output, as
-  by GNU ld (LLD 23 links it).
+- `R_386_GOT32`/`GOT32X` without a base register is refused in PIC output
+  (LLD 23 links it). GNU ld refuses it on a `mov` but takes `lea foo@GOT` as
+  the old GOT offset; Bald refuses both.
 - An `R_386_32` word naming an import is a symbolic dynamic relocation in PIC
   output and in an executable's writable data (an i386 PIC PLT entry needs
   %ebx, so its address is useless elsewhere); only an executable's read-only

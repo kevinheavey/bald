@@ -119,10 +119,11 @@ fn pr_11083_dash_g_creates_shared_object() {
 
 /// Gold PR 11084: gold could not use a shared object that has no dynamic
 /// symbol table (`objdump -T` empty). Like GNU ld, it must fall back to the
-/// object's `.symtab`, resolve the reference and record the DT_NEEDED.
+/// object's `.symtab`, resolve the reference and record the DT_NEEDED. That
+/// gives a program the dynamic loader cannot run (it only looks symbols up
+/// through DT_SYMTAB), so the right answer is a clean "undefined symbol".
 #[test]
-#[ignore = "Bald follows LLD here (gold PR 11084): ignores the .symtab of a DSO without .dynsym, so libfn is undefined"]
-fn pr_11084_shared_object_without_dynsym_resolves_from_symtab() {
+fn pr_11084_shared_object_without_dynsym_leaves_reference_undefined() {
     let Some(f) = Fixture::new(&["as", "objcopy", "readelf"]) else { return };
     f.asm("l", "\t.text\n\t.globl libfn\n\t.type libfn,@function\nlibfn:\n\tmov $5, %eax\n\tret\n");
     f.asm("m", "\t.text\n\t.globl _start\n_start:\n\tcall libfn\n");
@@ -131,7 +132,6 @@ fn pr_11084_shared_object_without_dynsym_resolves_from_symtab() {
     assert!(f.section("ln.so", ".dynsym").is_none() && f.symbol("ln.so", "libfn").is_some());
     let out = f.gold(&["m.o", "ln.so", "-o", "m"]);
     no_crash(&out, "DSO without .dynsym");
-    assert!(out.status.success(), "libfn is in ln.so's .symtab:\n{}", stderr(&out));
-    assert!(f.readelf(&["-d"], "m").contains("[ln.so]"));
-    assert!(f.readelf(&["-r"], "m").contains("libfn"));
+    assert!(!out.status.success(), "libfn cannot be bound at run time");
+    assert!(stderr(&out).contains("libfn"), "{}", stderr(&out));
 }

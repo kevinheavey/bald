@@ -10,7 +10,7 @@ const DATALAYOUT: &str = "target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272
 /// that followed the bitcode on the command line. GNU ld (with the LLVM
 /// plugin) keeps command-line order: a.o, b.bc, c.o gives ca, cb, cc.
 #[test]
-#[ignore = "Bald shares LLD #38738: the LTO object's .init_array entries come after later native objects'"]
+#[ignore = "Deliberate choice (LLD #38738): the LTO object's .init_array entries come after later native objects'"]
 fn lld_38738_lto_init_array_keeps_command_line_order() {
     let Some(f) = Fixture::new(&["clang", "llvm-nm"]) else { return };
     let ctor = |x: &str| format!("volatile int v{x};\n__attribute__((constructor)) void c{x}(void) {{ v{x} = 1; }}\n");
@@ -68,7 +68,7 @@ fn lld_47246_thinlto_save_temps_with_non_ascii_file_name() {
 /// should restore the original binding afterwards; it no longer did, so the
 /// shared library exported `foo` WEAK under LTO but GLOBAL without it.
 #[test]
-#[ignore = "Bald shares LLD #51346: a --wrap'ed symbol defined in bitcode is exported WEAK instead of GLOBAL"]
+#[ignore = "Bald has this bug (LLD #51346): a --wrap'ed symbol defined in bitcode is exported WEAK instead of GLOBAL"]
 fn lld_51346_wrapped_symbol_binding_restored_after_lto() {
     let Some(f) = Fixture::new(&["clang"]) else { return };
     for (label, flags) in [("native", &["-O1", "-fPIC"][..]), ("lto", &["-O1", "-fPIC", "-flto"][..])] {

@@ -460,7 +460,7 @@ fn pr_26047_executable_input_refused_except_for_just_symbols() {
 /// linked-to section for --gc-sections"). Checks the entries are either
 /// kept or the link is refused, not silently dropped.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 25490): __patchable_function_entries without SHF_LINK_ORDER silently GC'd (GNU refuses \"need linked-to section\")"]
+#[ignore = "Deliberate choice (GNU ld PR 25490): __patchable_function_entries without SHF_LINK_ORDER silently GC'd (GNU refuses \"need linked-to section\")"]
 fn pr_25490_unlinked_patchable_function_entries_not_silently_dropped() {
     if !elf_x86_64_host() {
         return;

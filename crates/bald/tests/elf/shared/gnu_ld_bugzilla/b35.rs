@@ -573,7 +573,7 @@ fn pr_29823_riscv_unknown_attribute_merge() {
 /// output relocation section out of offset order (which broke `.eh_frame_hdr`
 /// creation downstream). Checks ld-elf pr29259: `.rela.data` is sorted.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 29259): -r writes .rela.data in script order (0,0x60,0x40,0x20), GNU sorts by offset (debatable: ELF does not require sorted)"]
+#[ignore = "Deliberate choice (GNU ld PR 29259): -r writes .rela.data in script order (0,0x60,0x40,0x20), GNU sorts by offset (debatable: ELF does not require sorted)"]
 fn pr_29259_relocatable_relocs_sorted_after_script_reorder() {
     if !elf_x86_64_host() {
         return;

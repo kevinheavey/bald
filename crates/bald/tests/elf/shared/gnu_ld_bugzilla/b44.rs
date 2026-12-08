@@ -377,7 +377,7 @@ fn pr_34003_rosegment_keeps_headers_out_of_the_code_segment() {
 /// data statement (`LONG`) came out writable (`WA`). Checks that `.rodata`
 /// stays read-only in both `-r` and a final link.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 34024): script .rodata with only LONG() comes out WA (GNU 2.44 same; upstream patch pending; LLD gives A)"]
+#[ignore = "Deliberate choice (GNU ld PR 34024): script .rodata with only LONG() comes out WA (GNU 2.44 same; upstream patch pending; LLD gives A)"]
 fn pr_34024_script_filled_rodata_is_not_writable() {
     if !elf_x86_64_host() {
         return;

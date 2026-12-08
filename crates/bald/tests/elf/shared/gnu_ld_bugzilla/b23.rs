@@ -432,7 +432,7 @@ fn pr_21274_pe_auto_import_long_symbol_name() {
 /// is used with a GOT base register later. Checks the library links and
 /// returns `&foo`.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 21168): i386 -shared: lea foo@GOT,%reg (R_386_GOT32 no base) refused; GNU accepts (compatibility.md claims GNU parity, wrong for lea)"]
+#[ignore = "Deliberate choice (GNU ld PR 21168): i386 -shared: lea foo@GOT,%reg (R_386_GOT32 no base) refused; GNU accepts (compatibility.md claims GNU parity, wrong for lea)"]
 fn pr_21168_i386_lea_got_without_base_register_in_shared_object() {
     if !elf_x86_64_host() {
         return;

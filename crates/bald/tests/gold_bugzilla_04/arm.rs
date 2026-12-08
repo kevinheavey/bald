@@ -163,7 +163,7 @@ fn pr_13214_stubs_have_mapping_symbols() {
 /// Gold PR 13214 with the report's own addresses: `sect1` at 0x1000,
 /// below the default ARM image base, which GNU ld and gold accept.
 #[test]
-#[ignore = "Bald rejects the PR 13214 command line: the ld.gold personality refuses --section-start below the image base (lld style)"]
+#[ignore = "Bald has this bug (gold PR 13214): Bald rejects the PR 13214 command line: the ld.gold personality refuses --section-start below the image base (lld style)"]
 fn pr_13214_stubs_have_mapping_symbols_at_report_addresses() {
     let Some(f) = Fixture::new(&[AS, "readelf"]) else { return };
     far_interworking_call(&f, "0x1000");
