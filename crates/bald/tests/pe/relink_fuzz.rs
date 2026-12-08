@@ -5,9 +5,10 @@
 use bald_test_support_verdict::Verdict;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::time::Duration;
 
-use bald_test_support_base::bald_executable;
+use bald_test_support_base::{bald_executable, wait_child};
 use bald_test_support_pe::pe::pdb_streams_without_invocation;
 use bald_test_support_relink::exec::{available, checked};
 use bald_test_support_relink::session::{Format, LinkRun, Same, Spec, bytes_equal, fuzz, scenario};
@@ -122,7 +123,7 @@ impl Pe {
         let clang = Command::new("clang")
             .args(["--target=x86_64-pc-windows-msvc", "-c", "-x", "c", "-", "-o"])
             .arg(probe.path().join("probe.obj"))
-            .stdin(std::process::Stdio::null())
+            .stdin(Stdio::null())
             .output()
             .is_ok_and(|o| o.status.success());
         if !clang || !available("llvm-lib") || !available("llvm-dlltool") {
@@ -130,18 +131,29 @@ impl Pe {
             return None;
         }
         let wine = cfg!(windows) || available("wine");
-        static SERVER: std::sync::Once = std::sync::Once::new();
+        static WINE_STARTUP: std::sync::Once = std::sync::Once::new();
         if wine && !cfg!(windows) {
-            // Keep one Wine server up between runs: each program then
-            // starts in a tenth of a second rather than seconds. It stays
-            // in the foreground, so leave it running.
-            SERVER.call_once(|| {
+            // Keep one Wine server up between successive fixture runs.
+            WINE_STARTUP.call_once(|| {
                 let _ = Command::new("wineserver")
                     .arg("-p30")
-                    .stdin(std::process::Stdio::null())
-                    .stdout(std::process::Stdio::null())
-                    .stderr(std::process::Stdio::null())
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
                     .spawn();
+                // Boot the prefix with detached output before capturing a fixture.
+                // Wine services can outlive their first client and inherit its pipes.
+                let mut boot = Command::new("wine")
+                    .args(["cmd", "/c", "exit"])
+                    .env("WINEDEBUG", "-all")
+                    .env_remove("TMPDIR")
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .spawn()
+                    .expect("start Wine");
+                let status = wait_child(&mut boot, Duration::from_secs(120)).expect("Wine prefix startup timed out");
+                assert!(status.success(), "Wine prefix startup failed: {status}");
             });
         }
         Some(Pe {
