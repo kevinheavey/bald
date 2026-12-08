@@ -1,5 +1,4 @@
 //! Valid producer inputs and loader metadata found outside the local generators.
-#![cfg(unix)]
 
 use bald_test_support_incremental::{compile_asm, fixture};
 use bald_test_support_lld::{Flavor, reference_lld};

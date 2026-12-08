@@ -1,5 +1,4 @@
 //! Response files, drivers, WASI, damaged inputs and reproduction archives.
-#![cfg(target_os = "linux")]
 
 use crate::harness::{W, execute, p, run_command, run_ok, tool};
 use bald_test_support_base::bald_executable;
@@ -175,7 +174,10 @@ fn reproduction_archives_replay_with_either_response_quoting() {
         let archive = t.path(&format!("{quoting}.tar"));
         let out = t.path(&format!("{quoting}.wasm"));
         let response = t.path(&format!("{quoting}.rsp"));
-        std::fs::write(&response, format!("--no-entry --export=result \"{}\" -o \"{}\"", p(&obj), p(&out))).unwrap();
+        // Both quotings read `/` alike; POSIX quoting makes `\` an escape.
+        let posix = |path: &std::path::Path| p(path).replace('\\', "/");
+        std::fs::write(&response, format!("--no-entry --export=result \"{}\" -o \"{}\"", posix(&obj), posix(&out)))
+            .unwrap();
         let quoting_flag = format!("--rsp-quoting={quoting}");
         t.run_ok(BALD, &[&quoting_flag, "--reproduce", p(&archive), &format!("@{}", p(&response))]);
         assert_eq!(execute(&out, "e.result()"), 42);

@@ -3,7 +3,6 @@
 //! and a structure the section aligns below the word is misaligned. A
 //! correct structure gets no warning. `/WX` makes each warning an error,
 //! with nothing more, whichever side of the warning it is given on.
-#![cfg(target_os = "linux")]
 
 use crate::support::assemble;
 use bald_test_support_pe::pe::{P, tools};

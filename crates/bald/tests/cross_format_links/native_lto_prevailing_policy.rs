@@ -1,5 +1,3 @@
-#![cfg(target_os = "linux")]
-
 use crate::support::wasm_setup;
 use crate::support::{bald_as, cc_pe};
 use bald_test_support_base::bald_executable;

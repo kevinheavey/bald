@@ -1,7 +1,6 @@
 //! Full and thin LTO links: optimization controls, SIMD, lazy and
 //! duplicate-named archive members, IR name spellings and runtime libcall
 //! providers, compared with wasm-ld.
-#![cfg(target_os = "linux")]
 
 use crate::harness::{W, execute, files, p, run_ok, tool, trace_events, wide_flag, widths};
 use bald_test_support_wasm_objects::{LINKERS, Linker};
@@ -314,7 +313,8 @@ fn lto_archive_members_with_duplicate_names() {
                 run_ok(Command::new("llvm-ar").arg("qc").arg(&archive).args(ordered));
                 run_ok(Command::new("llvm-ar").arg("s").arg(&archive));
                 for linker in LINKERS {
-                    let cache = t.path(&format!("cache-{wide}-{mode:?}-{reverse}-{}", label(linker)));
+                    let cache =
+                        t.path(&format!("cache-{wide}-{}-{reverse}-{}", mode.unwrap_or("native"), label(linker)));
                     let cache_flag = format!("--thinlto-cache-dir={}", p(&cache));
                     let mut options = vec!["--export=result"];
                     options.extend(wide_flag(wide));

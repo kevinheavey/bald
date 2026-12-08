@@ -1,4 +1,3 @@
-#![cfg(target_os = "linux")]
 use crate::support::{setup_with, wasm_linker};
 
 use bald_test_support_lld::{Flavor, reference_lld_path};

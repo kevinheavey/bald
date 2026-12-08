@@ -1,6 +1,5 @@
 //! Duplicate definitions, competing signature variants and signature
 //! mismatches of definitions and imports, compared with wasm-ld.
-#![cfg(target_os = "linux")]
 
 use crate::harness::{W, differential_linkers, execute, execute_with, p, wide_flag, widths};
 use bald_test_support_wasm_objects::{LINKERS, Linker};

@@ -89,6 +89,15 @@ pub(crate) fn setup(flavor: Flavor) -> Option<tempfile::TempDir> {
     Some(tempfile::tempdir().unwrap())
 }
 
+/// [`setup`] for ELF LTO links, which Bald runs through Clang's gold plugin.
+pub(crate) fn elf_lto_setup() -> Option<tempfile::TempDir> {
+    if !bald_test_support_dynamic::elf_dynamic::clang_llvmgold_available() {
+        eprintln!("skipping: Clang's LLVMgold.so is unavailable");
+        return None;
+    }
+    setup(Flavor::LdLld)
+}
+
 pub(crate) fn bald_in_bin(dir: &Path, personality: &str) -> PathBuf {
     let bin = dir.join("bin");
     std::fs::create_dir_all(&bin).unwrap();

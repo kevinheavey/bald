@@ -4,7 +4,6 @@
 //!   name, so no archive member is extracted to define it.
 //! - `--gc-sections` never keeps the archive copy of a runtime list the
 //!   script defines (libgcc's `.bss` `__CTOR_LIST__`).
-#![cfg(target_os = "linux")]
 
 use crate::support::header_section_names;
 use bald_test_support_pe::pe::{P, has, tools};

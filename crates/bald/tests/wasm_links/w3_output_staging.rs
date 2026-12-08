@@ -1,7 +1,6 @@
 //! Large data, code and name sections staged across worker counts: the
 //! bytes stay identical, and a failed link leaves the output and directory
 //! untouched.
-#![cfg(target_os = "linux")]
 
 use crate::harness::{W, execute, p, run_ok, trace_events, wide_flag, wide_target, widths};
 use bald_test_support_wasm_objects::{Linker, validates};

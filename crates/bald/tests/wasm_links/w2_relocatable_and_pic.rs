@@ -1,5 +1,3 @@
-#![cfg(target_os = "linux")]
-
 use crate::harness::{BALD, IMPORT_DYNAMIC, LLD, W, p, read, skip_import, tool, uleb, wasm_sections};
 use std::collections::BTreeMap;
 

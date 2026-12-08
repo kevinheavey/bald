@@ -1,4 +1,3 @@
-#![cfg(target_os = "linux")]
 //! MinGW-style PE links: archive rescans, loader-resolved auto-imports and
 //! the auto-export exclusion list, compared with ld.lld and GNU ld 2.44.
 

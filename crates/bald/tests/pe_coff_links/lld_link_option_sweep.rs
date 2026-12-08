@@ -1,5 +1,3 @@
-#![cfg(target_os = "linux")]
-
 use bald_test_support_lld::{Flavor, reference_lld};
 use bald_test_support_pe::pe::{P, bald_as_lld_link, tools};
 use std::process::Command;
@@ -16,14 +14,16 @@ fn joined_double_dash_options_do_not_warn_under_wx() {
     let t = P::new();
     let object = t.cc("main.c", "int mainCRTStartup(void) { return 0; }\n");
     // A POSIX-quoted response file, as Chromium's toolchain writes it on a
-    // Linux host: the quoted output path holds a space.
+    // Linux host: the quoted output path holds a space. POSIX quoting makes
+    // `\` an escape, so Windows paths are written with `/`.
     let rsp = t.path("link.rsp");
+    let posix = |path: &std::path::Path| path.display().to_string().replace('\\', "/");
     std::fs::write(
         &rsp,
         format!(
             "'{}' /entry:mainCRTStartup /subsystem:console /nodefaultlib '/out:{}'\n",
-            object.display(),
-            t.path("out dir.exe").display()
+            posix(&object),
+            posix(&t.path("out dir.exe"))
         ),
     )
     .unwrap();

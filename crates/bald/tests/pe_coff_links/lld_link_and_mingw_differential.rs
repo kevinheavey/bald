@@ -1,5 +1,3 @@
-#![cfg(target_os = "linux")]
-
 use crate::lld_link_fixture::{Image, u32_at};
 use crate::support::section_names;
 use crate::support::x64;

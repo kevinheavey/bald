@@ -1,5 +1,3 @@
-#![cfg(target_os = "linux")]
-
 use crate::support::clang_tools;
 use crate::support::section_names;
 use bald_test_support_base::bald_as;

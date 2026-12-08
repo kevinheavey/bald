@@ -1,7 +1,6 @@
 //! lld-link applies `/aligncomm` only to a live common symbol: a `.comm`
 //! copy another object's definition replaced keeps its own alignment, so
 //! it does not move the data after it.
-#![cfg(target_os = "linux")]
 
 use crate::lld_link_fixture::Image;
 use crate::support::assemble;

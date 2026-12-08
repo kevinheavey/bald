@@ -1,4 +1,3 @@
-#![cfg(target_os = "linux")]
 use crate::support::{setup_with, wasm_linker};
 use std::path::{Path, PathBuf};
 use std::process::Command;
