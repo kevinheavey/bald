@@ -257,20 +257,9 @@ fn bin_impl<'link, const COMMON: bool, const ROUTING: bool>(
                 .then(|| file_placements.get(shdr.sh_link as usize)?.out_sec.output_section())
                 .flatten();
             let idx = if !opts.mode.lld() && shdr.sh_flags & bald_layout_mbind::FLAG != 0 {
-                let id = mbind.section(
-                    &mut outsecs,
-                    name,
-                    shdr,
-                    rank.spec().and_then(|spec| bindings.command(spec)),
-                    (unique, relocatable, linked),
-                )?;
-                // `__start_data` bounds the `.mbind.data` its input `data`
-                // went to (GNU ld PR 34803), as for a unique section.
-                if in_name.first().is_some_and(|b| b.is_ascii_alphabetic() || *b == b'_')
-                    && in_name.iter().all(|b| b.is_ascii_alphanumeric() || *b == b'_')
-                {
-                    outsecs.by_name.entry(in_name.into()).or_insert(id);
-                }
+                let command = rank.spec().and_then(|spec| bindings.command(spec));
+                let id = mbind.section(&mut outsecs, name, shdr, command, (unique, relocatable, linked))?;
+                bald_layout_mbind::name_marker(&mut outsecs, in_name, id);
                 id
             } else if unique {
                 let unique_name = if opts.mode.lld() { name } else { in_name };

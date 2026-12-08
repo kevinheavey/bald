@@ -52,6 +52,16 @@ impl<'a> Groups<'a> {
     }
 }
 
+/// `__start_data` bounds the `.mbind.data` its input `data` went to (GNU ld
+/// PR 34803), as for a unique section.
+pub fn name_marker(outputs: &mut OutSecs, input: &[u8], id: OutputSectionId) {
+    if input.first().is_some_and(|b| b.is_ascii_alphabetic() || *b == b'_')
+        && input.iter().all(|b| b.is_ascii_alphanumeric() || *b == b'_')
+    {
+        outputs.by_name.entry(input.into()).or_insert(id);
+    }
+}
+
 /// Page-separated MBIND outputs each require their own segment. Scripts with
 /// an explicit PHDRS table replace this table later, as for other extra headers.
 pub fn prepare(sections: &mut [OutputSection], paged: bool, common_page: u64) -> u64 {
