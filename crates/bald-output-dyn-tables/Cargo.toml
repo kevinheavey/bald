@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-riscv-encoding.workspace = true
 bald-aarch64-pauth.workspace = true
 bald-address-domains.workspace = true
 bald-args-elf-formats.workspace = true
