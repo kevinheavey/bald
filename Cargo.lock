@@ -3183,6 +3183,7 @@ dependencies = [
 name = "bald-elf-replace-demand"
 version = "1.0.0"
 dependencies = [
+ "bald-ar",
  "bald-args-common",
  "bald-binary-read",
  "bald-elf-archive-patch",
@@ -3432,6 +3433,8 @@ dependencies = [
  "bald-elf-types",
  "bald-input-cache-format",
  "bald-input-fingerprint",
+ "bald-input-name",
+ "bald-input-types",
  "bald-performance-policy",
  "rustc-hash",
 ]

@@ -1,0 +1,36 @@
+; Reachability is unchanged inside a disconnected, unedited input.
+; Use an arbitrary partition, including any number of mutually recursive
+; local sections. Both images start from the least root-and-edge closure.
+(set-logic UF)
+(declare-sort S 0)
+(declare-fun inside (S) Bool)
+(declare-fun old_edge (S S) Bool)
+(declare-fun new_edge (S S) Bool)
+(declare-fun old_root (S) Bool)
+(declare-fun new_root (S) Bool)
+(declare-fun old_live (S) Bool)
+(declare-fun new_live (S) Bool)
+(declare-const x S)
+(declare-const y S)
+(assert (forall ((a S) (b S)) (=> (distinct (inside a) (inside b))
+  (and (not (old_edge a b)) (not (new_edge a b))))))
+(assert (forall ((a S) (b S)) (=> (and (inside a) (inside b)) (= (old_edge a b) (new_edge a b)))))
+(assert (forall ((a S)) (=> (inside a) (= (old_root a) (new_root a)))))
+(assert (forall ((a S)) (and (=> (old_root a) (old_live a)) (=> (new_root a) (new_live a)))))
+(assert (forall ((a S) (b S)) (and (=> (and (old_live a) (old_edge a b)) (old_live b))
+                                   (=> (and (new_live a) (new_edge a b)) (new_live b)))))
+; Replace just the internal part of each candidate set with the other's.
+(define-fun for_old ((s S)) Bool (ite (inside s) (new_live s) (old_live s)))
+(define-fun for_new ((s S)) Bool (ite (inside s) (old_live s) (new_live s)))
+(push)
+(assert (or (and (old_root x) (not (for_old x)))
+            (and (for_old x) (old_edge x y) (not (for_old y)))
+            (and (new_root x) (not (for_new x)))
+            (and (for_new x) (new_edge x y) (not (for_new y)))))
+(check-sat)
+(pop)
+; Consequently each of these hybrids is a closed superset of the roots.
+; Instantiate minimality (static-section-gc.smt2) on those two sets.
+(assert (forall ((s S)) (and (=> (old_live s) (for_old s)) (=> (new_live s) (for_new s)))))
+(assert (and (inside x) (distinct (old_live x) (new_live x))))
+(check-sat)

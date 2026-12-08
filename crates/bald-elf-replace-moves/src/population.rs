@@ -1,6 +1,7 @@
 //! Recompute section reachability when the entire static link consists of
 //! ordinary named input sections. A previous address is evidence of where
 //! to patch a section, never evidence that the new program still needs it.
+mod detached;
 mod walk;
 use bald_elf_replace::Changed;
 use bald_elf_replace_image::Image;
@@ -11,6 +12,8 @@ use bald_elf_types::{
     SHT_PROGBITS, STB_GLOBAL, STB_LOCAL, STB_WEAK, STT_FUNC, STT_NOTYPE, STT_OBJECT,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
+
+const SHF_GNU_RETAIN: u64 = 0x20_0000;
 
 struct Input<'a> {
     key: String,
@@ -34,6 +37,9 @@ fn ordinary(object: &Object<'_>) -> bool {
     for (index, section) in object.elf.sections.iter().enumerate().filter(|(i, _)| object.allocated(*i)) {
         let name = object.section_name(index);
         if name == b".eh_frame" {
+            if section.flags != SHF_ALLOC || section.kind != SHT_PROGBITS {
+                return false;
+            }
             let frames = object.elf.bytes(index).and_then(|bytes| bald_elf_replace_eh::parse(bytes).ok());
             let Some(frames) = frames else { return false };
             let relocs = object.relocations_of(index);
@@ -56,7 +62,7 @@ fn ordinary(object: &Object<'_>) -> bool {
         });
         if !ordinary_name
             || !matches!(section.kind, SHT_NOBITS | SHT_PROGBITS)
-            || section.flags & !(SHF_ALLOC | SHF_EXECINSTR | SHF_WRITE) != 0
+            || section.flags & !(SHF_ALLOC | SHF_EXECINSTR | SHF_WRITE | SHF_GNU_RETAIN) != 0
         {
             return false;
         }
@@ -87,12 +93,26 @@ pub fn read<'a>(
     {
         return Ok(None);
     }
+    let detached = detached::objects(shelf, changed, required);
     let mut files = Vec::new();
+    let mut archives = Vec::new();
     for &key in paths {
+        if detached.contains(key) {
+            continue;
+        }
         let data = match changed.iter().find(|c| c.key == key) {
             Some(c) => c.object.elf.data,
             None => shelf.others.mapped(key).1.ok_or_else(|| format!("cannot read {key} for section GC"))?,
         };
+        if data.starts_with(b"!<arch>\n") {
+            if shelf.others.changes.files.iter().any(|input| input.cache_path == key)
+                || shelf.state.is_some_and(|s| s.objects.iter().any(|o| o.key.ends_with(')')))
+            {
+                return Ok(None);
+            }
+            archives.push(shelf.order[key]);
+            continue;
+        }
         let Ok(object) = Object::parse(data) else { return Ok(None) };
         if !ordinary(&object) {
             return Ok(None);
@@ -110,11 +130,14 @@ pub fn read<'a>(
             {
                 return Ok(None);
             }
+            let name = object.symbol_name(i);
+            if name.contains(&b'@') || name.starts_with(b"__start_") || name.starts_with(b"__stop_") {
+                return Ok(None);
+            }
             if symbol.shndx == 0 {
                 continue;
             }
             let section = symbol.shndx as usize;
-            let name = object.symbol_name(i);
             if !symbol.in_section()
                 || object.ignored_by_patch(section)
                 || name.is_empty()
@@ -135,10 +158,44 @@ pub fn read<'a>(
         }
         witnesses.push(names);
     }
+    if !archives.is_empty() {
+        // The complete cold manifest above contains no member records.
+        // An unchanged archive remains unopened if no outstanding strong
+        // demand reaches it before a direct definition. Check undefined
+        // symbols even in sections that GC will subsequently discard.
+        archives.sort_unstable();
+        let settled = |name: &[u8], next: Option<&usize>| {
+            definitions.get(name).is_some_and(|&(file, _)| next.is_none_or(|&at| shelf.order[files[file].0] < at))
+        };
+        if required.iter().any(|name| !settled(name, archives.first())) {
+            return Ok(None);
+        }
+        for (key, object) in &files {
+            let next = archives.get(archives.partition_point(|&at| at < shelf.order[*key]));
+            if object.symbols.iter().enumerate().any(|(i, symbol)| {
+                symbol.binding() == STB_GLOBAL && symbol.shndx == 0 && !settled(object.symbol_name(i), next)
+            }) {
+                return Ok(None);
+            }
+        }
+    }
     let mut masks: Vec<Vec<bool>> = files.iter().map(|(_, o)| vec![false; o.elf.sections.len()]).collect();
     let hooks =
         [b"_init".as_slice(), b"_fini"].into_iter().zip(default_hooks).filter_map(|(name, used)| used.then_some(name));
-    let roots = required.iter().map(Vec::as_slice).chain(hooks).filter_map(|name| definitions.get(name).copied());
+    let retained = files.iter().enumerate().flat_map(|(file, (_, o))| {
+        o.elf
+            .sections
+            .iter()
+            .enumerate()
+            .filter(|(i, s)| !o.ignored_by_patch(*i) && s.flags & SHF_GNU_RETAIN != 0)
+            .map(move |(i, _)| (file, i))
+    });
+    let roots = required
+        .iter()
+        .map(Vec::as_slice)
+        .chain(hooks)
+        .filter_map(|name| definitions.get(name).copied())
+        .chain(retained);
     if required.is_empty() || required.iter().any(|name| !definitions.contains_key(name.as_slice())) {
         return Ok(None);
     }
@@ -175,7 +232,7 @@ pub fn read<'a>(
     let mut inputs = Vec::with_capacity(files.len());
     let mut dead = FxHashSet::default();
     for (&name, &(file, section)) in &definitions {
-        if !masks[file][section] {
+        if !masks[file][section] && old.contains_key(name) {
             dead.insert(name.to_vec());
         }
     }

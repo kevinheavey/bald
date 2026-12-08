@@ -2,6 +2,9 @@
 """Compare real incremental GC edits with independent fresh BFD links."""
 import argparse
 import os
+import random
+from statistics import median
+import time
 from pathlib import Path
 import subprocess
 import tempfile
@@ -27,6 +30,18 @@ def assemble(work, name, functions):
     subprocess.run(["as", "-o", name + ".o"], input=source, cwd=work, text=True, check=True)
 
 
+def verify_edit(work, linker, objects, env, stage, expected):
+    args = ["-static", "--gc-sections", "--eh-frame-hdr", "-e", "_start", *objects]
+    result = subprocess.run([linker, "--incremental", "--stats", "--no-fork", "--threads=1",
+                             "--build-id=none", "-o", "out", *args], cwd=work, env=env,
+                            capture_output=True, text=True, check=True)
+    if stage:
+        require("bald: replace-link:" in result.stderr, result.stderr)
+    compare(work, objects, gc=True)
+    for image in ("out", "fresh"):
+        require(subprocess.run([work / image]).returncode == expected, image)
+
+
 def history(work, linker, layout):
     objects = ["entry.o", "choose.o"]
     a = function("a", "jmp b")
@@ -41,29 +56,133 @@ def history(work, linker, layout):
             objects.append("libcycle.a")
         else:
             objects.extend(["a.o", "b.o"])
-    args = ["-static", "--gc-sections", "--eh-frame-hdr", "-e", "_start", *objects]
     env = dict(os.environ, BALD_CACHE=str(work / "cache"), BALD_INTERNAL_REPLACE_SPACING="0")
     for stage, live in enumerate([False, True] if layout == "archive" else [True, False, True]):
         body = "jmp a" if live else "mov $9,%eax\nret"
         assemble(work, "choose", function("choose", body + "\n.fill 16-(.-choose),1,0x90") + (a + b if layout == "same-object" else ""))
-        result = subprocess.run([linker, "--incremental", "--stats", "--no-fork", "--threads=1",
-                                 "--build-id=none", "-o", "out", *args], cwd=work, env=env,
-                                capture_output=True, text=True, check=True)
-        if stage:
-            require("bald: replace-link:" in result.stderr, result.stderr)
+        verify_edit(work, linker, objects, env, stage, 7 if live else 9)
+
+
+def standalone(work, linker):
+    objects = ["entry.o", "choose.o", "leaf.o", "other.o"]
+    assemble(work, "entry", function("_start", "call choose\nmov %eax,%edi\nmov $60,%eax\nsyscall"))
+    assemble(work, "leaf", function("leaf", "mov $7,%eax\nret"))
+    assemble(work, "other", function("other", "mov $11,%eax\nret"))
+    env = dict(os.environ, BALD_CACHE=str(work / "cache"), BALD_INTERNAL_REPLACE_SPACING="0")
+    for stage, target in enumerate([None, "leaf", "other", None]):
+        body = f"jmp {target}" if target else "mov $9,%eax\nret"
+        assemble(work, "choose", function("choose", body + "\n.fill 16-(.-choose),1,0x90"))
+        verify_edit(work, linker, objects, env, stage, {None: 9, "leaf": 7, "other": 11}[target])
+
+
+def ordered_archive(work, driver, operands):
+    # The retained byte makes extraction observable even when another
+    # object's strong definition wins and this member's function is dead.
+    for name, binding, value in (("weak", "weak", 7), ("strong", "global", 5)):
+        marker = (f".{binding} pick\n.set pick,{name}\n"
+                  f'.section .rodata.{name},"aR",@progbits\n.globl pulled_{name}\npulled_{name}: .byte {value}\n')
+        assemble(work, name, function(name, f"mov ${value},%eax\nret") + marker)
+        subprocess.run(["ar", "rcs", name + ".a", name + ".o"], cwd=work, check=True)
+    assemble(work, "entry", function("_start", "call choose\nmov %eax,%edi\nmov $60,%eax\nsyscall"))
+    objects = ["entry.o", "choose.o", *operands]
+    env = dict(os.environ, BALD_CACHE=str(work / "cache"), BALD_INTERNAL_REPLACE_SPACING="0")
+    for demand in (False, True, False):
+        body = "jmp pick" if demand else "mov $9,%eax\nret"
+        assemble(work, "choose", function("choose", body + "\n.fill 16-(.-choose),1,0x90"))
+        result = subprocess.run([driver, "--incremental", "--stats", "--no-fork", "--threads=1", "--build-id=none",
+                                 "-static", "--gc-sections", "--eh-frame-hdr", "-e", "_start", "-o", "out", *objects],
+                                cwd=work, env=env, capture_output=True, text=True, check=True)
         compare(work, objects, gc=True)
-        for image in ("out", "fresh"):
-            require(subprocess.run([work / image]).returncode == (7 if live else 9), image)
+        expected = (7 if operands == ("weak.a", "strong.a") else 5) if demand else 9
+        require(subprocess.run([work / "out"]).returncode == expected, operands)
+        if demand and operands == ("strong.o", "weak.a"):
+            require("bald: replace-link:" in result.stderr, result.stderr)
+
+
+def benchmark(root, baseline, candidate, pairs, extra):
+    # Use the normal spacing policy for timings. Assembly and editing are
+    # outside the clock, and both binaries see the same paths and input bytes.
+    assemble(root, "entry", function("_start", "call choose\nmov %eax,%edi\nmov $60,%eax\nsyscall"))
+    assemble(root, "a", function("a", "jmp b"))
+    assemble(root, "b", function("b", "mov $7,%eax\nret\ncall a"))
+    others = [f"hold{i}" for i in range(extra)]
+    for name in others:
+        assemble(root, name, function(name, "ret"))
+    variants = []
+    for body in ("jmp a", "mov $9,%eax\nret", "mov $10,%eax\nret"):
+        assemble(root, "choose", function("choose", body + "\n.fill 16-(.-choose),1,0x90"))
+        variants.append((root / "choose.o").read_bytes())
+    env = dict(os.environ, BALD_CACHE=str(root / "cache"))
+    env.pop("BALD_INTERNAL_REPLACE_SPACING", None)
+    stages = [("cold", 0), ("null", None), ("remove", 1), ("byte edit", 2), ("restore", 0)]
+    samples = {stage: [[], []] for stage, _ in stages}
+    args = ["--incremental", "--no-fork", "--threads=1", "--build-id=none", "-static", "--gc-sections",
+            "--eh-frame-hdr", "-e", "_start", "-o", "out", "entry.o", "choose.o", "a.o", "b.o",
+            *[name + ".o" for name in others]]
+    for pair in range(pairs + 4):
+        for which in ((0, 1) if pair % 2 == 0 else (1, 0)):
+            for path in [root / "out", *root.glob("cache*")]:
+                path.unlink(missing_ok=True)
+            binary = (baseline, candidate)[which]
+            for stage, edit in stages:
+                if edit is not None:
+                    (root / "choose.o").write_bytes(variants[edit])
+                command = [binary, *(["--stats"] if pair < 4 else []), *args]
+                start = time.perf_counter_ns()
+                linked = subprocess.run(command, cwd=root, env=env, capture_output=True, check=True)
+                elapsed = (time.perf_counter_ns() - start) / 1e6
+                if pair >= 4:
+                    samples[stage][which].append(elapsed)
+                elif stage in ("remove", "restore"):
+                    require(b"bald: replace-link:" in linked.stderr, linked.stderr)
+    print(f"{pairs} paired samples, {extra} unrelated objects, milliseconds")
+    print("stage      baseline candidate paired-delta bootstrap 95% interval")
+    rng = random.Random(241)
+    for stage, (old, new) in samples.items():
+        diffs = [y - x for x, y in zip(old, new, strict=True)]
+        bootstrap = sorted(median(rng.choices(diffs, k=pairs)) for _ in range(2000))
+        print(f"{stage:9} {median(old):8.3f} {median(new):9.3f} {median(diffs):12.3f}"
+              f" [{bootstrap[50]:.3f}, {bootstrap[1949]:.3f}]")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("linker", type=Path)
-    binary = parser.parse_args().linker.resolve(strict=True)
-    for layout in ("same-object", "separate-objects", "archive"):
+    parser.add_argument("--benchmark-against", type=Path)
+    parser.add_argument("--benchmark-driver", choices=("ld.bfd", "ld.lld"), default="ld.bfd")
+    parser.add_argument("--pairs", type=int, default=40)
+    parser.add_argument("--other-objects", type=int, default=120)
+    args = parser.parse_args()
+    if args.pairs < 1 or args.other_objects < 0:
+        parser.error("pairs must be positive and other-objects must be nonnegative")
+    binary = args.linker.resolve(strict=True)
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        for flavor in ("ld.bfd", "ld.lld"):
+            driver = root / flavor
+            driver.symlink_to(binary)
+            for layout in ("same-object", "separate-objects", "archive", "standalone"):
+                work = root / (flavor + "-" + layout)
+                work.mkdir()
+                if layout == "standalone":
+                    standalone(work, driver)
+                else:
+                    history(work, driver, layout)
+        for operands in (("weak.a", "strong.a"), ("strong.a", "weak.a"), ("weak.a", "strong.o"), ("strong.o", "weak.a")):
+            work = root / "-".join(operands)
+            work.mkdir()
+            ordered_archive(work, root / "ld.bfd", operands)
+    print("Verified 24 GC images with 16 structural patches and 12 ordered-archive images.", flush=True)
+    if args.benchmark_against:
         with tempfile.TemporaryDirectory() as directory:
-            history(Path(directory), binary, layout)
-    print("Verified three histories, eight images and five structural patches.")
+            root = Path(directory)
+            drivers = []
+            for name, path in (("baseline", args.benchmark_against), ("candidate", binary)):
+                (root / name).mkdir()
+                driver = root / name / args.benchmark_driver
+                driver.symlink_to(path.resolve(strict=True))
+                drivers.append(driver)
+            benchmark(root, *drivers, args.pairs, args.other_objects)
 
 
 if __name__ == "__main__":

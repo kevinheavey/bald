@@ -9,6 +9,7 @@
 //! changed object leaves undefined are not what they were, in the order
 //! they were, none of those that differ may be one an input with a part in
 //! such an ordered section defines.
+mod interleaved;
 use bald_elf_replace::Changed;
 use bald_elf_replace_elf::{Elf, Section};
 use bald_elf_replace_image::Image;
@@ -51,6 +52,7 @@ pub fn unchanged(
     state: Option<&State>,
     changed: &[Changed<'_>],
     (keys, eager): (&NameHashKeys, &FxHashMap<String, usize>),
+    gnu_static: bool,
 ) -> Result<(), String> {
     let key = |name: &[u8]| (name.len() as u32, name_bytes_hash(name), name_confirm(keys, name));
     let wanted: FxHashSet<&str> = changed.iter().filter(|c| c.old.present.is_none()).map(|c| c.key.as_str()).collect();
@@ -67,6 +69,7 @@ pub fn unchanged(
     // What each object that asks otherwise asked for, and asks for now, in turn.
     let mut requests: Vec<(Vec<Key>, Vec<Key>)> = Vec::new();
     let mut dropped: FxHashSet<Key> = FxHashSet::default();
+    let mut interleaved = FxHashMap::default();
     for c in changed.iter().filter(|c| c.old.present.is_none()) {
         let now: Vec<Key> = crate::requests(&c.object).map(&key).collect();
         let defined = 1 << 19 | 1 << 20 | GsymMeta::REPLACE_FULL_LINK;
@@ -87,6 +90,11 @@ pub fn unchanged(
             list.iter().copied().filter(|key| other.contains(key)).collect()
         };
         dropped.extend(old.difference(&new));
+        if gnu_static && let Some(&at) = eager.get(&c.key) {
+            for &name in old.symmetric_difference(&new) {
+                interleaved.entry(name).and_modify(|first: &mut usize| *first = (*first).min(at)).or_insert(at);
+            }
+        }
         if common(&was, &new) == common(&now, &old) {
             differing.extend(old.symmetric_difference(&new));
         } else {
@@ -94,6 +102,7 @@ pub fn unchanged(
         }
         requests.push((was, now));
     }
+    interleaved::check(shelf, changed, &interleaved)?;
     // An input the link loaded because a name it defines was asked for,
     // which no command line names outright: a thin archive's member, or an
     // object between `--start-lib` and `--end-lib` (a regular archive's is

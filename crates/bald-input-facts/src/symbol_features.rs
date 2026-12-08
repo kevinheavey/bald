@@ -55,3 +55,42 @@ impl SymbolFeatures {
         self.0 & 2 != 0
     }
 }
+
+/// Shape of a one-global x86-64 relocatable that can be isolated from
+/// the rest of a static GC graph by checking mentions of that one name.
+pub fn standalone_function<'a>(
+    sym: &bald_elf_abi::Sym,
+    name: &[u8],
+    sections: &[bald_elf_abi::Shdr],
+    section_name: impl Fn(&bald_elf_abi::Shdr) -> &'a [u8],
+) -> bool {
+    use bald_elf_types::{
+        SHF_ALLOC, SHF_EXECINSTR, SHF_GROUP, SHN_LORESERVE, SHT_GROUP, SHT_PROGBITS, STB_GLOBAL, STT_FUNC,
+    };
+    if name.is_empty()
+        || name.contains(&b'@')
+        || sym.st_info != (STB_GLOBAL << 4 | STT_FUNC)
+        || sym.st_other != 0
+        || sym.st_shndx == 0
+        || sym.st_shndx >= SHN_LORESERVE
+    {
+        return false;
+    }
+    let text = usize::from(sym.st_shndx);
+    sections.get(text).is_some_and(|s| s.sh_size != 0 && s.sh_flags == SHF_ALLOC | SHF_EXECINSTR)
+        && sections.iter().enumerate().all(|(i, s)| {
+            if s.sh_type == SHT_GROUP || s.sh_flags & SHF_GROUP != 0 {
+                return false;
+            }
+            if s.sh_flags & SHF_ALLOC == 0 {
+                return true;
+            }
+            let name = section_name(s);
+            if s.sh_size == 0 && matches!(name, b".text" | b".data" | b".bss") {
+                return true;
+            }
+            s.sh_type == SHT_PROGBITS
+                && (name == b".eh_frame" && s.sh_flags == SHF_ALLOC
+                    || i == text && (name == b".text" || name.starts_with(b".text.")))
+        })
+}

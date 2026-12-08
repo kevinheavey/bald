@@ -124,7 +124,7 @@ def compare(work, objects, image=None, *, gc=False):
         for s in input_elf.sections:
             if not s["flags"] & 2 or not s["size"] or s["name"] == ".eh_frame":
                 continue
-            require(s["type"] in (1, 8) and s["flags"] in (2, 3, 6)
+            require(s["type"] in (1, 8) and (s["flags"] & ~(0x200000 if gc else 0)) in (2, 3, 6)
                     and re.fullmatch(r"[.a-zA-Z0-9_$-]+", s["name"]), f"unsupported section {s['name']}")
             if gc:
                 witnesses = [name for name, sym in defined[obj].items()
@@ -144,7 +144,10 @@ def compare(work, objects, image=None, *, gc=False):
     # Give BFD only the placement of each contribution. It resolves every name from
     # the current ET_REL inputs in link order and independently applies every fixup.
     pieces.sort()
-    script = [f".piece{i} {base:#x} : {{ {obj}({name}) }}"
+    # A literal filename in a BFD script can open the input ahead of its
+    # command-line position. The singleton character class matches exactly
+    # that filename while leaving its loading order to the command line.
+    script = [f".piece{i} {base:#x} : {{ [{obj[0]}]{obj[1:]}({name}) }}"
               for i, (base, _, name, obj, _) in enumerate(pieces)]
     (work / "layout.ld").write_text("ENTRY(_start)\nSECTIONS {\n" + "\n".join(script) +
                                     "\n/DISCARD/ : { *(.eh_frame .note.GNU-stack) }\n}\n")

@@ -447,6 +447,7 @@ fn place(
             state.as_ref(),
             &changed,
             (keys, &attempt.eager),
+            !attempt.lld && !parsed.pie && parsed.dynamic.is_none(),
         )?;
         let known = state.as_ref().map(|s| s.bounds_unused);
         let removable = state.as_ref().map_or(&[][..], |s| &s.imports);

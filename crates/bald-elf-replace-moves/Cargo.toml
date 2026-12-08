@@ -21,6 +21,8 @@ bald-elf-replace-state.workspace = true
 bald-elf-types.workspace = true
 bald-input-cache-format.workspace = true
 bald-input-fingerprint.workspace = true
+bald-input-name.workspace = true
+bald-input-types.workspace = true
 bald-performance-policy.workspace = true
 rustc-hash.workspace = true
 
