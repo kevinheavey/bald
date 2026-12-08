@@ -139,9 +139,18 @@ def symbols(case, image, pattern):
     return found
 
 
-def execute(case, image, output=False):
-    """(exit code, fault) of the image under the emulator, and what it wrote
-    when `output`."""
+def execute(case, image, output=False, native=False):
+    """(exit code, fault) of the image under the emulator, or run by Windows
+    itself when `native`, and what it wrote when `output`."""
+    if native:
+        try:
+            ran = subprocess.run([str(case / image)], cwd=case, capture_output=True, timeout=30)
+        except subprocess.TimeoutExpired:
+            return (None, "timed out", "") if output else (None, "timed out")
+        code = ran.returncode & 0xFFFFFFFF
+        # An NTSTATUS error code (an access violation is 0xC0000005) is a fault.
+        fault = f"status {code:#x}" if code >= 0xC0000000 else None
+        return (code, fault, ran.stdout.decode("latin-1")) if output else (code, fault)
     # Loaded on first use: only the fuzzers that run images need unicorn.
     global emulator
     if emulator is None:

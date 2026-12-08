@@ -21,17 +21,22 @@ variable again. A model predicts the output, and every variable must sit at
 an address its alignment divides. Each case links MSVC style (the pinned
 lld-link against bald as lld-link, x64 or ARM64) or MinGW style (GNU ld 2.44
 against bald as ld, x64, when built); the reference must match the model
-before bald's image is compared with it. The emulator runs one thread, so
-isolation between threads is left to native runs.
+before bald's image is compared with it. The emulator runs one thread; on
+Windows, --native runs the images there instead, and the program then starts
+a second thread that must see its own copy of every variable, as the callbacks
+leave it on attaching that thread, repeat the sequence, and leave the first
+thread's copies alone. The callbacks also log on the thread's attach and
+detach, so the exit status counts each of them three times.
 
 Usage: uv run --script scripts/fuzz-tls-semantic-pe.py [seconds] [seed] [--seeds N] [--bald PATH]
-           [--arch x64,arm64] [--work DIR]
+           [--arch x64,arm64] [--native] [--work DIR]
 
 Exits 1 when any case disagrees; those cases stay in --work.
 """
 
 import argparse
 import json
+import os
 import random
 import sys
 from pathlib import Path
@@ -42,6 +47,11 @@ from pe_fuzz_support import (  # noqa: E402
     KERNEL32, TARGETS, WRITE_PROLOGUE, Failure, archive, compile_c, execute, kernel32, link, link_gnu, mingw_ld,
     symbols)
 
+# What a native run's second thread needs (DWORD is unsigned long here).
+THREADS = """__declspec(dllimport) void *__stdcall CreateThread(void *, unsigned long long,
+    unsigned long (__stdcall *)(void *), void *, unsigned long, unsigned long *);
+__declspec(dllimport) unsigned long __stdcall WaitForSingleObject(void *, unsigned long);
+"""
 SUFFIXES = ("B", "L", "M", "T", "U", "U", "UA", "U1", "Y")
 TLSSUP = [
     # A byte at each bound, as the CRT's tlssup gives them.
@@ -84,19 +94,25 @@ def unit_source(unit, variables, externs, touch, callbacks):
     return "\n".join(lines) + "\n"
 
 
-def entry_source(variables, touches):
-    lines = [WRITE_PROLOGUE, "int log_[256]; int log_n;",
+def entry_source(variables, touches, native):
+    show = [f"  put_number(t_{variable['id']});" for variable in variables]
+    sequence = [*show, *(f"  put_number(u{unit}_touch({k}));" for unit, k in touches), *show]
+    lines = [WRITE_PROLOGUE, *([THREADS] if native else []), "int log_[256]; int log_n;",
              *(f"extern _Thread_local int t_{variable['id']};" for variable in variables),
-             *(f"int u{unit}_touch(int);" for unit in sorted({unit for unit, _k in touches})),
-             "void mainCRTStartup(void) {", "  for (int i = 0; i < log_n; i++) put_number(log_[i]);",
-             '  put("| ", 2);', *(f"  put_number(t_{variable['id']});" for variable in variables),
-             *(f"  put_number(u{unit}_touch({k}));" for unit, k in touches),
-             *(f"  put_number(t_{variable['id']});" for variable in variables),
-             "  ExitProcess(log_n);", "}", '__asm__("' + "\\n".join(TLSSUP) + '\\n");']
+             *(f"int u{unit}_touch(int);" for unit in sorted({unit for unit, _k in touches}))]
+    if native:
+        lines += ["static unsigned long __stdcall worker(void *unused) {", *sequence, "  return 0;", "}"]
+    lines += ["void mainCRTStartup(void) {", "  for (int i = 0; i < log_n; i++) put_number(log_[i]);",
+              '  put("| ", 2);', *sequence]
+    if native:
+        # The first thread's copies, after the second thread's run, are its own.
+        lines += ['  put("| ", 2);', "  WaitForSingleObject(CreateThread(0, 0, worker, 0, 0, 0), 0xffffffff);",
+                  '  put("| ", 2);', *show]
+    lines += ["  ExitProcess(log_n);", "}", '__asm__("' + "\\n".join(TLSSUP) + '\\n");']
     return "\n".join(lines) + "\n"
 
 
-def generate(case, rng, target, mode):
+def generate(case, rng, target, mode, native):
     count = rng.randint(2, 5)
     archived = {unit for unit in range(count) if rng.random() < 0.35}
     if len(archived) == count:
@@ -143,7 +159,7 @@ def generate(case, rng, target, mode):
         if all(touched != unit for touched, _k in touches):
             touches.append((unit, 1))
     shown = sorted((variable for unit in loaded for variable in variables[unit]), key=lambda v: v["id"])
-    compile_c(case, target, "entry", entry_source(shown, touches), mingw=mode == "gnu")
+    compile_c(case, target, "entry", entry_source(shown, touches, native), mingw=mode == "gnu")
 
     # The model: attach callbacks, then the program, then detach callbacks.
     callbacks = []
@@ -157,13 +173,20 @@ def generate(case, rng, target, mode):
     for identifier, unit in callbacks:
         printed.append(identifier)
         state[variables[unit][0]["id"]] = wrap(state[variables[unit][0]["id"]] + 2)
-    text = "".join(f"{identifier} " for identifier in printed) + "| "
-    text += "".join(f"{state[variable['id']]} " for variable in shown)
+    sequence = "".join(f"{state[variable['id']]} " for variable in shown)
     for unit, k in touches:
         for index, operation in touches_of[unit]["operations"]:
             state[index] = wrap(state[index] * 3 + k if operation == "scale" else state[index] + k)
-        text += f"{wrap(sum(state[index] for index, _operation in touches_of[unit]['operations']))} "
-    text += "".join(f"{state[variable['id']]} " for variable in shown)
+        sequence += f"{wrap(sum(state[index] for index, _operation in touches_of[unit]['operations']))} "
+    final = "".join(f"{state[variable['id']]} " for variable in shown)
+    sequence += final
+    text = "".join(f"{identifier} " for identifier in printed) + "| " + sequence
+    logged = len(printed)
+    if native:
+        # A new thread's copies start as the image's, and its attach callbacks
+        # move them as the process's moved the first thread's: the same run.
+        text += "| " + sequence + "| " + final
+        logged *= 3
     text += "".join(f"{-identifier} " for identifier, _unit in callbacks)
 
     objects = ["entry.obj", *(f"unit-{unit}.obj" for unit in order)]
@@ -176,13 +199,14 @@ def generate(case, rng, target, mode):
         arguments = [*(["--gc-sections"] if gc else []), "-u", "_tls_used", *objects, *library,
                      kernel32(case, target, KERNEL32)]
     else:
-        arguments = ["/opt:ref" if gc else "/opt:noref", *objects, *library, kernel32(case, target, KERNEL32)]
+        imports = KERNEL32 + (("CreateThread", "WaitForSingleObject") if native else ())
+        arguments = ["/opt:ref" if gc else "/opt:noref", *objects, *library, kernel32(case, target, imports)]
     alignments = {f"t_{variable['id']}": variable["align"] for variable in shown}
     manifest = {"arch": target.name, "mode": mode, "gc": gc, "variables": variables, "archived": sorted(archived),
                 "anchors": anchors, "order": order, "touches": touches, "touch_operations": touches_of,
                 "callbacks": callbacks_of, "expected": text, "arguments": arguments}
     (case / "manifest.json").write_text(json.dumps(manifest, indent=1) + "\n")
-    return arguments, (len(printed), None, text), alignments
+    return arguments, (logged, None, text), alignments
 
 
 def misaligned(case, image, alignments):
@@ -195,9 +219,9 @@ def misaligned(case, image, alignments):
     return f"misaligned {wrong}" if wrong else None
 
 
-def fuzz_case(case, bald, rng, target, mode):
+def fuzz_case(case, bald, rng, target, mode, native):
     """What differs between bald and the reference, or None."""
-    arguments, want, alignments = generate(case, rng, target, mode)
+    arguments, want, alignments = generate(case, rng, target, mode, native)
     if mode == "gnu":
         reference, candidate = link_gnu(case, "gnu", "ref.exe", arguments), link_gnu(case, bald, "bald.exe", arguments)
     else:
@@ -205,7 +229,7 @@ def fuzz_case(case, bald, rng, target, mode):
         candidate = link(case, bald, "bald.exe", arguments, target)
     if reference.returncode:
         raise Failure(f"the reference rejected the case: {reference.stderr.strip()[:300]}")
-    ran = execute(case, "ref.exe", output=True)
+    ran = execute(case, "ref.exe", output=True, native=native)
     if ran != want:
         raise Failure(f"the reference printed {ran}, the model {want}")
     problem = misaligned(case, "ref.exe", alignments)
@@ -213,7 +237,7 @@ def fuzz_case(case, bald, rng, target, mode):
         raise Failure(f"the reference: {problem}")
     if candidate.returncode:
         return f"bald rejected the link: {candidate.stderr.strip()[:300]}"
-    ran = execute(case, "bald.exe", output=True)
+    ran = execute(case, "bald.exe", output=True, native=native)
     if ran != want:
         return f"bald printed {ran[2]!r} (exit {ran[0]}, fault {ran[1]}), the reference {want[2]!r}"
     problem = misaligned(case, "bald.exe", alignments)
@@ -223,11 +247,16 @@ def fuzz_case(case, bald, rng, target, mode):
 def main():
     parser = common_arguments(argparse.ArgumentParser(description=__doc__.split("\n\n")[0]))
     parser.add_argument("--arch", default="x64,arm64", help="comma-separated: x64, arm64")
+    parser.add_argument("--native", action="store_true",
+                        help="Windows: run the images there, with a second thread, instead of emulating them")
     args = resolve_seed(parser.parse_args())
+    if args.native and os.name != "nt":
+        raise SystemExit("--native runs the images: it needs Windows")
     require_tools("clang", "llvm-nm", "llvm-ar")
     bald = str((args.bald or default_bald()).resolve())
     targets = [TARGETS[name] for name in args.arch.split(",")]
-    modes = ["msvc"] + (["gnu"] if mingw_ld() else [])
+    # GNU ld 2.44 for MinGW is built for Linux hosts only.
+    modes = ["msvc"] + (["gnu"] if mingw_ld() and not args.native else [])
     if len(modes) == 1:
         print("note: no GNU ld 2.44 for MinGW (scripts/build-gnu-ld.sh); MSVC-style links only")
     cases = findings = 0
@@ -240,7 +269,7 @@ def main():
             continue
         case = new_case(args.work / "tls-semantic-pe", f"{seed}-{target.name}-{mode}")
         try:
-            finding = fuzz_case(case, bald, rng, target, mode)
+            finding = fuzz_case(case, bald, rng, target, mode, args.native)
         except Failure as error:
             print(f"seed {seed} ({target.name} {mode}): harness: {error}", flush=True)
             findings += 1

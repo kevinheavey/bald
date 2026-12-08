@@ -1,0 +1,85 @@
+name: PE native fuzzing
+
+# The PE semantic fuzzers emulate or compare off Windows. Here they run their
+# images on Windows itself: C++ exceptions through the real MSVC static
+# runtime, and thread-local storage with a second thread, which the
+# single-threaded emulator cannot check.
+on:
+  schedule:
+    - cron: '41 1 * * 0' # Sundays, 05:41 in Asia/Dubai
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: Seconds per fuzzer
+        default: '1200'
+  # Pushing a ci-pe-native/* branch runs this without API access to dispatch it.
+  push:
+    branches: ['ci-pe-native/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL: "0"
+  # Keep file and line information for backtraces from the linker under test.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+
+jobs:
+  native-fuzz:
+    name: PE native fuzzing (x64)
+    runs-on: windows-2025
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/pinned-windows
+      - name: Install uv
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          resolution-strategy: lowest
+          enable-cache: false
+      - name: Install uv-managed Python
+        run: uv python install
+      - name: Install LLVM 22 tools
+        shell: pwsh
+        run: |
+          . .\scripts\ci-install-windows-llvm.ps1
+          foreach ($tool in @('clang', 'clang++', 'llvm-nm', 'llvm-ar', 'lld-link')) {
+            $command = Get-Command $tool -ErrorAction Stop
+            Write-Host "$tool -> $($command.Source)"
+          }
+          [Environment]::SetEnvironmentVariable('BALD_NATIVE_LLVM', $env:BALD_NATIVE_LLVM, 'User')
+      - name: Build the debug linker and fetch the reference lld-link
+        run: |
+          cargo build --locked -p bald
+          uv run --managed-python --script scripts/reference_lld.py lld-link
+      - name: C++ exceptions through the MSVC runtime
+        shell: powershell
+        env:
+          FUZZ_SECONDS: ${{ inputs.seconds || '1200' }}
+        run: |
+          . .\scripts\windows-env.ps1 -Quiet
+          uv run --managed-python --script scripts/fuzz-unwind-semantic-pe.py $env:FUZZ_SECONDS `
+            --native --arch x64 --bald target\debug\bald.exe --work "$env:RUNNER_TEMP\fuzz"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Thread-local storage with a second thread
+        if: success() || failure()
+        shell: powershell
+        env:
+          FUZZ_SECONDS: ${{ inputs.seconds || '1200' }}
+        run: |
+          . .\scripts\windows-env.ps1 -Quiet
+          uv run --managed-python --script scripts/fuzz-tls-semantic-pe.py $env:FUZZ_SECONDS `
+            --native --arch x64 --bald target\debug\bald.exe --work "$env:RUNNER_TEMP\fuzz"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Preserve disagreeing cases
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: pe-native-fuzz-cases
+          path: ${{ runner.temp }}/fuzz
+          if-no-files-found: ignore
+          retention-days: 14
