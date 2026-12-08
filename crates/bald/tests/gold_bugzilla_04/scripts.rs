@@ -40,7 +40,6 @@ fn pr_12652_memory_lengths_take_suffixes() {
 /// attributes `(wiax)`, which GNU ld and gold accept (`i` is "initialized
 /// data").
 #[test]
-#[ignore = "Bald has this bug (gold PR 12652): ld.lld 18 also refuses MEMORY attribute `i` in (wiax) (gold PR 12652)"]
 fn pr_12652_memory_attributes_with_i_are_accepted() {
     let Some(f) = Fixture::native(&["as"]) else { return };
     memory_lengths(&f, "wiax");
@@ -177,7 +176,7 @@ fn pr_13162_ttext_segment_sets_the_first_segment() {
 /// it PROGBITS file contents. As in GNU ld it must be NOBITS, ending at
 /// `RESERVE_TOP`, in a PT_LOAD with no file contents.
 #[test]
-#[ignore = "Bald has this bug (gold PR 13163): ld.lld 18 writes the same PROGBITS .reserve, sized as if `.` were absolute (gold PR 13163)"]
+#[ignore = "Bald follows LLD here (gold PR 13163): .reserve is NOBITS now, but under ld.gold/ld.lld `. = expr` in a section body sets an absolute address, as in ld.lld 18, so .reserve ends at address RESERVE_TOP - RESERVE_START (ld.bfd: at RESERVE_TOP)"]
 fn pr_13163_dot_only_section_takes_no_file_space() {
     let Some(f) = Fixture::native(&["as"]) else { return };
     f.gas(

@@ -220,7 +220,6 @@ fn pr_10876_shared_library_does_not_export_unreferenced_end() {
 /// dynamic reloc sections; gold crashed. The link must succeed without
 /// dynamic tags pointing at discarded sections.
 #[test]
-#[ignore = "Bald has this bug (gold PR 10887): ld.lld 18 also rejects `/DISCARD/ : { *(*) }` (discarding .shstrtab is not allowed) (gold PR 10887)"]
 fn pr_10887_discard_everything_else_script_links() {
     let Some(f) = Fixture::new(&["as", "readelf"]) else { return };
     f.asm(
