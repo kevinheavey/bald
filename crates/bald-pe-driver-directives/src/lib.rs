@@ -48,7 +48,8 @@ pub fn validate(
             // taken by `image_settings`; `exclude-symbols` are MinGW
             // auto-export exclusions, as emitted by rustc; `aligncomm` applies
             // when commons are laid out; and LLD accepts the compiler's
-            // annotations (`editandcontinue` to `inferasanlibs`) as no-ops.
+            // annotations (`editandcontinue` to `inferasanlibs`) and, as link.exe
+            // does, `/INCREMENTAL` as no-ops.
             let option = Directive::of(name);
             if native_msvc
                 && option == Some(Directive::Merge)
@@ -196,6 +197,7 @@ pub fn image_settings<'o, 'a: 'o>(
                 | Directive::GuardSym
                 | Directive::ThrowingNew
                 | Directive::InferAsanLibs
+                | Directive::Incremental
                 | Directive::Heap
                 | Directive::Attr => settings.release = true,
             }

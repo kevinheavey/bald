@@ -138,7 +138,7 @@ fn extension(driver: Driver, arg: &str) -> bool {
             | "--mmap-output-file"
             | "--no-mmap-output-file"
     ) || name.starts_with("--bald-")
-        || driver == Driver::Coff && (name == "--verbose" || arg.starts_with("--lto-O") || clr_option(arg))
+        || driver == Driver::Coff && (name == "--verbose" || arg.starts_with("--lto-O") || link_exe_option(arg))
         // Documented native layout/report controls extend only the ELF driver.
         || driver == Driver::Elf
             && matches!(
@@ -159,13 +159,27 @@ fn extension(driver: Driver, arg: &str) -> bool {
             )
 }
 
-/// link.exe's `/CLR...` options, missing from lld-link's table (LLD #35687).
-/// They only matter for CLR images, so the PE parser ignores them.
-fn clr_option(arg: &str) -> bool {
-    let name = arg.get(1..).unwrap_or_default().split(':').next().unwrap_or_default();
+/// link.exe options lld-link lacks, which the PE parser ignores: `/CLR...`,
+/// for CLR images only (LLD #35687), and `/WINMD:NO` (LLD #58445).
+fn link_exe_option(arg: &str) -> bool {
+    let option = arg.get(1..).unwrap_or_default();
+    let (name, value) = option.split_once(':').unwrap_or((option, ""));
     ["clrthreadattribute", "clrimagetype", "clrsupportlasterror", "clrunmanagedcodecheck"]
         .iter()
         .any(|option| option.eq_ignore_ascii_case(name))
+        || name.eq_ignore_ascii_case("winmd") && value.eq_ignore_ascii_case("no")
+}
+
+/// GNU ld's `-T FILE`, `-TFILE` and `--script[=]FILE` (not `-Ttext`, `-Tdata`
+/// or `-Tbss`), which LLD's MinGW driver lacks (LLD #185312), for PE scripts.
+fn mingw_script(driver: Driver, arg: &str) -> Option<Matched> {
+    let separate = matches!(arg, "-T" | "--script" | "-script") || arg.starts_with("--script=");
+    if driver != Driver::Mingw || separate || arg.starts_with("-script=") {
+        return (driver == Driver::Mingw).then_some(Matched { short_joined: false });
+    }
+    let file = arg.strip_prefix("-T").filter(|file| !file.is_empty())?;
+    let address = ["text", "data", "bss"].iter().any(|section| file.starts_with(section));
+    (!address).then_some(Matched { short_joined: true })
 }
 
 /// `None` means a token is outside this driver's prefix/arity table.
@@ -193,6 +207,9 @@ pub fn validate(driver: Driver, arg: &str) -> Option<Matched> {
         )
     {
         return Some(Matched { short_joined: false });
+    }
+    if let Some(matched) = mingw_script(driver, arg) {
+        return Some(matched);
     }
     if matches!(driver, Driver::Gnu | Driver::GnuPe) {
         if !arg.starts_with('-') {

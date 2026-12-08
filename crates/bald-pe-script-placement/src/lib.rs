@@ -13,7 +13,6 @@ pub fn place(prepared: &mut Prepared<'_>, objects: &[CoffObject<'_>], opts: &PeO
     let Some(script) = &opts.script_sections else {
         return Ok(());
     };
-    ensure!(opts.gnu_ld, "PE placement scripts require GNU ld mode");
     ensure!(!opts.icf.enabled(), "PE scripts with ICF need script-aware folding");
     bald_pe_script_synthetic::place(prepared, objects, opts)?;
     if prepared.script_outputs.iter().all(Option::is_none) {
