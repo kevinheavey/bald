@@ -414,7 +414,6 @@ fn pr_30984_section_named_abs_is_an_ordinary_orphan() {
 /// so it came out writable.
 /// Checks the kept empty `foo (READONLY)` section has no SHF_WRITE.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 30875): empty `foo (READONLY) : { *(bar) . = . ; }` gets SHF_WRITE"]
 fn pr_30875_readonly_type_applies_to_section_kept_by_dot_assignment() {
     if !elf_x86_64_host() {
         return;
