@@ -3,6 +3,9 @@ set -eu -o pipefail
 
 # Build from the release source set, including Cargo's host configuration.
 inputs=(Cargo.toml Cargo.lock rust-toolchain.toml .cargo crates third-party LICENSE scripts/link-ordered.sh)
+# The bald package ships src, build.rs and symbol-order. Its integration suite
+# runs from the checkout and does not participate in any release binary build.
+inputs+=(':(exclude)crates/bald/tests')
 src="$RUNNER_TEMP/bald-release-source"
 mkdir "$src"
 archive="$RUNNER_TEMP/bald-release-source.tar"

@@ -213,10 +213,13 @@ for these activation contexts.
 
 ### Comparison
 
-`bench-windows-apps.py` runs Bald, RAD, RAD with large pages and LLD in
-blocks of eight rounds in which every linker takes each position and follows
-each linker equally often (`--rounds` must be a multiple of eight; simple
-rotation does not balance predecessor effects). Link wall time includes
+`bench-windows-apps.py` runs Bald, RAD and RAD with large pages in blocks of
+six rounds in which every linker takes each position and follows each linker
+equally often (`--rounds`, 12 by default, must be a multiple of six; simple
+rotation does not balance predecessor effects). RAD outran LLD on every one
+of these applications, so LLD runs only with `--include-lld`, in blocks of
+eight rounds of four linkers. Chromium's benchmark keeps LLD, which beats
+RAD there. Link wall time includes
 linker subprocesses such as resource conversion. Every sample's output must
 pass execution plus a live LLDB breakpoint, typed-value and stack check. Each
 round of a linker links to the same path (`<app>/link-<arm>/`), so a
