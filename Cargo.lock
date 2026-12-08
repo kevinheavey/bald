@@ -13988,6 +13988,7 @@ dependencies = [
  "bald-icf-partition",
  "bald-pe-icf-types",
  "bald-pe-write-types",
+ "bald-rayon",
  "bald-relink-reuse",
  "rustc-hash",
 ]

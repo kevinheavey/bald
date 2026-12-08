@@ -13,6 +13,7 @@ bald-relink-reuse.workspace = true
 bald-icf-partition.workspace = true
 bald-pe-icf-types.workspace = true
 bald-pe-write-types.workspace = true
+rayon.workspace = true
 rustc-hash.workspace = true
 
 [lints]
