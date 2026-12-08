@@ -35,8 +35,7 @@ impl Closure {
         required: &FxHashSet<Vec<u8>>,
         image: &Image<'_>,
         changed: &mut Vec<Changed<'a>>,
-        shelf: &'a Shelf<'_, '_, '_>,
-        tables: &std::cell::OnceCell<Tables<'a>>,
+        (shelf, tables): (&'a Shelf<'_, '_, '_>, &std::cell::OnceCell<Tables<'a>>),
     ) -> Result<Self, String> {
         if self.rounds == 3 {
             return Err("moved data keeps reaching more objects".into());

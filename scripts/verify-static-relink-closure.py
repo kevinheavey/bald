@@ -4,13 +4,14 @@ import argparse
 import os
 from pathlib import Path
 import re
-import struct
+from statistics import median
 import subprocess
 import tempfile
+from time import perf_counter_ns
 
 from elf_facts import Elf
-from elf_verify import Checker
-from static_elf_verification import build_linker, require, section
+from verify_static_relink_image import compare, symbols
+from static_elf_verification import build_linker, require, section, verify_policy_harnesses
 
 
 def assemble(work, name, body):
@@ -42,26 +43,30 @@ saved_{name}: .quad {symbol}
 """)
 
 
-def inputs(work, count, compiled=False):
+def inputs(work, count, compiled=False, history=False):
     calls = "".join(f"call c{i}\nadd %eax,%ebx\n" for i in range(count))
     assemble(work, "entry", ".text\n.globl _start\n_start:\nmov zero(%rip),%ebx\n" + calls +
              "add salt(%rip),%ebx\nmov %ebx,%edi\nmov $60,%eax\nsyscall\n"
              ".section .rodata\n.globl salt\nsalt: .long 1\n.bss\n.globl zero\nzero: .skip 52")
     for i in range(count):
-        if compiled:
-            source = (f"extern int target(void);\nint (*volatile p{i})(void) = target;\n"
-                      f"int c{i}(void) {{ int direct = target(); return direct + p{i}(); }}\n")
-            subprocess.run(["cc", "-O2", "-fno-pie", "-fno-pic", "-fasynchronous-unwind-tables",
-                            "-fcf-protection=none", "-x", "c", "-c", "-", "-o", work / f"c{i}.o"],
-                           input=source, text=True, check=True)
-            continue
-        assemble(work, f"c{i}", f"""
+        caller(work, i, compiled, "alternate" if history and i == 0 else "target")
+
+
+def caller(work, i, compiled, callee):
+    if compiled:
+        source = (f"extern int {callee}(void);\nint (*volatile p{i})(void) = {callee};\n"
+                  f"int c{i}(void) {{ int direct = {callee}(); return direct + p{i}(); }}\n")
+        subprocess.run(["cc", "-O2", "-fno-pie", "-fno-pic", "-fasynchronous-unwind-tables",
+                        "-fcf-protection=none", "-x", "c", "-c", "-", "-o", work / f"c{i}.o"],
+                       input=source, text=True, check=True)
+        return
+    assemble(work, f"c{i}", f"""
 .text
 .globl c{i}
 .type c{i},@function
 c{i}:
 .cfi_startproc
-call target
+call {callee}
 mov %eax,%ecx
 call *p{i}(%rip)
 add %ecx,%eax
@@ -70,137 +75,101 @@ ret
 .size c{i},.-c{i}
 .data
 .globl p{i}
-p{i}: .quad target
+p{i}: .quad {callee}
 """)
 
 
-def symbols(elf):
-    result = {}
-    for s in elf.symbols(section(elf, ".symtab")):
-        if s["name"] and s["shndx"] and s["type"] not in (3, 4):
-            require(s["name"] not in result, f"duplicate symbol table entry {s['name']}")
-            result[s["name"]] = s
-    return result
-
-
-def mapped(elf, addr, size, flags):
-    loads = [p for p in elf.segments if p["type"] == 1 and p["vaddr"] <= addr
-             and addr + size <= p["vaddr"] + p["memsz"]]
-    require(len(loads) == 1 and loads[0]["flags"] == flags, f"mapping at {addr:#x} size {size}")
-    load = loads[0]
-    delta = addr - load["vaddr"]
-    stored = min(size, max(0, load["filesz"] - delta))
-    start = load["offset"] + delta
-    return elf.data[start:start + stored] + bytes(size - stored)
-
-
-def compare(work, objects, anchors):
-    elf = Elf((work / "out").read_bytes())
-    require((elf.type, elf.machine) == (2, 62), "wrong executable type")
-    require(all(p["type"] not in (2, 3) for p in elf.segments), "dynamic executable")
-    checks = Checker(elf)
-    checks.structure()
-    checks.segments()
-    checks.symbols()
-    require(not checks.problems, checks.problems)
+def reject_corruptions(work, objects):
+    original = (work / "out").read_bytes()
+    elf = Elf(original)
     syms = symbols(elf)
-    pieces = []
-    frames = []
-    for obj in objects:
-        input_elf = Elf((work / obj).read_bytes())
-        for s in input_elf.sections:
-            if not s["flags"] & 2 or not s["size"] or s["name"] == ".eh_frame":
-                continue
-            anchor = anchors[obj, s["name"]]
-            base = syms[anchor]["value"] - symbols(input_elf)[anchor]["value"]
-            pieces.append((base, s["size"], s["name"], obj, 4 | (2 if s["flags"] & 1 else 0)
-                           | (1 if s["flags"] & 4 else 0)))
-            if s["name"] == ".text" and obj != "entry.o":
-                # These inputs each emit one CIE followed by one FDE. The first eight
-                # bytes after the FDE's CIE reference encode the relocated PC and range.
-                raw = input_elf.body(section(input_elf, ".eh_frame"))
-                cie_size, cie_id = struct.unpack_from("<II", raw)
-                fde_at = 4 + cie_size
-                fde_size, back = struct.unpack_from("<II", raw, fde_at)
-                require(cie_id == 0 and fde_at + 4 == back and fde_at + 4 + fde_size == len(raw),
-                        "unexpected input unwind records")
-                frames.append((base, s["size"], raw[8:fde_at], raw[fde_at + 16:]))
-    # Give BFD only the placement of each contribution. It resolves every name from
-    # the current ET_REL inputs in link order and independently applies every fixup.
-    pieces.sort()
-    script = [f".piece{i} {base:#x} : {{ {obj}({name}) }}"
-              for i, (base, _, name, obj, _) in enumerate(pieces)]
-    (work / "layout.ld").write_text("ENTRY(_start)\nSECTIONS {\n" + "\n".join(script) +
-                                    "\n/DISCARD/ : { *(.eh_frame .note.GNU-stack) }\n}\n")
-    subprocess.run(["ld.bfd", "-static", "-T", "layout.ld", "-o", "oracle", *objects], cwd=work, check=True)
-    reference = Elf((work / "oracle").read_bytes())
-    for i, (base, size, name, obj, flags) in enumerate(pieces):
-        gold = section(reference, f".piece{i}")
-        require((gold["addr"], gold["size"]) == (base, size), f"reference layout for {obj}({name})")
-        expected = bytes(size) if gold["type"] == 8 else reference.body(gold)
-        require(mapped(elf, base, size, flags) == expected, f"bytes of {obj}({name}) at {base:#x}")
-    reference_symbols = symbols(reference)
-    require(("alternate" in syms) == ("alternate" in reference_symbols), "stale provider symbol")
-    for name, expected in reference_symbols.items():
-        actual = syms[name]
-        fields = ("value", "size", "bind", "type", "vis")
-        require(all(actual[k] == expected[k] for k in fields), f"symbol {name}: {actual} vs {expected}")
-    require(reference.entry == elf.entry == syms["_start"]["value"], "entry address")
-    # Verify the runtime search table, including its order and the FDE that each entry selects.
-    hdr = section(elf, ".eh_frame_hdr")
-    base = hdr["addr"]
-    require(any(p["type"] == 0x6474e550 and p["vaddr"] == base and p["filesz"] == hdr["size"]
-                for p in elf.segments), "PT_GNU_EH_FRAME")
-    raw = mapped(elf, base, hdr["size"], 4)
-    require(raw[:4] == bytes.fromhex("011b033b"), "unexpected EH encodings")
-    frame, count = struct.unpack_from("<iI", raw, 4)
-    require(base + 4 + frame == section(elf, ".eh_frame")["addr"] and count == len(frames), "EH frame header")
-    for i, (start, size, cie_program, fde_program) in enumerate(sorted(frames)):
-        key, relative_fde = struct.unpack_from("<ii", raw, 12 + i * 8)
-        fde = base + relative_fde
-        fde_len, cie, pc, span = struct.unpack("<IIiI", mapped(elf, fde, 16, 4))
-        require(key + base == start and fde + 8 + pc == start and span == size, f"FDE for {start:#x}")
-        cie_at = fde + 4 - cie
-        cie_len, cie_id = struct.unpack("<II", mapped(elf, cie_at, 8, 4))
-        require(cie_id == 0 and mapped(elf, cie_at + 8, cie_len - 4, 4).rstrip(b"\0") == cie_program.rstrip(b"\0"),
-                "CIE instructions")
-        require(mapped(elf, fde + 16, fde_len - 12, 4).rstrip(b"\0") == fde_program.rstrip(b"\0"),
-                f"FDE instructions at {start:#x}")
-    return syms["target"]
+
+    def offset(name):
+        sym = syms[name]
+        sec = elf.sections[sym["shndx"]]
+        return sec["offset"] + sym["value"] - sec["addr"]
+
+    load = next(i for i, p in enumerate(elf.segments) if p["type"] == 1 and p["flags"] == 5)
+    for label, at in [("direct call", offset("c0") + 1), ("saved pointer", offset("p0")),
+                      ("read-only data", offset("salt")), ("load permissions", elf.phoff + load * elf.phentsize + 4),
+                      ("unwind lookup", section(elf, ".eh_frame_hdr")["offset"] + 12)]:
+        damaged = bytearray(original)
+        damaged[at] ^= 1
+        try:
+            compare(work, objects, damaged)
+        except ValueError:
+            continue
+        raise ValueError(f"image checker accepted corrupted {label}")
 
 
-def verify(binary, work, count, reverse, compiled=False):
+def proofs():
+    model = Path(__file__).resolve().parents[1] / "verification" / "static-relink-closure.smt2"
+    result = subprocess.run(["z3", model], capture_output=True, text=True, check=True)
+    print(result.stdout, end="", flush=True)
+    answers = result.stdout.splitlines()
+    require(len(answers) == 10 and answers[1::2] == ["unsat"] * 5, "incomplete induction proof")
+    verify_policy_harnesses(["captured_global_survives_the_dependency_prefilter"], ["embedded nonempty symbol name"],
+                            package="bald-input-name", target="--lib", extra_args=("-Z", "stubbing"))
+    verify_policy_harnesses(["recorded_reference_is_in_the_global_index", "sorted_hash_lookup_preserves_each_collision",
+                             "moved_entry_through_symbol_lookup_to_caller_bytes"],
+                            ["undefined weak user", "four colliding global records", "both unchanged fields reach moved body",
+                             "unrelated hash collision retains both fields"],
+                            package="bald-elf-replace-index", extra_args=("-Z", "stubbing"))
+    verify_policy_harnesses(["unique_owner_step_agrees_with_full_link_binding"],
+                            ["strong definition displaces weak prefix", "duplicate strong definitions decline"],
+                            package="bald-elf-replace-copies")
+    verify_policy_harnesses(["changing_a_public_entry_reports_its_old_address"], ["changed public address reported"],
+                            package="bald-elf-replace-copies")
+    verify_policy_harnesses(["ownership_sweep_preserves_every_future_conflict"],
+                            ["single shared byte keeps ownership guard", "disjoint owners release guard"],
+                            package="bald-elf-replace-spans", target="--lib")
+    verify_policy_harnesses(["arbitrary_edit_pc32", "arbitrary_edit_plt32", "arbitrary_edit_64"],
+                            ["unchanged site retained verbatim", "unchanged caller repaired", "unrepresentable edit declined"],
+                            package="bald-elf-replace-reloc")
+
+
+def incremental(binary, work, objects):
+    flags = ["--no-fork", "--threads=1", "--stats", "-static", "--eh-frame-hdr",
+             "--incremental", "--build-id=none", "-e", "_start", "-o", "out"]
     env = dict(os.environ, BALD_CACHE=str(work / "cache"), BALD_INTERNAL_REPLACE_SPACING="0")
-    inputs(work, count, compiled)
+    return [binary, *flags, *objects], env
+
+
+def verify(binary, work, count, reverse, compiled=False, history=False):
+    inputs(work, count, compiled, history)
     provider(work, "left", "weak", 3, 0)
     provider(work, "right", None, 11, 16)
     providers = ["right.o", "left.o"] if reverse else ["left.o", "right.o"]
     objects = ["entry.o", *providers, *(f"c{i}.o" for i in range(count))]
-    anchors = {("entry.o", ".text"): "_start", ("entry.o", ".bss"): "zero", ("entry.o", ".rodata"): "salt",
-               ("left.o", ".text"): "body_left", ("right.o", ".text"): "body_right",
-               ("left.o", ".data"): "saved_left", ("right.o", ".data"): "saved_right"}
-    for i in range(count):
-        anchors[f"c{i}.o", ".text"] = f"c{i}"
-        anchors[f"c{i}.o", ".data"] = f"p{i}"
-    args = [binary, "--no-fork", "--threads=1", "--stats", "-static", "--eh-frame-hdr", "--incremental",
-            "--build-id=none", "-e", "_start", "-o", "out", *objects]
+    args, env = incremental(binary, work, objects)
     previous = None
-    for stage, value in enumerate((3, 5, 7, 9)):
-        if stage == 1:
+    stages = [(0, 3), (1, 5), (2, 7), (3, 9), (4, 9)]
+    if history:
+        stages.insert(1, (-1, 3))
+    for stage, value in stages:
+        if stage == -1:
+            caller(work, 0, compiled, "target")
+        elif stage == 1:
             provider(work, "left", "weak", value, 256)
-        elif stage >= 2:
+        elif stage in (2, 3):
             provider(work, "right", "globl", value, 128)
+        elif stage == 4:
+            provider(work, "left", "weak", 13, 256)
         log = subprocess.run(args, cwd=work, env=env, capture_output=True, text=True, check=True).stderr
         if stage:
             require(re.search(r"bald: (replace|patch)-link:", log), f"edit {stage} was not incremental\n{log}")
+        if stage in (3, 4):
+            require("bald: replace-scan:" not in log, f"disjoint body-only edit repeated layout\n{log}")
         if stage in (1, 2):
             require(f"{count + stage - 1} added from unchanged inputs" in log, log)
-        target = compare(work, objects, anchors)
+        target = compare(work, objects)["target"]
         if stage in (1, 2):
             require(target["value"] != previous, f"edit {stage} kept the public address")
         require(target["bind"] == (2 if stage < 2 else 1), "winner strength")
+        if stage == 2 and count == 1 and not reverse:
+            reject_corruptions(work, objects)
         previous = target["value"]
-        expected = (2 * count * value + 1) % 256
+        expected = (2 * count * value + 1 + (16 if history and stage == 0 else 0)) % 256
         for executable in ("out", "oracle"):
             require(subprocess.run([work / executable], timeout=5).returncode == expected,
                     f"{executable} execution after edit {stage}")
@@ -213,14 +182,85 @@ def verify(binary, work, count, reverse, compiled=False):
                 and re.search("duplicate|multiple definition", result.stderr, flags=re.I), result.stderr)
 
 
+def verify_got_fallback(binary, work):
+    inputs(work, 1)
+    assemble(work, "c0", ".text\n.globl c0\nc0: mov target@GOTPCREL(%rip),%rdx\ncall *%rdx\nadd %eax,%eax\nret")
+    provider(work, "left", "weak", 3, 0)
+    provider(work, "right", None, 11, 16)
+    objects = ["entry.o", "left.o", "right.o", "c0.o"]
+    args, env = incremental(binary, work, objects)
+    subprocess.run(args, cwd=work, env=env, capture_output=True, check=True)
+    provider(work, "right", "globl", 7, 128)
+    log = subprocess.run(args, cwd=work, env=env, capture_output=True, text=True, check=True).stderr
+    require("a reference to the promoted function needs another relocation form" in log
+            and not re.search(r"bald: (replace|patch)-link:", log), log)
+    subprocess.run(["ld.bfd", "-static", "-e", "_start", "-o", "oracle", *objects], cwd=work, check=True)
+    for executable in ("out", "oracle"):
+        require(subprocess.run([work / executable], timeout=5).returncode == 15, "GOT fallback execution")
+
+
+def benchmark(work, baseline, candidate, pairs):
+    inputs(work, 12, compiled=True)
+    objects = ["entry.o", "left.o", "right.o", *(f"c{i}.o" for i in range(12))]
+    stages = [("cold", None), ("null", None), ("in-place", ("left", "weak", 4, 0)),
+              ("growth", ("left", "weak", 5, 256)), ("promotion", ("right", "globl", 7, 128)),
+              ("strong body", ("right", "globl", 9, 128))]
+    initial = [("left", "weak", 3, 0), ("right", None, 11, 16)]
+    edits = {}
+    for args in [*initial, *(args for _, args in stages if args)]:
+        provider(work, *args)
+        obj = work / f"{args[0]}.o"
+        edits[args] = (obj, obj.read_bytes())
+    samples = {stage: [[], []] for stage, _ in stages}
+    for pair in range(pairs + 4):
+        for index in ((0, 1) if pair % 2 == 0 else (1, 0)):
+            for path in [work / "out", *work.glob("cache*")]:
+                path.unlink(missing_ok=True)
+            for edit in initial:
+                obj, data = edits[edit]
+                obj.write_bytes(data)
+            command, env = incremental((baseline, candidate)[index], work, objects)
+            for stage, edit in stages:
+                if edit:
+                    obj, data = edits[edit]
+                    obj.write_bytes(data)
+                start = perf_counter_ns()
+                result = subprocess.run(command, cwd=work, env=env, capture_output=True, check=True)
+                elapsed = (perf_counter_ns() - start) / 1e6
+                if index and stage in ("growth", "promotion"):
+                    require(b"bald: replace-link:" in result.stderr, f"{stage} used a full link")
+                if pair >= 4:
+                    samples[stage][index].append(elapsed)
+            require(subprocess.run([work / "out"], timeout=5).returncode == 217, "timed executable result")
+    print(f"Median wall time in ms over {pairs} alternating pairs")
+    print(f"{'link':14} {'baseline':>10} {'candidate':>10} {'paired delta':>14}")
+    for stage, (old, new) in samples.items():
+        delta = median(b - a for a, b in zip(old, new, strict=True))
+        print(f"{stage:14} {median(old):10.3f} {median(new):10.3f} {delta:14.3f}")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path)
     parser.add_argument("--work-dir", type=Path, help="parent on a filesystem supporting incremental output")
+    parser.add_argument("--proofs", action="store_true", help="also run the Kani and Z3 obligations")
+    parser.add_argument("--benchmark-against", type=Path, help="also time paired links against this baseline binary")
+    parser.add_argument("--pairs", type=int, default=81, help="timed pairs per benchmark case")
     args = parser.parse_args()
+    if args.pairs < 1:
+        parser.error("--pairs must be positive")
+    if args.proofs:
+        proofs()
     binary = args.binary.resolve() if args.binary else build_linker()
     for count, compiled in ((1, False), (12, False), (12, True)):
         for reverse in (False, True):
             with tempfile.TemporaryDirectory(dir=args.work_dir) as work:
                 verify(binary, Path(work), count, reverse, compiled)
-    print("Checked 24 images, including 18 incremental edits, and six duplicate-definition refusals.")
+    with tempfile.TemporaryDirectory(dir=args.work_dir) as work:
+        verify(binary, Path(work), 12, False, history=True)
+    with tempfile.TemporaryDirectory(dir=args.work_dir) as work:
+        verify_got_fallback(binary, Path(work))
+    print("Checked the GOT fallback, 36 images, including 29 incremental edits, and seven duplicate-definition refusals.")
+    if args.benchmark_against:
+        with tempfile.TemporaryDirectory(dir=args.work_dir) as work:
+            benchmark(Path(work), args.benchmark_against.resolve(strict=True), binary, args.pairs)

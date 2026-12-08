@@ -563,7 +563,7 @@ fn place(
             && !attempt.icf
             && attempt.script.is_none()
             && attempt.changes.churn.is_none();
-        closure = closure.include(names, ordinary, &attempt.required, &parsed, &mut changed, &shelf, &tables)?;
+        closure = closure.include(names, ordinary, &attempt.required, &parsed, &mut changed, (&shelf, &tables))?;
     };
     shelf.others.none_wanted(&patched.unexported)?;
     bald_elf_replace_needed::unchanged(&parsed, &shelf, &changed)?;

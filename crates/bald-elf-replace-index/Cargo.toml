@@ -14,5 +14,9 @@ bald-elf-types.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true
 
+[dev-dependencies]
+bald-elf-replace-copies.workspace = true
+bald-elf-replace-reloc.workspace = true
+
 [lints]
 workspace = true

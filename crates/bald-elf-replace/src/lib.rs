@@ -340,6 +340,17 @@ pub fn patch(
         .collect();
     state.objects.retain(|object| !placed.contains(object.key.as_str()));
     state.objects.extend(records);
+    // A promotion released its old pin. Keep the ownership guard only if the
+    // actual storage is shared or a folded range was excluded from the records.
+    if !options.promotions.is_empty() && !state.shared_ownership {
+        let ranges = state
+            .objects
+            .iter()
+            .enumerate()
+            .flat_map(|(owner, o)| o.ranges.iter().map(move |&(start, size, _)| (owner, start, size)));
+        state.shared_ownership = changed.iter().any(|c| !c.old.held.is_empty() || !c.old.folded.is_empty())
+            || bald_elf_replace_spans::owners_overlap(ranges);
+    }
     let length = state.end().max(data.len() as u64);
     state.output_size = length;
     let unexported = exported.map(|e| e.removed).unwrap_or_default();

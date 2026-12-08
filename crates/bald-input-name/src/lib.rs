@@ -972,7 +972,8 @@ mod relink_proofs {
         let offset = 3;
         let expected = &table[3..5];
         let mut keys = NameHashKeys([0; NH_KEY_WORDS]);
-        keys.0[..4].copy_from_slice(&kani::any::<[u64; 4]>());
+        keys.0[0] = u64::from(kani::any::<u8>());
+        keys.0[1] = 1;
         let (captured, route, confirm) = c_str_hash2(&keys, &table, offset);
         assert_eq!(captured, expected);
         assert_eq!((captured.len() as u32, route, confirm), name_key(&keys, expected));

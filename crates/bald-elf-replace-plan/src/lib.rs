@@ -8,22 +8,7 @@ use bald_elf_replace_spans::cursor::Cursor;
 use bald_elf_types::{SHF_EXECINSTR, SHF_TLS, SHF_WRITE, SHT_NOBITS, SHT_NOTE, STB_WEAK, STT_FUNC};
 use rustc_hash::{FxHashMap, FxHashSet};
 const SHF_GNU_RETAIN: u64 = 0x20_0000;
-/// A name a changed object defines in the image now.
-#[derive(Clone, Copy, Debug)]
-pub struct Pinned {
-    pub address: u64,
-    /// The bytes from there to the end of the section that holds it.
-    pub room: u64,
-    pub function: bool,
-    pub size: u64,
-    /// Its definition is weak: one of several a link chooses among.
-    pub weak: bool,
-    /// Its definition's own visibility, where the records keep it.
-    pub visibility: Option<u8>,
-    /// Its address is other sections' too, as identical code folding left
-    /// it: a definition laid out again goes elsewhere, with no jump from here.
-    pub shared: bool,
-}
+pub type Pinned = bald_elf_replace_copies::entry::Pinned;
 /// Where a changed object is in the image now.
 #[derive(Default)]
 pub struct Old {
@@ -455,11 +440,11 @@ pub fn plan(
     if plan.retemplate {
         return Ok(plan);
     }
-    plan.shared_ownership =
-        !options.promotions.is_empty()
-            || plan.defined.iter().enumerate().any(|(k, names)| {
-                names.keys().any(|name| owner.get(name.as_slice()).is_some_and(|&before| before != k))
-            });
+    plan.shared_ownership = plan
+        .defined
+        .iter()
+        .enumerate()
+        .any(|(k, names)| names.keys().any(|name| owner.get(name.as_slice()).is_some_and(|&before| before != k)));
     let reused = reused.holds();
     for (_, old) in objects {
         for &(start, size, executable) in old.replaced() {
@@ -976,18 +961,14 @@ fn lay_out(
         let pin = pinned.get(&name);
         // What is left at a shared address is the other sections'.
         let goes = moved[section] || left.contains(&(section, value));
-        if let Some(pin) = pin.filter(|_| goes) {
-            plan.moved.push((name.clone(), pin.address, if pin.shared { 0 } else { pin.room }));
-        }
-        // A new name of a function that left a jump is the jump's too: the
-        // function has one address, whichever name asks for it.
-        let pin = pin.or_else(|| pinned_in[section].iter().find(|(v, _)| *v == value).map(|(_, p)| p));
-        // So does every name of a template laid out afresh.
+        let alias = || pinned_in[section].iter().find(|(v, _)| *v == value).map(|(_, p)| p);
         let afresh = plan.template.is_some() && object.elf.sections[section].flags & SHF_TLS != 0;
-        let (address, room) = pin
-            .filter(|_| !goes && !afresh)
-            .map_or((base + value, object.elf.sections[section].size.saturating_sub(value)), |p| (p.address, p.room));
-        let shared = pin.is_some_and(|pin| pin.shared) && !goes && !afresh;
+        let placed = (base + value, object.elf.sections[section].size.saturating_sub(value));
+        let entry = Pinned::publish(pin, alias, goes, afresh, placed);
+        if let Some((old_address, room)) = entry.retired {
+            plan.moved.push((name.clone(), old_address, room));
+        }
+        let (address, room, shared) = (entry.address, entry.room, entry.shared);
         names.insert(name, Pinned { address, room, function, size, weak, visibility: Some(visibility), shared });
     }
     plan.defined.push(names);

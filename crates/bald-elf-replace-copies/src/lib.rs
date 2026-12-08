@@ -1,5 +1,7 @@
 #![forbid(clippy::pub_use)]
 
+pub mod entry;
+
 use bald_elf_replace_elf::{Elf, Symbol, span};
 use bald_elf_replace_object::Object;
 use rustc_hash::FxHashSet;
@@ -107,5 +109,5 @@ fn select_owner(previous: Option<usize>, object: usize, binding: u8) -> Result<O
     }
 }
 
-#[cfg(kani)]
+#[cfg(all(kani, test))]
 mod proofs;

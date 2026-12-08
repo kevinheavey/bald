@@ -73,6 +73,32 @@ impl Occupied {
     }
 }
 
+/// Whether two different recorded objects own any one byte. The promotion
+/// check runs once on the final records, including retained thunks and slots.
+pub fn owners_overlap(ranges: impl Iterator<Item = (usize, u64, u64)>) -> bool {
+    let mut sorted: Vec<_> = ranges
+        .filter_map(|(owner, start, size)| Occupied::new(start, size).map(|r| (r.first, r.last, owner)))
+        .collect();
+    sorted.sort_unstable();
+    let mut active = None;
+    sorted.into_iter().any(|(first, last, owner)| owner_conflict(&mut active, first, last, owner))
+}
+
+// Until a collision, all still-active spans at the next start belong to the same owner.
+fn owner_conflict(active: &mut Option<(usize, u64)>, first: u64, last: u64, owner: usize) -> bool {
+    if let Some((before, end)) = active
+        && first <= *end
+    {
+        if *before != owner {
+            return true;
+        }
+        *end = (*end).max(last);
+    } else {
+        *active = Some((owner, last));
+    }
+    false
+}
+
 /// Ranges (start, size) taken one at a time and asked, as they come,
 /// whether one meets another: with many objects laid out again there are
 /// too many to look through for each section.

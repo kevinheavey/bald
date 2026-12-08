@@ -3338,7 +3338,9 @@ dependencies = [
 name = "bald-elf-replace-index"
 version = "1.0.0"
 dependencies = [
+ "bald-elf-replace-copies",
  "bald-elf-replace-elf",
+ "bald-elf-replace-reloc",
  "bald-elf-types",
  "bald-rayon",
  "rustc-hash",
