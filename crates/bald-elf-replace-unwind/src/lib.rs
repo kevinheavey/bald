@@ -215,19 +215,20 @@ fn update(
     if !rest.is_empty() || table[8..12] != (entries.len() as u32).to_le_bytes() {
         return Err(malformed());
     }
-    let field = |entry: &[u8; 8], k: usize| i32::from_le_bytes([entry[k], entry[k + 1], entry[k + 2], entry[k + 3]]);
-    let location = |entry: &[u8; 8]| at.wrapping_add(i64::from(field(entry, 0)) as u64);
-    let record = |entry: &[u8; 8]| at.wrapping_add(i64::from(field(entry, 4)) as u64);
     // The table is in the order of the functions: those of each range of
     // code the patch replaces are together.
     let mut gone = Vec::new();
     let original = original(image);
     for &(start, size, _) in objects.iter().flat_map(|(_, old)| old.replaced()).filter(|range| range.2) {
-        let first = entries.partition_point(|entry| location(entry) < start);
-        for (index, entry) in
-            entries.iter().enumerate().skip(first).take_while(|(_, e)| location(e).wrapping_sub(start) < size)
+        let first = entries.partition_point(|entry| entry_address(entry, 0, at) < start);
+        for (index, entry) in entries
+            .iter()
+            .enumerate()
+            .skip(first)
+            .take_while(|(_, e)| entry_address(e, 0, at).wrapping_sub(start) < size)
         {
-            let within = usize::try_from(record(entry).wrapping_sub(frame.vaddr)).map_err(|_| malformed())?;
+            let within =
+                usize::try_from(entry_address(entry, 4, at).wrapping_sub(frame.vaddr)).map_err(|_| malformed())?;
             let fde = fde_at(records, within).ok_or("an FDE is malformed")?;
             // A record with its address range emptied, as `bytes` have it.
             let emptied = |bytes: &[u8]| {
@@ -268,28 +269,10 @@ fn update(
         return Err("the moved .eh_frame is full".into());
     }
     added.sort_unstable();
-    // The table without the entries that went, and with the new in place.
     let count = entries.len() - gone.len() + added.len();
     let mut built = Vec::with_capacity(12 + count * 8);
-    built.extend_from_slice(table.get(..8).ok_or_else(malformed)?);
-    built.extend_from_slice(&u32::try_from(count).map_err(|_| malformed())?.to_le_bytes());
-    let (mut gone, mut added) = (gone.into_iter().peekable(), added.into_iter().peekable());
-    let encoded = |(begin, record): (u64, u64)| -> Result<[u8; 8], String> {
-        let relative = |address: u64| i32::try_from(address.wrapping_sub(at) as i64).map_err(|_| malformed());
-        let (begin, record) = (relative(begin)?.to_le_bytes(), relative(record)?.to_le_bytes());
-        Ok([begin[0], begin[1], begin[2], begin[3], record[0], record[1], record[2], record[3]])
-    };
-    for (index, entry) in entries.iter().enumerate() {
-        while let Some(new) = added.next_if(|&new| new < (location(entry), record(entry))) {
-            built.extend_from_slice(&encoded(new)?);
-        }
-        if gone.next_if_eq(&index).is_none() {
-            built.extend_from_slice(entry);
-        }
-    }
-    for new in added {
-        built.extend_from_slice(&encoded(new)?);
-    }
+    merge_table(&table[..8], entries, &gone, &added, at, |bytes| built.extend_from_slice(bytes))
+        .ok_or_else(malformed)?;
     if built.len() as u64 > state.eh_frame_hdr.capacity {
         return Err("the moved .eh_frame_hdr is full".into());
     }
@@ -303,3 +286,45 @@ fn update(
     writes.put(state.eh_frame_hdr.offset + 12 + same as u64, built[12 + same..].to_vec());
     Ok(sizes)
 }
+
+fn entry_address(entry: &[u8; 8], k: usize, base: u64) -> u64 {
+    let relative = i32::from_le_bytes([entry[k], entry[k + 1], entry[k + 2], entry[k + 3]]);
+    base.wrapping_add_signed(i64::from(relative))
+}
+
+/// Keep the unaffected FDE rows and merge the new ones in PC order.
+/// The old table is ordered, and the removed indices are sorted and distinct.
+fn merge_table(
+    prefix: &[u8],
+    entries: &[[u8; 8]],
+    gone: &[usize],
+    added: &[(u64, u64)],
+    at: u64,
+    mut write: impl FnMut(&[u8]),
+) -> Option<()> {
+    // The table without the entries that went, and with the new in place.
+    let count = entries.len() - gone.len() + added.len();
+    write(prefix);
+    write(&u32::try_from(count).ok()?.to_le_bytes());
+    let (mut gone, mut added) = (gone.iter().copied().peekable(), added.iter().copied().peekable());
+    let encoded = |(begin, record): (u64, u64)| -> Option<[u8; 8]> {
+        let relative = |address: u64| i32::try_from(address.wrapping_sub(at) as i64).ok();
+        let (begin, record) = (relative(begin)?.to_le_bytes(), relative(record)?.to_le_bytes());
+        Some([begin[0], begin[1], begin[2], begin[3], record[0], record[1], record[2], record[3]])
+    };
+    for (index, entry) in entries.iter().enumerate() {
+        while let Some(new) = added.next_if(|&new| new < (entry_address(entry, 0, at), entry_address(entry, 4, at))) {
+            write(&encoded(new)?);
+        }
+        if gone.next_if_eq(&index).is_none() {
+            write(entry);
+        }
+    }
+    for new in added {
+        write(&encoded(new)?);
+    }
+    Some(())
+}
+
+#[cfg(kani)]
+mod proofs;
