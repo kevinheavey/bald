@@ -252,8 +252,11 @@ fn pr_27567_pe_image_sections_have_no_alignment_characteristics() {
         return;
     }
     let t = TestDir::new();
-    write(
+    let mingw = "x86_64-w64-mingw32-gcc";
+    cc(
         &t,
+        mingw,
+        &[],
         "a.c",
         "int x = 5;\nconst int y[4] = {1, 2, 3, 4};\n__attribute__((aligned(64))) char big[64] = {1};\n\
          __declspec(dllexport) int get(void) { return x + y[1] + big[0]; }\n\
@@ -261,8 +264,7 @@ fn pr_27567_pe_image_sections_have_no_alignment_characteristics() {
     );
     for (name, flags) in [("a.exe", &[][..]), ("a.dll", &["-shared"][..])] {
         let image = t.path(name);
-        let out = driver(&t, "x86_64-w64-mingw32-gcc").args(flags).arg("a.c").arg("-o").arg(&image).output();
-        assert_success(&out.unwrap());
+        assert_success(&mingw_link(&t, mingw, &[flags, &["a.o"]].concat(), &image));
         let sections = b33_pe_sections(&image);
         assert!(sections.iter().any(|(n, _)| n == ".text"), "{name}: {sections:x?}");
         for (section, characteristics) in &sections {

@@ -1525,6 +1525,7 @@ dependencies = [
  "bald-input-name",
  "bald-output-io",
  "bald-output-stage",
+ "bald-rayon",
  "bald-reproduce",
  "bald-special-output",
  "bald-timing",

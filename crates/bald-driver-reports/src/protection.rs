@@ -214,22 +214,21 @@ fn ascii_name(path: &Path) -> Option<std::ffi::OsString> {
 fn find_in_directories<'a>(
     inputs: &'a Inputs,
     target_name: &[u8],
-    aliases: impl Fn(&&Path) -> bool,
+    aliases: impl Fn(&&Path) -> bool + Sync,
     entries: &Entries,
 ) -> Option<&'a Path> {
+    use rayon::prelude::*;
     let mut directories = rustc_hash::FxHashMap::<_, Vec<_>>::default();
     for input in inputs {
         let parent = input.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
         directories.entry(parent).or_default().push(input.as_path());
     }
-    for (parent, inputs) in directories {
+    // Many directories are checked in parallel: each is listed, or its few
+    // inputs' entries read (serially, most of 100 ms for Chromium's first
+    // output). Any conflict fails the link.
+    let check = |(parent, inputs): (&Path, Vec<&'a Path>)| {
         if inputs.len() < 16 {
-            if let Some(input) =
-                inputs.into_iter().filter(|input| may_alias(input, target_name, entries)).find(&aliases)
-            {
-                return Some(input);
-            }
-            continue;
+            return inputs.into_iter().filter(|input| may_alias(input, target_name, entries)).find(&aliases);
         }
         let mut ordinary_files = rustc_hash::FxHashSet::default();
         if let Ok(entries) = std::fs::read_dir(parent) {
@@ -244,15 +243,15 @@ fn find_in_directories<'a>(
                 }
             }
         }
-        if let Some(input) = inputs
+        inputs
             .into_iter()
             .filter(|path| path.file_name().is_none_or(|name| !ordinary_files.contains(name)))
             .find(&aliases)
-        {
-            return Some(input);
-        }
+    };
+    if directories.len() < 64 {
+        return directories.into_iter().find_map(check);
     }
-    None
+    directories.into_iter().collect::<Vec<_>>().into_par_iter().find_map_any(check)
 }
 
 #[cfg(all(test, windows))]

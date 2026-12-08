@@ -18,7 +18,7 @@ The shim traces the files the link opens and mirrors them under `inputs/`.
 Real macOS links (C, C++, Objective-C, Swift) cannot be built here without
 Apple's SDK; scripts/capture-macos-cross.py captures them on a Mac against
 SDK stubs, and they are fetched from the captures-macos-arm64 release.
-An MSVC-target SQLite shell (lld-link flavor) is built from source here:
+MSVC-target SQLite and zstd (lld-link flavor) are built from source here:
 Microsoft's CRT and SDK cannot be redistributed, so it compiles against
 Wine's MSVC-compatible headers and links Wine's import libraries (LGPL), from
 a pinned libwine-dev package, plus a few-line stand-in for the static
@@ -297,11 +297,27 @@ def ripgrep(work: Path, targets: list[str]):
 
 
 # MSVC-target links from Wine's runtime (see the module docstring).
-MSVC_WORKLOADS = ('sqlite-msvc-x86_64',)
+MSVC_WORKLOADS = ('sqlite-msvc-x86_64', 'zstd-msvc-x86_64')
 WINE_DEV = ('http://archive.ubuntu.com/ubuntu/pool/universe/w/wine/libwine-dev_9.0~repack-4build3_amd64.deb',
             'b9599eb86a630087248394795cb09abe023745f1230057f9762e152f83101f0a')
 SQLITE = ('https://www.sqlite.org/2025/sqlite-amalgamation-3500400.zip',
           '1d3049dd0f830a025a53105fc79fd2ab9431aea99e137809d064d8ee8356b032')
+ZSTD = ('https://github.com/facebook/zstd/releases/download/v1.5.7/zstd-1.5.7.tar.gz',
+        'eb33e51f49a15e023950cd7825ca74a4a2b43db8354825ac24fc1b7ee09e6fa3')
+# Force-included where Wine's headers differ from MSVC's: MSVC defines no
+# mode_t (zstd defines its own), Wine's <stdlib.h> lacks qsort_s, and Wine's
+# <intrin.h> lacks the bit-scan intrinsics (Clang's, which declares them,
+# clashes with Wine's <winnt.h>).
+MSVC_COMPAT_HEADER = '''#include <sys/types.h>
+#undef mode_t
+#include <stddef.h>
+__declspec(dllimport) void __cdecl qsort_s(void *, size_t, size_t,
+                                           int (__cdecl *)(void *, const void *, const void *), void *);
+unsigned char _BitScanForward(unsigned long *, unsigned long);
+unsigned char _BitScanReverse(unsigned long *, unsigned long);
+unsigned char _BitScanForward64(unsigned long *, unsigned long long);
+unsigned char _BitScanReverse64(unsigned long *, unsigned long long);
+'''
 # What a real MSVC link gets from the static vcruntime/ucrt libraries and
 # Wine's import libraries do not provide.
 VCRUNTIME_STAND_IN = '''typedef void (__cdecl *_PVFV)(void);
@@ -325,45 +341,66 @@ def download(url: str, checksum: str, path: Path) -> Path:
     return path
 
 
-def msvc_sqlite(work: Path, clang: str):
+def msvc_toolchain(work: Path, clang: str) -> tuple[Path, list]:
+    """Wine's import library directory, and the compiler options that build
+    against Wine's MSVC-compatible headers as if they were MSVC's."""
     sources = work / 'sources'
     wine = sources / 'libwine-dev'
     if not (wine / 'usr').is_dir():
         deb = download(*WINE_DEV, sources / 'libwine-dev.deb')
         shutil.which('dpkg-deb') or sys.exit('needs dpkg-deb to unpack libwine-dev')
         run(['dpkg-deb', '-x', deb, wine])
-    sqlite = sources / 'sqlite-amalgamation-3500400'
-    if not sqlite.is_dir():
-        with zipfile.ZipFile(download(*SQLITE, sources / 'sqlite.zip')) as archive:
-            archive.extractall(sources)
-    # sqlite3.c includes <Windows.h>; Wine's headers are lower case.
-    case = sources / 'msvc-case'
-    case.mkdir(exist_ok=True)
-    (case / 'Windows.h').unlink(missing_ok=True)
-    (case / 'Windows.h').symlink_to(wine / 'usr/include/wine/wine/windows/windows.h')
-    d = work / MSVC_WORKLOADS[0]
+    headers = wine / 'usr/include/wine/wine'
+    compat = sources / 'msvc-compat'
+    compat.mkdir(exist_ok=True)
+    # Sources include <Windows.h>; Wine's headers are lower case.
+    (compat / 'Windows.h').unlink(missing_ok=True)
+    (compat / 'Windows.h').symlink_to(headers / 'windows/windows.h')
+    (compat / 'msvc-compat.h').write_text(MSVC_COMPAT_HEADER)
+    options = ['--target=x86_64-pc-windows-msvc', '-O2', '-g', '-nostdinc', '-isystem', compat,
+               '-isystem', headers / 'msvcrt', '-isystem', headers / 'windows',
+               '-isystem', Path(run([clang, '-print-resource-dir']).strip()) / 'include', '-include', 'msvc-compat.h']
+    return wine / 'usr/lib/x86_64-linux-gnu/wine/x86_64-windows', options
+
+
+def msvc_workload(work: Path, clang: str, name: str):
+    """An MSVC-target program's /debug link against Wine's runtime."""
+    sources = work / 'sources'
+    if name == 'sqlite-msvc-x86_64':
+        root = sources / 'sqlite-amalgamation-3500400'
+        if not root.is_dir():
+            with zipfile.ZipFile(download(*SQLITE, sources / 'sqlite.zip')) as archive:
+                archive.extractall(sources)
+        # SQLITE_OMIT_SEH: its structured exception handling needs MSVC
+        # intrinsics Wine's headers do not declare.
+        files, defines, entry, output = [root / 'shell.c', root / 'sqlite3.c'], ['-DSQLITE_OMIT_SEH'], 'wmain', 'sqlite3.exe'
+    else:
+        root = sources / 'zstd-1.5.7'
+        if not root.is_dir():
+            with tarfile.open(download(*ZSTD, sources / 'zstd.tar.gz')) as archive:
+                archive.extractall(sources, filter='data')
+        files = sorted([*root.glob('lib/*/*.c'), *root.glob('programs/*.c')])
+        defines = ['-DZSTD_DISABLE_ASM', '-DXXH_NAMESPACE=ZSTD_', f'-I{root}/lib', f'-I{root}/lib/common']
+        entry, output = 'main', 'zstd.exe'
+    libraries, options = msvc_toolchain(work, clang)
+    d = work / name
     shutil.rmtree(d, ignore_errors=True)
     (d / 'inputs').mkdir(parents=True)
     (d / 'inputs/vcruntime.c').write_text(VCRUNTIME_STAND_IN)
-    include = ['-nostdinc', '-isystem', case, '-isystem', wine / 'usr/include/wine/wine/msvcrt',
-               '-isystem', wine / 'usr/include/wine/wine/windows',
-               '-isystem', Path(run([clang, '-print-resource-dir']).strip()) / 'include']
-    # SQLITE_OMIT_SEH: its structured exception handling needs MSVC intrinsics
-    # Wine's headers do not declare.
-    units = [(sqlite / 'shell.c', 'shell.obj'), (sqlite / 'sqlite3.c', 'sqlite3.obj'),
-             (d / 'inputs/vcruntime.c', 'vcruntime.obj')]
+    units = [(path, '_'.join(path.relative_to(root).with_suffix('.obj').parts)) for path in files]
+    units.append((d / 'inputs/vcruntime.c', 'vcruntime.obj'))
     with ThreadPoolExecutor() as pool:
-        list(pool.map(lambda unit: run([clang, '--target=x86_64-pc-windows-msvc', '-O2', '-g', '-DSQLITE_OMIT_SEH',
-                                        *include, '-c', unit[0], '-o', d / 'inputs' / unit[1]]), units))
+        list(pool.map(lambda unit: run([clang, *options, *defines, '-c', unit[0], '-o', d / 'inputs' / unit[1]]),
+                      units))
     (d / 'inputs/vcruntime.c').unlink()
     for library in WINE_LIBRARIES:
-        shutil.copy2(wine / 'usr/lib/x86_64-linux-gnu/wine/x86_64-windows' / library, d / 'inputs' / library)
+        shutil.copy2(libraries / library, d / 'inputs' / library)
     # /debug writes a PDB; /incremental:no because /debug otherwise implies
     # an incremental image, which lld-link does not build.
-    arguments = ['/nologo', '/debug', '/incremental:no', '/subsystem:console', '/entry:wmainCRTStartup',
+    arguments = ['/nologo', '/debug', '/incremental:no', '/subsystem:console', f'/entry:{entry}CRTStartup',
                  '/nodefaultlib', '/out:{output}', *(f'inputs/{obj}' for _, obj in units),
                  *(f'inputs/{library}' for library in WINE_LIBRARIES)]
-    write_workload(d, 'link', arguments, 'sqlite3.exe')
+    write_workload(d, 'link', arguments, output)
     check_self_contained(d, reference_lld('lld-link'))
     for pdb in d.glob('*.pdb'):
         pdb.unlink()
@@ -397,8 +434,9 @@ def main():
     if targets:
         ripgrep(work, targets)
     fetch_macos_captures(work, [name for name in MACOS_CAPTURES if name in only])
-    if MSVC_WORKLOADS[0] in only:
-        msvc_sqlite(work, args.clang)
+    for name in MSVC_WORKLOADS:
+        if name in only:
+            msvc_workload(work, args.clang, name)
 
 
 if __name__ == '__main__':
