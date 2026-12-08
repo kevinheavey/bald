@@ -208,6 +208,8 @@ reference linkers and known limitations.
   R, R E and RW LOADs share pages, so the code loses execute permission).
   A `-n`/`-N` segment placed by address keeps its file offset congruent to
   its address modulo 4 KiB so the kernel can map it.
+- GNU mode's `--rosegment` puts the headers and read-only data before the
+  code, as GNU ld 2.47 does (2.43 to 2.46 made the headers executable).
 
 ### mold output options
 

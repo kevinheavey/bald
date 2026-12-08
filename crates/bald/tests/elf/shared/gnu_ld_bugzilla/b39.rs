@@ -597,7 +597,6 @@ fn pr_31956_unused_lto_wrapper_is_dropped() {
 /// of the file; core dumps include only the first page, where GDB looks for it.
 /// Checks the build-id note lies within the first page, in the PT_LOAD at file offset 0.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 32100): --rosegment puts .note.gnu.build-id at file offset 0x1000 instead of the first page"]
 fn pr_32100_rosegment_keeps_the_build_id_in_the_first_page() {
     if !elf_x86_64_host() {
         return;

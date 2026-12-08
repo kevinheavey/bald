@@ -191,11 +191,11 @@ impl LayoutControl {
     }
 
     /// Whether the built-in layout keeps the headers out of a first, code
-    /// segment: under GNU ld's `-z separate-code`, and always as ld.lld,
+    /// segment: under GNU ld's `-z separate-code` or `--rosegment`, and always as ld.lld,
     /// whose headers ride in its read-only segment (`--no-rosegment` lets
     /// them join the code, which `headers_apart` decides).
     pub fn headers_off_code(&self, arch: bald_elf_types::Arch) -> bool {
-        self.ld_lld || !self.gnu_rosegment && self.script_separate_code(arch)
+        self.ld_lld || self.gnu_rosegment || self.script_separate_code(arch)
     }
 
     pub fn section_align(&self, name: &[u8]) -> Option<u64> {

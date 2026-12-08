@@ -348,7 +348,6 @@ fn pr_34226_discarded_got_and_data_references_link() {
 /// holding the ELF headers is not executable and that there are R, R E and
 /// RW segments.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 34003): -shared -z separate-code --rosegment: first LOAD (headers+.text) is R E (2.47 fix makes it R)"]
 fn pr_34003_rosegment_keeps_headers_out_of_the_code_segment() {
     if !elf_x86_64_host() {
         return;
