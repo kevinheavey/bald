@@ -871,12 +871,12 @@ bald-pe-dll-import = { path = "crates/bald-pe-dll-import", version = "2.0.0" }
 bald-pe-driver = { path = "crates/bald-pe-driver", version = "1.0.0" }
 bald-pe-driver-directives = { path = "crates/bald-pe-driver-directives", version = "3.0.0" }
 bald-pe-driver-entry = { path = "crates/bald-pe-driver-entry", version = "1.0.0" }
-bald-pe-driver-extract = { path = "crates/bald-pe-driver-extract", version = "2.0.0" }
+bald-pe-driver-extract = { path = "crates/bald-pe-driver-extract", version = "1.0.0" }
 bald-pe-driver-finish = { path = "crates/bald-pe-driver-finish", version = "1.0.0" }
 bald-pe-driver-load = { path = "crates/bald-pe-driver-load", version = "1.0.0" }
 bald-pe-driver-lto = { path = "crates/bald-pe-driver-lto", version = "1.0.0" }
 bald-pe-asan-libs = { path = "crates/bald-pe-asan-libs", version = "1.1.0" }
-bald-pe-driver-paths = { path = "crates/bald-pe-driver-paths", version = "2.0.0" }
+bald-pe-driver-paths = { path = "crates/bald-pe-driver-paths", version = "1.0.0" }
 bald-pe-library-machine = { path = "crates/bald-pe-library-machine", version = "1.0.0" }
 bald-pe-driver-relink = { path = "crates/bald-pe-driver-relink", version = "1.0.0" }
 bald-pe-driver-relink-commit = { path = "crates/bald-pe-driver-relink-commit", version = "1.0.0" }
@@ -884,9 +884,9 @@ bald-pe-driver-types = { path = "crates/bald-pe-driver-types", version = "1.0.0"
 bald-pe-export = { path = "crates/bald-pe-export", version = "1.0.0" }
 bald-pe-export-request = { path = "crates/bald-pe-export-request", version = "1.0.0" }
 bald-pe-extract-load = { path = "crates/bald-pe-extract-load", version = "1.0.0" }
-bald-pe-extract-scan = { path = "crates/bald-pe-extract-scan", version = "4.1.0" }
-bald-pe-extract-traverse = { path = "crates/bald-pe-extract-traverse", version = "2.0.0" }
-bald-pe-extract-types = { path = "crates/bald-pe-extract-types", version = "4.0.0" }
+bald-pe-extract-scan = { path = "crates/bald-pe-extract-scan", version = "5.0.0" }
+bald-pe-extract-traverse = { path = "crates/bald-pe-extract-traverse", version = "1.0.0" }
+bald-pe-extract-types = { path = "crates/bald-pe-extract-types", version = "5.0.0" }
 bald-pe-frontend = { path = "crates/bald-pe-frontend", version = "1.0.0" }
 bald-pe-gnu-defaults = { path = "crates/bald-pe-gnu-defaults", version = "2.0.0" }
 bald-pe-gnu-directives = { path = "crates/bald-pe-gnu-directives", version = "2.0.0" }

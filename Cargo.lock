@@ -13623,7 +13623,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-driver-extract"
-version = "2.0.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -13773,7 +13773,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-driver-paths"
-version = "2.0.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
@@ -13949,7 +13949,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-scan"
-version = "4.1.0"
+version = "5.0.0"
 dependencies = [
  "anyhow",
  "bald-archive-extract",
@@ -13962,7 +13962,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-traverse"
-version = "2.0.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-archive-extract",
@@ -13982,7 +13982,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-types"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "anyhow",
  "bald-archive-extract",
