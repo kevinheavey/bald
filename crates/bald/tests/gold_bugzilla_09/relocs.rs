@@ -211,7 +211,6 @@ fn pr_19042_aarch64_static_pic_local_ifunc_got() {
 /// reporter's GCC output) "could not decompress". The reserved word must be
 /// ignored: `-r` must link and the debug info must still read back.
 #[test]
-#[ignore = "Bald shares gold PR 19060: it rejects compressed sections whose ch_reserved is nonzero"]
 fn pr_19060_compression_header_reserved_word_is_ignored() {
     let Some(f) = Fixture::native(&["gcc", "objcopy"]) else { return };
     f.cc("gcc", "t.c", "int x = 1;\nint main(void) { return x; }\n", &["-g"]);
@@ -226,7 +225,9 @@ fn pr_19060_compression_header_reserved_word_is_ignored() {
     std::fs::write(f.path("r.o"), bytes).unwrap();
     f.gold_ok(&["-r", "-o", "out.o", "r.o"]);
     let info = f.readelf(&["--debug-dump=info"], "out.o");
-    assert!(info.contains("DW_AT_name") && info.contains(": x"), "{info}");
+    // readelf prints `: x` or, in newer binutils, `: (string) x`.
+    let names_x = info.lines().any(|line| line.contains("DW_AT_name") && line.trim_end().ends_with(" x"));
+    assert!(names_x, "{info}");
 }
 
 /// Gold PR 19119: gold ignored `-m`, accepting a bogus emulation and
