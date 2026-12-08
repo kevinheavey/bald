@@ -794,6 +794,26 @@ pub fn patch(
     Ok(())
 }
 
+/// Have the system read the tables a patch of `output` reads from it: its
+/// link-edit data and unwind information. A patched output is a new file
+/// whose unchanged pages were never read, or a large build pushed out of the
+/// cache since: read one table at a time, under the build's writes, they
+/// took the placer ~100-300 ms of waiting.
+pub fn read_tables_ahead(output: &std::path::Path) {
+    let Ok(file) = std::fs::File::open(output) else {
+        return;
+    };
+    let Some(image) = OutputImage::read(&file) else {
+        return;
+    };
+    let tables = (image.sections.iter())
+        .filter(|section| matches!(section.sectname.as_str(), "__unwind_info" | "__eh_frame"))
+        .map(|section| (u64::from(section.offset), section.size));
+    let linkedit = image.segment("__LINKEDIT").map(|segment| (segment.fileoff, segment.filesize));
+    let ranges: Vec<_> = tables.chain(linkedit).filter(|&(at, len)| at != 0 && len != 0).collect();
+    bald_macho_incr_image::image::read_ahead(&file, &ranges);
+}
+
 /// The same-size snapshot's file paths and member hashes, which find the
 /// next patch's changed members, follow the inputs.
 fn update_snapshot(
