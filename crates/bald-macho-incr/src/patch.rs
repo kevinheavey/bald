@@ -560,7 +560,7 @@ pub fn patch(
             }
         }
     }
-    let dyld = match image.dyld_info {
+    let mut dyld = match image.dyld_info {
         Some(info) => {
             let read = |(offset, size): (u32, u32)| {
                 OutputImage::read_at(&file, u64::from(offset), size as usize).ok_or("the dyld info cannot be read")
@@ -638,15 +638,18 @@ pub fn patch(
         base: image.base(),
         weak_defines: header_flags & 0x8000 != 0,
     })?;
-    if exports.is_some() && image.dyld_info.is_some() && state.has_weak_dylib_exports {
-        return Err("changed exports need a fresh classic weak-bind stream".into());
-    }
     crate::coalescing::check(request, &image, &state, &mini, exports.as_deref().unwrap_or(trie), trie)?;
     let has_weak_exports = if let Some(exports) = &exports {
         let weak = bald_macho_incr_exports::has_weak(exports)?;
         let overrides = if state.has_weak_dylib_exports {
             let names = bald_macho_incr_imports::weak_exports(request.context, &image, &request.dylibs)?;
-            bald_macho_incr_exports::has_strong_override(exports, &names)?
+            let strong = bald_macho_incr_exports::strong_overrides(exports, &names)?;
+            // Classic images name their strong overrides in the weak-bind
+            // stream, as a full link does from its exports.
+            if let bald_macho_incr_linkedit::linkedit::Dyld::Classic { weak_bind, .. } = &mut dyld {
+                *weak_bind = bald_macho_incr_tables::weak::redefine(weak_bind, &strong)?;
+            }
+            !strong.is_empty()
         } else {
             false
         };

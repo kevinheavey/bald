@@ -2367,7 +2367,7 @@ fn incremental_imports_from_public_reexports_link_in_full() {
     assert_eq!(loads, ["/usr/lib/libSystem.B.dylib", "/usr/lib/libUmb.dylib", "/usr/lib/libPub.dylib"]);
 }
 
-/// A classic patch must rebuild weak notifications when exports change,
+/// A classic patch rebuilds weak notifications when exports change,
 /// including adding the first strong override to a previously empty stream.
 #[test]
 fn incremental_classic_strong_overrides_refresh_weak_notifications() {
@@ -2418,11 +2418,8 @@ fn incremental_classic_strong_overrides_refresh_weak_notifications() {
         project.settle();
         let object = project.object("override.c", source);
         let (output, stats) = link(&object, true);
-        if index == 1 {
-            assert!(patched(&stats), "{stats}");
-        } else if index > 1 {
-            assert!(stats.contains("changed exports need a fresh classic weak-bind stream"), "{stats}");
-        }
+        // Dropping the only strong override and adding it back patch too.
+        assert_eq!(patched(&stats), index > 0, "{stats}");
         let (scratch, _) = link(&object, false);
         let actual = objdump(&["--macho", "--weak-bind"], &output);
         let expected = objdump(&["--macho", "--weak-bind"], &scratch);

@@ -63,9 +63,8 @@ fn macho_patch_reinternalizes_a_bitcode_definition_whose_last_native_reference_g
 
 const MH_WEAK_DEFINES: u32 = 0x8000;
 
-/// The same happens when the edit itself adds the override. Opcode-fixup images
-/// decline ("changed exports need a fresh classic weak-bind stream"). arm64 and
-/// x86-64.
+/// The same happens when the edit itself adds the override. arm64 and x86-64.
+/// (Opcode-fixup images: `incremental_classic_strong_overrides_refresh_weak_notifications`.)
 #[test]
 fn macho_chained_patch_keeps_weak_defines_for_a_strong_override_of_a_dylib_weak_definition() {
     const OVERRIDE: &str = "int pw(void) { return 7; }\nint fb(void) { return pw(); }\n";
