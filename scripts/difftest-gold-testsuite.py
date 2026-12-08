@@ -39,7 +39,7 @@ REPOSITORY = "https://github.com/RTEMS/sourceware-mirror-binutils-gdb.git"
 REVISION = "binutils-2_44"
 
 
-def build(source, work, jobs):
+def build(source, work, jobs, compiler_dir=None):
     print("building GNU gold and its binutils tools", flush=True)
     tree = work / "build"
     tree.mkdir(exist_ok=True)
@@ -64,8 +64,11 @@ def build(source, work, jobs):
     if (tree / "gold/config.status").exists():
         if run(["./config.status", "testsuite/Makefile", "depfiles"], tree / "gold", work / "depfiles.log"):
             raise SystemExit(f"gold dependency setup failed: see {work / 'depfiles.log'}")
+    env = os.environ.copy()
+    if compiler_dir:
+        env["PATH"] = str(compiler_dir.resolve()) + os.pathsep + env["PATH"]
     if run(["make", f"-j{jobs}", "MAKEINFO=true", "all-gold", "all-gas", "all-binutils"],
-           tree, work / "build.log"):
+           tree, work / "build.log", env=env):
         raise SystemExit(f"gold build failed: see {work / 'build.log'}")
     shutil.copy2(linker, saved)
     return tree, saved
@@ -140,6 +143,8 @@ def main():
     arguments(parser)
     parser.add_argument("--revision", default=REVISION)
     parser.add_argument("--jobs", type=int, default=min(os.cpu_count() or 4, 4))
+    parser.add_argument("--build-compiler-dir", type=Path,
+                        help="search this compiler wrapper directory first when building the upstream tools")
     parser.add_argument("--timeout", type=int, default=1800, help="seconds per make phase")
     parser.add_argument("--semantic-expect", type=Path, help="candidate behavior passes to preserve, independently of gold")
     args = parser.parse_args()
@@ -152,7 +157,7 @@ def main():
     work.mkdir(parents=True, exist_ok=True)
     bald = snapshot(args.bald, work / "bald-under-test")
     source, revision = checkout(work, REPOSITORY, args.revision, args.source)
-    tree, reference = build(source, work, args.jobs)
+    tree, reference = build(source, work, args.jobs, args.build_compiler_dir)
     try:
         baseline = check(tree, work, "reference", reference, args.jobs, args.timeout)
         candidate = check(tree, work, "bald", bald, args.jobs, args.timeout)

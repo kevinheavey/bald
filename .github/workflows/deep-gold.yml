@@ -34,10 +34,24 @@ jobs:
       - name: Prepare the universal release linker
         uses: ./.github/actions/linux-release-linker
       - name: Install validation toolchains
-        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y clang llvm llvm-dev gdb bison flex texinfo zlib1g-dev
+        id: toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y clang llvm llvm-dev gdb bison flex texinfo zlib1g-dev ccache
+          echo "image=$ImageVersion" >> "$GITHUB_OUTPUT"
+      - name: Cache upstream tool compilation
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/gold-ccache
+          key: gold-ccache-v1-${{ runner.arch }}-${{ steps.toolchain.outputs.image }}-${{ hashFiles('scripts/difftest-gold-testsuite.py') }}
       - name: GNU gold upstream suite
+        env:
+          CCACHE_DIR: ${{ runner.temp }}/gold-ccache
+          CCACHE_MAXSIZE: 256M
+          CCACHE_COMPILERCHECK: content
         run: |
           uv run --managed-python --script scripts/difftest-gold-testsuite.py "$RUNNER_TEMP/gold-suite" \
+            --build-compiler-dir /usr/lib/ccache \
             --expect scripts/expectations/gold-testsuite/bald-passes.txt \
             --semantic-expect scripts/expectations/gold-testsuite/semantic-passes.txt
       - name: Preserve gold suite evidence
