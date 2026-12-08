@@ -4,12 +4,36 @@ use bald_elf_types::{
     ET_REL, EV_CURRENT, SHF_ALLOC, SHF_WRITE, SHN_ABS, SHT_PROGBITS, SHT_STRTAB, SHT_SYMTAB, STB_GLOBAL, STT_NOTYPE,
 };
 use bald_input_storage::LinkStorage;
+mod mapping;
 pub fn binary_object<'link>(
     storage: &'link LinkStorage,
     path: &std::path::Path,
     data: &[u8],
     lld: bool,
 ) -> &'link [u8] {
+    let (mut out, data_off) = headers(path, data.len() as u64, lld, false);
+    out[data_off..][..data.len()].copy_from_slice(data);
+    storage.retain(out).as_slice()
+}
+
+/// `binary_object`, with `data` mapped a second time behind the headers
+/// instead of copied, so a large blob needs no anonymous memory (LLD
+/// #207459: under `ulimit -d` the copy cannot even be made). `None` unless
+/// `data` is a page-aligned shared mapping, such as an mmapped input file.
+pub fn mapped_binary_object<'link>(
+    storage: &'link LinkStorage,
+    path: &std::path::Path,
+    data: &[u8],
+    lld: bool,
+) -> Option<&'link [u8]> {
+    let (head, data_off) = headers(path, data.len() as u64, lld, true);
+    let mapping = mapping::Mapping::new(&head, data_off, data)?;
+    Some(storage.retain(mapping).bytes())
+}
+
+/// The object's headers and tables, and where its `.data` bytes go: after
+/// the ELF header, or (`tables_first`) after all tables, on a page boundary.
+fn headers(path: &std::path::Path, size: u64, lld: bool, tables_first: bool) -> (Vec<u8>, usize) {
     // ld's name mangling: the path as written, with everything that is not
     // alphanumeric turned into an underscore.
     let stem: String = path
@@ -38,7 +62,6 @@ pub fn binary_object<'link>(
     let (n_data, n_symtab, n_strtab, n_shstrtab) =
         (sh_name(".data"), sh_name(".symtab"), sh_name(".strtab"), sh_name(".shstrtab"));
 
-    let size = data.len() as u64;
     // start and end bracket the content; size is the length itself, an
     // absolute symbol — which is why reading it takes the ADDRESS of
     // `_binary_..._size`, not its contents.
@@ -73,9 +96,14 @@ pub fn binary_object<'link>(
     let ehdr_size = std::mem::size_of::<Ehdr>() as u64;
     let shdr_size = std::mem::size_of::<Shdr>() as u64;
     let align8 = |v: u64| (v + 7) & !7;
-    let data_off = ehdr_size;
-    let symtab_off = align8(data_off + size);
     let symtab_size = (syms.len() * std::mem::size_of::<Sym>()) as u64;
+    let shnum = 5u64;
+    let (data_off, symtab_off) = if tables_first {
+        let tables = align8(ehdr_size + symtab_size + strtab.len() as u64 + shstrtab.len() as u64);
+        (mapping::page_align(tables + shnum * shdr_size), ehdr_size)
+    } else {
+        (ehdr_size, align8(ehdr_size + size))
+    };
     let strtab_off = symtab_off + symtab_size;
     let shstrtab_off = strtab_off + strtab.len() as u64;
     let shoff = align8(shstrtab_off + shstrtab.len() as u64);
@@ -98,7 +126,7 @@ pub fn binary_object<'link>(
         e_phentsize: 0,
         e_phnum: 0,
         e_shentsize: shdr_size as u16,
-        e_shnum: 5,
+        e_shnum: shnum as u16,
         e_shstrndx: 4,
     };
     let empty = Shdr {
@@ -153,12 +181,13 @@ pub fn binary_object<'link>(
         },
     ];
 
-    let mut out = vec![0u8; (shoff + shdrs.len() as u64 * shdr_size) as usize];
+    let tables_end = (shoff + shdrs.len() as u64 * shdr_size) as usize;
+    // The copied layout holds the data as well; the mapped one only headers.
+    let mut out = vec![0u8; if tables_first { tables_end } else { tables_end.max((data_off + size) as usize) }];
     out[..ehdr_size as usize].copy_from_slice(bytemuck::bytes_of(&ehdr));
-    out[data_off as usize..][..data.len()].copy_from_slice(data);
     out[symtab_off as usize..][..symtab_size as usize].copy_from_slice(bytemuck::cast_slice(&syms));
     out[strtab_off as usize..][..strtab.len()].copy_from_slice(&strtab);
     out[shstrtab_off as usize..][..shstrtab.len()].copy_from_slice(&shstrtab);
-    out[shoff as usize..].copy_from_slice(bytemuck::cast_slice(&shdrs));
-    storage.retain(out).as_slice()
+    out[shoff as usize..tables_end].copy_from_slice(bytemuck::cast_slice(&shdrs));
+    (out, data_off as usize)
 }

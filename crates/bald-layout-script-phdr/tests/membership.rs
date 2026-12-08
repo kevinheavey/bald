@@ -149,7 +149,7 @@ fn duplicate_gnu_names_hold_members_and_keep_separate_file_ranges() {
 }
 
 #[test]
-fn lld_uses_first_duplicate_name_and_omits_unused_loads() {
+fn lld_uses_first_duplicate_name_and_keeps_unused_loads() {
     for declarations in ["text PT_LOAD FLAGS(5); text PT_LOAD FLAGS(7);", "text PT_LOAD FLAGS(5); other PT_LOAD;"] {
         let sections = script(declarations, ":text", true);
         let outputs = [output(4096)];
@@ -171,8 +171,10 @@ fn lld_uses_first_duplicate_name_and_omits_unused_loads() {
         })
         .unwrap()
         .0;
-        assert_eq!(phdrs.len(), 1);
+        // The unused LOAD stays, empty, as in GNU ld (LLD #94668).
+        assert_eq!(phdrs.len(), 2);
         assert_eq!((phdrs[0].p_offset, phdrs[0].p_flags), (4096, 5));
+        assert_eq!((phdrs[1].p_filesz, phdrs[1].p_memsz), (0, 0));
     }
 }
 
@@ -527,7 +529,7 @@ fn physical_sort_uses_final_at_expressions_and_target_width() {
 }
 
 #[test]
-fn lld_memory_extent_uses_all_virtual_members_with_distinct_load_owners() {
+fn lld_memory_extent_spans_member_load_addresses_with_distinct_load_owners() {
     let sections = bald_script_parse::parse_linking_for(
         "PHDRS { a PT_LOAD; b PT_LOAD; } SECTIONS {
             .text : AT(0x900000) { BYTE(1) } :a
@@ -566,9 +568,11 @@ fn lld_memory_extent_uses_all_virtual_members_with_distinct_load_owners() {
     .unwrap()
     .0;
     assert_eq!(phdrs.len(), 2);
+    // The members keep their own load addresses, so the LOAD spans those, as
+    // in GNU ld (LLD #222593).
     assert_eq!(
         (phdrs[0].p_offset, phdrs[0].p_paddr, phdrs[0].p_filesz, phdrs[0].p_memsz),
-        (4096, 0x900000, 0x1004, 0x1004)
+        (4096, 0x900000, 0x1004, 0x100004)
     );
     assert_eq!((phdrs[1].p_offset, phdrs[1].p_paddr, phdrs[1].p_filesz, phdrs[1].p_memsz), (8192, 0xa00000, 4, 4));
 }
@@ -687,7 +691,7 @@ fn filehdr_only_empty_load_spans_the_table_only_in_gnu_mode() {
 }
 
 #[test]
-fn lld_empty_input_members_do_not_keep_an_empty_load() {
+fn lld_empty_input_members_keep_an_empty_load() {
     let sections = script("text PT_LOAD;", ":text", true);
     let mut empty = output(4096);
     empty.size = 0;
@@ -706,5 +710,7 @@ fn lld_empty_input_members_do_not_keep_an_empty_load() {
         relro: None,
     })
     .unwrap();
-    assert!(headers.is_empty());
+    // GNU ld emits the LOAD the script declared; LLD dropped it (LLD #94668).
+    assert_eq!(headers.len(), 1);
+    assert_eq!((headers[0].p_type, headers[0].p_filesz, headers[0].p_memsz), (bald_elf_types::PT_LOAD, 0, 0));
 }

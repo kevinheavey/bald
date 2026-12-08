@@ -80,7 +80,8 @@ fn overlay_trailers_and_member_boundaries_keep_frontend_support() {
         for tail in [":text", "=0x90", ">ram AT>rom :text =0x90"] {
             let script =
                 format!("PHDRS {{ text PT_LOAD; }} SECTIONS {{ OVERLAY 0x500000 : {{ .one {{ BYTE(1) }} }} {tail} }}");
-            assert_eq!(parse_linking_for(&script, None, false, lld).is_ok(), !lld, "lld={lld}: {tail}");
+            // Both personalities take GNU's OVERLAY trailer (LLD #222577).
+            assert!(parse_linking_for(&script, None, false, lld).is_ok(), "lld={lld}: {tail}");
         }
         for tail in ["", ">ram"] {
             let script = format!("SECTIONS {{ OVERLAY 0x500000 : {{ .one {{ BYTE(1) }} }} {tail} }}");
