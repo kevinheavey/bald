@@ -24,7 +24,6 @@ fn thumb_movw_imm(bytes: &[u8]) -> u64 {
 /// expressions and were placed at 0, and no range-extension thunks were made
 /// for their branches. GNU ld keeps both overlays at 0x1000 and adds stubs.
 #[test]
-#[ignore = "Bald has this bug (LLD #41351): as ld.lld it places (OVERLAY) output sections at address 0"]
 fn lld_41351_overlay_sections_keep_their_addresses() {
     if !mc_targets(ARM) {
         return;

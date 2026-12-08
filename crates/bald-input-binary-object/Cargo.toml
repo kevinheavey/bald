@@ -1,6 +1,6 @@
 [package]
 name = "bald-input-binary-object"
-version = "3.0.0"
+version = "3.1.0"
 edition.workspace = true
 rust-version.workspace = true
 include.workspace = true
@@ -14,8 +14,13 @@ bald-elf-abi.workspace = true
 bald-elf-types.workspace = true
 bytemuck.workspace = true
 
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
 [lints]
 workspace = true
 
 [dev-dependencies]
 bald-binary-read.workspace = true
+tempfile.workspace = true
+memmap2.workspace = true

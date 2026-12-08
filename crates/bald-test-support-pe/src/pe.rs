@@ -11,7 +11,7 @@ use bald_test_support_base::elf_tools::available;
 pub fn pe_command(image: &Path) -> Option<Command> {
     #[cfg(windows)]
     {
-        Some(Command::new(image))
+        Some(bald_test_support_pe_run::command(image))
     }
     #[cfg(not(windows))]
     {

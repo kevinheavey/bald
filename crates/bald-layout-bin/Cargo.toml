@@ -27,6 +27,7 @@ bald-ppc32-attributes.workspace = true
 bald-aarch64-encoding.workspace = true
 bald-arm-attributes.workspace = true
 bald-arm-exidx.workspace = true
+bald-arm-exidx-relocatable.workspace = true
 bald-layout-bin-ordering.workspace = true
 bald-layout-placement.workspace = true
 bald-arithmetic.workspace = true

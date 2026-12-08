@@ -833,11 +833,11 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
             self.outsecs[section].lma = Lma::new(lma);
             return Ok(());
         }
-        self.outsecs[section].lma = Lma::new(if inputs.lld && inputs.layout.headerless {
-            address
-        } else {
-            (self.load_lmas.as_mut()).filter(|_| size != 0).map_or(lma, |groups| groups.place(section, address, lma))
-        });
+        // A raw image keeps load addresses too, as GNU ld lays it out: LLD
+        // used addresses there (LLD #62728, #114141).
+        self.outsecs[section].lma = Lma::new(
+            (self.load_lmas.as_mut()).filter(|_| size != 0).map_or(lma, |groups| groups.place(section, address, lma)),
+        );
         let outsec = &self.outsecs[section];
         pass::note_input_load(
             (script, plan),

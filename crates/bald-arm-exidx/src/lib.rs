@@ -42,7 +42,7 @@ fn is_table(section: &OutputSection) -> bool {
 
 /// Whether the link is 32-bit ARM's: elsewhere the type is another's
 /// (x86-64's `.eh_frame` may be `SHT_X86_64_UNWIND`).
-fn arm(files: &[FileRef]) -> bool {
+pub fn arm(files: &[FileRef]) -> bool {
     files.iter().any(|file| file.e_machine == EM_ARM)
 }
 
@@ -96,6 +96,23 @@ fn inputs<'a>(
     })
 }
 
+/// Whether `.ARM.exidx` input `index` describes its code from the start.
+/// Code before the first entry would otherwise be read as the end of the
+/// previous section's last function, so GNU ld covers such a prefix with a
+/// CANTUNWIND entry (its unwind-mix test, gold PR 19611); so does Bald in
+/// every personality, though ld.lld 18 does not. PREL31 addends are
+/// normalized by input parsing.
+pub fn covers_start(obj: &FileRef, index: usize) -> bool {
+    obj.relas_for(index)
+        .ok()
+        .and_then(|rows| rows.iter().find(|rela| rela.r_offset == 0 && rela.rtype() == bald_elf_arm::R_ARM_PREL31))
+        .is_none_or(|rela| {
+            obj.symbols
+                .get(rela.sym() as usize)
+                .is_none_or(|symbol| symbol.st_value.wrapping_add_signed(rela.r_addend) & !1 == 0)
+        })
+}
+
 /// Executable input sections no `.ARM.exidx` input describes, as (output
 /// section, offset) in file and section order.
 fn uncovered(
@@ -104,7 +121,6 @@ fn uncovered(
     outsecs: &[OutputSection],
     order: &FxHashMap<InputSectionId, u64>,
     folded: Option<&FoldedSections>,
-    lld: bool,
 ) -> Vec<(usize, u64)> {
     files
         .par_iter()
@@ -117,21 +133,7 @@ fn uncovered(
                     && placements[index].out_sec.output_section().is_some()
                     && let Some(flag) = covered.get_mut(section.sh_link as usize)
                 {
-                    // GNU inserts coverage for an undescribed section prefix.
-                    // PREL31 addends are normalized by input parsing.
-                    *flag |= lld
-                        || obj
-                            .relas_for(index)
-                            .ok()
-                            .and_then(|rows| {
-                                rows.iter()
-                                    .find(|rela| rela.r_offset == 0 && rela.rtype() == bald_elf_arm::R_ARM_PREL31)
-                            })
-                            .is_none_or(|rela| {
-                                obj.symbols
-                                    .get(rela.sym() as usize)
-                                    .is_none_or(|symbol| symbol.st_value.wrapping_add_signed(rela.r_addend) & !1 == 0)
-                            });
+                    *flag |= covers_start(obj, index);
                 }
             }
             placements
@@ -235,7 +237,6 @@ fn table_entries(
     placements: &[&mut [Placement]],
     outsecs: &[OutputSection],
     plans: &[ScriptSecPlan],
-    lld: bool,
     embedded: Option<usize>,
 ) -> Option<(usize, Vec<(Entries, u64)>)> {
     let exidx = embedded.or_else(|| script_table(files, placements, outsecs, plans)).filter(|_| arm(files))?;
@@ -248,7 +249,7 @@ fn table_entries(
         })
         .collect();
     let mut tables: Vec<(Entries, u64)> = vec![(Vec::new(), 0); outsecs.len()];
-    tables[exidx].0 = uncovered(files, placements, outsecs, &order, None, lld)
+    tables[exidx].0 = uncovered(files, placements, outsecs, &order, None)
         .into_iter()
         .map(|(output, offset)| (output, offset, 0, Description::CantUnwind))
         .collect();
@@ -334,9 +335,8 @@ pub fn reserve(
     outsecs: &mut [OutputSection],
     plans: &mut [ScriptSecPlan],
     merge: bool,
-    lld: bool,
 ) {
-    let Some((exidx, tables)) = table_entries(files, placements, outsecs, plans, lld, None) else {
+    let Some((exidx, tables)) = table_entries(files, placements, outsecs, plans, None) else {
         return;
     };
     for (table, (mut entries, copied)) in tables.into_iter().enumerate() {
@@ -354,13 +354,13 @@ pub fn reserve(
 /// another, as for a group after code no input describes. A group can also
 /// keep an entry merging dropped, so the room is the walk's count with the
 /// groups less that without, under either merging, as [`reserve`] counts.
-pub fn reserve_thunks(files: &[FileRef], bin: &mut Bin<'_>, groups: &[(OutputSectionId, u64)], lld: bool) {
+pub fn reserve_thunks(files: &[FileRef], bin: &mut Bin<'_>, groups: &[(OutputSectionId, u64)]) {
     if groups.is_empty() {
         return;
     }
     let outsecs = &bin.outsecs.secs;
     let embedded = script_table(files, &bin.placements, outsecs, &bin.script_plans);
-    let Some((exidx, mut tables)) = table_entries(files, &bin.placements, outsecs, &[], lld, embedded) else {
+    let Some((exidx, mut tables)) = table_entries(files, &bin.placements, outsecs, &[], embedded) else {
         return;
     };
     let (entries, copied) = std::mem::take(&mut tables[exidx]);
@@ -414,10 +414,10 @@ pub fn refine(
     {
         return false;
     }
-    let Some((_, mut tables)) = table_entries(files, placements, outsecs, &[], true, Some(exidx)) else {
+    let Some((_, mut tables)) = table_entries(files, placements, outsecs, &[], Some(exidx)) else {
         return false;
     };
-    let distant: FxHashSet<_> = uncovered(files, placements, outsecs, &FxHashMap::default(), None, true)
+    let distant: FxHashSet<_> = uncovered(files, placements, outsecs, &FxHashMap::default(), None)
         .into_iter()
         .filter(|&(output, offset)| !in_prel31(outsecs[output].addr + offset, table))
         .collect();
@@ -513,7 +513,7 @@ pub fn finish(
     }
     let table_address = lld.then_some(outsecs[exidx].addr);
     tables[exidx].extend(
-        uncovered(files, placements, outsecs, &FxHashMap::default(), (!folded.is_empty()).then_some(folded), lld)
+        uncovered(files, placements, outsecs, &FxHashMap::default(), (!folded.is_empty()).then_some(folded))
             .iter()
             .map(|&(output, offset)| (outsecs[output].addr + offset, EXIDX_CANTUNWIND, None, false))
             .chain((thunks.iter()).map(|&thunk| (thunk & !1, EXIDX_CANTUNWIND, None, true)))

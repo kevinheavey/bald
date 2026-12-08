@@ -147,6 +147,7 @@ vars! {
     ProgramFilesX86 = "ProgramFiles(x86)",
     // Added since 2.0.0. A new variable goes last: one placed earlier
     // renumbers the variants after it, which breaks `var as isize`.
+    // tests/var_order.rs lists the released ones; add the new name there too.
     /// ELF: the LLVM gold plugin (`LLVMgold.so`) for LLVM bitcode.
     LlvmPlugin = "BALD_LLVM_PLUGIN",
     /// The store number and byte prefix used by the mapped-crash-test build.

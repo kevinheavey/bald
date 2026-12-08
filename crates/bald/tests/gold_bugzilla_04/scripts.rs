@@ -93,7 +93,6 @@ fn pr_12898_phdrs_with_empty_segments_links() {
 /// Gold PR 12898, the program headers: GNU ld and fixed gold write every
 /// PHDRS entry of the script (five PT_LOADs and the PT_NOTE), empty or not.
 #[test]
-#[ignore = "Bald has this bug (gold PR 12898 in part): the ld.gold personality drops the script's empty PHDRS segments (lld style)"]
 fn pr_12898_every_phdrs_entry_is_written() {
     let Some(f) = Fixture::native(&["as"]) else { return };
     link_rom(&f);
@@ -124,6 +123,37 @@ fn pr_13023_dot_assignment_in_section_is_relative() {
         f.gold_ok(&["-o", out.as_str(), "-T", script.as_str(), "foo.o"]);
         assert_eq!(f.symbol(&out, "a"), Some(0x1000), "{name}");
         assert_eq!(f.symbol(&out, "b"), Some(want), "{name}: `. = {dot}` is relative to .test");
+    }
+}
+
+/// Gold PR 13023 under the `ld.lld` name: Bald keeps GNU ld's documented
+/// meaning here on purpose. ld.lld 18 takes the value as an address, which
+/// is an error for `. = 16` and silently lays out `. = 0x1010` differently;
+/// scripts meant for both linkers write `ABSOLUTE(..)` or `. + n`, on which
+/// all agree.
+#[test]
+fn pr_13023_dot_assignment_stays_relative_under_ld_lld() {
+    let Some(f) = Fixture::native(&["gcc"]) else { return };
+    f.cc(
+        "gcc",
+        "foo.c",
+        "__attribute__((section(\".a\"))) char a = 1;\n__attribute__((section(\".b\"))) char b = 2;\n",
+        &[],
+    );
+    let lld = f.bald("ld.lld");
+    for (name, dot, want) in
+        [("small", "16", 0x1010), ("large", "0x1010", 0x2010), ("absolute", "ABSOLUTE(0x1010)", 0x1010)]
+    {
+        let script = format!("{name}.lds");
+        f.write(&script, &format!("SECTIONS {{\n .test 0x1000 : {{\n   *(.a)\n   . = {dot};\n   *(.b);\n }}\n}}\n"));
+        let out = format!("{name}.o");
+        let run = f
+            .command(&lld)
+            .args(["-e", "0", "-o", out.as_str(), "-T", script.as_str(), "foo.o"])
+            .output()
+            .expect("run bald as ld.lld");
+        assert!(run.status.success(), "{name}: {}", stderr(&run));
+        assert_eq!(f.symbol(&out, "b"), Some(want), "{name}: `. = {dot}` under ld.lld");
     }
 }
 

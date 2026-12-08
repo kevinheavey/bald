@@ -116,17 +116,37 @@ pub fn check_shlib_undefined<'link>(
     warn: bool,
 ) -> Result<()> {
     let action = if warn { bald_args_elf::UndefAction::Warn } else { bald_args_elf::UndefAction::Fail };
-    check_shlib_undefined_with_action(diagnostics, dynamic_linker, libraries, resolution, regular, (action, &[]))
+    let (dsos, kept, lld) = libraries;
+    check_shlib_undefined_with_action(
+        diagnostics,
+        dynamic_linker,
+        (dsos, kept, None, lld),
+        resolution,
+        regular,
+        (action, &[]),
+    )
 }
+
+/// The sonames the output names in DT_NEEDED; `None` stands for all.
+pub type Loaded<'a> = Option<&'a rustc_hash::FxHashSet<&'a [u8]>>;
 
 /// As [`check_shlib_undefined`], with the action for what is open and the
 /// `--wrap` names: a library's plain reference to a wrapped `foo` is
 /// answered by `__wrap_foo`, as GNU ld (which renames it) answers it. LLD
 /// reported it as undefined although the wrapper was defined (LLD #88082).
+///
+/// `loaded` names the libraries the output keeps as DT_NEEDED (`None`: all
+/// of them). Under LLD a weak undefined still hides the strong references
+/// of a library the output does not load, which cannot fail at run time.
 pub fn check_shlib_undefined_with_action<'link>(
     diagnostics: &bald_args_diagnostics::Diagnostics,
     dynamic_linker: &str,
-    (dsos, kept, lld): (&[bald_dynamic::SharedObject<'link>], &[&bald_dynamic::SharedObject<'link>], bool),
+    (dsos, kept, loaded, lld): (
+        &[bald_dynamic::SharedObject<'link>],
+        &[&bald_dynamic::SharedObject<'link>],
+        Loaded<'_>,
+        bool,
+    ),
     resolution: &resolve::Resolution<'link>,
     (gc_sections, ignore_regular, weak_ir, ir_definitions): (bool, bool, &[Vec<u8>], &[Vec<u8>]),
     (action, wrap): (bald_args_elf::UndefAction, &[String]),
@@ -144,33 +164,23 @@ pub fn check_shlib_undefined_with_action<'link>(
     // LLD takes a definition from any library on the line, checked or not.
     let providers: Vec<_> = if lld { dsos.iter().collect() } else { kept.iter().copied().chain(interpreter).collect() };
 
-    // Almost every link ends here with nothing left, and then no dependency
-    // is opened at all. GNU may leave explicit forced references to the
-    // loader; LLD requires a definition for every strong library reference,
-    // even after GC collected a synthetic marker's definition.
-    let collected_markers: rustc_hash::FxHashSet<_> = if lld && gc_sections {
-        resolution
-            .start_stop_defined
-            .iter()
-            .filter_map(|id| {
-                let global = &resolution.globals[id.index()];
-                matches!(global.def, resolve::Definition::WeakUndef).then_some(global.name())
-            })
-            .collect()
-    } else {
-        rustc_hash::FxHashSet::default()
-    };
     // Build an index only when an unresolved DSO use needs a deleted IR name.
     let original_weak = std::cell::OnceCell::<rustc_hash::FxHashSet<&[u8]>>::new();
     let original_definitions = std::cell::OnceCell::<rustc_hash::FxHashSet<&[u8]>>::new();
-    let is_satisfied = |name: &[u8]| {
+    let is_satisfied = |name: &[u8], loaded: bool| {
         resolution.lookup(name).is_some_and(|g| {
             !matches!(
                 g.def,
                 resolve::Definition::WeakUndef
                     | resolve::Definition::DeferredUndef
                     | resolve::Definition::Dynamic { source: resolve::DynamicSource::UNRESOLVED, .. }
-            ) || (lld && g.strong_reference().is_none() && !collected_markers.contains(name))
+            ) || (lld
+                // LLD lets the executable's weak undefined hide a loaded
+                // library's strong reference; nothing defines it, so the
+                // library fails at run time (gold PR 15153). Only GC's
+                // synthetic markers kept that from LLD before.
+                && g.strong_reference().is_none()
+                && !(loaded && matches!(g.def, resolve::Definition::WeakUndef)))
                 || (!lld && !gc_sections && g.strong_reference().is_some())
                 || (!lld
                     && ignore_regular
@@ -227,6 +237,7 @@ pub fn check_shlib_undefined_with_action<'link>(
     };
     let mut open: Vec<(std::borrow::Cow<'link, [u8]>, &str)> = Vec::new();
     for dso in kept {
+        let loaded = loaded.is_none_or(|loaded| loaded.contains(dso.soname.as_slice()));
         for &(name, version) in &dso.strong_undefs {
             match version {
                 // LLD 23 reads a version only from a library on the line
@@ -238,9 +249,9 @@ pub fn check_shlib_undefined_with_action<'link>(
                         open.push((key.into(), &dso.name));
                     }
                 }
-                None if !is_satisfied(name)
+                None if !is_satisfied(name, loaded)
                     && !(wrap.iter().any(|wrapped| wrapped.as_bytes() == name)
-                        && is_satisfied(&[b"__wrap_", name].concat())) =>
+                        && is_satisfied(&[b"__wrap_", name].concat(), loaded)) =>
                 {
                     open.push((name.into(), &dso.name))
                 }

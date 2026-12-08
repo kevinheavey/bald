@@ -101,6 +101,7 @@ bald-arm-be8 = { path = "crates/bald-arm-be8", version = "1.0.0" }
 bald-arm-cmse = { path = "crates/bald-arm-cmse", version = "1.0.0" }
 bald-arm-errata = { path = "crates/bald-arm-errata", version = "1.0.0" }
 bald-arm-exidx = { path = "crates/bald-arm-exidx", version = "1.0.0" }
+bald-arm-exidx-relocatable = { path = "crates/bald-arm-exidx-relocatable", version = "1.0.0" }
 bald-arm-mapping = { path = "crates/bald-arm-mapping", version = "1.0.0" }
 bald-arm-purecode = { path = "crates/bald-arm-purecode", version = "1.0.0" }
 bald-arm-symbol-state = { path = "crates/bald-arm-symbol-state", version = "1.0.0" }
@@ -365,7 +366,7 @@ bald-input-archive = { path = "crates/bald-input-archive", version = "1.0.0" }
 bald-input-archive-copy-proof = { path = "crates/bald-input-archive-copy-proof", version = "1.0.0" }
 bald-input-arena-seed = { path = "crates/bald-input-arena-seed", version = "3.0.0" }
 bald-input-be64 = { path = "crates/bald-input-be64", version = "2.0.0" }
-bald-input-binary-object = { path = "crates/bald-input-binary-object", version = "3.0.0" }
+bald-input-binary-object = { path = "crates/bald-input-binary-object", version = "3.1.0" }
 bald-input-cache-check = { path = "crates/bald-input-cache-check", version = "1.0.0" }
 bald-input-cache-fingerprint = { path = "crates/bald-input-cache-fingerprint", version = "1.0.0" }
 bald-input-cache-format = { path = "crates/bald-input-cache-format", version = "1.0.0" }
@@ -1180,6 +1181,7 @@ bald-test-support-python = { path = "crates/bald-test-support-python", version =
 bald-test-support-lld = { path = "crates/bald-test-support-lld", version = "1.0.0" }
 bald-test-support-relink = { path = "crates/bald-test-support-relink", version = "1.0.0" }
 bald-test-support-relink-program = { path = "crates/bald-test-support-relink-program", version = "1.0.0" }
+bald-test-support-pe-run = { path = "crates/bald-test-support-pe-run", version = "1.0.0" }
 bald-test-support-verdict = { path = "crates/bald-test-support-verdict", version = "1.0.0" }
 bald-timing = { path = "crates/bald-timing", version = "1.0.0" }
 bald-tls-ie-bounds = { path = "crates/bald-tls-ie-bounds", version = "1.0.0" }
