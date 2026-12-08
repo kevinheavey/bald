@@ -8,7 +8,7 @@ import time
 from static_elf_verification import require
 
 
-def timings(work, binaries, args, variants, stages, pairs, label):
+def timings(work, binaries, args, variants, stages, pairs, label, candidate_only=()):
     """stages gives a label, an optional object rewrite and accepted warm-up modes."""
     env = dict(os.environ, BALD_CACHE=str(work / "cache"))
     env.pop("BALD_INTERNAL_REPLACE_SPACING", None)
@@ -27,7 +27,7 @@ def timings(work, binaries, args, variants, stages, pairs, label):
                 elapsed = (time.perf_counter_ns() - started) / 1e6
                 if pair >= 4:
                     samples[stage][which].append(elapsed)
-                elif modes:
+                elif modes and (stage not in candidate_only or which == 1):
                     require(any(f"bald: {mode}:".encode() in linked.stderr for mode in modes),
                             f"{stage} expected {modes}: {linked.stderr.decode()}")
     print(f"{pairs} paired samples, {label}, milliseconds")

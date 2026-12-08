@@ -98,7 +98,7 @@ pub fn read<'a>(
     let mut files = Vec::new();
     let mut archives = Vec::new();
     for &key in paths {
-        if detached.contains(key) {
+        if detached.contains_key(key) {
             continue;
         }
         let data = match changed.iter().find(|c| c.key == key) {

@@ -70,21 +70,14 @@ fn symbols<'a>(object: &Object<'a>) -> Option<Symbols<'a>> {
 
 fn members<'a>(archive: &str, bytes: &'a [u8]) -> Option<Files<'a>> {
     let mut index = FxHashMap::default();
-    for (name, offset) in bald_ar::gnu_symbols(bytes)? {
+    let (declared, rows) = bald_ar::gnu_index(bytes)?;
+    for (name, offset) in rows {
         if index.insert(name, offset).is_some() {
             return None;
         }
     }
-    // gnu_symbols stops at an incomplete row. Only a complete index can
-    // certify that every member is discoverable by all its definitions.
-    let header = bald_ar::Header::at(bytes, bald_ar::ARCHIVE_MAGIC.len()).ok()?;
-    let at = header.body_start();
-    let declared = if header.name_field().starts_with(b"/SYM64/") {
-        u64::from_be_bytes(bytes.get(at..at + 8)?.try_into().ok()?)
-    } else {
-        u64::from(u32::from_be_bytes(bytes.get(at..at + 4)?.try_into().ok()?))
-    };
-    if index.len() as u64 != declared {
+    // An incomplete row ends the iterator before its declared count.
+    if index.len() != declared {
         return None;
     }
     let mut names = FxHashSet::default();
@@ -164,9 +157,16 @@ pub fn read<'a>(
     let mut archived = Vec::new();
     let mut positions = Vec::new();
     let mut member_positions = Vec::new();
+    let detached = super::detached::objects(shelf, changed, required);
+    let mut archive_mentions = FxHashSet::default();
     let mut ordered: Vec<_> = paths.iter().copied().collect();
-    ordered.sort_unstable_by_key(|p| shelf.order[*p]);
+    // Inspect every archive before omitting a cold standalone direct input.
+    // An unselected member can introduce a new request or competing name.
+    ordered.sort_unstable_by_key(|p| (!p.ends_with(".a"), shelf.order[*p]));
     for path in ordered {
+        if detached.get(path).is_some_and(|key| !archive_mentions.contains(key)) {
+            continue;
+        }
         let data = match changed_archives.get(path) {
             Some(&data) => data,
             None => match changed.iter().find(|c| c.key == path) {
@@ -180,6 +180,17 @@ pub fn read<'a>(
                 return None;
             }
             let files = members(path, data)?;
+            if !detached.is_empty() {
+                for (_, o) in &files {
+                    archive_mentions.extend(
+                        o.symbols
+                            .iter()
+                            .enumerate()
+                            .filter(|(_, s)| s.binding() != STB_LOCAL)
+                            .map(|(i, _)| bald_input_name::name_key(shelf.keys, o.symbol_name(i))),
+                    );
+                }
+            }
             member_positions.extend(std::iter::repeat_n(shelf.order[path], files.len()));
             archived.extend(files);
         } else {

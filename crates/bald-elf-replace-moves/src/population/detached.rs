@@ -10,19 +10,20 @@ pub(super) fn objects<'a>(
     shelf: &'a Shelf<'_, '_, '_>,
     changed: &[Changed<'_>],
     required: &FxHashSet<Vec<u8>>,
-) -> FxHashSet<&'a str> {
+) -> FxHashMap<&'a str, (u32, u64, u64)> {
     let mut candidates = FxHashMap::default();
     for (&key, entry) in &shelf.loaded.index {
         if let [meta] = entry.meta
             && meta.flags & GsymMeta::STANDALONE_FUNCTION != 0
             && entry.sig.is_empty()
             && let Ok(key) = std::str::from_utf8(key)
+            && shelf.order.contains_key(key)
         {
             candidates.insert(key, (meta.len, meta.h, meta.c));
         }
     }
     if candidates.is_empty() {
-        return FxHashSet::default();
+        return FxHashMap::default();
     }
     let mut counts: FxHashMap<_, u8> = candidates.values().map(|&key| (key, 0)).collect();
     // A hash collision adds a possible use and keeps the input on the scan.
@@ -30,7 +31,7 @@ pub(super) fn objects<'a>(
         if entry.first_global.checked_add(entry.meta.len() as u32) != Some(entry.nsyms)
             || !entry.tables_intact(shelf.loaded.key_check)
         {
-            return FxHashSet::default();
+            return FxHashMap::default();
         }
         for m in entry.meta.iter().chain(entry.sig) {
             if let Some(count) = counts.get_mut(&(m.len, m.h, m.c)) {
@@ -62,5 +63,6 @@ pub(super) fn objects<'a>(
             }
         }
     }
-    candidates.into_iter().filter_map(|(path, key)| (counts.get(&key) == Some(&1)).then_some(path)).collect()
+    candidates.retain(|_, key| counts.get(key) == Some(&1));
+    candidates
 }

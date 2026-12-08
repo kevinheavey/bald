@@ -34,3 +34,45 @@
 (assert (forall ((s S)) (and (=> (old_live s) (for_old s)) (=> (new_live s) (for_new s)))))
 (assert (and (inside x) (distinct (old_live x) (new_live x))))
 (check-sat)
+
+; The archive scan may omit a direct owner with no requests and one private
+; definition. Prior cache/state and the current archive payloads establish
+; that no other input mentions its name, including members not yet selected.
+; Compare the two scan states at an arbitrary command position. They agree
+; on all names another input can observe.
+(declare-sort Name 0)
+(declare-const private Name)
+(declare-const observed Name)
+(declare-fun full_defined (Name) Bool)
+(declare-fun scan_defined (Name) Bool)
+(declare-fun full_pending (Name) Bool)
+(declare-fun scan_pending (Name) Bool)
+(declare-fun defines (Name) Bool)
+(declare-fun asks (Name) Bool)
+(assert (forall ((n Name)) (=> (distinct n private)
+    (and (= (full_defined n) (scan_defined n)) (= (full_pending n) (scan_pending n))))))
+(assert (not (asks private)))
+(assert (not (defines private)))
+
+; Every member has the same extraction trigger under the two populations.
+(push)
+(assert (distinct (exists ((n Name)) (and (defines n) (full_pending n)))
+                  (exists ((n Name)) (and (defines n) (scan_pending n)))))
+(check-sat)
+(pop)
+
+; An extracted member publishes definitions and then adds its outstanding
+; requests. This preserves agreement on every observable name. Loading the
+; omitted private owner only publishes that private name and adds no request.
+(push)
+(assert (distinct observed private))
+(define-fun full_next_defined ((n Name)) Bool (or (full_defined n) (defines n)))
+(define-fun scan_next_defined ((n Name)) Bool (or (scan_defined n) (defines n)))
+(define-fun full_next_pending ((n Name)) Bool
+    (and (not (full_next_defined n)) (or (full_pending n) (asks n))))
+(define-fun scan_next_pending ((n Name)) Bool
+    (and (not (scan_next_defined n)) (or (scan_pending n) (asks n))))
+(assert (or (distinct (full_next_defined observed) (scan_next_defined observed))
+            (distinct (full_next_pending observed) (scan_next_pending observed))))
+(check-sat)
+(pop)

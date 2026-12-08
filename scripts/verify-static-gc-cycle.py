@@ -67,6 +67,8 @@ def history(work, linker, layout):
 def changed_archive(work, driver):
     # All edits here rebuild the archive itself. The direct object is unchanged.
     assemble(work, "entry", function("_start", "call a\nmov %eax,%edi\nmov $60,%eax\nsyscall"))
+    assemble(work, "hold", function("hold", "mov $11,%eax\nret"))
+    objects = ["entry.o", "hold.o", "lib.a"]
     env = dict(os.environ, BALD_CACHE=str(work / "cache"), BALD_INTERNAL_REPLACE_SPACING="0")
     revisions = [(False, 7), (True, 7), (False, 7), (False, 11), (True, 11), (False, 11),
                  (True, 11), (False, None), (True, 13)]
@@ -75,17 +77,20 @@ def changed_archive(work, driver):
         assemble(work, "a", function("a", body + "\n.fill 16-(.-a),1,0x90"))
         members = ["a.o"]
         if value is not None:
-            assemble(work, "b", function("b", f"mov ${value},%eax\nret"))
+            # The cold direct function had no users. The inactive member
+            # introduces its first reference and is extracted on the next edit.
+            target = "jmp hold" if value == 11 else f"mov ${value},%eax\nret"
+            assemble(work, "b", function("b", target))
             members.append("b.o")
         (work / "lib.a").unlink(missing_ok=True)
         subprocess.run(["ar", "rcs", "lib.a", *members], cwd=work, check=True)
-        verify_edit(work, driver, ["entry.o", "lib.a"], env, stage, value if calls else 9,
+        verify_edit(work, driver, objects, env, stage, value if calls else 9,
                     "null-link" if stage == 3 else "replace-link")
 
     # b was just placed and recorded. Removing its body while a still
     # refers to it must diagnose the missing definition on both linkers.
     subprocess.run(["ar", "d", "lib.a", "b.o"], cwd=work, check=True)
-    args = ["-static", "--gc-sections", "--eh-frame-hdr", "-e", "_start", "entry.o", "lib.a"]
+    args = ["-static", "--gc-sections", "--eh-frame-hdr", "-e", "_start", *objects]
     for binary, flags, output in [(driver, ["--incremental", "--stats", "--no-fork", "--threads=1",
                                              "--build-id=none"], "out"), ("ld.bfd", [], "fresh")]:
         result = subprocess.run([binary, *flags, "-o", output, *args], cwd=work, env=env,
@@ -239,12 +244,16 @@ def duplicate_archive(work, driver):
                 result.stderr)
 
 
-def benchmark(root, baseline, candidate, pairs, extra):
+def benchmark(root, baseline, candidate, pairs, extra, layout, calibrate):
     # Use the normal spacing policy for timings. Assembly and editing are
     # outside the clock, and both binaries see the same paths and input bytes.
     assemble(root, "entry", function("_start", "call choose\nmov %eax,%edi\nmov $60,%eax\nsyscall"))
     assemble(root, "a", function("a", "jmp b"))
     assemble(root, "b", function("b", "mov $7,%eax\nret\ncall a"))
+    objects = ["a.o", "b.o"]
+    if layout == "archive":
+        subprocess.run(["ar", "rcs", "cycle.a", "b.o", "a.o"], cwd=root, check=True)
+        objects = ["cycle.a"]
     others = [f"hold{i}" for i in range(extra)]
     for name in others:
         assemble(root, name, function(name, "ret"))
@@ -255,16 +264,23 @@ def benchmark(root, baseline, candidate, pairs, extra):
     stages = [("cold", 0, ()), ("null", None, ("null-link",)), ("remove", 1, ("replace-link",)),
               ("byte edit", 2, ("patch-link", "replace-link")), ("restore", 0, ("replace-link",))]
     args = ["--incremental", "--no-fork", "--threads=1", "--build-id=none", "-static", "--gc-sections",
-            "--eh-frame-hdr", "-e", "_start", "-o", "out", "entry.o", "choose.o", "a.o", "b.o",
+            "--eh-frame-hdr", "-e", "_start", "-o", "out", "entry.o", "choose.o", *objects,
             *[name + ".o" for name in others]]
-    timings(root, (baseline, candidate), args, [("choose.o", data) for data in variants], stages, pairs,
-            f"{extra} unrelated objects")
+    inputs = [("choose.o", data) for data in variants]
+    label = f"{layout}, {extra} unrelated objects, {candidate.name}"
+    structural = {"remove", "restore"} if layout == "archive" else set()
+    if calibrate:
+        baseline_stages = [(stage, edit, () if stage in structural else modes) for stage, edit, modes in stages]
+        timings(root, (baseline, baseline), args, inputs, baseline_stages, pairs, "baseline repeatability, " + label)
+    timings(root, (baseline, candidate), args, inputs, stages, pairs, label, structural)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("linker", type=Path)
     parser.add_argument("--benchmark-against", type=Path)
+    parser.add_argument("--benchmark-layout", choices=("direct", "archive"), default="direct")
+    parser.add_argument("--calibrate", action="store_true", help="measure baseline against itself before comparing binaries")
     parser.add_argument("--benchmark-driver", choices=("ld.bfd", "ld.lld"), default="ld.bfd")
     parser.add_argument("--pairs", type=int, default=40)
     parser.add_argument("--other-objects", type=int, default=120)
@@ -310,7 +326,7 @@ def main():
                 driver = root / name / args.benchmark_driver
                 driver.symlink_to(path.resolve(strict=True))
                 drivers.append(driver)
-            benchmark(root, *drivers, args.pairs, args.other_objects)
+            benchmark(root, *drivers, args.pairs, args.other_objects, args.benchmark_layout, args.calibrate)
 
 
 if __name__ == "__main__":
