@@ -15847,6 +15847,7 @@ dependencies = [
  "bald-pe-warning",
  "bald-pe-write-plan",
  "bald-pe-write-types",
+ "bald-rayon",
  "twox-hash",
 ]
 

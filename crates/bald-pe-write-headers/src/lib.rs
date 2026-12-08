@@ -594,17 +594,21 @@ pub fn write_dependent_load_flags(
 pub fn write_checksum(file: &mut [u8]) {
     let at = recorded_pe_offset(file) + 4 + 20 + 64;
     file[at..at + 4].fill(0);
-    // Sum wide words in u128, retaining carries across 64-bit additions.
-    // Modulo 65535, every 16-bit lane has the same weight. This avoids four
-    // widening additions per u64 while preserving the PE one's-complement sum.
-    let mut sum: u128 = 0;
-    let (wide, tail) = file.as_chunks::<8>();
-    for word in wide {
-        sum += u128::from(u64::from_le_bytes(*word));
-    }
-    let (words, tail) = tail.as_chunks::<2>();
-    for word in words {
-        sum += u128::from(u16::from_le_bytes(*word));
+    // Modulo 65535 every 16-bit lane has the same weight, so the image sums
+    // as 32-bit words into 64-bit lanes, which vectorize and split into
+    // chunks summed in parallel (2.5 ms serially for a 38 MB image). A u64
+    // holds 2^32 such words: no image reaches 16 GiB.
+    use rayon::prelude::*;
+    let (words, tail) = file.as_chunks::<4>();
+    let lanes = |words: &[[u8; 4]]| words.iter().map(|word| u64::from(u32::from_le_bytes(*word))).sum::<u64>();
+    let mut sum = u128::from(if words.len() >= 1 << 18 {
+        words.par_chunks(1 << 16).map(lanes).sum::<u64>()
+    } else {
+        lanes(words)
+    });
+    let (halves, tail) = tail.as_chunks::<2>();
+    for half in halves {
+        sum += u128::from(u16::from_le_bytes(*half));
     }
     if let [byte] = tail {
         sum += u128::from(*byte);
