@@ -2,7 +2,7 @@ pub mod archive;
 pub mod kind;
 mod pending;
 use anyhow::Result;
-use bald_input_binary_object::binary_object;
+use bald_input_binary_object::{binary_object, mapped_binary_object};
 use bald_input_cache_format::Key;
 use bald_input_cache_state as cache;
 use bald_input_expansion_group::RawGroup;
@@ -215,7 +215,9 @@ pub fn binary_input<'link>(
 ) -> Result<RawGroup<'link>> {
     let data = mmap_input_at(input_context, path.as_path(), position)?;
     let storage = input_context.storage();
-    let obj = binary_object(storage, path.as_path(), data, input_context.lld());
+    // The file's bytes are mapped behind the headers, not copied.
+    let obj = mapped_binary_object(storage, path.as_path(), data, input_context.lld())
+        .unwrap_or_else(|| binary_object(storage, path.as_path(), data, input_context.lld()));
     let path = path.name(storage);
     let object = parse_object(storage, path, obj)?;
     object.origin = object.origin.with_rank(rank);

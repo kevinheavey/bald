@@ -1,5 +1,5 @@
 use anyhow::Result;
-use bald_elf_types::{PT_INTERP, PT_LOAD, SHF_ALLOC};
+use bald_elf_types::{PT_GNU_EH_FRAME, PT_INTERP, PT_LOAD, SHF_ALLOC};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_script_sections::{Command, Sections};
 
@@ -239,6 +239,17 @@ fn collect_for<const LLD: bool>(
                 && sc.phdrs()[d].p_type == PT_UNWIND_TABLE
                 && output.sh_type != SHT_UNWIND_TABLE
                 && own.is_none_or(|os| os.phdrs.is_empty())
+            {
+                continue;
+            }
+            // Nor does an orphan that LLD's placement put after
+            // `.eh_frame_hdr` join PT_GNU_EH_FRAME, which must describe
+            // that table alone; GNU ld places such orphans elsewhere
+            // (LLD #47031).
+            if LLD
+                && sc.phdrs()[d].p_type == PT_GNU_EH_FRAME
+                && own.is_none()
+                && output.name.as_ref() != b".eh_frame_hdr"
             {
                 continue;
             }

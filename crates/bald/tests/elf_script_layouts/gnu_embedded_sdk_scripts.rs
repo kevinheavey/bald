@@ -106,7 +106,8 @@ SECTIONS
 /// happen to have any `.bss`/`.data` (all state on the stack or heap) gets a
 /// read-only RAM segment: run as an ELF (qemu-user, simulators, loaders
 /// honouring p_flags) its first heap write (newlib's `_sbrk` from `end`)
-/// faults; LLD's image works.
+/// faults; LLD's image works. Bald makes the reservation NOBITS "WA", as GNU
+/// ld does, rather than LLD's PROGBITS zeros (LLD #108482).
 #[test]
 fn lld_heap_after_a_bss_holding_only_the_linker_bss_stays_writable() {
     if !available("clang") || !available("readelf") {
@@ -126,9 +127,9 @@ fn lld_heap_after_a_bss_holding_only_the_linker_bss_stays_writable() {
     let ld = bald_link(&t, "ld.lld");
     link_ok(&t, &ld, &["-T", "flash.ld", object.to_str().unwrap(), "-o", "app.elf"]);
     let image = t.path("app.elf");
-    // LLD 23: `.bss` NOBITS WA, `._user_heap_stack` PROGBITS WA in an RW LOAD.
+    // `.bss` and `._user_heap_stack` NOBITS WA in an RW LOAD.
     assert_eq!(section(&image, ".bss"), ("WA".to_string(), "NOBITS".to_string()));
-    assert_eq!(section(&image, "._user_heap_stack"), ("WA".to_string(), "PROGBITS".to_string()));
+    assert_eq!(section(&image, "._user_heap_stack"), ("WA".to_string(), "NOBITS".to_string()));
     let ram = loads(&image).into_iter().filter(|load| load.0 >= 0x2000_0000).collect::<Vec<_>>();
     assert!(!ram.is_empty() && ram.iter().all(|load| load.2 == "RW"), "RAM loads must be RW: {ram:x?}");
 }
