@@ -4,6 +4,10 @@
 
 use super::*;
 
+fn tool_available(tool: &str) -> bool {
+    Command::new(tool).arg("--version").output().is_ok_and(|out| out.status.success())
+}
+
 /// Mold #509: `-r -flinker-output=nolto-rel` on GCC LTO objects did not run
 /// the plugin, so GCC's whole-program pass (and its -Wsuggest-final-methods
 /// warning) never ran and the output kept LTO IR instead of machine code.
@@ -58,5 +62,98 @@ fn mold_957_relocatable_debug_relocations_name_valid_symbols() {
         let program = t.path("bald.out");
         output_ok(with_bald("gcc", &t).arg(&partial).arg("-o").arg(&program), "gcc with Bald");
         assert_eq!(run(&program).status.code(), Some(0));
+    }
+}
+
+/// Mold #1311: GCC debug info in `lib.o` refers to the VTT of a class whose
+/// COMDAT group Clang's `main.o` provided first. Mold reported the
+/// `.debug_loclists` reference to the discarded copy as an ODR violation;
+/// references from debug sections must resolve to a tombstone instead.
+#[test]
+fn mold_1311_debug_reference_to_discarded_comdat_vtt_links() {
+    if !elf_x86_64_host() || !tool_available("clang++") {
+        return;
+    }
+    let t = TestDir::new();
+    write(&t, "s.hpp", "#include <ostream>\nstruct S : std::ostream { S() : std::ostream(nullptr) {} };\n");
+    let lib = compile_with(&t, "g++", &["-g", "-O1"], "lib.cpp", "#include \"s.hpp\"\nvoid f() { S s; }\n");
+    let main = compile_with(&t, "clang++", &["-O1"], "main.cpp", "#include \"s.hpp\"\nint main() { S s; return 0; }\n");
+    for lld in [false, true] {
+        let program = t.path("a.out");
+        output_ok(
+            Command::new("clang++")
+                .arg(format!("--ld-path={}", personality_linker(&t, lld).display()))
+                .arg(&main)
+                .arg(&lib)
+                .arg("-o")
+                .arg(&program),
+            "clang++",
+        );
+        assert_eq!(run(&program).status.code(), Some(0));
+    }
+}
+
+/// Mold #1358: LLVM bitcode objects linked without `-plugin` made Mold
+/// dlopen an empty plugin path and fail with "failed to load plugin :
+/// ...: undefined symbol: onload". The link must either work (Bald reads
+/// bitcode itself, as LLD does) or fail with a diagnostic about the input.
+#[test]
+fn mold_1358_bitcode_inputs_without_a_plugin() {
+    if !elf_x86_64_host() || !tool_available("clang") {
+        return;
+    }
+    let t = TestDir::new();
+    let object = compile_with(&t, "clang", &["-flto=thin"], "a.c", "int main(void) { return 0; }\n");
+    for lld in [false, true] {
+        let program = t.path("a.out");
+        let out = Command::new("clang")
+            .arg(format!("--ld-path={}", personality_linker(&t, lld).display()))
+            .arg(&object)
+            .arg("-o")
+            .arg(&program)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(!stderr.contains("onload") && !stderr.contains("panicked"), "{stderr}");
+        if out.status.success() {
+            assert_eq!(run(&program).status.code(), Some(0));
+        } else {
+            assert!(stderr.contains("a.o"), "{stderr}");
+        }
+    }
+}
+
+/// Mold #1095: elflint rejected Mold output because merged output sections
+/// (`.rodata.cst*`, `.rodata.str*`, `.comment`, `.debug_str`, ...) kept
+/// SHF_MERGE with an sh_entsize of 0.
+#[test]
+fn mold_1095_merge_sections_have_an_entry_size() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    write(
+        &t,
+        "p.c",
+        "#include <stdio.h>\nstatic __thread int counter;\ndouble scale(double x) { return x * 3.25 + 1.5; }\nint main(void) { counter++; printf(\"%f %d\\n\", scale(2.0), counter); return 0; }\n",
+    );
+    for lld in [false, true] {
+        let program = t.path("p.out");
+        output_ok(
+            personality_driver(&t, "gcc", lld).args(["-g", "-O2"]).arg(t.path("p.c")).arg("-o").arg(&program),
+            "gcc",
+        );
+        assert_eq!(run(&program).status.code(), Some(0));
+        let sections = readelf_ok(&["-SW"], &program);
+        let mut merged = 0;
+        for line in sections.lines().filter(|line| line.trim_start().starts_with('[')) {
+            let fields: Vec<&str> = line.split(']').nth(1).unwrap_or("").split_whitespace().collect();
+            // Name, type, address, offset, size, entsize, flags, ...
+            if fields.len() > 6 && fields[6].contains('M') {
+                merged += 1;
+                assert_ne!(u64::from_str_radix(fields[5], 16).unwrap(), 0, "lld={lld}: {line}\n{sections}");
+            }
+        }
+        assert!(merged > 0, "{sections}");
     }
 }
