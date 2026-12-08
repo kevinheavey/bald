@@ -585,6 +585,7 @@ bald-lto-cache-dir = { path = "crates/bald-lto-cache-dir", version = "1.0.0" }
 bald-lto-comdat = { path = "crates/bald-lto-comdat", version = "1.0.0" }
 bald-lto-common-order = { path = "crates/bald-lto-common-order", version = "1.0.0" }
 bald-lto-control = { path = "crates/bald-lto-control", version = "1.0.0" }
+bald-lto-plugin-messages = { path = "crates/bald-lto-plugin-messages", version = "1.0.0" }
 bald-lto-extraction-history = { path = "crates/bald-lto-extraction-history", version = "1.0.0" }
 bald-lto-index = { path = "crates/bald-lto-index", version = "1.0.0" }
 bald-lto-initial-bindings = { path = "crates/bald-lto-initial-bindings", version = "1.0.0" }

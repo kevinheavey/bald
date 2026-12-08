@@ -40,7 +40,6 @@ fn lld_127284_post_lto_libcall_reference_is_not_absolute_zero() {
 /// "Linking two modules of different target triples", an error under
 /// --fatal-warnings.
 #[test]
-#[ignore = "Bald shares LLD #137219: warns about different target triples (and exits 0 despite --fatal-warnings)"]
 fn lld_137219_thumb_and_armv8_2_bitcode_link_without_triple_warning() {
     let Some(c) = Case::new(&["clang"]) else { return };
     let Some(dotprod) = c.compile(

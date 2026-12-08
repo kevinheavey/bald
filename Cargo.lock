@@ -8712,6 +8712,7 @@ dependencies = [
  "bald-lto-abi",
  "bald-lto-control",
  "bald-lto-input-fd",
+ "bald-lto-plugin-messages",
  "bald-lto-section-metadata",
  "bald-memory-advice",
  "libc",
@@ -8869,6 +8870,10 @@ dependencies = [
  "bald-input-file-name",
  "libc",
 ]
+
+[[package]]
+name = "bald-lto-plugin-messages"
+version = "1.0.0"
 
 [[package]]
 name = "bald-lto-process"

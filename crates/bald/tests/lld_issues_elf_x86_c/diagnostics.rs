@@ -63,7 +63,6 @@ fn lld_225546_wrap_of_memcpy_lowered_by_lto_resolves_the_wrapper() {
 /// internal error. The diagnostic should say the modules were compiled
 /// with different profile data.
 #[test]
-#[ignore = "Bald shares LLD #148805: the ProfileSummary conflict is reported without saying the profile data differ"]
 fn lld_148805_conflicting_profile_summaries_name_the_profile_mismatch() {
     if !host_has(&["clang", "llvm-profdata"]) {
         return;
