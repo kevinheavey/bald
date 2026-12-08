@@ -148,6 +148,7 @@ fn cache_image(meta: GsymMeta) -> (Vec<u8>, usize) {
     let mut data = vec![0; base + 64];
     CacheHeader {
         generation: [19; 16],
+        elf_state: None,
         code_root: [0; 16],
         entry_count: 1,
         args_hash: 1,

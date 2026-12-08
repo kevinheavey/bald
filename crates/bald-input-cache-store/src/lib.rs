@@ -377,7 +377,8 @@ fn try_persist(cache: CacheCommit<'_>, pending: PendingCacheData<'_>, foreground
     // only the output's identity moved — patch it in place.
     let stored = read.loaded();
     let needs_rewrite = cache_stale(read)
-        || stored.is_none_or(|l| l.args_hash != eff_args || (l.notes.is_empty() && eff_args != 0))
+        || stored
+            .is_none_or(|l| l.elf_state.is_some() || l.args_hash != eff_args || (l.notes.is_empty() && eff_args != 0))
         || stored.is_some_and(|l| {
             bald_input_cache_notes::retained::notes_moved(
                 l.notes,
@@ -586,6 +587,7 @@ fn try_persist(cache: CacheCommit<'_>, pending: PendingCacheData<'_>, foreground
     let build_id_kind = build_id.map_or(0, |record| record.wire_kind());
     CacheHeader {
         generation,
+        elf_state: None,
         code_root,
         entry_count: count,
         args_hash: eff_args,

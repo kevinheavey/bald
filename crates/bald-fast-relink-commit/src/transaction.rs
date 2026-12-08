@@ -114,6 +114,11 @@ pub struct RepairedNotes<'c>(Transaction<'c>);
 pub struct ReadyToSeal<'c>(Transaction<'c>);
 
 impl ReadyToSeal<'_> {
+    /// Bind the staged ledger before the final output identity commits the group.
+    pub(crate) fn with_elf_state(mut self, revision: Option<std::num::NonZeroU128>) -> Option<Self> {
+        revision.is_none_or(|id| self.0.write_header(&CacheHeader::elf_state_patch(id))).then_some(self)
+    }
+
     /// Commit: write the patched output's identity (`patched_identity`), the
     /// marker that makes every field before it count. False if the output
     /// cannot be stated or the marker did not land; either leaves a cache

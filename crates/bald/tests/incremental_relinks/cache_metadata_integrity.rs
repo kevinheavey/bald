@@ -62,7 +62,7 @@ fn corrupt_entry_path_cannot_transfer_an_objects_output_slots() {
     // Entries follow the fixed header and 1,026 bucket offsets, at 152 bytes each.
     let mut entries = Vec::new();
     for index in 0..count {
-        let at = 216 + 1026 * 8 + index * 152;
+        let at = bald_input_cache_format::CacheHeader::data_offset(index).unwrap();
         let offset = u64_at(at);
         let len = u32::from_le_bytes(bytes[at + 8..at + 12].try_into().unwrap()) as usize;
         let name = &bytes[offset..offset + len];

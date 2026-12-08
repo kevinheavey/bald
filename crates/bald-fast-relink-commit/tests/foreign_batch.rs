@@ -1,5 +1,5 @@
 use bald_env::CacheMode;
-use bald_fast_relink_commit::commit_foreign;
+use bald_fast_relink_commit::commit_foreign_state;
 use bald_fast_relink_plan::{CacheUpdatePlan, ChangedInput, ForeignChanges};
 use bald_input_cache_format::{CacheHeader, load, seal_notes};
 use bald_input_cache_io::stat_path;
@@ -10,7 +10,8 @@ use bald_input_storage::LinkStorage;
 
 #[test]
 fn foreign_batches_seal_all_fields_before_committing_the_output_identity() {
-    for invalid in [false, true] {
+    let changed_state = Some(std::num::NonZeroU128::MIN);
+    for (invalid, state) in [(false, None), (true, None), (false, changed_state), (true, changed_state)] {
         let dir = tempfile::tempdir().unwrap();
         let output = dir.path().join("out");
         let cache = dir.path().join("cache");
@@ -24,6 +25,7 @@ fn foreign_batches_seal_all_fields_before_committing_the_output_identity() {
             cache_notes_encoded_len(names.iter(), std::iter::empty::<&str>(), std::iter::empty::<&str>()).unwrap();
         let mut bytes = vec![0; offset + len];
         CacheHeader {
+            elf_state: None,
             code_root: [0; 16],
             generation: [0x29; 16],
             entry_count: 0,
@@ -78,14 +80,17 @@ fn foreign_batches_seal_all_fields_before_committing_the_output_identity() {
         let handles = CacheHandles::new(Some(&session));
         assert!(handles.commit().read().loaded().is_some());
         std::fs::write(&output, b"new output bytes").unwrap();
-        commit_foreign(handles.commit(), &ForeignChanges::new(CacheUpdatePlan::default(), files), &[]);
+        commit_foreign_state(handles.commit(), &ForeignChanges::new(CacheUpdatePlan::default(), files), &[], state);
         let next_storage = LinkStorage::new();
         let loaded = load(&next_storage, &cache);
         if invalid {
-            assert!(loaded.is_none_or(|loaded| loaded.output().identity() == original));
+            assert!(loaded.is_none_or(
+                |loaded| loaded.output().identity() == original || loaded.output().identity().size == u64::MAX
+            ));
             continue;
         }
         let loaded = loaded.unwrap();
+        assert_eq!(loaded.elf_state, state);
         assert_eq!(loaded.output().identity(), stat_path(&output).unwrap().1);
         let mut notes = DecodedCacheNotes::decode(loaded.notes, loaded.notes_off).unwrap();
         for i in 0..64 {

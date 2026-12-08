@@ -178,6 +178,13 @@ pub struct State {
     pub selected_members: Option<Vec<String>>,
 }
 
+/// Identifies the ledger bytes staged alongside an output. Optional state
+/// can fail to publish without certifying any archive selection.
+#[derive(Clone, Copy)]
+pub struct Saved {
+    pub revision: Option<std::num::NonZeroU128>,
+}
+
 /// A state being read ([`State::fetch`]).
 pub struct Fetching(std::sync::Mutex<Option<Wait>>, bool);
 type Wait = Box<dyn FnOnce() -> Result<Option<State>, String> + Send>;
@@ -342,13 +349,19 @@ impl State {
     /// put there: a patch of a large image writes its 15 MB while it
     /// writes the output.
     pub fn stage(&self, cache: &std::path::Path) -> bool {
+        self.stage_image(cache).is_some()
+    }
+
+    pub fn stage_image(&self, cache: &std::path::Path) -> Option<Saved> {
         // An archive ledger still describes the published image throughout
         // staging. Keep it until atomic replacement. Large optional state
         // can unlink first to avoid writeback on rename over an existing file.
         if self.selected_members.is_none() {
             let _ = std::fs::remove_file(beside(cache));
         }
-        std::fs::write(bald_input_cache_io::side_file(cache, ".elf-replace.tmp"), self.encode()).is_ok()
+        let (bytes, revision) = self.encoded();
+        std::fs::write(bald_input_cache_io::side_file(cache, ".elf-replace.tmp"), bytes).ok()?;
+        Some(Saved { revision: self.selected_members.as_ref().map(|_| revision) })
     }
     /// Put the state `stage` wrote (`written`) in its place; with none
     /// written, or no putting it there, no state is left, nor the proof
@@ -386,8 +399,26 @@ impl State {
             .collect();
         self.unchanged = known.into_iter().collect();
     }
+    pub fn remember_for_image(
+        &mut self,
+        cache: &std::path::Path,
+        verified: Vec<(String, u64)>,
+    ) -> Result<Option<std::num::NonZeroU128>, String> {
+        self.remember(verified);
+        let saved = self.save_image(cache);
+        if saved.is_none() && self.selected_members.is_some() {
+            return Err("cannot save the selected archive members".into());
+        }
+        Ok(saved.and_then(|record| record.revision))
+    }
+
     pub fn save(&self, cache: &std::path::Path) -> bool {
-        self.publish_stage(cache, self.stage(cache))
+        self.save_image(cache).is_some()
+    }
+
+    pub fn save_image(&self, cache: &std::path::Path) -> Option<Saved> {
+        let staged = self.stage_image(cache);
+        self.publish_stage(cache, staged.is_some()).then_some(staged).flatten()
     }
     /// Recognize an output's state header without decoding its body.
     fn identifies(bytes: &[u8], generation: &[u8; 16], output_size: u64) -> bool {
@@ -409,7 +440,23 @@ impl State {
     /// waits as long for the changed inputs to be told.
     pub fn fetch(path: std::path::PathBuf, generation: [u8; 16], output_size: u64, parallel: bool) -> Fetching {
         let small = path.metadata().is_ok_and(|file| file.len() <= 256 << 10);
-        let read = move || Self::read_matching(&path, &generation, output_size);
+        Self::schedule(parallel, small, move || Self::read_matching(&path, &generation, output_size))
+    }
+
+    pub fn fetch_for_image(
+        path: std::path::PathBuf,
+        (generation, output_size, revision): ([u8; 16], u64, Option<std::num::NonZeroU128>),
+        parallel: bool,
+    ) -> Fetching {
+        let small = path.metadata().is_ok_and(|file| file.len() <= 256 << 10);
+        Self::schedule(parallel, small, move || Self::read_for_image(&path, &generation, output_size, revision))
+    }
+
+    fn schedule(
+        parallel: bool,
+        small: bool,
+        read: impl FnOnce() -> Result<Option<State>, String> + Clone + Send + 'static,
+    ) -> Fetching {
         let unread = "the re-placement state is unreadable";
         // Read here, if no thread can be had.
         let wait: Wait = if parallel && !small {
@@ -428,6 +475,28 @@ impl State {
         generation: &[u8; 16],
         output_size: u64,
     ) -> Result<Option<Self>, String> {
+        Ok(Self::read_record(path, generation, output_size)?.map(|(state, _)| state))
+    }
+
+    pub fn read_for_image(
+        path: &std::path::Path,
+        generation: &[u8; 16],
+        output_size: u64,
+        expected: Option<std::num::NonZeroU128>,
+    ) -> Result<Option<Self>, String> {
+        let record = Self::read_record(path, generation, output_size)?;
+        let actual = record.as_ref().and_then(|(state, id)| state.selected_members.as_ref().map(|_| *id));
+        if actual != expected {
+            return Err("the archive ledger does not match the committed output".into());
+        }
+        Ok(record.map(|(state, _)| state))
+    }
+
+    fn read_record(
+        path: &std::path::Path,
+        generation: &[u8; 16],
+        output_size: u64,
+    ) -> Result<Option<(Self, std::num::NonZeroU128)>, String> {
         let file = match std::fs::File::open(path) {
             Ok(file) => file,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -450,9 +519,13 @@ impl State {
         if !Self::identifies(&bytes, generation, output_size) {
             return Ok(None);
         }
-        Self::decode(&bytes).map(Some).ok_or_else(|| "the matching re-placement state is malformed".into())
+        Self::decoded(&bytes).map(Some).ok_or_else(|| "the matching re-placement state is malformed".into())
     }
     pub fn encode(&self) -> Vec<u8> {
+        self.encoded().0
+    }
+
+    fn encoded(&self) -> (Vec<u8>, std::num::NonZeroU128) {
         let mut w = Writer(MAGIC.to_vec());
         w.0.extend_from_slice(&self.generation);
         w.u64(self.output_size);
@@ -559,14 +632,18 @@ impl State {
             w.u64(*hash);
         }
         write_members(self.selected_members.as_deref(), |bytes| w.0.extend_from_slice(bytes));
-        let check = bald_input_cache_check::blob_check(&w.0);
+        let (id, check) = bald_input_cache_check::blob_identity(&w.0);
         w.0.extend_from_slice(&check.to_le_bytes());
-        w.0
+        (w.0, id)
     }
 
     pub fn decode(bytes: &[u8]) -> Option<Self> {
+        Self::decoded(bytes).map(|(state, _)| state)
+    }
+    fn decoded(bytes: &[u8]) -> Option<(Self, std::num::NonZeroU128)> {
         let (bytes, check) = bytes.split_at_checked(bytes.len().checked_sub(CHECK)?)?;
-        if bald_input_cache_check::blob_check(bytes).to_le_bytes() != *check {
+        let (id, checksum) = bald_input_cache_check::blob_identity(bytes);
+        if checksum.to_le_bytes() != *check {
             return None;
         }
         let rest = bytes.strip_prefix(MAGIC)?;
@@ -678,53 +755,6 @@ impl State {
         })? {
             state.selected_members = Some(members);
         }
-        Some(state)
+        Some((state, id))
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn matching_unreadable_states_require_a_full_link() {
-        let state = State { generation: [17; 16], output_size: 12345, ..State::default() };
-        let directory = std::env::temp_dir().join(format!(
-            "bald-replace-state-admission-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
-        ));
-        std::fs::create_dir(&directory).unwrap();
-        let path = directory.join("state");
-        let load = || State::read_matching(&path, &state.generation, state.output_size);
-        let blocked = || State::blocks_in_place(&path, &state.generation, state.output_size);
-        assert_eq!(load(), Ok(None));
-        assert!(!blocked());
-        let current = state.encode();
-        std::fs::write(&path, &current).unwrap();
-        assert!(blocked());
-        assert_eq!(load(), Ok(Some(state.clone())));
-        let mut trailing = current.clone();
-        trailing.push(0);
-        for bytes in [current[..32].to_vec(), trailing] {
-            std::fs::write(&path, &bytes).unwrap();
-            assert!(State::identifies(&bytes, &state.generation, state.output_size));
-            assert!(blocked());
-            assert!(load().is_err());
-            assert!(!State::blocks_in_place(&path, &[18; 16], state.output_size));
-            assert_eq!(State::read_matching(&path, &[18; 16], state.output_size), Ok(None));
-            assert!(!State::blocks_in_place(&path, &state.generation, state.output_size + 1));
-        }
-        for bytes in [b"short".to_vec(), vec![0; 32]] {
-            std::fs::write(&path, bytes).unwrap();
-            assert!(blocked());
-            assert!(load().is_err());
-        }
-        assert!(State::blocks_in_place(&directory, &state.generation, state.output_size));
-        assert!(State::read_matching(&directory, &state.generation, state.output_size).is_err());
-        std::fs::remove_dir_all(directory).unwrap();
-    }
-}
-
-#[cfg(kani)]
-mod member_proofs;

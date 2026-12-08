@@ -52,11 +52,20 @@ pub fn commit_patch(cache: CacheCommit<'_>, plan: &FastPatchPlan) {
 /// output identity is written last, so a torn update can only force a later
 /// full link.
 pub fn commit_foreign(cache: CacheCommit<'_>, plan: &ForeignChanges, dirty: &[std::ops::Range<usize>]) {
+    commit_foreign_state(cache, plan, dirty, None);
+}
+
+pub fn commit_foreign_state(
+    cache: CacheCommit<'_>,
+    plan: &ForeignChanges,
+    dirty: &[std::ops::Range<usize>],
+    revision: Option<std::num::NonZeroU128>,
+) {
     mark_fast_relink_committed(cache);
     let Some(out) = cache.output_path() else {
         return;
     };
-    let Some(tx) = Transaction::open(cache).and_then(|tx| tx.prepare_foreign(plan)) else {
+    let Some(tx) = Transaction::open(cache).and_then(|tx| tx.prepare_foreign(plan, revision)) else {
         return;
     };
     if let Some(digests) = output_digests(cache.read()) {

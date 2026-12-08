@@ -3,6 +3,7 @@
 import argparse
 import os
 import re
+import signal
 from pathlib import Path
 import subprocess
 import tempfile
@@ -196,7 +197,7 @@ def archive_dead_demand(work, driver):
         verify_edit(work, driver, ["entry.o", "choose.o", "lib.a"], env, stage, 7 if live else 9)
 
 
-def weak_archive(work, driver, cold_selected):
+def weak_archive(work, driver, cold_selected, fault=None):
     # The direct input reads an absolute address. A permanently selected
     # archive reader reconstructs that address from a PC32 field; it also
     # contains a PLT32 call after its return. BFD checks all three fields.
@@ -212,12 +213,41 @@ def weak_archive(work, driver, cold_selected):
     subprocess.run(["ar", "rcs", "lib.a", "member.o", "observer.o"], cwd=work, check=True)
     env = dict(os.environ, BALD_CACHE=str(work / "cache"), BALD_INTERNAL_REPLACE_SPACING="0")
     revisions = [cold_selected, not cold_selected, cold_selected, not cold_selected]
+    if fault == "quiet-missing":
+        revisions = [cold_selected, not cold_selected, not cold_selected, cold_selected, not cold_selected]
+    elif fault:
+        revisions.append(cold_selected)
+    ledger = work / "cache.elf-replace"
+    previous = None
     for stage, wanted in enumerate(revisions):
         # The weak pointer participates in section GC and cannot extract a
         # member. A separate, GC-dead strong use determines selection.
         dead = function("unused", "jmp optional" if wanted else "ret")
-        assemble(work, "choose", function("choose", "ret") + dead)
-        verify_edit(work, driver, ["entry.o", "choose.o", "lib.a"], env, stage, int(wanted))
+        choose = f"mov ${int(stage == 2)},%eax\nret" if fault == "quiet-missing" else "ret"
+        assemble(work, "choose", function("choose", choose) + dead)
+        recovery = None
+        if stage == 2 and fault:
+            previous = ledger.read_bytes()
+            if fault == "commit-crash":
+                args = ["--incremental", "--stats", "--no-fork", "--threads=1", "--build-id=none", "-o", "out",
+                        "-static", "--gc-sections", "--eh-frame-hdr", "-e", "_start", "entry.o", "choose.o", "lib.a"]
+                crash = subprocess.run([driver, *args], cwd=work, env=dict(env, BALD_INTERNAL_TEST_COMMIT_CRASH="1"),
+                                       capture_output=True)
+                require(crash.returncode == -signal.SIGABRT, f"expected an interrupted commit: {crash.stderr}")
+                recovery = "bald: fast relink declined"
+            elif fault in ("missing", "quiet-missing"):
+                ledger.unlink()
+                recovery = "the archive ledger does not match the committed output"
+            elif fault == "damaged":
+                ledger.write_bytes(previous[:-1] + bytes([previous[-1] ^ 128]))
+                recovery = "the matching re-placement state is malformed"
+        if stage == 3 and fault == "replayed":
+            ledger.write_bytes(previous)
+            recovery = "the archive ledger does not match the committed output"
+        log = verify_edit(work, driver, ["entry.o", "choose.o", "lib.a"], env, stage, int(wanted),
+                          None if recovery else "replace-link")
+        if recovery:
+            require(recovery in log and "bald: replace-link:" not in log, log)
         image = Elf((work / "out").read_bytes())
         rows = [r for r in image.symbols(section(image, ".symtab")) if r["name"] == "optional"]
         require(len(rows) == int(wanted or driver.name == "ld.lld"), "wrong number of weak symbol rows after edit")
@@ -415,11 +445,16 @@ def proofs():
     for model, answers in [
         ("static-section-gc", ["unsat"] * 4), ("static-gc-detached", ["unsat"] * 4),
         ("static-archive-selection", ["unsat"] * 5), ("static-archive-history", ["unsat"] * 2 + ["sat"] * 3),
+        ("static-archive-commit", ["unsat", "unsat", "sat"]),
     ]:
         checked = subprocess.run(["z3", root / "verification" / (model + ".smt2")],
                                  capture_output=True, text=True, check=True)
         require(checked.stdout.splitlines() == answers, f"{model}: {checked.stdout}")
     for crate, target, harnesses, covers in [
+        ("bald-performance-policy", "--tests", ["skipping_impossible_dynamic_input_counts_preserves_worker_policy"],
+         ["smallest production dynamic link still qualifies", "large command skips the name scan"]),
+        ("bald-input-cache-check", "--tests", ["committed_revision_round_trips_and_rejects_a_corrupt_byte"],
+         ["damaged cold marker rejects the cache", "damaged required marker rejects the cache"]),
         ("bald-input-cache-format", "--tests", ["cached_churn_identity_belongs_to_the_recorded_strict_command"],
          ["ordinary full command certifies both argument hashes", "positional rename invalidates the certificate"]),
         ("bald-input-facts", "--tests", ["standalone_function_rejects_another_contribution"],
@@ -436,7 +471,7 @@ def proofs():
          "demand in dead code extracts the member and the weak observer keeps its definition live"]),
         ("bald-elf-replace-spans", "--tests", ["exclusive_entries_cannot_share_a_byte_with_another_owner"],
          ["both owners claim the last address"]),
-        ("bald-elf-replace-state", "--lib", ["published_membership_recovers_exactly_the_selected_owners"],
+        ("bald-elf-replace-state", "--tests", ["published_membership_recovers_exactly_the_selected_owners"],
          ["authoritative empty ledger survives publication"]),
         ("bald-elf-replace-resolve", "--lib", ["symbol_bindings_reach_the_serialized_pointer"],
          ["replaced definition overrides stale address"]),
@@ -456,6 +491,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("linker", type=Path)
     parser.add_argument("--benchmark-against", type=Path)
+    parser.add_argument("--commit-crash", action="store_true", help="also interrupt real commits (requires bald-env/test-hooks)")
     parser.add_argument("--proofs", action="store_true", help="also check the Kani and SMT obligations")
     parser.add_argument("--graph-histories", action="store_true", help="also check every edit edge in a four-bit ELF input graph")
     parser.add_argument("--benchmark-layout", choices=("direct", "archive"), default="direct")
@@ -499,6 +535,10 @@ def main():
             work = root / ("first-codegen-unit-" + flavor)
             work.mkdir()
             first_codegen_unit(work, root / flavor)
+            for fault in ["missing", "damaged", "replayed", "quiet-missing"] + (["commit-crash"] if args.commit_crash else []):
+                work = root / f"{flavor}-ledger-{fault}"
+                work.mkdir()
+                weak_archive(work, root / flavor, False, fault)
             for operands in (("weak.a", "strong.a"), ("strong.a", "weak.a"), ("weak.a", "strong.o"), ("strong.o", "weak.a")):
                 work = root / (flavor + "-" + "-".join(operands))
                 work.mkdir()
@@ -521,7 +561,9 @@ def main():
         work = root / "lazy-chain"
         work.mkdir()
         lazy_chain(work, root / "ld.lld")
-    print("Verified 114 GC images with 82 structural patches, two null archive edits and two failed state writes recovered by full links, 46 archive-order images with 31 structural patches, a duplicate-definition error and a backward-demand control. Verified eight images across additions and removals of the first codegen unit.", flush=True)
+    print("Verified 114 GC images with 82 structural patches, two null archive edits and two failed state writes recovered by full links, 46 archive-order images with 31 structural patches, a duplicate-definition error and a backward-demand control. Verified eight images across additions and removals of the first codegen unit, plus 40 images across eight archive-ledger fault recoveries.", flush=True)
+    if args.commit_crash:
+        print("Verified ten images across two interrupted archive-ledger commits.", flush=True)
     if args.benchmark_against:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

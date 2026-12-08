@@ -290,6 +290,16 @@ fn reordered_rlibs(
 /// the inputs rustc moved. A torn commit leaves a cache the next link
 /// rejects.
 pub fn commit(cache: CacheCommit<'_>, changes: &ForeignChanges, churn: &Churn, dirty: &[std::ops::Range<usize>]) {
+    commit_state(cache, changes, churn, dirty, None);
+}
+
+fn commit_state(
+    cache: CacheCommit<'_>,
+    changes: &ForeignChanges,
+    churn: &Churn,
+    dirty: &[std::ops::Range<usize>],
+    revision: Option<std::num::NonZeroU128>,
+) {
     bald_input_cache_state::mark_fast_relink_committed(cache);
     let (Some(out), Some(rename)) = (cache.output_path(), &changes.cache.rename) else {
         return;
@@ -339,7 +349,7 @@ pub fn commit(cache: CacheCommit<'_>, changes: &ForeignChanges, churn: &Churn, d
     };
     let Some(tx) = Transaction::open(cache)
         .and_then(Transaction::disown)
-        .and_then(|tx| tx.prepare_churn(&manifest, rename, &entries))
+        .and_then(|tx| tx.prepare_churn_with_state(&manifest, rename, &entries, revision))
     else {
         return;
     };
@@ -352,8 +362,17 @@ pub fn commit(cache: CacheCommit<'_>, changes: &ForeignChanges, churn: &Churn, d
 
 /// Commit the cache for `changes`, whose output the patch rewrote at `dirty`.
 pub fn commit_changes(cache: CacheCommit<'_>, changes: &ForeignChanges, dirty: &[std::ops::Range<usize>]) {
+    commit_changes_with_state(cache, changes, dirty, None);
+}
+
+pub fn commit_changes_with_state(
+    cache: CacheCommit<'_>,
+    changes: &ForeignChanges,
+    dirty: &[std::ops::Range<usize>],
+    revision: Option<std::num::NonZeroU128>,
+) {
     match &changes.churn {
-        Some(churn) => commit(cache, changes, churn, dirty),
-        None => bald_fast_relink_commit::commit_foreign(cache, changes, dirty),
+        Some(churn) => commit_state(cache, changes, churn, dirty, revision),
+        None => bald_fast_relink_commit::commit_foreign_state(cache, changes, dirty, revision),
     }
 }

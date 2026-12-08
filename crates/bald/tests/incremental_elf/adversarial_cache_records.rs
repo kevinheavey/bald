@@ -2,7 +2,7 @@ use bald_test_support_host_tools::asm_links::AsmLinks;
 
 /// The incremental cache's prefix ends at this offset; 1026 eight-byte
 /// name-hash keys follow, then 152-byte input descriptors.
-const PREFIX: usize = 216;
+const PREFIX: usize = bald_input_cache_format::CacheHeader::PREFIX_LEN;
 const DESCRIPTOR: usize = 152;
 
 fn link(t: &AsmLinks, inputs: &[&str], output: &str, warm: bool, success: bool) -> String {
@@ -33,7 +33,7 @@ fn damaged_cache_records_rebuild_to_the_cold_image() {
     link(&t, &inputs, "fresh", false, true);
     let expected = std::fs::read(t.path("fresh")).unwrap();
     assert!(link(&t, &inputs, "out", true, true).contains("null-link:"));
-    let first = PREFIX + 1026 * 8;
+    let first = bald_input_cache_format::CacheHeader::data_offset(0).unwrap();
     let path = u64::from_le_bytes(new[first..first + 8].try_into().unwrap()) as usize;
     assert_eq!(&new[path..path + 3], b"a.o");
     let mut mutations: Vec<(String, Vec<u8>)> = Vec::new();

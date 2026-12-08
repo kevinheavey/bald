@@ -25,6 +25,7 @@ fn image(notes: &[Note], direct: &[&str]) -> Vec<u8> {
     .unwrap();
     CacheHeader {
         generation: [3; 16],
+        elf_state: Some(std::num::NonZeroU128::MIN),
         code_root: [5; 16],
         entry_count: 0,
         args_hash: 23,
@@ -80,7 +81,7 @@ fn new_inputs_and_current_paths_replace_complete_manifest_and_keep_routes_invali
     let added = "/tmp/crate.other.rcgu.o";
     let thin = "/lib/a-member.rcgu.o";
     let mut data = image(&[note(old), note("members.lib")], &[old, "members.lib"]);
-    let prefix = data[216..CacheHeader::data_offset(0).unwrap()].to_vec();
+    let prefix = data[CacheHeader::PREFIX_LEN..CacheHeader::data_offset(0).unwrap()].to_vec();
     let plan = rebuild(&data, &[], &[new, added, "members.lib"], &[], &[note(added), note(thin)]).unwrap();
     apply(&mut data, plan);
     let (notes, misses, direct) = decoded(&data);
@@ -93,7 +94,8 @@ fn new_inputs_and_current_paths_replace_complete_manifest_and_keep_routes_invali
     let h = CacheHeader::decode(&data).unwrap();
     assert_eq!((h.args_hash, h.rename_args_hash), (0, 0));
     assert_eq!(h.code_root, [5; 16]);
-    assert_eq!(&data[216..CacheHeader::data_offset(0).unwrap()], prefix);
+    assert_eq!(h.elf_state, Some(std::num::NonZeroU128::MIN));
+    assert_eq!(&data[CacheHeader::PREFIX_LEN..CacheHeader::data_offset(0).unwrap()], prefix);
     let removed = [stable_input_name(added).into_owned()];
     let plan = rebuild(&data, &[], &[new, "members.lib"], &removed, &[]).unwrap();
     apply(&mut data, plan);

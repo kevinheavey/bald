@@ -37,25 +37,25 @@ pub fn write_and_publish(
     (output, cache_path, transaction): (&std::path::Path, &std::path::Path, &bald_output_io::OutputTransaction),
     parallel: bool,
     write: impl FnOnce() -> std::io::Result<()>,
-) -> Result<bool, String> {
+) -> Result<Option<bald_elf_replace_state::Saved>, String> {
     let (written, staged) = if parallel {
         std::thread::scope(|scope| {
-            let staging = scope.spawn(|| state.stage(cache_path));
-            (write(), staging.join().unwrap_or(false))
+            let staging = scope.spawn(|| state.stage_image(cache_path));
+            (write(), staging.join().unwrap_or(None))
         })
     } else {
-        (write(), state.stage(cache_path))
+        (write(), state.stage_image(cache_path))
     };
     let required = state.selected_members.is_some();
-    if written.is_err() || (required && !staged) || transaction.publish().is_err() {
+    if written.is_err() || (required && staged.is_none()) || transaction.publish().is_err() {
         let _ = (transaction.discard(output), state.publish_stage(cache_path, false));
         return Err("the patched output or its state could not be written".into());
     }
-    let saved = state.publish_stage(cache_path, staged);
+    let saved = state.publish_stage(cache_path, staged.is_some());
     if required && !saved {
         return Err("cannot publish the selected archive members".into());
     }
-    Ok(saved)
+    Ok(staged.filter(|_| saved))
 }
 
 /// The patch of `inputs`, if each is an object the `state` records as laid
@@ -167,9 +167,9 @@ impl Plan<'_> {
         for &(at, hash) in &self.hashes {
             state.objects[at].hash = hash;
         }
-        write_and_publish(&state, (output, cache_path, transaction), parallel, write)?;
+        let saved = write_and_publish(&state, (output, cache_path, transaction), parallel, write)?;
         timer.phase("replace-write");
-        bald_fast_relink_commit::commit_foreign(cache, changes, &dirty);
+        bald_fast_relink_commit::commit_foreign_state(cache, changes, &dirty, saved.and_then(|record| record.revision));
         bald_input_cache_state::set_recent_fast_relink_best_effort(cache, true);
         timer.phase("replace-link");
         Ok(())

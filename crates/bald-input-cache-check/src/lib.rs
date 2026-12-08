@@ -25,6 +25,28 @@ pub fn blob_check(bytes: &[u8]) -> u32 {
     fold(twox_hash::XxHash3_128::oneshot(bytes))
 }
 
+/// A nonzero content identity and the existing wire checksum from one hash pass.
+pub fn blob_identity(bytes: &[u8]) -> (std::num::NonZeroU128, u32) {
+    let hash = twox_hash::XxHash3_128::oneshot(bytes);
+    (std::num::NonZeroU128::new(hash).unwrap_or(std::num::NonZeroU128::MIN), fold(hash))
+}
+
+/// Store a mutable revision and its complement so a damaged marker cannot
+/// silently turn a required state into an optional one.
+pub fn revision_bytes(revision: Option<std::num::NonZeroU128>) -> [u8; 32] {
+    let value = revision.map_or(0, std::num::NonZeroU128::get);
+    let mut bytes = [0; 32];
+    bytes[..16].copy_from_slice(&value.to_le_bytes());
+    bytes[16..].copy_from_slice(&(!value).to_le_bytes());
+    bytes
+}
+
+pub fn read_revision(bytes: &[u8]) -> Option<Option<std::num::NonZeroU128>> {
+    let (value, inverse) = bytes.split_at_checked(16)?;
+    let value = u128::from_le_bytes(value.try_into().ok()?);
+    ((!value).to_le_bytes() == inverse).then(|| std::num::NonZeroU128::new(value))
+}
+
 fn fold(wide: u128) -> u32 {
     (wide as u32) ^ ((wide >> 32) as u32) ^ ((wide >> 64) as u32) ^ ((wide >> 96) as u32)
 }

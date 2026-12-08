@@ -14,6 +14,7 @@ fn image() -> (Vec<u8>, usize) {
     let mut data = vec![0; base + 3 * 256];
     CacheHeader {
         generation: [19; 16],
+        elf_state: None,
         code_root: [0; 16],
         entry_count: 3,
         args_hash: 1,

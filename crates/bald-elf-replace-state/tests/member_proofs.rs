@@ -1,4 +1,5 @@
-use super::{read_members, write_members};
+#![cfg(kani)]
+use bald_elf_replace_state::{read_members, write_members};
 
 /// Given a checksummed state, decoding its trailer recovers exactly the
 /// selected owners, in order. A known empty selection survives publication.

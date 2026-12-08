@@ -6,5 +6,7 @@ fn root_and_output_commit_marker_have_disjoint_wire_fields() {
     let identity = CacheHeader::output_identity_patch(CacheOutputIdentity::default());
     assert_eq!(identity.bytes().len(), 80);
     assert_eq!(identity.offset() + identity.bytes().len(), root.offset());
-    assert_eq!(root.offset() + root.bytes().len(), CacheHeader::PREFIX_LEN);
+    let ledger = CacheHeader::elf_state_patch(std::num::NonZeroU128::MIN);
+    assert_eq!(root.offset() + root.bytes().len(), ledger.offset());
+    assert_eq!(ledger.offset() + ledger.bytes().len(), CacheHeader::PREFIX_LEN);
 }

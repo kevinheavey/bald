@@ -12,6 +12,7 @@ fn header_codec_preserves_the_existing_wire_layout() {
     let mut data = vec![0u8; data_offset + 64];
     let header = CacheHeader {
         generation: [0x19; 16],
+        elf_state: None,
         code_root: [0x39; 16],
         entry_count: 1,
         args_hash: 0x11,
@@ -48,6 +49,15 @@ fn header_codec_preserves_the_existing_wire_layout() {
         legacy.encode_into(keys, &mut data);
         assert_eq!(Le::read::<u64>(&data, 64), Some(0));
         assert_eq!(CacheHeader::decode(&data).unwrap().strict_churn.for_command(Some(strict)), None);
+    }
+    let marker = CacheHeader::elf_state_patch(std::num::NonZeroU128::MIN);
+    let field = marker.offset()..marker.offset() + marker.bytes().len();
+    data[field.clone()].copy_from_slice(marker.bytes());
+    assert_eq!(CacheHeader::decode(&data).unwrap().elf_state, Some(std::num::NonZeroU128::MIN));
+    for offset in field {
+        data[offset] ^= 1;
+        assert!(CacheHeader::decode(&data).is_none());
+        data[offset] ^= 1;
     }
     let patch = CacheHeader::output_times_patch(909, 919);
     data[patch.offset()..patch.offset() + patch.bytes().len()].copy_from_slice(patch.bytes());

@@ -1,5 +1,5 @@
 mod capacity;
-use bald_elf_replace_churn::commit_changes as commit;
+use bald_elf_replace_churn::commit_changes_with_state as commit;
 use bald_elf_replace_complete as complete;
 mod exports;
 pub mod verified;
@@ -45,10 +45,9 @@ pub struct Attempt<'a> {
 /// Whether a re-placing patch changed the output since its full link: the
 /// in-place patch's records then describe another image.
 pub fn active(cache: CacheRead<'_>) -> bool {
-    cache
-        .loaded()
-        .zip(cache.cache_path())
-        .is_some_and(|(loaded, path)| State::blocks_in_place(&state_path(path), &loaded.generation, loaded.out_size))
+    cache.loaded().zip(cache.cache_path()).is_some_and(|(loaded, path)| {
+        loaded.elf_state.is_some() || State::blocks_in_place(&state_path(path), &loaded.generation, loaded.out_size)
+    })
 }
 /// The relink's changed inputs, if the in-place patch declined in a way the
 /// re-placing patch may handle; else why not, when it is worth saying.
@@ -99,7 +98,8 @@ pub fn prepare<'cmd>(
     }
     let read = context.cache_read();
     let fetch = |(loaded, path): (&bald_input_cache_format::Loaded<'_>, _)| {
-        State::fetch(state_path(path), loaded.generation, loaded.out_size, args.common.threads != Some(1))
+        let identity = (loaded.generation, loaded.out_size, loaded.elf_state);
+        State::fetch_for_image(state_path(path), identity, args.common.threads != Some(1))
     };
     let state = read.loaded().zip(read.cache_path()).map(fetch);
     let attempt = |changes| Attempt {
@@ -317,16 +317,16 @@ fn place(
         demand.unchanged()?;
         drop(parsed);
         drop(map);
-        commit(cache, &attempt.changes, &[]);
         if let Some(mut state) = state {
-            state.remember(verified);
-            if !state.save(cache_path) && state.selected_members.is_some() {
-                return Err("cannot save the selected archive members".into());
+            let revision = state.remember_for_image(cache_path, verified)?;
+            commit(cache, &attempt.changes, &[], revision);
+        } else {
+            commit(cache, &attempt.changes, &[], None);
+            if !verified.is_empty() {
+                let mut ledger = State::default();
+                ledger.remember(verified);
+                verified::save(cache, loaded, &ledger.unchanged);
             }
-        } else if !verified.is_empty() {
-            let mut ledger = State::default();
-            ledger.remember(verified);
-            verified::save(cache, loaded, &ledger.unchanged);
         }
         bald_input_cache_state::set_recent_fast_relink_best_effort(cache, true);
         timer.phase("null-link");
@@ -408,13 +408,12 @@ fn place(
         attempt.property_options.verify_selected(&mut parsed, inputs, context, attempt.lld)?;
     }
     if replay && changed.is_empty() && matches!(&gc, complete::gc::Collection::Archive(s) if s.unchanged()) {
-        commit(cache, &attempt.changes, &[]);
+        commit(cache, &attempt.changes, &[], None);
         bald_input_cache_state::set_recent_fast_relink_best_effort(cache, true);
         timer.phase("null-link");
         return Ok(());
     }
     let (mut patched, bounds_unused) = 'round: loop {
-        // Before the unchanged inputs are read: a full link is the answer.
         let grows = attempt.exports.as_ref().is_some_and(|policy| policy.grows);
         let mut exported = rustc_hash::FxHashSet::default();
         if let Some(policy) = &attempt.exports {
@@ -616,7 +615,6 @@ fn place(
     timer.phase("replace-plan");
     drop(changed);
     drop(parsed);
-    // The image predicate and planning references are no longer borrowed.
     let mut hidden_call_targets = hidden_call_proof.into_inner().transpose()?.unwrap_or_default();
     let old_id =
         patched.build_id.and_then(|(at, len)| Some((image.len(), image.get(at as usize..at as usize + len)?.to_vec())));
@@ -670,13 +668,13 @@ fn place(
     let saved =
         bald_elf_replace_again::write_and_publish(&state, (output, cache_path, transaction), attempt.parallel, write)?;
     timer.phase("replace-write");
-    commit(cache, &attempt.changes, &dirty);
+    commit(cache, &attempt.changes, &dirty, saved.and_then(|record| record.revision));
     if attempt.stats {
         let of = |area: bald_elf_replace_state::Area| format!("{} of {}", area.used, area.capacity);
         let (code, constants, data, relocated) = (of(state.code), of(state.rodata), of(state.data), of(state.relro));
         eprintln!("bald: patch segments: code {code}, read-only {constants}, data {data}, relocated {relocated} bytes");
     }
-    if saved && patched.gnu_calls_changed {
+    if saved.is_some() && patched.gnu_calls_changed {
         hidden_call_targets.apply(&patched.gnu_call_deltas);
         hidden_call_targets.save(cache_path, loaded.generation);
     }
