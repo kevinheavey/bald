@@ -241,21 +241,23 @@ pub fn write_pdb_with_prepared_types_timed(
     let id_hash_index = hash_index.checked_add(1).context("too many PDB module streams")?;
     let indexes = index::build(modules, options.publics, &module_streams, &sym_sizes, &module_globals, phase)?;
     drop(module_globals);
-    let mut reference_bytes = Vec::with_capacity(module_streams.len());
-    for (stream, refs) in module_streams.iter_mut().zip(&indexes.module_refs) {
-        // Replace the empty list the module stream was built with.
-        ensure!(
-            stream.len() >= 4 && stream[stream.len() - 4..] == [0; 4],
-            "PDB module stream lacks its global-reference list"
-        );
-        stream.truncate(stream.len() - 4);
-        let size = refs.len().checked_mul(4).context("PDB global references overflow")?;
-        push32(stream, u32::try_from(size).map_err(|e| int_context(e, "PDB global references overflow"))?);
-        for &offset in refs {
-            push32(stream, offset);
-        }
-        reference_bytes.push(size + 4);
-    }
+    // Each module stream's global references, appended in parallel.
+    let reference_bytes = (module_streams.par_iter_mut().zip(&indexes.module_refs))
+        .map(|(stream, refs)| {
+            // Replace the empty list the module stream was built with.
+            ensure!(
+                stream.len() >= 4 && stream[stream.len() - 4..] == [0; 4],
+                "PDB module stream lacks its global-reference list"
+            );
+            stream.truncate(stream.len() - 4);
+            let size = refs.len().checked_mul(4).context("PDB global references overflow")?;
+            push32(stream, u32::try_from(size).map_err(|e| int_context(e, "PDB global references overflow"))?);
+            for &offset in refs {
+                push32(stream, offset);
+            }
+            Ok(size + 4)
+        })
+        .collect::<Result<Vec<_>>>()?;
     phase("pe-pdb-indexes");
     let section_headers = sections::headers(image)?;
     let module_count = module_streams.len();
