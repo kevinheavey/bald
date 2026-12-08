@@ -35,15 +35,11 @@ fn struct_and_array_type_indices_follow_shifted_type_sections() {
         let body = Body::new().op(b"\x41\x2a\xfb\x00").ty(0).op(b"\xfb\x02").ty(0).op(b"\x00").end();
         let types = vec![STRUCT.to_vec(), result_type()];
         let obj = g.object("struct", GcObject { types, functions: vec![("result", 1, body)], ..GcObject::default() });
-        for out in g.roundtrips(&[pad.clone(), obj], &[]) {
-            g.check(&out);
-        }
+        g.check_roundtrips(&[pad.clone(), obj], &[], "e.result()", "{}");
         let body = Body::new().op(b"\x41\x2a\x41\x03\xfb\x06").ty(0).op(b"\x41\x01\xfb\x0b").ty(0).end();
         let types = vec![ARRAY.to_vec(), result_type()];
         let obj = g.object("array", GcObject { types, functions: vec![("result", 1, body)], ..GcObject::default() });
-        for out in g.roundtrips(&[pad, obj], &[]) {
-            g.check(&out);
-        }
+        g.check_roundtrips(&[pad, obj], &[], "e.result()", "{}");
     });
 }
 
@@ -72,9 +68,7 @@ fn recursive_type_groups_unify_across_objects() {
             },
         );
         for objects in [[a.clone(), b.clone()], [b.clone(), a.clone()]] {
-            for out in g.roundtrips(&objects, &[]) {
-                g.check(&out);
-            }
+            g.check_roundtrips(&objects, &[], "e.result()", "{}");
         }
     });
 }
@@ -102,9 +96,7 @@ fn unordered_type_relocations_keep_lookup_and_missing_checks() {
                 == expected
         );
         for obj in [ordered, unordered] {
-            for out in g.roundtrips(&[obj], &["--emit-relocs"]) {
-                g.check(&out);
-            }
+            g.check_roundtrips(&[obj], &["--emit-relocs"], "e.result()", "{}");
         }
         body.relocs.pop();
         let missing = g.object("missing-unordered-type", spec(body));
@@ -135,9 +127,7 @@ fn typed_locals_and_call_ref_follow_shifted_types() {
                 ..GcObject::default()
             },
         );
-        for out in g.roundtrips(&[pad, obj], &[]) {
-            g.check(&out);
-        }
+        g.check_roundtrips(&[pad, obj], &[], "e.result()", "{}");
     });
 }
 
@@ -155,9 +145,7 @@ fn typed_globals_hold_constant_structs() {
                 ..GcObject::default()
             },
         );
-        for out in g.roundtrips(&[pad, obj], &[]) {
-            g.check(&out);
-        }
+        g.check_roundtrips(&[pad, obj], &[], "e.result()", "{}");
     });
 }
 
@@ -267,9 +255,7 @@ fn typed_global_imports_resolve_across_objects_and_modules() {
             },
         );
         for objects in [[a.clone(), b.clone()], [b.clone(), a.clone()]] {
-            for out in g.roundtrips(&objects, &[]) {
-                g.check(&out);
-            }
+            g.check_roundtrips(&objects, &[], "e.result()", "{}");
         }
         let provider = g.link(&[a], &["--export=value"], "provider.wasm");
         let consumer = g.link(&[b], &["--export=result", "--allow-undefined"], "out.wasm");
@@ -384,9 +370,7 @@ fn archive_members_with_gc_types_are_extracted() {
         );
         let archive = g.path("libgc.a");
         std::fs::write(&archive, archive_bytes(&std::fs::read(&a).unwrap())).unwrap();
-        for out in g.roundtrips(&[b, archive], &[]) {
-            g.check(&out);
-        }
+        g.check_roundtrips(&[b, archive], &[], "e.result()", "{}");
     });
 }
 
@@ -408,9 +392,7 @@ fn typed_block_select_and_ref_null_types_survive_compression() {
         let types = vec![STRUCT.to_vec(), result_type()];
         let obj =
             g.object("typed-block", GcObject { types, functions: vec![("result", 1, body)], ..GcObject::default() });
-        for out in g.roundtrips(&[pad, obj], &["--emit-relocs"]) {
-            g.check(&out);
-        }
+        g.check_roundtrips(&[pad, obj], &["--emit-relocs"], "e.result()", "{}");
     });
 }
 
@@ -448,9 +430,7 @@ fn address_only_import_normalization_copies_type_dependencies() {
         );
         let provider = g.link(&[provider], &["--export=host"], "provider.wasm");
         let imports = format!("{{env:{{host:{}}}}}", instance_export(&provider, "host"));
-        for out in g.roundtrips(&[a, b], &["--export=address", "--allow-undefined"]) {
-            assert_eq!(g.run(&out, "e.result()", &imports), 42, "{}", out.display());
-        }
+        g.check_roundtrips(&[a, b], &["--export=address", "--allow-undefined"], "e.result()", &imports);
     });
 }
 
@@ -470,9 +450,7 @@ fn branch_casts_remap_both_heap_types() {
         let types = vec![STRUCT.to_vec(), result_type()];
         let obj =
             g.object("branch-cast", GcObject { types, functions: vec![("result", 1, body)], ..GcObject::default() });
-        for out in g.roundtrips(&[pad, obj], &[]) {
-            g.check(&out);
-        }
+        g.check_roundtrips(&[pad, obj], &[], "e.result()", "{}");
     });
 }
 
@@ -497,9 +475,7 @@ fn array_copy_remaps_both_type_operands() {
         let types = vec![ARRAY.to_vec(), result_type()];
         let obj =
             g.object("array-copy", GcObject { types, functions: vec![("result", 1, body)], ..GcObject::default() });
-        for out in g.roundtrips(&[pad, obj], &[]) {
-            g.check(&out);
-        }
+        g.check_roundtrips(&[pad, obj], &[], "e.result()", "{}");
     });
 }
 
@@ -539,14 +515,10 @@ fn passive_element_imports_follow_wrapping_archives_and_mismatches() {
                 ..GcObject::default()
             },
         );
-        for out in g.roundtrips(&[obj.clone(), provider.clone()], &["--wrap=hidden"]) {
-            g.check(&out);
-        }
+        g.check_roundtrips(&[obj.clone(), provider.clone()], &["--wrap=hidden"], "e.result()", "{}");
         let archive = g.path("libelements.a");
         std::fs::write(&archive, archive_bytes(&std::fs::read(&provider).unwrap())).unwrap();
-        for out in g.roundtrips(&[obj.clone(), archive], &["--wrap=hidden"]) {
-            g.check(&out);
-        }
+        g.check_roundtrips(&[obj.clone(), archive], &["--wrap=hidden"], "e.result()", "{}");
         let mismatch = g.object(
             "mismatch",
             GcObject {

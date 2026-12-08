@@ -6,7 +6,7 @@
 use bald_test_support_base::elf_tools::available;
 use bald_test_support_lld::Flavor;
 use bald_test_support_lld::reference_lld_path;
-use bald_test_support_wasm_objects::{LINKERS, Linker, node_runs_wasm64, parts};
+use bald_test_support_wasm_objects::{LINKERS, Linker, execute_modules, node_runs_wasm64, parts};
 use serde_json::Value;
 use std::cell::Cell;
 use std::collections::BTreeMap;
@@ -375,9 +375,9 @@ impl W {
         expected: Value,
         imports: &str,
     ) {
-        for &linker in linkers {
-            let out = self.link(inputs, flags, linker);
-            assert_eq!(execute_with(&out, expression, imports), expected, "{linker:?} {flags:?}");
+        let outputs: Vec<_> = linkers.iter().map(|&linker| self.link(inputs, flags, linker)).collect();
+        for (linker, result) in linkers.iter().zip(execute_modules(&outputs, expression, imports)) {
+            assert_eq!(result, expected, "{linker:?} {flags:?}");
         }
     }
 
