@@ -64,7 +64,6 @@ fn lld_248603_nmagic_program_reaches_its_entry_point() {
 /// LLD #168720: ld.lld leaves `sh_entsize` 0 for `.plt` (and `.plt.sec`),
 /// where GNU ld records the 16-byte entry size.
 #[test]
-#[ignore = "Bald shares LLD #168720: ld.lld output records sh_entsize 0 for .plt"]
 fn lld_168720_plt_records_its_entry_size() {
     if !host_has(&["llvm-mc"]) {
         return;
