@@ -367,6 +367,9 @@ pub fn bin_finish<'link>(inputs: BinInputs<'_, 'link>, core: BinCore<'link>) -> 
         (Vec::new(), Vec::new())
     };
     let has_commons = !commons.is_empty() || !tls_commons.is_empty();
+    if has_commons {
+        bald_layout_common_storage::check_alignments(files, resolution, &[&commons, &tls_commons])?;
+    }
     let mut common_sec = None;
     let mut tls_common_sec = None;
     if !resolution.has_common {

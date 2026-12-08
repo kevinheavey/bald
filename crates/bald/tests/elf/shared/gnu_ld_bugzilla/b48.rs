@@ -1070,7 +1070,6 @@ fn pr_34958_dynamic_list_exact_entry_matches_symver_default() {
 /// set gave alignment power 64 and an undefined 1 << 64.
 /// Checks that the link is rejected or yields a sane .bss address.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 34996): common symbol with st_value 0xffffff000000ffff accepted as alignment 2^63; .bss at 0x8000000000000000"]
 fn pr_34996_common_symbol_alignment_with_high_bits() {
     if !elf_x86_64_host() {
         return;

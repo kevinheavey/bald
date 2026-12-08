@@ -6629,6 +6629,7 @@ dependencies = [
  "bald-elf-abi",
  "bald-elf-types",
  "bald-error",
+ "bald-error-core",
  "bald-input-relocations",
  "bald-input-storage",
  "bald-input-types",
