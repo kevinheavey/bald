@@ -783,6 +783,47 @@ fn incremental_patches_an_output_the_build_deleted() {
     }
 }
 
+/// rustc deletes its output before every link, also one without the
+/// incremental layout: once a link has seen that, it keeps a copy beside
+/// its cache, and the next edit patches from it.
+#[test]
+fn plain_snapshots_patch_an_output_rustc_deleted() {
+    if !cfg!(target_os = "macos") {
+        eprintln!("skipping: no kept copy of a plain output on this host");
+        return;
+    }
+    let Some(p) = Project::with_sdk() else { return };
+    // rustc's per-link temporary directory names the link as rustc's.
+    let temporary = p.t.path("rustcAb12Cd");
+    std::fs::create_dir_all(&temporary).unwrap();
+    let unit = |name: &str, src: &str| {
+        let object = temporary.join(name);
+        std::fs::copy(p.object(name.replace(".o", ".c").as_str(), src), &object).unwrap();
+        object
+    };
+    let main = unit("main.o", MAIN);
+    let offset_o = unit("offset.o", &offset(2));
+    let scale_o = unit("scale.o", &scale(1));
+    let inputs = [&main, &scale_o, &offset_o].map(PathBuf::as_path);
+    let (out, stats) = p.link("cached", &inputs, true);
+    assert!(!patched(&stats), "{stats}");
+    p.settle();
+    // The first deletion links in full and keeps a copy from then on.
+    std::fs::remove_file(&out).unwrap();
+    let (out, stats) = p.link("cached", &inputs, true);
+    assert!(!patched(&stats), "{stats}");
+    p.settle();
+    std::fs::remove_file(&out).unwrap();
+    unit("scale.o", &scale(5));
+    let (out, stats) = p.link("cached", &inputs, true);
+    assert!(patched(&stats), "{stats}");
+    let (scratch, _) = p.link("scratch", &inputs, false);
+    assert!(std::fs::read(&out).unwrap() == std::fs::read(&scratch).unwrap(), "{stats}");
+    if can_execute_macho() {
+        assert_eq!(String::from_utf8_lossy(&run(&out).stdout), "126\n");
+    }
+}
+
 /// A patch that rewrites an atom in place with its pointers elsewhere must
 /// still chain the unchanged pointers on its page: walking the chain over the
 /// new bytes once lost them, and dyld never fixed them. The tables are
