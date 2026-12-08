@@ -5,6 +5,7 @@ use bald_coff_types::{IMAGE_SCN_CNT_UNINITIALIZED_DATA, IMAGE_SCN_MEM_EXECUTE, a
 use bald_pe_section_plan::{DefaultMerges, Discovered, SectionPlan};
 use bald_pe_write_plan::{OutSec, Placement, TraditionalImportPlan};
 use bald_pe_write_types::{InputSectionRef, OutputSectionId};
+use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 pub mod guard;
 mod merge;
@@ -52,8 +53,11 @@ pub fn place_with_roots<'a>(
     // Merge chunk ownership before choosing offsets: the destination's current
     // cursor, rather than the largest source alignment, governs each chunk.
     if merge::apply(objects, &mut plan, default_merges)? {
-        plan.contribution_order.sort_by_key(|&(input, previous, _)| {
-            let out = plan.placements[input.object().index()][input.section().index()].out;
+        // Each key reads a placement anywhere in memory: read once each, in
+        // parallel (serially, 24 ms of Chromium's millions of contributions).
+        let placements = &plan.placements;
+        plan.contribution_order.par_sort_by_cached_key(|&(input, previous, _)| {
+            let out = placements[input.object().index()][input.section().index()].out;
             (out, previous != out)
         });
         for (input, out, _) in &mut plan.contribution_order {
@@ -68,57 +72,68 @@ pub fn place_with_roots<'a>(
     let mut aligned_import_groups = 0u8;
     let import_word = if objects.first().is_some_and(|object| object.header.machine == 0x14c) { 4 } else { 8 };
     let SectionPlan { outsecs, placements, contribution_order: contributions, .. } = &mut plan;
-    for &(input, out, _) in contributions.iter() {
-        let object = input.object().index();
-        let section = input.section().index();
-        let sh = &objects[object].sections[section];
-        let os = &mut outsecs[out.index()];
-        let mut align = align_of_characteristics(sh.characteristics).max(
-            if guard_cf && aligned[object][section] && sh.characteristics & IMAGE_SCN_MEM_EXECUTE != 0 {
-                16
+    // Each contribution's needs, read in parallel from section headers
+    // anywhere in memory; its offset then follows in order (serially, the
+    // whole took 147 ms of Chromium's millions of contributions).
+    let needs: Vec<Needs> = (contributions.par_iter())
+        .map(|&(input, out, _)| {
+            let object = input.object().index();
+            let section = input.section().index();
+            let sh = &objects[object].sections[section];
+            let align = align_of_characteristics(sh.characteristics).max(
+                if guard_cf && aligned[object][section] && sh.characteristics & IMAGE_SCN_MEM_EXECUTE != 0 {
+                    16
+                } else {
+                    1
+                },
+            );
+            let group = if gnu_idata == Some(out) {
+                match objects[object].section_name_at(section) {
+                    b".idata$4" => 1,
+                    b".idata$5" => 2,
+                    _ => 0,
+                }
             } else {
-                1
-            },
-        );
-        if gnu_idata == Some(out) {
-            let group = match objects[object].section_name_at(section) {
-                b".idata$4" => 1,
-                b".idata$5" => 2,
-                _ => 0,
+                0
             };
-            // The script aligns each table group, not each native fragment:
-            // an eight-byte entry may span two four-byte contributions.
-            if group != 0 && aligned_import_groups & group == 0 {
-                aligned_import_groups |= group;
-                align = align.max(import_word);
-                os.align = os.align.max(align);
-            }
+            // `/FUNCTIONPADMIN`: room for a hot patch's jump ahead of the code.
+            let padding = if sh.characteristics & bald_coff_types::IMAGE_SCN_CNT_CODE != 0 {
+                u64::from(objects[object].hotpatch_padding)
+            } else {
+                0
+            };
+            let uninitialized = sh.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA != 0;
+            let size = if uninitialized {
+                sh.size_of_raw_data.max(sh.virtual_size) as u64
+            } else {
+                sh.size_of_raw_data as u64
+            };
+            let reserved =
+                if slotted[object] { bald_pe_write_plan::incremental_slot(&objects[object], section) } else { size };
+            Needs { align, group, padding, reserved, raw: !uninitialized && sh.size_of_raw_data != 0 }
+        })
+        .collect();
+    for (&(input, out, _), needs) in contributions.iter().zip(&needs) {
+        let os = &mut outsecs[out.index()];
+        let mut align = needs.align;
+        // The script aligns each table group, not each native fragment:
+        // an eight-byte entry may span two four-byte contributions.
+        if needs.group != 0 && aligned_import_groups & needs.group == 0 {
+            aligned_import_groups |= needs.group;
+            align = align.max(import_word);
+            os.align = os.align.max(align);
         }
-        // `/FUNCTIONPADMIN`: room for a hot patch's jump ahead of the code.
-        let padding = if sh.characteristics & bald_coff_types::IMAGE_SCN_CNT_CODE != 0 {
-            u64::from(objects[object].hotpatch_padding)
-        } else {
-            0
-        };
-        let off = align_up(os.size + padding, align);
-        let size = if sh.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA != 0 {
-            sh.size_of_raw_data.max(sh.virtual_size) as u64
-        } else {
-            os.has_raw |= sh.size_of_raw_data > 0;
-            sh.size_of_raw_data as u64
-        };
-        let reserved =
-            if slotted[object] { bald_pe_write_plan::incremental_slot(&objects[object], section) } else { size };
+        let off = align_up(os.size + needs.padding, align);
+        os.has_raw |= needs.raw;
         // Early merges cap the initialized range before chunks have offsets.
         // Advance that cap for file-backed chunks; trailing BSS stays virtual.
         if let Some(initialized) = &mut os.initialized_size
-            && sh.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA == 0
-            && sh.size_of_raw_data != 0
+            && needs.raw
         {
-            *initialized = (*initialized).max(off + reserved);
+            *initialized = (*initialized).max(off + needs.reserved);
         }
-        os.size = off + reserved;
-        placements[object][section].off = off;
+        os.size = off + needs.reserved;
+        placements[input.object().index()][input.section().index()].off = off;
     }
 
     for (input, representative) in folds {
@@ -131,6 +146,17 @@ pub fn place_with_roots<'a>(
     plan.traditional_import =
         traditional_import(objects, &plan.out_index, &mut plan.outsecs, &mut plan.placements, word)?;
     Ok(plan)
+}
+
+/// What placing one contribution needs to know of its section.
+struct Needs {
+    align: u64,
+    /// The GNU import table group (1 or 2) it begins, if any.
+    group: u8,
+    padding: u64,
+    reserved: u64,
+    /// Whether it has file data.
+    raw: bool,
 }
 
 // GNU/MinGW import libraries encode the import directory as ordinary grouped

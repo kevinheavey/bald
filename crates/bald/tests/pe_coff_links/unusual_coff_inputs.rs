@@ -1,5 +1,3 @@
-#![cfg(target_os = "linux")]
-
 use crate::lld_link_fixture::Image;
 use crate::support::header_section_names;
 use bald_binary_read::endian::{ByteOrder, Le};

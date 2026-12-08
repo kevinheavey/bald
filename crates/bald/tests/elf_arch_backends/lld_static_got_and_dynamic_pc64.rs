@@ -4,12 +4,13 @@
 
 use bald_test_support_base::elf_tools::tools_available;
 use bald_test_support_host_tools::asm_links::AsmLinks;
+use bald_test_support_host_tools::clang_targets;
 use bald_test_support_host_tools::elf_image::Image;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 
 #[test]
 fn loongarch_static_got_follows_text_above_4gib() {
-    if !tools_available(&["clang", "readelf"]) {
+    if !tools_available(&["clang", "readelf"]) || !clang_targets(&["loongarch64-linux-gnu"]) {
         return;
     }
     let t = AsmLinks::new();
@@ -31,7 +32,7 @@ fn loongarch_static_got_follows_text_above_4gib() {
 
 #[test]
 fn s390x_pc64_words_take_dynamic_records_unless_bound_locally() {
-    if !tools_available(&["clang", "readelf"]) {
+    if !tools_available(&["clang", "readelf"]) || !clang_targets(&["s390x-linux-gnu"]) {
         return;
     }
     let t = AsmLinks::new();

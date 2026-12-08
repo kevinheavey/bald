@@ -1,4 +1,3 @@
-#![cfg(target_os = "linux")]
 use crate::support::{link_both, wasm_compile_o2, wasm_setup};
 use bald_test_support_wasm_reader::{leb, name};
 

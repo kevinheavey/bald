@@ -187,7 +187,7 @@ pub fn handle(
         "threads" => {
             let text = value.unwrap_or("");
             match bald_args_spelling::numbers::llvm_unsigned(text, 0).and_then(|n| usize::try_from(n).ok()) {
-                Some(n) if n > 0 => state.common.threads = Some(n),
+                Some(n) if n > 0 => state.common.threads = bald_args_spelling::threads::Threads::count(n),
                 _ => bail!("/threads: expected a positive integer, but got '{text}'"),
             }
         }
@@ -197,7 +197,7 @@ pub fn handle(
                 return Err(msg(format!("nested {arg}")));
             }
             pending.in_lib = true;
-            state.input.lazy_objects = true;
+            state.input.groups.set_coff_lazy(true);
         }
         "end-lib" => {
             no_value()?;
@@ -205,7 +205,7 @@ pub fn handle(
                 return Err(msg(format!("stray {arg}")));
             }
             pending.in_lib = false;
-            state.input.lazy_objects = false;
+            state.input.groups.set_coff_lazy(false);
         }
         "aligncomm" => {
             let value = required()?;

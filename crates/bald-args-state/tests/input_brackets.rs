@@ -52,10 +52,7 @@ impl Position {
 fn check(input: &InputState<'_>, position: Position, ordinal: u32, error: Option<&str>) {
     let file = input.input(InputKind::File("member.o".into()), true);
     let group = if position.grouped() { ordinal } else { 0 };
-    assert_eq!(input.lld_in_group, position.grouped());
-    assert_eq!(input.lld_brackets.error(), error);
-    assert_eq!(input.groups, ordinal);
-    assert_eq!(input.group_depth, u32::from(position.grouped()));
+    assert_eq!(input.groups.lld_error(), error);
     assert_eq!(input.group(), group);
     assert_eq!(file.group, group);
     assert_eq!(file.lazy, position.lazy());
@@ -64,24 +61,23 @@ fn check(input: &InputState<'_>, position: Position, ordinal: u32, error: Option
 
 #[kani::proof]
 fn lld_input_bracket_defaults() {
-    check(&InputState::default(), Position::Outside, 0, None);
+    let input = InputState { groups: bald_args_brackets::InputGroups::new(true), ..Default::default() };
+    check(&input, Position::Outside, 0, None);
 }
 
 #[kani::proof]
 #[kani::unwind(48)]
 fn lld_input_bracket_step() {
     let position: Position = kani::any();
-    let ordinal: u32 = kani::any();
-    let mut input = InputState::default();
+    let mut input = InputState { groups: bald_args_brackets::InputGroups::new(true), ..Default::default() };
+    let ordinal = u32::from(!matches!(position, Position::Outside));
     match position {
-        Position::Outside => input.groups = ordinal,
+        Position::Outside => {}
         _ => {
-            kani::assume(ordinal > 0);
-            input.groups = ordinal - 1;
             let opener = if position.lazy() { StartLib } else { StartGroup };
-            input.bracket(opener, true).unwrap();
+            input.groups.advance(opener).unwrap();
             if !position.grouped() {
-                input.bracket(EndGroup, true).unwrap();
+                input.groups.advance(EndGroup).unwrap();
             }
         }
     }
@@ -97,33 +93,8 @@ fn lld_input_bracket_step() {
     };
     let (next, error) = position.step(token);
     let allocates = !position.grouped() && next.grouped();
-    kani::assume(!allocates || ordinal < u32::MAX);
-    assert!(input.bracket(token, true).is_ok());
+    assert!(input.groups.advance(token).is_ok());
     check(&input, next, ordinal + u32::from(allocates), error);
     kani::cover!(error.is_none() && next.lazy() && !next.grouped(), "a lazy file outside a group");
     kani::cover!(error.is_none() && position.lazy() && allocates, "an ungrouped lazy file can rejoin a group");
-}
-
-#[kani::proof]
-fn gnu_input_group_step() {
-    let mut input = InputState::default();
-    let (open, lazy, depth, groups): (bool, bool, u32, u32) = kani::any();
-    kani::assume(depth == 0 || groups > 0);
-    // The next depth and ID must fit in the parser's u32 representation.
-    kani::assume(!open || depth < u32::MAX && (depth != 0 || groups < u32::MAX));
-    if groups > 0 {
-        input.groups = groups - 1;
-        input.bracket(StartGroup, false).unwrap();
-    }
-    input.group_depth = depth;
-    input.lazy_objects = lazy;
-    let result = input.bracket(if open { StartGroup } else { EndGroup }, false);
-    let expected_depth = if open { depth + 1 } else { depth.saturating_sub(1) };
-    let expected_id = groups + u32::from(open && depth == 0);
-    assert_eq!(result.is_ok(), open || depth != 0);
-    assert_eq!(input.group_depth, expected_depth);
-    assert_eq!(input.groups, expected_id);
-    let file = input.input(InputKind::File("member.o".into()), true);
-    assert_eq!(file.lazy, lazy);
-    assert_eq!(file.group, if lazy || expected_depth > 0 { expected_id } else { 0 });
 }

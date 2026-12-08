@@ -155,28 +155,22 @@ pub fn uint(out: &mut Vec<u8>, n: u32) {
 }
 
 #[inline]
-pub fn memory_type(
-    out: &mut Vec<u8>,
-    initial: u64,
-    maximum: Option<u64>,
-    memory64: bool,
-    shared: bool,
-    page_size: u64,
-) {
-    let custom_page = page_size != 65536;
+pub fn memory_type(out: &mut Vec<u8>, memory: bald_wasm_memory_policy::MemoryType) {
+    let maximum = memory.maximum();
+    let custom_page = memory.page() == bald_wasm_memory_policy::PageSize::Byte;
     uint(
         out,
         u32::from(maximum.is_some())
-            | (u32::from(shared) << 1)
-            | (u32::from(memory64) << 2)
+            | (u32::from(memory.shared()) << 1)
+            | (u32::from(memory.memory64()) << 2)
             | (u32::from(custom_page) << 3),
     );
-    bald_binary_write::write_uleb128(out, initial);
+    bald_binary_write::write_uleb128(out, memory.initial());
     if let Some(maximum) = maximum {
         bald_binary_write::write_uleb128(out, maximum);
     }
     if custom_page {
-        uint(out, page_size.trailing_zeros());
+        uint(out, 0);
     }
 }
 /// Canonical ULEB32 width without allocating or writing a temporary buffer.

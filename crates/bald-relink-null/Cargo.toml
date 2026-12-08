@@ -9,23 +9,24 @@ repository.workspace = true
 description.workspace = true
 
 [dependencies]
-bald-atomic-write.workspace = true
-bald-relink-lazy-layout.workspace = true
-bald-cache-session-config.workspace = true
-bald-cache-path-policy.workspace = true
 bald-args-types.workspace = true
+bald-atomic-write.workspace = true
 bald-cache-metadata-types.workspace = true
-bald-input-cache-state.workspace = true
+bald-cache-path-policy.workspace = true
+bald-cache-session-config.workspace = true
+bald-driver-reports.workspace = true
+bald-env.workspace = true
 bald-input-cache-format.workspace = true
 bald-input-cache-io.workspace = true
-bald-input-cache-store.workspace = true
 bald-input-cache-notes.workspace = true
+bald-input-cache-state.workspace = true
+bald-input-cache-store.workspace = true
 bald-input-fingerprint.workspace = true
+bald-input-format.workspace = true
 bald-input-name.workspace = true
 bald-input-storage.workspace = true
-bald-input-format.workspace = true
-bald-env.workspace = true
-bald-driver-reports.workspace = true
+bald-output-stat.workspace = true
+bald-relink-lazy-layout.workspace = true
 tempfile.workspace = true
 
 [lints]

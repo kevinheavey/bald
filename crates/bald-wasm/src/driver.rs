@@ -6,7 +6,7 @@ pub fn run(replay: bool) {
     bald_args_spelling::program::set_cli_version(env!("CARGO_PKG_VERSION"));
     bald_bumpalloc::configure_one_shot_process();
     bald_bumpalloc::prefer_huge_pages();
-    let mut color = false;
+    let mut color = bald_args_diagnostics::ColorMode::Auto;
     let result = (|| -> anyhow::Result<()> {
         let args = bald_response::Arguments::load()?;
         if let Some(request) = args.isolated() {
@@ -36,13 +36,13 @@ pub fn run(replay: bool) {
         let _ = replay;
         let argv: Vec<_> = args.iter().collect();
         bald_wasm_frontend::run_one_shot(&argv).inspect_err(|_| {
-            color = bald_args_diagnostics::color_with_operands(&argv, bald_args_spelling::wasm::separate_value);
+            color = bald_args_diagnostics::color_mode_with_operands(&argv, bald_args_spelling::wasm::separate_value);
         })?;
         Ok(bald_env::isolated::complete()?)
     })();
     if let Err(error) = result {
         let error = bald_error::categorize(bald_error_core::ErrorKind::InvalidInvocation, error);
-        bald_error::report_as("bald-wasm", color, &error);
+        bald_error::report_as("bald-wasm", color.enabled(), &error);
         std::process::exit(1);
     }
 }

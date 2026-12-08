@@ -1,5 +1,3 @@
-#![cfg(target_os = "linux")]
-
 use crate::lld_link_fixture::Image;
 use crate::support::bald_lld_link_ok;
 use crate::support::x64;

@@ -1,4 +1,3 @@
-#![cfg(target_os = "linux")]
 //! wasm `-r` keeps a weak function body whose name another object's strong
 //! definition won; wasm-ld still names that body in the name section, after
 //! its own object's symbol.

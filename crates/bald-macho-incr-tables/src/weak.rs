@@ -82,6 +82,23 @@ pub fn restream(
     Ok((bytes, binds_to_weak))
 }
 
+/// `stream` with `definitions` as its strong-override names, its weak
+/// locations unchanged.
+pub fn redefine(stream: &[u8], definitions: &[Vec<u8>]) -> Result<Vec<u8>, String> {
+    let (binds, _) = decode_weak_binds(stream).ok_or("the weak-bind stream is unreadable")?;
+    let binds = (binds.into_iter())
+        .map(|bind| WeakBind {
+            seg: bind.seg,
+            seg_off: bind.seg_off,
+            name: bind.name,
+            addend: bind.addend,
+            auth: bind.auth,
+        })
+        .collect();
+    let definitions: Vec<_> = definitions.iter().map(Vec::as_slice).collect();
+    bald_macho_dyld::encode_weak_bind(binds, &definitions).map_err(|error| error.to_string())
+}
+
 pub fn mark_header(image: &OutputImage, overlay: &mut Overlay<'_, '_>, needed: bool) -> Result<(), String> {
     let mut flags = Le::get_at::<u32>(&image.head, 24);
     flags = (flags & !0x10000) | if needed { 0x10000 } else { 0 };

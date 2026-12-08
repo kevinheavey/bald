@@ -124,6 +124,15 @@ fn info_waits_for_the_selected_emulation_and_uses_recognisable_versions() {
     assert_eq!(printed("ld.bfd", &["--print-output-format", "--oformat=elf32-i386"]), "elf32-i386\n");
     assert!(printed("ld.bfd", &["--version"]).starts_with("GNU ld "));
     assert!(printed("ld.lld", &["--version"]).contains(" LLD 23.1.1 "));
+    // Plain `ld` links with LLD semantics, so it must not claim to be GNU ld.
+    for program in ["ld", "bald", "x86_64-linux-gnu-ld"] {
+        let banner = printed(program, &["--version"]);
+        assert!(
+            banner.contains(" LLD 23.1.1 ") && banner.contains("compatible with GNU linkers"),
+            "{program}: {banner}"
+        );
+    }
+    assert!(printed("x86_64-linux-gnu-ld.bfd", &["--version"]).starts_with("GNU ld "));
     let verbose = printed("ld.bfd", &["-m", "elf_i386", "--verbose"]);
     assert!(verbose.contains("OUTPUT_FORMAT(\"elf32-i386\")"));
     assert!(verbose.contains("SEARCH_DIR(\"=/usr/lib\")"));

@@ -1,5 +1,3 @@
-#![cfg(target_os = "linux")]
-
 use crate::lld_link_fixture::Image;
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_tools::available;

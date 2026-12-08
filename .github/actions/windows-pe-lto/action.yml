@@ -62,7 +62,13 @@ runs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
         }
         . .\scripts\windows-env.ps1 -Quiet
-        uv run --managed-python --script scripts/build-pe-llvm-sdk.py --directory "$env:RUNNER_TEMP\pe-lto-llvm" --llvm $env:BALD_NATIVE_LLVM
+        # The native installer's Clang lacks backends the ELF suites assemble
+        # for (PowerPC, SPARC, s390x, LoongArch); take the published all-target
+        # test LLVM's tools instead, as setup-windows.ps1 does.
+        $tools = "$env:RUNNER_TEMP\test-llvm\install"
+        uv run --managed-python --script scripts/artifacts.py fetch test-llvm-22.1.8 --kind tools --platform windows-x64 --root $tools
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        uv run --managed-python --script scripts/build-pe-llvm-sdk.py --directory "$env:RUNNER_TEMP\pe-lto-llvm" --llvm $env:BALD_NATIVE_LLVM --tools $tools
         if ($LASTEXITCODE) { exit $LASTEXITCODE }
         Add-Content -Path $env:GITHUB_PATH -Value "$env:RUNNER_TEMP\pe-lto-llvm\install\bin"
         Add-Content -Path $env:GITHUB_ENV -Value "LLVM_CONFIG=$env:RUNNER_TEMP\pe-lto-llvm\install\bin\llvm-config.exe"

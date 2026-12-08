@@ -1,9 +1,8 @@
-#![cfg(target_os = "linux")]
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::support::{bald_in_bin, llvm_ar, run_command, setup};
+use crate::support::{bald_in_bin, elf_lto_setup, llvm_ar, run_command};
 use bald_test_support_lld::{Flavor, reference_lld_path};
 
 /// Compiles C `source` with clang `flags` into `dir/name.o`.
@@ -29,7 +28,7 @@ fn compile(dir: &Path, name: &str, source: &str, flags: &[&str]) -> PathBuf {
 /// run main.o use.o libsafestack.a` links with the reference.
 #[test]
 fn lld_extracts_bitcode_providers_of_llvm_23_only_runtime_names() {
-    let Some(dir) = setup(Flavor::LdLld) else { return };
+    let Some(dir) = elf_lto_setup() else { return };
     let dir = dir.path();
     let flags = ["--target=x86_64-linux-gnu", "-O2", "-fPIC", "-flto"];
     let main = compile(

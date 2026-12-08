@@ -130,10 +130,14 @@ pub fn has_weak(trie: &[u8]) -> Result<bool, String> {
     Ok(entries.iter().any(|(_, (flags, _))| flags & WEAK_DEFINITION != 0))
 }
 
-/// Whether a strong export overrides a weak definition from a loaded image.
-pub fn has_strong_override(trie: &[u8], weak: &FxHashSet<Vec<u8>>) -> Result<bool, String> {
+/// The strong exports that override a weak definition from a loaded image,
+/// which a classic image's weak-bind stream names.
+pub fn strong_overrides(trie: &[u8], weak: &FxHashSet<Vec<u8>>) -> Result<Vec<Vec<u8>>, String> {
     let entries = decode(trie).ok_or("the export trie cannot be read")?;
-    Ok(entries.iter().any(|(name, (flags, _))| flags & WEAK_DEFINITION == 0 && weak.contains(name)))
+    Ok((entries.into_iter())
+        .filter(|(name, (flags, _))| flags & WEAK_DEFINITION == 0 && weak.contains(name))
+        .map(|(name, _)| name)
+        .collect())
 }
 
 /// Flags of a named export, for deciding whether references need dyld lookup.

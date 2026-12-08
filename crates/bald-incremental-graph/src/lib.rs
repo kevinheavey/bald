@@ -210,3 +210,6 @@ fn update_indexed(
     }
     (nodes, reused)
 }
+
+#[cfg(any(test, kani))]
+mod proofs;

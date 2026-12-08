@@ -68,6 +68,12 @@ pub fn patch(
     };
     // SAFETY: a read-only view of a state file that is only ever replaced by renaming a new one over it, which leaves this mapping intact.
     let state_map = unsafe { memmap2::Mmap::map(&state_file) }.map_err(|_| "no incremental state")?;
+    // The state is read whole (its checksum covers every byte), and is
+    // often out of the page cache by the next edit: faulting a cold mapping
+    // in one page at a time took a 10 MB state ~70 ms on macOS, against
+    // ~1 ms once the system reads it ahead in large requests.
+    #[cfg(unix)]
+    let _ = state_map.advise(memmap2::Advice::WillNeed);
     // A plain-byte patch reads only object names here, and renames them in
     // a checked copy after the link; the general placer checks it first.
     let state = bald_macho_incr_state::ObjectNames::read(&state_map).ok_or("the incremental state is unreadable")?;
@@ -77,13 +83,11 @@ pub fn patch(
         .open(request.output)
         .map_err(|_| "the output cannot be opened")?;
     let loaded = request.context.cache_read().loaded().ok_or("no relink cache")?;
-    let (metadata, identity) =
-        bald_input_cache_io::stat_file_with_metadata(&file).ok_or("the output cannot be read")?;
+    let output = bald_output_stat::stat_output_file(&file).ok_or("the output cannot be read")?;
     // A restored copy of the output is a new file with the old contents.
     if !bald_input_cache_io::is_loaded_output(
         loaded,
-        &metadata,
-        identity,
+        &output,
         changes.cache.output_restored,
         request.context.cache_read().cache_path(),
     ) {
@@ -554,7 +558,7 @@ pub fn patch(
             }
         }
     }
-    let dyld = match image.dyld_info {
+    let mut dyld = match image.dyld_info {
         Some(info) => {
             let read = |(offset, size): (u32, u32)| {
                 OutputImage::read_at(&file, u64::from(offset), size as usize).ok_or("the dyld info cannot be read")
@@ -632,15 +636,18 @@ pub fn patch(
         base: image.base(),
         weak_defines: header_flags & 0x8000 != 0,
     })?;
-    if exports.is_some() && image.dyld_info.is_some() && state.has_weak_dylib_exports {
-        return Err("changed exports need a fresh classic weak-bind stream".into());
-    }
     crate::coalescing::check(request, &image, &state, &mini, exports.as_deref().unwrap_or(trie), trie)?;
     let has_weak_exports = if let Some(exports) = &exports {
         let weak = bald_macho_incr_exports::has_weak(exports)?;
         let overrides = if state.has_weak_dylib_exports {
             let names = bald_macho_incr_imports::weak_exports(request.context, &image, &request.dylibs)?;
-            bald_macho_incr_exports::has_strong_override(exports, &names)?
+            let strong = bald_macho_incr_exports::strong_overrides(exports, &names)?;
+            // Classic images name their strong overrides in the weak-bind
+            // stream, as a full link does from its exports.
+            if let bald_macho_incr_linkedit::linkedit::Dyld::Classic { weak_bind, .. } = &mut dyld {
+                *weak_bind = bald_macho_incr_tables::weak::redefine(weak_bind, &strong)?;
+            }
+            !strong.is_empty()
         } else {
             false
         };

@@ -126,7 +126,9 @@ const PLAIN: [u32; 6] = [1, 2, 3, 4, 5, 13];
 #[inline]
 pub fn plain_hint(shdr: &Shdr, name: &[u8], machine: u16, keep_text_prefix: bool) -> Option<u32> {
     let flags = shdr.sh_flags;
-    if machine == bald_elf_types::EM_ARM || flags & SHF_ALLOC == 0 || flags & !(SHF_ALLOC | SHF_WRITE | SHF_EXECINSTR) != 0
+    if machine == bald_elf_types::EM_ARM
+        || flags & SHF_ALLOC == 0
+        || flags & !(SHF_ALLOC | SHF_WRITE | SHF_EXECINSTR) != 0
     {
         return None;
     }
@@ -276,8 +278,22 @@ mod tests {
     fn plain_hints_match_the_general_path() {
         use bald_elf_types::{EM_X86_64, SHF_EXECINSTR, SHF_WRITE, SHT_NOBITS, SHT_PROGBITS};
         let names: [&[u8]; 16] = [
-            b".text", b".text.f", b".text.hot.f", b".text.unlikely", b".textx", b".rodata", b".rodata.x", b".data",
-            b".data.rel.ro", b".data.rel.ro.local", b".data.x", b".bss", b".bss.x", b".bss.rel.ro", b".tdata", b".bssx",
+            b".text",
+            b".text.f",
+            b".text.hot.f",
+            b".text.unlikely",
+            b".textx",
+            b".rodata",
+            b".rodata.x",
+            b".data",
+            b".data.rel.ro",
+            b".data.rel.ro.local",
+            b".data.x",
+            b".bss",
+            b".bss.x",
+            b".bss.rel.ro",
+            b".tdata",
+            b".bssx",
         ];
         let mut answered = 0;
         for name in names {

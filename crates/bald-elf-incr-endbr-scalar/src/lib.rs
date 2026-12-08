@@ -1,5 +1,6 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 pub mod coverage;
+mod numeric;
 #[cfg(test)]
 mod tests;
 pub mod writes;
@@ -9,6 +10,7 @@ use bald_input_cache_fingerprint::PatchBlobView;
 use bald_input_cache_patch::{FieldTarget, FieldWrite, PatchFile, PatchMode};
 use bald_input_types::SectionId;
 use bald_relink_state_map::Tree;
+use numeric::{Scalar, TargetDelta};
 use writes::Writes;
 
 fn word(row: &[u8], at: usize) -> Option<u64> {
@@ -86,28 +88,13 @@ pub fn prepare(
     }
     let kind = u32::from_le_bytes(new[8..12].try_into().ok()?);
     let old_kind = u32::from_le_bytes(old[8..12].try_into().ok()?);
-    let width = match (old_kind, kind) {
-        (old, new) if old == new => match new {
-            bald_elf_types::R_X86_64_64 | bald_elf_types::R_X86_64_PC64 => 8usize,
-            bald_elf_types::R_X86_64_32
-            | bald_elf_types::R_X86_64_32S
-            | bald_elf_types::R_X86_64_PC32
-            | bald_elf_types::R_X86_64_PLT32 => 4,
-            _ => return None,
-        },
-        (
-            bald_elf_types::R_X86_64_PC32 | bald_elf_types::R_X86_64_PLT32,
-            bald_elf_types::R_X86_64_PC32 | bald_elf_types::R_X86_64_PLT32,
-        ) => 4,
-        _ => return None,
-    };
+    let scalar = Scalar::transition(old_kind, kind)?;
+    let width = scalar.width();
     // Position-independent absolute pointers can have a separate dynamic
     // relocation addend. Do not change only the image field in that case.
-    let dynamic_absolute =
-        matches!(kind, bald_elf_types::R_X86_64_64 | bald_elf_types::R_X86_64_32 | bald_elf_types::R_X86_64_32S)
-            && headers.0.file_type != bald_elf_types::ET_EXEC;
-    if dynamic_absolute
-        && (headers.0.file_type != bald_elf_types::ET_DYN || allocated && kind != bald_elf_types::R_X86_64_64)
+    let dynamic_absolute = matches!(scalar, Scalar::Absolute64 | Scalar::Unsigned32 | Scalar::Signed32)
+        && headers.0.file_type != bald_elf_types::ET_EXEC;
+    if dynamic_absolute && (headers.0.file_type != bald_elf_types::ET_DYN || allocated && scalar != Scalar::Absolute64)
     {
         return None;
     }
@@ -124,10 +111,6 @@ pub fn prepare(
         _ => {}
     }
     let addend = |row: &[u8]| Le::read::<i64>(row, 16);
-    let delta = i128::from(address)
-        .checked_sub(i128::from(old_address))?
-        .checked_add(i128::from(addend(new)?))?
-        .checked_sub(i128::from(addend(old)?))?;
     let (output, size) = *blob.jobs.get(&SectionId::from_u32(section))?;
     let relative = word(old, 0)?;
     if relative.checked_add(width as u64)? > size {
@@ -183,41 +166,16 @@ pub fn prepare(
                 .then(|| s.sh_addr.checked_add(offset - s.sh_offset))
                 .flatten()
         })?;
-        let value = |base: u64, addend: i64| -> Option<u64> {
-            let value = base.wrapping_add(addend as u64);
-            match kind {
-                bald_elf_types::R_X86_64_64 => Some(value),
-                bald_elf_types::R_X86_64_PC64 => Some(value.wrapping_sub(place)),
-                bald_elf_types::R_X86_64_32 => Some(u64::from(u32::try_from(value).ok()?)),
-                bald_elf_types::R_X86_64_32S => Some(u64::from(i32::try_from(value as i64).ok()? as u32)),
-                _ => Some(u64::from(i32::try_from(value.wrapping_sub(place) as i64).ok()? as u32)),
-            }
-        };
         Writes::fragments(
             offset,
             surviving,
             field,
-            value(old_address, addend(old)?)?.to_le_bytes(),
-            value(address, addend(new)?)?.to_le_bytes(),
+            scalar.encode(old_address.wrapping_add_signed(addend(old)?), place)?.to_le_bytes(),
+            scalar.encode(address.wrapping_add_signed(addend(new)?), place)?.to_le_bytes(),
         )?
     } else {
-        let (value, changed) = if width == 4 {
-            let stored = u32::from_le_bytes(field.try_into().ok()?);
-            let value = if kind == bald_elf_types::R_X86_64_32 {
-                u32::try_from(u64::from(stored).wrapping_add(delta as u64)).ok()?
-            } else if kind == bald_elf_types::R_X86_64_32S {
-                i32::try_from((stored as i32 as i64 as u64).wrapping_add(delta as u64) as i64).ok()? as u32
-            } else {
-                i32::try_from(i128::from(stored as i32).checked_add(delta)?).ok()? as u32
-            };
-            (u64::from(value), value != stored)
-        } else {
-            let stored = u64::from_le_bytes(field.try_into().ok()?);
-            // ELF absolute 64-bit arithmetic is modulo 2^64, including signed
-            // addends. The unchanged field authenticates the old selected S+A.
-            let value = stored.wrapping_add(delta as u64);
-            (value, value != stored)
-        };
+        let delta = TargetDelta::between(old_address, addend(old)?, address, addend(new)?);
+        let (value, changed) = scalar.adjust(field, delta)?;
         if changed {
             Writes::One(FieldWrite { output_offset: offset, value, width: width as u8, target: FieldTarget::Section })
         } else {

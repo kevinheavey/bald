@@ -264,6 +264,8 @@ mod tests {
         assert_eq!(slots.held(), 2);
         // Idle tokens go back to the build.
         eventually(|| slots.shared.lock().tokens == 0);
+        // The helper releases the counts after dropping its lock.
+        eventually(|| slots.shared.queued() == 2);
         // SAFETY: zero-timeout waits on the live semaphore.
         let free = (0..3).filter(|_| unsafe { WaitForSingleObject(semaphore, 0) } == WAIT_OBJECT_0).count();
         assert_eq!(free, 2);

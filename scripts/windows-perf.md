@@ -116,13 +116,17 @@ uv run --script scripts/bench-chromium-windows.py --rounds 6 --include-lld
 arm and `--rounds` balanced rounds (default 6). `--include-lld` adds an LLD
 arm. `--rad-large-pages` adds RAD with large pages; it fails rather than
 falling back if `SeLockMemoryPrivilege` is missing, and never grants it.
+Leave it out of routine runs: on Chromium it is within noise of plain RAD, and
+RAD's output differs every link, so each sample costs the full checks and a
+new archive copy (about 10 minutes and 50 GB a run).
 
 The harness requires a clean checkout and a quiet host. Outside the timers
 each output is validated and copied into a content-addressed archive
 (`--artifact-root PATH`; each Chromium run keeps about 110 GB). Each arm
 links to a fixed path, so an output byte-identical to one already validated
 for that arm reuses its validation (`reused_from`) instead of rerunning the
-probes.
+probes. The archive is reread once when the run is validated;
+`--archive-report` rereads it again.
 `--validate-report`, `--archive-report` and `--finish-report` recheck or
 complete a finished run without relinking.
 
@@ -209,10 +213,13 @@ for these activation contexts.
 
 ### Comparison
 
-`bench-windows-apps.py` runs Bald, RAD, RAD with large pages and LLD in
-blocks of eight rounds in which every linker takes each position and follows
-each linker equally often (`--rounds` must be a multiple of eight; simple
-rotation does not balance predecessor effects). Link wall time includes
+`bench-windows-apps.py` runs Bald, RAD and RAD with large pages in blocks of
+six rounds in which every linker takes each position and follows each linker
+equally often (`--rounds`, 12 by default, must be a multiple of six; simple
+rotation does not balance predecessor effects). RAD outran LLD on every one
+of these applications, so LLD runs only with `--include-lld`, in blocks of
+eight rounds of four linkers. Chromium's benchmark keeps LLD, which beats
+RAD there. Link wall time includes
 linker subprocesses such as resource conversion. Every sample's output must
 pass execution plus a live LLDB breakpoint, typed-value and stack check. Each
 round of a linker links to the same path (`<app>/link-<arm>/`), so a

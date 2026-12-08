@@ -71,8 +71,20 @@ extern "C" fn on_interrupt(signal: libc::c_int) {
 /// A child that dies to a signal leaves no rollback behind it, so the parent
 /// cleans up `output`; the same when the parent itself is interrupted (make
 /// or ninja forwarding Ctrl-C), after it has killed the child.
-#[cfg(unix)]
+///
+/// Windows has no fork, so there this keeps the link in this process; a
+/// native link uses [`early_exit`] instead.
 pub fn fork_early_exit(output: &std::path::Path) -> Option<i32> {
+    fork_early_exit_closing(output, None)
+}
+
+/// [`fork_early_exit`], after which the parent closes `child_only` (a lock
+/// the child now holds alone): a child that execs a plugin host loses its
+/// copy, and the host must be able to take the lock again while the parent
+/// waits.
+#[cfg(unix)]
+pub fn fork_early_exit_closing(output: &std::path::Path, child_only: Option<&std::fs::File>) -> Option<i32> {
+    use std::os::fd::AsRawFd as _;
     unsafe {
         let mut fds = [0i32; 2];
         if libc::pipe(fds.as_mut_ptr()) != 0 {
@@ -101,6 +113,11 @@ pub fn fork_early_exit(output: &std::path::Path) -> Option<i32> {
             // Parent: wait for the success byte. The handler lets the read
             // return EINTR instead of the signal killing the parent outright.
             libc::close(fds[1]);
+            // The parent always leaves through _exit, so the owning File is
+            // never dropped and this descriptor is not closed twice.
+            if let Some(file) = child_only {
+                libc::close(file.as_raw_fd());
+            }
             for signal in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {
                 let mut action: libc::sigaction = std::mem::zeroed();
                 action.sa_sigaction = on_interrupt as *const () as libc::sighandler_t;
@@ -179,11 +196,10 @@ pub fn fork_early_exit(output: &std::path::Path) -> Option<i32> {
 #[cfg(windows)]
 mod windows;
 
-/// Windows has no fork. A native link uses [`early_exit`] instead; this
-/// keeps the link in this process.
+/// Windows has no fork: the link stays in this process.
 #[cfg(windows)]
 #[inline]
-pub fn fork_early_exit(_output: &std::path::Path) -> Option<i32> {
+pub fn fork_early_exit_closing(_output: &std::path::Path, _child_only: Option<&std::fs::File>) -> Option<i32> {
     None
 }
 

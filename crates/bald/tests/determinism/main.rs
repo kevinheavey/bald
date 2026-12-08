@@ -224,11 +224,63 @@ fn pe_mingw() {
     run_all(&links, &mode);
 }
 
+/// lld-link: a freestanding executable with its PDB and map, and a DLL with
+/// its import library.
+#[test]
+fn pe_lld_link() {
+    let probe = std::process::Command::new("clang")
+        .args(["--target=x86_64-pc-windows-msvc", "-x", "c", "-c", "-", "-o"])
+        .arg(std::env::temp_dir().join(format!("bald-determinism-probe-{}.obj", std::process::id())))
+        .stdin(std::process::Stdio::null())
+        .output();
+    if !probe.is_ok_and(|out| out.status.success()) {
+        eprintln!("skipping: clang cannot target x86_64-pc-windows-msvc");
+        return;
+    }
+    let mode = Mode::from_env();
+    let work = work_dir();
+    let dir = work.path();
+    let sources = corpus::write(&dir.join("src"), size(&mode), false, false);
+    let objects = compile(
+        &sources,
+        &["clang", "--target=x86_64-pc-windows-msvc"],
+        &["clang++", "--target=x86_64-pc-windows-msvc"],
+        &["-g", "-gcodeview", "-O1", "-DNO_TLS", "-ffunction-sections", "-fdata-sections"],
+    );
+    let out = dir.join("out");
+    let link = |name: &str, flags: &[&str], extra: Vec<std::path::PathBuf>| Link {
+        name: name.into(),
+        dir: dir.to_owned(),
+        args: [
+            strings(&["-flavor", "link", "/nologo", "/nodefaultlib", "/debug", "/brepro"]),
+            strings(flags),
+            vec![format!("/out:{}", out.join(name).display())],
+            strings(&objects),
+        ]
+        .concat(),
+        output: out.join(name),
+        extra,
+        threads: Threads::Env,
+    };
+    let map = out.join("app.map");
+    let map_flag = format!("/lldmap:{}", map.display());
+    let links = [
+        link(
+            "app.exe",
+            &["/entry:det_entry", "/subsystem:console", "/opt:ref,icf", &map_flag],
+            vec![out.join("app.pdb"), map],
+        ),
+        link("det.dll", &["/dll", "/noentry", "/export:det_entry"], vec![out.join("det.pdb"), out.join("det.lib")]),
+    ];
+    run_all(&links, &mode);
+}
+
 /// Wasm: a freestanding module exporting `det_entry`.
 #[test]
 fn wasm32() {
     let probe = std::process::Command::new("clang")
-        .args(["--target=wasm32", "-x", "c", "-c", "-", "-o", "/dev/null"])
+        .args(["--target=wasm32", "-x", "c", "-c", "-", "-o"])
+        .arg(std::env::temp_dir().join(format!("bald-determinism-probe-{}.wasm.o", std::process::id())))
         .stdin(std::process::Stdio::null())
         .output();
     if !probe.is_ok_and(|out| out.status.success()) {

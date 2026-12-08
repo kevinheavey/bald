@@ -1,4 +1,3 @@
-#![cfg(target_os = "linux")]
 use bald_test_support_wasm_reader::export_names;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};

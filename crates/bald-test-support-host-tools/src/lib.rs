@@ -6,6 +6,40 @@ pub mod gcc_links;
 use std::path::PathBuf;
 use std::process::{Command, Output};
 
+/// Can `clang` assemble for every one of `triples`? Distributions build
+/// different backends (LLVM's Windows installer has no PowerPC, SPARC,
+/// s390x or LoongArch), so names the first missing one, so the caller skips
+/// visibly ("skipping:").
+pub fn clang_targets(triples: &[&str]) -> bool {
+    static SEEN: std::sync::Mutex<Vec<(String, bool)>> = std::sync::Mutex::new(Vec::new());
+    let supports = |triple: &str| {
+        if let Some((_, ok)) = SEEN.lock().unwrap().iter().find(|(seen, _)| seen == triple) {
+            return *ok;
+        }
+        let ok = tempfile::tempdir().is_ok_and(|dir| {
+            let src = dir.path().join("probe.s");
+            std::fs::write(&src, "").is_ok()
+                && Command::new("clang")
+                    .arg(format!("--target={triple}"))
+                    .arg("-c")
+                    .arg(&src)
+                    .arg("-o")
+                    .arg(dir.path().join("probe.o"))
+                    .output()
+                    .is_ok_and(|output| output.status.success())
+        });
+        SEEN.lock().unwrap().push((triple.to_owned(), ok));
+        ok
+    };
+    match triples.iter().find(|triple| !supports(triple)) {
+        Some(triple) => {
+            eprintln!("skipping: clang cannot target {triple}");
+            false
+        }
+        None => true,
+    }
+}
+
 pub fn gnu_ld() -> PathBuf {
     std::env::var_os("BALD_REFERENCE_GNU_LD")
         .map_or_else(|| PathBuf::from("/opt/bald-test/binutils-2.44/bin/ld"), PathBuf::from)

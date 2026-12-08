@@ -7,6 +7,9 @@ inputs:
   group:
     description: Build and upload one group of release binaries
     default: ''
+  upload-on-hit:
+    description: Publish a copy of restored binaries for other jobs in this run
+    default: 'true'
 runs:
   using: composite
   steps:
@@ -14,33 +17,32 @@ runs:
       if: inputs.group != ''
       id: source
       shell: bash
-      env:
-        RELEASE_GROUP: ${{ inputs.group }}
       run: bash "$GITHUB_ACTION_PATH/source.sh"
     # Cache a reference to the normal release artifact, which is already stored
     # by this workflow. GitHub scopes cache reads to the branch and its base.
-    - name: Find a matching universal release
+    - name: Find a matching release group
       if: steps.source.outputs.key != ''
       id: reference
       uses: actions/cache/restore@v5
       with:
         path: ${{ runner.temp }}/bald-release-artifact-id
-        key: bald-release-artifact-v1-${{ steps.source.outputs.key }}-${{ github.run_id }}-${{ github.run_attempt }}
+        key: bald-release-artifact-v1-${{ inputs.group }}-${{ steps.source.outputs.key }}-${{ github.run_id }}-${{ github.run_attempt }}
         restore-keys: |
-          bald-release-artifact-v1-${{ steps.source.outputs.key }}-
+          bald-release-artifact-v1-${{ inputs.group }}-${{ steps.source.outputs.key }}-
     - name: Restore matching release binaries
       if: steps.reference.outputs.cache-matched-key != ''
       id: binaries
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
+        RELEASE_GROUP: ${{ inputs.group }}
       run: |
-        archive="$RUNNER_TEMP/release-binaries/universal-macho.tar.zst"
+        archive="$RUNNER_TEMP/release-binaries/$RELEASE_GROUP.tar.zst"
         mkdir -p "$(dirname "$archive")"
         if read -r id digest < "$RUNNER_TEMP/bald-release-artifact-id" &&
             [[ "$id" =~ ^[0-9]+$ && "$digest" =~ ^[0-9a-f]{64}$ ]] &&
             gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/release.zip" &&
-            unzip -p "$RUNNER_TEMP/release.zip" universal-macho.tar.zst > "$archive" &&
+            unzip -p "$RUNNER_TEMP/release.zip" "$RELEASE_GROUP.tar.zst" > "$archive" &&
             printf '%s  %s\n' "$digest" "$archive" | sha256sum --check --status; then
           echo "hit=true" >> "$GITHUB_OUTPUT"
           echo "Reused release binaries from artifact $id."
@@ -88,42 +90,46 @@ runs:
         fi
 
         export RUSTC_WRAPPER="$BALD_RELEASE_RUSTC_WRAPPER"
+        # Select packages jointly to preserve Cargo's dependency features, then
+        # request just the binary targets assigned to this runner.
+        packages=(-p bald-elf -p bald-pe -p bald-wasm)
         case "$RELEASE_GROUP" in
-          universal-macho) binaries=(bald bald-macho) ;;
+          universal)
+            packages=(-p bald -p bald-macho)
+            binaries=(bald)
+            ;;
           elf) binaries=(bald-elf) ;;
-          pe-wasm) binaries=(bald-pe bald-wasm bald-wasm-lto) ;;
+          macho-pe-wasm)
+            packages+=(-p bald-macho)
+            binaries=(bald-macho bald-pe bald-wasm bald-wasm-lto)
+            ;;
           *) echo "Unknown release binary group: $RELEASE_GROUP" >&2; exit 2 ;;
         esac
-        # Keep Cargo's unified dependency features identical when splitting the
-        # standalone build. Only the final binary targets differ by runner.
-        if [[ "$RELEASE_GROUP" == universal-macho ]]; then
-          packages=(-p bald -p bald-macho)
-        else
-          packages=(-p bald-elf -p bald-pe -p bald-wasm)
-        fi
         targets=()
         for binary in "${binaries[@]}"; do targets+=(--bin "$binary"); done
         src="$RUNNER_TEMP/bald-release-source"
         (cd "$src" && cargo build --release --locked "${packages[@]}" "${targets[@]}")
         artifacts="$RUNNER_TEMP/release-binaries"
         mkdir -p "$artifacts"
-        if [[ "$RELEASE_GROUP" == elf ]]; then
-          uv run --managed-python --script scripts/test-format-binaries.py --checks dependencies
-          cargo run --quiet --locked -p bald-lto-build -- --output "$artifacts/libbald-lto.so"
-        fi
         tar -C "$src/target/release" -cf - "${binaries[@]}" | zstd -1 -T0 -o "$artifacts/$RELEASE_GROUP.tar.zst"
         # A nearly unchanged 1 GiB cache can cost more to upload than to rebuild
         # its few misses. Let those misses accumulate against the restored cache.
-        if [[ "$RELEASE_GROUP" == universal-macho && -n "$RESTORED_CACHE" ]]; then
+        if [[ "$RELEASE_GROUP" == universal && -n "$RESTORED_CACHE" ]]; then
           if sccache --show-stats --stats-format=json |
               jq -e 'select(.stats.compile_requests > 0) | .stats.compiler_write_duration.secs | numbers | . < 10' >/dev/null; then
             echo "Reusing the restored cache (sccache recorded under 10 seconds of compilation)."
             echo "reuse-cache=true" >> "$GITHUB_OUTPUT"
           fi
         fi
+    - name: Verify ELF dependencies and build the native helper
+      if: inputs.group == 'elf'
+      shell: bash
+      run: |
+        uv run --managed-python --script scripts/test-format-binaries.py --checks dependencies
+        cargo run --quiet --locked -p bald-lto-build -- --output "$RUNNER_TEMP/release-binaries/libbald-lto.so"
     - uses: actions/upload-artifact@v7
       id: artifact
-      if: inputs.group != ''
+      if: inputs.group != '' && (steps.binaries.outputs.hit != 'true' || inputs.upload-on-hit == 'true')
       with:
         name: release-binaries-${{ inputs.group }}
         path: ${{ runner.temp }}/release-binaries/
@@ -131,23 +137,24 @@ runs:
         if-no-files-found: error
         retention-days: 30
         overwrite: true
-    - name: Remember the current universal release
-      if: steps.source.outputs.key != ''
+    - name: Remember the current release group
+      if: steps.source.outputs.key != '' && steps.artifact.outputs.artifact-id != ''
       shell: bash
       env:
         ARTIFACT_ID: ${{ steps.artifact.outputs.artifact-id }}
+        RELEASE_GROUP: ${{ inputs.group }}
       run: |
-        digest=$(sha256sum < "$RUNNER_TEMP/release-binaries/universal-macho.tar.zst")
+        digest=$(sha256sum < "$RUNNER_TEMP/release-binaries/$RELEASE_GROUP.tar.zst")
         printf '%s %s\n' "$ARTIFACT_ID" "${digest%% *}" > "$RUNNER_TEMP/bald-release-artifact-id"
     - uses: actions/cache/save@v5
-      if: steps.source.outputs.key != '' && steps.reference.outputs.cache-hit != 'true'
+      if: steps.artifact.outputs.artifact-id != '' && steps.source.outputs.key != '' && steps.reference.outputs.cache-hit != 'true'
       with:
         path: ${{ runner.temp }}/bald-release-artifact-id
         key: ${{ steps.reference.outputs.cache-primary-key }}
     # The universal linker builds the shared dependencies of all four formats.
     - uses: actions/cache/save@v5
       if: >-
-        steps.binaries.outputs.hit != 'true' && (inputs.group == '' || inputs.group == 'universal-macho') &&
+        steps.binaries.outputs.hit != 'true' && (inputs.group == '' || inputs.group == 'universal') &&
         steps.cache.outputs.cache-hit != 'true' && steps.build.outputs.reuse-cache != 'true'
       with:
         path: ${{ runner.temp }}/bald-release-sccache

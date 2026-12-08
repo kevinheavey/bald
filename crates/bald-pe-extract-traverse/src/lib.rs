@@ -47,6 +47,7 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
         missing_definers,
         pending_export_mangles,
         active_alias_targets,
+        aliases,
         ..
     } = cache;
     active_alias_targets.clear();
@@ -253,8 +254,11 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
                     .flat_map(|symbols| symbols.weak_ids.get().into_iter().flatten().copied()),
             );
         }
-        let defined =
-            initial.iter().flat_map(|symbols| symbols.defined.iter().copied()).chain(eager.defined.iter().copied());
+        // A lld-link restart starts from the command line's definitions, marked once.
+        let marked = if exports.gnu || previous.is_some() { 0 } else { eager_count.min(initial.len()) };
+        let defined = (initial.iter().skip(marked))
+            .flat_map(|symbols| symbols.defined.iter().copied())
+            .chain(eager.defined.iter().copied());
         // A restart replays the command line's queue, then the members
         // selected so far; continuation has nothing new to replay.
         let (command_line, selected) = match initial.get(eager_count..) {
@@ -266,6 +270,9 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
             .chain(eager.undefined.iter().copied().map(|id| (id, false)));
         let state = match previous {
             Some(state) => state,
+            None if marked > 0 => {
+                eager_state(&mut aliases.eager_state, &objects[..marked], &initial[..marked], names.symbol_count())?
+            }
             None => archive_extract::IdState::new(names.symbol_count())?,
         };
         let gnu_reads = gnu.as_ref().map(|g| {
@@ -371,6 +378,13 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
                         ..Default::default()
                     }));
                 }
+                // Each default-library round selects the same members again:
+                // a parsed one read before needs neither its path nor bytes.
+                Some(coff_archive::Member::Thin(_))
+                    if cached_objects.contains_key(&loc) && lto.thin_selected_before(loc) =>
+                {
+                    (&[][..], None)
+                }
                 Some(coff_archive::Member::Thin(_)) => {
                     let (path, _) = archives[&loc.0].thin_member(&paths[loc.0], loc.1).context("thin member")?;
                     let bytes = lto.load_thin(&path).with_context(|| {
@@ -468,17 +482,10 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
                 export_roots.extend(command);
             }
         }
-        let mut alternate_names = coff::alternate_names(
-            objects
-                .iter()
-                .zip(&summaries)
-                .filter(|(_, symbols)| symbols.alternate_names)
-                .map(|(object, _)| object.as_ref()),
-        )?;
-        if !exports.gnu {
-            alternate_names.sort_unstable_by(|a, b| a.0.cmp(b.0));
-        }
-        if pending_optional.is_none() && alternate_names.is_empty() && (exports.gnu || export_roots.is_empty()) {
+        // Each object's aliases are read once, across passes and rounds.
+        aliases.sync(&objects, &summaries);
+        aliases.scan_alternates(&objects, &summaries)?;
+        if pending_optional.is_none() && aliases.alternates().is_empty() && (exports.gnu || export_roots.is_empty()) {
             break;
         }
 
@@ -486,13 +493,11 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
         // that are genuinely referenced and still undefined. A COFF weak
         // external already carries its own auxiliary fallback and takes
         // precedence over a directive alias for the same public name.
-        let mut coff_weak: rustc_hash::FxHashSet<usize> = Default::default();
-        for (object, symbols) in objects.iter().zip(&summaries) {
-            coff_weak.extend(symbols.weak_ids.get_or_init(|| {
-                (symbols.weak_indices.iter())
-                    .map(|&index| names.intern(object.symbol_name(&object.symbols[index])))
-                    .collect()
-            }));
+        aliases.scan_weak(&objects, &summaries, names);
+        let coff_weak = aliases.weak();
+        let mut alternate_names = aliases.alternates();
+        if !exports.gnu {
+            alternate_names.sort_unstable_by(|a, b| a.0.cmp(b.0));
         }
         // LLD queues all native export roots before applying alternates,
         // in the same task-queue round (including decorated exports).
@@ -505,7 +510,7 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
                     index: ar_index,
                     state: &mut live_state,
                     claims: &archive_claims,
-                    weak: &coff_weak,
+                    weak: coff_weak,
                     aliases: &alternate_names,
                 },
                 missing_definers,
@@ -557,6 +562,27 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
     }
     phase("pe-archive-extract");
     Ok((objects, imports))
+}
+
+/// A restart's state with `objects`' definitions marked. Each default-library
+/// round restarts from the same command line, so they are marked once
+/// (marking Chromium's again took most of 63 ms a round).
+fn eager_state(
+    cached: &mut Option<(Vec<(usize, usize)>, archive_extract::IdState)>,
+    objects: &[ParsedCoff<'_>],
+    summaries: &[Arc<ArchiveSymbols>],
+    symbol_count: usize,
+) -> Result<archive_extract::IdState> {
+    let key: Vec<_> = objects.iter().map(|object| (object.data.as_ptr() as usize, object.data.len())).collect();
+    if let Some((cached_key, state)) = cached.as_ref()
+        && *cached_key == key
+    {
+        return Ok(state.clone());
+    }
+    let mut state = archive_extract::IdState::new(symbol_count)?;
+    state.add_definitions(summaries.iter().flat_map(|symbols| symbols.defined.iter().copied()))?;
+    *cached = Some((key, state.clone()));
+    Ok(state)
 }
 
 /// The names the input objects' weak externals satisfy for lld-link's

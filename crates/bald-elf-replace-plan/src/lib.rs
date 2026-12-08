@@ -3,6 +3,7 @@ use bald_elf_replace_image::Image;
 use bald_elf_replace_object::Object;
 use bald_elf_replace_reloc::Target;
 use bald_elf_replace_spans::Spans;
+use bald_elf_replace_spans::cursor::Cursor;
 use bald_elf_types::{SHF_EXECINSTR, SHF_TLS, SHF_WRITE, SHT_NOBITS, SHT_NOTE, STB_WEAK, STT_FUNC};
 use rustc_hash::{FxHashMap, FxHashSet};
 const SHF_GNU_RETAIN: u64 = 0x20_0000;
@@ -83,24 +84,6 @@ pub fn replaced(objects: &[(&Object<'_>, &Old)], code: bool) -> Spans {
             .filter(|&&(_, _, executable)| executable || !code)
             .map(|&(start, size, _)| (start, size)),
     )
-}
-/// The unused part of a patch segment.
-#[derive(Clone, Copy, Debug)]
-pub struct Cursor {
-    pub next: u64,
-    pub end: u64,
-}
-impl Cursor {
-    pub fn take(&mut self, size: u64, align: u64) -> Result<u64, String> {
-        let align = align.max(1);
-        let at = self.next.div_ceil(align) * align;
-        if at.saturating_add(size) > self.end {
-            let left = self.end.saturating_sub(self.next);
-            return Err(format!("a patch segment is full: {size} bytes asked at {at:#x}, where {left} are left"));
-        }
-        self.next = at + size;
-        Ok(at)
-    }
 }
 pub struct Areas {
     pub code: Cursor,
@@ -514,7 +497,7 @@ fn template(
     }
     let (offsets, laid) = bald_elf_replace_tls::Rebuilt::lay_out(&shapes);
     // Where the loader protects it once relocated, as a full link's is.
-    let area = if areas.relro.end != 0 { &mut areas.relro } else { &mut areas.data };
+    let area = if areas.relro.end() != 0 { &mut areas.relro } else { &mut areas.data };
     let start = area.take(laid.initialized.max(1), laid.align)?;
     for (&((_, i), k, _), offset) in sections.iter().zip(offsets) {
         plan.thread_local.insert((k, i), start + offset);
@@ -918,7 +901,7 @@ fn lay_out(
         // What the loader protects once relocated goes where it does so.
         let area = if executable {
             &mut areas.code
-        } else if section.flags & SHF_WRITE != 0 && areas.relro.end != 0 && name.starts_with(b".data.rel.ro") {
+        } else if section.flags & SHF_WRITE != 0 && areas.relro.end() != 0 && name.starts_with(b".data.rel.ro") {
             &mut areas.relro
         } else if section.flags & SHF_WRITE != 0 {
             &mut areas.data

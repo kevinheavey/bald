@@ -1,4 +1,3 @@
-#![cfg(target_os = "linux")]
 //! lld-link driver policies compared with the reference lld-link: librarian
 //! mode, GNU-style options, `/nodefaultlib` spellings, undersized load
 //! configurations under `/WX` and the default timestamp.
@@ -65,7 +64,7 @@ fn nodefaultlib_matches_the_defaultlib_spelling() {
     let main = pe_object(&t, "main", ".text\n.globl mainCRTStartup\nmainCRTStartup: call foo\nret\n");
     let provider = pe_object(&t, "foo", ".text\n.globl foo\nfoo: ret\n");
     t.tool("llvm-ar", &["rcs", "real.lib", &provider]);
-    std::os::unix::fs::symlink("real.lib", t.path("alias.lib")).unwrap();
+    bald_test_support_base::fs::make_file_link(t.path("real.lib"), t.path("alias.lib")).unwrap();
     for linker in t.lld_pair(Flavor::LldLink) {
         let args = [&["/out:out"][..], &CONSOLE, &[&main, "/defaultlib:alias"]].concat();
         t.run_ok(&linker, &[&args[..], &["/nodefaultlib:real"]].concat());

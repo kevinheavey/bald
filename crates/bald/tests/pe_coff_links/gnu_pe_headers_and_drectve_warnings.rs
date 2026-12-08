@@ -2,7 +2,6 @@
 //! 224-byte optional header, and a `.reloc` slot only when relocations
 //! are enabled), and an unrecognized `.drectve` option is quoted the way
 //! `pe-dll.c` quotes it, without the section's NUL padding.
-#![cfg(target_os = "linux")]
 
 use bald_test_support_pe::pe::{P, has, tools};
 use std::process::{Command, Output};

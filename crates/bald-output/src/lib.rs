@@ -191,8 +191,7 @@ fn write_parallel(request: ParallelWriteRequest<'_, '_>) -> Result<ParallelWrite
     let hash_id = layout.dynamic.info.as_ref().is_none_or(|d| d.layout.android_reloc_count == 0)
         && boundary_chunk > 1
         && layout.metadata.build_id.as_ref().is_some_and(|metadata| {
-            matches!(&metadata.value, BuildId::Hash(n)
-                if *n <= bald_layout_types::BUILD_ID_LEN)
+            metadata.value.hash_len().is_some_and(|len| len <= bald_layout_types::BUILD_ID_LEN)
                 && !layout.sections.outsecs[metadata.section].is_nobits()
         })
         && rayon::current_num_threads() >= 8
@@ -931,7 +930,7 @@ fn write_inner(
         && storage.is_one_shot()
         && cache.is_enabled()
         && !bald_input_cache_io::output_digest::forked()
-        && layout.metadata.build_id.as_ref().is_some_and(|m| matches!(m.value, BuildId::Hash(DIGEST_LEN)))
+        && layout.metadata.build_id.as_ref().is_some_and(|m| m.value.hash_len() == Some(DIGEST_LEN))
         && out.len() as u64 >= bald_retained_build_id::MIN_SIZE
         && rayon::current_thread_index().is_some()
         && rayon::current_num_threads() > 1

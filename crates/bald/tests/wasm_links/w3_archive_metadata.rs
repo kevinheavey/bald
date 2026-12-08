@@ -1,6 +1,5 @@
 //! Archive symbol indexes, bitcode member metadata, conditional exports and
 //! stub-library dependencies, compared with wasm-ld.
-#![cfg(target_os = "linux")]
 
 use crate::harness::{W, execute, execute_with, p, run_ok, wide_flag, widths};
 use bald_test_support_wasm_objects::{LINKERS, Linker};

@@ -11,6 +11,9 @@ pub enum Threads {
     Gnu,
     /// `-thread_count N` (ld64).
     Ld64,
+    /// `BALD_THREADS=N`: lld-link's PDB records the command line, so a
+    /// worker count there would change the output it is meant not to.
+    Env,
 }
 
 impl Threads {
@@ -18,6 +21,7 @@ impl Threads {
         match self {
             Threads::Gnu => vec![format!("--threads={n}")],
             Threads::Ld64 => vec!["-thread_count".into(), n.to_string()],
+            Threads::Env => Vec::new(),
         }
     }
 }
@@ -115,7 +119,7 @@ impl Link {
             command.arg("--no-fork");
         }
         if let Some(n) = run.threads {
-            if run.env_threads {
+            if run.env_threads || matches!(self.threads, Threads::Env) {
                 command.env("BALD_THREADS", n.to_string());
             } else {
                 command.args(self.threads.args(n));

@@ -43,9 +43,8 @@ pub fn patch<T>(
         .write(true)
         .open(&opts.output)
         .map_err(|_| String::from("the output cannot be opened"))?;
-    let identity = bald_input_cache_io::stat_file(&file)
-        .zip(file.metadata().ok())
-        .map(|(identity, metadata)| OutputStamp::of(&metadata, identity))
+    let identity = bald_output_stat::stat_output_file(&file)
+        .map(|stat| OutputStamp::new(stat.identity, stat.change_ns))
         .ok_or_else(|| String::from("the output cannot be read"))?;
     // rustc deletes its output before each link; the proof put the kept copy
     // back, the cached output's bytes as a new file.
@@ -93,9 +92,9 @@ pub fn patch<T>(
     bald_fast_relink_commit::commit_foreign(cache, changes, &dirty);
     snapshot.rename(changes.cache.rename.as_ref().map_or(&[][..], |rename| &rename.renamed[..]));
     // The snapshot names the output as the commit left it.
-    match bald_input_cache_io::stat_path(&opts.output) {
-        Some((metadata, identity)) => {
-            snapshot.output = OutputStamp::of(&metadata, identity);
+    match bald_output_stat::stat_output(&opts.output) {
+        Some(stat) => {
+            snapshot.output = OutputStamp::new(stat.identity, stat.change_ns);
             if snapshot.save(&snapshot_path).is_none() {
                 let _ = std::fs::remove_file(&snapshot_path);
             }
@@ -396,9 +395,9 @@ pub fn follow_null(
         return;
     };
     let path = path_beside(cache_path);
-    match bald_input_cache_io::stat_path(output) {
-        Some((metadata, after)) => {
-            bald_wasm_incr_snapshot::follow(&path, before, OutputStamp::of(&metadata, after), renamed);
+    match bald_output_stat::stat_output(output) {
+        Some(after) => {
+            bald_wasm_incr_snapshot::follow(&path, before, OutputStamp::new(after.identity, after.change_ns), renamed);
         }
         None => {
             let _ = std::fs::remove_file(&path);

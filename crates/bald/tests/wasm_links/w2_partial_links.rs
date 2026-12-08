@@ -1,5 +1,3 @@
-#![cfg(target_os = "linux")]
-
 use crate::harness::{BALD, LLD, W, execute, p, read, tool, tool_in, width, yaml_values};
 use bald_test_support_wasm_objects::node_runs_wasm64;
 use bald_test_support_wasm_reader::sections;
@@ -289,5 +287,28 @@ fn partial_retained_data_segment() {
     for inputs in [obj.clone(), w.partial(&[&obj], &[], BALD)] {
         let out = w.link(&[&inputs], &["--gc-sections", "--no-stack-first", "--global-base=1024"], BALD);
         assert_eq!(execute(&out, "new DataView(e.memory.buffer).getUint32(1024,true)"), json!(0x12345678));
+    }
+}
+
+#[test]
+fn partial_table_offsets_survive_a_new_base_in_the_final_link() {
+    let Some(w) = W::with(&["obj2yaml"]) else { return };
+    let object = w.obj(
+        "slots",
+        "static int f(void) { return 37; } int plain(void) { return 9; }\n\
+         unsigned long slot(void) { return (unsigned long)&f; }",
+        &["-fPIC", "-O2"],
+    );
+    for producer in [BALD, LLD] {
+        let partial = w.partial(&[&object], &["--table-base=7"], producer);
+        let yaml = tool("obj2yaml", &[p(&partial)]).stdout;
+        let table = yaml.split("Field:           __indirect_function_table").nth(1).unwrap();
+        assert_eq!(yaml_values(table, "Minimum")[0], "0x8");
+        let elem = yaml.split("Type:            ELEM").nth(1).unwrap();
+        assert_eq!(yaml_values(elem, "Value")[0], "7");
+        for consumer in [BALD, LLD] {
+            let out = w.link(&[&partial], &["--export=slot", "--export-table", "--table-base=13"], consumer);
+            assert_eq!(execute(&out, "[e.slot(), e.__indirect_function_table.get(e.slot())()]"), json!([13, 37]));
+        }
     }
 }

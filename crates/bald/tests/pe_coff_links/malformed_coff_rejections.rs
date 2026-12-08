@@ -209,3 +209,30 @@ fn string_tables_may_be_empty_or_end_without_a_terminator_after_names() {
         f.raw(Linker::Bald, &[&entry, &object], &["/debug"]);
     }
 }
+
+/// Wild #3025 (github.com/wild-linker/wild): a section whose raw data runs
+/// past the end of the object file panicked with an out-of-bounds slice.
+/// The extent must be checked, including against u32 overflow.
+#[test]
+fn section_raw_data_past_end_of_file_is_rejected() {
+    if !available(&[]) {
+        return;
+    }
+    let f = Fixture::new();
+    let consumer = f.cc("consumer", ".text\n.globl entry\nentry:\nmovl value(%rip), %eax\nret\n", Arch::X64);
+    for (case, patch) in [("one_past", 1u32), ("far_past", 0x1000), ("wraps", u32::MAX)] {
+        let provider = f.cc(case, ".text\n.globl value\nvalue:\n.long 42\nret\n", Arch::X64);
+        let mut data = std::fs::read(&provider).unwrap();
+        let header = (0..usize::from(u16::from_le_bytes([data[2], data[3]])))
+            .map(|index| 20 + 40 * index)
+            .find(|&at| data[at..at + 8].starts_with(b".text"))
+            .expect(".text header");
+        let pointer = u32_at(&data, header + 20);
+        let size = if patch == u32::MAX { u32::MAX } else { data.len() as u32 - pointer + patch };
+        put32(&mut data, header + 16, size);
+        std::fs::write(&provider, data).unwrap();
+        let error = bald_fails(&f, case, &[&consumer, &provider], &["/entry:entry"], 1);
+        assert!(!error.contains("panicked"), "{case}: {error}");
+        assert!(!error.is_empty(), "{case}: no diagnostic");
+    }
+}

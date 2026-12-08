@@ -307,7 +307,13 @@ fn prepopulate_full_link(
         !args.elf.layout.gc_sections
             && args.common.icf == bald_args_common::IcfArg::None
             && !args.elf.linking.incremental,
+        args.elf.linking.incremental,
     )
+    .inspect(|_| {
+        if args.common.stats && output_transaction.staging().prefers_fresh_sparse() {
+            eprintln!("bald: output room: left a hole (busy machine)");
+        }
+    })
 }
 
 type ScriptedArgs<'view, 'arg> = (Cow<'view, bald_args_common::CommonArgs<'arg>>, bald_args_elf::ElfArgs);

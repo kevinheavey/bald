@@ -20,3 +20,23 @@ fn the_no_threads_literal_remains_an_operand() {
     assert_eq!(opts.threads, Some(2));
     assert_eq!(opts.output.to_str(), Some("--no-threads"));
 }
+
+#[test]
+fn lto_adapters_reuse_pool_width_unless_explicitly_overridden() {
+    let mut opts = bald_wasm_options::Options::default();
+    assert_eq!(opts.lto_workers(4), 4);
+    assert_eq!(opts.lto_workers(1), 1);
+    opts.threads = Some(2);
+    assert_eq!(opts.lto_workers(8), 2);
+    for (flags, linker, jobs) in [
+        (&["--threads=010"][..], 8, 10),
+        (&["--threads=0x2", "--thinlto-jobs=6"], 2, 6),
+        (&["--thinlto-jobs=0", "--threads=2"], 2, 0),
+        (&["--threads=2", "--thinlto-jobs="], 2, 0),
+    ] {
+        let args = [&["-o", "out", "a.o"][..], flags].concat();
+        let (opts, _) = parse(&args, false).unwrap().unwrap();
+        assert_eq!(opts.threads, Some(linker));
+        assert_eq!(opts.lto_workers(4), jobs);
+    }
+}

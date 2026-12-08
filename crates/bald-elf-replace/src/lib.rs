@@ -6,7 +6,8 @@ use bald_elf_replace_arch::Machine;
 use bald_elf_replace_elf::Writes;
 use bald_elf_replace_image::Image;
 use bald_elf_replace_object::Object;
-use bald_elf_replace_plan::{Areas, Cursor, Old};
+use bald_elf_replace_plan::{Areas, Old};
+use bald_elf_replace_spans::cursor::Cursor;
 use bald_elf_replace_state::{Area, State};
 pub struct Changed<'a> {
     pub key: String,
@@ -74,39 +75,8 @@ pub struct Patched {
     pub state: State,
     pub unexported: Vec<Vec<u8>>,
 }
-fn cursor(area: Area) -> Cursor {
-    Cursor { next: area.vaddr + area.used, end: area.end() }
-}
-/// Donated slots can overlap the donor's or receiver's section records.
-/// Only that rare history needs an unchanged-owner range proof; ordinary
-/// patches neither collect nor sort the prior objects' storage.
-fn ownership(state: &State, changed: &[Changed<'_>]) -> Result<(), String> {
-    if !state.shared_ownership {
-        return Ok(());
-    }
-    let keys: rustc_hash::FxHashSet<&str> = changed.iter().map(|c| c.key.as_str()).collect();
-    let mut kept: Vec<(u64, u64)> = state
-        .objects
-        .iter()
-        .filter(|object| !keys.contains(object.key.as_str()))
-        .flat_map(|object| object.ranges.iter())
-        .filter(|&&(_, size, _)| size != 0)
-        .map(|&(start, size, _)| (start, start.saturating_add(size)))
-        .collect();
-    kept.sort_unstable();
-    let mut end = 0;
-    for range in &mut kept {
-        end = end.max(range.1);
-        range.1 = end;
-    }
-    for range in changed.iter().flat_map(|c| c.old.replaced()).filter(|&&(_, size, _)| size != 0) {
-        let &(start, size, _) = range;
-        let after = kept.partition_point(|&(at, _)| at < start.saturating_add(size));
-        if after != 0 && kept[after - 1].1 > start {
-            return Err("a changed range overlaps storage owned by another object after a donation".into());
-        }
-    }
-    Ok(())
+fn cursor(area: Area) -> Result<Cursor, &'static str> {
+    Cursor::new(area.vaddr, area.used, area.capacity)
 }
 /// Cached placements cannot prove which observable GC table records
 /// died: an image with a table a program walks, or one ordered by other
@@ -160,6 +130,7 @@ pub fn patch(
     changed: &[Changed<'_>],
     options: &Options<'_>,
     generation: [u8; 16],
+    replan: &bald_elf_replace_replan::Slot,
 ) -> Result<Patched, Refused> {
     let data = image.elf.data;
     let machine = image.machine.ok_or("only x86-64, AArch64 and RISC-V images are re-placed")?;
@@ -180,12 +151,18 @@ pub fn patch(
     }
     let mut state =
         state.unwrap_or_else(|| bald_elf_replace_first::first(image, generation, data.len() as u64, options.room));
-    ownership(&state, changed)?;
+    let replaced = changed.iter().flat_map(|c| c.old.replaced()).map(|&(start, size, _)| (start, size));
+    let keys: rustc_hash::FxHashSet<&str> = changed.iter().map(|c| c.key.as_str()).collect();
+    state.overlaps(|key| keys.contains(key), replaced)?;
     let rodata_end = bald_elf_replace_dynsym::rodata_limit(&state)?;
-    let mut rodata = cursor(state.rodata);
-    rodata.end = rodata_end;
-    let (relro, room) = (cursor(state.relro), state.relro.vaddr);
-    let mut areas = Areas { code: cursor(state.code), rodata, data: cursor(state.data), relro, room };
+    let rodata = Area { capacity: rodata_end - state.rodata.vaddr, ..state.rodata };
+    let mut areas = Areas {
+        code: cursor(state.code)?,
+        rodata: cursor(rodata)?,
+        data: cursor(state.data)?,
+        relro: cursor(state.relro)?,
+        room: state.relro.vaddr,
+    };
     let objects: Vec<_> = changed.iter().map(|c| (&c.object, &c.old)).collect();
     if machine == Machine::Riscv64 {
         bald_elf_replace_riscv::check(image, &objects)?;
@@ -237,7 +214,11 @@ pub fn patch(
         unfold: movable.clone(),
         template: options.template.map(|order| changed.iter().map(|c| order.get(&c.key).copied()).collect()),
     };
-    let mut plan = bald_elf_replace_plan::plan(image, &objects, &mut areas, &options)?;
+    let shared = options.shared.is_some();
+    let keys = || changed.iter().map(|c| c.key.as_str());
+    let mut plan = replan.take_or(keys(), shared, &options.imports, &mut areas, |areas| {
+        bald_elf_replace_plan::plan(image, &objects, areas, &options)
+    })?;
     if plan.retemplate {
         return Err(Refused::Template);
     }
@@ -251,8 +232,14 @@ pub fn patch(
     if let moves @ [_, ..] = moves(&plan).as_slice() {
         return Err(Refused::Moves(moves.to_vec()));
     }
+    // Asked before resolution, which it does not read.
+    if let Some(Err(refused)) = kept.map(|kept| kept(&objects, &plan)) {
+        if matches!(refused, Refused::Retry) && !shared {
+            replan.leave(keys(), plan, areas, &options.imports);
+        }
+        return Err(refused);
+    }
     bald_elf_replace_resolve::resolve(image, &objects, &mut areas, &options, &mut plan)?;
-    kept.map_or(Ok(()), |kept| kept(&objects, &plan))?;
     let loads = options_stands.map(|stands| bald_elf_replace_riscv::exports(image, &objects, &plan, stands));
     let loads = loads.transpose()?.unwrap_or_default();
     // An AArch64 link says of its procedure linkage table, in dynamic
@@ -287,10 +274,10 @@ pub fn patch(
             laid.live[section] = false;
         }
     }
-    state.code.used = areas.code.next - state.code.vaddr;
-    state.rodata.used = areas.rodata.next - state.rodata.vaddr;
-    state.data.used = areas.data.next - state.data.vaddr;
-    state.relro.used = areas.relro.next - state.relro.vaddr;
+    state.code.used = areas.code.next() - state.code.vaddr;
+    state.rodata.used = areas.rodata.next() - state.rodata.vaddr;
+    state.data.used = areas.data.next() - state.data.vaddr;
+    state.relro.used = areas.relro.next() - state.relro.vaddr;
     let bindings = bald_elf_replace_symtab::Bindings {
         hidden: hidden_form,
         called: &plan.gnu_called,

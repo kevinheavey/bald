@@ -40,7 +40,7 @@ pub fn check_outputs(opts: &Options, cache: Option<&Path>, context: &InputContex
             !opts.trace
                 && opts.trace_symbols.is_empty()
                 && !opts.print_map
-                && !opts.print_gc
+                && !opts.gc.reports()
                 && !opts.map.as_deref().is_some_and(names_stdout)
                 && !opts.why_extract.as_deref().is_some_and(names_stdout),
             "cannot write both a WebAssembly module and text reports to standard output"

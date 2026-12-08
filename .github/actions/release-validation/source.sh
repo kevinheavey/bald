@@ -3,6 +3,9 @@ set -eu -o pipefail
 
 # Build from the release source set, including Cargo's host configuration.
 inputs=(Cargo.toml Cargo.lock rust-toolchain.toml .cargo crates third-party LICENSE scripts/link-ordered.sh)
+# The bald package ships src, build.rs and symbol-order. Its integration suite
+# runs from the checkout and does not participate in any release binary build.
+inputs+=(':(exclude)crates/bald/tests')
 src="$RUNNER_TEMP/bald-release-source"
 mkdir "$src"
 archive="$RUNNER_TEMP/bald-release-source.tar"
@@ -10,9 +13,8 @@ archive="$RUNNER_TEMP/bald-release-source.tar"
 git archive --mtime=2000-01-01T00:00:00Z -o "$archive" 'HEAD^{tree}' -- "${inputs[@]}"
 tar -xf "$archive" -C "$src"
 
-# Only the universal group reuses its final output. An unknown runner image
-# can still build and validate normally.
-if [[ "$RELEASE_GROUP" == universal-macho && -n "${ImageVersion:-}" ]]; then
+# Build from source whenever the runner image is unknown.
+if [[ -n "${ImageVersion:-}" ]]; then
     key=$({
         sha256sum < "$archive"
         git ls-tree -rz HEAD -- .github/actions .github/workflows/ci.yml
@@ -21,7 +23,10 @@ if [[ "$RELEASE_GROUP" == universal-macho && -n "${ImageVersion:-}" ]]; then
             "${CC:-}" "${CXX:-}" "${CFLAGS:-}" "${CXXFLAGS:-}" "${LDFLAGS:-}"
         rustc -vV
         cargo -V
-        dpkg-query -W
+        # The same Ubuntu image ships different kernel and VM packages on AWS
+        # and Azure. Only the native build tools and SDKs affect this build.
+        dpkg-query -W '*-dev' 'binutils*' 'clang*' 'libclang*' 'llvm*' 'libllvm*' 'lld*' \
+            'gcc*' 'g++*' 'libgcc*' 'libstdc++*' 'libc6*' 'zlib1g*' 'libzstd*'
     } | sha256sum)
     echo "key=${key%% *}" >> "$GITHUB_OUTPUT"
 fi

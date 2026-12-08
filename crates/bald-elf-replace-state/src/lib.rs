@@ -186,6 +186,40 @@ impl Fetching {
     }
 }
 impl State {
+    /// Donated slots can overlap the donor's or receiver's section records.
+    /// Only that rare history needs an unchanged-owner range proof; ordinary
+    /// patches neither collect nor sort the prior objects' storage.
+    /// `changed` tells the changed objects' keys, `replaced` the (start,
+    /// size) ranges they leave.
+    pub fn overlaps(
+        &self,
+        changed: impl Fn(&str) -> bool,
+        replaced: impl Iterator<Item = (u64, u64)>,
+    ) -> Result<(), String> {
+        if !self.shared_ownership {
+            return Ok(());
+        }
+        let mut kept: Vec<(u64, u64)> = (self.objects.iter())
+            .filter(|object| !changed(object.key.as_str()))
+            .flat_map(|object| object.ranges.iter())
+            .filter(|&&(_, size, _)| size != 0)
+            .map(|&(start, size, _)| (start, start.saturating_add(size)))
+            .collect();
+        kept.sort_unstable();
+        let mut end = 0;
+        for range in &mut kept {
+            end = end.max(range.1);
+            range.1 = end;
+        }
+        for (start, size) in replaced.filter(|&(_, size)| size != 0) {
+            let after = kept.partition_point(|&(at, _)| at < start.saturating_add(size));
+            if after != 0 && kept[after - 1].1 > start {
+                return Err("a changed range overlaps storage owned by another object after a donation".into());
+            }
+        }
+        Ok(())
+    }
+
     pub fn end(&self) -> u64 {
         let segments = [self.code, self.rodata, self.data].map(|a| a.offset + a.capacity);
         (self.regions.iter()).map(|r| r.offset + r.capacity).chain(segments).max().unwrap_or(0)

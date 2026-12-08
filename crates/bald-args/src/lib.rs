@@ -105,14 +105,15 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
             false
         }
     };
-    // All LLD-named frontends expose their compatibility level to build tools.
+    // The banner names the personality the link will use, so plain `ld`
+    // (LLD semantics unless invoked as `ld.bfd`) does not claim to be GNU ld.
+    let elf_lld = lld && !matches!(driver, bald_driver_options::Driver::Mingw);
     let version = || {
         bald_driver_options::info::version(program).unwrap_or_else(|| {
             if program.is_some_and(names_lld_link_or_ld64) {
                 bald_args_gnu_defaults::lld_version(false)
             } else {
-                use bald_args_spelling::program::name;
-                bald_args_gnu_defaults::version(syntax || matches!(name(program), Some("bald" | "bald-elf")))
+                bald_args_gnu_defaults::version(syntax || elf_lld)
             }
         })
     };
@@ -249,7 +250,7 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
             }
             if lld
                 && !pe_gnu
-                && let Some(error) = state.input.lld_brackets.error()
+                && let Some(error) = state.input.groups.lld_error()
             {
                 bail!("{error}");
             }
@@ -350,20 +351,21 @@ fn check_lld_globs(diagnostics: &Diagnostics, state: &ParseState<'_>) -> Result<
     Ok(())
 }
 
-struct FinalizedPaths {
+struct FinalizedOptions {
+    build_id: Option<bald_args_elf::BuildId>,
     auxiliary_files: Vec<PathBuf>,
     separate_debug_file: Option<PathBuf>,
     time_trace: Option<PathBuf>,
 }
 
-fn finalize_state(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> Result<FinalizedPaths> {
+fn finalize_state(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> Result<FinalizedOptions> {
     bald_args_lto::validate_thread_jobs(state)?;
     if state.common.mode.lld() {
         check_lld_globs(diagnostics, state)?;
     }
-    if let Some(error) = state.elf_layout.build_id_error.take() {
-        return Err(error);
-    }
+    let selection = std::mem::take(&mut state.elf_layout.build_id);
+    let ignored_style = matches!(selection, bald_args_build_id::Selection::IgnoredStyle);
+    let build_id = selection.resolve()?;
     bald_args_startup::prepend(state);
     if !state.common.output_explicit
         && let Some(output) = state.script.output_from_script.take()
@@ -444,7 +446,7 @@ fn finalize_state(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> Resu
     }
     bald_args_script::validate_classes(state.script.script_sections.as_ref())?;
     bald_args_script::apply_address_overrides(state);
-    if state.elf_layout.build_id_ignored {
+    if ignored_style {
         diagnostics.warn(format_args!("unrecognized --build-id style ignored"));
     }
     for value in state.elf_link.ignored_z.drain(..) {
@@ -593,7 +595,8 @@ fn finalize_state(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> Resu
         .common
         .time_trace_on
         .then(|| state.common.time_trace.take().unwrap_or_else(|| beside_output(".time-trace.json")));
-    Ok(FinalizedPaths { auxiliary_files: std::mem::take(&mut state.common.aux_files), separate_debug_file, time_trace })
+    let auxiliary_files = std::mem::take(&mut state.common.aux_files);
+    Ok(FinalizedOptions { build_id, auxiliary_files, separate_debug_file, time_trace })
 }
 
 fn build_common_args<'arg>(
@@ -619,7 +622,6 @@ fn build_common_args<'arg>(
         fork,
         quick_exit,
         threads,
-        invalid_thread_jobs: _,
         icf,
         llvm_options,
         fatal_warnings,
@@ -674,7 +676,7 @@ fn build_common_args<'arg>(
         llvm_options,
         fork,
         quick_exit,
-        threads,
+        threads: threads.workers(),
         fatal_warnings,
         no_warnings,
         dependency_file,
@@ -732,7 +734,7 @@ fn finish_parse<'arg>(
     }
     let left_shared_mode = state.common.mode.saw_shared() && !state.common.mode.shared();
     bald_args_incremental::finish(&mut state, incremental);
-    let FinalizedPaths { auxiliary_files: aux_files, separate_debug_file, time_trace } =
+    let FinalizedOptions { build_id, auxiliary_files: aux_files, separate_debug_file, time_trace } =
         finalize_state(diagnostics, &mut state)?;
     state.finish_map_file(pe_gnu);
     // GNU ld's lang_end lists the entry as an undefined -u name, except in
@@ -766,7 +768,7 @@ fn finish_parse<'arg>(
         input_stack: _,
     } = state;
     optimization.opt_level = Some(macho.optimize);
-    let InputState { inputs, lib_dirs, as_needed, link_static, lld_brackets, lld_options, .. } = input;
+    let InputState { inputs, lib_dirs, as_needed, link_static, groups, lld_options, .. } = input;
 
     let no_section_headers = elf_link.z.no_section_headers;
     let allow_multiple_def = elf_link.z.multiple_definitions.allowed();
@@ -784,7 +786,7 @@ fn finish_parse<'arg>(
     pe.call_graph_order = optimization.call_graph_order.clone();
     pe.call_graph_order_file = optimization.call_graph_order_file;
     let mut elf = build_elf_args(
-        ElfBuildStates { lld, elf_layout, elf_link, elf_dynamic, diagnostics, script, optimization },
+        ElfBuildStates { lld, build_id, elf_layout, elf_link, elf_dynamic, diagnostics, script, optimization },
         (output_kind, left_shared_mode),
         separate_debug_file,
         aux_hash,
@@ -793,7 +795,7 @@ fn finish_parse<'arg>(
         as_needed,
     )?;
     bald_args_ordering_fragment::apply(&mut elf)?;
-    elf.linking.lld_bracket_error = lld_brackets.error();
+    elf.linking.lld_bracket_error = groups.lld_error();
     elf.linking.lld_options = lld_options;
     if elf.linking.in_implib.is_some() && !elf.linking.cmse_implib {
         bail!("--in-implib may not be used without --cmse-implib");

@@ -178,6 +178,17 @@ class ArtifactValidationTests(unittest.TestCase):
         self.assertFalse(saved["complete"])
         self.assertFalse(saved["artifact_archive"]["complete"])
 
+    def test_finalizing_after_validation_reads_the_archive_once(self):
+        self.retain_all()
+        audit = benchmark.verify_sample_archive
+        with patch.object(benchmark, "verify_sample_archive", side_effect=audit) as verify:
+            self.validate()
+            benchmark.archive_final_outputs(self.path, audited=True)
+            self.assertEqual(verify.call_count, 1)
+            benchmark.archive_final_outputs(self.path)
+            self.assertEqual(verify.call_count, 2)
+        self.assertTrue(json.loads(self.path.read_text())["artifact_archive"]["complete"])
+
     def prepare_recovery(self):
         self.retain_all()
         self.input = self.root / "input.obj"

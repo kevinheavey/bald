@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-args-build-id.workspace = true
 bald-error-core.workspace = true
 bald-env.workspace = true
 bald-args-ordering-fragment.workspace = true
@@ -48,6 +49,7 @@ bald-args-spelling.workspace = true
 bald-version-script.workspace = true
 
 [dev-dependencies]
+bald-args-elf-formats.workspace = true
 bald-args-targets = { path = "../bald-args-targets" }
 bald-args-pe = { path = "../bald-args-pe" }
 tempfile.workspace = true

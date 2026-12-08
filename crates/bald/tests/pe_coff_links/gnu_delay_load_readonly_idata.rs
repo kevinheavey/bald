@@ -1,5 +1,3 @@
-#![cfg(target_os = "linux")]
-
 use bald_test_support_pe::pe::{P, has, output_with_timeout, pe_command};
 use std::path::Path;
 use std::process::Command;

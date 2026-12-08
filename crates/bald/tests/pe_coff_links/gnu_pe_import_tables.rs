@@ -6,7 +6,6 @@
 //!   the null descriptor it adds;
 //! - SizeOfInitializedData counts only SEC_DATA output, which script data
 //!   statements alone (the ctor lists in `.rdata`) do not give.
-#![cfg(target_os = "linux")]
 
 use crate::lld_link_fixture::{Image, u32_at};
 use bald_test_support_pe::pe::{P, has, tools};

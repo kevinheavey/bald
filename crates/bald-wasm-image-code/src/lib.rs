@@ -51,12 +51,12 @@ pub fn emit(input: Input<'_, '_>) -> Result<()> {
     let objects = patcher.objects;
     // Padding is an object property. Scanning all its bodies for each emitted
     // function makes large code-only objects quadratic.
-    let padded: Vec<bool> = if opts.incremental && !opts.compress_relocations {
+    let padded: Vec<bool> = if opts.incremental && !opts.sections.compressed() {
         objects.iter().map(|object| bald_wasm_incr_fingerprint::padded(object, true)).collect()
     } else {
         Vec::new()
     };
-    let direct_size = (!opts.compress_relocations && code_offset >= 128 * 1024)
+    let direct_size = (!opts.sections.compressed() && code_offset >= 128 * 1024)
         .then(|| code_tail.as_ref().ok())
         .flatten()
         .and_then(|tail| (code_offset as usize).checked_add(tail.len()))
@@ -98,7 +98,7 @@ pub fn emit(input: Input<'_, '_>) -> Result<()> {
     };
     uint(code_out, function_count);
     code_out.extend_from_slice(code_prefix);
-    if opts.compress_relocations {
+    if opts.sections.compressed() {
         for bytes in &compressed_bodies[..signature_prefix] {
             blob(code_out, bytes);
         }

@@ -1,9 +1,57 @@
 #![forbid(unsafe_code)]
+mod spelling;
 use anyhow::{Context, Result, ensure};
+use bald_args_diagnostics::ColorMode;
 use bald_error::implementation::{io_context_message, literal, message, missing, missing_message};
+use bald_lld_lto_options::wasm::{Requests as WorkerRequests, ThreadError};
 use bald_wasm_binary::build_id;
-use bald_wasm_options::{Options, OutputKind, Threading, Unresolved};
+use bald_wasm_memory_policy::args::{Operand, Requests};
+use bald_wasm_options::Options;
+use bald_wasm_output_kind as output;
+use bald_wasm_unresolved::{Flag as UnresolvedFlag, Requests as UnresolvedRequests};
 use std::path::PathBuf;
+#[cold]
+fn configuration_error(
+    partitions: Option<&str>,
+    unresolved: Option<&str>,
+    numbers: Option<bald_wasm_memory_policy::args::Errors<'_, '_>>,
+    threads: Option<ThreadError>,
+    build_id: Option<build_id::StyleError<'_>>,
+    interfaces: Option<output::InterfaceConflicts>,
+    limit: usize,
+) -> anyhow::Error {
+    let partitions = partitions.map(|v| format!("--lto-partitions={v}: number expected, but got '{v}'"));
+    let unresolved = unresolved.map(|v| format!("unknown --unresolved-symbols value: {v}"));
+    let threads = threads.map(|error| match error {
+        ThreadError::Invalid(v) => format!("--threads: expected a positive integer, but got '{v}'"),
+        ThreadError::AboveLimit(v) => format!("--threads: expected a count in 1..={}, got {v}", bald_env::MAX_THREADS),
+    });
+    let numbers = numbers.into_iter().flat_map(|errors| errors.diagnostics()).map(|error| error.to_string());
+    let build_id = build_id.map(|error| error.to_string());
+    let interfaces = interfaces.into_iter().flat_map(output::InterfaceConflicts::messages).map(str::to_owned);
+    message(
+        output::limit_errors(
+            partitions.into_iter().chain(unresolved).chain(numbers).chain(threads).chain(build_id).chain(interfaces),
+            limit,
+        )
+        .collect::<Vec<_>>()
+        .join("\n"),
+    )
+}
+#[cold]
+fn link_error(
+    link: Option<output::link::Errors<'_>>,
+    backend: Option<bald_lld_lto_options::wasm::BackendErrors>,
+    limit: usize,
+) -> anyhow::Error {
+    let partitions = backend
+        .as_ref()
+        .filter(|e| e.zero_partitions())
+        .map(|_| "--lto-partitions: number of threads must be > 0".to_owned());
+    let jobs = backend.and_then(|e| e.invalid_jobs()).map(|text| format!("--thinlto-jobs: invalid job count: {text}"));
+    let errors = output::link::Errors::with_workers(link, partitions.into_iter().chain(jobs));
+    message(output::limit_errors(errors, limit).collect::<Vec<_>>().join("\n"))
+}
 fn trim_allowlist(line: &str) -> &str {
     let bytes = line.as_bytes();
     let padding = |b: &u8| *b == b' ' || b.wrapping_sub(b'\t') <= b'\r' - b'\t';
@@ -12,84 +60,6 @@ fn trim_allowlist(line: &str) -> &str {
     // Only single-byte ASCII padding is removed, preserving UTF-8 boundaries.
     &line[start..end]
 }
-fn option_key(key: &str) -> &str {
-    const GNU: &[&str] = &[
-        "--Bsymbolic",
-        "--Bdynamic",
-        "--Bstatic",
-        "--allow-multiple-definition",
-        "--no-allow-multiple-definition",
-        "--build-id",
-        "--color-diagnostics",
-        "--no-color-diagnostics",
-        "--compress-relocations",
-        "--demangle",
-        "--no-demangle",
-        "--emit-relocs",
-        "--error-unresolved-symbols",
-        "--export-dynamic",
-        "--no-export-dynamic",
-        "--end-lib",
-        "--entry",
-        "--fatal-warnings",
-        "--no-fatal-warnings",
-        "--gc-sections",
-        "--no-gc-sections",
-        "--help",
-        "--mllvm",
-        "--Map",
-        "--noinhibit-exec",
-        "--pie",
-        "--no-pie",
-        "--print-gc-sections",
-        "--no-print-gc-sections",
-        "--print-map",
-        "--relocatable",
-        "--rpath",
-        "--rsp-quoting",
-        "--shared",
-        "--stack-first",
-        "--no-stack-first",
-        "--start-lib",
-        "--strip-all",
-        "--strip-debug",
-        "--threads",
-        "--trace",
-        "--trace-symbol",
-        "--undefined",
-        "--unresolved-symbols",
-        "--verbose",
-        "--version",
-        "--warn-unresolved-symbols",
-        "--wrap",
-        "--allow-undefined",
-        "--import-undefined",
-        "--allow-undefined-file",
-        "--export",
-        "--export-if-defined",
-        "--keep-section",
-        "--soname",
-        "--whole-archive",
-        "--no-whole-archive",
-        "--features",
-        "--extra-features",
-        "--call_shared",
-        "--dy",
-        "--dn",
-        "--non_shared",
-        "--static",
-        "--disable-verify",
-        "--save-temps",
-    ];
-    match key {
-        "-E" => "--export-dynamic",
-        "-V" => "-v",
-        "--library" | "-library" => "-l",
-        "--library-path" | "-library-path" => "-L",
-        _ => GNU.iter().copied().find(|name| &name[1..] == key).unwrap_or(key),
-    }
-}
-
 fn integer<T: std::str::FromStr>(text: &str) -> Result<T> {
     if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) {
         return Err(message(format!("number expected: {text}")));
@@ -195,7 +165,9 @@ fn parse_with(
     let mut opts =
         Options { reproduce: bald_env::get(bald_env::Var::LldReproduce).map(PathBuf::from), ..Options::default() };
     let mut explicit_output = false;
+    let mut link = output::link::LinkOptions::default();
     let mut repro = false;
+    let mut memory: Option<Requests> = None;
     let mut explicit_table_base = false;
     opts.lto_adapter.process_lifetime = process_lifetime;
     let original_args = args;
@@ -209,29 +181,30 @@ fn parse_with(
     let mut search = Vec::<PathBuf>::new();
     let mut whole = false;
     let mut start_lib = None;
-    let mut allow_all_undefined = false;
+    let mut unresolved = UnresolvedRequests::default();
     let mut allow_muldefs = false;
     let mut static_libraries = None;
-    let mut explicit_gc = None;
+    let mut print_gc = false;
     // BALD_INCREMENTAL, which `--[no-]incremental` overrides.
     let mut explicit_incremental = requested_incremental;
     let mut explicit_merge_data_segments = None;
-    let mut explicit_entry = false;
     let mut explicit_export_dynamic = None;
-    let (mut named_memory_import, mut named_memory_export) = (None, None);
-    let mut explicit_memory_export = false;
+    let mut memory_names = output::memory::Requests::default();
     let mut unknown_z = Vec::new();
     // The inputs in command-line order, with whether each is in a
     // --whole-archive span.
     let mut inputs = Vec::<(Named, bool)>::new();
-    let (mut relocatable, mut shared, mut pie) = (false, false, false);
-    let (mut shared_memory, mut cooperative_threading) = (false, false);
+    let mut output = output::Requests::default();
+    let mut table = output::table::Requests::default();
+    let mut threading = output::ThreadRequests::default();
     let mut print_version = false;
     let (mut help, mut version) = (false, false);
-    let (mut invalid_thread_jobs, mut explicit_lto_jobs) = (None, false);
+    let mut workers: Option<WorkerRequests> = None;
     // The -Bstatic/-Bdynamic state at each input; an argument that adds
     // inputs never changes the state.
     let mut input_modes = Vec::new();
+    let mut build_id = build_id::Request::default();
+    let mut color_option = None;
     let mut option_error = None;
     while let Some(arg) = args.next() {
         input_modes.resize(inputs.len(), static_libraries);
@@ -240,127 +213,16 @@ fn parse_with(
             inputs.push((Named::Path(path), whole));
             continue;
         }
-        // wasm-ld skips an empty argument (`-Wl,` leaves one).
-        if arg.is_empty() {
+        if !arg.starts_with('-') {
+            // wasm-ld skips an empty argument (`-Wl,` leaves one).
+            if !arg.is_empty() {
+                opts.direct_inputs.push((arg.as_ptr() as usize, arg.len()));
+                inputs.push((Named::Path(arg.into()), whole));
+            }
             continue;
         }
-        // A joined short option keeps an `=` in its value: `-o=out` names `=out`.
-        let joined_eq = ["-o=", "-e=", "-u=", "-l=", "-L=", "-y="].iter().find(|prefix| arg.starts_with(**prefix));
-        let (key, inline) = match joined_eq {
-            Some(prefix) => (&arg[..2], Some(&arg[prefix.len() - 1..])),
-            None => arg.split_once('=').map_or((arg, None), |(k, v)| (k, Some(v))),
-        };
-        let key = option_key(key);
-        let (key, inline) = ["-o", "-O", "-e", "-z", "-m", "-L", "-l", "-u", "-y"]
-            .into_iter()
-            .find(|prefix| key.starts_with(prefix) && key.len() > prefix.len())
-            .map_or((key, inline), |prefix| (prefix, Some(&arg[prefix.len()..])));
         let parsed = (|| -> Result<()> {
-            if inline.is_some()
-                && matches!(
-                    key,
-                    "--verbose"
-                        | "--print-map"
-                        | "-M"
-                        | "--trace"
-                        | "-t"
-                        | "--time"
-                        | "--stats"
-                        | "--perf"
-                        | "-perf"
-                        | "--repro"
-                        | "-repro"
-                        | "--fork"
-                        | "-fork"
-                        | "--no-fork"
-                        | "-no-fork"
-                        | "--incremental"
-                        | "--no-incremental"
-                        | "--no-threads"
-                        | "--print-gc-sections"
-                        | "--no-print-gc-sections"
-                        | "-r"
-                        | "--relocatable"
-                        | "--shared"
-                        | "-shared"
-                        | "--pie"
-                        | "-pie"
-                        | "--no-pie"
-                        | "--Bsymbolic"
-                        | "-Bsymbolic"
-                        | "--demangle"
-                        | "--no-demangle"
-                        | "--Bstatic"
-                        | "-Bstatic"
-                        | "--static"
-                        | "-static"
-                        | "--non_shared"
-                        | "-non_shared"
-                        | "--dn"
-                        | "-dn"
-                        | "--Bdynamic"
-                        | "-Bdynamic"
-                        | "--call_shared"
-                        | "-call_shared"
-                        | "--dy"
-                        | "-dy"
-                        | "--experimental-pic"
-                        | "--check-features"
-                        | "--no-check-features"
-                        | "--merge-data-segments"
-                        | "--no-merge-data-segments"
-                        | "--shared-memory"
-                        | "--cooperative-threading"
-                        | "--compress-relocations"
-                        | "--no-growable-memory"
-                        | "--emit-relocs"
-                        | "--noinhibit-exec"
-                        | "--allow-multiple-definition"
-                        | "--no-allow-multiple-definition"
-                        | "--save-temps"
-                        | "--thinlto-emit-index-files"
-                        | "--thinlto-emit-imports-files"
-                        | "--lto-debug-pass-manager"
-                        | "--disable-verify"
-                        | "--stack-first"
-                        | "--no-stack-first"
-                        | "--help"
-                        | "--help-all"
-                        | "--help-hidden"
-                        | "-h"
-                        | "--version"
-                        | "-v"
-                        | "--export-dynamic"
-                        | "--no-export-dynamic"
-                        | "--fatal-warnings"
-                        | "--no-fatal-warnings"
-                        | "--no-shlib-sigcheck"
-                        | "--no-color-diagnostics"
-                        | "--warn-unresolved-symbols"
-                        | "--error-unresolved-symbols"
-                        | "--no-warnings"
-                        | "--no-export-memory"
-                        | "--import-table"
-                        | "--export-table"
-                        | "--growable-table"
-                        | "--no-entry"
-                        | "--export-all"
-                        | "--allow-undefined"
-                        | "--import-undefined"
-                        | "--gc-sections"
-                        | "--no-gc-sections"
-                        | "--start-lib"
-                        | "--end-lib"
-                        | "--whole-archive"
-                        | "--no-whole-archive"
-                        | "--strip-all"
-                        | "-s"
-                        | "--strip-debug"
-                        | "-S"
-                )
-            {
-                return Err(message(format!("unknown argument: {arg}")));
-            }
+            let (key, inline) = spelling::split(arg).ok_or_else(|| message(format!("unknown argument: {arg}")))?;
             let mut value = || {
                 if inline.is_none() && !bald_args_spelling::wasm::separate_value(arg) {
                     return Err(message(format!("unknown argument: {arg}")));
@@ -414,9 +276,9 @@ fn parse_with(
                     let path = value()?;
                     opts.why_extract = (!path.is_empty()).then(|| path.into());
                 }
-                "--print-gc-sections" => opts.print_gc = true,
-                "--no-print-gc-sections" => opts.print_gc = false,
-                "--build-id" => opts.build_id = build_id::BuildId::parse(inline.unwrap_or("fast"))?,
+                "--print-gc-sections" => print_gc = true,
+                "--no-print-gc-sections" => print_gc = false,
+                "--build-id" => build_id.select(inline),
                 "-O" => {
                     opts.optimize = (bald_args_spelling::numbers::llvm_signed(value()?, 10)
                         .context("invalid optimization level")? as u32)
@@ -434,19 +296,12 @@ fn parse_with(
                         opts.llvm_args.push(option.to_owned());
                     }
                 }
-                "--page-size" => {
-                    opts.page_size = integer(value()?).context("invalid memory page size")?;
-                    ensure!(matches!(opts.page_size, 1 | 65536), "memory page size must be 1 or 65536");
-                }
-                "--initial-heap" => opts.initial_heap = integer(value()?).context("invalid initial heap")?,
-                "-r" | "--relocatable" => {
-                    relocatable = true;
-                }
-                "--shared" | "-shared" => {
-                    shared = true;
-                }
-                "--pie" | "-pie" => pie = true,
-                "--no-pie" => pie = false,
+                "--page-size" => memory.get_or_insert_default().set(Operand::PageSize, value()?),
+                "--initial-heap" => memory.get_or_insert_default().set(Operand::InitialHeap, value()?),
+                "-r" | "--relocatable" => output.apply(output::Flag::Relocatable),
+                "--shared" | "-shared" => output.apply(output::Flag::Shared),
+                "--pie" | "-pie" => output.apply(output::Flag::Pie),
+                "--no-pie" => output.apply(output::Flag::NoPie),
                 "--Bsymbolic" | "-Bsymbolic" => opts.symbolic = true,
                 "--soname" | "-soname" => opts.soname = Some(value()?.to_owned()),
                 "--demangle" => opts.demangle = true,
@@ -465,10 +320,10 @@ fn parse_with(
                 "--extra-features" => opts.extra_features = feature_list(value()?),
                 "--merge-data-segments" => explicit_merge_data_segments = Some(true),
                 "--no-merge-data-segments" => explicit_merge_data_segments = Some(false),
-                "--shared-memory" => shared_memory = true,
-                "--cooperative-threading" => cooperative_threading = true,
-                "--compress-relocations" => opts.compress_relocations = true,
-                "--no-growable-memory" => opts.no_growable_memory = true,
+                "--shared-memory" => threading.shared_memory = true,
+                "--cooperative-threading" => threading.cooperative = true,
+                "--compress-relocations" => link.compress = true,
+                "--no-growable-memory" => memory.get_or_insert_default().fix_maximum(),
                 "--table-base" => {
                     explicit_table_base = true;
                     opts.table_base = integer(value()?).context("invalid table base")?;
@@ -484,10 +339,7 @@ fn parse_with(
                 "--lto-adapter" => bald_lld_lto_options::set_adapter(&mut opts.lto_adapter.helper, value()?)?,
                 "--cache" => bald_env::set_cache_option(&mut opts.cache, value()?).map_err(message)?,
                 "--lto-CGO" => opts.lto_adapter.codegen_level = Some(codegen_level(value()?)?),
-                "--lto-partitions" => {
-                    let n = bald_lld_lto_options::lto_partitions(value()?)?;
-                    opts.lto_adapter.partitions = Some(n as usize);
-                }
+                "--lto-partitions" => workers.get_or_insert_default().partitions = Some(value()?),
                 "--save-temps" => opts.lto_adapter.save_temps = true,
                 "--thinlto-cache-policy" => opts.lto_adapter.cache_policy = Some(value()?.into()),
                 "--thinlto-emit-index-files" => opts.lto_adapter.emit_indexes = true,
@@ -512,16 +364,7 @@ fn parse_with(
                 "--lto-debug-pass-manager" => opts.lto_adapter.debug_pass_manager = true,
                 "--disable-verify" => opts.llvm_args.push("-disable-llvm-verifier".into()),
                 "--lto-obj-path" => opts.lto_object = Some(value()?.into()),
-                "--thinlto-jobs" => {
-                    explicit_lto_jobs = true;
-                    let jobs = value()?;
-                    opts.lto_threads = if jobs == "all" {
-                        Some(std::thread::available_parallelism()?.get())
-                    } else {
-                        let n = integer(jobs).context("invalid ThinLTO job count")?;
-                        (n != 0).then_some(n)
-                    };
-                }
+                "--thinlto-jobs" => workers.get_or_insert_default().jobs = Some(value()?),
                 "--lto-library" => opts.lto_library = Some(value()?.into()),
                 "--lto-backend" => opts.lto_backend = Some(value()?.into()),
                 "--thinlto-cache-dir" => opts.lto_cache = Some(value()?.into()),
@@ -563,81 +406,28 @@ fn parse_with(
                     opts.error_limit = bald_args_spelling::numbers::llvm_signed(value()?, 10)
                         .ok_or_else(|| literal("invalid error limit"))? as usize
                 }
-                "--color-diagnostics" => {
-                    use std::io::IsTerminal;
-                    opts.color_diagnostics = match inline.unwrap_or("always") {
-                        "always" => true,
-                        "never" => false,
-                        "auto" => std::io::stderr().is_terminal(),
-                        _ => return Err(literal("invalid diagnostics color mode")),
-                    };
-                }
-                "--no-color-diagnostics" => opts.color_diagnostics = false,
-                "--warn-unresolved-symbols" => opts.warn_unresolved = true,
-                "--error-unresolved-symbols" => opts.warn_unresolved = false,
+                "--color-diagnostics" | "--no-color-diagnostics" => color_option = Some(arg),
+                "--warn-unresolved-symbols" => unresolved.apply(UnresolvedFlag::Warn),
+                "--error-unresolved-symbols" => unresolved.apply(UnresolvedFlag::Error),
                 "--no-warnings" => opts.no_warnings = true,
                 "--export" => opts.exports.push(value()?.to_owned()),
                 "--export-if-defined" => opts.export_if_defined.push(value()?.to_owned()),
-                "--import-memory" => {
-                    opts.import_memory = Some(("env".into(), "memory".into()));
-                    if let Some(v) = inline {
-                        // Like wasm-ld 22+, a bare name imports from `env`.
-                        let (module, name) = v.split_once(',').unwrap_or(("env", v));
-                        named_memory_import = Some((module.into(), name.into()));
-                    }
-                }
-                "--export-memory" => {
-                    explicit_memory_export = true;
-                    opts.export_memory = Some("memory".into());
-                    if let Some(name) = inline {
-                        named_memory_export = Some(name.into());
-                    }
-                }
-                "--import-table" => opts.import_table = true,
-                "--export-table" => opts.export_table = true,
-                "--growable-table" => opts.growable_table = true,
-                "--entry" | "-e" => {
-                    explicit_entry = true;
-                    // As in wasm-ld, an empty entry is no entry (--no-entry).
-                    opts.entry = Some(value()?.to_owned()).filter(|entry| !entry.is_empty());
-                }
-                "--threads" | "--no-threads" => {
-                    let text = if key == "--no-threads" { "1" } else { value()? };
-                    let n = usize::try_from(auto_radix(text).context("invalid thread count")?)?;
-                    invalid_thread_jobs = bald_args_spelling::numbers::llvm_unsigned(text, 10)
-                        .and_then(|n| u32::try_from(n).ok())
-                        .is_none()
-                        .then_some(text);
-                    ensure!(n != 0, "thread count must be positive");
-                    ensure!(
-                        n <= bald_env::MAX_THREADS,
-                        "--threads: expected a count in 1..={}, got {text}",
-                        bald_env::MAX_THREADS
-                    );
-                    opts.threads = Some(n);
-                }
-                "--no-entry" => {
-                    explicit_entry = true;
-                    opts.entry = None;
-                }
+                "--import-memory" => memory_names.import(inline),
+                "--export-memory" => memory_names.export(inline),
+                "--import-table" => table.import = true,
+                "--export-table" => table.export = true,
+                "--growable-table" => table.growable = true,
+                "--entry" | "-e" => link.entry = Some(value()?),
+                "--threads" => workers.get_or_insert_default().threads = Some(value()?),
+                "--no-threads" => workers.get_or_insert_default().threads = Some("1"),
+                "--no-entry" => link.entry = Some(""),
                 "--export-all" => opts.export_all = true,
-                "--allow-undefined" => {
-                    allow_all_undefined = true;
-                    opts.allow_undefined = true;
-                    opts.unresolved = Unresolved::IgnoreAll;
-                }
-                "--import-undefined" => opts.allow_undefined = true,
-                "--unresolved-symbols" => match value()? {
-                    "report-all" => opts.unresolved = Unresolved::ReportAll,
-                    "ignore-all" => opts.unresolved = Unresolved::IgnoreAll,
-                    "import-dynamic" => opts.unresolved = Unresolved::ImportDynamic,
-                    v => {
-                        return Err(message(format!("unsupported unresolved-symbol policy: {v}")));
-                    }
-                },
+                "--allow-undefined" => unresolved.apply(UnresolvedFlag::AllowUndefined),
+                "--import-undefined" => unresolved.apply(UnresolvedFlag::ImportUndefined),
+                "--unresolved-symbols" => unresolved.apply(UnresolvedFlag::Symbols(value()?)),
                 "--allow-undefined-file" => opts.aux_files.push(value()?.into()),
-                "--gc-sections" => explicit_gc = Some(true),
-                "--no-gc-sections" => explicit_gc = Some(false),
+                "--gc-sections" => link.gc = Some(true),
+                "--no-gc-sections" => link.gc = Some(false),
                 "--start-lib" => {
                     ensure!(start_lib.is_none(), "nested --start-lib");
                     start_lib = Some(inputs.len());
@@ -648,20 +438,10 @@ fn parse_with(
                 }
                 "--whole-archive" => whole = true,
                 "--no-whole-archive" => whole = false,
-                "--strip-all" | "-s" => {
-                    opts.strip_all = true;
-                    opts.strip_debug = true;
-                }
-                "--strip-debug" | "-S" => opts.strip_debug = true,
-                // As in wasm-ld, a zero size leaves the limit to the layout.
-                "--initial-memory" => {
-                    let bytes = integer(value()?).context("invalid initial memory")?;
-                    opts.initial_memory = (bytes != 0).then_some(bytes);
-                }
-                "--max-memory" => {
-                    let bytes = integer(value()?).context("invalid maximum memory")?;
-                    opts.max_memory = (bytes != 0).then_some(bytes);
-                }
+                "--strip-all" | "-s" => link.strip = output::link::Strip::All,
+                "--strip-debug" | "-S" => link.strip.strip_debug(),
+                "--initial-memory" => memory.get_or_insert_default().set(Operand::InitialMemory, value()?),
+                "--max-memory" => memory.get_or_insert_default().set(Operand::MaxMemory, value()?),
                 "-z" => {
                     let v = value()?;
                     if v == "muldefs" {
@@ -683,7 +463,13 @@ fn parse_with(
                     inputs.push((Named::Library(n.to_owned()), whole));
                 }
                 "--" => {
-                    inputs.extend(args.by_ref().map(|a| (Named::Path(a.into()), whole)));
+                    if native.active() {
+                        for path in native.positional_paths(args.by_ref()) {
+                            inputs.push((Named::Path(path.map_err(message)?), whole));
+                        }
+                    } else {
+                        inputs.extend(args.by_ref().map(|a| (Named::Path(a.into()), whole)));
+                    }
                     return Ok(());
                 }
                 _ if arg.starts_with("--lto-CGO") => opts.lto_adapter.codegen_level = Some(codegen_level(&arg[9..])?),
@@ -696,13 +482,7 @@ fn parse_with(
                 _ if arg.starts_with("-l") => {
                     inputs.push((Named::Library(arg[2..].to_owned()), whole));
                 }
-                _ if arg.starts_with('-') => {
-                    return Err(message(format!("unsupported WebAssembly option: {arg}")));
-                }
-                _ => {
-                    opts.direct_inputs.push((arg.as_ptr() as usize, arg.len()));
-                    inputs.push((Named::Path(arg.into()), whole));
-                }
+                _ => return Err(message(format!("unsupported WebAssembly option: {arg}"))),
             }
             Ok(())
         })();
@@ -728,7 +508,7 @@ fn parse_with(
                 .zip(&input_modes)
                 .filter_map(|((input, _), is_static)| {
                     let Named::Library(name) = input else { return None };
-                    library(name, &search, !is_static.unwrap_or(!(shared || pie)), &mut misses).ok()
+                    library(name, &search, !is_static.unwrap_or(!output.prefer_shared_libraries()), &mut misses).ok()
                 })
                 .collect();
             probe(&mut libraries.iter().map(PathBuf::as_path))
@@ -744,21 +524,49 @@ fn parse_with(
         } else {
             print!("{}", bald_args_gnu_defaults::lld_version(false));
         }
-        return option_error.map_or(Ok(None), Err);
     }
+    let color = match color_option.and_then(bald_args_diagnostics::color_value) {
+        Some(value) => {
+            ColorMode::parse(value).ok_or_else(|| message(format!("unknown option: --color-diagnostics={value}")))?
+        }
+        None => ColorMode::Auto,
+    };
     if let Some(error) = option_error {
         return Err(error);
     }
-    for path in &opts.aux_files {
-        let text = std::fs::read_to_string(path)
-            .map_err(|error| io_context_message(error, format!("reading {}", path.display())))?;
-        opts.aux_hash = text
-            .bytes()
-            .fold(opts.aux_hash.rotate_left(5) ^ 0xff, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01B3));
-        opts.allowed_undefined.extend(text.lines().map(trim_allowlist).filter(|s| !s.is_empty()).map(str::to_owned));
+    if help {
+        return Ok(None);
     }
-    if let Some(value) = invalid_thread_jobs.filter(|_| !explicit_lto_jobs) {
-        return Err(message(format!("--thinlto-jobs: invalid job count: {value}")));
+    let interfaces = output.interfaces(memory_names, table, threading);
+    let limits = memory.as_ref().map(Requests::resolve).transpose();
+    let (partitions, threads) = match &workers {
+        Some(requests) => (requests.partition_count(), requests.linker_workers(bald_env::MAX_THREADS)),
+        None => (Ok(Default::default()), Ok(None)),
+    };
+    let build_id_error = build_id.apply_to(&mut opts.build_id).err();
+    let (partitions, interfaces) = match (partitions, unresolved.resolve(), limits, threads, interfaces) {
+        (Ok(p), Ok(policy), Ok(limits), Ok(threads), Ok(interfaces)) if build_id_error.is_none() => {
+            opts.unresolved = policy;
+            if let Some(limits) = limits {
+                opts.memory = limits;
+            }
+            opts.threads = threads;
+            (p, interfaces)
+        }
+        (p, u, m, t, i) => {
+            return Err(configuration_error(
+                p.err(),
+                u.err(),
+                m.err(),
+                t.err(),
+                build_id_error,
+                i.err(),
+                opts.error_limit,
+            ));
+        }
+    };
+    if version {
+        return Ok(None);
     }
     if print_version {
         let version = bald_args_gnu_defaults::lld_version(false);
@@ -775,11 +583,12 @@ fn parse_with(
     if let Some(start) = start_lib {
         opts.lazy_inputs.extend(start..inputs.len());
     }
-    opts.gc = explicit_gc.unwrap_or(!relocatable);
     if debug_info.is_some() {
         bald_env::check_incremental(explicit_incremental.is_some())?;
     }
-    let release = opts.strip_all || opts.optimize >= 2 || opts.lto_optimization.is_some_and(|level| level > 0);
+    let release = link.strip == output::link::Strip::All
+        || opts.optimize >= 2
+        || opts.lto_optimization.is_some_and(|level| level > 0);
     opts.incremental = explicit_incremental.unwrap_or_else(|| {
         default_incremental
             && !release
@@ -793,24 +602,6 @@ fn parse_with(
                 probe(&paths) != Some(false)
             })
     });
-    opts.merge_data_segments = explicit_merge_data_segments.unwrap_or(!relocatable);
-    // wasm-ld's default entry of a shared library is its constructors.
-    if !explicit_entry && relocatable {
-        opts.entry = None;
-    } else if !explicit_entry && shared {
-        opts.entry = Some("__wasm_call_ctors".to_owned());
-    }
-    // As in wasm-ld, -r --shared output exports nothing by default.
-    opts.export_dynamic = explicit_export_dynamic.unwrap_or(shared && !relocatable);
-    if let Some(import) = named_memory_import {
-        opts.import_memory = Some(import);
-    }
-    if let Some(name) = named_memory_export {
-        opts.export_memory = Some(name);
-    }
-    if !explicit_memory_export && (opts.import_memory.is_some() || shared) {
-        opts.export_memory = None;
-    }
     ensure!(
         !(opts.lto_adapter.emit_indexes
             && !opts.lto_adapter.index_only
@@ -823,54 +614,11 @@ fn parse_with(
         "ThinLTO native prefix requires --thinlto-index-only=FILE"
     );
     opts.allow_multiple_definition |= allow_muldefs;
-    // The legacy allow-all flag overrides the unresolved policy regardless
-    // of argument order, matching wasm-ld.
-    if allow_all_undefined {
-        opts.allow_undefined = true;
-        opts.unresolved = Unresolved::IgnoreAll;
-    }
-    ensure!(!(shared && pie), "--shared and --pie cannot be combined");
-    // wasm-ld 18 lacks --no-growable-memory; wasm-ld 19, which added it,
-    // rejects a maximum alongside it rather than choosing one.
-    ensure!(
-        !(opts.no_growable_memory && opts.max_memory.is_some()),
-        "--max-memory is incompatible with --no-growable-memory"
-    );
-    ensure!(!(relocatable && pie), "-r and -pie may not be used together");
-    opts.output_kind = match (relocatable, shared, pie) {
-        (false, false, false) => OutputKind::Executable,
-        (false, false, true) => OutputKind::Pie,
-        (false, true, _) => OutputKind::Shared,
-        (true, false, _) => OutputKind::Relocatable,
-        (true, true, _) => OutputKind::RelocatableShared,
-    };
-    if opts.pic() {
-        ensure!(
-            opts.global_base.is_none_or(|base| base == 0) && (!explicit_table_base || opts.table_base == 0),
-            "PIC output uses loader-provided memory and table bases"
-        );
-        // As in wasm-ld, the loader owns the table, while memory limits and
-        // the initial heap still apply to the memory the module asks for.
-        ensure!(!opts.export_table, "-shared/-pie is incompatible with --export-table");
-        if opts.shared() {
-            ensure!(opts.export_memory.is_none(), "--export-memory is incompatible with --shared");
-            opts.import_memory.get_or_insert_with(|| ("env".into(), "memory".into()));
-            opts.export_memory = None;
-        }
-        opts.import_table = true;
-        opts.table_base = 0;
-        opts.global_base = Some(0);
-        // The dynamic loader owns stack allocation for both PIE and shared output.
-        opts.stack_size = 0;
-        opts.stack_first = false;
-    } else {
-        opts.table_base = opts.table_base.max(1);
-    }
     for ((input, whole), is_static) in inputs.into_iter().zip(&input_modes) {
         let path = match input {
             Named::Path(path) => path,
             Named::Library(n) => {
-                let shared = !is_static.unwrap_or(!opts.pic());
+                let shared = !is_static.unwrap_or(!output.prefer_shared_libraries());
                 library(&n, &search, shared, &mut opts.library_misses)?
             }
         };
@@ -880,61 +628,62 @@ fn parse_with(
     opts.static_inputs = input_modes
         .into_iter()
         .enumerate()
-        .filter(|(_, is_static)| is_static.unwrap_or(!opts.pic()))
+        .filter(|(_, is_static)| is_static.unwrap_or(!output.prefer_shared_libraries()))
         .map(|(index, _)| index)
         .collect();
-    ensure!(
-        !opts.compress_relocations || opts.strip_debug,
-        "--compress-relocations requires --strip-debug or --strip-all"
-    );
-    ensure!(
-        opts.pic() || !(opts.import_table && opts.export_table),
-        "--import-table and --export-table may not be used together"
-    );
-    if opts.relocatable() {
-        // wasm-ld's diagnostics; it stops after the table ones.
-        let table = [
-            (opts.export_table, "--relocatable is incompatible with --export-table"),
-            (opts.growable_table, "--relocatable is incompatible with --growable-table"),
-        ];
-        let others = [
-            (!opts.undefined.is_empty(), "-r and --undefined may not be used together"),
-            (opts.entry.is_some(), "entry point specified for relocatable output file"),
-            (opts.gc, "-r and --gc-sections may not be used together"),
-            (opts.compress_relocations, "-r -and --compress-relocations may not be used together"),
-            (shared_memory, "-r and --shared-memory may not be used together"),
-            (opts.global_base.is_some_and(|base| base != 0), "-r and --global-base may not by used together"),
-        ];
-        let errors = |checks: &[(bool, &str)]| {
-            (checks.iter().filter(|(failed, _)| *failed).map(|(_, error)| *error)).collect::<Vec<_>>().join("\n")
-        };
-        let errors = Some(errors(&table)).filter(|errors| !errors.is_empty()).unwrap_or_else(|| errors(&others));
-        ensure!(errors.is_empty(), "{errors}");
-    }
-    if cooperative_threading {
-        ensure!(!shared_memory, "--cooperative-threading is incompatible with --shared-memory");
-        // As in wasm-ld, the embedder reads the functions it spawns from
-        // the table, so a table not imported is exported.
-        if !opts.import_table && !opts.relocatable() && !opts.pic() {
-            opts.export_table = true;
-        }
-    }
-    opts.threading = if cooperative_threading {
-        Threading::Cooperative
-    } else if shared_memory {
-        Threading::SharedMemory
-    } else {
-        Threading::Single
-    };
-    ensure!(explicit_output, "no output file specified");
     ensure!(!opts.inputs.is_empty(), "no WebAssembly input files");
+    link.force_undefined = !opts.undefined.is_empty();
+    link.shared_memory = interfaces.threading == output::Threading::SharedMemory;
+    link.global_base = opts.global_base.is_some_and(|base| base != 0);
+    link.table_base = explicit_table_base && opts.table_base != 0;
+    link.missing_output = (!explicit_output || opts.output.as_os_str().is_empty()) && !opts.lto_adapter.index_only;
+    let backend = workers.map(|requests| requests.backend(partitions)).transpose();
+    let validated = match (link.validate(output, interfaces.table), backend) {
+        (Ok(validated), Ok(backend)) => {
+            if let Some(backend) = backend {
+                opts.lto_adapter.partitions = backend.partitions.map(|n| n.get() as usize);
+                opts.lto_threads = backend.jobs;
+            }
+            validated
+        }
+        (link, backend) => return Err(link_error(link.err(), backend.err(), opts.error_limit)),
+    };
+    opts.entry = validated.entry;
+    opts.sections = validated.sections;
+    opts.output_kind = validated.kind;
+    opts.table = validated.table;
+    for path in &opts.aux_files {
+        let text = std::fs::read_to_string(path)
+            .map_err(|error| io_context_message(error, format!("reading {}", path.display())))?;
+        opts.aux_hash = text
+            .bytes()
+            .fold(opts.aux_hash.rotate_left(5) ^ 0xff, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01B3));
+        opts.allowed_undefined.extend(text.lines().map(trim_allowlist).filter(|s| !s.is_empty()).map(str::to_owned));
+    }
+    opts.gc = bald_wasm_options::gc::GarbageCollection::new(validated.gc, print_gc);
+    opts.merge_data_segments = explicit_merge_data_segments.unwrap_or(!opts.relocatable());
+    // As in wasm-ld, -r --shared output exports nothing by default.
+    opts.export_dynamic = explicit_export_dynamic.unwrap_or(opts.shared() && !opts.relocatable());
+    opts.memory_interface = interfaces.memory.into_owned();
+    opts.threading = interfaces.threading;
+    if opts.pic() {
+        // As in wasm-ld, the loader owns the table, while memory limits and
+        // the initial heap still apply to the memory the module asks for.
+        opts.table_base = 0;
+        opts.global_base = Some(0);
+        // The dynamic loader owns stack allocation for both PIE and shared output.
+        opts.stack_size = 0;
+        opts.stack_first = false;
+    } else {
+        opts.table_base = opts.table_base.max(1);
+    }
     if repro && opts.reproduce.is_none() {
         let mut path = opts.output.clone().into_os_string();
         path.push(".repro.tar");
         opts.reproduce = Some(path.into());
     }
     let diagnostics = bald_args_diagnostics::Diagnostics::default();
-    diagnostics.set_color(opts.color_diagnostics);
+    diagnostics.set_color(color);
     diagnostics.set_error_limit(opts.error_limit);
     if opts.fatal_warnings {
         diagnostics.report_warnings_as_errors();

@@ -47,7 +47,9 @@ impl Patcher<'_, '_> {
                 }
                 1 | 2 | 12 | 18 | 19 | 24 => {
                     key.optional(
-                        self.values.get(&target).and_then(|&value| self.table_indices.get(u64::from(value))).copied(),
+                        self.values
+                            .get(&target)
+                            .and_then(|&value| self.table_slots.relocation(u64::from(value), rel.kind)),
                     );
                 }
                 0 | 10 | 20 | 26 => key.optional(self.values.get(&target).copied().map(u64::from)),

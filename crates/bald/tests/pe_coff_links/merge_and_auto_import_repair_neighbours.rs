@@ -1,4 +1,5 @@
-#![cfg(target_os = "linux")]
+// GNU readelf names relocation types llvm-readelf cannot; macOS has none.
+#![cfg(not(target_os = "macos"))]
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_tools::available;
 use std::path::PathBuf;
@@ -13,7 +14,7 @@ impl Case {
     fn new() -> Self {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().to_path_buf();
-        for name in ["ld", "ld.lld", "lld-link", "i686-w64-mingw32-ld"] {
+        for name in ["ld.bfd", "ld.lld", "lld-link", "i686-w64-mingw32-ld"] {
             bald_as(&dir, name);
         }
         Self { _tmp: tmp, dir }
@@ -42,7 +43,15 @@ impl Case {
     }
 
     fn run(&self, flavor: &str, args: &[&str]) -> Output {
-        Command::new(self.path(flavor)).args(args).current_dir(&self.dir).env("BALD_CACHE", "0").output().unwrap()
+        // `ld` is GNU ld here. Unix stages it as a launcher for `ld.bfd`;
+        // Windows has no such launcher, so run `ld.bfd` directly.
+        let flavor = if flavor == "ld" { "ld.bfd" } else { flavor };
+        Command::new(bald_as(&self.dir, flavor))
+            .args(args)
+            .current_dir(&self.dir)
+            .env("BALD_CACHE", "0")
+            .output()
+            .unwrap()
     }
 
     fn ok(&self, flavor: &str, args: &[&str]) -> String {

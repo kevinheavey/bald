@@ -1,5 +1,3 @@
-#![cfg(target_os = "linux")]
-
 use crate::support::bald_command;
 use crate::support::gnu_ld;
 use crate::support::mc_tools;

@@ -1,7 +1,7 @@
 use bald_env::CacheMode;
 use bald_fast_relink_commit::commit_foreign;
 use bald_fast_relink_plan::{CacheUpdatePlan, ChangedInput, ForeignChanges};
-use bald_input_cache_format::{CacheHeader, CacheOutputIdentity, load, seal_notes};
+use bald_input_cache_format::{CacheHeader, load, seal_notes};
 use bald_input_cache_io::stat_path;
 use bald_input_cache_notes::{CacheNoteRecord, DecodedCacheNotes, cache_notes_encoded_len, encode_cache_notes};
 use bald_input_cache_state::{CacheHandles, open_for_output};
@@ -15,7 +15,8 @@ fn foreign_batches_seal_all_fields_before_committing_the_output_identity() {
         let output = dir.path().join("out");
         let cache = dir.path().join("cache");
         std::fs::write(&output, b"old").unwrap();
-        let (md, original) = stat_path(&output).unwrap();
+        let stat = bald_output_stat::stat_output(&output).unwrap();
+        let original = stat.identity;
         let storage = LinkStorage::new();
         let names: Vec<_> = (0..64).map(|i| format!("part-{i}.o")).collect();
         let offset = CacheHeader::data_offset(0).unwrap();
@@ -28,7 +29,7 @@ fn foreign_batches_seal_all_fields_before_committing_the_output_identity() {
             entry_count: 0,
             args_hash: 1,
             rename_args_hash: 1,
-            output: CacheOutputIdentity::of(&md, original),
+            output: stat.cache_identity(),
             notes_offset: offset,
             notes_len: len,
             build_id_offset: 0,

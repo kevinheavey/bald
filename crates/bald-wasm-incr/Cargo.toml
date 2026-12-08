@@ -9,15 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-bald-wasm-room.workspace = true
-bald-output-patch-write.workspace = true
-bald-wasm-incr-state.workspace = true
-bald-relink-reason.workspace = true
-bald-wasm-incr-reframe.workspace = true
-bald-wasm-binary.workspace = true
-bald-output-stage.workspace = true
-bald-output-io.workspace = true
-bald-output-retain.workspace = true
+bald-ar.workspace = true
 bald-fast-relink-commit.workspace = true
 bald-fast-relink-plan.workspace = true
 bald-input-archive.workspace = true
@@ -26,12 +18,21 @@ bald-input-cache-state.workspace = true
 bald-input-fingerprint.workspace = true
 bald-input-load.workspace = true
 bald-input-name.workspace = true
-bald-ar.workspace = true
+bald-output-io.workspace = true
+bald-output-patch-write.workspace = true
+bald-output-retain.workspace = true
+bald-output-stage.workspace = true
+bald-output-stat.workspace = true
+bald-relink-reason.workspace = true
+bald-wasm-binary.workspace = true
 bald-wasm-incr-fingerprint.workspace = true
+bald-wasm-incr-reframe.workspace = true
 bald-wasm-incr-snapshot.workspace = true
+bald-wasm-incr-state.workspace = true
 bald-wasm-object.workspace = true
 bald-wasm-options.workspace = true
 bald-wasm-parse.workspace = true
+bald-wasm-room.workspace = true
 
 [lints]
 workspace = true

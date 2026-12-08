@@ -211,8 +211,8 @@ fn replace_symbols(
 /// The snapshot of a link whose output is at `output`.
 pub fn record_output(output: &std::path::Path, files: &[InputFile<'_>], placed: Vec<Placed>) -> Option<Snapshot> {
     let file = std::fs::File::open(output).ok()?;
-    let identity =
-        bald_wasm_incr_state::stamp::OutputStamp::of(&file.metadata().ok()?, bald_input_cache_io::stat_file(&file)?);
+    let stat = bald_output_stat::stat_output_file(&file)?;
+    let identity = bald_wasm_incr_state::stamp::OutputStamp::new(stat.identity, stat.change_ns);
     // SAFETY: a read-only view of the output this link just wrote, whose
     // section framing alone is read.
     let image = unsafe { memmap2::Mmap::map(&file) }.ok()?;

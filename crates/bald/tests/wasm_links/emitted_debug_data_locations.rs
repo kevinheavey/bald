@@ -1,4 +1,3 @@
-#![cfg(target_os = "linux")]
 use crate::harness::W;
 use bald_test_support_wasm_objects::Linker;
 use std::collections::BTreeMap;

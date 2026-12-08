@@ -17,23 +17,54 @@ use bald_elf_replace_image::Image;
 use bald_elf_replace_state::State;
 use bald_elf_types::{DT_RELR, DT_RELRSZ};
 
+/// Set bits in a 63-word window whose exclusive end fits in an ELF64 address.
+struct Bitmap {
+    base: u64,
+    bits: u64,
+}
+
+impl Bitmap {
+    fn take(cursor: &mut u64, entry: u64) -> Option<Self> {
+        let base = *cursor;
+        *cursor = base.checked_add(63 * 8)?;
+        Some(Self { base, bits: entry >> 1 })
+    }
+}
+
+impl Iterator for Bitmap {
+    type Item = u64;
+
+    fn next(&mut self) -> Option<u64> {
+        if self.bits == 0 {
+            return None;
+        }
+        let slot = self.bits.trailing_zeros();
+        self.bits &= self.bits - 1;
+        Some(self.base + 8 * u64::from(slot))
+    }
+}
+
 /// The places a table of 64-bit entries names, in its order.
 pub(crate) fn decode(table: &[u8]) -> Option<Vec<u64>> {
     let (words, rest) = table.as_chunks::<8>();
     rest.is_empty().then_some(())?;
+    let Some((first, remaining)) = words.split_first() else { return Some(Vec::new()) };
+    let first = u64::from_le_bytes(*first);
+    if first & 1 != 0 {
+        return None;
+    }
+    let mut next = first.checked_add(8)?;
     let mut places = Vec::with_capacity(words.len() * 8);
-    let mut next = None;
-    for word in words.iter().map(|word| u64::from_le_bytes(*word)) {
+    places.push(first);
+    for word in remaining.iter().map(|word| u64::from_le_bytes(*word)) {
         if word & 1 == 0 {
+            next = word.checked_add(8)?;
             places.push(word);
-            next = Some(word.checked_add(8)?);
             continue;
         }
-        // A bitmap follows an address: a bit for each of the 63 words after.
-        let base: u64 = next?;
-        let bits = word >> 1;
-        places.extend((0..63).filter(|bit| bits >> bit & 1 == 1).map(|bit| base + 8 * bit));
-        next = Some(base.checked_add(63 * 8)?);
+        for place in Bitmap::take(&mut next, word)? {
+            places.push(place);
+        }
     }
     Some(places)
 }
@@ -117,6 +148,9 @@ pub fn rewrite(
     ))
 }
 
+#[cfg(kani)]
+mod proofs;
+
 #[cfg(test)]
 mod tests {
     use super::decode;
@@ -132,5 +166,15 @@ mod tests {
         // A bitmap with no address before it, and a ragged table.
         assert_eq!(decode(&3u64.to_le_bytes()), None);
         assert_eq!(decode(&[0; 7]), None);
+    }
+
+    #[test]
+    fn a_bitmap_requires_room_for_the_whole_window() {
+        let high_bit = (1u64 << 63) | 1;
+        let table = |start: u64, entry: u64| [start.to_le_bytes(), entry.to_le_bytes()].concat();
+        let last_base = u64::MAX - 513; // Largest even direct entry with room for its following bitmap.
+        assert_eq!(decode(&table(last_base, high_bit)), Some(vec![last_base, last_base + 63 * 8]));
+        assert_eq!(decode(&table(last_base + 2, 1)), None); // Even an empty bitmap advances 63 words.
+        assert_eq!(decode(&table(u64::MAX - 15, 5)), None);
     }
 }

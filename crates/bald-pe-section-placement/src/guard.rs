@@ -4,7 +4,9 @@ use bald_coff_types::{IMAGE_SCN_MEM_EXECUTE, align_of_characteristics};
 use bald_pe_comdat::Comdat;
 use bald_pe_write_plan::Placement;
 use bald_pe_write_types::InputSectionRef;
+use rayon::iter::IntoParallelIterator as _;
 use rayon::iter::{IndexedParallelIterator as _, IntoParallelRefIterator as _, ParallelIterator as _};
+use rayon::slice::ParallelSlice as _;
 use rustc_hash::FxHashMap;
 
 pub fn aligned<'a>(
@@ -27,7 +29,9 @@ pub(super) fn placement(
 }
 /// What one object contributes: the sections it marks (after folding) and
 /// the undefined names it references, each with whether it is explicit.
-type Marks<'a> = (Vec<(usize, usize)>, Vec<(&'a [u8], bool)>);
+type Marks<'a> = (Vec<(usize, usize)>, Names<'a>);
+/// Referenced names, each with whether the reference is explicit.
+type Names<'a> = Vec<(&'a [u8], bool)>;
 
 fn classify<'a>(
     objects: &'a [CoffObject<'_>],
@@ -37,19 +41,48 @@ fn classify<'a>(
     roots: &[&'a [u8]],
     imports: bool,
 ) -> (Vec<Vec<bool>>, FxHashMap<&'a [u8], bool>) {
-    // Every object's relocations or `.gfids` tables, in parallel, merged in input order: the names enter the
-    // map in the same order as a serial walk's.
+    // Every object's relocations or `.gfids` tables, in parallel.
     let marks: Vec<Marks<'a>> = (objects.par_iter().enumerate())
         .map(|(oi, object)| object_marks(oi, object, placements, &roles[oi], folds))
         .collect();
-    let mut unresolved = FxHashMap::default();
-    let mut result: Vec<Vec<bool>> = objects.iter().map(|object| vec![false; object.sections.len()]).collect();
-    for (targets, names) in marks {
+    // Each name once, explicit if any reference is: callers only look names
+    // up. Millions of references name about 100k on Chromium's link; they
+    // are bucketed by hash and merged per bucket in parallel (sorting them
+    // took 45 ms a call).
+    const SHARDS: usize = 64;
+    let shard = |name: &[u8]| {
+        let mut hasher = rustc_hash::FxHasher::default();
+        std::hash::Hash::hash(name, &mut hasher);
+        (std::hash::Hasher::finish(&hasher) >> 32) as usize % SHARDS
+    };
+    let chunk = marks.len().div_ceil(4 * rayon::current_num_threads()).max(1);
+    let buckets: Vec<Vec<Names<'a>>> = (marks.par_chunks(chunk))
+        .map(|marks| {
+            let mut buckets = vec![Vec::new(); SHARDS];
+            for &(name, explicit) in marks.iter().flat_map(|(_, names)| names) {
+                buckets[shard(name)].push((name, explicit));
+            }
+            buckets
+        })
+        .collect();
+    let shards: Vec<FxHashMap<&'a [u8], bool>> = (0..SHARDS)
+        .into_par_iter()
+        .map(|index| {
+            let mut names = FxHashMap::default();
+            for &(name, explicit) in buckets.iter().flat_map(|buckets| &buckets[index]) {
+                *names.entry(name).or_insert(false) |= explicit;
+            }
+            names
+        })
+        .collect();
+    drop(buckets);
+    let mut unresolved =
+        FxHashMap::with_capacity_and_hasher(shards.iter().map(|names| names.len()).sum(), Default::default());
+    unresolved.extend(shards.into_iter().flatten());
+    let mut result: Vec<Vec<bool>> = objects.par_iter().map(|object| vec![false; object.sections.len()]).collect();
+    for (targets, _) in marks {
         for (oi, si) in targets {
             result[oi][si] = true;
-        }
-        for (name, explicit) in names {
-            unresolved.entry(name).and_modify(|old: &mut bool| *old |= explicit).or_insert(explicit);
         }
     }
     // Placement only consumes marks for retained executable chunks below 16.

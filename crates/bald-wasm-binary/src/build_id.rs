@@ -1,8 +1,9 @@
 //! LLVM-compatible build identifiers over the completed output, including a
 //! space-filled identifier placeholder. Hashes use LLVM's 1 MiB chunk tree.
-use crate::binary::{name, section, uint};
-use anyhow::{Result, bail};
+use crate::binary::uint_bytes;
+use anyhow::Result;
 use sha1::{Digest, Sha1};
+use std::fmt;
 
 #[derive(Clone, Debug)]
 pub enum BuildId {
@@ -11,43 +12,94 @@ pub enum BuildId {
     Uuid,
     Hex(Vec<u8>),
 }
+/// Raw style of the winning switch. A bare switch selects the fast hash.
+#[derive(Clone, Copy, Default)]
+pub struct Request<'a>(Option<&'a str>);
+
+impl<'a> Request<'a> {
+    pub fn select(&mut self, operand: Option<&'a str>) {
+        self.0 = Some(operand.unwrap_or("fast"));
+    }
+
+    #[inline]
+    pub fn apply_to(self, target: &mut Option<BuildId>) -> Result<(), StyleError<'a>> {
+        if let Some(style) = self.0 {
+            *target = BuildId::parse(style)?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum StyleError<'a> {
+    Unknown(&'a str),
+    InvalidHex(&'a [u8]),
+}
+
+impl fmt::Display for StyleError<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unknown(value) => write!(f, "unknown --build-id style: {value}"),
+            Self::InvalidHex(pair) => write!(f, "not a hexadecimal value: {}", String::from_utf8_lossy(pair)),
+        }
+    }
+}
+
+impl std::error::Error for StyleError<'_> {}
+
+fn parse_hex(digits: &[u8]) -> Result<Vec<u8>, StyleError<'_>> {
+    let mut bytes = Vec::with_capacity(digits.len().div_ceil(2));
+    for pair in digits.chunks(2) {
+        // lld pairs digits from the left. An odd last digit is its own byte.
+        let digit = |ch: u8| char::from(ch).to_digit(16).map(|d| d as u8).ok_or(StyleError::InvalidHex(pair));
+        let first = digit(pair[0])?;
+        bytes.push(if pair.len() == 2 { (first << 4) | digit(pair[1])? } else { first });
+    }
+    Ok(bytes)
+}
+
+// The length-prefixed name is constant. The section length includes the
+// variable-width identifier length as well as the identifier itself.
+const SECTION_NAME: &[u8] = b"\x08build_id";
+
+fn write_header(output: &mut Vec<u8>, size: usize) -> Option<()> {
+    let size = u32::try_from(size).ok()?;
+    let (size_bytes, n) = uint_bytes(size);
+    let payload = size.checked_add((SECTION_NAME.len() + n) as u32)?;
+    let (payload_bytes, m) = uint_bytes(payload);
+    output.push(0);
+    output.extend_from_slice(&payload_bytes[..m]);
+    output.extend_from_slice(SECTION_NAME);
+    output.extend_from_slice(&size_bytes[..n]);
+    Some(())
+}
+
+fn append_section(output: &mut Vec<u8>, id: &[u8]) -> Option<()> {
+    write_header(output, id.len())?;
+    output.extend_from_slice(id);
+    Some(())
+}
+
 impl BuildId {
-    pub fn parse(value: &str) -> Result<Option<Self>> {
+    pub fn parse(value: &str) -> Result<Option<Self>, StyleError<'_>> {
         Ok(Some(match value {
             "none" => return Ok(None),
             "fast" => Self::Fast,
             "sha1" | "tree" => Self::Sha1,
             "uuid" => Self::Uuid,
-            hex if hex.starts_with("0x") => {
-                // As in lld, digits pair up from the left; an odd last digit
-                // is a byte of its own.
-                let mut bytes = Vec::with_capacity(hex.len() / 2);
-                for pair in hex.as_bytes()[2..].chunks(2) {
-                    let digits =
-                        std::str::from_utf8(pair).ok().filter(|digits| digits.bytes().all(|b| b.is_ascii_hexdigit()));
-                    let Some(digits) = digits else {
-                        bail!("not a hexadecimal value: {}", String::from_utf8_lossy(pair));
-                    };
-                    bytes.push(u8::from_str_radix(digits, 16)?);
-                }
-                Self::Hex(bytes)
-            }
-            _ => bail!("unknown build ID style: {value}"),
+            hex if hex.starts_with("0x") => Self::Hex(parse_hex(&hex.as_bytes()[2..])?),
+            _ => return Err(StyleError::Unknown(value)),
         }))
     }
     pub fn append(&self, output: &mut Vec<u8>) -> Result<()> {
-        let size = match self {
-            Self::Fast | Self::Uuid => 16,
-            Self::Sha1 => 20,
-            Self::Hex(b) => b.len(),
+        let payload: &[u8] = match self {
+            Self::Fast | Self::Uuid => &[b' '; 16],
+            Self::Sha1 => &[b' '; 20],
+            Self::Hex(bytes) => bytes,
         };
-        let mut payload = Vec::new();
-        name(&mut payload, "build_id");
-        uint(&mut payload, size.try_into()?);
-        payload.resize(payload.len() + size, b' ');
-        section(output, 0, &payload);
+        append_section(output, payload).ok_or_else(|| anyhow::anyhow!("build ID section exceeds wasm32 length"))?;
         let bytes = match self {
-            Self::Hex(bytes) => bytes.clone(),
+            Self::Hex(_) => return Ok(()),
             Self::Sha1 => {
                 let mut hashes = Vec::new();
                 for chunk in output.chunks(1024 * 1024) {
@@ -74,7 +126,7 @@ impl BuildId {
                 uuid(bytes, 4)
             }
         };
-        let offset = output.len() - size;
+        let offset = output.len() - bytes.len();
         output[offset..].copy_from_slice(&bytes);
         Ok(())
     }
@@ -103,3 +155,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(kani)]
+mod proofs;

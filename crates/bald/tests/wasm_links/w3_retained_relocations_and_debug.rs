@@ -1,6 +1,5 @@
 //! `--emit-relocs` symbol tables and linking metadata, debug relocations,
 //! data-segment merging and debug-string merging, compared with wasm-ld.
-#![cfg(target_os = "linux")]
 
 use crate::harness::{W, execute, execute_with, function_names, p, run_command, tool, wide_flag, wide_target, widths};
 use bald_test_support_wasm_objects::{LINKERS, Linker, custom, read_u};

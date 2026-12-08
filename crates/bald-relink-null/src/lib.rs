@@ -136,8 +136,8 @@ fn prefilter(
             return None;
         }
     }
-    let (metadata, identity) = bald_input_cache_io::stat_path(output)?;
-    if !metadata.is_file() || !bald_input_cache_io::is_loaded_output(proof, &metadata, identity, false, Some(cache)) {
+    let stat = bald_output_stat::stat_output(output)?;
+    if !stat.metadata.is_file() || !bald_input_cache_io::is_loaded_output(proof, &stat, false, Some(cache)) {
         return None;
     }
     Some((work, !changed.is_empty(), changed.len() >= 128))

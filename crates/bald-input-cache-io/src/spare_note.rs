@@ -3,9 +3,10 @@
 //! Where the output stays in place for its next link (nothing deletes it, as
 //! rustc does), that read as a change outside the linker. The link notes the
 //! move beside the spare, and the next proof accepts exactly that move.
+//! On Windows the retained copy of the output (`bald_output_retain`) is such
+//! a hard link, and its link notes its move in the same place.
 use crate::side_file;
-use bald_input_name::change_time_ns;
-use std::fs::Metadata;
+use bald_output_stat::OutputStat;
 use std::path::{Path, PathBuf};
 
 /// The note beside `spare`: inode, device, size, mtime, ctime before and
@@ -15,18 +16,32 @@ pub fn spare_note(spare: &Path) -> PathBuf {
 }
 
 /// Note that naming `spare` moved only the output's ctime, `before` to `after`.
-pub fn note_spare_name(spare: &Path, before: &Metadata, after: &Metadata) {
-    let (was, now) = (crate::stat_id(before), crate::stat_id(after));
-    if was != now || change_time_ns(before) == change_time_ns(after) {
+pub fn note_spare_name(spare: &Path, before: &OutputStat, after: &OutputStat) {
+    let (was, now) = (before.identity, after.identity);
+    if was != now || before.change_ns == after.change_ns {
         return;
     }
-    let fields = [was.inode, was.device, was.size, was.mtime_ns, change_time_ns(before), change_time_ns(after)];
+    let fields = [was.inode, was.device, was.size, was.mtime_ns, before.change_ns, after.change_ns];
     let _ = std::fs::write(spare_note(spare), fields.map(u64::to_le_bytes).concat());
 }
 
-/// Whether the output at `metadata` is the one `recorded` (inode, device,
-/// size, mtime, ctime) but for the ctime its spare beside `cache` moved.
-pub fn moved_by_spare(cache: &Path, recorded: [u64; 5], metadata: &Metadata) -> bool {
+/// Run `copy`, which remakes `kept`, the copy of `output` beside a relink
+/// cache (`bald_output_retain`). On Windows that copy is a hard link, so
+/// remaking it moves the output's change time after the cache recorded it:
+/// note the move, as a spare's name is noted, for the next link to accept.
+pub fn noting_kept(output: &Path, kept: &Path, copy: impl FnOnce()) {
+    let before = cfg!(windows).then(|| bald_output_stat::stat_output(output)).flatten();
+    copy();
+    if let Some(before) = before
+        && let Some(after) = bald_output_stat::stat_output(output)
+    {
+        note_spare_name(&side_file(kept, ".spare"), &before, &after);
+    }
+}
+
+/// Whether `output` is the one `recorded` (inode, device, size, mtime,
+/// ctime) but for the ctime its spare beside `cache` moved.
+pub fn moved_by_spare(cache: &Path, recorded: [u64; 5], output: &OutputStat) -> bool {
     let Ok(bytes) = std::fs::read(spare_note(&side_file(cache, ".output.spare"))) else {
         return false;
     };
@@ -34,8 +49,8 @@ pub fn moved_by_spare(cache: &Path, recorded: [u64; 5], metadata: &Metadata) -> 
         return false;
     };
     let note: [u64; 6] = std::array::from_fn(|i| u64::from_le_bytes(bytes[i * 8..][..8].try_into().unwrap()));
-    let now = crate::stat_id(metadata);
+    let now = output.identity;
     note[..5] == recorded
         && [now.inode, now.device, now.size, now.mtime_ns] == recorded[..4]
-        && note[5] == change_time_ns(metadata)
+        && note[5] == output.change_ns
 }

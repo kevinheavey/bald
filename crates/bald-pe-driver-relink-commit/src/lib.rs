@@ -102,6 +102,24 @@ pub fn commit(
     } else {
         None
     };
+    // An output a patch would refuse to stage (another hard link to it, such
+    // as cargo's uplift, beside bald's own) links in full, before anything is
+    // disowned or written.
+    let cache_path = c.cache.cache_path();
+    let reusable = |path: &Path, file: &std::fs::File, mode, kept: Option<PathBuf>| {
+        bald_output_io::reusable_in_place(path, file, mode, kept.as_deref())
+    };
+    if !reusable(
+        request.output,
+        &file,
+        bald_output_io::OutputMode::Executable,
+        cache_path.map(bald_output_retain::path_beside),
+    ) || pdb_file.as_ref().is_some_and(|(path, pdb, _)| {
+        let kept = cache_path.map(|cache| bald_input_cache_io::side_file(cache, PDB_KEPT));
+        !reusable(path, pdb, bald_output_io::OutputMode::Regular, kept)
+    }) {
+        return Err(bald_relink_reason::Decline::proof("the output or PDB has other hard links").into());
+    }
     let tx = Transaction::open(c.cache).ok_or(CACHE)?;
     let result = (|| -> anyhow::Result<()> {
         side_outputs.stage(request)?;
@@ -115,7 +133,6 @@ pub fn commit(
             Some(kept) => bald_output_io::stage_retained_for_patch(path, file, request.output_transaction, mode, &kept),
             None => bald_output_io::stage_for_patch(path, file, request.output_transaction, mode),
         };
-        let cache_path = c.cache.cache_path();
         stage(
             request.output,
             &file,

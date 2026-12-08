@@ -14,6 +14,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// The helper's request ABI (`BALD_LTO_ABI_VERSION` in adapter/abi.h).
+const ABI_VERSION: u32 = 7;
+
 #[repr(C)]
 struct Bytes {
     data: *const c_char,
@@ -73,6 +76,20 @@ impl Compiler {
         if version != format!("LLVM version {actual}") {
             return Err(bald_llvm_lto_core::runtime::HelperMismatch(format!(
                 "LLVM helper {actual} does not match libLTO ({version})"
+            ))
+            .into());
+        }
+        // A helper of another request ABI would misread what is asked of it.
+        type AbiVersion = unsafe extern "C" fn() -> u32;
+        // SAFETY: a lookup in the live library; the symbol is checked below.
+        let abi = unsafe { library.symbol(c"bald_lto_abi_version".as_ptr()) };
+        // SAFETY: bald_lto_abi_version takes nothing and returns a u32.
+        let abi = (!abi.is_null()).then(|| unsafe { std::mem::transmute::<*mut c_void, AbiVersion>(abi)() });
+        if abi != Some(ABI_VERSION) {
+            let found = abi.map_or_else(|| "no request ABI".to_owned(), |abi| format!("request ABI {abi}"));
+            return Err(bald_llvm_lto_core::runtime::HelperMismatch(format!(
+                "LLVM helper {} speaks {found}, not {ABI_VERSION}; rebuild it with this Bald",
+                path.display()
             ))
             .into());
         }

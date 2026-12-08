@@ -1,17 +1,21 @@
 #![forbid(unsafe_code)]
 
+pub mod capture;
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_relink_reuse::{Key, Session};
 use std::sync::Arc;
 const MAGIC: &[u8; 8] = b"BCETLDRS";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Site {
+pub struct LoaderSite<Row> {
     pub section: u32,
     pub ordinal: u32,
     pub address: u64,
-    /// Absolute RELA file offset, or a proved packed RELR site.
-    pub row: Option<u64>,
+    /// RELA row coordinate (an absolute file offset in the cache), or None for packed RELR.
+    pub row: Option<Row>,
 }
+/// A cached site with an absolute RELA file offset, or a packed RELR site.
+pub type Site = LoaderSite<u64>;
+
 fn number(bytes: &[u8]) -> u64 {
     u64::from_le_bytes(bytes.try_into().unwrap())
 }
@@ -33,19 +37,26 @@ pub fn record(session: &Session, generation: [u8; 16], path: &str, member: &str,
 pub fn load(session: &Session, generation: [u8; 16], path: &str, member: &str) -> Option<Arc<[u8]>> {
     session.retained(key(generation, path, member))
 }
-pub fn encode(mut sites: Vec<Site>) -> Option<Vec<u8>> {
+pub fn encode(sites: Vec<Site>) -> Option<Vec<u8>> {
+    encode_sites(sites, |offset| (offset != u64::MAX).then_some(offset))
+}
+
+fn encode_sites<Row>(mut sites: Vec<LoaderSite<Row>>, offset: impl Fn(Row) -> Option<u64>) -> Option<Vec<u8>> {
     sites.sort_unstable_by_key(|site| (site.section, site.ordinal));
     let mut bytes = Vec::with_capacity(16usize.checked_add(sites.len().checked_mul(24)?)?);
     bytes.extend_from_slice(MAGIC);
     bytes.extend_from_slice(&(sites.len() as u64).to_le_bytes());
     for site in sites {
-        if site.row == Some(u64::MAX) {
-            return None;
-        }
-        bytes.extend_from_slice(&site.section.to_le_bytes());
-        bytes.extend_from_slice(&site.ordinal.to_le_bytes());
-        bytes.extend_from_slice(&site.address.to_le_bytes());
-        bytes.extend_from_slice(&site.row.unwrap_or(u64::MAX).to_le_bytes());
+        let row = match site.row {
+            Some(row) => offset(row)?,
+            None => u64::MAX,
+        };
+        let mut record = [0; 24];
+        record[..4].copy_from_slice(&site.section.to_le_bytes());
+        record[4..8].copy_from_slice(&site.ordinal.to_le_bytes());
+        record[8..16].copy_from_slice(&site.address.to_le_bytes());
+        record[16..].copy_from_slice(&row.to_le_bytes());
+        bytes.extend_from_slice(&record);
     }
     View::parse(&bytes)?;
     Some(bytes)

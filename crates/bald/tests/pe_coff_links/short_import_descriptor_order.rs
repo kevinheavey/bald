@@ -1,5 +1,3 @@
-#![cfg(target_os = "linux")]
-
 use crate::support::imported_dlls;
 use bald_test_support_base::bald_as;
 use bald_test_support_pe::pe::{P, has, run};
@@ -49,18 +47,22 @@ fn gnu_short_import_descriptors_follow_archive_name_order() {
         );
     }
     // Retained non-UTF8 path spellings must sort by their native bytes too.
-    use std::os::unix::ffi::OsStringExt;
-    let native = alpha.parent().unwrap().join(std::ffi::OsString::from_vec(b"\xffalpha.a".to_vec()));
-    std::fs::rename(&alpha, &native).unwrap();
-    let image = t.path("native.exe");
-    run(Command::new(t.path("x86_64-w64-mingw32-ld"))
-        .env("BALD_CACHE", "0")
-        .args(["-e", "start", "-o"])
-        .arg(&image)
-        .arg(&object)
-        .arg(&native)
-        .arg(&zeta));
-    assert_eq!(imported_dlls(&image), ["zeta.dll", "alpha.dll"]);
+    // (Windows file names are UTF-16 and APFS refuses non-UTF-8 ones.)
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::ffi::OsStringExt;
+        let native = alpha.parent().unwrap().join(std::ffi::OsString::from_vec(b"\xffalpha.a".to_vec()));
+        std::fs::rename(&alpha, &native).unwrap();
+        let image = t.path("native.exe");
+        run(Command::new(t.path("x86_64-w64-mingw32-ld"))
+            .env("BALD_CACHE", "0")
+            .args(["-e", "start", "-o"])
+            .arg(&image)
+            .arg(&object)
+            .arg(&native)
+            .arg(&zeta));
+        assert_eq!(imported_dlls(&image), ["zeta.dll", "alpha.dll"]);
+    }
 }
 
 #[test]

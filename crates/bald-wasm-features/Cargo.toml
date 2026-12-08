@@ -13,6 +13,9 @@ bald-wasm-object.workspace = true
 bald-wasm-options.workspace = true
 anyhow.workspace = true
 
+[dev-dependencies]
+bald-wasm-output-kind.workspace = true
+
 [lints]
 workspace = true
 

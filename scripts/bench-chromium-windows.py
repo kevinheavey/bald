@@ -357,19 +357,23 @@ def finish_report(repo: Path, evidence: Path, output_json: Path) -> None:
     report.setdefault("finished_utc", datetime.now(UTC).isoformat())
     save(output_json, report)
     validate_report(repo, evidence, output_json)
-    archive_final_outputs(output_json)
+    archive_final_outputs(output_json, audited=True)
     print("Recovered the completed comparison without rerunning any links", flush=True)
 
 
-def archive_final_outputs(output_json: Path) -> None:
-    """Verify and finalize the archive containing every measured artifact."""
+def archive_final_outputs(output_json: Path, audited: bool = False) -> None:
+    """Verify and finalize the archive containing every measured artifact.
+
+    `audited` skips the re-read only directly after validate_report has
+    verified the whole archive in this process; a standalone audit rereads it."""
     report = json.loads(read_text(output_json))
     if not report.get("complete") or not report.get("all_samples_match_validated_dll_pdb"):
         raise RuntimeError("Only a fully validated comparison can be archived")
     report["complete"] = False
     report["artifact_archive"]["complete"] = False
     save(output_json, report)
-    verify_sample_archive(report)
+    if not audited:
+        verify_sample_archive(report)
     report["complete"] = True
     report["artifact_archive"].update(complete=True, archived_utc=datetime.now(UTC).isoformat())
     save(output_json, report)
@@ -463,7 +467,7 @@ def run(args) -> None:
         return
     if args.validate_report:
         validate_report(args.repo, args.evidence, args.validate_report)
-        archive_final_outputs(args.validate_report)
+        archive_final_outputs(args.validate_report, audited=True)
         return
     if args.archive_report:
         archive_final_outputs(args.archive_report)
@@ -624,7 +628,7 @@ def run(args) -> None:
     report["finished_utc"] = datetime.now(UTC).isoformat()
     save(output_json, report)
     validate_report(args.repo, args.evidence, output_json)
-    archive_final_outputs(output_json)
+    archive_final_outputs(output_json, audited=True)
     print(json.dumps({k: report[k] for k in ("medians_seconds", "comparisons")}, indent=2), flush=True)
 
 

@@ -1,7 +1,6 @@
 use anyhow::{Context, Result, bail};
 use bald_error::implementation::{io_context as io_lit, io_context_message as io_msg};
 use bald_output_stage::staging::Staging;
-#[cfg(windows)]
 use memmap2::MmapMut;
 use std::fs::OpenOptions;
 use std::io::Write;
@@ -54,6 +53,8 @@ struct TransactionState {
     /// Retractions of the deferred records a publish ran; a rollback runs
     /// them, and commit, the terminal success, discards them.
     published: Vec<Effect>,
+    /// Written outputs' views, still mapped (see `hold_mapping`).
+    mappings: Vec<MmapMut>,
 }
 
 type Effect = Box<dyn FnOnce() + Send>;
@@ -182,6 +183,8 @@ impl OutputTransaction {
     /// be torn, so it is removed, and a full link may then open the path
     /// afresh in this transaction.
     pub fn discard(&self, path: &Path) -> Result<()> {
+        // A mapped file cannot be removed.
+        drop(std::mem::take(&mut self.state().mappings));
         let key = self.path_key(path)?;
         let output = {
             let mut state = self.state();
@@ -256,7 +259,16 @@ impl OutputTransaction {
             return Err(CommitFailure { error, transaction: Box::new(self) });
         }
         // Emptied, the dropped transaction has nothing left to roll back.
-        let state = std::mem::take(self.state.get_mut().unwrap_or_else(|p| p.into_inner()));
+        let mut state = std::mem::take(self.state.get_mut().unwrap_or_else(|p| p.into_inner()));
+        // A command-line link exits next, and its exit unmaps the views far
+        // faster than unmapping them now: dropping Chromium's 6.8 GB PDB view
+        // took 0.45 s of its 8 s link. A link inside a host process unmaps.
+        let mappings = std::mem::take(&mut state.mappings);
+        if bald_execution::embedded() {
+            drop(mappings);
+        } else {
+            std::mem::forget(mappings);
+        }
         Ok(CommittedOutputs { displaced: state.displaced, _staging: std::mem::take(&mut self.staging) })
     }
     /// Remove outputs this link touched and restore any predecessor which was
@@ -267,8 +279,10 @@ impl OutputTransaction {
     }
 
     fn roll_back(&mut self) -> Result<()> {
-        let TransactionState { touched, displaced, published, .. } =
+        let TransactionState { touched, displaced, published, mappings, .. } =
             std::mem::take(self.state.get_mut().unwrap_or_else(|p| p.into_inner()));
+        // Unmapped first: a mapped file cannot be removed.
+        drop(mappings);
         // Withdraw records of the abandoned generation before its files go.
         for retract in published.into_iter().rev() {
             retract();
@@ -426,11 +440,14 @@ fn write_file_mode(
         map.par_chunks_mut(1024 * 1024)
             .zip(bytes.par_chunks(1024 * 1024))
             .for_each(|(output, input)| output.copy_from_slice(input));
-        drop(map);
+        transaction.state().mappings.push(map);
         return Ok(());
     }
-    file.set_len(0).map_err(|error| io_msg(error, format!("cannot truncate output file {}", path.display())))?;
+    // Write, then cut any older tail: on ext4 (auto_da_alloc), a file
+    // truncated to zero flushes on close, synchronously (60 ms for 38 MB).
     file.write_all(bytes).map_err(|error| io_msg(error, format!("cannot write {}", path.display())))?;
+    file.set_len(bytes.len() as u64)
+        .map_err(|error| io_msg(error, format!("cannot truncate output file {}", path.display())))?;
     #[cfg(unix)]
     if mode == OutputMode::Executable {
         use std::os::unix::fs::PermissionsExt;
@@ -623,7 +640,7 @@ pub fn write_pdb_artifact(
         // length fixed before mapping and no concurrent file writers.
         let mut map = unsafe { MmapMut::map_mut(&file) }?;
         populate(&mut map)?;
-        drop(map);
+        transaction.state().mappings.push(map);
         return Ok(());
     }
     let mut bytes = vec![0; size];
@@ -791,6 +808,18 @@ pub fn stage_retained_for_patch(
     stage(path, file, transaction, mode, Some(kept))
 }
 
+/// Whether [`stage_for_patch`] (or, given `kept`, [`stage_retained_for_patch`])
+/// would stage the output: a full link would reuse it in place. Checked
+/// before a patch mutates anything, so a refused output links in full.
+pub fn reusable_in_place(path: &Path, file: &std::fs::File, mode: OutputMode, kept: Option<&Path>) -> bool {
+    std::fs::symlink_metadata(path)
+        .is_ok_and(|metadata| bald_output_stage::reusable_metadata(&metadata, mode == OutputMode::Executable))
+        && kept.map_or_else(
+            || bald_output_stage::reusable_handle(file),
+            |kept| bald_output_stage::reusable_handle_beside(file, kept),
+        )
+}
+
 fn stage(
     path: &Path,
     file: &std::fs::File,
@@ -803,13 +832,7 @@ fn stage(
     {
         bail!("{}: {reason}", path.display());
     }
-    if !std::fs::symlink_metadata(path)
-        .is_ok_and(|metadata| bald_output_stage::reusable_metadata(&metadata, mode == OutputMode::Executable))
-        || !kept.map_or_else(
-            || bald_output_stage::reusable_handle(file),
-            |kept| bald_output_stage::reusable_handle_beside(file, kept),
-        )
-    {
+    if !reusable_in_place(path, file, mode, kept) {
         bail!("{} is not reused in place", path.display());
     }
     // A rename refused (a PDB a debugger holds without delete sharing, an

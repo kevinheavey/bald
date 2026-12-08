@@ -17,7 +17,7 @@ pub fn preload<'a>(
     }
     // Explicitly serial LLVM cannot contend with another codegen worker.
     // Preserve its old heap policy and streaming input path without a census.
-    if opts.lto_threads.or(opts.threads).or_else(|| environment.threads()) == Some(1) {
+    if opts.lto_workers(environment.threads().unwrap_or(0)) == 1 {
         bald_alloc_pages::system_heap::limit_native_arenas();
         return None;
     }

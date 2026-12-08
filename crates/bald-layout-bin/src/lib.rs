@@ -413,14 +413,7 @@ pub fn bin_finish<'link>(inputs: BinInputs<'_, 'link>, core: BinCore<'link>) -> 
             }
         }
         if let Some(plan) = script_plans.iter_mut().find(|p| p.out_sec == bss) {
-            let mut size = 0u64;
-            let mut align = 1u64;
-            for &(gidx, csize, calign) in &commons {
-                align = align.max(calign);
-                size = align_up(size, calign);
-                common_offsets.push((gidx, size));
-                size += csize;
-            }
+            let (size, align) = bald_layout_common_storage::pack(&commons, 0, &mut common_offsets)?;
             outsecs.secs[bss].align = outsecs.secs[bss].align.max(plan.subalign.unwrap_or(align));
             if let Some(item) = plan.items.iter_mut().find(|i| matches!(i, ScriptItem::Commons { .. })) {
                 *item = ScriptItem::Commons { align, size };
@@ -437,7 +430,7 @@ pub fn bin_finish<'link>(inputs: BinInputs<'_, 'link>, core: BinCore<'link>) -> 
                 resolution,
                 opts.symbol_order,
                 deletions,
-            );
+            )?;
         } else {
             bald_layout_common_storage::allocate_block(
                 &commons,
@@ -445,7 +438,7 @@ pub fn bin_finish<'link>(inputs: BinInputs<'_, 'link>, core: BinCore<'link>) -> 
                 &mut placements,
                 &mut common_offsets,
                 opts.lld,
-            );
+            )?;
         }
     }
     if !tls_commons.is_empty() {
@@ -467,17 +460,13 @@ pub fn bin_finish<'link>(inputs: BinInputs<'_, 'link>, core: BinCore<'link>) -> 
             None => outsecs.get_sec(name, flags, SHT_NOBITS),
         };
         tls_common_sec = Some(sec);
-        let (mut bytes, mut alignment) = (0, 1);
-        for (id, size, align) in tls_commons {
-            alignment = alignment.max(align);
-            bytes = align_up(bytes, align);
-            common_offsets.push((id, bytes));
-            bytes += size;
-        }
+        let (bytes, alignment) = bald_layout_common_storage::pack(&tls_commons, 0, &mut common_offsets)?;
         let osec = &mut outsecs.secs[sec];
         osec.flags |= flags;
         osec.align = osec.align.max(alignment);
-        osec.size = align_up(osec.size, alignment) + bytes;
+        osec.size = bald_arithmetic::checked_align_up_pow2(osec.size, alignment)
+            .and_then(|start| start.checked_add(bytes))
+            .ok_or_else(bald_layout_common_storage::overflow)?;
         if let Some(plan) = script_plans.iter_mut().find(|p| p.out_sec == sec) {
             plan.items.push(ScriptItem::Align(plan.subalign.unwrap_or(alignment)));
             plan.items.push(ScriptItem::Advance(bytes));

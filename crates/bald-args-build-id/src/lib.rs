@@ -1,17 +1,68 @@
 #![forbid(clippy::pub_use)]
-use anyhow::Result;
 use bald_args_elf::BuildId;
-use bald_error::implementation::message as msg;
+use bald_args_elf_formats::BuildIdHash;
+#[derive(Debug)]
+pub enum StyleError {
+    Unknown(Box<str>),
+    InvalidHex(Box<str>),
+    Entropy(getrandom::Error),
+}
+
+impl std::fmt::Display for StyleError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Unknown(style) => write!(f, "unknown --build-id style: {style}"),
+            Self::InvalidHex(style) => write!(f, "--build-id={style}: expected an even-length hex string"),
+            Self::Entropy(error) => write!(f, "--build-id=uuid: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for StyleError {}
+
+#[derive(Default)]
+pub enum Selection {
+    #[default]
+    Disabled,
+    Selected(BuildId),
+    IgnoredStyle,
+    Invalid(StyleError),
+}
+
+#[derive(Clone, Copy)]
+pub enum Request<'a> {
+    DefaultStyle,
+    Disable,
+    Style(&'a str),
+}
+
+impl Selection {
+    pub fn apply(&mut self, request: Request<'_>, lld: bool) {
+        *self = match request {
+            Request::Disable => Self::Disabled,
+            Request::DefaultStyle => Self::Selected(BuildId::Hash(BuildIdHash::Sha1)),
+            Request::Style(style) => parse_build_id(style, lld).unwrap_or_else(Self::Invalid),
+        };
+    }
+
+    pub fn resolve(self) -> Result<Option<BuildId>, StyleError> {
+        match self {
+            Self::Disabled | Self::IgnoredStyle => Ok(None),
+            Self::Selected(id) => Ok(Some(id)),
+            Self::Invalid(error) => Err(error),
+        }
+    }
+}
 
 /// Parse `--build-id=<style>` and whether GNU must warn and omit the note.
-fn parse_build_id(style: &str, lld: bool) -> Result<(Option<BuildId>, bool)> {
+fn parse_build_id(style: &str, lld: bool) -> Result<Selection, StyleError> {
     let value = match style {
-        "none" => None,
-        "md5" => Some(BuildId::Hash(16)),
+        "none" => return Ok(Selection::Disabled),
+        "md5" => Selection::Selected(BuildId::Hash(BuildIdHash::Md5)),
         "uuid" => {
             let mut bytes = Box::new([0; 16]);
-            getrandom::fill(&mut bytes[..]).map_err(|e| msg(format!("--build-id=uuid: {e}")))?;
-            Some(BuildId::Uuid(bytes))
+            getrandom::fill(&mut bytes[..]).map_err(StyleError::Entropy)?;
+            Selection::Selected(BuildId::Uuid(bytes))
         }
         s if s.starts_with("0x") => {
             let hex = &s[2..];
@@ -21,7 +72,7 @@ fn parse_build_id(style: &str, lld: bool) -> Result<(Option<BuildId>, bool)> {
                 for byte in hex.bytes() {
                     if matches!(byte, b'-' | b':') {
                         if !digits.len().is_multiple_of(2) {
-                            return Ok((None, true));
+                            return Ok(Selection::IgnoredStyle);
                         }
                     } else {
                         digits.push(char::from(byte));
@@ -35,38 +86,23 @@ fn parse_build_id(style: &str, lld: bool) -> Result<(Option<BuildId>, bool)> {
             if (!lld && (hex.is_empty() || !hex.len().is_multiple_of(2))) || !hex.bytes().all(|b| b.is_ascii_hexdigit())
             {
                 if !lld {
-                    return Ok((None, true));
+                    return Ok(Selection::IgnoredStyle);
                 }
-                return Err(msg(format!("--build-id={s}: expected an even-length hex string")));
+                return Err(StyleError::InvalidHex(s.into()));
             }
             let bytes = (0..hex.len())
                 .step_by(2)
                 .map(|i| u8::from_str_radix(&hex[i..(i + 2).min(hex.len())], 16).unwrap())
                 .collect();
-            Some(BuildId::Hex(bytes))
+            Selection::Selected(BuildId::Hex(bytes))
         }
         // lld's lengths: its `tree` is sha1, and `fast` an 8-byte hash.
-        "sha1" | "tree" => Some(BuildId::Hash(20)),
-        "fast" => Some(BuildId::Hash(8)),
+        "sha1" | "tree" => Selection::Selected(BuildId::Hash(BuildIdHash::Sha1)),
+        "fast" => Selection::Selected(BuildId::Hash(BuildIdHash::Fast)),
         // As mold: a real SHA-256 of the output.
-        "sha256" => Some(BuildId::Hash(32)),
-        _ if !lld => return Ok((None, true)),
-        other => return Err(msg(format!("unknown --build-id style: {other}"))),
+        "sha256" => Selection::Selected(BuildId::Hash(BuildIdHash::Sha256)),
+        _ if !lld => return Ok(Selection::IgnoredStyle),
+        other => return Err(StyleError::Unknown(other.into())),
     };
-    Ok((value, false))
-}
-/// Select a style now, diagnosing a rejected style only if no later one replaces it.
-pub fn set_build_id(layout: &mut bald_args_state::ElfLayoutState, style: &str, lld: bool) {
-    match parse_build_id(style, lld) {
-        Ok((value, ignored)) => {
-            layout.build_id = value;
-            layout.build_id_ignored = ignored;
-            layout.build_id_error = None;
-        }
-        Err(error) => {
-            layout.build_id = None;
-            layout.build_id_ignored = false;
-            layout.build_id_error = Some(error);
-        }
-    }
+    Ok(value)
 }

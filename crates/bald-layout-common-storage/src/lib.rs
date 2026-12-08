@@ -411,6 +411,30 @@ pub fn definitions(resolution: &Resolution<'_>) -> (Vec<Common>, Vec<Common>) {
 /// A COMMON definition's id, size and alignment.
 pub type Common = (GlobalId, u64, u64);
 
+/// Lay out `commons` one after another from `start`, recording each offset;
+/// returns the end and the largest alignment. A block that runs past the end
+/// of the address space is an error: GNU ld and LLD wrap the size and give
+/// overlapping symbols in a too-small section.
+pub fn pack(commons: &[Common], start: u64, offsets: &mut Vec<(GlobalId, u64)>) -> Result<(u64, u64)> {
+    let (mut end, mut max_align) = (start, 1);
+    for &(global, size, align) in commons {
+        max_align = max_align.max(align);
+        let offset = bald_arithmetic::checked_align_up_pow2(end, align);
+        let next = offset.and_then(|offset| offset.checked_add(size));
+        let (Some(offset), Some(next)) = (offset, next) else {
+            return Err(overflow());
+        };
+        offsets.push((global, offset));
+        end = next;
+    }
+    Ok((end, max_align))
+}
+
+/// The error for COMMON storage that does not fit in the address space.
+pub fn overflow() -> anyhow::Error {
+    anyhow::anyhow!("COMMON symbols overflow the 64-bit address space")
+}
+
 /// Allocate the default COMMON block; LLD puts it before ordinary BSS inputs.
 pub fn allocate_block(
     commons: &[(GlobalId, u64, u64)],
@@ -418,20 +442,16 @@ pub fn allocate_block(
     placements: &mut [&mut [bald_layout_placement::Placement]],
     offsets: &mut Vec<(GlobalId, u64)>,
     first: bool,
-) {
-    use bald_arithmetic::align_up_pow2 as align_up;
+) -> Result<()> {
     let (output, section) = output;
     let input_align = output.align;
     let input_size = if first { std::mem::take(&mut output.size) } else { 0 };
-    for &(global, size, align) in commons {
-        output.align = output.align.max(align);
-        output.size = align_up(output.size, align);
-        offsets.push((global, output.size));
-        output.size += size;
-    }
+    let (end, align) = pack(commons, output.size, offsets)?;
+    output.size = end;
+    output.align = output.align.max(align);
     if input_size != 0 {
-        let shift = align_up(output.size, input_align);
-        output.size = shift + input_size;
+        let shift = bald_arithmetic::checked_align_up_pow2(output.size, input_align).ok_or_else(overflow)?;
+        output.size = shift.checked_add(input_size).ok_or_else(overflow)?;
         let shift_table = |table: &mut &mut [bald_layout_placement::Placement]| {
             for placement in table.iter_mut().filter(|p| p.out_sec.output_section() == Some(section)) {
                 placement.offset += shift;
@@ -444,6 +464,7 @@ pub fn allocate_block(
             placements.par_iter_mut().for_each(shift_table);
         }
     }
+    Ok(())
 }
 
 /// Allocate large commons and any file-selected ordinary COMMON blocks.
@@ -477,8 +498,7 @@ pub fn allocate_ordered(
     resolution: &Resolution<'_>,
     wanted: &[Vec<u8>],
     deletions: &bald_layout_placement::Deletions,
-) {
-    use bald_arithmetic::align_up_pow2 as align_up;
+) -> Result<()> {
     use bald_input_types::InputSectionId;
     let (output, out) = output;
     let ranks: FxHashMap<&[u8], usize> =
@@ -523,13 +543,14 @@ pub fn allocate_ordered(
     output.size = 0;
     for (_, _, _, section, common, size, align) in chunks {
         output.align = output.align.max(align);
-        output.size = align_up(output.size, align);
+        output.size = bald_arithmetic::checked_align_up_pow2(output.size, align).ok_or_else(overflow)?;
         if let Some(id) = section {
             placements[id.file().index()][id.section().index()].offset = output.size;
         }
         if let Some(global) = common {
             offsets.push((global, output.size));
         }
-        output.size += size;
+        output.size = output.size.checked_add(size).ok_or_else(overflow)?;
     }
+    Ok(())
 }

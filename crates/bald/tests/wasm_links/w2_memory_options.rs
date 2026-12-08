@@ -1,5 +1,3 @@
-#![cfg(target_os = "linux")]
-
 use crate::harness::{BALD, LLD, W, execute, memory_limits, p, read, width};
 use bald_test_support_wasm_objects::{blob, name, node_runs_wasm64, section, u, validates};
 use serde_json::{Value, json};

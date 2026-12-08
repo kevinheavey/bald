@@ -3,10 +3,11 @@ use bald_test_support_lld::{Flavor, reference_lld};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use bald_test_support_base::cross::{gnu_and_qemu, link_glibc, run_glibc, sysroot_path};
+use bald_test_support_base::cross::{Cross, gnu_and_qemu, link_glibc, run_glibc, sysroot_path};
 use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::{AARCH64_PIC, clang_object, read_at_va, readelf, readelf_stdout, sym_addr};
 use bald_test_support_base::fs::make_file_link;
+use bald_test_support_base::{bald_as, bald_bfd_executable};
 use bald_test_support_elf::elf_debug::{RELR_SHIFT_ASM, relr_places};
 
 /// The riscv64 GNU cross compiler and a qemu to run its output.
@@ -2422,4 +2423,73 @@ fn shared_library_pcrel_pairs_address_an_ifunc_through_one_target() {
         (plt_start + 32..plt_end).contains(&target),
         "the pair names {target:#x}, not a PLT entry in {plt_start:#x}..{plt_end:#x}"
     );
+}
+
+/// Mold #1784: with `--relax`, the default-version alias `foobar@@New` of a
+/// strong definition that overrides a weak one (in an object whose call
+/// relaxes) kept a pre-relaxation address 4 bytes off `foobar_new`, so a
+/// program calling `foobar` ran the wrong code. The alias and its
+/// definition share an address, and the call reaches the strong one.
+#[test]
+fn mold_1784_relaxation_keeps_a_default_version_alias_on_its_definition() {
+    let Some(t) = Cross::glibc(
+        "riscv64-linux-gnu-",
+        &["qemu-riscv64-static", "qemu-riscv64"],
+        "/usr/riscv64-linux-gnu",
+        false,
+        "skipping: no riscv64-linux-gnu toolchain, sysroot or qemu-riscv64",
+    ) else {
+        return;
+    };
+    t.write(
+        "a.c",
+        "__attribute__((weak, symver(\"foobar@@New\"))) int foobar_new(void) { return 0; }\n\
+         extern int sscanf(const char *, const char *, ...);\n\
+         int relaxme(void) { unsigned value = 0; return sscanf(\"0\", \"%u\", &value); }\n",
+    );
+    t.write(
+        "b.c",
+        "__attribute__((symver(\"foobar@@New\"))) int foobar_new(void) { return 1; }\n\
+         extern int foobar(void);\n\
+         __attribute__((symver(\"foobar@Old\"))) int foobar_old(void) { return foobar() != 0; }\n",
+    );
+    t.write(
+        "driver.c",
+        "extern int foobar(void);\n\
+         __attribute__((noinline)) static int probe(int x) { volatile int observed = x; int result = foobar(); return result + observed - observed; }\n\
+         int main(void) { volatile int input = 7; return probe(input) == 1 ? 0 : 1; }\n",
+    );
+    t.write("versions.map", "Old {\n  global: foobar; relaxme;\n  local: *;\n};\nNew {\n  global: foobar;\n} Old;\n");
+    let pic = ["-march=rv64g", "-mabi=lp64d", "-fPIC", "-mrelax", "-O2", "-fno-stack-protector", "-fno-builtin", "-c"];
+    t.gnu(&[&pic[..], &["a.c"]].concat());
+    t.gnu(&[&pic[..], &["b.c"]].concat());
+    t.gnu(&["-march=rv64g", "-mabi=lp64d", "-O2", "-c", "driver.c"]);
+    for (name, linker) in [("gnu", bald_bfd_executable()), ("lld", bald_as(t.dir.path(), "ld.lld"))] {
+        let library = format!("lib{name}.so");
+        output_ok(
+            Command::new(linker).current_dir(t.dir.path()).args([
+                "-melf64lriscv",
+                "-shared",
+                "--relax",
+                "--version-script=versions.map",
+                "a.o",
+                "b.o",
+                "-o",
+                &library,
+            ]),
+            &library,
+        );
+        let symbols = t.readelf(&["-s"], &library);
+        let values: Vec<&str> = symbols
+            .lines()
+            .filter_map(|line| {
+                let fields: Vec<&str> = line.split_whitespace().collect();
+                (fields.len() >= 8 && matches!(fields[7], "foobar@@New" | "foobar_new")).then(|| fields[1])
+            })
+            .collect();
+        assert!(values.len() >= 2 && values.iter().all(|value| *value == values[0]), "{name}: {symbols}");
+        let program = format!("prog_{name}");
+        t.gnu(&["-mabi=lp64d", "driver.o", "-L.", &format!("-l{name}"), "-o", &program]);
+        assert_eq!(t.run(&program, &[]).1, Some(0), "{name}: foobar() did not reach the strong foobar_new");
+    }
 }

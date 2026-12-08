@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 bald-elf-replace-refused.workspace = true
+bald-elf-replace-replan.workspace = true
 bald-elf-replace-valid.workspace = true
 bald-elf-replace-quiet.workspace = true
 bald-input-name.workspace = true

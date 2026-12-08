@@ -55,6 +55,253 @@ Toolchain and runtime acceptance covers:
 
 These are acceptance workloads, not a claim that every project works.
 
+### Output kind
+
+`-r` and `--shared` each remain active once seen. The last of `--pie` and
+`--no-pie` determines whether PIE is active. An active PIE conflicts with
+either of the first two flags. With both present, wasm-ld reports the shared
+conflict first, then the relocatable conflict, subject to the error limit.
+For example, `-r --shared --pie --no-pie` produces a relocatable PIC object
+with both the `linking` and `dylink.0` custom sections.
+
+Kani checks the empty request and every possible next flag from every request
+state. This establishes the selection rule for any finite sequence of those
+four flags. The link-policy harness checks both PIE conflicts alongside the
+other output restrictions. The executable comparison exercises the argument
+spellings, scans the linked files' custom sections, imports and exports, and
+checks the diagnostics on rejection.
+
+```sh
+cargo kani --tests -p bald-wasm-output-kind
+cargo build --no-default-features -p bald-wasm --bin bald-wasm
+python3 scripts/verify-wasm-output-kinds.py --linker target/debug/bald-wasm
+```
+
+The runner uses `clang`, `llvm-ar`, `obj2yaml` and `wasm-ld` on PATH and accepts
+`--reference PATH`. LLVM 22 warns that PIC is experimental. The shared
+comparison uses `--experimental-pic` to suppress that warning. Bald follows
+the pinned LLVM 23 behavior for bare `--shared` and `--pie`, including with
+`--fatal-warnings`.
+
+### Positional filenames on Unix
+
+Bald accepts `--` to end option parsing. Subsequent tokens name files, even
+when they begin with a dash or contain non-UTF-8 bytes. LLVM 23 rejects the
+separator itself. To compare artifacts with wasm-ld, pass the same files with
+a `./` prefix.
+
+The parser regression test mixes a native filename, a literal filename with
+the same transport spelling, and tokens named `--end-lib` and
+`--no-whole-archive`. It checks their order and the static, whole-archive,
+and lazy input modes inherited at the separator.
+
+Kani checks every two-byte payload in a native file token. Decoding preserves
+both bytes when neither is NUL and rejects a NUL in either position. A second
+proof checks all subsets of four arguments, including a native file and its
+literal lookalike. The transport can finish successfully exactly when both
+native files have been consumed. Run the proofs with
+`cargo kani --tests -Z stubbing -p bald-native-argv`.
+
+### Entry-point selection
+
+The last entry option wins. Both `--no-entry` and an empty `--entry=`
+disable the entry. Without either option, executables and PIE use `_start`,
+shared libraries use `__wasm_call_ctors`, and relocatable outputs have no
+entry. A nonempty explicit name on a relocatable link is an error.
+
+Kani checks the selected name and the presence of the relocatable-entry
+diagnostic across output modes, PIE overrides and every valid UTF-8 operand
+up to four bytes. Parser tests exercise the ordering of raw argument pairs,
+including when a separate operand looks like an option. The LLVM comparison
+above checks the exports and diagnostics of wasm32 and wasm64 links, including
+a hidden entry defined only in an archive member.
+
+With one dash, a flag-only spelling that starts with `-e` can instead be
+a joined entry operand. For example, `-export-dynamic=bad` selects a symbol
+named `xport-dynamic=bad`. With two dashes, `--export-dynamic=bad` is an
+unknown argument. The spelling harness checks the dash count and the exact
+operand slice for all four affected flag names, alongside the value-taking
+`-entry` and `-export` aliases.
+
+```sh
+cargo kani --tests -Z stubbing -p bald-wasm-args
+```
+
+### Section garbage collection and its report
+
+The last collection switch and the last reporting switch take effect independently.
+Final links collect by default. Relocatable links retain sections by default and
+reject an explicit request to collect. When collection is disabled,
+`--print-gc-sections` produces no text. The module can then go to stdout, and an
+unchanged incremental link can reuse its output. An active report is emitted on
+each invocation.
+
+Kani checks collection, reporting and link acceptance for every output-mode and
+GC-request combination. Bitmap proofs check that adding a late root across three
+objects changes only the requested function and that adding it again keeps the
+count unchanged. For an object with one live function among up to 64, the
+lookup used by the report must agree with the position used by layout.
+
+For an object with 65 to 128 functions, Kani starts with up to one live
+function anywhere in each 64-bit word, then inserts any valid root twice.
+It checks that the report lookup agrees with the sorted layout for every
+function index, including out-of-range queries. The proofs cover each possible
+final live count (one, two or three). Each proves the actual count before using
+that constant for allocation. An attempt to grow the allocation fails the proof.
+
+The executable comparison checks a retained caller and callee, a discarded
+function, removal messages, binary stdout, and cache reuse on wasm32 and wasm64.
+A larger wasm32 fixture links two 8,193-function objects and an exported root.
+With GC enabled it retains 68 callees in each object, spanning full, sparse,
+and empty bitmap words. With GC disabled it retains every function. Both switch
+orders are checked against LLVM for removal messages, function order, and
+function bodies with Bald configured for one and four workers. The LLVM 22
+comparison skips the synthetic stack-pointer removal message, which LLVM 22
+omits. The LLVM 23 comparison checks the entire report.
+
+Run the output-kind comparison above and the proof suites:
+
+```sh
+cargo kani --tests -Z stubbing -p bald-wasm-options
+cargo kani --tests -Z stubbing -p bald-wasm-values
+```
+
+### Stripping and link-time output checks
+
+`--compress-relocations` changes instruction offsets and requires either
+`--strip-debug` or `--strip-all`. A relocatable object cannot compress
+relocations even when debug information is stripped. With `-r --compress-relocations`
+both errors are reported. With `--error-limit=1` the first error is followed
+by the truncation message. These checks run after the `--version` early exit.
+
+The output resolver also checks the output path, explicit table import and
+export, entry point, garbage collection, forced undefined symbols, shared
+memory and explicit bases against the requested output kind. Kani checks
+acceptance and all applicable output conflicts for every combination of the
+mode and request flags. For successful resolutions it checks the kind, table
+and stripping policy passed to the linker. A separate proof checks the two
+compression diagnostics and their order at every error limit.
+
+The LLVM comparison exercises combined failures, missing output paths and
+flags that cancel earlier requests. For successful links it compares function
+body bytes and the presence of the name and debug sections, including when
+`-S` follows `-s`. The fixture contains a call relocation whose encoding
+shrinks under compression.
+[LLVM Wasm output checks](https://github.com/llvm/llvm-project/blob/0a5579eb649d3634a9c30ac873300cc2944fa070/lld/wasm/Driver.cpp#L775-L821)
+
+### Indirect function tables
+
+Table requests are resolved in two stages. PIC and relocatable configurations
+require an imported ABI table when the program uses one. They reject explicit
+exports, and relocatable configurations also reject `--growable-table`.
+These configuration errors are visible under `--version`. For an ordinary
+executable, the conflict between explicit import and export is checked only
+when linking. Cooperative threading requests an export for a defined table.
+Imported tables have no maximum and table flags never export them.
+
+The output-kind runner also compares wasm32 and wasm64 table imports,
+exports, minimums and maximums, both with and without a live indirect call.
+It exercises cooperative threading on references that support the flag. In
+ordinary relocatable objects, the requested base reserves the prefix, and
+each distinct address-taken function occupies a slot. An active element
+segment starts at that base. Relative table relocations encode the offset
+within the segment. The runner inspects the patched function bodies and
+relinks the resulting objects with both linkers at a different base. The
+option matrix covers `-r --shared` with and without an indirect call. The
+address-taken cross-link fixture uses ordinary `-r` because LLVM 23 crashes
+when producing its `-r --shared` variant.
+
+The output-kind Kani suite checks table policy, error ordering and slot
+coordinates using wider arithmetic for every base, slot count and offset in
+both table widths. Linked fixtures exercise the mapping from functions to slots.
+
+### Threading and configuration errors
+
+LLVM 23 supports single-threaded output, shared linear memory, or cooperative
+threading. Passing both threading flags is a configuration error, including
+with `--version`. Help exits before this check. By comparison, shared memory
+in a relocatable object is a link-time error, so `-r --shared-memory --version`
+succeeds. Cooperative threading exports a defined ABI table when the module
+uses it, while an imported table stays private.
+
+A malformed final numeric memory operand reports its original spelling. A
+malformed page size also fails the allowed-size check. The driver reports
+numeric errors first, then table, memory export and threading conflicts.
+One `--error-limit` covers this sequence. Zero prints every error, and a
+positive limit prints a truncation message only if another error exists.
+
+Kani checks threading selection, table visibility and configuration conflict
+order for every combination of the corresponding request bits and every error
+limit. A separate proof checks the numeric error sequence for all combinations
+of malformed fields, invalid page size and conflicting fixed maximum. The
+combined budget proof allows zero to five diagnostics from each phase.
+The differential runners compare the combined diagnostics and the emitted
+table and memory descriptors on wasm32 and wasm64.
+[LLVM Wasm configuration](https://github.com/llvm/llvm-project/blob/0a5579eb649d3634a9c30ac873300cc2944fa070/lld/wasm/Driver.cpp#L634-L770)
+
+### Memory import and export names
+
+For `--import-memory` and `--export-memory`, the last named spelling wins
+even if a bare flag follows it. Import names split at the first comma.
+Without a comma, the module name is `env`. Empty names are explicit values.
+For example, `--import-memory=host,heap --export-memory=public` imports
+`host.heap` and re-exports the same memory as `public`.
+
+Executables and PIEs export a defined memory as `memory` by default. An
+imported memory needs an explicit export request. Relocatable output omits
+memory exports. Shared output imports memory and rejects any explicit memory
+export, including with `--version`. A help request bypasses this check.
+When table and memory requests conflict, wasm-ld reports table errors first
+and applies one error limit across both.
+
+Kani checks one import or export flag from every prior request state, so the
+precedence rule holds for any number of flags. Separate harnesses check every
+combination of output flags and the order and limit of configuration errors.
+For all strings of up to four bytes made of commas and `x`, Kani also checks
+where the module and field split and whether the owned options preserve the
+original bytes. The output-kind runner compares the linked memory imports and exports in both
+address widths and all five output kinds, including empty names, Unicode names
+and re-exports. A Node test supplies the imported memory and checks that the
+re-export refers to that same object.
+
+### Linear-memory options
+
+The parser keeps the last operand of each of `--initial-heap`, `--initial-memory`,
+`--max-memory` and `--page-size`. For example, `--page-size=0 --page-size=1`
+selects one-byte pages. `--no-growable-memory --max-memory=131072 --max-memory=0`
+selects a fixed maximum because the final zero clears the explicit limit.
+LLD reads these numbers as signed decimal 64-bit integers before assigning them to
+unsigned byte counts. Kani produced `--initial-heap=-8` as a counterexample to
+the previous unsigned grammar. With one-byte pages, the value reaches layout
+and earns a heap-size diagnostic. `-0` is accepted as zero.
+[LLVM integer option reader](https://github.com/llvm/llvm-project/blob/llvmorg-22.1.8/lld/Common/Args.cpp)
+and [Wasm configuration](https://github.com/llvm/llvm-project/blob/llvmorg-22.1.8/lld/wasm/Driver.cpp#L634-L644).
+
+The memory-policy proofs exercise option replacement and signed numeric boundaries.
+A separate oracle computes the required page counts in 128-bit arithmetic for
+every 64-bit heap base, heap size, initial size and maximum. It checks admission
+and both resulting limits for wasm32 and memory64, one-byte and 64 KiB pages,
+shared memory and PIC. Bald retains its format check that a wasm32 one-byte-page
+count fits in a `u32`. One encoder harness records the values the descriptor writer passes to its
+unsigned LEB128 writer, including the optional page exponent. A second harness
+checks the real LEB128 writer for every `u64`. A third runs both together on
+the longest legal descriptor. These checks start
+from the layout's heap base. Object placement has its own tests.
+
+Run the proofs and compare the linked memory descriptors from the repository root.
+
+```sh
+cargo kani --tests -p bald-wasm-memory-policy
+cargo kani -Z stubbing --tests -p bald-wasm-binary --harness memory_type_
+cargo build --no-default-features -p bald-wasm --bin bald-wasm
+python3 scripts/verify-wasm-memory-options.py --linker target/debug/bald-wasm
+```
+
+The comparison uses `clang`, `obj2yaml` and `wasm-ld` on PATH. Pass
+`--reference PATH` to select another `wasm-ld`. It covers imported and
+defined memory in executables, relocatable files, shared libraries and PIEs,
+as well as numeric diagnostics and information requests.
+
 ## Known differences
 
 - **Local `NO_STRIP`.** Bald retains local functions marked `NO_STRIP` under

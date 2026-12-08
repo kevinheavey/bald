@@ -9,6 +9,8 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-args-spelling.workspace = true
+bald-args-build-id.workspace = true
 bald-args-brackets.workspace = true
 bald-args-output-mode.workspace = true
 bald-args-unresolved.workspace = true

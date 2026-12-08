@@ -1,4 +1,3 @@
-#![cfg(target_os = "linux")]
 //! Output section characteristics of `$`-grouped inputs with differing
 //! permissions, with and without `/merge:`, compared with lld-link and
 //! ld.lld's MinGW driver; and GNU constructor lists merged into `.rdata`.

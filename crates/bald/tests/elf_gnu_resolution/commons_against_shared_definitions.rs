@@ -87,3 +87,35 @@ fn an_ignored_muldefs_duplicate_does_not_lend_its_visibility() {
         assert_eq!(t.symbol("value")[4..6], ["GLOBAL", "DEFAULT"], "{}", linker.display());
     }
 }
+
+/// Mold #827: an `--as-needed` library that ends up unneeded (only a weak
+/// undefined reference and some COMMONs name its symbols) must stay
+/// unneeded; Mold loaded it. Under GNU ld's rules it also must not size or
+/// align those COMMONs, nor export them. (LLD sizes and exports them from
+/// the unneeded library, which is harmless, so the LLD personality is only
+/// held to leaving the library out.)
+#[test]
+fn mold_827_an_unneeded_as_needed_library_leaves_commons_alone() {
+    let Some(t) = setup() else { return };
+    let common = t.obj(
+        "common",
+        ".text\n.weak foo\n.globl use_commons\nuse_commons: lea x(%rip),%rax\nlea y(%rip),%rax\nlea z(%rip),%rax\ncall foo@PLT\nret\n\
+         .comm x,1,1\n.comm y,1,1\n.comm z,1,1\n",
+    );
+    let library = t.dso(
+        &gnu_ld(),
+        "provider",
+        ".text\n.globl foo\n.type foo,@function\nfoo: ret\n.bss\n.p2align 3\n\
+         .globl x\n.type x,@object\n.size x,8\nx: .zero 8\n\
+         .globl y\n.type y,@object\n.size y,8\ny: .zero 8\n\
+         .globl z\n.type z,@object\n.size z,8\nz: .zero 8\n",
+    );
+    let args = ["entry.o", &common, "--as-needed", &library];
+    t.agree(&[gnu_ld(), t.bald("ld.bfd")], &args, |t| {
+        let dynsyms = t.readelf("--dyn-syms");
+        let exported = ["x", "y", "z"].map(|name| dynsyms.lines().any(|line| line.ends_with(&format!(" {name}"))));
+        (["x", "y", "z"].map(|name| t.symbol_size(name)), exported, t.needs("provider.so"))
+    });
+    t.link_ok(&t.bald("ld.lld"), &args);
+    assert!(!t.needs("provider.so"));
+}

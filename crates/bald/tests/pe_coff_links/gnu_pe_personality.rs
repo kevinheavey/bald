@@ -1,5 +1,3 @@
-#![cfg(target_os = "linux")]
-
 use bald_test_support_base::bald_as;
 use bald_test_support_pe::pe::{P, has, tools};
 use std::path::{Path, PathBuf};

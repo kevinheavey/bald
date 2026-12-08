@@ -57,11 +57,8 @@ impl UndefAction {
 }
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum BuildId {
-    /// A content hash of the output, this many bytes (sha1 => 20, md5
-    /// => 16, fast => 8). bald's hash is non-cryptographic — a build-id need
-    /// only be a stable, well-distributed identifier — so the style just
-    /// sets the length; sha256's 32 bytes are a real SHA-256, as in mold.
-    Hash(usize),
+    /// A hash of the finished output.
+    Hash(bald_args_elf_formats::BuildIdHash),
     /// An explicit descriptor supplied as `--build-id=0x<hex>`, emitted
     /// verbatim (for reproducible builds that pin the id).
     Hex(Vec<u8>),
@@ -82,9 +79,12 @@ pub enum DebugCompress {
     Zstd,
 }
 impl BuildId {
+    pub fn hash_len(&self) -> Option<usize> {
+        if let Self::Hash(style) = self { Some(*style as usize) } else { None }
+    }
     pub fn len(&self) -> usize {
         match self {
-            BuildId::Hash(n) => *n,
+            BuildId::Hash(style) => *style as usize,
             BuildId::Hex(b) => b.len(),
             BuildId::Uuid(b) => b.len(),
         }

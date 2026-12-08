@@ -25,6 +25,8 @@ pub struct GcEarly<'link> {
     rings: Vec<Vec<u32>>,
     fdes: ArmedFdes,
     lld: bool,
+    /// Each global's definition section, where a reference resolved it.
+    cache: TargetCache<'link>,
 }
 /// A resolved global edge target. Zero means unresolved; non-zero words pack
 /// an [`InputSectionId`] plus one so the hot table stays one `u64` per entry.
@@ -316,7 +318,7 @@ where
             worklist.push(section);
         }
     }
-    GcEarly { storage, pre, live, worklist, targets, rings, fdes: ArmedFdes::default(), lld }
+    GcEarly { storage, pre, live, worklist, targets, rings, fdes: ArmedFdes::default(), lld, cache }
 }
 
 /// Stage 1 of the staged gc, between resolve's phase 2 and its merge:
@@ -478,7 +480,7 @@ fn fde_fixpoint(graph: GcGraphView<'_, '_>, live: &Live, fdes: &ArmedFdes, workl
 
 /// Run the FDE fixpoint on GC-owned targets, concurrently with resolution finish.
 pub fn gc_drain(early: &mut GcEarly<'_>, files: &[FileRef<'_>]) {
-    let GcEarly { storage: _, pre, live, worklist, targets, rings, fdes, lld } = early;
+    let GcEarly { storage: _, pre, live, worklist, targets, rings, fdes, lld, cache: _ } = early;
     let pre: &GcPre = pre;
     let graph = GcGraphView::new(pre, targets, rings, files);
     let (armed, ()) = rayon::join(|| arm(pre, targets, files, *lld), || drain_pre(graph, live, worklist));
@@ -539,7 +541,7 @@ pub fn collect_after_resolve<'link>(
     pre: GcPre<'link>,
     inputs: GcInputs<'_, 'link>,
     (lld, record): (bool, bool),
-) -> Option<Box<GcParents>> {
+) -> (Option<Box<GcParents>>, Vec<u64>) {
     if lld && !inputs.resolution.rejected_symbols.is_empty() {
         collect_resolved::<true>(storage, pre, inputs, (lld, record))
     } else {
@@ -552,7 +554,7 @@ fn collect_resolved<'link, const CONDITIONAL: bool>(
     pre: GcPre<'link>,
     inputs: GcInputs<'_, 'link>,
     (lld, record): (bool, bool),
-) -> Option<Box<GcParents>> {
+) -> (Option<Box<GcParents>>, Vec<u64>) {
     let files = inputs.files;
     let resolution = inputs.resolution;
     let keys = resolution.globals.len();
@@ -585,8 +587,9 @@ fn collect_resolved<'link, const CONDITIONAL: bool>(
 /// the final resolution can name (`__start_/__stop_` encapsulation targets,
 /// an entry defined via alias), re-drain — monotone marking makes the late
 /// application converge to the same fixpoint — and sweep dead sections
-/// into the discard masks.
-pub fn gc_finish<'link>(early: GcEarly<'link>, inputs: GcInputs<'_, 'link>) -> Option<Box<GcParents>> {
+/// into the discard masks. Returns the mark's parents (when recorded) and
+/// the swept globals' bits (see `dead_globals`).
+pub fn gc_finish<'link>(early: GcEarly<'link>, inputs: GcInputs<'_, 'link>) -> (Option<Box<GcParents>>, Vec<u64>) {
     let GcInputs {
         lld,
         relocatable,
@@ -675,7 +678,7 @@ pub fn gc_finish<'link>(early: GcEarly<'link>, inputs: GcInputs<'_, 'link>) -> O
             late_roots.extend(&markers.targets[at as usize]);
         }
     }
-    let GcEarly { storage, pre, live, mut worklist, mut targets, rings, mut fdes, lld: _ } = early;
+    let GcEarly { storage, pre, live, mut worklist, mut targets, rings, mut fdes, lld: _, cache } = early;
     let alias_edges = bald_script_gc_roots::edges(script, resolution, files);
     for name in std::iter::once(entry)
         .chain(undefined.iter().map(|name| name.as_bytes()))
@@ -743,10 +746,46 @@ pub fn gc_finish<'link>(early: GcEarly<'link>, inputs: GcInputs<'_, 'link>) -> O
     if !lld {
         bald_gc_state::sweep_metadata(&pre, &live, files, resolution, discarded);
     }
-    sweep_pre(&pre, &live, files, discarded);
+    let (collectable, swept) = sweep_pre(&pre, &live, files, discarded);
+    // The bits pay for their pass only where most sections died and most
+    // globals are referenced (only a referenced global's section is known).
+    let referenced: usize = pre.rank.iter().map(|rank| rank.last().map_or(0, |&count| count as usize)).sum();
+    let dead = if swept * 2 >= collectable && referenced * 2 >= cache.0.len() {
+        dead_globals(&cache, &pre, &live)
+    } else {
+        Vec::new()
+    };
     if !lld && script.is_some_and(|s| s.insert().is_none() && !s.default_precedes) {
         bald_gc_state::script_frames::sweep(&live, files, discarded);
     }
     bald_gc_state::sweep_link_order(files, discarded);
-    live.into_parents().map(Box::new)
+    (live.into_parents().map(Box::new), dead)
+}
+
+/// One bit per global whose definition, as a reference resolved it, lies in
+/// a section the sweep discards (collectable and unmarked). Only a section
+/// definition resolves to a section, so a set bit implies one; its value
+/// stays zero and its section is dropped, which layout takes from this bit
+/// without reading the global's record, its defining symbol or placement.
+fn dead_globals(cache: &TargetCache<'_>, pre: &GcPre<'_>, live: &Live) -> Vec<u64> {
+    let mut dead = vec![0u64; cache.0.len().div_ceil(64)];
+    dead.par_iter_mut().enumerate().for_each(|(word, bits)| {
+        for (offset, slot) in cache.0[word * 64..((word + 1) * 64).min(cache.0.len())].iter().enumerate() {
+            let target = slot.load(Ordering::Relaxed);
+            if target == 0 || target == NO_TARGET {
+                continue;
+            }
+            let Some(section) = GcTarget(target).section() else {
+                continue;
+            };
+            let index = section.section().index();
+            let collectable = pre.collectable[section.file().index()]
+                .get(index / 64)
+                .is_some_and(|word| word & (1 << (index % 64)) != 0);
+            if collectable && !live.get(section) {
+                *bits |= 1 << offset;
+            }
+        }
+    });
+    dead
 }

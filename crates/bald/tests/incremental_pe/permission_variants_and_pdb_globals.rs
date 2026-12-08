@@ -1,4 +1,3 @@
-#![cfg(target_os = "linux")]
 //! Incremental lld-link relinks whose edits change `.data` permission
 //! variants or PDB global records.
 

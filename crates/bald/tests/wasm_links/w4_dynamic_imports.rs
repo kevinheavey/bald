@@ -1,4 +1,3 @@
-#![cfg(target_os = "linux")]
 use crate::harness::{IMPORT_DYNAMIC, W, diagnostics, execute_with, listing};
 use bald_test_support_wasm_objects::LINKERS;
 use bald_test_support_wasm_objects::{is_custom, parts};
