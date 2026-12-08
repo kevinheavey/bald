@@ -5,12 +5,12 @@ pub mod order;
 pub mod references;
 
 use anyhow::Result;
+use bald_global_record::merge_visibility;
 use bald_input_parse::parse_object;
 use bald_input_scan::scan_member_retained;
 use bald_input_storage::LinkStorage;
 use bald_input_types::{MemberUnit, ObjectFile, RawInput};
 use bald_lto_wrap::constrain_visibility;
-use bald_resolve_types::merge_visibility;
 use rustc_hash::FxHashMap;
 use std::sync::atomic::Ordering;
 

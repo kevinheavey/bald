@@ -2,12 +2,11 @@
 use bald_dso_selection_policy::order::InputOrder;
 use bald_dynamic::SharedObject;
 use bald_elf_types::{SHF_EXCLUDE, STB_WEAK, STT_FUNC, STT_GNU_IFUNC, STT_NOTYPE, STT_OBJECT, STT_TLS};
+use bald_global_record::{Definition, DynamicSource, PositionalHistory, RANK_COMMON, RANK_UNDEF, RANK_WEAK};
 use bald_input_types::{DsoId, FileId, FileRef, GlobalId, InputSymbolId, SymbolId};
 use bald_layout_dyn_select::{ImportFlags, SelectionOptions, UnresolvedPolicy};
 use bald_lto_abi::CommonProvider;
-use bald_resolve_types::{
-    Definition, DynamicSource, PositionalHistory, RANK_COMMON, RANK_UNDEF, RANK_WEAK, Resolution,
-};
+use bald_resolve_types::Resolution;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 #[derive(Clone, Copy)]
@@ -159,7 +158,7 @@ pub fn bind(
             .collect();
     for mut candidate in candidates {
         candidate.events.sort_by_key(|&(at, within, _)| (at, within));
-        let name = resolution.globals[candidate.global.index()].name();
+        let name = resolution.globals.at(candidate.global.index()).name();
         let preferred = original.get(name).copied();
         let (mut preferred_weak, mut preferred_dso) = (None, None);
         let mut state = Binding::Empty;
@@ -167,7 +166,8 @@ pub fn bind(
         let mut bound_common = false;
         // Native visibility takes effect at its declaration, not retroactively
         // from the final merged symbol. Retain undated archive exclusions.
-        let mut local = !candidate.positioned_local && resolution.globals[candidate.global.index()].visibility() != 0;
+        let mut local =
+            !candidate.positioned_local && resolution.globals.at(candidate.global.index()).visibility() != 0;
         let mut initialized_provider = None;
         let mut common_size = 0;
         let mut common_align = 1;
@@ -416,7 +416,7 @@ pub fn bind(
         {
             state = Binding::Dynamic { source, binding: source };
         }
-        let global = &mut resolution.globals[candidate.global.index()];
+        let mut global = resolution.globals.at_mut(candidate.global.index());
         match state {
             Binding::Common { size, align, .. } => {
                 global.set_def(Definition::Common { size, align });
@@ -428,7 +428,7 @@ pub fn bind(
             }
             Binding::Dynamic { binding: source, .. } => {
                 if matches!(preferred, Some(CommonProvider::Dynamic { .. })) {
-                    global.set_undef_type(global.undef_type() | bald_resolve_types::IR_COMMON_PROVIDER);
+                    global.set_undef_type(global.undef_type() | bald_global_record::IR_COMMON_PROVIDER);
                 }
                 let symbol = dsos[source].defs[name];
                 global.set_def(Definition::Dynamic {
@@ -448,7 +448,7 @@ pub fn bind(
         }
     }
     resolution.strong_dynamic_references.retain(|id| {
-        !by_global.contains_key(id) || matches!(resolution.globals[id.index()].def(), Definition::Dynamic { .. })
+        !by_global.contains_key(id) || matches!(resolution.globals.at(id.index()).def(), Definition::Dynamic { .. })
     });
     Ok(())
 }

@@ -9,6 +9,7 @@ use bald_elf_types::{
     STT_OBJECT, STT_TLS, plain_binding,
 };
 use bald_error::InternalErrorExt as _;
+use bald_global_record::Definition;
 use bald_input_cache_state as cache;
 use bald_input_cache_types::SymbolSlot;
 use bald_input_types::{DynamicSymbolId, FileRef, GlobalId, InputSectionId, InputSymbolId, ObjectFile};
@@ -24,7 +25,7 @@ use bald_layout_types::DynStringOffset;
 use bald_layout_types::GlobalSet;
 use bald_layout_types::IpltTable;
 use bald_layout_types::PltSlotId;
-use bald_resolve_types::{Definition, Resolution, ScriptSection};
+use bald_resolve_types::{Resolution, ScriptSection};
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 
@@ -186,7 +187,7 @@ pub fn write_symbols<'link>(
             !dynamic.iplt.slots.contains_key(&GotTarget::global(owner))
                 || exports_ifunc_resolver(
                     &layout,
-                    resolution.globals[owner.index()].visibility(),
+                    resolution.globals.at(owner.index()).visibility(),
                     dynamic.iplt.canonical.contains(&GotTarget::global(owner)),
                 )
         });
@@ -230,7 +231,7 @@ pub fn write_symbols<'link>(
                 } else {
                     weak
                 };
-                let bind = if g.lost_copy() == bald_resolve_types::LostCopy::Unique && layout.gnu_unique {
+                let bind = if g.lost_copy() == bald_global_record::LostCopy::Unique && layout.gnu_unique {
                     bald_elf_types::STB_GNU_UNIQUE
                 } else if weak {
                     STB_WEAK
@@ -342,7 +343,7 @@ pub fn write_symbols<'link>(
                 (info, shndx, size, value)
             }
             Definition::Common { size, .. } => {
-                let tls = g.tls() & bald_resolve_types::TLS_COMMON != 0;
+                let tls = g.tls() & bald_global_record::TLS_COMMON != 0;
                 let section = if tls {
                     layout
                         .outsecs
@@ -382,7 +383,7 @@ pub fn write_symbols<'link>(
                         kind
                     } else if let Some(target) = resolution.aliased_layout_target(g.name())
                     {
-                        match resolution.globals[target.index()].def() {
+                        match resolution.globals.at(target.index()).def() {
                             Definition::Dynamic { sym_type, .. } => sym_type,
                             Definition::Section(_) | Definition::Common { .. } | Definition::LinkerDefined | Definition::Absolute { .. } | Definition::WeakUndef | Definition::DeferredUndef | Definition::DiscardedCommon { .. } => STT_OBJECT,
                         }
@@ -469,7 +470,9 @@ pub fn write_symbols<'link>(
                                 .and_then(|sections| sections.get(&gidx))
                                 .and_then(|&index| sec_shndx.get(index as usize).copied())
                                 .or_else(|| {
-                                    section_of_value(resolution.globals[base.index()].symbol_value().resolved_value())
+                                    section_of_value(
+                                        resolution.globals.at(base.index()).symbol_value().resolved_value(),
+                                    )
                                 })
                                 .unwrap_or(SHN_ABS),
                             ScriptSection::Evaluated | ScriptSection::Absolute => SHN_ABS,

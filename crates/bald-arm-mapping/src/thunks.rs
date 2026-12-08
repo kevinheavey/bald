@@ -1,10 +1,11 @@
 use bald_elf_abi::Sym;
 use bald_elf_arm::branch::{ThunkStyle, ThunkTarget, thunk_len};
 use bald_elf_types::{SHF_EXECINSTR, STT_FUNC, STT_GNU_IFUNC, STT_NOTYPE, STT_OBJECT};
+use bald_global_record::Definition;
 use bald_input_storage::LinkStorage;
 use bald_input_types::{FileRef, GlobalId};
 use bald_layout_types::Layout;
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Veneer target addresses, sorted, each with the name its veneer takes.
@@ -208,7 +209,7 @@ pub(super) fn target_names<'link>(
         let base = layout.sections.outsecs[plt.code].addr + plt.header_size;
         for (index, global) in dynamic.metadata.plt_syms.iter().enumerate() {
             let address = base + index as u64 * plt.entry_size;
-            let spelling = resolution.globals[global.index()].name();
+            let spelling = resolution.globals.at(global.index()).name();
             if let Some(name) = targets.get_mut(&address) {
                 name.get_or_insert(spelling);
             }

@@ -152,7 +152,7 @@ impl Demands {
                 // through GLOB_DAT even though calls bind to this image.
                 || !site.cx.common.lld && site.shared()
                     && matches!(site.cx.obj.e_machine, bald_elf_types::EM_ARM | bald_elf_types::EM_S390 | bald_elf_types::EM_SPARCV9 | bald_elf_types::EM_LOONGARCH)
-                    && site.cx.common.resolution.globals[id.index()].visibility() == 3
+                    && site.cx.common.resolution.globals.at(id.index()).visibility() == 3
         });
         self.slot(GotEntry::Addr(site.got_target()), bound, ImportKind::Got);
     }

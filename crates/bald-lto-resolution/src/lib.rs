@@ -6,6 +6,7 @@ use std::collections::hash_map::Entry;
 use std::ffi::c_int;
 
 use bald_elf_types::{STB_GNU_UNIQUE, STB_WEAK};
+use bald_global_record::merge_visibility;
 use bald_input_types::{LazySym, ObjectFile};
 use bald_lto_abi::{
     CommonBinding, IrFacts, LDPK_COMMON, LDPK_DEF, LDPK_UNDEF, LDPK_WEAKDEF, LDPK_WEAKUNDEF, LDPR_PREEMPTED_IR,
@@ -13,7 +14,6 @@ use bald_lto_abi::{
     LDPR_RESOLVED_DYN, LDPR_RESOLVED_EXEC, LDPR_RESOLVED_IR, LDPR_UNDEF, PluginSym,
 };
 use bald_lto_comdat::{Place, Selection};
-use bald_resolve_types::merge_visibility;
 
 const RANK_WEAK: u8 = bald_lto_abi::RANK_WEAK;
 pub const RANK_COMMON: u8 = bald_lto_abi::RANK_COMMON;

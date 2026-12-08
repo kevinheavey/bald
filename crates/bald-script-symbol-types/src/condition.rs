@@ -2,8 +2,9 @@
 //! read invalidates the result, so provisional addresses never select a type.
 use std::cell::Cell;
 
+use bald_global_record::Definition;
 use bald_input_types::FileRef;
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 use bald_script_env::BaseEnv;
 use bald_script_expr::Expr;
 use rustc_hash::FxHashMap;

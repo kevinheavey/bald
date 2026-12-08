@@ -3,8 +3,9 @@
 //! relocations follow the evaluator's section provenance; LLD also preserves
 //! movable aliases through arithmetic.
 
+use bald_global_record::Definition;
 use bald_input_types::{FileRef, GlobalId};
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 use bald_script_env::{BaseEnv, SectionRef};
 use bald_script_expr::Expr;
 use bald_script_expr::eval::SymbolSection;
@@ -49,7 +50,7 @@ pub fn numeric_assignments(
     }
     for (name, value) in numbers {
         if let Some(id) = resolution.lookup_idx(name.as_bytes())
-            && matches!(resolution.globals[id.index()].def(), Definition::Absolute { value: actual, .. } if actual == *value)
+            && matches!(resolution.globals.at(id.index()).def(), Definition::Absolute { value: actual, .. } if actual == *value)
         {
             resolution.absolute_assigned.push(id);
             if constants_move {
@@ -220,7 +221,7 @@ pub fn absolute_assignments(
                 )
             })
             .filter_map(|name| resolution.lookup_idx(name))
-            .filter(|g| matches!(resolution.globals[g.index()].def(), Definition::LinkerDefined))
+            .filter(|g| matches!(resolution.globals.at(g.index()).def(), Definition::LinkerDefined))
             .collect();
         if !absolute.is_empty() && !resolution.linker_aliases.is_empty() {
             let mut fixed: FxHashSet<_> = absolute.iter().copied().collect();
@@ -423,7 +424,7 @@ impl BaseEnv for At<'_, '_, '_> {
         if let Some(section) = self.probe.native_sections.borrow().get(&id) {
             return section.clone();
         }
-        let global = &self.probe.resolution.globals[id.index()];
+        let global = self.probe.resolution.globals.at(id.index());
         let section = match global.def() {
             Definition::Section(reference) => {
                 let object = self.probe.files[reference.file.index()];

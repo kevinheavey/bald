@@ -3,7 +3,6 @@ use anyhow::Result;
 use bald_elf_abi::Phdr;
 use bald_elf_types::{Arch, PT_LOAD};
 use bald_layout_placement::{Segment, ehdr_size};
-use bald_resolve_types::Global;
 use bald_script_sections::Sections;
 
 pub struct Geometry<'a> {
@@ -50,7 +49,12 @@ impl Policy {
         !self.assigned && name == b"__ehdr_start"
     }
 
-    pub fn missing(self, global: &Global<'_>, live: bool, diagnose: bool) -> Result<bool> {
+    pub fn missing(
+        self,
+        global: bald_global_record::table::GlobalRef<'_, '_>,
+        live: bool,
+        diagnose: bool,
+    ) -> Result<bool> {
         if self.lld || self.address.is_some() || !self.auto(global.name()) {
             return Ok(false);
         }

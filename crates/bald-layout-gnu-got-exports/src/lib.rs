@@ -1,13 +1,14 @@
 //! Export scans, including GNU backend exports found in live GOT demands.
 pub mod objects;
 pub mod waived;
+use bald_global_record::Definition;
 use bald_input_origin::archive_member_is_excluded;
 use bald_input_types::{DsoId, FileRef, GlobalId};
 use bald_layout_dyn_common::export_versions::exported_spelling;
 use bald_layout_dyn_common::split_symver;
 use bald_layout_types::GlobalSet;
 use bald_reloc_scan::ScanResult;
-use bald_resolve_types::{Definition, Global, Resolution};
+use bald_resolve_types::Resolution;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -41,7 +42,7 @@ pub fn append(
         else {
             continue;
         };
-        let g = &resolution.globals[id.index()];
+        let g = resolution.globals.at(id.index());
         if matches!(g.visibility(), 1 | 2)
             || !matches!(
                 g.def(),
@@ -72,7 +73,8 @@ pub fn append(
             }
         }
         if let Some(script) = version_script {
-            let Some(version) = script.classify_global(&resolution.globals, id.index(), g.name(), false) else {
+            let Some(version) = script.classify_global(resolution.globals.memo_identity(), id.index(), g.name(), false)
+            else {
                 continue;
             };
             if let bald_version_script::ExportVersion::Node(node) = version {
@@ -102,8 +104,8 @@ pub fn append(
 /// Classify in index order, parallel only above the measured threshold.
 #[inline]
 fn scan_globals<'g, T: Send>(
-    globals: &'g [bald_resolve_types::Global],
-    classify: impl Fn((usize, &'g bald_resolve_types::Global)) -> Option<T> + Sync + Send,
+    globals: &'g bald_global_record::table::GlobalTable<'_>,
+    classify: impl Fn((usize, bald_global_record::table::GlobalRef<'g, '_>)) -> Option<T> + Sync + Send,
 ) -> Vec<T> {
     if bald_performance_policy::symbols::PRODUCTION.parallel_export_scan(globals.len()) {
         globals.par_iter().enumerate().filter_map(classify).collect()
@@ -237,14 +239,14 @@ fn executable_tls_backend(machine: u16, pie: bool) -> Option<bool> {
 /// Each choice keeps its own loop rather than testing `record` per global.
 #[inline]
 pub fn scan_exports<'g, T: Send>(
-    globals: &'g [Global],
-    classify: impl Fn((usize, &'g Global)) -> Option<T> + Sync + Send,
-    record: Option<&(impl Fn(&Global) + Sync)>,
+    globals: &'g bald_global_record::table::GlobalTable<'_>,
+    classify: impl Fn((usize, bald_global_record::table::GlobalRef<'g, '_>)) -> Option<T> + Sync + Send,
+    record: Option<&(impl Fn(bald_global_record::table::GlobalRef<'_, '_>) + Sync)>,
 ) -> Vec<T> {
     let Some(record) = record else {
         return scan_globals(globals, classify);
     };
-    scan_globals(globals, |entry: (usize, &'g Global)| {
+    scan_globals(globals, |entry: (usize, bald_global_record::table::GlobalRef<'g, '_>)| {
         let result = classify(entry);
         if result.is_some() {
             record(entry.1);

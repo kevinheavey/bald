@@ -13,6 +13,7 @@ bald-dynamic.workspace = true
 bald-elf-types.workspace = true
 bald-reloc.workspace = true
 bald-resolve-types.workspace = true
+bald-global-record.workspace = true
 rayon.workspace = true
 bald-input-types.workspace = true
 bald-layout-dyn-select.workspace = true

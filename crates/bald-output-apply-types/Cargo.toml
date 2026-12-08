@@ -22,6 +22,7 @@ bald-elf-abi.workspace = true
 bald-reloc.workspace = true
 bald-reloc-scan.workspace = true
 bald-resolve-types.workspace = true
+bald-global-record.workspace = true
 bald-veneer-routes.workspace = true
 bald-layout-placement.workspace = true
 rustc-hash.workspace = true

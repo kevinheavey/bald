@@ -4,6 +4,7 @@ use rustc_hash::FxHashMap;
 
 use bald_elf_abi::Sym;
 use bald_elf_types::Arch;
+use bald_global_record::Definition;
 use bald_input_types::{FileRef, InputSymbolId, SymbolValue};
 use bald_layout_assign_state::{PreparedImage, PreparedLayout, PreparedScript, PreparedSections, PreparedSynthetic};
 use bald_layout_assign_symbols::section_sym_value;
@@ -13,7 +14,7 @@ use bald_layout_types::{
     DynamicState, ImageLayout, Layout, OutputRelocationSection, RelocationLayout, ScriptLayout, SectionLayout,
     SymChunk, SymbolLayout, SymtabPlan, SyntheticLayout, TargetLayout,
 };
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 
 /// Final ELF metadata policy.
 #[derive(Clone, Copy)]
@@ -185,11 +186,11 @@ pub fn finish<'link>(inputs: FinishInputs<'_, 'link>) -> Result<Layout<'link>> {
         .iter()
         .map(|key| -> Result<u64> {
             let origin = match *key {
-                GotTarget::Global(gidx) => match resolution.globals[gidx.index()].def() {
+                GotTarget::Global(gidx) => match resolution.globals.at(gidx.index()).def() {
                     Definition::Section(origin) => origin,
                     Definition::LinkerDefined => {
                         return script_syms
-                            .get(resolution.globals[gidx.index()].name())
+                            .get(resolution.globals.at(gidx.index()).name())
                             .copied()
                             .context("script IFUNC without an evaluated resolver");
                     }
@@ -218,7 +219,7 @@ pub fn finish<'link>(inputs: FinishInputs<'_, 'link>) -> Result<Layout<'link>> {
         .lookup(entry)
         .filter(|g| {
             !(matches!(g.def(), Definition::WeakUndef)
-                && g.strong_ref() == Some(bald_resolve_types::StrongReference::Forced))
+                && g.strong_ref() == Some(bald_global_record::StrongReference::Forced))
         })
         .and_then(|g| g.value());
     let entry_addr = match defined {
@@ -299,7 +300,7 @@ pub fn finish<'link>(inputs: FinishInputs<'_, 'link>) -> Result<Layout<'link>> {
             && !iplt.slots.is_empty()
             && dyn_info.as_ref().is_some_and(|info| {
                 info.metadata.dynsyms.iter().any(|&id| {
-                    resolution.globals[id.index()].def().section().is_some_and(|input| {
+                    resolution.globals.at(id.index()).def().section().is_some_and(|input| {
                         let sym = &files[input.file.index()].symbols[input.sym.index()];
                         sym.binding() == STB_GNU_UNIQUE
                             || sym.sym_type() == STT_GNU_IFUNC

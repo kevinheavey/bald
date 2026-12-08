@@ -1,7 +1,8 @@
 mod debug;
 pub mod script_frames;
 use bald_gc_pre::GcPre;
-use bald_resolve_types::{Definition, GcParents};
+use bald_global_record::Definition;
+use bald_resolve_types::GcParents;
 pub mod report;
 use bald_input_types::{FileId, FileRef, InputSectionId, SectionId};
 use rayon::prelude::*;
@@ -315,7 +316,7 @@ fn relocation_target(
     } else {
         resolution.file_globals[file]
             .get(symbol - object.first_global)
-            .and_then(|id| definition_section(files, resolution.globals[id.index()].def()))
+            .and_then(|id| definition_section(files, resolution.globals.at(id.index()).def()))
     }
 }
 

@@ -3,9 +3,10 @@
 //! diagnostic ownership in that typed phase; final values/symtab stay intact.
 use crate::OwnerInputs;
 use anyhow::Result;
+use bald_global_record::Definition;
 use bald_layout_merge_types::OutputSection;
 use bald_layout_script_state::ScriptSymbols;
-use bald_resolve_types::{CrossRefOwners, CrossRefTarget, Definition, Resolution, SCRIPT_ABSOLUTE};
+use bald_resolve_types::{CrossRefOwners, CrossRefTarget, Resolution, SCRIPT_ABSOLUTE};
 use bald_script_env::{BaseEnv, SectionRef, SymbolOrigin};
 use bald_script_expr::eval::SymbolSection;
 use bald_script_sections::{Command, Sections};
@@ -205,7 +206,7 @@ impl Source<'_, '_> {
             return None;
         }
         let id = self.resolution.lookup_idx(name)?;
-        let symbol = &self.resolution.globals[id.index()];
+        let symbol = self.resolution.globals.at(id.index());
         Some(match symbol.def() {
             Definition::Absolute { value, .. } => (value, None),
             Definition::Section(reference) => {
@@ -229,7 +230,7 @@ impl Source<'_, '_> {
                 }
             }
             Definition::Common { .. } => {
-                let default = if symbol.tls() & bald_resolve_types::TLS_COMMON != 0 {
+                let default = if symbol.tls() & bald_global_record::TLS_COMMON != 0 {
                     &self.owners.tls_common
                 } else {
                     &self.owners.common

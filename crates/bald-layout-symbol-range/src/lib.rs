@@ -1,7 +1,8 @@
 use bald_elf_abi::Sym;
 use bald_elf_types::{STB_LOCAL, STT_FUNC};
+use bald_global_record::Definition;
 use bald_input_types::{FileRef, GlobalId};
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 /// GNU bases offsets on omitted empty TLS inputs even without a PT_TLS header.
@@ -269,7 +270,7 @@ pub fn thumb_aliases(files: &[FileRef], resolution: &Resolution<'_>) -> FxHashSe
                 path.push(current);
                 current = target;
             } else {
-                break match resolution.globals[current.index()].def() {
+                break match resolution.globals.at(current.index()).def() {
                     Definition::Section(origin) => {
                         let symbol = &files[origin.file.index()].symbols[origin.sym.index()];
                         symbol.sym_type() == STT_FUNC && symbol.st_value & 1 != 0

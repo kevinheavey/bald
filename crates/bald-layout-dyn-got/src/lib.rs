@@ -298,8 +298,8 @@ pub fn keep_fixed_absolute_got(resolution: &Resolution<'_>, flags: &mut [u8], ar
         // SHN_ABS provenance alone does not make ABSOLUTE(section_address)
         // invariant. Numeric CLI definitions are Absolute; script values need
         // the independent shifted-layout proof in fixed_assigned.
-        if matches!(resolution.globals[id.index()].def(), bald_resolve_types::Definition::Absolute { .. })
-            || matches!(resolution.globals[id.index()].def(), bald_resolve_types::Definition::LinkerDefined)
+        if matches!(resolution.globals.at(id.index()).def(), bald_global_record::Definition::Absolute { .. })
+            || matches!(resolution.globals.at(id.index()).def(), bald_global_record::Definition::LinkerDefined)
                 && resolution.fixed_assigned.binary_search(&id).is_ok()
         {
             flags[id.index()] &= !GF_BASE_REL;

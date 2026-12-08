@@ -3,13 +3,14 @@
 //! without `--wrap`, which this path does not take).
 use crate::{Occurrence, Replayed, dropped, excludes, row_name};
 use bald_elf_types::{EM_AARCH64, EM_RISCV, SHF_EXCLUDE, SHF_TLS, STB_GNU_UNIQUE, STB_WEAK, STT_NOTYPE, STT_TLS};
+use bald_global_record::{
+    Definition, Global, LostCopy, PositionalHistory, RANK_COMMON, RANK_STRONG, RANK_UNDEF, RANK_WEAK, StrongReference,
+    TLS_COMMON, TLS_PLAIN_REFERENCE, TLS_REFERENCE, UniqueState, merge_visibility,
+    table::{GlobalMut, GlobalRef},
+};
 use bald_input_types::{FileId, FileRef, GlobalId, InputSymbolId};
 use bald_resolve_shard_state::undefined::{Declaration, UndefinedTypes};
 use bald_resolve_shards::ResolvePolicy;
-use bald_resolve_types::{
-    Definition, Global, LostCopy, PositionalHistory, RANK_COMMON, RANK_STRONG, RANK_UNDEF, RANK_WEAK, StrongReference,
-    TLS_COMMON, TLS_PLAIN_REFERENCE, TLS_REFERENCE, UniqueState, merge_visibility,
-};
 
 pub(crate) fn replay<'link>(
     files: &[FileRef<'link>],
@@ -27,7 +28,8 @@ pub(crate) fn replay<'link>(
     let mut touched = false;
     let mut saw_common = false;
     let mut undefined_types = UndefinedTypes::default();
-    let displaced = |history: &mut Vec<PositionalHistory>, g: &Global<'_>| record_displaced(history, g, global_id);
+    let displaced =
+        |history: &mut Vec<PositionalHistory>, g: GlobalRef<'_, '_>| record_displaced(history, g, global_id);
     for occurrence in occurrences {
         let file_idx = occurrence.file as usize;
         let obj = files[file_idx];
@@ -69,7 +71,7 @@ pub(crate) fn replay<'link>(
             } else {
                 g.set_tls(g.tls() | TLS_PLAIN_REFERENCE);
             }
-            undefined_types.observe(lld, 0, &mut g, declaration);
+            undefined_types.observe(lld, 0, GlobalMut::of(&mut g), declaration);
             continue;
         }
         if excluded && sym.binding() == STB_WEAK {
@@ -97,7 +99,7 @@ pub(crate) fn replay<'link>(
             continue;
         }
         if sym.sym_type() == STT_TLS || g.tls() & TLS_REFERENCE != 0 {
-            touched |= record_tls_definition(files, file_idx, sym_idx, &mut g);
+            touched |= record_tls_definition(files, file_idx, sym_idx, GlobalMut::of(&mut g));
         }
         if sym.is_common() {
             saw_common = true;
@@ -113,7 +115,7 @@ pub(crate) fn replay<'link>(
                     }
                 }
                 _ => {
-                    displaced(&mut history, &g);
+                    displaced(&mut history, GlobalRef::of(&g));
                     g.set_def(Definition::Common { size: sym.st_size, align: common_align(sym.st_value) });
                     g.set_unresolved_type(sym.sym_type());
                     g.set_rank(RANK_COMMON);
@@ -122,7 +124,7 @@ pub(crate) fn replay<'link>(
             continue;
         }
         let collision = bald_resolve_binding::select(
-            &mut g,
+            GlobalMut::of(&mut g),
             InputSymbolId::from_usize_unchecked(file_idx, sym_idx),
             sym.binding(),
             bald_resolve_binding::DefinitionPolicy { lld_duplicates: lld, allow_multiple_def },
@@ -182,7 +184,7 @@ fn unique_source<'a>(files: &[FileRef<'a>], discarded: &[Option<Vec<bool>>], occ
         .map_or("<internal>", |occurrence| files[occurrence.file as usize].name)
 }
 
-fn record_displaced(history: &mut Vec<PositionalHistory>, g: &Global<'_>, global: u32) {
+fn record_displaced(history: &mut Vec<PositionalHistory>, g: GlobalRef<'_, '_>, global: u32) {
     let global = GlobalId::from_u32(global);
     match g.rank() {
         RANK_UNDEF => {
@@ -213,7 +215,7 @@ fn same_absolute(files: &[FileRef<'_>], previous: Definition, file: FileRef<'_>,
 }
 
 /// Returns whether the walk would list the name as a TLS candidate.
-fn record_tls_definition(files: &[FileRef<'_>], file: usize, symbol: usize, global: &mut Global<'_>) -> bool {
+fn record_tls_definition(files: &[FileRef<'_>], file: usize, symbol: usize, mut global: GlobalMut<'_, '_>) -> bool {
     let plain_common = matches!(global.def(), Definition::Common { .. }) && global.tls() & TLS_COMMON == 0;
     if files[file].symbols[symbol].is_common() {
         if files[file].symbols[symbol].sym_type() == STT_TLS {

@@ -1,7 +1,7 @@
 //! Undefined declaration metadata in each frontend's native input order.
 use bald_elf_types::STT_NOTYPE;
+use bald_global_record::StrongReference;
 use bald_input_types::FileId;
-use bald_resolve_types::{Global, StrongReference};
 
 pub struct Declaration {
     pub file: FileId,
@@ -17,7 +17,13 @@ pub struct UndefinedTypes {
 }
 impl UndefinedTypes {
     #[inline(always)]
-    pub fn observe(&mut self, lld: bool, index: usize, global: &mut Global<'_>, declaration: Declaration) {
+    pub fn observe(
+        &mut self,
+        lld: bool,
+        index: usize,
+        mut global: bald_global_record::table::GlobalMut<'_, '_>,
+        declaration: Declaration,
+    ) {
         let had_strong = global.strong_ref().is_some();
         if !declaration.weak && !had_strong {
             global.set_strong_ref(Some(StrongReference::File(declaration.file)));

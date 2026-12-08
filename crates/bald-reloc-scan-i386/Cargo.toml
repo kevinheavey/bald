@@ -11,6 +11,7 @@ rust-version.workspace = true
 [dependencies]
 rustc-hash.workspace = true
 bald-resolve-types.workspace = true
+bald-global-record.workspace = true
 bald-got-types.workspace = true
 bald-reloc-records.workspace = true
 bald-elf-abi.workspace = true

@@ -61,7 +61,7 @@ pub(super) fn build_copy_aliases<'link>(
     let mut by_dso: FxHashMap<DsoId, FxHashMap<u64, AddressAliases<'link>>> = FxHashMap::default();
     let mut sources = Vec::new();
     for (copy_index, copy) in copies.iter().enumerate() {
-        let global = &resolution.globals[copy.global.index()];
+        let global = resolution.globals.at(copy.global.index());
         let Some(metadata) = dynamic_metadata(copy.global, resolution, effective) else {
             continue;
         };

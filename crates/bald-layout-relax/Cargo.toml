@@ -21,6 +21,7 @@ bald-layout-merge-types.workspace = true
 bald-layout-relax-drift.workspace = true
 bald-layout-types.workspace = true
 bald-resolve-types.workspace = true
+bald-global-record.workspace = true
 bald-ragged-table.workspace = true
 bald-riscv-encoding.workspace = true
 

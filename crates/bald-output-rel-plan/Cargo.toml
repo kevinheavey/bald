@@ -21,6 +21,7 @@ bald-output-rel-metadata.workspace = true
 bald-layout-script-state.workspace = true
 bald-layout-placement.workspace = true
 bald-resolve-types.workspace = true
+bald-global-record.workspace = true
 anyhow.workspace = true
 bytemuck.workspace = true
 rustc-hash.workspace = true

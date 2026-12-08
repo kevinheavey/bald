@@ -6,11 +6,12 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use bald_arithmetic::align_up_pow2 as align_up;
 use bald_elf_types::{SHF_ALLOC, SHF_WRITE, SHT_NOBITS};
+use bald_global_record::PositionalHistory;
 use bald_input_types::GlobalId;
 use bald_layout_dyn_select::EffectiveDynamic;
 use bald_layout_script_types::OutSecs;
 use bald_layout_types::{CopyAlias, CopyRelocation};
-use bald_resolve_types::{PositionalHistory, Resolution};
+use bald_resolve_types::Resolution;
 
 use bald_layout_dyn_strings::base::dynamic_metadata;
 
@@ -64,7 +65,7 @@ pub fn allocate(
             if displaced.contains(&copy.global) {
                 continue;
             }
-            let global = &resolution.globals[copy.global.index()];
+            let global = resolution.globals.at(copy.global.index());
             if let Some(metadata) = dynamic_metadata(copy.global, resolution, effective)
                 && let Some(dso) = metadata.source.dso()
                 && let Some(symbol) = dsos[dso.index()].defs.get(global.name())
@@ -81,7 +82,7 @@ pub fn allocate(
             let global = copies[index].global;
             if let Some(metadata) = dynamic_metadata(global, resolution, effective)
                 && let Some(dso) = metadata.source.dso()
-                && let Some(symbol) = dsos[dso.index()].defs.get(resolution.globals[global.index()].name())
+                && let Some(symbol) = dsos[dso.index()].defs.get(resolution.globals.at(global.index()).name())
             {
                 strong.entry((dso, symbol.value)).or_insert(index);
             }
@@ -203,7 +204,7 @@ pub fn allocate(
         // COPY symbol keeps its prevailing IR COMMON's original strong binding.
         if copy.weak
             && !lld
-            && resolution.globals[copy.global.index()].undef_type() & bald_resolve_types::IR_COMMON_PROVIDER != 0
+            && resolution.globals.at(copy.global.index()).undef_type() & bald_global_record::IR_COMMON_PROVIDER != 0
         {
             copy.weak = false;
         }
@@ -248,8 +249,8 @@ fn copy_alignments(history: &[PositionalHistory]) -> FxHashMap<GlobalId, u64> {
 #[cfg(test)]
 mod common_alignment_tests {
     use super::copy_alignments;
+    use bald_global_record::PositionalHistory;
     use bald_input_types::GlobalId;
-    use bald_resolve_types::PositionalHistory;
     #[test]
     fn common_copy_alignment_uses_existing_history_padding() {
         let ids = [0, 1, 2, 3].map(GlobalId::from_usize_unchecked);

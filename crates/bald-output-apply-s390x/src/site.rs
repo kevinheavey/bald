@@ -17,9 +17,10 @@ use bald_elf_s390x::{
 use bald_elf_types::STT_GNU_IFUNC;
 use bald_input_types::{InputSymbolId, ObjectFile, SymbolId};
 
+use bald_global_record::Definition;
 use bald_output_apply_types::{DynamicLayout, Job, RelocationLayout};
 use bald_reloc_scan::{GF_BASE_REL, TlsForm, tls_form};
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 
 use crate::{ApplyInput, apply};
 
@@ -73,8 +74,8 @@ pub fn apply_site(dst: &mut [u8], site: Site<'_, '_>, err: &dyn Fn(&str) -> anyh
         }
         _ => None,
     };
-    let definition = global.map(|global| resolution.globals[global.index()].def());
-    let undef_weak = global.is_some_and(|g| resolution.globals[g.index()].is_unbound_weak());
+    let definition = global.map(|global| resolution.globals.at(global.index()).def());
+    let undef_weak = global.is_some_and(|g| resolution.globals.at(g.index()).is_unbound_weak());
     // Keep the weak address's addend when replacing PC-relative instructions
     // with load-bias-independent constants, including locally bound DSO uses.
     if !layout.lld
@@ -145,7 +146,7 @@ pub fn apply_site(dst: &mut [u8], site: Site<'_, '_>, err: &dyn Fn(&str) -> anyh
         && !layout.shared
         && obj.sections[job.section.section().index()].sh_flags & bald_elf_types::SHF_WRITE != 0
         && global.is_some_and(|id| {
-            matches!(resolution.globals[id.index()].def(),
+            matches!(resolution.globals.at(id.index()).def(),
             Definition::Dynamic { source, .. } if source.dso().is_some())
                 && !bald_reloc_scan::dynamic_pc32(resolution, id)
         });

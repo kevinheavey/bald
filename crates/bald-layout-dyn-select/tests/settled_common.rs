@@ -1,12 +1,10 @@
 use bald_dso_selection_policy::order::InputOrder;
 use bald_dynamic::SharedObject;
+use bald_global_record::{Definition, DynamicSource, IR_COMMON_PROVIDER, PositionalHistory, StrongReference};
 use bald_input_storage::{ArenaAlloc, LinkStorage};
 use bald_input_types::DsoId;
 use bald_layout_dyn_select::{ImportFlags, SelectionOptions, UnresolvedPolicy, selection::select_needed};
-use bald_resolve_types::{
-    Definition, DynamicSource, IR_COMMON_PROVIDER, NSHARDS, PositionalHistory, Resolution, Shard, StrongReference,
-    intern_extra,
-};
+use bald_resolve_types::{NSHARDS, Resolution, Shard, intern_extra};
 use bald_test_support_elf_images::shared_image;
 use bald_test_support_resolution::empty_resolution;
 
@@ -25,7 +23,7 @@ fn settled_ir_common_keeps_its_strong_provider_without_retaining_an_earlier_weak
     let storage = LinkStorage::new();
     let mut resolution = resolution(&storage);
     let id = intern_extra(&mut resolution.shards, &mut resolution.globals, storage.name_hash().keys(), b"f3");
-    let symbol = &mut resolution.globals[id.index()];
+    let mut symbol = resolution.globals.at_mut(id.index());
     symbol.set_def(Definition::Dynamic {
         source: DynamicSource::provider(DsoId::from_usize_unchecked(1)),
         sym_type: 1,
@@ -45,7 +43,7 @@ fn settled_ir_common_keeps_its_strong_provider_without_retaining_an_earlier_weak
         SharedObject::parse(&storage, "strong.so".into(), "strong.so", &strong_image, false).unwrap(),
     ];
     for settled_ir in [false, true] {
-        resolution.globals[id.index()].set_undef_type(if settled_ir { IR_COMMON_PROVIDER } else { 0 });
+        resolution.globals.at_mut(id.index()).set_undef_type(if settled_ir { IR_COMMON_PROVIDER } else { 0 });
         let selected = select_needed(
             &[],
             &dsos,
@@ -123,13 +121,13 @@ fn original_ir_common_provider_survives_undefined_codegen_and_both_selection_ord
         let mut resolution = resolution(&storage);
         let id = intern_extra(&mut resolution.shards, &mut resolution.globals, storage.name_hash().keys(), b"f3");
         // The plugin omitted COMMON storage; generated code has only an import.
-        resolution.globals[id.index()].set_def(Definition::Dynamic {
+        resolution.globals.at_mut(id.index()).set_def(Definition::Dynamic {
             source: DynamicSource::provider(DsoId::from_usize_unchecked(0)),
             sym_type: 1,
             size: 1,
             weak: false,
         });
-        resolution.globals[id.index()].set_strong_ref(Some(StrongReference::Expression));
+        resolution.globals.at_mut(id.index()).set_strong_ref(Some(StrongReference::Expression));
         bald_resolve_dso_commons::bind(
             &mut resolution,
             &dsos,
@@ -145,7 +143,7 @@ fn original_ir_common_provider_survives_undefined_codegen_and_both_selection_ord
         .unwrap();
         assert!(!resolution.has_common, "there was no generated COMMON storage");
         assert!(
-            matches!(resolution.globals[id.index()].def(), Definition::Dynamic { source, .. } if source.dso() == Some(DsoId::from_usize_unchecked(1)))
+            matches!(resolution.globals.at(id.index()).def(), Definition::Dynamic { source, .. } if source.dso() == Some(DsoId::from_usize_unchecked(1)))
         );
         let selected = select_needed(
             &[],
@@ -184,9 +182,9 @@ fn original_dynamic_common_binding_cannot_restore_a_late_local_import() {
             let dso = SharedObject::parse(&storage, "provider.so".into(), "provider.so", &image, false).unwrap();
             let mut resolution = resolution(&storage);
             let id = intern_extra(&mut resolution.shards, &mut resolution.globals, storage.name_hash().keys(), b"f3");
-            let global = &mut resolution.globals[id.index()];
+            let mut global = resolution.globals.at_mut(id.index());
             global.set_def(Definition::Common { size: 4, align: 4 });
-            global.set_rank(bald_resolve_types::RANK_COMMON);
+            global.set_rank(bald_global_record::RANK_COMMON);
             // Archive exclusion can constrain the merged symbol after codegen,
             // without changing any original object's visibility declaration.
             global.set_visibility(visibility);
@@ -209,10 +207,10 @@ fn original_dynamic_common_binding_cannot_restore_a_late_local_import() {
             )
             .unwrap();
             if visibility == 0 {
-                assert!(matches!(resolution.globals[id.index()].def(), Definition::Dynamic { .. }));
+                assert!(matches!(resolution.globals.at(id.index()).def(), Definition::Dynamic { .. }));
             } else {
                 assert!(
-                    matches!(resolution.globals[id.index()].def(), Definition::Common { size: 4, align: 4 }),
+                    matches!(resolution.globals.at(id.index()).def(), Definition::Common { size: 4, align: 4 }),
                     "visibility={visibility} provider_at={provider_at}"
                 );
             }

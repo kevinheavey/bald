@@ -1,9 +1,10 @@
 mod gnu;
 mod lld;
+use bald_global_record::Definition;
 use bald_input_types as input;
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_placement::{Deletions, Placement};
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 
 #[derive(Clone, Copy)]
 pub struct MapLayout<'a, 'link> {
@@ -31,7 +32,11 @@ pub fn render_map(
 
 /// The value `.symtab` gives a global, which GNU ld's map lists: an IFUNC's
 /// is its resolver, where references (and `Global::value`) use its stub.
-fn symtab_value(files: &[input::FileRef], layout: MapLayout<'_, '_>, global: &bald_resolve_types::Global<'_>) -> u64 {
+fn symtab_value(
+    files: &[input::FileRef],
+    layout: MapLayout<'_, '_>,
+    global: bald_global_record::table::GlobalRef<'_, '_>,
+) -> u64 {
     if let Definition::Section(origin) = global.def()
         && let Some(sym) = files[origin.file.index()].symbols.get(origin.sym.index())
         && sym.sym_type() == bald_elf_types::STT_GNU_IFUNC
@@ -157,7 +162,7 @@ fn symbol_name<'n>(name: &'n [u8], demangle: bool, lld: bool) -> std::borrow::Co
 fn canonical_ifunc(
     files: &[input::FileRef],
     layout: MapLayout<'_, '_>,
-    global: &bald_resolve_types::Global<'_>,
+    global: bald_global_record::table::GlobalRef<'_, '_>,
 ) -> bool {
     let Definition::Section(origin) = global.def() else { return false };
     files[origin.file.index()].symbols[origin.sym.index()].sym_type() == bald_elf_types::STT_GNU_IFUNC

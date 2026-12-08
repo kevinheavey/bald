@@ -28,6 +28,7 @@ bald-reloc.workspace = true
 bald-folded-sections.workspace = true
 bald-layout-placement.workspace = true
 bald-resolve-types.workspace = true
+bald-global-record.workspace = true
 anyhow.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true

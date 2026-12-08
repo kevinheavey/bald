@@ -237,7 +237,7 @@ pub fn apply_site<const BE: bool>(
         && (bald_output_apply_routing::undefined_weak(obj, resolution, job, sym_idx).is_some()
             || (layout.lld && !page && sym_idx >= obj.first_global && {
                 let global = resolution.file_globals[job.section.file().index()][sym_idx - obj.first_global];
-                resolution.globals[global.index()].is_undefined_weak()
+                resolution.globals.at(global.index()).is_undefined_weak()
             }))
     {
         if branch {

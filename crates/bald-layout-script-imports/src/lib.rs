@@ -8,10 +8,11 @@
 //! guessing it from a numeric address. Only dynamic links whose script
 //! names an import reach this module.
 
+use bald_global_record::Definition;
 use bald_layout_merge_types::OutputSectionId;
 use bald_layout_script_state::ObjSym;
 use bald_layout_types::DynInfo;
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 use bald_script_sections::Sections;
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -32,7 +33,7 @@ pub fn add(
     let metadata = &dynamic.metadata;
     let storage = |name: &[u8]| {
         let global = resolution.lookup_idx(name)?;
-        let Definition::Dynamic { weak, source, .. } = resolution.globals[global.index()].def() else {
+        let Definition::Dynamic { weak, source, .. } = resolution.globals.at(global.index()).def() else {
             return None;
         };
         dynamic
@@ -152,7 +153,7 @@ pub fn provided(
             continue;
         };
         waiting.entry(a.name.as_bytes()).or_default().push(index);
-        if matches!(g.strong_ref(), Some(bald_resolve_types::StrongReference::Forced)) {
+        if matches!(g.strong_ref(), Some(bald_global_record::StrongReference::Forced)) {
             queue.push(std::cmp::Reverse((0, index)));
             continue;
         }
@@ -166,7 +167,7 @@ pub fn provided(
         {
             queue.push(std::cmp::Reverse((1, index)));
         }
-        use bald_resolve_types::StrongReference;
+        use bald_global_record::StrongReference;
         match g.strong_ref() {
             Some(StrongReference::Forced) => queue.push(std::cmp::Reverse((0, index))),
             Some(StrongReference::File(_)) => {

@@ -25,6 +25,7 @@ bald-icf-relocations.workspace = true
 bald-icf-types.workspace = true
 bald-input-types.workspace = true
 bald-resolve-types.workspace = true
+bald-global-record.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true
 

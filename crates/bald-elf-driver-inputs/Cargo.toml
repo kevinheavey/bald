@@ -26,6 +26,7 @@ bald-parallel-write.workspace = true
 bald-performance-policy.workspace = true
 bald-input-cache-state.workspace = true
 bald-resolve-types.workspace = true
+bald-global-record.workspace = true
 bald-resolve-defsym.workspace = true
 bald-args-common.workspace = true
 anyhow.workspace = true

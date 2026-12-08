@@ -197,7 +197,7 @@ impl RelocScan for Arm {
                 if !s.cx.common.lld
                     && s.interposable().is_some()
                     && s.dso().is_none()
-                    && s.gidx().is_some_and(|id| s.cx.common.resolution.globals[id.index()].is_undefined_weak())
+                    && s.gidx().is_some_and(|id| s.cx.common.resolution.globals.at(id.index()).is_undefined_weak())
                 {
                     out.slot(GotEntry::TlsDesc(s.got_target()), s.interposable(), ImportKind::Tls);
                 } else {

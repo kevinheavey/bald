@@ -13,6 +13,7 @@ bald-binary-read.workspace = true
 bald-eh-frame-read.workspace = true
 bald-section-class.workspace = true
 bald-resolve-types.workspace = true
+bald-global-record.workspace = true
 anyhow.workspace = true
 rustc-hash.workspace = true
 bald-elf-types.workspace = true

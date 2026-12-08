@@ -12,6 +12,7 @@ rust-version.workspace = true
 bald-elf-types.workspace = true
 bald-input-types.workspace = true
 bald-resolve-types.workspace = true
+bald-global-record.workspace = true
 
 [lints]
 workspace = true

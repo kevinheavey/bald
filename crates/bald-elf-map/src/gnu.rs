@@ -1,7 +1,8 @@
 use crate::{MapLayout, contribution, extra_symbols, symbol_name, symtab_value, thunks};
 use bald_elf_types::{EM_ARM, STT_FUNC, STT_GNU_IFUNC};
+use bald_global_record::Definition;
 use bald_input_types::{FileRef, InputSectionId};
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 use std::io::Write;
 
 pub fn render(files: &[FileRef], resolution: &Resolution, layout: MapLayout<'_, '_>, demangle: bool) -> Vec<u8> {

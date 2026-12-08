@@ -1,6 +1,7 @@
 //! Script expression roots and section-relative alias edges follow the frontend.
+use bald_global_record::Definition;
 use bald_input_types::{FileRef, InputSectionId};
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 use bald_script_env::{BaseEnv, SectionRef, SymbolOrigin};
 use bald_script_expr::{Expr, eval::SymbolSection};
 use bald_script_name::Name;
@@ -194,7 +195,7 @@ pub fn discarded_alias_values(
         return;
     }
     for &index in &resolution.defsym_aliases {
-        let global = &mut resolution.globals[index.index()];
+        let mut global = resolution.globals.at_mut(index.index());
         if let Definition::Section(reference) = global.def()
             && let Some(section) = files[reference.file.index()].sym_real_section(reference.sym.index())
             && discarded[reference.file.index()].as_ref().is_some_and(|bits| bits[section.index()])

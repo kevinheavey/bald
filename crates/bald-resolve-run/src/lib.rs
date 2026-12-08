@@ -2,15 +2,13 @@
 use anyhow::Result;
 use bald_args_diagnostics::{ResolveError, ResolveErrorKind};
 use bald_args_elf::{UndefAction, Unresolved};
+use bald_global_record::{Definition, DynamicSource, RANK_UNDEF, StrongReference, visibility_name};
 use bald_input_storage::LinkStorage;
 use bald_input_types::{FileId, FileRef, GlobalId};
 use bald_resolve_section_names as section_names;
 use bald_resolve_shard_state::{JustSymbols, MergedResolution, ShardOut, UndefinedClassification};
 use bald_resolve_shards::ResolveMid;
-use bald_resolve_types::{
-    Definition, DynamicSource, Global, RANK_UNDEF, Resolution, StrongReference, intern_extra, lookup_gidx,
-    visibility_name,
-};
+use bald_resolve_types::{Resolution, intern_extra, lookup_gidx};
 use bald_script_gc_roots::ScriptReads;
 /// Inputs consumed by the merge-and-classify tail of symbol resolution.
 #[derive(Clone, Copy)]
@@ -92,9 +90,7 @@ fn merge_mid<'link>(mid: ResolveMid<'link>, spare: usize) -> Result<MergedResolu
     // than from the shards' parallel writes (rust-release layout -0.9 ms);
     // the copy costs more than it saves past a few megabytes.
     if globals.len() <= SMALL_GLOBALS {
-        let mut fresh = Vec::with_capacity(globals.capacity());
-        fresh.append(&mut globals);
-        globals = fresh;
+        globals = globals.fresh_copy();
     }
     let total = |count: fn(&ShardOut<'link>) -> usize| shard_out.iter().map(count).sum::<usize>();
     let mut positional_history = Vec::with_capacity(total(|out| out.positional_history.len()));
@@ -128,7 +124,7 @@ fn merge_mid<'link>(mid: ResolveMid<'link>, spare: usize) -> Result<MergedResolu
 fn diagnose_undefined<'link>(
     diagnostics: &bald_args_diagnostics::Diagnostics,
     candidates: Vec<(GlobalId, Option<StrongReference>, u8)>,
-    globals: &[Global<'link>],
+    globals: &bald_global_record::table::GlobalTable<'link>,
     file_globals: &[&'link mut [GlobalId]],
     inputs: UndefinedDiagnosticInputs<'_, 'link>,
     strong_dynamic_references: &mut Vec<GlobalId>,
@@ -143,9 +139,9 @@ fn diagnose_undefined<'link>(
     // references through the losing file's own definition count.
     let mut candidate = vec![0u8; globals.len()];
     for &(index, reference, _) in &candidates {
-        let global = &globals[index.index()];
+        let global = globals.at(index.index());
         candidate[index.index()] =
-            if reference.is_none() && global.lost_copy() == bald_resolve_types::LostCopy::Weak { 2 } else { 1 };
+            if reference.is_none() && global.lost_copy() == bald_global_record::LostCopy::Weak { 2 } else { 1 };
     }
     let (referenced, discarded_references, locations) =
         bald_undefined_references::collect(bald_undefined_references::Inputs {
@@ -164,7 +160,7 @@ fn diagnose_undefined<'link>(
     let mut gnu_pending = Vec::new();
     let lines = bald_undefined_references::lines::LineCache::default();
     for (index, reference, visibility) in candidates {
-        let global = &globals[index.index()];
+        let global = globals.at(index.index());
         // A --defsym alias may have defined this name after classification.
         if global.rank() != RANK_UNDEF {
             continue;
@@ -267,7 +263,7 @@ fn diagnose_undefined<'link>(
     let mut last = None;
     for (site, ordinal, index, bucket) in gnu_pending {
         let symbol = |name: &[u8]| diagnostics.symbol(name).into_owned();
-        let name = symbol(globals[index.index()].name());
+        let name = symbol(globals.at(index.index()).name());
         let line = (site, ordinal);
         let text = bald_undefined_references::gnu_reference(
             (inputs.files, &lines),
@@ -526,7 +522,7 @@ pub fn resolve_finish<'link>(
         let references = dso.refs.iter().filter_map(|symbol| symbol.variant_cc.then_some(symbol.name));
         for name in definitions.chain(references) {
             if let Some(global) = lookup_gidx(&shards, name_hash_keys, name) {
-                globals[global.index()].set_variant_cc(true);
+                globals.at_mut(global.index()).set_variant_cc(true);
             }
         }
     }
@@ -580,7 +576,7 @@ pub fn resolve_finish<'link>(
         && defsym_aliases.iter().any(|(name, _)| name.as_bytes() == b"__ehdr_start"))
     .then(|| lookup_gidx(&shards, name_hash_keys, b"__ehdr_start"))
     .flatten()
-    .map(|index| (index, globals[index.index()].visibility()));
+    .map(|index| (index, globals.at(index.index()).visibility()));
     let UndefinedClassification {
         mut start_stop_defined,
         mut strong_dynamic_references,
@@ -609,7 +605,7 @@ pub fn resolve_finish<'link>(
         },
     );
     if let Some((index, visibility)) = header_alias_visibility {
-        globals[index.index()].set_visibility(visibility);
+        globals.at_mut(index.index()).set_visibility(visibility);
     }
     let (mut linker_aliases, alias_globals) = bald_resolve_defsym::resolve_defsym_aliases(
         storage,
@@ -726,11 +722,11 @@ pub fn diagnose_live_undefined<'link>(
     let warn = warn && (inputs.no_undefined || refused);
     let candidates = indices
         .filter_map(|index| {
-            let global = &resolution.globals[index];
+            let global = resolution.globals.at(index);
             if inputs.relocatable && resolution.start_stop_defined.contains(&GlobalId::from_usize_unchecked(index)) {
                 return None;
             }
-            if global.lost_copy() == bald_resolve_types::LostCopy::Weak
+            if global.lost_copy() == bald_global_record::LostCopy::Weak
                 && (inputs.ld_lld || global.strong_ref().is_none())
             {
                 return None;
@@ -753,7 +749,7 @@ pub fn diagnose_live_undefined<'link>(
                 }
                 // Only the lost copy's own references: the relocation scan
                 // counts just those made through a defined symbol.
-                None if !inputs.ld_lld && global.lost_copy() == bald_resolve_types::LostCopy::Weak => None,
+                None if !inputs.ld_lld && global.lost_copy() == bald_global_record::LostCopy::Weak => None,
                 None => return None,
             };
             Some((GlobalId::from_usize_unchecked(index), reference, global.visibility()))

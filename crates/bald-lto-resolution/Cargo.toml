@@ -13,6 +13,7 @@ bald-error.workspace = true
 bald-lto-comdat.workspace = true
 bald-elf-types.workspace = true
 bald-resolve-types.workspace = true
+bald-global-record.workspace = true
 anyhow.workspace = true
 bald-args-diagnostics.workspace = true
 bald-input-types.workspace = true

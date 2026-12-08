@@ -1,7 +1,8 @@
 use crate::{MapLayout, canonical_ifunc, contribution, extra_symbols, symbol_name, thunks};
 use bald_elf_types::{STT_FILE, STT_SECTION, STT_TLS};
+use bald_global_record::Definition;
 use bald_input_types::{FileId, FileRef, InputSectionId};
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 use rustc_hash::FxHashMap;
 use std::io::Write;
 

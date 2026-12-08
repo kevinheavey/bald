@@ -1,9 +1,10 @@
 pub mod exported;
 pub mod got;
 pub mod lld;
+use bald_global_record::Definition;
 use bald_input_types::{FileRef, GlobalId, InputSymbolId};
 use bald_layout_types::{IpltSlotId, IpltTable};
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 use rustc_hash::{FxHashMap, FxHashSet};
 pub fn canonicalize(
     files: &[FileRef<'_>],
@@ -19,7 +20,7 @@ pub fn canonicalize(
         let mut canonical_globals = 0;
         for &target in &iplt.canonical {
             if let bald_got_types::GotTarget::Global(id) = target
-                && let Definition::Section(origin) = resolution.globals[id.index()].def()
+                && let Definition::Section(origin) = resolution.globals.at(id.index()).def()
             {
                 global_flags[id.index()] &= !bald_reloc_scan::GF_IFUNC;
                 canonical_globals += 1;
@@ -111,7 +112,7 @@ fn definition_slots(
     let mut definitions = FxHashMap::with_capacity_and_hasher(capacity, Default::default());
     for &target in &iplt.canonical {
         if let bald_got_types::GotTarget::Global(id) = target
-            && let Definition::Section(origin) = resolution.globals[id.index()].def()
+            && let Definition::Section(origin) = resolution.globals.at(id.index()).def()
             && (!lld || owns_definition(files, resolution, id, origin))
         {
             definitions.insert(origin, iplt.slots[&target]);

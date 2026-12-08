@@ -162,8 +162,8 @@ impl RelocScan for I386<'_, '_> {
             // module's thread-local (GNU ld: "unresolvable").
             R_386_TLS_LDO_32 => {
                 let unresolved_weak = s.gidx().is_some_and(|g| {
-                    matches!(s.cx.common.resolution.globals[g.index()].def(),
-                        bald_resolve_types::Definition::Dynamic { source, weak: true, .. }
+                    matches!(s.cx.common.resolution.globals.at(g.index()).def(),
+                        bald_global_record::Definition::Dynamic { source, weak: true, .. }
                             if source.dso().is_none())
                 });
                 if !unresolved_weak {
@@ -273,9 +273,9 @@ impl RelocScan for I386<'_, '_> {
             R_386_GOTOFF
                 if !s.cx.common.lld
                     && s.gidx().is_some_and(|g| {
-                        let global = &s.cx.common.resolution.globals[g.index()];
+                        let global = s.cx.common.resolution.globals.at(g.index());
                         match global.def() {
-                            bald_resolve_types::Definition::Section(origin) => {
+                            bald_global_record::Definition::Section(origin) => {
                                 // The scan flags already distinguish SHN_ABS from
                                 // section-relative definitions without reading the file.
                                 s.cx.global_flags[g.index()]
@@ -286,13 +286,13 @@ impl RelocScan for I386<'_, '_> {
                                         || self.0[origin.file.index()].symbols[origin.sym.index()].sym_type()
                                             != bald_elf_types::STT_FUNC)
                             }
-                            bald_resolve_types::Definition::Common { .. } => true,
-                            bald_resolve_types::Definition::WeakUndef => !shared,
-                            bald_resolve_types::Definition::Absolute { .. }
-                            | bald_resolve_types::Definition::LinkerDefined
-                            | bald_resolve_types::Definition::DeferredUndef
-                            | bald_resolve_types::Definition::Dynamic { .. }
-                            | bald_resolve_types::Definition::DiscardedCommon { .. } => false,
+                            bald_global_record::Definition::Common { .. } => true,
+                            bald_global_record::Definition::WeakUndef => !shared,
+                            bald_global_record::Definition::Absolute { .. }
+                            | bald_global_record::Definition::LinkerDefined
+                            | bald_global_record::Definition::DeferredUndef
+                            | bald_global_record::Definition::Dynamic { .. }
+                            | bald_global_record::Definition::DiscardedCommon { .. } => false,
                         }
                     }) => {}
             R_386_PC16 | R_386_PC8 | R_386_GOTOFF => {
@@ -344,9 +344,9 @@ impl RelocScan for I386<'_, '_> {
                     && !(!s.cx.common.lld
                         && s.gidx().is_some_and(|g| {
                             matches!(
-                                s.cx.common.resolution.globals[g.index()].def(),
-                                bald_resolve_types::Definition::LinkerDefined
-                                    | bald_resolve_types::Definition::Absolute { .. }
+                                s.cx.common.resolution.globals.at(g.index()).def(),
+                                bald_global_record::Definition::LinkerDefined
+                                    | bald_global_record::Definition::Absolute { .. }
                             )
                         }))
                 {

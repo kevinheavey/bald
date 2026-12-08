@@ -288,7 +288,7 @@ impl RelocScan for X86<'_> {
                 RK_SIZE
                     if !s.cx.common.lld
                         && s.flags() & GF_DYNAMIC == 0
-                        && s.cx.common.resolution.globals[global.index()].visibility() == 3 => {}
+                        && s.cx.common.resolution.globals.at(global.index()).visibility() == 3 => {}
                 // Undefined weak SIZE fields are link-time zero, including GNU PIE.
                 RK_SIZE
                     if s.flags() & GF_UNDEFINED_WEAK != 0 && (!s.cx.common.pic || !s.cx.common.lld && !s.shared()) =>
@@ -384,8 +384,8 @@ fn direct_binding_error(cx: &FileCx<'_>, relocation: &Rela) -> anyhow::Error {
 /// Provider-free weak imports retain link-time zero DTPOFF fields.
 #[inline]
 fn unresolved_weak(cx: &FileCx<'_>, global: GlobalId) -> bool {
-    matches!(cx.common.resolution.globals[global.index()].def(),
-        bald_resolve_types::Definition::Dynamic { source, weak: true, .. } if source.dso().is_none())
+    matches!(cx.common.resolution.globals.at(global.index()).def(),
+        bald_global_record::Definition::Dynamic { source, weak: true, .. } if source.dso().is_none())
 }
 
 #[inline(always)]

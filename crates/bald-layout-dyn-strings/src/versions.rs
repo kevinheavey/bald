@@ -228,7 +228,7 @@ pub fn build_requirements<'link>(
             return None;
         }
         provider
-            .definition(resolution.globals[global_index.index()].name())
+            .definition(resolution.globals.at(global_index.index()).name())
             .and_then(|symbol| symbol.version)
             .map(|version| (dso, version))
     };
@@ -308,7 +308,7 @@ pub fn build_requirements<'link>(
                 &mut next_version,
                 dso,
                 name,
-                inputs.lld && resolution.globals[global.index()].strong_ref().is_none(),
+                inputs.lld && resolution.globals.at(global.index()).strong_ref().is_none(),
             ),
             Err(version) => version,
         };

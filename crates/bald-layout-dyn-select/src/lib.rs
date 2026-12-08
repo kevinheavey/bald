@@ -65,8 +65,8 @@ impl ImportFlags {
         let mut flags: FxHashMap<_, _> = candidates
             .iter()
             .map(|&id| {
-                let forced = resolution.globals[id.index()].strong_reference()
-                    == Some(bald_resolve_types::StrongReference::Forced);
+                let forced = resolution.globals.at(id.index()).strong_reference()
+                    == Some(bald_global_record::StrongReference::Forced);
                 (id, RefFlags(if forced { 0 } else { RefFlags::DIRECT }))
             })
             .collect();
@@ -103,7 +103,7 @@ impl std::ops::Index<&GlobalId> for ImportFlags {
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct EffectiveDynamic {
-    pub source: bald_resolve_types::DynamicSource,
+    pub source: bald_global_record::DynamicSource,
     pub sym_type: u8,
     pub size: u64,
 }
@@ -203,8 +203,8 @@ pub fn settled_without_selection(
 ) -> bool {
     options.unresolved.undef_action == bald_args_elf::UndefAction::Fail
         && candidates.iter().all(|id| {
-            let global = &resolution.globals[id.index()];
-            let bald_resolve_types::Definition::Dynamic { source, sym_type, size, weak } = global.def() else {
+            let global = resolution.globals.at(id.index());
+            let bald_global_record::Definition::Dynamic { source, sym_type, size, weak } = global.def() else {
                 return false;
             };
             match source.dso() {

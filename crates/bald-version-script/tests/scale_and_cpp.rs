@@ -70,16 +70,16 @@ fn wildcard_only_scripts_reindex_exact_rules_after_append() {
                 let mut script = VersionScript::parse_with(r#"A { global: extern "C++" { f*; }; local: *; };"#, lld)
                     .unwrap()
                     .with_default_version("D");
-                let globals = vec![(); 4096];
+                let globals = (1, 4096);
                 assert_eq!(script.classify(b"_Z1fv"), Some(ExportVersion::Node(1)));
-                assert_eq!(script.classify_global(&globals, 0, b"_Z1fv", true), Some(ExportVersion::Node(1)));
+                assert_eq!(script.classify_global(globals, 0, b"_Z1fv", true), Some(ExportVersion::Node(1)));
                 let pattern = if cpp { r#"extern "C++" { "f()"; }"# } else { "_Z1fv" };
                 script
                     .append_text(&format!("B {{ {}: {pattern}; }};", if local { "local" } else { "global" }))
                     .unwrap();
                 let expected = (!local).then_some(ExportVersion::Node(2));
                 assert_eq!(script.classify(b"_Z1fv"), expected);
-                assert_eq!(script.classify_global(&globals, 0, b"_Z1fv", true), expected);
+                assert_eq!(script.classify_global(globals, 0, b"_Z1fv", true), expected);
                 assert_eq!(script.classify(b"_Z1gv"), None);
             }
         }

@@ -1,6 +1,7 @@
 use crate::OwnerInputs;
+use bald_global_record::Definition;
 use bald_input_types::FileRef;
-use bald_resolve_types::{CrossRefOwners, CrossRefTarget, Definition, Resolution, SCRIPT_ABSOLUTE};
+use bald_resolve_types::{CrossRefOwners, CrossRefTarget, Resolution, SCRIPT_ABSOLUTE};
 use bald_script_sections::Place;
 
 fn logical(input: &OwnerInputs<'_, '_>, tls: bool, file: Option<&FileRef<'_>>) -> Option<CrossRefTarget> {
@@ -37,11 +38,11 @@ pub(super) fn record(input: &OwnerInputs<'_, '_>, resolution: &Resolution<'_>, o
     owners.tls_common =
         input.tls_common.map(|section| CrossRefTarget::Output(section.get())).or_else(|| logical(input, true, None));
     for &(id, _) in input.commons {
-        let symbol = &resolution.globals[id.index()];
+        let symbol = resolution.globals.at(id.index());
         if !matches!(symbol.def(), Definition::Common { .. }) {
             continue;
         }
-        let section = if symbol.tls() & bald_resolve_types::TLS_COMMON != 0 { input.tls_common } else { input.common };
+        let section = if symbol.tls() & bald_global_record::TLS_COMMON != 0 { input.tls_common } else { input.common };
         if let Some(section) = section {
             owners.symbols.insert(id, section.get());
         }
@@ -54,8 +55,8 @@ pub(super) fn record(input: &OwnerInputs<'_, '_>, resolution: &Resolution<'_>, o
         && input.script.is_some_and(bald_layout_common_storage::selected)
     {
         for (id, original) in bald_layout_common_storage::owners(input.files, resolution) {
-            let symbol = &resolution.globals[id.index()];
-            let tls = symbol.tls() & bald_resolve_types::TLS_COMMON != 0;
+            let symbol = resolution.globals.at(id.index());
+            let tls = symbol.tls() & bald_global_record::TLS_COMMON != 0;
             let target = logical(input, tls, input.files.get(original.file.index()));
             match target {
                 Some(CrossRefTarget::Output(section)) => {
@@ -88,7 +89,7 @@ pub(super) fn imports(
     let metadata = &dynamic.metadata;
     let globals = (metadata.copies.iter().map(|copy| copy.global)).chain(metadata.plt_syms.iter().copied());
     for global in globals {
-        if let Definition::Dynamic { weak, .. } = resolution.globals[global.index()].def()
+        if let Definition::Dynamic { weak, .. } = resolution.globals.at(global.index()).def()
             && let Some((output, _)) = dynamic.link_storage(global, weak, section)
         {
             owners.symbols.entry(global).or_insert(output.get());

@@ -2,10 +2,11 @@
 //! without making their direct addresses interposable. Decide after library
 //! selection and export localization, restoring AArch64 slots only for final exports.
 use bald_elf_types::{Arch, STT_OBJECT};
+use bald_global_record::Definition;
 use bald_got_types::{GotEntry, GotTable, GotTarget};
 use bald_input_types::{FileRef, GlobalId};
 use bald_layout_types::{DynamicMetadata, GlobalSet};
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 use rustc_hash::FxHashSet;
 
 pub fn bind(
@@ -116,7 +117,7 @@ fn is_object(
 }
 
 fn object_definition(files: &[FileRef], resolution: &Resolution<'_>, id: GlobalId) -> bool {
-    let global = &resolution.globals[id.index()];
+    let global = resolution.globals.at(id.index());
     match global.def() {
         Definition::Section(origin) => files[origin.file.index()].symbols[origin.sym.index()].sym_type() == STT_OBJECT,
         Definition::Common { .. } => global.common_type(false) == STT_OBJECT,
@@ -140,7 +141,7 @@ fn object_aliases(files: &[FileRef], resolution: &Resolution<'_>) -> Option<FxHa
         .iter()
         .filter(|symbol| {
             symbol.sym_type == STT_OBJECT
-                && matches!(resolution.globals[symbol.global.index()].def(), Definition::LinkerDefined)
+                && matches!(resolution.globals.at(symbol.global.index()).def(), Definition::LinkerDefined)
         })
         .map(|symbol| symbol.global)
         .collect();
@@ -148,7 +149,7 @@ fn object_aliases(files: &[FileRef], resolution: &Resolution<'_>) -> Option<FxHa
         let Some(target) = resolution.lookup_idx(target) else { continue };
         if (objects.contains(&target) || object_definition(files, resolution, target))
             && let Some(alias) = resolution.lookup_idx(alias)
-            && matches!(resolution.globals[alias.index()].def(), Definition::LinkerDefined)
+            && matches!(resolution.globals.at(alias.index()).def(), Definition::LinkerDefined)
         {
             objects.insert(alias);
         }

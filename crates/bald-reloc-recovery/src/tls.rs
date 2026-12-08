@@ -1,5 +1,6 @@
+use bald_global_record::Definition;
 use bald_input_types::{FileRef, SectionRelocationId};
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 
 /// Drop `file`'s absolute words whose target is a non-interposable TLS
 /// symbol: their offsets are written statically, with no dynamic relocation.
@@ -23,10 +24,10 @@ pub fn retain(
             object.symbols[symbol].sym_type() == bald_elf_types::STT_TLS
         } else {
             let global = resolution.file_globals[file][symbol - object.first_global];
-            let resolved = &resolution.globals[global.index()];
+            let resolved = resolution.globals.at(global.index());
             // Resolution marks every global with an STT_TLS definition; the
             // rest (nearly every absolute word) need neither scattered read.
-            resolved.tls() & bald_resolve_types::TLS_REFERENCE != 0
+            resolved.tls() & bald_global_record::TLS_REFERENCE != 0
                 && global_flags[global.index()] & bald_reloc_scan::GF_INTERPOSABLE == 0
                 && matches!(resolved.def(), Definition::Section(origin)
                     if files[origin.file.index()].symbols[origin.sym.index()].sym_type() == bald_elf_types::STT_TLS)

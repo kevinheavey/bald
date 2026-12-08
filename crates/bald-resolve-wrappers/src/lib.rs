@@ -1,11 +1,12 @@
 //! LLD's defined-symbol wrapping creates the wrapper reference before binding.
 pub mod roots;
-use bald_resolve_types::{Definition, Global, NameIndex, RANK_WEAK, StrongReference, intern_extra, lookup_gidx};
+use bald_global_record::{Definition, RANK_WEAK, StrongReference};
+use bald_resolve_types::{NameIndex, intern_extra, lookup_gidx};
 pub fn intern<'link>(
     storage: &'link bald_input_storage::LinkStorage,
     keys: &bald_input_name::NameHashKeys,
     shards: &mut NameIndex<'_>,
-    globals: &mut Vec<Global<'link>>,
+    globals: &mut bald_global_record::table::GlobalTable<'link>,
     wrap: &[String],
     strong_ir: &[Vec<u8>],
 ) {
@@ -14,7 +15,7 @@ pub fn intern<'link>(
             let Some(real) = lookup_gidx(shards, keys, name.as_bytes()) else {
                 continue;
             };
-            let global = &globals[real.index()];
+            let global = globals.at(real.index());
             let reference = match global.def() {
                 Definition::Section(symbol) => global.strong_reference().or(Some(StrongReference::File(symbol.file))),
                 Definition::WeakUndef | Definition::DeferredUndef | Definition::Dynamic { .. } => {
@@ -34,8 +35,8 @@ pub fn intern<'link>(
             let reference = if global.rank() == RANK_WEAK && !preserved { None } else { reference };
             let name = arena.aligned_copy(format!("__wrap_{name}").as_bytes());
             let wrapper = intern_extra(shards, globals, keys, name);
-            let merged = globals[wrapper.index()].strong_ref().or(reference);
-            globals[wrapper.index()].set_strong_ref(merged);
+            let merged = globals.at(wrapper.index()).strong_ref().or(reference);
+            globals.at_mut(wrapper.index()).set_strong_ref(merged);
         }
     });
 }

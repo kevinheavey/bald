@@ -208,7 +208,7 @@ impl RelocScan for Aarch64<'_> {
             581..=594 => out.slot(GotEntry::AuthAddr(s.got_target()), s.interposable(), ImportKind::Got),
             595..=598 => {
                 let weak = s.interposable().is_none()
-                    && s.gidx().is_some_and(|id| s.cx.common.resolution.globals[id.index()].is_undefined_weak());
+                    && s.gidx().is_some_and(|id| s.cx.common.resolution.globals.at(id.index()).is_undefined_weak());
                 if !weak {
                     out.slot(GotEntry::AuthTlsDesc(s.got_target()), s.interposable(), ImportKind::Tls);
                 }
@@ -279,12 +279,12 @@ impl RelocScan for Aarch64<'_> {
                     )
                     && s.gidx().is_some_and(|g| {
                         matches!(
-                            s.cx.common.resolution.globals[g.index()].def(),
-                            bald_resolve_types::Definition::LinkerDefined
+                            s.cx.common.resolution.globals.at(g.index()).def(),
+                            bald_global_record::Definition::LinkerDefined
                         ) || !self.lld
                             && matches!(
-                                s.cx.common.resolution.globals[g.index()].def(),
-                                bald_resolve_types::Definition::Absolute { .. }
+                                s.cx.common.resolution.globals.at(g.index()).def(),
+                                bald_global_record::Definition::Absolute { .. }
                             )
                     });
                 if !deferred {
@@ -306,9 +306,9 @@ impl RelocScan for Aarch64<'_> {
                         || !(target_is_absolute(s.cx.obj, s.cx.common.resolution, s.flags(), s.gidx(), s.si())
                             || s.gidx().is_some_and(|g| {
                                 matches!(
-                                    s.cx.common.resolution.globals[g.index()].def(),
-                                    bald_resolve_types::Definition::Absolute { .. }
-                                        | bald_resolve_types::Definition::LinkerDefined
+                                    s.cx.common.resolution.globals.at(g.index()).def(),
+                                    bald_global_record::Definition::Absolute { .. }
+                                        | bald_global_record::Definition::LinkerDefined
                                 )
                             })))
                     && s.flags() & GF_RELAXABLE == 0 =>
@@ -340,9 +340,9 @@ impl RelocScan for Aarch64<'_> {
                             && s.gidx().is_some_and(|g| {
                                 let resolution = s.cx.common.resolution;
                                 matches!(
-                                    resolution.globals[g.index()].def(),
-                                    bald_resolve_types::Definition::Section(_)
-                                        | bald_resolve_types::Definition::Common { .. }
+                                    resolution.globals.at(g.index()).def(),
+                                    bald_global_record::Definition::Section(_)
+                                        | bald_global_record::Definition::Common { .. }
                                 ) && (!s.cx.has_ifuncs || !resolution.defined_ifunc(self.files, g))
                             }))
                         || target_is_absolute(s.cx.obj, s.cx.common.resolution, s.flags(), s.gidx(), s.si())) =>
@@ -650,7 +650,7 @@ fn tls_descriptor(s: &Site<'_>, out: &mut Demands, lld: bool, initial_exec: Opti
         out.tp_offset(s);
     } else if !lld
         && s.interposable().is_some()
-        && s.gidx().is_some_and(|id| s.cx.common.resolution.globals[id.index()].is_undefined_weak())
+        && s.gidx().is_some_and(|id| s.cx.common.resolution.globals.at(id.index()).is_undefined_weak())
     {
         out.slot(GotEntry::TlsDesc(s.got_target()), s.interposable(), ImportKind::Tls);
     } else {
@@ -661,7 +661,7 @@ fn tls_descriptor(s: &Site<'_>, out: &mut Demands, lld: bool, initial_exec: Opti
 // An undefined weak descriptor must keep the loader's null-result resolver.
 fn mixed_ie(s: &Site<'_>, targets: Option<&FxHashSet<GotTarget>>) -> bool {
     targets.is_some_and(|targets| targets.contains(&s.got_target()))
-        && !s.gidx().is_some_and(|id| s.cx.common.resolution.globals[id.index()].is_undefined_weak())
+        && !s.gidx().is_some_and(|id| s.cx.common.resolution.globals.at(id.index()).is_undefined_weak())
 }
 
 /// GNU ld refuses a conditional branch (TBZ, CBZ, B.cond) to a strongly
@@ -669,15 +669,15 @@ fn mixed_ie(s: &Site<'_>, targets: Option<&FxHashSet<GotTarget>>) -> bool {
 #[cold]
 fn conditional_branch_target(s: &Site<'_>) -> Result<()> {
     let Some(id) = s.gidx() else { return Ok(()) };
-    let global = &s.cx.common.resolution.globals[id.index()];
+    let global = s.cx.common.resolution.globals.at(id.index());
     let undefined = match global.def() {
-        bald_resolve_types::Definition::WeakUndef | bald_resolve_types::Definition::DeferredUndef => true,
-        bald_resolve_types::Definition::Dynamic { source, .. } => source.dso().is_none(),
-        bald_resolve_types::Definition::Section(_)
-        | bald_resolve_types::Definition::Common { .. }
-        | bald_resolve_types::Definition::LinkerDefined
-        | bald_resolve_types::Definition::Absolute { .. }
-        | bald_resolve_types::Definition::DiscardedCommon { .. } => false,
+        bald_global_record::Definition::WeakUndef | bald_global_record::Definition::DeferredUndef => true,
+        bald_global_record::Definition::Dynamic { source, .. } => source.dso().is_none(),
+        bald_global_record::Definition::Section(_)
+        | bald_global_record::Definition::Common { .. }
+        | bald_global_record::Definition::LinkerDefined
+        | bald_global_record::Definition::Absolute { .. }
+        | bald_global_record::Definition::DiscardedCommon { .. } => false,
     };
     if undefined && global.strong_reference().is_some() {
         let name = String::from_utf8_lossy(global.name());

@@ -19,6 +19,7 @@ bald-input-types.workspace = true
 bald-output-apply-types.workspace = true
 bald-output-apply-util.workspace = true
 bald-resolve-types.workspace = true
+bald-global-record.workspace = true
 bald-reloc.workspace = true
 bald-layout-types.workspace = true
 bald-elf-abi.workspace = true

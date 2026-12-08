@@ -1,7 +1,8 @@
 //! Replay only COMMONs whose displaced weak definitions can interrupt a DSO.
 use bald_dynamic::SharedObject;
+use bald_global_record::{Definition, PositionalHistory};
 use bald_input_types::{FileRef, GlobalId};
-use bald_resolve_types::{Definition, PositionalHistory, Resolution};
+use bald_resolve_types::Resolution;
 use rustc_hash::FxHashMap;
 #[derive(Clone, Copy)]
 enum Event {
@@ -24,12 +25,12 @@ pub fn grow(
     let mut interrupted: FxHashMap<GlobalId, Vec<(usize, usize, Event)>> = FxHashMap::default();
     for history in &resolution.positional_history {
         if let PositionalHistory::WeakDefinition { global, .. } = *history
-            && matches!(resolution.globals[global.index()].def(), Definition::Common { .. })
+            && matches!(resolution.globals.at(global.index()).def(), Definition::Common { .. })
         {
             interrupted.entry(global).or_default();
         }
     }
-    for (index, global) in resolution.globals.iter_mut().enumerate() {
+    for (index, mut global) in resolution.globals.iter_mut().enumerate() {
         let name = global.name();
         let Definition::Common { size: common_size, align } = global.def() else {
             continue;
@@ -85,9 +86,9 @@ pub fn grow(
             };
         }
         if let State::Common(size) = state
-            && let Definition::Common { align, .. } = resolution.globals[id.index()].def()
+            && let Definition::Common { align, .. } = resolution.globals.at(id.index()).def()
         {
-            resolution.globals[id.index()].set_def(Definition::Common { size, align });
+            resolution.globals.at_mut(id.index()).set_def(Definition::Common { size, align });
         }
     }
 }

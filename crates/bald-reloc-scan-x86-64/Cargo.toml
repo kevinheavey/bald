@@ -12,6 +12,7 @@ rust-version.workspace = true
 bald-reloc-scan-eh-x86-64.workspace = true
 bald-elf-error-policy.workspace = true
 bald-resolve-types.workspace = true
+bald-global-record.workspace = true
 bald-x86-got-relax.workspace = true
 bald-got-types.workspace = true
 bald-reloc-records.workspace = true

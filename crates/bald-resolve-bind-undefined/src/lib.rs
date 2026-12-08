@@ -1,11 +1,11 @@
 use bald_args_elf::{UndefAction, Unresolved};
 use bald_elf_types::{Arch, STT_TLS};
+use bald_global_record::{Definition, DynamicSource, RANK_UNDEF, StrongReference, tls_mismatch};
 use bald_input_types::{DsoId, FileRef, GlobalId};
 use bald_resolve_name_rules::{phys_start_stop_target, start_stop_spells, start_stop_suffix, start_stop_target};
 use bald_resolve_section_names as section_names;
 use bald_resolve_section_names::alloc_output_names;
 use bald_resolve_shard_state::UndefinedClassification;
-use bald_resolve_types::{Definition, DynamicSource, Global, RANK_UNDEF, StrongReference, tls_mismatch};
 use rustc_hash::FxHashSet;
 #[derive(Clone, Copy)]
 pub struct Inputs<'a, 'link> {
@@ -29,7 +29,7 @@ pub struct Inputs<'a, 'link> {
 /// Bind names left undefined after object resolution to DSOs, synthetic
 /// linker definitions, deferred TLS, or the diagnostics pass.
 pub fn classify<'link, const HEADER_START: bool>(
-    globals: &mut [Global<'link>],
+    globals: &mut bald_global_record::table::GlobalTable<'link>,
     candidates: &[GlobalId],
     inputs: Inputs<'_, 'link>,
 ) -> UndefinedClassification<'link> {
@@ -84,9 +84,9 @@ pub fn classify<'link, const HEADER_START: bool>(
     let undefined: Vec<usize> = candidates
         .iter()
         .map(|global| global.index())
-        .filter(|&index| globals[index].rank() == RANK_UNDEF && !globals[index].version_alias())
+        .filter(|&index| globals.at(index).rank() == RANK_UNDEF && !globals.at(index).version_alias())
         .inspect(|&index| {
-            let name = globals[index].name();
+            let name = globals.at(index).name();
             let physical = inputs.phys_start_stop.then(|| phys_start_stop_target(name)).flatten();
             for section in [start_stop_target(name), physical].into_iter().flatten() {
                 marker_names.push(section);
@@ -117,7 +117,7 @@ pub fn classify<'link, const HEADER_START: bool>(
         arch,
         lld: inputs.symbols.ld_lld,
         standard: inputs.standard_symbols,
-        tls: undefined.iter().any(|&i| globals[i].name() == b"_TLS_MODULE_BASE_")
+        tls: undefined.iter().any(|&i| globals.at(i).name() == b"_TLS_MODULE_BASE_")
             && inputs.files.iter().any(|f| f.sections.iter().any(|s| s.sh_flags & bald_elf_types::SHF_TLS != 0)),
     };
     if !inputs.symbols.ld_lld {
@@ -126,7 +126,7 @@ pub fn classify<'link, const HEADER_START: bool>(
     let provider = |name: &&'link [u8]| {
         (inputs.dsos.iter().enumerate()).find_map(|(index, dso)| dso.definition(name).map(|symbol| (index, *symbol)))
     };
-    let names: Vec<&'link [u8]> = undefined.iter().map(|&index| globals[index].name()).collect();
+    let names: Vec<&'link [u8]> = undefined.iter().map(|&index| globals.at(index).name()).collect();
     // A probe walks the libraries in order, so its cost is names times
     // libraries: Blender's 3k names in 41 libraries repay a parallel pass,
     // a small link's few dozen in a handful do not.
@@ -139,9 +139,9 @@ pub fn classify<'link, const HEADER_START: bool>(
         names.iter().map(provider).collect()
     };
     for (index, found) in undefined.into_iter().zip(providers) {
-        let global = &mut globals[index];
+        let mut global = globals.at_mut(index);
         if inputs.symbols.ld_lld
-            && global.lost_copy() == bald_resolve_types::LostCopy::Weak
+            && global.lost_copy() == bald_global_record::LostCopy::Weak
             && !matches!(global.strong_ref(), Some(StrongReference::Forced | StrongReference::Expression))
         {
             global.set_strong_ref(None);
@@ -250,7 +250,7 @@ pub fn classify<'link, const HEADER_START: bool>(
         } else if (global.visibility() == 0 || inputs.relocatable)
             && inputs.shared
             && (inputs.script_layout.is_none() || inputs.symbols.ld_lld || weak_ref || start_stop_target(global.name()).is_none_or(|name| !section_names::renamed(inputs.files, inputs.script_layout, name)))
-            && (inputs.symbols.ld_lld || global.lost_copy() != bald_resolve_types::LostCopy::Strong || global.strong_ref().is_some())
+            && (inputs.symbols.ld_lld || global.lost_copy() != bald_global_record::LostCopy::Strong || global.strong_ref().is_some())
             // A versioned reference names a version no provider defined,
             // so it cannot become an import (its verneed has no file). A
             // relocatable output keeps it undefined, versioned, as ld does.
@@ -273,7 +273,7 @@ pub fn classify<'link, const HEADER_START: bool>(
             });
             if weak_unresolved {
                 global.set_strong_ref(None);
-            } else if global.strong_ref().is_some() || global.lost_copy() == bald_resolve_types::LostCopy::Weak {
+            } else if global.strong_ref().is_some() || global.lost_copy() == bald_global_record::LostCopy::Weak {
                 strong_dynamic_references.push(index);
             }
         } else if weak_unresolved {
@@ -287,7 +287,7 @@ pub fn classify<'link, const HEADER_START: bool>(
 /// Only unmatched lost strong definitions need this scan. Batch their uses
 /// so an ODR violation with many missing members remains linear in input size.
 fn reference_lost_strong<'link>(
-    globals: &mut [Global<'link>],
+    globals: &mut bald_global_record::table::GlobalTable<'link>,
     undefined: &[usize],
     files: &[FileRef<'link>],
     discarded: &[Option<Vec<bool>>],
@@ -297,9 +297,9 @@ fn reference_lost_strong<'link>(
         .iter()
         .copied()
         .filter(|&i| {
-            globals[i].lost_copy() == bald_resolve_types::LostCopy::Strong && globals[i].strong_ref().is_none()
+            globals.at(i).lost_copy() == bald_global_record::LostCopy::Strong && globals.at(i).strong_ref().is_none()
         })
-        .map(|i| (globals[i].name(), i))
+        .map(|i| (globals.at(i).name(), i))
         .collect();
     if wanted.is_empty() {
         return;
@@ -328,9 +328,9 @@ fn reference_lost_strong<'link>(
             };
             for rela in relas {
                 if let Some(&global) = symbols.get(&(rela.sym() as usize))
-                    && globals[global].strong_ref().is_none()
+                    && globals.at(global).strong_ref().is_none()
                 {
-                    globals[global].set_strong_ref(Some(StrongReference::File(
+                    globals.at_mut(global).set_strong_ref(Some(StrongReference::File(
                         bald_input_types::FileId::from_usize_unchecked(file),
                     )));
                 }

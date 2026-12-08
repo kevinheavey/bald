@@ -6,10 +6,11 @@ use bald_gc_state::{Live, definition_section, group_ring, sweep_pre};
 use bald_gc_unwind::{
     ArmedFdeGroup, ArmedFdes, Fde, append_link_order_edges, arm_fdes, expand_live_dependents, live_dependents,
 };
+use bald_global_record::Definition;
 use bald_input_storage::LinkStorage;
 use bald_input_types::{FileId, FileRef, GlobalId, InputSectionId, SectionId, SymbolId};
 use bald_parallel_write::prefetch_read;
-use bald_resolve_types::{Definition, GcParents, Resolution};
+use bald_resolve_types::{GcParents, Resolution};
 use rayon::prelude::*;
 use std::sync::atomic::{AtomicU64, Ordering};
 /// Mark state carried across the staged (resolve-overlapped) gc:
@@ -188,7 +189,7 @@ impl<'link> TargetCache<'link> {
 /// already.
 #[derive(Clone, Copy)]
 enum DefSource<'d> {
-    Global(&'d bald_resolve_types::Global<'d>),
+    Global(bald_global_record::table::GlobalRef<'d, 'd>),
     Known(Definition),
 }
 

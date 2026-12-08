@@ -345,8 +345,8 @@ fn apply_in<'link, A: Abi>(
                     && (layout.pie
                         || layout.shared
                         || s.global(sym).is_some_and(|id| {
-                            matches!(resolution.globals[id.index()].def(),
-                            bald_resolve_types::Definition::Dynamic { source, .. } if source.dso().is_some())
+                            matches!(resolution.globals.at(id.index()).def(),
+                            bald_global_record::Definition::Dynamic { source, .. } if source.dso().is_some())
                                 && !bald_reloc_scan::dynamic_pc32(resolution, id)
                         })) =>
             {

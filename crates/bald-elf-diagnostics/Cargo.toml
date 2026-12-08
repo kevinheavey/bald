@@ -17,6 +17,7 @@ bald-script-decls.workspace = true
 bald-args-elf.workspace = true
 bald-layout-placement.workspace = true
 bald-resolve-types.workspace = true
+bald-global-record.workspace = true
 anyhow.workspace = true
 memchr.workspace = true
 bald-error.workspace = true

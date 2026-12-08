@@ -14,6 +14,7 @@ bald-riscv-encoding.workspace = true
 bald-elf-loongarch.workspace = true
 bald-input-types.workspace = true
 bald-resolve-types.workspace = true
+bald-global-record.workspace = true
 bald-address-domains.workspace = true
 bald-output-section-bits.workspace = true
 bald-elf-types.workspace = true

@@ -11,6 +11,7 @@ use bald_elf_types::{
     R_RISCV_TLSDESC_LOAD_LO12, R_RISCV_TPREL_ADD, R_RISCV_TPREL_HI20, R_RISCV_TPREL_LO12_I, R_RISCV_TPREL_LO12_S,
     SHF_WRITE, STT_GNU_IFUNC,
 };
+use bald_global_record::Definition;
 use bald_input_types::{FileId, FileRef, ObjectFile};
 use bald_layout_placement::Placement;
 use bald_layout_types::ImportKind;
@@ -21,7 +22,6 @@ use bald_reloc_scan::{
 };
 use bald_reloc_scan_loop::demands::Demands;
 use bald_reloc_scan_loop::{EhField, FileCx, RelocScan, Site, scan_eh_frame, scan_file};
-use bald_resolve_types::Definition;
 use std::cell::Cell;
 
 /// c.lui's 6-bit high part; not in bald-elf-types.
@@ -354,7 +354,7 @@ impl<const RV32: bool, const PIC: bool, const IMPORTS: bool> RelocScan for Riscv
                     && (rtype == R_RISCV_32 || !s.cx.common.lld && matches!(rtype, R_RISCV_LO12_I | R_RISCV_LO12_S))
                     && s.gidx().is_some_and(|g| {
                         matches!(
-                            s.cx.common.resolution.globals[g.index()].def(),
+                            s.cx.common.resolution.globals.at(g.index()).def(),
                             Definition::LinkerDefined | Definition::Absolute { .. }
                         )
                     });
@@ -456,7 +456,7 @@ impl<const RV32: bool, const PIC: bool, const IMPORTS: bool> Riscv<'_, RV32, PIC
     #[inline(never)]
     fn ifunc(&self, s: &Site<'_>) -> bool {
         s.interposable().is_some_and(|id| {
-            let global = &s.cx.common.resolution.globals[id.index()];
+            let global = s.cx.common.resolution.globals.at(id.index());
             match global.def() {
                 Definition::Section(r) => self.files[r.file.index()].symbols[r.sym.index()].sym_type() == STT_GNU_IFUNC,
                 Definition::Dynamic { source, .. } => source
@@ -485,7 +485,7 @@ impl<const RV32: bool, const PIC: bool, const IMPORTS: bool> Riscv<'_, RV32, PIC
         // A shared library's definition, not a weak name nothing defines.
         let import = s.dso().is_some_and(|g| {
             matches!(
-                s.cx.common.resolution.globals[g.index()].def(),
+                s.cx.common.resolution.globals.at(g.index()).def(),
                 Definition::Dynamic { source, .. } if source.dso().is_some()
             )
         });
@@ -551,7 +551,7 @@ fn check_direct_binding<const PIC: bool>(cx: &FileCx<'_>, rela: &Rela, files: &[
                 || rela.rtype() == R_RISCV_PCREL_HI20
                     && gnu_local_direct(cx, rela.rtype())
                     && flags & (bald_reloc_scan::GF_BASE_REL | GF_DYNAMIC | GF_UNDEFINED_WEAK) == 0
-                    && match cx.common.resolution.globals[global.index()].def() {
+                    && match cx.common.resolution.globals.at(global.index()).def() {
                         Definition::Absolute { .. } => true,
                         Definition::Section(origin) => files[origin.file.index()].symbols[origin.sym.index()].is_abs(),
                         Definition::Common { .. }
@@ -584,7 +584,7 @@ fn gnu_ifunc_direct(cx: &FileCx<'_>, rela: &Rela, files: &[FileRef<'_>]) -> bool
 fn defined_ifunc(cx: &FileCx<'_>, rela: &Rela, files: &[FileRef<'_>]) -> bool {
     cx.has_ifuncs
         && cx.global(rela.sym() as usize).is_some_and(|id| {
-            matches!(cx.common.resolution.globals[id.index()].def(), Definition::Section(origin)
+            matches!(cx.common.resolution.globals.at(id.index()).def(), Definition::Section(origin)
             if files[origin.file.index()].symbols[origin.sym.index()].sym_type() == STT_GNU_IFUNC)
         })
 }

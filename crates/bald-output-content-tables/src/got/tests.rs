@@ -1,7 +1,7 @@
 use super::{local_origin_matches, selected_origin_matches, write_addresses, zero_tagged_addresses};
+use bald_global_record::Definition;
 use bald_got_types::{GotEntry, GotTarget};
 use bald_input_types::{FileId, GlobalId, InputSymbolId, SymbolId};
-use bald_resolve_types::Definition;
 
 fn entry(global: u32, offset: u64) -> (GotEntry, u64) {
     (GotEntry::Addr(GotTarget::global(GlobalId::from_u32(global))), offset)

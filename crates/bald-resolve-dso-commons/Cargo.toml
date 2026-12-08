@@ -19,6 +19,7 @@ bald-layout-dyn-select.workspace = true
 bald-dynamic.workspace = true
 bald-input-types.workspace = true
 bald-resolve-types.workspace = true
+bald-global-record.workspace = true
 
 [lints]
 workspace = true

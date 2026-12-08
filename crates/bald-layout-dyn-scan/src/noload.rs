@@ -51,7 +51,7 @@ pub(super) fn filter_sites(
                     if flags[id.index()] & (local | bald_reloc_scan::GF_INTERPOSABLE) != local {
                         None
                     } else {
-                        resolution.globals[id.index()].def().section()
+                        resolution.globals.at(id.index()).def().section()
                     }
                 };
                 let identity = |origin: InputSymbolId| {

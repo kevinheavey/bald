@@ -1,7 +1,8 @@
 //! LLD's first typed declaration when no retained DSO defines an import.
 use bald_dynamic::{DsoRefKind, SharedObject};
+use bald_global_record::Definition;
 use bald_input_types::{FileRef, GlobalId};
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 
 pub fn lld_type(
     files: &[FileRef],
@@ -11,7 +12,7 @@ pub fn lld_type(
     file_positions: &[usize],
     dso_positions: &[usize],
 ) -> u8 {
-    let symbol = &resolution.globals[global.index()];
+    let symbol = resolution.globals.at(global.index());
     // LLD keeps an offered definition's type even if --as-needed drops its DSO.
     if let Definition::Dynamic { sym_type, .. } = symbol.def() {
         return sym_type;

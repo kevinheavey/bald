@@ -1,9 +1,10 @@
 use bald_args_elf::Bsymbolic;
 use bald_args_elf::ElfArgs;
 use bald_elf_types::{STB_GNU_UNIQUE, STB_WEAK, STT_FUNC, STT_GNU_IFUNC, STT_OBJECT, STT_TLS};
+use bald_global_record::Definition;
 use bald_input_origin::archive_member_is_excluded;
 use bald_input_types::{FileRef, GlobalId};
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 use bald_version_script::{DynamicList, VersionScript};
 use rustc_hash::FxHashSet;
 #[derive(Clone, Copy)]
@@ -89,7 +90,7 @@ impl<'a> BindingPolicy<'a> {
         // Ordinary LLD exports interpose without consulting their input type.
         // Protected visibility still binds locally, including COMMON/script symbols.
         if self.lld && self.bsymbolic == Bsymbolic::Off && !self.dynamic_list_symbolic {
-            return resolution.globals[id.index()].visibility() != 3;
+            return resolution.globals.at(id.index()).visibility() != 3;
         }
         self.preemptible_export_general(files, resolution, id, has_plt)
     }
@@ -101,7 +102,7 @@ impl<'a> BindingPolicy<'a> {
         id: GlobalId,
         has_plt: bool,
     ) -> bool {
-        let global = &resolution.globals[id.index()];
+        let global = resolution.globals.at(id.index());
         // Protection applies to COMMON too, before storage is assigned.
         if !self.lld && matches!(global.def(), Definition::LinkerDefined) && resolution.start_stop_defined.contains(&id)
         {
@@ -225,7 +226,7 @@ impl<'a> BindingPolicy<'a> {
         if !self.may_preempt() {
             return false;
         }
-        let global = &resolution.globals[id];
+        let global = resolution.globals.at(id);
         if global.visibility() != 0
             || !self.preemptible_export(files, resolution, GlobalId::from_usize_unchecked(id), true)
         {
@@ -247,8 +248,8 @@ impl<'a> BindingPolicy<'a> {
         self.lld
             && matches!(global.def(), Definition::LinkerDefined)
             && bald_resolve_name_rules::start_stop_suffix(global.name()).is_some()
-            || !self
-                .version_script
-                .is_some_and(|script| script.classify_global(&resolution.globals, id, global.name(), false).is_none())
+            || !self.version_script.is_some_and(|script| {
+                script.classify_global(resolution.globals.memo_identity(), id, global.name(), false).is_none()
+            })
     }
 }

@@ -1,6 +1,7 @@
 //! Metadata BFD preserves when a linker assignment replaces an input symbol.
+use bald_global_record::Definition;
 use bald_input_types::{FileRef, GlobalId};
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 use rustc_hash::FxHashMap;
 
 pub fn redefined(
@@ -48,7 +49,7 @@ pub fn redefined(
             && !matches!(resolution.original_script_defs.get(&id), Some(Definition::Dynamic { .. }))
             && let Some(target) = resolution.lookup_idx(target)
             && let Some((kind, _)) =
-                result.get(&target).copied().or_else(|| metadata(resolution.globals[target.index()].def()))
+                result.get(&target).copied().or_else(|| metadata(resolution.globals.at(target.index()).def()))
         {
             result.get_mut(&id).unwrap().0 = kind;
         }

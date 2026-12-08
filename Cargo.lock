@@ -143,6 +143,7 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-abi",
+ "bald-global-record",
  "bald-input-types",
  "bald-layout-merge-types",
  "bald-layout-placement",
@@ -165,6 +166,7 @@ dependencies = [
  "bald-elf-byteorder",
  "bald-elf-types",
  "bald-error",
+ "bald-global-record",
  "bald-got-types",
  "bald-input-types",
  "bald-layout-merge-types",
@@ -959,6 +961,7 @@ dependencies = [
  "bald-elf-arm",
  "bald-elf-ppc64",
  "bald-elf-types",
+ "bald-global-record",
  "bald-got-types",
  "bald-input-storage",
  "bald-input-types",
@@ -987,6 +990,7 @@ name = "bald-arm-symbol-state"
 version = "1.0.0"
 dependencies = [
  "bald-elf-types",
+ "bald-global-record",
  "bald-input-types",
  "bald-resolve-types",
 ]
@@ -1008,6 +1012,7 @@ dependencies = [
  "bald-balanced-order-types",
  "bald-balanced-partition",
  "bald-elf-types",
+ "bald-global-record",
  "bald-input-types",
  "bald-layout-bin-order",
  "bald-layout-bin-script",
@@ -1036,6 +1041,7 @@ dependencies = [
  "anyhow",
  "bald-branch-chain",
  "bald-elf-types",
+ "bald-global-record",
  "bald-input-types",
  "bald-layout-placement",
  "bald-layout-types",
@@ -1095,6 +1101,7 @@ dependencies = [
  "anyhow",
  "bald-elf-abi",
  "bald-elf-types",
+ "bald-global-record",
  "bald-input-types",
  "bald-layout-types",
  "bald-output-apply-types",
@@ -1575,19 +1582,21 @@ version = "1.0.0"
 dependencies = [
  "bald-dso-selection-policy",
  "bald-dynamic",
+ "bald-global-record",
  "bald-input-types",
  "bald-resolve-types",
 ]
 
 [[package]]
 name = "bald-dso-selection-policy"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
  "bald-args-elf",
  "bald-dynamic",
  "bald-elf-types",
+ "bald-global-record",
  "bald-input-storage",
  "bald-input-types",
  "bald-layout-dyn-demand",
@@ -1728,7 +1737,7 @@ dependencies = [
 
 [[package]]
 name = "bald-eh-frame-policy"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -1741,6 +1750,7 @@ dependencies = [
  "bald-elf-types",
  "bald-error",
  "bald-error-core",
+ "bald-global-record",
  "bald-input-types",
  "bald-layout-placement",
  "bald-resolve-types",
@@ -1788,6 +1798,7 @@ dependencies = [
 name = "bald-elf-absolute-assignments"
 version = "1.0.0"
 dependencies = [
+ "bald-global-record",
  "bald-input-storage",
  "bald-input-types",
  "bald-resolve-types",
@@ -1944,6 +1955,7 @@ dependencies = [
  "bald-dynamic",
  "bald-elf-types",
  "bald-gc-mark",
+ "bald-global-record",
  "bald-input-origin",
  "bald-input-types",
  "bald-layout-common-storage",
@@ -1986,6 +1998,7 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-address-domains",
+ "bald-global-record",
  "bald-input-name",
  "bald-input-storage",
  "bald-input-types",
@@ -2054,6 +2067,7 @@ dependencies = [
  "bald-elf-map",
  "bald-elf-types",
  "bald-error",
+ "bald-global-record",
  "bald-input-types",
  "bald-layout-bin-names",
  "bald-layout-dyn-common",
@@ -2138,6 +2152,7 @@ dependencies = [
  "bald-elf-types",
  "bald-error",
  "bald-error-core",
+ "bald-global-record",
  "bald-input",
  "bald-input-cache-state",
  "bald-input-elf32",
@@ -2347,6 +2362,7 @@ dependencies = [
  "bald-gc-start-stop",
  "bald-gc-state",
  "bald-gc-why-live",
+ "bald-global-record",
  "bald-icf",
  "bald-icf-types",
  "bald-input-cache-state",
@@ -2440,6 +2456,7 @@ dependencies = [
  "bald-args-elf",
  "bald-dso-selection-policy",
  "bald-error-core",
+ "bald-global-record",
  "bald-input-cache-state",
  "bald-input-types",
  "bald-layout",
@@ -2669,6 +2686,7 @@ dependencies = [
  "bald-args-diagnostics",
  "bald-args-elf",
  "bald-error",
+ "bald-global-record",
  "bald-input-types",
  "bald-resolve-types",
  "bald-script-name",
@@ -2704,10 +2722,11 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-map"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-demangle",
  "bald-elf-types",
+ "bald-global-record",
  "bald-input-types",
  "bald-layout-merge-types",
  "bald-layout-placement",
@@ -2721,7 +2740,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-memory"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-arena-stock",
@@ -2729,6 +2748,7 @@ dependencies = [
  "bald-elf-estimate",
  "bald-elf-types",
  "bald-execution",
+ "bald-global-record",
  "bald-input-arena-seed",
  "bald-input-storage",
  "bald-input-types",
@@ -2796,6 +2816,7 @@ dependencies = [
  "bald-args-elf",
  "bald-elf-types",
  "bald-error",
+ "bald-global-record",
  "bald-input-storage",
  "bald-input-types",
  "bald-layout-bin-types",
@@ -2833,6 +2854,7 @@ dependencies = [
  "bald-elf-section-table",
  "bald-elf-types",
  "bald-error",
+ "bald-global-record",
  "bald-input-cache-state",
  "bald-input-decompress",
  "bald-input-storage",
@@ -3868,6 +3890,7 @@ dependencies = [
  "bald-args-diagnostics",
  "bald-dynamic",
  "bald-elf-types",
+ "bald-global-record",
  "bald-input-cache-notes",
  "bald-input-file-name",
  "bald-input-origin",
@@ -3882,12 +3905,13 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-reserved-symbols"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-abi",
  "bald-elf-types",
  "bald-error",
+ "bald-global-record",
  "bald-input-types",
  "bald-layout-placement",
  "bald-layout-script-flags",
@@ -3948,7 +3972,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-section-edits"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
@@ -3956,6 +3980,7 @@ dependencies = [
  "bald-elf-ctf",
  "bald-elf-types",
  "bald-error",
+ "bald-global-record",
  "bald-input-load",
  "bald-input-storage",
  "bald-input-types",
@@ -4197,7 +4222,7 @@ dependencies = [
 
 [[package]]
 name = "bald-gc-mark"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-elf-types",
  "bald-gc-edges",
@@ -4205,6 +4230,7 @@ dependencies = [
  "bald-gc-start-stop",
  "bald-gc-state",
  "bald-gc-unwind",
+ "bald-global-record",
  "bald-input-storage",
  "bald-input-types",
  "bald-parallel-write",
@@ -4260,13 +4286,14 @@ dependencies = [
 
 [[package]]
 name = "bald-gc-start-stop"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-args-elf",
  "bald-dynamic",
  "bald-elf-types",
  "bald-gc-edges",
  "bald-gc-pre",
+ "bald-global-record",
  "bald-input-types",
  "bald-layout-bin-names",
  "bald-parallel-write",
@@ -4286,6 +4313,7 @@ dependencies = [
  "anyhow",
  "bald-elf-types",
  "bald-gc-pre",
+ "bald-global-record",
  "bald-input-parse",
  "bald-input-storage",
  "bald-input-types",
@@ -4314,6 +4342,7 @@ dependencies = [
  "bald-binary-read",
  "bald-eh-frame-read",
  "bald-elf-types",
+ "bald-global-record",
  "bald-input-types",
  "bald-resolve-types",
  "bald-section-class",
@@ -4357,6 +4386,16 @@ version = "1.0.0"
 [[package]]
 name = "bald-global-name"
 version = "1.0.0"
+
+[[package]]
+name = "bald-global-record"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-types",
+ "bald-global-name",
+ "bald-input-types",
+ "bald-rayon",
+]
 
 [[package]]
 name = "bald-gnu-default-order"
@@ -4480,6 +4519,7 @@ dependencies = [
  "bald-binary-read",
  "bald-elf-abi",
  "bald-elf-types",
+ "bald-global-record",
  "bald-icf-merge-targets",
  "bald-icf-prefilter",
  "bald-icf-relocations",
@@ -5730,7 +5770,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-assign"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
@@ -5742,6 +5782,7 @@ dependencies = [
  "bald-elf-reserved-symbols",
  "bald-elf-types",
  "bald-folded-sections",
+ "bald-global-record",
  "bald-input-cache-state",
  "bald-input-storage",
  "bald-input-types",
@@ -5834,6 +5875,7 @@ dependencies = [
  "bald-elf-types",
  "bald-error",
  "bald-folded-sections",
+ "bald-global-record",
  "bald-got-types",
  "bald-input-types",
  "bald-layout-assign-state",
@@ -5878,6 +5920,7 @@ dependencies = [
  "bald-elf-abi",
  "bald-elf-types",
  "bald-folded-sections",
+ "bald-global-record",
  "bald-got-types",
  "bald-input-storage",
  "bald-input-types",
@@ -5898,6 +5941,7 @@ dependencies = [
  "bald-byte-search",
  "bald-elf-abi",
  "bald-elf-types",
+ "bald-global-record",
  "bald-got-types",
  "bald-input-storage",
  "bald-input-types",
@@ -5926,6 +5970,7 @@ dependencies = [
  "bald-elf-reloc-names",
  "bald-elf-types",
  "bald-folded-sections",
+ "bald-global-record",
  "bald-got-types",
  "bald-input-storage",
  "bald-input-types",
@@ -6014,7 +6059,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-assign-symbols"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-arithmetic",
@@ -6024,6 +6069,7 @@ dependencies = [
  "bald-elf-ppc64",
  "bald-elf-types",
  "bald-error",
+ "bald-global-record",
  "bald-got-types",
  "bald-input-name",
  "bald-input-storage",
@@ -6049,7 +6095,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-assign-values"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-abi",
@@ -6058,6 +6104,7 @@ dependencies = [
  "bald-elf-types",
  "bald-error",
  "bald-folded-sections",
+ "bald-global-record",
  "bald-got-types",
  "bald-input-types",
  "bald-layout-assign-state",
@@ -6615,6 +6662,7 @@ dependencies = [
  "bald-elf-abi",
  "bald-elf-types",
  "bald-error",
+ "bald-global-record",
  "bald-input-relocations",
  "bald-input-storage",
  "bald-input-types",
@@ -6676,6 +6724,7 @@ dependencies = [
  "bald-elf-error-policy",
  "bald-elf-hash",
  "bald-elf-types",
+ "bald-global-record",
  "bald-got-types",
  "bald-input-types",
  "bald-layout-dyn-claims",
@@ -6748,6 +6797,7 @@ dependencies = [
  "bald-elf-hash",
  "bald-elf-types",
  "bald-error",
+ "bald-global-record",
  "bald-input-name",
  "bald-input-origin",
  "bald-input-parse",
@@ -6772,6 +6822,7 @@ dependencies = [
  "bald-dynamic",
  "bald-elf-types",
  "bald-error",
+ "bald-global-record",
  "bald-input-name",
  "bald-input-storage",
  "bald-input-types",
@@ -6812,6 +6863,7 @@ dependencies = [
  "bald-elf-ppc64",
  "bald-elf-sparc64",
  "bald-elf-types",
+ "bald-global-record",
  "bald-got-types",
  "bald-input-types",
  "bald-layout-dyn-select",
@@ -6837,6 +6889,7 @@ dependencies = [
  "bald-dynamic",
  "bald-elf-types",
  "bald-error",
+ "bald-global-record",
  "bald-input-types",
  "bald-layout-dyn-select",
  "bald-layout-dyn-strings",
@@ -6860,6 +6913,7 @@ dependencies = [
  "bald-elf-abi",
  "bald-elf-types",
  "bald-error",
+ "bald-global-record",
  "bald-input-name",
  "bald-input-types",
  "bald-layout-dyn-common",
@@ -6887,6 +6941,7 @@ name = "bald-layout-dyn-init"
 version = "1.0.0"
 dependencies = [
  "bald-elf-types",
+ "bald-global-record",
  "bald-got-types",
  "bald-input-types",
  "bald-layout-merge-types",
@@ -6912,6 +6967,7 @@ dependencies = [
  "bald-elf-types",
  "bald-error",
  "bald-folded-sections",
+ "bald-global-record",
  "bald-got-types",
  "bald-input-parse",
  "bald-input-storage",
@@ -6942,6 +6998,7 @@ dependencies = [
  "bald-binary-read",
  "bald-bumpalloc",
  "bald-dynamic",
+ "bald-global-record",
  "bald-input-storage",
  "bald-input-types",
  "bald-resolve-types",
@@ -6985,6 +7042,7 @@ dependencies = [
  "bald-dynamic",
  "bald-elf-types",
  "bald-error",
+ "bald-global-record",
  "bald-input-origin",
  "bald-input-types",
  "bald-layout-dyn-common",
@@ -6996,7 +7054,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-dyn-scan"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-aarch64-memtag",
@@ -7008,6 +7066,7 @@ dependencies = [
  "bald-elf-types",
  "bald-error",
  "bald-error-core",
+ "bald-global-record",
  "bald-got-types",
  "bald-input-origin",
  "bald-input-storage",
@@ -7047,7 +7106,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-dyn-select"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-args-elf",
@@ -7056,6 +7115,7 @@ dependencies = [
  "bald-dso-selection-policy",
  "bald-dynamic",
  "bald-error",
+ "bald-global-record",
  "bald-input-storage",
  "bald-input-types",
  "bald-layout-dyn-common",
@@ -7084,6 +7144,7 @@ dependencies = [
  "bald-elf-hash",
  "bald-elf-types",
  "bald-error",
+ "bald-global-record",
  "bald-input-file-name",
  "bald-input-storage",
  "bald-input-types",
@@ -7103,6 +7164,7 @@ dependencies = [
  "bald-dynamic",
  "bald-elf-types",
  "bald-error",
+ "bald-global-record",
  "bald-input-storage",
  "bald-input-types",
  "bald-layout-dyn-select",
@@ -7193,10 +7255,11 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-gnu-got-exports"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-dynamic",
  "bald-elf-types",
+ "bald-global-record",
  "bald-got-types",
  "bald-input-origin",
  "bald-input-types",
@@ -7226,6 +7289,7 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-types",
+ "bald-global-record",
  "bald-got-types",
  "bald-input-types",
  "bald-layout-types",
@@ -7241,6 +7305,7 @@ version = "1.0.0"
 dependencies = [
  "bald-dynamic",
  "bald-elf-types",
+ "bald-global-record",
  "bald-got-types",
  "bald-input-types",
  "bald-layout-dyn-select",
@@ -7410,6 +7475,7 @@ dependencies = [
  "anyhow",
  "bald-elf-abi",
  "bald-elf-types",
+ "bald-global-record",
  "bald-input-types",
  "bald-layout-merge-types",
  "bald-layout-placement",
@@ -7431,6 +7497,7 @@ dependencies = [
  "bald-address-domains",
  "bald-elf-loongarch",
  "bald-elf-types",
+ "bald-global-record",
  "bald-input-types",
  "bald-layout-merge-types",
  "bald-layout-placement",
@@ -7447,6 +7514,7 @@ dependencies = [
  "anyhow",
  "bald-elf-loongarch",
  "bald-elf-types",
+ "bald-global-record",
  "bald-got-types",
  "bald-input-types",
  "bald-layout-merge-types",
@@ -7607,6 +7675,7 @@ dependencies = [
 name = "bald-layout-script-imports"
 version = "1.0.0"
 dependencies = [
+ "bald-global-record",
  "bald-layout-merge-types",
  "bald-layout-script-state",
  "bald-layout-types",
@@ -7863,6 +7932,7 @@ dependencies = [
  "bald-elf-types",
  "bald-error",
  "bald-error-core",
+ "bald-global-record",
  "bald-input-types",
  "bald-layout-bin-script",
  "bald-layout-bin-types",
@@ -7939,6 +8009,7 @@ dependencies = [
  "bald-address-domains",
  "bald-elf-types",
  "bald-error",
+ "bald-global-record",
  "bald-input-types",
  "bald-layout-merge-types",
  "bald-layout-placement",
@@ -8122,6 +8193,7 @@ dependencies = [
  "bald-address-domains",
  "bald-elf-abi",
  "bald-elf-types",
+ "bald-global-record",
  "bald-input-types",
  "bald-layout-merge-types",
  "bald-layout-script-order",
@@ -8183,6 +8255,7 @@ version = "1.0.0"
 dependencies = [
  "bald-eh-frame-policy",
  "bald-elf-types",
+ "bald-global-record",
  "bald-layout-merge-types",
  "bald-layout-script-types",
  "bald-resolve-types",
@@ -8259,6 +8332,7 @@ dependencies = [
  "bald-demangle",
  "bald-error",
  "bald-error-core",
+ "bald-global-record",
  "bald-input-types",
  "bald-layout-dyn-common",
  "bald-rayon",
@@ -8483,6 +8557,7 @@ version = "1.0.0"
 dependencies = [
  "bald-dynamic",
  "bald-elf-types",
+ "bald-global-record",
  "bald-input-origin",
  "bald-input-types",
  "bald-lto-abi",
@@ -8931,6 +9006,7 @@ dependencies = [
  "bald-args-diagnostics",
  "bald-elf-types",
  "bald-error",
+ "bald-global-record",
  "bald-input-name",
  "bald-input-types",
  "bald-lto-abi",
@@ -8977,6 +9053,7 @@ dependencies = [
  "anyhow",
  "bald-binary-read",
  "bald-dynamic",
+ "bald-global-record",
  "bald-input-parse",
  "bald-input-scan",
  "bald-input-storage",
@@ -11358,6 +11435,7 @@ dependencies = [
  "bald-elf-abi",
  "bald-elf-arm",
  "bald-elf-types",
+ "bald-global-record",
  "bald-got-types",
  "bald-input-types",
  "bald-output-apply-arm",
@@ -11454,6 +11532,7 @@ dependencies = [
  "bald-elf-loongarch",
  "bald-elf-types",
  "bald-error",
+ "bald-global-record",
  "bald-got-types",
  "bald-input-types",
  "bald-output-apply-routing",
@@ -11480,13 +11559,14 @@ dependencies = [
 
 [[package]]
 name = "bald-output-apply-merge"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
  "bald-elf-abi",
  "bald-elf-types",
  "bald-error",
+ "bald-global-record",
  "bald-input-parse",
  "bald-input-storage",
  "bald-input-types",
@@ -11531,6 +11611,7 @@ dependencies = [
  "bald-elf-ppc64-abi",
  "bald-elf-types",
  "bald-error",
+ "bald-global-record",
  "bald-got-types",
  "bald-input-types",
  "bald-output-apply-merge",
@@ -11556,6 +11637,7 @@ dependencies = [
  "bald-binary-write",
  "bald-elf-types",
  "bald-error",
+ "bald-global-record",
  "bald-got-types",
  "bald-input-types",
  "bald-output-apply-routing",
@@ -11588,6 +11670,7 @@ dependencies = [
  "bald-elf-sparc64",
  "bald-elf-types",
  "bald-error",
+ "bald-global-record",
  "bald-got-types",
  "bald-i386-tls",
  "bald-input-types",
@@ -11613,6 +11696,7 @@ dependencies = [
  "bald-elf-abi",
  "bald-elf-s390x",
  "bald-elf-types",
+ "bald-global-record",
  "bald-got-types",
  "bald-input-types",
  "bald-output-apply-types",
@@ -11642,6 +11726,7 @@ dependencies = [
  "bald-elf-sparc64",
  "bald-elf-types",
  "bald-error",
+ "bald-global-record",
  "bald-got-types",
  "bald-input-types",
  "bald-output-apply-routing",
@@ -11666,6 +11751,7 @@ dependencies = [
  "bald-elf-sparc64-plt",
  "bald-elf-types",
  "bald-folded-sections",
+ "bald-global-record",
  "bald-got-types",
  "bald-input-types",
  "bald-layout-merge-types",
@@ -11901,7 +11987,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-content-tables"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-aarch64-memtag",
@@ -11911,6 +11997,7 @@ dependencies = [
  "bald-elf-byteorder",
  "bald-elf-types",
  "bald-error",
+ "bald-global-record",
  "bald-got-types",
  "bald-input-cache-state",
  "bald-input-copy-hash",
@@ -12102,6 +12189,7 @@ dependencies = [
  "bald-elf-abi",
  "bald-elf-types",
  "bald-error",
+ "bald-global-record",
  "bald-got-types",
  "bald-input-cache-state",
  "bald-input-cache-types",
@@ -12175,6 +12263,7 @@ dependencies = [
  "bald-elf-incr-endbr",
  "bald-elf-incr-endbr-codec",
  "bald-elf-types",
+ "bald-global-record",
  "bald-incremental-slots",
  "bald-input-cache-state",
  "bald-input-types",
@@ -12678,7 +12767,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-rel-metadata"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-arithmetic",
@@ -12688,6 +12777,7 @@ dependencies = [
  "bald-elf-abi",
  "bald-elf-types",
  "bald-error",
+ "bald-global-record",
  "bald-input-cache-state",
  "bald-input-types",
  "bald-layout-bin-types",
@@ -12717,6 +12807,7 @@ dependencies = [
  "bald-elf-sh4",
  "bald-elf-types",
  "bald-error",
+ "bald-global-record",
  "bald-input-storage",
  "bald-input-types",
  "bald-layout-bin-types",
@@ -12972,6 +13063,7 @@ dependencies = [
  "bald-elf-abi",
  "bald-elf-types",
  "bald-error",
+ "bald-global-record",
  "bald-input-types",
  "bald-layout-merge-types",
  "bald-layout-placement",
@@ -16133,6 +16225,7 @@ dependencies = [
  "bald-elf-ppc64-abi",
  "bald-elf-types",
  "bald-error",
+ "bald-global-record",
  "bald-input-types",
  "bald-layout-types",
  "bald-reloc-records",
@@ -16405,7 +16498,7 @@ dependencies = [
 
 [[package]]
 name = "bald-reloc"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-aarch64-memtag",
@@ -16414,6 +16507,7 @@ dependencies = [
  "bald-elf-relr",
  "bald-elf-s390x",
  "bald-elf-types",
+ "bald-global-record",
  "bald-got-types",
  "bald-input-types",
  "bald-layout-merge-types",
@@ -16449,6 +16543,7 @@ dependencies = [
  "bald-args-diagnostics",
  "bald-dynamic",
  "bald-elf-types",
+ "bald-global-record",
  "bald-input-relocations",
  "bald-input-storage",
  "bald-input-types",
@@ -16491,6 +16586,7 @@ dependencies = [
  "bald-elf-types",
  "bald-elf-x86-64",
  "bald-error",
+ "bald-global-record",
  "bald-got-types",
  "bald-input-types",
  "bald-layout-placement",
@@ -16513,6 +16609,7 @@ dependencies = [
  "bald-elf-reloc-names",
  "bald-elf-types",
  "bald-error",
+ "bald-global-record",
  "bald-got-types",
  "bald-input-types",
  "bald-layout-placement",
@@ -16568,6 +16665,7 @@ dependencies = [
  "bald-elf-i386",
  "bald-elf-types",
  "bald-error",
+ "bald-global-record",
  "bald-got-types",
  "bald-i386-tls",
  "bald-input-types",
@@ -16591,6 +16689,7 @@ dependencies = [
  "bald-elf-loongarch",
  "bald-elf-types",
  "bald-error",
+ "bald-global-record",
  "bald-got-types",
  "bald-input-types",
  "bald-layout-placement",
@@ -16648,6 +16747,7 @@ dependencies = [
  "bald-elf-ppc32",
  "bald-elf-types",
  "bald-error",
+ "bald-global-record",
  "bald-got-types",
  "bald-input-types",
  "bald-layout-placement",
@@ -16671,6 +16771,7 @@ dependencies = [
  "bald-elf-ppc64-abi",
  "bald-elf-types",
  "bald-error",
+ "bald-global-record",
  "bald-got-types",
  "bald-input-types",
  "bald-layout-placement",
@@ -16693,6 +16794,7 @@ dependencies = [
  "bald-dynamic",
  "bald-elf-abi",
  "bald-elf-types",
+ "bald-global-record",
  "bald-input-types",
  "bald-layout-placement",
  "bald-layout-types",
@@ -16774,6 +16876,7 @@ dependencies = [
  "bald-elf-error-policy",
  "bald-elf-types",
  "bald-elf-x86-64",
+ "bald-global-record",
  "bald-got-types",
  "bald-input-types",
  "bald-layout-placement",
@@ -16805,7 +16908,7 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-bind-undefined"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-args-elf",
  "bald-binary-read",
@@ -16814,6 +16917,7 @@ dependencies = [
  "bald-dynamic",
  "bald-elf-reserved-symbols",
  "bald-elf-types",
+ "bald-global-record",
  "bald-input-storage",
  "bald-input-types",
  "bald-rayon",
@@ -16827,9 +16931,10 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-binding"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-elf-types",
+ "bald-global-record",
  "bald-input-types",
  "bald-resolve-shard-state",
  "bald-resolve-types",
@@ -16860,6 +16965,7 @@ dependencies = [
  "bald-elf-error-policy",
  "bald-elf-types",
  "bald-env",
+ "bald-global-record",
  "bald-input-storage",
  "bald-input-types",
  "bald-join",
@@ -16874,13 +16980,14 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-defsym"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
  "bald-dynamic",
  "bald-elf-types",
  "bald-error",
+ "bald-global-record",
  "bald-graph-components",
  "bald-input-name",
  "bald-input-storage",
@@ -16929,6 +17036,7 @@ dependencies = [
  "bald-dso-selection-policy",
  "bald-dynamic",
  "bald-elf-types",
+ "bald-global-record",
  "bald-input-types",
  "bald-layout-dyn-select",
  "bald-lto-abi",
@@ -16947,6 +17055,7 @@ dependencies = [
  "bald-dynamic",
  "bald-elf-types",
  "bald-error",
+ "bald-global-record",
  "bald-input-name",
  "bald-input-storage",
  "bald-input-types",
@@ -17467,7 +17576,7 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-run"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
@@ -17477,6 +17586,7 @@ dependencies = [
  "bald-dynamic",
  "bald-elf-error-policy",
  "bald-error",
+ "bald-global-record",
  "bald-input-storage",
  "bald-input-types",
  "bald-layout-bin-names",
@@ -17546,10 +17656,11 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-shard-state"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-args-diagnostics",
  "bald-elf-types",
+ "bald-global-record",
  "bald-input-name",
  "bald-input-types",
  "bald-resolve-defsym",
@@ -17569,6 +17680,7 @@ dependencies = [
  "bald-elf-error-policy",
  "bald-elf-types",
  "bald-error",
+ "bald-global-record",
  "bald-input-name",
  "bald-input-parse",
  "bald-input-storage",
@@ -17595,6 +17707,7 @@ name = "bald-resolve-symbol-db"
 version = "0.2.0"
 dependencies = [
  "bald-elf-types",
+ "bald-global-record",
  "bald-input-types",
  "bald-rayon",
  "bald-resolve-binding",
@@ -17605,12 +17718,13 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-symver"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-args-diagnostics",
  "bald-byte-search",
  "bald-dynamic",
  "bald-elf-types",
+ "bald-global-record",
  "bald-input-name",
  "bald-input-origin",
  "bald-input-storage",
@@ -17623,13 +17737,13 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-tls"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-args-diagnostics",
  "bald-dynamic",
  "bald-elf-types",
+ "bald-global-record",
  "bald-input-types",
- "bald-resolve-types",
  "rustc-hash",
 ]
 
@@ -17639,6 +17753,7 @@ version = "2.0.0"
 dependencies = [
  "bald-elf-types",
  "bald-global-name",
+ "bald-global-record",
  "bald-input-name",
  "bald-input-storage",
  "bald-input-types",
@@ -17650,9 +17765,10 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-wrap-metadata"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-elf-types",
+ "bald-global-record",
  "bald-input-name",
  "bald-input-types",
  "bald-name-routes",
@@ -17663,8 +17779,9 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-wrappers"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
+ "bald-global-record",
  "bald-input-name",
  "bald-input-storage",
  "bald-input-types",
@@ -17939,6 +18056,7 @@ dependencies = [
 name = "bald-script-gc-roots"
 version = "1.0.0"
 dependencies = [
+ "bald-global-record",
  "bald-input-types",
  "bald-resolve-types",
  "bald-script-env",
@@ -18002,6 +18120,7 @@ name = "bald-script-object-values"
 version = "1.0.0"
 dependencies = [
  "bald-elf-types",
+ "bald-global-record",
  "bald-input-types",
  "bald-layout-merge-types",
  "bald-layout-placement",
@@ -18204,6 +18323,7 @@ dependencies = [
  "anyhow",
  "bald-dynamic",
  "bald-elf-types",
+ "bald-global-record",
  "bald-input-types",
  "bald-resolve-shard-state",
  "bald-resolve-shards",
@@ -18291,6 +18411,7 @@ name = "bald-script-symbol-types"
 version = "1.0.0"
 dependencies = [
  "bald-elf-types",
+ "bald-global-record",
  "bald-input-types",
  "bald-layout-merge-types",
  "bald-resolve-types",
@@ -18325,6 +18446,7 @@ dependencies = [
  "bald-elf-types",
  "bald-error",
  "bald-error-core",
+ "bald-global-record",
  "bald-input-types",
  "bald-resolve-types",
  "bald-script-env",
@@ -18448,6 +18570,7 @@ version = "1.0.0"
 dependencies = [
  "bald-dynamic",
  "bald-elf-types",
+ "bald-global-record",
  "bald-input-storage",
  "bald-input-types",
  "bald-rayon",
@@ -18461,6 +18584,7 @@ version = "1.0.0"
 dependencies = [
  "bald-args-diagnostics",
  "bald-dynamic",
+ "bald-global-record",
  "bald-input-types",
  "bald-layout-placement",
  "bald-resolve-types",
@@ -18474,6 +18598,7 @@ version = "1.0.0"
 dependencies = [
  "bald-args-diagnostics",
  "bald-dynamic",
+ "bald-global-record",
  "bald-input-types",
  "bald-layout-placement",
  "bald-resolve-types",
@@ -18564,10 +18689,11 @@ dependencies = [
 
 [[package]]
 name = "bald-test-support-eh-frame"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-args-diagnostics",
  "bald-binary-read",
+ "bald-global-record",
  "bald-input-parse",
  "bald-input-storage",
  "bald-input-types",
@@ -18741,8 +18867,9 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-test-support-resolution"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
+ "bald-global-record",
  "bald-input-name",
  "bald-resolve-types",
 ]
@@ -18854,6 +18981,7 @@ name = "bald-tls-ie-bounds"
 version = "1.0.0"
 dependencies = [
  "bald-elf-types",
+ "bald-global-record",
  "bald-got-types",
  "bald-input-types",
  "bald-resolve-types",
@@ -18897,11 +19025,12 @@ dependencies = [
 
 [[package]]
 name = "bald-undefined-references"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-eh-frame-live",
  "bald-eh-frame-policy",
  "bald-elf-types",
+ "bald-global-record",
  "bald-input-types",
  "bald-layout-bin-names",
  "bald-layout-script-flags",
@@ -18945,6 +19074,7 @@ dependencies = [
  "bald-elf-ppc32",
  "bald-elf-ppc64",
  "bald-elf-types",
+ "bald-global-record",
  "bald-got-types",
  "bald-id",
  "bald-input-types",
@@ -19010,6 +19140,7 @@ dependencies = [
 name = "bald-version-codes"
 version = "1.0.0"
 dependencies = [
+ "bald-global-record",
  "bald-input-types",
  "bald-resolve-types",
  "bald-version-script",
@@ -19026,7 +19157,7 @@ dependencies = [
 
 [[package]]
 name = "bald-version-script"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-byte-search",
  "bald-demangle",

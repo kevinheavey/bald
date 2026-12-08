@@ -24,6 +24,7 @@ bald-input-storage.workspace = true
 bald-input-types.workspace = true
 bald-input-relocations.workspace = true
 bald-resolve-types.workspace = true
+bald-global-record.workspace = true
 bald-script-sections.workspace = true
 bald-section-class.workspace = true
 

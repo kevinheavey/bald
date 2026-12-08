@@ -1,8 +1,9 @@
 //! A sole unconditional initialized provider has no competing load history.
 use bald_dynamic::SharedObject;
 use bald_elf_types::{STB_WEAK, STT_NOTYPE, STT_OBJECT};
+use bald_global_record::{Definition, DynamicSource, PositionalHistory, RANK_UNDEF};
 use bald_input_types::{DsoId, FileRef, GlobalId};
-use bald_resolve_types::{Definition, DynamicSource, PositionalHistory, RANK_UNDEF, Resolution};
+use bald_resolve_types::Resolution;
 
 /// Bind the history-free case directly, leaving contextual collisions to replay.
 pub fn bind(resolution: &mut Resolution<'_>, dsos: &[SharedObject<'_>], files: &[FileRef<'_>]) -> bool {
@@ -18,7 +19,7 @@ pub fn bind(resolution: &mut Resolution<'_>, dsos: &[SharedObject<'_>], files: &
         return false;
     }
     let mut deferred = false;
-    for (index, global) in resolution.globals.iter_mut().enumerate() {
+    for (index, mut global) in resolution.globals.iter_mut().enumerate() {
         if !matches!(global.def(), Definition::Common { .. }) {
             continue;
         }

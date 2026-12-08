@@ -4,9 +4,10 @@ use bald_binary_read::endian::{Be, ByteOrder};
 use bald_dynamic::SharedObject;
 use bald_elf_ppc32::{R_PPC_ADDR16_HA, R_PPC_ADDR16_LO};
 use bald_elf_types::STT_OBJECT;
+use bald_global_record::Definition;
 use bald_reloc_records::Relocations;
 use bald_reloc_scan::{GF_DYNAMIC, GF_RELAXABLE};
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 
 #[inline]
 pub fn imported(flags: u8) -> bool {

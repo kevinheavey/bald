@@ -2,12 +2,12 @@ use anyhow::{Context, Result, bail};
 use bald_elf_arch_dynamic::dtv_bias;
 use bald_elf_types::Arch;
 use bald_error::implementation::integer_context as int_context;
+use bald_global_record::Definition;
 use bald_got_types::{GotEntry, GotTable, GotTarget};
 use bald_input_types::{FileId, FileRef, InputSymbolId, SymbolValue};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_types::GlobalSet;
 use bald_output_apply_types::{RelocationLayout, UnappliedPlaces};
-use bald_resolve_types::{Definition, Resolution};
 #[derive(Clone, Copy)]
 pub struct GotLayout<'view, 'link> {
     arch: Arch,
@@ -61,7 +61,7 @@ impl<'view, 'link> GotLayout<'view, 'link> {
         }
     }
     #[inline(always)]
-    fn tagged_size(&self, resolution: &Resolution<'_>, target: GotTarget) -> Option<u64> {
+    fn tagged_size(&self, resolution: &bald_resolve_types::Resolution<'_>, target: GotTarget) -> Option<u64> {
         self.memtag.and_then(|tags| match target {
             GotTarget::Global(global) => tags.global_size(self.files, resolution, global),
             GotTarget::Local(file, symbol) => tags.size(self.files, resolution, InputSymbolId::new(file, symbol)),
@@ -86,7 +86,7 @@ impl<'view, 'link> GotLayout<'view, 'link> {
         }
     }
 }
-pub fn write(output: &mut [u8], resolution: &Resolution, layout: GotLayout<'_, '_>) -> Result<()> {
+pub fn write(output: &mut [u8], resolution: &bald_resolve_types::Resolution, layout: GotLayout<'_, '_>) -> Result<()> {
     let Some(got_section) = layout.got_sec else {
         return Ok(());
     };
@@ -99,7 +99,7 @@ pub fn write(output: &mut [u8], resolution: &Resolution, layout: GotLayout<'_, '
     let target_value = |target: GotTarget| -> Result<u64> {
         Ok(match target {
             GotTarget::Global(index) => {
-                let global = &resolution.globals[index.index()];
+                let global = resolution.globals.at(index.index());
                 // A deferred-undefined slot target (`call *___tls_get_addr@GOT`
                 // kept with no definition) has no address to store.
                 let Some(value) = global.value() else {
@@ -119,7 +119,7 @@ pub fn write(output: &mut [u8], resolution: &Resolution, layout: GotLayout<'_, '
     };
     let weak_undefined = |target: GotTarget| -> bool {
         matches!(target, GotTarget::Global(index)
-            if matches!(resolution.globals[index.index()].def(), Definition::WeakUndef))
+            if matches!(resolution.globals.at(index.index()).def(), Definition::WeakUndef))
     };
     let dtp_value = |target| -> Result<u64> {
         Ok(if weak_undefined(target) { 0 } else { target_value(target)?.wrapping_sub(tls_base) }
@@ -204,7 +204,7 @@ pub fn write(output: &mut [u8], resolution: &Resolution, layout: GotLayout<'_, '
                 tags.symbols(),
                 |target, origin| {
                     let GotTarget::Global(global) = target else { return false };
-                    selected_origin_matches(resolution.globals[global.index()].def(), origin)
+                    selected_origin_matches(resolution.globals.at(global.index()).def(), origin)
                 },
             )?
         };

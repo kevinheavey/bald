@@ -11,6 +11,7 @@ description.workspace = true
 [dependencies]
 bald-input-types.workspace = true
 bald-resolve-types.workspace = true
+bald-global-record.workspace = true
 rustc-hash.workspace = true
 bald-layout-merge-types.workspace = true
 bald-layout-script-order.workspace = true

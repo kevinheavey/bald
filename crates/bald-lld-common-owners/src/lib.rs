@@ -1,11 +1,12 @@
 //! Original LLD COMMON owners, before codegen can reorder their definitions.
 use bald_dynamic::SharedObject;
 use bald_elf_types::STB_WEAK;
+use bald_global_record::Definition;
 use bald_input_origin::archive_member_is_excluded;
 use bald_input_types::{FileId, FileRef, GlobalId, InputSymbolId, RawInput, SymbolId};
 use bald_lto_abi::{LDPK_COMMON, LDPK_WEAKDEF};
 use bald_lto_resolution::ClaimedFile;
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 use rustc_hash::FxHashMap;
 
 #[derive(Clone, Copy)]
@@ -77,7 +78,7 @@ pub fn owners(
     for (file_index, file) in files.iter().enumerate() {
         for (local, &id) in resolution.file_globals[file_index].iter().enumerate() {
             let symbol = &file.symbols[file.first_global + local];
-            if !matches!(resolution.globals[id.index()].def(), Definition::Common { .. }) {
+            if !matches!(resolution.globals.at(id.index()).def(), Definition::Common { .. }) {
                 continue;
             }
             let event = if symbol.is_common() {
@@ -103,7 +104,7 @@ pub fn owners(
     }
     for (&id, rows) in &mut events {
         for (index, dso) in dsos.iter().enumerate() {
-            if let Some(symbol) = dso.definition(resolution.globals[id.index()].name()) {
+            if let Some(symbol) = dso.definition(resolution.globals.at(id.index()).name()) {
                 rows.push((dso_positions[index], Event::Shared(symbol.size)));
             }
         }

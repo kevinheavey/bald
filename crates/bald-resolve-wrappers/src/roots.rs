@@ -1,6 +1,7 @@
 //! Forced real-name aliases retain their literal binding until wrapping is captured.
+use bald_global_record::{RANK_STRONG, RANK_WEAK};
 use bald_input_name::NameHashKeys;
-use bald_resolve_types::{Global, NameIndex, RANK_STRONG, RANK_WEAK, lookup_gidx};
+use bald_resolve_types::{NameIndex, lookup_gidx};
 use bald_script_name::Name;
 
 /// Normalize only real aliases. `-u X` must not strengthen a resolved weak X.
@@ -8,7 +9,7 @@ use bald_script_name::Name;
 pub fn real(
     shards: &NameIndex<'_>,
     keys: &NameHashKeys,
-    globals: &mut [Global<'_>],
+    globals: &mut bald_global_record::table::GlobalTable<'_>,
     files: &[bald_input_types::FileRef<'_>],
     roots: &[Name],
     wrap: &[String],
@@ -28,8 +29,8 @@ pub fn real(
                     return Some(root.clone());
                 };
                 if let Some(id) = lookup_gidx(shards, keys, name) {
-                    if globals[id.index()].rank() == RANK_WEAK {
-                        globals[id.index()].set_rank(RANK_STRONG);
+                    if globals.at(id.index()).rank() == RANK_WEAK {
+                        globals.at_mut(id.index()).set_rank(RANK_STRONG);
                     }
                     return Some(name.into());
                 }

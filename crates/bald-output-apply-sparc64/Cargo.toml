@@ -24,6 +24,7 @@ bald-reloc-scan.workspace = true
 bald-elf-abi.workspace = true
 bald-reloc-scan-sparc64.workspace = true
 bald-resolve-types.workspace = true
+bald-global-record.workspace = true
 
 [lints]
 workspace = true

@@ -4,17 +4,18 @@
 
 pub mod dynamic_defaults;
 
-use rayon::prelude::*;
-use rustc_hash::{FxHashMap, FxHashSet};
-
 use bald_elf_types::{SHF_TLS, STT_NOTYPE, STT_TLS};
+use bald_global_record::{
+    Definition, PositionalHistory, RANK_STRONG, RANK_UNDEF, StrongReference, TLS_PLAIN_REFERENCE, TLS_REFERENCE,
+    merge_visibility,
+    table::{GlobalRef, GlobalTable},
+};
 use bald_input_name::NameHashKeys;
 use bald_input_types::{FileRef, GlobalId, SymbolValue};
-use bald_resolve_types::{
-    Definition, Global, NameIndex, PositionalHistory, RANK_STRONG, RANK_UNDEF, StrongReference, TLS_PLAIN_REFERENCE,
-    TLS_REFERENCE, intern_alias, lookup_gidx, merge_visibility,
-};
+use bald_resolve_types::{NameIndex, intern_alias, lookup_gidx};
 use bald_version_script::VersionScript;
+use rayon::prelude::*;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 const STV_HIDDEN: u8 = 2;
 
@@ -49,7 +50,7 @@ type Versioned<'link> = (GlobalId, &'link [u8], usize, Definition, SymbolValue, 
 /// Point every reference to a name a versioned definition stands for at
 /// that definition, and refuse two default versions of one name.
 pub fn fold_versions<'link>(
-    globals: &mut [Global<'link>],
+    globals: &mut GlobalTable<'link>,
     file_globals: &mut [&'link mut [GlobalId]],
     inputs: SymverInputs<'_, 'link>,
     errors: &mut Vec<bald_args_diagnostics::ResolveError>,
@@ -99,14 +100,14 @@ pub fn fold_versions<'link>(
         for &name in lazy_definitions {
             let Some(at) = name.windows(2).position(|p| p == b"@@") else { continue };
             let Some(id) = lookup_gidx(shards, name_hash_keys, &name[..at]) else { continue };
-            let global = &globals[id.index()];
+            let global = globals.at(id.index());
             if matches!(global.def(), Definition::Section(_)) && !global.name().contains(&b'@') {
                 names.insert(id, (name, at));
             }
         }
         for (id, (name, at)) in names {
             let name = storage.retain(name.to_vec()).as_slice();
-            let global = &mut globals[id.index()];
+            let mut global = globals.at_mut(id.index());
             global.set_name(name);
             defaults.push((id, name, at, global.def(), global.symbol_value(), global.rank()));
         }
@@ -198,7 +199,7 @@ pub fn fold_versions<'link>(
                     (lld_duplicates, duplicate_warnings),
                     errors,
                 );
-                let global = &globals[entry.0.index()];
+                let global = globals.at(entry.0.index());
                 (entry.3, entry.4, entry.5) = global.resolution();
                 merged[index] = entry;
             } else {
@@ -216,7 +217,7 @@ pub fn fold_versions<'link>(
     if !lld_duplicates && version_script.is_some() && !defaults.is_empty() {
         for &(_, name, at, ..) in &defaults {
             if let Some(id) = lookup_gidx(shards, name_hash_keys, &name[..at])
-                && let Some(position) = order(globals[id.index()].def())
+                && let Some(position) = order(globals.at(id.index()).def())
             {
                 plain_positions.insert(id, position);
             }
@@ -238,7 +239,7 @@ pub fn fold_versions<'link>(
         let mut own_node = false;
         let split = !lld_duplicates
             && plain.is_some_and(|index| {
-                let global = &globals[index.index()];
+                let global = globals.at(index.index());
                 let position = plain_positions.get(&index).copied();
                 let earlier = position.is_some_and(|before| order(def).is_some_and(|after| before < after));
                 // GNU keeps a weak default read after a plain definition the
@@ -246,7 +247,7 @@ pub fn fold_versions<'link>(
                 let weak_later = earlier
                     && rank != RANK_STRONG
                     && matches!(global.def(), Definition::Section(_))
-                    && definition_tls(global, files) == definition_tls(&globals[canonical.index()], files);
+                    && definition_tls(global.as_ref(), files) == definition_tls(globals.at(canonical.index()), files);
                 (same_symbol(global.def(), def) || earlier)
                     && version_script.is_some_and(|script| match script.classify(&name[..at]) {
                         None => true,
@@ -260,7 +261,7 @@ pub fn fold_versions<'link>(
         if split && let Some(index) = plain {
             split_plain.insert(index);
             if own_node {
-                globals[index.index()].set_visibility(STV_HIDDEN);
+                globals.at_mut(index.index()).set_visibility(STV_HIDDEN);
             }
         }
         let prior_default = default_of.get(&name[..at]).copied();
@@ -290,23 +291,23 @@ pub fn fold_versions<'link>(
         let earlier_weak_winner = prior_default
             .filter(|&(_, winner_rank)| !lld_duplicates && rank != RANK_STRONG && winner_rank == RANK_STRONG)
             .and_then(|(winner, _)| lookup_gidx(shards, name_hash_keys, winner))
-            .filter(|winner| order(def) < order(globals[winner.index()].def()));
+            .filter(|winner| order(def) < order(globals.at(winner.index()).def()));
         if let Some(winner) = earlier_weak_winner {
             aliases.insert(canonical, winner, globals, files);
-            globals[canonical.index()].set_version_alias(true);
+            globals.at_mut(canonical.index()).set_version_alias(true);
             if let Some(explicit) = explicit
-                && globals[explicit.index()].rank() == RANK_UNDEF
+                && globals.at(explicit.index()).rank() == RANK_UNDEF
             {
                 aliases.insert(explicit, winner, globals, files);
-                globals[explicit.index()].set_version_alias(true);
+                globals.at_mut(explicit.index()).set_version_alias(true);
             }
             continue;
         }
         // Most versions meet only missing names or undefined references.
         // They need no definition-order or competing-body bookkeeping.
         if explicit_names.is_empty()
-            && plain.is_none_or(|index| globals[index.index()].rank() == RANK_UNDEF)
-            && explicit.is_none_or(|index| globals[index.index()].rank() == RANK_UNDEF)
+            && plain.is_none_or(|index| globals.at(index.index()).rank() == RANK_UNDEF)
+            && explicit.is_none_or(|index| globals.at(index.index()).rank() == RANK_UNDEF)
         {
             if plain.is_none() {
                 intern_alias(shards, name_hash_keys, &name[..at], canonical);
@@ -317,12 +318,12 @@ pub fn fold_versions<'link>(
             for index in [plain, explicit].into_iter().flatten() {
                 if !lld_duplicates
                     && Some(index) == plain
-                    && let Some(StrongReference::File(file)) = globals[index.index()].strong_reference()
+                    && let Some(StrongReference::File(file)) = globals.at(index.index()).strong_reference()
                 {
                     positional_history.push(PositionalHistory::Demand { global: index, file });
                 }
                 aliases.insert(index, canonical, globals, files);
-                let global = &mut globals[index.index()];
+                let mut global = globals.at_mut(index.index());
                 global.set_resolution(def, value, rank);
                 global.set_version_alias(index != canonical);
             }
@@ -333,7 +334,7 @@ pub fn fold_versions<'link>(
         // Weak versions installed after a weak default follow that default;
         // earlier weak explicit versions stay independent (GNU ld).
         let prior_plain = plain.is_some_and(|index| {
-            let global = &globals[index.index()];
+            let global = globals.at(index.index());
             global.rank() >= rank
                 && !same_symbol(global.def(), def)
                 && (matches!(global.def(), Definition::Common { .. })
@@ -341,7 +342,7 @@ pub fn fold_versions<'link>(
         });
         let merged_explicit = if !lld_duplicates {
             explicit.filter(|&index| {
-                let global = &globals[index.index()];
+                let global = globals.at(index.index());
                 global.rank() != RANK_UNDEF
                     && matches!(global.def(), Definition::Section(_))
                     && matches!(def, Definition::Section(_))
@@ -355,8 +356,8 @@ pub fn fold_versions<'link>(
             // LLD redirects defined spellings through a declared version
             // node. Undeclared executable-only @V/@@V names stay distinct.
             explicit.filter(|&index| {
-                globals[index.index()].rank() != RANK_UNDEF
-                    && matches!(globals[index.index()].def(), Definition::Section(_))
+                globals.at(index.index()).rank() != RANK_UNDEF
+                    && matches!(globals.at(index.index()).def(), Definition::Section(_))
                     && matches!(def, Definition::Section(_))
                     && version_script.is_some_and(|script| {
                         script.classify_versioned(&name[..at], &name[at + 2..], false).flatten().is_some()
@@ -372,7 +373,7 @@ pub fn fold_versions<'link>(
                 (lld_duplicates, duplicate_warnings),
                 errors,
             );
-            let global = &globals[canonical.index()];
+            let global = globals.at(canonical.index());
             (def, value, rank) = global.resolution();
         }
         for alias in [&name[..at], versioned.as_slice()] {
@@ -387,7 +388,7 @@ pub fn fold_versions<'link>(
             // `--defsym foo=bar` or `foo=123` defines plain foo, which references then
             // take (GNU ld and lld), and which alone is exported as foo@@V.
             if alias.len() == at && explicit_names.contains(alias) {
-                globals[canonical.index()].set_visibility(STV_HIDDEN);
+                globals.at_mut(canonical.index()).set_visibility(STV_HIDDEN);
                 continue;
             }
             // GNU installs a later default version independently when the
@@ -402,7 +403,7 @@ pub fn fold_versions<'link>(
                 intern_alias(shards, name_hash_keys, alias, canonical);
             }
             if let Some(index) = found {
-                let global = &mut globals[index.index()];
+                let global = globals.at_mut(index.index());
                 // A plain definition that is the versioned symbol itself
                 // folds into it, as in lld: only foo@@V is exported.
                 let same = same_symbol(global.def(), def);
@@ -444,7 +445,7 @@ pub fn fold_versions<'link>(
                             (lld_duplicates, duplicate_warnings),
                             errors,
                         );
-                        let winner = &globals[canonical.index()];
+                        let winner = globals.at(canonical.index());
                         (def, value, rank) = winner.resolution();
                         continue;
                     }
@@ -463,7 +464,7 @@ pub fn fold_versions<'link>(
                             (lld_duplicates, duplicate_warnings),
                             errors,
                         );
-                        let global = &globals[canonical.index()];
+                        let global = globals.at(canonical.index());
                         (def, value, rank) = global.resolution();
                         continue;
                     }
@@ -483,7 +484,7 @@ pub fn fold_versions<'link>(
                     folds = rank > global.rank() || (rank == global.rank() && versioned < plain);
                     if !folds {
                         aliases.insert(canonical, index, globals, files);
-                        globals[canonical.index()].set_visibility(STV_HIDDEN);
+                        globals.at_mut(canonical.index()).set_visibility(STV_HIDDEN);
                         continue;
                     }
                 }
@@ -497,7 +498,7 @@ pub fn fold_versions<'link>(
                         positional_history.push(PositionalHistory::Demand { global: index, file });
                     }
                     aliases.insert(index, canonical, globals, files);
-                    let global = &mut globals[index.index()];
+                    let mut global = globals.at_mut(index.index());
                     global.set_resolution(def, value, rank);
                     global.set_version_alias(index != canonical);
                 }
@@ -520,7 +521,7 @@ pub fn fold_versions<'link>(
         let Some(index) = lookup_gidx(shards, name_hash_keys, base) else {
             continue;
         };
-        let global = &mut globals[index.index()];
+        let mut global = globals.at_mut(index.index());
         // A foo that is only foo@@V's other spelling is not plain foo.
         if global.rank() == RANK_UNDEF && !explicit_names.contains(base)
             || aliases.targets.contains_key(&index)
@@ -567,7 +568,7 @@ pub fn fold_versions<'link>(
         };
         if folds {
             aliases.insert(index, canonical, globals, files);
-            let global = &mut globals[index.index()];
+            let mut global = globals.at_mut(index.index());
             global.set_resolution(def, value, rank);
             global.set_version_alias(index != canonical);
         } else if !lld_duplicates
@@ -618,7 +619,7 @@ struct UndefinedVersionInputs<'a, 'link> {
 // need not carry the much larger pass's live values.
 #[inline(never)]
 fn fold_undefined_versions<'link>(
-    globals: &mut [Global<'link>],
+    globals: &mut GlobalTable<'link>,
     aliases: &mut Aliases,
     inputs: UndefinedVersionInputs<'_, 'link>,
 ) -> dynamic_defaults::Pending {
@@ -634,10 +635,10 @@ fn fold_undefined_versions<'link>(
     } = inputs;
     let mut dynamic_defaults = dynamic_defaults::Pending::default();
     for source in 0..globals.len() {
-        if globals[source].rank() != RANK_UNDEF && !matches!(globals[source].def(), Definition::Dynamic { .. }) {
+        if globals.at(source).rank() != RANK_UNDEF && !matches!(globals.at(source).def(), Definition::Dynamic { .. }) {
             continue;
         }
-        let name = globals[source].name();
+        let name = globals.at(source).name();
         let Some(at) = bald_byte_search::find(b'@', name) else {
             continue;
         };
@@ -646,7 +647,7 @@ fn fold_undefined_versions<'link>(
             continue;
         };
         let assigned =
-            explicit_names.contains(base) || matches!(globals[target.index()].def(), Definition::LinkerDefined);
+            explicit_names.contains(base) || matches!(globals.at(target.index()).def(), Definition::LinkerDefined);
         if !lld_duplicates
             && !assigned
             && version_script.is_some_and(|script| {
@@ -661,7 +662,7 @@ fn fold_undefined_versions<'link>(
         // it here would let another library's default answer name@VER.
         if !assigned
             && !matches!(
-                globals[target.index()].def(),
+                globals.at(target.index()).def(),
                 Definition::Section(_) | Definition::Common { .. } | Definition::Absolute { .. }
             )
         {
@@ -672,7 +673,7 @@ fn fold_undefined_versions<'link>(
             }
             continue;
         }
-        if !assigned && (lld_duplicates || matches!(globals[target.index()].visibility(), 1 | 2)) {
+        if !assigned && (lld_duplicates || matches!(globals.at(target.index()).visibility(), 1 | 2)) {
             continue;
         }
         // Only the first provider matters, and only its default version
@@ -689,20 +690,20 @@ fn fold_undefined_versions<'link>(
             .unwrap_or(false);
         if default || explicit_names.contains(base) || lld_duplicates && assigned {
             let source = GlobalId::from_usize_unchecked(source);
-            if let Some(reference) = globals[source.index()].strong_ref() {
+            if let Some(reference) = globals.at(source.index()).strong_ref() {
                 if !lld_duplicates && let StrongReference::File(file) = reference {
                     // Keep the original versioned demand before a later
                     // regular winner redirects its relocations to plain.
                     positional_history.push(PositionalHistory::Demand { global: source, file });
                 }
-                globals[target.index()].set_strong_ref(Some(reference));
-                if let Definition::Dynamic { source, sym_type, size, .. } = globals[target.index()].def() {
-                    globals[target.index()].set_def(Definition::Dynamic { source, sym_type, size, weak: false });
+                globals.at_mut(target.index()).set_strong_ref(Some(reference));
+                if let Definition::Dynamic { source, sym_type, size, .. } = globals.at(target.index()).def() {
+                    globals.at_mut(target.index()).set_def(Definition::Dynamic { source, sym_type, size, weak: false });
                 }
             }
-            globals[source.index()].set_strong_ref(None);
+            globals.at_mut(source.index()).set_strong_ref(None);
             aliases.insert(source, target, globals, files);
-            globals[source.index()].set_version_alias(true);
+            globals.at_mut(source.index()).set_version_alias(true);
             intern_alias(shards, name_hash_keys, name, target);
         }
     }
@@ -724,7 +725,7 @@ struct Constraint {
     tls: u8,
 }
 
-fn definition_tls(global: &Global<'_>, files: &[FileRef<'_>]) -> u8 {
+fn definition_tls(global: GlobalRef<'_, '_>, files: &[FileRef<'_>]) -> u8 {
     match global.def() {
         Definition::Section(r) => {
             let file = files[r.file.index()];
@@ -751,14 +752,14 @@ impl Aliases {
     fn merge_definition(
         &mut self,
         [canonical, explicit]: [GlobalId; 2],
-        globals: &mut [Global<'_>],
+        globals: &mut GlobalTable<'_>,
         files: &[FileRef<'_>],
         allow_multiple: bool,
         (lld_duplicates, duplicate_warnings): (bool, Option<&bald_args_diagnostics::Diagnostics>),
         errors: &mut Vec<bald_args_diagnostics::ResolveError>,
     ) {
-        let a = &globals[canonical.index()];
-        let b = &globals[explicit.index()];
+        let a = globals.at(canonical.index());
+        let b = globals.at(explicit.index());
         let (Definition::Section(first), Definition::Section(second)) = (a.def(), b.def()) else {
             return;
         };
@@ -794,25 +795,25 @@ impl Aliases {
         let original_tls =
             if (a.tls() | b.tls()) & TLS_REFERENCE != 0 { a.tls() | definition_tls(a, files) } else { a.tls() };
         self.insert(explicit, canonical, globals, files);
-        globals[canonical.index()].set_tls(original_tls);
-        globals[canonical.index()].set_variant_cc(variant_cc);
+        globals.at_mut(canonical.index()).set_tls(original_tls);
+        globals.at_mut(canonical.index()).set_variant_cc(variant_cc);
         if other_wins {
-            let other = &globals[explicit.index()];
+            let other = globals.at(explicit.index());
             let (def, value, rank) = other.resolution();
-            let global = &mut globals[canonical.index()];
+            let mut global = globals.at_mut(canonical.index());
             global.set_resolution(def, value, rank);
         }
-        let global = &globals[canonical.index()];
+        let global = globals.at(canonical.index());
         let (def, value, rank) = global.resolution();
-        let global = &mut globals[explicit.index()];
+        let mut global = globals.at_mut(explicit.index());
         global.set_resolution(def, value, rank);
         global.set_version_alias(explicit != canonical);
     }
 
     /// Follow genuine lookup aliases, stopping at a retained definition even
     /// when its own input references were redirected to a different body.
-    fn identity_target(&self, globals: &[Global<'_>], mut id: GlobalId) -> GlobalId {
-        while globals[id.index()].version_alias() {
+    fn identity_target(&self, globals: &GlobalTable<'_>, mut id: GlobalId) -> GlobalId {
+        while globals.at(id.index()).version_alias() {
             let Some(&target) = self.targets.get(&id) else {
                 break;
             };
@@ -821,16 +822,16 @@ impl Aliases {
         id
     }
 
-    fn insert(&mut self, source: GlobalId, target: GlobalId, globals: &[Global<'_>], files: &[FileRef<'_>]) {
+    fn insert(&mut self, source: GlobalId, target: GlobalId, globals: &GlobalTable<'_>, files: &[FileRef<'_>]) {
         if source == target {
             return;
         }
-        let global = &globals[source.index()];
+        let global = globals.at(source.index());
         // Keep ordinary function versions on the original compact-map path.
         // Only a TLS competitor needs the original definition's addressing
         // model: the shard fast path omits non-TLS definitions' plain bit.
-        let tls = if (global.tls() | globals[target.index()].tls()) & TLS_REFERENCE != 0 {
-            global.tls() | definition_tls(global, files)
+        let tls = if (global.tls() | globals.at(target.index()).tls()) & TLS_REFERENCE != 0 {
+            global.tls() | definition_tls(global.as_ref(), files)
         } else {
             0
         };
@@ -842,7 +843,7 @@ impl Aliases {
 
     fn apply(
         self,
-        globals: &mut [Global<'_>],
+        globals: &mut GlobalTable<'_>,
         file_globals: &mut [&mut [GlobalId]],
         tls_candidates: &mut Vec<GlobalId>,
         files: &[FileRef<'_>],
@@ -853,9 +854,9 @@ impl Aliases {
         if !self.constraints.is_empty() {
             for constraint in &self.constraints {
                 let target = self.targets[&constraint.source];
-                let global = &mut globals[target.index()];
+                let mut global = globals.at_mut(target.index());
                 if constraint.tls != 0 {
-                    global.set_tls(global.tls() | constraint.tls | definition_tls(global, files));
+                    global.set_tls(global.tls() | constraint.tls | definition_tls(global.as_ref(), files));
                     if global.tls() & TLS_REFERENCE != 0 {
                         tls_candidates.push(target);
                     }
@@ -867,7 +868,7 @@ impl Aliases {
                 if constraint.visibility != 0 {
                     let mut target = target;
                     loop {
-                        let global = &mut globals[target.index()];
+                        let mut global = globals.at_mut(target.index());
                         global.set_visibility(merge_visibility(global.visibility(), constraint.visibility));
                         let Some(&next) = self.targets.get(&target) else {
                             break;
@@ -880,15 +881,15 @@ impl Aliases {
         // The winner can have changed after an alias was first folded. Keep
         // by-name lookup and export metadata consistent with relocation IDs.
         for (&source, &target) in &self.targets {
-            if !globals[source.index()].version_alias() {
+            if !globals.at(source.index()).version_alias() {
                 continue;
             }
             let target = self.identity_target(globals, target);
-            let global = &globals[target.index()];
+            let global = globals.at(target.index());
             let (def, value, rank, visibility, tls) =
                 (global.def(), global.symbol_value(), global.rank(), global.visibility(), global.tls());
             let variant_cc = global.variant_cc();
-            let alias = &mut globals[source.index()];
+            let mut alias = globals.at_mut(source.index());
             alias.set_variant_cc(alias.variant_cc() | variant_cc);
             alias.set_resolution(def, value, rank);
             alias.set_visibility(visibility);

@@ -268,8 +268,8 @@ pub fn omitted_globals(
     resolution: &bald_resolve_types::Resolution<'_>,
     bin: &Bin<'_>,
 ) -> Result<Vec<bool>> {
+    use bald_global_record::Definition;
     use bald_layout_placement::DROPPED;
-    use bald_resolve_types::Definition;
     let mut omitted = vec![false; resolution.globals.len()];
     for (file, object) in files.iter().enumerate() {
         for (local, &global) in resolution.file_globals[file].iter().enumerate() {
@@ -353,7 +353,7 @@ pub enum SymbolSection {
 }
 
 pub fn common_symbol(
-    g: &bald_resolve_types::Global<'_>,
+    g: bald_global_record::table::GlobalRef<'_, '_>,
     bin: &Bin<'_>,
     shndx: &[u32],
     offset: Option<u64>,
@@ -361,10 +361,10 @@ pub fn common_symbol(
     common_type: Option<bool>,
     large: bool,
 ) -> Result<(u8, u8, SymbolSection, u64, u64)> {
-    let bald_resolve_types::Definition::Common { size, align } = g.def() else {
+    let bald_global_record::Definition::Common { size, align } = g.def() else {
         anyhow::bail!("expected common symbol");
     };
-    let tls = g.tls() & bald_resolve_types::TLS_COMMON != 0;
+    let tls = g.tls() & bald_global_record::TLS_COMMON != 0;
     let section = if tls { bin.tls_common_sec } else { bin.common_sec };
     let ty = if tls {
         bald_elf_types::STT_TLS
@@ -386,7 +386,7 @@ pub fn common_symbol(
 
 /// `-Ur` encapsulates this component's own identifier sections.
 pub fn constructor_symbol(
-    global: &bald_resolve_types::Global<'_>,
+    global: bald_global_record::table::GlobalRef<'_, '_>,
     bin: &Bin<'_>,
     indices: &[u32],
     visibility: u8,

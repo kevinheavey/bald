@@ -1,8 +1,8 @@
+use bald_global_record::Definition;
 use bald_input_parse::parse_object;
 use bald_input_storage::LinkStorage;
 use bald_input_types::FileRef;
 use bald_resolve_shards::{ResolvePolicy, resolve_mid, resolve_phase1};
-use bald_resolve_types::Definition;
 use std::process::Command;
 
 fn object(source: &str) -> Vec<u8> {
@@ -114,7 +114,7 @@ fn excluded_only_definition_retains_strong_discarded_demand() {
             },
         );
         let global = mid.globals.iter().find(|global| global.name() == b"foo").unwrap();
-        assert!(global.lost_copy() == bald_resolve_types::LostCopy::Strong);
+        assert!(global.lost_copy() == bald_global_record::LostCopy::Strong);
         assert!(global.strong_reference().is_some());
         assert!(matches!(global.def(), Definition::WeakUndef));
     }

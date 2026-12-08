@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-global-record.workspace = true
 bald-global-name.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true

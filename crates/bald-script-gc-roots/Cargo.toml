@@ -15,6 +15,7 @@ bald-script-env.workspace = true
 bald-script-name.workspace = true
 bald-input-types.workspace = true
 bald-resolve-types.workspace = true
+bald-global-record.workspace = true
 rustc-hash.workspace = true
 
 [lints]

@@ -27,16 +27,16 @@ pub fn place_policy(
     if let Some(symbol) = resolution.script_symbol(global) {
         return non_function(symbol.sym_type).then_some(lld);
     }
-    match resolution.globals[global.index()].def() {
-        bald_resolve_types::Definition::Section(id) => {
+    match resolution.globals.at(global.index()).def() {
+        bald_global_record::Definition::Section(id) => {
             non_function(files[id.file.index()].symbols[id.sym.index()].sym_type()).then_some(true)
         }
-        bald_resolve_types::Definition::Absolute { sym_type, .. }
-        | bald_resolve_types::Definition::Dynamic { sym_type, .. } => non_function(sym_type).then_some(lld),
-        bald_resolve_types::Definition::LinkerDefined => Some(lld),
-        bald_resolve_types::Definition::Common { .. }
-        | bald_resolve_types::Definition::WeakUndef
-        | bald_resolve_types::Definition::DeferredUndef
-        | bald_resolve_types::Definition::DiscardedCommon { .. } => None,
+        bald_global_record::Definition::Absolute { sym_type, .. }
+        | bald_global_record::Definition::Dynamic { sym_type, .. } => non_function(sym_type).then_some(lld),
+        bald_global_record::Definition::LinkerDefined => Some(lld),
+        bald_global_record::Definition::Common { .. }
+        | bald_global_record::Definition::WeakUndef
+        | bald_global_record::Definition::DeferredUndef
+        | bald_global_record::Definition::DiscardedCommon { .. } => None,
     }
 }

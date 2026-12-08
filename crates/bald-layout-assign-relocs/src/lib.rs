@@ -249,8 +249,8 @@ pub fn build<'link>(inputs: EmitRelocInputs<'_, 'link>) -> Result<EmitRelocOutpu
                     let discarded_common = unallocated && si >= obj.first_global && {
                         let gidx = resolution.file_globals[fi][si - obj.first_global];
                         matches!(
-                            resolution.globals[gidx.index()].def(),
-                            bald_resolve_types::Definition::DiscardedCommon { .. }
+                            resolution.globals.at(gidx.index()).def(),
+                            bald_global_record::Definition::DiscardedCommon { .. }
                         )
                     };
                     let discarded = discarded_common
@@ -262,7 +262,7 @@ pub fn build<'link>(inputs: EmitRelocInputs<'_, 'link>) -> Result<EmitRelocOutpu
                                 .is_some_and(|tp| tp.out_sec == DROPPED)
                             && (si < obj.first_global || {
                                 let gidx = resolution.file_globals[fi][si - obj.first_global];
-                                resolution.globals[gidx.index()].value() == Some(0)
+                                resolution.globals.at(gidx.index()).value() == Some(0)
                             }));
                     if discarded
                         || rebuilt

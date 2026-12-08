@@ -1,11 +1,11 @@
 //! Type facts for historical native winners; results remain contextual.
 use bald_elf_types::{STT_FUNC, STT_GNU_IFUNC, STT_OBJECT, STT_TLS};
+use bald_global_record::{Definition, PositionalHistory};
 use bald_input_types::{FileRef, GlobalId};
-use bald_resolve_types::{Definition, PositionalHistory, Resolution};
 use rustc_hash::FxHashMap;
 
 pub(super) fn collect(
-    resolution: &Resolution<'_>,
+    resolution: &bald_resolve_types::Resolution<'_>,
     files: &[FileRef<'_>],
     nominations: &[Option<GlobalId>],
 ) -> FxHashMap<GlobalId, u16> {
@@ -19,7 +19,7 @@ pub(super) fn collect(
                 PositionalHistory::Demand { .. } => return None,
             };
             matches!(
-                resolution.globals[global.index()].def(),
+                resolution.globals.at(global.index()).def(),
                 Definition::Section(_) | Definition::Common { .. } | Definition::Absolute { .. }
             )
             .then_some((global, 0))

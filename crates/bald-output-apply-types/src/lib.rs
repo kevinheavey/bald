@@ -386,7 +386,7 @@ impl<'a, 'link> RelocationLayout<'a, 'link> {
         };
         let global = resolution.file_globals[symbol.file.index()][index];
         self.global_flags[global.index()] & bald_reloc_scan::GF_UNDEFINED_WEAK != 0
-            && resolution.globals[global.index()].is_unbound_weak()
+            && resolution.globals.at(global.index()).is_unbound_weak()
     }
 
     #[inline(always)]
@@ -400,7 +400,7 @@ impl<'a, 'link> RelocationLayout<'a, 'link> {
             // LLD's local TLS expressions give an undefined weak symbol
             // offset zero even when a DSO makes it loader-bindable.
             && (self.lld || flags & bald_reloc_scan::GF_INTERPOSABLE == 0)
-            && resolution.globals[global.index()].is_unbound_weak()
+            && resolution.globals.at(global.index()).is_unbound_weak()
     }
 
     /// TP itself is the LLD value of an unbound weak TLS symbol.
@@ -449,8 +449,8 @@ impl<'a, 'link> RelocationLayout<'a, 'link> {
                         & (bald_reloc_scan::GF_IFUNC | bald_reloc_scan::GF_INTERPOSABLE)
                         == (bald_reloc_scan::GF_IFUNC | bald_reloc_scan::GF_INTERPOSABLE)
                     || matches!(
-                        resolution.globals[global.index()].def(),
-                        bald_resolve_types::Definition::Dynamic { .. }
+                        resolution.globals.at(global.index()).def(),
+                        bald_global_record::Definition::Dynamic { .. }
                     ) && (dynamic.shared || symbol == 0)
             })
     }
@@ -537,7 +537,7 @@ impl<'a, 'link> RelocationLayout<'a, 'link> {
             if self.arch == Arch::X86_64
                 && !self.lld
                 && flags & bald_reloc_scan::GF_DYNAMIC == 0
-                && resolution.globals[global.index()].visibility() == 3
+                && resolution.globals.at(global.index()).visibility() == 3
             {
                 return Some(bald_reloc::symbol_size(self.files, obj, resolution, symbol, Some(self.deletions)));
             }
@@ -552,8 +552,8 @@ impl<'a, 'link> RelocationLayout<'a, 'link> {
             if copied {
                 if self.lld
                     && matches!(
-                        resolution.globals[global.index()].def(),
-                        bald_resolve_types::Definition::Dynamic {
+                        resolution.globals.at(global.index()).def(),
+                        bald_global_record::Definition::Dynamic {
                             sym_type: bald_elf_types::STT_FUNC | bald_elf_types::STT_GNU_IFUNC,
                             ..
                         }

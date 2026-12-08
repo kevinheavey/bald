@@ -1,7 +1,8 @@
 //! LLD's diagnostics for symbol-ordering names with no surviving input section.
+use bald_global_record::Definition;
 use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_placement::Placement;
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 use rustc_hash::{FxHashMap, FxHashSet};
 pub fn collect(
     diagnostics: &bald_args_diagnostics::Diagnostics,

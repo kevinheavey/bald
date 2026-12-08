@@ -1,6 +1,7 @@
 use bald_args_diagnostics::Diagnostics;
 use bald_args_elf::ElfArgs;
-use bald_resolve_types::{Definition, Resolution};
+use bald_global_record::Definition;
+use bald_resolve_types::Resolution;
 use std::fmt::Write;
 
 use bald_dynamic::SharedObject;

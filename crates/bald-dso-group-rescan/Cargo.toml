@@ -11,5 +11,6 @@ bald-dynamic.workspace = true
 bald-dso-selection-policy.workspace = true
 bald-input-types.workspace = true
 bald-resolve-types.workspace = true
+bald-global-record.workspace = true
 [lints]
 workspace = true

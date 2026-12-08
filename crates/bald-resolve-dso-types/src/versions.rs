@@ -1,11 +1,11 @@
 //! GNU default-version aliases do not merge with an earlier script version.
 use bald_dynamic::{DsoRefKind, SharedObject};
+use bald_global_record::Definition;
 use bald_input_types::FileRef;
-use bald_resolve_types::{Definition, Resolution};
 use bald_version_script::{ExportVersion, VersionScript};
 
 pub(super) fn filter(
-    resolution: &mut Resolution<'_>,
+    resolution: &mut bald_resolve_types::Resolution<'_>,
     files: &[FileRef<'_>],
     (dsos, needed): (&[SharedObject<'_>], &[SharedObject<'_>]),
     (file_positions, dso_positions, arrivals): (&[usize], &[usize], Option<&[u32]>),
@@ -22,7 +22,7 @@ pub(super) fn filter(
             let Some(id) = resolution.dso_name_globals[current] else {
                 continue;
             };
-            let global = &resolution.globals[id.index()];
+            let global = resolution.globals.at(id.index());
             let Definition::Section(reference) = global.def() else {
                 continue;
             };

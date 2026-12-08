@@ -18,7 +18,7 @@ pub fn import_library(
         files,
         |file, index| layout.symbols.values.get(file)?.get(index)?.get(layout.symbols.symbol_flags[file][index]),
         |name| match resolution.lookup(name).map(|global| global.def()) {
-            Some(bald_resolve_types::Definition::Section(id)) => {
+            Some(bald_global_record::Definition::Section(id)) => {
                 files[id.file.index()].symbols[id.sym.index()].st_info >> 4
             }
             _ => bald_elf_types::STB_GLOBAL,

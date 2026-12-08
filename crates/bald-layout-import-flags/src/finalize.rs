@@ -1,9 +1,10 @@
 //! Final base-relative classifications after dynamic selection.
+use bald_global_record::Definition;
 use bald_input_types::FileRef;
 use bald_layout_types::GlobalSet;
 use bald_reloc::BaseRelativeDynamic;
 use bald_reloc_scan::GF_BASE_REL;
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 
 pub fn finalize_global_flags(
     _files: &[FileRef],
@@ -16,7 +17,7 @@ pub fn finalize_global_flags(
         && !info.shared
     {
         for &gidx in info.plt_map.keys() {
-            if matches!(resolution.globals[gidx.index()].def(), Definition::Dynamic { .. }) {
+            if matches!(resolution.globals.at(gidx.index()).def(), Definition::Dynamic { .. }) {
                 global_flags[gidx.index()] |= GF_BASE_REL;
             }
         }
@@ -28,7 +29,7 @@ pub fn finalize_global_flags(
     // address. Keep the scan's locally bound, base-relative classification.
     if dynamic.is_some() {
         for gidx in preemptible.iter() {
-            let global = &resolution.globals[gidx.index()];
+            let global = resolution.globals.at(gidx.index());
             let protected_object = global.visibility() == 3
                 && global.def().section().is_some_and(|r| {
                     let file = &_files[r.file.index()];

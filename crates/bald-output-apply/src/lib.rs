@@ -749,7 +749,7 @@ fn apply_relocations_loop<
             let unresolved = (s == 0 && sym_idx >= obj.first_global)
                 .then(|| {
                     let g = resolution.file_globals[job.section.file().index()][sym_idx - obj.first_global];
-                    &resolution.globals[g.index()]
+                    resolution.globals.at(g.index())
                 })
                 .filter(|g| g.is_undefined_weak());
             if !layout.lld && unresolved.is_some_and(|g| !g.is_unbound_weak()) {

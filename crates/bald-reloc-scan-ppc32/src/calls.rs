@@ -6,9 +6,10 @@ use bald_elf_ppc32::{
     PLT_ENTRY_SIZE, R_PPC_LOCAL24PC, R_PPC_PLTREL24, R_PPC_REL14, R_PPC_REL14_BRNTAKEN, R_PPC_REL14_BRTAKEN,
     R_PPC_REL24,
 };
+use bald_global_record::Definition;
 use bald_input_types::{GlobalId, ObjectFile};
 use bald_layout_types::{GlobalSet, Layout, PltSlotId};
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 use rustc_hash::FxHashMap;
 
 /// The addend a branch relocation adds to its callee, or `None` for a
@@ -63,7 +64,7 @@ impl<'a, 'link> Calls<'a, 'link> {
             return Some(value);
         }
         let global = self.resolution.file_globals[file][sym - obj.first_global];
-        let definition = &self.resolution.globals[global.index()];
+        let definition = self.resolution.globals.at(global.index());
         let weak = definition.is_unbound_weak();
         // Noncanonical imports have value zero. Their call destination still
         // comes from the PLT, in executables as well as shared libraries.

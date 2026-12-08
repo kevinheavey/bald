@@ -15,13 +15,14 @@ use bald_elf_ppc64::{
 };
 use bald_elf_ppc64_abi::R_PPC64_ADDR64;
 use bald_elf_types::{STT_GNU_IFUNC, STT_SECTION};
+use bald_global_record::Definition;
 use bald_input_types::{FileRef, GlobalId, ObjectFile, SymbolId, SymbolValue};
 use bald_layout_types::{PLT_ENTRY_SIZE, PltSlotId};
 use bald_reloc_records::Relocations;
 use bald_reloc_scan::{GF_IFUNC, GF_INTERPOSABLE};
 use bald_reloc_scan_ppc64::calls::{CallPlan, CallSite, plan_call};
 use bald_reloc_scan_ppc64::{RelaxedCall, section_has_tls_markers};
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 use rustc_hash::FxHashMap;
 
 /// The PLT's call stubs.
@@ -107,7 +108,10 @@ impl<'a, 'link> Calls<'a, 'link> {
                     };
                     global = target;
                 }
-                let Some((r, def)) = self.resolution.globals[global.index()]
+                let Some((r, def)) = self
+                    .resolution
+                    .globals
+                    .at(global.index())
                     .def()
                     .section()
                     .and_then(|r| Some((r, *files.get(r.file.index())?)))
@@ -215,7 +219,7 @@ impl<'a, 'link> Calls<'a, 'link> {
             (_, true)
                 if self
                     .global(file, obj, sym)
-                    .is_some_and(|g| matches!(self.resolution.globals[g.index()].def(), Definition::WeakUndef)) =>
+                    .is_some_and(|g| matches!(self.resolution.globals.at(g.index()).def(), Definition::WeakUndef)) =>
             {
                 0
             }
@@ -244,7 +248,7 @@ impl<'a, 'link> Calls<'a, 'link> {
                 || global
                     && self
                         .global(file, obj, sym)
-                        .is_some_and(|g| matches!(self.resolution.globals[g.index()].def(), Definition::WeakUndef))
+                        .is_some_and(|g| matches!(self.resolution.globals.at(g.index()).def(), Definition::WeakUndef))
             {
                 0
             } else if global {

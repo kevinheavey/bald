@@ -16,6 +16,7 @@ bald-input-types.workspace = true
 bald-lto-abi.workspace = true
 bald-lto-resolution.workspace = true
 bald-resolve-types.workspace = true
+bald-global-record.workspace = true
 rustc-hash.workspace = true
 
 [lints]

@@ -1,10 +1,11 @@
 use bald_elf_abi::Sym;
 use bald_elf_types::{Arch, SHF_ALLOC, SHF_EXECINSTR, SHF_TLS, SHF_WRITE, SHN_ABS};
+use bald_global_record::Definition;
 use bald_input_types::{GlobalId, SymbolValue};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_script_types::SectionNames;
 use bald_layout_types::{DynInfo, IPLT_ENTRY_SIZE, IpltSlotId, TlsInfo};
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 /// Keep the missing-placement diagnostic off every resolved global's path.
 #[cold]
 #[inline(never)]
@@ -525,13 +526,13 @@ pub fn prepare_globals(request: GlobalPrepRequest<'_, '_>) -> GlobalPrep {
     if tls_base.is_none() {
         if let Some(base) = common_base {
             for (gidx, offset) in common_offsets {
-                resolution.globals[gidx.index()].set_symbol_value(SymbolValue::resolved(base + offset));
+                resolution.globals.at_mut(gidx.index()).set_symbol_value(SymbolValue::resolved(base + offset));
             }
         }
     } else {
         for (gidx, offset) in common_offsets {
-            let global = &mut resolution.globals[gidx.index()];
-            let base = if global.tls() & bald_resolve_types::TLS_COMMON != 0 { tls_base } else { common_base };
+            let mut global = resolution.globals.at_mut(gidx.index());
+            let base = if global.tls() & bald_global_record::TLS_COMMON != 0 { tls_base } else { common_base };
             if let Some(base) = base {
                 global.set_symbol_value(SymbolValue::resolved(base + offset));
             }

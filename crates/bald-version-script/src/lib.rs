@@ -435,22 +435,22 @@ impl VersionScript {
     pub fn has_named_version(&self) -> bool {
         self.nodes.iter().any(|n| n.name.is_some())
     }
-    /// Classify a name, memoizing this table's answers only when `remember`.
-    pub fn classify_global<T>(
+    /// Classify global `index` of a table identified by `(key, len)` (as
+    /// `GlobalTable::memo_identity` gives it), memoizing this table's answers
+    /// only when `remember`.
+    pub fn classify_global(
         &self,
-        globals: &[T],
+        (key, len): (usize, usize),
         index: usize,
         name: &[u8],
         remember: bool,
     ) -> Option<ExportVersion> {
         // Amortize a shared searcher's construction only across large tables.
-        let classify = || self.classify_with(name, globals.len() >= 4096, true, true);
-        let key = globals.as_ptr() as usize;
+        let classify = || self.classify_with(name, len >= 4096, true, true);
         // SAFETY: AtomicU32 has u32's size, alignment and bit validity.
-        let zeroed =
-            || (key, unsafe { std::mem::transmute::<Box<[u32]>, Box<[AtomicU32]>>(vec![0; globals.len()].into()) });
+        let zeroed = || (key, unsafe { std::mem::transmute::<Box<[u32]>, Box<[AtomicU32]>>(vec![0; len].into()) });
         let memo = remember.then(|| self.memo.0.get_or_init(zeroed)).or(self.memo.0.get());
-        let Some(slot) = memo.filter(|m| m.0 == key && m.1.len() == globals.len()).and_then(|m| m.1.get(index)) else {
+        let Some(slot) = memo.filter(|m| m.0 == key && m.1.len() == len).and_then(|m| m.1.get(index)) else {
             return classify();
         };
         let version = match slot.load(std::sync::atomic::Ordering::Relaxed) {
@@ -937,7 +937,7 @@ mod tests {
         let script = crate::VersionScript::parse(&format!("{{ global: {patterns} local: *; }};")).unwrap();
         let expected = script.classify(b"anchor_7");
         assert!(expected.is_some());
-        let classify = |count| script.classify_global(&vec![(); count], 0, b"anchor_7", false);
+        let classify = |count| script.classify_global((0, count), 0, b"anchor_7", false);
         for count in [8, 4095] {
             assert_eq!(classify(count), expected);
             assert!(!script.nodes[0].filters[0].has_shared_searcher());

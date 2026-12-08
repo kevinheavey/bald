@@ -512,7 +512,7 @@ pub fn symbol_tail_lower_bound(
     keeps_symbols: bool,
     files: &[FileRef],
     discarded: &[Option<Vec<bool>>],
-    globals: &[bald_resolve_types::Global<'_>],
+    globals: &bald_global_record::table::GlobalTable<'_>,
 ) -> usize {
     if !keeps_symbols {
         return 0;
@@ -521,7 +521,7 @@ pub fn symbol_tail_lower_bound(
     globals
         .par_iter()
         .filter_map(|global| {
-            let bald_resolve_types::Definition::Section(at) = global.def() else { return None };
+            let bald_global_record::Definition::Section(at) = global.def() else { return None };
             let file = files.get(at.file.index())?;
             let live = file.sym_real_section(at.sym.index()).is_none_or(|section| {
                 discarded.get(at.file.index()).and_then(Option::as_deref).is_none_or(|mask| !mask[section.index()])

@@ -1,10 +1,11 @@
 use anyhow::Result;
 use bald_elf_abi::Rela;
+use bald_global_record::Definition;
 use bald_got_types::{GotEntry, GotTarget};
 use bald_input_types::{InputSymbolId, ObjectFile, SymbolId};
 use bald_output_apply_errors::reloc_err;
 use bald_output_apply_types::{DynamicLayout, Job, RelocationLayout};
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 
 pub struct ApplyInput<'a, 'link> {
     pub job: &'a Job,
@@ -67,8 +68,8 @@ pub fn apply_arm<const BE: bool>(dst: &mut [u8], input: ApplyInput<'_, '_>) -> R
             if layout.shared
                 || (!layout.lld
                     && global.is_some_and(|id| {
-                        !matches!(resolution.globals[id.index()].def(), Definition::Dynamic { source, .. } if source.dso().is_some())
-                            && resolution.globals[id.index()].is_undefined_weak()
+                        !matches!(resolution.globals.at(id.index()).def(), Definition::Dynamic { source, .. } if source.dso().is_some())
+                            && resolution.globals.at(id.index()).is_undefined_weak()
                             && layout.got.get(&GotEntry::TlsDesc(GotTarget::Global(id))).is_some()
                     })) =>
         {
@@ -130,7 +131,7 @@ pub fn apply_arm<const BE: bool>(dst: &mut [u8], input: ApplyInput<'_, '_>) -> R
         && s == 0
         && layout.lld
         && global.is_some_and(|g| {
-            let g = &resolution.globals[g.index()];
+            let g = resolution.globals.at(g.index());
             g.is_undefined_weak() && !g.is_unbound_weak()
         })
     {
@@ -146,7 +147,7 @@ pub fn apply_arm<const BE: bool>(dst: &mut [u8], input: ApplyInput<'_, '_>) -> R
     {
         s = *layout.iplt_resolvers.get(slot.index()).ok_or_else(|| err_ctx("IFUNC word has no resolver"))? as i64;
     }
-    let undef_weak = s == 0 && global.is_some_and(|global| resolution.globals[global.index()].is_unbound_weak());
+    let undef_weak = s == 0 && global.is_some_and(|global| resolution.globals.at(global.index()).is_unbound_weak());
     if layout.lld && undef_weak {
         s = bald_output_apply_arm::undefined_relative_weak(rtype, place).unwrap_or(s);
     }

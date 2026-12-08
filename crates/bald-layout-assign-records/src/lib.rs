@@ -7,13 +7,14 @@ pub mod order;
 
 use bald_elf_abi::Sym;
 use bald_elf_types::{SHN_ABS, SHN_UNDEF, STB_GLOBAL, STB_LOCAL, STB_WEAK, STT_FUNC, STT_GNU_IFUNC, STT_TLS};
+use bald_global_record::Definition;
 use bald_got_types::GotTarget;
 use bald_input_storage::LinkStorage;
 use bald_input_types::GlobalId;
 use bald_layout_assign_values::{GlobalRecords, GlobalResolveContext};
 use bald_layout_placement::symbol_section;
 use bald_layout_types::{CopyRelocation, SymChunk};
-use bald_resolve_types::{Definition, Resolution, ScriptSection};
+use bald_resolve_types::{Resolution, ScriptSection};
 use rustc_hash::FxHashSet;
 
 fn record_mut<'r>(records: &'r mut GlobalRecords<'_>, index: usize) -> Option<&'r mut Sym> {
@@ -71,7 +72,7 @@ fn script_symbol_records(
             continue;
         };
         let resolver = (symbol.sym_type == STT_GNU_IFUNC)
-            .then(|| context.script_ifunc_resolver(resolution.globals[symbol.global.index()].name()))
+            .then(|| context.script_ifunc_resolver(resolution.globals.at(symbol.global.index()).name()))
             .flatten();
         if let Some(value) = resolver {
             record.st_value = value;
@@ -107,13 +108,13 @@ fn script_symbol_records(
             ScriptSection::RelativeTo(global) => {
                 // The evaluated record already names the TLS output. Its base's
                 // numeric value is a TLS offset, outside the VMA interval index.
-                if resolution.globals[global.index()].tls() != 0 {
+                if resolution.globals.at(global.index()).tls() != 0 {
                     continue;
                 }
                 if let Some(section) = relative_section {
                     (record.st_shndx, record.st_name) = section;
                 } else {
-                    let value = resolution.globals[global.index()].symbol_value().resolved_value();
+                    let value = resolution.globals.at(global.index()).symbol_value().resolved_value();
                     if let Some(shndx) = context.section_of_value(value) {
                         (record.st_shndx, record.st_name) = symbol_section(shndx);
                     }
@@ -137,7 +138,7 @@ pub fn bulk_copy_records(
     };
     let outsecs = &context.layout().sections.outsecs;
     for copy in copies.iter().rev() {
-        let Definition::Dynamic { size, .. } = resolution.globals[copy.global.index()].def() else {
+        let Definition::Dynamic { size, .. } = resolution.globals.at(copy.global.index()).def() else {
             continue;
         };
         if dynamic.plt_addr(outsecs, copy.global).is_some() {
@@ -177,7 +178,7 @@ pub fn alias_records(records: &mut GlobalRecords<'_>, resolution: &Resolution<'_
     }
     if !lld {
         for (&id, definition) in &resolution.original_script_defs {
-            if let bald_resolve_types::Definition::Dynamic { sym_type, size, .. } = *definition
+            if let bald_global_record::Definition::Dynamic { sym_type, size, .. } = *definition
                 && let Some(symbol) = record_mut(records, id.index())
             {
                 symbol.st_size = size;
@@ -207,10 +208,10 @@ fn localize_script_records(
         name,
     ) {
         Some(class) => {
-            debug_assert_eq!(class, script.classify_global(globals, index, name, false));
+            debug_assert_eq!(class, script.classify_global(globals.memo_identity(), index, name, false));
             class
         }
-        None => script.classify_global(globals, index, name, false),
+        None => script.classify_global(globals.memo_identity(), index, name, false),
     };
     let localize = |index: usize, symbol: &mut Sym, name: &[u8]| {
         // Compaction already makes every hidden or internal record local
@@ -224,9 +225,9 @@ fn localize_script_records(
                 .as_ref()
                 .is_some_and(|nodes| nodes.nodes.binary_search(&GlobalId::from_usize_unchecked(index)).is_ok())
             && !(script.lld
-                && matches!(globals[index].def(), Definition::LinkerDefined)
+                && matches!(globals.at(index).def(), Definition::LinkerDefined)
                 && bald_resolve_name_rules::start_stop_suffix(name).is_some())
-            && !matches!(globals[index].def(), Definition::Absolute { version_name: true, .. })
+            && !matches!(globals.at(index).def(), Definition::Absolute { version_name: true, .. })
             && classify(index, name).is_none()
         {
             symbol.st_info = (STB_LOCAL << 4) | (symbol.st_info & 0xf);
@@ -261,7 +262,7 @@ fn canonical_ifunc_records(
             && let Some(record) = record_mut(records, global.index())
             && (record.sym_type() == STT_GNU_IFUNC || (context.lld() && record.sym_type() == STT_FUNC))
         {
-            let value = resolution.globals[global.index()].symbol_value().resolved_value();
+            let value = resolution.globals.at(global.index()).symbol_value().resolved_value();
             if !context.layout().synthetic.iplt.canonical.contains(&target) && value == record.st_value {
                 continue;
             }
@@ -442,7 +443,7 @@ pub fn finish_records<'link>(
         && let Some(dynamic) = &context.layout().synthetic.dyn_info
     {
         for (&id, &(kind, size)) in &dynamic.metadata.dynsym_undef_overrides {
-            if matches!(resolution.globals[id.index()].def(), Definition::Section(_))
+            if matches!(resolution.globals.at(id.index()).def(), Definition::Section(_))
                 && let Some(record) = record_mut(records, id.index())
             {
                 record.st_info = (record.st_info & 0xf0) | kind as u8;

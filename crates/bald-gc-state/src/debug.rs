@@ -83,7 +83,7 @@ pub(super) fn sweep(
                     } else {
                         resolution.file_globals[source.file().index()]
                             .get(symbol - object.first_global)
-                            .and_then(|id| definition_section(files, resolution.globals[id.index()].def()))
+                            .and_then(|id| definition_section(files, resolution.globals.at(id.index()).def()))
                     }?;
                     (!files[target.file().index()].sec_class[target.section().index()].alloc()
                         && !discarded_view[target.file().index()]
