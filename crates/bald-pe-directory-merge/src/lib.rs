@@ -210,23 +210,26 @@ fn repack_native(
         raw: bool,
         input: Option<(usize, usize)>,
     }
-    let mut chunks = Vec::new();
-    for (oi, (object, places)) in objects.iter().zip(&prepared.placements).enumerate() {
-        for (si, (header, place)) in object.sections.iter().zip(places).enumerate() {
-            if place.dropped || place.folded || place.out != source {
-                continue;
-            }
-            let raw = header.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA == 0;
-            let size = if raw { header.size_of_raw_data } else { header.size_of_raw_data.max(header.virtual_size) };
-            chunks.push(Chunk {
-                old: place.off,
-                align: bald_coff_types::align_of_characteristics(header.characteristics),
-                size: u64::from(size),
-                raw,
-                input: Some((oi, si)),
-            });
-        }
-    }
+    // The source's contributions in input order, gathered in parallel
+    // (serially, 70 ms of Chromium's millions of placements).
+    let mut chunks: Vec<Chunk> = (objects.par_iter().zip(&prepared.placements).enumerate())
+        .flat_map_iter(|(oi, (object, places))| {
+            (object.sections.iter().zip(places).enumerate())
+                .filter(|(_, (_, place))| !place.dropped && !place.folded && place.out == source)
+                .map(move |(si, (header, place))| {
+                    let raw = header.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA == 0;
+                    let size =
+                        if raw { header.size_of_raw_data } else { header.size_of_raw_data.max(header.virtual_size) };
+                    Chunk {
+                        old: place.off,
+                        align: bald_coff_types::align_of_characteristics(header.characteristics),
+                        size: u64::from(size),
+                        raw,
+                        input: Some((oi, si)),
+                    }
+                })
+        })
+        .collect();
     if prepared.common_out == Some(source) {
         let mut alignments = rustc_hash::FxHashMap::<u64, u64>::default();
         for object in objects {
