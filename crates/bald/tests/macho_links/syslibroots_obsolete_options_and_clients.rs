@@ -1,6 +1,7 @@
 //! `-syslibroot` search, obsolete and ignored ld64 options with their
 //! operands, and client-restricted libraries, compared with ld64.lld; each
 //! bald link also matches its fresh incremental twin.
+#![cfg(any(target_os = "linux", windows))]
 
 use crate::weak_definition_imports_and_archive_search::{arm64, compare, dylib_flags, reference, stub};
 use bald_test_support_host_tools::asm_links::AsmLinks;

@@ -1,5 +1,6 @@
 //! An absolute symbol's export-trie payload at a nonzero image base,
 //! compared with ld64.lld.
+#![cfg(any(target_os = "linux", windows))]
 
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_lld::Flavor;

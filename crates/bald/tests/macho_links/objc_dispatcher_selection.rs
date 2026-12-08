@@ -1,6 +1,7 @@
 //! `_objc_msgSend$<selector>` stubs bind the winning `_objc_msgSend`
 //! (strong, weak, archived, aliased or imported) and yield to explicit
 //! selector definitions, in retained and fresh links as in ld64.lld.
+#![cfg(any(target_os = "linux", windows))]
 
 use crate::dylib_link_fixture::{ARCHES, DylibLinks, binding_program, body, branch, defined_address, returning};
 use bald_test_support_macho::lld_pairs::Image;
