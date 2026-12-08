@@ -32,7 +32,6 @@ fn lld_248619_local_dynamic_access_to_shared_library_tls_is_an_error() {
 /// ld.lld reported `__wrap_memcpy` undefined: LTO dropped the wrapper before
 /// the call to memcpy was materialized. GNU ld links and wraps it.
 #[test]
-#[ignore = "Bald shares LLD #225546: the --wrap=memcpy LTO link fails (Bald reports memcpy undefined)"]
 fn lld_225546_wrap_of_memcpy_lowered_by_lto_resolves_the_wrapper() {
     if !host_has(&["clang"]) {
         return;

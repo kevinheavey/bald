@@ -80,6 +80,7 @@ fn defined<'a>(symbol: &LazySym<'a>) -> Option<&'a [u8]> {
 pub struct Runtime {
     pub names: Vec<Name>,
     pub _library: Option<DynamicLibrary>,
+    pub calls: FxHashSet<Vec<u8>>,
 }
 pub struct Selected<'link> {
     pub why: Vec<bald_resolve_extract_types::WhyExtract<'link>>,
@@ -291,7 +292,7 @@ pub fn select<'link>(
         .filter(|name| calls.contains(*name) && retained.insert(*name))
         .map(Name::from)
         .collect();
-    let runtime = Runtime { names: runtime, _library: library };
+    let runtime = Runtime { names: runtime, _library: library, calls };
     Ok(Some(Selected { why, selection, catalog, runtime, after_plugin, initial_kept }))
 }
 /// The archive members selected before the plugin runs, by retained input.
