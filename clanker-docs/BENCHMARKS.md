@@ -338,51 +338,53 @@ Native Windows links of public applications replayed with
 `scripts/bench-windows-apps.py`: fresh full links with a full PDB,
 `BALD_CACHE=0`, warm inputs; every output passed runtime and LLDB checks.
 2026-12-08, AMD EPYC 9254 (24 cores, 48 threads, Windows Server 2025),
-Bald 78e711e8e, medians of eight rounds in position- and
-predecessor-balanced order, rival/Bald paired median ratios with 95%
+Bald deb938fd0, medians of 12 rounds in position- and
+predecessor-balanced order, RAD/Bald paired median ratios with 95%
 bootstrap intervals ("Fastest RAD" is the faster of RAD 0.9.28-alpha's two
-page modes; Bald beat both modes and LLD in all 96 rounds):
+page modes; Bald beat both modes in all 144 rounds). LLD, slower than RAD
+on every one of these applications in the previous snapshot (LLD/Bald
+2.12-3.35), is no longer timed here (`--include-lld` restores it):
 
-| Program | Bald | Fastest RAD/Bald | LLD/Bald |
+| Program | Bald | Fastest RAD/Bald | Other RAD mode/Bald |
 |---|---:|---:|---:|
-| SQLite 3.50.4 | 33.0 ms | 2.34 [2.31, 2.36] | 2.47 [2.46, 2.50] |
-| ripgrep 15.1.0 | 101.3 ms | 1.64 [1.61, 1.67] | 2.12 [2.08, 2.14] |
-| Godot 4.4.1 | 0.861 s | 1.42 [1.40, 1.44] | 3.26 [3.24, 3.29] |
-| Clang 22.1.8 | 0.742 s | 1.79 [1.78, 1.81] | 3.35 [3.32, 3.37] |
-| LLD 22.1.8 | 0.474 s | 1.69 [1.68, 1.74] | 3.04 [3.03, 3.07] |
-| Blender 4.5.3 | 1.418 s | 1.69 [1.67, 1.70] | 2.70 [2.68, 2.72] |
-| zstd 1.5.7 | 40.4 ms | 2.14 [2.10, 2.15] | 3.15 [3.08, 3.22] |
-| CPython 3.13.18 (`python313.dll`) | 65.8 ms | 1.53 [1.51, 1.54] | 2.83 [2.81, 2.86] |
-| curl 8.23.0 (`libcurl.dll`) | 39.9 ms | 1.64 [1.62, 1.64] | 2.16 [2.12, 2.18] |
-| uv 0.13.13 | 1.046 s | 1.62 [1.61, 1.63] | 2.96 [2.92, 2.97] |
-| CMake 3.31.12 (MSVC) | 0.434 s | 1.68 [1.65, 1.68] | 2.90 [2.88, 2.93] |
-| DuckDB 1.5.6 (MSVC) | 0.754 s | 1.34 [1.29, 1.35] | 2.62 [2.59, 2.65] |
-| O3DE 2610.0 MultiplayerSample launcher (MSVC, `/Zi`)¹ | 2.099 s | 1.76 [1.72, 1.78] | 4.18 [4.10, 4.22] |
+| SQLite 3.50.4 | 33.4 ms | 2.32 [2.29, 2.33] | 2.82 |
+| ripgrep 15.1.0 | 100.1 ms | 1.65 [1.64, 1.67] | 1.69 |
+| Godot 4.4.1 | 0.806 s | 1.52 [1.51, 1.53] | 1.71 |
+| Clang 22.1.8 | 0.699 s | 1.90 [1.88, 1.94] | 2.08 |
+| LLD 22.1.8 | 0.451 s | 1.79 [1.77, 1.82] | 1.97 |
+| Blender 4.5.3 | 1.347 s | 1.80 [1.76, 1.82] | 1.96 |
+| zstd 1.5.7 | 40.3 ms | 2.11 [2.10, 2.13] | 2.35 |
+| CPython 3.13.18 (`python313.dll`) | 64.4 ms | 1.58 [1.55, 1.60] | 1.82 |
+| curl 8.23.0 (`libcurl.dll`) | 39.4 ms | 1.64 [1.63, 1.65] | 2.17 |
+| uv 0.13.13 | 0.998 s | 1.70 [1.68, 1.71] | 1.82 |
+| CMake 3.31.12 (MSVC) | 0.424 s | 1.72 [1.69, 1.76] | 1.82 |
+| DuckDB 1.5.6 (MSVC) | 0.745 s | 1.35 [1.34, 1.38] | 1.50 |
 
-¹ Bald f78c1dd9f, measured the same day after the other twelve; Bald was
-fastest in all eight rounds.
-
-Against the 2026-12-07 snapshot (Bald ccbce4e55, same host and corpus),
-Bald's medians fell 9-15% for Blender, CPython, zstd, curl, DuckDB and
-CMake and 4-8% for SQLite, Clang, LLD and uv; ripgrep's rose 3%, within its
-spread (a paired run the same day measured 0.98). Godot's ratio to RAD
-dropped because RAD ran faster; Bald's time did not change.
+The geometric mean of the fastest-RAD ratios is 1.74, against 1.69 in the
+morning's snapshot (Bald 78e711e8e, same host and corpus). Bald's medians
+fell 5-6% for Godot, Clang, LLD, Blender and uv and 1-2% for CPython,
+CMake, DuckDB, ripgrep and curl; SQLite and zstd were unchanged within
+noise. RAD's large-pages mode was its faster one for the larger links, its
+normal mode for the small ones.
 
 Chromium's `chrome.dll` (pinned revision, monolithic full-debug build, 23,844
 inputs) replayed with `scripts/bench-chromium-windows.py`: 2026-12-08, the
-same EPYC 9254 host, Bald 78e711e8e, one warmup and six balanced rounds per
+same EPYC 9254 host, Bald deb938fd0, one warmup and six balanced rounds per
 arm, every output passed the runtime and LLDB probes. Paired median ratios,
-rival/Bald, with 95% bootstrap intervals; Bald was fastest in every round:
+rival/Bald, with 95% bootstrap intervals; Bald was fastest in every round
+(slowest Bald link 7.04 s, fastest rival link 24.68 s):
 
 | Linker | Median | Rival/Bald |
 |---|---:|---:|
-| Bald | 7.82 s | |
-| LLD 24 (Chromium's) | 24.42 s | 3.11 [3.04, 3.19] |
-| RAD 0.9.28-alpha, large pages | 30.29 s | 3.86 [3.77, 3.94] |
-| RAD 0.9.28-alpha | 32.99 s | 4.20 [4.12, 4.29] |
+| Bald | 7.01 s | |
+| LLD 24 (Chromium's) | 24.90 s | 3.56 [3.54, 3.58] |
+| RAD 0.9.28-alpha, large pages | 30.35 s | 4.34 [4.31, 4.36] |
+| RAD 0.9.28-alpha | 33.08 s | 4.73 [4.70, 4.76] |
 
-Bald 5e419f9316 took 10.70 s on 2026-12-06; most of the difference is
-92f34aab3, which resolves the PDB's source names on all workers.
+Bald 78e711e8e took 7.82 s the same morning and 5e419f9316 took 10.70 s on
+2026-12-06. Most of the morning's gain is parallel PDB, extraction and
+placement work, and leaving the PDB's multi-gigabyte mapped view for the
+process exit to unmap (817700ed1).
 
 RAD omits the CFG tables and CET metadata the command asks for; Bald keeps
 both.
