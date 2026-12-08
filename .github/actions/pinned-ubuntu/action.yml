@@ -1,0 +1,108 @@
+name: Pinned Ubuntu
+description: >-
+  Inside a job's pinned ubuntu:24.04 container, install every package from one
+  fixed snapshot of Ubuntu's archive and provide what GitHub's runner image
+  preinstalls, so that only a change to bald changes a job's results
+inputs:
+  i386:
+    description: Also install i386 packages (Wine's 32-bit side, gcc -m32)
+    default: 'false'
+  packages:
+    description: Further packages to install from the snapshot
+    default: ''
+runs:
+  using: composite
+  steps:
+    # Run first, after an actions/checkout without git: this action checks the
+    # repository out again once git is installed.
+    - name: Point apt at the archive snapshot
+      shell: bash
+      run: |
+        set -euo pipefail
+        snapshot=20261207T000000Z
+        echo "BALD_UBUNTU_SNAPSHOT=$snapshot" >> "$GITHUB_ENV"
+        # The snapshot service is HTTPS-only: certificates are the one package
+        # from the moving archive, and no job's results depend on them.
+        apt-get -qq -o Acquire::Retries=3 update
+        DEBIAN_FRONTEND=noninteractive apt-get -qq -o Acquire::Retries=3 install -y --no-install-recommends ca-certificates
+        # Every later apt-get, the jobs' own `sudo apt-get install` included,
+        # resolves against the snapshot and keeps what it downloads.
+        cat > /etc/apt/apt.conf.d/50bald-pinned <<EOF
+        APT::Snapshot "$snapshot";
+        Acquire::Retries "3";
+        APT::Install-Recommends "false";
+        APT::Keep-Downloaded-Packages "true";
+        Dir::Cache::Archives "$RUNNER_TEMP/apt-archives";
+        EOF
+        if [[ "${{ inputs.i386 }}" == true ]]; then
+          dpkg --add-architecture i386
+        fi
+        {
+          echo "DEBIAN_FRONTEND=noninteractive"
+          # The job's HOME is the host runner's, which Wine refuses to use as root.
+          echo "WINEPREFIX=/root/wine-prefix"
+        } >> "$GITHUB_ENV"
+    # The kernel pipes every crash to the host's systemd-coredump and apport,
+    # outside the container and whatever its core limit: with the thousands
+    # of programs the relocation grids crash on purpose, that made the ELF
+    # grid 3-8 times slower in a container. A plain pattern with the
+    # container's --ulimit core=0 writes nothing. (A privileged container
+    # sets this for the whole runner VM, which the job owns.)
+    - name: Write no core files
+      shell: bash
+      run: echo core > /proc/sys/kernel/core_pattern
+    # The snapshot never changes, so a job's packages are cached for good.
+    - uses: actions/cache@v5
+      with:
+        path: ${{ runner.temp }}/apt-archives
+        key: pinned-apt-${{ env.BALD_UBUNTU_SNAPSHOT }}-${{ runner.arch }}-${{ github.workflow }}-${{ github.job }}-${{ hashFiles('.github/workflows/**', '.github/actions/**') }}
+        restore-keys: pinned-apt-${{ env.BALD_UBUNTU_SNAPSHOT }}-${{ runner.arch }}-${{ github.workflow }}-${{ github.job }}-
+    - name: Install what GitHub's runner image preinstalls
+      shell: bash
+      run: |
+        set -euo pipefail
+        mkdir -p "$RUNNER_TEMP/apt-archives/partial"
+        apt-get -qq update
+        # sudo keeps the jobs' `sudo apt-get` lines working as root.
+        apt-get -qq install -y sudo git curl wget xz-utils zstd unzip file jq build-essential pkg-config \
+          python3 python3-venv lsb-release strace gh ${{ inputs.packages }}
+        rm -f "$RUNNER_TEMP/apt-archives/lock"
+        git config --global --add safe.directory '*'
+    - name: Install rustup
+      shell: bash
+      run: |
+        set -euo pipefail
+        # rustup 1.29.3, checked against its published SHA-256; the toolchain
+        # itself is rust-toolchain.toml's.
+        case "$(uname -m)" in
+          x86_64) target=x86_64-unknown-linux-gnu
+                  sum=b1c8cb14e30889e7e2999e6b69e62d9e9b9ffc0f4df8180564d306d9680e6c55 ;;
+          aarch64) target=aarch64-unknown-linux-gnu
+                   sum=9f608c142e0e38a78957d0661ba1dfaf0b6fb37184cfaa4b9a0aa57af6184282 ;;
+          *) echo "no pinned rustup for $(uname -m)" >&2; exit 1 ;;
+        esac
+        curl --proto '=https' --tlsv1.2 -sSfL --retry 3 -o "$RUNNER_TEMP/rustup-init" \
+          "https://static.rust-lang.org/rustup/archive/1.29.3/$target/rustup-init"
+        echo "$sum  $RUNNER_TEMP/rustup-init" | sha256sum -c --quiet
+        chmod +x "$RUNNER_TEMP/rustup-init"
+        # Root's HOME here is the runner's /github/home, not /root, which rustup
+        # takes for sudo and refuses unless its homes are given explicitly.
+        export RUSTUP_HOME="$HOME/.rustup" CARGO_HOME="$HOME/.cargo"
+        {
+          echo "RUSTUP_HOME=$RUSTUP_HOME"
+          echo "CARGO_HOME=$CARGO_HOME"
+        } >> "$GITHUB_ENV"
+        "$RUNNER_TEMP/rustup-init" -y --profile minimal --default-toolchain none --no-modify-path
+        echo "$CARGO_HOME/bin" >> "$GITHUB_PATH"
+    # The first checkout had no git; scripts read the repository's history.
+    - uses: actions/checkout@v7
+    # Scripts also run cargo outside the checkout, where rust-toolchain.toml
+    # does not reach: make its toolchain the default, not today's stable.
+    - name: Default to the pinned Rust toolchain
+      shell: bash
+      run: |
+        set -euo pipefail
+        export PATH="$CARGO_HOME/bin:$PATH"
+        channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)
+        rustup toolchain install
+        rustup default "$channel"

@@ -19,9 +19,22 @@ env:
 jobs:
   wasm:
     runs-on: ubuntu-24.04
+    # Pinned: see .github/actions/pinned-ubuntu.
+    container:
+      image: ubuntu:24.04@sha256:561618e2c15bf2397621dd04f96926663a3b5616c189cf7e38db7e82f5c538ea
+      # init reaps orphans (GitHub's PID 1 here is tail); privileged gives the
+      # job the root powers it has through sudo on the runner itself; /tmp is
+      # the runner's own filesystem, not the container's OverlayFS; no core files
+      # (see .github/actions/pinned-ubuntu).
+      options: --init --privileged -v /tmp:/tmp --ulimit core=0
+    # Container steps default to sh; the jobs' steps are written for bash.
+    defaults:
+      run:
+        shell: bash
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
+      - uses: ./.github/actions/pinned-ubuntu
       - name: Install uv
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
@@ -110,6 +123,18 @@ jobs:
 
   sdk-lto:
     runs-on: ubuntu-24.04
+    # Pinned: see .github/actions/pinned-ubuntu.
+    container:
+      image: ubuntu:24.04@sha256:561618e2c15bf2397621dd04f96926663a3b5616c189cf7e38db7e82f5c538ea
+      # init reaps orphans (GitHub's PID 1 here is tail); privileged gives the
+      # job the root powers it has through sudo on the runner itself; /tmp is
+      # the runner's own filesystem, not the container's OverlayFS; no core files
+      # (see .github/actions/pinned-ubuntu).
+      options: --init --privileged -v /tmp:/tmp --ulimit core=0
+    # Container steps default to sh; the jobs' steps are written for bash.
+    defaults:
+      run:
+        shell: bash
     timeout-minutes: 180
     env:
       BALD_THREADS: "2"
@@ -118,6 +143,7 @@ jobs:
       EMCC_SKIP_SANITY_CHECK: "1"
     steps:
       - uses: actions/checkout@v7
+      - uses: ./.github/actions/pinned-ubuntu
       - name: Install uv
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
@@ -128,7 +154,8 @@ jobs:
       - name: Build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install --no-install-recommends -y clang-18 cmake ninja-build patchelf
+          # nodejs runs the linked modules; the runner image used to supply it.
+          sudo apt-get install --no-install-recommends -y clang-18 cmake ninja-build patchelf nodejs
       - name: Restore matching LLVM development runtime
         id: llvm-cache
         uses: actions/cache/restore@v5
@@ -204,6 +231,10 @@ jobs:
       MACOSX_DEPLOYMENT_TARGET: "14.0"
     steps:
       - uses: actions/checkout@v7
+      - uses: ./.github/actions/pinned-windows
+        if: runner.os == 'Windows'
+      - uses: ./.github/actions/pinned-macos
+        if: runner.os == 'macOS'
       - name: Install uv
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:

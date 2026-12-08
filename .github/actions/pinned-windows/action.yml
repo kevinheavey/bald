@@ -1,0 +1,24 @@
+name: Pinned MSVC environment
+description: >-
+  Load the x64 developer environment with MSVC toolset 14.44 (Visual Studio
+  2022's final one, installed beside Visual Studio 2026's) and Windows SDK
+  10.0.26100.0, rather than whatever toolset the image's newest Visual Studio
+  defaults to. Later steps, scripts/windows-env.ps1 and rustc's linker lookup
+  included, use it.
+runs:
+  using: composite
+  steps:
+    - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+      with:
+        arch: x64
+        toolset: '14.44'
+        sdk: 10.0.26100.0
+    - shell: pwsh
+      run: |
+        # VsDevCmd quietly falls back when a version is missing: check both took.
+        if (-not $env:VCToolsVersion.StartsWith('14.44.')) {
+          throw "MSVC toolset is $env:VCToolsVersion, not 14.44; update .github/actions/pinned-windows"
+        }
+        if ($env:WindowsSDKVersion.TrimEnd('\') -ne '10.0.26100.0') {
+          throw "Windows SDK is $env:WindowsSDKVersion, not 10.0.26100.0; update .github/actions/pinned-windows"
+        }

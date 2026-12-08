@@ -32,9 +32,22 @@ env:
 jobs:
   build-linker:
     runs-on: ubuntu-24.04
+    # Pinned: see .github/actions/pinned-ubuntu.
+    container:
+      image: ubuntu:24.04@sha256:561618e2c15bf2397621dd04f96926663a3b5616c189cf7e38db7e82f5c538ea
+      # init reaps orphans (GitHub's PID 1 here is tail); privileged gives the
+      # job the root powers it has through sudo on the runner itself; /tmp is
+      # the runner's own filesystem, not the container's OverlayFS; no core files
+      # (see .github/actions/pinned-ubuntu).
+      options: --init --privileged -v /tmp:/tmp --ulimit core=0
+    # Container steps default to sh; the jobs' steps are written for bash.
+    defaults:
+      run:
+        shell: bash
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+      - uses: ./.github/actions/pinned-ubuntu
       - name: Install LLVM build prerequisites
         run: |
           sudo apt-get -o Acquire::Retries=3 update
@@ -69,56 +82,35 @@ jobs:
           ${{ fromJSON((inputs.arch || 'all') == 'all' && '["amd64","i386","arm64"]' ||
               format('[{0}]', toJSON(inputs.arch))) }}
     runs-on: ubuntu-24.04
-    # Every tool is pinned: GitHub's runner image cannot be, so the grid runs
-    # in a digest-pinned Ubuntu 24.04 and installs from Ubuntu's snapshot of
-    # the archive at a fixed time. known-differences.toml was triaged against
-    # these GNU ld, Wine and LLVM builds; nothing changes under it.
+    # Pinned: see .github/actions/pinned-ubuntu. known-differences.toml was
+    # triaged against these GNU ld, Wine and LLVM builds.
     container:
       image: ubuntu:24.04@sha256:561618e2c15bf2397621dd04f96926663a3b5616c189cf7e38db7e82f5c538ea
-      # GitHub's PID 1 here (tail) reaps nothing; the orphans bald's workers
-      # and Wine leave would exhaust the process limit (37,551 zombies on
-      # the AMD64 data cells alone).
-      options: --init
+      # init reaps orphans (GitHub's PID 1 here is tail): the AMD64 data cells
+      # alone left 37,551 zombies without it. privileged gives the job the root
+      # powers it has through sudo on the runner itself.
+      options: --init --privileged -v /tmp:/tmp --ulimit core=0
     defaults:
       run:
         shell: bash
-    env:
-      SNAPSHOT: 20261207T000000Z
-      # The job's HOME is the host runner's, which Wine refuses to use as
-      # root; its prefix lives in the container instead.
-      WINEPREFIX: /root/wine-prefix
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
-      # The snapshot is fixed, so its packages are cached for good: the
-      # snapshot service is slow, and a slow mirror once took 41 minutes.
-      - name: Restore downloaded packages
-        uses: actions/cache@v5
+      - uses: ./.github/actions/pinned-ubuntu
         with:
-          path: ${{ runner.temp }}/apt-archives
-          key: coff-grid-apt-${{ matrix.arch }}-${{ hashFiles('.github/workflows/deep-coff-grid.yml') }}
+          # AMD64 and i386 outputs run under Wine; ARM64 cells are structural.
+          i386: ${{ matrix.arch != 'arm64' }}
       - name: Install the grid's tools
         env:
           GRID_ARCH: ${{ matrix.arch }}
         run: |
-          # The snapshot archive is HTTPS-only; certificates are the one
-          # package from the moving archive, and the grid never sees them.
-          apt-get -o Acquire::Retries=3 update
-          apt-get -o Acquire::Retries=3 install --no-install-recommends -y ca-certificates
-          # Python runs the grid; llvm-mc, llvm-dlltool and clang assemble
-          # its cells; Ubuntu's MinGW GNU ld is a reference.
-          packages=(python3 zstd clang llvm binutils-mingw-w64-x86-64 binutils-mingw-w64-i686)
+          # llvm-mc, llvm-dlltool and clang assemble the cells; Ubuntu's MinGW
+          # GNU ld is a reference.
+          packages=(clang llvm binutils-mingw-w64-x86-64 binutils-mingw-w64-i686)
           if [[ "$GRID_ARCH" != arm64 ]]; then
-            # AMD64 and i386 outputs run under Wine; ARM64 cells are structural.
-            dpkg --add-architecture i386
             packages+=(wine wine64 wine32:i386)
           fi
-          archives="$RUNNER_TEMP/apt-archives"
-          mkdir -p "$archives/partial"
-          apt-get -o Acquire::Retries=3 update -S "$SNAPSHOT"
-          apt-get -o Acquire::Retries=3 -o Dir::Cache::Archives="$archives" \
-            -o APT::Keep-Downloaded-Packages=true -S "$SNAPSHOT" install --no-install-recommends -y "${packages[@]}"
-          rm -rf "$archives/partial" "$archives/lock"
+          apt-get install -y "${packages[@]}"
       - name: Initialize the Wine prefix
         if: matrix.arch != 'arm64'
         run: |
