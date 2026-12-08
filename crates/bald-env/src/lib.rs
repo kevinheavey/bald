@@ -162,6 +162,11 @@ vars! {
     MakeFlags = "MAKEFLAGS",
     /// Legacy Make flags.
     MFlags = "MFLAGS",
+    /// The crate Cargo is building: set for every target, and
+    /// `build_script_<name>` for a build script.
+    CargoCrateName = "CARGO_CRATE_NAME",
+    /// Set by Cargo for binary and example targets only, not for tests.
+    CargoBinName = "CARGO_BIN_NAME",
 }
 
 impl Var {

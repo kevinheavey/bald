@@ -5805,3 +5805,38 @@ fn imports_only_collected_code_uses_are_settled_without_planning_again() {
     let syms = dynsym("out");
     assert!(syms.contains("getpagesize") && !syms.contains("getpwnam") && !syms.contains("endpwent"), "{syms}");
 }
+
+/// An object a patch laid out again refers to a name only from a section
+/// the link collected; a later edit of another object newly defines that
+/// name. The reference binds nothing a full link keeps, so the patch is
+/// made: the records of the re-placed object's sections tell which are
+/// laid out, as an unchanged object's tell which the image has.
+#[test]
+fn a_new_definition_only_collected_code_of_a_re_placed_object_names_is_patched() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let mut t = TestDir::new();
+    let main = t.obj("main.c", MAIN, FLAGS);
+    let value = |more: &str| {
+        format!(
+            "extern int newfn(void) __attribute__((weak));\n\
+             int dead_user(void) {{ return newfn ? newfn() : 0; }}\n\
+             int value(int x) {{ {more} return x * 5; }}\n"
+        )
+    };
+    let greet = |body: &str| format!("{body}\nconst char *greet(void) {{ return \"hi\"; }}\n");
+    t.obj("value.c", &value(""), FLAGS);
+    t.obj("greet.c", &greet(""), FLAGS);
+    let inputs = [main, t.path("value.o"), t.path("greet.o")];
+    assert_eq!(route(&link(&t, &inputs, false).1), "full");
+    // value.o grows: laid out again by a patch.
+    t.obj("value.c", &value("volatile int pad = x; x += pad - x;"), FLAGS);
+    let (_, log) = link(&t, &inputs, false);
+    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+    // greet.o newly defines the name only value.o's collected code names.
+    t.obj("greet.c", &greet("int newfn(void) { return 3; }"), FLAGS);
+    let (_, log) = link(&t, &inputs, false);
+    assert!(!log.contains("was unresolved in unchanged code"), "{log}");
+    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+}
