@@ -2283,7 +2283,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-scan"
-version = "2.0.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-byte-search",
@@ -2382,7 +2382,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-types"
-version = "2.0.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -4275,7 +4275,7 @@ dependencies = [
 
 [[package]]
 name = "bald-section-hints"
-version = "1.1.0"
+version = "1.0.0"
 dependencies = [
  "bald-elf-abi",
  "bald-elf-types",
