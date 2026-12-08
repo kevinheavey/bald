@@ -7,7 +7,6 @@ use std::process::Command;
 /// every object before any library, so foo2.obj's `foo` wins and the
 /// library member is never loaded.
 #[test]
-#[ignore = "Bald shares LLD #31950: a library listed before the defining object is loaded and reported as a duplicate"]
 fn lld_31950_object_definition_beats_earlier_library() {
     let Some(t) = ready() else { return };
     let foo1 = asm(&t, "foo1", ".text\n.globl foo\nfoo: movl $1, %eax\n ret\n");
