@@ -575,7 +575,7 @@ fn load_resolved_input<'link>(
         return Ok(LoadedInput::Dylib(path.to_path_buf(), DylibKind::Binary, weak, data));
     }
     if data.starts_with(bald_ar::ARCHIVE_MAGIC) || data.starts_with(bald_ar::THIN_MAGIC) {
-        return load_archive(input_context, path, data, whole_archive, objc_load, diagnostics);
+        return load_archive(input_context, path, data, whole_archive, objc_load, Some(target_cputype), diagnostics);
     }
 
     Ok(LoadedInput::Object(

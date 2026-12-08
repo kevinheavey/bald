@@ -11,7 +11,6 @@ use std::path::Path;
 /// needs. ld64.lld crashes ("cannot be TLV"); ld64 skips the incompatible
 /// member and takes `_foo` from libfoo2.a.
 #[test]
-#[ignore = "Bald shares LLD #56386: the incompatible archive member hides the later definition (undefined _foo)"]
 fn lld_56386_incompatible_archive_member_does_not_hide_a_later_definition() {
     let Some(lab) = Lab::new() else { return };
     let foo = "void foo(void) {}\n";
