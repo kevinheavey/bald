@@ -28,3 +28,7 @@ workspace = true
 [[test]]
 name = "nul_terminators"
 harness = false
+
+[[test]]
+name = "replay"
+harness = false

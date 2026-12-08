@@ -456,23 +456,7 @@ pub fn write(
     let mut response_bytes = Vec::new();
     for line in &fixed {
         let bytes = bald_input_file_name::restore(line.as_bytes());
-        response_bytes.push(b'"');
-        let mut slashes = 0;
-        for &byte in bytes.iter() {
-            if windows && byte == b'\\' {
-                slashes += 1;
-                continue;
-            }
-            if windows {
-                response_bytes.extend(std::iter::repeat_n(b'\\', if byte == b'"' { slashes * 2 + 1 } else { slashes }));
-                slashes = 0;
-            } else if matches!(byte, b'\\' | b'"') {
-                response_bytes.push(b'\\');
-            }
-            response_bytes.push(byte);
-        }
-        response_bytes.extend(std::iter::repeat_n(b'\\', slashes * 2));
-        response_bytes.extend_from_slice(b"\"\n");
+        bald_response_bytes::quoting::write_argument(&mut response_bytes, &bytes, windows);
     }
     let mut tar = Vec::new();
     tar_append(&mut tar, &format!("{stem}/response.txt"), &response_bytes);

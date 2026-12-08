@@ -575,35 +575,7 @@ impl Arguments {
 
             index = start;
             let decoded_start = self.decoded.len();
-            let mut quote = None;
-            while index < bytes.len() {
-                let byte = bytes[index];
-                if quote.is_none() && response_whitespace(byte, GNU) {
-                    break;
-                }
-                if byte == b'\\'
-                    && (!GNU || bald_response_bytes::gnu_response_escapes(quote, bytes.get(index + 1).copied()))
-                {
-                    index += 1;
-                    if index < bytes.len() {
-                        if !GNU || bytes[index] != b'\n' {
-                            self.decoded.push(bytes[index]);
-                        }
-                        index += 1;
-                    } else if !GNU {
-                        self.decoded.push(b'\\');
-                    }
-                } else if quote == Some(byte) {
-                    quote = None;
-                    index += 1;
-                } else if quote.is_none() && matches!(byte, b'"' | b'\'') {
-                    quote = Some(byte);
-                    index += 1;
-                } else {
-                    self.decoded.push(byte);
-                    index += 1;
-                }
-            }
+            index += bald_response_bytes::quoting::posix_word::<GNU>(&bytes[index..], &mut self.decoded);
             std::str::from_utf8(&self.decoded[decoded_start..])
                 .map_err(|_| anyhow::anyhow!("non-UTF-8 argument in response file"))?;
             spans.push(Span::decoded(decoded_start, self.decoded.len()));
@@ -636,32 +608,7 @@ impl Arguments {
             }
             index = start;
             let decoded_start = self.decoded.len();
-            let mut quoted = false;
-            while index < bytes.len() && (quoted || !windows_response_whitespace(bytes[index])) {
-                let slash_start = index;
-                while index < bytes.len() && bytes[index] == b'\\' {
-                    index += 1;
-                }
-                let slashes = index - slash_start;
-                if index < bytes.len() && bytes[index] == b'"' {
-                    self.decoded.extend(std::iter::repeat_n(b'\\', slashes / 2));
-                    index += 1;
-                    if slashes % 2 != 0 || (quoted && index < bytes.len() && bytes[index] == b'"') {
-                        self.decoded.push(b'"');
-                        if slashes % 2 == 0 {
-                            index += 1;
-                        }
-                    } else {
-                        quoted = !quoted;
-                    }
-                } else {
-                    self.decoded.extend_from_slice(&bytes[slash_start..index]);
-                    if index < bytes.len() && (quoted || !windows_response_whitespace(bytes[index])) {
-                        self.decoded.push(bytes[index]);
-                        index += 1;
-                    }
-                }
-            }
+            index += bald_response_bytes::quoting::windows_word(&bytes[index..], &mut self.decoded);
             std::str::from_utf8(&self.decoded[decoded_start..])?;
             spans.push(Span::decoded(decoded_start, self.decoded.len()));
         }

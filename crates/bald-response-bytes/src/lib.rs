@@ -1,4 +1,6 @@
 //! Response text decoding and the cold native-byte tokenizer.
+pub mod quoting;
+
 use anyhow::{Result, bail};
 
 pub enum Content {
@@ -75,15 +77,6 @@ pub fn response_whitespace(byte: u8, gnu: bool) -> bool {
     }
 }
 
-#[inline]
-pub fn gnu_response_escapes(quote: Option<u8>, next: Option<u8>) -> bool {
-    match quote {
-        Some(b'\'') => false,
-        Some(b'"') => matches!(next, None | Some(b'\\' | b'"' | b'$' | b'`' | b'\n')),
-        _ => true,
-    }
-}
-
 /// Native tokens use the same POSIX or Windows quotation rules as UTF-8
 /// response files, then share the ordinary typed argv transport.
 pub fn tokens(bytes: &[u8], windows: bool, gnu: bool) -> Result<Vec<String>> {
@@ -102,54 +95,13 @@ pub fn tokens(bytes: &[u8], windows: bool, gnu: bool) -> Result<Vec<String>> {
             break;
         }
         let mut token = Vec::new();
-        let mut quote = None;
-        while at < bytes.len() && (quote.is_some() || !whitespace(bytes[at])) {
-            let byte = bytes[at];
-            if windows {
-                let first = at;
-                while at < bytes.len() && bytes[at] == b'\\' {
-                    at += 1;
-                }
-                let slashes = at - first;
-                if bytes.get(at) == Some(&b'"') {
-                    token.extend(std::iter::repeat_n(b'\\', slashes / 2));
-                    at += 1;
-                    if slashes % 2 != 0 || quote.is_some() && bytes.get(at) == Some(&b'"') {
-                        token.push(b'"');
-                        if slashes % 2 == 0 {
-                            at += 1;
-                        }
-                    } else {
-                        quote = if quote.is_some() { None } else { Some(b'"') };
-                    }
-                } else {
-                    token.extend_from_slice(&bytes[first..at]);
-                    if at < bytes.len() && (quote.is_some() || !whitespace(bytes[at])) {
-                        token.push(bytes[at]);
-                        at += 1;
-                    }
-                }
-            } else if byte == b'\\' && (!gnu || gnu_response_escapes(quote, bytes.get(at + 1).copied())) {
-                at += 1;
-                if at < bytes.len() {
-                    if !gnu || bytes[at] != b'\n' {
-                        token.push(bytes[at]);
-                    }
-                    at += 1;
-                } else if !gnu {
-                    token.push(b'\\');
-                }
-            } else if quote == Some(byte) {
-                quote = None;
-                at += 1;
-            } else if quote.is_none() && matches!(byte, b'"' | b'\'') {
-                quote = Some(byte);
-                at += 1;
-            } else {
-                token.push(byte);
-                at += 1;
-            }
-        }
+        at += if windows {
+            quoting::windows_word(&bytes[at..], &mut token)
+        } else if gnu {
+            quoting::posix_word::<true>(&bytes[at..], &mut token)
+        } else {
+            quoting::posix_word::<false>(&bytes[at..], &mut token)
+        };
         token.truncate(nul_len(&token));
         #[cfg(unix)]
         {

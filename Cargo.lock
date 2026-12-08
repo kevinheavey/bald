@@ -16802,6 +16802,7 @@ dependencies = [
  "bald-output-io",
  "bald-rayon",
  "bald-response",
+ "bald-response-bytes",
  "rustc-hash",
 ]
 
