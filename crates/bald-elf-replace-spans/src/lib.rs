@@ -1,5 +1,7 @@
 //! Sets of address ranges a re-placing patch looks addresses up in.
 
+use std::num::NonZeroU64;
+
 /// Address ranges, for quick lookups.
 pub struct Spans(Vec<(u64, u64)>);
 
@@ -85,19 +87,102 @@ pub fn holding(ranges: impl Iterator<Item = (u64, u64)>) -> impl Fn(u64, u64) ->
     Taken { all: ranges.collect(), ..Taken::default() }.holds()
 }
 
+// Keep the best-fit ordering (size, then start). Every stored room has a
+// representable exclusive end, including tails returned to the free list.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Room {
+    size: u64,
+    start: u64,
+}
+
+impl Room {
+    fn new(start: u64, size: u64) -> Option<Self> {
+        start.checked_add(size)?;
+        Some(Self { size, start })
+    }
+
+    fn place(self, size: u64, align: NonZeroU64) -> Option<(u64, Self)> {
+        // The minimum room is tried before the size-filtered search. Skip alignment work if it is too small.
+        if self.size < size {
+            return None;
+        }
+        let align = align.get();
+        let padding = if align.is_power_of_two() {
+            self.start.wrapping_neg() & (align - 1)
+        } else {
+            padding_from_remainder(self.start % align, align)
+        };
+        self.split(size, padding)
+    }
+
+    fn split(self, size: u64, padding: u64) -> Option<(u64, Self)> {
+        let left = self.size.checked_sub(size)?.checked_sub(padding)?;
+        let at = self.start + padding;
+        Some((at, Self { start: at + size, size: left }))
+    }
+}
+
+fn padding_from_remainder(rem: u64, align: u64) -> u64 {
+    if rem == 0 { 0 } else { align - rem }
+}
+
+#[derive(Default)]
+struct FreeRooms {
+    rooms: std::collections::BTreeSet<Room>,
+    // Equal-sized ELF sections often repeat the same request after a bounded scan fails.
+    last_miss: Option<(u64, NonZeroU64)>,
+}
+
+impl FreeRooms {
+    fn give(&mut self, room: Room) {
+        self.rooms.insert(room);
+        // A smaller room falls outside the cached request's search range.
+        if self.last_miss.is_some_and(|(size, _)| room.size >= size) {
+            self.last_miss = None;
+        }
+    }
+
+    fn take(&mut self, size: u64, align: NonZeroU64) -> Option<u64> {
+        if self.last_miss == Some((size, align)) {
+            return None;
+        }
+        let (at, tail) = if let Some(placed) = self.rooms.first()?.place(size, align) {
+            self.rooms.pop_first();
+            placed
+        } else {
+            let mut candidates = self.rooms.range(Room { size, start: 0 }..).take(64);
+            let Some((room, placed)) =
+                candidates.find_map(|&room| room.place(size, align).map(|placed| (room, placed)))
+            else {
+                self.last_miss = Some((size, align));
+                return None;
+            };
+            self.rooms.remove(&room);
+            placed
+        };
+        // Removing any room can bring a new candidate into the first 64.
+        self.last_miss = None;
+        if tail.size >= 16 {
+            self.rooms.insert(tail);
+        }
+        Some(at)
+    }
+}
+
 /// The places an object's sections had that nothing outside it knows:
 /// what it has now goes there again, where it fits, before a patch
 /// segment's unused room is taken for it.
 #[derive(Default)]
-pub struct Own(Vec<std::collections::BTreeSet<(u64, u64)>>);
+pub struct Own(Vec<FreeRooms>);
 
 impl Own {
     /// A place of a `kind`: only sections that ask for the kind go there.
     pub fn give(&mut self, kind: usize, start: u64, size: u64) {
+        let Some(room) = Room::new(start, size) else { return };
         if self.0.len() <= kind {
-            self.0.resize(kind + 1, std::collections::BTreeSet::new());
+            self.0.resize_with(kind + 1, FreeRooms::default);
         }
-        self.0[kind].insert((size, start));
+        self.0[kind].give(room);
     }
 
     /// A place for `size` bytes at `align` among the kinds, the first asked
@@ -107,28 +192,13 @@ impl Own {
     /// few, left those few in slivers, and the tables took new room in
     /// every patch until a segment was full.)
     pub fn take(&mut self, kinds: &[usize], size: u64, align: u64) -> Option<u64> {
-        let align = align.max(1);
-        for &kind in kinds {
-            let Some(places) = self.0.get_mut(kind) else {
-                continue;
-            };
-            let fit = |&&(room, start): &&(u64, u64)| start.div_ceil(align) * align - start + size <= room;
-            // Few are passed over: one of another alignment's leavings.
-            let Some(&(room, start)) = places.range((size, 0)..).take(64).find(fit) else {
-                continue;
-            };
-            places.remove(&(room, start));
-            let at = start.div_ceil(align) * align;
-            // What is left after it serves another; a few bytes serve none.
-            let left = start + room - (at + size);
-            if left >= 16 {
-                places.insert((left, at + size));
-            }
-            return Some(at);
-        }
-        None
+        let align = NonZeroU64::new(align).unwrap_or(NonZeroU64::MIN);
+        kinds.iter().find_map(|&kind| self.0.get_mut(kind)?.take(size, align))
     }
 }
+
+#[cfg(kani)]
+mod proofs;
 
 #[cfg(test)]
 mod tests {
