@@ -3,6 +3,7 @@
 
 use bald_test_support_base::elf_tools::tools_available;
 use bald_test_support_host_tools::asm_links::AsmLinks;
+use bald_test_support_host_tools::clang_targets;
 use bald_test_support_host_tools::elf_image::Image;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::PathBuf;
@@ -11,7 +12,7 @@ const TARGETS: [(&str, u32); 3] =
     [("powerpc64le-linux-gnu", 2), ("powerpc64-linux-gnu", 2), ("powerpc64-linux-gnu", 1)];
 
 fn ready() -> bool {
-    tools_available(&["clang", "readelf"])
+    tools_available(&["clang", "readelf"]) && clang_targets(&["powerpc64le-linux-gnu", "powerpc64-linux-gnu"])
 }
 
 /// LLD and bald under both personalities for ELFv2; bald alone for ELFv1.
