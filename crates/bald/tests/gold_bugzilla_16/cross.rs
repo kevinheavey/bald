@@ -128,7 +128,6 @@ fn pr_28234_aarch64_emit_relocs_offsets_follow_their_instructions() {
 /// on Device memory or with alignment checking). The literal a veneer's
 /// `ldr x16, <lit>` reads must be 8-aligned, for absolute and PIC veneers.
 #[test]
-#[ignore = "Bald follows LLD here: ld.lld 18's AArch64AbsLongThunk literal can also be only 4-aligned (gold PR 28314)"]
 fn pr_28314_aarch64_veneer_literal_is_8_aligned() {
     let Some(f) = Fixture::new(&["aarch64-linux-gnu-as"]) else { return };
     // Three instructions put the veneer at 4 mod 8 if it is merely 4-aligned.
