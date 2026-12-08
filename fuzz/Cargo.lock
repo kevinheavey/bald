@@ -954,6 +954,7 @@ dependencies = [
  "bald-error",
  "bald-input-file-name",
  "bald-input-name",
+ "bald-rayon",
  "bstr",
  "memchr",
  "rustc-hash",
@@ -1484,7 +1485,7 @@ dependencies = [
 
 [[package]]
 name = "bald-env"
-version = "2.5.0"
+version = "2.6.0"
 dependencies = [
  "bald-default-cache",
  "windows-sys",
