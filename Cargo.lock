@@ -11319,6 +11319,7 @@ dependencies = [
  "bald-output-image-edits",
  "bald-output-io",
  "bald-output-kept",
+ "bald-output-oversized",
  "bald-output-patch",
  "bald-output-plt",
  "bald-output-policy",
@@ -12491,6 +12492,16 @@ dependencies = [
  "linux-raw-sys",
  "memmap2",
  "tempfile",
+]
+
+[[package]]
+name = "bald-output-oversized"
+version = "1.0.0"
+dependencies = [
+ "bald-execution",
+ "bald-output-io",
+ "bald-output-prepare",
+ "memmap2",
 ]
 
 [[package]]
