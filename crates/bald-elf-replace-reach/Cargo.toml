@@ -9,6 +9,9 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-elf-replace-object.workspace = true
+bald-elf-replace-eh.workspace = true
+bald-elf-types.workspace = true
 bald-binary-read.workspace = true
 bald-input-cache-io.workspace = true
 bytemuck.workspace = true

@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 
 from elf_facts import Elf
+from elf_verify import Checker
 from static_elf_verification import require, section
 from static_relink_benchmark import timings
 
@@ -77,6 +78,92 @@ def history(work, linker, cc, archive, source, api, baseline, pairs):
                 variants, stages, pairs, archive.name)
 
 
+def structural(work, driver, archive, api, baseline, pairs):
+    env = dict(os.environ, BALD_CACHE=str(work / "cache"))
+    def run(args, **kwargs):
+        return subprocess.run(args, cwd=work, check=True, capture_output=True, text=True, **kwargs)
+    run(["as", "-o", "entry.o"], input=ENTRY)
+    if api == "adler32":
+        # SysV's call alignment, followed by Adler-32 of the three stack bytes.
+        call = ("sub $8,%rsp\nmovl $0x636261,(%rsp)\nmov %rsp,%rsi\nmov $1,%edi\nmov $3,%edx\n"
+                "call adler32\nadd $8,%rsp\ncmpl $0x024d0127,%eax\nsete %al\nmovzbl %al,%eax\nret")
+    else:
+        api = "_kBrotliContextLookupTable"
+        call = f"movzbl {api}+89(%rip),%eax\nret"
+    rows = run(["nm", "-g", "--defined-only", archive]).stdout.splitlines()
+    names = {row.split()[-1] for row in rows if len(row.split()) >= 3}
+    args = ["-static", "--gc-sections", "--eh-frame-hdr", "-e", "_start", "entry.o", "probe.o", archive]
+    variants = []
+    for stage, active in enumerate([True, False, True, False]):
+        body = call if active else "mov $9,%eax\nret"
+        run(["as", "-o", "probe.o"], input=(
+            '.section .text.probe,"ax",@progbits\n.globl probe\n.type probe,@function\nprobe:\n.cfi_startproc\n' +
+            body + '\n.fill 80-(.-probe),1,0x90\n.cfi_endproc\n.size probe,.-probe\n.section .note.GNU-stack,"",@progbits\n'))
+        variants.append(("probe.o", (work / "probe.o").read_bytes()))
+        result = run([driver, "--incremental", "--stats", "--no-fork", "--threads=1", "--build-id=none", "-o", "out", *args], env=env)
+        if stage:
+            require("bald: replace-link:" in result.stderr, result.stderr)
+        run([driver.name, "--build-id=none", "-o", "fresh", *args])
+        observations = []
+        for name in ("out", "fresh"):
+            path = work / name
+            elf = Elf(path.read_bytes())
+            checker = Checker(elf)
+            checker.eh_frame()
+            require(not checker.problems, checker.problems)
+            tables = {}
+            for sym in elf.symbols(section(elf, ".symtab")):
+                if sym["name"] in names and sym["shndx"]:
+                    sec = elf.sections[sym["shndx"]]
+                    off = sym["value"] - sec["addr"]
+                    tables[sym["name"]] = (sym["bind"], sym["type"], sym["size"], elf.body(sec)[off:off+sym["size"]])
+            require((api in tables) == active, (api, stage, tables.keys()))
+            # The real selected library contributions contain no address-dependent fields.
+            notes = [elf.body(sec) for sec in elf.sections if sec["name"] == ".note.gnu.property"]
+            stack = [ph["flags"] for ph in elf.segments if ph["type"] == 0x6474e551]
+            status = subprocess.run([path]).returncode
+            expected = (1 if api == "adler32" else tables[api][3][89]) if active else 9
+            require(status == expected, (name, stage, status, expected))
+            observations.append((tables, notes, stack))
+        require(observations[0] == observations[1], (driver.name, archive.name, stage))
+    if baseline:
+        stages = [("cold", 0, ()), ("null", None, ("null-link",)), ("remove", 1, ("replace-link",)),
+                  ("restore", 2, ("replace-link",))]
+        timings(work, (baseline, driver), ["--incremental", "--no-fork", "--threads=1", "--build-id=none", "-o", "out", *args],
+                variants, stages, pairs, f"{archive.name} member changes, {driver.name}", {"remove", "restore"})
+
+
+def changed_features(work, driver):
+    # With CET on the direct inputs, the last no-note archive member clears
+    # IBT/SHSTK. Its retirement changes the process contract even if the
+    # remaining functions all fit at their cached addresses.
+    note = ('.section .note.gnu.property,"a",@note\n.balign 8\n.long 4,16,5\n.asciz "GNU"\n'
+            '.long 0xc0000002,4,3,0\n')
+    stack = '.section .note.GNU-stack,"",@progbits\n'
+    def asm(name, body):
+        subprocess.run(["as", "-o", name], input=body, cwd=work, text=True, check=True)
+    asm("entry.o", ENTRY + note)
+    asm("optional.o", '.text\n.globl optional\n.type optional,@function\noptional: mov $7,%eax\nret\n' + stack)
+    subprocess.run(["ar", "rcs", "optional.a", "optional.o"], cwd=work, check=True)
+    env = dict(os.environ, BALD_CACHE=str(work / "cache"))
+    observed = []
+    args = ["-static", "--gc-sections", "-e", "_start", "entry.o", "probe.o", "optional.a"]
+    for live in (True, False, True):
+        body = "jmp optional" if live else "mov $9,%eax\nret"
+        asm("probe.o", '.text\n.globl probe\n.type probe,@function\nprobe: ' + body + '\n' + stack + note)
+        subprocess.run([driver, "--incremental", "--no-fork", "--threads=1", "--build-id=none", "-o", "out", *args],
+                       cwd=work, env=env, capture_output=True, check=True)
+        subprocess.run([driver.name, "--build-id=none", "-o", "fresh", *args], cwd=work, check=True)
+        properties = []
+        for image in ("out", "fresh"):
+            elf = Elf((work / image).read_bytes())
+            properties.append([elf.body(s) for s in elf.sections if s["name"] == ".note.gnu.property"])
+            require(subprocess.run([work / image]).returncode == (7 if live else 9), (image, live))
+        require(properties[0] == properties[1], (driver.name, live, properties))
+        observed.append(properties[0])
+    require(observed[0] != observed[1] and observed[0] == observed[2], observed)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("linker", type=Path)
@@ -93,7 +180,24 @@ def main():
         archive = Path(result).resolve(strict=True)
         with tempfile.TemporaryDirectory() as directory:
             history(Path(directory), linker, args.cc, archive, source, api, baseline, args.pairs)
-    print("Verified zlib and Brotli calls, six executable images and four incremental patches.")
+        for flavor in ("ld.bfd", "ld.lld"):
+            with tempfile.TemporaryDirectory() as directory:
+                work = Path(directory)
+                candidate = work / flavor
+                candidate.symlink_to(linker)
+                old = None
+                if baseline:
+                    (work / "baseline").mkdir()
+                    old = work / "baseline" / flavor
+                    old.symlink_to(baseline)
+                structural(work, candidate, archive, api, old, args.pairs)
+    for flavor in ("ld.bfd", "ld.lld"):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            driver = work / flavor
+            driver.symlink_to(linker)
+            changed_features(work, driver)
+    print("Verified zlib and Brotli calls, six byte-edit images and sixteen archive-selection images, including twelve structural patches.")
 
 
 if __name__ == "__main__":

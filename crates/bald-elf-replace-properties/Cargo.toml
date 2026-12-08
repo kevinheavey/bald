@@ -9,6 +9,7 @@ repository.workspace = true
 description.workspace = true
 
 [dependencies]
+bald-elf-replace-inputs.workspace = true
 bald-elf-types.workspace = true
 bald-args-elf.workspace = true
 bald-args-diagnostics.workspace = true

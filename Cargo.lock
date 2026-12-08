@@ -3571,6 +3571,7 @@ dependencies = [
  "bald-elf-replace",
  "bald-elf-replace-elf",
  "bald-elf-replace-image",
+ "bald-elf-replace-inputs",
  "bald-elf-replace-notes",
  "bald-elf-replace-state",
  "bald-elf-types",
@@ -3600,6 +3601,9 @@ name = "bald-elf-replace-reach"
 version = "1.0.0"
 dependencies = [
  "bald-binary-read",
+ "bald-elf-replace-eh",
+ "bald-elf-replace-object",
+ "bald-elf-types",
  "bald-input-cache-io",
  "bytemuck",
  "memmap2",

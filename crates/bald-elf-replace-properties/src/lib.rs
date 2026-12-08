@@ -33,15 +33,45 @@ impl Options {
 pub fn verify(
     image: &mut Image<'_>,
     changed: &[Changed<'_>],
-    population: &Population<'_, '_, '_>,
+    shelf: &bald_elf_replace_inputs::Shelf<'_, '_, '_>,
     options: &Options,
     lld: bool,
 ) -> Result<(), String> {
     if image.elf.header.machine != bald_elf_types::EM_X86_64 {
         return Err(bald_elf_replace_notes::GNU_PROPERTIES.into());
     }
-    let context = population.context;
+    let population =
+        Population { loaded: shelf.loaded, changes: shelf.others.changes, state: shelf.state, context: shelf.context };
     let sources = population.sources(changed, &options.donors)?;
+    verify_sources(image, sources, population.context, options, lld, false)
+}
+
+/// Recompute the actual aggregate for the complete current static link,
+/// including the archive members selected for this revision.
+impl Options {
+    pub fn verify_selected(
+        &self,
+        image: &mut Image<'_>,
+        sources: Vec<(&str, &[u8])>,
+        context: &bald_input_load::InputContext<'_>,
+        lld: bool,
+    ) -> Result<(), String> {
+        verify_sources(image, sources, context, self, lld, true)
+    }
+}
+
+fn verify_sources(
+    image: &mut Image<'_>,
+    sources: Vec<(&str, &[u8])>,
+    context: &bald_input_load::InputContext<'_>,
+    options: &Options,
+    lld: bool,
+    selected: bool,
+) -> Result<(), String> {
+    if selected && !options.donors.is_empty() {
+        return Err("selected property proof requires ordinary direct inputs".into());
+    }
+    let owners = selected.then(|| sources.iter().map(|(_, bytes)| (bytes.as_ptr() as usize, bytes.len())).collect());
     let configs = bald_elf_needed::paths::configuration_files(context, &options.sysroot).map_err(|e| e.to_string())?;
     let mut files: Vec<FileRef<'_>> = Vec::new();
     let mut inputs = Vec::new();
@@ -80,6 +110,13 @@ pub fn verify(
         }
         if elf.header.kind != bald_elf_types::ET_REL || elf.header.machine != bald_elf_types::EM_X86_64 {
             return Err(format!("unclassified property target {name} needs a full link"));
+        }
+        if selected
+            && bald_elf_replace_notes::properties(&elf)?
+                .iter()
+                .any(|(&kind, value)| kind != bald_elf_types::GNU_PROPERTY_X86_FEATURE_1_AND || value.len() != 4)
+        {
+            return Err("the selected archive has unsupported GNU properties".into());
         }
         let file =
             bald_input_parse::parse_object(context.storage(), "<property proof>", data).map_err(|e| e.to_string())?;
@@ -126,5 +163,8 @@ pub fn verify(
             (property.kind, bytes[8..8 + property.size as usize].to_vec())
         })
         .collect();
-    image.verify_properties(&payloads)
+    match owners {
+        Some(owners) => image.verify_selected_properties(&payloads, owners),
+        None => image.verify_properties(&payloads),
+    }
 }

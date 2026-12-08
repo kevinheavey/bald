@@ -7,10 +7,10 @@ use bald_elf_replace::Changed;
 use bald_elf_replace_image::Image;
 use bald_elf_replace_inputs::Shelf;
 use bald_elf_replace_object::Object;
-use bald_elf_replace_reach::walk;
+use bald_elf_replace_reach::{input::ordinary, walk};
 use bald_elf_types::{
-    EM_X86_64, R_X86_64_64, R_X86_64_PC32, R_X86_64_PLT32, SHF_ALLOC, SHF_EXECINSTR, SHF_WRITE, SHT_NOBITS,
-    SHT_PROGBITS, STB_GLOBAL, STB_LOCAL, STB_WEAK, STT_FUNC, STT_NOTYPE, STT_OBJECT,
+    EM_X86_64, R_X86_64_64, R_X86_64_PC32, R_X86_64_PLT32, STB_GLOBAL, STB_LOCAL, STB_WEAK, STT_FUNC, STT_NOTYPE,
+    STT_OBJECT,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -26,49 +26,6 @@ struct Input<'a> {
 pub struct Population<'a> {
     inputs: Vec<Input<'a>>,
     dead: FxHashSet<Vec<u8>>,
-}
-
-/// The supported sections have ordinary script placement, and each nonempty
-/// one has a unique external definition that witnesses its previous presence.
-/// Unwind records may refer back to code only through FDE initial locations.
-fn ordinary(object: &Object<'_>) -> bool {
-    if object.elf.header.machine != EM_X86_64 || !object.groups.is_empty() {
-        return false;
-    }
-    for (index, section) in object.elf.sections.iter().enumerate().filter(|(i, _)| object.allocated(*i)) {
-        let name = object.section_name(index);
-        if name == b".eh_frame" {
-            if section.flags != SHF_ALLOC || section.kind != SHT_PROGBITS {
-                return false;
-            }
-            let frames = object.elf.bytes(index).and_then(|bytes| bald_elf_replace_eh::parse(bytes).ok());
-            let Some(frames) = frames else { return false };
-            let relocs = object.relocations_of(index);
-            if relocs.len() != frames.fdes.len()
-                || !frames.fdes.iter().zip(relocs).all(|(fde, rela)| {
-                    fde.lsda.is_none()
-                        && rela.offset == fde.begin as u64
-                        && rela.kind == R_X86_64_PC32
-                        && object.symbols.get(rela.sym as usize).is_some_and(|s| {
-                            s.binding() == STB_LOCAL && s.in_section() && object.allocated(s.shndx as usize)
-                        })
-                })
-            {
-                return false;
-            }
-            continue;
-        }
-        let ordinary_name = [b".text".as_slice(), b".rodata", b".data", b".bss"].iter().any(|prefix| {
-            name.strip_prefix(*prefix).is_some_and(|suffix| suffix.is_empty() || suffix.starts_with(b"."))
-        });
-        if !ordinary_name
-            || !matches!(section.kind, SHT_NOBITS | SHT_PROGBITS)
-            || section.flags & !(SHF_ALLOC | SHF_EXECINSTR | SHF_WRITE | SHF_GNU_RETAIN) != 0
-        {
-            return false;
-        }
-    }
-    true
 }
 
 pub fn read<'a>(
@@ -115,7 +72,7 @@ pub fn read<'a>(
             continue;
         }
         let Ok(object) = Object::parse(data) else { return Ok(None) };
-        if !ordinary(&object) {
+        if !ordinary(&object, false) {
             return Ok(None);
         }
         files.push((key.to_owned(), object));

@@ -13,6 +13,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 pub struct Selection<'a> {
     population: Population<'a>,
     selected: Vec<String>,
+    properties: bool,
     hashes: Vec<(String, u64)>,
     changes: Vec<(String, &'a [u8], MemberEdit)>,
     definitions: FxHashMap<&'a [u8], usize>,
@@ -25,24 +26,25 @@ enum MemberEdit {
     Retire,
 }
 
+type PropertySources<'a> = Vec<(&'a str, &'a [u8])>;
 type Files<'a> = Vec<(String, Object<'a>)>;
 
 struct Symbols<'a> {
     member: Member<&'a [u8]>,
     weak_references: Vec<&'a [u8]>,
+    ordinary: bool,
 }
 fn symbols<'a>(object: &Object<'a>) -> Option<Symbols<'a>> {
     let mut defined = Vec::new();
     let mut requested = Vec::new();
     let mut weak_references = Vec::new();
-    if !ordinary(object) {
+    let mut plain = true;
+    if object.elf.header.machine != bald_elf_types::EM_X86_64 {
         return None;
     }
     for (i, s) in object.symbols.iter().enumerate().filter(|(_, s)| s.binding() != STB_LOCAL) {
         let name = object.symbol_name(i);
         if !matches!(s.binding(), STB_GLOBAL | STB_WEAK)
-            || s.visibility() != 0
-            || !matches!(s.kind(), STT_NOTYPE | STT_FUNC | STT_OBJECT)
             || name.is_empty()
             || name.contains(&b'@')
             || name.starts_with(b"__start_")
@@ -50,22 +52,20 @@ fn symbols<'a>(object: &Object<'a>) -> Option<Symbols<'a>> {
         {
             return None;
         }
+        plain &= s.visibility() == 0 && matches!(s.kind(), STT_NOTYPE | STT_FUNC | STT_OBJECT);
         if s.shndx == 0 {
             if s.binding() == STB_WEAK {
-                if s.kind() != STT_NOTYPE || s.size != 0 {
-                    return None;
-                }
+                plain &= s.kind() == STT_NOTYPE && s.size == 0;
                 weak_references.push(name);
             } else {
                 requested.push(name);
             }
-        } else if s.in_section() && !object.ignored_by_patch(s.shndx as usize) {
-            defined.push((name, if s.binding() == STB_WEAK { Binding::Weak } else { Binding::Strong }));
         } else {
-            return None;
+            plain &= s.in_section() && !object.ignored_by_patch(s.shndx as usize);
+            defined.push((name, if s.binding() == STB_WEAK { Binding::Weak } else { Binding::Strong }));
         }
     }
-    Some(Symbols { member: Member { definitions: defined, demands: requested }, weak_references })
+    Some(Symbols { member: Member { definitions: defined, demands: requested }, weak_references, ordinary: plain })
 }
 
 fn members<'a>(archive: &str, bytes: &'a [u8]) -> Option<Files<'a>> {
@@ -207,6 +207,7 @@ pub fn read<'a>(
     all.extend(archived);
     let mut providers = FxHashMap::default();
     let mut rows = Vec::new();
+    let mut plain = Vec::new();
     let mut weak = Vec::new();
     let mut contested = FxHashSet::default();
     for (i, (_, object)) in all.iter().enumerate() {
@@ -216,6 +217,7 @@ pub fn read<'a>(
                 contested.insert(name);
             }
         }
+        plain.push(symbols.ordinary);
         rows.push(symbols.member);
         weak.extend(symbols.weak_references.into_iter().map(|name| (i, name)));
     }
@@ -280,6 +282,17 @@ pub fn read<'a>(
             old.insert(o.key.as_str());
         }
     }
+    // An inactive archive member supplies only index facts. Sections and
+    // metadata matter for every new selected input and every old owner we retire.
+    let mut properties = image.elf.find(b".note.gnu.property").is_some();
+    for (i, (key, object)) in all.iter().enumerate() {
+        if selected[i] || old.contains(key.as_str()) {
+            if !plain[i] || !ordinary(object, true) {
+                return None;
+            }
+            properties |= object.elf.find(b".note.gnu.property").is_some();
+        }
+    }
     let mut changes = Vec::new();
     let mut keys = Vec::new();
     let mut hashes = Vec::new();
@@ -296,6 +309,16 @@ pub fn read<'a>(
         if !changed_archives.contains_key(key.split_once('(')?.0) || !known.contains_key(key) {
             return None;
         }
+        // A physically removed member can have supplied the executable stack.
+        if !image
+            .elf
+            .segments
+            .iter()
+            .any(|s| s.kind == bald_elf_types::PT_GNU_STACK && s.flags & bald_elf_types::PF_X == 0)
+        {
+            return Some(Outcome::FullLink("cannot recover removed member's stack requirement"));
+        }
+        properties = true; // Its previous note bytes are unavailable.
         changes.push((key.to_owned(), bald_elf_replace_object::empty(), MemberEdit::Rewrite(0)));
     }
     for (i, (key, object)) in all.iter().enumerate().skip(direct) {
@@ -364,10 +387,24 @@ pub fn read<'a>(
     for input in &mut population.inputs {
         input.adopt |= readers.contains(input.key.as_str());
     }
-    Some(Outcome::Selected(Selection { population, selected: keys, hashes, changes, definitions, rebound }))
+    Some(Outcome::Selected(Selection { population, selected: keys, properties, hashes, changes, definitions, rebound }))
 }
 
 impl<'a> Selection<'a> {
+    /// Materialize the complete selected property population only for a
+    /// link that needs it. Even a no-note direct input affects AND features.
+    pub fn property_sources<'s>(&'s self, shelf: &'s Shelf<'_, '_, '_>) -> Result<Option<PropertySources<'s>>, String> {
+        if !self.properties {
+            return Ok(None);
+        }
+        let mut sources: Vec<_> = self.population.inputs.iter().map(|i| (i.key.as_str(), i.bytes)).collect();
+        let present: FxHashSet<_> = sources.iter().map(|&(key, _)| key).collect();
+        for key in shelf.order.keys().filter(|key| !key.ends_with(".a") && !present.contains(key.as_str())) {
+            sources.push((key.as_str(), shelf.others.mapped(key).1.ok_or("cannot read a selected property input")?));
+        }
+        Ok(Some(sources))
+    }
+
     /// Every selected direct or member object that referred to this symbol
     /// weakly is being rewritten for the new binding.
     pub fn rebound(&self) -> &FxHashMap<&'a [u8], bald_elf_replace_plan::WeakBinding> {

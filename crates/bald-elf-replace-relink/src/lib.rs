@@ -402,6 +402,11 @@ fn place(
     let settled = std::cell::RefCell::new((Vec::new(), Vec::new(), Vec::new()));
     let roots = ordinary.then_some(&attempt.required);
     let gc = complete::gc::Collection::read(&parsed, &shelf, &changed, roots, attempt.default_hooks, demand)?;
+    if let complete::gc::Collection::Archive(s) = &gc
+        && let Some(inputs) = s.property_sources(&shelf)?
+    {
+        attempt.property_options.verify_selected(&mut parsed, inputs, context, attempt.lld)?;
+    }
     if replay && changed.is_empty() && matches!(&gc, complete::gc::Collection::Archive(s) if s.unchanged()) {
         commit(cache, &attempt.changes, &[]);
         bald_input_cache_state::set_recent_fast_relink_best_effort(cache, true);
@@ -562,16 +567,11 @@ fn place(
                 bald_elf_replace::patch(&parsed, state.clone(), &changed, &options, loaded.generation, &replan);
             break 'plan match patched {
                 Ok(patched) => break 'round (patched, bounds_unused),
-                Err(Refused::GnuProperties) if !parsed.properties_verified => {
+                Err(Refused::GnuProperties) if !parsed.properties_verified() => {
                     bald_elf_replace_properties::verify(
                         &mut parsed,
                         &changed,
-                        &bald_elf_replace_properties::population::Population {
-                            loaded,
-                            changes: &attempt.changes,
-                            state: state.as_ref(),
-                            context,
-                        },
+                        &shelf,
                         &attempt.property_options,
                         attempt.lld,
                     )?;

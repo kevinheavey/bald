@@ -58,7 +58,7 @@ pub struct Image<'a> {
     /// unused sections and knew.
     pub kept: Option<std::sync::Arc<bald_elf_replace_kept::Kept>>,
     /// The current x86 input population remerged to these same properties.
-    pub properties_verified: bool,
+    properties: bald_elf_replace_notes::Verified,
     /// Lazily test whether a checked GNU PIE proof has old call sources.
     pub has_gnu_hidden_calls: Option<&'a (dyn Fn() -> bool + Sync)>,
     /// What `localized` said of each name asked about.
@@ -177,7 +177,7 @@ impl<'a> Image<'a> {
             imported: OnceLock::new(),
             folds: None,
             kept: None,
-            properties_verified: false,
+            properties: bald_elf_replace_notes::Verified::Unchecked,
             has_gnu_hidden_calls: None,
             asked: std::sync::Mutex::default(),
             looked: std::sync::Mutex::default(),
@@ -576,12 +576,26 @@ impl<'a> Image<'a> {
 
     /// A patch cannot leave stale process properties or stack permissions.
     pub fn check_metadata(&self, object: &Elf<'_>, had: Option<u64>) -> Result<(), MetadataRefusal> {
-        bald_elf_replace_notes::check(&self.elf, object, had, self.properties_verified)
+        bald_elf_replace_notes::check(&self.elf, object, had, &self.properties)
     }
     /// Accept a remerge only when every property payload is unchanged.
     pub fn verify_properties(&mut self, merged: &[(u32, Vec<u8>)]) -> Result<(), String> {
         bald_elf_replace_notes::verify(&self.elf, merged)?;
-        self.properties_verified = true;
+        self.properties = bald_elf_replace_notes::Verified::Remerged;
+        Ok(())
+    }
+
+    pub fn properties_verified(&self) -> bool {
+        !matches!(self.properties, bald_elf_replace_notes::Verified::Unchecked)
+    }
+    /// Every current selected object participated, including no-note direct inputs.
+    pub fn verify_selected_properties(
+        &mut self,
+        merged: &[(u32, Vec<u8>)],
+        inputs: FxHashSet<(usize, usize)>,
+    ) -> Result<(), String> {
+        self.verify_properties(merged)?;
+        self.properties = bald_elf_replace_notes::Verified::SelectedStatic(inputs);
         Ok(())
     }
 
