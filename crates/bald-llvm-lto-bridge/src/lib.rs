@@ -86,10 +86,10 @@ impl Compiler {
         // SAFETY: bald_lto_abi_version takes nothing and returns a u32.
         let abi = (!abi.is_null()).then(|| unsafe { std::mem::transmute::<*mut c_void, AbiVersion>(abi)() });
         if abi != Some(ABI_VERSION) {
+            let found = abi.map_or_else(|| "no request ABI".to_owned(), |abi| format!("request ABI {abi}"));
             return Err(bald_llvm_lto_core::runtime::HelperMismatch(format!(
-                "LLVM helper {} speaks request ABI {}, not {ABI_VERSION}; rebuild it",
-                path.display(),
-                abi.map_or("1".to_owned(), |abi| abi.to_string())
+                "LLVM helper {} speaks {found}, not {ABI_VERSION}; rebuild it with this Bald",
+                path.display()
             ))
             .into());
         }
