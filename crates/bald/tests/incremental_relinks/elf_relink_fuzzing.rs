@@ -115,3 +115,67 @@ fn lld_map_refreshes_resized_contributions_and_symbols() {
     };
     assert_eq!(symbol("app.map"), symbol("fresh.map"), "the symbol must have its current size\n{stats}");
 }
+
+/// A stale cache may first become visible on the edit after a successful patch.
+/// The unchanged object also contains references that must follow a new strong definition.
+#[cfg(target_arch = "x86_64")]
+#[test]
+fn fixed_layout_edits_match_fresh_links_across_a_binding_change() {
+    if !available("gcc") {
+        eprintln!("skipping: gcc not available");
+        return;
+    }
+    let temp = gnu_dir(false);
+    let dir = temp.path();
+    write(
+        dir,
+        "entry.s",
+        ".text\n.globl _start\n_start: call target\n.weak target\ntarget: ret\n.data\n.quad target\n",
+    );
+    gcc(dir, "0", &["-c", "entry.s", "-o", "entry.o"]);
+    let cache = dir.join("app.cache");
+    let cache = cache.to_str().unwrap();
+    let link = |cache: &str, out: &str| {
+        gcc(
+            dir,
+            cache,
+            &[
+                "-nostdlib",
+                "-no-pie",
+                "-Wl,--stats,--incremental,--no-fork,--build-id=none",
+                "entry.o",
+                "edit.o",
+                "-o",
+                out,
+            ],
+        )
+    };
+    for (step, (code, data, overrides, patch)) in [
+        (11, 21, false, false),
+        (12, 21, false, true),
+        (12, 22, false, true),
+        (11, 21, false, true),
+        (11, 21, true, false),
+        (13, 23, true, true),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let binding = if overrides { ".globl target\n.set target,work\n" } else { "" };
+        write(
+            dir,
+            "edit.s",
+            &format!(
+                ".text\n.globl work\nwork: mov ${code},%eax\ncall _start\nret\n.data\n.long {data}\n.quad work\n{binding}"
+            ),
+        );
+        gcc(dir, "0", &["-c", "edit.s", "-o", "edit.o"]);
+        let stats = link(cache, "app");
+        assert_eq!(stats.contains("patch-link:"), patch, "step {step}: {stats}");
+        link("0", "fresh");
+        assert!(
+            std::fs::read(dir.join("app")).unwrap() == std::fs::read(dir.join("fresh")).unwrap(),
+            "step {step}: output differs from a cache-disabled link\n{stats}"
+        );
+    }
+}
