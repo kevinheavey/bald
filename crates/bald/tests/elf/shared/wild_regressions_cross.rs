@@ -10,14 +10,15 @@ fn clang_targets(target: &str) -> bool {
         return false;
     };
     Command::new("clang")
-        .args(["--target", target, "-c", "-x", "assembler", "/dev/null", "-o"])
+        .arg(format!("--target={target}"))
+        .args(["-c", "-x", "assembler", "/dev/null", "-o"])
         .arg(probe.path().join("probe.o"))
         .output()
         .is_ok_and(|out| out.status.success())
 }
 
 fn assemble(t: &TestDir, target: &str, name: &str, source: &str) -> PathBuf {
-    compile_with(t, "clang", &["--target", target], name, source)
+    compile_with(t, "clang", &[&format!("--target={target}")], name, source)
 }
 
 fn link_object(object: &Path, emulation: &str, args: &[&str]) -> Output {
@@ -84,7 +85,9 @@ fn wild_3003_masked_instruction_relocations_in_short_sections() {
 }
 
 /// Wild #3004: RISC-V and LoongArch ADD/SUB relocations panicked when their
-/// field was one byte shorter than the relocation width.
+/// field was one byte shorter than the relocation width. A full-width field
+/// must link, except for R_LARCH_ADD24/SUB24, which LLD 23 does not support
+/// either ("unknown relocation") and Bald refuses cleanly.
 /// (clang target, emulation, [(relocation, field width)]).
 type FieldCases = [(&'static str, &'static str, &'static [(&'static str, usize)]); 2];
 
@@ -132,7 +135,7 @@ fn wild_3004_add_sub_relocations_on_undersized_fields() {
                 let object = assemble(&t, target, "case.s", &source);
                 let out = link_object(&object, emulation, &["-static", "-e", "field"]);
                 assert_clean(&out, &format!("{relocation} in {len} bytes"));
-                if len == width {
+                if len == width && !matches!(relocation, "R_LARCH_ADD24" | "R_LARCH_SUB24") {
                     assert_eq!(out.status.code(), Some(0), "{relocation}: {}", String::from_utf8_lossy(&out.stderr));
                 }
             }
@@ -250,7 +253,11 @@ fn wild_2993_riscv_tlsdesc_relocations() {
         eprintln!("skipping: clang has no RISC-V TLSDESC dialect");
         return;
     }
-    assert!(readelf_ok(&["-rW"], &object).contains("R_RISCV_TLSDESC_HI20"));
+    // binutils before 2.43 prints these as "unrecognized: 3e"; LLVM's
+    // readelf knows them whenever clang can emit them.
+    if let Ok(out) = Command::new("llvm-readelf").arg("-rW").arg(&object).output() {
+        assert!(String::from_utf8_lossy(&out.stdout).contains("R_RISCV_TLSDESC_HI20"));
+    }
     let out = link_object(&object, "elf64lriscv", &["-static", "-e", "_start"]);
     assert_success(&out);
     let out = link_object(&object, "elf64lriscv", &["-shared"]);
