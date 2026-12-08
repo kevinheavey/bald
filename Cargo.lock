@@ -935,6 +935,7 @@ name = "bald-arm-exidx"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "bald-arm-exidx-elide",
  "bald-binary-read",
  "bald-elf-arm",
  "bald-elf-types",
@@ -945,21 +946,10 @@ dependencies = [
  "bald-layout-merge-types",
  "bald-layout-placement",
  "bald-layout-script-types",
- "bald-arm-exidx-elide",
  "bald-rayon",
  "rustc-hash",
 ]
 
-[[package]]
-name = "bald-arm-exidx-relocatable"
-version = "1.0.0"
-dependencies = [
- "bald-arm-exidx",
- "bald-elf-arm",
- "bald-elf-types",
- "bald-input-types",
- "bald-layout-merge-types",
- "bald-layout-placement",
 [[package]]
 name = "bald-arm-exidx-elide"
 version = "1.0.0"
@@ -973,6 +963,16 @@ dependencies = [
  "rustc-hash",
 ]
 
+[[package]]
+name = "bald-arm-exidx-relocatable"
+version = "1.0.0"
+dependencies = [
+ "bald-arm-exidx",
+ "bald-elf-arm",
+ "bald-elf-types",
+ "bald-input-types",
+ "bald-layout-merge-types",
+ "bald-layout-placement",
  "rustc-hash",
 ]
 
