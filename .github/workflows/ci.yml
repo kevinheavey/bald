@@ -17,7 +17,7 @@ env:
 
 jobs:
   duplicates:
-    name: Duplicate code and vendored crates
+    name: Source guards, vendored crates and harnesses
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -59,6 +59,16 @@ jobs:
           uv run --managed-python --script scripts/test-wasmparser-fork.py --directory "$RUNNER_TEMP/wasmparser-oracle" --modules 2000
           uv run --managed-python --script scripts/test-wasmparser-fork.py --directory "$RUNNER_TEMP/wasmparser-rollback" --modules 200 --try-op
 
+      - name: Native LTO prerequisites for the fuzz package
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/linux-llvm
+      - name: Fuzz package Clippy
+        if: ${{ !cancelled() }}
+        run: cargo clippy --manifest-path fuzz/Cargo.toml --all-targets --locked -- -D warnings
+      - name: Source guards and release harness tests
+        if: ${{ !cancelled() }}
+        run: scripts/test-all.sh --release-checks harnesses
+
   check:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -89,12 +99,6 @@ jobs:
           cargo check --locked --target aarch64-apple-darwin -p bald-lto
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - name: Fuzz package Clippy
-        run: cargo clippy --manifest-path fuzz/Cargo.toml --all-targets --locked -- -D warnings
-      # Keep the independent harness diagnostics even when a lint or format check fails.
-      - name: Source guards and release harness tests
-        if: ${{ !cancelled() }}
-        run: scripts/test-all.sh --release-checks harnesses
 
   build-release:
     strategy:
