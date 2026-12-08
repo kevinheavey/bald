@@ -380,14 +380,19 @@ def compare_entries(linker, reference, work):
     return 2 * len(cases)
 
 
-def gc_functions(image):
+def named_function_bodies(image):
     yaml = subprocess.check_output(["obj2yaml", image], text=True)
     names = re.search(r"^    FunctionNames:\n((?:      - Index: +\d+\n        Name: +[^\n]+\n)+)", yaml, re.M)
     if not names:
         raise ValueError(("missing function names", image))
     code = re.search(r"^  - Type: +CODE\n(.*?)(?=^  - Type:|^\.\.\.)", yaml, re.M | re.S)[1]
-    bodies = dict(re.findall(r"^      - Index: +(\d+)\n(?:        .*\n)*?        Body: +(\w+)$", code, re.M))
-    return {name: bodies[index] for index, name in re.findall(r"Index: +(\d+)\n        Name: +(\S+)", names[1])
+    by_index = dict(re.findall(r"Index: +(\d+)\n        Name: +(\S+)", names[1]))
+    bodies = re.findall(r"^      - Index: +(\d+)\n(?:        .*\n)*?        Body: +(\w+)$", code, re.M)
+    return [(by_index[index], body) for index, body in bodies if index in by_index]
+
+
+def gc_functions(image):
+    return {name: body for name, body in named_function_bodies(image)
             if name in ("live_root", "live_leaf", "dead_function")}
 
 
@@ -457,6 +462,65 @@ def compare_gc(linker, reference, work):
     return count
 
 
+def compare_worker_gc(linker, reference, work):
+    # Two large direct objects qualify for the worker pool and dense GC.
+    # Each has a full first word, a partly live second word, empty words,
+    # and a last word containing exactly one function.
+    count = 8193
+    keep = [*range(64), 65, 127, 128, count - 1]
+    names = [f"gc_{side}_{i}" for side in ("left", "right") for i in range(count)]
+    roots = [f"gc_{side}_{i}" for side in ("left", "right") for i in keep]
+
+    def compile_object(name, source):
+        obj = work / f"{name}.o"
+        subprocess.run(["clang", "--target=wasm32", "-O1", "-fvisibility=hidden", "-ffunction-sections",
+                        "-x", "c", "-c", "-", "-o", obj], input=source, text=True, check=True)
+        return obj
+
+    objects = []
+    for side in ("left", "right"):
+        base = count if side == "right" else 0
+        source = "\n".join(f"int gc_{side}_{i}(void) {{ return {base + i}; }}" for i in range(count))
+        objects.append(compile_object(side, source))
+    declarations = "\n".join(f"int {name}(void);" for name in roots)
+    calls = " + ".join(f"{name}()" for name in roots)
+    objects.append(compile_object("root", f"{declarations}\nint root(void) {{ return {calls}; }}"))
+    report_prefixes = tuple(f"removing unused section {obj}:" for obj in objects)
+    retained = set(roots)
+    removed = [f"removing unused section {obj}:(gc_{side}_{i})" for side, obj in zip(("left", "right"), objects)
+               for i in range(count) if f"gc_{side}_{i}" not in retained]
+    # LLD 22 omits the synthetic stack pointer from its removal report.
+    reference_version = subprocess.check_output([reference, "--version"], text=True)
+    llvm22 = bool(re.search(r"\bLLD 22\.", reference_version))
+    comparisons = 0
+    for collect, flags in ((True, ("--no-gc-sections", "--gc-sections")),
+                           (False, ("--gc-sections", "--no-gc-sections"))):
+        expected_names = (roots if collect else names) + ["root"]
+        reference_output = None
+        for driver, threads in ((reference, 1), (linker, 1), (linker, 4)):
+            image = work / "worker-gc.wasm"
+            image.unlink(missing_ok=True)
+            command = [driver, f"--threads={threads}", "--no-entry", "--export=root", "--print-gc-sections",
+                       *flags, *objects, "-o", image]
+            result = subprocess.run(command, capture_output=True, text=True, check=True, timeout=30)
+            report = result.stdout.splitlines()
+            input_report = [line for line in report if line.startswith(report_prefixes)]
+            if input_report != (removed if collect else []) or (not collect and result.stdout) or result.stderr:
+                raise ValueError((driver, threads, flags, "unexpected GC report", result.stderr))
+            functions = [(name, body) for name, body in named_function_bodies(image) if name.startswith("gc_") or name == "root"]
+            if [name for name, _ in functions] != expected_names:
+                raise ValueError((driver, threads, flags, "wrong function order or membership"))
+            if llvm22:
+                report = [line for line in report if line != "removing unused section <internal>:(__stack_pointer)"]
+            if reference_output is None:
+                reference_output = (functions, report)
+            elif (functions, report) != reference_output:
+                raise ValueError((driver, threads, flags, "function bodies or removal report differ from wasm-ld"))
+            else:
+                comparisons += 1
+    return comparisons
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--linker", type=Path, required=True)
@@ -469,6 +533,7 @@ if __name__ == "__main__":
         names = compare_memory_interfaces(args.linker.resolve(strict=True), args.reference, Path(directory))
         checks = compare_link_checks(args.linker.resolve(strict=True), args.reference, Path(directory))
         gc = compare_gc(args.linker.resolve(strict=True), args.reference, Path(directory))
+        worker_gc = compare_worker_gc(args.linker.resolve(strict=True), args.reference, Path(directory))
         entries = compare_entries(args.linker.resolve(strict=True), args.reference, Path(directory))
         workers = compare_workers(args.linker.resolve(strict=True), args.reference, Path(directory))
-    print(f"Verified {gc} garbage-collection, {entries} entry-point, {workers} worker-control, {count} output-kind, {tables} table and threading, {partial} partial-link and {names} memory-interface and {checks} link-validation comparisons.")
+    print(f"Verified {worker_gc} large worker GC, {gc} garbage-collection, {entries} entry-point, {workers} worker-control, {count} output-kind, {tables} table and threading, {partial} partial-link and {names} memory-interface and {checks} link-validation comparisons.")

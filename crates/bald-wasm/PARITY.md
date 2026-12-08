@@ -121,10 +121,26 @@ Kani checks collection, reporting and link acceptance for every output-mode and
 GC-request combination. Bitmap proofs check that adding a late root across three
 objects changes only the requested function and that adding it again keeps the
 count unchanged. For an object with one live function among up to 64, the
-lookup used by the report must agree with the position used by layout. The executable comparison checks a
-retained caller and callee, a discarded function, removal messages, binary
-stdout, and cache reuse on wasm32 and wasm64. Run the output-kind comparison
-above and the proof suites:
+lookup used by the report must agree with the position used by layout.
+
+For an object with 65 to 128 functions, Kani starts with up to one live
+function anywhere in each 64-bit word, then inserts any valid root twice.
+It checks that the report lookup agrees with the sorted layout for every
+function index, including out-of-range queries. The proofs cover each possible
+final live count (one, two or three). Each proves the actual count before using
+that constant for allocation. An attempt to grow the allocation fails the proof.
+
+The executable comparison checks a retained caller and callee, a discarded
+function, removal messages, binary stdout, and cache reuse on wasm32 and wasm64.
+A larger wasm32 fixture links two 8,193-function objects and an exported root.
+With GC enabled it retains 68 callees in each object, spanning full, sparse,
+and empty bitmap words. With GC disabled it retains every function. Both switch
+orders are checked against LLVM for removal messages, function order, and
+function bodies with Bald configured for one and four workers. The LLVM 22
+comparison skips the synthetic stack-pointer removal message, which LLVM 22
+omits. The LLVM 23 comparison checks the entire report.
+
+Run the output-kind comparison above and the proof suites:
 
 ```sh
 cargo kani --tests -Z stubbing -p bald-wasm-options
