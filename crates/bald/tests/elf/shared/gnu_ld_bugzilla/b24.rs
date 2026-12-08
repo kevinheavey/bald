@@ -862,7 +862,6 @@ fn pr_22068_arm_glue_address_words_get_emitted_relocations() {
 /// Checks they resolve to the start and size of `scnfoo` in an
 /// executable, and a `-z defs` shared library does not export them.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 21593): .startof.SCN/.sizeof.SCN not defined (undefined reference / UND in .dynsym)"]
 fn pr_21593_startof_and_sizeof_symbols_are_defined_and_local() {
     if !elf_x86_64_host() {
         return;

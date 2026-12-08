@@ -585,8 +585,14 @@ pub fn run<'link>(
         let kinds =
             bald_elf_absolute_assignments::absolute_assignments(script, files, &resolution, resolve.symbols.ld_lld);
         resolution.moving_absolute_assigned = kinds.moving_absolute(resolve.symbols.ld_lld);
-        resolution.absolute_assigned = kinds.absolute;
-        resolution.fixed_assigned = kinds.fixed;
+        // Linker definitions that are numbers (`.sizeof.X`) stay absolute.
+        for (kept, assigned) in
+            [(&mut resolution.absolute_assigned, kinds.absolute), (&mut resolution.fixed_assigned, kinds.fixed)]
+        {
+            kept.extend(assigned);
+            kept.sort_unstable();
+            kept.dedup();
+        }
         resolution.script_symbols =
             bald_script_symbol_types::script_symbols(script, files, &mut resolution, resolve.symbols.ld_lld);
     }

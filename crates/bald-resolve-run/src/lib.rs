@@ -599,6 +599,7 @@ pub fn resolve_finish<'link>(
         mut strong_dynamic_references,
         start_stop_renamed,
         tls_candidates: dynamic_tls_candidates,
+        mut absolute_defined,
     } = bald_resolve_bind_undefined::classify::<true>(
         &mut globals,
         &undefined,
@@ -717,8 +718,11 @@ pub fn resolve_finish<'link>(
         undefined,
         positional_history,
         strong_dynamic_references,
-        absolute_assigned: Vec::new(),
-        fixed_assigned: Vec::new(),
+        absolute_assigned: {
+            absolute_defined.sort_unstable();
+            absolute_defined.clone()
+        },
+        fixed_assigned: absolute_defined,
         moving_absolute_assigned: Vec::new(),
         script_symbols: Vec::new(),
         dso_name_globals: Vec::new(),

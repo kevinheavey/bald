@@ -6,7 +6,7 @@ use bald_resolve_section_names::alloc_output_names;
 use bald_resolve_shard_state::UndefinedClassification;
 use bald_resolve_types::{
     Definition, DynamicSource, Global, RANK_UNDEF, StrongReference, phys_start_stop_target, start_stop_spells,
-    start_stop_suffix, start_stop_target, tls_mismatch,
+    start_stop_suffix, start_stop_target, startof_sizeof_target, tls_mismatch,
 };
 use rustc_hash::FxHashSet;
 #[derive(Clone, Copy)]
@@ -90,7 +90,7 @@ pub fn classify<'link, const HEADER_START: bool>(
         .inspect(|&index| {
             let name = globals[index].name();
             let physical = inputs.phys_start_stop.then(|| phys_start_stop_target(name)).flatten();
-            for section in [start_stop_target(name), physical].into_iter().flatten() {
+            for section in [start_stop_target(name), physical, startof_sizeof_target(name)].into_iter().flatten() {
                 marker_names.push(section);
             }
         })
@@ -106,6 +106,7 @@ pub fn classify<'link, const HEADER_START: bool>(
     };
     let mut start_stop_defined = Vec::new();
     let mut start_stop_renamed = Vec::new();
+    let mut absolute_defined = Vec::new();
     let mut output_names: Option<Vec<&'link [u8]>> = None;
     // `-z start-stop-visibility`: protected unless asked otherwise. The more constraining of
     // it and a reference's own (internal 1 < hidden 2 < protected 3; default 0 none) wins.
@@ -232,6 +233,14 @@ pub fn classify<'link, const HEADER_START: bool>(
             if global.visibility == 0 {
                 global.visibility = 3;
             }
+        } else if !inputs.relocatable && startof_sizeof_target(global.name()).is_some_and(&mut have_section) {
+            // Linker-made and private to this module: hidden, never
+            // exported or preempted (GNU ld PR 21593).
+            global.def = Definition::LinkerDefined;
+            global.visibility = 2;
+            if global.name().starts_with(b".sizeof.") {
+                absolute_defined.push(index);
+            }
         } else if (global.visibility == 0 || inputs.relocatable)
             && let Some(dynamic) =
                 dso_lookup(global.name(), found, weak_ref, global.strong_ref() == Some(StrongReference::Forced))
@@ -290,7 +299,13 @@ pub fn classify<'link, const HEADER_START: bool>(
             global.set_strong_ref(None);
         }
     }
-    UndefinedClassification { start_stop_defined, strong_dynamic_references, start_stop_renamed, tls_candidates }
+    UndefinedClassification {
+        start_stop_defined,
+        strong_dynamic_references,
+        start_stop_renamed,
+        tls_candidates,
+        absolute_defined,
+    }
 }
 
 /// Only unmatched lost strong definitions need this scan. Batch their uses

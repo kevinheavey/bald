@@ -320,6 +320,11 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
             name if name.starts_with(b"__stop_") => {
                 self.bounds(start_stop_section_name(self.start_stop_renamed, &name[b"__stop_".len()..]), false).1
             }
+            name if let Some(section) = name.strip_prefix(b".startof.") => self.bounds(section, false).0,
+            name if let Some(section) = name.strip_prefix(b".sizeof.") => {
+                let (start, end) = self.bounds(section, false);
+                end - start
+            }
             name if name.starts_with(b"__phys_start_") => self.bounds(&name[b"__phys_start_".len()..], true).0,
             name if name.starts_with(b"__phys_stop_") => self.bounds(&name[b"__phys_stop_".len()..], true).1,
             _ => anyhow::bail!("undefined or cyclic linker alias `{}`", String::from_utf8_lossy(name)),
