@@ -92,7 +92,11 @@ pub fn finish<'link>(
     );
     directives::validate(&objects, !pe_args.lld_link && !ld_lld, pe_args.native_msvc, diagnostics)?;
     let mut excluded_symbols = pe_args.excluded_symbols.clone();
-    directives::excluded_symbols(&objects, &mut excluded_symbols);
+    // Read only by the automatic exports of a DLL or --export-all-symbols:
+    // rustc's objects list thousands each.
+    if dll || pe_args.export_all_symbols {
+        directives::excluded_symbols(&objects, &mut excluded_symbols);
+    }
     if !pe_args.lld_link
         && !ld_lld
         && let Some(definition) = &module_definition
