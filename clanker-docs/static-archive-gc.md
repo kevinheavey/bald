@@ -21,6 +21,8 @@ The Kani harness for the production traversal checks all roots and edges on thre
 
 A second Kani harness joins serialized ELF64 relocation rows, symbol-index lookup, local and global binding, and the production reachability traversal. On three sections in two owners it checks two relocations per section, arbitrary roots and optional weak binding. It compares the marked sections with independent enumeration of simple paths and requires an admission failure for malformed reachable rows. The structural planner streams RELA records straight from the input and checks their symbol-table link, entry size and final record boundary. A native object test distinguishes an absent table from an unreadable one. The proof uses supplied ordinary symbol tables and bindings for the current selection.
 
+For an ordinary function, Kani decodes the actual input ELF symbol, applies the writer's liveness and ownership checks, and checks every byte of the ELF symbol it emits. The harness ranges over 64-bit addresses, offsets and sizes. It covers a local definition, a live losing weak definition, and a global function whose pinned entry and body fall in different output sections. An overflowing address now declines the patch. The proof takes placement, current ownership and output-section lookup as inputs. Symbol visibility changes, TLS and the complete table assembly are outside this harness.
+
 The archive selection is part of the checksummed state read by the next edit. Kani runs its production trailer encoder and reader with two independently selected owner names, including an arbitrary byte in one name. The proof checks the exact recovered bytes, their order, the encoded length and the distinction between a known empty selection and a legacy state with no trailer. It uses a fixed byte sink. Native tests exercise allocation, UTF-8 strings, the complete state encoder and the outer checksum.
 
 Kani checks the production writer that merges the unwind search table after a patch. Starting with two ordered rows, it removes either row, optionally adds a new row, and checks the original header prefix, row count and every serialized function/FDE pair against a freshly sorted result. All three pairs have arbitrary signed 32-bit displacements. This covers a replacement at the same function PC with a different FDE. Selection of the FDEs to remove and relocation of the FDE bodies are exercised by the executable comparisons.
@@ -39,6 +41,7 @@ cargo kani --lib -p bald-elf-replace-reach --harness positional_members_match_fr
 cargo kani --lib -p bald-elf-replace-reach --harness winning_definition_agrees_with_ranking_the_loaded_owners
 cargo kani --tests -p bald-elf-replace-moves --harness archive_patch_matches_fresh_scans_after_two_edits
 cargo kani --tests -p bald-elf-replace-moves --harness weak_pointer_bytes_follow_archive_selection_across_edits
+cargo kani --lib -p bald-elf-replace-symtab --harness live_owners_publish_the_winning_body_and_pin
 cargo kani --lib -p bald-elf-replace-state --harness published_membership_recovers_exactly_the_selected_owners
 cargo kani --lib -p bald-elf-replace-unwind --harness rewritten_unwind_table_matches_fresh_rows
 cargo kani --lib -p bald-elf-replace-resolve --harness symbol_bindings_reach_the_serialized_pointer
