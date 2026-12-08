@@ -479,7 +479,6 @@ fn lld_98290_thin_archive_nesting_a_regular_archive_links() {
 /// linked with clang's usual `-dynamic-linker`, got a PT_INTERP but no
 /// PT_DYNAMIC, and ld.so crashed starting it. It must run.
 #[test]
-#[ignore = "Bald shares LLD #107749: writes PT_INTERP without PT_DYNAMIC, and the program crashes in ld.so"]
 fn lld_107749_nostdlib_executable_with_dynamic_linker_runs() {
     let interpreter = "/lib64/ld-linux-x86-64.so.2";
     if !ready(&["llvm-mc"]) || !Path::new(interpreter).exists() {
@@ -496,7 +495,6 @@ fn lld_107749_nostdlib_executable_with_dynamic_linker_runs() {
 /// executable with no DT_NEEDED (it has no dynamic section at all); LLD
 /// wrote a PT_INTERP anyway.
 #[test]
-#[ignore = "Bald shares LLD #109896: writes PT_INTERP for an ET_EXEC with no shared libraries"]
 fn lld_109896_dynamic_linker_ignored_without_shared_libraries() {
     if !ready(&["llvm-mc"]) {
         return;
