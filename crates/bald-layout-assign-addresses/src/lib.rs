@@ -206,10 +206,13 @@ pub fn assign_addresses(
             }
             let (next, planned_headers) = if let Some(original) = &original {
                 let next = unpaged::groups(original, outsecs, order, page, section_start);
-                let count = (headers_size - bald_layout_placement::ehdr_size(arch))
+                // The reserved headers count only non-empty LOADs, so an
+                // empty one (-N with an empty .text) is in `original_count`
+                // but not in the total: add before subtracting.
+                let count = ((headers_size - bald_layout_placement::ehdr_size(arch))
                     / bald_layout_placement::phdr_size(arch)
-                    - original_count as u64
-                    + next.len() as u64;
+                    + next.len() as u64)
+                    .saturating_sub(original_count as u64);
                 let planned_headers =
                     bald_layout_placement::ehdr_size(arch) + count * bald_layout_placement::phdr_size(arch);
                 adjusted_phnum = Some(count);

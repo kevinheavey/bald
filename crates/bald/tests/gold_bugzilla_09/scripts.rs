@@ -153,7 +153,6 @@ fn pr_18935_noload_section_with_only_dot_assignment() {
 /// execution falls through, then crash. Here `.init` falls from one object
 /// into the next across 11 bytes of padding and must exit with status 5.
 #[test]
-#[ignore = "Bald shares gold PR 18975: its gold personality pads x86 code with int3, so .init fragments cannot be fallen through"]
 fn pr_18975_init_padding_is_executable_with_script() {
     let Some(f) = Fixture::native(&["as"]) else { return };
     f.asm(

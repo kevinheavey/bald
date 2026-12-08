@@ -43,7 +43,7 @@ fn pr_23870_aarch64_movw_abs_address_of_shared_function() {
 /// gold's maintainer agreed gold should allow them. The library must link
 /// and work.
 #[test]
-#[ignore = "Bald shares gold PR 24479: the gold personality rejects AArch64 TLSLE relocations in -shared links (ld.bfd accepts)"]
+#[ignore = "Bald follows LLD here: ld.lld 18 also rejects R_AARCH64_TLSLE_* in -shared links; only ld.bfd accepts them (gold PR 24479)"]
 fn pr_24479_aarch64_tlsle_in_shared_library() {
     let Some(f) = Fixture::new(&["aarch64-linux-gnu-gcc", "qemu-aarch64-static"]) else { return };
     let cc = "aarch64-linux-gnu-gcc";

@@ -230,7 +230,7 @@ fn oso_prefix_trims_object_paths() {
     let t = Md::new();
     let object = t.cc_with("main.c", MAIN, &["-g"]);
     // The path as clang was given it, which is how it reaches the map.
-    let prefix = format!("{}/", t.dir.path().display());
+    let prefix = format!("{}{}", t.dir.path().display(), std::path::MAIN_SEPARATOR);
     let exe = t.link_ok(&[&object], &["-arch", "arm64", "-static", "-e", "_main", "-oso_prefix", &prefix]);
     let stabs = nm_with(&["-pa"], &exe);
     let oso = stabs.lines().find(|line| line.contains(" OSO ")).unwrap();
@@ -982,7 +982,8 @@ fn z_drops_the_default_search_directories() {
     // --print-dylib-search reports each path tried.
     let (_, output) = ld64_link(&t, "arm64", "c", &[&main], &["-syslibroot", root, "--print-dylib-search", "-lSystem"]);
     assert_success(&output, "--print-dylib-search");
-    let stdout = String::from_utf8_lossy(&output.stdout);
+    // Paths join with the host's separator.
+    let stdout = String::from_utf8_lossy(&output.stdout).replace('\\', "/");
     assert!(stdout.contains("usr/lib/libSystem.tbd, found"), "{stdout}");
 }
 

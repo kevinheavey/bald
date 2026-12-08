@@ -22,7 +22,6 @@ fn pr_22694_fuse_ld_is_accepted() {
 /// because plugin calls from worker threads shared one iterator. Both an
 /// ordinary link and the ThinLTO link with that gold command line must work.
 #[test]
-#[ignore = "Bald shares gold PR 23607: the `--threads --thread-count 2` link fails (ld.gold takes the next argument as --threads' count)"]
 fn pr_23607_threads_with_thread_count() {
     let Some(f) = Fixture::native(&["as"]) else { return };
     f.asm("s", ".globl _start\n_start: ret\n");

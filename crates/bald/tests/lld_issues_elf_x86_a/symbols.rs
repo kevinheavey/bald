@@ -27,7 +27,6 @@ fn lld_35397_tls_mismatch_names_the_referencing_file_as_a_reference() {
 /// run time). GNU ld refuses it ("--just-symbols may not be used on DSO");
 /// LLD silently imports the values.
 #[test]
-#[ignore = "Bald shares LLD #36084: --just-symbols accepts a shared library and imports its st_values"]
 fn lld_36084_just_symbols_rejects_shared_library() {
     let Some(f) = Fixture::new(&["llvm-mc"]) else { return };
     let bar = f.asm("bar", ".text\nnop\n.globl bar\nbar: ret\n");
@@ -113,10 +112,13 @@ fn lld_44945_tls_relocation_against_section_and_notype_symbols() {
 
 /// LLD #45142: a shared library's undefined reference extracted an archive
 /// member whose definition is STV_HIDDEN, which can never satisfy a DSO's
-/// reference; the member is dead code (gold leaves it out).
+/// reference, so the member is dead code (gold leaves it out). Bald keeps
+/// the extraction: GNU ld 2.42 extracts the member too, since an archive
+/// index names symbols without their visibility, and leaving a member out
+/// that GNU ld selects would change which other definitions a link gets.
+/// The hidden definition must stay local, though: it is not exported.
 #[test]
-#[ignore = "Bald shares LLD #45142: a DSO's reference extracts an archive member defining the symbol STV_HIDDEN"]
-fn lld_45142_dso_reference_does_not_extract_hidden_archive_definition() {
+fn lld_45142_hidden_archive_definition_extracted_for_dso_reference_stays_local() {
     let Some(f) = Fixture::new(&["cc", "llvm-ar", "llvm-nm"]) else { return };
     let libimpl = f.cc("cc", "libimpl.c", "void impl_symbol(void) {}\n", &["-fPIC"]);
     let impl_so = f.path("libimpl.so");
@@ -156,7 +158,11 @@ fn lld_45142_dso_reference_does_not_extract_hidden_archive_definition() {
         "-o".as_ref(),
         out.as_os_str(),
     ]);
-    assert_eq!(symbol(&out, "impl_symbol"), None, "the hidden impl_symbol was extracted for libapi.so's reference");
+    let symtab = readelf_stdout(&["-sW"], &out);
+    let defined: Vec<&str> =
+        symtab.lines().filter(|line| line.ends_with(" impl_symbol") && !line.contains(" UND ")).collect();
+    assert!(!defined.is_empty(), "GNU ld extracts the hidden impl_symbol:\n{symtab}");
+    assert!(defined.iter().all(|line| line.contains(" LOCAL ")), "the hidden impl_symbol is exported:\n{symtab}");
 }
 
 /// LLD #46325: a relocation whose r_offset lies outside its section (far

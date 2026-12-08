@@ -1,4 +1,3 @@
-#![cfg(target_os = "linux")]
 //! Re-exported libraries found through a stub's rpaths, `-L` and `-F`
 //! basenames, by bald and ld64.lld.
 

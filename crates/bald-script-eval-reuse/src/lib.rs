@@ -269,8 +269,29 @@ pub fn eval_assignment(
     dot: bool,
 ) -> bald_error_core::Result<(u64, SymbolSection)> {
     if dot && !env.lld() {
-        bald_script_expr::eval::eval_dot(e, env, section)
-    } else {
-        eval_in_section(e, env, section, reuse)
+        return bald_script_expr::eval::eval_dot(e, env, section);
+    }
+    let result = eval_in_section(e, env, section, reuse)?;
+    // GNU ld: a plain number assigned to `.` inside an output section is an
+    // offset from the section's start (`.foo 0x10000 : { . = 4; }`).
+    if dot
+        && let Some(section @ (SectionRef::Output(_) | SectionRef::Name(_))) = section
+        && plain_number(e)
+    {
+        return Ok((result.0.wrapping_add(bald_script_env::values::vma(env, section)), result.1));
+    }
+    Ok(result)
+}
+
+/// Arithmetic on literals only: GNU ld's "number", as opposed to an
+/// absolute address (a symbol, `ABSOLUTE(...)`, `ORIGIN(...)`, `.`).
+#[expect(clippy::wildcard_enum_match_arm)]
+fn plain_number(expr: &Expr) -> bool {
+    match expr {
+        Expr::Num(_) | Expr::Constant(_) => true,
+        Expr::Neg(a) | Expr::Not(a) | Expr::LogicalNot(a) | Expr::Log2Ceil(a) => plain_number(a),
+        Expr::Bin(_, a, b) | Expr::Max(a, b) | Expr::Min(a, b) => plain_number(a) && plain_number(b),
+        Expr::Cond(c, a, b) => plain_number(c) && plain_number(a) && plain_number(b),
+        _ => false,
     }
 }

@@ -27,7 +27,6 @@ fn pr_19172_gnu_ld_emulation_names_accepted() {
 /// refused the inputs as incompatible with the `-m` emulation. GNU ld lets
 /// the script's OUTPUT_FORMAT override `-m` and writes an ELF32 i386 file.
 #[test]
-#[ignore = "Bald shares gold PR 19197: `-m elf_x86_64` wins over the script's OUTPUT_FORMAT(elf32-i386) and the i386 input is rejected"]
 fn pr_19197_output_format_overrides_m_option() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
     f.cc("gcc", "foo.c", "void foo(void) {}\n", &["-m16"]);

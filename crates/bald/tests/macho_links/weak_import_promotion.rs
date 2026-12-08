@@ -1,5 +1,3 @@
-#![cfg(target_os = "linux")]
-
 use bald_test_support_base::bald_executable;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_macho::image::dylib_commands;

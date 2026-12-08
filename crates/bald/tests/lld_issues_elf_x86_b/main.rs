@@ -240,7 +240,6 @@ fn lld_63919_one_byte_fill_expression_repeats_the_byte() {
 /// max-page-size: 4096", hiding the trailing space. Accepting the value or
 /// quoting it in the diagnostic are both fine.
 #[test]
-#[ignore = "Bald shares LLD #62816: the bad-value diagnostic does not quote the value, hiding its trailing space"]
 fn lld_62816_bad_max_page_size_diagnostic_shows_trailing_space() {
     if !ready(&["llvm-mc"]) {
         return;
@@ -299,7 +298,6 @@ fn lld_64573_lto_keeps_script_dot_move_between_functions_and_data() {
 /// LLD #70126: `--why-extract=<file>` wrote nothing when the link then
 /// failed (here on a duplicate symbol), though that is when it helps most.
 #[test]
-#[ignore = "Bald shares LLD #70126: --why-extract=<file> is not written when the link fails (only `-` prints)"]
 fn lld_70126_why_extract_is_written_when_the_link_fails() {
     if !ready(&["llvm-mc", "llvm-ar"]) {
         return;
@@ -319,7 +317,6 @@ fn lld_70126_why_extract_is_written_when_the_link_fails() {
 /// GNU ld (and mold) let the shared library's definition win and leave the
 /// symbol undefined, to resolve to that library at run time.
 #[test]
-#[ignore = "Bald shares LLD #73693: a COMMON symbol is defined in .bss though a linked DSO defines it"]
 fn lld_73693_common_symbol_defers_to_shared_library_definition() {
     if !ready(&["llvm-mc"]) {
         return;
@@ -337,7 +334,6 @@ fn lld_73693_common_symbol_defers_to_shared_library_definition() {
 /// function without split-stack (`puts`) failed with "couldn't adjust its
 /// prologue" because of the leading NOP; GNU ld links it.
 #[test]
-#[ignore = "Bald shares LLD #85616: the ld.lld personality refuses split-stack objects outright"]
 fn lld_85616_split_stack_with_patchable_entry_links() {
     if !ready(&["clang"]) {
         return;
@@ -368,7 +364,6 @@ fn lld_85616_split_stack_with_patchable_entry_links() {
 /// object also defining `foo`, was a duplicate-symbol error; GNU ld and gold
 /// link it, the just-symbols definitions being absolute addresses only.
 #[test]
-#[ignore = "Bald shares LLD #86047: --just-symbols definitions clash with object definitions as duplicates"]
 fn lld_86047_just_symbols_do_not_clash_with_object_definitions() {
     if !ready(&["llvm-mc"]) {
         return;
@@ -482,7 +477,6 @@ fn lld_98290_thin_archive_nesting_a_regular_archive_links() {
 /// linked with clang's usual `-dynamic-linker`, got a PT_INTERP but no
 /// PT_DYNAMIC, and ld.so crashed starting it. It must run.
 #[test]
-#[ignore = "Bald shares LLD #107749: writes PT_INTERP without PT_DYNAMIC, and the program crashes in ld.so"]
 fn lld_107749_nostdlib_executable_with_dynamic_linker_runs() {
     let interpreter = "/lib64/ld-linux-x86-64.so.2";
     if !ready(&["llvm-mc"]) || !Path::new(interpreter).exists() {
@@ -499,7 +493,6 @@ fn lld_107749_nostdlib_executable_with_dynamic_linker_runs() {
 /// executable with no DT_NEEDED (it has no dynamic section at all); LLD
 /// wrote a PT_INTERP anyway.
 #[test]
-#[ignore = "Bald shares LLD #109896: writes PT_INTERP for an ET_EXEC with no shared libraries"]
 fn lld_109896_dynamic_linker_ignored_without_shared_libraries() {
     if !ready(&["llvm-mc"]) {
         return;

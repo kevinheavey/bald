@@ -106,7 +106,9 @@ where
 
 pub fn bin_finish_options<'opts>(opts: &'opts Options<'opts>) -> bald_layout_bin::BinFinishOptions<'opts> {
     bald_layout_bin::BinFinishOptions {
-        linker_version: opts.image.control.linker_version && !opts.dynamic.lld_exports,
+        // An explicit --enable-linker-version also applies in the LLD
+        // personality (gold PR 30187); LLD itself has no such option.
+        linker_version: opts.image.control.linker_version,
         relocatable: opts.image.relocatable,
         lld: opts.dynamic.lld_exports,
         toc_sort: !opts.image.control.no_toc_sort,

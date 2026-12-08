@@ -57,7 +57,6 @@ fn pr_26039_pie_sets_df_1_pie() {
 /// crashed (the plugin's all-symbols-read handler ran twice). The link must
 /// succeed and export the library's function.
 #[test]
-#[ignore = "Bald shares gold PR 26200: the link fails; as ld.gold, `--threads` takes the next argument as its count"]
 fn pr_26200_threaded_lto_shared_link() {
     let Some(f) = Fixture::native(&["g++"]) else { return };
     f.cc(
@@ -134,7 +133,6 @@ fn pr_26794_exclude_libs_hides_lto_archive_symbols() {
 /// Gold PR 27182: `--threads --gdb-index` crashed sporadically (heap
 /// corruption). Repeated links of a C++ program must all succeed.
 #[test]
-#[ignore = "Bald shares gold PR 27182: the link fails; as ld.gold, `--threads` takes the next argument as its count"]
 fn pr_27182_threads_with_gdb_index_links_reliably() {
     let Some(f) = Fixture::native(&["g++"]) else { return };
     f.cc("g++", "t.cxx", "int main() { return 0; }\n", &["-g"]);
@@ -162,7 +160,7 @@ fn pr_27246_dwarf5_line_info_in_undefined_reference_error() {
 /// order (or, elsewhere, not at all). `.ctors` entries must run, last
 /// first, before `main`; `.dtors` run first to last after it.
 #[test]
-#[ignore = "Bald shares gold PR 27303: as ld.gold, .ctors stays a separate section and its constructors never run"]
+#[ignore = "Bald follows LLD here: outside ld.bfd, legacy .ctors stay a separate section (gold's --no-ctors-in-init-array), so they never run"]
 fn pr_27303_ctors_section_runs_in_reverse_order_in_pie() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
     f.write(

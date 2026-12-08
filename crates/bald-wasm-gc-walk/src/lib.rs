@@ -28,7 +28,7 @@ fn local_no_strip(object: &Object<'_>, s: &Symbol<'_>) -> bool {
     s.kind != 3
         && s.local()
         && s.flags & 0x80 != 0
-        // A local export_name never roots its function, including Clang's NO_STRIP.
+        // A local export_name roots its function through the export instead.
         && !(s.kind == 0 && object.exports.iter().any(|&(_, index)| index == s.index))
 }
 
@@ -147,6 +147,17 @@ pub fn walk<'ctx, 'a>(prepared: Prepared<'ctx, 'a>) -> Result<Live<'a>> {
                     }
                 }
             }
+            // A body only a local symbol names (a `static` function with
+            // `export_name`) is still exported under that name: the object
+            // asks for the export whatever the symbol's binding (LLD #44867).
+            for (si, symbol) in o.symbols.iter().enumerate().filter(|(_, s)| s.kind == 0 && s.local()) {
+                if let Some(slot @ ExportSymbol::Empty) = export_symbols.get_mut(symbol.index as usize)
+                    && !symbol.undefined()
+                    && !o.discarded(symbol)
+                {
+                    *slot = ExportSymbol::First(si);
+                }
+            }
         }
         for (si, s) in o.symbols.iter().enumerate() {
             if s.kind == 3 || o.discarded(s) {
@@ -225,11 +236,6 @@ pub fn walk<'ctx, 'a>(prepared: Prepared<'ctx, 'a>) -> Result<Live<'a>> {
                 // Signature recovery may remove this body and its old index.
                 _ => continue,
             };
-            // Object export names do not promote locals into the global
-            // symbol table, or make their bodies roots of the link.
-            if o.symbols[si].local() {
-                continue;
-            }
             let original = original_export((i, si));
             let r = original.unwrap_or_else(|| resolve((i, si)));
             // A losing definition contributes no name unless another alias

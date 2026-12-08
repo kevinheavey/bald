@@ -1,4 +1,3 @@
-#![cfg(target_os = "linux")]
 //! Which archive members `-ObjC`, `-all_load` and `-force_load` activate by
 //! their language metadata, and how an activated member and a dylib
 //! provider order, in retained and fresh links as in ld64.lld.
@@ -8,7 +7,7 @@ use bald_test_support_base::bald_executable;
 use bald_test_support_macho::lld_pairs::Image;
 use bald_test_support_macho::macho::{have_tools, ld64};
 use std::ffi::OsStr;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 #[test]
@@ -99,7 +98,7 @@ fn activated_members_and_dylib_providers_order_as_in_ld64_lld() {
             let archive = t.archive("providers.a", &[&member]);
             let alias = t.path("providers-alias.a");
             let _ = std::fs::remove_file(&alias);
-            std::os::unix::fs::symlink(&archive, &alias).unwrap();
+            bald_test_support_base::fs::make_file_link(&archive, &alias).unwrap();
             let alias_name = alias.display().to_string();
             for ordered in [[&dylib, &archive], [&archive, &dylib]] {
                 for mode in [&[][..], &["-ObjC"], &["-all_load"], &["-force_load", &alias_name]] {
@@ -143,6 +142,8 @@ fn activated_members_and_dylib_providers_order_as_in_ld64_lld() {
 
 /// Native language metadata activates IR and a transitive autolinked
 /// library in the same closure.
+// Loads clang's libLTO.so.
+#[cfg(unix)]
 #[test]
 fn native_metadata_activates_ir_and_autolinked_libraries() {
     if !have_tools() {
@@ -153,7 +154,7 @@ fn native_metadata_activates_ir_and_autolinked_libraries() {
         eprintln!("skipping: llvm-config missing");
         return;
     };
-    let library = PathBuf::from(String::from_utf8_lossy(&config.stdout).trim()).join("libLTO.so");
+    let library = std::path::PathBuf::from(String::from_utf8_lossy(&config.stdout).trim()).join("libLTO.so");
     assert!(library.is_file(), "{}", library.display());
     let library = library.display().to_string();
     let t = DylibLinks::new();

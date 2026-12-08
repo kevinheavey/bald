@@ -1,4 +1,3 @@
-#![cfg(target_os = "linux")]
 //! The library ordinal of a chained-fixups import from a dylib or bundle,
 //! under two-level and flat lookup, against ld64.lld.
 

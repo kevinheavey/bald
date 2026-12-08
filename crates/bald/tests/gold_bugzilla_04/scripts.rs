@@ -40,7 +40,7 @@ fn pr_12652_memory_lengths_take_suffixes() {
 /// attributes `(wiax)`, which GNU ld and gold accept (`i` is "initialized
 /// data").
 #[test]
-#[ignore = "Bald rejects the PR 12652 script: the ld.gold personality parses MEMORY attributes as lld does and refuses `i` in (wiax)"]
+#[ignore = "Bald follows LLD here: ld.lld 18 also refuses MEMORY attribute `i` in (wiax) (gold PR 12652)"]
 fn pr_12652_memory_attributes_with_i_are_accepted() {
     let Some(f) = Fixture::native(&["as"]) else { return };
     memory_lengths(&f, "wiax");
@@ -109,7 +109,7 @@ fn pr_12898_every_phdrs_entry_is_written() {
 /// since the fix) it is an offset from the section start: `. = 16` puts
 /// `b` at 0x1010 and `. = 0x1010` at 0x2010.
 #[test]
-#[ignore = "Bald shares gold PR 13023: the ld.gold personality takes `. = 16` inside an output section as an absolute address"]
+#[ignore = "Bald follows LLD here: ld.lld 18 also takes `. = 16` inside an output section as an absolute address (gold PR 13023)"]
 fn pr_13023_dot_assignment_in_section_is_relative() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
     f.cc(
@@ -132,7 +132,7 @@ fn pr_13023_dot_assignment_in_section_is_relative() {
 /// instead); gold has accepted it since 2013, as GNU ld does. It must set
 /// the address of the first (text) segment.
 #[test]
-#[ignore = "Bald shares gold PR 13162: the ld.gold personality rejects -Ttext-segment (lld's message)"]
+#[ignore = "Bald follows LLD here: ld.lld 18 rejects -Ttext-segment in favour of --image-base (gold PR 13162)"]
 fn pr_13162_ttext_segment_sets_the_first_segment() {
     let Some(f) = Fixture::native(&["as"]) else { return };
     f.asm("start", START);
@@ -149,7 +149,7 @@ fn pr_13162_ttext_segment_sets_the_first_segment() {
 /// it PROGBITS file contents. As in GNU ld it must be NOBITS, ending at
 /// `RESERVE_TOP`, in a PT_LOAD with no file contents.
 #[test]
-#[ignore = "Bald shares gold PR 13163: the ld.gold personality writes the dot-only .reserve as PROGBITS file contents, sized as if `.` were absolute"]
+#[ignore = "Bald follows LLD here: ld.lld 18 writes the same PROGBITS .reserve, sized as if `.` were absolute (gold PR 13163)"]
 fn pr_13163_dot_only_section_takes_no_file_space() {
     let Some(f) = Fixture::native(&["as"]) else { return };
     f.gas(

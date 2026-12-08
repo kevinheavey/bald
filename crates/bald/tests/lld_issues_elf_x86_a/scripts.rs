@@ -7,8 +7,9 @@ const START: &str = ".globl _start\n_start: nop\n";
 /// LLD #30476: `.= 0x10000;` (no space between `.` and `=`) was parsed as an
 /// output section named `.=` and rejected with "`:` expected". The location
 /// counter assignment should be accepted, or at least diagnosed as one.
+/// GNU ld's lexer also reads `.=` as one name and rejects the script, so
+/// Bald keeps rejecting it but says it is a location counter assignment.
 #[test]
-#[ignore = "Bald shares LLD #30476: `.=` is parsed as an output section name (\"expected `:` after the address of section .=\")"]
 fn lld_30476_dot_assignment_without_space() {
     let Some(f) = Fixture::new(&["llvm-mc"]) else { return };
     let obj = f.asm("a", START);
@@ -111,7 +112,6 @@ fn lld_39742_defined_of_script_assigned_symbol() {
 /// { . = 4; foo = .; }` gives foo = 0x10004. LLD moves `.` backwards to the
 /// absolute address 4 and fails.
 #[test]
-#[ignore = "Bald shares LLD #40514: `. = 4` inside an output section is absolute (\"`.` moved backwards\")"]
 fn lld_40514_dot_assignment_in_output_section_is_section_relative() {
     let Some(f) = Fixture::new(&["llvm-mc", "llvm-nm"]) else { return };
     let obj = f.asm("a", START);
@@ -125,7 +125,6 @@ fn lld_40514_dot_assignment_in_output_section_is_section_relative() {
 /// treats `. = 0x1000` as relative (0x42000 + 0x1000); LLD treats it as
 /// absolute and fails moving the location counter backward.
 #[test]
-#[ignore = "Bald shares LLD #42428: `. = 0x1000` in a section in a MEMORY region is absolute (\"`.` moved backwards\")"]
 fn lld_42428_dot_assignment_in_memory_region_section_is_relative() {
     let Some(f) = Fixture::new(&["llvm-mc", "llvm-nm"]) else { return };
     let obj = f.asm("a", ".section .foo,\"a\"\n.quad 1\n.section .bar,\"a\"\n.quad 1\n");

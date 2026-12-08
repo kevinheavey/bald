@@ -63,7 +63,6 @@ fn pr_10400_discarded_comdat_copy_keeps_no_fde_or_debug_reference() {
 /// `.init`, assembled from fragments) must be true no-ops: registers keep
 /// their values and the program carries on.
 #[test]
-#[ignore = "Bald shares gold PR 10419: pads x86-64 .init fragments with int3, so falling through the padding traps"]
 fn pr_10419_code_padding_is_executable_nops() {
     let Some(f) = Fixture::native(&["as"]) else { return };
     f.asm(
@@ -221,7 +220,7 @@ fn pr_10876_shared_library_does_not_export_unreferenced_end() {
 /// dynamic reloc sections; gold crashed. The link must succeed without
 /// dynamic tags pointing at discarded sections.
 #[test]
-#[ignore = "Bald shares gold PR 10887: rejects `/DISCARD/ : { *(*) }` (discarding .shstrtab is not allowed)"]
+#[ignore = "Bald follows LLD here: ld.lld 18 also rejects `/DISCARD/ : { *(*) }` (discarding .shstrtab is not allowed) (gold PR 10887)"]
 fn pr_10887_discard_everything_else_script_links() {
     let Some(f) = Fixture::new(&["as", "readelf"]) else { return };
     f.asm(

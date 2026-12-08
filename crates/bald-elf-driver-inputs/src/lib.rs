@@ -34,7 +34,7 @@ fn parse_just_symbols(path: &str, data: &[u8], lld: bool) -> Result<Vec<JustSymb
         anyhow::bail!("--just-symbols {path}: not a supported 64-bit ELF file");
     }
 
-    if !lld && ehdr.e_type == bald_elf_types::ET_DYN {
+    if ehdr.e_type == bald_elf_types::ET_DYN {
         anyhow::bail!("{path}: --just-symbols may not be used on DSO");
     }
     let file_range = |offset: u64, size: u64| {

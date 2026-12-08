@@ -1525,6 +1525,7 @@ dependencies = [
  "bald-input-name",
  "bald-output-io",
  "bald-output-stage",
+ "bald-rayon",
  "bald-reproduce",
  "bald-special-output",
  "bald-timing",
@@ -12333,7 +12334,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-io"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "bald-error",
@@ -17665,7 +17666,7 @@ dependencies = [
 
 [[package]]
 name = "bald-riscv-eflags"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "bald-elf-types",
@@ -19218,7 +19219,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-compress"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -19481,7 +19482,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-global-order"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-graph-components",
@@ -19928,7 +19929,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-object"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-wasm-binary",
@@ -20356,7 +20357,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-stubs"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "bald-wasm-object",
  "bald-wasm-values",

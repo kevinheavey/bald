@@ -82,7 +82,6 @@ fn lld_158011_emit_relocs_eh_frame_relocations_avoid_record_headers() {
 /// to `lea` but still emits R_X86_64_REX_GOTPCRELX for it; GNU ld rewrites
 /// the relocation (R_X86_64_PC32) to match the relaxed instruction.
 #[test]
-#[ignore = "Bald shares LLD #162610: --emit-relocs keeps R_X86_64_REX_GOTPCRELX on an instruction relaxed to lea"]
 fn lld_162610_emit_relocs_rewrites_relaxed_gotpcrel() {
     if !host_has(&["llvm-mc", "readelf"]) {
         return;

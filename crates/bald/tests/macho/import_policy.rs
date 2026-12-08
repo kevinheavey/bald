@@ -1,3 +1,5 @@
+// Mach-O patches are Unix-only (bald-macho-patch-proof).
+#![cfg(unix)]
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_macho::image::{c_str, load_commands};
 use bald_test_support_macho::macho::{Md, assert_success, fixups_text, have_tools, sym_addr};

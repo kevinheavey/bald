@@ -91,9 +91,9 @@ impl<'link> Context<'_, 'link> {
     }
 }
 
-fn fill(bytes: &mut [u8], code: Option<Arch>, at: usize, lld: bool) -> Result<()> {
+fn fill(bytes: &mut [u8], code: Option<(Arch, bool)>, at: usize) -> Result<()> {
     let materialize = |bytes: &mut [u8]| match code {
-        Some(arch) => bald_elf_code_fill::code_fill_for(arch, lld, bytes, at as u64),
+        Some((arch, traps)) => bald_elf_code_fill::code_fill_for(arch, traps, bytes, at as u64),
         None => bytes.fill(0),
     };
     if !scratch::update(bytes, |buffer| {
@@ -116,7 +116,7 @@ pub unsafe fn run<F>(
     error: &Mutex<Option<anyhow::Error>>,
     fallback: F,
 ) where
-    F: Fn(&Job, (JobGap, Option<Arch>)) + Sync,
+    F: Fn(&Job, (JobGap, Option<(Arch, bool)>)) + Sync,
 {
     let (all_jobs, spans, gaps) = plan;
     // The sixteen-worker comparison class also covers sub-GiB content.
@@ -135,7 +135,8 @@ pub unsafe fn run<F>(
 
     spans.par_iter().for_each(|span| {
         let section = &context.layout.outsecs[span.output_section];
-        let code = (section.flags & SHF_EXECINSTR != 0).then_some(context.layout.arch);
+        let traps = bald_elf_code_fill::traps(context.layout.lld, &section.name);
+        let code = (section.flags & SHF_EXECINSTR != 0).then_some((context.layout.arch, traps));
         let limit = if section.flags & SHF_ALLOC == 0 { metadata_limit } else { scratch::LIMIT };
 
         let range = span.range();
@@ -153,15 +154,10 @@ pub unsafe fn run<F>(
                 // SAFETY: each validated gap belongs exclusively to this job.
                 unsafe {
                     if gap.leading() > 0 {
-                        fill(
-                            output.range(start - gap.leading()..start),
-                            code,
-                            start - gap.leading(),
-                            context.layout.lld,
-                        )?;
+                        fill(output.range(start - gap.leading()..start), code, start - gap.leading())?;
                     }
                     if gap.trailing() > 0 {
-                        fill(output.range(end..end + gap.trailing()), code, end, context.layout.lld)?;
+                        fill(output.range(end..end + gap.trailing()), code, end)?;
                     }
                 }
                 Ok(true)
