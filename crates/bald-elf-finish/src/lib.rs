@@ -105,13 +105,15 @@ pub fn finish_link_expanded<'link>(
     let ((discarded, phase1), gc_work) = bald_join::join(
         serial,
         || {
-            bald_join::join(
+            let (lld, keyed) = (args.elf.linking.ld_lld, !args.elf.output_kind.is_shared());
+            bald_resolve_db_mid::early(
                 serial,
-                || dedup_comdats(storage, &files, args.elf.linking.ld_lld),
-                || {
-                    let keyed = !args.elf.output_kind.is_shared();
-                    resolve_phase1(storage, &files, &args.elf.dynamic.wrap, args.elf.linking.ld_lld, keyed)
-                },
+                bald_resolve_db_mid::db_path(
+                    args.elf.dynamic.wrap.is_empty(),
+                    args.elf.layout.content.discard_sections.is_empty(),
+                ),
+                || dedup_comdats(storage, &files, lld),
+                || resolve_phase1(storage, &files, &args.elf.dynamic.wrap, lld, keyed),
             )
         },
         || -> anyhow::Result<resolution::GcWork<'link>> {

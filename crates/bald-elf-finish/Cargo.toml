@@ -50,6 +50,7 @@ bald-output-binary.workspace = true
 bald-output-records.workspace = true
 bald-output-policy.workspace = true
 bald-resolve-shards.workspace = true
+bald-resolve-db-mid.workspace = true
 bald-elf-common-policy.workspace = true
 bald-elf-finish-resolution.workspace = true
 bald-resolve-comdat.workspace = true
