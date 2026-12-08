@@ -189,6 +189,25 @@ fn output_edits_that_restore_the_mtime_link_in_full() {
     }
 }
 
+/// An output another name links to (cargo hard-links each binary it uplifts)
+/// is not patched in place, which would write through that name too: the
+/// relink declines and links in full rather than failing.
+#[test]
+fn an_output_with_another_hard_link_links_in_full() {
+    if !tools() {
+        return;
+    }
+    let t = P::new();
+    let o = t.cc("entry.c", "int entry(void){return 42;}");
+    assert!(!null(&link(&t, &o, &[])));
+    assert!(null(&link(&t, &o, &[])));
+    fs::hard_link(t.path("app.exe"), t.path("uplifted.exe")).unwrap();
+    let edited = t.cc("entry.c", "int entry(void){return 7;}");
+    let relinked = link(&t, &edited, &[]);
+    assert_full(&relinked, "an output with another hard link");
+    assert_exit(&t, 7);
+}
+
 #[test]
 fn missing_library_candidate_appearing_invalidates_null() {
     if !tools() {
