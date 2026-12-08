@@ -54,6 +54,8 @@ struct TransactionState {
     /// Retractions of the deferred records a publish ran; a rollback runs
     /// them, and commit, the terminal success, discards them.
     published: Vec<Effect>,
+    /// Written outputs' views, still mapped (see `hold_mapping`).
+    mappings: Vec<MmapMut>,
 }
 
 type Effect = Box<dyn FnOnce() + Send>;
@@ -182,6 +184,8 @@ impl OutputTransaction {
     /// be torn, so it is removed, and a full link may then open the path
     /// afresh in this transaction.
     pub fn discard(&self, path: &Path) -> Result<()> {
+        // A mapped file cannot be removed.
+        drop(std::mem::take(&mut self.state().mappings));
         let key = self.path_key(path)?;
         let output = {
             let mut state = self.state();
@@ -256,7 +260,16 @@ impl OutputTransaction {
             return Err(CommitFailure { error, transaction: Box::new(self) });
         }
         // Emptied, the dropped transaction has nothing left to roll back.
-        let state = std::mem::take(self.state.get_mut().unwrap_or_else(|p| p.into_inner()));
+        let mut state = std::mem::take(self.state.get_mut().unwrap_or_else(|p| p.into_inner()));
+        // A command-line link exits next, and its exit unmaps the views far
+        // faster than unmapping them now: dropping Chromium's 6.8 GB PDB view
+        // took 0.45 s of its 8 s link. A link inside a host process unmaps.
+        let mappings = std::mem::take(&mut state.mappings);
+        if bald_execution::embedded() {
+            drop(mappings);
+        } else {
+            std::mem::forget(mappings);
+        }
         Ok(CommittedOutputs { displaced: state.displaced, _staging: std::mem::take(&mut self.staging) })
     }
     /// Remove outputs this link touched and restore any predecessor which was
@@ -267,8 +280,10 @@ impl OutputTransaction {
     }
 
     fn roll_back(&mut self) -> Result<()> {
-        let TransactionState { touched, displaced, published, .. } =
+        let TransactionState { touched, displaced, published, mappings, .. } =
             std::mem::take(self.state.get_mut().unwrap_or_else(|p| p.into_inner()));
+        // Unmapped first: a mapped file cannot be removed.
+        drop(mappings);
         // Withdraw records of the abandoned generation before its files go.
         for retract in published.into_iter().rev() {
             retract();
@@ -623,7 +638,7 @@ pub fn write_pdb_artifact(
         // length fixed before mapping and no concurrent file writers.
         let mut map = unsafe { MmapMut::map_mut(&file) }?;
         populate(&mut map)?;
-        drop(map);
+        transaction.state().mappings.push(map);
         return Ok(());
     }
     let mut bytes = vec![0; size];

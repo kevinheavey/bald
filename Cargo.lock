@@ -12309,6 +12309,7 @@ dependencies = [
  "anyhow",
  "bald-error",
  "bald-error-core",
+ "bald-execution",
  "bald-output-clone",
  "bald-output-stage",
  "bald-output-windows-map",
