@@ -1,4 +1,4 @@
-//! Reproducers taken from open RAD Linker bug reports
+//! Reproducers taken from RAD Linker bug reports, open and closed
 //! (https://github.com/EpicGames/raddebugger/issues). Each test links the
 //! reported input shape with bald under the `lld-link` driver, which MSVC
 //! build systems invoke, and with the reference lld-link, which must accept
@@ -241,5 +241,93 @@ fn empty_resources_link() {
             run(&mut command);
             assert_runs_42(&exe);
         }
+    }
+}
+
+/// A one-image 16x16 32-bit icon file, and that image's bytes.
+fn icon_file(path: &Path) -> Vec<u8> {
+    let mut image = Vec::new();
+    for value in [40u32, 16, 32] {
+        image.extend_from_slice(&value.to_le_bytes());
+    }
+    image.extend_from_slice(&1u16.to_le_bytes());
+    image.extend_from_slice(&32u16.to_le_bytes());
+    image.extend_from_slice(&[0; 24]);
+    // A distinctive colour gradient, then the AND mask.
+    image.extend((0..16 * 16 * 4).map(|index| (index * 7 % 251) as u8));
+    image.extend_from_slice(&[0; 16 * 4]);
+    let mut file = vec![0, 0, 1, 0, 1, 0, 16, 16, 0, 0, 1, 0, 32, 0];
+    file.extend_from_slice(&(image.len() as u32).to_le_bytes());
+    file.extend_from_slice(&22u32.to_le_bytes());
+    file.extend_from_slice(&image);
+    std::fs::write(path, file).unwrap();
+    image
+}
+
+/// RAD #414: an `.rc` with an `ICON` and an `RCDATA` file linked through its
+/// `.res` lost the icon in radlink's image. Both icon resource types and the
+/// raw data must reach `.rsrc` as lld-link writes them.
+#[test]
+fn icon_resources_are_embedded() {
+    if !tools() || !bald_test_support_pe::pe::has("llvm-rc") {
+        return;
+    }
+    let t = P::new();
+    let icon = icon_file(&t.path("demo.ico"));
+    let pack = b"packed image data that must survive verbatim";
+    std::fs::write(t.path("images.pack"), pack).unwrap();
+    std::fs::write(t.path("demo.rc"), "icon ICON \"demo.ico\"\nimages RCDATA \"images.pack\"\n").unwrap();
+    run(Command::new("llvm-rc").current_dir(t.dir.path()).args(["/fo", "demo.res", "/l", "0x409", "--", "demo.rc"]));
+    let object = t.cc("demo.c", "int mainCRTStartup(void) { return 42; }");
+    let mut dumps = Vec::new();
+    for reference in [true, false] {
+        let exe = t.path(&format!("{}.exe", tag(reference)));
+        run(linker(&t, reference)
+            .args(["/nologo", "/incremental:no", "/subsystem:console", "/nodefaultlib", "/entry:mainCRTStartup"])
+            .arg(format!("/out:{}", exe.display()))
+            .arg(&object)
+            .arg(t.path("demo.res")));
+        let image = std::fs::read(&exe).unwrap();
+        for data in [&icon[..], &pack[..]] {
+            assert!(bald_test_support_pe::pe::contains_bytes(&image, data), "{}", tag(reference));
+        }
+        let dump = readobj(&["--coff-resources"], &exe);
+        for text in
+            ["Type: ICON (ID 3)", "Type: GROUP_ICON (ID 14)", "Type: RCDATA (ID 10)", "Name: ICON", "Name: IMAGES"]
+        {
+            assert!(dump.contains(text), "{}: {text}: {dump}", tag(reference));
+        }
+        // The directory tree matches lld-link's apart from file names and where the data lies.
+        dumps.push(
+            dump.lines()
+                .filter(|line| !line.contains("RVA") && !line.starts_with("File:"))
+                .collect::<Vec<_>>()
+                .join("\n"),
+        );
+    }
+    assert_eq!(dumps[0], dumps[1]);
+}
+
+/// RAD #393: with `-debug` and no `-pdb`, radlink wrote `demo.pdb` to the
+/// working directory instead of beside `bin\demo.exe`. The default PDB goes
+/// beside the output.
+#[test]
+fn default_pdb_is_written_beside_an_output_in_a_subdirectory() {
+    if !tools() {
+        return;
+    }
+    let t = P::new();
+    let object = t.cc("demo.c", "int mainCRTStartup(void) { return 42; }");
+    for reference in [true, false] {
+        let dir = t.path(tag(reference));
+        std::fs::create_dir_all(dir.join("bin")).unwrap();
+        std::fs::copy(&object, dir.join("bin/demo.obj")).unwrap();
+        run(linker(&t, reference)
+            .current_dir(&dir)
+            .args(["-nologo", "-debug", "-incremental:no", "-subsystem:console", "-nodefaultlib"])
+            .args(["-entry:mainCRTStartup", "-out:bin/demo.exe", "bin/demo.obj"]));
+        assert!(dir.join("bin/demo.pdb").is_file(), "{}", tag(reference));
+        assert!(!dir.join("demo.pdb").exists(), "{}", tag(reference));
+        assert_runs_42(&dir.join("bin/demo.exe"));
     }
 }
