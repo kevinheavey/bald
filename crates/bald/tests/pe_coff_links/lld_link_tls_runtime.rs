@@ -15,7 +15,10 @@ const I386: &str = "i686-pc-windows-msvc";
 
 /// The CRT's TLS support reduced to the directory and its bounds: the
 /// template runs from `.tls` to `.tls$ZZZ`, and callbacks, when given, are
-/// the pointers between `.CRT$XLA` and `.CRT$XLZ`.
+/// the pointers between `.CRT$XLA` and `.CRT$XLZ`. Clang guards accesses to
+/// thread-locals defined elsewhere with the CRT's `__tls_guard`, calling
+/// `__dyn_tls_on_demand_init` while it is clear; C has no dynamic TLS
+/// initialization, so the guard stays clear and the call does nothing.
 fn tls_support(callbacks: bool) -> String {
     let (lists, first) = if callbacks {
         (
@@ -29,6 +32,8 @@ fn tls_support(callbacks: bool) -> String {
     format!(
         "typedef __UINTPTR_TYPE__ Word;\n{lists}\
          unsigned int _tls_index = 0;\n\
+         __declspec(thread) char __tls_guard = 0;\n\
+         void __dyn_tls_on_demand_init(void) {{}}\n\
          __attribute__((section(\".tls\"))) char _tls_start = 0;\n\
          __attribute__((section(\".tls$ZZZ\"))) char _tls_end = 0;\n\
          typedef struct {{ Word start, end, index, callbacks; unsigned zero_fill, characteristics; }} TlsDirectory;\n\
@@ -97,21 +102,7 @@ fn setup() -> Option<Tls> {
 
 impl Tls {
     fn cc(&self, target: &str, name: &str, source: &str, flags: &[&str]) -> PathBuf {
-        // Without the CRT there is no dynamic TLS initialization to guard.
-        // Clang before 19 neither guards it nor takes the option.
-        static GUARDS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        let guards = *GUARDS.get_or_init(|| {
-            let probe = self.t.path("tls-guard-probe.c");
-            std::fs::write(&probe, "int x;\n").unwrap();
-            Command::new("clang")
-                .args(["--target=x86_64-pc-windows-msvc", "-fno-ms-tls-guards", "-c", "-o"])
-                .arg(probe.with_extension("obj"))
-                .arg(&probe)
-                .output()
-                .is_ok_and(|out| out.status.success())
-        });
-        let no_guards: &[&str] = if guards { &["-fno-ms-tls-guards"] } else { &[] };
-        cc_for(&self.t, target, name, source, &[no_guards, flags].concat())
+        cc_for(&self.t, target, name, source, flags)
     }
 
     fn support(&self, target: &str, callbacks: bool) -> PathBuf {
