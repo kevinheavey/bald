@@ -284,7 +284,7 @@ bald-elf-replace-riscv = { path = "crates/bald-elf-replace-riscv", version = "1.
 bald-elf-replace-room = { path = "crates/bald-elf-replace-room", version = "1.0.0" }
 bald-elf-replace-settle = { path = "crates/bald-elf-replace-settle", version = "1.0.0" }
 bald-elf-replace-spaced = { path = "crates/bald-elf-replace-spaced", version = "1.0.0" }
-bald-elf-replace-spans = { path = "crates/bald-elf-replace-spans", version = "1.0.0" }
+bald-elf-replace-spans = { path = "crates/bald-elf-replace-spans", version = "1.1.0" }
 bald-elf-replace-state = { path = "crates/bald-elf-replace-state", version = "1.0.0" }
 bald-elf-replace-symtab = { path = "crates/bald-elf-replace-symtab", version = "1.0.0" }
 bald-elf-replace-tls = { path = "crates/bald-elf-replace-tls", version = "1.0.0" }
@@ -1163,7 +1163,7 @@ bald-sframe = { path = "crates/bald-sframe", version = "1.0.0" }
 bald-sha256 = { path = "crates/bald-sha256", version = "1.0.0" }
 bald-special-output = { path = "crates/bald-special-output", version = "1.0.0" }
 bald-stack-work = { path = "crates/bald-stack-work", version = "1.0.0" }
-bald-subprocess = { path = "crates/bald-subprocess", version = "1.0.0" }
+bald-subprocess = { path = "crates/bald-subprocess", version = "1.1.0" }
 bald-symbol-insertion = { path = "crates/bald-symbol-insertion", version = "1.0.0" }
 bald-symbol-insertion-names = { path = "crates/bald-symbol-insertion-names", version = "1.0.0" }
 bald-symbol-order = { path = "crates/bald-symbol-order", version = "1.0.0" }
@@ -1198,7 +1198,7 @@ bald-version-script-lex = { path = "crates/bald-version-script-lex", version = "
 bald-cache-domain = { path = "crates/bald-cache-domain", version = "1.0.0" }
 bald-resolve-occ = { path = "crates/bald-resolve-occ", version = "1.0.0" }
 bald-resolve-names = { path = "crates/bald-resolve-names", version = "1.0.0" }
-bald-incremental-slots = { path = "crates/bald-incremental-slots", version = "1.0.0" }
+bald-incremental-slots = { path = "crates/bald-incremental-slots", version = "1.1.0" }
 bald-riscv-eflags = { path = "crates/bald-riscv-eflags", version = "1.0.0" }
 bald-resolve-name-keys = { path = "crates/bald-resolve-name-keys", version = "1.0.0" }
 bald-resolve-extract-onepass = { path = "crates/bald-resolve-extract-onepass", version = "1.0.0" }

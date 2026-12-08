@@ -52,7 +52,7 @@ pub fn run_impl(
     let early =
         process && bald_subprocess::early_exit_worth(&opts.output, opts.inputs.iter().map(|(p, _)| p.as_path()));
     let done = ((recording || early) && opts.fork && !bald_env::isolated::active())
-        .then(|| bald_subprocess::fork_early_exit(&opts.output, lock.as_ref()))
+        .then(|| bald_subprocess::fork_early_exit_closing(&opts.output, lock.as_ref()))
         .flatten();
     // In a build, workers past the recipe's own slot wait for capacity.
     let automatic = process && opts.threads.is_none() && !workers.configured();
