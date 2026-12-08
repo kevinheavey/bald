@@ -269,7 +269,6 @@ fn lld_161645_relocatable_link_without_arch_uses_the_object_architecture() {
 /// same file defines. ld64.lld resolves the install name to a file in the
 /// SDK on disk instead; ld64 uses the sibling document.
 #[test]
-#[ignore = "Bald shares LLD #193646: a re-exported install name resolves to the -syslibroot file before the sibling .tbd document"]
 fn lld_193646_tbd_sibling_document_wins_over_the_sdk_file() {
     let Some(lab) = Lab::new() else { return };
     let kernel = |symbol: &str, version: &str| {

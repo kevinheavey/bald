@@ -64,6 +64,7 @@ fn xcode_lto_library() -> Option<PathBuf> {
 }
 
 /// How `-l` and `-framework` names are looked up.
+#[derive(Clone, Copy)]
 pub struct Search<'a> {
     pub missing: Option<&'a std::sync::Mutex<Vec<PathBuf>>>,
     pub syslibroot: &'a [PathBuf],
