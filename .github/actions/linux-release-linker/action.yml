@@ -1,0 +1,14 @@
+name: Linux release linker
+description: Install the universal release binary used by repository checks for an upstream suite
+runs:
+  using: composite
+  steps:
+    - uses: ./.github/actions/linux-llvm
+    - uses: ./.github/actions/release-validation
+      with:
+        group: universal
+        upload-on-hit: 'false'
+    - shell: bash
+      run: |
+        mkdir -p target/release
+        tar -xf "$RUNNER_TEMP/release-binaries/universal.tar.zst" -C target/release bald

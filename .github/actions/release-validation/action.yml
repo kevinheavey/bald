@@ -7,6 +7,9 @@ inputs:
   group:
     description: Build and upload one group of release binaries
     default: ''
+  upload-on-hit:
+    description: Publish a copy of restored binaries for other jobs in this run
+    default: 'true'
 runs:
   using: composite
   steps:
@@ -126,7 +129,7 @@ runs:
         cargo run --quiet --locked -p bald-lto-build -- --output "$RUNNER_TEMP/release-binaries/libbald-lto.so"
     - uses: actions/upload-artifact@v7
       id: artifact
-      if: inputs.group != ''
+      if: inputs.group != '' && (steps.binaries.outputs.hit != 'true' || inputs.upload-on-hit == 'true')
       with:
         name: release-binaries-${{ inputs.group }}
         path: ${{ runner.temp }}/release-binaries/
@@ -135,7 +138,7 @@ runs:
         retention-days: 30
         overwrite: true
     - name: Remember the current release group
-      if: steps.source.outputs.key != ''
+      if: steps.source.outputs.key != '' && steps.artifact.outputs.artifact-id != ''
       shell: bash
       env:
         ARTIFACT_ID: ${{ steps.artifact.outputs.artifact-id }}
@@ -144,7 +147,7 @@ runs:
         digest=$(sha256sum < "$RUNNER_TEMP/release-binaries/$RELEASE_GROUP.tar.zst")
         printf '%s %s\n' "$ARTIFACT_ID" "${digest%% *}" > "$RUNNER_TEMP/bald-release-artifact-id"
     - uses: actions/cache/save@v5
-      if: steps.source.outputs.key != '' && steps.reference.outputs.cache-hit != 'true'
+      if: steps.artifact.outputs.artifact-id != '' && steps.source.outputs.key != '' && steps.reference.outputs.cache-hit != 'true'
       with:
         path: ${{ runner.temp }}/bald-release-artifact-id
         key: ${{ steps.reference.outputs.cache-primary-key }}

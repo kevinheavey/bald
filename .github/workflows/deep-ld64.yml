@@ -17,6 +17,9 @@ env:
 
 jobs:
   linux:
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -28,10 +31,10 @@ jobs:
           enable-cache: false
       - name: Install uv-managed Python
         run: uv python install
+      - name: Prepare the universal release linker
+        uses: ./.github/actions/linux-release-linker
       - name: Install validation toolchains
         run: sudo apt-get update && sudo apt-get install --no-install-recommends -y clang llvm llvm-dev
-      - name: Build release linker
-        run: cargo build --release --locked -p bald
       - name: Apple ld64 fixtures on Linux
         run: |
           uv run --managed-python --script scripts/difftest-ld64-testsuite.py "$RUNNER_TEMP/ld64-cross" \

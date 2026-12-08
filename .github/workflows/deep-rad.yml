@@ -26,6 +26,9 @@ env:
 
 jobs:
   linux:
+    permissions:
+      contents: read
+      actions: read
     if: inputs.platform != 'windows'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
@@ -38,10 +41,10 @@ jobs:
           enable-cache: false
       - name: Install uv-managed Python
         run: uv python install
+      - name: Prepare the universal release linker
+        uses: ./.github/actions/linux-release-linker
       - name: Install validation toolchains
         run: sudo apt-get update && sudo apt-get install --no-install-recommends -y clang llvm-dev pkg-config libfreetype-dev libx11-dev libxext-dev libxfixes-dev libxrandr-dev libgl-dev libegl-dev
-      - name: Build release linker
-        run: cargo build --release --locked -p bald
       - name: RAD Linker upstream suite on Linux
         id: suite
         run: |
