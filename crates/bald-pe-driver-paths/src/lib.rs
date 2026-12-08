@@ -324,10 +324,21 @@ impl Request<'_> {
         recorder: bald_input_cache_state::CacheRecorder<'_>,
     ) -> Result<Option<(PathBuf, String)>> {
         let name = self.name;
-        let folded = name.iter().map(u8::to_ascii_lowercase).collect::<Vec<_>>();
-        if self.suppress_all || !visited_names.insert(folded) {
+        // Nearly every object repeats the same few names each round: look
+        // the folded name up on the stack before keeping a copy.
+        let mut buffer = [0u8; 256];
+        let folded = match buffer.get_mut(..name.len()) {
+            Some(folded) => {
+                folded.copy_from_slice(name);
+                folded.make_ascii_lowercase();
+                std::borrow::Cow::Borrowed(&*folded)
+            }
+            None => std::borrow::Cow::Owned(name.to_ascii_lowercase()),
+        };
+        if self.suppress_all || visited_names.contains(&*folded) {
             return Ok(None);
         }
+        visited_names.insert(folded.into_owned());
         // A bare /DEFAULTLIB names an already supplied archive by its
         // filename, even when that archive lives outside every /LIBPATH.
         // Keep explicit path requests distinct.
