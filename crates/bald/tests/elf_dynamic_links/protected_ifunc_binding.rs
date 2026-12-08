@@ -120,10 +120,10 @@ fn ppc64_mixed_ifunc_calls_got_loads_and_words_keep_their_function_addresses() {
             for policy in [None, Some("-Bsymbolic"), Some("-Bsymbolic-functions")] {
                 let library = dir.path().join("libcheck.so");
                 let mut command = Command::new(&linker);
-                command.args(["-shared", "-o"]).arg(&library).arg(&definition).arg(&uses).args(policy);
                 if linker == bald_bfd_executable() {
                     command.args(["-flavor", if lld { "ld.lld" } else { "ld.bfd" }]).env("BALD_CACHE", "0");
                 }
+                command.args(["-shared", "-o"]).arg(&library).arg(&definition).arg(&uses).args(policy);
                 checked(&mut command);
                 let executable = dir.path().join("program");
                 checked(
