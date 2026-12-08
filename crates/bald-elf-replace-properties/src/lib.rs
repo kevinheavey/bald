@@ -112,11 +112,11 @@ pub fn verify(
         if options.stack != 0 {
             bald_layout_bin_attrs::stack_size(&mut merged, options.stack, false, !inputs.is_empty());
         }
-        // Resolution can clear this promise for COPY/canonical PLT bindings;
-        // their new membership needs the full binding and property pipeline.
-        if merged.iter().any(|p| p.kind == bald_elf_types::GNU_PROPERTY_1_NEEDED) {
-            return Err("indirect-external-access properties need a full link".into());
-        }
+    }
+    // Resolution can clear this promise for COPY/canonical PLT bindings;
+    // their new membership needs the full binding and property pipeline.
+    if merged.iter().any(|p| p.kind == bald_elf_types::GNU_PROPERTY_1_NEEDED) {
+        return Err("indirect-external-access properties need a full link".into());
     }
     let payloads: Vec<_> = merged
         .iter()
