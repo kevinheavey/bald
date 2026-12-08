@@ -514,8 +514,21 @@ pub fn resolve_finish<'link>(
                 && dsos.iter().any(|dso| dso.defs.contains_key(name))
         });
         let dso_names = bald_dynamic::export_candidate_names(dsos, needed);
-        let markers = section_names::dso_markers(files, dso_names.into_iter());
-        for name in standard.copied().chain(markers).collect::<Vec<_>>() {
+        // An executable defines the standard bounds a shared library merely
+        // references, as GNU ld's default script PROVIDEs them (gold PR
+        // 20963). Noted during the marker walk over the same names.
+        let referenced = standard_symbols && !shared;
+        let mut referenced_standard: Vec<&[u8]> = Vec::new();
+        let dso_names = dso_names.into_iter().inspect(|&name| {
+            if referenced
+                && bald_resolve_types::STANDARD_LINKER_SYMBOLS.contains(&name)
+                && !referenced_standard.contains(&name)
+            {
+                referenced_standard.push(name);
+            }
+        });
+        let markers = section_names::dso_markers(files, dso_names);
+        for name in standard.copied().chain(referenced_standard).chain(markers).collect::<Vec<_>>() {
             storage.with_arena(|arena| {
                 intern_extra(&mut shards, &mut globals, name_hash_keys, arena.aligned_copy(name));
             });

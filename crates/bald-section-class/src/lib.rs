@@ -77,9 +77,9 @@ impl SectionClass {
     #[cfg(test)]
     /// GNU stabs strings are owned debug payload, unlike linker string tables.
     #[inline]
-    fn for_input(shdr: &Shdr, names: &[u8], lld: bool) -> Self {
+    fn for_input(shdr: &Shdr, names: &[u8]) -> Self {
         let mut class = Self::of(shdr);
-        if stabs_strings(shdr, names, lld) {
+        if stabs_strings(shdr, names) {
             class.0 |= Self::NAMED | Self::COPIED;
         }
         class
@@ -351,9 +351,8 @@ mod tests {
 /// Exact-name exception to the structural SHT_STRTAB filter. Keep it on the
 /// string-table arm so ordinary PROGBITS sections never read their name here.
 #[inline]
-fn stabs_strings(header: &Shdr, names: &[u8], lld: bool) -> bool {
+fn stabs_strings(header: &Shdr, names: &[u8]) -> bool {
     header.sh_type == bald_elf_types::SHT_STRTAB
-        && !lld
         && names.get(header.sh_name as usize..).is_some_and(|tail| tail.starts_with(b".stabstr\0"))
 }
 
@@ -365,16 +364,16 @@ mod stabs_payload {
     use bytemuck::Zeroable;
 
     #[test]
-    fn only_gnu_object_owned_stabstr_is_payload() {
+    fn only_object_owned_stabstr_is_payload() {
+        // Kept in every personality, so `.stab` entries keep their names
+        // (gold PR 10219).
         let header = Shdr { sh_type: SHT_STRTAB, sh_name: 1, ..Shdr::zeroed() };
         for (name, exact) in
             [(b"\0.stabstr\0".as_slice(), true), (b"\0.stabstr.extra\0", false), (b"\0.strtab\0", false)]
         {
-            for lld in [false, true] {
-                let class = SectionClass::for_input(&header, name, lld);
-                assert_eq!(class.named(), exact && !lld);
-                assert_eq!(class.copied(), exact && !lld);
-            }
+            let class = SectionClass::for_input(&header, name);
+            assert_eq!(class.named(), exact);
+            assert_eq!(class.copied(), exact);
         }
     }
 }

@@ -151,7 +151,15 @@ pub fn classify<'link, const HEADER_START: bool>(
         let index = GlobalId::from_usize_unchecked(index);
         let weak_unresolved = inputs.symbols.weak_unresolved;
         let weak_ref = global.strong_ref().is_none();
-        if reserved.defines_image(global.name(), inputs.dynamic, inputs.shared, inputs.pic)
+        if (reserved.defines_image(global.name(), inputs.dynamic, inputs.shared, inputs.pic)
+            // LLD has no `__etext`, but an executable still provides it to a
+            // shared library that needs it, as GNU ld does (gold PR 20963).
+            || inputs.symbols.ld_lld
+                && global.name() == b"__etext"
+                && inputs.standard_symbols
+                && !inputs.shared
+                && !inputs.relocatable
+                && inputs.dsos.iter().any(|dso| dso.refs.iter().any(|r| r.name == b"__etext")))
             && (HEADER_START || global.name() != b"__ehdr_start")
         {
             global.def = if inputs.symbols.ld_lld && global.name() == b"_SDA_BASE_" {

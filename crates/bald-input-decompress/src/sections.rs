@@ -35,9 +35,9 @@ pub fn parse<'link>(
         let compressed = header.sh_flags & SHF_COMPRESSED != 0 || legacy;
         // HdrSym counts records and bytes in each object's string table.
         // Preserve those bases by concatenating records without alignment gaps.
-        let stabs_alignment = if !inputs.lld && tail.starts_with(b".stabstr\0") {
+        let stabs_alignment = if tail.starts_with(b".stabstr\0") {
             Some(1)
-        } else if !inputs.lld && tail.starts_with(b".stab\0") {
+        } else if tail.starts_with(b".stab\0") {
             Some(4)
         } else {
             None
