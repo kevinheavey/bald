@@ -76,7 +76,11 @@ type Generation = ([u8; 16], Option<Arc<Zeroed>>);
 
 /// Read the record beside `cache` for [`of`] to answer from.
 pub fn load(cache: &Path, generation: &[u8; 16]) {
-    let record = read(cache, generation).map(Arc::new);
+    load_with_empty(cache, generation, false);
+}
+
+pub fn load_with_empty(cache: &Path, generation: &[u8; 16], known_empty: bool) {
+    let record = if known_empty { Some(Zeroed::default()) } else { read(cache, generation) }.map(Arc::new);
     let mut read = READ.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     read.retain(|(of, _)| of != generation);
     read.push((*generation, record));

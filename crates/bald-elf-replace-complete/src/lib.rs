@@ -221,7 +221,7 @@ pub fn complete<'a>(
     shelf: &'a Shelf<'_, '_, '_>,
     tables: &std::cell::OnceCell<Tables<'a>>,
     unexports: bool,
-    gc: &gc::Collection<'a>,
+    gc: &mut gc::Collection<'a>,
 ) -> Result<Completed<'a>, String> {
     let (loaded, state) = (shelf.loaded, shelf.state);
     sooner::check(image, &changed, shelf)?;

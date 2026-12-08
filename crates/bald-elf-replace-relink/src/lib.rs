@@ -259,12 +259,13 @@ fn place(
             return quiet.apply(state.unwrap_or_default(), destination, (cache, &attempt.changes), false, timer);
         }
     }
-    bald_elf_replace_zeroed::load(cache_path, &loaded.generation);
+    let (room, empty) = bald_elf_replace_room::read_with_tables(cache_path, &loaded.generation);
+    bald_elf_replace_zeroed::load_with_empty(cache_path, &loaded.generation, empty.zeroed);
     let eager = bald_elf_replace_demand::order::positions(attempt.inputs);
     bald_elf_replace_demand::archive::note_order(attempt.inputs);
-
     let reach = if attempt.gc {
-        parsed.kept = bald_elf_replace_kept::Kept::read(cache_path, &loaded.generation).map(std::sync::Arc::new);
+        parsed.kept = bald_elf_replace_kept::Kept::read_with_empty(cache_path, &loaded.generation, empty.kept)
+            .map(std::sync::Arc::new);
         bald_elf_replace_reach::Reach::read(cache_path, &loaded.generation)
     } else {
         None
@@ -400,7 +401,7 @@ fn place(
     // would add, and those of earlier patches.
     let settled = std::cell::RefCell::new((Vec::new(), Vec::new(), Vec::new()));
     let roots = ordinary.then_some(&attempt.required);
-    let gc = complete::gc::Collection::read(&parsed, &shelf, &changed, roots, attempt.default_hooks, demand)?;
+    let mut gc = complete::gc::Collection::read(&parsed, &shelf, &changed, roots, attempt.default_hooks, demand)?;
     if let complete::gc::Collection::Archive(s) = &gc
         && let Some(inputs) = s.property_sources(&shelf)?
     {
@@ -412,10 +413,6 @@ fn place(
         timer.phase("null-link");
         return Ok(());
     }
-    let rebound = match &gc {
-        complete::gc::Collection::Archive(s) => Some(s.rebound()),
-        complete::gc::Collection::Unknown | complete::gc::Collection::Direct(_) => None,
-    };
     let (mut patched, bounds_unused) = 'round: loop {
         // Before the unchanged inputs are read: a full link is the answer.
         let grows = attempt.exports.as_ref().is_some_and(|policy| policy.grows);
@@ -431,8 +428,12 @@ fn place(
             attempt.lld,
         )?;
         let complete::Completed { changed: all, mut unused, wanted } =
-            complete::complete(&parsed, std::mem::take(&mut changed), &shelf, &tables, grows, &gc)?;
+            complete::complete(&parsed, std::mem::take(&mut changed), &shelf, &tables, grows, &mut gc)?;
         changed = all;
+        let rebound = match &gc {
+            complete::gc::Collection::Archive(s) => Some(s.rebound()),
+            complete::gc::Collection::Unknown | complete::gc::Collection::Direct(_) => None,
+        };
         if let complete::gc::Collection::Direct(population) = &gc {
             population.apply(&parsed, &shelf, &mut changed, &mut unused)?;
         }
@@ -553,7 +554,7 @@ fn place(
                 unimported,
                 movable: closure.names(),
                 promotions: closure.promotions(),
-                room: bald_elf_replace_room::read(cache_path, &loaded.generation),
+                room,
                 several: !attempt.shuffled && !attempt.named_order,
                 template: template.as_ref(),
                 shared: attempt.shared,

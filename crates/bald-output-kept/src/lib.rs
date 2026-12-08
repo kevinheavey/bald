@@ -10,6 +10,15 @@ use rustc_hash::FxHashSet;
 /// image has: `None` if a member's is not known, `Some` of nothing for an
 /// image with no table.
 pub fn chains(files: &[FileRef<'_>], layout: &Layout<'_>, parents: &GcParents) -> Option<Kept> {
+    chains_with_owners(files, layout, parents, || owners(files, layout))
+}
+
+fn chains_with_owners<T: AsRef<[u32]>>(
+    files: &[FileRef<'_>],
+    layout: &Layout<'_>,
+    parents: &GcParents,
+    owners: impl FnOnce() -> T,
+) -> Option<Kept> {
     let sections = &layout.sections;
     let identifier = |name: &[u8]| {
         name.first().is_some_and(|first| first.is_ascii_alphabetic() || *first == b'_')
@@ -51,8 +60,8 @@ pub fn chains(files: &[FileRef<'_>], layout: &Layout<'_>, parents: &GcParents) -
             }
         }
     }
-    let owners = owners(files, layout);
-    let owner = |file: usize| owners.get(file).copied().filter(|&owner| owner != u32::MAX);
+    let owners = owners();
+    let owner = |file: usize| owners.as_ref().get(file).copied().filter(|&owner| owner != u32::MAX);
     // A section's addresses, unless they are another's (folded) or none.
     let range = |file: usize, section: usize| {
         let (out, offset) = placed(file, section)?;
@@ -103,9 +112,6 @@ fn owners(files: &[FileRef<'_>], layout: &Layout<'_>) -> Vec<u32> {
     files.iter().enumerate().map(owner).collect()
 }
 
-/// Leave what first marked each section beside `cache` for the link that
-/// records `generation`: a patch asks whether a section's chain from a
-/// root still holds (`bald_elf_replace_reach`).
 pub fn reach(
     files: &[FileRef<'_>],
     layout: &Layout<'_>,
@@ -115,12 +121,42 @@ pub fn reach(
 ) {
     let count = files.len().min(parents.base.len().saturating_sub(1));
     let owners = owners(&files[..count], layout);
-    bald_elf_replace_reach::write(cache, generation, &owners, &parents.base[..count + 1], &parents.words);
+    write_reach(&owners, parents, cache, generation);
 }
 
-/// Leave `kept` beside `cache` for the link that records `generation`.
+fn write_reach(owners: &[u32], parents: &GcParents, cache: &std::path::Path, generation: [u8; 16]) {
+    let count = owners.len().min(parents.base.len().saturating_sub(1));
+    bald_elf_replace_reach::write(cache, generation, &owners[..count], &parents.base[..count + 1], &parents.words);
+}
+
 pub fn write(kept: Option<&Kept>, cache: &std::path::Path, generation: [u8; 16]) {
     Kept::write(kept, cache, generation);
+}
+
+/// Record placement evidence using one mapping from files to symbol-table
+/// owners. An empty table fits in the generation's checksummed room record.
+pub fn record_placements(
+    files: &[FileRef<'_>],
+    layout: &Layout<'_>,
+    parents: Option<&GcParents>,
+    cache: &std::path::Path,
+    generation: [u8; 16],
+) {
+    let owners = owners(files, layout);
+    let kept = parents.and_then(|p| chains_with_owners(files, layout, p, || &owners));
+    let kept_empty = kept.as_ref() == Some(&Kept::default());
+    if !kept_empty {
+        Kept::write(kept.as_ref(), cache, generation);
+    }
+    if let Some(parents) = parents {
+        write_reach(&owners, parents, cache, generation);
+    }
+    let placed = zeroed_placements(files, layout, &owners);
+    if !placed.is_empty() {
+        bald_elf_replace_zeroed::write(cache, generation, &placed);
+    }
+    let empty = bald_elf_replace_room::EmptyTables { kept: kept_empty, zeroed: placed.is_empty() };
+    bald_elf_replace_room::write_with_tables(cache, generation, available_room(layout), empty);
 }
 
 /// Leave beside `cache` where the link left room at the end of its global
@@ -130,6 +166,10 @@ pub fn write(kept: Option<&Kept>, cache: &std::path::Path, generation: [u8; 16])
 /// may come to where they are, if no other section is in the room after
 /// either.
 pub fn room(layout: &Layout<'_>, cache: &std::path::Path, generation: [u8; 16]) {
+    bald_elf_replace_room::write(cache, generation, available_room(layout));
+}
+
+fn available_room(layout: &Layout<'_>) -> bald_elf_replace_room::Room {
     let outsecs = &layout.sections.outsecs;
     let size = bald_layout_unloaded::protected(outsecs, layout.target.arch, layout.synthetic.got.size);
     let table = outsecs.iter().find(|section| section.name.as_ref() == b".got" && !section.is_nobits());
@@ -157,17 +197,24 @@ pub fn room(layout: &Layout<'_>, cache: &std::path::Path, generation: [u8; 16]) 
     };
     let unwind = capacity(b".eh_frame").zip(capacity(b".eh_frame_hdr"));
     let (relocations, packed) = (capacity(b".rela.dyn"), capacity(b".relr.dyn"));
-    let room = bald_elf_replace_room::Room { protected: room, unwind, relocations, packed };
-    bald_elf_replace_room::write(cache, generation, room);
+    bald_elf_replace_room::Room { protected: room, unwind, relocations, packed }
 }
 
 /// Leave beside `cache` where each object's zero-filled sections are, for
 /// the link that records `generation` (`bald_elf_replace_zeroed`): the
 /// image shows where their named symbols are, and not where they are.
 pub fn zeroed(files: &[FileRef<'_>], layout: &Layout<'_>, cache: &std::path::Path, generation: [u8; 16]) {
+    let placed = zeroed_placements(files, layout, &owners(files, layout));
+    bald_elf_replace_zeroed::write(cache, generation, &placed);
+}
+
+fn zeroed_placements(
+    files: &[FileRef<'_>],
+    layout: &Layout<'_>,
+    owners: &[u32],
+) -> Vec<bald_elf_replace_zeroed::Placed> {
     use bald_elf_types::{SHF_TLS, SHT_NOBITS};
     let sections = &layout.sections;
-    let owners = owners(files, layout);
     // (On every core: a link of DuckDB has two million sections to ask.)
     let of = |(file, object): (usize, &FileRef<'_>)| {
         // An object with no local symbol is told by nothing here.
@@ -185,6 +232,5 @@ pub fn zeroed(files: &[FileRef<'_>], layout: &Layout<'_>, cache: &std::path::Pat
         let headers = headers.map(|(section, header)| (section, section as u32 | tag(header.sh_flags)));
         headers.filter_map(placed).collect::<Vec<_>>()
     };
-    let placed: Vec<_> = files.par_iter().enumerate().flat_map_iter(of).collect();
-    bald_elf_replace_zeroed::write(cache, generation, &placed);
+    files.par_iter().enumerate().flat_map_iter(of).collect()
 }

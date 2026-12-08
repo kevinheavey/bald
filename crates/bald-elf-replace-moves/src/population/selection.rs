@@ -11,7 +11,7 @@ use bald_elf_types::STB_LOCAL;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 pub struct Selection<'a> {
-    transfer: std::cell::RefCell<Option<Box<bald_elf_replace_old::transfer::Transfer>>>,
+    transfer: Option<Box<bald_elf_replace_old::transfer::Transfer>>,
     population: Population<'a>,
     selected: Vec<String>,
     properties: bool,
@@ -342,7 +342,7 @@ pub fn read<'a>(
         input.adopt |= readers.contains(input.key.as_str());
     }
     Some(Outcome::Selected(Selection {
-        transfer: Default::default(),
+        transfer: None,
         population,
         selected: keys,
         properties,
@@ -395,7 +395,7 @@ impl<'a> Selection<'a> {
     }
 
     pub fn record(self, state: &mut bald_elf_replace_state::State, changed: usize) -> Result<(), String> {
-        if let Some(transfer) = self.transfer.into_inner() {
+        if let Some(transfer) = self.transfer {
             if changed != 2 || !transfer.published(state) {
                 return Err("an archive successor did not acquire the original function entry".into());
             }
@@ -409,7 +409,7 @@ impl<'a> Selection<'a> {
     }
 
     pub fn apply(
-        &self,
+        &mut self,
         image: &Image<'_>,
         shelf: &'a Shelf<'_, '_, '_>,
         changed: &mut Vec<Changed<'a>>,
@@ -441,8 +441,7 @@ impl<'a> Selection<'a> {
             });
         }
         self.population.apply(image, shelf, changed, &mut unused)?;
-        let mut transfer = self.transfer.borrow_mut();
-        *transfer = None;
+        self.transfer = None;
         for c in changed.iter() {
             for name in c.old.globals.keys() {
                 match self.definitions.get(name.as_slice()) {
@@ -460,7 +459,7 @@ impl<'a> Selection<'a> {
                                 (&n.old, &n.object, key),
                             )
                         });
-                        *transfer = Some(Box::new(handoff.ok_or("a live symbol changed its defining object")?));
+                        self.transfer = Some(Box::new(handoff.ok_or("a live symbol changed its defining object")?));
                     }
                     _ => {}
                 }

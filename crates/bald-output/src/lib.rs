@@ -768,14 +768,13 @@ fn write_inner(
             };
             bald_elf_replace_folds::Folds::new(held, symbols, names).write(path, cache.next_generation());
             // And which sections keep a collecting link's tables as they are.
-            let kept =
-                resolution.gc_parents.as_deref().and_then(|parents| bald_output_kept::chains(files, layout, parents));
-            bald_output_kept::write(kept.as_ref(), path, cache.next_generation());
-            if let Some(parents) = resolution.gc_parents.as_deref() {
-                bald_output_kept::reach(files, layout, parents, path, cache.next_generation());
-            }
-            bald_output_kept::room(layout, path, cache.next_generation());
-            bald_output_kept::zeroed(files, layout, path, cache.next_generation());
+            bald_output_kept::record_placements(
+                files,
+                layout,
+                resolution.gc_parents.as_deref(),
+                path,
+                cache.next_generation(),
+            );
         }
     };
     let strtab_off = symtab_off + symtab_size;
