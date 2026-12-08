@@ -264,7 +264,7 @@ fn unused_gnu_load_starts_after_the_program_header_table() {
 }
 
 #[test]
-fn default_prefix_joins_later_load_tags_only_when_they_are_referenced() {
+fn default_prefix_stays_with_the_first_tagged_load() {
     for extra in [false, true] {
         let text = format!(
             "PHDRS {{ text PT_LOAD FLAGS(5); other PT_LOAD FLAGS(7); }} SECTIONS {{ .text : {{ }} :text {} }}",
@@ -289,7 +289,7 @@ fn default_prefix_joins_later_load_tags_only_when_they_are_referenced() {
         let order: Vec<_> = (0..outputs.len()).map(OutputSectionId::from_usize_unchecked).collect();
         assert_eq!(
             phdr_members(&sections, &outputs, &order).unwrap(),
-            if extra { vec![vec![0], vec![0, 1]] } else { vec![vec![0], vec![]] }
+            if extra { vec![vec![0], vec![1]] } else { vec![vec![0], vec![]] }
         );
     }
 }
@@ -395,14 +395,13 @@ fn physical_load_holes_survive_independent_virtual_region_placement() {
 
 #[test]
 fn load_memory_extent_uses_placed_lmas_instead_of_output_order() {
-    let mut sections = bald_script_parse::parse(
-        "PHDRS { text PT_LOAD FLAGS(5); other PT_LOAD FLAGS(7); } SECTIONS { .text : { } :text .extra 0x601000 : { BYTE(31) } :other }",
+    let sections = bald_script_parse::parse(
+        "PHDRS { text PT_LOAD FLAGS(5); other PT_LOAD FLAGS(7); } SECTIONS { .text : { } :text :other .extra 0x601000 : { BYTE(31) } :other }",
     ).unwrap().sections.unwrap();
-    sections.default_precedes = true;
     let mut text = output(0x7a4a000);
     text.addr = 0x8049000;
     text.lma = Lma::at_vma(text.addr);
-    text.script_command = None;
+    text.script_command = std::num::NonZeroU32::new(1);
     let mut extra = output(4096);
     extra.name = b".extra".to_vec().into_boxed_slice();
     extra.size = 1;
