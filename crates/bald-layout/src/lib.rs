@@ -871,9 +871,7 @@ fn prepare_shape<'d, 'link>(
     if shape.dyn_info.as_ref().is_some_and(|info| info.layout.input_relocations.is_some()) {
         bald_layout_dyn_claims::refresh(&bin.script_plans, &mut bin.outsecs, &mut bin.placements)?;
     }
-    if !dynamic_options.output.lld
-        && let (Some(note), Some(info)) = (&mut bin.metadata.gnu_property, &shape.dyn_info)
-    {
+    if let (Some(note), Some(info)) = (&mut bin.metadata.gnu_property, &shape.dyn_info) {
         bald_gnu_properties::finish_bindings(
             &mut note.value,
             bin_finish.cet.indirect_extern_access,

@@ -329,9 +329,12 @@ pub fn merge(
         .map(|(kind, value)| GnuProperty::new(kind, value))
         .collect();
     metadata.append(&mut props, files.iter().find(|file| has_code(file)).is_some_and(|file| file.elf32));
-    // ld.lld writes only the x86 feature word.
+    // ld.lld writes only the x86 feature word. GNU_PROPERTY_1_NEEDED is
+    // kept all the same: it is an ABI marker the loader acts on, and
+    // dropping it loses the inputs' indirect-external-access promise
+    // (gold PR 33262).
     if lld && x86 {
-        props.retain(|property| property.kind == GNU_PROPERTY_X86_FEATURE_1_AND);
+        props.retain(|property| matches!(property.kind, GNU_PROPERTY_X86_FEATURE_1_AND | GNU_PROPERTY_1_NEEDED));
     }
     if let Some(core) = pauth_core {
         props.push(core.property());

@@ -315,7 +315,6 @@ fn pr_10979_ttext_static_program_runs() {
 /// output, so a later `objcopy --add-gnu-debuglink` failed. Input
 /// `.gnu_debuglink` sections must be dropped, as GNU ld does.
 #[test]
-#[ignore = "Bald has this bug (gold PR 11072): copies input .gnu_debuglink sections into the output"]
 fn pr_11072_input_gnu_debuglink_is_dropped() {
     let Some(f) = Fixture::new(&["as", "objcopy", "readelf"]) else { return };
     f.asm("a", "\t.text\n\t.globl f\nf:\n\tret\n");
