@@ -246,7 +246,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
             dynamic_unresolved.extend(undefined(r));
         }
     };
-    let warn_unresolved = opts.warn_unresolved && opts.reports_unresolved() && !opts.pic();
+    let warn_unresolved = opts.warns_unresolved() && !opts.pic();
     let mut warned = BTreeSet::new();
     let mut warn = |symbol: &Symbol, r| {
         if warn_unresolved && !weak(symbol) {
@@ -261,7 +261,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
     // --import-undefined imports only functions; as in wasm-ld, other
     // undefined symbols are imported only when the policy does not make them
     // errors (--allow-undefined, ignore-all, or with a warning).
-    let allow_undefined_other = opts.allow_undefined && (opts.ignore_undefined() || warn_unresolved);
+    let allow_undefined_other = opts.unresolved.import_undefined && (opts.ignore_undefined() || warn_unresolved);
     for (position, r) in symbols.iter().enumerate() {
         let o = &objects[r.0];
         let s = &o.symbols[r.1];
@@ -448,7 +448,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
             (0, _)
                 if (weak(s) && (!opts.pic() || (s.flags & 4 != 0 && shared.is_none())))
                     || (((opts.ignore_undefined() && shared.is_none()) || warn_unresolved)
-                        && !opts.allow_undefined
+                        && !opts.unresolved.import_undefined
                         && !opts.allowed_undefined.contains(external)
                         && !stubs.contains_key(external)
                         && !explicit_name) =>
@@ -471,7 +471,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
             }
             (0, _)
                 if dynamic
-                    || opts.allow_undefined
+                    || opts.unresolved.import_undefined
                     || opts.allowed_undefined.contains(external)
                     || stubs.contains_key(external)
                     || explicit_name =>
@@ -480,7 +480,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
                     s,
                     *r,
                     shared.is_some()
-                        || opts.allow_undefined
+                        || opts.unresolved.import_undefined
                         || opts.allowed_undefined.contains(external)
                         || stubs.contains_key(external)
                         || explicit_name,
@@ -575,9 +575,9 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
     if !address_only.is_empty() {
         symbols.retain(|r| !address_only.contains(r));
     }
-    let dynamic_errors = !opts.warn_unresolved && !dynamic_unresolved.is_empty();
+    let dynamic_errors = !opts.warns_unresolved() && !dynamic_unresolved.is_empty();
     for (oi, message) in dynamic_unresolved {
-        if !opts.warn_unresolved {
+        if !opts.warns_unresolved() {
             unresolved_errors.insert((oi, message));
         } else if warned.insert(message.clone()) {
             diagnostics.warn(format_args!("{message}"));

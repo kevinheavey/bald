@@ -423,10 +423,7 @@ pub fn walk<'ctx, 'a>(prepared: Prepared<'ctx, 'a>) -> Result<Live<'a>> {
                 "entry symbol not defined (pass --no-entry to suppress): {name}"
             );
             if opts.exports.iter().any(|export| export == name) {
-                ensure!(
-                    !opts.reports_unresolved() || opts.warn_unresolved,
-                    "symbol exported via --export not found: {name}"
-                );
+                ensure!(!opts.errors_unresolved(), "symbol exported via --export not found: {name}");
                 if opts.reports_unresolved() {
                     diagnostics.warn(format_args!("symbol exported via --export not found: {name}"));
                 }

@@ -4,20 +4,13 @@ pub mod thin_outputs;
 pub mod trace;
 use bald_wasm_binary::build_id;
 use bald_wasm_output_kind::{OutputKind, Threading};
+use bald_wasm_unresolved::{Action, Policy};
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashSet};
 use std::path::PathBuf;
 
 pub fn names_stdout(path: &std::path::Path) -> bool {
     bald_special_output::names_stdout(path)
-}
-/// `--unresolved-symbols`: what becomes of a symbol nothing defines.
-/// `--warn-unresolved-symbols` and `--import-undefined` are separate.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Unresolved {
-    ReportAll,
-    IgnoreAll,
-    ImportDynamic,
 }
 #[derive(Clone, Debug)]
 pub struct Options {
@@ -111,9 +104,7 @@ pub struct Options {
     pub table: bald_wasm_output_kind::table::Policy,
     pub table_base: u64,
     pub entry: Option<String>,
-    pub allow_undefined: bool,
-    pub unresolved: Unresolved,
-    pub warn_unresolved: bool,
+    pub unresolved: Policy,
     pub error_limit: usize,
     pub check_shared_signatures: bool,
     pub fatal_warnings: bool,
@@ -240,15 +231,21 @@ impl Options {
     }
     /// `--unresolved-symbols=report-all`, the default.
     pub fn reports_unresolved(&self) -> bool {
-        self.unresolved == Unresolved::ReportAll
+        matches!(self.unresolved.action, Action::Warn | Action::Error)
+    }
+    pub fn warns_unresolved(&self) -> bool {
+        self.unresolved.action == Action::Warn
+    }
+    pub fn errors_unresolved(&self) -> bool {
+        self.unresolved.action == Action::Error
     }
     /// `--unresolved-symbols=ignore-all`, or `--allow-undefined`.
     pub fn ignore_undefined(&self) -> bool {
-        self.unresolved == Unresolved::IgnoreAll
+        self.unresolved.action == Action::Ignore
     }
     /// `--unresolved-symbols=import-dynamic`.
     pub fn import_dynamic(&self) -> bool {
-        self.unresolved == Unresolved::ImportDynamic
+        self.unresolved.action == Action::ImportDynamic
     }
     /// wasm-ld looks up the command destructor dispatcher only when input
     /// code and explicit exports leave constructor dispatch to the linker.
@@ -372,9 +369,7 @@ impl Default for Options {
             table: Default::default(),
             table_base: 1,
             entry: Some("_start".into()),
-            allow_undefined: false,
-            unresolved: Unresolved::ReportAll,
-            warn_unresolved: false,
+            unresolved: Policy::default(),
             error_limit: 20,
             check_shared_signatures: true,
             fatal_warnings: false,

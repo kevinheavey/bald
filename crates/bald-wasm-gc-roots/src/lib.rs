@@ -355,11 +355,10 @@ pub fn prepare<'ctx, 'a>(input: LiveInputs<'ctx, 'a>) -> Result<Prepared<'ctx, '
             }
             // wasm-ld 18 holds a missing --export (not the entry) to the
             // unresolved-symbol policy: ignored, imported or warned about.
-            let report = entry || (opts.reports_unresolved() && !opts.warn_unresolved);
             if entry {
                 bail!("entry symbol not defined (pass --no-entry to suppress): {name}");
             }
-            if report {
+            if opts.errors_unresolved() {
                 bail!("symbol exported via --export not found: {name}");
             }
             if opts.reports_unresolved() {

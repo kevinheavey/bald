@@ -1,6 +1,7 @@
 use bald_wasm_args::parse;
-use bald_wasm_options::{Options, Unresolved};
+use bald_wasm_options::Options;
 use bald_wasm_output_kind::{OutputKind, Threading};
+use bald_wasm_unresolved::Action;
 
 fn options(args: &[&str]) -> Options {
     parse(args, false).unwrap().unwrap().0
@@ -36,12 +37,12 @@ fn threading_and_unresolved_policy_are_one_mode_each() {
     let policy = |flags: &[&str]| {
         let mut args = vec!["-o", "out.wasm", "in.o"];
         args.extend_from_slice(flags);
-        options(&args).unresolved
+        options(&args).unresolved.action
     };
-    assert_eq!(policy(&[]), Unresolved::ReportAll);
-    assert_eq!(policy(&["--unresolved-symbols=import-dynamic"]), Unresolved::ImportDynamic);
+    assert_eq!(policy(&[]), Action::Error);
+    assert_eq!(policy(&["--unresolved-symbols=import-dynamic"]), Action::ImportDynamic);
     // --allow-undefined wins whatever follows it, as in wasm-ld.
-    assert_eq!(policy(&["--allow-undefined", "--unresolved-symbols=import-dynamic"]), Unresolved::IgnoreAll);
+    assert_eq!(policy(&["--allow-undefined", "--unresolved-symbols=import-dynamic"]), Action::Ignore);
 }
 
 #[test]

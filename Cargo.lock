@@ -19109,6 +19109,7 @@ dependencies = [
  "bald-wasm-memory-policy",
  "bald-wasm-options",
  "bald-wasm-output-kind",
+ "bald-wasm-unresolved",
 ]
 
 [[package]]
@@ -19875,6 +19876,7 @@ dependencies = [
  "bald-wasm-binary",
  "bald-wasm-memory-policy",
  "bald-wasm-output-kind",
+ "bald-wasm-unresolved",
  "tempfile",
 ]
 
@@ -20316,6 +20318,10 @@ dependencies = [
  "bald-wasm-value-types",
  "hashbrown 0.15.5",
 ]
+
+[[package]]
+name = "bald-wasm-unresolved"
+version = "1.0.0"
 
 [[package]]
 name = "bald-wasm-used-types"

@@ -1288,6 +1288,7 @@ bald-wasm-stubs = { path = "crates/bald-wasm-stubs", version = "2.0.0" }
 bald-wasm-tables = { path = "crates/bald-wasm-tables", version = "1.0.0" }
 bald-wasm-type-check = { path = "crates/bald-wasm-type-check", version = "2.0.0" }
 bald-wasm-types = { path = "crates/bald-wasm-types", version = "2.0.0" }
+bald-wasm-unresolved = { path = "crates/bald-wasm-unresolved", version = "1.0.0" }
 bald-wasm-used-types = { path = "crates/bald-wasm-used-types", version = "1.0.0" }
 bald-wasm-value-types = { path = "crates/bald-wasm-value-types", version = "2.0.0" }
 bald-wasm-values = { path = "crates/bald-wasm-values", version = "1.0.0" }

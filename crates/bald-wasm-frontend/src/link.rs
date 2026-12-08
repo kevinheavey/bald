@@ -303,7 +303,7 @@ fn link_impl<'a>(
                 continue;
             }
             let message = format!("symbol exported via --export not found: {name}");
-            anyhow::ensure!(opts.warn_unresolved, "{message}");
+            anyhow::ensure!(opts.warns_unresolved(), "{message}");
             diagnostics.warn(format_args!("{message}"));
         }
         timer.phase("wasm-partial-prepare");

@@ -5,18 +5,21 @@ use bald_error::implementation::{io_context_message, literal, message, missing, 
 use bald_lld_lto_options::wasm::{Requests as WorkerRequests, ThreadError};
 use bald_wasm_binary::build_id;
 use bald_wasm_memory_policy::args::{Operand, Requests};
-use bald_wasm_options::{Options, Unresolved};
+use bald_wasm_options::Options;
 use bald_wasm_output_kind as output;
+use bald_wasm_unresolved::{Flag as UnresolvedFlag, Requests as UnresolvedRequests};
 use std::path::PathBuf;
 #[cold]
 fn configuration_error(
     partitions: Option<&str>,
+    unresolved: Option<&str>,
     numbers: Option<bald_wasm_memory_policy::args::Errors<'_, '_>>,
     threads: Option<ThreadError>,
     interfaces: Option<output::InterfaceConflicts>,
     limit: usize,
 ) -> anyhow::Error {
     let partitions = partitions.map(|v| format!("--lto-partitions={v}: number expected, but got '{v}'"));
+    let unresolved = unresolved.map(|v| format!("unknown --unresolved-symbols value: {v}"));
     let threads = threads.map(|error| match error {
         ThreadError::Invalid(v) => format!("--threads: expected a positive integer, but got '{v}'"),
         ThreadError::AboveLimit(v) => format!("--threads: expected a count in 1..={}, got {v}", bald_env::MAX_THREADS),
@@ -24,9 +27,12 @@ fn configuration_error(
     let numbers = numbers.into_iter().flat_map(|errors| errors.diagnostics()).map(|error| error.to_string());
     let interfaces = interfaces.into_iter().flat_map(output::InterfaceConflicts::messages).map(str::to_owned);
     message(
-        output::limit_errors(partitions.into_iter().chain(numbers).chain(threads).chain(interfaces), limit)
-            .collect::<Vec<_>>()
-            .join("\n"),
+        output::limit_errors(
+            partitions.into_iter().chain(unresolved).chain(numbers).chain(threads).chain(interfaces),
+            limit,
+        )
+        .collect::<Vec<_>>()
+        .join("\n"),
     )
 }
 #[cold]
@@ -252,7 +258,7 @@ fn parse_with(
     let mut search = Vec::<PathBuf>::new();
     let mut whole = false;
     let mut start_lib = None;
-    let mut allow_all_undefined = false;
+    let mut unresolved = UnresolvedRequests::default();
     let mut allow_muldefs = false;
     let mut static_libraries = None;
     let mut explicit_gc = None;
@@ -592,8 +598,8 @@ fn parse_with(
                         .ok_or_else(|| literal("invalid error limit"))? as usize
                 }
                 "--color-diagnostics" | "--no-color-diagnostics" => color_option = Some(arg),
-                "--warn-unresolved-symbols" => opts.warn_unresolved = true,
-                "--error-unresolved-symbols" => opts.warn_unresolved = false,
+                "--warn-unresolved-symbols" => unresolved.apply(UnresolvedFlag::Warn),
+                "--error-unresolved-symbols" => unresolved.apply(UnresolvedFlag::Error),
                 "--no-warnings" => opts.no_warnings = true,
                 "--export" => opts.exports.push(value()?.to_owned()),
                 "--export-if-defined" => opts.export_if_defined.push(value()?.to_owned()),
@@ -614,20 +620,9 @@ fn parse_with(
                     opts.entry = None;
                 }
                 "--export-all" => opts.export_all = true,
-                "--allow-undefined" => {
-                    allow_all_undefined = true;
-                    opts.allow_undefined = true;
-                    opts.unresolved = Unresolved::IgnoreAll;
-                }
-                "--import-undefined" => opts.allow_undefined = true,
-                "--unresolved-symbols" => match value()? {
-                    "report-all" => opts.unresolved = Unresolved::ReportAll,
-                    "ignore-all" => opts.unresolved = Unresolved::IgnoreAll,
-                    "import-dynamic" => opts.unresolved = Unresolved::ImportDynamic,
-                    v => {
-                        return Err(message(format!("unsupported unresolved-symbol policy: {v}")));
-                    }
-                },
+                "--allow-undefined" => unresolved.apply(UnresolvedFlag::AllowUndefined),
+                "--import-undefined" => unresolved.apply(UnresolvedFlag::ImportUndefined),
+                "--unresolved-symbols" => unresolved.apply(UnresolvedFlag::Symbols(value()?)),
                 "--allow-undefined-file" => opts.aux_files.push(value()?.into()),
                 "--gc-sections" => explicit_gc = Some(true),
                 "--no-gc-sections" => explicit_gc = Some(false),
@@ -740,15 +735,18 @@ fn parse_with(
         Some(requests) => (requests.partition_count(), requests.linker_workers(bald_env::MAX_THREADS)),
         None => (Ok(Default::default()), Ok(None)),
     };
-    let (partitions, interfaces) = match (partitions, limits, threads, interfaces) {
-        (Ok(p), Ok(limits), Ok(threads), Ok(interfaces)) => {
+    let (partitions, interfaces) = match (partitions, unresolved.resolve(), limits, threads, interfaces) {
+        (Ok(p), Ok(policy), Ok(limits), Ok(threads), Ok(interfaces)) => {
+            opts.unresolved = policy;
             if let Some(limits) = limits {
                 opts.memory = limits;
             }
             opts.threads = threads;
             (p, interfaces)
         }
-        (p, m, t, i) => return Err(configuration_error(p.err(), m.err(), t.err(), i.err(), opts.error_limit)),
+        (p, u, m, t, i) => {
+            return Err(configuration_error(p.err(), u.err(), m.err(), t.err(), i.err(), opts.error_limit));
+        }
     };
     if version {
         return Ok(None);
@@ -799,12 +797,6 @@ fn parse_with(
         "ThinLTO native prefix requires --thinlto-index-only=FILE"
     );
     opts.allow_multiple_definition |= allow_muldefs;
-    // The legacy allow-all flag overrides the unresolved policy regardless
-    // of argument order, matching wasm-ld.
-    if allow_all_undefined {
-        opts.allow_undefined = true;
-        opts.unresolved = Unresolved::IgnoreAll;
-    }
     for ((input, whole), is_static) in inputs.into_iter().zip(&input_modes) {
         let path = match input {
             Named::Path(path) => path,
