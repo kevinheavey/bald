@@ -61,6 +61,8 @@ mod lld_link_option_sweep;
 mod lld_link_order_files;
 mod lld_link_reports_every_undefined;
 mod lld_link_symbol_edges;
+mod lld_link_tls_runtime;
+mod lld_link_wrap;
 mod lld_mingw_driver;
 mod lld_mingw_same_size_comdat_mismatch;
 mod load_config_root_extent;
