@@ -194,31 +194,34 @@ impl<'a> ArchiveNames<'a> {
             })
             .collect();
         let ids = (0..names.len()).map(|_| AtomicUsize::new(0)).collect::<Vec<_>>();
-        let import_names = std::sync::Mutex::new(Vec::new());
-        self.shards.par_iter_mut().zip(resolved).for_each(|(table, resolved)| {
-            for (position, id) in resolved {
-                let at = position as usize;
-                let id = if id & PENDING != 0 {
-                    let final_id = new_ids[id & !PENDING];
-                    if id & !PENDING == at {
-                        let entry =
-                            table.find_mut(hashes[at], |e| e.id == id).expect("a pending name stays in its shard");
-                        entry.id = final_id;
-                        if entry.name.starts_with(b"__imp_") {
-                            import_names
-                                .lock()
-                                .expect("import names are only collected")
-                                .push((final_id, entry.name.clone()));
+        // Collected per shard: a shared lock contended on every `__imp_` name.
+        let mut import_names: Vec<_> = self
+            .shards
+            .par_iter_mut()
+            .zip(resolved)
+            .flat_map_iter(|(table, resolved)| {
+                let mut import_names = Vec::new();
+                for (position, id) in resolved {
+                    let at = position as usize;
+                    let id = if id & PENDING != 0 {
+                        let final_id = new_ids[id & !PENDING];
+                        if id & !PENDING == at {
+                            let entry =
+                                table.find_mut(hashes[at], |e| e.id == id).expect("a pending name stays in its shard");
+                            entry.id = final_id;
+                            if entry.name.starts_with(b"__imp_") {
+                                import_names.push((final_id, entry.name.clone()));
+                            }
                         }
-                    }
-                    final_id
-                } else {
-                    id
-                };
-                ids[at].store(id, Ordering::Relaxed);
-            }
-        });
-        let mut import_names = import_names.into_inner().expect("import names are only collected");
+                        final_id
+                    } else {
+                        id
+                    };
+                    ids[at].store(id, Ordering::Relaxed);
+                }
+                import_names
+            })
+            .collect();
         import_names.sort_unstable_by_key(|&(id, _)| id);
         self.import_names.extend(import_names);
         self.count += first.iter().filter(|&&new| new).count();
