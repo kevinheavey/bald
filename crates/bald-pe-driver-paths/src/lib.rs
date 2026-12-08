@@ -213,13 +213,18 @@ pub fn next_pe_default_library(
     let mut command_line: Vec<&[u8]> = Vec::new();
     let mut from_objects = None;
     let mut asan = bald_pe_asan_libs::Inference::default();
-    'objects: for object in objects {
+    // Every round reads every object's directives; only these kinds matter
+    // here, picked out in parallel (serially, ~80 ms of Chromium's rounds).
+    use bald_coff_directive_option::DirectiveOption::{DefaultLib, DisallowLib, InferAsanLibs, NoDefaultLib};
+    let relevant = |option: &[u8]| [DefaultLib, NoDefaultLib, DisallowLib, InferAsanLibs].iter().any(|k| k.is(option));
+    let directives: Vec<Vec<_>> =
+        objects.par_iter().map(|object| object.directives().filter(|d| relevant(d.0)).collect()).collect();
+    let mut recent: [&[u8]; 4] = [&[]; 4]; // Names `select` already took or refused.
+    'objects: for (object, directives) in objects.iter().zip(&directives) {
         let deferred = object.name == COMMAND_LINE;
-        for (option, value) in object.directives() {
+        for &(option, value) in directives {
             asan.observe(option, value, deferred, object.header.machine);
-            if bald_coff_directive_option::DirectiveOption::NoDefaultLib.is(option)
-                || bald_coff_directive_option::DirectiveOption::DisallowLib.is(option)
-            {
+            if NoDefaultLib.is(option) || DisallowLib.is(option) {
                 let Some(name) = value else {
                     bail!("{}: /NODEFAULTLIB is not allowed without a library name in .drectve", object.name);
                 };
@@ -243,7 +248,7 @@ pub fn next_pe_default_library(
                 suppressed.insert(spelling);
                 continue;
             }
-            if !bald_coff_directive_option::DirectiveOption::DefaultLib.is(option) {
+            if !DefaultLib.is(option) {
                 continue;
             }
             // lld-link loads nothing for an empty name.
@@ -254,11 +259,16 @@ pub fn next_pe_default_library(
                 command_line.push(name);
                 continue;
             }
+            if recent.contains(&name) {
+                continue;
+            }
             let request = Request { name, source: &object.name, suppress_all, suppressed: &suppressed };
             if let Some(found) = request.select(cache, &mut visited_names, dirs, recorder)? {
                 from_objects = Some(found);
                 break 'objects;
             }
+            recent.rotate_right(1);
+            recent[0] = name;
         }
         // link.exe adds the runtime once it knows the CRT, before it searches
         // the libraries the CRT names: the static thunk replaces their `free`.
@@ -324,21 +334,10 @@ impl Request<'_> {
         recorder: bald_input_cache_state::CacheRecorder<'_>,
     ) -> Result<Option<(PathBuf, String)>> {
         let name = self.name;
-        // Nearly every object repeats the same few names each round: look
-        // the folded name up on the stack before keeping a copy.
-        let mut buffer = [0u8; 256];
-        let folded = match buffer.get_mut(..name.len()) {
-            Some(folded) => {
-                folded.copy_from_slice(name);
-                folded.make_ascii_lowercase();
-                std::borrow::Cow::Borrowed(&*folded)
-            }
-            None => std::borrow::Cow::Owned(name.to_ascii_lowercase()),
-        };
-        if self.suppress_all || visited_names.contains(&*folded) {
+        let folded = name.iter().map(u8::to_ascii_lowercase).collect::<Vec<_>>();
+        if self.suppress_all || !visited_names.insert(folded) {
             return Ok(None);
         }
-        visited_names.insert(folded.into_owned());
         // A bare /DEFAULTLIB names an already supplied archive by its
         // filename, even when that archive lives outside every /LIBPATH.
         // Keep explicit path requests distinct.
