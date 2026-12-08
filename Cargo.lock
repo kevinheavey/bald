@@ -1022,7 +1022,7 @@ dependencies = [
 
 [[package]]
 name = "bald-arm-symbol-state"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bald-elf-arm",
  "bald-elf-types",
@@ -1653,7 +1653,7 @@ dependencies = [
 
 [[package]]
 name = "bald-dynamic"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "bald-aarch64-encoding",
@@ -7435,7 +7435,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-placement"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "bald-elf-types",
@@ -16240,7 +16240,7 @@ dependencies = [
 
 [[package]]
 name = "bald-ppc32-attributes"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "bald-input-parse",
@@ -17669,7 +17669,7 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-shards"
-version = "2.0.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
@@ -17730,7 +17730,7 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-types"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bald-elf-types",
  "bald-global-name",

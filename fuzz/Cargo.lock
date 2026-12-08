@@ -1152,7 +1152,7 @@ dependencies = [
 
 [[package]]
 name = "bald-dynamic"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "bald-aarch64-encoding",
@@ -2595,7 +2595,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-placement"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "bald-elf-types",
@@ -3764,7 +3764,7 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-types"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bald-elf-types",
  "bald-global-name",
