@@ -254,20 +254,26 @@ pub fn weak_call_indices(
         .collect()
 }
 
-/// Functions referenced by direct calls and constant-expression initializers.
+/// Functions referenced by direct calls, constant-expression initializers
+/// and other function-index relocations (`R_WASM_FUNCTION_INDEX_I32`, even
+/// in data): each needs a function index, not just a table slot.
 pub fn direct_calls(
     objects: &[Object<'_>],
     active: &[bool],
     code: impl Iterator<Item = (usize, usize)>,
+    data: impl Iterator<Item = (usize, usize)>,
     globals: &std::collections::BTreeSet<(usize, usize)>,
     resolve: impl Fn((usize, usize)) -> (usize, usize),
 ) -> HashSet<(usize, usize)> {
+    let code = code.map(|(oi, ci)| (oi, &objects[oi].code[ci]));
+    let data = data.map(|(oi, di)| (oi, &objects[oi].data[di]));
     let mut functions = code
-        .flat_map(|(oi, ci)| {
+        .chain(data)
+        .flat_map(|(oi, chunk)| {
             objects[oi]
-                .relocs(&objects[oi].code[ci])
+                .relocs(chunk)
                 .iter()
-                .filter(|rel| rel.kind == 0)
+                .filter(|rel| matches!(rel.kind, 0 | 26))
                 .map(|rel| resolve((oi, rel.index())))
                 .collect::<Vec<_>>()
         })
