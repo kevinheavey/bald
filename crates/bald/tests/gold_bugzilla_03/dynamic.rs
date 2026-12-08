@@ -78,7 +78,7 @@ fn pr_11533_overaligned_data_in_shared_library_loads() {
 /// the placed `.interp`, so the headers are loaded just below it and the
 /// file stays small.
 #[test]
-#[ignore = "Bald follows LLD here (gold PR 11712): headers stay at the default base, leaving a ~2 GB gap before .interp"]
+#[ignore = "Bald has this bug (gold PR 11712): headers stay at the default base, leaving a ~2 GB gap before .interp"]
 fn pr_11712_section_start_interp_moves_headers_with_it() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
     f.cc("gcc", "main.c", "#include <stdio.h>\nint main(void) { puts(\"hello\"); return 0; }\n", &[]);
@@ -194,7 +194,7 @@ fn pr_12010_gnu_unique_symbols_link_and_run() {
 /// marked ELFOSABI_GNU, as gold (has_gnu_output_) and GNU ld do. The usual
 /// driver link reads libc.so, a script with `OUTPUT_FORMAT(elf64-x86-64)`.
 #[test]
-#[ignore = "Bald follows LLD here (gold PR 12010): an OUTPUT_FORMAT in an input script (libc.so) drops ELFOSABI_GNU for unique symbols"]
+#[ignore = "Bald has this bug (gold PR 12010): an OUTPUT_FORMAT in an input script (libc.so) drops ELFOSABI_GNU for unique symbols"]
 fn pr_12010_gnu_unique_output_is_marked_gnu_osabi() {
     let Some(f) = Fixture::native(&["g++"]) else { return };
     f.cc("g++", "u.cc", UNIQUE_CC, &["-fPIC", "-O2"]);

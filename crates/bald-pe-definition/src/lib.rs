@@ -635,7 +635,11 @@ pub fn parse_module_definition(source: &str, data: &[u8], gnu: bool) -> Result<M
                     + 1;
             // link.exe ignores the obsolete application types (LLD #48151).
             while !gnu && tokens.get(at).is_some_and(|token| APPLICATION_TYPES.iter().any(|&k| is_keyword(token, k))) {
-                result.warnings.push(ignored(source, line_number, tokens[at].word().map_or_default(|(word, _)| word)));
+                result.warnings.push(ignored(
+                    source,
+                    line_number,
+                    tokens[at].word().map(|(word, _)| word).unwrap_or_default(),
+                ));
                 at += 1;
             }
             if at < tokens.len() {

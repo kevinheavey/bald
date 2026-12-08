@@ -1,3 +1,4 @@
+use crate::common_providers::{FixtureInputs, TARGETS, Target};
 use crate::support::pdb_publics;
 use bald_pe_incr_model::Resolved;
 use bald_pe_incr_pseudo_state::{View, runtime_table};
@@ -161,12 +162,10 @@ fn auto_import_lifecycle(archive: Option<bool>) {
     if !tools() || !has("llvm-dlltool") {
         return;
     }
-    for (target, machine, dll_machine, imported, pointer, width) in [
-        ("x86_64-w64-windows-gnu", "x64", "i386:x86-64", "values", ".quad", 8usize),
-        ("i686-w64-windows-gnu", "x86", "i386", "_values", ".long", 4),
-        ("aarch64-pc-windows-msvc", "arm64", "arm64", "values", ".quad", 8),
-    ] {
-        let runtime = if machine == "x86" { "__pei386_runtime_relocator" } else { "_pei386_runtime_relocator" };
+    for descriptor in &TARGETS {
+        let inputs = FixtureInputs::new(descriptor);
+        let Target { target, machine, base: imported, pointer, width, .. } = *descriptor;
+        let runtime = descriptor.runtime();
         for (derived, cached_iat, cfg, pdb) in [
             (false, false, false, false),
             (false, true, false, false),
@@ -181,36 +180,23 @@ fn auto_import_lifecycle(archive: Option<bool>) {
             if pdb && !has("llvm-pdbutil") {
                 continue;
             }
-            let t = P::new();
-            std::fs::write(t.path("provider.def"), "LIBRARY provider.dll\nEXPORTS\nvalues DATA\n").unwrap();
-            run(Command::new("llvm-dlltool")
-                .args(["-m", dll_machine, "-d"])
-                .arg(t.path("provider.def"))
-                .arg("-l")
-                .arg(t.path("provider.lib")));
-            let compile = |name: &str, source: String| {
-                std::fs::write(t.path(&format!("{name}.s")), source).unwrap();
-                run(Command::new("clang")
-                    .args(["-target", target, "-c"])
-                    .arg(t.path(&format!("{name}.s")))
-                    .arg("-o")
-                    .arg(t.path(&format!("{name}.obj"))));
-            };
-            compile(
+            let fixture = inputs.fixture();
+            let t = &fixture.t;
+            fixture.compile(
                 "bounds",
                 format!(
                     ".data\n.globl table_begin,table_end,table_size\ntable_begin: {pointer} __RUNTIME_PSEUDO_RELOC_LIST__\ntable_end: {pointer} __RUNTIME_PSEUDO_RELOC_LIST_END__\ntable_size: {pointer} __rt_psrelocs_size\n"
                 ),
             );
             // Keep the closure below the intentional changed-byte cost limit.
-            compile("unchanged", ".data\n.zero 65536\n".into());
+            fixture.compile("unchanged", ".data\n.zero 65536\n".into());
             if cfg {
                 let config = if width == 4 {
                     ".section .rdata,\"dr\"\n.p2align 2\n.globl __load_config_used\n__load_config_used: .long 172\n.zero 84\n.long 0x500\n.zero 12\n.long ___guard_iat_table,___guard_iat_count\n.zero 60\n"
                 } else {
                     ".section .rdata,\"dr\"\n.p2align 3\n.globl _load_config_used\n_load_config_used: .long 280\n.zero 140\n.long 0x500\n.zero 12\n.quad __guard_iat_table,__guard_iat_count\n.zero 104\n"
                 };
-                compile("config", config.into());
+                fixture.compile("config", config.into());
             }
             let link = |fresh: bool| {
                 let prefix = if fresh { "fresh" } else { "warm" };
@@ -278,7 +264,7 @@ fn auto_import_lifecycle(archive: Option<bool>) {
                 } else {
                     String::new()
                 };
-                compile(
+                fixture.compile(
                     "input",
                     format!(
                         ".text\n.globl entry,{runtime}\nentry:\n{runtime}: ret\n.data\n{body}.long {step}\n{guard_metadata}"
@@ -433,7 +419,7 @@ fn auto_import_lifecycle(archive: Option<bool>) {
                 }
             }
             // Real definitions retire generated binding ownership and runtime sites.
-            compile(
+            fixture.compile(
                 "input",
                 format!(
                     ".text\n.globl entry,{runtime}\nentry:\n{runtime}: ret\n.data\n.globl {imported}\n{imported}: .long 99\n{pointer} {imported}+12\n"
@@ -447,7 +433,7 @@ fn auto_import_lifecycle(archive: Option<bool>) {
             let state = State::decode(&encoded).unwrap();
             assert_eq!(View::parse(state.pseudo.as_deref().unwrap()).unwrap().table.used, 0);
             // Later real-body updates retain the new class and source provenance.
-            compile(
+            fixture.compile(
                 "input",
                 format!(
                     ".text\n.globl entry,{runtime}\nentry:\n{runtime}: ret\n.data\n.globl {imported}\n{imported}: .long 100\n{pointer} {imported}+12\n"
@@ -479,7 +465,7 @@ fn auto_import_lifecycle(archive: Option<bool>) {
                 } else {
                     String::new()
                 };
-                compile(
+                fixture.compile(
                     "input",
                     format!(
                         ".text\n.globl entry,{runtime}\nentry:\n{runtime}: ret\n.data\n{definition}{pointer} {source}+12\n.long {source}-.-4\n"

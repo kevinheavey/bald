@@ -28,7 +28,7 @@ fn assert_ok(output: &std::process::Output, what: &str) {
 /// LLD #190532: `/INCREMENTAL:NO` from `#pragma comment(linker, ...)` is
 /// refused as "not allowed in .drectve", while link.exe accepts it.
 #[test]
-#[ignore = "Bald shares LLD #190532: /INCREMENTAL:NO in .drectve is refused as an unsupported directive"]
+#[ignore = "Bald has this bug (LLD #190532): /INCREMENTAL:NO in .drectve is refused as an unsupported directive"]
 fn lld_190532_incremental_no_is_accepted_in_drectve() {
     if !coff_tools() {
         return;
@@ -49,7 +49,7 @@ fn lld_190532_incremental_no_is_accepted_in_drectve() {
 /// import members plus the object main pulls in (calling `print` directly),
 /// link.exe binds `print` to fb.dll but lld-link to fa.dll.
 #[test]
-#[ignore = "Bald shares LLD #193627: print binds to fa.dll from the earlier library, not fb.dll as link.exe does"]
+#[ignore = "Deliberate choice (LLD #193627): print binds to fa.dll from the earlier library, not fb.dll as link.exe does"]
 fn lld_193627_import_from_the_library_of_the_referencing_member() {
     if !coff_tools() || !has("llvm-dlltool") || !has("llvm-lib") {
         eprintln!("skipping: llvm-dlltool or llvm-lib is missing");
@@ -114,7 +114,7 @@ fn lld_198126_filealign_1_with_text_merged_into_data_links() {
 /// LLD #211317: a COMDAT section with selection 0 is refused ("unknown
 /// comdat type 0"), while link.exe accepts it (as if it were LARGEST/ANY).
 #[test]
-#[ignore = "Bald shares LLD #211317: COMDAT selection 0 is refused as unsupported"]
+#[ignore = "Deliberate choice (LLD #211317): COMDAT selection 0 is refused as unsupported"]
 fn lld_211317_comdat_selection_zero_is_accepted() {
     if !coff_tools() {
         return;
@@ -188,7 +188,7 @@ fn lld_220370_opt_ref_keeps_definitions_used_through_local_imports() {
 /// command line (`LINK` is prepended), but lld-link prepends both, so a
 /// `_LINK_` option does not override the command line.
 #[test]
-#[ignore = "Bald shares LLD #220973: _LINK_ is prepended to the command line instead of appended"]
+#[ignore = "Bald has this bug (LLD #220973): _LINK_ is prepended to the command line instead of appended"]
 fn lld_220973_link_underscore_variable_is_appended() {
     if !coff_tools() {
         return;
@@ -249,7 +249,7 @@ fn lld_236426_call_graph_profile_sort_is_deterministic_with_shared_local_names()
 /// (`name=OLE32.name`) for the same name, in either order; link.exe keeps
 /// the forwarder.
 #[test]
-#[ignore = "Bald shares LLD #247446: /EXPORT:name before /DEF: replaces the .def forwarder with a plain export"]
+#[ignore = "Deliberate choice (LLD #247446): /EXPORT:name before /DEF: replaces the .def forwarder with a plain export"]
 fn lld_247446_plain_export_keeps_the_def_forwarder() {
     if !coff_tools() {
         return;

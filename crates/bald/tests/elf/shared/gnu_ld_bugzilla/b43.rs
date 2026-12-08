@@ -412,7 +412,7 @@ fn pr_33863_x86_64_baseline_with_isa_needed_inputs() {
 /// (`show_undef_weak`) were bound to the Base version in `.gnu.version`.
 /// Checks that the reference gets version index 0 and the definition its node.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 33577): undefined weak symbol gets version index 1 not 0. DOUBTFUL: GNU 2.46 changed to 0 but PR 26002 established 1 and LLD uses 1 - likely not a Bald bug"]
+#[ignore = "Deliberate choice (GNU ld PR 33577): undefined weak symbol gets version index 1 not 0. DOUBTFUL: GNU 2.46 changed to 0 but PR 26002 established 1 and LLD uses 1 - likely not a Bald bug"]
 fn pr_33577_undefined_symbol_not_bound_to_base_version() {
     if !elf_x86_64_host() {
         return;

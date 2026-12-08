@@ -160,7 +160,7 @@ SECTIONS {
 /// gold fail with an internal error in `segment_precedes`. The link must
 /// succeed with the load addresses GNU ld computes.
 #[test]
-#[ignore = "Bald follows LLD here: ld.lld 18 rejects the same `. += ABSOLUTE(a) - ABSOLUTE(b)` (\"at least one side of the expression must be absolute\") (gold PR 16389)"]
+#[ignore = "Bald has this bug (gold PR 16389): ld.lld 18 rejects the same `. += ABSOLUTE(a) - ABSOLUTE(b)` (\"at least one side of the expression must be absolute\") (gold PR 16389)"]
 fn pr_16389_ipxe_script_with_zero_vmas_and_lmas() {
     let Some(f) = Fixture::native(&["as"]) else { return };
     let src = r#"
@@ -264,7 +264,7 @@ fn pr_16781_check(f: &Fixture) {
 /// unaligned offset. With the report's script (`/DISCARD/ : { *(*) }`),
 /// the variable must be 4096-byte aligned as with GNU ld.
 #[test]
-#[ignore = "Bald follows LLD here: ld.lld 18 also rejects `/DISCARD/ : { *(*) }` (\"discarding .shstrtab section is not allowed\") (gold PR 16781)"]
+#[ignore = "Bald has this bug (gold PR 16781): ld.lld 18 also rejects `/DISCARD/ : { *(*) }` (\"discarding .shstrtab section is not allowed\") (gold PR 16781)"]
 fn pr_16781_aligned_bss_in_memory_region_discard_all() {
     let Some(f) = Fixture::native(&["as"]) else { return };
     let out = pr_16781_link(&f, "*( * )");
@@ -344,7 +344,6 @@ fn pr_16895_version_command_in_implicit_script() {
 /// hit an internal error. Like GNU ld, `.foo` must be discarded and the
 /// library must work.
 #[test]
-#[ignore = "Bald follows LLD here (gold PR 17451): with the partial script the library's segments are laid out wrongly (ld.so: \"ELF load command address/offset not page-aligned\")"]
 fn pr_17451_partial_script_after_input_files() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
     let src = "__attribute__((section(\".foo\")))\nvoid foo() {}\nint bar() { return 7; }\n";

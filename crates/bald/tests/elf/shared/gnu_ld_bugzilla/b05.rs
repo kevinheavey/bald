@@ -537,7 +537,7 @@ fn pr_3314_empty_init_array_is_not_page_aligned() {
 /// executable, `__tls_get_addr` stayed in `.symtab` as an undefined symbol.
 /// Checks the static executable has no undefined symbols.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 4317): static LD->LE relaxed exe still lists U __tls_get_addr in .symtab (GNU drops; lld keeps)"]
+#[ignore = "Deliberate choice (GNU ld PR 4317): static LD->LE relaxed exe still lists U __tls_get_addr in .symtab (GNU drops; lld keeps)"]
 fn pr_4317_relaxed_tls_get_addr_is_not_left_undefined() {
     if !elf_x86_64_host() {
         return;

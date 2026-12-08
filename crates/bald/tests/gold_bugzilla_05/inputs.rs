@@ -99,7 +99,7 @@ fn pr_13597_sysv_hash_valid_with_hash_style_both() {
 /// it). Gold never adopted it, so only Bald's GNU ld personality, run as
 /// `ld`, is checked: the output must get the run path.
 #[test]
-#[ignore = "Bald follows LLD here: ld.lld ignores LD_RUN_PATH; the `ld.bfd` name honours it (gold PR 13764)"]
+#[ignore = "Deliberate choice (gold PR 13764): ld.lld ignores LD_RUN_PATH; the `ld.bfd` name honours it (gold PR 13764)"]
 fn pr_13764_ld_honours_ld_run_path() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
     f.cc("gcc", "m.c", "int main(void) { return 0; }\n", &["-fPIC"]);

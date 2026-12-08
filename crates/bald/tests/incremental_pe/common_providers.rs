@@ -2,12 +2,14 @@
 //! import library, a consumer that points into the provider, and the warm
 //! and fresh link and comparison steps each generation repeats.
 
-use crate::support::{pdb_contributions, pdb_publics};
+use crate::support::{assemble_for, pdb_contributions, pdb_publics, provider_library};
 use bald_pe_incr_model::Resolved;
 use bald_pe_incr_pseudo_state::View;
 use bald_pe_incr_state::state::State;
 use bald_test_support_base::bald_executable;
-use bald_test_support_pe::pe::{P, read_at_rva, run};
+use bald_test_support_pe::pe::{P, read_at_rva};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, btree_map::Entry};
 use std::fmt;
 use std::path::PathBuf;
 use std::process::Command;
@@ -112,24 +114,33 @@ pub(crate) fn common_directive(base: &str, size: Option<u64>, alignment: u64) ->
     })
 }
 
-pub(crate) struct Fixture {
-    pub(crate) t: P,
-    pub(crate) target: &'static Target,
+/// Inputs shared by the variants of one test on one COFF target.
+pub(crate) struct FixtureInputs {
+    target: &'static Target,
+    provider_lib: Vec<u8>,
+    objects: RefCell<BTreeMap<(String, String), Vec<u8>>>,
 }
 
-impl Fixture {
-    /// A directory with `provider.lib`, the import library of `provider.dll`.
+impl FixtureInputs {
     pub(crate) fn new(target: &'static Target) -> Self {
         let t = P::new();
-        std::fs::write(t.path("provider.def"), "LIBRARY provider.dll\nEXPORTS\nvalues DATA\n").unwrap();
-        run(Command::new("llvm-dlltool")
-            .args(["-m", target.dll_machine, "-d"])
-            .arg(t.path("provider.def"))
-            .arg("-l")
-            .arg(t.path("provider.lib")));
-        Self { t, target }
+        provider_library(&t, target.dll_machine, "values DATA\n");
+        Self { target, provider_lib: std::fs::read(t.path("provider.lib")).unwrap(), objects: RefCell::default() }
     }
 
+    pub(crate) fn fixture(&self) -> Fixture<'_> {
+        let t = P::new();
+        std::fs::write(t.path("provider.lib"), &self.provider_lib).unwrap();
+        Fixture { t, inputs: self }
+    }
+}
+
+pub(crate) struct Fixture<'a> {
+    pub(crate) t: P,
+    inputs: &'a FixtureInputs,
+}
+
+impl Fixture<'_> {
     pub(crate) fn path(&self, name: &str) -> PathBuf {
         self.t.path(name)
     }
@@ -138,21 +149,24 @@ impl Fixture {
         self.t.path(&format!("{prefix}.exe"))
     }
 
-    /// Assemble `source` into `name.obj`.
+    /// Each variant gets its own writable object. These assembly strings have
+    /// no includes or debug paths, so the target, basename and source determine its bytes.
     pub(crate) fn compile(&self, name: &str, source: String) {
-        std::fs::write(self.path(&format!("{name}.s")), source).unwrap();
-        run(Command::new("clang")
-            .args(["-target", self.target.target, "-c"])
-            .arg(self.path(&format!("{name}.s")))
-            .arg("-o")
-            .arg(self.path(&format!("{name}.obj"))));
+        let object = self.path(&format!("{name}.obj"));
+        match self.inputs.objects.borrow_mut().entry((name.to_owned(), source)) {
+            Entry::Occupied(entry) => std::fs::write(object, entry.get()).unwrap(),
+            Entry::Vacant(entry) => {
+                assemble_for(&self.t, self.inputs.target.target, name, &entry.key().1);
+                entry.insert(std::fs::read(object).unwrap());
+            }
+        }
     }
 
     /// `consumer.obj`: the entry point, the runtime relocator, and `pointer`
     /// at `source+12`, followed by `tail`.
     pub(crate) fn compile_consumer(&self, source: &str, tail: &str) {
-        let Target { pointer, .. } = self.target;
-        let runtime = self.target.runtime();
+        let Target { pointer, .. } = self.inputs.target;
+        let runtime = self.inputs.target.runtime();
         self.compile(
             "consumer",
             format!(
@@ -188,7 +202,7 @@ impl Fixture {
                 "/opt:noref",
                 "/safeseh:no",
             ])
-            .arg(format!("/machine:{}", self.target.machine))
+            .arg(format!("/machine:{}", self.inputs.target.machine))
             .arg(format!("/out:{}", self.exe(prefix).display()));
         command
     }
@@ -205,7 +219,7 @@ impl Fixture {
             command.arg(format!("/merge:{merged}"));
         }
         if variant.derived {
-            command.arg(format!("/alternatename:alias={}", self.target.base));
+            command.arg(format!("/alternatename:alias={}", self.inputs.target.base));
         }
         if variant.hashed {
             command.arg("--build-id");
@@ -213,7 +227,7 @@ impl Fixture {
         if variant.pdb {
             command.arg("/debug:full").arg(format!("/pdb:{}", self.path(&format!("{prefix}.pdb")).display()));
         }
-        finish_link(&mut command, &format!("{} {variant}", self.target.target))
+        finish_link(&mut command, &format!("{} {variant}", self.inputs.target.target))
     }
 
     /// The raw state of the warm or fresh cache, for [`State::decode`].
@@ -260,8 +274,8 @@ impl Fixture {
         absolute: Option<u64>,
         old_span: Option<(u64, u64)>,
     ) -> Option<(u64, u64)> {
-        let Target { target, machine, base, width, .. } = self.target;
-        let source = variant.source(self.target);
+        let Target { target, machine, base, width, .. } = self.inputs.target;
+        let source = variant.source(self.inputs.target);
         let context = format!("{target} generation={generation} {variant}");
         let view = View::parse(state.pseudo.as_deref().unwrap()).unwrap();
         assert_eq!(view.table.used, u32::from(size.is_none() && absolute.is_none()));

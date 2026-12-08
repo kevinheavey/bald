@@ -43,8 +43,7 @@ impl<'link> Context<'_, 'link> {
         }
         let placement = self.layout.placements[job.section.file().index()][index];
         let output = &self.layout.outsecs[placement.out_sec.output_index()];
-        if let Some(array) =
-            bald_layout_placement::legacy::Array::for_section(object, index, &output.name, self.layout.lld)?
+        if let Some(array) = bald_layout_placement::legacy::Array::for_section(object, index, output, self.layout.lld)?
         {
             array.reverse(destination);
         }
@@ -73,8 +72,7 @@ impl<'link> Context<'_, 'link> {
             && bald_layout_placement::legacy::Array::for_section(
                 object,
                 index,
-                &self.layout.outsecs[self.layout.placements[job.section.file().index()][index].out_sec.output_index()]
-                    .name,
+                &self.layout.outsecs[self.layout.placements[job.section.file().index()][index].out_sec.output_index()],
                 self.layout.lld,
             )?
             .is_none()

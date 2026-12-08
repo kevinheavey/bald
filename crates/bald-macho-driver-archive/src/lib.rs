@@ -293,6 +293,7 @@ pub fn load_archive<'link>(
     data: &'link [u8],
     whole_archive: bool,
     objc_load: bool,
+    target_cputype: Option<i32>,
     diagnostics: &bald_args_diagnostics::Diagnostics,
 ) -> Result<LoadedInput<'link>> {
     let thin = data.starts_with(bald_ar::THIN_MAGIC);
@@ -305,6 +306,15 @@ pub fn load_archive<'link>(
         let supported = bitcode || bald_macho_read::filetype(member.data) == bald_macho_types::MH_OBJECT;
         if !supported && whole_archive {
             diagnostics.warn(format_args!("{}: archive member is not a 64-bit Mach-O object", member.name));
+        }
+        // As ld64 does, a member built for another architecture defines
+        // nothing: it must not hide a later archive's definition.
+        let cputype = member.data.get(4..8).map(|b| i32::from_le_bytes(b.try_into().unwrap()));
+        if supported && !bitcode && target_cputype.is_some_and(|target| cputype != Some(target)) {
+            if whole_archive {
+                diagnostics.warn(format_args!("{}: archive member is built for another architecture", member.name));
+            }
+            return false;
         }
         supported
     });

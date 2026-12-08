@@ -43,7 +43,7 @@ fn lld_62342_bitcode_inputs_with_pdb_link() {
 /// LLD #76046: a label defined by inline assembly inside a function and referenced from C is
 /// reported undefined before LTO code generation runs, though the generated object defines it.
 #[test]
-#[ignore = "Bald shares LLD #76046: reports a symbol defined by function-level inline asm in bitcode as undefined"]
+#[ignore = "Bald has this bug (LLD #76046): reports a symbol defined by function-level inline asm in bitcode as undefined"]
 fn lld_76046_lto_function_inline_asm_label_is_defined() {
     if !available(&[]) {
         return;

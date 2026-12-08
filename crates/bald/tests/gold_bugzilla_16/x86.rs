@@ -301,7 +301,7 @@ fn pr_31415_retain_flag_does_not_split_output_section() {
 /// references keep every `mydata` input (as in gold and GNU ld), not just
 /// the SHF_GNU_RETAIN ones.
 #[test]
-#[ignore = "Bald follows LLD here (gold PR 31415): with --gc-sections the non-retained mydata input is dropped despite __start_/__stop_ references"]
+#[ignore = "Deliberate choice (gold PR 31415): with --gc-sections the non-retained mydata input is dropped despite __start_/__stop_ references"]
 fn pr_31415_gc_sections_keeps_unretained_part_of_start_stop_section() {
     check_retain_merge(true);
 }
@@ -311,7 +311,7 @@ fn pr_31415_gc_sections_keeps_unretained_part_of_start_stop_section() {
 /// `-mno-direct-extern-access`) and dropped it. Every input has
 /// `1_needed: indirect external access`, so the output must too.
 #[test]
-#[ignore = "Bald follows LLD here: ld.lld 18 writes only the x86 feature word and drops GNU_PROPERTY_1_NEEDED (gold PR 33262)"]
+#[ignore = "Bald has this bug (gold PR 33262): ld.lld 18 writes only the x86 feature word and drops GNU_PROPERTY_1_NEEDED (gold PR 33262)"]
 fn pr_33262_gnu_property_1_needed_is_merged() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
     let flags = ["-fPIC", "-O2", "-fvisibility=hidden", "-mno-direct-extern-access"];

@@ -426,7 +426,7 @@ fn pr_10957_relocation_errors_report_section_and_offset() {
 /// property of a definition only.
 /// Checks executables and a shared library have no undefined IFUNC symbol.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 10426): -shared keeps an undefined symbol typed IFUNC (GNU writes FUNC; LLD keeps IFUNC too)"]
+#[ignore = "Deliberate choice (GNU ld PR 10426): -shared keeps an undefined symbol typed IFUNC (GNU writes FUNC; LLD keeps IFUNC too)"]
 fn pr_10426_undefined_symbols_are_never_ifunc() {
     if !elf_x86_64_host() || !have(&["gcc"]) {
         return;

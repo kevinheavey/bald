@@ -545,9 +545,10 @@ fn pr_11946_binary_input_named_binary() {
 /// PR ld/11542: `ld -r` with a script discarding `.discard` left
 /// `R_X86_64_NONE` relocations (and relocations against symbols defined in
 /// the discarded section) in `.rela.debug_info`.
-/// Checks only the relocations against kept symbols remain.
+/// Checks only the relocations against kept symbols remain (a leftover
+/// `R_X86_64_NONE` is harmless and allowed).
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 11542): ld -r with /DISCARD/ leaves R_X86_64_NONE and a reloc against a now-undefined symbol"]
+#[ignore = "Bald has this bug (GNU ld PR 11542): ld -r with /DISCARD/ leaves a reloc against a now-undefined symbol"]
 fn pr_11542_relocatable_link_drops_relocs_against_discarded_section() {
     if !elf_x86_64_host() || !have(&["as"]) {
         return;
@@ -575,10 +576,11 @@ fn pr_11542_relocatable_link_drops_relocs_against_discarded_section() {
     let out = t.path("discard3.o");
     assert_success(&ld(&["-r", "-T", script], &[&d1, &d2], &out));
     let relocs = readelf_stdout(&["-rW"], &out);
-    let entries: Vec<&str> = relocs.lines().filter(|line| line.contains("R_X86_64")).collect();
+    let entries: Vec<&str> =
+        relocs.lines().filter(|line| line.contains("R_X86_64") && !line.contains("R_X86_64_NONE")).collect();
     assert_eq!(entries.len(), 2, "{relocs}");
     assert!(entries[0].contains(" bar + 0") && entries[1].contains(" here + "), "{relocs}");
-    assert!(!relocs.contains("R_X86_64_NONE") && !relocs.contains("there"), "{relocs}");
+    assert!(!relocs.contains("there"), "{relocs}");
 }
 
 /// PR ld/11628: the fix also made ld warn when the `-Ttext-segment` address

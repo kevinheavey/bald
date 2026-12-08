@@ -507,7 +507,7 @@ fn pr_32816_undefined_option_marks_as_needed_library_needed() {
 /// the preceding section.
 /// Checks both forms pad `.padding` to the same end address.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 32867): MAX() with symbol assigned outside section: THE_END 0x410 vs 0x408 (matches GNU 2.44, unfixed upstream; lld 0x408)"]
+#[ignore = "Deliberate choice (GNU ld PR 32867): MAX() with symbol assigned outside section: THE_END 0x410 vs 0x408 (matches GNU 2.44, unfixed upstream; lld 0x408)"]
 fn pr_32867_max_with_symbol_assigned_outside_section() {
     if !elf_x86_64_host() {
         return;

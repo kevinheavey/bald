@@ -543,9 +543,16 @@ fn link_inner(
             input_context.cache_read(),
             bald_relink_reuse::ReuseStore::MachoPartial,
         );
+        let platform_version = match macho_args.explicit_platform_version {
+            true => macho_args.platform_version,
+            false => objects
+                .iter()
+                .find_map(bald_macho_input::MachoObject::build_version)
+                .unwrap_or(macho_args.platform_version),
+        };
         let image = bald_macho_rel::build_reusing(
             &mut objects,
-            macho_args.platform_version,
+            platform_version,
             macho_args.demangle,
             discard_locals,
             macho_args.keep_private_externs,
