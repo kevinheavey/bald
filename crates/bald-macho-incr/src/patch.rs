@@ -68,6 +68,12 @@ pub fn patch(
     };
     // SAFETY: a read-only view of a state file that is only ever replaced by renaming a new one over it, which leaves this mapping intact.
     let state_map = unsafe { memmap2::Mmap::map(&state_file) }.map_err(|_| "no incremental state")?;
+    // The state is read whole (its checksum covers every byte), and is
+    // often out of the page cache by the next edit: faulting a cold mapping
+    // in one page at a time took a 10 MB state ~70 ms on macOS, against
+    // ~1 ms once the system reads it ahead in large requests.
+    #[cfg(unix)]
+    let _ = state_map.advise(memmap2::Advice::WillNeed);
     // A plain-byte patch reads only object names here, and renames them in
     // a checked copy after the link; the general placer checks it first.
     let state = bald_macho_incr_state::ObjectNames::read(&state_map).ok_or("the incremental state is unreadable")?;
