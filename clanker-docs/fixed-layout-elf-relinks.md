@@ -76,9 +76,9 @@ null hit. The next body edit must patch again. The traversal checks one seed,
 
 ## Runtime cost
 
-With the same release profile and toolchain, the x86-64 Linux linker from
-main at `8207bb6e9e` and the verification branch were byte-identical (SHA-256
-`74d548292e1ff34e8dfdf408c99a7942d6c5ea9638f957fb47e9fcb100da0632`).
+With Rust 1.100.0 and the same release profile, the x86-64 Linux linker from
+main at `cadff42e62` and the verification branch were byte-identical (SHA-256
+`606de5fc1cea03f0e1fbfa563146f6d66601be5c85d8d3683096f8f9f2923234`).
 
 The paired whole-link benchmark pinned one thread to one CPU, with 32 objects,
 1,024 body bytes and 128 relocations per object, reserved layout and a 40 ms
@@ -88,9 +88,9 @@ every round.
 
 | Warm edit | Main median | Branch median | Paired branch/main wall ratio (95% bootstrap interval) | Route count on each build |
 | --- | ---: | ---: | ---: | --- |
-| No edit | 2.258 ms | 2.251 ms | 0.995 (0.979–1.016) | 64 null |
-| One object | 2.511 ms | 2.496 ms | 1.010 (0.993–1.028) | 64 patch |
-| All objects | 2.940 ms | 2.904 ms | 0.994 (0.983–1.015) | 64 patch |
+| No edit | 2.191 ms | 2.187 ms | 0.9978 (0.9774–1.0143) | 64 null |
+| One object | 2.485 ms | 2.448 ms | 0.9935 (0.9774–1.0015) | 64 patch |
+| All objects | 2.820 ms | 2.809 ms | 0.9930 (0.9874–0.9980) | 64 patch |
 
 Ratios are medians of within-round ratios. The intervals resample the 64
 paired ratios 10,000 times per case. With identical binaries the observed
