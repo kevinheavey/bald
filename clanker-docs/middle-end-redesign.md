@@ -1160,3 +1160,32 @@ Lessons:
   contended badly.
 - Early "-1.8% on Zed" readings from 9 pairs were noise; Zed needs 15+
   pairs, or more, to resolve 1%.
+
+## Plan: Wild's symbol model, from the consumers in (2026-12-08)
+
+`stage-gc` x16 (16000 members of 64 functions, most dead): Wild executes
+2.08G user instructions, Bald 3.80G. Bald's resolve phase alone is ~1.0G with
+no Wild counterpart; layout's per-global passes add ~0.46G of cycles
+(address records 205M, global flags 81M, object symbol tables and
+`discarded_global` 175M). Inside the resolution walk, writing and reading
+64-byte `Global` records is ~30% and numbering's hashing ~15%.
+
+Wild, from its source: every symbol has a position-based id and 12 bytes in
+dense arrays (file, canonical definition, flags). Resolution only fills
+canonical ids for undefined references and names with several definitions.
+Layout assigns addresses per file, in order: each file's section addresses
+go into a local array, and a symbol that GC did not reach or that is not
+canonical costs one flag check.
+
+Bald's `Global` and `file_globals` have ~280 readers, so the model changes
+from the consumers inward, each stage shipping alone (judged on `stage-gc`,
+the ladder's dense rungs and the real rows with 15+ pairs):
+
+1. Per-file symbol values: resolution marks each name's winning section
+   definition in a per-file bitmap; layout computes values per file in
+   symbol order from a local section-address array, writing only live
+   winners. The global-order pass keeps only non-section definitions.
+2. Global flags and the object symbol tables from the same per-file pass.
+3. The walk applies precedence rules only to names with several
+   definitions; a single definition fills its record directly.
+4. A compact per-name record, cold fields in side tables.
