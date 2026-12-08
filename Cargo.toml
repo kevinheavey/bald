@@ -759,7 +759,7 @@ bald-output-binary = { path = "crates/bald-output-binary", version = "1.0.0" }
 bald-output-build = { path = "crates/bald-output-build", version = "1.0.0" }
 bald-output-compress = { path = "crates/bald-output-compress", version = "1.0.0" }
 bald-output-bytes = { path = "crates/bald-output-bytes", version = "1.0.0" }
-bald-output-clone = { path = "crates/bald-output-clone", version = "1.0.0" }
+bald-output-clone = { path = "crates/bald-output-clone", version = "1.1.0" }
 bald-output-code-fill = { path = "crates/bald-output-code-fill", version = "1.0.0" }
 bald-output-compare = { path = "crates/bald-output-compare", version = "1.0.0" }
 bald-output-compare-policy = { path = "crates/bald-output-compare-policy", version = "1.0.0" }

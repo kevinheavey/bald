@@ -53,17 +53,17 @@ pub fn patch(
         let (output, cache) = (request.output.to_owned(), cache.to_owned());
         let state_path = bald_macho_incr_state::path_beside(&cache);
         request.context.defer(move |context| {
-            use std::io::Write as _;
             bald_output_clone::cleanup::with_retention(
                 context.mac_cleanup_executor(),
                 || bald_output_retain::retain(&output, &cache),
                 || {
-                    let next = bald_input_cache_io::read_regular(&state_path).ok().and_then(|bytes| {
-                        let state = StateView::parse(&bytes).filter(|state| state.uuid == old_uuid)?;
-                        state.encode_renamed(uuid, |name| renamed.get(name).cloned())
-                    });
-                    let written = next.is_some_and(|next| {
-                        bald_atomic_write::replace_with(&state_path, |file| file.write_all(&next)).is_ok()
+                    // Only the UUID, renamed names and the checksum change:
+                    // write those blocks of a clone of the state.
+                    let written = bald_input_cache_io::read_regular(&state_path).ok().is_some_and(|bytes| {
+                        let next = StateView::parse(&bytes)
+                            .filter(|state| state.uuid == old_uuid)
+                            .and_then(|state| state.encode_renamed(uuid, |name| renamed.get(name).cloned()));
+                        next.is_some_and(|next| bald_output_clone::replace_changed(&state_path, &bytes, &next).is_ok())
                     });
                     if !written {
                         let _ = std::fs::remove_file(&state_path);
