@@ -35,7 +35,6 @@ fn lld_135223_relocatable_link_keeps_commons_without_common_section() {
 /// LLD #155116: GNU ld's `--fix-cortex-a53-835769` (passed by GCC built with
 /// `--enable-fix-cortex-a53-835769`) is an unknown argument to LLD.
 #[test]
-#[ignore = "Bald shares LLD #155116: ld.lld mode rejects --fix-cortex-a53-835769"]
 fn lld_155116_fix_cortex_a53_835769_is_accepted() {
     let Some(c) = Case::new(&["llvm-mc"]) else { return };
     let Some(object) = c.mc("aarch64", "a.s", ".globl _start\n_start: ret\n", &[]) else { return };
