@@ -283,7 +283,8 @@ pub fn apply_section<'link>(
         };
         // Most fields fit: consult loader binding only after the ordinary range check fails.
         let loader_field = || {
-            !layout.lld
+            // Every personality binds a PIC `R_SPARC_32` so (gold PR 20441).
+            (!layout.lld || matches!(rtype, R_SPARC_32 | R_SPARC_UA32))
                 && (layout.shared || layout.pie)
                 && bald_reloc_scan::loader_type_word(bald_elf_types::Arch::Sparc64, rtype)
                 && s.interposable(sym)
