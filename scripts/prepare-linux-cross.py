@@ -18,6 +18,11 @@ The shim traces the files the link opens and mirrors them under `inputs/`.
 Real macOS links (C, C++, Objective-C, Swift) cannot be built here without
 Apple's SDK; scripts/capture-macos-cross.py captures them on a Mac against
 SDK stubs, and they are fetched from the captures-macos-arm64 release.
+An MSVC-target SQLite shell (lld-link flavor) is built from source here:
+Microsoft's CRT and SDK cannot be redistributed, so it compiles against
+Wine's MSVC-compatible headers and links Wine's import libraries (LGPL), from
+a pinned libwine-dev package, plus a few-line stand-in for the static
+`atexit` and `_fltused` of MSVC's runtime. The result runs under Wine.
 Each prepared workload is replayed with its reference LLD, which must read
 nothing outside the directory but the linker's own files. `workload.json`
 also records the architecture and the symbol names the output of the linker
@@ -39,6 +44,7 @@ import sys
 import tarfile
 import tempfile
 import urllib.request
+import zipfile
 
 import bench_manifest
 import macho_stubs
@@ -290,6 +296,80 @@ def ripgrep(work: Path, targets: list[str]):
         print(f'prepared {name}', flush=True)
 
 
+# MSVC-target links from Wine's runtime (see the module docstring).
+MSVC_WORKLOADS = ('sqlite-msvc-x86_64',)
+WINE_DEV = ('http://archive.ubuntu.com/ubuntu/pool/universe/w/wine/libwine-dev_9.0~repack-4build3_amd64.deb',
+            'b9599eb86a630087248394795cb09abe023745f1230057f9762e152f83101f0a')
+SQLITE = ('https://www.sqlite.org/2025/sqlite-amalgamation-3500400.zip',
+          '1d3049dd0f830a025a53105fc79fd2ab9431aea99e137809d064d8ee8356b032')
+# What a real MSVC link gets from the static vcruntime/ucrt libraries and
+# Wine's import libraries do not provide.
+VCRUNTIME_STAND_IN = '''typedef void (__cdecl *_PVFV)(void);
+int __cdecl _crt_atexit(_PVFV);
+int __cdecl atexit(_PVFV function) { return _crt_atexit(function); }
+int (__cdecl *__imp_atexit)(_PVFV) = atexit;
+int _fltused = 0x9875;
+'''
+WINE_LIBRARIES = ('libucrtbase.a', 'libkernel32.a', 'libadvapi32.a', 'libuser32.a')
+
+
+def download(url: str, checksum: str, path: Path) -> Path:
+    """`url` at `path`, fetched once and checked against its pinned SHA-256."""
+    if not path.is_file():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with urllib.request.urlopen(url) as reply:
+            path.write_bytes(reply.read())
+    if hashlib.sha256(path.read_bytes()).hexdigest() != checksum:
+        path.unlink()
+        raise SystemExit(f'{url} does not match its pinned checksum')
+    return path
+
+
+def msvc_sqlite(work: Path, clang: str):
+    sources = work / 'sources'
+    wine = sources / 'libwine-dev'
+    if not (wine / 'usr').is_dir():
+        deb = download(*WINE_DEV, sources / 'libwine-dev.deb')
+        shutil.which('dpkg-deb') or sys.exit('needs dpkg-deb to unpack libwine-dev')
+        run(['dpkg-deb', '-x', deb, wine])
+    sqlite = sources / 'sqlite-amalgamation-3500400'
+    if not sqlite.is_dir():
+        with zipfile.ZipFile(download(*SQLITE, sources / 'sqlite.zip')) as archive:
+            archive.extractall(sources)
+    # sqlite3.c includes <Windows.h>; Wine's headers are lower case.
+    case = sources / 'msvc-case'
+    case.mkdir(exist_ok=True)
+    (case / 'Windows.h').unlink(missing_ok=True)
+    (case / 'Windows.h').symlink_to(wine / 'usr/include/wine/wine/windows/windows.h')
+    d = work / MSVC_WORKLOADS[0]
+    shutil.rmtree(d, ignore_errors=True)
+    (d / 'inputs').mkdir(parents=True)
+    (d / 'inputs/vcruntime.c').write_text(VCRUNTIME_STAND_IN)
+    include = ['-nostdinc', '-isystem', case, '-isystem', wine / 'usr/include/wine/wine/msvcrt',
+               '-isystem', wine / 'usr/include/wine/wine/windows',
+               '-isystem', Path(run([clang, '-print-resource-dir']).strip()) / 'include']
+    # SQLITE_OMIT_SEH: its structured exception handling needs MSVC intrinsics
+    # Wine's headers do not declare.
+    units = [(sqlite / 'shell.c', 'shell.obj'), (sqlite / 'sqlite3.c', 'sqlite3.obj'),
+             (d / 'inputs/vcruntime.c', 'vcruntime.obj')]
+    with ThreadPoolExecutor() as pool:
+        list(pool.map(lambda unit: run([clang, '--target=x86_64-pc-windows-msvc', '-O2', '-g', '-DSQLITE_OMIT_SEH',
+                                        *include, '-c', unit[0], '-o', d / 'inputs' / unit[1]]), units))
+    (d / 'inputs/vcruntime.c').unlink()
+    for library in WINE_LIBRARIES:
+        shutil.copy2(wine / 'usr/lib/x86_64-linux-gnu/wine/x86_64-windows' / library, d / 'inputs' / library)
+    # /debug writes a PDB; /incremental:no because /debug otherwise implies
+    # an incremental image, which lld-link does not build.
+    arguments = ['/nologo', '/debug', '/incremental:no', '/subsystem:console', '/entry:wmainCRTStartup',
+                 '/nodefaultlib', '/out:{output}', *(f'inputs/{obj}' for _, obj in units),
+                 *(f'inputs/{library}' for library in WINE_LIBRARIES)]
+    write_workload(d, 'link', arguments, 'sqlite3.exe')
+    check_self_contained(d, reference_lld('lld-link'))
+    for pdb in d.glob('*.pdb'):
+        pdb.unlink()
+    print(f'prepared {d.name}', flush=True)
+
+
 def fetch_macos_captures(work: Path, names: list[str]):
     for name in names:
         shutil.rmtree(work / name, ignore_errors=True)
@@ -304,19 +384,21 @@ def main():
         return shim()
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('work', type=Path)
-    p.add_argument('--only', nargs='+', choices=['synthetic', *RUST_TARGETS, *MACOS_CAPTURES])
+    p.add_argument('--only', nargs='+', choices=['synthetic', *RUST_TARGETS, *MACOS_CAPTURES, *MSVC_WORKLOADS])
     p.add_argument('--objects', type=int, default=500)
     p.add_argument('--clang', default='clang')
     args = p.parse_args()
     work = args.work.resolve()
     work.mkdir(parents=True, exist_ok=True)
-    only = set(args.only or ['synthetic', *RUST_TARGETS, *MACOS_CAPTURES])
+    only = set(args.only or ['synthetic', *RUST_TARGETS, *MACOS_CAPTURES, *MSVC_WORKLOADS])
     if 'synthetic' in only:
         synthetic(work, args.objects, args.clang)
     targets = [t for t in RUST_TARGETS if t in only]
     if targets:
         ripgrep(work, targets)
     fetch_macos_captures(work, [name for name in MACOS_CAPTURES if name in only])
+    if MSVC_WORKLOADS[0] in only:
+        msvc_sqlite(work, args.clang)
 
 
 if __name__ == '__main__':
