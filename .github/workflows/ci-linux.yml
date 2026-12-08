@@ -17,6 +17,10 @@ env:
 
 jobs:
   linux-cross:
+    # These binaries drive fixture links and execution checks on short-lived runners.
+    env: &compat_test_profile
+      CARGO_PROFILE_CI_TEST_OPT_LEVEL: '1'
+      CARGO_PROFILE_CI_TEST_DEBUG: '0'
     # Separate from the multilib job: Ubuntu's cross-GCC and multilib packages
     # conflict.
     runs-on: ubuntu-24.04
@@ -133,6 +137,8 @@ jobs:
           ls "$BALD_TEST_NEWER_LLVM/lib/LLVMgold.so" "$BALD_TEST_NEWER_LLVM/lib/libLTO.so"
       - name: Newer-LLVM LTO tests
         env:
+          CARGO_PROFILE_CI_TEST_OPT_LEVEL: '1'
+          CARGO_PROFILE_CI_TEST_DEBUG: '0'
           LLVM_CONFIG: /usr/lib/llvm-18/bin/llvm-config
           BALD_REQUIRE_NEWER_LLVM: "1"
           XDG_CACHE_HOME: ${{ runner.temp }}/xdg
@@ -159,6 +165,7 @@ jobs:
             ${{ runner.temp }}/lto-helpers/*/*/*
 
   linux-compat:
+    env: *compat_test_profile
     runs-on: ubuntu-24.04
     # Pinned: see .github/actions/pinned-ubuntu.
     container:
