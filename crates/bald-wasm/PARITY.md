@@ -83,6 +83,25 @@ comparison uses `--experimental-pic` to suppress that warning. Bald follows
 the pinned LLVM 23 behavior for bare `--shared` and `--pie`, including with
 `--fatal-warnings`.
 
+### Positional filenames on Unix
+
+Bald accepts `--` to end option parsing. Subsequent tokens name files, even
+when they begin with a dash or contain non-UTF-8 bytes. LLVM 23 rejects the
+separator itself. To compare artifacts with wasm-ld, pass the same files with
+a `./` prefix.
+
+The parser regression test mixes a native filename, a literal filename with
+the same transport spelling, and tokens named `--end-lib` and
+`--no-whole-archive`. It checks their order and the static, whole-archive,
+and lazy input modes inherited at the separator.
+
+Kani checks every two-byte payload in a native file token. Decoding preserves
+both bytes when neither is NUL and rejects a NUL in either position. A second
+proof checks all subsets of four arguments, including a native file and its
+literal lookalike. The transport can finish successfully exactly when both
+native files have been consumed. Run the proofs with
+`cargo kani --tests -Z stubbing -p bald-native-argv`.
+
 ### Entry-point selection
 
 The last entry option wins. Both `--no-entry` and an empty `--entry=`

@@ -463,7 +463,13 @@ fn parse_with(
                     inputs.push((Named::Library(n.to_owned()), whole));
                 }
                 "--" => {
-                    inputs.extend(args.by_ref().map(|a| (Named::Path(a.into()), whole)));
+                    if native.active() {
+                        for path in native.positional_paths(args.by_ref()) {
+                            inputs.push((Named::Path(path.map_err(message)?), whole));
+                        }
+                    } else {
+                        inputs.extend(args.by_ref().map(|a| (Named::Path(a.into()), whole)));
+                    }
                     return Ok(());
                 }
                 _ if arg.starts_with("--lto-CGO") => opts.lto_adapter.codegen_level = Some(codegen_level(&arg[9..])?),

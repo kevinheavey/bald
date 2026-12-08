@@ -133,3 +133,39 @@ fn filenames_with_equals_keep_their_input_positions_and_archive_modes() {
     assert_eq!(opts.direct_inputs, [first, archive].map(|path| (path.as_ptr() as usize, path.len())));
     assert_eq!(diagnostics.color_enabled(), bald_args_diagnostics::ColorMode::Auto.enabled());
 }
+
+#[cfg(unix)]
+#[test]
+fn native_paths_after_the_separator_preserve_bytes_order_and_input_modes() {
+    use std::ffi::OsString;
+    use std::os::unix::ffi::OsStringExt;
+    use std::path::PathBuf;
+
+    let raw = OsString::from_vec(b"-\xff".to_vec());
+    // The real native path and the literal marker would collide without quoting.
+    let literal = OsString::from("--bald-internal-native-file=2dff");
+    for (scope, whole, lazy, is_static) in [
+        (&["--start-lib", "--whole-archive", "-Bdynamic"][..], true, true, false),
+        (&["--whole-archive", "--no-whole-archive", "-Bstatic"][..], false, false, true),
+    ] {
+        for [first, second] in [[&raw, &literal], [&literal, &raw]] {
+            let paths = [first.clone(), second.clone(), "--end-lib".into(), "--no-whole-archive".into()];
+            let mut args: Vec<OsString> =
+                ["-o", "out.wasm", "first.o"].into_iter().chain(scope.iter().copied()).map(Into::into).collect();
+            args.push("--".into());
+            args.extend_from_slice(&paths);
+            let (encoded, transported) = bald_native_argv::text_arguments(args).unwrap();
+            assert!(transported);
+            let argv: Vec<_> = encoded.iter().map(String::as_str).collect();
+            let opts = bald_wasm_args::parse(&argv, false).unwrap().unwrap().0;
+            let expected: Vec<_> = std::iter::once((PathBuf::from("first.o"), false))
+                .chain(paths.map(|p| (PathBuf::from(p), whole)))
+                .collect();
+            assert_eq!(opts.inputs, expected);
+            for index in 0..expected.len() {
+                assert_eq!(opts.lazy_inputs.contains(&index), index != 0 && lazy);
+                assert_eq!(opts.static_inputs.contains(&index), index == 0 || is_static);
+            }
+        }
+    }
+}
