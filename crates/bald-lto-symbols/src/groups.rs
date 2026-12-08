@@ -13,6 +13,8 @@ use std::ops::Range;
 enum Candidate<'link> {
     Object(FileRef<'link>, Place),
     Member(bald_input_types::LazyRows<'link>, &'link str, Place),
+    /// A member the archive selection left out: only its libcall exposure counts.
+    Unselected(bald_input_types::LazyRows<'link>),
     Summary(Vec<LazySym<'link>>, &'link str, Place, bool),
 }
 impl<'link> Candidate<'link> {
@@ -39,6 +41,20 @@ impl<'link> Candidate<'link> {
                     native.record(symbol, name, position, false);
                 }
             }
+            Self::Unselected(symbols) => {
+                // Codegen may call a libcall this member defines and so
+                // extract it after LTO. Its weak definitions that IR also
+                // has (COMDAT copies of inline functions and their statics)
+                // will then bind to the IR's, which must stay global: an
+                // internalized copy leaves the member's references undefined.
+                for symbol in symbols {
+                    if let LazySym::Def(name) = symbol
+                        && preserve(name)
+                    {
+                        native.references.insert(name);
+                    }
+                }
+            }
             Self::Summary(symbols, name, position, loaded) => {
                 for symbol in symbols {
                     native.record(symbol, name, position, loaded);
@@ -54,6 +70,7 @@ fn visit<'link>(
     raw: &[RawInput<'link>],
     order: Order<'_>,
     groups: bool,
+    call_members: &[bool],
     mut emit: impl FnMut(Candidate<'link>) -> Result<()>,
 ) -> Result<()> {
     let (positions, live, extracted, ranks) = order;
@@ -68,6 +85,9 @@ fn visit<'link>(
             }
             RawInput::Member(member) if loaded.is_none() => {
                 emit(Candidate::Member(member.syms, member.name, position))?
+            }
+            RawInput::Member(member) if call_members.get(original) == Some(&true) => {
+                emit(Candidate::Unselected(member.syms))?
             }
             RawInput::Lto(unit) => {
                 let loaded = !unit.lazy || loaded == Some(true);
@@ -93,7 +113,7 @@ pub fn select<'link: 'names, 'names, 'keys>(
     group_ranks: Option<&[usize]>,
     claimed: &[ClaimedFile<'_>],
     keys: impl Fn(&ClaimedFile<'_>) -> &'keys [(usize, Vec<u8>)],
-    native: &mut NativeSymbols<'names>,
+    (native, call_members): (&mut NativeSymbols<'names>, &[bool]),
 ) -> Result<Option<Selection>> {
     // Only losing copies of actual IR definitions need to stay external.
     // Tiny IR inputs require no table; build larger membership sets lazily,
@@ -117,11 +137,11 @@ pub fn select<'link: 'names, 'names, 'keys>(
             .contains(name)
     };
     if !claimed.iter().flat_map(|file| &file.symbols).any(|symbol| symbol.has_comdat) {
-        visit(storage, raw, order, false, |candidate| candidate.record(native, None, &mut preserve))?;
+        visit(storage, raw, order, false, call_members, |candidate| candidate.record(native, None, &mut preserve))?;
         return Ok(None);
     }
     let mut candidates = Vec::new();
-    visit(storage, raw, order, true, |candidate| {
+    visit(storage, raw, order, true, call_members, |candidate| {
         candidates.push(candidate);
         Ok(())
     })?;
@@ -129,7 +149,7 @@ pub fn select<'link: 'names, 'names, 'keys>(
         .iter()
         .filter_map(|candidate| match candidate {
             Candidate::Object(object, position) => Some(NativeInput { object, position: *position }),
-            Candidate::Member(..) | Candidate::Summary(..) => None,
+            Candidate::Member(..) | Candidate::Unselected(..) | Candidate::Summary(..) => None,
         })
         .collect();
     // A single IR file cannot lose to another IR group. For ordinary weak

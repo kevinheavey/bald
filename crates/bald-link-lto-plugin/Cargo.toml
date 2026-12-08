@@ -18,7 +18,6 @@ bald-lto-extraction-history.workspace = true
 bald-resolve-extract-worklist.workspace = true
 bald-resolve-extract-demand.workspace = true
 bald-lto-assembly.workspace = true
-bald-llvm-lto-types.workspace = true
 bald-input-rank.workspace = true
 bald-input-parse.workspace = true
 bald-input-archive.workspace = true

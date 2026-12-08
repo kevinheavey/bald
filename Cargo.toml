@@ -597,6 +597,7 @@ bald-lto-request = { path = "crates/bald-lto-request", version = "1.0.0" }
 bald-lto-rescan = { path = "crates/bald-lto-rescan", version = "1.0.0" }
 bald-lto-resolution = { path = "crates/bald-lto-resolution", version = "1.0.0" }
 bald-lto-runtime-symbols = { path = "crates/bald-lto-runtime-symbols", version = "1.0.0" }
+bald-lto-saved-objects = { path = "crates/bald-lto-saved-objects", version = "1.0.0" }
 bald-lto-section-metadata = { path = "crates/bald-lto-section-metadata", version = "1.0.0" }
 bald-lto-session-wire = { path = "crates/bald-lto-session-wire", version = "1.0.0" }
 bald-lto-symbols = { path = "crates/bald-lto-symbols", version = "1.0.0" }

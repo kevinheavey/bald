@@ -81,6 +81,8 @@ pub struct Runtime {
     pub names: Vec<Name>,
     pub _library: Option<DynamicLibrary>,
     pub calls: FxHashSet<Vec<u8>>,
+    /// Raw inputs that are archive members defining a call LTO may extract.
+    pub call_members: Vec<bool>,
 }
 pub struct Selected<'link> {
     pub why: Vec<bald_resolve_extract_types::WhyExtract<'link>>,
@@ -254,13 +256,15 @@ pub fn select<'link>(
         }
     }
     let mut libcalls = Vec::new();
-    for unit in raw {
+    let mut call_members = vec![false; raw.len()];
+    for (index, unit) in raw.iter().enumerate() {
         let (symbols, ir) = match unit {
             RawInput::Lto(input) if input.lazy => (input.syms.unwrap_or_default(), true),
             RawInput::Member(input) => (input.syms.rows(), false),
             RawInput::Object(_) | RawInput::Lto(_) | RawInput::Dso(_) => continue,
         };
         for name in symbols.iter().filter_map(defined).filter(|name| calls.contains(*name)) {
+            call_members[index] |= !ir;
             if defined_names.insert(name) && ir {
                 libcalls.push(Name::from(name));
             }
@@ -292,7 +296,7 @@ pub fn select<'link>(
         .filter(|name| calls.contains(*name) && retained.insert(*name))
         .map(Name::from)
         .collect();
-    let runtime = Runtime { names: runtime, _library: library, calls };
+    let runtime = Runtime { names: runtime, _library: library, calls, call_members };
     Ok(Some(Selected { why, selection, catalog, runtime, after_plugin, initial_kept }))
 }
 /// The archive members selected before the plugin runs, by retained input.

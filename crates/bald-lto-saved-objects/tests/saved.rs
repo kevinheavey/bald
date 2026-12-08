@@ -1,4 +1,4 @@
-use bald_link_lto_plugin::saved::native_objects;
+use bald_lto_saved_objects::native_objects;
 use bald_lto_abi::LDPO_EXEC;
 use bald_lto_index::Plan;
 

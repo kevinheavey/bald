@@ -313,7 +313,7 @@ fn claim_inputs<'link: 'names, 'names>(
         index_order.filter(|_| !symbol_options.extraction.ld_lld),
         &claimed,
         |file| plugins[file.plugin].plugin.comdat_keys(file.handle / plugin_count),
-        &mut native,
+        (&mut native, selection.map_or(&[], |selection| selection.runtime.call_members.as_slice())),
     )?;
     if symbol_options.extraction.ld_lld {
         for name in symbol_options.wrap {
@@ -741,7 +741,7 @@ pub fn run<'link: 'options, 'options>(
             && !setup.gcc
             && let Some(plan) = &setup.index
         {
-            bald_link_lto_plugin::saved::native_objects(
+            bald_lto_saved_objects::native_objects(
                 plan,
                 options.plugin.output,
                 options.plugin.arguments,

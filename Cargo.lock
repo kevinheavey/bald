@@ -8358,6 +8358,7 @@ dependencies = [
  "bald-lto-index",
  "bald-lto-rescan",
  "bald-lto-resolution",
+ "bald-lto-saved-objects",
  "bald-lto-symbols",
  "bald-resolve-extract",
  "bald-resolve-extract-globs",
@@ -8422,7 +8423,6 @@ dependencies = [
  "bald-input-storage",
  "bald-input-types",
  "bald-llvm-irsymtab",
- "bald-llvm-lto-types",
  "bald-lto",
  "bald-lto-abi",
  "bald-lto-assembly",
@@ -8961,6 +8961,20 @@ name = "bald-lto-runtime-symbols"
 version = "1.0.0"
 dependencies = [
  "rustc-hash",
+]
+
+[[package]]
+name = "bald-lto-saved-objects"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-llvm-irsymtab",
+ "bald-llvm-lto-types",
+ "bald-lto-abi",
+ "bald-lto-assembly",
+ "bald-lto-index",
+ "rustc-hash",
+ "tempfile",
 ]
 
 [[package]]
