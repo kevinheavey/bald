@@ -693,7 +693,12 @@ fn rustc_shaped_relinks_restore_the_deleted_output() {
         std::fs::remove_dir_all(dir).unwrap();
         out
     };
-    let (exe, out) = link(&mut t, "rustcAAAAAA");
+    let (_, out) = link(&mut t, "rustcAAAAAA");
+    assert_verdict(&out, Verdict::Full);
+    // No copy is kept of an output no link has found deleted (rustc leaves
+    // test binaries in place): the first deletion links in full, and from
+    // then on a copy is kept.
+    let (exe, out) = link(&mut t, "rustcAAAAAB");
     assert_verdict(&out, Verdict::Full);
     let peer = t.path("cargo-uplift");
     std::fs::hard_link(&exe, &peer).unwrap();
@@ -712,6 +717,54 @@ fn rustc_shaped_relinks_restore_the_deleted_output() {
     t.objects.push(symbols);
     let args = ["--no-fork", "--incremental"];
     assert_eq!(image, link_image(&t, "scratch", &args, UNCACHED));
+}
+
+#[test]
+fn large_rustc_outputs_left_in_place_take_null_links_and_patches() {
+    if !x86_64_host() {
+        return;
+    }
+    // rustc leaves its output in place, and an output of at least 64 MiB
+    // keeps a spare: a second name of the file. A null link renamed the
+    // spare and moved the output's ctime after the cache recorded it, so the
+    // link after it linked in full; and a file with a second name was never
+    // patched in place, so every edit linked in full.
+    let mut t = TestDir::new();
+    // In an object of its own, which no edit changes.
+    t.compile("big.s", ".section .debug_retention,\"\",@progbits\n.zero 69206016\n", &[]);
+    t.compile("a.s", FAST_A_ASM, &[]);
+    t.compile("start.s", FAST_START_ASM, &[]);
+    let symbols = t.obj("symbols.s", "", &[]);
+    let link = |t: &mut TestDir, temp: &str| {
+        let dir = t.path(temp);
+        std::fs::create_dir_all(dir.join("raw-dylibs")).unwrap();
+        let moved = dir.join("symbols.o");
+        std::fs::copy(&symbols, &moved).unwrap();
+        t.objects.retain(|o| !o.ends_with("symbols.o"));
+        t.objects.push(moved);
+        let search = format!("-L{}", dir.join("raw-dylibs").display());
+        let out = t.link(&["--no-fork", "--incremental", "--stats", &search]);
+        std::fs::remove_dir_all(dir).unwrap();
+        out
+    };
+    let (_, out) = link(&mut t, "rustcAAAAAA");
+    assert_verdict(&out, Verdict::Full);
+    let mut value = 0x2a;
+    for (temp, edit) in [("rustcBBBBBB", 0x4d), ("rustcCCCCCC", 0), ("rustcDDDDDD", 0), ("rustcEEEEEE", 0x31)] {
+        if edit != 0 {
+            t.obj("a.s", &FAST_A_ASM.replace("$0x2a", &format!("${edit:#x}")), &[]);
+            value = edit;
+        }
+        let (exe, out) = link(&mut t, temp);
+        assert_verdict(&out, if edit != 0 { Verdict::Patch } else { Verdict::Null });
+        assert_eq!(run(&exe).status.code(), Some(value));
+    }
+    // An output no link found deleted keeps no copy beside its cache.
+    assert!(t.path("out.bald-cache.d").is_dir() && !t.path("out.bald-cache.d/out.bald-cache.output").exists());
+    let image = std::fs::read(t.path("out")).unwrap();
+    t.objects.retain(|o| !o.ends_with("symbols.o"));
+    t.objects.push(symbols);
+    assert_eq!(image, link_image(&t, "scratch", &["--no-fork", "--incremental"], UNCACHED));
 }
 
 #[test]

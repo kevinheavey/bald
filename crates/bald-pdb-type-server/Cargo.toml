@@ -4,7 +4,7 @@ include.workspace = true
 license.workspace = true
 repository.workspace = true
 description.workspace = true
-version = "1.1.0"
+version = "1.2.0"
 edition.workspace = true
 rust-version.workspace = true
 
@@ -15,6 +15,7 @@ bald-pdb-msf.workspace = true
 bald-codeview-types.workspace = true
 anyhow.workspace = true
 rustc-hash.workspace = true
+memmap2.workspace = true
 
 [dev-dependencies]
 

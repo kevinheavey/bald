@@ -33,15 +33,24 @@ fi
 MODE=${1:-}
 [ "$#" -eq 0 ] || shift
 release_suite=all
+validation_inputs=
 case "$MODE" in
     --release-checks)
         release_suite=${1-all}
-        if [[ $# -gt 1 || ! $release_suite =~ ^(all|harnesses|binaries)$ ]]; then
-            echo "usage: $0 --release-checks [all|harnesses|binaries]" >&2
+        if [[ ! $release_suite =~ ^(all|harnesses|binaries|prebuilt)$ || $# -gt 2 || ( $# -eq 2 && $release_suite != prebuilt ) ]]; then
+            echo "usage: $0 --release-checks [all|harnesses|binaries|prebuilt [validation-inputs-dir]]" >&2
             exit 2
+        fi
+        # The ELF job checks the package graph and supplies the verified helper.
+        if [ "$#" -eq 2 ]; then
+            validation_inputs=$2
+            if [ ! -s "$validation_inputs/libbald-lto.so" ]; then
+                echo "Missing verified helper: $validation_inputs/libbald-lto.so" >&2
+                exit 1
+            fi
         fi ;;
     ""|--full|--workspace-tests|--deep-tests) ;;
-    *) echo "usage: $0 [--full|--release-checks [all|harnesses|binaries]|--workspace-tests [cargo test options]|--deep-tests]" >&2; exit 2 ;;
+    *) echo "usage: $0 [--full|--release-checks [all|harnesses|binaries|prebuilt [validation-inputs-dir]]|--workspace-tests [cargo test options]|--deep-tests]" >&2; exit 2 ;;
 esac
 # Per-fuzzer budget in the --full sweep. Short by default so the gate stays
 # runnable; raise it for a real soak (FUZZ_SECS=300 scripts/test-all.sh --full).
@@ -133,7 +142,7 @@ if [ "$MODE" = "--deep-tests" ]; then
     export BALD_REQUIRE_NATIVE_LTO=1
 else
 
-if [ "$release_suite" != binaries ]; then
+if [[ "$release_suite" != binaries && "$release_suite" != prebuilt ]]; then
 if [ "$(uname -s)" = Linux ]; then
     start_release_section "test process reaping"
     uv run --managed-python --script scripts/test-test-subreaper.py || exit 1
@@ -181,6 +190,7 @@ uv run --managed-python --script scripts/test-bench-captured-apps.py || exit 1
 uv run --managed-python --script scripts/test-bench-macho-captures.py || exit 1
 uv run --managed-python --script scripts/test-elf-exports.py || exit 1
 uv run --managed-python --script scripts/test-elf-verify.py || exit 1
+uv run --managed-python --script scripts/test-macho-pe-verify.py || exit 1
 uv run --managed-python --script scripts/test-large-cpp-corpus.py || exit 1
 uv run --managed-python --script scripts/test-bench-exec.py || exit 1
 uv run --managed-python --script scripts/test-fuzz-support.py || exit 1
@@ -227,27 +237,35 @@ echo
 fi
 [ "$release_suite" != harnesses ] || exit 0
 
-start_release_section "production release build"
-# Build the shipping ThinLTO configuration once. Tests use the ci-test profile
-# below so Cargo does not repeat whole-program optimization for every crate's
-# independently linked test harness.
-(
-    if [ -n "${BALD_RELEASE_RUSTC_WRAPPER:-}" ]; then
-        export RUSTC_WRAPPER="$BALD_RELEASE_RUSTC_WRAPPER"
-    fi
-    cargo build --release --locked -p bald -p bald-elf -p bald-macho -p bald-pe -p bald-wasm
-) || exit 1
-echo
+if [ "$release_suite" != prebuilt ]; then
+    start_release_section "production release build"
+    # Build the shipping ThinLTO configuration once. Tests use the ci-test profile
+    # below so Cargo does not repeat whole-program optimization for every crate's
+    # independently linked test harness.
+    (
+        if [ -n "${BALD_RELEASE_RUSTC_WRAPPER:-}" ]; then
+            export RUSTC_WRAPPER="$BALD_RELEASE_RUSTC_WRAPPER"
+        fi
+        cargo build --release --locked -p bald -p bald-elf -p bald-macho -p bald-pe -p bald-wasm
+    ) || exit 1
+    echo
+fi
 
 start_release_section "standalone format binaries"
-uv run --managed-python --script scripts/test-format-binaries.py target/release || exit 1
+format_checks=all
+[ -z "$validation_inputs" ] || format_checks=binaries
+uv run --managed-python --script scripts/test-format-binaries.py --checks "$format_checks" target/release || exit 1
 uv run --managed-python --script scripts/test-process-heap-policy.py target/release || exit 1
 echo
 
 start_release_section "required native LTO helper"
 # The LTO tests build their helper into the profile directory on demand;
 # this copy serves the scripts. Here a missing LLVM fails instead of skipping.
-cargo run --quiet --locked -p bald-lto-build -- || exit 1
+if [ -n "$validation_inputs" ]; then
+    install -D "$validation_inputs/libbald-lto.so" target/ci-test/libbald-lto.so || exit 1
+else
+    cargo run --quiet --locked -p bald-lto-build -- || exit 1
+fi
 export BALD_REQUIRE_NATIVE_LTO=1
 echo
 
@@ -305,7 +323,8 @@ if [ "$MODE" = "--full" ] || [ "$MODE" = "--deep-tests" ]; then
              fuzz-emit-relocs.py fuzz-unwind-semantic.py \
              fuzz-init-order.py fuzz-version-binding.py fuzz-as-needed-semantic.py \
              fuzz-response.py fuzz-macho.py \
-             fuzz-macho-semantic.py fuzz-coff.py; do
+             fuzz-macho-semantic.py fuzz-coff.py fuzz-gc-semantic-pe.py fuzz-icf-semantic-pe.py \
+             fuzz-init-order-pe.py fuzz-tls-semantic-pe.py fuzz-unwind-semantic-pe.py; do
         printf '  %-24s ' "$f"
         out=$(uv run --managed-python --script "scripts/$f" "$FUZZ_SECS" 2>&1) || fuzz_fail=1
         echo "$out" | tail -1

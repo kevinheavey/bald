@@ -1,7 +1,6 @@
 //! lld-link refuses to delay-load a data import in its own words, naming
 //! the import library's member: "cannot delay-load k.lib(k.dll) due to
 //! import of data: __declspec(dllimport) dv".
-#![cfg(target_os = "linux")]
 
 use bald_test_support_pe::pe::{P, tools};
 use std::process::Command;

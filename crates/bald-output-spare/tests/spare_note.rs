@@ -35,3 +35,24 @@ fn only_the_ctime_the_spare_moved_is_accepted() {
     std::fs::File::options().write(true).open(&output).unwrap().set_modified(modified).unwrap();
     assert!(!moved_by_spare(&cache, before, &std::fs::metadata(&output).unwrap()));
 }
+
+#[test]
+fn a_spare_that_names_the_output_already_leaves_its_ctime() {
+    let directory = tempfile::tempdir().unwrap();
+    let (output, cache) = (directory.path().join("out"), directory.path().join("out.bald-cache"));
+    let spare = bald_input_cache_io::side_file(&cache, ".output.spare");
+    std::fs::write(&output, b"program").unwrap();
+    bald_output_spare::name(&output, &spare);
+    assert!(bald_output_spare::names(&spare, &output));
+    // A null link: the cache records the output as the spare left it.
+    let before = recorded(&output);
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    bald_output_spare::name(&output, &spare);
+    assert_eq!(recorded(&output), before, "naming the same file again moved the output's ctime");
+    // Another file at the output's path is named afresh.
+    std::fs::remove_file(&output).unwrap();
+    std::fs::write(&output, b"next").unwrap();
+    assert!(!bald_output_spare::names(&spare, &output));
+    bald_output_spare::name(&output, &spare);
+    assert!(bald_output_spare::names(&spare, &output));
+}

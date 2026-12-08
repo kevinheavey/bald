@@ -47,6 +47,7 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
         missing_definers,
         pending_export_mangles,
         active_alias_targets,
+        aliases,
         ..
     } = cache;
     active_alias_targets.clear();
@@ -468,17 +469,10 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
                 export_roots.extend(command);
             }
         }
-        let mut alternate_names = coff::alternate_names(
-            objects
-                .iter()
-                .zip(&summaries)
-                .filter(|(_, symbols)| symbols.alternate_names)
-                .map(|(object, _)| object.as_ref()),
-        )?;
-        if !exports.gnu {
-            alternate_names.sort_unstable_by(|a, b| a.0.cmp(b.0));
-        }
-        if pending_optional.is_none() && alternate_names.is_empty() && (exports.gnu || export_roots.is_empty()) {
+        // Each object's aliases are read once, across passes and rounds.
+        aliases.sync(&objects, &summaries);
+        aliases.scan_alternates(&objects, &summaries)?;
+        if pending_optional.is_none() && aliases.alternates().is_empty() && (exports.gnu || export_roots.is_empty()) {
             break;
         }
 
@@ -486,13 +480,11 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
         // that are genuinely referenced and still undefined. A COFF weak
         // external already carries its own auxiliary fallback and takes
         // precedence over a directive alias for the same public name.
-        let mut coff_weak: rustc_hash::FxHashSet<usize> = Default::default();
-        for (object, symbols) in objects.iter().zip(&summaries) {
-            coff_weak.extend(symbols.weak_ids.get_or_init(|| {
-                (symbols.weak_indices.iter())
-                    .map(|&index| names.intern(object.symbol_name(&object.symbols[index])))
-                    .collect()
-            }));
+        aliases.scan_weak(&objects, &summaries, names);
+        let coff_weak = aliases.weak();
+        let mut alternate_names = aliases.alternates();
+        if !exports.gnu {
+            alternate_names.sort_unstable_by(|a, b| a.0.cmp(b.0));
         }
         // LLD queues all native export roots before applying alternates,
         // in the same task-queue round (including decorated exports).
@@ -505,7 +497,7 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
                     index: ar_index,
                     state: &mut live_state,
                     claims: &archive_claims,
-                    weak: &coff_weak,
+                    weak: coff_weak,
                     aliases: &alternate_names,
                 },
                 missing_definers,

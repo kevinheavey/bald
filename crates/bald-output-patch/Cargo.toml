@@ -43,6 +43,9 @@ bald-input-patch-spans = { path = "../bald-input-patch-spans" }
 bald-code-rewrite = { path = "../bald-code-rewrite" }
 tempfile.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+bald-output-spare.workspace = true
+
 [lints]
 workspace = true
 

@@ -30,18 +30,16 @@ def rust_lld():
         return path
     rustc = os.environ.get('RUSTC', 'rustc')
 
-    def run(*args):
-        try:
-            return subprocess.run([rustc, *args], cwd=ROOT, check=True,
-                                  capture_output=True, text=True).stdout
-        except (OSError, subprocess.CalledProcessError) as error:
-            detail = getattr(error, 'stderr', None) or error
-            raise SystemExit(f'cannot ask {rustc} for the pinned toolchain\'s rust-lld '
-                             f'({str(detail).strip()}); install the toolchain in '
-                             f'rust-toolchain.toml or set BALD_REFERENCE_LLD to a rust-lld '
-                             f'of LLD {MINIMUM_MAJOR} or newer') from None
-    sysroot = run('--print', 'sysroot').strip()
-    host = re.search(r'^host: (\S+)', run('-vV'), re.M).group(1)
+    try:
+        output = subprocess.run([rustc, '--print', 'sysroot', '--print', 'host-tuple'], cwd=ROOT,
+                                check=True, capture_output=True, text=True)
+    except (OSError, subprocess.CalledProcessError) as error:
+        detail = getattr(error, 'stderr', None) or error
+        raise SystemExit(f"cannot ask {rustc} for the pinned toolchain's rust-lld "
+                         f'({str(detail).strip()}); install the toolchain in '
+                         f'rust-toolchain.toml or set BALD_REFERENCE_LLD to a rust-lld '
+                         f'of LLD {MINIMUM_MAJOR} or newer') from None
+    sysroot, host = output.stdout.strip().rsplit('\n', 1)
     path = Path(sysroot, 'lib', 'rustlib', host, 'bin', 'rust-lld' + EXE)
     if not path.is_file():
         raise SystemExit(f'the reference LLD {path} is missing; the pinned Rust toolchain ships it '

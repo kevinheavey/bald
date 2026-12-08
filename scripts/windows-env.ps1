@@ -66,6 +66,7 @@ $uvRoot = [Environment]::GetEnvironmentVariable('BALD_UV', 'User')
 $radRoot = [Environment]::GetEnvironmentVariable('BALD_RADLINK', 'User')
 $peLtoRoot = [Environment]::GetEnvironmentVariable('BALD_PE_LTO_SDK', 'User')
 $msys2Root = [Environment]::GetEnvironmentVariable('BALD_MSYS2', 'User')
+$nodeRoot = [Environment]::GetEnvironmentVariable('BALD_NODE', 'User')
 
 # VsDevCmd preserves its inherited PATH but prepends the MSVC/SDK tools. Add
 # our portable tools afterwards so this pinned clang wins over any optional
@@ -79,6 +80,7 @@ foreach ($path in @(
     (Join-Path $env:USERPROFILE '.cargo\bin'),
     $radRoot,
     $uvRoot,
+    $nodeRoot,
     $(if ($nativeLlvmRoot) { Join-Path $nativeLlvmRoot 'bin' }),
     # Its LTO.dll shares LLVM with Bald's helper; the release copy cannot.
     $(if ($peLtoRoot) { Join-Path $peLtoRoot 'install\bin' })
@@ -106,6 +108,12 @@ if ($msys2Root) {
             }
         }
         $env:PATH = (@($entries | Select-Object -First $at) + $mingwBin + @($entries | Select-Object -Skip $at)) -join ';'
+        # The PE suites compare MinGW links with this GNU ld unless a pinned
+        # one is configured.
+        $mingwLd = Join-Path $mingwBin 'x86_64-w64-mingw32-ld.exe'
+        if (-not $env:BALD_REFERENCE_MINGW_LD -and (Test-Path -LiteralPath $mingwLd -PathType Leaf)) {
+            $env:BALD_REFERENCE_MINGW_LD = $mingwLd
+        }
     }
 }
 

@@ -47,6 +47,7 @@ import subprocess
 import sys
 import time
 
+import bench_manifest
 import bench_stats
 
 REPOSITORY = "https://github.com/firedancer-io/firedancer"
@@ -305,6 +306,8 @@ def edit_loop(corpus: Corpus, linker: str, cpus: str, work: Path, tag: str) -> d
 
 
 def run(args: argparse.Namespace) -> None:
+    if not (args.corpus / "links.json").is_file():
+        bench_manifest.fetch_published_corpus(args.corpus)
     corpus = Corpus(args.corpus)
     changed = corpus.changed_system_inputs()
     if changed:

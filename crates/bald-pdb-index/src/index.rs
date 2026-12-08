@@ -240,7 +240,7 @@ pub fn scope_free_records(records: &[u8]) -> Result<Vec<GlobalRecord<'_>>> {
 /// exact even when hashes collide. Shards by hash bits the shards' own
 /// tables neither index by (low bits) nor tag slots with (top seven), and
 /// visits each shard's candidates in input order.
-fn first_occurrences(candidates: &[(u64, &[u8])]) -> Vec<u32> {
+pub fn first_occurrences(candidates: &[(u64, &[u8])]) -> Vec<u32> {
     const SHARDS: usize = 64;
     let shard = |hash: u64| (hash >> 40) as usize % SHARDS;
     let chunk = candidates.len().div_ceil(4 * rayon::current_num_threads()).max(1 << 14);
@@ -309,59 +309,122 @@ pub fn build(
     // Which type and constant records repeat an earlier one: those share
     // its offset. Found in parallel; offsets follow in module order.
     let dedup = |entry: &&GlobalRecord<'_>| matches!(entry.kind, 0x1107 | 0x1108);
-    let candidates: Vec<(u64, &[u8])> = (selected.iter())
-        .flat_map(|(selected, scope_free)| scope_free.iter().chain(selected.iter().filter(dedup)))
-        .map(|entry| (entry.hash, entry.record))
+    // Gathered in parallel, in module order: millions for a large link.
+    let candidates: Vec<(u64, &[u8])> = (selected.par_iter())
+        .flat_map_iter(|(selected, scope_free)| {
+            scope_free.iter().chain(selected.iter().filter(dedup)).map(|entry| (entry.hash, entry.record))
+        })
         .collect();
     let first = first_occurrences(&candidates);
     drop(candidates);
-    let mut offsets = vec![0u32; first.len()];
+    // Lay the records out in module order: each module's candidates, bytes
+    // and records are counted in parallel, prefix sums place the modules,
+    // and each module then places its own records in parallel (serially,
+    // this took most of Chromium's 261 ms in this function).
+    let candidates_of = |(selected, scope_free): &(Vec<GlobalRecord<'_>>, Vec<GlobalRecord<'_>>)| {
+        scope_free.len() + selected.iter().filter(dedup).count()
+    };
+    let mut candidate_bases: Vec<usize> = selected.par_iter().map(candidates_of).collect();
     let mut next = 0;
-    let mut globals = Vec::new();
-    let mut total_size = public_size;
-    let mut plans = Vec::with_capacity(selected.len());
-    let mut module_refs = Vec::with_capacity(selected.len());
-    for (module, (selected, scope_free)) in selected.into_iter().enumerate() {
-        let mut plan = Vec::new();
-        let mut refs = Vec::with_capacity(scope_free.len());
-        // The offset of the candidate at `next`, and whether it comes first.
-        let mut place = |total_size: usize| -> Result<(u32, bool)> {
-            let at = next;
-            next += 1;
-            let owner = first[at] as usize;
-            if owner == at {
-                offsets[at] = u32::try_from(total_size)?;
+    for base in &mut candidate_bases {
+        (*base, next) = (next, next + *base);
+    }
+    let is_first = |at: usize| first[at] as usize == at;
+    let sizes: Vec<Result<usize>> = (selected.par_iter().zip(&candidate_bases).enumerate())
+        .map(|(module, ((selected, scope_free), &base))| {
+            let mut at = base;
+            let mut bytes = 0usize;
+            for entry in scope_free {
+                if is_first(at) {
+                    bytes = bytes.checked_add(entry.record.len()).context("PDB symbols size overflow")?;
+                }
+                at += 1;
             }
-            Ok((offsets[owner], owner == at))
-        };
-        for entry in scope_free {
-            let (offset, first) = place(total_size)?;
-            refs.push(offset);
-            if first {
+            for entry in selected {
+                if dedup(&entry) {
+                    at += 1;
+                    if !is_first(at - 1) {
+                        continue;
+                    }
+                }
+                let size = if matches!(entry.kind, 0x110f | 0x1110) {
+                    u16::try_from(module + 1)?;
+                    named_record_size(entry.name)?
+                } else {
+                    entry.record.len()
+                };
+                bytes = bytes.checked_add(size).context("PDB symbols size overflow")?;
+            }
+            Ok(bytes)
+        })
+        .collect();
+    let mut bases = Vec::with_capacity(sizes.len());
+    let mut total_size = public_size;
+    for size in sizes {
+        bases.push(total_size);
+        total_size = total_size.checked_add(size?).context("PDB symbols size overflow")?;
+    }
+    let mut offsets = vec![0u32; first.len()];
+    let shared_offsets = SharedMut::new(&mut offsets);
+    type Laid<'r> = (Vec<(GlobalRecord<'r>, usize, usize)>, Vec<Entry<'r>>, usize);
+    let laid: Vec<Result<Laid<'_>>> = (selected.into_par_iter().zip(&candidate_bases).zip(&bases).enumerate())
+        .map(|(module, (((selected, scope_free), &base), &start))| {
+            let mut plan = Vec::new();
+            let mut globals = Vec::new();
+            let mut at = base;
+            let mut total_size = start;
+            let scope_free_count = scope_free.len();
+            for entry in scope_free {
+                if is_first(at) {
+                    let offset = u32::try_from(total_size)?;
+                    // SAFETY: each candidate index belongs to one module.
+                    unsafe { shared_offsets.write(at, offset) };
+                    globals.push(Entry { name: entry.name, offset });
+                    let size = entry.record.len();
+                    total_size += size;
+                    plan.push((entry, offset as usize, size));
+                }
+                at += 1;
+            }
+            for entry in selected {
+                if dedup(&&entry) {
+                    at += 1;
+                    if !is_first(at - 1) {
+                        continue;
+                    }
+                }
+                let size = if matches!(entry.kind, 0x110f | 0x1110) {
+                    u16::try_from(module + 1)?;
+                    named_record_size(entry.name)?
+                } else {
+                    entry.record.len()
+                };
+                let offset = u32::try_from(total_size)?;
+                if dedup(&&entry) {
+                    // SAFETY: as above.
+                    unsafe { shared_offsets.write(at - 1, offset) };
+                }
                 globals.push(Entry { name: entry.name, offset });
-                let size = entry.record.len();
-                total_size = total_size.checked_add(size).context("PDB symbols size overflow")?;
+                total_size += size;
                 plan.push((entry, offset as usize, size));
             }
-        }
-        module_refs.push(refs);
-        for entry in selected {
-            if dedup(&&entry) && !place(total_size)?.1 {
-                continue;
-            }
-            let size = if matches!(entry.kind, 0x110f | 0x1110) {
-                u16::try_from(module + 1)?;
-                named_record_size(entry.name)?
-            } else {
-                entry.record.len()
-            };
-            let offset = u32::try_from(total_size)?;
-            globals.push(Entry { name: entry.name, offset });
-            total_size = total_size.checked_add(size).context("PDB symbols size overflow")?;
-            plan.push((entry, offset as usize, size));
-        }
+            Ok((plan, globals, scope_free_count))
+        })
+        .collect();
+    let mut plans = Vec::with_capacity(laid.len());
+    let mut globals = Vec::new();
+    let mut scope_free_counts = Vec::with_capacity(laid.len());
+    for laid in laid {
+        let (plan, module_globals, count) = laid?;
         plans.push(plan);
+        globals.extend(module_globals);
+        scope_free_counts.push(count);
     }
+    // A file-scope record names its first occurrence, which may be another
+    // module's: read once every module has placed its own.
+    let module_refs: Vec<Vec<u32>> = (candidate_bases.par_iter().zip(&scope_free_counts))
+        .map(|(&base, &count)| (base..base + count).map(|at| offsets[first[at] as usize]).collect())
+        .collect();
     // Offsets are final, so populate one allocation in parallel rather than
     // growing (and faulting in) the large globals stream on one thread.
     let mut records = vec![0; total_size];

@@ -144,4 +144,8 @@ jobs:
           key: ${{ steps.linker-cache.outputs.cache-primary-key }}
       - name: Linux portability regressions
         if: ${{ !cancelled() && runner.os == 'Linux' && matrix.shard == '1' }}
+        env:
+          RUSTC_WRAPPER: sccache
+          SCCACHE_DIR: ${{ runner.temp }}/bald-sccache
+          SCCACHE_CACHE_SIZE: 2G
         run: uv run --managed-python --script scripts/test-linux-portability.py

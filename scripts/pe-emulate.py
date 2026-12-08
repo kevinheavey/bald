@@ -613,7 +613,8 @@ def _exit_process(p):
 
 def _write_file(p):
     handle, buffer, count, written = (p.arg(i) for i in range(4))
-    if handle in (0x7E00_0011, 0x7E00_0012):
+    # GetStdHandle(-11) and (-12): standard output and standard error.
+    if handle in (0x7E00_000B, 0x7E00_000C):
         p.write_out(p.read(buffer, count))
     if written:
         p.uc.mem_write(written, count.to_bytes(4, "little"))

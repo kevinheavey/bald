@@ -12,7 +12,6 @@ description.workspace = true
 bald-fast-relink-probe.workspace = true
 bald-output-retain.workspace = true
 bald-env.workspace = true
-bald-elf-estimate.workspace = true
 bald-atomic-write.workspace = true
 bald-args-elf.workspace = true
 bald-binary-read.workspace = true

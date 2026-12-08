@@ -58,10 +58,12 @@ pub fn build_symtab(input: &SymtabInputs<'_>) -> Result<BuiltSymtab> {
     // The debug map's events are placed in object order, on this thread, as
     // the pool gathers them; the local and defined symbols' events are
     // gathered meanwhile. A pool of one thread could not gather while this
-    // one waits, so it gathers everything first.
+    // one waits, so it gathers everything first; so does a link admitted to
+    // one worker by its build's job slots, whose gated workers would wait
+    // for the gate's stall check (50 ms) before gathering.
     let (debug_map, later) = if !input.debug_map {
         (Ok(()), gather_later())
-    } else if rayon::current_num_threads() < 2 {
+    } else if rayon::current_num_threads() < 2 || bald_execution::parallelism() < 2 {
         let common_owners = input.common_syms.iter().map(|s| (s.name, s.object)).collect();
         let events = records::per_object(input, bald_macho_debug::OsoPathResolver::default, |paths, id, object| {
             records::debug_map(input, &common_owners, paths, id, object)

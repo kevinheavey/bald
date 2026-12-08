@@ -1,4 +1,3 @@
-#![cfg(target_os = "linux")]
 //! wasm-ld keeps an `=` in a joined short option's value (`-o=out.wasm`
 //! names `=out.wasm`) and warns that -Bsymbolic needs -shared.
 use bald_test_support_base::bald_executable;

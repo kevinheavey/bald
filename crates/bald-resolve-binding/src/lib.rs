@@ -19,6 +19,7 @@ pub struct Collision {
 
 /// The definition-selection options that affect a binding.
 #[derive(Clone, Copy)]
+#[cfg_attr(kani, derive(kani::Arbitrary))]
 pub struct DefinitionPolicy {
     pub lld_duplicates: bool,
     pub allow_multiple_def: bool,

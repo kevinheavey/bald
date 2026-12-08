@@ -1,4 +1,3 @@
-#![cfg(target_os = "linux")]
 //! GNU ld's i386 import library names its descriptor `__head_<dll>` (the
 //! leading underscore goes first) and, with `--compat-implib`, the C-level
 //! `___imp_<name>` pointers.

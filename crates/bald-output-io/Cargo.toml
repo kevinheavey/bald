@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 bald-error-core.workspace = true
+bald-execution.workspace = true
 bald-output-clone.workspace = true
 bald-output-stage.workspace = true
 anyhow.workspace = true

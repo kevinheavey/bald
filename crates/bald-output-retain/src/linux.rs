@@ -89,7 +89,7 @@ pub(super) fn copy(
             return Ok(());
         }
     }
-    let _ = std::fs::remove_file(&spare);
+    bald_output_spare::drop_name(&spare, from);
     let result = bald_atomic_write::replace_with(to, |destination| {
         // Preserve cheap extent sharing on file systems with reflinks.
         if reflink(&source, destination).is_err() {

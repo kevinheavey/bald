@@ -120,6 +120,13 @@ fn personality_link(
 
 /// [`MAIN`]'s object where rustc leaves it: in a temporary directory of
 /// its own, as `symbols.o`.
+/// A copy of the output is kept beside the cache only once a link has found
+/// the output deleted, as rustc deletes a binary Cargo also names under
+/// `target/`: these tests start in that state.
+fn deletes_outputs(t: &TestDir) {
+    std::fs::write(t.path("cache.output-deleted"), []).unwrap();
+}
+
 fn rustc_main(t: &mut TestDir) -> std::path::PathBuf {
     let main = t.obj("main.c", MAIN, FLAGS);
     std::fs::create_dir(t.path("rustcABC123")).unwrap();
@@ -1372,6 +1379,7 @@ fn refused_restored_output_is_written_over_and_rearms() {
     }
     for unlink in [false, true] {
         let mut t = TestDir::new();
+        deletes_outputs(&t);
         let rustc_main = rustc_main(&mut t);
         let member = t.obj("m.c", "int helped(int x) { return x * 7; }", FLAGS);
         let archive = t.path("libhelp.a");
@@ -1416,6 +1424,7 @@ fn a_full_link_writes_over_the_kept_copy_of_a_deleted_output() {
         return;
     }
     let mut t = TestDir::new();
+    deletes_outputs(&t);
     let rustc_main = rustc_main(&mut t);
     t.obj("lib.c", "int value(int x) { return x + 2; } const char *greet(void) { return \"hi\"; }", FLAGS);
     let inputs = [rustc_main, t.path("lib.o")];
@@ -1967,6 +1976,7 @@ fn repack_null_proof_archive(t: &TestDir, marker: u8) {
 
 fn first_null_proof_fixture() -> (TestDir, Vec<std::path::PathBuf>) {
     let mut t = TestDir::new();
+    deletes_outputs(&t);
     let rustc_main = rustc_main(&mut t);
     t.obj("value.c", "int value(int x) { return x * 5; }\n", FLAGS);
     t.obj("greet.c", "const char *greet(void) { return \"hello\"; }\n", FLAGS);
@@ -3535,6 +3545,7 @@ fn the_copy_of_a_large_output_is_kept_in_the_file_the_last_one_was() {
         return;
     }
     let mut t = TestDir::new();
+    deletes_outputs(&t);
     let rustc_main = rustc_main(&mut t);
     let lib =
         |add: i32| format!("int value(int x) {{ return x + {add}; }} const char *greet(void) {{ return \"hi\"; }}");
@@ -5641,4 +5652,191 @@ fn a_renamed_rlib_member_after_a_patch_still_serves_the_binary() {
     dep(&t, "dgobza48uyv8zhxd4tq1pbww3", &library(" + 56"));
     let (output, log) = link(&t, &inputs, &rlib, "out");
     assert_eq!(output, link(&t, &inputs, &rlib, "fresh").0, "{log}");
+}
+
+/// An archive member the image has, whose other function the full link
+/// collected, comes to have that function used: the patch adds its section
+/// to the member, and the C library function it calls, which the image never
+/// imported, is imported as a full link imports it. (rustc's std member
+/// whose `read_dir` a test starts to use, needing `readdir64`.)
+#[test]
+fn a_collected_function_coming_into_use_imports_what_it_calls() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let mut t = TestDir::new();
+    let helper = t.obj(
+        "h.c",
+        "#include <pwd.h>\n#include <stddef.h>\nint used(int x) { return x + 1; }\n\
+         int lookup(int x) { return getpwnam(\"root\") != NULL ? x * 2 : x; }\n",
+        FLAGS,
+    );
+    let archive = t.path("libhelp.a");
+    output_ok(Command::new("ar").arg("rcs").arg(&archive).arg(helper), "pack helper");
+    let lib = |call: &str| {
+        format!(
+            "int {call}(int); int value(int x) {{ return {call}(x); }} const char *greet(void) {{ return \"hi\"; }}"
+        )
+    };
+    let main = t.obj("main.c", MAIN, FLAGS);
+    t.obj("lib.c", &lib("used"), FLAGS);
+    let inputs = [main, t.path("lib.o"), archive];
+    assert_eq!(route(&link(&t, &inputs, false).1), "full");
+    t.obj("lib.c", &lib("lookup"), FLAGS);
+    let (_, log) = link(&t, &inputs, false);
+    assert!(!log.contains("needs a new strong definition"), "{log}");
+    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+}
+
+/// Links spaced after refused patches are not laid out again, but a quiet
+/// edit (one that changes bytes, not sizes or names) is still written where
+/// it is: it costs a fraction of the link, and it says nothing of the next
+/// re-placement, so the record of refusals stays as it was.
+#[test]
+fn a_quiet_edit_is_patched_while_re_placements_wait() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let mut t = TestDir::new();
+    let main = t.obj("main.c", MAIN, FLAGS);
+    // `more` functions, and the word `greet` returns.
+    let lib = |more: i32, word: &str| {
+        let extra: String = (0..more).map(|m| format!("int more{m}(int x) {{ return x * {m}; }}\n")).collect();
+        let calls: String = (0..more).map(|m| format!(" + more{m}(x)")).collect();
+        format!("{extra}int value(int x) {{ return x * 5{calls}; }} const char *greet(void) {{ return \"{word}\"; }}")
+    };
+    t.obj("lib.c", &lib(0, "hi"), FLAGS);
+    let inputs = [main, t.path("lib.o")];
+    let relink = |t: &TestDir| {
+        let mut command = driver(t, "cc");
+        command.args(LINK).arg("-o").arg(t.path("out")).args(&inputs).env_remove("BALD_INTERNAL_REPLACE_SPACING");
+        let out = command.env("BALD_CACHE", t.path("cache")).output().unwrap();
+        assert_success(&out);
+        String::from_utf8_lossy(&out.stderr).into_owned()
+    };
+    assert_eq!(route(&relink(&t)), "full");
+    // Laid out again once: later edits are the re-placing patch's.
+    t.obj("lib.c", &lib(1, "hi"), FLAGS);
+    let log = relink(&t);
+    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+    // Three refusals, four links not to lay out again.
+    let words = |record: &[u8]| -> Vec<u32> {
+        record.chunks(4).map(|word| u32::from_le_bytes(word.try_into().unwrap())).collect()
+    };
+    let record: Vec<u8> = [3u32, 4, 1, 0, 0, 0].iter().flat_map(|word| word.to_le_bytes()).collect();
+    std::fs::write(t.path("cache.elf-refused"), record).unwrap();
+    t.obj("lib.c", &lib(1, "ho"), FLAGS);
+    let log = relink(&t);
+    assert!(!log.contains("replace-scan"), "{log}");
+    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+    let after = words(&std::fs::read(t.path("cache.elf-refused")).unwrap());
+    assert_eq!(after[..2], [3, 3], "the quiet patch counts as a link waited, nothing more");
+    // An edit that grows the code waits.
+    t.obj("lib.c", &lib(2, "ho"), FLAGS);
+    let log = relink(&t);
+    assert!(log.contains("attempts were refused: 2 more links"), "{log}");
+    assert_runs_like_fresh(&t, &inputs, &log, "full");
+}
+
+/// A hidden function of an archive member the image has, which the full
+/// link collected, comes to be used by an edited object, and a shared
+/// library defines the same name: a full link binds the use to the member's
+/// definition, and the patch adds that section and binds to it too,
+/// importing nothing. (rustc's compiler-builtins: a test that starts
+/// dividing 128-bit integers calls the hidden `__divti3`, which libgcc_s
+/// also exports.)
+#[test]
+fn a_hidden_definition_a_library_shares_a_name_with_is_bound_not_imported() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let mut t = TestDir::new();
+    let helper = t.obj(
+        "h.c",
+        "__attribute__((visibility(\"hidden\"))) int getpid(void) { return 77; }\n\
+         int used(int x) { return x + 1; }\n",
+        FLAGS,
+    );
+    let archive = t.path("libhelp.a");
+    output_ok(Command::new("ar").arg("rcs").arg(&archive).arg(helper), "pack helper");
+    let lib = |body: &str| {
+        format!(
+            "int used(int); int getpid(void); int value(int x) {{ return {body}; }} const char *greet(void) {{ return \"hi\"; }}"
+        )
+    };
+    let main = t.obj("main.c", MAIN, FLAGS);
+    t.obj("lib.c", &lib("used(x)"), FLAGS);
+    let inputs = [main, t.path("lib.o"), archive];
+    assert_eq!(route(&link(&t, &inputs, false).1), "full");
+    t.obj("lib.c", &lib("used(x) + getpid()"), FLAGS);
+    let (_, log) = link(&t, &inputs, false);
+    assert!(!log.contains("which the image imports"), "{log}");
+    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+}
+
+/// An edit that newly uses a library function from code the link keeps,
+/// and others only from code it collects: the plan that imports them all
+/// is asked again without those nothing kept uses, and the imports left are
+/// numbered as a full link numbers them.
+#[test]
+fn imports_only_collected_code_uses_are_settled_without_planning_again() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let mut t = TestDir::new();
+    let main = t.obj("main.c", MAIN, FLAGS);
+    let lib = |extra: &str, body: &str| {
+        format!(
+            "#include <pwd.h>\n#include <unistd.h>\n#include <stddef.h>\n{extra}\n\
+             int value(int x) {{ return {body}; }} const char *greet(void) {{ return \"hi\"; }}"
+        )
+    };
+    t.obj("lib.c", &lib("", "x * 5"), FLAGS);
+    let inputs = [main, t.path("lib.o")];
+    assert_eq!(route(&link(&t, &inputs, false).1), "full");
+    let collected = "int unused_lookup(void) { endpwent(); return getpwnam(\"root\") != NULL; }";
+    t.obj("lib.c", &lib(collected, "x * 5 + (getpagesize() > 0)"), FLAGS);
+    let (_, log) = link(&t, &inputs, false);
+    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+    let dynsym = |image: &str| {
+        let out = Command::new("readelf").args(["--dyn-syms", "-W"]).arg(t.path(image)).output().unwrap();
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    let syms = dynsym("out");
+    assert!(syms.contains("getpagesize") && !syms.contains("getpwnam") && !syms.contains("endpwent"), "{syms}");
+}
+
+/// An object a patch laid out again refers to a name only from a section
+/// the link collected; a later edit of another object newly defines that
+/// name. The reference binds nothing a full link keeps, so the patch is
+/// made: the records of the re-placed object's sections tell which are
+/// laid out, as an unchanged object's tell which the image has.
+#[test]
+fn a_new_definition_only_collected_code_of_a_re_placed_object_names_is_patched() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let mut t = TestDir::new();
+    let main = t.obj("main.c", MAIN, FLAGS);
+    let value = |more: &str| {
+        format!(
+            "extern int newfn(void) __attribute__((weak));\n\
+             int dead_user(void) {{ return newfn ? newfn() : 0; }}\n\
+             int value(int x) {{ {more} return x * 5; }}\n"
+        )
+    };
+    let greet = |body: &str| format!("{body}\nconst char *greet(void) {{ return \"hi\"; }}\n");
+    t.obj("value.c", &value(""), FLAGS);
+    t.obj("greet.c", &greet(""), FLAGS);
+    let inputs = [main, t.path("value.o"), t.path("greet.o")];
+    assert_eq!(route(&link(&t, &inputs, false).1), "full");
+    // value.o grows: laid out again by a patch.
+    t.obj("value.c", &value("volatile int pad = x; x += pad - x;"), FLAGS);
+    let (_, log) = link(&t, &inputs, false);
+    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+    // greet.o newly defines the name only value.o's collected code names.
+    t.obj("greet.c", &greet("int newfn(void) { return 3; }"), FLAGS);
+    let (_, log) = link(&t, &inputs, false);
+    assert!(!log.contains("was unresolved in unchanged code"), "{log}");
+    assert_runs_like_fresh(&t, &inputs, &log, "replace");
 }

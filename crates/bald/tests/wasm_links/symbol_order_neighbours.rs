@@ -1,4 +1,3 @@
-#![cfg(target_os = "linux")]
 use crate::support::{archive, compile, link_both, setup_with_ar};
 use bald_test_support_wasm_reader::{export_names, leb, name, section};
 use std::path::{Path, PathBuf};

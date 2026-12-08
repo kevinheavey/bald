@@ -5,6 +5,7 @@ use bald_pe_comdat::Comdat;
 use bald_pe_write_plan::Placement;
 use bald_pe_write_types::InputSectionRef;
 use rayon::iter::{IndexedParallelIterator as _, IntoParallelRefIterator as _, ParallelIterator as _};
+use rayon::slice::ParallelSliceMut as _;
 use rustc_hash::FxHashMap;
 
 pub fn aligned<'a>(
@@ -37,19 +38,25 @@ fn classify<'a>(
     roots: &[&'a [u8]],
     imports: bool,
 ) -> (Vec<Vec<bool>>, FxHashMap<&'a [u8], bool>) {
-    // Every object's relocations or `.gfids` tables, in parallel, merged in input order: the names enter the
-    // map in the same order as a serial walk's.
+    // Every object's relocations or `.gfids` tables, in parallel.
     let marks: Vec<Marks<'a>> = (objects.par_iter().enumerate())
         .map(|(oi, object)| object_marks(oi, object, placements, &roles[oi], folds))
         .collect();
-    let mut unresolved = FxHashMap::default();
-    let mut result: Vec<Vec<bool>> = objects.iter().map(|object| vec![false; object.sections.len()]).collect();
-    for (targets, names) in marks {
+    // Each name once, explicit if any reference is, merged in parallel:
+    // callers only look names up (serially, 77 ms of Chromium's two calls).
+    let mut names: Vec<(&'a [u8], bool)> = marks.par_iter().flat_map_iter(|(_, names)| names.iter().copied()).collect();
+    names.par_sort_unstable();
+    names.dedup_by(|later, earlier| {
+        let same = later.0 == earlier.0;
+        earlier.1 |= same && later.1;
+        same
+    });
+    let mut unresolved = FxHashMap::with_capacity_and_hasher(names.len(), Default::default());
+    unresolved.extend(names);
+    let mut result: Vec<Vec<bool>> = objects.par_iter().map(|object| vec![false; object.sections.len()]).collect();
+    for (targets, _) in marks {
         for (oi, si) in targets {
             result[oi][si] = true;
-        }
-        for (name, explicit) in names {
-            unresolved.entry(name).and_modify(|old: &mut bool| *old |= explicit).or_insert(explicit);
         }
     }
     // Placement only consumes marks for retained executable chunks below 16.

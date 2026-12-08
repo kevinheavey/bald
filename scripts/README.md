@@ -51,6 +51,7 @@ Each script's `--help` (or docstring) has its options.
 | Measure the Rust compiler link | `scripts/bench-rustc.py build\|replay\|save` | See [Rust compiler link](#rust-compiler-link). |
 | Record the Zed, Bevy and Mold debug links | `scripts/bench-apps.py build\|save` | See [Application links](#application-links). |
 | Isolate one link cost synthetically | `scripts/bench-synth.py gen\|run` | See [Synthetic links](#synthetic-links). |
+| Find which link feature Bald handles badly | `scripts/bench-ladder.py gen\|run` | See [Ladder links](#ladder-links). |
 | Replay a whole build's links | `scripts/bench-build.py build\|save\|run` | See [Whole-build links](#whole-build-links). |
 | ARM64 smoke runtime | `scripts/fetch-arm64-runtime.sh DIR` | For `bench-large-cpp.py --arm64-runtime DIR`. |
 | Qualify a build on one host | `scripts/bench-qualify.sh OUT BALD MOLD INPUTS REFERENCE` | |
@@ -66,8 +67,9 @@ Each script's `--help` (or docstring) has its options.
 | RAD Linker's PE/COFF suite | `scripts/difftest-rad-testsuite.py WORK --report-only` | The manual RAD workflow checks both native baselines. On Windows each case must pass or satisfy a reviewed check for its diagnostic, PE output, PDB, or upstream skip. Unresolved failures fail the job and appear in `windows-failures.json`. |
 | Windows RAD tests under Wine | `scripts/difftest-rad-wine.py WORK --source RAD_CHECKOUT --reference RADLINK_EXE --bald BALD_PE_EXE --report-only` | [Toolchain setup and results](rad-wine.md). |
 | LLD's lit suite | `scripts/difftest-lld-lit.py run --suite llvm-project/lld/test --work DIR`, then `report --work DIR` | Needs `llvm-23-tools`. |
-| Check every output a test suite links | `BALD_INTERNAL_VERIFY_OUTPUT=$PWD/scripts/verify-output.py cargo test -p bald` | `BALD_VERIFY_LOG=FILE`, `BALD_VERIFY_SKIP=rule,...`. Only a build with the `test-hooks` feature reads the variable; `cargo test` turns it on. |
+| Check every output a test suite links | `BALD_INTERNAL_VERIFY_OUTPUT=$PWD/scripts/verify-output.py cargo test -p bald` | Checks ELF, Mach-O and PE outputs (`elf_verify.py`, `macho_verify.py`, `pe_verify.py`). `BALD_VERIFY_LOG=FILE`, `BALD_VERIFY_SKIP=rule,...`. Only a build with the `test-hooks` feature reads the variable; `cargo test` turns it on. |
 | Fuzz symbol resolution | `scripts/fuzz-symbolized-elf.py`, `fuzz-symbolized-pe.py`, `fuzz-symbolized-macho.py` | Compares outputs by what each relocated word resolves to, so different layouts compare equal. |
+| Fuzz PE semantics | `scripts/fuzz-gc-semantic-pe.py`, `fuzz-icf-semantic-pe.py`, `fuzz-init-order-pe.py`, `fuzz-tls-semantic-pe.py`, `fuzz-unwind-semantic-pe.py` | Compare bald with the pinned lld-link on x64 and ARM64 and, for initializers and TLS, with GNU ld 2.44 on MinGW x64 (`BALD_REFERENCE_MINGW_LD`). Models of GC, initializer order and TLS are checked against the reference first; images run under `pe-emulate.py`. C++ exception tables are compared symbolically off Windows; `--native` on Windows links the MSVC runtime and runs them. |
 | Fuzz linker-script layouts | `scripts/fuzz-script-exact.py`, then `--reduce WORK/c<seed> --symbol NAME` | |
 | Fuzz Lua incremental relinks | `scripts/fuzz-incremental-lua.py` | |
 | Fuzz Mach-O and COFF inputs | `scripts/fuzz-link-inputs.py BALD OUT --seconds 600` | Use `-C overflow-checks=on -C debug-assertions=on` to catch silent wraparound. |
@@ -353,8 +355,10 @@ each make one stage dominate: `stage-startup` (hundreds of near-empty
 inputs), `stage-scan` (archives of which no member loads), `stage-select`
 and `stage-select-wide` (every member loads; the same names in a quarter as
 many members, to tell per-member from per-name costs), `stage-sections`
-(few symbols, many sections) and `stage-resolve` (objects only, many
-distinct names). They are small at scale 1; run them across `--scales
+(few symbols, many sections), `stage-resolve` (objects only, many
+distinct names) and `stage-gc` (every member loads for one function whose
+siblings only call each other, so nearly every section and relocation is
+garbage: per-section work done before or despite collection shows here). They are small at scale 1; run them across `--scales
 1,4,16` to see a cost grow from cache-resident to real-link sizes, and judge
 a change by the whole curve: one that wins small and loses large shows as a
 crossover here rather than as a regression on a large real link.
@@ -376,6 +380,27 @@ scripts/bench-synth.py gen --shapes stage-select,stage-resolve --scales 1,4,16
 scripts/bench-synth.py run --shapes stage-select,stage-resolve --scales 1,4,16
 scripts/bench-synth.py run --phases
 scripts/bench-synth.py run --shapes archive-scan --bald base/bald --b-bald target/release/bald
+```
+
+### Ladder links
+
+`scripts/bench-ladder.py` times Bald against Wild (pinned to the largest
+cache domain) on the simplest links that differ by one thing each: one
+object; N objects of one empty function; the same in archives; cross-member
+calls; long Rust-like names; eight functions per member, one section each;
+as many unreferenced members again; rustc's flags (`--gc-sections`,
+`--build-id`, `-z relro -z now`, `--strip-all`); then members whose other
+functions are garbage, with unwind info, and calling each other.
+`--functions` sets the functions per member from the sections rung on. Inputs are assembled from
+generated assembly, and large links pass a response file. Where Bald's ratio
+to Wild drops between two rungs, the rung's addition is the cost to find;
+run several sizes, since some costs appear only once a link outgrows the
+cache.
+
+```sh
+scripts/bench-ladder.py run --sizes 1000,4000,16000
+scripts/bench-ladder.py run --rungs unused,flags --sizes 16000,64000 --pairs 15
+scripts/bench-ladder.py run --rungs flags,dead,unwind,deadcalls --sizes 4000 --functions 64
 ```
 
 ### Whole-build links
@@ -457,12 +482,13 @@ the public releases of
 [bald-artifacts](https://github.com/kevinheavey/bald-artifacts) without
 credentials; `scripts/artifacts.json` pins each by SHA-256. You rarely call
 it directly: `setup-windows.ps1` fetches the test LLVM and PE LTO SDK, and
-`prepare-windows-apps.py`, `prepare-windows-llvm.py` and
-`prepare-windows-blender.py` fetch each capture, before building them. A
+`prepare-windows-apps.py`, `prepare-windows-llvm.py`,
+`prepare-windows-blender.py` and `prepare-windows-o3de.py` fetch each
+capture, before building them. A
 toolchain is fetched only for its build script's exact contents and LLVM
 version (`artifacts.py key`), a capture only for its exact preparation recipe;
 otherwise, or with `-NoFetch`/`--no-fetch`, they build as before. Fetching all
-six application captures takes about a minute instead of hours.
+seven application captures takes about a minute instead of hours.
 
 ```powershell
 uv run --script scripts/artifacts.py fetch godot --platform windows-x64
@@ -479,7 +505,8 @@ uv run --script scripts/bench-chromium-windows.py --build D:\chromium-restore\sr
 ```
 
 A release holds one kind and platform (`captures-windows-x64`,
-`captures-macos-arm64`, `tools-windows-x64`, `sources-any`). Each artifact
+`captures-macos-arm64`, `captures-linux-x64`, `tools-windows-x64`,
+`tools-linux-x64`, `sources-any`). Each artifact
 is a manifest plus `.tar.zst` parts below GitHub's 2 GiB asset limit. A
 capture's archive holds exactly the inputs it records under the workload root
 (`D:\bald-workloads` by default), its fixtures and runtime files, and the
@@ -488,7 +515,12 @@ toolchain files: vendor SDKs and runtimes (Microsoft's licenses forbid
 redistributing them) and the pinned LLVM. Fetching requires each by SHA-256
 before downloading, and restores the capture's copies of vendor libraries from
 the host's originals. `--root` restores elsewhere: paths are rewritten, and
-the debugger probe sets breakpoints at the compile-time paths.
+the debugger probe sets breakpoints at the compile-time paths. Identical
+inputs are packed once and copied when fetched. Objects compiled with `/Zi`
+(O3DE) name their compiler PDBs by absolute path; the capture also keeps a copy
+beside each archive, where LLD, `link.exe` and Bald look next, but RAD reads
+only the named path. Restore such a capture at its original root
+(`D:\bald-workloads`) to benchmark RAD with its debug types.
 
 To publish, prepare a workload as usual, then pack it with its notices and
 upload it with `gh` logged in; commit the updated `artifacts.json`:
@@ -566,6 +598,50 @@ uv run --script scripts/artifacts.py publish /tmp/artifacts/ruff-debug-<key>.jso
 The rust-analyzer, Ruff and Typst links contain MPL-2.0 crates
 (`option-ext`, `colored`, `version-ranges`). `sources-any`'s `crates-mpl`
 holds their crates.io source archives.
+
+### Linux captures
+
+`captures-linux-x64` holds the expensive rows of the canonical scorecard and the
+whole-build replay, captured on the devbox (Ubuntu 24.04): `rustc-driver`
+([Rust compiler link](#rust-compiler-link)), `zed-debug`, `bevy-dylib` and
+`mold-debug` ([Application links](#application-links)), each a Wild
+`WILD_SAVE_BASE` tree with its `run-with` script, and `firedancer`
+([Whole-build links](#whole-build-links)). `bench-scorecard.py` and
+`bench-build.py run` fetch whichever is missing from `BALD_BENCH_ROOT`
+(default `/home/user/reference/bench`), so a new host needs no Rust compiler,
+Zed, Bevy, Mold or Firedancer build. By hand:
+
+```sh
+uv run --script scripts/artifacts.py fetch zed-debug --allow-host-differences
+```
+
+The trees publish the build's own objects and archives. The distribution's
+files (glibc, libgcc, libstdc++, and the system libraries Zed and Bevy link,
+whether mirrored under `usr/` or copied into a capture's `inputs/`) are
+required by SHA-256 and copied from the host, so their packages need to be
+installed. Wild's rewritten `libc.so` and `libm.so` scripts are published.
+After a distribution update, `--allow-host-differences` (which the benchmark
+scripts pass) lists the differing files and uses the host's, as a fresh
+capture there would. Rust captures carry the license files of every crate
+their objects' debug information names (`--crates-from-objects`); Zed is
+GPL-3.0-or-later, so `sources-any`'s `zed-f6b2faf8` holds its source at the
+captured revision and every dependency's (`cargo vendor`).
+
+To publish a capture, pack its directory with its notices:
+
+```sh
+uv run --script scripts/artifacts.py pack-linux-capture bevy-dylib /home/user/reference/bench/bevy-dylib \
+    --out /tmp/artifacts --license BEVY/LICENSE-MIT --license BEVY/LICENSE-APACHE --crates-from-objects
+uv run --script scripts/artifacts.py publish /tmp/artifacts/bevy-dylib-<key>.json
+```
+
+`tools-linux-x64` holds the GNU ld 2.44 builds `build-gnu-ld.sh` installs
+under `/opt/bald-test` (native with libctf, MinGW, and the multi-target cross
+ld), about nine CPU-minutes of compiling. The script fetches a build of its
+exact contents for that prefix (`artifacts.py key build-gnu-ld.sh --extra
+PREFIX`) before compiling; GNU ld embeds its prefix, so another prefix,
+`BALD_NO_FETCH=1` or a host without uv builds as before. `sources-any`'s `binutils-2.44` holds the upstream release
+and the build script.
 
 ## WebAssembly
 

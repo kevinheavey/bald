@@ -1,4 +1,3 @@
-#![cfg(target_os = "linux")]
 use crate::harness::{W, custom_sections, execute_with, node_json};
 use bald_test_support_wasm_objects::LINKERS;
 use bald_test_support_wasm_objects::Linker;

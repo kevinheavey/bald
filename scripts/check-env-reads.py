@@ -78,10 +78,13 @@ def exempt(crate: str) -> bool:
     return crate in EXEMPT_CRATES or crate.startswith(EXEMPT_PREFIXES)
 
 
-def accesses(source: Path) -> tuple[list[int], list[Path]]:
-    text = source.read_text("utf-8")
+def may_access_environment(text: str) -> bool:
+    return "env" in text or "Environment" in text
+
+
+def accesses(source: Path, text: str) -> tuple[list[int], list[Path]]:
     # Test-module declarations can exempt other files even when this file has no reads.
-    if "env" not in text and "Environment" not in text and "#[cfg(" not in text:
+    if not may_access_environment(text) and "#[cfg(" not in text:
         return [], []
     code = blank(text)
     regions, modules = test_regions(code)
@@ -122,11 +125,16 @@ def main(root: Path | None = None) -> int:
     for manifest in sorted((root / "crates").glob("*/Cargo.toml")):
         if exempt(manifest.parent.name):
             continue
-        sources = sorted((manifest.parent / "src").rglob("*.rs"))
+        sources = {
+            path: path.read_text("utf-8") for path in sorted((manifest.parent / "src").rglob("*.rs"))
+        }
+        # Test-module exemptions only matter if some file in this crate could contain a read.
+        if not any(map(may_access_environment, sources.values())):
+            continue
         test_files: set[Path] = set()
         results = {}
-        for source in sources:
-            results[source], tests = accesses(source)
+        for source, text in sources.items():
+            results[source], tests = accesses(source, text)
             test_files.update(tests)
         for source in sources:
             if source in test_files or any(parent in test_files for parent in source.parents):

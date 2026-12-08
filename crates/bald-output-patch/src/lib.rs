@@ -478,6 +478,10 @@ pub fn patch_output_beside(
     }
     // Validation failure falls back to a full link without touching the old
     // output. Stage it only once this path is committed to mutation.
+    #[cfg(target_os = "linux")]
+    if let Some(cache) = cache {
+        bald_output_spare::release(path, cache);
+    }
     bald_output_io::stage_for_patch(path, &file, output_transaction, mode)?;
     #[cfg(target_os = "linux")]
     bald_output_patch_write::populate_writes(

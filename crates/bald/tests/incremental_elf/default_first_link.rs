@@ -58,6 +58,21 @@ fn a_first_link_defers_an_unasked_cache_to_the_output_s_next_link() {
     assert!(!cache(&t, "renamed.tmp"));
     let kept = link(&t, "renamed.tmp", &[], 43);
     assert!(!kept.contains("deferred") && cache(&t, "renamed.tmp"), "{kept}");
+    // However large: Cargo links a workspace's test binaries at once, and
+    // their caches held the build on writeback.
+    t.compile("big.s", ".section .debug_big,\"\",@progbits\n.zero 285212672\n", &[]);
+    let big = Command::new(bald_executable())
+        .current_dir(t.dir.path())
+        .args(["--no-fork", "--stats", "-o", "big", "entry.o", "big.o"])
+        .env_remove("BALD_CACHE")
+        .env_remove("BALD_INCREMENTAL")
+        .env_remove("BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL")
+        .output()
+        .unwrap();
+    let big_err = String::from_utf8_lossy(&big.stderr);
+    assert!(big.status.success() && big_err.contains("deferred (first link)"), "{big_err}");
+    assert!(!cache(&t, "big"));
+    std::fs::remove_file(t.path("big.o")).unwrap();
     // Asked for, by option or variable, a cache is prepared at once.
     let asked = link(&t, "asked", &["--incremental"], 43);
     assert!(!asked.contains("deferred") && cache(&t, "asked"), "{asked}");

@@ -1,4 +1,3 @@
-#![cfg(target_os = "linux")]
 //! A table's limits from its defining object, and `linking` metadata newer
 //! than bald knows, compared with wasm-ld and run under Node; each bald
 //! link also matches its fresh incremental twin.

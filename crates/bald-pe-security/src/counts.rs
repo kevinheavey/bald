@@ -138,7 +138,9 @@ pub(super) fn direct<'a, 'p: 'a>(
             })
             .collect()
     };
-    let mut named = FxHashMap::default();
+    // Sized once: a large link defines hundreds of thousands of them.
+    let count = found.iter().flatten().map(Vec::len).sum();
+    let mut named = FxHashMap::with_capacity_and_hasher(count, Default::default());
     for found in found {
         for (name, target) in found? {
             if named.insert(name, target).is_some() {

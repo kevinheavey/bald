@@ -49,6 +49,21 @@ crossed() {
   for target in $own; do [ -x "$prefix/binutils-$binutils-$target/bin/$target-ld" ] || return 1; done
 }
 
+# A build of this exact script for this prefix may be published in
+# bald-artifacts' tools release (scripts/artifacts.py); fetching it takes
+# seconds. BALD_NO_FETCH=1, a missing uv or another script or prefix builds.
+fetch_published() {
+  local artifacts key
+  [ -z "${BALD_NO_FETCH:-}" ] && command -v uv >/dev/null 2>&1 || return 1
+  artifacts="$(dirname "$0")/artifacts.py"
+  key=$(uv run --script "$artifacts" key "$0" --extra "$prefix" 2>/dev/null) || return 1
+  mkdir -p "$prefix"
+  uv run --script "$artifacts" fetch "$1" --kind tools --root "$prefix" --key "$key" >&2
+}
+
+if [ ! -x "$ld" ] || [ ! -x "$ar" ] || [ ! -e "$ctf" ] || [ ! -x "$mingw" ] || ! crossed; then
+  fetch_published "binutils-$binutils" || true
+fi
 if [ ! -x "$ld" ] || [ ! -x "$ar" ] || [ ! -e "$ctf" ] || [ ! -x "$mingw" ] || ! crossed; then
   work=$(mktemp -d)
   trap 'rm -rf "$work"' EXIT

@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import windows_app_common as common
 from script_support import load_script
@@ -31,6 +31,34 @@ class CorpusTests(unittest.TestCase):
             self.assertGreaterEqual(sample['seconds'], 0)
             self.assertTrue((sample_dir / 'link.log').exists())
             self.assertEqual(json.loads((sample_dir / 'sample.json').read_text()), sample)
+
+    def test_a_shared_link_path_validates_and_keeps_each_distinct_output_once(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            manifest = {'name': 'sqlite', 'arguments': ['/machine:x64'], 'cwd': str(root)}
+            link = root / 'link-bald'
+            contents = iter([b'image', b'image', b'other'])
+
+            def run(command, **kwargs):
+                # Each link starts without the previous round's outputs.
+                self.assertFalse((link / 'app.exe').exists())
+                (link / 'app.exe').write_bytes(next(contents))
+                (link / 'app.exe.pdb').write_bytes(b'pdb')
+                return SimpleNamespace(returncode=0)
+
+            validated = {}
+            fake = SimpleNamespace(validate=Mock(return_value={'passed': True}))
+            with patch.object(bench.subprocess, 'run', side_effect=run):
+                samples = [bench.run_sample(manifest, 'bald', root / 'bald.exe', root / f'{i}', i, fake,
+                                            root / 'lldb.exe', root, link_directory=link, validated=validated)
+                           for i in range(3)]
+            self.assertEqual(fake.validate.call_count, 2)
+            self.assertEqual(samples[1]['validation'], {'passed': True, 'reused_from': str(root / '0')})
+            # New bytes are kept with their sample; reused ones are not kept again.
+            self.assertEqual((root / '0' / 'app.exe').read_bytes(), b'image')
+            self.assertFalse((root / '1' / 'app.exe').exists())
+            self.assertEqual((root / '2' / 'app.exe').read_bytes(), b'other')
+            self.assertEqual(samples[2]['artifacts'][0]['path'], str(root / '2' / 'app.exe'))
 
     def test_prehashed_outputs_are_independently_checked_after_native_validation(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -90,6 +118,49 @@ class CorpusTests(unittest.TestCase):
             self.assertEqual(path.name, 'python311.lib')
             self.assertEqual(path.read_bytes(), b'library')
 
+    def test_capture_keeps_type_server_pdbs_beside_the_archives_naming_them(self):
+        def zi_object(server: Path, bigobj: bool) -> bytes:
+            name = str(server).encode() + b'\0'
+            record = b'\x15\x15' + bytes(16) + (1).to_bytes(4, 'little') + name
+            types = b'\x04\0\0\0' + len(record).to_bytes(2, 'little') + record
+            if bigobj:
+                header = bytearray(56)
+                header[2:4], header[4:6], header[44:48] = b'\xff\xff', (2).to_bytes(2, 'little'), (1).to_bytes(4, 'little')
+            else:
+                header = bytearray(20)
+                header[0:2], header[2:4] = b'\x64\x86', (1).to_bytes(2, 'little')
+            section = bytearray(40)
+            section[:8] = b'.debug$T'
+            section[16:20] = len(types).to_bytes(4, 'little')
+            section[20:24] = (len(header) + 40).to_bytes(4, 'little')
+            return bytes(header + section) + types
+
+        def archive(members: dict[str, bytes]) -> bytes:
+            data = b'!<arch>\n'
+            for name, body in members.items():
+                data += f'{name:<16}{0:<12}{0:<6}{0:<6}{0:<8}{len(body):<10}`\n'.encode() + body + b'\n' * (len(body) & 1)
+            return data
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            build, other = root / 'build', root / 'other'
+            build.mkdir()
+            other.mkdir()
+            (build / 'Game.pdb').write_bytes(b'compiler pdb')
+            (other / 'Tools.pdb').write_bytes(b'other compiler pdb')
+            (root / 'game.lib').write_bytes(archive({'/': b'', 'unity_0.obj/': zi_object(build / 'Game.pdb', True)}))
+            (root / 'tools.obj').write_bytes(zi_object(other / 'Tools.pdb', False))
+            self.assertEqual(common.type_servers(root / 'game.lib'), {str(build / 'Game.pdb')})
+            self.assertEqual(common.type_servers(root / 'tools.obj'), {str(other / 'Tools.pdb')})
+            with patch.dict('os.environ', {'LIB': '', 'BALD_CAPTURE_PREPARATION': '{}'}):
+                capture.capture(['game.lib', 'tools.obj'], root, root / 'capture', 'fixture')
+            manifest = json.loads((root / 'capture/capture.json').read_text())
+            lib, obj = (Path(argument) for argument in manifest['arguments'][:2])
+            self.assertEqual((lib.parent / 'Game.pdb').read_bytes(), b'compiler pdb')
+            self.assertEqual((obj.parent / 'Tools.pdb').read_bytes(), b'other compiler pdb')
+            recorded = {Path(item['path']) for item in manifest['inputs']}
+            self.assertLessEqual({lib.parent / 'Game.pdb', obj.parent / 'Tools.pdb'}, recorded)
+
     def test_optional_image_artifacts_are_hashed(self):
         with tempfile.TemporaryDirectory() as directory:
             image = Path(directory) / 'app.exe'
@@ -104,24 +175,26 @@ class CorpusTests(unittest.TestCase):
             self.assertNotEqual(before, common.output_artifacts(image))
 
     def test_execution_order_balances_positions_and_predecessors(self):
-        for rounds in [8, 16, 24]:
-            orders = bench.comparison_orders(rounds)
-            previous = orders[0][-1]
-            transitions = Counter()
-            positions = Counter()
-            for order in orders[1:]:
-                self.assertEqual(set(order), set(bench.ARMS))
-                for position, arm in enumerate(order):
-                    transitions[previous, arm] += 1
-                    positions[position, arm] += 1
-                    previous = arm
-            self.assertEqual(len(transitions), 16)
-            self.assertEqual(set(transitions.values()), {rounds // 4})
-            self.assertEqual(set(positions.values()), {rounds // 4})
-        self.assertEqual(len(bench.comparison_orders(0)), 1)
-        for rounds in [-8, 4, 12]:
-            with self.assertRaises(ValueError):
-                bench.comparison_orders(rounds)
+        for arms, valid, invalid in [(bench.ARMS, [6, 12, 18], [-6, 4, 8]),
+                                     (bench.ARMS_WITH_LLD, [8, 16, 24], [-8, 4, 12])]:
+            for rounds in valid:
+                orders = bench.comparison_orders(rounds, arms)
+                previous = orders[0][-1]
+                transitions = Counter()
+                positions = Counter()
+                for order in orders[1:]:
+                    self.assertEqual(set(order), set(arms))
+                    for position, arm in enumerate(order):
+                        transitions[previous, arm] += 1
+                        positions[position, arm] += 1
+                        previous = arm
+                self.assertEqual(len(transitions), len(arms) ** 2)
+                self.assertEqual(set(transitions.values()), {rounds // len(arms)})
+                self.assertEqual(set(positions.values()), {rounds // len(arms)})
+            self.assertEqual(len(bench.comparison_orders(0, arms)), 1)
+            for rounds in invalid:
+                with self.assertRaises(ValueError):
+                    bench.comparison_orders(rounds, arms)
 
     def test_content_changes_invalidate_corpus(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -194,10 +267,10 @@ class ResultTests(unittest.TestCase):
 
     def samples(self):
         return [dict(arm=arm, round=r, seconds=(r+1)*(1 if arm == 'bald' else 2),
-                     validation={'passed': True}) for arm in bench.ARMS for r in range(8)]
+                     validation={'passed': True}) for arm in bench.ARMS_WITH_LLD for r in range(8)]
 
     def test_paired_rounds_not_input_order(self):
-        result = bench.summarize(list(reversed(self.samples())), 8)
+        result = bench.summarize(list(reversed(self.samples())), 8, bench.ARMS_WITH_LLD)
         self.assertEqual(result['rad']['paired_competitor_over_bald'], 2)
         self.assertEqual(result['rad']['paired_ratio_bootstrap_95_percent'], [2, 2])
 
@@ -207,7 +280,7 @@ class ResultTests(unittest.TestCase):
             sample['seconds'] = 1.0
         rows[0]['seconds'] = 9.0
         rows.append(dict(arm='bald', round=-1, seconds=100.0, validation={'passed': True}))
-        result = bench.summarize(rows, 8)['bald']
+        result = bench.summarize(rows, 8, bench.ARMS_WITH_LLD)['bald']
         self.assertEqual(result['median_seconds'], 1.0)
         self.assertEqual(result['mean_seconds'], 2.0)
         self.assertEqual(result['min_seconds'], 1.0)
@@ -221,14 +294,14 @@ class ResultTests(unittest.TestCase):
             if kind == 'missing': rows.remove(rad)
             if kind == 'failed': rad['validation'] = {'passed': False}
             if kind == 'duplicate': rad['round'] = 1
-            result = bench.summarize(rows, 0 if kind == 'diagnostic' else 8)
+            result = bench.summarize(rows, 0 if kind == 'diagnostic' else 8, bench.ARMS_WITH_LLD)
             self.assertFalse(result['rad']['eligible'])
             self.assertNotIn('paired_competitor_over_bald', result['rad'])
 
     def test_bald_failure_prevents_paired_claim(self):
         rows = self.samples()
         rows[0]['validation'] = {'passed': False}
-        result = bench.summarize(rows, 8)
+        result = bench.summarize(rows, 8, bench.ARMS_WITH_LLD)
         self.assertTrue(result['rad']['eligible'])
         self.assertNotIn('paired_competitor_over_bald', result['rad'])
 

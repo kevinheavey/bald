@@ -1,5 +1,3 @@
-#![cfg(target_os = "linux")]
-
 use crate::support::cc;
 use crate::support::constructor_order_by;
 use crate::support::gnu_ld;

@@ -3,6 +3,9 @@ use bald_output_io::{OutputMode, OutputTransaction, write_file, write_pdb_artifa
 
 #[test]
 fn mapped_artifacts_are_readable_and_rollback_preserves_hardlink_peer() {
+    // Rewrite outputs as a host process does: a command-line link leaves a
+    // committed view for its exit to unmap, which would hold the file here.
+    let _scope = bald_execution::Scope::enter(None).unwrap();
     let nonce = std::time::SystemTime::UNIX_EPOCH.elapsed().unwrap().as_nanos();
     let directory = std::env::temp_dir().join(format!("bald-pdb-map-{}-{nonce}", std::process::id()));
     std::fs::create_dir(&directory).unwrap();

@@ -15,6 +15,8 @@ import re
 import tomllib
 from pathlib import Path
 
+from script_support import files_outside_target
+
 REEXPORTING_CRATES = {"bald-lib", "bald-elf-lib", "bald-macho-lib", "bald-pe-lib", "bald-wasm-lib", "bald-eh-frame-read"}
 MENTION = re.compile(r"clippy\s*::\s*pub_use")
 ALLOWED = re.compile(r"^#!\[expect\(clippy::pub_use, reason = \"[^\"]+\"\)\]\s*$")
@@ -36,16 +38,12 @@ def main() -> int:
     if level not in ("deny", "forbid"):
         found.append(f"Cargo.toml: [workspace.lints.clippy] pub_use must be deny or forbid, found {level!r}")
     for directory in ("crates", "fuzz"):
-        for manifest in sorted((root / directory).rglob("Cargo.toml")):
-            if "target" in manifest.relative_to(root).parts:
-                continue
+        for manifest in files_outside_target(root / directory, "Cargo.toml"):
             lints = tomllib.loads(manifest.read_text("utf-8")).get("lints", {})
             override = lints.get("clippy", {}).get("pub_use", "forbid")
             if override != "forbid":
                 found.append(f"{manifest.relative_to(root)}: crates may only tighten clippy::pub_use to forbid")
-        for source in sorted((root / directory).rglob("*.rs")):
-            if "target" in source.relative_to(root).parts:
-                continue
+        for source in files_outside_target(root / directory, "*.rs"):
             public = crate_of(root, source) in REEXPORTING_CRATES
             text = source.read_text("utf-8")
             if not public:

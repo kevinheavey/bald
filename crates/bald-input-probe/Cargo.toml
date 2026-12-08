@@ -13,5 +13,11 @@ anyhow.workspace = true
 bald-input-load.workspace = true
 bald-input-cache-state.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+bald-input-name.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
 [lints]
 workspace = true

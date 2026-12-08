@@ -1,6 +1,5 @@
 //! Constructors, weak undefined symbols, C++ COMDATs, globals and data
 //! segment forms that run the same after bald and wasm-ld.
-#![cfg(target_os = "linux")]
 
 use crate::harness::{W, execute, p, run_ok, sorted_function_names, wide_flag, wide_target, widths};
 use bald_test_support_wasm_objects::{LINKERS, Linker, parts, read_u, u, write};

@@ -299,6 +299,55 @@ fn msvc_type_server_pdb_survives_archive_relocation() {
     assert!(!corrupted.contains("null-link") && corrupted.contains("LNK4099"), "{corrupted}");
 }
 
+/// Without a cache, a link records a /Zi object's compiler PDB by path rather
+/// than reading it, and `/reproduce` still ships it.
+#[cfg(windows)]
+#[test]
+fn uncached_links_still_reproduce_compiler_pdbs() {
+    if !has("cl.exe") {
+        eprintln!("skipping: MSVC compiler unavailable");
+        return;
+    }
+    let t = P::new();
+    let cpp = t.path("entry.cpp");
+    let obj = t.path("entry.obj");
+    fs::write(
+        &cpp,
+        "struct ReproValue { int number; };\nextern \"C\" int entry(){ReproValue v={42};return v.number;}\n",
+    )
+    .unwrap();
+    run(Command::new("cl.exe")
+        .args(["/nologo", "/c", "/Zi", "/Od", "/GS-", "/GR-"])
+        .arg(format!("/Fd{}", t.path("compiler.pdb").display()))
+        .arg(format!("/Fo{}", obj.display()))
+        .arg(cpp));
+    let image = t.path("repro.exe");
+    let tar = t.path("repro.tar");
+    run(Command::new(env!("CARGO_BIN_EXE_bald"))
+        .env("BALD_CACHE", "0")
+        .args(["--no-fork", "/machine:x64", "/entry:entry", "/subsystem:console", "/nodefaultlib", "/debug:full"])
+        .arg(format!("/out:{}", image.display()))
+        .arg(format!("/pdb:{}", t.path("repro.pdb").display()))
+        .arg(format!("/reproduce:{}", tar.display()))
+        .arg(&obj));
+    assert_eq!(Command::new(image).status().unwrap().code(), Some(42));
+    // The object names the PDB too: look only at the archive's entry names.
+    let archive = fs::read(&tar).unwrap();
+    let mut entries = Vec::new();
+    let mut at = 0;
+    while at + 512 <= archive.len() && archive[at] != 0 {
+        let field = |range: std::ops::Range<usize>| {
+            let bytes = &archive[at + range.start..at + range.end];
+            String::from_utf8_lossy(&bytes[..bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len())]).into_owned()
+        };
+        entries.push(format!("{}/{}", field(345..500), field(0..100)));
+        let size = usize::from_str_radix(field(124..136).trim(), 8).unwrap();
+        at += 512 + size.div_ceil(512) * 512;
+    }
+    assert!(entries.iter().any(|name| name.ends_with("compiler.pdb")), "compiler PDB not reproduced: {entries:?}");
+    assert!(pdbutil(&["dump", "-types"], &t.path("repro.pdb")).contains("ReproValue"));
+}
+
 /// An object naming a compiler PDB (LF_TYPESERVER2) takes its types from it.
 /// When that PDB is missing or of another build, the object links without
 /// its debug information and a warning, as lld-link and link.exe (LNK4099)

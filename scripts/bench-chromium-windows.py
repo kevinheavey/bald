@@ -4,6 +4,8 @@
 Run in an initialized Windows developer environment. This harness preserves
 Chromium's original DLL/PDB, uses fresh per-arm output files, warms every arm,
 and validates and archives every output outside the timed interval before replacing it.
+An output byte-identical to one already validated for the same arm at the same
+path reuses that validation instead of rerunning the native probes.
 It never changes host privileges or flushes caches. Runtime/debug evidence is
 matched to artifact hashes; timings alone do not establish output functionality.
 """
@@ -96,11 +98,12 @@ def quiet_cpu() -> list[float]:
             raise ctypes.WinError()
         return idle.value, kernel.value + user.value
 
+    # Two consecutive quiet quarter-seconds, waiting up to 12 s in all.
     samples = []
     consecutive = 0
-    for _ in range(12):
+    for _ in range(48):
         before_idle, before_total = times()
-        time.sleep(1)
+        time.sleep(0.25)
         after_idle, after_total = times()
         busy = 100 * (1 - (after_idle - before_idle) / max(1, after_total - before_total))
         samples.append(busy)
@@ -146,6 +149,23 @@ def matches_validation(sample: dict, validation: dict) -> bool:
             and debug["passed"] and runtime["dll_sha256"].lower() == dll["sha256"]
             and debug["dll_sha256"].lower() == dll["sha256"]
             and debug["pdb_sha256"].lower() == pdb["sha256"])
+
+
+def validate_sample(sample: dict, stem: str, validated: dict, probe) -> None:
+    """Validate natively once per distinct output of an arm.
+
+    Outputs keep fixed per-arm paths, so identical bytes are an identical image
+    and PDB at the same location, and the native checks would only repeat."""
+    identity = (sample["arm"], *((o["path"], o["bytes"], o["sha256"]) for o in sample["outputs"]))
+    if identity in validated:
+        source, checks = validated[identity]
+        sample["validation"] = {**checks, "reused_from": source}
+        return
+    checks = probe()
+    if not matches_validation(sample, checks):
+        raise RuntimeError(f"Validation used different {sample['arm']} artifacts")
+    sample["validation"] = checks
+    validated[identity] = (stem, checks)
 
 
 def retained_path(report: dict, arm: str, output: dict) -> Path:
@@ -337,19 +357,23 @@ def finish_report(repo: Path, evidence: Path, output_json: Path) -> None:
     report.setdefault("finished_utc", datetime.now(UTC).isoformat())
     save(output_json, report)
     validate_report(repo, evidence, output_json)
-    archive_final_outputs(output_json)
+    archive_final_outputs(output_json, audited=True)
     print("Recovered the completed comparison without rerunning any links", flush=True)
 
 
-def archive_final_outputs(output_json: Path) -> None:
-    """Verify and finalize the archive containing every measured artifact."""
+def archive_final_outputs(output_json: Path, audited: bool = False) -> None:
+    """Verify and finalize the archive containing every measured artifact.
+
+    `audited` skips the re-read only directly after validate_report has
+    verified the whole archive in this process; a standalone audit rereads it."""
     report = json.loads(read_text(output_json))
     if not report.get("complete") or not report.get("all_samples_match_validated_dll_pdb"):
         raise RuntimeError("Only a fully validated comparison can be archived")
     report["complete"] = False
     report["artifact_archive"]["complete"] = False
     save(output_json, report)
-    verify_sample_archive(report)
+    if not audited:
+        verify_sample_archive(report)
     report["complete"] = True
     report["artifact_archive"].update(complete=True, archived_utc=datetime.now(UTC).isoformat())
     save(output_json, report)
@@ -443,7 +467,7 @@ def run(args) -> None:
         return
     if args.validate_report:
         validate_report(args.repo, args.evidence, args.validate_report)
-        archive_final_outputs(args.validate_report)
+        archive_final_outputs(args.validate_report, audited=True)
         return
     if args.archive_report:
         archive_final_outputs(args.archive_report)
@@ -474,11 +498,10 @@ def run(args) -> None:
     artifact_directory = ((args.artifact_root / directory.name) if args.artifact_root
                           else directory / "artifacts")
     artifact_directory.mkdir(parents=True, exist_ok=False)
-    # A clean checkout does not establish which sources produced an existing
-    # target/release binary. Build into a new run-owned directory: transferred
-    # source mtimes and another branch's Cargo fingerprints cannot make this
-    # experiment silently measure a stale executable.
-    candidate_build = directory / "candidate-build"
+    # A persistent target directory shared with bench-windows-apps.py rebuilds
+    # only what changed; the report records the commit built and the binary's
+    # hash. The copy in the run directory cannot change under a later build.
+    candidate_build = args.repo / "target" / "bench-candidate"
     build_command = ["cargo", "build", "--locked", "--release", "-p", "bald",
                      "--target-dir", str(candidate_build)]
     print(f"Building candidate {revision} in {candidate_build}", flush=True)
@@ -487,12 +510,14 @@ def run(args) -> None:
                        check=True, timeout=1800)
     if git(args.repo, "rev-parse", "HEAD") != revision or git(args.repo, "status", "--porcelain"):
         raise RuntimeError("Candidate checkout changed during the build")
+    candidate = directory / "bald.exe"
+    shutil.copyfile(candidate_build / "release" / "bald.exe", candidate)
     linker, arguments, response, response_text, paths = capture_inputs(args.build, args.evidence)
     adapted = directory / "rad.rsp"
     adapted.write_text(replace_once(response_text, "/OPT:NOLLDTAILMERGE", ""), encoding="utf-8")
     before = inventory(paths)
 
-    binaries = {"bald": candidate_build / "release" / "bald.exe", "rad": args.rad}
+    binaries = {"bald": candidate, "rad": args.rad}
     if args.rad_large_pages:
         binaries["rad-large-pages"] = args.rad
     if args.include_lld:
@@ -537,6 +562,7 @@ def run(args) -> None:
             "RAD response removes only unsupported /OPT:NOLLDTAILMERGE; environment and timestamp use RAD equivalents.",
             "Each sample includes linker process startup and output writes, excluding output hashing and deletion.",
             "Each output is validated natively before replacement; checks and hashes are outside timed intervals.",
+            "An output byte-identical to an already validated output of the same arm and path reuses that validation (reused_from).",
             "Every sample is independently archived before replacement; only hash-identical content is shared within an arm. Archiving is untimed.",
         ],
         "quiet_cpu_samples_percent": [],
@@ -548,6 +574,7 @@ def run(args) -> None:
     output_json = directory / "comparison.json"
     save(output_json, report)
     print(f"REPORT {output_json}", flush=True)
+    validated: dict = {}
     for round_index, order in [(-1, tuple(binaries)), *enumerate(orders)]:
         if inventory(paths) != before:
             raise RuntimeError("Inputs changed during the experiment")
@@ -582,10 +609,8 @@ def run(args) -> None:
                 sample["outputs"].append({"path": str(path), "bytes": path.stat().st_size,
                                           "sha256": sha256(path)})
             save(output_json, report)
-            checks = run_probes(args.repo, args.evidence, args.build, [arm], directory, stem)
-            if not matches_validation(sample, checks[arm]):
-                raise RuntimeError(f"Validation used different {arm} artifacts")
-            sample["validation"] = checks[arm]
+            validate_sample(sample, stem, validated, lambda: run_probes(
+                args.repo, args.evidence, args.build, [arm], directory, stem)[arm])
             save(output_json, report)
             retain_sample_outputs(report, sample, artifact_directory)
             save(output_json, report)
@@ -603,7 +628,7 @@ def run(args) -> None:
     report["finished_utc"] = datetime.now(UTC).isoformat()
     save(output_json, report)
     validate_report(args.repo, args.evidence, output_json)
-    archive_final_outputs(output_json)
+    archive_final_outputs(output_json, audited=True)
     print(json.dumps({k: report[k] for k in ("medians_seconds", "comparisons")}, indent=2), flush=True)
 
 

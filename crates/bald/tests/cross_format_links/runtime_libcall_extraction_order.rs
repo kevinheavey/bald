@@ -1,9 +1,8 @@
-#![cfg(target_os = "linux")]
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::support::{bald_in_bin, llvm_ar, run_command, setup};
+use crate::support::{bald_in_bin, elf_lto_setup, llvm_ar, run_command, setup};
 use bald_test_support_base::bald_executable;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 
@@ -81,7 +80,7 @@ fn wasm_runtime_libcall_providers_follow_llvm_23_libcall_order() {
 /// then defined).
 #[test]
 fn lld_runtime_libcall_providers_are_extracted_one_libcall_at_a_time() {
-    let Some(dir) = setup(Flavor::LdLld) else { return };
+    let Some(dir) = elf_lto_setup() else { return };
     let dir = dir.path();
     let target = "x86_64-linux-gnu";
     let main = lto_compile(dir, target, "main", "int run(int x) { return x * 2; }\n");

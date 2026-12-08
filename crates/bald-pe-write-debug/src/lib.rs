@@ -163,6 +163,7 @@ fn collect_pdb_module<'a>(
     }
     let mut types = CodeViewTypeSections::default();
     let mut debug = Vec::new();
+    let mut sources = rustc_hash::FxHashSet::default();
     for (section_index, section) in object.sections.iter().enumerate() {
         let name = object.section_name_at(section_index);
         let fpo = name == b".debug$F";
@@ -218,6 +219,7 @@ fn collect_pdb_module<'a>(
                 && !matches!(comdats[section_index], Some(Comdat::Leader { selection, .. })
                     if selection != IMAGE_COMDAT_SELECT_ANY))
             .then_some(section_index),
+            &mut sources,
         )
         .with_context(|| format!("{}: collecting CodeView symbols", object.name))?;
         // A direct patch must never overwrite a relocation, even in unusual COFF inputs.
@@ -292,7 +294,16 @@ fn direct_c13_ranges(kind: u32, data: &[u8]) -> Option<Vec<Range<usize>>> {
     Some(ranges)
 }
 
-fn append_c13_records(debug: &[u8], strings: &[u8], module: &mut Module<'_>, section: Option<usize>) -> Result<()> {
+/// `sources`: the source names `module.sources` holds; a linear search of
+/// that list took CPython's /Gy objects time quadratic in
+/// their checksum entries.
+fn append_c13_records<'s>(
+    debug: &[u8],
+    strings: &'s [u8],
+    module: &mut Module<'_>,
+    section: Option<usize>,
+    sources: &mut rustc_hash::FxHashSet<std::borrow::Cow<'s, str>>,
+) -> Result<()> {
     if debug.get(..4) != Some(&4u32.to_le_bytes()) {
         return Ok(());
     }
@@ -388,10 +399,11 @@ fn append_c13_records(debug: &[u8], strings: &[u8], module: &mut Module<'_>, sec
                 .context("CodeView checksum patch offset overflows usize")?;
             let source = c13_string(strings, name_offset);
             if !source.is_empty() {
-                let source = String::from_utf8_lossy(source).into_owned();
-                module.checksum_names.push((patch, source.clone()));
-                if !module.sources.contains(&source) {
-                    module.sources.push(source);
+                let source = String::from_utf8_lossy(source);
+                module.checksum_names.push((patch, source.clone().into_owned()));
+                if !sources.contains(&source) {
+                    module.sources.push(source.clone().into_owned());
+                    sources.insert(source);
                 }
             } else {
                 module
@@ -575,9 +587,9 @@ mod tests {
         debug.extend_from_slice(&1u32.to_le_bytes()); // a.cpp in other section
         debug.extend_from_slice(&[0, 0, b'x', 0]);
         let mut module = empty_module();
-        append_c13_records(&debug, strings, &mut module, None).unwrap();
+        append_c13_records(&debug, strings, &mut module, None, &mut Default::default()).unwrap();
         assert_eq!(module.symbol_names, [(0, 8, "a.cpp".into())]);
-        assert!(append_c13_records(&debug, &[], &mut empty_module(), None).is_err());
+        assert!(append_c13_records(&debug, &[], &mut empty_module(), None, &mut Default::default()).is_err());
     }
 
     #[test]
@@ -586,7 +598,7 @@ mod tests {
         debug.extend_from_slice(&0xf4u32.to_le_bytes());
         debug.extend_from_slice(&u32::MAX.to_le_bytes());
 
-        let error = append_c13_records(&debug, &[], &mut empty_module(), None).unwrap_err();
+        let error = append_c13_records(&debug, &[], &mut empty_module(), None, &mut Default::default()).unwrap_err();
         assert!(error.to_string().contains("truncated CodeView debug subsection"), "{error}");
     }
 
@@ -597,7 +609,7 @@ mod tests {
         debug.extend_from_slice(&8u32.to_le_bytes());
         debug.extend_from_slice(&[0, 0, 0, 0, u8::MAX, 0, 0, 0]);
 
-        let error = append_c13_records(&debug, &[], &mut empty_module(), None).unwrap_err();
+        let error = append_c13_records(&debug, &[], &mut empty_module(), None, &mut Default::default()).unwrap_err();
         assert!(error.to_string().contains("truncated CodeView checksum bytes"), "{error}");
     }
 }

@@ -1,0 +1,150 @@
+name: PE/COFF relocation grid
+
+on:
+  schedule:
+    - cron: '17 0 * * *' # 04:17 in Asia/Dubai, after the Kani harnesses start
+  workflow_dispatch:
+    inputs:
+      arch:
+        description: Machine to run
+        type: choice
+        default: all
+        options:
+          - all
+          - amd64
+          - i386
+          - arm64
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.arch || 'all' }}
+  cancel-in-progress: true
+
+# Steps that run bald outside scripts/test-all.sh compare its links with
+# other linkers' and recorded expectations: the layout without slack.
+env:
+  BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL: "0"
+  # Keep file and line information for backtraces from the linker under test.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+
+jobs:
+  build-linker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install LLVM build prerequisites
+        run: |
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install --no-install-recommends -y clang llvm llvm-dev
+      - name: Build the debug linker
+        run: cargo build --locked -p bald
+      - name: Archive the debug linker and the pinned rust-lld
+        run: |
+          # rust-lld, the LLD reference, loads libLLVM through a path relative
+          # to itself: keep the toolchain layout.
+          sysroot=$(rustc --print sysroot)
+          tar -C "$sysroot" -cf "$RUNNER_TEMP/rust-lld.tar" lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld \
+            $(cd "$sysroot" && ls lib/libLLVM*)
+          tar -I 'zstd -T0 -3' -cf "$RUNNER_TEMP/coff-grid-bald.tar.zst" -C target/debug bald \
+            -C "$RUNNER_TEMP" rust-lld.tar
+      - uses: actions/upload-artifact@v7
+        with:
+          name: coff-grid-bald
+          path: ${{ runner.temp }}/coff-grid-bald.tar.zst
+          if-no-files-found: error
+          overwrite: true
+          compression-level: 0
+          retention-days: 30
+
+  coff-grid:
+    needs: build-linker
+    name: PE/COFF grid (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: >-
+          ${{ fromJSON((inputs.arch || 'all') == 'all' && '["amd64","i386","arm64"]' ||
+              format('[{0}]', toJSON(inputs.arch))) }}
+    runs-on: ubuntu-24.04
+    # Every tool is pinned: GitHub's runner image cannot be, so the grid runs
+    # in a digest-pinned Ubuntu 24.04 and installs from Ubuntu's snapshot of
+    # the archive at a fixed time. known-differences.toml was triaged against
+    # these GNU ld, Wine and LLVM builds; nothing changes under it.
+    container:
+      image: ubuntu:24.04@sha256:561618e2c15bf2397621dd04f96926663a3b5616c189cf7e38db7e82f5c538ea
+      # GitHub's PID 1 here (tail) reaps nothing; the orphans bald's workers
+      # and Wine leave would exhaust the process limit (37,551 zombies on
+      # the AMD64 data cells alone).
+      options: --init
+    defaults:
+      run:
+        shell: bash
+    env:
+      SNAPSHOT: 20261207T000000Z
+      # The job's HOME is the host runner's, which Wine refuses to use as
+      # root; its prefix lives in the container instead.
+      WINEPREFIX: /root/wine-prefix
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      # The snapshot is fixed, so its packages are cached for good: the
+      # snapshot service is slow, and a slow mirror once took 41 minutes.
+      - name: Restore downloaded packages
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/apt-archives
+          key: coff-grid-apt-${{ matrix.arch }}-${{ hashFiles('.github/workflows/deep-coff-grid.yml') }}
+      - name: Install the grid's tools
+        env:
+          GRID_ARCH: ${{ matrix.arch }}
+        run: |
+          # The snapshot archive is HTTPS-only; certificates are the one
+          # package from the moving archive, and the grid never sees them.
+          apt-get -o Acquire::Retries=3 update
+          apt-get -o Acquire::Retries=3 install --no-install-recommends -y ca-certificates
+          # Python runs the grid; llvm-mc, llvm-dlltool and clang assemble
+          # its cells; Ubuntu's MinGW GNU ld is a reference.
+          packages=(python3 zstd clang llvm binutils-mingw-w64-x86-64 binutils-mingw-w64-i686)
+          if [[ "$GRID_ARCH" != arm64 ]]; then
+            # AMD64 and i386 outputs run under Wine; ARM64 cells are structural.
+            dpkg --add-architecture i386
+            packages+=(wine wine64 wine32:i386)
+          fi
+          archives="$RUNNER_TEMP/apt-archives"
+          mkdir -p "$archives/partial"
+          apt-get -o Acquire::Retries=3 update -S "$SNAPSHOT"
+          apt-get -o Acquire::Retries=3 -o Dir::Cache::Archives="$archives" \
+            -o APT::Keep-Downloaded-Packages=true -S "$SNAPSHOT" install --no-install-recommends -y "${packages[@]}"
+          rm -rf "$archives/partial" "$archives/lock"
+      - name: Initialize the Wine prefix
+        if: matrix.arch != 'arm64'
+        run: |
+          WINEDEBUG=-all timeout 300 wineboot --init
+          wineserver --wait
+      - uses: actions/download-artifact@v8
+        with:
+          name: coff-grid-bald
+          path: ${{ runner.temp }}
+      - name: Extract the debug linker and rust-lld
+        run: |
+          mkdir -p target/debug "$RUNNER_TEMP/rust"
+          tar -xf "$RUNNER_TEMP/coff-grid-bald.tar.zst" -C target/debug
+          tar -xf target/debug/rust-lld.tar -C "$RUNNER_TEMP/rust"
+          echo "COFF_GRID_LLD=$RUNNER_TEMP/rust/lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld" >> "$GITHUB_ENV"
+      - name: Relocation grid
+        env:
+          COFF_GRID_WORK: ${{ runner.temp }}/coff-grid
+          GRID_ARCH: ${{ matrix.arch }}
+        run: scripts/coff-grid/run.sh --arch "$GRID_ARCH" --jobs "$(nproc)" --fail-on-untriaged
+      - name: Preserve grid report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: coff-grid-${{ matrix.arch }}
+          path: |
+            ${{ runner.temp }}/coff-grid/results/report.txt
+            ${{ runner.temp }}/coff-grid/results/*.jsonl
+          if-no-files-found: ignore

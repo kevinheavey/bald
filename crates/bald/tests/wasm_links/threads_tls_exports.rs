@@ -1,4 +1,3 @@
-#![cfg(target_os = "linux")]
 use std::ffi::OsStr;
 
 use crate::support::{wasm_compile_o1, wasm_link, wasm_setup};

@@ -20,14 +20,18 @@ pub struct Hints {
     /// The compiler driver that runs the link optimizes: GCC's `-O2` in
     /// `COLLECT_GCC_OPTIONS`, which reaches the linker as no option.
     pub compiler_optimized: bool,
+    /// Cargo is linking a test, bench or build script: `CARGO_CRATE_NAME`
+    /// set without `CARGO_BIN_NAME`, or naming a build script (see
+    /// [`cargo_test_or_script`]).
+    pub cargo_test_or_script: bool,
     /// Whether the link's own objects carry debug information (see
     /// `bald_debug_probe::sample`), asked only when nothing else decides.
     /// Parsing without one reads no input.
     pub debug_info: Option<DebugProbe>,
 }
 
-/// A native link's [`Hints`]: `BALD_INCREMENTAL`, the test switch, and a
-/// GCC driver's `-O`.
+/// A native link's [`Hints`]: `BALD_INCREMENTAL`, the test switch, a GCC
+/// driver's `-O`, and Cargo's target variables.
 pub fn hints() -> Hints {
     let options = bald_env::get(bald_env::Var::CollectGccOptions);
     let compiler_optimized = (options.as_deref().and_then(std::ffi::OsStr::to_str))
@@ -37,13 +41,31 @@ pub fn hints() -> Hints {
         requested: bald_env::incremental(),
         allowed: bald_env::default_incremental(),
         compiler_optimized,
+        cargo_test_or_script: cargo_test_or_script(
+            bald_env::get(bald_env::Var::CargoCrateName).as_deref(),
+            bald_env::get(bald_env::Var::CargoBinName).is_some(),
+        ),
         debug_info: Some(|paths| bald_debug_probe::sample(paths.iter().copied())),
     }
 }
 
+/// Whether Cargo is linking a test, bench or build script, from its
+/// `CARGO_CRATE_NAME` and whether it set `CARGO_BIN_NAME`. Cargo sets the
+/// crate name for every target, and the binary name only for binaries and
+/// examples (a binary's own unit tests included, which this leaves out).
+pub fn cargo_test_or_script(crate_name: Option<&std::ffi::OsStr>, bin_name: bool) -> bool {
+    crate_name.is_some_and(|name| !bin_name || name.as_encoded_bytes().starts_with(b"build_script_"))
+}
+
 impl Default for Hints {
     fn default() -> Self {
-        Self { requested: None, allowed: true, compiler_optimized: false, debug_info: None }
+        Self {
+            requested: None,
+            allowed: true,
+            compiler_optimized: false,
+            cargo_test_or_script: false,
+            debug_info: None,
+        }
     }
 }
 
@@ -60,8 +82,15 @@ impl Default for Hints {
 /// command line to go by (clang passes C and C++ links no `-O`), the link's
 /// own objects decide: on with debug information, off without; on when
 /// there are none to read. Without `allowed`, the default is off everywhere.
+///
+/// A Mach-O executable that Cargo links as a test, bench or build script
+/// keeps the relink cache but not the layout. Cargo rebuilds such outputs
+/// mostly when a dependency changes, and on macOS (a 10-core M4 rebuilding
+/// 351 test binaries after an edit to a shared crate) the layout made the
+/// build 21% slower: its larger images, state and background writes cost
+/// more than its patches saved over the cache's plain patches and full links.
 pub fn finish(state: &mut ParseState<'_>, hints: Hints) {
-    let Hints { requested: _, allowed, compiler_optimized, debug_info } = hints;
+    let Hints { requested: _, allowed, compiler_optimized, cargo_test_or_script, debug_info } = hints;
     if state.elf_link.incremental_explicit || allowed && state.pe.lld_link {
         return;
     }
@@ -73,7 +102,8 @@ pub fn finish(state: &mut ParseState<'_>, hints: Hints) {
             || state.macho.optimize > 0
             || lto_optimized(state)
             || state.script.explicit_script
-            || !state.elf_layout.section_start.is_empty());
+            || !state.elf_layout.section_start.is_empty()
+            || cargo_test_or_script && state.macho.ld64_syntax && !state.common.mode.shared());
     if state.elf_link.incremental
         && state.common.chroot.is_none()
         && let Some(probe) = debug_info

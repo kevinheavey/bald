@@ -32,6 +32,19 @@ also exercises link-then-rename, strip-in-place and delete-before-link with
 successive edits. Use `--targets` to change the fan-out, and
 `--linker-threads N` to pass `--threads=N` to the measured linker.
 
+## Cargo test link waves, linkers only
+
+`scripts/bench-cargo-test.py capture` builds a real workspace's test
+binaries from scratch and after each of a few code edits, recording every
+link; `run` replays each state's links as Cargo ran them, `--jobs` at a time,
+for each linker, with no compilation in the timing. State s0 is a clean (CI)
+build, later states edits. Writes are flushed between states, as compiling
+between link waves lets them be: without that, an edit's links measured two
+to four times slower on nushell. 2026-12-08 on 96 CPUs: nushell's 64 test
+binaries (0.2-4 GB), clean build Bald 5.9-8.2 s and Mold 3 7.3-7.7 s, first
+edit 5.4-6.9 s and 5.0-5.3 s, later edits 0.8-2.1 s and 4.8-5.2 s; tokio's
+190 on 8 CPUs, clean 2.97 s and 3.91 s, edits 1.57 s and 3.56 s.
+
 ## Development iteration
 
 Use a short, targeted comparison while changing code. With frozen baseline
@@ -324,33 +337,52 @@ branch, compared against wrong output.
 Native Windows links of public applications replayed with
 `scripts/bench-windows-apps.py`: fresh full links with a full PDB,
 `BALD_CACHE=0`, warm inputs; every output passed runtime and LLDB checks.
-2026-12-06, AMD EPYC 9254 (24 cores, 48 threads, Windows Server 2025) after a
-reboot, Bald 5e419f9316, medians of eight rounds in position- and
+2026-12-08, AMD EPYC 9254 (24 cores, 48 threads, Windows Server 2025),
+Bald 78e711e8e, medians of eight rounds in position- and
 predecessor-balanced order, rival/Bald paired median ratios with 95%
 bootstrap intervals ("Fastest RAD" is the faster of RAD 0.9.28-alpha's two
-page modes; Bald beat both modes and LLD in all 48 rounds):
+page modes; Bald beat both modes and LLD in all 96 rounds):
 
 | Program | Bald | Fastest RAD/Bald | LLD/Bald |
 |---|---:|---:|---:|
-| SQLite 3.50.4 | 35.0 ms | 2.17 [2.03, 2.18] | 2.26 [2.15, 2.27] |
-| ripgrep 15.1.0 | 96.5 ms | 1.69 [1.66, 1.70] | 2.12 [2.09, 2.14] |
-| Godot 4.4.1 | 0.851 s | 1.43 [1.43, 1.45] | 3.23 [3.18, 3.26] |
-| Clang 22.1.8 | 0.763 s | 1.69 [1.65, 1.71] | 3.10 [3.06, 3.13] |
-| LLD 22.1.8 | 0.483 s | 1.63 [1.60, 1.64] | 2.95 [2.90, 2.98] |
-| Blender 4.5.3 | 1.560 s | 1.53 [1.48, 1.55] | 2.44 [2.31, 2.47] |
+| SQLite 3.50.4 | 33.0 ms | 2.34 [2.31, 2.36] | 2.47 [2.46, 2.50] |
+| ripgrep 15.1.0 | 101.3 ms | 1.64 [1.61, 1.67] | 2.12 [2.08, 2.14] |
+| Godot 4.4.1 | 0.861 s | 1.42 [1.40, 1.44] | 3.26 [3.24, 3.29] |
+| Clang 22.1.8 | 0.742 s | 1.79 [1.78, 1.81] | 3.35 [3.32, 3.37] |
+| LLD 22.1.8 | 0.474 s | 1.69 [1.68, 1.74] | 3.04 [3.03, 3.07] |
+| Blender 4.5.3 | 1.418 s | 1.69 [1.67, 1.70] | 2.70 [2.68, 2.72] |
+| zstd 1.5.7 | 40.4 ms | 2.14 [2.10, 2.15] | 3.15 [3.08, 3.22] |
+| CPython 3.13.18 (`python313.dll`) | 65.8 ms | 1.53 [1.51, 1.54] | 2.83 [2.81, 2.86] |
+| curl 8.23.0 (`libcurl.dll`) | 39.9 ms | 1.64 [1.62, 1.64] | 2.16 [2.12, 2.18] |
+| uv 0.13.13 | 1.046 s | 1.62 [1.61, 1.63] | 2.96 [2.92, 2.97] |
+| CMake 3.31.12 (MSVC) | 0.434 s | 1.68 [1.65, 1.68] | 2.90 [2.88, 2.93] |
+| DuckDB 1.5.6 (MSVC) | 0.754 s | 1.34 [1.29, 1.35] | 2.62 [2.59, 2.65] |
+| O3DE 2610.0 MultiplayerSample launcher (MSVC, `/Zi`)¹ | 2.099 s | 1.76 [1.72, 1.78] | 4.18 [4.10, 4.22] |
+
+¹ Bald f78c1dd9f, measured the same day after the other twelve; Bald was
+fastest in all eight rounds.
+
+Against the 2026-12-07 snapshot (Bald ccbce4e55, same host and corpus),
+Bald's medians fell 9-15% for Blender, CPython, zstd, curl, DuckDB and
+CMake and 4-8% for SQLite, Clang, LLD and uv; ripgrep's rose 3%, within its
+spread (a paired run the same day measured 0.98). Godot's ratio to RAD
+dropped because RAD ran faster; Bald's time did not change.
 
 Chromium's `chrome.dll` (pinned revision, monolithic full-debug build, 23,844
-inputs) replayed with `scripts/bench-chromium-windows.py`: 2026-12-06, the
-same EPYC 9254 host, Bald 5e419f9316, one warmup and six balanced rounds per
+inputs) replayed with `scripts/bench-chromium-windows.py`: 2026-12-08, the
+same EPYC 9254 host, Bald 78e711e8e, one warmup and six balanced rounds per
 arm, every output passed the runtime and LLDB probes. Paired median ratios,
 rival/Bald, with 95% bootstrap intervals; Bald was fastest in every round:
 
 | Linker | Median | Rival/Bald |
 |---|---:|---:|
-| Bald | 10.70 s | |
-| LLD 24 (Chromium's) | 24.33 s | 2.27 [2.25, 2.29] |
-| RAD 0.9.28-alpha, large pages | 30.36 s | 2.84 [2.82, 2.87] |
-| RAD 0.9.28-alpha | 32.92 s | 3.08 [3.06, 3.12] |
+| Bald | 7.82 s | |
+| LLD 24 (Chromium's) | 24.42 s | 3.11 [3.04, 3.19] |
+| RAD 0.9.28-alpha, large pages | 30.29 s | 3.86 [3.77, 3.94] |
+| RAD 0.9.28-alpha | 32.99 s | 4.20 [4.12, 4.29] |
+
+Bald 5e419f9316 took 10.70 s on 2026-12-06; most of the difference is
+92f34aab3, which resolves the PDB's source names on all workers.
 
 RAD omits the CFG tables and CET metadata the command asks for; Bald keeps
 both.
@@ -403,6 +435,24 @@ its image and PDB:
 The set's CPU time fell from 7.8 to 2.4 s (J=1). 22163729a opened the shared
 `vc143.pdb` once per object; 48 links doing so at once serialized on that
 file, 1.6 s per link.
+
+9254208cd then confined each short link to the SMT sibling of the CPU it
+starts on rather than always the first: piled links had crowded the first
+siblings and left the others idle. Against 4486d1f17's placement, N copies
+at once (24 rounds, an identical-binary control within 3%): SQLite 0.784
+(N=48) and 0.861 (96), zstd 0.942 (48), curl 0.904 (48), `python313.dll`
+0.870 (48); one link at a time unchanged. Whole build sets, 2026-12-08 at
+Bald 78e711e8e (six rounds), with uv's 82 links (build scripts, proc-macro
+DLLs and `uv.exe`, Cargo profiling profile), rival/Bald in brackets:
+
+| Link set | Bald | LLD 22.1.8 | MSVC `link.exe` 14.52 |
+|---|---:|---:|---:|
+| uv, J=1 | 3.600 s | 8.940 s (2.48) | 9.659 s (2.69) |
+| uv, J=8 | 1.394 s | 4.066 s (2.92) | 4.681 s (3.37) |
+| uv, J=48 | 1.226 s | 3.513 s (2.86) | 4.168 s (3.40) |
+| CPython, J=1 | 1.103 s | 2.411 s (2.19) | 2.425 s (2.20) |
+| CPython, J=8 | 0.167 s | 0.387 s (2.32) | 0.415 s (2.50) |
+| CPython, J=48 | 0.110 s | 0.325 s (2.95) | 0.319 s (2.86) |
 
 The previous snapshot (2026-11-24 to 26, Ryzen 9 9950X, 16 cores) measured
 Bald 1.15-1.66 times faster than the fastest RAD and 1.65-2.13 times faster

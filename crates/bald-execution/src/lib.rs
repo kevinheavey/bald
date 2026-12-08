@@ -80,6 +80,21 @@ static SIZE_TO_CAPACITY: AtomicBool = AtomicBool::new(false);
 /// A fixed worker ceiling for an ungated short link (0: none).
 static POOL_CAP: AtomicUsize = AtomicUsize::new(0);
 
+/// Run this thread below normal priority, so that the scheduler runs the
+/// link's critical-path threads first when both are ready: for work that
+/// overlaps the critical path and may take any idle CPU. Windows only; a
+/// no-op elsewhere.
+pub fn lower_thread_priority() {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Threading::{
+            GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL,
+        };
+        // SAFETY: the pseudo-handle names this thread.
+        unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL) };
+    }
+}
+
 /// Create later pools no wider than `workers`, and size helpers to it as to
 /// an explicit worker count. For a short link that read its capacity once.
 pub fn cap_workers(workers: usize) {

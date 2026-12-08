@@ -1,5 +1,3 @@
-#![cfg(target_os = "linux")]
-
 use bald_test_support_base::bald_executable;
 use bald_test_support_pe::pe::{P, has, run};
 use std::path::Path;

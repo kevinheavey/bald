@@ -605,6 +605,44 @@ pub fn windows_file_identity(file: &std::fs::File) -> Option<WindowsFileIdentity
     })
 }
 
+/// A path's attributes and size from its directory entry, without opening
+/// it (GetFileAttributesExW), several times cheaper than a handle's query. A
+/// reparse point's own attributes: it is not followed.
+#[cfg(windows)]
+pub fn windows_entry(path: &std::path::Path) -> std::io::Result<WindowsEntry> {
+    use std::os::windows::ffi::OsStrExt as _;
+    use windows_sys::Win32::Storage::FileSystem::{
+        GetFileAttributesExW, GetFileExInfoStandard, WIN32_FILE_ATTRIBUTE_DATA,
+    };
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+    let mut data = WIN32_FILE_ATTRIBUTE_DATA::default();
+    // SAFETY: `wide` is NUL-terminated and `data` is the standard level's
+    // writable record for this synchronous call.
+    if unsafe { GetFileAttributesExW(wide.as_ptr(), GetFileExInfoStandard, (&raw mut data).cast()) } == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(WindowsEntry {
+        attributes: data.dwFileAttributes,
+        len: (u64::from(data.nFileSizeHigh) << 32) | u64::from(data.nFileSizeLow),
+    })
+}
+
+#[cfg(windows)]
+#[derive(Clone, Copy, Debug)]
+pub struct WindowsEntry {
+    pub attributes: u32,
+    pub len: u64,
+}
+
+#[cfg(windows)]
+impl WindowsEntry {
+    /// An ordinary file: neither a directory nor a reparse point (a link).
+    pub fn is_plain_file(self) -> bool {
+        use windows_sys::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT};
+        self.attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT) == 0
+    }
+}
+
 fn generate_nh_keys(context_address: u64) -> [u64; NH_KEY_WORDS] {
     let mut keys = [0u64; NH_KEY_WORDS];
     let bytes = std::mem::size_of_val(&keys);

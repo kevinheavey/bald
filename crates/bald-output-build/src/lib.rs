@@ -12,7 +12,7 @@ use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_placement::Deletions;
 use bald_layout_placement::Placement;
 use bald_output_apply_types::{Job, JobSpan, OutputRange};
-use bald_parallel_write::{UninitVec, assume_init_prefix};
+use bald_parallel_write::UninitVec;
 use rayon::prelude::*;
 /// Compressed contents and the output section that owns them.
 pub struct DebugBlob {
@@ -103,12 +103,11 @@ pub fn build_jobs<'link>(
     // Stage 1 also proves each job's ranges (`check_job`) on this same walk
     // instead of a separate pass over every section header.
     let stage = |(file_idx, obj): (usize, &FileRef<'link>)| -> Result<_> {
-        // Most input sections do not become copy jobs. Leave the backing
-        // table uninitialized and write the compact prefix once instead
-        // of filling a slot per section before overwriting it.
-        let (out, counts) = storage
-            .with_arena(|arena| (arena.slice_uninit::<StagedJob>(obj.sections.len()), arena.slice_zeroed::<u32>(nsec)));
-        let mut n = 0usize;
+        // Most input sections do not become copy jobs: collect the jobs and
+        // keep exactly those, not a section-count table whose untouched
+        // tail still spreads the files' tables over more pages.
+        let counts = storage.with_arena(|arena| arena.slice_zeroed::<u32>(nsec));
+        let mut out: Vec<StagedJob> = Vec::new();
         let mut file_jobs = Vec::new();
         let mut file_dels = Vec::new();
         // Recording notes every empty section; otherwise only placement
@@ -160,7 +159,7 @@ pub fn build_jobs<'link>(
             // riscv relaxation shrinks the copied span (0 elsewhere).
             let size = obj.section_geometry(shndx).0
                 - layout.deletions.total(InputSectionId::from_usize_unchecked(file_idx, shndx));
-            out[n].write(StagedJob {
+            out.push(StagedJob {
                 shndx: SectionId::from_usize_unchecked(shndx),
                 // The routed outputs are below 4 GiB. Preserve the
                 // general ELF case with a recompute sentinel instead of
@@ -173,7 +172,6 @@ pub fn build_jobs<'link>(
                 outsec: output_section,
             });
             counts[output_section.index()] += 1;
-            n += 1;
             if record {
                 let section = SectionId::from_usize_unchecked(shndx);
                 file_jobs.push(SectionCopyRecord::new(section, out_off.get(), size));
@@ -188,9 +186,7 @@ pub fn build_jobs<'link>(
             }
         }
         let folded = if record { folded_comdats(file_idx, obj, layout.icf_folded) } else { Vec::new() };
-        // SAFETY: slots 0..n were each initialized exactly once above;
-        // slots n.. are never exposed.
-        let out = unsafe { assume_init_prefix(out, n) };
+        let out = storage.with_arena(|arena| arena.copy_slice(&out));
         Ok(((out, &counts[..]), (obj.cache_record, file_jobs, file_dels, folded)))
     };
     let staged: Result<Vec<_>> = if rayon::current_num_threads() == 1 {

@@ -15,7 +15,7 @@ use bald_error::implementation::integer_context as int_context;
 use bald_graph_components::Components;
 use bald_parallel_write::{SharedMut, UninitVec};
 use bald_pdb_model::TypeSource;
-use bald_pdb_type_server::type_server::{Dependency, Resolutions, Server};
+use bald_pdb_type_server::type_server::{Dependency, Resolutions, ServerStreams as Server};
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHasher};
 use std::{
@@ -117,6 +117,53 @@ fn finish(hash: u64, space: Space) -> u64 {
     (hash << 1) | u64::from(space == Space::Id)
 }
 
+/// `fingerprint` for a source whose every reference names an earlier record,
+/// as compilers write type streams: its postorder is its input order, so one
+/// pass hashes each record after its targets. False, with nothing to keep,
+/// at the first reference that is not such a valid backward one; the search
+/// then runs, and reports any error, as for every other source.
+fn fingerprint_in_order(parsed: &View<'_, '_>, order: &mut [u32], hashes: &mut [u64]) -> Result<bool> {
+    let mut bytes = Vec::new();
+    for (index, record) in parsed.records.iter().enumerate() {
+        // One pass validates each reference and feeds `record_hash`'s exact
+        // sequence, so either path fingerprints equal records alike.
+        let normalized = if record.bytes.len().is_multiple_of(4) {
+            record.bytes
+        } else {
+            normalized(record, &mut bytes)?;
+            &bytes[..]
+        };
+        let mut hash = FxHasher::default();
+        let mut at = 0;
+        for reference in record.references(parsed.references) {
+            let offset = usize::from(reference.at);
+            let Ok(value) = u32_at(record.bytes, offset) else {
+                return Ok(false);
+            };
+            normalized[at..offset].hash(&mut hash);
+            (reference.space == Space::Id).hash(&mut hash);
+            (value < FIRST).hash(&mut hash);
+            if value < FIRST {
+                if reference.space != Space::Type && value != 0 {
+                    return Ok(false);
+                }
+                value.hash(&mut hash);
+            } else {
+                let target = dependency(value, reference.space, parsed.id_start);
+                if target >= index || parsed.records[target].space != reference.space {
+                    return Ok(false);
+                }
+                hashes[target].hash(&mut hash);
+            }
+            at = offset + 4;
+        }
+        normalized[at..].hash(&mut hash);
+        hashes[index] = finish(hash.finish(), record.space);
+        order[index] = index as u32;
+    }
+    Ok(true)
+}
+
 /// Fingerprint every record, and list them in the scalar merger's order:
 /// DFS postorder, continued as strongly connected components once a cycle
 /// is found. A cycle's records take consecutive ranks in input order, and
@@ -124,6 +171,9 @@ fn finish(hash: u64, space: Space) -> u64 {
 /// an identical cycle groups as a unit, as the scalar merger's does.
 fn fingerprint(parsed: &View<'_, '_>, order: &mut [u32], hashes: &mut [u64]) -> Result<()> {
     debug_assert!(order.len() == parsed.records.len() && hashes.len() == parsed.records.len());
+    if fingerprint_in_order(parsed, order, hashes)? {
+        return Ok(());
+    }
     let mut states = vec![0u8; parsed.records.len()];
     // The postorder visits every record exactly once, filling `order`.
     let mut ordered = 0usize;
@@ -306,7 +356,14 @@ struct Scratch<'a> {
 fn parse_source<'a>(source: &'a Source<'a>, scratch: &mut Scratch<'a>) -> Result<Option<SourceBuffers<'a>>> {
     scratch.records.clear();
     scratch.references.clear();
-    let records = &mut scratch.records;
+    // A type server states its record count: parse straight into an exactly
+    // sized table rather than copying out of the scratch one.
+    let known = match &source.input {
+        Input::Server(server) => Some(server.types.len() + server.ids.len()),
+        Input::Embedded(_) => None,
+    };
+    let mut exact = Vec::with_capacity(known.unwrap_or(0));
+    let records = if known.is_some() { &mut exact } else { &mut scratch.records };
     if !each_record(source, &mut scratch.references, |record| {
         records.push(record);
         Ok(())
@@ -314,7 +371,8 @@ fn parse_source<'a>(source: &'a Source<'a>, scratch: &mut Scratch<'a>) -> Result
         return Ok(None);
     }
     // Exactly sized copies; the scratch vectors keep their capacity.
-    let records: Box<[Record<'a>]> = scratch.records.drain(..).collect();
+    let records: Box<[Record<'a>]> =
+        if known.is_some() { exact.into_boxed_slice() } else { scratch.records.drain(..).collect() };
     let references: Box<[Reference]> = scratch.references.as_slice().into();
     let mut order = vec![0u32; records.len()].into_boxed_slice();
     let mut hashes = vec![0u64; records.len()].into_boxed_slice();
@@ -586,32 +644,39 @@ fn grouped(parsed: &[Parsed<'_, '_>], force_collision: bool, phase: &mut dyn FnM
             .collect();
         written.into_iter().collect::<Result<()>>()?;
     }
-    drop(representatives);
     let [types, ids] = bytes;
     let [type_offsets, id_offsets] = offsets;
     let types = Records { bytes: types, offsets: type_offsets };
     let ids = Records { bytes: ids, offsets: id_offsets };
     phase("pe-pdb-types-remap");
     // Exact validation is essential: fingerprints are not evidence of equal
-    // types. Compare every fully remapped input against its proposed canonical
-    // payload. Parsing checked every reference before any grouping occurred.
-    let checks: Vec<Result<bool>> = parsed
+    // types. Compare every fully remapped duplicate against its proposed
+    // canonical payload; a canonical record's payload is its own remapping.
+    // Parsing checked every reference before any grouping occurred. Chunks
+    // rather than sources balance the work: one compiler PDB can hold a
+    // twentieth of a link's records.
+    let checks: Vec<Result<bool>> = chunks
         .par_iter()
-        .zip(&maps)
-        .map(|(source, map)| {
-            for (index, record) in source.records.iter().enumerate() {
+        .map(|(source, ranks)| {
+            let (parsed, map, start) = (&parsed[*source], &maps[*source], starts[*source]);
+            for rank in ranks.clone() {
+                if representatives[start + rank] as usize == start + rank {
+                    continue;
+                }
+                let index = parsed.order[rank] as usize;
                 let mapped = map.records[index];
                 let table = if mapped.space == Space::Type { &types } else { &ids };
                 let Some(expected) = table.get((mapped.value - FIRST) as usize) else {
                     return Ok(false);
                 };
-                if !matches_remapped(record, source.references, map, expected)? {
+                if !matches_remapped(&parsed.records[index], parsed.references, map, expected)? {
                     return Ok(false);
                 }
             }
             Ok(true)
         })
         .collect();
+    drop(representatives);
     for check in checks {
         if !check? {
             return Ok(None);
@@ -627,26 +692,57 @@ pub fn merge_with_servers(
     inputs: &[([u8; 16], PathBuf)],
     phase: &mut dyn FnMut(&str),
 ) -> Result<Option<Merged>> {
+    // Resolve every module's type server in module order, then read the
+    // distinct servers at once: a /Zi link reads hundreds of compiler PDBs,
+    // and reading them one by one dominated its type merge.
+    let mut resolutions = Resolutions::default();
+    let mut plans = Vec::with_capacity(modules.len());
+    let mut paths = Vec::new();
+    let mut seen = rustc_hash::FxHashSet::default();
+    for module in modules {
+        let dependency = if module.types.is_empty() { None } else { Dependency::parse(module.types)? };
+        let path =
+            dependency.as_ref().map(|dependency| resolutions.resolve(dependency, module.name, output_dir, inputs));
+        if let Some(Ok(path)) = &path
+            && seen.insert(path.clone())
+        {
+            paths.push(path.clone());
+        }
+        plans.push((dependency, path));
+    }
+    // Errors are kept as messages: each module naming an unreadable server
+    // reports it, as when each read it again.
+    let mut loaded: FxHashMap<PathBuf, std::result::Result<Server, String>> = paths
+        .into_par_iter()
+        .map(|path| {
+            let server = Server::load(&path).map_err(|error| format!("{error:#}"));
+            (path, server)
+        })
+        .collect();
     let mut sources = Vec::new();
     let mut module_sources = Vec::with_capacity(modules.len());
     let mut servers: FxHashMap<PathBuf, usize> = FxHashMap::default();
-    let mut resolutions = Resolutions::default();
     let mut unusable = Vec::new();
-    for (module_index, module) in modules.iter().enumerate() {
+    for (module_index, (module, (dependency, path))) in modules.iter().zip(plans).enumerate() {
         if module.types.is_empty() {
             module_sources.push(None);
             continue;
         }
-        let source = if let Some(dependency) = Dependency::parse(module.types)? {
+        let source = if let Some(dependency) = dependency {
             let source = (|| -> Result<usize> {
-                let path = resolutions.resolve(&dependency, module.name, output_dir, inputs)?;
+                let path = path.expect("a type-server dependency has a resolution")?;
                 if let Some(&index) = servers.get(&path) {
                     let Source { input: Input::Server(server), .. } = &sources[index] else { unreachable!() };
                     dependency.validate(server.guid, server.age)?;
                     return Ok(index);
                 }
-                let server = Server::load(&path)?;
+                let server = match loaded.get(&path).expect("every resolved server was read") {
+                    Ok(server) => server,
+                    Err(error) => anyhow::bail!("{error}"),
+                };
+                // A server a module rejects stays available to later modules.
                 dependency.validate(server.guid, server.age)?;
+                let Some(Ok(server)) = loaded.remove(&path) else { unreachable!() };
                 sources.push(Source { name: module.name, input: Input::Server(server) });
                 servers.insert(path, sources.len() - 1);
                 Ok(sources.len() - 1)
@@ -667,6 +763,7 @@ pub fn merge_with_servers(
         };
         module_sources.push(Some(source));
     }
+    phase("pe-pdb-types-servers");
     let Some(buffers) = Buffers::parse(&sources)? else {
         return Ok(None);
     };
@@ -680,6 +777,12 @@ pub fn merge_with_servers(
         .map(|source| source.map_or_else(Map::default, |index| merged.maps[index].clone()))
         .collect();
     merged.unusable = unusable;
+    // A large /Zi link's servers hold gigabytes: free them on every worker
+    // rather than at the end of the merge on one thread.
+    drop(parsed);
+    drop(buffers);
+    sources.into_par_iter().for_each(drop);
+    phase("pe-pdb-types-free");
     Ok(Some(merged))
 }
 

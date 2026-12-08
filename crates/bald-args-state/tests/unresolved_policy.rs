@@ -122,11 +122,6 @@ fn gnu_unresolved_after_output_mode_changes() {
 
 #[kani::proof]
 fn elf_unresolved_for_resolved_mode() {
-    let kind = match kani::any::<u8>() {
-        0 => OutputKind::Executable,
-        1 => OutputKind::Pie,
-        2 => OutputKind::Shared,
-        _ => OutputKind::Relocatable,
-    };
+    let kind: OutputKind = kani::any();
     check_final(kani::any(), kind, !kind.is_shared() && kani::any());
 }

@@ -1,7 +1,6 @@
 //! GNU ld 2.44's `--output-def` repeats the input `.def`'s DESCRIPTION,
 //! VERSION, STACKSIZE/HEAPSIZE and SECTIONS statements in pe-dll.c's
 //! format, between the LIBRARY line and EXPORTS.
-#![cfg(target_os = "linux")]
 
 use bald_test_support_pe::pe::{P, has, tools};
 use std::process::Command;

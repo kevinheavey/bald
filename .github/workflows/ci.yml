@@ -17,8 +17,14 @@ env:
 
 jobs:
   duplicates:
+    name: Source guards, vendored crates and harnesses
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
+    # These runners start with an empty target directory for each job.
+    env: &check_build_env
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@v7
       - name: Install uv
@@ -36,13 +42,40 @@ jobs:
       - name: Check detector behavior and report stability
         run: uv run --managed-python --script scripts/test-check-duplicates.py
       - name: Report copied and near-duplicated code
-        run: uv run --managed-python --script scripts/check-duplicates.py
+        run: |
+          printf '%s\n' exact near | xargs -n 1 -P 2 \
+            uv run --managed-python --script scripts/check-duplicates.py --mode
       - uses: actions/upload-artifact@v7
         with:
           name: duplicate-code
           path: target/duplicate-code/
 
+      - name: Rayon fork
+        if: ${{ !cancelled() }}
+        run: |
+          cargo clippy --manifest-path third-party/rayon-core/Cargo.toml --all-targets --locked -- -D warnings
+          cargo test --manifest-path third-party/rayon-core/Cargo.toml --locked
+      - name: Wasmparser fork
+        if: ${{ !cancelled() }}
+        run: |
+          cargo test --manifest-path third-party/wasmparser/Cargo.toml --locked
+          cargo test --manifest-path third-party/wasmparser/Cargo.toml --locked --all-features
+          cargo check --manifest-path third-party/wasmparser/Cargo.toml --locked --no-default-features
+          uv run --managed-python --script scripts/test-wasmparser-fork.py --directory "$RUNNER_TEMP/wasmparser-oracle" --modules 2000
+          uv run --managed-python --script scripts/test-wasmparser-fork.py --directory "$RUNNER_TEMP/wasmparser-rollback" --modules 200 --try-op
+
+      - name: Native LTO prerequisites for the fuzz package
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/linux-llvm
+      - name: Fuzz package Clippy
+        if: ${{ !cancelled() }}
+        run: cargo clippy --manifest-path fuzz/Cargo.toml --all-targets --locked -- -D warnings
+      - name: Source guards and release harness tests
+        if: ${{ !cancelled() }}
+        run: scripts/test-all.sh --release-checks harnesses
+
   check:
+    env: *check_build_env
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -65,32 +98,34 @@ jobs:
           cargo fmt --manifest-path third-party/rayon-core/Cargo.toml -- --check
       - name: Native LTO build prerequisites
         if: ${{ !cancelled() }}
-        run: sudo apt-get update && sudo apt-get install -y clang llvm llvm-dev lld
+        uses: ./.github/actions/linux-llvm
       - name: Apple-target Rust compilation (no Apple linker or SDK required)
         run: |
           rustup target add aarch64-apple-darwin
           cargo check --locked --target aarch64-apple-darwin -p bald-lto
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - name: Excluded package gates
-        run: |
-          cargo clippy --manifest-path fuzz/Cargo.toml --all-targets --locked -- -D warnings
-          cargo clippy --manifest-path third-party/rayon-core/Cargo.toml --all-targets --locked -- -D warnings
-          cargo test --manifest-path third-party/rayon-core/Cargo.toml --locked
-      - name: Wasmparser fork
-        run: |
-          cargo test --manifest-path third-party/wasmparser/Cargo.toml --locked
-          cargo test --manifest-path third-party/wasmparser/Cargo.toml --locked --all-features
-          cargo check --manifest-path third-party/wasmparser/Cargo.toml --locked --no-default-features
-          uv run --managed-python --script scripts/test-wasmparser-fork.py --directory "$RUNNER_TEMP/wasmparser-oracle" --modules 2000
-          uv run --managed-python --script scripts/test-wasmparser-fork.py --directory "$RUNNER_TEMP/wasmparser-rollback" --modules 200 --try-op
 
-      # Keep the independent harness diagnostics even when a lint or format check fails.
-      - name: Source guards and release harness tests
-        if: ${{ !cancelled() }}
-        run: scripts/test-all.sh --release-checks harnesses
+  build-release:
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [universal, elf, macho-pe-wasm]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: Native LTO build prerequisites
+        uses: ./.github/actions/linux-llvm
+      - uses: ./.github/actions/release-validation
+        with:
+          group: ${{ matrix.group }}
 
   release-validation:
+    needs: build-release
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -103,12 +138,20 @@ jobs:
       - name: Install uv-managed Python
         run: uv python install
       - name: Native LTO build prerequisites
-        run: sudo apt-get update && sudo apt-get install -y clang llvm llvm-dev lld
+        uses: ./.github/actions/linux-llvm
       - uses: actions/setup-node@v6
         with:
           node-version: '24.19.0'
-      - uses: ./.github/actions/gnu-binutils
-      - name: Build and validate the release binaries
-        uses: ./.github/actions/release-validation
+      - uses: actions/download-artifact@v8
         with:
-          suite: binaries
+          pattern: release-binaries-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/release-binaries
+      - name: Validate the release binaries
+        shell: bash
+        run: |
+          mkdir -p target/release
+          for group in universal elf macho-pe-wasm; do
+            zstd -dc "$RUNNER_TEMP/release-binaries/$group.tar.zst" | tar -xf - -C target/release
+          done
+          scripts/test-all.sh --release-checks prebuilt "$RUNNER_TEMP/release-binaries"

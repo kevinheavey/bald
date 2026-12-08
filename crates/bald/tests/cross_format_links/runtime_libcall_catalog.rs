@@ -1,8 +1,7 @@
-#![cfg(target_os = "linux")]
 use std::path::Path;
 use std::process::Command;
 
-use crate::support::{bald_in_bin, compile, first_line, llvm_ar, setup, static_link_matches_reference};
+use crate::support::{bald_in_bin, compile, elf_lto_setup, first_line, llvm_ar, setup, static_link_matches_reference};
 use bald_test_support_lld::{Flavor, reference_lld_path};
 
 /// LLVM parses the architecture `arm64` as AArch64, and clang keeps that spelling
@@ -44,7 +43,7 @@ fn lld_link_accepts_arm64_spelled_windows_bitcode() {
 /// bare-metal x86-64/AArch64 sets.
 #[test]
 fn versioned_openbsd_triple_extracts_openbsd_stack_protector_providers() {
-    let Some(dir) = setup(Flavor::LdLld) else { return };
+    let Some(dir) = elf_lto_setup() else { return };
     let dir = dir.path();
     let target = "amd64-unknown-openbsd7.5";
     let main = compile(
@@ -90,7 +89,7 @@ fn versioned_openbsd_triple_extracts_openbsd_stack_protector_providers() {
 /// get glibc `sincos`/`*f128` names LLD 23 does not list.)
 #[test]
 fn android_and_ohos_arm_bitcode_extract_aeabi_runtime_providers() {
-    let Some(temp) = setup(Flavor::LdLld) else { return };
+    let Some(temp) = elf_lto_setup() else { return };
     for (target, abi) in [("armv7a-linux-androideabi21", "Android"), ("armv7-unknown-linux-ohos", "OHOS")] {
         let dir = temp.path().join(abi);
         std::fs::create_dir(&dir).unwrap();
@@ -123,7 +122,7 @@ fn android_and_ohos_arm_bitcode_extract_aeabi_runtime_providers() {
 /// names such as the `__aarch64_cas*` outline atomics missing, `__gnu_f2h_ieee` added).
 #[test]
 fn sparc64_spelled_bitcode_extracts_sparcv9_runtime_providers() {
-    let Some(dir) = setup(Flavor::LdLld) else { return };
+    let Some(dir) = elf_lto_setup() else { return };
     let dir = dir.path();
     let target = "sparc64-linux-gnu";
     let main = compile(dir, target, "main", "__int128 mul(__int128 a, __int128 b) { return a * b; }\n", &[]);

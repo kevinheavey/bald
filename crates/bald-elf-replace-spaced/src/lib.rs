@@ -182,6 +182,9 @@ impl Record {
     /// objects as large usually patch fine: so it is the object that is
     /// remembered, for its next 32 edits.
     pub fn refused_for(mut self, took: Duration, reason: &str) {
+        if waits() {
+            return;
+        }
         if reason.contains(REACHES) && took >= 2 * COSTLY {
             let edited = lock(&EDITED).clone();
             self.outgrown.retain(|(object, _)| !edited.contains(object));
@@ -219,6 +222,9 @@ impl Record {
     }
 
     pub fn refused(mut self, took: Duration) {
+        if waits() {
+            return;
+        }
         if let Some(link) = link().as_mut() {
             link.1 = took;
         }
@@ -268,6 +274,9 @@ impl Record {
     }
 
     pub fn placed(mut self, took: Duration) {
+        if waits() {
+            return;
+        }
         if let Some(link) = link().as_mut() {
             link.2 = true;
         }
@@ -294,6 +303,33 @@ impl Record {
     fn linked(mut self, took: Duration) {
         self.full = u32::try_from(took.as_millis()).unwrap_or(u32::MAX).max(1);
         self.write();
+    }
+}
+
+/// The refusals and links left of a link that is not to be laid out again
+/// ([`Record::skips`]): it is still patched where the edit is quiet, which
+/// costs a fraction of the link (an object grown, moved or newly used is
+/// what a re-placing patch was refused for). Its outcome is not counted:
+/// a quiet patch says nothing of the next re-placement.
+static WAITING: Mutex<Option<(u32, u32)>> = Mutex::new(None);
+
+/// This link is one not to lay out again, after `refused` refusals, `left`
+/// more links before the next attempt.
+pub fn wait(refused: u32, left: u32) {
+    *lock(&WAITING) = Some((refused, left));
+}
+
+fn waits() -> bool {
+    lock(&WAITING).is_some()
+}
+
+/// Why this link is not laid out again, if it waits.
+pub fn waiting() -> Result<(), String> {
+    match *lock(&WAITING) {
+        Some((refused, left)) => {
+            Err(format!("its last {refused} attempts were refused: {left} more links before the next"))
+        }
+        None => Ok(()),
     }
 }
 

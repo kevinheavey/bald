@@ -65,6 +65,7 @@ pub fn start_layout_prepopulate(
     link_workers: usize,
     strip_debug: bool,
     early_liveness: bool,
+    incremental: bool,
 ) -> Result<Option<LayoutPrepopulate>> {
     if !cfg!(target_os = "linux") || relocatable {
         return Ok(None);
@@ -147,6 +148,17 @@ pub fn start_layout_prepopulate(
     }
     #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
     let _ = hybrid_exempt;
+    // An --incremental link's room for patches is prepared with the rest,
+    // its zeros stored. On a machine busy writing or running, a large new
+    // output leaves it a hole instead (`bald_write_pressure`): nushell's 64
+    // test binaries linked at once took half as long. An output there
+    // already is written over in place, its pages reused (a fresh sparse
+    // file in its stead took nushell's first edit 0.68x as long), and a
+    // smaller one's preparation pays (tokio's: 4% slower without).
+    if incremental && mib >= 256 && std::fs::symlink_metadata(output).is_err() && bald_write_pressure::heavy() {
+        output_transaction.staging().prefer_fresh_sparse();
+        return Ok(None);
+    }
     let len = mib << 20;
     // Without GC, COMDAT dedup prices the live input before resolution, and
     // the reservation settles there: until then, prepare only a quarter. A
@@ -555,12 +567,10 @@ pub fn live_gnu_pubnames_bytes(files: &[FileRef], discarded: &[Option<Vec<bool>>
         .sum()
 }
 
-pub fn build_primed_route_pool(workers: usize, empty_checks: bool) -> anyhow::Result<rayon::ThreadPool> {
-    let pool =
-        bald_execution::build(rayon::ThreadPoolBuilder::new().num_threads(workers).skip_empty_stealers(empty_checks))?;
-    // Local pools may return from `build` before every worker is ready.
-    pool.broadcast(|_| ());
-    Ok(pool)
+pub fn build_route_pool(workers: usize, empty_checks: bool) -> anyhow::Result<rayon::ThreadPool> {
+    // Not primed: waiting here for every worker to start (a broadcast) cost
+    // ~1 ms of startup; the first parallel work starts on those already up.
+    Ok(bald_execution::build(rayon::ThreadPoolBuilder::new().num_threads(workers).skip_empty_stealers(empty_checks))?)
 }
 
 #[cfg(test)]

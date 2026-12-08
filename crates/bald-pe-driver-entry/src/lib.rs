@@ -34,10 +34,33 @@ pub fn mangled_entry(entry: &str, i386: bool, cache: &bald_pe_extract_types::Ext
     {
         return None;
     }
-    let indexed =
-        cache.names.iter().filter(|&(id, _)| cache.definers.get(id).is_some_and(Option::is_some)).map(|(_, name)| name);
-    let names: Vec<&[u8]> = eager.chain(indexed).collect();
-    bald_pe_write_types::find_mangle(entry, i386, false, names).map(|name| String::from_utf8_lossy(name).into_owned())
+    let indexed = || {
+        cache.names.iter().filter(|&(id, _)| cache.definers.get(id).is_some_and(Option::is_some)).map(|(_, name)| name)
+    };
+    if i386 {
+        // Several spellings, each searched over every name in turn.
+        let names: Vec<&[u8]> = eager.chain(indexed()).collect();
+        return bald_pe_write_types::find_mangle(entry, i386, false, names)
+            .map(|name| String::from_utf8_lossy(name).into_owned());
+    }
+    // One spelling: the first name with its prefix, searched in parallel in
+    // the same order. Each extraction round asks again; serially, over
+    // DuckDB's names, that took 20 ms a round.
+    let mangled = |name: &[u8]| bald_pe_write_types::find_mangle(entry, false, false, [name]).is_some();
+    let defined = |symbol: &&bald_coff_types::Symbol| {
+        (symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL && symbol.section_number > 0)
+            || symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_WEAK_EXTERNAL
+    };
+    let found = cache.object_slots.par_iter().find_map_first(|&slot| {
+        let object = &cache.objects[&(slot, u64::MAX)];
+        object.symbols.iter().filter(defined).map(|symbol| object.symbol_name(symbol)).find(|&name| mangled(name))
+    });
+    let found = found.or_else(|| {
+        (cache.names.par_iter()).find_map_first(|(id, name)| {
+            (cache.definers.get(id).is_some_and(Option::is_some) && mangled(name)).then_some(name)
+        })
+    });
+    found.map(|name| String::from_utf8_lossy(name).into_owned())
 }
 /// lld-link's subsystem for an image without /SUBSYSTEM: a DLL is a GUI
 /// image; otherwise `main` or `wmain` makes a console one, `WinMain` or

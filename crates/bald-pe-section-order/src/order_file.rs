@@ -28,39 +28,47 @@ fn comdat_leaders<'a>(object: &'a CoffObject<'a>) -> Vec<(usize, &'a [u8])> {
     leaders
 }
 
-/// `/ORDER` names that lead no COMDAT section, which lld-link warns about.
-pub fn missing_order_symbols<'a>(
+/// `/ORDER` names that lead no COMDAT section, which lld-link warns about,
+/// spelled as looked up: i386 C names with their `_` prefix.
+pub fn missing_order_symbols(
     objects: &[CoffObject<'_>],
-    order: &'a [bstr::BString],
+    order: &[bstr::BString],
     i386: bool,
     mingw: bool,
-) -> Vec<&'a bstr::BString> {
+) -> Vec<bstr::BString> {
     if order.is_empty() {
         return Vec::new();
     }
     let leaders: rustc_hash::FxHashSet<&[u8]> = objects.iter().flat_map(comdat_leaders).map(|(_, name)| name).collect();
     order
         .iter()
-        .filter(|name| {
+        .map(|name| {
             if i386 && !bald_pe_write_types::lld_decorated(name.as_slice(), mingw) {
-                !leaders.contains([b"_".as_slice(), name.as_slice()].concat().as_slice())
+                bstr::BString::from([b"_".as_slice(), name.as_slice()].concat())
             } else {
-                !leaders.contains(name.as_slice())
+                name.clone()
             }
         })
+        .filter(|name| !leaders.contains(name.as_slice()))
         .collect()
 }
 
 /// Within each run of one output section and one input section name, put
 /// the listed leaders first, in list order; the rest keep their order.
 pub(super) fn apply(objects: &[CoffObject<'_>], contributions: &mut [Contribution], order: &[bstr::BString]) {
+    let leaders: Vec<Vec<(usize, &[u8])>> = objects.iter().map(comdat_leaders).collect();
+    let known: FxHashSet<&[u8]> = leaders.iter().flatten().map(|&(_, name)| name).collect();
+    // As lld-link: each line naming a leader ranks it by how many names were
+    // ranked before, so a repeated name takes its last line's place and may
+    // tie a later name (ties keep input order). Missing names take no place.
     let mut priority: FxHashMap<&[u8], usize> = FxHashMap::default();
-    for (index, name) in order.iter().enumerate() {
-        priority.entry(name.as_slice()).or_insert(index);
+    for name in order.iter().map(|name| name.as_slice()).filter(|name| known.contains(name)) {
+        let rank = priority.len();
+        priority.insert(name, rank);
     }
     let mut ranks: FxHashMap<InputSectionRef, usize> = FxHashMap::default();
-    for (oi, object) in objects.iter().enumerate() {
-        for (si, name) in comdat_leaders(object) {
+    for (oi, object_leaders) in leaders.iter().enumerate() {
+        for &(si, name) in object_leaders {
             if let Some(&rank) = priority.get(name) {
                 ranks.insert(InputSectionRef::from_indices_unchecked(oi, si), rank);
             }

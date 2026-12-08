@@ -100,12 +100,15 @@ class Shape:
                  globals_: int, locals_: int, calls: int, name_len: int, live: float,
                  shared: bool = False, exported: float = 0.0, debug: bool = False,
                  data: int = 0, local_data: bool = False, hot: int = 0, strip: bool = False,
-                 purpose: str = ""):
+                 dead_calls: bool = False, purpose: str = ""):
         self.name, self.archives, self.members, self.objects = name, archives, members, objects
         self.globals, self.locals, self.calls, self.name_len = globals_, locals_, calls, name_len
         self.live, self.shared, self.exported, self.debug = live, shared, exported, debug
         self.data, self.hot, self.strip, self.purpose = data, hot, strip, purpose
         self.local_data = local_data
+        # Calls stay inside the unit and never reach its first function,
+        # the only one referenced from outside: the rest is garbage.
+        self.dead_calls = dead_calls
 
 
 SHAPES = {
@@ -154,6 +157,12 @@ SHAPES = {
         # per-name ones.
         Shape("stage-select-wide", archives=50, members=5, globals_=32, locals_=0, calls=2,
               name_len=60, live=1.0, strip=True, purpose="member selection, fewer and larger members"),
+        # Collection: every member loads for its first function, but the
+        # rest of its functions only call each other, so most sections and
+        # their relocations are garbage: work done on them before GC is waste.
+        Shape("stage-gc", archives=50, members=20, globals_=64, locals_=0, calls=2,
+              name_len=60, live=1.0, strip=True, dead_calls=True,
+              purpose="per-section work on sections GC removes"),
         # Section handling: few symbols, many small sections per object.
         Shape("stage-sections", archives=0, members=0, objects=100, globals_=2, locals_=0, calls=1,
               name_len=60, live=1.0, data=300, local_data=True, strip=True,
@@ -177,6 +186,10 @@ def member_source(shape: Shape, rng: random.Random, unit: int, names: list[list[
     for index in range(len(own)):
         picked = []
         for _ in range(shape.calls):
+            if shape.dead_calls:
+                if index > 0 and len(own) > 1:
+                    picked.append(rng.choice(own[1:]))
+                continue
             target = rng.choice(pool)
             picked.append(rng.choice(names[target]))
         if hot:

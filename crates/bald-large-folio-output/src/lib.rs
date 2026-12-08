@@ -11,6 +11,7 @@
 //! the same advice made those links 2-6.5% slower.
 
 /// The first kernel whose ext4 caches regular files in large folios.
+#[cfg(any(target_os = "linux", test))]
 const EXT4_LARGE_FOLIOS: (u32, u32) = (6, 16);
 
 /// Whether `file` is on ext4 under a kernel that gives it large folios.
@@ -46,6 +47,7 @@ fn kernel_has_ext4_large_folios() -> bool {
 }
 
 /// The major and minor numbers of a kernel release such as `6.17.0-1033-oem`.
+#[cfg(any(target_os = "linux", test))]
 fn version(release: &str) -> Option<(u32, u32)> {
     let mut parts = release.split(|c: char| !c.is_ascii_digit());
     let major = parts.next()?.parse().ok()?;

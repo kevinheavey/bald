@@ -7,7 +7,7 @@ use bald_input_name::NameHashKeys;
 use bald_input_storage::{ArenaAlloc, LinkStorage};
 use bald_input_types::{FileId, FileRef, GlobalId, InputSymbolId};
 use bald_parallel_write::{SharedMut, assume_init_prefix, prefetch_ahead};
-use bald_resolve_occ::{FileOccurrences, Occ, OccName, WrappedOccurrence};
+use bald_resolve_occ::{FileOccurrences, KEYED, Occ, OccName, WrappedOccurrence};
 use bald_resolve_shard_state::undefined::{Declaration, UndefinedTypes};
 use bald_resolve_shard_state::{LOCAL_MASK, ShardGlobalId, ShardOut, UnrebasedPositionalHistory};
 use bald_resolve_types::{
@@ -19,6 +19,9 @@ use rayon::prelude::*;
 use std::sync::atomic::{AtomicU8, Ordering};
 pub struct Phase1<'link> {
     per_file: Vec<FileOccurrences<'link>>,
+    /// Each file's global slots: a keyed name's key (`KEYED` set), zero
+    /// otherwise; resolution numbers them, then makes them globals.
+    slots: Vec<&'link mut [u32]>,
     wrapped: Vec<Vec<WrappedOccurrence<'link>>>,
     distinct: Option<[usize; NSHARDS]>,
     real_bindings: rustc_hash::FxHashMap<Vec<u8>, bool>,
@@ -138,6 +141,7 @@ pub fn resolve_phase1<'link>(
             Some(key) => key,
             None => table.and_then(|table| table.entry(hash, confirm, len)).map_or(0, |entry| entry.key()),
         };
+        assert!(key < KEYED as usize, "archive-name table key exceeds the slot encoding");
         match seen.get(key.wrapping_sub(1)) {
             Some(cell) => {
                 // Test first: most names occur more than once, and a line
@@ -156,6 +160,7 @@ pub fn resolve_phase1<'link>(
             let fg = obj.first_global.min(obj.symbols.len());
             let n = obj.symbols.len() - fg;
             let metas = obj.gsym_meta_all();
+            let slots = arena.slice_zeroed::<u32>(n);
             if wrap_rename.is_empty() {
                 let mut counts = [0u32; NSHARDS];
                 if let Some(sketches) = sketches {
@@ -178,13 +183,16 @@ pub fn resolve_phase1<'link>(
                     cursor[shard_of_hash(m.h)] += 1;
                     let key = key_of(keys, i, (m.h, m.c, m.len as usize));
                     unkeyed |= u16::from(key == 0) << shard_of_hash(m.h);
-                    sorted[p].write(Occ::original((fg + i) as u32, m.len, m.c, key));
+                    if key != 0 {
+                        slots[i] = key | KEYED;
+                    }
+                    sorted[p].write(Occ::original((fg + i) as u32, m.len, m.c, key != 0));
                 }
                 // SAFETY: the per-shard counts partition `0..n`, and the
                 // second metadata walk advances one matching cursor per row.
                 let sorted = unsafe { assume_init_prefix(sorted, sorted.len()) };
                 // SAFETY: metadata teardown drops owned containers without reading borrowed input.
-                return ((sorted, &*unsafe { arena.boxed_borrowed(offsets) }), (Vec::new(), unkeyed));
+                return ((sorted, &*unsafe { arena.boxed_borrowed(offsets) }), (Vec::new(), unkeyed, slots));
             }
             // --wrap is the only case whose final route differs from the
             // parse-time metadata. Record just those exceptional rows while
@@ -224,25 +232,31 @@ pub fn resolve_phase1<'link>(
             let mut unkeyed = 0u16;
             for (i, m) in metas.iter().enumerate() {
                 let sym = (fg + i) as u32;
-                let (occ, hash) = match next_wrapped.peek().copied() {
+                let (occ, hash, key) = match next_wrapped.peek().copied() {
                     Some((wrapped_index, wrapped)) if wrapped.sym == sym => {
                         // `peek` just proved that advancing yields this row.
                         let _ = next_wrapped.next();
                         let key = key_of(None, 0, (wrapped.hash, wrapped.confirm, wrapped.name.len()));
-                        (Occ::wrapped(sym, wrapped_index as u32, key), wrapped.hash)
+                        (Occ::wrapped(sym, wrapped_index as u32, key != 0), wrapped.hash, key)
                     }
-                    _ => (Occ::original(sym, m.len, m.c, key_of(keys, i, (m.h, m.c, m.len as usize))), m.h),
+                    _ => {
+                        let key = key_of(keys, i, (m.h, m.c, m.len as usize));
+                        (Occ::original(sym, m.len, m.c, key != 0), m.h, key)
+                    }
                 };
                 let p = cursor[shard_of_hash(hash)] as usize;
                 cursor[shard_of_hash(hash)] += 1;
-                unkeyed |= u16::from(occ.key() == 0) << shard_of_hash(hash);
+                unkeyed |= u16::from(key == 0) << shard_of_hash(hash);
+                if key != 0 {
+                    slots[i] = key | KEYED;
+                }
                 sorted[p].write(occ);
             }
             // SAFETY: the per-shard counts partition `0..n`, and every
             // metadata row advances exactly one matching cursor.
             let sorted = unsafe { assume_init_prefix(sorted, sorted.len()) };
             // SAFETY: metadata teardown drops owned containers without reading borrowed input.
-            ((sorted, &*unsafe { arena.boxed_borrowed(offsets) }), (wrapped, unkeyed))
+            ((sorted, &*unsafe { arena.boxed_borrowed(offsets) }), (wrapped, unkeyed, slots))
         })
     };
     let per_file: Vec<_> = if rayon::current_num_threads() == 1 {
@@ -250,8 +264,14 @@ pub fn resolve_phase1<'link>(
     } else {
         files.par_iter().enumerate().map(collect_occurrences).collect()
     };
-    let (per_file, rest): (Vec<_>, Vec<(Vec<WrappedOccurrence>, u16)>) = per_file.into_iter().unzip();
-    let (wrapped, unkeyed): (Vec<_>, Vec<u16>) = rest.into_iter().unzip();
+    let (per_file, rest): (Vec<_>, Vec<FileRest<'_, 'link>>) = per_file.into_iter().unzip();
+    let (mut wrapped, mut unkeyed, mut slots) =
+        (Vec::with_capacity(files.len()), Vec::with_capacity(files.len()), Vec::with_capacity(files.len()));
+    for (file_wrapped, file_unkeyed, file_slots) in rest {
+        wrapped.push(file_wrapped);
+        unkeyed.push(file_unkeyed);
+        slots.push(file_slots);
+    }
     // Every undefined `__real_` spelling of a wrapped name was renamed above.
     let originals: rustc_hash::FxHashSet<&[u8]> = wrap.iter().map(|name| name.as_bytes()).collect();
     let mut real_bindings = rustc_hash::FxHashMap::default();
@@ -277,8 +297,11 @@ pub fn resolve_phase1<'link>(
         },
         NameSketches::estimates,
     ));
-    Ok(Phase1 { per_file, wrapped, distinct, real_bindings, unkeyed, keyed })
+    Ok(Phase1 { per_file, slots, wrapped, distinct, real_bindings, unkeyed, keyed })
 }
+/// A file's phase-1 products beside its occurrences: wrapped names, the
+/// shards holding unkeyed names, and its global slots.
+type FileRest<'w, 'link> = (Vec<WrappedOccurrence<'w>>, u16, &'link mut [u32]);
 /// Prefix sums of per-shard counts: shard `s` owns `offsets[s]..offsets[s + 1]`.
 #[inline]
 fn shard_offsets(counts: &[u32; NSHARDS]) -> [u32; NSHARDS + 1] {
@@ -393,7 +416,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
 ) -> ResolveMid<'link> {
     let ResolvePolicy { relocatable: _, allow_multiple_def, duplicate_warnings, lld_duplicates, demangle } = policy;
     let name_hash_keys = storage.name_hash().keys();
-    let Phase1 { per_file, wrapped, distinct, real_bindings, unkeyed, keyed } = phase1;
+    let Phase1 { per_file, slots: file_globals, wrapped, distinct, real_bindings, unkeyed, keyed } = phase1;
 
     // Each name belongs to one parallel shard. Walking occurrences in
     // (file, symbol) order preserves serial ELF precedence and duplicate
@@ -403,14 +426,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
     // rules to `Global`s in their final places and rewrites each number as
     // its final `GlobalId`. Nothing is copied or renumbered afterwards.
     let serial = rayon::current_num_threads() == 1;
-    let allocate_globals = |o: &FileRef<'link>| {
-        storage.with_arena(|arena| arena.slice_zeroed::<u32>(o.symbols.len().saturating_sub(o.first_global)))
-    };
-    let mut file_globals: Vec<&'link mut [u32]> = if serial {
-        files.iter().map(allocate_globals).collect()
-    } else {
-        files.par_iter().map(allocate_globals).collect()
-    };
+    let mut file_globals = file_globals;
     // Each file slice is one retained allocation. Shards share its capability
     // but own disjoint symbol indices selected by the symbol-name hash.
     let fg_out: Vec<(SharedMut<'_, u32>, usize)> = file_globals
@@ -500,7 +516,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
             }
             let (occs, offsets) = &per_file[file_idx];
             for occ in &occs[offsets[s] as usize..offsets[s + 1] as usize] {
-                if occ.key() != 0 {
+                if occ.keyed() {
                     continue;
                 }
                 let (confirm, len) = identity_of(file_idx, occ);
@@ -596,10 +612,11 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
                 let sym_idx = occ.sym as usize;
                 let sym = &obj.symbols[sym_idx];
                 let idx = sym_idx - fg;
-                let local = match occ.key() {
-                    0 => occ.local(),
-                    key => {
-                        let index = key as usize - 1;
+                let local = match occ.keyed() {
+                    false => occ.local(),
+                    true => {
+                        // SAFETY: in bounds and this shard's alone, as below.
+                        let index = (unsafe { slots.as_mut_ptr().add(idx).read() } & !KEYED) as usize - 1;
                         let word = index / bald_resolve_lazy_table::KEY_WORD;
                         let below = (1u64 << (index % bald_resolve_lazy_table::KEY_WORD)) - 1;
                         word_bases[word] + (word_bits[word] & below).count_ones() - base

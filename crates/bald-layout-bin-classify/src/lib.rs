@@ -349,6 +349,9 @@ fn prepass_file_impl<'link, const COMMON: bool>(
         .then_some(obj.place_hints)
         .filter(|_| storage.section_hinter().is_some_and(|(keep, _)| *keep == naming.keep_text_prefix));
     let walk = Walk { storage, strip_debug, naming, script, fragment };
+    // Per distinct hint (`bald_section_hints::key`): None until decided,
+    // then the Place index, or None for a section left unplaced.
+    let mut by_hint: [Option<Option<u8>>; bald_section_hints::KEYS] = [None; bald_section_hints::KEYS];
     let unhinted = |shndx: usize| hints.is_none_or(|hints| hints.get(shndx).is_none_or(|&hint| hint == 0));
     for (shndx, shdr) in obj.sections.iter().enumerate() {
         // The parse touched these headers and names long ago: fetch the
@@ -362,6 +365,18 @@ fn prepass_file_impl<'link, const COMMON: bool>(
             prefetch_read(ahead);
         }
         let discarded = comdat_mask.is_some_and(|m| m[shndx]);
+        // A hint's verdict is a function of the hint alone: decide each
+        // distinct hint once per file.
+        if let Some(hints) = hints
+            && !discarded
+            && let Some(key) = bald_section_hints::key(hints[shndx])
+            && let Some(verdict) = by_hint[key]
+        {
+            if let Some(place) = verdict {
+                active_buf.push(&mut active_n, shndx, PreSec::Place(place));
+            }
+            continue;
+        }
         if let Some(hinted) =
             hints.and_then(|hints| bald_section_hints::Hinted::of(hints[shndx])).filter(|_| !discarded)
         {
@@ -369,10 +384,15 @@ fn prepass_file_impl<'link, const COMMON: bool>(
             if let Some(contracts) = &mut contracts {
                 contracts.add(Contract::Kind(hinted.output, bald_elf_section_contracts::plain_kind(hinted.tls)));
             }
-            if hinted.placed(strip_debug) {
+            let verdict = hinted.placed(strip_debug).then(|| {
                 let ni = oname_lookup.intern(&mut onames, hinted.output, ContribRank::ORPHAN);
-                let place = PreSec::Place(if ni >= PLACE_OVERFLOW as usize { PLACE_OVERFLOW } else { ni as u8 });
-                active_buf.push(&mut active_n, shndx, place);
+                if ni >= PLACE_OVERFLOW as usize { PLACE_OVERFLOW } else { ni as u8 }
+            });
+            if let Some(place) = verdict {
+                active_buf.push(&mut active_n, shndx, PreSec::Place(place));
+            }
+            if let Some(key) = hints.and_then(|hints| bald_section_hints::key(hints[shndx])) {
+                by_hint[key] = Some(verdict);
             }
             continue;
         }
@@ -588,7 +608,7 @@ pub fn pack_file<'link>(
     incremental: bool,
 ) -> Result<&'link mut FileBin<'link>> {
     let PreFile { active, stack_exec, names, priority_secs, link_order_secs, warning_secs, naming, contracts: _ } = pre;
-    let (classes, fb, merge_buf, special_buf) = storage.with_arena(|arena| {
+    let (classes, fb) = storage.with_arena(|arena| {
         let classes = arena.slice_zeroed::<PackedClass>(obj.sections.len());
         let fb = unsafe {
             arena.boxed_borrowed(FileBin {
@@ -604,12 +624,11 @@ pub fn pack_file<'link>(
                 has_eh_frame: false,
             })
         };
-        let merge_buf = arena.slice_zeroed::<SectionId>(obj.sections.len());
-        let special_buf = arena.slice_zeroed::<SectionId>(obj.sections.len());
-        (classes, fb, merge_buf, special_buf)
+        (classes, fb)
     });
-    let mut merge_n = 0usize;
-    let mut special_n = 0usize;
+    // Few sections per file merge or are special: lists of exactly those,
+    // not section-count buffers, which spread a file's pages out.
+    let (mut merge, mut special) = (Vec::new(), Vec::new());
     let mut chunk_lookup = ChunkLookup::new(naming.lld, script.is_none());
     let ahead_on = prefetch_ahead();
     for (position, (shndx, p)) in active.iter().enumerate() {
@@ -624,18 +643,15 @@ pub fn pack_file<'link>(
         match p {
             PreSec::Merge => {
                 classes[shndx] = PackedClass::new(SecClass::Merge);
-                merge_buf[merge_n] = SectionId::from_usize_unchecked(shndx);
-                merge_n += 1;
+                merge.push(SectionId::from_usize_unchecked(shndx));
             }
             PreSec::Property => {
                 classes[shndx] = PackedClass::new(SecClass::Property);
-                special_buf[special_n] = SectionId::from_usize_unchecked(shndx);
-                special_n += 1;
+                special.push(SectionId::from_usize_unchecked(shndx));
             }
             PreSec::RiscvAttrs => {
                 classes[shndx] = PackedClass::new(SecClass::RiscvAttrs);
-                special_buf[special_n] = SectionId::from_usize_unchecked(shndx);
-                special_n += 1;
+                special.push(SectionId::from_usize_unchecked(shndx));
             }
             PreSec::EhFrame => {
                 classes[shndx] = PackedClass::new(SecClass::EhFrame);
@@ -699,8 +715,8 @@ pub fn pack_file<'link>(
         }
     }
     fb.classes = classes;
-    fb.merge_secs = &merge_buf[..merge_n];
-    fb.special_secs = &special_buf[..special_n];
+    (fb.merge_secs, fb.special_secs) =
+        storage.with_arena(|arena| (arena.copy_slice(&merge), arena.copy_slice(&special)));
     Ok(fb)
 }
 
@@ -784,7 +800,7 @@ fn classify_file_impl<'link, const COMMON: bool>(
     (script, fragment): (Option<&bald_script_sections::Sections>, Option<&bald_script_sections::Sections>),
     naming: OrphanNaming,
 ) -> Result<&'link mut FileBin<'link>> {
-    let (classes, fb, merge_buf, special_buf) = storage.with_arena(|arena| {
+    let (classes, fb) = storage.with_arena(|arena| {
         let classes = arena.slice_zeroed::<PackedClass>(obj.sections.len());
         let fb = unsafe {
             arena.boxed_borrowed(FileBin {
@@ -800,13 +816,12 @@ fn classify_file_impl<'link, const COMMON: bool>(
                 has_eh_frame: false,
             })
         };
-        let merge_buf = arena.slice_zeroed::<SectionId>(obj.sections.len());
-        let special_buf = arena.slice_zeroed::<SectionId>(obj.sections.len());
-        (classes, fb, merge_buf, special_buf)
+        (classes, fb)
     });
     let mut script_names = rustc_hash::FxHashMap::default();
-    let mut merge_n = 0usize;
-    let mut special_n = 0usize;
+    // Few sections per file merge or are special: lists of exactly those,
+    // not section-count buffers, which spread a file's pages out.
+    let (mut merge, mut special) = (Vec::new(), Vec::new());
     let mut priority_secs: Vec<SectionId> = Vec::new();
     let mut link_order_secs: Vec<SectionId> = Vec::new();
     let mut warning_secs: Vec<(SectionId, LinkWarning<'link>)> = Vec::new();
@@ -827,16 +842,14 @@ fn classify_file_impl<'link, const COMMON: bool>(
             Decision::Skip => continue,
             Decision::Merge => {
                 classes[shndx] = PackedClass::new(SecClass::Merge);
-                merge_buf[merge_n] = SectionId::from_usize_unchecked(shndx);
-                merge_n += 1;
+                merge.push(SectionId::from_usize_unchecked(shndx));
                 continue;
             }
             Decision::Property | Decision::RiscvAttrs => {
                 let class =
                     if matches!(decision, Decision::Property) { SecClass::Property } else { SecClass::RiscvAttrs };
                 classes[shndx] = PackedClass::new(class);
-                special_buf[special_n] = SectionId::from_usize_unchecked(shndx);
-                special_n += 1;
+                special.push(SectionId::from_usize_unchecked(shndx));
                 continue;
             }
             Decision::EhFrame => {
@@ -865,8 +878,8 @@ fn classify_file_impl<'link, const COMMON: bool>(
         )?;
     }
     fb.classes = classes;
-    fb.merge_secs = &merge_buf[..merge_n];
-    fb.special_secs = &special_buf[..special_n];
+    (fb.merge_secs, fb.special_secs) =
+        storage.with_arena(|arena| (arena.copy_slice(&merge), arena.copy_slice(&special)));
     storage.with_arena(|arena| {
         fb.priority_secs = arena.copy_slice(&priority_secs);
         fb.warning_secs = arena.copy_slice(&warning_secs);

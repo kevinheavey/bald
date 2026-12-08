@@ -1,5 +1,3 @@
-#![cfg(target_os = "linux")]
-
 use crate::support::gnu_ld;
 use crate::support::mingw_cc;
 use bald_test_support_base::bald_as;

@@ -10,6 +10,8 @@ and nothing else, in every first-party Rust file.
 import re
 from pathlib import Path
 
+from script_support import files_outside_target
+
 COMMENT = re.compile(r"//[^\n]*")
 USE = re.compile(r"(?<![\w.'\"])use\s+(?:::)?[A-Za-z_{][^;]*;")
 GLOB = re.compile(r"::\s*\*")
@@ -36,9 +38,7 @@ def main() -> int:
     root = Path(__file__).resolve().parent.parent
     found = []
     for directory in ("crates", "fuzz"):
-        for source in sorted((root / directory).rglob("*.rs")):
-            if "target" in source.relative_to(root).parts:
-                continue
+        for source in files_outside_target(root / directory, "*.rs"):
             text = COMMENT.sub(lambda comment: " " * len(comment.group(0)), source.read_text("utf-8"))
             if not GLOB.search(text):
                 continue

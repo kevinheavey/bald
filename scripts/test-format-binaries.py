@@ -421,8 +421,15 @@ def check_gnu_pe_operands(directory, obj, root):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("directory", type=Path, help="directory containing all five binaries")
+    parser.add_argument("--checks", choices=["all", "dependencies", "binaries"], default="all",
+                        help="run the package dependency checks, executable checks, or both")
+    parser.add_argument("directory", type=Path, nargs="?", help="directory containing all five binaries")
     arguments = parser.parse_args()
+    if arguments.checks == "dependencies":
+        check_dependencies()
+        return
+    if arguments.directory is None:
+        parser.error("the executable checks require a binary directory")
     directory = arguments.directory.resolve()
     clang = shutil.which("clang")
     if clang is None:
@@ -522,7 +529,8 @@ def main():
             option = {"darwin": "-platform_version", "link": "/machine:", "wasm": "--no-entry"}[flavor]
             assert option in help_text, f"{flavor} {flag}: missing {option}"
             assert "elf64-x86-64" not in help_text, f"{flavor} {flag}: ELF help leaked"
-    check_dependencies()
+    if arguments.checks == "all":
+        check_dependencies()
     for name in ["bald", "bald-pe"]:
         for flags in [["-m", "i386pep"], ["-flavor", "gnu", "-m", "i386pep"]]:
             for option in ["--help", "--help-all"]:

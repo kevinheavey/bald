@@ -19,6 +19,7 @@ bald-input-policy.workspace = true
 bald-input-relocations.workspace = true
 bald-input-types.workspace = true
 bald-section-class.workspace = true
+bald-section-hints.workspace = true
 
 [lints]
 workspace = true

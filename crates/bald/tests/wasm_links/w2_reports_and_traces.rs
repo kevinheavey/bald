@@ -1,5 +1,3 @@
-#![cfg(target_os = "linux")]
-
 use crate::harness::{
     BALD, LLD, W, execute, lto_helper, p, read, replace_bytes, tool, tool_in, wasm_sections, word, yaml_values,
 };

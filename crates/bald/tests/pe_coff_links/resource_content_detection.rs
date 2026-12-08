@@ -1,5 +1,3 @@
-#![cfg(unix)]
-
 use bald_test_support_base::bald_as;
 use bald_test_support_base::bald_executable;
 use bald_test_support_incremental::{compile_asm, fixture};

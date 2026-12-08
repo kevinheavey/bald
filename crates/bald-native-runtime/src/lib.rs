@@ -2,6 +2,7 @@ use bald_args as args;
 use bald_args_diagnostics::Diagnostics;
 #[cfg(target_os = "linux")]
 use bald_args_types::Args;
+use bald_elf_estimate as estimate;
 use bald_elf_types::Arch as ElfArch;
 use bald_error_core::ErrorKind;
 use bald_fast_relink_probe::direct_input_paths;
@@ -252,14 +253,13 @@ fn run(
     // 140, of 5 GB, took 0.1 s. An incremental link also records its
     // patch state and caches after the output is done (~0.5 s there): the
     // build need not wait for them.
+    // Priced once, also for placement, whose short-link bound is this one.
+    const _: () = assert!(bald_jobserver::SHORT_LINK_BYTES == 256 << 20);
+    let priced = (cfg!(windows) && parsed.common.inputs.len() < 256 && !parsed.elf.linking.incremental)
+        .then(|| estimate::short_link_bytes(&parsed.common.inputs));
     let worth = parsed.common.inputs.len() >= 256
         || parsed.elf.linking.incremental
-        || cfg!(windows)
-            && direct_input_paths(&parsed.common.inputs)
-                .filter_map(|path| std::fs::metadata(path).ok())
-                .map(|metadata| metadata.len())
-                .sum::<u64>()
-                >= 256 << 20;
+        || priced.is_some_and(|bytes| bytes >= 256 << 20);
     let done_fd = if parsed.common.fork && !bald_env::isolated::active() {
         subprocess::early_exit(&parsed.common.output, worth)
     } else {
@@ -397,7 +397,7 @@ fn run(
         let allow_automatic_route =
             elf_input && pool::allows_automatic_route(worker_environment, parsed.common.threads);
         let input_estimate = (!defer_pool && !fixed_macho_pool && pe_route.is_none())
-            .then(|| bald_elf_estimate::input_bytes_estimate(&parsed.common.inputs, allow_automatic_route));
+            .then(|| estimate::input_bytes_estimate(&parsed.common.inputs, allow_automatic_route));
         // Large links retain enough metadata to repay huge-page backing; small
         // links stay on ordinary magazines.
         let mut full_input_bytes = None;
@@ -410,12 +410,12 @@ fn run(
             && input_estimate.and_then(|estimate| estimate.bytes).is_some_and(|bytes| bytes >= 16 << 20)
         {
             // The sampled estimate above stats at most 64 inputs; price them all.
-            primed_sizes = bald_elf_estimate::prime_input_sizes(&parsed.common.inputs);
+            primed_sizes = estimate::prime_input_sizes(&parsed.common.inputs);
             let input_bytes = parsed
                 .common
                 .inputs
                 .iter()
-                .map(|input| bald_elf_estimate::input_size_estimate(primed_sizes.as_ref(), input))
+                .map(|input| estimate::input_size_estimate(primed_sizes.as_ref(), input))
                 .fold(0u64, u64::saturating_add);
             full_input_bytes = Some(input_bytes);
             // Only one-shot links set process placement, memory and allocator policy.
@@ -436,7 +436,8 @@ fn run(
             pool::prefer_cache_domain(input_estimate.and_then(|estimate| estimate.bytes));
         }
         let pe = cfg!(windows) && input_format == InputFormat::Coff && one_shot && automatic_width;
-        let sizes = bald_elf_estimate::placement_sizes(&parsed.common.inputs, full_input_bytes, input_estimate, pe);
+        let sizes =
+            estimate::placement_sizes_known(&parsed.common.inputs, full_input_bytes, input_estimate, pe, priced);
         bald_jobserver::JobSlots::place(one_shot && automatic_width, sizes);
         if allow_automatic_route && one_shot && parsed.elf.output_kind.is_shared() && parsed.elf.layout.gc_sections {
             parsed.common.threads = pool::fresh_hybrid_gc_shared_workers(
@@ -618,7 +619,6 @@ fn run(
             cache_paths.as_ref(),
             link_storage,
             continuation,
-            full_input_bytes.or(input_estimate.and_then(|estimate| estimate.bytes)),
         );
         let cache_handles = strategy.handles(cache_handles);
         if bald_driver_reports::reports_reading_inputs(&parsed) {
@@ -775,6 +775,7 @@ fn run(
                 if elf_input
                     && let Some(cache) = cache_handles.commit().cache_path()
                     && bald_output_retain::driven_by_rustc(direct_input_paths(&parsed.common.inputs))
+                    && bald_relink_strategy::keeps_copy(cache)
                 {
                     let (output, cache) = (parsed.common.output.to_path_buf(), cache.to_owned());
                     if done_fd.is_some() {

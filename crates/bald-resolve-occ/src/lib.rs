@@ -1,7 +1,7 @@
 //! Phase-1 global-symbol occurrences: what resolution walks per shard.
 use bald_input_types::{FileRef, NAME_SHARDS};
 use bald_parallel_write::prefetch_read;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// One global-symbol occurrence from phase 1: symbol index, final (post
 /// --wrap) name length, and keyed identity. Its deterministic route is already
@@ -14,33 +14,40 @@ pub struct Occ {
     name_len: OccNameLength,
     /// Keyed identity for an original name, or the direct side-table index
     /// for a wrapped name. The private discriminant above controls access.
-    identity_or_wrapped: u64,
-    /// The name's archive-name table key (zero: none), from phase 1.
-    key: u32,
-    /// The shard-local number resolution's first pass gives the name.
-    local: AtomicU32,
+    /// Until numbering: an original name's confirm hash, or a wrapped
+    /// name's side-table index (low half). Numbering then stores the name's
+    /// shard-local number in its place (high half for a wrapped name).
+    identity_or_wrapped: AtomicU64,
 }
 
-/// Input parsing rejects string tables large enough to produce `u32::MAX`,
-/// so that otherwise-unreachable value denotes a --wrap side-table name.
-/// Keeping the encoding private keeps it from escaping as a section or
-/// symbol index, and keeps the 16-byte occurrence record.
+/// A global slot's mark for an archive-name table key, which phase 1 writes
+/// before resolution numbers the slot's name (keys stay below it).
+pub const KEYED: u32 = 1 << 31;
+
+/// The name's length in the low 31 bits, `WRAPPED` there for a --wrap
+/// side-table name (input parsing rejects string tables that large), and
+/// in the top bit whether the name has an archive-name table key (phase 1
+/// writes the key to the occurrence's global slot). Keeping the encoding
+/// private keeps it from escaping as a section or symbol index, and keeps
+/// the 16-byte occurrence record.
 #[repr(transparent)]
 #[derive(Clone, Copy)]
 struct OccNameLength(u32);
 
 impl OccNameLength {
-    const WRAPPED: Self = Self(u32::MAX);
+    const WRAPPED: u32 = u32::MAX >> 1;
+    const KEYED: u32 = 1 << 31;
 
     #[inline(always)]
-    const fn original(length: u32) -> Self {
-        debug_assert!(length != u32::MAX);
-        Self(length)
+    const fn new(length: u32, keyed: bool) -> Self {
+        debug_assert!(length <= Self::WRAPPED);
+        Self(length | if keyed { Self::KEYED } else { 0 })
     }
 
     #[inline(always)]
     const fn original_len(self) -> Option<usize> {
-        if self.0 == Self::WRAPPED.0 { None } else { Some(self.0 as usize) }
+        let length = self.0 & !Self::KEYED;
+        if length == Self::WRAPPED { None } else { Some(length as usize) }
     }
 }
 
@@ -52,50 +59,55 @@ pub enum OccName {
 
 impl Occ {
     #[inline(always)]
-    pub const fn original(sym: u32, name_len: u32, confirm: u64, key: u32) -> Self {
-        Self {
-            sym,
-            name_len: OccNameLength::original(name_len),
-            identity_or_wrapped: confirm,
-            key,
-            local: AtomicU32::new(0),
-        }
+    pub const fn original(sym: u32, name_len: u32, confirm: u64, keyed: bool) -> Self {
+        debug_assert!(name_len < OccNameLength::WRAPPED);
+        Self { sym, name_len: OccNameLength::new(name_len, keyed), identity_or_wrapped: AtomicU64::new(confirm) }
     }
 
     #[inline]
-    pub const fn wrapped(sym: u32, index: u32, key: u32) -> Self {
-        Self { sym, name_len: OccNameLength::WRAPPED, identity_or_wrapped: index as u64, key, local: AtomicU32::new(0) }
+    pub const fn wrapped(sym: u32, index: u32, keyed: bool) -> Self {
+        Self {
+            sym,
+            name_len: OccNameLength::new(OccNameLength::WRAPPED, keyed),
+            identity_or_wrapped: AtomicU64::new(index as u64),
+        }
     }
 
-    /// The name's archive-name table key, or zero.
+    /// Whether the name has an archive-name table key (in its global slot).
     #[inline(always)]
-    pub fn key(&self) -> u32 {
-        self.key
+    pub fn keyed(&self) -> bool {
+        self.name_len.0 & OccNameLength::KEYED != 0
+    }
+
+    /// Record the name's shard-local number in place of its confirm hash;
+    /// the shard owning the name alone writes it. `name` then reports a
+    /// meaningless confirm (a wrapped name keeps its index).
+    #[inline(always)]
+    pub fn set_local(&self, local: u32) {
+        let kept = if self.name_len.original_len().is_none() {
+            self.identity_or_wrapped.load(Ordering::Relaxed) & u64::from(u32::MAX)
+        } else {
+            0
+        };
+        self.identity_or_wrapped.store(kept | u64::from(local) << 32, Ordering::Relaxed);
     }
 
     /// The shard-local number `set_local` recorded.
     #[inline(always)]
     pub fn local(&self) -> u32 {
-        self.local.load(Ordering::Relaxed)
-    }
-
-    /// Record the name's shard-local number; the shard owning the name
-    /// alone writes it.
-    #[inline(always)]
-    pub fn set_local(&self, local: u32) {
-        self.local.store(local, Ordering::Relaxed);
+        (self.identity_or_wrapped.load(Ordering::Relaxed) >> 32) as u32
     }
 
     #[inline]
     pub fn name(&self) -> OccName {
         match self.name_len.original_len() {
-            Some(len) => OccName::Original { len, confirm: self.identity_or_wrapped },
-            None => OccName::Wrapped { index: self.identity_or_wrapped as usize },
+            Some(len) => OccName::Original { len, confirm: self.identity_or_wrapped.load(Ordering::Relaxed) },
+            None => OccName::Wrapped { index: self.identity_or_wrapped.load(Ordering::Relaxed) as u32 as usize },
         }
     }
 }
 
-const _: [(); 24] = [(); std::mem::size_of::<Occ>()];
+const _: [(); 16] = [(); std::mem::size_of::<Occ>()];
 
 pub type FileOccurrences<'link> = (&'link [Occ], &'link [u32; NAME_SHARDS + 1]);
 
@@ -215,11 +227,15 @@ mod tests {
 
     #[test]
     fn occurrence_name_state_round_trips_without_growing_the_record() {
-        let occurrence = Occ::original(3, 17, 23, 5);
+        let occurrence = Occ::original(3, 17, 23, true);
         assert!(matches!(occurrence.name(), OccName::Original { len: 17, confirm: 23 }));
-        assert_eq!(occurrence.key(), 5);
+        assert!(occurrence.keyed());
         occurrence.set_local(9);
         assert_eq!(occurrence.local(), 9);
-        assert!(matches!(Occ::wrapped(3, 7, 0).name(), OccName::Wrapped { index: 7 }));
+        let wrapped = Occ::wrapped(3, 7, false);
+        assert!(!wrapped.keyed());
+        wrapped.set_local(11);
+        assert!(matches!(wrapped.name(), OccName::Wrapped { index: 7 }));
+        assert_eq!(wrapped.local(), 11);
     }
 }

@@ -68,6 +68,9 @@ class Job:
         self.kernel32.QueryInformationJobObject.argtypes = [wt.HANDLE, ctypes.c_int, ctypes.c_void_p, wt.DWORD,
                                                             ctypes.c_void_p]
         self.kernel32.CloseHandle.argtypes = [wt.HANDLE]
+        self.kernel32.OpenProcess.restype = wt.HANDLE
+        self.kernel32.OpenProcess.argtypes = [wt.DWORD, wt.BOOL, wt.DWORD]
+        self.kernel32.QueryFullProcessImageNameW.argtypes = [wt.HANDLE, wt.DWORD, wt.LPWSTR, ctypes.POINTER(wt.DWORD)]
         self.handle = self.kernel32.CreateJobObjectW(None, None)
         if not self.handle:
             raise OSError(ctypes.get_last_error(), 'CreateJobObjectW failed')
@@ -85,10 +88,29 @@ class Job:
             raise OSError(ctypes.get_last_error(), 'QueryInformationJobObject failed')
         return value
 
+    def remaining(self) -> list[str]:
+        """Image names of the job's live processes."""
+        class ProcessIds(ctypes.Structure):
+            _fields_ = [('assigned', wt.DWORD), ('listed', wt.DWORD), ('ids', ctypes.c_size_t * 1024)]
+        ids = self.query(3, ProcessIds)
+        names = []
+        for pid in ids.ids[:ids.listed]:
+            process = self.kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+            if not process:
+                continue
+            buffer, size = ctypes.create_unicode_buffer(1024), wt.DWORD(1024)
+            if self.kernel32.QueryFullProcessImageNameW(process, 0, buffer, ctypes.byref(size)):
+                names.append(Path(buffer.value).name.lower())
+            self.kernel32.CloseHandle(process)
+        return names
+
     def settle(self) -> dict:
-        """Wait for every process (a lingering helper too), then read the totals."""
+        """Wait for every process (a lingering helper too), then read the totals.
+        MSVC link.exe's PDB server (mspdbsrv.exe) outlives its links by design."""
         for _ in range(1200):
             if self.query(1, BasicAccounting).ActiveProcesses == 0:
+                break
+            if all(name == 'mspdbsrv.exe' for name in self.remaining()):
                 break
             time.sleep(0.05)
         else:

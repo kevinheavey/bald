@@ -535,12 +535,23 @@ pub fn finish<'link>(
         // The objects of one project name one compiler PDB: probe each path
         // and map each file once, not once per object.
         let mut probed = rustc_hash::FxHashMap::default();
-        for object in &objects {
-            let types = object.codeview_types()?;
-            if types.is_empty() {
-                continue;
-            }
-            for path in bald_pe_pdb::type_server_search_paths(types, &object.name, opts.type_server_dir.as_deref())? {
+        // Each object's candidates, found in parallel (serially, 0.12 s of
+        // Chromium's 23,844 objects, none of which names a compiler PDB).
+        let searches: Vec<Result<Vec<std::path::PathBuf>>> = {
+            use rayon::prelude::*;
+            objects
+                .par_iter()
+                .map(|object| {
+                    let types = object.codeview_types()?;
+                    if types.is_empty() {
+                        return Ok(Vec::new());
+                    }
+                    bald_pe_pdb::type_server_search_paths(types, &object.name, opts.type_server_dir.as_deref())
+                })
+                .collect()
+        };
+        for search in searches {
+            for path in search? {
                 if let Some(&found) = probed.get(&path) {
                     if found {
                         break;
@@ -548,8 +559,17 @@ pub fn finish<'link>(
                     continue;
                 }
                 let found = bald_input_probe::is_file(input_context.cache_recorder(), &path);
-                if found {
+                // The cache notes their content. Otherwise only the path is
+                // needed: reading 1.8 GB of compiler PDBs here, serially, took
+                // 0.27 s of O3DE's link before the type merge read them again.
+                if found && input_context.cache_recorder().is_enabled() {
                     mmap_input(input_context, &path)?;
+                } else if found {
+                    // Reports read it from its path. Never the output, as for any input.
+                    input_context.check_not_output(&path.to_string_lossy(), &path)?;
+                    if input_context.record_dependencies {
+                        input_context.dependency_ledger().record(&path);
+                    }
                 }
                 probed.insert(path, found);
                 if found {

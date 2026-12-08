@@ -9,7 +9,9 @@
 //! (merge strings, link order, notes, arrays, `.eh_frame`, small data,
 //! compressed or ARM sections) gets no hint and takes the full path.
 use bald_elf_abi::Shdr;
-use bald_elf_types::{SHF_ALLOC, SHF_EXCLUDE, SHF_LINK_ORDER, SHF_MERGE, SHF_TLS, SHT_NOBITS, SHT_PROGBITS};
+use bald_elf_types::{
+    SHF_ALLOC, SHF_EXCLUDE, SHF_EXECINSTR, SHF_LINK_ORDER, SHF_MERGE, SHF_TLS, SHF_WRITE, SHT_NOBITS, SHT_PROGBITS,
+};
 use bald_input_policy::warnings::Sections;
 use bald_layout_bin_names::{DebugOutput, SectionDisposition};
 
@@ -112,9 +114,71 @@ const ALLOC: u32 = 1 << 31;
 const TLS: u32 = 1 << 30;
 const NAME: u32 = 0xff;
 
+/// Output names `plain_hint` decides, as `NAMES` indexes plus one:
+/// `.text`, `.rodata`, `.data`, `.bss`, `.data.rel.ro`, `.bss.rel.ro`.
+const PLAIN: [u32; 6] = [1, 2, 3, 4, 5, 13];
+
+/// The hint of an allocated section with only the allocate, write and
+/// execute flags named `.text`, `.rodata`, `.data`, `.data.rel.ro`
+/// (`PROGBITS`), `.bss` or `.bss.rel.ro` (`NOBITS`), or one of their dotted
+/// children: what `hint` gives it, from one byte dispatch. None for any other
+/// section, including kept text prefixes (`hint` decides those).
+#[inline]
+pub fn plain_hint(shdr: &Shdr, name: &[u8], machine: u16, keep_text_prefix: bool) -> Option<u32> {
+    let flags = shdr.sh_flags;
+    if machine == bald_elf_types::EM_ARM
+        || flags & SHF_ALLOC == 0
+        || flags & !(SHF_ALLOC | SHF_WRITE | SHF_EXECINSTR) != 0
+    {
+        return None;
+    }
+    let under = |prefix: &[u8]| name.starts_with(prefix) && name.get(prefix.len()).is_none_or(|&byte| byte == b'.');
+    let index = match (shdr.sh_type, name.get(1)) {
+        (SHT_PROGBITS, Some(b't')) if under(b".text") => {
+            if keep_text_prefix && bald_layout_bin_names::kept_text_group(name.get(6..).unwrap_or_default()) != 0 {
+                return None;
+            }
+            0
+        }
+        (SHT_PROGBITS, Some(b'r')) if under(b".rodata") => 1,
+        (SHT_PROGBITS, Some(b'd')) if under(b".data.rel.ro") => 4,
+        (SHT_PROGBITS, Some(b'd')) if under(b".data") => 2,
+        (SHT_NOBITS, Some(b'b')) if under(b".bss.rel.ro") => 12,
+        (SHT_NOBITS, Some(b'b')) if under(b".bss") => 3,
+        _ => return None,
+    };
+    Some((1 + index) | ALLOC)
+}
+
+/// Distinct hint keys (`key`).
+pub const KEYS: usize = 256;
+
+/// A dense key for a nonzero hint: its name index with its allocation and
+/// TLS bits, in a byte. Everything a hint decides follows from it.
+#[inline]
+pub fn key(hint: u32) -> Option<usize> {
+    let name = hint & NAME;
+    (name != 0 && name < 64)
+        .then(|| name as usize | usize::from(hint & ALLOC != 0) << 6 | usize::from(hint & TLS != 0) << 7)
+}
+
+/// Whether `hint` names one of `plain_hint`'s outputs: a section of that
+/// shape is then neither GC-pinned by name nor `.eh_frame` or `.sframe`.
+#[inline]
+pub fn is_plain(hint: u32) -> bool {
+    PLAIN.contains(&(hint & NAME))
+}
+
 /// The hint for an LLD-mode, scriptless, non-relocatable link's section
 /// `shdr` named `name` in `object_name`, or zero.
 pub fn hint(shdr: &Shdr, name: &[u8], machine: u16, object_name: &str, keep_text_prefix: bool) -> u32 {
+    match plain_hint(shdr, name, machine, keep_text_prefix) {
+        Some(hint) => hint,
+        None => general_hint(shdr, name, machine, object_name, keep_text_prefix),
+    }
+}
+
+fn general_hint(shdr: &Shdr, name: &[u8], machine: u16, object_name: &str, keep_text_prefix: bool) -> u32 {
     if machine == bald_elf_types::EM_ARM
         || !matches!(shdr.sh_type, SHT_PROGBITS | SHT_NOBITS)
         || shdr.sh_flags & (SHF_MERGE | SHF_LINK_ORDER | SHF_EXCLUDE | bald_elf_types::SHF_COMPRESSED) != 0
@@ -203,5 +267,49 @@ impl Hinted {
             bald_layout_bin_names::section_disposition_in(&header, self.output, debug, Sections::Absent),
             SectionDisposition::Placed
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plain_hints_match_the_general_path() {
+        use bald_elf_types::{EM_X86_64, SHF_EXECINSTR, SHF_WRITE, SHT_NOBITS, SHT_PROGBITS};
+        let names: [&[u8]; 16] = [
+            b".text",
+            b".text.f",
+            b".text.hot.f",
+            b".text.unlikely",
+            b".textx",
+            b".rodata",
+            b".rodata.x",
+            b".data",
+            b".data.rel.ro",
+            b".data.rel.ro.local",
+            b".data.x",
+            b".bss",
+            b".bss.x",
+            b".bss.rel.ro",
+            b".tdata",
+            b".bssx",
+        ];
+        let mut answered = 0;
+        for name in names {
+            for kind in [SHT_PROGBITS, SHT_NOBITS] {
+                for flags in [SHF_ALLOC, SHF_ALLOC | SHF_WRITE, SHF_ALLOC | SHF_EXECINSTR, SHF_ALLOC | SHF_TLS, 0] {
+                    for keep in [false, true] {
+                        let shdr = Shdr { sh_type: kind, sh_flags: flags, ..bytemuck::Zeroable::zeroed() };
+                        if let Some(plain) = plain_hint(&shdr, name, EM_X86_64, keep) {
+                            answered += 1;
+                            assert_eq!(plain, general_hint(&shdr, name, EM_X86_64, "a.o", keep), "{name:?}");
+                            assert!(is_plain(plain));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(answered > 40);
     }
 }

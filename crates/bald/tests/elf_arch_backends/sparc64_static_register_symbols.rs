@@ -3,6 +3,7 @@
 
 use bald_test_support_base::elf_tools::{available, tools_available};
 use bald_test_support_host_tools::asm_links::AsmLinks;
+use bald_test_support_host_tools::clang_targets;
 use std::path::PathBuf;
 
 fn be(bytes: &[u8], at: usize, size: usize) -> u64 {
@@ -35,7 +36,7 @@ fn make_register_records(path: &std::path::Path) {
 /// SHN_UNDEF, and st_value equal to the register number.
 #[test]
 fn register_records_stay_nameless_undefined_and_strip_with_the_table() {
-    if !tools_available(&["clang", "readelf"]) {
+    if !tools_available(&["clang", "readelf"]) || !clang_targets(&["sparc64-linux-gnu"]) {
         return;
     }
     let t = AsmLinks::new();

@@ -11,8 +11,9 @@ that links checks its outputs too, for example
 
     BALD_INTERNAL_VERIFY_OUTPUT=$PWD/scripts/verify-output.py cargo test -p bald
 
-The rules are in elf_verify.py; ELF outputs only for now (other formats
-pass). Exit status: 0 clean or not checked, 1 broken rules, 2 unreadable.
+The rules are in elf_verify.py, macho_verify.py and pe_verify.py; other
+formats (Wasm, COFF objects) pass. Exit status: 0 clean or not checked, 1
+broken rules, 2 unreadable.
 
 A hook-form link with a linker script skips the layout rules a script may
 break on purpose (elf_verify.SCRIPT_LAYOUT), and every link skips the rules
@@ -30,6 +31,8 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import elf_verify  # noqa: E402
+import macho_verify  # noqa: E402
+import pe_verify  # noqa: E402
 from linker_args import flavor_of, output_path  # noqa: E402
 
 
@@ -53,7 +56,11 @@ def verify(path, command=None):
         if command and scripted(command[1:]):
             skip |= elf_verify.SCRIPT_LAYOUT
     try:
-        problems = elf_verify.check(path)
+        problems = None
+        for checker in (elf_verify, macho_verify, pe_verify):
+            problems = checker.check(path)
+            if problems is not None:
+                break
     except OSError as e:
         print(f"verify-output: cannot read {path}: {e}", file=sys.stderr)
         return 2

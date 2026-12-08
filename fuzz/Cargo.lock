@@ -92,7 +92,7 @@ dependencies = [
 
 [[package]]
 name = "bald-archive-extract"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "bald-archive-providers",
@@ -203,7 +203,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-common"
-version = "1.1.0"
+version = "1.2.0"
 
 [[package]]
 name = "bald-args-defsym-lex"
@@ -768,7 +768,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-binary-read"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bytemuck",
 ]
@@ -1106,6 +1106,7 @@ dependencies = [
  "bald-env",
  "bald-error",
  "bald-error-core",
+ "bald-execution",
  "bald-input-cache-notes",
  "bald-input-file-name",
  "bald-input-format",
@@ -1311,10 +1312,11 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-estimate"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "bald-args-common",
  "bald-execution",
+ "bald-input-name",
  "bald-jobserver",
  "bald-performance-policy",
  "bald-pool-policy",
@@ -1480,7 +1482,7 @@ dependencies = [
 
 [[package]]
 name = "bald-env"
-version = "2.4.0"
+version = "2.5.0"
 dependencies = [
  "bald-default-cache",
  "windows-sys",
@@ -1505,10 +1507,11 @@ dependencies = [
 
 [[package]]
 name = "bald-execution"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "bald-rayon",
  "tempfile",
+ "windows-sys",
 ]
 
 [[package]]
@@ -1831,7 +1834,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-notes"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-env",
@@ -2074,7 +2077,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-io"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bald-chroot",
  "bald-rayon",
@@ -2130,7 +2133,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-name"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bald-binary-read",
  "bald-rustc-unit-name",
@@ -2282,7 +2285,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-scan"
-version = "2.0.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-byte-search",
@@ -2333,6 +2336,7 @@ dependencies = [
  "bald-input-types",
  "bald-rayon",
  "bald-section-class",
+ "bald-section-hints",
 ]
 
 [[package]]
@@ -2380,7 +2384,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-types"
-version = "2.0.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -2478,7 +2482,18 @@ dependencies = [
  "bald-cache-placement",
  "bald-env",
  "bald-execution",
+ "bald-jobserver-unix",
  "bald-pool-topology",
+ "bald-rayon",
+ "windows-sys",
+]
+
+[[package]]
+name = "bald-jobserver-unix"
+version = "1.0.0"
+dependencies = [
+ "bald-env",
+ "bald-execution",
  "bald-rayon",
  "libc",
 ]
@@ -2522,7 +2537,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-control"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "bald-elf-types",
@@ -3192,6 +3207,7 @@ dependencies = [
  "anyhow",
  "bald-error",
  "bald-error-core",
+ "bald-execution",
  "bald-output-clone",
  "bald-output-stage",
  "bald-output-windows-map",
@@ -3254,7 +3270,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-spare"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bald-input-cache-io",
  "libc",
@@ -3292,8 +3308,10 @@ dependencies = [
  "bald-binary-read",
  "bald-error",
  "bald-input-file-name",
+ "bald-pdb-index",
  "bald-pdb-linker",
  "bald-pdb-model",
+ "bald-rayon",
  "rustc-hash",
 ]
 
@@ -3312,7 +3330,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-index"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -3347,7 +3365,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-msf"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -3428,13 +3446,14 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-type-server"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
  "bald-codeview-types",
  "bald-error",
  "bald-pdb-msf",
+ "memmap2",
  "rustc-hash",
 ]
 
@@ -4253,10 +4272,21 @@ dependencies = [
 
 [[package]]
 name = "bald-section-class"
+version = "1.1.0"
+dependencies = [
+ "bald-elf-abi",
+ "bald-elf-types",
+]
+
+[[package]]
+name = "bald-section-hints"
 version = "1.0.0"
 dependencies = [
  "bald-elf-abi",
  "bald-elf-types",
+ "bald-input-policy",
+ "bald-layout-bin-names",
+ "bytemuck",
 ]
 
 [[package]]

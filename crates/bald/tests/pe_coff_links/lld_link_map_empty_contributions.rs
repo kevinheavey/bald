@@ -1,4 +1,3 @@
-#![cfg(target_os = "linux")]
 //! lld-link's `/MAP` section table lists one run per contiguous same-name
 //! group. An object's empty `.data` at the offset where another object's
 //! `.bss` starts sorted after it, so bald split `.data` and `.bss` into

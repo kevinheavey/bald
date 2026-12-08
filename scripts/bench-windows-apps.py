@@ -18,30 +18,42 @@ import time
 import windows_app_common as common
 from script_support import load_script, save_json
 
-ARMS = ('bald', 'rad', 'rad-large-pages', 'lld')
+# RAD outran LLD on every one of these applications, so LLD is opt-in
+# (--include-lld); Chromium's benchmark keeps it, as LLD beats RAD there.
+ARMS = ('bald', 'rad', 'rad-large-pages')
+ARMS_WITH_LLD = (*ARMS, 'lld')
 
 
-# Each eight-round block balances both position and the immediately preceding
-# linker, including round boundaries and consecutive runs of the same linker.
-# Merely rotating one order leaves most samples with the same predecessor.
-ORDER_BLOCK = (
-    (0, 1, 2, 3), (3, 0, 1, 2), (2, 0, 3, 1), (1, 3, 0, 2),
-    (2, 1, 0, 3), (3, 2, 1, 0), (0, 2, 3, 1), (1, 3, 2, 0),
-)
+# Each block (six rounds of three linkers, eight of four) balances both
+# position and the immediately preceding linker, including round boundaries
+# and consecutive runs of the same linker. Merely rotating one order leaves
+# most samples with the same predecessor.
+ORDER_BLOCKS = {
+    3: ((0, 1, 2), (2, 0, 1), (1, 0, 2), (2, 1, 0), (0, 2, 1), (1, 2, 0)),
+    4: (
+        (0, 1, 2, 3), (3, 0, 1, 2), (2, 0, 3, 1), (1, 3, 0, 2),
+        (2, 1, 0, 3), (3, 2, 1, 0), (0, 2, 3, 1), (1, 3, 2, 0),
+    ),
+}
 
 
-def comparison_orders(rounds: int) -> list[list[str]]:
-    if rounds < 0 or rounds % 8:
-        raise ValueError('Balanced comparisons require a multiple of eight rounds')
-    # The warmup ends with arm zero, matching the preceding block's last arm.
-    return [list(ARMS[1:] + ARMS[:1])] + [
-        [ARMS[i] for i in ORDER_BLOCK[r % 8]] for r in range(rounds)
+def block_rounds(arms: tuple[str, ...] = ARMS) -> int:
+    return len(ORDER_BLOCKS[len(arms)])
+
+
+def comparison_orders(rounds: int, arms: tuple[str, ...] = ARMS) -> list[list[str]]:
+    block = ORDER_BLOCKS[len(arms)]
+    if rounds < 0 or rounds % len(block):
+        raise ValueError(f'Balanced comparisons of {len(arms)} linkers require a multiple of {len(block)} rounds')
+    # The warmup ends with arm zero, matching each block's last arm.
+    return [list(arms[1:] + arms[:1])] + [
+        [arms[i] for i in block[r % len(block)]] for r in range(rounds)
     ]
 
 
-def summarize(samples: list[dict], rounds: int) -> dict:
+def summarize(samples: list[dict], rounds: int, arms: tuple[str, ...] = ARMS) -> dict:
     result = {}
-    for arm in ARMS:
+    for arm in arms:
         rows = [s for s in samples if s['arm'] == arm and s['round'] >= 0]
         valid = (rounds > 0 and len(rows) == rounds and
                  {s['round'] for s in rows} == set(range(rounds)) and
@@ -56,7 +68,7 @@ def summarize(samples: list[dict], rounds: int) -> dict:
     if not result['bald']['eligible']:
         return result
     bald = {s['round']: s['seconds'] for s in samples if s['arm'] == 'bald' and s['round'] >= 0}
-    for arm in ARMS[1:]:
+    for arm in arms[1:]:
         if result[arm]['eligible']:
             ratios = [s['seconds'] / bald[s['round']] for s in sorted(samples, key=lambda s: s['round'])
                       if s['arm'] == arm and s['round'] >= 0]
@@ -67,13 +79,31 @@ def summarize(samples: list[dict], rounds: int) -> dict:
     return result
 
 
-def run_sample(manifest, arm, binary, directory, round_index, probe, lldb, python_home, runtime_cache=None):
+# Outputs a link writes beside its image, removed before each link so every
+# timed link writes fresh files; `.manifest` is Blender's copied input.
+OUTPUT_SUFFIXES = ('', '.pdb', '.lib', '.exp')
+
+
+def run_sample(manifest, arm, binary, directory, round_index, probe, lldb, python_home, runtime_cache=None,
+               link_directory=None, validated=None):
+    """Link, hash and validate one sample; its report, logs and kept outputs go to `directory`.
+
+    With `link_directory`, every round of an arm links to the same path there,
+    so a deterministic linker writes the same bytes each round (paths are
+    embedded in images and PDBs). Bytes already validated in `validated`
+    (identity -> sample directory) reuse that validation and are not kept;
+    new bytes are validated in place, then moved into `directory`.
+    """
     directory.mkdir(parents=True, exist_ok=False)
+    link_directory = link_directory or directory
+    link_directory.mkdir(parents=True, exist_ok=True)
     # A DLL keeps the name its host imports; the host is copied beside it.
-    executable = directory / manifest.get('output_name', 'app.exe')
+    executable = link_directory / manifest.get('output_name', 'app.exe')
+    for suffix in OUTPUT_SUFFIXES:
+        Path(str(executable) + suffix).unlink(missing_ok=True)
     if 'host' in manifest:
         host = Path(manifest['host']['executable'])
-        shutil.copyfile(host, directory / host.name)
+        shutil.copyfile(host, link_directory / host.name)
     rsp = directory / 'link.rsp'
     common.response(rsp, common.replay_arguments(manifest['arguments'], executable, arm))
     command = [str(binary), '@' + str(rsp)]
@@ -87,7 +117,7 @@ def run_sample(manifest, arm, binary, directory, round_index, probe, lldb, pytho
             # manifest. Its pinned bytes must accompany each independent image.
             shutil.copyfile(Path(manifest['runtime_directory']) / 'blender.exe.manifest',
                             Path(str(executable) + '.manifest'))
-            sample['runtime_support'] = blender_runtime(manifest, directory, runtime_cache)
+            sample['runtime_support'] = blender_runtime(manifest, link_directory, runtime_cache)
         env = dict(os.environ)
         env['LIB'] = ''  # Every search path is explicit in the captured response.
         env['BALD_CACHE'] = '0'  # Time full links, not reuse of earlier samples.
@@ -110,8 +140,14 @@ def run_sample(manifest, arm, binary, directory, round_index, probe, lldb, pytho
         sample['artifacts'] = common.output_artifacts(executable)
         sample['timings_seconds']['output_hash'] = time.perf_counter() - start
         start = time.perf_counter()
-        sample['validation'] = probe.validate(manifest, executable, directory, lldb, python_home,
-                                               artifacts=sample['artifacts'])
+        identity = tuple((Path(a['path']).name, a['bytes'], a['sha256']) for a in sample['artifacts'])
+        if validated is not None and identity in validated:
+            sample['validation'] = {'passed': True, 'reused_from': validated[identity]}
+        else:
+            sample['validation'] = probe.validate(manifest, executable, directory, lldb, python_home,
+                                                   artifacts=sample['artifacts'])
+            if validated is not None and sample['validation'].get('passed'):
+                validated[identity] = str(directory)
         sample['timings_seconds']['validation'] = time.perf_counter() - start
         start = time.perf_counter()
         if [common.record(Path(r['path'])) for r in sample.get('runtime_support', [])] != sample.get('runtime_support', []):
@@ -119,6 +155,12 @@ def run_sample(manifest, arm, binary, directory, round_index, probe, lldb, pytho
         sample['timings_seconds']['runtime_support_rehash'] = time.perf_counter() - start
     except (ValueError, OSError, subprocess.TimeoutExpired, subprocess.CalledProcessError) as error:
         sample['failure'] = str(error)
+    # Keep new or failed outputs with the sample; reused bytes are already kept.
+    if link_directory != directory and 'reused_from' not in sample.get('validation', {}):
+        for artifact in sample.get('artifacts', []):
+            kept = directory / Path(artifact['path']).name
+            os.replace(artifact['path'], kept)
+            artifact['path'] = str(kept)
     save_json(directory / 'sample.json', sample)
     return sample
 
@@ -145,7 +187,12 @@ def blender_runtime(manifest: dict, directory: Path, cache: Path | None = None) 
             record = common.record(cached)
             if any(record[key] != expected[str(path)][key] for key in ('bytes', 'sha256')):
                 raise ValueError(f'Blender runtime cache differs from pinned input: {path}')
-            os.link(cached, copied)
+            # A shared link directory keeps verified runtime links between rounds.
+            if copied.exists():
+                if any(common.record(copied)[key] != record[key] for key in ('bytes', 'sha256')):
+                    raise ValueError(f'Blender runtime link differs from pinned input: {copied}')
+            else:
+                os.link(cached, copied)
             records.append({'path': str(copied), 'bytes': record['bytes'], 'sha256': record['sha256']})
     return records
 
@@ -153,9 +200,10 @@ def blender_runtime(manifest: dict, directory: Path, cache: Path | None = None) 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', type=Path, default=Path(r'D:\bald-workloads'))
-    parser.add_argument('--only', nargs='+', choices=['godot', 'ripgrep', 'sqlite', 'clang', 'lld', 'blender', 'zstd', 'cpython', 'curl', 'uv', 'cmake', 'duckdb'],
-                        default=['sqlite', 'ripgrep', 'godot', 'clang', 'lld', 'blender'])
-    parser.add_argument('--rounds', type=int, default=8)
+    parser.add_argument('--only', nargs='+', choices=['godot', 'ripgrep', 'sqlite', 'clang', 'lld', 'blender', 'zstd', 'cpython', 'curl', 'uv', 'cmake', 'duckdb', 'o3de'],
+                        default=['sqlite', 'ripgrep', 'godot', 'clang', 'lld', 'blender', 'o3de'])
+    parser.add_argument('--rounds', type=int, help='A multiple of the balanced block: 6 rounds, or 8 with LLD (default: 12, or 8 with LLD)')
+    parser.add_argument('--include-lld', action='store_true', help='Also time LLD')
     parser.add_argument('--diagnostic', action='store_true', help='One untimed-claim warmup per arm; allows an explicit existing Bald binary')
     parser.add_argument('--bald', type=Path)
     parser.add_argument('--output', type=Path)
@@ -164,8 +212,12 @@ def main():
     args = parser.parse_args()
     if os.name != 'nt':
         parser.error('Run on native Windows after loading windows-env.ps1')
-    if not args.diagnostic and (args.rounds < 8 or args.rounds % 8 or args.bald):
-        parser.error('Comparisons require a multiple of eight balanced rounds and a fresh Bald build')
+    arms = ARMS_WITH_LLD if args.include_lld else ARMS
+    block = block_rounds(arms)
+    if args.rounds is None:
+        args.rounds = 8 if args.include_lld else 12
+    if not args.diagnostic and (args.rounds < block or args.rounds % block or args.bald):
+        parser.error(f'Comparisons require a multiple of {block} balanced rounds and a fresh Bald build')
     rounds = 0 if args.diagnostic else args.rounds
     repo = Path(__file__).resolve().parent.parent
     head = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=repo, text=True).strip()
@@ -194,13 +246,18 @@ def main():
             if args.bald:
                 bald = args.bald.resolve()
             else:
-                command = ['cargo', 'build', '--locked', '--release', '-p', 'bald', '--target-dir', str(directory / 'candidate-build')]
+                # A persistent target directory rebuilds only what changed;
+                # the report records the commit built and the binary's hash.
+                target = repo / 'target' / 'bench-candidate'
+                command = ['cargo', 'build', '--locked', '--release', '-p', 'bald', '--target-dir', str(target)]
                 report['build_command'] = command
                 with (directory / 'build.log').open('wb') as log:
                     subprocess.run(command, cwd=repo, stdout=log, stderr=subprocess.STDOUT, check=True)
-                bald = directory / 'candidate-build/release/bald.exe'
-            binaries = {'bald': bald, 'rad': args.rad, 'rad-large-pages': args.rad,
-                        'lld': args.llvm / 'bin/lld-link.exe'}
+                bald = directory / 'bald.exe'
+                shutil.copyfile(target / 'release/bald.exe', bald)
+            binaries = {'bald': bald, 'rad': args.rad, 'rad-large-pages': args.rad}
+            if args.include_lld:
+                binaries['lld'] = args.llvm / 'bin/lld-link.exe'
             lldb = args.llvm / 'bin/lldb.exe'
             # LLDB 22.1.8 loads Python 3.11; a fresh host has none until the
             # debug probe would install it, after this lookup.
@@ -225,11 +282,12 @@ def main():
                 paths = [Path(item['path']) for item in manifest['inputs']] + [manifest_path, *script_paths, *binaries.values(), lldb]
                 initial = common.snapshot(paths)
                 workload = {'manifest': manifest, 'manifest_file': common.record(manifest_path), 'samples': [], 'disabled': {}}
+                validated: dict = {}
                 report['workloads'][name] = workload
                 save_json(report_path, report)
-                orders = comparison_orders(rounds)
+                orders = comparison_orders(rounds, arms)
                 workload['execution_order'] = orders
-                workload['order_design'] = 'position-and-predecessor-balanced-eight-round-blocks'
+                workload['order_design'] = f'position-and-predecessor-balanced-{block}-round-blocks'
                 for round_index, order in enumerate(orders, start=-1):
                     for arm in order:
                         if arm in workload['disabled']:
@@ -238,12 +296,13 @@ def main():
                             raise ValueError('Inputs or benchmark tools changed during comparison')
                         idle = chromium.quiet_cpu()
                         sample_dir = directory / name / f'{round_index + 1:02}-{arm}'
-                        sample = run_sample(manifest, arm, binaries[arm], sample_dir, round_index, probe, lldb, python_home)
+                        sample = run_sample(manifest, arm, binaries[arm], sample_dir, round_index, probe, lldb, python_home,
+                                            link_directory=directory / name / f'link-{arm}', validated=validated)
                         sample['pre_sample_cpu_percent'] = idle
                         workload['samples'].append(sample)
                         if 'failure' in sample:
                             workload['disabled'][arm] = sample['failure']
-                        workload['summary'] = summarize(workload['samples'], rounds)
+                        workload['summary'] = summarize(workload['samples'], rounds, arms)
                         save_json(report_path, report)
                         print(name, arm, round_index, sample.get('seconds'), sample.get('failure', 'VALIDATED'), flush=True)
                     if round_index == -1:

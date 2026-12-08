@@ -1,5 +1,3 @@
-#![cfg(target_os = "linux")]
-
 use crate::support::{cc, constructor_order, disassembly_has, gnu_ld, gnu_link_both, have, mingw_cc};
 use bald_test_support_lld::{Flavor, reference_lld};
 use bald_test_support_pe::pe::{P, bald_as_lld_link, has, pe_command, run, stderr};

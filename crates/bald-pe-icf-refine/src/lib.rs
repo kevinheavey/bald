@@ -1,5 +1,6 @@
 use bald_pe_icf_types::{Node, Target};
 use bald_pe_write_types::InputSectionRef;
+use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHasher};
 use std::hash::{Hash, Hasher};
 pub fn fold_reusing(
@@ -63,12 +64,15 @@ pub fn fold_reusing(
             *class = representatives[*class as usize];
         }
     }
-    nodes
-        .iter()
-        .enumerate()
+    // Found in parallel and inserted into a table sized once: a large link
+    // folds hundreds of thousands (Chromium's took 126 ms serially).
+    let folded: Vec<_> = (nodes.par_iter().enumerate())
         .filter_map(|(i, node)| {
             let representative = nodes[classes[i] as usize].input;
             (node.input != representative).then_some((node.input, representative))
         })
-        .collect()
+        .collect();
+    let mut folds = FxHashMap::with_capacity_and_hasher(folded.len(), Default::default());
+    folds.extend(folded);
+    folds
 }

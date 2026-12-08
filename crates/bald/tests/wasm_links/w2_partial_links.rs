@@ -1,5 +1,3 @@
-#![cfg(target_os = "linux")]
-
 use crate::harness::{BALD, LLD, W, execute, p, read, tool, tool_in, width, yaml_values};
 use bald_test_support_wasm_objects::node_runs_wasm64;
 use bald_test_support_wasm_reader::sections;

@@ -1,5 +1,3 @@
-#![cfg(target_os = "linux")]
-
 use crate::support::bald_as;
 use crate::support::lld_link;
 use bald_test_support_lld::{Flavor, reference_lld_path};
@@ -73,7 +71,7 @@ fn lld_optional_include_imports_a_name_only_an_import_library_defines() {
 fn pdb_modules(pdb: &Path, dir: &Path) -> Vec<String> {
     let output = Command::new("llvm-pdbutil").args(["dump", "--modules"]).arg(pdb).output().unwrap();
     assert!(output.status.success(), "llvm-pdbutil: {}", stderr(&output));
-    let prefix = format!("{}/", dir.display());
+    let prefix = format!("{}{}", dir.display(), std::path::MAIN_SEPARATOR);
     String::from_utf8_lossy(&output.stdout)
         .lines()
         .filter_map(|line| line.split_once("| `").map(|(_, rest)| rest.split('`').next().unwrap_or("").to_string()))
@@ -116,7 +114,7 @@ fn lld_mingw_lto_pdb_modules_are_the_lto_objects_lld_names() {
         assert!(output.status.success(), "{who} links: {}", stderr(&output));
         let modules: Vec<String> = pdb_modules(&pdb, &dir)
             .into_iter()
-            .map(|m| m.replace(&format!("{}/", t.dir.path().display()), ""))
+            .map(|m| m.replace(&format!("{}{}", t.dir.path().display(), std::path::MAIN_SEPARATOR), ""))
             .collect();
         lists.push(modules);
     }

@@ -219,6 +219,8 @@ def prepare() -> dict[str, str]:
         if workload.run_with is None:
             continue
         if not workload.run_with.is_file():
+            bench_manifest.fetch_published_corpus(workload.run_with.parent)
+        if not workload.run_with.is_file():
             raise SystemExit(
                 f"scorecard: missing held-out capture {workload.run_with}; "
                 f"capture it with {workload.capture_tool}"

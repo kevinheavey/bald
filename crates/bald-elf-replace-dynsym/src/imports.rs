@@ -2,6 +2,7 @@ use bald_elf_replace_elf::{Symbol, string, u16_at, u32_at};
 use bald_elf_replace_image::Image;
 use bald_elf_types::{DT_NEEDED, SHN_UNDEF, STB_GLOBAL, STB_WEAK, STT_FUNC, STT_GNU_IFUNC};
 
+#[derive(Clone)]
 pub struct NewImport {
     pub name: Vec<u8>,
     /// The default version its libraries define it with.

@@ -85,7 +85,7 @@ fn ordinary_binding_step() {
     let weak: bool = kani::any();
     if kani::any() {
         let source = symbol();
-        let policy = DefinitionPolicy { allow_multiple_def: kani::any(), lld_duplicates: kani::any() };
+        let policy: DefinitionPolicy = kani::any();
         // Direct input objects arrive in load order. The displaced-history
         // callback records archive/DSO metadata and only borrows the old global.
         let collision =

@@ -1,0 +1,16 @@
+[package]
+name = "bald-elf-replace-replan"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-elf-replace-image.workspace = true
+bald-elf-replace-plan.workspace = true
+
+[lints]
+workspace = true
