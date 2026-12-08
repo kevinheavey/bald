@@ -492,7 +492,7 @@ pub fn finish_link_expanded<'link>(
             &discarded,
             None,
         )?;
-        let alignment_padding = bald_elf_partial_align::prepare(&files, &mut bin, arch, args.elf.linking.ld_lld)?;
+        let alignment_padding = bald_elf_partial_align::prepare(&files, &mut bin, arch)?;
         let script = args.elf.script.script_sections.as_deref();
         let script_reuse = bald_relink_reuse::ReuseStore::ElfPartialScript.open_derived(input_context.cache_read());
         let policy = (arch, args.elf.linking.ld_lld, args.elf.linking.orphan_handling);
