@@ -1,0 +1,21 @@
+[package]
+name = "bald-arm-exidx-relocatable"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-arm-exidx.workspace = true
+bald-elf-arm.workspace = true
+bald-elf-types.workspace = true
+bald-input-types.workspace = true
+bald-layout-merge-types.workspace = true
+bald-layout-placement.workspace = true
+rustc-hash.workspace = true
+
+[lints]
+workspace = true

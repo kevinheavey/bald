@@ -950,6 +950,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-arm-exidx-relocatable"
+version = "1.0.0"
+dependencies = [
+ "bald-arm-exidx",
+ "bald-elf-arm",
+ "bald-elf-types",
+ "bald-input-types",
+ "bald-layout-merge-types",
+ "bald-layout-placement",
+ "rustc-hash",
+]
+
+[[package]]
 name = "bald-arm-mapping"
 version = "1.0.0"
 dependencies = [
@@ -6084,6 +6097,7 @@ dependencies = [
  "bald-arithmetic",
  "bald-arm-attributes",
  "bald-arm-exidx",
+ "bald-arm-exidx-relocatable",
  "bald-arm-purecode",
  "bald-balanced-order",
  "bald-balanced-order-types",
@@ -12605,7 +12619,9 @@ dependencies = [
  "anyhow",
  "bald-args-diagnostics",
  "bald-arithmetic",
+ "bald-arm-exidx-relocatable",
  "bald-elf-abi",
+ "bald-elf-arm",
  "bald-elf-byteorder",
  "bald-elf-partial-align",
  "bald-elf-sh4",

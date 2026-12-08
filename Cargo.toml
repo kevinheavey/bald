@@ -101,6 +101,7 @@ bald-arm-be8 = { path = "crates/bald-arm-be8", version = "1.0.0" }
 bald-arm-cmse = { path = "crates/bald-arm-cmse", version = "1.0.0" }
 bald-arm-errata = { path = "crates/bald-arm-errata", version = "1.0.0" }
 bald-arm-exidx = { path = "crates/bald-arm-exidx", version = "1.0.0" }
+bald-arm-exidx-relocatable = { path = "crates/bald-arm-exidx-relocatable", version = "1.0.0" }
 bald-arm-mapping = { path = "crates/bald-arm-mapping", version = "1.0.0" }
 bald-arm-purecode = { path = "crates/bald-arm-purecode", version = "1.0.0" }
 bald-arm-symbol-state = { path = "crates/bald-arm-symbol-state", version = "1.0.0" }
