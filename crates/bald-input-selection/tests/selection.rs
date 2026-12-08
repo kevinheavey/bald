@@ -86,20 +86,18 @@ fn first_existing_candidate_and_miss_prefix() {
 }
 
 #[cfg(unix)]
-#[kani::proof]
-#[kani::unwind(8)]
-fn exact_namespec_is_appended_to_the_directory() {
+mod unix_paths {
     use bald_input_selection::wasm::candidate_path;
     use std::os::unix::ffi::OsStrExt;
     use std::path::Path;
 
-    // Compare the actual bytes. Path equality normalizes repeated separators.
-    // Expected prefixes are from llvm::sys::path::append in POSIX style.
-    let byte = kani::any::<u8>();
-    kani::assume(byte.is_ascii_lowercase());
-    let bytes = [b'/', b'/', b'/', byte];
-    let name = std::str::from_utf8(&bytes).unwrap();
-    let check = |dir: &str, name: &str, prefix: &[u8]| {
+    // Expected prefixes come from llvm::sys::path::append in POSIX style.
+    // Compare bytes because Path equality normalizes repeated separators.
+    fn check(dir: &str, leading_slashes: usize, prefix: &[u8]) {
+        let byte = kani::any::<u8>();
+        kani::assume(byte.is_ascii_lowercase());
+        let bytes = [b'/', b'/', b'/', byte];
+        let name = std::str::from_utf8(&bytes[3 - leading_slashes..]).unwrap();
         let path = candidate_path(Path::new(dir), name);
         let result = path.as_os_str().as_bytes();
         assert_eq!(result.len(), prefix.len() + 1);
@@ -107,16 +105,26 @@ fn exact_namespec_is_appended_to_the_directory() {
             assert_eq!(result[at], *wanted);
         }
         assert_eq!(result[prefix.len()], byte);
-    };
-    match kani::any::<u8>() % 7 {
-        0 => check("", name, b"///"),
-        1 => check("d", &name[3..], b"d/"),
-        2 => check("d", &name[2..], b"d/"),
-        3 => check("d", name, b"d///"),
-        4 => check("d/", name, b"d/"),
-        5 => check("/d", &name[2..], b"/d/"),
-        _ => check("/d/", name, b"/d/"),
     }
+
+    // Isolate the PathBuf allocations for each shape in its own solver run.
+    macro_rules! path_case {
+        ($name:ident, $dir:literal, $slashes:literal, $prefix:literal) => {
+            #[kani::proof]
+            #[kani::unwind(8)]
+            fn $name() {
+                check($dir, $slashes, $prefix);
+            }
+        };
+    }
+
+    path_case!(empty_directory, "", 3, b"///");
+    path_case!(relative_name, "d", 0, b"d/");
+    path_case!(rooted_name, "d", 1, b"d/");
+    path_case!(multiple_leading_slashes, "d", 3, b"d///");
+    path_case!(trailing_directory_slash, "d/", 3, b"d/");
+    path_case!(absolute_directory, "/d", 1, b"/d/");
+    path_case!(absolute_directory_with_trailing_slash, "/d/", 3, b"/d/");
 }
 
 #[kani::proof]
