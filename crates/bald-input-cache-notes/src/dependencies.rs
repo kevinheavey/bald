@@ -18,8 +18,8 @@ struct State {
     next_batch: usize,
     groups: FxHashMap<(usize, usize), usize>,
     positions: FxHashMap<PathBuf, (usize, usize, usize)>,
-    /// Bumped by every change, so a reader can reuse a snapshot.
-    changes: u64,
+    /// Bumped whenever recorded paths change other than by appending.
+    rewrites: u64,
 }
 
 impl Ledger {
@@ -38,14 +38,23 @@ impl Ledger {
                 .is_none()
         {
             state.paths.push(path.to_path_buf());
-            state.changes += 1;
         }
     }
 
-    /// A count that changes whenever the ledger does: a `snapshot` taken
-    /// at the same count is still current.
-    pub fn changes(&self) -> u64 {
-        self.state().map_or(0, |state| state.changes)
+    /// The paths recorded since `cursor` last read them, unordered and
+    /// possibly repeated, and whether the reader must first forget what it
+    /// read before: true when earlier entries have changed since (and for a
+    /// new cursor), the paths then being all of them.
+    pub fn paths_since(&self, cursor: &mut Option<(u64, usize)>) -> (bool, Vec<PathBuf>) {
+        let Some(state) = self.state() else {
+            return (cursor.replace((0, 0)).is_none(), Vec::new());
+        };
+        let (restart, from) = match *cursor {
+            Some((rewrites, read)) if rewrites == state.rewrites => (false, read),
+            _ => (true, 0),
+        };
+        *cursor = Some((state.rewrites, state.paths.len()));
+        (restart, state.paths[from..].to_vec())
     }
 
     /// Run a read ahead of its input's selection, returning what it would
@@ -80,7 +89,6 @@ impl Ledger {
     /// Order groups by input position, then paths by their group's sequence.
     pub fn note(&self, path: &Path, group: (usize, usize)) {
         if let Some(mut state) = self.state() {
-            state.changes += 1;
             let sequence = state.groups.entry(group).or_default();
             let position = (group.0, group.1, *sequence);
             *sequence += 1;
@@ -95,7 +103,7 @@ impl Ledger {
         let Some(notes) = crate::DecodedCacheNotes::decode(data, at) else {
             return;
         };
-        state.changes += 1;
+        state.rewrites += 1;
         // A full link lists its inputs, not the toolchain it checked.
         let tools = crate::null_only::tools(data, at);
         let paths = notes
@@ -121,7 +129,7 @@ impl Ledger {
 
     pub fn forget(&self, paths: &[PathBuf]) {
         if let Some(mut state) = self.state() {
-            state.changes += 1;
+            state.rewrites += 1;
             state.paths.retain(|path| !paths.contains(path));
         }
     }
