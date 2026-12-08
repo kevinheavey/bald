@@ -67,7 +67,7 @@ fn excluded_archive_definitions_are_not_exported() {
 }
 
 #[test]
-fn matching_version_globals_release_excluded_ir_for_each_export_request() {
+fn matching_version_globals_keep_excluded_ir_internal_for_each_export_request() {
     for lld in [false, true] {
         for text in ["V1 { global: x; local: *; };", "{ global: x; local: *; };"] {
             let script = bald_version_script::VersionScript::parse_with(text, lld).unwrap();
@@ -93,14 +93,10 @@ fn matching_version_globals_release_excluded_ir_for_each_export_request() {
                             version_script: Some(&script),
                             ..options()
                         };
-                        let expected = if lld && dynamic_list.is_some() {
-                            LDPR_PREVAILING_DEF
-                        } else if lld && exports_all {
-                            LDPR_PREVAILING_DEF_IRONLY_EXP
-                        } else {
-                            LDPR_PREVAILING_DEF_IRONLY
-                        };
-                        assert_eq!(build_resolutions(&claimed, &native, opts).unwrap().values[0].1, [expected]);
+                        // --exclude-libs wins over the version script, as
+                        // without LTO (LLD #91460 released the member).
+                        let values = build_resolutions(&claimed, &native, opts).unwrap().values;
+                        assert_eq!(values[0].1, [LDPR_PREVAILING_DEF_IRONLY]);
                     }
                 }
             }

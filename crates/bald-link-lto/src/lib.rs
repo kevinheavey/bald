@@ -255,12 +255,7 @@ fn claim_inputs<'link: 'names, 'names>(
                     if excluded && !symbol_options.extraction.ld_lld {
                         let defined = [LDPK_DEF, LDPK_WEAKDEF, LDPK_COMMON];
                         for symbol in symbols.iter().filter(|s| defined.contains(&s.kind)) {
-                            if !symbol_options
-                                .version_script
-                                .is_some_and(|script| script.overrides_archive_exclusion(&symbol.name))
-                            {
-                                excluded_symbols.insert(symbol.name.clone());
-                            }
+                            excluded_symbols.insert(symbol.name.clone());
                         }
                     }
                     claimed_bytes = claimed_bytes.saturating_add(unit.data.len());
@@ -624,11 +619,6 @@ pub fn run<'link: 'options, 'options>(
             ir.get_or_insert_with(Default::default).common_bindings = std::mem::take(&mut native.common_bindings);
         }
     }
-    let overrides_exclusion = |name: &[u8], common| {
-        options.symbols.version_script.is_some_and(|script| script.overrides_archive_exclusion(name))
-            && (options.symbols.exports_all
-                || options.symbols.dynamic_list.is_some_and(|list| list.matches(name, common)))
-    };
     let common_exclusions = if options.symbols.extraction.ld_lld {
         bald_lld_common_owners::exclusions(
             &kept,
@@ -636,7 +626,6 @@ pub fn run<'link: 'options, 'options>(
             selection.as_ref().and_then(|s| s.index_order.as_deref()),
             &claimed,
             options.symbols.exclude_libs,
-            |name| overrides_exclusion(name, true),
         )
     } else {
         Vec::new()
@@ -667,7 +656,7 @@ pub fn run<'link: 'options, 'options>(
         if !common_exclusions.is_empty() {
             ir.get_or_insert_with(Default::default).common_exclusions = common_exclusions;
         }
-        excluded_symbols = bald_lto_symbols::order::excluded(&claimed, &resolutions, overrides_exclusion);
+        excluded_symbols = bald_lto_symbols::order::excluded(&claimed, &resolutions);
     }
     if (options.symbols.extraction.ld_lld || options.symbols.no_undefined_version)
         && (options.symbols.version_script.is_some()
@@ -702,7 +691,7 @@ pub fn run<'link: 'options, 'options>(
     let native_preempted = (!options.symbols.extraction.ld_lld)
         .then(|| bald_link_lto_generated::preemption::native_names(&claimed, &resolutions, &native));
     let mut generated_at = if options.symbols.extraction.ld_lld {
-        kept.len()
+        bald_link_lto_generated::index_order::lld_position(&kept_positions, &claimed)
     } else {
         let at = bald_link_lto_generated::index_order::read_frontier(
             &kept,
@@ -786,7 +775,7 @@ pub fn run<'link: 'options, 'options>(
         generated,
         (options.plugin.kind, report_names.as_ref().map(|names| (options.plugin.output, names))),
         options.libraries,
-        (options.symbols.wrap, &strong, &gcc_objects, native_preempted.as_ref()),
+        ((options.symbols.wrap, ir.as_deref()), &strong, &gcc_objects, native_preempted.as_ref()),
     )?;
     if !options.symbols.extraction.ld_lld {
         retain_shared(&mut out, generated_at..generated_at + generated_count, (&kept_positions, &claimed), &native);

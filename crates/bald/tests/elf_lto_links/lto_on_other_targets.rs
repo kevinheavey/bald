@@ -57,8 +57,8 @@ impl Case {
 /// `a.o` (native) and `b.o` (fat) the `.init_array` is `m, b, a` and the
 /// program prints `ctor main`, `ctor fb`, `ctor fa`. Seen identically with
 /// GNU ld 2.44 for x86-64 and aarch64 (qemu); LLD 23 links fat objects from
-/// machine code unless `--fat-lto-objects`, so the ld.lld personality is
-/// right.
+/// machine code unless `--fat-lto-objects`, and so does the ld.lld
+/// personality.
 #[test]
 fn gnu_llvmgold_claims_clang_fat_lto_objects_from_their_bitcode() {
     if !have(compiler()) || llvm_gold().is_none() {
@@ -105,7 +105,9 @@ fn gnu_llvmgold_claims_clang_fat_lto_objects_from_their_bitcode() {
     assert!(out.status.success(), "lld-mode link: {}", String::from_utf8_lossy(&out.stderr));
     let run = Command::new(case.dir.join("native")).output().unwrap();
     assert!(run.status.success());
-    assert_eq!(String::from_utf8_lossy(&run.stdout), "ctor fa\nctor fb\nctor main\n3\n");
+    // The generated object takes the place of the first bitcode file, `m.o`,
+    // not the end of the link (LLD #38738), while `b.o` stays machine code.
+    assert_eq!(String::from_utf8_lossy(&run.stdout), "ctor main\nctor fa\nctor fb\n3\n");
 }
 
 /// The AArch64 cross GCC with its LTO back end, qemu-user and the glibc

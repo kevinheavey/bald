@@ -383,7 +383,6 @@ fn lld_86047_just_symbols_do_not_clash_with_object_definitions() {
 /// archive, but not when they were LTO bitcode and a version script named
 /// them global; GNU ld (and LLD without LTO) make them local.
 #[test]
-#[ignore = "Bald shares LLD #91460: LTO archive members stay exported despite --exclude-libs ALL with a version script"]
 fn lld_91460_exclude_libs_hides_lto_archive_members_despite_version_script() {
     if !ready(&["clang++", "llvm-ar"]) {
         return;
