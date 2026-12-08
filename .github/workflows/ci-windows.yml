@@ -128,7 +128,7 @@ jobs:
           # Every bald test target: PE links natively, and ELF, Mach-O and
           # Wasm links cross from a Windows host. Targets gated to other
           # hosts compile to empty binaries.
-          cargo test --config .github/windows-native-tests.toml --profile ci-test --locked -p bald --tests -- --nocapture
+          cargo test --config .github/windows-native-tests.toml --profile ci-test --locked -p bald --tests --no-fail-fast -- --nocapture
           exit $LASTEXITCODE
       - name: Report compiler cache statistics
         if: matrix.job == 'windows'

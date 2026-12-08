@@ -287,7 +287,12 @@ its objects have debug information. So a clang release build with debug
 information is incremental: pass `--no-incremental`, or set
 `BALD_INCREMENTAL=0` where the command line is out of reach
 (`BALD_INCREMENTAL=1` is `--incremental`). An incremental LTO
-link keeps a ThinLTO or GCC LTO cache beside its output.
+link keeps a ThinLTO or GCC LTO cache beside its output. The room is
+written out as zeros, which keeps a large link alone fastest; a large new
+output linked while the machine is busy (dirty pages waiting to be written,
+or more runnable tasks than CPUs, as when Cargo links many test binaries at
+once) leaves it as holes instead, which take no disk space. The output's
+bytes are the same either way.
 
 Gold's `--incremental-full` and other `--incremental-*` modes are rejected;
 they do not map to Bald's relink cache. Use `--incremental` to enable Bald's

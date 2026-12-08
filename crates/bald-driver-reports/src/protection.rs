@@ -95,6 +95,11 @@ fn guarded_transaction(args: &Args<'_>, context: &InputContext<'_>, has_image: b
         cached.restore(loaded.notes, loaded.notes_off);
         cached.snapshot().into_iter().map(|path| bald_chroot::resolve(root.as_deref(), &path).into_owned()).collect()
     });
+    // The fixed inputs and the ledger's, kept up to date across outputs:
+    // the ledger only grows between them, by fewer paths than it holds
+    // (Chromium's 24k, for each of three outputs).
+    let fixed: Inputs = declared.into_iter().chain(cached).collect();
+    let known = std::sync::Mutex::new((None, Inputs::default()));
     OutputTransaction::default().with_artifact_check(Box::new(move |path, publishing| {
         if publishing && has_image && path == output {
             // Native personality rules govern the image's own input aliasing.
@@ -103,9 +108,13 @@ fn guarded_transaction(args: &Args<'_>, context: &InputContext<'_>, has_image: b
         let stdout = path.as_os_str() == "-";
         let destination = if stdout { Path::new("/dev/stdout") } else { path };
         let Ok(identity) = bald_output_stage::followed_identity(destination) else { return Ok(()) };
-        let dependencies = ledger.snapshot();
-        let resolved: Vec<_> = dependencies.iter().map(|input| bald_chroot::resolve(root.as_deref(), input)).collect();
-        let inputs = declared.iter().chain(&cached).map(PathBuf::as_path).chain(resolved.iter().map(|p| p.as_ref()));
+        let mut known = known.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let (cursor, inputs) = &mut *known;
+        let (restart, recorded) = ledger.paths_since(cursor);
+        if restart {
+            inputs.clone_from(&fixed);
+        }
+        inputs.extend(recorded.iter().map(|input| bald_chroot::resolve(root.as_deref(), input).into_owned()));
         if let Some(input) = conflicting_input(destination, identity, inputs, &entries) {
             return Err(bald_special_output::artifact_overwrites_input(path, input));
         }
@@ -113,13 +122,15 @@ fn guarded_transaction(args: &Args<'_>, context: &InputContext<'_>, has_image: b
     }))
 }
 
+/// Each input path once.
+type Inputs = rustc_hash::FxHashSet<PathBuf>;
+
 fn conflicting_input<'a>(
     destination: &Path,
     identity: bald_output_stage::FileIdentity,
-    inputs: impl Iterator<Item = &'a Path>,
+    inputs: &'a Inputs,
     entries: &Entries,
 ) -> Option<&'a Path> {
-    let inputs: rustc_hash::FxHashSet<_> = inputs.collect();
     let aliases = |input: &&Path| bald_output_stage::followed_identity(input).ok() == Some(identity);
     // A singly linked destination can only alias another spelling of its own
     // name or a symlink. Amortize that check across object directories.
@@ -128,7 +139,7 @@ fn conflicting_input<'a>(
     {
         return find_in_directories(inputs, name.as_encoded_bytes(), aliases, entries);
     }
-    inputs.into_iter().find(aliases)
+    inputs.iter().map(PathBuf::as_path).find(aliases)
 }
 
 /// The on-disk name of `destination` when it is a regular file with one link.
@@ -201,7 +212,7 @@ fn ascii_name(path: &Path) -> Option<std::ffi::OsString> {
 }
 
 fn find_in_directories<'a>(
-    inputs: rustc_hash::FxHashSet<&'a Path>,
+    inputs: &'a Inputs,
     target_name: &[u8],
     aliases: impl Fn(&&Path) -> bool,
     entries: &Entries,
@@ -209,7 +220,7 @@ fn find_in_directories<'a>(
     let mut directories = rustc_hash::FxHashMap::<_, Vec<_>>::default();
     for input in inputs {
         let parent = input.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
-        directories.entry(parent).or_default().push(input);
+        directories.entry(parent).or_default().push(input.as_path());
     }
     for (parent, inputs) in directories {
         if inputs.len() < 16 {

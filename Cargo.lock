@@ -31,7 +31,7 @@ checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 
 [[package]]
 name = "bald"
-version = "1.0.1"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-aarch64-encoding",
@@ -211,7 +211,7 @@ dependencies = [
 
 [[package]]
 name = "bald-archive-extract"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "bald-archive-providers",
@@ -1763,7 +1763,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-elf"
-version = "1.0.1"
+version = "1.0.0"
 dependencies = [
  "bald-build-runtime",
  "bald-bumpalloc",
@@ -2712,7 +2712,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-memory"
-version = "2.0.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-arena-stock",
@@ -2733,6 +2733,7 @@ dependencies = [
  "bald-pool-topology",
  "bald-rayon",
  "bald-resolve-types",
+ "bald-write-pressure",
  "tempfile",
 ]
 
@@ -4786,7 +4787,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-notes"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-env",
@@ -5345,7 +5346,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-probe"
-version = "1.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-input-cache-state",
@@ -5390,7 +5391,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-scan"
-version = "2.0.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -5516,7 +5517,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-types"
-version = "2.0.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -8980,7 +8981,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho"
-version = "1.0.1"
+version = "1.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-build-runtime",
@@ -12308,6 +12309,7 @@ dependencies = [
  "anyhow",
  "bald-error",
  "bald-error-core",
+ "bald-execution",
  "bald-output-clone",
  "bald-output-stage",
  "bald-output-windows-map",
@@ -12969,8 +12971,10 @@ dependencies = [
  "bald-binary-read",
  "bald-error",
  "bald-input-file-name",
+ "bald-pdb-index",
  "bald-pdb-linker",
  "bald-pdb-model",
+ "bald-rayon",
  "rustc-hash",
 ]
 
@@ -13068,7 +13072,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-index"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -13814,7 +13818,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-scan"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-archive-extract",
@@ -13845,8 +13849,9 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-types"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
+ "anyhow",
  "bald-archive-extract",
  "bald-coff",
  "bald-coff-archive",
@@ -13989,6 +13994,7 @@ dependencies = [
  "bald-icf-partition",
  "bald-pe-icf-types",
  "bald-pe-write-types",
+ "bald-rayon",
  "bald-relink-reuse",
  "rustc-hash",
 ]
@@ -17139,7 +17145,7 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-extract-types"
-version = "2.0.0"
+version = "1.0.0"
 dependencies = [
  "bald-dynamic",
  "bald-input-script",
@@ -17153,7 +17159,7 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-extract-unordered"
-version = "2.0.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-env",
@@ -17318,7 +17324,7 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-load-order"
-version = "2.0.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -17368,7 +17374,7 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-occ"
-version = "2.0.0"
+version = "1.0.0"
 dependencies = [
  "bald-input-types",
  "bald-parallel-write",
@@ -18277,7 +18283,7 @@ dependencies = [
 
 [[package]]
 name = "bald-section-hints"
-version = "1.1.0"
+version = "1.0.0"
 dependencies = [
  "bald-elf-abi",
  "bald-elf-types",
@@ -19004,7 +19010,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm"
-version = "1.0.1"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
@@ -20406,6 +20412,13 @@ dependencies = [
  "bald-input-storage",
  "bald-resolve-types",
  "rustc-hash",
+]
+
+[[package]]
+name = "bald-write-pressure"
+version = "1.0.0"
+dependencies = [
+ "bald-pool-topology",
 ]
 
 [[package]]

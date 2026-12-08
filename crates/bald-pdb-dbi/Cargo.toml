@@ -12,9 +12,11 @@ rust-version.workspace = true
 bald-binary-read.workspace = true
 bald-error.workspace = true
 bald-input-file-name.workspace = true
+bald-pdb-index.workspace = true
 bald-pdb-linker.workspace = true
 bald-pdb-model.workspace = true
 anyhow.workspace = true
+rayon.workspace = true
 rustc-hash.workspace = true
 
 [dev-dependencies]
