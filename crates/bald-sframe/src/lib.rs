@@ -198,7 +198,7 @@ pub fn plan(
         })
         .collect::<Result<Vec<_>>>()?;
     let mut merged: Option<Plan> = None;
-    for input in parsed {
+    for (input, section) in parsed.into_iter().zip(inputs) {
         let input = match input {
             Ok(input) => input,
             Err(reason) => return Ok(Err(reason)),
@@ -213,7 +213,9 @@ pub fn plan(
             big_endian: input.big_endian,
         });
         if input.version != plan.version {
-            return Ok(Err(MIXED_VERSIONS.into()));
+            // Name the input, as GNU ld does since PR 33849.
+            let (file, version) = (&files[section.file().index()].name, input.version);
+            return Ok(Err(format!("{file}: {MIXED_VERSIONS} (v{version} here, v{} before)", plan.version)));
         }
         if (input.abi, input.big_endian) != (plan.abi, plan.big_endian) {
             return Ok(Err("inputs disagree on the SFrame ABI".into()));
