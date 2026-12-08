@@ -71,3 +71,25 @@ pub fn slots(args: &LinkArgs<'_, '_>, arch: Arch, files: &[FileRef<'_>]) -> bool
             || !elf.layout.eh_frame_hdr
             || !files.iter().any(unwinds))
 }
+
+/// Whether direct, uniquely named inputs and ordinary default-script roots
+/// suffice to describe section collection for this command.
+pub fn ordinary_gc(args: &LinkArgs<'_, '_>, direct: usize) -> bool {
+    let elf = args.elf;
+    elf.layout.gc_sections
+        && elf.output_kind == OutputKind::Executable
+        && !elf.linking.gc_keep_exported
+        && !elf.linking.export_dynamic
+        && args.common.icf == bald_args_common::IcfArg::None
+        && elf.dynamic.version_script.is_none()
+        && elf.dynamic.defsyms.is_empty()
+        && elf.dynamic.defsym_aliases.is_empty()
+        && !elf.script.replaces_default_script
+        && elf.layout.content.discard_sections.is_empty()
+        && elf.layout.section_ordering_script.is_none()
+        && elf.script.script_sections.is_none()
+        && direct == args.common.inputs.len()
+        && args.common.inputs.iter().all(|input| {
+            input.direct && !input.binary && !input.weak && !input.lazy && !input.whole_archive && input.group == 0
+        })
+}

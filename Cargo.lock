@@ -3050,6 +3050,7 @@ dependencies = [
 name = "bald-elf-replace-admit"
 version = "1.0.0"
 dependencies = [
+ "bald-args-common",
  "bald-args-elf",
  "bald-elf-types",
  "bald-input-types",
@@ -3420,6 +3421,7 @@ name = "bald-elf-replace-moves"
 version = "1.0.0"
 dependencies = [
  "bald-elf-replace",
+ "bald-elf-replace-eh",
  "bald-elf-replace-image",
  "bald-elf-replace-inputs",
  "bald-elf-replace-object",

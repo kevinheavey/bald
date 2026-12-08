@@ -12,6 +12,8 @@ pub type Pinned = bald_elf_replace_copies::entry::Pinned;
 /// Where a changed object is in the image now.
 #[derive(Default)]
 pub struct Old {
+    /// Exact reachability when the complete static input graph was available.
+    pub gc_live: Option<Vec<bool>>,
     pub gnu_calls: Vec<(u32, u64, u64)>,
     /// The globals whose addresses its placed code took, as the cache has their names.
     pub addressed: Vec<(u32, u64, u64)>,
@@ -283,7 +285,7 @@ pub fn plan(
             }
         }
         for (i, discarded) in discarded.iter_mut().enumerate() {
-            *discarded |= dropped(i);
+            *discarded |= dropped(i) || old.gc_live.as_ref().is_some_and(|live| !live[i]);
         }
         discarded_sections.push(discarded);
     }
@@ -702,7 +704,8 @@ fn liveness(
             (0..object.elf.sections.len())
                 .filter(|&i| !object.ignored_by_patch(i) && !discarded[k][i] && old.present.is_none())
                 .filter(|&i| {
-                    !options.gc
+                    old.gc_live.is_some()
+                        || !options.gc
                         || !definitions[k].pinned_in[i].is_empty()
                         || exported[i]
                         || object.elf.sections[i].flags & SHF_GNU_RETAIN != 0

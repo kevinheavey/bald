@@ -15,6 +15,8 @@ pub struct Attempt {
     changes: ForeignChanges,
     state: Option<bald_elf_replace_state::Fetching>,
     gc: bool,
+    ordinary_gc: bool,
+    default_hooks: [bool; 2],
     relax: bool,
     lld: bool,
     dead_reloc: Vec<(String, u64)>,
@@ -131,6 +133,8 @@ pub fn prepare(
         changes,
         state,
         gc: elf.layout.gc_sections,
+        ordinary_gc: bald_elf_replace_admit::ordinary_gc(args, eager.len()),
+        default_hooks: [args.common.init.is_none(), elf.linking.fini.is_none()],
         relax: elf.optimization.relax,
         lld: elf.linking.ld_lld,
         dead_reloc: elf.linking.z_flags.dead_reloc.clone(),
@@ -398,6 +402,11 @@ fn place(
     // The imports no section the patch keeps turned out to use: those it
     // would add, and those of earlier patches.
     let settled = std::cell::RefCell::new((Vec::new(), Vec::new(), Vec::new()));
+    let population = if attempt.ordinary_gc && attempt.changes.churn.is_none() && attempt.exports.is_none() {
+        bald_elf_replace_moves::population::read(&parsed, &shelf, &changed, &attempt.required, attempt.default_hooks)?
+    } else {
+        None
+    };
     let (mut patched, bounds_unused) = 'round: loop {
         // Before the unchanged inputs are read: a full link is the answer.
         let grows = attempt.exports.as_ref().is_some_and(|policy| policy.grows);
@@ -415,6 +424,9 @@ fn place(
         let complete::Completed { changed: all, mut unused, wanted } =
             complete::complete(loaded, &parsed, state.as_ref(), std::mem::take(&mut changed), &shelf, &tables, grows)?;
         changed = all;
+        if let Some(population) = &population {
+            population.apply(&parsed, &shelf, &mut changed, &mut unused)?;
+        }
         // Completion and movement can admit owners after the initial inputs.
         for input in &mut changed {
             input.old.gnu_calls.retain(|key| hidden_call_targets.contains(key));

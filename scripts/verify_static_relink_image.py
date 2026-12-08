@@ -33,7 +33,7 @@ def mapped(elf, addr, size, flags):
     return elf.data[start:start + stored] + bytes(size - stored)
 
 
-def unwind_records(elf, placements):
+def unwind_records(elf, placements, discarded=()):
     records = []
     for section in (s for s in elf.sections if s["name"] == ".eh_frame" and s["size"]):
         raw = elf.body(section)
@@ -47,8 +47,9 @@ def unwind_records(elf, placements):
         for offset, info, addend in struct.iter_unpack("<QQq", elf.body(table)):
             symbol = symbols[info >> 32]
             require((info & 0xffffffff) == 2 and symbol["bind"] == 0
-                    and symbol["shndx"] in placements and offset not in starts, "unsupported FDE relocation")
-            starts[offset] = placements[symbol["shndx"]] + symbol["value"] + addend
+                    and (symbol["shndx"] in placements or symbol["shndx"] in discarded) and offset not in starts, "unsupported FDE relocation")
+            starts[offset] = (None if symbol["shndx"] in discarded else
+                              placements[symbol["shndx"]] + symbol["value"] + addend)
         at = 0
         cies = {}
         while at < len(raw):
@@ -67,13 +68,15 @@ def unwind_records(elf, placements):
                 require(length >= 13 and at + 8 in starts, "missing FDE PC relocation")
                 require(raw[at + 16] == 0, "unsupported FDE augmentation")
                 span, = struct.unpack_from("<I", raw, at + 12)
-                records.append((starts.pop(at + 8), span, cies[at + 4 - back], raw[at + 16:end]))
+                start = starts.pop(at + 8)
+                if start is not None:
+                    records.append((start, span, cies[at + 4 - back], raw[at + 16:end]))
             at = end
         require(not starts, "unconsumed FDE relocation")
     return records
 
 
-def compare(work, objects, image=None):
+def compare(work, objects, image=None, *, gc=False):
     elf = Elf((work / "out").read_bytes() if image is None else image)
     require((elf.is64, elf.e, elf.type, elf.machine) == (True, "<", 2, 62), "expected x86-64 ET_EXEC")
     require(all(p["type"] not in (2, 3) for p in elf.segments), "dynamic executable")
@@ -91,19 +94,45 @@ def compare(work, objects, image=None):
     syms = symbols(elf)
     pieces = []
     frames = []
-    files = {obj: Elf((work / obj).read_bytes()) for obj in objects}
+    files = {}
+    for path in objects:
+        data = (work / path).read_bytes()
+        if gc and data.startswith(b"!<arch>\n"):
+            require(re.fullmatch(r"[A-Za-z0-9_]+[.]a", path), "expected a simple archive basename")
+            members = subprocess.check_output(["ar", "t", path], cwd=work, text=True).splitlines()
+            require(len(members) == len(set(members)), "ambiguous archive member names")
+            for member in members:
+                require(re.fullmatch(r"[A-Za-z0-9_]+[.]o", member), "expected a simple member basename")
+                files[f"{path}:{member}"] = Elf(subprocess.check_output(["ar", "p", path, member], cwd=work))
+        else:
+            require(re.fullmatch(r"[A-Za-z0-9_]+[.]o", path), "expected a simple object basename")
+            files[path] = Elf(data)
     defined = {obj: symbols(input_elf) for obj, input_elf in files.items()}
     counts = Counter(name for names in defined.values() for name in names)
+    if gc:
+        # This first fresh link chooses live sections before we inspect any
+        # candidate placement. Each contribution in this fixture has an
+        # externally visible, unique symbol to witness that choice.
+        subprocess.run(["ld.bfd", "-static", "--gc-sections", "-e", "_start", "-o", "fresh", *objects],
+                       cwd=work, check=True)
+        fresh = symbols(Elf((work / "fresh").read_bytes()))
     for obj, input_elf in files.items():
-        require(re.fullmatch(r"[A-Za-z0-9_]+[.]o", obj), "use a simple object basename in the reference script")
         require((input_elf.is64, input_elf.e, input_elf.type, input_elf.machine) == (True, "<", 1, 62),
                 "expected x86-64 ET_REL")
         placements = {}
+        discarded = set()
         for s in input_elf.sections:
             if not s["flags"] & 2 or not s["size"] or s["name"] == ".eh_frame":
                 continue
             require(s["type"] in (1, 8) and s["flags"] in (2, 3, 6)
                     and re.fullmatch(r"[.a-zA-Z0-9_$-]+", s["name"]), f"unsupported section {s['name']}")
+            if gc:
+                witnesses = [name for name, sym in defined[obj].items()
+                             if sym["shndx"] == s["idx"] and sym["bind"] != 0 and counts[name] == 1]
+                require(witnesses, f"missing independent GC witness for {obj}({s['name']})")
+                if not any(name in fresh for name in witnesses):
+                    discarded.add(s["idx"])
+                    continue
             anchors = {syms[name]["value"] - sym["value"] for name, sym in defined[obj].items()
                        if sym["shndx"] == s["idx"] and counts[name] == 1 and name in syms}
             require(len(anchors) == 1, f"{obj}({s['name']}) needs an unambiguous placement anchor")
@@ -111,7 +140,7 @@ def compare(work, objects, image=None):
             placements[s["idx"]] = base
             pieces.append((base, s["size"], s["name"], obj, 4 | (2 if s["flags"] & 1 else 0)
                            | (1 if s["flags"] & 4 else 0)))
-        frames.extend(unwind_records(input_elf, placements))
+        frames.extend(unwind_records(input_elf, placements, discarded))
     # Give BFD only the placement of each contribution. It resolves every name from
     # the current ET_REL inputs in link order and independently applies every fixup.
     pieces.sort()
@@ -119,7 +148,7 @@ def compare(work, objects, image=None):
               for i, (base, _, name, obj, _) in enumerate(pieces)]
     (work / "layout.ld").write_text("ENTRY(_start)\nSECTIONS {\n" + "\n".join(script) +
                                     "\n/DISCARD/ : { *(.eh_frame .note.GNU-stack) }\n}\n")
-    subprocess.run(["ld.bfd", "-static", "-T", "layout.ld", "-o", "oracle", *objects], cwd=work, check=True)
+    subprocess.run(["ld.bfd", "-static", *(["--gc-sections"] if gc else []), "-T", "layout.ld", "-o", "oracle", *objects], cwd=work, check=True)
     reference = Elf((work / "oracle").read_bytes())
     for i, (base, size, name, obj, flags) in enumerate(pieces):
         gold = section(reference, f".piece{i}")

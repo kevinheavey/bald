@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-args-common.workspace = true
 rustc-hash.workspace = true
 bald-args-elf.workspace = true
 bald-elf-types.workspace = true
