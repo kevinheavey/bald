@@ -298,7 +298,6 @@ fn lld_64573_lto_keeps_script_dot_move_between_functions_and_data() {
 /// LLD #70126: `--why-extract=<file>` wrote nothing when the link then
 /// failed (here on a duplicate symbol), though that is when it helps most.
 #[test]
-#[ignore = "Bald shares LLD #70126: --why-extract=<file> is not written when the link fails (only `-` prints)"]
 fn lld_70126_why_extract_is_written_when_the_link_fails() {
     if !ready(&["llvm-mc", "llvm-ar"]) {
         return;
@@ -318,7 +317,6 @@ fn lld_70126_why_extract_is_written_when_the_link_fails() {
 /// GNU ld (and mold) let the shared library's definition win and leave the
 /// symbol undefined, to resolve to that library at run time.
 #[test]
-#[ignore = "Bald shares LLD #73693: a COMMON symbol is defined in .bss though a linked DSO defines it"]
 fn lld_73693_common_symbol_defers_to_shared_library_definition() {
     if !ready(&["llvm-mc"]) {
         return;
