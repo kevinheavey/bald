@@ -126,6 +126,27 @@ fn classify_range(
                 .and_then(|len| shstrtab.get(start..start.checked_add(len)?))
                 .unwrap_or_else(|| c_str(shstrtab, shdr.sh_name))
         };
+        // The commonest sections (`.text.*` and friends, allocated with no
+        // other flag) need none of the checks below: their hint says so.
+        const PLAIN_FLAGS: u64 = SHF_ALLOC | bald_elf_types::SHF_WRITE | bald_elf_types::SHF_EXECINSTR;
+        if let Some((keep_text_prefix, hinter)) = inputs.hinter
+            && shdr.sh_flags & SHF_ALLOC != 0
+            && shdr.sh_flags & !PLAIN_FLAGS == 0
+            && matches!(shdr.sh_type, bald_elf_types::SHT_PROGBITS | bald_elf_types::SHT_NOBITS)
+            && let Some(len) = length.get()
+            && let Some(section) = shstrtab.get(shdr.sh_name as usize..).and_then(|rest| rest.get(..len))
+        {
+            let hint = hinter(shdr, section, inputs.e_machine, name, *keep_text_prefix);
+            if bald_section_hints::is_plain(hint) {
+                let plain = SectionClass::of(shdr);
+                *class = if inputs.gc_names { plain.with_plain_gc_name() } else { plain };
+                hints[offset] = hint;
+                if class.copied() {
+                    summary.copied_bytes = summary.copied_bytes.saturating_add(shdr.sh_size);
+                }
+                continue;
+            }
+        }
         if shdr.sh_flags & SHF_ALLOC == 0
             && (!inputs.relas.get(index).is_empty()
                 || inputs.lazy_relas.binary_search_by_key(&(index as u32), |table| table.target).is_ok())
