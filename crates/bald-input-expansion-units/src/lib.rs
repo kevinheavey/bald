@@ -216,8 +216,8 @@ pub fn binary_input<'link>(
     let data = mmap_input_at(input_context, path.as_path(), position)?;
     let storage = input_context.storage();
     // The file's bytes are mapped behind the headers, not copied.
-    let obj = mapped_binary_object(storage, path.as_path(), data, input_context.lld())
-        .unwrap_or_else(|| binary_object(storage, path.as_path(), data, input_context.lld()));
+    let obj = mapped_binary_object(storage, path.as_path(), data)
+        .unwrap_or_else(|| binary_object(storage, path.as_path(), data));
     let path = path.name(storage);
     let object = parse_object(storage, path, obj)?;
     object.origin = object.origin.with_rank(rank);
