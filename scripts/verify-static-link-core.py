@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 
 from static_elf_verification import assemble, build_linker, require
-from static_link_spec import Rejected, StaticLink
+from static_link_spec import Rejected, StaticLink, WIDTH
 
 
 NOTE = '\n.section .note.GNU-stack,"",@progbits\n'
@@ -46,8 +46,9 @@ def provider(work, name, role, growth, shifted, value):
     return assemble(work, f"""
         .text
         .balign {16 if name == 'left' else 8}
-        .fill {80 * growth + 3 * shifted},1,0x90
+        .fill {3 * shifted},1,0x90
         {label}
+        .fill {80 * growth},1,0x90
         movzbl literal(%rip), %eax
         ret
         .section .rodata
@@ -124,12 +125,28 @@ def verify(binary, root):
             status = None if len(strong) > 1 or winner is None else 2 * (9 if winner == "left" else 27)
             route, _ = check(binary, root, order, objects(left, right, growth, shifted), status, reserved, FIXED)
             counts["cold " + route] += 1
-    for addend in (1 << 31, -(1 << 31)):
-        # Put the true field just outside signed PC32, independently of sign.
+    # Derive boundary addends from input geometry, before reading any output.
+    # The extra field lives in non-executed data so the program still runs.
+    for kind, spelling in ((1, "64"), (2, "PC32"), (4, "PLT32"), (10, "32"), (11, "32S"), (24, "PC64")):
         images = objects("weak", "globl", 0, 0)
-        images["client"] = assemble(root, CLIENT.replace("target - . - 4", f"target - . + {2 * addend}") + NOTE)
-        route, _ = check(binary, root, NAMES, images, None, False, FIXED)
-        counts["overflow " + route] += 1
+        def client_field(addend):
+            extra = f".data\nfield: .space {WIDTH[kind]},0xcc\n.reloc field, R_X86_64_{spelling}, target+({addend})"
+            return assemble(root, CLIENT + extra + NOTE)
+        images["client"] = client_field(0)
+        spec = StaticLink([images[n] for n in NAMES], False)
+        _, file, index = spec.definitions["target"]
+        target = spec.address(FIXED, file, index)
+        # Three eight-byte words precede the field in the first .data contribution.
+        origin = target - (FIXED[".data"] + 24 if kind in (2, 4, 24) else 0)
+        if WIDTH[kind] == 8:
+            trials = [(n, True) for n in (-(1 << 63), -1, 0, (1 << 63) - 1)]
+        else:
+            low, high = (0, (1 << 32) - 1) if kind == 10 else (-(1 << 31), (1 << 31) - 1)
+            trials = [(value - origin, low <= value <= high) for value in (low - 1, low, high, high + 1)]
+        for addend, fits in trials:
+            images["client"] = client_field(addend)
+            route, _ = check(binary, root, NAMES, images, 54 if fits else None, False, FIXED)
+            counts["range " + route] += 1
 
     # The caller object stays byte-identical while a function moves and a new
     # strong definition replaces a weak one. After each fallback, patch again.
@@ -138,6 +155,7 @@ def verify(binary, root):
             job = Path(directory)
             cache = job / "cache"
             previous = None
+            saw_fallback = False
             states = [("weak","weak",0,0,0), ("weak","weak",0,0,1), ("weak","weak",0,0,1),
                       ("weak","weak",1,1,1), ("weak","globl",1,1,1), ("globl","weak",1,1,1),
                       ("globl","weak",1,1,0)]
@@ -150,10 +168,12 @@ def verify(binary, root):
                     require(route == "patch", f"body edit requires patch, got {route} in {order}")
                 if step == 2:
                     require(route == "null", "identical input requires a cache hit")
+                saw_fallback |= step != 0 and route == "full"
                 if step == 5:
                     require(address != previous, "winner changed without moving the call target")
                 previous = address
                 counts["warm " + route] += 1
+            require(saw_fallback, "trace did not exercise a fallback")
     return counts
 
 
