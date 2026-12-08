@@ -17,11 +17,11 @@ fn clang_targets(target: &str) -> bool {
         .is_ok_and(|out| out.status.success())
 }
 
-/// Link `object` into a shared library with Bald's LLD personality: the
-/// local-exec `relocation` must be refused by name, as LLD 23 refuses it.
+/// Link `object` into a shared library with Bald's LLD (or GNU)
+/// personality: the local-exec `relocation` must be refused by name.
 #[track_caller]
-fn assert_lld_refuses_local_exec_in_shared(t: &TestDir, object: &Path, relocation: &str) {
-    let out = Command::new(personality_linker(t, true))
+fn assert_refuses_local_exec_in_shared(t: &TestDir, lld: bool, object: &Path, relocation: &str) {
+    let out = Command::new(personality_linker(t, lld))
         .arg("-shared")
         .arg(object)
         .arg("-o")
@@ -31,7 +31,7 @@ fn assert_lld_refuses_local_exec_in_shared(t: &TestDir, object: &Path, relocatio
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(
         out.status.code() == Some(1) && stderr.contains(relocation) && !stderr.contains("panicked"),
-        "{relocation}: {:?}\n{stderr}",
+        "lld={lld} {relocation}: {:?}\n{stderr}",
         out.status
     );
 }
@@ -541,9 +541,9 @@ fn mold_1768_i386_overaligned_common_keeps_load_segments_congruent() {
 /// Mold #1766: an R_RISCV_TPREL_LO12_I (or _S) with no TPREL_HI20 beside it
 /// linked into a shared object with the link-time TP offset, and neither
 /// DF_STATIC_TLS nor a dynamic TLS relocation, although TPREL_HI20 alone is
-/// refused. LLD 23 refuses every one of them in shared output. GNU ld 2.44
-/// links the LO12 forms silently, as Mold did, so only the LLD personality
-/// is checked.
+/// refused. LLD 23 refuses every one of them in shared output; GNU ld 2.44
+/// links the LO12 forms silently, as Mold did, which is a GNU ld bug, so
+/// both personalities must refuse them.
 #[test]
 fn mold_1766_riscv_tprel_lo12_is_refused_in_shared_output() {
     if !clang_targets("riscv64-linux-gnu") {
@@ -564,7 +564,9 @@ fn mold_1766_riscv_tprel_lo12_is_refused_in_shared_output() {
                  .section .tdata,\"awT\",@progbits\n.globl tvar\n.type tvar,@tls_object\ntvar: .dword 7\n.size tvar, 8\n"
             ),
         );
-        assert_lld_refuses_local_exec_in_shared(&t, &object, relocation);
+        for lld in [false, true] {
+            assert_refuses_local_exec_in_shared(&t, lld, &object, relocation);
+        }
     }
 }
 
@@ -572,7 +574,9 @@ fn mold_1766_riscv_tprel_lo12_is_refused_in_shared_output() {
 /// R_AARCH64_TLSLE_ADD_TPREL_LO12_NC in shared output, but linked
 /// R_AARCH64_TLSLE_ADD_TPREL_HI12 with the link-time TP offset and neither
 /// DF_STATIC_TLS nor a dynamic TLS relocation. LLD 23 refuses both. GNU ld
-/// 2.44 links both silently, so only the LLD personality is checked.
+/// 2.44 links both silently, and the library then reads the executable's
+/// thread-locals; Bald's GNU personality copies that bug, so only the LLD
+/// personality is checked for now.
 #[test]
 fn mold_1765_aarch64_tlsle_hi12_is_refused_in_shared_output() {
     if !clang_targets("aarch64-linux-gnu") {
@@ -594,7 +598,7 @@ fn mold_1765_aarch64_tlsle_hi12_is_refused_in_shared_output() {
                  .section .tdata,\"awT\",%progbits\n.globl tvar\n.type tvar,%tls_object\ntvar: .xword 7\n.size tvar, 8\n"
             ),
         );
-        assert_lld_refuses_local_exec_in_shared(&t, &object, relocation);
+        assert_refuses_local_exec_in_shared(&t, true, &object, relocation);
     }
 }
 
