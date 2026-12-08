@@ -313,12 +313,10 @@ pub fn scan_prepare(
                 }
                 let unversioned = matches!(g.def, Definition::Section(o) if !files[o.file.index()].versioned_globals);
                 let symver = if unversioned { None } else { split_symver(g.name()).1 };
-                let version = if lld_exports
-                    && matches!(g.def, Definition::LinkerDefined)
-                    && bald_resolve_types::start_stop_suffix(g.name()).is_some()
-                {
-                    Some(bald_version_script::ExportVersion::Base)
-                } else if matches!(g.def, Definition::Absolute { version_name: true, .. }) {
+                // Linker-made `__start_`/`__stop_` symbols obey the script
+                // too, in both personalities (gold PR 18548): ld.lld 18
+                // exports them past `local: *;`.
+                let version = if matches!(g.def, Definition::Absolute { version_name: true, .. }) {
                     vs.nodes
                         .iter()
                         .position(|node| node.name().is_some_and(|name| name == g.name()))
@@ -440,12 +438,9 @@ pub fn scan_prepare(
             if !exported_vis {
                 return;
             }
-            if let Some(script) = version_script.filter(|_| {
-                !(!lld_exports && export_dynamic && split_symver(g.name()).1.is_some())
-                    && !(lld_exports
-                        && matches!(g.def, Definition::LinkerDefined)
-                        && bald_resolve_types::start_stop_suffix(g.name()).is_some())
-            }) {
+            if let Some(script) =
+                version_script.filter(|_| !(!lld_exports && export_dynamic && split_symver(g.name()).1.is_some()))
+            {
                 let Some(version) = script.classify_global(&resolution.globals, gidx.index(), g.name(), false) else {
                     return;
                 };
