@@ -283,8 +283,15 @@ pub fn finish<'link>(inputs: FinishInputs<'_, 'link>) -> Result<Layout<'link>> {
             opts.e_flags
         );
     }
-    let osabi = if opts.lld || opts.osabi != 0 {
+    let osabi = if opts.osabi != 0 {
         opts.osabi
+    } else if opts.lld {
+        // IFUNC and UNIQUE lie in the OS-specific ranges, so GNU ld marks any
+        // output built from objects that use them ELFOSABI_GNU, whatever the
+        // inputs' own EI_OSABI or an OUTPUT_FORMAT says (gold PRs 12010, 24853).
+        // The input parser noted these while reading the symbol tables.
+        let gnu = files.iter().any(|file| file.symbol_features.needs_gnu_osabi());
+        if gnu { bald_elf_types::ELFOSABI_GNU } else { 0 }
     } else {
         use bald_elf_types::{STB_GNU_UNIQUE, STT_GNU_IFUNC};
         let static_gnu = symtab

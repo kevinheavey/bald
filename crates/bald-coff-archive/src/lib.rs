@@ -95,10 +95,25 @@ impl<'a> Archive<'a> {
             members.extend(rest.members);
             names.extend(rest.names);
         }
-        let mut member_offsets = rustc_hash::FxHashSet::with_capacity_and_hasher(members.len(), Default::default());
-        member_offsets
-            .extend(members.iter().filter(|(_, member)| !matches!(member, Member::Meta)).map(|(offset, _)| *offset));
-        if let Some((_, offset)) = index.iter().find(|(_, offset)| !member_offsets.contains(offset)) {
+        // The walk reads members in increasing offset order, and symbol
+        // indexes usually list them in that order too: advance through both,
+        // searching only for an entry that goes back. Hashing every offset
+        // of a 21,000-member import library cost more.
+        debug_assert!(members.windows(2).all(|pair| pair[0].0 < pair[1].0));
+        let mut cursor = 0;
+        let mut names_member = |offset: u64| {
+            if members.get(cursor).is_none_or(|&(at, _)| at > offset) {
+                cursor = 0;
+            }
+            while members.get(cursor).is_some_and(|&(at, _)| at < offset) {
+                cursor += 1;
+                if members.get(cursor).is_some_and(|&(at, _)| at < offset) && cursor % 64 == 0 {
+                    cursor = members.partition_point(|&(at, _)| at < offset);
+                }
+            }
+            members.get(cursor).is_some_and(|&(at, ref member)| at == offset && !matches!(member, Member::Meta))
+        };
+        if let Some((_, offset)) = index.iter().find(|&&(_, offset)| !names_member(offset)) {
             bail!("archive symbol index names missing member at {offset:#x}");
         }
         let mut seen = rustc_hash::FxHashMap::with_capacity_and_hasher(names.len(), Default::default());

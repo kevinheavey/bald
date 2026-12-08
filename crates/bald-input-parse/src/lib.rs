@@ -219,7 +219,7 @@ fn scan_sections<'link>(
                 scan.has_crel = true;
             }
             SHT_LLVM_CALL_GRAPH_PROFILE => scan.section_features.note_cg_profile(),
-            SHT_STRTAB if !options.lld && nm.starts_with(b".stabstr\0") => scan.has_rewrites = true,
+            SHT_STRTAB if nm.starts_with(b".stabstr\0") => scan.has_rewrites = true,
             SHT_LLVM_DEPENDENT_LIBRARIES => scan.has_deplibs = true,
             SHT_AARCH64_ATTRIBUTES if scan.attributes_section.is_none() => {
                 scan.attributes_section = u32::try_from(i).ok().and_then(NonZeroU32::new);
@@ -716,7 +716,7 @@ fn object_parse_impl<'link>(
         .with_gnu_warnings(scan.may_have_gnu_warning)
         .with_gcc_ir(scan.has_lto)
         .union(classified.name_flags);
-    if scan.has_rewrites && !options.lld {
+    if scan.has_rewrites {
         copied_bytes =
             copied_bytes.saturating_add(SectionClass::mark_stabstr(sec_class, headers.sections, headers.shstrtab));
     }

@@ -40,12 +40,10 @@ fn stdout(command: &mut Command, what: &str) -> String {
 /// `dead_catcher` stays, so its typeinfo reference (`_ZTI8FooError` from
 /// `libexc.so`) stays live, `libexc.so` stays in DT_NEEDED and its constructor
 /// runs. On RISC-V the LSDA's call-site relocations even keep the dead function
-/// itself in LLD.
-///
-/// That is LLD #165097: Bald drops the dead function's LSDA in ld.lld mode as
-/// GNU ld does, so `libexc.so` is not needed and its constructor never runs.
+/// itself in LLD. That is LLD #165097: Bald keeps an LSDA only through a live
+/// FDE, as GNU ld does, so `libexc.so` drops out under --as-needed.
 #[test]
-fn ld_lld_mode_drops_the_lsda_of_a_collected_function_that_lld_keeps() {
+fn lld_keeps_the_lsda_of_a_collected_function_but_bald_does_not() {
     if !have("clang++") {
         return;
     }
@@ -95,7 +93,7 @@ fn ld_lld_mode_drops_the_lsda_of_a_collected_function_that_lld_keeps() {
     assert_eq!(
         results[1],
         ("1\n".to_owned(), false, false),
-        "(run output, libexc.so needed, _ZTI8FooError in .dynsym): bald must collect the LSDA of the dead \
+        "(run output, libexc.so needed, _ZTI8FooError in .dynsym): bald must collect the LSDA of the collected \
          dead_catcher and what only it references"
     );
 }

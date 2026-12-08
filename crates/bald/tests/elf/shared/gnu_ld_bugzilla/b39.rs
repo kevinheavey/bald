@@ -55,21 +55,25 @@ fn b39_sframe_tools(t: &TestDir) -> bool {
     ok
 }
 
+/// An SFrame FDE: `(pc, size, [(start, cfa)])`.
+type SframeFde = (u64, u64, Vec<(u64, String)>);
+
 /// SFrame FDEs from `objdump --sframe`: `(pc, size, [(start, cfa)])`, where `start` is
 /// an offset for a repeated (`[m]`) FDE.
-fn b39_sframe_fdes(image: &Path) -> Vec<(u64, u64, Vec<(u64, String)>)> {
-    let mut fdes: Vec<(u64, u64, Vec<(u64, String)>)> = Vec::new();
+fn b39_sframe_fdes(image: &Path) -> Vec<SframeFde> {
+    let mut fdes: Vec<SframeFde> = Vec::new();
     for line in objdump(&["--sframe"], image).lines() {
         let line = line.trim();
         if let Some(rest) = line.strip_prefix("func idx [") {
             let pc = rest.split("pc = 0x").nth(1).unwrap().split(',').next().unwrap();
             let size = rest.split("size = ").nth(1).unwrap().split(' ').next().unwrap();
             fdes.push((u64::from_str_radix(pc, 16).unwrap(), size.parse().unwrap(), Vec::new()));
-        } else if let (Some(fde), Some(start)) = (fdes.last_mut(), line.split_whitespace().next()) {
-            if start.len() == 16 && start.bytes().all(|b| b.is_ascii_hexdigit()) {
-                let cfa = line.split_whitespace().nth(1).unwrap().to_owned();
-                fde.2.push((u64::from_str_radix(start, 16).unwrap(), cfa));
-            }
+        } else if let (Some(fde), Some(start)) = (fdes.last_mut(), line.split_whitespace().next())
+            && start.len() == 16
+            && start.bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            let cfa = line.split_whitespace().nth(1).unwrap().to_owned();
+            fde.2.push((u64::from_str_radix(start, 16).unwrap(), cfa));
         }
     }
     fdes
@@ -427,7 +431,8 @@ fn pr_32191_rosegment_keeps_the_property_note_out_of_the_code_segment() {
 }
 
 fn b39_plt_objects(t: &TestDir) -> (PathBuf, PathBuf) {
-    let foo = gas(t, "as", &["--gsframe"], "foo.s", ".globl foo\nfoo:\n.section .note.GNU-stack,\"\",@progbits\n");
+    let foo_object =
+        gas(t, "as", &["--gsframe"], "foo.s", ".globl foo\nfoo:\n.section .note.GNU-stack,\"\",@progbits\n");
     let bar = cc(
         t,
         "gcc",
@@ -435,7 +440,7 @@ fn b39_plt_objects(t: &TestDir) -> (PathBuf, PathBuf) {
         "bar.c",
         "void foo();\nunsigned long var;\nvoid test () {\n  var = (unsigned long)foo;\n  foo ();\n}\n",
     );
-    (foo, bar)
+    (foo_object, bar)
 }
 
 /// PR ld/32296: for `-z ibtplt`, the SFrame FDE of the lazy PLT entries
@@ -451,7 +456,7 @@ fn pr_32296_sframe_for_ibt_plt_entries_and_plt_sec() {
     if !b39_sframe_tools(&t) {
         return;
     }
-    let foo = gas(
+    let foo_object = gas(
         &t,
         "as",
         &["--gsframe"],
@@ -469,7 +474,7 @@ fn pr_32296_sframe_for_ibt_plt_entries_and_plt_sec() {
          .cfi_endproc\n.size foo, .-foo\n.section .note.GNU-stack,\"\",@progbits\n",
     );
     let out = t.path("pltsec.so");
-    assert_success(&ld(&["-shared", "-z", "ibtplt"], &[&foo, &bar], &out));
+    assert_success(&ld(&["-shared", "-z", "ibtplt"], &[&foo_object, &bar], &out));
     let fdes = b39_sframe_fdes(&out);
     let (plt, _, plt_size) = b39_section(&out, ".plt");
     let (sec, _, _) = b39_section(&out, ".plt.sec");
@@ -493,9 +498,9 @@ fn pr_32297_sframe_ibtplt_with_address_taken_function() {
     if !b39_sframe_tools(&t) {
         return;
     }
-    let (foo, bar) = b39_plt_objects(&t);
+    let (foo_object, bar) = b39_plt_objects(&t);
     let out = t.path("pltsec.so");
-    assert_success(&ld(&["-shared", "-z", "ibtplt"], &[&foo, &bar], &out));
+    assert_success(&ld(&["-shared", "-z", "ibtplt"], &[&foo_object, &bar], &out));
     b39_assert_plt_sframe_coverage(&out, "-z ibtplt");
 }
 
@@ -510,10 +515,10 @@ fn pr_32298_sframe_covers_every_plt_section() {
     if !b39_sframe_tools(&t) {
         return;
     }
-    let (foo, bar) = b39_plt_objects(&t);
+    let (foo_object, bar) = b39_plt_objects(&t);
     for bind in ["now", "lazy"] {
         let out = t.path(&format!("plt-{bind}.so"));
-        assert_success(&ld(&["-shared", "-z", bind], &[&foo, &bar], &out));
+        assert_success(&ld(&["-shared", "-z", bind], &[&foo_object, &bar], &out));
         b39_assert_plt_sframe_coverage(&out, bind);
     }
 }
@@ -527,8 +532,8 @@ fn pr_32300_dependency_file_lists_objects_and_libraries() {
         return;
     }
     let t = TestDir::new();
-    let foo = cc(&t, "gcc", &["-fPIC"], "foo.c", "int foo(void){return 1;}\n");
-    assert_success(&ld(&["-shared"], &[&foo], &t.path("libfoo.so")));
+    let foo_object = cc(&t, "gcc", &["-fPIC"], "foo.c", "int foo(void){return 1;}\n");
+    assert_success(&ld(&["-shared"], &[&foo_object], &t.path("libfoo.so")));
     let main = cc(&t, "gcc", &["-fPIC"], "main.c", "int foo(void); int bar(void){return foo()-1;}\n");
     let deps = t.path("link.d");
     let dir = t.dir.path().to_str().unwrap().to_owned();

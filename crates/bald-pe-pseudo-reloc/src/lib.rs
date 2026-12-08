@@ -56,13 +56,17 @@ pub fn reserve<'a>(
         .iter()
         .enumerate()
         .flat_map(|(oi, object)| {
-            object.symbols.iter().filter_map(move |symbol| {
-                (symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
-                    && (symbol.section_number == IMAGE_SYM_ABSOLUTE
-                        || (symbol.section_number == 0 && symbol.value != 0)
-                        || (symbol.section_number > 0 && !placements[oi][symbol.section_number as usize - 1].dropped)))
-                    .then(|| object.symbol_name(symbol))
-            })
+            object
+                .symbols
+                .iter()
+                .filter(move |symbol| {
+                    symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
+                        && (symbol.section_number == IMAGE_SYM_ABSOLUTE
+                            || (symbol.section_number == 0 && symbol.value != 0)
+                            || (symbol.section_number > 0
+                                && !placements[oi][symbol.section_number as usize - 1].dropped))
+                })
+                .map(move |symbol| object.symbol_name(symbol))
         })
         .filter(|name| wanted.contains(name))
         .collect();

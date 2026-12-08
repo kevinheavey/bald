@@ -54,11 +54,37 @@ pub(crate) fn pdb_contributions(pdb: &std::path::Path, image: &std::path::Path) 
         .collect()
 }
 
-pub(crate) fn pdb_publics(
-    pdb: &std::path::Path,
-    image: &std::path::Path,
-) -> std::collections::BTreeMap<String, (u64, u32)> {
-    run(Command::new("llvm-pdbutil").args(["dump", "-summary", "-publics"]).arg(pdb));
+/// Read both images in one LLVM process, keeping the two reports separate
+/// even when one image has no imports.
+pub(crate) fn coff_imports<T>(t: &P, parse: impl Fn(&str) -> T) -> [T; 2] {
+    let output = bald_test_support_base::elf_core::output_ok(
+        Command::new("llvm-readobj").current_dir(t.path("")).args(["--coff-imports", "warm.exe", "fresh.exe"]),
+        "llvm-readobj",
+    );
+    let report = std::str::from_utf8(&output.stdout).unwrap();
+    let mut files = report.trim_start().strip_prefix("File: ").expect("missing LLVM file header").split("\nFile: ");
+    let results = ["warm.exe", "fresh.exe"].map(|name| {
+        let report = files.next().expect("missing LLVM import report");
+        assert_eq!(report.lines().next(), Some(name));
+        parse(report)
+    });
+    assert!(files.next().is_none(), "unexpected additional LLVM import report");
+    results
+}
+
+pub(crate) fn pdb_publics(t: &P) -> [std::collections::BTreeMap<String, (u64, u32)>; 2] {
+    run(Command::new("llvm-pdbutil").current_dir(t.path("")).args([
+        "dump",
+        "-summary",
+        "-publics",
+        "warm.pdb",
+        "fresh.pdb",
+    ]));
+    ["warm", "fresh"]
+        .map(|prefix| read_pdb_publics(&t.path(&format!("{prefix}.pdb")), &t.path(&format!("{prefix}.exe"))))
+}
+
+fn read_pdb_publics(pdb: &std::path::Path, image: &std::path::Path) -> std::collections::BTreeMap<String, (u64, u32)> {
     let bytes = std::fs::read(pdb).unwrap();
     let reader = bald_pdb_msf::msf::Reader::new(&bytes).unwrap();
     let info = reader.stream(1).unwrap().unwrap();

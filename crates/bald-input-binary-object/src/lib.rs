@@ -5,13 +5,8 @@ use bald_elf_types::{
 };
 use bald_input_storage::LinkStorage;
 mod mapping;
-pub fn binary_object<'link>(
-    storage: &'link LinkStorage,
-    path: &std::path::Path,
-    data: &[u8],
-    lld: bool,
-) -> &'link [u8] {
-    let (mut out, data_off) = headers(path, data.len() as u64, lld, false);
+pub fn binary_object<'link>(storage: &'link LinkStorage, path: &std::path::Path, data: &[u8]) -> &'link [u8] {
+    let (mut out, data_off) = headers(path, data.len() as u64, false);
     out[data_off..][..data.len()].copy_from_slice(data);
     storage.retain(out).as_slice()
 }
@@ -24,16 +19,15 @@ pub fn mapped_binary_object<'link>(
     storage: &'link LinkStorage,
     path: &std::path::Path,
     data: &[u8],
-    lld: bool,
 ) -> Option<&'link [u8]> {
-    let (head, data_off) = headers(path, data.len() as u64, lld, true);
+    let (head, data_off) = headers(path, data.len() as u64, true);
     let mapping = mapping::Mapping::new(&head, data_off, data)?;
     Some(storage.retain(mapping).bytes())
 }
 
 /// The object's headers and tables, and where its `.data` bytes go: after
 /// the ELF header, or (`tables_first`) after all tables, on a page boundary.
-fn headers(path: &std::path::Path, size: u64, lld: bool, tables_first: bool) -> (Vec<u8>, usize) {
+fn headers(path: &std::path::Path, size: u64, tables_first: bool) -> (Vec<u8>, usize) {
     // ld's name mangling: the path as written, with everything that is not
     // alphanumeric turned into an underscore.
     let stem: String = path
@@ -149,7 +143,9 @@ fn headers(path: &std::path::Path, size: u64, lld: bool, tables_first: bool) -> 
             sh_flags: SHF_ALLOC | SHF_WRITE,
             sh_offset: data_off,
             sh_size: size,
-            sh_addralign: if lld { 8 } else { 1 },
+            // Byte-aligned in every personality, as in GNU ld, so the blob
+            // directly follows the preceding `.data` (gold PR 6584).
+            sh_addralign: 1,
             ..empty
         },
         Shdr {

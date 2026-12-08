@@ -38,7 +38,11 @@ impl Mapping {
     #[cfg(target_os = "linux")]
     pub(crate) fn new(head: &[u8], data_off: usize, data: &[u8]) -> Option<Self> {
         let page = page_size();
-        if data.is_empty() || head.len() > data_off || data_off % page != 0 || data.as_ptr() as usize % page != 0 {
+        if data.is_empty()
+            || head.len() > data_off
+            || !data_off.is_multiple_of(page)
+            || !(data.as_ptr() as usize).is_multiple_of(page)
+        {
             return None;
         }
         let len = data_off.checked_add(data.len())?;

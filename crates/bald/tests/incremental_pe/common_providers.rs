@@ -2,7 +2,7 @@
 //! import library, a consumer that points into the provider, and the warm
 //! and fresh link and comparison steps each generation repeats.
 
-use crate::support::{assemble_for, pdb_contributions, pdb_publics, provider_library};
+use crate::support::{assemble_for, coff_imports, pdb_contributions, pdb_publics, provider_library};
 use bald_pe_incr_model::Resolved;
 use bald_pe_incr_pseudo_state::View;
 use bald_pe_incr_state::state::State;
@@ -235,17 +235,16 @@ impl Fixture<'_> {
         std::fs::read(self.path(&format!("{}.cache.pe-incr", prefix(fresh)))).unwrap()
     }
 
-    /// The DLL names and imported symbols of `prefix.exe`.
-    pub(crate) fn imports(&self, prefix: &str) -> Vec<String> {
-        let output = Command::new("llvm-readobj").arg("--coff-imports").arg(self.exe(prefix)).output().unwrap();
-        assert!(output.status.success());
-        String::from_utf8(output.stdout)
-            .unwrap()
-            .lines()
-            .map(str::trim)
-            .filter(|line| line.starts_with("Name:") || line.starts_with("Symbol:"))
-            .map(str::to_owned)
-            .collect()
+    /// The DLL names and imported symbols of the warm and fresh images.
+    pub(crate) fn imports(&self) -> [Vec<String>; 2] {
+        coff_imports(&self.t, |report| {
+            report
+                .lines()
+                .map(str::trim)
+                .filter(|line| line.starts_with("Name:") || line.starts_with("Symbol:"))
+                .map(str::to_owned)
+                .collect()
+        })
     }
 
     fn iat_rva(&self, prefix: &str) -> u64 {
@@ -342,8 +341,7 @@ impl Fixture<'_> {
             assert_eq!(guid("warm"), guid("fresh"), "{context}: deterministic GUID differs from fresh link");
         }
         if variant.pdb {
-            let actual = pdb_publics(&self.path("warm.pdb"), &self.exe("warm"));
-            let expected = pdb_publics(&self.path("fresh.pdb"), &self.exe("fresh"));
+            let [actual, expected] = pdb_publics(&self.t);
             assert_eq!(
                 actual.keys().collect::<Vec<_>>(),
                 expected.keys().collect::<Vec<_>>(),

@@ -85,7 +85,6 @@ _start:
 /// preceding data (the kernel's piggy.o then failed to decompress). As in
 /// GNU ld, the blob must have alignment 1 and follow the previous byte.
 #[test]
-#[ignore = "Deliberate choice (gold PR 6584): the -b binary .data section is 8-byte aligned, padding the blob"]
 fn pr_6584_binary_input_data_has_alignment_one() {
     let Some(f) = Fixture::native(&["as"]) else { return };
     f.write("blob.bin", "ABC");

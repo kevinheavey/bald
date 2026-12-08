@@ -7,11 +7,12 @@ fn b06_section(image: &Path, name: &str) -> (String, u64, u64) {
     let sections = readelf_stdout(&["-SW"], image);
     for line in sections.lines() {
         let fields: Vec<&str> = line.split_whitespace().collect();
-        if let Some(at) = fields.iter().position(|field| *field == name) {
-            if fields.len() > at + 4 && fields[at - 1].ends_with(']') {
-                let hex = |i: usize| u64::from_str_radix(fields[i], 16).unwrap();
-                return (fields[at + 1].to_string(), hex(at + 2), hex(at + 4));
-            }
+        if let Some(at) = fields.iter().position(|field| *field == name)
+            && fields.len() > at + 4
+            && fields[at - 1].ends_with(']')
+        {
+            let hex = |i: usize| u64::from_str_radix(fields[i], 16).unwrap();
+            return (fields[at + 1].to_string(), hex(at + 2), hex(at + 4));
         }
     }
     panic!("no section {name}:\n{sections}");

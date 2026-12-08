@@ -32,20 +32,26 @@ pub fn llvm_tool(name: &str) -> Command {
 }
 
 pub fn have_arm64_clang() -> bool {
-    // The `-` is the input (empty stdin); it must appear exactly once, or
-    // clang refuses `-o` with multiple inputs and every Mach-O test skips.
-    let clang = Command::new("clang")
-        .args(["-target", ARM64, "-x", "c", "-c", "-", "-o", if cfg!(windows) { "NUL" } else { "/dev/null" }])
-        .stdin(std::process::Stdio::null())
-        .output();
-    matches!(clang, Ok(o) if o.status.success())
+    static ARM64_CLANG: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+        // The `-` is the input (empty stdin); it must appear exactly once, or
+        // clang refuses `-o` with multiple inputs and every Mach-O test skips.
+        let clang = Command::new("clang")
+            .args(["-target", ARM64, "-x", "c", "-c", "-", "-o", if cfg!(windows) { "NUL" } else { "/dev/null" }])
+            .stdin(std::process::Stdio::null())
+            .output();
+        matches!(clang, Ok(o) if o.status.success())
+    });
+    *ARM64_CLANG
 }
 
 pub fn have_tools() -> bool {
-    have_arm64_clang()
-        && ["llvm-objdump", "llvm-nm", "llvm-dwarfdump"]
-            .iter()
-            .all(|tool| llvm_tool(tool).arg("--version").output().is_ok_and(|output| output.status.success()))
+    static MACHO_TOOLS: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+        have_arm64_clang()
+            && ["llvm-objdump", "llvm-nm", "llvm-dwarfdump"]
+                .iter()
+                .all(|tool| llvm_tool(tool).arg("--version").output().is_ok_and(|output| output.status.success()))
+    });
+    *MACHO_TOOLS
 }
 
 pub fn have_clangxx() -> bool {

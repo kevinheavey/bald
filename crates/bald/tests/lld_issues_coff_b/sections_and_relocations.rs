@@ -5,7 +5,7 @@ use bald_test_support_pe::coff_object::{TEXT, coff_object, section, sym};
 use bald_test_support_pe::pe::{P, header_field, hex, pe_section, readobj};
 
 fn words(bytes: &[u8]) -> Vec<u64> {
-    bytes.chunks_exact(8).map(|chunk| u64::from_le_bytes(chunk.try_into().unwrap())).collect()
+    bytes.as_chunks::<8>().0.iter().map(|&chunk| u64::from_le_bytes(chunk)).collect()
 }
 
 /// LLD #53620: a writable `.CRT$XIB` (from `#pragma data_seg`) next to the CRT's read-only

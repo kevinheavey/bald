@@ -243,7 +243,6 @@ fn pr_25872_local_ifunc_with_ibt_plt() {
 /// ranges, so an output containing such symbols must say ELFOSABI_GNU in
 /// its header; gold left ELFOSABI_NONE (here: inputs marked NONE).
 #[test]
-#[ignore = "Bald has this bug (gold PR 24853): keeps ELFOSABI_NONE when outputting IFUNC/UNIQUE symbols from NONE-marked inputs"]
 fn pr_24853_ifunc_and_unique_output_sets_osabi_gnu() {
     let Some(f) = Fixture::new(&["as"]) else { return };
     f.asm(

@@ -300,12 +300,11 @@ fn gc_tools() -> bool {
 }
 
 /// Direct undefined CIE personalities resolve to another object's weak
-/// definition. GNU follows the dead FDE and drops the personality; LLD 23
-/// roots the direct CIE reference even when no function using that CIE
-/// survives (LLD #165139). Bald treats that as LLD's bug and drops the
-/// personality in both flavors.
+/// definition. GNU follows the dead FDE and drops the personality; LLD roots
+/// the direct CIE reference even when no function using that CIE survives
+/// (LLD #165097). Bald drops it in both personalities.
 #[test]
-fn direct_cie_personalities_of_dead_fdes_are_collected_in_both_flavors() {
+fn direct_cie_personalities_of_dead_fdes_are_collected() {
     if !gc_tools() {
         return;
     }
@@ -319,9 +318,9 @@ fn direct_cie_personalities_of_dead_fdes_are_collected_in_both_flavors() {
             &["--target=x86_64-linux-gnu", "-c", &format!("{name}.s"), "-o", &format!("{name}.o")],
         );
     }
-    for (bald, reference, reference_keeps) in gc_flavors(path) {
+    for (bald, reference, keep_personality) in gc_flavors(path) {
         for (linker, output, keep_personality) in
-            [(Path::new(reference), "reference", reference_keeps), (bald.as_path(), "bald", false)]
+            [(Path::new(reference), "reference", keep_personality), (bald.as_path(), "bald", false)]
         {
             gc_command(
                 path,
@@ -335,8 +334,7 @@ fn direct_cie_personalities_of_dead_fdes_are_collected_in_both_flavors() {
             assert_eq!(
                 contains("personality"),
                 keep_personality,
-                "{} kept or dropped the dead CIE's personality unexpectedly ({reference} keeps it: \
-                 {reference_keeps}): {symbols}",
+                "{} direct-CIE rooting (reference {reference}): {symbols}",
                 linker.display()
             );
         }

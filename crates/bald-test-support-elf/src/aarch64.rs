@@ -6,13 +6,16 @@ use crate::elf_core::output_ok;
 use crate::elf_tools::readelf;
 
 pub fn tools() -> bool {
-    // `.output().is_ok()` only says the process SPAWNED; readelf is checked
-    // through the picker so a host with neither binutils nor llvm-readelf
-    // skips visibly instead of panicking on NotFound mid-test.
-    Command::new("clang").arg("--version").output().is_ok()
-        && Command::new("llvm-objdump").arg("--version").output().is_ok()
-        && Command::new("llvm-nm").arg("--version").output().is_ok()
-        && Command::new(readelf()).arg("--version").output().is_ok()
+    static TOOLS: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+        // `.output().is_ok()` only says the process SPAWNED; readelf is checked
+        // through the picker so a host with neither binutils nor llvm-readelf
+        // skips visibly instead of panicking on NotFound mid-test.
+        Command::new("clang").arg("--version").output().is_ok()
+            && Command::new("llvm-objdump").arg("--version").output().is_ok()
+            && Command::new("llvm-nm").arg("--version").output().is_ok()
+            && Command::new(readelf()).arg("--version").output().is_ok()
+    });
+    *TOOLS
 }
 
 pub struct A {

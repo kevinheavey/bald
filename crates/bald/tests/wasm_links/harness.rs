@@ -221,11 +221,11 @@ impl W {
 
     /// `new`, when `tools` also exist.
     pub(crate) fn with(tools: &[&str]) -> Option<W> {
-        for tool in ["clang", "llvm-ar", "node"].iter().chain(tools) {
-            if !available(tool) {
-                eprintln!("skipping: {tool} not available");
-                return None;
-            }
+        static MISSING: OnceLock<Option<&'static str>> = OnceLock::new();
+        let missing = MISSING.get_or_init(|| ["clang", "llvm-ar", "node"].into_iter().find(|tool| !available(tool)));
+        if let Some(tool) = missing.or_else(|| tools.iter().copied().find(|tool| !available(tool))) {
+            eprintln!("skipping: {tool} not available");
+            return None;
         }
         if !reference_lld_path(Flavor::WasmLd).exists() {
             eprintln!("skipping: reference wasm-ld not available");

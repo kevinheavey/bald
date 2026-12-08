@@ -752,7 +752,7 @@ fn b19_assert_no_gap_before_section_headers(image: &Path) {
     // SHT_NULL is 0 and SHT_NOBITS 8: neither occupies file space.
     let end = elf.sections.iter().filter(|s| s.kind != 0 && s.kind != 8).map(|s| s.offset + s.size).max().unwrap();
     assert!(
-        elf.shoff >= end && elf.shoff - end < 8 && elf.shoff % 4 == 0,
+        elf.shoff >= end && elf.shoff - end < 8 && elf.shoff.is_multiple_of(4),
         "sections end at {end:#x} but the section headers start at {:#x}:\n{}",
         elf.shoff,
         readelf_stdout(&["-hSW"], image)

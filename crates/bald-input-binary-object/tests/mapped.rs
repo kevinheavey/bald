@@ -24,10 +24,10 @@ fn mapped_data_matches_the_copied_object() {
     // SAFETY: the test's own temporary file, which nothing else changes.
     let input = unsafe { memmap2::Mmap::map(&file) }.unwrap();
     let path = std::path::Path::new("dir/blob.bin");
-    let mapped = mapped_binary_object(&storage, path, &input, true).expect("mapped");
+    let mapped = mapped_binary_object(&storage, path, &input).expect("mapped");
     // Private (copied) bytes cannot be mapped again.
-    assert!(mapped_binary_object(&storage, path, &payload, true).is_none());
-    let copied = binary_object(&storage, path, &payload, true);
+    assert!(mapped_binary_object(&storage, path, &payload).is_none());
+    let copied = binary_object(&storage, path, &payload);
     assert_eq!(data_section(mapped), payload);
     assert_eq!(data_section(copied), payload);
     // Same header, symbols and strings; only the layout differs.
