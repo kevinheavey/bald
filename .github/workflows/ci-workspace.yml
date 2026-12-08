@@ -54,6 +54,9 @@ jobs:
         if: runner.os == 'macOS'
       - uses: ./.github/actions/pinned-ubuntu
         if: matrix.os == 'ubuntu-24.04'
+        with:
+          # The i386 driver-link tests need 32-bit libc startup files and libstdc++.
+          packages: ${{ matrix.suite == 'linker' && 'libc6-dev-i386 lib32stdc++-13-dev' || '' }}
       - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
           resolution-strategy: lowest
@@ -68,6 +71,20 @@ jobs:
       - name: macOS LLVM tools
         if: runner.os == 'macOS'
         run: echo "$(brew --prefix llvm@18)/bin" >> "$GITHUB_PATH"
+      - name: macOS ELF LTO plugin
+        if: runner.os == 'macOS' && matrix.suite == 'linker'
+        run: |
+          # Homebrew builds LLVMgold only on Linux. Use the same LLVM release as clang.
+          work=$(mktemp -d)
+          cd "$work"
+          curl -fsSL --retry 3 -o gold-plugin.cpp https://raw.githubusercontent.com/llvm/llvm-project/3b5b5c1ec4a3095ab096dd780e84d7ab81f3d7ff/llvm/tools/gold/gold-plugin.cpp
+          curl -fsSL --retry 3 -o plugin-api.h https://raw.githubusercontent.com/gcc-mirror/gcc/b71f1de6e9cf7181a288c0f39f9b1ef6580cf5c8/include/plugin-api.h
+          # LLVMgold includes LLVM's private config.h for plugin-api.h's stdint.h check.
+          mkdir -p llvm/Config
+          echo '#define HAVE_STDINT_H 1' > llvm/Config/config.h
+          clang++ -bundle -I. $(llvm-config --cxxflags) -DNDEBUG gold-plugin.cpp \
+            $(llvm-config --link-shared --ldflags --libs --system-libs) \
+            -Wl,-exported_symbol,_onload -o "$(llvm-config --libdir)/LLVMgold.so"
       - name: macOS compiler cache tool
         if: runner.os == 'macOS'
         run: |
