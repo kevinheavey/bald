@@ -24,7 +24,9 @@
 use anyhow::Result;
 use bald_binary_read::endian::Endian;
 use bald_output_gdb_units::{DebugSections, Unit, units};
-use gimli::{AttributeValue, DwTag, EndianSlice, EntriesTreeIter, RunTimeEndian, UnitOffset, UnitType};
+use gimli::{
+    AttributeSpecification, AttributeValue, DwTag, EndianSlice, EntriesRaw, RunTimeEndian, UnitOffset, UnitType,
+};
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 
@@ -179,7 +181,9 @@ fn unit_names(dwarf: &Dwarf<'_>, requested: &Unit, endian: Endian) -> Result<Opt
         declaration: false,
     }];
     let mut offsets = FxHashMap::default();
-    collect(dwarf, &unit, root.children(), 0, (&mut nodes, &mut offsets), 0)?;
+    let root_offset = entry.offset();
+    drop(tree);
+    collect(dwarf, &unit, root_offset, (&mut nodes, &mut offsets))?;
     let mut types = header_bytes(requested, endian);
     let start = types.len();
     let mut resolver = Resolver { nodes: &nodes, offsets: &offsets, states: Vec::new() };
@@ -217,48 +221,138 @@ fn unit_names(dwarf: &Dwarf<'_>, requested: &Unit, endian: Endian) -> Result<Opt
     Ok(Some(Contribution { unit_offset: requested.offset, types }))
 }
 
-/// Record the DIEs of the scopes below `parent` that can be named or can
-/// name others, without descending into functions or other non-scopes.
+/// Record the DIEs of the scopes below the unit's root that can be named or
+/// can name others, without descending into functions or other non-scopes.
+///
+/// A raw scan: a DIE the walk has no use for costs its abbreviation and,
+/// when it has children, its `DW_AT_sibling`; everything else in it is
+/// skipped undecoded. Most DIEs below a scope are members, methods and
+/// template parameters, so decoding them all dominated the walk.
 #[expect(clippy::wildcard_enum_match_arm)]
 fn collect<'a>(
     dwarf: &Dwarf<'a>,
     unit: &gimli::Unit<Read<'a>>,
-    mut children: EntriesTreeIter<'_, '_, Read<'a>>,
-    parent: usize,
+    root: UnitOffset,
     (nodes, offsets): (&mut Vec<Node<'a>>, &mut FxHashMap<UnitOffset, usize>),
-    depth: usize,
 ) -> Result<()> {
-    while let Some(child) = children.next()? {
-        let entry = child.entry();
-        let Some(role) = role(entry.tag()) else { continue };
-        let mut node = Node {
-            offset: entry.offset(),
-            role: Some(role),
-            parent: Some(parent),
-            name: None,
-            spec: Spec::None,
-            declaration: false,
+    let mut raw = unit.entries_raw(Some(root))?;
+    let Some(abbrev) = raw.read_abbreviation()? else { return Ok(()) };
+    raw.skip_attributes(abbrev.attributes())?;
+    if !abbrev.has_children() {
+        return Ok(());
+    }
+    // `scopes[d - 1]` is the node whose children are read at depth `d`. A
+    // re-opened cursor counts depth from zero again: `base` restores it.
+    let mut scopes = vec![0usize];
+    let mut base = 0isize;
+    while !raw.is_empty() {
+        let depth = base + raw.next_depth();
+        let offset = raw.next_offset();
+        let Some(abbrev) = raw.read_abbreviation()? else {
+            if depth <= 1 {
+                break;
+            }
+            continue;
         };
-        for attr in entry.attrs() {
-            match attr.name() {
-                gimli::DW_AT_name => node.name = Some(dwarf.attr_string(unit, attr.value())?.slice()),
-                gimli::DW_AT_declaration => node.declaration |= attr.value() == AttributeValue::Flag(true),
+        let Ok(level) = usize::try_from(depth) else { break };
+        if level == 0 || level > scopes.len() {
+            break;
+        }
+        scopes.truncate(level);
+        let parent = scopes[level - 1];
+        let specs = abbrev.attributes();
+        let mut sibling = None;
+        let Some(role) = role(abbrev.tag()) else {
+            if abbrev.has_children() {
+                sibling = read_sibling(&mut raw, specs)?;
+                skip_children(unit, &mut raw, &mut base, depth, sibling)?;
+            } else {
+                raw.skip_attributes(specs)?;
+            }
+            continue;
+        };
+        let mut node =
+            Node { offset, role: Some(role), parent: Some(parent), name: None, spec: Spec::None, declaration: false };
+        for spec in specs {
+            match spec.name() {
+                gimli::DW_AT_name => {
+                    node.name = Some(dwarf.attr_string(unit, raw.read_attribute(*spec)?.value())?.slice());
+                }
+                gimli::DW_AT_declaration => {
+                    node.declaration |= raw.read_attribute(*spec)?.value() == AttributeValue::Flag(true);
+                }
                 // A type-unit stub: the type unit holds the definition.
-                gimli::DW_AT_signature => node.declaration = true,
+                gimli::DW_AT_signature => {
+                    raw.skip_attributes(std::slice::from_ref(spec))?;
+                    node.declaration = true;
+                }
                 gimli::DW_AT_specification => {
-                    node.spec = match attr.value() {
+                    node.spec = match raw.read_attribute(*spec)?.value() {
                         AttributeValue::UnitRef(offset) => Spec::Local(offset),
                         _ => Spec::Foreign,
                     }
                 }
-                _ => {}
+                gimli::DW_AT_sibling => {
+                    if let AttributeValue::UnitRef(offset) = raw.read_attribute(*spec)?.value() {
+                        sibling = Some(offset);
+                    }
+                }
+                _ => raw.skip_attributes(std::slice::from_ref(spec))?,
             }
         }
         let index = nodes.len();
         offsets.insert(node.offset, index);
         nodes.push(node);
-        if matches!(role, Role::Namespace | Role::Class | Role::Enumeration) && depth < MAX_DEPTH {
-            collect(dwarf, unit, child.children(), index, (nodes, offsets), depth + 1)?;
+        if abbrev.has_children() {
+            if matches!(role, Role::Namespace | Role::Class | Role::Enumeration) && level <= MAX_DEPTH {
+                scopes.push(index);
+            } else {
+                skip_children(unit, &mut raw, &mut base, depth, sibling)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Read a DIE's attributes, keeping only its `DW_AT_sibling`.
+#[expect(clippy::wildcard_enum_match_arm)]
+fn read_sibling(raw: &mut EntriesRaw<'_, Read<'_>>, specs: &[AttributeSpecification]) -> Result<Option<UnitOffset>> {
+    let Some(at) = specs.iter().position(|spec| spec.name() == gimli::DW_AT_sibling) else {
+        raw.skip_attributes(specs)?;
+        return Ok(None);
+    };
+    raw.skip_attributes(&specs[..at])?;
+    let sibling = match raw.read_attribute(specs[at])?.value() {
+        AttributeValue::UnitRef(offset) => Some(offset),
+        _ => None,
+    };
+    raw.skip_attributes(&specs[at + 1..])?;
+    Ok(sibling)
+}
+
+/// Move past the children of the DIE just read at `depth`: to its sibling
+/// when it names one ahead, else by reading through them.
+fn skip_children<'a, 'u>(
+    unit: &'u gimli::Unit<Read<'a>>,
+    raw: &mut EntriesRaw<'u, Read<'a>>,
+    base: &mut isize,
+    depth: isize,
+    sibling: Option<UnitOffset>,
+) -> Result<()> {
+    if let Some(sibling) = sibling
+        && sibling.0 > raw.next_offset().0
+    {
+        *raw = unit.entries_raw(Some(sibling))?;
+        *base = depth;
+        return Ok(());
+    }
+    while !raw.is_empty() {
+        let next = *base + raw.next_depth();
+        match raw.read_abbreviation()? {
+            // The null entry closing this DIE's children.
+            None if next == depth + 1 => return Ok(()),
+            None => {}
+            Some(abbrev) => raw.skip_attributes(abbrev.attributes())?,
         }
     }
     Ok(())

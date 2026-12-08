@@ -827,89 +827,98 @@ fn plan_for<'link, const LLD: bool>(
                     );
                 }
                 let mut mapped_addend = rela.r_addend;
-                let target = if discarded_alloc {
-                    None
-                } else if si == 0 {
-                    Some((0, 0))
-                } else if si < obj.first_global {
-                    if sym.sym_type() == STT_SECTION && sym.is_abs() {
-                        // A section symbol of SHN_ABS has no output section
-                        // to name: write against symbol 0 with its value in
-                        // the addend, as GNU ld does (Mold #1741).
-                        Some((
-                            0,
-                            i64::try_from(sym.st_value)
-                                .map_err(|e| integer(e, "absolute section symbol value exceeds i64"))?,
-                        ))
-                    } else if sym.sym_type() == STT_SECTION {
-                        // Redirect to the output section's symbol; the input
-                        // section's position inside it moves into the addend.
-                        let Some(teff) = obj.sym_real_section(si) else {
-                            bail!("{}: section symbol with reserved index", obj.name);
-                        };
-                        let tp = placements[fi].get(teff.index()).with_context(|| {
-                            format!("{}: section symbol references missing input section {}", obj.name, teff.index())
-                        })?;
-                        if tp.out_sec == DROPPED {
-                            // Point at the copy that won the election — but
-                            // only from a non-allocated section. `.eh_frame`
-                            // is allocated and the surviving copy carries its
-                            // own FDE, so redirecting there produces two FDEs
-                            // for one function and the next link refuses the
-                            // image outright ("overlapping FDEs"). Debug
-                            // sections are the opposite: their reference is
-                            // still in the output and still needs a target.
-                            let holder_alloc = input_section.sh_flags & SHF_ALLOC != 0;
-                            // Only elected COMDAT/linkonce copies have a survivor;
-                            // ordinary discarded sections cannot borrow a same-name target.
-                            let twin = obj.sections[teff.index()].sh_flags & SHF_GROUP != 0
-                                || obj.section_name(&obj.sections[teff.index()]).starts_with(b".gnu.linkonce.");
-                            match (!holder_alloc && !LLD && twin)
-                                .then(|| survivors.find(files, placements, fi, teff))
-                                .flatten()
-                            {
-                                Some((out_sec, offset)) => Some((
-                                    section_symbol(out_sec)?,
-                                    i64::try_from(add_u64(offset, sym.st_value, "COMDAT survivor value")?)
-                                        .map_err(|e| integer(e, "COMDAT survivor offset exceeds i64"))?,
-                                )),
-                                None => None,
+                let target = 'target: {
+                    if discarded_alloc {
+                        None
+                    } else if si == 0 {
+                        Some((0, 0))
+                    } else if si < obj.first_global {
+                        if sym.sym_type() == STT_SECTION {
+                            // Redirect to the output section's symbol; the input
+                            // section's position inside it moves into the addend.
+                            let Some(teff) = obj.sym_real_section(si) else {
+                                // A section symbol of SHN_ABS has no output
+                                // section to name: write against symbol 0 with
+                                // its value in the addend, as GNU ld does (Mold
+                                // #1741). Checked here, off the per-relocation
+                                // path.
+                                if sym.is_abs() {
+                                    break 'target Some((
+                                        0,
+                                        i64::try_from(sym.st_value)
+                                            .map_err(|e| integer(e, "absolute section symbol value exceeds i64"))?,
+                                    ));
+                                }
+                                bail!("{}: section symbol with reserved index", obj.name);
+                            };
+                            let tp = placements[fi].get(teff.index()).with_context(|| {
+                                format!(
+                                    "{}: section symbol references missing input section {}",
+                                    obj.name,
+                                    teff.index()
+                                )
+                            })?;
+                            if tp.out_sec == DROPPED {
+                                // Point at the copy that won the election — but
+                                // only from a non-allocated section. `.eh_frame`
+                                // is allocated and the surviving copy carries its
+                                // own FDE, so redirecting there produces two FDEs
+                                // for one function and the next link refuses the
+                                // image outright ("overlapping FDEs"). Debug
+                                // sections are the opposite: their reference is
+                                // still in the output and still needs a target.
+                                let holder_alloc = input_section.sh_flags & SHF_ALLOC != 0;
+                                // Only elected COMDAT/linkonce copies have a survivor;
+                                // ordinary discarded sections cannot borrow a same-name target.
+                                let twin = obj.sections[teff.index()].sh_flags & SHF_GROUP != 0
+                                    || obj.section_name(&obj.sections[teff.index()]).starts_with(b".gnu.linkonce.");
+                                match (!holder_alloc && !LLD && twin)
+                                    .then(|| survivors.find(files, placements, fi, teff))
+                                    .flatten()
+                                {
+                                    Some((out_sec, offset)) => Some((
+                                        section_symbol(out_sec)?,
+                                        i64::try_from(add_u64(offset, sym.st_value, "COMDAT survivor value")?)
+                                            .map_err(|e| integer(e, "COMDAT survivor offset exceeds i64"))?,
+                                    )),
+                                    None => None,
+                                }
+                            } else if tp.out_sec == MERGE_SEC {
+                                let map = &bin.merge[tp.merge_map().index()];
+                                let offset = sym
+                                    .st_value
+                                    .checked_add_signed(rela.r_addend)
+                                    .context("merged section reference overflows")?;
+                                mapped_addend = 0;
+                                Some((section_symbol(map.outsec.get())?, i64::try_from(map.map_offset(offset)?)?))
+                            } else if let Some(output_section) = tp.out_sec.output_section() {
+                                Some((
+                                    section_symbol(output_section.get())?,
+                                    i64::try_from(add_u64(tp.offset, sym.st_value, "section-symbol value")?)
+                                        .map_err(|e| integer(e, "section-symbol addend exceeds i64"))?,
+                                ))
+                            } else {
+                                Some((0, 0))
                             }
-                        } else if tp.out_sec == MERGE_SEC {
-                            let map = &bin.merge[tp.merge_map().index()];
-                            let offset = sym
-                                .st_value
-                                .checked_add_signed(rela.r_addend)
-                                .context("merged section reference overflows")?;
-                            mapped_addend = 0;
-                            Some((section_symbol(map.outsec.get())?, i64::try_from(map.map_offset(offset)?)?))
-                        } else if let Some(output_section) = tp.out_sec.output_section() {
-                            Some((
-                                section_symbol(output_section.get())?,
-                                i64::try_from(add_u64(tp.offset, sym.st_value, "section-symbol value")?)
-                                    .map_err(|e| integer(e, "section-symbol addend exceeds i64"))?,
-                            ))
                         } else {
-                            Some((0, 0))
+                            let mapped = *local_map
+                                .get(fi)
+                                .and_then(|symbols| symbols.get(si))
+                                .with_context(|| format!("{}: missing local symbol mapping {si}", obj.name))?;
+                            // Zero: a local defined in a discarded COMDAT copy.
+                            (mapped != 0).then_some((mapped, 0))
                         }
                     } else {
-                        let mapped = *local_map
+                        let gidx = resolution
+                            .file_globals
                             .get(fi)
-                            .and_then(|symbols| symbols.get(si))
-                            .with_context(|| format!("{}: missing local symbol mapping {si}", obj.name))?;
-                        // Zero: a local defined in a discarded COMDAT copy.
+                            .and_then(|globals| globals.get(si - obj.first_global))
+                            .with_context(|| format!("{}: missing global symbol mapping {si}", obj.name))?;
+                        let mapped = *global_map
+                            .get(gidx.index())
+                            .with_context(|| format!("{}: unmapped global symbol {si}", obj.name))?;
                         (mapped != 0).then_some((mapped, 0))
                     }
-                } else {
-                    let gidx = resolution
-                        .file_globals
-                        .get(fi)
-                        .and_then(|globals| globals.get(si - obj.first_global))
-                        .with_context(|| format!("{}: missing global symbol mapping {si}", obj.name))?;
-                    let mapped = *global_map
-                        .get(gidx.index())
-                        .with_context(|| format!("{}: unmapped global symbol {si}", obj.name))?;
-                    (mapped != 0).then_some((mapped, 0))
                 };
                 let r_offset = add_u64(p.offset, deletions.remap(input_id, rela.r_offset), "relocation output offset")?;
                 let got2 = if rela.rtype() == R_PPC_PLTREL24 && rela.r_addend != 0 {
