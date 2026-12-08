@@ -135,7 +135,6 @@ fn lld_207459_mmap_output_file_needs_no_anonymous_memory_for_the_output() {
 /// `.symtab` as two global symbols both named `numa_max_possible_node`
 /// (BOLT rejects that); GNU ld keeps the version in the names.
 #[test]
-#[ignore = "Bald shares LLD #120192: -q output has two global .symtab symbols with the same unversioned name"]
 fn lld_120192_versioned_definitions_keep_unique_global_symtab_names() {
     if !host_has(&["cc", "readelf"]) {
         return;
