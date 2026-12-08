@@ -193,7 +193,6 @@ fn pr_12010_gnu_unique_symbols_link_and_run() {
 /// marked ELFOSABI_GNU, as gold (has_gnu_output_) and GNU ld do. The usual
 /// driver link reads libc.so, a script with `OUTPUT_FORMAT(elf64-x86-64)`.
 #[test]
-#[ignore = "Bald has this bug (gold PR 12010): an OUTPUT_FORMAT in an input script (libc.so) drops ELFOSABI_GNU for unique symbols"]
 fn pr_12010_gnu_unique_output_is_marked_gnu_osabi() {
     let Some(f) = Fixture::native(&["g++"]) else { return };
     f.cc("g++", "u.cc", UNIQUE_CC, &["-fPIC", "-O2"]);
