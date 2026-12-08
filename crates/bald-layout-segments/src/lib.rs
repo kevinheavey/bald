@@ -468,8 +468,7 @@ pub fn validate_section_addresses(
             && allocated
             && let Some(script) = script
         {
-            // A sign-extended 32-bit address wraps as in GNU ld; anything
-            // else above 4 GiB cannot be represented (GNU ld PR 25784).
+            // Only sign-extended 32-bit addresses fit in ELF32 (GNU ld PR 25784).
             let representable = |address: u64| matches!(address >> 32, 0 | 0xffff_ffff);
             anyhow::ensure!(
                 section.size == 0 || representable(section.addr) && representable(section.lma.get()),
