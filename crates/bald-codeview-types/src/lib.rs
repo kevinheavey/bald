@@ -803,12 +803,19 @@ pub fn stream_after(records: Records, hash_stream: u16, kept: usize, old_hashes:
         return Err(error);
     }
     let mut offsets = if kept == 0 { Vec::new() } else { old_offsets.to_vec() };
-    for (i, record) in records.iter().enumerate().skip(kept) {
-        let offset = records.offsets[i] - 56;
-        if i == 0 || offset as usize / 8192 != (offset as usize + record.len()) / 8192 {
-            push32(&mut offsets, FIRST + u32::try_from(i)?);
-            push32(&mut offsets, offset);
-        }
+    // The records that start or cross an 8 KiB page, found in parallel
+    // among millions (serially, 65 ms of Chromium's link).
+    let marks = (kept..records.len())
+        .into_par_iter()
+        .filter_map(|i| {
+            let offset = records.offsets[i] - 56;
+            let end = offset as usize + records.get(i).unwrap().len();
+            (i == 0 || offset as usize / 8192 != end / 8192).then(|| u32::try_from(i).map(|i| (FIRST + i, offset)))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    for (index, offset) in marks {
+        push32(&mut offsets, index);
+        push32(&mut offsets, offset);
     }
     let count = records.len();
     let mut out = records.bytes;
