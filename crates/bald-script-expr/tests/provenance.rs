@@ -55,9 +55,13 @@ fn forced_absolute_subtraction_recovers_underlying_section() {
             for lhs in [abs(Expr::Sym("start".into())), abs(abs(Expr::Sym("start".into())))] {
                 for rhs in [Expr::Num(2), Expr::Sym("start".into()), abs(Expr::Sym("start".into()))] {
                     let expected = if matches!(rhs, Expr::Num(_)) { base - 2 } else { 0 };
+                    // `ABSOLUTE(a) - ABSOLUTE(b)` is a plain number, as in GNU ld
+                    // (gold PR 16389), not LLD's section-relative value.
+                    let section =
+                        if matches!(rhs, Expr::Absolute(_)) { SymbolSection::Absolute } else { section.clone() };
                     let expression = sub(lhs.clone(), rhs);
                     assert_eq!(bald_script_expr::eval(&expression, &env).unwrap(), expected);
-                    assert_eq!(eval_in(&expression, &env, None).unwrap(), (expected, section.clone()));
+                    assert_eq!(eval_in(&expression, &env, None).unwrap(), (expected, section));
                     assert_eq!(eval_in(&abs(expression), &env, None).unwrap(), (expected, SymbolSection::Absolute));
                 }
             }

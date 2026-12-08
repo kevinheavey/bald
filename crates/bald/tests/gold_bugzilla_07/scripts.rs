@@ -160,7 +160,6 @@ SECTIONS {
 /// gold fail with an internal error in `segment_precedes`. The link must
 /// succeed with the load addresses GNU ld computes.
 #[test]
-#[ignore = "Bald has this bug (gold PR 16389): ld.lld 18 rejects the same `. += ABSOLUTE(a) - ABSOLUTE(b)` (\"at least one side of the expression must be absolute\") (gold PR 16389)"]
 fn pr_16389_ipxe_script_with_zero_vmas_and_lmas() {
     let Some(f) = Fixture::native(&["as"]) else { return };
     let src = r#"
