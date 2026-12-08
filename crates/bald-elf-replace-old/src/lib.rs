@@ -536,13 +536,24 @@ pub fn rustc(loaded: &Loaded<'_>) -> bool {
     let direct = loaded.index.keys().filter(|key| !key.contains(&b'(')).filter_map(|key| std::str::from_utf8(key).ok());
     direct.into_iter().any(|path| matches!(bald_input_name::stable_input_name(path), std::borrow::Cow::Owned(_)))
 }
+/// Most edits fit both budgets. Identifying a Rust build scans every
+/// direct input and is needed only when the applicable limit matters.
+fn exceeded<T: Ord + Copy>(amount: T, native: T, rust: T, is_rust: impl FnOnce() -> bool) -> Option<T> {
+    if amount <= native.min(rust) {
+        return None;
+    }
+    let limit = if native != rust && is_rust() { rust } else { native };
+    (amount > limit).then_some(limit)
+}
 /// Fail if `objects` are more than a patch of an image of `size` bytes
 /// lays out sooner than a link writes it (`replace_sooner_objects`).
 pub fn fewer(objects: usize, size: usize, loaded: &Loaded<'_>) -> Result<(), String> {
-    let most = bald_performance_policy::fast_relink::PRODUCTION.replace_sooner_objects(size as u64, rustc(loaded));
-    match objects > most {
-        true => Err(format!("the edit changes {objects} objects, more than {most}, which a full link places sooner")),
-        false => Ok(()),
+    let budget = |rust| bald_performance_policy::fast_relink::PRODUCTION.replace_sooner_objects(size as u64, rust);
+    match exceeded(objects, budget(false), budget(true), || rustc(loaded)) {
+        Some(most) => {
+            Err(format!("the edit changes {objects} objects, more than {most}, which a full link places sooner"))
+        }
+        None => Ok(()),
     }
 }
 /// Fail if `inputs`, the objects an edit changed, are more than a patch
@@ -591,14 +602,15 @@ pub fn loose(changes: &ForeignChanges) -> usize {
 /// An edit that rebuilds more than a patch places sooner than a link is told
 /// so before anything of the image or its cache is read: that took a fifth
 /// of a second of such an edit's full link.
-pub fn sooner(bytes: usize, size: usize, rustc: bool) -> Result<(), String> {
-    match bytes as u64 > bald_performance_policy::fast_relink::PRODUCTION.replace_sooner_bytes(size as u64, rustc) {
-        true => Err(format!(
+pub fn sooner(bytes: usize, size: usize, rustc: impl FnOnce() -> bool) -> Result<(), String> {
+    let budget = |rust| bald_performance_policy::fast_relink::PRODUCTION.replace_sooner_bytes(size as u64, rust);
+    match exceeded(bytes as u64, budget(false), budget(true), rustc) {
+        Some(_) => Err(format!(
             "the edit changes {} MiB of objects in an image of {} MiB, which a full link places sooner",
             bytes >> 20,
             size >> 20
         )),
-        false => Ok(()),
+        None => Ok(()),
     }
 }
 /// The objects of `changes` that changed, with where each is now; and the
@@ -627,7 +639,7 @@ pub fn changed_objects<'a>(
         && changes.churn.is_none()
         && !input.data.starts_with(b"!<arch>\n")
     {
-        sooner(input.data.len(), image.elf.data.len(), rustc(loaded))?;
+        sooner(input.data.len(), image.elf.data.len(), || rustc(loaded))?;
         fewer(1, image.elf.data.len(), loaded)?;
         if let Some(object) = loose_object(input, &[]) {
             return Ok((vec![object?], Vec::new()));
@@ -694,7 +706,8 @@ pub fn changed_objects<'a>(
     // A member not proved to be what it was changed: an edit of more than
     // a patch places is told so before any of them is found in the image.
     let differing: usize = proved.iter().filter(|&(_, &same)| !same).map(|(&(_, size), _)| size).sum();
-    let rustc = rustc(loaded);
+    let driver = std::cell::OnceCell::new();
+    let rustc = || *driver.get_or_init(|| rustc(loaded));
     // So did a member a patch placed that hashes otherwise than it did.
     let placed = |&&(input, name, member): &&(&ChangedInput, &str, &[u8])| {
         let key = stable(&format!("{}({name})", input.cache_path));
@@ -845,4 +858,18 @@ pub fn changed_objects<'a>(
     }
     placed.extend(found);
     Ok((placed, verified))
+}
+
+#[cfg(kani)]
+#[kani::proof]
+fn lazy_budget_keeps_the_same_limit_and_skips_irrelevant_driver_scans() {
+    let (amount, native, rust, is_rust): (u64, u64, u64, bool) = kani::any();
+    let mut scanned = false;
+    let found = exceeded(amount, native, rust, || {
+        scanned = true;
+        is_rust
+    });
+    let limit = if is_rust { rust } else { native };
+    assert!(found == (amount > limit).then_some(limit));
+    assert!(!scanned || native != rust && (amount > native || amount > rust));
 }

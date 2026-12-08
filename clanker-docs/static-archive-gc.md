@@ -78,3 +78,5 @@ At `caf677a430`, the single-thread GNU cycle workload with 120 unrelated objects
 
 
 At `1ba1719751`, 240 paired release runs of the GNU archive workload with 120 unrelated inputs took 3.012 ms less for removal and 0.493 ms less for restoration than main. The restore difference had a 95% interval from −0.558 to −0.426 ms. The byte-edit interval was −0.106 to +0.015 ms. In the LLD workload with 1,200 unrelated objects, removal and restoration improved by 18.819 ms and 0.631 ms, while the byte-edit median regressed by 0.342 ms (95% interval +0.261 to +0.450 ms). This leaves the performance gate open.
+
+Identifying a Rust command to choose a patch budget can scan every direct input name. The relinker now skips that scan for edits below both budgets. Kani checks preservation of the applicable limit for all 64-bit sizes and limits. With 1,200 unrelated inputs in LLD mode, 240 paired release runs measured a median byte-edit slowdown of 0.200 ms (95% interval +0.112 to +0.294 ms), an improvement from +0.309 ms after borrowing the command position map. Removal and restoration were 20.033 ms and 0.719 ms faster than main. The byte-edit gate remains open.

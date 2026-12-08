@@ -237,7 +237,7 @@ fn place(
     let loaded = read.loaded().ok_or("the cache is unreadable")?;
     let size = std::fs::metadata(output).map_or(0, |meta| meta.len() as usize);
     let loose = bald_elf_replace_old::loose(&attempt.changes);
-    bald_elf_replace_old::sooner(loose, size, bald_elf_replace_old::rustc(loaded))?;
+    bald_elf_replace_old::sooner(loose, size, || bald_elf_replace_old::rustc(loaded))?;
     let loose = |file: &&bald_fast_relink_plan::ChangedInput| !file.data.starts_with(b"!<arch>\n");
     bald_elf_replace_old::fewer(attempt.changes.files.iter().filter(loose).count(), size, loaded)?;
     let cache_path = read.cache_path().ok_or("no relink cache")?;
