@@ -213,7 +213,6 @@ fn lld_72404_dylib_without_code_has_an_empty_text_section() {
 /// crashes in `isCodeSection`); ld64 links it, keeping each end eight bytes
 /// past its start.
 #[test]
-#[ignore = "Bald shares LLD #139439: a relocation to the end of __literal8 fails with \"offset is outside the section\""]
 fn lld_139439_relocation_to_the_end_of_a_literal_section() {
     let Some(lab) = Lab::new() else { return };
     // The IR from the report, with the two tables global so that the test can find them.
