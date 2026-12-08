@@ -15,6 +15,7 @@ fn main() {
     bald_native_process::configure_static_loader_guard();
     bald_native_process::main_with_version(
         env!("CARGO_PKG_VERSION"),
+        false,
         bald_native_dispatch::link,
         Some(bald_wasm_frontend::run_one_shot),
     );

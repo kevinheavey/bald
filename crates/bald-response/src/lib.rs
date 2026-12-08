@@ -1,4 +1,5 @@
 use anyhow::{Context, Result, bail};
+use bald_driver_options::scan::{ResponseContext, ResponseOptions};
 use bald_error::ResultExt as _;
 use bald_error_core::ErrorKind;
 use bald_response_bytes::{nul_len, response_whitespace, windows_response_whitespace};
@@ -66,6 +67,7 @@ pub struct Arguments {
     expanded: Vec<Span>,
     quoting: Quoting,
     gnu_response: bool,
+    pe_frontend: bool,
 }
 
 /// How response files split into arguments.
@@ -97,16 +99,19 @@ impl Arguments {
     /// Read the process command line and recursively expand GNU `@file`
     /// arguments. All I/O and syntax failures are returned to the caller.
     pub fn load() -> bald_error_core::Result<Self> {
-        Self::load_inner(None::<fn(Option<&str>) -> Result<()>>).with_kind(ErrorKind::InvalidInvocation)
+        Self::load_inner(false, None::<fn(Option<&str>) -> Result<()>>).with_kind(ErrorKind::InvalidInvocation)
     }
 
     /// Inspect the raw first argument before response expansion, reusing the
     /// same command-line buffer the linker will parse and hash.
-    pub fn load_with_raw_first(before: impl FnOnce(Option<&str>) -> Result<()>) -> bald_error_core::Result<Self> {
-        Self::load_inner(Some(before)).with_kind(ErrorKind::InvalidInvocation)
+    pub fn load_with_raw_first(
+        pe_frontend: bool,
+        before: impl FnOnce(Option<&str>) -> Result<()>,
+    ) -> bald_error_core::Result<Self> {
+        Self::load_inner(pe_frontend, Some(before)).with_kind(ErrorKind::InvalidInvocation)
     }
-    fn load_inner(before: Option<impl FnOnce(Option<&str>) -> Result<()>>) -> Result<Self> {
-        let mut arguments = Self::default();
+    fn load_inner(pe_frontend: bool, before: Option<impl FnOnce(Option<&str>) -> Result<()>>) -> Result<Self> {
+        let mut arguments = Self { pe_frontend, ..Self::default() };
         #[cfg(target_os = "linux")]
         let mut unexpanded = match std::fs::read("/proc/self/cmdline") {
             Ok(data) if !data.is_empty() => {
@@ -218,17 +223,11 @@ impl Arguments {
         .with_kind(ErrorKind::InvalidInvocation)
     }
 
-    fn response_options(
-        &self,
-        spans: &[Span],
-        automatic: bool,
-        defaults: bool,
-    ) -> bald_driver_options::scan::ResponseOptions {
+    fn response_options(&self, spans: &[Span], automatic: bool, link_defaults: bool) -> ResponseOptions {
         bald_driver_options::scan::response_options(
             spans.iter().map(|&span| self.text(span)),
             self.program(),
-            automatic,
-            defaults,
+            ResponseContext { automatic, link_defaults, pe_frontend: self.pe_frontend },
         )
     }
 
@@ -481,8 +480,7 @@ impl Arguments {
             if bald_driver_options::scan::response_options(
                 tokens.iter().map(String::as_str),
                 self.program(),
-                true,
-                false,
+                ResponseContext { automatic: true, pe_frontend: self.pe_frontend, ..Default::default() },
             )
             .msvc
             {

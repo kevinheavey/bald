@@ -36,6 +36,25 @@ fn main() {
     let inner = dir.join("inner.rsp");
     let outer = dir.join("outer.rsp");
     std::fs::write(&outer, format!("@{}", named(&inner))).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt as _;
+        std::fs::write(&inner, "'two words'").unwrap();
+        for (emulation, tail) in [("gldi386pep", vec!["two words"]), ("elf_x86_64", vec!["'two", "words'"])] {
+            let response = format!("@{}", named(&inner));
+            let result = Command::new(std::env::current_exe().unwrap())
+                .arg0("ld.bfd")
+                .args(["-heap", "--rsp-quoting=windows", &response])
+                .env("LDEMULATION", emulation)
+                .env("BALD_RESPONSE_NUL_CHILD", "1")
+                .output()
+                .unwrap();
+            let mut expected = vec!["-heap", "--rsp-quoting=windows"];
+            expected.extend(tail);
+            assert!(result.status.success(), "{result:?}");
+            assert_eq!(String::from_utf8(result.stdout).unwrap().trim(), format!("{expected:?}"), "{emulation}");
+        }
+    }
     for (payload, gnu, posix, windows) in [
         ("entry\0extra", vec!["entry"], vec!["entry"], vec!["entry", "extra"]),
         ("entry\0 extra", vec!["entry"], vec!["entry", "extra"], vec!["entry", "extra"]),

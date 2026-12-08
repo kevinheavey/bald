@@ -3,7 +3,7 @@ use bald_response::Arguments;
 #[test]
 fn raw_first_argument_is_seen_before_expansion() {
     let expected = std::env::args_os().nth(1);
-    let error = Arguments::load_with_raw_first(|first| {
+    let error = Arguments::load_with_raw_first(false, |first| {
         assert_eq!(first, expected.as_deref().and_then(|arg| arg.to_str()));
         Err(bald_error::categorize(
             bald_error_core::ErrorKind::Environment,

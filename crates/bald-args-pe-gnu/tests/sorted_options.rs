@@ -1,8 +1,9 @@
-use bald_args_pe_gnu::{long_option, long_options};
+use bald_args_pe_gnu::long_option;
+use bald_driver_options::scan::pe_long_options;
 
 #[test]
 fn sorted_option_table_accepts_every_exact_spelling() {
-    let options: Vec<_> = long_options().collect();
+    let options: Vec<_> = pe_long_options().collect();
     assert!(options.windows(2).all(|pair| pair[0] < pair[1]));
     for option in options {
         assert_eq!(long_option(&format!("-{option}")), Some(format!("--{option}")));

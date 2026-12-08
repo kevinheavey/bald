@@ -1,5 +1,7 @@
 #![forbid(clippy::pub_use)]
 pub mod information;
+#[cfg(test)]
+mod ownership;
 mod pe_lld;
 mod short;
 use anyhow::{Result, bail};
@@ -61,6 +63,8 @@ pub fn parse_options<'arg>(
     while let Some((expanded, source)) =
         retry.take().or_else(|| short_options.pop().or_else(|| argv.next()).map(|arg| (None, arg)))
     {
+        #[cfg(test)]
+        ownership::dispatched(source);
         let arg = expanded.as_deref().unwrap_or(source);
         if state.input.native_argv.active() && bald_args_native::handle(&mut state, arg)? {
             continue;
@@ -111,6 +115,15 @@ pub fn parse_options<'arg>(
             }
             bail!("unknown argument: {arg}");
         };
+        // ld64 -ySYMBOL and MinGW -OLEVEL use joined operands. A bare
+        // spelling leaves the following word available to the driver.
+        if driver == Driver::Macho && arg == "-y" {
+            diagnostics.warn(format_args!("-y is obsolete and ignored"));
+            continue;
+        }
+        if driver == Driver::Mingw && arg == "-O" {
+            continue;
+        }
         if driver == Driver::Macho && arg == "-i" {
             diagnostics.warn(format_args!("-i is undocumented and ignored"));
             continue;
@@ -133,7 +146,7 @@ pub fn parse_options<'arg>(
         }
         let arg = if arg == "-undefined" && driver == Driver::Macho {
             arg
-        } else if arg == "-undefined" && matches!(driver, Driver::Gnu | Driver::GnuPe) {
+        } else if arg == "-undefined" && matches!(driver, Driver::Gnu | Driver::Ld | Driver::GnuPe) {
             "--undefined"
         } else if arg.starts_with('-') && !option.short_joined {
             if expanded.is_some() { argv.split_expanded(arg, source) } else { argv.split(source) }
@@ -144,7 +157,8 @@ pub fn parse_options<'arg>(
         let canonical = if option.short_joined || matches!(driver, Driver::Macho | Driver::Coff) {
             None
         } else {
-            canonical_option(arg, syntax).filter(|_| driver != Driver::Gnu || !bald_args_pe_gnu::elf_short_operand(arg))
+            canonical_option(arg, syntax)
+                .filter(|_| !matches!(driver, Driver::Gnu | Driver::Ld) || !bald_args_pe_gnu::elf_short_operand(arg))
         };
         let arg = canonical.as_deref().unwrap_or(arg);
         if pe_gnu && !syntax && (arg == "-Ttext-segment" || arg.starts_with("-Ttext-segment=")) {
@@ -228,7 +242,7 @@ pub fn parse_options<'arg>(
             && (!original_arg.starts_with("--") || pe_gnu)
             && original_arg.len() > 2
             && let Some(expanded) = (if pe_gnu {
-                bald_args_spelling::gnu_abbreviation_iter(original_arg, bald_args_pe_gnu::long_options())
+                bald_args_spelling::gnu_abbreviation_iter(original_arg, bald_driver_options::scan::pe_long_options())
             } else {
                 bald_args_spelling::gnu_abbreviation_target(
                     original_arg,

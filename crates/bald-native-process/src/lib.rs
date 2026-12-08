@@ -13,17 +13,22 @@ pub type WasmLink = fn(&[&str]) -> anyhow::Result<()>;
 
 pub fn main_with_version(
     version: &'static str,
+    pe_frontend: bool,
     link: impl Fn(&[&str], Invocation) -> Result<Completion, CliFailure>,
     wasm: Option<WasmLink>,
 ) {
     bald_args_spelling::program::set_cli_version(version);
-    main(link, wasm);
+    main(pe_frontend, link, wasm);
 }
 
 #[cfg(unix)]
 mod verify;
 
-pub fn main(link: impl Fn(&[&str], Invocation) -> Result<Completion, CliFailure>, wasm: Option<WasmLink>) {
+pub fn main(
+    pe_frontend: bool,
+    link: impl Fn(&[&str], Invocation) -> Result<Completion, CliFailure>,
+    wasm: Option<WasmLink>,
+) {
     // Defaults with CLI equivalents are checked after parsing.
     let checked = bald_env::check_always()
         .map_err(|error| CliFailure::new(bald_error::message(ErrorKind::InvalidInvocation, error.to_string())));
@@ -33,7 +38,7 @@ pub fn main(link: impl Fn(&[&str], Invocation) -> Result<Completion, CliFailure>
     {
         verify::link_then_verify(&verifier);
     }
-    let result = checked.and_then(|()| run(link, wasm)).and_then(|completion| {
+    let result = checked.and_then(|()| run(pe_frontend, link, wasm)).and_then(|completion| {
         bald_env::isolated::complete().map_err(|error| CliFailure::categorized(ErrorKind::Environment, error, 1))?;
         Ok(completion)
     });
@@ -70,6 +75,7 @@ pub fn main(link: impl Fn(&[&str], Invocation) -> Result<Completion, CliFailure>
 }
 
 fn run(
+    pe_frontend: bool,
     link: impl Fn(&[&str], Invocation) -> Result<Completion, CliFailure>,
     wasm: Option<WasmLink>,
 ) -> Result<Completion, CliFailure> {
@@ -86,7 +92,7 @@ fn run(
     bald_bumpalloc::configure_one_shot_process();
     // mold's run mode is refused by name before response expansion, so its
     // command is never read as link options.
-    let arguments = bald_response::Arguments::load_with_raw_first(|first| {
+    let arguments = bald_response::Arguments::load_with_raw_first(pe_frontend, |first| {
         anyhow::ensure!(
             !matches!(first, Some("-run" | "--run")),
             "-run is not supported: select bald with the compiler's --ld-path=, or -B<dir> naming a directory whose ld is a link to bald"
