@@ -468,6 +468,15 @@ pub fn validate_section_addresses(
             && allocated
             && let Some(script) = script
         {
+            // A sign-extended 32-bit address wraps as in GNU ld; anything
+            // else above 4 GiB cannot be represented (GNU ld PR 25784).
+            let representable = |address: u64| matches!(address >> 32, 0 | 0xffff_ffff);
+            anyhow::ensure!(
+                section.size == 0 || representable(section.addr) && representable(section.lma.get()),
+                "section {} address {:#x} exceeds the ELF32 address space",
+                String::from_utf8_lossy(&section.name),
+                if representable(section.addr) { section.lma.get() } else { section.addr }
+            );
             section.lma = Lma::new(section.lma.get() & u64::from(u32::MAX));
             if !script.lld {
                 section.addr &= u64::from(u32::MAX);

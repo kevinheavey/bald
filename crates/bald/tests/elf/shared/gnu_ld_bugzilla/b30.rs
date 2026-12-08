@@ -505,3 +505,24 @@ fn pr_25882_ppc32_float_abi_of_shared_library_is_checked() {
     let stderr = no_crash(&ld(&[], &[&hard, &lib], &exe));
     assert!(stderr.to_lowercase().contains("float"), "float ABI mismatch not diagnosed: {stderr:?}");
 }
+
+/// PR ld/25784: an i386 script setting `. = 0x0fffffff80000000` was
+/// silently truncated to a 32-bit address. Checks the link is refused.
+#[test]
+fn pr_25784_i386_address_beyond_32_bits_is_rejected() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    let object = gas(&t, "as", &["--32"], "high.s", ".text\n.globl _start\n_start: ret\n");
+    let script = t.path("high.t");
+    std::fs::write(&script, "SECTIONS {\n  . = 0x0fffffff80000000;\n  .text : { *(.text) }\n}\n").unwrap();
+    let out = ld(&["-m", "elf_i386", "-T", script.to_str().unwrap()], &[&object], &t.path("high"));
+    let stderr = rejected(&out);
+    assert!(stderr.contains(".text") && stderr.contains("ELF32"), "{stderr}");
+    // A sign-extended 32-bit address still wraps, as in GNU ld.
+    std::fs::write(&script, "SECTIONS {\n  . = 0xffffffff80000000;\n  .text : { *(.text) }\n}\n").unwrap();
+    let low = t.path("low");
+    assert_success(&ld(&["-m", "elf_i386", "-T", script.to_str().unwrap()], &[&object], &low));
+    assert_eq!(b30_symbol(&low, "_start"), Some(0x8000_0000));
+}
