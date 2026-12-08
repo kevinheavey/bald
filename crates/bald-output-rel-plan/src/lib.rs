@@ -475,16 +475,15 @@ fn plan_for<'link, const LLD: bool>(
                             )
                         })?;
                     if p.out_sec == DROPPED {
-                        // GC removes the definition, including its debug references.
-                        if LLD || options.gc_sections {
-                            if LLD {
-                                global_map[index] = 0;
-                            } else {
-                                global_map.push(0);
-                            }
-                            continue;
+                        // GC or `/DISCARD/` removes the definition, including its
+                        // debug references (GNU ld PR 11542); a reference from
+                        // anywhere else is refused below.
+                        if LLD {
+                            global_map[index] = 0;
+                        } else {
+                            global_map.push(0);
                         }
-                        (g.defined_info(sym.st_info), g.visibility(), SecIdx::Reserved(SHN_UNDEF), 0, 0)
+                        continue;
                     } else {
                         let (output_index, mapped_value) = if p.out_sec == MERGE_SEC {
                             let map = &bin.merge[p.merge_map().index()];
@@ -917,6 +916,10 @@ fn plan_for<'link, const LLD: bool>(
                         let mapped = *global_map
                             .get(gidx.index())
                             .with_context(|| format!("{}: unmapped global symbol {si}", obj.name))?;
+                        let holder = obj.section_name(input_section);
+                        if !LLD && mapped == 0 && !bald_output_apply_routing::discarded::gnu_ignored(holder) {
+                            discarded_global(files, bin, resolution, *gidx, (&obj.name.to_string(), holder))?;
+                        }
                         (mapped != 0).then_some((mapped, 0))
                     }
                 };
@@ -973,4 +976,26 @@ fn plan_for<'link, const LLD: bool>(
         sym_xindex,
         tombstones,
     })
+}
+
+/// GNU ld refuses a reference from code or data to a global whose definition
+/// was discarded (only debugging and unwind sections may lose theirs).
+#[cold]
+fn discarded_global(
+    files: &[FileRef<'_>],
+    bin: &Bin,
+    resolution: &Resolution<'_>,
+    global: GlobalId,
+    (file, holder): (&str, &[u8]),
+) -> Result<()> {
+    let Definition::Section(r) = resolution.globals[global.index()].def else { return Ok(()) };
+    let Some(section) = files[r.file.index()].sym_real_section(r.sym.index()) else { return Ok(()) };
+    if bin.placements[r.file.index()].get(section.index()).is_some_and(|p| p.out_sec == DROPPED) {
+        bail!(
+            "{file}: symbol `{}` referenced in section `{}` is defined in a discarded section",
+            String::from_utf8_lossy(resolution.globals[global.index()].name()),
+            String::from_utf8_lossy(holder)
+        );
+    }
+    Ok(())
 }
