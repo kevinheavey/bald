@@ -204,6 +204,10 @@ reference linkers and known limitations.
   below the default base or more than 64 KiB above it; LLD refuses the
   first and pads the file up to the second. `-Ttext-segment` is accepted as
   `--image-base` in LLD mode.
+- `-n` gives one LOAD segment in both modes, as GNU ld does (LLD's separate
+  R, R E and RW LOADs share pages, so the code loses execute permission).
+  A `-n`/`-N` segment placed by address keeps its file offset congruent to
+  its address modulo 4 KiB so the kernel can map it.
 
 ### mold output options
 

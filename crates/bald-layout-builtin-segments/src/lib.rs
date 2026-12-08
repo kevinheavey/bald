@@ -463,7 +463,7 @@ pub fn layout_reusing(inputs: BuiltinLayout<'_, '_>, session: Option<&bald_relin
                     } else {
                         page
                     };
-                    *off + (addr.wrapping_sub(*off) & (alignment - 1))
+                    *off + (addr.wrapping_sub(*off) & (alignment.max(if headerless { 1 } else { 0x1000 }) - 1))
                 } else if (placed_first || visit == 0 && low[seg_idx]) && !headerless && in_page >= *off {
                     in_page
                 } else {
