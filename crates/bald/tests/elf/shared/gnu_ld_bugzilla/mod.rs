@@ -83,6 +83,27 @@ fn driver(t: &TestDir, compiler: &str) -> Command {
     command
 }
 
+/// Link like `<compiler> <args> -o <out>` with a MinGW gcc, but through
+/// Bald: MinGW's collect2 ignores `-B` and always runs the system `ld`, so
+/// take the linker command line from `-###` and hand it to Bald. `args` must
+/// name objects, not sources (`-###` compiles nothing).
+fn mingw_link(t: &TestDir, compiler: &str, args: &[&str], out: &Path) -> Output {
+    let plan = Command::new(compiler).args(args).arg("-o").arg(out).arg("-###").current_dir(t.dir.path()).output();
+    let plan = plan.unwrap();
+    let stderr = String::from_utf8_lossy(&plan.stderr);
+    let line = stderr.lines().find(|line| line.contains("collect2")).unwrap_or_else(|| panic!("{stderr}"));
+    let mut words = line.split_whitespace().map(|word| word.trim_matches('"')).skip(1);
+    let mut ld_args = Vec::new();
+    while let Some(word) = words.next() {
+        if word == "-plugin" {
+            words.next();
+        } else if !word.starts_with("-plugin-opt") && !word.starts_with("-fuse-ld") {
+            ld_args.push(word);
+        }
+    }
+    gnu().args(ld_args).current_dir(t.dir.path()).output().unwrap()
+}
+
 fn tool_stdout(tool: &str, args: &[&str], file: &Path) -> String {
     let out = Command::new(tool).args(args).arg(file).output().unwrap();
     assert!(out.status.success(), "{tool} {args:?}: {}", String::from_utf8_lossy(&out.stderr));
@@ -105,6 +126,8 @@ fn qemu_run(qemu: &str, sysroot: &str, exe: &Path) -> Output {
 }
 
 mod b23;
+mod b24;
+mod b25;
 mod b26;
 mod b27;
 mod b28;

@@ -331,9 +331,10 @@ fn pr_23872_pe_pseudo_reloc_list_start_is_aligned() {
         return;
     }
     let t = TestDir::new();
-    write(&t, "d.c", "__declspec(dllexport) int dvar = 5;\n");
-    b27_driver_link(&t, "x86_64-w64-mingw32-gcc", &["-shared", "d.c"], "d.dll");
-    cc(&t, "x86_64-w64-mingw32-gcc", &[], "m.c", "extern int dvar;\nint *p = &dvar;\nint main(void) { return *p; }\n");
+    let mingw = "x86_64-w64-mingw32-gcc";
+    cc(&t, mingw, &[], "d.c", "__declspec(dllexport) int dvar = 5;\n");
+    assert_success(&mingw_link(&t, mingw, &["-shared", "d.o"], &t.path("d.dll")));
+    cc(&t, mingw, &[], "m.c", "extern int dvar;\nint *p = &dvar;\nint main(void) { return *p; }\n");
     cc(
         &t,
         "clang",
@@ -341,7 +342,8 @@ fn pr_23872_pe_pseudo_reloc_list_start_is_aligned() {
         "z.s",
         "\t.section .rdata$zzzz,\"dr\"\n\t.p2align 0\n\t.globl oddbyte\noddbyte:\n\t.byte 7\n",
     );
-    let exe = b27_driver_link(&t, "x86_64-w64-mingw32-gcc", &["m.o", "z.o", "d.dll"], "m.exe");
+    let exe = t.path("m.exe");
+    assert_success(&mingw_link(&t, mingw, &["m.o", "z.o", "d.dll"], &exe));
     let symbols = nm(&[], &exe);
     let start = b27_symbol(&exe, "__rt_psrelocs_start").unwrap_or_else(|| panic!("{symbols}"));
     let odd = b27_symbol(&exe, "oddbyte").unwrap_or_else(|| panic!("{symbols}"));

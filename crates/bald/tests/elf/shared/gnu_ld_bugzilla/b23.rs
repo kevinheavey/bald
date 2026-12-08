@@ -414,12 +414,13 @@ fn pr_21274_pe_auto_import_long_symbol_name() {
     }
     let t = TestDir::new();
     let name = format!("v_{}", "x".repeat(600));
-    write(&t, "d.c", &format!("int {name} = 42;\n"));
-    write(&t, "m.c", &format!("extern int {name};\nint main(void) {{ return {name}; }}\n"));
     let compiler = "x86_64-w64-mingw32-gcc";
-    b23_driver_link(&t, compiler, &["-shared", "d.c", "-Wl,--out-implib,libd.dll.a"], "d.dll");
-    for (args, exe) in [(&["m.c", "d.dll"][..], "direct.exe"), (&["m.c", "-L.", "-ld"], "implib.exe")] {
-        let exe = b23_driver_link(&t, compiler, args, exe);
+    cc(&t, compiler, &[], "d.c", &format!("int {name} = 42;\n"));
+    cc(&t, compiler, &[], "m.c", &format!("extern int {name};\nint main(void) {{ return {name}; }}\n"));
+    assert_success(&mingw_link(&t, compiler, &["-shared", "d.o", "-Wl,--out-implib,libd.dll.a"], &t.path("d.dll")));
+    for (args, exe) in [(&["m.o", "d.dll"][..], "direct.exe"), (&["m.o", "-L.", "-ld"], "implib.exe")] {
+        let exe = t.path(exe);
+        assert_success(&mingw_link(&t, compiler, args, &exe));
         let imports = tool_stdout("x86_64-w64-mingw32-objdump", &["-p"], &exe);
         let section = imports.split("DLL Name: d.dll").nth(1).unwrap_or_else(|| panic!("no d.dll import:\n{imports}"));
         assert!(section.split("DLL Name:").next().unwrap().contains(&format!(" {name}\n")), "{imports}");
