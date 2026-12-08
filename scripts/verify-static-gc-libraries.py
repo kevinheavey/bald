@@ -8,6 +8,7 @@ import tempfile
 
 from elf_facts import Elf
 from static_elf_verification import require, section
+from static_relink_benchmark import timings
 
 ENTRY = """.globl _start
 .type _start,@function
@@ -46,16 +47,18 @@ def global_definitions(path):
             if s["bind"] != 0 and s["shndx"] != 0}
 
 
-def history(work, linker, cc, archive, source, api):
+def history(work, linker, cc, archive, source, api, baseline, pairs):
     run = lambda args, **kw: subprocess.run(args, cwd=work, check=True, capture_output=True, text=True, **kw)
     env = dict(os.environ, BALD_CACHE=str(work / "cache"))
     run(["as", "-o", "entry.o"], input=ENTRY)
     rows = run(["nm", "-g", "--defined-only", str(archive)]).stdout.splitlines()
     library_names = {row.split()[-1] for row in rows if len(row.split()) >= 3}
+    variants = []
     for stage, delta in enumerate([0, 1, 2]):
         program = source + f"\nint probe(void) {{ return (check() ? 17 : 90) + {delta}; }}\n"
         run([cc, "-x", "c", "-", "-O2", "-ffunction-sections", "-fdata-sections", "-fno-stack-protector",
              "-fno-pie", "-fno-pic", "-c", "-o", "probe.o"], input=program)
+        variants.append(("probe.o", (work / "probe.o").read_bytes()))
         args = ["-static", "--gc-sections", "--eh-frame-hdr", "-e", "_start", "entry.o", "probe.o", archive]
         linked = run([linker, "--incremental", "--stats", "--no-fork", "--threads=1", "-o", "out", *args], env=env)
         run(["ld.bfd", "-o", "fresh", *args])
@@ -67,18 +70,29 @@ def history(work, linker, cc, archive, source, api):
             observed.append({k: v for k, v in global_definitions(work / image).items() if k in library_names})
         require(api in observed[1] and observed[0] == observed[1], f"{archive.name}: {observed}")
 
+    if baseline:
+        stages = [("cold", 0, ()), ("null", None, ("null-link",)), ("byte edit", 1, ("patch-link", "replace-link")),
+                  ("second edit", 2, ("patch-link", "replace-link"))]
+        timings(work, (baseline, linker), ["--incremental", "--no-fork", "--threads=1", "-o", "out", *args],
+                variants, stages, pairs, archive.name)
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("linker", type=Path)
     parser.add_argument("--cc", default="cc")
+    parser.add_argument("--benchmark-against", type=Path)
+    parser.add_argument("--pairs", type=int, default=60)
     args = parser.parse_args()
+    if args.pairs < 1:
+        parser.error("pairs must be positive")
+    baseline = args.benchmark_against.resolve(strict=True) if args.benchmark_against else None
     linker = args.linker.resolve(strict=True)
     for name, source, api in [("libz.a", ADLER, "adler32"), ("libbrotlicommon.a", BROTLI, "BrotliGetTransforms")]:
         result = subprocess.check_output([args.cc, "-print-file-name=" + name], text=True).strip()
         archive = Path(result).resolve(strict=True)
         with tempfile.TemporaryDirectory() as directory:
-            history(Path(directory), linker, args.cc, archive, source, api)
+            history(Path(directory), linker, args.cc, archive, source, api, baseline, args.pairs)
     print("Verified zlib and Brotli calls, six executable images and four incremental patches.")
 
 

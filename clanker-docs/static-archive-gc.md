@@ -55,3 +55,11 @@ To reproduce the structural-edit timing, pass the release build from main to the
 ```sh
 scripts/verify-static-gc-cycle.py /path/to/candidate/bald-elf --benchmark-against /path/to/main/bald-elf --pairs 100
 ```
+
+The library verifier accepts the same baseline and sample count. Both timing commands report the paired median difference and the difference between 95th percentiles, with each pair resampled together for both intervals.
+
+```sh
+scripts/verify-static-gc-libraries.py /path/to/candidate/bald-elf --benchmark-against /path/to/main/bald-elf --pairs 160
+```
+
+At `caf677a430`, the single-thread GNU cycle workload with 120 unrelated objects took 0.346 ms less on removal and 0.403 ms less on a byte edit than the release baseline from `31d801931f` (160 pairs). The paired restore difference was +0.001 ms, with a 95% interval from −0.165 to +0.075 ms. The first byte-only library edit was 0.146 ms faster for zlib and 0.123 ms faster for Brotli. Tail intervals were wider; for cycle restoration the 95th-percentile difference ranged from −1.134 to +4.857 ms. These measurements leave tail performance and structural library edits open.

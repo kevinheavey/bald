@@ -2,9 +2,6 @@
 """Compare real incremental GC edits with independent fresh BFD links."""
 import argparse
 import os
-import random
-from statistics import median
-import time
 from pathlib import Path
 import subprocess
 import tempfile
@@ -12,6 +9,7 @@ import tempfile
 from elf_facts import Elf
 from static_elf_verification import require, section
 from verify_static_relink_image import compare
+from static_relink_benchmark import timings
 
 
 def function(name, body):
@@ -192,37 +190,13 @@ def benchmark(root, baseline, candidate, pairs, extra):
     for body in ("jmp a", "mov $9,%eax\nret", "mov $10,%eax\nret"):
         assemble(root, "choose", function("choose", body + "\n.fill 16-(.-choose),1,0x90"))
         variants.append((root / "choose.o").read_bytes())
-    env = dict(os.environ, BALD_CACHE=str(root / "cache"))
-    env.pop("BALD_INTERNAL_REPLACE_SPACING", None)
-    stages = [("cold", 0), ("null", None), ("remove", 1), ("byte edit", 2), ("restore", 0)]
-    samples = {stage: [[], []] for stage, _ in stages}
+    stages = [("cold", 0, ()), ("null", None, ("null-link",)), ("remove", 1, ("replace-link",)),
+              ("byte edit", 2, ("patch-link", "replace-link")), ("restore", 0, ("replace-link",))]
     args = ["--incremental", "--no-fork", "--threads=1", "--build-id=none", "-static", "--gc-sections",
             "--eh-frame-hdr", "-e", "_start", "-o", "out", "entry.o", "choose.o", "a.o", "b.o",
             *[name + ".o" for name in others]]
-    for pair in range(pairs + 4):
-        for which in ((0, 1) if pair % 2 == 0 else (1, 0)):
-            for path in [root / "out", *root.glob("cache*")]:
-                path.unlink(missing_ok=True)
-            binary = (baseline, candidate)[which]
-            for stage, edit in stages:
-                if edit is not None:
-                    (root / "choose.o").write_bytes(variants[edit])
-                command = [binary, *(["--stats"] if pair < 4 else []), *args]
-                start = time.perf_counter_ns()
-                linked = subprocess.run(command, cwd=root, env=env, capture_output=True, check=True)
-                elapsed = (time.perf_counter_ns() - start) / 1e6
-                if pair >= 4:
-                    samples[stage][which].append(elapsed)
-                elif stage in ("remove", "restore"):
-                    require(b"bald: replace-link:" in linked.stderr, linked.stderr)
-    print(f"{pairs} paired samples, {extra} unrelated objects, milliseconds")
-    print("stage      baseline candidate paired-delta bootstrap 95% interval")
-    rng = random.Random(241)
-    for stage, (old, new) in samples.items():
-        diffs = [y - x for x, y in zip(old, new, strict=True)]
-        bootstrap = sorted(median(rng.choices(diffs, k=pairs)) for _ in range(2000))
-        print(f"{stage:9} {median(old):8.3f} {median(new):9.3f} {median(diffs):12.3f}"
-              f" [{bootstrap[50]:.3f}, {bootstrap[1949]:.3f}]")
+    timings(root, (baseline, candidate), args, [("choose.o", data) for data in variants], stages, pairs,
+            f"{extra} unrelated objects")
 
 
 def main():
