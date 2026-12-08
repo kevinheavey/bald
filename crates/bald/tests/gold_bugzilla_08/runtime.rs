@@ -69,7 +69,6 @@ fn pr_18106_i386_gd_to_ie_non_sib_lea() {
 /// ordinary data definition: the program must read its value through a
 /// copy (or GOT) reference.
 #[test]
-#[ignore = "Bald shares gold PR 18288: an STT_COMMON definition in a shared library is bound as a function (PLT/JUMP_SLOT), so the program reads PLT code"]
 fn pr_18288_stt_common_in_shared_library_is_data() {
     let Some(f) = Fixture::native(&["gcc", "as"]) else { return };
     f.asm(
