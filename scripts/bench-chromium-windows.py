@@ -4,6 +4,8 @@
 Run in an initialized Windows developer environment. This harness preserves
 Chromium's original DLL/PDB, uses fresh per-arm output files, warms every arm,
 and validates and archives every output outside the timed interval before replacing it.
+An output byte-identical to one already validated for the same arm at the same
+path reuses that validation instead of rerunning the native probes.
 It never changes host privileges or flushes caches. Runtime/debug evidence is
 matched to artifact hashes; timings alone do not establish output functionality.
 """
@@ -147,6 +149,23 @@ def matches_validation(sample: dict, validation: dict) -> bool:
             and debug["passed"] and runtime["dll_sha256"].lower() == dll["sha256"]
             and debug["dll_sha256"].lower() == dll["sha256"]
             and debug["pdb_sha256"].lower() == pdb["sha256"])
+
+
+def validate_sample(sample: dict, stem: str, validated: dict, probe) -> None:
+    """Validate natively once per distinct output of an arm.
+
+    Outputs keep fixed per-arm paths, so identical bytes are an identical image
+    and PDB at the same location, and the native checks would only repeat."""
+    identity = (sample["arm"], *((o["path"], o["bytes"], o["sha256"]) for o in sample["outputs"]))
+    if identity in validated:
+        source, checks = validated[identity]
+        sample["validation"] = {**checks, "reused_from": source}
+        return
+    checks = probe()
+    if not matches_validation(sample, checks):
+        raise RuntimeError(f"Validation used different {sample['arm']} artifacts")
+    sample["validation"] = checks
+    validated[identity] = (stem, checks)
 
 
 def retained_path(report: dict, arm: str, output: dict) -> Path:
@@ -538,6 +557,7 @@ def run(args) -> None:
             "RAD response removes only unsupported /OPT:NOLLDTAILMERGE; environment and timestamp use RAD equivalents.",
             "Each sample includes linker process startup and output writes, excluding output hashing and deletion.",
             "Each output is validated natively before replacement; checks and hashes are outside timed intervals.",
+            "An output byte-identical to an already validated output of the same arm and path reuses that validation (reused_from).",
             "Every sample is independently archived before replacement; only hash-identical content is shared within an arm. Archiving is untimed.",
         ],
         "quiet_cpu_samples_percent": [],
@@ -549,6 +569,7 @@ def run(args) -> None:
     output_json = directory / "comparison.json"
     save(output_json, report)
     print(f"REPORT {output_json}", flush=True)
+    validated: dict = {}
     for round_index, order in [(-1, tuple(binaries)), *enumerate(orders)]:
         if inventory(paths) != before:
             raise RuntimeError("Inputs changed during the experiment")
@@ -583,10 +604,8 @@ def run(args) -> None:
                 sample["outputs"].append({"path": str(path), "bytes": path.stat().st_size,
                                           "sha256": sha256(path)})
             save(output_json, report)
-            checks = run_probes(args.repo, args.evidence, args.build, [arm], directory, stem)
-            if not matches_validation(sample, checks[arm]):
-                raise RuntimeError(f"Validation used different {arm} artifacts")
-            sample["validation"] = checks[arm]
+            validate_sample(sample, stem, validated, lambda: run_probes(
+                args.repo, args.evidence, args.build, [arm], directory, stem)[arm])
             save(output_json, report)
             retain_sample_outputs(report, sample, artifact_directory)
             save(output_json, report)

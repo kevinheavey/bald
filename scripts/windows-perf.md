@@ -119,7 +119,10 @@ falling back if `SeLockMemoryPrivilege` is missing, and never grants it.
 
 The harness requires a clean checkout and a quiet host. Outside the timers
 each output is validated and copied into a content-addressed archive
-(`--artifact-root PATH`; each Chromium run keeps about 110 GB).
+(`--artifact-root PATH`; each Chromium run keeps about 110 GB). Each arm
+links to a fixed path, so an output byte-identical to one already validated
+for that arm reuses its validation (`reused_from`) instead of rerunning the
+probes.
 `--validate-report`, `--archive-report` and `--finish-report` recheck or
 complete a finished run without relinking.
 

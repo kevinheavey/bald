@@ -52,6 +52,30 @@ class ArtifactValidationTests(unittest.TestCase):
             self.validate()
         self.assertTrue(json.loads(self.path.read_text())["complete"])
 
+    def test_identical_outputs_validate_once_and_distinct_outputs_are_probed(self):
+        validated, calls = {}, []
+        first, second, third = (copy.deepcopy(s) for s in self.samples)
+        for sample in (first, second, third):
+            checks = sample.pop("validation")
+            def probe(checks=checks):
+                calls.append(checks)
+                return checks
+            sample["probe"] = probe
+        second["outputs"] = copy.deepcopy(first["outputs"])
+        for stem, sample in (("one", first), ("two", second), ("three", third)):
+            benchmark.validate_sample(sample, stem, validated, sample.pop("probe"))
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(second["validation"]["reused_from"], "one")
+        self.assertTrue(benchmark.matches_validation(second, second["validation"]))
+        self.assertNotIn("reused_from", third["validation"])
+
+    def test_probe_for_different_outputs_is_rejected(self):
+        sample = copy.deepcopy(self.samples[0])
+        del sample["validation"]
+        other = copy.deepcopy(self.samples[1]["validation"])
+        with self.assertRaisesRegex(RuntimeError, "Validation used different bald artifacts"):
+            benchmark.validate_sample(sample, "one", {}, lambda: other)
+
     def test_overwritten_unvalidated_sample_cannot_borrow_final_validation(self):
         self.retain_all()
         del self.samples[0]["validation"]
