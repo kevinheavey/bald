@@ -18677,6 +18677,7 @@ dependencies = [
  "bald-teardown-marker",
  "bald-test-support-base",
  "bald-test-support-lld",
+ "bald-test-support-pe-run",
  "tempfile",
 ]
 
@@ -18689,6 +18690,10 @@ dependencies = [
  "bald-pe-write-prepare",
  "bald-pe-write-types",
 ]
+
+[[package]]
+name = "bald-test-support-pe-run"
+version = "1.0.0"
 
 [[package]]
 name = "bald-test-support-pe-sections"
