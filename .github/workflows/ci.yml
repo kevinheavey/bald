@@ -20,6 +20,11 @@ jobs:
     name: Source guards, vendored crates and harnesses
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    # These runners start with an empty target directory for each job.
+    env: &check_build_env
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@v7
       - name: Install uv
@@ -70,6 +75,7 @@ jobs:
         run: scripts/test-all.sh --release-checks harnesses
 
   check:
+    env: *check_build_env
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
