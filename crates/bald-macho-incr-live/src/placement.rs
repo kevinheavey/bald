@@ -12,7 +12,7 @@ pub fn slot(atom: &MachoSection, slack: IncrementalSlack) -> u64 {
 /// frames slack while compact unwind can still name them, and code the
 /// roomiest slots, which the section's reserve bounds.
 pub fn patch_slack(size: u64) -> IncrementalSlack {
-    IncrementalSlack { frames: bald_macho_core::eh_frame_slack(size), code: 0 }
+    IncrementalSlack { frames: bald_macho_core::eh_frame_slack(size), code: bald_incremental_slots::CodeLevel::Ladder }
 }
 
 pub fn defines_external(object: &MachoObject, symbols: &[usize]) -> bool {

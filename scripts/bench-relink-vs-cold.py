@@ -122,7 +122,10 @@ def main():
     parser.add_argument("--objects", type=int, default=160)
     parser.add_argument("--bytes", type=int, default=4096)
     parser.add_argument("--relocations", type=int, default=0, help="Entry-address relocations per object")
-    parser.add_argument("--mixed-tail", action="store_true", help="Append a PC-relative data word to every object's relocations")
+    forms = parser.add_mutually_exclusive_group()
+    forms.add_argument("--mixed-tail", action="store_true", help="Append a PC-relative data word to every object's relocations")
+    forms.add_argument("--moving-pc32", action="store_true",
+                       help="Place PC32 fields in .text and shift them by 16 bytes on resize")
     parser.add_argument("--incremental", action="store_true", help="Enable Bald's reserved-layout patch mode")
     parser.add_argument("--settle-ms", type=float, default=0, help="Wait before seeding, outside timing, to exercise settled input identities")
     parser.add_argument("--cpu", type=int, help="Pin the runner and linkers to one allowed Linux CPU")
@@ -131,6 +134,8 @@ def main():
     args = parser.parse_args()
     if args.settle_ms < 0 or args.relocations < 0 or min(args.rounds, args.objects, args.bytes, args.threads) <= 0:
         parser.error("rounds, objects, bytes and threads must be positive")
+    if args.moving_pc32 and not args.relocations:
+        parser.error("--moving-pc32 needs at least one relocation")
     if args.cpu is not None:
         os.sched_setaffinity(0, {args.cpu})
     binary = args.bald.resolve()
@@ -144,8 +149,16 @@ def main():
     cold_env = dict(env, BALD_CACHE="0")
     for name, size, value in [("base", args.bytes, 1), ("body", args.bytes, 2),
                               ("resize", args.bytes + 16, 3)]:
-        tail = ".quad entry-.\n" if args.mixed_tail else ""
-        (work / f"{name}.s").write_text(f".data\n.local payload\npayload:\n.rept {args.relocations}\n.quad entry\n.endr\n{tail}.fill {32 if args.relocations or args.mixed_tail else 0},1,0\n.fill {size},1,{value}\n.section .note.GNU-stack,\"\",@progbits\n")
+        if args.moving_pc32:
+            prefix = f'.section .text.payload,"ax",@progbits\n.local payload\npayload:\n.fill {size - args.bytes},1,0x90\n'
+            field, tail = ".long entry-.", f".fill {args.bytes},1,{value}\n"
+        else:
+            prefix = ".data\n.local payload\npayload:\n"
+            field = ".quad entry"
+            tail = ".quad entry-.\n" if args.mixed_tail else ""
+            tail += f".fill {32 if args.relocations or args.mixed_tail else 0},1,0\n.fill {size},1,{value}\n"
+        assembly = f'{prefix}.rept {args.relocations}\n{field}\n.endr\n{tail}.section .note.GNU-stack,"",@progbits\n'
+        (work / f"{name}.s").write_text(assembly)
         checked([args.clang, "-target", "x86_64-linux-gnu", "-c", f"{name}.s", "-o", f"{name}.o"], work)
     (work / "entry.s").write_text(".text\n.globl entry\nentry: ret\n.section .note.GNU-stack,\"\",@progbits\n")
     checked([args.clang, "-target", "x86_64-linux-gnu", "-c", "entry.s", "-o", "entry.o"], work)
@@ -232,7 +245,7 @@ def main():
     if any(digest(path) != identities[label]["sha256"] for label, path in binaries.items()):
         raise RuntimeError("A linker binary changed during measurement")
     report = dict(binaries=identities, command=command,
-                  rounds=args.rounds, objects=args.objects, bytes=args.bytes, threads=args.threads, relocations=args.relocations, mixed_tail=args.mixed_tail, incremental=args.incremental, cold_cache=args.cold_cache, settle_ms=args.settle_ms, affinity=sorted(os.sched_getaffinity(0)),
+                  rounds=args.rounds, objects=args.objects, bytes=args.bytes, threads=args.threads, relocations=args.relocations, mixed_tail=args.mixed_tail, moving_pc32=args.moving_pc32, incremental=args.incremental, cold_cache=args.cold_cache, settle_ms=args.settle_ms, affinity=sorted(os.sched_getaffinity(0)),
                   resource_protocol="raw disk headroom, selected-CPU /proc/stat ticks and root /sys/fs/cgroup/cpu.stat bracket launcher setup and draining; may include other work; no timing normalization or sample exclusion",
                   protocol="ready/go direct exec wall; CPU includes launcher setup; stats on every timed link; warm inputs; reused output; no fork; seed outside timing; Williams order blocks; median bootstrap; intervals unadjusted across cases",
                   probes=probes, rows=rows, summary=summarize(rows))

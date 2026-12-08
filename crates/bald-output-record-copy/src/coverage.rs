@@ -1,10 +1,42 @@
 use anyhow::{Context, Result, ensure};
 use bald_address_domains::FileOffset;
+use bald_layout_merge_types::OutputSection;
 use bald_layout_types::Layout;
 
-fn expected_end((start, count, stride): (u64, u64, usize)) -> Result<u64> {
-    let bytes = count.checked_mul(stride as u64).context("relative prefix size overflows")?;
-    start.checked_add(bytes).context("relative prefix end overflows")
+fn expected_end((start, count, stride): (u64, u64, usize)) -> Result<u64, &'static str> {
+    let bytes = count.checked_mul(stride as u64).ok_or("relative prefix size overflows")?;
+    start.checked_add(bytes).ok_or("relative prefix end overflows")
+}
+
+/// A NOBITS section's offset can coincide with another writer's file bytes.
+struct FileBackedSection<'a>(&'a OutputSection);
+
+impl<'a> FileBackedSection<'a> {
+    fn new(section: &'a OutputSection) -> Option<Self> {
+        (!section.is_nobits()).then_some(Self(section))
+    }
+
+    fn prefix(&self, count: u64, stride: usize, file_end: u64) -> Result<(u64, u64), &'static str> {
+        let start = self.0.offset.get();
+        let end = expected_end((start, count, stride))?;
+        if end - start > self.0.size || end > file_end {
+            return Err("relative prefix exceeds its output section or file data");
+        }
+        Ok((start, end))
+    }
+
+    fn unwind(&self, base: u64, size: u64, file_end: u64) -> Result<Option<(u64, u64)>, &'static str> {
+        let within = base.checked_add(size).ok_or("EH extent overflows")?;
+        if within > self.0.size {
+            return Err("EH extent exceeds its output section");
+        }
+        let start = self.0.offset.checked_add(base).ok_or("EH offset overflows")?;
+        let end = start.checked_add(size).ok_or("EH file range overflows")?;
+        if end > FileOffset::new(file_end) {
+            return Err("EH exceeds output file data");
+        }
+        Ok((start < end).then_some((start.get(), end.get())))
+    }
 }
 
 /// Only the contiguous relative prefix is retained; symbolic records, gaps,
@@ -25,18 +57,17 @@ pub fn plan(layout: &Layout<'_>) -> Result<Option<(u64, u64)>> {
         return Ok(None);
     }
     let section = layout.sections.outsecs.get(id.index()).context("relative prefix has no output section")?;
-    let end = expected_end((section.offset.get(), count, layout.target.arch.reloc_entry_size() as usize))?;
-    ensure!(
-        FileOffset::new(end) - section.offset <= section.size && end <= layout.image.file_data_end,
-        "relative prefix exceeds its output section or file data"
-    );
-    Ok(Some((section.offset.get(), end)))
+    let Some(section) = FileBackedSection::new(section) else { return Ok(None) };
+    section
+        .prefix(count, layout.target.arch.reloc_entry_size() as usize, layout.image.file_data_end)
+        .map(Some)
+        .map_err(anyhow::Error::msg)
 }
 
 /// Refuse to publish a retained prefix unless every promised byte was written.
 /// All runs append in order; equality of their final end proves full coverage.
 pub fn check_end(prefix: (u64, u64, usize), actual: usize) -> Result<()> {
-    let expected = expected_end(prefix)?;
+    let expected = expected_end(prefix).map_err(anyhow::Error::msg)?;
     ensure!(actual as u64 == expected, "relative prefix writer ended at {actual:#x}, expected {expected:#x}");
     Ok(())
 }
@@ -52,12 +83,8 @@ pub fn unwind_plan(layout: &Layout<'_>, selected: bool) -> Result<Option<(u64, u
     };
     let eh = &layout.synthetic.eh;
     let section = layout.sections.outsecs.get(id.index()).context("EH has no output section")?;
-    let within = eh.base.checked_add(eh.size).context("EH extent overflows")?;
-    ensure!(within <= section.size, "EH extent exceeds its output section");
-    let start = section.offset.checked_add(eh.base).context("EH offset overflows")?;
-    let end = start.checked_add(eh.size).context("EH file range overflows")?;
-    ensure!(end <= FileOffset::new(layout.image.file_data_end), "EH exceeds output file data");
-    Ok((start < end).then_some((start.get(), end.get())))
+    let Some(section) = FileBackedSection::new(section) else { return Ok(None) };
+    section.unwind(eh.base, eh.size, layout.image.file_data_end).map_err(anyhow::Error::msg)
 }
 
 #[cfg(test)]
@@ -78,3 +105,6 @@ mod tests {
         assert!(expected_end((u64::MAX, 1, 24)).is_err());
     }
 }
+
+#[cfg(kani)]
+mod proofs;

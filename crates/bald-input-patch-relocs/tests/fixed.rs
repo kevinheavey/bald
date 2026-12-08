@@ -1,5 +1,6 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_elf_types::{Arch, R_AARCH64_ABS64, R_AARCH64_CALL26, R_AARCH64_JUMP26, R_AARCH64_TLSGD_ADR_PAGE21};
+use bald_input_patch_relocs::width::ScalarWidth;
 use bald_input_patch_relocs::{PatchReloc, Section, prepare, prepare_with_body};
 fn section() -> Section {
     Section {
@@ -28,7 +29,7 @@ fn fixed_code_windows_require_unchanged_bytes_records_coordinates_and_old_body_b
         [(&plan.transplants[0], 0, 8), (&plan.transplants[1], 8, 8), (&plan.transplants[2], 16, 4)]
     {
         assert_eq!((t.old_offset, t.new_offset), (offset, offset));
-        assert!(matches!(t.reloc, PatchReloc::Fixed(w) if w == width));
+        assert!(matches!(t.reloc, PatchReloc::Fixed(w) if w as u8 == width));
     }
     let mut changed = section();
     changed.unchanged_windows = false;
@@ -53,7 +54,7 @@ fn existing_scalar_transplants_do_not_need_or_consume_the_fixed_window_route() {
     let new = record(8, R_AARCH64_ABS64);
     let plan = prepare(shape, &old, &new).unwrap();
     assert!(
-        matches!(&plan.transplants[..], [t] if t.old_offset == 0 && t.new_offset == 8 && matches!(t.reloc, PatchReloc::Abs(8)))
+        matches!(&plan.transplants[..], [t] if t.old_offset == 0 && t.new_offset == 8 && matches!(t.reloc, PatchReloc::Abs(ScalarWidth::B8)))
     );
 }
 

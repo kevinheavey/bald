@@ -11,12 +11,15 @@ rust-version.workspace = true
 [dependencies]
 bald-address-domains.workspace = true
 anyhow.workspace = true
+bald-layout-merge-types.workspace = true
 bald-layout-types.workspace = true
 bald-elf-abi.workspace = true
 bytemuck.workspace = true
 rayon.workspace = true
 
 [dev-dependencies]
+bald-layout-section-init.workspace = true
+bald-elf-types.workspace = true
 memmap2.workspace = true
 tempfile.workspace = true
 

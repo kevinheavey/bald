@@ -1,5 +1,6 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_input_cache_patch::{BuildIdDescriptor, FieldWrite, PatchFile, PatchMode, PatchPlan, PatchSec};
+use bald_input_patch_relocs::width::{FixedWidth, ScalarWidth};
 use bald_input_patch_relocs::{PatchReloc, RelocTransplant};
 use bald_output_patch_validate::{ValidatedPatchOperation, validate_patch_plan};
 
@@ -127,12 +128,12 @@ fn moved_fields_read_original_landing_pads_including_adjacent_bytes() {
             value: u64::from(Le::get_at::<u32>(&raw, 0)),
             width: 4,
         };
-        let copied = transplant(&map, &[original], PatchReloc::Abs(8));
+        let copied = transplant(&map, &[original], PatchReloc::Abs(ScalarWidth::B8));
         assert_eq!(copied.as_slice(), raw);
-        let moved = transplant(&map, &[original], PatchReloc::Pc(8));
+        let moved = transplant(&map, &[original], PatchReloc::Pc(ScalarWidth::B8));
         let value = if big { i64::from_be_bytes(raw) } else { i64::from_le_bytes(raw) }.wrapping_sub(8);
         assert_eq!(moved.as_slice(), if big { value.to_be_bytes() } else { value.to_le_bytes() });
-        assert_ne!(transplant(&map, &[], PatchReloc::Abs(8)), raw);
+        assert_ne!(transplant(&map, &[], PatchReloc::Abs(ScalarWidth::B8)), raw);
     }
 }
 
@@ -297,8 +298,8 @@ fn fixed_windows_preserve_instruction_bytes_and_original_repairs_in_both_byte_or
         let mut map = image(big);
         let raw = [0x00, 0x00, 0x00, 0x94, 0x5f, 0x24, 0x03, 0xd5];
         map[0x200..0x208].copy_from_slice(&raw);
-        for width in [1, 2, 4, 8] {
-            assert_eq!(transplant_to(&map, &[], PatchReloc::Fixed(width), 0), raw[..usize::from(width)]);
+        for width in [FixedWidth::B1, FixedWidth::B2, FixedWidth::B4, FixedWidth::B8] {
+            assert_eq!(transplant_to(&map, &[], PatchReloc::Fixed(width), 0), raw[..width as usize]);
         }
         map[0x200..0x204].copy_from_slice(&[5, 0, 0, 0x14]);
         let original = FieldWrite {
@@ -307,13 +308,13 @@ fn fixed_windows_preserve_instruction_bytes_and_original_repairs_in_both_byte_or
             value: u64::from(Le::get_at::<u32>(&raw, 0)),
             width: 4,
         };
-        assert_eq!(transplant_to(&map, &[original], PatchReloc::Fixed(8), 0), raw);
+        assert_eq!(transplant_to(&map, &[original], PatchReloc::Fixed(FixedWidth::B8), 0), raw);
     }
 }
 #[test]
 #[should_panic(expected = "fixed relocation window moved")]
 fn fixed_instruction_windows_cannot_be_rebased_as_scalar_fields() {
-    transplant_to(&image(false), &[], PatchReloc::Fixed(4), 4);
+    transplant_to(&image(false), &[], PatchReloc::Fixed(FixedWidth::B4), 4);
 }
 
 #[test]
@@ -350,8 +351,8 @@ fn branch_transplants_independently_reject_wrong_machine_relaxation_and_movement
 #[test]
 fn scalar_projection_matrix_preserves_endian_signed_limits_and_unaligned_fields() {
     for big in [false, true] {
-        for width in [2u8, 4, 8] {
-            let bits = u32::from(width) * 8;
+        for width in [ScalarWidth::B2, ScalarWidth::B4, ScalarWidth::B8] {
+            let bits = (width as u32) * 8;
             let min = -(1i128 << (bits - 1));
             let max = (1i128 << (bits - 1)) - 1;
             for old in [min, min + 8, -1, 0, 1, max - 8, max] {
@@ -363,7 +364,7 @@ fn scalar_projection_matrix_preserves_endian_signed_limits_and_unaligned_fields(
                     let before = map.clone();
                     let result = transplant_from(&map, &[], PatchReloc::Pc(width), new_offset, vec![0; 16]);
                     let projected = old - i128::from(new_offset);
-                    if width != 8 && !(min..=max).contains(&projected) {
+                    if width != ScalarWidth::B8 && !(min..=max).contains(&projected) {
                         assert!(result.is_err());
                     } else {
                         let bytes = result.unwrap();

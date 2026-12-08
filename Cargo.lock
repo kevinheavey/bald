@@ -3747,6 +3747,9 @@ dependencies = [
 [[package]]
 name = "bald-elf-replace-spans"
 version = "1.0.0"
+dependencies = [
+ "bald-arithmetic",
+]
 
 [[package]]
 name = "bald-elf-replace-state"
@@ -12541,6 +12544,9 @@ dependencies = [
  "anyhow",
  "bald-address-domains",
  "bald-elf-abi",
+ "bald-elf-types",
+ "bald-layout-merge-types",
+ "bald-layout-section-init",
  "bald-layout-types",
  "bald-rayon",
  "bytemuck",

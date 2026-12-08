@@ -128,7 +128,8 @@ impl Machine {
         match self {
             Machine::X86_64 => {
                 // jmp *slot(%rip)
-                let rel = i32::try_from(slot as i64 - (at as i64 + 6)).map_err(|_| "a stub is out of range")?;
+                let next = at.wrapping_add(6);
+                let rel = i32::try_from(slot.wrapping_sub(next) as i64).map_err(|_| "a stub is out of range")?;
                 let mut stub = vec![0xff, 0x25];
                 stub.extend_from_slice(&rel.to_le_bytes());
                 stub.extend_from_slice(&[0xcc, 0xcc]);
@@ -155,8 +156,8 @@ impl Machine {
         match self {
             Machine::X86_64 => {
                 // endbr64, where indirect branches are tracked; jmp rel32
-                let prefix = if guarded { 4 } else { 0 };
-                let rel = i32::try_from(to as i64 - (at as i64 + prefix + 5)).map_err(|_| "a thunk is out of range")?;
+                let next = at.wrapping_add(self.thunk_size(guarded));
+                let rel = i32::try_from(to.wrapping_sub(next) as i64).map_err(|_| "a thunk is out of range")?;
                 let mut thunk = if guarded { vec![0xf3, 0x0f, 0x1e, 0xfa] } else { Vec::new() };
                 thunk.push(0xe9);
                 thunk.extend_from_slice(&rel.to_le_bytes());
@@ -443,6 +444,9 @@ mod tests {
 
     #[test]
     fn x86_64_stubs_and_thunks_are_the_jumps_they_were() {
+        // A displacement outside rel32 still returns an error across the signed address boundary.
+        assert!(Machine::X86_64.stub(0x1000, 1 << 63).is_err());
+        assert!(Machine::X86_64.thunk(true, 0x1000, 1 << 63).is_err());
         assert_eq!(Machine::X86_64.stub(0x1000, 0x3000).unwrap(), [0xff, 0x25, 0xfa, 0x1f, 0, 0, 0xcc, 0xcc]);
         assert_eq!(Machine::X86_64.thunk(false, 0x1000, 0x2000).unwrap(), [0xe9, 0xfb, 0x0f, 0, 0]);
         assert_eq!(

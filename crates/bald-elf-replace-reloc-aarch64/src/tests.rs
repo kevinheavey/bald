@@ -130,6 +130,8 @@ fn a_thunk_branches_to_the_body_behind_a_landing_pad_where_one_is_needed() {
     assert_eq!(read(&thunk(true, 0x1000, 0x2000).unwrap()), [0xd503_245f, 0x1400_03ff]);
     assert_eq!(read(&thunk(false, 0x2000, 0x1000).unwrap()), [0x17ff_fc00]);
     assert!(thunk(false, 0x1000, 0x1000_0000).is_err());
+    // The last instruction fits even though its exclusive end would wrap.
+    assert_eq!(read(&thunk(true, u64::MAX - 7, u64::MAX - 3).unwrap()), [0xd503_245f, 0x1400_0000]);
 }
 
 #[test]

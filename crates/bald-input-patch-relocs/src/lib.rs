@@ -6,6 +6,9 @@ use bald_elf_types::{
     R_AARCH64_PREL16, R_AARCH64_PREL32, R_AARCH64_PREL64, R_RISCV_32, R_RISCV_32_PCREL, R_RISCV_64, R_RISCV_NONE,
     R_X86_64_32, R_X86_64_32S, R_X86_64_64, R_X86_64_NONE, R_X86_64_PC32, R_X86_64_PC64, R_X86_64_PLT32,
 };
+pub mod width;
+use width::{FixedWidth, ScalarWidth};
+
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct RelocTransplant {
@@ -20,19 +23,20 @@ const _: [(); std::mem::size_of::<(u32, u32, PatchReloc)>()] = [(); std::mem::si
 /// Fixed windows need identical records and original relocation-window bytes.
 #[derive(Clone, Copy)]
 pub enum PatchReloc {
-    Abs(u8),
-    Pc(u8),
+    Abs(ScalarWidth),
+    Pc(ScalarWidth),
     /// Restore unchanged bytes at their original coordinate.
-    Fixed(u8),
+    Fixed(FixedWidth),
     /// A fixed-coordinate B/BL, independently checked against the new opcode.
     Branch26(bool),
 }
 
 impl PatchReloc {
-    fn width(self) -> u64 {
+    pub const fn width(self) -> u8 {
         match self {
             PatchReloc::Branch26(_) => 4,
-            PatchReloc::Abs(width) | PatchReloc::Pc(width) | PatchReloc::Fixed(width) => width as u64,
+            PatchReloc::Abs(width) | PatchReloc::Pc(width) => width as u8,
+            PatchReloc::Fixed(width) => width as u8,
         }
     }
 }
@@ -83,19 +87,19 @@ fn prepare_inner(section: Section, old_rela: &[u8], new_rela: &[u8], body: Optio
         // they could relax where the old content did not.
         let kind = match (section.arch, rtype) {
             (Arch::X86_64, R_X86_64_NONE) | (Arch::Aarch64, R_AARCH64_NONE) | (Arch::Riscv64, R_RISCV_NONE) => continue,
-            (Arch::Riscv64, R_RISCV_64) => PatchReloc::Abs(8),
-            (Arch::Riscv64, R_RISCV_32) => PatchReloc::Abs(4),
-            (Arch::Riscv64, R_RISCV_32_PCREL) => PatchReloc::Pc(4),
-            (Arch::X86_64, R_X86_64_64) => PatchReloc::Abs(8),
-            (Arch::X86_64, R_X86_64_32 | R_X86_64_32S) => PatchReloc::Abs(4),
-            (Arch::X86_64, R_X86_64_PC32 | R_X86_64_PLT32) => PatchReloc::Pc(4),
-            (Arch::X86_64, R_X86_64_PC64) => PatchReloc::Pc(8),
-            (Arch::Aarch64, R_AARCH64_ABS64) => PatchReloc::Abs(8),
-            (Arch::Aarch64, R_AARCH64_ABS32) => PatchReloc::Abs(4),
-            (Arch::Aarch64, R_AARCH64_ABS16) => PatchReloc::Abs(2),
-            (Arch::Aarch64, R_AARCH64_PREL64) => PatchReloc::Pc(8),
-            (Arch::Aarch64, R_AARCH64_PREL32) => PatchReloc::Pc(4),
-            (Arch::Aarch64, R_AARCH64_PREL16) => PatchReloc::Pc(2),
+            (Arch::Riscv64, R_RISCV_64) => PatchReloc::Abs(ScalarWidth::B8),
+            (Arch::Riscv64, R_RISCV_32) => PatchReloc::Abs(ScalarWidth::B4),
+            (Arch::Riscv64, R_RISCV_32_PCREL) => PatchReloc::Pc(ScalarWidth::B4),
+            (Arch::X86_64, R_X86_64_64) => PatchReloc::Abs(ScalarWidth::B8),
+            (Arch::X86_64, R_X86_64_32 | R_X86_64_32S) => PatchReloc::Abs(ScalarWidth::B4),
+            (Arch::X86_64, R_X86_64_PC32 | R_X86_64_PLT32) => PatchReloc::Pc(ScalarWidth::B4),
+            (Arch::X86_64, R_X86_64_PC64) => PatchReloc::Pc(ScalarWidth::B8),
+            (Arch::Aarch64, R_AARCH64_ABS64) => PatchReloc::Abs(ScalarWidth::B8),
+            (Arch::Aarch64, R_AARCH64_ABS32) => PatchReloc::Abs(ScalarWidth::B4),
+            (Arch::Aarch64, R_AARCH64_ABS16) => PatchReloc::Abs(ScalarWidth::B2),
+            (Arch::Aarch64, R_AARCH64_PREL64) => PatchReloc::Pc(ScalarWidth::B8),
+            (Arch::Aarch64, R_AARCH64_PREL32) => PatchReloc::Pc(ScalarWidth::B4),
+            (Arch::Aarch64, R_AARCH64_PREL16) => PatchReloc::Pc(ScalarWidth::B2),
             (arch, R_AARCH64_CALL26 | R_AARCH64_JUMP26) if arch.is_aarch64() => {
                 let Some(kind) = branch(&section, o, n, body) else {
                     return fixed_windows(&section, old_rela, new_rela);
@@ -106,7 +110,7 @@ fn prepare_inner(section: Section, old_rela: &[u8], new_rela: &[u8], body: Optio
         };
         let old_off = rd_u64(o, 0)?;
         let new_off = rd_u64(n, 0)?;
-        let width = kind.width();
+        let width = u64::from(kind.width());
         if old_off.checked_add(width)? > section.capacity || new_off.checked_add(width)? > section.size {
             return None;
         }
@@ -117,9 +121,9 @@ fn prepare_inner(section: Section, old_rela: &[u8], new_rela: &[u8], body: Optio
         });
     }
     if !bald_input_cache_fingerprint::fields::independent(
-        transplants.iter().map(|t| (u64::from(t.old_offset), t.reloc.width())),
+        transplants.iter().map(|t| (u64::from(t.old_offset), u64::from(t.reloc.width()))),
     ) || !bald_input_cache_fingerprint::fields::independent(
-        transplants.iter().map(|t| (u64::from(t.new_offset), t.reloc.width())),
+        transplants.iter().map(|t| (u64::from(t.new_offset), u64::from(t.reloc.width()))),
     ) {
         return None;
     }
@@ -159,20 +163,20 @@ fn fixed_windows(section: &Section, old_rela: &[u8], new_rela: &[u8]) -> Option<
         while at < window.end {
             let left = window.end - at;
             let width = if left >= 8 {
-                8
+                FixedWidth::B8
             } else if left >= 4 {
-                4
+                FixedWidth::B4
             } else if left >= 2 {
-                2
+                FixedWidth::B2
             } else {
-                1
+                FixedWidth::B1
             };
             transplants.push(RelocTransplant {
                 old_offset: u32::try_from(at).ok()?,
                 new_offset: u32::try_from(at).ok()?,
                 reloc: PatchReloc::Fixed(width),
             });
-            at += usize::from(width);
+            at += width as usize;
         }
     }
     Some(Plan { transplants, route_changes: Vec::new() })
