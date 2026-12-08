@@ -683,6 +683,7 @@ pub fn resolve_finish<'link>(
         discarded_dynamic_sizes: Default::default(),
         excluded_visibility: None,
         gc_parents: None,
+        gc_dead_globals: Vec::new(),
         active_script_provides: injected.provides,
         inherited_version_nodes: None,
         rejected_symbols: bald_resolve_types::RejectedSymbols::default(),

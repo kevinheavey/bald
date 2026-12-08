@@ -425,6 +425,7 @@ pub fn assign_addresses<'link>(
         if fast_regular_globals {
             GlobalRecords::Fast(collect_global_records(
                 &mut resolution.globals,
+                &resolution.gc_dead_globals,
                 symbols_per_task,
                 |index, global| {
                     let record = if relaxing {
@@ -439,6 +440,7 @@ pub fn assign_addresses<'link>(
         } else {
             GlobalRecords::General(collect_global_records(
                 &mut resolution.globals,
+                &resolution.gc_dead_globals,
                 symbols_per_task,
                 |index, global| {
                     let record = resolve_context.resolve_general(index, global)?;
@@ -452,6 +454,7 @@ pub fn assign_addresses<'link>(
         // symbol and its placement are scattered, cold reads.
         collect_global_records(
             &mut resolution.globals,
+            &resolution.gc_dead_globals,
             symbols_per_task,
             |index, global| resolve_context.resolve_general(index, global).map(|_| None::<()>),
             |global, stage| resolve_context.prefetch(global, stage),

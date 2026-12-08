@@ -154,21 +154,32 @@ impl Live {
 
 /// Apply the precompute's sweep-eligibility bitmap: the work after the mark
 /// is only liveness probes and bit sets, with no section flags or names.
-pub fn sweep_pre(pre: &GcPre, live: &Live, files: &[FileRef], discarded: &mut [Option<Vec<bool>>]) {
-    discarded.par_iter_mut().zip(pre.collectable.par_iter()).enumerate().for_each(|(fi, (disc, candidates))| {
-        for (w, &word) in candidates.iter().enumerate() {
-            let mut bits = word;
-            while bits != 0 {
-                let section_id = SectionId::from_usize_unchecked(w * 64 + bits.trailing_zeros() as usize);
-                bits &= bits - 1;
-                let section = InputSectionId::new(FileId::from_usize_unchecked(fi), section_id);
-                if live.get(section) {
-                    continue;
+/// Discard every collectable section the mark left dead. Returns how many
+/// collectable sections there were and how many it discarded.
+pub fn sweep_pre(pre: &GcPre, live: &Live, files: &[FileRef], discarded: &mut [Option<Vec<bool>>]) -> (usize, usize) {
+    discarded
+        .par_iter_mut()
+        .zip(pre.collectable.par_iter())
+        .enumerate()
+        .map(|(fi, (disc, candidates))| {
+            let (mut collectable, mut swept) = (0, 0);
+            for (w, &word) in candidates.iter().enumerate() {
+                let mut bits = word;
+                collectable += word.count_ones() as usize;
+                while bits != 0 {
+                    let section_id = SectionId::from_usize_unchecked(w * 64 + bits.trailing_zeros() as usize);
+                    bits &= bits - 1;
+                    let section = InputSectionId::new(FileId::from_usize_unchecked(fi), section_id);
+                    if live.get(section) {
+                        continue;
+                    }
+                    swept += 1;
+                    disc.get_or_insert_with(|| vec![false; files[fi].sections.len()])[section_id.index()] = true;
                 }
-                disc.get_or_insert_with(|| vec![false; files[fi].sections.len()])[section_id.index()] = true;
             }
-        }
-    });
+            (collectable, swept)
+        })
+        .reduce(|| (0, 0), |a, b| (a.0 + b.0, a.1 + b.1))
 }
 
 /// An explicit KEEP of ordinary metadata roots its allocated relocation targets.

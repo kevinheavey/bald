@@ -128,6 +128,7 @@ pub fn relocation_globals(
 #[inline]
 pub fn collect_global_records<'link, T, F, P>(
     globals: &mut [Global<'link>],
+    swept: &[u64],
     symbols_per_task: usize,
     resolve: F,
     prefetch: P,
@@ -145,30 +146,45 @@ where
     let mut records = UninitVec::<Option<T>>::new(globals.len());
     let out = records.writer();
     let ahead_on = prefetch_ahead();
+    // A global the GC sweep left in a dropped section (`gc_dead_globals`) is
+    // a section definition whose value stays zero and which has no record:
+    // neither its record nor its definition is read.
+    let swept = |index: usize| swept.get(index / 64).is_some_and(|word| word & (1 << (index % 64)) != 0);
+    let prefetch = |index: usize, global: &Global<'link>, stage| {
+        if !swept(index) {
+            prefetch(global, stage);
+        }
+    };
     globals.par_chunks_mut(run).enumerate().for_each(|(chunk_index, chunk)| {
         let base = chunk_index * run;
         if ahead_on {
-            for global in chunk.iter().take(FARTHEST) {
-                prefetch(global, PrefetchStage::Object);
+            for (index, global) in chunk.iter().enumerate().take(FARTHEST) {
+                prefetch(base + index, global, PrefetchStage::Object);
             }
-            for global in chunk.iter().take(FAR) {
-                prefetch(global, PrefetchStage::Symbol);
+            for (index, global) in chunk.iter().enumerate().take(FAR) {
+                prefetch(base + index, global, PrefetchStage::Symbol);
             }
-            for global in chunk.iter().take(NEAR) {
-                prefetch(global, PrefetchStage::Placement);
+            for (index, global) in chunk.iter().enumerate().take(NEAR) {
+                prefetch(base + index, global, PrefetchStage::Placement);
             }
         }
         for index in 0..chunk.len() {
             if ahead_on {
                 if let Some(ahead) = chunk.get(index + FARTHEST) {
-                    prefetch(ahead, PrefetchStage::Object);
+                    prefetch(base + index + FARTHEST, ahead, PrefetchStage::Object);
                 }
                 if let Some(ahead) = chunk.get(index + FAR) {
-                    prefetch(ahead, PrefetchStage::Symbol);
+                    prefetch(base + index + FAR, ahead, PrefetchStage::Symbol);
                 }
                 if let Some(ahead) = chunk.get(index + NEAR) {
-                    prefetch(ahead, PrefetchStage::Placement);
+                    prefetch(base + index + NEAR, ahead, PrefetchStage::Placement);
                 }
+            }
+            if swept(base + index) {
+                // SAFETY: chunks partition the globals, so each index is
+                // written exactly once.
+                unsafe { out.write(base + index, None) };
+                continue;
             }
             let record = match resolve(base + index, &mut chunk[index]) {
                 Ok(record) => record,

@@ -539,6 +539,10 @@ pub struct Resolution<'link> {
     pub excluded_visibility: Option<Box<Vec<(GlobalId, u8)>>>,
     /// What first marked each live section, where the collection kept it.
     pub gc_parents: Option<Box<GcParents>>,
+    /// After `--gc-sections`: one bit per global whose definition's section
+    /// the sweep discarded (value zero, section dropped). Clear bits and
+    /// globals past its end decide nothing.
+    pub gc_dead_globals: Vec<u64>,
     pub undefined_assigned: Vec<GlobalId>,
     /// Explicit output section identities for exported script assignments. Absent on ordinary links.
     pub script_sections: Option<Box<FxHashMap<GlobalId, u32>>>,

@@ -4192,7 +4192,7 @@ dependencies = [
 
 [[package]]
 name = "bald-gc-mark"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-elf-types",
  "bald-gc-edges",
@@ -4275,7 +4275,7 @@ dependencies = [
 
 [[package]]
 name = "bald-gc-state"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-types",
@@ -6007,7 +6007,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-assign-symbols"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-arithmetic",
@@ -17577,7 +17577,7 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-types"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-elf-types",
  "bald-global-name",

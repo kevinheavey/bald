@@ -428,7 +428,7 @@ pub fn run<'link>(
             dynamic_globals.roots(),
             exports,
         );
-        resolution.gc_parents = match marking {
+        (resolution.gc_parents, resolution.gc_dead_globals) = match marking {
             GcMarking::Early(early) => bald_gc_mark::gc_finish(early, inputs),
             GcMarking::AfterResolve(gc_pre) => bald_gc_mark::collect_after_resolve(
                 input_context.storage(),
