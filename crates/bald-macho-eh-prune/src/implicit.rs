@@ -30,13 +30,31 @@ pub fn explicit_frame_pointers(objects: &mut [MachoObject]) {
         else {
             return;
         };
-        let added = implicit_pairs(object, index);
+        let (added, _) = implicit_pairs(object, index);
         object.sections[index].relocs.extend(added);
     });
 }
 
-/// The pairs `explicit_frame_pointers` adds to section `index`.
-fn implicit_pairs(object: &MachoObject, index: usize) -> Vec<RelocationInfo> {
+/// Reject an `__eh_frame` FDE whose relocation-free `pc_begin` lands
+/// outside every section of its object. It describes no code in the link,
+/// so no `__unwind_info` entry could name it; ld64.lld asserts on it.
+pub fn validate_frame_targets(object: &MachoObject) -> anyhow::Result<()> {
+    let Some(index) = (object.sections.iter()).position(|s| s.is_section(bald_macho_types::SectionKind::EhFrame))
+    else {
+        return Ok(());
+    };
+    if let (_, Some((offset, target))) = implicit_pairs(object, index) {
+        anyhow::bail!(
+            "{}: __eh_frame FDE at offset {offset:#x} has pc_begin {target:#x}, which is outside every section",
+            object.name
+        );
+    }
+    Ok(())
+}
+
+/// The pairs `explicit_frame_pointers` adds to section `index`, and the
+/// first FDE (its offset and `pc_begin`) whose function lies in no section.
+fn implicit_pairs(object: &MachoObject, index: usize) -> (Vec<RelocationInfo>, Option<(usize, u64)>) {
     let section = &object.sections[index];
     let bytes = object.section_bytes(section);
     let subtractor =
@@ -49,26 +67,27 @@ fn implicit_pairs(object: &MachoObject, index: usize) -> Vec<RelocationInfo> {
         .collect();
     ranges.sort_unstable();
     let Ok(own) = u32::try_from(index + 1) else {
-        return Vec::new();
+        return (Vec::new(), None);
     };
     let mut pairs = Vec::new();
-    let mut add = |at: usize, encoding: u8, limit: usize| {
+    // Returns the target when it lies in no section.
+    let mut add = |at: usize, encoding: u8, limit: usize| -> Option<u64> {
         let width = match encoding & 0x0f {
             0x00 | 0x04 | 0x0c => 8usize,
             0x03 | 0x0b => 4,
-            _ => return,
+            _ => return None,
         };
         if at.checked_add(width).is_none_or(|end| end > limit) {
-            return;
+            return None;
         }
         if encoding & 0x70 != PCREL {
-            return;
+            return None;
         }
         let Ok(address) = i32::try_from(at) else {
-            return;
+            return None;
         };
         if relocated.contains(&address) {
-            return;
+            return None;
         }
         let value = match width {
             8 => bald_binary_read::read_i64_le(bytes, at),
@@ -76,23 +95,25 @@ fn implicit_pairs(object: &MachoObject, index: usize) -> Vec<RelocationInfo> {
             _ => bald_binary_read::read_i32_le(bytes, at).map(i64::from),
         };
         let Some(value) = value.filter(|&value| value != 0) else {
-            return;
+            return None;
         };
         let Some(target) = (section.addr.checked_add(at as u64)).map(|field| field.wrapping_add_signed(value)) else {
-            return;
+            return None;
         };
         let at = ranges.partition_point(|&(start, _, _)| start <= target);
         let Some(&(_, end, ordinal)) = at.checked_sub(1).and_then(|at| ranges.get(at)) else {
-            return;
+            return Some(target);
         };
         if target >= end {
-            return;
+            return Some(target);
         }
         let length = if width == 8 { 3u32 } else { 2 };
         let info = |kind: u32, ordinal: u32| (kind << 28) | (length << 25) | ordinal;
         pairs.push(RelocationInfo { r_address: address, r_info: info(subtractor, own) });
         pairs.push(RelocationInfo { r_address: address, r_info: info(UNSIGNED, ordinal) });
+        None
     };
+    let mut outside = None;
     // Each CIE's encodings, by its offset, in section order.
     let mut cies: Vec<(usize, bald_macho_unwind::CieEncodings)> = Vec::new();
     for entry in bald_eh_frame_read::records(bytes, Endian::Little) {
@@ -128,7 +149,9 @@ fn implicit_pairs(object: &MachoObject, index: usize) -> Vec<RelocationInfo> {
         let Some(augmentation) = pc_begin.checked_add(2 * width).filter(|&end| end <= record.end()) else {
             continue;
         };
-        add(pc_begin, fde, record.end());
+        if let Some(target) = add(pc_begin, fde, record.end()) {
+            outside.get_or_insert((record.offset(), target));
+        }
         // The augmentation data follows `pc_begin` and `pc_range`; the LSDA
         // pointer opens it.
         let Some(lsda) = encodings.lsda else {
@@ -142,5 +165,5 @@ fn implicit_pairs(object: &MachoObject, index: usize) -> Vec<RelocationInfo> {
             add(at, lsda, end);
         }
     }
-    pairs
+    (pairs, outside)
 }

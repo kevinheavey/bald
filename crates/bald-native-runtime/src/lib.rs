@@ -298,12 +298,11 @@ fn run(
     // assignment bursts. Skip epoch pinning for empty queues between those bursts.
     let riscv64_input = elf_arch.is_some_and(ElfArch::is_riscv);
     let bitcode_input = matches!(&detection, Detection::AmbiguousBitcode { .. });
+    let macho_cli = parsed.macho.arch.is_some() || parsed.macho.ld64_syntax;
     let input_format = match detection {
         Detection::Recognized(format) => format,
         // The ELF input layer recognizes GNU linker scripts.
-        Detection::Unknown { .. } => {
-            target.unwrap_or(if parsed.macho.arch.is_some() { InputFormat::Macho } else { InputFormat::Elf })
-        }
+        Detection::Unknown { .. } => target.unwrap_or(if macho_cli { InputFormat::Macho } else { InputFormat::Elf }),
         // lld-link searches /LIBPATH and LIB for a name the working
         // directory lacks (and tries `NAME.obj`); its loader reports it.
         Detection::Unreadable(_) if parsed.pe.lld_link => InputFormat::Coff,
@@ -324,7 +323,7 @@ fn run(
         Detection::AmbiguousBitcode { path } => {
             if let Some(target) = target {
                 target
-            } else if parsed.macho.arch.is_some() {
+            } else if macho_cli {
                 InputFormat::Macho
             } else if !parsed.pe.definitions.is_empty() || parsed.pe.lld_link {
                 // An lld-link command line, which takes the machine from the

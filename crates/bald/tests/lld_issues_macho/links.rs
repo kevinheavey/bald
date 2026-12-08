@@ -11,7 +11,6 @@ use std::path::Path;
 /// needs. ld64.lld crashes ("cannot be TLV"); ld64 skips the incompatible
 /// member and takes `_foo` from libfoo2.a.
 #[test]
-#[ignore = "Bald shares LLD #56386: the incompatible archive member hides the later definition (undefined _foo)"]
 fn lld_56386_incompatible_archive_member_does_not_hide_a_later_definition() {
     let Some(lab) = Lab::new() else { return };
     let foo = "void foo(void) {}\n";
@@ -214,7 +213,6 @@ fn lld_72404_dylib_without_code_has_an_empty_text_section() {
 /// crashes in `isCodeSection`); ld64 links it, keeping each end eight bytes
 /// past its start.
 #[test]
-#[ignore = "Bald shares LLD #139439: a relocation to the end of __literal8 fails with \"offset is outside the section\""]
 fn lld_139439_relocation_to_the_end_of_a_literal_section() {
     let Some(lab) = Lab::new() else { return };
     // The IR from the report, with the two tables global so that the test can find them.
@@ -243,7 +241,6 @@ fn lld_139439_relocation_to_the_end_of_a_literal_section() {
 /// `-keep_private_externs` and `-no_compact_unwind`, and cctools' strip
 /// without `-arch`, which ld64 then takes from the first object.
 #[test]
-#[ignore = "Bald shares LLD #161645: a link without -arch fails with \"must specify -arch\" instead of using the objects' architecture"]
 fn lld_161645_relocatable_link_without_arch_uses_the_object_architecture() {
     let Some(lab) = Lab::new() else { return };
     let object = lab.cc(
@@ -271,7 +268,6 @@ fn lld_161645_relocatable_link_without_arch_uses_the_object_architecture() {
 /// same file defines. ld64.lld resolves the install name to a file in the
 /// SDK on disk instead; ld64 uses the sibling document.
 #[test]
-#[ignore = "Bald shares LLD #193646: a re-exported install name resolves to the -syslibroot file before the sibling .tbd document"]
 fn lld_193646_tbd_sibling_document_wins_over_the_sdk_file() {
     let Some(lab) = Lab::new() else { return };
     let kernel = |symbol: &str, version: &str| {
