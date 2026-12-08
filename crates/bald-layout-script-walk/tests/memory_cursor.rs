@@ -68,8 +68,9 @@ fn memory_cursor_retains_the_final_raw_walk_including_empty_orphan_resets() {
             );
             assert_eq!(result.symbols[b"late_origin".as_slice()], 0x50a000);
             if info {
-                assert_eq!(outputs[2].addr, 0);
-                assert_eq!(result.symbols[b"note_start".as_slice()], 0);
+                // Its address holds although it is not SHF_ALLOC (LLD #202266).
+                assert_eq!(outputs[2].addr, 0x880123);
+                assert_eq!(result.symbols[b"note_start".as_slice()], 0x880123);
             }
         }
     }

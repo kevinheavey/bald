@@ -230,7 +230,6 @@ fn lld_47031_orphan_not_placed_in_gnu_eh_frame_segment() {
 /// was measured from the highest address seen so far. All fit, as GNU ld
 /// agrees.
 #[test]
-#[ignore = "Bald shares LLD #47197: non-ascending addresses in one region report a spurious region overflow"]
 fn lld_47197_non_ascending_section_addresses_fit_in_region() {
     let Some(f) = Fixture::new(&["llvm-mc"]) else { return };
     let obj = f.asm(

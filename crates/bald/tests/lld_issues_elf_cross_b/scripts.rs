@@ -72,7 +72,6 @@ fn lld_140514_dot_advances_between_sections_placed_at_dot() {
 /// (`.bss ADDR(.x) (OVERLAY) : { __bss_start = .; ... }`, as U-Boot does),
 /// `.` must start at that address as in GNU ld. LLD counts it from zero.
 #[test]
-#[ignore = "Bald shares LLD #202266: `.` counts from zero inside a non-SHF_ALLOC section"]
 fn lld_202266_dot_in_nonalloc_section_starts_at_its_address() {
     let Some(c) = Case::new(&["llvm-mc", "llvm-readelf"]) else { return };
     let source = ".globl _start\n.text\n_start: .word 0\n.section .relinfo,\"a\"\n.word 1,2,3,4\n\
