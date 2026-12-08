@@ -826,7 +826,6 @@ fn pr_12152_sparc64_stab_ua32_overflow_is_not_an_error() {
 /// library's `.gnu.warning.func` section for the reference to `func`.
 /// Checks the link's stderr carries "func is deprecated".
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 12339): .gnu.warning.SYM in a 32-bit shared library (ARM, i386) printed as empty \"warning: \""]
 fn pr_12339_arm_dso_warning_symbol_text_is_reported() {
     let t = TestDir::new();
     let Some((_, stderr)) = b11_arm_warning_program(&t) else { return };
