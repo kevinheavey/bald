@@ -142,7 +142,7 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
     let mut gnu = exports
         .gnu
         .then(|| {
-            let candidates = gnu::Providers::cached_candidates(provider_candidates, archives, names, ar_index);
+            let candidates = gnu::Providers::cached_candidates(provider_candidates, archives, ar_index);
             gnu::Providers::new(paths, scan_groups, candidates, names, &summaries[..eager_count], &definition_slots)
         })
         .transpose()?;

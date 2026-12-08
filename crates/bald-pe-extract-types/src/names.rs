@@ -151,8 +151,11 @@ impl<'a> ArchiveNames<'a> {
             .par_iter_mut()
             .enumerate()
             .map(|(index, table)| {
-                let mut out = Vec::new();
-                for &position in routed.iter().flat_map(|routes| &routes[index]) {
+                let routed = || routed.iter().flat_map(|routes| &routes[index]);
+                let mut out = Vec::with_capacity(routed().count());
+                // Grown once, not by doubling from each insert.
+                table.reserve(out.capacity(), |e| e.hash);
+                for &position in routed() {
                     let at = position as usize;
                     let (hash, name) = (hashes[at], &names[at]);
                     let id = match bald_name_table::find(table, &(), hash, name) {
@@ -194,36 +197,33 @@ impl<'a> ArchiveNames<'a> {
             })
             .collect();
         let ids = (0..names.len()).map(|_| AtomicUsize::new(0)).collect::<Vec<_>>();
-        // Collected per shard: a shared lock contended on every `__imp_` name.
-        let mut import_names: Vec<_> = self
-            .shards
-            .par_iter_mut()
-            .zip(resolved)
-            .flat_map_iter(|(table, resolved)| {
-                let mut import_names = Vec::new();
-                for (position, id) in resolved {
-                    let at = position as usize;
-                    let id = if id & PENDING != 0 {
-                        let final_id = new_ids[id & !PENDING];
-                        if id & !PENDING == at {
-                            let entry =
-                                table.find_mut(hashes[at], |e| e.id == id).expect("a pending name stays in its shard");
-                            entry.id = final_id;
-                            if entry.name.starts_with(b"__imp_") {
-                                import_names.push((final_id, entry.name.clone()));
-                            }
-                        }
-                        final_id
-                    } else {
-                        id
-                    };
-                    ids[at].store(id, Ordering::Relaxed);
-                }
-                import_names
+        self.shards.par_iter_mut().zip(resolved).for_each(|(table, resolved)| {
+            for (position, id) in resolved {
+                let at = position as usize;
+                let id = if id & PENDING != 0 {
+                    let final_id = new_ids[id & !PENDING];
+                    if id & !PENDING == at {
+                        let entry =
+                            table.find_mut(hashes[at], |e| e.id == id).expect("a pending name stays in its shard");
+                        entry.id = final_id;
+                    }
+                    final_id
+                } else {
+                    id
+                };
+                ids[at].store(id, Ordering::Relaxed);
+            }
+        });
+        // New `__imp_` names, in ID order: first occurrences in batch order.
+        let import_names: Vec<Vec<_>> = (first.par_chunks(chunk).zip(names.par_chunks(chunk)).enumerate())
+            .map(|(index, (first, names))| {
+                (first.iter().zip(names).enumerate())
+                    .filter(|&(_, (&new, name))| new && name.starts_with(b"__imp_"))
+                    .map(|(offset, (_, name))| (new_ids[index * chunk + offset], name.clone()))
+                    .collect()
             })
             .collect();
-        import_names.sort_unstable_by_key(|&(id, _)| id);
-        self.import_names.extend(import_names);
+        self.import_names.extend(import_names.into_iter().flatten());
         self.count += first.iter().filter(|&&new| new).count();
         ids.into_iter().map(AtomicUsize::into_inner).collect()
     }
