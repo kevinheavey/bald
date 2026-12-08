@@ -198,7 +198,6 @@ fn pr_28876_address_of_protected_function_from_non_pic_is_rejected() {
 /// ld) puts the linker's version string into `.comment`. Bald accepts the
 /// option, so `.comment` must gain a linker entry besides the compiler's.
 #[test]
-#[ignore = "Bald shares gold PR 30187: --enable-linker-version is accepted but adds no linker version to .comment"]
 fn pr_30187_enable_linker_version_records_linker_in_comment() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
     f.cc("gcc", "m.c", "int main(void) { return 0; }\n", &[]);
