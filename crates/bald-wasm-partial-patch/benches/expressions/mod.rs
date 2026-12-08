@@ -5,7 +5,7 @@ use bald_wasm_object::object::relocations::{Representation, Wide};
 use bald_wasm_object::object::{Chunk, Import, Object, Reloc, Symbol};
 use bald_wasm_partial_patch::Patcher;
 use bald_wasm_partial_types::Resolution;
-use bald_wasm_values::values::{IndexedValues, ResolutionCache, TableIndices};
+use bald_wasm_values::values::{IndexedValues, ResolutionCache};
 use hashbrown::HashMap;
 use std::{hint::black_box, time::Instant};
 
@@ -76,7 +76,7 @@ pub fn run() {
     let segments = IndexedValues::new([0]);
     let sections = HashMap::new();
     let patcher = Patcher {
-        table_indices: &TableIndices::new(&[9, 128, 4096], 9),
+        table_slots: &bald_wasm_partial_types::table::FunctionSlots::new(&[9, 128, 4096], 9, false).unwrap(),
         code_starts: &HashMap::new(),
         replan: None,
         objects: &objects,

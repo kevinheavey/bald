@@ -30,6 +30,8 @@ pub const FORCE_MULTIPLE: u32 = 2048;
 pub const SAVE_MACHO_OBJECTS: u32 = 16384;
 /// Keep Wasm saved stages in private directories until image publication.
 pub const STAGE_WASM_TEMPS: u32 = 131072;
+/// The thread field caps the backend default strategy (zero means uncapped).
+pub const BACKEND_DEFAULT_THREADS: u32 = 524288;
 pub const CS_PROFILE_GENERATE: u32 = 8192;
 pub const STRING_COUNT: usize = 13;
 const DISCARDED_COMDATS: u32 = 4096;
@@ -76,6 +78,7 @@ pub fn encode(config: &Config<'_>, modules: &[Module<'_>]) -> Result<Vec<u8>> {
                 | FORCE_MULTIPLE
                 | SAVE_MACHO_OBJECTS
                 | STAGE_WASM_TEMPS
+                | BACKEND_DEFAULT_THREADS
                 | CS_PROFILE_GENERATE
                 | PRESERVE_RELOCATION_MODEL
                 | NATIVE_PREVAILING

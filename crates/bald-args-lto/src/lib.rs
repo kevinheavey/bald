@@ -132,12 +132,13 @@ pub fn validate_thread_jobs(state: &ParseState<'_>) -> Result<()> {
     if !state.common.mode.lld() || state.pe.machine.is_some() || state.macho.ld64_syntax {
         return Ok(());
     }
-    let Some(value) = state.common.invalid_thread_jobs.as_deref() else {
+    let Some(value) = state
+        .common
+        .threads
+        .thinlto_error(|| state.macho.lld_lto.iter().any(|(arg, _)| arg.split('=').next() == Some("--thinlto-jobs")))
+    else {
         return Ok(());
     };
-    if state.macho.lld_lto.iter().any(|(arg, _)| arg.split('=').next() == Some("--thinlto-jobs")) {
-        return Ok(());
-    }
     anyhow::bail!("--thinlto-jobs: invalid job count: {value}")
 }
 

@@ -200,6 +200,15 @@ impl Parse {
         Ok(Some(path))
     }
 
+    /// Decode every argument after a positional separator, including literal
+    /// filenames that look like options or encoded paths.
+    pub fn positional_paths<'a>(
+        &mut self,
+        args: impl Iterator<Item = &'a str>,
+    ) -> impl Iterator<Item = Result<PathBuf, String>> {
+        args.map(|text| self.output(text))
+    }
+
     pub fn output(&mut self, text: &str) -> Result<PathBuf, String> {
         Ok(self.file(text)?.unwrap_or_else(|| PathBuf::from(text)))
     }

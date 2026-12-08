@@ -359,6 +359,7 @@ fn compile_request<'a>(
     let mut flags = 0;
     for (enabled, bit) in [
         (opts.process_lifetime, request_data::PROCESS_LIFETIME),
+        (native.is_none() && request.threads == 0, request_data::BACKEND_DEFAULT_THREADS),
         (request.pic, request_data::PIC),
         (opts.preserve_relocation_model, request_data::PRESERVE_RELOCATION_MODEL),
         (request.llvm_args.iter().any(|a| a == "-disable-llvm-verifier"), request_data::DISABLE_VERIFY),

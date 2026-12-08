@@ -11,7 +11,7 @@ mod unresolved_action;
 pub mod unresolved_action;
 use anyhow::{Result, bail};
 use bald_args_common::{Input, InputKind};
-use bald_args_elf::{Bsymbolic, BuildId, SectionOrder};
+use bald_args_elf::{Bsymbolic, SectionOrder};
 use bald_args_macho::MachoArgs;
 use bald_args_script::{load_dynamic_list, load_version_script, read_symbol_list};
 use bald_args_state::{

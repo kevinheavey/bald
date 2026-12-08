@@ -563,14 +563,13 @@ the same link. Given a symbolic choice between the two openers, Kani selected
 permits nested explicit groups and rejects a close outside a group.
 [LLVM ELF Driver.cpp, createFiles](https://github.com/llvm/llvm-project/blob/llvmorg-22.1.8/lld/ELF/Driver.cpp#L2173-L2208)
 
-The Kani base and transition harnesses compare the production bracket handler
-against a four-state table. The transition ranges over both openers, both
-closers, every previous bracket diagnostic and every representable group ID.
-It checks the first diagnostic, group membership and the ID and laziness
-stamped on the next input. Bald uses a nonzero ID for a shared archive scan
-rank and zero for independently ranked inputs. Induction covers finite sequences
-whose group IDs fit in `u32`. A separate GNU harness checks one explicit group
-operation at arbitrary representable nesting depths, including the stray-close error.
+The input harnesses compare the group and laziness stamped on a file with an
+independent four-state table. A separate transition proof starts with symbolic
+group IDs, GNU nesting depths, LLD positions, earlier diagnostic kinds and
+COFF overrides. It checks all four bracket operations in either frontend,
+including the first-error rule and exhaustion of either 32-bit counter.
+The ordinal and depth checks cover one step from any representable reachable
+state, which extends the result to finite histories starting at the defaults.
 
 Run `python3 scripts/verify-elf-input-brackets.py` on x86-64 Linux with Kani,
 GNU as and LLVM LLD on PATH. It runs the three proofs and compares 341 command
@@ -618,6 +617,26 @@ information requests also check whether help takes priority and whether a
 version banner accompanies an address diagnostic. The runner compares 350
 frontend/argument combinations (700 invocations). Pass `--linker PATH`
 to run those comparisons alone.
+
+## Build IDs and thread selection
+
+A build-ID option replaces the entire previous selection, including its
+diagnostic. This matters for Bald's `--no-build-id` extension. Previously,
+`bald-elf --build-id=bad --no-build-id input.o` still failed. The Kani
+harnesses apply each option class from each previous selection class, check
+the selected hash size, explicit hex bytes, warning or error, and exercise
+both outcomes of the UUID entropy request. Only that OS call is stubbed.
+
+The thread proof compares six operand spellings across the three CLI grammars
+and arbitrary worker limits. It checks the effective worker count, the
+original operand attached to an invalid ThinLTO fallback and the effect of
+explicit jobs. Full links exercise both option orders and verify that a later
+worker selection replaces the fallback. These checks cover option resolution;
+actual ThinLTO execution is outside their scope.
+
+Run `python3 scripts/verify-elf-cli-selections.py` with Kani, GNU as, GNU ld
+and LLVM LLD on PATH. It reads the build-ID note in linked ELF files and
+compares exit status and diagnostics against each frontend. Pass `--linker PATH` to run only the executable checks.
 
 ## Extending coverage
 

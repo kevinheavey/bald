@@ -7,7 +7,7 @@ pub fn parse<'a>(name: String, bytes: &'a [u8]) -> Result<Object<'a>> {
     parse_checked(name.clone(), bytes, false).with_context(|| member(&name).into_owned())
 }
 pub fn parse_for_link<'a>(opts: &crate::Options, name: String, bytes: &'a [u8]) -> Result<Object<'a>> {
-    parse_checked(name.clone(), bytes, opts.strip_all || opts.strip_debug).with_context(|| member(&name).into_owned())
+    parse_checked(name.clone(), bytes, opts.sections.strips_debug()).with_context(|| member(&name).into_owned())
 }
 /// Validate a memory type, returning whether it is 64-bit.
 fn memory_limits(s: &mut Reader<'_>, unsupported: &str) -> Result<bool> {

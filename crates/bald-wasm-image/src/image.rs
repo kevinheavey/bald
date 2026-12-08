@@ -72,12 +72,10 @@ pub fn image(input: Image<'_, '_>) -> Result<Linked> {
         mut global_imports,
         mut imports,
         init_flag,
-        initial,
+        memory_type,
         libraries,
         live_globals,
         live_tags,
-        maximum,
-        memory64,
         objects,
         opts,
         passive_data,
@@ -110,6 +108,7 @@ pub fn image(input: Image<'_, '_>) -> Result<Linked> {
         mut weak_functions,
         weak_start,
     } = input;
+    let memory64 = memory_type.memory64();
     // As in wasm-ld, live TLS needs atomics and bulk-memory, with or
     // without shared memory; cooperative threading needs no atomics.
     if opts.check_features && data.iter().any(|&(oi, di)| objects[oi].data[di].tls) {
@@ -222,7 +221,7 @@ pub fn image(input: Image<'_, '_>) -> Result<Linked> {
     };
     let resolve = |r| patcher.resolve(r);
     let mut compressed_bodies = Vec::new();
-    if opts.compress_relocations {
+    if opts.sections.compressed() {
         let mut offset = Vec::new();
         uint(&mut offset, function_count);
         let mut position = offset.len() as u32;
@@ -272,9 +271,7 @@ pub fn image(input: Image<'_, '_>) -> Result<Linked> {
         tag_imports: &tag_imports,
         import_order: import_order.as_deref(),
         tables: &tables,
-        maximum,
-        memory64,
-        initial,
+        memory_type,
         function_count,
         functions: &functions,
         type_maps: &type_maps,
@@ -358,7 +355,7 @@ pub fn image(input: Image<'_, '_>) -> Result<Linked> {
     // strings and common symbols are appended separately and still need sorting.
     let mut pending_segments =
         bald_wasm_segments::segments::Pending::new(strings.pools.is_empty() && commons.is_empty());
-    let zeroed = (!opts.pic() || opts.pie()) && opts.import_memory.is_none();
+    let zeroed = (!opts.pic() || opts.pie()) && !opts.memory_interface.imported();
     // As in wasm-ld, only BSS is left out of the data section: TLS zeros
     // stay in the one TLS segment that each thread's block copies.
     let zero_fill = !opts.emit_relocs && (init_memory_id.is_some() || zeroed);

@@ -5,7 +5,7 @@ use bald_wasm_binary::Ref;
 use bald_wasm_compress::compress::Location;
 use bald_wasm_object::object::{Chunk, Object, Reloc};
 use bald_wasm_partial_types::Resolution;
-use bald_wasm_values::values::{IndexedValues, TableIndices};
+use bald_wasm_values::values::IndexedValues;
 use hashbrown::HashMap;
 
 pub struct Patcher<'view, 'a> {
@@ -16,7 +16,7 @@ pub struct Patcher<'view, 'a> {
     pub type_maps: &'view [Vec<u32>],
     pub got: &'view HashMap<Ref, u32>,
     pub values: &'view IndexedValues<u32>,
-    pub table_indices: &'view TableIndices,
+    pub table_slots: &'view bald_wasm_partial_types::table::FunctionSlots,
     pub code_starts: &'view HashMap<Ref, u64>,
     pub code_locations: &'view HashMap<Ref, Location>,
     /// Each live input data segment's address in the output memory, and
@@ -132,8 +132,8 @@ impl Patcher<'_, '_> {
                     1 | 2 | 12 | 18 | 19 | 24 => {
                         let function = values.get(&target).context("missing function relocation value")?;
                         Some(
-                            self.table_indices
-                                .get(u64::from(*function))
+                            self.table_slots
+                                .relocation(u64::from(*function), rel.kind)
                                 .context("missing function table index")?
                                 .wrapping_add_signed(rel.addend),
                         )

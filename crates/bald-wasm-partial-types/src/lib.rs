@@ -1,3 +1,4 @@
+pub mod table;
 use bald_wasm_binary::Ref;
 use bald_wasm_object::object::{Import, Object};
 use bald_wasm_values::values::{IndexedValues, ResolutionCache};

@@ -2,7 +2,7 @@ use bald_wasm_object::object::relocations::{Representation, Wide};
 use bald_wasm_object::object::{Chunk, Object, Reloc, Symbol};
 use bald_wasm_partial_patch::Patcher;
 use bald_wasm_partial_types::Resolution;
-use bald_wasm_values::values::{IndexedValues, ResolutionCache, TableIndices};
+use bald_wasm_values::values::{IndexedValues, ResolutionCache};
 use hashbrown::HashMap;
 
 #[test]
@@ -31,7 +31,7 @@ fn a_missing_function_table_entry_returns_a_checked_error_for_each_form() {
             type_maps: &[vec![]],
             got: &empty,
             values: &values,
-            table_indices: &TableIndices::new(&[], 0),
+            table_slots: &bald_wasm_partial_types::table::FunctionSlots::new(&[], 0, false).unwrap(),
             code_starts: &HashMap::new(),
             code_locations: &HashMap::new(),
             segment_addresses: &addresses,

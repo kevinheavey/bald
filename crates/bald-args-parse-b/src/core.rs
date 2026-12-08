@@ -145,7 +145,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         "--start-group" | "-(" | "--end-group" | "-)" => {
             use Bracket::{EndGroup, StartGroup};
             let bracket = if matches!(arg, "--start-group" | "-(") { StartGroup } else { EndGroup };
-            state.input.bracket(bracket, state.common.mode.lld()).map_err(|error| msg(format!("{arg}: {error}")))?;
+            state.input.bracket(bracket).map_err(|error| msg(format!("{arg}: {error}")))?;
         }
         // GNU ld and lld keep one discard mode, so either undoes an earlier
         // -x; ld64's -X does nothing.

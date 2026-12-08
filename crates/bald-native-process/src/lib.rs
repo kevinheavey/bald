@@ -123,8 +123,10 @@ fn run(
             )
         })?;
         wasm(&argv).map_err(|error| {
-            CliFailure::categorized(ErrorKind::InvalidInvocation, error, 1)
-                .with_color(bald_args_diagnostics::color_with_operands(&argv, bald_args_spelling::wasm::separate_value))
+            CliFailure::categorized(ErrorKind::InvalidInvocation, error, 1).with_color(
+                bald_args_diagnostics::color_mode_with_operands(&argv, bald_args_spelling::wasm::separate_value)
+                    .enabled(),
+            )
         })?;
         return Ok(Completion::default());
     }

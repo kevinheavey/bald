@@ -22,5 +22,8 @@ bald-wasm-value-types.workspace = true
 anyhow.workspace = true
 hashbrown.workspace = true
 
+[dev-dependencies]
+bald-wasm-output-kind.workspace = true
+
 [lints]
 workspace = true

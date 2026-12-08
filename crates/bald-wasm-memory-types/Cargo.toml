@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-wasm-memory-policy.workspace = true
 bald-ragged-table.workspace = true
 bald-wasm-const-expr.workspace = true
 bald-wasm-definitions.workspace = true
@@ -18,7 +19,6 @@ bald-wasm-options.workspace = true
 bald-wasm-strings.workspace = true
 bald-wasm-values.workspace = true
 hashbrown.workspace = true
-anyhow.workspace = true
 
 [lints]
 workspace = true

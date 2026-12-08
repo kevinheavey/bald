@@ -7,6 +7,7 @@
 pub mod cache_policy;
 #[cfg(unix)]
 pub mod plugin;
+pub mod wasm;
 
 use anyhow::{Result, bail};
 
@@ -191,7 +192,7 @@ fn check_value(lld: &str, value: String) -> Result<Option<String>> {
         "--lto-partitions" => return lto_partitions(&value).map(|count| Some(count.to_string())),
         // An empty count is lld's default; a job count is 32 bits.
         "--thinlto-jobs" if value.is_empty() => return Ok(None),
-        "--thinlto-jobs" if value != "all" => match decimal(&value).filter(|&jobs| u32::try_from(jobs).is_ok()) {
+        "--thinlto-jobs" if value != "all" => match decimal_jobs(&value) {
             Some(jobs) => return Ok(Some(jobs.to_string())),
             None => bail!("{lld}: invalid job count: {value}"),
         },
@@ -215,20 +216,30 @@ const MAX_LTO_PARTITIONS: u32 = 1024;
 /// [`MAX_LTO_PARTITIONS`].
 pub fn lto_partitions(value: &str) -> Result<u32> {
     const NAME: &str = "--lto-partitions";
-    let count = (!value.starts_with('+')).then(|| value.parse::<i64>().ok()).flatten();
-    let Some(count) = count else {
+    let Some(count) = partition_count(value) else {
         bail!("{NAME}={value}: number expected, but got '{value}'");
     };
-    // Truncated to 32 bits, as lld's `unsigned` field keeps it.
-    match count as u32 {
+    match count {
         0 => bail!("{NAME}: number of threads must be > 0"),
-        count => Ok(count.min(MAX_LTO_PARTITIONS)),
+        count => Ok(count),
     }
 }
 
+fn partition_count(value: &str) -> Option<u32> {
+    if value.starts_with('+') {
+        return None;
+    }
+    // LLD stores the signed decimal operand in an unsigned 32-bit field.
+    value.parse::<i64>().ok().map(bounded_partitions)
+}
+
+fn bounded_partitions(n: i64) -> u32 {
+    (n as u32).min(MAX_LTO_PARTITIONS)
+}
+
 /// An unsigned decimal integer, as LLVM's `getAsInteger(10, ...)` reads one.
-fn decimal(text: &str) -> Option<u64> {
-    if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) {
+fn decimal_jobs(text: &str) -> Option<u32> {
+    if text.starts_with('+') {
         return None;
     }
     text.parse().ok()

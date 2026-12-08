@@ -1,5 +1,6 @@
 //! Complete producer/feature metadata append; fixture construction is untimed.
 use bald_wasm_metadata::metadata::append;
+use bald_wasm_output_kind::link::Sections;
 mod metadata_fixture;
 use bald_wasm_options::Options;
 use metadata_fixture::fixture;
@@ -12,7 +13,14 @@ fn main() {
     let shape = args.get(3).map(String::as_str).unwrap_or("shared");
     let iterations: usize = args.get(4).map(|a| a.parse().unwrap()).unwrap_or(20);
     let (objects, active) = fixture(count, width, shape);
-    let mut opts = Options { strip_all: matches!(shape, "strip" | "keep"), ..Options::default() };
+    let mut opts = Options {
+        sections: if matches!(shape, "strip" | "keep") {
+            Sections::StripAll { compress: false }
+        } else {
+            Sections::Keep
+        },
+        ..Options::default()
+    };
     if shape == "keep" {
         opts.keep_sections.insert("producers".into());
     }

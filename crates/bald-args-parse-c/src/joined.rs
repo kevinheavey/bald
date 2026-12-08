@@ -3,7 +3,7 @@ use super::{
     PathBuf, Result, ScriptState, bail, load_dynamic_list, load_version_script, parse_hash_style,
     parse_section_address, push_defsym,
 };
-use bald_args_build_id::set_build_id;
+use bald_args_build_id::Request;
 pub(super) struct State<'state, 'arg> {
     pub input: &'state mut InputState<'arg>,
     pub common: &'state mut CommonState,
@@ -22,7 +22,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
     let mut next = |flag: &str| bald_args_values::required_value(argv, flag);
     match arg {
         s if s.starts_with("--build-id=") => {
-            set_build_id(state.elf_layout, &s["--build-id=".len()..], state.common.mode.lld());
+            state.elf_layout.build_id.apply(Request::Style(&s["--build-id=".len()..]), state.common.mode.lld());
         }
         s if s.starts_with("-plugin-opt=") => {
             state.elf_link.push_plugin_option(s["-plugin-opt=".len()..].to_string(), state.common.mode.lld());

@@ -1,8 +1,9 @@
 use super::{
-    Bsymbolic, BuildId, CommonState, DiagnosticsState, ElfDynamicState, ElfLayoutState, ElfLinkState, Result,
+    Bsymbolic, CommonState, DiagnosticsState, ElfDynamicState, ElfLayoutState, ElfLinkState, Result,
     apply_section_start, load_dynamic_list, load_version_script, parse_orphan_handling, parse_section_address,
     parse_u64, parse_unresolved,
 };
+use bald_args_build_id::Request;
 use bald_args_elf::ElfOnlyOption;
 use bald_layout_control::ShortSection;
 pub(super) struct State<'state> {
@@ -134,9 +135,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut 
         }
         // Both GNU ld and the pinned LLD 23 reference default to SHA-1.
         "--build-id" => {
-            state.elf_layout.build_id = Some(BuildId::Hash(20));
-            state.elf_layout.build_id_ignored = false;
-            state.elf_layout.build_id_error = None;
+            state.elf_layout.build_id.apply(Request::DefaultStyle, state.common.mode.lld());
         }
         "--allow-shlib-undefined" => state.elf_link.z.unresolved.set_allow_shlib_undefined(true),
         "--no-allow-shlib-undefined" => state.elf_link.z.unresolved.set_allow_shlib_undefined(false),
@@ -198,7 +197,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut 
         "--warn-once" | "--warn-constructors" | "--no-warn-constructors" => {}
         // A compiler-driver option mold also accepts when it leaks through.
         "-nodefaultlibs" => {}
-        "--no-build-id" => state.elf_layout.build_id = None,
+        "--no-build-id" => state.elf_layout.build_id.apply(Request::Disable, state.common.mode.lld()),
         "--no-warn-textrel" | "--no-warn-shared-textrel" => state.diagnostics.warn_textrel = Some(false),
         "--warn-rwx-segments" => {
             state.diagnostics.warn_rwx_segments = true;
