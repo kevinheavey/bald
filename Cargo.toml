@@ -1053,6 +1053,7 @@ bald-reloc-scan-eh-x86-64 = { path = "crates/bald-reloc-scan-eh-x86-64", version
 bald-reloc-scan-i386 = { path = "crates/bald-reloc-scan-i386", version = "1.0.0" }
 bald-reloc-scan-loongarch64 = { path = "crates/bald-reloc-scan-loongarch64", version = "1.0.0" }
 bald-reloc-scan-loop = { path = "crates/bald-reloc-scan-loop", version = "1.0.0" }
+bald-reloc-scan-split = { path = "crates/bald-reloc-scan-split", version = "1.0.0" }
 bald-reloc-scan-m68k = { path = "crates/bald-reloc-scan-m68k", version = "1.0.0" }
 bald-reloc-scan-ppc32 = { path = "crates/bald-reloc-scan-ppc32", version = "1.0.0" }
 bald-reloc-scan-ppc64 = { path = "crates/bald-reloc-scan-ppc64", version = "1.0.0" }

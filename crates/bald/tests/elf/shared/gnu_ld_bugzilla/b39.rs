@@ -629,7 +629,6 @@ fn pr_32100_rosegment_keeps_the_build_id_in_the_first_page() {
 /// linked and crashed in `_dl_tlsdesc_return`.
 /// Checks x86-64 and i386 shared links of such calls are refused.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 32123): accepts `call *x@tlscall(%rcx)` (wrong register) in -shared; GNU rejects"]
 fn pr_32123_tlsdesc_call_through_the_wrong_register_is_rejected_without_relaxation() {
     if !elf_x86_64_host() {
         return;
@@ -681,7 +680,6 @@ fn pr_32083_common_does_not_pull_an_lto_archive_member() {
 /// linking it unrelaxed gives a program that crashes.
 /// Checks the link is refused or the program works.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 32131): i386 GD sequence with movl linked unrelaxed; program segfaults (GNU rejects)"]
 fn pr_32131_i386_gd_sequence_with_mov_is_not_silently_broken() {
     if !elf_x86_64_host() {
         return;

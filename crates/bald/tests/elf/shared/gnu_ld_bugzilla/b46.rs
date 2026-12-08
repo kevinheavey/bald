@@ -414,7 +414,6 @@ fn pr_34796_empty_comdat_group_in_relocatable_link() {
 /// symbol an error. Checks that a GOTTPOFF relocation naming an ordinary data
 /// symbol is refused rather than resolved to a meaningless TP offset.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 34444): Bald links GOTTPOFF against a non-TLS symbol (should be an error)"]
 fn pr_34444_tls_relocation_against_non_tls_symbol_is_rejected() {
     if !elf_x86_64_host() {
         return;

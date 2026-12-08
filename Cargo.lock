@@ -1023,6 +1023,7 @@ dependencies = [
 name = "bald-arm-symbol-state"
 version = "1.0.0"
 dependencies = [
+ "bald-elf-arm",
  "bald-elf-types",
  "bald-input-types",
  "bald-resolve-types",
@@ -16883,6 +16884,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-reloc-scan-split"
+version = "1.0.0"
+dependencies = [
+ "bald-input-types",
+ "bald-layout-placement",
+ "bald-rayon",
+]
+
+[[package]]
 name = "bald-reloc-scan-tls-rescan"
 version = "1.0.0"
 dependencies = [
@@ -16912,6 +16922,7 @@ dependencies = [
  "bald-reloc-scan",
  "bald-reloc-scan-eh-x86-64",
  "bald-reloc-scan-loop",
+ "bald-reloc-scan-split",
  "bald-resolve-types",
  "bald-x86-got-relax",
  "rustc-hash",
