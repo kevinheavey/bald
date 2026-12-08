@@ -33,9 +33,16 @@ pub fn grow(
     let mut bound = Vec::new();
     for (index, global) in resolution.globals.iter_mut().enumerate() {
         let name = global.name();
-        let Definition::Common { size, .. } = &mut global.def else {
+        let Definition::Common { size, align } = &mut global.def else {
             continue;
         };
+        // The library's code may rely on its definition's alignment, which
+        // its address implies, as for a copy relocation (GNU ld PR 757).
+        for dso in dsos {
+            if let Some(symbol) = dso.definition(name).filter(|symbol| dso.enlarges_common(symbol)) {
+                *align = (*align).max(dso.copy_alignment(symbol));
+            }
+        }
         let events = interrupted.get_mut(&GlobalId::from_usize_unchecked(index));
         if let Some(events) = events {
             for (index, dso) in dsos.iter().enumerate() {

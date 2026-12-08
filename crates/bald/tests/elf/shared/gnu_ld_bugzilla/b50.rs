@@ -9,7 +9,6 @@ use super::*;
 /// Checks that the executable's `foo` is 64-byte aligned, in both input
 /// orders and both personalities.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 757): LLD mode: a common overriding an aligned DSO definition keeps only its own alignment"]
 fn pr_757_common_overriding_dso_definition_keeps_its_alignment() {
     if !elf_x86_64_host() || !have(&["gcc"]) {
         return;
