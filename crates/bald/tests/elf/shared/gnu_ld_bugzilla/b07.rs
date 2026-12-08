@@ -418,9 +418,8 @@ fn pr_6744_pe_export_dynamic_is_not_silently_ignored() {
 /// MAXPAGESIZE of zeros between `.eh_frame` and `.ctors` in the file.
 /// Checks (`-z norelro`) that the RW segment's file offset follows the
 /// preceding read-only segment closely rather than being padded out by a
-/// max page.
+/// max page (code keeps its own file pages under `-z separate-code`).
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 6833): -z max-page-size=0x200000 -z norelro (default separate-code): ~2 MiB file gap before RW PT_LOAD; GNU none"]
 fn pr_6833_no_max_page_file_gap_before_first_writable_segment() {
     if !elf_x86_64_host() {
         return;
@@ -437,13 +436,39 @@ fn pr_6833_no_max_page_file_gap_before_first_writable_segment() {
         assert_eq!(String::from_utf8_lossy(&run(&exe).stdout), "42\n", "{extra:?}");
         let loads = b07_loads(&exe);
         for pair in loads.windows(2) {
-            let ((prev_offset, prev_filesz, prev_exec), (offset, _, _)) = (pair[0], pair[1]);
-            if prev_exec && extra.is_empty() {
+            let ((prev_offset, prev_filesz, prev_exec), (offset, _, exec)) = (pair[0], pair[1]);
+            // -z separate-code gives code file pages of its own.
+            if (prev_exec || exec) && extra.is_empty() {
                 continue;
             }
             let gap = offset - (prev_offset + prev_filesz);
             assert!(gap < 0x1000, "{extra:?}: {gap:#x}-byte gap:\n{}", readelf_stdout(&["-lW"], &exe));
         }
+    }
+}
+
+/// Like PR ld/6833 for a PIE: `-z max-page-size=0x200000 -z noseparate-code`
+/// (with and without RELRO) must not pad the file with megabytes of zeros
+/// between segments, and the program must still run.
+#[test]
+fn pie_with_huge_pages_has_no_max_page_file_padding() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    let src = t.path("prog.c");
+    std::fs::write(
+        &src,
+        "#include <stdio.h>\nint counter = 41;\nint main (void) { printf (\"%d\\n\", ++counter); return 0; }\n",
+    )
+    .unwrap();
+    for relro in ["-Wl,-z,relro", "-Wl,-z,norelro"] {
+        let exe = t.path("prog");
+        let args = ["-pie", "-fPIE", "-Wl,-z,max-page-size=0x200000", "-Wl,-z,noseparate-code", relro];
+        assert_success(&b07_driver(&t, "gcc", &args, &[&src], &exe));
+        assert_eq!(String::from_utf8_lossy(&run(&exe).stdout), "42\n", "{relro}");
+        let size = std::fs::metadata(&exe).unwrap().len();
+        assert!(size < 0x10_0000, "{relro}: {size:#x}-byte file:\n{}", readelf_stdout(&["-lW"], &exe));
     }
 }
 

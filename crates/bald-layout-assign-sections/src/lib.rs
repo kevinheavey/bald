@@ -311,8 +311,9 @@ pub fn prepare<'link>(
     };
     let pic_base =
         pic && (opts.lld || opts.magic == Magic::Normal || opts.script.is_some_and(|script| script.insert().is_none()));
-    let base: u64 = opts.image_base.unwrap_or(if pic_base { 0 } else { default_base });
-    let requested_image_base = base;
+    // A default base below the maximum page size would round down to 0 (GNU ld PR 34184).
+    let base: u64 = opts.image_base.unwrap_or(if pic_base { 0 } else { default_base.max(page_size) });
+    let mut requested_image_base = base;
     let page = page_size;
     let Bin {
         mut outsecs,

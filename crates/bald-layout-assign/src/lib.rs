@@ -174,7 +174,11 @@ pub fn assign_addresses<'link>(
     .then(|| {
         let arch = options.sections.arch;
         let base = options.sections.image_base.unwrap_or_else(|| {
-            if options.sections.pie || options.sections.shared { 0 } else { arch.default_image_base() }
+            if options.sections.pie || options.sections.shared {
+                0
+            } else {
+                arch.default_image_base().max(options.sections.page_size)
+            }
         });
         base + if options.sections.headerless {
             0

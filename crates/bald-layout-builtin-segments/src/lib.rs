@@ -660,7 +660,7 @@ pub fn layout_reusing(inputs: BuiltinLayout<'_, '_>, session: Option<&bald_relin
                     bald_layout_builtin_step::Step {
                         section: &mut *section,
                         magic: if raw_lld || control.ld_lld && magic == Magic::NMagic { Magic::OMagic } else { magic },
-                        page,
+                        page: if magic == Magic::Normal { control.relro_page(arch, page) } else { page },
                         relro,
                         segment_address: seg_vaddr,
                         segment_offset: seg_off,
@@ -699,7 +699,7 @@ pub fn layout_reusing(inputs: BuiltinLayout<'_, '_>, session: Option<&bald_relin
                 *off = (*off).max(offset);
             }
             if prev_relro {
-                *vaddr = checked_align_up(*vaddr, page)
+                *vaddr = checked_align_up(*vaddr, control.relro_page(arch, page))
                     .ok_or_else(|| bald_error::implementation::missing("RELRO segment address overflows"))?;
             }
             seg.filesz = *off - seg_off;

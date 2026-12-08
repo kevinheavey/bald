@@ -482,7 +482,6 @@ fn pr_34175_partial_link_keeps_norelax_alignment_after_relaxation() {
 /// mapped; the fix raises the default base to the page size. Checks that
 /// such executables run (dynamic and static x86-64, static RISC-V).
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 34184): -z max-page-size=0x800000 non-PIE x86-64 gets image base 0 and segfaults; riscv64 static fails to map"]
 fn pr_34184_max_page_size_above_image_base_still_runs() {
     const SOURCE: &str = "#include <stdio.h>\nint main() {\n  printf(\"PASS\\n\");\n  return 0;\n}\n";
     if elf_x86_64_host() && have(&["gcc"]) {

@@ -213,6 +213,7 @@ pub fn build_elf_args(
     } = optimization;
     control.keep_text_section_prefix = z.keep_text_section_prefix;
     control.separate_code = z.separate_code;
+    control.max_page_size = z.max_page_size;
     control.linker_version = linker_version && !explicit_script;
     control.nmagic_relro = z.relro && magic == Magic::NMagic;
     // --section-order and -N/-n lack a safe page boundary for RELRO.

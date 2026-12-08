@@ -194,6 +194,11 @@ reference linkers and known limitations.
 - `--oformat binary` places sections by load address (`AT()`, `AT>`) in both
   modes and ignores `-pie`, `-shared` and `--build-id` there (LLD lays the
   image out by VMA and keeps the dynamic data).
+- A default non-PIE image base below `-z max-page-size` is raised to that
+  page, as in GNU ld 2.47 (PR 34184). A `-z max-page-size` above the
+  target's default page separates only code from other LOADs, and one
+  above 64 KiB ends RELRO on a 64 KiB boundary, so huge pages add no
+  megabytes of file padding.
 
 ### mold output options
 
