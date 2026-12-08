@@ -35,11 +35,19 @@ fn check(t: &AsmLinks, objects: &[&str], flags: &[&str], flavors: &[&str], secti
         // explicit marker-root extension still uses GNU as its control.
         let explicit_marker = flags.iter().any(|flag| flag.contains("__start_") || flag.contains("__stop_"));
         let lld_control = flavor == "ld.lld" || (flags.contains(&"start-stop-gc") && !explicit_marker);
-        let args = [&["--gc-sections"], flags, objects].concat();
+        // Bald's ld.lld personality defaults to `-z nostart-stop-gc`, unlike
+        // LLD 13+ (gold PR 31415): its control states that policy.
+        let nostart_stop_gc = !flags.contains(&"start-stop-gc");
+        let default_policy: &[&str] = if flavor == "ld.lld" && nostart_stop_gc && !flags.contains(&"nostart-stop-gc") {
+            &["-z", "nostart-stop-gc"]
+        } else {
+            &[]
+        };
+        let args = [&["--gc-sections"], default_policy, flags, objects].concat();
         let reference = t.link_to(if lld_control { &lld } else { &gnu }, "reference", &args, false);
         let mut control = "reference";
         let mut expected = reference.status.success().then(|| t.exit_code("reference"));
-        if whole_merge && flavor == "ld.lld" && flags.contains(&"nostart-stop-gc") {
+        if whole_merge && flavor == "ld.lld" && nostart_stop_gc {
             // Intentional divergence: bald keeps a live merge section whole,
             // like GNU, in both personalities. LLD sweeps its unreferenced
             // pieces (clanker-docs/output-order-policy.md).

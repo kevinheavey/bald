@@ -1,5 +1,7 @@
-//! `-z start-stop-gc` is LLD's default and not GNU ld's, and the last of
-//! `-z start-stop-gc` / `-z nostart-stop-gc` wins.
+//! `-z nostart-stop-gc` is the default in every personality, and the last
+//! of `-z start-stop-gc` / `-z nostart-stop-gc` wins. ld.lld 13+ defaults to
+//! `-z start-stop-gc`; Bald deliberately does not, so a marker reference keeps
+//! the whole array it brackets, as GNU ld and gold do (gold PR 31415).
 
 use bald_test_support_base::elf_tools::readelf_stdout;
 use bald_test_support_host_tools::asm_links::AsmLinks;
@@ -7,7 +9,7 @@ use bald_test_support_host_tools::have;
 
 /// An independently rooted section supplies valid markers in LLD mode too.
 #[test]
-fn start_stop_gc_defaults_follow_the_personality_and_the_last_option() {
+fn start_stop_gc_default_is_gnu_and_the_last_option_wins() {
     if !have(&["clang"]) {
         return;
     }
@@ -18,7 +20,8 @@ fn start_stop_gc_defaults_follow_the_personality_and_the_last_option() {
          lea __stop_items(%rip),%rax\nret\n.section items,\"a\"\n.quad 17\n",
     );
     for (personality, flags, live) in [
-        ("ld.lld", &[][..], false),
+        // Not ld.lld's default (gold PR 31415): the reference keeps `items`.
+        ("ld.lld", &[][..], true),
         ("ld.lld", &["-z", "nostart-stop-gc"], true),
         ("ld.bfd", &[], true),
         ("ld.bfd", &["-z", "start-stop-gc"], false),
