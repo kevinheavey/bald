@@ -1,0 +1,184 @@
+//! Whether a value assigned to `.` inside an output section is an offset
+//! from the section's start or an address, by GNU ld's rules.
+//!
+//! GNU ld (manual, "The Section of an Expression"; `ldexp.c`) gives every
+//! value a section: none for a plain number, the absolute section for an
+//! absolute address, or an output section. Inside an output section an
+//! absolute symbol reads as a number, and so does a difference of two
+//! values in one section; a number assigned to `.` there is an offset from
+//! the section start, anything else an address. Bald keeps that meaning in
+//! every personality (gold PRs 13023 and 13163); ld.lld takes every value
+//! as an address, which errors or silently gives a different layout.
+//!
+//! Only the number-or-address decision is GNU's here: the LLD evaluator
+//! still computes the value, which for a number is the same in both.
+
+use bald_script_env::{Env, SectionRef};
+use bald_script_expr::{Assign, Expr};
+use bald_script_operators::BinOp;
+use bald_script_sections::{Command, SecCommand, Sections};
+
+/// How deep script symbols may refer to one another before giving up.
+const DEPTH: u8 = 16;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Base {
+    Number,
+    Absolute,
+    Section(SectionRef),
+}
+
+/// Is `. = e` in output section `section` an offset from its start, as in
+/// GNU ld? Unknown forms keep their address reading.
+pub fn is_offset(e: &Expr, env: &dyn Env, script: &Sections, section: &SectionRef) -> bool {
+    // Literal arithmetic needs no symbol lookups.
+    plain_number(e) || Bases { env, script, depth: 0 }.base(e, Some(section)) == Some(Base::Number)
+}
+
+/// Arithmetic on literals only.
+#[expect(clippy::wildcard_enum_match_arm)]
+fn plain_number(expr: &Expr) -> bool {
+    match expr {
+        Expr::Num(_) | Expr::Constant(_) => true,
+        Expr::Neg(a) | Expr::Not(a) | Expr::LogicalNot(a) | Expr::Log2Ceil(a) => plain_number(a),
+        Expr::Bin(_, a, b) | Expr::Max(a, b) | Expr::Min(a, b) => plain_number(a) && plain_number(b),
+        Expr::Cond(c, a, b) => plain_number(c) && plain_number(a) && plain_number(b),
+        _ => false,
+    }
+}
+
+struct Bases<'a> {
+    env: &'a dyn Env,
+    script: &'a Sections,
+    depth: u8,
+}
+
+impl<'a> Bases<'a> {
+    /// A literal: a number inside a section, absolute outside unless
+    /// `LD_FEATURE("SANE_EXPR")`.
+    fn number(&self, scope: Option<&SectionRef>) -> Base {
+        if scope.is_some() || self.env.sane_expr() { Base::Number } else { Base::Absolute }
+    }
+    /// `.` and other addresses GNU ld makes relative to the current section.
+    fn here(scope: Option<&SectionRef>) -> Base {
+        scope.map_or(Base::Absolute, |section| Base::Section(section.clone()))
+    }
+    /// Operands from two different sections are both made absolute; a
+    /// number takes the other operand's section.
+    fn unify(l: Base, r: Base) -> (Base, Base) {
+        if l == r {
+            (l, r)
+        } else if l != Base::Number && r != Base::Number {
+            (Base::Absolute, Base::Absolute)
+        } else if r == Base::Number {
+            (Base::Number, l)
+        } else {
+            (l, r)
+        }
+    }
+    fn binary(&self, op: BinOp, l: Base, r: Base, scope: Option<&SectionRef>) -> Base {
+        let (l, r) = Self::unify(l, r);
+        if op.is_comparison() {
+            Base::Number
+        } else if l == r {
+            self.number(scope)
+        } else {
+            r
+        }
+    }
+    fn base(&mut self, e: &Expr, scope: Option<&SectionRef>) -> Option<Base> {
+        Some(match e {
+            Expr::Num(_) => self.number(scope),
+            Expr::Constant(_)
+            | Expr::Length(_)
+            | Expr::SizeOf(_)
+            | Expr::AlignOf(_)
+            | Expr::SizeOfHeaders
+            | Expr::Defined(_)
+            | Expr::Log2Ceil(_) => Base::Number,
+            Expr::Dot | Expr::Origin(_) | Expr::SegmentStart(..) | Expr::Align(None, _) => Self::here(scope),
+            Expr::Sym(name) => self.symbol(name.as_bytes(), scope)?,
+            Expr::Addr(name) => Base::Section(self.env.section_identity(name.as_bytes())),
+            // `--defsym` gives "the absolute address given by expression".
+            Expr::LoadAddr(_) | Expr::Absolute(_) | Expr::CommandLine(_) => Base::Absolute,
+            Expr::Neg(a) | Expr::Not(a) | Expr::LogicalNot(a) | Expr::Assert(a, _) => self.base(a, scope)?,
+            Expr::Bin(op, a, b) => {
+                let l = self.base(a, scope)?;
+                let r = self.base(b, scope)?;
+                self.binary(*op, l, r, scope)
+            }
+            Expr::Chain(first, rest) => {
+                let mut l = self.base(first, scope)?;
+                for (op, b) in rest {
+                    let r = self.base(b, scope)?;
+                    l = self.binary(*op, l, r, scope);
+                }
+                l
+            }
+            Expr::Align(Some(a), b) | Expr::Max(a, b) | Expr::Min(a, b) => {
+                let (l, r) = (self.base(a, scope)?, self.base(b, scope)?);
+                Self::unify(l, r).1
+            }
+            Expr::Cond(c, a, b) => {
+                let (l, r) = (self.base(a, scope)?, self.base(b, scope)?);
+                // Only a choice between a number and an address reads the condition.
+                if l == r || bald_script_expr::eval(c, self.env).ok()? != 0 { l } else { r }
+            }
+            Expr::DataSegmentAlign(..) | Expr::DataSegmentRelroEnd(..) | Expr::DataSegmentEnd(_) => {
+                // GNU ld rejects these inside a section.
+                if scope.is_some() {
+                    return None;
+                }
+                Base::Absolute
+            }
+        })
+    }
+    /// A symbol in an absolute section reads as a number; one in an output
+    /// section keeps it. A script symbol takes the section of its value as
+    /// GNU ld would give it, which ld.lld does not: there `x = .` between
+    /// sections is in a section, in GNU ld it is absolute.
+    fn symbol(&mut self, name: &[u8], scope: Option<&SectionRef>) -> Option<Base> {
+        let section = match self.definition(name) {
+            Some((assign, at)) => {
+                if self.depth >= DEPTH {
+                    return None;
+                }
+                self.depth += 1;
+                let base = self.base(&assign.expr, at.as_ref());
+                self.depth -= 1;
+                match base? {
+                    Base::Section(section) => Some(section),
+                    Base::Number => at,
+                    Base::Absolute => None,
+                }
+            }
+            None => self.env.symbol_provenance(name).0,
+        };
+        Some(match section {
+            Some(section) => Base::Section(section),
+            None => self.number(scope),
+        })
+    }
+    /// The script's last effective assignment to `name` and the output
+    /// section it is in, if any.
+    fn definition(&self, name: &[u8]) -> Option<(&'a Assign, Option<SectionRef>)> {
+        let script = self.script;
+        let assign = script.effective_assignments().filter(|a| a.name == name).last()?;
+        for command in script.commands().iter() {
+            match command {
+                Command::Assign(a) if std::ptr::eq(a, assign) => return Some((assign, None)),
+                Command::Output(os) => {
+                    let found = os.body.iter().filter_map(SecCommand::assign).any(|a| std::ptr::eq(a, assign));
+                    if found {
+                        return Some((assign, Some(self.env.section_identity(os.name.as_bytes()))));
+                    }
+                }
+                Command::Assign(_) | Command::Discard(_) | Command::Assert(..) => {}
+            }
+        }
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests;
