@@ -524,7 +524,6 @@ fn pr_27230_dwarf5_sections_non_allocated() {
 /// to HI20/LO12_I.
 /// Checks the code loads the symbol and the emitted relocations match it.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 27180): RISC-V --emit-relocs keeps PCREL_HI20/LO12_I on instructions rewritten to lui/addi (GNU emits HI20/LO12_I)"]
 fn pr_27180_riscv_emit_relocs_absolute_pcrel_rewrite() {
     if !have(&["riscv64-linux-gnu-gcc", "riscv64-linux-gnu-objdump"]) {
         return;

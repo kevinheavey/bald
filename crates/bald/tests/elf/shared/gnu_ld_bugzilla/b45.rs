@@ -521,7 +521,6 @@ fn pr_34252_riscv_shared_default_ifunc_has_one_address() {
 /// PLT `auipc`/`ld` wrapped to 0xffffffff9000xxxx. Checks that the link is
 /// refused, or that the PLT entry really loads its `.got.plt` slot.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 34258): RISC-V PLT slot out of auipc range: links silently with wrapped PLT auipc/ld"]
 fn pr_34258_riscv_plt_slot_out_of_auipc_range() {
     if !have(&["riscv64-linux-gnu-as"]) {
         return;
@@ -571,7 +570,6 @@ fn pr_34256_riscv_shared_protected_ifunc_has_one_address() {
 /// (`%tlsdesc_hi(tls+4)`), giving the R_RISCV_TLSDESC addend 0. Checks the
 /// library is refused or matches one naming `tls_off` (= tls + 4).
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 34262): RISC-V R_RISCV_TLSDESC drops addend (tls+4 -> 0)"]
 fn pr_34262_riscv_tlsdesc_keeps_its_addend() {
     if !have(&["clang"]) {
         return;
@@ -593,7 +591,6 @@ fn pr_34262_riscv_tlsdesc_keeps_its_addend() {
 /// PR ld/34263: `la.tls.gd a0, tls+4` in a shared library got the GOT
 /// DTPREL word of plain `tls`. Checks the GOT matches the `tls_off` control.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 34263): RISC-V TLS GD GOT DTPREL word ignores addend"]
 fn pr_34263_riscv_tls_gd_keeps_its_addend() {
     if !have(&["riscv64-linux-gnu-as"]) {
         return;
@@ -614,7 +611,6 @@ fn pr_34263_riscv_tls_gd_keeps_its_addend() {
 /// same offset was linked, writing a truncated absolute address. Checks the
 /// unpaired relocation is refused (as ld.lld does).
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 34265): RISC-V unpaired SET_ULEB128 accepted, truncated absolute value written (lld refuses)"]
 fn pr_34265_riscv_unpaired_set_uleb128_is_refused() {
     if !have(&["riscv64-linux-gnu-as"]) {
         return;
@@ -634,7 +630,6 @@ fn pr_34265_riscv_unpaired_set_uleb128_is_refused() {
 /// R_RISCV_TLS_TPREL64 with addend 0. Checks it matches the `tls_off`
 /// control.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 34264): RISC-V R_RISCV_TLS_TPREL64 addend 0 instead of 4"]
 fn pr_34264_riscv_tls_ie_keeps_its_addend() {
     if !have(&["riscv64-linux-gnu-as"]) {
         return;
