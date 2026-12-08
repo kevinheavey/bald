@@ -392,7 +392,7 @@ pub fn emit(input: Input<'_, '_>) -> Result<(usize, u8)> {
             .iter()
             .filter(|(name, _, _)| {
                 name.starts_with("__")
-                    && (opts.entry.as_ref() == Some(name)
+                    && (opts.entry.as_deref() == Some(name.as_str())
                         || opts.exports.iter().chain(&opts.export_if_defined).any(|requested| requested == name))
             })
             .fold(0, |mask, (name, _, _)| {

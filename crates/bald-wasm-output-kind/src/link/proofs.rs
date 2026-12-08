@@ -16,6 +16,7 @@ fn stripping_another_debug_flag_preserves_strip_all() {
 }
 
 #[kani::proof]
+#[kani::unwind(15)]
 fn link_policy_and_all_conflicts() {
     let reloc = kani::any();
     let shared = kani::any();
@@ -23,6 +24,7 @@ fn link_policy_and_all_conflicts() {
     let output = Requests { relocatable: reloc, shared, pie };
     let strip_all = kani::any();
     let strip_debug = kani::any();
+    let named_entry = kani::any();
     let options = LinkOptions {
         strip: if strip_all {
             Strip::All
@@ -33,7 +35,13 @@ fn link_policy_and_all_conflicts() {
         },
         compress: kani::any(),
         missing_output: kani::any(),
-        explicit_entry: kani::any(),
+        entry: if named_entry {
+            Some("f")
+        } else if kani::any() {
+            Some("")
+        } else {
+            None
+        },
         explicit_gc: kani::any(),
         force_undefined: kani::any(),
         shared_memory: kani::any(),
@@ -54,7 +62,7 @@ fn link_policy_and_all_conflicts() {
     expected[3] = table_conflict;
     if reloc {
         expected[4..11].copy_from_slice(&[
-            options.explicit_entry,
+            named_entry,
             options.explicit_gc,
             options.compress,
             options.force_undefined,

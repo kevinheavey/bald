@@ -77,11 +77,36 @@ cargo build --no-default-features -p bald-wasm --bin bald-wasm
 python3 scripts/verify-wasm-output-kinds.py --linker target/debug/bald-wasm
 ```
 
-The runner uses `clang`, `obj2yaml` and `wasm-ld` on PATH and accepts
+The runner uses `clang`, `llvm-ar`, `obj2yaml` and `wasm-ld` on PATH and accepts
 `--reference PATH`. LLVM 22 warns that PIC is experimental. The shared
 comparison uses `--experimental-pic` to suppress that warning. Bald follows
 the pinned LLVM 23 behavior for bare `--shared` and `--pie`, including with
 `--fatal-warnings`.
+
+### Entry-point selection
+
+The last entry option wins. Both `--no-entry` and an empty `--entry=`
+disable the entry. Without either option, executables and PIE use `_start`,
+shared libraries use `__wasm_call_ctors`, and relocatable outputs have no
+entry. A nonempty explicit name on a relocatable link is an error.
+
+Kani checks the selected name and the presence of the relocatable-entry
+diagnostic across output modes, PIE overrides and every valid UTF-8 operand
+up to four bytes. Parser tests exercise the ordering of raw argument pairs,
+including when a separate operand looks like an option. The LLVM comparison
+above checks the exports and diagnostics of wasm32 and wasm64 links, including
+a hidden entry defined only in an archive member.
+
+With one dash, a flag-only spelling that starts with `-e` can instead be
+a joined entry operand. For example, `-export-dynamic=bad` selects a symbol
+named `xport-dynamic=bad`. With two dashes, `--export-dynamic=bad` is an
+unknown argument. The spelling harness checks the dash count and the exact
+operand slice for all four affected flag names, alongside the value-taking
+`-entry` and `-export` aliases.
+
+```sh
+cargo kani --tests -Z stubbing -p bald-wasm-args
+```
 
 ### Stripping and link-time output checks
 

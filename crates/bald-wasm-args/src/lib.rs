@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+mod spelling;
 use anyhow::{Context, Result, ensure};
 use bald_args_diagnostics::ColorMode;
 use bald_error::implementation::{io_context_message, literal, message, missing, missing_message};
@@ -39,7 +40,7 @@ fn configuration_error(
 }
 #[cold]
 fn link_error(
-    link: Option<output::link::Errors>,
+    link: Option<output::link::Errors<'_>>,
     backend: Option<bald_lld_lto_options::wasm::BackendErrors>,
     limit: usize,
 ) -> anyhow::Error {
@@ -59,86 +60,6 @@ fn trim_allowlist(line: &str) -> &str {
     // Only single-byte ASCII padding is removed, preserving UTF-8 boundaries.
     &line[start..end]
 }
-fn option_key(key: &str) -> &str {
-    const GNU: &[&str] = &[
-        "--Bsymbolic",
-        "--Bdynamic",
-        "--Bstatic",
-        "--allow-multiple-definition",
-        "--no-allow-multiple-definition",
-        "--build-id",
-        "--color-diagnostics",
-        "--no-color-diagnostics",
-        "--compress-relocations",
-        "--demangle",
-        "--no-demangle",
-        "--emit-relocs",
-        "--error-unresolved-symbols",
-        "--export-dynamic",
-        "--no-export-dynamic",
-        "--end-lib",
-        "--entry",
-        "--fatal-warnings",
-        "--no-fatal-warnings",
-        "--gc-sections",
-        "--no-gc-sections",
-        "--help",
-        "--mllvm",
-        "--Map",
-        "--noinhibit-exec",
-        "--pie",
-        "--no-pie",
-        "--print-gc-sections",
-        "--no-print-gc-sections",
-        "--print-map",
-        "--relocatable",
-        "--rpath",
-        "--rsp-quoting",
-        "--shared",
-        "--stack-first",
-        "--no-stack-first",
-        "--start-lib",
-        "--strip-all",
-        "--strip-debug",
-        "--threads",
-        "--trace",
-        "--trace-symbol",
-        "--undefined",
-        "--unresolved-symbols",
-        "--verbose",
-        "--version",
-        "--warn-unresolved-symbols",
-        "--wrap",
-        "--allow-undefined",
-        "--import-undefined",
-        "--allow-undefined-file",
-        "--export",
-        "--export-if-defined",
-        "--keep-section",
-        "--soname",
-        "--whole-archive",
-        "--no-whole-archive",
-        "--features",
-        "--extra-features",
-        "--call_shared",
-        "--dy",
-        "--dn",
-        "--non_shared",
-        "--static",
-        "--disable-verify",
-        "--save-temps",
-    ];
-    match key {
-        "-E" => "--export-dynamic",
-        "-V" => "-v",
-        "--library" | "-library" => "-l",
-        "--library-path" | "-library-path" => "-L",
-        // The table below matches only single-dash aliases of GNU long options.
-        _ if key.len() <= 2 || !key.starts_with('-') || key.starts_with("--") => key,
-        _ => GNU.iter().copied().find(|name| &name[1..] == key).unwrap_or(key),
-    }
-}
-
 fn integer<T: std::str::FromStr>(text: &str) -> Result<T> {
     if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) {
         return Err(message(format!("number expected: {text}")));
@@ -267,7 +188,6 @@ fn parse_with(
     // BALD_INCREMENTAL, which `--[no-]incremental` overrides.
     let mut explicit_incremental = requested_incremental;
     let mut explicit_merge_data_segments = None;
-    let mut explicit_entry = false;
     let mut explicit_export_dynamic = None;
     let mut memory_names = output::memory::Requests::default();
     let mut unknown_z = Vec::new();
@@ -301,122 +221,8 @@ fn parse_with(
             }
             continue;
         }
-        // A joined short option keeps an `=` in its value: `-o=out` names `=out`.
-        let (key, inline) = match arg.as_bytes() {
-            [b'-', b'o' | b'e' | b'u' | b'l' | b'L' | b'y', b'=', ..] => (&arg[..2], Some(&arg[2..])),
-            _ => arg.split_once('=').map_or((arg, None), |(k, v)| (k, Some(v))),
-        };
-        let key = option_key(key);
-        let (key, inline) = match key.as_bytes() {
-            [b'-', b'o' | b'O' | b'e' | b'z' | b'm' | b'L' | b'l' | b'u' | b'y', _, ..] => (&key[..2], Some(&arg[2..])),
-            _ => (key, inline),
-        };
         let parsed = (|| -> Result<()> {
-            if inline.is_some()
-                && matches!(
-                    key,
-                    "--verbose"
-                        | "--print-map"
-                        | "-M"
-                        | "--trace"
-                        | "-t"
-                        | "--time"
-                        | "--stats"
-                        | "--perf"
-                        | "-perf"
-                        | "--repro"
-                        | "-repro"
-                        | "--fork"
-                        | "-fork"
-                        | "--no-fork"
-                        | "-no-fork"
-                        | "--incremental"
-                        | "--no-incremental"
-                        | "--no-threads"
-                        | "--print-gc-sections"
-                        | "--no-print-gc-sections"
-                        | "-r"
-                        | "--relocatable"
-                        | "--shared"
-                        | "-shared"
-                        | "--pie"
-                        | "-pie"
-                        | "--no-pie"
-                        | "--Bsymbolic"
-                        | "-Bsymbolic"
-                        | "--demangle"
-                        | "--no-demangle"
-                        | "--Bstatic"
-                        | "-Bstatic"
-                        | "--static"
-                        | "-static"
-                        | "--non_shared"
-                        | "-non_shared"
-                        | "--dn"
-                        | "-dn"
-                        | "--Bdynamic"
-                        | "-Bdynamic"
-                        | "--call_shared"
-                        | "-call_shared"
-                        | "--dy"
-                        | "-dy"
-                        | "--experimental-pic"
-                        | "--check-features"
-                        | "--no-check-features"
-                        | "--merge-data-segments"
-                        | "--no-merge-data-segments"
-                        | "--shared-memory"
-                        | "--cooperative-threading"
-                        | "--compress-relocations"
-                        | "--no-growable-memory"
-                        | "--emit-relocs"
-                        | "--noinhibit-exec"
-                        | "--allow-multiple-definition"
-                        | "--no-allow-multiple-definition"
-                        | "--save-temps"
-                        | "--thinlto-emit-index-files"
-                        | "--thinlto-emit-imports-files"
-                        | "--lto-debug-pass-manager"
-                        | "--disable-verify"
-                        | "--stack-first"
-                        | "--no-stack-first"
-                        | "--help"
-                        | "--help-all"
-                        | "--help-hidden"
-                        | "-h"
-                        | "--version"
-                        | "-v"
-                        | "--export-dynamic"
-                        | "--no-export-dynamic"
-                        | "--fatal-warnings"
-                        | "--no-fatal-warnings"
-                        | "--no-shlib-sigcheck"
-                        | "--no-color-diagnostics"
-                        | "--warn-unresolved-symbols"
-                        | "--error-unresolved-symbols"
-                        | "--no-warnings"
-                        | "--no-export-memory"
-                        | "--import-table"
-                        | "--export-table"
-                        | "--growable-table"
-                        | "--no-entry"
-                        | "--export-all"
-                        | "--allow-undefined"
-                        | "--import-undefined"
-                        | "--gc-sections"
-                        | "--no-gc-sections"
-                        | "--start-lib"
-                        | "--end-lib"
-                        | "--whole-archive"
-                        | "--no-whole-archive"
-                        | "--strip-all"
-                        | "-s"
-                        | "--strip-debug"
-                        | "-S"
-                )
-            {
-                return Err(message(format!("unknown argument: {arg}")));
-            }
+            let (key, inline) = spelling::split(arg).ok_or_else(|| message(format!("unknown argument: {arg}")))?;
             let mut value = || {
                 if inline.is_none() && !bald_args_spelling::wasm::separate_value(arg) {
                     return Err(message(format!("unknown argument: {arg}")));
@@ -611,17 +417,10 @@ fn parse_with(
                 "--import-table" => table.import = true,
                 "--export-table" => table.export = true,
                 "--growable-table" => table.growable = true,
-                "--entry" | "-e" => {
-                    explicit_entry = true;
-                    // As in wasm-ld, an empty entry is no entry (--no-entry).
-                    opts.entry = Some(value()?.to_owned()).filter(|entry| !entry.is_empty());
-                }
+                "--entry" | "-e" => link.entry = Some(value()?),
                 "--threads" => workers.get_or_insert_default().threads = Some(value()?),
                 "--no-threads" => workers.get_or_insert_default().threads = Some("1"),
-                "--no-entry" => {
-                    explicit_entry = true;
-                    opts.entry = None;
-                }
+                "--no-entry" => link.entry = Some(""),
                 "--export-all" => opts.export_all = true,
                 "--allow-undefined" => unresolved.apply(UnresolvedFlag::AllowUndefined),
                 "--import-undefined" => unresolved.apply(UnresolvedFlag::ImportUndefined),
@@ -827,7 +626,6 @@ fn parse_with(
         .map(|(index, _)| index)
         .collect();
     ensure!(!opts.inputs.is_empty(), "no WebAssembly input files");
-    link.explicit_entry = explicit_entry && opts.entry.is_some();
     link.explicit_gc = explicit_gc == Some(true);
     link.force_undefined = !opts.undefined.is_empty();
     link.shared_memory = interfaces.threading == output::Threading::SharedMemory;
@@ -845,6 +643,7 @@ fn parse_with(
         }
         (link, backend) => return Err(link_error(link.err(), backend.err(), opts.error_limit)),
     };
+    opts.entry = validated.entry;
     opts.sections = validated.sections;
     opts.output_kind = validated.kind;
     opts.table = validated.table;
@@ -858,12 +657,6 @@ fn parse_with(
     }
     opts.gc = explicit_gc.unwrap_or(!opts.relocatable());
     opts.merge_data_segments = explicit_merge_data_segments.unwrap_or(!opts.relocatable());
-    // wasm-ld's default entry of a shared library is its constructors.
-    if !explicit_entry && opts.relocatable() {
-        opts.entry = None;
-    } else if !explicit_entry && opts.shared() {
-        opts.entry = Some("__wasm_call_ctors".to_owned());
-    }
     // As in wasm-ld, -r --shared output exports nothing by default.
     opts.export_dynamic = explicit_export_dynamic.unwrap_or(opts.shared() && !opts.relocatable());
     opts.memory_interface = interfaces.memory.into_owned();

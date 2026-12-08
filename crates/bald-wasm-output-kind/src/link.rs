@@ -1,5 +1,6 @@
 //! Checks which output requests can coexist once the driver proceeds to link.
 use super::{OutputKind, Requests, table};
+use std::borrow::Cow;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum Strip {
@@ -46,11 +47,13 @@ impl Sections {
 }
 
 #[derive(Clone, Copy, Default, Debug)]
-pub struct LinkOptions {
+pub struct LinkOptions<'a> {
     pub strip: Strip,
     pub compress: bool,
     pub missing_output: bool,
-    pub explicit_entry: bool,
+    /// Last entry operand. No operand inherits the output default. An empty
+    /// operand (including `--no-entry`) explicitly disables it.
+    pub entry: Option<&'a str>,
     pub explicit_gc: bool,
     pub force_undefined: bool,
     pub shared_memory: bool,
@@ -60,19 +63,24 @@ pub struct LinkOptions {
 
 pub struct Validated {
     pub kind: OutputKind,
+    pub entry: Option<Cow<'static, str>>,
     pub sections: Sections,
     pub table: table::Policy,
 }
 
 #[derive(Debug)]
-pub struct Errors {
-    options: LinkOptions,
+pub struct Errors<'a> {
+    options: LinkOptions<'a>,
     output: Requests,
     table_conflict: bool,
 }
 
-impl LinkOptions {
-    pub fn validate(self, output: Requests, table: table::Configured) -> Result<Validated, Errors> {
+impl<'a> LinkOptions<'a> {
+    fn names_entry(&self) -> bool {
+        self.entry.is_some_and(|name| !name.is_empty())
+    }
+
+    pub fn validate(self, output: Requests, table: table::Configured) -> Result<Validated, Errors<'a>> {
         let sections = match self.strip {
             Strip::None if self.compress => None,
             Strip::None => Some(Sections::Keep),
@@ -82,7 +90,7 @@ impl LinkOptions {
         let kind = output.resolve();
         let table = table.for_link();
         let invalid_partial = output.relocatable
-            && (self.explicit_entry
+            && (self.names_entry()
                 || self.explicit_gc
                 || self.compress
                 || self.force_undefined
@@ -91,14 +99,18 @@ impl LinkOptions {
         let invalid_base = output.prefer_shared_libraries() && (self.global_base || self.table_base);
         match (kind, sections, table) {
             (Ok(kind), Some(sections), Ok(table)) if !(self.missing_output || invalid_partial || invalid_base) => {
-                Ok(Validated { kind, sections, table })
+                let entry = match self.entry {
+                    Some(name) => (!name.is_empty()).then(|| Cow::Owned(name.to_owned())),
+                    None => kind.default_entry().map(Cow::Borrowed),
+                };
+                Ok(Validated { kind, sections, table, entry })
             }
             _ => Err(Errors { options: self, output, table_conflict: table.is_err() }),
         }
     }
 }
 
-impl Errors {
+impl Errors<'_> {
     fn rules(self) -> [(bool, &'static str); 13] {
         let opts = self.options;
         let output = self.output;
@@ -112,7 +124,7 @@ impl Errors {
             (output.shared && output.pie, "-shared and -pie may not be used together"),
             (opts.missing_output, "no output file specified"),
             (self.table_conflict, "--import-table and --export-table may not be used together"),
-            (reloc && opts.explicit_entry, "entry point specified for relocatable output file"),
+            (reloc && opts.names_entry(), "entry point specified for relocatable output file"),
             (reloc && opts.explicit_gc, "-r and --gc-sections may not be used together"),
             (reloc && opts.compress, "-r -and --compress-relocations may not be used together"),
             (reloc && opts.force_undefined, "-r -and --undefined may not be used together"),

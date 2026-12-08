@@ -99,8 +99,8 @@ pub fn run<'ctx, 'a>(input: ResolvedInputs<'ctx, 'a>) -> Result<Option<Resolved<
     let lazy_names = names.symbol_count();
     timer.phase("wasm-inputs");
     let mut roots = opts.exports.clone();
-    if let Some(entry) = &opts.entry {
-        roots.push(entry.clone());
+    if let Some(entry) = opts.entry.as_deref() {
+        roots.push(entry.to_owned());
     }
     let optional_roots: Vec<_> = opts
         .export_if_defined

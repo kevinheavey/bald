@@ -18,6 +18,14 @@ pub enum OutputKind {
 }
 
 impl OutputKind {
+    pub fn default_entry(self) -> Option<&'static str> {
+        match self {
+            Self::Executable | Self::Pie => Some("_start"),
+            Self::Shared => Some("__wasm_call_ctors"),
+            Self::Relocatable | Self::RelocatableShared => None,
+        }
+    }
+
     pub fn relocatable(self) -> bool {
         matches!(self, Self::Relocatable | Self::RelocatableShared)
     }

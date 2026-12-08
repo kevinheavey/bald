@@ -341,6 +341,42 @@ def compare_workers(linker, reference, work):
     return len(cases)
 
 
+def compare_entries(linker, reference, work):
+    modes = ((), ("--pie",), ("--shared",), ("-r",), ("-r", "--shared"), ("--pie", "--shared", "--no-pie"))
+    selections = ((), ("--no-entry",), ("-e", "pick"), ("--entry=archive_entry",),
+                  ("--entry=missing", "--no-entry"), ("--entry", ""), ("--no-entry", "-entry=pick"),
+                  ("-epick", "--export-if-defined", "--no-entry"), ("--no-entry", "-e=pick"),
+                  ("--allow-undefined", "--entry=missing"), ("--warn-unresolved-symbols", "--entry=missing"),
+                  ("--no-entry", "-export-dynamic=bad"), ("-end-lib=f",), ("-emit-relocs=",),
+                  ("-error-unresolved-symbols=a=b",), ("--no-entry", "--export-dynamic=bad"))
+    cases = {(*mode, *selection) for mode in modes for selection in selections}
+    for tail in ((), ("--version",), ("--help",), ("--error-limit=1",), ("--error-limit=2",)):
+        cases.add(("-r", "--entry=pick", "--pie", "--shared", *tail))
+    witnesses = {("--entry=archive_entry",): {"archive_entry"}, ("--no-entry",): set(),
+                 ("--no-entry", "-export-dynamic=bad"): {"xport-dynamic=bad"}}
+    for width in (32, 64):
+        obj, member, archive = (work / name for name in ("entry.o", "member.o", "entry.a"))
+        for path, code in ((obj, 'void _start(void) {} int pick(void) { return 7; } '
+                            'int joined(void) __asm__("xport-dynamic=bad"); int joined(void) { return 73; }'),
+                           (member, "int archive_entry(void) { return 11; }")):
+            subprocess.run(["clang", f"--target=wasm{width}", "-fPIC", "-fvisibility=hidden", "-ffunction-sections",
+                            "-x", "c", "-c", "-", "-o", path], input=code, text=True, check=True)
+        subprocess.run(["llvm-ar", "rcs", archive, member], check=True)
+        for flags in sorted(cases):
+            args = (f"-mwasm{width}", "--experimental-pic", *flags, archive)
+            expected = outcome(reference, args, obj, work / "ref.wasm")
+            actual = outcome(linker, args, obj, work / "bald.wasm")
+            if actual != expected:
+                raise ValueError((args, expected, actual))
+            # Confirm that selecting a hidden archive symbol really extracted and
+            # exported it, and that disabling the entry kept it out of the image.
+            if flags in witnesses:
+                names = {name.strip("'") for name, kind in actual[2] if kind == "FUNCTION"}
+                if names != witnesses[flags]:
+                    raise ValueError(("entry fixture", flags, names))
+    return 2 * len(cases)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--linker", type=Path, required=True)
@@ -352,5 +388,6 @@ if __name__ == "__main__":
         partial = compare_partial_bases(args.linker.resolve(strict=True), args.reference, Path(directory))
         names = compare_memory_interfaces(args.linker.resolve(strict=True), args.reference, Path(directory))
         checks = compare_link_checks(args.linker.resolve(strict=True), args.reference, Path(directory))
+        entries = compare_entries(args.linker.resolve(strict=True), args.reference, Path(directory))
         workers = compare_workers(args.linker.resolve(strict=True), args.reference, Path(directory))
-    print(f"Verified {workers} worker-control, {count} output-kind, {tables} table and threading, {partial} partial-link and {names} memory-interface and {checks} link-validation comparisons.")
+    print(f"Verified {entries} entry-point, {workers} worker-control, {count} output-kind, {tables} table and threading, {partial} partial-link and {names} memory-interface and {checks} link-validation comparisons.")
