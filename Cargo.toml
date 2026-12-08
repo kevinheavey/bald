@@ -179,7 +179,7 @@ bald-eh-frame-rewrite = { path = "crates/bald-eh-frame-rewrite", version = "1.0.
 bald-eh-personality = { path = "crates/bald-eh-personality", version = "1.0.0" }
 bald-elf-abi = { path = "crates/bald-elf-abi", version = "1.0.0" }
 bald-elf-absolute-assignments = { path = "crates/bald-elf-absolute-assignments", version = "1.0.0" }
-bald-elf-arch-dynamic = { path = "crates/bald-elf-arch-dynamic", version = "1.0.0" }
+bald-elf-arch-dynamic = { path = "crates/bald-elf-arch-dynamic", version = "1.1.0" }
 bald-elf-archive-patch = { path = "crates/bald-elf-archive-patch", version = "1.0.0" }
 bald-elf-archive-prepare = { path = "crates/bald-elf-archive-prepare", version = "1.0.0" }
 bald-elf-archive-reuse = { path = "crates/bald-elf-archive-reuse", version = "1.0.0" }
@@ -466,7 +466,7 @@ bald-layout-builtin-order = { path = "crates/bald-layout-builtin-order", version
 bald-layout-builtin-reuse = { path = "crates/bald-layout-builtin-reuse", version = "1.0.0" }
 bald-layout-builtin-segments = { path = "crates/bald-layout-builtin-segments", version = "1.0.0" }
 bald-layout-builtin-step = { path = "crates/bald-layout-builtin-step", version = "1.0.0" }
-bald-layout-common-storage = { path = "crates/bald-layout-common-storage", version = "2.0.0" }
+bald-layout-common-storage = { path = "crates/bald-layout-common-storage", version = "2.1.0" }
 bald-layout-control = { path = "crates/bald-layout-control", version = "2.0.0" }
 bald-layout-default-names = { path = "crates/bald-layout-default-names", version = "1.0.0" }
 bald-layout-default-queries = { path = "crates/bald-layout-default-queries", version = "1.0.0" }
@@ -508,7 +508,7 @@ bald-layout-merge-types = { path = "crates/bald-layout-merge-types", version = "
 bald-layout-options = { path = "crates/bald-layout-options", version = "1.0.0" }
 bald-layout-orphan-diagnostics = { path = "crates/bald-layout-orphan-diagnostics", version = "1.0.0" }
 bald-layout-partial-sections = { path = "crates/bald-layout-partial-sections", version = "1.0.0" }
-bald-layout-placement = { path = "crates/bald-layout-placement", version = "1.0.0" }
+bald-layout-placement = { path = "crates/bald-layout-placement", version = "1.1.0" }
 bald-layout-records = { path = "crates/bald-layout-records", version = "1.0.0" }
 bald-layout-relax = { path = "crates/bald-layout-relax", version = "1.0.0" }
 bald-layout-relax-drift = { path = "crates/bald-layout-relax-drift", version = "1.0.0" }
