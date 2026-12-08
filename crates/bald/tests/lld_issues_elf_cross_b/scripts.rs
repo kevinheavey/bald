@@ -24,7 +24,6 @@ fn lld_115266_sort_around_file_name_pattern_is_parsed() {
 /// only the gaps after it (GNU ld's documented behaviour); LLD fills every
 /// gap with the last FILL's pattern.
 #[test]
-#[ignore = "Bald shares LLD #130058: ld.lld mode fills every gap with the last FILL pattern"]
 fn lld_130058_each_fill_covers_only_later_gaps() {
     let Some(c) = Case::new(&["llvm-mc", "llvm-readelf"]) else { return };
     let Some(empty) = c.mc("aarch64", "empty.s", "", &[]) else { return };
