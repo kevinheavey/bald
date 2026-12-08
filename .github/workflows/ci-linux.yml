@@ -65,7 +65,7 @@ jobs:
         uses: actions/cache/restore@v5
         with:
           path: ${{ runner.temp }}/linux-compat-sccache
-          key: linux-compat-sccache-v1-${{ env.BALD_UBUNTU_SNAPSHOT || 'host' }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-${{ hashFiles('Cargo.toml', 'Cargo.lock', '.github/workflows/ci-linux.yml') }}
+          key: linux-compat-sccache-v1-${{ env.BALD_UBUNTU_SNAPSHOT || 'host' }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-${{ github.sha }}
           restore-keys: |
             linux-compat-sccache-v1-${{ env.BALD_UBUNTU_SNAPSHOT || 'host' }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-
       - &start_compiler_cache
@@ -125,12 +125,22 @@ jobs:
 
       - &stop_compiler_cache
         name: Stop compiler cache and report statistics
+        id: compiler-stats
         if: always() && env.SCCACHE_DIR != ''
-        run: sccache --stop-server
+        env:
+          RESTORED_CACHE: ${{ steps.compiler-cache.outputs.cache-matched-key }}
+        run: |
+          # Keep the previous archive until enough compiler work has accumulated
+          # to justify writing another. sccache reports the sum across workers.
+          if [[ -n "$RESTORED_CACHE" ]] && sccache --show-stats --stats-format=json |
+              jq -e 'select(.stats.compile_requests > 0) | .stats.compiler_write_duration.secs | numbers | . < 60' >/dev/null; then
+            echo "reuse-cache=true" >> "$GITHUB_OUTPUT"
+          fi
+          sccache --stop-server
       # One writer for the pinned container and one for the native LLVM runner.
       - &save_compiler_cache
         name: Save compatibility compiler cache
-        if: steps.compiler-cache.outputs.cache-hit != 'true'
+        if: steps.compiler-cache.outputs.cache-hit != 'true' && steps.compiler-stats.outputs.reuse-cache != 'true'
         uses: actions/cache/save@v5
         with:
           path: ${{ runner.temp }}/linux-compat-sccache
