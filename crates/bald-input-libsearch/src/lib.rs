@@ -280,7 +280,7 @@ impl<'a> LibrarySearch<'a> {
         name: &str,
         file: Option<(std::fs::File, [u8; 20])>,
     ) -> bool {
-        if input_context.lld() {
+        if !skips_incompatible(input_context) {
             return true;
         }
         let Some(target) = self.target else {
@@ -313,7 +313,7 @@ impl<'a> LibrarySearch<'a> {
     }
 
     fn probe_compatible(&self, context: &InputContext<'_>, path: PathBuf, name: &str) -> Result<PathBuf, PathBuf> {
-        if context.lld() || self.target.is_none() {
+        if !skips_incompatible(context) || self.target.is_none() {
             return probe(context, path);
         }
         // GNU compatibility already needs an open file. A successful open
@@ -459,6 +459,14 @@ impl<'a> LibrarySearch<'a> {
     }
 }
 
+/// GNU ld skips a found library built for another target. ld.lld does so
+/// too once `-m` names the target (LLD #102490: it refused a host script
+/// whose OUTPUT_FORMAT named another target), but otherwise lets the link
+/// report the mismatch.
+fn skips_incompatible(input_context: &InputContext<'_>) -> bool {
+    !input_context.lld() || input_context.library_emulation().is_some()
+}
+
 /// An absent `-l` library, in each reference's words: a missing file, not
 /// a malformed input.
 fn missing_library(input_context: &InputContext<'_>, name: &str) -> anyhow::Error {
@@ -471,15 +479,14 @@ fn missing_library(input_context: &InputContext<'_>, name: &str) -> anyhow::Erro
 }
 
 /// The target `-l` libraries must suit: the first directly named ELF
-/// file's (including archive members), unless GNU names an explicit target.
+/// file's (including archive members), unless `-m` (or, for GNU, a script's
+/// OUTPUT_FORMAT) names an explicit target.
 pub fn library_target(input_context: &InputContext<'_>, inputs: &[Input<'_>]) -> Option<Target> {
     if !inputs.iter().any(|input| matches!(input.kind, InputKind::Lib(_))) {
         return None;
     }
-    if !input_context.lld()
-        && let Some(arch) = input_context
-            .library_emulation()
-            .or_else(|| input_context.script_format.get().0.and_then(bald_script_targets::format_arch))
+    let script_arch = || input_context.script_format.get().0.and_then(bald_script_targets::format_arch);
+    if let Some(arch) = input_context.library_emulation().or_else(|| (!input_context.lld()).then(script_arch).flatten())
     {
         let machine = if arch.big_endian() { arch.e_machine().to_be_bytes() } else { arch.e_machine().to_le_bytes() };
         return Some(Target([

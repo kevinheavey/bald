@@ -751,6 +751,10 @@ fn large_rustc_outputs_left_in_place_take_null_links_and_patches() {
         std::fs::remove_dir_all(dir).unwrap();
         out
     };
+    // An input changed within a timestamp tick of the link's stat is racily
+    // clean: its stamp is recorded as zero, so the next link proves its
+    // bytes, and the 66 MiB object then exceeds the inspection budget.
+    std::thread::sleep(std::time::Duration::from_millis(50));
     let (_, out) = link(&mut t, "rustcAAAAAA");
     assert_verdict(&out, Verdict::Full);
     let mut value = 0x2a;

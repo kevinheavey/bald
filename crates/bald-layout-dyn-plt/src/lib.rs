@@ -100,13 +100,7 @@ pub fn configure_plt_relocations(
         let id = outsecs.get_payload_sec(b".plt", plt_flags, SHT_PROGBITS);
         outsecs.secs[id].size = 16 + plt_count * 16;
         outsecs.secs[id].set_generated_alignment(16);
-        outsecs.secs[id].entsize = if metadata.lld {
-            0
-        } else if arch == Arch::X86 {
-            4
-        } else {
-            16
-        };
+        outsecs.secs[id].entsize = if arch == Arch::X86 { 4 } else { 16 };
         id
     });
     let code_name = if split_ibt { b".plt.sec".as_slice() } else { code_name };
@@ -153,11 +147,12 @@ pub fn configure_plt_relocations(
     section.size = header_size - stub + plt_count * entry_size;
     section.set_generated_alignment(payload_alignment);
     // GNU's x86 backends record each PLT's entry size (i386's lazy one as 4,
-    // as UnixWare did) and the GOT word.
-    let gnu_x86 = x86 && !metadata.lld;
-    if gnu_x86 {
+    // as UnixWare did), and so does ld.lld here (LLD #168720), and the GOT
+    // word.
+    if x86 {
         section.entsize = if arch == Arch::X86 && !split_ibt { 4 } else { entry_size };
     }
+    let gnu_x86 = x86 && !metadata.lld;
     section.size += u64::from(matches!(arch, Arch::Ppc64 | Arch::Ppc64Be))
         * (bald_elf_ppc64::plt_notoc_shift(plt_count)
             + if protection.ppc64_power10_stubs && metadata.canonical_plts.iter().next().is_none() { 0 } else { 32 });

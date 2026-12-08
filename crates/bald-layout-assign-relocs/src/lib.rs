@@ -362,7 +362,9 @@ pub fn build<'link>(inputs: EmitRelocInputs<'_, 'link>) -> Result<EmitRelocOutpu
                             global,
                         )?;
                     }
-                    if obj.e_machine == EM_X86_64 && !lld && x86_relax {
+                    // GNU ld and ld.lld alike name the relaxed instruction's
+                    // relocation (LLD #162610).
+                    if obj.e_machine == EM_X86_64 && x86_relax {
                         use bald_reloc_scan::{absolute_global, gotpcrel_relaxable};
                         let global = si
                             .checked_sub(obj.first_global)

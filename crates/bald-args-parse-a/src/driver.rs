@@ -116,7 +116,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         "--no-threads" => {
             state.common.threads = Threads::count(1);
         }
-        "--threads" if state.common.mode.lld() || state.common.llvm_grammar => set_threads(state.common, next(arg)?)?,
+        "--threads" if state.common.llvm_grammar => set_threads(state.common, next(arg)?)?,
         "--threads" => {
             match argv.next() {
                 Some(value) if bald_args_spelling::scan::thread_count_operand(value) => {
@@ -124,6 +124,9 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
                 }
                 following => {
                     // A bare GNU-style --threads requests automatic sizing.
+                    // The ELF lld personality accepts it too: gold and GNU
+                    // ld drivers pass `--threads` as a flag (gold PRs 16446,
+                    // 17538, 23607), where lld would only reject the link.
                     if let Some(following) = following {
                         argv.prepend(following);
                     }

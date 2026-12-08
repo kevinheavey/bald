@@ -632,18 +632,14 @@ fn parse_records<'link, const HEADER: bool>(
                 let cie = &out[record as usize];
                 (cie.payload, cie.pc_enc, cie.kind == RecKind::RelativeCie)
             };
-            // A zero in a relocated range is only its input placeholder.
-            // Keep label-difference fields (RISC-V ADD/SUB, for example).
-            let extent = if policy.lld { None } else { range_extent(data, pos, pc_enc, obj.elf32, obj.big_endian) };
+            // Drop empty FDEs as GNU ld does, and under LLD with a header, whose row may name one (gold
+            // PR 19735). A zero in a relocated range is a placeholder: keep RISC-V ADD/SUB differences.
+            let extent = (!policy.lld || policy.header)
+                .then(|| range_extent(data, pos, pc_enc, obj.elf32, obj.big_endian))
+                .flatten();
             if extent == Some(0) {
                 let width = match pc_enc & 15 {
-                    0 | 8 => {
-                        if obj.elf32 {
-                            4
-                        } else {
-                            8
-                        }
-                    }
+                    0 | 8 if obj.elf32 => 4,
                     2 | 10 => 2,
                     3 | 11 => 4,
                     _ => 8,

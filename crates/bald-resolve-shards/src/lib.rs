@@ -767,9 +767,11 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
                     |old| record_displaced(&mut positional_history, old, gidx),
                 ) {
                     if (lld_duplicates && real_bindings.get(g.name()) == Some(&false))
-                        || (!lld_duplicates
-                            && (just_section(obj, sym_idx)
-                                || matches!(g.def, Definition::Section(previous) if just_section(files[previous.file.index()], previous.sym.index()))))
+                        // A `--just-symbols` address of a section symbol
+                        // yields to (or is overridden by) a real definition,
+                        // as in GNU ld, under ld.lld too (LLD #86047).
+                        || just_section(obj, sym_idx)
+                        || matches!(g.def, Definition::Section(previous) if just_section(files[previous.file.index()], previous.sym.index()))
                         || same_absolute(files, g.def, obj, sym_idx, lld_duplicates)
                         || lld_duplicates && bald_resolve_shard_state::glibc_thunk_duplicate(files, g.def, obj, sym_idx)
                     {
@@ -817,7 +819,14 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
             .collect();
         tls_touched.sort_unstable();
         tls_touched.dedup();
-        tls_touched.retain(|&index| globals[index as usize].rank != RANK_UNDEF);
+        // An undefined name stays a candidate only when a TLS and a non-TLS
+        // reference disagree (Mold #1788); one a definition never binds
+        // has nothing else to mismatch.
+        tls_touched.retain(|&index| {
+            let global = &globals[index as usize];
+            global.rank != RANK_UNDEF
+                || global.tls & (TLS_REFERENCE | TLS_PLAIN_REFERENCE) == TLS_REFERENCE | TLS_PLAIN_REFERENCE
+        });
         ShardOut {
             map,
             errors,

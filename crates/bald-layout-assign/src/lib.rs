@@ -19,7 +19,7 @@ use bald_layout_assign_symbols::prep::{GlobalPrepRequest, prepare_globals};
 use bald_layout_assign_symbols::{
     collect_global_records, compact_global_records, gc_relocation_candidates, relocation_globals,
 };
-use bald_layout_assign_values::{GlobalRecords, GlobalResolveContext, GlobalResolvePolicy, defined_in_folded};
+use bald_layout_assign_values::{GlobalRecords, GlobalResolveContext, GlobalResolvePolicy};
 use bald_layout_bin_types::Bin;
 use bald_layout_dyn::DynShape;
 use bald_layout_placement::Deletions;
@@ -387,17 +387,9 @@ pub fn assign_addresses<'link>(
     let symbols_per_task =
         if relaxing && resolution.globals.len() / rayon::current_num_threads() >= 128 { 128 } else { 1 };
     let folded = (prep.emit_symtab && !options.emit_relocs && !icf_folded.is_empty()).then_some(&icf_folded);
-    let aliases: FxHashSet<usize> = if folded.is_some() {
-        resolution.defsym_aliases.iter().map(|id| id.index()).collect()
-    } else {
-        FxHashSet::default()
-    };
-    let keep_record = |index, global: &bald_resolve_types::Global<'link>| {
-        !global.version_alias
-            && folded.is_none_or(|folded| {
-                !defined_in_folded(files, global, folded) || (!aliases.is_empty() && aliases.contains(&index))
-            })
-    };
+    // A global defined in a folded section keeps its `.symtab` entry at the
+    // kept copy's address, as in LLD and gold (Mold #1762).
+    let keep_record = |_index, global: &bald_resolve_types::Global<'link>| !global.version_alias;
     let lazy_versions = !resolution.lazy_default_versions.is_empty();
     let versions = options.sections.lld && (lazy_versions || files.iter().any(|file| file.versioned_globals));
     // LLD lists a defined global under its name before any default version.
@@ -754,13 +746,13 @@ pub fn assign_addresses<'link>(
         metadata_locals.retain(|(_, name)| retain.contains(name));
     }
     // End the last FILE scope before the linker's locals and demoted globals,
-    // when there is one (GNU ld: only after some FILE symbol); a file's FILE
-    // record leads its chunk.
+    // when there is one (GNU ld: only after some FILE symbol), so they do not
+    // seem to come from the last file, under ld.lld too (LLD #191478); a
+    // file's FILE record leads its chunk.
     let file_scope = || {
         local_chunks.iter().any(|chunk| chunk.first().is_some_and(|(s, _)| s.sym_type() == bald_elf_types::STT_FILE))
     };
-    if prep.emit_symtab && (local_globals != 0 || !metadata_locals.is_empty()) && !options.sections.lld && file_scope()
-    {
+    if prep.emit_symtab && (local_globals != 0 || !metadata_locals.is_empty()) && file_scope() {
         let boundary = vec![(
             Sym {
                 st_info: bald_elf_types::STT_FILE,

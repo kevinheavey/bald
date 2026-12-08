@@ -171,6 +171,20 @@ pub fn validate(driver: Driver, arg: &str) -> Option<Matched> {
     {
         return Some(Matched { short_joined: false });
     }
+    // GNU ld switches that GCC drivers pass and LLD lacks (LLD #155116,
+    // #59071): the Cortex-A53 835769 fix, which Bald implements, and Arm's
+    // build-attribute size warnings, which Bald does not emit.
+    if driver == Driver::Elf
+        && matches!(
+            arg,
+            "--fix-cortex-a53-835769"
+                | "--no-fix-cortex-a53-835769"
+                | "--no-enum-size-warning"
+                | "--no-wchar-size-warning"
+        )
+    {
+        return Some(Matched { short_joined: false });
+    }
     if matches!(driver, Driver::Gnu | Driver::GnuPe) {
         if !arg.starts_with('-') {
             return None;

@@ -52,7 +52,10 @@ fn partial_zero_fdes_follow_personality_and_keep_relinkable_cie_offsets() {
                 assert_eq!(records(&partial, " CIE"), usize::from(expected != 0));
                 let final_image = t.path("final");
                 link(&t, lld, &partial, false, &final_image);
-                assert_eq!(records(&final_image, " FDE "), expected, "relinked {triple}/{all_empty}/{lld}");
+                // A final link with `.eh_frame_hdr` drops empty FDEs in either mode:
+                // LLD's header row could name one (gold PR 19735).
+                let relinked = usize::from(!all_empty);
+                assert_eq!(records(&final_image, " FDE "), relinked, "relinked {triple}/{all_empty}/{lld}");
             }
         }
     }

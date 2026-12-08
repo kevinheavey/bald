@@ -131,7 +131,44 @@ fn build_gdb_index<'a>(
         ));
         return Ok(None);
     }
+    // GCC's pubtypes omit class-nested types; a fresh index adds them.
+    if !no_pubs && let Some(nested) = nested(&sections, image, storage)? {
+        let mut pubs = rust::pubs(&sections, input_pubs)?;
+        push_nested(&mut pubs, nested);
+        return Ok(bald_output_gdb_index::prepare(&sections, Some(&pubs), size_hint)?
+            .map(bald_output_gdb_reuse::Payload::Fresh));
+    }
     bald_output_gdb_reuse::prepare(&sections, input_pubs, size_hint, reuse)
+}
+
+/// Pubtypes for the class-nested C++ types GCC leaves out of its GNU
+/// pubtypes (see `bald_output_gdb_nested`), if there are any.
+fn nested<'a>(
+    sections: &DebugSections<'_>,
+    image: &[u8],
+    storage: &'a LinkStorage,
+) -> Result<Option<&'a [bald_output_gdb_nested::Contribution]>> {
+    let strings = debug_section(image, b".debug_str")?.unwrap_or_default();
+    let offsets = debug_section(image, b".debug_str_offsets")?.unwrap_or_default();
+    let line_strings = debug_section(image, b".debug_line_str")?.unwrap_or_default();
+    let lines = debug_section(image, b".debug_line")?.unwrap_or_default();
+    let nested = bald_output_gdb_nested::discover(
+        sections,
+        &bald_output_gdb_nested::Strings {
+            strings: &strings,
+            offsets: &offsets,
+            line_strings: &line_strings,
+            lines: &lines,
+        },
+    )?;
+    // The link owner keeps the names alive through serialization.
+    Ok((!nested.is_empty()).then(|| storage.retain(nested).as_slice()))
+}
+
+fn push_nested<'a>(pubs: &mut InputPubs<'a>, nested: &'a [bald_output_gdb_nested::Contribution]) {
+    for unit in nested {
+        pubs.types.push(bald_output_gdb_inputs::PubUnit { bytes: &unit.types, unit_offset: unit.unit_offset });
+    }
 }
 
 /// The end of an ELF image whose section-header table is its last part.

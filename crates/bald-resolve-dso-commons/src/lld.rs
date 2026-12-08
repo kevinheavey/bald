@@ -1,7 +1,8 @@
 //! Replay only COMMONs whose displaced weak definitions can interrupt a DSO.
 use bald_dynamic::SharedObject;
-use bald_input_types::{FileRef, GlobalId};
-use bald_resolve_types::{Definition, PositionalHistory, Resolution};
+use bald_elf_types::{STT_NOTYPE, STT_OBJECT};
+use bald_input_types::{DsoId, FileRef, GlobalId};
+use bald_resolve_types::{Definition, DynamicSource, PositionalHistory, RANK_UNDEF, Resolution};
 use rustc_hash::FxHashMap;
 #[derive(Clone, Copy)]
 enum Event {
@@ -29,6 +30,7 @@ pub fn grow(
             interrupted.entry(global).or_default();
         }
     }
+    let mut bound = Vec::new();
     for (index, global) in resolution.globals.iter_mut().enumerate() {
         let name = global.name();
         let Definition::Common { size, .. } = &mut global.def else {
@@ -51,7 +53,29 @@ pub fn grow(
                     *size = (*size).max(symbol.size);
                 }
             }
+            // A shared library's initialized definition is the symbol's
+            // storage, as in GNU ld and mold, rather than a COMMON copy
+            // allocated in this output (LLD #73693).
+            if global.visibility() == 0
+                && let Some((provider, symbol)) = (dsos.iter().enumerate())
+                    .find_map(|(provider, dso)| Some((provider, dso.definition(name)?)))
+                    .filter(|(provider, symbol)| dsos[*provider].displaces_common(symbol))
+            {
+                let id = GlobalId::from_usize_unchecked(index);
+                global.def = Definition::Dynamic {
+                    source: DynamicSource::provider(DsoId::from_usize_unchecked(provider)),
+                    sym_type: if symbol.sym_type == STT_NOTYPE { STT_OBJECT } else { symbol.import_type() },
+                    size: symbol.size,
+                    weak: false,
+                };
+                global.rank = RANK_UNDEF;
+                bound.push(id);
+            }
         }
+    }
+    for id in bound {
+        resolution.positional_history.push(PositionalHistory::CommonDefinition { global: id, copy_alignment: 0 });
+        resolution.strong_dynamic_references.push(id);
     }
     if interrupted.is_empty() {
         return;

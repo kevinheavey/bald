@@ -312,9 +312,13 @@ pub fn symtab_record_unless(
     if local {
         symbol.st_info = (STB_LOCAL << 4) | (symbol.st_info & 0xf);
     }
-    // LLD truncates every versioned name, an import's included.
+    // LLD truncates every versioned name, an import's included. A definition
+    // of a non-default version keeps its `@VERSION`: truncated, it would be
+    // a second global of the default version's name (LLD #120192), and GNU
+    // ld spells it so too.
     let name = if lld
         && let Some(at) = bald_byte_search::find(b'@', name)
+        && (symbol.st_shndx == SHN_UNDEF || name.get(at + 1) == Some(&b'@'))
         && !keep_name()
     {
         &name[..at]

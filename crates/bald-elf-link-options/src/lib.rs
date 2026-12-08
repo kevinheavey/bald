@@ -132,6 +132,7 @@ pub fn build(inputs: LinkOptionsInputs<'_>) -> Result<Options<'_>> {
     }
     if let Some(want) = args.elf.optimization.emulation
         && !(args.elf.optimization.emulation_default && !args.elf.script.script_targets.is_empty())
+        && script_arch() != Some(arch) // OUTPUT_FORMAT overrides -m, as in GNU ld and LLD (gold PR 19197)
         && (
             want.e_machine(),
             want.is_32bit(),
@@ -277,17 +278,7 @@ pub fn build(inputs: LinkOptionsInputs<'_>) -> Result<Options<'_>> {
             machine_mismatch("shared object", &bad.name, bad.e_machine, bad.elf32, bad.big_endian, arch),
         )?;
     }
-    // RISC-V capability flags accumulate; ABI selectors must agree.
-    // GNU includes DSO flags; LLD and partial links use regular objects only.
-    let object_flags = files
-        .iter()
-        .filter(|file| {
-            file.e_machine == arch.e_machine()
-                && (!arch.is_riscv()
-                    || args.elf.linking.ld_lld
-                    || file.sections.iter().any(|s| s.sh_flags & bald_elf_types::SHF_EXECINSTR != 0))
-        })
-        .map(|file| file.e_flags);
+    let object_flags = files.iter().filter(|file| file.e_machine == arch.e_machine()).map(|file| file.e_flags);
     let dso_flags = dsos.iter().map(|dso| dso.e_flags);
     if relocatable
         && args.elf.layout.gc_sections
@@ -309,22 +300,15 @@ pub fn build(inputs: LinkOptionsInputs<'_>) -> Result<Options<'_>> {
         anyhow::bail!("--gc-sections with -r requires a root specified by -e or -u");
     }
     let e_flags = if arch.is_riscv() {
-        // GNU ld's --no-warn-mismatch leaves out of the merge each input
-        // whose float ABI or RVE bit disagrees with the first's (ld.lld
-        // refuses it anyway).
-        let relax = args.elf.linking.z_flags.no_warn_mismatch && !args.elf.linking.ld_lld;
-        let ld_lld = args.elf.linking.ld_lld;
         // GNU's only_data_sections exemption applies to regular objects, not
         // DSOs. Even an empty executable section still selects the object's ABI.
         let code_flags = files
             .iter()
             .filter(|file| file.e_machine == arch.e_machine())
-            .filter(|file| ld_lld || file.sections.iter().any(|s| s.sh_flags & bald_elf_types::SHF_EXECINSTR != 0))
+            .filter(|file| file.sections.iter().any(|s| s.sh_flags & bald_elf_types::SHF_EXECINSTR != 0))
             .map(|file| file.e_flags);
-        let mut flags = code_flags.chain(dso_flags.filter(|_| !ld_lld)).peekable();
-        let first = flags.peek().copied().unwrap_or(0);
-        let flags = flags.filter(|&next| !relax || (first ^ next) & RISCV_ABI_SELECTORS == 0);
-        bald_riscv_eflags::merge_riscv_eflags(arch, flags)?
+        let no_warn_mismatch = args.elf.linking.z_flags.no_warn_mismatch;
+        bald_riscv_eflags::merge_link_eflags(arch, code_flags, dso_flags, no_warn_mismatch, args.elf.linking.ld_lld)?
     } else if arch.is_sh4() {
         // GNU ld merges regular objects only; libc.so says sh4 while crt1.o
         // says sh1, and the output claims what the linked code needs.
@@ -719,7 +703,6 @@ pub fn build(inputs: LinkOptionsInputs<'_>) -> Result<Options<'_>> {
 }
 
 /// EF_RISCV_FLOAT_ABI and EF_RISCV_RVE.
-const RISCV_ABI_SELECTORS: u32 = 0x0006 | 0x0008;
 
 fn machine_mismatch(kind: &str, name: &str, machine: u16, elf32: bool, big_endian: bool, arch: Arch) -> anyhow::Error {
     anyhow::anyhow!(

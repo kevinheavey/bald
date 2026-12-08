@@ -668,16 +668,18 @@ if (-not $SkipMsys2) {
     }
     # The first login shell initializes the package keyring.
     Invoke-Native -File $msys2Bash -Arguments @('-lc',
-        'pacman -S --noconfirm --needed mingw-w64-x86_64-gcc mingw-w64-x86_64-binutils')
+        'pacman -S --noconfirm --needed mingw-w64-x86_64-gcc mingw-w64-x86_64-binutils mingw-w64-i686-gcc mingw-w64-i686-binutils')
     # MSYS2 names only GCC with the target prefix; the tests run the
-    # binutils as x86_64-w64-mingw32-*, as Linux cross toolchains do. Hard
-    # links beside the originals keep their runtime DLLs in reach.
+    # binutils as <triple>-*, as Linux cross toolchains do. Hard links beside
+    # the originals keep their runtime DLLs in reach.
     # Relink each run: pacman replaces the originals when it upgrades them.
-    $mingwBin = Join-Path $msys2Root 'mingw64\bin'
-    foreach ($tool in @('ar', 'as', 'dlltool', 'ld', 'nm', 'objcopy', 'objdump', 'ranlib', 'strip', 'windres')) {
-        $prefixed = Join-Path $mingwBin "x86_64-w64-mingw32-$tool.exe"
-        Remove-Item -LiteralPath $prefixed -Force -ErrorAction SilentlyContinue
-        [void](New-Item -ItemType HardLink -Path $prefixed -Target (Join-Path $mingwBin "$tool.exe"))
+    foreach ($pair in @(@('mingw64', 'x86_64-w64-mingw32'), @('mingw32', 'i686-w64-mingw32'))) {
+        $mingwBin = Join-Path $msys2Root "$($pair[0])\bin"
+        foreach ($tool in @('ar', 'as', 'dlltool', 'ld', 'nm', 'objcopy', 'objdump', 'ranlib', 'strip', 'windres')) {
+            $prefixed = Join-Path $mingwBin "$($pair[1])-$tool.exe"
+            Remove-Item -LiteralPath $prefixed -Force -ErrorAction SilentlyContinue
+            [void](New-Item -ItemType HardLink -Path $prefixed -Target (Join-Path $mingwBin "$tool.exe"))
+        }
     }
     [Environment]::SetEnvironmentVariable('BALD_MSYS2', $msys2Root, 'User')
 }

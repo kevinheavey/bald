@@ -832,7 +832,16 @@ fn plan_for<'link, const LLD: bool>(
                 } else if si == 0 {
                     Some((0, 0))
                 } else if si < obj.first_global {
-                    if sym.sym_type() == STT_SECTION {
+                    if sym.sym_type() == STT_SECTION && sym.is_abs() {
+                        // A section symbol of SHN_ABS has no output section
+                        // to name: write against symbol 0 with its value in
+                        // the addend, as GNU ld does (Mold #1741).
+                        Some((
+                            0,
+                            i64::try_from(sym.st_value)
+                                .map_err(|e| integer(e, "absolute section symbol value exceeds i64"))?,
+                        ))
+                    } else if sym.sym_type() == STT_SECTION {
                         // Redirect to the output section's symbol; the input
                         // section's position inside it moves into the addend.
                         let Some(teff) = obj.sym_real_section(si) else {

@@ -183,6 +183,8 @@ fn wrapped_definition_after_its_real_reference_keeps_its_first_seen_export_order
     }
 }
 
+// Patches a Mach-O output: Unix-only.
+#[cfg(unix)]
 #[test]
 fn incremental_import_membership_and_strength_survive_repeated_edits() {
     if !bald_test_support_macho::macho::have_tools() {

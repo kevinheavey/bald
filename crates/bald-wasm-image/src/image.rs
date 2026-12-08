@@ -215,7 +215,7 @@ pub fn image(input: Image<'_, '_>) -> Result<Linked> {
         defs: &defs,
         resolution_cache: &resolution_cache,
         weak_start,
-        weak_end: weak_start + weak_functions.partition_point(|stub| !stub.slot) as u32,
+        weak_end: weak_start + weak_functions.len() as u32,
         signature_stub_ids: &signature_stub_ids,
         synthetic_global_indices: &synthetic_global_indices,
     };

@@ -58,7 +58,10 @@ pub fn validate_lld(
                 continue;
             }
             let name = file.section_name(section);
+            // A partial link passes a writable SHF_MERGE section on, as GNU
+            // ld does (LLD #211500).
             if merge_sections
+                && !relocatable
                 && section.sh_size != 0
                 && section.sh_entsize != 0
                 && section.sh_flags & (bald_elf_types::SHF_MERGE | bald_elf_types::SHF_WRITE)
@@ -190,6 +193,7 @@ pub fn contract<'a>(file: &ObjectFile<'a>, si: usize, discarded: bool, options: 
     let name = file.section_name(section);
     let writable_merge = bald_elf_types::SHF_MERGE | bald_elf_types::SHF_WRITE;
     if merge_sections
+        && !relocatable
         && section.sh_size != 0
         && section.sh_entsize != 0
         && section.sh_flags & writable_merge == writable_merge

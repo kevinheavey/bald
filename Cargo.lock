@@ -1525,6 +1525,7 @@ dependencies = [
  "bald-input-name",
  "bald-output-io",
  "bald-output-stage",
+ "bald-rayon",
  "bald-reproduce",
  "bald-special-output",
  "bald-timing",
@@ -2838,6 +2839,7 @@ dependencies = [
  "bald-output-debug-split",
  "bald-output-gdb-index",
  "bald-output-gdb-inputs",
+ "bald-output-gdb-nested",
  "bald-output-gdb-reuse",
  "bald-output-gdb-rust",
  "bald-output-gdb-units",
@@ -6050,7 +6052,6 @@ dependencies = [
  "bald-elf-reserved-symbols",
  "bald-elf-types",
  "bald-error",
- "bald-folded-sections",
  "bald-got-types",
  "bald-input-types",
  "bald-layout-assign-state",
@@ -9626,6 +9627,7 @@ dependencies = [
 name = "bald-macho-frontend"
 version = "1.0.0"
 dependencies = [
+ "bald-elf-estimate",
  "bald-error",
  "bald-error-core",
  "bald-input-format",
@@ -10406,7 +10408,6 @@ name = "bald-macho-patch"
 version = "1.0.0"
 dependencies = [
  "bald-ar",
- "bald-atomic-write",
  "bald-binary-read",
  "bald-env",
  "bald-fast-relink-commit",
@@ -11764,8 +11765,9 @@ dependencies = [
 
 [[package]]
 name = "bald-output-clone"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
+ "bald-atomic-write",
  "bald-output-patch-write",
  "bald-output-stage",
  "bald-rayon",
@@ -12230,6 +12232,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-output-gdb-nested"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-binary-read",
+ "bald-output-gdb-units",
+ "bald-rayon",
+ "gimli",
+ "rustc-hash",
+]
+
+[[package]]
 name = "bald-output-gdb-pub-reuse"
 version = "1.0.0"
 dependencies = [
@@ -12320,7 +12334,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-io"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "bald-error",
@@ -13875,7 +13889,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-types"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "anyhow",
  "bald-archive-extract",
@@ -17652,7 +17666,7 @@ dependencies = [
 
 [[package]]
 name = "bald-riscv-eflags"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "bald-elf-types",
@@ -19205,7 +19219,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-compress"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -19468,7 +19482,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-global-order"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-graph-components",
@@ -19915,7 +19929,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-object"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-wasm-binary",
@@ -20343,7 +20357,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-stubs"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "bald-wasm-object",
  "bald-wasm-values",
