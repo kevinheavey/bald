@@ -444,7 +444,6 @@ fn pr_33577_undefined_symbol_not_bound_to_base_version() {
 /// so the program crashed at startup.
 /// Checks that LOAD segments do not overlap and the program runs.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 33720): orphan .note.gnu.property placed into :r_debug PHDR; RW LOAD overlaps text LOAD, program segfaults"]
 fn pr_33720_orphan_note_does_not_overlap_load_segments() {
     if !elf_x86_64_host() {
         return;

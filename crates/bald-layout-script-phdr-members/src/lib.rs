@@ -231,6 +231,12 @@ fn collect_for<const LLD: bool>(
             if sc.phdrs()[d].p_type == PT_INTERP && own.is_none() && output.name.as_ref() != b".interp" {
                 continue;
             }
+            // PT_GNU_EH_FRAME locates the search table: an orphan after
+            // `.eh_frame_hdr` that merely inherits the tag must not widen it
+            // (LLD #47031).
+            if sc.phdrs()[d].p_type == PT_GNU_EH_FRAME && own.is_none() && output.name.as_ref() != b".eh_frame_hdr" {
+                continue;
+            }
             // LLD keeps a script's PT_ARM_EXIDX (PT_X86_64_UNWIND has the same
             // value) to its unwind table: a following section that merely
             // inherits the tag, such as an orphan `.gnu.hash`, would otherwise
@@ -239,17 +245,6 @@ fn collect_for<const LLD: bool>(
                 && sc.phdrs()[d].p_type == PT_UNWIND_TABLE
                 && output.sh_type != SHT_UNWIND_TABLE
                 && own.is_none_or(|os| os.phdrs.is_empty())
-            {
-                continue;
-            }
-            // Nor does an orphan that LLD's placement put after
-            // `.eh_frame_hdr` join PT_GNU_EH_FRAME, which must describe
-            // that table alone; GNU ld places such orphans elsewhere
-            // (LLD #47031).
-            if LLD
-                && sc.phdrs()[d].p_type == PT_GNU_EH_FRAME
-                && own.is_none()
-                && output.name.as_ref() != b".eh_frame_hdr"
             {
                 continue;
             }
@@ -315,9 +310,11 @@ fn initial_members(
     forward_members(sc, outputs, output, (!sc.default_precedes).then(|| anchors.get(index).copied()).flatten())
 }
 
-/// GNU keeps `last` across PHDR declarations. Its first unassigned allocated
-/// output looks ahead through all descriptions, including rejected ones; every
-/// later PHDR starts with the final active tag list of the preceding walk.
+/// An untagged allocated prefix takes the tags of the first tagged output
+/// after it, for every PHDR declaration. GNU ld before 2.46 carried the final
+/// tag list of one declaration's walk into the next, which put an orphan
+/// `.note.gnu.property` ahead of the text into the last-named LOAD, so a RW
+/// segment overlapped the text and the program crashed (PR 33720).
 #[cold]
 fn forward_members(
     sc: &Sections,
@@ -347,27 +344,17 @@ fn forward_members(
         .unwrap_or(start);
     let forward =
         sc.commands()[start..].iter().find_map(|command| (!command.phdrs().is_empty()).then_some(command.phdrs()));
-    let final_tags =
-        sc.commands().iter().enumerate().rev().find_map(|(index, command)| {
-            (!sc.dropped(index) && !command.phdrs().is_empty()).then_some(command.phdrs())
-        });
-    let mut last = None;
     let mut members = Vec::new();
     for (index, declaration) in sc.phdrs().iter().enumerate() {
         // GNU never inherits an untagged section into PT_INTERP.
         if declaration.p_type != PT_INTERP {
-            let names = match last.or(forward) {
-                Some(names) => names,
-                None => {
-                    return Err(bald_error::implementation::literal("no sections assigned to phdrs"));
-                }
+            let Some(names) = forward else {
+                return Err(bald_error::implementation::literal("no sections assigned to phdrs"));
             };
-            last = Some(names);
             if names.contains(&declaration.name) {
                 members.push(index);
             }
         }
-        last = final_tags.or(last);
     }
     Ok(members)
 }

@@ -16,10 +16,13 @@ pub fn max_page_size(
         (if bare && arch.is_arm() { 4096 } else { arch.default_max_page_size() })
             .max(args.elf.linking.z_flags.common_page_size.filter(|_| !args.elf.linking.ld_lld).unwrap_or(0))
     });
-    if args.elf.linking.ld_lld
-        && let Some(base) = args.common.image_base.filter(|base| page != 0 && base % page != 0)
-    {
-        diagnostics.warn(format_args!("--image-base: address isn't multiple of page size: {base:#x}"));
+    if let Some(base) = args.common.image_base.filter(|base| page != 0 && base % page != 0) {
+        if args.elf.linking.ld_lld {
+            diagnostics.warn(format_args!("--image-base: address isn't multiple of page size: {base:#x}"));
+        } else {
+            // The segment starts at the page below (GNU ld PR 11628).
+            diagnostics.warn(format_args!("address of `text-segment' isn't multiple of maximum page size"));
+        }
     }
     page
 }

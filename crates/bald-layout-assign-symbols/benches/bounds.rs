@@ -237,6 +237,7 @@ fn main() {
         prepare_globals(GlobalPrepRequest {
             bss_placed: false,
             data_cursor_placed: false,
+            placed_data: None,
             empty_text_cursor: None,
             empty_rodata_cursor: None,
             script: None,

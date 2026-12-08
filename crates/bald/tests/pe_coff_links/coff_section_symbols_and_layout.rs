@@ -13,8 +13,11 @@ use bald_test_support_pe::coff_object::TEXT;
 use bald_test_support_pe::coff_object::section;
 use bald_test_support_pe::coff_object::sym;
 
+/// An empty output section is left out of the image. lld-link then rejects
+/// any reference to a symbol in it (LLD #65855); Bald gives such symbols the
+/// image's end, so a pointer to a zero-sized object links.
 #[test]
-fn empty_output_sections_have_no_address() {
+fn empty_output_sections_are_omitted_but_their_symbols_have_addresses() {
     if !available(&[]) {
         return;
     }
@@ -33,9 +36,20 @@ fn empty_output_sections_have_no_address() {
         );
         for linker in LINKERS {
             f.raw(linker, &[&entry, &empty], &[]);
-            f.raw_fails(linker, &[&entry, &local], &[]);
+            if linker == Linker::Bald {
+                let image = f.raw(linker, &[&entry, &local], &[]);
+                assert!(image.find(b".empty").is_none());
+                let rva = image.pointer() - image.base;
+                assert!(rva != 0 && rva.is_multiple_of(u64::from(image.alignment())), "{rva:#x}");
+            } else {
+                f.raw_fails(linker, &[&entry, &local], &[]);
+            }
             if storage == 2 {
-                f.raw_fails(linker, &[&entry, &empty, &reference], &[]);
+                if linker == Linker::Bald {
+                    f.raw(linker, &[&entry, &empty, &reference], &[]);
+                } else {
+                    f.raw_fails(linker, &[&entry, &empty, &reference], &[]);
+                }
                 // A zero-sized contribution in a nonempty output section
                 // can still mark a boundary, including the end of storage.
                 for (inputs, offset) in [([&empty, &payload], 0), ([&payload, &empty], 7)] {

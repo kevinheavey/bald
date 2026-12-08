@@ -23,12 +23,15 @@ pub enum DirectiveOption {
     GuardSym,
     ThrowingNew,
     InferAsanLibs,
+    /// `/INCREMENTAL[:NO]` from `#pragma comment(linker, ...)`, which
+    /// link.exe accepts; the command line alone decides incremental linking.
+    Incremental,
     Heap,
     Attr,
 }
 
 impl DirectiveOption {
-    const ALL: [Self; 22] = [
+    const ALL: [Self; 23] = [
         Self::Include,
         Self::Export,
         Self::AlternateName,
@@ -49,6 +52,7 @@ impl DirectiveOption {
         Self::GuardSym,
         Self::ThrowingNew,
         Self::InferAsanLibs,
+        Self::Incremental,
         Self::Heap,
         Self::Attr,
     ];
@@ -76,6 +80,7 @@ impl DirectiveOption {
             Self::GuardSym => b"guardsym",
             Self::ThrowingNew => b"throwingnew",
             Self::InferAsanLibs => b"inferasanlibs",
+            Self::Incremental => b"incremental",
             Self::Heap => b"heap",
             Self::Attr => b"attr",
         }

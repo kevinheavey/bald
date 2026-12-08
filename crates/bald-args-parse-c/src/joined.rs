@@ -154,9 +154,6 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             state.elf_dynamic.rpath_link.push(s.split_once('=').unwrap().1.to_string());
         }
         s if s.starts_with("-soname=") => state.common.soname = Some(s["-soname=".len()..].to_string()),
-        s if state.common.mode.lld() && (s == "-Ttext-segment" || s.starts_with("-Ttext-segment=")) => {
-            bail!("-Ttext-segment is not supported. Use --image-base if you intend to set the base address");
-        }
         "-Ttext-segment" => {
             state.common.image_base = Some(
                 parse_section_address(next("-Ttext-segment")?, state.common.mode.lld())

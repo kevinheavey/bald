@@ -174,7 +174,11 @@ pub fn assign_addresses<'link>(
     .then(|| {
         let arch = options.sections.arch;
         let base = options.sections.image_base.unwrap_or_else(|| {
-            if options.sections.pie || options.sections.shared { 0 } else { arch.default_image_base() }
+            if options.sections.pie || options.sections.shared {
+                0
+            } else {
+                arch.default_image_base().max(options.sections.page_size)
+            }
         });
         base + if options.sections.headerless {
             0
@@ -182,7 +186,16 @@ pub fn assign_addresses<'link>(
             bald_layout_placement::ehdr_size(arch) + layout.image.phnum * bald_layout_placement::phdr_size(arch)
         }
     });
+    let placed_data = bald_layout_symbol_range::placed_empty_data(
+        (options.sections.lld || options.sections.script.is_some(), options.sections.arch),
+        options.sections.section_start,
+    )
+    .filter(|_| {
+        let id = resolution.lookup_idx(b"__data_start");
+        id.is_some_and(|id| matches!(resolution.globals[id.index()].def, Definition::LinkerDefined))
+    });
     let prep = prepare_globals(GlobalPrepRequest {
+        placed_data,
         crossrefs: options.no_cross_refs,
         script: options.sections.script,
         vaddr: symbols.vaddr,

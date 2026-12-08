@@ -586,6 +586,7 @@ bald-lto-cache-dir = { path = "crates/bald-lto-cache-dir", version = "1.0.0" }
 bald-lto-comdat = { path = "crates/bald-lto-comdat", version = "1.0.0" }
 bald-lto-common-order = { path = "crates/bald-lto-common-order", version = "1.0.0" }
 bald-lto-control = { path = "crates/bald-lto-control", version = "1.0.0" }
+bald-lto-plugin-messages = { path = "crates/bald-lto-plugin-messages", version = "1.0.0" }
 bald-lto-extraction-history = { path = "crates/bald-lto-extraction-history", version = "1.0.0" }
 bald-lto-index = { path = "crates/bald-lto-index", version = "1.0.0" }
 bald-lto-initial-bindings = { path = "crates/bald-lto-initial-bindings", version = "1.0.0" }
@@ -872,6 +873,7 @@ bald-pe-driver-load = { path = "crates/bald-pe-driver-load", version = "1.0.0" }
 bald-pe-driver-lto = { path = "crates/bald-pe-driver-lto", version = "1.0.0" }
 bald-pe-asan-libs = { path = "crates/bald-pe-asan-libs", version = "1.1.0" }
 bald-pe-driver-paths = { path = "crates/bald-pe-driver-paths", version = "1.0.0" }
+bald-pe-library-machine = { path = "crates/bald-pe-library-machine", version = "1.0.0" }
 bald-pe-driver-relink = { path = "crates/bald-pe-driver-relink", version = "1.0.0" }
 bald-pe-driver-relink-commit = { path = "crates/bald-pe-driver-relink-commit", version = "1.0.0" }
 bald-pe-driver-types = { path = "crates/bald-pe-driver-types", version = "1.0.0" }

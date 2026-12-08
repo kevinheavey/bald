@@ -311,8 +311,9 @@ pub fn prepare<'link>(
     };
     let pic_base =
         pic && (opts.lld || opts.magic == Magic::Normal || opts.script.is_some_and(|script| script.insert().is_none()));
-    let base: u64 = opts.image_base.unwrap_or(if pic_base { 0 } else { default_base });
-    let requested_image_base = base;
+    // A default base below the maximum page size would round down to 0 (GNU ld PR 34184).
+    let base: u64 = opts.image_base.unwrap_or(if pic_base { 0 } else { default_base.max(page_size) });
+    let mut requested_image_base = base;
     let page = page_size;
     let Bin {
         mut outsecs,
@@ -701,6 +702,18 @@ pub fn prepare<'link>(
         Some(p) => p.headers_size,
         None => ehdr_size(arch) + phnum * phdr_size(arch),
     };
+    if opts.lld
+        && opts.image_base.is_none()
+        && !pic_base
+        && opts.script.is_none()
+        && !opts.headerless
+        && opts.control.section_order.is_empty()
+        && let Some(lowered) =
+            user_placement::lld_placed_base(&outsecs, &order, opts.section_start, (base, page, headers_size))
+    {
+        requested_image_base = lowered;
+    }
+    let base = requested_image_base;
     let implicit_execute_only = opts.execute_only && ordered.is_none();
     let AssignedAddresses {
         headers_addr,

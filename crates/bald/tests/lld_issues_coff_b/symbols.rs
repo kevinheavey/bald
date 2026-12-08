@@ -7,7 +7,6 @@ use bald_test_support_pe::pe::{P, readobj};
 /// symbol, though the same undecorated lookup works for C++ functions; link.exe exports the data
 /// symbol as `public_data`.
 #[test]
-#[ignore = "Bald has this bug (LLD #57386): /export:<name> does not find a C++-decorated data symbol"]
 fn lld_57386_export_undecorated_cxx_data() {
     if !available(&[]) {
         return;
@@ -45,7 +44,6 @@ fn lld_62971_export_resolves_from_static_library() {
 /// whose target is itself an alternate name) leaves `x` undefined; link.exe and LLD <= 20
 /// follow the chain.
 #[test]
-#[ignore = "Bald has this bug (LLD #159669): chained /alternatename directives are not followed"]
 fn lld_159669_chained_alternate_names_resolve() {
     if !available(&[]) {
         return;

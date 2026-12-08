@@ -472,12 +472,6 @@ impl VersionScript {
     pub fn exact_global_node(&self, name: &[u8]) -> Option<usize> {
         self.exact_global.get(&self.nodes, List { cpp: false, local: false }, name)
     }
-    /// LLD's explicit script globals, including anonymous nodes, override exclusion.
-    /// Unmatched symbols and GNU scripts retain ordinary exclusion policy.
-    pub fn overrides_archive_exclusion(&self, name: &[u8]) -> bool {
-        let base = name.windows(2).position(|pair| pair == b"@@").map_or(name, |at| &name[..at]);
-        self.lld && self.classify_explicit(base, false).is_some()
-    }
     /// Resolve a defined global's fate: `Some` if the symbol is exported,
     /// distinguishing the base version from a named script node; `None` if it
     /// is local/hidden.

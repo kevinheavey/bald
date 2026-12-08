@@ -141,8 +141,10 @@ pub fn kill_at_bytes(name: &[u8]) -> Option<&[u8]> {
 /// lld-link's findMangle(): the decorated definition standing for the
 /// undefined `name` (on i386 the C symbol, `_x`), first match first. On
 /// i386 that is a stdcall `_x@`, fastcall `@x@`, vectorcall `x@@` or C++
-/// `?x@@Y` function, elsewhere only the C++ one. `gnu` keeps to GNU ld's
-/// stdcall fixup, which knows the stdcall and fastcall spellings only.
+/// `?x@@Y` function, elsewhere only the C++ one, or, as link.exe also finds
+/// it, a C++ global variable `?x@@3` (LLD #57386 finds functions only).
+/// `gnu` keeps to GNU ld's stdcall fixup, which knows the stdcall and
+/// fastcall spellings only.
 pub fn find_mangle<'a, I>(name: &str, i386: bool, gnu: bool, defined: I) -> Option<&'a [u8]>
 where
     I: IntoIterator<Item = &'a [u8]>,
@@ -181,13 +183,13 @@ where
         defined.clone().find(|symbol| symbol.starts_with(prefix))
     };
     if !i386 {
-        return find(b"?", name, b"@@Y");
+        return find(b"?", name, b"@@Y").or_else(|| find(b"?", name, b"@@3"));
     }
     find(b"", name, b"@").or_else(|| find(b"@", c_name, b"@")).or_else(|| {
         if gnu {
             return None;
         }
-        find(b"", c_name, b"@@").or_else(|| find(b"?", c_name, b"@@Y"))
+        find(b"", c_name, b"@@").or_else(|| find(b"?", c_name, b"@@Y")).or_else(|| find(b"?", c_name, b"@@3"))
     })
 }
 
@@ -498,6 +500,13 @@ mod tests {
         let vectorcall: [&[u8]; 2] = [b"?v@@YAXXZ", b"v@@16"];
         assert_eq!(find_mangle("_v", true, false, vectorcall), Some(b"v@@16".as_slice()));
         assert_eq!(find_mangle("_v", true, true, vectorcall), None);
+        // A C++ global variable, after any function of the name.
+        let data: [&[u8]; 3] = [b"?d@C@@2HA", b"?d@@3HA", b"?e@@YAXXZ"];
+        assert_eq!(find_mangle("d", false, false, data), Some(b"?d@@3HA".as_slice()));
+        assert_eq!(find_mangle("_d", true, false, data), Some(b"?d@@3HA".as_slice()));
+        assert_eq!(find_mangle("d", false, true, data), None);
+        let both: [&[u8]; 2] = [b"?f@@3HA", b"?f@@YAXXZ"];
+        assert_eq!(find_mangle("f", false, false, both), Some(b"?f@@YAXXZ".as_slice()));
     }
 
     #[test]

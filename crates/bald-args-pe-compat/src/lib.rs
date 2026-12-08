@@ -248,9 +248,11 @@ pub fn cache_policy(policy: &str) -> Result<()> {
 /// `name` in lower case, as a link.exe option it ignores. MSBuild passes
 /// several of these on every link (`/ERRORREPORT:PROMPT`, `/TLBID:1`).
 /// The `/CLR...` options only affect images with a CLR header, which Bald
-/// never writes, so they are accepted and ignored too (LLD #35687).
+/// never writes, so they are accepted and ignored too (LLD #35687), as is
+/// `/WINMD:NO` (which MSBuild passes), asking for no metadata file (LLD #58445).
 pub fn ignored(name: &str, value: Option<&str>) -> bool {
     match value {
+        Some(value) if name == "winmd" => value.eq_ignore_ascii_case("no"),
         None => matches!(
             name,
             "ignoreidl"
@@ -437,5 +439,7 @@ mod tests {
         assert!(!ignored("noexp", Some("x")));
         assert!(ignored("clrthreadattribute", Some("STA")));
         assert!(!ignored("nologo", None), "taken by the core options");
+        assert!(ignored("winmd", Some("NO")));
+        assert!(!ignored("winmd", None) && !ignored("winmd", Some("only")));
     }
 }

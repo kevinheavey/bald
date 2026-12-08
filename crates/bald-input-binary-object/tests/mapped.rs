@@ -1,3 +1,6 @@
+//! Mapping a binary input needs Linux's mapped-input support.
+#![cfg(target_os = "linux")]
+
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_input_binary_object::{binary_object, mapped_binary_object};
 use bald_input_storage::LinkStorage;
@@ -12,7 +15,6 @@ fn data_section(object: &[u8]) -> &[u8] {
     &object[offset..offset + size]
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn mapped_data_matches_the_copied_object() {
     let storage = LinkStorage::new();

@@ -191,6 +191,29 @@ reference linkers and known limitations.
   ELF `-m` emulations are errors on Mach-O or PE/COFF links.
 - With `--section-start` or `-T<section>`, two LOADs sharing a page are
   refused (GNU ld merges them into one RWX segment).
+- `--oformat binary` places sections by load address (`AT()`, `AT>`) in both
+  modes and ignores `-pie`, `-shared` and `--build-id` there (LLD lays the
+  image out by VMA and keeps the dynamic data).
+- A default non-PIE image base below `-z max-page-size` is raised to that
+  page, as in GNU ld 2.47 (PR 34184). A `-z max-page-size` above the
+  target's default page separates only code from other LOADs, and one
+  above 64 KiB ends RELRO on a 64 KiB boundary, so huge pages add no
+  megabytes of file padding.
+- LLD mode without `--image-base` moves the image base (and the headers)
+  just below the lowest `--section-start`/`-T<section>` address when that is
+  below the default base or more than 64 KiB above it; LLD refuses the
+  first and pads the file up to the second. `-Ttext-segment` is accepted as
+  `--image-base` in LLD mode.
+- `-n` gives one LOAD segment in both modes, as GNU ld does (LLD's separate
+  R, R E and RW LOADs share pages, so the code loses execute permission).
+  A `-n`/`-N` segment placed by address keeps its file offset congruent to
+  its address modulo 4 KiB so the kernel can map it.
+- GNU mode's `--rosegment` puts the headers and read-only data before the
+  code, as GNU ld 2.47 does (2.43 to 2.46 made the headers executable).
+- With `PHDRS`, sections before the first tagged output take that output's
+  segments for every declaration (GNU ld before 2.46 put them in the last
+  named LOAD, PR 33720), and an untagged section never inherits
+  `PT_GNU_EH_FRAME`.
 
 ### mold output options
 

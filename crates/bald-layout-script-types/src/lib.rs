@@ -820,6 +820,10 @@ pub fn update_output_size(
     output.flags = bald_elf_types::SHF_WRITE
         | if !script.lld && output.name.as_ref() == b".tbss" { SHF_TLS } else { 0 }
         | if size == 0 || description.nonalloc { 0 } else { bald_elf_types::SHF_ALLOC };
+    // The declared READONLY type still applies (GNU ld PR 30875).
+    if description.readonly {
+        output.flags &= !SHF_WRITE;
+    }
     if size == 0 && !description.nonalloc {
         let named = bald_gnu_section_policy::name_flags(&output.name, script.lld, false);
         if named != 0 {

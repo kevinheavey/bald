@@ -155,10 +155,10 @@ impl DsoShadows {
             return true;
         }
         let precedes = |library| !rescan || library < entry.target();
-        let added_by_codegen = || self.lto_objects.contains(&file) && !self.lto_references.contains(&key);
+        let codegen = || !order.is_lld() && self.lto_objects.contains(&file) && !self.lto_references.contains(&key);
         let hidden = match self.first.get(&key) {
-            Some(&library) => precedes(library) && read_first(order, library, entry, file) || added_by_codegen(),
-            None => self.codegen.contains(&key) && added_by_codegen(),
+            Some(&library) => precedes(library) && read_first(order, library, entry, file) || codegen(),
+            None => self.codegen.contains(&key) && codegen(),
         };
         // GNU ld reads the first such library after the reference with the
         // name still undefined, so keeps it and its definition.

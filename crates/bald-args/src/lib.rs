@@ -480,8 +480,10 @@ fn finalize_state(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> Resu
         bail!("unknown --orphan-handling mode: discard");
     }
     state.finish_output_format()?;
-    if !state.common.mode.lld() && state.optimization.oformat.is_some() {
-        // Keep the requested address origin while suppressing ELF-only tables.
+    if state.optimization.oformat.is_some() {
+        // A raw image has no loader: -pie and -shared cannot apply (gold PR
+        // 21518), so keep the requested address origin while suppressing
+        // ELF-only tables such as .interp and .dynamic.
         if state.common.mode.shared() || state.common.mode.pie() {
             state.common.image_base.get_or_insert(0);
         }

@@ -7,7 +7,9 @@ fn fill_bytes(expression: &str, lld: bool) -> Vec<u8> {
     let output = script.sections.as_ref().unwrap().output(b".probe").unwrap();
     match &output.body[0] {
         SecCommand::Fill(fill) => fill.bytes.clone(),
-        other => panic!("expected a FILL, got {other:?}"),
+        other @ (SecCommand::Assign(_) | SecCommand::Input(_) | SecCommand::Data(_)) => {
+            panic!("expected a FILL, got {other:?}")
+        }
     }
 }
 

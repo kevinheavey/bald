@@ -131,6 +131,8 @@ pub struct LayoutControl {
     /// `-z separate-*`, and whether one was given: `--section-order`
     /// implies `separate-loadable-segments` only when none was.
     pub separate_code: Option<SeparateCode>,
+    /// `-z max-page-size=N` as given on the command line.
+    pub max_page_size: Option<u64>,
     /// `-Trodata-segment=ADDR`: address of the read-only data segment.
     pub rodata_segment: Option<u64>,
     /// `-Tldata-segment=ADDR`: address of the x86-64 large-data segment.
@@ -162,8 +164,20 @@ impl LayoutControl {
             {
                 SeparateCode::Off
             }
+            // Page-aligning every LOAD in the file costs up to a maximum
+            // page of padding per boundary: megabytes with huge pages (GNU ld
+            // PR 6833). Then only code gets pages of its own.
+            None if self.max_page_size.is_some_and(|page| page > arch.default_max_page_size()) => SeparateCode::Code,
             None => SeparateCode::Loadable,
         }
+    }
+
+    /// The boundary RELRO ends on. The loader protects it page by page and
+    /// no kernel page exceeds 64 KiB, so a larger maximum page (huge pages)
+    /// needs only that, not megabytes of file padding for each link.
+    pub fn relro_page(&self, arch: bald_elf_types::Arch, page: u64) -> u64 {
+        let largest = arch.default_max_page_size().max(0x1_0000);
+        if self.max_page_size.is_some_and(|max| max > largest) { page.min(largest) } else { page }
     }
 
     /// Whether a linker script's code gets segments of its own: as
@@ -177,11 +191,11 @@ impl LayoutControl {
     }
 
     /// Whether the built-in layout keeps the headers out of a first, code
-    /// segment: under GNU ld's `-z separate-code`, and always as ld.lld,
+    /// segment: under GNU ld's `-z separate-code` or `--rosegment`, and always as ld.lld,
     /// whose headers ride in its read-only segment (`--no-rosegment` lets
     /// them join the code, which `headers_apart` decides).
     pub fn headers_off_code(&self, arch: bald_elf_types::Arch) -> bool {
-        self.ld_lld || !self.gnu_rosegment && self.script_separate_code(arch)
+        self.ld_lld || self.gnu_rosegment || self.script_separate_code(arch)
     }
 
     pub fn section_align(&self, name: &[u8]) -> Option<u64> {

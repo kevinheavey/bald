@@ -48,6 +48,7 @@ pub struct PluginOptions<'a> {
     pub kind: OutputKind,
     pub save_temps: bool,
     pub lld: bool,
+    pub script: bool, // A linker script's SECTIONS lay out the output.
 }
 pub struct PluginSetup<'link> {
     pub plugin: Host<'link>,
@@ -177,11 +178,10 @@ fn load_plugin<'link>(
     }
     bald_elf_lto_relink::thinlto_cache(input_context, &mut options, gcc_wrapper.as_mut())?;
     if config.lld && !gcc {
-        options.extend([
-            "-function-sections".to_owned(),
-            "-data-sections".to_owned(),
-            Control::SectionPolicy.to_string(),
-        ]);
+        // A SECTIONS script places LTO code as it would native code (LLD #64573); explicit options still win.
+        let split = if config.script { "=0" } else { "" };
+        options.splice(0..0, ["-function-sections", "-data-sections"].map(|option| format!("{option}{split}")));
+        options.push(Control::SectionPolicy.to_string());
     }
     if config.lld
         && !gcc

@@ -203,7 +203,13 @@ fn ir_exports_follow_exclude_libs_and_version_scripts() {
                     exported(&t, |name| names.iter().any(|api| name == *api || name == format!("{api}@@V1")))
                 })
                 .collect();
-            assert_eq!(results[0], results[1], "{mode:?} exclude={exclude} version={version}");
+            if exclude && cc == "clang" {
+                // LLD exports a version-script global from excluded bitcode
+                // members; GNU ld and bald hide it (LLD #91460).
+                assert!(results[1].is_empty(), "{mode:?} version={version}: {:?}", results[1]);
+            } else {
+                assert_eq!(results[0], results[1], "{mode:?} exclude={exclude} version={version}");
+            }
         }
     }
 }
@@ -217,14 +223,8 @@ fn version_script_patterns_select_cxx_ir_exports_like_lld() {
         t.tool("ar", &["rcs", "libcpp.a", &ir]);
         for pattern in ["_Z3apiv", "_Z3api*", "*", "extern \"C++\" { \"api()\"; }", "extern \"C++\" { api*; }"] {
             t.write("versions", &format!("V1 {{ global: {pattern}; local: *; }};"));
-            let args = [
-                "-shared",
-                "-Wl,--whole-archive",
-                "libcpp.a",
-                "-Wl,--no-whole-archive,--exclude-libs,ALL,--version-script=versions",
-                "-o",
-                "out",
-            ];
+            let mut args = vec!["-shared", "-Wl,--whole-archive", "libcpp.a", "-Wl,--no-whole-archive"];
+            args.extend(["-Wl,--version-script=versions", "-o", "out"]);
             let results: Vec<_> = [false, true]
                 .into_iter()
                 .map(|own| {
@@ -233,6 +233,11 @@ fn version_script_patterns_select_cxx_ir_exports_like_lld() {
                 })
                 .collect();
             assert_eq!(results[0], results[1], "{flag} {pattern}");
+            // `--exclude-libs ALL` hides the members whatever the version
+            // script says, as GNU ld does; LLD still exported them (LLD #91460).
+            args.push("-Wl,--exclude-libs,ALL");
+            link_ok(&t, ("clang", flag), true, &args);
+            assert_eq!(exported(&t, |name| name.contains("_Z")), Vec::<String>::new(), "{flag} {pattern}");
         }
     }
 }

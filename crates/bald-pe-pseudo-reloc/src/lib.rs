@@ -47,6 +47,11 @@ pub fn reserve<'a>(
         return Ok(table);
     }
     let placements = &prepared.placements;
+    // Definitions are only asked about auto-imported names and alias
+    // sources: collect just those, not every external name of the link.
+    let wanted: FxHashSet<&[u8]> = (opts.auto_import_symbols.iter().map(Vec::as_slice))
+        .chain(prepared.weak_aliases.iter().chain(&prepared.directive_aliases).map(|&(from, _)| from))
+        .collect();
     let defined: FxHashSet<_> = objects
         .iter()
         .enumerate()
@@ -56,9 +61,10 @@ pub fn reserve<'a>(
                     && (symbol.section_number == IMAGE_SYM_ABSOLUTE
                         || (symbol.section_number == 0 && symbol.value != 0)
                         || (symbol.section_number > 0 && !placements[oi][symbol.section_number as usize - 1].dropped)))
-                    .then_some(object.symbol_name(symbol))
+                    .then(|| object.symbol_name(symbol))
             })
         })
+        .filter(|name| wanted.contains(name))
         .collect();
     let mut imported: FxHashMap<&[u8], &[u8]> = opts
         .auto_import_symbols

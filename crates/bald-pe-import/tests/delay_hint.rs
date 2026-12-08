@@ -35,7 +35,7 @@ fn delay_unload_copies_the_iat() {
         .collect();
     let plain = delay::plan(&needed, false, false).unwrap();
     let plan = delay::plan(&needed, false, false).unwrap().with_unload().unwrap();
-    assert_eq!(plan.size, (plain.size + 7) / 8 * 8 + 24);
+    assert_eq!(plan.size, plain.size.next_multiple_of(8) + 24);
     let (data_rva, writable_rva) = (0x1000, 0x2000);
     let written = delay::write(&plan, (data_rva, writable_rva), 0x3000, 0x4000, 0x1_4000_0000, 0x5000).unwrap();
     let unload = u32::from_le_bytes(written.data[24..28].try_into().unwrap()) as usize - data_rva as usize;

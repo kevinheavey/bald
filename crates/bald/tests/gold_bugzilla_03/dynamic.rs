@@ -78,7 +78,6 @@ fn pr_11533_overaligned_data_in_shared_library_loads() {
 /// the placed `.interp`, so the headers are loaded just below it and the
 /// file stays small.
 #[test]
-#[ignore = "Bald has this bug (gold PR 11712): headers stay at the default base, leaving a ~2 GB gap before .interp"]
 fn pr_11712_section_start_interp_moves_headers_with_it() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
     f.cc("gcc", "main.c", "#include <stdio.h>\nint main(void) { puts(\"hello\"); return 0; }\n", &[]);

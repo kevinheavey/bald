@@ -19,6 +19,22 @@ pub fn build(
     objects: &mut [CoffObject<'_>],
     opts: &PeArgs,
     machine: u16,
+    flags: (bool, bool),
+    cache: bald_input_cache_state::CacheRecorder<'_>,
+    warnings: &mut Vec<bald_pe_warning::Warning>,
+) -> Result<Option<Vec<u8>>> {
+    let datas = files.iter().map(std::fs::read).collect::<std::io::Result<Vec<_>>>()?;
+    let files: Vec<_> = files.iter().cloned().zip(datas.iter().map(Vec::as_slice)).collect();
+    build_inputs(&files, objects, opts, machine, flags, cache, warnings)
+}
+
+/// [`build`] of `.res` inputs already read, each a path and its bytes: an
+/// archive member's path names no file.
+pub fn build_inputs(
+    files: &[(PathBuf, &[u8])],
+    objects: &mut [CoffObject<'_>],
+    opts: &PeArgs,
+    machine: u16,
     (dll, lld_mingw): (bool, bool),
     cache: bald_input_cache_state::CacheRecorder<'_>,
     warnings: &mut Vec<bald_pe_warning::Warning>,
@@ -45,7 +61,8 @@ pub fn build(
         .then(tempfile::tempdir)
         .transpose()
         .context("cannot create resource conversion directory")?;
-    let mut inputs = files.to_vec();
+    let mut inputs: Vec<PathBuf> = files.iter().map(|(path, _)| path.clone()).collect();
+    let mut resource_inputs: Vec<Vec<u8>> = files.iter().map(|(_, data)| data.to_vec()).collect();
     if opts.manifest_embed {
         let id = opts.manifest_id.unwrap_or(if dll { 2 } else { 1 });
         let xml = default_manifest(objects, opts)?;
@@ -64,10 +81,11 @@ pub fn build(
             return Ok(Some(manifest_object(&manifest, id, machine, opts.timestamp, opts.lld_link)?));
         }
         let path = temp.path().join("manifest.res");
-        std::fs::write(&path, manifest_resource(&manifest, id)?)?;
+        let resource = manifest_resource(&manifest, id)?;
+        std::fs::write(&path, &resource)?;
         inputs.push(path);
+        resource_inputs.push(resource);
     }
-    let resource_inputs = inputs.iter().map(std::fs::read).collect::<std::io::Result<Vec<_>>>()?;
     let mut precompiled = Vec::new();
     if merge {
         for object in objects.iter_mut() {
@@ -98,7 +116,15 @@ pub fn build(
         return Ok(Some(object));
     }
     ensure!(!merge, "cannot merge precompiled COFF resources with .res inputs that need cvtres");
-    let output = temp.as_ref().expect("resource files need a conversion directory").path().join("resources.obj");
+    let temp = temp.as_ref().expect("resource files need a conversion directory").path();
+    // The converter reads files: give it an archive member's bytes as one.
+    for (at, (path, data)) in inputs.iter_mut().zip(&resource_inputs).enumerate() {
+        if !path.is_file() {
+            *path = temp.join(format!("member{at}.res"));
+            std::fs::write(&*path, data)?;
+        }
+    }
+    let output = temp.join("resources.obj");
     let mut command = Command::new(if cfg!(windows) { "cvtres.exe" } else { "llvm-cvtres" });
     command
         .arg(format!(
@@ -137,10 +163,19 @@ fn merge_manifests(
     let mut key = Vec::from(b"bald manifest merge 1\0".as_slice());
     key.extend_from_slice(&(generated.len() as u64).to_le_bytes());
     key.extend_from_slice(generated);
+    // Merging a manifest a second time must change nothing, as in link.exe,
+    // but llvm-mt repeats elements such as `<windowsSettings>`, which Windows
+    // then refuses (LLD #58444): merge each distinct manifest once.
+    let mut seen = std::collections::HashSet::new();
+    let mut inputs = Vec::new();
     for input in &opts.manifest_inputs {
         let bytes = std::fs::read(input).with_context(|| format!("cannot read manifest {}", input.display()))?;
+        if !seen.insert(bytes.clone()) {
+            continue;
+        }
         key.extend_from_slice(&(bytes.len() as u64).to_le_bytes());
         key.extend_from_slice(&bytes);
+        inputs.push(input);
     }
     let digest = twox_hash::XxHash3_128::oneshot(&key).to_le_bytes();
     let memo = (cache.read().cache_path()).map(|path| bald_input_cache_io::side_file(path, ".manifest"));
@@ -151,7 +186,7 @@ fn merge_manifests(
     }
     let mut command = Command::new(if cfg!(windows) { "mt.exe" } else { "llvm-mt" });
     command.arg("/nologo").arg("/manifest").arg(default);
-    for input in &opts.manifest_inputs {
+    for input in inputs {
         command.arg("/manifest").arg(input);
     }
     command.arg(format!("/out:{}", merged.display()));

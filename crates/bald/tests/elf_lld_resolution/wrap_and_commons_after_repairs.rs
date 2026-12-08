@@ -127,14 +127,10 @@ fn dynamic_names(path: &Path, prefix: &str) -> Vec<String> {
 /// For an excluded *bitcode* member a version-script `global:` match plus
 /// any export request therefore exports the definition: `main.o liba.a
 /// --exclude-libs=ALL -E --version-script=v.map` exports `g2` with
-/// `v.map` = `{ global: *; };`, `{ global: g2; local: *; };` or a named
-/// `V1 { ... }` node (as `g2@@V1`), and likewise with
-/// `--export-dynamic-symbol=g2` or `--dynamic-list` instead of `-E`. A
-/// native member stays unexported in every case.
-///
-/// is referenced by DSO".)
+/// `v.map` = `{ global: *; };`. That is LLD #91460: a native member stays
+/// unexported, and so does a bitcode one in Bald.
 #[test]
-fn lld_lto_excluded_member_is_exported_by_an_anonymous_version_script_and_export_dynamic() {
+fn lld_lto_excluded_member_stays_unexported_despite_an_anonymous_version_script_and_export_dynamic() {
     if !tools_available(&["clang", "llvm-ar", "llvm-readelf"]) {
         return;
     }
@@ -150,6 +146,6 @@ fn lld_lto_excluded_member_is_exported_by_an_anonymous_version_script_and_export
     assert_eq!(dynamic_names(&dir.join("ref.out"), "g2"), ["g2"], "LLD 23 exports the LTO-defined g2");
     let bald = link_and_run(&dir, &bald_as(&dir, "ld.lld"), &args, "bald.out");
     assert_eq!(bald.as_deref(), Ok(""), "bald link");
-    assert_eq!(dynamic_names(&dir.join("bald.out"), "g2"), ["g2"], "bald must export g2 like LLD 23");
+    assert_eq!(dynamic_names(&dir.join("bald.out"), "g2"), Vec::<String>::new(), "--exclude-libs hides g2");
     let _ = std::fs::remove_dir_all(&dir);
 }
