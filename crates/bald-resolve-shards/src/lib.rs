@@ -645,7 +645,6 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
                 // SAFETY: initialized (its bit is set), and this walk alone
                 // reaches the region.
                 let mut g = unsafe { spare.at_mut(region_at + gidx.index()) };
-                let name = g.name();
                 let excluded = excludes
                     && obj.sym_real_section(sym_idx).is_some_and(|section| {
                         obj.sections[section.index()].sh_flags & bald_elf_types::SHF_EXCLUDE != 0
@@ -784,6 +783,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
                     {
                         continue; // keep the first definition, ignore the rest
                     }
+                    let name = g.name();
                     let prev = if previous_unique && g.unique().is_lost() {
                         g.unique().lost_file().map_or_else(
                             || {
