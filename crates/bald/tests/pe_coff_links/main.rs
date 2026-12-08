@@ -49,6 +49,7 @@ mod lld_link_discard_and_export_all;
 mod lld_link_driver_regressions;
 mod lld_link_fixture;
 mod lld_link_forced_links;
+mod lld_link_gc_roots;
 mod lld_link_help_and_mapinfo;
 mod lld_link_input_tables;
 mod lld_link_load_config_checks_and_wx;
