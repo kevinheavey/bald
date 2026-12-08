@@ -259,7 +259,6 @@ fn place(
     let image: &[u8] = &map;
     // What kept each member of the image's tables, if the link collected unused sections.
     bald_elf_replace_zeroed::load(cache_path, &loaded.generation);
-    // Read the image tables once for discovery and placement.
     // Null archive edits recover no old owner, so they never load this proof.
     // Every real cache owner shares one generation-checked lazy result.
     let hidden_call_proof = std::sync::OnceLock::new();
@@ -286,8 +285,9 @@ fn place(
         state.as_ref(),
         cache.name_hash_keys().ok_or("no cache name keys")?,
         context,
-    )
-    .of_image(image, &attempt.eager);
+        parsed.elf.header.machine,
+        &attempt.eager,
+    );
     let tables = std::cell::OnceCell::new();
     let ordinary = attempt.ordinary_gc && attempt.changes.churn.is_none() && attempt.exports.is_none();
     let demand = complete::gc::preflight(ordinary, &shelf, &tables)?;

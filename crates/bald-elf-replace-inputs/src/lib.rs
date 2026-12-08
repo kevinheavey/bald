@@ -40,7 +40,7 @@ pub struct Shelf<'l, 'c, 'link> {
     pub keys: &'l bald_input_name::NameHashKeys,
     pub context: &'c InputContext<'link>,
     /// Where the command line has each input it names (what it does not, after).
-    pub order: FxHashMap<String, usize>,
+    pub order: &'c FxHashMap<String, usize>,
     maps: OnceCell<Vec<Mapped<'link>>>,
     /// The inputs the cache keeps no names of.
     pub others: Others<'l, 'c, 'link>,
@@ -153,17 +153,11 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
         state: Option<&'l State>,
         keys: &'l bald_input_name::NameHashKeys,
         context: &'c InputContext<'link>,
+        machine: u16,
+        order: &'c FxHashMap<String, usize>,
     ) -> Self {
-        let others = Others::new(loaded, changes, context);
-        let (maps, order) = (OnceCell::new(), FxHashMap::default());
-        Self { loaded, changes, state, keys, context, order, maps, others, copies: Default::default() }
-    }
-    /// The shelf of `image`'s link, its inputs in the command line's `order`.
-    pub fn of_image(mut self, image: &[u8], order: &FxHashMap<String, usize>) -> Self {
-        self.others.machine = image.get(18..20).map(|field| u16::from_le_bytes([field[0], field[1]]));
-        self.order = order.clone();
-        self.others.outright = order.keys().cloned().collect();
-        self
+        let others = Others::new(loaded, changes, context, machine, order);
+        Self { loaded, changes, state, keys, context, order, maps: OnceCell::new(), others, copies: Default::default() }
     }
     /// Whether an input of the cached link may name one of `names`, other
     /// than to define it in a section (bit 20 of a record), by the cache's

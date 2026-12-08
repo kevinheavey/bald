@@ -56,7 +56,7 @@ pub(super) fn check(
     if spans.is_empty() {
         return Ok(());
     }
-    for (path, &at) in &shelf.order {
+    for (path, &at) in shelf.order {
         if !spans.values().any(|&(first, last)| first < at && at < last) {
             continue;
         }
