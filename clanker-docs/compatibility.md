@@ -210,6 +210,10 @@ reference linkers and known limitations.
   its address modulo 4 KiB so the kernel can map it.
 - GNU mode's `--rosegment` puts the headers and read-only data before the
   code, as GNU ld 2.47 does (2.43 to 2.46 made the headers executable).
+- With `PHDRS`, sections before the first tagged output take that output's
+  segments for every declaration (GNU ld before 2.46 put them in the last
+  named LOAD, PR 33720), and an untagged section never inherits
+  `PT_GNU_EH_FRAME`.
 
 ### mold output options
 
