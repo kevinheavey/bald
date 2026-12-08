@@ -4739,7 +4739,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-binary-object"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "bald-binary-read",
  "bald-elf-abi",
@@ -15847,6 +15847,7 @@ dependencies = [
  "bald-pe-warning",
  "bald-pe-write-plan",
  "bald-pe-write-types",
+ "bald-rayon",
  "twox-hash",
 ]
 

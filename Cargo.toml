@@ -366,7 +366,7 @@ bald-input-archive = { path = "crates/bald-input-archive", version = "1.0.0" }
 bald-input-archive-copy-proof = { path = "crates/bald-input-archive-copy-proof", version = "1.0.0" }
 bald-input-arena-seed = { path = "crates/bald-input-arena-seed", version = "3.0.0" }
 bald-input-be64 = { path = "crates/bald-input-be64", version = "2.0.0" }
-bald-input-binary-object = { path = "crates/bald-input-binary-object", version = "3.0.0" }
+bald-input-binary-object = { path = "crates/bald-input-binary-object", version = "3.1.0" }
 bald-input-cache-check = { path = "crates/bald-input-cache-check", version = "1.0.0" }
 bald-input-cache-fingerprint = { path = "crates/bald-input-cache-fingerprint", version = "1.0.0" }
 bald-input-cache-format = { path = "crates/bald-input-cache-format", version = "1.0.0" }
