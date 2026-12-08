@@ -785,7 +785,7 @@ fn incremental_patches_an_output_the_build_deleted() {
 
 /// rustc deletes its output before every link, also one without the
 /// incremental layout: once a link has seen that, it keeps a copy beside
-/// its cache, and the next edit patches from it.
+/// its cache, and each later edit patches from it.
 #[test]
 fn plain_snapshots_patch_an_output_rustc_deleted() {
     if !cfg!(target_os = "macos") {
@@ -812,15 +812,18 @@ fn plain_snapshots_patch_an_output_rustc_deleted() {
     std::fs::remove_file(&out).unwrap();
     let (out, stats) = p.link("cached", &inputs, true);
     assert!(!patched(&stats), "{stats}");
-    p.settle();
-    std::fs::remove_file(&out).unwrap();
-    unit("scale.o", &scale(5));
-    let (out, stats) = p.link("cached", &inputs, true);
-    assert!(patched(&stats), "{stats}");
-    let (scratch, _) = p.link("scratch", &inputs, false);
-    assert!(std::fs::read(&out).unwrap() == std::fs::read(&scratch).unwrap(), "{stats}");
-    if can_execute_macho() {
-        assert_eq!(String::from_utf8_lossy(&run(&out).stdout), "126\n");
+    // The copy follows each patch, so the next one starts from it too.
+    for (add, expect) in [(5, "126\n"), (7, "128\n")] {
+        p.settle();
+        std::fs::remove_file(&out).unwrap();
+        unit("scale.o", &scale(add));
+        let (out, stats) = p.link("cached", &inputs, true);
+        assert!(patched(&stats), "{stats}");
+        let (scratch, _) = p.link("scratch", &inputs, false);
+        assert!(std::fs::read(&out).unwrap() == std::fs::read(&scratch).unwrap(), "{stats}");
+        if can_execute_macho() {
+            assert_eq!(String::from_utf8_lossy(&run(&out).stdout), expect);
+        }
     }
 }
 
