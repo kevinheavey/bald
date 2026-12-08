@@ -40,6 +40,10 @@ fn llvm_unsigned_and_signed_domains_remain_distinct() {
     }
     assert!(parsed("ld.lld", &["--error-limit=-5", "a.o"]).is_ok());
     assert_eq!(parsed("ld.lld", &["--threads", "2", "a.o"]).unwrap().common.threads, Some(2));
+    // gold and GNU ld drivers pass a bare `--threads` flag (gold PRs 16446, 23607).
+    assert_eq!(parsed("ld.gold", &["--threads", "2", "a.o"]).unwrap().common.threads, Some(2));
+    assert_eq!(parsed("ld.gold", &["--threads", "--thread-count=4", "a.o"]).unwrap().common.threads, Some(4));
+    assert_eq!(parsed("ld.gold", &["--threads", "a.o"]).unwrap().common.threads, None);
     assert!(parsed("ld.lld", &["--threads=0x2", "a.o"]).is_err());
     assert!(parsed("ld.lld", &["--threads=0x2", "--thinlto-jobs=1", "a.o"]).is_ok());
     assert!(parsed("ld.lld", &["-O", "+2", "a.o"]).is_err());

@@ -8,7 +8,6 @@ use super::*;
 /// internal error in `find_runnable_or_wait`. The link must finish
 /// promptly and the program run.
 #[test]
-#[ignore = "Bald shares gold PR 16446: the link fails (`--threads` takes the next argument `--thread-count=4` as its count)"]
 fn pr_16446_threads_preread_archive_symbols_with_group() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
     f.cc("gcc", "a.c", "int b(int);\nint a(int x) { return x ? b(x - 1) : 0; }\n", &["-O1"]);
@@ -39,7 +38,6 @@ fn pr_16446_threads_preread_archive_symbols_with_group() {
 /// (double free, "file too short") on a trivial C++ program. With
 /// `--threads` the link must succeed every time and the program run.
 #[test]
-#[ignore = "Bald shares gold PR 17538: `-Xlinker --threads` fails (`--threads` takes the next input file as its count)"]
 fn pr_17538_threads_links_reliably() {
     let Some(f) = Fixture::native(&["g++"]) else { return };
     let src = "#include <cstdio>\n#include <vector>\nint main()\n{\n  std::vector<int> v = {1, 2};\n  \
