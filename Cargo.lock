@@ -17845,6 +17845,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-script-dot-offset"
+version = "1.0.0"
+dependencies = [
+ "bald-script-env",
+ "bald-script-expr",
+ "bald-script-operators",
+ "bald-script-parse",
+ "bald-script-sections",
+]
+
+[[package]]
 name = "bald-script-early"
 version = "1.0.0"
 dependencies = [
@@ -17891,12 +17902,14 @@ version = "1.0.0"
 dependencies = [
  "bald-error-core",
  "bald-relink-reuse",
+ "bald-script-dot-offset",
  "bald-script-env",
  "bald-script-env-methods",
  "bald-script-expr",
  "bald-script-name",
  "bald-script-operators",
  "bald-script-relro-types",
+ "bald-script-sections",
  "serde",
  "serde_json",
 ]
