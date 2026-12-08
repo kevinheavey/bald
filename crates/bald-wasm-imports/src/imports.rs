@@ -394,20 +394,11 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
                 );
                 synthetic_refs.push((*r, id));
             }
-            (5, "__indirect_function_table") => {}
-            (5, _) => {
-                let allowed = shared.is_some()
-                    || allow_undefined_other
-                    || opts.allowed_undefined.contains(external)
-                    || explicit_name;
-                if !(allowed || dynamic) {
-                    unresolved_errors.extend(undefined(*r));
-                }
-                check_dynamic(s, *r, allowed);
-                if allowed && !opts.allowed_undefined.contains(external) && !explicit_name {
-                    warn(s, *r);
-                }
-            }
+            // An undefined table is an import the object spells out, whether
+            // its symbol name is explicit or taken from the import, as the
+            // tool conventions allow (LLD #198509): unlike a function or data
+            // reference, no compiler leaves one undefined by mistake.
+            (5, _) => {}
             (1, name) if linker_names.contains(name) => {}
             // Dynamic weak data stays loader-supplied unless hidden.
             (1, _)
@@ -914,7 +905,6 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
             &objects,
             &live_code,
             &live_data,
-            resolve,
             |r| {
                 (initializers && called_directly().contains(&r))
                     || exported_functions.get_or_init(|| exports.values().copied().collect()).contains(&r)
