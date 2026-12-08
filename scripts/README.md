@@ -191,7 +191,7 @@ crates and new versions of existing ones separately, so version bumps keep
 going up while new crates wait. The batch sleeps only when nothing else can
 go, then retries. Any other failure stops the batch. `--limit N` stops after releasing N crates; a
 rerun with a larger limit, or none, continues from there. Install the toolchain for every declared
-`rust-version` first (1.85.0, 1.87.0, 1.88.0, 1.97.0 and 1.98.0).
+`rust-version` first (1.85.0, 1.87.0, 1.88.0 and 1.97.0).
 
 The rayon forks live outside the workspace, so publish them first, core
 first, as the batch refuses to start without them:
