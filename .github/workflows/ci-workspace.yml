@@ -154,7 +154,11 @@ jobs:
             fi
             mapfile -t targets <<< "$selection"
           fi
-          scripts/test-all.sh --workspace-tests -p bald "${targets[@]}"
+          # The bald package contains the test harnesses and a thin driver. Its linker libraries
+          # keep their own optimization levels.
+          scripts/test-all.sh --workspace-tests -p bald \
+            --config 'profile.ci-test.package.bald.opt-level=0' \
+            --config 'profile.ci-test.package.bald.debug=0' "${targets[@]}"
       - name: Linux portability regressions
         if: ${{ !cancelled() && runner.os == 'Linux' && matrix.shard == '1' }}
         env:
