@@ -62,7 +62,7 @@ fn pr_19244_copy_reloc_symbol_stays_global_with_version_script() {
 /// constructors ran in the wrong order. `.ctors` must run last-to-first
 /// and `.dtors` first-to-last (gold's initpri4 tests, never committed).
 #[test]
-#[ignore = "Bald shares gold PR 19251: a shared library's .ctors/.dtors stay separate output sections and never run"]
+#[ignore = "Bald follows LLD here: outside ld.bfd, legacy .ctors/.dtors stay separate sections (gold's --no-ctors-in-init-array), so they never run"]
 fn pr_19251_shared_library_ctors_order() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
     let source = "#include <assert.h>\nint i = 1;\n\
@@ -102,7 +102,6 @@ fn pr_19393_gc_sections_drops_orphaned_undefined_dynamic_symbols() {
 /// its start address with the next function's FDE, and the unwinder may
 /// pick it and fail to unwind. GNU ld discards zero-length FDEs.
 #[test]
-#[ignore = "Bald shares gold PR 19735: a zero-length FDE is copied into .eh_frame next to the real FDE at the same address"]
 fn pr_19735_zero_length_fdes_discarded() {
     let Some(f) = Fixture::native(&["as"]) else { return };
     f.asm(

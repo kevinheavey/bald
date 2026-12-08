@@ -92,7 +92,6 @@ fn pr_17578_z_execstack_does_not_warn() {
 /// could not reach their GOT slots, and the program crashed. The link
 /// must fail or produce PLT entries that reach `.got.plt`.
 #[test]
-#[ignore = "Bald shares gold PR 17593: PLT GOT displacement silently truncated when .got.plt is >2 GiB away"]
 fn pr_17593_large_model_plt_reaches_far_got() {
     let Some(f) = Fixture::native(&["as"]) else { return };
     f.asm(
@@ -109,7 +108,6 @@ fn pr_17593_large_model_plt_reaches_far_got() {
 /// PLT crashed at run time. The overflow must be diagnosed (or the slot
 /// reached).
 #[test]
-#[ignore = "Bald shares gold PR 17619: no overflow check on the PLT entry's GOT displacement"]
 fn pr_17619_plt_got_offset_overflow_is_diagnosed() {
     let Some(f) = Fixture::native(&["as"]) else { return };
     f.asm("foo", "\t.text\n\t.globl foo\n\t.type foo,@function\nfoo:\n\tjmp puts@PLT\n\t.size foo, .-foo\n");

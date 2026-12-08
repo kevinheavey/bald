@@ -132,7 +132,6 @@ fn pr_23046_arm_icf_safe_with_target1_relocations() {
 /// through the second one used the first one's CFI and crashed. Sections
 /// whose FDEs differ must not be folded.
 #[test]
-#[ignore = "Bald shares gold PR 23482: --icf=all folds code sections whose .eh_frame CFI differs"]
 fn pr_23482_icf_keeps_fragments_with_different_cfi() {
     let Some(f) = Fixture::native(&["g++", "as"]) else { return };
     f.asm(

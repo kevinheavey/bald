@@ -774,7 +774,7 @@ pub fn build_candidate(
         None => None,
     };
     let fde_index = context.fde_indexes[file.index()].as_ref()?;
-    let mut fdes = fde_index.span(input);
+    let fdes = fde_index.span(input);
     let mut seed = h(0xB0_1D, 0);
     // LLD keeps distinct input flags, including GNU_RETAIN, in separate classes.
     seed = h(seed, section_header.sh_flags & !(bald_elf_types::SHF_GROUP | bald_elf_types::SHF_INFO_LINK));
@@ -783,7 +783,7 @@ pub fn build_candidate(
     let find_lsda = !lsdas.is_empty() || *has_bare_lsda;
     let lsda = if relocations.binding.lld {
         // LLD excludes an FDE whose CIE advertises an LSDA, regardless of
-        // the exception section's spelling. Other CFI never affects ICF.
+        // the exception section's spelling.
         for fde in fde_index.records(&fdes) {
             let bytes = obj.section_bytes(fde.eh_shndx.index()).ok()?;
             let cie = bytes.get(fde.cie_off as usize..(fde.cie_off + fde.cie_len) as usize)?;
@@ -792,8 +792,11 @@ pub fn build_candidate(
                 return None;
             }
         }
-        fdes = 0..0;
-        None
+        // LLD ignores the rest of the CFI and so folds code that unwinds
+        // differently (a cold part in another frame of its hot part), which
+        // breaks unwinding through the survivor (gold PR 23482). The FDEs
+        // must match, as under GNU rules; with no LSDA they name none.
+        hash_cfi(relocations, section, None, false, (fde_index, fde_index.records(&fdes)), &mut seed, &mut targets)?
     } else {
         hash_cfi(relocations, section, lsda, find_lsda, (fde_index, fde_index.records(&fdes)), &mut seed, &mut targets)?
     };

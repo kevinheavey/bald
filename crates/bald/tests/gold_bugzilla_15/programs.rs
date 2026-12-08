@@ -162,7 +162,7 @@ fn pr_27246_dwarf5_line_info_in_undefined_reference_error() {
 /// order (or, elsewhere, not at all). `.ctors` entries must run, last
 /// first, before `main`; `.dtors` run first to last after it.
 #[test]
-#[ignore = "Bald shares gold PR 27303: as ld.gold, .ctors stays a separate section and its constructors never run"]
+#[ignore = "Bald follows LLD here: outside ld.bfd, legacy .ctors stay a separate section (gold's --no-ctors-in-init-array), so they never run"]
 fn pr_27303_ctors_section_runs_in_reverse_order_in_pie() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
     f.write(

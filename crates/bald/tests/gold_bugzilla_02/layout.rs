@@ -63,7 +63,6 @@ fn pr_10400_discarded_comdat_copy_keeps_no_fde_or_debug_reference() {
 /// `.init`, assembled from fragments) must be true no-ops: registers keep
 /// their values and the program carries on.
 #[test]
-#[ignore = "Bald shares gold PR 10419: pads x86-64 .init fragments with int3, so falling through the padding traps"]
 fn pr_10419_code_padding_is_executable_nops() {
     let Some(f) = Fixture::native(&["as"]) else { return };
     f.asm(
