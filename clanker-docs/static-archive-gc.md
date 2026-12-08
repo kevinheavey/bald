@@ -15,6 +15,28 @@ The performance gate covers cold links, null relinks, byte edits and structural 
 
 The proof target covers ordinary x86-64 ELF objects, regular positional archives, a static executable with section GC, and absolute or PC-relative relocations. The GNU and LLD driver modes have separate rules for backward archive demand. TLS, dynamic linking, PIE, COMDAT selection, general linker scripts and arbitrary instruction relaxation need separate theorems. The initial full link and filesystem/cache identity checks are assumptions.
 
+## What the checks establish
+
+The joined Kani harness begins with ELF64 relocation rows and the previous serialized membership, changes archive demand, runs production extraction and collection, writes the affected weak reference and decodes the membership for the next edit. Its graph has one direct object and two archive members. Separate harnesses exercise the other relocation widths, symbol emission and unwind publication. The induction across arbitrary edit counts assumes the production adapters supply correct roots, symbol bindings and legal placements. The native differential tests exercise those adapters on real ELF files, including restarts.
+
+Both verification commands passed, covering 31 Kani harnesses and six SMT models. Native checks covered 850,944 four-owner selection cases, 288 executable images from single-edge graph edits, and the installed zlib and Brotli archives. Fault injection exercised missing, damaged and replayed membership and process interruption immediately before the final commit marker.
+
+The release baseline for the following results is `31d801931f`. Both linkers ran the same commands on the same filesystem, with tests pinned to four CPUs for the default worker policy. Each cell reports the paired median candidate-minus-main time over 960 pairs, in milliseconds. Negative values are faster.
+
+| Default workers | Cold | Null | Remove archive cycle | Byte edit | Restore cycle |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| GNU, 120 unrelated objects | +0.077 | −0.116 | −3.909 | +0.031 | −0.462 |
+| LLD, 1,200 unrelated objects | −0.126 | −0.095 | −17.902 | −0.058 | −0.731 |
+
+Across both worker policies, 132 of 136 median and p95 comparisons passed at 960 pairs. The remaining four passed in independent 3,840-pair comparisons of the same edit sequences against their original baseline margins. Baseline calibration used 240 pairs for the synthetic archives and 160 pairs for the installed libraries. The four-CPU results above and the single-worker measurements apply to this Linux host and these workloads.
+
+| Follow-up | Statistic | 95% interval for slowdown (ms) | Original margin (ms) |
+| --- | --- | ---: | ---: |
+| GNU Brotli cold link, default workers | Median | −0.018 to +0.034 | 0.161 |
+| GNU 120-object byte edit, one worker | p95 | −0.009 to +0.063 | 0.534 |
+| GNU zlib cold link, one worker | p95 | −0.094 to +0.030 | 0.442 |
+| GNU zlib null relink, one worker | p95 | −0.081 to −0.008 | 0.261 |
+
 ## Evidence on the branch
 
 The ELF planner can recover the new live set for a static executable whose direct object files have ordinary named text, data, read-only data and BSS sections, simple FDEs, and unambiguous global definitions. GNU-retained sections are roots. The same analysis applies when a positional archive had no members in the image and every pending strong request has a direct provider before it arrives at an archive. It starts at the entry and required roots, including applicable initialization and termination hooks. It reads relocation edges from reachable sections. A section's old address tells the writer where to patch. It does not make the section a root. Changed reachability can bring an otherwise unchanged object into the patch. The existing writer updates the image and the placement state used on the next edit.
@@ -40,6 +62,7 @@ cargo test --locked -p bald-elf-replace-reach --test ordered_extraction --test c
 cargo build --locked --no-default-features -p bald-elf
 scripts/verify-static-gc-cycle.py target/debug/bald-elf --proofs --graph-histories
 scripts/verify-static-gc-libraries.py target/debug/bald-elf
+scripts/verify-static-relink-closure.py --binary target/debug/bald-elf --proofs
 ```
 
 The cycle verifier runs the production Kani harnesses, checks reachability of named cases, and requires four, four and five `unsat` results from the collection, disconnected-component and extraction models. The history model must return two `unsat` results and three `sat` controls. The commit model checks each publication boundary against missing or replayed ledgers. It requires two `unsat` results and a `sat` counterexample to admission based solely on the output identity. The cycle verifier checks two removal and restoration histories, a cascading archive addition and a redirection to a previously unreferenced standalone function in both driver modes. Fresh GNU BFD determines section membership. A second BFD link at the candidate's contribution addresses checks loaded bytes, symbols and the unwind search table. The library verifier executes zlib Adler-32 and a Brotli dictionary transform on byte-only edits. It also removes and restores the actual Adler-32 member and the Brotli context-table member from their installed archives in both driver modes. All twelve structural edits must patch. Fresh BFD or native LLD supplies the expected library symbols, symbol contents, GNU property note, stack flags and process result. A separate history changes the effective IBT/SHSTK flags by retiring the last member without a property note and checks the resulting process contract in both drivers.
@@ -86,6 +109,8 @@ Use `--benchmark-layout archive --calibrate` to measure removing and restoring t
 ```sh
 scripts/verify-static-gc-libraries.py /path/to/candidate/bald-elf --benchmark-against /path/to/main/bald-elf --pairs 160
 ```
+
+For the table above use `--benchmark-layout archive --benchmark-driver ld.bfd --other-objects 120 --calibrate 240 --pairs 960` on the cycle verifier. Use `ld.lld` with 1,200 objects for the second row. For installed archives use `--calibrate 160 --pairs 960` on the library verifier. Supply the two release binaries and add `--benchmark-default-threads` when timing default workers. The follow-ups use `--pairs 3840` and compare the printed intervals against the original margins.
 
 At `caf677a430`, the single-thread GNU cycle workload with 120 unrelated objects took 0.346 ms less on removal and 0.403 ms less on a byte edit than the release baseline from `31d801931f` (160 pairs). The paired restore difference was +0.001 ms, with a 95% interval from −0.165 to +0.075 ms. The first byte-only library edit was 0.146 ms faster for zlib and 0.123 ms faster for Brotli. Tail intervals were wider; for cycle restoration the 95th-percentile difference ranged from −1.134 to +4.857 ms. These measurements covered byte edits in real libraries.
 
