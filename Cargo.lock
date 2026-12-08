@@ -6920,7 +6920,7 @@ dependencies = [
  "bald-args-elf",
  "bald-binary-read",
  "bald-dynamic",
- "bald-elf-ppc64",
+ "bald-elf-arch-dynamic",
  "bald-elf-s390x",
  "bald-elf-types",
  "bald-error",
@@ -16482,6 +16482,7 @@ dependencies = [
  "anyhow",
  "bald-aarch64-memtag",
  "bald-elf-abi",
+ "bald-elf-arch-dynamic",
  "bald-elf-ppc32",
  "bald-elf-relr",
  "bald-elf-s390x",
@@ -17859,6 +17860,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-script-dot-offset"
+version = "1.0.0"
+dependencies = [
+ "bald-script-env",
+ "bald-script-expr",
+ "bald-script-operators",
+ "bald-script-parse",
+ "bald-script-sections",
+]
+
+[[package]]
 name = "bald-script-early"
 version = "1.0.0"
 dependencies = [
@@ -17905,12 +17917,14 @@ version = "1.0.0"
 dependencies = [
  "bald-error-core",
  "bald-relink-reuse",
+ "bald-script-dot-offset",
  "bald-script-env",
  "bald-script-env-methods",
  "bald-script-expr",
  "bald-script-name",
  "bald-script-operators",
  "bald-script-relro-types",
+ "bald-script-sections",
  "serde",
  "serde_json",
 ]

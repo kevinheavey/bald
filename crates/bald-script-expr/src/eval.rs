@@ -33,6 +33,9 @@ pub enum SymbolSection {
     Input(SectionRef),
 }
 type Error = bald_error::Diagnostic;
+fn forced(base: &Base) -> bool {
+    matches!(base, Base::ForcedAbsolute(_) | Base::ForcedInput(_))
+}
 fn malformed(diagnostic: Error) -> bald_error_core::Error {
     bald_error::categorize(bald_error_core::ErrorKind::InvalidInput, diagnostic)
 }
@@ -262,6 +265,8 @@ impl<'a> Evaluator<'a> {
                 | (_, forced @ (Base::ForcedAbsolute(_) | Base::ForcedInput(_) | Base::ForcedOffset(_))) => forced,
                 _ => Base::Absolute,
             },
+            // `ABSOLUTE(a) - ABSOLUTE(b)` is a number, as in GNU ld (gold PR 16389).
+            BinOp::Sub if forced(&l.base) && forced(&r.base) => Base::Absolute,
             BinOp::Sub => match l.base {
                 Base::ForcedAbsolute(s) => Base::Section(s),
                 Base::ForcedInput(s) => Base::Input(s),

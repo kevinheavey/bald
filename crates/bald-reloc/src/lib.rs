@@ -616,10 +616,12 @@ pub struct RelrLayout<'view, 'link> {
     pub deletions: &'view Deletions,
 }
 
-/// RELR writes a whole ABI word; x86-64's accepted narrow fields stay RELA.
+/// RELR writes a whole ABI word; x86-64's and sparc64's accepted narrow
+/// fields stay RELA.
 #[inline]
 pub fn relr_word_site(arch: Arch, rtype: u32) -> bool {
-    rtype != bald_elf_types::R_X86_64_32 || arch != Arch::X86_64
+    (rtype != bald_elf_types::R_X86_64_32 || arch != Arch::X86_64)
+        && (arch != Arch::Sparc64 || !bald_elf_arch_dynamic::typed_relative_site(arch, true, rtype))
 }
 
 /// GNU loaders require bytewise stores for misaligned SPARC/PowerPC words.

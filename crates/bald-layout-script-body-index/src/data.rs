@@ -49,7 +49,7 @@ fn evaluate(
     if dot && bald_layout_script_early::pending_dot(expression, &environment) {
         return Ok((environment.dot, bald_script_expr::eval::SymbolSection::Absolute));
     }
-    bald_script_eval_reuse::eval_assignment(expression, &environment, section, reuse, dot)
+    bald_script_eval_reuse::eval_assignment(expression, &environment, section, reuse, dot, environment.sc)
         .or_else(|error| bald_layout_script_early::defer(expression, &environment, error))
         .map_err(|message| anyhow::anyhow!("linker script: {message}"))
 }

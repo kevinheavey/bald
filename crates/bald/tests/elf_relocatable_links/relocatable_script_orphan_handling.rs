@@ -1,7 +1,8 @@
 #![cfg(target_os = "linux")]
 //! `--orphan-handling=error|warn` applies to a `-r -T` link too: GNU ld
 //! 2.44 names the input sections the script does not place; LLD 23 also
-//! its own `.note.GNU-stack` and symbol and section-name tables.
+//! its own `.note.GNU-stack`. Neither reports the symbol and section-name
+//! tables (gold PR 21682).
 
 use bald_test_support_base::bald_bfd_executable;
 use std::process::Command;
@@ -30,6 +31,6 @@ fn relocatable_script_reports_orphans() {
     assert!(!stderr.contains("`.got'") && !stderr.contains("`.symtab'"), "{stderr}");
     let (ok, stderr) = link("lld", "warn");
     assert!(ok && stderr.contains("`.foo'") && stderr.contains("`.note.GNU-stack'"), "{stderr}");
-    assert!(stderr.contains("`.symtab'") && !stderr.contains("`.comment'"), "{stderr}");
+    assert!(!stderr.contains("`.symtab'") && !stderr.contains("`.comment'"), "{stderr}");
     assert!(link("lld", "place").0);
 }

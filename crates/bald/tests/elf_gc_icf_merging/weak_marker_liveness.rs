@@ -121,7 +121,9 @@ fn collected_weak_markers_keep_shared_definitions() {
                 .arg(mode)
                 .arg(&object)
                 .arg(&library)
-                .arg("-Wl,--gc-sections")
+                // Explicit: Bald's default `-z nostart-stop-gc` (gold PR
+                // 31415) keeps `myset`, which then defines the markers.
+                .arg("-Wl,--gc-sections,-z,start-stop-gc")
                 .arg(format!("-Wl,-rpath,{}", t.dir.path().display()))
                 .arg("-o")
                 .arg(&image),

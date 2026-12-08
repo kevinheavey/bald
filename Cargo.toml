@@ -1120,6 +1120,7 @@ bald-script-class-state = { path = "crates/bald-script-class-state", version = "
 bald-script-clause-policy = { path = "crates/bald-script-clause-policy", version = "1.0.0" }
 bald-script-decls = { path = "crates/bald-script-decls", version = "1.0.0" }
 bald-script-dot = { path = "crates/bald-script-dot", version = "1.0.0" }
+bald-script-dot-offset = { path = "crates/bald-script-dot-offset", version = "1.0.0" }
 bald-script-early = { path = "crates/bald-script-early", version = "1.0.0" }
 bald-script-empty-policy = { path = "crates/bald-script-empty-policy", version = "1.0.0" }
 bald-script-env = { path = "crates/bald-script-env", version = "1.0.0" }

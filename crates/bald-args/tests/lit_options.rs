@@ -104,10 +104,11 @@ fn gcc_plugin_options_keep_their_single_dash_parser_form() {
 }
 
 #[test]
-fn start_stop_gc_uses_driver_default_and_last_explicit_option() {
+fn start_stop_gc_defaults_off_and_last_explicit_option_wins() {
     for program in ["ld.bfd", "ld.lld"] {
         for (flags, expected) in [
-            (vec![], program == "ld.lld"),
+            // Not LLD's default: a marker reference keeps its array (gold PR 31415).
+            (vec![], false),
             (vec!["-z", "start-stop-gc"], true),
             (vec!["-z", "nostart-stop-gc"], false),
             (vec!["-z", "start-stop-gc", "-z", "nostart-stop-gc"], false),
