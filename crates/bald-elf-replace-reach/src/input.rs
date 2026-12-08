@@ -64,3 +64,32 @@ pub fn ordinary(object: &Object<'_>, properties: bool) -> bool {
     }
     true
 }
+
+/// Visit the target contribution of one ordinary static relocation. A
+/// weak undefined name without a selected provider creates no GC edge.
+#[inline]
+pub fn edge<N: Copy>(
+    row: bald_elf_replace_elf::Rela,
+    symbols: &[bald_elf_replace_elf::Symbol],
+    local: impl FnOnce(usize) -> Option<N>,
+    global: impl FnOnce(usize) -> Option<N>,
+    ask: &mut dyn FnMut(N),
+) -> Option<()> {
+    use bald_elf_types::{R_X86_64_64, R_X86_64_PLT32, STB_WEAK};
+    if !matches!(row.kind, R_X86_64_PC32 | R_X86_64_PLT32 | R_X86_64_64) {
+        return None;
+    }
+    let index = row.sym as usize;
+    let symbol = symbols.get(index)?;
+    if symbol.binding() == STB_LOCAL {
+        if !symbol.in_section() {
+            return None;
+        }
+        ask(local(symbol.shndx as usize)?);
+    } else if let Some(target) = global(index) {
+        ask(target);
+    } else if symbol.binding() != STB_WEAK || symbol.shndx != 0 {
+        return None;
+    }
+    Some(())
+}

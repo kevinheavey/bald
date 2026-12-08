@@ -8,10 +8,7 @@ use bald_elf_replace_image::Image;
 use bald_elf_replace_inputs::Shelf;
 use bald_elf_replace_object::Object;
 use bald_elf_replace_reach::{input::ordinary, walk};
-use bald_elf_types::{
-    EM_X86_64, R_X86_64_64, R_X86_64_PC32, R_X86_64_PLT32, STB_GLOBAL, STB_LOCAL, STB_WEAK, STT_FUNC, STT_NOTYPE,
-    STT_OBJECT,
-};
+use bald_elf_types::{EM_X86_64, STB_GLOBAL, STB_LOCAL, STB_WEAK, STT_FUNC, STT_NOTYPE, STT_OBJECT};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 const SHF_GNU_RETAIN: u64 = 0x20_0000;
@@ -182,27 +179,11 @@ fn analyze<'a>(
     }
     let edges = |(file, section): (usize, usize), ask: &mut dyn FnMut((usize, usize))| {
         let object = &files[file].1;
-        for rela in object.relocations_of(section) {
-            if !matches!(rela.kind, R_X86_64_PC32 | R_X86_64_PLT32 | R_X86_64_64) {
-                return None;
-            }
-            let sym = rela.sym as usize;
-            let symbol = object.symbols.get(sym)?;
-            let target = if symbol.binding() == STB_LOCAL {
-                if !symbol.in_section() || object.ignored_by_patch(symbol.shndx as usize) {
-                    return None;
-                }
-                (file, symbol.shndx as usize)
-            } else if let Some(&target) = definitions.get(object.symbol_name(sym)) {
-                target
-            } else if symbol.binding() == STB_WEAK {
-                continue;
-            } else {
-                return None;
-            };
-            ask(target);
-        }
-        Some(())
+        let local = |index| (!object.ignored_by_patch(index)).then_some((file, index));
+        let global = |index| definitions.get(object.symbol_name(index)).copied();
+        object.visit_relocations(section, |row| {
+            bald_elf_replace_reach::input::edge(row, &object.symbols, local, global, ask)
+        })
     };
     let mark = |(file, section): (usize, usize)| !std::mem::replace(&mut masks[file][section], true);
     if walk::walk::<_, Vec<_>>(roots, mark, edges).is_none() {

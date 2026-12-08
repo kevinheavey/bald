@@ -351,6 +351,18 @@ impl Symbol {
 }
 
 impl Rela {
+    /// Visit every ELF64 RELA row, declining an incomplete final record.
+    pub fn visit(table: &[u8], mut visit: impl FnMut(Self) -> Option<()>) -> Option<()> {
+        let (rows, rest) = table.as_chunks::<RELA_SIZE>();
+        if !rest.is_empty() {
+            return None;
+        }
+        for row in rows {
+            visit(Self::read(row, 0)?)?;
+        }
+        Some(())
+    }
+
     /// Pair this ELF field with the planner's target for its exact symbol index.
     #[inline]
     pub fn resolve<T: Copy>(&self, targets: &[Option<T>]) -> Option<((u32, u64, i64), T)> {

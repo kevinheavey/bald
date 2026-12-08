@@ -3602,6 +3602,7 @@ version = "1.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-elf-replace-eh",
+ "bald-elf-replace-elf",
  "bald-elf-replace-object",
  "bald-elf-types",
  "bald-input-cache-io",
