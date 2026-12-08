@@ -1,77 +1,43 @@
-//! One fixed-layout transition, starting from an image and section cache
-//! produced independently for the previous input. The same postcondition is
-//! the precondition for the next edit.
+//! One fixed-layout transition, starting from an independently recorded cache
+//! and relocated image. Its postcondition supplies the next edit's precondition.
+mod cache;
 mod object;
+
 use self::object::Edit;
-use bald_input_cache_fingerprint::{PatchBlobInputs, PatchBlobPlan};
-use bald_input_cache_patch::{CachedPatch, PatchCandidate, PatchPlan, build_patch_file};
-use bald_input_cache_types::SectionCopyRecord;
-use bald_input_fingerprint::{fingerprint_for_cache, probe_hash};
-use bald_input_types::SectionId;
-use bald_output_patch_validate::{ValidatedPatchOperation, validate_patch_plan};
-use bald_output_patch_windows::copy_window;
+use bald_input_cache_notes::DecodedCacheNotes;
+use bald_input_cache_patch::{PatchCandidate, PatchPlan};
+use bald_input_fingerprint::probe_hash;
+use bald_input_name::NameHashContext;
+use bald_input_storage::LinkStorage;
+use bald_output_io::{OutputMode, OutputTransaction};
+use std::path::Path;
 
-const BLOB: usize = 256;
-const SIZE: usize = 0;
-const HASH: usize = 8;
-const ENTRY_TIME: usize = 64;
-
-fn checksum_field() -> std::ops::Range<usize> {
-    let at = bald_input_cache_format::CacheEntryRecord::patch_check_field_offset(ENTRY_TIME);
-    at..at + 4
-}
-
-fn recorded(data: &[u8]) -> Vec<u8> {
-    let fingerprint = fingerprint_for_cache(data, true, &|i| matches!(i, 1 | 2), &[]).unwrap();
-    let jobs = [
-        SectionCopyRecord::new(SectionId::from_usize_unchecked(1), 4, 6),
-        SectionCopyRecord::new(SectionId::from_usize_unchecked(2), 16, 16),
-    ];
-    let encoding = PatchBlobPlan::new(PatchBlobInputs {
-        fingerprint: &fingerprint,
-        jobs: &jobs,
-        deletions: &[],
-        symtab_slots: &[],
-        dynsym_slots: &[],
-        fde_slots: &[],
-        incremental: true,
-        data,
-        has_dynsym: false,
-        symtab_off: 0,
-        dynsym_off: 0,
-    })
-    .unwrap();
-    let mut cache = vec![0; BLOB + encoding.encoded_len()];
-    encoding.encode_into(&mut cache[BLOB..]).unwrap();
-    let check = bald_input_cache_check::blob_check(&cache[BLOB..]);
-    cache[checksum_field()].copy_from_slice(&check.to_le_bytes());
-    cache[SIZE..SIZE + 8].copy_from_slice(&(data.len() as u64).to_le_bytes());
-    cache[HASH..HASH + 8].copy_from_slice(&probe_hash(data).to_le_bytes());
-    cache
-}
-
-fn apply(cache: &mut [u8], image: &mut [u8], data: Vec<u8>) -> bool {
+fn apply(cache_path: &Path, path: &Path, data: Vec<u8>) -> bool {
+    let image = std::fs::read(path).unwrap();
     let hash = probe_hash(&data);
-    let cached =
-        CachedPatch { patch: &cache[BLOB..], patch_file_off: BLOB, entry_mtime_off: ENTRY_TIME, incremental: true };
-    let candidate = PatchCandidate {
-        cache_path: "edit.o",
-        path: "edit.o",
-        renamed: false,
-        size: data.len() as u64,
-        mtime_ns: 0,
-        chash: u64::from_le_bytes(cache[HASH..HASH + 8].try_into().unwrap()),
-        size_field_off: SIZE,
-        mtime_field_off: 24,
-        chash_field_off: HASH,
-        path_field_off: 0,
+    let time = cache::time(&data);
+    let file = {
+        let storage = LinkStorage::new();
+        let loaded = bald_input_cache_format::load(&storage, cache_path).unwrap();
+        let note = DecodedCacheNotes::decode(loaded.notes, loaded.notes_off).unwrap().cursor.next_note().unwrap();
+        let candidate = PatchCandidate {
+            cache_path: note.path,
+            path: note.path,
+            renamed: false,
+            size: note.size,
+            mtime_ns: note.mtime_ns,
+            chash: note.content_hash,
+            size_field_off: note.size_field_offset,
+            mtime_field_off: note.mtime_field_offset,
+            chash_field_off: note.content_hash_field_offset,
+            path_field_off: note.path_field_offset,
+        };
+        let Some(file) = bald_elf_archive_patch::build(&loaded, &image, &candidate, data.into(), hash, Some(time))
+        else {
+            return false;
+        };
+        file
     };
-    let Some(mut file) = build_patch_file(Some(cached), &candidate, data.into(), hash, None, image) else {
-        return false;
-    };
-    let previous_check = u32::from_le_bytes(cache[checksum_field()].try_into().unwrap());
-    file.new_patch_check =
-        bald_elf_archive_patch::updated_patch_check(&file, &cache[BLOB..], BLOB, previous_check).unwrap();
     let plan = PatchPlan {
         lld: false,
         metadata: None,
@@ -81,36 +47,43 @@ fn apply(cache: &mut [u8], image: &mut [u8], data: Vec<u8>) -> bool {
         files: vec![file],
         build_id: None,
     };
-    let Ok(validated) = validate_patch_plan(image, &plan) else { return false };
-    for op in validated.into_parts().0 {
-        let ValidatedPatchOperation::Window(patch) = op else { panic!("unexpected operation on a fixed slot") };
-        copy_window(&mut image[patch.output().as_range()], &patch);
+    let tx = OutputTransaction::default();
+    if bald_output_patch::patch_output_mode(path, &plan, &tx, OutputMode::Regular).is_err() {
+        return false;
     }
-    assert!(super::write_patch_fields(&plan, &mut |offset, bytes| {
-        cache[offset..offset + bytes.len()].copy_from_slice(bytes);
-        true
-    }));
+    tx.commit().unwrap();
+    let cache_file = std::fs::OpenOptions::new().read(true).write(true).open(cache_path).unwrap();
+    assert!(super::write_patch_fields(&plan, &mut |offset, bytes| super::write_exact_at(&cache_file, bytes, offset)));
+    assert!(super::reseal_notes(&cache_file));
     true
 }
 
-fn transition(old: Edit, new: Edit) {
-    let mut image = old.image();
-    let mut cache = recorded(&old.object());
-    let object = new.object();
-    let accepted = apply(&mut cache, &mut image, object);
-    assert_eq!(accepted, old.symbol == new.symbol && old.addend == new.addend);
+fn transition(old: Edit, new: Edit, incremental: bool, dir: &Path, names: &NameHashContext) {
+    let path = dir.join("image");
+    let cache_path = dir.join("cache");
+    std::fs::write(&path, old.image()).unwrap();
+    std::fs::write(&cache_path, cache::recorded(&old.object(), incremental, names)).unwrap();
+    let accepted = apply(&cache_path, &path, new.object());
+    assert_eq!(accepted, old.symbol == new.symbol && old.addend == new.addend, "{old:?} -> {new:?}");
     let expected = if accepted { new } else { old };
-    assert_eq!(image, expected.image());
-    assert_eq!(cache, recorded(&expected.object()));
+    assert_eq!(std::fs::read(path).unwrap(), expected.image());
+    assert!(
+        std::fs::read(cache_path).unwrap() == cache::recorded(&expected.object(), incremental, names),
+        "cache differs for {old:?} -> {new:?}, incremental={incremental}"
+    );
 }
 
 #[test]
 fn every_transition_in_the_edit_sequence_preserves_the_next_starting_state() {
     let edits: Vec<_> =
         (0..16).map(|i| Edit { code: i & 1, data: (i >> 1) & 1, symbol: i & 4 != 0, addend: i & 8 != 0 }).collect();
+    let dir = tempfile::tempdir().unwrap();
+    let names = NameHashContext::default();
     for &old in &edits {
         for &new in &edits {
-            transition(old, new);
+            for incremental in [true, false] {
+                transition(old, new, incremental, dir.path(), &names);
+            }
         }
     }
 }

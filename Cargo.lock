@@ -4109,10 +4109,10 @@ name = "bald-fast-relink-commit"
 version = "1.0.0"
 dependencies = [
  "bald-elf-archive-patch",
+ "bald-elf-incr-route",
  "bald-elf-types",
  "bald-env",
  "bald-fast-relink-plan",
- "bald-input-cache-check",
  "bald-input-cache-fingerprint",
  "bald-input-cache-format",
  "bald-input-cache-io",
@@ -4124,8 +4124,11 @@ dependencies = [
  "bald-input-cache-types",
  "bald-input-fingerprint",
  "bald-input-name",
+ "bald-input-patch-spans",
  "bald-input-storage",
  "bald-input-types",
+ "bald-output-io",
+ "bald-output-patch",
  "bald-output-patch-validate",
  "bald-output-patch-windows",
  "bald-performance-policy",
