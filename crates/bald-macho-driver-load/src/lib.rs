@@ -21,7 +21,8 @@ pub fn load<'link>(
     diagnostics: &bald_args_diagnostics::Diagnostics,
     phase: &mut dyn FnMut(&str),
 ) -> Result<LoadedInputs<'link>> {
-    if !request.options.explicit_platform_version {
+    // ld64 -r, as libtool and cctools run it, takes the target from the objects.
+    if !request.options.explicit_platform_version && !request.relocatable {
         anyhow::bail!("must specify -platform_version");
     }
     if request.options.dependency_info.is_some() {
@@ -215,15 +216,20 @@ pub fn load<'link>(
         bald_macho_eh_prune::implicit::validate_frame_targets(object)
     };
     let personality_failure = (state.objects.par_iter()).position_first(|object| frame_check(object).is_err());
+    let platform_version = match request.options.explicit_platform_version {
+        true => request.options.platform_version,
+        false => (state.objects.iter().find_map(macho_input::MachoObject::build_version))
+            .unwrap_or(request.options.platform_version),
+    };
     for (index, object) in state.objects.iter().enumerate() {
         if request.options.platform_variant.is_none_or(|variant| u32::from(object.platform) != variant.0) {
-            object.validate_platform(request.options.platform_version.0)?;
+            object.validate_platform(platform_version.0)?;
         }
         let target = request
             .options
             .platform_variant
             .filter(|variant| u32::from(object.platform) == variant.0)
-            .unwrap_or(request.options.platform_version);
+            .unwrap_or(platform_version);
         let minimum = object.minimum_os(target.0)?;
         if minimum > target.1 {
             let version = |value: u32| format!("{}.{}.{}", value >> 16, value >> 8 & 255, value & 255);

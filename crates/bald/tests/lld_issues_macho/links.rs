@@ -241,7 +241,6 @@ fn lld_139439_relocation_to_the_end_of_a_literal_section() {
 /// `-keep_private_externs` and `-no_compact_unwind`, and cctools' strip
 /// without `-arch`, which ld64 then takes from the first object.
 #[test]
-#[ignore = "Bald shares LLD #161645: a link without -arch fails with \"must specify -arch\" instead of using the objects' architecture"]
 fn lld_161645_relocatable_link_without_arch_uses_the_object_architecture() {
     let Some(lab) = Lab::new() else { return };
     let object = lab.cc(

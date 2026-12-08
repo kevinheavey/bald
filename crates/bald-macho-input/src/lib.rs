@@ -244,6 +244,21 @@ impl<'link> MachoObject<'link> {
         Ok(0)
     }
 
+    /// Its `(platform, minimum, sdk)` from its version command, if it has
+    /// one: what ld64 targets when no `-platform_version` is given.
+    pub fn build_version(&self) -> Option<(u32, u32, u32)> {
+        if self.platform == 0 {
+            return None;
+        }
+        let header: MachHeader64 = read_at(self.data, 0, "Mach-O header").ok()?;
+        let sdk = (command_iter(self.data, &header).ok()?).find_map(|(_, command, bytes)| match command.cmd {
+            bald_macho_types::LC_BUILD_VERSION => read_at::<u32>(bytes, 16, "SDK version").ok(),
+            0x24 | 0x25 | 0x2f | 0x30 => read_at::<u32>(bytes, 12, "SDK version").ok(),
+            _ => None,
+        });
+        Some((u32::from(self.platform), self.minimum_os, sdk.unwrap_or(self.minimum_os)))
+    }
+
     /// An explicit target can link only dylibs or synthetic sections.
     pub fn empty(cputype: i32) -> Self {
         const HEADER: &[u8] = b"\xcf\xfa\xed\xfe\x0c\0\0\x01\0\0\0\0\x01\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0";
