@@ -233,7 +233,14 @@ pub fn classify<'link, const HEADER_START: bool>(
             if global.visibility == 0 {
                 global.visibility = 3;
             }
-        } else if !inputs.relocatable && startof_sizeof_target(global.name()).is_some_and(&mut have_section) {
+        } else if !inputs.relocatable
+            && let Some(section) = startof_sizeof_target(global.name())
+            && (have_section(section)
+                || section_names::script_present(inputs.script_layout, section)
+                || (output_names.get_or_insert_with(|| alloc_output_names(inputs.files)))
+                    .binary_search(&section)
+                    .is_ok())
+        {
             // Linker-made and private to this module: hidden, never
             // exported or preempted (GNU ld PR 21593).
             global.def = Definition::LinkerDefined;
