@@ -346,7 +346,7 @@ pub fn resolve_finish<'link>(
         && !symbols.ld_lld
         && dsos.iter().any(|dso| dso.refs.iter().any(|r| r.name == b"__executable_start"));
     let dynamic_spare = if standard_symbols && !relocatable && !dsos.is_empty() {
-        bald_resolve_types::STANDARD_LINKER_SYMBOLS
+        bald_resolve_name_rules::STANDARD_LINKER_SYMBOLS
             .iter()
             .filter(|&&name| mid.lookup_def(name).is_none() && dsos.iter().any(|dso| dso.defs.contains_key(name)))
             .count()
@@ -441,7 +441,7 @@ pub fn resolve_finish<'link>(
             bald_script_gc_roots::without_absent(script, script_reads, &|name| {
                 // Reserved families can be synthesized after this table probe.
                 !name.starts_with(b"_")
-                    && !bald_resolve_types::STANDARD_LINKER_SYMBOLS.contains(&name)
+                    && !bald_resolve_name_rules::STANDARD_LINKER_SYMBOLS.contains(&name)
                     && bald_resolve_types::lookup_gidx(&shards, name_hash_keys, name).is_none()
                     && !assigned_symbols
                         .get_or_init(|| {
@@ -508,7 +508,7 @@ pub fn resolve_finish<'link>(
     }
     // Define DSO-provided standard bounds and DSO-referenced section markers.
     if !relocatable {
-        let standard = (bald_resolve_types::STANDARD_LINKER_SYMBOLS.iter()).filter(|&&name| {
+        let standard = (bald_resolve_name_rules::STANDARD_LINKER_SYMBOLS.iter()).filter(|&&name| {
             standard_symbols
                 && lookup_gidx(&shards, name_hash_keys, name).is_none()
                 && dsos.iter().any(|dso| dso.defs.contains_key(name))

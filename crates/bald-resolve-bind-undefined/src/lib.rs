@@ -1,6 +1,7 @@
 use bald_args_elf::{UndefAction, Unresolved};
 use bald_elf_types::{Arch, STT_TLS};
 use bald_input_types::{DsoId, FileRef, GlobalId};
+use bald_resolve_name_rules::{phys_start_stop_target, start_stop_spells, start_stop_suffix, start_stop_target};
 use bald_resolve_section_names as section_names;
 use bald_resolve_section_names::alloc_output_names;
 use bald_resolve_shard_state::UndefinedClassification;

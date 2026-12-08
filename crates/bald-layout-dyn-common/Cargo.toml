@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-resolve-name-rules.workspace = true
 anyhow.workspace = true
 bald-binary-read.workspace = true
 bald-error.workspace = true

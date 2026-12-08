@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-resolve-name-rules.workspace = true
 bald-layout-ifunc-aliases.workspace = true
 bald-layout-symbol-range.workspace = true
 bald-got-types.workspace = true

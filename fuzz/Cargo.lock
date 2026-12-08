@@ -2131,7 +2131,7 @@ dependencies = [
  "bald-memory-advice",
  "bald-performance-policy",
  "bald-rayon",
- "bald-resolve-types",
+ "bald-resolve-name-rules",
  "bald-script-targets",
  "bald-script-text",
  "bald-script-types",
@@ -3781,6 +3781,13 @@ dependencies = [
  "bald-rayon",
  "bald-response",
  "bald-response-bytes",
+ "rustc-hash",
+]
+
+[[package]]
+name = "bald-resolve-name-rules"
+version = "1.0.0"
+dependencies = [
  "rustc-hash",
 ]
 
@@ -5970,7 +5977,7 @@ name = "bald-wrap-rename"
 version = "2.0.0"
 dependencies = [
  "bald-input-storage",
- "bald-resolve-types",
+ "bald-resolve-name-rules",
  "rustc-hash",
 ]
 
