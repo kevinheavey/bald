@@ -109,26 +109,44 @@ impl Taken {
     }
 
     /// Tells whether one range taken holds the whole of (start, size).
-    pub fn holds(mut self) -> impl Fn(u64, u64) -> bool {
-        self.all.sort_unstable();
-        let mut most = 0;
-        let ends: Vec<(u64, u64)> = (self.all.iter())
-            .map(|&(at, len)| {
-                most = most.max(at.saturating_add(len));
-                (at, most)
-            })
-            .collect();
-        move |start, size| {
-            let after = ends.partition_point(|&(at, _)| at <= start);
-            after > 0 && start.saturating_add(size) <= ends[after - 1].1
-        }
+    pub fn holds(self) -> impl Fn(u64, u64) -> bool {
+        holding_index(self.all)
     }
 }
 
 /// Tells whether one of `ranges` (start, size) holds the whole of a range
 /// asked about: an object of thousands of sections asks for each of them.
 pub fn holding(ranges: impl Iterator<Item = (u64, u64)>) -> impl Fn(u64, u64) -> bool {
-    Taken { all: ranges.collect(), ..Taken::default() }.holds()
+    holding_index(ranges.collect())
+}
+
+fn holding_index(mut ranges: Vec<(u64, u64)>) -> impl Fn(u64, u64) -> bool {
+    ranges.sort_unstable_by_key(|&(at, _)| at);
+    // A range inside the previous owner cannot extend its reach. The
+    // retained ends increase, so only the last eligible owner needs testing.
+    ranges.dedup_by(|next, previous| holds_from(*previous, next.0, next.1));
+    move |start, size| last_eligible(&ranges, start).is_some_and(|&owner| holds_from(owner, start, size))
+}
+
+fn last_eligible(mut owners: &[(u64, u64)], start: u64) -> Option<&(u64, u64)> {
+    if owners.first()?.0 > start {
+        return None;
+    }
+    // Each window starts with an eligible owner. Both halves have the same
+    // length, sharing the middle entry when the length is odd.
+    while owners.len() > 1 {
+        let half = owners.len() / 2;
+        owners =
+            std::hint::select_unpredictable(owners[half].0 <= start, &owners[half..], &owners[..owners.len() - half]);
+    }
+    owners.first()
+}
+
+/// Containment once the owner is known to start at or before `start`.
+fn holds_from((at, len): (u64, u64), start: u64, size: u64) -> bool {
+    let (max_offset, too_large) = len.overflowing_sub(size);
+    // Test both bounds without branching on the requested size.
+    !too_large & (start - at <= max_offset)
 }
 
 // Keep the best-fit ordering (size, then start). Every stored room has a
@@ -243,6 +261,8 @@ impl Own {
 
 #[cfg(kani)]
 mod collision_proofs;
+#[cfg(kani)]
+mod holding_proofs;
 #[cfg(kani)]
 mod proofs;
 

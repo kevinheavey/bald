@@ -1,0 +1,50 @@
+use super::{holding, holds_from, last_eligible};
+
+fn owns((at, len): (u64, u64), (start, size): (u64, u64)) -> bool {
+    at <= start && u128::from(start) + u128::from(size) <= u128::from(at) + u128::from(len)
+}
+
+#[kani::proof]
+fn the_offset_test_is_exact_for_every_eligible_owner() {
+    let owner: (u64, u64) = kani::any();
+    let query: (u64, u64) = kani::any();
+    kani::assume(owner.0 <= query.0);
+    assert_eq!(holds_from(owner, query.0, query.1), owns(owner, query));
+}
+
+#[kani::proof]
+fn removing_a_contained_owner_preserves_every_query() {
+    let (earlier, later, query): ((u64, u64), (u64, u64), (u64, u64)) = kani::any();
+    kani::assume(earlier.0 <= later.0 && holds_from(earlier, later.0, later.1));
+    assert!(!owns(later, query) || owns(earlier, query));
+}
+
+#[kani::proof]
+fn the_last_eligible_retained_owner_decides_containment() {
+    let (earlier, later, query): ((u64, u64), (u64, u64), (u64, u64)) = kani::any();
+    kani::assume(earlier.0 <= later.0 && later.0 <= query.0);
+    kani::assume(!holds_from(earlier, later.0, later.1));
+    assert_eq!(holds_from(later, query.0, query.1), owns(earlier, query) || owns(later, query));
+}
+
+#[kani::proof]
+#[kani::unwind(5)]
+fn three_unsorted_owners_match_an_exhaustive_search() {
+    let ranges: [(u64, u64); 3] = kani::any();
+    let query: (u64, u64) = kani::any();
+    let indexed = holding(ranges.into_iter());
+    assert_eq!(indexed(query.0, query.1), ranges.iter().any(|&r| owns(r, query)));
+}
+
+#[kani::proof]
+#[kani::unwind(34)]
+fn search_returns_the_last_match_for_every_partition_through_32_owners() {
+    let len = usize::from(kani::any::<u8>());
+    let eligible = usize::from(kani::any::<u8>());
+    kani::assume(eligible <= len && len <= 32);
+    // On sorted starts, the binary search sees precisely a matching prefix.
+    // Distinct sizes identify which entry it actually returned.
+    let owners: [(u64, u64); 32] = std::array::from_fn(|i| (u64::from(i >= eligible), i as u64));
+    let found = last_eligible(&owners[..len], 0);
+    assert_eq!(found.map(|&(_, id)| id), eligible.checked_sub(1).map(|i| i as u64));
+}
