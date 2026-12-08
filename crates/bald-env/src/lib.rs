@@ -159,6 +159,9 @@ vars! {
     /// Resolve with the symbol-model rewrite's resolver too and panic if
     /// any symbol's definition differs.
     InternalVerifySymbolDb = "BALD_INTERNAL_VERIFY_SYMBOL_DB",
+    /// Resolve through the symbol db (`1`), or both ways, panicking if the
+    /// results differ (`verify`); for the symbol-model rewrite.
+    InternalDbMid = "BALD_INTERNAL_DB_MID",
     /// Cargo's inherited GNU jobserver description.
     CargoMakeFlags = "CARGO_MAKEFLAGS",
     /// GNU Make flags, including jobserver authentication.
@@ -597,6 +600,15 @@ pub fn no_onepass() -> bool {
 }
 pub fn verify_onepass() -> bool {
     checked(switch(Var::InternalVerifyOnepass).map(Option::unwrap_or_default))
+}
+/// `BALD_INTERNAL_DB_MID`: `None` for today's resolution, `Some(false)` for
+/// the symbol db's, `Some(true)` for both, compared.
+pub fn db_mid() -> Option<bool> {
+    match get(Var::InternalDbMid) {
+        Some(value) if value == "verify" => Some(true),
+        Some(value) if value == "1" => Some(false),
+        _ => None,
+    }
 }
 pub fn verify_symbol_db() -> bool {
     checked(switch(Var::InternalVerifySymbolDb).map(Option::unwrap_or_default))

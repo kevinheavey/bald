@@ -2309,6 +2309,7 @@ dependencies = [
  "bald-relative-report",
  "bald-relink-reuse",
  "bald-resolve-comdat",
+ "bald-resolve-db-mid",
  "bald-resolve-shards",
  "bald-script-object-values",
  "bald-script-page-types",
@@ -2360,6 +2361,7 @@ dependencies = [
  "bald-lto-abi",
  "bald-output-io",
  "bald-rayon",
+ "bald-resolve-db-mid",
  "bald-resolve-dso-types",
  "bald-resolve-run",
  "bald-resolve-shards",
@@ -16792,6 +16794,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-resolve-db-mid"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bald-args-diagnostics",
+ "bald-elf-error-policy",
+ "bald-elf-types",
+ "bald-env",
+ "bald-input-storage",
+ "bald-input-types",
+ "bald-join",
+ "bald-rayon",
+ "bald-resolve-binding",
+ "bald-resolve-names",
+ "bald-resolve-shard-state",
+ "bald-resolve-shards",
+ "bald-resolve-types",
+ "bytemuck",
+]
+
+[[package]]
 name = "bald-resolve-defsym"
 version = "1.0.0"
 dependencies = [
@@ -17469,7 +17492,7 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-shards"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",

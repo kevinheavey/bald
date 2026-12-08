@@ -385,6 +385,7 @@ fn common_align(value: u64) -> u64 {
 /// Phases 1–2 of resolution: every object-file definition decided, the
 /// per-file tables written shard-encoded. `resolve_finish` holds the rest
 /// so a gc mark can run concurrently with it.
+#[derive(Clone, Copy)]
 pub struct ResolvePolicy<'a> {
     pub relocatable: bool,
     pub allow_multiple_def: bool,

@@ -63,7 +63,7 @@ pub struct ResolutionRequest<'a, 'link> {
     pub dso_indices: &'a [usize],
     pub merge_pipeline: Option<(&'a [usize], &'a bald_layout_bin_merge_scan::MergePipeline<'link>)>,
     pub bin_options: bald_layout_bin_types::options::BinOptions<'a>,
-    pub phase1: bald_resolve_shards::Phase1<'link>,
+    pub phase1: bald_resolve_db_mid::Early<'link>,
     pub discarded: Vec<Option<Vec<bool>>>,
     pub gc_work: GcWork<'link>,
 }
@@ -289,7 +289,7 @@ pub fn run<'link>(
     let (resolve_arm, pre_core) = bald_join::join(
         rayon::current_num_threads() == 1,
         || -> anyhow::Result<ResolveArm<'link>> {
-            let mid = bald_resolve_shards::resolve_mid(
+            let mid = bald_resolve_db_mid::resolve(
                 input_context.storage(),
                 files,
                 symbol_discarded.as_deref().unwrap_or(&discarded),
@@ -301,6 +301,7 @@ pub fn run<'link>(
                     lld_duplicates: resolve.lld_duplicates,
                     demangle: diag.demangles(),
                 },
+                resolve.wrap.is_empty(),
             );
             if bald_env::verify_symbol_db() && resolve.wrap.is_empty() {
                 bald_resolve_symbol_db::check::verify(

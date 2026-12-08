@@ -1294,3 +1294,35 @@ without the check too), all 18 scorecard workloads and all 21 README links.
 Not yet covered: `--wrap` links (the check skips them) and the per-name
 state the walk also merges (visibility, TLS bits, lost copies, strong
 references, COMMON size and alignment, UNIQUE history, duplicate errors).
+
+### Milestone 3 step 1 (2026-12-08): the db builds `ResolveMid`, slower
+
+`bald-resolve-db-mid` produces today's `ResolveMid` (Globals, `file_globals`,
+shard maps, errors, history, undefined and TLS lists) from the symbol db, so
+consumers can move one by one. Names are numbered by shard: defined names in
+first-definition order, then undefined names. A name with one plain
+definition takes it, and its references fold order-free facts (first strong
+reference, first reference type, GNU's first typed one, strictest
+visibility) into per-name atomics. Flagged names (several definitions,
+COMMON, UNIQUE, TLS, variant calling conventions, discarded or excluded
+copies, no definition) replay a port of the walk over their own occurrences.
+`BALD_INTERNAL_DB_MID=verify` runs both and compares every row's record and
+the aggregates by name; `=1` takes the db path alone (outputs differ only in
+`.symtab` order). Off by default.
+
+Timing (11 pairs, CCD0): stage-gc x16 +6..+10 ms, stage-resolve x16 +4 ms,
+dead-4000-f128 +4 ms, Zed debug +43 ms. Stage timers on Zed: definition
+scatter 17 ms, tables 13, row pass 25, undefined 3, replay 1, Global records
+31, rest 4 (93 ms against today's phase 1 + walk at ~54 ms). Running the db
+front inside the COMDAT/GC-precompute join instead made stage-gc worse
+(+16 ms): it only contends for memory there.
+
+What this says about the rewrite's payoff: milestone 1's prototype skipped
+work a complete resolver needs (per-row ids for definitions, flags, facts,
+discarded copies). Re-timed with discarded copies dropped it takes ~31 ms on
+Zed, and the complete front ~58 ms, against ~54 ms for today's phase 1 and
+walk. The cost is memory traffic over every row (three passes over symbols
+and metadata, a hash probe per row), which any design pays; per-occurrence
+precedence was never the expensive part. Records (`Global`, 56 B per name)
+cost another ~31 ms on Zed and ~13 ms on stage-gc and go away only when
+their consumers do.
