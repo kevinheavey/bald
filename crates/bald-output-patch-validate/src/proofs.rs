@@ -41,3 +41,16 @@ fn original_field_matches_eager_restoration() {
         "both ends of the field are partially repaired"
     );
 }
+
+// Build a typed input to downstream writer proofs. The array widths ensure
+// the absolute relocation occupies the first eight of the twelve input bytes.
+impl<'a> crate::ValidatedWindowPatch<'a> {
+    pub fn fixed_absolute_for_proof(input: &'a [u8; 12], start: usize, image: &[u8]) -> Self {
+        use bald_input_patch_spans::{PatchWindow, union::WindowView};
+
+        let end = start.checked_add(input.len()).unwrap();
+        assert!(end <= image.len());
+        let output = ValidatedRange { start, end };
+        Self { output, input, windows: WindowView::Explicit(&[PatchWindow { start: 0, end: 8 }]), slot: output }
+    }
+}
