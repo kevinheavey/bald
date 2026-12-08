@@ -3,7 +3,6 @@ use crate::support::{link, linked, tool};
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::{available, read_at_va};
-use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -276,14 +275,13 @@ fn dynamic_slot(image: &Path, rtype: &str, symbol: &str) -> u64 {
     u64::from_str_radix(line.split_whitespace().next().unwrap(), 16).unwrap()
 }
 
-/// The addend of an `R_RISCV_TLSDESC_HI20` (`%tlsdesc_hi(lv+8)`) is always
-/// added to the descriptor's GOT address, and never to the TP-offset slot of a
-/// descriptor relaxed to initial-exec, whatever the personality. GNU ld 2.44
-/// `-shared` points the `auipc`/`ld` at `lv`'s descriptor itself; bald GNU mode
-/// points 8 bytes into it, so the `ld a1` reads the descriptor's argument word
-/// and the `jalr` jumps to it. LLD 23 relaxing `%tlsdesc_hi(ext+4)` of an
-/// imported thread-local to initial-exec loads from `ext`'s
-/// `R_RISCV_TLS_TPREL64` slot + 4; bald ld.lld mode loads from the slot.
+/// The addend of an `R_RISCV_TLSDESC_HI20` (`%tlsdesc_hi(lv+8)`) names an
+/// offset into the thread-local, never into its GOT entry. GNU ld 2.44
+/// `-shared` drops it (GNU ld PR 34262) and LLD 23 adds it to the slot's
+/// address; Bald refuses a library's descriptor with an addend, which has
+/// no room for it, in both personalities. An executable relaxing
+/// `%tlsdesc_hi(ext+4)` of an imported thread-local to initial-exec loads
+/// from a slot whose `R_RISCV_TLS_TPREL64` carries the +4.
 #[test]
 fn a34_riscv_08_tlsdesc_hi20_addends_follow_each_personality() {
     if !tools() {
@@ -302,24 +300,11 @@ fn a34_riscv_08_tlsdesc_hi20_addends_follow_each_personality() {
          addi a0, a0, %tlsdesc_add_lo(.Lc)\n jalr t0, 0(a1), %tlsdesc_call(.Lc)\n\
          .section .tbss,\"awT\",@nobits\n.globl lv\nlv: .zero 16\n",
     );
-    // The pinned 2.44 build scripts/build-gnu-ld.sh installs, else the host's.
-    let pinned = Path::new("/opt/bald-test/binutils-2.44-riscv64-linux-gnu/bin/riscv64-linux-gnu-ld");
-    let gnu = if pinned.is_file() { pinned.to_path_buf() } else { PathBuf::from("riscv64-linux-gnu-ld") };
-    for (name, linker, lld) in [
-        ("gnu-reference", gnu, false),
-        ("gnu", bald_as(dir, "ld.bfd"), false),
-        ("lld-reference", reference_lld_path(Flavor::LdLld), true),
-        ("lld", bald_as(dir, "ld.lld"), true),
-    ] {
-        if name == "gnu-reference" && !available(linker.to_str().unwrap()) {
-            eprintln!("skipping GNU reference row: riscv64-linux-gnu-ld unavailable");
-            continue;
-        }
-        // RISC-V TLS descriptors came after binutils 2.42, whose ld crashes on them.
-        if name == "gnu-reference" && !bald_test_support_base::elf_tools::gnu_ld_since(&linker, (2, 44)) {
-            eprintln!("skipping GNU reference row: riscv64-linux-gnu-ld predates 2.44's TLS descriptors");
-            continue;
-        }
+    for name in ["gnu", "lld"] {
+        let linker = bald_as(dir, &format!("ld.{}", if name == "gnu" { "bfd" } else { "lld" }));
+        let out = Command::new(&linker).current_dir(dir).args(["-shared", "main.o", "-o", "lib.so"]).output().unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.code() == Some(1) && stderr.contains("non-zero addend"), "{name}: {stderr}");
         let mut previous = None;
         let library = format!("{name}-ext.so");
         let output = format!("{name}-out");
@@ -330,34 +315,20 @@ fn a34_riscv_08_tlsdesc_hi20_addends_follow_each_personality() {
                         Command::new(&linker).current_dir(dir).env("BALD_CACHE", &cache).args(args).output().unwrap();
                     assert!(out.status.success(), "{name} {args:?}: {}", String::from_utf8_lossy(&out.stderr));
                 };
-                if lld {
-                    run(&["-shared", "ext.o", "-o", &library]);
-                    run(&["main.o", &library, "-o", &output]);
-                } else {
-                    run(&["-shared", "main.o", "-o", &output]);
-                }
+                run(&["-shared", "ext.o", "-o", &library]);
+                run(&["main.o", &library, "-o", &output]);
                 let image = dir.join(&output);
                 let loads = auipc_load_targets(&image);
-                let slot = if lld {
-                    let slot = dynamic_slot(&image, "R_RISCV_TLS_TPREL64", "ext");
-                    assert_eq!(loads.len(), 1, "{name}: one initial-exec load: {loads:x?}");
-                    assert_eq!(loads[0].1, slot + 4, "{name}: initial-exec slot plus addend");
-                    slot
-                } else {
-                    let slot = dynamic_slot(&image, "R_RISCV_TLSDESC", "lv");
-                    let ext = dynamic_slot(&image, "R_RISCV_TLSDESC", "ext");
-                    assert_eq!(loads.len(), 2, "{name}: two descriptor loads: {loads:x?}");
-                    assert_eq!(loads[0].1, slot, "{name}: GNU drops lv's descriptor addend");
-                    assert_eq!(loads[1].1, ext, "{name}: GNU drops ext's descriptor addend");
-                    slot
-                };
-                let (text_address, text_size) = section(&image, ".text");
-                let current = (
-                    slot,
-                    loads,
-                    read_at_va(&image, text_address, text_size as usize),
-                    read_at_va(&image, slot, if lld { 8 } else { 16 }),
+                let slot = dynamic_slot(&image, "R_RISCV_TLS_TPREL64", "ext");
+                assert_eq!(loads.len(), 1, "{name}: one initial-exec load: {loads:x?}");
+                assert_eq!(loads[0].1, slot, "{name}: the initial-exec slot itself");
+                let relocs = tool("llvm-readelf", &["-r", "-W"], &image);
+                assert!(
+                    relocs.lines().any(|line| line.contains("R_RISCV_TLS_TPREL64") && line.contains("ext + 4")),
+                    "{name}: the slot's offset carries the addend: {relocs}"
                 );
+                let (text_address, text_size) = section(&image, ".text");
+                let current = (slot, loads, read_at_va(&image, text_address, text_size as usize));
                 if let Some(previous) = &previous {
                     assert_eq!(&current, previous, "{name}: cold and cached instructions, targets and slot bytes");
                 }

@@ -5978,6 +5978,7 @@ dependencies = [
  "bald-reloc-scan",
  "bald-reloc-scan-ppc64",
  "bald-resolve-types",
+ "bald-riscv-emit-relocs",
  "bald-script-expr",
  "bald-x86-got-relax",
  "rustc-hash",
@@ -7455,6 +7456,7 @@ dependencies = [
  "bald-reloc-records",
  "bald-resolve-types",
  "bald-riscv-encoding",
+ "memchr",
  "rustc-hash",
 ]
 
@@ -12201,6 +12203,7 @@ dependencies = [
  "bald-output-plt",
  "bald-output-plt-ppc64",
  "bald-resolve-types",
+ "bald-riscv-encoding",
  "bald-test-support-output-section",
  "bald-tlsdesc-types",
  "bald-x86-retpoline",
@@ -12977,6 +12980,7 @@ dependencies = [
  "bald-output-plt-ppc64",
  "bald-output-section-bits",
  "bald-reloc-scan-ppc32",
+ "bald-riscv-encoding",
  "bald-test-support-output-section",
  "bald-veneer-pads",
  "bald-x86-retpoline",
@@ -16802,6 +16806,7 @@ dependencies = [
  "bald-dynamic",
  "bald-elf-abi",
  "bald-elf-types",
+ "bald-got-types",
  "bald-input-types",
  "bald-layout-placement",
  "bald-layout-types",
@@ -17777,6 +17782,18 @@ version = "1.1.0"
 dependencies = [
  "anyhow",
  "bald-elf-types",
+]
+
+[[package]]
+name = "bald-riscv-emit-relocs"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-abi",
+ "bald-elf-types",
+ "bald-input-types",
+ "bald-layout-placement",
+ "bald-reloc-records",
+ "rustc-hash",
 ]
 
 [[package]]
