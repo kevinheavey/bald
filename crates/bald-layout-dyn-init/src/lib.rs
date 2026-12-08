@@ -135,23 +135,6 @@ pub fn configure_interpreter(
     }
 }
 
-/// LLD's explicit interpreter is retained even without dynamic symbols.
-pub fn configure_static_interpreter(
-    outsecs: &mut bald_layout_script_types::OutSecs,
-    requested: bool,
-    interp: &str,
-    script: Option<&bald_script_sections::Sections>,
-) {
-    if requested
-        && !script.is_some_and(|script| {
-            script.place(script.linker_file(), b".interp", bald_elf_types::SHF_ALLOC)
-                == Some(bald_script_sections::Place::Discard)
-        })
-    {
-        configure_interpreter(outsecs, true, false, interp);
-    }
-}
-
 /// Whether an input-owned `.interp` suppresses the generated interpreter.
 pub fn interpreter_has_inputs(outsecs: &OutSecs, placements: &[&mut [bald_layout_placement::Placement]]) -> bool {
     outsecs.by_name.get(b".interp".as_slice()).is_some_and(|&section| {

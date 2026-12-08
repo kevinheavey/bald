@@ -176,7 +176,6 @@ fn lld_58349_big_endian_arm_branches_are_encoded_correctly() {
 /// `--no-wchar-size-warning` (they silence build-attribute compatibility
 /// warnings); LLD rejects them as unknown, breaking GCC-oriented builds.
 #[test]
-#[ignore = "Bald shares LLD #59071: as ld.lld it rejects --no-enum-size-warning and --no-wchar-size-warning"]
 fn lld_59071_accepts_enum_and_wchar_size_warning_switches() {
     if !mc_targets(ARM) {
         return;

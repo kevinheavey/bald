@@ -155,7 +155,7 @@ pub fn write_extraction_reports<'a>(
     }
     if let Some(path) = reports.why_extract {
         let mut out = std::io::BufWriter::new(
-            bald_output_io::create_artifact(path, output_transaction)
+            bald_output_io::create_failure_report(path, output_transaction)
                 .with_context(|| format!("cannot write --why-extract {}", path.display()))?,
         );
         writeln!(out, "reference\textracted\tsymbol")?;

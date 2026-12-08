@@ -55,6 +55,9 @@ struct TransactionState {
     published: Vec<Effect>,
     /// Written outputs' views, still mapped (see `hold_mapping`).
     mappings: Vec<MmapMut>,
+    /// Keys of reports a failed link still leaves behind (see
+    /// `create_failure_report`).
+    kept_on_failure: Vec<PathBuf>,
 }
 
 type Effect = Box<dyn FnOnce() + Send>;
@@ -279,7 +282,7 @@ impl OutputTransaction {
     }
 
     fn roll_back(&mut self) -> Result<()> {
-        let TransactionState { touched, displaced, published, mappings, .. } =
+        let TransactionState { touched, mut displaced, published, mappings, kept_on_failure, .. } =
             std::mem::take(self.state.get_mut().unwrap_or_else(|p| p.into_inner()));
         // Unmapped first: a mapped file cannot be removed.
         drop(mappings);
@@ -289,10 +292,33 @@ impl OutputTransaction {
         }
 
         let mut failures = Vec::new();
+        let mut superseded = Vec::new();
         for output in touched.into_iter().rev() {
+            if kept_on_failure.contains(&output.key) {
+                // A report that explains the failure is published, and the
+                // file it replaced is not put back.
+                if let Location::Staged { working } = &output.location {
+                    self.staging.unstage(&output.path);
+                    match bald_output_stage::publish(working, &output.path) {
+                        Ok(aside) => superseded.extend(aside),
+                        Err(error) => failures.push(format!("cannot write {}: {error}", output.path.display())),
+                    }
+                }
+                displaced.retain(|old| {
+                    let kept = old.original == output.path;
+                    if kept {
+                        superseded.push(old.aside.clone());
+                    }
+                    !kept
+                });
+                continue;
+            }
             if let Err(error) = remove_tracked_output(&self.staging, &output) {
                 failures.push(error.to_string());
             }
+        }
+        for aside in superseded {
+            let _ = std::fs::remove_file(aside);
         }
         for old in displaced.into_iter().rev() {
             if old.identity.is_none() || bald_output_stage::entry_identity(&old.aside).ok() != old.identity {
@@ -496,6 +522,17 @@ pub fn create_artifact(path: &Path, transaction: &OutputTransaction) -> Result<s
     }
     transaction.check_artifact(path)?;
     open_in_place(path, transaction, OutputMode::Regular, false).map(|(file, _)| file)
+}
+
+/// `create_artifact` for a report that helps explain a failed link
+/// (`--why-extract`): a rollback publishes it instead of removing it.
+pub fn create_failure_report(path: &Path, transaction: &OutputTransaction) -> Result<std::fs::File> {
+    let file = create_artifact(path, transaction)?;
+    if path.as_os_str() != "-" && !bald_special_output::is_special(path) {
+        let key = transaction.path_key(path)?;
+        transaction.state().kept_on_failure.push(key);
+    }
+    Ok(file)
 }
 
 /// This process's standard output as a file of its own. Whatever the

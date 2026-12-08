@@ -138,7 +138,6 @@ fn lld_243642_relocation_section_past_the_file_is_rejected() {
 /// (`.data..ro_after_init`, flags WAM, entsize 8) that clang can emit with
 /// `--save-temps=obj`; GNU ld accepts it.
 #[test]
-#[ignore = "Bald shares LLD #211500: ld.lld -r rejects a writable SHF_MERGE section"]
 fn lld_211500_relocatable_link_accepts_writable_merge_section() {
     if !host_has(&["yaml2obj", "readelf"]) {
         return;
