@@ -494,11 +494,10 @@ def run(args) -> None:
     artifact_directory = ((args.artifact_root / directory.name) if args.artifact_root
                           else directory / "artifacts")
     artifact_directory.mkdir(parents=True, exist_ok=False)
-    # A clean checkout does not establish which sources produced an existing
-    # target/release binary. Build into a new run-owned directory: transferred
-    # source mtimes and another branch's Cargo fingerprints cannot make this
-    # experiment silently measure a stale executable.
-    candidate_build = directory / "candidate-build"
+    # A persistent target directory shared with bench-windows-apps.py rebuilds
+    # only what changed; the report records the commit built and the binary's
+    # hash. The copy in the run directory cannot change under a later build.
+    candidate_build = args.repo / "target" / "bench-candidate"
     build_command = ["cargo", "build", "--locked", "--release", "-p", "bald",
                      "--target-dir", str(candidate_build)]
     print(f"Building candidate {revision} in {candidate_build}", flush=True)
@@ -507,12 +506,14 @@ def run(args) -> None:
                        check=True, timeout=1800)
     if git(args.repo, "rev-parse", "HEAD") != revision or git(args.repo, "status", "--porcelain"):
         raise RuntimeError("Candidate checkout changed during the build")
+    candidate = directory / "bald.exe"
+    shutil.copyfile(candidate_build / "release" / "bald.exe", candidate)
     linker, arguments, response, response_text, paths = capture_inputs(args.build, args.evidence)
     adapted = directory / "rad.rsp"
     adapted.write_text(replace_once(response_text, "/OPT:NOLLDTAILMERGE", ""), encoding="utf-8")
     before = inventory(paths)
 
-    binaries = {"bald": candidate_build / "release" / "bald.exe", "rad": args.rad}
+    binaries = {"bald": candidate, "rad": args.rad}
     if args.rad_large_pages:
         binaries["rad-large-pages"] = args.rad
     if args.include_lld:
