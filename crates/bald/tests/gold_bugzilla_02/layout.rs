@@ -220,7 +220,7 @@ fn pr_10876_shared_library_does_not_export_unreferenced_end() {
 /// dynamic reloc sections; gold crashed. The link must succeed without
 /// dynamic tags pointing at discarded sections.
 #[test]
-#[ignore = "Bald follows LLD here: ld.lld 18 also rejects `/DISCARD/ : { *(*) }` (discarding .shstrtab is not allowed) (gold PR 10887)"]
+#[ignore = "Bald has this bug (gold PR 10887): ld.lld 18 also rejects `/DISCARD/ : { *(*) }` (discarding .shstrtab is not allowed) (gold PR 10887)"]
 fn pr_10887_discard_everything_else_script_links() {
     let Some(f) = Fixture::new(&["as", "readelf"]) else { return };
     f.asm(
@@ -258,7 +258,7 @@ fn pr_10887_discard_everything_else_script_links() {
 /// laid out by descending alignment (or ascending with
 /// `--sort-common=ascending`).
 #[test]
-#[ignore = "Bald follows LLD here (gold PR 10931): accepts --sort-common but does not sort common symbols by alignment"]
+#[ignore = "Bald has this bug (gold PR 10931): accepts --sort-common but does not sort common symbols by alignment"]
 fn pr_10931_sort_common_orders_commons_by_alignment() {
     let Some(f) = Fixture::new(&["as", "nm"]) else { return };
     f.asm(
@@ -315,7 +315,7 @@ fn pr_10979_ttext_static_program_runs() {
 /// output, so a later `objcopy --add-gnu-debuglink` failed. Input
 /// `.gnu_debuglink` sections must be dropped, as GNU ld does.
 #[test]
-#[ignore = "Bald follows LLD here (gold PR 11072): copies input .gnu_debuglink sections into the output"]
+#[ignore = "Bald has this bug (gold PR 11072): copies input .gnu_debuglink sections into the output"]
 fn pr_11072_input_gnu_debuglink_is_dropped() {
     let Some(f) = Fixture::new(&["as", "objcopy", "readelf"]) else { return };
     f.asm("a", "\t.text\n\t.globl f\nf:\n\tret\n");

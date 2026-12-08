@@ -44,7 +44,7 @@ fn output_command_identity_controls_duplicate_name_prerequisites() {
 }
 
 #[test]
-fn section_at_keeps_first_load_anchor_independent_of_header_at() {
+fn section_at_keeps_its_own_load_address_independent_of_header_at() {
     let script = script(
         "PHDRS { text PT_LOAD AT(0x900000) FLAGS(5); }",
         ".text : AT(0x700000) { BYTE(1) } :text .probe : AT(0x900000) { BYTE(2) } :text",
@@ -55,7 +55,8 @@ fn section_at_keeps_first_load_anchor_independent_of_header_at() {
             .unwrap()
             .unwrap();
     assert_eq!(policy.place(0, 0x400000, 0x700000), 0x700000);
-    assert_eq!(policy.place(1, 0x500000, 0x900000), 0x800000);
+    // `.probe`'s own AT holds inside the segment, as in GNU ld (LLD #222593).
+    assert_eq!(policy.place(1, 0x500000, 0x900000), 0x900000);
 }
 
 #[test]

@@ -4,7 +4,7 @@ use bald_script_sections::Command;
 use std::num::NonZeroU32;
 
 #[test]
-fn declared_loads_use_first_member_lma_independently_of_phdr_at() {
+fn declared_loads_keep_member_lmas_independently_of_phdr_at() {
     for (lld, phdrs, first_at, probe_at, tail_at, probe_flags, tail_align, tail_address, expected) in [
         (
             false,
@@ -18,6 +18,7 @@ fn declared_loads_use_first_member_lma_independently_of_phdr_at() {
             [0x400000, 0x800000, 0x900000],
         ),
         (true, "", "", "AT(0x800000)", "AT(0x900000)", 2, 1, 0x600000, [0x400000, 0x800000, 0x900000]),
+        // Each section's own AT holds inside the LOAD, as in GNU ld (LLD #222593).
         (
             true,
             "PHDRS { a PT_LOAD; }",
@@ -27,7 +28,7 @@ fn declared_loads_use_first_member_lma_independently_of_phdr_at() {
             2,
             1,
             0x600000,
-            [0x400000, 0x500000, 0x600000],
+            [0x400000, 0x800000, 0x900000],
         ),
         (true, "PHDRS { a PT_LOAD AT(0x900000); }", "", "", "", 2, 1, 0x600000, [0x400000, 0x500000, 0x600000]),
         (

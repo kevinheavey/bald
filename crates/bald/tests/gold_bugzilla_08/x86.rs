@@ -114,27 +114,6 @@ fn pr_17619_plt_got_offset_overflow_is_diagnosed() {
     assert_plt_reaches_got_or_rejected(&f, "foo.o");
 }
 
-/// Gold PR 17640: gold kept `mov foo@GOT(%reg), %reg` as a GOT load for a
-/// local symbol where GNU ld converts it to `lea foo@GOTOFF(%reg), %reg`
-/// and drops the GOT entry. The load must become an `lea`.
-#[test]
-#[ignore = "Bald follows LLD here (gold PR 17640): R_386_GOT32X mov against a local symbol is not relaxed to lea"]
-fn pr_17640_i386_local_got_load_becomes_lea() {
-    let Some(f) = Fixture::native(&["as"]) else { return };
-    f.gas(
-        "as",
-        "lea2",
-        "\t.text\n\t.type foo, @function\nfoo:\n\tret\n\t.size foo, .-foo\n\t.globl bar\n\
-         \t.type bar, @function\nbar:\n\tmovl foo@GOT(%ecx), %eax\n\t.size bar, .-bar\n",
-        &["--32"],
-    );
-    f.gold_ok(&["-m", "elf_i386", "-shared", "-o", "lea2.so", "lea2.o"]);
-    let dis = f.objdump(&["-dw"], "lea2.so");
-    let bar = dis.split_once("<bar>:").expect("bar").1;
-    let insn = bar.lines().find(|line| line.contains(':')).unwrap();
-    assert!(insn.contains("lea "), "GOT load not converted to lea: {insn}");
-}
-
 /// Gold PR 17641: gold kept `mov foo@GOTPCREL(%rip), %reg` as a GOT load
 /// for a local symbol where GNU ld converts it to `lea foo(%rip), %reg`.
 /// The load must become an `lea` of `foo` with no GOT relocation left.

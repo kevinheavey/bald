@@ -53,7 +53,7 @@ fn lld_38982_inline_asm_undefined_symbols_in_lto() {
 /// explicit call or a non-LTO build takes the archive member; the archive
 /// member must win in both cases.
 #[test]
-#[ignore = "Bald shares LLD #57207: as ld.lld an LTO-generated libcall binds to the later .so instead of the earlier archive"]
+#[ignore = "Bald has this bug (LLD #57207): as ld.lld an LTO-generated libcall binds to the later .so instead of the earlier archive"]
 fn lld_57207_lto_libcall_prefers_earlier_archive() {
     let target = "armv7a-linux-androideabi32";
     if !clang_targets(target, true) || !tools_available(&["llvm-ar"]) {

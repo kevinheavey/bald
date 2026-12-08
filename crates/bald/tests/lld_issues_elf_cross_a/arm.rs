@@ -24,7 +24,6 @@ fn thumb_movw_imm(bytes: &[u8]) -> u64 {
 /// expressions and were placed at 0, and no range-extension thunks were made
 /// for their branches. GNU ld keeps both overlays at 0x1000 and adds stubs.
 #[test]
-#[ignore = "Bald shares LLD #41351: as ld.lld it places (OVERLAY) output sections at address 0"]
 fn lld_41351_overlay_sections_keep_their_addresses() {
     if !mc_targets(ARM) {
         return;
@@ -216,7 +215,7 @@ fn lld_59692_thumb_movw_brel_links() {
 /// because the region check uses the sum of the unmerged per-function
 /// EXIDX_CANTUNWIND entries; after merging, one entry (plus sentinel) fits.
 #[test]
-#[ignore = "Bald shares LLD #60599: in both personalities it keeps every input .ARM.exidx entry (merging only spares added ones), so the region overflows"]
+#[ignore = "Deliberate choice (LLD #60599): in both personalities it keeps every input .ARM.exidx entry (merging only spares added ones), so the region overflows"]
 fn lld_60599_merged_exidx_fits_its_memory_region() {
     let triple = "armv7a-none-eabi";
     if !mc_targets(triple) {

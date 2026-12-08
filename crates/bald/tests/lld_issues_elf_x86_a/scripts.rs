@@ -194,7 +194,6 @@ fn lld_45109_leading_exclude_file_before_file_pattern() {
 /// `.eh_frame_hdr` and so inside PT_GNU_EH_FRAME. That segment must cover
 /// `.eh_frame_hdr` alone.
 #[test]
-#[ignore = "Bald shares LLD #47031: a read-only orphan lands after .eh_frame_hdr inside PT_GNU_EH_FRAME"]
 fn lld_47031_orphan_not_placed_in_gnu_eh_frame_segment() {
     let Some(f) = Fixture::new(&["llvm-mc"]) else { return };
     let obj = f.asm(

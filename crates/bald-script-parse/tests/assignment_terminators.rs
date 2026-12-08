@@ -44,12 +44,17 @@ fn provide_and_hidden_need_their_outer_statement_terminator() {
     }
 }
 
+/// After an OVERLAY, `:text` and `=fill` are its trailer in both
+/// personalities, as in GNU ld; LLD read them as symbol names (LLD #222577).
 #[test]
-fn lld_punctuation_names_after_overlay_remain_valid_terminated_assignments() {
-    for name in [":text", "=0x90"] {
-        for suffix in ["", ";"] {
-            let text = script("overlay", &format!("{name} = 0x91{suffix}"));
-            assert_eq!(parse_linking_for(&text, None, false, true).is_ok(), suffix == ";", "{text}");
+fn punctuation_after_overlay_is_its_trailer() {
+    for lld in [false, true] {
+        for name in [":text", "=0x90"] {
+            for suffix in ["", ";"] {
+                let text = script("overlay", &format!("{name} = 0x91{suffix}"));
+                let ok = suffix.is_empty() && name == ":text";
+                assert_eq!(parse_linking_for(&text, None, false, lld).is_ok(), ok, "lld={lld} {text}");
+            }
         }
     }
 }
