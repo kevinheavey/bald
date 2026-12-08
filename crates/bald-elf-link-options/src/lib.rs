@@ -313,18 +313,23 @@ pub fn build(inputs: LinkOptionsInputs<'_>) -> Result<Options<'_>> {
         // whose float ABI or RVE bit disagrees with the first's (ld.lld
         // refuses it anyway).
         let relax = args.elf.linking.z_flags.no_warn_mismatch && !args.elf.linking.ld_lld;
-        let ld_lld = args.elf.linking.ld_lld;
         // GNU's only_data_sections exemption applies to regular objects, not
         // DSOs. Even an empty executable section still selects the object's ABI.
+        // Under ld.lld too: a `-b binary` blob (e_flags 0) makes no float-ABI
+        // claim (LLD #51490), and a shared library's float ABI binds the
+        // calls made into it (LLD #143023).
         let code_flags = files
             .iter()
             .filter(|file| file.e_machine == arch.e_machine())
-            .filter(|file| ld_lld || file.sections.iter().any(|s| s.sh_flags & bald_elf_types::SHF_EXECINSTR != 0))
+            .filter(|file| file.sections.iter().any(|s| s.sh_flags & bald_elf_types::SHF_EXECINSTR != 0))
             .map(|file| file.e_flags);
-        let mut flags = code_flags.chain(dso_flags.filter(|_| !ld_lld)).peekable();
+        let mut flags = code_flags.clone().chain(dso_flags).peekable();
         let first = flags.peek().copied().unwrap_or(0);
         let flags = flags.filter(|&next| !relax || (first ^ next) & RISCV_ABI_SELECTORS == 0);
-        bald_riscv_eflags::merge_riscv_eflags(arch, flags)?
+        let merged = bald_riscv_eflags::merge_riscv_eflags(arch, flags)?;
+        // ld.lld's header describes the linked code only: a library's RVC
+        // says nothing about this module.
+        if args.elf.linking.ld_lld { bald_riscv_eflags::merge_riscv_eflags(arch, code_flags)? } else { merged }
     } else if arch.is_sh4() {
         // GNU ld merges regular objects only; libc.so says sh4 while crt1.o
         // says sh1, and the output claims what the linked code needs.

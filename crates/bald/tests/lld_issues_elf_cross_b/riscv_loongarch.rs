@@ -7,7 +7,6 @@ use crate::support::{Case, disassemble, section, stderr, symbol_value, view};
 /// double-float output ("can't link soft-float modules with double-float
 /// modules").
 #[test]
-#[ignore = "Bald shares LLD #143023: ld.lld mode ignores a shared library's RISC-V float ABI"]
 fn lld_143023_riscv_float_abi_of_shared_library_is_checked() {
     let Some(c) = Case::new(&["llvm-mc"]) else { return };
     let bar = ".globl bar\n.type bar,@function\nbar: ret\n";
