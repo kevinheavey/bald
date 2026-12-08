@@ -1405,3 +1405,39 @@ on Zed, and it arrives only when `GlobalId` and `file_globals` are gone:
 3. Resolution produces `canonical` directly (definitions map, references
    resolved, replay for flagged names) and the walk, `Global` and
    `file_globals` go.
+
+## Wild's model, read from its source (2026-12-08, late): the migration's stages
+
+Read in `wild/libwild/src` (resolution.rs `resolve_symbols_and_select_archive_entries`,
+`process_object`, `resolve_sections_for_object`; layout.rs `handle_section_load_request`,
+`load_section`; elf.rs `process_relocation`, `classify_symbol_relocation`):
+
+- One resolution: every definition goes into the map once; one parallel traversal resolves
+  undefined symbols (`definitions_out[i] = map lookup`) and requests archive members as it goes.
+  A defined symbol is its own id. No dense name numbering, no per-name merged record.
+- Sections are classified once per loaded object (`resolve_section`: name, alignment, a rule
+  lookup) into `SectionSlot`s; relocations are parsed then.
+- GC is the layout traversal: loading a section walks its relocations once, and per relocation
+  resolves `symbol_db.definition(local_symbol_id)` (one array read), requests the target
+  section's load, and accounts GOT/PLT/dynamic needs (Bald's relocation scan) in the same pass.
+  Only reached sections' relocations are read. Debug relocations are left to write time.
+- Dead symbols cost a flag check in layout's per-file, per-symbol passes.
+
+Bald resolves twice (extraction's onepass map, then phase 1 + numbering + walk), precomputes GC
+edges and referenced-global bits for every section, resolves every referenced global's target
+before marking (`gc_early`), and needs dead-globals bits so layout's per-global passes can skip
+dead definitions. Measured: reusing extraction keys for numbering is slower (key order scatters
+the walk); a db front with today's per-name records is at parity. The gap is the data model.
+
+Stages (each measured on stage-gc, dead-4000, stage-resolve, stage-select and Zed; outputs
+byte-identical):
+
+1. Lazy GC traversal: the per-file precompute keeps only the cheap per-section facts (pins,
+   collectable bits, `.eh_frame` FDE skeleton, personalities); a section's relocation edges are
+   read when the drain first marks it, globals resolved through resolution's output
+   (`file_globals` + `def_sections`) with a per-global target cache. Deferred relocation checks
+   move with them (only reached sections' tables are read). Dead-globals bits come from the
+   definitions' sections after marking. The relink cache's precomputed edges: keep for cached
+   inputs or drop.
+2. Relocation scan fused into the traversal (Wild's `process_relocation`).
+3. Per-file, per-symbol layout values and flags; then retire per-name records and the walk.
