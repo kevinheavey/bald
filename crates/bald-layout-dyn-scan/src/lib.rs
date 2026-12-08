@@ -515,7 +515,7 @@ pub fn scan_prepare(
         resolution,
         &preemptible,
         loader_weak,
-        bald_reloc::imports_ignored_strong(files, shared, lld_exports, loader_present),
+        bald_reloc::imports_ignored_strong(shared, lld_exports, loader_present),
         !lld_exports
             && !shared
             && dynamic_undefined_weak != Some(true)

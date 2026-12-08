@@ -103,7 +103,6 @@ fn pr_16710_shared_library_honours_dynamic_linker() {
 /// binds it or reports it.
 /// Checks that it is in .dynsym and the program does not crash.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 22126): an ignored undefined symbol is dropped from a dynamic executable, which then calls address 0"]
 fn pr_22126_ignored_undefined_symbol_stays_a_dynamic_import() {
     if !elf_x86_64_host() || !have(&["gcc"]) {
         return;

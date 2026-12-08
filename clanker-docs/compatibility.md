@@ -133,6 +133,9 @@ reference linkers and known limitations.
 - Under `--gc-sections` a name only collected code referenced is no import,
   and an `--as-needed` library nothing live uses is not needed (lld; GNU ld
   keeps the library).
+- An undefined reference ignored with `--unresolved-symbols` or
+  `--noinhibit-exec` stays a dynamic import wherever a loader runs, so the
+  loader binds or reports it; GNU ld 2.44 resolves it to 0 outside RISC-V.
 - Undefined weak references stay in `.dynsym` and writable words naming them
   are symbolic relocations, except in i386, x86-64, RISC-V and LoongArch
   position-dependent executables (and GNU-mode x86 PIEs for data-only

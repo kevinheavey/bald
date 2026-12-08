@@ -182,8 +182,9 @@ fn dropped_provider_warns_in_pie_and_no_undefined_shared_output() {
         );
         assert!(String::from_utf8_lossy(&result.stderr).contains("warning"));
         assert!(!readelf_stdout(&["-Wd"], &image).contains("NEEDED"));
-        if flags == ["-pie"] {
-            assert_eq!(Command::new(&image).status().unwrap().code(), Some(0));
-        }
+        // The ignored reference stays a dynamic import, which the loader
+        // binds or reports, rather than a silent 0 (GNU ld PR 22126).
+        let dynsym = readelf_stdout(&["--dyn-syms", "-W"], &image);
+        assert!(dynsym.lines().any(|line| line.contains(" UND ") && line.ends_with(" s0")), "{dynsym}");
     }
 }
