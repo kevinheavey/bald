@@ -1,5 +1,7 @@
 #!/usr/bin/env -S uv run --managed-python --python 3.13 --script
 """Guard the cross-target corpus generator and link harness without toolchains."""
+from pathlib import Path
+import tempfile
 import unittest
 
 from script_support import load_script
@@ -8,6 +10,7 @@ from script_support import load_script
 GEN = load_script('generate-cross-elf-corpus.py', 'cross_corpus')
 BENCH = load_script('bench-cross-elf.py', 'cross_bench')
 LINUX_CROSS = load_script('bench-linux-cross.py', 'linux_cross_bench')
+PREPARE = load_script('prepare-linux-cross.py', 'linux_cross_prepare')
 
 
 class GeneratorTests(unittest.TestCase):
@@ -58,20 +61,24 @@ class GeneratorTests(unittest.TestCase):
 
 
 class HarnessTests(unittest.TestCase):
-    def test_linux_cross_compares_with_the_reference_lld_unless_told(self):
-        calls = []
-        original = LINUX_CROSS.reference_lld
-        LINUX_CROSS.reference_lld = lambda flavor: calls.append(flavor) or f'/ref/{flavor}'
-        try:
-            base = ['--result', 'r.json']
-            args = LINUX_CROSS.parser().parse_args(base)
-            self.assertEqual(LINUX_CROSS.lld_tools(args), ('/ref/ld64.lld', '/ref/lld-link'))
-            args = LINUX_CROSS.parser().parse_args(
-                base + ['--ld64-lld', '/x/ld64.lld', '--lld-link', '/x/lld-link'])
-            self.assertEqual(LINUX_CROSS.lld_tools(args), ('/x/ld64.lld', '/x/lld-link'))
-            self.assertEqual(calls, ['ld64.lld', 'lld-link'])
-        finally:
-            LINUX_CROSS.reference_lld = original
+    def test_linux_cross_workloads_name_a_reference_for_every_flavor(self):
+        flavors = {flavor for flavor, _ in PREPARE.RUST_TARGETS.values()} | {'darwin', 'link'}
+        self.assertLessEqual(flavors, set(LINUX_CROSS.REFERENCE))
+        self.assertEqual(PREPARE.REFERENCE, LINUX_CROSS.REFERENCE)
+
+    def test_recorded_links_are_relocated_into_the_workload(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            for path in ('inputs/src/main.o', 'inputs/usr/lib/crt2.o', 'inputs/usr/lib/libc.a'):
+                (directory / path).parent.mkdir(parents=True, exist_ok=True)
+                (directory / path).write_bytes(b'')
+            argv = ['-m', 'i386pep', '-o', 'out/a.exe', 'main.o', '/usr/lib/../lib/crt2.o',
+                    '-L/usr/lib', '-L', '/usr/lib', '-L/missing', '-lc', '--gc-sections']
+            arguments, built = PREPARE.relocate(argv, Path('/src'), directory)
+        self.assertEqual(built, Path('/src/out/a.exe'))
+        self.assertEqual(arguments, ['-m', 'i386pep', '-o', '{output}', 'inputs/src/main.o',
+                                     'inputs/usr/lib/crt2.o', '-Linputs/usr/lib', '-L',
+                                     'inputs/usr/lib', '-L/missing', '-lc', '--gc-sections'])
 
     def test_a_crash_is_never_a_plausible_run(self):
         self.assertTrue(BENCH.plausible((0, '123\n')))

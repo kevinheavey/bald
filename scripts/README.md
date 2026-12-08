@@ -57,6 +57,7 @@ Each script's `--help` (or docstring) has its options.
 | Qualify a build on one host | `scripts/bench-qualify.sh OUT BALD MOLD INPUTS REFERENCE` | |
 | Diagnose a candidate on large C++ | `scripts/bench-article.py` | |
 | Cross-target ELF screens | `scripts/generate-cross-elf-corpus.py`, `scripts/bench-cross-elf.py` | |
+| Mach-O and PE links on Linux | `scripts/prepare-linux-cross.py WORK`, then `scripts/bench-linux-cross.py WORK/* --result R.json` | Synthetic dylibs/DLLs plus ripgrep cross-compiled to arm64 macOS (stub libSystem, no SDK) and MinGW x86-64. Each workload is a self-contained directory; replays against the pinned LLD and checks exports/imports, without running the output. |
 | Synthetic benchmark | `scripts/bench.sh` | |
 | Section-ordering effects | `scripts/bench-section-ordering.py` | |
 | Real linked programs | `scripts/corpus-check.sh` | |
