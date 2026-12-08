@@ -810,7 +810,9 @@ fn pr_12152_sparc64_stab_ua32_overflow_is_not_an_error() {
     assert_eq!(b11_sym(&out, "_start"), 0x1_0000_0000);
     let (_, stab) = b11_section(&out, ".stab");
     let entries: Vec<(u8, u16, u32)> = stab
-        .chunks_exact(12)
+        .as_chunks::<12>()
+        .0
+        .iter()
         .map(|entry| {
             let desc = u16::from_be_bytes([entry[6], entry[7]]);
             (entry[4], desc, u32::from_be_bytes(entry[8..12].try_into().unwrap()))

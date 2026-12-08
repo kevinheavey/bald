@@ -59,7 +59,7 @@ fn lld_158011_emit_relocs_eh_frame_relocations_avoid_record_headers() {
     let relocations = list.iter().find(|s| s.kind == 4 && s.name == ".rela.eh_frame").expect(".rela.eh_frame");
     let records = &bytes[relocations.offset as usize..(relocations.offset + relocations.size) as usize];
     let mut checked = 0;
-    for record in records.chunks_exact(24) {
+    for record in records.as_chunks::<24>().0 {
         let kind = u64_at(record, 8) as u32;
         if kind == 0 {
             continue; // R_X86_64_NONE

@@ -50,7 +50,6 @@ fn prepare(outputs: &[OutputSection], order: &[OutputSectionId], lld: bool, tls:
         ldata_segment: None,
         bss_placed: false,
         data_cursor_placed: false,
-        placed_data: None,
         empty_text_cursor: None,
         empty_rodata_cursor: None,
         empty_data_cursor: Default::default(),

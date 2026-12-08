@@ -309,8 +309,8 @@ fn pr_34266_riscv_versioned_variant_cc_ifunc_sets_the_dynamic_tag() {
     assert!(dynamic.contains("VARIANT_CC") || dynamic.contains("0x0000000070000001"), "{dynamic}");
 }
 
-/// PR ld/34267: objects using x3 as the global pointer (Tag_RISCV_x3_reg_usage
-/// 1) and as a temporary (3) linked without complaint. Checks the mix is
+/// PR ld/34267: objects using x3 as the global pointer (Tag_RISCV_x3_reg_usage 1)
+/// and as a temporary (3) linked without complaint. Checks the mix is
 /// refused in final and relocatable links, while two GP users link.
 #[test]
 fn pr_34267_riscv_conflicting_x3_reg_usage_is_refused() {
