@@ -398,9 +398,15 @@ impl W {
     ) -> Value {
         let saved = self.path("side-module.wasm");
         std::fs::copy(path, &saved).unwrap();
-        let helper = self.obj("host_callback", "int callback(int x) { return x*2; }", &[]);
+        // Every loader uses the same wasm32 host function, including when the side module is wasm64.
+        static HOST_CALLBACK: OnceLock<Vec<u8>> = OnceLock::new();
         let host = self.path("host-callback.wasm");
-        self.run_ok(LLD, &argv(&[&"--no-entry", &"--export=callback", &helper, &"-o", &host]));
+        let bytes = HOST_CALLBACK.get_or_init(|| {
+            let helper = self.obj("host_callback", "int callback(int x) { return x*2; }", &[]);
+            self.run_ok(LLD, &argv(&[&"--no-entry", &"--export=callback", &helper, &"-o", &host]));
+            read(&host)
+        });
+        std::fs::write(&host, bytes).unwrap();
         let table64 = indirect_table_is_64(&saved);
         let js = SHARED_LOADER
             .replace("EXPRESSION", expression)
