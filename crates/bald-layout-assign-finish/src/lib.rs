@@ -213,12 +213,14 @@ pub fn finish<'link>(inputs: FinishInputs<'_, 'link>) -> Result<Layout<'link>> {
         .collect::<Result<_>>()?;
 
     // GNU ld roots the entry like a -u name; one only that root names is
-    // still missing, and the image falls back as for no symbol at all.
+    // still missing, and the image falls back as for no symbol at all. So
+    // is an import nothing provides, as a shared library's (GNU ld PR 5533).
     let defined = resolution
         .lookup(entry)
         .filter(|g| {
             !(matches!(g.def, Definition::WeakUndef)
-                && g.strong_ref() == Some(bald_resolve_types::StrongReference::Forced))
+                && g.strong_ref() == Some(bald_resolve_types::StrongReference::Forced)
+                || matches!(g.def, Definition::Dynamic { source, .. } if source.dso().is_none()))
         })
         .and_then(|g| g.value());
     let entry_addr = match defined {

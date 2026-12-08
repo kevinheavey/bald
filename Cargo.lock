@@ -935,6 +935,7 @@ name = "bald-arm-exidx"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "bald-arm-exidx-elide",
  "bald-binary-read",
  "bald-elf-arm",
  "bald-elf-types",
@@ -946,6 +947,19 @@ dependencies = [
  "bald-layout-placement",
  "bald-layout-script-types",
  "bald-rayon",
+ "rustc-hash",
+]
+
+[[package]]
+name = "bald-arm-exidx-elide"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-arm",
+ "bald-elf-types",
+ "bald-input-types",
+ "bald-layout-merge-types",
+ "bald-layout-placement",
+ "bald-layout-script-types",
  "rustc-hash",
 ]
 
@@ -6629,6 +6643,7 @@ dependencies = [
  "bald-elf-abi",
  "bald-elf-types",
  "bald-error",
+ "bald-error-core",
  "bald-input-relocations",
  "bald-input-storage",
  "bald-input-types",
@@ -8358,6 +8373,7 @@ dependencies = [
  "bald-lto-index",
  "bald-lto-rescan",
  "bald-lto-resolution",
+ "bald-lto-saved-objects",
  "bald-lto-symbols",
  "bald-resolve-extract",
  "bald-resolve-extract-globs",
@@ -8422,7 +8438,6 @@ dependencies = [
  "bald-input-storage",
  "bald-input-types",
  "bald-llvm-irsymtab",
- "bald-llvm-lto-types",
  "bald-lto",
  "bald-lto-abi",
  "bald-lto-assembly",
@@ -8961,6 +8976,20 @@ name = "bald-lto-runtime-symbols"
 version = "1.0.0"
 dependencies = [
  "rustc-hash",
+]
+
+[[package]]
+name = "bald-lto-saved-objects"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-llvm-irsymtab",
+ "bald-llvm-lto-types",
+ "bald-lto-abi",
+ "bald-lto-assembly",
+ "bald-lto-index",
+ "rustc-hash",
+ "tempfile",
 ]
 
 [[package]]

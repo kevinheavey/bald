@@ -124,7 +124,7 @@ impl ImageEdits {
             });
             let offsets = bald_arm_exidx::finish(
                 out,
-                (files, &sections.icf_folded),
+                (files, &sections.icf_folded, &layout.relocations.deletions),
                 placements,
                 outsecs,
                 &layout.script.arm_exidx_spans,

@@ -364,10 +364,18 @@ pub fn scan_prepare(
     if shared {
         bald_layout_version_checks::undeclared(version_script, resolution, files, &explicit_ver, lld_exports)?;
     }
+    let hidden_base = bald_layout_version_checks::defaults::hidden_base_versions(&explicit_ver);
     explicit_ver.retain(|_, (version, _)| !version.is_empty());
     if let Some(script) = version_script {
         bald_layout_version_checks::check(script, resolution, files, no_undefined_version, &explicit_ver, diagnostics)?;
     }
+    bald_layout_version_checks::defaults::settle_defaults(
+        resolution,
+        version_script,
+        &export_node,
+        &mut explicit_ver,
+        hidden_base,
+    );
     if !shared
         && !export_dynamic
         && !lld_exports
@@ -515,7 +523,7 @@ pub fn scan_prepare(
         resolution,
         &preemptible,
         loader_weak,
-        bald_reloc::imports_ignored_strong(files, shared, lld_exports, loader_present),
+        bald_reloc::imports_ignored_strong(shared, lld_exports, loader_present),
         !lld_exports
             && !shared
             && dynamic_undefined_weak != Some(true)
@@ -545,9 +553,14 @@ pub fn scan_prepare(
     let has_interposable = gflags.iter().any(|&f| {
         f & bald_reloc_scan::GF_INTERPOSABLE != 0 || !lld_exports && pie && f & bald_reloc_scan::GF_UNDEFINED_WEAK != 0
     });
-    let has_absolute = gflags
-        .chunks(256)
-        .any(|chunk| chunk.iter().fold(false, |found, &f| found | bald_reloc_scan::absolute_global(f)));
+    // In a position-independent output a weak undefined bound locally is
+    // the absolute 0, as unreachable from PC-relative code as an absolute.
+    let pic = pie || shared;
+    let has_absolute = gflags.chunks(256).any(|chunk| {
+        chunk.iter().fold(false, |found, &f| {
+            found | bald_reloc_scan::absolute_global(f) | (pic && bald_reloc_scan::local_zero_weak(f))
+        })
+    });
     Ok(ScanPrepare {
         exports,
         dso_name_globals,

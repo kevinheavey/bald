@@ -2,7 +2,6 @@
 pub mod fat;
 pub mod generated;
 pub mod runtime;
-pub mod saved;
 use anyhow::{Result, bail};
 use bald_error::implementation::{io_context as io_lit, io_context_message as io_msg};
 use bald_gcc_lto_discovery::{default_lto_wrapper, default_plugin, select_llvm_plugin};

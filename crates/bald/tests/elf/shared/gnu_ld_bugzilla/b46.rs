@@ -435,7 +435,6 @@ fn pr_34444_tls_relocation_against_non_tls_symbol_is_rejected() {
 /// `fmod@@GLIBC_2.43` also defined by `.symver`, produced two default
 /// versions of `fmod`. Checks the link fails or emits at most one `fmod@@`.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 34550): Bald emits two default versions fmod@@GLIBC_2.0 and fmod@@GLIBC_2.43"]
 fn pr_34550_one_default_version_per_symbol() {
     if !elf_x86_64_host() {
         return;

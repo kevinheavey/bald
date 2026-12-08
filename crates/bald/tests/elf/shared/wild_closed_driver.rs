@@ -529,9 +529,8 @@ fn wild_2921_defsym_alias_is_not_exported() {
 }
 
 /// Wild #2920: an exact `--dynamic-list` entry must make a default-version
-/// `.symver` definition preemptible, as LLD and mold do. GNU ld 2.44 binds
-/// the exact entry locally and lets the wildcard one be preempted; Bald's GNU
-/// personality follows it.
+/// `.symver` definition preemptible, as LLD and mold do, in both of Bald's
+/// personalities (GNU ld 2.44 binds the exact entry locally: PR 34958).
 #[test]
 fn wild_2920_exact_dynamic_list_entry_matches_symver_definition() {
     if !elf_x86_64_host() {
@@ -555,7 +554,7 @@ fn wild_2920_exact_dynamic_list_entry_matches_symver_definition() {
     write(&t, "main.c", "int call_f0(void);\nint main(void) { return call_f0(); }\n");
     let lld = bald_as(t.dir.path(), "ld.lld");
     for (linker, list, expected) in
-        [(&lld, "exact", 11), (&bald_bfd_executable(), "exact", 45), (&bald_bfd_executable(), "wildcard", 11)]
+        [(&lld, "exact", 11), (&bald_bfd_executable(), "exact", 11), (&bald_bfd_executable(), "wildcard", 11)]
     {
         let library = t.path("libdef.so");
         checked(

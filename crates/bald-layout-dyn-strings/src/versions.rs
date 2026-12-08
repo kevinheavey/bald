@@ -131,6 +131,13 @@ pub fn build_definitions(
     // Explicit `.symver` wins over the version-script node. A single `@`
     // marks a non-default binding hidden from unversioned lookup.
     for (&global_index, (version, default)) in explicit_versions {
+        if version.is_empty() {
+            // `foo@`: the base version, hidden from unversioned lookup.
+            if !default {
+                explicit.insert(global_index, VER_NDX_GLOBAL | VERSYM_HIDDEN);
+            }
+            continue;
+        }
         if let Some(&index) = version_by_name.get(version) {
             explicit.insert(global_index, if *default { index } else { index | VERSYM_HIDDEN });
         }
@@ -374,7 +381,7 @@ fn define_undeclared_versions(
 ) -> Result<()> {
     let mut undeclared: Vec<(GlobalId, &[u8])> = explicit_versions
         .iter()
-        .filter(|(_, (version, _))| !version_by_name.contains_key(version))
+        .filter(|(_, (version, _))| !version.is_empty() && !version_by_name.contains_key(version))
         .map(|(&global, (version, _))| (global, version.as_slice()))
         .collect();
     undeclared.sort_unstable();
