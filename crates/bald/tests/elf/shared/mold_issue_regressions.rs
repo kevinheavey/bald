@@ -4,6 +4,38 @@
 
 use super::*;
 
+/// Clang takes `--target=<triple>`, not `--target <triple>`.
+fn clang_targets(target: &str) -> bool {
+    let Ok(probe) = tempfile::tempdir() else {
+        return false;
+    };
+    Command::new("clang")
+        .arg(format!("--target={target}"))
+        .args(["-c", "-x", "assembler", "/dev/null", "-o"])
+        .arg(probe.path().join("probe.o"))
+        .output()
+        .is_ok_and(|out| out.status.success())
+}
+
+/// Link `object` into a shared library with Bald's LLD personality: the
+/// local-exec `relocation` must be refused by name, as LLD 23 refuses it.
+#[track_caller]
+fn assert_lld_refuses_local_exec_in_shared(t: &TestDir, object: &Path, relocation: &str) {
+    let out = Command::new(personality_linker(t, true))
+        .arg("-shared")
+        .arg(object)
+        .arg("-o")
+        .arg(t.path("le.so"))
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        out.status.code() == Some(1) && stderr.contains(relocation) && !stderr.contains("panicked"),
+        "{relocation}: {:?}\n{stderr}",
+        out.status
+    );
+}
+
 fn tool_available(tool: &str) -> bool {
     Command::new(tool).arg("--version").output().is_ok_and(|out| out.status.success())
 }
@@ -391,5 +423,177 @@ fn mold_1543_relocatable_link_keeps_symver_versions() {
         for name in ["foo@VER_1", "foo@@VER_2"] {
             assert!(defines(&dynsyms, name), "lld={lld}: {name} not exported\n{dynsyms}");
         }
+    }
+}
+
+/// Mold #1770: `-r --build-id` exited 0 but wrote no `.note.gnu.build-id`
+/// section and no NT_GNU_BUILD_ID note. GNU ld and LLD write one of each,
+/// with a digest of the requested length.
+#[test]
+fn mold_1770_relocatable_link_writes_the_requested_build_id() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    let object = compile_with(&t, "gcc", &[], "repro.c", "int repro_symbol(void) { return 0; }\n");
+    for lld in [false, true] {
+        for (style, digits) in [("--build-id", 40), ("--build-id=sha1", 40), ("--build-id=md5", 32)] {
+            let partial = t.path("partial.o");
+            checked(Command::new(personality_linker(&t, lld)).args(["-r", style]).arg(&object).arg("-o").arg(&partial));
+            assert!(readelf_ok(&["-h"], &partial).contains("REL (Relocatable file)"));
+            let sections = readelf_ok(&["-SW"], &partial);
+            assert_eq!(sections.matches(".note.gnu.build-id").count(), 1, "lld={lld} {style}: {sections}");
+            let notes = readelf_ok(&["-n"], &partial);
+            let ids: Vec<&str> = notes.lines().filter_map(|line| line.trim().strip_prefix("Build ID: ")).collect();
+            assert!(ids.len() == 1 && ids[0].len() == digits, "lld={lld} {style}: {notes}");
+        }
+    }
+}
+
+/// Mold #1769: `-r` listed a COMDAT group's relocation section
+/// (`.rela.data.pointer`) in the output SHT_GROUP but dropped its SHF_GROUP
+/// flag (`I` instead of `IG`). Every section a group lists must carry
+/// SHF_GROUP, as in GNU ld's and LLD's output.
+#[test]
+fn mold_1769_relocatable_group_members_keep_shf_group() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    let object = compile_with(
+        &t,
+        "gcc",
+        &[],
+        "repro.s",
+        ".section .data.pointer,\"awG\",@progbits,signature,comdat\n.quad payload\n\
+         .section .data.payload,\"awG\",@progbits,signature,comdat\npayload: .quad 1\n\
+         .section .rodata.signature,\"aG\",@progbits,signature,comdat\n.weak signature\nsignature: .byte 0\n",
+    );
+    for lld in [false, true] {
+        let partial = t.path("partial.o");
+        checked(Command::new(personality_linker(&t, lld)).arg("-r").arg(&object).arg("-o").arg(&partial));
+        // `[index] rest` rows of readelf's section and group tables.
+        let rows = |text: &str| -> Vec<(usize, String)> {
+            text.lines()
+                .filter_map(|line| {
+                    let (index, rest) = line.trim().strip_prefix('[')?.split_once(']')?;
+                    Some((index.trim().parse().ok()?, rest.to_owned()))
+                })
+                .collect()
+        };
+        let groups = readelf_ok(&["-gW"], &partial);
+        let members = rows(&groups);
+        assert!(members.iter().any(|(_, name)| name.trim() == ".rela.data.pointer"), "lld={lld}: {groups}");
+        let sections = readelf_ok(&["-SW"], &partial);
+        let headers = rows(&sections);
+        for (index, name) in &members {
+            let (_, header) = headers.iter().find(|(i, _)| i == index).expect("group member's header");
+            // Name, type, address, offset, size, entsize, flags, link, info, align.
+            let fields: Vec<&str> = header.split_whitespace().collect();
+            let flags = if fields.len() == 10 { fields[6] } else { "" };
+            assert!(flags.contains('G'), "lld={lld}: group member {} lacks SHF_GROUP:\n{sections}", name.trim());
+        }
+    }
+}
+
+/// Mold #1768: an i386 shared object whose only input is a COMMON symbol
+/// aligned to 8192 got a writable PT_LOAD with p_align 0x2000 but p_offset
+/// 0x188 and p_vaddr 0x1188: not congruent modulo p_align.
+#[test]
+fn mold_1768_i386_overaligned_common_keeps_load_segments_congruent() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    let object = compile_with(&t, "gcc", &["-m32"], "common.s", ".comm aligned_common,4,8192\n");
+    let hex = |field: &str| u64::from_str_radix(field.trim_start_matches("0x"), 16).unwrap();
+    for lld in [false, true] {
+        let library = t.path("common.so");
+        checked(
+            Command::new(personality_linker(&t, lld))
+                .args(["-m", "elf_i386", "-shared", "--gc-sections", "--emit-relocs", "--hash-style=both"])
+                .args(["-z", "relro", "-z", "now"])
+                .arg(&object)
+                .arg("-o")
+                .arg(&library),
+        );
+        let headers = readelf_ok(&["-lW"], &library);
+        for load in headers.lines().filter(|line| line.trim_start().starts_with("LOAD ")) {
+            // Type, offset, vaddr, ..., align (flags may contain spaces).
+            let fields: Vec<&str> = load.split_whitespace().collect();
+            let align = hex(fields.last().unwrap());
+            if align > 1 {
+                assert_eq!(hex(fields[1]) % align, hex(fields[2]) % align, "lld={lld}: incongruent {load}\n{headers}");
+            }
+        }
+        let symbols = readelf_ok(&["--dyn-syms", "-W"], &library);
+        let value = symbols
+            .lines()
+            .find_map(|line| {
+                let fields: Vec<&str> = line.split_whitespace().collect();
+                (fields.last() == Some(&"aligned_common")).then(|| hex(fields[1]))
+            })
+            .unwrap_or_else(|| panic!("lld={lld}: no aligned_common in\n{symbols}"));
+        assert_eq!(value % 8192, 0, "lld={lld}: {symbols}");
+    }
+}
+
+/// Mold #1766: an R_RISCV_TPREL_LO12_I (or _S) with no TPREL_HI20 beside it
+/// linked into a shared object with the link-time TP offset, and neither
+/// DF_STATIC_TLS nor a dynamic TLS relocation, although TPREL_HI20 alone is
+/// refused. LLD 23 refuses every one of them in shared output. GNU ld 2.44
+/// links the LO12 forms silently, as Mold did, so only the LLD personality
+/// is checked.
+#[test]
+fn mold_1766_riscv_tprel_lo12_is_refused_in_shared_output() {
+    if !clang_targets("riscv64-linux-gnu") {
+        eprintln!("skipping: clang cannot target riscv64-linux-gnu");
+        return;
+    }
+    let t = TestDir::new();
+    for (relocation, instruction) in
+        [("R_RISCV_TPREL_LO12_I", "lw a0, 0(tp)"), ("R_RISCV_TPREL_LO12_S", "sw a0, 0(tp)")]
+    {
+        let object = compile_with(
+            &t,
+            "clang",
+            &["--target=riscv64-linux-gnu", "-march=rv64gc", "-mabi=lp64d"],
+            "le.s",
+            &format!(
+                ".option norelax\n.text\n.globl probe\n.type probe,@function\nprobe:\n.reloc ., {relocation}, tvar\n{instruction}\nret\n\
+                 .section .tdata,\"awT\",@progbits\n.globl tvar\n.type tvar,@tls_object\ntvar: .dword 7\n.size tvar, 8\n"
+            ),
+        );
+        assert_lld_refuses_local_exec_in_shared(&t, &object, relocation);
+    }
+}
+
+/// Mold #1765: Mold refused AArch64 local-exec relocations such as
+/// R_AARCH64_TLSLE_ADD_TPREL_LO12_NC in shared output, but linked
+/// R_AARCH64_TLSLE_ADD_TPREL_HI12 with the link-time TP offset and neither
+/// DF_STATIC_TLS nor a dynamic TLS relocation. LLD 23 refuses both. GNU ld
+/// 2.44 links both silently, so only the LLD personality is checked.
+#[test]
+fn mold_1765_aarch64_tlsle_hi12_is_refused_in_shared_output() {
+    if !clang_targets("aarch64-linux-gnu") {
+        eprintln!("skipping: clang cannot target aarch64-linux-gnu");
+        return;
+    }
+    let t = TestDir::new();
+    for (relocation, instruction) in [
+        ("R_AARCH64_TLSLE_ADD_TPREL_HI12", "add x0, x1, #0, lsl #12"),
+        ("R_AARCH64_TLSLE_ADD_TPREL_LO12_NC", "add x0, x1, #0"),
+    ] {
+        let object = compile_with(
+            &t,
+            "clang",
+            &["--target=aarch64-linux-gnu"],
+            "le.s",
+            &format!(
+                ".text\n.globl probe\n.type probe,%function\nprobe:\nmrs x1, tpidr_el0\n.reloc ., {relocation}, tvar\n{instruction}\nret\n\
+                 .section .tdata,\"awT\",%progbits\n.globl tvar\n.type tvar,%tls_object\ntvar: .xword 7\n.size tvar, 8\n"
+            ),
+        );
+        assert_lld_refuses_local_exec_in_shared(&t, &object, relocation);
     }
 }

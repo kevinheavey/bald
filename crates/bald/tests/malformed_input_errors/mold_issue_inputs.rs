@@ -4,8 +4,9 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Output};
 
+use crate::support::word;
 use crate::wild_issue_inputs::{assemble, sections};
 
 /// An object whose only STT_SECTION symbol (for `.gone`) has st_shndx
@@ -73,4 +74,184 @@ fn mold_1741_1543_absolute_section_symbol_links() {
             assert_eq!(Command::new(image).status().unwrap().code(), Some(0), "{flavor}: {}", image.display());
         }
     }
+}
+
+const PERSONALITIES: [&str; 2] = ["ld.bfd", "ld.lld"];
+
+/// Assemble `source` with `clang --target=<target>`; `None` (after saying
+/// so) when clang is missing or cannot target it.
+fn assemble_for(dir: &Path, target: &str, source: &str) -> Option<Vec<u8>> {
+    let src = dir.join("control.s");
+    std::fs::write(&src, source).unwrap();
+    let object = dir.join("control.o");
+    let assembled = Command::new("clang")
+        .arg(format!("--target={target}"))
+        .arg("-c")
+        .arg(&src)
+        .arg("-o")
+        .arg(&object)
+        .output()
+        .is_ok_and(|out| out.status.success());
+    if !assembled {
+        eprintln!("skipping: clang cannot assemble for {target}");
+        return None;
+    }
+    Some(std::fs::read(object).unwrap())
+}
+
+/// File offset of the contents of the little-endian ELF section `name`.
+fn section_contents(data: &[u8], name: &str) -> usize {
+    let wide = data[4] == 2;
+    let field = |at: usize, len: usize| word(data, at, len) as usize;
+    let (shoff, entsize, count, names_index) = if wide {
+        (field(0x28, 8), field(0x3a, 2), field(0x3c, 2), field(0x3e, 2))
+    } else {
+        (field(0x20, 4), field(0x2e, 2), field(0x30, 2), field(0x32, 2))
+    };
+    let contents = |index: usize| {
+        let at = shoff + index * entsize;
+        if wide { field(at + 0x18, 8) } else { field(at + 0x10, 4) }
+    };
+    let names = contents(names_index);
+    (0..count)
+        .find(|&index| {
+            let start = names + field(shoff + index * entsize, 4);
+            data[start..].starts_with(name.as_bytes()) && data[start + name.len()] == 0
+        })
+        .map(contents)
+        .unwrap_or_else(|| panic!("no section {name}"))
+}
+
+/// Link `data` as `<name>.o` with Bald under `personality`.
+fn link(dir: &Path, personality: &str, name: &str, data: &[u8], args: &[&str]) -> Output {
+    let object = dir.join(format!("{name}.o"));
+    std::fs::write(&object, data).unwrap();
+    Command::new(env!("CARGO_BIN_EXE_bald"))
+        .args(["-flavor", personality, "--no-fork"])
+        .args(args)
+        .arg(&object)
+        .arg("-o")
+        .arg(dir.join(format!("{name}.out")))
+        .env("BALD_CACHE", "0")
+        .env("RUST_BACKTRACE", "0")
+        .output()
+        .unwrap()
+}
+
+#[track_caller]
+fn assert_clean_rejection(out: &Output, what: &str) {
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{what}: status={:?}\n{stderr}", out.status);
+    assert!(!stderr.contains("panicked"), "{what}: {stderr}");
+}
+
+/// The link either succeeds or fails with an ordinary diagnostic. GNU ld
+/// and LLD copy `-r` relocations without checking their offsets.
+#[track_caller]
+fn assert_clean(out: &Output, what: &str) {
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        matches!(out.status.code(), Some(0 | 1)) && !stderr.contains("panicked"),
+        "{what}: status={:?}\n{stderr}",
+        out.status
+    );
+}
+
+/// Mold #1775: in `-r` mode, a `.rela.data` relocation naming symbol 65535
+/// of a two-entry symbol table panicked with an index out of bounds. The
+/// relocatable path must check symbol indices as the final link does
+/// (Wild #2990 covers that).
+#[test]
+fn mold_1775_relocatable_link_checks_relocation_symbol_indices() {
+    let dir = tempfile::tempdir().unwrap();
+    let Some(control) =
+        assemble_for(dir.path(), "x86_64-linux-gnu", ".globl _start\n.text\n_start: ret\n.data\n.quad _start\n")
+    else {
+        return;
+    };
+    let info = section_contents(&control, ".rela.data") + 8;
+    let kind = word(&control, info, 8) & 0xffff_ffff;
+    for personality in PERSONALITIES {
+        let out = link(dir.path(), personality, "control", &control, &["-r"]);
+        assert!(out.status.success(), "{personality}: {}", String::from_utf8_lossy(&out.stderr));
+        for symbol in [0xffffu64, 0xffff_ffff] {
+            let mut trigger = control.clone();
+            trigger[info..info + 8].copy_from_slice(&(symbol << 32 | kind).to_le_bytes());
+            let out = link(dir.path(), personality, "trigger", &trigger, &["-r"]);
+            assert_clean_rejection(&out, &format!("{personality} symbol {symbol:#x}"));
+            assert!(String::from_utf8_lossy(&out.stderr).contains(&symbol.to_string()), "{out:?}");
+        }
+    }
+}
+
+/// Patch the r_offset of the first Elf32_Rel in `rel` to each of `offsets`
+/// and link each patched object with `args` in both personalities: `-r`
+/// must stay clean, final links must reject the relocation.
+fn check_rel_offsets(dir: &Path, control: &[u8], rel: &str, offsets: &[u32], args: &[&[&str]]) {
+    let entry = section_contents(control, rel);
+    for personality in PERSONALITIES {
+        for &mode in args {
+            let out = link(dir, personality, "control", control, mode);
+            assert!(out.status.success(), "{personality} {mode:?}: {}", String::from_utf8_lossy(&out.stderr));
+        }
+        for &offset in offsets {
+            let mut trigger = control.to_vec();
+            trigger[entry..entry + 4].copy_from_slice(&offset.to_le_bytes());
+            for &mode in args {
+                let out = link(dir, personality, "trigger", &trigger, mode);
+                let what = format!("{personality} {mode:?} r_offset {offset:#x}");
+                if mode.contains(&"-r") {
+                    assert_clean(&out, &what);
+                } else {
+                    assert_clean_rejection(&out, &what);
+                }
+            }
+        }
+    }
+}
+
+/// Mold #1773: an i386 `R_386_32` moved from offset 0 to 1 of a 4-byte
+/// section, so its implicit addend runs past the section end, panicked
+/// reading the addend in `-r` mode.
+#[test]
+fn mold_1773_i386_implicit_addend_past_the_section_end() {
+    let dir = tempfile::tempdir().unwrap();
+    let Some(control) = assemble_for(
+        dir.path(),
+        "i386-linux-gnu",
+        ".section .data.ref,\"aw\"\n.long implicit_target\n\
+         .section .data.target,\"aw\"\n.globl implicit_target\nimplicit_target:\n.long 0\n",
+    ) else {
+        return;
+    };
+    check_rel_offsets(
+        dir.path(),
+        &control,
+        ".rel.data.ref",
+        &[1, 2, 3, 4, 0xffff_fffc],
+        &[&["-r"], &["-shared"], &["-static", "-e", "implicit_target"]],
+    );
+}
+
+/// Mold #1772: an ARM `R_ARM_ABS32` whose r_offset was changed to
+/// 0xfffffffc panicked reading the implicit addend from its 8-byte
+/// `.data` (GNU ld and LLD crash on it too).
+#[test]
+fn mold_1772_arm_relocation_offset_past_the_section() {
+    let dir = tempfile::tempdir().unwrap();
+    let Some(control) = assemble_for(
+        dir.path(),
+        "armv7-linux-gnueabi",
+        ".syntax unified\n.text\n.globl _start\n.type _start,%function\n_start:\nbx lr\n\
+         .data\n.balign 8\n.globl pointer\npointer:\n.word _start\n.word 0\n",
+    ) else {
+        return;
+    };
+    check_rel_offsets(
+        dir.path(),
+        &control,
+        ".rel.data",
+        &[0xffff_fffc, 0x1000, 8, 6],
+        &[&["-r"], &["-static", "-e", "_start"], &["-shared"]],
+    );
 }
