@@ -777,7 +777,10 @@ pub fn patch(
                 next.optional_dylibs.dedup();
                 next
             });
-            if next.and_then(|next| next.save(&state_path)).is_none() {
+            // Most of the state is as it was: write only what changed.
+            let saved =
+                next.and_then(|next| bald_output_clone::replace_changed(&state_path, &state_map, &next.encode()).ok());
+            if saved.is_none() {
                 let _ = std::fs::remove_file(&state_path);
             }
             if snapshot.save(&snapshot_path).is_none() {
