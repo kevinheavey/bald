@@ -317,7 +317,7 @@ pub fn bin_finish<'link>(inputs: BinInputs<'_, 'link>, core: BinCore<'link>) -> 
     bald_arm_purecode::merge(files, &placements, &mut outsecs.secs);
     let arm_exidx_deletions = if !relocatable {
         let (merge, plans) = (opts.arm_merge_exidx, &mut script_plans);
-        bald_arm_exidx::reserve(files, &mut placements, &mut outsecs.secs, plans, merge)
+        bald_arm_exidx::reserve(files, &mut placements, &mut outsecs.secs, plans, (merge, opts.lld))
     } else {
         bald_arm_exidx_relocatable::reserve(files, &mut placements, &mut outsecs.secs);
         Default::default()

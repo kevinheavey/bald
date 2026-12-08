@@ -313,14 +313,15 @@ fn table_references(count: usize, offsets: impl Iterator<Item = u64>) -> Vec<boo
 /// that takes it, but never less than the inputs' own entries layout
 /// keeps (`copied`), which are placed in the table at their offsets.
 fn room(entries: &mut Entries, copied: u64, terminated: bool, merge: bool) -> u64 {
-    walk(entries, terminated, merge).0.max(copied)
+    walk(entries, terminated, merge).0.0.max(copied)
 }
 
 /// How many entries ld's walk keeps, and the input entries it drops that
 /// layout may delete, as (file, section, entry). Before the first input or
 /// used thunk the unwinder already has no program, so synthetic prefix
 /// coverage needs no room.
-fn walk(entries: &mut Entries, terminated: bool, merge: bool) -> (u64, Vec<(usize, usize, usize)>) {
+/// Also says whether every output section's last entry is a CANTUNWIND.
+fn walk(entries: &mut Entries, terminated: bool, merge: bool) -> ((u64, bool), Vec<(usize, usize, usize)>) {
     // Stable, so an entry listed first stays first at its offset.
     entries.sort_by_key(|&(output, offset, entry, ..)| (output, offset, entry));
     let mut kept = u64::from(terminated);
@@ -328,8 +329,10 @@ fn walk(entries: &mut Entries, terminated: bool, merge: bool) -> (u64, Vec<(usiz
     let mut run = None;
     let mut described = false;
     let mut dropped = Vec::new();
+    let mut runs_end_unwinding = false;
     for &(output, _, order, kind, input) in entries.iter() {
         if run != Some(output) {
+            runs_end_unwinding |= walk.last.is_some_and(|last| last != Description::CantUnwind);
             run = Some(output);
             walk.last = None;
         }
@@ -343,7 +346,8 @@ fn walk(entries: &mut Entries, terminated: bool, merge: bool) -> (u64, Vec<(usiz
             dropped.push((file, section, order - 1));
         }
     }
-    (kept, dropped)
+    runs_end_unwinding |= walk.last != Some(Description::CantUnwind);
+    ((kept, !runs_end_unwinding), dropped)
 }
 
 /// Size each table for the entries ld's walk keeps within each output
@@ -356,7 +360,7 @@ pub fn reserve(
     placements: &mut [&mut [Placement]],
     outsecs: &mut [OutputSection],
     plans: &mut [ScriptSecPlan],
-    merge: bool,
+    (merge, lld): (bool, bool),
 ) -> Deletions {
     let mut deletions = Deletions::default();
     let Some((exidx, tables)) = table_entries(files, placements, outsecs, plans, (None, &deletions)) else {
@@ -366,7 +370,12 @@ pub fn reserve(
         if table != exidx && copied == 0 {
             continue;
         }
-        let (kept, mut dropped) = walk(&mut entries, table == exidx, merge);
+        let ((mut kept, cantunwind_last), mut dropped) = walk(&mut entries, table == exidx, merge);
+        // GNU ld's terminating CANTUNWIND follows the last entry in address
+        // order, which ends one of the sections: after a CANTUNWIND its walk
+        // drops it, as [`finish`] does (GNU ld PR 19106). ld.lld always
+        // appends its sentinel.
+        kept -= u64::from(!lld && table == exidx && cantunwind_last);
         if !is_table(&outsecs[table]) {
             dropped.clear();
         }

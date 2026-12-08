@@ -204,9 +204,9 @@ fn walk_names_the_input_entries_it_drops() {
     entries.extend((2..=3).map(|order| (0, 16, order, inline, Some((1, 2)))));
     entries.push((0, 16, 1, Description::CantUnwind, Some((1, 2))));
     let (kept, dropped) = super::walk(&mut entries, true, true);
-    assert_eq!(kept, 3);
+    assert_eq!(kept, (3, false));
     assert_eq!(dropped, [(1, 1, 1), (1, 1, 2), (1, 1, 3), (1, 2, 0), (1, 2, 2)]);
-    assert_eq!(super::walk(&mut entries, false, false).0, 4);
+    assert_eq!(super::walk(&mut entries, false, false).0, (4, false));
 }
 
 #[test]
