@@ -14,6 +14,7 @@ concurrency:
 # other linkers' and recorded expectations: the layout without slack.
 env:
   BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL: "0"
+  SCCACHE_CACHE_SIZE: 512M
 
 jobs:
   linux-cross:
@@ -52,12 +53,28 @@ jobs:
           sudo dpkg --add-architecture i386
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y \
-            clang llvm llvm-dev mingw-w64 wine wine32:i386 wine64 \
+            sccache clang llvm llvm-dev mingw-w64 wine wine32:i386 wine64 \
             g++-aarch64-linux-gnu g++-riscv64-linux-gnu gcc-arm-linux-gnueabihf \
             gcc-s390x-linux-gnu gcc-sparc64-linux-gnu gcc-m68k-linux-gnu gcc-sh4-linux-gnu \
             libc6-dev-armhf-cross libc6-dev-s390x-cross libc6-dev-sparc64-cross \
             libc6-dev-m68k-cross libc6-dev-sh4-cross \
             qemu-user-static
+      - &restore_compiler_cache
+        name: Restore compatibility compiler cache
+        id: compiler-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/linux-compat-sccache
+          key: linux-compat-sccache-v1-${{ env.BALD_UBUNTU_SNAPSHOT || 'host' }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-${{ hashFiles('Cargo.toml', 'Cargo.lock', '.github/workflows/ci-linux.yml') }}
+          restore-keys: |
+            linux-compat-sccache-v1-${{ env.BALD_UBUNTU_SNAPSHOT || 'host' }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-
+      - &start_compiler_cache
+        name: Start compiler cache
+        run: |
+          export SCCACHE_DIR="$RUNNER_TEMP/linux-compat-sccache"
+          echo "SCCACHE_DIR=$SCCACHE_DIR" >> "$GITHUB_ENV"
+          echo "CARGO_BUILD_RUSTC_WRAPPER=/usr/bin/sccache" >> "$GITHUB_ENV"
+          sccache --start-server
       - name: Toolchain preflight
         run: |
           "$(uv run --managed-python --script scripts/reference_lld.py lld-link)" --version
@@ -106,6 +123,19 @@ jobs:
           QEMU_CPU: max
         run: cargo test --locked -p bald-sha256 --target aarch64-unknown-linux-gnu
 
+      - &stop_compiler_cache
+        name: Stop compiler cache and report statistics
+        if: always() && env.SCCACHE_DIR != ''
+        run: sccache --stop-server
+      # One writer for the pinned container and one for the native LLVM runner.
+      - &save_compiler_cache
+        name: Save compatibility compiler cache
+        if: steps.compiler-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/linux-compat-sccache
+          key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
+
   newer-llvm:
     # Skips are failures here.
     runs-on: ubuntu-24.04
@@ -122,13 +152,15 @@ jobs:
       - name: Install the build SDK and the newest apt.llvm.org LLVM
         run: |
           sudo apt-get update
-          sudo apt-get install --no-install-recommends -y clang llvm-dev nodejs wine
+          sudo apt-get install --no-install-recommends -y sccache clang llvm-dev nodejs wine
           wget -q https://apt.llvm.org/llvm.sh
           newest="$(sed -n 's/^CURRENT_LLVM_STABLE=//p' llvm.sh)"
           sudo bash llvm.sh "$newest"
           sudo apt-get install --no-install-recommends -y \
             "llvm-$newest-dev" "llvm-$newest-linker-tools" "clang-$newest"
           echo "BALD_TEST_NEWER_LLVM=/usr/lib/llvm-$newest" >> "$GITHUB_ENV"
+      - *restore_compiler_cache
+      - *start_compiler_cache
       - name: Toolchain preflight
         run: |
           llvm-config-18 --version
@@ -164,6 +196,9 @@ jobs:
             ${{ runner.temp }}/lto-helpers/helpers.json
             ${{ runner.temp }}/lto-helpers/*/*/*
 
+      - *stop_compiler_cache
+      - *save_compiler_cache
+
   linux-compat:
     env: *compat_test_profile
     runs-on: ubuntu-24.04
@@ -195,7 +230,9 @@ jobs:
           sudo apt-get update
           # clang and llvm-dev: the LTO helper's SDK, which the runner image preinstalled.
           sudo apt-get install --no-install-recommends -y \
-            llvm musl-tools gcc-multilib g++-multilib libc6-dev-i386 clang llvm-dev
+            sccache llvm musl-tools gcc-multilib g++-multilib libc6-dev-i386 clang llvm-dev
+      - *restore_compiler_cache
+      - *start_compiler_cache
       - name: Toolchain preflight
         run: |
           command -v musl-gcc
@@ -215,3 +252,4 @@ jobs:
             grep "skipping:" compat-tests.log >&2
             exit 1
           fi
+      - *stop_compiler_cache
