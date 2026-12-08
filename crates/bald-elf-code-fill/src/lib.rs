@@ -11,6 +11,14 @@ pub fn code_fill(arch: Arch, dst: &mut [u8], at: u64) {
     code_fill_for(arch, false, dst, at);
 }
 
+/// Whether output section `name` takes LLD's trap padding (`code_fill_for`'s
+/// `lld`) rather than no-ops. glibc's crti/crtn build `.init` and `.fini`
+/// from fragments that execution falls through, so any padding between them
+/// must execute (gold PRs 10419, 13617, 18975), whichever personality links.
+pub fn traps(lld: bool, name: &[u8]) -> bool {
+    lld && !matches!(name, b".init" | b".fini")
+}
+
 /// Select LLD's target padding or GNU's default instruction fill.
 #[expect(clippy::wildcard_enum_match_arm)]
 pub fn code_fill_for(arch: Arch, lld: bool, dst: &mut [u8], at: u64) {

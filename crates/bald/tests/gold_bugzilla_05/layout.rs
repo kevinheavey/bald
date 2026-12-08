@@ -10,7 +10,6 @@ use super::*;
 /// alignment gap to the `ret` that another object contributes (GNU ld and
 /// gold both pad with NOPs; the program exits with 42).
 #[test]
-#[ignore = "Bald shares gold PR 13617: padding between code input sections is int3, so falling through an .init alignment gap traps"]
 fn pr_13617_code_padding_falls_through_to_next_fragment() {
     let Some(f) = Fixture::native(&["as"]) else { return };
     let start = "\t.text\n\t.globl _start\n_start:\n\tmovl $1, %edi\n\tcall _myinit\n\tmovl $60, %eax\n\tsyscall\n\
