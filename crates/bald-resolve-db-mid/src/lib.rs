@@ -19,7 +19,6 @@ use bald_resolve_names::{Shard, ShardEntry};
 use bald_resolve_shard_state::ShardOut;
 use bald_resolve_shards::{ResolveMid, ResolvePolicy};
 use rayon::prelude::*;
-use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 
 pub mod compare;
 mod replay;
@@ -67,65 +66,77 @@ pub(crate) fn row_name<'link>(file: FileRef<'link>, row: usize) -> &'link [u8] {
     file.strtab.get(start..start + len).unwrap_or(b"")
 }
 
-/// A definition row: name identity, file, row, and whether its name
-/// needs the replay.
-type Def = (u64, u32, u32, u32, bool);
-/// Per shard, a group's kept definitions and its names' flagging rows.
-type GroupLists = (Vec<Vec<Def>>, Vec<Vec<(u64, u32)>>);
-/// A group's flagged-name rows and unresolved rows (file, row, shard).
-type GroupRows = (Vec<Occurrence>, Vec<(u32, u32, u8)>);
+/// A global row routed to its name's shard: name identity, kind, input
+/// position. 20 bytes, so a shard's rows stream.
+#[derive(Clone, Copy)]
+struct Routed {
+    confirm: [u32; 2],
+    /// Name length, kind in the top bits.
+    len_kind: u32,
+    file: u32,
+    row: u32,
+}
 
+const KIND_SHIFT: u32 = 29;
+// Row kinds: kept definitions and references, each `+ 1` when special
+// (COMMON, TLS, UNIQUE, variant CC: the name replays), and definitions
+// discarded with COMDAT or `SHF_EXCLUDE` (references that make it replay).
+const DEF: u32 = 0;
+const DEF_SPECIAL: u32 = 1;
+const REF: u32 = 2;
+const REF_SPECIAL: u32 = 3;
+const DROPPED: u32 = 4;
+
+impl Routed {
+    #[inline]
+    fn new(confirm: u64, len: u32, kind: u32, file: usize, row: usize) -> Self {
+        debug_assert!(len < 1 << KIND_SHIFT);
+        Self {
+            confirm: [confirm as u32, (confirm >> 32) as u32],
+            len_kind: len | kind << KIND_SHIFT,
+            file: file as u32,
+            row: row as u32,
+        }
+    }
+    #[inline]
+    fn confirm(self) -> u64 {
+        u64::from(self.confirm[0]) | u64::from(self.confirm[1]) << 32
+    }
+    #[inline]
+    fn len(self) -> usize {
+        (self.len_kind & ((1 << KIND_SHIFT) - 1)) as usize
+    }
+    #[inline]
+    fn kind(self) -> u32 {
+        self.len_kind >> KIND_SHIFT
+    }
+}
+
+/// The order-free facts a plain name's references contribute, folded in
+/// input order by the name's shard.
+#[derive(Clone, Copy)]
+pub(crate) struct Fact {
+    /// The first strong reference's position, or `NO_POSITION`.
+    strong: u64,
+    /// The first reference's `(position << 4) | type`, or `NO_POSITION`.
+    first: u64,
+    /// GNU: the first typed reference's `(position << 4) | type`.
+    typed: u64,
+    /// The strictest reference visibility, as `strength`.
+    visibility: u8,
+}
+
+const NO_POSITION: u64 = u64::MAX;
+
+const NO_FACT: Fact = Fact { strong: NO_POSITION, first: NO_POSITION, typed: NO_POSITION, visibility: 0 };
 struct ShardNames {
     table: Shard,
     /// Per defined name (local index): its first definition (file, row).
     first: Vec<(u32, u32)>,
     /// Per defined name: whether it replays.
     flagged: Vec<bool>,
-    /// Per group of inputs, each kept definition's local index, in the
-    /// order the group listed them.
-    locals: Vec<Vec<u32>>,
-}
-
-/// Per defined name, the order-free facts its references contribute. Each
-/// word holds the complement of the smallest key seen, so zeroed memory is
-/// "none" and `fetch_max` keeps the smallest.
-struct Facts {
-    /// Per defined name, side by side (one cache line for both): the first
-    /// strong reference's position and the first reference's (position, type).
-    pairs: Vec<AtomicU64>,
-    /// GNU only: the first typed reference's (position, type).
-    typed: Vec<AtomicU64>,
-    /// The strictest reference visibility, as `strength`.
-    visibility: Vec<AtomicU8>,
-}
-
-fn zeroed_bytes(len: usize) -> Vec<AtomicU8> {
-    let mut bytes = std::mem::ManuallyDrop::new(vec![0u8; len]);
-    // SAFETY: AtomicU8 has u8's size and alignment, and zero is valid for both.
-    unsafe { Vec::from_raw_parts(bytes.as_mut_ptr().cast::<AtomicU8>(), bytes.len(), bytes.capacity()) }
-}
-
-fn zeroed_atomics(len: usize) -> Vec<AtomicU64> {
-    let mut words = std::mem::ManuallyDrop::new(vec![0u64; len]);
-    // SAFETY: AtomicU64 has u64's size and alignment, and zero is a valid
-    // value of both; the allocation moves into the new vector unchanged.
-    unsafe { Vec::from_raw_parts(words.as_mut_ptr().cast::<AtomicU64>(), words.len(), words.capacity()) }
-}
-
-#[inline]
-fn keep_least(cell: &AtomicU64, key: u64) {
-    let complement = !key;
-    if cell.load(Ordering::Relaxed) < complement {
-        cell.fetch_max(complement, Ordering::Relaxed);
-    }
-}
-
-#[inline]
-fn least(cell: &AtomicU64) -> Option<u64> {
-    match cell.load(Ordering::Relaxed) {
-        0 => None,
-        complement => Some(!complement),
-    }
+    /// Per defined name: its references' facts (plain names only).
+    facts: Vec<Fact>,
 }
 
 /// One row of a replayed name.
@@ -160,12 +171,24 @@ pub struct Front<'link> {
     storage: &'link LinkStorage,
     shards: Vec<ShardNames>,
     def_base: [u32; NSHARDS],
-    defined: u32,
     total: u32,
-    facts: Facts,
     slots: Vec<&'link mut [u32]>,
     occurrences: Vec<Occurrence>,
     lld: bool,
+}
+
+/// Per-file slot arrays, written by every shard at its own rows.
+struct Slots(Vec<*mut u32>);
+// SAFETY: shards write disjoint rows (each row's name has one shard).
+unsafe impl Sync for Slots {}
+impl Slots {
+    /// # Safety
+    /// `row` is in bounds and no other thread writes it.
+    #[inline]
+    unsafe fn write(&self, file: u32, row: u32, global: u32) {
+        // SAFETY: per the caller.
+        unsafe { self.0[file as usize].add(row as usize).write(global) };
+    }
 }
 
 /// The part of `resolve_mid` that needs only the inputs and the COMDAT
@@ -177,15 +200,19 @@ pub fn front<'link>(
     relocatable: bool,
     lld: bool,
 ) -> Front<'link> {
-    // Definitions and flagging rows per group of inputs, by shard, in input order.
-    let groups: Vec<GroupLists> = (0..files.len().div_ceil(GROUP))
+    // Every global row, routed to its name's shard, per group of inputs, in
+    // input order.
+    let groups: Vec<Vec<Vec<Routed>>> = (0..files.len().div_ceil(GROUP))
         .into_par_iter()
         .map(|group| {
             let files_here = &files[group * GROUP..((group + 1) * GROUP).min(files.len())];
-            let rows: usize = files_here.iter().map(|file| file.gsym_meta_all().len()).sum();
-            let estimate = rows / NSHARDS + rows / (NSHARDS * 4) + 16;
-            let mut defs: Vec<Vec<Def>> = (0..NSHARDS).map(|_| Vec::with_capacity(estimate)).collect();
-            let mut flags: Vec<Vec<(u64, u32)>> = (0..NSHARDS).map(|_| Vec::new()).collect();
+            let mut counts = [0usize; NSHARDS];
+            for file in files_here {
+                for m in file.gsym_meta_all() {
+                    counts[shard_of(m.h)] += 1;
+                }
+            }
+            let mut lists: Vec<Vec<Routed>> = counts.iter().map(|&count| Vec::with_capacity(count)).collect();
             for (offset, &file) in files_here.iter().enumerate() {
                 let index = group * GROUP + offset;
                 let mask = discarded.get(index).and_then(Option::as_deref);
@@ -197,182 +224,147 @@ pub fn front<'link>(
                         || symbol.sym_type() == STT_TLS
                         || symbol.binding() == STB_GNU_UNIQUE
                         || (variant && symbol.st_other & 0x80 != 0);
-                    let shard = shard_of(m.h);
-                    if symbol.is_undef() {
-                        if special {
-                            flags[shard].push((m.c, m.len));
-                        }
-                    } else if dropped(file, first + row, mask, excludes) {
-                        flags[shard].push((m.c, m.len));
-                    } else {
-                        defs[shard].push((m.c, m.len, index as u32, row as u32, special));
-                    }
+                    let kind = match (symbol.is_undef(), special) {
+                        (true, special) => REF + u32::from(special),
+                        _ if dropped(file, first + row, mask, excludes) => DROPPED,
+                        (false, special) => DEF + u32::from(special),
+                    };
+                    lists[shard_of(m.h)].push(Routed::new(m.c, m.len, kind, index, row));
                 }
             }
-            (defs, flags)
+            lists
         })
         .collect();
-    // Each shard's defined names in input order; a repeat flags its name.
-    let mut shards: Vec<ShardNames> = (0..NSHARDS)
+    // Each shard's defined names in input order; a repeat, a discarded copy
+    // or a special reference flags its name.
+    let mut shards: Vec<(ShardNames, u32)> = (0..NSHARDS)
         .into_par_iter()
         .map(|shard| {
-            let count: usize = groups.iter().map(|(defs, _)| defs[shard].len()).sum();
-            let mut table = Shard::with_capacity_in(count, ArenaAlloc::new(storage));
-            let mut first = Vec::with_capacity(count);
-            let mut flagged = Vec::with_capacity(count);
-            let mut locals = Vec::with_capacity(groups.len());
-            for (defs, _) in &groups {
-                let mut group_locals = Vec::with_capacity(defs[shard].len());
-                for &(confirm, len, file, row, special) in &defs[shard] {
-                    let local = match table.find(confirm, |entry| entry.matches(confirm, len as usize)) {
-                        Some(entry) => {
-                            flagged[entry.global_index() as usize] = true;
-                            entry.global_index()
-                        }
-                        None => {
-                            let local = first.len() as u32;
-                            table.insert_unique(confirm, ShardEntry::new(confirm, len, local), |entry| {
-                                entry.table_hash()
-                            });
-                            first.push((file, row));
-                            flagged.push(special);
-                            local
-                        }
-                    };
-                    group_locals.push(local);
-                }
-                locals.push(group_locals);
-            }
-            for (_, flags) in &groups {
-                for &(confirm, len) in &flags[shard] {
-                    if let Some(entry) = table.find(confirm, |entry| entry.matches(confirm, len as usize)) {
-                        flagged[entry.global_index() as usize] = true;
+            let count: usize = groups.iter().map(|lists| lists[shard].len()).sum();
+            let mut table = Shard::with_capacity_in(count / 2, ArenaAlloc::new(storage));
+            let mut first = Vec::new();
+            let mut flagged = Vec::new();
+            let mut late_flags = 0u32;
+            for lists in &groups {
+                for routed in &lists[shard] {
+                    let (confirm, len) = (routed.confirm(), routed.len());
+                    match routed.kind() {
+                        kind @ (DEF | DEF_SPECIAL) => match table.find(confirm, |entry| entry.matches(confirm, len)) {
+                            Some(entry) => flagged[entry.global_index() as usize] = true,
+                            None => {
+                                let local = first.len() as u32;
+                                table.insert_unique(confirm, ShardEntry::new(confirm, len as u32, local), |entry| {
+                                    entry.table_hash()
+                                });
+                                first.push((routed.file, routed.row));
+                                flagged.push(kind == DEF_SPECIAL);
+                            }
+                        },
+                        REF => {}
+                        _ => late_flags += 1,
                     }
                 }
             }
-            ShardNames { table, first, flagged, locals }
+            if late_flags != 0 {
+                for lists in &groups {
+                    for routed in &lists[shard] {
+                        if matches!(routed.kind(), REF_SPECIAL | DROPPED) {
+                            let (confirm, len) = (routed.confirm(), routed.len());
+                            if let Some(entry) = table.find(confirm, |entry| entry.matches(confirm, len)) {
+                                flagged[entry.global_index() as usize] = true;
+                            }
+                        }
+                    }
+                }
+            }
+            let facts = vec![NO_FACT; first.len()];
+            (ShardNames { table, first, flagged, facts }, 0)
         })
         .collect();
-    drop(groups);
     let mut def_base = [0u32; NSHARDS];
     let mut defined = 0u32;
-    for (shard, names) in shards.iter().enumerate() {
+    for (shard, (names, _)) in shards.iter().enumerate() {
         def_base[shard] = defined;
         defined = defined.checked_add(names.first.len() as u32).expect("global-symbol count exceeds u32");
     }
-    let facts = Facts {
-        pairs: zeroed_atomics(2 * defined as usize),
-        typed: if lld { Vec::new() } else { zeroed_atomics(defined as usize) },
-        visibility: zeroed_bytes(defined as usize),
-    };
     let mut slots: Vec<&'link mut [u32]> = files
         .par_iter()
         .map(|file| storage.with_arena(|arena| arena.slice_zeroed::<u32>(file.gsym_meta_all().len())))
         .collect();
-    // Every row's global: a kept definition's from its group's list in
-    // order, any other row's by one lookup. References to plain names fold
-    // their facts; flagged names' rows and unresolved rows are listed.
-    let per_group: Vec<GroupRows> = slots
-        .par_chunks_mut(GROUP)
-        .enumerate()
-        .map(|(group, group_slots)| {
-            let mut flagged = Vec::new();
-            let mut unresolved = Vec::new();
-            let mut cursor = [0usize; NSHARDS];
-            for (offset, slots) in group_slots.iter_mut().enumerate() {
-                let file_idx = group * GROUP + offset;
-                let file = files[file_idx];
-                let mask = discarded.get(file_idx).and_then(Option::as_deref);
-                let excludes = excludes(file, relocatable, lld);
-                let first = file.first_global.min(file.symbols.len());
-                for (row, ((slot, m), symbol)) in
-                    slots.iter_mut().zip(file.gsym_meta_all()).zip(&file.symbols[first..]).enumerate()
-                {
-                    let shard = shard_of(m.h);
-                    let names = &shards[shard];
-                    let undefined = symbol.is_undef();
-                    let local = if !undefined && !dropped(file, first + row, mask, excludes) {
-                        let local = names.locals[group][cursor[shard]];
-                        cursor[shard] += 1;
-                        local as usize
-                    } else {
-                        match names.table.find(m.c, |entry| entry.matches(m.c, m.len as usize)) {
-                            Some(entry) => entry.global_index() as usize,
-                            None => {
-                                unresolved.push((file_idx as u32, row as u32, shard as u8));
-                                continue;
-                            }
-                        }
-                    };
-                    let global = def_base[shard] + local as u32;
-                    *slot = global;
-                    if names.flagged[local] {
-                        flagged.push(Occurrence { global, file: file_idx as u32, row: row as u32 });
-                        continue;
-                    }
-                    if !undefined {
-                        continue;
-                    }
-                    let at = position(file_idx, row);
-                    let kind = u64::from(symbol.sym_type() & 15);
-                    let index = global as usize;
-                    if symbol.binding() != STB_WEAK {
-                        keep_least(&facts.pairs[2 * index], at);
-                    }
-                    keep_least(&facts.pairs[2 * index + 1], (at << 4) | kind);
-                    if !lld && symbol.sym_type() != STT_NOTYPE {
-                        keep_least(&facts.typed[index], (at << 4) | kind);
-                    }
-                    let visibility = symbol.st_other & 3;
-                    if visibility != 0 {
-                        facts.visibility[index].fetch_max(strength(visibility), Ordering::Relaxed);
-                    }
-                }
-            }
-            (flagged, unresolved)
-        })
-        .collect();
-    for names in &mut shards {
-        names.locals = Vec::new();
-    }
-    // Undefined names, each shard's in first-occurrence order.
-    let undefined_rows: Vec<Vec<(u32, u32, u32)>> = shards
+    let slot_table = Slots(slots.iter_mut().map(|slots| slots.as_mut_ptr()).collect());
+    let slot_table = &slot_table;
+    // Every row's name, in each shard's input order: defined names' rows get
+    // their global; plain names fold their references' facts; flagged
+    // names' rows are listed; a name nothing defines is numbered after the
+    // shard's defined names, in first-occurrence order.
+    let lists: Vec<(Vec<Occurrence>, Vec<Occurrence>)> = shards
         .par_iter_mut()
         .enumerate()
-        .map(|(shard, names)| {
+        .map(|(shard, (names, undefined_here))| {
             let defined_here = names.first.len() as u32;
-            let mut rows = Vec::new();
+            let mut flagged = Vec::new();
+            let mut undefined = Vec::new();
             let mut next = defined_here;
-            for (_, unresolved) in &per_group {
-                for &(file_idx, row, at) in unresolved {
-                    if at as usize != shard {
-                        continue;
-                    }
-                    let m = &files[file_idx as usize].gsym_meta_all()[row as usize];
-                    let local = match names.table.find(m.c, |entry| entry.matches(m.c, m.len as usize)) {
+            for lists in &groups {
+                for routed in &lists[shard] {
+                    let (confirm, len) = (routed.confirm(), routed.len());
+                    let local = match names.table.find(confirm, |entry| entry.matches(confirm, len)) {
                         Some(entry) => entry.global_index(),
                         None => {
-                            names
-                                .table
-                                .insert_unique(m.c, ShardEntry::new(m.c, m.len, next), |entry| entry.table_hash());
+                            names.table.insert_unique(confirm, ShardEntry::new(confirm, len as u32, next), |entry| {
+                                entry.table_hash()
+                            });
                             next += 1;
                             next - 1
                         }
                     };
-                    rows.push((file_idx, row, local - defined_here));
+                    if local >= defined_here {
+                        // Numbered later; the replay lists it.
+                        undefined.push(Occurrence { global: local - defined_here, file: routed.file, row: routed.row });
+                        continue;
+                    }
+                    let global = def_base[shard] + local;
+                    // SAFETY: this row's name is this shard's alone.
+                    unsafe { slot_table.write(routed.file, routed.row, global) };
+                    if names.flagged[local as usize] {
+                        flagged.push(Occurrence { global, file: routed.file, row: routed.row });
+                        continue;
+                    }
+                    if routed.kind() != REF {
+                        continue;
+                    }
+                    let symbol = &files[routed.file as usize].symbols
+                        [files[routed.file as usize].first_global + routed.row as usize];
+                    let fact = &mut names.facts[local as usize];
+                    let at = position(routed.file as usize, routed.row as usize);
+                    let kind = u64::from(symbol.sym_type() & 15);
+                    if symbol.binding() != STB_WEAK && fact.strong == NO_POSITION {
+                        fact.strong = at;
+                    }
+                    if fact.first == NO_POSITION {
+                        fact.first = (at << 4) | kind;
+                    }
+                    if !lld && symbol.sym_type() != STT_NOTYPE && fact.typed == NO_POSITION {
+                        fact.typed = (at << 4) | kind;
+                    }
+                    let visibility = symbol.st_other & 3;
+                    if visibility != 0 {
+                        fact.visibility = fact.visibility.max(strength(visibility));
+                    }
                 }
             }
-            rows
+            *undefined_here = next - defined_here;
+            (flagged, undefined)
         })
         .collect();
+    drop(groups);
     let mut undef_base = [0u32; NSHARDS];
     let mut total = defined;
-    for (shard, names) in shards.iter().enumerate() {
+    for (shard, (_, undefined_here)) in shards.iter().enumerate() {
         undef_base[shard] = total;
-        let undefined_here = names.table.len() - names.first.len();
-        total = total.checked_add(undefined_here as u32).expect("global-symbol count exceeds u32");
+        total = total.checked_add(*undefined_here).expect("global-symbol count exceeds u32");
     }
-    shards.par_iter_mut().enumerate().for_each(|(shard, names)| {
+    shards.par_iter_mut().enumerate().for_each(|(shard, (names, _))| {
         let defined_here = names.first.len() as u32;
         for entry in names.table.iter_mut() {
             if entry.global_index() < defined_here {
@@ -384,18 +376,17 @@ pub fn front<'link>(
     });
     // Every flagged name's occurrences, in input order per name.
     let mut occurrences: Vec<Occurrence> = Vec::new();
-    for (shard, rows) in undefined_rows.iter().enumerate() {
-        for &(file, row, index) in rows {
-            let global = undef_base[shard] + index;
-            slots[file as usize][row as usize] = global;
-            occurrences.push(Occurrence { global, file, row });
+    for (shard, (flagged, undefined)) in lists.into_iter().enumerate() {
+        for mut occurrence in undefined {
+            occurrence.global += undef_base[shard];
+            slots[occurrence.file as usize][occurrence.row as usize] = occurrence.global;
+            occurrences.push(occurrence);
         }
-    }
-    for (flagged, _) in per_group {
         occurrences.extend(flagged);
     }
     occurrences.par_sort_unstable_by_key(|occurrence| (occurrence.global, occurrence.file, occurrence.row));
-    Front { storage, shards, def_base, defined, total, facts, slots, occurrences, lld }
+    let shards = shards.into_iter().map(|(names, _)| names).collect();
+    Front { storage, shards, def_base, total, slots, occurrences, lld }
 }
 
 /// The rest of `resolve_mid`: flagged names' replay and every record.
@@ -405,68 +396,81 @@ pub fn finish<'link>(
     discarded: &[Option<Vec<bool>>],
     policy: ResolvePolicy<'_>,
 ) -> ResolveMid<'link> {
-    let Front { storage, shards, def_base, defined, total, facts, slots, occurrences, lld } = front;
-    let replayed: Vec<Replayed<'link>> = occurrences
-        .par_chunk_by(|a, b| a.global == b.global)
-        .map(|occurrences| replay::replay(files, discarded, &policy, occurrences))
-        .collect();
-    // Plain defined names from their definition and facts.
-    let mut globals: Vec<Global<'link>> = Vec::with_capacity(total as usize + total as usize / 64 + 4096);
-    let mut history: Vec<PositionalHistory> = Vec::new();
-    {
-        let spare = &mut globals.spare_capacity_mut()[..defined as usize];
-        let mut regions = Vec::with_capacity(NSHARDS);
-        let mut rest = spare;
-        for names in &shards {
-            let (region, tail) = std::mem::take(&mut rest).split_at_mut(names.first.len());
-            regions.push(region);
-            rest = tail;
-        }
-        let demands: Vec<Vec<PositionalHistory>> = regions
-            .into_par_iter()
-            .zip(shards.par_iter())
-            .enumerate()
-            .map(|(shard, (region, names))| {
-                let mut demands = Vec::new();
-                for (local, (slot, &(file_idx, row))) in region.iter_mut().zip(&names.first).enumerate() {
-                    let global = def_base[shard] + local as u32;
-                    let file = files[file_idx as usize];
-                    let mut g = Global::undefined(row_name(file, row as usize));
-                    if !names.flagged[local] {
-                        plain(&mut g, files, file_idx as usize, row as usize, global, &facts, lld, &mut demands);
-                    }
-                    slot.write(g);
+    let Front { storage, shards, def_base, total, slots, occurrences, lld } = front;
+    // Every record is written once in place: defined names by shard, from
+    // their definition and facts (a placeholder for flagged ones), then
+    // every flagged name's replay over its own occurrences.
+    let mut globals = GlobalTable::with_capacity(total as usize + total as usize / 64 + 4096);
+    let spare = globals.spare(total as usize);
+    let spare = &spare;
+    let mut history: Vec<PositionalHistory> = shards
+        .par_iter()
+        .enumerate()
+        .map(|(shard, names)| {
+            let mut demands = Vec::new();
+            for (local, &(file_idx, row)) in names.first.iter().enumerate() {
+                let global = def_base[shard] + local as u32;
+                let file = files[file_idx as usize];
+                let mut g = Global::undefined(row_name(file, row as usize));
+                if !names.flagged[local] {
+                    plain(
+                        &mut g,
+                        files,
+                        file_idx as usize,
+                        row as usize,
+                        global,
+                        &names.facts[local],
+                        lld,
+                        &mut demands,
+                    );
                 }
-                demands
-            })
-            .collect();
-        history.extend(demands.into_iter().flatten());
-    }
-    // SAFETY: the shard regions partition [0, defined) and every slot was written.
-    unsafe { globals.set_len(defined as usize) };
+                // SAFETY: in the room, and this shard's alone.
+                unsafe { spare.write(global as usize, g) };
+            }
+            demands
+        })
+        .flatten()
+        .collect();
+    let replayed: Vec<(u32, bool, Replayed<'link>)> = occurrences
+        .par_chunk_by(|a, b| a.global == b.global)
+        .map(|occurrences| {
+            let global = occurrences[0].global;
+            let mut replayed = replay::replay(files, discarded, &policy, occurrences);
+            // SAFETY: in the room; each name's chunk is its own, and the
+            // defined pass above is done.
+            unsafe { spare.write(global as usize, replayed.global) };
+            let undefined = replayed.global.rank() == bald_global_record::RANK_UNDEF;
+            replayed.global = Global::undefined(b"");
+            (global, undefined, replayed)
+        })
+        .filter(|(_, undefined, replayed)| {
+            *undefined
+                || !replayed.errors.is_empty()
+                || !replayed.history.is_empty()
+                || replayed.tls_candidate
+                || replayed.saw_common
+        })
+        .collect();
     let mut errors = Vec::new();
     let mut tls_candidates = Vec::new();
     let mut saw_common = false;
-    let mut undefined_globals: Vec<Option<Global<'link>>> = (defined..total).map(|_| None).collect();
-    for (replayed, chunk) in replayed.into_iter().zip(occurrences.chunk_by(|a, b| a.global == b.global)) {
-        let global = chunk[0].global;
+    // Only a replayed name can be undefined (a plain one has its definition);
+    // the replay visits names in ascending order.
+    let mut undefined: Vec<GlobalId> = Vec::new();
+    for (global, is_undefined, replayed) in replayed {
+        if is_undefined {
+            undefined.push(GlobalId::from_u32(global));
+        }
         errors.extend(replayed.errors);
         history.extend(replayed.history);
         saw_common |= replayed.saw_common;
         if replayed.tls_candidate {
             tls_candidates.push(GlobalId::from_u32(global));
         }
-        if global < defined {
-            globals[global as usize] = replayed.global;
-        } else {
-            undefined_globals[(global - defined) as usize] = Some(replayed.global);
-        }
     }
-    globals.extend(undefined_globals.into_iter().map(|global| global.expect("every undefined name occurs")));
-    let undefined: Vec<GlobalId> = (globals.iter().enumerate())
-        .filter(|(_, global)| global.rank() == bald_global_record::RANK_UNDEF)
-        .map(|(index, _)| GlobalId::from_u32(index as u32))
-        .collect();
+    // Undefined names: every one occurs, so the room is all written.
+    // SAFETY: every slot below `total` was written above.
+    unsafe { globals.assume_written(total as usize) };
     let mut shard_out: Vec<ShardOut<'link>> = shards
         .into_iter()
         .map(|names| ShardOut {
@@ -488,7 +492,7 @@ pub fn finish<'link>(
     let file_globals = slots.into_iter().map(bytemuck::cast_slice_mut).collect();
     ResolveMid {
         name_hash_keys: storage.name_hash().keys(),
-        globals: GlobalTable::from_records(globals),
+        globals,
         shard_out,
         file_globals,
         errors: Vec::new(),
@@ -526,21 +530,21 @@ fn plain(
     file_idx: usize,
     row: usize,
     global: u32,
-    facts: &Facts,
+    fact: &Fact,
     lld: bool,
     demands: &mut Vec<PositionalHistory>,
 ) {
     let file = files[file_idx];
     let symbol_idx = file.first_global + row;
     let symbol = &file.symbols[symbol_idx];
-    let index = global as usize;
     g.set_def(Definition::Section(InputSymbolId::from_usize_unchecked(file_idx, symbol_idx)));
     g.set_rank(if symbol.binding() == STB_WEAK { RANK_WEAK } else { RANK_STRONG });
     g.set_visibility(symbol.st_other & 3);
-    let Some(first) = least(&facts.pairs[2 * index + 1]) else {
+    if fact.first == NO_POSITION {
         return;
-    };
-    let strong = least(&facts.pairs[2 * index]);
+    }
+    let first = fact.first;
+    let strong = (fact.strong != NO_POSITION).then_some(fact.strong);
     if let Some(at) = strong {
         let first = FileId::from_u32((at >> ROW_BITS) as u32);
         if at < position(file_idx, row) {
@@ -548,10 +552,10 @@ fn plain(
         }
         g.set_strong_ref(Some(StrongReference::File(first)));
     }
-    let visibility = strength(symbol.st_other & 3).max(facts.visibility[index].load(Ordering::Relaxed));
+    let visibility = strength(symbol.st_other & 3).max(fact.visibility);
     g.set_visibility(visibility_of(visibility));
     g.set_tls(g.tls() | TLS_PLAIN_REFERENCE);
-    let typed = if lld { Some(first) } else { least(&facts.typed[index]) };
+    let typed = if lld { Some(first) } else { (fact.typed != NO_POSITION).then_some(fact.typed) };
     if let Some(typed) = typed {
         g.set_unresolved_type((typed & 15) as u8);
     }
