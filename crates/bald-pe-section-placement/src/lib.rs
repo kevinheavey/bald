@@ -145,7 +145,27 @@ pub fn place_with_roots<'a>(
     let word = gnu_idata.is_some().then_some(import_word);
     plan.traditional_import =
         traditional_import(objects, &plan.out_index, &mut plan.outsecs, &mut plan.placements, word)?;
+    if default_merges != DefaultMerges::None {
+        attribute_conflicts(&mut plan);
+    }
     Ok(plan)
+}
+
+/// link.exe's LNK4078: input sections of one name with different attributes
+/// become output sections of the same name, which lld-link did silently (LLD
+/// #39576).
+fn attribute_conflicts(plan: &mut SectionPlan<'_>) {
+    let mut first: FxHashMap<&[u8], u32> = FxHashMap::default();
+    let mut reported = Vec::new();
+    for section in plan.outsecs.iter().filter(|section| section.size != 0) {
+        let chars = *first.entry(&section.name).or_insert(section.chars);
+        if chars != section.chars && !reported.contains(&section.name.as_slice()) {
+            reported.push(section.name.as_slice());
+            let name = String::from_utf8_lossy(&section.name);
+            let found = format!("{chars:08X} and {:08X}", section.chars);
+            plan.warnings.push(format!("multiple '{name}' sections found with different attributes ({found})").into());
+        }
+    }
 }
 
 /// What placing one contribution needs to know of its section.

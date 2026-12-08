@@ -18,3 +18,32 @@ fn delay_load_hint_name_entries_have_hint_zero() {
     assert!(!written.data.windows(4).any(|w| w == [7, 0, b'f', 0]), "delay-load hint must be 0, not the ordinal hint");
     assert!(written.data.windows(4).any(|w| w == [0, 0, b'f', 0]));
 }
+
+/// link.exe's `/DELAY:UNLOAD` (LLD #40927): each descriptor names an unload
+/// IAT in the read-only data, a relocated copy of the delay IAT.
+#[test]
+fn delay_unload_copies_the_iat() {
+    let needed: Vec<_> = ["f", "g"]
+        .into_iter()
+        .map(|name| Needed {
+            dll: "d.dll".to_owned().into(),
+            symbol: name.to_owned().into(),
+            name: name.to_owned().into(),
+            hint: 0,
+            by_ordinal: false,
+        })
+        .collect();
+    let plain = delay::plan(&needed, false, false).unwrap();
+    let plan = delay::plan(&needed, false, false).unwrap().with_unload().unwrap();
+    assert_eq!(plan.size, (plain.size + 7) / 8 * 8 + 24);
+    let (data_rva, writable_rva) = (0x1000, 0x2000);
+    let written = delay::write(&plan, (data_rva, writable_rva), 0x3000, 0x4000, 0x1_4000_0000, 0x5000).unwrap();
+    let unload = u32::from_le_bytes(written.data[24..28].try_into().unwrap()) as usize - data_rva as usize;
+    let iat = u32::from_le_bytes(written.data[12..16].try_into().unwrap()) as usize - writable_rva as usize;
+    assert_eq!(written.data[unload..unload + 24], written.writable[iat..iat + 24]);
+    for slot in [0, 8] {
+        assert!(written.base_relocations.contains(&(data_rva + (unload + slot) as u64, 10)));
+    }
+    let without = delay::write(&plain, (data_rva, writable_rva), 0x3000, 0x4000, 0x1_4000_0000, 0x5000).unwrap();
+    assert_eq!(without.data[24..28], [0; 4]);
+}

@@ -20,7 +20,6 @@ fn lld_28927_unparsable_object_error_names_the_file() {
 /// directive is reported as coming from `<root>` instead of naming the
 /// object whose directive asked for it.
 #[test]
-#[ignore = "Bald shares LLD #35449: the /INCLUDE undefined-symbol error does not name the object with the directive"]
 fn lld_35449_directive_include_error_names_the_object() {
     let Some(t) = ready() else { return };
     let object = asm(
@@ -69,7 +68,6 @@ fn lld_38313_wrong_machine_library_is_diagnosed() {
 /// are silently written as two output sections; link.exe warns (LNK4078)
 /// about multiple sections of one name with different attributes.
 #[test]
-#[ignore = "Bald shares LLD #39576: same-named sections with different attributes are not diagnosed"]
 fn lld_39576_same_name_sections_with_different_attributes_warn() {
     let Some(t) = ready() else { return };
     let first = asm(
@@ -99,7 +97,6 @@ fn lld_35819_debug_fastlink_is_diagnosed() {
 /// `/delay:unload` link.exe writes an unload copy of the delay IAT; the
 /// option must be honoured or diagnosed.
 #[test]
-#[ignore = "Bald shares LLD #40927: /delay:unload is silently ignored (no unload IAT, no diagnostic)"]
 fn lld_40927_delay_unload_is_honoured_or_diagnosed() {
     let Some(t) = ready() else { return };
     let Some(library) = t.import_lib("dd", &["dfunc"]) else {

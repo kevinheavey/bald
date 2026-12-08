@@ -442,6 +442,7 @@ pub fn finish<'link>(
         guard_longjmp: pe_args.guard_longjmp,
         guard_ehcont: pe_args.guard_ehcont,
         delay_load: pe_args.delay_load.clone(),
+        delay_unload: pe_args.delay_unload,
         collect_export_metadata: out_implib.is_some() || pe_args.output_def.is_some(),
         base_file: pe_args.base_file.is_some(),
         // GNU ld's --exclude-all-symbols wins in either order; lld-link's does not.
