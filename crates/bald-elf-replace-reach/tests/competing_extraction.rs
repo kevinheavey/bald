@@ -1,0 +1,82 @@
+use bald_elf_replace_reach::archive::ordered::{Binding, Member, scan};
+
+/// Repeatedly read each archive until a complete pass adds nothing. Determine
+/// its final winners separately by ranking the definitions in load order.
+fn fresh(rows: &[Member<u8>], positions: &[usize; 4]) -> Option<(Vec<bool>, [Option<usize>; 2])> {
+    let mut loaded: Vec<usize> = Vec::new();
+    let requested = |loaded: &[usize], name| {
+        loaded.iter().any(|&i| rows[i].demands.contains(&name))
+            && !loaded.iter().any(|&i| rows[i].definitions.iter().any(|&(s, _)| s == name))
+    };
+    for at in 0..4 {
+        if let Some(direct) = positions[..2].iter().position(|&pos| pos == at) {
+            loaded.push(direct);
+            continue;
+        }
+        loop {
+            let before = loaded.len();
+            for i in 2..4 {
+                if positions[i] == at
+                    && !loaded.contains(&i)
+                    && rows[i].definitions.iter().any(|&(s, _)| requested(&loaded, s))
+                {
+                    loaded.push(i);
+                }
+            }
+            if loaded.len() == before {
+                break;
+            }
+        }
+    }
+    let mut winners = [None; 2];
+    for name in 0..2 {
+        if requested(&loaded, name) {
+            return None;
+        }
+        let definitions: Vec<_> = loaded
+            .iter()
+            .flat_map(|&i| {
+                rows[i].definitions.iter().filter(move |&&(s, _)| s == name).map(move |&(_, binding)| (i, binding))
+            })
+            .collect();
+        let mut strong = definitions.iter().filter(|(_, binding)| *binding == Binding::Strong);
+        winners[name as usize] = strong.next().or_else(|| definitions.first()).map(|&(i, _)| i);
+        if strong.next().is_some() {
+            return None;
+        }
+    }
+    Some(((0..4).map(|i| loaded.contains(&i)).collect(), winners))
+}
+
+#[test]
+fn selected_members_and_winners_match_fresh_extraction() {
+    let shapes: Vec<_> = (0..5)
+        .flat_map(|defined| {
+            (0..4).map(move |requests| Member {
+                definitions: match defined {
+                    0 => vec![],
+                    d => vec![((d - 1) / 2, if d % 2 == 0 { Binding::Strong } else { Binding::Weak })],
+                },
+                demands: (0..2).filter(|n| requests & (1 << n) != 0).collect(),
+            })
+        })
+        .collect();
+    for mut shape in 0..shapes.len().pow(4) {
+        let rows: [_; 4] = std::array::from_fn(|_| {
+            let row = &shapes[shape % shapes.len()];
+            shape /= shapes.len();
+            Member { definitions: row.definitions.clone(), demands: row.demands.clone() }
+        });
+        for positions in [[0, 1, 2, 3], [0, 2, 1, 3], [1, 3, 0, 2], [0, 2, 1, 1]] {
+            if positions[2] == positions[3]
+                && rows[2].definitions.iter().any(|(a, _)| rows[3].definitions.iter().any(|(b, _)| a == b))
+            {
+                continue; // This archive would have a repeated index entry.
+            }
+            let mut selected = [false; 4];
+            let observed = scan(&rows, 2, &positions, &mut selected)
+                .map(|owners| (selected.to_vec(), [owners.get(&0).copied(), owners.get(&1).copied()]));
+            assert_eq!(observed, fresh(&rows, &positions));
+        }
+    }
+}

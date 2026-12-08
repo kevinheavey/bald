@@ -452,7 +452,7 @@ fn place(
             state.as_ref(),
             &changed,
             (keys, &attempt.eager),
-            !attempt.lld && !parsed.pie && parsed.dynamic.is_none(),
+            rebound.is_none() && !attempt.lld && !parsed.pie && parsed.dynamic.is_none(),
         )?;
         let removable = state.as_ref().map_or(&[][..], |s| &s.imports);
         let complete::Bindings { bounds_unused, imports, unimported } =

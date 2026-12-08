@@ -6,6 +6,7 @@ use super::{Image, Object, Population, Shelf, analyze, ordinary};
 use bald_elf_replace::Changed;
 use bald_elf_replace_old::stable;
 use bald_elf_replace_plan::Old;
+use bald_elf_replace_reach::archive::ordered::{self, Binding, Member};
 use bald_elf_types::{STB_GLOBAL, STB_LOCAL, STB_WEAK, STT_FUNC, STT_NOTYPE, STT_OBJECT};
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -27,8 +28,7 @@ enum MemberEdit {
 type Files<'a> = Vec<(String, Object<'a>)>;
 
 struct Symbols<'a> {
-    defined: Vec<&'a [u8]>,
-    requested: Vec<&'a [u8]>,
+    member: Member<&'a [u8]>,
     weak_references: Vec<&'a [u8]>,
 }
 fn symbols<'a>(object: &Object<'a>) -> Option<Symbols<'a>> {
@@ -60,12 +60,12 @@ fn symbols<'a>(object: &Object<'a>) -> Option<Symbols<'a>> {
                 requested.push(name);
             }
         } else if s.in_section() && !object.ignored_by_patch(s.shndx as usize) {
-            defined.push(name);
+            defined.push((name, if s.binding() == STB_WEAK { Binding::Weak } else { Binding::Strong }));
         } else {
             return None;
         }
     }
-    Some(Symbols { defined, requested, weak_references })
+    Some(Symbols { member: Member { definitions: defined, demands: requested }, weak_references })
 }
 
 fn members<'a>(archive: &str, bytes: &'a [u8]) -> Option<Files<'a>> {
@@ -103,7 +103,7 @@ fn members<'a>(archive: &str, bytes: &'a [u8]) -> Option<Files<'a>> {
                 return None;
             }
             let object = Object::parse(entry.data).ok()?;
-            if symbols(&object)?.defined.iter().any(|name| index.remove(name) != Some(at)) {
+            if symbols(&object)?.member.definitions.iter().any(|(name, _)| index.remove(name) != Some(at)) {
                 return None;
             }
             members.push((key, object));
@@ -115,7 +115,7 @@ fn members<'a>(archive: &str, bytes: &'a [u8]) -> Option<Files<'a>> {
 
 pub enum Outcome<'a> {
     Selected(Selection<'a>),
-    MissedEarlierArchive,
+    FullLink(&'static str),
 }
 
 pub fn read<'a>(
@@ -195,33 +195,51 @@ pub fn read<'a>(
     positions.extend(member_positions);
     all.extend(archived);
     let mut providers = FxHashMap::default();
-    let mut outgoing = Vec::new();
+    let mut rows = Vec::new();
     let mut weak = Vec::new();
+    let mut contested = FxHashSet::default();
     for (i, (_, object)) in all.iter().enumerate() {
         let symbols = symbols(object)?;
-        if symbols.defined.iter().any(|&name| providers.insert(name, i).is_some()) {
+        for &(name, _) in &symbols.member.definitions {
+            if providers.insert(name, i).is_some() {
+                contested.insert(name);
+            }
+        }
+        rows.push(symbols.member);
+        weak.extend(symbols.weak_references.into_iter().map(|name| (i, name)));
+    }
+    let mut selected = vec![false; all.len()];
+    // The unique-provider fast path only visits dependency edges. Competing
+    // providers require the command's actual extraction and binding order.
+    if !contested.is_empty() {
+        if shelf.context.lld()
+            || required.iter().any(|name| contested.contains(name.as_slice()))
+            || weak.iter().any(|(_, name)| contested.contains(name))
+        {
             return None;
         }
-        outgoing.push(symbols.requested);
-        weak.extend(symbols.weak_references.into_iter().map(|name| (i, name)));
+        let Some(winners) = ordered::scan(&rows, direct, &positions, &mut selected) else {
+            return Some(Outcome::FullLink("competing definitions or unresolved demands need full resolution"));
+        };
+        providers.extend(winners);
+    } else {
+        let resolved = bald_elf_replace_reach::archive::select::<Vec<_>>(
+            direct,
+            &mut selected,
+            positional.then_some(&positions),
+            |i, ask| {
+                for name in &rows[i].demands {
+                    ask(*providers.get(name)?);
+                }
+                Some(())
+            },
+        )?;
+        if !resolved {
+            return Some(Outcome::FullLink("a strong demand reaches an earlier unselected archive"));
+        }
     }
     if required.iter().any(|name| *providers.get(name.as_slice()).unwrap_or(&usize::MAX) >= direct) {
         return None;
-    }
-    let mut selected = vec![false; all.len()];
-    let resolved = bald_elf_replace_reach::archive::select::<Vec<_>>(
-        direct,
-        &mut selected,
-        positional.then_some(&positions),
-        |i, ask| {
-            for name in &outgoing[i] {
-                ask(*providers.get(name)?);
-            }
-            Some(())
-        },
-    )?;
-    if !resolved {
-        return Some(Outcome::MissedEarlierArchive);
     }
     let member_keys: FxHashSet<_> = all[direct..].iter().map(|(k, _)| k.as_str()).collect();
     if changed.iter().any(|c| !paths.contains(c.key.as_str()) && !member_keys.contains(c.key.as_str())) {
@@ -322,9 +340,12 @@ pub fn read<'a>(
             owner
         })
         .collect();
-    let definitions = providers.into_iter().filter_map(|(name, i)| selected[i].then_some((name, owners[i]))).collect();
+    let definitions: FxHashMap<_, _> =
+        providers.into_iter().filter_map(|(name, i)| selected[i].then_some((name, owners[i]))).collect();
+    let winners: FxHashMap<_, _> = contested.into_iter().filter_map(|n| definitions.get(n).map(|&i| (n, i))).collect();
     let files = all.into_iter().zip(selected).filter_map(|(f, selected)| selected.then_some(f)).collect();
-    let mut population = analyze(image, shelf, files, Vec::new(), required, hooks).ok()??;
+    let mut population =
+        analyze(image, shelf, files, Vec::new(), required, hooks, (!winners.is_empty()).then_some(&winners)).ok()??;
     for input in &mut population.inputs {
         input.adopt |= readers.contains(input.key.as_str());
     }
@@ -381,6 +402,7 @@ impl<'a> Selection<'a> {
                 old,
             });
         }
+        self.population.apply(image, shelf, changed, &mut unused)?;
         for c in changed.iter() {
             for name in c.old.globals.keys() {
                 match self.definitions.get(name.as_slice()) {
@@ -394,7 +416,6 @@ impl<'a> Selection<'a> {
                 }
             }
         }
-        self.population.apply(image, shelf, changed, &mut unused)?;
         Ok(unused)
     }
 }

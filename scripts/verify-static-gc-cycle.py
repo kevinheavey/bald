@@ -2,6 +2,7 @@
 """Compare real incremental GC edits with independent fresh BFD links."""
 import argparse
 import os
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -90,7 +91,7 @@ def changed_archive(work, driver):
         result = subprocess.run([binary, *flags, "-o", output, *args], cwd=work, env=env,
                                 capture_output=True, text=True)
         require(result.returncode != 0 and "undefined" in result.stderr.lower()
-                and "b" in result.stderr.split("undefined", 1)[-1], result.stderr)
+                and re.search(r"undefined[^\n]*\bb\b", result.stderr, re.I), result.stderr)
 
 
 def two_archives(work, driver, interleaved):
@@ -194,7 +195,7 @@ def ordered_archive(work, driver, operands):
     assemble(work, "entry", function("_start", "call choose\nmov %eax,%edi\nmov $60,%eax\nsyscall"))
     objects = ["entry.o", "choose.o", *operands]
     env = dict(os.environ, BALD_CACHE=str(work / "cache"), BALD_INTERNAL_REPLACE_SPACING="0")
-    for demand in (False, True, False):
+    for stage, demand in enumerate((False, True, False)):
         body = "jmp pick" if demand else "mov $9,%eax\nret"
         assemble(work, "choose", function("choose", body + "\n.fill 16-(.-choose),1,0x90"))
         result = subprocess.run([driver, "--incremental", "--stats", "--no-fork", "--threads=1", "--build-id=none",
@@ -203,8 +204,28 @@ def ordered_archive(work, driver, operands):
         compare(work, objects, gc=True)
         expected = (7 if operands == ("weak.a", "strong.a") else 5) if demand else 9
         require(subprocess.run([work / "out"]).returncode == expected, operands)
-        if demand and operands == ("strong.o", "weak.a"):
+        if stage:
             require("bald: replace-link:" in result.stderr, result.stderr)
+
+
+def duplicate_archive(work, driver):
+    assemble(work, "entry", function("_start", "call choose\nmov %eax,%edi\nmov $60,%eax\nsyscall"))
+    for name, value in [("left", 5), ("right", 7)]:
+        assemble(work, name, function(name, f"mov ${value},%eax\nret") + f".globl pick\n.set pick,{name}\n")
+        subprocess.run(["ar", "rcs", name + ".a", name + ".o"], cwd=work, check=True)
+    objects = ["entry.o", "choose.o", "left.a", "right.a"]
+    env = dict(os.environ, BALD_CACHE=str(work / "cache"), BALD_INTERNAL_REPLACE_SPACING="0")
+    for stage, choice in enumerate(["mov $9,%eax\nret", "jmp left"]):
+        assemble(work, "choose", function("choose", choice))
+        verify_edit(work, driver, objects, env, stage, 5 if stage else 9)
+    assemble(work, "choose", function("choose", "call left\njmp right"))
+    args = ["-static", "--gc-sections", "--eh-frame-hdr", "-e", "_start", *objects]
+    for binary, options, out in [(driver, ["--incremental", "--no-fork", "--threads=1", "--build-id=none"], "out"),
+                                 ("ld.bfd", [], "fresh")]:
+        result = subprocess.run([binary, *options, "-o", out, *args], cwd=work, env=env,
+                                capture_output=True, text=True)
+        require(result.returncode != 0 and re.search(r"(duplicate|multiple definition).*\bpick\b", result.stderr, re.I),
+                result.stderr)
 
 
 def benchmark(root, baseline, candidate, pairs, extra):
@@ -264,7 +285,10 @@ def main():
             work = root / "-".join(operands)
             work.mkdir()
             ordered_archive(work, root / "ld.bfd", operands)
-    print("Verified 90 GC images with 66 structural patches and two null archive edits, 12 archive-order images and a backward-demand control.", flush=True)
+        work = root / "duplicate"
+        work.mkdir()
+        duplicate_archive(work, root / "ld.bfd")
+    print("Verified 90 GC images with 66 structural patches and two null archive edits, 12 archive-order images with eight structural patches, a duplicate-definition error and a backward-demand control.", flush=True)
     if args.benchmark_against:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -120,7 +120,7 @@ pub fn read<'a>(
         }
         files.push((key.to_owned(), object));
     }
-    analyze(image, shelf, files, archives, required, default_hooks)
+    analyze(image, shelf, files, archives, required, default_hooks, None)
 }
 
 fn analyze<'a>(
@@ -130,9 +130,11 @@ fn analyze<'a>(
     mut archives: Vec<usize>,
     required: &FxHashSet<Vec<u8>>,
     default_hooks: [bool; 2],
+    winners: Option<&FxHashMap<&[u8], usize>>,
 ) -> Result<Option<Population<'a>>, String> {
     let mut definitions = FxHashMap::default();
     let mut witnesses = Vec::with_capacity(files.len());
+    let mut shadowed = Vec::new();
     for (file, (_, object)) in files.iter().enumerate() {
         let mut names = vec![None; object.elf.sections.len()];
         for (i, symbol) in object.symbols.iter().enumerate().filter(|(_, s)| s.binding() != STB_LOCAL) {
@@ -150,14 +152,24 @@ fn analyze<'a>(
                 continue;
             }
             let section = symbol.shndx as usize;
-            if !symbol.in_section()
-                || object.ignored_by_patch(section)
-                || name.is_empty()
-                || definitions.insert(name, (file, section)).is_some()
-            {
+            if !symbol.in_section() || object.ignored_by_patch(section) || name.is_empty() {
                 return Ok(None);
             }
-            names[section] = Some(name);
+            let winner = winners.and_then(|w| w.get(name));
+            if winner.is_some_and(|&owner| owner != file) {
+                if symbol.binding() != STB_WEAK {
+                    return Ok(None);
+                }
+                shadowed.push((file, section));
+                continue;
+            }
+            if definitions.insert(name, (file, section)).is_some() {
+                return Ok(None);
+            }
+            // A contested name in the old image may describe a different owner.
+            if winner.is_none() {
+                names[section] = Some(name);
+            }
         }
         if object
             .elf
@@ -240,6 +252,11 @@ fn analyze<'a>(
         return Ok(None);
     }
 
+    // A discarded losing section contributes no definition to the writer.
+    // A live losing alias needs per-symbol ownership at publication.
+    if shadowed.iter().any(|&(file, section)| masks[file][section]) {
+        return Ok(None);
+    }
     let old = image.globals(&definitions.keys().copied().collect());
     let mut inputs = Vec::with_capacity(files.len());
     let mut dead = FxHashSet::default();

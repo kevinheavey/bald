@@ -13,6 +13,7 @@ bald-binary-read.workspace = true
 bald-input-cache-io.workspace = true
 bytemuck.workspace = true
 memmap2.workspace = true
+rustc-hash.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

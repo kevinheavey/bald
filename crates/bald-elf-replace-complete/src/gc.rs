@@ -64,9 +64,7 @@ impl<'a> Collection<'a> {
             if let Some(selection) = population::selection::read(image, shelf, changed, roots, hooks) {
                 return match selection {
                     population::selection::Outcome::Selected(s) => Ok(Self::Archive(s)),
-                    population::selection::Outcome::MissedEarlierArchive => {
-                        Err("a strong demand reaches an earlier unselected archive".into())
-                    }
+                    population::selection::Outcome::FullLink(reason) => Err(reason.into()),
                 };
             }
             if shelf.state.is_some_and(|s| s.selected_members.is_some()) {

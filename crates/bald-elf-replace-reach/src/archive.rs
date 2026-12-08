@@ -1,4 +1,5 @@
 //! Extraction from indexed archives with a unique provider per strong name.
+pub mod ordered;
 use crate::walk::{Stack, walk};
 
 /// Direct owners are loaded eagerly. In positional mode a demand can select
