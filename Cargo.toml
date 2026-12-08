@@ -48,7 +48,6 @@ bald-alloc-pages = { path = "crates/bald-alloc-pages", version = "1.0.0" }
 bald-android-relocs = { path = "crates/bald-android-relocs", version = "1.0.0" }
 bald-ar = { path = "crates/bald-ar", version = "1.0.0" }
 bald-archive-extract = { path = "crates/bald-archive-extract", version = "1.2.0" }
-bald-archive-extract-cyclic = { path = "crates/bald-archive-extract-cyclic", version = "1.0.0" }
 bald-archive-providers = { path = "crates/bald-archive-providers", version = "1.0.0" }
 bald-arena-core = { path = "crates/bald-arena-core", version = "1.0.0" }
 bald-arena-counter = { path = "crates/bald-arena-counter", version = "1.0.0" }
