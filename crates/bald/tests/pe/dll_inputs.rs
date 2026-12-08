@@ -295,6 +295,10 @@ fn dll_input_metadata_uses_image_rvas_and_raw_section_extents() {
                 &output_image,
                 &[root.as_os_str(), provider.as_os_str(), "--disable-auto-import".as_ref()],
             ));
+            // Run against the intact DLL: Windows refuses to load sections with
+            // no virtual size, which Wine tolerates, and the run only checks the
+            // imports Bald wrote from the mutated metadata.
+            std::fs::write(&provider, &original).unwrap();
             assert_exit(&output_image, 42);
         }
     }
