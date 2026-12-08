@@ -9626,6 +9626,7 @@ dependencies = [
 name = "bald-macho-frontend"
 version = "1.0.0"
 dependencies = [
+ "bald-elf-estimate",
  "bald-error",
  "bald-error-core",
  "bald-input-format",
