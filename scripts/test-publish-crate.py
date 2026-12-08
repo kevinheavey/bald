@@ -233,17 +233,43 @@ class BatchTests(unittest.TestCase):
             with self.assertRaises(subprocess.CalledProcessError):
                 CHECKER.upload_waiting(["cargo", "publish"], self.root, sleep=sleeps.append)
 
-    def batch(self, packages, registry, publish=False, limit=None):
+    def batch(self, packages, registry, publish=False, limit=None, refuse=(), sleeps=None):
+        """Run a batch, returning (crate, step) pairs. Each name in `refuse`
+        is rate-limited for 600 s on its first upload; `sleeps` collects the
+        batch's waits on a fake clock."""
         args = argparse.Namespace(package=None, all=True, target=[], publish=publish, allow_dirty=False, limit=limit)
-        commands = []
-        upload = lambda command, root: commands.append(command)
+        commands, refused, now = [], set(), [0.0]
+        def upload(command, root):
+            name = command[command.index("--package") + 1]
+            if command[1] == "publish" and name in refuse and name not in refused:
+                refused.add(name)
+                raise CHECKER.RateLimited(600.0)
+            commands.append(command)
+        def sleep(delay):
+            if sleeps is not None:
+                sleeps.append(delay)
+            now[0] += delay
         with mock.patch.object(CHECKER, "workspace_packages", return_value=packages), \
              mock.patch.object(CHECKER, "registry_crate", side_effect=lambda n: registry.get(n)), \
              mock.patch.object(CHECKER, "run", side_effect=upload), \
-             mock.patch.object(CHECKER, "upload_waiting", side_effect=upload):
-            CHECKER.release_all(args, self.root, pause=0)
+             mock.patch.object(CHECKER, "upload_once", side_effect=upload), \
+             mock.patch("sys.stdout"):
+            CHECKER.release_all(args, self.root, pause=0, sleep=sleep, clock=lambda: now[0])
         return [(c[c.index("--package") + 1], "dry-run" if "--dry-run" in c else c[1] if c[0] != "rustup" else "msrv")
                 for c in commands]
+
+    def test_versions_go_ahead_while_a_new_crate_waits_for_the_rate_limit(self):
+        packages = [self.package("a-new"), self.package("b-new"), self.package("c-version", version="1.1.0"),
+                    self.package("d-version", [("b-new", None, "^1")], version="1.1.0"), self.package("e-new")]
+        registry = {"c-version": [{"num": "1.0.0"}], "d-version": [{"num": "1.0.0"}]}
+        sleeps = []
+        steps = self.batch(packages, registry, publish=True, refuse={"b-new"}, sleeps=sleeps)
+        # c-version goes while b-new waits; e-new, also new, is not checked until
+        # the wait ends; d-version follows b-new.
+        self.assertEqual([name for name, step in steps if step == "publish"],
+                         ["a-new", "c-version", "b-new", "e-new", "d-version"])
+        self.assertEqual(sleeps, [600.0])
+        self.assertEqual(steps.count(("e-new", "msrv")), 1)
 
     def test_dry_run_checks_only_crates_whose_dependencies_are_published(self):
         packages = [self.package("done"), self.package("ready", [("done", None, "^1")]),
@@ -278,7 +304,7 @@ class BatchTests(unittest.TestCase):
              mock.patch.object(CHECKER, "registry_crate", return_value=None), \
              mock.patch.object(CHECKER.tempfile, "mkdtemp", side_effect=mkdtemp), \
              mock.patch.object(CHECKER, "run", side_effect=fail_publish), \
-             mock.patch.object(CHECKER, "upload_waiting", side_effect=fail_publish):
+             mock.patch.object(CHECKER, "upload_once", side_effect=fail_publish):
             with self.assertRaises(subprocess.CalledProcessError):
                 CHECKER.release_all(args, self.root, pause=0)
         self.assertEqual(len(made), 1)

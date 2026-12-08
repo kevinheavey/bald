@@ -225,21 +225,37 @@ def retry_delay(output, now):
     return 600.0
 
 
+class RateLimited(Exception):
+    """crates.io refused a publish for its rate limit; `delay` is the wait it gave."""
+
+    def __init__(self, delay):
+        super().__init__(f"rate limited for {round(delay)} s")
+        self.delay = delay
+
+
+def upload_once(command, root, clock=None):
+    """Run a publish once, raising RateLimited if crates.io refused it for its rate limit."""
+    print("Running:", " ".join(command), flush=True)
+    result = subprocess.run(command, cwd=root, capture_output=True, text=True)
+    sys.stdout.write(result.stdout)
+    sys.stderr.write(result.stderr)
+    if result.returncode == 0:
+        return
+    now = clock() if clock else datetime.datetime.now(datetime.timezone.utc)
+    delay = retry_delay(result.stdout + result.stderr, now)
+    if delay is None:
+        raise subprocess.CalledProcessError(result.returncode, command)
+    raise RateLimited(delay)
+
+
 def upload_waiting(command, root, sleep=time.sleep, clock=None):
     """Run a publish, waiting out crates.io's rate limit and retrying."""
     while True:
-        print("Running:", " ".join(command), flush=True)
-        result = subprocess.run(command, cwd=root, capture_output=True, text=True)
-        sys.stdout.write(result.stdout)
-        sys.stderr.write(result.stderr)
-        if result.returncode == 0:
-            return
-        now = clock() if clock else datetime.datetime.now(datetime.timezone.utc)
-        delay = retry_delay(result.stdout + result.stderr, now)
-        if delay is None:
-            raise subprocess.CalledProcessError(result.returncode, command)
-        print(f"crates.io rate limit: retrying in {round(delay)} s", flush=True)
-        sleep(delay)
+        try:
+            return upload_once(command, root, clock)
+        except RateLimited as limited:
+            print(f"crates.io rate limit: retrying in {round(limited.delay)} s", flush=True)
+            sleep(limited.delay)
 
 
 LOW_DISK_BYTES = 20 << 30
@@ -263,17 +279,22 @@ def remove_build_directories(targets):
     targets.clear()
 
 
-def release_all(args, root=ROOT, pause=1.0):
+def release_all(args, root=ROOT, pause=1.0, sleep=time.sleep, clock=time.monotonic):
     """Release every publishable crate not yet on crates.io, in dependency order.
     A dry run can only check crates whose dependencies are already published."""
     targets = {}
     try:
-        release_batch(args, root, pause, targets)
+        release_batch(args, root, pause, targets, sleep, clock)
     finally:
         remove_build_directories(targets)
 
 
-def release_batch(args, root, pause, targets):
+def release_batch(args, root, pause, targets, sleep=time.sleep, clock=time.monotonic):
+    """crates.io limits new crates and new versions of existing ones with
+    separate buckets: a few new crates, then one per 10 minutes, but many
+    more versions. A crate refused for the rate limit waits, with any crate
+    that depends on it, while the rest go ahead: versions keep going up while
+    new crates wait. The batch sleeps only when nothing else can go."""
     cargo = os.environ.get("CARGO", "cargo")
     packages = workspace_packages(root, cargo)
     for name, requirement in sorted(outside_prerequisites(packages).items()):
@@ -281,27 +302,61 @@ def release_batch(args, root, pause, targets):
             raise ReleaseError(f"publish {name} ({requirement}) first; see scripts/README.md")
         time.sleep(pause)
     names = {p["name"] for p in packages}
-    published, waiting = set(), []
-    upload = upload_waiting if args.publish else run
+    pending = publish_order(packages)
+    unfinished = {p["name"] for p in pending}  # not on crates.io at this version yet
+    looked_up, waiting = {}, []
+    ready_at = {}  # "new" or "version": when crates.io next accepts that kind
+    upload = upload_once if args.publish else run
     released = 0
-    for package in publish_order(packages):
-        if args.limit is not None and released >= args.limit:
-            print(f"Stopped after {released} crates (--limit); rerun to continue", flush=True)
-            break
-        check_manifest(package)
-        versions = registry_crate(package["name"])
-        time.sleep(pause)  # crates.io asks API clients for at most one request a second
-        if versions is not None and any(v["num"] == package["version"] for v in versions):
-            published.add(package["name"])
-            continue
-        if not args.publish and not registry_dependencies(package, names) <= published:
-            waiting.append(package["name"])
-            continue
-        free_build_space(root, targets)
-        release_package(package, versions, args, root, cargo, upload, targets)
-        released += 1
-        if args.publish:
-            published.add(package["name"])
+    while pending:
+        later, progress, limited_until = [], False, []
+        for package in pending:
+            if args.limit is not None and released >= args.limit:
+                print(f"Stopped after {released} crates (--limit); rerun to continue", flush=True)
+                return
+            name = package["name"]
+            needs = registry_dependencies(package, names) & unfinished
+            if needs and args.publish:
+                later.append(package)
+                continue
+            if name not in looked_up:
+                check_manifest(package)
+                looked_up[name] = registry_crate(name)
+                time.sleep(pause)  # crates.io asks API clients for at most one request a second
+            versions = looked_up[name]
+            if versions is not None and any(v["num"] == package["version"] for v in versions):
+                unfinished.discard(name)
+                progress = True
+                continue
+            if needs:
+                waiting.append(name)
+                continue
+            kind = "new" if versions is None else "version"
+            if clock() < ready_at.get(kind, float("-inf")):
+                limited_until.append(ready_at[kind])
+                later.append(package)
+                continue
+            free_build_space(root, targets)
+            try:
+                release_package(package, versions, args, root, cargo, upload, targets)
+            except RateLimited as limited:
+                ready_at[kind] = clock() + limited.delay
+                print(f"crates.io rate limit for {kind} releases: {name} waits {round(limited.delay)} s "
+                      "while other crates go ahead", flush=True)
+                limited_until.append(ready_at[kind])
+                later.append(package)
+                continue
+            released += 1
+            progress = True
+            if args.publish:
+                unfinished.discard(name)
+        pending = later
+        if pending and not progress:
+            if not limited_until:
+                raise ReleaseError(f"no crate can go ahead, starting with {pending[0]['name']}")
+            delay = max(0.0, min(limited_until) - clock())
+            print(f"crates.io rate limit: retrying in {round(delay)} s", flush=True)
+            sleep(delay)
     if waiting:
         print(f"{len(waiting)} crates wait for unpublished dependencies, starting with {waiting[0]}", flush=True)
 
