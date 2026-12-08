@@ -39,6 +39,7 @@ bald-coff-types.workspace = true
 bald-pdb-model.workspace = true
 bald-pe-incremental.workspace = true
 bald-pe-image-relocations.workspace = true
+bald-pe-pseudo-reloc.workspace = true
 bald-pe-local-imports.workspace = true
 bald-pe-image-metadata.workspace = true
 bald-pe-image-layout.workspace = true

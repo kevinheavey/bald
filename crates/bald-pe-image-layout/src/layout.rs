@@ -101,22 +101,16 @@ fn place_sections_impl<const EXPLICIT: bool>(
     ids: &[(bald_pe_write_types::OutputSectionId, u64)],
     image_base: u64,
 ) -> Result<ImageLayout> {
-    // LLD sizes headers before removing sections holding only empty chunks.
-    // Merged shadows have already joined their destination and do not count.
+    // Only the sections the image keeps have headers. LLD sized the headers
+    // before removing sections holding only empty chunks (LLD #39727), which
+    // link.exe does not. Merged shadows have already joined their destination
+    // and do not count.
     let section_count = if prepared.gnu_ld {
         prepared.order.len()
     } else {
-        let mut chunks = vec![false; prepared.outsecs.len()];
-        for placement in prepared.placements.iter().flatten().filter(|p| !p.dropped && !p.folded) {
-            chunks[prepared.canonical(placement.out).index()] = true;
-        }
-        prepared
-            .outsecs
-            .iter()
-            .enumerate()
+        (prepared.outsecs.iter().enumerate())
             .filter(|(i, section)| {
-                prepared.canonical(OutputSectionId::from_usize_unchecked(*i)).index() == *i
-                    && (chunks[*i] || section.size != 0)
+                prepared.canonical(OutputSectionId::from_usize_unchecked(*i)).index() == *i && section.size != 0
             })
             .count()
     };

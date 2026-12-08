@@ -158,7 +158,8 @@ pub struct PrepareOptions<'a> {
     pub icf: bald_pe_write_plan::IcfMode,
     pub call_graph: bald_pe_section_plan::CallGraphOptions<'a>,
     pub discovery: bald_pe_section_discovery::DiscoveryOptions,
-    pub delay_load: &'a [String],
+    /// `/DELAYLOAD`'s DLLs, and whether `/DELAY:UNLOAD` asks for unload IATs.
+    pub delay_load: (&'a [String], bool),
     pub validation: ValidationOptions,
     pub exports: bald_pe_write_exports::ExportOptions<'a>,
     pub synthetics: SyntheticOptions<'a>,

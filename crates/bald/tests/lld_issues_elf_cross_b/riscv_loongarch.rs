@@ -106,7 +106,6 @@ fn lld_206318_loongarch_emitted_relocations_follow_removed_alignment() {
 /// RISC-V ADD/SUB pairs relaxation needs) must be discarded with its table,
 /// as GNU ld does. LLD keeps it and reports its undefined references.
 #[test]
-#[ignore = "Bald shares LLD #229725: the except table keeps a dead function alive under --gc-sections"]
 fn lld_229725_except_table_does_not_keep_dead_function() {
     let Some(c) = Case::new(&["clang++", "llvm-readelf"]) else { return };
     let source = "extern void missing();\nextern \"C\" void _start() {}\n\

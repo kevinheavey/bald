@@ -730,3 +730,40 @@ fn pr_22764_aarch64_narrow_absolute_relocs_against_absolute_symbols() {
         }
     }
 }
+
+/// PR ld/22220: with LTO, a function-local static of an inline function
+/// that a shared library also defines was resolved PREVAILING_DEF_IRONLY,
+/// so it was not exported and the library used its own copy.
+/// Checks both link orders (and `--as-needed`) give one shared object.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 22220): LTO main.o before lib.so with --as-needed: function-local static _ZZ3goovE3xyz not exported, boo() != goo()"]
+fn pr_22220_lto_static_shared_with_library_is_exported() {
+    if !elf_x86_64_host() || !have(&["g++"]) {
+        return;
+    }
+    let t = TestDir::new();
+    write(&t, "pr22220.h", "inline int *goo() { static int xyz; return &xyz; }\nint *boo();\n");
+    write(&t, "lib.ver", "BAR { global: *; };\n");
+    let lib_obj = cc(&t, "g++", &["-fPIC"], "lib.cc", "#include \"pr22220.h\"\nint *boo() { return goo(); }\n");
+    let lib =
+        b25_driver_link(&t, "g++", &["-shared", "-Wl,--version-script=lib.ver", lib_obj.to_str().unwrap()], "libp.so");
+    let main = cc(
+        &t,
+        "g++",
+        &["-flto", "-O2"],
+        "main.cc",
+        "#include <stdio.h>\n#include \"pr22220.h\"\n\
+         int main() { if (boo() == goo()) { printf(\"PASS\\n\"); return 0; } return 1; }\n",
+    );
+    let (main, lib) = (main.to_str().unwrap(), lib.to_str().unwrap());
+    for (name, args) in [
+        ("a", ["-Wl,--as-needed", main, lib]),
+        ("b", ["-Wl,--no-as-needed", lib, main]),
+        ("c", ["-Wl,--no-as-needed", main, lib]),
+    ] {
+        let exe = b25_driver_link(&t, "g++", &["-flto", "-O2", "-fuse-linker-plugin", args[0], args[1], args[2]], name);
+        let out = run(&exe);
+        assert!(out.status.success(), "{args:?}: {out:?}\n{}", nm(&["-D"], &exe));
+        assert_eq!(String::from_utf8_lossy(&out.stdout), "PASS\n", "{args:?}");
+    }
+}

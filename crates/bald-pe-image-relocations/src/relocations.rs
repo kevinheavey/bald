@@ -19,6 +19,32 @@ pub struct Applied {
     pub absolute_sections: Vec<usize>,
     deferred: Vec<(usize, usize)>,
 }
+/// What a relocation's symbol and type decide, whatever its site.
+#[derive(Clone, Copy)]
+enum Step {
+    /// Left as the input wrote it.
+    Skip,
+    /// A discarded target: the field is cleared (`unloaded`: not loaded data).
+    Discarded {
+        unloaded: bool,
+    },
+    Apply(Plan),
+}
+#[derive(Clone, Copy)]
+struct Plan {
+    target: bald_pe_write_plan::RelocTarget,
+    gnu_unresolved: bool,
+    gnu_section_relative: bool,
+    target_section_offset: Option<u64>,
+    target_section_number: Option<u16>,
+    /// A GNU base relocation for an unresolved section-relative field.
+    unresolved_base: Option<u16>,
+    /// A SECTION field naming the provisional absolute-symbol sentinel.
+    absolute_section: bool,
+    debug_target: bool,
+    defers: bool,
+    code: bool,
+}
 struct SectionJob {
     object: usize,
     section: usize,
@@ -31,7 +57,7 @@ pub fn apply(
     file: &mut [u8],
     objects: &[CoffObject<'_>],
     opts: RelocationOptions<'_>,
-    pseudo_relocs: &crate::pseudo_reloc::Table<'_>,
+    pseudo_relocs: &bald_pe_pseudo_reloc::Table<'_>,
     prepared: &Prepared<'_>,
     symbols: &Symbols<'_>,
     imports: &ImportAddresses,
@@ -105,7 +131,7 @@ fn apply_section(
     output: SharedMut<'_, u8>,
     objects: &[CoffObject<'_>],
     opts: RelocationOptions<'_>,
-    pseudo_relocs: &crate::pseudo_reloc::Table<'_>,
+    pseudo_relocs: &bald_pe_pseudo_reloc::Table<'_>,
     prepared: &Prepared<'_>,
     symbols: &Symbols<'_>,
     imports: &ImportAddresses,
@@ -167,9 +193,11 @@ fn apply_section(
     };
     let roles = &prepared.comdats[job.object];
     let mut proof = opts.proof(object, job.object, job.section, roles);
-    for (reloc_index, reloc) in relocs.enumerate() {
-        let site_rva =
-            job.rva.checked_add(u64::from(reloc.virtual_address)).context("PE relocation site RVA overflows u64")?;
+    // Everything up to the field write depends only on the relocation's
+    // symbol and type, not its site. DWARF names a few section symbols tens
+    // of thousands of times (ripgrep's MinGW debug info: 620,000 relocations,
+    // 8,800 distinct pairs per section), so its sections decide each pair once.
+    let site_independent = |reloc: bald_coff_types::Reloc| -> Result<Step> {
         let symbol = object.symbols.get(reloc.symbol.index()).with_context(|| {
             format!(
                 "{}: relocation names symbol {} but the table has {}",
@@ -179,7 +207,7 @@ fn apply_section(
             )
         })?;
         if opts.mingw && bald_pe_resolve_target::absent_symbol(object, symbol, placements) {
-            continue;
+            return Ok(Step::Skip);
         }
         let mut target = match resolve_target(object, symbol, reloc.symbol, &context, discarded_local) {
             // A GC-collected target has no address. GNU clears debug
@@ -190,16 +218,7 @@ fn apply_section(
                     && symbol.section_number > 0
                     && placements.get(symbol.section_number as usize - 1).is_some_and(|p| p.dropped) =>
             {
-                bald_pe_relocation_routing::discarded::field(
-                    file,
-                    reloc,
-                    opts.machine,
-                    opts.gnu,
-                    true,
-                    site_rva,
-                    base_relocations,
-                )?;
-                continue;
+                return Ok(Step::Discarded { unloaded: true });
             }
             // GCC retains ordinary jump tables and unwind sections belonging
             // to losing COMDAT copies. Their dead edges keep their input
@@ -213,12 +232,12 @@ fn apply_section(
                     && symbol.storage_class != bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
                     && symbol.storage_class != bald_coff_types::IMAGE_SYM_CLASS_WEAK_EXTERNAL =>
             {
-                continue;
+                return Ok(Step::Skip);
             }
             // Debug information about code COMDAT selection or GC dropped
             // names address zero, as in GNU ld.
             Err(_) if dwarf && symbol.section_number > 0 => {
-                continue;
+                return Ok(Step::Skip);
             }
             Err(error) if opts.gnu && prepared.demangle && error.to_string().starts_with("undefined symbol `") => {
                 return Err(bald_error::resolution(format!(
@@ -233,16 +252,7 @@ fn apply_section(
             && target.rva == 0
             && bald_pe_resolve_target::ignored_local(symbol, placements)
         {
-            bald_pe_relocation_routing::discarded::field(
-                file,
-                reloc,
-                opts.machine,
-                opts.gnu,
-                dwarf || object.section_name_at(job.section) == b".eh_frame",
-                site_rva,
-                base_relocations,
-            )?;
-            continue;
+            return Ok(Step::Discarded { unloaded: dwarf || object.section_name_at(job.section) == b".eh_frame" });
         }
         if opts.gnu && opts.machine != bald_coff_types::IMAGE_FILE_MACHINE_ARM64 {
             target = bald_pe_gnu_reach::section_target(target, reloc.rtype, opts.image_base);
@@ -251,23 +261,21 @@ fn apply_section(
             let out = placements[job.section].out;
             bald_pe_gnu_reach::bind_unresolved(&mut target, (prepared.outsecs[out.index()].rva, out))
         };
-        deferred |= stage_debug
+        let defers = stage_debug
             && target
                 .out
                 .is_some_and(|out| bald_coff_types::section_family::is_dwarf(&prepared.outsecs[out.index()].name));
-        if let Some(proof) = &mut proof {
-            let code = target
-                .out
-                .is_some_and(|out| prepared.outsecs[out.index()].chars & bald_coff_types::IMAGE_SCN_CNT_CODE != 0);
-            proof.record(reloc, local_rvas[reloc.symbol.index()], target.rva, code);
-        }
+        let code = target
+            .out
+            .is_some_and(|out| prepared.outsecs[out.index()].chars & bald_coff_types::IMAGE_SCN_CNT_CODE != 0);
         let gnu_section_relative = opts.gnu
             && (target.absolute || gnu_unresolved)
             && opts.machine != bald_coff_types::IMAGE_FILE_MACHINE_ARM64
             && matches!(reloc.rtype, 10 | 11);
+        let mut unresolved_base = None;
         let (target_section_offset, target_section_number) = if gnu_section_relative {
             if gnu_unresolved && !dwarf {
-                base_relocations.push((site_rva, if reloc.rtype == 10 { 2 } else { 3 }));
+                unresolved_base = Some(if reloc.rtype == 10 { 2 } else { 3 });
             }
             (
                 Some(bald_pe_gnu_reach::section_value(
@@ -282,21 +290,9 @@ fn apply_section(
         } else {
             target_section(target, prepared, section_numbers, opts.machine, reloc.rtype)?
         };
-        if target.out.is_none()
+        let absolute_section = target.out.is_none()
             && target_section_offset.is_none()
-            && matches!((opts.machine, reloc.rtype), (0x8664 | 0x14c, 10) | (0xaa64, 13))
-        {
-            applied.absolute_sections.push(job.file_start + reloc.virtual_address as usize);
-        }
-        let (target_rva, target_absolute) = maybe_write_range_thunk(
-            output,
-            prepared,
-            RelocationSite::from_indices_unchecked(job.object, job.section, reloc_index),
-            reloc.rtype,
-            site_rva,
-            target,
-        )?;
-        let target_absolute = target_absolute && !gnu_section_relative;
+            && matches!((opts.machine, reloc.rtype), (0x8664 | 0x14c, 10) | (0xaa64, 13));
         // DWARF-to-DWARF references are section offsets even for absolute COFF relocs.
         // lld-link's debug RVAs cancel image_base because debug sections are not loaded.
         let debug_target = dwarf
@@ -313,6 +309,79 @@ fn apply_section(
             && target
                 .out
                 .is_some_and(|out| bald_coff_types::section_family::is_dwarf(&prepared.outsecs[out.index()].name));
+        Ok(Step::Apply(Plan {
+            target,
+            gnu_unresolved,
+            gnu_section_relative,
+            target_section_offset,
+            target_section_number,
+            unresolved_base,
+            absolute_section,
+            debug_target,
+            defers,
+            code,
+        }))
+    };
+    let mut memo: rustc_hash::FxHashMap<(u32, u16), Step> = rustc_hash::FxHashMap::default();
+    for (reloc_index, reloc) in relocs.enumerate() {
+        let site_rva =
+            job.rva.checked_add(u64::from(reloc.virtual_address)).context("PE relocation site RVA overflows u64")?;
+        let step = if dwarf {
+            match memo.entry((reloc.symbol.get(), reloc.rtype)) {
+                std::collections::hash_map::Entry::Occupied(step) => *step.get(),
+                std::collections::hash_map::Entry::Vacant(slot) => *slot.insert(site_independent(reloc)?),
+            }
+        } else {
+            site_independent(reloc)?
+        };
+        let plan = match step {
+            Step::Skip => continue,
+            Step::Discarded { unloaded } => {
+                bald_pe_relocation_routing::discarded::field(
+                    file,
+                    reloc,
+                    opts.machine,
+                    opts.gnu,
+                    unloaded,
+                    site_rva,
+                    base_relocations,
+                )?;
+                continue;
+            }
+            Step::Apply(plan) => plan,
+        };
+        let Plan {
+            target,
+            gnu_unresolved,
+            gnu_section_relative,
+            target_section_offset,
+            target_section_number,
+            unresolved_base,
+            absolute_section,
+            debug_target,
+            defers,
+            code,
+        } = plan;
+        let symbol = &object.symbols[reloc.symbol.index()];
+        deferred |= defers;
+        if let Some(proof) = &mut proof {
+            proof.record(reloc, local_rvas[reloc.symbol.index()], target.rva, code);
+        }
+        if let Some(kind) = unresolved_base {
+            base_relocations.push((site_rva, kind));
+        }
+        if absolute_section {
+            applied.absolute_sections.push(job.file_start + reloc.virtual_address as usize);
+        }
+        let (target_rva, target_absolute) = maybe_write_range_thunk(
+            output,
+            prepared,
+            RelocationSite::from_indices_unchecked(job.object, job.section, reloc_index),
+            reloc.rtype,
+            site_rva,
+            target,
+        )?;
+        let target_absolute = target_absolute && !gnu_section_relative;
         let (target_rva, target_absolute) =
             if debug_target { (target_section_offset.unwrap_or(0), true) } else { (target_rva, target_absolute) };
         if opts.gnu
@@ -422,7 +491,7 @@ fn apply_by_section(
     file: &mut [u8],
     objects: &[CoffObject<'_>],
     opts: RelocationOptions<'_>,
-    pseudo_relocs: &crate::pseudo_reloc::Table<'_>,
+    pseudo_relocs: &bald_pe_pseudo_reloc::Table<'_>,
     prepared: &Prepared<'_>,
     symbols: &Symbols<'_>,
     imports: &ImportAddresses,
@@ -500,7 +569,7 @@ pub fn finish_deferred(
     file: &mut [u8],
     objects: &[CoffObject<'_>],
     opts: RelocationOptions<'_>,
-    pseudo_relocs: &crate::pseudo_reloc::Table<'_>,
+    pseudo_relocs: &bald_pe_pseudo_reloc::Table<'_>,
     prepared: &Prepared<'_>,
     symbols: &Symbols<'_>,
     imports: &ImportAddresses,

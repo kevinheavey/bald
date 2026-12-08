@@ -568,3 +568,45 @@ fn pr_29823_riscv_unknown_attribute_merge() {
         assert!(attributes.contains("Tag_RISCV_arch"), "{attributes}");
     }
 }
+
+/// PR ld/29259: `ld -r` with a script that reorders input sections wrote the
+/// output relocation section out of offset order (which broke `.eh_frame_hdr`
+/// creation downstream). Checks ld-elf pr29259: `.rela.data` is sorted.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 29259): -r writes .rela.data in script order (0,0x60,0x40,0x20), GNU sorts by offset (debatable: ELF does not require sorted)"]
+fn pr_29259_relocatable_relocs_sorted_after_script_reorder() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    let object = gas(
+        &t,
+        "as",
+        &["--64"],
+        "pr29259.s",
+        " .data\n.L1:\n .section \".data.1\", \"aw\", %progbits\n .p2align 5\n .dc.a .L1\n\
+         .section \".data.2\", \"aw\", %progbits\n .p2align 5\n .dc.a .L1\n\
+         .section \".data.3\", \"aw\", %progbits\n .p2align 5\n .dc.a .L1\n\
+         .section \".data.4\", \"aw\", %progbits\n .p2align 5\n .dc.a .L1\n",
+    );
+    write(&t, "pr29259.t", "SECTIONS\n{\n  .data : { *(.data.1) *(.data.4) *(.data.3) *(.data.2) *(.data) }\n}\n");
+    let out = t.path("pr29259r.o");
+    assert_success(&ld(&["-r", "-T", t.path("pr29259.t").to_str().unwrap()], &[&object], &out));
+    let relocs = readelf_stdout(&["-Wr"], &out);
+    let offsets = b35_reloc_offsets(&relocs);
+    assert_eq!(offsets, [0x0, 0x20, 0x40, 0x60], "{relocs}");
+}
+
+/// Relocation offsets (first column) of `readelf -Wr` output, in table order.
+fn b35_reloc_offsets(dump: &str) -> Vec<u64> {
+    dump.lines()
+        .filter_map(|line| {
+            let field = line.split_whitespace().next()?;
+            if field.len() >= 8 && field.chars().all(|c| c.is_ascii_hexdigit()) {
+                u64::from_str_radix(field, 16).ok()
+            } else {
+                None
+            }
+        })
+        .collect()
+}

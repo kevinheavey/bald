@@ -45,7 +45,7 @@ fn pr_16979_shlib_definition_not_overridden_by_later_versioned_one() {
 /// if it satisfies a reference seen *at that point*, so the later
 /// reference must be undefined.
 #[test]
-#[ignore = "Bald shares gold PR 17406: --as-needed keeps a library needed only by a later object"]
+#[ignore = "Bald follows LLD here (gold PR 17406): --as-needed keeps a library needed only by a later object"]
 fn pr_17406_as_needed_ignores_later_references() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
     f.cc("gcc", "p.c", "int p_fn(void) { return 3; }\n", &["-fPIC"]);

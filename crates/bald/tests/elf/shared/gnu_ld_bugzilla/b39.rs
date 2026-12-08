@@ -574,3 +574,146 @@ fn pr_32341_alloc_section_indices_stay_contiguous() {
         }
     }
 }
+
+/// PR ld/31956 (follow-up): a wrapper whose wrapped symbol nothing references
+/// must not be reported to the LTO plugin as referenced, so LTO drops it.
+/// Checks an unused `__wrap_parse_line` is not in the output.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 31956): GCC LTO: unused __wrap_parse_line reported PREVAILING_DEF so kept (upstream expects removal)"]
+fn pr_31956_unused_lto_wrapper_is_dropped() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    let source = "void __wrap_parse_line(void) {}\nint main (void) { return 0; }\n";
+    let d = cc(&t, "gcc", &["-O2", "-flto"], "pr31956d.c", source);
+    let exe = t.path("d");
+    assert_success(&link_with(driver(&t, "gcc"), &["-O2", "-flto", "-Wl,--wrap=parse_line"], &[&d], &exe));
+    let symbols = nm(&[], &exe);
+    assert!(!symbols.lines().any(|l| l.ends_with("parse_line")), "an unused wrapper survived LTO:\n{symbols}");
+}
+
+/// PR ld/32100: `--rosegment` moved `.note.gnu.build-id` away from the start
+/// of the file; core dumps include only the first page, where GDB looks for it.
+/// Checks the build-id note lies within the first page, in the PT_LOAD at file offset 0.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 32100): --rosegment puts .note.gnu.build-id at file offset 0x1000 instead of the first page"]
+fn pr_32100_rosegment_keeps_the_build_id_in_the_first_page() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    let obj = gas(&t, "as", &[], "s.s", ".globl _start\n_start: ret\n.section .note.GNU-stack,\"\",@progbits\n");
+    for (name, flags) in [
+        ("exe", &["--rosegment", "-z", "separate-code"][..]),
+        ("pie", &["--rosegment", "-pie"]),
+        ("so", &["--rosegment", "-shared"]),
+    ] {
+        let out = t.path(name);
+        assert_success(&ld(&[&["--build-id"][..], flags].concat(), &[&obj], &out));
+        let (_, offset, size) = b39_section(&out, ".note.gnu.build-id");
+        let first = b39_loads(&out).into_iter().find(|l| l.0 == 0).expect("a PT_LOAD at offset 0");
+        assert!(
+            offset + size <= first.2.min(0x1000),
+            "{name}: build-id at file offset {offset:#x} is not in the first page / first PT_LOAD {first:x?}"
+        );
+    }
+}
+
+/// PR ld/32123: `call *x@tlscall(%rcx)` (descriptor not in RAX/EAX) was
+/// only rejected when a TLS transition happened; in a shared library it
+/// linked and crashed in `_dl_tlsdesc_return`.
+/// Checks x86-64 and i386 shared links of such calls are refused.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 32123): accepts `call *x@tlscall(%rcx)` (wrong register) in -shared; GNU rejects"]
+fn pr_32123_tlsdesc_call_through_the_wrong_register_is_rejected_without_relaxation() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    let cases = [
+        (
+            "x64.s",
+            "--64",
+            "-melf_x86_64",
+            ".text\n.globl get_ld\n.type get_ld, @function\nget_ld:\n subq $8, %rsp\n\
+             leaq ld@TLSDESC(%rip), %rcx\n call *ld@TLSCALL(%rcx)\n addq %fs:0, %rax\n addq $8, %rsp\n ret\n\
+             .section .tbss,\"awT\",@nobits\n.globl ld\nld: .zero 8\n",
+        ),
+        (
+            "x86.s",
+            "--32",
+            "-melf_i386",
+            ".text\n.globl get_ld\nget_ld:\n leal ld@tlsdesc(%ebx), %ecx\n call *ld@tlscall(%ecx)\n ret\n\
+             .section .tbss,\"awT\",@nobits\n.globl ld\nld: .zero 4\n",
+        ),
+    ];
+    for (name, mode, emulation, src) in cases {
+        let obj = gas(&t, "as", &[mode], name, src);
+        let out = t.path(&format!("{name}.so"));
+        rejected(&ld(&[emulation, "-shared"], &[&obj], &out));
+    }
+}
+
+/// PR ld/32083: an archive member whose only match is a common symbol is not
+/// extracted (as without LTO), so the unused LTO member is not in the output.
+/// Checks `func` from the unused member is not defined in the executable.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 32083): with LTO a common symbol pulls an archive member defining func (not without LTO)"]
+fn pr_32083_common_does_not_pull_an_lto_archive_member() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    let (exec, lib) = b39_pr32083_inputs(&t);
+    let exe = t.path("y1");
+    assert_success(&link_with(driver(&t, "gcc"), &["-fcommon", "-flto"], &[&exec, &lib], &exe));
+    let symbols = nm(&[], &exe);
+    assert!(!symbols.lines().any(|l| l.ends_with(" func")), "the unused LTO member was linked in:\n{symbols}");
+}
+
+/// PR ld/32131: an i386 general-dynamic sequence written with `movl` instead
+/// of `leal` cannot be relaxed; GNU ld rejects the executable link, while
+/// linking it unrelaxed gives a program that crashes.
+/// Checks the link is refused or the program works.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 32131): i386 GD sequence with movl linked unrelaxed; program segfaults (GNU rejects)"]
+fn pr_32131_i386_gd_sequence_with_mov_is_not_silently_broken() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    let main = t.path("m.c");
+    std::fs::write(
+        &main,
+        "extern int * get_gd (void);\n__thread int gd = 4;\nint main () { return get_gd () == &gd ? 0 : 1; }\n",
+    )
+    .unwrap();
+    let probe = t.path("probe.c");
+    std::fs::write(&probe, "int main (void) { return 0; }\n").unwrap();
+    if !link_with(driver(&t, "gcc"), &["-m32"], &[&probe], &t.path("probe")).status.success() {
+        eprintln!("skipping: no i386 C library");
+        return;
+    }
+    let gd = gas(
+        &t,
+        "as",
+        &["--32"],
+        "tls-gd1.s",
+        ".text\n.globl get_gd\n.type get_gd, @function\nget_gd:\n pushl %ebx\n call __x86.get_pc_thunk.bx\n\
+         addl $_GLOBAL_OFFSET_TABLE_, %ebx\n subl $8, %esp\n movl gd@tlsgd(,%ebx,1), %eax\n\
+         call ___tls_get_addr@PLT\n addl $8, %esp\n popl %ebx\n ret\n\
+         .section .text.__x86.get_pc_thunk.bx,\"axG\",@progbits,__x86.get_pc_thunk.bx,comdat\n\
+         .globl __x86.get_pc_thunk.bx\n.hidden __x86.get_pc_thunk.bx\n.type __x86.get_pc_thunk.bx, @function\n\
+         __x86.get_pc_thunk.bx:\n movl (%esp), %ebx\n ret\n.section .note.GNU-stack,\"\",@progbits\n",
+    );
+    let exe = t.path("x");
+    let out = link_with(driver(&t, "gcc"), &["-m32"], &[&main, &gd], &exe);
+    if out.status.success() {
+        let ran = run(&exe);
+        assert_eq!(ran.status.code(), Some(0), "an unrelaxable GD sequence was linked into a broken program: {ran:?}");
+    } else {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(!stderr.contains("panicked"), "{stderr}");
+    }
+}

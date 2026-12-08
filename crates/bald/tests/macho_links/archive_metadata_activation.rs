@@ -1,6 +1,7 @@
 //! Which archive members `-ObjC`, `-all_load` and `-force_load` activate by
 //! their language metadata, and how an activated member and a dylib
 //! provider order, in retained and fresh links as in ld64.lld.
+#![cfg(any(target_os = "linux", windows))]
 
 use crate::dylib_link_fixture::{ARCHES, DylibLinks, binding_program, body, defined_address, returning};
 use bald_test_support_base::bald_executable;

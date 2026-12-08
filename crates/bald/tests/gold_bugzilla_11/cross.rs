@@ -8,7 +8,7 @@ use super::*;
 /// (`check_non_pic`), which GNU ld allows by emitting dynamic `R_SPARC_32`
 /// relocations. A `-shared` link with `.word sym` data must succeed.
 #[test]
-#[ignore = "Bald shares gold PR 20441: rejects R_SPARC_32 in a sparc64 shared library"]
+#[ignore = "Bald follows LLD here (gold PR 20441): rejects R_SPARC_32 in a sparc64 shared library"]
 fn pr_20441_sparc64_r_sparc_32_in_shared_library() {
     let Some(f) = Fixture::new(&["sparc64-linux-gnu-as"]) else { return };
     f.gas(

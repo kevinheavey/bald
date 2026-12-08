@@ -1,5 +1,6 @@
 //! Re-exported libraries found through a stub's rpaths, `-L` and `-F`
 //! basenames, by bald and ld64.lld.
+#![cfg(any(target_os = "linux", windows))]
 
 use crate::support::macho_tools;
 use bald_test_support_host_tools::asm_links::AsmLinks;

@@ -380,3 +380,60 @@ fn pr_30004_pe_exclude_all_symbols_writes_no_export_table() {
     let export = headers.lines().find(|line| line.contains("Export Directory")).expect("export directory entry");
     assert!(export.trim_start().starts_with("Entry 0 0000000000000000 00000000"), "{export}");
 }
+
+/// PR ld/30063: linking an archive of i386 COFF objects into an ELF
+/// i386 library gave misleading undefined-reference errors instead of
+/// saying which input was not an ELF object.
+/// Checks the link fails cleanly and the diagnostic names the bad member.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 30063): archive of foreign (COFF) members: error doesn't name the archive/member"]
+fn pr_30063_archive_of_foreign_objects_names_the_member() {
+    if !have(&["x86_64-w64-mingw32-as", "ar"]) {
+        return;
+    }
+    let t = TestDir::new();
+    write(&t, "acos.s", ".text\n.globl _acos\n_acos: call __errno\nret\n");
+    let member = t.path("acos.O");
+    checked(Command::new("x86_64-w64-mingw32-as").arg("--32").arg(t.path("acos.s")).arg("-o").arg(&member));
+    let archive = t.path("libm.a");
+    checked(Command::new("ar").arg("rcS").arg(&archive).arg(&member));
+    let out = ld(&["-m", "elf_i386", "-shared", "--whole-archive"], &[&archive], &t.path("l.so"));
+    let stderr = rejected(&out);
+    assert!(!stderr.contains("undefined"), "{stderr}");
+    assert!(stderr.contains("acos.O") || stderr.contains("libm.a"), "{stderr}");
+}
+
+/// PR ld/30343: with LTO, the `_pei386_runtime_relocator` reference that ld
+/// adds for runtime pseudo-relocations was not reported to the compiler, so
+/// the definition was dropped and the link failed. GCC's PE LTO plugin is
+/// not driven by Bald, so the bitcode comes from clang.
+/// Checks the link succeeds, keeping the relocator and a pseudo-reloc list.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 30343): PE LTO drops bitcode _pei386_runtime_relocator -> auto-import error"]
+fn pr_30343_pe_lto_keeps_pseudo_reloc_runtime_relocator() {
+    if !have(&["clang"]) {
+        return;
+    }
+    let t = TestDir::new();
+    let target = ["-target", "x86_64-w64-mingw32"];
+    let arr = cc(&t, "clang", &target, "arr.c", "int arr[2] = { 1, 2 };\n");
+    let dll = t.path("arr.dll");
+    assert_success(&ld(&["-m", "i386pep", "--dll", "-e", "0", "--export-all-symbols"], &[&arr], &dll));
+    let lto = ["-target", "x86_64-w64-mingw32", "-Os", "-flto"];
+    let startup = cc(
+        &t,
+        "clang",
+        &lto,
+        "startup.c",
+        "extern void _pei386_runtime_relocator(void);\nextern int main();\nint __main() { return 0; }\n\
+         __attribute__((noinline)) static int _mainCRTStartup(void) {\n\
+         _pei386_runtime_relocator();\n  return main();\n}\n\
+         __attribute__((used)) int mainCRTStartup(void) { return _mainCRTStartup(); }\n",
+    );
+    let relocator = cc(&t, "clang", &lto, "pseudo-reloc.c", "void _pei386_runtime_relocator(void) { }\n");
+    let main = cc(&t, "clang", &lto, "main.c", "extern int arr[];\nint main() {\n  return arr[1];\n}\n");
+    let exe = t.path("test.exe");
+    assert_success(&ld(&["-m", "i386pep"], &[&startup, &relocator, &main, &dll], &exe));
+    b36_symbol(&exe, "_pei386_runtime_relocator");
+    assert!(b36_symbol(&exe, "__RUNTIME_PSEUDO_RELOC_LIST__") < b36_symbol(&exe, "__RUNTIME_PSEUDO_RELOC_LIST_END__"));
+}

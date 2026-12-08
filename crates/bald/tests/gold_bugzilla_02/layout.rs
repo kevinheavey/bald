@@ -258,7 +258,7 @@ fn pr_10887_discard_everything_else_script_links() {
 /// laid out by descending alignment (or ascending with
 /// `--sort-common=ascending`).
 #[test]
-#[ignore = "Bald shares gold PR 10931: accepts --sort-common but does not sort common symbols by alignment"]
+#[ignore = "Bald follows LLD here (gold PR 10931): accepts --sort-common but does not sort common symbols by alignment"]
 fn pr_10931_sort_common_orders_commons_by_alignment() {
     let Some(f) = Fixture::new(&["as", "nm"]) else { return };
     f.asm(
@@ -285,7 +285,7 @@ fn pr_10931_sort_common_orders_commons_by_alignment() {
 /// merges such a script into its default layout; the program must link
 /// and run normally.
 #[test]
-#[ignore = "Bald shares gold PR 10979: an input script with SECTIONS switches to script layout and the program cannot start"]
+#[ignore = "Bald follows LLD here (gold PR 10979): an input script with SECTIONS switches to script layout and the program cannot start"]
 fn pr_10979_sections_script_as_input_file_links_runnable_program() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
     f.cc("gcc", "m.c", "#include <stdio.h>\nint main(void) { puts(\"hi\"); return 0; }\n", &[]);
@@ -316,7 +316,7 @@ fn pr_10979_ttext_static_program_runs() {
 /// output, so a later `objcopy --add-gnu-debuglink` failed. Input
 /// `.gnu_debuglink` sections must be dropped, as GNU ld does.
 #[test]
-#[ignore = "Bald shares gold PR 11072: copies input .gnu_debuglink sections into the output"]
+#[ignore = "Bald follows LLD here (gold PR 11072): copies input .gnu_debuglink sections into the output"]
 fn pr_11072_input_gnu_debuglink_is_dropped() {
     let Some(f) = Fixture::new(&["as", "objcopy", "readelf"]) else { return };
     f.asm("a", "\t.text\n\t.globl f\nf:\n\tret\n");

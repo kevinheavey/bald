@@ -408,3 +408,26 @@ fn pr_30984_section_named_abs_is_an_ordinary_orphan() {
         assert_eq!(fields.len(), 9, "{flags:?}: `*ABS*` should carry no flags:\n{sections}");
     }
 }
+
+/// PR ld/30875: an output section type such as `(READONLY)` was not applied
+/// when the section had no input and was only kept by a `. = .` assignment,
+/// so it came out writable.
+/// Checks the kept empty `foo (READONLY)` section has no SHF_WRITE.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 30875): empty `foo (READONLY) : { *(bar) . = . ; }` gets SHF_WRITE"]
+fn pr_30875_readonly_type_applies_to_section_kept_by_dot_assignment() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    let object = gas(&t, "as", &[], "a.s", ".text\n.globl _start\n_start: ret\n");
+    write(&t, "s.t", "SECTIONS {\n  .text : { *(.text) }\n  foo (READONLY) :\n  {\n    *(bar)\n    . = . ;\n  }\n}\n");
+    let exe = t.path("out");
+    assert_success(&ld(&["-T", t.path("s.t").to_str().unwrap()], &[&object], &exe));
+    let sections = readelf_stdout(&["-SW"], &exe);
+    let line = sections.lines().find(|line| line.contains(" foo ")).expect(&sections);
+    let fields: Vec<&str> = line.split(']').nth(1).unwrap().split_whitespace().collect();
+    // Name Type Address Off Size ES [Flg] Lk Inf Al
+    let flags = if fields.len() == 10 { fields[6] } else { "" };
+    assert!(!flags.contains('W'), "READONLY section `foo` is writable:\n{sections}");
+}

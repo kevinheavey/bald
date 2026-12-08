@@ -409,3 +409,59 @@ fn pr_34796_empty_comdat_group_in_relocatable_link() {
     }
     no_crash(&ld(&["-e", "_start"], &[&object], &t.path("exe")));
 }
+
+/// PR ld/34444: the fix also made a TLS relocation against a non-thread-local
+/// symbol an error. Checks that a GOTTPOFF relocation naming an ordinary data
+/// symbol is refused rather than resolved to a meaningless TP offset.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 34444): Bald links GOTTPOFF against a non-TLS symbol (should be an error)"]
+fn pr_34444_tls_relocation_against_non_tls_symbol_is_rejected() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    let object = gas(
+        &t,
+        "as",
+        &[],
+        "t.s",
+        ".text\n.globl _start\n_start: movq 0(%rip), %rax\n.reloc .-4, R_X86_64_GOTTPOFF, x-4\n\
+         movl %fs:(%rax), %eax\nret\n.data\n.globl x\nx: .long 1\n",
+    );
+    rejected(&ld(&[], &[&object], &t.path("exe")));
+    rejected(&ld(&["-shared"], &[&object], &t.path("lib.so")));
+}
+/// PR ld/34550: a version script listing `fmod` in two version nodes, with
+/// `fmod@@GLIBC_2.43` also defined by `.symver`, produced two default
+/// versions of `fmod`. Checks the link fails or emits at most one `fmod@@`.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 34550): Bald emits two default versions fmod@@GLIBC_2.0 and fmod@@GLIBC_2.43"]
+fn pr_34550_one_default_version_per_symbol() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    let object = gas(
+        &t,
+        "as",
+        &[],
+        "fmod.s",
+        "\t.text\n\t.type fmod,%function\n\t.globl fmod\nfmod:\n\t.dc.a 0\n\t.type fmod_new,%function\n\
+         \t.globl fmod_new\nfmod_new:\n\t.dc.a 0\n\t.symver fmod_new, fmod@@GLIBC_2.43\n",
+    );
+    write(
+        &t,
+        "fmod.t",
+        "GLIBC_2.0 {\n  global:\n    fmod;\n  local:\n    *;\n};\n\n\
+         GLIBC_2.43 {\n  global:\n    fmod;\n  local:\n    *;\n} GLIBC_2.0;\n",
+    );
+    let script = t.path("fmod.t");
+    let lib = t.path("fmod.so");
+    let out = ld(&["-shared", "--version-script", script.to_str().unwrap()], &[&object], &lib);
+    no_crash(&out);
+    if out.status.success() {
+        let dynsyms = readelf_stdout(&["--dyn-syms", "-W"], &lib);
+        let defaults = dynsyms.lines().filter(|line| line.contains(" fmod@@")).count();
+        assert!(defaults <= 1, "two default versions of fmod:\n{dynsyms}");
+    }
+}

@@ -104,6 +104,40 @@ pub fn inference_warnings(
     }
     warnings
 }
+/// link.exe's LNK4272 for each library whose members are for another machine
+/// than the image: it can resolve nothing, which otherwise shows only as
+/// undefined symbols (LLD #38313). x64 and ARM64 libraries mix in ARM64EC and
+/// ARM64X links.
+pub fn machine_conflicts(
+    target: Option<u16>,
+    paths: &[std::path::PathBuf],
+    datas: &[&[u8]],
+) -> Vec<bald_pe_warning::Warning> {
+    let name = |machine: u16| match machine {
+        0x14c => "x86".to_owned(),
+        0x8664 => "x64".to_owned(),
+        0x1c4 => "ARM".to_owned(),
+        0xaa64 => "ARM64".to_owned(),
+        0xa641 => "ARM64EC".to_owned(),
+        0xa64e => "ARM64X".to_owned(),
+        other => format!("{other:#x}"),
+    };
+    let Some(target) = target.filter(|&machine| machine != bald_coff_types::IMAGE_FILE_MACHINE_UNKNOWN) else {
+        return Vec::new();
+    };
+    let hybrid = |machine: u16| matches!(machine, 0x8664 | 0xaa64 | 0xa641 | 0xa64e);
+    (paths.iter().zip(datas))
+        .filter(|(_, data)| data.starts_with(b"!<arch>\n"))
+        .filter_map(|(path, data)| {
+            let found = bald_pe_driver_paths::machine::library_data_machine(data)?;
+            (found != target && found != u16::MAX && !(hybrid(found) && hybrid(target))).then(|| {
+                let (found, target) = (name(found), name(target));
+                format!("{}: library machine type {found} conflicts with target machine type {target}", path.display())
+                    .into()
+            })
+        })
+        .collect()
+}
 /// The entry of a 32-bit x86 link, which decorates C names with `_`. A
 /// default entry (`defaulted`) is the CRT's: GNU ld's `_` plus its name, with
 /// `@12` for a DLL's stdcall entry; lld-link's MSVC CRT names its DLL entry

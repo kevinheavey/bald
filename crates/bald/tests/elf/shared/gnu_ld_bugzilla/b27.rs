@@ -570,3 +570,38 @@ fn pr_24146_aarch64_abs64_to_tls_symbol_in_debug_info() {
     let result = qemu_run("qemu-aarch64-static", "/usr/aarch64-linux-gnu", &exe);
     assert_eq!(result.status.code(), Some(0), "{result:?}");
 }
+
+/// PR ld/23648: `--gc-sections` evaluated a script symbol that depends on
+/// `MEMORY` (`LENGTH(code)`) as if the region did not exist, so it kept the
+/// wrong section, discarded the referenced one and left the symbol at 0.
+/// Checks `foo` resolves to `test1`, which is kept, and `test0` is dropped.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 23648): --gc-sections: foo = LENGTH(code) != 8M ? test0 : test1 gives foo=ABS 0 and test1 GC'd"]
+fn pr_23648_gc_sections_evaluates_memory_region_lengths() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    let object = gas(
+        &t,
+        "as",
+        &[],
+        "t.s",
+        " .text\n .global entry\nentry:\n .dc.a foo\n\
+         \x20.section .text.test0,\"ax\",%progbits\n .global test0\ntest0:\n .dc.a 0\n\
+         \x20.section .text.test1,\"ax\",%progbits\n .global test1\ntest1:\n .dc.a 1\n",
+    );
+    write(
+        &t,
+        "t.ld",
+        "MEMORY { code : ORIGIN = 0, LENGTH = 8M }\nSECTIONS\n{\n  ENTRY (entry)\n\
+         \x20 .text 1M : { *(.text*) } >code\n  /DISCARD/ : { *(*) }\n}\n\
+         foo = LENGTH (code) != 8M ? test0 : test1;\n",
+    );
+    let exe = t.path("a.out");
+    assert_success(&ld(&["--gc-sections", "-T", t.path("t.ld").to_str().unwrap()], &[&object], &exe));
+    let symbols = nm(&[], &exe);
+    let test1 = b27_symbol(&exe, "test1").unwrap_or_else(|| panic!("test1 discarded: {symbols}"));
+    assert_eq!(b27_symbol(&exe, "foo"), Some(test1), "{symbols}");
+    assert_eq!(b27_symbol(&exe, "test0"), None, "{symbols}");
+}

@@ -616,9 +616,18 @@ impl RelocationLayout<'_, '_> {
             return 0;
         }
         // AAELF32 uses one word-aligned addressing origin per output segment.
-        self.segments
-            .iter()
-            .find(|seg| seg.vaddr <= symbol as u64 && (symbol as u64 - seg.vaddr) < seg.memsz)
-            .map_or(0, |seg| (seg.vaddr & !3) as i64)
+        // RWPI code holds one static base in R9 for all its read-write data,
+        // so a run of writable segments (`.bss` split from a `.data` loaded
+        // elsewhere, LLD #50823, #55628) shares its first one's origin.
+        let writable = |index: usize| self.segments[index].flags & bald_elf_types::PF_W != 0;
+        let Some(mut index) = (self.segments.iter())
+            .position(|seg| seg.vaddr <= symbol as u64 && (symbol as u64 - seg.vaddr) < seg.memsz)
+        else {
+            return 0;
+        };
+        while index > 0 && writable(index) && writable(index - 1) {
+            index -= 1;
+        }
+        (self.segments[index].vaddr & !3) as i64
     }
 }

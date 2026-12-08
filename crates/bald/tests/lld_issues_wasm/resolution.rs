@@ -199,7 +199,6 @@ fn lld_239377_undefined_constructor_is_reported() {
 /// other mismatched direct call it should get a diagnostic and a valid
 /// module (a trapping stub), or fail to link.
 #[test]
-#[ignore = "Bald shares LLD #242316: a --wrap target of another signature yields a module that does not validate"]
 fn lld_242316_wrap_of_another_signature_keeps_the_module_valid() {
     let Some(t) = setup(&["llc"]) else { return };
     let caller = t.ir(

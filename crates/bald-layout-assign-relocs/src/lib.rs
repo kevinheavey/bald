@@ -1,3 +1,4 @@
+mod aarch64;
 mod i386;
 mod ppc64_tls;
 pub mod script_fields;
@@ -430,6 +431,21 @@ pub fn build<'link>(inputs: EmitRelocInputs<'_, 'link>) -> Result<EmitRelocOutpu
                                     GotReach::Slot => {}
                                 }
                             }
+                        }
+                    }
+                    if obj.e_machine == bald_elf_types::EM_AARCH64 && lld && x86_relax && si != 0 {
+                        let value = values[fi][si]
+                            .get(symbol_flags[fi][si])
+                            .filter(|&value| value != 0 || !obj.symbols[si].is_undef());
+                        let place = (sec_addr + p.offset + r_offset) as i64;
+                        let bytes = obj.section_bytes(shndx)?;
+                        match aarch64::relaxed_type(relas, relocation_index, bytes, value.map(|v| v as i64), place) {
+                            Some(bald_elf_types::R_AARCH64_NONE) => {
+                                buckets[slot].push(Rela { r_offset: place as u64, r_info: 0, r_addend: 0 });
+                                continue;
+                            }
+                            Some(relaxed) => rtype = relaxed,
+                            None => {}
                         }
                     }
                     let (sym, extra) = if si == 0 {

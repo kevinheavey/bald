@@ -118,7 +118,7 @@ fn pr_17619_plt_got_offset_overflow_is_diagnosed() {
 /// local symbol where GNU ld converts it to `lea foo@GOTOFF(%reg), %reg`
 /// and drops the GOT entry. The load must become an `lea`.
 #[test]
-#[ignore = "Bald shares gold PR 17640: R_386_GOT32X mov against a local symbol is not relaxed to lea"]
+#[ignore = "Bald follows LLD here (gold PR 17640): R_386_GOT32X mov against a local symbol is not relaxed to lea"]
 fn pr_17640_i386_local_got_load_becomes_lea() {
     let Some(f) = Fixture::native(&["as"]) else { return };
     f.gas(

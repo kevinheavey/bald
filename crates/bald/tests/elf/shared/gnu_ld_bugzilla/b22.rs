@@ -885,3 +885,87 @@ fn pr_20634_pe_no_insert_timestamp_is_zero() {
     let stamp = exports.lines().find(|line| line.starts_with("Time/Date stamp")).unwrap_or_else(|| panic!("{exports}"));
     assert_eq!(stamp.split_whitespace().last(), Some("0"), "{exports}");
 }
+
+/// PR ld/20321: GNU ld segfaulted in get_symbols when the LTO plugin was
+/// given twice (`-Wl,-plugin,liblto_plugin.so` on top of GCC's own) with
+/// `-s`; fixed, it warns "duplicated plugin" and links.
+/// Checks `-flto -Wl,-O1,-s` links and runs, also with the plugin repeated.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 20321): duplicated LTO plugin (-plugin twice) is a hard error; GNU only warns (deliberate in bald-link-lto-plugin but not in compatibility.md)"]
+fn pr_20321_lto_duplicated_plugin_with_strip_all() {
+    if !elf_x86_64_host() || !have(&["gcc"]) {
+        return;
+    }
+    let t = TestDir::new();
+    write(&t, "Z.c", "int main ()\n{\n  ;\n  return 0;\n}\n");
+    let plugin = Command::new("gcc").arg("-print-prog-name=liblto_plugin.so").output().unwrap();
+    let plugin = String::from_utf8_lossy(&plugin.stdout).trim().to_owned();
+    let flags = ["-pipe", "-O3", "-fno-fat-lto-objects", "-flto", "-Wl,-O1,-s", "Z.c"];
+    assert_success(&driver(&t, "gcc").args(flags).args(["-o", "once"]).output().unwrap());
+    assert_eq!(run(&t.path("once")).status.code(), Some(0));
+    let twice = driver(&t, "gcc").args(flags).arg(format!("-Wl,-plugin,{plugin}")).args(["-o", "twice"]).output();
+    assert_success(&twice.unwrap());
+    assert_eq!(run(&t.path("twice")).status.code(), Some(0));
+}
+
+/// PR ld/20472: ppc64 GNU ld mishandled dynamic relocs for IFUNCs in a
+/// `-fpic` executable (glibc's ifuncmain1staticpic) and aborted in
+/// ppc64_elf_relocate_section.
+/// Checks executables whose resolvers pick static functions by
+/// PC-relative address (as glibc's ifunc-sel.h does) call the right
+/// implementation, with default and protected IFUNCs called directly and
+/// through pointers, on ELFv1 big-endian and ELFv2 little-endian.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 20472): ppc64 BE ELFv1 -fpic exe with protected IFUNC: REL16 refs to static fns resolve into .plt instead of .opd, segfault"]
+fn pr_20472_ppc64_fpic_executable_ifuncs() {
+    let module = "int global = -1;\n__asm__ (\".protected global\");\n\
+        static int one (void) { return 1; }\nstatic int minus_one (void) { return -1; }\n\
+        static int zero (void) { return 0; }\n\
+        static void *sel (int (*f1) (void), int (*f2) (void), int (*f3) (void))\n{\n\
+          register void *ret __asm__ (\"r3\");\n\
+          __asm__ (\"mflr 12\\n\\tbcl 20,31,1f\\n1:\\tmflr 11\\n\\tmtlr 12\\n\\t\"\n\
+                   \"addis 12,11,global-1b@ha\\n\\tlwz 12,global-1b@l(12)\\n\\t\"\n\
+                   \"addis %0,11,%2-1b@ha\\n\\taddi %0,%0,%2-1b@l\\n\\tcmpwi 12,1\\n\\tbeq 2f\\n\\t\"\n\
+                   \"addis %0,11,%3-1b@ha\\n\\taddi %0,%0,%3-1b@l\\n\\tcmpwi 12,-1\\n\\tbeq 2f\\n\\t\"\n\
+                   \"addis %0,11,%4-1b@ha\\n\\taddi %0,%0,%4-1b@l\\n2:\"\n\
+                   : \"=r\" (ret) : \"i\" (&global), \"i\" (f1), \"i\" (f2), \"i\" (f3) : \"11\", \"12\", \"cr0\");\n\
+          return ret;\n}\n\
+        void *foo_ifunc (void) __asm__ (\"foo\");\n__asm__ (\".type foo, %gnu_indirect_function\");\n\
+        void *foo_ifunc (void) { return sel (one, minus_one, zero); }\n\
+        void *foo_protected_ifunc (void) __asm__ (\"foo_protected\");\n\
+        __asm__ (\".type foo_protected, %gnu_indirect_function\");\n__asm__ (\".protected foo_protected\");\n\
+        void *foo_protected_ifunc (void) { return sel (one, zero, minus_one); }\n";
+    let mains = [
+        ("protected", "foo_protected ()", "0"),
+        ("default", "foo ()", "-1"),
+        ("both", "foo () * 10 + foo_protected ()", "-10"),
+        ("pointers", "(foo_ptr () == foo () && foo_protected_ptr () == 0 && foo_ptr == foo) ? 7 : 8", "7"),
+    ];
+    for (triple, qemu) in
+        [("powerpc64-linux-gnu", "qemu-ppc64-static"), ("powerpc64le-linux-gnu", "qemu-ppc64le-static")]
+    {
+        let compiler = format!("{triple}-gcc");
+        if !have(&[&compiler, qemu]) {
+            continue;
+        }
+        let t = TestDir::new();
+        let module = cc(&t, &compiler, &["-O2", "-fpic"], "mod.c", module);
+        for (name, expression, expected) in mains {
+            let pointers = if name == "pointers" {
+                "int (*foo_ptr) (void) = foo;\nint (*foo_protected_ptr) (void) = foo_protected;\n"
+            } else {
+                ""
+            };
+            let source = format!(
+                "#include <stdio.h>\nextern int foo (void);\nextern int foo_protected (void);\n{pointers}\
+                 int main (void) {{ printf (\"%d\\n\", {expression}); return 0; }}\n"
+            );
+            let main = cc(&t, &compiler, &["-O2", "-fpic"], &format!("{name}.c"), &source);
+            let exe = t.path(name);
+            let out = driver(&t, &compiler).arg(&main).arg(&module).arg("-o").arg(&exe).output();
+            assert_success(&out.unwrap());
+            let ran = qemu_run(qemu, &format!("/usr/{triple}"), &exe);
+            assert_eq!(String::from_utf8_lossy(&ran.stdout), format!("{expected}\n"), "{triple} {name}: {ran:?}");
+        }
+    }
+}

@@ -247,6 +247,8 @@ pub fn cache_policy(policy: &str) -> Result<()> {
 /// Whether lld-link 23 takes `/name` (`value` `None`) or `/name:value`, with
 /// `name` in lower case, as a link.exe option it ignores. MSBuild passes
 /// several of these on every link (`/ERRORREPORT:PROMPT`, `/TLBID:1`).
+/// The `/CLR...` options only affect images with a CLR header, which Bald
+/// never writes, so they are accepted and ignored too (LLD #35687).
 pub fn ignored(name: &str, value: Option<&str>) -> bool {
     match value {
         None => matches!(
@@ -263,6 +265,7 @@ pub fn ignored(name: &str, value: Option<&str>) -> bool {
                 | "nocoffgrpinfo"
                 | "noexp"
                 | "novcfeature"
+                | "clrunmanagedcodecheck"
         ),
         Some(_) => matches!(
             name,
@@ -276,6 +279,10 @@ pub fn ignored(name: &str, value: Option<&str>) -> bool {
                 | "tlbid"
                 | "tlbout"
                 | "guardsym"
+                | "clrthreadattribute"
+                | "clrimagetype"
+                | "clrsupportlasterror"
+                | "clrunmanagedcodecheck"
         ),
     }
 }
@@ -428,6 +435,7 @@ mod tests {
         assert!(ignored("ltcg", None) && ignored("ltcg", Some("incremental")));
         assert!(ignored("noexp", None));
         assert!(!ignored("noexp", Some("x")));
+        assert!(ignored("clrthreadattribute", Some("STA")));
         assert!(!ignored("nologo", None), "taken by the core options");
     }
 }

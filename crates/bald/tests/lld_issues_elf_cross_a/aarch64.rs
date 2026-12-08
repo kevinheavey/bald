@@ -67,7 +67,6 @@ fn lld_43083_incompatible_library_in_search_path_is_named() {
 /// R_AARCH64_ADD_ABS_LO12_NC on the `adr`, so the relocations no longer
 /// describe the instructions they sit on.
 #[test]
-#[ignore = "Bald shares LLD #66900: as ld.lld --emit-relocs keeps ADRP/ADD relocation types on the relaxed NOP/ADR"]
 fn lld_66900_emitted_relocations_match_relaxed_instructions() {
     if !mc_targets(AARCH64) {
         return;
@@ -107,7 +106,6 @@ fn lld_66900_emitted_relocations_match_relaxed_instructions() {
 /// ld links the program with `--wrap=__sqrtl_finite
 /// --no-allow-shlib-undefined`; LLD reports libA's reference as undefined.
 #[test]
-#[ignore = "Bald shares LLD #88082: as ld.lld it reports libA.so's __sqrtl_finite as undefined under --wrap"]
 fn lld_88082_wrap_with_shared_library_reference_links() {
     if !mc_targets(AARCH64) {
         return;

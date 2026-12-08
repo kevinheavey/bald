@@ -452,3 +452,48 @@ fn pr_27998_i386_gotoff_against_local_ifunc() {
     let stderr = rejected(&ld(&["-shared", "-melf_i386"], &[&lib_object], &t.path("b.so")));
     assert!(stderr.contains("R_386_GOTOFF") && stderr.contains("STT_GNU_IFUNC"), "{stderr}");
 }
+
+/// PR ld/28040: with LLVMgold, ld kept a file descriptor open per claimed
+/// archive member, so big LTO archives (libLLVM.so) failed with "Too many
+/// open files"; the fix reuses the archive's descriptor.
+/// Checks an archive of 48 bitcode members links under a 32-descriptor limit.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 28040): LLVMgold: one fd per claimed archive member; 48 members under ulimit -n 32 -> Too many open files"]
+fn pr_28040_llvmgold_archive_members_share_a_descriptor() {
+    if !elf_x86_64_host() || !have(&["gcc", "ar"]) {
+        return;
+    }
+    let Some(plugin) = b33_llvmgold() else { return };
+    let t = TestDir::new();
+    let members = 48;
+    let mut sources = Vec::new();
+    let mut main = String::from("int printf(const char *, ...);\n");
+    for i in 1..=members {
+        write(&t, &format!("m{i}.c"), &format!("int f{i}(void) {{ return {i}; }}\n"));
+        sources.push(format!("m{i}.c"));
+        main.push_str(&format!("int f{i}(void);\n"));
+    }
+    main.push_str("int main(void) {\n  int s = 0;\n");
+    for i in 1..=members {
+        main.push_str(&format!("  s += f{i}();\n"));
+    }
+    main.push_str("  printf(\"%d\\n\", s);\n  return 0;\n}\n");
+    checked(Command::new("clang").args(["-O2", "-flto", "-c"]).args(&sources).current_dir(t.dir.path()));
+    let objects: Vec<String> = (1..=members).map(|i| format!("m{i}.o")).collect();
+    checked(Command::new("ar").arg("rcs").arg("lib.a").args(&objects).current_dir(t.dir.path()));
+    let main_object = cc(&t, "clang", &["-O2", "-flto"], "main.c", &main);
+    let exe = t.path("a.out");
+    let mut link = driver(&t, "gcc");
+    link.arg(&main_object).arg("lib.a").arg(format!("-Wl,-plugin,{plugin}")).arg("-o").arg(&exe);
+    let out = Command::new("sh")
+        .arg("-c")
+        .arg("ulimit -n 32 && exec \"$@\"")
+        .arg("sh")
+        .arg(link.get_program())
+        .args(link.get_args())
+        .current_dir(t.dir.path())
+        .output()
+        .unwrap();
+    assert_success(&out);
+    assert_eq!(String::from_utf8_lossy(&run(&exe).stdout), "1176\n");
+}

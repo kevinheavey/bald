@@ -1,8 +1,8 @@
 #![cfg(target_os = "linux")]
 //! Writable `SHF_MERGE` inputs under LLD: a non-empty one links only at
-//! `-O0`, where its strings stay separate writable copies, as they do once
-//! `sh_entsize` is 0. bald's ld.lld agrees with LLD, except that it passes
-//! one on in a `-r` link as GNU ld does, where LLD refuses it (LLD #211500).
+//! `-O0` (never with `-r`), where its strings stay separate writable copies,
+//! as they do once `sh_entsize` is 0. bald's ld.lld agrees with LLD, except
+//! that it also passes them through `-r`, as GNU ld does (LLD #211500).
 
 use bald_test_support_base::elf_core::elf_x86_64_host;
 use bald_test_support_host_tools::asm_links::AsmLinks;
@@ -30,12 +30,14 @@ fn nonempty_writable_merge_sections_link_only_at_o0() {
             &format!(".section .data.ws,\"awMS\",@progbits,1\n{strings}.text\n.globl _start\n_start: ret\n"),
         );
         for flags in [&[][..], &["-O0"], &["-r"], &["-r", "-O0"]] {
-            for (linker, bald) in linkers.iter().zip([false, true]) {
+            for (index, linker) in linkers.iter().enumerate() {
                 let result = t.link(linker, &[flags, &[obj.as_str()]].concat());
                 let what = format!("empty={empty} {flags:?} {}", linker.display());
                 let stderr = String::from_utf8_lossy(&result.stderr);
-                let links = empty || flags == ["-O0"] || bald && flags.contains(&"-r");
-                assert_eq!(result.status.success(), links, "{what}: {stderr}");
+                // Bald's ld.lld passes them through a partial link, as GNU
+                // ld does (LLD #211500).
+                let partial = index == 1 && flags.contains(&"-r");
+                assert_eq!(result.status.success(), empty || flags == ["-O0"] || partial, "{what}: {stderr}");
             }
         }
     }

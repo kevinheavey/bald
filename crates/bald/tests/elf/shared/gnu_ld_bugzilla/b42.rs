@@ -402,3 +402,87 @@ fn pr_33489_arm_exidx_cantunwind_after_relocatable_link() {
         "bar is not marked cantunwind:\n{unwind}"
     );
 }
+
+/// PR ld/33260: a pointer in writable data to a protected symbol defined in
+/// the shared library itself got a symbolic R_X86_64_64 instead of a
+/// R_X86_64_RELATIVE, though the symbol cannot be interposed.
+/// Checks every dynamic relocation is relative (and a GOT load needs none).
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 33260): pointers to protected symbols defined in a library get symbolic R_X86_64_64 instead of RELATIVE"]
+fn pr_33260_protected_definition_gets_relative_relocation() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    let data = gas(
+        &t,
+        "as",
+        &["--64", "-mrelax-relocations=yes"],
+        "a.s",
+        ".text\n.globl my_func\n.protected my_func\n.type my_func,@function\nmy_func: ret\n\
+         .globl f\n.type f,@function\nf: leaq vtable(%rip), %rax\nret\n\
+         .section .data.rel,\"aw\"\n.align 16\nvtable: .quad my_func\n.quad my_data\n\
+         .bss\n.globl my_data\n.protected my_data\n.type my_data,@object\n.size my_data,4\nmy_data: .zero 4\n\
+         .section .note.GNU-stack,\"\",@progbits\n",
+    );
+    let lib = t.path("a.so");
+    assert_success(&ld(&["-shared"], &[&data], &lib));
+    let relocs = readelf_stdout(&["-rW"], &lib);
+    let types = b42_reloc_types(&relocs, ".rela.dyn");
+    assert_eq!(types, ["R_X86_64_RELATIVE", "R_X86_64_RELATIVE"], "{relocs}");
+
+    let got = gas(
+        &t,
+        "as",
+        &["--64", "-mrelax-relocations=yes"],
+        "b.s",
+        ".text\n.globl my_func\n.type my_func,@function\nmy_func: movq my_data@GOTPCREL(%rip), %rax\nret\n\
+         .bss\n.globl my_data\n.protected my_data\n.type my_data,@object\n.size my_data,4\nmy_data: .zero 4\n\
+         .section .note.GNU-stack,\"\",@progbits\n",
+    );
+    let lib = t.path("b.so");
+    assert_success(&ld(&["-shared"], &[&got], &lib));
+    let relocs = readelf_stdout(&["-rW"], &lib);
+    assert!(relocs.contains("There are no relocations"), "{relocs}");
+}
+/// PR ld/33408: local-exec R_X86_64_TPOFF32 in a shared library was refused
+/// with "recompile with -fPIC", which cannot help (the code already is PIC).
+/// Checks the refusal is clean and does not suggest -fPIC.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 33408): local-exec TLS refusal in -shared still says \"recompile with -fPIC\" for already-PIC code"]
+fn pr_33408_local_exec_in_shared_object_does_not_suggest_fpic() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    let object = gas(
+        &t,
+        "as",
+        &["--64"],
+        "a.s",
+        ".text\n.globl func\n.type func,@function\nfunc:\nmovq %fs:0, %rax\naddq $foo@tpoff, %rax\nret\n\
+         .section .tbss,\"awT\",@nobits\n.align 4\n.globl foo\n.type foo,@object\n.size foo,4\nfoo: .zero 4\n\
+         .section .note.GNU-stack,\"\",@progbits\n",
+    );
+    let stderr = rejected(&ld(&["-shared"], &[&object], &t.path("lib.so")));
+    assert!(stderr.contains("R_X86_64_TPOFF32"), "{stderr}");
+    assert!(!stderr.contains("-fPIC"), "misleading advice: {stderr}");
+}
+
+/// The relocation type names in `readelf -rW` output for the section `name`.
+fn b42_reloc_types(relocs: &str, name: &str) -> Vec<String> {
+    let header = format!("Relocation section '{name}'");
+    let mut types = Vec::new();
+    let mut inside = false;
+    for line in relocs.lines() {
+        if line.starts_with("Relocation section") {
+            inside = line.starts_with(&header);
+            continue;
+        }
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        if inside && fields.len() >= 3 && fields[2].starts_with("R_") {
+            types.push(fields[2].to_owned());
+        }
+    }
+    types
+}

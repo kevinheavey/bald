@@ -360,12 +360,13 @@ pub fn image(input: Image<'_, '_>) -> Result<Linked> {
     // stay in the one TLS segment that each thread's block copies.
     let zero_fill = !opts.emit_relocs && (init_memory_id.is_some() || zeroed);
     let mut function_offsets = bald_wasm_patch::FunctionOffsets::new();
+    let names = bald_wasm_segments::segments::Names::new(opts, objects)?;
     for &(oi, di) in &data {
         if objects[oi].data_strings[di] && strings.pool((oi, di)).is_some() {
             continue;
         }
         let d = &objects[oi].data[di];
-        let name = bald_wasm_segments::segments::name(objects[oi].data_names[di], d.tls, opts.merge_data_segments);
+        let name = names.get(objects, (oi, di));
         let previous_offsets = function_offsets.len();
         pending_segments.push((
             name,

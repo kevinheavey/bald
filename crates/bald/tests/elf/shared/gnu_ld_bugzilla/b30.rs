@@ -453,3 +453,55 @@ fn pr_26047_executable_input_refused_except_for_just_symbols() {
     assert_eq!(b30_symbol(&second, "sym"), b30_symbol(&exe, "sym"));
     assert!(b30_symbol(&exe, "sym").is_some());
 }
+
+/// PR ld/25490: a `__patchable_function_entries` section without a
+/// linked-to section (no SHF_LINK_ORDER, as GCC 9 emitted it) was silently
+/// garbage-collected under --gc-sections; GNU ld now refuses it ("need
+/// linked-to section for --gc-sections"). Checks the entries are either
+/// kept or the link is refused, not silently dropped.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 25490): __patchable_function_entries without SHF_LINK_ORDER silently GC'd (GNU refuses \"need linked-to section\")"]
+fn pr_25490_unlinked_patchable_function_entries_not_silently_dropped() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    let object = gas(
+        &t,
+        "as",
+        &["--64"],
+        "pfe.s",
+        "\t.text\n\t.globl _start\n\t.type _start, %function\n_start:\n\
+         \t.section __patchable_function_entries,\"aw\",%progbits\n\t.dc.a .LPFE1\n\
+         \t.text\n.LPFE1:\n\t.byte 0\n",
+    );
+    let exe = t.path("pfe");
+    let out = ld(&["--gc-sections", "-e", "_start"], &[&object], &exe);
+    if out.status.success() {
+        let sections = readelf_stdout(&["-SW"], &exe);
+        assert!(sections.contains("__patchable_function_entries"), "entries silently dropped:\n{sections}");
+    } else {
+        let stderr = rejected(&out);
+        assert!(stderr.contains("__patchable_function_entries"), "{stderr}");
+    }
+}
+
+/// PR ld/25882: `.gnu.attributes` of shared libraries were not checked, so
+/// a hard-float PowerPC executable linked against a soft-float library
+/// without a word. Checks the floating-point ABI mismatch with the library
+/// is diagnosed.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 25882): ppc32: shared library's Tag_GNU_Power_ABI_FP ignored; hard-float exe links against soft-float .so silently"]
+fn pr_25882_ppc32_float_abi_of_shared_library_is_checked() {
+    if !have(&["powerpc-linux-gnu-as"]) {
+        return;
+    }
+    let t = TestDir::new();
+    let soft = gas(&t, "powerpc-linux-gnu-as", &[], "ps.s", ".gnu_attribute 4,2\n.globl f\nf: blr\n");
+    let hard = gas(&t, "powerpc-linux-gnu-as", &[], "ph.s", ".gnu_attribute 4,1\n.globl _start\n_start: bl f\n");
+    let lib = t.path("libps.so");
+    assert_success(&ld(&["-shared"], &[&soft], &lib));
+    let exe = t.path("ph");
+    let stderr = no_crash(&ld(&[], &[&hard, &lib], &exe));
+    assert!(stderr.to_lowercase().contains("float"), "float ABI mismatch not diagnosed: {stderr:?}");
+}

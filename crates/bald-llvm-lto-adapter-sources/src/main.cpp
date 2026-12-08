@@ -168,6 +168,24 @@ static Error run(const wire::Request &request, Inputs &inputs, void *context, Em
 #endif
     config.Options.MCOptions.AsmVerbose = true;
   }
+  // LLVM's wasm object writer cannot encode the indirect function table
+  // indices that -fsanitize=cfi's type-test lowering assigns (`wasm.index`):
+  // its code generator crashes on them instead (LLD #53544). Report that.
+  if (!request.has(wire::EmitAsm) && !inputs.files.empty()
+      && Triple(inputs.files.front()->getTargetTriple()).isWasm()) {
+    config.PreCodeGenModuleHook = [&, next = std::move(config.PreCodeGenModuleHook)](
+        unsigned task, const Module &module) {
+      for (const Function &function : module) {
+        if (!function.hasMetadata("wasm.index")) continue;
+        std::string text = "control-flow integrity (-fsanitize=cfi) is not supported for WebAssembly: "
+            "LLVM cannot emit the table index it assigns to " + function.getName().str();
+        std::lock_guard<std::mutex> lock(diagnostics);
+        emit(context, 1, text.data(), text.size());
+        return false;
+      }
+      return next ? next(task, module) : true;
+    };
+  }
   std::string temps = request.temps.str();
   SmallVector<StringRef, 0> selectedTemps;
   request.save_temps_stages.split(selectedTemps, ',', -1, false);

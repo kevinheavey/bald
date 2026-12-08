@@ -228,7 +228,8 @@ pub fn validate_phdr_names(
     outputs: &[OutputSection],
 ) -> anyhow::Result<()> {
     let script = inputs.layout.sections;
-    if inputs.lld || !script.phdrs().is_empty() {
+    // Without PHDRS no phdr name exists; LLD ignored such names (LLD #142927).
+    if !script.phdrs().is_empty() {
         return Ok(());
     }
     for (index, section) in outputs.iter().enumerate() {

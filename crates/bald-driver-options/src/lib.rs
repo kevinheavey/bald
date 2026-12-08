@@ -138,7 +138,7 @@ fn extension(driver: Driver, arg: &str) -> bool {
             | "--mmap-output-file"
             | "--no-mmap-output-file"
     ) || name.starts_with("--bald-")
-        || driver == Driver::Coff && (name == "--verbose" || arg.starts_with("--lto-O"))
+        || driver == Driver::Coff && (name == "--verbose" || arg.starts_with("--lto-O") || clr_option(arg))
         // Documented native layout/report controls extend only the ELF driver.
         || driver == Driver::Elf
             && matches!(
@@ -157,6 +157,15 @@ fn extension(driver: Driver, arg: &str) -> bool {
                     | "--print-dependencies"
                     | "--print-symbol-counts"
             )
+}
+
+/// link.exe's `/CLR...` options, missing from lld-link's table (LLD #35687).
+/// They only matter for CLR images, so the PE parser ignores them.
+fn clr_option(arg: &str) -> bool {
+    let name = arg.get(1..).unwrap_or_default().split(':').next().unwrap_or_default();
+    ["clrthreadattribute", "clrimagetype", "clrsupportlasterror", "clrunmanagedcodecheck"]
+        .iter()
+        .any(|option| option.eq_ignore_ascii_case(name))
 }
 
 /// `None` means a token is outside this driver's prefix/arity table.

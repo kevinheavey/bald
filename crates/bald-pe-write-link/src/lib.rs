@@ -5,8 +5,9 @@ use bald_coff::CoffObject;
 use bald_coff_archive::ShortImport;
 use bald_pe_image_layout::{layout, symbols};
 use bald_pe_image_metadata::metadata;
-use bald_pe_image_relocations::{pseudo_reloc, relocations};
+use bald_pe_image_relocations::relocations;
 use bald_pe_incremental::incremental;
+use bald_pe_pseudo_reloc as pseudo_reloc;
 use bald_pe_script_placement as script;
 use bald_pe_section_plan::attributes as section_attributes;
 use bald_pe_security as security;
@@ -121,7 +122,7 @@ fn link_output<'a>(
             force_multiple: opts.force_multiple || opts.allow_multiple_definition,
             warn_multiple: opts.force_multiple,
         },
-        delay_load: &opts.delay_load,
+        delay_load: (&opts.delay_load, opts.delay_unload),
         validation: bald_pe_write_plan::ValidationOptions {
             machine: opts.machine,
             file_alignment: opts.file_alignment,

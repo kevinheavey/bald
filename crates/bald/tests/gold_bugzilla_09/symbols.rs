@@ -9,7 +9,7 @@ use super::*;
 /// every symbol local. They must not be exported, and the `.symtab` copies
 /// must be LOCAL, as GNU ld makes them.
 #[test]
-#[ignore = "Bald shares gold PR 18548: __start_/__stop_ symbols stay GLOBAL and exported despite `local: *;`"]
+#[ignore = "Bald follows LLD here (gold PR 18548): __start_/__stop_ symbols stay GLOBAL and exported despite `local: *;`"]
 fn pr_18548_start_stop_symbols_honour_version_script_local() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
     f.write(
@@ -36,7 +36,7 @@ fn pr_18548_start_stop_symbols_honour_version_script_local() {
 /// allocated; references resolved to its alignment (or zero). The link must
 /// either reject the local common cleanly or give it real space in `.bss`.
 #[test]
-#[ignore = "Bald shares gold PR 18614: a local common symbol gets no storage and resolves to address 0"]
+#[ignore = "Bald follows LLD here (gold PR 18614): a local common symbol gets no storage and resolves to address 0"]
 fn pr_18614_local_common_symbol_is_allocated_or_rejected() {
     let Some(f) = Fixture::native(&["as"]) else { return };
     let obj = f.asm(

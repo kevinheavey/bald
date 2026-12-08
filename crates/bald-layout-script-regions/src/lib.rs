@@ -39,9 +39,15 @@ impl RegionChecks {
             check_start(region, address, section)?;
         }
         if advances {
-            let floor = if overlay { region.cursor } else { 0 };
-            let base = if lld && !overlay { region.cursor.max(address) } else { address };
-            region.cursor = base.saturating_add(size).max(floor);
+            // The region continues after this section, wherever it was put,
+            // as in GNU ld: LLD kept the highest end seen so far, so a
+            // section placed below an earlier one reported a spurious
+            // overflow (LLD #47197).
+            // LLD also counts sections outside the region (non-SHF_ALLOC ones
+            // at 0); those leave the cursor where it was.
+            let inside = (region.origin..=region.origin.saturating_add(region.length)).contains(&address);
+            let floor = if overlay || lld && !inside { region.cursor } else { 0 };
+            region.cursor = address.saturating_add(size).max(floor);
         } else if !lld {
             region.cursor = region.cursor.max(address);
         }

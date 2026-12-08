@@ -341,3 +341,253 @@ fn pr_34226_discarded_got_and_data_references_link() {
         assert!(out.status.success(), "{mode:?}: {}", String::from_utf8_lossy(&out.stderr));
     }
 }
+
+/// PR ld/34003: `-z separate-code --rosegment` put the ELF headers and
+/// read-only data such as `.note.gnu.build-id` in the executable segment;
+/// the fix places code after the read-only data. Checks that the segment
+/// holding the ELF headers is not executable and that there are R, R E and
+/// RW segments.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 34003): -shared -z separate-code --rosegment: first LOAD (headers+.text) is R E (2.47 fix makes it R)"]
+fn pr_34003_rosegment_keeps_headers_out_of_the_code_segment() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    let object = gas(
+        &t,
+        "as",
+        &[],
+        "a.s",
+        ".section .rodata,\"a\",%progbits\n.globl fx1\n.type fx1,%object\nfx1: .zero 20\n\
+         .section .data.rel.ro,\"aw\",%progbits\n.globl px1\npx1: .dc.a fx1\n\
+         .text\n.globl _start\n_start: .dc.a 0\n",
+    );
+    let lib = t.path("lib.so");
+    let out = ld(&["-shared", "-z", "separate-code", "-z", "relro", "--rosegment"], &[&object], &lib);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let loads = b44_loads(&lib);
+    let headers = loads.iter().find(|line| line.split_whitespace().nth(1) == Some("0x000000")).unwrap();
+    assert!(!headers.contains("R E"), "ELF headers are in the code segment:\n{loads:#?}");
+    for flags in [" R ", " R E ", " RW "] {
+        assert!(loads.iter().any(|line| line.contains(flags)), "no{flags}LOAD:\n{loads:#?}");
+    }
+}
+/// PR ld/34024: an output `.rodata` that a linker script fills only with a
+/// data statement (`LONG`) came out writable (`WA`). Checks that `.rodata`
+/// stays read-only in both `-r` and a final link.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 34024): script .rodata with only LONG() comes out WA (GNU 2.44 same; upstream patch pending; LLD gives A)"]
+fn pr_34024_script_filled_rodata_is_not_writable() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    let object = cc(&t, "gcc", &[], "hello.c", "int mymod_init(void) { return 0; }\n");
+    let partial = t.path("partial.ld");
+    std::fs::write(&partial, "SECTIONS { .rodata : ALIGN(4) { __crc_hello = .; LONG(0x05d25769); } }\n").unwrap();
+    let relocatable = t.path("r.o");
+    let out = ld(&["-r", "-T", partial.to_str().unwrap()], &[&object], &relocatable);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let flags = b44_section_flags(&relocatable, ".rodata");
+    assert!(flags.contains('A') && !flags.contains('W'), "-r .rodata flags {flags:?}");
+
+    let full = t.path("full.ld");
+    std::fs::write(
+        &full,
+        "SECTIONS { .text : { *(.text) } .rodata : ALIGN(4) { __crc_hello = .; LONG(0x05d25769); } }\n",
+    )
+    .unwrap();
+    let exe = t.path("exe");
+    let out = ld(&["-e", "mymod_init", "-T", full.to_str().unwrap()], &[&object], &exe);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let flags = b44_section_flags(&exe, ".rodata");
+    assert!(flags.contains('A') && !flags.contains('W'), "final .rodata flags {flags:?}");
+}
+/// PR ld/34174 (and its repost 34217): RISC-V relaxation turned a `tail`
+/// inside an `.option norvc` region into a 16-bit `c.j`; without spare
+/// bytes before a following norvc `.balign 8` (padded with 4-byte nops) the
+/// link then failed for want of alignment padding. Checks the unbuffered
+/// form links with `foo` 8-aligned and that the norvc call site keeps a
+/// 32-bit instruction.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 34174): RISC-V relaxation compresses `tail` inside a norvc region to c.j (also PR 34217)"]
+fn pr_34174_relaxation_respects_local_norvc() {
+    if !have(&["riscv64-linux-gnu-as", "riscv64-linux-gnu-objdump"]) {
+        return;
+    }
+    const HEAD: &str = ".option rvc\n.globl _start\n_start:\n  add a0, a0, a1\n  add a1, a1, a2\n  .balign 4\n\
+                        .option norvc\n  add a0, a1, a2\n  tail foo\n";
+    const TAIL: &str = "  .balign 8\nfoo:\n  ret\n";
+    let t = TestDir::new();
+    let unbuffered = gas(&t, "riscv64-linux-gnu-as", &["-march=rv64imac"], "u.s", &format!("{HEAD}{TAIL}"));
+    let exe = t.path("u");
+    let out = ld(&["-m", "elf64lriscv", "--relax"], &[&unbuffered], &exe);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(b44_symbol(&exe, "foo") % 8, 0);
+
+    let buffered = gas(&t, "riscv64-linux-gnu-as", &["-march=rv64imac"], "b.s", &format!("{HEAD}  .space 4\n{TAIL}"));
+    let exe = t.path("b");
+    let out = ld(&["-m", "elf64lriscv", "--relax"], &[&buffered], &exe);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(b44_symbol(&exe, "foo") % 8, 0);
+    let disassembly = b44_riscv_disassembly(&exe);
+    let mut lines = disassembly.lines().skip_while(|line| !line.contains("add\ta0,a1,a2"));
+    lines.next().expect("norvc add");
+    let site = lines.next().expect("call site");
+    let encoding = site.split('\t').nth(1).unwrap().trim();
+    assert_eq!(encoding.len(), 8, "compressed instruction in a norvc region: {site}\n{disassembly}");
+}
+/// PR ld/34175 (and its repost 34218): after `ld -r`, relaxing a call
+/// before a non-relaxable `.balign 8` region moved its label `b0` off its
+/// 8-byte alignment. Checks `b0` stays 8-aligned in one-stage and
+/// two-stage links.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 34175): RISC-V: after ld -r, relaxing a call moves norelax .balign 8 label b0 off alignment (agent misreported PASS; also PR 34218)"]
+fn pr_34175_partial_link_keeps_norelax_alignment_after_relaxation() {
+    if !have(&["riscv64-linux-gnu-as"]) {
+        return;
+    }
+    let t = TestDir::new();
+    let flags = ["-march=rv64imac"];
+    let a = gas(
+        &t,
+        "riscv64-linux-gnu-as",
+        &flags,
+        "a.s",
+        ".globl _start\n_start:\n  call foo\n.section .text1,\"ax\"\n.globl foo\nfoo:\n  ret\n",
+    );
+    let b = gas(
+        &t,
+        "riscv64-linux-gnu-as",
+        &flags,
+        "b.s",
+        ".option push\n.option norelax\n.balign 8\nb0:\n  .word 0x3a393837\n.option pop\n",
+    );
+    let one = t.path("one");
+    let out = ld(&["-m", "elf64lriscv", "--relax"], &[&a, &b], &one);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(b44_symbol(&one, "b0") % 8, 0, "one-stage");
+
+    let partial = t.path("ab.o");
+    let out = ld(&["-m", "elf64lriscv", "-r"], &[&a, &b], &partial);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let two = t.path("two");
+    let out = ld(&["-m", "elf64lriscv", "--relax"], &[&partial], &two);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(b44_symbol(&two, "b0") % 8, 0, "two-stage");
+}
+/// PR ld/34184: `-z max-page-size` above the default image base rounded a
+/// position-dependent executable's base down to 0, so it could not be
+/// mapped; the fix raises the default base to the page size. Checks that
+/// such executables run (dynamic and static x86-64, static RISC-V).
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 34184): -z max-page-size=0x800000 non-PIE x86-64 gets image base 0 and segfaults; riscv64 static fails to map"]
+fn pr_34184_max_page_size_above_image_base_still_runs() {
+    const SOURCE: &str = "#include <stdio.h>\nint main() {\n  printf(\"PASS\\n\");\n  return 0;\n}\n";
+    if elf_x86_64_host() && have(&["gcc"]) {
+        let t = TestDir::new();
+        std::fs::write(t.path("pr34184.c"), SOURCE).unwrap();
+        let mut variants = vec![vec!["-no-pie"]];
+        if glibc_static_available() {
+            variants.push(vec!["-static", "-no-pie"]);
+        }
+        for flags in variants {
+            let exe = t.path("pr34184");
+            let out = driver(&t, "gcc")
+                .args(&flags)
+                .args(["-Wl,-z,max-page-size=0x800000", "pr34184.c", "-o"])
+                .arg(&exe)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{flags:?}: {}", String::from_utf8_lossy(&out.stderr));
+            let ran = run(&exe);
+            assert_eq!(String::from_utf8_lossy(&ran.stdout), "PASS\n", "{flags:?}: {:?}", b44_loads(&exe));
+        }
+    }
+    if have(&["riscv64-linux-gnu-gcc", "qemu-riscv64-static"]) {
+        let t = TestDir::new();
+        std::fs::write(t.path("pr34184.c"), SOURCE).unwrap();
+        let exe = t.path("pr34184-rv");
+        let out = driver(&t, "riscv64-linux-gnu-gcc")
+            .args(["-static", "-no-pie", "-Wl,-z,max-page-size=0x200000", "pr34184.c", "-o"])
+            .arg(&exe)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let ran = qemu_run("qemu-riscv64-static", "/usr/riscv64-linux-gnu", &exe);
+        assert_eq!(String::from_utf8_lossy(&ran.stdout), "PASS\n", "{:?}", b44_loads(&exe));
+    }
+}
+/// PR ld/34151 (pr29655 on SPARC, also RISC-V, s390, m68k): a non-PIE
+/// executable built from PIC code that only takes a library function's
+/// address through the GOT got a canonical PLT entry, so the library's
+/// hidden alias compared unequal to the pointer it was passed. Checks that
+/// the comparison in the library succeeds at run time.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 34151): GOT-only address of library function gets canonical PLT (non-zero st_value) on riscv64, s390x, m68k"]
+fn pr_34151_got_only_address_of_library_function_needs_no_canonical_plt() {
+    const LIB: &str = "#include <stdio.h>\ntypedef void Fn();\n\
+                       void __attribute__((visibility(\"hidden\"))) fun(void) {}\n\
+                       extern void fun_public() __attribute__((alias(\"fun\")));\n\
+                       void call_callback(Fn *callback) {\n  if (callback == fun) printf(\"PASS\\n\");\n  \
+                       else printf(\"FAIL\\n\");\n  callback();\n}\n";
+    const MAIN: &str = "typedef void Fn();\nvoid fun_public(void);\nvoid call_callback(Fn *callback);\n\
+                        int main() {\n  fun_public();\n  call_callback(fun_public);\n  return 0;\n}\n";
+    let mut failures = Vec::new();
+    for (compiler, qemu) in [
+        ("riscv64-linux-gnu-gcc", "qemu-riscv64-static"),
+        ("s390x-linux-gnu-gcc", "qemu-s390x-static"),
+        ("m68k-linux-gnu-gcc", "qemu-m68k-static"),
+        ("sparc64-linux-gnu-gcc", "qemu-sparc64-static"),
+        ("aarch64-linux-gnu-gcc", "qemu-aarch64-static"),
+    ] {
+        if !have(&[compiler, qemu]) {
+            continue;
+        }
+        let t = TestDir::new();
+        std::fs::write(t.path("a.c"), LIB).unwrap();
+        std::fs::write(t.path("b.c"), MAIN).unwrap();
+        let lib = t.path("libp.so");
+        let out = driver(&t, compiler).args(["-fPIC", "-shared", "a.c", "-o"]).arg(&lib).output().unwrap();
+        assert!(out.status.success(), "{compiler}: {}", String::from_utf8_lossy(&out.stderr));
+        let exe = t.path("pr29655");
+        let out = driver(&t, compiler)
+            .args(["-fPIC", "-no-pie", "b.c"])
+            .arg(&lib)
+            .arg(format!("-Wl,-rpath,{}", t.dir.path().display()))
+            .arg("-o")
+            .arg(&exe)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{compiler}: {}", String::from_utf8_lossy(&out.stderr));
+        let triple = compiler.trim_end_matches("-gcc");
+        let ran = qemu_run(qemu, &format!("/usr/{triple}"), &exe);
+        let stdout = String::from_utf8_lossy(&ran.stdout).into_owned();
+        if stdout != "PASS\n" {
+            failures.push(format!("{triple}: {stdout:?} {}", String::from_utf8_lossy(&ran.stderr)));
+        }
+    }
+    assert!(failures.is_empty(), "function pointer equality broken:\n{}", failures.join("\n"));
+}
+
+/// The `LOAD` lines of `readelf -lW` output.
+fn b44_loads(image: &Path) -> Vec<String> {
+    readelf_stdout(&["-lW"], image)
+        .lines()
+        .filter(|line| line.trim_start().starts_with("LOAD"))
+        .map(str::to_owned)
+        .collect()
+}
+/// The flags column of section `name` in `readelf -SW` output.
+fn b44_section_flags(image: &Path, name: &str) -> String {
+    let sections = readelf_stdout(&["-SW"], image);
+    let line = sections
+        .lines()
+        .find(|line| line.split_whitespace().any(|word| word == name))
+        .unwrap_or_else(|| panic!("no section {name}:\n{sections}"));
+    let after_name = line.split(name).nth(1).unwrap();
+    // Type, address, offset, size, entsize, then the flags.
+    let fields: Vec<&str> = after_name.split_whitespace().collect();
+    if fields[5].chars().all(|c| c.is_ascii_digit()) { String::new() } else { fields[5].to_owned() }
+}

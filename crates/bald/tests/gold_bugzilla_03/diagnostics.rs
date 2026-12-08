@@ -29,7 +29,7 @@ fn pr_11317_undefined_tls_symbol_is_a_clean_error() {
 /// `.zdebug_line`. The location must be reported as for uncompressed
 /// debug info.
 #[test]
-#[ignore = "Bald shares gold PR 12220: no source line in diagnostics when the line table is in .zdebug_line"]
+#[ignore = "Bald follows LLD here (gold PR 12220): no source line in diagnostics when the line table is in .zdebug_line"]
 fn pr_12220_undefined_reference_reports_line_from_zdebug_line() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
     f.write("a.c", "extern int undef_fn1(void);\n\nint g(void)\n{\n  return undef_fn1();\n}\n");
@@ -48,7 +48,7 @@ fn pr_12220_undefined_reference_reports_line_from_zdebug_line() {
 /// GNU ld rejects the mismatch ("TLS definition ... mismatches non-TLS
 /// reference"), as does gold since the fix.
 #[test]
-#[ignore = "Bald shares gold PR 12279: a TLS definition used by a non-TLS reference links without an error"]
+#[ignore = "Bald follows LLD here (gold PR 12279): a TLS definition used by a non-TLS reference links without an error"]
 fn pr_12279_tls_definition_with_non_tls_reference_is_an_error() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
     f.cc("gcc", "1.c", "__thread int n;\n", &[]);

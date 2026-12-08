@@ -7,6 +7,10 @@
 //! Where GNU ld's fixed behaviour and LLD's differ, the GNU personality
 //! (`ld.bfd`) is checked; tests assert what is correct rather than a
 //! reference linker's incidental output.
+//!
+//! A test marked `#[ignore = "Bald has this bug ..."]` reproduces a bug Bald
+//! still shares; run them with `--ignored`, and drop the attribute once the
+//! bug is fixed.
 
 use super::*;
 
@@ -125,6 +129,17 @@ fn qemu_run(qemu: &str, sysroot: &str, exe: &Path) -> Output {
     Command::new(qemu).args(["-L", sysroot]).arg(exe).output().unwrap()
 }
 
+mod b01;
+mod b02;
+mod b03;
+mod b04;
+mod b05;
+mod b06;
+mod b07;
+mod b08;
+mod b09;
+mod b10;
+mod b11;
 mod b12;
 mod b13;
 mod b14;
@@ -162,3 +177,4 @@ mod b45;
 mod b46;
 mod b47;
 mod b48;
+mod b49;

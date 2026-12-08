@@ -602,3 +602,28 @@ fn pr_13817_i386_pointer_to_local_ifunc_in_shared_library() {
     assert!(out.status.success(), "{out:?}");
     assert_eq!(String::from_utf8_lossy(&out.stdout), "11 22\n");
 }
+
+/// PR ld/13675: i386 code padding used multi-byte NOPs (`0f 1f ...`), which
+/// raise SIGILL on CPUs before the i686.
+/// Checks i386 padding between two aligned `ret`s is NOPs without `0f`.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 13675): i386 code padding uses long NOPW (i686+); GNU pads with 66 90 / 90 (debatable)"]
+fn pr_13675_i386_code_padding_avoids_long_nops() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    let object = gas(&t, "as", &["--32"], "foo.s", ".section code1,\"ax\",@progbits\n.align 32\n\tret\n");
+    let exe = t.path("foo");
+    assert_success(&ld(&["-m", "elf_i386", "-e", "0"], &[&object, &object], &exe));
+    let bytes = b14_section_bytes(&exe, "code1");
+    assert_eq!(bytes.len(), 33, "{bytes:x?}");
+    assert_eq!((bytes[0], bytes[32]), (0xc3, 0xc3), "{bytes:x?}");
+    let instructions = b14_code1_instructions(&exe);
+    assert_eq!(instructions.first().map(String::as_str), Some("ret"), "{instructions:?}");
+    assert_eq!(instructions.last().map(String::as_str), Some("ret"), "{instructions:?}");
+    let padding = &instructions[1..instructions.len() - 1];
+    let nop = |i: &String| i.contains("nop") || i == "xchg %ax,%ax";
+    assert!(!padding.is_empty() && padding.iter().all(nop), "{instructions:?}");
+    assert!(!bytes[1..32].contains(&0x0f), "i686-only NOP in i386 padding: {bytes:x?}");
+}

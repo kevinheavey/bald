@@ -674,3 +674,104 @@ fn pr_17492_oformat_binary_with_gnu_symbol_types() {
     assert_eq!(bytes[..2], [0xc3, 0xc3], "{bytes:x?}");
     assert_eq!(bytes[0x10..], [0x44, 0x33, 0x22, 0x11], "{bytes:x?}");
 }
+
+/// PR ld/16910: with `--wrap main`, a debug-info reference to `main` from
+/// another file (dwz's partial units) resolved to `__wrap_main`, so
+/// DW_AT_low_pc named the wrapper.
+/// Checks the `.debug_info` addresses are those of the real `main`.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 16910): --wrap main rewrites .debug_info references to __wrap_main (GNU keeps main)"]
+fn pr_16910_wrap_leaves_debug_info_references_unwrapped() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    let real_main = "\t.text\n\t.globl main\n\t.type main,@function\nmain:\n\txorl %eax,%eax\n\tret\n";
+    let real = gas(&t, "as", &[], "1.s", real_main);
+    let dwz = gas(&t, "as", &[], "dwz.s", "\t.section .debug_info,\"\",@progbits\n\t.quad main\n\t.quad main+2\n");
+    let wrapper = gas(
+        &t,
+        "as",
+        &[],
+        "2.s",
+        "\t.text\n\t.globl __wrap_main\n\t.type __wrap_main,@function\n__wrap_main:\n\tcall __real_main\n\tret\n\
+         \t.globl _start\n_start:\n\tcall main\n\thlt\n",
+    );
+    let exe = t.path("x");
+    assert_success(&ld(&["--wrap", "main"], &[&real, &dwz, &wrapper], &exe));
+    let main = b18_symbol(&exe, "main");
+    assert_ne!(main, b18_symbol(&exe, "__wrap_main"));
+    let (_, info) = b18_section(&exe, ".debug_info");
+    assert_eq!(b18_u64(&info, 0), main, "DW_AT_low_pc names __wrap_main, not main");
+    assert_eq!(b18_u64(&info, 8), main + 2);
+}
+
+/// PR ld/17166: on AArch64, `:got:foo` against a local symbol (assembled as
+/// a section symbol plus addend) got a GOT entry for the section start, so
+/// the program read the wrong word.
+/// Checks the program loads `foo` through the GOT (or the link is refused
+/// cleanly, never silently wrong).
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 17166): AArch64 GOT entry for local symbol drops the section-symbol addend (.data+4 -> .data); GNU 2.44 has the same bug"]
+fn pr_17166_aarch64_got_entry_for_local_symbol_keeps_addend() {
+    if !have(&["aarch64-linux-gnu-gcc", "qemu-aarch64-static"]) {
+        return;
+    }
+    let t = TestDir::new();
+    let object = cc(
+        &t,
+        "aarch64-linux-gnu-gcc",
+        &[],
+        "z.s",
+        "\t.text\n\t.global main\n\t.type main, %function\nmain:\n\tadrp x2, :got:foo\n\
+         \tldr x1, [x2, :got_lo12:foo]\n\tldr w0, [x1]\n\tret\n\t.data\n\t.align 8\n\t.long 0\nfoo:\t.long 42\n",
+    );
+    let relocs = readelf_stdout(&["-rW"], &object);
+    assert!(relocs.contains(".data + 4"), "the assembler no longer uses a section symbol:\n{relocs}");
+    let exe = t.path("z");
+    let out = link_with(driver(&t, "aarch64-linux-gnu-gcc"), &["-static"], &[&object], &exe);
+    if !out.status.success() {
+        rejected(&out);
+        return;
+    }
+    let run = qemu_run("qemu-aarch64-static", "/usr/aarch64-linux-gnu", &exe);
+    assert_eq!(run.status.code(), Some(42), "the GOT entry does not hold .data+4");
+}
+
+/// PR ld/17323: ARM `ld -r` merged a text section without unwind info into
+/// one with an `.ARM.exidx` entry without adding an EXIDX_CANTUNWIND entry,
+/// so the final link unwound the second function with the first's entry.
+/// Checks the final shared library marks the function without unwind info
+/// as cantunwind.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 17323): ARM ld -r merging .text with and without .ARM.exidx adds no EXIDX_CANTUNWIND"]
+fn pr_17323_arm_relocatable_link_adds_cantunwind_entries() {
+    if !have(&["arm-linux-gnueabihf-as"]) {
+        return;
+    }
+    let t = TestDir::new();
+    let unwound = gas(
+        &t,
+        "arm-linux-gnueabihf-as",
+        &[],
+        "a.s",
+        "\t.syntax unified\n\t.arm\n\t.text\n\t.globl f1\n\t.type f1,%function\nf1:\n\t.fnstart\n\
+         \tpush {r4, lr}\n\t.save {r4, lr}\n\tpop {r4, pc}\n\t.fnend\n",
+    );
+    let bare = gas(
+        &t,
+        "arm-linux-gnueabihf-as",
+        &[],
+        "b.s",
+        "\t.syntax unified\n\t.arm\n\t.text\n\t.globl f2\n\t.type f2,%function\nf2:\n\tbx lr\n\tnop\n",
+    );
+    let merged = t.path("r.o");
+    assert_success(&ld(&["-m", "armelf_linux_eabi", "-r"], &[&unwound, &bare], &merged));
+    let lib = t.path("x.so");
+    assert_success(&ld(&["-m", "armelf_linux_eabi", "-shared"], &[&merged], &lib));
+    let unwind = readelf_stdout(&["-u"], &lib);
+    assert!(
+        unwind.lines().any(|line| line.contains("<f2>:") && line.contains("cantunwind")),
+        "f2 is not marked cantunwind:\n{unwind}"
+    );
+}

@@ -201,7 +201,7 @@ impl Table<'_> {
     /// Only the reserved runtime table can authorize a narrow address's wrap.
     /// Its input ordinals are sorted by the original object/section/relocation
     /// walk, even when a COFF relocation table is not sorted by address.
-    pub(super) fn apply_narrow_address(
+    pub fn apply_narrow_address(
         &self,
         file: &mut [u8],
         input: bald_pe_write_reloc::RelocInput,

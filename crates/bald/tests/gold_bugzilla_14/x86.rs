@@ -163,7 +163,7 @@ fn pr_25476_gdesc_and_ie_accesses_agree() {
 /// `R_X86_64_TLSDESC` relocation) is needed. Gold never relaxed GDesc in a
 /// shared link.
 #[test]
-#[ignore = "Bald shares gold PR 25476: keeps the TLSDESC descriptor instead of relaxing GDesc to the existing IE slot"]
+#[ignore = "Bald follows LLD here (gold PR 25476): keeps the TLSDESC descriptor instead of relaxing GDesc to the existing IE slot"]
 fn pr_25476_gdesc_relaxes_to_existing_ie_slot_in_shared_library() {
     let Some(f) = Fixture::new(&["as"]) else { return };
     f.asm("gdie", GDESC_AND_IE);
@@ -262,7 +262,7 @@ fn pr_25872_local_ifunc_with_ibt_plt() {
 /// ranges, so an output containing such symbols must say ELFOSABI_GNU in
 /// its header; gold left ELFOSABI_NONE (here: inputs marked NONE).
 #[test]
-#[ignore = "Bald shares gold PR 24853: keeps ELFOSABI_NONE when outputting IFUNC/UNIQUE symbols from NONE-marked inputs"]
+#[ignore = "Bald follows LLD here (gold PR 24853): keeps ELFOSABI_NONE when outputting IFUNC/UNIQUE symbols from NONE-marked inputs"]
 fn pr_24853_ifunc_and_unique_output_sets_osabi_gnu() {
     let Some(f) = Fixture::new(&["as"]) else { return };
     f.asm(

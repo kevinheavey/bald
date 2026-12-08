@@ -164,7 +164,6 @@ fn lld_44726_self_including_linker_script_is_diagnosed() {
 /// a later rule. LLD rejected it (newer LLD accepts it but ignores the
 /// exclusion).
 #[test]
-#[ignore = "Bald shares LLD #45109: a leading EXCLUDE_FILE before the file pattern does not exclude the file"]
 fn lld_45109_leading_exclude_file_before_file_pattern() {
     let Some(f) = Fixture::new(&["llvm-mc", "llvm-ar"]) else { return };
     let main = f.asm("main", ".globl _start\n_start: ret\n");
@@ -231,7 +230,6 @@ fn lld_47031_orphan_not_placed_in_gnu_eh_frame_segment() {
 /// was measured from the highest address seen so far. All fit, as GNU ld
 /// agrees.
 #[test]
-#[ignore = "Bald shares LLD #47197: non-ascending addresses in one region report a spurious region overflow"]
 fn lld_47197_non_ascending_section_addresses_fit_in_region() {
     let Some(f) = Fixture::new(&["llvm-mc"]) else { return };
     let obj = f.asm(

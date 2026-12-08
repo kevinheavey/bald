@@ -189,7 +189,6 @@ fn lld_77286_memory_region_names_may_contain_dashes() {
 /// before the file pattern) excluded nothing, so `2.o`'s `.text` went to
 /// FOO instead of the following BAR as with GNU ld.
 #[test]
-#[ignore = "Bald shares LLD #100109: a leading EXCLUDE_FILE(...) before the file pattern excludes nothing"]
 fn lld_100109_leading_exclude_file_excludes_from_following_pattern() {
     if !ready(&["llvm-mc"]) {
         return;
@@ -213,7 +212,6 @@ fn lld_100109_leading_exclude_file_excludes_from_following_pattern() {
 /// evaluated to 0 (the size so far); GNU ld defers it and gives the final
 /// size, as for the same assignment at the end or outside the section.
 #[test]
-#[ignore = "Bald shares LLD #107064: SIZEOF(.osec) inside .osec before its inputs evaluates to 0, not the final size"]
 fn lld_107064_sizeof_inside_its_section_is_the_final_size() {
     if !ready(&["llvm-mc"]) {
         return;

@@ -443,18 +443,23 @@ starts on rather than always the first: piled links had crowded the first
 siblings and left the others idle. Against 4486d1f17's placement, N copies
 at once (24 rounds, an identical-binary control within 3%): SQLite 0.784
 (N=48) and 0.861 (96), zstd 0.942 (48), curl 0.904 (48), `python313.dll`
-0.870 (48); one link at a time unchanged. Whole build sets, 2026-12-08 at
-Bald 78e711e8e (six rounds), with uv's 82 links (build scripts, proc-macro
-DLLs and `uv.exe`, Cargo profiling profile), rival/Bald in brackets:
+0.870 (48); one link at a time unchanged. Whole build sets, 2026-12-08
+evening at Bald 9d90f0f86 (six rounds), with uv's 82 links (build scripts,
+proc-macro DLLs and `uv.exe`, Cargo profiling profile), rival/Bald paired
+median ratios in brackets:
 
 | Link set | Bald | LLD 22.1.8 | MSVC `link.exe` 14.52 |
 |---|---:|---:|---:|
-| uv, J=1 | 3.600 s | 8.940 s (2.48) | 9.659 s (2.69) |
-| uv, J=8 | 1.394 s | 4.066 s (2.92) | 4.681 s (3.37) |
-| uv, J=48 | 1.226 s | 3.513 s (2.86) | 4.168 s (3.40) |
-| CPython, J=1 | 1.103 s | 2.411 s (2.19) | 2.425 s (2.20) |
-| CPython, J=8 | 0.167 s | 0.387 s (2.32) | 0.415 s (2.50) |
-| CPython, J=48 | 0.110 s | 0.325 s (2.95) | 0.319 s (2.86) |
+| uv, J=1 | 3.411 s | 8.707 s (2.55) | 9.382 s (2.75) |
+| uv, J=8 | 1.316 s | 3.927 s (2.96) | 4.405 s (3.35) |
+| uv, J=48 | 1.159 s | 3.358 s (2.90) | 3.959 s (3.41) |
+| CPython, J=1 | 1.028 s | 2.411 s (2.35) | 2.428 s (2.36) |
+| CPython, J=8 | 0.155 s | 0.386 s (2.51) | 0.416 s (2.69) |
+| CPython, J=48 | 0.105 s | 0.317 s (3.01) | 0.321 s (3.07) |
+
+Bald's set times fell 5-7% from the same morning's run (78e711e8e: uv
+3.600, 1.394 and 1.226 s; CPython 1.103, 0.167 and 0.110 s); LLD's and
+MSVC's were unchanged within 3%.
 
 The previous snapshot (2026-11-24 to 26, Ryzen 9 9950X, 16 cores) measured
 Bald 1.15-1.66 times faster than the fastest RAD and 1.65-2.13 times faster

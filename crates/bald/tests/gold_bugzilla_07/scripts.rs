@@ -344,7 +344,7 @@ fn pr_16895_version_command_in_implicit_script() {
 /// hit an internal error. Like GNU ld, `.foo` must be discarded and the
 /// library must work.
 #[test]
-#[ignore = "Bald shares gold PR 17451: with the partial script the library's segments are laid out wrongly (ld.so: \"ELF load command address/offset not page-aligned\")"]
+#[ignore = "Bald follows LLD here (gold PR 17451): with the partial script the library's segments are laid out wrongly (ld.so: \"ELF load command address/offset not page-aligned\")"]
 fn pr_17451_partial_script_after_input_files() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
     let src = "__attribute__((section(\".foo\")))\nvoid foo() {}\nint bar() { return 7; }\n";

@@ -5,14 +5,16 @@ use super::*;
 /// One section header of a little-endian ELF file.
 struct B19Section {
     name: String,
+    kind: u32,
     addr: u64,
     offset: u64,
     size: u64,
 }
 
-/// A little-endian ELF file's bytes and section headers.
+/// A little-endian ELF file's bytes, `e_shoff` and section headers.
 struct B19Elf {
     bytes: Vec<u8>,
+    shoff: u64,
     sections: Vec<B19Section>,
 }
 
@@ -50,13 +52,13 @@ fn b19_read_elf(path: &Path) -> B19Elf {
     let strtab = header(strndx).3 as usize;
     let sections = (0..count)
         .map(|index| {
-            let (name, _kind, addr, offset, size) = header(index);
+            let (name, kind, addr, offset, size) = header(index);
             let start = strtab + name;
             let end = start + bytes[start..].iter().position(|b| *b == 0).unwrap();
-            B19Section { name: String::from_utf8_lossy(&bytes[start..end]).into_owned(), addr, offset, size }
+            B19Section { name: String::from_utf8_lossy(&bytes[start..end]).into_owned(), kind, addr, offset, size }
         })
         .collect();
-    B19Elf { bytes, sections }
+    B19Elf { bytes, shoff, sections }
 }
 
 /// Does `gcc -m32` link a program (32-bit C library present)?
@@ -592,4 +594,168 @@ fn pr_18344_newlines_in_input_lists_are_not_echoed() {
     let stderr = rejected(&out);
     assert!(out.stdout.is_empty(), "stdout: {:?}", String::from_utf8_lossy(&out.stdout));
     assert!(stderr.contains("line 6") || stderr.contains("bad.t:6"), "{stderr}");
+}
+
+/// PR ld/17773: with `-s`, i386 ld left a 4-byte gap between the last
+/// section and the section header table.
+/// Checks the section headers directly follow `.shstrtab` (4-byte aligned).
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 17773): ELF32 e_shoff aligned to 8, leaves gap after .shstrtab (i386) (cosmetic)"]
+fn pr_17773_i386_strip_all_leaves_no_gap_before_section_headers() {
+    if !elf_x86_64_host() || !have(&["as"]) {
+        return;
+    }
+    let t = TestDir::new();
+    let object = gas(&t, "as", &["--32"], "gap.s", ".global _start\n_start: hlt\n");
+    let exe = t.path("gap");
+    assert_success(&ld(&["-m", "elf_i386", "-s"], &[&object], &exe));
+    b19_assert_no_gap_before_section_headers(&exe);
+}
+
+/// PR ld/17618: x86-64 PLT entries reach `.got.plt` with 32-bit PC-relative
+/// displacements, and ld did not check them for overflow, writing a PLT
+/// that jumped through the wrong address.
+/// Checks a library whose script puts `.got.plt` 2.25 GiB above `.plt` is
+/// either refused with a diagnostic or has every PLT displacement land in
+/// `.got.plt`.
+#[test]
+fn pr_17618_plt_displacement_overflow_is_not_silent() {
+    if !elf_x86_64_host() || !have(&["as"]) {
+        return;
+    }
+    let t = TestDir::new();
+    let object = gas(
+        &t,
+        "as",
+        &["--64"],
+        "pr17618.s",
+        "\t.text\n\t.globl foo\n\t.type foo, @function\nfoo:\n\tcall bar@PLT\n\tret\n\
+         \t.section .note.GNU-stack,\"\",@progbits\n",
+    );
+    write(
+        &t,
+        "pr17618.t",
+        "SECTIONS {\n  . = 0x1000;\n  .plt : { *(.plt) }\n  .text : { *(.text) }\n  . = 0x90000000;\n\
+         \x20 .dynamic : { *(.dynamic) }\n  .got : { *(.got) }\n  .got.plt : { *(.got.plt) }\n}\n",
+    );
+    let lib = t.path("libpr17618.so");
+    let out = ld(&["-shared", "-T", t.path("pr17618.t").to_str().unwrap()], &[&object], &lib);
+    if !out.status.success() {
+        rejected(&out);
+        return;
+    }
+    let elf = b19_read_elf(&lib);
+    let plt = elf.section(".plt");
+    let got = elf.section(".got.plt");
+    let code = elf.contents(".plt");
+    let mut checked_slots = 0;
+    for at in 0..code.len().saturating_sub(5) {
+        // `jmp *disp(%rip)` and `push disp(%rip)`.
+        if code[at] == 0xff && matches!(code[at + 1], 0x25 | 0x35) {
+            let disp = i32::from_le_bytes(code[at + 2..at + 6].try_into().unwrap());
+            let target = (plt.addr + at as u64 + 6).wrapping_add(disp as i64 as u64);
+            assert!(
+                (got.addr..got.addr + got.size).contains(&target),
+                "PLT+{at:#x} reaches {target:#x}, outside .got.plt {:#x}..{:#x}",
+                got.addr,
+                got.addr + got.size
+            );
+            checked_slots += 1;
+        }
+    }
+    assert!(checked_slots > 0, "no RIP-relative PLT operands found");
+}
+
+/// PR ld/17842: the PR 17773 gap appeared on ARM as well, after
+/// `.shstrtab`.
+/// Checks an ARM `-s` link puts the section headers right after the last
+/// section (4-byte aligned).
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 17842): same on ARM (cosmetic)"]
+fn pr_17842_arm_strip_all_leaves_no_gap_before_section_headers() {
+    if !have(&["arm-linux-gnueabihf-as"]) {
+        return;
+    }
+    let t = TestDir::new();
+    let object = gas(&t, "arm-linux-gnueabihf-as", &[], "gap.s", " .text\n .global _start\n_start:\n .long 0\n");
+    let exe = t.path("gap");
+    assert_success(&ld(&["-s"], &[&object], &exe));
+    b19_assert_no_gap_before_section_headers(&exe);
+}
+
+/// PR ld/17847: a PIE's PC32 reference to an undefined symbol was reported
+/// as undefined and then also as "can not be used when making a shared
+/// object; recompile with -fPIC", which is beside the point.
+/// Checks the undefined reference is reported without the `-fPIC` advice,
+/// also under upstream's `--noinhibit-exec -z notext`.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 17847): -pie --noinhibit-exec -z notext undefined foo: bogus \"undefined weak ... recompile with -fPIC\" and exit 1"]
+fn pr_17847_pie_undefined_symbol_has_no_fpic_advice() {
+    if !elf_x86_64_host() || !have(&["as"]) {
+        return;
+    }
+    let t = TestDir::new();
+    let object = gas(&t, "as", &["--64"], "pie1.s", "\t.text\n\t.global _start\n_start:\n\tmovl\tfoo(%rip), %eax\n");
+    for flags in [&["-pie"][..], &["-pie", "--noinhibit-exec", "-z", "notext"]] {
+        let stderr = no_crash(&ld(flags, &[&object], &t.path("pie1")));
+        assert!(stderr.contains("undefined reference to `foo'"), "{flags:?}: {stderr}");
+        assert!(!stderr.contains("-fPIC"), "{flags:?}: {stderr}");
+    }
+}
+
+/// PR ld/17955: on x86-64 PE, a 64-bit difference between labels in
+/// different sections (`.quad a - mainCRTStartup`, GNU's R_X86_64_PC64)
+/// came out 4 too large.
+/// Checks the 64- and 32-bit differences equal the difference of the
+/// absolute addresses written for the same two labels.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 17955): PE x86-64 R_X86_64_PC64 (cross-section .quad a-b) rejected as unsupported reloc 0xe"]
+fn pr_17955_pe_x86_64_cross_section_quad_difference() {
+    if !have(&["x86_64-w64-mingw32-as", "x86_64-w64-mingw32-objdump"]) {
+        return;
+    }
+    let t = TestDir::new();
+    let object = gas(
+        &t,
+        "x86_64-w64-mingw32-as",
+        &[],
+        "pr17955.s",
+        ".text\nc: .quad a - mainCRTStartup\nd: .long a - mainCRTStartup\n.long 0\n\
+         e: .quad a\nf: .quad mainCRTStartup\n\
+         .def mainCRTStartup\n.scl 2\n.type 32\n.endef\n.globl mainCRTStartup\nmainCRTStartup:\n  ret\n\
+         .section .rdata,\"dr\"\n.p2align 3\na: .quad 0\n",
+    );
+    let relocs = tool_stdout("x86_64-w64-mingw32-objdump", &["-r"], &object);
+    assert!(relocs.contains("R_X86_64_PC64"), "{relocs}");
+    let exe = t.path("pr17955.exe");
+    assert_success(&ld(&["-m", "i386pep", "-e", "mainCRTStartup"], &[&object], &exe));
+    let dump = tool_stdout("x86_64-w64-mingw32-objdump", &["-s", "-j", ".text"], &exe);
+    let bytes: Vec<u8> = dump
+        .lines()
+        .filter(|l| l.starts_with(' '))
+        .take(2)
+        .flat_map(|l| l.split_whitespace().skip(1).take(4).collect::<Vec<_>>())
+        .flat_map(|word| {
+            (0..word.len()).step_by(2).map(|i| u8::from_str_radix(&word[i..i + 2], 16).unwrap()).collect::<Vec<_>>()
+        })
+        .collect();
+    let quad = |at: usize| u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap());
+    let expected = quad(16).wrapping_sub(quad(24));
+    assert_eq!(quad(0), expected, "{dump}");
+    assert_eq!(u64::from(u32::from_le_bytes(bytes[8..12].try_into().unwrap())), expected & 0xffff_ffff, "{dump}");
+}
+
+/// The section header table of an ELF32 file follows its last section
+/// directly, padded only to the table's 4-byte alignment.
+#[track_caller]
+fn b19_assert_no_gap_before_section_headers(image: &Path) {
+    let elf = b19_read_elf(image);
+    // SHT_NULL is 0 and SHT_NOBITS 8: neither occupies file space.
+    let end = elf.sections.iter().filter(|s| s.kind != 0 && s.kind != 8).map(|s| s.offset + s.size).max().unwrap();
+    assert!(
+        elf.shoff >= end && elf.shoff - end < 4 && elf.shoff % 4 == 0,
+        "sections end at {end:#x} but the section headers start at {:#x}:\n{}",
+        elf.shoff,
+        readelf_stdout(&["-hSW"], image)
+    );
 }

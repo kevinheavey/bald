@@ -2,6 +2,8 @@
 
 use super::*;
 
+const B13_BAD_MANGLED: &str = "_ZSt10_ConstructI10CellBorderIS0_EEvPT_DpOT0_";
+
 /// Can `gcc -m32` link a C program through Bald?
 fn b13_i386_ok(t: &TestDir) -> bool {
     let probe = t.path("probe32.c");
@@ -384,31 +386,6 @@ fn pr_13049_stub_named_data_sections_relocated() {
     }
 }
 
-/// PR ld/13059: the PE linker could not write its output to `/dev/null`
-/// ("final close failed: File truncated") as it re-read the image to
-/// compute the checksum.
-/// Checks an EXE and a DLL link to `/dev/null`, which stays a device.
-#[test]
-fn pr_13059_pe_output_to_dev_null() {
-    if !have(&["x86_64-w64-mingw32-as"]) {
-        return;
-    }
-    let t = TestDir::new();
-    let object = gas(
-        &t,
-        "x86_64-w64-mingw32-as",
-        &[],
-        "pe.s",
-        ".text\n.globl mainCRTStartup\nmainCRTStartup: ret\n.globl DllMainCRTStartup\nDllMainCRTStartup: ret\n",
-    );
-    let null = Path::new("/dev/null");
-    for args in [&["-m", "i386pep"][..], &["-m", "i386pep", "--shared"][..]] {
-        assert_success(&ld(args, &[&object], null));
-        let kind = std::fs::metadata(null).unwrap().file_type();
-        assert!(std::os::unix::fs::FileTypeExt::is_char_device(&kind), "{args:?}");
-    }
-}
-
 /// PR ld/13066: GCC's C++ LTO tests (g++.dg/torture/pr40389.C) failed with
 /// the BFD linker's plugin support.
 /// Checks GNU ld's pr13066 program links with `-flto` and prints OK.
@@ -599,4 +576,65 @@ fn pr_13201_lto_as_needed_keeps_libm() {
     let ran = run(&exe);
     assert!(ran.status.success(), "{ran:?}");
     assert_eq!(String::from_utf8_lossy(&ran.stdout), "OK\n");
+}
+
+/// PR ld/13059: the PE linker could not write its output to `/dev/null`
+/// ("final close failed: File truncated") as it re-read the image to
+/// compute the checksum.
+/// Checks an EXE and a DLL link to `/dev/null`, which stays a device.
+#[test]
+fn pr_13059_pe_output_to_dev_null() {
+    if !have(&["x86_64-w64-mingw32-as"]) {
+        return;
+    }
+    let t = TestDir::new();
+    let object = gas(
+        &t,
+        "x86_64-w64-mingw32-as",
+        &[],
+        "pe.s",
+        ".text\n.globl mainCRTStartup\nmainCRTStartup: ret\n.globl DllMainCRTStartup\nDllMainCRTStartup: ret\n",
+    );
+    // Write through a symlink to /dev/null, so a regression replaces the
+    // link rather than the machine's /dev/null.
+    let null = t.path("null");
+    std::os::unix::fs::symlink("/dev/null", &null).unwrap();
+    for args in [&["-m", "i386pep"][..], &["-m", "i386pep", "--shared"][..]] {
+        assert_success(&ld(args, &[&object], &null));
+        assert!(std::fs::symlink_metadata(&null).unwrap().file_type().is_symlink(), "{args:?}");
+        let kind = std::fs::metadata(&null).unwrap().file_type();
+        assert!(std::os::unix::fs::FileTypeExt::is_char_device(&kind), "{args:?}");
+    }
+}
+
+/// PR ld/13030: an invalid mangled name (`..._DpOT0_`, naming a missing
+/// template argument) crashed the demangler, killing the libreoffice link,
+/// which used `extern "C++"` version script patterns.
+/// Checks an undefined reference to that name is an ordinary error, and that
+/// an `extern "C++"` version script still exports the valid C++ symbol.
+#[test]
+fn pr_13030_invalid_mangled_name_does_not_crash() {
+    if !elf_x86_64_host() || !have(&["as"]) {
+        return;
+    }
+    let t = TestDir::new();
+    let caller = gas(&t, "as", &[], "caller.s", &format!(".text\n.globl _start\n_start: call {B13_BAD_MANGLED}\n"));
+    let stderr = rejected(&ld(&["--demangle"], &[&caller], &t.path("caller")));
+    assert!(stderr.contains("undefined reference") && stderr.contains("CellBorder"), "{stderr}");
+    let defs = gas(
+        &t,
+        "as",
+        &[],
+        "defs.s",
+        &format!(
+            ".text\n.globl {B13_BAD_MANGLED}\n{B13_BAD_MANGLED}: ret\n\
+             .globl _ZN10CellBorder1fEv\n_ZN10CellBorder1fEv: ret\n"
+        ),
+    );
+    write(&t, "v.ver", "V1 { global: extern \"C++\" { CellBorder::*; std::*; }; local: *; };\n");
+    let lib = t.path("lib.so");
+    let out = ld(&["-shared", "--version-script", t.path("v.ver").to_str().unwrap()], &[&defs], &lib);
+    assert_success(&out);
+    let dynsyms = readelf_stdout(&["--dyn-syms", "-W"], &lib);
+    assert!(dynsyms.contains("_ZN10CellBorder1fEv@@V1"), "{dynsyms}");
 }
