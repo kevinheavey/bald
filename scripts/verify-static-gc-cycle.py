@@ -99,6 +99,36 @@ def changed_archive(work, driver):
                 and re.search(r"undefined[^\n]*\bb\b", result.stderr, re.I), result.stderr)
 
 
+def transferred_member(work, linker):
+    assemble(work, "entry", function("_start", "call choose\nmov %eax,%edi\nmov $60,%eax\nsyscall"))
+    objects = ["entry.o", "choose.o", "owners.a"]
+    env = dict(os.environ, BALD_CACHE=str(work / "cache"), BALD_INTERNAL_REPLACE_SPACING="0")
+    revisions = [(False, "first", 5), (True, "first", 5), (True, "second", 7),
+                 (True, "second", 11), (True, "first", 5), (False, "first", 5)]
+    for stage, (calls, member, value) in enumerate(revisions):
+        if stage in (0, 1, 5):
+            assemble(work, "choose", function("choose", "jmp pick" if calls else "mov $9,%eax\nret"))
+        if stage in (0, 2, 3, 4):
+            assemble(work, member, function("pick", f"mov ${value},%eax\nret"))
+            (work / "owners.a").unlink(missing_ok=True)
+            subprocess.run(["ar", "rcs", "owners.a", member + ".o"], cwd=work, check=True)
+        verify_edit(work, linker, objects, env, stage, value if calls else 9)
+
+    # The exclusive slot has the exact extent of the old function. A larger
+    # successor must go through full placement.
+    assemble(work, "choose", function("choose", "jmp pick"))
+    verify_edit(work, linker, objects, env, 6, 5)
+    assemble(work, "large", function("pick", "mov $13,%eax\nret\n.fill 48,1,0x90"))
+    (work / "owners.a").unlink()
+    subprocess.run(["ar", "rcs", "owners.a", "large.o"], cwd=work, check=True)
+    args = ["-o", "out", "-static", "--gc-sections", "--eh-frame-hdr", "-e", "_start", *objects]
+    result = subprocess.run([linker, "--incremental", "--stats", "--no-fork", "--threads=1", "--build-id=none", *args],
+                            cwd=work, env=env, check=True, capture_output=True, text=True)
+    require("a live symbol changed its defining object" in result.stderr, result.stderr)
+    compare(work, objects, gc=True)
+    require(subprocess.run([work / "out"]).returncode == 13, "larger successor")
+
+
 def two_archives(work, driver, interleaved):
     entry = function("_start", "call choose\nmov %eax,%edi\nmov $60,%eax\nsyscall")
     if interleaved:
@@ -226,6 +256,34 @@ def ordered_archive(work, driver, operands, earlier=0, live_loser=False):
             require("bald: replace-link:" in result.stderr, result.stderr)
 
 
+def lazy_chain(work, driver):
+    assemble(work, "entry", function("_start", "call choose\nmov %eax,%edi\nmov $60,%eax\nsyscall"))
+    weak = function("weak_body", "jmp middle") + ".weak pick\n.set pick,weak_body\n"
+    strong = function("strong_body", "mov $5,%eax\nret") + ".globl pick\n.set pick,strong_body\n"
+    for name, source in [("weak", weak), ("strong", strong), ("middle", function("middle", "jmp leaf")),
+                         ("leaf", function("leaf", "mov $7,%eax\nret"))]:
+        assemble(work, name, source)
+        subprocess.run(["ar", "rcs", name + ".a", name + ".o"], cwd=work, check=True)
+    objects = ["entry.o", "leaf.a", "weak.a", "middle.a", "strong.a", "choose.o"]
+    bfd_order = ["entry.o", "choose.o", "weak.a", "middle.a", "leaf.a", "strong.a"]
+    env = dict(os.environ, BALD_CACHE=str(work / "cache"), BALD_INTERNAL_REPLACE_SPACING="0")
+    for stage, active in enumerate([False, True, False, True]):
+        assemble(work, "choose", function("choose", "jmp pick" if active else "mov $9,%eax\nret"))
+        flags = ["-static", "--gc-sections", "--eh-frame-hdr", "-e", "_start"]
+        result = subprocess.run([driver, "--incremental", "--stats", "--no-fork", "--threads=1", "--build-id=none",
+                                 "-o", "out", *flags, *objects], cwd=work, env=env, check=True, capture_output=True, text=True)
+        if stage:
+            require("bald: replace-link:" in result.stderr, result.stderr)
+        subprocess.run(["ld.lld", "-o", "fresh-lld", *flags, *objects], cwd=work, check=True)
+        compare(work, bfd_order, gc=True)
+        for file in ["out", "fresh-lld"]:
+            elf = Elf((work / file).read_bytes())
+            names = {sym["name"] for sym in elf.symbols(section(elf, ".symtab"))}
+            require(("weak_body" in names, "middle" in names, "leaf" in names, "strong_body" in names)
+                    == (active, active, active, False), file)
+            require(subprocess.run([work / file]).returncode == (7 if active else 9), file)
+
+
 def duplicate_archive(work, driver):
     assemble(work, "entry", function("_start", "call choose\nmov %eax,%edi\nmov $60,%eax\nsyscall"))
     for name, value in [("left", 5), ("right", 7)]:
@@ -244,6 +302,51 @@ def duplicate_archive(work, driver):
                                 capture_output=True, text=True)
         require(result.returncode != 0 and re.search(r"(duplicate|multiple definition).*\bpick\b", result.stderr, re.I),
                 result.stderr)
+
+
+def graph_histories(root, driver):
+    # Four bits describe two root edges and two archive-member edges.
+    # Visit every one-bit edit from each state and immediately reverse it.
+    objects = ["entry.o", "choose.o", "nodes.a"]
+    linked = 0
+    for initial in range(16):
+        work = root / f"graph-{driver.name}-{initial}"
+        work.mkdir()
+        env = dict(os.environ, BALD_CACHE=str(work / "cache"), BALD_INTERNAL_REPLACE_SPACING="0")
+        entry = function("_start", "call choose\nmov %eax,%edi\ncmpq $0,slot(%rip)\nje 1f\nor $8,%edi\n1: mov $60,%eax\nsyscall")
+        assemble(work, "entry", entry + '.weak a\n.section .rodata.slot,"a",@progbits\n.globl slot\nslot: .quad a\n')
+        def live(mask):
+            return (bool(mask & 1 or mask & 2 and mask & 8), bool(mask & 2 or mask & 1 and mask & 4))
+        def revision(mask, previous):
+            nonlocal linked
+            if previous is None or (previous ^ mask) & 3:
+                body = f"mov ${mask & 3},%eax\nret"
+                for bit, name in [(1, "a"), (2, "b")]:
+                    body += "\ncall " + name if mask & bit else "\n.fill 5,1,0x90"
+                assemble(work, "choose", function("choose", body))
+            for bit, name, other in [(4, "a", "b"), (8, "b", "a")]:
+                if previous is None or (previous ^ mask) & bit:
+                    body = "ret\n" + ("call " + other if mask & bit else ".fill 5,1,0x90")
+                    assemble(work, name, function(name, body))
+            if previous is None or (previous ^ mask) & 12:
+                subprocess.run(["ar", "rcs", "nodes.a", "a.o", "b.o"], cwd=work, check=True)
+            flags = ["-static", "--gc-sections", "--eh-frame-hdr", "-e", "_start"]
+            run = subprocess.run([driver, "--incremental", "--stats", "--no-fork", "--threads=1", "--build-id=none",
+                                  "-o", "out", *flags, *objects], cwd=work, env=env, check=True, text=True, capture_output=True)
+            if previous is not None:
+                modes = ("replace-link",) if live(previous) != live(mask) else ("replace-link", "patch-link", "null-link")
+                require(any(f"bald: {mode}:" in run.stderr for mode in modes), f"{initial}: {previous}->{mask}: {run.stderr}")
+            compare(work, objects, gc=True)
+            expected = (mask & 3) | (8 if live(mask)[0] else 0)
+            for output in ("out", "fresh"):
+                require(subprocess.run([work / output]).returncode == expected, f"{output} for graph {mask}")
+            linked += 1
+        revision(initial, None)
+        for bit in (1, 2, 4, 8):
+            neighbor = initial ^ bit
+            revision(neighbor, initial)
+            revision(initial, neighbor)
+    return linked
 
 
 def benchmark(root, baseline, candidate, pairs, extra, layout, calibrate):
@@ -271,16 +374,14 @@ def benchmark(root, baseline, candidate, pairs, extra, layout, calibrate):
     inputs = [("choose.o", data) for data in variants]
     label = f"{layout}, {extra} unrelated objects, {candidate.name}"
     structural = {"remove", "restore"} if layout == "archive" else set()
-    if calibrate:
-        baseline_stages = [(stage, edit, () if stage in structural else modes) for stage, edit, modes in stages]
-        timings(root, (baseline, baseline), args, inputs, baseline_stages, pairs, "baseline repeatability, " + label)
-    timings(root, (baseline, candidate), args, inputs, stages, pairs, label, structural)
+    timings(root, (baseline, candidate), args, inputs, stages, pairs, label, structural, calibrate)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("linker", type=Path)
     parser.add_argument("--benchmark-against", type=Path)
+    parser.add_argument("--graph-histories", action="store_true", help="also check every edit edge in a four-bit ELF input graph")
     parser.add_argument("--benchmark-layout", choices=("direct", "archive"), default="direct")
     parser.add_argument("--calibrate", action="store_true", help="measure baseline against itself before comparing binaries")
     parser.add_argument("--benchmark-driver", choices=("ld.bfd", "ld.lld"), default="ld.bfd")
@@ -295,11 +396,13 @@ def main():
         for flavor in ("ld.bfd", "ld.lld"):
             driver = root / flavor
             driver.symlink_to(binary)
-            for layout in ("same-object", "separate-objects", "archive", "archive-cold-live", "changed-archive", "dead-demand", "weak-archive", "weak-cold-empty", "two-archives", "interleaved", "standalone"):
+            for layout in ("same-object", "separate-objects", "archive", "archive-cold-live", "changed-archive", "transferred-member", "dead-demand", "weak-archive", "weak-cold-empty", "two-archives", "interleaved", "standalone"):
                 work = root / (flavor + "-" + layout)
                 work.mkdir()
                 if layout == "standalone":
                     standalone(work, driver)
+                elif layout == "transferred-member":
+                    transferred_member(work, driver)
                 elif layout == "changed-archive":
                     changed_archive(work, driver)
                 elif layout in ("two-archives", "interleaved"):
@@ -327,7 +430,13 @@ def main():
         work = root / "duplicate"
         work.mkdir()
         duplicate_archive(work, root / "ld.bfd")
-    print("Verified 90 GC images with 66 structural patches and two null archive edits, 42 archive-order images with 28 structural patches, a duplicate-definition error and a backward-demand control.", flush=True)
+        if args.graph_histories:
+            images = sum(graph_histories(root, root / flavor) for flavor in ("ld.bfd", "ld.lld"))
+            print(f"Verified {images} graph images across both drivers and every directed one-edge edit.", flush=True)
+        work = root / "lazy-chain"
+        work.mkdir()
+        lazy_chain(work, root / "ld.lld")
+    print("Verified 106 GC images with 78 structural patches and two null archive edits, 46 archive-order images with 31 structural patches, a duplicate-definition error and a backward-demand control.", flush=True)
     if args.benchmark_against:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

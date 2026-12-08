@@ -611,6 +611,7 @@ fn place(
         bald_elf_ctf::relink::replace(context, &parsed.elf, &ctf_inputs, &mut patched)
             .map_err(|error| error.to_string())?;
     }
+    gc.record(&mut patched.state, changed.len())?;
     timer.phase("replace-plan");
     drop(changed);
     drop(parsed);
@@ -629,7 +630,6 @@ fn place(
     let mut dirty = Vec::with_capacity(patched.writes.bytes.len());
     let mut state = std::mem::take(&mut patched.state);
     state.bounds_unused = bounds_unused;
-    gc.record(&mut state);
     // What each placed object's sections refer to, for the next patch.
     for (key, names, owner) in settled.into_inner().2 {
         let placed = state.objects.iter_mut().filter(|object| object.key == key);

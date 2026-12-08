@@ -1,7 +1,9 @@
 //! ELF section shapes accepted by the static reachability proof.
+use crate::archive::ordered::{Binding, Member};
 use bald_elf_replace_object::Object;
 use bald_elf_types::{
-    EM_X86_64, R_X86_64_PC32, SHF_ALLOC, SHF_EXECINSTR, SHF_WRITE, SHT_NOBITS, SHT_NOTE, SHT_PROGBITS, STB_LOCAL,
+    EM_X86_64, R_X86_64_PC32, SHF_ALLOC, SHF_EXECINSTR, SHF_WRITE, SHT_NOBITS, SHT_NOTE, SHT_PROGBITS, STB_GLOBAL,
+    STB_LOCAL, STB_WEAK, STT_FUNC, STT_NOTYPE, STT_OBJECT,
 };
 const SHF_GNU_RETAIN: u64 = 0x20_0000;
 
@@ -75,7 +77,7 @@ pub fn edge<N: Copy>(
     global: impl FnOnce(usize) -> Option<N>,
     ask: &mut dyn FnMut(N),
 ) -> Option<()> {
-    use bald_elf_types::{R_X86_64_64, R_X86_64_PLT32, STB_WEAK};
+    use bald_elf_types::{R_X86_64_64, R_X86_64_PLT32};
     if !matches!(row.kind, R_X86_64_PC32 | R_X86_64_PLT32 | R_X86_64_64) {
         return None;
     }
@@ -103,7 +105,6 @@ pub fn fixed_alias(
     witness: &[u8],
     published: &rustc_hash::FxHashMap<Vec<u8>, Option<bald_elf_replace_elf::Symbol>>,
 ) -> bool {
-    use bald_elf_types::STB_GLOBAL;
     let location = |name: &[u8]| {
         let old = published.get(name).copied().flatten()?;
         if !old.in_section() || old.binding() != STB_GLOBAL {
@@ -117,4 +118,87 @@ pub fn fixed_alias(
         named.next().is_none().then_some((old.shndx, old.value, symbol.value))
     };
     location(alias).is_some_and(|at| location(witness) == Some(at))
+}
+
+pub struct Symbols<'a> {
+    pub member: Member<&'a [u8]>,
+    pub weak_references: Vec<&'a [u8]>,
+    pub ordinary: bool,
+}
+/// How an externally visible input symbol contributes to archive extraction.
+#[derive(Clone, Copy)]
+pub enum External {
+    Definition(Binding),
+    Demand,
+    WeakReference,
+}
+
+pub fn external(symbol: bald_elf_replace_elf::Symbol, name: &[u8]) -> Option<External> {
+    if name.is_empty() || name.contains(&b'@') || name.starts_with(b"__start_") || name.starts_with(b"__stop_") {
+        return None;
+    }
+    let binding = match symbol.binding() {
+        STB_GLOBAL => Binding::Strong,
+        STB_WEAK => Binding::Weak,
+        _ => return None,
+    };
+    Some(match (symbol.shndx, binding) {
+        (0, Binding::Strong) => External::Demand,
+        (0, Binding::Weak) => External::WeakReference,
+        (_, binding) => External::Definition(binding),
+    })
+}
+
+pub fn symbols<'a>(object: &Object<'a>) -> Option<Symbols<'a>> {
+    let mut defined = Vec::new();
+    let mut requested = Vec::new();
+    let mut weak_references = Vec::new();
+    let mut plain = true;
+    if object.elf.header.machine != EM_X86_64 {
+        return None;
+    }
+    for (i, s) in object.symbols.iter().enumerate().filter(|(_, s)| s.binding() != STB_LOCAL) {
+        let name = object.symbol_name(i);
+        plain &= s.visibility() == 0 && matches!(s.kind(), STT_NOTYPE | STT_FUNC | STT_OBJECT);
+        match external(*s, name)? {
+            External::WeakReference => {
+                plain &= s.kind() == STT_NOTYPE && s.size == 0;
+                weak_references.push(name);
+            }
+            External::Demand => requested.push(name),
+            External::Definition(binding) => {
+                plain &= s.in_section()
+                    && object.elf.sections.get(s.shndx as usize).is_some()
+                    && !object.ignored_by_patch(s.shndx as usize);
+                defined.push((name, binding));
+            }
+        }
+    }
+    Some(Symbols { member: Member { definitions: defined, demands: requested }, weak_references, ordinary: plain })
+}
+
+/// An unadopted section's relocation fields stay in the image. Prove no
+/// newly published global would change such a field in this object.
+pub fn check_new_definitions(
+    object: &Object<'_>,
+    live: &[bool],
+    names: &rustc_hash::FxHashSet<Vec<u8>>,
+) -> Result<(), String> {
+    let mentioned = |i: usize, symbol: &bald_elf_replace_elf::Symbol| {
+        symbol.binding() != STB_LOCAL && names.contains(object.symbol_name(i))
+    };
+    if !object.symbols.iter().enumerate().any(|(i, s)| mentioned(i, s)) {
+        return Ok(());
+    }
+    // Debug data can carry relocations outside the allocated section graph.
+    // Conservatively inspect those as well as every live contribution.
+    for (section, _) in live.iter().enumerate().filter(|(i, reached)| **reached || !object.allocated(*i)) {
+        object
+            .visit_relocations(section, |row| {
+                let index = row.sym as usize;
+                (!mentioned(index, object.symbols.get(index)?)).then_some(())
+            })
+            .ok_or("a new definition may rebind an unchanged live relocation")?;
+    }
+    Ok(())
 }

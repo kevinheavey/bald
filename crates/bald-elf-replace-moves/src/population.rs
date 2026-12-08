@@ -85,7 +85,7 @@ fn analyze<'a>(
     mut archives: Vec<usize>,
     required: &FxHashSet<Vec<u8>>,
     default_hooks: [bool; 2],
-    winners: Option<&FxHashMap<&[u8], usize>>,
+    winners: Option<&FxHashMap<&[u8], bald_elf_replace_reach::archive::SelectedOwner>>,
 ) -> Result<Option<Population<'a>>, String> {
     let mut definitions = FxHashMap::default();
     let mut witnesses = Vec::with_capacity(files.len());
@@ -111,7 +111,7 @@ fn analyze<'a>(
                 return Ok(None);
             }
             let winner = winners.and_then(|w| w.get(name));
-            if winner.is_some_and(|&owner| owner != file) {
+            if winner.is_some_and(|owner| owner.index() != file) {
                 if symbol.binding() != STB_WEAK {
                     return Ok(None);
                 }

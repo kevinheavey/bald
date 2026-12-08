@@ -1,4 +1,5 @@
 pub mod archive_answer;
+pub mod transfer;
 use bald_elf_archive_patch::{archive_blob, member_unchanged, regular_members};
 use bald_elf_archive_units::AllRecordedKeys;
 use bald_elf_replace_elf::{SYMBOL_SIZE, Symbol, span, string, symbol_tables};

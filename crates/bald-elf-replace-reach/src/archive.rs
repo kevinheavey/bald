@@ -88,3 +88,20 @@ mod proofs {
         );
     }
 }
+
+/// An index into the compacted population of selected inputs.
+#[derive(Clone, Copy)]
+pub struct SelectedOwner(std::num::NonZeroUsize);
+
+impl SelectedOwner {
+    pub fn positions(mask: &[bool]) -> impl Iterator<Item = Option<Self>> {
+        mask.iter().scan(0, |count, &live| {
+            *count += usize::from(live);
+            Some(std::num::NonZeroUsize::new(if live { *count } else { 0 }).map(Self))
+        })
+    }
+
+    pub fn index(self) -> usize {
+        self.0.get() - 1
+    }
+}

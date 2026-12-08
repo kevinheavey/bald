@@ -432,7 +432,7 @@ fn global_symbol_metadata<'link>(
     name_hash_keys: &NameHashKeys,
     symbols: SymbolTables<'link>,
     lookup: CacheLookup<'link>,
-    headers: Option<Headers<'link>>,
+    headers: Option<(Headers<'link>, &[SectionNameLength])>,
     prehashed_globals: Option<&'link [GsymMeta]>,
 ) -> &'link [GsymMeta] {
     if symbols.symbols.len() <= symbols.first_global {
@@ -463,14 +463,17 @@ fn global_symbol_metadata<'link>(
         };
     }
     if let [row] = &mut m[..]
-        && let Some(headers) = headers
+        && let Some((headers, lengths)) = headers
         && headers.ehdr.e_machine == bald_elf_types::EM_X86_64
         && let sym = symbols.symbols[symbols.first_global]
         && bald_input_facts::symbol_features::standalone_function(
             &sym,
-            c_str(symbols.strtab, sym.st_name),
+            name_at(symbols.strtab, sym.st_name).get(..row.len as usize).unwrap_or_default(),
             headers.sections,
-            |s| c_str(headers.shstrtab, s.sh_name),
+            |i, s| match lengths[i].get() {
+                Some(len) => name_at(headers.shstrtab, s.sh_name).get(..len).unwrap_or_default(),
+                None => c_str(headers.shstrtab, s.sh_name),
+            },
         )
     {
         row.flags |= GsymMeta::STANDALONE_FUNCTION;
@@ -667,7 +670,7 @@ fn object_parse_impl<'link>(
         name_hash_keys,
         symbols,
         lookup,
-        options.cache.is_enabled().then_some(headers),
+        options.cache.is_enabled().then_some((headers, scan.name_lengths)),
         options.prehashed_globals,
     );
     // An archive member's scan already searched its global names for `@`

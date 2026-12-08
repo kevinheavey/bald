@@ -48,7 +48,7 @@ def global_definitions(path):
             if s["bind"] != 0 and s["shndx"] != 0}
 
 
-def history(work, linker, cc, archive, source, api, baseline, pairs):
+def history(work, linker, cc, archive, source, api, baseline, pairs, calibrate):
     run = lambda args, **kw: subprocess.run(args, cwd=work, check=True, capture_output=True, text=True, **kw)
     env = dict(os.environ, BALD_CACHE=str(work / "cache"))
     run(["as", "-o", "entry.o"], input=ENTRY)
@@ -75,10 +75,10 @@ def history(work, linker, cc, archive, source, api, baseline, pairs):
         stages = [("cold", 0, ()), ("null", None, ("null-link",)), ("byte edit", 1, ("patch-link", "replace-link")),
                   ("second edit", 2, ("patch-link", "replace-link"))]
         timings(work, (baseline, linker), ["--incremental", "--no-fork", "--threads=1", "-o", "out", *args],
-                variants, stages, pairs, archive.name)
+                variants, stages, pairs, archive.name, calibrate=calibrate)
 
 
-def structural(work, driver, archive, api, baseline, pairs):
+def structural(work, driver, archive, api, baseline, pairs, calibrate):
     env = dict(os.environ, BALD_CACHE=str(work / "cache"))
     def run(args, **kwargs):
         return subprocess.run(args, cwd=work, check=True, capture_output=True, text=True, **kwargs)
@@ -130,7 +130,7 @@ def structural(work, driver, archive, api, baseline, pairs):
         stages = [("cold", 0, ()), ("null", None, ("null-link",)), ("remove", 1, ("replace-link",)),
                   ("restore", 2, ("replace-link",))]
         timings(work, (baseline, driver), ["--incremental", "--no-fork", "--threads=1", "--build-id=none", "-o", "out", *args],
-                variants, stages, pairs, f"{archive.name} member changes, {driver.name}", {"remove", "restore"})
+                variants, stages, pairs, f"{archive.name} member changes, {driver.name}", {"remove", "restore"}, calibrate)
 
 
 def changed_features(work, driver):
@@ -169,6 +169,7 @@ def main():
     parser.add_argument("linker", type=Path)
     parser.add_argument("--cc", default="cc")
     parser.add_argument("--benchmark-against", type=Path)
+    parser.add_argument("--calibrate", action="store_true", help="measure baseline repeatability before each comparison")
     parser.add_argument("--pairs", type=int, default=60)
     args = parser.parse_args()
     if args.pairs < 1:
@@ -179,7 +180,7 @@ def main():
         result = subprocess.check_output([args.cc, "-print-file-name=" + name], text=True).strip()
         archive = Path(result).resolve(strict=True)
         with tempfile.TemporaryDirectory() as directory:
-            history(Path(directory), linker, args.cc, archive, source, api, baseline, args.pairs)
+            history(Path(directory), linker, args.cc, archive, source, api, baseline, args.pairs, args.calibrate)
         for flavor in ("ld.bfd", "ld.lld"):
             with tempfile.TemporaryDirectory() as directory:
                 work = Path(directory)
@@ -190,7 +191,7 @@ def main():
                     (work / "baseline").mkdir()
                     old = work / "baseline" / flavor
                     old.symlink_to(baseline)
-                structural(work, candidate, archive, api, old, args.pairs)
+                structural(work, candidate, archive, api, old, args.pairs, args.calibrate)
     for flavor in ("ld.bfd", "ld.lld"):
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)

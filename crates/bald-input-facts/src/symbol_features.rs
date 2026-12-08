@@ -62,7 +62,7 @@ pub fn standalone_function<'a>(
     sym: &bald_elf_abi::Sym,
     name: &[u8],
     sections: &[bald_elf_abi::Shdr],
-    section_name: impl Fn(&bald_elf_abi::Shdr) -> &'a [u8],
+    section_name: impl Fn(usize, &bald_elf_abi::Shdr) -> &'a [u8],
 ) -> bool {
     use bald_elf_types::{
         SHF_ALLOC, SHF_EXECINSTR, SHF_GROUP, SHN_LORESERVE, SHT_GROUP, SHT_PROGBITS, STB_GLOBAL, STT_FUNC,
@@ -85,7 +85,7 @@ pub fn standalone_function<'a>(
             if s.sh_flags & SHF_ALLOC == 0 {
                 return true;
             }
-            let name = section_name(s);
+            let name = section_name(i, s);
             if s.sh_size == 0 && matches!(name, b".text" | b".data" | b".bss") {
                 return true;
             }

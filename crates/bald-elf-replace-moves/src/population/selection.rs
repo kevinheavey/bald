@@ -6,17 +6,18 @@ use super::{Image, Object, Population, Shelf, analyze, ordinary};
 use bald_elf_replace::Changed;
 use bald_elf_replace_old::stable;
 use bald_elf_replace_plan::Old;
-use bald_elf_replace_reach::archive::ordered::{self, Binding, Member};
-use bald_elf_types::{STB_GLOBAL, STB_LOCAL, STB_WEAK, STT_FUNC, STT_NOTYPE, STT_OBJECT};
+use bald_elf_replace_reach::{archive::ordered, input::symbols};
+use bald_elf_types::STB_LOCAL;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 pub struct Selection<'a> {
+    transfer: std::cell::RefCell<Option<Box<bald_elf_replace_old::transfer::Transfer>>>,
     population: Population<'a>,
     selected: Vec<String>,
     properties: bool,
     hashes: Vec<(String, u64)>,
     changes: Vec<(String, &'a [u8], MemberEdit)>,
-    definitions: FxHashMap<&'a [u8], usize>,
+    definitions: FxHashMap<&'a [u8], bald_elf_replace_reach::archive::SelectedOwner>,
     rebound: FxHashMap<&'a [u8], bald_elf_replace_plan::WeakBinding>,
 }
 
@@ -28,45 +29,6 @@ enum MemberEdit {
 
 type PropertySources<'a> = Vec<(&'a str, &'a [u8])>;
 type Files<'a> = Vec<(String, Object<'a>)>;
-
-struct Symbols<'a> {
-    member: Member<&'a [u8]>,
-    weak_references: Vec<&'a [u8]>,
-    ordinary: bool,
-}
-fn symbols<'a>(object: &Object<'a>) -> Option<Symbols<'a>> {
-    let mut defined = Vec::new();
-    let mut requested = Vec::new();
-    let mut weak_references = Vec::new();
-    let mut plain = true;
-    if object.elf.header.machine != bald_elf_types::EM_X86_64 {
-        return None;
-    }
-    for (i, s) in object.symbols.iter().enumerate().filter(|(_, s)| s.binding() != STB_LOCAL) {
-        let name = object.symbol_name(i);
-        if !matches!(s.binding(), STB_GLOBAL | STB_WEAK)
-            || name.is_empty()
-            || name.contains(&b'@')
-            || name.starts_with(b"__start_")
-            || name.starts_with(b"__stop_")
-        {
-            return None;
-        }
-        plain &= s.visibility() == 0 && matches!(s.kind(), STT_NOTYPE | STT_FUNC | STT_OBJECT);
-        if s.shndx == 0 {
-            if s.binding() == STB_WEAK {
-                plain &= s.kind() == STT_NOTYPE && s.size == 0;
-                weak_references.push(name);
-            } else {
-                requested.push(name);
-            }
-        } else {
-            plain &= s.in_section() && !object.ignored_by_patch(s.shndx as usize);
-            defined.push((name, if s.binding() == STB_WEAK { Binding::Weak } else { Binding::Strong }));
-        }
-    }
-    Some(Symbols { member: Member { definitions: defined, demands: requested }, weak_references, ordinary: plain })
-}
 
 fn members<'a>(archive: &str, bytes: &'a [u8]) -> Option<Files<'a>> {
     let mut index = FxHashMap::default();
@@ -365,17 +327,9 @@ pub fn read<'a>(
         }
     }
     // analyze preserves the order of the selected inputs.
-    let mut next = 0usize;
-    let owners: Vec<_> = selected
-        .iter()
-        .map(|&used| {
-            let owner = next;
-            next += usize::from(used);
-            owner
-        })
-        .collect();
+    let owners: Vec<_> = bald_elf_replace_reach::archive::SelectedOwner::positions(&selected).collect();
     let definitions: FxHashMap<_, _> =
-        providers.into_iter().filter_map(|(name, i)| selected[i].then_some((name, owners[i]))).collect();
+        providers.into_iter().filter_map(|(name, i)| owners[i].map(|owner| (name, owner))).collect();
     let winners: FxHashMap<_, _> = contested.into_iter().filter_map(|n| definitions.get(n).map(|&i| (n, i))).collect();
     let files = all.into_iter().zip(selected).filter_map(|(f, selected)| selected.then_some(f)).collect();
     let Some(mut population) =
@@ -387,7 +341,16 @@ pub fn read<'a>(
     for input in &mut population.inputs {
         input.adopt |= readers.contains(input.key.as_str());
     }
-    Some(Outcome::Selected(Selection { population, selected: keys, properties, hashes, changes, definitions, rebound }))
+    Some(Outcome::Selected(Selection {
+        transfer: Default::default(),
+        population,
+        selected: keys,
+        properties,
+        hashes,
+        changes,
+        definitions,
+        rebound,
+    }))
 }
 
 impl<'a> Selection<'a> {
@@ -405,6 +368,20 @@ impl<'a> Selection<'a> {
         Ok(Some(sources))
     }
 
+    /// Cold archive records can outlast extraction. Only a surviving
+    /// relocation in a currently selected, unreplaced owner could rebind.
+    pub fn check_new_definitions(&self, names: &FxHashSet<Vec<u8>>, changed: &[Changed<'_>]) -> Result<(), String> {
+        if names.is_empty() {
+            return Ok(());
+        }
+        let whole: FxHashSet<_> = changed.iter().filter(|c| c.old.present.is_none()).map(|c| c.key.as_str()).collect();
+        for input in self.population.inputs.iter().filter(|i| !whole.contains(i.key.as_str())) {
+            let object = Object::parse(input.bytes)?;
+            bald_elf_replace_reach::input::check_new_definitions(&object, &input.live, names)?;
+        }
+        Ok(())
+    }
+
     /// Every selected direct or member object that referred to this symbol
     /// weakly is being rewritten for the new binding.
     pub fn rebound(&self) -> &FxHashMap<&'a [u8], bald_elf_replace_plan::WeakBinding> {
@@ -417,9 +394,18 @@ impl<'a> Selection<'a> {
         self.changes.is_empty() && self.population.inputs.iter().all(|i| !i.adopt)
     }
 
-    pub fn record(self, state: &mut bald_elf_replace_state::State) {
+    pub fn record(self, state: &mut bald_elf_replace_state::State, changed: usize) -> Result<(), String> {
+        if let Some(transfer) = self.transfer.into_inner() {
+            if changed != 2 || !transfer.published(state) {
+                return Err("an archive successor did not acquire the original function entry".into());
+            }
+            // The prior selection excluded shared storage. These two objects
+            // exchanged one exclusive, unmoved range.
+            state.shared_ownership = false;
+        }
         state.selected_members = Some(self.selected);
         state.remember(self.hashes);
+        Ok(())
     }
 
     pub fn apply(
@@ -455,14 +441,26 @@ impl<'a> Selection<'a> {
             });
         }
         self.population.apply(image, shelf, changed, &mut unused)?;
+        let mut transfer = self.transfer.borrow_mut();
+        *transfer = None;
         for c in changed.iter() {
             for name in c.old.globals.keys() {
                 match self.definitions.get(name.as_slice()) {
                     None => {
                         unused.insert(name.clone());
                     }
-                    Some(&owner) if self.population.inputs[owner].key != c.key => {
-                        return Err("a live symbol changed its defining object".into());
+                    Some(&owner) if self.population.inputs[owner.index()].key != c.key => {
+                        let key = &self.population.inputs[owner.index()].key;
+                        let next = changed.iter().find(|n| &n.key == key && changed.len() == 2);
+                        let handoff = next.and_then(|n| {
+                            bald_elf_replace_old::transfer::Transfer::function(
+                                &c.old,
+                                &c.object,
+                                name,
+                                (&n.old, &n.object, key),
+                            )
+                        });
+                        *transfer = Some(Box::new(handoff.ok_or("a live symbol changed its defining object")?));
                     }
                     _ => {}
                 }

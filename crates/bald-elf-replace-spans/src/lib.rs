@@ -73,6 +73,12 @@ impl Occupied {
     }
 }
 
+/// Whether two recorded ranges share a representable byte address.
+pub fn ranges_overlap(a: (u64, u64), b: (u64, u64)) -> bool {
+    let (Some(a), Some(b)) = (Occupied::new(a.0, a.1), Occupied::new(b.0, b.1)) else { return false };
+    a.first <= b.last && b.first <= a.last
+}
+
 /// Whether two different recorded objects own any one byte. The promotion
 /// check runs once on the final records, including retained thunks and slots.
 pub fn owners_overlap(ranges: impl Iterator<Item = (usize, u64, u64)>) -> bool {

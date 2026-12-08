@@ -422,7 +422,11 @@ pub fn transitions<'s>(
         weak::shadowed(image, changed, &new)?;
     }
     visible.retain(|name| new.contains(name));
-    bald_elf_replace_imports::added(&new, changed, shelf, tables)?;
+    if let gc::Collection::Archive(selection) = gc {
+        selection.check_new_definitions(&new, changed)?;
+    } else {
+        bald_elf_replace_imports::added(&new, changed, shelf, tables)?;
+    }
     let bounds: FxHashSet<&[u8]> = [
         b"_edata".as_slice(),
         b"edata",

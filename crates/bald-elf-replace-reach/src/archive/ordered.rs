@@ -49,6 +49,20 @@ pub fn scan<N: Copy + Hash + Eq>(
     let mut owners = FxHashMap::default();
     let mut pending = FxHashSet::default();
     let mut earlier: FxHashMap<N, usize> = FxHashMap::default();
+    // Only a nested backward request needs to know whether the next name
+    // is unique across past and future inputs.
+    let contested = std::cell::OnceCell::new();
+    let unique = |name: N| {
+        let names = contested.get_or_init(|| {
+            let mut seen = FxHashSet::default();
+            members
+                .iter()
+                .flat_map(|m| &m.definitions)
+                .filter_map(|&(name, _)| (!seen.insert(name)).then_some(name))
+                .collect::<FxHashSet<_>>()
+        });
+        !names.contains(&name)
+    };
     let mut order: Vec<_> = (0..members.len()).collect();
     order.sort_by_key(|&i| positions[i]);
     for group in order.chunk_by(|&a, &b| positions[a] == positions[b]) {
@@ -89,11 +103,14 @@ pub fn scan<N: Copy + Hash + Eq>(
             for &name in &members[i].demands {
                 if !owners.contains_key(&name) && pending.insert(name) {
                     if let Some(&provider) = earlier.get(&name) {
-                        // LLD retains the first lazy provider for each name.
-                        // A single request can extract a passed leaf immediately:
-                        // there is no nested extraction or other queued member
-                        // whose definitions might change the winner first.
-                        if !queue.is_empty() || members[i].demands.len() != 1 || !members[provider].demands.is_empty() {
+                        // With one outstanding extraction, a chain of unique
+                        // previously seen providers has exactly one next member.
+                        let serial = match members[provider].demands.as_slice() {
+                            [] => true,
+                            [next] => earlier.contains_key(next) && unique(*next),
+                            _ => false,
+                        };
+                        if !queue.is_empty() || members[i].demands.len() != 1 || !serial {
                             return None;
                         }
                         queue.push(provider);

@@ -29,6 +29,7 @@ bald-performance-policy.workspace = true
 rustc-hash.workspace = true
 
 [dev-dependencies]
+bald-elf-replace-elf.workspace = true
 bald-elf-replace-reloc.workspace = true
 
 [lints]

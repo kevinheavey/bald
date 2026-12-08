@@ -86,3 +86,45 @@ fn weak_pointer_bytes_follow_archive_selection_across_edits() {
         old = selected[2];
     }
 }
+
+/// Extraction records providers in the original input array. After collection
+/// removes inactive members, the same provider must still name its own object.
+#[kani::proof]
+#[kani::unwind(6)]
+fn selected_symbol_owners_survive_population_compaction() {
+    use bald_elf_replace_reach::archive::SelectedOwner;
+
+    let edges: [u8; 3] = kani::any();
+    let mut selected = [false; 3];
+    select::<Three>(1, &mut selected, None, |i, ask| {
+        for j in 0..3 {
+            if edges[i] & (1 << j) != 0 {
+                ask(j);
+            }
+        }
+        Some(())
+    })
+    .unwrap();
+    // Direct input 0 is the only initial root. Any simple path to one of the
+    // other two owners is either direct or via the remaining owner.
+    let fresh = [
+        true,
+        edges[0] & 2 != 0 || edges[0] & 4 != 0 && edges[2] & 2 != 0,
+        edges[0] & 4 != 0 || edges[0] & 2 != 0 && edges[1] & 4 != 0,
+    ];
+    let mut compacted = [usize::MAX; 3];
+    let mut count = 0;
+    for (i, keep) in selected.into_iter().enumerate() {
+        if keep {
+            compacted[count] = i;
+            count += 1;
+        }
+    }
+    for (i, owner) in SelectedOwner::positions(&selected).enumerate() {
+        assert!(owner.is_some() == fresh[i]);
+        if let Some(owner) = owner {
+            assert!(owner.index() < count && compacted[owner.index()] == i);
+        }
+    }
+    kani::cover!(fresh == [true, false, true], "a surviving provider follows a discarded owner");
+}

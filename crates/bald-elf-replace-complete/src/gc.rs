@@ -80,9 +80,10 @@ impl<'a> Collection<'a> {
         Ok(Self::Unknown)
     }
 
-    pub fn record(self, state: &mut State) {
+    pub fn record(self, state: &mut State, changed: usize) -> Result<(), String> {
         if let Self::Archive(selection) = self {
-            selection.record(state);
+            selection.record(state, changed)?;
         }
+        Ok(())
     }
 }

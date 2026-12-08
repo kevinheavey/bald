@@ -24,7 +24,7 @@ fn standalone_function_rejects_another_contribution() {
     let null = Shdr { sh_name: 0, sh_type: 0, sh_flags: 0, sh_size: 0, ..text };
     let extra = Shdr { sh_name: 2, sh_type: kani::any(), sh_flags: kani::any(), sh_size: kani::any(), ..null };
     text.sh_flags = kani::any();
-    let names = |s: &Shdr| match s.sh_name {
+    let names = |_, s: &Shdr| match s.sh_name {
         1 => &b".text.f"[..],
         2 => b".data.extra",
         _ => b"",
