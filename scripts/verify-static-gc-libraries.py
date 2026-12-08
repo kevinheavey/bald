@@ -50,7 +50,7 @@ def global_definitions(path):
 
 def history(work, linker, cc, archive, source, api, baseline, pairs, calibration_pairs, threads):
     run = lambda args, **kw: subprocess.run(args, cwd=work, check=True, capture_output=True, text=True, **kw)
-    env = dict(os.environ, BALD_CACHE=str(work / "cache"))
+    env = dict(os.environ, BALD_CACHE=str(work / "cache"), BALD_INTERNAL_REPLACE_SPACING="0")
     run(["as", "-o", "entry.o"], input=ENTRY)
     rows = run(["nm", "-g", "--defined-only", str(archive)]).stdout.splitlines()
     library_names = {row.split()[-1] for row in rows if len(row.split()) >= 3}
@@ -79,7 +79,7 @@ def history(work, linker, cc, archive, source, api, baseline, pairs, calibration
 
 
 def structural(work, driver, archive, api, baseline, pairs, calibration_pairs, threads):
-    env = dict(os.environ, BALD_CACHE=str(work / "cache"))
+    env = dict(os.environ, BALD_CACHE=str(work / "cache"), BALD_INTERNAL_REPLACE_SPACING="0")
     def run(args, **kwargs):
         return subprocess.run(args, cwd=work, check=True, capture_output=True, text=True, **kwargs)
     run(["as", "-o", "entry.o"], input=ENTRY)
@@ -145,7 +145,7 @@ def changed_features(work, driver):
     asm("entry.o", ENTRY + note)
     asm("optional.o", '.text\n.globl optional\n.type optional,@function\noptional: mov $7,%eax\nret\n' + stack)
     subprocess.run(["ar", "rcs", "optional.a", "optional.o"], cwd=work, check=True)
-    env = dict(os.environ, BALD_CACHE=str(work / "cache"))
+    env = dict(os.environ, BALD_CACHE=str(work / "cache"), BALD_INTERNAL_REPLACE_SPACING="0")
     observed = []
     args = ["-static", "--gc-sections", "-e", "_start", "entry.o", "probe.o", "optional.a"]
     for live in (True, False, True):
