@@ -29,8 +29,11 @@ struct Shared {
 }
 
 /// Allowed CPUs that other runnable tasks leave idle, beyond this thread.
+/// Earlier Bald links still releasing their memory are not competition:
+/// counting them capped back-to-back links on small hosts (`bald_exiting`).
 pub(super) fn idle_cpus() -> Option<usize> {
     let (others, cpus) = others()?;
+    let others = others.saturating_sub(bald_exiting::tearing_down().unwrap_or(0));
     Some(cpus.saturating_sub(others.max(1)))
 }
 

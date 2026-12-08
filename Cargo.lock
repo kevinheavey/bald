@@ -4102,6 +4102,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-exiting"
+version = "1.0.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "bald-fast-relink"
 version = "1.0.0"
 dependencies = [
@@ -5662,6 +5669,7 @@ dependencies = [
  "bald-cache-placement",
  "bald-env",
  "bald-execution",
+ "bald-exiting",
  "bald-jobserver-unix",
  "bald-pool-topology",
  "bald-rayon",
@@ -8493,6 +8501,8 @@ dependencies = [
  "bald-elf-replace-spaced",
  "bald-error",
  "bald-error-core",
+ "bald-execution",
+ "bald-exiting",
  "bald-input-cache-state",
  "bald-input-cache-store",
  "bald-native-types",
