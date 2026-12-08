@@ -8417,6 +8417,7 @@ dependencies = [
  "bald-input-archive",
  "bald-input-file-name",
  "bald-input-load",
+ "bald-input-name",
  "bald-input-parse",
  "bald-input-rank",
  "bald-input-scan",
