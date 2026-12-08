@@ -334,7 +334,6 @@ fn lld_73693_common_symbol_defers_to_shared_library_definition() {
 /// function without split-stack (`puts`) failed with "couldn't adjust its
 /// prologue" because of the leading NOP; GNU ld links it.
 #[test]
-#[ignore = "Bald shares LLD #85616: the ld.lld personality refuses split-stack objects outright"]
 fn lld_85616_split_stack_with_patchable_entry_links() {
     if !ready(&["clang"]) {
         return;
