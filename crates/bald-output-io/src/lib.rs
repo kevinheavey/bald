@@ -1,7 +1,6 @@
 use anyhow::{Context, Result, bail};
 use bald_error::implementation::{io_context as io_lit, io_context_message as io_msg};
 use bald_output_stage::staging::Staging;
-#[cfg(windows)]
 use memmap2::MmapMut;
 use std::fs::OpenOptions;
 use std::io::Write;
