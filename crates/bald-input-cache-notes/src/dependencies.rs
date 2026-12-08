@@ -18,6 +18,8 @@ struct State {
     next_batch: usize,
     groups: FxHashMap<(usize, usize), usize>,
     positions: FxHashMap<PathBuf, (usize, usize, usize)>,
+    /// Bumped by every change, so a reader can reuse a snapshot.
+    changes: u64,
 }
 
 impl Ledger {
@@ -36,7 +38,14 @@ impl Ledger {
                 .is_none()
         {
             state.paths.push(path.to_path_buf());
+            state.changes += 1;
         }
+    }
+
+    /// A count that changes whenever the ledger does: a `snapshot` taken
+    /// at the same count is still current.
+    pub fn changes(&self) -> u64 {
+        self.state().map_or(0, |state| state.changes)
     }
 
     /// Run a read ahead of its input's selection, returning what it would
@@ -71,6 +80,7 @@ impl Ledger {
     /// Order groups by input position, then paths by their group's sequence.
     pub fn note(&self, path: &Path, group: (usize, usize)) {
         if let Some(mut state) = self.state() {
+            state.changes += 1;
             let sequence = state.groups.entry(group).or_default();
             let position = (group.0, group.1, *sequence);
             *sequence += 1;
@@ -85,6 +95,7 @@ impl Ledger {
         let Some(notes) = crate::DecodedCacheNotes::decode(data, at) else {
             return;
         };
+        state.changes += 1;
         // A full link lists its inputs, not the toolchain it checked.
         let tools = crate::null_only::tools(data, at);
         let paths = notes
@@ -110,6 +121,7 @@ impl Ledger {
 
     pub fn forget(&self, paths: &[PathBuf]) {
         if let Some(mut state) = self.state() {
+            state.changes += 1;
             state.paths.retain(|path| !paths.contains(path));
         }
     }

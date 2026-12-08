@@ -95,6 +95,7 @@ fn guarded_transaction(args: &Args<'_>, context: &InputContext<'_>, has_image: b
         cached.restore(loaded.notes, loaded.notes_off);
         cached.snapshot().into_iter().map(|path| bald_chroot::resolve(root.as_deref(), &path).into_owned()).collect()
     });
+    let resolved_memo = std::sync::Mutex::new(None::<(u64, std::sync::Arc<Vec<PathBuf>>)>);
     OutputTransaction::default().with_artifact_check(Box::new(move |path, publishing| {
         if publishing && has_image && path == output {
             // Native personality rules govern the image's own input aliasing.
@@ -103,9 +104,25 @@ fn guarded_transaction(args: &Args<'_>, context: &InputContext<'_>, has_image: b
         let stdout = path.as_os_str() == "-";
         let destination = if stdout { Path::new("/dev/stdout") } else { path };
         let Ok(identity) = bald_output_stage::followed_identity(destination) else { return Ok(()) };
-        let dependencies = ledger.snapshot();
-        let resolved: Vec<_> = dependencies.iter().map(|input| bald_chroot::resolve(root.as_deref(), input)).collect();
-        let inputs = declared.iter().chain(&cached).map(PathBuf::as_path).chain(resolved.iter().map(|p| p.as_ref()));
+        // Each output checks the same ledger: snapshot it once while it
+        // stays unchanged (24k paths a time, for Chromium's three outputs).
+        let resolved = {
+            let mut memo = resolved_memo.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let changes = ledger.changes();
+            match &*memo {
+                Some((at, resolved)) if *at == changes => resolved.clone(),
+                _ => {
+                    let resolved: std::sync::Arc<Vec<PathBuf>> = std::sync::Arc::new(
+                        (ledger.snapshot().iter())
+                            .map(|input| bald_chroot::resolve(root.as_deref(), input).into_owned())
+                            .collect(),
+                    );
+                    *memo = Some((changes, resolved.clone()));
+                    resolved
+                }
+            }
+        };
+        let inputs = declared.iter().chain(&cached).chain(resolved.iter()).map(PathBuf::as_path);
         if let Some(input) = conflicting_input(destination, identity, inputs, &entries) {
             return Err(bald_special_output::artifact_overwrites_input(path, input));
         }
