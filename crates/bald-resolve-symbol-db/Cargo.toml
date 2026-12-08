@@ -4,12 +4,16 @@ include.workspace = true
 license.workspace = true
 repository.workspace = true
 description.workspace = true
-version = "0.1.0"
+version = "0.2.0"
 edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-elf-types.workspace = true
 bald-input-types.workspace = true
+bald-resolve-binding.workspace = true
+bald-resolve-shards.workspace = true
+bald-resolve-types.workspace = true
 hashbrown.workspace = true
 rayon.workspace = true
 

@@ -1277,3 +1277,20 @@ Wild spends about 130 ms in the same two stages, so Bald's resolution already
 beats Wild's there. The rewrite targets the dense synthetic shapes, where about
 20 ms of the 34 ms stage-gc gap lies in resolution. The 12 B-per-symbol
 downstream model (layout, address assignment) is the rest.
+
+### Milestone 2 result (2026-12-08): canonical definitions agree everywhere
+
+Definitions in discarded COMDAT groups and (outside `-r`) in `SHF_EXCLUDE`
+sections are dropped before the name map, as the walk ignores them; a name
+left with one definition resolves to it; a name with several replays
+`bald_resolve_binding::select` (plus the walk's COMMON branch) over them in
+input order. Zed's names with alternatives fall from 20,523 to 55.
+`BALD_INTERNAL_VERIFY_SYMBOL_DB=1` builds the db beside `resolve_mid` and
+panics if any named global row's canonical definition (section definition,
+COMMON or undefined) differs from today's `def`. It agrees on every row of
+the full `bald` test suite (6,967 pass; the one failure,
+`large_rustc_outputs_left_in_place_take_null_links_and_patches`, fails
+without the check too), all 18 scorecard workloads and all 21 README links.
+Not yet covered: `--wrap` links (the check skips them) and the per-name
+state the walk also merges (visibility, TLS bits, lost copies, strong
+references, COMMON size and alignment, UNIQUE history, duplicate errors).

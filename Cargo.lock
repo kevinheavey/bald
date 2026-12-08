@@ -2335,6 +2335,7 @@ dependencies = [
  "bald-elf-script-constraints",
  "bald-elf-section-edits",
  "bald-elf-types",
+ "bald-env",
  "bald-gc-mark",
  "bald-gc-pre",
  "bald-gc-start-stop",
@@ -2362,6 +2363,7 @@ dependencies = [
  "bald-resolve-dso-types",
  "bald-resolve-run",
  "bald-resolve-shards",
+ "bald-resolve-symbol-db",
  "bald-resolve-types",
  "bald-script-gc-roots",
  "bald-script-name",
@@ -4020,7 +4022,7 @@ dependencies = [
 
 [[package]]
 name = "bald-env"
-version = "2.4.0"
+version = "2.5.0"
 dependencies = [
  "bald-default-cache",
  "windows-sys",
@@ -17498,10 +17500,14 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-symbol-db"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
+ "bald-elf-types",
  "bald-input-types",
  "bald-rayon",
+ "bald-resolve-binding",
+ "bald-resolve-shards",
+ "bald-resolve-types",
  "hashbrown 0.15.5",
 ]
 

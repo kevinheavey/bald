@@ -156,6 +156,9 @@ vars! {
     InternalNoOnepass = "BALD_INTERNAL_NO_ONEPASS",
     /// Select archive members both ways and panic if the member sets differ.
     InternalVerifyOnepass = "BALD_INTERNAL_VERIFY_ONEPASS",
+    /// Resolve with the symbol-model rewrite's resolver too and panic if
+    /// any symbol's definition differs.
+    InternalVerifySymbolDb = "BALD_INTERNAL_VERIFY_SYMBOL_DB",
     /// Cargo's inherited GNU jobserver description.
     CargoMakeFlags = "CARGO_MAKEFLAGS",
     /// GNU Make flags, including jobserver authentication.
@@ -594,6 +597,9 @@ pub fn no_onepass() -> bool {
 }
 pub fn verify_onepass() -> bool {
     checked(switch(Var::InternalVerifyOnepass).map(Option::unwrap_or_default))
+}
+pub fn verify_symbol_db() -> bool {
+    checked(switch(Var::InternalVerifySymbolDb).map(Option::unwrap_or_default))
 }
 
 /// The section whose ICF equivalence hash is explained on stderr.
