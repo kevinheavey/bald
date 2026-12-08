@@ -1376,3 +1376,32 @@ outputs per-row name ids and merged per-name state pays. The walk does both
 in one ordered pass. So the walk stays as the front, and the migration's
 payoff is downstream (S3): layout's per-global passes, which Wild does per
 file over dense per-symbol data.
+
+### S3 re-scoped (2026-12-08): the prize is in resolve, at the end state
+
+stage-gc x16 phases (`--stats`, branch): extract 26.6 ms, resolve 24.6,
+layout 16.1, expand 12.3. Layout's per-global passes (GC targets 28 M
+cycles, object symbol tables 22, address records 19, dead-globals bits 18,
+global flags 10) are 1-2 ms of wall time. Wild resolves stage-gc in ~7 ms.
+
+What any design pays is a dense name index: numbering every name needs a
+hash per row, and per-name records need a write per name. Wild has neither:
+a defined row is its own id, only references and repeated definitions are
+resolved, and consumers read per-symbol arrays. The milestone 1 prototype
+(definitions map + references resolved, no records, no per-row ids for
+definitions) is that floor: ~10 ms on stage-gc and ~31 ms on Zed against
+~19 and ~49 for phase 1 + walk. So the migration's prize, if consumers on
+per-symbol data cost what they do now, is about 8 ms on stage-gc and 18 ms
+on Zed, and it arrives only when `GlobalId` and `file_globals` are gone:
+
+1. `SymbolId` (base[file] + row; synthetic inputs appended) and
+   `canonical: [SymbolId]` per row, derived at the end of resolution
+   (transitional, extra cost), plus per-symbol columns that mirror the
+   per-name ones a consumer reads.
+2. Consumers move from `file_globals` + `GlobalId` to `canonical` + per-symbol
+   data, hottest first: relocation scan and apply, GC, layout values and
+   flags, symbol tables, dynamic, then the long tail (fix-ups, scripts,
+   diagnostics).
+3. Resolution produces `canonical` directly (definitions map, references
+   resolved, replay for flagged names) and the walk, `Global` and
+   `file_globals` go.
