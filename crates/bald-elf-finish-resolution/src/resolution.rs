@@ -299,6 +299,7 @@ pub fn run<'link>(
                     duplicate_warnings: resolve.noinhibit_exec.then_some(diag),
                     lld_duplicates: resolve.lld_duplicates,
                     demangle: diag.demangles(),
+                    def_sections: overlap_gc && matches!(&gc_work, GcWork::Ready(pre) if gc_looks_up_many(pre, files)),
                 },
             );
             match gc_work {
@@ -606,4 +607,12 @@ pub fn run<'link>(
         resolve.warn_common,
     );
     Ok(ResolutionOutput { discarded, resolution, pre_core })
+}
+
+/// Whether GC looks up the targets of a quarter of the global rows or more:
+/// then the walk's note of each definition's section (`def_sections`), one
+/// write per definition, saves GC a read of each target's symbol.
+fn gc_looks_up_many(pre: &bald_gc_pre::GcPre<'_>, files: &[FileRef<'_>]) -> bool {
+    let referenced: u64 = pre.rank.iter().map(|rank| u64::from(rank.last().copied().unwrap_or(0))).sum();
+    4 * referenced >= files.iter().map(|file| file.symbols.len() as u64).sum::<u64>()
 }

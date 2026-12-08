@@ -84,7 +84,7 @@ pub struct UndefinedDiagnosticInputs<'a, 'link> {
 const SMALL_GLOBALS: usize = 1 << 16;
 /// Concatenate the shard-local tables and rebase every encoded global index.
 fn merge_mid<'link>(mid: ResolveMid<'link>, spare: usize) -> Result<MergedResolution<'link>> {
-    let ResolveMid { name_hash_keys, mut globals, shard_out, file_globals, mut errors, keyed } = mid;
+    let ResolveMid { name_hash_keys, mut globals, shard_out, file_globals, mut errors, keyed, def_sections: _ } = mid;
     // This may conservatively remain true when a later strong definition overrides every COMMON, which is harmless.
     let has_common = shard_out.iter().any(|out| out.saw_common);
     globals.reserve(spare);

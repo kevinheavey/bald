@@ -184,13 +184,15 @@ impl<'link> TargetCache<'link> {
 
 /// `key_of` names a referenced global symbol's cache slot and its definition
 /// (not read on a cache hit); `None` leaves the symbol without a target.
+/// `recorded[key]`, when present and nonzero, is a section definition's
+/// section index + 1 (`ResolveMid::def_sections`): its symbol is not read.
 fn prepare_gc<'link, 'd, F>(
     storage: &'link LinkStorage,
     files: &[FileRef<'link>],
     pre: GcPre<'link>,
     keys: usize,
     (lld, replacing, relocatable, record): (bool, bool, bool, bool),
-    key_of: F,
+    (key_of, recorded): (F, &[u32]),
     discarded: &[Option<Vec<bool>>],
 ) -> GcEarly<'link>
 where
@@ -242,7 +244,12 @@ where
             for _ in referenced() {
                 let next = ahead.next().and_then(lookup);
                 if let Some((key, def)) = std::mem::replace(&mut ring[di % AHEAD], next) {
-                    t[di] = cache.get(key, || definition_section(files, *def));
+                    t[di] = cache.get(key, || match (recorded.get(key), def) {
+                        (Some(&section), &Definition::Section(r)) if section != 0 => {
+                            Some(InputSectionId::new(r.file, SectionId::from_u32(section - 1)))
+                        }
+                        _ => definition_section(files, *def),
+                    });
                 }
                 di += 1;
             }
@@ -330,11 +337,14 @@ pub fn gc_early<'link>(
         pre,
         keys,
         policy,
-        |file, symbol| {
-            let obj = &files[file.index()];
-            let local = symbol.index().checked_sub(obj.first_global)?;
-            Some((mid.def_slot(file.index(), local), mid.peek_def(file.index(), local)))
-        },
+        (
+            |file, symbol| {
+                let obj = &files[file.index()];
+                let local = symbol.index().checked_sub(obj.first_global)?;
+                Some((mid.def_slot(file.index(), local), mid.peek_def(file.index(), local)))
+            },
+            &mid.def_sections,
+        ),
         discarded,
     );
     if let Some(&Definition::Section(r)) = mid.lookup_def(entry)
@@ -548,18 +558,25 @@ fn collect_resolved<'link, const CONDITIONAL: bool>(
         pre,
         keys,
         (lld, replacing, inputs.relocatable, record),
-        |file, symbol| {
-            let obj = &files[file.index()];
-            let global = symbol.index().checked_sub(obj.first_global)?;
-            let global_index = *resolution.file_globals.get(file.index())?.get(global)?;
-            let global = resolution.globals.get(global_index.index())?;
-            let def = if CONDITIONAL && matches!(global.def, Definition::LinkerDefined) {
-                resolution.rejected_symbols.get(&global_index).and_then(|s| s.original.as_ref()).unwrap_or(&global.def)
-            } else {
-                &global.def
-            };
-            Some((global_index.index(), def))
-        },
+        (
+            |file, symbol| {
+                let obj = &files[file.index()];
+                let global = symbol.index().checked_sub(obj.first_global)?;
+                let global_index = *resolution.file_globals.get(file.index())?.get(global)?;
+                let global = resolution.globals.get(global_index.index())?;
+                let def = if CONDITIONAL && matches!(global.def, Definition::LinkerDefined) {
+                    resolution
+                        .rejected_symbols
+                        .get(&global_index)
+                        .and_then(|s| s.original.as_ref())
+                        .unwrap_or(&global.def)
+                } else {
+                    &global.def
+                };
+                Some((global_index.index(), def))
+            },
+            &[],
+        ),
         inputs.discarded,
     );
     gc_drain(&mut early, files);
