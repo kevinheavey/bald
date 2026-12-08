@@ -1,6 +1,7 @@
 //! Sets of address ranges a re-placing patch looks addresses up in.
 
 use std::num::NonZeroU64;
+use std::ops::Bound::{Excluded, Unbounded};
 
 /// Address ranges, for quick lookups.
 pub struct Spans(Vec<(u64, u64)>);
@@ -29,15 +30,41 @@ impl Spans {
     }
 }
 
+/// Test addresses against the mathematical exclusive end, even above u64::MAX.
+fn before_end(start: u64, size: u64) -> impl Fn(u64) -> bool {
+    let end = start.checked_add(size);
+    move |at| end.is_none_or(|end| at < end)
+}
+
+/// Inclusive endpoints of a nonempty occupied range.
+#[derive(Clone, Copy)]
+struct Occupied {
+    first: u64,
+    last: u64,
+}
+
+impl Occupied {
+    fn new(first: u64, size: u64) -> Option<Self> {
+        Some(Self { first, last: first.saturating_add(size.checked_sub(1)?) })
+    }
+
+    /// Join overlapping spans. Adjacent spans keep their common boundary.
+    fn union(self, other: Self) -> Self {
+        Self { first: self.first.min(other.first), last: self.last.max(other.last) }
+    }
+}
+
 /// Ranges (start, size) taken one at a time and asked, as they come,
 /// whether one meets another: with many objects laid out again there are
 /// too many to look through for each section.
 #[derive(Default)]
 pub struct Taken {
     all: Vec<(u64, u64)>,
-    /// Start to end of the ranges that have a size, those whose insides
-    /// meet made one.
+    /// Disjoint nonempty spans keyed by last byte. Their starts increase in
+    /// the same order, so the first eligible span decides an overlap query.
     spans: std::collections::BTreeMap<u64, u64>,
+    // Inserting above every occupied byte skips the overlap search.
+    greatest_last: u64,
     /// Where the ranges of no size are.
     points: std::collections::BTreeSet<u64>,
 }
@@ -45,23 +72,40 @@ pub struct Taken {
 impl Taken {
     pub fn push(&mut self, (start, size): (u64, u64)) {
         self.all.push((start, size));
-        if size == 0 {
+        let Some(mut span) = Occupied::new(start, size) else {
             self.points.insert(start);
             return;
+        };
+        let may_overlap = span.first <= self.greatest_last;
+        self.greatest_last = self.greatest_last.max(span.last);
+        if may_overlap {
+            while let Some((&to, at)) = self.spans.range_mut(span.first..).next() {
+                if *at > span.last {
+                    break;
+                }
+                span = span.union(Occupied { first: *at, last: to });
+                if span.last == to {
+                    *at = span.first;
+                    return;
+                }
+                self.spans.remove(&to);
+            }
         }
-        let (mut start, mut end) = (start, start.saturating_add(size));
-        while let Some((&from, &to)) = self.spans.range(..end).next_back().filter(|&(_, &to)| start < to) {
-            self.spans.remove(&from);
-            (start, end) = (start.min(from), end.max(to));
-        }
-        self.spans.insert(start, end);
+        self.spans.insert(span.last, span.first);
     }
 
     /// Whether a range taken has `start < at + len && at < start + size`.
+    #[inline]
     pub fn meets(&self, start: u64, size: u64) -> bool {
-        let end = start.saturating_add(size);
-        self.spans.range(..end).next_back().is_some_and(|(_, &to)| start < to)
-            || size > 1 && self.points.range(start + 1..end).next().is_some()
+        let inside_end = before_end(start, size);
+        let hits_span = start <= self.greatest_last && {
+            // A dense set of sections can coalesce into a single entry.
+            let span =
+                if self.spans.len() == 1 { self.spans.first_key_value() } else { self.spans.range(start..).next() };
+            span.is_some_and(|(_, &at)| inside_end(at))
+        };
+        hits_span
+            || size > 1 && self.points.range((Excluded(start), Unbounded)).next().is_some_and(|&at| at - start < size)
     }
 
     /// Tells whether one range taken holds the whole of (start, size).
@@ -197,6 +241,8 @@ impl Own {
     }
 }
 
+#[cfg(kani)]
+mod collision_proofs;
 #[cfg(kani)]
 mod proofs;
 
