@@ -23,6 +23,9 @@ pub struct Fixups {
     /// its undecorated definition, never a cdecl one to a stdcall symbol.
     pub undecorated_only: bool,
     pub x64: bool,
+    /// Whether an object names an external symbol with an `@`, by its
+    /// bytes (retained for the link): every extraction round asks again.
+    pub decorated: FxHashMap<(usize, usize), bool>,
 }
 
 /// `name` without its stdcall or fastcall decoration, as a cdecl symbol:
@@ -92,8 +95,10 @@ impl Fixups {
             && !exports.clone().any(|name| name.contains(&b'@'))
             && !imports.iter().any(|import| import.name.contains(&b'@'))
             && !objects.iter().any(|object| {
-                object.symbols.iter().any(|symbol| {
-                    symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL && object.symbol_name(symbol).contains(&b'@')
+                *self.decorated.entry((object.data.as_ptr() as usize, object.data.len())).or_insert_with(|| {
+                    object.symbols.iter().any(|symbol| {
+                        symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL && object.symbol_name(symbol).contains(&b'@')
+                    })
                 })
             })
         {
