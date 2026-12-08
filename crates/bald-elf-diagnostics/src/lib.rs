@@ -77,6 +77,8 @@ pub struct SharedObjectOptions<'a> {
     unresolved_action: bald_args_elf::UndefAction,
     /// Run as ld.lld, which loads no library for DT_NEEDED.
     ld_lld: bool,
+    /// `--wrap` names; GNU ld renames library references to them on input.
+    wrap: &'a [String],
     regular_weak: Option<&'a bald_args_elf::ElfArgs>,
 }
 impl<'a> SharedObjectOptions<'a> {
@@ -107,6 +109,7 @@ impl<'a> SharedObjectOptions<'a> {
             gc_sections: elf.layout.gc_sections,
             unresolved_action: elf.linking.undef_action,
             ld_lld: elf.linking.ld_lld,
+            wrap: &elf.dynamic.wrap,
             regular_weak: (!elf.linking.ld_lld
                 && !elf.output_kind.is_shared()
                 && !elf.output_kind.is_relocatable()
@@ -646,7 +649,7 @@ fn check_shared_objects<'link>(
         (dsos, &kept, options.ld_lld),
         resolution,
         (options.gc_sections, options.ignore_regular, options.weak_ir, options.ir_definitions),
-        options.unresolved_action,
+        (options.unresolved_action, options.wrap),
     )
 }
 
