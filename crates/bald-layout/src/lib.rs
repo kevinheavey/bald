@@ -975,7 +975,7 @@ fn finish<'link>(
     }
     bald_layout_placement::apply_folds(&mut bin.placements, inputs.folds);
     deletions.absorb(std::mem::take(&mut bin.arm_exidx_deletions));
-    let lazy_locals = assign.lazy_local_values && deletions.is_empty();
+    let lazy_locals = assign.lazy_local_values && !deletions.moves_symbols();
     let stripped_debug = assign.stripped_debug.with_masks(inputs.discarded);
     let assign = bald_layout_assign::AssignOptions { lazy_local_values: lazy_locals, stripped_debug, ..assign };
     let mut layout = assign_addresses(

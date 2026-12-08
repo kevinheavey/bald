@@ -22,9 +22,10 @@
 use bald_elf_arm::{R_ARM_NONE, R_ARM_PREL31, SHT_ARM_EXIDX};
 use bald_elf_types::STB_LOCAL;
 use bald_input_types::{FileRef, InputSectionId};
-use bald_layout_merge_types::OutputSection;
-use bald_layout_placement::{Deletions, Placement, SectionDels};
+use bald_layout_merge_types::{OutputSection, OutputSectionId};
+use bald_layout_placement::{Deletions, Placement, PlacementTarget};
 use bald_layout_script_types::{ScriptItem, ScriptSecPlan};
+use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 
 /// Per entry of `.ARM.exidx` input `index`, the (symbol, addend) of the
@@ -61,6 +62,21 @@ pub fn deletable(obj: &FileRef, index: usize) -> Vec<bool> {
     functions(obj, index).into_iter().map(|function| function.is_some()).collect()
 }
 
+/// For each of `sections` (sorted indices) of `obj`, the end of the
+/// furthest symbol defined in it: entries from there on can go without
+/// moving or resizing a symbol.
+fn symbol_reach(obj: &FileRef, sections: &[usize]) -> Vec<u64> {
+    let mut reach = vec![0; sections.len()];
+    for (symbol, sym) in obj.symbols.iter().enumerate().skip(1) {
+        if let Some(section) = obj.sym_real_section(symbol)
+            && let Ok(at) = sections.binary_search(&section.index())
+        {
+            reach[at] = reach[at].max(sym.st_value.saturating_add(sym.st_size));
+        }
+    }
+    reach
+}
+
 /// The entries `deleted` (sorted input offsets and sizes) of `.ARM.exidx`
 /// input `index` as the table holds them: the address of each function,
 /// as R_ARM_PREL31 computes it with the code at `code`, and its
@@ -83,12 +99,13 @@ pub fn entries(obj: &FileRef, index: usize, deleted: &[(u32, u32)], code: u64) -
 }
 
 /// Delete, from each input in output section `table`, as many entries as
-/// `dropped` (file, section, entry) names in it, from its end while they
-/// can be put back, recording the ranges in `deletions`: each input
-/// shrinks, later inputs move down and the table with its script body
-/// shrinks. Nothing is deleted from a table holding anything but unwind
-/// inputs, whose alignment the move could break. Returns how many entries
-/// it deleted.
+/// `dropped` (file, section, entry) names in it that could be put back,
+/// from its end while they can be, recording the ranges in `deletions`:
+/// each input shrinks, later inputs move down and the table with its
+/// script body shrinks. Nothing is deleted from a table holding anything
+/// but unwind inputs, whose alignment the move could break, nor where a
+/// symbol defined in the input reaches, so no symbol moves
+/// ([`Deletions::insert_tail`]). Returns how many entries it deleted.
 pub fn remove(
     files: &[FileRef],
     placements: &mut [&mut [Placement]],
@@ -100,35 +117,62 @@ pub fn remove(
     if dropped.is_empty() {
         return 0;
     }
-    let mut members = Vec::new();
-    for (file, rows) in placements.iter().enumerate() {
-        for (index, placement) in rows.iter().enumerate() {
-            if placement.out_sec.output_section().is_some_and(|output| output.index() == table) {
-                if files[file].sections[index].sh_type != SHT_ARM_EXIDX {
-                    return 0;
+    let target = PlacementTarget::from(OutputSectionId::from_usize_unchecked(table));
+    let foreign = (placements.par_iter().zip(files)).any(|(rows, obj)| {
+        (rows.iter().zip(obj.sections.iter()))
+            .any(|(placement, section)| placement.out_sec == target && section.sh_type != SHT_ARM_EXIDX)
+    });
+    if foreign {
+        return 0;
+    }
+    dropped.par_sort_unstable();
+    let tails: Vec<(InputSectionId, u32, u32)> = (dropped.chunk_by(|a, b| a.0 == b.0).collect::<Vec<_>>())
+        .into_par_iter()
+        .flat_map_iter(|in_file| {
+            let (file, obj) = (in_file[0].0, &files[in_file[0].0]);
+            let runs: Vec<_> = in_file.chunk_by(|a, b| a.1 == b.1).collect();
+            let sections: Vec<usize> = runs.iter().map(|run| run[0].1).collect();
+            let reach = symbol_reach(obj, &sections);
+            runs.into_iter().zip(sections).zip(reach).filter_map(move |((run, index), reach)| {
+                let size = obj.sections[index].sh_size;
+                if size % 8 != 0 {
+                    return None;
                 }
-                members.push((placement.offset, file, index));
-            }
-        }
-    }
-    dropped.sort_unstable();
+                // Keep every entry a symbol reaches, so none moves.
+                let free = (size - reach.div_ceil(8).min(size / 8) * 8) / 8;
+                let deletable = deletable(obj, index);
+                let tail = deletable.iter().rev().take_while(|&&deletable| deletable).count();
+                let dropped = run.iter().filter(|&&(.., entry)| deletable.get(entry).copied().unwrap_or(false)).count();
+                let tail = tail.min(dropped).min(free as usize);
+                (tail != 0).then(|| {
+                    let section = InputSectionId::from_usize_unchecked(file, index);
+                    (section, (deletable.len() - tail) as u32 * 8, tail as u32 * 8)
+                })
+            })
+        })
+        .collect();
     let mut removed: FxHashMap<InputSectionId, u64> = FxHashMap::default();
-    for run in dropped.chunk_by(|a, b| (a.0, a.1) == (b.0, b.1)) {
-        let (file, index) = (run[0].0, run[0].1);
-        let deletable = deletable(&files[file], index);
-        let tail = deletable.iter().rev().take_while(|&&deletable| deletable).count().min(run.len());
-        if tail != 0 {
-            let section = InputSectionId::from_usize_unchecked(file, index);
-            removed.insert(section, tail as u64 * 8);
-            deletions.insert(section, SectionDels::new(vec![((deletable.len() - tail) as u32 * 8, tail as u32 * 8)]));
-        }
+    removed.reserve(tails.len());
+    // (offset, bytes removed before its end) per shrunk input, by offset.
+    let mut cuts = Vec::with_capacity(tails.len());
+    for (section, start, size) in tails {
+        removed.insert(section, u64::from(size));
+        deletions.insert_tail(section, start, size);
+        cuts.push((placements[section.file().index()][section.section().index()].offset, u64::from(size)));
     }
-    members.sort_unstable();
+    cuts.sort_unstable();
     let mut shift = 0;
-    for (_, file, index) in members {
-        placements[file][index].offset -= shift;
-        shift += removed.get(&InputSectionId::from_usize_unchecked(file, index)).copied().unwrap_or(0);
+    for cut in &mut cuts {
+        shift += cut.1;
+        cut.1 = shift;
     }
+    // Every input after a shrunk one moves down by what went before it.
+    placements.par_iter_mut().for_each(|rows| {
+        for placement in rows.iter_mut().filter(|placement| placement.out_sec == target) {
+            let before = cuts.partition_point(|&(offset, _)| offset < placement.offset);
+            placement.offset -= before.checked_sub(1).map_or(0, |cut| cuts[cut].1);
+        }
+    });
     outsecs[table].size -= shift;
     let deleted = shift / 8;
     for plan in plans.iter_mut().filter(|plan| plan.out_sec.index() == table) {

@@ -970,6 +970,7 @@ dependencies = [
  "bald-layout-merge-types",
  "bald-layout-placement",
  "bald-layout-script-types",
+ "bald-rayon",
  "rustc-hash",
 ]
 

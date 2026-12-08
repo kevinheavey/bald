@@ -393,7 +393,7 @@ pub fn assign_addresses<'link>(
         && (relaxing
             || ((static_records
                 || bald_performance_policy::symbols::PRODUCTION.fast_global_records(resolution.globals.len()))
-                && deletions.is_empty()));
+                && !deletions.moves_symbols()));
     // Resolving a small run of RISC-V or LoongArch globals is cheaper than
     // scheduling a separate task for each subdivision, especially after GC
     // discards most definitions and relaxation repeats this pass.

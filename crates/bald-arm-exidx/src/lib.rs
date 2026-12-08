@@ -227,10 +227,13 @@ fn grow(files: &[FileRef], plans: &mut [ScriptSecPlan], outsecs: &mut [OutputSec
 }
 
 /// Per table: (output section, offset, entry order, what it says, the
-/// input (file, section) when layout may delete the entry) for every entry
+/// input (file, section) it comes from or [`NO_INPUT`]) for every entry
 /// the table will hold, in no order. Synthetic coverage has order zero;
 /// inputs and used thunks have one-based order.
-type Entries = Vec<(usize, u64, usize, Description, Option<(usize, usize)>)>;
+type Entries = Vec<Entry>;
+type Entry = (u32, u64, u32, Description, (u32, u32));
+
+const NO_INPUT: (u32, u32) = (u32::MAX, u32::MAX);
 
 /// Each table's entries, with how many its inputs bring less those
 /// `deleted`, and which table takes the entries the link adds; none when
@@ -255,39 +258,60 @@ fn table_entries(
     let mut tables: Vec<(Entries, u64)> = vec![(Vec::new(), 0); outsecs.len()];
     tables[exidx].0 = uncovered(files, placements, outsecs, &order, None)
         .into_iter()
-        .map(|(output, offset)| (output, offset, 0, Description::CantUnwind, None))
+        .map(|(output, offset)| (output as u32, offset, 0, Description::CantUnwind, NO_INPUT))
         .collect();
-    for (file, index, table) in inputs(files, placements, outsecs) {
-        let (obj, placements) = (&files[file], &placements[file]);
-        let count = (obj.sections[index].sh_size / 8) as usize;
-        tables[table].1 += count as u64 - deleted.total(InputSectionId::from_usize_unchecked(file, index)) / 8;
-        let text = placements.get(obj.sections[index].sh_link as usize);
-        let Some((output, offset)) = text.and_then(|placement| {
-            Some((
-                placement.out_sec.output_section()?.index(),
-                order
-                    .get(&InputSectionId::from_usize_unchecked(file, obj.sections[index].sh_link as usize))
-                    .copied()
-                    .unwrap_or(placement.offset),
-            ))
-        }) else {
-            continue;
-        };
-        let bytes = obj.section_bytes(index).unwrap_or_default();
-        let references = table_references(
-            count,
-            obj.relas_for(index).into_iter().flat_map(|rows| rows.iter()).map(|rela| rela.r_offset),
-        );
-        let deletable = bald_arm_exidx_elide::deletable(obj, index);
-        for (entry, referenced) in references.into_iter().enumerate() {
-            let at = entry * 8 + 4;
-            let word = bytes.get(at..at + 4).map_or(0, |b| {
-                let b = b.try_into().unwrap();
-                if obj.big_endian { u32::from_be_bytes(b) } else { u32::from_le_bytes(b) }
-            });
-            let kind = unwind_kind(word, referenced);
-            let input = deletable.get(entry).is_some_and(|&deletable| deletable).then_some((file, index));
-            tables[table].0.push((output, offset, entry + 1, kind, input));
+    // Per file, in parallel: (table, entries kept) per input, and its entries.
+    type FileEntries = (Vec<(usize, u64)>, Vec<(usize, Entry)>);
+    let per_file: Vec<FileEntries> = (files.par_iter().zip(placements).enumerate())
+        .map(|(file, (obj, placements))| {
+            let (mut counts, mut entries) = (Vec::new(), Vec::new());
+            for (index, section) in obj.sections.iter().enumerate() {
+                let Some(table) = placements[index].out_sec.output_section().map(|output| output.index()) else {
+                    continue;
+                };
+                if section.sh_type != SHT_ARM_EXIDX || outsecs[table].flags & SHF_ALLOC == 0 {
+                    continue;
+                }
+                let count = (section.sh_size / 8) as usize;
+                let id = InputSectionId::from_usize_unchecked(file, index);
+                counts.push((table, count as u64 - deleted.total(id) / 8));
+                let text = placements.get(section.sh_link as usize);
+                let Some((output, offset)) = text.and_then(|placement| {
+                    Some((
+                        placement.out_sec.output_section()?.index(),
+                        order
+                            .get(&InputSectionId::from_usize_unchecked(file, section.sh_link as usize))
+                            .copied()
+                            .unwrap_or(placement.offset),
+                    ))
+                }) else {
+                    continue;
+                };
+                let bytes = obj.section_bytes(index).unwrap_or_default();
+                let references = table_references(
+                    count,
+                    obj.relas_for(index).into_iter().flat_map(|rows| rows.iter()).map(|rela| rela.r_offset),
+                );
+                for (entry, referenced) in references.into_iter().enumerate() {
+                    let at = entry * 8 + 4;
+                    let word = bytes.get(at..at + 4).map_or(0, |b| {
+                        let b = b.try_into().unwrap();
+                        if obj.big_endian { u32::from_be_bytes(b) } else { u32::from_le_bytes(b) }
+                    });
+                    let kind = unwind_kind(word, referenced);
+                    let input = (file as u32, index as u32);
+                    entries.push((table, (output as u32, offset, entry as u32 + 1, kind, input)));
+                }
+            }
+            (counts, entries)
+        })
+        .collect();
+    for (counts, entries) in per_file {
+        for (table, count) in counts {
+            tables[table].1 += count;
+        }
+        for (table, entry) in entries {
+            tables[table].0.push(entry);
         }
     }
     Some((exidx, tables))
@@ -313,17 +337,22 @@ fn table_references(count: usize, offsets: impl Iterator<Item = u64>) -> Vec<boo
 /// that takes it, but never less than the inputs' own entries layout
 /// keeps (`copied`), which are placed in the table at their offsets.
 fn room(entries: &mut Entries, copied: u64, terminated: bool, merge: bool) -> u64 {
-    walk(entries, terminated, merge).0.0.max(copied)
+    walk(entries, terminated, merge, false).0.0.max(copied)
 }
 
-/// How many entries ld's walk keeps, and the input entries it drops that
-/// layout may delete, as (file, section, entry). Before the first input or
-/// used thunk the unwinder already has no program, so synthetic prefix
-/// coverage needs no room.
+/// How many entries ld's walk keeps, and, when `dropping`, the input
+/// entries it drops, as (file, section, entry), for layout to delete those
+/// it can. Before the first input or used thunk the unwinder already has
+/// no program, so synthetic prefix coverage needs no room.
 /// Also says whether every output section's last entry is a CANTUNWIND.
-fn walk(entries: &mut Entries, terminated: bool, merge: bool) -> ((u64, bool), Vec<(usize, usize, usize)>) {
+fn walk(
+    entries: &mut Entries,
+    terminated: bool,
+    merge: bool,
+    dropping: bool,
+) -> ((u64, bool), Vec<(usize, usize, usize)>) {
     // Stable, so an entry listed first stays first at its offset.
-    entries.sort_by_key(|&(output, offset, entry, ..)| (output, offset, entry));
+    entries.par_sort_by_key(|&(output, offset, entry, ..)| (output, offset, entry));
     let mut kept = u64::from(terminated);
     let mut walk = Walk { last: None, merge };
     let mut run = None;
@@ -342,8 +371,8 @@ fn walk(entries: &mut Entries, terminated: bool, merge: bool) -> ((u64, bool), V
         }
         if walk.keeps(kind) {
             kept += 1;
-        } else if let Some((file, section)) = input {
-            dropped.push((file, section, order - 1));
+        } else if dropping && input != NO_INPUT {
+            dropped.push((input.0 as usize, input.1 as usize, order as usize - 1));
         }
     }
     runs_end_unwinding |= walk.last != Some(Description::CantUnwind);
@@ -370,15 +399,13 @@ pub fn reserve(
         if table != exidx && copied == 0 {
             continue;
         }
-        let ((mut kept, cantunwind_last), mut dropped) = walk(&mut entries, table == exidx, merge);
+        let ((mut kept, cantunwind_last), dropped) =
+            walk(&mut entries, table == exidx, merge, is_table(&outsecs[table]));
         // GNU ld's terminating CANTUNWIND follows the last entry in address
         // order, which ends one of the sections: after a CANTUNWIND its walk
         // drops it, as [`finish`] does (GNU ld PR 19106). ld.lld always
         // appends its sentinel.
         kept -= u64::from(!lld && table == exidx && cantunwind_last);
-        if !is_table(&outsecs[table]) {
-            dropped.clear();
-        }
         let copied =
             copied - bald_arm_exidx_elide::remove(files, placements, (outsecs, plans), table, dropped, &mut deletions);
         grow(files, plans, outsecs, table, (kept.max(copied) - copied) * 8);
@@ -402,14 +429,15 @@ pub fn reserve_thunks(files: &[FileRef], bin: &mut Bin<'_>, groups: &[(OutputSec
     let Some((exidx, mut tables)) = table_entries(files, &bin.placements, outsecs, &[], (embedded, deleted)) else {
         return;
     };
-    let (entries, copied) = std::mem::take(&mut tables[exidx]);
+    let (mut entries, copied) = std::mem::take(&mut tables[exidx]);
     // A group goes before the input section at its offset.
-    let thunks = groups.iter().map(|&(output, offset)| (output.index(), offset, 1, Description::CantUnwind, None));
-    let with: Entries = thunks.chain(entries.iter().copied()).collect();
+    let thunks = groups.iter().map(|&(output, offset)| (output.get(), offset, 1, Description::CantUnwind, NO_INPUT));
+    let mut with: Entries = thunks.chain(entries.iter().copied()).collect();
     let bytes = [false, true]
         .into_iter()
         .map(|merge| {
-            room(&mut with.clone(), copied, true, merge).saturating_sub(room(&mut entries.clone(), copied, true, merge))
+            // The first walk sorts each list in place; the second finds it sorted.
+            room(&mut with, copied, true, merge).saturating_sub(room(&mut entries, copied, true, merge))
         })
         .max()
         .unwrap_or(0)
@@ -466,7 +494,7 @@ pub fn refine(
     }
     let (entries, copied) = &mut tables[exidx];
     let old = room(entries, *copied, true, merge);
-    entries.retain(|&(output, offset, ..)| !distant.contains(&(output, offset)));
+    entries.retain(|&(output, offset, ..)| !distant.contains(&(output as usize, offset)));
     let new = room(entries, *copied, terminated, merge);
     let bytes = old.saturating_sub(new) * 8;
     if bytes == 0 {
@@ -533,7 +561,9 @@ pub fn finish(
         let section = &outsecs[table];
         let (obj, offset) = (&files[file], placements[file][index].offset);
         let id = InputSectionId::from_usize_unchecked(file, index);
-        let size = (obj.sections[index].sh_size - deleted.total(id)) / 8 * 8;
+        let removed = deleted.ranges(id);
+        let size =
+            (obj.sections[index].sh_size - removed.iter().map(|&(_, size)| u64::from(size)).sum::<u64>()) / 8 * 8;
         let start = (section.offset + offset).get() as usize;
         let entries = out
             .get(start..start + size as usize)
@@ -551,10 +581,10 @@ pub fn finish(
             (function, unwind, extab, true)
         }));
         // What layout deleted comes back from where its code went.
-        if !deleted.ranges(id).is_empty() {
+        if !removed.is_empty() {
             let restored = (placements[file].get(obj.sections[index].sh_link as usize))
                 .and_then(|code| Some(outsecs[code.out_sec.output_section()?.index()].addr + code.offset))
-                .and_then(|code| bald_arm_exidx_elide::entries(obj, index, deleted.ranges(id), code))
+                .and_then(|code| bald_arm_exidx_elide::entries(obj, index, removed, code))
                 .ok_or_else(|| bald_error::internal("deleted .ARM.exidx entry has no function"))?;
             tables[table].extend(restored.into_iter().map(|(function, unwind)| (function, unwind, None, true)));
         }
