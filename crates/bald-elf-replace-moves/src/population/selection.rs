@@ -6,7 +6,7 @@ use super::{Image, Object, Population, Shelf, analyze, ordinary};
 use bald_elf_replace::Changed;
 use bald_elf_replace_old::stable;
 use bald_elf_replace_plan::Old;
-use bald_elf_types::{STB_GLOBAL, STB_LOCAL, STT_FUNC, STT_NOTYPE, STT_OBJECT};
+use bald_elf_types::{STB_GLOBAL, STB_LOCAL, STB_WEAK, STT_FUNC, STT_NOTYPE, STT_OBJECT};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 pub struct Selection<'a> {
@@ -15,6 +15,7 @@ pub struct Selection<'a> {
     added: Vec<(String, &'a [u8])>,
     retired: Vec<(String, &'a [u8])>,
     definitions: FxHashSet<&'a [u8]>,
+    rebound: FxHashMap<&'a [u8], bald_elf_replace_plan::WeakBinding>,
 }
 
 type Files<'a> = Vec<(String, Object<'a>)>;
@@ -22,16 +23,18 @@ type Files<'a> = Vec<(String, Object<'a>)>;
 struct Symbols<'a> {
     defined: Vec<&'a [u8]>,
     requested: Vec<&'a [u8]>,
+    weak_references: Vec<&'a [u8]>,
 }
 fn symbols<'a>(object: &Object<'a>) -> Option<Symbols<'a>> {
     let mut defined = Vec::new();
     let mut requested = Vec::new();
+    let mut weak_references = Vec::new();
     if !ordinary(object) {
         return None;
     }
     for (i, s) in object.symbols.iter().enumerate().filter(|(_, s)| s.binding() != STB_LOCAL) {
         let name = object.symbol_name(i);
-        if s.binding() != STB_GLOBAL
+        if !matches!(s.binding(), STB_GLOBAL | STB_WEAK)
             || s.visibility() != 0
             || !matches!(s.kind(), STT_NOTYPE | STT_FUNC | STT_OBJECT)
             || name.is_empty()
@@ -42,14 +45,21 @@ fn symbols<'a>(object: &Object<'a>) -> Option<Symbols<'a>> {
             return None;
         }
         if s.shndx == 0 {
-            requested.push(name);
+            if s.binding() == STB_WEAK {
+                if s.kind() != STT_NOTYPE || s.size != 0 {
+                    return None;
+                }
+                weak_references.push(name);
+            } else {
+                requested.push(name);
+            }
         } else if s.in_section() && !object.ignored_by_patch(s.shndx as usize) {
             defined.push(name);
         } else {
             return None;
         }
     }
-    Some(Symbols { defined, requested })
+    Some(Symbols { defined, requested, weak_references })
 }
 
 fn members<'a>(archive: &str, bytes: &'a [u8]) -> Option<Files<'a>> {
@@ -116,12 +126,11 @@ pub fn read<'a>(
         return None;
     }
     let previous = shelf.state.and_then(|s| s.selected_members.as_deref());
-    if previous.is_none()
-        && shelf.loaded.index.len() == shelf.order.len()
-        && !shelf.state.is_some_and(|s| s.objects.iter().any(|o| o.key.ends_with(')')))
-    {
+    let (archive, _) = shelf.order.iter().filter(|(path, _)| path.ends_with(".a")).max_by_key(|(_, at)| **at)?;
+    if shelf.order.values().any(|&at| at > shelf.order[archive]) {
         return None;
     }
+    let archive = archive.as_str();
     let paths = shelf.others.noted()?;
     if paths.len() != shelf.order.len()
         || !paths.iter().all(|p| {
@@ -133,8 +142,7 @@ pub fn read<'a>(
     {
         return None;
     }
-    let archive = *paths.iter().max_by_key(|p| shelf.order[**p])?;
-    if !archive.ends_with(".a") || changed.iter().any(|c| !paths.contains(c.key.as_str()) || c.key == archive) {
+    if changed.iter().any(|c| !paths.contains(c.key.as_str()) || c.key == archive) {
         return None;
     }
     let bytes = shelf.others.mapped(archive).1?;
@@ -162,12 +170,14 @@ pub fn read<'a>(
     all.extend(members(archive, bytes)?);
     let mut providers = FxHashMap::default();
     let mut outgoing = Vec::new();
+    let mut weak = Vec::new();
     for (i, (_, object)) in all.iter().enumerate() {
         let symbols = symbols(object)?;
         if symbols.defined.iter().any(|&name| providers.insert(name, i).is_some()) {
             return None;
         }
         outgoing.push(symbols.requested);
+        weak.extend(symbols.weak_references.into_iter().map(|name| (i, name)));
     }
     if required.iter().any(|name| *providers.get(name.as_slice()).unwrap_or(&usize::MAX) >= direct) {
         return None;
@@ -224,13 +234,39 @@ pub fn read<'a>(
             keys.push(key.clone());
         }
     }
+    // An unchanged live relocation can switch between zero and an archive
+    // address without changing the reachability of its containing section.
+    let mut readers = FxHashSet::default();
+    let mut rebound = FxHashMap::default();
+    for (reader, name) in weak {
+        if !selected[reader] {
+            continue;
+        }
+        // Names outside the complete provider table may have script bindings.
+        let provider = *providers.get(name)?;
+        if provider >= direct
+            && let Some(binding) = membership::weak_change(old.contains(all[provider].0.as_str()), selected[provider])
+        {
+            readers.insert(all[reader].0.clone());
+            rebound.insert(name, binding);
+        }
+    }
     let definitions = providers.into_iter().filter_map(|(name, i)| selected[i].then_some(name)).collect();
     let files = all.into_iter().zip(selected).filter_map(|(f, selected)| selected.then_some(f)).collect();
-    let population = analyze(image, shelf, files, Vec::new(), required, hooks).ok()??;
-    Some(Selection { population, selected: keys, added, retired, definitions })
+    let mut population = analyze(image, shelf, files, Vec::new(), required, hooks).ok()??;
+    for input in &mut population.inputs {
+        input.adopt |= readers.contains(input.key.as_str());
+    }
+    Some(Selection { population, selected: keys, added, retired, definitions, rebound })
 }
 
 impl<'a> Selection<'a> {
+    /// Every selected direct or member object that referred to this symbol
+    /// weakly is being rewritten for the new binding.
+    pub fn rebound(&self) -> &FxHashMap<&'a [u8], bald_elf_replace_plan::WeakBinding> {
+        &self.rebound
+    }
+
     pub fn into_members(self) -> Vec<String> {
         self.selected
     }

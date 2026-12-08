@@ -3,11 +3,11 @@
 //! to patch a section, never evidence that the new program still needs it.
 mod detached;
 pub mod selection;
-mod walk;
 use bald_elf_replace::Changed;
 use bald_elf_replace_image::Image;
 use bald_elf_replace_inputs::Shelf;
 use bald_elf_replace_object::Object;
+use bald_elf_replace_reach::walk;
 use bald_elf_types::{
     EM_X86_64, R_X86_64_64, R_X86_64_PC32, R_X86_64_PLT32, SHF_ALLOC, SHF_EXECINSTR, SHF_WRITE, SHT_NOBITS,
     SHT_PROGBITS, STB_GLOBAL, STB_LOCAL, STB_WEAK, STT_FUNC, STT_NOTYPE, STT_OBJECT,

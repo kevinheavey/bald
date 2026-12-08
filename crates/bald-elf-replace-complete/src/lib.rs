@@ -362,20 +362,16 @@ pub struct Bindings {
 /// Returns whether no object the image holds uses one of its bound symbols,
 /// which `bounds_unused` says the last patch already found (`None` on the
 /// first patch of an image).
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the image, its changes and the old patch's answers are independent inputs"
-)]
 pub fn transitions<'s>(
     image: &Image<'_>,
     changed: &[Changed<'_>],
-    shelf: &'s Shelf<'_, '_, '_>,
-    tables: &std::cell::OnceCell<Tables<'s>>,
-    bounds_unused: Option<bool>,
+    (shelf, tables): (&'s Shelf<'_, '_, '_>, &std::cell::OnceCell<Tables<'s>>),
     wanted: &FxHashSet<Vec<u8>>,
-    removable: &[Vec<u8>],
     localizes: bool,
+    gc: &gc::Collection<'_>,
 ) -> Result<Bindings, String> {
+    let bounds_unused = shelf.state.map(|s| s.bounds_unused);
+    let removable = shelf.state.map_or(&[][..], |s| &s.imports);
     let old_names = changed.iter().flat_map(|c| c.old.globals.keys().map(Vec::as_slice)).collect();
     if image.globals(&old_names).values().any(|s| s.is_some_and(|s| s.kind() == bald_elf_types::STT_GNU_IFUNC)) {
         return Err("an old indirect function needs a full link".into());
@@ -480,6 +476,8 @@ pub fn transitions<'s>(
             if symbol.shndx == u32::from(SHN_UNDEF)
                 && let Some(name) = image.elf.symbol_name(table, symbol)
                 && new.contains(name)
+                && !(symbol.binding() == STB_WEAK
+                    && matches!(gc, gc::Collection::Archive(selection) if selection.rebound().get(name) == Some(&bald_elf_replace_plan::WeakBinding::Defined)))
             {
                 return Err(format!("{} previously resolved to undefined", lossy(name)));
             }

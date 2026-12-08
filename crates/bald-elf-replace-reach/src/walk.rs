@@ -1,6 +1,6 @@
 //! Visit exactly the sections reachable from the current roots. Mark on
 //! insertion so duplicate references never increase the size of the worklist.
-pub(super) trait Stack<N>: Default {
+pub trait Stack<N>: Default {
     fn push(&mut self, node: N);
     fn pop(&mut self) -> Option<N>;
 }
@@ -14,7 +14,7 @@ impl<N> Stack<N> for Vec<N> {
     }
 }
 
-pub(super) fn walk<N: Copy, S: Stack<N>>(
+pub fn walk<N: Copy, S: Stack<N>>(
     roots: impl IntoIterator<Item = N>,
     mut mark: impl FnMut(N) -> bool,
     mut edges: impl FnMut(N, &mut dyn FnMut(N)) -> Option<()>,
@@ -36,12 +36,12 @@ pub(super) fn walk<N: Copy, S: Stack<N>>(
 }
 
 #[cfg(kani)]
-mod bounded {
+pub mod bounded {
     use super::Stack;
     // This instance has exactly three nodes. Indexing the bounded stack
     // also checks that at most three pending sections can coexist.
     #[derive(Default)]
-    pub(crate) struct Three {
+    pub struct Three {
         nodes: [usize; 3],
         len: usize,
     }
@@ -58,12 +58,10 @@ mod bounded {
         }
     }
 }
-#[cfg(kani)]
-pub(crate) use bounded::Three;
 
 #[cfg(kani)]
 mod proofs {
-    use super::{Three, walk};
+    use super::{bounded::Three, walk};
 
     #[kani::proof]
     #[kani::unwind(5)]

@@ -408,6 +408,10 @@ fn place(
     let settled = std::cell::RefCell::new((Vec::new(), Vec::new(), Vec::new()));
     let roots = ordinary.then_some(&attempt.required);
     let gc = complete::gc::Collection::read(&parsed, &shelf, &changed, roots, attempt.default_hooks, demand)?;
+    let rebound = match &gc {
+        complete::gc::Collection::Archive(s) => Some(s.rebound()),
+        complete::gc::Collection::Unknown | complete::gc::Collection::Direct(_) => None,
+    };
     let (mut patched, bounds_unused) = 'round: loop {
         // Before the unchanged inputs are read: a full link is the answer.
         let grows = attempt.exports.as_ref().is_some_and(|policy| policy.grows);
@@ -450,10 +454,9 @@ fn place(
             (keys, &attempt.eager),
             !attempt.lld && !parsed.pie && parsed.dynamic.is_none(),
         )?;
-        let known = state.as_ref().map(|s| s.bounds_unused);
         let removable = state.as_ref().map_or(&[][..], |s| &s.imports);
         let complete::Bindings { bounds_unused, imports, unimported } =
-            complete::transitions(&parsed, &changed, &shelf, &tables, known, &wanted, removable, attempt.localizes)?;
+            complete::transitions(&parsed, &changed, (&shelf, &tables), &wanted, attempt.localizes, &gc)?;
         unused.retain(|name| !attempt.required.contains(name));
         if let Some(policy) = attempt.exports.as_ref().filter(|_| changed.len() > named) {
             exported.extend(policy.added(&parsed, &changed[named..])?);
@@ -530,6 +533,7 @@ fn place(
                 Err(Refused::Retry)
             };
             let options = Options {
+                rebound,
                 name_keys: shelf.keys,
                 hidden_call_targets,
                 hidden,
@@ -633,7 +637,7 @@ fn place(
         placed.for_each(|object| (object.used, object.owner) = (names.clone(), owner));
     }
     state.remember(verified);
-    let mut write = || -> std::io::Result<()> {
+    let write = || -> std::io::Result<()> {
         file.set_len(patched.length)?;
         let mut buffer = Vec::new();
         for &(from, to, length) in &patched.writes.copies {
@@ -663,11 +667,8 @@ fn place(
         }
         Ok(())
     };
-    let (written, stated) = std::thread::scope(|scope| {
-        let stating = scope.spawn(|| state.stage(cache_path));
-        (write(), stating.join().unwrap_or(false))
-    });
-    let saved = bald_elf_replace_again::publish(&state, output, cache_path, transaction, written, stated)?;
+    let saved =
+        bald_elf_replace_again::write_and_publish(&state, (output, cache_path, transaction), attempt.parallel, write)?;
     timer.phase("replace-write");
     commit(cache, &attempt.changes, &dirty);
     if attempt.stats {

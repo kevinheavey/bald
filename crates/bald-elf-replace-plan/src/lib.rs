@@ -82,6 +82,13 @@ pub struct Areas {
     /// Where that room starts: the full link's own slots end there.
     pub room: u64,
 }
+/// Binding of a weak reference after its archive membership was recomputed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WeakBinding {
+    Defined,
+    Undefined,
+}
+
 pub struct Options<'a> {
     pub name_keys: &'a bald_input_name::NameHashKeys,
     pub hidden_call_targets: &'a bald_elf_replace_state::calls::Proof,

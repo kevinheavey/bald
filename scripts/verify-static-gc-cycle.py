@@ -9,7 +9,8 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from static_elf_verification import require
+from elf_facts import Elf
+from static_elf_verification import require, section
 from verify_static_relink_image import compare
 
 
@@ -79,6 +80,28 @@ def archive_dead_demand(work, driver):
         unused = function("unused", "jmp a" if dead else "ret")
         assemble(work, "choose", function("choose", choice) + unused)
         verify_edit(work, driver, ["entry.o", "choose.o", "lib.a"], env, stage, 7 if live else 9)
+
+
+def weak_archive(work, driver, cold_selected):
+    entry = function("_start", "call choose\nmov slot(%rip),%rax\ntest %rax,%rax\nsetne %dil\nmovzbl %dil,%edi\nmov $60,%eax\nsyscall")
+    pointer = '.weak optional\n.section .rodata.slot,"a",@progbits\n.globl slot\nslot: .quad optional\n'
+    assemble(work, "entry", entry + pointer)
+    member = function("optional", "ret").replace(".globl optional", ".weak optional")
+    assemble(work, "member", member)
+    subprocess.run(["ar", "rcs", "lib.a", "member.o"], cwd=work, check=True)
+    env = dict(os.environ, BALD_CACHE=str(work / "cache"), BALD_INTERNAL_REPLACE_SPACING="0")
+    revisions = [cold_selected, not cold_selected, cold_selected, not cold_selected]
+    for stage, wanted in enumerate(revisions):
+        # The weak pointer participates in section GC and cannot extract a
+        # member. A separate, GC-dead strong use determines selection.
+        dead = function("unused", "jmp optional" if wanted else "ret")
+        assemble(work, "choose", function("choose", "ret") + dead)
+        verify_edit(work, driver, ["entry.o", "choose.o", "lib.a"], env, stage, int(wanted))
+        image = Elf((work / "out").read_bytes())
+        rows = [r for r in image.symbols(section(image, ".symtab")) if r["name"] == "optional"]
+        require(len(rows) == int(wanted or driver.name == "ld.lld"), "wrong number of weak symbol rows after edit")
+        if rows:
+            require(bool(rows[0]["shndx"]) == wanted and rows[0]["bind"] == 2, "weak binding after edit")
 
 
 def standalone(work, linker):
@@ -179,11 +202,13 @@ def main():
         for flavor in ("ld.bfd", "ld.lld"):
             driver = root / flavor
             driver.symlink_to(binary)
-            for layout in ("same-object", "separate-objects", "archive", "archive-cold-live", "dead-demand", "standalone"):
+            for layout in ("same-object", "separate-objects", "archive", "archive-cold-live", "dead-demand", "weak-archive", "weak-cold-empty", "standalone"):
                 work = root / (flavor + "-" + layout)
                 work.mkdir()
                 if layout == "standalone":
                     standalone(work, driver)
+                elif layout in ("weak-archive", "weak-cold-empty"):
+                    weak_archive(work, driver, layout == "weak-archive")
                 elif layout == "dead-demand":
                     archive_dead_demand(work, driver)
                 else:
@@ -192,7 +217,7 @@ def main():
             work = root / "-".join(operands)
             work.mkdir()
             ordered_archive(work, root / "ld.bfd", operands)
-    print("Verified 44 GC images with 32 structural patches and 12 ordered-archive images.", flush=True)
+    print("Verified 60 GC images with 44 structural patches and 12 ordered-archive images.", flush=True)
     if args.benchmark_against:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

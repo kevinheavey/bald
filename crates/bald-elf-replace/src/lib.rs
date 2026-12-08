@@ -19,6 +19,7 @@ pub struct Changed<'a> {
     pub old: Old,
 }
 pub struct Options<'a> {
+    pub rebound: Option<&'a rustc_hash::FxHashMap<&'a [u8], bald_elf_replace_plan::WeakBinding>>,
     pub name_keys: &'a bald_input_name::NameHashKeys,
     pub hidden_call_targets: &'a bald_elf_replace_state::calls::Proof,
     pub gc: bool,
@@ -199,6 +200,7 @@ pub fn patch(
     };
     let shared = options.shared.then(|| added.iter().enumerate().map(export).collect());
     let fixed_local = localized.union(&scripted).cloned().collect();
+    let rebound = options.rebound;
     let options = bald_elf_replace_plan::Options {
         fixed_local: &fixed_local,
         call_all_fixed: hidden_form != bald_elf_replace_symtab::Hidden::Global,
@@ -282,6 +284,7 @@ pub fn patch(
     state.data.used = areas.data.next() - state.data.vaddr;
     state.relro.used = areas.relro.next() - state.relro.vaddr;
     let bindings = bald_elf_replace_symtab::Bindings {
+        rebound,
         hidden: hidden_form,
         called: &plan.gnu_called,
         localized: &localized,

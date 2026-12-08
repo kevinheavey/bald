@@ -13,6 +13,10 @@ use rayon::prelude::{ParallelIterator as _, ParallelSlice as _};
 /// What a patch changes in how the image binds names beyond its objects'
 /// own definitions, which `.symtab` shows as a full link does.
 pub struct Bindings<'a> {
+    /// Weak bindings whose readers were adopted, and whether the new
+    /// selection supplies their provider. Their undefined declaration has
+    /// default visibility, zero size and type NOTYPE.
+    pub rebound: Option<&'a rustc_hash::FxHashMap<&'a [u8], bald_elf_replace_plan::WeakBinding>>,
     pub hidden: Hidden,
     /// Hidden names whose callers the patch has come from none (`true`):
     /// a GNU link writes them local, with their visibility cleared as it
@@ -171,6 +175,15 @@ pub fn rewrite(
     // reads its share of a table of a million.
     let keep = |symbol: &Symbol, global: bool| -> Result<Option<Symbol>, String> {
         if replaced(symbol) {
+            return Ok(None);
+        }
+        if symbol.shndx == 0
+            && global
+            && symbol.binding() == bald_elf_types::STB_WEAK
+            && bindings
+                .rebound
+                .is_some_and(|names| string(strings, symbol.name).is_some_and(|name| names.contains_key(name)))
+        {
             return Ok(None);
         }
         // An import the patch takes out is named with its version here.
@@ -334,6 +347,21 @@ pub fn rewrite(
                 defined.push((name.to_vec(), exported));
                 globals.push(entry);
             }
+        }
+    }
+    if bindings.hidden == Hidden::Local
+        && let Some(rebound) = bindings.rebound
+    {
+        let mut unbound: Vec<_> = rebound
+            .iter()
+            .filter_map(|(&name, &bound)| (bound == bald_elf_replace_plan::WeakBinding::Undefined).then_some(name))
+            .collect();
+        unbound.sort_unstable();
+        for name in unbound {
+            let offset = u32::try_from(strings.len() + added.len()).map_err(|_| ".strtab is too large")?;
+            added.extend_from_slice(name);
+            added.push(0);
+            globals.push(Symbol { name: offset, info: bald_elf_types::STB_WEAK << 4, ..Symbol::default() });
         }
     }
     // An import the patch adds, as a full link names it: with its version

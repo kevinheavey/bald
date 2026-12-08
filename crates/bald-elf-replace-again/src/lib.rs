@@ -32,14 +32,20 @@ pub struct Plan<'a> {
 
 /// Publish a complete patched image. A membership-changing patch also needs
 /// its new member ledger on disk before the input cache can certify the edit.
-pub fn publish(
+pub fn write_and_publish(
     state: &State,
-    output: &std::path::Path,
-    cache_path: &std::path::Path,
-    transaction: &bald_output_io::OutputTransaction,
-    written: std::io::Result<()>,
-    staged: bool,
+    (output, cache_path, transaction): (&std::path::Path, &std::path::Path, &bald_output_io::OutputTransaction),
+    parallel: bool,
+    write: impl FnOnce() -> std::io::Result<()>,
 ) -> Result<bool, String> {
+    let (written, staged) = if parallel {
+        std::thread::scope(|scope| {
+            let staging = scope.spawn(|| state.stage(cache_path));
+            (write(), staging.join().unwrap_or(false))
+        })
+    } else {
+        (write(), state.stage(cache_path))
+    };
     let required = state.selected_members.is_some();
     if written.is_err() || (required && !staged) || transaction.publish().is_err() {
         let _ = (transaction.discard(output), State::staged(cache_path, false));
@@ -140,7 +146,7 @@ impl Plan<'_> {
         bald_output_io::stage_for_patch(output, file, transaction, bald_output_io::OutputMode::Executable)
             .map_err(|error| error.to_string())?;
         let mut dirty = self.dirty;
-        let mut write = || -> std::io::Result<()> {
+        let write = || -> std::io::Result<()> {
             // SAFETY: the staged output this process alone writes.
             let mut map = unsafe { memmap2::MmapMut::map_mut(file) }?;
             for &(at, bytes) in &self.writes {
@@ -161,16 +167,7 @@ impl Plan<'_> {
         for &(at, hash) in &self.hashes {
             state.objects[at].hash = hash;
         }
-        // (A large program's state is 15 MB: written while the output is.)
-        let (written, stated) = if !parallel {
-            (write(), state.stage(cache_path))
-        } else {
-            std::thread::scope(|scope| {
-                let staging = scope.spawn(|| state.stage(cache_path));
-                (write(), staging.join().unwrap_or(false))
-            })
-        };
-        publish(&state, output, cache_path, transaction, written, stated)?;
+        write_and_publish(&state, (output, cache_path, transaction), parallel, write)?;
         timer.phase("replace-write");
         bald_fast_relink_commit::commit_foreign(cache, changes, &dirty);
         bald_input_cache_state::set_recent_fast_relink_best_effort(cache, true);
