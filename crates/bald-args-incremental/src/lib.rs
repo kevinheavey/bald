@@ -59,7 +59,13 @@ pub fn cargo_test_or_script(crate_name: Option<&std::ffi::OsStr>, bin_name: bool
 
 impl Default for Hints {
     fn default() -> Self {
-        Self { requested: None, allowed: true, compiler_optimized: false, cargo_test_or_script: false, debug_info: None }
+        Self {
+            requested: None,
+            allowed: true,
+            compiler_optimized: false,
+            cargo_test_or_script: false,
+            debug_info: None,
+        }
     }
 }
 
