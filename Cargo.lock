@@ -3812,6 +3812,7 @@ dependencies = [
  "bald-input-cache-check",
  "bald-input-cache-io",
  "memmap2",
+ "tempfile",
 ]
 
 [[package]]

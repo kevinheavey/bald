@@ -289,7 +289,7 @@ impl Writer {
 
 /// The absence of the entire trailer denotes a legacy state. A known
 /// empty selection writes an explicit zero count.
-fn write_members(selected: Option<&[impl AsRef<[u8]>]>, mut write: impl FnMut(&[u8])) {
+pub fn write_members(selected: Option<&[impl AsRef<[u8]>]>, mut write: impl FnMut(&[u8])) {
     if let Some(members) = selected {
         write(&(members.len() as u64).to_le_bytes());
         for key in members {
@@ -298,6 +298,19 @@ fn write_members(selected: Option<&[impl AsRef<[u8]>]>, mut write: impl FnMut(&[
             write(bytes);
         }
     }
+}
+
+/// Visit the exact owner keys stored in the trailing member list. A
+/// missing trailer returns false and an authoritative empty list returns true.
+pub fn read_members<'a>(trailer: &'a [u8], mut key: impl FnMut(&'a [u8]) -> Option<()>) -> Option<bool> {
+    let mut r = Reader(trailer);
+    if r.0.is_empty() {
+        return Some(false);
+    }
+    for _ in 0..r.count()? {
+        key(r.bytes()?)?;
+    }
+    r.0.is_empty().then_some(true)
 }
 
 struct Reader<'a>(&'a [u8]);
@@ -319,15 +332,6 @@ impl<'a> Reader<'a> {
         // Every counted record takes at least eight bytes.
         (count <= self.0.len() / 8).then_some(count)
     }
-    fn members(mut self, mut key: impl FnMut(&'a [u8]) -> Option<()>) -> Option<bool> {
-        if self.0.is_empty() {
-            return Some(false);
-        }
-        for _ in 0..self.count()? {
-            key(self.bytes()?)?;
-        }
-        self.0.is_empty().then_some(true)
-    }
     fn area(&mut self) -> Option<Area> {
         Some(Area { vaddr: self.u64()?, offset: self.u64()?, used: self.u64()?, capacity: self.u64()? })
     }
@@ -338,24 +342,37 @@ impl State {
     /// put there: a patch of a large image writes its 15 MB while it
     /// writes the output.
     pub fn stage(&self, cache: &std::path::Path) -> bool {
-        // The last state goes first: the file system writes a file out
-        // before it lets it take another's name, 40 ms of the 15 MB, and
-        // takes a name no file has at once. A patch that stops between
-        // leaves no state, as one that stops before its first is saved.
-        let _ = std::fs::remove_file(bald_input_cache_io::side_file(cache, ".elf-replace"));
+        // An archive ledger still describes the published image throughout
+        // staging. Keep it until atomic replacement. Large optional state
+        // can unlink first to avoid writeback on rename over an existing file.
+        if self.selected_members.is_none() {
+            let _ = std::fs::remove_file(beside(cache));
+        }
         std::fs::write(bald_input_cache_io::side_file(cache, ".elf-replace.tmp"), self.encode()).is_ok()
     }
     /// Put the state `stage` wrote (`written`) in its place; with none
     /// written, or no putting it there, no state is left, nor the proof
     /// of hidden calls that went with the last.
     pub fn staged(cache: &std::path::Path, written: bool) -> bool {
-        let saved = bald_input_cache_io::side_file(cache, ".elf-replace");
+        Self::finish_stage(cache, written, false)
+    }
+
+    /// Publish a required ledger atomically or retain the last complete one.
+    pub fn publish_stage(&self, cache: &std::path::Path, written: bool) -> bool {
+        Self::finish_stage(cache, written, self.selected_members.is_some())
+    }
+
+    fn finish_stage(cache: &std::path::Path, written: bool, keep_prior: bool) -> bool {
+        let saved = beside(cache);
         let temporary = bald_input_cache_io::side_file(cache, ".elf-replace.tmp");
         if written && std::fs::rename(&temporary, &saved).is_ok() {
             return true;
         }
-        let _ = (std::fs::remove_file(&temporary), std::fs::remove_file(&saved));
-        let _ = calls::invalidate(cache);
+        let _ = std::fs::remove_file(&temporary);
+        if !keep_prior {
+            let _ = std::fs::remove_file(&saved);
+            let _ = calls::invalidate(cache);
+        }
         false
     }
     /// Add `verified` to the members the state knows unchanged; a member a
@@ -370,7 +387,7 @@ impl State {
         self.unchanged = known.into_iter().collect();
     }
     pub fn save(&self, cache: &std::path::Path) -> bool {
-        Self::staged(cache, self.stage(cache))
+        self.publish_stage(cache, self.stage(cache))
     }
     /// Recognize an output's state header without decoding its body.
     fn identifies(bytes: &[u8], generation: &[u8; 16], output_size: u64) -> bool {
@@ -655,7 +672,7 @@ impl State {
             state.unchanged.push((key, r.u64()?));
         }
         let mut members = Vec::new();
-        if r.members(|key| {
+        if read_members(r.0, |key| {
             members.push(std::str::from_utf8(key).ok()?.to_owned());
             Some(())
         })? {

@@ -15,3 +15,21 @@ fn membership_round_trips_even_when_empty() {
         assert!(State::decode(&damaged).is_none());
     }
 }
+
+#[test]
+fn cancellation_or_staging_failure_preserves_the_published_ledger() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join("cache");
+    let published = bald_elf_replace_state::beside(&cache);
+    let previous = State { selected_members: Some(vec!["lib.a(old.o)".into()]), ..State::default() };
+    let next = State { selected_members: Some(Vec::new()), ..State::default() };
+    assert!(previous.save(&cache));
+    assert!(next.stage(&cache));
+    assert_eq!(std::fs::read(&published).unwrap(), previous.encode());
+    assert!(!next.publish_stage(&cache, false));
+    assert_eq!(std::fs::read(&published).unwrap(), previous.encode());
+    assert!(next.save(&cache));
+    std::fs::create_dir(dir.path().join("cache.elf-replace.tmp")).unwrap();
+    assert!(!previous.save(&cache));
+    assert_eq!(std::fs::read(&published).unwrap(), next.encode());
+}

@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 
 from elf_facts import Elf
-from static_elf_verification import require, section
+from static_elf_verification import require, section, verify_policy_harnesses
 from verify_static_relink_image import compare
 from static_relink_benchmark import timings
 
@@ -35,11 +35,12 @@ def verify_edit(work, linker, objects, env, stage, expected, mode="replace-link"
     result = subprocess.run([linker, "--incremental", "--stats", "--no-fork", "--threads=1",
                              "--build-id=none", "-o", "out", *args], cwd=work, env=env,
                             capture_output=True, text=True, check=True)
-    if stage:
+    if stage and mode is not None:
         require(f"bald: {mode}:" in result.stderr, result.stderr)
     compare(work, objects, gc=True)
     for image in ("out", "fresh"):
         require(subprocess.run([work / image]).returncode == expected, image)
+    return result.stderr
 
 
 def history(work, linker, layout):
@@ -57,11 +58,21 @@ def history(work, linker, layout):
         else:
             objects.extend(["a.o", "b.o"])
     env = dict(os.environ, BALD_CACHE=str(work / "cache"), BALD_INTERNAL_REPLACE_SPACING="0")
-    revisions = [False, True, False, True] if layout == "archive" else [True, False, True]
+    revisions = [False, True, False, True] if layout in ("archive", "archive-staging") else [True, False, True]
     for stage, live in enumerate(revisions):
         body = "jmp a" if live else "mov $9,%eax\nret"
         assemble(work, "choose", function("choose", body + "\n.fill 16-(.-choose),1,0x90") + (a + b if layout == "same-object" else ""))
-        verify_edit(work, linker, objects, env, stage, 7 if live else 9)
+        if layout == "archive-staging" and stage == 2:
+            temporary = work / "cache.elf-replace.tmp"
+            temporary.mkdir()
+            try:
+                diagnostic = verify_edit(work, linker, objects, env, stage, 7 if live else 9, mode=None)
+                require("the patched output or its state could not be written" in diagnostic, diagnostic)
+                require("bald: replace-link:" not in diagnostic, diagnostic)
+            finally:
+                temporary.rmdir()
+        else:
+            verify_edit(work, linker, objects, env, stage, 7 if live else 9)
 
 
 def changed_archive(work, driver):
@@ -349,7 +360,7 @@ def graph_histories(root, driver):
     return linked
 
 
-def benchmark(root, baseline, candidate, pairs, extra, layout, calibrate):
+def benchmark(root, baseline, candidate, pairs, extra, layout, calibrate, default_threads=False):
     # Use the normal spacing policy for timings. Assembly and editing are
     # outside the clock, and both binaries see the same paths and input bytes.
     assemble(root, "entry", function("_start", "call choose\nmov %eax,%edi\nmov $60,%eax\nsyscall"))
@@ -368,22 +379,66 @@ def benchmark(root, baseline, candidate, pairs, extra, layout, calibrate):
         variants.append((root / "choose.o").read_bytes())
     stages = [("cold", 0, ()), ("null", None, ("null-link",)), ("remove", 1, ("replace-link",)),
               ("byte edit", 2, ("patch-link", "replace-link")), ("restore", 0, ("replace-link",))]
-    args = ["--incremental", "--no-fork", "--threads=1", "--build-id=none", "-static", "--gc-sections",
+    threads = [] if default_threads else ["--threads=1"]
+    args = ["--incremental", "--no-fork", *threads, "--build-id=none", "-static", "--gc-sections",
             "--eh-frame-hdr", "-e", "_start", "-o", "out", "entry.o", "choose.o", *objects,
             *[name + ".o" for name in others]]
     inputs = [("choose.o", data) for data in variants]
-    label = f"{layout}, {extra} unrelated objects, {candidate.name}"
+    policy = "default workers" if default_threads else "one worker"
+    label = f"{layout}, {extra} unrelated objects, {candidate.name}, {policy}"
     structural = {"remove", "restore"} if layout == "archive" else set()
     timings(root, (baseline, candidate), args, inputs, stages, pairs, label, structural, calibrate)
+
+
+def proofs():
+    root = Path(__file__).resolve().parents[1]
+    for model, answers in [
+        ("static-section-gc", ["unsat"] * 4), ("static-gc-detached", ["unsat"] * 4),
+        ("static-archive-selection", ["unsat"] * 5), ("static-archive-history", ["unsat"] * 2 + ["sat"] * 3),
+    ]:
+        checked = subprocess.run(["z3", root / "verification" / (model + ".smt2")],
+                                 capture_output=True, text=True, check=True)
+        require(checked.stdout.splitlines() == answers, f"{model}: {checked.stdout}")
+    for crate, target, harnesses, covers in [
+        ("bald-input-facts", "--tests", ["standalone_function_rejects_another_contribution"],
+         ["ordinary standalone function certified"]),
+        ("bald-elf-replace-reach", "--tests", ["reachable_sections_are_exactly_the_least_closed_set",
+         "positional_members_match_fresh_command_line_scan", "winning_definition_agrees_with_ranking_the_loaded_owners",
+         "elf_relocation_rows_determine_live_sections"], ["an unrooted mutual cycle stays dead",
+         "a backward demand misses a passed archive", "two selected strong definitions conflict",
+         "reachable truncated relocation table"]),
+        ("bald-elf-replace-moves", "--tests", ["archive_patch_matches_fresh_scans_after_two_edits",
+         "weak_pointer_bytes_follow_archive_selection_across_edits", "selected_symbol_owners_survive_population_compaction",
+         "elf_archive_edit_preserves_live_weak_field_and_membership"], ["both members return after retirement",
+         "retired pointer is rewritten", "a surviving provider follows a discarded owner",
+         "demand in dead code extracts the member and the weak observer keeps its definition live"]),
+        ("bald-elf-replace-spans", "--tests", ["exclusive_entries_cannot_share_a_byte_with_another_owner"],
+         ["both owners claim the last address"]),
+        ("bald-elf-replace-state", "--lib", ["published_membership_recovers_exactly_the_selected_owners"],
+         ["authoritative empty ledger survives publication"]),
+        ("bald-elf-replace-resolve", "--lib", ["symbol_bindings_reach_the_serialized_pointer"],
+         ["replaced definition overrides stale address"]),
+        ("bald-elf-replace-symtab", "--lib", ["live_owners_publish_the_winning_body_and_pin"],
+         ["a pinned global moves to another output section"]),
+        ("bald-elf-replace-unwind", "--lib", ["rewritten_unwind_table_matches_fresh_rows",
+         "indexed_fde_retirement_matches_filtering_the_live_functions"], ["same function PC now finds its new FDE",
+         "both FDEs for a common PC retire"]),
+        ("bald-elf-replace-reloc", "--tests", ["raw_static_section_" + k for k in ("pc32", "plt32", "64")],
+         ["second symbol supplies written byte", "maximal offset rejected"]),
+    ]:
+        verify_policy_harnesses(harnesses, covers, package=crate, target=target,
+                                extra_args=("--no-assertion-reach-checks",))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("linker", type=Path)
     parser.add_argument("--benchmark-against", type=Path)
+    parser.add_argument("--proofs", action="store_true", help="also check the Kani and SMT obligations")
     parser.add_argument("--graph-histories", action="store_true", help="also check every edit edge in a four-bit ELF input graph")
     parser.add_argument("--benchmark-layout", choices=("direct", "archive"), default="direct")
     parser.add_argument("--calibrate", action="store_true", help="measure baseline against itself before comparing binaries")
+    parser.add_argument("--benchmark-default-threads", action="store_true", help="time the default worker policy")
     parser.add_argument("--benchmark-driver", choices=("ld.bfd", "ld.lld"), default="ld.bfd")
     parser.add_argument("--pairs", type=int, default=40)
     parser.add_argument("--other-objects", type=int, default=120)
@@ -391,12 +446,14 @@ def main():
     if args.pairs < 1 or args.other_objects < 0:
         parser.error("pairs must be positive and other-objects must be nonnegative")
     binary = args.linker.resolve(strict=True)
+    if args.proofs:
+        proofs()
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         for flavor in ("ld.bfd", "ld.lld"):
             driver = root / flavor
             driver.symlink_to(binary)
-            for layout in ("same-object", "separate-objects", "archive", "archive-cold-live", "changed-archive", "transferred-member", "dead-demand", "weak-archive", "weak-cold-empty", "two-archives", "interleaved", "standalone"):
+            for layout in ("same-object", "separate-objects", "archive", "archive-staging", "archive-cold-live", "changed-archive", "transferred-member", "dead-demand", "weak-archive", "weak-cold-empty", "two-archives", "interleaved", "standalone"):
                 work = root / (flavor + "-" + layout)
                 work.mkdir()
                 if layout == "standalone":
@@ -436,7 +493,7 @@ def main():
         work = root / "lazy-chain"
         work.mkdir()
         lazy_chain(work, root / "ld.lld")
-    print("Verified 106 GC images with 78 structural patches and two null archive edits, 46 archive-order images with 31 structural patches, a duplicate-definition error and a backward-demand control.", flush=True)
+    print("Verified 114 GC images with 82 structural patches, two null archive edits and two failed state writes recovered by full links, 46 archive-order images with 31 structural patches, a duplicate-definition error and a backward-demand control.", flush=True)
     if args.benchmark_against:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -446,7 +503,8 @@ def main():
                 driver = root / name / args.benchmark_driver
                 driver.symlink_to(path.resolve(strict=True))
                 drivers.append(driver)
-            benchmark(root, *drivers, args.pairs, args.other_objects, args.benchmark_layout, args.calibrate)
+            benchmark(root, *drivers, args.pairs, args.other_objects, args.benchmark_layout, args.calibrate,
+                      args.benchmark_default_threads)
 
 
 if __name__ == "__main__":

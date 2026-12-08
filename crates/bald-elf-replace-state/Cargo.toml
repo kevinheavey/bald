@@ -14,5 +14,8 @@ bald-input-cache-check.workspace = true
 bald-input-cache-io.workspace = true
 memmap2.workspace = true
 
+[dev-dependencies]
+tempfile.workspace = true
+
 [lints]
 workspace = true

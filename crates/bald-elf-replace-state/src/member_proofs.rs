@@ -1,4 +1,4 @@
-use super::{Reader, write_members};
+use super::{read_members, write_members};
 
 /// Given a checksummed state, decoding its trailer recovers exactly the
 /// selected owners, in order. A known empty selection survives publication.
@@ -21,7 +21,7 @@ fn published_membership_recovers_exactly_the_selected_owners() {
         }
     });
     let mut read = 0;
-    let recovered = Reader(&wire[..used]).members(|key| {
+    let recovered = read_members(&wire[..used], |key| {
         let expected = selected[read];
         assert!(key.len() == expected.len());
         for (i, byte) in key.iter().enumerate() {

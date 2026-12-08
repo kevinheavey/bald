@@ -48,10 +48,10 @@ pub fn write_and_publish(
     };
     let required = state.selected_members.is_some();
     if written.is_err() || (required && !staged) || transaction.publish().is_err() {
-        let _ = (transaction.discard(output), State::staged(cache_path, false));
+        let _ = (transaction.discard(output), state.publish_stage(cache_path, false));
         return Err("the patched output or its state could not be written".into());
     }
-    let saved = State::staged(cache_path, staged);
+    let saved = state.publish_stage(cache_path, staged);
     if required && !saved {
         return Err("cannot publish the selected archive members".into());
     }
