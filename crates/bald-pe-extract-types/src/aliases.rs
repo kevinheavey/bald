@@ -23,6 +23,8 @@ pub struct ScannedAliases {
     weak_after: Vec<usize>,
     weak_order: Vec<usize>,
     weak: rustc_hash::FxHashSet<usize>,
+    /// The command line's objects and a restart's state with their definitions marked.
+    pub eager_state: Option<(Vec<(usize, usize)>, bald_archive_extract::IdState)>,
 }
 
 fn key(object: &ParsedCoff<'_>) -> (usize, usize) {

@@ -92,7 +92,7 @@ dependencies = [
 
 [[package]]
 name = "bald-archive-extract"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "bald-archive-providers",
