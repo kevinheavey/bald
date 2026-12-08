@@ -224,6 +224,7 @@ impl DefaultLibraryCache {
 /// load `foo` for `/DEFAULTLIB:foo /NODEFAULTLIB:foo`, but suppress it when the
 /// two directives appear in the opposite order. `/INFERASANLIBS` libraries
 /// follow every requested library, as [`bald_pe_asan_libs`] describes.
+/// `objects_only`: only a library an object names, ahead of every other kind.
 pub fn next_pe_default_library(
     objects: &[ParsedCoff<'_>],
     cache: &mut DefaultLibraryCache,
@@ -231,6 +232,7 @@ pub fn next_pe_default_library(
     suppress_all: bool,
     lld_link: bool,
     recorder: bald_input_cache_state::CacheRecorder<'_>,
+    objects_only: bool,
 ) -> Result<Option<(PathBuf, String, bool)>> {
     // GNU ld ignores MSVC's default-library directives.
     if !lld_link {
@@ -304,12 +306,18 @@ pub fn next_pe_default_library(
         }
         // link.exe adds the runtime once it knows the CRT, before it searches
         // the libraries the CRT names: the static thunk replaces their `free`.
+        if asan.requested() && objects_only {
+            return Ok(None);
+        }
         if asan.requested()
             && let Some(found) =
                 infer_asan(&asan, cache, &mut visited_names, (dirs, recorder), (suppress_all, &suppressed))?
         {
             return Ok(Some(found));
         }
+    }
+    if objects_only {
+        return Ok(from_objects.filter(|_| !cache.command_line_read).map(|(path, source)| (path, source, false)));
     }
     if from_objects.is_none() || cache.command_line_read {
         for name in command_line {
@@ -325,6 +333,30 @@ pub fn next_pe_default_library(
     }
     // Every object's directives were read: none named a new library.
     infer_asan(&asan, cache, &mut visited_names, (dirs, recorder), (suppress_all, &suppressed))
+}
+
+/// Add the next default library and, if `batch`, those objects name after it
+/// (each symbol still binds to the first defining library, as lld-link reads
+/// them in turn): one extraction round, not one each. Whether any was added.
+pub fn add_next_pe_default_libraries<'a>(
+    objects: &[ParsedCoff<'_>],
+    cache: &mut DefaultLibraryCache,
+    (dirs, suppress_all, lld_link): (&[PathBuf], bool, bool),
+    (recorder, batch): (bald_input_cache_state::CacheRecorder<'_>, bool),
+    (paths, datas, origins): (&mut Vec<PathBuf>, &mut Vec<&'a [u8]>, &mut FxHashMap<PathBuf, u32>),
+    read: impl Fn(&Path) -> Result<&'a [u8]>,
+) -> Result<bool> {
+    let mut added = false;
+    while (batch || !added)
+        && let Some((path, source, whole)) =
+            next_pe_default_library(objects, cache, dirs, suppress_all, lld_link, recorder, added)?
+    {
+        let data = read(&path)
+            .map_err(|e| e.context(format!("cannot read default library {} requested by {source}", path.display())))?;
+        cache.add((paths, datas), (path, data, whole), origins)?;
+        added = true;
+    }
+    Ok(added)
 }
 
 /// The next `/INFERASANLIBS` library not yet loaded, if any.
