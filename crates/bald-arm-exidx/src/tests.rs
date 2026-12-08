@@ -2,18 +2,22 @@ use super::{Description, table_references, unwind_kind};
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_elf_arm::EXIDX_CANTUNWIND;
 
+fn exidx_section(addr: u64, size: u64) -> super::OutputSection {
+    let mut outputs = bald_layout_script_types::OutSecs::default();
+    let id = outputs.get_script_sec(b".ARM.exidx", bald_elf_types::SHF_ALLOC, bald_elf_arm::SHT_ARM_EXIDX, 0);
+    let mut section = outputs.secs.swap_remove(id.index());
+    section.addr = addr;
+    section.size = size;
+    section
+}
+
 #[test]
 fn rewriting_unwind_inputs_preserves_adjacent_output_contents() {
-    use bald_layout_script_types::OutSecs;
-    let mut outputs = OutSecs::default();
-    let id = outputs.get_script_sec(b".ARM.exidx", 2, 0x7000_0001, 0);
-    let section = &mut outputs.secs[id];
-    section.addr = 0x2000;
-    section.size = 40;
+    let section = exidx_section(0x2000, 40);
     let mut image = vec![0xa5; 40];
     super::write_table(
         &mut image,
-        section,
+        &section,
         &[(8, 16)],
         vec![(0x1000, 0x80b0_b0b0, None, true), (0x1020, EXIDX_CANTUNWIND, None, false)],
         false,
@@ -103,17 +107,12 @@ fn prel31_range_checks_signed_bounds_and_32_bit_wrap() {
 
 #[test]
 fn unused_leading_slots_repeat_real_coverage_without_changing_lookup() {
-    use bald_layout_script_types::OutSecs;
     for merge in [false, true] {
-        let mut outputs = OutSecs::default();
-        let id = outputs.get_script_sec(b".ARM.exidx", 2, 0x7000_0001, 0);
-        let section = &mut outputs.secs[id];
-        section.addr = 0x4000;
-        section.size = 40;
+        let section = exidx_section(0x4000, 40);
         let mut image = vec![0; 40];
         super::write_table(
             &mut image,
-            section,
+            &section,
             &[],
             vec![
                 (0x1000, EXIDX_CANTUNWIND, None, false),
@@ -150,16 +149,11 @@ fn unused_leading_slots_repeat_real_coverage_without_changing_lookup() {
 
 #[test]
 fn used_leading_thunk_and_real_cantunwind_remain_required() {
-    use bald_layout_script_types::OutSecs;
-    let mut outputs = OutSecs::default();
-    let id = outputs.get_script_sec(b".ARM.exidx", 2, 0x7000_0001, 0);
-    let section = &mut outputs.secs[id];
-    section.addr = 0x4000;
-    section.size = 32;
+    let section = exidx_section(0x4000, 32);
     let mut image = vec![0; 32];
     super::write_table(
         &mut image,
-        section,
+        &section,
         &[],
         vec![
             (0x1000, EXIDX_CANTUNWIND, None, true),
@@ -211,19 +205,14 @@ fn walk_names_the_input_entries_it_drops() {
 
 #[test]
 fn spare_slots_use_later_boundaries_before_repeating_leading_coverage() {
-    use bald_layout_script_types::OutSecs;
     for (merge, slots) in [(true, 4), (false, 5)] {
-        let mut outputs = OutSecs::default();
-        let id = outputs.get_script_sec(b".ARM.exidx", 2, 0x7000_0001, 0);
-        let section = &mut outputs.secs[id];
-        section.addr = 0x4000;
-        section.size = slots * 8;
+        let section = exidx_section(0x4000, slots * 8);
         let mut image = vec![0; section.size as usize];
         let entries = std::iter::once((0x1000, EXIDX_CANTUNWIND, None, false))
             .chain((0..4).map(|i| (0x1100 + i * 0x10, 0x80a8b0b0, None, true)))
             .chain(std::iter::once((0x1140, EXIDX_CANTUNWIND, None, false)))
             .collect();
-        super::write_table(&mut image, section, &[], entries, false, merge, None).unwrap();
+        super::write_table(&mut image, &section, &[], entries, false, merge, None).unwrap();
         let rows: Vec<_> = image
             .as_chunks::<8>()
             .0
