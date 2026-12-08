@@ -72,6 +72,8 @@ reference linkers and known limitations.
 - `--emit-relocs` is refused with `-s`/`--strip-all` (outside `-r`), as by lld.
 - Under `-z start-stop-gc` marker references retain nothing (bald omits GNU
   ld's repeated-reference retention), but an explicit `-u` of a marker does.
+- Both ELF drivers define GNU ld's hidden `.startof.SEC` and `.sizeof.SEC`
+  for any output section a reference names (LLD leaves them undefined).
 
 ### Relocations and TLS (x86-64)
 
