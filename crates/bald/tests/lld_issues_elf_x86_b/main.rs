@@ -365,7 +365,6 @@ fn lld_85616_split_stack_with_patchable_entry_links() {
 /// object also defining `foo`, was a duplicate-symbol error; GNU ld and gold
 /// link it, the just-symbols definitions being absolute addresses only.
 #[test]
-#[ignore = "Bald shares LLD #86047: --just-symbols definitions clash with object definitions as duplicates"]
 fn lld_86047_just_symbols_do_not_clash_with_object_definitions() {
     if !ready(&["llvm-mc"]) {
         return;
