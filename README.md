@@ -96,6 +96,13 @@ run it under the name `ld.bfd`. With GCC, put a link named `ld.bfd` that
 points to Bald in the `-B` directory and pass `-fuse-ld=bfd`. With Clang,
 pass `--ld-path=/path/to/ld.bfd`.
 
+This includes the name `ld`. On most Linux systems `ld` is GNU ld, and GCC
+runs it by default, but Bald installed as `ld` still behaves like LLD. Builds
+that depend on GNU ld's own conventions, such as taking the run path from
+`LD_RUN_PATH` or the command-line order rules of `--as-needed`, need the
+`ld.bfd` name. Where GNU ld and LLD disagree and one of them is simply wrong,
+Bald does the right thing under every name.
+
 ### Cargo
 
 Make your `.cargo/config.toml` look something like this:
