@@ -74,6 +74,15 @@ fn no_crash(out: &Output) -> String {
     stderr
 }
 
+/// A compiler driver (`gcc`, `g++`, `aarch64-linux-gnu-gcc`, ...) that
+/// links with Bald's GNU personality.
+fn driver(t: &TestDir, compiler: &str) -> Command {
+    let mut command = Command::new(compiler);
+    command.arg(format!("-B{}", bald_as_ld(t).display())).arg("-fuse-ld=bfd").current_dir(t.dir.path());
+    bald_as(bald_as_ld(t).as_path(), "ld.bfd");
+    command
+}
+
 fn tool_stdout(tool: &str, args: &[&str], file: &Path) -> String {
     let out = Command::new(tool).args(args).arg(file).output().unwrap();
     assert!(out.status.success(), "{tool} {args:?}: {}", String::from_utf8_lossy(&out.stderr));
@@ -85,4 +94,16 @@ fn objdump(args: &[&str], file: &Path) -> String {
     tool_stdout("objdump", args, file)
 }
 
+/// `nm <args> <file>`.
+fn nm(args: &[&str], file: &Path) -> String {
+    tool_stdout("nm", args, file)
+}
+
+/// Run `exe` under `qemu` (`qemu-aarch64-static`, ...) with `-L sysroot`.
+fn qemu_run(qemu: &str, sysroot: &str, exe: &Path) -> Output {
+    Command::new(qemu).args(["-L", sysroot]).arg(exe).output().unwrap()
+}
+
 mod b46;
+mod b47;
+mod b48;
