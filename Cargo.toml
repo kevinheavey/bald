@@ -808,6 +808,7 @@ bald-output-plt-ppc64 = { path = "crates/bald-output-plt-ppc64", version = "1.0.
 bald-output-policy = { path = "crates/bald-output-policy", version = "1.2.0" }
 bald-output-populate = { path = "crates/bald-output-populate", version = "1.0.0" }
 bald-output-prepare = { path = "crates/bald-output-prepare", version = "1.0.0" }
+bald-output-oversized = { path = "crates/bald-output-oversized", version = "1.0.0" }
 bald-output-prepopulate = { path = "crates/bald-output-prepopulate", version = "1.0.0" }
 bald-output-record-copy = { path = "crates/bald-output-record-copy", version = "1.0.0" }
 bald-output-records = { path = "crates/bald-output-records", version = "1.0.0" }
