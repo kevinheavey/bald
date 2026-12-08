@@ -7,7 +7,6 @@ use crate::support::{Case, section, section_bytes, stderr, symbol_value};
 /// parse it ("`)` expected, but got `(`"); GNU ld accepts it and sorts the
 /// matching input sections by file name.
 #[test]
-#[ignore = "Bald shares LLD #115266: ld.lld mode refuses SORT around a file-name pattern"]
 fn lld_115266_sort_around_file_name_pattern_is_parsed() {
     let Some(c) = Case::new(&["llvm-mc", "llvm-readelf"]) else { return };
     let ctor = |byte: u8| format!(".section .ctors,\"aw\"\n.byte {byte:#x}\n");
@@ -25,7 +24,6 @@ fn lld_115266_sort_around_file_name_pattern_is_parsed() {
 /// only the gaps after it (GNU ld's documented behaviour); LLD fills every
 /// gap with the last FILL's pattern.
 #[test]
-#[ignore = "Bald shares LLD #130058: ld.lld mode fills every gap with the last FILL pattern"]
 fn lld_130058_each_fill_covers_only_later_gaps() {
     let Some(c) = Case::new(&["llvm-mc", "llvm-readelf"]) else { return };
     let Some(empty) = c.mc("aarch64", "empty.s", "", &[]) else { return };
@@ -74,7 +72,6 @@ fn lld_140514_dot_advances_between_sections_placed_at_dot() {
 /// (`.bss ADDR(.x) (OVERLAY) : { __bss_start = .; ... }`, as U-Boot does),
 /// `.` must start at that address as in GNU ld. LLD counts it from zero.
 #[test]
-#[ignore = "Bald shares LLD #202266: `.` counts from zero inside a non-SHF_ALLOC section"]
 fn lld_202266_dot_in_nonalloc_section_starts_at_its_address() {
     let Some(c) = Case::new(&["llvm-mc", "llvm-readelf"]) else { return };
     let source = ".globl _start\n.text\n_start: .word 0\n.section .relinfo,\"a\"\n.word 1,2,3,4\n\

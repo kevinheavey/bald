@@ -216,7 +216,6 @@ fn lld_60310_conflicting_lto_module_flags_fail_cleanly() {
 /// ld's rules for hex-literal fills (the bytes of the literal, repeated);
 /// LLD filled with the 4-byte big-endian word 00 00 00 ff.
 #[test]
-#[ignore = "Bald shares LLD #63919: `=0xFF` fills with 00 00 00 ff instead of ff bytes"]
 fn lld_63919_one_byte_fill_expression_repeats_the_byte() {
     if !ready(&["llvm-mc"]) {
         return;

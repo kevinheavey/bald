@@ -51,10 +51,13 @@ fn lld_restores_nonalloc_dot_without_restoring_the_current_output_owner() {
                     String::from_utf8_lossy(name)
                 );
             }
-            assert_eq!(outputs[2].addr, 0);
-            assert_eq!(pass.symbols[b"inside".as_slice()], 0);
-            assert_eq!(pass.symbols[b"inside_end".as_slice()], 1);
-            assert_eq!(pass.symbols[b"inside_abs".as_slice()], 0);
+            // A non-SHF_ALLOC section counts from 0 unless given an address
+            // (LLD #202266: LLD counted from 0 anyway).
+            let base = if address.is_empty() { 0 } else { 0x880123 };
+            assert_eq!(outputs[2].addr, base);
+            assert_eq!(pass.symbols[b"inside".as_slice()], base);
+            assert_eq!(pass.symbols[b"inside_end".as_slice()], base + 1);
+            assert_eq!(pass.symbols[b"inside_abs".as_slice()], base);
             assert_eq!(pass.symbol_sections[b"inside_abs".as_slice()], SymbolSection::Absolute);
             assert_eq!(pass.symbols[b"absolute".as_slice()], 0x401030);
             assert_eq!(pass.symbol_sections[b"absolute".as_slice()], SymbolSection::Absolute);
