@@ -61,12 +61,12 @@ impl<'t> Tables<'t> {
             let elf = Elf::parse(table.member.data)?;
             let key = table.member.recorded.as_ref()?;
             let state = records.get(stable(key).as_str());
-            // Replaced objects do not record section indices. Keep the
-            // conservative binding proof for them and shared-library inputs.
-            if elf.header.kind != ET_REL || state.is_some_and(|o| o.present.is_none()) {
+            // A re-placed object's `placed` tells its laid-out sections; without it, or a library's, all count.
+            if elf.header.kind != ET_REL || state.is_some_and(|o| o.present.is_none() && o.placed.is_empty()) {
                 return Some((symbols.values().filter(|_| !strict).map(|&(name, _)| name).collect(), Vec::new()));
             }
             let live: FxHashSet<usize> = match state {
+                Some(object) if object.present.is_none() => object.placed.iter().map(|&(i, _)| i as usize).collect(),
                 Some(object) => object.present.as_ref()?.iter().map(|&(i, _)| i as usize).collect(),
                 None => {
                     let entry = shelf.loaded.index.get(key.as_bytes())?;
