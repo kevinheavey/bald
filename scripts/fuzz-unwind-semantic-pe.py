@@ -183,7 +183,9 @@ class Tables:
         if self.image.machine == pe_verify.AMD64:
             for i in range(size // 12):
                 begin, end, unwind = self.u32s(rva + 12 * i, 3)
-                found[self.symbol(begin)] = {"end": self.symbol(end), **self.x64_unwind(unwind)}
+                # A length, not the symbol at the end: what follows a function
+                # is layout, which the real runtime's archive members leave open.
+                found[self.symbol(begin)] = {"length": end - begin, **self.x64_unwind(unwind)}
         else:
             for i in range(size // 8):
                 begin, word = self.u32s(rva + 8 * i, 2)

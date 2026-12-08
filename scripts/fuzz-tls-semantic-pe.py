@@ -101,14 +101,19 @@ def entry_source(variables, touches, native):
              *(f"extern _Thread_local int t_{variable['id']};" for variable in variables),
              *(f"int u{unit}_touch(int);" for unit in sorted({unit for unit, _k in touches}))]
     if native:
-        lines += ["static unsigned long __stdcall worker(void *unused) {", *sequence, "  return 0;", "}"]
+        lines.append("static unsigned long __stdcall worker(void *);")
     lines += ["void mainCRTStartup(void) {", "  for (int i = 0; i < log_n; i++) put_number(log_[i]);",
               '  put("| ", 2);', *sequence]
     if native:
         # The first thread's copies, after the second thread's run, are its own.
         lines += ['  put("| ", 2);', "  WaitForSingleObject(CreateThread(0, 0, worker, 0, 0, 0), 0xffffffff);",
                   '  put("| ", 2);', *show]
-    lines += ["  ExitProcess(log_n);", "}", '__asm__("' + "\\n".join(TLSSUP) + '\\n");']
+    lines += ["  ExitProcess(log_n);", "}"]
+    if native:
+        # After the entry point, so the object names the archive members'
+        # functions in the same order as an emulated run's.
+        lines += ["static unsigned long __stdcall worker(void *unused) {", *sequence, "  return 0;", "}"]
+    lines += ['__asm__("' + "\\n".join(TLSSUP) + '\\n");']
     return "\n".join(lines) + "\n"
 
 
@@ -219,6 +224,27 @@ def misaligned(case, image, alignments):
     return f"misaligned {wrong}" if wrong else None
 
 
+def archive_order(ran, want, anchors):
+    """The reference's run as the expectation, if it differs from the model's
+    only in the order of archive members' callbacks; otherwise None. Which of
+    two members a link extracts first (lld-link stores them reversed) is the
+    reference's to say, and callbacks commute: each moves its own variable."""
+    if ran[:2] != want[:2]:
+        return None
+    got, model = ran[2].split("| ", 1), want[2].split("| ", 1)
+    if len(got) != 2 or len(model) != 2:
+        return None
+    attached, expected = got[0].split(), model[0].split()
+    rest, expected_rest = got[1].split(), model[1].split()
+    detached = [str(-int(identifier)) for identifier in attached]
+    if (sorted(attached) != sorted(expected) or len(rest) != len(expected_rest)
+            or rest[len(rest) - len(detached):] != detached
+            or rest[:len(rest) - len(detached)] != expected_rest[:len(rest) - len(detached)]):
+        return None
+    moved = {identifier for identifier, model_id in zip(attached, expected) if identifier != model_id}
+    return ran if all(int(identifier) // 100 - 1 in anchors for identifier in moved) else None
+
+
 def fuzz_case(case, bald, rng, target, mode, native):
     """What differs between bald and the reference, or None."""
     arguments, want, alignments = generate(case, rng, target, mode, native)
@@ -230,6 +256,9 @@ def fuzz_case(case, bald, rng, target, mode, native):
     if reference.returncode:
         raise Failure(f"the reference rejected the case: {reference.stderr.strip()[:300]}")
     ran = execute(case, "ref.exe", output=True, native=native)
+    if ran != want:
+        anchors = json.loads((case / "manifest.json").read_text())["anchors"]
+        want = archive_order(ran, want, anchors) or want
     if ran != want:
         raise Failure(f"the reference printed {ran}, the model {want}")
     problem = misaligned(case, "ref.exe", alignments)
