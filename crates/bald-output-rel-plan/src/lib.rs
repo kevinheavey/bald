@@ -978,8 +978,7 @@ fn plan_for<'link, const LLD: bool>(
     })
 }
 
-/// GNU ld refuses a reference from code or data to a global whose definition
-/// was discarded (only debugging and unwind sections may lose theirs).
+/// GNU ld refuses references to a discarded global outside debug and unwind sections.
 #[cold]
 fn discarded_global(
     files: &[FileRef<'_>],
