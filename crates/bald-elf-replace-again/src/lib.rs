@@ -9,6 +9,7 @@
 //! link writes of them is those bytes with the same fields relocated to
 //! the same values. So the new bytes are written between the fields, and
 //! the image is otherwise the one it was.
+pub mod schedule;
 use bald_elf_replace_image::Image;
 use bald_elf_replace_old::Input;
 use bald_elf_replace_state::State;
@@ -32,7 +33,13 @@ pub struct Plan<'a> {
 /// The patch of `inputs`, if each is an object the `state` records as laid
 /// out again whose edit is a quiet one. `folded` says the link folds
 /// identical code, which bytes decide.
-pub fn plan<'a>(image: &Image<'_>, state: Option<&State>, inputs: &[Input<'a>], folded: bool) -> Option<Plan<'a>> {
+pub fn plan<'a>(
+    image: &Image<'_>,
+    state: Option<&State>,
+    inputs: &[Input<'a>],
+    folded: bool,
+    precomputed: Option<schedule::QuietInput>,
+) -> Option<Plan<'a>> {
     // (After a name changed objects, what each object's storage is takes
     // the proof a patch that lays out makes.)
     let state = state.filter(|state| !folded && !inputs.is_empty() && !state.shared_ownership)?;
@@ -41,13 +48,19 @@ pub fn plan<'a>(image: &Image<'_>, state: Option<&State>, inputs: &[Input<'a>], 
     // (A signature is of all an object's bytes: each on a core of its own.)
     let records: FxHashMap<&str, usize> =
         state.objects.iter().enumerate().map(|(at, object)| (object.key.as_str(), at)).collect();
-    let quiet = |input: &Input<'a>| {
+    let quiet = |input: &Input<'a>, known: Option<schedule::QuietInput>| {
         let at = *records.get(input.key.as_str())?;
         let record = &state.objects[at];
-        let signature = bald_elf_replace_quiet::signature(input.data).filter(|now| now.hash == record.quiet)?;
-        record.present.is_none().then_some((at, signature))
+        let signature = match known.filter(|k| k.matches(input.data)) {
+            Some(known) => known.signature(),
+            None => bald_elf_replace_quiet::signature(input.data)?,
+        };
+        (record.present.is_none() && signature.hash == record.quiet).then_some((at, signature))
     };
-    let signatures: Option<Vec<_>> = inputs.par_iter().map(quiet).collect();
+    let signatures: Option<Vec<_>> = match inputs {
+        [input] => Some(vec![quiet(input, precomputed)?]),
+        many => many.par_iter().map(|input| quiet(input, None)).collect(),
+    };
     for (input, (at, signature)) in inputs.iter().zip(signatures?) {
         let record = &state.objects[at];
         let elf = bald_elf_replace_elf::Elf::parse(input.data)?;
@@ -94,6 +107,7 @@ impl Plan<'_> {
         mut state: State,
         (file, output, transaction): (&std::fs::File, &std::path::Path, &bald_output_io::OutputTransaction),
         (cache, changes): (CacheCommit<'_>, &ForeignChanges),
+        parallel: bool,
         timer: &mut bald_timing::Timer,
     ) -> Result<(), String> {
         timer.phase("replace-plan");
@@ -126,10 +140,14 @@ impl Plan<'_> {
             state.objects[at].hash = hash;
         }
         // (A large program's state is 15 MB: written while the output is.)
-        let (written, stated) = std::thread::scope(|scope| {
-            let staging = scope.spawn(|| state.stage(cache_path));
-            (write(), staging.join().unwrap_or(false))
-        });
+        let (written, stated) = if !parallel {
+            (write(), state.stage(cache_path))
+        } else {
+            std::thread::scope(|scope| {
+                let staging = scope.spawn(|| state.stage(cache_path));
+                (write(), staging.join().unwrap_or(false))
+            })
+        };
         if written.is_err() || transaction.publish().is_err() {
             let _ = (transaction.discard(output), State::staged(cache_path, false));
             return Err("the patched output could not be written".into());

@@ -594,6 +594,29 @@ pub fn changed_objects<'a>(
     changes: &'a ForeignChanges,
     remembered: &[(String, u64)],
 ) -> Result<Found<'a>, String> {
+    let loose_object = |input: &ChangedInput, added: &[String]| -> Option<Result<Input<'a>, String>> {
+        let bytes: &'static [u8] = input.data;
+        let key = (!bytes.starts_with(b"!<arch>\n")).then(|| stable(&input.cache_path))?;
+        let old = match state.and_then(|s| from_state(s, &key)) {
+            Some(old) => changed(old, image, loaded, &key),
+            None if added.contains(&input.cache_path) => Ok(Old::default()),
+            None => from_cache(loaded, image, state, &input.cache_path, None, bytes),
+        };
+        let rekey = Some(stable(&input.path)).filter(|now| *now != key);
+        Some(old.map(|old| Input { key, rekey, hash: bald_input_fingerprint::probe_hash(bytes), data: bytes, old }))
+    };
+    // A lone loose object has no archive members to discover or fingerprint.
+    // Use the same admission bounds and recover its old placement on this thread.
+    if let [input] = changes.files.as_slice()
+        && changes.churn.is_none()
+        && !input.data.starts_with(b"!<arch>\n")
+    {
+        sooner(input.data.len(), image.elf.data.len(), rustc(loaded))?;
+        fewer(1, image.elf.data.len(), loaded)?;
+        if let Some(object) = loose_object(input, &[]) {
+            return Ok((vec![object?], Vec::new()));
+        }
+    }
     let mut found = Vec::new();
     let mut pending = Vec::new();
     let imports = image.import_names();
@@ -687,18 +710,7 @@ pub fn changed_objects<'a>(
     }
     // Where each loose object was, and its hash: for all of them at once.
     // An edit to a C++ template rebuilds an object for every instantiation.
-    let placed = |input: &ChangedInput| -> Option<Result<Input<'a>, String>> {
-        let bytes: &'static [u8] = input.data;
-        let key = (!bytes.starts_with(b"!<arch>\n")).then(|| stable(&input.cache_path))?;
-        let old = match state.and_then(|s| from_state(s, &key)) {
-            Some(old) => changed(old, image, loaded, &key),
-            None if added.contains(&input.cache_path) => Ok(Old::default()),
-            None => from_cache(loaded, image, state, &input.cache_path, None, bytes),
-        };
-        let rekey = Some(stable(&input.path)).filter(|now| *now != key);
-        Some(old.map(|old| Input { key, rekey, hash: bald_input_fingerprint::probe_hash(bytes), data: bytes, old }))
-    };
-    let placed: Vec<_> = changes.files.par_iter().map(placed).collect();
+    let placed: Vec<_> = changes.files.par_iter().map(|input| loose_object(input, added)).collect();
     for (input, placed) in changes.files.iter().zip(placed) {
         let bytes: &'static [u8] = input.data;
         if let Some(placed) = placed {

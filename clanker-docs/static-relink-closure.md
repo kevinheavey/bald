@@ -1,6 +1,6 @@
 # Verification of moved functions in static incremental ELF links
 
-A four-byte function has no room for an x86-64 near jump. When its entry moves, a call and a stored function pointer in an untouched object can both become stale. The acceptance case grows such a function, introduces a strong definition in another object while its weak definition still exists, then edits the strong body and the losing weak body independently. Each edit must actually patch the previous executable. A second history makes a caller start using the name *after* the full link captured its symbol table.
+A four-byte function has no room for an x86-64 near jump. When its entry moves, a call and a stored function pointer in an untouched object can both become stale. The acceptance case grows such a function, introduces a strong definition in another object while its weak definition still exists, then edits the strong body and the losing weak body independently. Each edit must actually patch the previous executable. A second history makes a caller start using the name *after* the full link captured its symbol table and finishes with simultaneous edits to both providers.
 
 ## What the patch admits
 
@@ -24,13 +24,13 @@ A planner encountering the new strong function returns a movement request. The d
 
 A joined Kani harness starts from a previously correct direct call and pointer in an unchanged object. It publishes the moved entry, visits the ELF symbol records, looks up the hash bucket, compares the indexed spelling, and uses the actual relocation writer for both fields. It reconstructs the x86 destination from the emitted displacement and checks the stored pointer separately. An unrelated spelling in the same bucket must preserve both old fields.
 
-The induction uses the valid-cache contract, a complete recorded object population, a well-formed ELF global-symbol suffix, exact symbol spellings, and nonoverlapping in-bounds relocation fields. It uses the stated semantics of sorting, hash tables, allocation and successful I/O. The Kani index harnesses have concrete table bounds. The SMT proof checks their abstract selection rule at arbitrary cardinality. Platform NUL scanning is modeled in Kani. The exhaustive quantifiers apply to this composition, while the native tests exercise the linker, cache files, and executable on Linux.
+The induction uses the valid-cache contract, a complete recorded object population, a well-formed ELF global-symbol suffix, exact symbol spellings, and nonoverlapping in-bounds relocation fields. It uses the stated semantics of sorting, hash tables, allocation and successful I/O. The Kani index harnesses have concrete table bounds. The SMT proof checks their abstract selection rule at arbitrary cardinality. Kani models platform NUL scanning. Cache identity and the stored quiet-edit signature rely on the linker's usual fingerprint assumptions. The exhaustive quantifiers apply to this composition, while the native tests exercise the linker, cache files, and executable on Linux.
 
 ## Checking actual output
 
 The independent checker infers only the placement of each live input contribution from uniquely named symbols. GNU BFD then resolves the original objects in order and relocates them from scratch at those placements. The checker compares every byte of initialized input sections, BSS zeroes, symbols and entry point. It checks page geometry and permissions. For ordinary compiler-generated PC-relative unwind records it also checks the GNU search table, FDE ranges, CIE references and instruction bytes. This equivalence allows the incremental linker's reserved space, unused holes, and file bookkeeping to differ.
 
-The fixture runs with one and twelve callers, both provider orders, and independently compiled C callers. Both the reference and the candidate executables run after each accepted edit. Five deliberate corruptions exercise the checker. Other controls require duplicate-strong diagnostics and full-link fallback for a GOT reference.
+The fixture runs with one and twelve callers, both provider orders, and independently compiled C callers. Both the reference and the candidate executables run after each accepted edit. The correctness fixture disables timing-based backoff to keep the exercised route deterministic under instrumentation. Benchmarks use the normal backoff policy. Five deliberate corruptions exercise the checker. Other controls require duplicate-strong diagnostics and full-link fallback for a GOT reference.
 
 Run from the repository root on Linux x86-64 with GNU as, ld.bfd, a C compiler, Kani and Z3 available. The work directory must support Bald's in-place output transaction.
 
@@ -48,10 +48,30 @@ The driver, cache file format, allocator, synthesized linker sections and instru
 
 ## Measuring link time
 
-Build both revisions with the same release profile and features. The benchmark uses 12 compiled C callers. It warms up both binaries, alternates which runs first, and times fresh processes for the cold link, null link, in-place patch, growth, promotion, and the subsequent edit to the strong function. Assembly, compilation and execution checks are outside the timer. For a pinned run, select a CPU available to the current process.
+Following promotion, a single-candidate recheck can reuse the validated command, output and manifest. It still reads the changed input under the replacement policy and checks its observed file identity. For a small previously placed object, the linker can compute the quiet signature on the calling thread. The write planner checks the same signature against the placement record before it accepts the edit. Larger states and layout changes retain parallel planning.
+
+Build both revisions with the same release profile and features. The benchmark uses 12 compiled C callers. It warms up both binaries, alternates which runs first, and times fresh processes for the cold link, null link, in-place patch, growth, promotion, and subsequent edits to each provider. The warmups check the selected strategy with `--stats`. Timed processes run with diagnostics off. After each timed replacement the benchmark checks that the placement state advanced within the same cache generation. Assembly, compilation and execution checks are outside the timer. For a pinned run, select a CPU available to the current process.
 
 ```sh
 taskset -c "$cpu" python3 scripts/verify-static-relink-closure.py \
   --binary /path/to/candidate/bald-elf --benchmark-against /path/to/main/bald-elf \
   --pairs 81 --work-dir /tmp
 ```
+
+Use `--benchmark-default-threads` and allow multiple CPUs to measure the production worker policy.
+
+### Measured results
+
+On Linux x86-64, 201 alternating pairs per configuration compared this change with main at `31d801931f`. Both binaries used the locked release build of `bald-elf` without default features or release debug information. The 15-object workload used 12 compiled C callers. The table reports median process wall times in milliseconds.
+
+| Link | Main, one worker | Change, one worker | Main, default workers on four CPUs | Change, default workers on four CPUs |
+| --- | ---: | ---: | ---: | ---: |
+| Cold | 5.293 | 4.446 | 7.978 | 7.033 |
+| Null | 3.164 | 2.897 | 3.974 | 3.452 |
+| In-place edit | 3.240 | 2.962 | 4.057 | 3.701 |
+| Function growth | 5.047 | 4.435 | 6.694 | 5.991 |
+| Weak-to-strong promotion | 5.696 | 4.494 | 9.587 | 7.329 |
+| Edit strong body | 3.181 | 3.073 | 4.045 | 3.838 |
+| Edit losing weak body | 3.176 | 3.065 | 4.143 | 3.799 |
+
+The median paired deltas for promotion were −1.177 ms with one worker and −2.121 ms with the default workers. These timings characterize this edit history and machine.

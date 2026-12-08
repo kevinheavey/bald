@@ -30,8 +30,9 @@ pub struct Plan {
 
 pub fn cached(context: &InputContext<'_>, args: &LinkArgs<'_, '_>) -> Plan {
     let cache = context.cache_read();
+    let mut retry = None;
     let (mut verdict, lazy) = match bald_relink_lazy_patch::prepare(cache, args) {
-        None => (prove(cache, args), None),
+        None => (prove(cache, args, &mut retry), None),
         Some(Ok(bald_relink_lazy_patch::Proved::Null(plan))) => (FastVerdict::Null(plan), None),
         Some(Ok(bald_relink_lazy_patch::Proved::Patch(patch))) => (FastVerdict::Null(Default::default()), Some(patch)),
         Some(Err(reason)) => (FastVerdict::Full(reason), None),
@@ -162,7 +163,7 @@ pub fn cached(context: &InputContext<'_>, args: &LinkArgs<'_, '_>) -> Plan {
             verdict = FastVerdict::Full(FastRelinkMiss::MapNeedsRebuild);
         }
     }
-    let replace = match bald_elf_replace_relink::prepare(context, args, &verdict) {
+    let replace = match bald_elf_replace_relink::prepare(context, args, &verdict, retry) {
         Ok(attempt) => Some(attempt),
         Err(Some(reason)) if args.common.stats => {
             eprintln!("bald: incremental re-place not tried: {reason}");
@@ -190,7 +191,11 @@ pub fn cached(context: &InputContext<'_>, args: &LinkArgs<'_, '_>) -> Plan {
 }
 
 #[expect(clippy::wildcard_enum_match_arm)]
-fn prove(cache: input_cache::CacheRead<'_>, args: &LinkArgs<'_, '_>) -> FastVerdict {
+fn prove<'arg: 'r, 'link: 'r, 'r>(
+    cache: input_cache::CacheRead<'link>,
+    args: &LinkArgs<'_, 'arg>,
+    retry: &mut Option<bald_fast_relink_cache::retry::ReplaceRetry<'r>>,
+) -> FastVerdict {
     let verdict = if args.elf.optimization.balanced_order.enabled() {
         cached_null_relink(cache, &args.common.inputs, FastRelinkMiss::OrderingInputsChanged)
     } else if args.elf.dynamic.version_exports_section.is_some() {
@@ -204,7 +209,7 @@ fn prove(cache: input_cache::CacheRead<'_>, args: &LinkArgs<'_, '_>) -> FastVerd
         // (`unmoved`): the proof of one is made only of the few bytes such
         // an edit changes, and of more only that nothing changed.
         let routes = args.elf.linking.z_flags.cet.rewrite_endbr && !args.elf.output_kind.is_relocatable();
-        match cached_fast_relink_within(cache, &args.common.inputs, routes, unmoved::MOST) {
+        match cached_fast_relink_within(cache, &args.common.inputs, routes, unmoved::MOST, retry) {
             FastVerdict::Full(
                 FastRelinkMiss::InspectionBytePolicy { .. } | FastRelinkMiss::InspectionFilePolicy { .. },
             ) => cached_null_relink(cache, &args.common.inputs, FastRelinkMiss::PatchProofFailed),
@@ -280,19 +285,6 @@ fn prove(cache: input_cache::CacheRead<'_>, args: &LinkArgs<'_, '_>) -> FastVerd
     }
 }
 
-/// Runs a re-placing patch on as many workers as the image has megabytes.
-/// The process's own pool has one for every core, and starting those cost
-/// a small link's patch more than its full link takes.
-fn sized<R: Send>(output: &std::path::Path, run: impl FnOnce() -> R + Send) -> R {
-    let megabytes = std::fs::metadata(output).map_or(usize::MAX, |file| (file.len() >> 20) as usize);
-    let cores = std::thread::available_parallelism().map_or(1, usize::from);
-    let few = megabytes < cores && rayon::current_thread_index().is_none();
-    match few.then(|| rayon::ThreadPoolBuilder::new().num_threads(megabytes.max(1)).build().ok()).flatten() {
-        Some(pool) => pool.install(run),
-        None => run(),
-    }
-}
-
 #[expect(clippy::too_many_arguments, reason = "Completes the fast-relink inputs with optional map output")]
 pub fn complete(
     context: &InputContext<'_>,
@@ -329,7 +321,7 @@ pub fn complete(
         }
     }
     if let Some(attempt) = &plan.replace {
-        match sized(output, || bald_elf_replace_relink::run(attempt, context, cache, output, transaction, timer)) {
+        match bald_elf_replace_relink::run(attempt, context, cache, output, transaction, timer) {
             Ok(()) => return Some(Ok(())),
             Err(reason) => {
                 // What the attempt cost before the full link.

@@ -20,6 +20,7 @@ pub struct Attempt {
     dead_reloc: Vec<(String, u64)>,
     miss: FastRelinkMiss,
     stats: bool,
+    parallel: bool,
     shuffled: bool,
     localizes: bool,
     named_order: bool,
@@ -54,6 +55,7 @@ pub fn prepare(
     context: &InputContext<'_>,
     args: &LinkArgs<'_, '_>,
     verdict: &FastVerdict,
+    retry: Option<bald_fast_relink_cache::retry::ReplaceRetry<'_>>,
 ) -> Result<Attempt, Option<String>> {
     let elf = args.elf;
     if !elf.linking.incremental {
@@ -121,7 +123,7 @@ pub fn prepare(
     bald_elf_replace_demand::archive::note_order(&args.common.inputs);
     let read = context.cache_read();
     let fetch = |(loaded, path): (&bald_input_cache_format::Loaded<'_>, _)| {
-        State::fetch(state_path(path), loaded.generation, loaded.out_size)
+        State::fetch(state_path(path), loaded.generation, loaded.out_size, args.common.threads != Some(1))
     };
     let state = read.loaded().zip(read.cache_path()).map(fetch);
     let attempt = |changes| Attempt {
@@ -134,6 +136,7 @@ pub fn prepare(
         dead_reloc: elf.linking.z_flags.dead_reloc.clone(),
         miss: *miss,
         stats: args.common.stats,
+        parallel: args.common.threads != Some(1),
         localizes: elf.output_kind == OutputKind::Pie
             || elf.linking.ld_lld
             || shared
@@ -154,10 +157,10 @@ pub fn prepare(
             elf.layout.section_order,
             bald_args_elf::SectionOrder::Shuffle(_) | bald_args_elf::SectionOrder::ShuffleMatching(_)
         ),
-        required: required.clone(),
-        eager: eager.clone(),
-        exports: exports.clone(),
-        script: script.clone(),
+        required,
+        eager,
+        exports,
+        script,
         provided: elf
             .dynamic
             .extraction_definitions
@@ -175,7 +178,8 @@ pub fn prepare(
             .map(attempt)
             .map_err(|reason| Some(format!("the relink needs a full link: {reason}")));
     }
-    match bald_fast_relink_probe::cached_replace_relink(context.cache_read(), &args.common.inputs) {
+    let inspect = || bald_fast_relink_probe::cached_replace_relink(context.cache_read(), &args.common.inputs);
+    match retry.and_then(|retry| retry.inspect(context.cache_read())).unwrap_or_else(inspect) {
         ForeignVerdict::Changed(changes) => Ok(attempt(changes)),
         ForeignVerdict::Full(miss) => {
             spaced().refused(began.elapsed());
@@ -201,7 +205,17 @@ pub fn run(
     timer: &mut bald_timing::Timer,
 ) -> Result<(), String> {
     bald_elf_replace_elf::KEEPS_CALLS.store(attempt.shared, std::sync::atomic::Ordering::Relaxed);
-    let placed = place(attempt, context, cache, output, transaction, timer);
+    let small = attempt.state.as_ref().is_some_and(bald_elf_replace_state::Fetching::small);
+    let state = attempt.state.as_ref().map_or(Ok(None), bald_elf_replace_state::Fetching::take);
+    let quiet = state
+        .as_ref()
+        .ok()
+        .and_then(Option::as_ref)
+        .filter(|_| small && !attempt.icf && !attempt.coded.0 && !attempt.coded.1)
+        .and_then(|s| bald_elf_replace_again::schedule::QuietInput::single(&attempt.changes, s));
+    let serial = quiet.is_some();
+    let run = || place(attempt, context, cache, output, transaction, (state, quiet), timer);
+    let placed = if serial { run() } else { bald_elf_replace_again::schedule::sized(output, run) };
     // Read now: the attempt may have noted something beside it.
     let spaced = bald_elf_replace_spaced::Record::of(context.cache_read().cache_path());
     match &placed {
@@ -217,6 +231,7 @@ fn place(
     cache: CacheCommit<'_>,
     output: &std::path::Path,
     transaction: &bald_output_io::OutputTransaction,
+    prepared: (Result<Option<State>, String>, Option<bald_elf_replace_again::schedule::QuietInput>),
     timer: &mut bald_timing::Timer,
 ) -> Result<(), String> {
     timer.phase("replace-prove");
@@ -228,7 +243,8 @@ fn place(
     let loose = |file: &&bald_fast_relink_plan::ChangedInput| !file.data.starts_with(b"!<arch>\n");
     bald_elf_replace_old::fewer(attempt.changes.files.iter().filter(loose).count(), size, loaded)?;
     let cache_path = read.cache_path().ok_or("no relink cache")?;
-    let state = attempt.state.as_ref().map_or(Ok(None), bald_elf_replace_state::Fetching::take)?;
+    let (state, precomputed) = prepared;
+    let state = state?;
     let remembered = if state.is_none() { verified::load(cache_path, loaded) } else { Vec::new() };
     if attempt.stats && !remembered.is_empty() {
         eprintln!("bald: archive member proofs: {} retained hashes", remembered.len());
@@ -245,12 +261,24 @@ fn place(
     let image: &[u8] = &map;
     // What kept each member of the image's tables, if the link collected unused sections.
     bald_elf_replace_zeroed::load(cache_path, &loaded.generation);
-    let kept = bald_elf_replace_kept::Kept::read(cache_path, &loaded.generation).filter(|_| attempt.gc);
-    let kept = kept.map(std::sync::Arc::new);
-    let reach = bald_elf_replace_reach::Reach::read(cache_path, &loaded.generation).filter(|_| attempt.gc);
-    capacity::check(image, state.as_ref(), &attempt.changes, (attempt.gc, kept.as_ref()))?;
+    // One reading of the image's tables serves finding what changed and
+    // placing it.
+    // Null archive edits recover no old owner, so they never load this proof.
+    // Every real cache owner shares one generation-checked lazy result.
+    let hidden_call_proof = std::sync::OnceLock::new();
+    let load_hidden_calls =
+        || hidden_call_proof.get_or_init(|| bald_elf_replace_state::calls::read(cache_path, &loaded.generation));
+    let has_hidden_calls = || load_hidden_calls().as_ref().is_ok_and(|proof| !proof.is_empty());
+    let mut parsed = bald_elf_replace_image::Image::parse(image)?;
+    let reach = if attempt.gc {
+        parsed.kept = bald_elf_replace_kept::Kept::read(cache_path, &loaded.generation).map(std::sync::Arc::new);
+        bald_elf_replace_reach::Reach::read(cache_path, &loaded.generation)
+    } else {
+        None
+    };
+    capacity::check(&parsed, state.as_ref(), &attempt.changes, attempt.gc)?;
     // What identical code folding put where, which the image does not show.
-    let folds = if attempt.icf {
+    parsed.folds = if attempt.icf {
         bald_elf_replace_folds::Folds::read(cache_path, &loaded.generation)?.map(std::sync::Arc::new)
     } else {
         None
@@ -271,17 +299,6 @@ fn place(
         cache.name_hash_keys().ok_or("no cache name keys")?,
         &tables,
     )?;
-    // One reading of the image's tables serves finding what changed and
-    // placing it.
-    // Null archive edits recover no old owner, so they never load this proof.
-    // Every real cache owner shares one generation-checked lazy result.
-    let hidden_call_proof = std::sync::OnceLock::new();
-    let load_hidden_calls =
-        || hidden_call_proof.get_or_init(|| bald_elf_replace_state::calls::read(cache_path, &loaded.generation));
-    let has_hidden_calls = || load_hidden_calls().as_ref().is_ok_and(|proof| !proof.is_empty());
-    let mut parsed = bald_elf_replace_image::Image::parse(image)?;
-    parsed.folds = folds;
-    parsed.kept = kept;
     let call_metadata = !attempt.lld && !attempt.shared && parsed.pie && parsed.symtab.is_some();
     if call_metadata {
         parsed.has_gnu_hidden_calls = Some(&has_hidden_calls);
@@ -299,7 +316,7 @@ fn place(
     // A changed archive may contain no live edits. Preserve that null proof
     // even on an image without the tables a real re-placement requires.
     if !inputs.is_empty() {
-        capacity::supports(image)?;
+        capacity::supports(&parsed)?;
     }
     timer.phase("replace-inputs");
     if inputs.is_empty() {
@@ -320,12 +337,15 @@ fn place(
     }
     // A quiet edit of objects laid out before is written where they are, unless the link reads code.
     let read = attempt.icf || attempt.coded.0 || attempt.coded.1 || attempt.changes.churn.is_some();
-    if let Some(quiet) = bald_elf_replace_again::plan(&parsed, state.as_ref(), &inputs, read) {
+    let parallel = attempt.parallel && precomputed.is_none();
+    if let Some(quiet) = bald_elf_replace_again::plan(&parsed, state.as_ref(), &inputs, read, precomputed) {
         // (The output is staged only with no mapping of it left.)
         drop((tables, parsed));
         drop(shelf);
         drop(map);
-        return quiet.apply(state.unwrap_or_default(), (&file, output, transaction), (cache, &attempt.changes), timer);
+        let output = (&file, output, transaction);
+        let changes = (cache, &attempt.changes);
+        return quiet.apply(state.unwrap_or_default(), output, changes, parallel, timer);
     }
     bald_elf_replace_spaced::waiting()?;
     bald_elf_replace_old::tried(&inputs, (image.len(), loaded, cache_path), attempt.coded.0, state.as_ref())?;
@@ -352,8 +372,10 @@ fn place(
     // nothing. One the link folded that a changed object now takes the
     // address of would be two functions at one address.
     if let Some(folds) = parsed.folds.as_deref().filter(|_| attempt.icf_safe) {
-        let taken =
-            |c: &Changed<'_>| c.old.present.is_none() && significant(&c.object).any(|name| folds.named(name).is_some());
+        let taken = |c: &Changed<'_>| {
+            c.old.present.is_none()
+                && bald_elf_replace_copies::significant(&c.object).any(|name| folds.named(name).is_some())
+        };
         if changed.iter().any(taken) {
             return Err("an edit takes the address of a function the link folded".into());
         }
@@ -648,32 +670,4 @@ fn place(
     bald_input_cache_state::set_recent_fast_relink_best_effort(cache, true);
     timer.phase("replace-link");
     Ok(())
-}
-
-/// The global names `object` marks address-significant: those its
-/// `.llvm_addrsig` lists, or every one it names if it has no such table.
-fn significant<'a>(object: &'a Object<'_>) -> Box<dyn Iterator<Item = &'a [u8]> + 'a> {
-    let global = move |index: usize| {
-        let named = object.symbols.get(index).filter(|symbol| symbol.binding() != bald_elf_types::STB_LOCAL);
-        named.map(|_| object.symbol_name(index))
-    };
-    let table =
-        (0..object.elf.sections.len()).find(|&i| object.elf.sections[i].kind == bald_elf_types::SHT_LLVM_ADDRSIG);
-    let Some(mut bytes) = table.and_then(|table| object.elf.bytes(table)) else {
-        return Box::new((0..object.symbols.len()).filter_map(global));
-    };
-    let mut indices = Vec::new();
-    while !bytes.is_empty() {
-        let (mut value, mut shift) = (0usize, 0);
-        while let [byte, rest @ ..] = bytes {
-            bytes = rest;
-            value |= usize::from(byte & 0x7f) << shift.min(56);
-            shift += 7;
-            if byte & 0x80 == 0 {
-                break;
-            }
-        }
-        indices.push(value);
-    }
-    Box::new(indices.into_iter().filter_map(global))
 }

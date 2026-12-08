@@ -1,7 +1,6 @@
 //! Decline guaranteed capacity failures before decoding old placements or
 //! scanning unchanged inputs. This lower bound never accepts a patch.
 use bald_elf_replace_image::Image;
-use bald_elf_replace_kept::Kept;
 use bald_elf_replace_object::Object;
 use bald_elf_replace_state::State;
 use bald_elf_types::{SHF_EXECINSTR, SHF_TLS, SHF_WRITE, STB_LOCAL};
@@ -15,10 +14,9 @@ pub(super) fn image_supported(cache: CacheRead<'_>) -> Result<(), String> {
     // SAFETY: a read-only view of the output checked by the in-place proof.
     // This inspection only declines; accepted attempts still run every proof.
     let map = unsafe { memmap2::Mmap::map(&file) }.map_err(|_| "the output cannot be mapped")?;
-    supports(&map)
+    supports(&Image::parse(&map)?)
 }
-pub(super) fn supports(data: &[u8]) -> Result<(), String> {
-    let image = Image::parse(data)?;
+pub(super) fn supports(image: &Image<'_>) -> Result<(), String> {
     if image.symtab.is_none() {
         return Err("the image has no symbol table".into());
     }
@@ -30,16 +28,14 @@ pub(super) fn supports(data: &[u8]) -> Result<(), String> {
     Ok(())
 }
 pub(super) fn check(
-    image: &[u8],
+    image: &Image<'_>,
     state: Option<&State>,
     changes: &ForeignChanges,
-    (gc, kept): (bool, Option<&std::sync::Arc<Kept>>),
+    gc: bool,
 ) -> Result<(), String> {
-    let mut image = Image::parse(image)?;
-    image.kept = kept.cloned();
     // Said before any input is read: on a large image that reading is
     // most of a full link.
-    bald_elf_replace::collectable(&image, gc)?;
+    bald_elf_replace::collectable(image, gc)?;
     // GC may drop any contribution, so its size is no lower bound.
     if gc {
         return Ok(());
@@ -48,7 +44,7 @@ pub(super) fn check(
     let state = match state {
         Some(state) => state,
         None => {
-            initial = bald_elf_replace_first::first(&image, [0; 16], image.elf.data.len() as u64, Default::default());
+            initial = bald_elf_replace_first::first(image, [0; 16], image.elf.data.len() as u64, Default::default());
             &initial
         }
     };

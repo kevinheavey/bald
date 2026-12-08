@@ -131,7 +131,7 @@ def proofs():
 def incremental(binary, work, objects):
     flags = ["--no-fork", "--threads=1", "--stats", "-static", "--eh-frame-hdr",
              "--incremental", "--build-id=none", "-e", "_start", "-o", "out"]
-    env = dict(os.environ, BALD_CACHE=str(work / "cache"), BALD_INTERNAL_REPLACE_SPACING="0")
+    env = dict(os.environ, BALD_CACHE=str(work / "cache"))
     return [binary, *flags, *objects], env
 
 
@@ -142,10 +142,13 @@ def verify(binary, work, count, reverse, compiled=False, history=False):
     providers = ["right.o", "left.o"] if reverse else ["left.o", "right.o"]
     objects = ["entry.o", *providers, *(f"c{i}.o" for i in range(count))]
     args, env = incremental(binary, work, objects)
+    # A paused debug build can otherwise train the elapsed-time fallback to reject the next edit.
+    env["BALD_INTERNAL_REPLACE_SPACING"] = "0"
     previous = None
     stages = [(0, 3), (1, 5), (2, 7), (3, 9), (4, 9)]
     if history:
         stages.insert(1, (-1, 3))
+        stages.append((5, 11))
     for stage, value in stages:
         if stage == -1:
             caller(work, 0, compiled, "target")
@@ -155,10 +158,13 @@ def verify(binary, work, count, reverse, compiled=False, history=False):
             provider(work, "right", "globl", value, 128)
         elif stage == 4:
             provider(work, "left", "weak", 13, 256)
+        elif stage == 5:
+            provider(work, "left", "weak", 17, 256)
+            provider(work, "right", "globl", value, 128)
         log = subprocess.run(args, cwd=work, env=env, capture_output=True, text=True, check=True).stderr
         if stage:
             require(re.search(r"bald: (replace|patch)-link:", log), f"edit {stage} was not incremental\n{log}")
-        if stage in (3, 4):
+        if stage in (3, 4, 5):
             require("bald: replace-scan:" not in log, f"disjoint body-only edit repeated layout\n{log}")
         if stage in (1, 2):
             require(f"{count + stage - 1} added from unchanged inputs" in log, log)
@@ -199,12 +205,12 @@ def verify_got_fallback(binary, work):
         require(subprocess.run([work / executable], timeout=5).returncode == 15, "GOT fallback execution")
 
 
-def benchmark(work, baseline, candidate, pairs):
+def benchmark(work, baseline, candidate, pairs, default_threads):
     inputs(work, 12, compiled=True)
     objects = ["entry.o", "left.o", "right.o", *(f"c{i}.o" for i in range(12))]
     stages = [("cold", None), ("null", None), ("in-place", ("left", "weak", 4, 0)),
               ("growth", ("left", "weak", 5, 256)), ("promotion", ("right", "globl", 7, 128)),
-              ("strong body", ("right", "globl", 9, 128))]
+              ("strong body", ("right", "globl", 9, 128)), ("weak body", ("left", "weak", 11, 256))]
     initial = [("left", "weak", 3, 0), ("right", None, 11, 16)]
     edits = {}
     for args in [*initial, *(args for _, args in stages if args)]:
@@ -220,6 +226,11 @@ def benchmark(work, baseline, candidate, pairs):
                 obj, data = edits[edit]
                 obj.write_bytes(data)
             command, env = incremental((baseline, candidate)[index], work, objects)
+            if default_threads:
+                command.remove("--threads=1")
+            if pair >= 4:
+                command.remove("--stats")
+            previous_state = None
             for stage, edit in stages:
                 if edit:
                     obj, data = edits[edit]
@@ -227,8 +238,18 @@ def benchmark(work, baseline, candidate, pairs):
                 start = perf_counter_ns()
                 result = subprocess.run(command, cwd=work, env=env, capture_output=True, check=True)
                 elapsed = (perf_counter_ns() - start) / 1e6
-                if index and stage in ("growth", "promotion"):
-                    require(b"bald: replace-link:" in result.stderr, f"{stage} used a full link")
+                if index and stage in ("growth", "promotion", "strong body", "weak body"):
+                    if pair < 4:
+                        require(b"bald: replace-link:" in result.stderr, f"{stage} used a full link")
+                    # Every committed replacement records the new input hash and
+                    # output length, within the full link's original generation.
+                    state = (work / "cache.elf-replace").read_bytes()
+                    require(len(state) >= 32 and int.from_bytes(state[24:32], "little") == (work / "out").stat().st_size,
+                            f"{stage} has no matching replacement state")
+                    if previous_state is not None:
+                        require(state != previous_state and state[8:24] == previous_state[8:24],
+                                f"{stage} did not advance the same replacement history")
+                    previous_state = state
                 if pair >= 4:
                     samples[stage][index].append(elapsed)
             require(subprocess.run([work / "out"], timeout=5).returncode == 217, "timed executable result")
@@ -245,6 +266,7 @@ if __name__ == "__main__":
     parser.add_argument("--work-dir", type=Path, help="parent on a filesystem supporting incremental output")
     parser.add_argument("--proofs", action="store_true", help="also run the Kani and Z3 obligations")
     parser.add_argument("--benchmark-against", type=Path, help="also time paired links against this baseline binary")
+    parser.add_argument("--benchmark-default-threads", action="store_true", help="time the default worker policy")
     parser.add_argument("--pairs", type=int, default=81, help="timed pairs per benchmark case")
     args = parser.parse_args()
     if args.pairs < 1:
@@ -260,7 +282,7 @@ if __name__ == "__main__":
         verify(binary, Path(work), 12, False, history=True)
     with tempfile.TemporaryDirectory(dir=args.work_dir) as work:
         verify_got_fallback(binary, Path(work))
-    print("Checked the GOT fallback, 36 images, including 29 incremental edits, and seven duplicate-definition refusals.")
+    print("Checked the GOT fallback, 37 images, including 30 incremental edits, and seven duplicate-definition refusals.")
     if args.benchmark_against:
         with tempfile.TemporaryDirectory(dir=args.work_dir) as work:
-            benchmark(Path(work), args.benchmark_against.resolve(strict=True), binary, args.pairs)
+            benchmark(Path(work), args.benchmark_against.resolve(strict=True), binary, args.pairs, args.benchmark_default_threads)

@@ -111,3 +111,31 @@ fn select_owner(previous: Option<usize>, object: usize, binding: u8) -> Result<O
 
 #[cfg(all(kani, test))]
 mod proofs;
+
+/// The global names `object` marks address-significant: those its
+/// `.llvm_addrsig` lists, or every one it names if it has no such table.
+pub fn significant<'a>(object: &'a Object<'_>) -> Box<dyn Iterator<Item = &'a [u8]> + 'a> {
+    let global = move |index: usize| {
+        let named = object.symbols.get(index).filter(|symbol| symbol.binding() != bald_elf_types::STB_LOCAL);
+        named.map(|_| object.symbol_name(index))
+    };
+    let table =
+        (0..object.elf.sections.len()).find(|&i| object.elf.sections[i].kind == bald_elf_types::SHT_LLVM_ADDRSIG);
+    let Some(mut bytes) = table.and_then(|table| object.elf.bytes(table)) else {
+        return Box::new((0..object.symbols.len()).filter_map(global));
+    };
+    let mut indices = Vec::new();
+    while !bytes.is_empty() {
+        let (mut value, mut shift) = (0usize, 0);
+        while let [byte, rest @ ..] = bytes {
+            bytes = rest;
+            value |= usize::from(byte & 0x7f) << shift.min(56);
+            shift += 7;
+            if byte & 0x80 == 0 {
+                break;
+            }
+        }
+        indices.push(value);
+    }
+    Box::new(indices.into_iter().filter_map(global))
+}

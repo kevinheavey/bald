@@ -31,13 +31,14 @@ pub fn cached_fast_relink_with_routes(
 
 /// [`cached_fast_relink_with_routes`] for changed inputs of `limit` bytes
 /// at most.
-pub fn cached_fast_relink_within(
-    cache: CacheRead<'_>,
-    inputs: &[Input<'_>],
+pub fn cached_fast_relink_within<'arg: 'r, 'link: 'r, 'r>(
+    cache: CacheRead<'link>,
+    inputs: &[Input<'arg>],
     allow_deferred_routes: bool,
     limit: u64,
+    retry: &mut Option<bald_fast_relink_cache::retry::ReplaceRetry<'r>>,
 ) -> FastVerdict {
-    fast_relink_within(cache, &|| direct_input_paths(inputs).collect(), allow_deferred_routes, limit)
+    fast_relink_within(cache, &|| direct_input_paths(inputs).collect(), allow_deferred_routes, limit, Some(retry))
 }
 
 /// Prove unchanged inputs without constructing a patch after content drift.
