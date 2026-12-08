@@ -17497,6 +17497,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-resolve-symbol-db"
+version = "0.1.0"
+dependencies = [
+ "bald-input-types",
+ "bald-rayon",
+ "hashbrown 0.15.5",
+]
+
+[[package]]
 name = "bald-resolve-symver"
 version = "1.0.0"
 dependencies = [

@@ -1253,3 +1253,27 @@ first-global order; later interns assumed to get larger ids.
 3. Consumers by phase: relocation scan and apply, GC, layout, dynamic,
    output, then post-resolution fix-ups and diagnostics; `Global` and
    `file_globals` removed last.
+
+### Milestone 1 result (2026-12-08): go
+
+`bald-resolve-symbol-db` builds per-file symbol id bases, a definitions-only
+name map (64 hash buckets, filled in input order, repeats recorded as
+alternatives) and `canonical` for every undefined row. Timed beside today's
+resolution on the same loaded inputs (medians of 9-11 cold links, CCD0, result
+discarded; timers were a local patch, not committed):
+
+| Link             | prototype | phase 1 | numbering + walk | old / new |
+|------------------|----------:|--------:|-----------------:|----------:|
+| stage-gc x16     |   10.0 ms |  8.2 ms |          25.5 ms |     3.4x  |
+| dead-4000-f128   |    3.4 ms |  1.2 ms |           8.0 ms |     2.7x  |
+| stage-select x16 |    2.4 ms |  1.4 ms |           4.3 ms |     2.4x  |
+| Zed debug        |   24.5 ms |  9.0 ms |          44.9 ms |     2.2x  |
+
+The prototype is unoptimised and has no precedence rules yet (alternatives:
+0 on the synthetic links, 20,523 on Zed). Context: on stage-gc x16 Bald takes
+95.9 ms against pinned Wild's 62.0 ms; Wild's `--time` there shows 16-19 ms
+loading the symbol DB (including reading symbols) and 7 ms resolving. On Zed,
+Wild spends about 130 ms in the same two stages, so Bald's resolution already
+beats Wild's there. The rewrite targets the dense synthetic shapes, where about
+20 ms of the 34 ms stage-gc gap lies in resolution. The 12 B-per-symbol
+downstream model (layout, address assignment) is the rest.
