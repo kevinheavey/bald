@@ -13603,7 +13603,6 @@ dependencies = [
  "bald-output-io",
  "bald-pe-auto-export",
  "bald-pe-definition",
- "bald-pe-driver-paths",
  "bald-pe-driver-types",
  "bald-pe-export-request",
  "bald-pe-extract-types",

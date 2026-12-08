@@ -5,8 +5,11 @@ use bald_pe_extract_types::{ArchiveSymbols, CachedArchive};
 use rustc_hash::FxHashMap;
 use std::{cell::RefCell, path::PathBuf, sync::Arc};
 type Member = (usize, u64);
+/// Each name's providers beyond its first definer, in archive order.
+pub type Candidates = bald_pe_extract_types::ProviderCandidates;
+
 pub struct Providers {
-    candidates: FxHashMap<usize, Vec<Member>>,
+    candidates: Arc<Candidates>,
     auto_imports: FxHashMap<usize, usize>,
     references: RefCell<Vec<u64>>,
     ranks: Vec<usize>,
@@ -14,14 +17,66 @@ pub struct Providers {
     events: RefCell<Vec<u64>>,
 }
 impl Providers {
+    /// `cached`'s candidates when built from as many archives, else fresh
+    /// ones stored there: a restart that adds only objects keeps them.
+    pub fn cached_candidates(
+        cached: &mut Option<(usize, Arc<Candidates>)>,
+        archives: &FxHashMap<usize, CachedArchive<'_>>,
+        names: &ArchiveNames<'_>,
+        fallback: &[Option<Member>],
+    ) -> Arc<Candidates> {
+        match cached {
+            Some((count, candidates)) if *count == archives.len() => candidates.clone(),
+            _ => cached.insert((archives.len(), Arc::new(Self::candidates(archives, names, fallback)))).1.clone(),
+        }
+    }
+    /// `cached`'s auto-import aliases when built from as many `__imp_` names.
+    pub fn cached_aliases(
+        cached: &mut Option<(usize, FxHashMap<usize, usize>)>,
+        names: &mut ArchiveNames<'_>,
+    ) -> FxHashMap<usize, usize> {
+        match cached {
+            Some((count, aliases)) if *count == names.import_names().len() => aliases.clone(),
+            _ => {
+                let aliases = bald_pe_extract_types::auto_import::aliases(names);
+                cached.insert((names.import_names().len(), aliases)).1.clone()
+            }
+        }
+    }
+    /// The providers of every archive's index names beyond each name's first
+    /// definer. It depends only on the archives: a restart that adds an
+    /// object, not an archive, can keep it.
+    pub fn candidates(
+        archives: &FxHashMap<usize, CachedArchive<'_>>,
+        names: &ArchiveNames<'_>,
+        fallback: &[Option<Member>],
+    ) -> Candidates {
+        let mut candidates: FxHashMap<usize, Vec<Member>> = FxHashMap::default();
+        let mut ordered: Vec<_> = archives.iter().collect();
+        ordered.sort_unstable_by_key(|&(slot, _)| *slot);
+        for (&slot, archive) in ordered {
+            for &(name, offset) in &archive.index {
+                if let Some(id) = names.lookup(name) {
+                    if fallback.get(id).copied().flatten().is_some_and(|m| m.0 == slot) {
+                        continue;
+                    }
+                    let entries = candidates.entry(id).or_default();
+                    if entries.last().is_none_or(|m: &Member| m.0 != slot) {
+                        entries.push((slot, offset));
+                    }
+                }
+            }
+        }
+        candidates
+    }
+
     pub fn new(
         paths: &[PathBuf],
         groups: &FxHashMap<usize, u32>,
-        archives: &FxHashMap<usize, CachedArchive<'_>>,
+        candidates: Arc<Candidates>,
         names: &ArchiveNames<'_>,
         summaries: &[Arc<ArchiveSymbols>],
         slots: &[usize],
-        fallback: &[Option<Member>],
     ) -> Result<Self> {
         ensure!(paths.len() <= 0x3fff_ffff, "too many PE inputs for arrival-order metadata");
         let mut first = FxHashMap::default();
@@ -40,22 +95,6 @@ impl Providers {
             }
             ends
         });
-        let mut candidates: FxHashMap<usize, Vec<Member>> = FxHashMap::default();
-        let mut ordered: Vec<_> = archives.iter().collect();
-        ordered.sort_unstable_by_key(|&(slot, _)| *slot);
-        for (&slot, archive) in ordered {
-            for &(name, offset) in &archive.index {
-                if let Some(id) = names.lookup(name) {
-                    if fallback.get(id).copied().flatten().is_some_and(|m| m.0 == slot) {
-                        continue;
-                    }
-                    let entries = candidates.entry(id).or_default();
-                    if entries.last().is_none_or(|m: &Member| m.0 != slot) {
-                        entries.push((slot, offset));
-                    }
-                }
-            }
-        }
         let this = Self {
             candidates,
             auto_imports: FxHashMap::default(),
@@ -193,14 +232,37 @@ mod tests {
         let paths: Vec<PathBuf> = ["a.a", "main.o", "b.a"].into_iter().map(Into::into).collect();
         let summaries = [Arc::new(ArchiveSymbols { undefined: vec![id], ..Default::default() })];
         let fallback = [Some((0, 42))];
-        let forward =
-            Providers::new(&paths, &FxHashMap::default(), &archives, &names, &summaries, &[1], &fallback).unwrap();
+        let forward = Providers::new(
+            &paths,
+            &FxHashMap::default(),
+            std::sync::Arc::new(Providers::candidates(&archives, &names, &fallback)),
+            &names,
+            &summaries,
+            &[1],
+        )
+        .unwrap();
         assert_eq!(forward.resolve(id, &fallback), Some((2, 42)));
         let groups = [(0, 1), (1, 1)].into_iter().collect();
-        let grouped = Providers::new(&paths, &groups, &archives, &names, &summaries, &[1], &fallback).unwrap();
+        let grouped = Providers::new(
+            &paths,
+            &groups,
+            std::sync::Arc::new(Providers::candidates(&archives, &names, &fallback)),
+            &names,
+            &summaries,
+            &[1],
+        )
+        .unwrap();
         assert_eq!(grouped.resolve(id, &fallback), Some((0, 42)));
         assert_eq!(grouped.arrival(id, 0), 2, "a backward group member follows its referencing input");
-        let selected = Providers::new(&paths, &FxHashMap::default(), &archives, &names, &[], &[], &fallback).unwrap();
+        let selected = Providers::new(
+            &paths,
+            &FxHashMap::default(),
+            std::sync::Arc::new(Providers::candidates(&archives, &names, &fallback)),
+            &names,
+            &[],
+            &[],
+        )
+        .unwrap();
         selected.references(&summaries[0], 1);
         assert_eq!(selected.resolve(id, &fallback), Some((2, 42)));
     }
@@ -212,7 +274,7 @@ mod tests {
         let paths: Vec<PathBuf> = ["main.o", "a.a", "b.a", "inside.o", "c.a"].into_iter().map(Into::into).collect();
         let groups = (1..paths.len()).map(|slot| (slot, 1)).collect();
         let summaries = [Arc::new(ArchiveSymbols { undefined: vec![initial], ..Default::default() })];
-        let providers = Providers::new(&paths, &groups, &FxHashMap::default(), &names, &summaries, &[0], &[]).unwrap();
+        let providers = Providers::new(&paths, &groups, Default::default(), &names, &summaries, &[0]).unwrap();
         assert_eq!(providers.arrival(initial, 1), 1 << 32, "initial archive load precedes later direct inputs");
         let b = providers.arrival(initial, 2);
         providers.references_at(&ArchiveSymbols { undefined: vec![backward], ..Default::default() }, 2, b);
@@ -232,16 +294,8 @@ mod tests {
         ] {
             let paths: Vec<PathBuf> = inputs.into_iter().map(Into::into).collect();
             let fallback = [Some((native, 42)), Some((import, 84))];
-            let mut providers = Providers::new(
-                &paths,
-                &FxHashMap::default(),
-                &FxHashMap::default(),
-                &names,
-                &read,
-                &[reference],
-                &fallback,
-            )
-            .unwrap();
+            let mut providers =
+                Providers::new(&paths, &FxHashMap::default(), Default::default(), &names, &read, &[reference]).unwrap();
             providers.auto_imports([(public, indirect)].into_iter().collect(), &fallback);
             assert_eq!(providers.resolve(public, &fallback).unwrap().0, expected, "{paths:?}");
         }
@@ -263,7 +317,15 @@ mod tests {
         let archives = [(0, archive()), (2, archive())].into_iter().collect();
         let summaries = [Arc::new(ArchiveSymbols { undefined: vec![id], ..Default::default() })];
         let fallback = [Some((0, 42))];
-        let providers = Providers::new(&paths, &groups, &archives, &names, &summaries, &[1], &fallback).unwrap();
+        let providers = Providers::new(
+            &paths,
+            &groups,
+            std::sync::Arc::new(Providers::candidates(&archives, &names, &fallback)),
+            &names,
+            &summaries,
+            &[1],
+        )
+        .unwrap();
         assert_eq!(providers.event(0), 0);
         assert_eq!(providers.event(2), 2 << 32);
         assert_eq!(providers.resolve(id, &fallback), Some((2, 42)));

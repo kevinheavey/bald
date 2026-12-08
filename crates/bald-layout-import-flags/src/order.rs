@@ -194,23 +194,6 @@ fn ranked(order: &mut [GlobalId], ranks: &[usize], defer: impl Fn(GlobalId) -> b
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::ranked;
-    use bald_input_types::GlobalId;
-
-    #[test]
-    fn fallback_keeps_ifuncs_after_ranked_and_unranked_exports() {
-        let ids = [0, 1, 2, 3, 4].map(GlobalId::from_usize_unchecked);
-        let ranks = [1, 0, 3, 2, usize::MAX];
-        let mut order = ids;
-        ranked(&mut order, &ranks, |id| id == ids[1]);
-        assert_eq!(order, [ids[0], ids[3], ids[2], ids[4], ids[1]]);
-        // Full insertion ranks keep their own order, including IFUNCs.
-        ranked(&mut order, &ranks, |_| false);
-        assert_eq!(order, [ids[1], ids[0], ids[3], ids[2], ids[4]]);
-    }
-}
 /// `.symver foo_base, foo@` gives a base-version `foo` (empty version, not
 /// default) beside `foo@@V`, and glibc binds an unversioned reference (a
 /// binary linked before versioning) to whichever its hash chain reaches
@@ -234,4 +217,22 @@ fn base_order<S: std::hash::BuildHasher>(
 ) {
     let base = |id: &GlobalId| versions.get(id).is_some_and(|(version, default)| version.is_empty() && !default);
     exports.sort_by_key(|id| base(id) == sysv);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ranked;
+    use bald_input_types::GlobalId;
+
+    #[test]
+    fn fallback_keeps_ifuncs_after_ranked_and_unranked_exports() {
+        let ids = [0, 1, 2, 3, 4].map(GlobalId::from_usize_unchecked);
+        let ranks = [1, 0, 3, 2, usize::MAX];
+        let mut order = ids;
+        ranked(&mut order, &ranks, |id| id == ids[1]);
+        assert_eq!(order, [ids[0], ids[3], ids[2], ids[4], ids[1]]);
+        // Full insertion ranks keep their own order, including IFUNCs.
+        ranked(&mut order, &ranks, |_| false);
+        assert_eq!(order, [ids[1], ids[0], ids[3], ids[2], ids[4]]);
+    }
 }

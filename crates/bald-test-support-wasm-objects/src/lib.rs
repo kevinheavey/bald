@@ -449,6 +449,35 @@ pub fn execute(path: &Path, expression: &str, imports: &str) -> Value {
     serde_json::from_slice(&result.stdout).unwrap()
 }
 
+/// Evaluate an expression for each linked module in one Node process. Each
+/// module gets fresh globals, imports and exports, including when an import
+/// sets properties on globalThis.
+pub fn execute_modules(paths: &[PathBuf], expression: &str, imports: &str) -> Vec<Value> {
+    let evaluate = format!(
+        "const bytes=require('fs').readFileSync(path);\
+         if(!WebAssembly.validate(bytes))throw Error('invalid module');\
+         const m=new WebAssembly.Module(bytes);\
+         const e=new WebAssembly.Instance(m,{imports}).exports;\
+         JSON.stringify({expression})"
+    );
+    let runner = r"
+        const script = new (require('node:vm').Script)(process.argv[1]);
+        for (const path of process.argv.slice(2)) {
+            try {
+                console.log(script.runInNewContext({path, require}));
+            } catch (error) {
+                console.error(path);
+                throw error;
+            }
+        }";
+    let output = run(Command::new("node").arg("-e").arg(runner).arg(evaluate).args(paths));
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let results: Vec<_> =
+        std::str::from_utf8(&output.stdout).unwrap().lines().map(|line| serde_json::from_str(line).unwrap()).collect();
+    assert_eq!(results.len(), paths.len(), "expected one Node result per module");
+    results
+}
+
 /// The import field names of the module `path`, given `imports`.
 pub fn import_names(path: &Path, imports: &str) -> Vec<String> {
     let value = execute(path, "WebAssembly.Module.imports(m)", imports);
