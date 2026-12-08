@@ -210,9 +210,11 @@ value: .long {data}
                 let stats = link(cache, "app");
                 let patch = previous.is_some_and(|old| old != current && old / 4 == current / 4);
                 assert_eq!(stats.contains("patch-link:"), patch, "{previous:?} -> {current}: {stats}");
-                if previous != Some(current) {
-                    assert!(!stats.contains("null-link:"), "{previous:?} -> {current}: {stats}");
-                }
+                assert_eq!(
+                    stats.contains("null-link:"),
+                    previous == Some(current),
+                    "{previous:?} -> {current}: {stats}"
+                );
                 assert!(std::fs::read(dir.join("app")).unwrap() == *cold, "{previous:?} -> {current}: {stats}");
                 previous = Some(current);
             }
