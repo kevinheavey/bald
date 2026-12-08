@@ -3063,11 +3063,11 @@ fn image_base_aliases_survive_replacing_patches() {
 }
 
 /// lld-link applies `/alternatename:chosen=base_alias` only while
-/// `base_alias` is referenced (its own alias, sorting first, then applies
-/// first), so an edit dropping the reference leaves `chosen` undefined in a
-/// relink as in a scratch link, and restoring it links again.
+/// `base_alias` is referenced (LLD #159669); Bald follows the chain either
+/// way, so an edit dropping the reference still links, in a relink as in a
+/// scratch link, and restoring it links again.
 #[test]
-fn an_alternatename_chain_follows_its_reference_across_relinks() {
+fn an_alternatename_chain_links_with_or_without_its_reference_across_relinks() {
     if !tools() {
         return;
     }
@@ -3085,9 +3085,11 @@ fn an_alternatename_chain_follows_its_reference_across_relinks() {
     assert_full(&link_nopdb(&t, &[&entry, &aliases, &target]), "initial link");
     assert_exit_in_prefix(&t.path("app.exe"), &t.path("wineprefix-chain"), 42);
     source("");
-    let dropped = link_nopdb_output(&t, &[&entry, &aliases, &target]);
-    assert!(!dropped.status.success(), "{}", stderr(&dropped));
-    assert!(stderr(&dropped).contains("chosen"), "{}", stderr(&dropped));
+    link_nopdb(&t, &[&entry, &aliases, &target]);
+    assert_exit_in_prefix(&t.path("app.exe"), &t.path("wineprefix-chain"), 42);
+    drop_cache(&t);
+    assert_full(&link_nopdb(&t, &[&entry, &aliases, &target]), "scratch link");
+    assert_exit_in_prefix(&t.path("app.exe"), &t.path("wineprefix-chain"), 42);
     source(reference);
     link_nopdb(&t, &[&entry, &aliases, &target]);
     assert_exit_in_prefix(&t.path("app.exe"), &t.path("wineprefix-chain"), 42);
@@ -3095,11 +3097,11 @@ fn an_alternatename_chain_follows_its_reference_across_relinks() {
 
 /// lld-link repeats its `/ALTERNATENAME` pass, and so applies
 /// `chosen=middle` after `middle=target`, only when applying a pair loads
-/// `target`'s member. An edit adding the first reference to another name
-/// of that member loads it beforehand, and leaves `chosen` undefined in a
-/// relink as in a scratch link.
+/// `target`'s member (LLD #159669). Bald follows the chain either way, so an
+/// edit adding the first reference to another name of that member, which
+/// loads it beforehand, still links `chosen`, in a relink as in a scratch link.
 #[test]
-fn a_reference_loading_an_alias_targets_member_links_in_full() {
+fn a_reference_loading_an_alias_targets_member_keeps_the_chain() {
     if !tools() || !has("llvm-lib") {
         return;
     }
@@ -3123,9 +3125,11 @@ fn a_reference_loading_an_alias_targets_member_links_in_full() {
     assert_full(&link_nopdb(&t, &inputs), "initial link");
     assert_exit_in_prefix(&t.path("app.exe"), &t.path("wineprefix-member"), 42);
     helper("int other(void);int helper(void){return other();}");
-    let loaded = link_nopdb_output(&t, &inputs);
-    assert!(!loaded.status.success(), "{}", stderr(&loaded));
-    assert!(stderr(&loaded).contains("chosen"), "{}", stderr(&loaded));
+    link_nopdb(&t, &inputs);
+    assert_exit_in_prefix(&t.path("app.exe"), &t.path("wineprefix-member"), 42);
+    drop_cache(&t);
+    assert_full(&link_nopdb(&t, &inputs), "scratch link");
+    assert_exit_in_prefix(&t.path("app.exe"), &t.path("wineprefix-member"), 42);
 }
 
 /// A full link pulls no archive member for a name a loose object gives a
