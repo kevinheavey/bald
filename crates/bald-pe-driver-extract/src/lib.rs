@@ -15,6 +15,8 @@ pub struct Fallbacks {
     pub requesters: Vec<(usize, String)>,
     /// Each library's names in lld-link's walk order, kept across rounds.
     pub library_indexes: rustc_hash::FxHashMap<usize, bald_pe_extract_scan::queue::LibraryIndex>,
+    /// `/FORCE:MULTIPLE`, under which lld-link accepts duplicates.
+    pub force_multiple: bool,
 }
 
 /// Parse eager COFF objects and lazily extract the live members of every
@@ -50,6 +52,7 @@ pub fn extract_coff_inputs<'a>(
                 phase,
                 requesters: &fallbacks.requesters,
                 library_indexes: &mut fallbacks.library_indexes,
+                force_multiple: fallbacks.force_multiple,
             })
         }
     }

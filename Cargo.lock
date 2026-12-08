@@ -13956,7 +13956,9 @@ dependencies = [
  "bald-archive-providers",
  "bald-coff-archive",
  "bald-coff-directive-option",
+ "bald-coff-types",
  "bald-pe-extract-types",
+ "bald-rayon",
  "rustc-hash",
 ]
 

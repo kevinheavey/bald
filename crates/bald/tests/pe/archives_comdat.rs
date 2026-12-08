@@ -1027,7 +1027,8 @@ fn archive_members_load_in_symbol_table_order() {
 
 /// A name still undefined when its library is read pulls the member even
 /// though an object after the library defines it: a `selectany` copy there
-/// leaves the member's other contents in, and a plain one is a duplicate.
+/// leaves the member's other contents in. A plain one is a duplicate to
+/// lld-link; Bald, as link.exe does, leaves the member out (LLD #31950).
 #[test]
 fn a_later_definition_does_not_cancel_a_queued_member() {
     if !tools() || !has("llvm-lib") {
@@ -1064,8 +1065,10 @@ fn a_later_definition_does_not_cancel_a_queued_member() {
     let ours = link(&mut bald(), &plain, &image);
     let lld = link(&mut lld_link("entry", &reference), &plain, &reference);
     assert!(!lld.status.success() && stderr(&lld).contains("duplicate symbol"));
-    assert!(!ours.status.success(), "a plain later definition links");
-    assert!(stderr(&ours).contains("duplicate symbol"), "{}", stderr(&ours));
+    assert!(ours.status.success(), "{}", stderr(&ours));
+    let data = pe_section_bytes(&image, b".data");
+    assert!(!contains_bytes(&data, &0x5a5a_5a5au32.to_le_bytes()), "the member was loaded");
+    assert!(contains_bytes(&data, &7u32.to_le_bytes()));
 }
 
 /// An import library that exports `DllMain` never provides it: lld-link

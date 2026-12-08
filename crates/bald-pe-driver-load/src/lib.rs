@@ -615,7 +615,8 @@ pub fn load<'link>(
     }
     let mut import_wrap = bald_pe_driver_extract::import_wrap::Roots::default();
     let mut eager_entry_definitions = None;
-    let mut fallbacks = bald_pe_driver_extract::Fallbacks::default();
+    let mut fallbacks =
+        bald_pe_driver_extract::Fallbacks { force_multiple: pe_args.force_multiple, ..Default::default() };
     let (mut objects, imports) = loop {
         let (mut objects, mut imports) = extract_coff_inputs(
             &paths,

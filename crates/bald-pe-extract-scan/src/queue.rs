@@ -47,6 +47,20 @@ pub fn library_index(
     index.into_iter().filter_map(|(name, offset)| lookup(name).map(|id| (id, (slot, offset)))).collect()
 }
 
+/// Index, in parallel, every library in `archives` not yet in `indexes`.
+pub fn index_libraries(
+    archives: &rustc_hash::FxHashMap<usize, bald_pe_extract_types::CachedArchive<'_>>,
+    indexes: &mut rustc_hash::FxHashMap<usize, LibraryIndex>,
+    i386: bool,
+    lookup: impl Fn(&[u8]) -> Option<usize> + Sync,
+) {
+    use rayon::prelude::*;
+    let missing: Vec<usize> = archives.keys().copied().filter(|slot| !indexes.contains_key(slot)).collect();
+    let built: Vec<_> =
+        (missing.into_par_iter()).map(|slot| (slot, library_index(&archives[&slot], slot, i386, &lookup))).collect();
+    indexes.extend(built);
+}
+
 /// Whether `name` at `offset` is `DllMain` (or its `__imp_` spelling) that an
 /// import library provides. lld-link skips those, so a program's own
 /// `DllMain` is never another DLL's: Xinput.lib exports one, and binding to it
@@ -108,6 +122,9 @@ pub struct Walk<'s> {
     pub stage_two: &'s [usize],
     /// Whether fallbacks apply: not while default libraries may follow.
     pub fallbacks: bool,
+    /// Fetches not to make: a member for a name a command-line object
+    /// defines as well, where loading it would be a duplicate-symbol error.
+    pub banned: &'s FxHashSet<(Member, usize)>,
 }
 
 enum Task<'s> {
@@ -134,6 +151,10 @@ struct Queue<'s> {
     fetched: usize,
     /// Names referenced while no library read provided them.
     missed: Vec<usize>,
+    /// Names a command-line object defines.
+    by_command_line: Vec<bool>,
+    /// Members loaded for a name a command-line object defined meanwhile.
+    suspects: Vec<(Member, usize)>,
     declared: Vec<Alternate>,
 }
 
@@ -164,10 +185,18 @@ impl Queue<'_> {
         Ok(())
     }
 
-    fn parse(&mut self, parsed: &Parsed) -> Result<()> {
+    fn parse(&mut self, parsed: &Parsed, command_line: bool) -> Result<()> {
         let symbols = &parsed.symbols;
         let weak = symbols.weak_ids.get().map_or(&[][..], Vec::as_slice);
         self.state.add_definitions(symbols.defined.iter().chain(weak).copied())?;
+        if command_line {
+            for &id in &symbols.defined {
+                if id >= self.by_command_line.len() {
+                    self.by_command_line.resize(id + 1, false);
+                }
+                self.by_command_line[id] = true;
+            }
+        }
         for &id in &symbols.undefined {
             self.reference(id)?;
         }
@@ -189,17 +218,28 @@ impl Queue<'_> {
     }
 }
 
+/// What a walk selected.
+pub struct Outcome {
+    /// The selected members, in load order.
+    pub order: Vec<Member>,
+    pub state: IdState,
+    /// Names referenced while no library read provided them: a library added
+    /// later would have fetched for them.
+    pub missed: Vec<usize>,
+    /// Members loaded for a name a command-line object defined meanwhile,
+    /// with that name: lld-link reports a duplicate if neither is a COMDAT
+    /// (LLD #31950), where link.exe, reading objects first, loads neither.
+    pub suspects: Vec<(Member, usize)>,
+}
+
 /// Run the queue; `index` lists a library's names in its walk order with
-/// each one's member, and `load` parses a member, returning its symbols and
-/// the libraries its directives queue. The selected members in load order,
-/// the names' final state, and the names referenced while no library read provided
-/// them: a library added later would have fetched for them.
+/// each one's member, and `load` parses a member.
 pub fn walk<'s, 'i>(
     walk: Walk<'s>,
     index: impl Fn(usize) -> &'i [(usize, Member)],
     mut load: impl FnMut(Member, &usize, &Frontier<'_>) -> Result<Arc<Parsed>>,
-) -> Result<(Vec<Member>, IdState, Vec<usize>)> {
-    let Walk { symbol_count, defined, command_line, deferred_libraries, stage_two, fallbacks } = walk;
+) -> Result<Outcome> {
+    let Walk { symbol_count, defined, command_line, deferred_libraries, stage_two, fallbacks, banned } = walk;
     let mut queue = Queue {
         tasks: VecDeque::new(),
         state: IdState::new(symbol_count)?,
@@ -212,6 +252,8 @@ pub fn walk<'s, 'i>(
         fetching: Vec::new(),
         fetched: 0,
         missed: Vec::new(),
+        by_command_line: vec![false; symbol_count],
+        suspects: Vec::new(),
         declared: Vec::new(),
     };
     queue.state.add_definitions(defined)?;
@@ -227,7 +269,7 @@ pub fn walk<'s, 'i>(
     let mut drain = |queue: &mut Queue<'s>| -> Result<()> {
         while let Some(task) = queue.tasks.pop_front() {
             match task {
-                Task::Object(parsed) => queue.parse(parsed)?,
+                Task::Object(parsed) => queue.parse(parsed, true)?,
                 Task::Library(slot) => {
                     for &(id, member) in index(slot) {
                         queue.grow(id);
@@ -245,6 +287,9 @@ pub fn walk<'s, 'i>(
                 }
                 Task::Member(member, reason) => {
                     queue.fetched += 1;
+                    if banned.contains(&(member, reason)) {
+                        continue;
+                    }
                     if !queue.pulled.insert(member) {
                         if !queue.state.is_defined(reason) {
                             queue.state.claim(reason);
@@ -252,9 +297,12 @@ pub fn walk<'s, 'i>(
                         continue;
                     }
                     queue.order.push(member);
+                    if queue.state.is_defined(reason) && queue.by_command_line.get(reason).is_some_and(|&b| b) {
+                        queue.suspects.push((member, reason));
+                    }
                     let frontier = queue.state.frontier(&queue.fetching[queue.fetched..], 0);
                     let parsed = load(member, &reason, &frontier)?;
-                    queue.parse(&parsed)?;
+                    queue.parse(&parsed, false)?;
                     if !queue.state.is_defined(reason) {
                         queue.state.claim(reason);
                     }
@@ -333,5 +381,47 @@ pub fn walk<'s, 'i>(
         }
         drain(&mut queue)?;
     }
-    Ok((queue.order, queue.state, queue.missed))
+    Ok(Outcome { order: queue.order, state: queue.state, missed: queue.missed, suspects: queue.suspects })
+}
+
+/// The `suspects` lld-link would report as duplicates (LLD #31950): the
+/// member and a command-line object (`eager`) both define the name, not
+/// both in COMDATs. link.exe, reading objects first, leaves the member out.
+pub fn duplicates<'o, 'a: 'o>(
+    suspects: impl Iterator<Item = (Member, usize)>,
+    (objects, summaries): (&[ParsedCoff<'a>], &[Arc<ArchiveSymbols>]),
+    member: impl Fn(Member) -> Option<&'o ParsedCoff<'a>>,
+    names: &bald_pe_extract_types::names::ArchiveNames<'_>,
+) -> Vec<(Member, usize)> {
+    suspects
+        .filter(|&(loc, reason)| {
+            let plain = |object: &ParsedCoff<'_>| plain_definition(object, reason, names);
+            let Some(member) = member(loc).and_then(plain) else { return false };
+            (objects.iter().zip(summaries))
+                .filter(|(_, symbols)| symbols.defined.contains(&reason))
+                .filter_map(|(object, _)| plain(object))
+                .any(|object| object || member)
+        })
+        .collect()
+}
+
+/// Whether `object` defines `id` as an ordinary external (`Some(true)`), only
+/// in a COMDAT (`Some(false)`), or not at all.
+fn plain_definition(
+    object: &ParsedCoff<'_>,
+    id: usize,
+    names: &bald_pe_extract_types::names::ArchiveNames<'_>,
+) -> Option<bool> {
+    let mut found = None;
+    let external = |symbol: &&bald_coff_types::Symbol| {
+        symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL && symbol.section_number != 0
+    };
+    for symbol in object.symbols.iter().filter(external) {
+        if names.lookup(object.symbol_name(symbol)) == Some(id) {
+            let section = usize::try_from(symbol.section_number - 1).ok().and_then(|at| object.sections.get(at));
+            let comdat = section.is_some_and(|s| s.characteristics & bald_coff_types::IMAGE_SCN_LNK_COMDAT != 0);
+            found = Some(found.unwrap_or(false) || !comdat);
+        }
+    }
+    found
 }

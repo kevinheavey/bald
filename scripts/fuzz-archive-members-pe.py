@@ -8,7 +8,8 @@ handful of symbols, often the same symbol in several libraries, and name
 one another with /DEFAULTLIB directives, as the CRT's libraries do. Objects
 on the command line reference some symbols and name some libraries. The
 link is a DLL without an entry point or, at random, an executable with an
-explicit /ENTRY, unresolved and duplicate symbols forced.
+explicit /ENTRY, unresolved symbols forced and, in half the cases,
+duplicate ones; the others compare only links lld-link accepts.
 
 The pinned lld-link and bald, run as lld-link, must load the same archive
 members. Each member also defines a marker of its own, so a loaded member
@@ -69,7 +70,10 @@ def generate(case, rng):
         objects.append(assemble(case, target, f"o{index}", source([f"own{index}"], rng.sample(names, rng.randint(1, 3)),
                                                                   named)))
     image = ["/dll", "/noentry"] if rng.random() < 0.7 else ["/entry:own0", "/subsystem:console"]
-    return [*image, "/machine:x64", "/force:unresolved", "/force:multiple", "/opt:noref", *objects]
+    # Without /force:multiple, Bald may accept a duplicate lld-link reports
+    # (LLD #31950): only links lld-link accepts are compared then.
+    force = ["/force:multiple"] if rng.random() < 0.5 else []
+    return [*image, "/machine:x64", "/force:unresolved", *force, "/opt:noref", *objects]
 
 
 def members(case, linker, arguments):
@@ -86,13 +90,19 @@ def main():
     args = resolve_seed(parser.parse_args())
     require_tools("clang")
     bald = str((args.bald or default_bald()).resolve())
-    cases = findings = 0
+    cases = findings = rejected = 0
     for seed in seeds(args):
         rng = random.Random(seed)
         case = new_case(args.work / "archive-members-pe", str(seed))
         try:
             arguments = generate(case, rng)
             reference, error = members(case, "lld", arguments)
+            if reference is None and "/force:multiple" not in arguments and "duplicate symbol" in error:
+                rejected += 1
+                for path in case.iterdir():
+                    path.unlink()
+                case.rmdir()
+                continue
             if reference is None:
                 raise Failure(f"lld-link rejected the case: {error}")
         except Failure as error:
@@ -110,7 +120,8 @@ def main():
         for path in case.iterdir():
             path.unlink()
         case.rmdir()
-    print(f"PE archive members: {cases} cases, {findings} disagreeing or failing")
+    print(f"PE archive members: {cases} cases ({rejected} more lld-link rejects as duplicates), "
+          f"{findings} disagreeing or failing")
     return 1 if findings or not cases else 0
 
 

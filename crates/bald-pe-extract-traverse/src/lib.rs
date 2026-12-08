@@ -28,9 +28,23 @@ pub struct Input<'ctx, 'lto, 'a> {
     pub requesters: &'ctx [(usize, String)],
     /// lld-link mode's library indexes, kept across default-library rounds.
     pub library_indexes: &'ctx mut rustc_hash::FxHashMap<usize, bald_pe_extract_scan::queue::LibraryIndex>,
+    /// `/FORCE:MULTIPLE`: lld-link accepts a duplicate, so no fetch is banned.
+    pub force_multiple: bool,
 }
 pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec<coff_archive::ShortImport>)> {
-    let Input { paths, datas, entry, exports, mut objects, cache, lto, phase, requesters, library_indexes } = input;
+    let Input {
+        paths,
+        datas,
+        entry,
+        exports,
+        mut objects,
+        cache,
+        lto,
+        phase,
+        requesters,
+        library_indexes,
+        force_multiple,
+    } = input;
     let ExtractionCache {
         names,
         scan_groups,
@@ -141,6 +155,9 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
         imports.iter().map(|import| import.member).chain(retained_native_members.iter().map(|(loc, _)| *loc)).collect();
     let mut archive_claims: rustc_hash::FxHashSet<usize> = Default::default();
     let mut previous_state: Option<archive_extract::IdState> = None;
+    // Fetches lld-link mode leaves out where lld-link would report a duplicate.
+    let mut banned: rustc_hash::FxHashSet<((usize, u64), usize)> = Default::default();
+    let mut banned_more = false;
     // lld-link mode replays its task queue each pass: each loaded member's
     // symbols and the libraries it queues, by location.
     let queued_by =
@@ -313,21 +330,9 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
             member
         };
         let queue_inputs = (!exports.gnu).then(|| {
-            let missing: Vec<usize> =
-                archives.keys().copied().filter(|slot| !library_indexes.contains_key(slot)).collect();
+            use bald_pe_extract_scan::queue;
             let known = &*names;
-            let built: Vec<_> = missing
-                .into_par_iter()
-                .map(|slot| {
-                    (
-                        slot,
-                        bald_pe_extract_scan::queue::library_index(&archives[&slot], slot, exports.i386, |n| {
-                            known.lookup(n)
-                        }),
-                    )
-                })
-                .collect();
-            library_indexes.extend(built);
+            queue::index_libraries(archives, library_indexes, exports.i386, |name| known.lookup(name));
             // lld-link roots the delay-load helper with the entry point, after
             // reading the inputs, not with the command line's /INCLUDEs.
             let helper = names.lookup(if exports.i386 { b"___delayLoadHelper2@8" } else { b"__delayLoadHelper2" });
@@ -523,12 +528,13 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
                 // Each round replays the queue with every library known so far,
                 // so the last round alone decides, with fallbacks in place.
                 fallbacks: true,
+                banned: &banned,
             };
             let mut load = load;
             let replay = &mut replay;
             let fresh = &fresh;
             let index = |slot| library_indexes.get(&slot).map_or(&[][..], Vec::as_slice);
-            let (pulled, state, missed) = queue::walk(walk, index, |loc, reason: &usize, frontier: &_| {
+            let outcome = queue::walk(walk, index, |loc, reason: &usize, frontier: &_| {
                 if let Some(known) = replay.get(&loc) {
                     return Ok(known.clone());
                 }
@@ -541,10 +547,21 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
                 replay.insert(loc, loaded.clone());
                 Ok(loaded)
             })?;
-            missing_definers.extend(missed);
-            selection = Some(pulled);
-            Ok((Default::default(), state))
+            missing_definers.extend(outcome.missed);
+            // Where lld-link would report a duplicate (LLD #31950), leave the
+            // member out and run the pass again: links it accepts never do.
+            let eager = (&objects[..eager_count], &summaries[..eager_count]);
+            let suspects = outcome.suspects.into_iter().filter(|_| !force_multiple);
+            for found in queue::duplicates(suspects, eager, |loc| cached_objects.get(&loc), names) {
+                banned_more |= banned.insert(found);
+            }
+            selection = Some(outcome.order);
+            Ok((Default::default(), outcome.state))
         }?;
+        if std::mem::take(&mut banned_more) {
+            previous_state = None;
+            continue;
+        }
         // Both public and IAT spellings of a selected short import enter the
         // queue's definition set immediately, just like ordinary COFF symbols.
         // Decorated exports and directive aliases can require another pass.
