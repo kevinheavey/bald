@@ -747,7 +747,7 @@ fn relr_input_addresses<const RELAXED: bool, const CAPPED: bool, const TAGGED: b
                 let natural = obj.sections[shndx].sh_addralign;
                 let pack = (if CAPPED { relr_input_alignment(osec, natural) } else { natural }) >= 2;
                 let legacy = if matches!(osec.name.as_ref(), b".init_array" | b".fini_array") {
-                    bald_layout_placement::legacy::Array::for_section(obj, shndx, &osec.name, layout.lld)?
+                    bald_layout_placement::legacy::Array::for_section(obj, shndx, osec, layout.lld)?
                 } else {
                     None
                 };
@@ -833,7 +833,7 @@ fn relr_sparse_addresses<const RELAXED: bool, const CAPPED: bool, const TAGGED: 
             rela.r_offset
         };
         let offset = if matches!(output.name.as_ref(), b".init_array" | b".fini_array") {
-            bald_layout_placement::legacy::offset(obj, shndx, &output.name, offset, layout.lld)?
+            bald_layout_placement::legacy::offset(obj, shndx, output, offset, layout.lld)?
         } else {
             offset
         };

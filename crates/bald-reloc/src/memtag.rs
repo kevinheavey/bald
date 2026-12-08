@@ -52,7 +52,7 @@ pub fn patch(output: &mut [u8], files: &[FileRef<'_>], resolution: &Resolution<'
             let offset = bald_layout_placement::legacy::offset(
                 file,
                 site.section().index(),
-                &section.name,
+                section,
                 offset,
                 layout.target.lld,
             )?;

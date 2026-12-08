@@ -458,11 +458,10 @@ fn pie_file_relocations<C: Capture, const TAGGED: bool>(
         let output_section = &layout.outsecs[placement.out_sec.output_index()];
         let relas = object.relas_for(section_index)?;
         let relocation = &relas.at(site.relocation().index());
-        let name = &output_section.name;
         let r_offset = layout
             .deletions
             .remap(InputSectionId::new(FileId::from_usize_unchecked(file_index), site.section()), relocation.r_offset);
-        let r_offset = legacy::offset(object, section_index, name, r_offset, layout.lld)?;
+        let r_offset = legacy::offset(object, section_index, output_section, r_offset, layout.lld)?;
         let address = output_section.addr + placement.offset + r_offset;
         let target = InputSymbolId::new(FileId::from_usize_unchecked(file_index), SymbolId::from_u32(relocation.sym()));
         if bald_reloc::base_relative_site(
@@ -755,7 +754,7 @@ fn non_pie_file_symbolic(
                     InputSectionId::new(FileId::from_usize_unchecked(file_index), site.section()),
                     relocation.r_offset,
                 );
-                legacy::offset(object, section_index, &output_section.name, offset, layout.lld)?
+                legacy::offset(object, section_index, output_section, offset, layout.lld)?
             } else {
                 relocation.r_offset
             };
@@ -787,11 +786,10 @@ fn non_pie_file_symbolic(
         ) {
             continue;
         }
-        let name = &output_section.name;
         let r_offset = layout
             .deletions
             .remap(InputSectionId::new(FileId::from_usize_unchecked(file_index), site.section()), relocation.r_offset);
-        let r_offset = legacy::offset(object, section_index, name, r_offset, layout.lld)?;
+        let r_offset = legacy::offset(object, section_index, output_section, r_offset, layout.lld)?;
         symbolic.push((
             output_section.addr + placement.offset + r_offset,
             global_index.get(),

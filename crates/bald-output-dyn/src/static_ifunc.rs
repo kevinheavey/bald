@@ -45,7 +45,7 @@ pub fn write(
             let input_offset = bald_layout_placement::legacy::offset(
                 object,
                 site.section().index(),
-                &output.name,
+                output,
                 input_offset,
                 layout.lld,
             )?;
