@@ -270,7 +270,9 @@ pub fn replay(
                 || bald_script_inserts::dot_owns_address(script, command)
                 || !inputs.injected_tails.is_empty() && bald_script_inserts::relative_address(script, command)
         })
-        || inputs.lld && loads.recent.first().copied().flatten().is_some_and(|(_, reset)| reset))
+        || inputs.lld
+            && script.insert().is_some()
+            && loads.recent.first().copied().flatten().is_some_and(|(_, reset)| reset))
 }
 
 /// LLD starts a new virtual page at a default permission/LMA transition,
@@ -283,7 +285,7 @@ pub fn insert_dot(
     dot: u64,
 ) -> Result<u64> {
     let script = inputs.layout.sections;
-    if !inputs.lld || script.insert().is_none() {
+    if !inputs.lld || !loads.tracking() {
         return Ok(dot);
     }
     let output = &outputs[section];
@@ -292,6 +294,9 @@ pub fn insert_dot(
         return Ok(dot);
     }
     let previous = loads.recent.get(bald_layout_script_types::region_slot(region)).copied().flatten();
+    if script.insert().is_none() {
+        return separate_page(inputs, (outputs, section), region, previous.map(|(id, _)| id as usize), dot);
+    }
     let at = description.is_some_and(|output| output.at.is_some() || output.lma_region.is_some());
     let same_load = description
         .and_then(|output| output.lma_region.as_ref())
@@ -299,18 +304,8 @@ pub fn insert_dot(
             script.regions().iter().position(|region| region.name.as_bytes() == script.region_of(name.as_bytes()))
         })
         .is_some_and(|index| loads.previous.is_some_and(|(_, previous)| previous == Some(index)));
-    let relro = inputs.layout.segments.lld.and_then(|segments| segments.relro);
     if previous.is_some_and(|(previous, reset)| {
-        let previous = &outputs[previous as usize];
-        inputs.layout.segments.lld.map_or_else(
-            || previous.perm() != output.perm(),
-            |policy| policy.breaks(previous.perm_for(true), output.perm_for(true)),
-        ) || !same_load && (at || reset)
-            || !(output.is_nobits() && output.flags & bald_elf_types::SHF_TLS != 0)
-                && relro.is_some_and(|now| {
-                    bald_layout_builtin_segments::in_relro_for(previous, now, true)
-                        != bald_layout_builtin_segments::in_relro_for(output, now, true)
-                })
+        new_load(inputs, &outputs[previous as usize], output) || !same_load && (at || reset)
     }) && !dot.is_multiple_of(inputs.layout.page)
     {
         return dot
@@ -318,6 +313,130 @@ pub fn insert_dot(
             .ok_or_else(|| bald_error::invalid_invocation("INSERT page alignment overflows the address space"));
     }
     Ok(dot)
+}
+
+/// Whether LLD ends the previous output's LOAD at `output`: a permission
+/// change or a RELRO boundary.
+fn new_load(
+    inputs: &bald_layout_script_state::PassInputs<'_>,
+    previous: &bald_layout_merge_types::OutputSection,
+    output: &bald_layout_merge_types::OutputSection,
+) -> bool {
+    let relro = inputs.layout.segments.lld.and_then(|segments| segments.relro);
+    inputs.layout.segments.lld.map_or_else(
+        || previous.perm() != output.perm(),
+        |policy| policy.breaks(previous.perm_for(true), output.perm_for(true)),
+    ) || !(output.is_nobits() && output.flags & bald_elf_types::SHF_TLS != 0)
+        && relro.is_some_and(|now| {
+            bald_layout_builtin_segments::in_relro_for(previous, now, true)
+                != bald_layout_builtin_segments::in_relro_for(output, now, true)
+        })
+}
+
+/// Whether the walk tracks the loaded outputs for [`insert_dot`]: LLD's
+/// INSERT, and an LLD `SECTIONS` script without `PHDRS` for a demand-paged
+/// dynamic image (shared object, PIE or dynamically linked executable).
+pub fn tracks_loads(
+    inputs: &bald_layout_script_state::PassInputs<'_>,
+    outputs: &[bald_layout_merge_types::OutputSection],
+) -> bool {
+    let script = inputs.layout.sections;
+    inputs.lld
+        && (script.insert().is_some()
+            || !inputs.relocatable
+                && !inputs.layout.headerless
+                && inputs.layout.segments.paging == bald_layout_placement::Paging::Demand
+                && script.phdrs().is_empty()
+                && script.regions().is_empty()
+                && script.overrides().sections.is_empty()
+                && forward_only(script)
+                && outputs
+                    .iter()
+                    .any(|o| o.sh_type == bald_elf_types::SHT_DYNAMIC && o.flags & bald_elf_types::SHF_ALLOC != 0))
+}
+
+/// Whether the script only ever moves the location counter forward from
+/// where its first output starts: no output has a fixed address and every
+/// later `.` assignment is relative to `.`. Moving a LOAD up a page cannot
+/// then run into an address the script fixed further on.
+fn forward_only(script: &bald_script_sections::Sections) -> bool {
+    use bald_script_expr::Expr;
+    use bald_script_sections::Command;
+    let relative = |e: &Expr| e.any(&|e| matches!(e, Expr::Dot | Expr::Align(None, _) | Expr::DataSegmentAlign(..)));
+    let mut placed = false;
+    script.commands().iter().all(|command| match command {
+        Command::Output(output) => {
+            placed = true;
+            !output.has_fixed_addr()
+        }
+        Command::Assign(assign) => !placed || assign.name.as_bytes() != b"." || relative(&assign.expr),
+        Command::Discard(_) | Command::Assert(..) => true,
+    })
+}
+
+/// LLD packs a `SECTIONS` script's outputs back to back, so the LOAD a
+/// permission change starts can begin on the page where the previous LOAD
+/// ends. Each PT_LOAD maps whole pages, so the loader maps that page twice
+/// and the later mapping's permissions win (see [`clobbers`]); glibc also
+/// rejects a DSO whose LOADs all overlap its first page ("ELF load command
+/// address/offset not page-aligned"). For a dynamic image, move such a
+/// LOAD's first section to the next page with the same in-page offset
+/// (LLD's own rule for images without a script), so its file offset stays
+/// where it was. Explicit addresses, `--section-start`, regions and `AT`
+/// keep the script's address.
+/// Whether `output` starts a LOAD whose mapping of a page it shares with
+/// `previous` would take away a permission `previous` needs: execute
+/// permission gained or lost (code mapped without PROT_EXEC crashes on its
+/// first instruction), or write permission lost by data that RELRO leaves
+/// writable. Read-only data between
+/// RELRO sections and RELRO boundaries keep sharing their page, as in LLD:
+/// the RELRO `mprotect` makes that page read-only in the end, and the
+/// loader rounds the RELRO end down, leaving a shared last page writable.
+fn clobbers(
+    inputs: &bald_layout_script_state::PassInputs<'_>,
+    previous: &bald_layout_merge_types::OutputSection,
+    output: &bald_layout_merge_types::OutputSection,
+) -> bool {
+    use bald_elf_types::{PF_W, PF_X};
+    let Some(lld) = inputs.layout.segments.lld else {
+        return false;
+    };
+    let (lead, next) = (previous.perm_for(true), output.perm_for(true));
+    let relro = lld.relro.is_some_and(|now| bald_layout_builtin_segments::in_relro_for(previous, now, true));
+    lld.breaks(lead, next) && ((lead ^ next) & PF_X != 0 || lead & PF_W != 0 && next & PF_W == 0 && !relro)
+}
+
+fn separate_page(
+    inputs: &bald_layout_script_state::PassInputs<'_>,
+    (outputs, section): (&[bald_layout_merge_types::OutputSection], usize),
+    region: Option<usize>,
+    previous: Option<usize>,
+    dot: u64,
+) -> Result<u64> {
+    let script = inputs.layout.sections;
+    let output = &outputs[section];
+    let page = inputs.layout.page.max(1);
+    let Some(previous) = previous.map(|previous| &outputs[previous]) else {
+        return Ok(dot);
+    };
+    if region.is_some()
+        || output.flags & bald_elf_types::SHF_ALLOC == 0
+        || script.overrides().section(&output.name).is_some()
+        || bald_layout_script_types::output_description(script, output)
+            .is_some_and(|o| o.at.is_some() || o.lma_region.is_some() || o.region.is_some())
+        || !clobbers(inputs, previous, output)
+    {
+        return Ok(dot);
+    }
+    let end = previous.addr.saturating_add(previous.size);
+    let Some(next) = end.checked_next_multiple_of(page) else {
+        return Ok(dot);
+    };
+    if dot < previous.addr || dot >= next {
+        return Ok(dot);
+    }
+    dot.checked_add(next - (dot - dot % page))
+        .ok_or_else(|| bald_error::invalid_invocation("page-separated LOAD overflows the address space"))
 }
 
 /// Resolve an orphan using its pass anchor and current region cursor.

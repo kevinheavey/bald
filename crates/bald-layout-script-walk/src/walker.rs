@@ -69,7 +69,7 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
         let (symbols, symbol_sections) = provide::initial(inputs, default_cursor.as_ref());
         Ok(Self {
             load_lmas: Lmas::for_pass(inputs, outsecs)?,
-            loads: LoadTracking::new(regions.len(), inputs.lld && sections.insert().is_some()),
+            loads: LoadTracking::new(regions.len(), bald_layout_script_regions::tracks_loads(inputs, outsecs)),
             regions,
             region_checks: RegionChecks::default(),
             body_assignments: body,
@@ -89,7 +89,7 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
             commons_base: None,
             effects,
             placed: vec![false; outsecs.len()],
-            dot: bald_layout_script_defaults::starting_dot(inputs)?,
+            dot: bald_layout_script_defaults::starting_dot(inputs, outsecs)?,
             current_region: None,
             overlay: Overlay::default(),
             empty: EmptySections::new(inputs.layout.always_made),
