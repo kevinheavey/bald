@@ -5,16 +5,14 @@ use super::*;
 /// One section header of a little-endian ELF file.
 struct B19Section {
     name: String,
-    kind: u32,
     addr: u64,
     offset: u64,
     size: u64,
 }
 
-/// A little-endian ELF file's bytes, `e_shoff` and section headers.
+/// A little-endian ELF file's bytes and section headers.
 struct B19Elf {
     bytes: Vec<u8>,
-    shoff: u64,
     sections: Vec<B19Section>,
 }
 
@@ -52,13 +50,13 @@ fn b19_read_elf(path: &Path) -> B19Elf {
     let strtab = header(strndx).3 as usize;
     let sections = (0..count)
         .map(|index| {
-            let (name, kind, addr, offset, size) = header(index);
+            let (name, _kind, addr, offset, size) = header(index);
             let start = strtab + name;
             let end = start + bytes[start..].iter().position(|b| *b == 0).unwrap();
-            B19Section { name: String::from_utf8_lossy(&bytes[start..end]).into_owned(), kind, addr, offset, size }
+            B19Section { name: String::from_utf8_lossy(&bytes[start..end]).into_owned(), addr, offset, size }
         })
         .collect();
-    B19Elf { bytes, shoff, sections }
+    B19Elf { bytes, sections }
 }
 
 /// Does `gcc -m32` link a program (32-bit C library present)?
