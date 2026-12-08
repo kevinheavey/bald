@@ -19,6 +19,7 @@ fn selected(local_slot: usize, enabled: bool) -> Vec<u64> {
         2,
         bald_pe_extract_types::CachedArchive {
             index: vec![(b"__imp_value".as_slice(), 10)],
+            index_ids: vec![indirect],
             members: vec![],
             names: vec![],
             lazy_object: false,
@@ -30,7 +31,7 @@ fn selected(local_slot: usize, enabled: bool) -> Vec<u64> {
     let mut providers = Providers::new(
         &paths,
         &Default::default(),
-        std::sync::Arc::new(Providers::candidates(&archives, &names, &index)),
+        std::sync::Arc::new(Providers::candidates(&archives, &index)),
         &names,
         &summaries,
         &slots,
@@ -86,6 +87,7 @@ fn archive_provider(import_slot: usize, direct_slot: usize, reference_slot: usiz
             (
                 slot,
                 bald_pe_extract_types::CachedArchive {
+                    index_ids: index.iter().map(|(name, _)| names.lookup(name).unwrap()).collect(),
                     index,
                     members: vec![],
                     names: vec![],
@@ -100,7 +102,7 @@ fn archive_provider(import_slot: usize, direct_slot: usize, reference_slot: usiz
     let mut providers = Providers::new(
         &paths,
         &Default::default(),
-        std::sync::Arc::new(Providers::candidates(&archives, &names, &index)),
+        std::sync::Arc::new(Providers::candidates(&archives, &index)),
         &names,
         &summaries,
         &slots,

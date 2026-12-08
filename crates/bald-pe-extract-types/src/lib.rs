@@ -64,6 +64,8 @@ pub struct CachedArchive<'a> {
     /// The symbol index in first-linker-member order, and whether a sorted
     /// second linker member orders lld-link's walk by name instead.
     pub index: Vec<(&'a [u8], u64)>,
+    /// Each `index` entry's interned name.
+    pub index_ids: Vec<usize>,
     pub sorted_index: bool,
 }
 

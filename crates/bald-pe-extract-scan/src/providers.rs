@@ -22,12 +22,11 @@ impl Providers {
     pub fn cached_candidates(
         cached: &mut Option<(usize, Arc<Candidates>)>,
         archives: &FxHashMap<usize, CachedArchive<'_>>,
-        names: &ArchiveNames<'_>,
         fallback: &[Option<Member>],
     ) -> Arc<Candidates> {
         match cached {
             Some((count, candidates)) if *count == archives.len() => candidates.clone(),
-            _ => cached.insert((archives.len(), Arc::new(Self::candidates(archives, names, fallback)))).1.clone(),
+            _ => cached.insert((archives.len(), Arc::new(Self::candidates(archives, fallback)))).1.clone(),
         }
     }
     /// `cached`'s auto-import aliases when built from as many `__imp_` names.
@@ -46,24 +45,18 @@ impl Providers {
     /// The providers of every archive's index names beyond each name's first
     /// definer. It depends only on the archives: a restart that adds an
     /// object, not an archive, can keep it.
-    pub fn candidates(
-        archives: &FxHashMap<usize, CachedArchive<'_>>,
-        names: &ArchiveNames<'_>,
-        fallback: &[Option<Member>],
-    ) -> Candidates {
+    pub fn candidates(archives: &FxHashMap<usize, CachedArchive<'_>>, fallback: &[Option<Member>]) -> Candidates {
         let mut candidates: FxHashMap<usize, Vec<Member>> = FxHashMap::default();
         let mut ordered: Vec<_> = archives.iter().collect();
         ordered.sort_unstable_by_key(|&(slot, _)| *slot);
         for (&slot, archive) in ordered {
-            for &(name, offset) in &archive.index {
-                if let Some(id) = names.lookup(name) {
-                    if fallback.get(id).copied().flatten().is_some_and(|m| m.0 == slot) {
-                        continue;
-                    }
-                    let entries = candidates.entry(id).or_default();
-                    if entries.last().is_none_or(|m: &Member| m.0 != slot) {
-                        entries.push((slot, offset));
-                    }
+            for (&(_, offset), &id) in archive.index.iter().zip(&archive.index_ids) {
+                if fallback.get(id).copied().flatten().is_some_and(|m| m.0 == slot) {
+                    continue;
+                }
+                let entries = candidates.entry(id).or_default();
+                if entries.last().is_none_or(|m: &Member| m.0 != slot) {
+                    entries.push((slot, offset));
                 }
             }
         }
@@ -224,6 +217,7 @@ mod tests {
                         names: vec![],
                         lazy_object: false,
                         index: vec![(b"answer".as_slice(), 42)],
+                        index_ids: vec![id],
                         sorted_index: false,
                     },
                 )
@@ -235,7 +229,7 @@ mod tests {
         let forward = Providers::new(
             &paths,
             &FxHashMap::default(),
-            std::sync::Arc::new(Providers::candidates(&archives, &names, &fallback)),
+            std::sync::Arc::new(Providers::candidates(&archives, &fallback)),
             &names,
             &summaries,
             &[1],
@@ -246,7 +240,7 @@ mod tests {
         let grouped = Providers::new(
             &paths,
             &groups,
-            std::sync::Arc::new(Providers::candidates(&archives, &names, &fallback)),
+            std::sync::Arc::new(Providers::candidates(&archives, &fallback)),
             &names,
             &summaries,
             &[1],
@@ -257,7 +251,7 @@ mod tests {
         let selected = Providers::new(
             &paths,
             &FxHashMap::default(),
-            std::sync::Arc::new(Providers::candidates(&archives, &names, &fallback)),
+            std::sync::Arc::new(Providers::candidates(&archives, &fallback)),
             &names,
             &[],
             &[],
@@ -312,6 +306,7 @@ mod tests {
             names: vec![],
             lazy_object: false,
             index: vec![(b"f".as_slice(), 42)],
+            index_ids: vec![id],
             sorted_index: false,
         };
         let archives = [(0, archive()), (2, archive())].into_iter().collect();
@@ -320,7 +315,7 @@ mod tests {
         let providers = Providers::new(
             &paths,
             &groups,
-            std::sync::Arc::new(Providers::candidates(&archives, &names, &fallback)),
+            std::sync::Arc::new(Providers::candidates(&archives, &fallback)),
             &names,
             &summaries,
             &[1],
