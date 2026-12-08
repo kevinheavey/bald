@@ -21,7 +21,7 @@ fn run(
         |member: Member, _: &usize, _: &Frontier<'_>| {
             order.push(member);
             let (defined, undefined) = members[&member].clone();
-            Ok(bald_archive_providers::Symbols { defined, undefined, ..Default::default() })
+            Ok(bald_archive_providers::Symbols { defined, undefined })
         },
     )
     .unwrap();

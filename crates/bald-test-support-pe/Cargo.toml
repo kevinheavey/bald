@@ -16,7 +16,6 @@ bald-binary-read.workspace = true
 tempfile.workspace = true
 bald-test-support-base.workspace = true
 bald-test-support-lld.workspace = true
-bald-test-support-pe-run.workspace = true
 
 bald-coff-types.workspace = true
 bald-pe-comdat.workspace = true
@@ -24,3 +23,6 @@ bald-pe-write-types.workspace = true
 
 [lints]
 workspace = true
+
+[target.'cfg(windows)'.dependencies]
+bald-test-support-pe-run.workspace = true

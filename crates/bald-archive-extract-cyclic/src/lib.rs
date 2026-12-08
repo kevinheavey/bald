@@ -68,6 +68,10 @@ impl Libraries<'_> {
     }
 }
 
+/// Names queued for one later time, with their members and whether they
+/// load even if defined.
+type Queued<M> = (Vec<usize>, Vec<(M, bool)>);
+
 /// Pending names in walk order: by time, then first queued first. Names
 /// arrive at the time being taken or later, so whole times are queued
 /// together and taken in order.
@@ -78,7 +82,7 @@ struct Pending<M> {
     names: Vec<usize>,
     members: Vec<(M, bool)>,
     next: usize,
-    later: BTreeMap<u64, (Vec<usize>, Vec<(M, bool)>)>,
+    later: BTreeMap<u64, Queued<M>>,
 }
 
 impl<M: Copy> Pending<M> {
