@@ -42,7 +42,13 @@ pub fn x86_64_linux() -> bool {
 
 impl Fixture {
     /// `None` (after saying why) unless every tool in `tools` runs.
+    /// Host tools (`as`, `gcc`, ...) build x86-64 inputs only on an x86-64
+    /// Linux host, so naming one also requires that host.
     pub fn new(tools: &[&str]) -> Option<Self> {
+        let host = ["as", "gcc", "g++", "cc", "c++", "clang", "clang++"];
+        if tools.iter().any(|tool| host.contains(tool)) && !x86_64_linux() {
+            return None;
+        }
         if !have(tools) {
             return None;
         }
