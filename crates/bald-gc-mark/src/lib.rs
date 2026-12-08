@@ -24,7 +24,6 @@ pub struct GcEarly<'link> {
     targets: Vec<&'link [GcTarget]>,
     rings: Vec<Vec<u32>>,
     fdes: ArmedFdes,
-    lld: bool,
     /// Each global's definition section, where a reference resolved it.
     cache: TargetCache<'link>,
 }
@@ -251,24 +250,8 @@ where
             &*t
         })
         .collect();
-    if lld {
-        for &(file, symbol) in &pre.personalities {
-            let object = &files[file.index()];
-            let section = if symbol.index() < object.first_global {
-                object.sym_real_section(symbol.index()).map(|section| InputSectionId::new(file, section))
-            } else {
-                let index =
-                    bald_gc_pre::dense_idx(pre.referenced[file.index()], pre.rank[file.index()], symbol.index());
-                targets[file.index()].get(index as usize).and_then(|target| target.section())
-            };
-            // Any file that names it keeps it: the first is one that does.
-            if let Some(section) = section
-                && live.mark_for(section, file.index())
-            {
-                worklist.push(section);
-            }
-        }
-    }
+    // A CIE's personality lives only through a live FDE, as in GNU ld;
+    // LLD rooted every CIE's personality (LLD #165097).
     if !lld {
         bald_gc_state::gnu_frame_roots(&pre, files, &live, &mut worklist, |file, index| {
             targets[file].get(index).and_then(|target| target.section())
@@ -320,7 +303,7 @@ where
             worklist.push(section);
         }
     }
-    GcEarly { storage, pre, live, worklist, targets, rings, fdes: ArmedFdes::default(), lld, cache }
+    GcEarly { storage, pre, live, worklist, targets, rings, fdes: ArmedFdes::default(), cache }
 }
 
 /// Stage 1 of the staged gc, between resolve's phase 2 and its merge:
@@ -482,17 +465,15 @@ fn fde_fixpoint(graph: GcGraphView<'_, '_>, live: &Live, fdes: &ArmedFdes, workl
 
 /// Run the FDE fixpoint on GC-owned targets, concurrently with resolution finish.
 pub fn gc_drain(early: &mut GcEarly<'_>, files: &[FileRef<'_>]) {
-    let GcEarly { storage: _, pre, live, worklist, targets, rings, fdes, lld, cache: _ } = early;
+    let GcEarly { storage: _, pre, live, worklist, targets, rings, fdes, cache: _ } = early;
     let pre: &GcPre = pre;
     let graph = GcGraphView::new(pre, targets, rings, files);
-    let (armed, ()) = rayon::join(|| arm(pre, targets, files, *lld), || drain_pre(graph, live, worklist));
-    let kept = |&(file, root): &(FileId, InputSectionId)| live.mark_for(root, file.index()).then_some(root);
-    worklist.extend(armed.roots.iter().filter_map(kept));
+    let (armed, ()) = rayon::join(|| arm(pre, targets, files), || drain_pre(graph, live, worklist));
     *fdes = armed;
     fde_fixpoint(graph, live, fdes, worklist);
 }
 
-fn arm(pre: &GcPre<'_>, targets: &[&[GcTarget]], files: &[FileRef<'_>], lld: bool) -> ArmedFdes {
+fn arm(pre: &GcPre<'_>, targets: &[&[GcTarget]], files: &[FileRef<'_>]) -> ArmedFdes {
     let tof = |file: FileId, symbol: SymbolId| -> Option<InputSectionId> {
         let obj = &files[file.index()];
         let i = symbol.index();
@@ -506,7 +487,7 @@ fn arm(pre: &GcPre<'_>, targets: &[&[GcTarget]], files: &[FileRef<'_>], lld: boo
         let di = dense_idx(pre.referenced[f], pre.rank[f], i) as usize;
         targets[f].get(di).and_then(|target| target.section())
     };
-    let mut armed = arm_fdes(pre, files, &tof, lld);
+    let mut armed = arm_fdes(pre, files, &tof);
     append_link_order_edges(files, &mut armed.groups);
     armed
 }
@@ -680,7 +661,7 @@ pub fn gc_finish<'link>(early: GcEarly<'link>, inputs: GcInputs<'_, 'link>) -> (
             late_roots.extend(&markers.targets[at as usize]);
         }
     }
-    let GcEarly { storage, pre, live, mut worklist, mut targets, rings, mut fdes, lld: _, cache } = early;
+    let GcEarly { storage, pre, live, mut worklist, mut targets, rings, mut fdes, cache } = early;
     let alias_edges = bald_script_gc_roots::edges(script, resolution, files);
     for name in std::iter::once(entry)
         .chain(undefined.iter().map(|name| name.as_bytes()))
