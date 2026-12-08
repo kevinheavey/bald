@@ -1,5 +1,7 @@
 //! Sets of address ranges a re-placing patch looks addresses up in.
 
+pub mod cursor;
+
 use std::num::NonZeroU64;
 use std::ops::Bound::{Excluded, Unbounded};
 

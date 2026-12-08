@@ -69,9 +69,9 @@ pub fn apply(
         ),
     };
     let mut spans = [
-        Span::new(state.code, areas.code.next, machine.trap()),
-        Span::new(state.rodata, areas.rodata.next, 0),
-        Span::new(state.data, areas.data.next, 0),
+        Span::new(state.code, areas.code.next(), machine.trap()),
+        Span::new(state.rodata, areas.rodata.next(), 0),
+        Span::new(state.data, areas.data.next(), 0),
     ];
     let offset_of = |address: u64| {
         image

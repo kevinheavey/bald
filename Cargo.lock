@@ -3747,6 +3747,9 @@ dependencies = [
 [[package]]
 name = "bald-elf-replace-spans"
 version = "1.0.0"
+dependencies = [
+ "bald-arithmetic",
+]
 
 [[package]]
 name = "bald-elf-replace-state"

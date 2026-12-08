@@ -27,7 +27,7 @@ pub fn resolve(
     // Only the link's own slots are every object's: its tables', below
     // the room it left for a patch's.
     let tables = [b".got".as_slice(), b".got.plt"].map(|name| image.elf.find(name).map(|i| image.elf.sections[i]));
-    let (room, end) = (areas.room, areas.relro.end);
+    let (room, end) = (areas.room, areas.relro.end());
     let linked = |at: u64| {
         (room == 0 || at < room || at >= end)
             && tables.iter().flatten().any(|table| table.addr <= at && at - table.addr < table.size)
@@ -206,7 +206,7 @@ pub fn resolve(
                         made.of(kind, global.then_some(name.as_slice()), at)
                     } else {
                         // (Room for one the link made none for is the patch's.)
-                        let area = if areas.relro.end != 0 { &mut areas.relro } else { &mut areas.data };
+                        let area = if areas.relro.end() != 0 { &mut areas.relro } else { &mut areas.data };
                         refills.take(made, kind, at, &mut |bytes| area.take(bytes, 8))?
                     };
                     // (One name read two ways has a slot of each kind.)
@@ -505,7 +505,7 @@ fn slot_for(
     }
     // A slot of the global offset table is read-only once the loader has
     // filled it, where the link left room that is.
-    let area = if areas.relro.end != 0 { &mut areas.relro } else { &mut areas.data };
+    let area = if areas.relro.end() != 0 { &mut areas.relro } else { &mut areas.data };
     let at = area.take(8, 8)?;
     plan.slots.push((at, value));
     slots.insert(key.to_vec(), at);
