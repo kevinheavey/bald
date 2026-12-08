@@ -574,3 +574,36 @@ fn pr_32772_riscv_calls_to_local_and_undefined_weak_functions() {
         assert_eq!(result.status.code(), Some(0), "{name}: {}", String::from_utf8_lossy(&result.stderr));
     }
 }
+
+/// PR ld/32443: in a shared library, a GOT load of a hidden absolute symbol
+/// (`PROVIDE_HIDDEN (value = 42)`) got the load address added: its GOT slot
+/// took an R_X86_64_RELATIVE (or the load was relaxed to a PC-relative lea).
+/// Checks the library returns 42 both with and without relaxation.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 32443): x86-64 -shared: hidden absolute symbol via GOT gets load address added (lea relax or RELATIVE 0x2a)"]
+fn pr_32443_hidden_absolute_symbol_through_got_in_shared_library() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    let object = cc(
+        &t,
+        "gcc",
+        &["-O2", "-fPIC"],
+        "lib.c",
+        "extern char value[];\nlong lib_func(void) { return (long)value; }\n",
+    );
+    write(&t, "lib.lds", "PROVIDE_HIDDEN (value = 42);\n");
+    write(&t, "m.c", "long lib_func(void);\nint main(void) { return lib_func() == 42 ? 0 : 1; }\n");
+    let variants: [(&str, &[&str]); 2] = [("relax", &[]), ("norelax", &["-Wl,--no-relax"])];
+    for (name, flags) in variants {
+        let lib = t.path(&format!("lib{name}.so"));
+        let out = driver(&t, "gcc").arg("-shared").args(flags).arg(&object).arg("lib.lds").arg("-o").arg(&lib).output();
+        assert_success(&out.unwrap());
+        let exe = t.path(&format!("m{name}"));
+        let out = driver(&t, "gcc").arg("m.c").arg(&lib).arg("-o").arg(&exe).output();
+        assert_success(&out.unwrap());
+        let result = run_with_library_path(&exe, t.dir.path());
+        assert_eq!(result.status.code(), Some(0), "{name}: {}", readelf_stdout(&["-rW"], &lib));
+    }
+}

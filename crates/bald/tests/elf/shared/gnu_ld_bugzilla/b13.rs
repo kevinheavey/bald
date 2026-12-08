@@ -2,6 +2,8 @@
 
 use super::*;
 
+const B13_BAD_MANGLED: &str = "_ZSt10_ConstructI10CellBorderIS0_EEvPT_DpOT0_";
+
 /// Can `gcc -m32` link a C program through Bald?
 fn b13_i386_ok(t: &TestDir) -> bool {
     let probe = t.path("probe32.c");
@@ -603,4 +605,36 @@ fn pr_13059_pe_output_to_dev_null() {
         let kind = std::fs::metadata(&null).unwrap().file_type();
         assert!(std::os::unix::fs::FileTypeExt::is_char_device(&kind), "{args:?}");
     }
+}
+
+/// PR ld/13030: an invalid mangled name (`..._DpOT0_`, naming a missing
+/// template argument) crashed the demangler, killing the libreoffice link,
+/// which used `extern "C++"` version script patterns.
+/// Checks an undefined reference to that name is an ordinary error, and that
+/// an `extern "C++"` version script still exports the valid C++ symbol.
+#[test]
+fn pr_13030_invalid_mangled_name_does_not_crash() {
+    if !elf_x86_64_host() || !have(&["as"]) {
+        return;
+    }
+    let t = TestDir::new();
+    let caller = gas(&t, "as", &[], "caller.s", &format!(".text\n.globl _start\n_start: call {B13_BAD_MANGLED}\n"));
+    let stderr = rejected(&ld(&["--demangle"], &[&caller], &t.path("caller")));
+    assert!(stderr.contains("undefined reference") && stderr.contains("CellBorder"), "{stderr}");
+    let defs = gas(
+        &t,
+        "as",
+        &[],
+        "defs.s",
+        &format!(
+            ".text\n.globl {B13_BAD_MANGLED}\n{B13_BAD_MANGLED}: ret\n\
+             .globl _ZN10CellBorder1fEv\n_ZN10CellBorder1fEv: ret\n"
+        ),
+    );
+    write(&t, "v.ver", "V1 { global: extern \"C++\" { CellBorder::*; std::*; }; local: *; };\n");
+    let lib = t.path("lib.so");
+    let out = ld(&["-shared", "--version-script", t.path("v.ver").to_str().unwrap()], &[&defs], &lib);
+    assert_success(&out);
+    let dynsyms = readelf_stdout(&["--dyn-syms", "-W"], &lib);
+    assert!(dynsyms.contains("_ZN10CellBorder1fEv@@V1"), "{dynsyms}");
 }

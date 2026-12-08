@@ -684,3 +684,84 @@ fn pr_34860_gotpcrel_to_excluded_definition() {
         }
     }
 }
+
+/// PR ld/34803: GNU ld crashed on a GOTPCREL reference to `__start_data`
+/// when the input section `data` is SHF_GNU_MBIND. Checks the link is either
+/// cleanly rejected or `__start_data` is the start of that section's
+/// contents (not an absolute 0).
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 34803): __start_data for SHF_GNU_MBIND section becomes ABS 0 instead of .mbind.data address"]
+fn pr_34803_mbind_start_symbol() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    let source = ".text\nmovl __start_data@GOTPCREL(%rip), %eax\n.section data,\"awd\",@progbits\n.byte 0\n";
+    let object = gas(&t, "as", &[], "in.s", source);
+    let out = t.path("out.so");
+    let result = ld(&["-shared"], &[&object], &out);
+    no_crash(&result);
+    if !result.status.success() {
+        return;
+    }
+    let (address, flags) = b47_section(&out, ".mbind.data")
+        .or_else(|| b47_section(&out, "data"))
+        .unwrap_or_else(|| panic!("{}", readelf_ok(&["-SW"], &out)));
+    assert!(flags.contains('D'), "{flags}");
+    assert_eq!(b47_symbol(&out, "__start_data"), Some(address), "{}", readelf_ok(&["-sW"], &out));
+}
+/// PR ld/34851: s390x GOTOFF relocations in a non-allocated section skipped
+/// GOT accounting and crashed GNU ld. Checks R_390_GOTOFF64 in a debug-like
+/// section resolves to `_start - _GLOBAL_OFFSET_TABLE_`.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 34851): s390x R_390_GOTOFF64 in non-alloc section: no GOT created, absolute value written"]
+fn pr_34851_s390x_gotoff_in_nonalloc_section() {
+    if !have(&["s390x-linux-gnu-as"]) {
+        return;
+    }
+    let t = TestDir::new();
+    let source = ".text\n.globl _start\n.type _start,@function\n_start: br %r14\n\
+                  .section .debug_data,\"\",@progbits\n.quad _start@GOTOFF\n";
+    let object = gas(&t, "s390x-linux-gnu-as", &[], "in.s", source);
+    let out = t.path("out");
+    assert_success(&ld(&["-m", "elf64_s390", "-static", "-e", "_start"], &[&object], &out));
+    let expected = b47_s390_gotoff(&out, "_start");
+    let elf = B47Elf::open(&out);
+    assert_eq!(elf.get(elf.sh_offset(elf.section(".debug_data")), 8), expected);
+}
+/// PR ld/34854: static s390x PLTOFF relocations dereferenced an absent GOT.
+/// Checks R_390_PLTOFF64/32 resolve to `_start - _GLOBAL_OFFSET_TABLE_` (no
+/// PLT entry is needed in a static link).
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 34854): s390x static PLTOFF64/32: no GOT symbol, absolute _start written"]
+fn pr_34854_s390x_static_pltoff() {
+    if !have(&["s390x-linux-gnu-as"]) {
+        return;
+    }
+    let t = TestDir::new();
+    let source = ".text\n.globl _start\n.type _start,@function\n_start: br %r14\n.data\n\
+                  .quad _start@PLTOFF\n.long _start@PLTOFF\n";
+    let object = gas(&t, "s390x-linux-gnu-as", &[], "in.s", source);
+    let out = t.path("out");
+    assert_success(&ld(&["-m", "elf64_s390", "-static", "-e", "_start"], &[&object], &out));
+    let expected = b47_s390_gotoff(&out, "_start");
+    let elf = B47Elf::open(&out);
+    let data = elf.sh_offset(elf.section(".data"));
+    assert_eq!(elf.get(data, 8), expected);
+    assert_eq!(elf.get(data + 8, 4), expected & 0xffff_ffff);
+}
+
+/// The address and flags of output section `name` in `image`.
+fn b47_section(image: &Path, name: &str) -> Option<(u64, String)> {
+    readelf_ok(&["-SW"], image).lines().find_map(|line| {
+        let rest = line.split_once(']')?.1;
+        let fields: Vec<&str> = rest.split_whitespace().collect();
+        (fields.first() == Some(&name)).then(|| (u64::from_str_radix(fields[2], 16).unwrap(), fields[6].to_owned()))
+    })
+}
+/// `sym - _GLOBAL_OFFSET_TABLE_` for an s390x image.
+fn b47_s390_gotoff(out: &Path, symbol: &str) -> u64 {
+    let got = b47_symbol(out, "_GLOBAL_OFFSET_TABLE_")
+        .unwrap_or_else(|| panic!("no _GLOBAL_OFFSET_TABLE_: {}", readelf_ok(&["-sSW"], out)));
+    b47_symbol(out, symbol).unwrap().wrapping_sub(got)
+}

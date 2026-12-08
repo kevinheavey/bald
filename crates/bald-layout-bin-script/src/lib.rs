@@ -613,8 +613,8 @@ pub fn apply_script_order(
                 },
                 SecCommand::Assign(a) => items.push(ScriptItem::Symbol { id: a.id }),
                 SecCommand::Data(d) => items.push(ScriptItem::Data { id: d.id, size: d.size }),
-                SecCommand::Fill(f) if !lld || os.fill.is_none() => items.push(fill_item(&f.bytes)),
-                SecCommand::Fill(_) => {}
+                // A body FILL takes over from the `=fill` trailer, as in GNU ld.
+                SecCommand::Fill(f) => items.push(fill_item(&f.bytes)),
                 SecCommand::Input(spec) => {
                     let rank = spec.rank;
                     if let Some(name) = own.take_if(|name| {

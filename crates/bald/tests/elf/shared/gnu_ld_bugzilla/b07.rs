@@ -386,3 +386,77 @@ fn pr_6924_undefined_reference_line_from_dwarf3() {
     assert!(stderr.contains("undef.c:6"), "{stderr}");
     assert!(!stderr.to_lowercase().contains("dwarf error"), "{stderr}");
 }
+
+/// PR ld/6744: `--export-dynamic` silently did nothing for PE executables;
+/// the fix made ld warn that it is unsupported there and suggest
+/// `--export-all-symbols`.
+/// Checks the option is either honoured (the symbol is exported) or
+/// diagnosed, never silently dropped.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 6744): -m i386pep --export-dynamic silently ignored (GNU warns, suggests --export-all-symbols)"]
+fn pr_6744_pe_export_dynamic_is_not_silently_ignored() {
+    if !have(&["x86_64-w64-mingw32-as"]) {
+        return;
+    }
+    let t = TestDir::new();
+    let object = gas(
+        &t,
+        "x86_64-w64-mingw32-as",
+        &[],
+        "ed.s",
+        ".text\n.globl mainCRTStartup\nmainCRTStartup:\n ret\n.globl exported_fn\nexported_fn:\n ret\n",
+    );
+    let exe = t.path("ed.exe");
+    let result = ld(&["-m", "i386pep", "--export-dynamic"], &[&object], &exe);
+    let stderr = no_crash(&result);
+    let exported = result.status.success() && objdump(&["-p"], &exe).contains("exported_fn");
+    assert!(exported || stderr.contains("--export-dynamic"), "{stderr}");
+}
+
+/// PR ld/6833: with a 2 MiB maximum page size the first writable segment
+/// was given a file offset equal to its address, inserting a whole
+/// MAXPAGESIZE of zeros between `.eh_frame` and `.ctors` in the file.
+/// Checks (`-z norelro`) that the RW segment's file offset follows the
+/// preceding read-only segment closely rather than being padded out by a
+/// max page.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 6833): -z max-page-size=0x200000 -z norelro (default separate-code): ~2 MiB file gap before RW PT_LOAD; GNU none"]
+fn pr_6833_no_max_page_file_gap_before_first_writable_segment() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    let src = t.path("prog.c");
+    let program = "#include <stdio.h>\nint counter = 41;\n\
+                   int main (void) { printf (\"%d\\n\", ++counter); return 0; }\n";
+    std::fs::write(&src, program).unwrap();
+    for extra in [&[][..], &["-Wl,-z,noseparate-code"]] {
+        let exe = t.path("prog");
+        let args = [&["-Wl,-z,max-page-size=0x200000", "-Wl,-z,norelro"][..], extra].concat();
+        assert_success(&b07_driver(&t, "gcc", &args, &[&src], &exe));
+        assert_eq!(String::from_utf8_lossy(&run(&exe).stdout), "42\n", "{extra:?}");
+        let loads = b07_loads(&exe);
+        for pair in loads.windows(2) {
+            let ((prev_offset, prev_filesz, prev_exec), (offset, _, _)) = (pair[0], pair[1]);
+            if prev_exec && extra.is_empty() {
+                continue;
+            }
+            let gap = offset - (prev_offset + prev_filesz);
+            assert!(gap < 0x1000, "{extra:?}: {gap:#x}-byte gap:\n{}", readelf_stdout(&["-lW"], &exe));
+        }
+    }
+}
+
+/// `(p_offset, p_filesz, executable)` of every PT_LOAD, from `readelf -lW`.
+fn b07_loads(file: &Path) -> Vec<(u64, u64, bool)> {
+    let program_headers = readelf_stdout(&["-lW"], file);
+    program_headers
+        .lines()
+        .filter(|line| line.trim_start().starts_with("LOAD"))
+        .map(|line| {
+            let fields: Vec<_> = line.split_whitespace().collect();
+            let hex = |field: &str| u64::from_str_radix(field.trim_start_matches("0x"), 16).unwrap();
+            (hex(fields[1]), hex(fields[4]), fields[6..].contains(&"E"))
+        })
+        .collect()
+}

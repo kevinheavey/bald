@@ -257,3 +257,57 @@ fn pr_31847_aarch64_discarded_got_reference() {
         assert!(!relocs.contains("R_AARCH64_NONE"), "{relocs}");
     }
 }
+
+/// PR ld/31318: a RISC-V R_RISCV_32 whose value does not fit in 32 bits was
+/// silently truncated (0xc00005000 became 0x5000).
+/// Checks the link is refused, while values that fit are still accepted.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 31318): RISC-V R_RISCV_32 overflow (0xc00005000) silently truncated (x86 reports it)"]
+fn pr_31318_riscv_abs32_overflow_is_reported() {
+    if !have(&["riscv64-linux-gnu-as"]) {
+        return;
+    }
+    let t = TestDir::new();
+    let object = gas(&t, "riscv64-linux-gnu-as", &["-march=rv64i", "-mabi=lp64"], "t.s", ".word abs\n");
+    let exe = t.path("t.elf");
+    let link = |value: &str| {
+        let abs = format!("abs={value}");
+        ld(&["-melf64lriscv", "-Ttext", "0x8000", "--defsym", "_start=0x0", "--defsym", &abs], &[&object], &exe)
+    };
+    let stderr = rejected(&link("0xc00005000"));
+    assert!(stderr.contains("R_RISCV_32"), "{stderr}");
+    assert_success(&link("0xfffff000"));
+    let words = objdump(&["-s", "-j", ".text"], &exe);
+    assert!(words.contains("00f0ffff"), "{words}");
+}
+
+/// PR ld/31398: on RISC-V a PIE whose code reaches `__start___verbose` through
+/// the GOT exported that symbol (and `main`) to .dynsym, so `dlsym` found the
+/// __start_ symbol (ld-elf pr21964-4 printed nothing).
+/// Checks the program prints PASS under qemu and the symbol is not exported.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 31398): RISC-V -pie exports __start___verbose to .dynsym (x86-64/AArch64 fine)"]
+fn pr_31398_riscv_pie_does_not_export_start_symbol() {
+    if !have(&["riscv64-linux-gnu-gcc", "qemu-riscv64-static"]) {
+        return;
+    }
+    let t = TestDir::new();
+    let object = cc(
+        &t,
+        "riscv64-linux-gnu-gcc",
+        &["-fPIE"],
+        "a.c",
+        "#define _GNU_SOURCE\n#include <dlfcn.h>\n#include <stdio.h>\nextern int __start___verbose[];\n\
+         int bar (void) {\n  static int my_var __attribute__ ((section(\"__verbose\"), used)) = 6;\n\
+         int *ptr = (int*) dlsym (RTLD_DEFAULT, \"__start___verbose\");\n\
+         if (ptr != NULL || __start___verbose[0] != 6) return -1;\n  return 0;\n}\n\
+         int main () { if (bar () == 0) printf (\"PASS\\n\"); return 0; }\n",
+    );
+    let exe = t.path("pr21964-4");
+    let out = driver(&t, "riscv64-linux-gnu-gcc").arg("-pie").arg(&object).arg("-ldl").arg("-o").arg(&exe).output();
+    assert_success(&out.unwrap());
+    let dynsym = objdump(&["-T"], &exe);
+    assert!(!dynsym.contains("__start___verbose"), "{dynsym}");
+    let result = qemu_run("qemu-riscv64-static", "/usr/riscv64-linux-gnu", &exe);
+    assert_eq!(String::from_utf8_lossy(&result.stdout), "PASS\n", "{result:?}");
+}

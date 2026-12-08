@@ -407,3 +407,320 @@ fn pr_33863_x86_64_baseline_with_isa_needed_inputs() {
     assert!(isa.contains("x86-64-baseline") && isa.contains("x86-64-v2"), "{isa}");
     assert!(!isa.contains("x86-64-v3"), "{isa}");
 }
+
+/// PR ld/33577: undefined, unversioned symbols of a versioned shared object
+/// (`show_undef_weak`) were bound to the Base version in `.gnu.version`.
+/// Checks that the reference gets version index 0 and the definition its node.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 33577): undefined weak symbol gets version index 1 not 0. DOUBTFUL: GNU 2.46 changed to 0 but PR 26002 established 1 and LLD uses 1 - likely not a Bald bug"]
+fn pr_33577_undefined_symbol_not_bound_to_base_version() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    let obj = cc(
+        &t,
+        "gcc",
+        &["-fPIC", "-O2"],
+        "vers33.c",
+        "extern void show_undef_weak (void) __attribute__((weak));\n\
+         void foo (void) { if (show_undef_weak) show_undef_weak (); }\n",
+    );
+    let map = t.path("vers33.map");
+    std::fs::write(&map, "VERS_1 {\n  global:\n    foo;\n  local:\n    *;\n};\n").unwrap();
+    let lib = t.path("vers33.so");
+    assert_success(&ld(&["-shared", "--version-script", map.to_str().unwrap()], &[&obj], &lib));
+    let versym = b43_section_bytes(&lib, ".gnu.version");
+    let version = |symbol: &str| {
+        let index = b43_dynsym_index(&lib, symbol);
+        u16::from_le_bytes([versym[2 * index], versym[2 * index + 1]]) & 0x7fff
+    };
+    assert_eq!(version("show_undef_weak"), 0, "an undefined reference is not bound to the Base version");
+    assert_eq!(version("foo"), 2, "foo is in VERS_1");
+}
+
+/// PR ld/33720: with PHDRS and an orphan `.note.gnu.property`, the orphan
+/// went to the last-named segment and a RW LOAD overlapped the text segment,
+/// so the program crashed at startup.
+/// Checks that LOAD segments do not overlap and the program runs.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 33720): orphan .note.gnu.property placed into :r_debug PHDR; RW LOAD overlaps text LOAD, program segfaults"]
+fn pr_33720_orphan_note_does_not_overlap_load_segments() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    let obj = gas(
+        &t,
+        "as",
+        &[],
+        "m.s",
+        ".text\n.globl _start\n_start:\n movq r_debug_slot(%rip), %rax\n leaq msg(%rip), %rdi\n mov $60, %eax\n \
+         xor %edi, %edi\n syscall\n.section .rodata\nmsg: .string \"hello\"\n\
+         .section .r_debug,\"aw\",@progbits\nr_debug_slot: .quad 0\n.bss\n.zero 4104\n\
+         .section .note.gnu.property,\"a\",@note\n.p2align 3\n.long 4, 16, 5\n.string \"GNU\"\n\
+         .long 0xc0000002, 4, 3\n.p2align 3\n.section .note.GNU-stack,\"\",@progbits\n",
+    );
+    let script = t.path("s.x");
+    std::fs::write(
+        &script,
+        "ENTRY(_start)\nPHDRS {\n text PT_LOAD FILEHDR PHDRS;\n data PT_LOAD;\n r_debug PT_LOAD;\n note PT_NOTE;\n}\n\
+         SECTIONS {\n . = 0x10000 + SIZEOF_HEADERS;\n\
+         .note.gnu.build-id : { *(.note.gnu.build-id) } :text :note\n\
+         .text : { *(.text*) } :text\n .rodata : { *(.rodata*) *(.eh_frame*) }\n\
+         . = ALIGN(CONSTANT(MAXPAGESIZE));\n .data : { *(.data*) } :data\n .bss : { *(.bss*) }\n\
+         . = ALIGN(CONSTANT(COMMONPAGESIZE));\n .r_debug : { *(.r_debug) } :r_debug\n}\n",
+    )
+    .unwrap();
+    let exe = t.path("boot");
+    let out = ld(&["-T", script.to_str().unwrap(), "--build-id"], &[&obj], &exe);
+    if !out.status.success() {
+        // Refusing the layout is acceptable; writing a broken one is not.
+        rejected(&out);
+        return;
+    }
+    let headers = readelf_stdout(&["-lW"], &exe);
+    let loads: Vec<(u64, u64)> = headers
+        .lines()
+        .filter(|line| line.trim_start().starts_with("LOAD"))
+        .map(|line| {
+            let cols: Vec<&str> = line.split_whitespace().collect();
+            (b43_hex(cols[2]), b43_hex(cols[2]) + b43_hex(cols[5]))
+        })
+        .filter(|(start, end)| end > start)
+        .collect();
+    for (i, a) in loads.iter().enumerate() {
+        for b in &loads[i + 1..] {
+            assert!(a.1 <= b.0 || b.1 <= a.0, "LOAD segments {a:x?} and {b:x?} overlap:\n{headers}");
+        }
+    }
+    assert_eq!(run(&exe).status.code(), Some(0));
+}
+
+/// PR ld/33764: a plugin that claims a file and adds a linker script with
+/// `add_input_file` made ld loop forever on a corrupted statement list.
+/// Checks that the link finishes and the added script (`ENTRY(alt)`) is applied.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 33764): linker script added by plugin via add_input_file is ignored (ENTRY not applied)"]
+fn pr_33764_plugin_added_linker_script() {
+    if !elf_x86_64_host() || !have(&["gcc"]) {
+        return;
+    }
+    let t = TestDir::new();
+    let plugin_src = t.path("plugin.c");
+    std::fs::write(
+        &plugin_src,
+        r#"#include <string.h>
+#include <sys/types.h>
+struct input_file { const char *name; int fd; off_t offset; off_t filesize; void *handle; };
+typedef int (*claim_fn)(const struct input_file *, int *);
+typedef int (*all_read_fn)(void);
+struct tv { int tag; union { int val; const char *s; void *p; } u; };
+static int (*add_input_file)(const char *);
+static int claim(const struct input_file *file, int *claimed) {
+  const char *base = strrchr(file->name, '/');
+  base = base ? base + 1 : file->name;
+  *claimed = strcmp(base, "captured.in") == 0;
+  return 0;
+}
+static int all_read(void) { return add_input_file("inserted.ld"); }
+int onload(struct tv *tv) {
+  int (*reg_claim)(claim_fn) = 0;
+  int (*reg_all)(all_read_fn) = 0;
+  for (; tv->tag != 0; tv++) {
+    if (tv->tag == 5) reg_claim = (int (*)(claim_fn))tv->u.p;   /* LDPT_REGISTER_CLAIM_FILE_HOOK */
+    if (tv->tag == 6) reg_all = (int (*)(all_read_fn))tv->u.p;  /* LDPT_REGISTER_ALL_SYMBOLS_READ_HOOK */
+    if (tv->tag == 10) add_input_file = (int (*)(const char *))tv->u.p; /* LDPT_ADD_INPUT_FILE */
+  }
+  if (!reg_claim || !reg_all || !add_input_file) return 3;
+  reg_claim(claim);
+  reg_all(all_read);
+  return 0;
+}
+"#,
+    )
+    .unwrap();
+    let plugin = t.path("plugin.so");
+    checked(Command::new("gcc").args(["-shared", "-fPIC", "-O"]).arg(&plugin_src).arg("-o").arg(&plugin));
+    std::fs::write(t.path("captured.in"), "").unwrap();
+    std::fs::write(t.path("inserted.ld"), "ENTRY(alt)\n").unwrap();
+    // GNU ld needs two shared libraries in the link to loop.
+    for name in ["h", "z"] {
+        let obj = gas(&t, "as", &[], &format!("{name}.s"), &format!(".text\n.globl {name}\n{name}: ret\n"));
+        assert_success(&ld(&["-shared"], &[&obj], &t.path(&format!("lib{name}.so"))));
+    }
+    let main = gas(&t, "as", &[], "m.s", ".text\n.globl main\nmain: call h@PLT\n ret\n.globl alt\nalt: ret\n");
+    let exe = t.path("main");
+    let mut command = gnu();
+    command
+        .current_dir(t.dir.path())
+        .arg("-o")
+        .arg(&exe)
+        .arg(&main)
+        .args(["captured.in", "libz.so", "-L.", "-lh", "-plugin"])
+        .arg(&plugin);
+    assert_success(&b43_output_within_timeout(&mut command));
+    let header = readelf_stdout(&["-h"], &exe);
+    let entry = header.lines().find(|line| line.contains("Entry point address")).unwrap();
+    assert_eq!(
+        b43_hex(entry.split_whitespace().last().unwrap()),
+        b43_nm_address(&exe, "alt"),
+        "the plugin-added script's ENTRY(alt) applies: {entry}"
+    );
+}
+
+/// PR ld/33673 (and the base-symbol part of PR ld/33577): with
+/// `.symver foo_base, foo@`, the dynamic linker bound a binary linked against
+/// the old unversioned library to `foo@@VERS_1`, because the base symbol came
+/// after it in DT_GNU_HASH/DT_HASH lookup order.
+/// Checks that old and new binaries pick the right `foo` for every hash style.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 33673): `.symver foo_base, foo@` base symbol: unversioned references bind wrongly depending on hash style"]
+fn pr_33673_base_symbol_resolves_unversioned_references() {
+    if !elf_x86_64_host() || !have(&["gcc"]) {
+        return;
+    }
+    let t = TestDir::new();
+    let unversioned = t.path("pr33577-unversioned.c");
+    std::fs::write(&unversioned, "extern void bar (void);\nint foo (void) { bar (); return 0; }\n").unwrap();
+    let versioned = t.path("pr33577-versioned.c");
+    std::fs::write(
+        &versioned,
+        "extern void bar (void);\nint foo (void) { return 1; }\nint foo_base (void) { bar (); return 0; }\n\
+         asm (\".symver foo_base, foo@\");\n",
+    )
+    .unwrap();
+    let map = t.path("pr33577.map");
+    std::fs::write(&map, "VERS_1 {\n  global:\n    foo;\n  local:\n    *;\n};\n").unwrap();
+    let main = |expect: i32| {
+        format!(
+            "#include <stdio.h>\nextern int foo (void);\nvoid bar (void) {{}}\n\
+             int main () {{ if (foo () == {expect}) printf (\"PASS\\n\"); return 0; }}\n"
+        )
+    };
+    let main_a = t.path("pr33577a.c");
+    std::fs::write(&main_a, main(0)).unwrap();
+    let main_b = t.path("pr33577b.c");
+    std::fs::write(&main_b, main(1)).unwrap();
+    for style in ["sysv", "gnu", "both"] {
+        let hash = format!("-Wl,--hash-style={style}");
+        let dir_un = t.path(&format!("un-{style}"));
+        let dir_v = t.path(&format!("v-{style}"));
+        for (dir, source, extra) in [(&dir_un, &unversioned, None), (&dir_v, &versioned, Some(&map))] {
+            std::fs::create_dir_all(dir).unwrap();
+            let mut link = driver(&t, "gcc");
+            link.args(["-shared", "-fPIC", &hash, "-Wl,-soname,libpr33577.so"]).arg(source);
+            if let Some(map) = extra {
+                link.arg(format!("-Wl,--version-script={}", map.display()));
+            }
+            assert_success(&link.arg("-o").arg(dir.join("libpr33577.so")).output().unwrap());
+        }
+        let exe_a = t.path(&format!("a-{style}"));
+        let exe_b = t.path(&format!("b-{style}"));
+        for (exe, source, dir) in [(&exe_a, &main_a, &dir_un), (&exe_b, &main_b, &dir_v)] {
+            let mut link = driver(&t, "gcc");
+            link.arg(&hash).arg(source).arg("-L").arg(dir).args(["-lpr33577", "-o"]).arg(exe);
+            assert_success(&link.output().unwrap());
+        }
+        for (exe, dir, what) in [
+            (&exe_a, &dir_un, "old binary, old library"),
+            (&exe_a, &dir_v, "old binary, versioned library: foo@ (base)"),
+            (&exe_b, &dir_v, "new binary, versioned library: foo@@VERS_1"),
+        ] {
+            let out = run_with_library_path(exe, dir);
+            assert!(
+                String::from_utf8_lossy(&out.stdout).contains("PASS"),
+                "--hash-style={style}, {what}: {:?} {}",
+                out.status,
+                String::from_utf8_lossy(&out.stderr)
+            );
+        }
+    }
+}
+
+/// PR ld/33849: mixing SFrame format versions failed with "input SFrame
+/// sections with different format versions prevent .sframe generation",
+/// without naming the offending input.
+/// Checks that the diagnostic names an input file.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 33849): SFrame v2/v3 mix error does not name the input file"]
+fn pr_33849_sframe_version_mismatch_names_input() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    // Hand-encoded tables, so the test needs no SFrame-capable assembler.
+    let v2 = gas(
+        &t,
+        "as",
+        &[],
+        "sframe_v2.s",
+        ".text\n.globl _start\n_start:\ncall second\nret\n.section .sframe,\"a\",@progbits\n.balign 8\n\
+         .short 0xdee2\n.byte 2,0,3,0,-8,0\n.long 1,1,3,0,20\n.long _start - .\n.long 6,0,1\n.byte 0,0\n.short 0\n\
+         .byte 0,3,8\n",
+    );
+    let v3 = gas(
+        &t,
+        "as",
+        &[],
+        "sframe_v3.s",
+        ".text\n.globl second\nsecond: ret\n.section .sframe,\"a\",@0x6ffffff4\n.balign 8\n.short 0xdee2\n\
+         .byte 3,4,3,0,-8,0\n.long 1,1,8,0,16\n.quad second - .\n.long 1,0\n.short 1\n.byte 0,0,0, 0,3,8\n",
+    );
+    let out = ld(&[], &[&v2, &v3], &t.path("mixed"));
+    let stderr = rejected(&out);
+    assert!(
+        stderr.contains("sframe_v2.o") || stderr.contains("sframe_v3.o"),
+        "the error names the input with the other SFrame version:\n{stderr}"
+    );
+}
+
+/// Run `command`, failing the test if it has not finished within two minutes.
+fn b43_output_within_timeout(command: &mut Command) -> Output {
+    use std::process::Stdio;
+    let mut child = command.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    let start = std::time::Instant::now();
+    loop {
+        if child.try_wait().unwrap().is_some() {
+            return child.wait_with_output().unwrap();
+        }
+        if start.elapsed() > std::time::Duration::from_secs(120) {
+            child.kill().ok();
+            panic!("link did not finish (hang)");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+/// The contents of section `name` of a little-endian ELF64 file.
+fn b43_section_bytes(file: &Path, name: &str) -> Vec<u8> {
+    let data = std::fs::read(file).unwrap();
+    let rd = |off: usize, width: usize| {
+        let mut value = 0u64;
+        for i in (0..width).rev() {
+            value = (value << 8) | u64::from(data[off + i]);
+        }
+        value as usize
+    };
+    assert_eq!(&data[..6], b"\x7fELF\x02\x01", "not a little-endian ELF64 file");
+    let (shoff, shentsize, shnum, shstrndx) = (rd(0x28, 8), rd(0x3a, 2), rd(0x3c, 2), rd(0x3e, 2));
+    let strtab = rd(shoff + shstrndx * shentsize + 24, 8);
+    for i in 0..shnum {
+        let h = shoff + i * shentsize;
+        let name_off = strtab + rd(h, 4);
+        let end = data[name_off..].iter().position(|&b| b == 0).unwrap();
+        if &data[name_off..name_off + end] == name.as_bytes() {
+            let (offset, size) = (rd(h + 24, 8), rd(h + 32, 8));
+            return data[offset..offset + size].to_vec();
+        }
+    }
+    panic!("no section {name} in {}", file.display());
+}
+/// The `.dynsym` index of `symbol` (matching the name before any `@`).
+fn b43_dynsym_index(file: &Path, symbol: &str) -> usize {
+    let listing = readelf_stdout(&["--dyn-syms", "-W"], file);
+    let line = listing
+        .lines()
+        .find(|line| line.split_whitespace().nth(7).and_then(|name| name.split('@').next()) == Some(symbol))
+        .unwrap_or_else(|| panic!("{symbol} not in .dynsym:\n{listing}"));
+    line.split_whitespace().next().unwrap().trim_end_matches(':').parse().unwrap()
+}

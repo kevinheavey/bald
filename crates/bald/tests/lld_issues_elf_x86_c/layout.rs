@@ -5,7 +5,6 @@ use std::os::unix::process::ExitStatusExt;
 /// program header `:C` linked silently; GNU ld reports the non-existent
 /// phdr.
 #[test]
-#[ignore = "Bald shares LLD #142927: a section assigned to a non-existent phdr links without a diagnostic"]
 fn lld_142927_section_assigned_to_undefined_phdr_is_an_error() {
     if !host_has(&["cc"]) {
         return;

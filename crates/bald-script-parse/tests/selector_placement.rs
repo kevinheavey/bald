@@ -27,13 +27,14 @@ fn flag_filters_are_external_to_section_pattern_lists() {
     }
 }
 
+/// LLD refuses `SORT(*)(.ctors)` (LLD #115266); both frontends take it.
 #[test]
-fn filename_sort_wrappers_are_gnu_only() {
+fn filename_sort_wrappers_parse_in_both_frontends() {
     for wrapper in ["SORT", "SORT_BY_NAME", "SORT_NONE", "REVERSE"] {
         for file in ["a.o", "\"a.o\"", "*.o"] {
             let body = format!("{wrapper}({file})(.text)");
             assert!(parse(&body, false), "{body}");
-            assert!(!parse(&body, true), "{body}");
+            assert!(parse(&body, true), "{body}");
         }
     }
     for lld in [false, true] {

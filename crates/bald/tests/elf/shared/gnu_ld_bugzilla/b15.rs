@@ -620,3 +620,34 @@ fn pr_14851_pe_weak_alias_calls() {
         assert_eq!(targets, expected, "{name}: {wanted:?}\n{symbols}\n{run}");
     }
 }
+
+/// PR ld/14904: a linker plugin that failed to load was reported only as
+/// "error loading plugin", without the `dlopen` reason (an undefined
+/// symbol) or the missing `onload`.
+/// Checks both failures are clean errors that say why.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 14904): LTO plugin dlopen failure message omits dlerror reason (undefined symbol: ...)"]
+fn pr_14904_plugin_load_errors_say_why() {
+    if !elf_x86_64_host() || !have(&["gcc"]) {
+        return;
+    }
+    let t = TestDir::new();
+    let object = cc(&t, "gcc", &["-flto"], "main.c", "int main(void) { return 0; }\n");
+    let plugins = [
+        ("undefined.c", "extern int plugin_missing_symbol(void);\nint bar(void) { return plugin_missing_symbol(); }\n"),
+        ("noonload.c", "int unrelated(void) { return 0; }\n"),
+    ];
+    for (source, text) in plugins {
+        write(&t, source, text);
+        let plugin = t.path(source).with_extension("so");
+        checked(Command::new("gcc").args(["-shared", "-fPIC"]).arg(t.path(source)).arg("-o").arg(&plugin));
+        let out = t.path("a.out");
+        let stderr = rejected(&ld(&["-plugin", plugin.to_str().unwrap(), "-e", "main"], &[&object], &out));
+        assert!(stderr.contains(plugin.file_name().unwrap().to_str().unwrap()), "{stderr}");
+        if source == "undefined.c" {
+            assert!(stderr.contains("undefined symbol") && stderr.contains("plugin_missing_symbol"), "{stderr}");
+        } else {
+            assert!(stderr.contains("onload"), "{stderr}");
+        }
+    }
+}

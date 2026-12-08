@@ -541,3 +541,107 @@ fn pr_11946_binary_input_named_binary() {
     assert_eq!(b10_symbol(&exe, "_binary_binary_end"), start + 3);
     assert_eq!(b10_bytes_at(&exe, start, 3), b"abc");
 }
+
+/// PR ld/11542: `ld -r` with a script discarding `.discard` left
+/// `R_X86_64_NONE` relocations (and relocations against symbols defined in
+/// the discarded section) in `.rela.debug_info`.
+/// Checks only the relocations against kept symbols remain.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 11542): ld -r with /DISCARD/ leaves R_X86_64_NONE and a reloc against a now-undefined symbol"]
+fn pr_11542_relocatable_link_drops_relocs_against_discarded_section() {
+    if !elf_x86_64_host() || !have(&["as"]) {
+        return;
+    }
+    let t = TestDir::new();
+    let d1 = gas(
+        &t,
+        "as",
+        &["--64"],
+        "discard1.s",
+        "\t.globl bar\n\t.data\nbar:\n\t.long\t1\n\t.section\t.discard,\"aw\",%progbits\n\t.align 4\n\
+         there:\n\t.long\t2\n\t.section\t.debug_info,\"\",%progbits\n\t.long\tbar\n\t.long\tthere\n",
+    );
+    let d2 = gas(
+        &t,
+        "as",
+        &["--64"],
+        "discard2.s",
+        "\t.globl here\n\t.data\nhere:\n\t.long\t1\n\t.globl there\n\t.section\t.discard,\"aw\",%progbits\n\
+         \t.align 4\nthere:\n\t.long\t2\n\t.section\t.debug_info,\"\",%progbits\n\t.long\there\n\t.long\tthere\n",
+    );
+    let script = t.path("discard.ld");
+    std::fs::write(&script, "SECTIONS {\n  /DISCARD/ : { *(.discard) }\n}\n").unwrap();
+    let script = script.to_str().unwrap();
+    let out = t.path("discard3.o");
+    assert_success(&ld(&["-r", "-T", script], &[&d1, &d2], &out));
+    let relocs = readelf_stdout(&["-rW"], &out);
+    let entries: Vec<&str> = relocs.lines().filter(|line| line.contains("R_X86_64")).collect();
+    assert_eq!(entries.len(), 2, "{relocs}");
+    assert!(entries[0].contains(" bar + 0") && entries[1].contains(" here + "), "{relocs}");
+    assert!(!relocs.contains("R_X86_64_NONE") && !relocs.contains("there"), "{relocs}");
+}
+
+/// PR ld/11628: the fix also made ld warn when the `-Ttext-segment` address
+/// is not a multiple of the maximum page size (the address is silently
+/// rounded otherwise).
+/// Checks the warning for an executable and a shared library.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 11628): -Ttext-segment not a multiple of max-page-size is silently rounded down (no warning)"]
+fn pr_11628_unaligned_text_segment_warns() {
+    if !elf_x86_64_host() || !have(&["as"]) {
+        return;
+    }
+    let t = TestDir::new();
+    let object =
+        gas(&t, "as", &["--64"], "maxpage1.s", "\t.globl _start\n\t.text\n_start:\n\t.long 0\n\t.data\n\t.long 0\n");
+    for (name, shared) in [("textaddr3", false), ("textaddr5.so", true)] {
+        let mut args = vec!["-Ttext-segment", "0x10100", "-z", "max-page-size=0x10000"];
+        if shared {
+            args.push("-shared");
+        }
+        let stderr = assert_success(&ld(&args, &[&object], &t.path(name)));
+        assert!(stderr.contains("text-segment") && stderr.contains("maximum page size"), "{name}: {stderr}");
+    }
+}
+
+/// PR ld/11913: a script discarding everything but `.text` and `.data`
+/// (`/DISCARD/ : { *(*) }`) crashed ld on GOT-relative code because the GOT
+/// was discarded; fixed ld reports the discarded GOT.
+/// Checks the link either fails cleanly or gives the GOT-relative load a slot
+/// that holds `x`'s address (rather than pointing at unrelated bytes).
+#[test]
+fn pr_11913_discarded_got_is_not_silently_misresolved() {
+    if !elf_x86_64_host() || !have(&["as"]) {
+        return;
+    }
+    let t = TestDir::new();
+    let object = gas(
+        &t,
+        "as",
+        &["--64"],
+        "discarded1.s",
+        "\t.text\n.globl _start\n\t.type\t_start, @function\n_start:\n\tdivq\tx@GOTPCREL(%rip), %rax\n\
+         \t.size\t_start, .-_start\n.globl x\n\t.data\n\t.align 4\n\t.type\tx, @object\n\
+         \t.size\tx, 4\nx:\n\t.long\t2\n",
+    );
+    let script = t.path("discarded1.t");
+    std::fs::write(
+        &script,
+        "ENTRY(_start)\nSECTIONS\n{\n  .text : {*(.text)}\n  .data : {*(.data)}\n  /DISCARD/ : {*(*)}\n}\n",
+    )
+    .unwrap();
+    let exe = t.path("discarded1");
+    let out = ld(&["-m", "elf_x86_64", "-T", script.to_str().unwrap(), "--no-error-rwx-segments"], &[&object], &exe);
+    no_crash(&out);
+    if !out.status.success() {
+        return;
+    }
+    let code = objdump(&["-d"], &exe);
+    let line = code.lines().find(|line| line.contains("divq")).unwrap_or_else(|| panic!("{code}"));
+    let target = line.split('#').nth(1).and_then(|rest| rest.split_whitespace().next()).unwrap();
+    let target = u64::from_str_radix(target.trim_start_matches("0x"), 16).unwrap();
+    let slot = b10_bytes_at(&exe, target, 8);
+    assert_eq!(slot.len(), 8, "no 8-byte GOT slot at {target:#x}:\n{code}");
+    let value = u64::from_le_bytes(slot.try_into().unwrap());
+    assert_eq!(value, b10_symbol(&exe, "x"), "GOT slot at {target:#x} does not hold &x:\n{code}");
+}

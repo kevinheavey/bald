@@ -784,3 +784,49 @@ fn pr_12451_build_id_covers_section_contents() {
         assert_ne!(base, build_id(&renamed, style, &format!("c_{style}")), "{style}: symbol name differs");
     }
 }
+
+/// PR ld/12152: SPARC64 `-gstabs` objects failed with "relocation truncated
+/// to fit: R_SPARC_UA32" when code lived above 4 GiB; the 32-bit stab value
+/// field cannot hold such addresses and overflow there is ignored.
+/// Checks a link at `-Ttext=0x100000000` succeeds and the `.stab` values hold
+/// the low 32 bits of the addresses.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 12152): sparc64 .stab R_SPARC_UA32 overflow at -Ttext=0x100000000 is an error; GNU ignores .stab overflow"]
+fn pr_12152_sparc64_stab_ua32_overflow_is_not_an_error() {
+    if !have(&["sparc64-linux-gnu-as"]) {
+        return;
+    }
+    let t = TestDir::new();
+    let object = gas(
+        &t,
+        "sparc64-linux-gnu-as",
+        &["-64"],
+        "stab.s",
+        "\t.stabs \"stab.c\",100,0,0,.Ltext0\n\t.text\n.Ltext0:\n\t.global _start\n_start:\n\
+         \t.stabs \"_start:F1\",36,0,0,_start\n\tnop\n\t.stabn 68,0,3,.LM1\n.LM1:\n\tnop\n",
+    );
+    let out = t.path("stab");
+    assert_success(&ld(&["-m", "elf64_sparc", "-Ttext=0x100000000"], &[&object], &out));
+    assert_eq!(b11_sym(&out, "_start"), 0x1_0000_0000);
+    let (_, stab) = b11_section(&out, ".stab");
+    let entries: Vec<(u8, u16, u32)> = stab
+        .chunks_exact(12)
+        .map(|entry| {
+            let desc = u16::from_be_bytes([entry[6], entry[7]]);
+            (entry[4], desc, u32::from_be_bytes(entry[8..12].try_into().unwrap()))
+        })
+        .collect();
+    assert!(entries.contains(&(36, 0, 0)), "N_FUN value: {entries:?}");
+    assert!(entries.contains(&(68, 3, 4)), "N_SLINE value: {entries:?}");
+}
+
+/// PR ld/12339: the same link must report the warning text of the shared
+/// library's `.gnu.warning.func` section for the reference to `func`.
+/// Checks the link's stderr carries "func is deprecated".
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 12339): .gnu.warning.SYM in a 32-bit shared library (ARM, i386) printed as empty \"warning: \""]
+fn pr_12339_arm_dso_warning_symbol_text_is_reported() {
+    let t = TestDir::new();
+    let Some((_, stderr)) = b11_arm_warning_program(&t) else { return };
+    assert!(stderr.contains("func is deprecated"), "{stderr}");
+}

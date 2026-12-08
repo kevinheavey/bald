@@ -381,15 +381,9 @@ impl<'a> Evaluator<'a> {
             Expr::Length(name) => self.plain(
                 env.region_length(name.as_bytes()).ok_or_else(|| format!("LENGTH({name}): no such memory region"))?,
             ),
-            Expr::SizeOf(name) => {
-                let size = match self.section {
-                    Some(section) if self.lld && *section == env.section_identity(name) => {
-                        env.dot().saturating_sub(vma(self.env, section))
-                    }
-                    _ => env.section(name).map_or(0, |(_, size)| size),
-                };
-                self.plain(size)
-            }
+            // The section's final size, even inside its own body, as in GNU
+            // ld; LLD gave the size so far there (LLD #107064).
+            Expr::SizeOf(name) => self.plain(env.section(name).map_or(0, |(_, size)| size)),
             Expr::AlignOf(name) => self.plain(env.section_align(name).unwrap_or(0)),
             Expr::SizeOfHeaders => {
                 env.note_headers_read();

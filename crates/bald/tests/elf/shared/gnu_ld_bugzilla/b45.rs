@@ -500,3 +500,224 @@ fn pr_34397_riscv_relaxation_keeps_function_alignment() {
     assert_eq!(b45_sym(&image, "init_aligned") % 128, 0);
     assert_eq!(b45_sym(&image, "protected_execute") % 0x1000, 0);
 }
+
+/// PR ld/34252: in a shared library, a default-visible IFUNC whose address is
+/// taken both PC-relatively and through a data word got two different
+/// addresses (PLT stub vs. resolved implementation). Checks they agree, or
+/// that the link is refused.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 34252): RISC-V -shared default-visibility IFUNC: auipc takes PLT stub, .quad gets R_RISCV_64 to IFUNC -> two addresses (GNU-mode emulation)"]
+fn pr_34252_riscv_shared_default_ifunc_has_one_address() {
+    b45_ifunc_address_agrees(
+        ".text\n.type foo_impl,@function\nfoo_impl: ret\n.type foo_resolver,@function\nfoo_resolver:\n\
+         1: auipc a0, %pcrel_hi(foo_impl)\naddi a0, a0, %pcrel_lo(1b)\nret\n\
+         .globl foo\n.type foo, %gnu_indirect_function\n.set foo, foo_resolver\n\
+         .globl user\n.type user,@function\nuser:\n2: auipc a0, %pcrel_hi(foo)\naddi a0, a0, %pcrel_lo(2b)\nret\n\
+         .section .data.rel.ro,\"aw\",@progbits\n.globl p\np: .quad foo\n",
+    );
+}
+
+/// PR ld/34258: with `.got.plt` placed more than 2 GiB above `.plt`, GNU ld's
+/// PLT `auipc`/`ld` wrapped to 0xffffffff9000xxxx. Checks that the link is
+/// refused, or that the PLT entry really loads its `.got.plt` slot.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 34258): RISC-V PLT slot out of auipc range: links silently with wrapped PLT auipc/ld"]
+fn pr_34258_riscv_plt_slot_out_of_auipc_range() {
+    if !have(&["riscv64-linux-gnu-as"]) {
+        return;
+    }
+    let t = TestDir::new();
+    let object = b45_rv(&t, "caller.s", ".text\n.globl caller\n.type caller,@function\ncaller: call ext\nret\n");
+    write(
+        &t,
+        "over.ld",
+        "PHDRS { text PT_LOAD FLAGS(5); data PT_LOAD FLAGS(6); dynamic PT_DYNAMIC FLAGS(6); }\n\
+         SECTIONS {\n  . = 0xffc0;\n  .text : { *(.text .text.*) } :text\n  . = 0x10000;\n\
+         .plt : { *(.plt) *(.iplt) } :text\n  .rela.dyn : { *(.rela.dyn) } :text\n\
+         .rela.plt : { *(.rela.plt) } :text\n  .dynsym : { *(.dynsym) } :text\n\
+         .dynstr : { *(.dynstr) } :text\n  .hash : { *(.hash) } :text\n  .gnu.hash : { *(.gnu.hash) } :text\n\
+         . = 0x90000000;\n  .got.plt : AT(0x30000) { *(.got.plt) } :data\n  .got : AT(0x30100) { *(.got) } :data\n\
+         .dynamic : AT(0x30200) { *(.dynamic) } :data :dynamic\n}\n",
+    );
+    let image = t.path("over.so");
+    let script = t.path("over.ld");
+    let out = ld(&["-shared", "-T", script.to_str().unwrap()], &[&object], &image);
+    if out.status.code() == Some(1) {
+        no_crash(&out);
+        return;
+    }
+    assert_success(&out);
+    let (plt, _) = b45_section(&image, ".plt").expect("a .plt section");
+    let (got_plt, _) = b45_section(&image, ".got.plt").expect("a .got.plt section");
+    // The first entry follows the 32-byte header and loads `.got.plt[2]`.
+    assert_eq!(b45_auipc_target(&image, plt + 32), got_plt + 16, "ext@plt loads the wrong slot");
+}
+
+/// PR ld/34256: as PR 34252, for a protected IFUNC, which no other module can
+/// preempt: the PC-relative address and the data word must agree.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 34256): RISC-V -shared protected IFUNC: same address split (LLD mode correct)"]
+fn pr_34256_riscv_shared_protected_ifunc_has_one_address() {
+    b45_ifunc_address_agrees(
+        ".text\n.type foo_impl,@function\nfoo_impl: ret\n.type foo_resolver,@function\nfoo_resolver:\n\
+         1: auipc a0, %pcrel_hi(foo_impl)\naddi a0, a0, %pcrel_lo(1b)\nret\n\
+         .globl foo\n.protected foo\n.type foo, %gnu_indirect_function\n.set foo, foo_resolver\n\
+         .globl user\n.type user,@function\nuser:\n2: auipc a0, %pcrel_hi(foo)\naddi a0, a0, %pcrel_lo(2b)\nret\n\
+         .section .data.rel.ro,\"aw\",@progbits\n.globl p\np: .quad foo\n",
+    );
+}
+
+/// PR ld/34262: GNU ld dropped the addend of R_RISCV_TLSDESC_HI20
+/// (`%tlsdesc_hi(tls+4)`), giving the R_RISCV_TLSDESC addend 0. Checks the
+/// library is refused or matches one naming `tls_off` (= tls + 4).
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 34262): RISC-V R_RISCV_TLSDESC drops addend (tls+4 -> 0)"]
+fn pr_34262_riscv_tlsdesc_keeps_its_addend() {
+    if !have(&["clang"]) {
+        return;
+    }
+    let t = TestDir::new();
+    let source = |target: &str, tbss: &str| {
+        format!(
+            ".text\n.option norvc\n.globl _start\n_start:\n.Ltls:\n.reloc ., R_RISCV_TLSDESC_HI20, {target}\n\
+             auipc a0, 0\n.reloc ., R_RISCV_TLSDESC_LOAD_LO12, .Ltls\nld t0, 0(a0)\n\
+             .reloc ., R_RISCV_TLSDESC_ADD_LO12, .Ltls\naddi a0, a0, 0\n\
+             .reloc ., R_RISCV_TLSDESC_CALL, .Ltls\njalr t0, 0(t0)\nret\n.section .tbss,\"awT\",@nobits\n{tbss}"
+        )
+    };
+    let addend = b45_clang_rv(&t, "addend.s", &source("tls+4", "tls: .zero 8\n"));
+    let control = b45_clang_rv(&t, "control.s", &source("tls_off", "tls: .zero 4\ntls_off: .zero 4\n"));
+    b45_same_tls_output(&t, &addend, &control, &["-rW"]);
+}
+
+/// PR ld/34263: `la.tls.gd a0, tls+4` in a shared library got the GOT
+/// DTPREL word of plain `tls`. Checks the GOT matches the `tls_off` control.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 34263): RISC-V TLS GD GOT DTPREL word ignores addend"]
+fn pr_34263_riscv_tls_gd_keeps_its_addend() {
+    if !have(&["riscv64-linux-gnu-as"]) {
+        return;
+    }
+    let t = TestDir::new();
+    let source = |target: &str, tbss: &str| {
+        format!(
+            ".text\n.globl _start\n_start:\nla.tls.gd a0, {target}\ncall __tls_get_addr\nret\n\
+             .section .tbss,\"awT\",@nobits\n{tbss}"
+        )
+    };
+    let addend = b45_rv(&t, "addend.s", &source("tls+4", "tls: .zero 8\n"));
+    let control = b45_rv(&t, "control.s", &source("tls_off", "tls: .zero 4\ntls_off: .zero 4\n"));
+    b45_same_tls_output(&t, &addend, &control, &["-x", ".got"]);
+}
+
+/// PR ld/34265: an R_RISCV_SET_ULEB128 with no R_RISCV_SUB_ULEB128 at the
+/// same offset was linked, writing a truncated absolute address. Checks the
+/// unpaired relocation is refused (as ld.lld does).
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 34265): RISC-V unpaired SET_ULEB128 accepted, truncated absolute value written (lld refuses)"]
+fn pr_34265_riscv_unpaired_set_uleb128_is_refused() {
+    if !have(&["riscv64-linux-gnu-as"]) {
+        return;
+    }
+    let t = TestDir::new();
+    let object = b45_rv(
+        &t,
+        "u.s",
+        ".text\n.globl _start\n_start:\nw1: nop\nw2: ret\n\
+         .section .alloc,\"a\"\n.reloc ., R_RISCV_SET_ULEB128, w2+120\n.byte 0x7f\n",
+    );
+    rejected(&ld(&[], &[&object], &t.path("u.exe")));
+    rejected(&ld(&["-shared"], &[&object], &t.path("u.so")));
+}
+
+/// PR ld/34264: `la.tls.ie a0, tls+4` in a shared library got an
+/// R_RISCV_TLS_TPREL64 with addend 0. Checks it matches the `tls_off`
+/// control.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 34264): RISC-V R_RISCV_TLS_TPREL64 addend 0 instead of 4"]
+fn pr_34264_riscv_tls_ie_keeps_its_addend() {
+    if !have(&["riscv64-linux-gnu-as"]) {
+        return;
+    }
+    let t = TestDir::new();
+    let source = |target: &str, tbss: &str| {
+        format!(
+            ".text\n.globl _start\n_start:\nla.tls.ie a0, {target}\nadd a0, a0, tp\nret\n\
+             .section .tbss,\"awT\",@nobits\n{tbss}"
+        )
+    };
+    let addend = b45_rv(&t, "addend.s", &source("tls+4", "tls: .zero 8\n"));
+    let control = b45_rv(&t, "control.s", &source("tls_off", "tls: .zero 4\ntls_off: .zero 4\n"));
+    b45_same_tls_output(&t, &addend, &control, &["-rW"]);
+}
+
+/// PR ld/34268: with `v1 { global: *; local: foo3; };` the exact `local:
+/// foo3` did not hide the non-default alias `foo3@v1` from `.symver`, though
+/// an exact name outranks the `*` wildcard (and `v1 { local: foo3; }` hides
+/// it). Checks foo3 is not exported, while `global: *` alone exports it.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 34268): GNU mode: foo3@v1 stays exported under `v1 { global: *; local: foo3; }` (LLD mode hides it)"]
+fn pr_34268_riscv_exact_local_beats_global_wildcard_for_symver_alias() {
+    if !have(&["riscv64-linux-gnu-as"]) {
+        return;
+    }
+    let t = TestDir::new();
+    let object = b45_rv(
+        &t,
+        "d.s",
+        ".text\n.globl foo3_impl\n.type foo3_impl,@function\n.symver foo3_impl, foo3@v1, remove\nfoo3_impl: ret\n\
+         .globl _start\n.type _start,@function\n_start: ret\n",
+    );
+    for (map, exported) in [("v1 { global: *; };", true), ("v1 { global: *; local: foo3; };", false)] {
+        write(&t, "v.map", map);
+        let script = t.path("v.map");
+        let image = t.path("d.so");
+        assert_success(&ld(&["-shared", "--version-script", script.to_str().unwrap()], &[&object], &image));
+        assert_eq!(b45_dynsym(&image, "foo3").is_some(), exported, "{map}");
+    }
+}
+
+/// Link a shared library from `source` (defining IFUNC `foo`, `user` taking
+/// `&foo` with auipc/addi and `p: .quad foo`) and check both addresses agree
+/// at run time: either the link is refused, or `p`'s dynamic relocation
+/// yields the same address that `user` computes.
+fn b45_ifunc_address_agrees(source: &str) {
+    if !have(&["riscv64-linux-gnu-as"]) {
+        return;
+    }
+    let t = TestDir::new();
+    let object = b45_rv(&t, "ifunc.s", source);
+    let image = t.path("ifunc.so");
+    let out = ld(&["-shared"], &[&object], &image);
+    if out.status.code() == Some(1) {
+        no_crash(&out);
+        return;
+    }
+    assert_success(&out);
+    let direct = b45_auipc_target(&image, b45_sym(&image, "user"));
+    let reloc = b45_reloc_at(&image, b45_sym(&image, "p")).expect("a dynamic relocation for p");
+    if reloc.contains("R_RISCV_RELATIVE") {
+        let addend = u64::from_str_radix(reloc.split_whitespace().last().unwrap(), 16).unwrap();
+        assert_eq!(addend, direct, "{reloc}");
+    } else {
+        assert!(reloc.contains("R_RISCV_64") && reloc.contains("foo"), "{reloc}");
+        // The loader gives `p` foo's dynamic symbol value, which must be the
+        // same plain function address `user` computes, not an IFUNC result.
+        let (value, kind) = b45_dynsym(&image, "foo").expect("foo in .dynsym");
+        assert!(kind == "FUNC" && value == direct, "foo is {kind} {value:#x}, user takes {direct:#x}");
+    }
+}
+/// Link `addend` and `control` as shared libraries; unless `addend` is
+/// refused, both must give the same `readelf <args>` output.
+fn b45_same_tls_output(t: &TestDir, addend: &Path, control: &Path, args: &[&str]) {
+    let control_image = t.path("control.so");
+    assert_success(&ld(&["-shared"], &[control], &control_image));
+    let image = t.path("addend.so");
+    let out = ld(&["-shared"], &[addend], &image);
+    if out.status.code() == Some(1) {
+        no_crash(&out);
+        return;
+    }
+    assert_success(&out);
+    assert_eq!(readelf_stdout(args, &image), readelf_stdout(args, &control_image), "the addend was dropped");
+}

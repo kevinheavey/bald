@@ -39,10 +39,6 @@ fn link(t: &AsmLinks, linker: &Path, script: &str, flags: &[&str], objects: &[&s
     t.link_ok(linker, &[&["-T", "script.ld"], flags, objects].concat());
 }
 
-fn values(t: &AsmLinks, names: &[&str]) -> Vec<u64> {
-    names.iter().map(|name| t.symbol_value(name)).collect()
-}
-
 /// Section-relative values are compared, so INSERT's ordinary image base
 /// does not affect this contract.
 #[test]
@@ -89,42 +85,50 @@ fn sizeof_of_the_current_body_tracks_its_prefix() {
                     })
                     .collect();
                 let why = format!("partial={partial} insert={insert} lld={lld}");
-                assert_eq!(snapshots[1], snapshots[0], "{why}");
-                if lld {
-                    let (values, size, _) = &snapshots[1];
-                    let size = *size as i64;
-                    assert_eq!(values[..5], [0, 1, size - 4, size, size], "{why}");
+                if !lld {
+                    assert_eq!(snapshots[1], snapshots[0], "{why}");
+                    continue;
                 }
+                // LLD gives the size so far inside the body; Bald gives the
+                // final size, as GNU ld does (LLD #107064).
+                let (reference, size, contents) = &snapshots[0];
+                assert_eq!((&snapshots[1].1, &snapshots[1].2), (size, contents), "{why}");
+                assert_eq!(reference[..5], [0, 1, *size as i64 - 4, *size as i64, *size as i64], "{why} reference");
+                assert_eq!(snapshots[1].0[..5], [*size as i64; 5], "{why}");
+                assert_eq!(snapshots[1].0[5], reference[5], "{why}");
             }
         }
     }
 }
 
+/// A body that grows by its own final size (`. += SIZEOF(.probe)` inside
+/// `.probe`) has no consistent layout. LLD reads the size so far there; Bald
+/// reads the final size, as GNU ld does (LLD #107064), so it reports the
+/// cycle in both personalities, fresh and with the relink cache.
 #[test]
 fn sizeof_controls_body_growth_and_cached_relinks() {
     let Some(t) = setup() else { return };
     let script = "SECTIONS { .text 0x400000 : { *(.text) } .probe 0x501003 : { before = SIZEOF(.probe); *(.payload) \
                   . += SIZEOF(.probe); doubled = SIZEOF(.probe); . = ALIGN(16); aligned = SIZEOF(.probe); } \
                   outside = SIZEOF(.probe); }";
-    let names = ["before", "doubled", "aligned", "outside"];
-    let bald = t.bald("ld.lld");
-    for padding in [0, 3, 0] {
-        t.obj("payload", &format!(".section .payload,\"a\"\n.byte 0xaa\n.space {padding}\n"));
-        link(&t, &reference_lld_path(Flavor::LdLld), script, &[], &["start.o", "payload.o"]);
-        let expected = values(&t, &names);
-        assert_eq!(expected[..2], [0, 2 * (padding + 1)], "padding {padding}");
-        t.write("script.ld", script);
-        let args = ["-T", "script.ld", "--incremental", "start.o", "payload.o"];
-        let fresh = t.link_to_ok(&bald, "out", &args, false);
-        assert_eq!(values(&t, &names), expected, "padding {padding} fresh");
-        for _ in 0..2 {
-            assert!(t.link_to_ok(&bald, "out", &args, true) == fresh, "padding {padding}: cached relink differs");
-            assert_eq!(values(&t, &names), expected, "padding {padding} cached");
+    for personality in ["ld.lld", "ld.bfd"] {
+        let bald = t.bald(personality);
+        for padding in [0, 3, 0] {
+            t.obj("payload", &format!(".section .payload,\"a\"\n.byte 0xaa\n.space {padding}\n"));
+            t.write("script.ld", script);
+            for incremental in [&["--incremental"][..], &[]] {
+                let args = [&["-T", "script.ld"], incremental, &["start.o", "payload.o", "-o", "out"]].concat();
+                let output = std::process::Command::new(&bald).current_dir(t.path("")).args(&args).output().unwrap();
+                let stderr = String::from_utf8_lossy(&output.stderr);
+                let why = format!("{personality} padding {padding} {incremental:?}");
+                assert!(!output.status.success() && stderr.contains("does not settle"), "{why}: {stderr}");
+                assert!(!stderr.contains("panicked"), "{why}: {stderr}");
+            }
         }
     }
 }
 
-type Case = (&'static [bool], &'static str, &'static [(&'static str, u64)]);
+type Case = (&'static [bool], &'static str, &'static [(&'static str, u64)], &'static [(&'static str, u64)]);
 
 /// LLD leaves forward sizes deferred in -r links, so the forward query runs
 /// only in final links. Empty backend sections can report an aligned VMA
@@ -138,26 +142,31 @@ fn sizeof_respects_description_identity_and_empty_backend_sections() {
             ".probe 0x501003 : { first = SIZEOF(.probe); BYTE(1); } \
              .probe : { other = SIZEOF(.probe); BYTE(2); last = SIZEOF(.probe); }",
             &[("first", 0), ("other", 1), ("last", 1)],
+            // The final size, also at the start of the body (LLD #107064).
+            &[("first", 1)],
         ),
         (
             &[false],
             ".probe 0x501003 : { first = SIZEOF(.later); BYTE(1); last = SIZEOF(.later); } \
              .later : { BYTE(2); BYTE(3); BYTE(4); }",
             &[("first", 3), ("last", 3)],
+            &[],
         ),
         (
             &[false, true],
             ".got 0x501003 : { first = SIZEOF(.got); last = SIZEOF(.got); }",
             &[("first", 0), ("last", 0)],
+            &[],
         ),
     ];
-    for (partials, body, expected) in cases {
+    for (partials, body, expected, bald) in cases {
         let script = format!("SECTIONS {{ .text 0x400000 : {{ *(.text) }} {body} }}");
         for &partial in partials {
             for reference in [true, false] {
                 let flags: &[&str] = if partial { &["-r"] } else { &[] };
                 link(&t, &linker(&t, true, reference), &script, flags, &["start.o"]);
                 for (name, value) in expected {
+                    let value = (bald.iter().find(|(own, _)| !reference && own == name)).map_or(value, |(_, own)| own);
                     let symbol = t.symbol(name);
                     let why = format!("{body} partial={partial} reference={reference} {name}");
                     assert_eq!(u64::from_str_radix(&symbol[1], 16).unwrap(), *value, "{why}");

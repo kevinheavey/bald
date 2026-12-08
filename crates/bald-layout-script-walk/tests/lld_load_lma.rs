@@ -57,7 +57,8 @@ fn declared_loads_use_first_member_lma_independently_of_phdr_at() {
         ),
         (true, "", "AT>rom", "AT>other", "AT>rom", 2, 1, 0x600000, [0x800000, 0x1000000, 0x80000c]),
         (true, "", "AT>rom", "AT(0x1000000)", "AT>rom", 2, 1, 0x600000, [0x800000, 0x1000000, 0x80000c]),
-        (true, "", "AT>rom", "NONALLOC", "AT>rom", 2, 1, 0x600000, [0x800000, 0, 0x80000c]),
+        // A non-SHF_ALLOC section keeps its explicit address (LLD #202266).
+        (true, "", "AT>rom", "NONALLOC", "AT>rom", 2, 1, 0x600000, [0x800000, 0x500000, 0x80000c]),
         // A permission transition starts a new implicit LOAD and consumes the
         // AT> cursor, even when consecutive outputs use the same pair of regions.
         (true, "", "AT>rom", "AT>rom", "AT>rom", 6, 8, 0x600000, [0x800000, 0x80000c, 0x800010]),
