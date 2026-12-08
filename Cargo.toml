@@ -327,11 +327,11 @@ bald-fast-relink-plan = { path = "crates/bald-fast-relink-plan", version = "1.0.
 bald-fast-relink-probe = { path = "crates/bald-fast-relink-probe", version = "1.0.0" }
 bald-folded-sections = { path = "crates/bald-folded-sections", version = "1.0.0" }
 bald-gc-edges = { path = "crates/bald-gc-edges", version = "1.0.0" }
-bald-gc-mark = { path = "crates/bald-gc-mark", version = "2.0.0" }
+bald-gc-mark = { path = "crates/bald-gc-mark", version = "1.0.0" }
 bald-gc-pre = { path = "crates/bald-gc-pre", version = "1.0.0" }
 bald-gc-section-scan = { path = "crates/bald-gc-section-scan", version = "1.0.0" }
 bald-gc-start-stop = { path = "crates/bald-gc-start-stop", version = "1.0.0" }
-bald-gc-state = { path = "crates/bald-gc-state", version = "2.0.0" }
+bald-gc-state = { path = "crates/bald-gc-state", version = "1.0.0" }
 bald-gc-unwind = { path = "crates/bald-gc-unwind", version = "1.0.0" }
 bald-gc-why-live = { path = "crates/bald-gc-why-live", version = "1.0.0" }
 bald-gcc-lto-discovery = { path = "crates/bald-gcc-lto-discovery", version = "1.0.0" }
@@ -394,7 +394,7 @@ bald-input-libsearch = { path = "crates/bald-input-libsearch", version = "1.0.0"
 bald-input-load = { path = "crates/bald-input-load", version = "1.0.0" }
 bald-input-materialize = { path = "crates/bald-input-materialize", version = "1.0.0" }
 bald-input-member-hashes = { path = "crates/bald-input-member-hashes", version = "1.0.0" }
-bald-input-name = { path = "crates/bald-input-name", version = "1.1.0" }
+bald-input-name = { path = "crates/bald-input-name", version = "1.2.0" }
 bald-input-note = { path = "crates/bald-input-note", version = "1.0.0" }
 bald-input-origin = { path = "crates/bald-input-origin", version = "1.0.0" }
 bald-input-origins = { path = "crates/bald-input-origins", version = "1.0.0" }
@@ -438,7 +438,7 @@ bald-layout-assign-records = { path = "crates/bald-layout-assign-records", versi
 bald-layout-assign-relocs = { path = "crates/bald-layout-assign-relocs", version = "1.0.0" }
 bald-layout-assign-sections = { path = "crates/bald-layout-assign-sections", version = "1.0.0" }
 bald-layout-assign-state = { path = "crates/bald-layout-assign-state", version = "1.0.0" }
-bald-layout-assign-symbols = { path = "crates/bald-layout-assign-symbols", version = "2.0.0" }
+bald-layout-assign-symbols = { path = "crates/bald-layout-assign-symbols", version = "1.0.0" }
 bald-layout-assign-values = { path = "crates/bald-layout-assign-values", version = "1.0.0" }
 bald-layout-bin = { path = "crates/bald-layout-bin", version = "1.0.0" }
 bald-layout-bin-attrs = { path = "crates/bald-layout-bin-attrs", version = "1.0.0" }
@@ -789,7 +789,7 @@ bald-output-gdb-symbols = { path = "crates/bald-output-gdb-symbols", version = "
 bald-output-gdb-units = { path = "crates/bald-output-gdb-units", version = "1.0.0" }
 bald-output-header-layout = { path = "crates/bald-output-header-layout", version = "1.0.0" }
 bald-output-image-edits = { path = "crates/bald-output-image-edits", version = "1.0.0" }
-bald-output-io = { path = "crates/bald-output-io", version = "1.0.0" }
+bald-output-io = { path = "crates/bald-output-io", version = "1.1.0" }
 bald-output-kept = { path = "crates/bald-output-kept", version = "1.0.0" }
 bald-output-lease = { path = "crates/bald-output-lease", version = "1.0.0" }
 bald-output-patch = { path = "crates/bald-output-patch", version = "1.0.0" }
@@ -1095,7 +1095,7 @@ bald-resolve-shard-state = { path = "crates/bald-resolve-shard-state", version =
 bald-resolve-shards = { path = "crates/bald-resolve-shards", version = "1.0.0" }
 bald-resolve-symver = { path = "crates/bald-resolve-symver", version = "1.0.0" }
 bald-resolve-tls = { path = "crates/bald-resolve-tls", version = "1.0.0" }
-bald-resolve-types = { path = "crates/bald-resolve-types", version = "2.0.0" }
+bald-resolve-types = { path = "crates/bald-resolve-types", version = "1.0.0" }
 bald-resolve-wrap-metadata = { path = "crates/bald-resolve-wrap-metadata", version = "1.0.0" }
 bald-resolve-wrappers = { path = "crates/bald-resolve-wrappers", version = "1.0.0" }
 bald-response = { path = "crates/bald-response", version = "1.0.0" }
