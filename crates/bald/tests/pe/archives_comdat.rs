@@ -74,12 +74,9 @@ fn defaultlib_reconsiders_failed_lookups_even_when_later_members_define_them() {
     index[offset..offset + 7].copy_from_slice(b"omitted");
     std::fs::write(&carrier, bytes).unwrap();
     let late = archive("late", "int primary(void) { return 42; }");
-    // `primary` misses carrier's index, so lld-link pulls `late` for it
-    // whichever reference comes first, and carrier (pulled for `carrier`)
-    // then defines it a second time: it reports the duplicate in every order.
-    // Bald follows link.exe's library walk: carrier, reached first, defines
-    // `primary` before the walk reaches `late`, which then pulls nothing,
-    // whether `late` is on the command line or a default library.
+    // `primary` misses carrier's index, so `late` is pulled for it whichever
+    // reference comes first, and carrier (pulled for `carrier`) then defines
+    // it a second time: lld-link reports the duplicate in every order.
     for calls in ["carrier() + primary()", "primary() + carrier()"] {
         let root = t.cc("root.c", &format!(
             "#pragma comment(lib, \"late\")\nint carrier(void); int primary(void); int entry(void) {{ return {calls}; }}"
@@ -99,10 +96,11 @@ fn defaultlib_reconsiders_failed_lookups_even_when_later_members_define_them() {
                 }
                 let output = command.output().unwrap();
                 let log = stderr(&output);
-                let duplicate = !output.status.success() && log.contains("duplicate") && log.contains("primary");
-                let succeeds = output.status.success() && !log.contains("primary");
-                let expected = if linker == bald_executable() { succeeds } else { duplicate };
-                assert!(expected, "{} {calls} explicit={explicit}: {log}", linker.display());
+                assert!(
+                    !output.status.success() && log.contains("duplicate") && log.contains("primary"),
+                    "{} {calls} explicit={explicit}: {log}",
+                    linker.display()
+                );
             }
         }
     }

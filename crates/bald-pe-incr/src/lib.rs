@@ -235,8 +235,7 @@ fn once<D: AsRef<[u8]>>(
     }
     given_up.extend(cold_given_up.into_iter().map(|pin| (pin.key, pin)));
     let new_references = pull::new_references(&state, &objects);
-    let library_search = source.library_search && pull::library_search::members_need(&state, &objects);
-    if pull::needed(&state, &objects, &given_up) || !new_references.is_empty() || library_search {
+    if pull::needed(&state, &objects, &given_up) || !new_references.is_empty() {
         maps.extend(state.archives.iter().map(|(path, _)| {
             if changed.contains_key(path) {
                 return None;
@@ -262,19 +261,9 @@ fn once<D: AsRef<[u8]>>(
             return Err(Miss::proof(reason, cold));
         }
         loop {
-            if source.library_search
-                && let Some(reason) = pull::library_search::searched_elsewhere(&state, &archives, &objects)
-            {
-                return Err(Miss::proof(reason, cold));
-            }
             let pulls = pull::next(&state, &archives, &objects, &given_up, &inputs)?;
             if pulls.is_empty() {
                 break;
-            }
-            if source.library_search
-                && let Some(reason) = pull::library_search::pulled_twice(&state, &objects, &given_up, &pulls)
-            {
-                return Err(Miss::proof(reason, cold));
             }
             for (name, body) in pulls {
                 pull::append(&mut state.objects, &mut objects, name, body)?;

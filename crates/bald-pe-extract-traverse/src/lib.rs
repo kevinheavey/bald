@@ -1,9 +1,7 @@
 use anyhow::{Context, Result};
 use bald_archive_extract as archive_extract;
-use bald_archive_extract_cyclic as cyclic;
 use bald_coff as coff;
 use bald_coff_archive as coff_archive;
-use bald_pe_extract_load::speculative_member;
 use rayon::prelude::*;
 use std::borrow::Cow;
 use std::sync::Arc;
@@ -41,7 +39,6 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
         script_defined,
         object_slots,
         definers: ar_index,
-        later_definers,
         definer_ranks,
         archives,
         symbols: symbol_cache,
@@ -216,11 +213,6 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
     let context = lto.input_context();
     let thin_ahead = !context.verbose();
     let mut runtime_checked = exports.gnu;
-    // lld-link follows link.exe's documented library search order.
-    let library_search = exports.msvc && !exports.mingw;
-    let libraries = cyclic::Libraries { first: ar_index, later: later_definers, period: paths.len() as u64 };
-    // The member a reference from input slot `from` is expected to pull.
-    let predict = |id, from: usize| libraries.find(id, if library_search { from as u64 } else { 0 }).map(|f| f.0);
     let mut runtime_roots = Vec::new();
     loop {
         if !runtime_checked
@@ -273,13 +265,9 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
             Some(selected) => (&command_line_roots[..], selected),
             None => (&[][..], &[][..]),
         };
-        // With each the time its reference arrives in link.exe's library
-        // walk: 0 for the command line, a selected member's library slot.
-        let from: Vec<_> =
-            objects[eager_count..eager_count + selected.len()].iter().map(|o| u64::from(o.origin.rank())).collect();
-        let roots = (command_line.iter().map(|&(id, pending)| (id, pending, 0)))
-            .chain(selected.iter().zip(&from).flat_map(|(s, &at)| s.undefined.iter().map(move |&id| (id, false, at))))
-            .chain(eager.undefined.iter().map(|&id| (id, false, 0)));
+        let roots = (command_line.iter().copied())
+            .chain((selected.iter()).flat_map(|symbols| symbols.undefined.iter().map(|&id| (id, false))))
+            .chain(eager.undefined.iter().copied().map(|id| (id, false)));
         let state = match previous {
             Some(state) => state,
             None if marked > 0 => {
@@ -322,7 +310,8 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
                 })
                 && speculated.insert(loc)
             {
-                let seeds = std::iter::once(loc).chain(frontier.pending().filter_map(|id| predict(id, 0)));
+                let seeds =
+                    std::iter::once(loc).chain(frontier.pending().filter_map(|id| ar_index.get(id).copied().flatten()));
                 let mut level: Vec<_> = seeds.filter(|&key| key == loc || speculated.insert(key)).collect();
                 // Parse, level by level and in parallel, what selection
                 // can reach from here: members the pending names pull,
@@ -348,7 +337,7 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
                             let mut next: Vec<_> = planned
                                 .known_references()
                                 .filter(|&id| !frontier.is_defined(id))
-                                .filter_map(|id| predict(id, key.0))
+                                .filter_map(|id| ar_index.get(id).copied().flatten())
                                 .filter(|member| !loaded.contains(member))
                                 .collect();
                             next.sort_unstable();
@@ -455,23 +444,7 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
             bald_pe_extract_scan::walk::extend(state, gnu_reads.unwrap(), definer, load, |loc, id| {
                 gnu.arrival(id, loc.0)
             })
-        } else if library_search {
-            cyclic::extend(
-                state,
-                defined,
-                roots,
-                |id, from| {
-                    let found = libraries.find(id, from);
-                    // An appended default library can provide a name searched for past the end.
-                    if found.is_none_or(|(_, _, wrapped)| wrapped) {
-                        missing_definers.insert(id);
-                    }
-                    found.map(|(member, time, _)| (member, time))
-                },
-                load,
-            )
         } else {
-            let roots = roots.map(|(id, pending, _)| (id, pending));
             archive_extract::extend_ids_with_state(state, defined, roots, definer, load)
         }?;
         // Both public and IAT spellings of a selected short import enter the
@@ -661,6 +634,33 @@ fn weak_definitions(
         }
     }
     first_weak.into_keys().collect()
+}
+
+/// A member's name and bytes for a speculative parse, named as its load
+/// names it; for a thin member (read only when `thin`), also its path and
+/// unrewritten bytes, which its load then takes rather than read it again,
+/// and the dependency notes that load makes.
+type Speculated<'a> = (String, &'a [u8], Option<(std::path::PathBuf, &'a [u8], Vec<std::path::PathBuf>)>);
+
+fn speculative_member<'a>(
+    archives: &rustc_hash::FxHashMap<usize, bald_pe_extract_types::CachedArchive<'a>>,
+    paths: &[std::path::PathBuf],
+    key: (usize, u64),
+    thin: bool,
+    context: &bald_input_load::InputContext<'a>,
+    rewrite: Option<&bald_pe_extract_types::MemberRewrite<'a>>,
+) -> Option<Speculated<'a>> {
+    let archive = archives.get(&key.0)?;
+    match archive.member(key.1)? {
+        coff_archive::Member::Coff(bytes) => Some((archive.object_name(&paths[key.0], key.1), bytes, None)),
+        coff_archive::Member::Thin(_) if thin => {
+            let (path, name) = archive.thin_member(&paths[key.0], key.1)?;
+            let (raw, deferred) = context.dependency_ledger().deferring(|| bald_input_load::mmap_input(context, &path));
+            let raw = raw.ok()?;
+            Some((name, rewrite.and_then(|rewrite| rewrite(raw)).unwrap_or(raw), Some((path, raw, deferred))))
+        }
+        coff_archive::Member::Thin(_) | coff_archive::Member::Import(_) | coff_archive::Member::Meta => None,
+    }
 }
 
 fn set_origin(object: &mut ParsedCoff<'_>, length: u32, rank: u32, arrival: u32) {

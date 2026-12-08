@@ -128,8 +128,9 @@ impl archive_extract::SymbolIds for ArchiveSymbols {
     }
 }
 
-/// Input slots are append-only during default-library discovery. Cache only immutable metadata: every
-/// restart still constructs a fresh resolution graph in command-line order, including first definitions.
+/// Input slots are append-only during default-library discovery. Cache only
+/// immutable metadata: every restart still constructs a fresh resolution graph
+/// in command-line order, including weak aliases and first-definition choices.
 #[derive(Default)]
 pub struct ExtractionCache<'a> {
     pub archive_origins: rustc_hash::FxHashMap<std::path::PathBuf, u32>,
@@ -155,8 +156,6 @@ pub struct ExtractionCache<'a> {
     pub object_slots: Vec<usize>,
     pub bitcode_slots: Vec<usize>,
     pub definers: Vec<Option<(usize, u64)>>,
-    /// lld-link: the definers in later libraries (link.exe's search can reach them first).
-    pub later_definers: bald_archive_extract_cyclic::Later,
     /// Parallel to `definers`: the name's position in its definer's `index`.
     pub definer_ranks: Vec<u32>,
     pub archives: rustc_hash::FxHashMap<usize, CachedArchive<'a>>,
@@ -199,8 +198,9 @@ impl<'a> ExtractionCache<'a> {
         imports: &[coff_archive::ShortImport],
         native: impl Fn(&[u8]) -> bool,
     ) {
-        // Optional includes already ran against the selected IR symbols, and codegen can satisfy their
-        // callers, so replaying them must not pull a competing member. Keep unresolved ones for later libraries.
+        // Optional includes already ran against the selected IR symbols, and
+        // codegen can satisfy their callers, so replaying them must not pull a
+        // competing member. Keep unresolved requests for later default libraries.
         if !self.optional_roots.is_empty() {
             let mut pending: rustc_hash::FxHashSet<&[u8]> = self.optional_roots.iter().map(Vec::as_slice).collect();
             for object in objects.iter().filter(|object| !native(object.data)) {

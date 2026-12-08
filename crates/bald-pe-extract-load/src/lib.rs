@@ -27,7 +27,6 @@ pub fn prepare<'a>(
         object_slots,
         bitcode_slots,
         definers: ar_index,
-        later_definers,
         definer_ranks,
         archives,
         objects: cached_objects,
@@ -123,11 +122,6 @@ pub fn prepare<'a>(
             } else if lto.gnu_ld() {
                 // A later provider can replace a GNU backward-reference fallback.
                 unchanged = false;
-            } else if let Some(first) = ar_index[id] {
-                // lld-link's search from a library member may reach this one first;
-                // it comes before the provider a search past the end reached.
-                unchanged = unchanged && !missing_definers.contains(&id);
-                later_definers.add(id, first, (i, off));
             }
         }
         archives.insert(
@@ -216,31 +210,4 @@ pub fn prepare<'a>(
         return Ok(Prepared::Complete(objects, cache.eager_imports.clone()));
     }
     Ok(Prepared::Eager(objects))
-}
-
-/// A member's name and bytes for a speculative parse, named as its load
-/// names it; for a thin member (read only when `thin`), also its path and
-/// unrewritten bytes, which its load then takes rather than read it again,
-/// and the dependency notes that load makes.
-pub type Speculated<'a> = (String, &'a [u8], Option<(std::path::PathBuf, &'a [u8], Vec<std::path::PathBuf>)>);
-
-pub fn speculative_member<'a>(
-    archives: &rustc_hash::FxHashMap<usize, CachedArchive<'a>>,
-    paths: &[std::path::PathBuf],
-    key: (usize, u64),
-    thin: bool,
-    context: &bald_input_load::InputContext<'a>,
-    rewrite: Option<&bald_pe_extract_types::MemberRewrite<'a>>,
-) -> Option<Speculated<'a>> {
-    let archive = archives.get(&key.0)?;
-    match archive.member(key.1)? {
-        coff_archive::Member::Coff(bytes) => Some((archive.object_name(&paths[key.0], key.1), bytes, None)),
-        coff_archive::Member::Thin(_) if thin => {
-            let (path, name) = archive.thin_member(&paths[key.0], key.1)?;
-            let (raw, deferred) = context.dependency_ledger().deferring(|| bald_input_load::mmap_input(context, &path));
-            let raw = raw.ok()?;
-            Some((name, rewrite.and_then(|rewrite| rewrite(raw)).unwrap_or(raw), Some((path, raw, deferred))))
-        }
-        coff_archive::Member::Thin(_) | coff_archive::Member::Import(_) | coff_archive::Member::Meta => None,
-    }
 }
