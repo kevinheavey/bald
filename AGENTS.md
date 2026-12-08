@@ -4,3 +4,4 @@ Before committing, run `scripts/check-crate-size.py`, `scripts/check-wildcard-im
 
 New workspace members need `[lints] workspace = true`.
 
+Do not add `Claude-Session` trailers to commit messages.
