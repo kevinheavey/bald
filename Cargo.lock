@@ -18665,6 +18665,8 @@ name = "bald-test-support-drivers"
 version = "1.0.0"
 dependencies = [
  "bald-test-support-base",
+ "libc",
+ "tempfile",
 ]
 
 [[package]]
@@ -18806,6 +18808,7 @@ dependencies = [
  "bald-pe-write-types",
  "bald-teardown-marker",
  "bald-test-support-base",
+ "bald-test-support-drivers",
  "bald-test-support-lld",
  "bald-test-support-pe-run",
  "tempfile",

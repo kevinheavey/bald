@@ -1,8 +1,10 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_drivers::output_with_timeout;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::time::Duration;
 
 struct Work {
     dir: tempfile::TempDir,
@@ -38,12 +40,11 @@ impl Work {
     }
 
     fn run(&self, program: &Path, args: &[&str]) -> Output {
-        Command::new(program)
-            .args(args)
-            .current_dir(self.dir.path())
-            .env("BALD_CACHE", "0")
-            .output()
-            .unwrap_or_else(|err| panic!("run {}: {err}", program.display()))
+        let mut command = Command::new(program);
+        command.args(args).current_dir(self.dir.path()).env("BALD_CACHE", "0");
+        let (output, timed_out) = output_with_timeout(&mut command, Duration::from_secs(120));
+        assert!(!timed_out, "{program:?} {args:?} timed out after 120s: {}", String::from_utf8_lossy(&output.stderr));
+        output
     }
 
     fn ok(&self, program: &str, args: &[&str]) -> Output {
