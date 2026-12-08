@@ -9,7 +9,6 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-bald-archive-extract-cyclic.workspace = true
 anyhow.workspace = true
 bald-coff-directive-option.workspace = true
 bald-input-file-name.workspace = true
