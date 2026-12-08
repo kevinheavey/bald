@@ -87,10 +87,14 @@ reference linkers and known limitations.
   ld: unsigned), and a size the loader binds becomes a dynamic SIZE32/SIZE64
   record, as in lld (GNU ld copies the value).
 - GNU mode links a few references GNU ld 2.44 refuses, writing LLD's value:
-  references to a global absolute symbol from a PIE, a position-dependent
-  executable's 32-bit absolute word naming a shared library's symbol, and
-  under `-z nodynamic-undefined-weak` a read-only PC-relative reference to an
-  undefined weak symbol from PIC output.
+  references to a global absolute symbol from a PIE, and a
+  position-dependent executable's 32-bit absolute word naming a shared
+  library's symbol.
+- An x86-64 PC-relative or GOT-relative reference (not a call) to an
+  undefined weak symbol bound locally (hidden, or no loader binds it) is
+  refused in PIC output, in both modes: the symbol is 0, which such a
+  reference cannot reach (it would read the load address). GNU ld refuses it
+  in a shared library; lld links it.
 - Local-exec TLS against a shared library's thread-local is refused on every
   target, as by lld; run as ld.lld, `--noinhibit-exec` only warns.
 - IE in a library uses TPOFF64 with DF_STATIC_TLS in both ELF drivers, as

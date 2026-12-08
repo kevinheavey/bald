@@ -545,9 +545,14 @@ pub fn scan_prepare(
     let has_interposable = gflags.iter().any(|&f| {
         f & bald_reloc_scan::GF_INTERPOSABLE != 0 || !lld_exports && pie && f & bald_reloc_scan::GF_UNDEFINED_WEAK != 0
     });
-    let has_absolute = gflags
-        .chunks(256)
-        .any(|chunk| chunk.iter().fold(false, |found, &f| found | bald_reloc_scan::absolute_global(f)));
+    // In a position-independent output a weak undefined bound locally is
+    // the absolute 0, as unreachable from PC-relative code as an absolute.
+    let pic = pie || shared;
+    let has_absolute = gflags.chunks(256).any(|chunk| {
+        chunk.iter().fold(false, |found, &f| {
+            found | bald_reloc_scan::absolute_global(f) | (pic && bald_reloc_scan::local_zero_weak(f))
+        })
+    });
     Ok(ScanPrepare {
         exports,
         dso_name_globals,
