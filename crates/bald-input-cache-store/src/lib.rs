@@ -6,7 +6,7 @@ use bald_input_cache_format::{
 use bald_input_cache_io::output_digest::{confirm, seal, take};
 use bald_input_cache_io::time_now;
 use bald_input_cache_io::{
-    mtime_moves_at_writeback, mtime_moves_at_writeback_at, open_loaded_cache, stat_path, touch_modified, write_at,
+    mtime_moves_at_writeback, mtime_moves_at_writeback_at, open_loaded_cache, touch_modified, write_at,
 };
 use bald_input_cache_notes::{CacheNoteRecord, cache_notes_encoded_len, encode_cache_notes};
 use bald_input_cache_prepare::{OutputGeometry, Prepared, fresh};
@@ -44,10 +44,10 @@ pub fn settle_output_before_release(cache: CacheCommit<'_>, releasing: bool) {
             digests.release(take(out, build_id_at(cache), Some(digests)));
         }
     } else if touch_modified(out).is_ok()
-        && let Some((md, identity)) = stat_path(out)
-        && md.is_file()
+        && let Some(stat) = bald_output_stat::stat_output(out)
+        && stat.metadata.is_file()
     {
-        let identity = sealed(cache, out, CacheOutputIdentity::of(&md, identity));
+        let identity = sealed(cache, out, stat.cache_identity());
         record_settled_output(cache, identity);
     }
 }
@@ -111,9 +111,9 @@ pub fn settle_output_best_effort(cache: CacheCommit<'_>) {
 pub fn output_identity(cache: CacheCommit<'_>, out: &Path) -> Option<CacheOutputIdentity> {
     settled_output(cache.read()).or_else(|| {
         settle_output_best_effort(cache);
-        let identity = stat_path(out)
-            .filter(|(md, _)| md.is_file())
-            .map(|(md, identity)| sealed(cache, out, CacheOutputIdentity::of(&md, identity)))?;
+        let identity = bald_output_stat::stat_output(out)
+            .filter(|stat| stat.metadata.is_file())
+            .map(|stat| sealed(cache, out, stat.cache_identity()))?;
         record_settled_output(cache, identity);
         Some(identity)
     })

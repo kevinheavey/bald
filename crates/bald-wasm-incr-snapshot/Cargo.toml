@@ -9,19 +9,20 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-atomic-write.workspace = true
+bald-binary-read.workspace = true
+bald-cache-codec.workspace = true
+bald-input-cache-io.workspace = true
+bald-input-fingerprint.workspace = true
+bald-output-stat.workspace = true
+bald-wasm-compress.workspace = true
+bald-wasm-incr-fingerprint.workspace = true
+bald-wasm-incr-state.workspace = true
+bald-wasm-object.workspace = true
+bald-wasm-options.workspace = true
 bald-wasm-replace-check.workspace = true
 bald-wasm-replace-state.workspace = true
 bald-wasm-room.workspace = true
-bald-binary-read.workspace = true
-bald-cache-codec.workspace = true
-bald-atomic-write.workspace = true
-bald-wasm-compress.workspace = true
-bald-wasm-incr-state.workspace = true
-bald-input-fingerprint.workspace = true
-bald-input-cache-io.workspace = true
-bald-wasm-incr-fingerprint.workspace = true
-bald-wasm-object.workspace = true
-bald-wasm-options.workspace = true
 memmap2.workspace = true
 
 [lints]

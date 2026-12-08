@@ -90,13 +90,11 @@ fn prove_with<'link>(
         .ok_or("the snapshot input positions do not match the cache")?
         .paths;
     let previous: rustc_hash::FxHashMap<_, _> = renamed.iter().map(|(old, new)| (new.as_str(), old.as_str())).collect();
-    let (metadata, identity) =
-        bald_input_cache_io::stat_file_with_metadata(&file).ok_or_else(|| String::from("the output cannot be read"))?;
+    let output = bald_output_stat::stat_output_file(&file).ok_or_else(|| String::from("the output cannot be read"))?;
     // Retention restores the cache's validated image to a fresh inode.
     if !bald_input_cache_io::is_loaded_output(
         loaded,
-        &metadata,
-        identity,
+        &output,
         changes.cache.output_restored,
         context.cache_read().cache_path(),
     ) {

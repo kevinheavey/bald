@@ -818,6 +818,7 @@ bald-output-section-bits = { path = "crates/bald-output-section-bits", version =
 bald-output-side = { path = "crates/bald-output-side", version = "1.0.0" }
 bald-output-spare = { path = "crates/bald-output-spare", version = "1.1.0" }
 bald-output-stage = { path = "crates/bald-output-stage", version = "1.0.0" }
+bald-output-stat = { path = "crates/bald-output-stat", version = "1.0.0" }
 bald-output-superseded = { path = "crates/bald-output-superseded", version = "1.0.1" }
 bald-output-synthetic = { path = "crates/bald-output-synthetic", version = "1.0.0" }
 bald-output-tail = { path = "crates/bald-output-tail", version = "1.0.0" }

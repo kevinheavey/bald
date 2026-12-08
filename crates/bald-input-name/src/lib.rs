@@ -423,8 +423,8 @@ pub fn metadata_identity(md: &std::fs::Metadata) -> MetadataIdentity {
 
 /// A file's status-change time (ctime) in nanoseconds: what an in-place
 /// write that restores the mtime (`touch -r`, `cp -p`) still moves. Windows
-/// metadata carries none, so there it is zero and checks fall back to the
-/// rest of the identity.
+/// metadata carries none, so there it is zero: an output's, which relink
+/// caches record and check, comes from [`handle_change_time_ns`] instead.
 #[cfg(unix)]
 pub fn change_time_ns(md: &std::fs::Metadata) -> u64 {
     use std::os::unix::fs::MetadataExt;
@@ -434,6 +434,36 @@ pub fn change_time_ns(md: &std::fs::Metadata) -> u64 {
 #[cfg(windows)]
 pub fn change_time_ns(_md: &std::fs::Metadata) -> u64 {
     0
+}
+
+/// The change time of the open `file` whose metadata is `md`: its ctime on
+/// Unix ([`change_time_ns`]); on Windows the handle's `ChangeTime`, which
+/// metadata lacks. Like a ctime, it moves on every write, rename and hard
+/// link change, even a write that restores the last-write time. Zero if the
+/// query fails. Records an output's identity, and checks it, on every host.
+#[cfg(unix)]
+pub fn handle_change_time_ns(_file: &std::fs::File, md: &std::fs::Metadata) -> u64 {
+    change_time_ns(md)
+}
+
+#[cfg(windows)]
+pub fn handle_change_time_ns(file: &std::fs::File, _md: &std::fs::Metadata) -> u64 {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{FILE_BASIC_INFO, FileBasicInfo, GetFileInformationByHandleEx};
+
+    let mut information = FILE_BASIC_INFO::default();
+    // SAFETY: File owns a live handle; `information` is the basic class's
+    // writable record, of the size passed, for this synchronous query.
+    let ok = unsafe {
+        GetFileInformationByHandleEx(
+            file.as_raw_handle() as _,
+            FileBasicInfo,
+            (&raw mut information).cast(),
+            std::mem::size_of::<FILE_BASIC_INFO>() as u32,
+        )
+    };
+    // 100 ns intervals, as `metadata_identity` scales the last-write time.
+    if ok == 0 { 0 } else { (information.ChangeTime as u64).wrapping_mul(100) }
 }
 
 #[cfg(windows)]

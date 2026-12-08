@@ -35,6 +35,7 @@ bald-input-load.workspace = true
 bald-macho-patch-snapshot.workspace = true
 bald-execution.workspace = true
 bald-macho-debug.workspace = true
+bald-output-stat.workspace = true
 
 [target.'cfg(unix)'.dev-dependencies]
 tempfile.workspace = true

@@ -15,6 +15,7 @@ bald-input-cache-io.workspace = true
 bald-input-cache-state.workspace = true
 bald-macho-sign.workspace = true
 bald-macho-types.workspace = true
+bald-output-stat.workspace = true
 memmap2.workspace = true
 rayon.workspace = true
 

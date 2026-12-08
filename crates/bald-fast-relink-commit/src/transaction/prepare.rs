@@ -5,7 +5,6 @@ use crate::{
 };
 use bald_fast_relink_plan::{CacheRenamePlan, CacheUpdatePlan, FastPatchPlan, ForeignChanges};
 use bald_input_cache_format::CacheHeader;
-use bald_input_cache_io::stat_id;
 use std::{io, path::Path};
 
 pub(crate) struct PreparedNull<'c>(Transaction<'c>);
@@ -85,11 +84,8 @@ impl PreparedNull<'_> {
             if let Some(identity) = patched_identity(self.0.cache, out, None) {
                 self.0.write_header(&CacheHeader::output_identity_patch(identity));
             }
-        } else if let Ok(metadata) = std::fs::metadata(out) {
-            self.0.write_header(&CacheHeader::output_times_patch(
-                stat_id(&metadata).mtime_ns,
-                bald_input_name::change_time_ns(&metadata),
-            ));
+        } else if let Some(stat) = bald_output_stat::stat_output(out) {
+            self.0.write_header(&CacheHeader::output_times_patch(stat.identity.mtime_ns, stat.change_ns));
         }
     }
 }

@@ -291,12 +291,6 @@ pub fn check(link: &Link, mode: &Mode, findings: &mut Findings) {
     link.compare(findings, "cached null relink", &reference, got, &cached());
     for (what, len) in sizes {
         for keep_mtime in [false, true] {
-            // Windows metadata has no change time, so a same-size rewrite that
-            // restores the mtime leaves every recorded identity field as it
-            // was; bald cannot tell the output changed there yet.
-            if cfg!(windows) && keep_mtime && what == "same-size" {
-                continue;
-            }
             clobber(&link.output, len, keep_mtime);
             let got = link.link(&cached());
             let variant = format!("cached relink over {what} garbage{}", if keep_mtime { " (mtime kept)" } else { "" });

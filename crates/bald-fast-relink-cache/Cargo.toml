@@ -9,24 +9,25 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-bald-elf-replace-spaced.workspace = true
-bald-fast-relink-inspect.workspace = true
-bald-input-patch-bytes.workspace = true
 bald-chroot.workspace = true
 bald-elf-archive-patch.workspace = true
+bald-elf-replace-spaced.workspace = true
+bald-fast-relink-inspect.workspace = true
+bald-fast-relink-plan.workspace = true
+bald-input-cache-format.workspace = true
+bald-input-cache-io.workspace = true
 bald-input-cache-notes.workspace = true
+bald-input-cache-patch.workspace = true
+bald-input-cache-state.workspace = true
+bald-input-file-name.workspace = true
+bald-input-name.workspace = true
+bald-input-patch-bytes.workspace = true
 bald-output-retain.workspace = true
+bald-output-stat.workspace = true
+bald-performance-policy.workspace = true
 memmap2.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true
-bald-fast-relink-plan.workspace = true
-bald-input-cache-patch.workspace = true
-bald-input-cache-format.workspace = true
-bald-input-cache-io.workspace = true
-bald-input-cache-state.workspace = true
-bald-input-name.workspace = true
-bald-input-file-name.workspace = true
-bald-performance-policy.workspace = true
 
 [lints]
 workspace = true

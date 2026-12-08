@@ -4103,6 +4103,7 @@ dependencies = [
  "bald-input-name",
  "bald-input-patch-bytes",
  "bald-output-retain",
+ "bald-output-stat",
  "bald-performance-policy",
  "bald-rayon",
  "memmap2",
@@ -4124,6 +4125,7 @@ dependencies = [
  "bald-input-cache-store",
  "bald-input-name",
  "bald-input-storage",
+ "bald-output-stat",
  "bald-performance-policy",
  "libc",
  "memmap2",
@@ -4774,6 +4776,7 @@ dependencies = [
  "bald-input-cache-format",
  "bald-input-name",
  "bald-output-digest",
+ "bald-output-stat",
  "bald-relink-args",
  "libc",
  "tempfile",
@@ -4913,6 +4916,7 @@ dependencies = [
  "bald-input-storage",
  "bald-input-types",
  "bald-output-stage",
+ "bald-output-stat",
  "bytemuck",
  "memmap2",
  "tempfile",
@@ -9722,6 +9726,7 @@ dependencies = [
  "bald-output-clone",
  "bald-output-io",
  "bald-output-retain",
+ "bald-output-stat",
  "bald-performance-policy",
  "bald-relink-reason",
  "memmap2",
@@ -10452,6 +10457,7 @@ dependencies = [
  "bald-macho-read",
  "bald-macho-sign",
  "bald-macho-types",
+ "bald-output-stat",
  "bald-rayon",
  "bald-rustc-unit-name",
  "bald-sha256",
@@ -10721,6 +10727,7 @@ dependencies = [
  "bald-input-cache-state",
  "bald-macho-sign",
  "bald-macho-types",
+ "bald-output-stat",
  "bald-rayon",
  "memmap2",
  "tempfile",
@@ -12770,6 +12777,7 @@ dependencies = [
  "bald-output-digest",
  "bald-output-lease",
  "bald-output-spare",
+ "bald-output-stat",
  "bald-retained-build-id",
  "libc",
  "memmap2",
@@ -12798,6 +12806,7 @@ version = "1.1.0"
 dependencies = [
  "bald-input-cache-io",
  "bald-input-name",
+ "bald-output-stat",
  "libc",
  "tempfile",
 ]
@@ -12811,6 +12820,14 @@ dependencies = [
  "libc",
  "tempfile",
  "windows-sys",
+]
+
+[[package]]
+name = "bald-output-stat"
+version = "1.0.0"
+dependencies = [
+ "bald-input-cache-format",
+ "bald-input-name",
 ]
 
 [[package]]
@@ -15359,6 +15376,7 @@ dependencies = [
  "bald-input-storage",
  "bald-output-io",
  "bald-output-side",
+ "bald-output-stat",
  "bald-pe-driver-types",
  "bald-relink-artifact",
  "memmap2",
@@ -16295,6 +16313,7 @@ dependencies = [
  "bald-input-name",
  "bald-input-note",
  "bald-input-storage",
+ "bald-output-stat",
  "bald-relink-lazy-layout",
  "tempfile",
 ]
@@ -19631,6 +19650,7 @@ dependencies = [
  "bald-output-patch-write",
  "bald-output-retain",
  "bald-output-stage",
+ "bald-output-stat",
  "bald-relink-reason",
  "bald-wasm-binary",
  "bald-wasm-incr-fingerprint",
@@ -19678,6 +19698,7 @@ dependencies = [
  "bald-cache-codec",
  "bald-input-cache-io",
  "bald-input-fingerprint",
+ "bald-output-stat",
  "bald-wasm-compress",
  "bald-wasm-incr-fingerprint",
  "bald-wasm-incr-state",

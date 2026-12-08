@@ -45,11 +45,11 @@ pub fn name(output: &Path, spare: &Path) {
     }
     let _ = std::fs::remove_file(spare);
     let _ = std::fs::remove_file(bald_input_cache_io::spare_note::spare_note(spare));
-    let Ok(before) = std::fs::metadata(output) else {
+    let Some(before) = bald_output_stat::stat_output(output) else {
         return;
     };
     if std::fs::hard_link(output, spare).is_ok()
-        && let Ok(after) = std::fs::metadata(output)
+        && let Some(after) = bald_output_stat::stat_output(output)
     {
         bald_input_cache_io::spare_note::note_spare_name(spare, &before, &after);
     }
