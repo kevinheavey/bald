@@ -93,3 +93,28 @@ pub fn edge<N: Copy>(
     }
     Some(())
 }
+
+/// The strong alias and the independent section witness name the same live
+/// byte in both the untouched input object and the published image.
+pub fn fixed_alias(
+    object: &Object<'_>,
+    section: usize,
+    alias: &[u8],
+    witness: &[u8],
+    published: &rustc_hash::FxHashMap<Vec<u8>, Option<bald_elf_replace_elf::Symbol>>,
+) -> bool {
+    use bald_elf_types::STB_GLOBAL;
+    let location = |name: &[u8]| {
+        let old = published.get(name).copied().flatten()?;
+        if !old.in_section() || old.binding() != STB_GLOBAL {
+            return None;
+        }
+        let size = object.elf.sections[section].size;
+        let mut named = object.symbols.iter().enumerate().filter(|(i, s)| {
+            s.shndx as usize == section && s.binding() == STB_GLOBAL && s.value < size && object.symbol_name(*i) == name
+        });
+        let (_, symbol) = named.next()?;
+        named.next().is_none().then_some((old.shndx, old.value, symbol.value))
+    };
+    location(alias).is_some_and(|at| location(witness) == Some(at))
+}

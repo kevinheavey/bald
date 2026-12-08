@@ -189,7 +189,7 @@ def standalone(work, linker):
         verify_edit(work, linker, objects, env, stage, {None: 9, "leaf": 7, "other": 11}[target])
 
 
-def ordered_archive(work, driver, operands, earlier=0):
+def ordered_archive(work, driver, operands, earlier=0, live_loser=False):
     # The retained byte makes extraction observable even when another
     # object's strong definition wins and this member's function is dead.
     for name, binding, value in (("weak", "weak", 7), ("strong", "global", 5)):
@@ -197,11 +197,13 @@ def ordered_archive(work, driver, operands, earlier=0):
                   f'.section .rodata.{name},"aR",@progbits\n.globl pulled_{name}\npulled_{name}: .byte {value}\n')
         assemble(work, name, function(name, f"mov ${value},%eax\nret") + marker)
         subprocess.run(["ar", "rcs", name + ".a", name + ".o"], cwd=work, check=True)
-    assemble(work, "entry", function("_start", "call choose\nmov %eax,%edi\nmov $60,%eax\nsyscall"))
+    prologue = "call strong\n" if live_loser else ""
+    assemble(work, "entry", function("_start", prologue + "call choose\nmov %eax,%edi\nmov $60,%eax\nsyscall"))
     objects = ["entry.o", *operands[:earlier], "choose.o", *operands[earlier:]]
     env = dict(os.environ, BALD_CACHE=str(work / "cache"), BALD_INTERNAL_REPLACE_SPACING="0")
     for stage, demand in enumerate((False, True, False)):
-        body = "jmp pick" if demand else "mov $9,%eax\nret"
+        call = "call weak\njmp pick" if live_loser else "jmp pick"
+        body = call if demand else "mov $9,%eax\nret"
         assemble(work, "choose", function("choose", body + "\n.fill 16-(.-choose),1,0x90"))
         result = subprocess.run([driver, "--incremental", "--stats", "--no-fork", "--threads=1", "--build-id=none",
                                  "-static", "--gc-sections", "--eh-frame-hdr", "-e", "_start", "-o", "out", *objects],
@@ -313,6 +315,10 @@ def main():
                 work = root / (flavor + "-" + "-".join(operands))
                 work.mkdir()
                 ordered_archive(work, root / flavor, operands)
+        for flavor in ("ld.bfd", "ld.lld"):
+            work = root / f"live-losing-alias-{flavor}"
+            work.mkdir()
+            ordered_archive(work, root / flavor, ("strong.o", "weak.a"), live_loser=True)
         for operands in (("weak.a", "strong.a"), ("strong.a", "weak.a")):
             for earlier in (1, 2):
                 work = root / f"backward-{operands[0]}-{earlier}"
@@ -321,7 +327,7 @@ def main():
         work = root / "duplicate"
         work.mkdir()
         duplicate_archive(work, root / "ld.bfd")
-    print("Verified 90 GC images with 66 structural patches and two null archive edits, 36 archive-order images with 24 structural patches, a duplicate-definition error and a backward-demand control.", flush=True)
+    print("Verified 90 GC images with 66 structural patches and two null archive edits, 42 archive-order images with 28 structural patches, a duplicate-definition error and a backward-demand control.", flush=True)
     if args.benchmark_against:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -18,6 +18,7 @@ struct Input<'a> {
     bytes: &'a [u8],
     live: Vec<bool>,
     adopt: bool,
+    fixed_winner: bool,
 }
 
 pub struct Population<'a> {
@@ -114,7 +115,7 @@ fn analyze<'a>(
                 if symbol.binding() != STB_WEAK {
                     return Ok(None);
                 }
-                shadowed.push((file, section));
+                shadowed.push((file, section, name));
                 continue;
             }
             if definitions.insert(name, (file, section)).is_some() {
@@ -190,12 +191,24 @@ fn analyze<'a>(
         return Ok(None);
     }
 
-    // A discarded losing section contributes no definition to the writer.
-    // A live losing alias needs per-symbol ownership at publication.
-    if shadowed.iter().any(|&(file, section)| masks[file][section]) {
-        return Ok(None);
-    }
     let old = image.globals(&definitions.keys().copied().collect());
+    let mut fixed = FxHashSet::default();
+    for (file, section, name) in shadowed {
+        if !masks[file][section] {
+            continue;
+        }
+        // Relocations to a live losing alias use the image's strong winner.
+        // Tie it to an independently named section of an untouched owner.
+        let (owner, section) = definitions[name];
+        if !masks[owner][section]
+            || !witnesses[owner][section].is_some_and(|anchor| {
+                bald_elf_replace_reach::input::fixed_alias(&files[owner].1, section, name, anchor, &old)
+            })
+        {
+            return Ok(None);
+        }
+        fixed.insert(owner);
+    }
     let mut inputs = Vec::with_capacity(files.len());
     let mut dead = FxHashSet::default();
     for (&name, &(file, section)) in &definitions {
@@ -203,7 +216,7 @@ fn analyze<'a>(
             dead.insert(name.to_vec());
         }
     }
-    for (((key, object), live), names) in files.into_iter().zip(masks).zip(witnesses) {
+    for (i, (((key, object), live), names)) in files.into_iter().zip(masks).zip(witnesses).enumerate() {
         let mut adopt = false;
         for (index, name) in names.into_iter().enumerate() {
             if let Some(name) = name {
@@ -213,7 +226,7 @@ fn analyze<'a>(
                 adopt |= old.contains_key(name) != live[index];
             }
         }
-        inputs.push(Input { key, bytes: object.elf.data, live, adopt });
+        inputs.push(Input { key, bytes: object.elf.data, live, adopt, fixed_winner: fixed.contains(&i) });
     }
     Ok(Some(Population { inputs, dead }))
 }
@@ -227,6 +240,9 @@ impl<'a> Population<'a> {
         unused: &mut FxHashSet<Vec<u8>>,
     ) -> Result<(), String> {
         for input in &self.inputs {
+            if input.fixed_winner && (input.adopt || changed.iter().any(|c| c.key == input.key)) {
+                return Err("a live losing alias needs its proven winner to stay in place".into());
+            }
             if input.adopt || changed.iter().any(|c| c.key == input.key && c.old.present.is_some()) {
                 super::adopt(shelf.loaded, image, shelf.state, changed, &input.key, input.bytes, &shelf.copies)?;
             }
