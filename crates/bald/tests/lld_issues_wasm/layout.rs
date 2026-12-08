@@ -155,7 +155,6 @@ fn lld_127355_pie_with_tls_addresses_data_correctly() {
 /// in a COMDAT must hold only that COMDAT's data, and every COMDAT must keep
 /// its data.
 #[test]
-#[ignore = "Bald shares LLD #134809: merged .rodata segment is listed in one COMDAT and the other COMDAT is lost"]
 fn lld_134809_emit_relocs_keeps_comdat_segments_apart() {
     let Some(t) = setup(&["llvm-mc"]) else { return };
     let object = t.mc(
