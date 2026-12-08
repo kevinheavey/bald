@@ -410,7 +410,13 @@ pub fn write_symbols<'link>(
                             .outsecs
                             .iter()
                             .position(|section| section.name.as_ref() == name)
-                            .map_or(SHN_ABS, |section| sec_shndx[section])
+                            .map(|section| sec_shndx[section])
+                            // Renamed on output (`data` in `.mbind.data`).
+                            .or_else(|| {
+                                let value = g.value.resolved_value();
+                                (value != 0).then(|| section_of_value(value)).flatten()
+                            })
+                            .unwrap_or(SHN_ABS)
                     }
                     // A script symbol whose value moves with the image (one
                     // assigned in an output section, or from an address)

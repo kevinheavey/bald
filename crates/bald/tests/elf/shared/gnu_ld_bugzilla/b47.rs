@@ -690,7 +690,6 @@ fn pr_34860_gotpcrel_to_excluded_definition() {
 /// cleanly rejected or `__start_data` is the start of that section's
 /// contents (not an absolute 0).
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 34803): __start_data for SHF_GNU_MBIND section becomes ABS 0 instead of .mbind.data address"]
 fn pr_34803_mbind_start_symbol() {
     if !elf_x86_64_host() {
         return;
