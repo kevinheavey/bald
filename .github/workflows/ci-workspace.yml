@@ -45,6 +45,9 @@ jobs:
         shell: bash
     timeout-minutes: 90
     env:
+      # The linker suite and its portability checks reuse the same library build.
+      CARGO_PROFILE_CI_TEST_OPT_LEVEL: '1'
+      CARGO_PROFILE_CI_TEST_DEBUG: '0'
       SCCACHE_SUBDIR: ${{ matrix.suite == 'workspace' && 'bald-workspace-sccache' || 'bald-sccache' }}
       SCCACHE_CACHE_SIZE: 2G
       SCCACHE_IDLE_TIMEOUT: '0'
@@ -117,7 +120,6 @@ jobs:
         env:
           # Building thousands of test harnesses dominates this step on both hosts.
           CARGO_PROFILE_CI_TEST_OPT_LEVEL: '0'
-          CARGO_PROFILE_CI_TEST_DEBUG: '0'
         run: |
           # SDK tests launch their own Cargo with a restricted PATH.
           scripts/test-all.sh --workspace-tests --workspace --exclude bald --config 'build.rustc-wrapper="sccache"'
@@ -126,10 +128,6 @@ jobs:
         env:
           LINKER_SHARD: ${{ matrix.shard }}
         run: |
-          if [[ "$RUNNER_OS" == macOS ]]; then
-            export CARGO_PROFILE_CI_TEST_OPT_LEVEL=1
-            export CARGO_PROFILE_CI_TEST_DEBUG=0
-          fi
           export RUSTC_WRAPPER=sccache
           targets=()
           if [[ -n "$LINKER_SHARD" ]]; then
