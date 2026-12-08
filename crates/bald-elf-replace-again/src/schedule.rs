@@ -8,6 +8,7 @@ use bald_fast_relink_plan::ForeignChanges;
 pub struct QuietInput {
     data: &'static [u8],
     signature: Signature,
+    independent: bool,
 }
 
 impl QuietInput {
@@ -22,7 +23,17 @@ impl QuietInput {
         }
         let object = state.objects.iter().find(|o| o.key == input.cache_path && o.present.is_none() && o.quiet != 0)?;
         let signature = bald_elf_replace_quiet::signature(input.data)?;
-        (signature.hash == object.quiet).then_some(Self { data: input.data, signature })
+        let independent = object.undefined.is_empty()
+            && state.selected_members.is_some()
+            && changes.cache.rename.is_none()
+            && bald_elf_replace_old::stable(&input.cache_path) == input.cache_path;
+        (signature.hash == object.quiet).then_some(Self { data: input.data, signature, independent })
+    }
+
+    /// This previously selected command is unchanged. The edited direct
+    /// object had no undefined names and the signature covers its symbols.
+    pub fn keeps_selection(&self) -> bool {
+        self.independent
     }
 
     pub(super) fn matches(&self, data: &[u8]) -> bool {

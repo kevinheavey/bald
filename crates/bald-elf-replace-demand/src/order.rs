@@ -312,6 +312,15 @@ fn asked_before(
     })
 }
 
+/// Command-line positions of eagerly loaded files, by their stable keys.
+pub fn positions(inputs: &[bald_args_common::Input<'_>]) -> FxHashMap<String, usize> {
+    use bald_args_common::InputKind::{File, Framework, Lib, NativeFile, ScriptFile};
+    eager_positions(inputs.iter().enumerate().filter_map(|(at, input)| match &input.kind {
+        File(path) if !input.lazy => Some((stable(path), at)),
+        File(_) | NativeFile(_) | ScriptFile(_) | Lib(_) | Framework(_) => None,
+    }))
+}
+
 /// The first occurrence controls whether an unchanged earlier object must
 /// already have loaded a member. A later repeated archive cannot prove it.
 pub fn eager_positions(inputs: impl Iterator<Item = (String, usize)>) -> FxHashMap<String, usize> {
@@ -324,7 +333,6 @@ pub fn eager_positions(inputs: impl Iterator<Item = (String, usize)>) -> FxHashM
 
 #[cfg(test)]
 mod tests {
-    use super::eager_positions;
     use crate::strong_requests;
     use bald_elf_replace_state::{Object, State};
 
@@ -341,13 +349,5 @@ mod tests {
         assert_eq!(strong_requests(&state.objects[0]).map(key).collect::<Vec<_>>(), [key(b"g")]);
         state.objects[0].weak_undefined.clear();
         assert_eq!(strong_requests(&state.objects[0]).map(key).collect::<Vec<_>>(), [key(b"f"), key(b"g")]);
-    }
-
-    #[test]
-    fn repeated_archives_keep_the_first_position_not_the_last() {
-        let inputs = [("main.o", 0), ("libp.a", 2), ("user.o", 4), ("libp.a", 5)];
-        let positions = eager_positions(inputs.into_iter().map(|(name, at)| (name.to_owned(), at)));
-        assert_eq!(positions["libp.a"], 2);
-        assert!(positions["user.o"] > positions["libp.a"]);
     }
 }

@@ -17,7 +17,7 @@ mod map;
 mod names;
 mod unmoved;
 
-pub struct Plan {
+pub struct Plan<'cmd> {
     lazy: Option<Box<bald_relink_lazy_patch::Patch>>,
     verdict: FastVerdict,
     map: Option<Vec<u8>>,
@@ -25,10 +25,10 @@ pub struct Plan {
     endbr: Option<bald_elf_incr_endbr::Pending>,
     errata: Option<bald_elf_incr_errata::patch::Pending>,
     code_session: Option<std::sync::Arc<bald_relink_reuse::Session>>,
-    replace: Option<bald_elf_replace_relink::Attempt>,
+    replace: Option<bald_elf_replace_relink::Attempt<'cmd>>,
 }
 
-pub fn cached(context: &InputContext<'_>, args: &LinkArgs<'_, '_>) -> Plan {
+pub fn cached<'cmd>(context: &InputContext<'_>, args: &LinkArgs<'cmd, '_>) -> Plan<'cmd> {
     let cache = context.cache_read();
     let mut retry = None;
     let (mut verdict, lazy) = match bald_relink_lazy_patch::prepare(cache, args) {
@@ -289,7 +289,7 @@ fn prove<'arg: 'r, 'link: 'r, 'r>(
 pub fn complete(
     context: &InputContext<'_>,
     cache: input_cache::CacheCommit<'_>,
-    plan: Plan,
+    plan: Plan<'_>,
     output: &std::path::Path,
     map: Option<&std::path::Path>,
     transaction: &OutputTransaction,

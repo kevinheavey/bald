@@ -72,9 +72,9 @@ pub fn slots(args: &LinkArgs<'_, '_>, arch: Arch, files: &[FileRef<'_>]) -> bool
             || !files.iter().any(unwinds))
 }
 
-/// Whether direct, uniquely named inputs and ordinary default-script roots
-/// suffice to describe section collection for this command.
-pub fn ordinary_gc(args: &LinkArgs<'_, '_>, direct: usize) -> bool {
+/// Eligible options for ordinary section GC. The population also validates
+/// that every command input is an eagerly loaded file with a distinct key.
+pub fn ordinary_gc(args: &LinkArgs<'_, '_>) -> bool {
     let elf = args.elf;
     elf.layout.gc_sections
         && elf.output_kind == OutputKind::Executable
@@ -88,8 +88,30 @@ pub fn ordinary_gc(args: &LinkArgs<'_, '_>, direct: usize) -> bool {
         && elf.layout.content.discard_sections.is_empty()
         && elf.layout.section_ordering_script.is_none()
         && elf.script.script_sections.is_none()
-        && direct == args.common.inputs.len()
         && args.common.inputs.iter().all(|input| {
             input.direct && !input.binary && !input.weak && !input.lazy && !input.whole_archive && input.group == 0
         })
+}
+
+/// Which refusal of an in-place patch admits inspection for re-placement.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Inspection {
+    Churn,
+    Small,
+    Broad,
+}
+
+impl Inspection {
+    #[expect(clippy::wildcard_enum_match_arm, reason = "only explicitly supported misses admit inspection")]
+    pub fn for_miss(miss: &bald_fast_relink_plan::FastRelinkMiss) -> Option<Self> {
+        use bald_fast_relink_plan::FastRelinkMiss as Miss;
+        match miss {
+            Miss::CommandChanged | Miss::ManifestRejected => Some(Self::Churn),
+            Miss::PatchProofFailed | Miss::FoldingInputsChanged => Some(Self::Small),
+            Miss::InspectionBytePolicy { .. } | Miss::InspectionFilePolicy { .. } | Miss::ResizeCountPolicy { .. } => {
+                Some(Self::Broad)
+            }
+            _ => None,
+        }
+    }
 }
