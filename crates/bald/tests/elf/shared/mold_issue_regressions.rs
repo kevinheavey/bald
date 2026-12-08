@@ -920,3 +920,48 @@ fn mold_1791_lld_personality_refuses_hard_and_soft_float_objects() {
         assert!(!out.status.success() && stderr.contains("VFP"), "{args:?}: {stderr}");
     }
 }
+
+/// Mold #1762: `--icf` folded `bar` into the identical `foo` and dropped
+/// `bar`'s `.symtab` entry (`.dynsym` kept it). LLD 23 and gold keep both
+/// names in `.symtab`, at the folded address.
+#[test]
+fn mold_1762_icf_keeps_symtab_entries_of_folded_functions() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    let object = compile_with(
+        &t,
+        "gcc",
+        &["-fPIC", "-O1", "-ffunction-sections"],
+        "icf.c",
+        "int foo(void) { return 42; }\nint bar(void) { return 42; }\nint main(void) { return 0; }\n",
+    );
+    for lld in [false, true] {
+        let program = t.path("icf.out");
+        output_ok(
+            personality_driver(&t, "gcc", lld).arg("-Wl,--icf=all").arg(&object).arg("-o").arg(&program),
+            "gcc --icf=all",
+        );
+        let library = t.path("icf.so");
+        checked(
+            Command::new(personality_linker(&t, lld))
+                .args(["-shared", "--icf=all"])
+                .arg(&object)
+                .arg("-o")
+                .arg(&library),
+        );
+        for image in [&program, &library] {
+            let listing = readelf_ok(&["-sW"], image);
+            let symtab = listing.split("Symbol table '.symtab'").nth(1).unwrap_or_default();
+            let value = |name: &str| {
+                symtab
+                    .lines()
+                    .find(|line| line.split_whitespace().nth(7) == Some(name))
+                    .and_then(|line| line.split_whitespace().nth(1).map(str::to_owned))
+            };
+            let (foo, bar) = (value("foo"), value("bar"));
+            assert!(foo.is_some() && foo == bar, "lld={lld} {}: foo {foo:?}, bar {bar:?}", image.display());
+        }
+    }
+}

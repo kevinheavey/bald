@@ -5,7 +5,6 @@ use bald_elf_types::{
     Arch, SHF_ALLOC, SHF_TLS, SHN_ABS, SHN_LORESERVE, SHN_UNDEF, STB_GLOBAL, STB_LOCAL, STB_WEAK, STT_FUNC,
     STT_GNU_IFUNC, STT_NOTYPE, STT_TLS, plain_binding,
 };
-use bald_folded_sections::FoldedSections;
 use bald_got_types::GotTarget;
 use bald_input_types::{FileRef, GlobalId, InputSectionId, InputSymbolId, SymbolValue};
 use bald_layout_assign_state::{PreparedLayout, PreparedSymbols};
@@ -977,11 +976,4 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
         self.resolve_general(global_index, global)
             .map(|record| record.map(|record| FastGlobalOut { symbol: record.symbol, name: record.name }))
     }
-}
-#[inline]
-pub fn defined_in_folded(files: &[FileRef], global: &Global, folded: &FoldedSections) -> bool {
-    let Definition::Section(origin) = global.def else { return false };
-    files[origin.file.index()]
-        .sym_real_section(origin.sym.index())
-        .is_some_and(|section| folded.contains(&InputSectionId::new(origin.file, section)))
 }

@@ -6050,7 +6050,6 @@ dependencies = [
  "bald-elf-reserved-symbols",
  "bald-elf-types",
  "bald-error",
- "bald-folded-sections",
  "bald-got-types",
  "bald-input-types",
  "bald-layout-assign-state",
