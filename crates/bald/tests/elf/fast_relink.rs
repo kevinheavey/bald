@@ -730,8 +730,12 @@ fn large_rustc_outputs_left_in_place_take_null_links_and_patches() {
     // link after it linked in full; and a file with a second name was never
     // patched in place, so every edit linked in full.
     let mut t = TestDir::new();
-    // In an object of its own, which no edit changes.
+    // In an object of its own, which no edit changes. Like rustc's
+    // dependencies it settles before the first link: a file changed within
+    // the racy window is noted without a stamp, and proving its 66 MiB on
+    // the next link would exceed the fast-relink inspection budget.
     t.compile("big.s", ".section .debug_retention,\"\",@progbits\n.zero 69206016\n", &[]);
+    std::thread::sleep(std::time::Duration::from_millis(50));
     t.compile("a.s", FAST_A_ASM, &[]);
     t.compile("start.s", FAST_START_ASM, &[]);
     let symbols = t.obj("symbols.s", "", &[]);
