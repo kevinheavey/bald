@@ -329,10 +329,7 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
     /// of `names` (`Tables::users`): an archive is read for a member it
     /// selected that does, not for one it could.
     pub fn holding(&self, names: &FxHashSet<Vec<u8>>) -> Tables<'_> {
-        let key = |n: &Vec<u8>| {
-            (n.len() as u32, bald_input_name::name_bytes_hash(n), bald_input_name::name_confirm(self.keys, n))
-        };
-        let wanted: FxHashSet<(u32, u64, u64)> = names.iter().map(key).collect();
+        let wanted: FxHashSet<_> = names.iter().map(|n| bald_input_name::name_key(self.keys, n)).collect();
         let placed: FxHashSet<&str> = (self.state.iter().flat_map(|s| &s.objects)).map(|o| o.key.as_str()).collect();
         let named = |key: &str, entry: &bald_input_cache_format::EntryView<'_>| {
             entry.meta.is_empty()

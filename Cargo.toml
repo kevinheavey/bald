@@ -243,6 +243,7 @@ bald-elf-replace-again = { path = "crates/bald-elf-replace-again", version = "1.
 bald-elf-replace-arch = { path = "crates/bald-elf-replace-arch", version = "1.0.0" }
 bald-elf-replace-churn = { path = "crates/bald-elf-replace-churn", version = "1.0.0" }
 bald-elf-replace-complete = { path = "crates/bald-elf-replace-complete", version = "1.0.0" }
+bald-elf-replace-moves = { path = "crates/bald-elf-replace-moves", version = "1.0.0" }
 bald-elf-replace-copies = { path = "crates/bald-elf-replace-copies", version = "1.0.0" }
 bald-elf-replace-ctf = { path = "crates/bald-elf-replace-ctf", version = "1.0.0" }
 bald-elf-replace-debug = { path = "crates/bald-elf-replace-debug", version = "1.0.0" }

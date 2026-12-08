@@ -1,20 +1,94 @@
-use crate::MOST_OBJECTS;
 use bald_elf_replace::Changed;
 use bald_elf_replace_image::Image;
 use bald_elf_replace_inputs::{Shelf, Tables};
 use bald_elf_replace_object::Object;
 use bald_elf_replace_old::{from_cache, from_state, stable};
 use bald_elf_replace_plan::Old;
+use bald_elf_replace_refused::Movement;
 use bald_elf_replace_state::State;
 use bald_input_cache_format::Loaded;
 use bald_performance_policy::fast_relink::PRODUCTION;
 use rustc_hash::FxHashSet;
 
+pub const MOST_OBJECTS: usize = 2048;
+
+/// Names that can move because every recorded object naming them is now fully adopted.
+#[derive(Default)]
+pub struct Closure {
+    names: FxHashSet<Vec<u8>>,
+    promotions: Vec<Vec<u8>>,
+    rounds: u8,
+}
+
+impl Closure {
+    pub fn names(&self) -> &FxHashSet<Vec<u8>> {
+        &self.names
+    }
+    pub fn promotions(&self) -> &[Vec<u8>] {
+        &self.promotions
+    }
+
+    pub fn include<'a>(
+        mut self,
+        request: Movement,
+        ordinary: bool,
+        required: &FxHashSet<Vec<u8>>,
+        image: &Image<'_>,
+        changed: &mut Vec<Changed<'a>>,
+        shelf: &'a Shelf<'_, '_, '_>,
+        tables: &std::cell::OnceCell<Tables<'a>>,
+    ) -> Result<Self, String> {
+        if self.rounds == 3 {
+            return Err("moved data keeps reaching more objects".into());
+        }
+        let names = match request {
+            Movement::Addresses(names) => names,
+            Movement::Promote(name) => {
+                // The cache and command must describe the same direct inputs. A path
+                // ending in ')' is interpreted as an archive member by dependent discovery.
+                let direct = |(key, entry): (&&[u8], &bald_input_cache_format::EntryView<'_>)| {
+                    entry.nsyms > 0
+                        && std::str::from_utf8(key)
+                            .is_ok_and(|s| !s.ends_with(')') && stable(s) == s && shelf.order.contains_key(s))
+                };
+                let complete = || {
+                    shelf.others.noted().is_some_and(|paths| {
+                        paths.len() == shelf.loaded.index.len()
+                            && paths.iter().all(|s| shelf.loaded.index.contains_key(s.as_bytes()))
+                    })
+                };
+                if !ordinary
+                    || image.elf.header.machine != bald_elf_types::EM_X86_64
+                    || image.pie
+                    || image.dynamic.is_some()
+                    || self.promotions.contains(&name)
+                    || !complete()
+                    || !shelf.loaded.index.iter().all(direct)
+                {
+                    return Err(format!(
+                        "a new strong definition of {} needs a full link",
+                        String::from_utf8_lossy(&name)
+                    ));
+                }
+                self.promotions.push(name.clone());
+                vec![name]
+            }
+        };
+        if names.iter().any(|name| required.contains(name)) {
+            return Err("a name the link itself refers to would move".into());
+        }
+        self.names.extend(names);
+        dependents(shelf.loaded, image, shelf.state, changed, shelf, tables, &self.names)?;
+        self.rounds += 1;
+        Ok(self)
+    }
+}
+
 /// Add to `changed` the unchanged objects that name one of `names`, data
 /// the patch moves: nothing forwards a read of data's old address, so each
 /// is laid out again, as an edited object is, and reads it where it is.
 /// A shared library finds it by name.
-pub fn dependents<'a>(
+fn dependents<'a>(
     loaded: &Loaded<'_>,
     image: &Image<'_>,
     state: Option<&State>,
@@ -49,7 +123,7 @@ pub fn dependents<'a>(
 /// Add the unchanged object the link records as `recorded` to `changed`,
 /// to be laid out again whole, unless it is there. A shared library is
 /// not laid out: it finds what it reads by name.
-pub(crate) fn adopt<'a>(
+pub fn adopt<'a>(
     loaded: &Loaded<'_>,
     image: &Image<'_>,
     state: Option<&State>,

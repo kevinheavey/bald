@@ -23,6 +23,14 @@ pub struct Global {
     pub weak: bool,
 }
 
+impl Global {
+    /// Read the indexed row again for the exact comparison after hash lookup.
+    pub fn name<'a>(self, symtab: &[u8], strtab: &'a [u8]) -> Option<&'a [u8]> {
+        let symbol = Symbol::read(symtab, self.symbol as usize * SYMBOL_SIZE)?;
+        string(strtab, symbol.name)
+    }
+}
+
 /// Every table's globals and the tables whose symbols could not all be read.
 /// Selection alone needs first archive providers, not a sorted name index.
 pub struct Lookup {
@@ -58,10 +66,7 @@ impl Lookup {
             index.par_sort_unstable();
             index
         });
-        let at = index.partition_point(|&(h, _, _)| h < hash);
-        (index[at..].iter())
-            .take_while(move |&&(h, _, _)| h == hash)
-            .map(|&(_, k, at)| (k as usize, self.globals[k as usize][at as usize]))
+        matching(index, hash).map(|(k, at)| (k, self.globals[k][at]))
     }
 
     /// The first archive defining the hash, including weak definitions, just
@@ -100,8 +105,13 @@ pub fn name_hash(name: &[u8]) -> u64 {
 
 /// `table`'s globals, or `None` if one cannot be read.
 fn indexed(table: &Symbols<'_>) -> Option<Vec<Global>> {
-    let count = table.symtab.len() / SYMBOL_SIZE;
     let mut found = Vec::new();
+    visit_globals(table, |g| found.push(g))?;
+    Some(found)
+}
+
+fn visit_globals(table: &Symbols<'_>, mut visit: impl FnMut(Global)) -> Option<()> {
+    let count = table.symtab.len() / SYMBOL_SIZE;
     for index in table.first_global.min(count)..count {
         let symbol = Symbol::read(table.symtab, index * SYMBOL_SIZE)?;
         if symbol.binding() == STB_LOCAL {
@@ -110,15 +120,24 @@ fn indexed(table: &Symbols<'_>) -> Option<Vec<Global>> {
         let Some(name) = string(table.strtab, symbol.name) else {
             continue;
         };
-        found.push(Global {
+        visit(Global {
             hash: name_hash(name),
             symbol: index as u32,
             defined: symbol.shndx != u32::from(SHN_UNDEF),
             weak: symbol.binding() == bald_elf_types::STB_WEAK,
         });
     }
-    Some(found)
+    Some(())
 }
 
 #[cfg(test)]
 mod tests;
+
+/// Search the sorted (hash, table, global) index. Exact names are checked by the caller.
+fn matching(index: &[(u64, u32, u32)], hash: u64) -> impl Iterator<Item = (usize, usize)> + '_ {
+    let at = index.partition_point(|&(h, _, _)| h < hash);
+    index[at..].iter().take_while(move |&&(h, _, _)| h == hash).map(|&(_, k, at)| (k as usize, at as usize))
+}
+
+#[cfg(kani)]
+mod proofs;

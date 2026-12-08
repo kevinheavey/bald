@@ -44,6 +44,8 @@ pub struct Options<'a> {
     /// The data names the patch may move: every object that names one is
     /// among the changed ones.
     pub movable: &'a rustc_hash::FxHashSet<Vec<u8>>,
+    /// Closed function names whose original weak provider is being superseded.
+    pub promotions: &'a [Vec<u8>],
     /// The room the full link left: what the loader protects after
     /// relocation, and after the unwind records.
     pub room: bald_elf_replace_room::Room,
@@ -212,6 +214,7 @@ pub fn patch(
         lld: options.lld,
         unused: options.unused.clone(),
         unfold: movable.clone(),
+        promotions: options.promotions,
         template: options.template.map(|order| changed.iter().map(|c| order.get(&c.key).copied()).collect()),
     };
     let shared = options.shared.is_some();
@@ -230,7 +233,7 @@ pub fn patch(
         plan.moved.iter().map(|(name, ..)| name).filter(|name| !movable.contains(*name)).cloned().collect()
     };
     if let moves @ [_, ..] = moves(&plan).as_slice() {
-        return Err(Refused::Moves(moves.to_vec()));
+        return Err(Refused::Moves(bald_elf_replace_refused::Movement::Addresses(moves.to_vec())));
     }
     // Asked before resolution, which it does not read.
     if let Some(Err(refused)) = kept.map(|kept| kept(&objects, &plan)) {
@@ -251,7 +254,7 @@ pub fn patch(
     }
     let moves = moves(&plan);
     if !moves.is_empty() {
-        return Err(Refused::Moves(moves));
+        return Err(Refused::Moves(bald_elf_replace_refused::Movement::Addresses(moves)));
     }
     state.shared_ownership |= plan.shared_ownership;
     let mut writes = Writes::default();
@@ -266,7 +269,7 @@ pub fn patch(
             };
             object.symbols.iter().enumerate().filter_map(defined)
         });
-        return Err(Refused::Moves(names.collect()));
+        return Err(Refused::Moves(bald_elf_replace_refused::Movement::Addresses(names.collect())));
     }
     // What stays folded is not laid out: the image has it.
     for laid in &mut plan.objects {

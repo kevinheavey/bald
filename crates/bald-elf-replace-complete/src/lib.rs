@@ -14,11 +14,10 @@ use bald_elf_types::{SHN_UNDEF, STB_LOCAL, STB_WEAK};
 use bald_input_cache_format::Loaded;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
-pub mod moves;
 mod sooner;
 pub mod template;
 mod weak;
-pub(crate) const MOST_OBJECTS: usize = 2048;
+use bald_elf_replace_moves::MOST_OBJECTS;
 fn lossy(name: &[u8]) -> String {
     String::from_utf8_lossy(name).into_owned()
 }

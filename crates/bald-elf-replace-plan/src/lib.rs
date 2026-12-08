@@ -1,6 +1,7 @@
 use bald_elf_replace_eh::Selected;
 use bald_elf_replace_image::Image;
 use bald_elf_replace_object::Object;
+use bald_elf_replace_refused::{Movement, Refused};
 use bald_elf_replace_reloc::Target;
 use bald_elf_replace_spans::Spans;
 use bald_elf_replace_spans::cursor::Cursor;
@@ -121,6 +122,7 @@ pub struct Options<'a> {
     /// Names at addresses folding made other sections' too whose
     /// definitions are known to differ from what is there: they move.
     pub unfold: FxHashSet<Vec<u8>>,
+    pub promotions: &'a [Vec<u8>],
     /// Set to lay the thread-local template out afresh: each object's place
     /// in the link's order, for those that have thread-local data. Every
     /// object of the link that has or reads such data is among `objects`.
@@ -199,7 +201,7 @@ pub fn plan(
     objects: &[(&Object<'_>, &Old)],
     areas: &mut Areas,
     options: &Options,
-) -> Result<Plan, bald_elf_replace_notes::Refusal> {
+) -> Result<Plan, Refused> {
     // Patches recognize only exact .eh_frame, unlike full links.
     for (object, old) in objects {
         if old.present.is_none() {
@@ -360,6 +362,20 @@ pub fn plan(
             owner.entry(name.as_slice()).or_insert(k);
         }
     }
+    for name in options.promotions {
+        let original = owner.get_mut(name.as_slice()).ok_or("missing original weak definition")?;
+        if !pinned.get(name).is_some_and(|p| p.weak && !p.shared) || !defines[*original].contains(name.as_slice()) {
+            return Err("the original weak function is no longer independently placed".into());
+        }
+        *original = bald_elf_replace_copies::strong_owner(
+            name,
+            objects.iter().map(|(object, old)| (*object, old.present.is_none() && old.folded.is_empty())),
+        )?;
+        if !defines[*original].contains(name.as_slice()) {
+            return Err("the strong function would be discarded".into());
+        }
+        pinned.remove(name);
+    }
     let made: FxHashSet<&[u8]> = defines.iter().flatten().copied().collect();
     for name in pinned.keys() {
         if !made.contains(name.as_slice()) && !options.unused.contains(name) {
@@ -439,11 +455,11 @@ pub fn plan(
     if plan.retemplate {
         return Ok(plan);
     }
-    plan.shared_ownership = plan
-        .defined
-        .iter()
-        .enumerate()
-        .any(|(k, names)| names.keys().any(|name| owner.get(name.as_slice()).is_some_and(|&before| before != k)));
+    plan.shared_ownership =
+        !options.promotions.is_empty()
+            || plan.defined.iter().enumerate().any(|(k, names)| {
+                names.keys().any(|name| owner.get(name.as_slice()).is_some_and(|&before| before != k))
+            });
     let reused = reused.holds();
     for (_, old) in objects {
         for &(start, size, executable) in old.replaced() {
@@ -526,7 +542,7 @@ fn definitions_of<'o>(
     claimed: &mut FxHashSet<&'o [u8]>,
     (image_globals, imports, output): ImageNames<'_>,
     in_old: &dyn Fn(u64) -> bool,
-) -> Result<Definitions, String> {
+) -> Result<Definitions, Refused> {
     let mut pinned_in: Vec<Vec<(u64, Pinned)>> = vec![Vec::new(); object.elf.sections.len()];
     let mut defined = FxHashMap::default();
     for (i, symbol) in object.symbols.iter().enumerate() {
@@ -567,7 +583,7 @@ fn definitions_of<'o>(
                 } else {
                     "is defined by two changed objects"
                 };
-                return Err(format!("{} {why}", String::from_utf8_lossy(name)));
+                return Err(format!("{} {why}", String::from_utf8_lossy(name)).into());
             }
             continue;
         }
@@ -579,17 +595,22 @@ fn definitions_of<'o>(
                 return Err(format!(
                     "a global visibility transition needs a full link: {}",
                     String::from_utf8_lossy(name)
-                ));
+                )
+                .into());
             }
             pinned_in[section].push((symbol.value, pinned));
         } else if let Some(other) = image_globals.get(name) {
             if !in_old(other.value) {
+                if bald_elf_replace_copies::promotion(object, symbol, other) {
+                    return Err(Refused::Moves(Movement::Promote(name.to_vec())));
+                }
                 if symbol.binding() != STB_WEAK {
                     return Err(format!(
                         "{} is defined by another object too, at {:#x}",
                         String::from_utf8_lossy(name),
                         other.value
-                    ));
+                    )
+                    .into());
                 }
                 // Input order selects weak copies; COMDAT copies share one definition.
                 let grouped = (object.groups.iter()).any(|group| group.comdat && group.members.contains(&section));
@@ -599,7 +620,8 @@ fn definitions_of<'o>(
                     return Err(format!(
                         "a new weak definition of {} may change input-order resolution",
                         String::from_utf8_lossy(name)
-                    ));
+                    )
+                    .into());
                 }
                 // A weak copy loses to the image's strong definition.
                 continue;
@@ -608,7 +630,8 @@ fn definitions_of<'o>(
             return Err(format!(
                 "a changed object now defines {}, which the image imports",
                 String::from_utf8_lossy(name)
-            ));
+            )
+            .into());
         }
         defined.insert(
             name.to_vec(),

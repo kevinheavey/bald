@@ -243,6 +243,15 @@ pub fn c_str_hash2<'a>(keys: &NameHashKeys, strtab: &'a [u8], offset: u32) -> (&
     let rest = &strtab[offset..];
     let len = nul_len(rest);
     let name = &rest[..len];
+    let (_, route, confirm) = name_key(keys, name);
+    (name, route, confirm)
+}
+
+/// The tuple a cached global records and dependent discovery looks up. Both
+/// paths hash exactly the same bytes once the input's trailing NUL is removed.
+#[inline(always)]
+pub fn name_key(keys: &NameHashKeys, name: &[u8]) -> (u32, u64, u64) {
+    let len = name.len();
     let confirm = if len < 16 {
         short_confirm(keys, name)
     } else if len <= NH_CHUNK_WORDS * 8 {
@@ -255,7 +264,7 @@ pub fn c_str_hash2<'a>(keys: &NameHashKeys, strtab: &'a [u8], offset: u32) -> (&
         let mut pending: Option<u64> = None;
         let mut i = 0;
         unsafe {
-            let p = rest.as_ptr();
+            let p = name.as_ptr();
             // SAFETY: each 32/16-byte guard bounds all word loads; the
             // chunk-size bound keeps the corresponding key indices in range.
             if len >= 16 {
@@ -285,7 +294,7 @@ pub fn c_str_hash2<'a>(keys: &NameHashKeys, strtab: &'a [u8], offset: u32) -> (&
                     i += 16;
                 }
             }
-            // SAFETY: `i + 8 <= len <= rest.len()` bounds the read.
+            // SAFETY: `i + 8 <= len` bounds the read.
             if i + 8 <= len {
                 let x = u64::from_le(p.add(i).cast::<u64>().read_unaligned());
                 nh_push(x, &mut wi, &mut pending, &mut acc, keys);
@@ -303,7 +312,7 @@ pub fn c_str_hash2<'a>(keys: &NameHashKeys, strtab: &'a [u8], offset: u32) -> (&
     } else {
         name_confirm(keys, name)
     };
-    (name, name_route_hash(name), confirm)
+    (len as u32, name_route_hash(name), confirm)
 }
 
 /// Route sample of an in-hand name slice, identical to what `c_str_hash`
@@ -940,5 +949,33 @@ mod tests {
         assert_eq!(first.keys().words(), &first_words);
         assert_eq!(second.keys().words(), &second_words);
         assert!(!first.install(&second_words));
+    }
+}
+
+#[cfg(kani)]
+mod relink_proofs {
+    use super::{NH_KEY_WORDS, NameHashKeys, c_str_hash2, name_key};
+
+    // This fixture has exactly two non-NUL bytes after st_name. The
+    // platform strlen implementation is outside the Rust proof.
+    fn two(_: &[u8]) -> usize {
+        2
+    }
+
+    #[kani::proof]
+    #[kani::unwind(4)]
+    #[kani::stub(super::nul_len, two)]
+    fn captured_global_survives_the_dependency_prefilter() {
+        let (a, b): (u8, u8) = kani::any();
+        kani::assume(a != 0 && b != 0);
+        let table = [0, b'x', 0, a, b, 0];
+        let offset = 3;
+        let expected = &table[3..5];
+        let mut keys = NameHashKeys([0; NH_KEY_WORDS]);
+        keys.0[..4].copy_from_slice(&kani::any::<[u64; 4]>());
+        let (captured, route, confirm) = c_str_hash2(&keys, &table, offset);
+        assert_eq!(captured, expected);
+        assert_eq!((captured.len() as u32, route, confirm), name_key(&keys, expected));
+        kani::cover!(a != b, "embedded nonempty symbol name");
     }
 }

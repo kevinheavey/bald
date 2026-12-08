@@ -3120,6 +3120,7 @@ dependencies = [
  "bald-elf-replace-image",
  "bald-elf-replace-imports",
  "bald-elf-replace-inputs",
+ "bald-elf-replace-moves",
  "bald-elf-replace-object",
  "bald-elf-replace-old",
  "bald-elf-replace-plan",
@@ -3143,6 +3144,9 @@ dependencies = [
  "bald-elf-replace-elf",
  "bald-elf-replace-object",
  "bald-elf-types",
+ "bald-input-types",
+ "bald-resolve-binding",
+ "bald-resolve-types",
  "rustc-hash",
 ]
 
@@ -3410,6 +3414,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-elf-replace-moves"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-replace",
+ "bald-elf-replace-image",
+ "bald-elf-replace-inputs",
+ "bald-elf-replace-object",
+ "bald-elf-replace-old",
+ "bald-elf-replace-plan",
+ "bald-elf-replace-refused",
+ "bald-elf-replace-state",
+ "bald-elf-types",
+ "bald-input-cache-format",
+ "bald-input-fingerprint",
+ "bald-performance-policy",
+ "rustc-hash",
+]
+
+[[package]]
 name = "bald-elf-replace-needed"
 version = "1.0.0"
 dependencies = [
@@ -3515,9 +3538,9 @@ dependencies = [
  "bald-elf-replace-eh",
  "bald-elf-replace-elf",
  "bald-elf-replace-image",
- "bald-elf-replace-notes",
  "bald-elf-replace-object",
  "bald-elf-replace-own",
+ "bald-elf-replace-refused",
  "bald-elf-replace-reloc",
  "bald-elf-replace-settle",
  "bald-elf-replace-spans",
@@ -3605,6 +3628,7 @@ dependencies = [
  "bald-elf-replace-kept",
  "bald-elf-replace-loads",
  "bald-elf-replace-localized",
+ "bald-elf-replace-moves",
  "bald-elf-replace-needed",
  "bald-elf-replace-notes",
  "bald-elf-replace-object",

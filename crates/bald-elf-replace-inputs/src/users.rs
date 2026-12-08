@@ -16,9 +16,9 @@ impl<'a> Tables<'a> {
         for name in names {
             for (k, global) in self.named(name_hash(name)) {
                 let table = &self.tables[k];
-                let symbol = Symbol::read(table.symtab, global.symbol as usize * SYMBOL_SIZE)?;
+                let actual = global.name(table.symtab, table.strtab)?;
                 if let Some(key) = table.member.recorded.as_ref()
-                    && string(table.strtab, symbol.name) == Some(name.as_slice())
+                    && actual == name.as_slice()
                 {
                     users.insert(k, (key.clone(), table.member.data));
                 }

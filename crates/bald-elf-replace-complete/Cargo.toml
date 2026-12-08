@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-elf-replace-moves.workspace = true
 bald-elf-replace-spaced.workspace = true
 bald-elf-replace-tls.workspace = true
 bald-performance-policy.workspace = true

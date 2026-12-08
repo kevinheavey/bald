@@ -371,9 +371,8 @@ fn place(
         return Err("a shuffled link orders thread-local data afresh".into());
     }
     let named = changed.len();
-    let mut movable = rustc_hash::FxHashSet::default();
+    let mut closure = bald_elf_replace_moves::Closure::default();
     let mut template = None;
-    let mut round = 0;
     // The imports no section the patch keeps turned out to use: those it
     // would add, and those of earlier patches.
     let settled = std::cell::RefCell::new((Vec::new(), Vec::new(), Vec::new()));
@@ -508,7 +507,8 @@ fn place(
                 exports,
                 imports,
                 unimported,
-                movable: &movable,
+                movable: closure.names(),
+                promotions: closure.promotions(),
                 room: bald_elf_replace_room::read(cache_path, &loaded.generation),
                 several: !attempt.shuffled && !attempt.named_order,
                 template: template.as_ref(),
@@ -541,13 +541,7 @@ fn place(
                 Err(Refused::GnuProperties) => return Err(bald_elf_replace_notes::GNU_PROPERTIES.into()),
                 // Only the imports a kept section uses change: the same objects are planned again.
                 Err(Refused::Retry) => continue 'plan,
-                Err(Refused::Moves(_)) if round == 3 => return Err("moved data keeps reaching more objects".into()),
-                // The entry and the initializers are where the image's headers
-                // say, and a `--defsym` alias where the link put it.
-                Err(Refused::Moves(names)) if names.iter().any(|name| attempt.required.contains(name)) => {
-                    return Err("a name the link itself refers to would move".into());
-                }
-                Err(Refused::Moves(names)) => names,
+                Err(Refused::Moves(request)) => request,
                 // The template is laid out afresh, with every object that has
                 // or reads thread-local data; in the link's order, which one
                 // that sorts or shuffles its sections does not keep. (A shared
@@ -564,9 +558,12 @@ fn place(
                 }
             };
         };
-        round += 1;
-        movable.extend(names);
-        complete::moves::dependents(loaded, &parsed, state.as_ref(), &mut changed, &shelf, &tables, &movable)?;
+        let ordinary = !attempt.shared
+            && !attempt.gc
+            && !attempt.icf
+            && attempt.script.is_none()
+            && attempt.changes.churn.is_none();
+        closure = closure.include(names, ordinary, &attempt.required, &parsed, &mut changed, &shelf, &tables)?;
     };
     shelf.others.none_wanted(&patched.unexported)?;
     bald_elf_replace_needed::unchanged(&parsed, &shelf, &changed)?;

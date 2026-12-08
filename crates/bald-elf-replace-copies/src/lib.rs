@@ -33,3 +33,79 @@ pub fn identical(object: &Object<'_>, section: usize, symbol: &Symbol, other: &S
         && mine == theirs
         && object.relocations_of(section).is_empty()
 }
+
+/// A new strong function collides with the image's default-visibility weak function.
+pub fn promotion(object: &Object<'_>, new: &Symbol, old: &Symbol) -> bool {
+    new.binding() == bald_elf_types::STB_GLOBAL && old_weak(old) && regular_function(object, *new)
+}
+
+fn old_weak(s: &Symbol) -> bool {
+    s.in_section()
+        && s.kind() == bald_elf_types::STT_FUNC
+        && s.binding() == bald_elf_types::STB_WEAK
+        && s.visibility() == 0
+}
+
+fn regular_function(object: &Object<'_>, s: Symbol) -> bool {
+    s.in_section()
+        && s.kind() == bald_elf_types::STT_FUNC
+        && s.visibility() == 0
+        && object.elf.sections.get(s.shndx as usize).is_some_and(|sec| {
+            sec.kind == bald_elf_types::SHT_PROGBITS
+                && sec.flags == (bald_elf_types::SHF_ALLOC | bald_elf_types::SHF_EXECINSTR)
+        })
+}
+
+/// All matching definitions must be ordinary, fully adopted functions.
+/// A second strong definition is a collision regardless of input order.
+pub fn strong_owner<'a: 'o, 'o>(
+    name: &[u8],
+    objects: impl Iterator<Item = (&'o Object<'a>, bool)>,
+) -> Result<usize, String> {
+    let mut winner = None;
+    for (k, (object, whole)) in objects.enumerate() {
+        for (i, &s) in object.symbols.iter().enumerate() {
+            if s.binding() == bald_elf_types::STB_LOCAL || object.symbol_name(i) != name {
+                continue;
+            }
+            if !whole || s.visibility() != 0 {
+                return Err("a competing symbol cannot be placed in full with default visibility".into());
+            }
+            for &table in object.relocations.iter().flatten() {
+                let relas = object.elf.relas(table).ok_or("cannot read references to the promoted function")?;
+                if relas.iter().any(|r| {
+                    r.sym as usize == i
+                        && !matches!(
+                            r.kind,
+                            bald_elf_types::R_X86_64_PC32
+                                | bald_elf_types::R_X86_64_PLT32
+                                | bald_elf_types::R_X86_64_64
+                        )
+                }) {
+                    return Err("a reference to the promoted function needs another relocation form".into());
+                }
+            }
+            if s.shndx == 0 {
+                continue;
+            }
+            if !regular_function(object, s) {
+                return Err("a competing definition is not an ordinary function".into());
+            }
+            winner = select_owner(winner, k, s.binding())
+                .map_err(|()| format!("ambiguous changed definition of {}", String::from_utf8_lossy(name)))?;
+        }
+    }
+    winner.ok_or_else(|| "missing strong function after dependent discovery".into())
+}
+
+/// Fold a single validated definition into the unique strong owner.
+fn select_owner(previous: Option<usize>, object: usize, binding: u8) -> Result<Option<usize>, ()> {
+    match binding {
+        bald_elf_types::STB_WEAK => Ok(previous),
+        bald_elf_types::STB_GLOBAL if previous.is_none() => Ok(Some(object)),
+        _ => Err(()),
+    }
+}
+
+#[cfg(kani)]
+mod proofs;

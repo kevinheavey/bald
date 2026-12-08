@@ -1,7 +1,7 @@
-use crate::moves::adopt;
 use bald_elf_replace::Changed;
 use bald_elf_replace_image::Image;
 use bald_elf_replace_inputs::{Shelf, Tables};
+use bald_elf_replace_moves::adopt;
 use bald_elf_replace_old::{order, stable};
 use bald_elf_replace_state::State;
 use bald_elf_types::{SHF_TLS, STB_LOCAL, STT_TLS};
