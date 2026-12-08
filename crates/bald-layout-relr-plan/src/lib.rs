@@ -64,7 +64,8 @@ impl<'a, 'link> Planner<'a, 'link> {
         let folded = bald_folded_sections::FoldedSections::new(folds, files.iter().map(|file| file.sections.len()));
         let reuse =
             bald_relink_reuse::Session::open_derived(self.cache.read(), bald_relink_reuse::ReuseStore::ElfLayout);
-        let deletions = Deletions::default();
+        let mut deletions = Deletions::default();
+        deletions.absorb(std::mem::take(&mut bin.arm_exidx_deletions));
         let bald_layout_assign_state::Prepared { layout, .. } = bald_layout_assign_link_order::prepare(
             (reuse.as_deref(), self.diagnostics),
             self.storage,

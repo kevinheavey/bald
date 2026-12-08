@@ -89,6 +89,9 @@ pub struct Bin<'link> {
     /// the inputs' size and alignment. Their sizes are zero until the
     /// linker's contents are sized, and the inputs then go after them.
     pub hosted: Vec<HostedInputs>,
+    /// The `.ARM.exidx` input entries the table drops before layout
+    /// (`bald_arm_exidx_elide`), which layout deletes with any relaxation's.
+    pub arm_exidx_deletions: bald_layout_placement::Deletions,
 }
 
 /// Input sections in an output section the linker also fills
@@ -147,6 +150,7 @@ impl<'link> Bin<'link> {
             link_warnings: self.link_warnings.clone(),
             has_eh_frame: self.has_eh_frame,
             hosted: self.hosted.clone(),
+            arm_exidx_deletions: self.arm_exidx_deletions.clone(),
         }
     }
 

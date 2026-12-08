@@ -945,6 +945,7 @@ dependencies = [
  "bald-layout-merge-types",
  "bald-layout-placement",
  "bald-layout-script-types",
+ "bald-arm-exidx-elide",
  "bald-rayon",
  "rustc-hash",
 ]
@@ -959,6 +960,19 @@ dependencies = [
  "bald-input-types",
  "bald-layout-merge-types",
  "bald-layout-placement",
+[[package]]
+name = "bald-arm-exidx-elide"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-arm",
+ "bald-elf-types",
+ "bald-input-types",
+ "bald-layout-merge-types",
+ "bald-layout-placement",
+ "bald-layout-script-types",
+ "rustc-hash",
+]
+
  "rustc-hash",
 ]
 
