@@ -21,7 +21,10 @@ if [[ "$RELEASE_GROUP" == universal-macho && -n "${ImageVersion:-}" ]]; then
             "${CC:-}" "${CXX:-}" "${CFLAGS:-}" "${CXXFLAGS:-}" "${LDFLAGS:-}"
         rustc -vV
         cargo -V
-        dpkg-query -W
+        # The same Ubuntu image ships different kernel and VM packages on AWS
+        # and Azure. Only the native build tools and SDKs affect this build.
+        dpkg-query -W '*-dev' 'binutils*' 'clang*' 'libclang*' 'llvm*' 'libllvm*' 'lld*' \
+            'gcc*' 'g++*' 'libgcc*' 'libstdc++*' 'libc6*' 'zlib1g*' 'libzstd*'
     } | sha256sum)
     echo "key=${key%% *}" >> "$GITHUB_OUTPUT"
 fi
