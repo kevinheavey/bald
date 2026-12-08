@@ -219,6 +219,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-archive-extract-cyclic"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-archive-extract",
+ "bald-archive-providers",
+ "rustc-hash",
+]
+
+[[package]]
 name = "bald-archive-providers"
 version = "1.0.0"
 dependencies = [
@@ -13893,6 +13903,7 @@ dependencies = [
  "bald-coff-types",
  "bald-error-core",
  "bald-input-file-name",
+ "bald-input-load",
  "bald-input-name",
  "bald-input-storage",
  "bald-llvm-lto",
@@ -13919,6 +13930,7 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-archive-extract",
+ "bald-archive-extract-cyclic",
  "bald-archive-providers",
  "bald-coff",
  "bald-coff-archive",
@@ -13926,6 +13938,7 @@ dependencies = [
  "bald-input-load",
  "bald-llvm-lto",
  "bald-pe-driver-lto",
+ "bald-pe-extract-load",
  "bald-pe-extract-scan",
  "bald-pe-extract-types",
  "bald-pe-write-types",
@@ -13939,6 +13952,7 @@ version = "2.2.0"
 dependencies = [
  "anyhow",
  "bald-archive-extract",
+ "bald-archive-extract-cyclic",
  "bald-coff",
  "bald-coff-archive",
  "bald-coff-directive-option",
