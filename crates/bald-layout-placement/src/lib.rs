@@ -1,7 +1,7 @@
 use bald_elf_types::{PF_W, PF_X};
 use bald_input_types::InputSectionId;
 use bald_layout_merge_types::{MergeMapId, OutputSectionId};
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 pub mod legacy;
 
@@ -409,6 +409,9 @@ mod section_remapper_tests {
 #[derive(Default, Clone, PartialEq, Eq)]
 pub struct Deletions {
     map: FxHashMap<InputSectionId, SectionDels>,
+    /// The sections whose only deletion is a tail no symbol of theirs
+    /// reaches ([`Self::insert_tail`]), which moves no symbol.
+    tails: FxHashSet<InputSectionId>,
 }
 
 impl Deletions {
@@ -437,12 +440,44 @@ impl Deletions {
     }
 
     pub fn insert(&mut self, section: InputSectionId, deletions: SectionDels) {
+        if !self.tails.is_empty() {
+            self.tails.remove(&section);
+        }
         self.map.insert(section, deletions);
+    }
+
+    /// Delete the `size` bytes from `start` to the end of `section`, which
+    /// no symbol defined in it reaches, so every symbol keeps its value and
+    /// size: [`Self::moves_symbols`] stays false for such a plan.
+    pub fn insert_tail(&mut self, section: InputSectionId, start: u32, size: u32) {
+        self.map.insert(section, SectionDels::new(vec![(start, size)]));
+        self.tails.insert(section);
+    }
+
+    /// Whether a deletion can move or resize a symbol, so symbol values
+    /// need remapping; false when every deletion is an [`Self::insert_tail`]
+    /// (a link's merged `.ARM.exidx` entries), as when there are none.
+    #[inline]
+    pub fn moves_symbols(&self) -> bool {
+        self.map.len() != self.tails.len()
+    }
+
+    /// A symbol's offset `off` in `section`, as [`Self::remap`] maps it,
+    /// without a lookup when no deletion moves a symbol.
+    #[inline]
+    pub fn remap_symbol(&self, section: InputSectionId, off: u64) -> u64 {
+        if self.moves_symbols() { self.remap(section, off) } else { off }
     }
 
     /// Add another plan's sections, which this one does not delete from.
     pub fn absorb(&mut self, other: Self) {
+        for section in other.map.keys() {
+            if !other.tails.contains(section) {
+                self.tails.remove(section);
+            }
+        }
         self.map.extend(other.map);
+        self.tails.extend(other.tails);
     }
 
     /// A plan from per-file lists of section deletions, in one sized table.
@@ -450,7 +485,7 @@ impl Deletions {
         let mut map = FxHashMap::default();
         map.reserve(files.iter().map(Vec::len).sum());
         map.extend(files.into_iter().flatten());
-        Self { map }
+        Self { map, tails: FxHashSet::default() }
     }
 
     /// Output offset of an input byte at `off`: subtract every deletion that
@@ -519,6 +554,12 @@ impl Deletions {
         };
         if sd.dels.is_empty() {
             return std::borrow::Cow::Borrowed(input);
+        }
+        // A deleted tail leaves a prefix of the input.
+        if let [(start, size)] = sd.dels[..]
+            && start as usize + size as usize == input.len()
+        {
+            return std::borrow::Cow::Borrowed(&input[..start as usize]);
         }
         let mut out = Vec::with_capacity(input.len());
         let mut pos = 0usize;

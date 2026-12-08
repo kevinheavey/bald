@@ -323,7 +323,7 @@ fn visit_local<'a, 'link, const CURSOR: bool, const IFUNCS: bool, const WIDE: bo
     let mut canonical_ifunc = false;
     if !undefined && !dropped && eh_label.is_none() {
         let value = if !CURSOR
-            && context.deletions.is_empty()
+            && !context.deletions.moves_symbols()
             && !symbol.is_abs()
             && let Some((_, placement)) = placed
             && placement.out_sec.output_section().is_some()
@@ -337,6 +337,8 @@ fn visit_local<'a, 'link, const CURSOR: bool, const IFUNCS: bool, const WIDE: bo
             let base = outsecs[placement.out_sec.output_index()].addr + placement.offset;
             if symbol.st_value == 0 {
                 base
+            } else if !context.deletions.moves_symbols() {
+                base + symbol.st_value
             } else {
                 if ordinary_section.as_ref().map(|(id, _)| *id) != Some(section) {
                     *ordinary_section = Some((
@@ -385,7 +387,7 @@ fn visit_local<'a, 'link, const CURSOR: bool, const IFUNCS: bool, const WIDE: bo
     debug_assert!(
         CURSOR
             || IFUNCS
-            || !context.deletions.is_empty()
+            || context.deletions.moves_symbols()
             || !bald_layout_local_value::eligible(object)
             || value_slot.resolved_value()
                 == bald_layout_local_value::value(context.local_layout(), file_index, object, index)
@@ -458,7 +460,7 @@ fn visit_local<'a, 'link, const CURSOR: bool, const IFUNCS: bool, const WIDE: bo
         } else {
             record_value.unwrap_or_else(|| value_slot.resolved_value())
         },
-        st_size: placed.map_or(symbol.st_size, |(section, _)| {
+        st_size: placed.filter(|_| context.deletions.moves_symbols()).map_or(symbol.st_size, |(section, _)| {
             context.deletions.remap_size(
                 InputSectionId::new(FileId::from_usize_unchecked(file_index), section),
                 symbol.st_value,
@@ -649,7 +651,7 @@ fn build_object_symbols_inner<'a, 'link, const CURSOR: bool, const IFUNCS: bool,
         && !CURSOR
         && !IFUNCS
         && !cfg!(debug_assertions)
-        && context.deletions.is_empty()
+        && !context.deletions.moves_symbols()
         && bald_layout_local_value::eligible(object)
         // MTE descriptor finalization reads winning tagged definitions' values
         // even in the otherwise disposable thunk-planning layout.

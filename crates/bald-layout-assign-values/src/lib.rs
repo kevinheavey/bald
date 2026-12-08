@@ -967,7 +967,12 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
                         } else {
                             value
                         },
-                        st_size: self.deletions.remap_size(section, symbol.st_value, symbol.st_size),
+                        // Unrelaxed, no deletion moves or resizes a symbol.
+                        st_size: if RELAXED {
+                            self.deletions.remap_size(section, symbol.st_value, symbol.st_size)
+                        } else {
+                            symbol.st_size
+                        },
                     },
                     name: global.name(),
                 }));
