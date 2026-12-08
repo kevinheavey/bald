@@ -707,7 +707,6 @@ fn pr_17847_pie_undefined_symbol_has_no_fpic_advice() {
 /// Checks the 64- and 32-bit differences equal the difference of the
 /// absolute addresses written for the same two labels.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 17955): PE x86-64 R_X86_64_PC64 (cross-section .quad a-b) rejected as unsupported reloc 0xe"]
 fn pr_17955_pe_x86_64_cross_section_quad_difference() {
     if !have(&["x86_64-w64-mingw32-as", "x86_64-w64-mingw32-objdump"]) {
         return;
