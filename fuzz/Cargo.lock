@@ -1533,6 +1533,7 @@ dependencies = [
  "bald-input-name",
  "bald-input-patch-bytes",
  "bald-output-retain",
+ "bald-output-stat",
  "bald-performance-policy",
  "bald-rayon",
  "memmap2",
@@ -1553,6 +1554,7 @@ dependencies = [
  "bald-input-cache-state",
  "bald-input-cache-store",
  "bald-input-name",
+ "bald-output-stat",
  "bald-performance-policy",
  "libc",
  "memmap2",
@@ -1816,6 +1818,7 @@ dependencies = [
  "bald-input-cache-format",
  "bald-input-name",
  "bald-output-digest",
+ "bald-output-stat",
  "bald-relink-args",
  "libc",
 ]
@@ -1943,6 +1946,7 @@ dependencies = [
  "bald-input-snapshots",
  "bald-input-types",
  "bald-output-stage",
+ "bald-output-stat",
  "bytemuck",
  "memmap2",
 ]
@@ -3084,6 +3088,7 @@ dependencies = [
  "bald-input-cache-state",
  "bald-macho-sign",
  "bald-macho-types",
+ "bald-output-stat",
  "bald-rayon",
  "memmap2",
 ]
@@ -3275,6 +3280,7 @@ name = "bald-output-spare"
 version = "1.1.0"
 dependencies = [
  "bald-input-cache-io",
+ "bald-output-stat",
  "libc",
 ]
 
@@ -3286,6 +3292,14 @@ dependencies = [
  "bald-input-name",
  "libc",
  "windows-sys",
+]
+
+[[package]]
+name = "bald-output-stat"
+version = "1.0.0"
+dependencies = [
+ "bald-input-cache-format",
+ "bald-input-name",
 ]
 
 [[package]]
@@ -5138,6 +5152,7 @@ dependencies = [
  "bald-output-patch-write",
  "bald-output-retain",
  "bald-output-stage",
+ "bald-output-stat",
  "bald-relink-reason",
  "bald-wasm-binary",
  "bald-wasm-incr-fingerprint",
@@ -5185,6 +5200,7 @@ dependencies = [
  "bald-cache-codec",
  "bald-input-cache-io",
  "bald-input-fingerprint",
+ "bald-output-stat",
  "bald-wasm-compress",
  "bald-wasm-incr-fingerprint",
  "bald-wasm-incr-state",
