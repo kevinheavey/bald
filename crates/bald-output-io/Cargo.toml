@@ -27,5 +27,8 @@ rayon.workspace = true
 rayon.workspace = true
 bald-output-windows-map.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+rayon.workspace = true
+
 [lints]
 workspace = true
