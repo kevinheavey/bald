@@ -220,15 +220,8 @@ fn update(
     let mut gone = Vec::new();
     let original = original(image);
     for &(start, size, _) in objects.iter().flat_map(|(_, old)| old.replaced()).filter(|range| range.2) {
-        let first = entries.partition_point(|entry| entry_address(entry, 0, at) < start);
-        for (index, entry) in entries
-            .iter()
-            .enumerate()
-            .skip(first)
-            .take_while(|(_, e)| entry_address(e, 0, at).wrapping_sub(start) < size)
-        {
-            let within =
-                usize::try_from(entry_address(entry, 4, at).wrapping_sub(frame.vaddr)).map_err(|_| malformed())?;
+        for (index, record) in retired_rows(entries, at, start, size) {
+            let within = usize::try_from(record.wrapping_sub(frame.vaddr)).map_err(|_| malformed())?;
             let fde = fde_at(records, within).ok_or("an FDE is malformed")?;
             // A record with its address range emptied, as `bytes` have it.
             let emptied = |bytes: &[u8]| {
@@ -290,6 +283,17 @@ fn update(
 fn entry_address(entry: &[u8; 8], k: usize, base: u64) -> u64 {
     let relative = i32::from_le_bytes([entry[k], entry[k + 1], entry[k + 2], entry[k + 3]]);
     base.wrapping_add_signed(i64::from(relative))
+}
+
+/// The search table is sorted by function PC. Its matching FDEs form
+/// one run, even when several records start at the same address.
+fn retired_rows(entries: &[[u8; 8]], at: u64, start: u64, size: u64) -> impl Iterator<Item = (usize, u64)> + '_ {
+    let first = entries.partition_point(|entry| entry_address(entry, 0, at) < start);
+    entries[first..]
+        .iter()
+        .enumerate()
+        .take_while(move |(_, entry)| entry_address(entry, 0, at).wrapping_sub(start) < size)
+        .map(move |(i, entry)| (first + i, entry_address(entry, 4, at)))
 }
 
 /// Keep the unaffected FDE rows and merge the new ones in PC order.

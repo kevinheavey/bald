@@ -16,7 +16,7 @@ pub struct Cie {
 }
 
 /// An FDE's fields, as offsets in its section.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Fde {
     pub start: usize,
     pub end: usize,
@@ -128,6 +128,32 @@ fn parse_cie(data: &[u8], body: usize, end: usize) -> Option<Cie> {
     Some(cie)
 }
 
+/// Decode a single length-checked record at its original section offset.
+fn parse_fde(data: &[u8], at: usize, end: usize, cie_at: usize, cie: Cie) -> Result<Fde, &'static str> {
+    let begin = at + 8;
+    let w = width(cie.fde).ok_or("an FDE address encoding is not fixed-width")?;
+    if end - begin < 2 * w {
+        return Err("an FDE is shorter than its address and range fields");
+    }
+    let range = begin + w;
+    let mut after = range + w;
+    let mut lsda = None;
+    if cie.augmented {
+        let length = usize::try_from(uleb(&data[..end], &mut after).ok_or("eh_frame truncated")?)
+            .map_err(|_| "an FDE augmentation length exceeds usize")?;
+        if length > end - after {
+            return Err("an FDE augmentation exceeds its record");
+        }
+        let aug_end = after + length;
+        if let Some(encoding) = cie.lsda.filter(|&e| e != OMIT && length > 0) {
+            let mut stop = after;
+            skip_encoded(&data[..aug_end], &mut stop, encoding).ok_or("an FDE LSDA exceeds its augmentation")?;
+            lsda = Some((after, encoding));
+        }
+    }
+    Ok(Fde { start: at, end, cie: cie_at, begin, range, encoding: cie.fde, lsda })
+}
+
 /// The records of `data`, an `.eh_frame` section.
 pub fn parse(data: &[u8]) -> Result<Frames, String> {
     let mut cies = FxHashMap::default();
@@ -166,30 +192,7 @@ pub fn parse(data: &[u8]) -> Result<Frames, String> {
                 last_cie = cies.get(&cie_at).ok_or("an FDE precedes its CIE")?.1;
                 last_cie_at = cie_at;
             }
-            let cie = last_cie;
-            let begin = id_at + 4;
-            let w = width(cie.fde).ok_or("an FDE address encoding is not fixed-width")?;
-            if length < 4 + 2 * w {
-                return Err("an FDE is shorter than its address and range fields".into());
-            }
-            let range = begin + w;
-            let mut after = range + w;
-            let mut lsda = None;
-            if cie.augmented {
-                let length = usize::try_from(uleb(&data[..end], &mut after).ok_or("eh_frame truncated")?)
-                    .map_err(|_| "an FDE augmentation length exceeds usize")?;
-                if length > end - after {
-                    return Err("an FDE augmentation exceeds its record".into());
-                }
-                let aug_end = after + length;
-                if let Some(encoding) = cie.lsda.filter(|&e| e != OMIT && length > 0) {
-                    let mut stop = after;
-                    skip_encoded(&data[..aug_end], &mut stop, encoding)
-                        .ok_or("an FDE LSDA exceeds its augmentation")?;
-                    lsda = Some((after, encoding));
-                }
-            }
-            fdes.push(Fde { start: at, end, cie: cie_at, begin, range, encoding: cie.fde, lsda });
+            fdes.push(parse_fde(data, at, end, cie_at, last_cie)?);
         }
         at = end;
     }
@@ -216,25 +219,17 @@ pub fn fde_at(data: &[u8], at: usize) -> Option<Fde> {
     let length = u32_at(data, at)? as usize;
     let id_at = at.checked_add(4)?;
     let end = id_at.checked_add(length)?;
+    if length < 4 || length == 0xffff_ffff || end > data.len() {
+        return None;
+    }
     let cie_at = id_at.checked_sub(u32_at(data, id_at).filter(|&id| id != 0)? as usize)?;
-    let cie_end = cie_at.checked_add(4)?.checked_add(u32_at(data, cie_at)? as usize)?;
-    // Parsed as the records from its CIE on: the CIE, then this one.
-    let mut alone = [data.get(cie_at..cie_end)?, data.get(at..end)?].concat();
-    let id = cie_end - cie_at + 4;
-    Le::put_at(&mut alone, id, id as u32);
-    let frames = parse(&alone).ok()?;
-    let fde = frames.fdes.first().filter(|_| u32_at(data, cie_at + 4) == Some(0))?;
-    // The fields are where they are in the section.
-    let place = |within: usize| within - (cie_end - cie_at) + at;
-    Some(Fde {
-        start: at,
-        end,
-        cie: cie_at,
-        begin: place(fde.begin),
-        range: place(fde.range),
-        encoding: fde.encoding,
-        lsda: fde.lsda.map(|(within, encoding)| (place(within), encoding)),
-    })
+    let cie_length = u32_at(data, cie_at)? as usize;
+    let cie_end = cie_at.checked_add(4)?.checked_add(cie_length)?;
+    if cie_length < 4 || cie_length == 0xffff_ffff || cie_end > at || u32_at(data, cie_at + 4)? != 0 {
+        return None;
+    }
+    let cie = parse_cie(data, cie_at + 8, cie_end)?;
+    parse_fde(data, at, end, cie_at, cie).ok()
 }
 
 /// `frames`' section `data` loaded at `to` instead of `from`: every
@@ -272,7 +267,7 @@ pub fn empty(data: &mut [u8], fde: &Fde) -> Option<()> {
 pub fn initial_location(data: &[u8], fde: &Fde, address: u64) -> Option<u64> {
     let value = read(data, fde.begin, fde.encoding)?;
     Some(if fde.encoding & 0x70 == PCREL {
-        (address + fde.begin as u64).wrapping_add(value as u64)
+        address.checked_add(fde.begin as u64)?.wrapping_add(value as u64)
     } else {
         value as u64
     })
