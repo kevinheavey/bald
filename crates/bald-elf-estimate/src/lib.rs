@@ -36,6 +36,24 @@ pub struct PrimedSizes {
     bytes: Vec<u64>,
 }
 
+impl PrimedSizes {
+    /// Retain the sizes already queried by the one-worker allocator probe.
+    /// The returned total stops at the same first threshold crossing.
+    pub fn prefix(inputs: &[Input], limit: usize, threshold: u64) -> (Self, u64) {
+        let mut bytes = Vec::with_capacity(inputs.len().min(limit));
+        let mut total = 0u64;
+        for input in inputs.iter().take(limit) {
+            let size = price(input);
+            bytes.push(size);
+            total = total.saturating_add(size);
+            if total >= threshold {
+                break;
+            }
+        }
+        (Self { start: inputs.as_ptr() as usize, bytes }, total)
+    }
+}
+
 /// Price every input of a long command line once, in parallel, so later
 /// `input_size_estimate` calls on the same slice need no stat. Short command
 /// lines keep direct pricing: `None`.
@@ -207,6 +225,16 @@ fn object_file(input: &Input) -> bool {
 }
 
 pub fn input_bytes_estimate(inputs: &[Input], allow_archive_rescue: bool) -> InputEstimate {
+    input_bytes_estimate_with_sizes(inputs, allow_archive_rescue, None)
+}
+
+/// Reuse any sizes measured for this command before the relink check.
+/// These prices choose performance policies only.
+pub fn input_bytes_estimate_with_sizes(
+    inputs: &[Input],
+    allow_archive_rescue: bool,
+    primed: Option<&PrimedSizes>,
+) -> InputEstimate {
     // Estimate bytes as well as input count: a few archives may expand into
     // substantial parallel work. Stop once the policy threshold is decided
     // or the stat budget is exhausted.
@@ -241,7 +269,7 @@ pub fn input_bytes_estimate(inputs: &[Input], allow_archive_rescue: bool) -> Inp
     let mut head_bytes = 0u64;
     let mut priced = 0usize;
     for input in inputs {
-        let bytes = input_size_estimate(None, input);
+        let bytes = input_size_estimate(primed, input);
         if object_file(input) {
             direct_file_bytes = direct_file_bytes.saturating_add(bytes);
             if !ESTIMATE_POLICY.small_dynamic_direct_bytes(direct_file_bytes) {
@@ -281,7 +309,7 @@ pub fn input_bytes_estimate(inputs: &[Input], allow_archive_rescue: bool) -> Inp
             prefix_raw_bytes,
             head_bytes,
             priced.min(ESTIMATE_POLICY.endpoint_inputs()),
-            |index| input_size_estimate(None, &inputs[index]),
+            |index| input_size_estimate(primed, &inputs[index]),
         )
     {
         total = endpoint_bytes;
@@ -299,9 +327,8 @@ mod tests {
     use super::{ESTIMATE_POLICY, names_shared_library, placement_sizes, placement_sizes_known};
     use bald_args_common::{Input, InputKind};
 
-    #[test]
-    fn pe_placement_prices_inputs_until_a_link_is_not_short() {
-        let input = |name: &str| Input {
+    fn missing_input(name: &str) -> Input<'static> {
+        Input {
             kind: InputKind::File(format!("missing-bald-input-{name}.obj").into()),
             direct: true,
             script_applied: false,
@@ -313,15 +340,34 @@ mod tests {
             binary: false,
             link_static: false,
             group: 0,
-        };
-        let few: Vec<_> = (0..3).map(|i| input(&i.to_string())).collect();
+        }
+    }
+
+    #[test]
+    fn retained_sample_stops_at_the_threshold_and_only_prices_its_input_slice() {
+        let nominal = ESTIMATE_POLICY.nominal_library_bytes();
+        let inputs = [missing_input("first"), missing_input("second"), missing_input("third")];
+        let (mut sample, total) = super::PrimedSizes::prefix(&inputs, 3, nominal + 1);
+        assert_eq!(total, 2 * nominal);
+        assert_eq!(sample.bytes, [nominal; 2]);
+        sample.bytes[1] = 7;
+        assert_eq!(super::input_size_estimate(Some(&sample), &inputs[1]), 7);
+        assert_eq!(super::input_size_estimate(Some(&sample), &inputs[2]), nominal);
+        assert_eq!(super::input_size_estimate(Some(&sample), &inputs[1].clone()), nominal);
+        let estimate = super::input_bytes_estimate_with_sizes(&inputs, false, Some(&sample));
+        assert_eq!(estimate.bytes, Some(2 * nominal + 7));
+    }
+
+    #[test]
+    fn pe_placement_prices_inputs_until_a_link_is_not_short() {
+        let few: Vec<_> = (0..3).map(|i| missing_input(&i.to_string())).collect();
         let nominal = ESTIMATE_POLICY.nominal_library_bytes();
         assert_eq!(placement_sizes(&few, None, None, false), (None, None, 3));
         assert_eq!(placement_sizes(&few, Some(7), None, true), (Some(7), None, 3));
         assert_eq!(placement_sizes_known(&few, None, None, true, Some(9)), (Some(9), None, 3));
         assert_eq!(placement_sizes(&few, None, None, true), (Some(3 * nominal), None, 3));
         // Pricing stops at the first input past the short-link bound.
-        let many: Vec<_> = (0..10_000).map(|i| input(&i.to_string())).collect();
+        let many: Vec<_> = (0..10_000).map(|i| missing_input(&i.to_string())).collect();
         let (priced, _, _) = placement_sizes(&many, None, None, true);
         let priced = priced.unwrap();
         assert!((bald_jobserver::SHORT_LINK_BYTES..bald_jobserver::SHORT_LINK_BYTES + nominal).contains(&priced));

@@ -456,7 +456,8 @@ fn run(
             )
         });
         if one_shot && elf_input && full_input_bytes.is_none() {
-            pool::prefer_serial_huge_pages(sized_threads.or(worker_environment.threads()), &parsed.common.inputs);
+            primed_sizes =
+                pool::prefer_serial_huge_pages(sized_threads.or(worker_environment.threads()), &parsed.common.inputs);
         }
         let automatic_route = input_estimate.and_then(|estimate| {
             elf_input

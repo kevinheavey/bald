@@ -159,18 +159,19 @@ pub fn threads(environment: bald_env::WorkerConfig, requested: Option<usize>) ->
 /// input, as large links are: one worker fills a single magazine, so
 /// archive-100 at one thread faulted 600 fewer pages and ran 9% faster.
 /// Below a megabyte, zeroing a huge page costs more than the faults saved.
-pub fn prefer_serial_huge_pages(workers: Option<usize>, inputs: &[bald_args_common::Input]) {
-    let mut sizes = inputs.iter().take(64).map(|input| bald_elf_estimate::input_size_estimate(None, input));
-    let large = sizes.try_fold(0u64, |total, bytes| {
-        let total = total.saturating_add(bytes);
-        if total >= 1 << 20 { Err(total) } else { Ok(total) }
-    });
-    if workers == Some(1)
-        && let Err(bytes) = large
-    {
+pub fn prefer_serial_huge_pages(
+    workers: Option<usize>,
+    inputs: &[bald_args_common::Input],
+) -> Option<bald_elf_estimate::PrimedSizes> {
+    if workers != Some(1) {
+        return None;
+    }
+    let (sample, bytes) = bald_elf_estimate::PrimedSizes::prefix(inputs, 64, 1 << 20);
+    if bytes >= 1 << 20 {
         bald_memory_advice::configure(bytes);
         bald_bumpalloc::prefer_huge_pages();
     }
+    Some(sample)
 }
 
 /// Below this many input bytes an automatic one-shot link runs on one

@@ -10,9 +10,11 @@ from static_elf_verification import require
 
 def timings(work, binaries, args, variants, stages, pairs, label, candidate_only=(), calibrate=False):
     """stages gives a label, an optional object rewrite and accepted warm-up modes."""
+    repeatability = None
     if calibrate:
         reference = [(stage, edit, () if stage in candidate_only else modes) for stage, edit, modes in stages]
-        timings(work, (binaries[0], binaries[0]), args, variants, reference, pairs, "baseline repeatability, " + label)
+        repeatability = timings(work, (binaries[0], binaries[0]), args, variants, reference, pairs,
+                                "baseline repeatability, " + label)
     env = dict(os.environ, BALD_CACHE=str(work / "cache"))
     env.pop("BALD_INTERNAL_REPLACE_SPACING", None)
     samples = {stage: [[], []] for stage, _, _ in stages}
@@ -37,6 +39,7 @@ def timings(work, binaries, args, variants, stages, pairs, label, candidate_only
     print("stage      median baseline/candidate    paired delta [95% CI]      p95 delta [95% CI]")
     rng = random.Random(241)
     at = (95 * pairs + 99) // 100 - 1
+    intervals = {}
     for stage, (old, new) in samples.items():
         paired = list(zip(old, new, strict=True))
         def differences(rows):
@@ -44,8 +47,22 @@ def timings(work, binaries, args, variants, stages, pairs, label, candidate_only
             return median(b - a for a, b in rows), sorted(after)[at] - sorted(before)[at]
         delta, tail = differences(paired)
         medians, tails = zip(*(differences(rng.choices(paired, k=pairs)) for _ in range(2000)))
-        def interval(values):
+        def bounds(values):
             ordered = sorted(values)
-            return f"[{ordered[50]:+.3f}, {ordered[1949]:+.3f}]"
-        print(f"{stage:9} {median(old):8.3f} {median(new):9.3f}    {delta:+.3f} {interval(medians)}"
-              f"    {tail:+.3f} {interval(tails)}")
+            return ordered[50], ordered[1949]
+        intervals[stage] = bounds(medians), bounds(tails)
+        def display(bounds):
+            return f"[{bounds[0]:+.3f}, {bounds[1]:+.3f}]"
+        middle, high = intervals[stage]
+        print(f"{stage:9} {median(old):8.3f} {median(new):9.3f}    {delta:+.3f} {display(middle)}"
+              f"    {tail:+.3f} {display(high)}")
+    if repeatability is not None:
+        print("Calibrated slowdown check (median, p95)")
+        for stage, bounds in intervals.items():
+            verdicts = []
+            for (low, high), noise in zip(bounds, repeatability[stage], strict=True):
+                margin = max(abs(endpoint) for endpoint in noise)
+                verdict = "pass" if high <= margin else "slower" if low > margin else "inconclusive"
+                verdicts.append(f"{verdict} (margin {margin:.3f} ms)")
+            print(f"{stage:9} " + ", ".join(verdicts))
+    return intervals
