@@ -524,7 +524,19 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
         let reserve = distinct.map_or(0, |distinct| distinct[s]);
         let mut extra: Shard = Shard::with_capacity_in(reserve, ArenaAlloc::new(storage));
         let mut unkeyed_count = 0u32;
+        let ahead = prefetch_ahead();
         for file_idx in 0..files.len() {
+            // Each file's offsets row and first occurrence are scattered.
+            if ahead {
+                if let Some((_, far)) = per_file.get(file_idx + 16) {
+                    bald_parallel_write::prefetch_read(&far[s]);
+                }
+                if let Some((occs, near)) = per_file.get(file_idx + 8)
+                    && let Some(first) = occs.get(near[s] as usize)
+                {
+                    bald_parallel_write::prefetch_read(first);
+                }
+            }
             if unkeyed[file_idx] & (1 << s) == 0 {
                 continue;
             }
