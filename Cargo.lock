@@ -13519,6 +13519,7 @@ dependencies = [
  "bald-pe-export-request",
  "bald-pe-extract-types",
  "bald-pe-implib",
+ "bald-pe-library-machine",
  "bald-pe-warning",
  "bald-pe-write-exports",
  "bald-pe-write-plan",
@@ -13632,6 +13633,7 @@ dependencies = [
  "bald-pe-export-request",
  "bald-pe-extract-types",
  "bald-pe-input-policy",
+ "bald-pe-library-machine",
  "bald-pe-write-plan",
  "bald-pe-write-types",
  "bald-rayon",
@@ -13696,6 +13698,7 @@ dependencies = [
  "bald-pe-driver-directives",
  "bald-pe-extract-types",
  "bald-pe-input-policy",
+ "bald-pe-library-machine",
  "bald-pe-warning",
  "bald-rayon",
  "bald-script-expr",
@@ -15178,6 +15181,10 @@ dependencies = [
  "bald-native-types",
  "bald-pe-frontend",
 ]
+
+[[package]]
+name = "bald-pe-library-machine"
+version = "1.0.0"
 
 [[package]]
 name = "bald-pe-local-imports"

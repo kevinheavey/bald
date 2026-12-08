@@ -198,7 +198,7 @@ pub fn finish<'link>(
     }
     let mut warnings = load_warnings;
     bald_pe_option_warnings::collect(&objects, pe_args, ld_lld, &mut warnings);
-    let resource_data = resources::build(
+    let resource_data = resources::build_inputs(
         &resource_paths,
         &mut objects,
         pe_args,

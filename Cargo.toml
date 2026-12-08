@@ -870,6 +870,7 @@ bald-pe-driver-load = { path = "crates/bald-pe-driver-load", version = "1.0.0" }
 bald-pe-driver-lto = { path = "crates/bald-pe-driver-lto", version = "1.0.0" }
 bald-pe-asan-libs = { path = "crates/bald-pe-asan-libs", version = "1.0.0" }
 bald-pe-driver-paths = { path = "crates/bald-pe-driver-paths", version = "1.0.0" }
+bald-pe-library-machine = { path = "crates/bald-pe-library-machine", version = "1.0.0" }
 bald-pe-driver-relink = { path = "crates/bald-pe-driver-relink", version = "1.0.0" }
 bald-pe-driver-relink-commit = { path = "crates/bald-pe-driver-relink-commit", version = "1.0.0" }
 bald-pe-driver-types = { path = "crates/bald-pe-driver-types", version = "1.0.0" }

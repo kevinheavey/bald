@@ -5,9 +5,9 @@ use bald_test_support_pe::pe::{P, pe_has_section};
 
 /// LLD #55948: lld-link on a non-Windows host takes `/libpath:\dir\sub` literally instead of
 /// treating the backslashes as separators, as link.exe-style command lines expect, and so cannot
-/// find libraries in that directory.
+/// find libraries in that directory. Bald reads the backslashes as separators when no directory
+/// has the literal name.
 #[test]
-#[ignore = "Bald shares LLD #55948: backslash-separated /libpath: directories are not found on Unix hosts"]
 fn lld_55948_backslash_libpath_finds_library() {
     if !available(&["llvm-lib"]) {
         return;
@@ -26,7 +26,6 @@ fn lld_55948_backslash_libpath_finds_library() {
 /// LLD #56906: a `.res` member of an archive given to `/wholearchive:` is rejected as an
 /// unknown file type; link.exe loads it as a resource like a `.res` on the command line.
 #[test]
-#[ignore = "Bald shares LLD #56906: rejects .res archive members under /wholearchive"]
 fn lld_56906_wholearchive_res_member_becomes_resource() {
     if !available(&["llvm-rc", "llvm-ar"]) {
         return;
@@ -47,7 +46,6 @@ fn lld_56906_wholearchive_res_member_becomes_resource() {
 /// LLD #58445: `/WINMD:NO` (passed by MSBuild) is not recognised and is treated as an input
 /// file; link.exe accepts it, and `NO` means no metadata file is wanted.
 #[test]
-#[ignore = "Bald shares LLD #58445: /winmd:no is rejected as an unknown option"]
 fn lld_58445_winmd_no_is_accepted() {
     if !available(&[]) {
         return;
@@ -82,9 +80,9 @@ fn lld_60623_i386_duplicate_symbol_has_no_relocation_warnings() {
 
 /// LLD #126954: `/defaultlib:HELPER` does not find `helper.lib` on a case-sensitive file
 /// system, though MSVC objects name `OLDNAMES`/`LIBCMT` in upper case while the SDK ships
-/// lower-case file names; library search should be case-insensitive for compatibility.
+/// lower-case file names; library search should be case-insensitive for compatibility. Bald
+/// tries the lower-case name once no directory holds the exact spelling.
 #[test]
-#[ignore = "Bald shares LLD #126954: library search is case-sensitive on Unix hosts"]
 fn lld_126954_defaultlib_search_ignores_case() {
     if !available(&["llvm-lib"]) {
         return;
@@ -103,7 +101,6 @@ fn lld_126954_defaultlib_search_ignores_case() {
 /// reference from hello.obj pulls the member out of the library before ttt.obj is read, giving a
 /// duplicate symbol; link.exe resolves against the explicit objects first and links.
 #[test]
-#[ignore = "Bald shares LLD #133044: a library listed before an object that defines the same symbol gives a duplicate"]
 fn lld_133044_library_before_defining_object_links() {
     if !available(&["llvm-lib"]) {
         return;
@@ -116,9 +113,8 @@ fn lld_133044_library_before_defining_object_links() {
 }
 
 /// LLD #185312: the MinGW front end (`-m i386pe`/`i386pep`) rejects `-T script` as an unknown
-/// argument; GNU ld accepts linker scripts for PE targets.
+/// argument; GNU ld accepts linker scripts for PE targets, and so does Bald.
 #[test]
-#[ignore = "Bald shares LLD #185312: -T is an unknown argument in the MinGW front end"]
 fn lld_185312_mingw_accepts_linker_script_option() {
     if !available(&[]) {
         return;
@@ -130,4 +126,5 @@ fn lld_185312_mingw_accepts_linker_script_option() {
     let output = ld_lld(&t, &["-m", "i386pep", "-T", s(&script), "-e", "entry", "-o", "p.exe", s(&object)]);
     let error = stderr(&output);
     assert!(!error.contains("unknown argument"), "{error}");
+    ok(&output);
 }

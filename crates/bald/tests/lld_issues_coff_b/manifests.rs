@@ -51,7 +51,6 @@ fn lld_57715_merged_manifest_keeps_attributes_unprefixed() {
 /// LLD #58444: the same `/manifestinput:` given twice duplicates the `<windowsSettings>`
 /// element in the merged manifest, which Windows rejects; link.exe merges it once.
 #[test]
-#[ignore = "Bald shares LLD #58444: a repeated /manifestinput duplicates <windowsSettings>"]
 fn lld_58444_repeated_manifestinput_merges_once() {
     if !available(&[]) {
         return;

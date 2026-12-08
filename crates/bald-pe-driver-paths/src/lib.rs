@@ -1,6 +1,5 @@
 pub mod binary;
 pub mod inputs;
-pub mod machine;
 pub mod overlay;
 pub mod scripts;
 use anyhow::{Result, bail};
@@ -70,8 +69,36 @@ fn find_pe_default_library(
             return Ok((mingw.into_owned(), true));
         }
     }
+    // MSVC objects name `OLDNAMES` or `LIBCMT` where SDKs ship lower-case
+    // files. Only when no directory holds the exact spelling, try lower case,
+    // so a file whose name differs only in case never displaces it (LLD #126954).
+    if let Some(lower) = path.to_str().map(str::to_ascii_lowercase).filter(|lower| path.as_os_str() != lower.as_str()) {
+        let lower = PathBuf::from(lower);
+        let mut found = std::iter::once(lower.clone()).chain(dirs.iter().map(|dir| dir.join(&lower)));
+        if let Some(found) = found.find(|candidate| bald_input_probe::exists(recorder, candidate)) {
+            return Ok((found, true));
+        }
+    }
     // Preserve the Windows spelling in the eventual diagnostic.
     Ok((path, false))
+}
+
+/// lld-link on a Unix host takes `/libpath:\dir\sub` literally. Read the
+/// backslashes as separators, as link.exe-style command lines mean them, when
+/// no directory has the literal name (LLD #55948).
+pub fn backslash_dirs<'a>(
+    dirs: &'a mut [PathBuf],
+    lld_link: bool,
+    recorder: bald_input_cache_state::CacheRecorder<'_>,
+) -> &'a [PathBuf] {
+    for dir in dirs.iter_mut().filter(|_| lld_link && !cfg!(windows)) {
+        if let Some(text) = dir.to_str().filter(|text| text.contains('\\'))
+            && !bald_input_probe::exists(recorder, dir)
+        {
+            *dir = PathBuf::from(text.replace('\\', "/"));
+        }
+    }
+    dirs
 }
 
 /// Stage each path once while preserving every command-line occurrence. Input
@@ -152,14 +179,19 @@ impl DefaultLibraryCache {
         let (mut new_paths, mut new_datas) = (vec![path], vec![data]);
         let mode = inputs::InputMode { whole, ..Default::default() };
         let thin = |member: &Path| bail!("thin member {} of an inferred library", member.display());
+        let mut resources = Vec::new();
+        let groups = &mut Default::default();
         inputs::expand_whole_archives(
             &mut new_paths,
             &mut new_datas,
             vec![mode],
-            origins,
-            &mut Default::default(),
+            (origins, groups),
+            &mut resources,
             thin,
         )?;
+        if let Some((member, _)) = resources.first() {
+            bail!("{}: a resource in an inferred library is not supported", member.display());
+        }
         paths.append(&mut new_paths);
         datas.append(&mut new_datas);
         Ok(())

@@ -129,7 +129,7 @@ pub fn machine_conflicts(
     (paths.iter().zip(datas))
         .filter(|(_, data)| data.starts_with(b"!<arch>\n"))
         .filter_map(|(path, data)| {
-            let found = bald_pe_driver_paths::machine::library_data_machine(data)?;
+            let found = bald_pe_library_machine::library_data_machine(data)?;
             (found != target && found != u16::MAX && !(hybrid(found) && hybrid(target))).then(|| {
                 let (found, target) = (name(found), name(target));
                 format!("{}: library machine type {found} conflicts with target machine type {target}", path.display())
