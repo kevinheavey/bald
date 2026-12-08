@@ -779,3 +779,38 @@ fn wild_2579_copy_relocation_for_data_reference() {
         assert!(readelf_ok(&["-rW"], &out).contains("R_X86_64_COPY"));
     }
 }
+
+/// Wild #2810: `.rodata` took `sh_entsize` (and merge flags) from only one
+/// group of inputs, producing ELF that elfutils rejects.
+#[test]
+fn wild_2810_rodata_entsize_is_consistent() {
+    if !elf_x86_64_host() || !tool_available("eu-elflint") || !tool_available("eu-strip") {
+        return;
+    }
+    let t = TestDir::new();
+    write(
+        &t,
+        "a.c",
+        "#include <stdio.h>\nstatic const int table[] = {1, 2, 3, 5, 7};\nextern double scale(double);\nint main(int argc, char **argv) {\n  printf(\"hello world %s %d %f\\n\", argv[0], table[argc % 5], scale(argc));\n  return 0;\n}\n",
+    );
+    write(&t, "b.c", "double scale(double x) { return x * 3.14159265358979; }\n");
+    checked(Command::new("gcc").args(["-O2", "-g", "-c", "a.c", "b.c"]).current_dir(t.dir.path()));
+    for (name, lld) in [("gnu", false), ("lld", true)] {
+        let mut command = if lld {
+            let linker = bald_as(t.dir.path(), "ld.lld");
+            let mut command = Command::new("gcc");
+            command.arg(format!("-B{}", linker.parent().unwrap().display())).arg("-fuse-ld=lld");
+            command
+        } else {
+            with_bald("gcc", &t)
+        };
+        checked(command.args(["a.o", "b.o", "-o", name]).current_dir(t.dir.path()));
+        let lint = checked(Command::new("eu-elflint").args(["--gnu-ld", name]).current_dir(t.dir.path()));
+        assert!(
+            String::from_utf8_lossy(&lint.stdout).contains("No errors"),
+            "{name}: {}",
+            String::from_utf8_lossy(&lint.stdout)
+        );
+        checked(Command::new("eu-strip").args(["-o", &format!("{name}.stripped"), name]).current_dir(t.dir.path()));
+    }
+}

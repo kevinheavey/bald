@@ -71,7 +71,7 @@ impl<'a> ArchiveNames<'a> {
     }
     /// Import slot spellings, recorded only when a new name is inserted.
     /// GNU's auto-import planner need not revisit every ordinary symbol.
-    pub(crate) fn import_names(&self) -> impl ExactSizeIterator<Item = (usize, &Cow<'a, [u8]>)> {
+    pub fn import_names(&self) -> impl ExactSizeIterator<Item = (usize, &Cow<'a, [u8]>)> {
         self.import_names.iter().map(|(id, name)| (*id, name))
     }
     pub fn lookup(&self, name: &[u8]) -> Option<usize> {

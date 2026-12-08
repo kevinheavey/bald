@@ -268,7 +268,13 @@ where
 pub fn build(builder: rayon::ThreadPoolBuilder) -> Result<rayon::ThreadPool, rayon::ThreadPoolBuildError> {
     let state = CURRENT.with(|slot| slot.borrow().clone());
     let Some(state) = state else {
-        return gated(capped_builder(builder, process_maximum())).build();
+        let builder = gated(capped_builder(builder, process_maximum()));
+        // A parallel call outside every pool (from a stage thread) starts
+        // Rayon's global pool: no wider than the widest of the link's.
+        static WIDEST: AtomicUsize = AtomicUsize::new(0);
+        let width = builder.get_num_threads();
+        rayon::set_default_num_threads(WIDEST.fetch_max(width, Ordering::Relaxed).max(width));
+        return builder.build();
     };
     let count = limit(builder.get_num_threads());
     gated(builder.num_threads(count))

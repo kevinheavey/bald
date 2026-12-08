@@ -9626,6 +9626,7 @@ dependencies = [
 name = "bald-macho-frontend"
 version = "1.0.0"
 dependencies = [
+ "bald-elf-estimate",
  "bald-error",
  "bald-error-core",
  "bald-input-format",
@@ -10406,7 +10407,6 @@ name = "bald-macho-patch"
 version = "1.0.0"
 dependencies = [
  "bald-ar",
- "bald-atomic-write",
  "bald-binary-read",
  "bald-env",
  "bald-fast-relink-commit",
@@ -11764,8 +11764,9 @@ dependencies = [
 
 [[package]]
 name = "bald-output-clone"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
+ "bald-atomic-write",
  "bald-output-patch-write",
  "bald-output-stage",
  "bald-rayon",
@@ -13887,7 +13888,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-types"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "anyhow",
  "bald-archive-extract",
