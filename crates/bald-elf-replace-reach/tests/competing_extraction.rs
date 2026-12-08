@@ -2,7 +2,7 @@ use bald_elf_replace_reach::archive::ordered::{Binding, Member, Search, scan};
 
 /// Repeatedly read each archive until a complete pass adds nothing. Determine
 /// its final winners separately by ranking the definitions in load order.
-fn fresh(rows: &[Member<u8>], positions: &[usize; 4]) -> Option<(Vec<bool>, [Option<usize>; 2])> {
+fn fresh(rows: &[Member<u8>], positions: &[usize; 4], search: Search) -> Option<(Vec<bool>, [Option<usize>; 2])> {
     let mut loaded: Vec<usize> = Vec::new();
     let requested = |loaded: &[usize], name| {
         loaded.iter().any(|&i| rows[i].demands.contains(&name))
@@ -11,12 +11,16 @@ fn fresh(rows: &[Member<u8>], positions: &[usize; 4]) -> Option<(Vec<bool>, [Opt
     for at in 0..4 {
         if let Some(direct) = positions[..2].iter().position(|&pos| pos == at) {
             loaded.push(direct);
-            continue;
+            if search == Search::Positional {
+                continue;
+            }
         }
         loop {
             let before = loaded.len();
-            for i in 2..4 {
-                if positions[i] == at
+            let mut eligible = [2, 3];
+            eligible.sort_by_key(|&i| positions[i]);
+            for i in eligible {
+                if (positions[i] == at || search == Search::Lazy && positions[i] < at)
                     && !loaded.contains(&i)
                     && rows[i].definitions.iter().any(|&(s, _)| requested(&loaded, s))
                 {
@@ -73,10 +77,14 @@ fn selected_members_and_winners_match_fresh_extraction() {
             {
                 continue; // This archive would have a repeated index entry.
             }
-            let mut selected = [false; 4];
-            let observed = scan(&rows, 2, &positions, Search::Positional, &mut selected)
-                .map(|owners| (selected.to_vec(), [owners.get(&0).copied(), owners.get(&1).copied()]));
-            assert_eq!(observed, fresh(&rows, &positions));
+            for search in [Search::Positional, Search::Lazy] {
+                let mut selected = [false; 4];
+                let observed = scan(&rows, 2, &positions, search, &mut selected)
+                    .map(|owners| (selected.to_vec(), [owners.get(&0).copied(), owners.get(&1).copied()]));
+                if search == Search::Positional || observed.is_some() {
+                    assert_eq!(observed, fresh(&rows, &positions, search));
+                }
+            }
         }
     }
 }
@@ -91,11 +99,16 @@ fn an_earlier_lazy_provider_is_eligible_until_a_definition_satisfies_the_name() 
     ];
     let mut members = [false; 3];
     // A positional link visits the weak archive too early. The lazy linker
-    // can still use it. The shared forward proof must decline this order.
+    // can still use it, including when both libraries precede the caller.
     let positional = scan(&rows, 1, &[1, 0, 2], Search::Positional, &mut members).unwrap();
     assert_eq!((members, positional.get(&0)), ([true, false, true], Some(&2)));
-    members.fill(false);
-    assert!(scan(&rows, 1, &[1, 0, 2], Search::Lazy, &mut members).is_none());
+    for order in [[1, 0, 2], [2, 0, 1], [2, 1, 0]] {
+        members.fill(false);
+        let expected = if order[1] < order[2] { 1 } else { 2 };
+        let lazy = scan(&rows, 1, &order, Search::Lazy, &mut members).unwrap();
+        assert_eq!(lazy.get(&0), Some(&expected));
+        assert_eq!(members, [true, expected == 1, expected == 2]);
+    }
     members.fill(false);
     let lazy = scan(&rows, 1, &[0, 1, 2], Search::Lazy, &mut members).unwrap();
     assert_eq!((members, lazy.get(&0)), ([true, true, false], Some(&1)));

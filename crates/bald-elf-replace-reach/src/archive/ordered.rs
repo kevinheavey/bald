@@ -48,7 +48,7 @@ pub fn scan<N: Copy + Hash + Eq>(
 ) -> Option<FxHashMap<N, usize>> {
     let mut owners = FxHashMap::default();
     let mut pending = FxHashSet::default();
-    let mut earlier = FxHashSet::default();
+    let mut earlier: FxHashMap<N, usize> = FxHashMap::default();
     let mut order: Vec<_> = (0..members.len()).collect();
     order.sort_by_key(|&i| positions[i]);
     for group in order.chunk_by(|&a, &b| positions[a] == positions[b]) {
@@ -88,19 +88,25 @@ pub fn scan<N: Copy + Hash + Eq>(
             }
             for &name in &members[i].demands {
                 if !owners.contains_key(&name) && pending.insert(name) {
-                    // The positional scan and a lazy scan agree until the
-                    // latter would extract from an already passed archive.
-                    if earlier.contains(&name) {
-                        return None;
-                    }
-                    if let Some(&provider) = local.get(&name) {
+                    if let Some(&provider) = earlier.get(&name) {
+                        // LLD retains the first lazy provider for each name.
+                        // A single request can extract a passed leaf immediately:
+                        // there is no nested extraction or other queued member
+                        // whose definitions might change the winner first.
+                        if !queue.is_empty() || members[i].demands.len() != 1 || !members[provider].demands.is_empty() {
+                            return None;
+                        }
+                        queue.push(provider);
+                    } else if let Some(&provider) = local.get(&name) {
                         queue.push(provider);
                     }
                 }
             }
         }
         if search == Search::Lazy {
-            earlier.extend(local.into_keys());
+            for (name, owner) in local {
+                earlier.entry(name).or_insert(owner);
+            }
         }
     }
     pending.is_empty().then(|| owners.into_iter().map(|(name, d)| (name, d.owner)).collect())

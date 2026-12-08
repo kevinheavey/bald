@@ -189,7 +189,7 @@ def standalone(work, linker):
         verify_edit(work, linker, objects, env, stage, {None: 9, "leaf": 7, "other": 11}[target])
 
 
-def ordered_archive(work, driver, operands):
+def ordered_archive(work, driver, operands, earlier=0):
     # The retained byte makes extraction observable even when another
     # object's strong definition wins and this member's function is dead.
     for name, binding, value in (("weak", "weak", 7), ("strong", "global", 5)):
@@ -198,7 +198,7 @@ def ordered_archive(work, driver, operands):
         assemble(work, name, function(name, f"mov ${value},%eax\nret") + marker)
         subprocess.run(["ar", "rcs", name + ".a", name + ".o"], cwd=work, check=True)
     assemble(work, "entry", function("_start", "call choose\nmov %eax,%edi\nmov $60,%eax\nsyscall"))
-    objects = ["entry.o", "choose.o", *operands]
+    objects = ["entry.o", *operands[:earlier], "choose.o", *operands[earlier:]]
     env = dict(os.environ, BALD_CACHE=str(work / "cache"), BALD_INTERNAL_REPLACE_SPACING="0")
     for stage, demand in enumerate((False, True, False)):
         body = "jmp pick" if demand else "mov $9,%eax\nret"
@@ -206,12 +206,12 @@ def ordered_archive(work, driver, operands):
         result = subprocess.run([driver, "--incremental", "--stats", "--no-fork", "--threads=1", "--build-id=none",
                                  "-static", "--gc-sections", "--eh-frame-hdr", "-e", "_start", "-o", "out", *objects],
                                 cwd=work, env=env, capture_output=True, text=True, check=True)
-        compare(work, objects, gc=True)
+        # BFD needs the request first to reproduce LLD's retained lazy
+        # provider. Native LLD below receives the actual command-line order.
+        compare(work, ["entry.o", "choose.o", *operands] if earlier else objects, gc=True)
         expected = (7 if operands == ("weak.a", "strong.a") else 5) if demand else 9
         require(subprocess.run([work / "out"]).returncode == expected, operands)
         if driver.name == "ld.lld":
-            # For these forward demands LLD and BFD should agree. Check
-            # native LLD independently as well as the BFD byte oracle.
             subprocess.run(["ld.lld", "-static", "--gc-sections", "--eh-frame-hdr", "-e", "_start",
                             "-o", "fresh-lld", *objects], cwd=work, check=True)
             def visible(path):
@@ -313,10 +313,15 @@ def main():
                 work = root / (flavor + "-" + "-".join(operands))
                 work.mkdir()
                 ordered_archive(work, root / flavor, operands)
+        for operands in (("weak.a", "strong.a"), ("strong.a", "weak.a")):
+            for earlier in (1, 2):
+                work = root / f"backward-{operands[0]}-{earlier}"
+                work.mkdir()
+                ordered_archive(work, root / "ld.lld", operands, earlier)
         work = root / "duplicate"
         work.mkdir()
         duplicate_archive(work, root / "ld.bfd")
-    print("Verified 90 GC images with 66 structural patches and two null archive edits, 24 archive-order images with 16 structural patches, a duplicate-definition error and a backward-demand control.", flush=True)
+    print("Verified 90 GC images with 66 structural patches and two null archive edits, 36 archive-order images with 24 structural patches, a duplicate-definition error and a backward-demand control.", flush=True)
     if args.benchmark_against:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
