@@ -587,17 +587,16 @@ pub fn load<'link>(
             .position(|path| bald_input_file_name::of_path(path) == import.library)
             .context("whole import archive disappeared from inputs")?;
     }
-    let mut extraction_cache = ExtractionCache {
-        scan_groups,
-        gnu_export_slots,
-        archive_origins,
-        same_bytes: same_bytes.clone(),
-        rewrite_member,
-        eager_imports: whole_imports.clone(),
-        optional_roots: late_includes.clone(),
-        script_defined: bald_pe_driver_types::script_definitions(request.script_sections, gnu),
-        ..ExtractionCache::default()
-    };
+    // ExtractionCache is non_exhaustive: start from its default and set fields.
+    let mut extraction_cache = ExtractionCache::default();
+    extraction_cache.scan_groups = scan_groups;
+    extraction_cache.gnu_export_slots = gnu_export_slots;
+    extraction_cache.archive_origins = archive_origins;
+    extraction_cache.same_bytes = same_bytes.clone();
+    extraction_cache.rewrite_member = rewrite_member;
+    extraction_cache.eager_imports = whole_imports.clone();
+    extraction_cache.optional_roots = late_includes.clone();
+    extraction_cache.script_defined = bald_pe_driver_types::script_definitions(request.script_sections, gnu);
     let mut generated_slots: Vec<usize> = Vec::new();
     let mut native_before_lto: Option<rustc_hash::FxHashSet<usize>> = None;
     let mut auto_imports = auto_import::Aliases::default();

@@ -18,13 +18,11 @@ fn codegen_restart_does_not_replay_optional_includes_satisfied_by_selected_ir() 
     };
     let bytes = summary(0x8664, &metadata).unwrap();
     let object = Arc::new(bald_coff::CoffObject::parse("selected-bitcode.obj", &bytes).unwrap());
-    let mut cache = ExtractionCache {
-        optional_roots: ["plugin_name", "weak_plugin", "common_plugin", "future_plugin", "absent_plugin"]
-            .into_iter()
-            .map(|name| name.as_bytes().to_vec())
-            .collect(),
-        ..Default::default()
-    };
+    let mut cache = ExtractionCache::default();
+    cache.optional_roots = ["plugin_name", "weak_plugin", "common_plugin", "future_plugin", "absent_plugin"]
+        .into_iter()
+        .map(|name| name.as_bytes().to_vec())
+        .collect();
     cache.reset_after_lto(&[object], &[], |_| false);
     assert_eq!(cache.optional_roots, [b"future_plugin".to_vec(), b"absent_plugin".to_vec()]);
     cache.reset();

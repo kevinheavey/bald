@@ -135,7 +135,11 @@ impl archive_extract::SymbolIds for ArchiveSymbols {
 /// Input slots are append-only during default-library discovery. Cache only
 /// immutable metadata: every restart still constructs a fresh resolution graph
 /// in command-line order, including weak aliases and first-definition choices.
+///
+/// `non_exhaustive` so a new field is not a breaking change: other crates
+/// start from `ExtractionCache::default()` and set fields, and match it with `..`.
 #[derive(Default)]
+#[non_exhaustive]
 pub struct ExtractionCache<'a> {
     pub archive_origins: rustc_hash::FxHashMap<std::path::PathBuf, u32>,
     pub scan_groups: rustc_hash::FxHashMap<usize, u32>,
