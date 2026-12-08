@@ -1189,3 +1189,17 @@ the ladder's dense rungs and the real rows with 15+ pairs):
 3. The walk applies precedence rules only to names with several
    definitions; a single definition fills its record directly.
 4. A compact per-name record, cold fields in side tables.
+
+### Stage 1 result (2026-12-08): per-file symbol values slower
+
+The global-order value pass costs 5.1 ms on `stage-gc` x16 (0.34 ms at x4: 15x
+for 4x the work, cache misses). Resolving section-defined globals per file in
+symbol order (Wild's order), with a first pass over the 64-byte records to
+mark each global's defining row and resolve the others, made layout slower:
++1.6 ms, and +2.5 ms with the deferred records prefetched; stage-select +0.7,
+stage-resolve +0.2. The first pass over the record array, and scattered
+bitmap and `file_globals` reads to find each defining row, cost more than
+the prefetched single pass saves. Wild's per-file order is cheap because
+its per-symbol arrays are already in file order and it has no per-name
+record array to visit. Transplanted one consumer at a time, each piece of
+the model pays for the `Global` array it does not remove.

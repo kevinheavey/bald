@@ -240,12 +240,10 @@ fn place(
     let remembered: Vec<(String, u64)> = remembered.into_iter().chain(noted).collect();
     let file =
         std::fs::OpenOptions::new().read(true).write(true).open(output).map_err(|_| "the output cannot be opened")?;
-    // SAFETY: the output, whose identity the relink proof checked; the
-    // patch reads it before it writes anything.
+    // SAFETY: the output, whose identity the relink proof checked; the patch reads it before it writes anything.
     let map = unsafe { memmap2::Mmap::map(&file) }.map_err(|_| "the output cannot be mapped")?;
     let image: &[u8] = &map;
-    // What kept each member of the image's tables, if its link collected
-    // unused sections.
+    // What kept each member of the image's tables, if the link collected unused sections.
     bald_elf_replace_zeroed::load(cache_path, &loaded.generation);
     let kept = bald_elf_replace_kept::Kept::read(cache_path, &loaded.generation).filter(|_| attempt.gc);
     let kept = kept.map(std::sync::Arc::new);
@@ -432,6 +430,7 @@ fn place(
         if attempt.lld {
             bald_elf_replace_ctf::unchanged(&parsed.elf, loaded, &changed)?;
         }
+        let replan = bald_elf_replace_replan::Slot::default();
         let names = 'plan: loop {
             let mut imports = imports.clone();
             imports.retain(|import| !settled.borrow().0.contains(&import.name));
@@ -519,7 +518,9 @@ fn place(
             };
             // Data that must move is read by objects the relink did not change:
             // with those laid out again too, the patch is made.
-            break 'plan match bald_elf_replace::patch(&parsed, state.clone(), &changed, &options, loaded.generation) {
+            let patched =
+                bald_elf_replace::patch(&parsed, state.clone(), &changed, &options, loaded.generation, &replan);
+            break 'plan match patched {
                 Ok(patched) => break 'round (patched, bounds_unused),
                 Err(Refused::GnuProperties) if !parsed.properties_verified => {
                     bald_elf_replace_properties::verify(

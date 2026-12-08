@@ -116,13 +116,17 @@ uv run --script scripts/bench-chromium-windows.py --rounds 6 --include-lld
 arm and `--rounds` balanced rounds (default 6). `--include-lld` adds an LLD
 arm. `--rad-large-pages` adds RAD with large pages; it fails rather than
 falling back if `SeLockMemoryPrivilege` is missing, and never grants it.
+Leave it out of routine runs: on Chromium it is within noise of plain RAD, and
+RAD's output differs every link, so each sample costs the full checks and a
+new archive copy (about 10 minutes and 50 GB a run).
 
 The harness requires a clean checkout and a quiet host. Outside the timers
 each output is validated and copied into a content-addressed archive
 (`--artifact-root PATH`; each Chromium run keeps about 110 GB). Each arm
 links to a fixed path, so an output byte-identical to one already validated
 for that arm reuses its validation (`reused_from`) instead of rerunning the
-probes.
+probes. The archive is reread once when the run is validated;
+`--archive-report` rereads it again.
 `--validate-report`, `--archive-report` and `--finish-report` recheck or
 complete a finished run without relinking.
 
