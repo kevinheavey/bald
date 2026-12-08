@@ -765,7 +765,6 @@ fn replace(
         };
         let mut source = bald_pe_incr::replay::Output::new(&output, c.cache.read());
         source.append_import_dlls = !c.request.options.lld_link && !c.request.ld_lld;
-        source.library_search = c.request.options.lld_link && !c.request.options.lld_mingw;
         source.weak_duplicate_diagnostics = c.request.options.lld_link
             && !c.request.options.allow_duplicate_weak.unwrap_or(c.request.options.lld_mingw);
         source.added_units =

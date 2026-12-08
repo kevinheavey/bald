@@ -475,12 +475,8 @@ which plugin Bald selected.
 - **Archives** are extracted lazily in every PE driver, as in lld-link: the
   first archive provider wins regardless of position (`rt.o -lf1 o2.o -lf2`
   takes `foo` from `f1`; GNU MinGW ld takes it from `f2`), an intentional
-  exception. lld-link (not MinGW) links follow link.exe's documented search
-  for a library member's references instead: its own library first, then
-  the libraries after it, then from the start, and a name defined by a member
-  loaded meanwhile pulls nothing (lld-link takes the first library's, LLD
-  #193627). Re-placing patches link in full where this could choose
-  differently from the first provider.
+  exception. lld-link links load the members lld-link loads, including where
+  link.exe's library search would choose others (LLD #193627, #31950).
 - `.drectve` takes lld-link's image settings (`/SUBSYSTEM`, `/STACK`,
   `/ENTRY`, `/RELEASE`); `/HEAP`, `/GUARD` and `/OPT` there are refused.
   GNU-style links ignore these.
@@ -604,7 +600,10 @@ been run on a native Windows loader.
   ADD/SUB/SET fields naming an import are refused ("unresolvable", as GNU
   ld), as is one naming a shared library's preemptible IFUNC (LLD 23 writes a
   meaningless value), and a pointer word naming such an IFUNC with a non-zero
-  addend. R_RISCV_SET32 writes the low 32 bits (no LLD 23 signed check). In
+  addend. An unpaired R_RISCV_SET_ULEB128 is refused, as is an allocated
+  RV64 R_RISCV_32 whose value fits neither 32-bit form (GNU ld and LLD
+  truncate it; debug data still truncates). R_RISCV_SET32 writes the low
+  32 bits (no LLD 23 signed check). In
   PIC output R_RISCV_32 refuses an undefined weak and HI20 any global (GNU
   mode), or any loader-bound symbol (LLD mode). GNU mode applies
   `R_RISCV_TLS_DTPREL32`/`64` in allocated sections (lld refuses them).
@@ -613,6 +612,18 @@ been run on a native Windows loader.
   `.text` can be slightly longer than ld.lld's fixed point. Script-pinned,
   absolute and linker-defined targets are not relaxed.
 - TLS descriptors relax to IE or LE in executables (GNU ld 2.44 keeps them).
+- A TLS addend (`la.tls.ie a0, tls+4`) is kept in an initial-exec slot of
+  its own, in both personalities (GNU ld drops it, LLD adds it to the
+  slot's address). A general-dynamic `tls_index` or a library's TLS
+  descriptor cannot hold one, so a non-zero addend there is refused.
+- An executable does not export definitions it reaches through the GOT
+  (GNU ld's RISC-V backend does, PR 31398).
+- `-r` pads an aligned input placed after relaxable code with an
+  `R_RISCV_ALIGN` of NOPs (as ld.lld does, also on LoongArch), so a later
+  relaxing link keeps it aligned (GNU ld PR 34175).
+- In a position-dependent GNU-mode executable, an undefined weak whose
+  address code takes is zero in its GOT slot too, with no dynamic
+  relocation (GNU ld PR 32983).
 - RELA dynamic relocation places are left zero, as GNU ld and mold do;
   `--apply-dynamic-relocs` writes link-time values.
 - Static images carry module ID 1 in a GD `tls_index` instead of `DTPMOD`.

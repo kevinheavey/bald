@@ -10,14 +10,16 @@ pub const PRODUCTION: SymbolPolicy = SymbolPolicy {
     large_table_min_symbols: 4_096,
     fast_global_records_min_symbols: 262_144,
     bulk_copy_assignment_min_copies: 4_096,
-    name_sketch_min_occurrences: 1 << 20,
+    name_sketch_min_occurrences: 1 << 18,
 };
 
 impl SymbolPolicy {
     /// Estimate each resolution shard's distinct names while sorting the
     /// occurrences. Big debug links repeat a name in 3-5 objects, so tables
     /// sized from occurrence counts were 1.5-2.6x too large; small links keep
-    /// the fixed ratio and skip the per-symbol sketch update.
+    /// the fixed ratio and skip the per-symbol sketch update. From 256 Ki
+    /// occurrences: links whose names mostly occur once (stage-gc, dead-4000)
+    /// outgrew the fixed ratio's half and rehashed every shard's map.
     #[inline]
     pub fn sketch_shard_names(self, occurrences: usize) -> bool {
         occurrences >= self.name_sketch_min_occurrences

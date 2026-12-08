@@ -12,8 +12,12 @@ pub struct Padding {
     pub relocation: u32,
 }
 
-pub fn prepare(files: &[FileRef], bin: &mut Bin<'_>, arch: Arch, lld: bool) -> Result<Vec<Padding>> {
-    if !lld || !(arch.is_riscv() || arch.is_loongarch()) {
+/// A partial link that puts an aligned input after relaxable code pads it
+/// with an `R_RISCV_ALIGN` (LoongArch: `R_LARCH_ALIGN`) of worst-case NOPs,
+/// so the final link's relaxation keeps it aligned. Both personalities do
+/// this: GNU ld's plain fill loses the alignment (PR 33236, 34175).
+pub fn prepare(files: &[FileRef], bin: &mut Bin<'_>, arch: Arch) -> Result<Vec<Padding>> {
+    if !(arch.is_riscv() || arch.is_loongarch()) {
         return Ok(Vec::new());
     }
     let riscv = arch.is_riscv();

@@ -268,10 +268,12 @@ fn gnu_anonymous_script_hides_explicit_executable_versions() {
 }
 
 #[test]
-fn gnu_got_definitions_export_only_on_riscv_and_s390() {
+fn gnu_got_definitions_export_only_on_s390() {
+    // GNU's RISC-V backend exports them too, which leaks an executable's
+    // definitions to `dlsym` (GNU ld PR 31398); Bald does not.
     let t = TestDir::new();
     for (target, expected) in [
-        ("riscv64-linux-gnu", true),
+        ("riscv64-linux-gnu", false),
         ("s390x-linux-gnu", true),
         ("aarch64-linux-gnu", false),
         ("x86_64-linux-gnu", false),
@@ -471,7 +473,7 @@ fn aarch64_gnu_weak_tls_keeps_descriptor() {
 }
 
 #[test]
-fn riscv_got_exports_cover_tls_protected_and_script_definitions() {
+fn riscv_got_references_export_no_tls_protected_or_script_definitions() {
     let t = TestDir::new();
     let obj = compile_target(
         &t,
@@ -489,13 +491,13 @@ fn riscv_got_exports_cover_tls_protected_and_script_definitions() {
         success(&link(&t, false, "exports", &["-pie", "-e", "get", "--dynamic-linker=/lib/ld.so", &flag], &[&obj]));
         let syms = dynsym(&t, "exports");
         for name in ["tv", "ie", "gv", "al"] {
-            assert!(syms.lines().any(|l| l.split_whitespace().last() == Some(name)), "{alias} {name}: {syms}");
+            assert!(!syms.lines().any(|l| l.split_whitespace().last() == Some(name)), "{alias} {name}: {syms}");
         }
     }
 }
 
 #[test]
-fn riscv_got_exports_survive_as_needed_and_exclude_ifunc() {
+fn riscv_got_references_export_only_with_export_dynamic() {
     let t = TestDir::new();
     let libobj = compile_target(&t, "riscv64-linux-gnu", "int gv; int use(void){return gv;}");
     let lib = shared(&t, "unused.so", &libobj);
@@ -511,7 +513,7 @@ fn riscv_got_exports_survive_as_needed_and_exclude_ifunc() {
         }
         success(&link(&t, false, "got", &args, &[&obj, &lib]));
         let syms = dynsym(&t, "got");
-        assert!(syms.lines().any(|l| l.split_whitespace().last() == Some("gv")), "{syms}");
+        assert_eq!(syms.lines().any(|l| l.split_whitespace().last() == Some("gv")), export, "{syms}");
         assert_eq!(syms.lines().any(|l| l.split_whitespace().last() == Some("fun")), export, "{syms}");
         let dynamic = readelf_stdout(&["-dW"], &t.path("got"));
         assert!(!dynamic.contains("unused.so"), "{dynamic}");

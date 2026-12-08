@@ -48,7 +48,6 @@ bald-alloc-pages = { path = "crates/bald-alloc-pages", version = "1.0.0" }
 bald-android-relocs = { path = "crates/bald-android-relocs", version = "1.0.0" }
 bald-ar = { path = "crates/bald-ar", version = "1.0.0" }
 bald-archive-extract = { path = "crates/bald-archive-extract", version = "1.2.0" }
-bald-archive-extract-cyclic = { path = "crates/bald-archive-extract-cyclic", version = "1.0.0" }
 bald-archive-providers = { path = "crates/bald-archive-providers", version = "1.0.0" }
 bald-arena-core = { path = "crates/bald-arena-core", version = "1.0.0" }
 bald-arena-counter = { path = "crates/bald-arena-counter", version = "1.0.0" }
@@ -1112,6 +1111,7 @@ bald-response = { path = "crates/bald-response", version = "1.0.0" }
 bald-response-bytes = { path = "crates/bald-response-bytes", version = "1.0.0" }
 bald-retained-build-id = { path = "crates/bald-retained-build-id", version = "1.0.0" }
 bald-riscv-encoding = { path = "crates/bald-riscv-encoding", version = "1.0.0" }
+bald-riscv-emit-relocs = { path = "crates/bald-riscv-emit-relocs", version = "1.0.0" }
 bald-riscv-isa-implications = { path = "crates/bald-riscv-isa-implications", version = "1.0.0" }
 bald-running-build-id = { path = "crates/bald-running-build-id", version = "1.0.0" }
 bald-rustc-unit-name = { path = "crates/bald-rustc-unit-name", version = "1.0.0" }

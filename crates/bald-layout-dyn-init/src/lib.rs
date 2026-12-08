@@ -103,7 +103,10 @@ pub fn configure_dynamic_flags(
     if (shared || pie && gnu_pic)
         && (lld || !arch.is_aarch64())
         && !got.only_indexed_addresses()
-        && got.entries.iter().any(|(entry, _)| matches!(entry, GotEntry::TpOff(_) | GotEntry::NegTpOff(_)))
+        && got
+            .entries
+            .iter()
+            .any(|(entry, _)| matches!(entry, GotEntry::TpOff(_) | GotEntry::TpOffAt(..) | GotEntry::NegTpOff(_)))
     {
         flags |= DF_STATIC_TLS;
     }

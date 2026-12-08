@@ -744,7 +744,6 @@ fn pr_17166_aarch64_got_entry_for_local_symbol_keeps_addend() {
 /// Checks the final shared library marks the function without unwind info
 /// as cantunwind.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 17323): ARM ld -r merging .text with and without .ARM.exidx adds no EXIDX_CANTUNWIND"]
 fn pr_17323_arm_relocatable_link_adds_cantunwind_entries() {
     if !have(&["arm-linux-gnueabihf-as"]) {
         return;

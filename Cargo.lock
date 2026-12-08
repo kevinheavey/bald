@@ -219,16 +219,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "bald-archive-extract-cyclic"
-version = "1.0.0"
-dependencies = [
- "anyhow",
- "bald-archive-extract",
- "bald-archive-providers",
- "rustc-hash",
-]
-
-[[package]]
 name = "bald-archive-providers"
 version = "1.0.0"
 dependencies = [
@@ -5988,6 +5978,7 @@ dependencies = [
  "bald-reloc-scan",
  "bald-reloc-scan-ppc64",
  "bald-resolve-types",
+ "bald-riscv-emit-relocs",
  "bald-script-expr",
  "bald-x86-got-relax",
  "rustc-hash",
@@ -7465,6 +7456,7 @@ dependencies = [
  "bald-reloc-records",
  "bald-resolve-types",
  "bald-riscv-encoding",
+ "memchr",
  "rustc-hash",
 ]
 
@@ -12211,6 +12203,7 @@ dependencies = [
  "bald-output-plt",
  "bald-output-plt-ppc64",
  "bald-resolve-types",
+ "bald-riscv-encoding",
  "bald-test-support-output-section",
  "bald-tlsdesc-types",
  "bald-x86-retpoline",
@@ -12987,6 +12980,7 @@ dependencies = [
  "bald-output-plt-ppc64",
  "bald-output-section-bits",
  "bald-reloc-scan-ppc32",
+ "bald-riscv-encoding",
  "bald-test-support-output-section",
  "bald-veneer-pads",
  "bald-x86-retpoline",
@@ -13613,7 +13607,6 @@ dependencies = [
  "bald-output-io",
  "bald-pe-auto-export",
  "bald-pe-definition",
- "bald-pe-driver-paths",
  "bald-pe-driver-types",
  "bald-pe-export-request",
  "bald-pe-extract-types",
@@ -13940,7 +13933,6 @@ dependencies = [
  "bald-coff-types",
  "bald-error-core",
  "bald-input-file-name",
- "bald-input-load",
  "bald-input-name",
  "bald-input-storage",
  "bald-llvm-lto",
@@ -13967,7 +13959,6 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-archive-extract",
- "bald-archive-extract-cyclic",
  "bald-archive-providers",
  "bald-coff",
  "bald-coff-archive",
@@ -13975,7 +13966,6 @@ dependencies = [
  "bald-input-load",
  "bald-llvm-lto",
  "bald-pe-driver-lto",
- "bald-pe-extract-load",
  "bald-pe-extract-scan",
  "bald-pe-extract-types",
  "bald-pe-write-types",
@@ -13989,7 +13979,6 @@ version = "2.2.0"
 dependencies = [
  "anyhow",
  "bald-archive-extract",
- "bald-archive-extract-cyclic",
  "bald-coff",
  "bald-coff-archive",
  "bald-coff-directive-option",
@@ -16817,6 +16806,7 @@ dependencies = [
  "bald-dynamic",
  "bald-elf-abi",
  "bald-elf-types",
+ "bald-got-types",
  "bald-input-types",
  "bald-layout-placement",
  "bald-layout-types",
@@ -17792,6 +17782,18 @@ version = "1.1.0"
 dependencies = [
  "anyhow",
  "bald-elf-types",
+]
+
+[[package]]
+name = "bald-riscv-emit-relocs"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-abi",
+ "bald-elf-types",
+ "bald-input-types",
+ "bald-layout-placement",
+ "bald-reloc-records",
+ "rustc-hash",
 ]
 
 [[package]]

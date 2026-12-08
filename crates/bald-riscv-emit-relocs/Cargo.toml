@@ -1,5 +1,5 @@
 [package]
-name = "bald-archive-extract-cyclic"
+name = "bald-riscv-emit-relocs"
 include.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -9,12 +9,12 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-bald-archive-extract.workspace = true
-anyhow.workspace = true
+bald-elf-abi.workspace = true
+bald-elf-types.workspace = true
+bald-input-types.workspace = true
+bald-layout-placement.workspace = true
+bald-reloc-records.workspace = true
 rustc-hash.workspace = true
-
-[dev-dependencies]
-bald-archive-providers.workspace = true
 
 [lints]
 workspace = true

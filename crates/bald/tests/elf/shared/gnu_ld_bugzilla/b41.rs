@@ -573,7 +573,6 @@ fn pr_32854_lto_prefers_default_versioned_shared_definition() {
 /// later library defined the function (test "Run pr19719 fun defined").
 /// Checks both references see the same value with and without a definition.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 32983): riscv64 non-PIC exe: weak undefined &fun resolves 0 but GOT slot keeps R_RISCV_64 -> inconsistent"]
 fn pr_32983_riscv_weak_undefined_function_consistent() {
     if !have(&["riscv64-linux-gnu-gcc", "qemu-riscv64-static"]) {
         return;
@@ -682,7 +681,6 @@ fn pr_33187_pe_gc_sections_keeps_export_table() {
 /// Checks the `.balign 8` data is 8-byte aligned after `ld -r` and a final
 /// link, as in a single-stage link.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 33236): same as 34175: RISC-V two-stage link loses norelax alignment"]
 fn pr_33236_riscv_two_stage_link_keeps_norelax_alignment() {
     if !have(&["riscv64-linux-gnu-as"]) {
         return;

@@ -113,11 +113,10 @@ fn scan_globals<'g, T: Send>(
 }
 
 /// Only these GNU backends export definitions for ordinary GOT references.
+/// GNU's RISC-V backend did too, which leaked an executable's `main` and
+/// `__start_SECNAME` bounds to `dlsym` (GNU ld PR 31398); Bald does not.
 pub fn enabled(arch: bald_elf_types::Arch, blocked: bool, loader: bool) -> bool {
-    use bald_elf_types::Arch;
-    !blocked
-        && loader
-        && matches!(arch, Arch::Riscv64 | Arch::Riscv32 | Arch::Riscv64Be | Arch::Riscv32Be | Arch::S390x)
+    !blocked && loader && arch == bald_elf_types::Arch::S390x
 }
 
 pub fn drop_unneeded_exports(

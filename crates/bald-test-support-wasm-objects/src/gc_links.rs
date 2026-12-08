@@ -2,7 +2,7 @@
 //! Node.
 
 use crate::gc_objects::{GcObject, I32, func, gc_object};
-use crate::{Linker, cat, execute, name, node_runs_wasm64, section, vec};
+use crate::{Linker, cat, execute, execute_modules, name, node_runs_wasm64, section, vec};
 use bald_test_support_base::elf_tools::available;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -123,6 +123,15 @@ impl GcLinks {
             }
         }
         outputs
+    }
+
+    /// Assert that the expression returns 42 for each direct and partial link in both compression modes.
+    #[track_caller]
+    pub fn check_roundtrips(&self, objects: &[PathBuf], flags: &[&str], expression: &str, imports: &str) {
+        let outputs = self.roundtrips(objects, flags);
+        for (path, result) in outputs.iter().zip(execute_modules(&outputs, expression, imports)) {
+            assert_eq!(result, 42, "{} {flags:?}", path.display());
+        }
     }
 
     pub fn run(&self, path: &Path, expression: &str, imports: &str) -> Value {

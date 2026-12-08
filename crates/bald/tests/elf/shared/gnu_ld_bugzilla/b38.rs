@@ -262,7 +262,6 @@ fn pr_31847_aarch64_discarded_got_reference() {
 /// silently truncated (0xc00005000 became 0x5000).
 /// Checks the link is refused, while values that fit are still accepted.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 31318): RISC-V R_RISCV_32 overflow (0xc00005000) silently truncated (x86 reports it)"]
 fn pr_31318_riscv_abs32_overflow_is_reported() {
     if !have(&["riscv64-linux-gnu-as"]) {
         return;
@@ -286,7 +285,6 @@ fn pr_31318_riscv_abs32_overflow_is_reported() {
 /// __start_ symbol (ld-elf pr21964-4 printed nothing).
 /// Checks the program prints PASS under qemu and the symbol is not exported.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 31398): RISC-V -pie exports __start___verbose to .dynsym (x86-64/AArch64 fine)"]
 fn pr_31398_riscv_pie_does_not_export_start_symbol() {
     if !have(&["riscv64-linux-gnu-gcc", "qemu-riscv64-static"]) {
         return;
