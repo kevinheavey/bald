@@ -30,11 +30,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        job: [windows, windows-release]
+        job: [windows, windows-workspace, windows-release]
     runs-on: windows-2025
     # An uncached PE LTO runtime build adds about 30 minutes on a 4-core runner,
-    # so allow both matrix jobs time to build it on a cache miss.
-    timeout-minutes: 120
+    # so allow every matrix job time to build it on a cache miss. Building
+    # every crate's integration tests takes the workspace job longer still.
+    timeout-minutes: ${{ matrix.job == 'windows-workspace' && 180 || 120 }}
     env:
       SCCACHE_DIR: ${{ github.workspace }}/target/native-tests-sccache
       SCCACHE_CACHE_SIZE: 2G
@@ -87,6 +88,10 @@ jobs:
         if: matrix.job == 'windows'
         with:
           key-prefix: bald-native-tests-sccache-v1
+      - uses: ./.github/actions/windows-rust-cache
+        if: matrix.job == 'windows-workspace'
+        with:
+          key-prefix: bald-workspace-tests-sccache-v1
       - name: PDB debugger validation
         # Links Clang and MSVC objects with the release build and checks the
         # PDB with llvm-pdbutil and CDB: plain, ICF, GC with ICF, and MSVC
@@ -111,12 +116,18 @@ jobs:
           .\scripts\test-pdb-windows.ps1 -Icf -OutputDirectory "$root\icf"
           .\scripts\test-pdb-windows.ps1 -GcSections -Icf -OutputDirectory "$root\gc-icf"
           .\scripts\test-pdb-windows.ps1 -TypeServer -GcSections -Icf -OutputDirectory "$root\type-server"
-      - name: Workspace unit tests
-        if: matrix.job == 'windows'
-        run: cargo test --config .github/windows-native-tests.toml --profile ci-test --workspace --lib --bins --locked -- --nocapture
-      - name: LTO helper builder tests
-        if: matrix.job == 'windows'
-        run: cargo test --config .github/windows-native-tests.toml --profile ci-test --locked -p bald-lto-build -p bald-lto-build-lib -- --nocapture
+      - name: Workspace tests
+        # Every other crate's unit and integration tests, as the Linux and
+        # macOS workspace jobs run them; the linker's own run below.
+        if: matrix.job == 'windows-workspace'
+        shell: powershell
+        env:
+          BALD_INTERNAL_REPLACE_SPACING: "0"
+          BALD_REQUIRE_NATIVE_LTO: "1"
+        run: |
+          . .\scripts\windows-env.ps1 -Quiet
+          cargo test --config .github/windows-native-tests.toml --profile ci-test --locked --workspace --exclude bald --tests --no-fail-fast -- --nocapture
+          exit $LASTEXITCODE
       - name: Linker integration tests
         if: matrix.job == 'windows'
         shell: powershell
@@ -131,7 +142,7 @@ jobs:
           cargo test --config .github/windows-native-tests.toml --profile ci-test --locked -p bald --tests --no-fail-fast -- --nocapture
           exit $LASTEXITCODE
       - name: Report compiler cache statistics
-        if: matrix.job == 'windows'
+        if: matrix.job != 'windows-release'
         run: sccache --stop-server
 
   windows-msys2-lto:
