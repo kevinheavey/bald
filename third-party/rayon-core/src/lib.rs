@@ -66,6 +66,7 @@ use std::fmt;
 use std::io;
 use std::marker::PhantomData;
 use std::str::FromStr;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 
 #[macro_use]
@@ -116,6 +117,18 @@ use self::registry::{CustomSpawn, DefaultSpawn, ThreadSpawn};
 pub fn max_num_threads() -> usize {
     // We are limited by the bits available in the sleep counter's `AtomicUsize`.
     crate::sleep::THREADS_MAX
+}
+
+/// Bald: the width of a pool built without `num_threads` (0: unset), ahead of
+/// `RAYON_NUM_THREADS` and the CPU count. Bald sets it to its own pools'
+/// width, so a parallel call outside them, which starts the global pool,
+/// does not start a thread for every CPU beside them.
+static DEFAULT_NUM_THREADS: AtomicUsize = AtomicUsize::new(0);
+
+/// Bald: set the width of later pools built without `num_threads`, including
+/// the global pool if it has not started. Zero restores the upstream default.
+pub fn set_default_num_threads(threads: usize) {
+    DEFAULT_NUM_THREADS.store(threads, Ordering::Relaxed);
 }
 
 /// Returns the number of threads in the current registry. If this
@@ -474,6 +487,8 @@ impl<S> ThreadPoolBuilder<S> {
     pub fn get_num_threads(&self) -> usize {
         if self.num_threads > 0 {
             self.num_threads
+        } else if let n @ 1.. = DEFAULT_NUM_THREADS.load(Ordering::Relaxed) {
+            n
         } else {
             let default = || thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
 
