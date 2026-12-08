@@ -1326,3 +1326,53 @@ and metadata, a hash probe per row), which any design pays; per-occurrence
 precedence was never the expensive part. Records (`Global`, 56 B per name)
 cost another ~31 ms on Zed and ~13 ms on stage-gc and go away only when
 their consumers do.
+
+### Where the walk stands, and the migration plan (2026-12-08, late)
+
+After step 3 (three columns, b0325e9eea) the branch beats main on Zed by
+13 ms and matches it on dead-4000 and stage-gc; stage-resolve x16 is
++0.5..0.7 ms. None of the scorecard shapes uses keyed numbering (names are
+numbered by first occurrence), so the walk's first touches are sequential;
+its remaining cost is a repeat occurrence reading two lines (definition,
+state) instead of one record.
+
+The db path (`BALD_INTERNAL_DB_MID=1`), measured against the walk's mid
+stage plus phase 1's share of the critical path:
+
+| Link          | db mid | walk |
+|---------------|-------:|-----:|
+| Zed debug     |    112 |  ~49 |
+| stage-gc x16  |   32.5 | ~18.6 |
+| stage-resolve |   14.7 |  ~7.5 |
+| dead-4000     |   11.0 |   ~7 |
+
+Zed's db stages: definition scatter 13, tables 11, row pass 29, undefined 3,
+records 32, serial undefined scan 4, `from_records` copy 18. Building 56-byte
+records for every name, then copying them, is half of it; the other half is
+the front (56 ms), which alone exceeds the walk's budget.
+
+Plan, each stage measured on the scorecard shapes and Zed before the next:
+
+- S1. Compact records behind the `GlobalTable` views: a plain name (one
+  section definition, order-free reference facts) is a defining `SymbolId`
+  and a flags word; `def()` decodes it. Every other name keeps full state
+  in cold storage, reached through the same accessors (a write promotes a
+  plain name). Built straight into the table, in parallel, no copy.
+- S2. A fast db front: one pass over rows for definitions and facts, the
+  name map built per shard in input order, references resolved by one
+  probe; target at most the walk's phase 1 + mid on every shape. Then the
+  db is the only path: phase 1, numbering and the walk go.
+- S3. Downstream per-symbol arrays (values per defining symbol in file
+  order, global flags, object symbol tables), then `file_globals` behind an
+  accessor and computed from `canonical`.
+
+S2 result (2026-12-08): the db front cannot beat the walk. Records written
+in place (no `from_records` copy, undefined list from the replay) took the
+db mid stage on Zed from 112 to 92 ms, stage-gc 32.5 to 23.5. A front that
+routes every row to its shard and resolves each shard's rows with that
+shard's table cache-resident (Zed 88 ms) is the walk's own structure: a hash
+per row plus a scattered per-name update per row, which any design that
+outputs per-row name ids and merged per-name state pays. The walk does both
+in one ordered pass. So the walk stays as the front, and the migration's
+payoff is downstream (S3): layout's per-global passes, which Wild does per
+file over dense per-symbol data.
