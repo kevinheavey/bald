@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 bald-input-cache-io.workspace = true
+bald-output-stat.workspace = true
 libc.workspace = true
 
 [dev-dependencies]

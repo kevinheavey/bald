@@ -12,9 +12,6 @@ pub fn patch(
     state: &ObjectNames<'_>,
     declined: &mut Option<Box<bald_macho_patch_snapshot::Snapshot>>,
 ) -> Option<Result<(), String>> {
-    if !changes.files.iter().any(|input| input.data.len() >= 1 << 20) {
-        return None;
-    }
     let cache = request.cache.cache_path()?;
     let plan =
         match bald_macho_patch_proof::prove_or_return(request.context, cache, request.output, changes, true, None) {

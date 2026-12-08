@@ -1,4 +1,4 @@
-use bald_args_diagnostics::{color_with_operands, requested_color};
+use bald_args_diagnostics::{ColorMode, color_mode_with_operands, requested_color};
 
 #[test]
 fn color_settings_take_the_last_value_before_the_separator() {
@@ -14,10 +14,13 @@ fn color_settings_take_the_last_value_before_the_separator() {
 
 #[test]
 fn early_color_skips_operands_and_stops_at_a_real_separator() {
-    let color = |args: &[&str]| color_with_operands(args, |arg| arg == "-o");
-    assert!(!color(&["-o", "--color-diagnostics=always"]));
-    assert!(color(&["--color-diagnostics=always", "-o", "--color-diagnostics=never"]));
-    assert!(color(&["-o", "--", "--color-diagnostics=always"]));
-    assert!(!color(&["--", "--color-diagnostics=always"]));
-    assert!(!color_with_operands(&["input.o"], |_| panic!("no candidate needs a grammar lookup")));
+    let color = |args: &[&str]| color_mode_with_operands(args, |arg| arg == "-o");
+    assert_eq!(color(&["-o", "--color-diagnostics=always"]), ColorMode::Auto);
+    assert_eq!(color(&["--color-diagnostics=always", "-o", "--color-diagnostics=never"]), ColorMode::Always);
+    assert_eq!(color(&["-o", "--", "--color-diagnostics=always"]), ColorMode::Always);
+    assert_eq!(color(&["--", "--color-diagnostics=always"]), ColorMode::Auto);
+    assert_eq!(
+        color_mode_with_operands(&["input.o"], |_| panic!("no candidate needs a grammar lookup")),
+        ColorMode::Auto
+    );
 }

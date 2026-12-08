@@ -13,7 +13,7 @@ use bald_fast_relink_plan::{
     CacheUpdatePlan, ChangedInput, FastPatchPlan, FastRelinkMiss, FastVerdict, ForeignChanges, ForeignVerdict,
 };
 use bald_input_cache_format::Loaded;
-use bald_input_cache_io::{is_loaded_output, stat_path};
+use bald_input_cache_io::is_loaded_output;
 use bald_input_cache_patch::{BuildIdDescriptor, PatchPlan};
 use bald_input_cache_state::{CacheRead, args_identity, output_digests};
 use bald_input_patch_bytes::InputBytes;
@@ -331,9 +331,8 @@ fn prove_inputs<P: Send>(
 }
 
 fn output_is_current(loaded: &Loaded<'_>, output: &std::path::Path, cache: Option<&std::path::Path>) -> bool {
-    stat_path(output).is_some_and(|(metadata, identity)| {
-        metadata.is_file() && is_loaded_output(loaded, &metadata, identity, false, cache)
-    })
+    bald_output_stat::stat_output(output)
+        .is_some_and(|stat| stat.metadata.is_file() && is_loaded_output(loaded, &stat, false, cache))
 }
 
 /// Whether the previous invocation completed a null or patch relink.

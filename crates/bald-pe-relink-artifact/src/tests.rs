@@ -4,7 +4,7 @@ use super::{Proof, Update, capture, encode, proof_path};
 use bald_args_diagnostics::Diagnostics;
 use bald_args_pe::PeArgs;
 use bald_env::CacheMode;
-use bald_input_cache_format::{CacheHeader, CacheOutputIdentity};
+use bald_input_cache_format::CacheHeader;
 use bald_input_cache_state::{CacheHandles, args_identity, note_input, open_for_output};
 use bald_input_name::NoteTime;
 use bald_input_storage::LinkStorage;
@@ -72,7 +72,7 @@ fn pdb_replay_refreshes_a_new_inode_only_after_verifying_its_bytes() {
         std::fs::write(&pdb, b"sealed pdb generation").unwrap();
         let original = std::fs::metadata(&pdb).unwrap();
         let storage = LinkStorage::new();
-        let (metadata, identity) = bald_input_cache_io::stat_path(&output).unwrap();
+        let recorded = bald_output_stat::stat_output(&output).unwrap().cache_identity();
         let open = || open_for_output(&storage, &CacheMode::Path(cache_path.clone()), &output, 7, 8, 0, true).unwrap();
         let initial = open();
         let arguments = args_identity(CacheHandles::new(Some(&initial)).recorder().read()).unwrap();
@@ -83,7 +83,7 @@ fn pdb_replay_refreshes_a_new_inode_only_after_verifying_its_bytes() {
             entry_count: 0,
             args_hash: arguments.args_hash(),
             rename_args_hash: arguments.rename_args_hash(),
-            output: CacheOutputIdentity::of(&metadata, identity),
+            output: recorded,
             notes_offset: 0,
             notes_len: 0,
             build_id_offset: 0,
@@ -181,7 +181,7 @@ fn a_deleted_implicit_manifest_requires_its_sealed_generation() {
         std::fs::write(&output, b"image generation").unwrap();
         std::fs::write(&manifest, b"dependency generation").unwrap();
         let storage = LinkStorage::new();
-        let (metadata, identity) = bald_input_cache_io::stat_path(&output).unwrap();
+        let recorded = bald_output_stat::stat_output(&output).unwrap().cache_identity();
         let open = || open_for_output(&storage, &CacheMode::Path(cache_path.clone()), &output, 7, 8, 0, true).unwrap();
         let initial = open();
         let arguments = args_identity(CacheHandles::new(Some(&initial)).recorder().read()).unwrap();
@@ -192,7 +192,7 @@ fn a_deleted_implicit_manifest_requires_its_sealed_generation() {
             entry_count: 0,
             args_hash: arguments.args_hash(),
             rename_args_hash: arguments.rename_args_hash(),
-            output: CacheOutputIdentity::of(&metadata, identity),
+            output: recorded,
             notes_offset: 0,
             notes_len: 0,
             build_id_offset: 0,

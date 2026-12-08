@@ -1,7 +1,7 @@
 use bald_env::CacheMode;
 use bald_fast_relink_commit::commit_null;
 use bald_fast_relink_plan::CacheUpdatePlan;
-use bald_input_cache_format::{CacheHeader, CacheOutputIdentity, load};
+use bald_input_cache_format::{CacheHeader, load};
 use bald_input_cache_io::stat_path;
 use bald_input_cache_state::{CacheHandles, open_for_output};
 use bald_input_storage::LinkStorage;
@@ -12,7 +12,8 @@ fn restored_null_commits_the_new_file_identity() {
     let output = dir.path().join("output");
     let cache = dir.path().join("cache");
     std::fs::write(&output, b"linked bytes").unwrap();
-    let (md, original) = stat_path(&output).unwrap();
+    let stat = bald_output_stat::stat_output(&output).unwrap();
+    let (md, original) = (&stat.metadata, stat.identity);
     let storage = LinkStorage::new();
     let mut bytes = vec![0; CacheHeader::data_offset(0).unwrap()];
     CacheHeader {
@@ -21,7 +22,7 @@ fn restored_null_commits_the_new_file_identity() {
         entry_count: 0,
         args_hash: 1,
         rename_args_hash: 1,
-        output: CacheOutputIdentity::of(&md, original),
+        output: stat.cache_identity(),
         notes_offset: 0,
         notes_len: 0,
         build_id_offset: 0,
@@ -46,7 +47,8 @@ fn restored_null_commits_the_new_file_identity() {
     commit_null(handles.commit(), &CacheUpdatePlan { output_restored: true, ..Default::default() }).unwrap();
     let next_storage = LinkStorage::new();
     let loaded = load(&next_storage, &cache).unwrap();
-    let (md, current) = stat_path(&output).unwrap();
+    let now = bald_output_stat::stat_output(&output).unwrap();
+    let current = now.identity;
     assert_eq!(loaded.output().identity(), current);
-    assert_eq!(loaded.out_ctime_ns, bald_input_name::change_time_ns(&md));
+    assert_eq!(loaded.out_ctime_ns, now.change_ns);
 }

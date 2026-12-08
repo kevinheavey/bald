@@ -4,6 +4,7 @@ use bald_wasm_const_expr::global::GlobalRef;
 use bald_wasm_input_relocs::input_relocs::parse_relocations;
 use bald_wasm_object::object::{Import, Reloc, Symbol};
 use bald_wasm_options::Options;
+use bald_wasm_output_kind::link::Sections;
 use bald_wasm_parse::parse;
 
 const HEADER: &[u8] = b"\0asm\x01\0\0\0";
@@ -316,7 +317,7 @@ fn error_text<T>(result: anyhow::Result<T>) -> Option<String> {
 
 #[test]
 fn stripped_debug_proofs_keep_full_decoder_errors_and_exceptional_records() {
-    let opts = Options { strip_debug: true, ..Options::default() };
+    let opts = Options { sections: Sections::StripDebug { compress: false }, ..Options::default() };
     let compare = |bytes: &[u8]| {
         let original = parse::parse("debug.o".into(), bytes);
         let filtered = parse::parse_for_link(&opts, "debug.o".into(), bytes);

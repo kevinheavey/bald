@@ -70,8 +70,8 @@ def static_image(path, layout):
     return elf, text, data
 
 
-def verify_policy_harnesses(harnesses, covers, package="bald-args-state", target="--tests"):
-    args = ["cargo", "kani", target, "-p", package]
+def verify_policy_harnesses(harnesses, covers, package="bald-args-state", target="--tests", extra_args=()):
+    args = ["cargo", "kani", *extra_args, target, "-p", package]
     for harness in harnesses:
         args.extend(("--harness", harness))
     proof = subprocess.run(args, cwd=Path(__file__).resolve().parents[1], stdout=subprocess.PIPE,

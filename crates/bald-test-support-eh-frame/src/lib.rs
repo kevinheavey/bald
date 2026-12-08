@@ -137,6 +137,7 @@ impl Fixture {
             discarded_dynamic_sizes: Default::default(),
             excluded_visibility: None,
             gc_parents: None,
+            gc_dead_globals: Vec::new(),
             undefined_assigned: vec![],
             script_sections: None,
             cross_ref_sections: None,

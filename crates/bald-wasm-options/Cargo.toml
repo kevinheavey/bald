@@ -9,6 +9,10 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-wasm-unresolved.workspace = true
+bald-lld-lto-options.workspace = true
+bald-wasm-output-kind.workspace = true
+bald-wasm-memory-policy.workspace = true
 bald-cache-path-policy.workspace = true
 bald-env.workspace = true
 bald-llvm-lto-types.workspace = true

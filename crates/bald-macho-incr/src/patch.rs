@@ -83,13 +83,11 @@ pub fn patch(
         .open(request.output)
         .map_err(|_| "the output cannot be opened")?;
     let loaded = request.context.cache_read().loaded().ok_or("no relink cache")?;
-    let (metadata, identity) =
-        bald_input_cache_io::stat_file_with_metadata(&file).ok_or("the output cannot be read")?;
+    let output = bald_output_stat::stat_output_file(&file).ok_or("the output cannot be read")?;
     // A restored copy of the output is a new file with the old contents.
     if !bald_input_cache_io::is_loaded_output(
         loaded,
-        &metadata,
-        identity,
+        &output,
         changes.cache.output_restored,
         request.context.cache_read().cache_path(),
     ) {

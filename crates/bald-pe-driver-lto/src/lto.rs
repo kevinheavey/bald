@@ -43,6 +43,8 @@ pub struct Lto<'ctx, 'link> {
     thin_datas: FxHashMap<PathBuf, &'link [u8]>,
     /// Dependency notes deferred by members read ahead, until each is loaded.
     thin_deferred: FxHashMap<PathBuf, Vec<PathBuf>>,
+    /// Thin members selected and read, by archive slot and member offset.
+    thin_selected: rustc_hash::FxHashSet<(usize, u64)>,
     /// The link's inputs, whose bitcode decides which libLTO bald picks.
     link_inputs: Vec<&'link [u8]>,
     wrap: Wrap,
@@ -230,6 +232,7 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
             input_positions: Default::default(),
             thin_datas: FxHashMap::default(),
             thin_deferred: FxHashMap::default(),
+            thin_selected: Default::default(),
             link_inputs: Vec::new(),
             wrap: Wrap::default(),
             output: PathBuf::new(),
@@ -267,6 +270,11 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
             }
             entry.insert(bytes);
         }
+    }
+    /// Whether the thin member at `member` was selected and read before;
+    /// it is from now on. Its later selections need not read it again.
+    pub fn thin_selected_before(&mut self, member: (usize, u64)) -> bool {
+        !self.thin_selected.insert(member)
     }
     pub fn load_thin(&mut self, path: &Path) -> Result<&'link [u8]> {
         if let Some(&bytes) = self.thin_datas.get(path) {

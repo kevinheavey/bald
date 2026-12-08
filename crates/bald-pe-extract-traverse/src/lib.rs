@@ -254,8 +254,11 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
                     .flat_map(|symbols| symbols.weak_ids.get().into_iter().flatten().copied()),
             );
         }
-        let defined =
-            initial.iter().flat_map(|symbols| symbols.defined.iter().copied()).chain(eager.defined.iter().copied());
+        // A lld-link restart starts from the command line's definitions, marked once.
+        let marked = if exports.gnu || previous.is_some() { 0 } else { eager_count.min(initial.len()) };
+        let defined = (initial.iter().skip(marked))
+            .flat_map(|symbols| symbols.defined.iter().copied())
+            .chain(eager.defined.iter().copied());
         // A restart replays the command line's queue, then the members
         // selected so far; continuation has nothing new to replay.
         let (command_line, selected) = match initial.get(eager_count..) {
@@ -267,6 +270,9 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
             .chain(eager.undefined.iter().copied().map(|id| (id, false)));
         let state = match previous {
             Some(state) => state,
+            None if marked > 0 => {
+                eager_state(&mut aliases.eager_state, &objects[..marked], &initial[..marked], names.symbol_count())?
+            }
             None => archive_extract::IdState::new(names.symbol_count())?,
         };
         let gnu_reads = gnu.as_ref().map(|g| {
@@ -371,6 +377,13 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
                         defined: vec![*reason, public, indirect],
                         ..Default::default()
                     }));
+                }
+                // Each default-library round selects the same members again:
+                // a parsed one read before needs neither its path nor bytes.
+                Some(coff_archive::Member::Thin(_))
+                    if cached_objects.contains_key(&loc) && lto.thin_selected_before(loc) =>
+                {
+                    (&[][..], None)
                 }
                 Some(coff_archive::Member::Thin(_)) => {
                     let (path, _) = archives[&loc.0].thin_member(&paths[loc.0], loc.1).context("thin member")?;
@@ -549,6 +562,27 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
     }
     phase("pe-archive-extract");
     Ok((objects, imports))
+}
+
+/// A restart's state with `objects`' definitions marked. Each default-library
+/// round restarts from the same command line, so they are marked once
+/// (marking Chromium's again took most of 63 ms a round).
+fn eager_state(
+    cached: &mut Option<(Vec<(usize, usize)>, archive_extract::IdState)>,
+    objects: &[ParsedCoff<'_>],
+    summaries: &[Arc<ArchiveSymbols>],
+    symbol_count: usize,
+) -> Result<archive_extract::IdState> {
+    let key: Vec<_> = objects.iter().map(|object| (object.data.as_ptr() as usize, object.data.len())).collect();
+    if let Some((cached_key, state)) = cached.as_ref()
+        && *cached_key == key
+    {
+        return Ok(state.clone());
+    }
+    let mut state = archive_extract::IdState::new(symbol_count)?;
+    state.add_definitions(summaries.iter().flat_map(|symbols| symbols.defined.iter().copied()))?;
+    *cached = Some((key, state.clone()));
+    Ok(state)
 }
 
 /// The names the input objects' weak externals satisfy for lld-link's

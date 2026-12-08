@@ -1,4 +1,5 @@
 use super::{CommonState, Input, InputKind, InputState, MachoArgs, PathBuf, Result, bail, check_input_format};
+use bald_args_spelling::threads::{Grammar, Threads};
 use bald_args_state::{ParseAction, PrintRequest};
 pub(super) struct State<'state, 'arg> {
     pub input: &'state mut InputState<'arg>,
@@ -113,8 +114,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         // do pass these through; an unknown-flag bail on `--threads=N`
         // fails the link outright.
         "--no-threads" => {
-            state.common.threads = Some(1);
-            state.common.invalid_thread_jobs = None;
+            state.common.threads = Threads::count(1);
         }
         "--threads" if state.common.mode.lld() || state.common.llvm_grammar => set_threads(state.common, next(arg)?)?,
         "--threads" => {
@@ -127,8 +127,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
                     if let Some(following) = following {
                         argv.prepend(following);
                     }
-                    state.common.threads = None;
-                    state.common.invalid_thread_jobs = None;
+                    state.common.threads = Threads::default();
                 }
             }
         }
@@ -243,14 +242,6 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
     }
     Ok(ParseAction::Handled)
 }
-fn thread_count(value: &str, decimal: bool) -> Result<usize> {
-    bald_args_spelling::numbers::llvm_unsigned(value, if decimal { 10 } else { 0 })
-        .and_then(|n| usize::try_from(n).ok())
-        .filter(|n| (1..=bald_pool_policy::MAX_THREADS).contains(n))
-        .ok_or_else(|| {
-            anyhow::anyhow!("--threads: expected a count in 1..={}, got {value}", bald_pool_policy::MAX_THREADS)
-        })
-}
 fn set_input_format(state: &mut State<'_, '_>, name: &str) -> Result<()> {
     state.input.binary_format = input_format_checked(name, state.common.mode.lld())?;
     state.formats.push((state.input.inputs.len(), state.input.binary_format));
@@ -263,10 +254,16 @@ fn input_format_checked(name: &str, lld: bool) -> Result<bool> {
     check_input_format(if lld && name == "elf" { "default" } else { name })
 }
 fn set_threads(common: &mut CommonState, value: &str) -> Result<()> {
-    common.threads = Some(thread_count(value, common.llvm_grammar && !common.mode.lld())?);
-    common.invalid_thread_jobs = (common.mode.lld()
-        && bald_args_spelling::numbers::llvm_unsigned(value, 10).and_then(|n| u32::try_from(n).ok()).is_none())
-    .then(|| value.to_owned());
+    let grammar = if common.mode.lld() {
+        Grammar::ElfLld
+    } else if common.llvm_grammar {
+        Grammar::Decimal
+    } else {
+        Grammar::BaseZero
+    };
+    common.threads = Threads::parse(value, grammar, bald_pool_policy::MAX_THREADS).ok_or_else(|| {
+        anyhow::anyhow!("--threads: expected a count in 1..={}, got {value}", bald_pool_policy::MAX_THREADS)
+    })?;
     Ok(())
 }
 

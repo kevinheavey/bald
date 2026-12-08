@@ -91,8 +91,8 @@ impl Reuse {
     }
 }
 fn current(file: &File) -> Option<CacheOutputIdentity> {
-    let (metadata, identity) = bald_input_cache_io::stat_file_with_metadata(file)?;
-    metadata.is_file().then(|| CacheOutputIdentity::of(&metadata, identity))
+    let stat = bald_output_stat::stat_output_file(file)?;
+    stat.metadata.is_file().then(|| stat.cache_identity())
 }
 fn le(bytes: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_le_bytes(bytes.get(at..at.checked_add(4)?)?.try_into().ok()?))

@@ -5,7 +5,7 @@ use bald_wasm_values::values::IndexedValues;
 
 pub fn assign<'ctx, 'a>(laid_out: LaidOut<'ctx, 'a>) -> Result<Memory<'ctx, 'a>> {
     let LaidOut { mut memory, init_tls, opts, objects, section_bounds, data_start, stack_bottom, heap_base } = laid_out;
-    let reserved_ctors = !opts.gc && !opts.relocatable();
+    let reserved_ctors = !opts.gc.enabled() && !opts.relocatable();
     let weak_start = memory.imports.len() as u32 + u32::from(reserved_ctors) + memory.functions.len() as u32;
     for (i, stub) in memory.weak_functions.iter().enumerate() {
         memory.values.insert(stub.symbol, u64::from(weak_start + i as u32));
@@ -35,12 +35,14 @@ pub fn assign<'ctx, 'a>(laid_out: LaidOut<'ctx, 'a>) -> Result<Memory<'ctx, 'a>>
     use bald_wasm_options::LinkerSymbol as L;
     let linker_value = |name: &str| match L::of(name)? {
         L::HeapBase => Some(heap_base),
-        L::HeapEnd => Some(memory.initial.wrapping_mul(opts.page_size) & memory.address_limit),
+        L::HeapEnd => {
+            Some(memory.memory_type.initial().wrapping_mul(memory.memory_type.page().bytes()) & memory.address_limit)
+        }
         L::DataEnd => Some(memory.data_end),
         L::GlobalBase | L::DsoHandle => Some(data_start),
         L::StackLow => Some(stack_bottom),
         L::StackHigh => Some(memory.stack_top),
-        L::FirstPageEnd => Some(opts.page_size),
+        L::FirstPageEnd => Some(memory.memory_type.page().bytes()),
         L::RodataStart | L::RodataEnd => None,
     };
     for r in &memory.symbols {

@@ -144,7 +144,8 @@ fn needed_at(path: &Path) -> bool {
 }
 
 fn coarse(md: &std::fs::Metadata) -> bool {
-    CacheOutputIdentity::of(md, crate::stat_id(md)).coarse()
+    // `coarse` reads the ctime on Unix and the mtime, which metadata has, on Windows.
+    CacheOutputIdentity::new(crate::stat_id(md), bald_input_name::change_time_ns(md)).coarse()
 }
 
 /// `identity`, the output at `path` as just settled, with a digest of its

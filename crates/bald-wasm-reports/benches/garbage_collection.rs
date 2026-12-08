@@ -1,6 +1,6 @@
 //! Complete GC reporting; stdout is redirected by the measurement driver.
 use bald_wasm_object::object::{Chunk, Import, Object, Symbol};
-use bald_wasm_options::Options;
+use bald_wasm_options::{Options, gc::GarbageCollection};
 use bald_wasm_reports::reports::garbage_collection;
 use bald_wasm_values::reachable::Reachable;
 use std::{collections::BTreeSet, hint::black_box, time::Instant};
@@ -81,7 +81,7 @@ fn main() {
     for i in 0..data_count {
         data.insert((0, i));
     }
-    let opts = Options { gc: true, print_gc: shape != "disabled", ..Options::default() };
+    let opts = Options { gc: GarbageCollection::Collect { report: shape != "disabled" }, ..Options::default() };
     let start = Instant::now();
     for _ in 0..iterations {
         garbage_collection(

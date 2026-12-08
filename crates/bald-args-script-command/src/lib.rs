@@ -100,7 +100,7 @@ fn apply_now(state: &mut State<'_, '_>, path: &str, default: bool) -> Result<()>
             whole_archive: state.input.whole_archive,
             link_static: state.input.link_static,
             group,
-            lazy: state.input.lazy_objects,
+            lazy: state.input.groups.lazy(),
         },
     )?;
     if state.common.mode.lld() {

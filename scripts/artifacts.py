@@ -564,7 +564,7 @@ def pack_tree(args: argparse.Namespace) -> None:
     root = args.directory.resolve()
     # --only packs some entries of a shared prefix (/opt/bald-test/binutils-2.44*).
     tops = [root / name for name in getattr(args, 'only', None) or []] or [root]
-    files, symlinks = [], []
+    files, symlinks, empty = [], [], []
     for top in tops:
         for path in sorted([top, *top.rglob('*')] if top.is_dir() and not top.is_symlink() else [top]):
             name = path.relative_to(root).as_posix()
@@ -572,6 +572,9 @@ def pack_tree(args: argparse.Namespace) -> None:
                 symlinks.append({'path': name, 'target': os.readlink(path)})
             elif path.is_file() and path.name.lower() not in VENDOR_RUNTIME_FILES:
                 files.append((path, name))
+            elif path.is_dir() and not any(path.iterdir()):
+                # An empty search directory can matter: a Mach-O workload's -L under its -syslibroot.
+                empty.append(name)
     notices = getattr(args, 'license_prefix', None) or 'licenses'
     for source in getattr(args, 'license', []):
         source = source.resolve()
@@ -583,7 +586,7 @@ def pack_tree(args: argparse.Namespace) -> None:
     parts = write_parts(files, args.out, stem)
     finish_manifest(args.out, {'schema': 'bald.artifact', 'kind': args.kind, 'platform': args.platform,
                                'name': args.name, 'key': args.key, 'root': str(root), 'parts': parts,
-                               'host_inputs': [], 'directories': [], 'symlinks': symlinks})
+                               'host_inputs': [], 'directories': empty, 'symlinks': symlinks})
 
 
 def gh(*arguments: str, check: bool = True) -> subprocess.CompletedProcess:

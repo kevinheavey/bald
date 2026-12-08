@@ -805,6 +805,18 @@ pub fn stage_retained_for_patch(
     stage(path, file, transaction, mode, Some(kept))
 }
 
+/// Whether [`stage_for_patch`] (or, given `kept`, [`stage_retained_for_patch`])
+/// would stage the output: a full link would reuse it in place. Checked
+/// before a patch mutates anything, so a refused output links in full.
+pub fn reusable_in_place(path: &Path, file: &std::fs::File, mode: OutputMode, kept: Option<&Path>) -> bool {
+    std::fs::symlink_metadata(path)
+        .is_ok_and(|metadata| bald_output_stage::reusable_metadata(&metadata, mode == OutputMode::Executable))
+        && kept.map_or_else(
+            || bald_output_stage::reusable_handle(file),
+            |kept| bald_output_stage::reusable_handle_beside(file, kept),
+        )
+}
+
 fn stage(
     path: &Path,
     file: &std::fs::File,
@@ -817,13 +829,7 @@ fn stage(
     {
         bail!("{}: {reason}", path.display());
     }
-    if !std::fs::symlink_metadata(path)
-        .is_ok_and(|metadata| bald_output_stage::reusable_metadata(&metadata, mode == OutputMode::Executable))
-        || !kept.map_or_else(
-            || bald_output_stage::reusable_handle(file),
-            |kept| bald_output_stage::reusable_handle_beside(file, kept),
-        )
-    {
+    if !reusable_in_place(path, file, mode, kept) {
         bail!("{} is not reused in place", path.display());
     }
     // A rename refused (a PDB a debugger holds without delete sharing, an

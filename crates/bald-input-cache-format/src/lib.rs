@@ -195,6 +195,9 @@ impl CacheOutputIdentity {
         Self { size: u64::MAX, digest: None, ..self }
     }
 
+    /// Unix only: Windows metadata has no change time, so its outputs are
+    /// recorded from a handle (`bald_output_stat::OutputStat`).
+    #[cfg(unix)]
     pub fn of(metadata: &std::fs::Metadata, identity: MetadataIdentity) -> Self {
         Self::new(identity, bald_input_name::change_time_ns(metadata))
     }

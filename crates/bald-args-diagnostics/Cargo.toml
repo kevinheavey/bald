@@ -9,8 +9,12 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-env.workspace = true
 bald-input-file-name.workspace = true
 bald-demangle.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+bald-args-spelling.workspace = true

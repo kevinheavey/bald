@@ -162,6 +162,8 @@ vars! {
     MakeFlags = "MAKEFLAGS",
     /// Legacy Make flags.
     MFlags = "MFLAGS",
+    /// Unix terminal name used for automatic diagnostic color.
+    Term = "TERM",
     /// The crate Cargo is building: set for every target, and
     /// `build_script_<name>` for a build script.
     CargoCrateName = "CARGO_CRATE_NAME",

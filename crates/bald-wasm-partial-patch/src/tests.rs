@@ -4,7 +4,7 @@ use bald_wasm_compress::compress::{Location, rewrite};
 use bald_wasm_object::object::relocations::{Representation, Wide};
 use bald_wasm_object::object::{Chunk, Object, Reloc, Symbol};
 use bald_wasm_partial_types::Resolution;
-use bald_wasm_values::values::{IndexedValues, ResolutionCache, TableIndices};
+use bald_wasm_values::values::{IndexedValues, ResolutionCache};
 use hashbrown::HashMap;
 
 type Outcome = Result<Vec<u8>, String>;
@@ -21,6 +21,7 @@ struct Fixture {
     sections: HashMap<(usize, usize), u64>,
     relocation: Reloc,
     place: u64,
+    table_base: u64,
     debug: bool,
 }
 impl Fixture {
@@ -43,6 +44,7 @@ impl Fixture {
             sections: HashMap::from([((0, 0), 0), ((0, 1), 0)]),
             relocation: Reloc { kind, offset: 1, index: 0, addend: 0 },
             place: 32,
+            table_base: 9,
             debug: false,
         };
         f.resolution.canonical.entry("target").or_insert((0, 0));
@@ -61,7 +63,8 @@ impl Fixture {
         let mut chunk = Chunk::new(&bytes, 0);
         chunk.relocs = 0..1;
         let patcher = Patcher {
-            table_indices: &TableIndices::new(&[9, 128, 4096], 9),
+            table_slots: &bald_wasm_partial_types::table::FunctionSlots::new(&[9, 128, 4096], self.table_base, false)
+                .unwrap(),
             code_starts: &HashMap::new(),
             section_offsets: &self.sections,
             replan: None,
@@ -285,5 +288,18 @@ fn wrapped_coordinates_cannot_replay_a_previous_checked_addition() {
         // On 64-bit hosts the wrapped address is the same four, but the
         // checked addition must not replay the previous successful transform.
         assert_ne!(expected.0, f.evaluate().0, "kind={kind}");
+    }
+}
+
+#[test]
+fn moving_the_table_changes_only_absolute_relocation_cache_entries() {
+    for kind in [1, 2, 12, 18, 19, 24] {
+        let mut fixture = Fixture::new(kind);
+        let (key, bytes) = fixture.evaluate();
+        fixture.table_base = 33;
+        let (new_key, new_bytes) = fixture.evaluate();
+        let relative = matches!(kind, 12 | 24);
+        assert_eq!(bytes.unwrap() == new_bytes.unwrap(), relative);
+        assert_eq!(key == new_key, relative);
     }
 }

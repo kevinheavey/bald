@@ -326,3 +326,16 @@ fn memory_width_mismatch_preserves_output() {
         assert_eq!(std::fs::read(&output).unwrap(), b"previous output");
     }
 }
+
+#[test]
+fn named_memory_reexport_is_the_host_memory_after_bare_flags() {
+    let Some(t) = W::new() else { return };
+    let obj = t.obj("host_memory", "int data = 42; int load(void) { return data; }", &[]);
+    t.compare_with(
+        &[obj],
+        &["--export=load", "--import-memory=host,heap", "--export-memory=public", "--import-memory", "--export-memory"],
+        "[e.public === globalThis.hostHeap, e.load()]",
+        json!([true, 42]),
+        "{host:{heap:globalThis.hostHeap = new WebAssembly.Memory({initial:2})}}",
+    );
+}

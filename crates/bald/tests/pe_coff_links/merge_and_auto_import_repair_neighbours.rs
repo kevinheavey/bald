@@ -1,3 +1,5 @@
+// GNU readelf names relocation types llvm-readelf cannot; macOS has none.
+#![cfg(not(target_os = "macos"))]
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_tools::available;
 use std::path::PathBuf;

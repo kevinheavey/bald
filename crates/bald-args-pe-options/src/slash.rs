@@ -135,7 +135,7 @@ fn other(arg: &str, state: &mut ParseState<'_>, flags: &mut Flags) -> Result<boo
             whole_archive: state.input.whole_archive,
             link_static: state.input.link_static,
             binary: state.input.binary_format,
-            lazy: state.input.lazy_objects,
+            lazy: state.input.groups.lazy(),
             group: 0,
         });
         return Ok(true);

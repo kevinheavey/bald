@@ -12,6 +12,7 @@ rust-version.workspace = true
 bald-args-output-mode.workspace = true
 
 [dependencies]
+bald-args-build-id.workspace = true
 bald-args-brackets.workspace = true
 bald-layout-control.workspace = true
 bald-args-unresolved.workspace = true

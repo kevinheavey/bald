@@ -10,10 +10,11 @@ rust-version.workspace = true
 
 [dependencies]
 bald-cache-metadata-types.workspace = true
-bald-relink-args.workspace = true
 bald-input-cache-format.workspace = true
 bald-input-name.workspace = true
 bald-output-digest.workspace = true
+bald-output-stat.workspace = true
+bald-relink-args.workspace = true
 libc.workspace = true
 
 [dev-dependencies]

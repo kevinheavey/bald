@@ -70,7 +70,7 @@ impl<'a> ExportOrder<'a> {
             // Reading a legacy object creates the ABI table after that
             // object's symbols, before the next input is read. Modern
             // objects already carry the table symbol at its real position.
-            if (opts.export_table || opts.export_all)
+            if (opts.table.exported(false) || opts.export_all)
                 && (replayed || !first_seen.contains_key("__indirect_function_table"))
                 && object.tables.iter().any(|table| table.name == "__indirect_function_table")
                 && !object.symbols.iter().any(|symbol| symbol.kind == 5)
@@ -148,7 +148,10 @@ mod tests {
 
     #[test]
     fn only_linker_made_table_follows_optional_symbols() {
-        let opts = Options { export_table: true, ..Options::default() };
+        let opts = Options {
+            table: bald_wasm_output_kind::table::Policy::Defined { export: true, growable: false },
+            ..Options::default()
+        };
         let native = Object { symbols: vec![symbol("go", 0)], ..Object::default() };
         let order = ExportOrder::new(&opts, &[native], &[true], true);
         assert!(order.rank("go") < order.rank("__heap_base"));

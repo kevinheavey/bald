@@ -1,42 +1,17 @@
 #![forbid(unsafe_code)]
+pub mod gc;
 pub mod saved;
 pub mod thin_outputs;
 pub mod trace;
 use bald_wasm_binary::build_id;
+use bald_wasm_output_kind::{OutputKind, Threading};
+use bald_wasm_unresolved::{Action, Policy};
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashSet};
 use std::path::PathBuf;
 
 pub fn names_stdout(path: &std::path::Path) -> bool {
     bald_special_output::names_stdout(path)
-}
-/// What the link produces. wasm-ld rejects `--shared --pie` and `-r -pie`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum OutputKind {
-    Executable,
-    Pie,
-    Shared,
-    Relocatable,
-    /// `-r --shared`: a relocatable object that keeps PIC code.
-    RelocatableShared,
-}
-/// How threads share the module's memory. wasm-ld rejects
-/// `--shared-memory` with `--cooperative-threading`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Threading {
-    Single,
-    /// `--shared-memory`.
-    SharedMemory,
-    /// `--cooperative-threading`.
-    Cooperative,
-}
-/// `--unresolved-symbols`: what becomes of a symbol nothing defines.
-/// `--warn-unresolved-symbols` and `--import-undefined` are separate.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Unresolved {
-    ReportAll,
-    IgnoreAll,
-    ImportDynamic,
 }
 #[derive(Clone, Debug)]
 pub struct Options {
@@ -80,7 +55,6 @@ pub struct Options {
     pub print_map: bool,
     pub trace_symbols: HashSet<String>,
     pub why_extract: Option<PathBuf>,
-    pub print_gc: bool,
     pub build_id: Option<build_id::BuildId>,
     pub output_kind: OutputKind,
     pub emit_relocs: bool,
@@ -106,18 +80,14 @@ pub struct Options {
     /// Private LLVM stage paths, published with the image after a successful link.
     pub saved_lto: Option<std::sync::Arc<saved::Saved>>,
     pub lto_optimization: Option<u8>,
-    pub lto_threads: Option<usize>,
+    pub lto_threads: bald_lld_lto_options::wasm::Jobs,
     pub lto_object: Option<PathBuf>,
     pub lto_cache: Option<PathBuf>,
     pub llvm_args: Vec<String>,
     pub memory64: Option<bool>,
     pub threading: Threading,
-    pub initial_heap: u64,
-    pub page_size: u64,
-    pub no_growable_memory: bool,
-    pub strip_debug: bool,
-    pub compress_relocations: bool,
-    pub strip_all: bool,
+    pub memory: bald_wasm_memory_policy::MemoryConfig,
+    pub sections: bald_wasm_output_kind::link::Sections,
     pub inputs: Vec<(PathBuf, bool)>,
     /// The argument tokens (address, length) the parser took as direct path
     /// inputs, for the relink key that lets those paths change.
@@ -130,31 +100,29 @@ pub struct Options {
     pub export_dynamic: bool,
     pub export_all: bool,
     pub export_if_defined: Vec<String>,
-    pub import_memory: Option<(String, String)>,
-    pub export_memory: Option<String>,
-    pub export_table: bool,
-    pub import_table: bool,
+    pub memory_interface: bald_wasm_output_kind::memory::Interface<Box<str>>,
+    pub table: bald_wasm_output_kind::table::Policy,
     pub table_base: u64,
-    pub growable_table: bool,
-    pub entry: Option<String>,
-    pub allow_undefined: bool,
-    pub unresolved: Unresolved,
-    pub warn_unresolved: bool,
+    pub entry: Option<Cow<'static, str>>,
+    pub unresolved: Policy,
     pub error_limit: usize,
-    pub color_diagnostics: bool,
     pub check_shared_signatures: bool,
     pub fatal_warnings: bool,
     pub no_warnings: bool,
     pub allowed_undefined: HashSet<String>,
-    pub gc: bool,
+    pub gc: gc::GarbageCollection,
     pub stack_size: u64,
     pub stack_first: bool,
     pub global_base: Option<u64>,
     pub threads: Option<usize>,
-    pub initial_memory: Option<u64>,
-    pub max_memory: Option<u64>,
 }
 impl Options {
+    /// Width passed to LLVM, with zero selecting the backend default strategy.
+    pub fn lto_workers(&self, pool_width: usize) -> usize {
+        self.lto_threads
+            .workers(self.threads.unwrap_or(pool_width), || std::thread::available_parallelism().map_or(1, usize::from))
+    }
+
     /// Resolve a requested trace lazily; default names retain the output's extension.
     pub fn time_trace_file(&self) -> Option<Cow<'_, std::path::Path>> {
         self.time_trace.as_deref().map(|path| {
@@ -191,11 +159,10 @@ impl Options {
         }
     }
     pub fn keep_custom(&self, name: &str) -> bool {
-        !matches!(name, ".llvmbc" | ".llvmcmd")
-            && !((self.strip_all || self.strip_debug) && name.starts_with(".debug_"))
+        !matches!(name, ".llvmbc" | ".llvmcmd") && !(self.sections.strips_debug() && name.starts_with(".debug_"))
     }
     pub fn keep_metadata(&self, name: &str) -> bool {
-        !self.strip_all || self.keep_sections.contains(name)
+        !self.sections.strips_all() || self.keep_sections.contains(name)
     }
     /// Whether the image keeps room in the file for a re-placing patch
     /// (`bald_wasm_room`): an `--incremental` executable with no map.
@@ -207,7 +174,18 @@ impl Options {
     /// stack comes first (it would follow the data otherwise) and the
     /// memory's size is not given.
     pub fn reserves_memory_room(&self) -> bool {
-        self.reserves_room() && self.stack_first && self.initial_memory.is_none() && self.max_memory.is_none()
+        self.reserves_room()
+            && self.stack_first
+            && self.memory.initial.is_none()
+            && !matches!(self.memory.maximum, bald_wasm_memory_policy::Maximum::Bytes(_))
+    }
+
+    pub fn memory_type(
+        &self,
+        heap_base: u64,
+        memory64: bool,
+    ) -> Result<bald_wasm_memory_policy::MemoryType, bald_wasm_memory_policy::LimitError> {
+        self.memory.limits(heap_base, memory64, self.shared_memory(), self.pic())
     }
 
     /// The arguments of `argv` that named direct inputs, in order.
@@ -231,17 +209,17 @@ impl Options {
     }
 
     pub fn relocatable(&self) -> bool {
-        matches!(self.output_kind, OutputKind::Relocatable | OutputKind::RelocatableShared)
+        self.output_kind.relocatable()
     }
     /// `--shared`, alone or with `-r`.
     pub fn shared(&self) -> bool {
-        matches!(self.output_kind, OutputKind::Shared | OutputKind::RelocatableShared)
+        self.output_kind.shared()
     }
     pub fn pie(&self) -> bool {
         self.output_kind == OutputKind::Pie
     }
     pub fn pic(&self) -> bool {
-        self.shared() || self.pie()
+        self.output_kind.pic()
     }
     pub fn shared_memory(&self) -> bool {
         self.threading == Threading::SharedMemory
@@ -253,15 +231,21 @@ impl Options {
     }
     /// `--unresolved-symbols=report-all`, the default.
     pub fn reports_unresolved(&self) -> bool {
-        self.unresolved == Unresolved::ReportAll
+        matches!(self.unresolved.action, Action::Warn | Action::Error)
+    }
+    pub fn warns_unresolved(&self) -> bool {
+        self.unresolved.action == Action::Warn
+    }
+    pub fn errors_unresolved(&self) -> bool {
+        self.unresolved.action == Action::Error
     }
     /// `--unresolved-symbols=ignore-all`, or `--allow-undefined`.
     pub fn ignore_undefined(&self) -> bool {
-        self.unresolved == Unresolved::IgnoreAll
+        self.unresolved.action == Action::Ignore
     }
     /// `--unresolved-symbols=import-dynamic`.
     pub fn import_dynamic(&self) -> bool {
-        self.unresolved == Unresolved::ImportDynamic
+        self.unresolved.action == Action::ImportDynamic
     }
     /// wasm-ld looks up the command destructor dispatcher only when input
     /// code and explicit exports leave constructor dispatch to the linker.
@@ -341,7 +325,6 @@ impl Default for Options {
             print_map: false,
             trace_symbols: Default::default(),
             why_extract: None,
-            print_gc: false,
             build_id: None,
             output_kind: OutputKind::Executable,
             emit_relocs: false,
@@ -364,18 +347,14 @@ impl Default for Options {
             lto_backend: None,
             lto_adapter: Default::default(),
             lto_optimization: None,
-            lto_threads: None,
+            lto_threads: Default::default(),
             lto_object: None,
             lto_cache: None,
             llvm_args: vec![],
             memory64: None,
             threading: Threading::Single,
-            initial_heap: 0,
-            page_size: 65536,
-            no_growable_memory: false,
-            strip_debug: false,
-            compress_relocations: false,
-            strip_all: false,
+            memory: Default::default(),
+            sections: Default::default(),
             inputs: vec![],
             direct_inputs: vec![],
             lazy_inputs: Default::default(),
@@ -385,30 +364,22 @@ impl Default for Options {
             export_dynamic: false,
             export_all: false,
             export_if_defined: vec![],
-            import_memory: None,
-            export_memory: Some("memory".into()),
-            export_table: false,
-            import_table: false,
+            memory_interface: Default::default(),
+            table: Default::default(),
             table_base: 1,
-            growable_table: false,
-            entry: Some("_start".into()),
-            allow_undefined: false,
-            unresolved: Unresolved::ReportAll,
-            warn_unresolved: false,
+            entry: OutputKind::Executable.default_entry().map(Cow::Borrowed),
+            unresolved: Policy::default(),
             error_limit: 20,
-            color_diagnostics: false,
             check_shared_signatures: true,
             fatal_warnings: false,
             no_warnings: false,
             allowed_undefined: Default::default(),
-            gc: true,
+            gc: gc::GarbageCollection::Collect { report: false },
             stack_size: 65536,
             // As in current wasm-ld, the stack sits below static data.
             stack_first: true,
             global_base: None,
             threads: None,
-            initial_memory: None,
-            max_memory: None,
         }
     }
 }

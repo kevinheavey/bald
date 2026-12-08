@@ -57,6 +57,7 @@ Each script's `--help` (or docstring) has its options.
 | Qualify a build on one host | `scripts/bench-qualify.sh OUT BALD MOLD INPUTS REFERENCE` | |
 | Diagnose a candidate on large C++ | `scripts/bench-article.py` | |
 | Cross-target ELF screens | `scripts/generate-cross-elf-corpus.py`, `scripts/bench-cross-elf.py` | |
+| Mach-O and PE links on Linux | `scripts/prepare-linux-cross.py WORK`, then `scripts/bench-linux-cross.py WORK/* --result R.json` | Synthetic dylibs/DLLs, ripgrep cross-compiled to arm64 macOS (stub libSystem, no SDK) and MinGW x86-64, and seven real macOS links fetched from `captures-macos-arm64` (see [SDK-free Mach-O workloads](#sdk-free-mach-o-workloads)). Each workload is a self-contained directory; replays against the pinned LLD and checks exports/imports, without running the output. |
 | Synthetic benchmark | `scripts/bench.sh` | |
 | Section-ordering effects | `scripts/bench-section-ordering.py` | |
 | Real linked programs | `scripts/corpus-check.sh` | |
@@ -598,6 +599,35 @@ uv run --script scripts/artifacts.py publish /tmp/artifacts/ruff-debug-<key>.jso
 The rust-analyzer, Ruff and Typst links contain MPL-2.0 crates
 (`option-ext`, `colored`, `version-ranges`). `sources-any`'s `crates-mpl`
 holds their crates.io source archives.
+
+### SDK-free Mach-O workloads
+
+`captures-macos-arm64` also holds seven workload directories for
+`scripts/bench-linux-cross.py`, so Mach-O links of real programs run on Linux:
+`objc-macho-arm64`, `objc_cat-macho-arm64`, `swift-macho-arm64`,
+`cpp_thread-macho-arm64`, `openssl-macho-arm64` (Homebrew's `libcrypto.a`),
+`sqlite-macho-arm64` and `zstd-macho-arm64`, the programs of
+`scripts/real-macho.py` built for macOS 11 with Xcode 26.1's drivers. Linux
+cannot build them, as it has no Apple SDK. `scripts/capture-macos-cross.py
+WORK` builds and captures them on a Mac; `scripts/prepare-linux-cross.py
+WORK --only NAME...` fetches them on Linux (all seven, 4.4 MiB, by default).
+
+No SDK file is published. Each `.tbd` the link loads is replaced by a stub at
+the same path under the workload's `-syslibroot` that keeps the library's
+install names, versions and re-exports and exports only what the program
+imports. The only toolchain files kept are `libclang_rt.osx.a` (LLVM) and
+Swift's `libswiftCompatibility*.a`, with their licenses in `NAME/licenses/`.
+Before packing, the script re-links each workload with `ld64.lld` and Apple
+`ld` under `sandbox-exec`, which blocks reads outside the workload, and with
+`--bald` checks Bald's output against the exports and imports recorded from
+Apple `ld`'s real link. `workload.json` also records the real program's exit
+code and output for a later Mac-side run of Bald's output. To publish new
+captures:
+
+```sh
+scripts/capture-macos-cross.py /tmp/bald-macos-cross --bald target/release/bald --pack /tmp/artifacts
+uv run --script scripts/artifacts.py publish /tmp/artifacts/sqlite-macho-arm64-<key>.json
+```
 
 ### Linux captures
 

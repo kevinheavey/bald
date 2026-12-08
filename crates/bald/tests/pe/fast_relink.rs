@@ -170,15 +170,15 @@ fn output_edits_that_restore_the_mtime_link_in_full() {
     assert!(!null(&link(&t, &o, &[])));
     assert!(null(&link(&t, &o, &[])));
     let image = read(&t, "app.exe");
-    // Windows keeps no ctime in the metadata bald reads.
+    // The ctime, Windows' handle ChangeTime, moves even when the mtime is put back.
     flip_byte_keeping_mtime(&t.path("app.exe"), |length| length - 1);
     let relinked = link(&t, &o, &[]);
-    if cfg!(unix) {
-        assert_full(&relinked, "edited output");
-        assert_eq!(read(&t, "app.exe"), image);
-        assert!(null(&link(&t, &o, &[])));
-    }
-    // The same for the PDB, a side output the cache proves separately.
+    assert_full(&relinked, "edited output");
+    assert_eq!(read(&t, "app.exe"), image);
+    assert!(null(&link(&t, &o, &[])));
+    // The same for the PDB, a side output the cache proves separately. Its
+    // proof keeps no change time on Windows: rustc deletes the PDB and the
+    // relink restores bald's retained hard link, moving it on every link.
     let pdb = read(&t, "app.pdb");
     flip_byte_keeping_mtime(&t.path("app.pdb"), |length| length - 1);
     let relinked = link(&t, &o, &[]);
@@ -187,6 +187,25 @@ fn output_edits_that_restore_the_mtime_link_in_full() {
         assert_eq!(read(&t, "app.pdb"), pdb);
         assert!(null(&link(&t, &o, &[])));
     }
+}
+
+/// An output another name links to (cargo hard-links each binary it uplifts)
+/// is not patched in place, which would write through that name too: the
+/// relink declines and links in full rather than failing.
+#[test]
+fn an_output_with_another_hard_link_links_in_full() {
+    if !tools() {
+        return;
+    }
+    let t = P::new();
+    let o = t.cc("entry.c", "int entry(void){return 42;}");
+    assert!(!null(&link(&t, &o, &[])));
+    assert!(null(&link(&t, &o, &[])));
+    fs::hard_link(t.path("app.exe"), t.path("uplifted.exe")).unwrap();
+    let edited = t.cc("entry.c", "int entry(void){return 7;}");
+    let relinked = link(&t, &edited, &[]);
+    assert_full(&relinked, "an output with another hard link");
+    assert_exit(&t, 7);
 }
 
 #[test]

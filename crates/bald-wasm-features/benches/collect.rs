@@ -1,7 +1,8 @@
 //! Complete feature-policy collection; input construction is untimed.
 use bald_wasm_features::features::collect;
 use bald_wasm_object::object::{FeaturePolicy, Object};
-use bald_wasm_options::{Options, OutputKind, Threading};
+use bald_wasm_options::Options;
+use bald_wasm_output_kind::{OutputKind, Threading};
 use std::{collections::BTreeSet, hint::black_box, time::Instant};
 
 fn fixture(count: usize, width: usize, shape: &str) -> (Vec<Object<'static>>, Vec<bool>, Options) {

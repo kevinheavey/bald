@@ -29,6 +29,7 @@ mod lto_plugin_inputs;
 mod lto_resolution;
 mod lto_session;
 mod lto_symbol_rules;
+mod mold_issue_regressions;
 mod mold_regressions;
 mod needed_libraries;
 mod options;
@@ -46,6 +47,8 @@ mod symbol_versioning;
 mod textrel;
 mod tls;
 mod weak_calls;
+mod wild_regressions;
+mod wild_regressions_cross;
 mod z_keywords;
 
 fn write(t: &TestDir, name: &str, source: &str) {

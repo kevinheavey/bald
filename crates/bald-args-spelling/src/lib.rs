@@ -2,6 +2,7 @@ pub mod program;
 
 pub mod numbers;
 pub mod scan;
+pub mod threads;
 pub mod wasm;
 
 include!(concat!(env!("OUT_DIR"), "/long_options.rs"));

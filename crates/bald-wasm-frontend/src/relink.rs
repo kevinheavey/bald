@@ -106,7 +106,7 @@ fn args_hash(argv: &[&str], aux_hash: u64) -> u64 {
 pub(crate) fn side_effects(opts: &Options) -> bool {
     opts.print_map
         || opts.why_extract.is_some()
-        || opts.print_gc
+        || opts.gc.reports()
         || opts.trace
         || !opts.trace_symbols.is_empty()
         || opts.verbose
@@ -122,7 +122,7 @@ pub(crate) fn side_effects(opts: &Options) -> bool {
 /// Whether a full link records where it put each object's chunks, for a
 /// later patch: not when the output depends on more than those bytes.
 pub fn records_patches(opts: &Options) -> bool {
-    caching(opts).is_some() && !side_effects(opts) && !opts.compress_relocations
+    caching(opts).is_some() && !side_effects(opts) && !opts.sections.compressed()
 }
 
 /// Try a proven null link or patch before falling back to a full link.

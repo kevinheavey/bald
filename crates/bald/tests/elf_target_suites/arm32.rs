@@ -2180,3 +2180,24 @@ fn growing_thumb_islands_do_not_overwrite_next_section() {
     let address = sym_addr(&image, "fz") & !1;
     assert_eq!(elf_tools::read_at_va(&image, address, 4), [0x2a, 0x20, 0x70, 0x47]);
 }
+
+/// Mold #1791: a hard-float caller and a soft-float callee (no
+/// Tag_ABI_VFP_args) linked without a diagnostic and passed the float in
+/// the wrong registers; `-r` also accepted the mix and dropped
+/// `.ARM.attributes`, so no later link could diagnose it. GNU ld refuses
+/// the mix in a relocatable link as in a final one. (LLD 23 accepts both,
+/// and so does the LLD personality.)
+#[test]
+fn mold_1791_relocatable_link_refuses_hard_and_soft_float_objects() {
+    let Some(t) = setup() else {
+        return;
+    };
+    t.write("provider.c", "float add_one(float value) { return value + 1.0f; }\n");
+    t.write("main.c", "float add_one(float);\nint main(void) { return add_one(41.0f) == 42.0f ? 0 : 1; }\n");
+    t.cc(&["-O2", "-mfloat-abi=soft", "-c", "provider.c"]);
+    t.cc(&["-O2", "-mfloat-abi=hard", "-c", "main.c"]);
+    let err = t.fails(&["-no-pie", "-o", "direct", "main.o", "provider.o"]);
+    assert!(err.contains("VFP register arguments"), "{err}");
+    let err = t.fails(&["-nostdlib", "-r", "-o", "partial.o", "main.o", "provider.o"]);
+    assert!(err.contains("VFP register arguments"), "{err}");
+}

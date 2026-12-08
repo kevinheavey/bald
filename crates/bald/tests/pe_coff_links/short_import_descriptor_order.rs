@@ -47,8 +47,8 @@ fn gnu_short_import_descriptors_follow_archive_name_order() {
         );
     }
     // Retained non-UTF8 path spellings must sort by their native bytes too.
-    // (Windows file names are UTF-16, so only Unix can spell one.)
-    #[cfg(unix)]
+    // (Windows file names are UTF-16 and APFS refuses non-UTF-8 ones.)
+    #[cfg(target_os = "linux")]
     {
         use std::os::unix::ffi::OsStringExt;
         let native = alpha.parent().unwrap().join(std::ffi::OsString::from_vec(b"\xffalpha.a".to_vec()));

@@ -92,10 +92,9 @@ pub fn driven_by_rustc<'a>(mut inputs: impl Iterator<Item = &'a str>) -> bool {
     inputs.any(|path| matches!(bald_input_name::stable_input_name(path), std::borrow::Cow::Owned(_)))
 }
 
-/// The kept copy's stamp: its size, mtime, inode, device and ctime as
-/// cloned. Size and mtime alone survive an in-place edit that puts the
-/// mtime back; the ctime does not (Windows has none: there the copy is a
-/// hard link of the output, whose own identity the cache checks).
+/// The kept copy's stamp: size, mtime, inode, device and ctime as cloned;
+/// the ctime catches an edit that puts the mtime back. (Windows keeps none:
+/// its copy is a hard link of the output, whose identity the cache checks.)
 fn stamp(path: &Path) -> Option<[u8; 40]> {
     let metadata = std::fs::metadata(path).ok().filter(std::fs::Metadata::is_file)?;
     Some(metadata_stamp(&metadata))
@@ -130,19 +129,20 @@ fn keep(output: &Path, kept: &Path, seal: Option<CacheOutputIdentity>, unwritten
         return;
     }
     let stamp_at = stamp_path(kept);
-    let _ = std::fs::remove_file(&stamp_at);
-    let _ = std::fs::remove_file(kept);
-    if clone_sealed(output, kept, seal, unwritten, links)
-        && !cfg!(windows)
-        && stamp(kept).is_none_or(|bytes| std::fs::write(&stamp_at, bytes).is_err())
-    {
+    bald_input_cache_io::spare_note::noting_kept(output, kept, || {
+        let _ = std::fs::remove_file(&stamp_at);
         let _ = std::fs::remove_file(kept);
-    }
+        if clone_sealed(output, kept, seal, unwritten, links)
+            && !cfg!(windows)
+            && stamp(kept).is_none_or(|bytes| std::fs::write(&stamp_at, bytes).is_err())
+        {
+            let _ = std::fs::remove_file(kept);
+        }
+    });
 }
 
 /// Whether `kept` is still the copy `keep` made. On Windows the copy is a
-/// hard link that every touch of the output moves too, and the cache's own
-/// checks are what prove it.
+/// hard link of the output, which the cache's own checks prove.
 fn intact(kept: &Path) -> bool {
     cfg!(windows) || {
         stamp(kept)

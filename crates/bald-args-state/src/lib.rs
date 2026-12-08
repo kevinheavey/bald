@@ -1,7 +1,5 @@
 use bald_args_common::{IcfArg, Input, InputKind};
-use bald_args_elf::{
-    Bsymbolic, BuildId, ContentOptions, DebugCompress, HashStyle, Magic, OrphanHandling, SectionOrder, ZFlags,
-};
+use bald_args_elf::{Bsymbolic, ContentOptions, DebugCompress, HashStyle, Magic, OrphanHandling, SectionOrder, ZFlags};
 use bald_args_elf_formats::Memtag;
 use bald_args_macho::MachoArgs;
 use bald_args_pe::PeArgs;
@@ -76,8 +74,8 @@ impl<'state, 'arg> InputScope<'state, 'arg> {
     pub fn set_whole_archive(&mut self, enabled: bool) {
         self.input.whole_archive = enabled;
     }
-    pub fn bracket(&mut self, bracket: bald_args_brackets::Bracket, lld: bool) -> Result<(), &'static str> {
-        self.input.bracket(bracket, lld)
+    pub fn bracket(&mut self, bracket: bald_args_brackets::Bracket) -> Result<(), &'static str> {
+        self.input.groups.advance(bracket)
     }
 }
 #[derive(Default)]
@@ -90,30 +88,15 @@ pub struct InputState<'arg> {
     pub whole_archive: bool,
     pub link_static: bool,
     pub binary_format: bool,
-    pub lazy_objects: bool,
-    /// How deeply `--start-group` ... `--end-group` brackets are open.
-    pub group_depth: u32,
-    /// Number of distinct group IDs allocated so far.
-    pub groups: u32,
-    /// ID to stamp on grouped inputs. LLD clears it even if later objects remain lazy.
-    operand_group: u32,
-    /// LLD bracket policy and its first misuse; GNU ignores it.
-    pub lld_brackets: bald_args_brackets::LldBrackets,
-    /// Inside an LLD group, opened by `--start-group` or `--start-lib`. It
-    /// keeps following the brackets after a misuse, unlike `lld_brackets`.
-    pub lld_in_group: bool,
+    pub groups: bald_args_brackets::InputGroups,
     /// A GNU failure with an LLD-only option suggests running as ld.lld.
     pub lld_options: bool,
     /// Last -Y [P,]DIRS default list, searched after -L.
     pub default_dirlist: Option<String>,
 }
 impl<'arg> InputState<'arg> {
-    /// Inside `--start-group` ... `--end-group`.
-    fn in_group(&self) -> bool {
-        self.group_depth > 0
-    }
     pub fn group(&self) -> u32 {
-        if self.in_group() { self.groups } else { 0 }
+        self.groups.group()
     }
     fn finish_default_dirlist(&mut self) {
         if let Some(list) = self.default_dirlist.take() {
@@ -122,46 +105,12 @@ impl<'arg> InputState<'arg> {
             self.lib_dirs.extend(dirs.map(PathBuf::from));
         }
     }
-    pub fn bracket(&mut self, bracket: bald_args_brackets::Bracket, lld: bool) -> Result<(), &'static str> {
-        use bald_args_brackets::Bracket::{EndGroup, EndLib, StartGroup, StartLib};
-        let start = matches!(bracket, StartGroup | StartLib);
-        self.lld_brackets.advance(bracket);
-        if matches!(bracket, StartLib | EndLib) {
-            self.lazy_objects = start;
-        }
-        let was_in_group = self.lld_in_group;
-        self.lld_in_group = start;
-        if lld {
-            // Both openers establish a group. --end-group can close it while
-            // leaving --start-lib's lazy extraction in effect for later inputs.
-            if start && !was_in_group {
-                self.groups += 1;
-            }
-            self.group_depth = u32::from(start);
-            self.operand_group = if start { self.groups } else { 0 };
-        } else {
-            match bracket {
-                StartLib => self.groups += 1,
-                StartGroup => {
-                    if self.group_depth == 0 {
-                        self.groups += 1;
-                    }
-                    self.group_depth += 1;
-                }
-                EndGroup if self.group_depth == 0 => return Err("group ended before it began"),
-                EndGroup => self.group_depth -= 1,
-                EndLib => {}
-            }
-            self.operand_group = self.groups;
-        }
-        Ok(())
-    }
     pub fn named_file_position(&self, index: usize) -> bald_args_common::NamedFilePosition {
         bald_args_common::NamedFilePosition {
             index,
             as_needed: self.as_needed,
             whole_archive: self.whole_archive,
-            lazy: self.lazy_objects,
+            lazy: self.groups.lazy(),
             binary: self.binary_format,
             link_static: self.link_static,
         }
@@ -178,8 +127,8 @@ impl<'arg> InputState<'arg> {
             whole_archive: self.whole_archive,
             link_static: self.link_static,
             binary: self.binary_format,
-            lazy: self.lazy_objects,
-            group: if self.in_group() || self.lazy_objects { self.operand_group } else { 0 },
+            lazy: self.groups.lazy(),
+            group: self.groups.operand_group(),
         }
     }
     #[inline]
@@ -212,8 +161,7 @@ pub struct CommonState {
     pub cache: Option<String>,
     pub fork: bool,
     pub quick_exit: bool,
-    pub threads: Option<usize>,
-    pub invalid_thread_jobs: Option<String>,
+    pub threads: bald_args_spelling::threads::Threads,
     pub icf: IcfArg,
     pub llvm_options: Vec<String>,
     pub fatal_warnings: bool,
@@ -264,11 +212,7 @@ pub struct ElfLayoutState {
     pub static_mode: bool,
     pub dynamic_linker: String,
     pub dynamic_linker_given: bool,
-    pub build_id: Option<BuildId>,
-    /// The selected GNU style is unsupported; warn after option ordering and -w.
-    pub build_id_ignored: bool,
-    /// Only the final selected style is diagnosed; earlier invalid styles may be replaced.
-    pub build_id_error: Option<anyhow::Error>,
+    pub build_id: bald_args_build_id::Selection,
     pub package_metadata: Option<String>,
     pub magic: Magic,
     pub lld_nmagic: bool,
@@ -392,6 +336,7 @@ impl ParseState<'_> {
     /// Select ld.lld defaults and its -L directories collected before -T scripts.
     pub fn set_lld(&mut self, lld: bool, lib_dirs: Vec<PathBuf>) {
         self.common.mode = bald_args_output_mode::OutputMode::new(lld);
+        self.input.groups = bald_args_brackets::InputGroups::new(lld);
         self.input.lib_dirs = lib_dirs;
         self.elf_link.z.flags.symbols.start_stop_gc = lld;
         // ld.lld 16 and later default to --no-undefined-version.
@@ -722,8 +667,7 @@ impl Default for CommonState {
             cache: None,
             fork: true,
             quick_exit: true,
-            threads: None,
-            invalid_thread_jobs: None,
+            threads: Default::default(),
             icf: IcfArg::None,
             llvm_options: Vec::new(),
             fatal_warnings: false,
@@ -765,9 +709,7 @@ impl Default for ElfLayoutState {
             static_mode: false,
             dynamic_linker: String::from("/lib64/ld-linux-x86-64.so.2"),
             dynamic_linker_given: false,
-            build_id: None,
-            build_id_ignored: false,
-            build_id_error: None,
+            build_id: Default::default(),
             package_metadata: None,
             magic: Magic::default(),
             lld_nmagic: false,

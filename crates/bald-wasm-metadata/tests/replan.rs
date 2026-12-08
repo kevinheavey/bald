@@ -2,6 +2,7 @@ use bald_relink_reuse::{Key, Session};
 use bald_wasm_metadata::metadata::append;
 use bald_wasm_object::object::Object;
 use bald_wasm_options::Options;
+use bald_wasm_output_kind::link::Sections;
 use std::{collections::BTreeSet, path::Path, sync::Arc};
 
 fn session(path: &Path) -> Arc<Session> {
@@ -62,9 +63,9 @@ fn retained_metadata_matches_fresh_after_each_dependency_changes() {
             10 => {
                 features.insert("other".into());
             }
-            11 => opts.strip_all = true,
+            11 => opts.sections = Sections::StripAll { compress: false },
             12 => {
-                opts.strip_all = true;
+                opts.sections = Sections::StripAll { compress: false };
                 opts.keep_sections.insert("producers".into());
             }
             _ => objects[0].producers[1] = ("a".into(), "bc".into(), "d".into()),

@@ -36,8 +36,8 @@ fn check_live(input: &InputState<'_>, flags: Flags) {
     flags.check(&operand);
     assert_eq!(operand.direct, direct);
     assert_eq!(operand.binary, input.binary_format);
-    assert_eq!(operand.lazy, input.lazy_objects);
-    let group = if input.group_depth > 0 || input.lazy_objects { input.groups } else { 0 };
+    assert_eq!(operand.lazy, input.groups.lazy());
+    let group = input.groups.operand_group();
     assert_eq!(operand.group, group);
 }
 
@@ -61,7 +61,7 @@ fn input_scope_empty() {
 }
 
 #[kani::proof]
-#[kani::unwind(5)]
+#[kani::unwind(48)]
 fn input_scope_nested() {
     let mut input = InputState::default();
     let mut stack = Vec::new();
@@ -85,20 +85,17 @@ fn input_scope_nested() {
 
     // Format and grouping belong to other parts of the command line. Even an
     // arbitrary change after both pushes must survive both pops.
-    let (binary, lazy, depth, groups) = kani::any();
+    let binary = kani::any();
     input.binary_format = binary;
-    input.lazy_objects = lazy;
-    if groups > 0 {
-        input.groups = groups - 1;
-        input.bracket(bald_args_brackets::Bracket::StartGroup, false).unwrap();
-    }
-    input.group_depth = depth;
+    input.groups = kani::any();
+    let before = (input.group(), input.groups.lazy(), input.groups.operand_group(), input.groups.lld_error());
     for (expected, remaining) in [(middle, 1), (outside, 0)] {
         assert!(InputScope::new(&mut input, &mut stack).pop_state());
         assert_eq!(stack.len(), remaining);
+        assert_eq!(input.binary_format, binary);
         assert_eq!(
-            (input.binary_format, input.lazy_objects, input.group_depth, input.groups),
-            (binary, lazy, depth, groups)
+            (input.group(), input.groups.lazy(), input.groups.operand_group(), input.groups.lld_error()),
+            before
         );
         check_live(&input, expected);
     }

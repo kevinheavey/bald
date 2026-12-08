@@ -72,11 +72,18 @@ extern "C" fn on_interrupt(signal: libc::c_int) {
 /// cleans up `output`; the same when the parent itself is interrupted (make
 /// or ninja forwarding Ctrl-C), after it has killed the child.
 ///
-/// The parent closes `child_only` (a lock the child now holds alone): a
-/// child that execs a plugin host loses its copy, and the host must be able
-/// to take the lock again while the parent waits.
+/// Windows has no fork, so there this keeps the link in this process; a
+/// native link uses [`early_exit`] instead.
+pub fn fork_early_exit(output: &std::path::Path) -> Option<i32> {
+    fork_early_exit_closing(output, None)
+}
+
+/// [`fork_early_exit`], after which the parent closes `child_only` (a lock
+/// the child now holds alone): a child that execs a plugin host loses its
+/// copy, and the host must be able to take the lock again while the parent
+/// waits.
 #[cfg(unix)]
-pub fn fork_early_exit(output: &std::path::Path, child_only: Option<&std::fs::File>) -> Option<i32> {
+pub fn fork_early_exit_closing(output: &std::path::Path, child_only: Option<&std::fs::File>) -> Option<i32> {
     use std::os::fd::AsRawFd as _;
     unsafe {
         let mut fds = [0i32; 2];
@@ -189,11 +196,10 @@ pub fn fork_early_exit(output: &std::path::Path, child_only: Option<&std::fs::Fi
 #[cfg(windows)]
 mod windows;
 
-/// Windows has no fork. A native link uses [`early_exit`] instead; this
-/// keeps the link in this process.
+/// Windows has no fork: the link stays in this process.
 #[cfg(windows)]
 #[inline]
-pub fn fork_early_exit(_output: &std::path::Path, _child_only: Option<&std::fs::File>) -> Option<i32> {
+pub fn fork_early_exit_closing(_output: &std::path::Path, _child_only: Option<&std::fs::File>) -> Option<i32> {
     None
 }
 
@@ -207,7 +213,7 @@ pub fn early_exit(output: &std::path::Path, worth: bool) -> Option<i32> {
     #[cfg(unix)]
     {
         let _ = worth;
-        fork_early_exit(output, None)
+        fork_early_exit(output)
     }
 }
 
@@ -281,7 +287,7 @@ mod tests {
     #[test]
     fn failed_link_fails_when_sigchld_is_ignored() {
         if std::env::var_os(CHILD).is_some() {
-            if super::fork_early_exit(std::path::Path::new("/nonexistent/out"), None).is_some() {
+            if super::fork_early_exit(std::path::Path::new("/nonexistent/out")).is_some() {
                 // SAFETY: the forked link process fails without notifying.
                 unsafe { libc::_exit(3) };
             }

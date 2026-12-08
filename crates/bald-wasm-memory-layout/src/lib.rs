@@ -40,7 +40,7 @@ pub fn layout<'ctx, 'a>(input: MemoryInputs<'ctx, 'a>) -> Result<LaidOut<'ctx, '
     let mut function_ids = RaggedTable::filled(objects.iter().map(|object| object.code.len()), None);
     // No-GC output always retains the constructor dispatcher. Reserve its
     // prefix now so ordinary links do not need a second symbol-value walk.
-    let function_start = imports.len() as u32 + u32::from(!opts.gc && !opts.relocatable());
+    let function_start = imports.len() as u32 + u32::from(!opts.gc.enabled() && !opts.relocatable());
     for (index, &(oi, ci)) in functions.iter().enumerate() {
         function_ids[oi][ci] = Some(function_start + index as u32);
     }
@@ -207,7 +207,7 @@ pub fn layout<'ctx, 'a>(input: MemoryInputs<'ctx, 'a>) -> Result<LaidOut<'ctx, '
         heap_end
     };
     ensure!(heap_base <= address_limit, "linear memory overflow");
-    let (initial, maximum) = bald_wasm_memory_types::limits(opts, heap_base, memory64)?;
+    let memory_type = opts.memory_type(heap_base, memory64)?;
     Ok(LaidOut {
         memory: MemoryState {
             active,
@@ -224,11 +224,9 @@ pub fn layout<'ctx, 'a>(input: MemoryInputs<'ctx, 'a>) -> Result<LaidOut<'ctx, '
             global_imports,
             imports,
             init_flag,
-            initial,
+            memory_type,
             live_globals,
             live_tags,
-            maximum,
-            memory64,
             passive_data,
             passive_elements,
             passive_ids,

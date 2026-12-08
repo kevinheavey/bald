@@ -175,7 +175,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         "--start-lib" | "--end-lib" => {
             use Bracket::{EndLib, StartLib};
             let bracket = if arg == "--start-lib" { StartLib } else { EndLib };
-            state.input.bracket(bracket, state.common.mode.lld()).map_err(anyhow::Error::msg)?;
+            state.input.groups.advance(bracket).map_err(anyhow::Error::msg)?;
         }
         // As in GNU ld and lld, both also stop linking against shared
         // libraries from here on (-Bstatic): one unaligned segment is no

@@ -1,6 +1,7 @@
 #[cfg(windows)]
 use bald_input_name::file_identity;
-use bald_input_name::{MetadataIdentity, NoteTime, change_time_ns, changed_recently, metadata_identity, note_time};
+use bald_input_name::{MetadataIdentity, NoteTime, changed_recently, metadata_identity, note_time};
+use bald_output_stat::OutputStat;
 
 pub mod namespace;
 pub mod output_digest;
@@ -105,24 +106,24 @@ pub fn stat_id(md: &std::fs::Metadata) -> MetadataIdentity {
 
 /// Whether `metadata` and `identity` describe the output `loaded` recorded.
 /// Inode and device are part of the identity, so a recreated output with a
-/// copied timestamp does not match. The ctime catches an in-place edit that
-/// put the mtime back (`touch -r`, a tool preserving timestamps); it is zero
-/// where the platform has none. A `restored` output, the cache's validated
+/// copied timestamp does not match. The ctime (Windows' handle ChangeTime)
+/// catches an in-place edit that put the mtime back (`touch -r`, a tool
+/// preserving timestamps). A `restored` output, the cache's validated
 /// image copied to a fresh inode, matches on size and mtime alone.
 /// `cache`, if known, lets a ctime moved only by naming the output's spare
 /// (`spare_note`) through.
 pub fn is_loaded_output(
     loaded: &bald_input_cache_format::Loaded<'_>,
-    metadata: &std::fs::Metadata,
-    identity: MetadataIdentity,
+    output: &OutputStat,
     restored: bool,
     cache: Option<&std::path::Path>,
 ) -> bool {
+    let identity = output.identity;
     let recorded = [loaded.out_ino, loaded.out_dev, loaded.out_size, loaded.out_mtime_ns, loaded.out_ctime_ns];
     let same_file = restored
         || ((identity.inode, identity.device) == (loaded.out_ino, loaded.out_dev)
-            && (change_time_ns(metadata) == loaded.out_ctime_ns
-                || cache.is_some_and(|cache| spare_note::moved_by_spare(cache, recorded, metadata))));
+            && (output.change_ns == loaded.out_ctime_ns
+                || cache.is_some_and(|cache| spare_note::moved_by_spare(cache, recorded, output))));
     same_file && (identity.size, identity.mtime_ns) == (loaded.out_size, loaded.out_mtime_ns)
 }
 

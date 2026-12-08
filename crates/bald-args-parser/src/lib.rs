@@ -4,7 +4,7 @@ mod pe_lld;
 mod short;
 use anyhow::{Result, bail};
 use bald_args_common::InputKind;
-use bald_args_diagnostics::Diagnostics;
+use bald_args_diagnostics::{ColorMode, Diagnostics};
 use bald_args_pe_options::slash;
 use bald_args_spelling::canonical_option;
 use bald_args_state::{ParseAction, ParseState, PrintRequest};
@@ -166,16 +166,14 @@ pub fn parse_options<'arg>(
         }
         state.input.lld_options |= bald_args_spelling::lld_only_option(arg);
         if matches!(arg, "--color-diagnostics" | "--no-color-diagnostics") {
-            diagnostics.set_color(arg == "--color-diagnostics");
+            diagnostics.set_color(if arg == "--color-diagnostics" { ColorMode::Always } else { ColorMode::Never });
             continue;
         }
         if let Some(when) = arg.strip_prefix("--color-diagnostics=") {
-            diagnostics.set_color(match when {
-                "always" => true,
-                "never" => false,
-                "auto" => std::io::IsTerminal::is_terminal(&std::io::stderr()),
-                other => bail!("--color-diagnostics={other}: expected always, never or auto"),
-            });
+            let Some(mode) = ColorMode::parse(when) else {
+                bail!("--color-diagnostics={when}: expected always, never or auto");
+            };
+            diagnostics.set_color(mode);
             continue;
         }
         if let Some(on) = bald_args_spelling::demangle_option(arg) {

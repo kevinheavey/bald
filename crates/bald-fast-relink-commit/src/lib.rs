@@ -5,7 +5,7 @@ use bald_input_cache_format::{
     CacheEntryRecord, CacheHeader, CacheHeaderPatch, CacheOutputIdentity, OUTPUT_DIGEST_LEN,
 };
 use bald_input_cache_io::output_digest::seal;
-use bald_input_cache_io::{stat_path, touch_modified, write_at};
+use bald_input_cache_io::{touch_modified, write_at};
 use bald_input_cache_notes::note_stamp_field_offset;
 use bald_input_cache_patch::{BuildIdDescriptor, PatchMode, PatchPlan};
 use bald_input_cache_state::{CacheCommit, mark_fast_relink_committed, output_digests};
@@ -75,9 +75,9 @@ pub fn patched_identity(
     out: &std::path::Path,
     build_id: Option<BuildIdDescriptor>,
 ) -> Option<CacheOutputIdentity> {
-    let (md, identity) = stat_path(out)?;
+    let stat = bald_output_stat::stat_output(out)?;
     let build_id_at = build_id.filter(|id| id.len as usize == OUTPUT_DIGEST_LEN).map(|id| id.output_offset);
-    Some(seal(CacheOutputIdentity::of(&md, identity), out, build_id_at, output_digests(cache.read())))
+    Some(seal(stat.cache_identity(), out, build_id_at, output_digests(cache.read())))
 }
 
 /// Write a note's mtime and the stamp beside it.

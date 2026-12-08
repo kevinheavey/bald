@@ -45,7 +45,8 @@ impl NativeBackend for Universal {
                 .map(|()| Completion::default())
                 .map_err(|error| {
                     CliFailure::categorized(bald_error_core::ErrorKind::InvalidInvocation, error, 1).with_color(
-                        bald_args_diagnostics::color_with_operands(argv, bald_args_spelling::wasm::separate_value),
+                        bald_args_diagnostics::color_mode_with_operands(argv, bald_args_spelling::wasm::separate_value)
+                            .enabled(),
                     )
                 }),
         )

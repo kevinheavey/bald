@@ -98,7 +98,20 @@ fn setup() -> Option<Tls> {
 impl Tls {
     fn cc(&self, target: &str, name: &str, source: &str, flags: &[&str]) -> PathBuf {
         // Without the CRT there is no dynamic TLS initialization to guard.
-        cc_for(&self.t, target, name, source, &[&["-fno-ms-tls-guards"][..], flags].concat())
+        // Clang before 19 neither guards it nor takes the option.
+        static GUARDS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        let guards = *GUARDS.get_or_init(|| {
+            let probe = self.t.path("tls-guard-probe.c");
+            std::fs::write(&probe, "int x;\n").unwrap();
+            Command::new("clang")
+                .args(["--target=x86_64-pc-windows-msvc", "-fno-ms-tls-guards", "-c", "-o"])
+                .arg(probe.with_extension("obj"))
+                .arg(&probe)
+                .output()
+                .is_ok_and(|out| out.status.success())
+        });
+        let no_guards: &[&str] = if guards { &["-fno-ms-tls-guards"] } else { &[] };
+        cc_for(&self.t, target, name, source, &[no_guards, flags].concat())
     }
 
     fn support(&self, target: &str, callbacks: bool) -> PathBuf {
