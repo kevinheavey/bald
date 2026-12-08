@@ -46,8 +46,8 @@ pub struct ScanResult {
     /// ppc64: a Power10 call (`R_PPC64_REL24_NOTOC`) goes through the PLT.
     /// No incoming r2: loader binding needs `DT_PPC64_OPT`'s multi-TOC bit, not a local entry.
     pub notoc_plt: bool,
-    /// ppc64: a TOC-relative reference (`R_PPC64_TOC16*`) needs the TOC
-    /// base, `.got` + 0x8000, so `.got` must exist even with no slots.
+    /// A GOT-base-relative field (ppc64 `R_PPC64_TOC16*`, s390x GOTOFF,
+    /// PLTOFF, GOTPC; debug included) needs `.got` even with no slots.
     pub toc_base: bool,
     /// Imports a relaxation consumed: the `__tls_get_addr` call an
     /// executable's general- or local-dynamic TLS sequence drops. The live
