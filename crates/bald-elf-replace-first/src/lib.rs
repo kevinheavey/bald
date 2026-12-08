@@ -1,7 +1,7 @@
 use bald_elf_replace_image::Image;
 use bald_elf_replace_room::Room;
 use bald_elf_replace_state::{Area, Region, State};
-use bald_elf_types::{PT_LOAD, SHT_NOBITS};
+use bald_elf_types::{PT_LOAD, SHF_ALLOC, SHT_NOBITS, SHT_NULL};
 
 const MIB: u64 = 1 << 20;
 
@@ -104,36 +104,61 @@ pub fn first(image: &Image<'_>, generation: [u8; 16], file_len: u64, room: Room)
 /// it, and no other section's.
 fn in_room(image: &Image<'_>, name: &[u8], capacity: u64) -> Option<Area> {
     let elf = &image.elf;
-    let section = elf.sections[elf.find(name)?];
-    let end = section.addr.checked_add(capacity).filter(|_| section.size <= capacity)?;
-    let holds = |s: &bald_elf_replace_elf::Segment| {
-        s.kind == PT_LOAD
-            && s.vaddr <= section.addr
-            && end <= s.vaddr + s.filesz
-            && section.offset == s.offset + (section.addr - s.vaddr)
+    checked_room(&elf.segments, &elf.sections, elf.find(name)?, capacity, elf.data.len() as u64)
+}
+
+fn checked_room(
+    segments: &[bald_elf_replace_elf::Segment],
+    sections: &[bald_elf_replace_elf::Section],
+    index: usize,
+    capacity: u64,
+    file_len: u64,
+) -> Option<Area> {
+    let table = sections.get(index)?;
+    let end = table.addr.checked_add(capacity)?;
+    let file_end = table.offset.checked_add(capacity)?;
+    if table.flags & SHF_ALLOC == 0
+        || matches!(table.kind, SHT_NOBITS | SHT_NULL)
+        || table.size > capacity
+        || file_end > file_len
+    {
+        return None;
+    }
+    let mapped = segments.iter().any(|s| {
+        s.kind == PT_LOAD && table.addr >= s.vaddr && {
+            let delta = table.addr - s.vaddr;
+            end - s.vaddr <= s.filesz.min(s.memsz) && s.offset.checked_add(delta) == Some(table.offset)
+        }
+    });
+    // Another section can alias the table's file bytes at a different address.
+    // Subtract starts so even an overflowing competing extent cannot disappear.
+    let overlaps = |start: u64, end: u64, other: u64, size: u64| other < end && start.saturating_sub(other) < size;
+    let occupied = |(i, s): (usize, &bald_elf_replace_elf::Section)| {
+        i != index
+            && s.kind != SHT_NULL
+            && (s.flags & SHF_ALLOC != 0 && overlaps(table.addr, end, s.addr, s.size)
+                || s.kind != SHT_NOBITS && overlaps(table.offset, file_end, s.offset, s.size))
     };
-    let apart = |other: &bald_elf_replace_elf::Section| {
-        other.flags & bald_elf_types::SHF_ALLOC == 0
-            || other.size == 0
-            || other.addr == section.addr
-            || other.addr + other.size <= section.addr + section.size
-            || other.addr >= end
-    };
-    (elf.segments.iter().any(holds) && elf.sections.iter().all(apart)).then_some(Area {
-        vaddr: section.addr,
-        offset: section.offset,
-        used: section.size,
+    (mapped && (capacity == 0 || !sections.iter().enumerate().any(occupied))).then_some(Area {
+        vaddr: table.addr,
+        offset: table.offset,
+        used: table.size,
         capacity,
     })
 }
+
+#[cfg(kani)]
+mod proofs;
 
 /// The unwind records and their search table where the full link wrote
 /// them, each with the room to `capacities` that it left after. The
 /// records are as far as their lengths go, to a terminator or the end.
 fn unwind(image: &Image<'_>, capacities: (u64, u64)) -> Option<(Area, Area)> {
-    let (mut records, table) =
-        (in_room(image, b".eh_frame", capacities.0)?, in_room(image, b".eh_frame_hdr", capacities.1)?);
-    let bytes = image.elf.bytes(image.elf.find(b".eh_frame")?)?;
+    let elf = &image.elf;
+    let frame = elf.find(b".eh_frame")?;
+    let mut records = checked_room(&elf.segments, &elf.sections, frame, capacities.0, elf.data.len() as u64)?;
+    let table = in_room(image, b".eh_frame_hdr", capacities.1)?;
+    let bytes = elf.bytes(frame)?;
     records.used = bald_elf_replace_eh::end(bytes)? as u64;
     Some((records, table))
 }
