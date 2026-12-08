@@ -10,7 +10,7 @@ use super::*;
 /// Like GNU ld, the link must fall back to the default target and produce
 /// an object with the `EXTERN` symbols undefined.
 #[test]
-#[ignore = "Bald shares gold PR 20693: an -r link whose only input is an empty archive fails ('target emulation unknown')"]
+#[ignore = "Bald follows LLD here: ld.lld 18 also fails an -r link whose only input is an empty archive ('target emulation unknown') (gold PR 20693)"]
 fn pr_20693_empty_archive_with_extern_script() {
     let Some(f) = Fixture::new(&["ar"]) else { return };
     f.run_ok("ar", &["rcsD", "empty.a"]);
@@ -98,7 +98,6 @@ fn pr_20983_build_id_note_follows_script() {
 /// boolean `--threads` must be accepted, and the relocatable output must
 /// keep every section reachable through `SHT_SYMTAB_SHNDX`.
 #[test]
-#[ignore = "Bald shares gold PR 21110: the `ld.gold -r --threads` link fails; Bald's gold personality parses --threads as taking a count"]
 fn pr_21110_relocatable_threads_with_many_sections() {
     let Some(f) = Fixture::new(&["as"]) else { return };
     let mut src = String::from(".text\n.globl _start\n_start: ret\n");

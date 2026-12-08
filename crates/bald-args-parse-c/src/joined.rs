@@ -114,7 +114,9 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             let lowered = (!state.common.mode.lld()).then(|| value.to_ascii_lowercase());
             state.elf_layout.compress_debug = match lowered.as_deref().unwrap_or(value) {
                 "zlib" => DebugCompress::Zlib,
-                "zlib-gabi" if !state.common.mode.lld() => DebugCompress::Zlib,
+                // gold and GNU ld spell gABI zlib `zlib-gabi`, and the GNU-style
+                // --help lists it; only the ld.lld name rejects it, as LLD does.
+                "zlib-gabi" if !state.common.llvm_grammar => DebugCompress::Zlib,
                 "zlib-gnu" if !state.common.mode.lld() => {
                     diagnostics.warn(format_args!("--compress-debug-sections=zlib-gnu: writing zlib-gabi sections"));
                     DebugCompress::Zlib

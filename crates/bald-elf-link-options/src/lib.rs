@@ -132,6 +132,7 @@ pub fn build(inputs: LinkOptionsInputs<'_>) -> Result<Options<'_>> {
     }
     if let Some(want) = args.elf.optimization.emulation
         && !(args.elf.optimization.emulation_default && !args.elf.script.script_targets.is_empty())
+        && script_arch() != Some(arch) // OUTPUT_FORMAT overrides -m, as in GNU ld and LLD (gold PR 19197)
         && (
             want.e_machine(),
             want.is_32bit(),
