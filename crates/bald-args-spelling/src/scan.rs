@@ -21,6 +21,17 @@ pub fn thread_count_operand(word: &str) -> bool {
     !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit() || radix == 16 && byte.is_ascii_hexdigit())
 }
 
+/// GNU -G claims a complete unsigned C integer starting with a digit.
+/// An unclaimed word remains available to the parser.
+pub fn g_operand(word: &str) -> bool {
+    word.as_bytes().first().is_some_and(u8::is_ascii_digit) && super::numbers::gnu_unsigned(word).is_some()
+}
+
+/// GNU short switches that can take a value attached to their letter.
+pub fn gnu_short_takes_value(letter: u8) -> bool {
+    b"aAbcefFGhIlLmOoPRTuYyz".contains(&letter)
+}
+
 /// A separate operand, or no separate operand, for a known GNU spelling.
 /// Joined values have already supplied their operand. Optional values are
 /// joined, except Bald's numeric `--threads` and Solaris `-G` handling.
@@ -36,7 +47,7 @@ pub fn gnu_operands(arg: &str) -> Option<usize> {
     if !arg.starts_with("--")
         && let Some(short) = arg.as_bytes().get(1)
     {
-        if b"aAbcefFGhIlLmOoPRTuYyz".contains(short) {
+        if gnu_short_takes_value(*short) {
             return Some(usize::from(arg.len() == 2));
         }
         if arg[1..].bytes().all(|byte| b"dEgiMnNqrsStvVxX()".contains(&byte)) {

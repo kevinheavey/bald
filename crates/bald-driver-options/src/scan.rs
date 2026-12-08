@@ -46,6 +46,11 @@ fn operands(driver: Driver, arg: &str, next: Option<&str>) -> usize {
     if !arg.starts_with('-') || arg.contains('=') {
         return 0;
     }
+    // GNU ELF rewrites -lNAME before long-option lookup, even when NAME
+    // looks like the tail of a known option (e.g. -library=foo).
+    if driver == Driver::Gnu && arg.starts_with("-l") {
+        return usize::from(arg == "-l");
+    }
     // Shared boolean controls need no driver-table or fallback lookup.
     if matches!(
         arg,
@@ -82,9 +87,7 @@ fn operands(driver: Driver, arg: &str, next: Option<&str>) -> usize {
         return usize::from(next.is_some_and(bald_args_spelling::scan::thread_count_operand));
     }
     if arg == "-G" && matches!(driver, Driver::Native | Driver::Gnu | Driver::GnuPe) {
-        return usize::from(next.is_some_and(|s| {
-            s.starts_with(|c: char| c.is_ascii_digit()) && bald_args_spelling::numbers::gnu_unsigned(s).is_some()
-        }));
+        return usize::from(next.is_some_and(bald_args_spelling::scan::g_operand));
     }
     if matches!(
         arg,
