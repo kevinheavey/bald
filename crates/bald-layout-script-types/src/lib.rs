@@ -918,7 +918,13 @@ pub fn lld_empty_header(
     (order, by_command): (&[OutputSectionId], &[(usize, OutputSectionId)]),
 ) {
     let output = &outsecs[plan.out_sec];
-    if output.inputs.any()
+    // Space made by moving `.` alone is NOBITS, as in GNU ld: LLD wrote it
+    // as PROGBITS zeros (LLD #108482, #81657).
+    let reserved_only = output.size != 0
+        && output.sh_type == bald_elf_types::SHT_NOBITS
+        && plan.items.iter().all(|item| item.assignment_only_or_absent(made));
+    if reserved_only
+        || output.inputs.any()
         || output.backend_metadata.produced()
         || plan
             .items
