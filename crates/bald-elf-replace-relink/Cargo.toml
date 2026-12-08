@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-elf-replace-replan.workspace = true
 bald-elf-replace-refused.workspace = true
 bald-elf-replace-again.workspace = true
 bald-elf-replace-admit.workspace = true

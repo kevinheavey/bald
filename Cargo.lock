@@ -3007,7 +3007,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-elf-replace"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bald-elf-replace-arch",
  "bald-elf-replace-debug",
@@ -3605,6 +3605,7 @@ dependencies = [
  "bald-elf-replace-properties",
  "bald-elf-replace-reach",
  "bald-elf-replace-refused",
+ "bald-elf-replace-replan",
  "bald-elf-replace-resolve",
  "bald-elf-replace-room",
  "bald-elf-replace-spaced",
@@ -3748,7 +3749,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-elf-replace-state"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bald-binary-read",
  "bald-input-cache-check",

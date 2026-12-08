@@ -77,37 +77,6 @@ pub struct Patched {
 fn cursor(area: Area) -> Cursor {
     Cursor { next: area.vaddr + area.used, end: area.end() }
 }
-/// Donated slots can overlap the donor's or receiver's section records.
-/// Only that rare history needs an unchanged-owner range proof; ordinary
-/// patches neither collect nor sort the prior objects' storage.
-fn ownership(state: &State, changed: &[Changed<'_>]) -> Result<(), String> {
-    if !state.shared_ownership {
-        return Ok(());
-    }
-    let keys: rustc_hash::FxHashSet<&str> = changed.iter().map(|c| c.key.as_str()).collect();
-    let mut kept: Vec<(u64, u64)> = state
-        .objects
-        .iter()
-        .filter(|object| !keys.contains(object.key.as_str()))
-        .flat_map(|object| object.ranges.iter())
-        .filter(|&&(_, size, _)| size != 0)
-        .map(|&(start, size, _)| (start, start.saturating_add(size)))
-        .collect();
-    kept.sort_unstable();
-    let mut end = 0;
-    for range in &mut kept {
-        end = end.max(range.1);
-        range.1 = end;
-    }
-    for range in changed.iter().flat_map(|c| c.old.replaced()).filter(|&&(_, size, _)| size != 0) {
-        let &(start, size, _) = range;
-        let after = kept.partition_point(|&(at, _)| at < start.saturating_add(size));
-        if after != 0 && kept[after - 1].1 > start {
-            return Err("a changed range overlaps storage owned by another object after a donation".into());
-        }
-    }
-    Ok(())
-}
 /// Cached placements cannot prove which observable GC table records
 /// died: an image with a table a program walks, or one ordered by other
 /// sections, is not re-placed where the link collects sections.
@@ -161,6 +130,19 @@ pub fn patch(
     options: &Options<'_>,
     generation: [u8; 16],
 ) -> Result<Patched, Refused> {
+    patch_with(image, state, changed, options, generation, &bald_elf_replace_replan::Slot::default())
+}
+
+/// [`patch`], taking the plan `replan` holds from an attempt refused for
+/// its imports, and leaving one there when refused so.
+pub fn patch_with(
+    image: &Image<'_>,
+    state: Option<State>,
+    changed: &[Changed<'_>],
+    options: &Options<'_>,
+    generation: [u8; 16],
+    replan: &bald_elf_replace_replan::Slot,
+) -> Result<Patched, Refused> {
     let data = image.elf.data;
     let machine = image.machine.ok_or("only x86-64, AArch64 and RISC-V images are re-placed")?;
     if changed.iter().any(|c| !c.object.of_machine(image.elf.header.machine)) {
@@ -180,7 +162,9 @@ pub fn patch(
     }
     let mut state =
         state.unwrap_or_else(|| bald_elf_replace_first::first(image, generation, data.len() as u64, options.room));
-    ownership(&state, changed)?;
+    let replaced = changed.iter().flat_map(|c| c.old.replaced()).map(|&(start, size, _)| (start, size));
+    let keys: rustc_hash::FxHashSet<&str> = changed.iter().map(|c| c.key.as_str()).collect();
+    state.overlaps(|key| keys.contains(key), replaced)?;
     let rodata_end = bald_elf_replace_dynsym::rodata_limit(&state)?;
     let mut rodata = cursor(state.rodata);
     rodata.end = rodata_end;
@@ -239,7 +223,7 @@ pub fn patch(
     };
     let shared = options.shared.is_some();
     let keys = || changed.iter().map(|c| c.key.as_str());
-    let mut plan = bald_elf_replace_replan::take_or(keys(), shared, &options.imports, &mut areas, |areas| {
+    let mut plan = replan.take_or(keys(), shared, &options.imports, &mut areas, |areas| {
         bald_elf_replace_plan::plan(image, &objects, areas, &options)
     })?;
     if plan.retemplate {
@@ -258,7 +242,7 @@ pub fn patch(
     // Asked before resolution, which it does not read.
     if let Some(Err(refused)) = kept.map(|kept| kept(&objects, &plan)) {
         if matches!(refused, Refused::Retry) && !shared {
-            bald_elf_replace_replan::leave(keys(), plan, areas, &options.imports);
+            replan.leave(keys(), plan, areas, &options.imports);
         }
         return Err(refused);
     }

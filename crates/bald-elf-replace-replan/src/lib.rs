@@ -22,40 +22,49 @@ struct Planned {
     added: Vec<Vec<u8>>,
 }
 
-thread_local! {
-    /// The plan the last attempt left; every attempt takes it.
-    static LEFT: RefCell<Option<Planned>> = const { RefCell::new(None) };
-}
+/// Where an attempt leaves its plan for the next. Its owner makes one for
+/// the attempts that differ in their imports alone: of the same objects,
+/// movable names and template.
+#[derive(Default)]
+pub struct Slot(RefCell<Option<Planned>>);
 
-/// The plan the attempt before left for the objects `keys`, now with
-/// `imports` as the new imports, unless the image is a shared library's
-/// (whose new exports are numbered after the new imports); else the plan
-/// `make` makes.
-pub fn take_or<'k, E>(
-    keys: impl Iterator<Item = &'k str>,
-    shared: bool,
-    imports: &[(Vec<u8>, Import)],
-    areas: &mut Areas,
-    make: impl FnOnce(&mut Areas) -> Result<Plan, E>,
-) -> Result<Plan, E> {
-    let left = LEFT.with(RefCell::take);
-    match left.filter(|left| !shared && left.keys.iter().map(String::as_str).eq(keys)) {
-        Some(mut left) => {
-            for name in &left.added {
-                left.plan.imports.remove(name);
+impl Slot {
+    /// The plan the attempt before left for the objects `keys`, now with
+    /// `imports` as the new imports, unless the image is a shared library's
+    /// (whose new exports are numbered after the new imports); else the
+    /// plan `make` makes.
+    pub fn take_or<'k, E>(
+        &self,
+        keys: impl Iterator<Item = &'k str>,
+        shared: bool,
+        imports: &[(Vec<u8>, Import)],
+        areas: &mut Areas,
+        make: impl FnOnce(&mut Areas) -> Result<Plan, E>,
+    ) -> Result<Plan, E> {
+        match self.0.take().filter(|left| !shared && left.keys.iter().map(String::as_str).eq(keys)) {
+            Some(mut left) => {
+                for name in &left.added {
+                    left.plan.imports.remove(name);
+                }
+                left.plan.imports.extend(imports.iter().cloned());
+                *areas = left.areas;
+                Ok(left.plan)
             }
-            left.plan.imports.extend(imports.iter().cloned());
-            *areas = left.areas;
-            Ok(left.plan)
+            None => make(areas),
         }
-        None => make(areas),
     }
-}
 
-/// Leave `plan`, of the objects `keys` with `imports`, for the attempt after
-/// this one, which settles the imports.
-pub fn leave<'k>(keys: impl Iterator<Item = &'k str>, plan: Plan, areas: Areas, imports: &[(Vec<u8>, Import)]) {
-    let keys = keys.map(str::to_owned).collect();
-    let added = imports.iter().map(|(name, _)| name.clone()).collect();
-    LEFT.with(|left| *left.borrow_mut() = Some(Planned { keys, plan, areas, added }));
+    /// Leave `plan`, of the objects `keys` with `imports`, for the attempt
+    /// after this one, which settles the imports.
+    pub fn leave<'k>(
+        &self,
+        keys: impl Iterator<Item = &'k str>,
+        plan: Plan,
+        areas: Areas,
+        imports: &[(Vec<u8>, Import)],
+    ) {
+        let keys = keys.map(str::to_owned).collect();
+        let added = imports.iter().map(|(name, _)| name.clone()).collect();
+        *self.0.borrow_mut() = Some(Planned { keys, plan, areas, added });
+    }
 }
