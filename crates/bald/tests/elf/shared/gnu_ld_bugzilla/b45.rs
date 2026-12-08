@@ -656,7 +656,6 @@ fn pr_34264_riscv_tls_ie_keeps_its_addend() {
 /// an exact name outranks the `*` wildcard (and `v1 { local: foo3; }` hides
 /// it). Checks foo3 is not exported, while `global: *` alone exports it.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 34268): GNU mode: foo3@v1 stays exported under `v1 { global: *; local: foo3; }` (LLD mode hides it)"]
 fn pr_34268_riscv_exact_local_beats_global_wildcard_for_symver_alias() {
     if !have(&["riscv64-linux-gnu-as"]) {
         return;

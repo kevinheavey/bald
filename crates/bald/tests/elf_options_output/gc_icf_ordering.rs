@@ -169,7 +169,9 @@ fn lld_lto_keeps_c_identifier_section_symbols_visible_only_for_referenced_start_
     );
     let mut runs = Vec::new();
     for (reference, output) in [(true, "ref"), (false, "bald")] {
-        lld_link(&t, "clang", reference, output, &["-flto", "c.o", "-Wl,--gc-sections"]);
+        // Explicit: Bald defaults to `-z nostart-stop-gc` in every
+        // personality (gold PR 31415), which would keep `ds_a` regardless.
+        lld_link(&t, "clang", reference, output, &["-flto", "c.o", "-Wl,--gc-sections,-z,start-stop-gc"]);
         runs.push(stdout(&mut Command::new(t.path(output)), output));
     }
     assert_eq!(runs[0], "ds_a 0 2\n", "LLD 23 behaviour changed");

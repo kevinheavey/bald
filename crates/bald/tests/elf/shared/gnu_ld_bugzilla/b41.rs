@@ -433,7 +433,6 @@ fn pr_33223_ppc64_unknown_relocation_diagnosed() {
 /// order within an ELF object with multiple text sections is not by PC.
 /// Checks the `-r` output's SFrame header does not claim sorted FDEs.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 32789): -r sets SFRAME_F_FDE_SORTED on a merged table from several text sections"]
 fn pr_32789_relocatable_sframe_not_marked_sorted() {
     if !elf_x86_64_host() {
         return;

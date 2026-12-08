@@ -574,7 +574,6 @@ int onload(struct tv *tv) {
 /// after it in DT_GNU_HASH/DT_HASH lookup order.
 /// Checks that old and new binaries pick the right `foo` for every hash style.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 33673): `.symver foo_base, foo@` base symbol: unversioned references bind wrongly depending on hash style"]
 fn pr_33673_base_symbol_resolves_unversioned_references() {
     if !elf_x86_64_host() || !have(&["gcc"]) {
         return;
@@ -642,7 +641,6 @@ fn pr_33673_base_symbol_resolves_unversioned_references() {
 /// without naming the offending input.
 /// Checks that the diagnostic names an input file.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 33849): SFrame v2/v3 mix error does not name the input file"]
 fn pr_33849_sframe_version_mismatch_names_input() {
     if !elf_x86_64_host() {
         return;

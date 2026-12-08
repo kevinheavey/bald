@@ -215,7 +215,6 @@ fn lld_59692_thumb_movw_brel_links() {
 /// because the region check uses the sum of the unmerged per-function
 /// EXIDX_CANTUNWIND entries; after merging, one entry (plus sentinel) fits.
 #[test]
-#[ignore = "Deliberate choice (LLD #60599): in both personalities it keeps every input .ARM.exidx entry (merging only spares added ones), so the region overflows"]
 fn lld_60599_merged_exidx_fits_its_memory_region() {
     let triple = "armv7a-none-eabi";
     if !mc_targets(triple) {

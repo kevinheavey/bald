@@ -671,6 +671,7 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
                     Some(&SectionRef::Output(section as u32)),
                     inputs.reuse,
                     name.is_none(),
+                    inputs.layout.sections,
                 );
                 let result =
                     match result.or_else(|error| bald_layout_script_early::defer(expression, &environment, error)) {

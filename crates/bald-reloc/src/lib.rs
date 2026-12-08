@@ -616,10 +616,12 @@ pub struct RelrLayout<'view, 'link> {
     pub deletions: &'view Deletions,
 }
 
-/// RELR writes a whole ABI word; x86-64's accepted narrow fields stay RELA.
+/// RELR writes a whole ABI word; x86-64's and sparc64's accepted narrow
+/// fields stay RELA.
 #[inline]
 pub fn relr_word_site(arch: Arch, rtype: u32) -> bool {
-    rtype != bald_elf_types::R_X86_64_32 || arch != Arch::X86_64
+    (rtype != bald_elf_types::R_X86_64_32 || arch != Arch::X86_64)
+        && (arch != Arch::Sparc64 || !bald_elf_arch_dynamic::typed_relative_site(arch, true, rtype))
 }
 
 /// GNU loaders require bytewise stores for misaligned SPARC/PowerPC words.
@@ -922,13 +924,10 @@ pub fn got_target_value(target: GotTarget, resolution: &Resolution, values: &[&[
         GotTarget::Local(file, symbol) => values[file.index()][symbol.index()].resolved_value(),
     }
 }
-/// GNU imports ignored strong undefineds on RISC-V when a loader runs.
-pub fn imports_ignored_strong(files: &[FileRef<'_>], shared: bool, lld: bool, loader: bool) -> bool {
-    shared
-        || lld
-        || loader
-            && files
-                .iter()
-                .find(|file| file.e_machine != 0)
-                .is_some_and(|file| file.e_machine == bald_elf_types::EM_RISCV)
+/// Whether an undefined reference the user chose to ignore
+/// (`--unresolved-symbols`, `--noinhibit-exec`) stays a dynamic import, so
+/// that the loader binds it or reports it. GNU ld resolves it to 0 outside
+/// RISC-V, which can only crash; Bald imports it wherever a loader runs.
+pub fn imports_ignored_strong(shared: bool, lld: bool, loader: bool) -> bool {
+    shared || lld || loader
 }

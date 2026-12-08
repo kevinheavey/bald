@@ -72,7 +72,6 @@ SECTIONS
 /// `Output_section::address`. The link must succeed and lay the sections
 /// out by load address in the binary, as GNU ld does.
 #[test]
-#[ignore = "Bald has this bug (gold PR 25253): ld.lld 18 also rejects `/DISCARD/ : { *(.*) }` (\"discarding .shstrtab\") (gold PR 25253)"]
 fn pr_25253_vma_zero_sections_placed_by_loadaddr() {
     let Some(f) = Fixture::new(&["as"]) else { return };
     f.gas(

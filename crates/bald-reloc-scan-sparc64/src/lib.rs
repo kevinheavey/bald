@@ -29,7 +29,7 @@ use bald_elf_sparc64::{
     R_SPARC_WDISP30, R_SPARC_WPLT30, r_type, rtype_name,
 };
 use bald_got_types::GotEntry;
-use bald_input_types::{FileId, ObjectFile};
+use bald_input_types::{FileId, ObjectFile, SectionRelocationId};
 use bald_layout_placement::Placement;
 use bald_layout_types::ImportKind;
 use bald_reloc_records::Relocations;
@@ -168,6 +168,15 @@ impl RelocScan for Sparc64 {
                     out.loader_word(s, global);
                 } else if !pic {
                     out.absolute_field(s, false, rtype_name)?;
+                } else if matches!(rtype, R_SPARC_32 | R_SPARC_UA32) && s.alloc {
+                    // As GNU ld, in every personality (gold PR 20441): a
+                    // dynamic R_SPARC_32, symbolic when the loader binds the
+                    // symbol, else naming none (`typed_relative_site`).
+                    if let Some(global) = s.interposable() {
+                        out.loader_word(s, global);
+                    } else if s.moves() {
+                        out.absolute.push(SectionRelocationId::from_usize_unchecked(s.shndx, s.index));
+                    }
                 } else if !s.cx.common.lld
                     && let Some(global) = s.interposable()
                 {

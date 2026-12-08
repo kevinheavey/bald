@@ -159,10 +159,18 @@ pub fn addressed_outputs(script: &Sections) -> Vec<&[u8]> {
     names
 }
 
-/// LLD's generated name table participates in script discard matching.
+/// A `/DISCARD/` that names `.shstrtab` explicitly, which LLD refuses. A
+/// wildcard such as `*(*)` or `*(.*)` never reaches the linker's own tables,
+/// as in GNU ld (gold PRs 10887, 16781, 25253).
 pub fn invalid_name_table(script: Option<&Sections>, lld: bool) -> bool {
-    lld && script
-        .is_some_and(|script| matches!(script.place(script.linker_file(), b".shstrtab", 0), Some(Place::Discard)))
+    lld && script.is_some_and(|script| {
+        matches!(script.place(script.linker_file(), b".shstrtab", 0), Some(Place::Discard))
+            && script.commands().iter().any(|command| {
+                matches!(command, Command::Discard(specs) if specs.iter().any(|spec| {
+                    spec.sections.iter().any(|pattern| pattern.exact_name() == Some(b".shstrtab".as_slice()))
+                }))
+            })
+    })
 }
 
 /// A script discards `.got` although the link made GOT entries: code would

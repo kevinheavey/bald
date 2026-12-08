@@ -935,6 +935,7 @@ name = "bald-arm-exidx"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "bald-arm-exidx-elide",
  "bald-binary-read",
  "bald-elf-arm",
  "bald-elf-types",
@@ -946,6 +947,19 @@ dependencies = [
  "bald-layout-placement",
  "bald-layout-script-types",
  "bald-rayon",
+ "rustc-hash",
+]
+
+[[package]]
+name = "bald-arm-exidx-elide"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-arm",
+ "bald-elf-types",
+ "bald-input-types",
+ "bald-layout-merge-types",
+ "bald-layout-placement",
+ "bald-layout-script-types",
  "rustc-hash",
 ]
 
@@ -4088,6 +4102,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-exiting"
+version = "1.0.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "bald-fast-relink"
 version = "1.0.0"
 dependencies = [
@@ -4739,7 +4760,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-binary-object"
-version = "3.1.0"
+version = "4.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-elf-abi",
@@ -5648,6 +5669,7 @@ dependencies = [
  "bald-cache-placement",
  "bald-env",
  "bald-execution",
+ "bald-exiting",
  "bald-jobserver-unix",
  "bald-pool-topology",
  "bald-rayon",
@@ -6629,6 +6651,7 @@ dependencies = [
  "bald-elf-abi",
  "bald-elf-types",
  "bald-error",
+ "bald-error-core",
  "bald-input-relocations",
  "bald-input-storage",
  "bald-input-types",
@@ -6920,7 +6943,7 @@ dependencies = [
  "bald-args-elf",
  "bald-binary-read",
  "bald-dynamic",
- "bald-elf-ppc64",
+ "bald-elf-arch-dynamic",
  "bald-elf-s390x",
  "bald-elf-types",
  "bald-error",
@@ -8358,6 +8381,7 @@ dependencies = [
  "bald-lto-index",
  "bald-lto-rescan",
  "bald-lto-resolution",
+ "bald-lto-saved-objects",
  "bald-lto-symbols",
  "bald-resolve-extract",
  "bald-resolve-extract-globs",
@@ -8422,7 +8446,6 @@ dependencies = [
  "bald-input-storage",
  "bald-input-types",
  "bald-llvm-irsymtab",
- "bald-llvm-lto-types",
  "bald-lto",
  "bald-lto-abi",
  "bald-lto-assembly",
@@ -8478,6 +8501,8 @@ dependencies = [
  "bald-elf-replace-spaced",
  "bald-error",
  "bald-error-core",
+ "bald-execution",
+ "bald-exiting",
  "bald-input-cache-state",
  "bald-input-cache-store",
  "bald-native-types",
@@ -8961,6 +8986,20 @@ name = "bald-lto-runtime-symbols"
 version = "1.0.0"
 dependencies = [
  "rustc-hash",
+]
+
+[[package]]
+name = "bald-lto-saved-objects"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-llvm-irsymtab",
+ "bald-llvm-lto-types",
+ "bald-lto-abi",
+ "bald-lto-assembly",
+ "bald-lto-index",
+ "rustc-hash",
+ "tempfile",
 ]
 
 [[package]]
@@ -16468,6 +16507,7 @@ dependencies = [
  "anyhow",
  "bald-aarch64-memtag",
  "bald-elf-abi",
+ "bald-elf-arch-dynamic",
  "bald-elf-ppc32",
  "bald-elf-relr",
  "bald-elf-s390x",
@@ -17845,6 +17885,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-script-dot-offset"
+version = "1.0.0"
+dependencies = [
+ "bald-script-env",
+ "bald-script-expr",
+ "bald-script-operators",
+ "bald-script-parse",
+ "bald-script-sections",
+]
+
+[[package]]
 name = "bald-script-early"
 version = "1.0.0"
 dependencies = [
@@ -17891,12 +17942,14 @@ version = "1.0.0"
 dependencies = [
  "bald-error-core",
  "bald-relink-reuse",
+ "bald-script-dot-offset",
  "bald-script-env",
  "bald-script-env-methods",
  "bald-script-expr",
  "bald-script-name",
  "bald-script-operators",
  "bald-script-relro-types",
+ "bald-script-sections",
  "serde",
  "serde_json",
 ]

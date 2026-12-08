@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 bald-error.workspace = true
+bald-error-core.workspace = true
 bald-arithmetic.workspace = true
 bald-layout-merge-types.workspace = true
 bald-layout-placement.workspace = true

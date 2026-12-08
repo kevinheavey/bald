@@ -440,6 +440,11 @@ impl Deletions {
         self.map.insert(section, deletions);
     }
 
+    /// Add another plan's sections, which this one does not delete from.
+    pub fn absorb(&mut self, other: Self) {
+        self.map.extend(other.map);
+    }
+
     /// A plan from per-file lists of section deletions, in one sized table.
     pub fn from_files(files: Vec<Vec<(InputSectionId, SectionDels)>>) -> Self {
         let mut map = FxHashMap::default();

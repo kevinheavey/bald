@@ -301,7 +301,6 @@ fn pr_31415_retain_flag_does_not_split_output_section() {
 /// references keep every `mydata` input (as in gold and GNU ld), not just
 /// the SHF_GNU_RETAIN ones.
 #[test]
-#[ignore = "Deliberate choice (gold PR 31415): with --gc-sections the non-retained mydata input is dropped despite __start_/__stop_ references"]
 fn pr_31415_gc_sections_keeps_unretained_part_of_start_stop_section() {
     check_retain_merge(true);
 }

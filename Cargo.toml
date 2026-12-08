@@ -102,6 +102,7 @@ bald-arm-cmse = { path = "crates/bald-arm-cmse", version = "1.0.0" }
 bald-arm-errata = { path = "crates/bald-arm-errata", version = "1.0.0" }
 bald-arm-exidx = { path = "crates/bald-arm-exidx", version = "1.0.0" }
 bald-arm-exidx-relocatable = { path = "crates/bald-arm-exidx-relocatable", version = "1.0.0" }
+bald-arm-exidx-elide = { path = "crates/bald-arm-exidx-elide", version = "1.0.0" }
 bald-arm-mapping = { path = "crates/bald-arm-mapping", version = "1.0.0" }
 bald-arm-purecode = { path = "crates/bald-arm-purecode", version = "1.0.0" }
 bald-arm-symbol-state = { path = "crates/bald-arm-symbol-state", version = "1.0.0" }
@@ -315,6 +316,7 @@ bald-default-cache = { path = "crates/bald-default-cache", version = "1.0.0" }
 bald-env = { path = "crates/bald-env", version = "2.6.0" }
 bald-error = { path = "crates/bald-error", version = "1.0.0" }
 bald-error-core = { path = "crates/bald-error-core", version = "1.0.0" }
+bald-exiting = { path = "crates/bald-exiting", version = "1.0.0" }
 bald-execution = { path = "crates/bald-execution", version = "1.3.0" }
 bald-cache-placement = { path = "crates/bald-cache-placement", version = "1.0.0" }
 bald-jobserver = { path = "crates/bald-jobserver", version = "1.0.0" }
@@ -366,7 +368,7 @@ bald-input-archive = { path = "crates/bald-input-archive", version = "1.0.0" }
 bald-input-archive-copy-proof = { path = "crates/bald-input-archive-copy-proof", version = "1.0.0" }
 bald-input-arena-seed = { path = "crates/bald-input-arena-seed", version = "3.0.0" }
 bald-input-be64 = { path = "crates/bald-input-be64", version = "2.0.0" }
-bald-input-binary-object = { path = "crates/bald-input-binary-object", version = "3.1.0" }
+bald-input-binary-object = { path = "crates/bald-input-binary-object", version = "4.0.0" }
 bald-input-cache-check = { path = "crates/bald-input-cache-check", version = "1.0.0" }
 bald-input-cache-fingerprint = { path = "crates/bald-input-cache-fingerprint", version = "1.0.0" }
 bald-input-cache-format = { path = "crates/bald-input-cache-format", version = "1.0.0" }
@@ -597,6 +599,7 @@ bald-lto-request = { path = "crates/bald-lto-request", version = "1.0.0" }
 bald-lto-rescan = { path = "crates/bald-lto-rescan", version = "1.0.0" }
 bald-lto-resolution = { path = "crates/bald-lto-resolution", version = "1.0.0" }
 bald-lto-runtime-symbols = { path = "crates/bald-lto-runtime-symbols", version = "1.0.0" }
+bald-lto-saved-objects = { path = "crates/bald-lto-saved-objects", version = "1.0.0" }
 bald-lto-section-metadata = { path = "crates/bald-lto-section-metadata", version = "1.0.0" }
 bald-lto-session-wire = { path = "crates/bald-lto-session-wire", version = "1.0.0" }
 bald-lto-symbols = { path = "crates/bald-lto-symbols", version = "1.0.0" }
@@ -1119,6 +1122,7 @@ bald-script-class-state = { path = "crates/bald-script-class-state", version = "
 bald-script-clause-policy = { path = "crates/bald-script-clause-policy", version = "1.0.0" }
 bald-script-decls = { path = "crates/bald-script-decls", version = "1.0.0" }
 bald-script-dot = { path = "crates/bald-script-dot", version = "1.0.0" }
+bald-script-dot-offset = { path = "crates/bald-script-dot-offset", version = "1.0.0" }
 bald-script-early = { path = "crates/bald-script-early", version = "1.0.0" }
 bald-script-empty-policy = { path = "crates/bald-script-empty-policy", version = "1.0.0" }
 bald-script-env = { path = "crates/bald-script-env", version = "1.0.0" }

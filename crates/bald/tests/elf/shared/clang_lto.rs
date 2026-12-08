@@ -254,9 +254,10 @@ fn library_calls_lto_adds_follow_driver_policy_while_ir_references_extract() {
         return;
     }
     // Codegen turns the loop into a memset call. GNU ld 2.44 with LLVMgold
-    // 18/19 extracts the earlier archive; LLD 23 binds to libc instead. In
-    // either personality, the IR's own greet reference extracts its archive
-    // member ahead of the shared library defining it.
+    // 18/19 extracts the earlier archive, as a native call to memset would;
+    // LLD 23 binds to libc instead (LLD #57207), and Bald follows GNU in both
+    // personalities. Either way, the IR's own greet reference extracts its
+    // archive member ahead of the shared library defining it.
     let t = TestDir::new();
     let main = compile_with(
         &t,
@@ -299,12 +300,12 @@ fn library_calls_lto_adds_follow_driver_policy_while_ir_references_extract() {
         );
         let res = Command::new(&exe).env("LD_LIBRARY_PATH", t.dir.path()).output().unwrap();
         assert!(res.status.success(), "{res:?}");
-        assert_eq!(String::from_utf8_lossy(&res.stdout), if lld { "done 0 2\n" } else { "MYMEMSET\ndone 0 2\n" });
+        assert_eq!(String::from_utf8_lossy(&res.stdout), "MYMEMSET\ndone 0 2\n", "lld={lld}");
     }
 }
 
 #[test]
-fn library_calls_lto_adds_bind_to_as_needed_shared_libraries() {
+fn library_calls_lto_adds_take_an_earlier_archive_member_over_an_as_needed_library() {
     if !elf_x86_64_host() {
         eprintln!("skipping: host cannot assemble/run x86-64 Linux ELF");
         return;
@@ -313,10 +314,13 @@ fn library_calls_lto_adds_bind_to_as_needed_shared_libraries() {
         eprintln!("skipping: clang + LLVMgold.so not available");
         return;
     }
-    // Codegen lowers division to __divti3. LLD uses the as-needed DSO; GNU
-    // extracts the earlier archive. Its COMDAT bump()::cnt loses to
-    // the internalized IR copy, leaving an undefined reference, as GNU ld
-    // 2.44 does with this fixture.
+    // Codegen lowers division to __divti3. LLD 23 uses the as-needed DSO;
+    // GNU extracts the earlier archive (as Bald's ld.lld mode now does, LLD
+    // #57207). GNU then binds the member's COMDAT bump()::cnt to the IR copy
+    // it had already internalized, leaving an undefined reference, as GNU ld
+    // 2.44 does with this fixture. Bald's ld.lld mode keeps that IR copy
+    // global, so the member shares main's counter: its __divti3 adds the
+    // second bump() to 21 / 7 and main exits 1.
     let t = TestDir::new();
     std::fs::write(t.path("uniq.h"), "inline int bump() { static int cnt; return ++cnt; }\n").unwrap();
     let include = format!("-I{}", t.dir.path().display());
@@ -358,8 +362,8 @@ fn library_calls_lto_adds_bind_to_as_needed_shared_libraries() {
             continue;
         }
         assert_success(&output);
-        assert_eq!(Command::new(&exe).status().unwrap().code(), Some(0));
-        assert!(readelf_stdout(&["-d", "-W"], &exe).contains("[libgcc_s.so.1]"));
+        assert_eq!(Command::new(&exe).status().unwrap().code(), Some(1));
+        assert!(!readelf_stdout(&["-d", "-W"], &exe).contains("[libgcc_s.so.1]"));
     }
 }
 

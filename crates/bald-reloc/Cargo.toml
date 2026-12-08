@@ -26,6 +26,7 @@ bald-layout-merge-types.workspace = true
 bald-elf-relr.workspace = true
 bald-layout-types.workspace = true
 bald-reloc-scan.workspace = true
+bald-elf-arch-dynamic.workspace = true
 
 [lints]
 workspace = true

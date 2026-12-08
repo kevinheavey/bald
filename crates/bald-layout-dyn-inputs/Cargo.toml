@@ -9,7 +9,6 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-bald-elf-ppc64.workspace = true
 bald-reloc-scan-m68k.workspace = true
 bald-aarch64-memtag.workspace = true
 bald-elf-s390x.workspace = true
@@ -39,6 +38,7 @@ bald-layout-dyn-scan.workspace = true
 bald-layout-dyn-select.workspace = true
 bald-reloc.workspace = true
 bald-reloc-scan.workspace = true
+bald-elf-arch-dynamic.workspace = true
 bald-elf-types.workspace = true
 
 [lints]
