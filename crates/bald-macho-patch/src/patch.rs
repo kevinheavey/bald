@@ -134,6 +134,10 @@ fn commit_prepared(
     bald_fast_relink_commit::commit_foreign(request.cache, changes, &dirty);
     snapshot.uuid = uuid;
     let output = request.output.to_owned();
+    // A copy kept for rustc's deletion of the output must follow the patch,
+    // or the next link restores the output as it was before it.
+    let kept =
+        request.cache.cache_path().map(Path::to_owned).filter(|cache| bald_output_retain::path_beside(cache).exists());
     request.context.defer(move |_| {
         // APFS pushes a written file's dirty pages as it closes: close the
         // published file after the link.
@@ -141,6 +145,9 @@ fn commit_prepared(
         bald_output_clone::warm(&output);
         if snapshot.save(&snapshot_path).is_none() {
             let _ = std::fs::remove_file(&snapshot_path);
+        }
+        if let Some(cache) = kept {
+            bald_output_retain::retain(&output, &cache);
         }
     });
     Ok(())
