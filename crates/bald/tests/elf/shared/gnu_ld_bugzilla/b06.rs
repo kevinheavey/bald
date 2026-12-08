@@ -628,3 +628,38 @@ fn pr_5646_ppc64_tls_relocations_without_tls_get_addr() {
     let text = objdump(&["-s", "-j", ".text"], &out);
     assert!(text.contains("3862") && text.contains("3882"), "{text}");
 }
+
+/// PR ld/4437: ld stopped at the first missing object file or library, so
+/// only one of several missing inputs was ever reported.
+/// Checks every missing `-l` library and object file is named before the
+/// link fails.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 4437): stops at the first missing input; GNU names every missing -l library/object"]
+fn pr_4437_reports_every_missing_input() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    let object = gas(&t, "as", &[], "a.s", ".text\n.globl _start\n_start: nop\n");
+    let missing = t.path("missing.o");
+    let out = ld(&[b06_str(&object), "-lb06_missing_a", b06_str(&missing), "-lb06_missing_b"], &[], &t.path("out"));
+    let stderr = rejected(&out);
+    for name in ["-lb06_missing_a", "missing.o", "-lb06_missing_b"] {
+        assert!(stderr.contains(name), "{name} not reported:\n{stderr}");
+    }
+}
+
+/// PR ld/5533: `-e SYMBOL` naming a missing symbol was silently ignored for
+/// `-shared` links, though the option came from the command line.
+/// Checks the link warns about the missing entry symbol.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 5533): -shared -e <missing> gives no \"cannot find entry symbol\" warning"]
+fn pr_5533_shared_warns_about_missing_command_line_entry() {
+    if !elf_x86_64_host() || !have(&["gcc"]) {
+        return;
+    }
+    let t = TestDir::new();
+    let object = cc(&t, "gcc", &["-fPIC"], "sq.c", "int sq(int x) { return x * x; }\n");
+    let stderr = assert_success(&ld(&["-shared", "-e", "b06_no_such_entry"], &[&object], &t.path("libsq.so")));
+    assert!(stderr.contains("b06_no_such_entry"), "no warning about the missing entry symbol:\n{stderr}");
+}

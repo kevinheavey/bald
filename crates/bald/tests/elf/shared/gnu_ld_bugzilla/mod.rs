@@ -7,6 +7,10 @@
 //! Where GNU ld's fixed behaviour and LLD's differ, the GNU personality
 //! (`ld.bfd`) is checked; tests assert what is correct rather than a
 //! reference linker's incidental output.
+//!
+//! A test marked `#[ignore = "Bald has this bug ..."]` reproduces a bug Bald
+//! still shares; run them with `--ignored`, and drop the attribute once the
+//! bug is fixed.
 
 use super::*;
 

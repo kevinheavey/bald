@@ -391,3 +391,95 @@ fn pr_11088_ppc64_gc_sections_collects_call_to_hidden_function() {
         assert_eq!(b09_qemu_stdout(qemu, &format!("/usr/{triple}"), &exe).trim(), "42", "{triple}");
     }
 }
+
+/// PR ld/10957: relocation errors named only the source line (or nothing
+/// precise), not the section and offset of the failing relocation, which
+/// is what is needed to find it with objdump.
+/// Checks a relocation overflow and an undefined reference both report
+/// `(.text+0x...)`.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 10957): relocation overflow error lacks (section+offset) location"]
+fn pr_10957_relocation_errors_report_section_and_offset() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    let object = gas(
+        &t,
+        "as",
+        &[],
+        "tr.s",
+        "\t.text\n\t.globl _start\n_start:\n\tnop\n\tmovl $big, %eax\n\tcall undefined_fn\n\tret\n",
+    );
+    let stderr = rejected(&ld(&["--defsym", "big=0x123456789"], &[&object], &t.path("tr")));
+    assert!(stderr.contains("undefined_fn"), "{stderr}");
+    assert!(stderr.contains("(.text+0x7)"), "the undefined reference needs its section+offset:\n{stderr}");
+    let stderr =
+        rejected(&ld(&["--defsym", "big=0x123456789", "--defsym", "undefined_fn=_start"], &[&object], &t.path("tr")));
+    assert!(stderr.contains("big"), "{stderr}");
+    assert!(stderr.contains("(.text+0x2)"), "the overflowing relocation needs its section+offset:\n{stderr}");
+}
+
+/// PR ld/10426: an undefined reference to a function that is an IFUNC (in a
+/// shared library, or typed `gnu_indirect_function` in the referencing
+/// object) was written as an `STT_GNU_IFUNC` `SHN_UNDEF` symbol; IFUNC is a
+/// property of a definition only.
+/// Checks executables and a shared library have no undefined IFUNC symbol.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 10426): -shared keeps an undefined symbol typed IFUNC (GNU writes FUNC; LLD keeps IFUNC too)"]
+fn pr_10426_undefined_symbols_are_never_ifunc() {
+    if !elf_x86_64_host() || !have(&["gcc"]) {
+        return;
+    }
+    let t = TestDir::new();
+    let lib = cc(
+        &t,
+        "gcc",
+        &["-O2", "-fPIC"],
+        "lib.c",
+        "static int one(void) { return 1; }\nstatic void *resolve(void) { return (void *) one; }\n\
+         int library_func2(void) __attribute__((ifunc(\"resolve\")));\n",
+    );
+    let libso = t.path("libshared_ifunc.so");
+    assert_success(&ld(&["-shared"], &[&lib], &libso));
+    let undefined_ifunc = |image: &Path| {
+        let syms = readelf_stdout(&["-Ws"], image);
+        syms.lines().filter(|l| l.contains("IFUNC") && l.contains(" UND ")).map(str::to_string).collect::<Vec<_>>()
+    };
+    let call = cc(
+        &t,
+        "gcc",
+        &["-O2"],
+        "test1.c",
+        "extern int library_func2 (void);\nint main (void) { return library_func2 () == 1 ? 0 : 1; }\n",
+    );
+    let pointer = cc(
+        &t,
+        "gcc",
+        &["-O2"],
+        "test2.c",
+        "extern int library_func2 (void);\nint (*fn) (void) = library_func2;\n\
+         int main (void) { return fn () == 1 ? 0 : 1; }\n",
+    );
+    for (name, object) in [("test1", &call), ("test2", &pointer)] {
+        let exe = t.path(name);
+        assert_success(&link_with(driver(&t, "gcc"), &["-no-pie"], &[object.as_path(), &libso], &exe));
+        assert_eq!(run_with_library_path(&exe, t.dir.path()).status.code(), Some(0), "{name}");
+        assert_eq!(undefined_ifunc(&exe), Vec::<String>::new(), "{name}");
+    }
+    // ld-ifunc/test-2.c: the object itself types the undefined symbol IFUNC.
+    let typed = cc(
+        &t,
+        "gcc",
+        &["-fPIC"],
+        "test-2.c",
+        "extern int library_func2 (void);\nint foo (void) { library_func2 (); return 0; }\n\
+         __asm__(\".type library_func2, %gnu_indirect_function\");\n",
+    );
+    assert!(readelf_stdout(&["-Ws"], &typed).lines().any(|l| l.contains("IFUNC") && l.contains(" UND ")));
+    for (name, args) in [("libtest-2.so", &["-shared"][..]), ("libtest-2-now.so", &["-shared", "-z", "now"][..])] {
+        let out = t.path(name);
+        assert_success(&ld(args, &[&typed], &out));
+        assert_eq!(undefined_ifunc(&out), Vec::<String>::new(), "{name}");
+    }
+}

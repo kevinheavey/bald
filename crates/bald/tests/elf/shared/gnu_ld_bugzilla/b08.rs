@@ -540,3 +540,39 @@ fn pr_10317_section_address_from_its_own_size() {
     let section = b08_lines(&["-SW"], &exe, " .foo ");
     assert!(section.len() == 1 && section[0].contains("0000000000003edd"), "{section:?}");
 }
+
+/// PR ld/6996: a `.gnu.linkonce.r.foo` table whose code twin
+/// `.gnu.linkonce.t.foo` lost to an earlier copy kept its relocations
+/// against the discarded code, and the link failed with "defined in
+/// discarded section" errors.
+/// Checks the orphaned `.gnu.linkonce.r.foo` goes with its `.t` twin: the
+/// program links and calls the first `foo`.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 6996): .gnu.linkonce.r.X kept after its .gnu.linkonce.t.X twin is discarded -> 'relocation refers to discarded section' (GNU drops both)"]
+fn pr_6996_linkonce_r_is_discarded_with_its_linkonce_t() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    let first = cc(
+        &t,
+        "gcc",
+        &[],
+        "first.s",
+        "\t.section .gnu.linkonce.t.foo,\"ax\",@progbits\n\t.globl foo\n\t.type foo,@function\nfoo:\n\
+         \tmovl $7, %eax\n\tret\n\t.text\n\t.globl _start\n_start:\n\tcall foo\n\tmovl %eax, %edi\n\
+         \tmovl $60, %eax\n\tsyscall\n",
+    );
+    let second = cc(
+        &t,
+        "gcc",
+        &[],
+        "second.s",
+        "\t.section .gnu.linkonce.t.foo,\"ax\",@progbits\n\t.globl foo\n\t.type foo,@function\nfoo:\n\
+         \tmovl $8, %eax\n.L1:\n\tret\n\t.section .gnu.linkonce.r.foo,\"a\",@progbits\n\t.long .L1\n",
+    );
+    let exe = t.path("linkonce");
+    let out = ld(&["-m", "elf_x86_64"], &[&first, &second], &exe);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(run(&exe).status.code(), Some(7));
+}

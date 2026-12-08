@@ -427,3 +427,291 @@ fn pr_33223_ppc64_unknown_relocation_diagnosed() {
         assert!(stderr.contains("18"), "{stderr}");
     }
 }
+
+/// PR ld/32789: a relocatable link of SFrame sections from several text
+/// sections marked the merged table SFRAME_F_FDE_SORTED, though the FDE
+/// order within an ELF object with multiple text sections is not by PC.
+/// Checks the `-r` output's SFrame header does not claim sorted FDEs.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 32789): -r sets SFRAME_F_FDE_SORTED on a merged table from several text sections"]
+fn pr_32789_relocatable_sframe_not_marked_sorted() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    if !b41_as_has_sframe(&t) {
+        return;
+    }
+    let a = cc(
+        &t,
+        "gcc",
+        &["-O2", "-Wa,--gsframe"],
+        "pr32789a.c",
+        "static int a = 0;\nextern int bar(void);\n\
+         __attribute__((section(\".text.init\"))) int foo_init(void) { return 10; }\n\
+         void foo(void) { foo_init(); a++; bar(); }\n\
+         __attribute__((section(\".text.exit\"))) void foo_exit(void) { foo(); }\n",
+    );
+    let b = cc(
+        &t,
+        "gcc",
+        &["-O2", "-Wa,--gsframe"],
+        "pr32789b.c",
+        "static int bar_var = 2;\nint bar(void) { return 20; }\nvoid bar2(void) { bar_var++; bar(); }\n",
+    );
+    let out = t.path("r.o");
+    assert_success(&ld(&["-r"], &[&a, &b], &out));
+    let sframe = readelf_stdout(&["--sframe"], &out);
+    let flags = sframe.lines().find(|l| l.trim_start().starts_with("Flags:")).expect(&sframe);
+    assert!(!flags.contains("SFRAME_F_FDE_SORTED"), "{sframe}");
+}
+
+/// PR ld/32816: `-u SYM` did not make an `--as-needed` shared library that
+/// defines SYM needed, unlike the archive case (fixed in GNU ld by making
+/// `-u` symbols count as references).
+/// Checks the library gets a DT_NEEDED entry and its constructor runs.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 32816): -u SYM doesn't make an --as-needed DSO defining SYM DT_NEEDED (GNU master 2026-09 behaviour; 2.44/lld lack it)"]
+fn pr_32816_undefined_option_marks_as_needed_library_needed() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    write(
+        &t,
+        "profiler.c",
+        "#include <stdio.h>\nvoid ProfilerStart(const char *);\n\
+         static __attribute__((constructor)) void startup(void) { ProfilerStart(\"p\"); }\n\
+         void ProfilerStart(const char *f) { printf(\"start %s\\n\", f); }\n",
+    );
+    write(&t, "prog.c", "#include <stdio.h>\nint main(void) { puts(\"main\"); return 0; }\n");
+    let lib = driver(&t, "gcc").args(["-shared", "-fPIC", "profiler.c", "-o", "libprofiler.so"]).output().unwrap();
+    assert_success(&lib);
+    let rpath = format!("-Wl,-rpath,{}", t.dir.path().display());
+    let out = driver(&t, "gcc")
+        .args(["-Wl,--as-needed", "-Wl,-uProfilerStart", "prog.c", "-L.", "-lprofiler", rpath.as_str()])
+        .args(["-o", "prog"])
+        .output()
+        .unwrap();
+    assert_success(&out);
+    let exe = t.path("prog");
+    let dynamic = readelf_stdout(&["-d"], &exe);
+    assert!(dynamic.contains("[libprofiler.so]"), "{dynamic}");
+    let ran = run(&exe);
+    assert_eq!(String::from_utf8_lossy(&ran.stdout), "start p\nmain\n");
+}
+
+/// PR ld/32867: in `. = MAX(., SYM + N)` inside an output section, a SYM
+/// assigned from `.` outside any section clause got the wrong value (the
+/// section address was added twice), unlike the same symbol assigned inside
+/// the preceding section.
+/// Checks both forms pad `.padding` to the same end address.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 32867): MAX() with symbol assigned outside section: THE_END 0x410 vs 0x408 (matches GNU 2.44, unfixed upstream; lld 0x408)"]
+fn pr_32867_max_with_symbol_assigned_outside_section() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    let source = " .section .text.foo,\"ax\",@progbits\n .global start\nstart:\n .dc.l 2025,411\n";
+    let object = gas(&t, "as", &[], "twodcl.s", source);
+    for end in ["END_INSIDE", "END_OUTSIDE"] {
+        let script = t.path(&format!("{end}.t"));
+        std::fs::write(
+            &script,
+            format!(
+                "MIN_BLOCK_SIZE = 1024;\nSECTIONS\n{{\n  .text 0 : {{ *(.text.*) END_INSIDE = .; }}\n  \
+                 END_OUTSIDE = .;\n  .padding : {{ . = MAX(., {end} + MIN_BLOCK_SIZE - 1); BYTE(0) }} = 0\n  \
+                 THE_END = .;\n}}\n"
+            ),
+        )
+        .unwrap();
+        let exe = t.path(&format!("{end}.out"));
+        let script_arg = format!("-T{}", script.display());
+        assert_success(&ld(&[&script_arg], &[&object], &exe));
+        let syms = nm(&[], &exe);
+        assert_eq!(b41_nm_value(&syms, "END_OUTSIDE"), Some(8), "{syms}");
+        assert_eq!(b41_nm_value(&syms, "END_INSIDE"), Some(8), "{syms}");
+        assert_eq!(b41_nm_value(&syms, "THE_END"), Some(0x408), "{end}:\n{syms}");
+    }
+}
+
+/// PR ld/32854: with LTO and `--as-needed`, a shared library defining
+/// `foo@@FOO` ahead of an archive defining `foo` lost to the archive member.
+/// Checks the program binds to the shared library's definition.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 32854): LTO + --as-needed: archive foo wins over shared foo@@FOO (program prints FAIL)"]
+fn pr_32854_lto_prefers_default_versioned_shared_definition() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    cc(&t, "gcc", &["-O2", "-flto"], "a.c", "extern int foo();\nint main() { return foo(); }\n");
+    let body = "extern int printf(const char *, ...);\nint foo() {\n#ifdef SHARED\n  printf(\"PASS\\n\");\n  \
+                return 0;\n#else\n  printf(\"FAIL\\n\");\n  return 1;\n#endif\n}\n";
+    let shared = cc(&t, "gcc", &["-DSHARED", "-fPIC", "-O2"], "bs.c", body);
+    let fixed = cc(&t, "gcc", &["-fPIC", "-O2"], "bst.c", body);
+    write(&t, "lto-20.ver", "FOO { global: foo; };\n");
+    let ver = format!("--version-script={}", t.path("lto-20.ver").display());
+    assert_success(&ld(&["-shared", &ver], &[&shared], &t.path("liblto-20.so")));
+    checked(Command::new("ar").arg("rc").arg(t.path("liblto-20_static.a")).arg(&fixed));
+    let rpath = format!("-Wl,-rpath,{}", t.dir.path().display());
+    let out = driver(&t, "gcc")
+        .args(["-O2", "-flto", "-Wl,--as-needed", rpath.as_str(), "-o", "x"])
+        .args(["a.o", "liblto-20.so", "liblto-20_static.a"])
+        .arg("-Wl,--no-as-needed")
+        .output()
+        .unwrap();
+    assert_success(&out);
+    let ran = run(&t.path("x"));
+    assert_eq!(String::from_utf8_lossy(&ran.stdout), "PASS\n");
+    assert_eq!(ran.status.code(), Some(0));
+}
+
+/// PR ld/32983: with a weak undefined function referenced both from PIC
+/// code (through the GOT) and from non-PIC code in a RISC-V
+/// position-dependent executable, the two references disagreed once a
+/// later library defined the function (test "Run pr19719 fun defined").
+/// Checks both references see the same value with and without a definition.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 32983): riscv64 non-PIC exe: weak undefined &fun resolves 0 but GOT slot keeps R_RISCV_64 -> inconsistent"]
+fn pr_32983_riscv_weak_undefined_function_consistent() {
+    if !have(&["riscv64-linux-gnu-gcc", "qemu-riscv64-static"]) {
+        return;
+    }
+    let t = TestDir::new();
+    let gcc = "riscv64-linux-gnu-gcc";
+    write(
+        &t,
+        "main.c",
+        "#include <stdio.h>\nextern int foo(void);\nextern int bar(void);\n\
+         int main(void) { if (foo() == bar()) printf(\"PASS\\n\"); return 0; }\n",
+    );
+    write(&t, "bar.c", "extern int __attribute__((weak)) fun(void);\nint bar(void) { return &fun ? fun() : 0; }\n");
+    write(&t, "foo.c", "extern int __attribute__((weak)) fun(void);\nint foo(void) { return &fun ? fun() : 0; }\n");
+    write(&t, "fun.c", "int fun(void) { return 20; }\n");
+    write(&t, "dummy.c", "int dummy;\n");
+    let so = ["-shared", "-fPIC", "-Wl,-soname,libpr19719.so"];
+    assert_success(&driver(&t, gcc).args(so).args(["fun.c", "-o", "libdef.so"]).output().unwrap());
+    assert_success(&driver(&t, gcc).args(so).args(["dummy.c", "-o", "libpr19719.so"]).output().unwrap());
+    assert_success(&driver(&t, gcc).args(["-fPIC", "-r", "-nostdlib", "foo.c", "-o", "foo.o"]).output().unwrap());
+    let rpath = format!("-Wl,--no-as-needed,-rpath,{}", t.dir.path().display());
+    let out = driver(&t, gcc)
+        .args(["-no-pie", "-fno-PIE", rpath.as_str(), "main.c", "bar.c", "foo.o", "libpr19719.so", "-o", "x"])
+        .output()
+        .unwrap();
+    assert_success(&out);
+    let exe = t.path("x");
+    let ran = qemu_run("qemu-riscv64-static", "/usr/riscv64-linux-gnu", &exe);
+    assert_eq!(String::from_utf8_lossy(&ran.stdout), "PASS\n", "fun undefined");
+    std::fs::copy(t.path("libdef.so"), t.path("libpr19719.so")).unwrap();
+    let ran = qemu_run("qemu-riscv64-static", "/usr/riscv64-linux-gnu", &exe);
+    assert_eq!(String::from_utf8_lossy(&ran.stdout), "PASS\n", "fun defined");
+}
+
+/// PR ld/33180: on MinGW, auto-import needing `_pei386_runtime_relocator`
+/// did not pull the archive member defining it (an object file worked).
+/// Checks the link with the archive succeeds (x86-64 PE).
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 33180): PE x86-64: auto-import doesn't pull _pei386_runtime_relocator from archive"]
+fn pr_33180_pe_runtime_relocator_from_archive() {
+    if !have(&["x86_64-w64-mingw32-gcc", "x86_64-w64-mingw32-ar"]) {
+        return;
+    }
+    let t = TestDir::new();
+    let gcc = "x86_64-w64-mingw32-gcc";
+    let lib_obj = cc(&t, gcc, &[], "lib.c", "int var = 47;\n");
+    let dll = t.path("lib.dll");
+    assert_success(&ld(&["-m", "i386pep", "-shared", "-e", "0"], &[&lib_obj], &dll));
+    let relocator = cc(
+        &t,
+        gcc,
+        &[],
+        "pseudo-reloc.c",
+        "void _pei386_runtime_relocator(void) {}\n\
+         void (*_pei386_runtime_relocator_ptr)(void) = _pei386_runtime_relocator;\n",
+    );
+    let archive = t.path("pseudo-reloc.a");
+    checked(Command::new("x86_64-w64-mingw32-ar").arg("rcs").arg(&archive).arg(&relocator));
+    let test = cc(
+        &t,
+        gcc,
+        &[],
+        "test.c",
+        "extern int var;\nvoid (*_pei386_runtime_relocator_ptr)(void) __attribute__((common));\n\
+         __attribute__((used)) int mainCRTStartup(void) {\n  if (_pei386_runtime_relocator_ptr)\n    \
+         _pei386_runtime_relocator_ptr();\n  return var;\n}\n",
+    );
+    let exe = t.path("test.exe");
+    assert_success(&ld(&["-m", "i386pep", "-e", "mainCRTStartup"], &[&test, &dll, &archive], &exe));
+}
+
+/// PR ld/33187: on MinGW, `--gc-sections` discarded the `.edata` section of
+/// a dlltool export object given on the command line, so the executable
+/// exported nothing.
+/// Checks the export directory lists both functions (x86-64 PE).
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 33187): PE x86-64: --gc-sections drops dlltool .edata, export directory empty"]
+fn pr_33187_pe_gc_sections_keeps_export_table() {
+    if !have(&["x86_64-w64-mingw32-gcc", "x86_64-w64-mingw32-dlltool", "x86_64-w64-mingw32-objdump"]) {
+        return;
+    }
+    let t = TestDir::new();
+    let gcc = "x86_64-w64-mingw32-gcc";
+    let flags = ["-Os", "-ffunction-sections", "-fdata-sections"];
+    let start_src = "extern int func1(void);\nint mainCRTStartup(void) { return func1(); }\n";
+    let start = cc(&t, gcc, &flags, "start.c", start_src);
+    let func1 = cc(&t, gcc, &flags, "func1.c", "int func1(void) { return 0; }\n");
+    let func2 = cc(&t, gcc, &flags, "func2.c", "extern int func3(void);\nint func2(void) { return func3(); }\n");
+    write(&t, "lib.def", "LIBRARY lib.dll\nEXPORTS\nfunc3\n");
+    write(&t, "test.def", "NAME test.exe\nEXPORTS\nfunc1\nfunc2\n");
+    let lib = t.path("lib.a");
+    let exp = t.path("test.exp");
+    let dlltool = "x86_64-w64-mingw32-dlltool";
+    checked(Command::new(dlltool).arg("-d").arg(t.path("lib.def")).arg("--output-lib").arg(&lib));
+    checked(Command::new(dlltool).arg("-d").arg(t.path("test.def")).arg("--output-exp").arg(&exp));
+    let exe = t.path("test.exe");
+    let inputs = [&start, &func1, &func2, &lib, &exp].map(|p| p.as_path());
+    assert_success(&ld(&["-m", "i386pep", "--gc-sections", "-e", "mainCRTStartup"], &inputs, &exe));
+    let headers = tool_stdout("x86_64-w64-mingw32-objdump", &["-p"], &exe);
+    assert!(headers.contains("] func1") && headers.contains("] func2"), "{headers}");
+}
+
+/// PR ld/33236: in a two-stage RISC-V link, an aligned section assembled
+/// with `.option norelax` (so without R_RISCV_ALIGN) after relaxable code
+/// lost its alignment when the final link relaxed the earlier call.
+/// Checks the `.balign 8` data is 8-byte aligned after `ld -r` and a final
+/// link, as in a single-stage link.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 33236): same as 34175: RISC-V two-stage link loses norelax alignment"]
+fn pr_33236_riscv_two_stage_link_keeps_norelax_alignment() {
+    if !have(&["riscv64-linux-gnu-as"]) {
+        return;
+    }
+    let t = TestDir::new();
+    let a = gas(
+        &t,
+        "riscv64-linux-gnu-as",
+        &[],
+        "a.s",
+        ".globl _start\n_start:\n  call foo\n\n.section .text1,\"ax\"\n.globl foo\nfoo:\n ret\n",
+    );
+    let b = gas(
+        &t,
+        "riscv64-linux-gnu-as",
+        &[],
+        "b.s",
+        ".option push\n.option norelax\n.balign 8\n.globl b0\nb0:\n  .word 0x3a393837\n.option pop\n",
+    );
+    let single = t.path("ab");
+    assert_success(&ld(&[], &[&a, &b], &single));
+    let partial = t.path("ab.o");
+    assert_success(&ld(&["-r"], &[&a, &b], &partial));
+    let two_stage = t.path("ab.r");
+    assert_success(&ld(&[], &[&partial], &two_stage));
+    for exe in [&single, &two_stage] {
+        let syms = nm(&[], exe);
+        let b0 = b41_nm_value(&syms, "b0").expect(&syms);
+        assert_eq!(b0 % 8, 0, "{}:\n{syms}", exe.display());
+    }
+}

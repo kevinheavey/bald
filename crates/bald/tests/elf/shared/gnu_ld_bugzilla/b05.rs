@@ -468,3 +468,91 @@ fn pr_4424_weak_reference_to_library_function_stays_weak() {
     assert!(ran.status.success(), "{ran:?}");
     assert_eq!(String::from_utf8_lossy(&ran.stdout).trim(), "7");
 }
+
+/// PR ld/3223: with `-Tdata` and no input data, `_edata` was left at the
+/// end of `.text` instead of the address `-Tdata` gave the empty `.data`.
+/// Checks the reporter's ARM link: `__data_start` and `_edata` are both
+/// 0x20000000.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 3223): ARM/AArch64 -Ttext 0 -Tdata 0x20000000 with empty .data: _edata=end of text page, __data_start ABS (GNU: both 0x20000000)"]
+fn pr_3223_tdata_on_empty_data_moves_edata() {
+    if !have(&["arm-linux-gnueabihf-as"]) {
+        return;
+    }
+    let t = TestDir::new();
+    let object = gas(
+        &t,
+        "arm-linux-gnueabihf-as",
+        &[],
+        "start.s",
+        "\t.data\n\t.text\n\t.arm\n\t.global _start\n_start:\n\tldr r1, =_etext\n\tldr r2, =__data_start\n\
+         \tldr r3, =_edata\nmain:\tb main\n",
+    );
+    let exe = t.path("test.elf");
+    let out = ld(&["-m", "armelf_linux_eabi", "-Ttext", "0", "-Tdata", "0x20000000"], &[&object], &exe);
+    assert_success(&out);
+    let symbols = readelf_stdout(&["-sW"], &exe);
+    assert_eq!(b05_symbol(&symbols, "__data_start").0, 0x2000_0000, "{symbols}");
+    assert_eq!(b05_symbol(&symbols, "_edata").0, 0x2000_0000, "{symbols}");
+}
+
+/// PR ld/3314: an empty `.init_array` was still aligned to a page boundary,
+/// leaving its symbols (and file offsets) outside the data segment.
+/// Checks `__init_array_start` is inside the RW segment and the file stays
+/// small with 2 MiB pages.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 3314): empty .init_array with max-page-size 2M noseparate-code: __init_array_start ABS at page boundary past .data"]
+fn pr_3314_empty_init_array_is_not_page_aligned() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    let object = gas(
+        &t,
+        "as",
+        &[],
+        "foo.s",
+        "\t.text\n\t.globl _start\n_start:\tmovq __init_array_start(%rip), %rax\n\tret\n\
+         \t.data\n\t.globl xxx\nxxx:\t.long 10\n",
+    );
+    let exe = t.path("foo");
+    assert_success(&ld(&["-z", "max-page-size=0x200000", "-z", "noseparate-code"], &[&object], &exe));
+    assert!(std::fs::metadata(&exe).unwrap().len() < 0x10000);
+    let headers = readelf_stdout(&["-lW"], &exe);
+    let (start, end) = headers
+        .lines()
+        .map(|l| l.split_whitespace().collect::<Vec<_>>())
+        .find(|f| f.first() == Some(&"LOAD") && f.get(6) == Some(&"RW"))
+        .map(|f| {
+            let hex = |s: &str| u64::from_str_radix(s.trim_start_matches("0x"), 16).unwrap();
+            (hex(f[2]), hex(f[2]) + hex(f[5]))
+        })
+        .unwrap_or_else(|| panic!("no RW LOAD in:\n{headers}"));
+    let symbols = readelf_stdout(&["-sW"], &exe);
+    let (value, _) = b05_symbol(&symbols, "__init_array_start");
+    assert!((start..=end).contains(&value), "__init_array_start {value:#x} outside RW {start:#x}..{end:#x}");
+}
+
+/// PR ld/4317: after relaxing local-dynamic TLS to local-exec in a static
+/// executable, `__tls_get_addr` stayed in `.symtab` as an undefined symbol.
+/// Checks the static executable has no undefined symbols.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 4317): static LD->LE relaxed exe still lists U __tls_get_addr in .symtab (GNU drops; lld keeps)"]
+fn pr_4317_relaxed_tls_get_addr_is_not_left_undefined() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    let object = cc(
+        &t,
+        "gcc",
+        &["-fPIC", "-O2", "-ftls-model=local-dynamic"],
+        "t.c",
+        "__thread int x;\nint _start (void) { return x; }\n",
+    );
+    assert!(readelf_stdout(&["-rW"], &object).contains("__tls_get_addr"));
+    let exe = t.path("foo");
+    assert_success(&ld(&[], &[&object], &exe));
+    let undefined = nm(&["-u"], &exe);
+    assert!(undefined.trim().is_empty(), "undefined symbols in a static executable:\n{undefined}");
+}

@@ -854,3 +854,54 @@ fn pr_22068_arm_glue_address_words_get_emitted_relocations() {
         }
     }
 }
+
+/// PR ld/21593: `.startof.SECNAME` and `.sizeof.SECNAME` (what GAS's
+/// `.startof.(scn)` / `.sizeof.(scn)` reference) were exported as dynamic
+/// symbols, so another module could preempt them; they must be defined by
+/// the linker and stay local.
+/// Checks they resolve to the start and size of `scnfoo` in an
+/// executable, and a `-z defs` shared library does not export them.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 21593): .startof.SCN/.sizeof.SCN not defined (undefined reference / UND in .dynsym)"]
+fn pr_21593_startof_and_sizeof_symbols_are_defined_and_local() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    let object = gas(
+        &t,
+        "as",
+        &[],
+        "x.s",
+        "\t.section scnfoo,\"aw\",%progbits\n\t.zero 0x10\n\t.globl bar\n\t.data\n\t.align 8\n\
+         \t.type bar, %object\n\t.size bar, 8\nbar:\n\t.dc.a __stop_scnfoo\n\t.dc.a .sizeof. (scnfoo)\n\
+         \t.dc.a __start_scnfoo\n\t.dc.a .startof. (scnfoo)\n",
+    );
+    let exe = t.path("x");
+    assert_success(&ld(&["-e", "0"], &[&object], &exe));
+    let (start, size) = b24_section(&exe, "scnfoo").unwrap();
+    let data = b24_section_bytes(&exe, ".data");
+    let words: Vec<u64> = data.chunks(8).map(|word| u64::from_le_bytes(word.try_into().unwrap())).collect();
+    assert_eq!(words[..4], [start + size, 0x10, start, start], "__stop, .sizeof., __start, .startof.");
+
+    let lib = t.path("x.so");
+    assert_success(&ld(&["-shared", "-z", "defs", "--gc-sections"], &[&object], &lib));
+    let dynsyms = readelf_ok(&["--dyn-syms", "-W"], &lib);
+    assert!(!dynsyms.contains(".startof.") && !dynsyms.contains(".sizeof."), "{dynsyms}");
+}
+
+/// The contents of `section` as `objdump -s` dumps them.
+fn b24_section_bytes(image: &Path, section: &str) -> Vec<u8> {
+    let dump = objdump(&["-s", "-j", section], image);
+    let mut bytes = Vec::new();
+    for line in dump.lines().skip_while(|line| !line.starts_with("Contents of section")).skip(1) {
+        let Some((_, rest)) = line.trim_start().split_once(' ') else { continue };
+        let hex = rest.split("  ").next().unwrap();
+        for group in hex.split_whitespace() {
+            for pair in group.as_bytes().chunks(2) {
+                bytes.push(u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap());
+            }
+        }
+    }
+    bytes
+}

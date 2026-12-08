@@ -1034,3 +1034,61 @@ fn pr_35104_ppc32_protected_data_addressed_from_nonexec_code() {
         no_crash(&out);
     }
 }
+
+/// PR ld/34958: an exact --dynamic-list entry `prov` did not match the
+/// default-version `.symver` definition prov@@V1, so the shared object's call
+/// to prov was bound locally.
+/// Checks that the call keeps an R_X86_64_JUMP_SLOT against prov.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 34958): exact dynamic-list entry `{ prov; }` binds call to prov@@V1 locally (no JUMP_SLOT)"]
+fn pr_34958_dynamic_list_exact_entry_matches_symver_default() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    let obj = cc(
+        &t,
+        "gcc",
+        &["-O1", "-fPIC"],
+        "sv.c",
+        "int prov_impl(void) { return 1; }\n__asm__(\".symver prov_impl, prov@@V1\");\nint prov(void);\n\
+         int call_prov(void) { return prov(); }\n",
+    );
+    write(&t, "sv.map", "V1 { global: prov; call_prov; local: *; };\n");
+    write(&t, "sv.dl", "{\n  prov;\n};\n");
+    let lib = t.path("libsv.so");
+    let map = format!("--version-script={}", t.path("sv.map").display());
+    let list = format!("--dynamic-list={}", t.path("sv.dl").display());
+    assert_success(&ld(&["-shared", &map, &list], &[&obj], &lib));
+    let relocs = readelf_stdout(&["-rW"], &lib);
+    assert!(
+        relocs.lines().any(|l| l.contains("R_X86_64_JUMP_SLOT") && l.contains("prov")),
+        "call to prov was bound locally despite --dynamic-list:\n{relocs}"
+    );
+}
+/// PR ld/34996: a common symbol whose st_value (its alignment) has high bits
+/// set gave alignment power 64 and an undefined 1 << 64.
+/// Checks that the link is rejected or yields a sane .bss address.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 34996): common symbol with st_value 0xffffff000000ffff accepted as alignment 2^63; .bss at 0x8000000000000000"]
+fn pr_34996_common_symbol_alignment_with_high_bits() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    let obj = gas(&t, "as", &[], "c.s", ".globl _start\n_start: ret\n.comm cm,4,8\n");
+    let bad = b48_patched(&t, &obj, "bad.o", |data| {
+        let sym = b48_symbol64(data, "cm");
+        b48_wr(data, sym + 8, 8, true, 0xffff_ff00_0000_ffff);
+    });
+    let exe = t.path("out");
+    let out = ld(&[], &[&bad], &exe);
+    no_crash(&out);
+    if out.status.success() {
+        let sections = readelf_stdout(&["-SW"], &exe);
+        let bss = sections.lines().find(|l| l.contains(" .bss ")).unwrap_or_else(|| panic!("{sections}"));
+        let address = bss.split_whitespace().skip_while(|f| *f != "NOBITS").nth(1).unwrap();
+        let address = u64::from_str_radix(address, 16).unwrap();
+        assert!(address < 1 << 47, "absurd common alignment accepted, .bss at {address:#x}:\n{sections}");
+    }
+}

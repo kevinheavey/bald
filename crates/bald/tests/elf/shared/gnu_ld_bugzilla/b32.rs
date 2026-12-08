@@ -517,3 +517,33 @@ fn pr_27230_dwarf5_sections_non_allocated() {
         assert!(!fields[6].contains('A'), "{line}");
     }
 }
+
+/// PR ld/27180: on RISC-V a PCREL_HI20/LO12_I pair against an absolute
+/// symbol out of `auipc` range is rewritten to `lui`; with `--emit-relocs`
+/// the stale PC-relative relocations crashed ld, and the fix rewrites them
+/// to HI20/LO12_I.
+/// Checks the code loads the symbol and the emitted relocations match it.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 27180): RISC-V --emit-relocs keeps PCREL_HI20/LO12_I on instructions rewritten to lui/addi (GNU emits HI20/LO12_I)"]
+fn pr_27180_riscv_emit_relocs_absolute_pcrel_rewrite() {
+    if !have(&["riscv64-linux-gnu-gcc", "riscv64-linux-gnu-objdump"]) {
+        return;
+    }
+    let t = TestDir::new();
+    let object = cc(
+        &t,
+        "riscv64-linux-gnu-gcc",
+        &["-O2", "-fno-pic", "-mcmodel=medany"],
+        "rv.c",
+        "extern int mysymbol[0];\nint *_start(void) { return mysymbol; }\n",
+    );
+    write(&t, "rv.ld", "ENTRY(_start)\nSECTIONS\n{\n  mysymbol = 0x1000;\n  .text 0x90000000 : { *(.text) }\n}\n");
+    let exe = t.path("rv");
+    let script = t.path("rv.ld");
+    assert_success(&ld(&["-T", script.to_str().unwrap(), "--emit-relocs"], &[&object], &exe));
+    let disassembly = tool_stdout("riscv64-linux-gnu-objdump", &["-d"], &exe);
+    assert!(disassembly.contains("90000000:\t00001537"), "{disassembly}");
+    let relocs = readelf_stdout(&["-rW"], &exe);
+    assert!(!relocs.contains("R_RISCV_PCREL_HI20") && !relocs.contains("R_RISCV_PCREL_LO12_I"), "{relocs}");
+    assert!(relocs.contains("R_RISCV_HI20") && relocs.contains("R_RISCV_LO12_I"), "{relocs}");
+}

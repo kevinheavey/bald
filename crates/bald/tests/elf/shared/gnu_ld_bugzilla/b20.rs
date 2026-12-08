@@ -577,3 +577,37 @@ fn pr_19254_pe_link_with_more_input_sections_than_coff_limit() {
     assert_eq!(names.iter().filter(|n| n.starts_with(".text")).count(), 1, "{names:?}");
     assert!(names.len() < 16, "{names:?}");
 }
+
+/// PR ld/19106: ARM region overflow was checked before `.ARM.exidx` entries
+/// were merged, so a FLASH region that the final image fits was reported
+/// "overflowed by -N bytes".
+/// Checks six functions' identical EXIDX_CANTUNWIND entries, merged as ld
+/// does by default, fit a region sized for the merged table.
+#[test]
+#[ignore = "Bald has this bug (GNU ld PR 19106): ARM .ARM.exidx identical adjacent entries never merged (--merge-exidx-entries no-op): region overflow GNU fits"]
+fn pr_19106_arm_region_check_uses_merged_exidx_size() {
+    if !have(&["arm-linux-gnueabihf-as"]) {
+        return;
+    }
+    let t = TestDir::new();
+    let mut source = String::from(".syntax unified\n.arm\n");
+    for i in 1..=6 {
+        source.push_str(&format!(
+            ".section .text.f{i},\"ax\",%progbits\n.globl f{i}\n.type f{i},%function\nf{i}:\n\
+             .fnstart\n bx lr\n.cantunwind\n.fnend\n"
+        ));
+    }
+    let object = gas(&t, "arm-linux-gnueabihf-as", &[], "a.s", &source);
+    // 0x18 bytes of code and one merged 8-byte EXIDX entry.
+    write(
+        &t,
+        "t.ld",
+        "MEMORY { FLASH (rx) : ORIGIN = 0x8000000, LENGTH = 0x20 }\nENTRY(f1)\nSECTIONS {\n\
+         \x20 .text : { *(.text*) } > FLASH\n  .ARM.exidx : { *(.ARM.exidx*) } > FLASH\n\
+         \x20 /DISCARD/ : { *(.ARM.attributes) }\n}\n",
+    );
+    let exe = t.path("a.elf");
+    let out = ld(&["-m", "armelf_linux_eabi", "-T", t.path("t.ld").to_str().unwrap()], &[&object], &exe);
+    let stderr = assert_success(&out);
+    assert!(!stderr.contains("overflowed"), "{stderr}");
+}
