@@ -47,6 +47,16 @@ class StaticLink:
         demands = set()
         for file, obj in enumerate(self.objects):
             require((obj.is64, obj.e, obj.machine, obj.type) == (True, "<", 62, 1), "expected x86-64 ET_REL")
+            symtab = section(obj, ".symtab")
+            for sec in obj.sections:
+                if sec["flags"] & 2:
+                    require(sec["name"] in SECTIONS, f"unsupported allocated input {sec['name']}")
+                elif sec["type"] == 4:
+                    require(sec["link"] == symtab["idx"] and obj.sections[sec["info"]]["flags"] & 2,
+                            "expected a relocation table for an allocated contribution")
+                else:
+                    require(sec["type"] in (0, 2, 3) or sec["name"] in (".note.GNU-stack", ".comment"),
+                            f"unsupported input metadata {sec['name']}")
             for sec in (s for s in obj.sections if s["flags"] & 2):
                 name = sec["name"]
                 require((sec["type"], sec["flags"]) == SECTIONS[name][:2], f"unexpected section {sec}")
@@ -55,9 +65,13 @@ class StaticLink:
                 start = (self.sizes[name] + align - 1) // align * align
                 self.placements[file, sec["idx"]] = (name, start)
                 self.sizes[name] = start + extent(name, sec["size"], reserved)
-            symbols = obj.symbols(section(obj, ".symtab"))
+            symbols = obj.symbols(symtab)
             self.symbols.append(symbols)
             for index, sym in enumerate(symbols):
+                require(sym["type"] in (0, 1, 2, 3, 4), "unsupported input symbol type")
+                if sym["shndx"] and sym["shndx"] < len(obj.sections):
+                    require(sym["value"] + sym["size"] <= obj.sections[sym["shndx"]]["size"],
+                            "symbol extends beyond its contribution")
                 if sym["bind"] == 0:
                     continue
                 name = sym["name"]
@@ -66,6 +80,7 @@ class StaticLink:
                     if sym["bind"] == 1:
                         demands.add(name)
                     continue
+                require((file, sym["shndx"]) in self.placements, "expected a section definition")
                 old = self.definitions.get(name)
                 if old is None or old[0] == 2 and sym["bind"] == 1:
                     self.definitions[name] = (sym["bind"], file, index)
@@ -96,6 +111,7 @@ class StaticLink:
                 require(table["link"] == section(obj, ".symtab")["idx"] and table["entsize"] == 24, "invalid RELA")
                 for offset, info, addend in struct.iter_unpack("<QQq", obj.body(table)):
                     kind = info & 0xffffffff
+                    require(kind in WIDTH, f"unsupported relocation {kind}")
                     address = self.address(bases, file, info >> 32)
                     value = field(kind, address, addend, bases[name] + start + offset)
                     require(offset + len(value) <= len(bodies[dest]), "invalid input relocation offset")
@@ -114,7 +130,7 @@ class StaticLink:
             sec = sections[name]
             start, end = sec["addr"], sec["addr"] + sec["size"]
             require((sec["type"], sec["flags"]) == (kind, flags), f"{name} flags/type")
-            require(sec["size"] >= self.sizes[name], f"{name} lost a contribution")
+            require(sec["size"] == self.sizes[name], f"{name} has the wrong extent")
             loads = [p for p in elf.segments if p["type"] == 1 and
                      p["vaddr"] <= start and end <= p["vaddr"] + p["memsz"] and p["flags"] == permissions]
             require(len(loads) == 1, f"{name} must be mapped exactly once with permissions {permissions}")
@@ -138,9 +154,9 @@ class StaticLink:
             origin = self.symbols[file][index]
             out_name, _ = self.placements[file, origin["shndx"]]
             require(len(actual) == 1 and actual[0]["value"] == self.address(bases, file, index)
-                    and actual[0]["shndx"] == sections[out_name]["idx"] and actual[0]["bind"] == binding,
+                    and actual[0]["shndx"] == sections[out_name]["idx"] and actual[0]["bind"] == binding
+                    and (actual[0]["type"], actual[0]["size"]) == (origin["type"], origin["size"]),
                     f"wrong output symbol {name}")
         _, file, index = self.definitions["_start"]
         require(elf.entry == self.address(bases, file, index), "wrong entry")
-        _, file, index = self.definitions["target"]
-        return self.address(bases, file, index)
+        return {name: self.address(bases, file, index) for name, (_, file, index) in self.definitions.items()}

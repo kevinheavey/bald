@@ -94,11 +94,56 @@ def check(binary, root, order, images, status, reserved, fixed, cache=0):
                 f"expected {error}, exit {code}, output exists {output.exists()}: {trace}")
         return "rejection", None
     require(code == 0 and status is not None, f"unexpected result {code}: {trace}")
-    address = spec.check_image(output, fixed)
+    address = spec.check_image(output, fixed)["target"]
     result = subprocess.run([output], timeout=3).returncode
     require(result == status, f"Linux exit status {result}, expected {status}")
     route = "patch" if "patch-link:" in trace else "null" if "null-link:" in trace else "full"
     return route, address
+
+
+def compiled_chain(binary, root):
+    # Cross-translation-unit constants prevent the C compiler from folding the
+    # expected checksum. Every input owns a function, pointer, constant and BSS.
+    count = 32
+    start = assemble(root, """
+        .text
+        .globl _start
+        _start:
+            call stage0
+            mov %eax, %edi
+            mov $60, %eax
+            syscall
+    """ + NOTE)
+    (root / "start.o").write_bytes(start)
+    order = ["start"] + [f"m{i}" for i in range(count)]
+    images = {"start": start}
+    for i in range(count):
+        following = (i + 1) % count
+        tail = "5" if i + 1 == count else (f"pointer{i}()" if i % 2 else f"stage{following}()")
+        source = f"""
+            extern int stage{following}(void);
+            extern const unsigned char literal{following}[2];
+            int (*pointer{i})(void) = stage{following};
+            const unsigned char literal{i}[2] = {{ {i + 1}, {i} }};
+            static unsigned visits;
+            int stage{i}(void) {{
+                return {tail} + literal{following}[0] + visits++;
+            }}
+        """
+        obj = root / f"m{i}.o"
+        subprocess.run(["gcc", "-c", "-x", "c", "-", "-o", obj, "-O1", "-ffreestanding", "-fno-pie",
+                        "-fno-common", "-fno-merge-constants", "-fno-asynchronous-unwind-tables",
+                        "-fno-stack-protector", "-fno-optimize-sibling-calls"], input=source, text=True, check=True)
+        images[f"m{i}"] = obj.read_bytes()
+    for names in (order, order[::-1]):
+        for reserved in (False, True):
+            code, trace = link(binary, root, names, 0, reserved, {})
+            require(code == 0, trace)
+            path = root / "out"
+            StaticLink((images[n] for n in names), reserved).check_image(path, {})
+            result = subprocess.run([path], timeout=3).returncode
+            require(result == (5 + sum(range(1, count + 1))) % 256, f"compiled program exited {result}")
+    return 4
 
 
 def verify(binary, root):
@@ -174,13 +219,26 @@ def verify(binary, root):
                 previous = address
                 counts["warm " + route] += 1
             require(saw_fallback, "trace did not exercise a fallback")
+    with tempfile.TemporaryDirectory(dir=root) as directory:
+        counts["compiled program"] = compiled_chain(binary, Path(directory))
     return counts
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--linker", type=Path)
+    parser.add_argument("--check-image", type=Path, help="validate an existing static executable against its ordered inputs")
+    parser.add_argument("--reserved", action="store_true", help="the supplied image uses --incremental text slots")
+    parser.add_argument("objects", type=Path, nargs="*", help="ordered direct .o files for --check-image")
     args = parser.parse_args()
+    if args.check_image:
+        if not args.objects or args.linker:
+            parser.error("--check-image requires ordered objects and takes no --linker")
+        StaticLink((p.read_bytes() for p in args.objects), args.reserved).check_image(args.check_image, {})
+        print(f"Verified {args.check_image} against {len(args.objects)} objects")
+        raise SystemExit(0)
+    if args.objects or args.reserved:
+        parser.error("ordered objects and --reserved require --check-image")
     binary = args.linker.resolve(strict=True) if args.linker else build_linker()
     with tempfile.TemporaryDirectory(prefix="bald-static-link-") as tmp:
         print(dict(sorted(verify(binary, Path(tmp)).items())))
