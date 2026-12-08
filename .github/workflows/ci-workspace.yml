@@ -30,9 +30,26 @@ jobs:
           - {os: ubuntu-24.04, suite: linker, shard: '1'}
           - {os: ubuntu-24.04, suite: linker, shard: '2'}
     runs-on: ${{ matrix.os }}
+    # Pinned on Ubuntu (not macOS): see .github/actions/pinned-ubuntu. An empty image runs
+    # the other entries on their runners.
+    container:
+      image: ${{ matrix.os == 'ubuntu-24.04' && 'ubuntu:24.04@sha256:561618e2c15bf2397621dd04f96926663a3b5616c189cf7e38db7e82f5c538ea' || '' }}
+      # init reaps orphans (GitHub's PID 1 here is tail); privileged gives the
+      # job the root powers it has through sudo on the runner itself; /tmp is
+      # the runner's own filesystem, not the container's OverlayFS; no core files
+      # (see .github/actions/pinned-ubuntu).
+      options: ${{ matrix.os == 'ubuntu-24.04' && '--init --privileged -v /tmp:/tmp --ulimit core=0' || '' }}
+    # Container steps default to sh; the jobs' steps are written for bash.
+    defaults:
+      run:
+        shell: bash
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
+      - uses: ./.github/actions/pinned-macos
+        if: runner.os == 'macOS'
+      - uses: ./.github/actions/pinned-ubuntu
+        if: matrix.os == 'ubuntu-24.04'
       - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
           resolution-strategy: lowest
@@ -42,7 +59,8 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang llvm llvm-dev lld sccache
+          # libclang-rt-18-dev: the profile runtime the PGO-order tests link.
+          sudo apt-get install -y clang llvm llvm-dev lld sccache libclang-rt-18-dev
       - name: macOS LLVM tools
         if: runner.os == 'macOS'
         run: echo "$(brew --prefix llvm@18)/bin" >> "$GITHUB_PATH"

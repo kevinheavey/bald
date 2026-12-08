@@ -214,7 +214,12 @@ class Ctx:
             return f"RUN:SIG{-rc}"
         if rc >= 128 and self.arch.runner:  # qemu reports a guest signal as 128+n
             return f"RUN:SIG{rc - 128}"
-        diagnostic = (out + err).strip()
+        # The loader's message starts with the program's path, which names the
+        # linker, and can name an address that depends on the layout: compare
+        # what failed, not where the grid ran it or where the linker put it.
+        diagnostic = (out + err).replace(path + ": ", "").strip()
+        if diagnostic.startswith("error while loading shared libraries"):
+            diagnostic = re.sub(r"\b0x[0-9a-fA-F]+\b", "<address>", diagnostic)
         # QEMU prints register contents and guest addresses after this trap
         # header. Compare the trap number, independent of image placement.
         if self.arch.runner and (trap := re.match(r"Unhandled trap: (0x[0-9a-fA-F]+)\b", diagnostic)):

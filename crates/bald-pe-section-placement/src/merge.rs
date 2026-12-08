@@ -4,6 +4,7 @@ use bald_coff_types::{IMAGE_SCN_CNT_CODE, IMAGE_SCN_CNT_INITIALIZED_DATA, IMAGE_
 use bald_pe_section_plan::{DefaultMerges, SectionPlan};
 use bald_pe_write_plan::OutSec;
 use bald_pe_write_types::OutputSectionId;
+use rayon::prelude::*;
 use std::collections::BTreeMap;
 
 pub(super) fn apply<'a>(
@@ -205,15 +206,19 @@ pub(super) fn apply<'a>(
             target.chars = (target.chars | IMAGE_SCN_CNT_CODE)
                 & !(IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_CNT_UNINITIALIZED_DATA);
         }
-        for placements in &mut plan.placements {
-            for placement in placements {
-                if !placement.dropped && placement.out == source {
+        // Every placement, once per rule: millions for a large link, in parallel.
+        moved |= (plan.placements.par_iter_mut())
+            .map(|placements| -> Result<bool> {
+                let mut moved = false;
+                for placement in placements.iter_mut().filter(|placement| !placement.dropped && placement.out == source)
+                {
                     moved = true;
                     placement.out = destination;
                     placement.off = placement.off.checked_add(offset).context("merged contribution offset overflow")?;
                 }
-            }
-        }
+                Ok(moved)
+            })
+            .try_reduce(|| false, |a, b| Ok(a || b))?;
         for id in plan.out_index.values_mut() {
             if *id == source {
                 *id = destination;

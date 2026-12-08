@@ -77,9 +77,22 @@ jobs:
   check:
     env: *check_build_env
     runs-on: ubuntu-24.04
+    # Pinned: see .github/actions/pinned-ubuntu.
+    container:
+      image: ubuntu:24.04@sha256:561618e2c15bf2397621dd04f96926663a3b5616c189cf7e38db7e82f5c538ea
+      # init reaps orphans (GitHub's PID 1 here is tail); privileged gives the
+      # job the root powers it has through sudo on the runner itself; /tmp is
+      # the runner's own filesystem, not the container's OverlayFS; no core files
+      # (see .github/actions/pinned-ubuntu).
+      options: --init --privileged -v /tmp:/tmp --ulimit core=0
+    # Container steps default to sh; the jobs' steps are written for bash.
+    defaults:
+      run:
+        shell: bash
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
+      - uses: ./.github/actions/pinned-ubuntu
       - name: Install uv
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
@@ -119,9 +132,22 @@ jobs:
       matrix:
         group: [universal, elf, macho-pe-wasm]
     runs-on: ubuntu-24.04
+    # Pinned: see .github/actions/pinned-ubuntu.
+    container:
+      image: ubuntu:24.04@sha256:561618e2c15bf2397621dd04f96926663a3b5616c189cf7e38db7e82f5c538ea
+      # init reaps orphans (GitHub's PID 1 here is tail); privileged gives the
+      # job the root powers it has through sudo on the runner itself; /tmp is
+      # the runner's own filesystem, not the container's OverlayFS; no core files
+      # (see .github/actions/pinned-ubuntu).
+      options: --init --privileged -v /tmp:/tmp --ulimit core=0
+    # Container steps default to sh; the jobs' steps are written for bash.
+    defaults:
+      run:
+        shell: bash
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
+      - uses: ./.github/actions/pinned-ubuntu
       - name: Native LTO build prerequisites
         uses: ./.github/actions/linux-llvm
       - uses: ./.github/actions/release-validation
@@ -155,7 +181,20 @@ jobs:
     # A partial rerun can retain a successful sibling's outputs from the first attempt.
     if: github.run_attempt != '1' || !contains(needs.build-release.outputs.*, 'true')
     runs-on: ubuntu-24.04
+    # Pinned: see .github/actions/pinned-ubuntu.
+    container:
+      image: ubuntu:24.04@sha256:561618e2c15bf2397621dd04f96926663a3b5616c189cf7e38db7e82f5c538ea
+      # init reaps orphans (GitHub's PID 1 here is tail); privileged gives the
+      # job the root powers it has through sudo on the runner itself; /tmp is
+      # the runner's own filesystem, not the container's OverlayFS; no core files
+      # (see .github/actions/pinned-ubuntu).
+      options: --init --privileged -v /tmp:/tmp --ulimit core=0
+    # Container steps default to sh; the jobs' steps are written for bash.
+    defaults:
+      run:
+        shell: bash
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
+      - uses: ./.github/actions/pinned-ubuntu
       - uses: ./.github/actions/validate-prebuilt

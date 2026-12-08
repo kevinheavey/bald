@@ -175,6 +175,10 @@ start_release_section "Git file-size guard"
 uv run --managed-python --script scripts/check-git-size.py || exit 1
 echo
 
+start_release_section "CI pinning guard"
+uv run --managed-python --script scripts/check-ci-pins.py || exit 1
+echo
+
 start_release_section "benchmark and routing harness checks"
 uv run --managed-python --script scripts/test-publish-crate.py || exit 1
 uv run --managed-python --script scripts/test-reference-lld.py || exit 1

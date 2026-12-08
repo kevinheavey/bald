@@ -105,14 +105,15 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
             false
         }
     };
-    // All LLD-named frontends expose their compatibility level to build tools.
+    // The banner names the personality the link will use, so plain `ld`
+    // (LLD semantics unless invoked as `ld.bfd`) does not claim to be GNU ld.
+    let elf_lld = lld && !matches!(driver, bald_driver_options::Driver::Mingw);
     let version = || {
         bald_driver_options::info::version(program).unwrap_or_else(|| {
             if program.is_some_and(names_lld_link_or_ld64) {
                 bald_args_gnu_defaults::lld_version(false)
             } else {
-                use bald_args_spelling::program::name;
-                bald_args_gnu_defaults::version(syntax || matches!(name(program), Some("bald" | "bald-elf")))
+                bald_args_gnu_defaults::version(syntax || elf_lld)
             }
         })
     };

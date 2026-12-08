@@ -154,23 +154,32 @@ pub fn resolve<'a>(
     drop(definitions);
     phase("pe-icf-relocations");
 
-    for (oi, object_roles) in roles.iter().enumerate() {
-        for (si, role) in object_roles.iter().enumerate() {
-            let Some(Comdat::Associative { parent } | Comdat::LocalOnlyAssociative { parent }) = role else {
-                continue;
-            };
-            let parent_id = ids[oi][parent.index()];
-            let name = objects[oi].section_name_at(si);
-            if parent_id == u32::MAX
-                || sizes[classes[parent_id as usize] as usize] == 1
-                || !kept[oi][si]
-                || objects[oi].is_droppable_section(si)
-                || matches!(name, b".gfids$y" | b".giats$y" | b".gljmp$y")
-            {
-                continue;
-            }
-            nodes[parent_id as usize].children.push(section_target(InputSectionRef::from_indices_unchecked(oi, si), 0));
-        }
+    // Each associative section a foldable parent carries, found in parallel
+    // over every section of every object (serially, most of this function's
+    // 100 ms on Chromium's link thread); attached in input order.
+    let classes = &*classes;
+    let children: Vec<(u32, Target<'a>)> = (roles.par_iter().enumerate())
+        .flat_map_iter(|(oi, object_roles)| {
+            let (sizes, kept, ids, section_target) = (&sizes, &kept, &*ids, &section_target);
+            object_roles.iter().enumerate().filter_map(move |(si, role)| {
+                let Some(Comdat::Associative { parent } | Comdat::LocalOnlyAssociative { parent }) = role else {
+                    return None;
+                };
+                let parent_id = ids[oi][parent.index()];
+                if parent_id == u32::MAX
+                    || sizes[classes[parent_id as usize] as usize] == 1
+                    || !kept[oi][si]
+                    || objects[oi].is_droppable_section(si)
+                    || matches!(objects[oi].section_name_at(si), b".gfids$y" | b".giats$y" | b".gljmp$y")
+                {
+                    return None;
+                }
+                Some((parent_id, section_target(InputSectionRef::from_indices_unchecked(oi, si), 0)))
+            })
+        })
+        .collect();
+    for (parent, child) in children {
+        nodes[parent as usize].children.push(child);
     }
     drop(sizes);
     phase("pe-icf-targets");

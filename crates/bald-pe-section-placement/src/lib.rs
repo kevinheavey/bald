@@ -53,8 +53,11 @@ pub fn place_with_roots<'a>(
     // Merge chunk ownership before choosing offsets: the destination's current
     // cursor, rather than the largest source alignment, governs each chunk.
     if merge::apply(objects, &mut plan, default_merges)? {
-        plan.contribution_order.sort_by_key(|&(input, previous, _)| {
-            let out = plan.placements[input.object().index()][input.section().index()].out;
+        // Each key reads a placement anywhere in memory: read once each, in
+        // parallel (serially, 24 ms of Chromium's millions of contributions).
+        let placements = &plan.placements;
+        plan.contribution_order.par_sort_by_cached_key(|&(input, previous, _)| {
+            let out = placements[input.object().index()][input.section().index()].out;
             (out, previous != out)
         });
         for (input, out, _) in &mut plan.contribution_order {

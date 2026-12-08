@@ -58,16 +58,14 @@ impl ColorMode {
             Self::Always => true,
             Self::Never => false,
             Self::Auto => {
-                if !std::io::IsTerminal::is_terminal(&std::io::stderr()) {
-                    return false;
-                }
+                let on_terminal = std::io::IsTerminal::is_terminal(&std::io::stderr());
                 #[cfg(unix)]
                 {
-                    terminal::has_colors()
+                    on_terminal && terminal::has_colors()
                 }
                 #[cfg(not(unix))]
                 {
-                    true
+                    on_terminal
                 }
             }
         }

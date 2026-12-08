@@ -1,0 +1,109 @@
+//! Reproducers from GNU ld's bug tracker (sourceware.org/bugzilla, product
+//! binutils, component ld), run against Bald to check that it does not
+//! share the bug. Each test names its PR (`pr_NNNNN_...`). Bugs whose
+//! upstream testcase is already in Bald's GNU ld testsuite gate
+//! (scripts/expectations/gnu-ld-testsuite) are not repeated here.
+//!
+//! Where GNU ld's fixed behaviour and LLD's differ, the GNU personality
+//! (`ld.bfd`) is checked; tests assert what is correct rather than a
+//! reference linker's incidental output.
+
+use super::*;
+
+/// Bald under its GNU ld personality, `--no-fork`.
+fn gnu() -> Command {
+    let mut command = Command::new(bald_bfd_executable());
+    command.arg("--no-fork");
+    command
+}
+
+/// Is `tool --version` runnable? Prints a visible "skipping:" when not.
+fn have(tools: &[&str]) -> bool {
+    for tool in tools {
+        if !Command::new(tool).arg("--version").output().is_ok_and(|out| out.status.success()) {
+            eprintln!("skipping: {tool} is not available");
+            return false;
+        }
+    }
+    true
+}
+
+/// Write `source` to `name` and assemble or compile it with `tool <flags> -c`
+/// (`gcc`, `cc`, `clang`, `aarch64-linux-gnu-gcc`, ...).
+fn cc(t: &TestDir, tool: &str, flags: &[&str], name: &str, source: &str) -> PathBuf {
+    compile_with(t, tool, flags, name, source)
+}
+
+/// Write `source` to `name` and assemble it with a GNU `as` (`as`,
+/// `aarch64-linux-gnu-as`, ...).
+fn gas(t: &TestDir, tool: &str, flags: &[&str], name: &str, source: &str) -> PathBuf {
+    let src = t.path(name);
+    std::fs::write(&src, source).unwrap();
+    let object = src.with_extension("o");
+    checked(Command::new(tool).args(flags).arg(&src).arg("-o").arg(&object));
+    object
+}
+
+/// Run `command <args> <inputs> -o <out>`; the caller checks the result.
+fn link_with(mut command: Command, args: &[&str], inputs: &[&Path], out: &Path) -> Output {
+    command.args(args).args(inputs).arg("-o").arg(out).output().unwrap()
+}
+
+/// [`link_with`] through [`gnu`].
+fn ld(args: &[&str], inputs: &[&Path], out: &Path) -> Output {
+    link_with(gnu(), args, inputs, out)
+}
+
+/// The link failed with an ordinary diagnostic (exit 1, no panic); returns
+/// stderr.
+#[track_caller]
+fn rejected(out: &Output) -> String {
+    let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert_eq!(out.status.code(), Some(1), "{stderr}");
+    assert!(!stderr.contains("panicked"), "{stderr}");
+    stderr
+}
+
+/// The link did not crash: it succeeded or failed with an ordinary
+/// diagnostic. Returns stderr.
+#[track_caller]
+fn no_crash(out: &Output) -> String {
+    let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert!(matches!(out.status.code(), Some(0 | 1)), "{:?}: {stderr}", out.status);
+    assert!(!stderr.contains("panicked"), "{stderr}");
+    stderr
+}
+
+/// A compiler driver (`gcc`, `g++`, `aarch64-linux-gnu-gcc`, ...) that
+/// links with Bald's GNU personality.
+fn driver(t: &TestDir, compiler: &str) -> Command {
+    let mut command = Command::new(compiler);
+    command.arg(format!("-B{}", bald_as_ld(t).display())).arg("-fuse-ld=bfd").current_dir(t.dir.path());
+    bald_as(bald_as_ld(t).as_path(), "ld.bfd");
+    command
+}
+
+fn tool_stdout(tool: &str, args: &[&str], file: &Path) -> String {
+    let out = Command::new(tool).args(args).arg(file).output().unwrap();
+    assert!(out.status.success(), "{tool} {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+/// `objdump <args> <file>` (host objdump reads every ELF target).
+fn objdump(args: &[&str], file: &Path) -> String {
+    tool_stdout("objdump", args, file)
+}
+
+/// `nm <args> <file>`.
+fn nm(args: &[&str], file: &Path) -> String {
+    tool_stdout("nm", args, file)
+}
+
+/// Run `exe` under `qemu` (`qemu-aarch64-static`, ...) with `-L sysroot`.
+fn qemu_run(qemu: &str, sysroot: &str, exe: &Path) -> Output {
+    Command::new(qemu).args(["-L", sysroot]).arg(exe).output().unwrap()
+}
+
+mod b46;
+mod b47;
+mod b48;

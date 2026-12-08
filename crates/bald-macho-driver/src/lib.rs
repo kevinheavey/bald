@@ -211,6 +211,12 @@ fn link_inner(
         && !why_load
         && macho_args.why_live.is_empty()
     {
+        // A patch of an incremental image reads the previous output's
+        // link-edit data and unwind tables: have the system fetch them
+        // while the inputs are checked.
+        if incremental {
+            bald_macho_incr::patch::read_tables_ahead(output);
+        }
         let verdict = cached_foreign_relink(input_context.cache_read(), inputs, !incremental);
         // A renamed input the debug map names needs its new path there, as
         // rustc renames its objects every build: a patch with no changed
@@ -658,7 +664,11 @@ fn link_inner(
             output_transaction.reuse_in_place_only_when_unused();
         }
         let (file, _) = bald_output_io::open_output(output, output_transaction)?;
-        file.set_len(0).with_context(|| format!("cannot truncate output file {}", output.display()))?;
+        // Only a reused file needs emptying: on ext4 (auto_da_alloc), a file
+        // truncated to zero flushes on close, synchronously.
+        if file.metadata().is_ok_and(|metadata| metadata.len() != 0) {
+            file.set_len(0).with_context(|| format!("cannot truncate output file {}", output.display()))?;
+        }
         file
     };
     // A later link may patch this output only if the link writes nothing

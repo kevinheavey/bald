@@ -403,9 +403,10 @@ pub enum OutputMode {
 /// Write a fully assembled output through the same ownership protocol as the
 /// mmap writer.
 ///
-/// Modern Windows copies large local outputs through a mapping in parallel. Other hosts keep one
-/// serial `write_all`: on macOS parallel `pwrite` was slower, and a writable output mmap was
-/// byte-correct but macOS refused to execute the signed vnode.
+/// Modern Windows and Linux copy large local outputs through a mapping in parallel. On Linux a
+/// buffered `write_all` fills the page cache under the inode lock, on one thread (24 ms of a 38 MB
+/// image; 16 ms mapped). macOS keeps one serial `write_all`: parallel `pwrite` was slower, and a
+/// writable output mmap was byte-correct but macOS refused to execute the signed vnode.
 pub fn write_file(path: &Path, bytes: &[u8], transaction: &OutputTransaction, mode: OutputMode) -> Result<()> {
     write_file_mode(path, bytes, transaction, mode, true)
 }
@@ -443,8 +444,33 @@ fn write_file_mode(
         transaction.state().mappings.push(map);
         return Ok(());
     }
-    file.set_len(0).map_err(|error| io_msg(error, format!("cannot truncate output file {}", path.display())))?;
+    // Not for an image written beside PDB or record work: the copy would
+    // take the workers that work needs.
+    #[cfg(target_os = "linux")]
+    if reuse && bytes.len() >= 16 * 1024 * 1024 && rayon::current_num_threads() > 1 {
+        use rayon::prelude::*;
+        file.set_len(bytes.len() as u64)
+            .map_err(|error| io_msg(error, format!("cannot size output file {}", path.display())))?;
+        // SAFETY: a transaction-owned output file, sized before mapping, with
+        // no concurrent writers. Rayon splits the mapping into disjoint ranges.
+        let mut map = unsafe { MmapMut::map_mut(&file) }
+            .map_err(|error| io_msg(error, format!("cannot mmap output file {}", path.display())))?;
+        map.par_chunks_mut(1024 * 1024)
+            .zip(bytes.par_chunks(1024 * 1024))
+            .for_each(|(output, input)| output.copy_from_slice(input));
+        transaction.state().mappings.push(map);
+        if mode == OutputMode::Executable {
+            use std::os::unix::fs::PermissionsExt;
+            file.set_permissions(std::fs::Permissions::from_mode(bald_output_stage::output_mode(true)))
+                .map_err(|error| io_msg(error, format!("cannot set permissions on {}", path.display())))?;
+        }
+        return Ok(());
+    }
+    // Write, then cut any older tail: on ext4 (auto_da_alloc), a file
+    // truncated to zero flushes on close, synchronously (60 ms for 38 MB).
     file.write_all(bytes).map_err(|error| io_msg(error, format!("cannot write {}", path.display())))?;
+    file.set_len(bytes.len() as u64)
+        .map_err(|error| io_msg(error, format!("cannot truncate output file {}", path.display())))?;
     #[cfg(unix)]
     if mode == OutputMode::Executable {
         use std::os::unix::fs::PermissionsExt;

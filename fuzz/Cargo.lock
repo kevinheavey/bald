@@ -2138,7 +2138,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-name"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "bald-binary-read",
  "bald-rustc-unit-name",
@@ -3209,7 +3209,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-io"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "bald-error",
@@ -3753,7 +3753,7 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-types"
-version = "2.0.0"
+version = "1.0.0"
 dependencies = [
  "bald-elf-types",
  "bald-global-name",
