@@ -165,6 +165,13 @@ pub fn invalid_name_table(script: Option<&Sections>, lld: bool) -> bool {
         .is_some_and(|script| matches!(script.place(script.linker_file(), b".shstrtab", 0), Some(Place::Discard)))
 }
 
+/// A script discards `.got` although the link made GOT entries: code would
+/// address slots that are not in the image (LLD #62292 wrote a broken PIE).
+pub fn discards_needed_got(script: Option<&Sections>, entries: bool) -> bool {
+    entries
+        && script.is_some_and(|script| matches!(script.place(script.linker_file(), b".got", 0), Some(Place::Discard)))
+}
+
 /// INSERT data-only descriptions take the anchor's allocation/write policy.
 pub fn insert_flags(script: &Sections, sections: &[OutputSection]) -> u64 {
     script

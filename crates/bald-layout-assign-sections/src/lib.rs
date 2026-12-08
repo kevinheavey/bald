@@ -285,6 +285,9 @@ pub fn prepare<'link>(
     if bald_layout_script_flags::invalid_name_table(opts.script, opts.lld) {
         anyhow::bail!("discarding .shstrtab section is not allowed");
     }
+    if bald_layout_script_flags::discards_needed_got(opts.script, !shape.got.entries.is_empty()) {
+        anyhow::bail!("discarding .got section is not allowed: the link needs GOT entries");
+    }
     let pic = pie || shared;
     let default_base = match opts.arch {
         Arch::X86_64 | Arch::Aarch64 | Arch::Aarch64Be if opts.lld && opts.headerless => 0x20_0000,

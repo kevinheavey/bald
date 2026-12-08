@@ -247,7 +247,6 @@ fn lld_60599_merged_exidx_fits_its_memory_region() {
 /// refused with a diagnostic or keep a usable GOT; it must not crash or emit
 /// dynamic relocations aimed outside every section.
 #[test]
-#[ignore = "Bald shares LLD #62292: as ld.lld it discards .got yet emits GOT-relative code and an R_ARM_RELATIVE at offset 0"]
 fn lld_62292_discarding_got_is_not_silently_broken() {
     let target = "armv7a-linux-androideabi21";
     if !clang_targets(target, false) {
