@@ -197,12 +197,19 @@ def archive_dead_demand(work, driver):
 
 
 def weak_archive(work, driver, cold_selected):
-    entry = function("_start", "call choose\nmov slot(%rip),%rax\ntest %rax,%rax\nsetne %dil\nmovzbl %dil,%edi\nmov $60,%eax\nsyscall")
+    # The direct input reads an absolute address. A permanently selected
+    # archive reader reconstructs that address from a PC32 field; it also
+    # contains a PLT32 call after its return. BFD checks all three fields.
+    entry = function("_start", "call choose\ncall observe\ncmp slot(%rip),%rax\njne 1f\ntest %rax,%rax\n"
+                     "setne %dil\nmovzbl %dil,%edi\njmp 2f\n1: mov $99,%edi\n2: mov $60,%eax\nsyscall")
     pointer = '.weak optional\n.section .rodata.slot,"a",@progbits\n.globl slot\nslot: .quad optional\n'
     assemble(work, "entry", entry + pointer)
+    observer = function("observe", "lea relative(%rip),%rdx\nmovslq (%rdx),%rax\nadd %rdx,%rax\nret\ncall optional@PLT")
+    relative = '.weak optional\n.section .rodata.relative,"a",@progbits\n.globl relative\nrelative: .long optional - .\n'
+    assemble(work, "observer", observer + relative)
     member = function("optional", "ret").replace(".globl optional", ".weak optional")
     assemble(work, "member", member)
-    subprocess.run(["ar", "rcs", "lib.a", "member.o"], cwd=work, check=True)
+    subprocess.run(["ar", "rcs", "lib.a", "member.o", "observer.o"], cwd=work, check=True)
     env = dict(os.environ, BALD_CACHE=str(work / "cache"), BALD_INTERNAL_REPLACE_SPACING="0")
     revisions = [cold_selected, not cold_selected, cold_selected, not cold_selected]
     for stage, wanted in enumerate(revisions):
