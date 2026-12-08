@@ -3022,6 +3022,7 @@ dependencies = [
  "bald-elf-replace-refused",
  "bald-elf-replace-reloc",
  "bald-elf-replace-relr",
+ "bald-elf-replace-replan",
  "bald-elf-replace-resolve",
  "bald-elf-replace-riscv",
  "bald-elf-replace-room",
@@ -3672,6 +3673,14 @@ dependencies = [
  "bald-elf-replace-image",
  "bald-elf-replace-state",
  "bald-elf-types",
+]
+
+[[package]]
+name = "bald-elf-replace-replan"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-replace-image",
+ "bald-elf-replace-plan",
 ]
 
 [[package]]

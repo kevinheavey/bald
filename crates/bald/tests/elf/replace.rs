@@ -5773,3 +5773,35 @@ fn a_hidden_definition_a_library_shares_a_name_with_is_bound_not_imported() {
     assert!(!log.contains("which the image imports"), "{log}");
     assert_runs_like_fresh(&t, &inputs, &log, "replace");
 }
+
+/// An edit that newly uses a library function from code the link keeps,
+/// and others only from code it collects: the plan that imports them all
+/// is asked again without those nothing kept uses, and the imports left are
+/// numbered as a full link numbers them.
+#[test]
+fn imports_only_collected_code_uses_are_settled_without_planning_again() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let mut t = TestDir::new();
+    let main = t.obj("main.c", MAIN, FLAGS);
+    let lib = |extra: &str, body: &str| {
+        format!(
+            "#include <pwd.h>\n#include <unistd.h>\n#include <stddef.h>\n{extra}\n\
+             int value(int x) {{ return {body}; }} const char *greet(void) {{ return \"hi\"; }}"
+        )
+    };
+    t.obj("lib.c", &lib("", "x * 5"), FLAGS);
+    let inputs = [main, t.path("lib.o")];
+    assert_eq!(route(&link(&t, &inputs, false).1), "full");
+    let collected = "int unused_lookup(void) { endpwent(); return getpwnam(\"root\") != NULL; }";
+    t.obj("lib.c", &lib(collected, "x * 5 + (getpagesize() > 0)"), FLAGS);
+    let (_, log) = link(&t, &inputs, false);
+    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+    let dynsym = |image: &str| {
+        let out = Command::new("readelf").args(["--dyn-syms", "-W"]).arg(t.path(image)).output().unwrap();
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    let syms = dynsym("out");
+    assert!(syms.contains("getpagesize") && !syms.contains("getpwnam") && !syms.contains("endpwent"), "{syms}");
+}

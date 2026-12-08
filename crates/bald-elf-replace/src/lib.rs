@@ -237,7 +237,11 @@ pub fn patch(
         unfold: movable.clone(),
         template: options.template.map(|order| changed.iter().map(|c| order.get(&c.key).copied()).collect()),
     };
-    let mut plan = bald_elf_replace_plan::plan(image, &objects, &mut areas, &options)?;
+    let shared = options.shared.is_some();
+    let keys = || changed.iter().map(|c| c.key.as_str());
+    let mut plan = bald_elf_replace_replan::take_or(keys(), shared, &options.imports, &mut areas, |areas| {
+        bald_elf_replace_plan::plan(image, &objects, areas, &options)
+    })?;
     if plan.retemplate {
         return Err(Refused::Template);
     }
@@ -251,8 +255,14 @@ pub fn patch(
     if let moves @ [_, ..] = moves(&plan).as_slice() {
         return Err(Refused::Moves(moves.to_vec()));
     }
+    // Asked before resolution, which it does not read.
+    if let Some(Err(refused)) = kept.map(|kept| kept(&objects, &plan)) {
+        if matches!(refused, Refused::Retry) && !shared {
+            bald_elf_replace_replan::leave(keys(), plan, areas, &options.imports);
+        }
+        return Err(refused);
+    }
     bald_elf_replace_resolve::resolve(image, &objects, &mut areas, &options, &mut plan)?;
-    kept.map_or(Ok(()), |kept| kept(&objects, &plan))?;
     let loads = options_stands.map(|stands| bald_elf_replace_riscv::exports(image, &objects, &plan, stands));
     let loads = loads.transpose()?.unwrap_or_default();
     // An AArch64 link says of its procedure linkage table, in dynamic

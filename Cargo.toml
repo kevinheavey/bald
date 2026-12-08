@@ -273,6 +273,7 @@ bald-elf-replace-properties = { path = "crates/bald-elf-replace-properties", ver
 bald-elf-replace-quiet = { path = "crates/bald-elf-replace-quiet", version = "1.0.0" }
 bald-elf-replace-reach = { path = "crates/bald-elf-replace-reach", version = "1.0.0" }
 bald-elf-replace-refused = { path = "crates/bald-elf-replace-refused", version = "1.0.0" }
+bald-elf-replace-replan = { path = "crates/bald-elf-replace-replan", version = "1.0.0" }
 bald-elf-replace-relink = { path = "crates/bald-elf-replace-relink", version = "1.0.0" }
 bald-elf-replace-reloc = { path = "crates/bald-elf-replace-reloc", version = "1.0.0" }
 bald-elf-replace-reloc-aarch64 = { path = "crates/bald-elf-replace-reloc-aarch64", version = "1.0.0" }
