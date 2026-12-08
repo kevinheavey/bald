@@ -35,7 +35,16 @@ fn shared_definitions_size_a_common_as_the_references_do() {
             let source =
                 format!("{section}\n.globl value\n{weak}.type value,@object\n.size value,64\nvalue: .zero 64\n");
             let library = t.dso(&gnu_ld(), "provider", &source);
+            let initialized = section == ".data" && weak.is_empty();
             for pair in pairs(&t) {
+                if initialized && pair[0] == reference_lld_path(Flavor::LdLld) {
+                    // LLD allocates a 64-byte COMMON, losing the library's
+                    // initial value; bald's ld.lld binds `value` to the
+                    // library's definition, as GNU ld does (LLD #73693).
+                    t.link_ok(&pair[1], &["entry.o", &common, &library]);
+                    assert_eq!(t.symbol("value")[6], "UND", "{}", t.readelf("-sW"));
+                    continue;
+                }
                 t.agree(&pair, &["entry.o", &common, &library], |t| t.symbol_size("value"));
             }
         }

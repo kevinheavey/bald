@@ -35,7 +35,6 @@ fn lld_135223_relocatable_link_keeps_commons_without_common_section() {
 /// LLD #155116: GNU ld's `--fix-cortex-a53-835769` (passed by GCC built with
 /// `--enable-fix-cortex-a53-835769`) is an unknown argument to LLD.
 #[test]
-#[ignore = "Bald shares LLD #155116: ld.lld mode rejects --fix-cortex-a53-835769"]
 fn lld_155116_fix_cortex_a53_835769_is_accepted() {
     let Some(c) = Case::new(&["llvm-mc"]) else { return };
     let Some(object) = c.mc("aarch64", "a.s", ".globl _start\n_start: ret\n", &[]) else { return };
@@ -46,7 +45,6 @@ fn lld_155116_fix_cortex_a53_835769_is_accepted() {
 /// and R_ARM_TLS_CALL/R_ARM_THM_TLS_CALL) are "unknown relocations" to LLD;
 /// GNU ld links them into an R_ARM_TLS_DESC dynamic relocation.
 #[test]
-#[ignore = "Bald shares LLD #155215: ld.lld mode refuses Arm TLS descriptor relocations"]
 fn lld_155215_arm_tls_descriptors_in_shared_library() {
     let gcc = "arm-linux-gnueabihf-gcc";
     let Some(c) = Case::new(&[gcc, "llvm-readelf"]) else { return };

@@ -95,10 +95,18 @@ impl<'a> Archive<'a> {
             })?;
             let name_bytes = header.name_field().trim_ascii_end();
             let name = std::str::from_utf8(name_bytes).unwrap_or("<native-name>");
-            let size_text =
-                std::str::from_utf8(header.size_field()).context("archive member size is not ASCII")?.trim();
-            let size: usize =
-                size_text.parse().with_context(|| format!("invalid archive member size `{size_text}` at {off:#x}"))?;
+            // Digits then spaces, as every archiver writes, without UTF-8
+            // checks; anything else takes the general parse and its errors.
+            let size = match bald_ar::decimal_field(header.size_field()) {
+                Some(size) => size,
+                None => {
+                    let size_text =
+                        std::str::from_utf8(header.size_field()).context("archive member size is not ASCII")?.trim();
+                    size_text
+                        .parse()
+                        .with_context(|| format!("invalid archive member size `{size_text}` at {off:#x}"))?
+                }
+            };
             let body_off = header.body_start();
             let external = thin && !matches!(name, "/" | "//" | "/SYM64/" | "");
             let stored_size = if external { 0 } else { size };
@@ -195,7 +203,7 @@ impl<'a> Archive<'a> {
         if let Some((_, offset)) = index.iter().find(|(_, offset)| !member_offsets.contains(offset)) {
             bail!("archive symbol index names missing member at {offset:#x}");
         }
-        let mut seen = rustc_hash::FxHashMap::default();
+        let mut seen = rustc_hash::FxHashMap::with_capacity_and_hasher(names.len(), Default::default());
         let mut shared = Vec::new();
         for (at, name) in names.iter().enumerate() {
             if let Some(first) = seen.insert(name.clone(), at) {
@@ -271,7 +279,10 @@ fn member_name<'a>(field: &'a [u8], long_names: &'a [u8]) -> Option<&'a [u8]> {
     let Some(offset) = field.strip_prefix(b"/") else {
         return Some(field.strip_suffix(b"/").unwrap_or(field));
     };
-    let offset = std::str::from_utf8(offset).ok()?.trim().parse::<usize>().ok()?;
+    let offset = match bald_ar::decimal_field(offset) {
+        Some(offset) => offset,
+        None => std::str::from_utf8(offset).ok()?.trim().parse::<usize>().ok()?,
+    };
     let entry = long_names.get(offset..)?;
     let end = bald_ar::long_name_end(entry, 0)?;
     Some(&entry[..end])

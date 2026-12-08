@@ -1,5 +1,3 @@
-#![cfg(target_os = "linux")]
-
 use bald_binary_read::endian::{ByteOrder, Le};
 use std::path::{Path, PathBuf};
 use std::process::Command;

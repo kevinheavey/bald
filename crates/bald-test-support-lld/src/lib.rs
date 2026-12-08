@@ -235,6 +235,18 @@ fn check_version(ld_lld: &Path, rust_lld: &Path) {
     );
 }
 
+/// Pass `flags` to an LLVM tool (or bald) as written. On Windows LLVM expands
+/// a wildcard argument (`-unexported_symbol '*'`) against the working
+/// directory, but not one in a response file, which goes to `rsp` then.
+pub fn args_verbatim(command: &mut Command, flags: &[&str], rsp: &Path) {
+    if cfg!(windows) && flags.iter().any(|flag| flag.contains(['*', '?'])) {
+        std::fs::write(rsp, flags.iter().map(|flag| format!("\"{flag}\"\n")).collect::<String>()).unwrap();
+        command.arg(format!("@{}", rsp.display()));
+    } else {
+        command.args(flags);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Flavor, reference_lld, reference_lld_override};

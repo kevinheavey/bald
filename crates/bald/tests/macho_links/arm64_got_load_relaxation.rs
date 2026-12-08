@@ -1,4 +1,3 @@
-#![cfg(target_os = "linux")]
 //! An arm64 GOT load of a symbol the image defines needs no `__got` slot:
 //! ld64.lld relaxes `ldr xN, [xN, sym@GOTPAGEOFF]` to an `add`, and with
 //! linker optimization hints relaxes further.

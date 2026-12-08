@@ -7,7 +7,6 @@ use crate::setup;
 /// rejected with only "function named more than once"; the diagnostic should
 /// say which function (its index or names) is affected.
 #[test]
-#[ignore = "Bald shares LLD #61555: the duplicate-name error names neither the function index nor its names"]
 fn lld_61555_duplicate_function_name_diagnostic_names_the_function() {
     let Some(t) = setup(&["yaml2obj"]) else { return };
     let object = t.yaml(
@@ -67,7 +66,6 @@ Sections:
 /// uleb128"; it should be diagnosed rather than crash or yield an invalid
 /// module.
 #[test]
-#[ignore = "Bald shares LLD #63811: it accepts the malformed body and writes a module that does not validate"]
 fn lld_63811_function_body_without_functype_is_diagnosed() {
     let Some(t) = setup(&["llvm-mc"]) else { return };
     let object = t.mc(

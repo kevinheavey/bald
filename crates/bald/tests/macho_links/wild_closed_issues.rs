@@ -1,8 +1,6 @@
 //! Mach-O reproducers from closed Wild linker issues
 //! (github.com/wild-linker/wild), linked against a libSystem text stub so
 //! they run without an SDK. Each is checked against the reference ld64.lld.
-#![cfg(target_os = "linux")]
-
 use crate::support::macho_tools;
 use bald_test_support_base::bald_executable;
 use bald_test_support_macho::macho::{Md, ld64, llvm_tool};

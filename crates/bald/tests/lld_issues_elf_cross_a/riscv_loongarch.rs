@@ -12,7 +12,6 @@ use crate::support::{
 /// floating-point ABI"). GNU ld exempts objects without code from the
 /// float-ABI check; the final link must succeed with the double-float ABI.
 #[test]
-#[ignore = "Bald shares LLD #51490: as ld.lld it refuses to link a -b binary object (e_flags 0) with ilp32d code"]
 fn lld_51490_binary_blob_links_with_double_float_code() {
     let triple = "riscv32";
     if !mc_targets(triple) {

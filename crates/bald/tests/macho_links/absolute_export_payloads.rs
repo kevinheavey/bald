@@ -1,4 +1,3 @@
-#![cfg(target_os = "linux")]
 //! An absolute symbol's export-trie payload at a nonzero image base,
 //! compared with ld64.lld.
 

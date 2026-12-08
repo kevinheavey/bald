@@ -51,7 +51,6 @@ fn lld_41071_shared_link_resolves_local_data_without_got_import() {
 /// exported; the object marks it exported, so the module should export it
 /// as `yellow` even though the C symbol is local.
 #[test]
-#[ignore = "Bald shares LLD #44867: the export_name of a local (static) function is dropped"]
 fn lld_44867_export_name_on_static_function_is_exported() {
     let Some(t) = setup(&["clang"]) else { return };
     let object = t.clang(
@@ -70,7 +69,6 @@ fn lld_44867_export_name_on_static_function_is_exported() {
 /// resolving undefined symbols to zero, but the address of an undefined
 /// function becomes a table slot holding a trap stub instead of null.
 #[test]
-#[ignore = "Bald shares LLD #60806: ignored undefined function's address is a trap-stub table slot, not null"]
 fn lld_60806_ignore_all_function_address_is_null() {
     let Some(t) = setup(&["clang"]) else { return };
     let object = t.clang(
@@ -114,7 +112,6 @@ fn lld_63207_single_dash_shared_needs_no_entry() {
 /// conventions), yet wasm-ld reports "undefined symbol: table" where the same
 /// object with an explicit name links.
 #[test]
-#[ignore = "Bald shares LLD #198509: a table import symbol without an explicit name is reported undefined"]
 fn lld_198509_table_import_without_explicit_name_links() {
     let Some(t) = setup(&["yaml2obj"]) else { return };
     let yaml = |flags: &str| {

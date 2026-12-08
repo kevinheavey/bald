@@ -1,5 +1,3 @@
-#![cfg(target_os = "linux")]
-
 use crate::support::{link, target};
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_macho::image::symbol_table;

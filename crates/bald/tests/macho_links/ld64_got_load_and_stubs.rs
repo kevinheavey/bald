@@ -1,5 +1,3 @@
-#![cfg(target_os = "linux")]
-
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_macho::image::{read_at_vmaddr, section};
 use bald_test_support_macho::macho::{Md, Sdk, have_tools, sym_addr};
@@ -160,6 +158,8 @@ fn arm64_small_selector_stub_loads_the_selector_and_branches_to_dispatcher() {
     }
 }
 
+// Mach-O patches are Unix-only.
+#[cfg(unix)]
 #[test]
 fn retained_weak_exports_keep_both_weak_header_flags_without_references() {
     if !have_tools() {

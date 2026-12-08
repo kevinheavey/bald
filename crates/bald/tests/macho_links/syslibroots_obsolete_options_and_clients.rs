@@ -1,4 +1,3 @@
-#![cfg(target_os = "linux")]
 //! `-syslibroot` search, obsolete and ignored ld64 options with their
 //! operands, and client-restricted libraries, compared with ld64.lld; each
 //! bald link also matches its fresh incremental twin.

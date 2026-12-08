@@ -35,7 +35,7 @@ pub fn have_arm64_clang() -> bool {
     // The `-` is the input (empty stdin); it must appear exactly once, or
     // clang refuses `-o` with multiple inputs and every Mach-O test skips.
     let clang = Command::new("clang")
-        .args(["-target", ARM64, "-x", "c", "-c", "-", "-o", "/dev/null"])
+        .args(["-target", ARM64, "-x", "c", "-c", "-", "-o", if cfg!(windows) { "NUL" } else { "/dev/null" }])
         .stdin(std::process::Stdio::null())
         .output();
     matches!(clang, Ok(o) if o.status.success())

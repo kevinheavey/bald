@@ -1,4 +1,3 @@
-#![cfg(target_os = "linux")]
 //! Mach-O `-r` keeps the inputs' linker optimization hints, at their
 //! instructions' new addresses, as ld64 does: a final link of the partial
 //! object can then relax the code as a direct link would.

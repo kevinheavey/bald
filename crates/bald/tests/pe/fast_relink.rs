@@ -924,6 +924,76 @@ fn new_local_type_graphs_grow_and_shrink_without_renumbering_other_modules() {
     }
 }
 
+/// Edits that add or remove an export, export a new function, or make a
+/// function static change the export table: whether the relink patches or
+/// links in full, the image and PDB are a cacheless link's.
+#[test]
+fn export_and_visibility_edits_relink_to_a_full_links_outputs() {
+    if !tools() {
+        return;
+    }
+    let t = P::new();
+    let exports = |image: &str| -> Vec<String> {
+        readobj(&["--coff-exports"], &t.path(image))
+            .lines()
+            .filter_map(|line| line.trim().strip_prefix("Name: ").map(str::to_owned))
+            .collect()
+    };
+    let extra = ["/pdbaltpath:app.pdb"];
+    // The export directory names the image, so the cacheless link writes an
+    // `app.exe` too, in a directory of its own.
+    fs::create_dir(t.path("scratch")).unwrap();
+    let scratch = |object: &Path| {
+        let mut command = Command::new(bald_executable());
+        command
+            .args(["--no-fork", "/incremental", "/entry:entry", "/subsystem:console", "/nodefaultlib", "/debug:full"])
+            .arg(format!("/out:{}", t.path("scratch/app.exe").display()))
+            .arg(format!("/pdb:{}", t.path("scratch/app.pdb").display()))
+            .arg(object)
+            .args(extra)
+            .env("BALD_CACHE", "0");
+        assert_ok(&command.output().unwrap());
+        read(&t, "scratch/app.exe")
+    };
+    const A: &str = "__declspec(dllexport) int a(void){return 1;}\n";
+    const B: &str = "int b(void){return 2;}\n";
+    let variants: [(String, &[&str]); 6] = [
+        (format!("{A}{B}"), &["a"]),
+        (format!("{A}__declspec(dllexport) {B}"), &["a", "b"]),
+        (format!("{A}static {B}int c(void){{return b();}}\n"), &["a"]),
+        (format!("{A}{B}__declspec(dllexport) int z(void){{return 9;}}\n"), &["a", "z"]),
+        (format!("__declspec(dllexport) int a(void){{return 11;}}\n{B}"), &["a"]),
+        (format!("{A}{B}"), &["a"]),
+    ];
+    let program = |body: &str| format!("{body}int entry(void){{volatile int value=42;return value;}}\n");
+    let object = cv(&t, "entry.c", &program(&variants[0].0));
+    link(&t, &object, &extra);
+    for (body, names) in &variants[1..] {
+        cv(&t, "entry.c", &program(body));
+        link(&t, &object, &extra);
+        assert!(read(&t, "app.exe") == scratch(&object), "{body}: the relinked image differs from a cacheless link's");
+        assert_eq!(exports("app.exe"), *names, "{body}");
+        assert_exit(&t, 42);
+    }
+}
+
+/// /brepro hashes the image into its timestamp, which a patch would leave
+/// stale: edits link in full, and say why.
+#[test]
+fn reproducible_links_say_why_they_link_in_full() {
+    if !tools() {
+        return;
+    }
+    let t = P::new();
+    let object = t.cc("entry.c", "int entry(void){return 42;}");
+    link(&t, &object, &["/brepro"]);
+    t.cc("entry.c", "int entry(void){return 7;}");
+    let relinked = link(&t, &object, &["/brepro"]);
+    assert_full(&relinked, "a /brepro edit");
+    assert!(stderr(&relinked).contains("/brepro, /release and /order links are always full"), "{}", stderr(&relinked));
+    assert_exit(&t, 7);
+}
+
 #[test]
 fn new_types_reuse_prefixes_and_reindex_later_modules() {
     if !tools() {

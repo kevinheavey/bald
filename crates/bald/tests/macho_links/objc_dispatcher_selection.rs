@@ -1,4 +1,3 @@
-#![cfg(target_os = "linux")]
 //! `_objc_msgSend$<selector>` stubs bind the winning `_objc_msgSend`
 //! (strong, weak, archived, aliased or imported) and yield to explicit
 //! selector definitions, in retained and fresh links as in ld64.lld.

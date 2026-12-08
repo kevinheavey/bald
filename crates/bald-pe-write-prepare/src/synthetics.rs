@@ -219,7 +219,9 @@ fn add_edata_section(sections: &mut SectionPlan<'_>, exports: &ExportPlan) -> Op
             sections,
             b".edata",
             IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ,
-            4,
+            // Unaligned, as lld-link's export chunks are where `.edata`
+            // merges into `.rdata`; GNU ld keeps it a page-aligned section.
+            1,
             edata.size,
             false,
         )
