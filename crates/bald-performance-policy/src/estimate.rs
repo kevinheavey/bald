@@ -26,6 +26,13 @@ pub const PRODUCTION: EstimatePolicy = EstimatePolicy {
 };
 
 impl EstimatePolicy {
+    /// Each direct file and each dynamic library occupies a separate input.
+    #[inline]
+    pub fn may_be_small_dynamic(self, inputs: usize) -> bool {
+        (self.small_dynamic_min_direct_files + self.small_dynamic_min_libraries..=self.small_dynamic_max_inputs)
+            .contains(&inputs)
+    }
+
     #[inline]
     pub fn small_dynamic_link(
         self,

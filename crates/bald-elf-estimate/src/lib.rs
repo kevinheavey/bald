@@ -224,6 +224,25 @@ fn object_file(input: &Input) -> bool {
     }
 }
 
+fn small_dynamic_inputs(inputs: &[Input]) -> bool {
+    let (mut direct_files, mut dynamic_libraries) = (0usize, 0usize);
+    for input in inputs {
+        let library = match &input.kind {
+            InputKind::Lib(_) | InputKind::Framework(_) => true,
+            InputKind::File(path) if names_shared_library(path) => true,
+            InputKind::ScriptFile(file) if file.path.to_str().is_some_and(names_shared_library) => true,
+            InputKind::File(_) | InputKind::NativeFile(_) | InputKind::ScriptFile(_) => {
+                direct_files += 1;
+                false
+            }
+        };
+        if library && !input.link_static && !input.whole_archive {
+            dynamic_libraries += 1;
+        }
+    }
+    is_small_dynamic_link(inputs.len(), direct_files, dynamic_libraries, 0)
+}
+
 pub fn input_bytes_estimate(inputs: &[Input], allow_archive_rescue: bool) -> InputEstimate {
     input_bytes_estimate_with_sizes(inputs, allow_archive_rescue, None)
 }
@@ -248,29 +267,14 @@ pub fn input_bytes_estimate_with_sizes(
     // references (a shared library named by path is one too; static and
     // whole-archive ones are object work) to recognize it once the real
     // file bytes are known.
-    let (mut direct_files, mut dynamic_libraries) = (0usize, 0usize);
-    for input in inputs {
-        let library = match &input.kind {
-            InputKind::Lib(_) | InputKind::Framework(_) => true,
-            InputKind::File(path) if names_shared_library(path) => true,
-            InputKind::ScriptFile(file) if file.path.to_str().is_some_and(names_shared_library) => true,
-            InputKind::File(_) | InputKind::NativeFile(_) | InputKind::ScriptFile(_) => {
-                direct_files += 1;
-                false
-            }
-        };
-        if library && !input.link_static && !input.whole_archive {
-            dynamic_libraries += 1;
-        }
-    }
-    let mut small_dynamic_link = is_small_dynamic_link(inputs.len(), direct_files, dynamic_libraries, 0);
+    let mut small_dynamic_link = ESTIMATE_POLICY.may_be_small_dynamic(inputs.len()) && small_dynamic_inputs(inputs);
     let mut direct_file_bytes = 0u64;
     let mut total = 0u64;
     let mut head_bytes = 0u64;
     let mut priced = 0usize;
     for input in inputs {
         let bytes = input_size_estimate(primed, input);
-        if object_file(input) {
+        if small_dynamic_link && object_file(input) {
             direct_file_bytes = direct_file_bytes.saturating_add(bytes);
             if !ESTIMATE_POLICY.small_dynamic_direct_bytes(direct_file_bytes) {
                 small_dynamic_link = false;

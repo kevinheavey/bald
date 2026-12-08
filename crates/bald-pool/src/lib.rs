@@ -163,15 +163,67 @@ pub fn prefer_serial_huge_pages(
     workers: Option<usize>,
     inputs: &[bald_args_common::Input],
 ) -> Option<bald_elf_estimate::PrimedSizes> {
-    if workers != Some(1) {
-        return None;
-    }
-    let (sample, bytes) = bald_elf_estimate::PrimedSizes::prefix(inputs, 64, 1 << 20);
+    let (sample, bytes) = serial_input_sample(workers, inputs)?;
+    advise_serial_pages(bytes);
+    Some(sample)
+}
+
+/// Query the one-worker allocator's bounded prefix once, including when
+/// startup also needs these sizes to estimate the pool.
+fn serial_input_sample(
+    workers: Option<usize>,
+    inputs: &[bald_args_common::Input],
+) -> Option<(bald_elf_estimate::PrimedSizes, u64)> {
+    (workers == Some(1)).then(|| bald_elf_estimate::PrimedSizes::prefix(inputs, 64, 1 << 20))
+}
+
+fn advise_serial_pages(bytes: u64) {
     if bytes >= 1 << 20 {
         bald_memory_advice::configure(bytes);
         bald_bumpalloc::prefer_huge_pages();
     }
-    Some(sample)
+}
+
+/// Prices collected during startup belong to this one command. Memory advice
+/// takes effect only after the total size and worker policy have been chosen.
+pub struct StartupPricing {
+    pub primed: Option<bald_elf_estimate::PrimedSizes>,
+    serial_bytes: Option<u64>,
+}
+
+impl StartupPricing {
+    pub fn new(inputs: &[bald_args_common::Input], sample_workers: Option<usize>) -> Self {
+        let (primed, serial_bytes) = serial_input_sample(sample_workers, inputs).unzip();
+        Self { primed, serial_bytes }
+    }
+
+    pub fn estimate(
+        &self,
+        inputs: &[bald_args_common::Input],
+        archive_rescue: bool,
+    ) -> bald_elf_estimate::InputEstimate {
+        bald_elf_estimate::input_bytes_estimate_with_sizes(inputs, archive_rescue, self.primed.as_ref())
+    }
+
+    pub fn price_all(&mut self, inputs: &[bald_args_common::Input]) -> u64 {
+        if let Some(all) = bald_elf_estimate::prime_input_sizes(inputs) {
+            self.primed = Some(all);
+        }
+        inputs
+            .iter()
+            .map(|input| bald_elf_estimate::input_size_estimate(self.primed.as_ref(), input))
+            .fold(0, u64::saturating_add)
+    }
+
+    pub fn advise_serial(&mut self, workers: Option<usize>, inputs: &[bald_args_common::Input]) {
+        if workers == Some(1) {
+            if let Some(bytes) = self.serial_bytes {
+                advise_serial_pages(bytes);
+            } else {
+                self.primed = prefer_serial_huge_pages(workers, inputs);
+            }
+        }
+    }
 }
 
 /// Below this many input bytes an automatic one-shot link runs on one
