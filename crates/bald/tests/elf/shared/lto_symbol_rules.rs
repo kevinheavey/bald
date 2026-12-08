@@ -283,3 +283,35 @@ fn ir_definitions_a_shared_library_references_stay_exported() {
         }
     }
 }
+
+/// Mold #1785: a strong native definition followed by a strong IR one of
+/// the same function linked silently (the native copy won), while the
+/// reverse order was a duplicate-symbol error. Both orders are duplicates.
+#[test]
+fn mold_1785_native_and_ir_strong_duplicates_are_diagnosed_in_either_order() {
+    for (cc, flag) in lto_modes() {
+        let t = TestDir::new();
+        let main = compile_with(&t, cc, &["-O2"], "main.c", "int f(void);\nint main(void) { return f(); }\n");
+        let native = compile_with(&t, cc, &["-O2"], "native.c", "int f(void) { return 1; }\n");
+        let ir = compile_with(&t, cc, &["-O2", flag], "ir.c", "int f(void) { return 2; }\n");
+        // GCC's plugin is GNU ld's; LLVMgold IR links under either personality.
+        let personalities: &[bool] = if cc == "gcc" { &[false] } else { &[false, true] };
+        for &lld in personalities {
+            for inputs in [[&native, &ir], [&ir, &native]] {
+                let out = personality_driver(&t, cc, lld)
+                    .args(["-O2", flag])
+                    .arg(&main)
+                    .args(inputs)
+                    .arg("-o")
+                    .arg(t.path("dup.out"))
+                    .output()
+                    .unwrap();
+                let stderr = String::from_utf8_lossy(&out.stderr);
+                assert!(
+                    !out.status.success() && stderr.contains("duplicate symbol"),
+                    "{cc} {flag} lld={lld} {inputs:?}: {stderr}"
+                );
+            }
+        }
+    }
+}

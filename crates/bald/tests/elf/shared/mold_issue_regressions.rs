@@ -597,3 +597,206 @@ fn mold_1765_aarch64_tlsle_hi12_is_refused_in_shared_output() {
         assert_lld_refuses_local_exec_in_shared(&t, &object, relocation);
     }
 }
+
+/// Mold #1797: `.rela.plt` named `.got.plt` in its sh_info but lacked
+/// SHF_INFO_LINK (flags `A` where GNU ld and LLD write `AI`). Every
+/// relocation section whose sh_info is a section index carries the flag.
+#[test]
+fn mold_1797_rela_plt_has_the_info_link_flag() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    write(&t, "main.c", "#include <stdio.h>\nint main(void) { return puts(\"plt\") < 0; }\n");
+    for lld in [false, true] {
+        for mode in [&["-pie"][..], &["-no-pie"], &["-shared", "-fPIC"]] {
+            let image = t.path("out");
+            output_ok(
+                personality_driver(&t, "gcc", lld).arg("-O2").args(mode).arg(t.path("main.c")).arg("-o").arg(&image),
+                "gcc",
+            );
+            let sections = readelf_ok(&["-SW"], &image);
+            let mut plt = false;
+            for line in sections.lines().filter(|line| line.contains(" RELA ") || line.contains(" REL ")) {
+                // ... Flg Lk Inf Al.
+                let fields: Vec<&str> = line.split_whitespace().collect();
+                let &[.., flags, _, info, _] = fields.as_slice() else {
+                    panic!("{line}");
+                };
+                plt |= line.contains(" .rela.plt ");
+                if info != "0" {
+                    assert!(flags.contains('I'), "lld={lld} {mode:?}: {line}\n{sections}");
+                }
+            }
+            assert!(plt, "lld={lld} {mode:?}: no .rela.plt\n{sections}");
+        }
+    }
+}
+
+/// Mold #1796: `--retain-symbols-file` naming a function that
+/// `--gc-sections` collected made Mold panic while writing `.symtab`. The
+/// link succeeds, and the collected function leaves no symbol behind.
+#[test]
+fn mold_1796_retain_symbols_file_names_a_collected_function() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    let object = compile_with(
+        &t,
+        "cc",
+        &["-std=c17", "-ffunction-sections"],
+        "repro.c",
+        "int unused(void) { return 7; }\nint main(void) { return 0; }\n",
+    );
+    write(&t, "retain.txt", "unused\n");
+    for lld in [false, true] {
+        let program = t.path("program");
+        output_ok(
+            personality_driver(&t, "cc", lld)
+                .arg(&object)
+                .arg("-Wl,--gc-sections")
+                .arg(format!("-Wl,--retain-symbols-file={}", t.path("retain.txt").display()))
+                .arg("-o")
+                .arg(&program),
+            "cc",
+        );
+        assert_eq!(run(&program).status.code(), Some(0), "lld={lld}");
+        let symbols = readelf_ok(&["-sW"], &program);
+        assert!(!symbols.lines().any(|line| line.ends_with(" unused")), "lld={lld}: {symbols}");
+    }
+}
+
+/// Mold #1792: `--defsym sym=-1` failed with "undefined symbol: -1" (as did
+/// `+1` and `0-1`): only an unsigned number counted as a value. GNU ld and
+/// LLD evaluate the expression and define an absolute symbol.
+#[test]
+fn mold_1792_defsym_accepts_signed_values() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    let object = compile_with(&t, "cc", &["-fPIC"], "t.c", "int x;\n");
+    for lld in [false, true] {
+        for (expression, value) in [("-1", u64::MAX), ("+1", 1), ("0-1", u64::MAX), ("-0x10", u64::MAX - 15)] {
+            let library = t.path("t.so");
+            checked(
+                Command::new(personality_linker(&t, lld))
+                    .arg("-shared")
+                    .arg(&object)
+                    .arg("--defsym")
+                    .arg(format!("sym={expression}"))
+                    .arg("-o")
+                    .arg(&library),
+            );
+            let symbols = readelf_ok(&["-sW"], &library);
+            let line = symbols
+                .lines()
+                .find(|line| line.ends_with(" sym"))
+                .unwrap_or_else(|| panic!("lld={lld} sym={expression}: {symbols}"));
+            let fields: Vec<&str> = line.split_whitespace().collect();
+            assert_eq!(
+                (u64::from_str_radix(fields[1], 16).unwrap(), fields[6]),
+                (value, "ABS"),
+                "lld={lld} sym={expression}: {line}"
+            );
+        }
+    }
+}
+
+/// Mold #1789: a local-exec (R_X86_64_TPOFF32) reference to a thread-local
+/// only a shared library defines linked silently, with TP offset 0 and no
+/// PT_TLS, so the program read the TCB. The loader picks a library
+/// variable's offset; GNU ld and LLD refuse the link.
+#[test]
+fn mold_1789_local_exec_tls_against_a_library_variable_is_refused() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    let provider = compile_with(&t, "gcc", &["-fPIC"], "provider.c", "_Thread_local int tvar = 37;\n");
+    let consumer = compile_with(
+        &t,
+        "gcc",
+        &["-fPIE", "-ftls-model=local-exec"],
+        "consumer.c",
+        "extern _Thread_local int tvar;\nint main(void) { return tvar == 37 ? 0 : 1; }\n",
+    );
+    assert!(readelf_ok(&["-rW"], &consumer).contains("R_X86_64_TPOFF32"));
+    let library = t.path("libt.so");
+    output_ok(
+        Command::new("gcc").args(["-shared", "-Wl,-soname,libt.so"]).arg(&provider).arg("-o").arg(&library),
+        "gcc -shared",
+    );
+    for lld in [false, true] {
+        for mode in ["-pie", "-no-pie"] {
+            let out = personality_driver(&t, "gcc", lld)
+                .arg(mode)
+                .arg(&consumer)
+                .arg(&library)
+                .arg("-o")
+                .arg(t.path("out"))
+                .output()
+                .unwrap();
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            assert!(
+                !out.status.success() && stderr.contains("R_X86_64_TPOFF32") && stderr.contains("tvar"),
+                "lld={lld} {mode}: {stderr}"
+            );
+        }
+    }
+}
+
+/// Mold #1786: `-r` turned `GLOBAL HIDDEN UND hfn` into `GLOBAL DEFAULT
+/// UND`, so a later final link bound the hidden reference to a shared
+/// library's definition, which linking the original objects refuses.
+#[test]
+fn mold_1786_relocatable_link_keeps_hidden_undefined_symbols_hidden() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    let flags = ["-O0", "-fPIC"];
+    let reference = compile_with(
+        &t,
+        "gcc",
+        &flags,
+        "ref.c",
+        "extern int hfn(void) __attribute__((visibility(\"hidden\")));\nint call_hidden(void) { return hfn(); }\n",
+    );
+    let pad = compile_with(&t, "gcc", &flags, "pad.c", "int unrelated(void) { return 7; }\n");
+    let definition = compile_with(&t, "gcc", &flags, "def.c", "int hfn(void) { return 42; }\n");
+    let main = compile_with(
+        &t,
+        "gcc",
+        &["-O0", "-fPIE"],
+        "use.c",
+        "int call_hidden(void);\nint main(void) { return call_hidden(); }\n",
+    );
+    let library = t.path("libdef.so");
+    output_ok(
+        Command::new("gcc").args(["-shared", "-Wl,-soname,libdef.so"]).arg(&definition).arg("-o").arg(&library),
+        "gcc -shared",
+    );
+    for lld in [false, true] {
+        let partial = t.path("partial.o");
+        checked(Command::new(personality_linker(&t, lld)).arg("-r").arg(&reference).arg(&pad).arg("-o").arg(&partial));
+        let symbols = readelf_ok(&["-sW"], &partial);
+        let line = symbols.lines().find(|line| line.ends_with(" hfn")).unwrap_or_else(|| panic!("{symbols}"));
+        assert!(line.contains(" HIDDEN ") && line.contains(" UND "), "lld={lld}: {line}");
+        let out = personality_driver(&t, "gcc", lld)
+            .arg("-pie")
+            .arg(&main)
+            .arg(&partial)
+            .arg(&library)
+            .arg("-o")
+            .arg(t.path("after-r"))
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !out.status.success() && stderr.contains("hfn"),
+            "lld={lld}: a hidden reference bound to libdef.so: {stderr}"
+        );
+    }
+}
