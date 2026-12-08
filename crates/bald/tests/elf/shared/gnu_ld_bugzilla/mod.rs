@@ -126,7 +126,9 @@ fn qemu_run(qemu: &str, sysroot: &str, exe: &Path) -> Output {
 }
 
 mod b01;
+mod b02;
 mod b03;
+mod b04;
 mod b05;
 mod b06;
 mod b07;
@@ -171,3 +173,4 @@ mod b45;
 mod b46;
 mod b47;
 mod b48;
+mod b49;
