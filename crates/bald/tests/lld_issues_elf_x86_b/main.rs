@@ -240,7 +240,6 @@ fn lld_63919_one_byte_fill_expression_repeats_the_byte() {
 /// max-page-size: 4096", hiding the trailing space. Accepting the value or
 /// quoting it in the diagnostic are both fine.
 #[test]
-#[ignore = "Bald shares LLD #62816: the bad-value diagnostic does not quote the value, hiding its trailing space"]
 fn lld_62816_bad_max_page_size_diagnostic_shows_trailing_space() {
     if !ready(&["llvm-mc"]) {
         return;
