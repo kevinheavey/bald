@@ -1,4 +1,4 @@
-//! Recompute membership of one unchanged trailing regular archive. With a
+//! Recompute membership of unchanged positional regular archives. With a
 //! unique provider for each name, its extraction is a least fixed point:
 //! every strong demand of every selected object participates before GC.
 mod membership;
@@ -107,13 +107,18 @@ fn members<'a>(archive: &str, bytes: &'a [u8]) -> Option<Files<'a>> {
     (index.is_empty() && at == bytes.len()).then_some(members)
 }
 
+pub enum Outcome<'a> {
+    Selected(Selection<'a>),
+    MissedEarlierArchive,
+}
+
 pub fn read<'a>(
     image: &Image<'_>,
     shelf: &'a Shelf<'_, '_, '_>,
     changed: &[Changed<'a>],
     required: &FxHashSet<Vec<u8>>,
     hooks: [bool; 2],
-) -> Option<Selection<'a>> {
+) -> Option<Outcome<'a>> {
     if image.pie
         || image.dynamic.is_some()
         || image.symtab.is_none()
@@ -126,11 +131,9 @@ pub fn read<'a>(
         return None;
     }
     let previous = shelf.state.and_then(|s| s.selected_members.as_deref());
-    let (archive, _) = shelf.order.iter().filter(|(path, _)| path.ends_with(".a")).max_by_key(|(_, at)| **at)?;
-    if shelf.order.values().any(|&at| at > shelf.order[archive]) {
+    if !shelf.order.keys().any(|p| p.ends_with(".a")) {
         return None;
     }
-    let archive = archive.as_str();
     let paths = shelf.others.noted()?;
     if paths.len() != shelf.order.len()
         || !paths.iter().all(|p| {
@@ -142,32 +145,42 @@ pub fn read<'a>(
     {
         return None;
     }
-    if changed.iter().any(|c| !paths.contains(c.key.as_str()) || c.key == archive) {
+    if changed.iter().any(|c| !paths.contains(c.key.as_str()) || c.key.ends_with(".a")) {
         return None;
     }
-    let bytes = shelf.others.mapped(archive).1?;
-    if !bytes.starts_with(bald_ar::ARCHIVE_MAGIC) {
-        return None;
-    }
-    // Enforce the same input-byte budget as dependent discovery, before
-    // reading all member symbol tables.
-    let budget =
+    let mut remaining =
         bald_performance_policy::fast_relink::PRODUCTION.replace_sooner_bytes(image.elf.data.len() as u64, false);
-    if bytes.len() as u64 > budget {
-        return None;
-    }
-    let mut remaining = budget - bytes.len() as u64;
     let mut all = Vec::new();
-    for &path in paths.iter().filter(|&&p| p != archive) {
+    let mut archived = Vec::new();
+    let mut positions = Vec::new();
+    let mut member_positions = Vec::new();
+    let mut ordered: Vec<_> = paths.iter().copied().collect();
+    ordered.sort_unstable_by_key(|p| shelf.order[*p]);
+    for path in ordered {
         let data = match changed.iter().find(|c| c.key == path) {
             Some(c) => c.object.elf.data,
             None => shelf.others.mapped(path).1?,
         };
         remaining = remaining.checked_sub(data.len() as u64)?;
-        all.push((path.to_owned(), Object::parse(data).ok()?));
+        if path.ends_with(".a") {
+            if !data.starts_with(bald_ar::ARCHIVE_MAGIC) {
+                return None;
+            }
+            let files = members(path, data)?;
+            member_positions.extend(std::iter::repeat_n(shelf.order[path], files.len()));
+            archived.extend(files);
+        } else {
+            all.push((path.to_owned(), Object::parse(data).ok()?));
+            positions.push(shelf.order[path]);
+        }
     }
     let direct = all.len();
-    all.extend(members(archive, bytes)?);
+    let positional = !shelf.context.lld()
+        && member_positions.first().is_some_and(|first| {
+            member_positions.last() != Some(first) || positions.last().is_some_and(|last| last > first)
+        });
+    positions.extend(member_positions);
+    all.extend(archived);
     let mut providers = FxHashMap::default();
     let mut outgoing = Vec::new();
     let mut weak = Vec::new();
@@ -183,12 +196,20 @@ pub fn read<'a>(
         return None;
     }
     let mut selected = vec![false; all.len()];
-    membership::select::<_, Vec<_>>(direct, &mut selected, |i, ask| {
-        for name in &outgoing[i] {
-            ask(*providers.get(name)?);
-        }
-        Some(())
-    })?;
+    let resolved = bald_elf_replace_reach::archive::select::<Vec<_>>(
+        direct,
+        &mut selected,
+        positional.then_some(&positions),
+        |i, ask| {
+            for name in &outgoing[i] {
+                ask(*providers.get(name)?);
+            }
+            Some(())
+        },
+    )?;
+    if !resolved {
+        return Some(Outcome::MissedEarlierArchive);
+    }
     let member_keys: FxHashSet<_> = all[direct..].iter().map(|(k, _)| k.as_str()).collect();
     let mut old = FxHashSet::default();
     for &key in shelf.loaded.index.keys() {
@@ -257,7 +278,7 @@ pub fn read<'a>(
     for input in &mut population.inputs {
         input.adopt |= readers.contains(input.key.as_str());
     }
-    Some(Selection { population, selected: keys, added, retired, definitions, rebound })
+    Some(Outcome::Selected(Selection { population, selected: keys, added, retired, definitions, rebound }))
 }
 
 impl<'a> Selection<'a> {

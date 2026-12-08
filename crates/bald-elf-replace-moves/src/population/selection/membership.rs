@@ -1,5 +1,3 @@
-use bald_elf_replace_reach::walk::{Stack, walk};
-
 pub(super) enum Change {
     Add,
     Retire,
@@ -25,18 +23,10 @@ pub(super) fn weak_change(old: bool, selected: bool) -> Option<bald_elf_replace_
     }
 }
 
-/// Direct inputs are eager. A selected input's strong undefined symbols
-/// demand their unique providers, including when its sections are GC-dead.
-pub(super) fn select<F, S: Stack<usize>>(direct: usize, selected: &mut [bool], providers: F) -> Option<()>
-where
-    F: FnMut(usize, &mut dyn FnMut(usize)) -> Option<()>,
-{
-    walk::<_, S>(0..direct, |i| !std::mem::replace(&mut selected[i], true), providers)
-}
-
 #[cfg(kani)]
 mod proofs {
-    use super::{Change, select};
+    use super::Change;
+    use bald_elf_replace_reach::archive::select;
     use bald_elf_replace_reach::walk::bounded::Three;
 
     #[kani::proof]
@@ -46,7 +36,7 @@ mod proofs {
         let mut retired = false;
         for edges in kani::any::<[[u8; 3]; 2]>() {
             let mut selected = [false; 3];
-            select::<_, Three>(1, &mut selected, |i, ask| {
+            select::<Three>(1, &mut selected, None, |i, ask| {
                 for j in 0..3 {
                     if edges[i] & (1 << j) != 0 {
                         ask(j);
@@ -95,7 +85,7 @@ mod proofs {
         bytes[1..9].copy_from_slice(&oracle(old));
         for (request, transitive) in kani::any::<[(bool, bool); 2]>() {
             let mut selected = [false; 3];
-            select::<_, Three>(1, &mut selected, |i, ask| {
+            select::<Three>(1, &mut selected, None, |i, ask| {
                 if i == 0 && request {
                     ask(1);
                 }

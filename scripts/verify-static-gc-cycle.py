@@ -65,6 +65,45 @@ def history(work, linker, layout):
         verify_edit(work, linker, objects, env, stage, 7 if live else 9)
 
 
+def two_archives(work, driver, interleaved):
+    entry = function("_start", "call choose\nmov %eax,%edi\nmov $60,%eax\nsyscall")
+    if interleaved:
+        # This earlier request loads B independently of the later A -> B edge.
+        entry += function("early", "jmp b")
+    assemble(work, "entry", entry)
+    assemble(work, "a", function("a", "jmp b"))
+    assemble(work, "b", function("b", "mov $7,%eax\nret"))
+    for name in ("a", "b"):
+        subprocess.run(["ar", "rcs", name + ".a", name + ".o"], cwd=work, check=True)
+    objects = ["entry.o", "b.a", "choose.o", "a.a"] if interleaved else ["entry.o", "choose.o", "a.a", "b.a"]
+    env = dict(os.environ, BALD_CACHE=str(work / "cache"), BALD_INTERNAL_REPLACE_SPACING="0")
+    for stage, wanted in enumerate([True, False, True]):
+        choice = "jmp a" if wanted else "mov $9,%eax\nret"
+        assemble(work, "choose", function("choose", choice))
+        verify_edit(work, driver, objects, env, stage, 7 if wanted else 9)
+    if interleaved and driver.name == "ld.bfd":
+        # Withdrawal of the sole early demand leaves only a backward use.
+        assemble(work, "entry", function("_start", "call choose\nmov %eax,%edi\nmov $60,%eax\nsyscall"))
+        args = ["-static", "--gc-sections", "--eh-frame-hdr", "-e", "_start", *objects]
+        bfd = subprocess.run(["ld.bfd", "-o", "fresh", *args], cwd=work, capture_output=True, text=True)
+        require(bfd.returncode != 0 and "undefined reference" in bfd.stderr and "`b'" in bfd.stderr, bfd.stderr)
+        # Bald's GNU driver has an explicit otherwise-undefined backward
+        # fallback. Check that the ordinary positional proof hands this case
+        # back to the full linker and preserves that existing behavior.
+        subprocess.run([driver, "--no-fork", "--threads=1", "--build-id=none", "-o", "fresh-native", *args],
+                       cwd=work, check=True)
+        result = subprocess.run([driver, "--incremental", "--stats", "--no-fork", "--threads=1", "--build-id=none",
+                                 "-o", "out", *args], cwd=work, env=env, capture_output=True, text=True, check=True)
+        require("a strong demand reaches an earlier unselected archive" in result.stderr, result.stderr)
+        def program_symbols(path):
+            image = Elf(path.read_bytes())
+            return sorted((s["name"], s["type"], s["bind"], s["size"]) for s in image.symbols(section(image, ".symtab"))
+                          if s["name"] in {"_start", "choose", "a", "b"})
+        require(program_symbols(work / "fresh-native") == program_symbols(work / "out"), "backward fallback symbols")
+        for filename in ("fresh-native", "out"):
+            require(subprocess.run([work / filename]).returncode == 7, "backward fallback execution")
+
+
 def archive_dead_demand(work, driver):
     # Archive extraction happens before GC. Even a relocation in dead code
     # can pull a member whose GNU-retained byte survives in the image.
@@ -202,11 +241,13 @@ def main():
         for flavor in ("ld.bfd", "ld.lld"):
             driver = root / flavor
             driver.symlink_to(binary)
-            for layout in ("same-object", "separate-objects", "archive", "archive-cold-live", "dead-demand", "weak-archive", "weak-cold-empty", "standalone"):
+            for layout in ("same-object", "separate-objects", "archive", "archive-cold-live", "dead-demand", "weak-archive", "weak-cold-empty", "two-archives", "interleaved", "standalone"):
                 work = root / (flavor + "-" + layout)
                 work.mkdir()
                 if layout == "standalone":
                     standalone(work, driver)
+                elif layout in ("two-archives", "interleaved"):
+                    two_archives(work, driver, layout == "interleaved")
                 elif layout in ("weak-archive", "weak-cold-empty"):
                     weak_archive(work, driver, layout == "weak-archive")
                 elif layout == "dead-demand":
@@ -217,7 +258,7 @@ def main():
             work = root / "-".join(operands)
             work.mkdir()
             ordered_archive(work, root / "ld.bfd", operands)
-    print("Verified 60 GC images with 44 structural patches and 12 ordered-archive images.", flush=True)
+    print("Verified 72 GC images with 52 structural patches, 12 archive-order images and a backward-demand control.", flush=True)
     if args.benchmark_against:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
