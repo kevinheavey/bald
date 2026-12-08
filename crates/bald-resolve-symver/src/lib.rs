@@ -228,7 +228,6 @@ pub fn fold_versions<'link>(
             }
         }
     }
-    let mut split_plain = FxHashSet::default();
     // A default-version definition also satisfies unversioned references and
     // explicit requests for that same version. Preserve the definition's own
     // spelling for dynamic version metadata.
@@ -260,11 +259,11 @@ pub fn fold_versions<'link>(
                         Some(bald_version_script::ExportVersion::Base) => false,
                     })
             });
-        if split && let Some(index) = plain {
-            split_plain.insert(index);
-            if own_node {
-                globals[index.index()].visibility = STV_HIDDEN;
-            }
+        if split
+            && own_node
+            && let Some(index) = plain
+        {
+            globals[index.index()].visibility = STV_HIDDEN;
         }
         let prior_default = default_of.get(&name[..at]).copied();
         if !split && prior_default.is_none_or(|(_, prior_rank)| rank > prior_rank) {
@@ -506,7 +505,9 @@ pub fn fold_versions<'link>(
     // foo@V's own definition becomes foo@V, whatever the version script
     // says (glibc's compat_symbol relies on it). Another definition of foo
     // stays itself, but if the script lists foo by name under V, ld hides
-    // it rather than export foo@@V beside foo@V.
+    // it rather than export foo@@V beside foo@V. So does Bald when another
+    // foo@@W split foo off: one name gets one default version, so foo would
+    // otherwise be a second foo@V.
     for (canonical, name, at, def, value, rank) in compat {
         if aliases.targets.contains_key(&canonical) {
             continue;
@@ -571,7 +572,6 @@ pub fn fold_versions<'link>(
             global.rank = rank;
             global.version_alias = index != canonical;
         } else if !lld_duplicates
-            && !split_plain.contains(&index)
             && version_script.is_some_and(|script| {
                 script
                     .exact_global_node(base)

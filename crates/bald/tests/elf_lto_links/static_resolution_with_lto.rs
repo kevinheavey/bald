@@ -472,8 +472,10 @@ fn gnu_shared_pair(dir: &Path, inputs: &[&str], prefix: &str) -> [Result<Vec<Str
 /// GNU ld's `_bfd_elf_add_default_symbol` does not tie `bar@@V2` to the plain
 /// `bar` when `bar` already has a regular definition that the version script
 /// versions differently (here `w.o`'s weak `bar`, V1). The two stay separate
-/// symbols, so `s.o`'s strong `bar` simply overrides the weak plain one: GNU ld
-/// 2.44 links and exports `bar@@V1` (s.o) and `bar@@V2` (v.o).
+/// symbols, so `s.o`'s strong `bar` simply overrides the weak plain one. GNU ld
+/// 2.44 then exports two defaults, `bar@@V1` (s.o) and `bar@@V2` (v.o), so an
+/// unversioned `bar` binds to V2 under GNU ld and gold but V1 under LLD (GNU
+/// ld PR 34550). Bald exports s.o's `bar` as the non-default `bar@V1`.
 #[test]
 fn gnu_strong_plain_definition_after_a_split_default_version_overrides_the_weak_plain_one() {
     if !gnu_ld().is_file() {
@@ -487,7 +489,7 @@ fn gnu_strong_plain_definition_after_a_split_default_version_overrides_the_weak_
     std::fs::write(dir.join("v.map"), "V1 { global: bar; local: *; };\nV2 { } V1;\n").unwrap();
     let [reference, ours] = gnu_shared_pair(&dir, &["w.o", "v.o", "s.o"], "bar");
     assert_eq!(reference, Ok(vec!["bar@@V1".to_owned(), "bar@@V2".to_owned()]), "GNU ld 2.44");
-    assert_eq!(ours, reference, "bald");
+    assert_eq!(ours, Ok(vec!["bar@@V2".to_owned(), "bar@V1".to_owned()]), "bald");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -581,8 +583,9 @@ fn gnu_two_default_versions_are_allowed_when_the_plain_definition_splits_them() 
 
 /// GNU ld 2.44 exports `bar@V2` (nv.o), `bar@@V1` (d1.o) and the plain `bar` as
 /// `bar@@V2` (the script's version), in the orders `nv pl d1`, `pl d1 nv` and
-/// `pl nv d1`; without `d1.o` it hides the plain `bar` behind the explicit
-/// `bar@V2`, and bald agrees there.
+/// `pl nv d1`: two defaults, and two definitions of version V2 (GNU ld PR
+/// 34550). Without `d1.o` it hides the plain `bar` behind the explicit
+/// `bar@V2`; Bald hides it with `d1.o` too, exporting `bar@V2` and `bar@@V1`.
 #[test]
 fn gnu_split_plain_definition_keeps_its_script_version_beside_a_nondefault_twin() {
     if !gnu_ld().is_file() {
@@ -596,7 +599,7 @@ fn gnu_split_plain_definition_keeps_its_script_version_beside_a_nondefault_twin(
     std::fs::write(dir.join("v.map"), "V1 { global: *; };\nV2 { global: bar; } V1;\n").unwrap();
     let [reference, ours] = gnu_shared_pair(&dir, &["nv.o", "pl.o", "d1.o"], "bar");
     assert_eq!(reference, Ok(vec!["bar@@V1".to_owned(), "bar@@V2".to_owned(), "bar@V2".to_owned()]), "GNU ld 2.44");
-    assert_eq!(ours, reference, "bald");
+    assert_eq!(ours, Ok(vec!["bar@@V1".to_owned(), "bar@V2".to_owned()]), "bald");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
