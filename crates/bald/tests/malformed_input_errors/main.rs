@@ -18,3 +18,4 @@ mod support;
 mod symtab_bindings_must_respect_sh_info;
 mod tls_relocation_in_non_alloc_section;
 mod unsupported_relocation_tables;
+mod wild_issue_inputs;

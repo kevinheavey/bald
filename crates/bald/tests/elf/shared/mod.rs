@@ -46,6 +46,8 @@ mod symbol_versioning;
 mod textrel;
 mod tls;
 mod weak_calls;
+mod wild_regressions;
+mod wild_regressions_cross;
 mod z_keywords;
 
 fn write(t: &TestDir, name: &str, source: &str) {
