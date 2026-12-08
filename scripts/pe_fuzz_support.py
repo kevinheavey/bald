@@ -9,7 +9,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from fuzz_probes import reference_lld
+from fuzz_probes import driver_dir, reference_lld
 from script_support import load_script
 
 
@@ -109,7 +109,13 @@ def archive(case, name, members, gnu=False):
 def link_gnu(case, linker, out, arguments):
     """Link x64 MinGW with GNU ld 2.44 or with bald as ld; GNU ld keeps a COFF
     symbol table by default."""
-    command = [mingw_ld()] if linker == "gnu" else [linker, "-flavor", "gnu", "--no-fork"]
+    # `-flavor gnu` is ld.lld's personality, whose MinGW mode is lld-link's
+    # (it walks an MSVC-format archive's index by name): name bald as GNU ld.
+    if linker == "gnu":
+        command = [mingw_ld()]
+    else:
+        driver_dir(case, linker, ["x86_64-w64-mingw32-ld"])
+        command = [str(Path(case) / "x86_64-w64-mingw32-ld"), "--no-fork"]
     return run([*command, "-m", "i386pep", "-e", "mainCRTStartup", "--subsystem", "console", "-o", out, *arguments],
                case, check=False)
 
