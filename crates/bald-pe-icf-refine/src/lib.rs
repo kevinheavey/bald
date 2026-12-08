@@ -8,7 +8,7 @@ pub fn fold_reusing(
     targets: &[Target<'_>],
     classes: Vec<u32>,
     uniform_alignment: bool,
-    alignment: impl Fn(InputSectionRef) -> u64,
+    alignment: impl Fn(InputSectionRef) -> u64 + Sync,
     phase: &mut dyn FnMut(&str),
     reuse: Option<&bald_relink_reuse::Session>,
 ) -> FxHashMap<InputSectionRef, InputSectionRef> {
@@ -53,10 +53,12 @@ pub fn fold_reusing(
     // Uniform inputs keep the original single-pass folding path and allocate
     // no alignment map. Most compiler-produced code has uniform alignment.
     if !uniform_alignment {
+        // Each node's alignment, read in parallel from its section header.
+        let alignments: Vec<u64> = nodes.par_iter().map(|node| alignment(node.input)).collect();
         let mut representatives = classes.clone();
         for (i, &class) in classes.iter().enumerate() {
             let representative = &mut representatives[class as usize];
-            if alignment(nodes[i].input) > alignment(nodes[*representative as usize].input) {
+            if alignments[i] > alignments[*representative as usize] {
                 *representative = i as u32;
             }
         }
