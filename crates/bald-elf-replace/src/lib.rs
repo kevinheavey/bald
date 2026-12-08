@@ -129,18 +129,6 @@ pub fn patch(
     changed: &[Changed<'_>],
     options: &Options<'_>,
     generation: [u8; 16],
-) -> Result<Patched, Refused> {
-    patch_with(image, state, changed, options, generation, &bald_elf_replace_replan::Slot::default())
-}
-
-/// [`patch`], taking the plan `replan` holds from an attempt refused for
-/// its imports, and leaving one there when refused so.
-pub fn patch_with(
-    image: &Image<'_>,
-    state: Option<State>,
-    changed: &[Changed<'_>],
-    options: &Options<'_>,
-    generation: [u8; 16],
     replan: &bald_elf_replace_replan::Slot,
 ) -> Result<Patched, Refused> {
     let data = image.elf.data;

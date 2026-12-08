@@ -3007,7 +3007,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-elf-replace"
-version = "1.1.0"
+version = "1.0.0"
 dependencies = [
  "bald-elf-replace-arch",
  "bald-elf-replace-debug",
@@ -3040,7 +3040,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-admit"
-version = "1.1.0"
+version = "1.0.0"
 dependencies = [
  "bald-args-elf",
  "bald-elf-types",
@@ -3103,7 +3103,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-complete"
-version = "1.1.0"
+version = "1.0.0"
 dependencies = [
  "bald-elf-replace",
  "bald-elf-replace-demand",
@@ -3218,7 +3218,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-dynsym"
-version = "1.1.0"
+version = "1.0.0"
 dependencies = [
  "bald-elf-replace-elf",
  "bald-elf-replace-image",
@@ -3736,7 +3736,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-spaced"
-version = "1.1.0"
+version = "1.0.0"
 dependencies = [
  "bald-env",
  "bald-input-cache-io",
@@ -3749,7 +3749,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-elf-replace-state"
-version = "1.1.0"
+version = "1.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-input-cache-check",

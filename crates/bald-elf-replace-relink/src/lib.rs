@@ -519,7 +519,7 @@ fn place(
             // Data that must move is read by objects the relink did not change:
             // with those laid out again too, the patch is made.
             let patched =
-                bald_elf_replace::patch_with(&parsed, state.clone(), &changed, &options, loaded.generation, &replan);
+                bald_elf_replace::patch(&parsed, state.clone(), &changed, &options, loaded.generation, &replan);
             break 'plan match patched {
                 Ok(patched) => break 'round (patched, bounds_unused),
                 Err(Refused::GnuProperties) if !parsed.properties_verified => {
