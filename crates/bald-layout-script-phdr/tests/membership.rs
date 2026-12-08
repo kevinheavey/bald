@@ -148,8 +148,10 @@ fn duplicate_gnu_names_hold_members_and_keep_separate_file_ranges() {
     );
 }
 
+/// Every declared header is written even when nothing is assigned to it, as
+/// GNU ld does; ld.lld drops the empty LOAD (gold PR 12898).
 #[test]
-fn lld_uses_first_duplicate_name_and_omits_unused_loads() {
+fn lld_uses_first_duplicate_name_and_keeps_unused_loads() {
     for declarations in ["text PT_LOAD FLAGS(5); text PT_LOAD FLAGS(7);", "text PT_LOAD FLAGS(5); other PT_LOAD;"] {
         let sections = script(declarations, ":text", true);
         let outputs = [output(4096)];
@@ -171,8 +173,9 @@ fn lld_uses_first_duplicate_name_and_omits_unused_loads() {
         })
         .unwrap()
         .0;
-        assert_eq!(phdrs.len(), 1);
+        assert_eq!(phdrs.len(), 2);
         assert_eq!((phdrs[0].p_offset, phdrs[0].p_flags), (4096, 5));
+        assert_eq!((phdrs[1].p_filesz, phdrs[1].p_memsz), (0, 0));
     }
 }
 
@@ -686,8 +689,10 @@ fn filehdr_only_empty_load_spans_the_table_only_in_gnu_mode() {
     }
 }
 
+/// A declared LOAD whose members are all empty is still written, empty, as
+/// GNU ld writes it; ld.lld drops it (gold PR 12898).
 #[test]
-fn lld_empty_input_members_do_not_keep_an_empty_load() {
+fn lld_empty_input_members_keep_an_empty_declared_load() {
     let sections = script("text PT_LOAD;", ":text", true);
     let mut empty = output(4096);
     empty.size = 0;
@@ -706,5 +711,6 @@ fn lld_empty_input_members_do_not_keep_an_empty_load() {
         relro: None,
     })
     .unwrap();
-    assert!(headers.is_empty());
+    assert_eq!(headers.len(), 1);
+    assert_eq!((headers[0].p_filesz, headers[0].p_memsz), (0, 0));
 }

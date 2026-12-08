@@ -168,15 +168,6 @@ pub fn load_groups_at(
     Ok(groups)
 }
 
-fn omitted_load(sc: &Sections, index: usize, members: &[usize], outputs: &[OutputSection]) -> bool {
-    let declaration = &sc.phdrs()[index];
-    sc.lld
-        && declaration.p_type == PT_LOAD
-        && members.iter().all(|&index| outputs[index].size == 0)
-        && !declaration.filehdr
-        && !declaration.phdrs
-}
-
 /// Header expressions count declarations before unused LOADs are removed.
 pub fn phdr_count(
     sc: &Sections,
@@ -604,12 +595,9 @@ pub fn declared_phdrs(inputs: &DeclaredPhdrInputs<'_>) -> Result<(Vec<Phdr>, Vec
             }
         }
     }
-    let mut index = 0;
-    out.retain(|_| {
-        let keep = !omitted_load(sc, index, &members[index], outsecs);
-        index += 1;
-        keep
-    });
+    // Every declared header is written, empty or not, as GNU ld and fixed
+    // gold do (gold PR 12898): ld.lld drops an empty PT_LOAD, ignoring
+    // what the script asked for.
     out.extend(implicit_phdrs(sc, outsecs, order, arch));
     Ok((out, warnings.into_inner()))
 }
