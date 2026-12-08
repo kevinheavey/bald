@@ -258,7 +258,6 @@ fn pr_10887_discard_everything_else_script_links() {
 /// laid out by descending alignment (or ascending with
 /// `--sort-common=ascending`).
 #[test]
-#[ignore = "Bald has this bug (gold PR 10931): accepts --sort-common but does not sort common symbols by alignment"]
 fn pr_10931_sort_common_orders_commons_by_alignment() {
     let Some(f) = Fixture::new(&["as", "nm"]) else { return };
     f.asm(

@@ -403,7 +403,9 @@ pub fn bin_finish<'link>(inputs: BinInputs<'_, 'link>, core: BinCore<'link>) -> 
         if opts.lld {
             bald_layout_bin_order::sort_commons(&mut commons, files, resolution, opts.symbol_order);
         }
-        match if opts.lld { bald_args_elf::SortCommon::None } else { opts.sort_common } {
+        // `--sort-common` orders by alignment in every personality (gold PR
+        // 10931); the stable sort keeps the order above among equals.
+        match opts.sort_common {
             bald_args_elf::SortCommon::None => {}
             bald_args_elf::SortCommon::Ascending => {
                 commons.sort_by_key(|&(_, _, align)| align);
@@ -444,7 +446,7 @@ pub fn bin_finish<'link>(inputs: BinInputs<'_, 'link>, core: BinCore<'link>) -> 
         }
     }
     if !tls_commons.is_empty() {
-        match if opts.lld { bald_args_elf::SortCommon::None } else { opts.sort_common } {
+        match opts.sort_common {
             bald_args_elf::SortCommon::None => {}
             bald_args_elf::SortCommon::Ascending => tls_commons.sort_by_key(|&(_, _, align)| align),
             bald_args_elf::SortCommon::Descending => tls_commons.sort_by_key(|&(_, _, align)| std::cmp::Reverse(align)),
