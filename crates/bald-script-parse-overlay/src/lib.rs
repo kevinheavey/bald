@@ -63,15 +63,9 @@ pub fn parse<'a>(
     // The trailer, `>region AT>region :phdr... =fill`, applies to every
     // member, as ld's lang_leave_overlay does: the regions to all, the
     // segments and fill to those that name none of their own.
+    // LLD accepted only `>region` here, so `} :text` failed (LLD #222577).
     let mut trailer = OutputSection::default();
-    if parser.st.lld {
-        // LLD's OVERLAY accepts only one optional run-region trailer.
-        if parser.eat(">") {
-            trailer.region = Some(parser.script_name_bytes()?);
-        }
-    } else {
-        read_trailer(parser, &mut trailer)?;
-    }
+    read_trailer(parser, &mut trailer)?;
     if parser.peek() == Some(b';') {
         return Err("unexpected semicolon after OVERLAY".into());
     }

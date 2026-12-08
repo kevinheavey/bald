@@ -34,6 +34,8 @@ pub struct DeclaredPhdrInputs<'a> {
 /// Cold per-pass LLD declared LOAD bindings. Ordinary/GNU/partial walks allocate nothing.
 pub struct LldLoadLmas {
     groups: Vec<Option<usize>>,
+    /// Sections with their own `AT`/`AT>`, which keep that load address.
+    explicit: Vec<bool>,
     anchors: Vec<Option<(u64, u64)>>,
 }
 impl LldLoadLmas {
@@ -80,12 +82,26 @@ impl LldLoadLmas {
                 groups[section.index()] = load_binding(sc, command);
             }
         }
-        Ok(Some(Box::new(Self { groups, anchors: vec![None; sc.phdrs().len()] })))
+        let explicit = outputs
+            .iter()
+            .map(|output| {
+                matches!(output.script_index().and_then(|index| sc.commands().get(index)),
+                    Some(Command::Output(description)) if description.at.is_some() || description.lma_region.is_some())
+            })
+            .collect();
+        Ok(Some(Box::new(Self { groups, explicit, anchors: vec![None; sc.phdrs().len()] })))
     }
     pub fn place(&mut self, section: usize, address: u64, proposed: u64) -> u64 {
         let Some(group) = self.groups.get(section).copied().flatten() else {
             return proposed;
         };
+        // A section's own load address holds even inside one segment, as in
+        // GNU ld; LLD gave every section of a LOAD its first section's
+        // LMA-VMA offset (LLD #222593). Later members continue from it.
+        if self.explicit.get(section).copied().unwrap_or(false) {
+            self.anchors[group] = Some((address, proposed));
+            return proposed;
+        }
         let (vma, lma) = *self.anchors[group].get_or_insert((address, proposed));
         lma.wrapping_add(address.wrapping_sub(vma))
     }
@@ -166,15 +182,6 @@ pub fn load_groups_at(
         )
     });
     Ok(groups)
-}
-
-fn omitted_load(sc: &Sections, index: usize, members: &[usize], outputs: &[OutputSection]) -> bool {
-    let declaration = &sc.phdrs()[index];
-    sc.lld
-        && declaration.p_type == PT_LOAD
-        && members.iter().all(|&index| outputs[index].size == 0)
-        && !declaration.filehdr
-        && !declaration.phdrs
 }
 
 /// Header expressions count declarations before unused LOADs are removed.
@@ -427,6 +434,10 @@ pub fn declared_phdrs(inputs: &DeclaredPhdrInputs<'_>) -> Result<(Vec<Phdr>, Vec
             empty: &EmptySections::default(),
         };
         let load_base = paddr;
+        let uniform = secs.windows(2).all(|pair| {
+            let delta = |section: &OutputSection| section.lma.get().wrapping_sub(section.addr);
+            delta(&outsecs[pair[0]]) == delta(&outsecs[pair[1]])
+        });
         if let Some(e) = &d.at {
             paddr = phdr_expr::evaluate(e, &env, false, ehdr_size(arch), Some(sc), Some(&warnings))
                 .map_err(|m| bald_error::implementation::message(format!("PHDRS AT: {m}")))?;
@@ -448,7 +459,10 @@ pub fn declared_phdrs(inputs: &DeclaredPhdrInputs<'_>) -> Result<(Vec<Phdr>, Vec
             p_vaddr: vaddr,
             p_paddr: paddr,
             p_filesz: file_end.saturating_sub(offset),
-            p_memsz: if d.p_type == PT_LOAD && !lld {
+            // Where the members keep different load-address offsets (OVERLAY
+            // members, their own AT), the LOAD spans their load addresses as
+            // in GNU ld, not the gap between their addresses (LLD #222593).
+            p_memsz: if d.p_type == PT_LOAD && (!lld || !uniform) {
                 u64::try_from(lma_end.saturating_sub(u128::from(load_base))).map_err(|error| {
                     bald_error::implementation::integer_context(
                         error,
@@ -604,12 +618,8 @@ pub fn declared_phdrs(inputs: &DeclaredPhdrInputs<'_>) -> Result<(Vec<Phdr>, Vec
             }
         }
     }
-    let mut index = 0;
-    out.retain(|_| {
-        let keep = !omitted_load(sc, index, &members[index], outsecs);
-        index += 1;
-        keep
-    });
+    // Every declared segment is emitted, even a LOAD whose sections are all
+    // empty, as GNU ld does: LLD dropped it (LLD #94668).
     out.extend(implicit_phdrs(sc, outsecs, order, arch));
     Ok((out, warnings.into_inner()))
 }

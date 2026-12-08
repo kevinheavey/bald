@@ -93,7 +93,6 @@ fn lld_202266_dot_in_nonalloc_section_starts_at_its_address() {
 /// form and gives both members one load address and file offset in the
 /// second; GNU ld places them one after the other in the segment.
 #[test]
-#[ignore = "Bald shares LLD #222577: OVERLAY `:phdr` is a parse error, members in a phdr overlap"]
 fn lld_222577_overlay_members_in_a_phdrs_segment() {
     let Some(c) = Case::new(&["llvm-mc", "llvm-readelf"]) else { return };
     let source = ".section .text.1, \"ax\", %progbits\nnop\n.section .text.2, \"ax\", %progbits\nnop\n";
@@ -117,7 +116,6 @@ fn lld_222577_overlay_members_in_a_phdrs_segment() {
 /// SIZEOF(.text))`), keeping the segment's file image compact. LLD ignores
 /// the AT and writes one 16 MiB segment spanning both VMAs.
 #[test]
-#[ignore = "Bald shares LLD #222593: one LMA-VMA offset per segment, the AT is ignored"]
 fn lld_222593_sections_of_one_phdr_keep_their_own_load_addresses() {
     let Some(c) = Case::new(&["llvm-mc", "llvm-readelf"]) else { return };
     let Some(object) = c.mc("armv7", "a.s", ".text\nnop\n.data\n.word 4\n.bss\n.space 4\n", &[]) else { return };
