@@ -536,11 +536,20 @@ pub fn bin_finish<'link>(inputs: BinInputs<'_, 'link>, core: BinCore<'link>) -> 
             let merged = if opts.lld {
                 files[first.file().index()].section_bytes(first.section().index())?.to_vec()
             } else {
-                bald_ppc32_attributes::merge_attributes(files, &riscv_attribute_inputs, |name, error| {
+                let merged = bald_ppc32_attributes::merge_attributes(files, &riscv_attribute_inputs, |name, error| {
                     if opts.lld {
                         diagnostics.warn(format_args!("{name}: invalid .gnu.attributes: {error}"));
                     }
-                })?
+                })?;
+                for dso in dsos.iter().filter(|dso| !dso.gnu_attributes().is_empty()) {
+                    let library = dso.gnu_attributes();
+                    if let Err(error) =
+                        bald_ppc32_attributes::check_library(&merged, library, dso.big_endian, &dso.name)
+                    {
+                        diagnostics.warn(format_args!("{error}"));
+                    }
+                }
+                merged
             };
             (merged, b".gnu.attributes".as_slice())
         } else {

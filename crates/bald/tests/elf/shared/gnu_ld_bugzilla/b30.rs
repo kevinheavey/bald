@@ -491,7 +491,6 @@ fn pr_25490_unlinked_patchable_function_entries_not_silently_dropped() {
 /// without a word. Checks the floating-point ABI mismatch with the library
 /// is diagnosed.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 25882): ppc32: shared library's Tag_GNU_Power_ABI_FP ignored; hard-float exe links against soft-float .so silently"]
 fn pr_25882_ppc32_float_abi_of_shared_library_is_checked() {
     if !have(&["powerpc-linux-gnu-as"]) {
         return;
