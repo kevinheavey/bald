@@ -537,7 +537,8 @@ impl<'a> CoffObject<'a> {
 /// IMAGE_SCN_LNK_INFO alone keeps a section, as lld-link and GNU ld do.
 fn section_is_droppable(section: &SectionHeader, name: &[u8]) -> bool {
     section.characteristics & IMAGE_SCN_LNK_REMOVE != 0
-        || matches!(name, b".gfids$y" | b".giats$y" | b".gljmp$y" | b".gehcont$y" | b".sxdata")
+        // `.voltbl` is MSVC's volatile metadata, which link.exe consumes (LLD #44456).
+        || matches!(name, b".gfids$y" | b".giats$y" | b".gljmp$y" | b".gehcont$y" | b".sxdata" | b".voltbl")
         || name == b".llvm_addrsig"
         || name == b".llvm.call-graph-profile"
         || name == b".debug"
