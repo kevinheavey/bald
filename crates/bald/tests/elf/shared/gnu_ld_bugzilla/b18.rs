@@ -712,7 +712,6 @@ fn pr_16910_wrap_leaves_debug_info_references_unwrapped() {
 /// Checks the program loads `foo` through the GOT (or the link is refused
 /// cleanly, never silently wrong).
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 17166): AArch64 GOT entry for local symbol drops the section-symbol addend (.data+4 -> .data); GNU 2.44 has the same bug"]
 fn pr_17166_aarch64_got_entry_for_local_symbol_keeps_addend() {
     if !have(&["aarch64-linux-gnu-gcc", "qemu-aarch64-static"]) {
         return;

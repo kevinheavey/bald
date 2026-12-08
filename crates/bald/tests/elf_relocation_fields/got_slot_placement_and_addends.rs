@@ -196,10 +196,28 @@ fn absolute_local_tls_and_preemptible_address_slots() {
                 let case = format!("{declaration} {flags:?} {}", driver.display());
                 let image = Image::read(&t.path("out"));
                 let got = image.expect(".got");
-                let values = image.contents(got);
+                let mut values = image.contents(got);
+                // The ADRP/LDR pair names the folded local as its section
+                // plus target's offset: Bald gives S + A a slot of its own
+                // (GDAT(S+A)), which LLD reads as the section's slot plus A.
+                // GOTPCREL32 adds its addend to the slot's address in both.
+                let mut base = got.addr;
+                if section_offset != 0 && driver == t.bald("ld.lld") {
+                    assert_eq!(values.len(), 16, "{case}");
+                    let get = image.symbol("get");
+                    let adrp = u32::from_le_bytes(image.bytes_at(get, 4).try_into().unwrap());
+                    let ldr = u32::from_le_bytes(image.bytes_at(get + 4, 4).try_into().unwrap());
+                    let pages = i64::from((((adrp >> 29) & 3) | ((adrp >> 5) & 0x7ffff) << 2) as i32) << 43 >> 43;
+                    let own = (get & !4095).wrapping_add_signed(pages << 12) + u64::from(ldr >> 10 & 4095) * 8;
+                    let own_value = u64::from_le_bytes(image.bytes_at(own, 8).try_into().unwrap());
+                    assert!(own_value == 0 || own_value == image.symbol_record("target").value, "{case}");
+                    base = if own == got.addr { got.addr + 8 } else { got.addr };
+                    let at = (base - got.addr) as usize;
+                    values = &values[at..at + 8];
+                }
                 assert_eq!(values.len(), 8, "{case}");
                 for (name, addend) in [("positive", 8), ("negative", -8)] {
-                    let slot = got.addr.wrapping_add(section_offset).wrapping_add_signed(addend);
+                    let slot = base.wrapping_add(section_offset).wrapping_add_signed(addend);
                     assert_eq!(reached(&image, image.symbol(name)), slot, "{case} {name}");
                 }
                 let address = u64::from_le_bytes(values.try_into().unwrap());
@@ -215,7 +233,9 @@ fn absolute_local_tls_and_preemptible_address_slots() {
                 }
                 Some(relocation_kinds(&t, "out"))
             });
-            assert_eq!(outcomes[0], outcomes[1], "{declaration} {flags:?}");
+            if section_offset == 0 {
+                assert_eq!(outcomes[0], outcomes[1], "{declaration} {flags:?}");
+            }
         }
     }
 }
