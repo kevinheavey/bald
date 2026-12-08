@@ -754,13 +754,13 @@ pub fn assign_addresses<'link>(
         metadata_locals.retain(|(_, name)| retain.contains(name));
     }
     // End the last FILE scope before the linker's locals and demoted globals,
-    // when there is one (GNU ld: only after some FILE symbol); a file's FILE
-    // record leads its chunk.
+    // when there is one (GNU ld: only after some FILE symbol), so they do not
+    // seem to come from the last file, under ld.lld too (LLD #191478); a
+    // file's FILE record leads its chunk.
     let file_scope = || {
         local_chunks.iter().any(|chunk| chunk.first().is_some_and(|(s, _)| s.sym_type() == bald_elf_types::STT_FILE))
     };
-    if prep.emit_symtab && (local_globals != 0 || !metadata_locals.is_empty()) && !options.sections.lld && file_scope()
-    {
+    if prep.emit_symtab && (local_globals != 0 || !metadata_locals.is_empty()) && file_scope() {
         let boundary = vec![(
             Sym {
                 st_info: bald_elf_types::STT_FILE,

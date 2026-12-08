@@ -172,7 +172,6 @@ fn lld_120192_versioned_definitions_keep_unique_global_symtab_names() {
 /// `foo_localized` from foo.c appears to come from bar.c. GNU ld puts them
 /// behind a synthetic empty FILE entry.
 #[test]
-#[ignore = "Bald shares LLD #191478: localized symbols follow the last STT_FILE of the -r input and look like they come from bar.c"]
 fn lld_191478_localized_symbols_are_not_attributed_to_another_file() {
     if !host_has(&["cc", "readelf"]) {
         return;
