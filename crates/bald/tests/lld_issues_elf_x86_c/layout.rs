@@ -37,7 +37,6 @@ fn lld_234724_failed_only_if_ro_with_symbol_address_links() {
 /// page, so mapping the data removed execute permission from the entry
 /// point and the program died with SIGSEGV before running.
 #[test]
-#[ignore = "Bald shares LLD #248603: -n puts R E and RW PT_LOADs in one page; the program faults before _start"]
 fn lld_248603_nmagic_program_reaches_its_entry_point() {
     if !host_has(&["cc"]) {
         return;

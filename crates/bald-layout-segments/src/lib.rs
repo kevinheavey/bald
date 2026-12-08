@@ -35,7 +35,11 @@ pub fn build_load_segments(
     // LLD always honors an input's execute-only guarantee. Its legacy
     // --[no-]xosegment spelling does not change PURECODE permissions.
     let xosegment = xosegment || lld;
-    let one_segment = magic == bald_args_elf::Magic::OMagic || !lld && magic == bald_args_elf::Magic::NMagic;
+    // Without page alignment, sections of different permissions share
+    // pages, so one LOAD with their union holds them all, as GNU ld does.
+    // LLD gave each its own LOAD, and mapping a later one took execute
+    // permission from code on the shared page (LLD #248603).
+    let one_segment = magic == bald_args_elf::Magic::OMagic || magic == bald_args_elf::Magic::NMagic;
     let inherited = if !lld && scriptless && !section_start.is_empty() {
         bald_layout_builtin_segments::empty_starts(section_start, outsecs, order)
     } else {
