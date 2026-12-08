@@ -1295,6 +1295,7 @@ bald-wasm-variants = { path = "crates/bald-wasm-variants", version = "1.0.0" }
 bald-wasm-why-replay = { path = "crates/bald-wasm-why-replay", version = "1.0.0" }
 bald-wasm-wrap = { path = "crates/bald-wasm-wrap", version = "1.0.0" }
 bald-wrap-rename = { path = "crates/bald-wrap-rename", version = "1.0.0" }
+bald-write-pressure = { path = "crates/bald-write-pressure", version = "1.0.0" }
 bald-x86-features = { path = "crates/bald-x86-features", version = "1.0.0" }
 bald-x86-got-relax = { path = "crates/bald-x86-got-relax", version = "1.0.0" }
 bald-x86-retpoline = { path = "crates/bald-x86-retpoline", version = "1.0.0" }

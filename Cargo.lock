@@ -2733,6 +2733,7 @@ dependencies = [
  "bald-pool-topology",
  "bald-rayon",
  "bald-resolve-types",
+ "bald-write-pressure",
  "tempfile",
 ]
 
@@ -20403,6 +20404,13 @@ dependencies = [
  "bald-input-storage",
  "bald-resolve-types",
  "rustc-hash",
+]
+
+[[package]]
+name = "bald-write-pressure"
+version = "1.0.0"
+dependencies = [
+ "bald-pool-topology",
 ]
 
 [[package]]
