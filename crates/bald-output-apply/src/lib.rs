@@ -651,8 +651,7 @@ fn apply_relocations_loop<
                     bald_output_apply_x86_64_errors::range_error::<INSPECT>(
                         layout,
                         obj,
-                        rtype,
-                        sym_idx,
+                        (rtype, sym_idx, job.section.section().index(), rela.r_offset),
                         "out of range for R_X86_64_32",
                     )?;
                 }

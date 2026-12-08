@@ -7,14 +7,13 @@ use bald_output_apply_types::RelocationLayout;
 pub fn range_error<const INSPECT: bool>(
     layout: &RelocationLayout<'_, '_>,
     obj: &ObjectFile<'_>,
-    rtype: u32,
-    sym_idx: usize,
+    (rtype, sym_idx, shndx, offset): (u32, usize, usize, u64),
     what: &str,
 ) -> Result<()> {
     if INSPECT {
-        report_range_error(layout, obj, rtype, sym_idx, what)
+        report_range_error(layout, obj, rtype, sym_idx, shndx, offset, what)
     } else {
-        Err(reloc_err(obj, rtype, sym_idx, what))
+        Err(located_reloc_err(obj, rtype, sym_idx, shndx, offset, what))
     }
 }
 #[cold]
@@ -24,9 +23,34 @@ fn report_range_error(
     obj: &ObjectFile<'_>,
     rtype: u32,
     sym_idx: usize,
+    shndx: usize,
+    offset: u64,
     what: &str,
 ) -> Result<()> {
-    bald_elf_error_policy::report(layout.report_errors, layout.lld, reloc_err(obj, rtype, sym_idx, what))
+    let error = located_reloc_err(obj, rtype, sym_idx, shndx, offset, what);
+    bald_elf_error_policy::report(layout.report_errors, layout.lld, error)
+}
+/// [`reloc_err`] naming the section and offset, as `objdump -r` lists the
+/// relocation (GNU ld PR 10957).
+#[cold]
+#[inline(never)]
+fn located_reloc_err(
+    obj: &ObjectFile,
+    rtype: u32,
+    sym_idx: usize,
+    shndx: usize,
+    offset: u64,
+    what: &str,
+) -> anyhow::Error {
+    let section = obj.sections.get(shndx).map_or(&b""[..], |shdr| obj.section_name(shdr));
+    bald_error::implementation::message(format!(
+        "{}:({}+{offset:#x}): relocation {} against `{}` {}",
+        obj.name,
+        String::from_utf8_lossy(section),
+        rtype_name(rtype),
+        obj.sym_display_name(sym_idx),
+        what
+    ))
 }
 
 #[cold]

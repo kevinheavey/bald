@@ -64,7 +64,8 @@ pub struct ApplyInput<'a, 'link> {
 impl ApplyInput<'_, '_> {
     #[inline(always)]
     fn range_error<const INSPECT: bool>(&self, what: &str) -> Result<()> {
-        bald_output_apply_x86_64_errors::range_error::<INSPECT>(self.layout, self.obj, self.rtype, self.sym_idx, what)
+        let site = (self.rtype, self.sym_idx, self.job.section.section().index(), self.rela.r_offset);
+        bald_output_apply_x86_64_errors::range_error::<INSPECT>(self.layout, self.obj, site, what)
     }
 }
 #[inline(always)]
