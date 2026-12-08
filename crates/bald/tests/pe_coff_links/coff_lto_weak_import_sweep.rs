@@ -1,5 +1,3 @@
-#![cfg(target_os = "linux")]
-
 use crate::support::cc;
 use crate::support::exit_code;
 use crate::support::gnu_ld;

@@ -1,4 +1,3 @@
-#![cfg(target_os = "linux")]
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_tools::available;
 use bald_test_support_lld::{Flavor, reference_lld_path};

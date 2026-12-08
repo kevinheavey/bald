@@ -1,4 +1,3 @@
-#![cfg(target_os = "linux")]
 use std::path::PathBuf;
 
 use crate::harness::{W, argv, execute_with, export_kinds, node_json, run_command};

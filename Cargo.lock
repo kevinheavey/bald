@@ -10414,6 +10414,7 @@ dependencies = [
  "bald-output-io",
  "bald-output-patch-write",
  "bald-output-retain",
+ "bald-relink-strategy",
  "memmap2",
  "rustc-hash",
  "tempfile",

@@ -584,14 +584,18 @@ pub fn link<'link>(
     )?;
     phase("macho-layout");
     // A patch could move a section or segment while its section$/segment$
-    // bounds keep their recorded addresses, cannot keep branch-thunk islands,
-    // and rebuilds the export trie without re-exports.
-    let record_patch = opts.record_patch && section_boundaries.is_empty() && thunks.is_empty() && reexports.is_empty();
+    // bounds keep their recorded addresses, and rebuilds the export trie
+    // without re-exports.
+    let record_patch = opts.record_patch && section_boundaries.is_empty() && reexports.is_empty();
+    // A plain-byte patch keeps branch-thunk islands: they lie between atoms,
+    // and it leaves every relocated field, so each branch keeps its route
+    // and each thunk its code while no address moves.
     let section_offsets = record_patch.then(|| PatchSource::offsets(&out_secs));
     // Converted tables retain a plain-byte snapshot: unchanged initializer
     // inputs do not prevent patching an ordinary function body. Their input
     // and output shapes differ, so the general placer must not replay them.
-    let incremental = (record_patch && opts.header.incremental && init_offsets.is_empty())
+    // The placer moves atoms, and cannot replan the islands between them.
+    let incremental = (record_patch && thunks.is_empty() && opts.header.incremental && init_offsets.is_empty())
         .then(|| (PatchSource::sections(&out_secs), imports.clone()));
     let emitted = finish(FinishInput {
         context: FinishContext {

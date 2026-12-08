@@ -1,6 +1,5 @@
 //! `--wrap` across native, LTO, archive and partial inputs, and the archive
 //! members it extracts, compared with wasm-ld.
-#![cfg(target_os = "linux")]
 
 use crate::harness::{Out, TRAP_OR, W, execute, p, sorted_function_names};
 use bald_test_support_wasm_objects::{LINKERS, Linker};

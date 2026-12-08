@@ -1,5 +1,3 @@
-#![cfg(target_os = "linux")]
-
 use crate::support::{bald_as, gcc, imported, link, reference};
 use bald_test_support_pe::pe::{P, has, output_with_timeout, pe_command, run};
 use std::path::Path;

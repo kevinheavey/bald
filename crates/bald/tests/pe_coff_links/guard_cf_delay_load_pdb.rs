@@ -1,5 +1,3 @@
-#![cfg(target_os = "linux")]
-
 use crate::support::bald_as;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_pe::pe::{P, has, run};
@@ -165,8 +163,9 @@ fn lld_link_pdb_module_names_resolve_parent_directory_components() {
             .collect();
         names.push(lines);
     }
-    assert!(names[0].iter().all(|name| !name.contains("/../")), "LLD removes `..`: {:#?}", names[0]);
-    assert!(names[0].iter().any(|name| name.ends_with("/lib/kernel32.lib`:")), "{:#?}", names[0]);
+    let sep = std::path::MAIN_SEPARATOR;
+    assert!(names[0].iter().all(|name| !name.contains(&format!("{sep}..{sep}"))), "LLD removes `..`: {:#?}", names[0]);
+    assert!(names[0].iter().any(|name| name.ends_with(&format!("{sep}lib{sep}kernel32.lib`:"))), "{:#?}", names[0]);
     assert_eq!(names[1], names[0], "bald names the PDB modules and objects as LLD does");
 }
 
@@ -220,8 +219,9 @@ fn lld_link_lto_pdb_modules_are_the_lto_objects_lld_names() {
         // Remove only these exact build roots, leaving every module name intact.
         let base = t.path("");
         let roots = [dir.clone(), dir.canonicalize().unwrap(), base.clone(), base.canonicalize().unwrap()];
+        let sep = std::path::MAIN_SEPARATOR;
         let prefixes: Vec<_> =
-            roots.iter().map(|root| format!("{}/", root.display().to_string().trim_end_matches('/'))).collect();
+            roots.iter().map(|root| format!("{}{sep}", root.display().to_string().trim_end_matches(sep))).collect();
         let lines: Vec<String> = modules
             .lines()
             .map(str::trim)

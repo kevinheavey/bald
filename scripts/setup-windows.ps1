@@ -53,6 +53,8 @@ $radVersion = '0.9.28-alpha'
 $radSha256 = 'fe24c82e56961847f7acccc6d1d037b2ddc272c92d8d54c9ba468700dc48685f'
 $msys2Version = '20260611'
 $msys2Sha256 = 'c105946e64e08f099ac0e4647461ce762b95333ad211777666476a9a41451d65'
+$nodeVersion = '24.23.0'
+$nodeSha256 = '7f8cb5585b380e593928948c25f94dedea987f5f5a8d51fbbf3b2a1511cc8772'
 $rustToolchain = '1.97.1'
 $gnullvmToolchain = '1.97.1-x86_64-pc-windows-gnullvm'
 $gitVersion = '2.55.0.5'
@@ -667,8 +669,28 @@ if (-not $SkipMsys2) {
     # The first login shell initializes the package keyring.
     Invoke-Native -File $msys2Bash -Arguments @('-lc',
         'pacman -S --noconfirm --needed mingw-w64-x86_64-gcc mingw-w64-x86_64-binutils')
+    # MSYS2 names only GCC with the target prefix; the tests run the
+    # binutils as x86_64-w64-mingw32-*, as Linux cross toolchains do. Hard
+    # links beside the originals keep their runtime DLLs in reach.
+    # Relink each run: pacman replaces the originals when it upgrades them.
+    $mingwBin = Join-Path $msys2Root 'mingw64\bin'
+    foreach ($tool in @('ar', 'as', 'dlltool', 'ld', 'nm', 'objcopy', 'objdump', 'ranlib', 'strip', 'windres')) {
+        $prefixed = Join-Path $mingwBin "x86_64-w64-mingw32-$tool.exe"
+        Remove-Item -LiteralPath $prefixed -Force -ErrorAction SilentlyContinue
+        [void](New-Item -ItemType HardLink -Path $prefixed -Target (Join-Path $mingwBin "$tool.exe"))
+    }
     [Environment]::SetEnvironmentVariable('BALD_MSYS2', $msys2Root, 'User')
 }
+
+Write-Step "installing Node.js $nodeVersion"
+# The Wasm suites run their linked modules under Node.
+$nodeArchiveName = "node-v$nodeVersion-win-x64.zip"
+$nodeArchive = Join-Path $downloadRoot $nodeArchiveName
+$nodeRoot = Join-Path $ToolRoot "node-$nodeVersion"
+Get-VerifiedDownload -Url "https://nodejs.org/dist/v$nodeVersion/$nodeArchiveName" `
+    -Destination $nodeArchive -Sha256 $nodeSha256
+Install-ZipTool -Archive $nodeArchive -InstallRoot $nodeRoot `
+    -ArchiveRoot "node-v$nodeVersion-win-x64" -ExpectedFile 'node.exe'
 
 Write-Step "installing uv $uvVersion"
 $uvArchiveName = 'uv-x86_64-pc-windows-msvc.zip'
@@ -713,6 +735,7 @@ foreach ($pair in @{
     BALD_LLVM_MINGW = $llvmRoot
     BALD_NATIVE_LLVM = $nativeLlvmRoot
     BALD_UV = $uvRoot
+    BALD_NODE = $nodeRoot
     BALD_RADLINK = $radRoot
 }.GetEnumerator()) {
     [Environment]::SetEnvironmentVariable($pair.Key, $pair.Value, 'User')

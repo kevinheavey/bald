@@ -1,5 +1,3 @@
-#![cfg(target_os = "linux")]
-
 use crate::harness::{BALD, LLD, W, execute, execute_with, function_names, lto_helper, p, read};
 use serde_json::json;
 use std::collections::BTreeMap;

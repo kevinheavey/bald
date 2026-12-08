@@ -1,5 +1,3 @@
-#![cfg(target_os = "linux")]
-
 use crate::support::lto_link_both;
 use crate::support::{cc_for, exit_code};
 use bald_test_support_pe::pe::{P, pe_section_bytes, tools};

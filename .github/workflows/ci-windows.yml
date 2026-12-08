@@ -117,7 +117,7 @@ jobs:
       - name: LTO helper builder tests
         if: matrix.job == 'windows'
         run: cargo test --config .github/windows-native-tests.toml --profile ci-test --locked -p bald-lto-build -p bald-lto-build-lib -- --nocapture
-      - name: Native PE integration tests
+      - name: Linker integration tests
         if: matrix.job == 'windows'
         shell: powershell
         env:
@@ -125,21 +125,10 @@ jobs:
         run: |
           . .\scripts\windows-env.ps1 -Quiet
           Get-Command mt.exe -ErrorAction Stop | Out-Null
-          cargo test --config .github/windows-native-tests.toml --profile ci-test --locked -p bald `
-          --test pe `
-          --test pe_archives_comdat `
-          --test pe_arm64 `
-          --test pe_core_runtime `
-          --test pe_exports `
-          --test pe_fast_relink `
-          --test pe_imports `
-          --test pe_options_debug `
-          --test pe_runtime `
-          -- --nocapture
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          # Windows reuses any existing output in place (no execute bit to
-          # check), so a refused report must leave the previous output intact.
-          cargo test --config .github/windows-native-tests.toml --profile ci-test --locked -p bald --test host_process_behaviour native_report_protection:: -- --nocapture
+          # Every bald test target: PE links natively, and ELF, Mach-O and
+          # Wasm links cross from a Windows host. Targets gated to other
+          # hosts compile to empty binaries.
+          cargo test --config .github/windows-native-tests.toml --profile ci-test --locked -p bald --tests -- --nocapture
           exit $LASTEXITCODE
       - name: Report compiler cache statistics
         if: matrix.job == 'windows'

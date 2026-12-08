@@ -87,19 +87,21 @@ runs:
         fi
 
         export RUSTC_WRAPPER="$BALD_RELEASE_RUSTC_WRAPPER"
+        # Select packages jointly to preserve Cargo's dependency features, then
+        # request just the binary targets assigned to this runner.
+        packages=(-p bald-elf -p bald-pe -p bald-wasm)
         case "$RELEASE_GROUP" in
-          universal-macho) binaries=(bald bald-macho) ;;
+          universal)
+            packages=(-p bald -p bald-macho)
+            binaries=(bald)
+            ;;
           elf) binaries=(bald-elf) ;;
-          pe-wasm) binaries=(bald-pe bald-wasm bald-wasm-lto) ;;
+          macho-pe-wasm)
+            packages+=(-p bald-macho)
+            binaries=(bald-macho bald-pe bald-wasm bald-wasm-lto)
+            ;;
           *) echo "Unknown release binary group: $RELEASE_GROUP" >&2; exit 2 ;;
         esac
-        # Keep Cargo's unified dependency features identical when splitting the
-        # standalone build. Only the final binary targets differ by runner.
-        if [[ "$RELEASE_GROUP" == universal-macho ]]; then
-          packages=(-p bald -p bald-macho)
-        else
-          packages=(-p bald-elf -p bald-pe -p bald-wasm)
-        fi
         targets=()
         for binary in "${binaries[@]}"; do targets+=(--bin "$binary"); done
         src="$RUNNER_TEMP/bald-release-source"
@@ -109,7 +111,7 @@ runs:
         tar -C "$src/target/release" -cf - "${binaries[@]}" | zstd -1 -T0 -o "$artifacts/$RELEASE_GROUP.tar.zst"
         # A nearly unchanged 1 GiB cache can cost more to upload than to rebuild
         # its few misses. Let those misses accumulate against the restored cache.
-        if [[ "$RELEASE_GROUP" == universal-macho && -n "$RESTORED_CACHE" ]]; then
+        if [[ "$RELEASE_GROUP" == universal && -n "$RESTORED_CACHE" ]]; then
           if sccache --show-stats --stats-format=json |
               jq -e 'select(.stats.compile_requests > 0) | .stats.compiler_write_duration.secs | numbers | . < 10' >/dev/null; then
             echo "Reusing the restored cache (sccache recorded under 10 seconds of compilation)."
@@ -149,7 +151,7 @@ runs:
     # The universal linker builds the shared dependencies of all four formats.
     - uses: actions/cache/save@v5
       if: >-
-        steps.binaries.outputs.hit != 'true' && (inputs.group == '' || inputs.group == 'universal-macho') &&
+        steps.binaries.outputs.hit != 'true' && (inputs.group == '' || inputs.group == 'universal') &&
         steps.cache.outputs.cache-hit != 'true' && steps.build.outputs.reuse-cache != 'true'
       with:
         path: ${{ runner.temp }}/bald-release-sccache

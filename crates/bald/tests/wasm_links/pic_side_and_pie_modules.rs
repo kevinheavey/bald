@@ -1,4 +1,3 @@
-#![cfg(target_os = "linux")]
 use crate::support::{link, setup_with};
 use std::path::{Path, PathBuf};
 use std::process::Command;

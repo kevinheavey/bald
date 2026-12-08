@@ -1,5 +1,3 @@
-#![cfg(target_os = "linux")]
-
 use crate::support::kernel32_import;
 use crate::support::{exit_code, gnu_ld, have, link_both, mingw_cc};
 use bald_test_support_base::bald_as;

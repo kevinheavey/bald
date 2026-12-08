@@ -1,4 +1,3 @@
-#![cfg(target_os = "linux")]
 //! arm64 range-extension islands, case-folded import DLL names, export
 //! forwarders in `/mapinfo:exports` maps, and where `/merge:` and the
 //! MinGW drivers put the import directory, compared with lld-link, ld.lld

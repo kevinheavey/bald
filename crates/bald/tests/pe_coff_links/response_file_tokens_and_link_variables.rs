@@ -1,4 +1,3 @@
-#![cfg(unix)]
 //! lld-link input names holding Windows command-line separators, given in
 //! response files (UTF-8 with or without a BOM, UTF-16 of either order,
 //! nested) and in `LINK` / `_LINK_`: bald, forking or not, accepts exactly

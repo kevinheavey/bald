@@ -357,6 +357,10 @@ page modes; Bald beat both modes and LLD in all 96 rounds):
 | uv 0.13.13 | 1.046 s | 1.62 [1.61, 1.63] | 2.96 [2.92, 2.97] |
 | CMake 3.31.12 (MSVC) | 0.434 s | 1.68 [1.65, 1.68] | 2.90 [2.88, 2.93] |
 | DuckDB 1.5.6 (MSVC) | 0.754 s | 1.34 [1.29, 1.35] | 2.62 [2.59, 2.65] |
+| O3DE 2610.0 MultiplayerSample launcher (MSVC, `/Zi`)¹ | 2.099 s | 1.76 [1.72, 1.78] | 4.18 [4.10, 4.22] |
+
+¹ Bald f78c1dd9f, measured the same day after the other twelve; Bald was
+fastest in all eight rounds.
 
 Against the 2026-12-07 snapshot (Bald ccbce4e55, same host and corpus),
 Bald's medians fell 9-15% for Blender, CPython, zstd, curl, DuckDB and

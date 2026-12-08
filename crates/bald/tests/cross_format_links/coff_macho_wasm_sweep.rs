@@ -1,5 +1,3 @@
-#![cfg(target_os = "linux")]
-
 use crate::support::bald_as;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_pe::pe::{P, has, run};

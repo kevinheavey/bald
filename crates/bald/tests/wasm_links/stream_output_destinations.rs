@@ -1,8 +1,8 @@
-#![cfg(target_os = "linux")]
 //! Modules written to standard output by name, through `/dev` and `/proc`
 //! aliases of a redirected descriptor, beside reports, to `/dev/null`, to a
 //! FIFO and to a closed pipe, against wasm-ld; and which of bald's buffered
 //! and staged writers a stream uses.
+#![cfg(target_os = "linux")]
 
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_lld::Flavor;

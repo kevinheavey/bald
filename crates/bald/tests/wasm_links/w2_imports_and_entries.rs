@@ -1,5 +1,3 @@
-#![cfg(target_os = "linux")]
-
 use crate::harness::{BALD, LLD, W, execute, execute_with, function_imports, function_names, p, read};
 use serde_json::json;
 use std::path::PathBuf;
@@ -176,6 +174,7 @@ fn constructor_results_are_dropped() {
 
 /// Build systems probe with -o /dev/null, whose directory is not writable:
 /// the temporary output must not be created beside it.
+#[cfg(unix)]
 #[test]
 fn output_to_dev_null() {
     let Some(w) = W::new() else { return };

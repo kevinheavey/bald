@@ -64,19 +64,24 @@ pub fn record_after_link<'link>(
             }
             snapshot
         });
-        if snapshot.and_then(|snapshot| snapshot.save(&snapshot_path)).is_none() {
+        let patchable = snapshot.and_then(|snapshot| snapshot.save(&snapshot_path)).is_some();
+        if !patchable {
             let _ = std::fs::remove_file(&snapshot_path);
         }
         let saved = state.and_then(|state| state.save(&state_path));
         if saved.is_none() {
             let _ = std::fs::remove_file(&state_path);
         }
-        // The copy of an incremental output the next link restores if the
-        // output is deleted, as rustc deletes it.
-        match (saved, context.cache_read().cache_path()) {
-            (Some(()), Some(cache)) => bald_output_retain::retain(&output, cache),
-            (None, Some(cache)) => bald_output_retain::forget(cache),
-            _ => {}
+        // The copy the next link restores if the output is deleted, as rustc
+        // deletes it: always for an incremental output, and for a plain
+        // snapshot's (a link with branch thunks has no incremental state)
+        // once rustc was seen deleting it.
+        if let Some(cache) = context.cache_read().cache_path() {
+            if saved.is_some() || patchable && bald_relink_strategy::keeps_copy(cache) {
+                bald_output_retain::retain(&output, cache);
+            } else {
+                bald_output_retain::forget(cache);
+            }
         }
     });
 }

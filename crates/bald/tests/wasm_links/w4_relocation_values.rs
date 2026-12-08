@@ -1,4 +1,3 @@
-#![cfg(target_os = "linux")]
 use std::path::Path;
 
 use crate::harness::{IMPORT_DYNAMIC, W, custom_sections, differential_linkers, execute_with, listing, payload, sleb};

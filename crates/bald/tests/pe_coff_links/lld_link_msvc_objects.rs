@@ -1,5 +1,3 @@
-#![cfg(target_os = "linux")]
-
 use crate::support::{cc, disassembly_has, exit_code, have, link_both};
 use bald_test_support_pe::pe::{P, run, stderr};
 use std::path::{Path, PathBuf};

@@ -1,5 +1,3 @@
-#![cfg(target_os = "linux")]
-
 use crate::support::bald_lld_link_ok;
 use bald_test_support_pe::pe::{P, tools};
 use std::path::Path;

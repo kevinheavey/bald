@@ -1,4 +1,3 @@
-#![cfg(target_os = "linux")]
 //! WebAssembly outputs compared with wasm-ld: zero-initialized data left
 //! out of a PIE's DATA section, `--Map` nesting and `--trace-symbol` reports
 //! of archive members.

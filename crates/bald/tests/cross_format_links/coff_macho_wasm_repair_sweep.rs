@@ -1,6 +1,3 @@
-#![cfg(target_os = "linux")]
-
-use bald_test_support_base::bald_executable;
 use bald_test_support_lld::{Flavor, reference_lld};
 use bald_test_support_pe::pe::{P, has, run};
 use std::path::{Path, PathBuf};
@@ -20,11 +17,7 @@ fn have(tools: &[&str]) -> bool {
 }
 
 fn bald_as(t: &P, name: &str) -> Command {
-    let link = t.path(name);
-    if !link.exists() {
-        std::os::unix::fs::symlink(bald_executable(), &link).unwrap();
-    }
-    let mut command = Command::new(link);
+    let mut command = Command::new(bald_test_support_base::bald_as(t.dir.path(), name));
     command.env("BALD_CACHE", "0");
     command
 }

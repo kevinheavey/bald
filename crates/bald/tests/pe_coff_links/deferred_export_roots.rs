@@ -1,5 +1,3 @@
-#![cfg(target_os = "linux")]
-
 use crate::support::gnu_link_both;
 use crate::support::mingw_cc;
 use crate::support::{cc, constructor_order, gnu_ld, have_mingw_tools};
