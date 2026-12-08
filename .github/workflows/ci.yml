@@ -107,6 +107,10 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
   build-release:
+    outputs:
+      universal: ${{ steps.ready.outputs.universal }}
+      elf: ${{ steps.ready.outputs.elf }}
+      macho-pe-wasm: ${{ steps.ready.outputs.macho-pe-wasm }}
     permissions:
       contents: read
       actions: read
@@ -124,34 +128,34 @@ jobs:
         with:
           group: ${{ matrix.group }}
 
+      - name: Check whether the other release builders have finished
+        id: ready
+        if: github.run_attempt == '1'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GROUP: ${{ matrix.group }}
+          BUILDERS: ${{ strategy.job-total }}
+        run: |
+          # Only one still-running builder can observe all of its peers succeeding.
+          # Concurrent finishes or an unavailable jobs API leave validation to the dependent job.
+          if completed=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" \
+              --jq '[.jobs[] | select((.name | startswith("build-release (")) and .conclusion == "success")] | length') &&
+              [[ "$completed" == "$((BUILDERS - 1))" ]]; then
+            echo "$GROUP=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Validate the release binaries on this runner
+        if: steps.ready.outputs[matrix.group] == 'true'
+        uses: ./.github/actions/validate-prebuilt
+        with:
+          local-group: ${{ matrix.group }}
+
   release-validation:
     needs: build-release
+    # A partial rerun can retain a successful sibling's outputs from the first attempt.
+    if: github.run_attempt != '1' || !contains(needs.build-release.outputs.*, 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
-      - name: Install uv
-        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
-        with:
-          resolution-strategy: lowest
-          enable-cache: false
-      - name: Install uv-managed Python
-        run: uv python install
-      - name: Native LTO build prerequisites
-        uses: ./.github/actions/linux-llvm
-      - uses: actions/setup-node@v6
-        with:
-          node-version: '24.19.0'
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: release-binaries-*
-          merge-multiple: true
-          path: ${{ runner.temp }}/release-binaries
-      - name: Validate the release binaries
-        shell: bash
-        run: |
-          mkdir -p target/release
-          for group in universal elf macho-pe-wasm; do
-            zstd -dc "$RUNNER_TEMP/release-binaries/$group.tar.zst" | tar -xf - -C target/release
-          done
-          scripts/test-all.sh --release-checks prebuilt "$RUNNER_TEMP/release-binaries"
+      - uses: ./.github/actions/validate-prebuilt
