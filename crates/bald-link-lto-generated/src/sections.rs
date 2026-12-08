@@ -15,7 +15,7 @@ pub fn apply<'link>(
     let roots: FxHashSet<_> = native
         .symbol_names()
         .chain(claimed.iter().flat_map(|file| &file.symbols).map(|s| s.name.as_slice()))
-        .filter_map(bald_resolve_types::start_stop_target)
+        .filter_map(bald_resolve_name_rules::start_stop_target)
         .collect();
     let roots: Vec<String> = roots.into_iter().map(|s| String::from_utf8_lossy(s).into_owned()).collect();
     for setup in plugins.iter_mut().filter(|s| !s.gcc) {

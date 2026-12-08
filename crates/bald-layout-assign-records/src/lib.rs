@@ -225,7 +225,7 @@ fn localize_script_records(
                 .is_some_and(|nodes| nodes.nodes.binary_search(&GlobalId::from_usize_unchecked(index)).is_ok())
             && !(script.lld
                 && matches!(globals[index].def(), Definition::LinkerDefined)
-                && bald_resolve_types::start_stop_suffix(name).is_some())
+                && bald_resolve_name_rules::start_stop_suffix(name).is_some())
             && !matches!(globals[index].def(), Definition::Absolute { version_name: true, .. })
             && classify(index, name).is_none()
         {

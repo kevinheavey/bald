@@ -1199,6 +1199,7 @@ bald-version-script-lex = { path = "crates/bald-version-script-lex", version = "
 bald-cache-domain = { path = "crates/bald-cache-domain", version = "1.0.0" }
 bald-resolve-symbol-db = { path = "crates/bald-resolve-symbol-db", version = "0.2.0" }
 bald-resolve-db-mid = { path = "crates/bald-resolve-db-mid", version = "0.1.0" }
+bald-resolve-name-rules = { path = "crates/bald-resolve-name-rules", version = "1.0.0" }
 bald-resolve-occ = { path = "crates/bald-resolve-occ", version = "1.0.0" }
 bald-resolve-names = { path = "crates/bald-resolve-names", version = "1.0.0" }
 bald-incremental-slots = { path = "crates/bald-incremental-slots", version = "1.1.0" }
@@ -1300,7 +1301,7 @@ bald-wasm-values = { path = "crates/bald-wasm-values", version = "1.0.0" }
 bald-wasm-variants = { path = "crates/bald-wasm-variants", version = "1.0.0" }
 bald-wasm-why-replay = { path = "crates/bald-wasm-why-replay", version = "1.0.0" }
 bald-wasm-wrap = { path = "crates/bald-wasm-wrap", version = "1.0.0" }
-bald-wrap-rename = { path = "crates/bald-wrap-rename", version = "1.0.0" }
+bald-wrap-rename = { path = "crates/bald-wrap-rename", version = "2.0.0" }
 bald-write-pressure = { path = "crates/bald-write-pressure", version = "1.0.0" }
 bald-x86-features = { path = "crates/bald-x86-features", version = "1.0.0" }
 bald-x86-got-relax = { path = "crates/bald-x86-got-relax", version = "1.0.0" }

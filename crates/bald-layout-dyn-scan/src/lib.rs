@@ -242,8 +242,8 @@ pub fn scan_prepare(
                 }
                 Definition::Common { .. } | Definition::DiscardedCommon { .. } => visible,
                 Definition::LinkerDefined
-                    if bald_resolve_types::start_stop_suffix(g.name()).is_some()
-                        || ((bald_resolve_types::STANDARD_LINKER_SYMBOLS.contains(&g.name())
+                    if bald_resolve_name_rules::start_stop_suffix(g.name()).is_some()
+                        || ((bald_resolve_name_rules::STANDARD_LINKER_SYMBOLS.contains(&g.name())
                             || !lld_exports && bald_elf_reserved_symbols::gnu_export_bound(g.name()))
                             || !lld_exports && !shared && g.name() == b"__executable_start")
                         || g.name() == b"__global_pointer$"
@@ -320,7 +320,7 @@ pub fn scan_prepare(
                 let symver = if unversioned { None } else { split_symver(g.name()).1 };
                 let version = if lld_exports
                     && matches!(g.def(), Definition::LinkerDefined)
-                    && bald_resolve_types::start_stop_suffix(g.name()).is_some()
+                    && bald_resolve_name_rules::start_stop_suffix(g.name()).is_some()
                 {
                     Some(bald_version_script::ExportVersion::Base)
                 } else if matches!(g.def(), Definition::Absolute { version_name: true, .. }) {
@@ -432,7 +432,7 @@ pub fn scan_prepare(
                                 || script_defined.contains(g.name())
                                 || resolution.is_defsym_alias(gidx)
                                 || resolution.start_stop_defined.contains(&gidx)
-                                || ((bald_resolve_types::STANDARD_LINKER_SYMBOLS.contains(&g.name())
+                                || ((bald_resolve_name_rules::STANDARD_LINKER_SYMBOLS.contains(&g.name())
                                     || !lld_exports && bald_elf_reserved_symbols::gnu_export_bound(g.name()))
                                     || !lld_exports && !shared && g.name() == b"__executable_start"))
                 }
@@ -449,7 +449,7 @@ pub fn scan_prepare(
                 !(!lld_exports && export_dynamic && split_symver(g.name()).1.is_some())
                     && !(lld_exports
                         && matches!(g.def(), Definition::LinkerDefined)
-                        && bald_resolve_types::start_stop_suffix(g.name()).is_some())
+                        && bald_resolve_name_rules::start_stop_suffix(g.name()).is_some())
             }) {
                 let Some(version) = script.classify_global(&resolution.globals, gidx.index(), g.name(), false) else {
                     return;

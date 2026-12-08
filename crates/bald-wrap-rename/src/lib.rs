@@ -1,4 +1,4 @@
-use bald_resolve_types::WrapRenames;
+use bald_resolve_name_rules::WrapRenames;
 use rustc_hash::FxHashMap;
 
 /// Build the undefined-reference renames implied by --wrap. Both archive

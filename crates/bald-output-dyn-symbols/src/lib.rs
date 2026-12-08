@@ -401,7 +401,7 @@ pub fn write_symbols<'link>(
                 // Only synthesized markers take their section from their
                 // spelling. Explicit aliases and script assignments can
                 // use a marker-shaped name for an entirely different value.
-                match bald_resolve_types::start_stop_suffix(g.name())
+                match bald_resolve_name_rules::start_stop_suffix(g.name())
                     .filter(|_| resolution.start_stop_defined.contains(&gidx) && !resolution.is_defsym_alias(gidx))
                 {
                     Some(suffix) => {

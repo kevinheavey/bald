@@ -3891,6 +3891,7 @@ dependencies = [
  "bald-input-types",
  "bald-layout-placement",
  "bald-layout-script-flags",
+ "bald-resolve-name-rules",
  "bald-resolve-shards",
  "bald-resolve-types",
  "bald-script-sections",
@@ -4270,6 +4271,7 @@ dependencies = [
  "bald-layout-bin-names",
  "bald-parallel-write",
  "bald-rayon",
+ "bald-resolve-name-rules",
  "bald-resolve-types",
  "bald-script-sections",
  "bald-section-class",
@@ -5172,7 +5174,7 @@ dependencies = [
  "bald-memory-advice",
  "bald-performance-policy",
  "bald-rayon",
- "bald-resolve-types",
+ "bald-resolve-name-rules",
  "bald-script-targets",
  "bald-script-text",
  "bald-script-types",
@@ -5904,6 +5906,7 @@ dependencies = [
  "bald-layout-symbol-range",
  "bald-layout-types",
  "bald-rayon",
+ "bald-resolve-name-rules",
  "bald-resolve-types",
  "bald-version-codes",
  "bald-version-script",
@@ -6750,6 +6753,7 @@ dependencies = [
  "bald-input-parse",
  "bald-input-storage",
  "bald-input-types",
+ "bald-resolve-name-rules",
  "bald-resolve-types",
  "bald-script-sections",
  "bald-test-support-resolution",
@@ -7032,6 +7036,7 @@ dependencies = [
  "bald-reloc-scan-sh4",
  "bald-reloc-scan-sparc64",
  "bald-reloc-scan-x86-64",
+ "bald-resolve-name-rules",
  "bald-resolve-types",
  "bald-script-sections",
  "bald-tls-ie-bounds",
@@ -8378,6 +8383,7 @@ dependencies = [
  "bald-performance-policy",
  "bald-rayon",
  "bald-resolve-extract-types",
+ "bald-resolve-name-rules",
  "bald-resolve-scan-order",
  "bald-resolve-types",
  "rustc-hash",
@@ -12107,6 +12113,7 @@ dependencies = [
  "bald-layout-symbol-range",
  "bald-layout-types",
  "bald-rayon",
+ "bald-resolve-name-rules",
  "bald-resolve-types",
  "bald-script-rejected",
  "bytemuck",
@@ -12689,6 +12696,7 @@ dependencies = [
  "bald-layout-script-state",
  "bald-layout-script-types",
  "bald-output-patch",
+ "bald-resolve-name-rules",
  "bald-resolve-types",
  "bald-script-env",
  "bald-script-expr",
@@ -16809,6 +16817,7 @@ dependencies = [
  "bald-input-storage",
  "bald-input-types",
  "bald-rayon",
+ "bald-resolve-name-rules",
  "bald-resolve-section-names",
  "bald-resolve-shard-state",
  "bald-resolve-types",
@@ -16876,6 +16885,7 @@ dependencies = [
  "bald-input-name",
  "bald-input-storage",
  "bald-input-types",
+ "bald-resolve-name-rules",
  "bald-resolve-types",
  "bald-script-early",
  "bald-script-gc-roots",
@@ -17023,6 +17033,7 @@ dependencies = [
  "bald-resolve-demand-state",
  "bald-resolve-extract-types",
  "bald-resolve-lazy-table",
+ "bald-resolve-name-rules",
  "bald-resolve-types",
  "bald-script-name",
  "rustc-hash",
@@ -17419,6 +17430,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-resolve-name-rules"
+version = "1.0.0"
+dependencies = [
+ "rustc-hash",
+]
+
+[[package]]
 name = "bald-resolve-names"
 version = "1.0.0"
 dependencies = [
@@ -17467,6 +17485,7 @@ dependencies = [
  "bald-rayon",
  "bald-resolve-bind-undefined",
  "bald-resolve-defsym",
+ "bald-resolve-name-rules",
  "bald-resolve-section-names",
  "bald-resolve-shard-state",
  "bald-resolve-shards",
@@ -17518,6 +17537,7 @@ dependencies = [
  "bald-layout-bin-names",
  "bald-parallel-write",
  "bald-rayon",
+ "bald-resolve-name-rules",
  "bald-resolve-types",
  "bald-script-sections",
  "bald-section-class",
@@ -20503,10 +20523,10 @@ dependencies = [
 
 [[package]]
 name = "bald-wrap-rename"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-input-storage",
- "bald-resolve-types",
+ "bald-resolve-name-rules",
  "rustc-hash",
 ]
 

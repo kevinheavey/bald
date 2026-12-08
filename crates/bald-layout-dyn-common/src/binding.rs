@@ -246,7 +246,7 @@ impl<'a> BindingPolicy<'a> {
         }
         self.lld
             && matches!(global.def(), Definition::LinkerDefined)
-            && bald_resolve_types::start_stop_suffix(global.name()).is_some()
+            && bald_resolve_name_rules::start_stop_suffix(global.name()).is_some()
             || !self
                 .version_script
                 .is_some_and(|script| script.classify_global(&resolution.globals, id, global.name(), false).is_none())
