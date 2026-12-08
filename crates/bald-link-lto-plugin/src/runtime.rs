@@ -53,18 +53,29 @@ fn query(context: &InputContext<'_>, plugin: Option<&str>) -> Option<(FxHashSet<
         .collect();
     Some((symbols, library))
 }
+fn triple(raw: &[RawInput<'_>], live: &[bool]) -> Option<Vec<u8>> {
+    raw.iter().zip(live).find_map(|(unit, live)| match unit {
+        RawInput::Lto(input) if *live => bald_llvm_irsymtab::target_triple(input.data)
+            .map(<[u8]>::to_vec)
+            .or_else(|| bald_llvm_irsymtab::bitstream::module_triple(input.data).ok().flatten()),
+        RawInput::Object(_) | RawInput::Lto(_) | RawInput::Member(_) | RawInput::Dso(_) => None,
+    })
+}
+/// The archive members that define one of `calls`, by raw input index.
+fn call_members(raw: &[RawInput<'_>], calls: &FxHashSet<Vec<u8>>) -> Vec<bool> {
+    let defines = |unit: &RawInput<'_>| match unit {
+        RawInput::Member(input) => input.syms.iter().filter_map(defined).any(|name| calls.contains(name)),
+        RawInput::Object(_) | RawInput::Lto(_) | RawInput::Dso(_) => false,
+    };
+    raw.iter().map(defines).collect()
+}
 fn membership(
     context: &InputContext<'_>,
     raw: &[RawInput<'_>],
     live: &[bool],
     plugin: Option<&str>,
 ) -> (FxHashSet<Vec<u8>>, Option<DynamicLibrary>) {
-    let triple = raw.iter().zip(live).find_map(|(unit, live)| match unit {
-        RawInput::Lto(input) if *live => bald_llvm_irsymtab::target_triple(input.data)
-            .map(<[u8]>::to_vec)
-            .or_else(|| bald_llvm_irsymtab::bitstream::module_triple(input.data).ok().flatten()),
-        RawInput::Object(_) | RawInput::Lto(_) | RawInput::Member(_) | RawInput::Dso(_) => None,
-    });
+    let triple = triple(raw, live);
     let (symbols, library) = query(context, plugin)
         .map_or_else(|| (None, None), |(symbols, library)| (Some(symbols.into_iter().collect()), Some(library)));
     let symbols = bald_lto_runtime_symbols::runtime_names(triple.as_deref().unwrap_or_default(), symbols);
@@ -228,8 +239,18 @@ pub fn select<'link>(
             weak.dedup();
         }
     }
-    if !roots.ld_lld || !raw.iter().zip(&selection.live).any(|(unit, live)| *live && matches!(unit, RawInput::Lto(_))) {
-        let runtime = Runtime::default();
+    let has_ir = raw.iter().zip(&selection.live).any(|(unit, live)| *live && matches!(unit, RawInput::Lto(_)));
+    if !roots.ld_lld || !has_ir {
+        // GNU ld extracts a member for a libcall codegen adds too. Its
+        // definitions need the same care, from the pinned target names:
+        // nothing else needs libLTO's list here.
+        let runtime = if has_ir {
+            let calls =
+                bald_lto_runtime_symbols::runtime_names(&triple(raw, &selection.live).unwrap_or_default(), None);
+            Runtime { call_members: call_members(raw, &calls), ..Runtime::default() }
+        } else {
+            Runtime::default()
+        };
         return Ok(Some(Selected { why, selection, catalog, runtime, after_plugin, initial_kept }));
     }
     let (calls, library) = membership(context, raw, &selection.live, plugin);

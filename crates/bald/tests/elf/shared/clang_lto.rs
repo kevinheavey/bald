@@ -315,12 +315,11 @@ fn library_calls_lto_adds_take_an_earlier_archive_member_over_an_as_needed_libra
         return;
     }
     // Codegen lowers division to __divti3. LLD 23 uses the as-needed DSO;
-    // GNU extracts the earlier archive (as Bald's ld.lld mode now does, LLD
-    // #57207). GNU then binds the member's COMDAT bump()::cnt to the IR copy
-    // it had already internalized, leaving an undefined reference, as GNU ld
-    // 2.44 does with this fixture. Bald's ld.lld mode keeps that IR copy
-    // global, so the member shares main's counter: its __divti3 adds the
-    // second bump() to 21 / 7 and main exits 1.
+    // GNU extracts the earlier archive, as Bald does in both personalities
+    // (LLD #57207). GNU ld 2.44 then fails: the member's COMDAT bump()::cnt
+    // binds to the IR copy LTO had already internalized, an undefined
+    // reference. Bald keeps that IR copy global, so the member shares main's
+    // counter: its __divti3 adds the second bump() to 21 / 7 and main exits 1.
     let t = TestDir::new();
     std::fs::write(t.path("uniq.h"), "inline int bump() { static int cnt; return ++cnt; }\n").unwrap();
     let include = format!("-I{}", t.dir.path().display());
@@ -351,18 +350,8 @@ fn library_calls_lto_adds_take_an_earlier_archive_member_over_an_as_needed_libra
             .args(["-Wl,--as-needed", "-lgcc_s", "-Wl,--no-as-needed"])
             .output()
             .unwrap();
-        if !lld {
-            assert!(!output.status.success());
-            assert!(
-                ["bump()::cnt", "_ZZ4bumpvE3cnt"]
-                    .iter()
-                    .any(|name| String::from_utf8_lossy(&output.stderr).contains(name)),
-                "{output:?}"
-            );
-            continue;
-        }
         assert_success(&output);
-        assert_eq!(Command::new(&exe).status().unwrap().code(), Some(1));
+        assert_eq!(Command::new(&exe).status().unwrap().code(), Some(1), "lld={lld}");
         assert!(!readelf_stdout(&["-d", "-W"], &exe).contains("[libgcc_s.so.1]"));
     }
 }
