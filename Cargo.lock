@@ -4730,6 +4730,9 @@ dependencies = [
  "bald-elf-types",
  "bald-input-storage",
  "bytemuck",
+ "libc",
+ "memmap2",
+ "tempfile",
 ]
 
 [[package]]

@@ -90,7 +90,6 @@ fn lld_168720_plt_records_its_entry_size() {
 /// `ulimit -d`, LLD 21 failed with that flag ("Cannot allocate memory") and
 /// only succeeded with `--no-mmap-output-file`.
 #[test]
-#[ignore = "Bald shares LLD #207459: with --mmap-output-file a large output still needs anonymous memory (Bald dies with SIGSEGV under ulimit -d)"]
 fn lld_207459_mmap_output_file_needs_no_anonymous_memory_for_the_output() {
     if !host_has(&["cc"]) {
         return;

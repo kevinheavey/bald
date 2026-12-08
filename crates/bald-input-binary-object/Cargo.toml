@@ -14,8 +14,13 @@ bald-elf-abi.workspace = true
 bald-elf-types.workspace = true
 bytemuck.workspace = true
 
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
 [lints]
 workspace = true
 
 [dev-dependencies]
 bald-binary-read.workspace = true
+tempfile.workspace = true
+memmap2.workspace = true
