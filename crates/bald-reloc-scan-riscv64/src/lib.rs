@@ -605,7 +605,6 @@ fn check_direct_binding<const PIC: bool>(cx: &FileCx<'_>, rela: &Rela, files: &[
             && !(gnu_local_direct(cx, rela.rtype())
                 && flags & (GF_DYNAMIC | GF_UNDEFINED_WEAK) == 0
                 && !defined_ifunc(cx, rela, files))
-            && !gnu_ifunc_direct(cx, rela, files)
         {
             return Err(pic_error(
                 rtype_name,

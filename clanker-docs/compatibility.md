@@ -621,6 +621,10 @@ been run on a native Windows loader.
 - `-r` pads an aligned input placed after relaxable code with an
   `R_RISCV_ALIGN` of NOPs (as ld.lld does, also on LoongArch), so a later
   relaxing link keeps it aligned (GNU ld PR 34175).
+- A PC-relative address of an IFUNC in a library or PIE is its local stub,
+  which data words and the exported symbol share, in both personalities.
+  A shared library's preemptible IFUNC is refused there, as in LLD (GNU ld
+  gives the PLT entry and the loader's IFUNC result, PRs 34252, 34256).
 - In a position-dependent GNU-mode executable, an undefined weak whose
   address code takes is zero in its GOT slot too, with no dynamic
   relocation (GNU ld PR 32983).

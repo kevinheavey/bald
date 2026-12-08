@@ -743,6 +743,10 @@ fn validate_payload_range(
 }
 
 fn exports_ifunc_resolver(layout: &SymbolLayout<'_, '_>, visibility: u8, canonical: bool) -> bool {
+    // A RISC-V library's PC-relative IFUNC address is its stub (PR 34256).
+    if layout.pic && canonical && layout.arch.is_riscv() {
+        return false;
+    }
     layout.arch == Arch::X86_64 && !canonical
         || !layout.lld && layout.shared && visibility == 3
         || layout.arch == Arch::Ppc64V1

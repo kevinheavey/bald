@@ -2388,9 +2388,9 @@ fn quoted_defsym_names_are_literal_beside_real_symver_definitions() {
     }
 }
 
-/// GNU ld addresses a shared library's global IFUNC through its PLT entry,
+/// A shared library addresses its protected IFUNC through its IPLT stub,
 /// and both halves of an `auipc`/`addi` pair must agree on that: the
-/// `%pcrel_lo` once read hi20 of the PLT entry while the `auipc` was written
+/// `%pcrel_lo` once read hi20 of the stub while the `auipc` was written
 /// for the IFUNC, so 1 MiB apart the pair named neither.
 #[test]
 fn shared_library_pcrel_pairs_address_an_ifunc_through_one_target() {
@@ -2399,12 +2399,14 @@ fn shared_library_pcrel_pairs_address_an_ifunc_through_one_target() {
         return;
     }
     let t = R::new();
-    let source = ".option norelax\n.text\n.globl foo\n.type foo, %gnu_indirect_function\n\
+    // Protected: a preemptible IFUNC's PC-relative address is refused in a
+    // library (GNU ld PR 34252).
+    let source = ".option norelax\n.text\n.globl foo\n.protected foo\n.type foo, %gnu_indirect_function\n\
         foo_impl: ret\n.space 0x100000\nfoo:\nlla a0, foo_impl\nret\n\
         .globl bar\n.type bar, %function\nbar:\n1: auipc a0, %pcrel_hi(foo)\naddi a0, a0, %pcrel_lo(1b)\nret\n";
     let object = t.cc("ifunc-pair.s", source, "medany");
     let image = t.link_ok("libifunc.so", "0", &[&object], &["-shared"]);
-    let (plt_start, plt_end) = readelf_sections(&image)[".plt"];
+    let (plt_start, plt_end) = readelf_sections(&image)[".iplt"];
     let bar = sym_addr(&image, "bar");
     let bytes = read_at_va(&image, bar, 8);
     let (auipc, addi) =
@@ -2413,8 +2415,8 @@ fn shared_library_pcrel_pairs_address_an_ifunc_through_one_target() {
         .wrapping_add_signed(i64::from((auipc & 0xffff_f000) as i32))
         .wrapping_add_signed(i64::from((addi as i32) >> 20));
     assert!(
-        (plt_start + 32..plt_end).contains(&target),
-        "the pair names {target:#x}, not a PLT entry in {plt_start:#x}..{plt_end:#x}"
+        (plt_start..plt_end).contains(&target),
+        "the pair names {target:#x}, not an IPLT entry in {plt_start:#x}..{plt_end:#x}"
     );
 }
 

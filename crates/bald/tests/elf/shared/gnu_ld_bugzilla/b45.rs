@@ -506,7 +506,6 @@ fn pr_34397_riscv_relaxation_keeps_function_alignment() {
 /// addresses (PLT stub vs. resolved implementation). Checks they agree, or
 /// that the link is refused.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 34252): RISC-V -shared default-visibility IFUNC: auipc takes PLT stub, .quad gets R_RISCV_64 to IFUNC -> two addresses (GNU-mode emulation)"]
 fn pr_34252_riscv_shared_default_ifunc_has_one_address() {
     b45_ifunc_address_agrees(
         ".text\n.type foo_impl,@function\nfoo_impl: ret\n.type foo_resolver,@function\nfoo_resolver:\n\
@@ -555,7 +554,6 @@ fn pr_34258_riscv_plt_slot_out_of_auipc_range() {
 /// PR ld/34256: as PR 34252, for a protected IFUNC, which no other module can
 /// preempt: the PC-relative address and the data word must agree.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 34256): RISC-V -shared protected IFUNC: same address split (LLD mode correct)"]
 fn pr_34256_riscv_shared_protected_ifunc_has_one_address() {
     b45_ifunc_address_agrees(
         ".text\n.type foo_impl,@function\nfoo_impl: ret\n.type foo_resolver,@function\nfoo_resolver:\n\

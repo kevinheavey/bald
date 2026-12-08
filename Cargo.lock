@@ -16727,6 +16727,7 @@ dependencies = [
  "bald-input-types",
  "bald-layout-placement",
  "bald-layout-types",
+ "bald-reloc-ifunc-address",
  "bald-reloc-records",
  "bald-reloc-scan",
 ]
