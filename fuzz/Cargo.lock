@@ -3190,8 +3190,9 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-output-clone"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
+ "bald-atomic-write",
  "bald-output-patch-write",
  "bald-output-stage",
  "bald-rayon",
@@ -3209,7 +3210,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-io"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "bald-error",
@@ -4717,7 +4718,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-compress"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-write",
@@ -4972,7 +4973,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-global-order"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-graph-components",
@@ -5396,7 +5397,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-object"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-wasm-binary",
@@ -5812,7 +5813,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-stubs"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "bald-wasm-object",
  "bald-wasm-values",
