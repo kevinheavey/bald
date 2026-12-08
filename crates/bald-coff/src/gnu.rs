@@ -2,14 +2,14 @@ impl super::CoffObject<'_> {
     pub fn has_non_gnu_directives(&self) -> bool {
         self.directives.iter().any(|source| !source.gnu_supported())
     }
-    /// Retain only directives with GNU PE semantics. Raw bytes remain available
-    /// to the DEF parser and diagnostics; synthetic command-line objects bypass
-    /// this input-only policy in the driver.
+    /// Retain only directives with GNU PE semantics. Raw bytes remain for the DEF parser and
+    /// diagnostics; synthetic command-line objects bypass this input-only policy in the driver.
     pub fn retain_gnu_directives(&mut self) {
         if bald_coff_types::SyntheticObject::from_options(&self.name) {
             return;
         }
         self.directives.retain(|source| source.gnu_supported());
         self.directive_start = 0;
+        self.directive_options = super::DirectiveOption::mask_of(self.directives.iter().map(|d| d.name()));
     }
 }
