@@ -5911,6 +5911,7 @@ name = "bald-layout-assign-relocs"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "bald-aarch64-got-relax",
  "bald-eh-frame-policy",
  "bald-elf-abi",
  "bald-elf-i386",
