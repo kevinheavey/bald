@@ -1241,3 +1241,52 @@ ids must stay dense. The usable form is the keyed resolver's: plain names take d
 selection map's keys, with no per-row hashing of definitions. What that resolver still pays per
 row (a fold into per-key cells) or per name (records) moves between stages rather than vanishing
 as long as consumers read records; see "Route 2 results".
+## Rewrite: Wild's symbol model wholesale (branch `rewrite/symbol-model`, 2026-12-08)
+
+Lands only when it beats main overall (dense synthetic shapes and the real
+rows, 15+ pairs); intermediate branch states may be slower but stay correct.
+
+### Surface (consumer survey)
+
+139 ELF crates read or write resolution output: ~935 sites name `globals`,
+~248 `file_globals`, ~203 by-name lookups; ~330 lines mutate records (~217
+inside the 17 `bald-resolve-*` crates, the rest post-resolution fix-ups in
+scripts, symver, COMMON, dynamic and GC start/stop). `Global` is 56 bytes.
+No cache persists a `GlobalId`; the relink and incremental paths do not read
+`Resolution`. Hot fields: `def` (per relocation in GC, relocation scan and
+apply), `value`, and visibility/strong/tls/lost_copy for global flags.
+`global_flags` (one byte per global, `bald-reloc`) is already a Wild-style
+flags word. Order dependencies: GNU `.symtab` and `-r` globals in GlobalId
+order; sorted id lists (`undefined`/`undefined_tail`, `defsym_aliases`, the
+`*_assigned` lists, `script_symbols`, version-node bases); version strings in
+first-global order; later interns assumed to get larger ids.
+
+### Target model
+
+- `SymbolId`: a global row of an input, `base[file] + row`; synthetic inputs
+  (COMMON storage, linker objects) appended.
+- Name map: definitions only, sharded by name hash, populated per shard in
+  input order; a name's first definition is its key, others go to an
+  alternatives list (Wild's `alternative_definitions`).
+- `canonical: Vec<SymbolId>`: per symbol, its name's winning definition (or
+  the name's first occurrence when nothing defines it). References resolve by
+  one lookup, only in loaded inputs.
+- Per-symbol flags word (GC liveness, GOT/PLT/dynamic demand, value
+  classification), per-symbol value only for canonical live symbols.
+- Per-name state only where a name needs it: several definitions, COMMON,
+  TLS/visibility conflicts, scripts, `--defsym`, versions, dynamic imports.
+
+### Milestones
+
+1. Go/no-go prototype: a standalone resolver (new crate) computing ids, the
+   definition map and `canonical` on real links' loaded inputs, timed beside
+   today's resolution (phase 1, numbering, walk) with its result discarded.
+   Continue only if it is several times cheaper than that pipeline on
+   `stage-gc` and Zed.
+2. The precedence rules (binding, COMMON, unique, visibility, TLS, lost
+   COMDAT copies) on the new model; a checking build compares every
+   symbol's canonical definition with today's `def` on the README suite,
+   Zed and the synthetic shapes.
+3. Consumers by phase: relocation scan and apply, GC, layout, dynamic,
+   output, then post-resolution fix-ups and diagnostics; `Global` and
+   `file_globals` removed last.
