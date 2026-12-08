@@ -6,8 +6,8 @@
 //! member of every name still undefined when it is read: in name order for a
 //! COFF library with a sorted second linker member, in index order otherwise.
 //! GNU ld walks the first linker member's order. Queued members load first in
-//! first out after the command line; a definition later on the command line
-//! does not cancel a queued member.
+//! first out after the command line. A later definition cancels no queued
+//! member under GNU ld; link.exe reads objects first, so it does (LLD #31950).
 use bald_pe_extract_types::{ArchiveSymbols, CachedArchive};
 use rustc_hash::FxHashMap;
 use std::sync::Arc;
@@ -83,8 +83,8 @@ pub(super) fn roots(inputs: Inputs<'_, '_>, keep_out: impl Fn(usize) -> bool) ->
                 (slot, Key::Reference(at))
             };
             let defined = first_definition[id];
-            if defined != NONE && defined <= time {
-                // Already defined when its member would have been queued.
+            if defined != NONE && (by_name || defined <= time) {
+                // Defined before its member would be queued (by any object for link.exe).
                 rest.push((id, false));
                 continue;
             }

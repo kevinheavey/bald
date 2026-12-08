@@ -74,9 +74,12 @@ fn defaultlib_reconsiders_failed_lookups_even_when_later_members_define_them() {
     index[offset..offset + 7].copy_from_slice(b"omitted");
     std::fs::write(&carrier, bytes).unwrap();
     let late = archive("late", "int primary(void) { return 42; }");
-    // `primary` misses carrier's index, so `late` is pulled for it whichever
-    // reference comes first, and carrier (pulled for `carrier`) then defines
-    // it a second time: lld-link reports the duplicate in every order.
+    // `primary` misses carrier's index, so lld-link pulls `late` for it
+    // whichever reference comes first, and carrier (pulled for `carrier`)
+    // then defines it a second time: it reports the duplicate in every order.
+    // Bald follows link.exe's library walk: carrier, reached first, defines
+    // `primary` before the walk reaches `late`, which then pulls nothing,
+    // whether `late` is on the command line or a default library.
     for calls in ["carrier() + primary()", "primary() + carrier()"] {
         let root = t.cc("root.c", &format!(
             "#pragma comment(lib, \"late\")\nint carrier(void); int primary(void); int entry(void) {{ return {calls}; }}"
@@ -96,11 +99,10 @@ fn defaultlib_reconsiders_failed_lookups_even_when_later_members_define_them() {
                 }
                 let output = command.output().unwrap();
                 let log = stderr(&output);
-                assert!(
-                    !output.status.success() && log.contains("duplicate") && log.contains("primary"),
-                    "{} {calls} explicit={explicit}: {log}",
-                    linker.display()
-                );
+                let duplicate = !output.status.success() && log.contains("duplicate") && log.contains("primary");
+                let succeeds = output.status.success() && !log.contains("primary");
+                let expected = if linker == bald_executable() { succeeds } else { duplicate };
+                assert!(expected, "{} {calls} explicit={explicit}: {log}", linker.display());
             }
         }
     }
@@ -1025,11 +1027,13 @@ fn archive_members_load_in_symbol_table_order() {
     }
 }
 
-/// A name still undefined when its library is read pulls the member even
-/// though an object after the library defines it: a `selectany` copy there
-/// leaves the member's other contents in, and a plain one is a duplicate.
+/// In lld-link, a name still undefined when its library is read pulls the
+/// member even though an object after the library defines it: a `selectany`
+/// copy there leaves the member's other contents in, and a plain one is a
+/// duplicate (LLD #31950). link.exe reads every object before any library,
+/// so Bald leaves the member out and the later object's definition wins.
 #[test]
-fn a_later_definition_does_not_cancel_a_queued_member() {
+fn a_later_object_definition_keeps_the_member_out() {
     if !tools() || !has("llvm-lib") {
         eprintln!("skipping: COFF tools unavailable");
         return;
@@ -1057,13 +1061,12 @@ fn a_later_definition_does_not_cancel_a_queued_member() {
     assert!(link(&mut bald(), &comdat, &image).status.success());
     let lld = link(&mut lld_link("entry", &reference), &comdat, &reference);
     assert!(lld.status.success(), "{}", stderr(&lld));
-    for image in [&image, &reference] {
-        let data = pe_section_bytes(image, b".data");
-        assert!(contains_bytes(&data, &0x5a5a_5a5au32.to_le_bytes()), "{}", image.display());
-    }
+    let marker = 0x5a5a_5a5au32.to_le_bytes();
+    assert!(contains_bytes(&pe_section_bytes(&reference, b".data"), &marker));
+    assert!(!contains_bytes(&pe_section_bytes(&image, b".data"), &marker), "the member was loaded");
     let ours = link(&mut bald(), &plain, &image);
     let lld = link(&mut lld_link("entry", &reference), &plain, &reference);
     assert!(!lld.status.success() && stderr(&lld).contains("duplicate symbol"));
-    assert!(!ours.status.success(), "a plain later definition links");
-    assert!(stderr(&ours).contains("duplicate symbol"), "{}", stderr(&ours));
+    assert!(ours.status.success(), "{}", stderr(&ours));
+    assert!(contains_bytes(&pe_section_bytes(&image, b".data"), &7u32.to_le_bytes()));
 }

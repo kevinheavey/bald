@@ -1028,10 +1028,10 @@ fn guard_fids_of_uninstrumented_objects_need_function_definitions() {
     assert_eq!(after, fids(&scratch(&t, &objects, &guard)));
 }
 
-/// A library read while a name is still undefined queues its member even
-/// though an object after the library defines the name: a patch that newly
-/// refers to such a name, defined in the image, links in full and pulls the
-/// member as a full link does.
+/// A patch that newly refers to a name a library could provide, defined in
+/// the image by an object after the library, links in full. lld-link would
+/// pull the member; Bald's lld-link reads objects first, as link.exe does
+/// (LLD #31950), so the full link leaves it out.
 #[test]
 fn new_references_to_names_a_later_object_defines_link_in_full() {
     if !tools() || !has("llvm-lib") {
@@ -1068,7 +1068,7 @@ fn new_references_to_names_a_later_object_defines_link_in_full() {
         assert_full(&link(&t, &inputs), "new reference", "new reference may pull");
         let marker = 0x5a5a_5a5au32.to_le_bytes();
         let app = fs::read(t.path("app.exe")).unwrap();
-        assert!(app.windows(4).any(|window| window == marker));
+        assert!(!app.windows(4).any(|window| window == marker));
         let fresh = fs::read(scratch(&t, &inputs, &[])).unwrap();
         assert_eq!(app.len(), fresh.len());
     }
