@@ -28,26 +28,28 @@ fn comdat_leaders<'a>(object: &'a CoffObject<'a>) -> Vec<(usize, &'a [u8])> {
     leaders
 }
 
-/// `/ORDER` names that lead no COMDAT section, which lld-link warns about.
-pub fn missing_order_symbols<'a>(
+/// `/ORDER` names that lead no COMDAT section, which lld-link warns about,
+/// spelled as looked up: i386 C names with their `_` prefix.
+pub fn missing_order_symbols(
     objects: &[CoffObject<'_>],
-    order: &'a [bstr::BString],
+    order: &[bstr::BString],
     i386: bool,
     mingw: bool,
-) -> Vec<&'a bstr::BString> {
+) -> Vec<bstr::BString> {
     if order.is_empty() {
         return Vec::new();
     }
     let leaders: rustc_hash::FxHashSet<&[u8]> = objects.iter().flat_map(comdat_leaders).map(|(_, name)| name).collect();
     order
         .iter()
-        .filter(|name| {
+        .map(|name| {
             if i386 && !bald_pe_write_types::lld_decorated(name.as_slice(), mingw) {
-                !leaders.contains([b"_".as_slice(), name.as_slice()].concat().as_slice())
+                bstr::BString::from([b"_".as_slice(), name.as_slice()].concat())
             } else {
-                !leaders.contains(name.as_slice())
+                name.clone()
             }
         })
+        .filter(|name| !leaders.contains(name.as_slice()))
         .collect()
 }
 

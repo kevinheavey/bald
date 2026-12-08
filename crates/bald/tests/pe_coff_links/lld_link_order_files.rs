@@ -210,6 +210,14 @@ fn decorated_and_mangled_names_match_as_lld_link_matches_them() {
          int __fastcall fa2(int x) { return x + 2; }\n\
          int main(void) { return sa(1) + sb(2) + fa2(3); }\n",
     );
+    // Plain names gain the C prefix, so neither these nor already-prefixed
+    // names reach stdcall or C functions; both linkers report the name looked up.
+    let linked = link_both(&t, "undecorated", "sb\nsa\n", &["/machine:x86"], &[&calls]);
+    assert_same("undecorated", &linked, &["_sa@4", "_sb@4"], &["_sa@4", "_sb@4"]);
+    assert_eq!(linked[0].missing(), ["_sa", "_sb"]);
+    let linked = link_both(&t, "prefixed", "_fb\n_fa\n", &["/machine:x86"], &[&program]);
+    assert_same("prefixed", &linked, &["_fa", "_fb"], &["_fa", "_fb"]);
+    assert_eq!(linked[0].missing(), ["__fa", "__fb"]);
     let linked = link_both(&t, "stdcall", "_sb@4\n@fa2@4\n_sa@4\n", &["/machine:x86"], &[&calls]);
     assert_same("stdcall", &linked, &["_sa@4", "_sb@4", "@fa2@4", "_main"], &["_sb@4", "@fa2@4", "_sa@4", "_main"]);
     let cxx = compile(
