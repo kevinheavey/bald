@@ -15,6 +15,7 @@ fn configuration_error(
     unresolved: Option<&str>,
     numbers: Option<bald_wasm_memory_policy::args::Errors<'_, '_>>,
     threads: Option<ThreadError>,
+    build_id: Option<build_id::StyleError<'_>>,
     interfaces: Option<output::InterfaceConflicts>,
     limit: usize,
 ) -> anyhow::Error {
@@ -25,10 +26,11 @@ fn configuration_error(
         ThreadError::AboveLimit(v) => format!("--threads: expected a count in 1..={}, got {v}", bald_env::MAX_THREADS),
     });
     let numbers = numbers.into_iter().flat_map(|errors| errors.diagnostics()).map(|error| error.to_string());
+    let build_id = build_id.map(|error| error.to_string());
     let interfaces = interfaces.into_iter().flat_map(output::InterfaceConflicts::messages).map(str::to_owned);
     message(
         output::limit_errors(
-            partitions.into_iter().chain(unresolved).chain(numbers).chain(threads).chain(interfaces),
+            partitions.into_iter().chain(unresolved).chain(numbers).chain(threads).chain(build_id).chain(interfaces),
             limit,
         )
         .collect::<Vec<_>>()
@@ -281,6 +283,7 @@ fn parse_with(
     // The -Bstatic/-Bdynamic state at each input; an argument that adds
     // inputs never changes the state.
     let mut input_modes = Vec::new();
+    let mut build_id = build_id::Request::default();
     let mut color_option = None;
     let mut option_error = None;
     while let Some(arg) = args.next() {
@@ -469,7 +472,7 @@ fn parse_with(
                 }
                 "--print-gc-sections" => opts.print_gc = true,
                 "--no-print-gc-sections" => opts.print_gc = false,
-                "--build-id" => opts.build_id = build_id::BuildId::parse(inline.unwrap_or("fast"))?,
+                "--build-id" => build_id.select(inline),
                 "-O" => {
                     opts.optimize = (bald_args_spelling::numbers::llvm_signed(value()?, 10)
                         .context("invalid optimization level")? as u32)
@@ -735,8 +738,9 @@ fn parse_with(
         Some(requests) => (requests.partition_count(), requests.linker_workers(bald_env::MAX_THREADS)),
         None => (Ok(Default::default()), Ok(None)),
     };
+    let build_id_error = build_id.apply_to(&mut opts.build_id).err();
     let (partitions, interfaces) = match (partitions, unresolved.resolve(), limits, threads, interfaces) {
-        (Ok(p), Ok(policy), Ok(limits), Ok(threads), Ok(interfaces)) => {
+        (Ok(p), Ok(policy), Ok(limits), Ok(threads), Ok(interfaces)) if build_id_error.is_none() => {
             opts.unresolved = policy;
             if let Some(limits) = limits {
                 opts.memory = limits;
@@ -745,7 +749,15 @@ fn parse_with(
             (p, interfaces)
         }
         (p, u, m, t, i) => {
-            return Err(configuration_error(p.err(), u.err(), m.err(), t.err(), i.err(), opts.error_limit));
+            return Err(configuration_error(
+                p.err(),
+                u.err(),
+                m.err(),
+                t.err(),
+                build_id_error,
+                i.err(),
+                opts.error_limit,
+            ));
         }
     };
     if version {
