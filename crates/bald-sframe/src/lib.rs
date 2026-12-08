@@ -629,6 +629,9 @@ fn merge_impl<const STRIDE: usize, const ORDERED: bool>(
     let mut merged = vec![0; bytes.len()];
     let counts = [fdes.len() as u32, num_fres, fre_bytes as u32];
     header::<STRIDE>(&mut merged, big_endian, abi, frame_pointer, counts);
+    // FDEs in input order are not sorted by PC once a final link places the
+    // text sections (GNU ld PR 32789).
+    merged[3] &= !F_FDE_SORTED;
     let mut fre_at = 0;
     for (k, fde) in fdes.iter().enumerate() {
         let at = HEADER + k * STRIDE;
@@ -706,6 +709,7 @@ mod tests {
         assert_eq!(relocations, [fde(0, 0), fde(0, 1), fde(0, 2)]);
         let mut expected = tiny(3, 8);
         expected[HEADER + 3 * FDE + 8] = 16;
+        expected[3] &= !super::F_FDE_SORTED;
         expected.resize(bytes.len(), 0);
         assert_eq!(bytes, expected);
         // The merged table, zero-padded, parses as one.
