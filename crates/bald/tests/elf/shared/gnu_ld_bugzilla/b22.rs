@@ -891,7 +891,6 @@ fn pr_20634_pe_no_insert_timestamp_is_zero() {
 /// `-s`; fixed, it warns "duplicated plugin" and links.
 /// Checks `-flto -Wl,-O1,-s` links and runs, also with the plugin repeated.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 20321): duplicated LTO plugin (-plugin twice) is a hard error; GNU only warns (deliberate in bald-link-lto-plugin but not in compatibility.md)"]
 fn pr_20321_lto_duplicated_plugin_with_strip_all() {
     if !elf_x86_64_host() || !have(&["gcc"]) {
         return;

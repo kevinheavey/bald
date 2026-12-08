@@ -539,7 +539,9 @@ impl<'link> LtoPlugin<'link> {
         // is immediately installed in `LtoPlugin` for teardown on every path.
         let dl = unsafe { libc::dlopen(cpath.as_ptr(), libc::RTLD_NOW) };
         if dl.is_null() {
-            bail!("cannot dlopen LTO plugin {path}");
+            // SAFETY: `dlerror` returns null or a loader-owned C string, read before any other `dl*` call.
+            let reason = unsafe { libc::dlerror().as_ref().map(|r| std::ffi::CStr::from_ptr(r).to_string_lossy()) };
+            bail!("cannot dlopen LTO plugin {path}{}", reason.map_or(String::new(), |r| format!(": {r}")));
         }
         let mut plugin = LtoPlugin {
             dl,
