@@ -101,6 +101,9 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
   build-release:
+    permissions:
+      contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix:
