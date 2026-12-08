@@ -121,7 +121,7 @@ fn link_output<'a>(
             force_multiple: opts.force_multiple || opts.allow_multiple_definition,
             warn_multiple: opts.force_multiple,
         },
-        delay_load: &opts.delay_load,
+        delay_load: (&opts.delay_load, opts.delay_unload),
         validation: bald_pe_write_plan::ValidationOptions {
             machine: opts.machine,
             file_alignment: opts.file_alignment,

@@ -116,16 +116,20 @@ pub fn check_shlib_undefined<'link>(
     warn: bool,
 ) -> Result<()> {
     let action = if warn { bald_args_elf::UndefAction::Warn } else { bald_args_elf::UndefAction::Fail };
-    check_shlib_undefined_with_action(diagnostics, dynamic_linker, libraries, resolution, regular, action)
+    check_shlib_undefined_with_action(diagnostics, dynamic_linker, libraries, resolution, regular, (action, &[]))
 }
 
+/// As [`check_shlib_undefined`], with the action for what is open and the
+/// `--wrap` names: a library's plain reference to a wrapped `foo` is
+/// answered by `__wrap_foo`, as GNU ld (which renames it) answers it. LLD
+/// reported it as undefined although the wrapper was defined (LLD #88082).
 pub fn check_shlib_undefined_with_action<'link>(
     diagnostics: &bald_args_diagnostics::Diagnostics,
     dynamic_linker: &str,
     (dsos, kept, lld): (&[bald_dynamic::SharedObject<'link>], &[&bald_dynamic::SharedObject<'link>], bool),
     resolution: &resolve::Resolution<'link>,
     (gc_sections, ignore_regular, weak_ir, ir_definitions): (bool, bool, &[Vec<u8>], &[Vec<u8>]),
-    action: bald_args_elf::UndefAction,
+    (action, wrap): (bald_args_elf::UndefAction, &[String]),
 ) -> Result<()> {
     use std::path::Path;
 
@@ -234,7 +238,12 @@ pub fn check_shlib_undefined_with_action<'link>(
                         open.push((key.into(), &dso.name));
                     }
                 }
-                None if !is_satisfied(name) => open.push((name.into(), &dso.name)),
+                None if !is_satisfied(name)
+                    && !(wrap.iter().any(|wrapped| wrapped.as_bytes() == name)
+                        && is_satisfied(&[b"__wrap_", name].concat())) =>
+                {
+                    open.push((name.into(), &dso.name))
+                }
                 None => {}
             }
         }

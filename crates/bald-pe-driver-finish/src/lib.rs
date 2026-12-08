@@ -442,6 +442,7 @@ pub fn finish<'link>(
         guard_longjmp: pe_args.guard_longjmp,
         guard_ehcont: pe_args.guard_ehcont,
         delay_load: pe_args.delay_load.clone(),
+        delay_unload: pe_args.delay_unload,
         collect_export_metadata: out_implib.is_some() || pe_args.output_def.is_some(),
         base_file: pe_args.base_file.is_some(),
         // GNU ld's --exclude-all-symbols wins in either order; lld-link's does not.
@@ -631,7 +632,10 @@ pub fn finish<'link>(
             let image = overlap_image.then_some((image, MAX_PARALLEL_IMAGE_BYTES));
             link_with_pdb_timed(objects, &imports, opts, timer, image)?
         })
-    })?;
+    })
+    // A failed link still reports what loading found, as lld-link and
+    // link.exe do: a library for another machine explains undefined symbols.
+    .inspect_err(|_| warnings.iter().for_each(|warning| diagnostics.warn(format_args!("{warning}"))))?;
     timer.phase("pe-link");
     if let Some(reuse) = &opts.replan {
         // The deferred record adds to the store: it saves it once done.

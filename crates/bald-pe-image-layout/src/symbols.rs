@@ -1,5 +1,6 @@
 use anyhow::{Result, ensure};
 use bald_coff::CoffObject;
+use bald_coff_directive_option::DirectiveOption;
 use bald_pe_names::names::NameMap;
 use bald_pe_section_symbols as section_symbols;
 use bald_pe_symbol_events::Definition;
@@ -310,7 +311,13 @@ pub fn resolve_with_synthetics<'a>(
             && !prepared.forced_imports.contains(name)
             && !is_image_base_alias(name, prepared)
         {
-            let message = format!("undefined symbol `{}` forced by /INCLUDE", String::from_utf8_lossy(name));
+            // Name the objects whose `.drectve` asked for it (LLD #35449).
+            let users: Vec<&str> = (objects.iter())
+                .filter(|object| object.directive_values(DirectiveOption::Include).any(|value| value == name))
+                .map(|object| object.name.as_str())
+                .collect();
+            let by = if users.is_empty() { String::new() } else { format!(" in {}", users.join(", ")) };
+            let message = format!("undefined symbol `{}` forced by /INCLUDE{by}", String::from_utf8_lossy(name));
             if !options.force_unresolved {
                 return Err(bald_error::resolution(message));
             }

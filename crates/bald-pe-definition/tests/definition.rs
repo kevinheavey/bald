@@ -266,7 +266,9 @@ fn gnu_import_names_rename_the_export() {
 
 /// CONSTANT is an export attribute in both readers (upper case only under
 /// lld-link, either case in GNU ld). DESCRIPTION takes one word or string
-/// in GNU ld, which ignores it; lld-link 23 has no such directive.
+/// in GNU ld, which ignores it; lld-link 23 has no such directive, but
+/// link.exe ignores it, and the obsolete `NAME` application types, with
+/// LNK4017 (LLD #48151).
 #[test]
 fn constant_and_description_read_as_each_reference_reads_them() {
     for (gnu, text, exports) in [
@@ -276,13 +278,18 @@ fn constant_and_description_read_as_each_reference_reads_them() {
         (true, "EXPORTS\nfoo constant\n", &["foo,CONSTANT"]),
         (true, "DESCRIPTION \"a b\"\nEXPORTS foo\n", &["foo"]),
         (true, "DESCRIPTION word\nEXPORTS foo\n", &["foo"]),
+        (false, "DESCRIPTION \"a\"\nEXPORTS foo\n", &["foo"]),
+        (false, "NAME app WINDOWAPI\nDESCRIPTION 'a b'\nEXPORTS foo\n", &["foo"]),
     ] {
         let parsed = parse_module_definition("api.def", text.as_bytes(), gnu).unwrap();
         assert_eq!(common::specs(&parsed.exports), exports, "{text:?} gnu={gnu}");
+        let ignored = parsed.warnings.iter().filter(|warning| warning.contains("not supported")).count();
+        assert_eq!(
+            ignored,
+            text.matches("DESCRIPTION").count() * usize::from(!gnu) + text.matches("WINDOWAPI").count()
+        );
     }
-    for (gnu, text) in
-        [(false, "DESCRIPTION \"a\"\nEXPORTS foo\n"), (true, "DESCRIPTION\nEXPORTS foo\n"), (true, "DESCRIPTION a b\n")]
-    {
+    for (gnu, text) in [(true, "DESCRIPTION\nEXPORTS foo\n"), (true, "DESCRIPTION a b\n")] {
         assert!(parse_module_definition("api.def", text.as_bytes(), gnu).is_err(), "accepted {text:?} gnu={gnu}");
     }
 }

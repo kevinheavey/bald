@@ -167,11 +167,12 @@ fn lld_personalities_stamp_source_date_epoch() {
 
 /// LLD's `Writer::finalizeAddresses` sizes the header area as
 /// `sizeof(coff_section) * outputSections.size()` *before*
-/// `removeEmptySections`: `.reloc` always counts (`removeUnusedSections` never
-/// drops it), and so does any output section that still holds a zero-size
-/// chunk, such as the empty `.data` every clang/llvm-mc object carries.
+/// `removeEmptySections`, so an output section holding only a zero-size
+/// chunk, such as the empty `.data` every clang/llvm-mc object carries, still
+/// counts (LLD #39727). Bald counts only the sections the image keeps, as
+/// link.exe does.
 #[test]
-fn lld_link_header_size_counts_sections_removed_as_empty() {
+fn lld_link_header_size_skips_sections_removed_as_empty() {
     if !tools() {
         return;
     }
@@ -184,7 +185,7 @@ fn lld_link_header_size_counts_sections_removed_as_empty() {
     let image = link(&t, "l1.exe", &[&object], &[]);
     assert_eq!(section_names(&image), [".text", ".rdata", ".reloc"]);
     let headers = readobj(&["--file-headers"], &image);
-    assert!(headers.contains("SizeOfHeaders: 1024"), "LLD counts the empty .data's header too:\n{headers}");
+    assert!(headers.contains("SizeOfHeaders: 512"), "the empty .data's header is not counted:\n{headers}");
 }
 
 /// LLD's `DelayLoadContents::create` builds each delay-load name entry as

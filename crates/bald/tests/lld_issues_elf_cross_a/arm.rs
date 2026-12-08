@@ -125,7 +125,6 @@ fn check_rwpi_offsets(source: &str, function: &str) {
 /// although R9 holds one static base for all read-write data (GNU ld keeps
 /// `.data` and `.bss` in one RW segment).
 #[test]
-#[ignore = "Bald shares LLD #50823: as ld.lld it splits .data/.bss into two segments and computes .bss SBREL offsets from the .bss segment"]
 fn lld_50823_rwpi_offsets_share_one_static_base() {
     check_rwpi_offsets(
         "unsigned uwTick;\nunsigned uwTickFreq = 1U;\nvoid HAL_IncTick(void) { uwTick += uwTickFreq; }\n",
@@ -137,7 +136,6 @@ fn lld_50823_rwpi_offsets_share_one_static_base() {
 /// `.bss` and an initialised one in `.data` got the same R9-relative offset
 /// (both 0), because SBREL offsets were taken from separate segment bases.
 #[test]
-#[ignore = "Bald shares LLD #55628: as ld.lld it gives a .bss and a .data global the same R9-relative offset"]
 fn lld_55628_rwpi_globals_get_distinct_offsets() {
     check_rwpi_offsets(
         "volatile int vola1 = 0;\nvolatile int vola2 = 0x2333;\nvolatile int vola3 = 0x3742;\n\
@@ -218,7 +216,7 @@ fn lld_59692_thumb_movw_brel_links() {
 /// because the region check uses the sum of the unmerged per-function
 /// EXIDX_CANTUNWIND entries; after merging, one entry (plus sentinel) fits.
 #[test]
-#[ignore = "Bald shares LLD #60599: as ld.lld it keeps one .ARM.exidx entry per cantunwind function, so the region overflows"]
+#[ignore = "Bald shares LLD #60599: in both personalities it keeps every input .ARM.exidx entry (merging only spares added ones), so the region overflows"]
 fn lld_60599_merged_exidx_fits_its_memory_region() {
     let triple = "armv7a-none-eabi";
     if !mc_targets(triple) {
@@ -249,7 +247,6 @@ fn lld_60599_merged_exidx_fits_its_memory_region() {
 /// refused with a diagnostic or keep a usable GOT; it must not crash or emit
 /// dynamic relocations aimed outside every section.
 #[test]
-#[ignore = "Bald shares LLD #62292: as ld.lld it discards .got yet emits GOT-relative code and an R_ARM_RELATIVE at offset 0"]
 fn lld_62292_discarding_got_is_not_silently_broken() {
     let target = "armv7a-linux-androideabi21";
     if !clang_targets(target, false) {

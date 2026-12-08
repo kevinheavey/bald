@@ -67,7 +67,7 @@ pub fn load<'link>(
         && !pe_args.ignore_env
         && let Some(lib) = bald_env::get(bald_env::Var::Lib)
     {
-        search_dirs.extend(bald_input_file_name::split_paths(&lib, b';'));
+        search_dirs.extend(bald_input_file_name::split_windows_list(&lib));
     }
     let lib_dirs = search_dirs.as_slice();
     let overlay = bald_pe_driver_paths::overlay::read(input_context, pe_args.vfs_overlay.as_deref())?;
@@ -131,9 +131,10 @@ pub fn load<'link>(
                     InputKind::NativeFile(path) => path.clone(),
                     InputKind::Lib(_) | InputKind::Framework(_) => unreachable!(),
                 };
-                let obj = (pe_args.lld_link || request.ld_lld) && !path.as_os_str().as_encoded_bytes().contains(&b'.');
+                let obj = (pe_args.lld_link || request.ld_lld) // `./main` is `main.obj` too (LLD #35850)
+                    && path.file_name().is_some_and(|name| !name.as_encoded_bytes().contains(&b'.'));
                 if overlay.is_none()
-                    && (!(pe_args.lld_link || request.ld_lld) || !path.is_absolute())
+                    && (!(pe_args.lld_link || request.ld_lld) || !path.is_absolute() || obj)
                     && (pe_args.lld_link
                         || request.ld_lld
                         || (path.extension()).is_some_and(|ext| ext.eq_ignore_ascii_case("lib")))
@@ -161,11 +162,10 @@ pub fn load<'link>(
                     );
                 }
                 if !input.binary && is_module_definition_input(&pe_args.definitions, &path) {
-                    let data = mmap_input(input_context, &path).map_err(|e| {
-                        let path = path.display();
-                        ctx(e, format!("cannot read module-definition file {path}"))
-                    })?;
-                    let next = parse_module_definition(&path.display().to_string(), data, gnu)?;
+                    let data = mmap_input(input_context, &path)
+                        .map_err(|e| ctx(e, format!("cannot read module-definition file {}", path.display())))?;
+                    let mut next = parse_module_definition(&path.display().to_string(), data, gnu)?;
+                    warnings.extend(std::mem::take(&mut next.warnings).into_iter().map(Into::into));
                     if gnu {
                         bald_pe_dll_import::deferred::record(&mut import_definitions, &path, &next.imports);
                         let start = module_definition.as_ref().map_or(0, |d| d.exports.len());
@@ -847,10 +847,8 @@ pub fn load<'link>(
             objects,
             imports,
         });
-        let data = mmap_input(input_context, &path).map_err(|e| {
-            let path = path.display();
-            ctx(e, format!("cannot read default library {path} requested by {source}"))
-        })?;
+        let data = mmap_input(input_context, &path)
+            .map_err(|e| ctx(e, format!("cannot read default library {} requested by {source}", path.display())))?;
         default_libraries.add((&mut paths, &mut datas), (path, data, whole), &mut extraction_cache.archive_origins)?;
     };
     drop(late_wrapping);
@@ -860,6 +858,8 @@ pub fn load<'link>(
             import.direct_dll = direct_dll_paths.contains(&import.library);
         }
     }
+    let target = pe_args.machine.or(objects.first().map(|object| object.header.machine)).filter(|_| pe_args.lld_link);
+    warnings.extend(bald_pe_driver_entry::machine_conflicts(target, &paths, &datas));
     if msvc_entries && !dll && !wdm {
         let mains = main_definitions(&mut eager_entry_definitions, &extraction_cache, prefix);
         warnings.extend(bald_pe_driver_entry::inference_warnings(

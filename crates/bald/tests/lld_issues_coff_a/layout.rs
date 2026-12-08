@@ -34,7 +34,6 @@ fn lld_35562_merge_chains_resolve_transitively() {
 /// headers counted in SizeOfHeaders (0x400 instead of 0x200 for a
 /// one-section image).
 #[test]
-#[ignore = "Bald shares LLD #39727: SizeOfHeaders still counts the headers of dropped empty sections"]
 fn lld_39727_size_of_headers_ignores_dropped_empty_sections() {
     let Some(t) = ready() else { return };
     let object = asm(
@@ -54,7 +53,6 @@ fn lld_39727_size_of_headers_ignores_dropped_empty_sections() {
 /// sections that link.exe does not: link.exe merges `.00cfg` into `.rdata`
 /// and consumes the `.voltbl` volatile metadata instead of emitting it.
 #[test]
-#[ignore = "Bald shares LLD #44456: the .voltbl volatile-metadata section is copied to the image"]
 fn lld_44456_no_00cfg_or_voltbl_sections() {
     let Some(t) = ready() else { return };
     let object = asm_for(
