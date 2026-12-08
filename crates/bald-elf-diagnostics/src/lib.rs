@@ -224,6 +224,7 @@ pub fn check<'link>(checks: PostLayoutChecks<'_, 'link>, layout: PostLayoutView<
             resolution,
             post_layout.warning_entry,
             post_layout.shared_objects.gc_sections,
+            post_layout.shared_objects.gc_sections.then_some(layout.map.placements),
             diagnostics,
         )?;
         report_dso_link_warnings(dsos, resolution, diagnostics);
@@ -479,7 +480,7 @@ pub fn partial_warnings(
     if !args.elf.linking.ld_lld {
         let entry =
             if args.common.entry_explicit || args.common.entry_from_script { args.common.entry_name() } else { &[] };
-        report_link_warnings(files, warnings, resolution, entry, args.elf.layout.gc_sections, diagnostics)?;
+        report_link_warnings(files, warnings, resolution, entry, args.elf.layout.gc_sections, None, diagnostics)?;
     }
     if bald_args_diagnostics::warnings_block_output(
         args.common.fatal_warnings,
@@ -497,6 +498,7 @@ fn report_link_warnings(
     resolution: &Resolution<'_>,
     entry: &[u8],
     gc: bool,
+    live: Option<&[&mut [Placement]]>,
     diagnostics: &Diagnostics,
 ) -> Result<()> {
     for object in files.iter().filter(|o| o.name_flags.gnu_warnings()) {
@@ -525,13 +527,15 @@ fn report_link_warnings(
             || resolution
                 .lookup(symbol)
                 .is_some_and(|global| global.strong_reference() == Some(bald_resolve_types::StrongReference::Forced))
-            || files.par_iter().any(|object| {
-                object.symbols[object.first_global.min(object.symbols.len())..].iter().any(|candidate| {
+            || files.par_iter().enumerate().any(|(file, object)| {
+                let first = object.first_global.min(object.symbols.len());
+                object.symbols[first..].iter().enumerate().any(|(index, candidate)| {
                     let tail = object.sym_name_tail(candidate);
                     candidate.is_undef()
                         && candidate.binding() != bald_elf_types::STB_WEAK
                         && tail.starts_with(symbol)
                         && tail.get(symbol.len()) == Some(&0)
+                        && live.is_none_or(|placements| live_reference(object, placements[file], first + index))
                 })
             });
         if referenced {
@@ -541,6 +545,18 @@ fn report_link_warnings(
         }
     }
     Ok(())
+}
+
+/// Whether a section `--gc-sections` kept refers to symbol `si`: a
+/// reference only collected code made does not trigger the symbol's
+/// `.gnu.warning.SYM` (GNU ld PR 31067).
+#[cold]
+fn live_reference(object: &FileRef<'_>, placements: &[Placement], si: usize) -> bool {
+    placements.iter().enumerate().any(|(shndx, placement)| {
+        placement.out_sec.output_section().is_some()
+            && object.sections[shndx].sh_flags & bald_elf_types::SHF_ALLOC != 0
+            && object.relas_for(shndx).is_ok_and(|relas| relas.into_iter().any(|rela| rela.sym() as usize == si))
+    })
 }
 
 fn collect_link_warnings<'link>(files: &[FileRef<'link>]) -> Result<Vec<LinkWarning<'link>>> {

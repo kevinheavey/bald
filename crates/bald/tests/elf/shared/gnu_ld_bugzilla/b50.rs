@@ -129,7 +129,6 @@ fn pr_22126_ignored_undefined_symbol_stays_a_dynamic_import() {
 /// --gc-sections removed every reference to SYM.
 /// Checks the warning only appears while a reference is live.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 31067): .gnu.warning fires for a reference only a collected section made"]
 fn pr_31067_gnu_warning_ignores_references_removed_by_gc() {
     if !elf_x86_64_host() {
         return;

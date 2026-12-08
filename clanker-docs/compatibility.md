@@ -127,6 +127,8 @@ reference linkers and known limitations.
   entry `foo` names `foo@@V`; and `.symver foo_base, foo@` is the hidden base
   version (versym 1h), placed where glibc finds it before `foo@@V` for
   unversioned references.
+- Under `--gc-sections` a `.gnu.warning.SYM` warning is given only for
+  references from kept sections (GNU ld 2.44 also warns for collected ones).
 - `-Bsymbolic-functions` and `-Bsymbolic-non-weak-functions` bind only
   STT_FUNC, as in lld: an IFUNC stays interposable (GNU ld binds it).
 - Under a dynamic list a library binds unlisted exports directly, including
