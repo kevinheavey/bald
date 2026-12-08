@@ -857,7 +857,7 @@ bald-pe-command-symbols = { path = "crates/bald-pe-command-symbols", version = "
 bald-pe-common-chunks = { path = "crates/bald-pe-common-chunks", version = "1.0.0" }
 bald-pe-debug-layout = { path = "crates/bald-pe-debug-layout", version = "1.0.0" }
 bald-pe-debug-relocations = { path = "crates/bald-pe-debug-relocations", version = "1.0.0" }
-bald-pe-definition = { path = "crates/bald-pe-definition", version = "2.0.0" }
+bald-pe-definition = { path = "crates/bald-pe-definition", version = "2.0.1" }
 bald-pe-definition-dotted = { path = "crates/bald-pe-definition-dotted", version = "1.0.0" }
 bald-pe-definition-types = { path = "crates/bald-pe-definition-types", version = "2.0.0" }
 bald-pe-directory-merge = { path = "crates/bald-pe-directory-merge", version = "1.0.0" }
