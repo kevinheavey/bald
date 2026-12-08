@@ -48,7 +48,6 @@ fn pr_12220_undefined_reference_reports_line_from_zdebug_line() {
 /// GNU ld rejects the mismatch ("TLS definition ... mismatches non-TLS
 /// reference"), as does gold since the fix.
 #[test]
-#[ignore = "Bald follows LLD here (gold PR 12279): a TLS definition used by a non-TLS reference links without an error"]
 fn pr_12279_tls_definition_with_non_tls_reference_is_an_error() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
     f.cc("gcc", "1.c", "__thread int n;\n", &[]);

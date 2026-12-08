@@ -56,15 +56,21 @@ fn section_prefix(name: &[u8], prefix: &[u8]) -> bool {
 /// so null and -1 sentinels never become array function pointers.
 #[inline(always)]
 pub fn output_name_from<'link>(obj_name: &str, name: &'link [u8]) -> &'link [u8] {
+    folded_legacy_name(obj_name, name).unwrap_or_else(|| output_name(name))
+}
+/// The init/fini array a legacy `.ctors`/`.dtors` input folds into, unless
+/// it is a crtbegin/crtend terminator.
+#[inline(always)]
+fn folded_legacy_name(obj_name: &str, name: &[u8]) -> Option<&'static [u8]> {
     let legacy = match name.get(1) {
         Some(b'c') => section_prefix(name, b".ctors"),
         Some(b'd') => section_prefix(name, b".dtors"),
         _ => false,
     };
     if legacy && !is_crt_list_file(obj_name) {
-        return if name[1] == b'c' { b".init_array" } else { b".fini_array" };
+        return Some(if name[1] == b'c' { b".init_array" } else { b".fini_array" });
     }
-    output_name(name)
+    None
 }
 /// crtbegin/crtend list terminators, excluded by GNU's default script.
 /// Relink checks this because renaming a file changes its section routing.
@@ -162,6 +168,10 @@ pub struct OrphanNaming {
     pub lld: bool,
     shared: bool,
     pub relocatable: bool,
+    /// No linker script: LLD-semantics final links then fold legacy
+    /// `.ctors`/`.dtors` into the init/fini arrays as GNU ld's default
+    /// layout does, since the C runtime walks nothing else.
+    scriptless: bool,
 }
 impl OrphanNaming {
     pub fn with_merge_sections(mut self, enabled: bool) -> Self {
@@ -194,6 +204,7 @@ impl OrphanNaming {
             relocatable: false,
             merge_sections: true,
             replacing_script: script.is_some_and(|sc| !sc.default_precedes && sc.insert().is_none()),
+            scriptless: script.is_none(),
         }
     }
 }
@@ -231,6 +242,13 @@ pub fn default_orphan_name<'name>(
         && let Some(small) = bald_layout_default_names::small_name(name, machine, naming.shared, naming.lld)
     {
         return small;
+    }
+    if naming.lld
+        && naming.scriptless
+        && !naming.relocatable
+        && let Some(array) = folded_legacy_name(object_name, name)
+    {
+        return array;
     }
     orphan_output_name(object_name, name, naming.keep_text_prefix, naming.lld)
 }
