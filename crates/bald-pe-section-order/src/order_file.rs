@@ -54,13 +54,19 @@ pub fn missing_order_symbols<'a>(
 /// Within each run of one output section and one input section name, put
 /// the listed leaders first, in list order; the rest keep their order.
 pub(super) fn apply(objects: &[CoffObject<'_>], contributions: &mut [Contribution], order: &[bstr::BString]) {
+    let leaders: Vec<Vec<(usize, &[u8])>> = objects.iter().map(comdat_leaders).collect();
+    let known: FxHashSet<&[u8]> = leaders.iter().flatten().map(|&(_, name)| name).collect();
+    // As lld-link: each line naming a leader ranks it by how many names were
+    // ranked before, so a repeated name takes its last line's place and may
+    // tie a later name (ties keep input order). Missing names take no place.
     let mut priority: FxHashMap<&[u8], usize> = FxHashMap::default();
-    for (index, name) in order.iter().enumerate() {
-        priority.entry(name.as_slice()).or_insert(index);
+    for name in order.iter().map(|name| name.as_slice()).filter(|name| known.contains(name)) {
+        let rank = priority.len();
+        priority.insert(name, rank);
     }
     let mut ranks: FxHashMap<InputSectionRef, usize> = FxHashMap::default();
-    for (oi, object) in objects.iter().enumerate() {
-        for (si, name) in comdat_leaders(object) {
+    for (oi, object_leaders) in leaders.iter().enumerate() {
+        for &(si, name) in object_leaders {
             if let Some(&rank) = priority.get(name) {
                 ranks.insert(InputSectionRef::from_indices_unchecked(oi, si), rank);
             }

@@ -58,6 +58,7 @@ mod lld_link_msvc_objects;
 mod lld_link_option_and_pdb_policies;
 mod lld_link_option_effects;
 mod lld_link_option_sweep;
+mod lld_link_order_files;
 mod lld_link_reports_every_undefined;
 mod lld_link_symbol_edges;
 mod lld_mingw_driver;
