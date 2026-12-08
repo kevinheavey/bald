@@ -500,6 +500,16 @@ pub fn transitions<'s>(
             })
         })
     };
+    // A section a patch adds to an object the image has (a hidden function
+    // the full link collected, now used) defines a name of its own: a full
+    // link binds to it, not to a shared library that defines it too.
+    let here: FxHashSet<&[u8]> = (changed.iter().filter(|c| c.old.present.is_some()))
+        .flat_map(|c| {
+            (c.object.symbols.iter().enumerate())
+                .filter(|(_, s)| s.binding() != STB_LOCAL && s.in_section())
+                .map(|(i, _)| c.object.symbol_name(i))
+        })
+        .collect();
     let mut imported = Vec::new();
     for name in &visible {
         if dsos.undefined.contains(name) {
@@ -521,7 +531,7 @@ pub fn transitions<'s>(
             if bound != version.as_deref() && !other() {
                 return Err(format!("{} would bind to a different default version", lossy(&name)));
             }
-        } else if queried.contains(&name) && !new.contains(&name) {
+        } else if queried.contains(&name) && !new.contains(&name) && !here.contains(name.as_slice()) {
             if alternatives.is_some() {
                 return Err(format!("{} has competing shared-library default versions", lossy(&name)));
             }
