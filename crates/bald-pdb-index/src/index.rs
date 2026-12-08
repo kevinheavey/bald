@@ -240,7 +240,7 @@ pub fn scope_free_records(records: &[u8]) -> Result<Vec<GlobalRecord<'_>>> {
 /// exact even when hashes collide. Shards by hash bits the shards' own
 /// tables neither index by (low bits) nor tag slots with (top seven), and
 /// visits each shard's candidates in input order.
-fn first_occurrences(candidates: &[(u64, &[u8])]) -> Vec<u32> {
+pub fn first_occurrences(candidates: &[(u64, &[u8])]) -> Vec<u32> {
     const SHARDS: usize = 64;
     let shard = |hash: u64| (hash >> 40) as usize % SHARDS;
     let chunk = candidates.len().div_ceil(4 * rayon::current_num_threads()).max(1 << 14);

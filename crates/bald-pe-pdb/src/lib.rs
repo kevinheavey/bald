@@ -426,25 +426,32 @@ type NameIds = FxHashMap<Box<str>, u32>;
 
 /// The /names stream and its IDs.
 fn build_names_with_extra(modules: &[Module<'_>], extra: &[String]) -> Result<(Vec<u8>, NameIds)> {
-    let mut ids = NameIds::default();
-    let mut buffer = vec![0u8];
-    for source in modules
-        .iter()
-        .flat_map(|module| {
-            module
-                .sources
-                .iter()
+    // Every name in order, hashed in parallel: millions for a large link,
+    // mostly repeats, found in parallel too (serially, 114 ms of Chromium's).
+    fn hashed(name: &String) -> (u64, &[u8]) {
+        let mut hasher = rustc_hash::FxHasher::default();
+        std::hash::Hash::hash(name.as_bytes(), &mut hasher);
+        (std::hash::Hasher::finish(&hasher), name.as_bytes())
+    }
+    let mut candidates: Vec<(u64, &[u8])> = (modules.par_iter())
+        .flat_map_iter(|module| {
+            (module.sources.iter())
                 .chain(module.symbol_names.iter().map(|(_, _, name)| name))
                 .chain(module.frame_data.iter().map(|(_, program)| program))
+                .map(hashed)
         })
-        .chain(extra)
-    {
-        if ids.contains_key(source.as_str()) {
+        .collect();
+    candidates.extend(extra.iter().map(hashed));
+    let first = index::first_occurrences(&candidates);
+    let mut ids = NameIds::default();
+    let mut buffer = vec![0u8];
+    for (at, &(_, source)) in candidates.iter().enumerate() {
+        if first[at] as usize != at {
             continue;
         }
         let id = u32::try_from(buffer.len()).map_err(|e| int_context(e, "PDB name table exceeds 4 GiB"))?;
-        ids.insert(source.as_str().into(), id);
-        buffer.extend_from_slice(&bald_input_file_name::restore(source.as_bytes()));
+        ids.insert(std::str::from_utf8(source)?.into(), id);
+        buffer.extend_from_slice(&bald_input_file_name::restore(source));
         buffer.push(0);
     }
     let entries = ids.iter().map(|(name, &id)| (hash_string_v1(&bald_input_file_name::restore(name.as_bytes())), id));
