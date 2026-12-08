@@ -25,25 +25,23 @@ pub struct AssignmentKinds {
     pub fixed: Vec<bald_input_types::GlobalId>,
 }
 impl AssignmentKinds {
-    /// GNU's absolute symbol-table expressions may still denote moving GOT addresses.
-    pub fn moving_absolute(&self, lld: bool, constants_move: bool) -> Vec<GlobalId> {
-        // GNU backend policy decides whether invariant linker assignments
-        // move in GOT slots; address-derived expressions always keep moving.
+    /// GNU's absolute symbol-table expressions may still denote moving GOT
+    /// addresses: those whose value follows the image (`x = ADDR(.text)`).
+    /// A constant never moves, though GNU ld relocated its GOT slot on most
+    /// targets (PR 32443): a hidden `value = 42` read through the GOT of a
+    /// shared library gave 42 plus the load address.
+    pub fn moving_absolute(&self, lld: bool) -> Vec<GlobalId> {
         if lld {
             Vec::new()
         } else {
-            self.absolute.iter().copied().filter(|id| constants_move || self.fixed.binary_search(id).is_err()).collect()
+            self.absolute.iter().copied().filter(|id| self.fixed.binary_search(id).is_err()).collect()
         }
     }
 }
 /// Numeric CLI definitions bypass the script evaluator but have the same
-/// GNU GOT provenance. Keep native assembler absolute definitions distinct.
-pub fn numeric_assignments(
-    numbers: &[(String, u64)],
-    resolution: &mut Resolution<'_>,
-    lld: bool,
-    constants_move: bool,
-) {
+/// GNU provenance: absolute, and a constant, which does not move with the
+/// image. Keep native assembler absolute definitions distinct.
+pub fn numeric_assignments(numbers: &[(String, u64)], resolution: &mut Resolution<'_>, lld: bool) {
     if lld || numbers.is_empty() {
         return;
     }
@@ -52,15 +50,10 @@ pub fn numeric_assignments(
             && matches!(resolution.globals[id.index()].def, Definition::Absolute { value: actual, .. } if actual == *value)
         {
             resolution.absolute_assigned.push(id);
-            if constants_move {
-                resolution.moving_absolute_assigned.push(id);
-            }
         }
     }
     resolution.absolute_assigned.sort_unstable();
     resolution.absolute_assigned.dedup();
-    resolution.moving_absolute_assigned.sort_unstable();
-    resolution.moving_absolute_assigned.dedup();
 }
 pub fn absolute_assignments(
     script: &Sections,
