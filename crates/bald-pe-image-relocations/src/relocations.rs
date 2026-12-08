@@ -207,9 +207,10 @@ fn apply_section(
     let roles = &prepared.comdats[job.object];
     let mut proof = opts.proof(object, job.object, job.section, roles);
     // Everything up to the field write depends only on the relocation's
-    // symbol and type, not its site. DWARF names a few section symbols tens
-    // of thousands of times (ripgrep's MinGW debug info: 620,000 relocations,
-    // 8,800 distinct pairs per section), so its sections decide each pair once.
+    // symbol and type, not its site, so each section decides each pair once.
+    // DWARF names a few section symbols tens of thousands of times, and code
+    // reuses a pair about three times (a ripgrep MinGW link: 620,000 DWARF
+    // relocations in 8,800 pairs, 172,000 others in 55,000).
     let site_independent = |reloc: bald_coff_types::Reloc| -> Result<Step> {
         let symbol = object.symbols.get(reloc.symbol.index()).with_context(|| {
             format!(
@@ -357,13 +358,9 @@ fn apply_section(
     for (reloc_index, reloc) in relocs.enumerate() {
         let site_rva =
             job.rva.checked_add(u64::from(reloc.virtual_address)).context("PE relocation site RVA overflows u64")?;
-        let step = if dwarf {
-            match memo.entry((reloc.symbol.get(), reloc.rtype)) {
-                std::collections::hash_map::Entry::Occupied(step) => *step.get(),
-                std::collections::hash_map::Entry::Vacant(slot) => *slot.insert(site_independent(reloc)?),
-            }
-        } else {
-            site_independent(reloc)?
+        let step = match memo.entry((reloc.symbol.get(), reloc.rtype)) {
+            std::collections::hash_map::Entry::Occupied(step) => *step.get(),
+            std::collections::hash_map::Entry::Vacant(slot) => *slot.insert(site_independent(reloc)?),
         };
         let plan = match step {
             Step::Skip => continue,
