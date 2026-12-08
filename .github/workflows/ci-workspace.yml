@@ -44,6 +44,10 @@ jobs:
       run:
         shell: bash
     timeout-minutes: 90
+    env:
+      SCCACHE_SUBDIR: ${{ matrix.suite == 'workspace' && 'bald-workspace-sccache' || 'bald-sccache' }}
+      SCCACHE_CACHE_SIZE: 2G
+      SCCACHE_IDLE_TIMEOUT: '0'
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/pinned-macos
@@ -75,15 +79,22 @@ jobs:
           node-version: '24.19.0'
       - uses: ./.github/actions/gnu-binutils
         if: runner.os == 'Linux'
-      - name: Restore workspace compiler cache
-        if: matrix.suite == 'workspace'
-        id: workspace-cache
+      - name: Restore compiler cache
+        id: compiler-cache
         uses: actions/cache/restore@v5
         with:
-          path: ${{ runner.temp }}/bald-workspace-sccache
-          key: bald-workspace-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-${{ github.sha }}
+          path: ${{ runner.temp }}/${{ env.SCCACHE_SUBDIR }}
+          key: bald-${{ matrix.suite }}-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-${{ github.sha }}
           restore-keys: |
-            bald-workspace-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-
+            bald-${{ matrix.suite }}-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-
+            ${{ matrix.suite == 'linker' && format('bald-linker-sccache-v1-{0}-{1}-', runner.os, runner.arch) || '' }}
+      - name: Start compiler cache
+        id: start-cache
+        run: |
+          # Use the runner's path inside the container and start outside the test subreaper.
+          export SCCACHE_DIR="$RUNNER_TEMP/$SCCACHE_SUBDIR"
+          echo "SCCACHE_DIR=$SCCACHE_DIR" >> "$GITHUB_ENV"
+          sccache --start-server
       - name: Workspace crates
         if: matrix.suite == 'workspace'
         env:
@@ -91,30 +102,8 @@ jobs:
           CARGO_PROFILE_CI_TEST_OPT_LEVEL: '0'
           CARGO_PROFILE_CI_TEST_DEBUG: '0'
         run: |
-          export SCCACHE_DIR="$RUNNER_TEMP/bald-workspace-sccache"
-          export SCCACHE_CACHE_SIZE=2G
-          export SCCACHE_IDLE_TIMEOUT=0
-          # Start the server outside the Linux test subreaper.
-          sccache --start-server
-          trap 'sccache --stop-server || true' EXIT
           # SDK tests launch their own Cargo with a restricted PATH.
           scripts/test-all.sh --workspace-tests --workspace --exclude bald --config 'build.rustc-wrapper="sccache"'
-      - name: Save workspace compiler cache
-        if: matrix.suite == 'workspace' && steps.workspace-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v5
-        with:
-          path: ${{ runner.temp }}/bald-workspace-sccache
-          key: ${{ steps.workspace-cache.outputs.cache-primary-key }}
-      - name: Restore linker compiler cache
-        if: matrix.suite == 'linker'
-        id: linker-cache
-        uses: actions/cache/restore@v5
-        with:
-          path: ${{ runner.temp }}/bald-sccache
-          key: bald-linker-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-${{ github.sha }}
-          restore-keys: |
-            bald-linker-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-
-            bald-linker-sccache-v1-${{ runner.os }}-${{ runner.arch }}-
       - name: Linker executable and integration tests
         if: matrix.suite == 'linker'
         env:
@@ -125,12 +114,6 @@ jobs:
             export CARGO_PROFILE_CI_TEST_DEBUG=0
           fi
           export RUSTC_WRAPPER=sccache
-          export SCCACHE_DIR="$RUNNER_TEMP/bald-sccache"
-          export SCCACHE_CACHE_SIZE=2G
-          export SCCACHE_IDLE_TIMEOUT=0
-          trap 'sccache --show-stats || true; sccache --stop-server || true' EXIT
-          # Start the server outside the Linux test subreaper.
-          sccache --start-server
           targets=()
           if [[ -n "$LINKER_SHARD" ]]; then
             selection=$(cargo metadata --locked --no-deps --format-version 1 | python3 -c '
@@ -155,16 +138,27 @@ jobs:
             mapfile -t targets <<< "$selection"
           fi
           scripts/test-all.sh --workspace-tests -p bald "${targets[@]}"
-      - name: Save linker compiler cache
-        if: matrix.suite == 'linker' && matrix.shard != '2' && steps.linker-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v5
-        with:
-          path: ${{ runner.temp }}/bald-sccache
-          key: ${{ steps.linker-cache.outputs.cache-primary-key }}
       - name: Linux portability regressions
         if: ${{ !cancelled() && runner.os == 'Linux' && matrix.shard == '1' }}
         env:
           RUSTC_WRAPPER: sccache
-          SCCACHE_DIR: ${{ runner.temp }}/bald-sccache
-          SCCACHE_CACHE_SIZE: 2G
         run: uv run --managed-python --script scripts/test-linux-portability.py
+      - name: Stop compiler cache and report statistics
+        id: compiler-stats
+        if: ${{ !cancelled() && steps.start-cache.outcome == 'success' }}
+        env:
+          RESTORED_CACHE: ${{ steps.compiler-cache.outputs.cache-matched-key }}
+        run: |
+          # A failed test still leaves reusable compiler outputs. Refresh an existing
+          # snapshot after a minute of new compiler work, summed across workers.
+          if sccache --show-stats --stats-format=json |
+              jq -e --arg restored "$RESTORED_CACHE" '.stats | .cache_writes > 0 and ($restored == "" or .compiler_write_duration.secs >= 60)' >/dev/null; then
+            echo "refresh=true" >> "$GITHUB_OUTPUT"
+          fi
+          sccache --stop-server || true
+      - name: Save compiler cache
+        if: ${{ !cancelled() && matrix.shard != '2' && steps.compiler-cache.outputs.cache-hit != 'true' && steps.compiler-stats.outputs.refresh == 'true' }}
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/${{ env.SCCACHE_SUBDIR }}
+          key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
