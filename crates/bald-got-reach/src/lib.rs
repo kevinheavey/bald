@@ -61,7 +61,7 @@ pub fn extend_far_targets(
         && script.is_some_and(|script| {
             script.effective_assignments().any(|assignment| {
                 resolution.lookup(assignment.name.as_bytes()).is_some_and(|global| {
-                    global.value.resolved_value() >= bald_input_types::symbol_flags::SMALL_ADDRESS_LIMIT
+                    global.symbol_value().resolved_value() >= bald_input_types::symbol_flags::SMALL_ADDRESS_LIMIT
                 })
             })
         });

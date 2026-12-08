@@ -25,7 +25,7 @@ pub fn grow(
     let mut interrupted: FxHashMap<GlobalId, Vec<(usize, usize, Event)>> = FxHashMap::default();
     for history in &resolution.positional_history {
         if let PositionalHistory::WeakDefinition { global, .. } = *history
-            && matches!(resolution.globals[global.index()].def, Definition::Common { .. })
+            && matches!(resolution.globals[global.index()].def(), Definition::Common { .. })
         {
             interrupted.entry(global).or_default();
         }
@@ -57,7 +57,7 @@ pub fn grow(
         } else {
             for dso in dsos {
                 if let Some(symbol) = dso.definition(name) {
-                    *size = (*size).max(symbol.size);
+                    size = size.max(symbol.size);
                 }
             }
             // A shared library's initialized definition is the symbol's
@@ -114,9 +114,9 @@ pub fn grow(
             };
         }
         if let State::Common(size) = state
-            && let Definition::Common { size: output, .. } = &mut resolution.globals[id.index()].def
+            && let Definition::Common { align, .. } = resolution.globals[id.index()].def()
         {
-            *output = size;
+            resolution.globals[id.index()].set_def(Definition::Common { size, align });
         }
     }
 }

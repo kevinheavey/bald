@@ -18,7 +18,7 @@ pub fn default_bounds(script: Option<&Sections>, resolution: &mut Resolution<'_>
     }
     for name in [b"_end".as_slice(), b"_edata", b"__bss_start"] {
         if let Some(index) = resolution.lookup_idx(name) {
-            resolution.globals[index.index()].def = Definition::LinkerDefined;
+            resolution.globals[index.index()].set_def(Definition::LinkerDefined);
         }
     }
 }
@@ -61,7 +61,8 @@ pub fn hide_excluded(
         .iter()
         .filter_map(|(name, excluded)| {
             let id = resolution.lookup_idx(name)?;
-            (lld && matches!(resolution.globals[id.index()].def, Definition::Common { .. })).then_some((id, *excluded))
+            (lld && matches!(resolution.globals[id.index()].def(), Definition::Common { .. }))
+                .then_some((id, *excluded))
         })
         .collect();
     let common_owners = (lld && resolution.has_common).then(|| {
@@ -103,14 +104,14 @@ pub fn hide_excluded(
                 }
                 // A script assignment has replaced this archive definition.
                 // Its export policy belongs to the new linker-owned symbol.
-                if lld && matches!(global.def, Definition::LinkerDefined) {
+                if lld && matches!(global.def(), Definition::LinkerDefined) {
                     continue;
                 }
                 // With --allow-multiple-definition, a rejected strong
                 // definition has no effect. Weak and COMMON declarations
                 // still constrain the merged symbol's visibility.
                 if (lld || (!symbol.is_common() && symbol.binding() != STB_WEAK))
-                    && matches!(global.def, Definition::Section(def) if def.file.index() != index)
+                    && matches!(global.def(), Definition::Section(def) if def.file.index() != index)
                 {
                     continue;
                 }
@@ -120,7 +121,7 @@ pub fn hide_excluded(
                     continue;
                 }
                 if lld
-                    && matches!(global.def, Definition::Common { .. })
+                    && matches!(global.def(), Definition::Common { .. })
                     && common_owners
                         .as_ref()
                         .and_then(|owners| owners.get(&id))
@@ -133,21 +134,21 @@ pub fn hide_excluded(
                 if lld && matches!(global.visibility(), 0 | 3) {
                     resolution.excluded_visibility.get_or_insert_with(Default::default).push((id, global.visibility()));
                 }
-                global.visibility = merge_visibility(global.visibility(), 2);
+                global.set_visibility(merge_visibility(global.visibility(), 2));
             }
         }
     }
     for name in lto_symbols {
         if let Some(id) = resolution.lookup_idx(name) {
             if lld
-                && (matches!(resolution.globals[id.index()].def, Definition::LinkerDefined)
+                && (matches!(resolution.globals[id.index()].def(), Definition::LinkerDefined)
                     || resolution.is_defsym_alias(id))
             {
                 continue;
             }
             // A claimed GNU name can be the lookup alias of its emitted @@ definition.
             // Follow the exact selected symbol record, never another matching basename.
-            let canonical = match resolution.globals[id.index()].def {
+            let canonical = match resolution.globals[id.index()].def() {
                 Definition::Section(def) if !resolution.is_defsym_alias(id) => def
                     .sym
                     .index()
@@ -155,7 +156,7 @@ pub fn hide_excluded(
                     .and_then(|local| resolution.file_globals[def.file.index()].get(local))
                     .copied()
                     .filter(|&other| other != id
-                            && matches!(resolution.globals[other.index()].def, Definition::Section(selected) if selected == def)
+                            && matches!(resolution.globals[other.index()].def(), Definition::Section(selected) if selected == def)
                             && resolution.globals[other.index()].name().split(|&b| b == b'@').next()
                                 == resolution.globals[id.index()].name().split(|&b| b == b'@').next()),
                 Definition::Section(_)
@@ -177,7 +178,7 @@ pub fn hide_excluded(
                 if lld && matches!(global.visibility(), 0 | 3) {
                     resolution.excluded_visibility.get_or_insert_with(Default::default).push((id, global.visibility()));
                 }
-                global.visibility = merge_visibility(global.visibility(), 2);
+                global.set_visibility(merge_visibility(global.visibility(), 2));
             }
         }
     }
@@ -189,7 +190,7 @@ pub fn hide_excluded(
         if matches!(global.visibility(), 0 | 3) {
             resolution.excluded_visibility.get_or_insert_with(Default::default).push((id, global.visibility()));
         }
-        global.visibility = merge_visibility(global.visibility(), 2);
+        global.set_visibility(merge_visibility(global.visibility(), 2));
     }
 }
 
@@ -297,8 +298,8 @@ pub fn collect(
     }
     for (id, _) in owners.iter().filter(|(id, owner)| !live[slot(**id, owner)]) {
         let global = &mut resolution.globals[id.index()];
-        if let Definition::Common { size, .. } = global.def {
-            global.def = Definition::DiscardedCommon { size };
+        if let Definition::Common { size, .. } = global.def() {
+            global.set_def(Definition::DiscardedCommon { size });
         }
     }
     resolution.has_common = owners.iter().any(|(&id, owner)| live[slot(id, owner)]);

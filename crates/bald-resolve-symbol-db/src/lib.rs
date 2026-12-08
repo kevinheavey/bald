@@ -168,12 +168,12 @@ fn winner(files: &[FileRef<'_>], ids: &[u32], policy: Policy, located: &impl Fn(
         let file = files[file_idx];
         let symbol = &file.symbols[symbol_idx];
         if symbol.is_common() {
-            match global.rank {
+            match global.rank() {
                 RANK_STRONG | RANK_COMMON => {}
-                RANK_WEAK if global.unique == UniqueState::SELECTED => {}
+                RANK_WEAK if global.unique() == UniqueState::SELECTED => {}
                 _ => {
-                    global.def = Definition::Common { size: 0, align: 1 };
-                    global.rank = RANK_COMMON;
+                    global.set_def(Definition::Common { size: 0, align: 1 });
+                    global.set_rank(RANK_COMMON);
                     common = id;
                 }
             }
@@ -192,13 +192,13 @@ fn winner(files: &[FileRef<'_>], ids: &[u32], policy: Policy, located: &impl Fn(
             |previous| file.origin.loaded_before(files[previous.file.index()].origin),
             |_| {},
         );
-        if matches!(global.def, Definition::Section(selected) if selected == source) {
+        if matches!(global.def(), Definition::Section(selected) if selected == source) {
             chosen = id;
         }
     }
-    if matches!(global.def, Definition::Common { .. }) {
+    if matches!(global.def(), Definition::Common { .. }) {
         common
-    } else if global.rank == RANK_UNDEF {
+    } else if global.rank() == RANK_UNDEF {
         NONE
     } else {
         chosen

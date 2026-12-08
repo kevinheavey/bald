@@ -63,7 +63,7 @@ impl<'a> Assignments<'a> {
                         result.history.get(name).map_or_else(
                             || {
                                 resolution.lookup(name).is_some_and(|global| {
-                                    !matches!(global.def, Definition::WeakUndef | Definition::DeferredUndef)
+                                    !matches!(global.def(), Definition::WeakUndef | Definition::DeferredUndef)
                                 })
                             },
                             |history| history[0] < index,
@@ -96,7 +96,7 @@ impl<'a> Assignments<'a> {
             || {
                 resolution
                     .lookup(name)
-                    .is_some_and(|g| !matches!(g.def, Definition::WeakUndef | Definition::DeferredUndef))
+                    .is_some_and(|g| !matches!(g.def(), Definition::WeakUndef | Definition::DeferredUndef))
             },
             |history| history[0] < index,
         )
@@ -128,7 +128,7 @@ impl BaseEnv for Condition<'_, '_> {
         if let Some(value) = (self.assigned)(name) {
             return value;
         }
-        match self.resolution.lookup(name)?.def {
+        match self.resolution.lookup(name)?.def() {
             Definition::Absolute { value, .. } => Some(value),
             Definition::Section(r) => {
                 let symbol = &self.files[r.file.index()].symbols[r.sym.index()];

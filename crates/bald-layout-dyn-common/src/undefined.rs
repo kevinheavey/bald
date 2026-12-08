@@ -13,7 +13,7 @@ pub fn lld_type(
 ) -> u8 {
     let symbol = &resolution.globals[global.index()];
     // LLD keeps an offered definition's type even if --as-needed drops its DSO.
-    if let Definition::Dynamic { sym_type, .. } = symbol.def {
+    if let Definition::Dynamic { sym_type, .. } = symbol.def() {
         return sym_type;
     }
     if let Some(definition) = dsos.iter().find_map(|dso| dso.definition(symbol.name())) {

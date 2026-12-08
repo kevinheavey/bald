@@ -168,6 +168,25 @@ impl<'link> TargetCache<'link> {
     }
 }
 
+/// Where a referenced global's definition is read from: its record (read only
+/// on a target-cache miss, and prefetched before), or a definition known
+/// already.
+#[derive(Clone, Copy)]
+enum DefSource<'d> {
+    Global(&'d bald_resolve_types::Global<'d>),
+    Known(Definition),
+}
+
+impl DefSource<'_> {
+    #[inline]
+    fn def(self) -> Definition {
+        match self {
+            DefSource::Global(global) => global.def(),
+            DefSource::Known(def) => def,
+        }
+    }
+}
+
 /// `key_of` names a referenced global symbol's cache slot and its definition
 /// (not read on a cache hit); `None` leaves the symbol without a target.
 /// `recorded[key]`, when present and nonzero, is a section definition's
@@ -182,7 +201,7 @@ fn prepare_gc<'link, 'd, F>(
     discarded: &[Option<Vec<bool>>],
 ) -> GcEarly<'link>
 where
-    F: Fn(FileId, SymbolId) -> Option<(usize, &'d Definition)> + Sync,
+    F: Fn(FileId, SymbolId) -> Option<(usize, DefSource<'d>)> + Sync,
 {
     let live = Live::recording(files, record);
     let mut worklist = Vec::new();
@@ -218,7 +237,9 @@ where
                 if let Some(slot) = cache.0.get(key) {
                     prefetch_read(slot);
                 }
-                prefetch_read(def);
+                if let DefSource::Global(global) = def {
+                    prefetch_read(global.def_for_prefetch());
+                }
                 Some((key, def))
             };
             let mut ahead = referenced();
@@ -675,7 +696,7 @@ pub fn gc_finish<'link>(early: GcEarly<'link>, inputs: GcInputs<'_, 'link>) -> (
         .chain(header_roots.iter().map(|name| name.as_bytes()))
     {
         if let Some(g) = resolution.lookup(name)
-            && let Definition::Section(r) = g.def
+            && let Definition::Section(r) = g.def()
             && let Some(x) = files[r.file.index()].sym_real_section(r.sym.index())
         {
             late_roots.push(InputSectionId::new(r.file, x));

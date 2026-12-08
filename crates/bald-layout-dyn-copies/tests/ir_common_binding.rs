@@ -27,13 +27,13 @@ fn ir_common_copy_export_binding_preserves_alias_geometry() {
                             .iter()
                             .map(|name| {
                                 let mut global = Global::undefined(name);
-                                global.def = Definition::Dynamic {
+                                global.set_def(Definition::Dynamic {
                                     source: DynamicSource::provider(DsoId::from_u32(0)),
                                     sym_type: STT_OBJECT,
                                     size: 8,
                                     weak: false,
-                                };
-                                global.undef_type = 0;
+                                });
+                                global.set_undef_type(0);
                                 global
                             })
                             .collect();
@@ -84,7 +84,7 @@ fn ir_common_copy_export_binding_preserves_alias_geometry() {
                             (lld, true),
                         )
                         .unwrap();
-                        resolution.globals[0].undef_type = if marked { IR_COMMON_PROVIDER } else { 0 };
+                        resolution.globals[0].set_undef_type(if marked { IR_COMMON_PROVIDER } else { 0 });
                         bald_layout_dyn_copies::allocate(
                             (&mut new_copies, &mut new_aliases),
                             &displaced,

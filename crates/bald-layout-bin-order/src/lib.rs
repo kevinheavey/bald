@@ -203,7 +203,7 @@ pub fn collect_call_graph(
         let sym_ref = if sym >= obj.first_global {
             let slot = sym - obj.first_global;
             let gidx = *resolution.file_globals.get(file)?.get(slot)?;
-            resolution.globals.get(gidx.index())?.def.section()?
+            resolution.globals.get(gidx.index())?.def().section()?
         } else {
             InputSymbolId::from_usize_unchecked(file, sym)
         };

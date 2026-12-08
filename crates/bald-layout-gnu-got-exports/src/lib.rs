@@ -44,7 +44,7 @@ pub fn append(
         let g = &resolution.globals[id.index()];
         if matches!(g.visibility(), 1 | 2)
             || !matches!(
-                g.def,
+                g.def(),
                 Definition::Section(_)
                     | Definition::Common { .. }
                     | Definition::LinkerDefined
@@ -54,13 +54,13 @@ pub fn append(
         {
             continue;
         }
-        if matches!(g.def, Definition::Absolute { sym_type: bald_elf_types::STT_GNU_IFUNC, .. })
-            || matches!(g.def, Definition::LinkerDefined)
+        if matches!(g.def(), Definition::Absolute { sym_type: bald_elf_types::STT_GNU_IFUNC, .. })
+            || matches!(g.def(), Definition::LinkerDefined)
                 && resolution.script_symbol(id).is_some_and(|sym| sym.sym_type == bald_elf_types::STT_GNU_IFUNC)
         {
             continue;
         }
-        if let Definition::Section(r) = g.def {
+        if let Definition::Section(r) = g.def() {
             let obj = files[r.file.index()];
             if obj.symbols[r.sym.index()].sym_type() == bald_elf_types::STT_GNU_IFUNC {
                 continue;

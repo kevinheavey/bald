@@ -19,7 +19,7 @@ pub fn gc_relocation_candidates(resolution: &Resolution, dynsym: Option<&bald_la
         .globals
         .iter()
         .enumerate()
-        .map(|(index, global)| match global.def {
+        .map(|(index, global)| match global.def() {
             Definition::WeakUndef | Definition::DeferredUndef => true,
             Definition::Dynamic { source, .. } => {
                 source.dso().is_none()

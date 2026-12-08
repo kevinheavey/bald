@@ -157,7 +157,7 @@ fn global_merge_sections<'link>(context: &FileSymbolContext<'_, 'link, '_>, resu
         .iter()
         .enumerate()
         .filter_map(|(index, global)| {
-            let bald_resolve_types::Definition::Section(reference) = global.def else {
+            let bald_resolve_types::Definition::Section(reference) = global.def() else {
                 return None;
             };
             let object = context.files[reference.file.index()];
@@ -562,7 +562,7 @@ fn build_object_symbols_inner<'a, 'link, const CURSOR: bool, const IFUNCS: bool,
     {
         let global = context.resolution.file_globals[file_index][0];
         let global = &context.resolution.globals[global.index()];
-        let value = global.value;
+        let value = global.symbol_value();
         // Nonzero ordinary globals take none of the merge/TLS/discard flags.
         if global.value().is_some_and(|value| value != 0) {
             let mut file_value = SymbolValue::ZERO;
@@ -784,7 +784,7 @@ fn build_object_symbols_inner<'a, 'link, const CURSOR: bool, const IFUNCS: bool,
             && !dead.get(global.index() / 64).is_some_and(|word| word & (1 << (global.index() % 64)) != 0)
             && let Some(global) = context.resolution.globals.get(global.index())
         {
-            prefetch_read(&global.value);
+            prefetch_read(global.value_for_prefetch());
         }
     };
     for offset in 0..AHEAD {

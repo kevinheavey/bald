@@ -15,7 +15,7 @@ pub fn intern<'link>(
                 continue;
             };
             let global = &globals[real.index()];
-            let reference = match global.def {
+            let reference = match global.def() {
                 Definition::Section(symbol) => global.strong_reference().or(Some(StrongReference::File(symbol.file))),
                 Definition::WeakUndef | Definition::DeferredUndef | Definition::Dynamic { .. } => {
                     continue;
@@ -31,7 +31,7 @@ pub fn intern<'link>(
             // codegen, so retain its original demand without changing the
             // generated definition's binding.
             let preserved = strong_ir.iter().any(|original| original.as_slice() == name.as_bytes());
-            let reference = if global.rank == RANK_WEAK && !preserved { None } else { reference };
+            let reference = if global.rank() == RANK_WEAK && !preserved { None } else { reference };
             let name = arena.aligned_copy(format!("__wrap_{name}").as_bytes());
             let wrapper = intern_extra(shards, globals, keys, name);
             let merged = globals[wrapper.index()].strong_ref().or(reference);

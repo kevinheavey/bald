@@ -232,7 +232,7 @@ pub fn run<'link>(
                     && let Some(id) = result.lookup_idx(name)
                 {
                     let global = &mut result.globals[id.index()];
-                    global.visibility = resolve_types::merge_visibility(global.visibility(), *visibility);
+                    global.set_visibility(resolve_types::merge_visibility(global.visibility(), *visibility));
                 }
             }
         }
@@ -586,7 +586,7 @@ pub fn run<'link>(
             .into_iter()
             .flatten()
             .filter(|(id, _)| {
-                matches!(resolution.globals[id.index()].def, bald_resolve_types::Definition::DiscardedCommon { .. })
+                matches!(resolution.globals[id.index()].def(), bald_resolve_types::Definition::DiscardedCommon { .. })
             })
             .map(|(_, owner)| (owner.file.index(), owner.sym.index()))
             .collect();

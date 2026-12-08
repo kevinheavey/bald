@@ -269,7 +269,7 @@ pub fn thumb_aliases(files: &[FileRef], resolution: &Resolution<'_>) -> FxHashSe
                 path.push(current);
                 current = target;
             } else {
-                break match resolution.globals[current.index()].def {
+                break match resolution.globals[current.index()].def() {
                     Definition::Section(origin) => {
                         let symbol = &files[origin.file.index()].symbols[origin.sym.index()];
                         symbol.sym_type() == STT_FUNC && symbol.st_value & 1 != 0

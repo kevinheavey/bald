@@ -71,7 +71,7 @@ pub fn check_after<'link>(
                     // Where the target lives: a global's definition, or the
                     // local symbol's own section.
                     let target_section = match global {
-                        Some(global) => match resolution.globals[global.index()].def.section() {
+                        Some(global) => match resolution.globals[global.index()].def().section() {
                             Some(reference) => files[reference.file.index()]
                                 .sym_real_section(reference.sym.index())
                                 .and_then(|section| placements[reference.file.index()].get(section.index()))
@@ -127,7 +127,7 @@ pub fn target_section<'a>(
 ) -> Option<TargetSection<'a>> {
     for _ in 0..=resolution.linker_aliases.len() {
         let symbol = &resolution.globals[global.index()];
-        if let Definition::Section(reference) = symbol.def {
+        if let Definition::Section(reference) = symbol.def() {
             return files[reference.file.index()]
                 .sym_real_section(reference.sym.index())
                 .and_then(|s| placements[reference.file.index()].get(s.index()))
@@ -141,9 +141,12 @@ pub fn target_section<'a>(
             if let Some(name) = owners.named.get(&global) {
                 return Some(TargetSection::Named(name));
             }
-            if matches!(symbol.def, Definition::Common { .. }) {
-                let target =
-                    if symbol.tls & bald_resolve_types::TLS_COMMON != 0 { &owners.tls_common } else { &owners.common };
+            if matches!(symbol.def(), Definition::Common { .. }) {
+                let target = if symbol.tls() & bald_resolve_types::TLS_COMMON != 0 {
+                    &owners.tls_common
+                } else {
+                    &owners.common
+                };
                 return target.as_ref().map(|target| match target {
                     CrossRefTarget::Output(section) => TargetSection::Output(OutputSectionId::from_u32(*section)),
                     CrossRefTarget::Named(name) => TargetSection::Named(name),
@@ -154,7 +157,7 @@ pub fn target_section<'a>(
             global = resolution.lookup_idx(target)?;
             continue;
         }
-        if !matches!(symbol.def, Definition::LinkerDefined) || bounds == BoundPolicy::Deferred {
+        if !matches!(symbol.def(), Definition::LinkerDefined) || bounds == BoundPolicy::Deferred {
             return None;
         }
         return bald_layout_script_bounds::bound(symbol.name(), outsecs, base)
@@ -203,7 +206,7 @@ pub fn record<'link>(resolution: &mut Resolution<'link>, input: OwnerInputs<'_, 
             let Some(global) = resolution.lookup_idx(name) else {
                 continue;
             };
-            if !matches!(resolution.globals[global.index()].def, Definition::LinkerDefined) {
+            if !matches!(resolution.globals[global.index()].def(), Definition::LinkerDefined) {
                 continue;
             }
             let reference =

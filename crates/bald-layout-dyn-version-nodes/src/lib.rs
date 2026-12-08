@@ -64,7 +64,9 @@ pub fn reset(state: &mut Resolution<'_>) {
     };
     for original in previous.originals {
         let global = &mut state.globals[original.global.index()];
-        (global.def, global.rank, global.value) = (original.definition, original.rank, original.value);
+        global.set_def(original.definition);
+        global.set_rank(original.rank);
+        global.set_symbol_value(original.value);
         match state.script_symbols.binary_search_by_key(&original.global, |symbol| symbol.global) {
             Ok(at) => match original.script_symbol {
                 Some(symbol) => state.script_symbols[at] = symbol,
@@ -118,39 +120,38 @@ fn append<'link>(
                 let global = &state.globals[id.index()];
                 originals.push(NodeOriginal {
                     global: id,
-                    definition: global.def,
-                    rank: global.rank,
-                    value: global.value,
+                    definition: global.def(),
+                    rank: global.rank(),
+                    value: global.symbol_value(),
                     script_symbol: state.script_symbol(id).copied(),
                 });
             }
             let global = &mut state.globals[id.index()];
             let mut borrowed = JustSymbol::version_node();
-            if global.rank < RANK_STRONG
-                && let Definition::Section(reference) = global.def
+            if global.rank() < RANK_STRONG
+                && let Definition::Section(reference) = global.def()
             {
                 borrowed.size = files[reference.file.index()].symbols[reference.sym.index()].st_size;
             }
             if let Some(error) = bind_just_symbol(global, &borrowed, files, true) {
                 return Err(message(error.replace("a --just-symbols file", "an inherited version node")));
             }
-            if let Definition::Section(reference) = global.def {
+            if let Definition::Section(reference) = global.def() {
                 let symbol = &files[reference.file.index()].symbols[reference.sym.index()];
                 if symbol.is_abs() {
-                    global.def = Definition::Absolute {
+                    global.set_def(Definition::Absolute {
                         value: 0,
                         size: symbol.st_size,
                         sym_type: STT_OBJECT,
                         version_name: true,
-                    };
+                    });
                 }
             }
             // Explicit CLI/script assignments retain their values.
-            if let Definition::Absolute { sym_type, version_name, .. } = &mut global.def {
-                *sym_type = STT_OBJECT;
-                *version_name = true;
+            if let Definition::Absolute { value, size, .. } = global.def() {
+                global.set_def(Definition::Absolute { value, size, sym_type: STT_OBJECT, version_name: true });
             }
-            if matches!(global.def, Definition::LinkerDefined) {
+            if matches!(global.def(), Definition::LinkerDefined) {
                 let record = ScriptSymbol {
                     thumb: false,
                     global: id,

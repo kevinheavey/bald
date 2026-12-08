@@ -124,12 +124,12 @@ impl Section<'_, '_, '_> {
     }
 
     fn global(&self, sym: usize) -> Option<Definition> {
-        self.global_id(sym).map(|g| self.inputs.resolution.globals[g.index()].def)
+        self.global_id(sym).map(|g| self.inputs.resolution.globals[g.index()].def())
     }
 
     fn interposable(&self, sym: usize) -> bool {
         self.global_id(sym).is_some_and(|g| {
-            matches!(self.inputs.resolution.globals[g.index()].def, Definition::Dynamic { .. })
+            matches!(self.inputs.resolution.globals[g.index()].def(), Definition::Dynamic { .. })
                 || self.inputs.preemptible.is_some_and(|p| p.contains(&g))
         })
     }

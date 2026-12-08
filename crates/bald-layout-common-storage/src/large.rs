@@ -48,7 +48,7 @@ pub(crate) fn materialize<'a>(
             .into_iter()
             .filter_map(|index| {
                 let id = *resolution.file_globals[owner].get(index.checked_sub(source.first_global)?)?;
-                (matches!(resolution.globals[id.index()].def, Definition::Common { .. })
+                (matches!(resolution.globals[id.index()].def(), Definition::Common { .. })
                     && eligible.contains(&id)
                     && assigned.insert(id))
                 .then_some(id)
@@ -63,7 +63,7 @@ pub(crate) fn materialize<'a>(
         let (mut size, mut alignment) = (0u64, 1u64);
         for &id in &ids {
             let global = &mut resolution.globals[id.index()];
-            let Definition::Common { size: extent, align } = global.def else { unreachable!() };
+            let Definition::Common { size: extent, align } = global.def() else { unreachable!() };
             let align = align.max(1);
             size = size
                 .checked_add(align - 1)
@@ -80,8 +80,10 @@ pub(crate) fn materialize<'a>(
             });
             strtab.extend_from_slice(global.name());
             strtab.push(0);
-            global.def =
-                Definition::Section(InputSymbolId::new(file, SymbolId::from_usize_unchecked(symbols.len() - 1)));
+            global.set_def(Definition::Section(InputSymbolId::new(
+                file,
+                SymbolId::from_usize_unchecked(symbols.len() - 1),
+            )));
             size = size
                 .checked_add(extent)
                 .ok_or_else(|| bald_error::implementation::missing("large COMMON storage overflows"))?;

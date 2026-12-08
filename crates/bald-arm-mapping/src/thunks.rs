@@ -157,7 +157,7 @@ pub(super) fn target_names<'link>(
             // The few target addresses rule out nearly every global before
             // its (scattered) input symbol is read for its type.
             let slot = slot(global.value()? & !1)?;
-            let kind = match global.def {
+            let kind = match global.def() {
                 Definition::Section(origin) => files[origin.file.index()].symbols[origin.sym.index()].sym_type(),
                 Definition::Absolute { sym_type, .. } => sym_type,
                 Definition::LinkerDefined => {

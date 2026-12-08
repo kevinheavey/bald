@@ -40,7 +40,7 @@ pub fn localize(
 ) {
     for (&id, metadata) in &selection.effective_dynamic {
         if metadata.source.dso().is_none()
-            && matches!(resolution.globals[id.index()].def, Definition::Dynamic { weak: true, .. })
+            && matches!(resolution.globals[id.index()].def(), Definition::Dynamic { weak: true, .. })
         {
             flags[id.index()] = GF_UNDEFINED_WEAK;
         }
@@ -54,9 +54,9 @@ pub fn settle(resolution: &mut Resolution<'_>, flags: &[u8]) {
         resolution.undefined.iter().map(|id| id.index()).chain(resolution.undefined_tail..resolution.globals.len())
     {
         if flags[index] == GF_UNDEFINED_WEAK
-            && matches!(resolution.globals[index].def, Definition::Dynamic { weak: true, .. })
+            && matches!(resolution.globals[index].def(), Definition::Dynamic { weak: true, .. })
         {
-            resolution.globals[index].def = Definition::WeakUndef;
+            resolution.globals[index].set_def(Definition::WeakUndef);
         }
     }
 }
@@ -84,7 +84,7 @@ pub fn settle_dropped<'link>(
         .chain((resolution.undefined_tail..resolution.globals.len()).map(GlobalId::from_usize_unchecked))
         .filter(|id| {
             matches!(
-                resolution.globals[id.index()].def,
+                resolution.globals[id.index()].def(),
                 Definition::Dynamic { weak, .. } if weak || waive_regular
             )
         })
@@ -115,25 +115,25 @@ pub fn settle_dropped<'link>(
     for id in candidates {
         if selected.effective_dynamic.get(&id).is_some_and(|metadata| metadata.source.dso().is_none()) {
             let global = &mut resolution.globals[id.index()];
-            let weak = matches!(global.def, Definition::Dynamic { weak: true, .. });
+            let weak = matches!(global.def(), Definition::Dynamic { weak: true, .. });
             if (!weak || options.lld || options.unresolved.shared || dynamic_weak == Some(true))
                 && global.name().contains(&b'@')
             {
                 continue; // A missing version still requires an undefined-version diagnostic.
             }
             if options.lld
-                && let Definition::Dynamic { size, .. } = global.def
+                && let Definition::Dynamic { size, .. } = global.def()
             {
                 resolution.discarded_dynamic_sizes.insert(id, size);
             }
             // LLD's shared symbol keeps the dropped library's type.
-            let dynamic_type = global.def.dynamic_type().filter(|_| options.lld);
+            let dynamic_type = global.def().dynamic_type().filter(|_| options.lld);
             let sym_type = dynamic_type.unwrap_or_else(|| global.unresolved_type());
-            global.def = if options.unresolved.shared && !(weak && dynamic_weak == Some(false)) {
+            global.set_def(if options.unresolved.shared && !(weak && dynamic_weak == Some(false)) {
                 Definition::Dynamic { source: bald_resolve_types::DynamicSource::UNRESOLVED, sym_type, size: 0, weak }
             } else {
                 Definition::WeakUndef
-            };
+            });
         }
     }
     Ok(())

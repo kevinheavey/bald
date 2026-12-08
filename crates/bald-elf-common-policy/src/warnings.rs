@@ -55,7 +55,7 @@ pub fn warn_common(
             let dynamic = (!lld)
                 .then(|| dsos.iter().find_map(|dso| dso.definition(global.name()).map(|sym| (*sym, dso))))
                 .flatten();
-            if matches!(global.def, Definition::Section(_) | Definition::Dynamic { .. })
+            if matches!(global.def(), Definition::Section(_) | Definition::Dynamic { .. })
                 || dynamic.is_some()
                 || weak_definitions.contains(&run[0])
             {
@@ -76,7 +76,7 @@ pub fn warn_common(
                 }
                 let global = &resolution.globals[id.index()];
                 let name = diagnostics.symbol(global.name());
-                let definition = if let Definition::Section(def) = global.def {
+                let definition = if let Definition::Section(def) = global.def() {
                     let owner = files[def.file.index()];
                     let selected = &owner.symbols[def.sym.index()];
                     let alignment = owner.sym_real_section(def.sym.index()).map_or(0, |sec| {

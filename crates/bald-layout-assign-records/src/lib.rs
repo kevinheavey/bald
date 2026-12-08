@@ -107,13 +107,13 @@ fn script_symbol_records(
             ScriptSection::RelativeTo(global) => {
                 // The evaluated record already names the TLS output. Its base's
                 // numeric value is a TLS offset, outside the VMA interval index.
-                if resolution.globals[global.index()].tls != 0 {
+                if resolution.globals[global.index()].tls() != 0 {
                     continue;
                 }
                 if let Some(section) = relative_section {
                     (record.st_shndx, record.st_name) = section;
                 } else {
-                    let value = resolution.globals[global.index()].value.resolved_value();
+                    let value = resolution.globals[global.index()].symbol_value().resolved_value();
                     if let Some(shndx) = context.section_of_value(value) {
                         (record.st_shndx, record.st_name) = symbol_section(shndx);
                     }
@@ -137,7 +137,7 @@ pub fn bulk_copy_records(
     };
     let outsecs = &context.layout().sections.outsecs;
     for copy in copies.iter().rev() {
-        let Definition::Dynamic { size, .. } = resolution.globals[copy.global.index()].def else {
+        let Definition::Dynamic { size, .. } = resolution.globals[copy.global.index()].def() else {
             continue;
         };
         if dynamic.plt_addr(outsecs, copy.global).is_some() {
@@ -258,7 +258,7 @@ fn canonical_ifunc_records(
             && let Some(record) = record_mut(records, global.index())
             && (record.sym_type() == STT_GNU_IFUNC || (context.lld() && record.sym_type() == STT_FUNC))
         {
-            let value = resolution.globals[global.index()].value.resolved_value();
+            let value = resolution.globals[global.index()].symbol_value().resolved_value();
             if !context.layout().synthetic.iplt.canonical.contains(&target) && value == record.st_value {
                 continue;
             }
@@ -443,7 +443,7 @@ pub fn finish_records<'link>(
         && let Some(dynamic) = &context.layout().synthetic.dyn_info
     {
         for (&id, &(kind, size)) in &dynamic.metadata.dynsym_undef_overrides {
-            if matches!(resolution.globals[id.index()].def, Definition::Section(_))
+            if matches!(resolution.globals[id.index()].def(), Definition::Section(_))
                 && let Some(record) = record_mut(records, id.index())
             {
                 record.st_info = (record.st_info & 0xf0) | kind as u8;

@@ -38,7 +38,7 @@ fn validate_gc_roots(
         let defined = |name: &[u8]| {
             resolution.lookup(name).is_some_and(|global| {
                 matches!(
-                    global.def,
+                    global.def(),
                     bald_resolve_types::Definition::Section(_)
                         | bald_resolve_types::Definition::Common { .. }
                         | bald_resolve_types::Definition::Absolute { .. }

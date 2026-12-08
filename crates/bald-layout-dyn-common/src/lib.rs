@@ -174,7 +174,7 @@ pub fn definition_file<'link>(
     id: bald_input_types::GlobalId,
 ) -> Option<bald_input_types::FileRef<'link>> {
     use bald_resolve_types::Definition;
-    match resolution.globals[id.index()].def {
+    match resolution.globals[id.index()].def() {
         Definition::Section(reference) => Some(files[reference.file.index()]),
         Definition::Common { .. } => files.iter().enumerate().find_map(|(index, file)| {
             resolution.file_globals[index]
@@ -199,7 +199,7 @@ pub fn default_version_alias(
     id: bald_input_types::GlobalId,
 ) -> Option<bald_input_types::GlobalId> {
     let global = &resolution.globals[id.index()];
-    let bald_resolve_types::Definition::Section(def) = global.def else {
+    let bald_resolve_types::Definition::Section(def) = global.def() else {
         return None;
     };
     let file = &files[def.file.index()];

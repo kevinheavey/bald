@@ -269,7 +269,7 @@ fn referenced_heads(
 }
 
 fn global_offset(layout: EndbrLayout<'_, '_>, global: bald_input_types::GlobalId) -> Option<usize> {
-    let Definition::Section(target) = layout.resolution.globals[global.index()].def else {
+    let Definition::Section(target) = layout.resolution.globals[global.index()].def() else {
         return None;
     };
     let file = target.file.index();
@@ -343,7 +343,7 @@ pub fn referenced_in<'link>(
         keep_globals.extend_from_slice(&dynamic.metadata.dynsyms);
         for id in [dynamic.layout.init_symbol, dynamic.layout.fini_symbol].into_iter().flatten() {
             // Script and absolute hooks need not name an input symbol.
-            keep_addresses.push(resolution.globals[id.index()].value.resolved_value());
+            keep_addresses.push(resolution.globals[id.index()].symbol_value().resolved_value());
         }
     }
     keep_addresses.extend(
@@ -430,7 +430,7 @@ fn binding(
             return None;
         }
         let resolved = &layout.resolution.globals[global.index()];
-        let Definition::Section(target) = resolved.def else {
+        let Definition::Section(target) = resolved.def() else {
             return None;
         };
         let selected = &layout.files[target.file.index()];
@@ -438,7 +438,7 @@ fn binding(
         let (output, offset) =
             placed(layout, target.file.index(), selected.sym_real_section(target.sym.index())?.index())?;
         let address = output.addr.checked_add(offset)?.checked_add(symbol.st_value)?;
-        if address != resolved.value.resolved_value() {
+        if address != resolved.symbol_value().resolved_value() {
             return None;
         }
         (address, matches!(resolved.visibility(), 1 | 2))
@@ -476,7 +476,7 @@ fn unique_bindings(layout: EndbrLayout<'_, '_>) -> Vec<bool> {
             if counts[index] != 1 {
                 return false;
             }
-            let Definition::Section(target) = global.def else {
+            let Definition::Section(target) = global.def() else {
                 return false;
             };
             let object = &layout.files[target.file.index()];

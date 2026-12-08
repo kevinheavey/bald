@@ -16,7 +16,7 @@ pub fn warn(
         }
         return;
     }
-    match resolution.lookup(name).map(|g| g.def) {
+    match resolution.lookup(name).map(|g| g.def()) {
         Some(Definition::Section(id)) => {
             let file = files[id.file.index()];
             if let Some(section) = file.sym_real_section(id.sym.index()) {

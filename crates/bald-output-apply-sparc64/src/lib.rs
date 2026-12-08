@@ -155,7 +155,7 @@ impl Section<'_, '_> {
             let routed = dynamic.shared && dynamic.preemptible.contains(&g)
                 || value == 0
                     && (global.is_unbound_weak()
-                        || matches!(global.def, bald_resolve_types::Definition::Dynamic { .. }));
+                        || matches!(global.def(), bald_resolve_types::Definition::Dynamic { .. }));
             if routed && let Some(plt) = dynamic.plt_addr(self.layout.outsecs, g) {
                 return plt;
             }

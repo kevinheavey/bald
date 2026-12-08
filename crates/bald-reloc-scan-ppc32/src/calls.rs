@@ -67,7 +67,7 @@ impl<'a, 'link> Calls<'a, 'link> {
         let weak = definition.is_unbound_weak();
         // Noncanonical imports have value zero. Their call destination still
         // comes from the PLT, in executables as well as shared libraries.
-        let bound = matches!(definition.def, Definition::Dynamic { .. })
+        let bound = matches!(definition.def(), Definition::Dynamic { .. })
             || weak
             || self.shared && self.preemptible.is_some_and(|set| set.contains(&global));
         if bound

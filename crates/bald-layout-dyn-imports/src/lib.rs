@@ -112,9 +112,9 @@ pub fn classify(
             // an unbound `name@VER` is an error even when weak, as in lld
             // and GNU ld; otherwise an executable treats it as if nothing
             // defined it.
-            let unbound_weak = matches!(global.def, Definition::Dynamic { weak: true, .. })
+            let unbound_weak = matches!(global.def(), Definition::Dynamic { weak: true, .. })
                 && effective.get(&global_index).is_some_and(|metadata| metadata.source.dso().is_none());
-            if (unbound_weak || matches!(global.def, Definition::WeakUndef)) && global.name().contains(&b'@') {
+            if (unbound_weak || matches!(global.def(), Definition::WeakUndef)) && global.name().contains(&b'@') {
                 return Err(bald_error::resolution(format!(
                     "undefined symbol: {} (no needed library provides it)",
                     String::from_utf8_lossy(global.name())
@@ -122,7 +122,7 @@ pub fn classify(
             }
             if !policy.lld
                 && !policy.shared
-                && matches!(global.def, Definition::WeakUndef)
+                && matches!(global.def(), Definition::WeakUndef)
                 && global.strong_ref().is_some()
             {
                 return Ok(Outcome::Import {
@@ -130,7 +130,7 @@ pub fn classify(
                     slot: if flags.plt_call() { Slot::Plt { canonical: false } } else { Slot::None },
                 });
             }
-            if matches!(global.def, Definition::WeakUndef)
+            if matches!(global.def(), Definition::WeakUndef)
                 && (global.strong_ref().is_none() || policy.lld || !matches!(policy.arch, Arch::X86 | Arch::X86_64))
                 || (unbound_weak && !policy.shared)
             {
@@ -157,7 +157,7 @@ pub fn classify(
                         && metadata.size == 0;
                     (metadata.sym_type, metadata.size, true)
                 }
-                None => match global.def {
+                None => match global.def() {
                     Definition::Section(reference) => {
                         let symbol = &files[reference.file.index()].symbols[reference.sym.index()];
                         (symbol.sym_type(), symbol.st_size, false)

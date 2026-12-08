@@ -94,13 +94,14 @@ pub fn verify(
     policy: crate::Policy,
 ) {
     let db = crate::build(files, discarded, policy);
-    let (checked, wrong, lines) = mismatches(&db, files, |file, row| {
-        let global = &mid.globals[mid.file_globals[file].get(row)?.index()];
-        Some(Chosen { def: global.def, rank: global.rank })
-    }, 20);
-    assert!(
-        wrong == 0,
-        "symbol db differs from resolution on {wrong} of {checked} rows:\n{}",
-        lines.join("\n")
+    let (checked, wrong, lines) = mismatches(
+        &db,
+        files,
+        |file, row| {
+            let global = &mid.globals[mid.file_globals[file].get(row)?.index()];
+            Some(Chosen { def: global.def(), rank: global.rank() })
+        },
+        20,
     );
+    assert!(wrong == 0, "symbol db differs from resolution on {wrong} of {checked} rows:\n{}", lines.join("\n"));
 }

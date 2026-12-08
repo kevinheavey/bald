@@ -21,7 +21,7 @@ pub fn bind<'link>(
         return Ok(());
     };
     let global = &resolution.globals[index.index()];
-    if global.rank != RANK_UNDEF || global.strong_ref().is_none() || !matches!(global.def, Definition::WeakUndef) {
+    if global.rank() != RANK_UNDEF || global.strong_ref().is_none() || !matches!(global.def(), Definition::WeakUndef) {
         return Ok(());
     }
     let script = script.filter(|s| bald_layout_script_flags::may_discard_relocations(s));
@@ -52,7 +52,7 @@ pub fn bind<'link>(
                     symbol != 0 && file.symbols[symbol].is_undef()
                 };
                 if !null {
-                    resolution.globals[index.index()].def = Definition::LinkerDefined;
+                    resolution.globals[index.index()].set_def(Definition::LinkerDefined);
                     return Ok(());
                 }
             }
@@ -63,5 +63,5 @@ pub fn bind<'link>(
 
 fn is_null(resolution: &Resolution<'_>, dynamic: GlobalId, target: GlobalId) -> bool {
     target != dynamic
-        && matches!(resolution.globals[target.index()].def, Definition::WeakUndef | Definition::DeferredUndef)
+        && matches!(resolution.globals[target.index()].def(), Definition::WeakUndef | Definition::DeferredUndef)
 }

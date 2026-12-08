@@ -19,7 +19,7 @@ pub fn canonicalize(
         let mut canonical_globals = 0;
         for &target in &iplt.canonical {
             if let bald_got_types::GotTarget::Global(id) = target
-                && let Definition::Section(origin) = resolution.globals[id.index()].def
+                && let Definition::Section(origin) = resolution.globals[id.index()].def()
             {
                 global_flags[id.index()] &= !bald_reloc_scan::GF_IFUNC;
                 canonical_globals += 1;
@@ -32,7 +32,7 @@ pub fn canonicalize(
         let mut definitions =
             aliased_canonical.then(|| definition_slots(files, resolution, iplt, canonical_globals, lld));
         for (index, global) in resolution.globals.iter().enumerate() {
-            let Definition::Section(origin) = global.def else { continue };
+            let Definition::Section(origin) = global.def() else { continue };
             let id = GlobalId::from_usize_unchecked(index);
             if !aliased_canonical
                 && (owns_definition(files, resolution, id, origin)
@@ -111,7 +111,7 @@ fn definition_slots(
     let mut definitions = FxHashMap::with_capacity_and_hasher(capacity, Default::default());
     for &target in &iplt.canonical {
         if let bald_got_types::GotTarget::Global(id) = target
-            && let Definition::Section(origin) = resolution.globals[id.index()].def
+            && let Definition::Section(origin) = resolution.globals[id.index()].def()
             && (!lld || owns_definition(files, resolution, id, origin))
         {
             definitions.insert(origin, iplt.slots[&target]);

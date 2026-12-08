@@ -57,7 +57,7 @@ pub fn deletions(
                         object.sym_real_section(symbol).map(|section| (file, section.index()))
                     } else {
                         let global = resolution.file_globals[file].get(symbol - object.first_global)?;
-                        match resolution.globals[global.index()].def {
+                        match resolution.globals[global.index()].def() {
                             Definition::Section(reference) => files[reference.file.index()]
                                 .sym_real_section(reference.sym.index())
                                 .map(|section| (reference.file.index(), section.index())),

@@ -22,7 +22,7 @@ pub fn mark_words(files: &[FileRef<'_>], resolution: &Resolution<'_>, exports: &
                 resolution.script_symbol(id).and_then(|symbol| symbol.alias)
             })
             .take(resolution.script_symbols.len() + 1)
-            .find_map(|id| resolution.globals[id.index()].def.section())
+            .find_map(|id| resolution.globals[id.index()].def().section())
             {
                 Some(origin) => origin,
                 None => continue,
