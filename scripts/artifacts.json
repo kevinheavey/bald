@@ -34,6 +34,10 @@
    "manifest": "clang-tblgen-b61d848e1e32ee25.json",
    "sha256": "e6b175c0b9791e34beb44eb8e6d5abc3d1c2d42c5629fe517e91f9b7a04f8048"
   },
+  "cpp_thread-macho-arm64": {
+   "manifest": "cpp_thread-macho-arm64-8c0df3026308dc10.json",
+   "sha256": "f2608c7041c8099e7c338413c8a1e793fd294a1508e12460cb34db87a867549c"
+  },
   "libLLVM.dylib": {
    "manifest": "libLLVM.dylib-1fba9536412eb0a8.json",
    "sha256": "1568aaeaebeca13eb52ca5a4670489ec50f516987db7d0ea6bc3ec6efe1df962"
@@ -45,6 +49,18 @@
   "llvm-tblgen": {
    "manifest": "llvm-tblgen-73c175c959ce801a.json",
    "sha256": "ca5f40c5b134e2a53478ae4cb0d951824ae132df7688907ae54390ee07844203"
+  },
+  "objc-macho-arm64": {
+   "manifest": "objc-macho-arm64-6453126905a31b1f.json",
+   "sha256": "42bb47c5b5b9d828c0e1f51c9a5543ffa68dc7df389eeb1b592f2de62b145c11"
+  },
+  "objc_cat-macho-arm64": {
+   "manifest": "objc_cat-macho-arm64-facdb192f6ed1a87.json",
+   "sha256": "7d30b655b4f394ad5498dd316a32c03454a2e7784a78d6dafa0d68326c5e0ce9"
+  },
+  "openssl-macho-arm64": {
+   "manifest": "openssl-macho-arm64-c63cfed16832fbb4.json",
+   "sha256": "1a76f1c8a76a2f932747ae6b6a656187f5c0fb11071e77a33b1ffb450d55ec67"
   },
   "opt": {
    "manifest": "opt-8758908e00adc509.json",
@@ -74,9 +90,17 @@
    "manifest": "ruff-release-01246b54b7fc7ed5.json",
    "sha256": "09d2f2b7af2d6c3bb7880def3d767887e0627bc91b2bcfe0e67e5a301b3d4752"
   },
+  "sqlite-macho-arm64": {
+   "manifest": "sqlite-macho-arm64-10fcc9ed138af558.json",
+   "sha256": "c6857cee73e13c52a2d940fc05f4761819fd2c6d7221651e8b079bf5858d0c44"
+  },
   "swift-format": {
    "manifest": "swift-format-e3d857c7e24ec2ad.json",
    "sha256": "ef9be8b25b9c6df5a95ab9cfbc474b49bec5e388217692eb6ebde173ef251a36"
+  },
+  "swift-macho-arm64": {
+   "manifest": "swift-macho-arm64-145556460a21b25a.json",
+   "sha256": "e0687884e2a2029b097cd9b2ff7450970776596b0c9e1399a5e176a3ca16d638"
   },
   "typst-debug": {
    "manifest": "typst-debug-9d1b1592b53f8432.json",
@@ -85,6 +109,10 @@
   "typst-release": {
    "manifest": "typst-release-067f405dc5ab8d1c.json",
    "sha256": "9a9e16262584db81e7f495cffc5de8c3d77e68477d6fd06ec148212bc05d9e59"
+  },
+  "zstd-macho-arm64": {
+   "manifest": "zstd-macho-arm64-ec46b40cc378f272.json",
+   "sha256": "d21918afc27eb51d69a5b737fa621bd671cbd0a7bfc9e692a787d687d1dcb1e4"
   }
  },
  "captures-windows-x64": {

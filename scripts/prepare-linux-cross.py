@@ -15,6 +15,9 @@ links ld64.lld against generated libSystem/libiconv stubs that export exactly
 the symbols the program imports (no Apple SDK file is used); PE links
 x86_64-w64-mingw32's GNU ld and records its arguments for ld.lld's MinGW driver.
 The shim traces the files the link opens and mirrors them under `inputs/`.
+Real macOS links (C, C++, Objective-C, Swift) cannot be built here without
+Apple's SDK; scripts/capture-macos-cross.py captures them on a Mac against
+SDK stubs, and they are fetched from the captures-macos-arm64 release.
 Each prepared workload is replayed with its reference LLD, which must read
 nothing outside the directory but the linker's own files. `workload.json`
 also records the architecture and the symbol names the output of the linker
@@ -38,6 +41,7 @@ import tempfile
 import urllib.request
 
 import bench_manifest
+import macho_stubs
 from reference_lld import reference_lld
 from script_support import load_script
 
@@ -51,6 +55,10 @@ RUST_TARGETS = {
     'aarch64-apple-darwin': ('darwin', 'ripgrep-macho-arm64'),
     'x86_64-pc-windows-gnu': ('mingw', 'ripgrep-mingw-x86_64'),
 }
+# Real macOS links captured on a Mac by scripts/capture-macos-cross.py, against SDK
+# stubs; fetched from the captures-macos-arm64 release.
+MACOS_CAPTURES = tuple(f'{name}-macho-arm64' for name in
+                       ('objc', 'objc_cat', 'swift', 'cpp_thread', 'openssl', 'sqlite', 'zstd'))
 SYNTHETIC = [('macho', 'x86_64', 'x86_64-apple-macos11'), ('macho', 'arm64', 'arm64-apple-macos11'),
              ('pe', 'x86_64', 'x86_64-pc-windows-msvc'), ('pe', 'arm64', 'aarch64-pc-windows-msvc')]
 # Opened files a replay may read outside its directory: the process's own.
@@ -101,8 +109,6 @@ def synthetic(work: Path, objects: int, clang: str):
 
 # The link shim: rustc runs it as its linker; for MinGW it runs the `ld` command GCC would.
 
-TBD = ("--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-macos, x86_64-macos ]\n"
-       "install-name: '{install}'\ncurrent-version: 1\n{exports}...\n")
 STUBS = {'libSystem': '/usr/lib/libSystem.B.dylib', 'libiconv': '/usr/lib/libiconv.2.dylib'}
 
 
@@ -110,10 +116,7 @@ def write_stubs(root: Path, symbols: dict[str, set[str]]):
     lib = root / 'usr/lib'
     lib.mkdir(parents=True, exist_ok=True)
     for stem, install in STUBS.items():
-        names = sorted(symbols.get(stem, ()))
-        exports = (f"exports:\n  - targets: [ arm64-macos, x86_64-macos ]\n    symbols: [ {', '.join(names)} ]\n"
-                   if names else '')
-        text = TBD.format(install=install, exports=exports)
+        text = macho_stubs.synthetic(install, sorted(symbols.get(stem, ())), ['arm64-macos', 'x86_64-macos'])
         names_for = [stem] + (['libSystem.B', 'libc', 'libm', 'libpthread'] if stem == 'libSystem' else [])
         for name in names_for:
             (lib / f'{name}.tbd').write_text(text)
@@ -143,15 +146,14 @@ def shim():
         argv = ['-syslibroot', stubs, *argv]
         symbols: dict[str, set[str]] = {}
         write_stubs(Path(stubs), symbols)
-        while True:
-            result = subprocess.run([real, *argv, '--error-limit=0'], capture_output=True, text=True)
-            missing = set(re.findall(r'undefined symbol: (\S+)', result.stderr))
-            if result.returncode == 0 or not missing:
-                break
+
+        def add(missing: set[str]) -> bool:
             for name in missing:
                 symbols.setdefault('libiconv' if name.startswith(('_iconv', '_libiconv')) else 'libSystem',
                                    set()).add(name)
             write_stubs(Path(stubs), symbols)
+            return True
+        macho_stubs.link_until_defined([real, *argv, '--error-limit=0'], add)
     trace = log.with_suffix(f'.{os.getpid()}.strace')
     code, stderr, inputs = bench_manifest.trace_command_inputs(
         [real, *argv], cwd=Path.cwd(), environment=dict(os.environ), trace=trace)
@@ -288,24 +290,33 @@ def ripgrep(work: Path, targets: list[str]):
         print(f'prepared {name}', flush=True)
 
 
+def fetch_macos_captures(work: Path, names: list[str]):
+    for name in names:
+        shutil.rmtree(work / name, ignore_errors=True)
+        subprocess.run(['uv', 'run', '--script', ROOT / 'scripts/artifacts.py', 'fetch', name,
+                        '--platform', 'macos-arm64', '--root', work], check=True)
+        print(f'fetched {name}', flush=True)
+
+
 def main():
     if sys.argv[1:2] == ['--link-shim']:
         del sys.argv[1]
         return shim()
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('work', type=Path)
-    p.add_argument('--only', nargs='+', choices=['synthetic', *RUST_TARGETS])
+    p.add_argument('--only', nargs='+', choices=['synthetic', *RUST_TARGETS, *MACOS_CAPTURES])
     p.add_argument('--objects', type=int, default=500)
     p.add_argument('--clang', default='clang')
     args = p.parse_args()
     work = args.work.resolve()
     work.mkdir(parents=True, exist_ok=True)
-    only = set(args.only or ['synthetic', *RUST_TARGETS])
+    only = set(args.only or ['synthetic', *RUST_TARGETS, *MACOS_CAPTURES])
     if 'synthetic' in only:
         synthetic(work, args.objects, args.clang)
     targets = [t for t in RUST_TARGETS if t in only]
     if targets:
         ripgrep(work, targets)
+    fetch_macos_captures(work, [name for name in MACOS_CAPTURES if name in only])
 
 
 if __name__ == '__main__':
