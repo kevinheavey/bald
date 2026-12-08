@@ -1,4 +1,3 @@
-#![cfg(target_os = "linux")]
 //! Weak definitions a dylib or bundle loader exports: the archive search
 //! they leave open and the weak binds they need, classic and chained,
 //! compared with ld64.lld; each bald link also matches its fresh

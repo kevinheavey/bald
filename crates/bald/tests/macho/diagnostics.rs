@@ -341,7 +341,13 @@ fn output_errors_name_the_file() {
     let t = Md::new();
     let o = t.cc("oe.c", "int main(void){ return 0; }\n");
     let missing = t.path("no/such/dir/prog");
-    let out = bald_test_support_macho::macho::link_command().arg("-o").arg(&missing).arg(&o).output().unwrap();
+    // Static, so a host without the SDK's libSystem reaches the output too.
+    let out = bald_test_support_macho::macho::link_command()
+        .args(["-static", "-e", "_main", "-o"])
+        .arg(&missing)
+        .arg(&o)
+        .output()
+        .unwrap();
     assert!(!out.status.success(), "linking into a missing directory should fail");
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(err.contains("no/such/dir/prog"), "the error does not name the file it could not create: {err}");

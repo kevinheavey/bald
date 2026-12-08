@@ -1,4 +1,3 @@
-#![cfg(target_os = "linux")]
 //! `-dead_strip` over x86-64 literal sections, by bald and ld64.lld, with
 //! warm and fresh incremental bald links agreeing.
 
