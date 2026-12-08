@@ -125,7 +125,6 @@ fn check_rwpi_offsets(source: &str, function: &str) {
 /// although R9 holds one static base for all read-write data (GNU ld keeps
 /// `.data` and `.bss` in one RW segment).
 #[test]
-#[ignore = "Bald shares LLD #50823: as ld.lld it splits .data/.bss into two segments and computes .bss SBREL offsets from the .bss segment"]
 fn lld_50823_rwpi_offsets_share_one_static_base() {
     check_rwpi_offsets(
         "unsigned uwTick;\nunsigned uwTickFreq = 1U;\nvoid HAL_IncTick(void) { uwTick += uwTickFreq; }\n",
@@ -137,7 +136,6 @@ fn lld_50823_rwpi_offsets_share_one_static_base() {
 /// `.bss` and an initialised one in `.data` got the same R9-relative offset
 /// (both 0), because SBREL offsets were taken from separate segment bases.
 #[test]
-#[ignore = "Bald shares LLD #55628: as ld.lld it gives a .bss and a .data global the same R9-relative offset"]
 fn lld_55628_rwpi_globals_get_distinct_offsets() {
     check_rwpi_offsets(
         "volatile int vola1 = 0;\nvolatile int vola2 = 0x2333;\nvolatile int vola3 = 0x3742;\n\
