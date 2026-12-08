@@ -189,7 +189,6 @@ fn lld_77286_memory_region_names_may_contain_dashes() {
 /// before the file pattern) excluded nothing, so `2.o`'s `.text` went to
 /// FOO instead of the following BAR as with GNU ld.
 #[test]
-#[ignore = "Bald shares LLD #100109: a leading EXCLUDE_FILE(...) before the file pattern excludes nothing"]
 fn lld_100109_leading_exclude_file_excludes_from_following_pattern() {
     if !ready(&["llvm-mc"]) {
         return;

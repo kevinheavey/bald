@@ -164,7 +164,6 @@ fn lld_44726_self_including_linker_script_is_diagnosed() {
 /// a later rule. LLD rejected it (newer LLD accepts it but ignores the
 /// exclusion).
 #[test]
-#[ignore = "Bald shares LLD #45109: a leading EXCLUDE_FILE before the file pattern does not exclude the file"]
 fn lld_45109_leading_exclude_file_before_file_pattern() {
     let Some(f) = Fixture::new(&["llvm-mc", "llvm-ar"]) else { return };
     let main = f.asm("main", ".globl _start\n_start: ret\n");

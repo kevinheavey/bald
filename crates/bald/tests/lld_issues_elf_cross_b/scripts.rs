@@ -7,7 +7,6 @@ use crate::support::{Case, section, section_bytes, stderr, symbol_value};
 /// parse it ("`)` expected, but got `(`"); GNU ld accepts it and sorts the
 /// matching input sections by file name.
 #[test]
-#[ignore = "Bald shares LLD #115266: ld.lld mode refuses SORT around a file-name pattern"]
 fn lld_115266_sort_around_file_name_pattern_is_parsed() {
     let Some(c) = Case::new(&["llvm-mc", "llvm-readelf"]) else { return };
     let ctor = |byte: u8| format!(".section .ctors,\"aw\"\n.byte {byte:#x}\n");
