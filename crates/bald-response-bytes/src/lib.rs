@@ -15,7 +15,7 @@ pub fn decode(bytes: Vec<u8>, gnu: bool) -> Result<(String, bool)> {
 
 /// One UTF-8 validation on ordinary files; retain invalid bytes only for the
 /// native tokenizer. GNU's discarded suffix is read if it reveals PE quoting.
-pub fn read(bytes: Vec<u8>, gnu: bool, infer_quoting: bool) -> Result<Content> {
+pub fn read(mut bytes: Vec<u8>, gnu: bool, infer_quoting: bool) -> Result<Content> {
     if bytes.starts_with(&[0xff, 0xfe]) || bytes.starts_with(&[0xfe, 0xff]) {
         if !bytes.len().is_multiple_of(2) {
             bail!("truncated UTF-16 response file");
@@ -29,7 +29,10 @@ pub fn read(bytes: Vec<u8>, gnu: bool, infer_quoting: bool) -> Result<Content> {
             .collect();
         Ok(Content::Text(String::from_utf16(&words)?, false))
     } else {
-        let (mut text, truncated) = match String::from_utf8(bytes) {
+        if bytes.starts_with(b"\xef\xbb\xbf") {
+            bytes.drain(..3);
+        }
+        let (text, truncated) = match String::from_utf8(bytes) {
             Ok(text) => (text, false),
             Err(error)
                 if gnu
@@ -45,9 +48,6 @@ pub fn read(bytes: Vec<u8>, gnu: bool, infer_quoting: bool) -> Result<Content> {
             }
             Err(error) => return Ok(Content::Native(error.into_bytes())),
         };
-        if text.starts_with('\u{feff}') {
-            text.drain(..3);
-        }
         Ok(Content::Text(text, truncated))
     }
 }
