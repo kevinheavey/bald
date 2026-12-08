@@ -384,31 +384,6 @@ fn pr_13049_stub_named_data_sections_relocated() {
     }
 }
 
-/// PR ld/13059: the PE linker could not write its output to `/dev/null`
-/// ("final close failed: File truncated") as it re-read the image to
-/// compute the checksum.
-/// Checks an EXE and a DLL link to `/dev/null`, which stays a device.
-#[test]
-fn pr_13059_pe_output_to_dev_null() {
-    if !have(&["x86_64-w64-mingw32-as"]) {
-        return;
-    }
-    let t = TestDir::new();
-    let object = gas(
-        &t,
-        "x86_64-w64-mingw32-as",
-        &[],
-        "pe.s",
-        ".text\n.globl mainCRTStartup\nmainCRTStartup: ret\n.globl DllMainCRTStartup\nDllMainCRTStartup: ret\n",
-    );
-    let null = Path::new("/dev/null");
-    for args in [&["-m", "i386pep"][..], &["-m", "i386pep", "--shared"][..]] {
-        assert_success(&ld(args, &[&object], null));
-        let kind = std::fs::metadata(null).unwrap().file_type();
-        assert!(std::os::unix::fs::FileTypeExt::is_char_device(&kind), "{args:?}");
-    }
-}
-
 /// PR ld/13066: GCC's C++ LTO tests (g++.dg/torture/pr40389.C) failed with
 /// the BFD linker's plugin support.
 /// Checks GNU ld's pr13066 program links with `-flto` and prints OK.
@@ -599,4 +574,33 @@ fn pr_13201_lto_as_needed_keeps_libm() {
     let ran = run(&exe);
     assert!(ran.status.success(), "{ran:?}");
     assert_eq!(String::from_utf8_lossy(&ran.stdout), "OK\n");
+}
+
+/// PR ld/13059: the PE linker could not write its output to `/dev/null`
+/// ("final close failed: File truncated") as it re-read the image to
+/// compute the checksum.
+/// Checks an EXE and a DLL link to `/dev/null`, which stays a device.
+#[test]
+fn pr_13059_pe_output_to_dev_null() {
+    if !have(&["x86_64-w64-mingw32-as"]) {
+        return;
+    }
+    let t = TestDir::new();
+    let object = gas(
+        &t,
+        "x86_64-w64-mingw32-as",
+        &[],
+        "pe.s",
+        ".text\n.globl mainCRTStartup\nmainCRTStartup: ret\n.globl DllMainCRTStartup\nDllMainCRTStartup: ret\n",
+    );
+    // Write through a symlink to /dev/null, so a regression replaces the
+    // link rather than the machine's /dev/null.
+    let null = t.path("null");
+    std::os::unix::fs::symlink("/dev/null", &null).unwrap();
+    for args in [&["-m", "i386pep"][..], &["-m", "i386pep", "--shared"][..]] {
+        assert_success(&ld(args, &[&object], &null));
+        assert!(std::fs::symlink_metadata(&null).unwrap().file_type().is_symlink(), "{args:?}");
+        let kind = std::fs::metadata(&null).unwrap().file_type();
+        assert!(std::os::unix::fs::FileTypeExt::is_char_device(&kind), "{args:?}");
+    }
 }
