@@ -191,6 +191,9 @@ reference linkers and known limitations.
   ELF `-m` emulations are errors on Mach-O or PE/COFF links.
 - With `--section-start` or `-T<section>`, two LOADs sharing a page are
   refused (GNU ld merges them into one RWX segment).
+- `--oformat binary` places sections by load address (`AT()`, `AT>`) in both
+  modes and ignores `-pie`, `-shared` and `--build-id` there (LLD lays the
+  image out by VMA and keeps the dynamic data).
 
 ### mold output options
 
