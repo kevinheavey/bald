@@ -349,6 +349,9 @@ fn prepass_file_impl<'link, const COMMON: bool>(
         .then_some(obj.place_hints)
         .filter(|_| storage.section_hinter().is_some_and(|(keep, _)| *keep == naming.keep_text_prefix));
     let walk = Walk { storage, strip_debug, naming, script, fragment };
+    // Per distinct hint (`bald_section_hints::key`): None until decided,
+    // then the Place index, or None for a section left unplaced.
+    let mut by_hint: [Option<Option<u8>>; bald_section_hints::KEYS] = [None; bald_section_hints::KEYS];
     let unhinted = |shndx: usize| hints.is_none_or(|hints| hints.get(shndx).is_none_or(|&hint| hint == 0));
     for (shndx, shdr) in obj.sections.iter().enumerate() {
         // The parse touched these headers and names long ago: fetch the
@@ -362,6 +365,18 @@ fn prepass_file_impl<'link, const COMMON: bool>(
             prefetch_read(ahead);
         }
         let discarded = comdat_mask.is_some_and(|m| m[shndx]);
+        // A hint's verdict is a function of the hint alone: decide each
+        // distinct hint once per file.
+        if let Some(hints) = hints
+            && !discarded
+            && let Some(key) = bald_section_hints::key(hints[shndx])
+            && let Some(verdict) = by_hint[key]
+        {
+            if let Some(place) = verdict {
+                active_buf.push(&mut active_n, shndx, PreSec::Place(place));
+            }
+            continue;
+        }
         if let Some(hinted) =
             hints.and_then(|hints| bald_section_hints::Hinted::of(hints[shndx])).filter(|_| !discarded)
         {
@@ -369,10 +384,15 @@ fn prepass_file_impl<'link, const COMMON: bool>(
             if let Some(contracts) = &mut contracts {
                 contracts.add(Contract::Kind(hinted.output, bald_elf_section_contracts::plain_kind(hinted.tls)));
             }
-            if hinted.placed(strip_debug) {
+            let verdict = hinted.placed(strip_debug).then(|| {
                 let ni = oname_lookup.intern(&mut onames, hinted.output, ContribRank::ORPHAN);
-                let place = PreSec::Place(if ni >= PLACE_OVERFLOW as usize { PLACE_OVERFLOW } else { ni as u8 });
-                active_buf.push(&mut active_n, shndx, place);
+                if ni >= PLACE_OVERFLOW as usize { PLACE_OVERFLOW } else { ni as u8 }
+            });
+            if let Some(place) = verdict {
+                active_buf.push(&mut active_n, shndx, PreSec::Place(place));
+            }
+            if let Some(key) = hints.and_then(|hints| bald_section_hints::key(hints[shndx])) {
+                by_hint[key] = Some(verdict);
             }
             continue;
         }

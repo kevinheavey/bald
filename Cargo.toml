@@ -1156,8 +1156,8 @@ bald-script-text = { path = "crates/bald-script-text", version = "1.0.0" }
 bald-script-type-choices = { path = "crates/bald-script-type-choices", version = "1.0.0" }
 bald-script-types = { path = "crates/bald-script-types", version = "1.0.0" }
 bald-script-wrap = { path = "crates/bald-script-wrap", version = "1.0.0" }
-bald-section-class = { path = "crates/bald-section-class", version = "1.0.0" }
-bald-section-hints = { path = "crates/bald-section-hints", version = "1.0.0" }
+bald-section-class = { path = "crates/bald-section-class", version = "1.1.0" }
+bald-section-hints = { path = "crates/bald-section-hints", version = "1.1.0" }
 bald-sframe = { path = "crates/bald-sframe", version = "1.0.0" }
 bald-sha256 = { path = "crates/bald-sha256", version = "1.0.0" }
 bald-special-output = { path = "crates/bald-special-output", version = "1.0.0" }

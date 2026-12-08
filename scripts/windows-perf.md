@@ -119,7 +119,10 @@ falling back if `SeLockMemoryPrivilege` is missing, and never grants it.
 
 The harness requires a clean checkout and a quiet host. Outside the timers
 each output is validated and copied into a content-addressed archive
-(`--artifact-root PATH`; each Chromium run keeps about 110 GB).
+(`--artifact-root PATH`; each Chromium run keeps about 110 GB). Each arm
+links to a fixed path, so an output byte-identical to one already validated
+for that arm reuses its validation (`reused_from`) instead of rerunning the
+probes.
 `--validate-report`, `--archive-report` and `--finish-report` recheck or
 complete a finished run without relinking.
 
@@ -210,8 +213,14 @@ for these activation contexts.
 blocks of eight rounds in which every linker takes each position and follows
 each linker equally often (`--rounds` must be a multiple of eight; simple
 rotation does not balance predecessor effects). Link wall time includes
-linker subprocesses such as resource conversion. Every sample must pass
-execution plus a live LLDB breakpoint, typed-value and stack check:
+linker subprocesses such as resource conversion. Every sample's output must
+pass execution plus a live LLDB breakpoint, typed-value and stack check. Each
+round of a linker links to the same path (`<app>/link-<arm>/`), so a
+deterministic linker writes identical bytes each round: bytes already
+validated in the workload reuse that validation and are not kept again; new
+bytes are validated, then kept with their sample. LLD stamps each link with
+the time and a new PDB identity, so its outputs are validated and kept every
+round:
 
 | Program | Functional check |
 | --- | --- |

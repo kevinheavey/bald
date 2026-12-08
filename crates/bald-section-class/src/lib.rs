@@ -123,6 +123,15 @@ impl SectionClass {
         self.0 & Self::MERGE != 0
     }
 
+    /// `with_gc_name` for an allocated section whose name the caller knows
+    /// is neither GC-pinned nor `.eh_frame` or `.sframe`, nor the section
+    /// flagged retained.
+    #[inline]
+    pub fn with_plain_gc_name(self) -> Self {
+        debug_assert!(self.alloc());
+        Self(self.0 | Self::GC_NAMED)
+    }
+
     /// Record section GC's name facts for an allocated section or note root.
     #[inline]
     pub fn with_gc_name(self, name: &[u8], shdr: &Shdr) -> Self {

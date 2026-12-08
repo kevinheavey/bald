@@ -67,13 +67,31 @@ def summarize(samples: list[dict], rounds: int) -> dict:
     return result
 
 
-def run_sample(manifest, arm, binary, directory, round_index, probe, lldb, python_home, runtime_cache=None):
+# Outputs a link writes beside its image, removed before each link so every
+# timed link writes fresh files; `.manifest` is Blender's copied input.
+OUTPUT_SUFFIXES = ('', '.pdb', '.lib', '.exp')
+
+
+def run_sample(manifest, arm, binary, directory, round_index, probe, lldb, python_home, runtime_cache=None,
+               link_directory=None, validated=None):
+    """Link, hash and validate one sample; its report, logs and kept outputs go to `directory`.
+
+    With `link_directory`, every round of an arm links to the same path there,
+    so a deterministic linker writes the same bytes each round (paths are
+    embedded in images and PDBs). Bytes already validated in `validated`
+    (identity -> sample directory) reuse that validation and are not kept;
+    new bytes are validated in place, then moved into `directory`.
+    """
     directory.mkdir(parents=True, exist_ok=False)
+    link_directory = link_directory or directory
+    link_directory.mkdir(parents=True, exist_ok=True)
     # A DLL keeps the name its host imports; the host is copied beside it.
-    executable = directory / manifest.get('output_name', 'app.exe')
+    executable = link_directory / manifest.get('output_name', 'app.exe')
+    for suffix in OUTPUT_SUFFIXES:
+        Path(str(executable) + suffix).unlink(missing_ok=True)
     if 'host' in manifest:
         host = Path(manifest['host']['executable'])
-        shutil.copyfile(host, directory / host.name)
+        shutil.copyfile(host, link_directory / host.name)
     rsp = directory / 'link.rsp'
     common.response(rsp, common.replay_arguments(manifest['arguments'], executable, arm))
     command = [str(binary), '@' + str(rsp)]
@@ -87,7 +105,7 @@ def run_sample(manifest, arm, binary, directory, round_index, probe, lldb, pytho
             # manifest. Its pinned bytes must accompany each independent image.
             shutil.copyfile(Path(manifest['runtime_directory']) / 'blender.exe.manifest',
                             Path(str(executable) + '.manifest'))
-            sample['runtime_support'] = blender_runtime(manifest, directory, runtime_cache)
+            sample['runtime_support'] = blender_runtime(manifest, link_directory, runtime_cache)
         env = dict(os.environ)
         env['LIB'] = ''  # Every search path is explicit in the captured response.
         env['BALD_CACHE'] = '0'  # Time full links, not reuse of earlier samples.
@@ -110,8 +128,14 @@ def run_sample(manifest, arm, binary, directory, round_index, probe, lldb, pytho
         sample['artifacts'] = common.output_artifacts(executable)
         sample['timings_seconds']['output_hash'] = time.perf_counter() - start
         start = time.perf_counter()
-        sample['validation'] = probe.validate(manifest, executable, directory, lldb, python_home,
-                                               artifacts=sample['artifacts'])
+        identity = tuple((Path(a['path']).name, a['bytes'], a['sha256']) for a in sample['artifacts'])
+        if validated is not None and identity in validated:
+            sample['validation'] = {'passed': True, 'reused_from': validated[identity]}
+        else:
+            sample['validation'] = probe.validate(manifest, executable, directory, lldb, python_home,
+                                                   artifacts=sample['artifacts'])
+            if validated is not None and sample['validation'].get('passed'):
+                validated[identity] = str(directory)
         sample['timings_seconds']['validation'] = time.perf_counter() - start
         start = time.perf_counter()
         if [common.record(Path(r['path'])) for r in sample.get('runtime_support', [])] != sample.get('runtime_support', []):
@@ -119,6 +143,12 @@ def run_sample(manifest, arm, binary, directory, round_index, probe, lldb, pytho
         sample['timings_seconds']['runtime_support_rehash'] = time.perf_counter() - start
     except (ValueError, OSError, subprocess.TimeoutExpired, subprocess.CalledProcessError) as error:
         sample['failure'] = str(error)
+    # Keep new or failed outputs with the sample; reused bytes are already kept.
+    if link_directory != directory and 'reused_from' not in sample.get('validation', {}):
+        for artifact in sample.get('artifacts', []):
+            kept = directory / Path(artifact['path']).name
+            os.replace(artifact['path'], kept)
+            artifact['path'] = str(kept)
     save_json(directory / 'sample.json', sample)
     return sample
 
@@ -145,7 +175,12 @@ def blender_runtime(manifest: dict, directory: Path, cache: Path | None = None) 
             record = common.record(cached)
             if any(record[key] != expected[str(path)][key] for key in ('bytes', 'sha256')):
                 raise ValueError(f'Blender runtime cache differs from pinned input: {path}')
-            os.link(cached, copied)
+            # A shared link directory keeps verified runtime links between rounds.
+            if copied.exists():
+                if any(common.record(copied)[key] != record[key] for key in ('bytes', 'sha256')):
+                    raise ValueError(f'Blender runtime link differs from pinned input: {copied}')
+            else:
+                os.link(cached, copied)
             records.append({'path': str(copied), 'bytes': record['bytes'], 'sha256': record['sha256']})
     return records
 
@@ -229,6 +264,7 @@ def main():
                 paths = [Path(item['path']) for item in manifest['inputs']] + [manifest_path, *script_paths, *binaries.values(), lldb]
                 initial = common.snapshot(paths)
                 workload = {'manifest': manifest, 'manifest_file': common.record(manifest_path), 'samples': [], 'disabled': {}}
+                validated: dict = {}
                 report['workloads'][name] = workload
                 save_json(report_path, report)
                 orders = comparison_orders(rounds)
@@ -242,7 +278,8 @@ def main():
                             raise ValueError('Inputs or benchmark tools changed during comparison')
                         idle = chromium.quiet_cpu()
                         sample_dir = directory / name / f'{round_index + 1:02}-{arm}'
-                        sample = run_sample(manifest, arm, binaries[arm], sample_dir, round_index, probe, lldb, python_home)
+                        sample = run_sample(manifest, arm, binaries[arm], sample_dir, round_index, probe, lldb, python_home,
+                                            link_directory=directory / name / f'link-{arm}', validated=validated)
                         sample['pre_sample_cpu_percent'] = idle
                         workload['samples'].append(sample)
                         if 'failure' in sample:
